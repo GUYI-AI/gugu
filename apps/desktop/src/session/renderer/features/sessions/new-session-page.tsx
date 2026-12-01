@@ -329,18 +329,52 @@ const STARTERS = [
 
 const NewTaskHero = observer(function NewTaskHero() {
   const { translate } = useSessionMessages();
-  const typed = composerDrafts.get(NEW_SESSION_DRAFT_KEY).trim().length > 0;
   return (
-    <div className="flex flex-col items-center gap-2 text-center" data-testid="new-task-hero">
+    <ComposerEmptyHero
+      testId="new-task-hero"
+      starterTestId="new-task-starter"
+      title={translate('task.newTask')}
+      hint={translate('task.newTaskHint')}
+      starters={STARTERS.map(([label, prompt]) => ({ label: translate(label), prompt: translate(prompt) }))}
+      draftKey={NEW_SESSION_DRAFT_KEY}
+    />
+  );
+});
+
+/**
+ * The empty state above a create composer: one ink illustration, a page title, one line of hint, and starters that
+ * put a sentence into the composer below (never send it). Shared by the new-agent page and agent creation in a group.
+ * Starters hide once the composer has text, so they do not compete with what the person wrote.
+ */
+export const ComposerEmptyHero = observer(function ComposerEmptyHero({
+  title,
+  hint,
+  starters,
+  draftKey,
+  onStarter,
+  testId,
+  starterTestId,
+}: {
+  title: string;
+  hint: string;
+  starters: readonly { label: string; prompt: string }[];
+  draftKey: string;
+  onStarter?: () => void;
+  testId?: string;
+  starterTestId?: string;
+}) {
+  const typed = composerDrafts.get(draftKey).trim().length > 0;
+  return (
+    <div className="flex flex-col items-center gap-2 text-center" data-testid={testId}>
       <Illustration name="new-task" className="w-[112px]" />
       {/* `.gg-type-page-title` 是 20/28/600 的页面标题,别再写一遍字号。 */}
-      <h1 className="gg-type-page-title mt-3">{translate('task.newTask')}</h1>
-      <p className="m-0 text-[length:var(--font-body)] text-[var(--text-secondary)]">{translate('task.newTaskHint')}</p>
+      <h1 className="gg-type-page-title mt-3 text-balance">{title}</h1>
+      <p className="m-0 text-balance text-[length:var(--font-body)] text-[var(--text-secondary)]">{hint}</p>
       <div className={cn('mt-3 flex flex-wrap justify-center gap-2', typed && 'invisible')} aria-hidden={typed || undefined}>
-        {STARTERS.map(([label, prompt]) => (
-          <Button key={label} variant="secondary" size="sm" className="rounded-[var(--radius-capsule)]" data-testid="new-task-starter"
-            onClick={() => composerDrafts.set(NEW_SESSION_DRAFT_KEY, translate(prompt))}>
-            {translate(label)}
+        {starters.map(({ label, prompt }) => (
+          <Button key={label} variant="secondary" size="sm" className="rounded-[var(--radius-capsule)]" data-testid={starterTestId}
+            onClick={() => { composerDrafts.set(draftKey, prompt); onStarter?.(); }}>
+            {label}
           </Button>
         ))}
       </div>

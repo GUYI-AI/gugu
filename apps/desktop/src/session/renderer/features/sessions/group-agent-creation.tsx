@@ -6,7 +6,7 @@ import { readComposerVerbChat, setComposerVerb, takeComposerCarry, useComposerVe
 import { useReplica } from '@/lib/replica';
 import { rpc } from '@renderer/lib/ipc';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
-import { LibraryHostProvider, machineLibraryHost } from '@renderer/features/library/library-host';
+import { machineLibraryHost } from '@renderer/features/library/library-host';
 import { useEnsureMounted } from '@renderer/features/projects/hooks/use-ensure-mounted';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { useProjectFolders } from '@renderer/features/projects/components/main-panel/project-folders';
@@ -16,9 +16,10 @@ import { log } from '@renderer/utils/logger';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { composerDrafts } from './composer-drafts';
 import { implicitSessionHome } from './implicit-session-home-project';
-import { NewSessionComposer } from './new-session-page';
+import { ComposerEmptyHero, NewSessionComposer } from './new-session-page';
+import { ComposerTray } from './composer-tray';
 import { cancelComposerVerb, composerVerbLook } from './composer-verb-tag';
-import { sessionComposerDockedWidthClassName } from './session-composer-styles';
+import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName, sessionComposerTrayTriggerClassName } from './session-composer-styles';
 import { ComposerVerbDock, taskDispatchDraftKey } from './task-dispatch-composer';
 import { describeImplicitProjectFailure, machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
 import { openGroupFolder, rememberGroupFolder, retryGroupFolderMemory, useGroupFolderMemory, takeGroupCreationFolder, type GroupFolderChoice } from './group-agent-folder';
@@ -30,7 +31,6 @@ const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).
 type Folder = GroupFolderChoice & { path: string };
 type Selection = { deviceId: string | null; folder: Folder | null };
 const selectedMenuRow = 'aria-checked:bg-(--em-surface-base-hover)';
-const pickerTrigger = 'inline-flex h-6 min-w-0 items-center gap-1 rounded-md px-[6px] text-[length:calc((var(--font-body)+var(--font-caption))/2)] hover:bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)] hover:text-(--em-foreground) data-[popup-open]:bg-[color-mix(in_srgb,var(--em-foreground)_5%,transparent)] data-[popup-open]:text-(--em-foreground)';
 
 export function GroupAgentChatBody({ chatId, children }: { chatId: string; children: ReactNode }) {
   const verb = useComposerVerb(chatId);
@@ -38,7 +38,7 @@ export function GroupAgentChatBody({ chatId, children }: { chatId: string; child
   const creating = verb === 'task' && readComposerVerbChat(chatId)?.joinable === true;
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-      <div inert={creating} className={`flex min-h-0 min-w-0 flex-1 flex-col ${creating ? 'opacity-[.32]' : ''}`}>
+      <div className={`${creating ? 'hidden' : 'flex'} min-h-0 min-w-0 flex-1 flex-col`}>
         {children}
       </div>
       {creating ? <GroupAgentCreation key={`${chatId}:${request}`} chatId={chatId} /> : <ComposerVerbDock chatId={chatId} />}
@@ -143,39 +143,32 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
   const canBrowse = remote ? ['connected', 'asleep'].includes(remoteHostsStore.connectionState(remote) ?? '') : Boolean(localDeviceId);
 
   return (
-    <section data-testid="group-agent-creation" className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-end">
-      <div className="bg-[linear-gradient(to_bottom,transparent,var(--em-surface-base)_34%)] px-4 pb-2 pt-[clamp(32px,11vh,96px)]">
-        <div className={sessionComposerDockedWidthClassName}>
-          <div className="mb-[clamp(12px,4.6vh,42px)] text-center">
-            <h2 className="text-[22px] font-semibold leading-[30px]">{translate('groupAgent.title')}</h2>
-            <p className="mt-2 text-sm leading-[22px] text-(--em-foreground-muted)">{translate('groupAgent.description')}</p>
-            <div className="mt-5 flex flex-wrap justify-center gap-2">
-              {(choice ? folderPrompts : generalPrompts).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  className="pointer-events-auto h-7 rounded-full border border-(--em-border) bg-(--em-surface-base) px-3 text-[length:var(--font-body)] font-medium hover:bg-(--em-surface-base-hover)"
-                  onClick={() => {
-                    composerDrafts.set(draftKey, translate(key));
-                    if (dock.current) focusSessionComposer(dock.current);
-                  }}
-                >{translate(key)}</button>
-              ))}
-            </div>
-          </div>
-          <div ref={dock} className="pointer-events-auto [&_[data-slot=composer-bar]]:border-(--em-border-1)" data-testid="group-agent-creation-composer">
-            {readFailed ? <button type="button" className="mb-1 px-2 text-xs underline" onClick={() => void retryGroupFolderMemory()}>{translate('taskDispatch.projectMemoryFailed')}</button> : null}
-            <div className="mb-1 flex min-w-0 items-center gap-[6px] ps-2">
+    <section data-testid="group-agent-creation" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 items-center justify-center px-4">
+        <ComposerEmptyHero
+          title={translate('groupAgent.title')}
+          hint={translate('groupAgent.description')}
+          starters={(choice ? folderPrompts : generalPrompts).map((key) => ({ label: translate(key), prompt: translate(key) }))}
+          draftKey={draftKey}
+          onStarter={() => { if (dock.current) focusSessionComposer(dock.current); }}
+        />
+      </div>
+      <div className={sessionComposerDockBandClassName}>
+        <div ref={dock} className={sessionComposerDockedWidthClassName} data-testid="group-agent-creation-composer">
+          {readFailed ? <button type="button" className="mb-1 px-2 text-xs underline" onClick={() => void retryGroupFolderMemory()}>{translate('taskDispatch.projectMemoryFailed')}</button> : null}
+          <ComposerTray
+            projectPicker={null}
+            devicePicker={
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger
-                  className={`${pickerTrigger} max-w-[45%] text-(--em-foreground-muted)`}
+                  className={`${sessionComposerTrayTriggerClassName} max-w-[45%]`}
                   data-testid="group-agent-device-trigger"
                   aria-label={translate('groupAgent.chooseDevice')}
                   disabled={browsing}
                 >
-                  <Monitor size={14} className="shrink-0" aria-hidden />
+                  <Monitor className="size-3 shrink-0" aria-hidden />
                   <span className="truncate">{labelOf(deviceId)}</span>
-                  <ChevronDown size={12} className="shrink-0" aria-hidden />
+                  <ChevronDown className="size-3 shrink-0" aria-hidden />
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Content side="top" align="start" className="w-60 max-w-[calc(100vw-2rem)]">
                   <div className="px-3 pb-1 pt-2 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{translate('groupAgent.chooseDevice')}</div>
@@ -193,17 +186,19 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
                   ))}
                 </DropdownMenu.Content>
               </DropdownMenu.Root>
+            }
+            folderPicker={
               <DropdownMenu.Root onOpenChange={(open) => { if (!open) setFolderSearch(''); }}>
                 <DropdownMenu.Trigger
-                  className={`${pickerTrigger} ${choice ? 'text-(--em-foreground)' : 'text-(--em-foreground-muted)'}`}
+                  className={`${sessionComposerTrayTriggerClassName}${choice ? ' text-(--em-foreground)' : ''}`}
                   data-testid="group-agent-folder-trigger"
                   aria-label={translate('groupAgent.chooseFolder')}
                   title={choice?.path}
                   disabled={browsing}
                 >
-                  <Folder size={14} className="shrink-0" aria-hidden />
+                  <Folder className="size-3 shrink-0" aria-hidden />
                   <span className="truncate">{selectedLabel}</span>
-                  <ChevronDown size={12} className="shrink-0" aria-hidden />
+                  <ChevronDown className="size-3 shrink-0" aria-hidden />
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Content side="top" align="start" className="w-[300px] max-w-[calc(100vw-2rem)]">
                   <MenuSearch
@@ -236,33 +231,33 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
                   <MenuItem icon={<Plus size={14} />} onClick={() => void browse(remote)} disabled={!canBrowse}>{translate('groupAgent.otherFolder')}</MenuItem>
                 </DropdownMenu.Content>
               </DropdownMenu.Root>
-            </div>
-            <LibraryHostProvider value={host}>
-              <NewSessionComposer
-                draftKey={draftKey}
-                placeholder={translate('groupAgent.placeholder')}
-                verb={composerVerbLook('task', { label: translate('taskDispatch.agent'), onCancel: () => cancelComposerVerb(chatId, draftKey), testId: 'task-dispatch' })}
-                taskChatId={chatId}
-                birthChatId={chatId}
-                workspaceId={choice?.workspaceId ?? null}
-                {...machineComposerProps(context, {
-                  projectId: target ?? (home.state === 'value' ? home.value : undefined),
-                  blockReason: browseFailed ? translate('groupAgent.folderFailed') : missing ? translate('groupAgent.folderMissing') : homeFailure,
-                  isContextPending: waiting || readFailed || browsing,
-                })}
-                onSessionCreated={() => {
-                  if (userId) {
-                    const saved = choice ? { deviceId: choice.deviceId, projectId: choice.projectId, workspaceId: choice.workspaceId } : deviceId ? { deviceId } : null;
-                    void rememberGroupFolder(userId, chatId, saved).catch((error: unknown) => {
-                      log.warn('[group-agent] could not remember the folder', { error });
-                      toast({ title: translate('task.newSessionMemoryNotSaved'), tier: 'warning' });
-                    });
-                  }
-                  setComposerVerb(chatId, null);
-                }}
-              />
-            </LibraryHostProvider>
-          </div>
+            }
+            host={host}
+          >
+            <NewSessionComposer
+              draftKey={draftKey}
+              placeholder={translate('groupAgent.placeholder')}
+              verb={composerVerbLook('task', { label: translate('taskDispatch.agent'), onCancel: () => cancelComposerVerb(chatId, draftKey), testId: 'task-dispatch' })}
+              taskChatId={chatId}
+              birthChatId={chatId}
+              workspaceId={choice?.workspaceId ?? null}
+              {...machineComposerProps(context, {
+                projectId: target ?? (home.state === 'value' ? home.value : undefined),
+                blockReason: browseFailed ? translate('groupAgent.folderFailed') : missing ? translate('groupAgent.folderMissing') : homeFailure,
+                isContextPending: waiting || readFailed || browsing,
+              })}
+              onSessionCreated={() => {
+                if (userId) {
+                  const saved = choice ? { deviceId: choice.deviceId, projectId: choice.projectId, workspaceId: choice.workspaceId } : deviceId ? { deviceId } : null;
+                  void rememberGroupFolder(userId, chatId, saved).catch((error: unknown) => {
+                    log.warn('[group-agent] could not remember the folder', { error });
+                    toast({ title: translate('task.newSessionMemoryNotSaved'), tier: 'warning' });
+                  });
+                }
+                setComposerVerb(chatId, null);
+              }}
+            />
+          </ComposerTray>
         </div>
       </div>
     </section>
