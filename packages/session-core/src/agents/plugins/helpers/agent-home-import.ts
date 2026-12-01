@@ -992,14 +992,7 @@ export async function reimportAgentHome(home: ResolvedAgentHome, decisions: Read
       strict: ({ id }) => allowed.has(id),
       consume: async (snapshots) => {
         for (const entries of byTarget(snapshots.filter((item) => allowed.has(item.id)))) {
-          await writeItem(home, entries, 'reimport', (current, currentHash) => {
-            for (const item of entries) {
-              const managed = currentHash ?? (current ? hash(project(current, item.spec, item.group)) : undefined);
-              if (revisions.get(item.id) !== hash(stable({ base: marker.files[item.id], user: item.hash, managed }))) {
-                throw new Error('Configuration changed; review the differences again before importing');
-              }
-            }
-          }, signal);
+          await writeItem(home, entries, 'reimport', (current, currentHash) => verifyReimportRevisions(entries, marker, revisions, current, currentHash), signal);
           committed.push(...entries.map(({ id, hash, group }) => ({ id, hash, group })));
         }
       }
@@ -1016,6 +1009,18 @@ export async function reimportAgentHome(home: ResolvedAgentHome, decisions: Read
   if (selected.length !== allowed.size) throw new Error('Configuration changed; review the differences again before importing');
   await commitMarker(selected);
   return { issues: [...diff.issues, ...issues], imported: selected.length };
+}
+
+function verifyReimportRevisions(
+  entries: readonly SnapshotItem[], marker: AgentHomeMarker, revisions: ReadonlyMap<string, string>,
+  current: Buffer | null, currentHash?: string,
+): void {
+  for (const item of entries) {
+    const managed = currentHash ?? (current ? hash(project(current, item.spec, item.group)) : undefined);
+    if (revisions.get(item.id) !== hash(stable({ base: marker.files[item.id], user: item.hash, managed }))) {
+      throw new Error('Configuration changed; review the differences again before importing');
+    }
+  }
 }
 
 /** Migration-only edit, guarded by the same safe read and an optimistic content check. */
