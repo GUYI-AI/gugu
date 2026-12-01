@@ -37,14 +37,19 @@ function setup(ownerReady: Promise<void> = Promise.resolve()) {
     createLogger: () => ({ warn: vi.fn(), error: vi.fn() }),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('    // @@@task-shell-port (#5012)')
+  const start = source.indexOf('    const sessionpageIdentityHost = installDesktopSessionIdentity')
   const end = source.indexOf('    const ownerConnections =', start)
   if (start < 0 || end < 0) throw new Error('Missing session identity startup wiring')
   const { outputText } = ts.transpileModule(`(async () => {
     ${source.slice(start, end)}
     return { sessionpageIdentityDeps, adoptTaskNames, nativeInbox }
   })()`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
-  const installed = runInNewContext(outputText, globals) as Promise<{
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-identity-boot.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const factory = runInNewContext(`${helperJs}\nexports`, { exports: {}, require: () => globals })
+  const installed = runInNewContext(outputText, { ...globals, ...factory }) as Promise<{
     sessionpageIdentityDeps: object; adoptTaskNames: () => Promise<void>; nativeInbox: object
   }>
   return { ...globals, installed, identityHost, nativeInbox }

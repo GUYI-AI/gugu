@@ -111,7 +111,7 @@ import './wechat/handoff' // load order only: used by ./wechat/handoff-host
 import './wechat/store' // load order only: used by ./wechat/handoff-host
 import './device-command-wake' // load order only: used by ./device-runtime-start
 import { subscribeDesktopOwnerBroadcast } from './owned-agent-changes'
-import { createCloudTaskNameAdopter } from './sessionpage/cloud-task-names'
+import './sessionpage/cloud-task-names' // load order only: used by ./sessionpage/desktop-identity-boot
 import './device-rpc-responder' // load order only: used by ./device-runtime-start
 import {
   platformCredentials,
@@ -221,7 +221,7 @@ import './sessionpage/sessionpage-birth-group-join' // load order only: used by 
 import { installSessionIdentityEvents } from './sessionpage/session-identity-events'
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
-import { createSessionpageIdentityHost } from './sessionpage/sessionpage-identity-host'
+import './sessionpage/sessionpage-identity-host' // load order only: used by ./sessionpage/desktop-identity-boot
 import { createSessionpageProjectGroupHost } from './sessionpage/sessionpage-project-group-binding'
 import './sessionpage/project-agent-notice' // load order only: used by ./local-session-actions
 import { onProjectGroupMappingChanged } from './sessionpage/sessionpage-project-groups'
@@ -415,6 +415,7 @@ import { createMainWindowPresentation, WINDOW_TONE_BG } from './main-window-pres
 import { startDesktopServerRuntime } from './server/desktop-server-boot'
 import { createExtensionGatewayRuntimeHost } from './extension-gateway-runtime-host'
 import { createDesktopMenuHost } from './desktop-menu-host'
+import { installDesktopSessionIdentity, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
@@ -2057,53 +2058,17 @@ app.whenReady().then(async () => {
       liveState: id => emdash.emdashSessionArchivalState(id),
       inventory: () => emdash.emdashSessionpageInventory(), subscribe: listener => emdash.onEmdashSessionpageReapTrigger(listener) })
     app.once('will-quit', sessionpageArchival.stop)
-    // @@@task-shell-port (#5012) 「给会话开账号」的口与网页版无头宿主共用(sessionpage-identity-host.ts);
-    // 这里只喂它桌面版的四样:登录态、设备 id、项目名、会话事实。
-    const sessionpageIdentityHost = createSessionpageIdentityHost({
-      beforeIdentityRemoval: async id => {
-        const settleRuntime = await deviceRuntimeHost?.beginAgentRemoval(id)
-        return removed => { settleRuntime?.(removed) }
-      },
-      getAuth: getSessionpageAuth,
-      // #4320② 锁内解析:localDeviceId 不起 tick,不会派发要同一把锁的设备命令。
-      resolveDeviceId: localDeviceId,
-      resolveProjectName: (projectId: string) => emdash.emdashProjectName(projectId),
-      birthGroupOf: (sessionId: string) => emdash.emdashBirthGroup(sessionId),
-      sessionFacts: (target, options) => emdash.emdashSessionProvisionInput(target, options),
-      listSessionFacts: () => emdash.emdashSessionpageSessionFacts(),
+    const sessionpageIdentityHost = installDesktopSessionIdentity({
+      emdash,
+      getSessionpageAuth,
+      localDeviceId,
+      getDeviceRuntimeHost: () => deviceRuntimeHost,
+      tellRenamedAgentsSession,
+      notifyAgentRenamed: value => sendUiEvent(MAIN_UI_EVENTS.ownedAgentRenamed, value),
     })
     const sessionpageIdentityDeps = sessionpageIdentityHost.provisionDeps
-    emdash.setSessionIdentityHost(sessionpageIdentityHost)
-    emdash.setTaskNamer({
-      defaultName: (provider, taken) => sessionpageIdentityHost.defaultTaskName(provider, taken),
-      // A task rename renames its agent: the shell's contacts re-read the published name.
-      renameBound: async (sessionId, agentUserId, name, source) => {
-        await sessionpageIdentityHost.renameBound(sessionId, agentUserId, name)
-        // A person renamed the task: its agent learns its new name (an automatic first name is not news to it).
-        if (source === 'manual') tellRenamedAgentsSession({ agentUserId, displayName: name })
-        sendUiEvent(MAIN_UI_EVENTS.ownedAgentRenamed, { agentUserId, displayName: name })
-      },
-    })
     await emdash.setTaskNameOwner(signedInAccountId())
-    // A name renamed offline is published once the backend answers this process again (no timer).
-    let publishing: Promise<void> | null = null
-    const publishPendingTaskNames = () => {
-      publishing ??= sessionpageIdentityHost.publishPendingNames()
-        .catch((error: unknown) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Publishing pending task names failed'))
-        .finally(() => { publishing = null })
-    }
-    onElectronCloudAnswer(() => { if (emdash.hasPendingTaskNames()) publishPendingTaskNames() })
-    publishPendingTaskNames()
-    // Cloud names first (a rename on another device is a person's), then the one-time legacy names (0043).
-    // Both need the projected roster, so they become available once the session host booted (below).
-    const adoptTaskNames = createCloudTaskNameAdopter({
-      adopt: () => sessionpageIdentityHost.adoptCloudNames().then(() => emdash.adoptLegacyTaskNames()).then(() => undefined),
-      failed: (error) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Adopting cloud task names failed'),
-    })
-    const nativeInbox = emdash.startNativeConversationInboxHost({
-      open: async target => (await sessionpageIdentityHost.ensureAgentAddress(target)).chatId, publication: sessionpageIdentityHost.nativePublication,
-      failed: error => createLogger('sessionpage/personal-inbox').warn({ error: String(error) }, 'Personal conversation address remains pending'),
-    })
+    const { adoptTaskNames, nativeInbox } = startSessionIdentityPublication(emdash, sessionpageIdentityHost)
     const ownerConnections = createConnectionRuntime({
       getAuth: getSessionpageAuth,
       instanceId: () => deviceRuntimeHost?.instanceId ?? null,
