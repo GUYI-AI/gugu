@@ -23,6 +23,9 @@ export { readCurrentActivityInput } from './core/sessions/session-activity-sourc
 import { installActivityCollector } from '@main/core/activity/collector'
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
 import { openLink } from './core/extensions/gugu-links'
+import { resolveCreateModelChoice } from './core/sessions/spawn-model-selection'
+import { setAgentScheduleDelivery } from './core/automations/actions/deliverToAgent'
+import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
 import type { LinkOpenOutcome } from '@shared/extensions/open-link'
 import * as path from 'node:path'
 import { appSourcesRoot, extensionDataRoot, extensionsService } from './core/extensions/extensions-root'
@@ -80,17 +83,24 @@ import { registerRPCRouter } from '@shared/lib/ipc/rpc'
 // install the same gate in this bundle instead of mutating a duplicate module.
 export { setPlatformRecoveryReadyGate } from './core/sessions/platform-recovery-gate'
 export { setSessionAdmissionPreparation } from './core/sessions/session-admission-preparation'
-export { assistantPanelLocal } from './core/app/assistant-panel-local'
+export { connectionLocal } from './core/app/connection-local'
 import { registerWebviewAttachPolicy } from '@main/app/webview-policy'
 import { setupPreviewProtocol } from '@main/core/files/preview-protocol'
 import {
   installExtensionBridgeRelay,
   requestExtensionInstallConsent,
+  setExtensionHostWindowChannel as bindExtensionHostWindowChannel,
+  type ExtensionHostWindowChannel,
 } from '@main/core/extensions/extension-bridge-relay'
 import {
+  answerCall,
   notifyExtensionAgentsChanged,
+  pushAppStateToAllSurfaces,
+  pushContextToAllSurfaces,
   registerExtensionBridge,
+  stopPageWatches,
 } from '@main/core/extensions/extension-bridge'
+import { setProgramSurfaceBridge } from './core/extensions/extension-program-surface'
 import { runExtensionAgentAction } from '@main/core/extensions/extension-agent-actions'
 import { heardAgentEvent } from '@main/core/extensions/extension-agents'
 import { askInstallInSession } from '@main/core/extensions/consent-in-session'
@@ -121,6 +131,7 @@ import { tmuxBackendStartupSweepSettled } from './core/pty/tmux-backend-startup-
 import { sessions, workspaces as workspacesTable } from '@main/db/schema'
 import { eq } from 'drizzle-orm'
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer'
+import { setAgentNotificationOpener } from './core/agent-hooks/notification'
 import { reconcileSurvivorsWithPresence } from '@main/core/agent-hooks/presence-interrupt'
 import {
   closeInterruptedRunIntervals,
@@ -150,7 +161,8 @@ import { resolveAgentSessionProject } from '@main/core/projects/operations/resol
 import { resolveAssistantSessionWorkspace } from '@main/core/projects/operations/task-directory-workspace'
 import { runPendingAssistantProjectCleanup } from '@main/core/projects/operations/assistant-project-cleanup'
 export { setAssistantProjectCleanupOwner, runPendingAssistantProjectCleanup } from '@main/core/projects/operations/assistant-project-cleanup'
-import { persistedWorkspacePath, resolveSession } from '@main/core/projects/utils'
+import { persistedWorkspacePath, resolveSession, setWorkspaceRestorer } from '@main/core/projects/utils'
+import { workspaceBootstrapService } from './core/workspaces/workspace-bootstrap-service'
 import { RETIRED_REMOTE_WORKSPACE_MESSAGE } from '@main/core/workspaces/resolve-workspace-kind'
 import { archiveSession } from '@main/core/sessions/archiveSession'
 import { getSessions } from '@main/core/sessions/getSessions'
@@ -184,13 +196,12 @@ import { pluginRegistry, type AgentProviderId } from '@gugu/session-plugins/agen
 import {
   localSessionIds,
   assertOutboundProjectIds,
-  resolveCreateModelChoice,
+  messageSessionDeliveryFrom,
   runRemoteSessionAction,
   runSessionAction,
   sessionCallerFacts,
   setRemotePaneOpener,
   setRemoteTaskViewers,
-  stopExactSessionpageSession,
   type SessionAction,
   type SessionCallerContext,
 } from '@main/core/sessions/session-orchestration'
@@ -221,12 +232,17 @@ import {
   disposeAgentConfigRuntimeProcess,
   initializeAgentConfigRuntimeProcess,
 } from '@main/core/agent-config/controller'
+import { clearAgentAuthExpired, markAgentAuthExpired } from '@main/core/agent-config/runtime-process/host'
+import { setAcpRuntimePorts } from '@main/core/acp/runtime-process/host'
+import type { AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns'
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge'
 import {
+  revertPointStartedAt,
   setConnectionConfigRootResolver,
   setSessionStatusFeed,
 } from '@main/core/session-timeline/service'
-import { connectionConfigRoot, managedConfigRoot } from '@main/core/agents/harness-connections'
+import { connectionConfigRoot, managedConfigRoot, setSubscriptionMigrationPreparation } from '@main/core/agents/harness-connections'
+import { prepareSubscriptionMigration } from './core/sessions/subscription-migration'
 import { setSessionCancel, setSessionWake } from '@main/core/session-timeline/write-bridge'
 import { setOtherMachines } from '@main/core/sessions/session-family'
 import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
@@ -234,7 +250,7 @@ import { hasPendingTaskNames, loadTaskNames, setTaskNamer, setTaskNameOwner } fr
 import { adoptLegacyTaskNames } from '@main/core/sessions/renameSession'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
 import { answerAppMessage } from '@main/core/extensions/extension-send'
-import { answerAppCall } from '@main/core/extensions/app-programs-elsewhere'
+import { answerAppCall } from '@main/core/extensions/app-call-from-machine'
 export { spawnAgentForExtension } from '@main/core/extensions/extension-agents'
 export { answerAppMessage, answerAppCall, setAgentSessionHost }
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
@@ -325,7 +341,6 @@ export {
 export { getRuntimeUpgradeRequirement } from '@main/core/sessions/spawn-failure'
 export {
   setSessionMessageRouter,
-  setSessionMessageOutboxReady,
   type SessionMessageRouter,
 } from '@main/core/sessions/session-message-router'
 export {
@@ -353,10 +368,13 @@ export {
 // @@@2374 — 扩展的宿主动作(改标题/角标、开浏览器 tab、报错、投进对话)最后一步必须回到宿主
 // 那个渲染器。宿主的 renderer 通道住在 main.js 里,会话页这一侧 import 不到它——相对 import
 // 只会把那个模块**再打一份**进本 bundle,而那一份的窗口永远是 null。所以走注入。
-export {
-  setExtensionHostWindowChannel,
-  type ExtensionHostWindowChannel,
-} from '@main/core/extensions/extension-bridge-relay'
+export type { ExtensionHostWindowChannel }
+export function setExtensionHostWindowChannel(channel: ExtensionHostWindowChannel | null): void {
+  bindExtensionHostWindowChannel(channel, {
+    pushAppState: pushAppStateToAllSurfaces,
+    pushContext: pushContextToAllSurfaces,
+  })
+}
 import { reconcileResourceSampler, stopResourceSampler } from '@main/core/resource-monitor/resource-sampler'
 import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/core/dependencies/dependency-managers'
 import { warmBundledMise } from '@main/core/dependencies/mise-installer'
@@ -448,7 +466,7 @@ export async function bootEmdashModule(ipcMain: IpcMain): Promise<void> {
 
 /** Host service readiness, rather than module initialization, starts the optional index work. */
 export function startSessionpageSearchBackfill(logger: SessionIndexLogger): void {
-  void indexSessionsInBackground(logger).catch(error => logger.error({ error: String(error) }, 'Session index failed'))
+  void indexSessionsInBackground(logger).catch((error: unknown) => logger.error({ error: String(error) }, 'Session index failed'))
 }
 
 async function maybeStartDevWsHost(): Promise<HostIpc | null> {
@@ -477,6 +495,19 @@ export type SessionHostBootOptions = {
 export async function bootSessionHostCore(options: SessionHostBootOptions): Promise<void> {
   options = { ...options, hostIpc: withDatabaseActivity(options.hostIpc) }
   setHostIpc(options.hostIpc)
+  setWorkspaceRestorer((projectId, workspaceId) =>
+    workspaceBootstrapService.ensureWorkspaceSetupForWorkspace(projectId, workspaceId)
+  )
+  const authExpiryWriter: AuthExpiryWriter = {
+    mark: markAgentAuthExpired,
+    clear: clearAgentAuthExpired,
+    log: (message, detail) => log.warn(message, detail),
+  }
+  agentHookService.setAuthExpiryWriter(authExpiryWriter)
+  setAcpRuntimePorts({ authExpiryWriter, revertBoundary: revertPointStartedAt })
+  setSubscriptionMigrationPreparation(prepareSubscriptionMigration)
+  setAgentScheduleDelivery(messageSessionDeliveryFrom)
+  setProgramSurfaceBridge({ answerCall, stopPageWatches })
   // 经网络连进来的线(别的电脑、手机)开的时间线 / 会话列表订阅,线断了一并拆:寿命跟着连接走,❌ 另设保活。
   options.hostIpc.onConnectionClosed?.(releaseSubscriptionsOf)
   // #2558 一条线断了,它正在放的首轮附件不会再放完:那几句照已放好的发出,❌ 一直等。
@@ -723,7 +754,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   appService.initialize()
   await appSettingsService.initialize()
   // 「终端」开关还没定值(升级上来的第一次启动)就按老用户迁移规则算一次写回,渲染层与新会话都读这一份。
-  await settleTerminalEnabled().catch((e) => log.warn('terminal setting: migration failed; it stays off until set', { error: e }))
+  await settleTerminalEnabled().catch((e: unknown) => log.warn('terminal setting: migration failed; it stays off until set', { error: e }))
   // #2548 一张表侧栏的第一次启动:项目里置顶的会话一并固定到左侧栏(标记守着,只一次)。失败不拦启动:标记没写,下次启动重来。
   try {
     upgradeProjectPinsToSidebarOnce()
@@ -734,6 +765,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   setBrowserCorsRelaxationSettings(await appSettingsService.get('browser'))
   await promptLibraryService.initialize()
   // 写入者先于任何事件来源就位:它订 hook 总线,births / 收残 / 回收都经它(spec agent-status-writer)。
+  setAgentNotificationOpener(openLink)
   agentStatusWriter.initialize(agentHookService)
   installSessionsGoneFeed()
   onSessionsGone((scope) => {
@@ -744,15 +776,15 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
     noteDatabaseActivity()
     if (reading.status === 'idle' && reading.detail === 'done') sessionBootTasks.clearTask(sessionId)
   })
-  agentHookService.initialize().catch((e) => {
+  agentHookService.initialize().catch((e: unknown) => {
     log.error('Failed to start agent event service:', e)
   })
 
   // --- Wire surface #2: ACP + agent-config runtime workers (index.ts:159-165). ---
-  initializeAcpRuntimeProcess().catch((e) => {
+  initializeAcpRuntimeProcess().catch((e: unknown) => {
     log.error('Failed to start ACP runtime process:', e)
   })
-  initializeAgentConfigRuntimeProcess().catch((e) => {
+  initializeAgentConfigRuntimeProcess().catch((e: unknown) => {
     log.error('Failed to start agent-config runtime process:', e)
   })
   acpAgentStatusBridge.initialize()

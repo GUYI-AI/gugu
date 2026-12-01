@@ -1,5 +1,6 @@
 import { JsonlFramer, readAllLines } from '../jsonl.mjs'
-import { open, readdir, realpath, stat } from 'node:fs/promises'
+import type { Dirent, Stats } from 'node:fs'
+import { open, readdir, realpath, stat, type FileHandle } from 'node:fs/promises'
 import { basename, join, sep } from 'node:path'
 import type { JsonlSearchResult } from './runtimeInfo'
 import { readDeliveryEnvelope } from './deliveryEnvelope'
@@ -39,7 +40,7 @@ async function listFilesByExtension(
   signal?: AbortSignal
 ): Promise<string[] | null> {
   signal?.throwIfAborted()
-  let entries
+  let entries: Dirent[]
   try {
     entries = await readdir(root, { withFileTypes: true })
   } catch (error) {
@@ -84,7 +85,7 @@ export async function readFirstLines(
   const frames = new JsonlFramer()
   const lines: string[] = []
   let position = 0
-  let handle
+  let handle: FileHandle | undefined
   try {
     signal?.throwIfAborted()
     handle = await open(path, 'r')
@@ -205,7 +206,7 @@ export async function describeTranscript(
   const spec = requireTranscriptSourceSpec(source)
   // 单个文件被删/EACCES/EIO → 跳过该文件，不让一个坏文件毁掉整份清单（840 个文件里
   // 一个权限坏的备份不该让导入功能全机不可用）。
-  let info
+  let info: Stats
   let lines: string[]
   try {
     options.signal?.throwIfAborted()

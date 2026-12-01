@@ -258,7 +258,7 @@ export function usePty(
     const selection =
       termRef.current?.getSelection() || getRecentSelection(lastSelectionRef.current);
     if (selection) {
-      void platform.writeClipboardText(selection).catch((error) => { log.error({ error: error }, 'action failed'); toast({ title: translateSessionMessage('task.copyFailed'), description: messageForUser(error), tier: 'error' }); });
+      void platform.writeClipboardText(selection).catch((error: unknown) => { log.error({ error: error }, 'action failed'); toast({ title: translateSessionMessage('task.copyFailed'), description: messageForUser(error), tier: 'error' }); });
     }
   }, []);
 

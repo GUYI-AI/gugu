@@ -14,7 +14,6 @@ function loadWechatWiring(serverMode = false) {
   const handOffLegacyWechat = vi.fn(async (_options: { client: ClientConfig | null }) => {})
   const warn = vi.fn()
   const globals = {
-    desktopAuthProvider: () => ({ getAuth }),
     cloudComputerBaseUrl: vi.fn<() => string | null>().mockReturnValue('https://wechat.example.test'),
     cloudComputerEnabled: () => true,
     getSupabaseUrl: () => 'https://identity.example.test',
@@ -38,7 +37,7 @@ function loadWechatWiring(serverMode = false) {
     require: () => globals,
     exports: {},
     process: globals.process,
-    options: { serverMode, desktopAuthProvider: globals.desktopAuthProvider },
+    options: { serverMode, readAuth: getAuth },
     Error,
   }) as () => void
   return { kick, getAuth, warn, ...globals }

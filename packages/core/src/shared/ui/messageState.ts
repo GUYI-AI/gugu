@@ -17,6 +17,26 @@ function maxDeliveryStatus(
   return deliveryRank[a] >= deliveryRank[b] ? a : b
 }
 
+// @@@per-message-read (#598) - reads are monotonic; UNION readers so a stale fetch can't drop a
+// realtime-added reader (mirrors the non-downgrade of delivery_status in mergeMessageState).
+function mergeReaders(existing: MessageItem, incoming: MessageItem): MessageItem['readers'] {
+  return existing.readers?.length || incoming.readers?.length
+    ? [...new Set([...(existing.readers ?? []), ...(incoming.readers ?? [])])]
+    : incoming.readers
+}
+
+// Question settlement is terminal. A page requested before it committed must not reopen the same card.
+function settledCardContent(existing: MessageItem, incoming: MessageItem): MessageItem['content'] {
+  let content = incoming.content
+  if (existing.content_type === 'card' && incoming.content_type === 'card' && !incoming.retracted_at) {
+    const previousCard = parseComposerCard(existing.content)
+    const nextCard = parseComposerCard(incoming.content)
+    if (previousCard?.type === 'question' && previousCard.settled && nextCard?.type === 'question'
+      && previousCard.questionId === nextCard.questionId && !nextCard.settled) content = existing.content
+  }
+  return content
+}
+
 export function mergeMessageState(existing: MessageItem | undefined, incoming: MessageItem): MessageItem {
   if (!existing) return incoming
 
@@ -26,20 +46,8 @@ export function mergeMessageState(existing: MessageItem | undefined, incoming: M
   const localSendState = isPersisted
     ? null
     : incoming.local_send_state ?? existing.local_send_state ?? null
-  // @@@per-message-read (#598) - reads are monotonic; UNION readers so a stale fetch can't drop a
-  // realtime-added reader (mirrors the non-downgrade of delivery_status above).
-  const mergedReaders =
-    existing.readers?.length || incoming.readers?.length
-      ? [...new Set([...(existing.readers ?? []), ...(incoming.readers ?? [])])]
-      : incoming.readers
-  // Question settlement is terminal. A page requested before it committed must not reopen the same card.
-  let content = incoming.content
-  if (existing.content_type === 'card' && incoming.content_type === 'card' && !incoming.retracted_at) {
-    const previousCard = parseComposerCard(existing.content)
-    const nextCard = parseComposerCard(incoming.content)
-    if (previousCard?.type === 'question' && previousCard.settled && nextCard?.type === 'question'
-      && previousCard.questionId === nextCard.questionId && !nextCard.settled) content = existing.content
-  }
+  const mergedReaders = mergeReaders(existing, incoming)
+  const content = settledCardContent(existing, incoming)
 
   return {
     ...incoming,

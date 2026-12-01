@@ -18,7 +18,7 @@
  * 前置读取失败保持原有随包策略;一旦选定需下载的配对桥,下载失败沿现有错误边界报告,由用户重试。
  */
 import { join } from 'node:path';
-import { createLogger } from '../../../../../lib/logger';
+import { createLogger } from '../../../../../foundation/lib/logger';
 import {
   newerCompat,
   pickRelease,

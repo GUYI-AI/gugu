@@ -8,7 +8,7 @@ import { createLogger } from './lib/logger'
 import type { SessionpageLocalDeliveryRouter } from './sessionpage/session-injection'
 import { createDeviceDeliveryBridge } from './sessionpage/device-delivery-bridge'
 import { provisionSessionpageAgentForSession, sessionpageAgentSessionForStart } from './sessionpage/emdash-agent-provisioning'
-import { isPersonalAssistantAgent, isRetiredAssistant } from './sessionpage/assistant-agent-role'
+import { isRetiredAssistant, isRetiredAssistantAgent } from './sessionpage/retired-assistant'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type DeliveryBridgeOptions = Parameters<typeof createDeviceDeliveryBridge>[1]
@@ -78,7 +78,7 @@ export function buildDeviceSessionpageBridge(deps: DeviceSessionpageBridgeDeps) 
       bmark('sessionpage-loaded')
       const existingSessionId = await sessionpageAgentSessionForStart(input.agentUserId, auth.userId)
       // gugu-dev#1708 The personal assistant is retired: it is not started here, nor moved here.
-      if (await isPersonalAssistantAgent(auth, input.agentUserId)) throw new Error('assistant_retired')
+      if (await isRetiredAssistantAgent(auth, input.agentUserId)) throw new Error('assistant_retired')
       if ((await deps.authProvider()?.getAuth())?.userId !== auth.userId) throw new Error('Agent creation account changed')
       return emdash.startSessionpageAgentSession({
         agentUserId: input.agentUserId,

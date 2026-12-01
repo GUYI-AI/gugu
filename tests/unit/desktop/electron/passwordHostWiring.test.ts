@@ -47,10 +47,9 @@ function install(serverMode: boolean, closureReady = true) {
     app: { getPath: () => 'user-data' },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const anchor = source.indexOf('    const getSessionpageAuth = mainAccount.sessionpageAuth')
-  const start = source.indexOf('    installDesktopPasswordVaultHost({', anchor)
+  const start = source.indexOf('    installDesktopPasswordVaultHost({')
   const end = source.indexOf('    sessionpageArchival =', start)
-  if (anchor < 0 || start < 0 || end < 0) throw new Error('Missing password vault host wiring')
+  if (start < 0 || end < 0) throw new Error('Missing password vault host wiring')
   const { outputText } = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })

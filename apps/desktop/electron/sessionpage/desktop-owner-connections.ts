@@ -8,7 +8,7 @@ import { createConnectionRuntime } from './connection-runtime'
 export function createDesktopOwnerConnectionRuntime({
   emdash, getSessionpageAuth, getDeviceRuntimeHost, localDeviceId,
 }: {
-  emdash: Pick<typeof import('./emdash-main-bridge'), 'assistantPanelLocal'>
+  emdash: Pick<typeof import('./emdash-main-bridge'), 'connectionLocal'>
   getSessionpageAuth: ReturnType<typeof createAccountAuth>['sessionpageAuth']
   getDeviceRuntimeHost: () => Pick<DeviceRuntimeHost, 'instanceId'> | null
   localDeviceId: () => Promise<string | null>
@@ -17,7 +17,7 @@ export function createDesktopOwnerConnectionRuntime({
     getAuth: getSessionpageAuth,
     instanceId: () => getDeviceRuntimeHost()?.instanceId ?? null,
     deviceId: async () => { const id = await localDeviceId(); if (!id) throw new Error('CONNECTION_DEVICE_UNAVAILABLE'); return id },
-    local: emdash.assistantPanelLocal,guguHome: resolveGuguHome(process.env),
+    local: emdash.connectionLocal,guguHome: resolveGuguHome(process.env),
     subscribeChanges: (ownerId,changed) => subscribeDesktopOwnerBroadcast({ supabase,
       warn: message => createLogger('owner-connections').warn({},message),
       topic: `gugu:user:${ownerId}:events`,event: 'connection_changed',label: `owner-connections:${ownerId}`,said: 'Owner connections',onChanged: changed }),

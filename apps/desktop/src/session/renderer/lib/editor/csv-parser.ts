@@ -44,7 +44,7 @@ export function parseCsv(content: string): CsvParseResult {
 
   for (let index = 0; index < content.length; index += 1) {
     const char = content[index];
-    if (char === '"' && (inQuotes || (!quotedCell && !cellStarted))) {
+    if (togglesQuote(char, inQuotes, quotedCell, cellStarted)) {
       quotedCell = true;
       if (inQuotes && content[index + 1] === '"') {
         append('"');
@@ -54,7 +54,7 @@ export function parseCsv(content: string): CsvParseResult {
       }
     } else if (char === ',' && !inQuotes) {
       pushCell();
-    } else if ((char === '\n' || char === '\r') && !inQuotes) {
+    } else if (isLineBreak(char) && !inQuotes) {
       if (char === '\r' && content[index + 1] === '\n') index += 1;
       pushRow();
     } else {
@@ -62,9 +62,23 @@ export function parseCsv(content: string): CsvParseResult {
     }
   }
 
-  if (quotedCell || cellStarted || row.length > 0 || content.endsWith(',')) {
+  if (hasPendingRow(quotedCell, cellStarted, row, content)) {
     pushRow();
   }
 
   return { rows, truncatedRows, truncatedColumns };
+}
+
+/** A quote opens a quoted cell, or (inside one) closes it or starts an escaped quote. */
+function togglesQuote(char: string, inQuotes: boolean, quotedCell: boolean, cellStarted: boolean): boolean {
+  return char === '"' && (inQuotes || (!quotedCell && !cellStarted));
+}
+
+function isLineBreak(char: string): boolean {
+  return char === '\n' || char === '\r';
+}
+
+/** The input ended inside a row that has not been pushed yet. */
+function hasPendingRow(quotedCell: boolean, cellStarted: boolean, row: string[], content: string): boolean {
+  return quotedCell || cellStarted || row.length > 0 || content.endsWith(',');
 }

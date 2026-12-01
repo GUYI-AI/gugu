@@ -9,7 +9,6 @@ function loadClientWiring() {
   const getAuth = vi.fn<() => Promise<{ accessToken: string; userId: string } | null>>()
     .mockResolvedValue({ accessToken: 'personal-first', userId: 'owner' })
   const globals = {
-    desktopAuthProvider: () => ({ getAuth }),
     cloudComputerBaseUrl: vi.fn<() => string | null>().mockReturnValue('https://compute.example.test'),
     cloudComputerEnabled: () => true,
     getSupabaseUrl: () => 'https://identity.example.test',
@@ -22,10 +21,10 @@ function loadClientWiring() {
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const open = runInNewContext(`${outputText}\nexports.createCloudComputerClientHost(desktopAuthProvider)`, {
+  const open = runInNewContext(`${outputText}\nexports.createCloudComputerClientHost(getAuth)`, {
     require: () => globals,
     exports: {},
-    desktopAuthProvider: globals.desktopAuthProvider,
+    getAuth,
     process: globals.process,
   }) as () => Promise<ClientOptions | null>
   return { open, getAuth, ...globals }

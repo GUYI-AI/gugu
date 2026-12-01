@@ -11,11 +11,9 @@ const io = vi.hoisted(() => ({
   readFirstRunProgress: vi.fn(async () => ({ stage: 'profile', occupation: null })),
   writeOccupation: vi.fn(async () => undefined),
   finishFirstRun: vi.fn(async () => '2026-11-09T00:00:00Z'),
-  startFirstRunHints: vi.fn(async () => undefined),
   enrollSampleProject: vi.fn(async (_userId: string) => undefined),
 }))
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
-vi.mock('../../../../apps/desktop/src/lib/firstRunHints', () => ({ startFirstRunHints: io.startFirstRunHints, readFirstRunHints: vi.fn(async () => null), parseFirstRunHints: () => null, allFirstRunHintsDismissed: () => true, dismissFirstRunHints: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/sampleProject', () => ({ enrollSampleProject: io.enrollSampleProject }))
 vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: { updateNickname: vi.fn(async () => ({ success: true })), updateAvatar: vi.fn() } }))
 vi.mock('../../../../apps/desktop/src/components/firstRun/FirstRunInstallProvider', () => ({

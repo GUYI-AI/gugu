@@ -118,7 +118,7 @@ export async function projectionClient(host: ProjectionHost, id: string, options
       presentation.close();
       painted = sequence = 0;
       state('connecting');
-      resetting = bridge.watch({ id, watchId, presentation: 1 }).catch(error => {
+      resetting = bridge.watch({ id, watchId, presentation: 1 }).catch((error: unknown) => {
         state('closed', error instanceof Error ? error.message : String(error));
         throw error;
       }).finally(() => { resetting = null; });

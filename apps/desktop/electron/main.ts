@@ -132,7 +132,6 @@ import {
   clearHumanAuthSession,
   writeHumanAuthSession,
   type DeviceRuntimeHost,
-  type RuntimeAuth,
   setCoreLoggerFactory
 } from '@gugu/core'
 import '@gugu/core/cloud/config' // load order only: used by ./server/desktop-server-boot
@@ -234,7 +233,7 @@ import './extension-gateway' // load order only: used by ./extension-gateway-run
 import './app-scope' // load order only: used by ./sessionpage-boot-continuation
 import { installSessionIntegrationMcp } from './sessionpage/session-integration-mcp-host'
 import './sessionpage/connection-runtime' // load order only: used by ./sessionpage/desktop-owner-connections
-import './sessionpage/assistant-agent-role' // load order only: used by ./sessionpage/desktop-project-host
+import './sessionpage/retired-assistant' // load order only: used by ./sessionpage/desktop-project-host
 import { buildDeviceSessionpageBridge } from './device-sessionpage-bridge'
 import './stable-mcp-persistence' // load order only: used by ./mcp-startup-host
 import {
@@ -492,11 +491,16 @@ const mainAccount = createAccountAuth({
   provider: () => authProvider,
   adopt: (created) => { authProvider = created },
   createProvider: () => createPushedRuntimeAuthProvider(() => pushedHumanAuth),
+  pushedAuth: () => pushedHumanAuth,
+  ...(SERVER_MODE ? { serverAccountId: () => serverAuth?.signedInUserId() ?? null } : {}),
 })
+const {
+  accountId, auth: readAuth, provider: desktopAuthProvider, requireAuth, sessionpageAuth: getSessionpageAuth,
+} = mainAccount
 // server 模式下没有渲染进程可问:登录态由主进程持有,四处 `authProvider ??= …` 因此直接拿到它。
 let serverAuth: ServerAuthProvider | null = null
 const projectionDeviceRuntime = createDesktopProjectionHost({
-  desktopAuthProvider,
+  readAuth,
   getDeviceRuntimeHost: () => deviceRuntimeHost,
   loadEmdashBridge,
 })
@@ -506,14 +510,14 @@ if (SERVER_MODE) {
 }
 // F33 渲染进程推来的会话(见下面 human-auth-session:write / clear)。桌面模式的 getAuth 平时就用它。
 let pushedHumanAuth: PushedRuntimeAuth = undefined
+const rendererAccountKnown = Promise.withResolvers<void>()
 let humanAuthRevision = 0
 
-function desktopAuthProvider(): RuntimeAuthProvider { return mainAccount.provider() }
-const cloudComputerClient = createCloudComputerClientHost(desktopAuthProvider)
-const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, desktopAuthProvider })
+const cloudComputerClient = createCloudComputerClientHost(readAuth)
+const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })
 bindElectronSupabaseAuth(async (forceRefresh) =>
-  (await desktopAuthProvider().getAuth({ forceRefresh }))?.accessToken ?? null)
-const questionCardSync = startDesktopQuestionCardSync(() => desktopAuthProvider().getAuth())
+  (await readAuth({ forceRefresh }))?.accessToken ?? null)
+const questionCardSync = startDesktopQuestionCardSync(readAuth)
 void app.whenReady().then(() => questionCardSync.wake())
 app.once('will-quit', questionCardSync.stop)
 let primaryGuguMcpHost: DesktopGuguMcpHost | null = null
@@ -619,9 +623,9 @@ const {
 
 // App 页的 `operator.guguNumber`:登录账号自己的咕咕号,按信封同一张身份表查,一个账号查一次。
 const selfGuguNumber = createSelfGuguNumber({
-  userId: () => signedInAccountId(),
+  userId: accountId,
   lookup: async (userId) => {
-    const auth = await (authProvider ?? desktopAuthProvider()).getAuth()
+    const auth = await readAuth()
     if (auth?.userId !== userId) throw new Error('the account changed while its 咕咕号 was looked up')
     const identity = (await resolveGuguIdsForInbox([userId], auth.accessToken)).get(userId)
     if (!identity) throw new Error(`no identity row for ${userId}`)
@@ -813,7 +817,7 @@ registerAppServicesIpcHandlers({
   updaterLogger: () => updaterLogger,
 })
 const teamPaymentCheckout = registerTeamPaymentHost({
-  auth: () => desktopAuthProvider().getAuth(),
+  auth: readAuth,
   getWindow: () => mainWindow,
   title: () => hostCopy().teamPaymentTitle,
 })
@@ -821,7 +825,7 @@ registerAuthLinkIpcHandlers({ mainWindow: () => mainWindow, linkScheme: () => GU
 const {
   remoteFileTempRoot, remoteFileOpenDirectories, desktopFiles, nativeFiles, drainProjectFiles, resumeDeclaredUploads, sessionSocialBridge,
 } = installDesktopFileHost({
-  desktopAuthProvider,
+  readAuth,
   requireAuth,
   links: () => sshLinks,
   linkReaches,
@@ -846,7 +850,7 @@ function handleShellChannel(channel: string, handler: Parameters<typeof ipcMain.
   remoteShellHandlers.set(channel, handler)
 }
 
-registerSessionpagePlatformIpcHandlers({ handleShellChannel, desktopAuthProvider, desktopFiles })
+registerSessionpagePlatformIpcHandlers({ handleShellChannel, desktopAuthProvider, readAuth, desktopFiles })
 
 // 后端恢复(这个宿主的心跳失败过又答上,见 backendReachability):起不来、还压着消息的会话各自重来一次,
 // 先清它的取票退避 —— 和人点重试同一条路。没有窗口的宿主也一样。
@@ -863,31 +867,23 @@ registerClipboardNotificationIpcHandlers({ showAppNotification })
 // 宿主不再有 2 秒一轮的 tick 去「碰巧发现」登录了;不通知的话,要等一个对账周期(30 s)设备才跟上。
 let adoptCloudTaskNames: (() => Promise<void>) | null = null
 
-function humanAuthUserId(): string | null {
-  return typeof pushedHumanAuth === 'object' ? pushedHumanAuth?.userId ?? null : null
-}
-
-/** 这个进程此刻登着的账号:server 的登录态由主进程自己持有(server-auth),桌面是渲染层推来的那份。属主一律问它。 */
-function signedInAccountId(): string | null {
-  return SERVER_MODE ? serverAuth?.signedInUserId() ?? null : humanAuthUserId()
-}
-
 const externalImport = SERVER_MODE ? null : registerExternalImportIpc({
   ipc: ipcMain,
   getWindow: () => mainWindow,
-  getOwner: signedInAccountId,
+  getOwner: accountId,
 })
 
 function onHumanAuthSessionChanged(): void {
+  if (pushedHumanAuth !== undefined) rendererAccountKnown.resolve()
   resumeAccountClosureV2()
   void questionCardSync.wake()
   externalImport?.ownerChanged()
   resumeDeclaredUploads()
   projectionDeviceRuntime.invalidate()
-  void emdashBridgeModule?.setTaskNameOwner(signedInAccountId())
+  void emdashBridgeModule?.setTaskNameOwner(accountId())
     .then(() => adoptCloudTaskNames?.())
     .catch(error => createLogger('sessionpage/names').error({ error: String(error) }, 'Task name owner change failed'))
-  void nativeFiles.ownerChanged(signedInAccountId()).catch(error => createLogger('files').warn({ error: String(error) }, 'File handle cleanup failed'))
+  void nativeFiles.ownerChanged(accountId()).catch(error => createLogger('files').warn({ error: String(error) }, 'File handle cleanup failed'))
   void refreshElectronSupabaseAuth().catch((error: unknown) => {
     createLogger('device-runtime/auth').warn({ error: String(error) }, 'Realtime account auth update failed')
   })
@@ -919,7 +915,7 @@ function desktopClosureHost() {
     setDesktopClosureService: (service) => (desktopClosureService = service),
     pushedHumanAuth: () => pushedHumanAuth,
     setPushedHumanAuth: (auth) => { pushedHumanAuth = auth },
-    humanAuthUserId,
+    humanAuthUserId: accountId,
     sessionLifeBooted: () => sessionLifeBooted,
     deviceRuntimeHost: () => deviceRuntimeHost,
     bootedSessionLife,
@@ -944,7 +940,7 @@ function desktopClosureV2Host(): Promise<ReturnType<typeof createDesktopClosureV
     localDeviceId,
     sessionLifeBooted: () => sessionLifeBooted,
     bootedSessionLife,
-    humanAuthUserId,
+    humanAuthUserId: accountId,
     humanAuthRevision: () => humanAuthRevision,
     setHumanAuthRevision: (revision) => { humanAuthRevision = revision },
     deviceRuntimeHost: () => deviceRuntimeHost,
@@ -970,21 +966,21 @@ function bootedSessionLife() {
   return bridge.sessionLife()
 }
 async function sessionLifeLeaveIfChanging(nextUserId: string | null): Promise<void> {
-  const current = humanAuthUserId()
+  const current = accountId()
   if (sessionLifeBooted && current && current !== nextUserId) await bootedSessionLife().signOut()
 }
 async function sessionLifeEnter(): Promise<void> {
-  const userId = humanAuthUserId()
+  const userId = accountId()
   if (sessionLifeBooted && userId && (SERVER_MODE || !await desktopClosureHost().isPaused(userId))) await bootedSessionLife().signIn(userId)
 }
 // 「帮助改进咕咕」开关在所有桌面版上都记;真正发送仍只在配好接收地址的已发布 Beta 上(下一段)。
 const errorSummaryConsent = registerErrorSummaryConsent({
   eligible: !SERVER_MODE,
-  owner: () => pushedHumanAuth === undefined ? undefined : humanAuthUserId(),
+  owner: () => pushedHumanAuth === undefined ? undefined : accountId(),
 })
 registerErrorSummaryReporting({
   eligible: !SERVER_MODE && __GUGU_TIER__ === 'beta' && __GUGU_BUILD_DISTRIBUTION__ === 'published',
-  owner: () => pushedHumanAuth === undefined ? undefined : humanAuthUserId(),
+  owner: () => pushedHumanAuth === undefined ? undefined : accountId(),
 })
 const humanAuthSessionIpc = createHumanAuthSessionIpc({
   toAuth: runtimeAuthFromSupabaseTokens,
@@ -1001,7 +997,7 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
   prepareChange: SERVER_MODE ? undefined : createClosureAuthChange({
     ready: () => desktopClosureReady.promise,
     fence: desktopClosureHost,
-    source: () => ({ ownerId: humanAuthUserId(), generation: humanAuthRevision }),
+    source: () => ({ ownerId: accountId(), generation: humanAuthRevision }),
     leave: (source, next, qualify) => sessionLifeBooted
       ? bootedSessionLife().leaveForAuthChange(source, next, qualify) : qualify(),
   }),
@@ -1017,7 +1013,7 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
 })
 let mainRendererDocument = 0
 const identityMigrationPause = new IdentityMigrationPause({
-  owner: humanAuthUserId,
+  owner: accountId,
   pause: async owner => { if (sessionLifeBooted) await bootedSessionLife().pauseForIdentityMigration(owner) },
   settle: async () => {
     const settled = await settleResidualPlatformModelAccess(desktopAuthProvider(), liveTmuxSessionIds)
@@ -1029,7 +1025,7 @@ registerAccountSessionIpcHandlers({
   mainWindow: () => mainWindow,
   mainRendererDocument: () => mainRendererDocument,
   identityMigrationPause,
-  humanAuthUserId,
+  accountId,
   humanAuthSessionIpc,
   desktopFiles,
   deviceRuntimeHost: () => deviceRuntimeHost,
@@ -1057,8 +1053,8 @@ installSshMachines({
   serverMode: SERVER_MODE,
   sshMachineStore,
   mainWindow: () => mainWindow,
-  pushedHumanAuth: () => pushedHumanAuth,
-  desktopAuthProvider,
+  rendererAccountKnown: rendererAccountKnown.promise,
+  readAuth,
   requireAuth,
   deviceActionsRuntime,
   crossMachine,
@@ -1261,7 +1257,6 @@ function deviceActionCaller(): DeviceActionCaller {
   })
 }
 
-function requireAuth(): Promise<RuntimeAuth> { return mainAccount.requireAuth() }
 
 function linkReaches(deviceId: string): Promise<boolean> {
   return linkReachesDevice(deviceId, {
@@ -1330,7 +1325,7 @@ registerSessionpageAgentIpcHandlers({
   kickInboxForAgent,
   localDeviceId,
   deviceRuntimeHost: () => deviceRuntimeHost,
-  desktopAuthProvider,
+  readAuth,
 })
 // 主进程 → 界面的事件只经这一个口发,通道名取自 MAIN_UI_EVENTS(preload 按同一份定义转发),❌ 手写通道字符串。
 function sendUiEvent<T>(event: EventDefinition<T>, ...payload: T extends void ? [] : [T]): void {
@@ -1511,7 +1506,7 @@ app.whenReady().then(async () => {
     }))
     installCrossMachineSessionHost({
       emdash,
-      desktopAuthProvider,
+      readAuth,
       crossMachine,
       localSessionPeers,
       ensureSessionpageSessionReady,
@@ -1526,7 +1521,6 @@ app.whenReady().then(async () => {
     // archiving groups whose project is gone. Runs at boot (so removals made while gugu was closed still
     // converge) and on every session-page removal trigger. The reap itself is fail-loud/aggregated; here we only
     // log, because a failed reconcile must not take down the app — the next trigger retries it.
-    const getSessionpageAuth = mainAccount.sessionpageAuth
     installDesktopPasswordVaultHost({
       emdash,
       getSessionpageAuth,
@@ -1554,17 +1548,17 @@ app.whenReady().then(async () => {
       notifyAgentRenamed: value => sendUiEvent(MAIN_UI_EVENTS.ownedAgentRenamed, value),
     })
     const sessionpageIdentityDeps = sessionpageIdentityHost.provisionDeps
-    await emdash.setTaskNameOwner(signedInAccountId())
+    await emdash.setTaskNameOwner(accountId())
     const { adoptTaskNames, nativeInbox } = startSessionIdentityPublication(emdash, sessionpageIdentityHost)
     const ownerConnections = createDesktopOwnerConnectionRuntime({
       emdash, getSessionpageAuth, getDeviceRuntimeHost: () => deviceRuntimeHost, localDeviceId,
     })
     watchOwnerConnections = ownerConnections.watch
-    emdash.assistantPanelLocal.setOwnerConnectionControl(ownerConnections)
+    emdash.connectionLocal.setOwnerConnectionControl(ownerConnections)
     app.once('will-quit', () => { nativeInbox.dispose(); ownerConnections.dispose() })
     emdash.setSessionAdmissionPreparation(async (sessionId,text) => {
       if (!SERVER_MODE) {
-        const owner = humanAuthUserId()
+        const owner = accountId()
         if (!owner || !desktopClosureBootReady || await desktopClosureHost().isPaused(owner)) throw new ClosureFailure('closure_not_prepared')
       }
       return { text,accepted: async () => {} }
@@ -1714,7 +1708,7 @@ app.whenReady().then(async () => {
     // session-life signs in once the backend that owns it is up; later account changes come through the auth IPC.
     void emdashBoot.then(async () => {
       sessionLifeBooted = true
-      const auth = await desktopAuthProvider().getAuth()
+      const auth = await readAuth()
       if (auth?.userId && (SERVER_MODE || !await desktopClosureHost().isPaused(auth.userId))) await bootedSessionLife().signIn(auth.userId)
     }).catch((error: unknown) => createLogger('session-life').error({ error: String(error) }, 'session-life could not sign in at boot'))
     // 认回重启前留在 tmux 里的平台会话(#7120):它读 tmux 名与平台票账本,两样都是 boot 里段 2 迁移改的

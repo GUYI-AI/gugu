@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 function setup() {
   const auth = { userId: 'owner', accessToken: 'test-token' }
   const emdash = {
-    assistantPanelLocal: { setOwnerConnectionControl: vi.fn() },
+    connectionLocal: { setOwnerConnectionControl: vi.fn() },
     setProjectGroupHost: vi.fn(), setAssistantProjectCleanupOwner: vi.fn(),
     runPendingAssistantProjectCleanup: vi.fn(async () => {}),
     notifyProjectGroupBindingChanged: vi.fn(),
@@ -28,7 +28,7 @@ function setup() {
     createLogger: () => ({ warn: vi.fn(), error: vi.fn() }),
     app: { once: vi.fn() },
     createSessionpageProjectGroupHost: vi.fn(() => 'project-group-host'),
-    personalAssistantSessionBindings: vi.fn(async () => ['assistant-session']),
+    retiredAssistantSessionBindings: vi.fn(async () => ['assistant-session']),
     listAgents: vi.fn(async () => ['roster']),
     onElectronCloudAnswer: vi.fn(),
     onProjectGroupMappingChanged: vi.fn(),
@@ -78,7 +78,7 @@ describe('session owner cloud wiring', () => {
       event: 'connection_changed', topic: 'gugu:user:owner:events', onChanged: changed,
     }))
     expect(f.watchOwnerConnections).toBe(connection.watch)
-    expect(f.emdash.assistantPanelLocal.setOwnerConnectionControl).toHaveBeenCalledExactlyOnceWith(connection)
+    expect(f.emdash.connectionLocal.setOwnerConnectionControl).toHaveBeenCalledExactlyOnceWith(connection)
     const [event, stop] = f.app.once.mock.calls[0]
     expect(event).toBe('will-quit')
     stop()

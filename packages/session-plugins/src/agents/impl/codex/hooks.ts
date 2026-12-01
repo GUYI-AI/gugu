@@ -48,7 +48,7 @@ export function isLegacyCodexTrustFile(raw: string): boolean {
     const projects = parsed.projects;
     if (Object.keys(parsed).length !== 1 || !projects || typeof projects !== 'object' || Array.isArray(projects)) return false;
     const rows = Object.entries(projects);
-    return rows.length > 0 && rows.every(([cwd, entry]) => isAbsolute(cwd)
+    return rows.length > 0 && rows.every(([cwd, entry]: [string, unknown]) => isAbsolute(cwd)
       && entry && typeof entry === 'object' && Object.keys(entry).length === 1
       && 'trust_level' in entry && entry.trust_level === 'trusted') && stringify(parsed) === raw;
   } catch {

@@ -30,7 +30,6 @@ function loadFileWiring() {
     BrowserWindow: { getAllWindows: () => [liveWindow, closedWindow] },
     join,
     createDesktopFileAccess: () => ({ providers: {}, cloud: {} }),
-    desktopAuthProvider: () => ({ getAuth }),
     signedInFileRpc: vi.fn(),
     makeChatClient: vi.fn(),
     egress: { fetch: vi.fn() },
@@ -63,7 +62,7 @@ function loadFileWiring() {
     exports: {},
     process: globals.process,
     options: {
-      desktopAuthProvider: globals.desktopAuthProvider,
+      readAuth: getAuth,
       requireAuth: vi.fn(),
       links: () => null,
       linkReaches: globals.linkReaches,

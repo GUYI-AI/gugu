@@ -6,13 +6,13 @@ import { createElectronRealtimeClient } from './supabase'
 
 type EmdashBridge = typeof import('./sessionpage/emdash-main-bridge')
 
-export function createDesktopProjectionHost({ desktopAuthProvider, getDeviceRuntimeHost, loadEmdashBridge }: {
-  desktopAuthProvider: () => RuntimeAuthProvider
+export function createDesktopProjectionHost({ readAuth, getDeviceRuntimeHost, loadEmdashBridge }: {
+  readAuth: RuntimeAuthProvider['getAuth']
   getDeviceRuntimeHost: () => Pick<DeviceRuntimeHost, 'getRuntimeLease'> | null
   loadEmdashBridge: () => Pick<EmdashBridge, 'captureSessionpageProjectionViewer'> | null
 }) {
   return createProjectionDeviceRuntime({
-    auth: () => desktopAuthProvider().getAuth(), runtime: () => getDeviceRuntimeHost()?.getRuntimeLease() ?? null,
+    auth: readAuth, runtime: () => getDeviceRuntimeHost()?.getRuntimeLease() ?? null,
     resources: () => process.resourcesPath,
     capturePage: id => {
       const bridge = loadEmdashBridge()
@@ -20,7 +20,7 @@ export function createDesktopProjectionHost({ desktopAuthProvider, getDeviceRunt
       return bridge.captureSessionpageProjectionViewer(id)
     },
     openPipe: (deviceId, asker, handlers, signal) => openProjectionDevicePipe({
-      auth: () => desktopAuthProvider().getAuth(), createClient: createElectronRealtimeClient,
+      auth: readAuth, createClient: createElectronRealtimeClient,
       report: error => createLogger('projection/device').warn({ error: String(error) }, 'Late projection pipe cleanup failed'),
     }, deviceId, asker, handlers, signal),
     report: error => createLogger('projection/device').warn({ error: String(error) }, 'Projection device cleanup failed'),

@@ -32,7 +32,6 @@ import { rendererCommandEventName } from '../shared/renderer-command-protocol'
 import { imageCommandHandlers } from './lib/imagePreview'
 import { sessionCoordinator } from './lib/sessionCoordinator'
 import { publishSelfIdentity } from './lib/selfIdentityBridge'
-import { installAssistantPanelHost } from './components/assistant/assistant-panel-host'
 import { installConnectionHost } from './components/connections/connection-host'
 import { usePhoneImeDismiss } from './mobile/usePhoneImeDismiss'
 import { useAndroidNotificationReminder } from './lib/useAndroidNotificationReminder'
@@ -54,7 +53,7 @@ import { platform } from './platform'
 import { type RendererRpcHandlers, useRendererRpcHandlers } from './rpc-renderer/rendererRpc'
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher'
 
-if (typeof window !== 'undefined') { installAssistantPanelHost(); installConnectionHost() }
+if (typeof window !== 'undefined') installConnectionHost()
 
 function AuthenticatedProduct({ user }: { user: AuthUser }) {
   const [effectsActive, setEffectsActive] = useState(false)

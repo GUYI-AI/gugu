@@ -22,9 +22,9 @@ import { loadPreviewProtocol, setMachineFileStreams } from './host-api/file-stre
 import { sessionpageSurfaceKey } from './session-surface'
 
 export function installDesktopFileHost({
-  desktopAuthProvider, requireAuth, links, linkReaches, loadEmdashBridge, hasEmdashBridge, extensionActionsFor,
+  readAuth, requireAuth, links, linkReaches, loadEmdashBridge, hasEmdashBridge, extensionActionsFor,
 }: {
-  desktopAuthProvider: () => RuntimeAuthProvider
+  readAuth: RuntimeAuthProvider['getAuth']
   requireAuth: () => Promise<RuntimeAuth>
   links: () => HeldFileSshLinks | null
   linkReaches: (deviceId: string) => Promise<boolean>
@@ -34,8 +34,8 @@ export function installDesktopFileHost({
 }) {
   const remoteFileTempRoot = join(app.getPath('userData'), 'cache', 'remote-files')
   const remoteFileOpenDirectories = new Set<string>()
-  const desktopFiles = createDesktopFileAccess({ auth: () => desktopAuthProvider().getAuth(), tempRoot: remoteFileTempRoot,
-    rpc: signedInFileRpc(() => desktopAuthProvider().getAuth(), makeChatClient),
+  const desktopFiles = createDesktopFileAccess({ auth: readAuth, tempRoot: remoteFileTempRoot,
+    rpc: signedInFileRpc(readAuth, makeChatClient),
     fetch: egress.fetch, links,
     root: async projectId => { const bridge = loadEmdashBridge(); if (!bridge) throw new Error('Project registry is unavailable'); return bridge.emdashProjectRoot(projectId) },
     deviceStore: join(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
@@ -50,10 +50,10 @@ export function installDesktopFileHost({
   drawImagePreviews({ draw: process.versions.electron ? rendererImagePreview : nodeImagePreview, warn: error => createLogger('files/image-preview').warn({ error: String(error) }, 'Image preview offer failed') })
   const attachmentUploads = createAttachmentUploadHost({
     account: async () => {
-      const auth = await desktopAuthProvider().getAuth()
+      const auth = await readAuth()
       if (!auth?.userId || !auth.accessToken) return null
       return { id: auth.userId, home: resolveGuguHome(process.env), endpoint: async () => {
-        const current = await desktopAuthProvider().getAuth()
+        const current = await readAuth()
         if (current?.userId !== auth.userId || !current.accessToken) throw new Error('Attachment upload account changed')
         return accountAttachmentsEndpoint({
           supabaseUrl: getSupabaseUrl(), anonKey: getSupabaseAnonKey(), getAccessToken: async () => current.accessToken,
@@ -68,7 +68,7 @@ export function installDesktopFileHost({
   // Main owns the desktop's pending uploads: it resumes them at start, at sign-in and when the backend comes back.
   subscribeBackendRecovered(resumeDeclaredUploads)
   const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments: attachmentUploads,
-    owner: async () => (await desktopAuthProvider().getAuth())?.userId ?? null,
+    owner: async () => (await readAuth())?.userId ?? null,
     alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),
     local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message, task) => desktopFiles.publish(chat, file, null, actor, undefined, { message, ...(task ? { task: true, itemId: task.itemId } : {}) }),
     taskCopy: (name, bytes, mimeType) => writeTaskCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: async () => false,

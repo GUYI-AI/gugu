@@ -2,7 +2,7 @@ import { listAgents } from '@gugu/core'
 import type { createAccountAuth } from '../foundation/account'
 import { createLogger } from '../lib/logger'
 import { onElectronCloudAnswer } from '../supabase'
-import { personalAssistantSessionBindings } from './assistant-agent-role'
+import { retiredAssistantSessionBindings } from './retired-assistant'
 import { createSessionpageProjectGroupHost } from './sessionpage-project-group-binding'
 import { onProjectGroupMappingChanged } from './sessionpage-project-groups'
 
@@ -21,7 +21,7 @@ export function installDesktopProjectHost({
   emdash.setAssistantProjectCleanupOwner(async () => (await getSessionpageAuth())?.userId ?? null, localDeviceId, async () => {
     const auth = await getSessionpageAuth()
     if (!auth) return []
-    const bindings = await personalAssistantSessionBindings(auth, await listAgents(process.env, { includeGuests: true }))
+    const bindings = await retiredAssistantSessionBindings(auth, await listAgents(process.env, { includeGuests: true }))
     if ((await getSessionpageAuth())?.userId !== auth.userId) throw new Error('Assistant cleanup account changed')
     return bindings
   })

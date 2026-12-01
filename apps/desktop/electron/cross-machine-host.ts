@@ -199,17 +199,17 @@ export function sharedCrossMachineSessions(deps: CrossMachineDeps): CrossMachine
 
 interface CrossMachineSessionHostDeps {
   emdash: EmdashBridgeModule
-  desktopAuthProvider: () => RuntimeAuthProvider
+  readAuth: RuntimeAuthProvider['getAuth']
   crossMachine: () => CrossMachineSessions
   localSessionPeers: (bridge: EmdashBridgeModule, auth: RuntimeAuth, sessionId?: string) => Promise<LocalSessionPeer[]>
   ensureSessionpageSessionReady: (sessionId: string, trigger: string) => Promise<{ status: 'ready' } | { status: 'failed'; error: string }>
 }
 
 export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps): void {
-  const { emdash, desktopAuthProvider, crossMachine, localSessionPeers, ensureSessionpageSessionReady } = deps
+  const { emdash, readAuth, crossMachine, localSessionPeers, ensureSessionpageSessionReady } = deps
   // 别的机器交过来的 session 动作:名录在宿主这一侧,其余交给会话页编排 —— 都与本机工具同一份实现。
   emdash.setAgentSessionHost(async (name, caller, action) => {
-    const auth = await desktopAuthProvider().getAuth().catch(() => null)
+    const auth = await readAuth().catch(() => null)
     if (!auth?.accessToken || !auth.userId) throw new CrossMachineError('host_not_signed_in', 'that machine is not signed in to 咕咕')
     const signal = new AbortController().signal
     return crossMachine().answer(name, caller, action, {

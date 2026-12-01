@@ -14,7 +14,6 @@ type SyncDeps = {
 function setup() {
   const auth = { accessToken: 'test-access' }
   const getAuth = vi.fn(async () => auth)
-  const desktopAuthProvider = vi.fn(() => ({ getAuth }))
   const rpc = vi.fn<(_channel: string, _input: unknown) => Promise<{ data: unknown; error: { message: string } | null }>>()
     .mockResolvedValue({ data: true, error: null })
   const makeChatClient = vi.fn((_token: string) => ({ rpc }))
@@ -25,7 +24,7 @@ function setup() {
   const createLogger = vi.fn(() => ({ warn }))
   const ready = Promise.withResolvers<void>()
   const app = { whenReady: () => ready.promise, once: vi.fn() }
-  const globals = { startQuestionCardSync, onElectronCloudAnswer, desktopAuthProvider, makeChatClient, createLogger, app }
+  const globals = { startQuestionCardSync, onElectronCloudAnswer, readAuth: getAuth, makeChatClient, createLogger, app }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const questionCardSync = startDesktopQuestionCardSync(')
   const end = source.indexOf('let primaryGuguMcpHost:', start)
@@ -49,7 +48,7 @@ function setup() {
 describe('desktop question card synchronization', () => {
   it('binds notifications and lifecycle while reading the account only on demand', async () => {
     const f = setup()
-    expect(f.desktopAuthProvider).not.toHaveBeenCalled()
+    expect(f.getAuth).not.toHaveBeenCalled()
     expect(f.onElectronCloudAnswer).toHaveBeenCalledExactlyOnceWith(f.sync.cloudAnswered)
     expect(f.app.once).toHaveBeenCalledExactlyOnceWith('will-quit', f.sync.stop)
     expect(f.sync.wake).not.toHaveBeenCalled()

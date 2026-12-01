@@ -9,6 +9,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { HistoryCursor } from '@gugu/session-core/acp/client';
 import { collectBackgroundCommandRoster } from '@gugu/session-chat-ui';
+import { WireError } from '@gugu/session-wire';
+import { runInAction } from 'mobx';
+import type { AcpLiveSession } from '@renderer/lib/acp/acp-live-session';
+import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { host, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
 
 
@@ -91,7 +95,7 @@ type Internals = {
   _olderCursor: number | null | undefined;
   _historyGeneration: number;
   _openHistory: (generation: number) => Promise<void>;
-  _refreshHistory: () => Promise<void>;
+  _refreshHistory: (options?: { preserveLiveTurn?: boolean }) => Promise<void>;
   _runBootstrap: (options: { attachOnly: boolean }) => Promise<void>;
   _resetHistoryState: () => void;
   loadOlderHistory: () => Promise<TranscriptTurn[]>;
@@ -115,6 +119,73 @@ beforeEach(() => {
   custody.mockClear();
 });
 afterEach(() => vi.restoreAllMocks());
+
+describe('changing the model on a live session', () => {
+  function setupModelChange() {
+    const { store, internals } = makeStore();
+    const setModelOption = vi.fn<AcpLiveSession['setModelOption']>();
+    internals.session = { setModelOption } satisfies Pick<AcpLiveSession, 'setModelOption'>;
+    const toastError = vi.spyOn(store, '_toastError');
+    runInAction(() => {
+      store.modelSettingError = 'previous model failure';
+      store._modelSettingRecovery = true;
+    });
+    return { store, setModelOption, toastError };
+  }
+
+  it.each(['returned', 'thrown'])('exposes a %s model rejection with only the first detail line', async (mode) => {
+    const { store, setModelOption, toastError } = setupModelChange();
+    const error = {
+      data: { kind: 'model-unavailable', requestedValue: 'requested-model' },
+      message: 'Model disabled\nFurther diagnostic details',
+    };
+    if (mode === 'returned') setModelOption.mockResolvedValueOnce({ success: false, error });
+    else setModelOption.mockRejectedValueOnce(error);
+
+    await expect(store.setModel('requested-model')).resolves.toEqual({
+      kind: 'model-unavailable',
+      requestedValue: 'requested-model',
+    });
+    expect(setModelOption).toHaveBeenCalledExactlyOnceWith('model', 'requested-model');
+    expect(store.modelSettingError).toBe(translateSessionMessage('taskError.settingFailedRetry'));
+    expect(store._modelSettingRecovery).toBe(false);
+    expect(toastError).toHaveBeenCalledExactlyOnceWith('acpFailure.changeModel', error, 'Model disabled');
+  });
+
+  it('preserves the previous picker error if a turn starts before the model change', async () => {
+    const { store, setModelOption, toastError } = setupModelChange();
+    setModelOption.mockResolvedValueOnce({ success: false, error: { cause: { name: 'LiveSettingBusy' } } });
+
+    await expect(store.setModel('requested-model')).resolves.toBeNull();
+    expect(store.modelSettingError).toBe('previous model failure');
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it('clears the previous picker error and forwards the effective model when applied', async () => {
+    const { store, setModelOption, toastError } = setupModelChange();
+    setModelOption.mockResolvedValueOnce({
+      success: true,
+      data: { status: 'applied', effectiveValue: 'effective-model', channel: 'acp-config-option' },
+    });
+
+    await expect(store.setModel('requested-model')).resolves.toEqual({
+      kind: 'applied',
+      effectiveValue: 'effective-model',
+    });
+    expect(store.modelSettingError).toBeNull();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it('routes an ordinary failure through the shared setting error path', async () => {
+    const { store, setModelOption, toastError } = setupModelChange();
+    const error = new Error('provider failure');
+    setModelOption.mockResolvedValueOnce({ success: false, error });
+
+    await expect(store.setModel('requested-model')).resolves.toBeNull();
+    expect(store.modelSettingError).toBe(translateSessionMessage('taskError.settingFailedRetry'));
+    expect(toastError).toHaveBeenCalledExactlyOnceWith('acpFailure.changeModel', error);
+  });
+});
 
 describe('#7304 原地回退后的历史对账', () => {
   async function setup(canRevert = true) {
@@ -582,4 +653,40 @@ describe('#5381 评审 #4:重挂会话时清掉上一次的历史状态', () => 
     expect(internals._olderHistoryTurns).toEqual([]);
     expect(internals._olderCursor).toBeUndefined();
   });
+});
+
+it('resumes reconciliation after a lost link and preserves the live turn', async () => {
+  const { store, internals } = sideChat();
+  const runtime = fakeRuntime(1);
+  runtime.append(turn('finished', 1));
+  const live = turn('still-running', 2);
+  const connected = Promise.withResolvers<number>();
+  const whenConnected = vi.fn((_signal: AbortSignal) => connected.promise);
+  const getHistory = vi.fn(runtime.session.getHistory).mockRejectedValueOnce(
+    new WireError('DISCONNECTED', 'Wire transport disconnected'),
+  );
+  internals.session = {
+    ...runtime.session,
+    activeTurn: { current: () => live },
+    getHistory,
+    whenConnected,
+  };
+  store.chatState.transcript.activeTurn.set(live);
+
+  try {
+    await internals._refreshHistory({ preserveLiveTurn: true });
+    expect(store.reconcileAwaitingLink).toBe(true);
+    expect(whenConnected).toHaveBeenCalledTimes(1);
+    expect(getHistory).toHaveBeenCalledTimes(1);
+    expect(store.chatState.transcript.state.activeTurnSnapshot?.id).toBe(live.id);
+
+    connected.resolve(1);
+    await vi.waitFor(() => expect(committedIds(store)).toEqual(['r0', 'finished']));
+    expect(store.reconcileAwaitingLink).toBe(false);
+    expect(getHistory).toHaveBeenCalledTimes(2);
+    expect(store.chatState.transcript.state.activeTurnSnapshot?.id).toBe(live.id);
+  } finally {
+    connected.resolve(1);
+    store.dispose();
+  }
 });

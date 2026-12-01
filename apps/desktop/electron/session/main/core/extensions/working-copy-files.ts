@@ -42,7 +42,7 @@ async function openGit(manager: Pick<RuntimeManager, 'acquire'>, root: string): 
 
 async function openView(place: WorkspacePlace): Promise<View> {
   // Imported when used: a page let go of (`releaseWorkingCopies`) must not load the workspace stack to do it.
-  const { localRootOf } = await import('./app-files');
+  const { localRootOf } = await import('./app-workspace-location');
   const { workspaceRoot: root, projectId, workspaceId } = await localRootOf(place);
   await requireAgentFileTreeAccess(root);
   const [{ acquireWorkspaceRuntime }, { runtimeManager }, { FileTreeProjector: Projector }] = await Promise.all([
@@ -176,7 +176,7 @@ async function outsideFile(place: WorkspacePlace, file: string, handed: HandedFi
  * the machine the file is on, with the working copy's bound and private storage shut.
  */
 export async function fileRootOf(place: WorkspacePlace, file: string, handed: HandedFile): Promise<{ root: CanonicalPath; path: string }> {
-  const { localRootOf } = await import('./app-files');
+  const { localRootOf } = await import('./app-workspace-location');
   // A working copy is handed over whole, so its whole tree is checked; a file named outside it only itself, by what reads it.
   if (!path.isAbsolute(file)) {
     const { workspaceRoot: root } = await localRootOf(place);
@@ -308,7 +308,7 @@ export async function writeWorkingCopyChunk(place: WorkspacePlace, chunk: Worksp
 export async function watchWorkingCopy(place: WorkspacePlace, folder: string | undefined, hear: (change: ExtensionFileChangeBatch) => void): Promise<() => void> {
   const session = workspaceSession(place);
   const { sessionMachine } = await import('./app-programs-elsewhere');
-  const { localRootOf, hearElsewhere } = await import('./app-files');
+  const { localRootOf, hearElsewhere } = await import('./app-workspace-location');
   if (session && await sessionMachine(session).catch(() => null)) return hearElsewhere(session, { folder: folder ?? '' }, hear);
   const { workspaceRoot: root } = await localRootOf(place);
   await requireAgentFileTreeAccess(root);

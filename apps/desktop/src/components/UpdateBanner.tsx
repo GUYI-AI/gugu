@@ -123,7 +123,7 @@ export function UpdateBanner({ placement = 'floating' }: { placement?: 'floating
   // 'downloading' 状态(唯一来源),❌ 在这里自己记一份。async 下载失败经 'error' 事件转 failed;
   // 同步启动失败(平台不支持等)在此 fail-loud 转 failed,❌ 静默回退到「可更新」。
   const startDownload = () => {
-    void Promise.resolve(platform.downloadUpdate()).catch((err) => {
+    void Promise.resolve(platform.downloadUpdate()).catch((err: unknown) => {
       setFailReason(classifyUpdateError(err instanceof Error ? err.message : String(err)))
       setPhase('failed')
     })

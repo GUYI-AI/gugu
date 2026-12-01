@@ -44,7 +44,7 @@ export const githubController = createRPCController({
       return { connected: false, accounts: [], defaultAccountId: null };
     }),
 
-  auth: async (ownerConnection = false): Promise<GitHubAuthResponse> => {
+  auth: async (ownerConnection: boolean = false): Promise<GitHubAuthResponse> => {
     let result: Awaited<ReturnType<typeof githubDeviceFlowService.start>>;
     try {
       result = await githubDeviceFlowService.start();

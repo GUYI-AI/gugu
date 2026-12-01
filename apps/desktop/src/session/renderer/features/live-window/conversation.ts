@@ -76,7 +76,7 @@ export class LiveWindowConversation {
     void this.transport.observe(this.context.sessionId, () => { void this.refresh(); }).then(off => {
       if (this.disposed || generation !== this.generation || !this.context.shown) { off(); return; }
       this.offSources = off; this.observing = false; void this.refresh();
-    }, error => { if (generation === this.generation && !this.disposed) { this.observing = false; this.report(error); } });
+    }, (error: unknown) => { if (generation === this.generation && !this.disposed) { this.observing = false; this.report(error); } });
   }
   refresh(): Promise<void> {
     if (this.disposed || !this.context.shown || !this.context.privateAgentChat || this.context.connected === false) return Promise.resolve();
@@ -111,7 +111,7 @@ export class LiveWindowConversation {
         this.startPictures();
         for (const picture of this.pictures.values()) if (!picture.present) this.freeze(picture);
       } while (this.readAgain && generation === this.generation && this.context.shown);
-    })().catch(error => { if (!this.disposed && generation === this.generation) this.report(error); }).finally(() => {
+    })().catch((error: unknown) => { if (!this.disposed && generation === this.generation) this.report(error); }).finally(() => {
       this.reading = null;
       if (this.readAgain && !this.disposed && this.context.shown) void this.refresh();
     });
@@ -182,7 +182,7 @@ export class LiveWindowConversation {
         }
         picture.view = view; this.inputState();
         if (closedDuringOpen && epoch === picture.epoch) void this.refresh();
-      })().catch(error => { if (!this.disposed && epoch === picture.epoch) this.report(error); }).finally(() => { picture.opening = null;
+      })().catch((error: unknown) => { if (!this.disposed && epoch === picture.epoch) this.report(error); }).finally(() => { picture.opening = null;
         if (!this.disposed && this.context.shown && this.operating && picture.present && epoch !== picture.epoch) this.startPictures();
       });
     }

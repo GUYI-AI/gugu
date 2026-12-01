@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from 'vitest'
 function install() {
   const auth = { userId: 'owner', accessToken: 'session-token' }
   const getAuth = vi.fn<() => Promise<typeof auth | null>>().mockResolvedValue(auth)
-  const desktopAuthProvider = () => ({ getAuth })
   const runEmdashExtensionAction = vi.fn()
   const runRemoteSessionAction = vi.fn()
   const answerAppMessage = vi.fn()
@@ -31,7 +30,7 @@ function install() {
     constructor(readonly code: string, message: string) { super(message) }
   }
   const globals = {
-    desktopAuthProvider, emdash, crossMachine, localSessionPeers, appInstallFrom, readSessionpageOpenTarget,
+    readAuth: getAuth, emdash, crossMachine, localSessionPeers, appInstallFrom, readSessionpageOpenTarget,
     ensureSessionpageSessionReady, createLogger: () => ({ error }), CrossMachineError, AbortController,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')

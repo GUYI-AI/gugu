@@ -694,63 +694,116 @@ function updateAgentSlice(
     return agents;
   }
 
+  const slot = resolveAgentSlot(agents, event, notified);
+  if (slot === null) return agents;
+  const { idx } = slot;
+  const status = toAgentStatus(notified?.status ?? ('status' in event ? (event.status ?? null) : null));
+  const completedAt = agentCompletedAt(agents, idx, status, at);
+
+  if (event.kind === 'subagent') {
+    return upsertLaunchedAgent(agents, event, slot, launchTurnId, status, completedAt, at);
+  }
+
+  return upsertNotifiedAgent(agents, event, notified, slot, launchTurnId, status, completedAt, at);
+}
+
+interface AgentSlot {
+  agentId: string;
+  toolCallId: string;
+  idx: number;
+}
+
+function resolveAgentSlot(
+  agents: AgentState[],
+  event: NormalizedEvent,
+  notified: Extract<NormalizedEvent, { kind: 'subagent_done' }> | undefined
+): AgentSlot | null {
   let agentId = notified?.agentId ?? ('agentId' in event ? event.agentId : undefined) ?? ('toolCallId' in event ? event.toolCallId : undefined);
-  if (!agentId) return agents;
+  if (!agentId) return null;
 
   const toolCallId = notified?.toolCallId ?? ('toolCallId' in event ? event.toolCallId : undefined) ?? agentId;
   const idx = agents.findIndex(
     (agent) => agent.agentId === agentId || agent.toolCallId === toolCallId
   );
   if (!('agentId' in event) && idx >= 0) agentId = agents[idx].agentId;
-  const status = toAgentStatus(notified?.status ?? ('status' in event ? (event.status ?? null) : null));
-  const completedAt =
-    status === 'completed' || status === 'failed' || status === 'stopped'
-      ? { completedAt: at }
-      : idx >= 0
-        ? agents[idx].completedAt !== undefined
-          ? { completedAt: agents[idx].completedAt }
-          : {}
-        : {};
+  return { agentId, toolCallId, idx };
+}
 
-  if (event.kind === 'subagent') {
-    // ⚠️ 登记册记的是**那个智能体**跑没跑完,不是**那次派发调用**完没完成 —— 后台派发里
-    // 这是两件事:启动返回了(调用完成),而它才刚开始干活。
-    //
-    // owner 2026-09-06 定的模型下,转录那一行在启动返回时就完成了,所以这里**不能**
-    // 再拿那一行的状态当智能体的状态,否则登记册会在派出去的同一刻就宣布它跑完了,
-    // 面板上一张卡都留不住。⇒ 后台派发一律先记成 running,等真信号(完成通知 /
-    // SessionOutput 收割)把它推到 completed/failed。
-    // 同步的那种没有这个分裂:调用完成就是它干完了。
-    const launchStatus = (event.background ?? (idx >= 0 ? agents[idx].background : false)) === true ? 'running' : status;
-    const launchCompletedAt = launchStatus === 'running' ? {} : completedAt;
-    const next: AgentState = {
-      ...(idx >= 0 ? agents[idx] : {}),
-      agentId,
-      toolCallId,
-      launchTurnId,
-      // 「缺席 = 保持不变」,与条目那边同一个约定(见 item-fold 的 subagent 分支)。
-      // 供应商的末条事件不带 title,写进来会把先前那个真名字盖掉。
-      // 从来没有过名字时退回**派活那句话**(codex 就只给这个),再退回 agentId ——
-      // 那是个 `call_xxx` 之类的原始 id,摆在侧栏上没人读得懂,只当最后一道。❌ 不编。
-      name: event.title ?? (idx >= 0 ? agents[idx].name : (event.inputSummary ?? agentId)),
-      // 已经收到过完成通知的,❌ 别被后到的派发事件推回 running(同一次派发会来好几条)。
-      status: idx >= 0 && agents[idx].status !== 'running' ? agents[idx].status : launchStatus,
-      startedAt: idx >= 0 ? agents[idx].startedAt : at,
-      ...(event.background !== undefined ? { background: event.background } : {}),
-      ...(event.canCancel !== undefined ? { canCancel: event.canCancel } : {}),
-      ...(event.model !== undefined ? { model: event.model } : {}),
-      ...(event.outputFile !== undefined ? { outputFile: event.outputFile } : {}),
-      // 身份两格只增不改:会话号来自 `subagent_spawned`,别名来自 Agent 那次调用(见
-      // `canonicalizeSubagentIdentity`)。
-      ...(event.subagentSessionId !== undefined ? { subagentSessionId: event.subagentSessionId } : {}),
-      ...(event.agentToolUseId !== undefined ? { agentToolUseId: event.agentToolUseId } : {}),
-      ...(idx >= 0 && agents[idx].completedAt !== undefined
+function agentCompletedAt(agents: AgentState[], idx: number, status: AgentStatus, at: number) {
+  return status === 'completed' || status === 'failed' || status === 'stopped'
+    ? { completedAt: at }
+    : idx >= 0
+      ? agents[idx].completedAt !== undefined
         ? { completedAt: agents[idx].completedAt }
-        : launchCompletedAt),
-    };
-    return idx >= 0 ? agents.map((agent, i) => (i === idx ? next : agent)) : [...agents, next];
-  }
+        : {}
+      : {};
+}
 
+function upsertLaunchedAgent(
+  agents: AgentState[],
+  event: Extract<NormalizedEvent, { kind: 'subagent' }>,
+  slot: AgentSlot,
+  launchTurnId: string | null,
+  status: AgentStatus,
+  completedAt: ReturnType<typeof agentCompletedAt>,
+  at: number
+): AgentState[] {
+  const { agentId, toolCallId, idx } = slot;
+  // ⚠️ 登记册记的是**那个智能体**跑没跑完,不是**那次派发调用**完没完成 —— 后台派发里
+  // 这是两件事:启动返回了(调用完成),而它才刚开始干活。
+  //
+  // owner 2026-09-06 定的模型下,转录那一行在启动返回时就完成了,所以这里**不能**
+  // 再拿那一行的状态当智能体的状态,否则登记册会在派出去的同一刻就宣布它跑完了,
+  // 面板上一张卡都留不住。⇒ 后台派发一律先记成 running,等真信号(完成通知 /
+  // SessionOutput 收割)把它推到 completed/failed。
+  // 同步的那种没有这个分裂:调用完成就是它干完了。
+  const launchStatus = (event.background ?? (idx >= 0 ? agents[idx].background : false)) === true ? 'running' : status;
+  const launchCompletedAt = launchStatus === 'running' ? {} : completedAt;
+  const next: AgentState = {
+    ...(idx >= 0 ? agents[idx] : {}),
+    agentId,
+    toolCallId,
+    launchTurnId,
+    // 「缺席 = 保持不变」,与条目那边同一个约定(见 item-fold 的 subagent 分支)。
+    // 供应商的末条事件不带 title,写进来会把先前那个真名字盖掉。
+    // 从来没有过名字时退回**派活那句话**(codex 就只给这个),再退回 agentId ——
+    // 那是个 `call_xxx` 之类的原始 id,摆在侧栏上没人读得懂,只当最后一道。❌ 不编。
+    name: event.title ?? (idx >= 0 ? agents[idx].name : (event.inputSummary ?? agentId)),
+    // 已经收到过完成通知的,❌ 别被后到的派发事件推回 running(同一次派发会来好几条)。
+    status: idx >= 0 && agents[idx].status !== 'running' ? agents[idx].status : launchStatus,
+    startedAt: idx >= 0 ? agents[idx].startedAt : at,
+    ...launchedAgentFields(event),
+    ...(idx >= 0 && agents[idx].completedAt !== undefined
+      ? { completedAt: agents[idx].completedAt }
+      : launchCompletedAt),
+  };
+  return idx >= 0 ? agents.map((agent, i) => (i === idx ? next : agent)) : [...agents, next];
+}
+
+function launchedAgentFields(event: Extract<NormalizedEvent, { kind: 'subagent' }>) {
+  return {
+    ...(event.background !== undefined ? { background: event.background } : {}),
+    ...(event.canCancel !== undefined ? { canCancel: event.canCancel } : {}),
+    ...(event.model !== undefined ? { model: event.model } : {}),
+    ...(event.outputFile !== undefined ? { outputFile: event.outputFile } : {}),
+    // 身份两格只增不改:会话号来自 `subagent_spawned`,别名来自 Agent 那次调用(见
+    // `canonicalizeSubagentIdentity`)。
+    ...(event.subagentSessionId !== undefined ? { subagentSessionId: event.subagentSessionId } : {}),
+    ...(event.agentToolUseId !== undefined ? { agentToolUseId: event.agentToolUseId } : {}),
+  };
+}
+
+function upsertNotifiedAgent(
+  agents: AgentState[],
+  event: Exclude<NormalizedEvent, { kind: 'subagent' }>,
+  notified: Extract<NormalizedEvent, { kind: 'subagent_done' }> | undefined,
+  slot: AgentSlot,
+  launchTurnId: string | null,
+  status: AgentStatus,
+  completedAt: ReturnType<typeof agentCompletedAt>,
+  at: number
+): AgentState[] {
+  const { agentId, toolCallId, idx } = slot;
   const summary = notified?.summary ?? ('summary' in event ? event.summary : undefined);
   const outputFile = notified?.outputFile ?? ('outputFile' in event ? event.outputFile : undefined);
   const restarted = event.kind === 'subagent_update' && status === 'running' && idx >= 0 && agents[idx].status !== 'running';

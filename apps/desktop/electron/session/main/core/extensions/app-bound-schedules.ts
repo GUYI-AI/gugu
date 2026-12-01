@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { z } from 'zod';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
-import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
+import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { triggerConfigSchema } from '@shared/core/automations/config';
 import { appKey } from '@shared/extensions/app-identity';
 import { BINDING_NAME } from '@shared/extensions/unread-binding';
@@ -74,8 +74,7 @@ async function agentSessionHere(ownerId: string, agentId: string): Promise<strin
  * owns. Read with the person's token; a read that could not be made is `failed`, never a guess.
  */
 async function ownAgentOf(token: string, ownerId: string, chatId: string): Promise<string> {
-  const headers = { Authorization: `Bearer ${token}` };
-  const chat = createGuguSupabaseClient({ schema: 'chat', headers });
+  const chat = createBearerSupabaseClient(token, 'chat');
   const [kind, members] = await Promise.all([
     chat.from('chats').select('kind').eq('id', chatId).maybeSingle(),
     chat.from('active_members').select('user_id').eq('chat_id', chatId),
@@ -85,7 +84,7 @@ async function ownAgentOf(token: string, ownerId: string, chatId: string): Promi
   if (!ids.includes(ownerId)) throw denied('This account is not an active member of the conversation');
   const others = ids.filter((id) => id !== ownerId);
   if ((kind.data as { kind?: unknown } | null)?.kind !== 'dm' || others.length !== 1) throw denied(NOT_OWN_AGENT);
-  const owned = await createGuguSupabaseClient({ schema: 'identity', headers })
+  const owned = await createBearerSupabaseClient(token, 'identity')
     .from('active_users').select('id').eq('id', others[0]!).eq('owner_user_id', ownerId).maybeSingle();
   if (owned.error) throw coded('failed', 'Could not verify whose agent it is');
   if (!owned.data) throw denied(NOT_OWN_AGENT);

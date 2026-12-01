@@ -96,6 +96,13 @@ export class PanelTrack {
   // where each slot was drawn as the move under way began, and how far that move has come
   private starts = new Map<string, number>(); private progress = 0;
   private readonly landings = new Set<() => void>();
+  /**
+   * The edges between its slots are lines (TrackCut's two cards meet at the divider): a page coming or going fades whole,
+   * ❌ at that edge (a soft edge there shows what is under the cards as a band beside the line).
+   */
+  hardEdges = false;
+  // the windows that are sheets in the move under way: one turned round part-way is still a sheet
+  private readonly sheets = new WeakSet<HTMLElement>();
 
   /**
    * `axis`: a row (x, widths) or a column (y, heights). `extent`: the track's length as its owner measures it: the fill
@@ -264,7 +271,7 @@ export class PanelTrack {
     const [size, near, far] = this.sides;
     const end = target.size;
     // or turned round part-way: still a sheet
-    const faded = Math.min(start, end) < PANEL_LANDED_PX || !!nodes.window.style.maskImage;
+    const faded = Math.min(start, end) < PANEL_LANDED_PX || this.sheets.has(nodes.window);
     const now = heldPx(nodes.content, size) || start;
     // A sheet is its open size (opening: where it goes; closing: what it is). Else it reflows, or keeps the wider end.
     const held = faded
@@ -277,7 +284,9 @@ export class PanelTrack {
     this.mark(nodes.place, rest, held ?? start);
     nodes.content.style[near] = faded && role === 'slot' ? 'auto' : '';
     nodes.content.style[far] = faded && role === 'slot' ? '0' : '';
-    nodes.window.style.maskImage = faded && role !== 'held' ? SOFT_EDGE[this.axis][role] : '';
+    if (faded && role !== 'held') this.sheets.add(nodes.window);
+    else this.sheets.delete(nodes.window);
+    nodes.window.style.maskImage = faded && role !== 'held' && !this.hardEdges ? SOFT_EDGE[this.axis][role] : '';
     // A held box's content was there before the move: un-inerting it restyles all of it, so it waits for the frame that
     // first draws it (❌ the click's task). What else comes into the window at once: what mounts with the move may take
     // focus as it does (a page's address bar).
@@ -301,6 +310,7 @@ export class PanelTrack {
     else if (kept > 0) nodes.content.style[size] = `${kept}px`;
     nodes.content.style[near] = nodes.content.style[far] = '';
     nodes.window.style.maskImage = '';
+    this.sheets.delete(nodes.window);
     nodes.window.style.transform = gone ? OUT_OF_WINDOW : '';
     nodes.window.inert = gone;
   }

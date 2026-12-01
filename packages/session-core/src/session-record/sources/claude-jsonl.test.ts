@@ -71,6 +71,32 @@ function start(source: SessionRecordSource): Promise<ContentEntry[]> {
 }
 
 describe('claude jsonl 记录源', () => {
+  it.each([
+    { status: 'failed', state: 'failed' },
+    { status: 'killed', state: 'stopped' },
+  ])('correlates $status background notifications only with a task launched in the record', async ({ status, state }) => {
+    const userLine = (uuid: string, content: unknown, extra: Record<string, unknown> = {}) =>
+      JSON.stringify({ uuid, type: 'user', sessionId: SESSION_ID,
+        message: { role: 'user', content }, ...extra });
+    const notification = (id: string) =>
+      `<task-notification><task-id>${id}</task-id><tool-use-id>bash-call</tool-use-id><status>${status}</status></task-notification>`;
+    const { root } = await stage([
+      userLine('other-done', notification('other')),
+      userLine('invalid-start', [{ type: 'tool_result', content: 'missing call id' }], { toolUseResult: { backgroundTaskId: 'invalid' } }),
+      userLine('invalid-done', notification('invalid')),
+      userLine('task-start', [{ type: 'tool_result', tool_use_id: 'bash-call', content: 'started' }], { toolUseResult: { backgroundTaskId: 'active' } }),
+      userLine('task-done', notification('active')),
+    ]);
+    const source = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }, { readMode: 'snapshot' });
+
+    const taskEvents = (await startAll(source)).map(entry => entry.event)
+      .filter(event => event?.kind === 'async_task' || event?.kind === 'async_task_state');
+    expect(taskEvents).toEqual([
+      expect.objectContaining({ kind: 'async_task', asyncTaskId: 'active', toolCallId: 'bash-call' }),
+      { kind: 'async_task_state', asyncTaskId: 'active', toolCallId: 'bash-call', state },
+    ]);
+  });
+
   it('uses a captured native fork after its parent continued, without duplicating the common prefix', async () => {
     const fixture = new URL('../__fixtures__/claude-fork-native/', import.meta.url);
     const parentId = 'e0ce6657-09cc-4b4e-b3c8-b4908b276b42';

@@ -26,7 +26,7 @@ export async function createGroupChat(
     p_group_prompt: groupPrompt?.trim() || null,
   })
   if (error) throw new Error(error.message)
-  const row = Array.isArray(data) ? data[0] : data
+  const row: { readonly id?: unknown } | null | undefined = Array.isArray(data) ? data[0] : data
   if (row && typeof row.id === 'string' && row.id.length > 0) return row.id
   throw new Error('create_gugu_group: database did not confirm the created group')
 }

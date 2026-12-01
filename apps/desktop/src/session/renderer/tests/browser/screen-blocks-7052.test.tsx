@@ -111,6 +111,30 @@ describe('一屏几块的骨架 (#7052)', () => {
     composer.remove();
   });
 
+  it.each([true, false])('previews a mention on the composer when present (composer=%s)', async (hasComposer) => {
+    root!.render(<DropHighlightLayer />);
+    await nextFrames(2);
+    const sessionPage = document.createElement('div');
+    sessionPage.dataset.screenPage = 'mention:page';
+    const surface = document.createElement('div');
+    surface.dataset.sessionChatSurface = 'source';
+    surface.dataset.sessionChatSessionId = 'mention:session';
+    surface.style.cssText = 'position:absolute;left:40px;top:60px;width:300px;height:180px';
+    const composer = document.createElement('div');
+    composer.dataset.slot = 'composer-bar';
+    composer.style.cssText = 'position:absolute;left:12px;bottom:8px;width:260px;height:40px';
+    if (hasComposer) surface.appendChild(composer);
+    sessionPage.appendChild(surface);
+    host!.appendChild(sessionPage);
+
+    setBlockDropPreview({ blockId: 'mention:page', mention: { sessionId: 'mention:session' } });
+    const target = (hasComposer ? composer : surface).getBoundingClientRect();
+    await until('highlight follows the mention target', () => {
+      const drawn = host!.querySelector('[data-drop-highlight="shown"]')?.getBoundingClientRect();
+      return !!drawn && (['left', 'top', 'width', 'height'] as const).every(key => Math.abs(drawn[key] - target[key]) < 1);
+    });
+  });
+
 
   it('can move an existing block beside its neighbour using the space its old block releases', async () => {
     host!.style.width = '800px';

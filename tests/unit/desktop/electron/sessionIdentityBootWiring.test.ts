@@ -31,7 +31,7 @@ function setup(ownerReady: Promise<void> = Promise.resolve()) {
     tellRenamedAgentsSession: vi.fn(),
     sendUiEvent: vi.fn(),
     MAIN_UI_EVENTS: { ownedAgentRenamed: 'owned-rename' },
-    signedInAccountId: vi.fn(() => 'owner'),
+    accountId: vi.fn(() => 'owner'),
     onElectronCloudAnswer: vi.fn(),
     createCloudTaskNameAdopter: ({ adopt }: { adopt: () => Promise<void> }) => adopt,
     createLogger: () => ({ warn: vi.fn(), error: vi.fn() }),

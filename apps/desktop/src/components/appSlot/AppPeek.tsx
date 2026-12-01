@@ -13,12 +13,13 @@ import { PaneHeader } from '../ui/Pane'
 import { ClaimedPage } from './ClaimedPage'
 import { PhoneAppFrame } from './PhoneAppFrame'
 import { OpenWithPick } from './OpenWithPick'
+import type { AppPeekProps } from '../preview-view-ports'
 
 // Desktop-only and phone-only halves, loaded where they are drawn.
 const PeekFolderFile = lazy(() => import('../../session/renderer/features/extensions/peek-folder-file').then((m) => ({ default: m.PeekFolderFile })))
 const PeekSessionTimeline = lazy(() => import('../session-watch/PeekSessionTimeline').then((m) => ({ default: m.PeekSessionTimeline })))
 
-export function AppPeek({ target, slotKey, chatId, beside, onClose }: { target: PeekTarget; slotKey: string; chatId?: string; beside: boolean; onClose: () => void }) {
+export function AppPeek({ target, slotKey, chatId, beside, onClose }: AppPeekProps) {
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
   // A chat file nobody here opens is the host's own preview, header and all (its back closes the peek).

@@ -26,9 +26,9 @@ import { log } from '@renderer/utils/logger';
 import {
   manageSessionTabsWhenReady,
   openHostRequestedBrowserInSessionWhenReady,
-  openHostRequestedExtensionInSessionWhenReady,
   openHostRequestedFileInSessionWhenReady,
 } from '@renderer/features/sessions/stores/open-file-in-file-editor';
+import { openHostRequestedExtensionInSessionWhenReady } from '@renderer/features/extensions/open-session-tab';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { events, rpc } from '@renderer/lib/ipc';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
