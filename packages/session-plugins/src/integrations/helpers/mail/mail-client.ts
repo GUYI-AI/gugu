@@ -46,7 +46,7 @@ function explainImapError(account: MailAccount, error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
-export async function withImap<T>(account: MailAccount, run: (client: ImapFlow) => Promise<T>): Promise<T> {
+async function withImap<T>(account: MailAccount, run: (client: ImapFlow) => Promise<T>): Promise<T> {
   const client = imapClient(account);
   // 连接断开时 imapflow 会发 error 事件;没人听就成了进程级的未捕获异常。这里只记下,调用本身会报错。
   client.on('error', () => {});
@@ -93,7 +93,7 @@ export async function verifyMailAccount(account: MailAccount): Promise<void> {
   }
 }
 
-export type MailFolder = { path: string; name: string; specialUse?: string };
+type MailFolder = { path: string; name: string; specialUse?: string };
 
 export async function listMailFolders(account: MailAccount): Promise<MailFolder[]> {
   return withImap(account, async (client) =>
@@ -112,7 +112,7 @@ function formatAddresses(list: MessageAddressObject[] | undefined): string {
     .join(', ');
 }
 
-export type MailSummary = {
+type MailSummary = {
   uid: number;
   folder: string;
   date?: string;
@@ -191,7 +191,7 @@ export async function searchMail(account: MailAccount, search: MailSearch): Prom
   });
 }
 
-export type MailMessage = MailSummary & {
+type MailMessage = MailSummary & {
   cc: string;
   messageId?: string;
   text: string;

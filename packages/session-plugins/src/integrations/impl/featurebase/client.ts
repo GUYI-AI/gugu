@@ -10,8 +10,8 @@ import {
   type FeaturebaseVerifiedConnection,
 } from './types';
 
-export const FEATUREBASE_API_URL = 'https://do.featurebase.app';
-export const FEATUREBASE_API_VERSION = '2026-01-01.nova';
+const FEATUREBASE_API_URL = 'https://do.featurebase.app';
+const FEATUREBASE_API_VERSION = '2026-01-01.nova';
 
 export function readFeaturebaseCredentials(
   credentials: IntegrationCredentials
