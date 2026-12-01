@@ -813,9 +813,15 @@ it.each([188, 220, 320, 600])('keeps the bubble reply mark clear of the words an
       const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
       expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
       const mark = row.querySelector<HTMLElement>('[data-bubble-reply-mark] [data-slot="conversation-quote"]')!.getBoundingClientRect();
-      const words = row.querySelector<HTMLElement>('[data-conversation-text]')!;
-      const range = document.createRange(); range.selectNodeContents(words);
-      for (const line of Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0)) {
+      // The words' own line boxes (text nodes), not the blocks around them, which span the bubble's width.
+      const walker = document.createTreeWalker(row.querySelector<HTMLElement>('[data-conversation-text]')!, NodeFilter.SHOW_TEXT);
+      const lines: DOMRect[] = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const range = document.createRange(); range.selectNodeContents(node);
+        lines.push(...Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0));
+      }
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) {
         const apart = line.right <= mark.left + 0.5 || line.left >= mark.right - 0.5 || line.bottom <= mark.top + 0.5 || line.top >= mark.bottom - 0.5;
         expect(apart, `${JSON.stringify(text)}: the mark overlaps the words`).toBe(true);
       }
