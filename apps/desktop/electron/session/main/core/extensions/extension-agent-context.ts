@@ -7,7 +7,7 @@ import { sessions } from '@main/db/schema';
 import { persistedWorkspacePath } from '@main/core/projects/utils';
 import { sessionModelLabel, sessionPlatformModel } from '@main/core/sessions/platform-model-selection';
 import { sessionModelFromDecision } from '@main/core/sessions/session-model-fact';
-import { knownSessionName } from '@main/core/sessions/task-name';
+import { knownSessionName } from '@main/core/sessions/session-name';
 
 /**
  * #6615 问题 11 What an extension program is told about the agent session that called it, beyond who

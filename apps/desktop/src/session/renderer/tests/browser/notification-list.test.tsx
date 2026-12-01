@@ -31,7 +31,7 @@ vi.mock('@renderer/lib/layout/layout-provider', () => ({ sidebarRailTextOpacity:
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => ({ navigate: () => {} }), useWorkspaceSlots: () => ({ currentView: 'home' }), isCurrentView: (current: string, view: string) => current === view }))
 vi.mock('@renderer/features/sidebar/sidebar-search-trigger', () => ({ SidebarSearchTrigger: () => null }))
 // The unit integration covers the real directory. These layout cases keep all 100 pending tasks stable.
-vi.mock('@/components/needsYou/useNeedsYouTasks', () => ({
+vi.mock('@/components/needsYou/useNeedsYouSessions', () => ({
   markNeedsYouSessionSeen: markSeen,
   useNeedsYouSessions: () => ({ attention: 'approval', error: null, count: 100, rows: Array.from({ length: 100 }, (_, index) => ({
     deviceId: 'host', machine: 'Host', local: false, phoneHost: false,

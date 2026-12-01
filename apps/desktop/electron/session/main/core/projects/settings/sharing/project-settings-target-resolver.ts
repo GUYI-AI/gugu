@@ -9,7 +9,7 @@ import type {
 } from '@shared/core/project-settings/project-settings';
 import type { ProjectProvider } from '../../project-provider';
 import { resolveWorkspace } from '../../utils';
-import { sessionName } from '@main/core/sessions/task-name';
+import { sessionName } from '@main/core/sessions/session-name';
 
 export type ProjectSettingsResolvedTarget = ProjectSettingsWriteTargetOption & {
   fileSystem: IFileSystem;

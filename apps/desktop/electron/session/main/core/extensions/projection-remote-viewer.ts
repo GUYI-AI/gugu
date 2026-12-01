@@ -3,7 +3,7 @@ import type { DeviceRpcResponse } from '@gugu/core/cloud/deviceRpcProtocol';
 import { unwrapPayload } from '@gugu/core/cloud/payload';
 import type { ProjectionHostPacket, ProjectionInputOutcome } from '@shared/extensions/projection-protocol';
 import { ProjectionInputFailure } from './extension-projections';
-import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-task-page';
+import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import { PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE, PROJECTION_REMOTE_RPC, type ProjectionRemotePacketEvent, type ProjectionRemotePageStateEvent } from './projection-remote-host';
 
 /**

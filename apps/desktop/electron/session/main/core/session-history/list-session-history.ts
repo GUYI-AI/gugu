@@ -27,7 +27,7 @@ import {
   type SessionHistoryRow,
 } from '@shared/core/session-history/session-history';
 import { sessionParentId } from '@main/core/sessions/utils';
-import { sessionName } from '@main/core/sessions/task-name';
+import { sessionName } from '@main/core/sessions/session-name';
 import { createLocalGroupOf } from './local-session-group';
 
 // spec session-page「会话历史」(#6083):把咕咕自己的会话(活跃 + 已归档)与本机引擎磁盘上还没导入的会话

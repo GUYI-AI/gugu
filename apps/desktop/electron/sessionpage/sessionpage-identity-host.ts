@@ -87,9 +87,9 @@ export interface SessionpageSessionStartFacts {
 export interface SessionpageIdentityHost extends SessionIdentityHost {
   readonly provisionDeps: SessionpageProvisionDeps
   readonly nativePublication: ReturnType<typeof createNativePublicationTransport>
-  /** The default name a new task is created with on this host (task-name.ts `TaskNamer`). */
+  /** The default name a new task is created with on this host (session-name.ts `TaskNamer`). */
   defaultSessionName(providerId: string, taken: readonly string[]): Promise<string>
-  /** Rename a bound session's identity locally first, then publish it (task-name.ts `TaskNamer`). */
+  /** Rename a bound session's identity locally first, then publish it (session-name.ts `TaskNamer`). */
   renameBound(sessionId: string, agentUserId: string, name: string): Promise<void>
   /** Publish every pending local name of the signed-in owner's agents. */
   publishPendingNames(): Promise<void>

@@ -59,7 +59,7 @@ export type BuildSessionRowInput = {
   taskChatId?: string;
   /** #2599 the group it was created in and joins at its identity's first mint: where it lives. */
   birthGroup?: BirthGroup;
-  /** Required: the task's one name until it is bound to an identity (task-name.ts). ❌ Never derived from the first prompt. */
+  /** Required: the task's one name until it is bound to an identity (session-name.ts). ❌ Never derived from the first prompt. */
   agentDisplayName: string;
   parentSessionId?: string | null;
   /** 父会话在别的机器上(config `parentRemote`);与 parentConversationId 一起由 `storedParent` 给出。 */

@@ -1,7 +1,7 @@
 import type { AssistantWorkEvent,AssistantWorkTask } from '@gugu/core/cloud/assistantWork'
 import { withSessionAttachments,type SessionAttachmentRef } from '@gugu/core/cloud/sessionAttachments'
 import type { AgentStatusView } from '@gugu/core/shared/agentStatus'
-import type { TaskExchange } from '../../session/shared/core/sessions/task-collaboration'
+import type { TaskExchange } from '../../session/shared/core/sessions/session-collaboration'
 
 /** A durable task survives an executor directory entry or its device going away. */
 export function assistantWorkTasks(records: readonly AssistantWorkTask[]) {

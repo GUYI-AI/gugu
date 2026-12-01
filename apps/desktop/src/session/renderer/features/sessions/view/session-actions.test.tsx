@@ -12,7 +12,7 @@ vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
 }));
 vi.mock('@renderer/lib/electron-api', () => ({ findSessionHostBridge: () => null }));
 vi.mock('@renderer/lib/ipc', () => ({ rpc: {} }));
-vi.mock('@renderer/features/sessions/fork-task', () => ({ startSessionFork: vi.fn() }));
+vi.mock('@renderer/features/sessions/fork-session', () => ({ startSessionFork: vi.fn() }));
 vi.mock('@renderer/features/sessions/copy-session-id', () => ({ copySessionId: vi.fn() }));
 vi.mock('@renderer/lib/stores/use-agents', () => ({ useAgents: () => ({ data: [] }) }));
 vi.mock('@renderer/lib/layout/navigation-actions', () => ({ useNavigate: () => ({ navigate: vi.fn() }) }));

@@ -1,7 +1,7 @@
 import type { DeviceRpcHandlerContext, DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder';
 import { LIVE_WINDOW_SOURCES_CHANGED, type LiveWindowResourceDescriptor } from '@shared/extensions/live-window-protocol';
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
-import { readSessionAppPageControl, type SessionAppPageControl, type SessionAppPageControlResult, type SessionAppPageState } from '@shared/browser-task-page';
+import { readSessionAppPageControl, type SessionAppPageControl, type SessionAppPageControlResult, type SessionAppPageState } from '@shared/browser-session-app-page';
 import { log } from '@main/lib/logger';
 
 /**

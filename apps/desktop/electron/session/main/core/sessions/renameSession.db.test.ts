@@ -27,13 +27,13 @@ vi.mock('./session-events', () => ({
 const renameBound = vi.fn(async (_sessionId: string, _agentUserId: string, _name: string) => {});
 
 import { adoptLegacySessionNames, applyGeneratedTitle, applyHarnessTitle, renameSession, sessionTitleIsFallback } from './renameSession';
-import { loadSessionNames, setSessionNameOwner, setSessionNamer, sessionName } from './task-name';
+import { loadSessionNames, setSessionNameOwner, setSessionNamer, sessionName } from './session-name';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAgent, listAgents, removeAgents, updateAgent, writeAgentName } from '@gugu/core/local/state/agents';
 
-// One name per task (task-name.ts). A person's rename always applies; an automatic name (the harness's
+// One name per task (session-name.ts). A person's rename always applies; an automatic name (the harness's
 // own title or gugu's generated one) only replaces the engine default, so the first one wins once.
 describe('task name renames', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;

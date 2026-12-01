@@ -14,9 +14,9 @@ import type {
 import type { Project } from '@shared/projects';
 import { sessionEvents } from '../sessions/session-events';
 import { mapSessionRowToSession } from '../sessions/utils';
-import { sessionName } from '../sessions/task-name';
+import { sessionName } from '../sessions/session-name';
 import { projectEvents } from '../projects/project-events';
-import { searchSessionTurnMatches } from './task-turn-search';
+import { searchSessionTurnMatches } from './session-turn-search';
 import { textCondition } from './text-condition';
 import { workspaceFileIndexService } from './workspace-file-index-service';
 import { taskTurnIndexStatus } from '@main/db/search-backfill-state';
@@ -101,7 +101,7 @@ class SearchService {
     return results;
   }
 
-  /** What was said in local tasks, newest first: matched off the main thread (task-turn-matches.ts), named here. */
+  /** What was said in local tasks, newest first: matched off the main thread (session-turn-matches.ts), named here. */
   async searchSessionTurns(query: string, limit?: number): Promise<SessionTurnHit[]> {
     const size = Math.min(Math.max(limit ?? 30, 1), 100), hits: SessionTurnHit[] = [];
     const floors = new Map<string, string | null>(), retained = new Set<string>();

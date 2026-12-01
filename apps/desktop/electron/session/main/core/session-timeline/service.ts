@@ -45,7 +45,7 @@ import { SessionOptionsError, readSessionOptions, setSessionOption } from './liv
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { sessionParentId, sessionSpawnerId, mapSessionRowToSession } from '@main/core/sessions/utils';
 import { sessionBornInChatId } from '@shared/core/sessions/sessions';
-import { sessionName } from '@main/core/sessions/task-name';
+import { sessionName } from '@main/core/sessions/session-name';
 import { agentIdsBySession, sessionAgents } from '@main/core/sessionpage/sessionpage-session-agent';
 import { db } from '@main/db/client';
 import { sessions, type SessionRow } from '@main/db/schema';

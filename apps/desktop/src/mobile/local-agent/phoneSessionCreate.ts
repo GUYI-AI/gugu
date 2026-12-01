@@ -1,5 +1,5 @@
 import type { SessionpageSessionCreateRequest } from '@gugu/session-core/session-record/contract'
-import { sessionFlowText } from '@/components/session-watch/task-flow-catalog'
+import { sessionFlowText } from '@/components/session-watch/session-flow-catalog'
 import { forgetPhoneAgentCreateAttempt, readPhoneAgentCreateAttempt } from './phoneAgentCreate'
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>

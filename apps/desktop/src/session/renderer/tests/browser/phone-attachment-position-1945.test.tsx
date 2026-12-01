@@ -8,7 +8,7 @@ import { SessionConversation } from '@/components/session-watch/SessionConversat
 import { emptyAgentWatchTimeline } from '@/components/session-watch/agent-watch-store'
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '@/mobile/agent-watch/create-session-draft'
-import { PhoneGroupAgentCreation } from '@/mobile/chat/PhoneNewTask'
+import { PhoneGroupAgentCreation } from '@/mobile/chat/PhoneNewSession'
 import { DevicesContext, useDevicesStore } from '@/store/devicesContext'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import { chatService } from '@/lib/chat'

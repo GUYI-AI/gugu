@@ -36,7 +36,7 @@ import { NEW_SESSION_DRAFT_KEY, composerDrafts } from './composer-drafts';
 import { Illustration } from '@/components/ui/Illustration';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/cn';
-import { prepareProjectSession } from '@renderer/features/projects/project-task-entry';
+import { prepareProjectSession } from '@renderer/features/projects/project-session-entry';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 // 新建页与项目首页、会话页共用底部 composer。Project context is optional in the UI.

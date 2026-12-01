@@ -22,7 +22,7 @@ import {
 import { makePtySessionId } from '@shared/core/pty/ptySessionId';
 import { sessionDescendantIds } from './session-descendants';
 import { getRendererSession } from '@/lib/sessionPublication';
-import { rememberSession } from '@renderer/features/command-palette/recent-tasks';
+import { rememberSession } from '@renderer/features/command-palette/recent-sessions';
 import { rendererLogger } from '@/lib/log';
 
 export class PageSessionsStore implements IDisposable {

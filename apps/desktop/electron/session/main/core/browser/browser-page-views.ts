@@ -20,7 +20,7 @@ import { BrowserPageRuntime } from './browser-page-runtime';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
 import { isPreviewPageUrl, validateBrowserPageMount } from './webview-security';
 import { nativePagePresentation } from './page-presentation';
-import type { SessionAppPagePresentation } from '@shared/extensions/task-page-protocol';
+import type { SessionAppPagePresentation } from '@shared/extensions/session-app-page-protocol';
 
 /**
  * #7274 会话页浏览器页签里的网页:主进程持有的 `WebContentsView`,盖在咕咕窗口里页签那一块上。

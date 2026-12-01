@@ -2,7 +2,7 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import { APP_OPEN_WITH_EVENT, WORKSPACE_APP_ID, type AppOpenWithDetail } from '../../session/shared/extensions/app-runtime-protocol'
 import { AppPeekSlot } from './AppPeekSlot'
 import { PhoneAppFrame } from './PhoneAppFrame'
-import { useSessionConversation, useSessionProjectChat } from '@/lib/taskConversation'
+import { useSessionConversation, useSessionProjectChat } from '@/lib/sessionConversation'
 import { parseExtensionTabKind } from '../../session/shared/extensions/manifest'
 
 /**

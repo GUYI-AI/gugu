@@ -9,7 +9,7 @@ import {
 } from '@/lib/sampleProject';
 import { forgetSampleProjectOnScreen } from '@renderer/app/screen-layout-actions';
 import { openChatOnScreen } from '@renderer/features/chats/open-chat';
-import { prepareProjectSession } from '@renderer/features/projects/project-task-entry';
+import { prepareProjectSession } from '@renderer/features/projects/project-session-entry';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { asMounted, getProjectManagerStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
 import { composerDrafts, projectDraftKey, type ComposerHandoff } from '@renderer/features/sessions/composer-drafts';

@@ -5,7 +5,7 @@ import { fileRefOf, type AppFileChunk, type AppFileEntry, type AppFileOpened, ty
 import type { BridgeErrorCode, ErrorDetail, ExtensionFileChangeBatch, PageCounts } from '@shared/extensions/bridge-protocol';
 import type { AppSessionIndexOptions, AppSessionIndex, AppSessionReadOptions, AppSessionRead } from '@shared/extensions/app-sessions';
 import type { ProjectionHost } from './projection-source';
-import type { SessionAppPageHost } from '@shared/extensions/task-page-protocol';
+import type { SessionAppPageHost } from '@shared/extensions/session-app-page-protocol';
 import type { AppSurfaceHost } from '@shared/extensions/app-surface';
 
 /**

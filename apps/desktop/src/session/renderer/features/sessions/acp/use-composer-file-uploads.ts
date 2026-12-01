@@ -18,8 +18,8 @@ import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 
 type Translate = (key: SessionMessageLookupKey, values?: Record<string, string | number>) => string;
 /** 附件放进哪个私聊、以谁的身份放。 */
-export type { SessionAttachmentTarget } from '@/lib/taskAttachmentTarget';
-import type { SessionAttachmentTarget } from '@/lib/taskAttachmentTarget';
+export type { SessionAttachmentTarget } from '@/lib/sessionAttachmentTarget';
+import type { SessionAttachmentTarget } from '@/lib/sessionAttachmentTarget';
 
 type Upload = { placement: SessionAttachmentPlacement; file: File; controller: AbortController; settled: Promise<boolean>; ref: TurnFileRef | null; status: 'running' | 'done' | 'failed'; confirmed: number; total: number };
 

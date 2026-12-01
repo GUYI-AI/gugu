@@ -6,7 +6,7 @@ import { drawnWithoutWorkspace, machineUnavailableLabel } from './machine-unavai
 import { sessionRegistry } from './stores/session-registry';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { rememberSession } from '@renderer/features/command-palette/recent-tasks';
+import { rememberSession } from '@renderer/features/command-palette/recent-sessions';
 
 interface OpenSessionInSessionOptions {
   projectId: string;

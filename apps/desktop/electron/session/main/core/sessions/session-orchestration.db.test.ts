@@ -226,9 +226,9 @@ import {
   describeOutsideWorkspace,
   describePageOutsideWorkspace,
 } from '../session-timeline/remote-pane';
-import { setSessionNamer } from './task-name';
+import { setSessionNamer } from './session-name';
 
-// Sessions are named at creation by the host's namer (task-name.ts); number defaults per provider.
+// Sessions are named at creation by the host's namer (session-name.ts); number defaults per provider.
 beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
 afterEach(() => setSessionNamer(null));
 
@@ -1916,7 +1916,7 @@ describe('session orchestration', () => {
     });
   });
 
-  // spec session-graph:`title` 是这个 child 的名字(task-name.ts 的那一个名字)—— 显式给了就落在会话上,
+  // spec session-graph:`title` 是这个 child 的名字(session-name.ts 的那一个名字)—— 显式给了就落在会话上,
   // 由 agent-provisioning 在 session start 当成它在通讯录里的显示名。
   it('records an explicit spawn title as the child agent name, and the engine default when none is given', async () => {
     const named = (await runSessionAction(context, {
@@ -1930,7 +1930,7 @@ describe('session orchestration', () => {
     })) as { session_id: string };
 
     expect(namedRow(named.session_id)).toEqual({ agentDisplayName: '小弟' });
-    // 没显式给名字 ⇒ 创建时就拿引擎默认名(task-name.ts),❌ 绝不拿首轮那一整行提示词当人名。
+    // 没显式给名字 ⇒ 创建时就拿引擎默认名(session-name.ts),❌ 绝不拿首轮那一整行提示词当人名。
     const unnamed = namedRow(derived.session_id);
     expect(unnamed.agentDisplayName).toMatch(/ \d+$/);
     expect(unnamed.agentDisplayName).not.toContain('Implement the parser');

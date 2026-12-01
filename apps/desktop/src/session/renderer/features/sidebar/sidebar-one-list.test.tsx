@@ -52,7 +52,7 @@ vi.mock('./sample-project-row', () => ({
 }));
 vi.mock('@renderer/features/sample-project/sample-project-view', () => ({ sampleProjectInView: () => walked.lit === 'sample' }));
 vi.mock('./sidebar-session-item', () => ({ openSidebarSession: (_projectId: string, sessionId: string) => walked.opened.push(`task:${sessionId}`) }));
-vi.mock('./one-list-task-row', () => ({
+vi.mock('./one-list-session-row', () => ({
   OneListSessionRow: ({ sessionId }: { sessionId: string }) => <div data-row={`task:${sessionId}`} />,
   oneListSessionLit: (sessionId: string) => walked.lit === `task:${sessionId}`,
 }));

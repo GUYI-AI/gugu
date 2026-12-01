@@ -3,7 +3,7 @@ import type Database from 'better-sqlite3';
 import { activityEventSchema, activityObservationSchema, activityQuerySchema, type ActivityEvent, type ActivityObservation,
   type ActivityQuery } from '@shared/core/activity';
 import { withoutSleep, type ConfirmedSleep } from './confirmed-sleep';
-import { sessionName } from '../sessions/task-name';
+import { sessionName } from '../sessions/session-name';
 
 type Row = { seq: number; data: string };
 type Coverage = { started_at: number; last_seen_at: number; ended_at: number | null };

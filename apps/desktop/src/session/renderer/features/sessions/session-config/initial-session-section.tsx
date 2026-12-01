@@ -123,7 +123,7 @@ import { buildIssueContextText } from '../context-bar/context-actions';
 import { rpcOn } from '@renderer/lib/ipc';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { asMounted, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
-import { pushSessionDirectory, sessionAttachmentUsesSsh } from '@/lib/taskAttachmentTarget';
+import { pushSessionDirectory, sessionAttachmentUsesSsh } from '@/lib/sessionAttachmentTarget';
 import { droppedDirectoryMention, pathMention } from '@renderer/lib/drag-files';
 import {
   createLocalSessionMentionProvider,

@@ -51,7 +51,7 @@ import { workspaceRegistry } from './workspace-registry';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { rendererLogger } from '../../../../../lib/log';
 import { agentsMetadata } from '@renderer/lib/stores/agent-replicas';
-import { rememberSession } from '@renderer/features/command-palette/recent-tasks';
+import { rememberSession } from '@renderer/features/command-palette/recent-sessions';
 
 /**
  * 这一家 hooks descriptor 的 kind(#6206 状态源判据的输入),读 `useAgents` 同一份清单:composer 选 harness 时

@@ -77,7 +77,7 @@ vi.mock('@/lib/sidebarChatsBridge', () => ({ readSidebarChatSignals: () => ({ li
 vi.mock('@renderer/features/chats/open-chat', () => ({ openChatOnScreen: io.openChat }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: io.toast }));
 vi.mock('@renderer/app/screen-layout-actions', () => ({ forgetSampleProjectOnScreen: io.forget }));
-vi.mock('@renderer/features/projects/project-task-entry', async () => {
+vi.mock('@renderer/features/projects/project-session-entry', async () => {
   const { composerDrafts, projectDraftKey } = await import('@renderer/features/sessions/composer-drafts');
   return { prepareProjectSession: (projectId: string, from: string) => composerDrafts.moveToEmpty(from, projectDraftKey(projectId)) };
 });

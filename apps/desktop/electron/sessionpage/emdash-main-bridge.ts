@@ -14,7 +14,7 @@ export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from '../s
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers } from '../password-vault/beta-host'
 export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
-export { serverSessionPrivateLogin } from '../session/main/core/extensions/task-page-host'
+export { serverSessionPrivateLogin } from '../session/main/core/extensions/session-app-page-host'
 export { archiveSession } from '../session/main/core/sessions/archiveSession'
 // #3938 The bound session's model for the agent's card (presence `model_name`), and when to ask again.
 export { sessionModelName } from '../session/main/core/sessions/session-model-name'

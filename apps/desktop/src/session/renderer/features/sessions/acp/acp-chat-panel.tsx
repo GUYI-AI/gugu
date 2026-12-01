@@ -118,7 +118,7 @@ import { useComposerMentions, useComposerSlashItems } from './use-composer-menti
 import { useBirthGroupJoin } from './use-birth-group-join';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { agentForksOn } from '@shared/core/agents/agent-payload';
-import { startSessionFork } from '@renderer/features/sessions/fork-task';
+import { startSessionFork } from '@renderer/features/sessions/fork-session';
 import {
   ThreadWelcome,
   type ThreadSuggestion,

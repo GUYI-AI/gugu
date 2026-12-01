@@ -16,7 +16,7 @@ import { navigateMobile } from '@/mobile/navigateMobile'
 import { visibleMachines, workspaceDevices } from '../../components/session-watch/machine-list'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { attachPhoneProjectFolder } from './attachPhoneProjectFolder'
-import { folderCardMachine, type ChatSessionFolders, type SessionFolderHome } from './phoneTaskFolders'
+import { folderCardMachine, type ChatSessionFolders, type SessionFolderHome } from './phoneSessionFolders'
 import { MAX_PROJECT_FOLDERS, type ShownFolder } from '@/session/renderer/features/projects/components/main-panel/project-folders'
 
 const log = rendererLogger('phone-folder-attach')

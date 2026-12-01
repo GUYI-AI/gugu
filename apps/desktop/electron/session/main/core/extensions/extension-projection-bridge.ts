@@ -314,7 +314,7 @@ export const extensionProjections = new ExtensionProjectionBridge((id) => {
   service.get(id);
   if (!service.isEnabled(id) || !service.hasCapability(id, 'agents:tools')) throw new Error('App program access was revoked');
 }, async sessionId => {
-  const { projectionSessionProject } = await import('./projection-task');
+  const { projectionSessionProject } = await import('./projection-session');
   return projectionSessionProject(sessionId);
 });
 

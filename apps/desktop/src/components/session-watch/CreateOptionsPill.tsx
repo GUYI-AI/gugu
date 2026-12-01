@@ -30,7 +30,7 @@ import { composerModelSelection, composerTierLabel } from '@renderer/features/se
 import { guguReasonText } from '@renderer/features/sessions/gugu-reason'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { autoReviewReason } from '@renderer/features/sessions/acp/auto-review-permission-hint'
-import './task-flow-catalog'
+import './session-flow-catalog'
 import './create-controls-catalog'
 import './agent-watch.css'
 

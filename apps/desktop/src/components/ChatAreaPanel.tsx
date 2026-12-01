@@ -1,6 +1,6 @@
 import { useGroupNotificationRules } from './chat/groupNotificationRules'
 import { PhoneConversationHeading } from '../mobile/chat/PhoneConversationHeading'
-import { PhoneGroupAgentCreation } from '../mobile/chat/PhoneNewTask'
+import { PhoneGroupAgentCreation } from '../mobile/chat/PhoneNewSession'
 import { viewAnchor } from '@renderer/features/sidebar/inner-sidebar-anchor'
 import { hasOwnMountedFolders } from '@renderer/features/sidebar/inner-sidebar-scope'
 import { useShownAgentName } from '@/hooks/useShownAgentName'

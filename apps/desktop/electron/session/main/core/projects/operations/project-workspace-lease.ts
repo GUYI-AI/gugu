@@ -6,7 +6,7 @@ import { workspaceRegistry } from '@main/core/workspaces/workspace-registry';
 import { projectManager } from '../project-manager';
 import { getProjectById } from './getProjects';
 import { resolveProjectFolder } from './project-folders';
-import { resolveAssistantSessionWorkspace } from './task-directory-workspace';
+import { resolveAssistantSessionWorkspace } from './session-directory-workspace';
 import { openProject } from './openProject';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
 

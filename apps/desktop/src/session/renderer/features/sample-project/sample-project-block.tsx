@@ -12,7 +12,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { SampleComposer } from './sample-composer';
 import { SampleProjectTranscript, sampleFileBytes } from './sample-project-transcript';
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '@/lib/retainedSurface';
-import { SampleSessionPane } from './sample-task-pane';
+import { SampleSessionPane } from './sample-session-pane';
 import { openSamplePane, samplePane } from './sample-project-view';
 import { sampleProjectContent, useSampleProject } from './use-sample-project';
 

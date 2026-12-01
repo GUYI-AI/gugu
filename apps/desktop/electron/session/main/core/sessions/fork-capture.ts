@@ -15,7 +15,7 @@ import { sessionCreatedChannel } from '@shared/core/sessions/sessionEvents';
 import { MAX_SESSION_TITLE_LENGTH } from '@shared/core/sessions/sessions';
 import { sessionWorkspaceManager } from './session-workspace-manager';
 import { buildSessionRow } from './build-session-row';
-import { sessionName } from './task-name';
+import { sessionName } from './session-name';
 import { sessionBorn } from './session-born';
 import {
   claudeTranscriptDirFor,

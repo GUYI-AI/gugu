@@ -1,6 +1,6 @@
 import type { SessionpageRecordStatusEvent, SessionpageSessionEvent, SessionpageSessionsEvent } from '@gugu/session-core/session-record/contract';
 import { defineEvent } from '@shared/lib/ipc/events';
-import type { TaskExchangePage } from '../sessions/task-collaboration';
+import type { TaskExchangePage } from '../sessions/session-collaboration';
 
 export const taskExchangeChannel = defineEvent<TaskExchangePage>('session:task-exchanges');
 

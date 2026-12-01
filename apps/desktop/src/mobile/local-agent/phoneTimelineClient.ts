@@ -1,7 +1,7 @@
 import type { LeanPage, RecordCursor, SessionpageSessionRespondRequest, SessionpageSessionRespondResult, TimelineAfterResult, TimelineOlderResult, TimelineSnapshot } from '@gugu/session-core/session-record/contract'
 import type { SessionpageTimelineClient } from '../../components/session-watch/use-timeline-session'
 import { invokePhoneHost } from './phoneHostRpc'
-import { sendPhoneSessionText } from './phoneTaskSend'
+import { sendPhoneSessionText } from './phoneSessionSend'
 import { reconnectDelayMs } from '@/session/shared/remote-reconnect'
 
 type Poll = { deviceId: string; sessionId: string; cursor: RecordCursor | null; lean?: LeanPage; timer?: ReturnType<typeof setTimeout>; running: boolean; failures: number }

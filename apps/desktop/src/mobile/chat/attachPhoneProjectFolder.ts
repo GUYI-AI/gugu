@@ -1,7 +1,7 @@
 import type { Device } from '@gugu/core/shared/types/chat'
 import { linkFolderOnMachine, planAttach, type LinkFolderDeps } from '@/session/shared/core/projects/project-attach-flow'
 import { projectRpcOn } from '../partners/projectRpc'
-import type { ChatSessionFolders } from './phoneTaskFolders'
+import type { ChatSessionFolders } from './phoneSessionFolders'
 
 /** 与桌面同一份归属、合并与撤销规则;选文件夹仍由 RemoteFolderPicker 问那台机器。 */
 export async function attachPhoneProjectFolder(input: {

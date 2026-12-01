@@ -3,7 +3,7 @@ import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { createSessionIndexStore, openSessionIndex, readIndexState, sessionIndexPath } from './store';
-import { matchSessionTurns } from '../search/task-turn-matches';
+import { matchSessionTurns } from '../search/session-turn-matches';
 
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 let index: ReturnType<typeof openSessionIndex> | undefined;

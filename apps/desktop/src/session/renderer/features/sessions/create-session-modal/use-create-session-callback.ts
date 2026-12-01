@@ -22,7 +22,7 @@ import { buildInitialSession } from './build-create-session-params';
 import { firstTurnTransportOf } from './first-turn-transport';
 import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
 import { turnAttachmentText } from '@gugu/core/shared/attachmentFolderLine';
-import { assertSessionAttachmentProtocol, sessionAttachmentUsesSsh, sessionAttachmentWorkspacePath } from '@/lib/taskAttachmentTarget';
+import { assertSessionAttachmentProtocol, sessionAttachmentUsesSsh, sessionAttachmentWorkspacePath } from '@/lib/sessionAttachmentTarget';
 import { readCachedDevices } from '@/store/devicesCache';
 import type { CreateSessionState } from './use-create-session-state';
 import { composerDrafts, type PendingCreationMessage, type SubmittedComposerDraft } from '../composer-drafts';

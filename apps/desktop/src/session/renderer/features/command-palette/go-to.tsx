@@ -25,8 +25,8 @@ import { sidebarStore } from '@renderer/lib/stores/app-state';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { openConversation, openIdentity, useNameMatches } from './palette-chats';
-import { paletteSessions } from './palette-tasks';
-import { recentSessionIds } from './recent-tasks';
+import { paletteSessions } from './palette-sessions';
+import { recentSessionIds } from './recent-sessions';
 import { rankPaletteMatches } from './palette-rank';
 
 const goToSearch = replica({

@@ -29,7 +29,7 @@ import { fileViewTabProvider } from './file-view/file-view-tab-provider';
 import { createSessionTabPersistor } from './stores/session-tab-view-persistor';
 import { terminalTabProvider } from './terminals/terminal-tab-provider';
 import { remotePortsTabProvider } from '../remote-hosts/workspace/remote-ports-tab';
-import { sessionAppPageTabProvider } from '@renderer/features/browser/task-page-tab';
+import { sessionAppPageTabProvider } from '@renderer/features/browser/session-app-page-tab';
 import { liveWindowTabProvider } from '../live-window/live-window-tab';
 import { sessionDetailsTabProvider } from './session-details-tab';
 

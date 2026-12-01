@@ -2,8 +2,8 @@ import { and, eq, gt, sql, inArray } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { messages, sessionPending, sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
-import { sessionName } from '@main/core/sessions/task-name';
-import { taskExchangeFromRow, type TaskExchangePage, type TaskExchangeRequest } from '@shared/core/sessions/task-collaboration';
+import { sessionName } from '@main/core/sessions/session-name';
+import { taskExchangeFromRow, type TaskExchangePage, type TaskExchangeRequest } from '@shared/core/sessions/session-collaboration';
 
 const PAGE_SIZE = 200;
 

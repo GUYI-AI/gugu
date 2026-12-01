@@ -8,10 +8,10 @@ import { isHeicLikeFile, mustCopyRatherThanReference } from '@renderer/lib/pty/t
 import { getRendererAccessToken } from './sessionPublication'
 import { rendererLogger } from './log'
 import { i18n } from '../i18n'
-import type { AttachmentUploadContext } from './taskAttachmentUpload'
+import type { AttachmentUploadContext } from './sessionAttachmentUpload'
 import { pathOfFile } from './fileOnDisk'
 import { holdSentItem } from './sentFileCopies'
-import { prefetchSessionFiles, pushSessionFiles, pushSessionAttachment, sessionAttachmentUsesSsh, sessionAttachmentWorkspacePath, type SessionAttachmentTarget } from './taskAttachmentTarget'
+import { prefetchSessionFiles, pushSessionFiles, pushSessionAttachment, sessionAttachmentUsesSsh, sessionAttachmentWorkspacePath, type SessionAttachmentTarget } from './sessionAttachmentTarget'
 
 // Every image this renderer uploads or declares (the phone's and the web's composer, a task's attachment) offers this preview.
 drawImagePreviews({ draw: imagePreview, warn: error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Image preview offer failed') })

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import { openFixture } from '@tooling/utils/db';
 import { buildSessionDirectEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import type { TaskExchangePage } from '@shared/core/sessions/task-collaboration';
+import type { TaskExchangePage } from '@shared/core/sessions/session-collaboration';
 
 const state = vi.hoisted(() => ({ db: undefined as AppDb | undefined }));
 vi.mock('@main/db/client', () => ({ get db() { if (!state.db) throw new Error('Missing test database'); return state.db; } }));

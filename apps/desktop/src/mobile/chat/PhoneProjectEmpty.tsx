@@ -6,7 +6,7 @@ import { accountProjectsStore } from '@/session/renderer/features/projects/store
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { PhoneMessagesEmpty } from './PhoneMessagesEmpty'
 import { requestGroupAgentCreation } from '@/lib/uiEvents'
-import { sessionFoldersOfChat } from './phoneTaskFolders'
+import { sessionFoldersOfChat } from './phoneSessionFolders'
 
 /** 已有真实文件夹和群、尚未派第一件任务的项目。 */
 export function PhoneProjectEmpty({ chatId }: { chatId: string }) {

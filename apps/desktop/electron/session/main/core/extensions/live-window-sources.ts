@@ -1,8 +1,8 @@
 import type { LiveWindowResourceDescriptor } from '@shared/extensions/live-window-protocol';
 import { extensionProjections } from './extension-projection-bridge';
-import { extensionSessionAppPages, sessionAppPageForScreen } from './task-page-host';
+import { extensionSessionAppPages, sessionAppPageForScreen } from './session-app-page-host';
 import { extensionsService } from './extensions-root';
-import { projectionSessionProject } from './projection-task';
+import { projectionSessionProject } from './projection-session';
 import { liveWindowActivity } from './live-window-activity';
 
 /** This read cannot acquire a page, start an App program or launch a native driver. */

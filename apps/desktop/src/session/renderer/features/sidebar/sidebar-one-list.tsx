@@ -11,7 +11,7 @@ import { accountProjectsStore } from '@renderer/features/projects/stores/account
 import { useSampleProject } from '@renderer/features/sample-project/use-sample-project';
 import { useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { sidebarStore } from '@renderer/lib/stores/app-state';
-import { OneListSessionRow, oneListSessionLit } from './one-list-task-row';
+import { OneListSessionRow, oneListSessionLit } from './one-list-session-row';
 import { openSidebarSession } from './sidebar-session-item';
 import { SidebarProjectItem } from './project-item';
 import { openSampleProject, SampleProjectSidebar } from './sample-project-row';

@@ -1,5 +1,5 @@
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { usePhoneProjectSessionFolder } from '@/mobile/chat/usePhoneProjectTaskFolder'
+import { usePhoneProjectSessionFolder } from '@/mobile/chat/usePhoneProjectSessionFolder'
 import { requestAddServerOnOpen } from '@/lib/addServerIntent'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import type { FolderCardHeader } from '@renderer/features/projects/components/main-panel/project-folder-card'

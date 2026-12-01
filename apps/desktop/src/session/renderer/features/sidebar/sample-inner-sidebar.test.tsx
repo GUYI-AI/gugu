@@ -61,7 +61,7 @@ vi.mock('@renderer/features/projects/stores/account-projects-store', () => ({
 }));
 vi.mock('@renderer/features/chats/open-chat', () => ({ openChatOnScreen: vi.fn() }));
 vi.mock('@renderer/features/chats/chat-tabs/chat-layouts', () => ({ openInfoTab: vi.fn() }));
-vi.mock('@renderer/features/projects/project-task-entry', () => ({ prepareProjectSession: vi.fn() }));
+vi.mock('@renderer/features/projects/project-session-entry', () => ({ prepareProjectSession: vi.fn() }));
 vi.mock('./sidebar-session-title', () => ({ SidebarSessionTitle: ({ title }: { title: string }) => <span data-row-title="">{title}</span> }));
 // The sample block around the pane, without its tab strip, transcript and file preview (unchanged, drawn elsewhere).
 vi.mock('@renderer/features/tabs/tab-bar', () => ({ TabStripShell: () => null }));
@@ -76,7 +76,7 @@ vi.mock('@renderer/features/sample-project/sample-project-transcript', async (or
   ...(await original<object>()),
   SampleProjectTranscript: ({ onOpenSession }: { onOpenSession: () => void }) => <button type="button" data-task-card="" onClick={onOpenSession} />,
 }));
-vi.mock('@renderer/features/sample-project/sample-task-pane', () => ({
+vi.mock('@renderer/features/sample-project/sample-session-pane', () => ({
   SampleSessionPane: ({ onClose }: { onClose: () => void }) => <aside data-sample-task-pane=""><button type="button" data-close-pane="" onClick={onClose} /></aside>,
 }));
 

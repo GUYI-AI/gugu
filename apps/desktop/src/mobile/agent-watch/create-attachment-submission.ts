@@ -1,7 +1,7 @@
 import type { SessionpageSessionCreateRequest, TurnFileRef } from '@gugu/session-core/session-record/contract'
 import { assertCreationAttachmentReceipt, type SessionCreateAttachmentDraftRequest, type SessionCreateAttachmentDraftResult,
   type SessionAdmitCreatedAttachmentsRequest } from '@gugu/session-core/session-record/creation-attachment-protocol'
-import type { SessionAttachmentTarget } from '@/lib/taskAttachmentTarget'
+import type { SessionAttachmentTarget } from '@/lib/sessionAttachmentTarget'
 import type { SessionAttachmentPlacement } from '@/lib/attachmentsEndpoint'
 
 export type CreationFile = { id: string; file: File }

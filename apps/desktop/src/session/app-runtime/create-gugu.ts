@@ -8,7 +8,7 @@ import { createModalApi } from './modal';
 import { countsOf } from './check-counts';
 import { projectionSources } from './projection-source';
 import { mountProjection } from './projection-view';
-import { taskPagesApi, mountTaskPage } from './task-pages';
+import { taskPagesApi, mountTaskPage } from './session-app-pages';
 import { appSurfacesApi } from './app-surfaces';
 import { bindingResourcesApi } from './binding-resources';
 import { voiceNoteApi } from './voice-note-api';

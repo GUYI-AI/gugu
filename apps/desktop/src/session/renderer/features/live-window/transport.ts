@@ -1,5 +1,5 @@
 import type { ProjectionHost } from '@/session/app-runtime/projection-source';
-import type { SessionAppPageState } from '@shared/browser-task-page';
+import type { SessionAppPageState } from '@shared/browser-session-app-page';
 import type { LiveWindowResourceDescriptor } from '@shared/extensions/live-window-protocol';
 
 export interface LiveWindowTransport {

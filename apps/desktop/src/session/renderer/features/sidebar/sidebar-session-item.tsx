@@ -13,7 +13,7 @@ import { observer } from 'mobx-react-lite';
 import { useCallback, useRef } from 'react';
 import { requestArchiveSession } from '@renderer/features/sessions/archive-session-flow';
 import { moveSessionUnder } from '@renderer/features/sessions/set-session-parent-flow';
-import { startSessionFork } from '@renderer/features/sessions/fork-task';
+import { startSessionFork } from '@renderer/features/sessions/fork-session';
 import { copySessionId } from '@renderer/features/sessions/copy-session-id';
 import { sessionMenu, type SessionMenuAction } from '@/session/shared/session-menu';
 import { MenuTableItems } from '@/components/MenuTableItems';

@@ -11,7 +11,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { archiveAgents, createAgent, updateAgent } from '@gugu/core/local/state/agents';
-import { loadSessionNames } from '../sessions/task-name';
+import { loadSessionNames } from '../sessions/session-name';
 
 // Stop client.ts from opening the real Electron DB at import time.
 // All domain code (repo, run-transitions) will read this getter and get the fixture DB.

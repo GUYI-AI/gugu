@@ -18,8 +18,8 @@ import {
 } from '@main/core/browser/browser-page-views';
 import { browserWebContentsRegistry } from '@main/core/browser/browser-webcontents-registry';
 import { listPersistedBrowserPartitions } from './browser-partition-cleanup';
-import { controlRemoteSessionAppPage, sendRemoteSessionAppPage, unwatchRemoteSessionAppPage, watchRemoteSessionAppPage } from '@main/core/browser/remote-task-page';
-import type { SessionAppPageControl } from '@shared/browser-task-page';
+import { controlRemoteSessionAppPage, sendRemoteSessionAppPage, unwatchRemoteSessionAppPage, watchRemoteSessionAppPage } from '@main/core/browser/remote-session-app-page';
+import type { SessionAppPageControl } from '@shared/browser-session-app-page';
 import { isBrowserPartition } from '@main/core/browser/webview-security';
 import { appSettingsService } from '@main/core/settings/settings-service';
 import {

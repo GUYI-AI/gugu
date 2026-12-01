@@ -19,7 +19,7 @@ import { isRetiredRemoteWorkspace, RETIRED_REMOTE_WORKSPACE_MESSAGE } from './re
 import { createWorkspaceFactory } from './workspace-factory';
 import { workspaceGitContext, type WorkspaceGitContext } from './workspace-git-context';
 import { workspaceRegistry } from './workspace-registry';
-import { sessionName } from '@main/core/sessions/task-name';
+import { sessionName } from '@main/core/sessions/session-name';
 
 export type WorkspaceBootstrapResult = {
   path: string;

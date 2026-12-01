@@ -10,7 +10,7 @@ import { useConversationVisibility } from '@/components/chat/useConversationVisi
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
-import { PhoneSessionDraftRecovery } from '../../mobile/local-agent/PhoneTaskDraftRecovery'
+import { PhoneSessionDraftRecovery } from '../../mobile/local-agent/PhoneSessionDraftRecovery'
 import { usePhoneInterruptedRetry } from './usePhoneInterruptedRetry'
 import { machineRpc } from './sessionpage-rpc'
 import { assistantTimelineClient, readConversationFile } from '@/components/assistant/assistantTimelineClient'
@@ -72,7 +72,7 @@ import type { LifeView } from '@/session/shared/core/sessions/session-life'
 import type { PendingPrompt } from '@gugu/session-chat-ui'
 import { pendingPromptLanded } from '@session-chat/state/pending-prompt'
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown'
-import { markNeedsYouSessionSeen } from '@/components/needsYou/useNeedsYouTasks'
+import { markNeedsYouSessionSeen } from '@/components/needsYou/useNeedsYouSessions'
 import { rendererLogger } from '@/lib/log'
 
 /** The phone supplies session data and RPC actions to the same project conversation UI. */

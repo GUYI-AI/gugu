@@ -1,4 +1,4 @@
-import { sessionNameFor } from './task-name';
+import { sessionNameFor } from './session-name';
 import { randomUUID } from 'node:crypto';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { NEW_SESSION_PERMISSION_MODE, type GuguPermissionMode } from '@gugu/session-core/acp';
@@ -83,7 +83,7 @@ export type AttachAgentToSessionParams = {
    * fork 从 `origin` 自报源会话,不必再传这个字段。
    */
   inheritPlatformModelFrom?: string;
-  /** The name the caller chose for the task (task-name.ts); absent = the engine default. */
+  /** The name the caller chose for the task (session-name.ts); absent = the engine default. */
   agentDisplayName?: string;
   initialSize?: { cols: number; rows: number };
   /** System bootstrap compatibility only. Ordinary user text uses sendMessage. */

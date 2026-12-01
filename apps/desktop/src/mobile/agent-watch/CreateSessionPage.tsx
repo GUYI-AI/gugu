@@ -54,8 +54,8 @@ import { creationAttachmentPorts } from './create-attachment-rpc'
 import { creationFailureDiagnostic } from './create-failure-diagnostic'
 import { completeAttachmentCreation, readAttachmentCreation, readAttachmentCreationDevice, submitAttachmentCreation } from './create-attachment-submission'
 import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
-import { usePhoneProjectSessionFolder } from '../chat/usePhoneProjectTaskFolder'
-import '../../components/session-watch/task-flow-catalog'
+import { usePhoneProjectSessionFolder } from '../chat/usePhoneProjectSessionFolder'
+import '../../components/session-watch/session-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
 import {
   createBlocker,

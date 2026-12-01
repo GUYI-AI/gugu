@@ -1,4 +1,4 @@
-import { sessionFlowText } from '@/components/session-watch/task-flow-catalog'
+import { sessionFlowText } from '@/components/session-watch/session-flow-catalog'
 
 export interface PhoneAgentCreateAttempt {
   version: 1

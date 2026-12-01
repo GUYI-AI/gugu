@@ -4,7 +4,7 @@ import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
 import type { ProjectWorkspace } from '@shared/core/workspaces/project-workspace';
 import { resolveWorkspaceKind } from '../../workspaces/resolve-workspace-kind';
-import { sessionName } from '../task-name';
+import { sessionName } from '../session-name';
 
 /**
  * Returns all workspaces for a project:

@@ -2,12 +2,12 @@ import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { liveWindowPacketChannel, liveWindowPageStateChannel, liveWindowSourcesChannel } from '@shared/events/liveWindowEvents';
 import { PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, type ProjectionHostPacket, type ProjectionInputOutcome } from '@shared/extensions/projection-protocol';
-import type { SessionAppPageState } from '@shared/browser-task-page';
+import type { SessionAppPageState } from '@shared/browser-session-app-page';
 import { readLiveWindowSources } from './live-window-sources';
 import { observeLiveWindowSources } from './live-window-source-changes';
 import { admitRemoteProjection } from './projection-remote-admit';
-import { connectSessionAppPageScreen } from '../browser/task-page-screen';
-import { extensionSessionAppPages, sessionAppPageForScreen } from './task-page-host';
+import { connectSessionAppPageScreen } from '../browser/session-app-page-screen';
+import { extensionSessionAppPages, sessionAppPageForScreen } from './session-app-page-host';
 import { ProjectionInputFailure } from './extension-projections';
 
 type Viewer = { receive(packet: unknown): Promise<void>; close(): void };

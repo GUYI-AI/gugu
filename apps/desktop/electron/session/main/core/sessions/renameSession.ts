@@ -6,10 +6,10 @@ import { events } from '@main/lib/events';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { MAX_SESSION_TITLE_LENGTH } from '@shared/core/sessions/sessions';
 import { sessionEvents } from './session-events';
-import { boundSessionName, onSessionNamesChanged, sessionName, sessionNamer } from './task-name';
+import { boundSessionName, onSessionNamesChanged, sessionName, sessionNamer } from './session-name';
 
 /**
- * Renaming a task renames its one name (task-name.ts): a bound session's identity, otherwise its
+ * Renaming a task renames its one name (session-name.ts): a bound session's identity, otherwise its
  * pending-bind record. A person's rename always applies. An automatic name (the harness's own title,
  * or the name gugu generates from the first turn, #7337) only replaces the engine default, so the
  * first automatic name wins once and a chosen name is never overwritten.

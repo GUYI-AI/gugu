@@ -1,6 +1,6 @@
 import { ExtensionGuestBinding, type ExtensionGuestTarget } from './extension-guest-binding';
 import { sessionWorkspace, WORKSPACE_APP_ID } from '@shared/extensions/app-runtime-protocol';
-import { useSessionConversation, useSessionProjectChat } from '@/lib/taskConversation';
+import { useSessionConversation, useSessionProjectChat } from '@/lib/sessionConversation';
 import { useCallback, useMemo, useContext, useEffect, useRef, useState } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { rpc } from '@renderer/lib/ipc';

@@ -1,5 +1,5 @@
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
-import type { SessionAppPageState } from '@shared/browser-task-page';
+import type { SessionAppPageState } from '@shared/browser-session-app-page';
 import { defineEvent } from '@shared/lib/ipc/events';
 
 export const browserOpenInNewTabChannel = defineEvent<{

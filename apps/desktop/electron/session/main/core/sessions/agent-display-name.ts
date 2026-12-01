@@ -7,7 +7,7 @@
 import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
-import { knownSessionName } from './task-name';
+import { knownSessionName } from './session-name';
 
 /** 这条会话此刻的名字(绑了身份 = 身份名,否则待绑定记录);没有就是 undefined。 */
 export async function sessionAgentDisplayName(

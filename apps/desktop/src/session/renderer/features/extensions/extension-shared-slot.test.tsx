@@ -9,7 +9,7 @@ import { SurfaceShownContext } from '@/lib/retainedSurface';
 const store = vi.hoisted(() => ({ claim: vi.fn(() => 'token'), release: vi.fn() }));
 vi.mock('./extension-view-store', () => ({ extensionViewStore: store }));
 vi.mock('./extension-tab-toolbar', () => ({ ExtensionTabToolbar: () => null }));
-vi.mock('@/lib/taskConversation', () => ({
+vi.mock('@/lib/sessionConversation', () => ({
   useSessionConversation: (id: string | null) => id ? 'private-chat' : null,
   useSessionProjectChat: (id: string | null) => id ? 'project-group' : null,
 }));

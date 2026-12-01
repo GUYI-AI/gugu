@@ -30,7 +30,7 @@ import { installAssistantShellBridge, publishAssistantShell } from '../../../../
 import { ASSISTANT_APP_ID } from '../../../../apps/desktop/src/lib/assistantEntry'
 import { appState } from '../../../../apps/desktop/src/session/renderer/lib/stores/app-state'
 import { MOBILE_TABS } from '@gugu/core/shared/enums/sidebarTabModels'
-import * as needsYouTasks from '../../../../apps/desktop/src/components/needsYou/useNeedsYouTasks'
+import * as needsYouTasks from '../../../../apps/desktop/src/components/needsYou/useNeedsYouSessions'
 const sessionRoute = vi.hoisted(() => ({ contacts: [] as unknown[], remote: false }))
 const connectionAuthority = vi.hoisted(() => ({ mode: 'legacy',failed: false }))
 vi.mock('@/lib/connectionBridge',() => ({ connectionBridge: () => ({ routing: { read: async () => {

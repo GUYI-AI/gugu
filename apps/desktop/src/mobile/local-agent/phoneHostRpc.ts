@@ -4,7 +4,7 @@ import { getCurrentAuthUserId } from '@/lib/supabase'
 import { thisPhoneDeviceId } from '../phone-device/phoneDeviceSettings'
 import { nativeAgent, phoneAgentAvailable } from './nativeAgent'
 import { bindIOSLocalHostRoute } from '../ios-host/iosLocalHostRoute'
-import { sessionFlowText } from '@/components/session-watch/task-flow-catalog'
+import { sessionFlowText } from '@/components/session-watch/session-flow-catalog'
 
 const STARTUP_READS = new Set(['sessionTimeline.sessionCreateOptions', 'sessionTimeline.sessionCreateModels'])
 

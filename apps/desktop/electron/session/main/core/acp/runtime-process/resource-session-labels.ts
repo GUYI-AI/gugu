@@ -1,7 +1,7 @@
 import { inArray } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
-import { sessionName } from '../../sessions/task-name';
+import { sessionName } from '../../sessions/session-name';
 
 /** Only active runtime IDs are queried; do not load the entire session history on every sample. */
 export async function resourceSessionLabels(ids: string[]): Promise<Map<string, string>> {

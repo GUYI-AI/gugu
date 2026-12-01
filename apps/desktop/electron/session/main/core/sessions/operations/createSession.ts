@@ -1,5 +1,5 @@
 import { NEW_SESSION_PERMISSION_MODE } from '@gugu/session-core/acp';
-import { sessionNameFor } from '../task-name';
+import { sessionNameFor } from '../session-name';
 import { mcpLibraryService } from '@main/core/mcp-library/service';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { err, ok, type Result } from '@gugu/session-shared';

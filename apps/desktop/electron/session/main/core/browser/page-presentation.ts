@@ -1,5 +1,5 @@
 import type { BrowserWindow, WebContentsView } from 'electron';
-import type { SessionAppPagePresentation } from '@shared/extensions/task-page-protocol';
+import type { SessionAppPagePresentation } from '@shared/extensions/session-app-page-protocol';
 
 /** Only this native view and its actual host are measured; no window lookup or enumeration. */
 export function nativePagePresentation(view: WebContentsView, host: BrowserWindow | null): SessionAppPagePresentation | null {

@@ -22,8 +22,8 @@ components/productTour/ProductTour.tsx: effect-flow(command) - records that the 
 components/productTour/ProductTour.tsx: effect-flow(dom) - prunes a step whose target is not on screen (DOM measured)
 components/productTour/ProductTour.tsx: effect-flow(input) - the highlighted target's click advances the tour (user input)
 components/productTour/ProductTour.tsx: effect-flow(input) - tour keyboard: Enter, arrows, Esc, Tab (user input)
-components/session-watch/PhoneTaskBrowser.tsx: effect-flow(lifecycle) - mounts the live browser projection stream into this element and closes it on hide (a stream mount)
-components/session-watch/PhoneTaskBrowser.tsx: effect-flow(command) - tells the remote page its viewport size (a command); the error is that command's outcome
+components/session-watch/PhoneSessionBrowser.tsx: effect-flow(lifecycle) - mounts the live browser projection stream into this element and closes it on hide (a stream mount)
+components/session-watch/PhoneSessionBrowser.tsx: effect-flow(command) - tells the remote page its viewport size (a command); the error is that command's outcome
 components/session-watch/use-phone-input-queue.ts: effect-flow(outbox) - releases a queued phone input to its session (an outbox send); the state is the send's error
 components/session-watch/useSessionRestart.ts: effect-flow(command) - one check when the session is found missing: whether its machine can start it fresh
 components/session-watch/useSessionRestart.ts: effect-flow(command) - waits for the restart command to settle: its lifecycle passes the clicked version
@@ -44,7 +44,7 @@ mobile/market/phoneMarketTargets.ts: reading-default(paired) - a device not read
 session/renderer/app/aux-window-host.tsx: effect-flow(lifecycle) - activates the App surface in this window (a command: starts it; the handle lives as long as this window holds it)
 session/renderer/features/browser/browser-annotations.tsx: effect-flow(input) - a held Space arms native focus before exposing the page; the state is that interaction's flag, no stored data.
 session/renderer/features/browser/browser-pane.tsx: effect-flow(lifecycle) - registers this pane's browser session with main for its lifetime (a command, not a read)
-session/renderer/features/browser/task-page-tab-view.tsx: effect-flow(lifecycle) - opens a live projection watch of the remote task page while the tab is visible (its state is the watch's connection)
+session/renderer/features/browser/session-app-page-tab-view.tsx: effect-flow(lifecycle) - opens a live projection watch of the remote task page while the tab is visible (its state is the watch's connection)
 session/renderer/features/extensions/extension-tab-pane.tsx: effect-flow(lifecycle) - activates the App's page in main (starts its guest) and binds the webview to the surface it returns
 session/renderer/features/extensions/extension-view-layer.tsx: effect-flow(lifecycle) - activates the App's page in main (starts its guest) and binds the webview to the surface it returns
 session/renderer/features/extensions/panel/agent-market-content.tsx: reading-default(paired) - no agent rows until the list is read; the skeleton and the empty sentence wait on `isPending` / `isError`

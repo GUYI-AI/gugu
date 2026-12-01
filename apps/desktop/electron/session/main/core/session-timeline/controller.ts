@@ -34,7 +34,7 @@ import * as service from './service';
 import { prefetchFiles } from './turn-files';
 import { markNativeConversationVisible, nativeConversationUnread, nativeOwnerNotificationUnread } from '../sessions/session-conversation-read';
 import { readTaskExchanges, watchTaskExchanges, unwatchTaskExchanges } from './task-exchanges';
-import type { TaskExchangeRequest } from '@shared/core/sessions/task-collaboration';
+import type { TaskExchangeRequest } from '@shared/core/sessions/session-collaboration';
 import { taskExchangeChannel } from '@shared/core/session-timeline/sessionTimelineEvents';
 
 /**

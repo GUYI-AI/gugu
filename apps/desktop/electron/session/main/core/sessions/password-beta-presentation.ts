@@ -1,7 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import { db } from '@main/db/client'
 import { projects, sessions } from '@main/db/schema'
-import { boundSessionName, knownSessionName } from './task-name'
+import { boundSessionName, knownSessionName } from './session-name'
 
 const readable = (value: string | undefined, fallback: string) => {
   const name = value?.trim()

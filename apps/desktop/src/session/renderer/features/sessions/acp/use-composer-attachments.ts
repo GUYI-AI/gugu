@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, type RefObject } from 'react';
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { registerPastedScreenshot } from '@/lib/pastedScreenshot';
-import { pushSessionDirectory, sessionAttachmentUsesSsh } from '@/lib/taskAttachmentTarget';
+import { pushSessionDirectory, sessionAttachmentUsesSsh } from '@/lib/sessionAttachmentTarget';
 import { readAttachmentPreviewText } from '@gugu/session-ui/react/components';
 import type { ComposerAttachment, PromptEditorRef } from '@gugu/session-ui/react/components';
 import { asProvisioned, getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';

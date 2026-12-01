@@ -2,7 +2,7 @@ import { agentReceiptNote } from '@gugu/core/shared/agentReceiptNote';
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels';
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary';
-import { sessionName, sessionNameFor } from './task-name';
+import { sessionName, sessionNameFor } from './session-name';
 import { sessionHostLocale } from '@main/core/host-locale';
 import { cancelExtensionSessionCalls } from '@main/core/extensions/extension-program-access';
 import { assistantWorkIntentSchema,type AssistantWorkIntent } from '@gugu/core/shared/assistantWorkIntent';
@@ -1087,7 +1087,7 @@ async function createChildSession(input: {
   }
   const prompt = withActivitySource(input.prompt, input.sourceLink);
   const mark = (stage: string, extra?: Record<string, unknown>) => ledger.mark(stage, extra);
-  // Binding the identity first binds the name the task carries, so it is named here, by the one rule (task-name.ts).
+  // Binding the identity first binds the name the task carries, so it is named here, by the one rule (session-name.ts).
   const title = input.bindIdentityFirst ? await sessionNameFor(provider, input.title) : input.title?.trim() || undefined;
   // A gugu-spawned child is a chat member, not a session-page session with a person present to answer
   // permission prompts. Its autonomy is therefore decided here, once, before either transport sees it.

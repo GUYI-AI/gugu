@@ -2,7 +2,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { visibleDeliveryMessages } from '@gugu/core/shared/ui/systemNotice'
 import { projectTurnFailureMessages } from '../../lib/projectTurnFailureMessages'
 import type { AssistantTaskChat } from '../../lib/assistantTaskChat'
-import type { TaskExchange } from '../../session/shared/core/sessions/task-collaboration'
+import type { TaskExchange } from '../../session/shared/core/sessions/session-collaboration'
 import type { ChatListRowItem } from '../chat/MessageList'
 
 /** Keep the IM history window intact and progressively reveal older collaboration, rather than mounting all of it. */

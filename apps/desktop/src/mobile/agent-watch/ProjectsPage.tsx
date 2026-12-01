@@ -24,7 +24,7 @@ import { directoryMachines, visibleMachines } from '../../components/session-wat
 import { DeviceDirectoryRetry } from '../../components/session-watch/DeviceDirectoryRetry'
 import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSetupEntry'
 import { platform } from '@/platform'
-import '../../components/session-watch/task-flow-catalog'
+import '../../components/session-watch/session-flow-catalog'
 import { takeLegacyInterface, useInterface } from '@/lib/viewStateTable'
 
 // 折叠与「展开显示」只是本机的阅读偏好。键是格(`project|项目群`,没绑群的 `机器|项目`)与父会话 id,全局唯一,所以一份就够。

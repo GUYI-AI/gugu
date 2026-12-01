@@ -4,7 +4,7 @@ import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { AppPeekSlot } from '@/components/appSlot/AppPeekSlot';
 import { ExtensionTabToolbar } from './extension-tab-toolbar';
 import { extensionViewStore } from './extension-view-store';
-import { useSessionConversation, useSessionProjectChat } from '@/lib/taskConversation';
+import { useSessionConversation, useSessionProjectChat } from '@/lib/sessionConversation';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
 import { WORKSPACE_APP_ID } from '@shared/extensions/app-runtime-protocol';
 

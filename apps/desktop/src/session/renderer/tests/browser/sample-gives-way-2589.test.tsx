@@ -72,7 +72,7 @@ vi.mock('@renderer/features/sidebar/sample-project-row', () => ({ SampleProjectS
 vi.mock('@renderer/features/sidebar/project-item', () => ({
   SidebarProjectItem: ({ projectId }: { projectId: string }) => <div data-row={`project:${projectId}`} />,
 }));
-vi.mock('@renderer/features/sidebar/one-list-task-row', () => ({ OneListSessionRow: () => null, oneListSessionLit: () => false }));
+vi.mock('@renderer/features/sidebar/one-list-session-row', () => ({ OneListSessionRow: () => null, oneListSessionLit: () => false }));
 vi.mock('@renderer/features/projects/components/account-projects-error', () => ({ AccountProjectsError: () => null }));
 vi.mock('@renderer/lib/layout/layout-provider', () => ({ useWorkspaceLayoutContext: () => ({ isLeftOpen: true }) }));
 vi.mock('@renderer/lib/stores/app-state', async () => {
