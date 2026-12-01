@@ -3,8 +3,6 @@ import { createTeamPaymentCheckout } from './team-payment-checkout'
 import { IdentityMigrationPause } from './account-identity-migration-pause'
 import { openTeamPaymentWindow } from './team-payment-window'
 import {
-  releaseCustomModelForwarders,
-  releaseConversionRouters,
   emdashPlatformReleaseIntent,
   loadContextThreshold,
   loadCustomModels,
@@ -138,7 +136,6 @@ import { teamAccountTokenHint } from '../shared/team-account-claims'
 import { installDeepLinkHost } from './deep-link-host'
 import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
 import {
-  cleanupRemoteFileDirectory,
   cleanupStaleRemoteFileDirectories,
   trackRemoteFileDirectory,
 } from './remoteFileOpen'
@@ -281,7 +278,6 @@ import { agentStatusFeed } from './sessionpage/agent-status-feed'
 // 该模块的加载副作用把 app-server 认领者注册进投递注册表(spec session-injection「认领者是注册表」)。
 import {
   codexAppServerRegistry,
-  disposeAllCodexAppServerSessions,
   killAllCodexAppServerProcessGroupsSync,
   resumeAllCodexAppServerTurnWaiters,
 } from './sessionpage/codex-app-server-delivery'
@@ -358,7 +354,6 @@ import {
   platformRequestsUseCredentialProxy,
   reissueExpiredPlatformModelForSession,
   sweepStalePlatformSettingsFiles,
-  releasePlatformModelsAtExit,
   configurePlatformRelayPersistence,
   configurePlatformCredentialRefusalSink,
   clearPlatformIssueBackoff,
@@ -518,7 +513,8 @@ import { createLocalDeviceIdResolver, type DeviceHeartbeatTableClient } from '@g
 import { announceLocalDeviceIdentity } from './local-device-identity'
 import { createDeviceProjectsPublisher, type DeviceProjectsPublisher } from '@gugu/core/cloud/deviceProjectsPublisher'
 import type { DeviceProjectsRpcClient } from '@gugu/core/cloud/deviceProjects'
-import { createRuntimeBeforeQuitHandler, runShutdownPhase, type ShutdownPhaseEvent } from './runtime-quit'
+import { createRuntimeBeforeQuitHandler, type ShutdownPhaseEvent } from './runtime-quit'
+import { runDesktopOwnedShutdown } from './desktop-owned-shutdown'
 import { createProjectionDeviceRuntime } from './projection-device-runtime'
 import { openProjectionDevicePipe } from './projection-device-transport'
 import './update-quit' // load order only: used by ./update-host
@@ -3363,95 +3359,21 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
   }
 }
 
-async function stopDesktopOwnedResources(): Promise<void> {
-  const hostResults = await Promise.allSettled([
-    runShutdownPhase('projection-device', () => projectionDeviceRuntime.dispose(), reportShutdownPhase),
-    runShutdownPhase(
-      'gugu-mcp-host',
-      async () => {
-        localSessionActionDispatcher = null
-        const host = primaryGuguMcpHost
-        await host?.dispose()
-        if (primaryGuguMcpHost === host) primaryGuguMcpHost = null
-      },
-      reportShutdownPhase,
-    ),
-    runShutdownPhase(
-      'codex-app-servers',
-      () => disposeAllCodexAppServerSessions(),
-      reportShutdownPhase,
-    ),
-    // @@@5163 这一段是「Desktop 拥有的原生腿」的关停位,而它此前只列了 codex ——
-    // 那是它写下时的实情。opencode serve/attach(#4607)与 droid daemon 之后各自又拉起一个
-    // sidecar,却没被列进来;而优雅关停末尾是 `process.reallyExit()`,**绕过 will-quit 与
-    // process 'exit' 钩子** ⇒ 那两条腿唯一的兜底也不会跑 ⇒ 进程留在用户机器上(实测:
-    // 停掉 app 后 `opencode serve` ppid 变成 1,日积月累 45 个)。
-    // ⇒ 每加一条原生腿就在这里加一段,❌ 不要指望进程级钩子替它收尾。
-    runShutdownPhase(
-      'opencode-serve-attach',
-      () => opencodeServeAttachSessionDelivery.dispose(),
-      reportShutdownPhase,
-    ),
-    runShutdownPhase(
-      'droid-daemon',
-      () => droidDaemonSessionDelivery.dispose(),
-      reportShutdownPhase,
-    ),
-    // 首启 / 设置里装 agent 的 `mise install`(自成一组、没有时限):不收就在实例停掉后接着跑,还占着继承来的调试端口。
-    runShutdownPhase('mise', killAllMiseProcessesSync, reportShutdownPhase),
-    // #7199 Mac 小助手:同一条规矩,漏了它每重启一次就留一个孤儿。
-    runShutdownPhase(
-      'device-actions',
-      () => deviceActionsRuntimeInstance?.dispose(),
-      reportShutdownPhase,
-    ),
-    // 远程隧道的 frpc(两头各一条):server 模式经 SIGTERM 走上面的 killEnginesOnCrash,桌面走这里。
-    runShutdownPhase(
-      'remote-tunnel',
-      async () => {
-        closeTunnelMachines?.()
-        tunnelEndpoint?.stop()
-      },
-      reportShutdownPhase,
-    ),
-  ])
-  const hostFailures = hostResults
-    .flatMap((result) => result.status === 'rejected' ? [result.reason] : [])
-  const results = await Promise.allSettled([
-    runShutdownPhase('local-session-index', async () => {
-      const source = sessionpageLocalSessionSource
-      sessionpageLocalSessionSource = null
-      emdashBridge?.setEmdashLocalSessionSource(null)
-      await source?.dispose()
-    }, reportShutdownPhase),
-    runShutdownPhase('session-main', () => emdashBridge?.disposeEmdashModule() ?? Promise.resolve(), reportShutdownPhase),
-    runShutdownPhase('remote-open-files', async () => {
-      const directories = [...remoteFileOpenDirectories]
-      remoteFileOpenDirectories.clear()
-      await Promise.all(directories.map(cleanupRemoteFileDirectory))
-    }, reportShutdownPhase),
-  ])
-  // @@@4467 宿主是平台令牌唯一的续期者,宿主走了令牌也得结清 —— 只留 tmux 里仍在跑、凭据不经宿主供给的会话的票
-  // (账本标 detached,下次启动接回或结清)。排在 session-main 拆除之后:tmux 快照要反映拆除之后的真相
-  // (被 terminate 的会话已经不在),否则会把正被杀掉的会话的票留下。没撤完的账本还在,下次启动结清。
-  const platformAccess = await Promise.allSettled([
-    runShutdownPhase('platform-access', async () => {
-      const live = await liveTmuxSessionIds().catch((error: unknown) => {
-        createLogger('sessionpage/platform-model').error({ err: error }, '退出时读不出 tmux 会话;候选票全部保留交给下次启动判定')
-        return null
-      })
-      releaseCustomModelForwarders()
-      releaseConversionRouters()
-      await releasePlatformModelsAtExit(live)
-    }, reportShutdownPhase),
-  ])
-  const failures = [
-    ...hostFailures,
-    ...results.flatMap((result) => result.status === 'rejected' ? [result.reason] : []),
-    ...platformAccess.flatMap((result) => result.status === 'rejected' ? [result.reason] : []),
-  ]
-  if (failures.length === 1) throw failures[0]
-  if (failures.length > 1) throw new AggregateError(failures, 'desktop cleanup failed')
+function stopDesktopOwnedResources(): Promise<void> {
+  return runDesktopOwnedShutdown({
+    projectionDeviceRuntime,
+    reportShutdownPhase,
+    remoteFileOpenDirectories,
+    setLocalSessionActionDispatcher: (value) => { localSessionActionDispatcher = value },
+    primaryGuguMcpHost: () => primaryGuguMcpHost,
+    setPrimaryGuguMcpHost: (value) => { primaryGuguMcpHost = value },
+    deviceActionsRuntimeInstance: () => deviceActionsRuntimeInstance,
+    closeTunnelMachines: () => closeTunnelMachines,
+    tunnelEndpoint: () => tunnelEndpoint,
+    sessionpageLocalSessionSource: () => sessionpageLocalSessionSource,
+    setSessionpageLocalSessionSource: (value) => { sessionpageLocalSessionSource = value },
+    emdashBridge: () => emdashBridge,
+  })
 }
 
 app.whenReady().then(async () => {
