@@ -309,9 +309,14 @@ body[data-mode='edit'] .editor .cm-content { max-width: 720px; margin-inline: au
 .doc-empty { min-height: 0; overflow: auto; }
 .doc-empty .row { justify-content: center; margin-top: var(--em-spacing-sm); }
 body.empty-doc .preview, body[data-mode='edit'] .doc-empty, body[data-kind='json'] .doc-empty { display: none; }
-/* The editing block: one control in its left margin. No read-mode paragraph listeners. It is a child of the block's
-   scroller (the editor's .cm-scroller or .preview), so it scrolls with the text; above CodeMirror's gutters (z-index 200). */
-.block-controls { position: absolute; z-index: 201; display: flex; transform: translateX(calc(-100% - 8px)); }
+/* The editing block: one control in its left margin, centred on the block's first line (app.js placeBlockHandle). No
+   read-mode paragraph listeners. It is a child of the block's scroller (the editor's .cm-scroller or .preview), so it
+   scrolls with the text; above CodeMirror's gutters (z-index 200). Where line numbers show, it takes the first line's
+   number's place: the column wide (so no digit shows past it), its dots at the digits' right edge. */
+.block-controls { position: absolute; z-index: 201; display: flex; transform: translate(calc(-100% - 8px), -50%); }
+.block-controls[data-at='number'] { transform: translateY(-50%); }
+.block-controls[data-at='number'] .block-handle { display: flex; width: 100%; justify-content: flex-end; }
+.block-controls[data-at='number'] .block-handle:not(:hover, [aria-expanded='true']) { background: var(--em-background); }
 .block-handle { width: 22px; min-width: 0; height: 22px; min-height: 0; padding: 0; justify-content: center; border: 0; border-radius: var(--em-radius-document); background: transparent; color: var(--em-foreground-passive); }
 .block-handle:hover, .block-handle[aria-expanded='true'] { background: var(--em-hover); color: var(--em-foreground); }
 .block-handle gugu-icon { width: var(--em-icon-sm); height: var(--em-icon-sm); transform: rotate(90deg); }

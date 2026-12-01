@@ -3691,17 +3691,40 @@ function placeBlockHandle() {
     span = spanOf(element.dataset.line)
     if (!previewBlock(view.state, state.cm, span)) return hideBlockHandle(true)
   }
-  // One placement per frame, one geometry call; reading mode never registers this path.
-  const box = editor ? view.coordsAtPos(view.state.doc.line(span[0]).from) : element.getBoundingClientRect()
-  if (!box) return hideBlockHandle(true)
+  // One placement per frame; reading mode never registers this path.
+  const first = editor ? view.coordsAtPos(view.state.doc.line(span[0]).from) : firstLine(element)
+  if (!first) return hideBlockHandle(true)
   handleBlock = { span, element, editor }
-  // The handle is placed in its block's own scroller, so scrolling carries it with the text in the same frame.
+  // The handle is placed in its block's own scroller, so scrolling carries it with the text in the same frame. It sits
+  // where block editors put it (Notion, BlockNote, Tiptap): left of the text, centred on the block's first line. Where
+  // the source shows line numbers it takes the place of that line's number, as an IDE draws a breakpoint, rather than
+  // squeezing between the number and the text.
   const scroller = editor ? view.scrollDOM : $('preview')
   if (blockControls.parentElement !== scroller) scroller.append(blockControls)
   const origin = scroller.getBoundingClientRect()
-  blockControls.style.top = `${box.top - origin.top - scroller.clientTop + scroller.scrollTop + 2}px`
-  blockControls.style.left = `${Math.max(28, box.left - origin.left - scroller.clientLeft + scroller.scrollLeft)}px`
+  const numbers = editor ? view.dom.querySelector('.cm-lineNumbers') : null
+  const column = numbers?.getClientRects().length ? numbers.getBoundingClientRect() : null
+  const x = (left) => left - origin.left - scroller.clientLeft + scroller.scrollLeft
+  blockControls.dataset.at = column ? 'number' : 'margin'
+  blockControls.style.left = `${column ? x(column.left) : Math.max(28, x(first.left))}px`
+  blockControls.style.width = column ? `${column.width}px` : ''
+  blockControls.style.top = `${(first.top + first.bottom) / 2 - origin.top - scroller.clientTop + scroller.scrollTop}px`
   blockControls.hidden = false
+}
+
+// A rendered block's first line: the line box of its first visible text; a block without text (a picture, a diagram)
+// is its own top, so the handle starts level with it.
+function firstLine(element) {
+  const box = element.getBoundingClientRect()
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    if (!text.data.trim()) continue
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    const line = range.getClientRects()[0]
+    if (line?.height) return { left: box.left, top: line.top, bottom: line.bottom }
+  }
+  return { left: box.left, top: box.top, bottom: box.top + blockHandle.offsetHeight }
 }
 
 // Opposite associations retain the first and last characters. A deleted block collapses the range, so the next

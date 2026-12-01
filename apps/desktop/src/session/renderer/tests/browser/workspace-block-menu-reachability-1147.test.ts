@@ -279,7 +279,8 @@ it('keeps the block through left padding, opens its menu, and changes only on an
   expect(handle().getBoundingClientRect().top).toBeCloseTo(placed.top);
   await pointer(second.left + 20, second.top + second.height / 2);
   expect(controls().hidden).toBe(false);
-  expect(handle().getBoundingClientRect().top).toBeCloseTo(second.top + 2);
+  // Centred on the block's first line, as block editors place it (Notion, BlockNote, Tiptap).
+  expect(middle(handle().getBoundingClientRect())).toBeCloseTo(middle(firstLineOf(preview.querySelector<HTMLElement>('p[data-line="5-5"]')!)), 0);
   await openHandle();
   await dismiss();
 
@@ -311,13 +312,28 @@ it('styles the reading through the element it is rendered into', () => {
   expect(getComputedStyle(page.querySelector('h1, h2')!).scrollMarginTop).toBe('16px');
 });
 
+const middle = (box: { top: number; bottom: number }) => (box.top + box.bottom) / 2;
+// A rendered block's first line box: the first line of its first text, at any depth (the renderer wraps runs of text).
+function firstLineOf(element: HTMLElement) {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, { acceptNode: (node) => (node.textContent!.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+  const range = document.createRange();
+  range.selectNodeContents(walker.nextNode()!);
+  return range.getClientRects()[0]!;
+}
+
 it('carries the source handle with its block while the editor scrolls', async () => {
   const source = editor();
   const lineTop = () => source.coordsAtPos(source.state.doc.line(3).from)!.top;
   const at = source.coordsAtPos(source.state.doc.line(3).from)!;
   await pointer(at.left + 30, at.top + 4);
   await until('the source paragraph shows its handle', () => !controls().hidden);
-  expect(handle().getBoundingClientRect().top).toBeCloseTo(lineTop() + 2, 0);
+  // Split mode shows line numbers: the handle takes the first line's number's place, centred on that line.
+  const numbers = document.querySelector('.cm-lineNumbers')!.getBoundingClientRect();
+  const box = handle().getBoundingClientRect();
+  expect(controls().dataset.at).toBe('number');
+  expect(box.left).toBeCloseTo(numbers.left, 0);
+  expect(box.width).toBeCloseTo(numbers.width, 0);
+  expect(middle(box)).toBeCloseTo(middle(at), 0);
   try {
     await scrollCarriesHandle(source.scrollDOM, lineTop, at.left + 30, at.top + 4);
   } finally {
