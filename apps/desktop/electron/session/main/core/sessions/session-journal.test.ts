@@ -98,3 +98,18 @@ it('leaves nothing to commit once the runtime committed the turn itself', async 
   await dropRunningTurn('S');
   expect(await commitLeftRunningTurns()).toEqual([]);
 });
+
+// A restart moves the session onto a new engine session whose record holds none of the history: the history becomes
+// the journal, whole, under the ids it had, and a context-reset turn follows it.
+it('keeps the history across a restart as the whole journal, then one context-reset turn', async () => {
+  const { keepHistoryAcrossRestart, journalHoldsRestart } = await import('./session-journal');
+  journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: committed({ [UNRECORDED_PROMPT]: true }) });
+  await vi.waitFor(async () => expect(await journalTurns('S')).toHaveLength(1));
+  expect(journalHoldsRestart('S')).toBe(false);
+  const shown = [committed(undefined), { ...committed(undefined), id: 'S:turn:8', startedAt: undefined }];
+  await keepHistoryAcrossRestart('S', shown, 'why', 9000);
+  const lines = (await readFile(join(mocks.userData, 'session-journal', 'S.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as { id: string; at: number; turn: TranscriptTurn });
+  expect(lines.map((line) => [line.id, line.at])).toEqual([['S:turn:7', 1000], ['S:turn:8', 1000], ['restart@9000', 9000]]);
+  expect(lines[2]!.turn.items).toEqual([{ kind: 'context-reset', id: 'restart@9000:context-reset', seq: 0, reason: 'why', at: 9000 }]);
+  expect(journalHoldsRestart('S')).toBe(true);
+});

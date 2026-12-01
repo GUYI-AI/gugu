@@ -1300,7 +1300,6 @@ const enUSCoreMessages = {
   'transcript.condition.restartAgent': 'Restart',
   'transcript.condition.startFresh': 'Continue in a new engine session',
   // Until a new engine session keeps the earlier history on screen; delete this key with that fix.
-  'transcript.condition.startFreshHidesHistory': '(the history above will no longer show)',
   'transcript.condition.reconnectOriginal': 'Try again (reconnect)',
   'transcript.hookNoticeFrom': 'from the {hook} hook',
   'transcript.hookNoticeLevel.notice': 'Notice',
@@ -2670,7 +2669,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'transcript.condition.retry': '重试',
   'transcript.condition.restartAgent': '重新启动',
   'transcript.condition.startFresh': '在新的引擎会话中继续',
-  'transcript.condition.startFreshHidesHistory': '（切到新的引擎会话后，上面的历史不再显示）',
   'transcript.condition.reconnectOriginal': '重试（重新连接原会话）',
   'transcript.hookNoticeFrom': '来自 {hook} 钩子',
   'transcript.hookNoticeLevel.notice': '提示',

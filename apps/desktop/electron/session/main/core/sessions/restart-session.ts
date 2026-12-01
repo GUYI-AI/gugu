@@ -9,7 +9,9 @@ import type { SessionConfig } from '@shared/core/sessions/session-config';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { hydrateSession } from './hydrateSession';
 import { sessionLife } from './session-life';
-import { sessionHasRecordedTurn } from '../session-timeline/service';
+import { recordTurns, sessionHasRecordedTurn } from '../session-timeline/service';
+import { dropTimelineArchive } from '../session-timeline/archive-store';
+import { keepHistoryAcrossRestart } from './session-journal';
 
 /**
  * spec session-resume:引擎侧什么都没有的会话,换一条新的引擎会话。首轮没跑完的,**照咕咕记着的那句首轮重来**;
@@ -57,6 +59,8 @@ export async function restartSession(
   // JSON.stringify 的结果,一个 `undefined` 值会连键一起消失,但显式留键更容易被下一个人
   // 误读成「有这个状态,只是空的」。
   // 跑完过的:首轮的投递载荷与欠条一起去掉,留着会被下一次首启再投一遍。
+  // The history on screen, read while the row still names the record it comes from; the new session's record holds none of it.
+  const history = await recordTurns(sessionId);
   const { providerSessionState: _cleared, ...kept } = row.config;
   const { initialPrompt: _prompt, initialMessageId: _owed, ...unowed } = kept;
   const rest = ran ? unowed : kept;
@@ -78,6 +82,11 @@ export async function restartSession(
       updatedAt: new Date().toISOString(),
     })
     .where(eq(sessions.id, sessionId));
+  // Before the change goes out: a timeline opened on it reads the history from the journal, never the old record.
+  if (history !== 'no-record' && history.length > 0) {
+    await keepHistoryAcrossRestart(sessionId, history, 'The session continued in a new engine session.');
+    await dropTimelineArchive(sessionId);
+  }
   // 重开:一次出生,经状态写入者写库、播出。只有首轮重来时有一轮在跑。
   await agentStatusWriter.restart({ sessionId, projectId }, Boolean(replay));
 

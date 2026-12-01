@@ -93,7 +93,7 @@ import type { SessionCondition as ChatSessionCondition } from '@gugu/session-cha
 
 /** 面板手上的那一行:按钮带着处理函数。写进 store 的只有数据,处理函数留在面板上(`onConditionAction` 按序号取)。 */
 type PanelCondition = Omit<ChatSessionCondition, 'actions'> & {
-  actions?: readonly { label: string; pending?: boolean; hint?: string; run: (anchor?: HTMLElement) => void }[];
+  actions?: readonly { label: string; pending?: boolean; run: (anchor?: HTMLElement) => void }[];
 };
 import { rpc } from '@renderer/lib/ipc';
 import { machineLabel } from '@renderer/lib/machine-clients';
@@ -1665,8 +1665,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
               ...(canRestartSession
                 ? [{
                     label: translate('transcript.condition.startFresh'),
-                    // The new engine session's history is not read back yet: say so before it is pressed.
-                    hint: translate('transcript.condition.startFreshHidesHistory'),
                     pending: restarting,
                     run: () => {
                       if (restarting) return;
@@ -1674,7 +1672,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
                       void sessionRegistry
                         .get(store.sessionId)
                         ?.restartSession(store.sessionId)
-                        .then(() => store.retry())
+                        .then(() => store.startAfterRestart())
                         .catch(() => {})
                         .finally(() => setRestarting(false));
                     },
@@ -1735,7 +1733,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     if (!store) return;
     conditionRuns.current = condition?.actions?.map((action) => action.run) ?? [];
     store.chatState.session.setCondition(
-      condition && { ...condition, actions: condition.actions?.map(({ label, pending, hint }) => ({ label, pending, ...(hint ? { hint } : {}) })) },
+      condition && { ...condition, actions: condition.actions?.map(({ label, pending }) => ({ label, pending })) },
     );
   }, [store, condition]);
 
