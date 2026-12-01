@@ -4,15 +4,14 @@
  * 桌面会话页(`flatten.ts` / `turn-process.def.tsx`)与手机会话页(`thread-messages.ts`)读的都是
  * 这一份 —— 两端对「一轮怎么折、头写什么」给出同一个答案。纯函数,不碰 Solid / React。
  */
-import { hookSpeakerOfNotice } from '@gugu/session-core/acp';
 import type { TranscriptCompaction, TranscriptContextReset, TranscriptSessionNotice } from '@gugu/session-core/acp';
 import { toolCallName } from '@gugu/session-core/acp/client';
 import { isQuestionOrPlanToolName } from '@gugu/session-core/session-record/question-tools';
 import { agentSendOf } from '@gugu/session-core/session-record/reply-process';
+import { canBeReply, isHookNoticeItem } from '@gugu/session-core/session-record/turn-reply';
 import { localDayKey } from '@session-chat/lib/day-boundary';
 import { formatElapsed } from '@session-chat/lib/format-elapsed';
 import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
-import { parseHookNotice } from '@session-chat/lib/hook-notice';
 import type { ChatItem, ChatMessage, TranscriptItem, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
 export { isEmptyAgentTurn } from './turn-visibility';
 
@@ -22,44 +21,16 @@ export function itemIsUser(item: ChatItem): boolean {
 }
 
 /**
- * 这条其实是 hook 说的话（#4981）。
- *
- * ⚠️ 判定要在**这一层**做，而不是读 `item.hookNotice`：那个字段由消息单元在切段时才填
- * （见 `message.def.tsx` 的 `normalizeMessage`），而 flatten 跑在切段之前 —— 读它永远是
- * undefined，于是这两处会静静地退回旧行为。
- *
- * 两种来路都要认（#55）：桥没声明 `session.notices` 时，它是一条带等级前缀的助手消息；声明了之后
- * （gugu #6596 起），它是一条 `provider-notice`（认法在 session-core `hookSpeakerOfNotice`，只那一处）。
- * 只认前一种，钩子通知就被当成「运行条件出了事」的边界线留在外面，它前面那条真回复反被折进头里
- * —— #5350 原样回来了。
+ * 这条其实是 hook 说的话（#4981）：两种来路（助手消息里的 `**Notice:** X says:`，或 hook 的 `session-notice`）
+ * 都由 session-core 认（`isHookNoticeItem`），只那一处。
  */
-function isHookNotice(item: ChatItem): boolean {
-  if (item.kind === 'session-notice') return hookSpeakerOfNotice(item as TranscriptSessionNotice) !== null;
-  return (
-    item.kind === 'message' &&
-    (item as ChatMessage).role === 'assistant' &&
-    parseHookNotice((item as ChatMessage).text) !== null
-  );
-}
+const isHookNotice = (item: ChatItem): boolean => isHookNoticeItem(item as TranscriptItem);
 
 /**
- * 助手说的话。`planTurnFold` 拿它找「最后一条回复」（#4981）。
- *
- * hook 通知不算：它是**另一个说话人**塞进助手频道的一条整消息 —— 把它当回复，
- * 真正的答复就被划进 `process` 折起来看不见了。
+ * 能当这一轮回复的那一条:agent 自己说的话,或经 message_send / session_message 说出去的那段。规则只在 session-core
+ * 一处(`turn-reply.ts` 的 `replyRoleOf`):人的话、hook 通知、`[NO_REPLY]`、空消息都不算。
  */
-function isAssistantMessage(item: ChatItem): boolean {
-  // 经 message_send / session_message 说出去的那段话也是 agent 在说话(群里派的任务,话都是这么回的):
-  // 它和文字回复一样能当「最后一条回复」留在折叠外面。
-  if (agentSendOf(item as TranscriptItem)) return true;
-  if (item.kind !== 'message' || (item as ChatMessage).role !== 'assistant') return false;
-  if (isHookNotice(item)) return false;
-  // `[NO_REPLY]` 也不算:那是 agent 对一条通知的「不回」,面板根本不画它(unit-registry 返回空)。
-  // 重放把一问之后的所有 cycle 并成一轮,末尾常常就是它 —— 把它当最终回复,真回复就被划进
-  // process 折起来看不见(2026-09-06 真机:「做完了,子智能体已执行 sleep 40」整条进了「过程」)。
-  if (isGuguSilence((item as ChatMessage).text)) return false;
-  return true;
-}
+const isAssistantMessage = (item: ChatItem): boolean => canBeReply(item as TranscriptItem);
 
 /** 这一条里 agent 说的话:它自己的回复,或经 message_send / session_message 说出去的那段(`agentSendOf`)。 */
 function replyText(item: ChatItem): string {

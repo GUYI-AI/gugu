@@ -74,8 +74,7 @@ vi.mock('@renderer/lib/ui/shortcut', () => ({ Shortcut: () => null }));
 vi.mock('@renderer/lib/components/agent-status-indicator', () => ({ AgentStatusIndicator: () => null }));
 vi.mock('@renderer/features/global-search/search-session', () => ({ openGlobalSearch: vi.fn() }));
 vi.mock('@/lib/guguLinks', () => ({ followLink: vi.fn() }));
-vi.mock('./palette-projects-group', () => ({ PaletteProjectsGroup: () => null }));
-vi.mock('./palette-chats', () => ({ PaletteChatGroups: () => null }));
+vi.mock('./palette-chats', () => ({ useNameMatches: () => ({ chats: [], people: [] }), openConversation: vi.fn(), openIdentity: vi.fn() }));
 
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
 Element.prototype.scrollIntoView ??= () => {};
@@ -141,8 +140,8 @@ afterEach(async () => {
   window.localStorage.clear();
 });
 
-const taskRows = () => [...host.querySelectorAll('[cmdk-item][data-value^="task:"]')]
-  .map(row => row.getAttribute('data-value')!.slice('task:'.length));
+const taskRows = () => [...host.querySelectorAll('[data-testid="go-to-row"][data-id^="task:"]')]
+  .map(row => row.getAttribute('data-id')!.slice('task:'.length));
 
 async function emptyPalette() {
   await act(async () => {
@@ -223,10 +222,10 @@ describe('palette search reading', () => {
     await typed('fresh-1');
     await vi.waitFor(() => expect(fixture.search).toHaveBeenCalledWith({ query: 'fresh-1' }));
     expect(host.textContent).not.toContain('palette.noResults');
-    expect(host.querySelector('[data-testid="palette-search-pending"] [data-unknown]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="go-to-pending"] [data-unknown]')).not.toBeNull();
     await act(async () => answer(fixture.results.slice(1, 2)));
     await vi.waitFor(() => expect(taskRows()).toEqual(['fresh-1']));
-    expect(host.querySelector('[data-testid="palette-search-pending"]')).toBeNull();
+    expect(host.querySelector('[data-testid="go-to-pending"]')).toBeNull();
   });
 
   it('keeps a completed empty reading while typing instead of inserting unknown task rows', async () => {
@@ -234,10 +233,10 @@ describe('palette search reading', () => {
     fixture.search.mockReset().mockImplementation(() => new Promise<SearchItem[]>((resolve) => { answers.push(resolve); }));
     await typed('w');
     await vi.waitFor(() => expect(answers).toHaveLength(1));
-    expect(host.querySelector('[data-testid="palette-search-pending"] [data-unknown]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="go-to-pending"] [data-unknown]')).not.toBeNull();
     await act(async () => answers[0]!([]));
-    await vi.waitFor(() => expect(host.querySelector('[data-testid="palette-search-pending"]')).toBeNull());
-    const rows = () => host.querySelector('[cmdk-list]')!.childElementCount;
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="go-to-pending"]')).toBeNull());
+    const rows = () => host.querySelector('[data-testid=go-to] [role=listbox]')!.childElementCount;
     const emptyReadingRows = rows();
 
     const input = host.querySelector('input')!;
@@ -245,14 +244,14 @@ describe('palette search reading', () => {
     for (const [index, words] of ['we', 'wee'].entries()) {
       await act(async () => { setValue.call(input, words); input.dispatchEvent(new Event('input', { bubbles: true })); });
       expect(rows()).toBe(emptyReadingRows);
-      expect(host.querySelector('[data-testid="palette-search-pending"]')).toBeNull();
-      expect(host.querySelector('[cmdk-list][data-stale]')).not.toBeNull();
+      expect(host.querySelector('[data-testid="go-to-pending"]')).toBeNull();
+      expect(host.querySelector('[data-testid=go-to] [role=listbox][data-stale]')).not.toBeNull();
       expect(host.textContent).not.toContain('palette.noResults');
-      expect(host.querySelector('[cmdk-list]')!.className).not.toContain('gg-stale');
-      expect(host.querySelector('[data-value="search-messages"]')?.closest('.gg-stale')).toBeNull();
+      expect(host.querySelector('[data-testid=go-to] [role=listbox]')!.className).not.toContain('gg-stale');
+      expect(host.querySelector('[data-id="search-messages"]')?.closest('.gg-stale')).toBeNull();
       await vi.waitFor(() => expect(answers).toHaveLength(index + 2));
       await act(async () => answers[index + 1]!([]));
-      await vi.waitFor(() => expect(host.querySelector('[cmdk-list][data-stale]')).toBeNull());
+      await vi.waitFor(() => expect(host.querySelector('[data-testid=go-to] [role=listbox][data-stale]')).toBeNull());
       expect(rows()).toBe(emptyReadingRows);
     }
 
@@ -292,6 +291,8 @@ describe('palette search reading', () => {
     await vi.waitFor(() => expect(answers).toHaveLength(1));
     await act(async () => answers[0]!(fixture.results.slice(0, 3)));
     await vi.waitFor(() => expect(taskRows()).toHaveLength(3));
+    // The typed words are marked in a row's name, as in the search panel's rows (one panel, one Highlighted).
+    expect([...host.querySelectorAll('[data-testid="go-to-row"][data-id^="task:"] mark')].map((mark) => mark.textContent.toLowerCase())).toContain('f');
 
     const counts: number[] = [];
     const watch = new MutationObserver(() => { counts.push(taskRows().length); });
@@ -301,16 +302,16 @@ describe('palette search reading', () => {
     for (const [index, words] of ['fr', 'fre', 'fres'].entries()) {
       await act(async () => { setValue.call(input, words); input.dispatchEvent(new Event('input', { bubbles: true })); });
       expect(taskRows().length).toBeGreaterThan(0);
-      expect(host.querySelector('[cmdk-list][data-stale]')).not.toBeNull();
+      expect(host.querySelector('[data-testid=go-to] [role=listbox][data-stale]')).not.toBeNull();
       // Dimmed only by `.gg-stale` (after 150 ms, styles/staleResultsDelay.test.ts): nothing changes at once.
-      const retainedGroup = host.querySelector('[cmdk-item][data-value^="task:"]')!.closest('[cmdk-group]')!;
+      const retainedGroup = host.querySelector('[data-testid="go-to-row"][data-id^="task:"]')!.closest('.gg-stale')!;
       expect(retainedGroup.className).toContain('gg-stale');
       expect(retainedGroup.className).not.toMatch(/opacity-/);
-      expect(host.querySelector('[cmdk-list]')!.className).not.toContain('gg-stale');
-      expect(host.querySelector('[data-value="search-messages"]')?.closest('.gg-stale')).toBeNull();
+      expect(host.querySelector('[data-testid=go-to] [role=listbox]')!.className).not.toContain('gg-stale');
+      expect(host.querySelector('[data-id="search-messages"]')?.closest('.gg-stale')).toBeNull();
       await vi.waitFor(() => expect(answers).toHaveLength(index + 2));
       await act(async () => answers[index + 1]!(fixture.results.slice(0, 2)));
-      await vi.waitFor(() => expect(host.querySelector('[cmdk-list][data-stale]')).toBeNull());
+      await vi.waitFor(() => expect(host.querySelector('[data-testid=go-to] [role=listbox][data-stale]')).toBeNull());
     }
     watch.disconnect();
     expect(counts.length).toBeGreaterThan(0);

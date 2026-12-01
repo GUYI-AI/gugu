@@ -53,7 +53,7 @@ export function ContactsPageFrame({ title, subtitle, actions, drawer, onCloseDra
     if (open && event.button === 0 && !(event.target as Element).closest(IN_USE)) close()
   }
   return (
-    // --contacts-drawer-w: the drawer's one width; lists that end in row actions stop short of it (see NewFriendsPanel).
+    // --contacts-drawer-w: the drawer's one width.
     <div className="relative flex h-full min-w-0 flex-1 overflow-hidden [--contacts-drawer-w:400px]">
       {/* data-contacts-page / -body / -card: the page in its modal takes Settings' page layout (desktop-shell.css @@@page-modal). */}
       <Pane paneRole="detail" data-testid={testId} data-contacts-page="">

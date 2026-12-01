@@ -193,7 +193,7 @@ import {
 import { restoreSession } from './archiveSession';
 import { enqueuePending } from './session-pending';
 import { getSessions } from './getSessions';
-import { takeBirthGroup } from './birth-groups';
+import { sessionBirthGroup } from './session-birth-group';
 import { recordChildHarnessDefault } from './child-harness-default';
 import type { NewSessionMemory } from '@shared/core/app-settings';
 import { getPlugin } from '../agents/plugin-registry';
@@ -302,6 +302,7 @@ describe('session orchestration', () => {
     mocks.summaries = {};
     mocks.ptyStartSession.mockReset();
     mocks.ptyStopSession.mockReset();
+    mocks.lifeKinds = {};
     mocks.sendMessage.mockReset();
     mocks.localAgentForSession.mockReset();
     mocks.localAgentForSession.mockResolvedValue(null);
@@ -827,10 +828,10 @@ describe('session orchestration', () => {
       expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectId: 'project-2', projectPath: '' });
       expect(appRow(row.id)).toMatchObject({ provider: 'codex', runtime: 'pty', project_id: 'project-2' });
       // An App's agent is pulled into its chat on purpose: an ordinary seat, not a task seat.
-      expect(takeBirthGroup(row.id)).toEqual({ chatId: 'chat-7', asTask: false });
-      // #2599 and the row keeps it: the left sidebar places the agent in the chat it was born in.
+      // #2599 the row keeps it: the left sidebar places the agent there, and its first mint joins it, after a restart too.
       const config = fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get(row.id) as { config: string };
-      expect(JSON.parse(config.config)).toMatchObject({ birthChatId: 'chat-7' });
+      expect(JSON.parse(config.config)).toMatchObject({ birthChatId: 'chat-7', birthJoinAnnounced: true });
+      expect(await sessionBirthGroup(row.id)).toEqual({ chatId: 'chat-7', asTask: false });
     });
 
     // owner 10-14: started from a page an agent works — spawned by that agent, by session_spawn's rule (its child, whatever
@@ -1270,6 +1271,16 @@ describe('session orchestration', () => {
       const result = (await runRemoteSessionAction(remoteCaller, { action: 'message', session_ids: ['caller'], text: 'the run finished' })) as
         { recipients: Array<{ to: string; status: string; message_id?: string; error?: unknown }> };
       expect(result.recipients).toEqual([{ to: 'session:caller', status: 'queued', message_id: expect.any(String) }]);
+    });
+
+    it('reports a confirmed startup failure only in the sender’s queued receipt', async () => {
+      mocks.lifeKinds.caller = 'failed';
+      mocks.sendMessage.mockResolvedValue({ id: 'm1', status: 'queued' });
+      const receipt = await runRemoteSessionAction(remoteCaller, { action: 'message', session_ids: ['caller'], text: 'hello' });
+      expect(receipt).toEqual({ recipients: [{
+        to: 'session:caller', status: 'queued', message_id: 'm1', recipient_note: 'Agent reported an error',
+      }] });
+      expect(mocks.sendMessage.mock.calls.at(-1)![0].text).not.toContain('Agent reported an error');
     });
 
     it('keeps the cloud message pending until native acceptance and formats its original time locally', async () => {

@@ -44,12 +44,21 @@ vi.mock('./sidebar-chats-section', () => ({
 vi.mock('./project-item', () => ({
   SidebarProjectItem: ({ projectId }: { projectId: string }) => <div data-row={`project:${projectId}`} />,
 }));
-vi.mock('./sample-project-row', () => ({ SampleProjectSidebar: () => <div data-row="sample" /> }));
+// Opening and lighting a row are the rows' own (their files' tests); here only what the walk is handed is recorded.
+const walked = vi.hoisted(() => ({ opened: [] as string[], lit: null as string | null }));
+vi.mock('./sample-project-row', () => ({
+  SampleProjectSidebar: () => <div data-row="sample" />,
+  openSampleProject: () => walked.opened.push('sample'),
+}));
+vi.mock('@renderer/features/sample-project/sample-project-view', () => ({ sampleProjectInView: () => walked.lit === 'sample' }));
+vi.mock('./sidebar-session-item', () => ({ openSidebarSession: (_projectId: string, sessionId: string) => walked.opened.push(`task:${sessionId}`) }));
 vi.mock('./one-list-task-row', () => ({
   OneListTaskRow: ({ sessionId }: { sessionId: string }) => <div data-row={`task:${sessionId}`} />,
+  oneListTaskLit: (sessionId: string) => walked.lit === `task:${sessionId}`,
 }));
 
 const { SidebarOneList } = await import('./sidebar-one-list');
+const { readOneListEnds } = await import('@/lib/sidebarChatsBridge');
 
 let host: HTMLDivElement;
 let root: Root;
@@ -113,6 +122,14 @@ describe('rows that are not a conversation yet', () => {
     state.tasks = [{ projectId: 'workspace', sessionId: 'pty-new' }, { projectId: 'workspace', sessionId: 'pty-old' }];
     await render();
     expect(order()).toEqual(['conversations', 'task:pty-new', 'task:pty-old', 'sample']);
+    // ⌘↑/⌘↓ walk the order drawn: these rows go after the chat list's, each opening and lighting itself as its click does.
+    const ends = readOneListEnds();
+    expect(ends.head).toEqual([]);
+    expect(ends.tail.map((row) => row.id)).toEqual(['task:pty-new', 'task:pty-old', 'sample']);
+    walked.lit = 'task:pty-old';
+    expect(ends.tail.map((row) => row.lit())).toEqual([false, true, false]);
+    ends.tail.forEach((row) => row.open());
+    expect(walked.opened).toEqual(['task:pty-new', 'task:pty-old', 'sample']);
   });
 
   it('the account project list unread: the list ends with that line and its retry, not on the rail', async () => {

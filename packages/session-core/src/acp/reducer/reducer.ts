@@ -151,10 +151,17 @@ function openTurn(
   trigger?: TranscriptTurnTrigger,
   turnKey?: string
 ): TranscriptSlice {
-  const id = turnKey !== undefined ? `${deps.sessionId}:${turnKey}` : makeTurnId(deps.sessionId, nextTurnIndex(t, deps.turnIndexBase));
+  // @@@turn-identity - a turn the runtime opens is named once, by its reference, and keeps that name everywhere: the
+  // host's receipt of the prompt that opened it carries it to the record's copy (`host-prompts.ts`), so the copy that
+  // replaces the running turn is the same turn by id, and no row is mounted again. A record's turn is named by the
+  // record (`turnKey`); a parser that mints no reference counts turns.
+  const referenceId = deps.newTurnReference?.();
+  const id = turnKey !== undefined ? `${deps.sessionId}:${turnKey}`
+    : referenceId !== undefined ? `${deps.sessionId}:${referenceId}`
+    : makeTurnId(deps.sessionId, nextTurnIndex(t, deps.turnIndexBase));
   const turn: TranscriptTurn = {
     id,
-    ...(deps.newTurnReference ? { referenceId: deps.newTurnReference() } : {}),
+    ...(referenceId !== undefined ? { referenceId } : {}),
     seq: nextTurnSeq(t, deps.turnIndexBase),
     initiator,
     ...(trigger ? { trigger } : {}),

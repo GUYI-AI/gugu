@@ -153,7 +153,7 @@ export function WindowTitleBar({ desktopWindow: dw, controls, navigation, active
         </TitlebarMenu>
 
         <TitlebarMenu label={t('shell.titlebar.menus.help')} restoreFocusRef={restoreFocusRef} onClosed={flushWindowCommand}>
-          {/* 报障入口只有侧栏那一个弹窗,这里只是再给一个开它的地方(同一事件,见 Sidebar)。 */}
+          {/* 与头像菜单的「问题反馈」开同一个弹窗(同一事件,见 FeedbackHost)。 */}
           <MenuItem onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback))}>
             {t('shell.titlebar.items.feedback')}
           </MenuItem>

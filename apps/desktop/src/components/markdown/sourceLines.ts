@@ -25,12 +25,13 @@ export function rehypeSourceLines(options: { lineOf: (line: number) => number; s
               children: [node],
             }
           }
-          if (node.position) {
+          // Code and math renderers consume their raw text; wrapping their children would change that input, so a formula
+          // says its lines itself. No other element does: the newlines HTML puts between its blocks are no source line.
+          if (!String(node.properties.className).includes('math')) mark(node)
+          else if (node.position) {
             node.properties['data-file-source-start'] = options.lineOf(node.position.start.line)
             node.properties['data-file-source-end'] = options.lineOf(node.position.end.line)
           }
-          // Code and math renderers consume their raw text; wrapping their children would change that input.
-          if (!String(node.properties.className).includes('math')) mark(node)
         }
         return node
       }) as typeof parent.children

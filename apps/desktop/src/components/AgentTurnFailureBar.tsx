@@ -6,8 +6,7 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
-import { useAvatarIdentity, useIsAssistantAvatar } from '@/lib/avatarIdentity'
-import { openAssistantPageInApp } from '@/lib/assistantEntry'
+import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { X } from '@/lib/icons'
 import { agentFailureNeedsModelChoice } from '@gugu/core/shared/agentQuotaReason'
 import { TurnFailureCard } from './chat/TurnFailureCard'
@@ -78,12 +77,11 @@ function AgentFailureNotice({ scope, profiles }: { scope: StoredFailureScope; pr
   const [modelOpen, setModelOpen] = useState(false)
   const displayName = failure ? profiles[failure.agentUserId]?.displayName ?? t('agent.fallbackName') : ''
   // 个人助理的 agent 设置只剩形象:它的模型在 App 资料页,换模型直接开到那一屏。
-  const assistant = useIsAssistantAvatar(failure?.agentUserId ?? '')
   if (!failure) return null
   const profile = profiles[failure.agentUserId]
   const contact = contacts.find((entry) => entry.id === failure.agentUserId)
   const dismiss = () => stored.dismiss(failure.commandId)
-  const openModel = !contact ? undefined : assistant ? () => { openAssistantPageInApp('settings', 'aimodel') } : () => setModelOpen(true)
+  const openModel = !contact ? undefined : () => setModelOpen(true)
   return (
     <>
     {agentFailureNeedsModelChoice(failure.reason) ? (
@@ -104,7 +102,7 @@ function AgentFailureNotice({ scope, profiles }: { scope: StoredFailureScope; pr
         onOpenModel={openModel}
       />
     )}
-    {modelOpen && contact && !assistant ? <AgentSettingsModal agent={contact} initialTab="aimodel" onClose={() => setModelOpen(false)} /> : null}
+    {modelOpen && contact ? <AgentSettingsModal agent={contact} initialTab="aimodel" onClose={() => setModelOpen(false)} /> : null}
     </>
   )
 }

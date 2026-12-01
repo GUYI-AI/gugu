@@ -156,8 +156,19 @@ const BROWSER_CASE_CAP_MS = 60_000
 // 拿到同一个 instances 数组,于是第二个就报 `The project name "session-browser (chromium)" was
 // already defined`(实测)。instance 的 name 还会**整个取代**派生出来的 project 名,所以它必须
 // 既彼此唯一、又不能和外层 project 同名 —— 统一加 `-chromium` 后缀。
+// @@@shard-ports (GUYI-AI/gugu-dev#1834) — the browser server of each project binds 127.0.0.1, not "localhost": the
+// page's URL is the server's own address, so it cannot reach a same-numbered server in the other address family. The
+// shard runner (scripts/test-infra/vitest-browser-shards.mjs) hands every shard its own free port per project; that
+// port is pinned with strictPort, so a port taken in between fails at startup instead of serving another run's
+// pages. A direct `vitest` run without the runner keeps vitest's default port and its fallback.
+const browserApiPorts: Record<string, number> = JSON.parse(process.env.GUGU_BROWSER_API_PORTS || '{}')
+const browserApi = (name: string) => browserApiPorts[name]
+  ? { host: '127.0.0.1', port: browserApiPorts[name], strictPort: true }
+  : { host: '127.0.0.1' }
+
 const browserOptions = (name: string) => ({
   enabled: true as const,
+  api: browserApi(name),
   provider: playwright({ contextOptions: { locale: 'en-US' } }),
   headless: true,
   instances: [{ browser: 'chromium' as const, name: `${name}-chromium` }],
@@ -384,6 +395,8 @@ export default defineConfig({
             'react/jsx-dev-runtime',
             'react/jsx-runtime',
             '@tanstack/react-query',
+            '@tanstack/hotkeys',
+            '@tanstack/react-hotkeys',
             // vanilla-extract 的运行时助手是注入进编译后的 .css.ts 的,vite 的首轮依赖扫描
             // 看不见它们 —— 不预声明就会跑到一半才发现、触发重新预构建 + 整页重载。
             '@vanilla-extract/recipes/createRuntimeFn',
@@ -401,7 +414,7 @@ export default defineConfig({
             // #6264 浏览器页里的 SSH 提问卡(SshPromptCard)经 ui/Field 引了它:PR#6504 CI 原文同上
             //   ✨ new dependencies optimized: @base-ui/react/field → reloading → 5818 / 5846 整个文件挂不上行。
             '@base-ui/react/field',
-            // #6325 会话页投递卡的头像投影经 @/lib/dicebearAvatar 引了 DiceBear(没上传头像时的生成脸)。
+            // #6325 会话页投递卡的头像投影经 @/lib/identityFace 引了 DiceBear(没上传头像时的生成脸)。
             // CI 冷缓存上它跑到一半才被发现 ⇒ 预构建 + 整页重载 ⇒ 两份 React,5818 整个文件 Invalid hook call、行永远挂不上。
             '@dicebear/core',
             '@dicebear/collection',

@@ -1,7 +1,8 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import type { TranscriptFileRef } from './models/turn-files';
 import type { TurnAnnotation } from './models/turn-annotations';
-import { HOST_PROMPT_HASH, UNRECORDED_PROMPT } from './native-prompt-key.ts';
+import { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT, type SessionContextSent } from './native-prompt-key.ts';
 
 /**
  * The text an agent records for a prompt: its text blocks (resources as their text) joined by line, as Hermes submits it
@@ -20,22 +21,35 @@ export function nativePromptText(blocks: unknown): { text: string; images: { dat
   return { text: texts.join('\n'), images };
 }
 
-export { HOST_PROMPT_HASH, UNRECORDED_PROMPT };
-const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+export { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT, type SessionContextSent };
+
+/**
+ * A recorded user message's `_meta` key: the digest of its text as the record holds it, taken before the session context
+ * Gugu sent in front of it was taken out (`markTurn`). Its receipt is that of the whole prompt sent, context included.
+ */
+export const RECORDED_PROMPT_DIGEST = 'guguRecordedPromptSha256';
+// Not node:crypto: the iOS agent bundle runs this in JavaScriptCore (scripts/build/build-ios-agent.mjs, platform browser).
+const hash = (text: string) => bytesToHex(sha256(utf8ToBytes(text)));
 /**
  * The receipt a host prompt carries for the native text its agent recorded for it. The host keeps the person's words;
  * the agent's record holds what was sent (with the host's attachment lines and context), so only the receipt ties them.
  */
 export const nativePromptDigest = hash;
-export const nativePromptMeta = (blocks: unknown): Record<string, string> => ({ [HOST_PROMPT_HASH]: hash(nativePromptText(blocks).text) });
+/**
+ * The receipt of a prompt sent as these blocks: the one place that says how blocks become the text a receipt is of. The
+ * host takes it when it sends (`nativePromptMeta`); a record rebuilds the blocks it holds and takes it the same way.
+ */
+export const sentPromptDigest = (blocks: unknown): string => hash(nativePromptText(blocks).text);
+export const nativePromptMeta = (blocks: unknown): Record<string, string> => ({ [HOST_PROMPT_HASH]: sentPromptDigest(blocks) });
 
 /**
  * The receipt of a user message as an agent's record holds it: its text blocks joined by line, as `nativePromptText`
  * joins the blocks sent. Codex records one joined text, Claude one block per block sent; both read back the same.
  */
-export function recordedPromptDigest(message: { text: string; content?: readonly { type: string; text?: unknown }[] }): string {
-  const texts = message.content?.flatMap(block => block.type === 'text' && typeof block.text === 'string' ? [block.text] : []);
-  return hash(texts ? texts.join('\n') : message.text);
+export function recordedPromptDigest(message: { text: string; content?: readonly { type: string; text?: unknown }[]; _meta?: Record<string, unknown> }): string {
+  const native = message._meta?.[RECORDED_PROMPT_DIGEST];
+  if (typeof native === 'string') return native;
+  return sentPromptDigest(message.content?.filter(block => block.type === 'text') ?? [{ type: 'text', text: message.text }]);
 }
 
 /** What the person sent with a prompt: their own words, the files they attached and the comments they left. */
@@ -54,6 +68,54 @@ export function indexNativePrompts(messages: Iterable<{ kind: string; role?: str
     else index.set(digest, prompt);
   }
   return index;
+}
+
+/**
+ * Which turn a prompt the host sent opened, or joined while that turn ran (`@@@turn-identity` in the reducer): the
+ * runtime's name for the turn, kept with the prompt's receipt so the record's copy of the turn takes that name.
+ */
+export type PromptTurn = { turn: string; referenceId: string; opened: boolean };
+
+/**
+ * The id the agent itself gave a message or thinking item: on a user message, the id the agent returned for it
+ * (`guguNativeMessageId`) when it has one; else what follows `:message:` / `:thinking:` in the item id (`ids.ts`),
+ * unless the reducer made it up (`auto:`). A runtime's user message without one is numbered by the host alone.
+ */
+export function ownMessageId(item: { kind?: string; id?: string; role?: string; _meta?: Record<string, unknown> }): string | undefined {
+  if (item.kind !== 'message' && item.kind !== 'thinking') return undefined;
+  const native = item.role === 'user' ? item._meta?.guguNativeMessageId : undefined;
+  if (typeof native === 'string' && native) return native;
+  const own = item.id ? /^.*?:(?:message|thinking):(.+)$/.exec(item.id)?.[1] : undefined;
+  return own && !own.startsWith('auto:') ? own : undefined;
+}
+
+/**
+ * What names a runtime turn (`@@@turn-identity`): the receipt of each prompt it holds (the digest of the native text),
+ * and every message id the agent itself numbered in it, the person's (`guguNativeMessageId`) or its own, which its
+ * record keeps too. Only a turn the runtime named (`referenceId`) has any; its first user message opened it, the others
+ * joined it. The agent's own messages name the turn as a whole (`opened`).
+ */
+export function indexPromptTurns(turn: { id: string; referenceId?: string; items: readonly { kind: string; id?: string; role?: string; _meta?: Record<string, unknown> }[] }):
+  { digest?: string; native?: string; link: PromptTurn }[] {
+  if (!turn.referenceId) return [];
+  const out: { digest?: string; native?: string; link: PromptTurn }[] = [];
+  const whole: PromptTurn = { turn: turn.id, referenceId: turn.referenceId, opened: true };
+  let opened = true;
+  for (const item of turn.items) {
+    if (item.kind === 'message' && item.role === 'user') {
+      const digest = item._meta?.[HOST_PROMPT_HASH];
+      const native = item._meta?.guguNativeMessageId;
+      const receipt = typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest) ? { digest } : {};
+      if ('digest' in receipt || typeof native === 'string') {
+        out.push({ ...receipt, ...(typeof native === 'string' ? { native } : {}), link: { turn: turn.id, referenceId: turn.referenceId, opened } });
+      }
+      opened = false;
+      continue;
+    }
+    const native = ownMessageId(item);
+    if (native) out.push({ native, link: whole });
+  }
+  return out;
 }
 
 export function sameHostPrompt(a: HostPrompt | null | undefined, b: HostPrompt | null | undefined): boolean {

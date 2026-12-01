@@ -329,7 +329,8 @@ describe('making, moving, uploading, deleting', () => {
 
   test('「移动到…」 lists where it can go — not itself or what is in it; where it is now cannot be picked — and moves it there', async () => {
     more('contracts')!.click()
-    await menu.pick('移动到…')
+    // A folder's Rename, Move and Delete are its rare rows: under 更多 (menu-table.ts @@@menu-order).
+    await menu.pick('更多', '移动到…')
     await settle() // every folder, read for where it can go
     expect($('move-dialog').hidden).toBe(false)
     expect($('move-title').textContent).toBe('把「合同」移到')
@@ -418,7 +419,9 @@ describe('making, moving, uploading, deleting', () => {
     expect($('conflicts').hidden).toBe(false)
     ;[...$('conflict-list').querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '替换原来的')!.click()
     await until('deal2 removed', () => gugu.files.remove.mock.calls.some(([e]) => (e as { id?: string } | undefined)?.id === 'deal2'))
-    expect(gugu.files.replace).toHaveBeenCalledWith(expect.objectContaining({ id: 'deal' }), expect.any(Blob), { expectedVersion: 1 })
+    // What it replaces is the old file as listed: its updatedAt, handed back as given (gugu-dev#1865).
+    const deal = (gugu.files.replace.mock.calls.at(-1) as unknown[])[0] as { updatedAt: string }
+    expect(gugu.files.replace).toHaveBeenCalledWith(expect.objectContaining({ id: 'deal' }), expect.any(Blob), { expectedUpdatedAt: deal.updatedAt })
     expect($('conflicts').hidden).toBe(true)
   })
 
@@ -523,8 +526,8 @@ describe('making, moving, uploading, deleting', () => {
 
   test('deleting a folder asks once more, saying how much is in it', async () => {
     more('contracts')!.click()
-    await until('delete offered', () => menu.labels().includes('删除'))
-    await menu.pick('删除')
+    await until('delete offered', () => menu.isOpen() && menu.labels().includes('更多') && menu.labels('更多').includes('删除'))
+    await menu.pick('更多', '删除')
     expect(menu.labels()).toEqual(['删除它和里面的 2 项'])
     await menu.pick('删除它和里面的 2 项')
     await until('contracts removed', () => gugu.files.remove.mock.calls.some(([e]) => (e as { id?: string } | undefined)?.id === 'contracts'))
@@ -536,7 +539,7 @@ describe('making, moving, uploading, deleting', () => {
     expect(row('far').querySelector('.file-meta')!.textContent, 'no count before it is read').not.toContain('项')
     more('far')!.click()
     await settle() // whether it can be deleted, asked as the menu opens
-    await menu.pick('删除')
+    await menu.pick('更多', '删除')
     expect(menu.labels()).toEqual(['删除它和里面的全部内容'])
     await menu.dismiss()
     await enter('far')

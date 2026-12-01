@@ -7,6 +7,7 @@ import { SessionRecordNotFoundError } from './shared';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import { createCodexJsonlSource } from './codex-jsonl';
 import { createSessionTimeline } from '../timeline';
+import { HOST_PROMPT_HASH, sentPromptDigest } from '../../acp/native-prompt';
 
 const directoryDelivery = vi.hoisted(() => ({ enabled: true }));
 vi.mock('../../services/fs-watch/impl/directory-watch', async (load) => {
@@ -24,11 +25,21 @@ vi.mock('../../services/fs-watch/impl/directory-watch', async (load) => {
 const THREAD = '01a20e21-ffaf-7ff0-ac0b-9cda461fa5b3';
 const line = (type: string, payload: object) => JSON.stringify({ type, payload }) + '\n';
 const meta = line('session_meta', { id: THREAD });
-const message = (role: 'user' | 'assistant', text: string) => line('response_item', {
-  type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }],
+const message = (role: 'user' | 'assistant', text: string, id?: string) => line('response_item', {
+  type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }], ...(id ? { id } : {}),
 });
+const completed = (type: 'UserMessage' | 'AgentMessage', id: string) => line('event_msg', { type: 'item_completed', item: { type, id } });
+/** Codex's ids for a turn's messages: the person's, and each reply's, as the app-server gives them live too. */
+const promptId = (turn: string) => `user-${turn}`;
+const replyId = (turn: string, index: number) => `msg-${turn}-${index}`;
+/**
+ * A turn as Codex 0.172.0 writes it: the prompt, then its `UserMessage` item; each reply's `AgentMessage` item, then
+ * the reply under the same id.
+ */
 const turnLines = (id: string, prompt: string, ...replies: string[]) => line('event_msg', { type: 'task_started', turn_id: id })
-  + message('user', prompt) + replies.map(reply => message('assistant', reply)).join('') + line('event_msg', { type: 'task_complete', turn_id: id });
+  + message('user', prompt) + completed('UserMessage', promptId(id))
+  + replies.map((reply, index) => completed('AgentMessage', replyId(id, index)) + message('assistant', reply, replyId(id, index))).join('')
+  + line('event_msg', { type: 'task_complete', turn_id: id });
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => { vi.useRealTimers(); directoryDelivery.enabled = true; while (cleanups.length) await cleanups.pop()!(); });
 async function setup(missing = false) {
@@ -41,12 +52,17 @@ async function setup(missing = false) {
   return { root, file, locator, create };
 }
 
-/** The runtime's turn in progress, as its host syncs it into the timeline. */
-const live = (id: string, prompt: string, startedAt: number, ...replies: string[]): TranscriptTurn => ({
-  id, seq: 0, initiator: 'user', startedAt,
+/**
+ * The runtime's turn in progress, as its host syncs it into the timeline: named when it opened (`cell.ts`
+ * `newTurnReference`), its prompt with the receipt of the text sent and the id Codex accepted it under, its replies
+ * under the ids Codex streams them with. `native`: the record turn it is (`turnLines`).
+ */
+const live = (id: string, native: string, prompt: string, startedAt: number, ...replies: string[]): TranscriptTurn => ({
+  id, referenceId: `source:${native}`, seq: 0, initiator: 'user', startedAt,
   items: [
-    { kind: 'message', id: `${id}:message:u`, seq: 0, role: 'user', text: prompt },
-    ...replies.map((text, index) => ({ kind: 'message' as const, id: `${id}:message:a${index}`, seq: index + 1, role: 'assistant' as const, text })),
+    { kind: 'message', id: `client-${native}`, seq: 0, role: 'user', text: prompt,
+      _meta: { [HOST_PROMPT_HASH]: sentPromptDigest([{ type: 'text', text: prompt }]), guguClientMessageId: `client-${native}`, guguNativeMessageId: promptId(native) } },
+    ...replies.map((text, index) => ({ kind: 'message' as const, id: `${id}:message:${replyId(native, index)}`, seq: index + 1, role: 'assistant' as const, text })),
   ],
 } as TranscriptTurn);
 const texts = (turns: readonly TranscriptTurn[]) => turns.map(turn => turn.items.flatMap(item => item.kind === 'message' ? [item.text] : []));
@@ -81,16 +97,16 @@ describe('a Codex record not written yet', () => {
     const { timeline, published, shows, onError } = await awaitingTimeline(s, 'codex-live-first');
     expect(timeline.getSnapshot().turns).toEqual([]);
 
-    timeline.syncActiveTurn(live('S:turn:1', 'Reply in two parts.', 1));
+    timeline.syncActiveTurn(live('S:turn:1', 'turn', 'Reply in two parts.', 1));
     expect(texts(timeline.getSnapshot().turns)).toEqual([['Reply in two parts.']]);
 
     await s.create(meta + turnLines('turn', 'Reply in two parts.', 'First part.', 'Second part.'));
     // The runtime's turn grows: that is what looks for the record, not a file notification and not a clock.
-    timeline.syncActiveTurn(live('S:turn:1', 'Reply in two parts.', 1, 'First part.'));
+    timeline.syncActiveTurn(live('S:turn:1', 'turn', 'Reply in two parts.', 1, 'First part.'));
     timeline.syncActiveTurn(null);
     await shows('the record in place of the runtime turn', [['Reply in two parts.', 'First part.', 'Second part.']]);
-    expect(timeline.getSnapshot().turns[0]).toMatchObject({ outcome: { kind: 'done' } });
-    expect(timeline.getSnapshot().turns[0]!.id).not.toBe('S:turn:1');
+    // The record's copy, under the name the runtime gave the turn (`@@@turn-identity`).
+    expect(timeline.getSnapshot().turns[0]).toMatchObject({ id: 'S:turn:1', outcome: { kind: 'done' } });
     // Never no turn and never two: the runtime's turn stayed until the record held it.
     expect(published.length).toBeGreaterThan(0);
     expect(published.filter(state => state.length !== 1)).toEqual([]);
@@ -101,18 +117,20 @@ describe('a Codex record not written yet', () => {
     directoryDelivery.enabled = false;
     const s = await setup();
     const { timeline, published } = await awaitingTimeline(s, 'codex-end-first');
-    timeline.syncActiveTurn(live('S:turn:1', 'Reply.', 1, 'Done.'));
+    timeline.syncActiveTurn(live('S:turn:1', 'turn', 'Reply.', 1, 'Done.'));
     timeline.syncActiveTurn(null);
     // Read to now, and there is still no record: the turn the person saw stays.
     await timeline.catchUp();
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(texts(timeline.getSnapshot().turns)).toEqual([['Reply.', 'Done.']]);
+    expect(timeline.getSnapshot().turns[0]!.outcome).toBeUndefined();
 
     await s.create(meta + turnLines('turn', 'Reply.', 'Done.'));
-    timeline.syncActiveTurn(live('S:turn:2', 'Next.', 2));
-    await awaitFact('the first turn from its record', () => timeline.getSnapshot().turns[0]?.id !== 'S:turn:1' ? true : undefined);
+    timeline.syncActiveTurn(live('S:turn:2', 'next', 'Next.', 2));
+    // The record's copy ended the turn; the runtime's never did. It keeps the runtime's name.
+    await awaitFact('the first turn from its record', () => timeline.getSnapshot().turns[0]?.outcome?.kind === 'done' ? true : undefined);
     expect(texts(timeline.getSnapshot().turns)).toEqual([['Reply.', 'Done.'], ['Next.']]);
-    expect(timeline.getSnapshot().turns[0]).toMatchObject({ outcome: { kind: 'done' } });
+    expect(timeline.getSnapshot().turns[0]).toMatchObject({ id: 'S:turn:1', outcome: { kind: 'done' } });
     expect(published.filter(state => state.length === 0)).toEqual([]);
   });
 
@@ -120,11 +138,11 @@ describe('a Codex record not written yet', () => {
     directoryDelivery.enabled = false;
     const s = await setup();
     const { timeline, shows } = await awaitingTimeline(s, 'codex-same-words');
-    timeline.syncActiveTurn(live('S:turn:A', 'continue', 1));
+    timeline.syncActiveTurn(live('S:turn:A', 'a', 'continue', 1));
     await s.create(meta + turnLines('a', 'continue', 'one'));
     timeline.syncActiveTurn(null);
     await shows('the first turn from its record', [['continue', 'one']]);
-    timeline.syncActiveTurn(live('S:turn:B', 'continue', 2));
+    timeline.syncActiveTurn(live('S:turn:B', 'b', 'continue', 2));
     expect(texts(timeline.getSnapshot().turns)).toEqual([['continue', 'one'], ['continue']]);
     await appendFile(s.file, turnLines('b', 'continue', 'two'));
     timeline.syncActiveTurn(null);
@@ -139,9 +157,9 @@ describe('a Codex record not written yet', () => {
     const stamped = (lines: string, at: number) => lines.trimEnd().split('\n')
       .map(one => JSON.stringify({ timestamp: new Date(at).toISOString(), ...JSON.parse(one) }) + '\n').join('');
     const T = Date.UTC(2026, 10, 24, 12, 0, 0);
-    timeline.syncActiveTurn(live('S:turn:A', 'continue', T));
+    timeline.syncActiveTurn(live('S:turn:A', 'a', 'continue', T));
     await s.create(meta + stamped(turnLines('a', 'continue', 'one'), T + 200));
-    timeline.syncActiveTurn(live('S:turn:B', 'continue', T + 9_000));
+    timeline.syncActiveTurn(live('S:turn:B', 'b', 'continue', T + 9_000));
     // The record, read only now, has the first turn whole; the second is the runtime's.
     await shows('the first turn from its record beside the running second', [['continue', 'one'], ['continue']]);
     await appendFile(s.file, stamped(turnLines('b', 'continue', 'two'), T + 9_300));
@@ -155,7 +173,7 @@ describe('a Codex record not written yet', () => {
     await s.create(meta.slice(0, 20));
     const { timeline, shows, onError } = await awaitingTimeline(s, 'codex-partial-first-line');
     expect(timeline.getSnapshot().turns).toEqual([]);
-    timeline.syncActiveTurn(live('S:turn:1', 'Say hello.', 1));
+    timeline.syncActiveTurn(live('S:turn:1', 'turn', 'Say hello.', 1));
     await timeline.catchUp();
     await appendFile(s.file, meta.slice(20) + turnLines('turn', 'Say hello.', 'Hello.'));
     timeline.syncActiveTurn(null);

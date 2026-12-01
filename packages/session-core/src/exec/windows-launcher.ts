@@ -74,6 +74,25 @@ export function escapeCmdShimArgument(input: string): string {
 const PASSTHROUGH: WindowsLauncherOverrides = {};
 
 /**
+ * A command line, as an ACP agent hands one to `terminal/create` (the whole line in `command`, no `args`), run by
+ * the system shell: `/bin/sh -c` elsewhere, `ComSpec /d /s /c` on Windows. Zed, the reference client, runs every
+ * `terminal/create` through the system shell, and agents are written against that.
+ */
+export function planShellLine(
+  line: string,
+  options: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv } = {}
+): DirectSpawnPlan {
+  const platform = options.platform ?? process.platform;
+  if (platform !== 'win32') return { command: '/bin/sh', args: ['-c', line], spawnOverrides: PASSTHROUGH, wrapsShell: true };
+  return {
+    command: windowsEnvValue(options.env ?? process.env, 'ComSpec') ?? windowsSystemProgram('cmd.exe'),
+    args: ['/d', '/s', '/c', `"${line}"`],
+    spawnOverrides: { windowsVerbatimArguments: true },
+    wrapsShell: true,
+  };
+}
+
+/**
  * 把「跑这个程序」翻译成这台机器上真跑得起来的 argv。
  *
  * 非 Windows、以及 Windows 上的真可执行文件（`.exe` / 无扩展名）原样透传 —— 这条函数只在

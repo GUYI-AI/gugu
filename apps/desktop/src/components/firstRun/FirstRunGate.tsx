@@ -221,6 +221,7 @@ function FirstRunProfile({ user, initial, step, onDone }: { user: AuthUser; init
   const [error, setError] = useState<string | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const nameEdited = useRef(false)
+  const claimReferral = useRef<(() => Promise<boolean>) | null>(null)
 
   // 身份补全晚到(登录后才落地):人还没动过的称呼、还没有的头像跟上补全后的值;人改过的 ❌ 被覆盖。
   useEffect(() => {
@@ -254,6 +255,8 @@ function FirstRunProfile({ user, initial, step, onDone }: { user: AuthUser; init
     setBusy('save')
     setError(null)
     try {
+      // A typed invitation code is confirmed by this Continue; a refused one keeps the step open with the field's reason.
+      if (claimReferral.current && !(await claimReferral.current())) return
       const trimmed = name.trim()
       if (trimmed !== user.nickname) {
         const res = await authService.updateNickname(user.id, trimmed)
@@ -332,7 +335,7 @@ function FirstRunProfile({ user, initial, step, onDone }: { user: AuthUser; init
           />
         ) : null}
       </div>
-      <ReferralCodePreview userId={user.id} />
+      <ReferralCodePreview userId={user.id} claimOnContinue={claimReferral} />
       {error ? <p className="ta-onb-error" role="alert">{error}</p> : null}
       <div className="ta-onb-actions ta-onb-actions-stack">
         <Button

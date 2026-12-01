@@ -101,7 +101,9 @@ export function createRequestActivity(
         catch (error) { response = Promise.reject(error); }
         void response.then(response => {
           admit(params.sessionId);
-          send({ kind: 'prompt_result', requestId, ...('_meta' in response ? { _meta: response._meta } : {}) });
+          const userMessageId = (response as { userMessageId?: unknown }).userMessageId;
+          send({ kind: 'prompt_result', requestId, ...('_meta' in response ? { _meta: response._meta } : {}),
+            ...(typeof userMessageId === 'string' && userMessageId ? { userMessageId } : {}) });
           finish({ kind: 'agent_state', source: 'request', state: 'idle', ...response });
         }, error => {
           // A provider that no longer owns the session never took this request: it is refused, not a turn.

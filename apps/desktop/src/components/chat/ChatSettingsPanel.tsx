@@ -28,7 +28,6 @@ import { useRoomCollab } from '../../hooks/useRoomCollab'
 // 群信息 / 会话信息(owner 10-26):成员、公告、设置合成一枚页签(chat-info),桌面在对话旁边、手机是整页。
 // 页签本身就是标题和 ×:桌面上一级页不画页头,手机左上返回 = 关掉这一页。
 export type ChatSettingsPanelProps = ChatRightPanelBodyProps & { mobile?: boolean }
-type ChatTopicState = { topicChatId: string; name: string }
 
 export function ChatSettingsPanel({ mobile = false, ...body }: ChatSettingsPanelProps) {
   const { activeChat, onClose } = body
@@ -36,7 +35,7 @@ export function ChatSettingsPanel({ mobile = false, ...body }: ChatSettingsPanel
   // A topic is a main conversation of its own: its info page is its members (from its source line's roster).
   if (activeChat.kind === 'topic' && activeChat.source_chat_id) {
     const sourceChatId = activeChat.source_chat_id
-    const members = (back: () => void) => <TopicMembers key={activeChat.id} topic={{ topicChatId: activeChat.id, name: activeChat.name ?? '' }} sourceChatId={sourceChatId} onClose={back} mobile={mobile} onWhisper={body.onWhisper} />
+    const members = (back: () => void) => <TopicMembers key={activeChat.id} topic={activeChat} sourceChatId={sourceChatId} onClose={back} mobile={mobile} onWhisper={body.onWhisper} />
     // 第 16 版:桌面上是话题的「详情」(成员页从它的成员块进);手机照旧直接是成员页。
     if (mobile) return members(onClose)
     return <TopicDetailsMain key={activeChat.id} chat={activeChat} currentUserId={body.currentUserId} onClose={onClose}
@@ -57,16 +56,16 @@ export function ChatSettingsPanel({ mobile = false, ...body }: ChatSettingsPanel
   )
 }
 
-export function TopicMembers({ topic, sourceChatId, onClose, mobile, onWhisper }: { topic: ChatTopicState; sourceChatId: string; onClose: () => void; mobile: boolean; onWhisper?: ChatRightPanelBodyProps['onWhisper'] }) {
+export function TopicMembers({ topic, sourceChatId, onClose, mobile, onWhisper }: { topic: ChatItem; sourceChatId: string; onClose: () => void; mobile: boolean; onWhisper?: ChatRightPanelBodyProps['onWhisper'] }) {
   const { t } = useTranslation('messaging')
   const closeTopic = useCloseTopic()
-  const { snapshot, error, reload, authorityRevision } = useRoomCollab(topic.topicChatId, 'topic', sourceChatId)
-  const settings = useGroupChatSettings(topic.topicChatId, snapshot ? groupRoleRevision(snapshot) : undefined, authorityRevision)
+  const { snapshot, error, reload, authorityRevision } = useRoomCollab(topic.id, 'topic', sourceChatId)
+  const settings = useGroupChatSettings(topic.id, snapshot ? groupRoleRevision(snapshot) : undefined, authorityRevision)
   return <div data-testid="chat-settings-panel" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-    <MemberListPanel chatId={topic.topicChatId} chatKind="topic" chatName={topic.name}
+    <MemberListPanel chatId={topic.id} chatKind="topic" topic={topic} chatName={topic.name ?? ''}
       snapshot={snapshot} error={error} onReload={reload} settingsState={settings} onWhisper={onWhisper}
       head={(title, action) => <SettingsPageHead title={title} action={action} mobile={mobile} onClose={mobile ? onClose : undefined} />} />
-    {settings.settings?.can_archive_topic ? <div className="px-3 pb-4"><div role="button" data-testid="topic-settings-delete" style={settingsDangerRowStyle} onClick={() => closeTopic(topic.topicChatId, topic.name, onClose)}>{t('chatList.deleteTopic')}</div></div> : null}
+    {settings.settings?.can_archive_topic ? <div className="px-3 pb-4"><div role="button" data-testid="topic-settings-delete" style={settingsDangerRowStyle} onClick={() => closeTopic(topic.id, topic.name ?? '', onClose)}>{t('chatList.deleteTopic')}</div></div> : null}
   </div>
 }
 

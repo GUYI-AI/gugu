@@ -15,10 +15,10 @@ export default {
   },
   "needsYou": {
     "title": "需要你处理",
-    "waitingTasks": "等待你处理的任务",
+    "waitingTasks": "等待你处理的 Agent",
     "count": "需要你处理 · {{count}}",
     "loading": "正在读取请求…",
-    "sourceTask": "来自任务 · {{title}}"
+    "sourceTask": "来自 Agent · {{title}}"
   },
   "actions": {
     "copiedAgentId": "已复制 Agent ID",
@@ -54,6 +54,8 @@ export default {
     }
   },
   "connection": {
+    "checkDeviceAfterMigration": "请在「{{device}}」打开咕咕并检查网络。如果刚迁移了账号，请在那台电脑用原邮箱重新登录，原 agent 随后可继续。",
+    "signInOnDevice": "请到「{{device}}」用原邮箱重新登录咕咕，原 agent 随后可继续。",
     "online": "在线",
     "connecting": "连接中",
     "deviceOffline": "设备离线",

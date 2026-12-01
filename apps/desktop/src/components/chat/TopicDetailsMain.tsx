@@ -82,7 +82,7 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
           onCommit={async (next) => { if (!(await update({ name: next }))) throw new Error('topic rename failed') }} />}
         sub={source ? t('groupDetails.topicSource', { name: chatDisplayName(source, null) }) : null}
       />
-      <GroupMembersBlock topic chatId={chat.id} settings={settings} memberIds={memberIds} total={total} people={null} agents={null} onOpen={() => setPage('members')} />
+      <GroupMembersBlock topic={chat} chatId={chat.id} settings={settings} memberIds={memberIds} total={total} people={null} agents={null} onOpen={() => setPage('members')} />
       <ChatDetailsQuickActions chatId={chat.id} isGroup={false} sourceChatId={sourceChatId ?? undefined} />
       <DetailsGroupTitle>{t('group.settings.sectionChat')}</DetailsGroupTitle>
       <ChatManagementActions activeChat={chat} appearance="details" onClose={onClose} onClearMessages={onClearMessages}

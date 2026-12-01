@@ -1,7 +1,10 @@
 import { composeChatDraft } from '@/lib/composeDraft'
 import { widgetContext } from '../../session/shared/extensions/widget-context'
 import { showRendererContentMenu } from '../../lib/contentContextMenu'
-import { appContextMenuOf } from '../../session/shared/extensions/app-context-menu'
+import { appContextMenuOf, appFileMenuItems, appMenuEntries, type AppFileMenu } from '../../session/shared/extensions/app-context-menu'
+import { findContentMenuItem } from '../../session/shared/content-context-menu'
+import { hostCatalog } from '../../../shared/host-localization'
+import { FALLBACK_LOCALE, matchSupportedLocale } from '../../i18n/locale'
 import { fileBlob } from '@gugu/core/shared/fileResolver'
 import { guguLink, guguLinkScheme, linkTargetOf, type OpenTarget } from '@gugu/core/shared/ui/guguLink'
 import { openLinkWith } from '../../session/shared/extensions/open-link'
@@ -10,6 +13,7 @@ import { resourceChatIdOf } from '../../session/shared/extensions/app-files-core
 import { readCachedDevices } from '../../store/devicesCache'
 import { directoryRows, listedSession, liveDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
 import { rendererLogger } from '../../lib/log'
+import type { ExtensionHostAction, ExtensionHostActionResult } from '../../session/shared/extensions/host-actions'
 import { platform } from '../../platform'
 import { getRendererAccessToken } from '../../lib/sessionPublication'
 import { AppFileError, contentTypeOf, createAppFiles, rosterMoved, tooLargeError, viewedAmongOf, type ChatFileRef, type FileSurface, type MemberChange } from '../../session/shared/extensions/app-files-core'
@@ -228,7 +232,7 @@ const files = createAppFiles({
     return resolveFile({ item_id: ref.id, ...(options.version ? { version: options.version } : {}) }, fileReader(actorId), { signal: fileReadSignal() });
   },
   // Who opens a group file of this kind here — the same choice a tap makes (摩擦单 F39).
-  claimant(typedName) {
+  async claimant(typedName) {
     const candidate = claimantOf(typedName, appsHereNow(), 'chat', phoneApps.remembered)
     if (!candidate) return null
     // The icon it declared for this kind of file (`fileIcons`), as this page re-encoded it (app-icon.ts) — as main does on the desktop.
@@ -585,6 +589,19 @@ export function hostAppFrame(
       (binding) => event({ type: 'schedulesChanged', binding }))
     if (bound) return bound
     if (method === 'dispatch' && args.to && typeof args.to === 'object' && Object.hasOwn(args.to, 'binding')) return phoneBindings.draft(hosted.binding.extensionId, args)
+    // A chat folder's file of this frame as its pill names it, read once per file; a computer's file is not this phone's.
+    const chatFileName = async (ref: AppFileMenu['ref'], version?: number): Promise<FileReference | null> => {
+      const filesChat = 'workspace' in ref ? null : ref.chat ?? chat?.id
+      if (!filesChat) return null
+      const named = selectionNames.get(hosted) ?? new Map<string, FileReference | null>()
+      selectionNames.set(hosted, named)
+      const key = JSON.stringify([ref, version ?? null])
+      if (!named.has(key)) {
+        const [pill] = await chatSelectionPills(sendPlatform, filesChat, [{ file: ref, ...(version === undefined ? {} : { version }) }])
+        named.set(key, pill ? { name: pill.label, target: pill.target } : null)
+      }
+      return named.get(key) ?? null
+    }
     switch (method) {
       // 64 A phone keeps no picture of a widget: its placeholder gives way at the page's first paint (`painted`), as before.
       case 'ready':
@@ -605,7 +622,10 @@ export function hostAppFrame(
         return guguLink(target, args.external === true || (target.kind !== 'chat' && target.kind !== 'file') ? phoneLinkScheme() : undefined)
       }
       case 'openLink': {
-        const result = await openPhoneLink(typeof args.url === 'string' ? args.url : '')
+        // The page's own action, as its `openChatFile` is: what it opens shows where the page is (its chat, its tab).
+        const asker = (action: ExtensionHostAction) => import('../../session/renderer/features/extensions/host-action-handlers')
+          .then(({ applyExtensionHostAction }) => applyExtensionHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
+        const result = await openPhoneLink(typeof args.url === 'string' ? args.url : '', undefined, asker)
         if (result.kind !== 'opened') refused(result.kind === 'failed' ? 'failed' : 'invalid', result.kind === 'failed' ? result.detail ?? result.reason : 'Only gugu resource links open here')
         return undefined
       }
@@ -703,17 +723,8 @@ export function hostAppFrame(
         // another machine, is not this phone's to reach — its menu has no Cite or Send (`selectionMenuHere`).
         const pressed = parseSelectionAction(args)
         const conversation = selectionConversationOf({ session: session?.id, chat: hosted.binding.chatId })
-        const ref = pressed.file
-        const filesChat = 'workspace' in ref ? null : ref.chat ?? chat?.id
-        if (conversation?.kind !== 'chat' || !filesChat) refused('denied', 'This page\'s selection has no chat to go to')
-        const named = selectionNames.get(hosted) ?? new Map<string, FileReference | null>()
-        selectionNames.set(hosted, named)
-        const key = JSON.stringify([ref, pressed.version ?? null])
-        if (!named.has(key)) {
-          const [pill] = await chatSelectionPills(sendPlatform, filesChat, [{ file: ref, ...(pressed.version === undefined ? {} : { version: pressed.version }) }])
-          named.set(key, pill ? { name: pill.label, target: pill.target } : null)
-        }
-        const file = named.get(key)
+        if (conversation?.kind !== 'chat' || !('workspace' in pressed.file ? null : pressed.file.chat ?? chat?.id)) refused('denied', 'This page\'s selection has no chat to go to')
+        const file = await chatFileName(pressed.file, pressed.version)
         if (!file) refused('not-found', 'This file is not in this chat')
         const { runFileSelection } = await import('../../session/renderer/features/sessions/annotations/file-selection-overlay')
         runFileSelection(hosted.frame, null, { webContentsId: 0, action: pressed.action, conversation, file, pick: pressed.pick, rect: pressed.rect, viewport: pressed.viewport })
@@ -828,7 +839,7 @@ export function hostAppFrame(
             ...(args.at && typeof args.at === 'object' ? { at: args.at as Record<string, string> } : {}),
             ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: args.viewState as Record<string, unknown> } : {}) }
           return import('../../session/renderer/features/extensions/host-action-handlers')
-            .then(({ applyExtensionHostAction }) => applyExtensionHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId }, action }))
+            .then(({ applyExtensionHostAction }) => applyExtensionHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
             .then(() => undefined)
         }
         return files.openTarget(surface(), { ref: chatRef(args.ref) }).then((target) => {
@@ -866,10 +877,21 @@ export function hostAppFrame(
       case 'showContextMenu': {
         const menu = appContextMenuOf(args)
         const rect = frame.getBoundingClientRect()
-        const picked = await showRendererContentMenu(menu.items, { x: rect.x + menu.x, y: rect.y + menu.y })
+        let answer: string | null = null
+        const appItems = appMenuEntries(menu.items, (id) => { answer = id })
+        // API 68 (@@@file-content-menu): the host's file menu for the frame's file, the App's rows after it, as on a computer.
+        const conversation = selectionConversationOf({ session: session?.id, chat: hosted.binding.chatId })
+        const items = menu.file ? appFileMenuItems(menu.file, { conversation: conversation?.kind === 'chat' ? conversation : null, file: await chatFileName(menu.file.ref, menu.file.version) },
+          hostCatalog(matchSupportedLocale(hosted.binding.locale) ?? FALLBACK_LOCALE), {
+            copy: (text) => platform.writeClipboardText(text),
+            ask: async (ask) => (await import('../../session/renderer/features/sessions/annotations/file-selection-overlay')).runAppFileMenu(ask, { guest: frame, container: null, x: menu.x, y: menu.y }),
+          }, appItems) : appItems
+        const picked = await showRendererContentMenu(items, { x: rect.x + menu.x, y: rect.y + menu.y })
+        const item = picked === null ? undefined : findContentMenuItem(items, picked)
+        if (item?.enabled !== false) await item?.click?.()
         // A pick is the person's input in this App, as a tap on one of its commands is (@@@command-gesture).
-        if (picked !== null) commandGestureUntil = performance.now() + ACTIVATION_LIFETIME_MS
-        return picked
+        if (answer !== null) commandGestureUntil = performance.now() + ACTIVATION_LIFETIME_MS
+        return answer
       }
       case 'filesViewPreferences':
         return files.viewPreferences(chatPlace(args.place), args.showAppData as boolean | undefined)
@@ -886,7 +908,8 @@ export function hostAppFrame(
       case 'filesRemove':
         return files.remove(surface(), { ref: chatRef(args.ref) })
       case 'filesReplace':
-        return files.replace(surface(), { ref: chatRef(args.ref), file: args.file as AppFileUpload, expectedVersion: (args.expectedVersion ?? null) as number | null })
+        return files.replace(surface(), { ref: chatRef(args.ref), file: args.file as AppFileUpload,
+          expectedUpdatedAt: (args.expectedUpdatedAt ?? null) as string | null, expectedVersion: (args.expectedVersion ?? null) as number | null })
       case 'filesCanDelete':
         return files.canDelete(surface(), { refs: (Array.isArray(args.refs) ? args.refs : []).map(chatRef) })
       case 'filesVersions':
@@ -1099,8 +1122,11 @@ export function hostAppFrame(
 declare const __GUGU_TIER__: string
 export const phoneLinkScheme = () => guguLinkScheme({ tier: typeof __GUGU_TIER__ === 'undefined' ? undefined : __GUGU_TIER__, devLaunch: false })
 
-/** Host facts and transports only; target parsing and opening order are shared with main. */
-export async function openPhoneLink(target: string | OpenTarget, source?: Pick<LinkSource, 'message'>) {
+/**
+ * Host facts and transports only; target parsing and opening order are shared with main. `asker`: an App page's link,
+ * handed to the window as that page's own action (where it is drawn), as main does for a desktop page.
+ */
+export async function openPhoneLink(target: string | OpenTarget, source?: Pick<LinkSource, 'message'>, asker?: (action: ExtensionHostAction) => Promise<ExtensionHostActionResult>) {
   // No App store on the web: no Apps there (a fact of the platform, not a list unread).
   const installed = platform.capabilities.mobileApps ? await fetchInstalledApps(PHONE_HOST) : null
   return openLinkWith({
@@ -1125,7 +1151,12 @@ export async function openPhoneLink(target: string | OpenTarget, source?: Pick<L
       if (!opened) throw new Error('The App did not open')
       return opened
     },
-    openResource: (resource) => openLinkTarget(resource, source),
+    openResource: async (resource) => {
+      if (!asker) return openLinkTarget(resource, source)
+      const opened = await asker({ kind: 'openLinkTarget', target: resource, ...(source ? { source } : {}) })
+      if (opened && typeof opened === 'object' && 'navigated' in opened) throw new Error('Unexpected navigation response')
+      return opened
+    },
     bringUp: async ({ sessionId }) => {
       const listed = listedSession(readCachedDevices(), liveDeviceSessions(), sessionId)
       if (!('row' in listed)) throw new Error('Session is not in your task list')

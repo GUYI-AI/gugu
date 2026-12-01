@@ -11,13 +11,17 @@ import { useChatStore } from '@/store/chatContext'
 import { topicsSourceChatId, useTopicsOfChat } from './useTopics'
 import { rendererLogger } from '@/lib/log'
 import { topicNameFromMessage } from '@/components/chat/topicAnchorModels'
+import { notify } from '@/lib/notices'
 import { openLinkTarget } from '@/lib/guguLinks'
 
 const topicSurfaceLog = rendererLogger('chat/topic-surface')
 
 /** Topics open as the main conversation, the same way any chat does. */
 export function openTopicChat(chatId: string): void {
-  openLinkTarget({ kind: 'chat', chatId }).catch((error: unknown) => topicSurfaceLog.error({ error, chatId }, 'open topic failed'))
+  void openLinkTarget({ kind: 'chat', chatId }).catch((error: unknown) => {
+    topicSurfaceLog.error({ error, chatId }, 'open topic failed')
+    if (error instanceof Error) notify({ tier: 'error', title: error.message })
+  })
 }
 
 type UseTopicSurfaceArgs = {

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   params: {} as { appId?: string; tab?: string; agentDetail?: AgentAppDetailLink; agentDetailFrom?: 'apps' },
   setParams: vi.fn(),
   navigate: vi.fn(),
+  configureDevice: undefined as ((id?: string) => void) | undefined,
   openAgent: undefined as ((id: string) => void) | undefined,
   closeAgent: undefined as (() => void) | undefined,
   createWithAgent: undefined as (() => void) | undefined,
@@ -21,12 +22,8 @@ const mocks = vi.hoisted(() => ({
   said: { title: null, badge: null, error: null } as { title: string | null; badge: string | number | null; error: string | null },
   saidFor: [] as [string | null, string][],
   toggle: null as null | (() => void),
-  target: { kind: 'built-in' } as { kind: 'built-in' } | { kind: 'app'; extensionId: string; chatId: string } | { kind: 'chat'; chatId: string },
   loaded: true,
-  opened: 0,
 }));
-// Entry switch: where the assistant's entry goes now (lib/assistantEntry.ts's one decision).
-vi.mock('@/lib/assistantEntry', () => ({ ASSISTANT_APP_ID: 'gugu-assistant', useAssistantEntryTarget: () => mocks.target, openAssistantEntry: () => { mocks.opened += 1; } }));
 
 vi.mock('@renderer/features/extensions/extension-surface-store', async (original) => ({
   ...await original<typeof import('@renderer/features/extensions/extension-surface-store')>(),
@@ -90,8 +87,9 @@ vi.mock('@renderer/features/library/extensions-library-page', () => ({
   },
 }));
 vi.mock('./agent-app-detail-dialog', () => ({
-  AgentAppDetailDialog: ({ agentId, onClose, onCreate }: { agentId: string; onClose(): void; onCreate(): void }) => {
+  AgentAppDetailDialog: ({ agentId, onClose, onCreate, onConfigureDevice }: { agentId: string; onClose(): void; onCreate(): void; onConfigureDevice(id?: string): void }) => {
     mocks.closeAgent = onClose;
+    mocks.configureDevice = onConfigureDevice;
     mocks.createWithAgent = onCreate;
     return <div role="dialog" data-testid="agent-detail">{agentId}</div>;
   },
@@ -132,7 +130,6 @@ describe('an App opened from the far-left rail', () => {
     mocks.params = { appId: 'clock' };
     mocks.main = { kind: 'clock.main', enabled: true, extensionName: 'Clock' };
     mocks.lastSession = { projectId: 'project-1', sessionId: 'task-1' };
-    mocks.target = { kind: 'built-in' };
     mocks.loaded = true;
   });
 
@@ -198,36 +195,17 @@ describe('an App opened from the far-left rail', () => {
     const page = renderToStaticMarkup(<appView.MainPanel />);
     expect(page).toContain('data-testid="app-page-unknown"');
     expect(page).not.toContain('extensions.turnOnInSettings');
-    expect(page).not.toContain('extensions.assistantPreparing');
     expect(mocks.claims).toEqual([]);
     expect(renderToStaticMarkup(<appView.TitlebarSlot />)).toContain('data-unknown');
   });
 
-  // Real window (verify-pass1 D9): the window restored to the assistant App's page while the App was not installed yet (the entry
-  // said 「正在准备你的咕咕…」 at the same time); the page said only 「已停用：到「App」里启用」 — false, nothing was switched off. The
-  // assistant App's page says it is getting ready (and gives way to the assistant's chat: assistant-page-not-here.test.tsx); any other
-  // App, or the assistant App where the entry does go to it, is still told it is switched off.
-  it('the assistant App\'s page restored while the App is not here says it is getting ready, never that it is switched off', () => {
-    mocks.params = { appId: 'gugu-assistant' };
-    mocks.target = { kind: 'chat', chatId: 'dm-1' };
-    for (const main of [null, { kind: 'gugu-assistant.main', enabled: false, extensionName: '咕咕助理', extensionId: 'gugu-assistant' }]) {
-      mocks.main = main;
-      const page = renderToStaticMarkup(<appView.MainPanel />);
-      expect(page).toContain('extensions.assistantPreparing');
-      expect(page).not.toContain('extensions.turnOnInSettings');
-      expect(mocks.claims).toEqual([]);
-    }
-  });
-
-  it('any other App not here, and the assistant App on the entry\'s target, keep the switched-off line', () => {
+  // The assistant is retired: its App not here is told it is switched off, as any App is.
+  it('any App not here, the assistant App too, keeps the switched-off line', () => {
     mocks.main = null;
-    mocks.params = { appId: 'clock' };
-    expect(renderToStaticMarkup(<appView.MainPanel />)).toContain('extensions.turnOnInSettings');
-    mocks.params = { appId: 'gugu-assistant' };
-    mocks.target = { kind: 'app', extensionId: 'gugu-assistant', chatId: 'dm-1' };
-    const page = renderToStaticMarkup(<appView.MainPanel />);
-    expect(page).toContain('extensions.turnOnInSettings');
-    expect(page).not.toContain('extensions.assistantPreparing');
+    for (const appId of ['clock', 'gugu-assistant']) {
+      mocks.params = { appId };
+      expect(renderToStaticMarkup(<appView.MainPanel />)).toContain('extensions.turnOnInSettings');
+    }
   });
 
   // #1925 Only an App placing its main page beside its binding gets the conversation's frame; every other page is as before.
@@ -235,7 +213,7 @@ describe('an App opened from the far-left rail', () => {
     mocks.main = { kind: 'today.main', enabled: true, extensionName: 'Today', extensionId: 'today' };
     mocks.manifest = { contributes: { conversationSurface: { binding: 'main', placement: 'side-panel' } } };
     renderToStaticMarkup(<appView.MainPanel />);
-    expect(mocks.frames).toEqual([{ extensionId: 'today', tabKind: 'today.main', windowHandle: false }]);
+    expect(mocks.frames).toEqual([{ extensionId: 'today', tabKind: 'today.main' }]);
     expect(mocks.claims).toEqual([]);
     // Another of its tabs, opened by name, is not the main page: it is drawn alone, as before.
     mocks.frames.length = 0;
@@ -244,47 +222,6 @@ describe('an App opened from the far-left rail', () => {
     renderToStaticMarkup(<appView.MainPanel />);
     expect(mocks.frames).toEqual([]);
     expect(mocks.claims).toEqual([{ tabKind: 'today.notes', tabId: 'dock' }]);
-  });
-
-  // Real window (verify-pass1 11-b, 14-b): the App as the assistant's page had the App page's title over it — 「咕咕助理」, a
-  // gear, open in window — and its frame started under that band. The built-in assistant page had neither. Control (the
-  // parent commit): the name and both buttons drawn, the page padded under the band.
-  it('as the assistant\'s page (the entry goes to it) it has no title of its own and starts at the top, as the built-in page did', () => {
-    mocks.params = { appId: 'gugu-assistant' };
-    mocks.main = { kind: 'gugu-assistant.main', enabled: true, extensionName: '咕咕助理', extensionId: 'gugu-assistant' };
-    mocks.manifest = { contributes: { conversationSurface: { binding: 'main', placement: 'side-panel', header: 'assistant' } } };
-    const before = renderToStaticMarkup(<appView.TitlebarSlot />);
-    expect(before).toContain('>咕咕助理</span>');
-    expect(before).toContain('data-testid="app-page-settings"');
-    expect(before).toContain('data-testid="app-page-open-in-window"');
-    expect(renderToStaticMarkup(<appView.MainPanel />)).toContain(`padding-top:${WINDOW_CONTROL_BAR_HEIGHT_PX}px`);
-
-    mocks.target = { kind: 'app', extensionId: 'gugu-assistant', chatId: 'dm-1' };
-    const title = renderToStaticMarkup(<appView.TitlebarSlot />);
-    expect(title).not.toContain('咕咕助理');
-    expect(title).not.toContain('app-page-settings');
-    expect(title).not.toContain('app-page-open-in-window');
-    const page = renderToStaticMarkup(<appView.MainPanel />);
-    expect(page).not.toContain('padding-top');
-    expect(page).toContain('data-assistant-page=""');
-    // Its page starts at the window's top: the column carries the window's handle, not a band over the App's panel (owner 11-12).
-    expect(mocks.frames.at(-1)).toEqual({ extensionId: 'gugu-assistant', tabKind: 'gugu-assistant.main', windowHandle: true });
-    // A reported error still has its mark on the band, and nothing else of the App's.
-    mocks.said = { title: null, badge: null, error: 'Could not read today.json' };
-    expect(renderToStaticMarkup(<appView.TitlebarSlot />)).toMatch(/^<button[^>]*data-testid="app-page-error"[^>]*title="Could not read today.json"[^>]*><\/button>$/);
-  });
-
-  it('the same App keeps its title bar for another of its tabs, and wherever the entry does not go to it', () => {
-    mocks.manifest = { contributes: { conversationSurface: { binding: 'main', placement: 'side-panel', header: 'assistant' } } };
-    mocks.target = { kind: 'app', extensionId: 'gugu-assistant', chatId: 'dm-1' };
-    mocks.params = { appId: 'gugu-assistant', tab: 'notes' };
-    mocks.tabs = [{ kind: 'gugu-assistant.notes', enabled: true, extensionName: '咕咕助理', extensionId: 'gugu-assistant' }];
-    expect(renderToStaticMarkup(<appView.TitlebarSlot />)).toContain('data-testid="app-page-open-in-window"');
-    expect(renderToStaticMarkup(<appView.MainPanel />)).toContain(`padding-top:${WINDOW_CONTROL_BAR_HEIGHT_PX}px`);
-    // Another App while the entry goes to the assistant App: its own page, as before.
-    mocks.params = { appId: 'clock' };
-    expect(renderToStaticMarkup(<appView.TitlebarSlot />)).toContain('>Clock</span>');
-    expect(renderToStaticMarkup(<appView.MainPanel />)).toContain(`padding-top:${WINDOW_CONTROL_BAR_HEIGHT_PX}px`);
   });
 
   it('keeps the list mounted while an agent detail is open and creates with the same agent', () => {
@@ -304,6 +241,17 @@ describe('an App opened from the far-left rail', () => {
     expect(mocks.navigate).toHaveBeenCalledWith('new-session', { agentId: 'claude', deviceId: undefined });
     mocks.closeAgent?.();
     expect(mocks.setParams).toHaveBeenLastCalledWith({ agentDetail: undefined, agentDetailFrom: undefined });
+  });
+
+  it.each([undefined, 'studio'])('opens settings and Installed on the same selected device (%s)', deviceId => {
+    mocks.params = { agentDetail: { kind: 'agent-app-detail', agentId: 'claude' }, agentDetailFrom: 'apps' };
+    renderToStaticMarkup(<appsView.MainPanel />);
+    mocks.configureDevice!(deviceId);
+    expect(mocks.navigate).toHaveBeenLastCalledWith('apps', {
+      location: { tab: 'agents', installed: { deviceId, focusId: 'claude', layout: undefined } },
+      agentDetail: { kind: 'agent-app-detail', agentId: 'claude', deviceId },
+      agentDetailFrom: 'apps',
+    });
   });
 
   it('an agent detail link keeps its device when the dialog creates a session', () => {

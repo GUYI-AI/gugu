@@ -13,7 +13,7 @@
 //    这里用 multistream + 普通可写流,进程内同步写,行为可预期。
 // ② **落盘前脱敏**:token / key / password / authorization / service_role 一律打码(CLAUDE.md 红线),
 //    既走 pino 的字段级 redact,也对自由文本做正则打码 —— 密钥经常是拼在 URL 或错误消息里的。
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, renameSync, statSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import pino, { multistream, type Logger as PinoLogger } from 'pino'
@@ -382,49 +382,6 @@ export function currentLogFile(): string | null {
   return logFilePath
 }
 
-/** 附带进反馈的日志尾巴上限。owner 2026-09-03 拍板:2000 行封顶。 */
-export const FEEDBACK_LOG_TAIL_MAX_LINES = 2000
-/** 行数之外再压一道字节闸:一行是没有长度上限的(整个 stack、整个 payload 都可能在一行里)。 */
-export const FEEDBACK_LOG_TAIL_MAX_BYTES = 512 * 1024
-
-export interface LogTail {
-  text: string
-  lines: number
-  bytes: number
-  /** 到顶被裁过 —— 让界面能如实说「最近 N 行」而不是「全部日志」。 */
-  truncated: boolean
-}
-
-/**
- * 取日志尾巴,供用户在反馈里**自愿**附带(#4899)。
- *
- * ⚠ 这里**再脱敏一遍**,不是多此一举:落盘时的脱敏用的是**写那一刻**的规则表。#4899 之前
- * 的规则漏 GitHub PAT / 私钥块 / 连接串内联密码,所以用户机器上**已经躺着的**旧日志行里
- * 就带着这些明文。只靠写入侧脱敏 = 只保护新行,而反馈上传的恰恰是历史。
- *
- * ❌ 不做兜底静默:文件不在或读不了就 throw,由调用方当场告诉用户「这次带不上日志」——
- * 悄悄附一个空的比不附更坏(用户以为给了线索,排查方以为用户没日志)。
- */
-export function readLogTailForFeedback(): LogTail {
-  const file = logFilePath
-  if (!file) throw new Error('log file is not initialised')
-  // 单文件本来就按 maxBytes 轮转(默认 5MB),整读再切比反向扫简单,且不会读到半行。
-  const all = readFileSync(file, 'utf8').split('\n').filter((l) => l.length > 0)
-  let kept = all.slice(-FEEDBACK_LOG_TAIL_MAX_LINES).map(redactText)
-  let text = kept.join('\n')
-  // 字节闸:从**头部**丢(尾巴才是刚发生的事),丢到进闸为止。
-  while (kept.length > 0 && Buffer.byteLength(text, 'utf8') > FEEDBACK_LOG_TAIL_MAX_BYTES) {
-    kept = kept.slice(Math.max(1, Math.ceil(kept.length * 0.1)))
-    text = kept.join('\n')
-  }
-  return {
-    text,
-    lines: kept.length,
-    bytes: Buffer.byteLength(text, 'utf8'),
-    truncated: kept.length < all.length,
-  }
-}
-
 /**
  * 建根 logger(幂等)。级别:`GUGU_LOG_LEVEL` > dev 用 debug > 默认 info。
  * 落盘失败(只读盘、权限)不该让 app 起不来 —— 退化成只打 stdout,并把原因打出来。
@@ -579,15 +536,4 @@ export function writeRendererLog(payload: unknown, source: { rendererPid?: numbe
       /* 日志系统自己都不行了就算了,❌ 别把 IPC handler 拖挂 */
     }
   }
-}
-
-/** 单测用:丢掉当前根 logger(下次 initLogging 重建)。 */
-export function resetLoggingForTests(): void {
-  logBaseDir = null
-  logMaxBytes = undefined
-  sink?.closeFile()
-  root = null
-  sink = null
-  logFilePath = null
-  loggerByScope.clear()
 }

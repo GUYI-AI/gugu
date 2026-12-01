@@ -25,7 +25,7 @@ export type { ModalSize, ModalPosition, ModalRegistryEntry } from '@/components/
 
 export const modalRegistry = {
   agentHomeReimportModal: createModal(ReimportDialog, { size: 'lg' }),
-  commandPaletteModal: createModal(CommandPaletteModal, { size: 'md' }),
+  commandPaletteModal: createModal(CommandPaletteModal, { size: 'lg' }),
   globalSearchModal: createModal(GlobalSearchModal, { size: 'lg' }),
   localFolderProjectModal: createModal(LocalFolderProjectModal, { size: 'sm' }),
   createProjectNameModal: createModal(CreateProjectNameModal, { size: 'sm' }),

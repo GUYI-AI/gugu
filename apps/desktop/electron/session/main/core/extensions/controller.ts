@@ -157,7 +157,7 @@ export const extensionsController = createRPCController({
           log.warn(`Extension ${entry.manifest.id}: variants unreadable`, error);
         }
         if (entry.manifest.icon) {
-          const rendered = renderExtensionIcon(entry.rootDir, entry.manifest.icon, APP_ICON_PIXELS);
+          const rendered = await renderExtensionIcon(entry.rootDir, entry.manifest.icon, APP_ICON_PIXELS);
           if ('dataUrl' in rendered) appIcons[entry.manifest.id] = rendered.dataUrl;
           else log.warn(`Extension ${entry.manifest.id}: ${rendered.reason}`);
         }
@@ -165,7 +165,7 @@ export const extensionsController = createRPCController({
           // A tab without an icon of its own is drawn with its App's (owner 10-17: 日历、雷达 in the 「+」 menu).
           const icon = tab.icon ?? entry.manifest.icon;
           if (!icon) continue;
-          const rendered = renderExtensionIcon(entry.rootDir, icon);
+          const rendered = await renderExtensionIcon(entry.rootDir, icon);
           if ('dataUrl' in rendered) {
             icons[extensionTabKind(entry.manifest.id, tab.name)] = rendered.dataUrl;
           } else {
@@ -176,7 +176,7 @@ export const extensionsController = createRPCController({
         // showing such a file draws it, as the folder list does (app-files.ts `claimant`).
         for (const tab of entry.manifest.contributes.tabs) {
           for (const [claim, path] of Object.entries(tab.fileIcons ?? {})) {
-            const rendered = renderExtensionIcon(entry.rootDir, path);
+            const rendered = await renderExtensionIcon(entry.rootDir, path);
             if ('dataUrl' in rendered) icons[fileIconKey(extensionTabKind(entry.manifest.id, tab.name), claim)] = rendered.dataUrl;
             else log.warn(`Extension ${entry.manifest.id} fileIcons ${claim}: ${rendered.reason}`);
           }
@@ -294,6 +294,8 @@ export const extensionsController = createRPCController({
     byHost?: boolean;
     /** The chat file it was opened for (L3). */
     itemId?: string;
+    /** The version of it shown, read-only (a message's attachment, a `?v=` link). */
+    snapshot?: number;
   } & Partial<import('@shared/extensions/app-runtime-protocol').AppWhere>) => {
     try {
       // A page the host draws is the person's to work (owner 10-14); only main's own `app_check` binds one for an agent.
@@ -322,12 +324,12 @@ export const extensionsController = createRPCController({
    * pill): when one App opens it, that App gets the place as the `link` event a gugu link brings — opened and placed here,
    * as `openExtensionLinkWith` opens and places (148 17:21). Several to choose from: the person picks, and no App is told.
    */
-  groupFileOpener: async (args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[] }) => {
+  groupFileOpener: async (args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[]; version?: number }) => {
     try {
       const [files, { viewedAmongOf }] = await Promise.all([import('@main/core/extensions/app-files'), import('@shared/extensions/app-files-core')]);
       // API 57: the images an App page showed with it, read while the file is (`viewedAmong`, the phone's too).
       const among = viewedAmongOf(files.viewedAmong, args);
-      const target = await files.groupFile(args?.chatId === undefined ? undefined : String(args.chatId), String(args?.itemId ?? ''));
+      const target = await files.groupFile(args?.chatId === undefined ? undefined : String(args.chatId), String(args?.itemId ?? ''), typeof args?.version === 'number' ? args.version : undefined);
       const choice = files.openerChoice(target.typedName);
       const place = placeFor(choice, args?.at);
       if (place) deliverToChatFilePage(place.candidate.extensionId, placeLink(place.candidate, place.at, target.itemId), target.chatId, target.itemId);
@@ -456,6 +458,7 @@ export const extensionsController = createRPCController({
     filePath?: string;
     byHost?: boolean;
     itemId?: string;
+    snapshot?: number;
   } & Partial<import('@shared/extensions/app-runtime-protocol').AppWhere>) => {
     try {
       await retargetExtensionSurface(args);
@@ -972,17 +975,6 @@ export const extensionsController = createRPCController({
    * the account's own assistant chat by the host (assistant-app-entry.ts). Answers whether that App is the trusted one; a
    * binding written is told as a choice in the App's permissions is.
    */
-  /**
-   * Entry switch (G6): the tab the person last had open on the built-in assistant page, handed to the trusted assistant App
-   * once (assistant-app-entry.ts `handOverAssistantPage`). True: held for its page.
-   */
-  handOverAssistantPage: async (args: { ownerId: string; tab: string }) => {
-    try {
-      const { handOverAssistantPage } = await import('./assistant-app-entry');
-      return { success: true as const, data: { held: await handOverAssistantPage(args) } };
-    } catch (error) { return { success: false as const, error: error instanceof Error ? error.message : String(error) }; }
-  },
-
   syncAssistantAppEntry: async (args: { ownerId: string; chatId: string | null }) => {
     try {
       const { syncAssistantAppEntry } = await import('./assistant-app-entry');

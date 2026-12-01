@@ -75,7 +75,7 @@ export function InnerHeadRowLayout({
   onOpen: (beside: boolean) => void;
   /** 行尾的钮有几枚,名字给它们让出的宽度按它算。 */
   trailingButtons: number;
-  createAction?: { label: string; onClick: () => void };
+  createAction?: { label: string; onClick: () => void; active?: boolean };
   children: ReactNode;
 }) {
   const reserve = 8 + HEAD_BUTTON_PX * trailingButtons + HEAD_BUTTON_GAP_PX * Math.max(0, trailingButtons - 1);
@@ -100,7 +100,7 @@ export function InnerHeadRowLayout({
             {tag ? <Chip>{tag}</Chip> : null}
           </span>
         </SidebarMenuButton>
-        {createAction ? <Button variant="ghost" size="sm" className="gg-inner-head-create window-no-drag-region" data-inner-head-create="" onClick={createAction.onClick}><SquarePen size={14} /><span>{createAction.label}</span></Button> : null}
+        {createAction ? <Button variant="ghost" size="sm" className="gg-inner-head-create window-no-drag-region" data-inner-head-create="" aria-pressed={createAction.active} onClick={createAction.onClick}><SquarePen size={14} /><span>{createAction.label}</span></Button> : null}
         <span className="absolute inset-y-0 right-2 flex items-center gap-1" data-inner-head-actions="">
           {children}
         </span>
@@ -109,16 +109,16 @@ export function InnerHeadRowLayout({
   );
 }
 
-/** 头一行最右那枚，收起这一列（#2548 ⑤）。 */
-export function InnerSidebarFoldButton() {
+/** 头一行最右那枚，收起这一列（#2548 ⑤）；收起后那一块正文左上角同一枚，展开它(home-column)。 */
+export function InnerSidebarFoldButton({ open = true, onClick = () => setInnerSidebarFolded(true) }: { open?: boolean; onClick?: () => void }) {
   const { translate } = useSessionMessages();
-  const label = translate('sidebar.collapseInner');
+  const label = translate(open ? 'sidebar.collapseInner' : 'sidebar.expandInner');
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          <TabStripButton size="icon-sm" variant="ghost" className="window-no-drag-region" aria-label={label} data-inner-head-fold="" onClick={() => setInnerSidebarFolded(true)}>
-            <PanelToggleIcon open />
+          <TabStripButton size="icon-sm" variant="ghost" className="window-no-drag-region" aria-label={label} data-inner-head-fold={open ? '' : undefined} onClick={onClick}>
+            <PanelToggleIcon open={open} />
           </TabStripButton>
         }
       />

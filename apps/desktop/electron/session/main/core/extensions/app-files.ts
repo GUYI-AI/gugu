@@ -13,6 +13,7 @@ import {
   AppFileError,
   contentTypeOf,
   createAppFiles,
+  dbFailure,
   recordedProjectFolder,
   requireHandedOr,
   sourceMessageIdsOf,
@@ -50,7 +51,7 @@ import {
   FORWARD_MAX_BYTES,
 } from '@shared/extensions/app-runtime-protocol';
 import { extensionsService } from '@main/core/extensions/extensions-root';
-import { currentAccountAccessToken, resolveAccountFile, publishAccountFile } from '@main/core/extensions/account-token';
+import { currentAccountAccessToken, resolveAccountFile, publishAccountFile, knownAccountFile, forgetAccountFile } from '@main/core/extensions/account-token';
 import { fileServiceUrl, fileSync, localFileService } from '@main/core/extensions/file-sync';
 import { createLocalAppFiles, workingCopyEntry, type LocalSurface } from '@main/core/extensions/local-files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
@@ -91,7 +92,7 @@ function enabledApps() {
 const icons = new Map<string, string | null>();
 
 /** Who opens a chat file of this kind here — the same choice a click makes (摩擦单 F39). */
-function claimant(typedName: string) {
+async function claimant(typedName: string) {
   const apps = enabledApps();
   const defaults = extensionsService().openWithDefaults();
   const candidate = claimantOf(typedName, apps.map((app) => app.manifest), 'chat', (key) => defaults[key] ?? null);
@@ -102,7 +103,7 @@ function claimant(typedName: string) {
   const fileIcon = tab?.fileIcons?.[candidate.suffix];
   const key = `${fileIconKey(candidate.tabKind, candidate.suffix)}@${app?.manifest.version ?? ''}`;
   if (!icons.has(key)) {
-    const rendered = app && fileIcon ? renderExtensionIcon(app.rootDir, fileIcon) : null;
+    const rendered = app && fileIcon ? await renderExtensionIcon(app.rootDir, fileIcon) : null;
     if (rendered && !('dataUrl' in rendered)) log.warn(`Extension ${candidate.extensionId} fileIcons ${candidate.suffix}: ${rendered.reason}`);
     icons.set(key, rendered && 'dataUrl' in rendered ? rendered.dataUrl : null);
   }
@@ -158,8 +159,8 @@ async function signedIn(): Promise<{ token: string; userId: string } | null> {
 async function accounts(token: string, ids: readonly string[]) {
   const client = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
   return fetchInChunks([...new Set(ids)], async (chunk) => {
-    const { data, error } = await client.from('users').select('id, display_name, avatar, type, owner_user_id').in('id', chunk);
-    if (error) throw new AppFileError('failed', error.message);
+    const { data, error, status } = await client.from('users').select('id, display_name, avatar, type, owner_user_id').in('id', chunk);
+    if (error) throw dbFailure({ error, status });
     return (data as { id: string; display_name: string | null; avatar: string | null; type: string | null; owner_user_id: string | null }[] | null) ?? [];
   });
 }
@@ -167,6 +168,8 @@ async function accounts(token: string, ids: readonly string[]) {
 const files = createAppFiles({
   resolveFile: resolveAccountFile,
   publishFile: publishAccountFile,
+  knownFile: knownAccountFile,
+  forgetFile: forgetAccountFile,
   async account() {
     const me = await signedIn();
     if (!me) throw new AppFileError('failed', 'Not signed in');
@@ -813,12 +816,12 @@ export async function openAppFileIn(page: DesktopFilePage, args: { ref?: unknown
 }
 
 /** A file's next content (G1): a chat's stored file becomes its next version; a working copy's file is written over. */
-export async function replaceAppFile(page: DesktopFilePage, args: { ref?: unknown; file?: unknown; expectedVersion?: unknown }): Promise<AppFileEntry> {
+export async function replaceAppFile(page: DesktopFilePage, args: { ref?: unknown; file?: unknown; expectedUpdatedAt?: unknown; expectedVersion?: unknown }): Promise<AppFileEntry> {
   const ref = fileRefOf(args.ref);
   const file = args.file as AppFileUpload;
-  const expectedVersion = (args.expectedVersion ?? null) as number | null;
-  if (isChat(ref)) return files.replace(chatSurface(page), { ref, file, expectedVersion });
-  if (expectedVersion !== null) throw new AppFileError('invalid', "A working copy's file has no versions here: replace it without expectedVersion");
+  const expectedVersion = (args.expectedVersion ?? null) as number | null, expectedUpdatedAt = (args.expectedUpdatedAt ?? null) as string | null;
+  if (isChat(ref)) return files.replace(chatSurface(page), { ref, file, expectedUpdatedAt, expectedVersion });
+  if (expectedVersion !== null || expectedUpdatedAt !== null) throw new AppFileError('invalid', "A working copy's file has no versions here: replace it without expectedUpdatedAt");
   return local.replace(await localFolder(page, ref), { ref: ref as WorkspaceFileRef, file });
 }
 
@@ -845,6 +848,11 @@ export async function readAppFileVersion(page: DesktopFilePage, args: { ref?: un
   const ref = fileRefOf(args.ref);
   if (!isChat(ref)) throw new AppFileError('invalid', "A working copy's file keeps no versions here: its history is the working copy's own");
   return files.readVersion(chatSurface(page), { ref, n: Number(args.n) });
+}
+
+/** A chat file as it is now, as the Files App's own download reads it: a live text file's text, a stored file's bytes. */
+export async function appFileNow(page: DesktopFilePage, args: { ref: ChatFileRef }) {
+  return files.downloadSource(chatSurface(page), args);
 }
 
 /** Internal upload metadata; the page-lease layer first requires the exact live call's handed-file proof. */

@@ -109,6 +109,16 @@ export function createTeamApi(transport: TeamTransport): TeamApi {
     async invite(email, idempotency_key) {
       return readInvitation(await call({ endpoint: 'team-accounts', action: 'invite', method: 'POST', body: { email, role: 'member', idempotency_key } }, captureInvitationFailure))
     },
+    async resendInvitation(member_id, expected_revision, idempotency_key) {
+      return readInvitation(await call({ endpoint: 'team-accounts', action: 'resend_invitation', method: 'POST',
+        body: { member_id, expected_revision, idempotency_key } }, captureInvitationFailure))
+    },
+    async revokeInvitation(member_id, expected_revision, idempotency_key) {
+      const row = read.object(await accounts('revoke_invitation', { member_id, expected_revision, idempotency_key }), 'revoke invitation')
+      const changed = read.object(row.membership, 'membership')
+      if (changed.state !== 'revoked') throw new TeamApiError('invalid_response')
+      return { membership: { state: 'revoked', revision: read.revision(changed.revision, 'revision') } }
+    },
     async invitationInfo(invitation_token) {
       const row = read.object(await accounts('invitation_info', { invitation_token }), 'invitation_info')
       if (row.state !== 'invited' || (row.region !== 'cn' && row.region !== 'hk')) throw new TeamApiError('invalid_response')
@@ -150,6 +160,7 @@ export function createTeamApi(transport: TeamTransport): TeamApi {
     async myUsage(input, signal) { return read.myUsage(await billing('my_usage', input, 'GET', signal)) },
     async summary(signal) { return read.summary(await billing('summary', undefined, 'GET', signal)) },
     async directorySummary(input, signal) { return read.directorySummary(await billing('directory', input, 'GET', signal)) },
+    async topupOrders(input, signal) { return read.topupOrders(await billing('orders', input, 'GET', signal)) },
     async setCaps(members, idempotency_key) {
       if (!members.length || new Set(members.map(member => member.member_id)).size !== members.length) throw new TeamApiError('invalid_request')
       const row = read.object(await billing('set_caps', { members, idempotency_key }, 'POST'), 'set_caps')

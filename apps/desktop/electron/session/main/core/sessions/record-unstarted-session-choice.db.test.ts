@@ -50,7 +50,7 @@ describe('recordUnstartedSessionChoice', () => {
 
   it('switches a terminal task from a member model to a free one without touching the first prompt', async () => {
     await recordUnstartedSessionChoice({
-      sessionId: 'pty-1', runtime: 'pty', reason: 'model-switch',
+      sessionId: 'pty-1', reason: 'model-switch',
       model: 'glm-5.3-flash', modelSource: 'platform', effort: null,
     });
 
@@ -63,7 +63,7 @@ describe('recordUnstartedSessionChoice', () => {
 
   it('switches a chat task to the user\'s own model and tells the renderer which one', async () => {
     await recordUnstartedSessionChoice({
-      sessionId: 'acp-1', runtime: 'acp', reason: 'model-switch', model: 'gpt-other', modelSource: 'own',
+      sessionId: 'acp-1', reason: 'model-switch', model: 'gpt-other', modelSource: 'own',
     });
 
     await expect(sessionPlatformModel('acp-1')).resolves.toBeNull();
@@ -73,15 +73,24 @@ describe('recordUnstartedSessionChoice', () => {
     });
   });
 
-  it('refuses what the leg cannot take, and a call that records nothing', async () => {
+  it('switches a chat task to a model with the level the menu chose for it', async () => {
+    await recordUnstartedSessionChoice({
+      sessionId: 'acp-1', reason: 'model-switch', model: 'gpt-6-luna', modelSource: 'platform', effort: 'medium',
+    });
+
+    await expect(sessionPlatformModel('acp-1')).resolves.toEqual({ modelId: 'gpt-6-luna' });
+    expect(config('acp-1')).toEqual({ version: '1', type: 'acp', effort: 'medium', permissionMode: 'full-access' });
+    expect(mocks.emit).toHaveBeenCalledWith(sessionChangedChannel, {
+      sessionId: 'acp-1', projectId: 'project-1', changes: { model: null, effort: 'medium' },
+    });
+  });
+
+  it('refuses a call without a billing path, and a call that records nothing', async () => {
     await expect(recordUnstartedSessionChoice({
-      sessionId: 'acp-1', runtime: 'acp', reason: 'model-switch', effort: 'low',
-    })).rejects.toThrow(/effort/);
-    await expect(recordUnstartedSessionChoice({
-      sessionId: 'pty-1', runtime: 'pty', reason: 'model-switch', model: 'glm-5.3-flash',
+      sessionId: 'pty-1', reason: 'model-switch', model: 'glm-5.3-flash',
     })).rejects.toThrow(/modelSource/);
     await expect(recordUnstartedSessionChoice({
-      sessionId: 'pty-1', runtime: 'pty', reason: 'manual',
+      sessionId: 'pty-1', reason: 'manual',
     })).rejects.toThrow(/nothing to record/);
     expect(config('pty-1').effort).toBe('high');
     await expect(sessionPlatformModel('pty-1')).resolves.toEqual({ modelId: 'glm-5.3' });

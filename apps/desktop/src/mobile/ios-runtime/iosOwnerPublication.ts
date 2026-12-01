@@ -13,11 +13,14 @@ export type IOSOwnerPublicationState =
   | { status: 'failed'; binding: null; error: { code: string; message: string } }
 
 type SessionProjection = { ownerId: string; accessToken: string; expiresAt: number }
+// An expired token still names its owner: the coordinator is refreshing it. Retiring the native owner for it would ask the
+// server to verify that same expired token, which always fails and blocks the refreshed session's Keychain write.
+const fresh = (desired: SessionProjection | null, now: number): desired is SessionProjection => !!desired && desired.expiresAt > now
 const OWNER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-function project(source: IOSOwnerSessionSource, now: number): SessionProjection | null {
+function project(source: IOSOwnerSessionSource): SessionProjection | null {
   const { status, session } = source.getSnapshot()
   if ((status !== 'authenticated' && status !== 'degraded') || !session?.user.id || !OWNER_ID.test(session.user.id) || !session.access_token
-    || !Number.isFinite(session.expires_at) || session.expires_at! * 1_000 <= now) return null
+    || !Number.isFinite(session.expires_at)) return null
   return { ownerId: session.user.id, accessToken: session.access_token, expiresAt: session.expires_at! * 1_000 }
 }
 function same(a: SessionProjection | null | undefined, b: SessionProjection | null): boolean {
@@ -94,21 +97,21 @@ export class IOSOwnerPublication {
     const coordinatorChanged = coordinator.status !== this.coordinatorStatus || coordinator.error !== this.coordinatorError
     this.coordinatorStatus = coordinator.status
     this.coordinatorError = coordinator.error
-    const desired = project(this.source, this.now())
+    const desired = project(this.source)
     if (same(this.desired, desired) && !coordinatorChanged && (!force || this.state.status === 'publishing' || this.state.status === 'retiring')) return this.flight
     this.desired = desired
     const generation = ++this.generation
     this.clearExpiry()
-    if (desired) this.expiry = setTimeout(() => { void this.synchronize(true) }, Math.min(2_147_483_647, Math.max(0, desired.expiresAt - this.now())))
+    if (fresh(desired, this.now())) this.expiry = setTimeout(() => { void this.synchronize(true) }, Math.min(2_147_483_647, Math.max(0, desired.expiresAt - this.now())))
     // Withdraw the old identity before awaiting any native operation or auth barrier.
-    this.setState({ status: this.client.available() ? desired ? 'publishing' : 'waiting' : 'unavailable', binding: null, error: null })
+    this.setState({ status: this.client.available() ? fresh(desired, this.now()) ? 'publishing' : 'waiting' : 'unavailable', binding: null, error: null })
     const flight = this.run(desired, generation)
     this.flight = flight
     return flight
   }
 
   private current(desired: SessionProjection | null, generation: number): boolean {
-    return this.active && generation === this.generation && same(desired, project(this.source, this.now()))
+    return this.active && generation === this.generation && same(desired, project(this.source))
   }
 
   private async run(desired: SessionProjection | null, generation: number): Promise<void> {
@@ -132,7 +135,7 @@ export class IOSOwnerPublication {
       }
       if (!this.current(desired, generation)) return
       if (!this.client.available()) { this.setState({ status: 'unavailable', binding: null, error: null }); return }
-      if (!desired) { this.setState({ status: 'waiting', binding: null, error: null }); return }
+      if (!fresh(desired, this.now())) { this.setState({ status: 'waiting', binding: null, error: null }); return }
       await this.source.captureAuthHandoff()
       if (!this.current(desired, generation)) return
       this.setState({ status: 'publishing', binding: null, error: null })

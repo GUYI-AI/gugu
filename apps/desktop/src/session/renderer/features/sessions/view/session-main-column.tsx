@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { SessionMachineStatus } from './session-machine-status';
 import { useScreenBlock } from '@renderer/app/screen-block-context';
 import { auxLeadingReserve, PutBackButton } from '@renderer/app/aux-window-host';
-import { BlockGrip } from '@renderer/app/block-grip';
+import { BlockEdgeActions, BlockFrame } from '@renderer/app/block-grip';
 import { screenLayout, type WindowableContent } from '@renderer/app/screen-layout';
 import {
   closeScreenBlock,
@@ -20,7 +20,7 @@ import { edgeFirst, PANE_EDGES, PaneEdgeDropZones } from '@renderer/features/tab
 import { useTabDrag } from '@renderer/features/tabs/use-tab-drag';
 import { PaneTreeView } from '@renderer/features/tabs/pane-tree-view';
 import { TabDragOverlay } from '@renderer/features/tabs/tab-bar/tab-drag-preview';
-import { shellRestoreLaneTaken } from '@renderer/features/sidebar/inner-sidebar-fold';
+import { homeColumnAway } from '@renderer/features/sidebar/home-column';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sessionViewOfRuntime } from '@shared/core/sessions/sessions';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
@@ -30,7 +30,6 @@ import { PaneEmptyState } from '../pane-empty-state';
 import { keepBlockFilled } from './keep-block-filled';
 import { ChatWorkspaceNewTab } from '@renderer/features/tabs/chat-workspace-new-tab';
 import { SplitPaneHotkey, TabBarAddMenu } from '../tab-bar-actions';
-import { TabBarActionRow } from '../titlebar-actions';
 import { useSessionViewContext, useWorkspaceViewModel } from '../session-view-context';
 import { SessionActionsProvider, SessionReadyGate } from './session-actions';
 import { activeChatSessionId, CHAT_TAB_KINDS } from './session-pane-policy';
@@ -131,7 +130,10 @@ export const SessionMainColumn = observer(function SessionMainColumn() {
     ),
   ];
 
+  const { translate } = useSessionMessages();
+  const title = sessionRegistry.get(pageSessionId)?.sessions.get(pageSessionId)?.data.title ?? '';
   return (
+    <BlockFrame blockId={windowId ? null : blockId} content={{ kind: 'session', projectId, sessionId: pageSessionId, title }} label={translate('screen.grip')}>
     <SessionActionsProvider>
       {shownChats.map((sessionId) => (
         <SessionReadyGate key={sessionId} sessionId={sessionId} />
@@ -147,14 +149,14 @@ export const SessionMainColumn = observer(function SessionMainColumn() {
           <PaneTreeView layout={paneLayout} chatChrome={{
             actions: <SessionBlockActions />,
             addTab: <ChatWorkspaceNewTab layout={paneLayout} />,
-            leading: <SessionGrip />,
-            reserveShellRestoreLane: place.topLeft && !windowId && shellRestoreLaneTaken(),
+            reserveShellRestoreLane: homeColumnAway(place.blockId),
             leadingReservePx: windowId ? auxLeadingReserve() : undefined,
           }} renderPane={(paneId, first, last, part) => <PaneCell paneId={paneId} part={part} atLeftEdge={first} atBlockEdge={last} draggingTabId={drag.dragging} />} />
         </div>
         <TabDragOverlay />
       </DndContext>
     </SessionActionsProvider>
+    </BlockFrame>
   );
 });
 
@@ -185,10 +187,10 @@ const PaneCell = observer(function PaneCell({
   const splitEdges = draggingTabId === null ? [] : PANE_EDGES.filter((edge) => paneLayout.allowsTabEdgeDrop(paneId, draggingTabId, edge));
   const focused = sessionView.focusedRegion === 'main' && paneLayout.activePaneId === paneId;
   const strip = {
-    tabLeadingSlot: atLeftEdge ? <SessionGrip /> : undefined,
+    tabFrameStart: atLeftEdge,
     tabTrailingSlot: <TabBarAddMenu />,
     actionsSlot: atBlockEdge ? <SessionBlockActions /> : undefined,
-    reserveShellRestoreLane: atLeftEdge && block.topLeft && !block.windowId && shellRestoreLaneTaken(),
+    reserveShellRestoreLane: atLeftEdge && homeColumnAway(block.blockId),
     leadingReservePx: atLeftEdge && block.windowId ? auxLeadingReserve() : undefined,
   };
   if (part === 'bar') return <PaneProvider group={group} isFocusedPane={focused} passive><PaneContent part="bar" {...strip} /></PaneProvider>;
@@ -221,7 +223,7 @@ const SessionBlockActions = observer(function SessionBlockActions() {
   const session = sessionId ? sessionRegistry.get(pageSessionId)?.sessions.get(sessionId) : undefined;
   const startupFailure = useSessionStartupFailure(sessionId ?? null);
   return (
-    <TabBarActionRow>
+    <BlockEdgeActions>
       <SessionMachineStatus />
       <DesktopLiveWindowHeader projectId={projectId} sessionId={sessionId} paneLayout={paneLayout} iconless />
       {/* spec session-terminal-model-switch:终端会话看不到输入框,换模型的入口在这里;通用模式的输入框里已经有一颗。
@@ -238,15 +240,6 @@ const SessionBlockActions = observer(function SessionBlockActions() {
       ) : null}
       {/* 单独成窗时这里是「放回咕咕」。 */}
       {windowId ? <PutBackButton windowId={windowId} /> : null}
-    </TabBarActionRow>
+    </BlockEdgeActions>
   );
-});
-
-/** 这一块左上的 ⋮⋮(屏上不止一块时才有,BlockGrip):按住 = 整个会话连同它分好的格子一起挪,拖出窗外 = 单独成窗。 */
-const SessionGrip = observer(function SessionGrip() {
-  const { translate } = useSessionMessages();
-  const { projectId, sessionId } = useSessionViewContext();
-  const { blockId } = useScreenBlock();
-  const title = sessionRegistry.get(sessionId)?.sessions.get(sessionId)?.data.title ?? '';
-  return <BlockGrip blockId={blockId} content={{ kind: 'session', projectId, sessionId, title }} label={translate('screen.grip')} />;
 });

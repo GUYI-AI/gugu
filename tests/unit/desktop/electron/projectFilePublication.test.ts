@@ -4,9 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createProjectFilePublisher, writeTaskCopy } from '../../../../apps/desktop/electron/projectFilePublication'
-import { DEFAULT_FILE_STORAGE } from '@gugu/core/shared/fileStorage'
-import { readProjectFile, rememberProjectGroupId } from '../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups'
-import type { FileStorage } from '@gugu/core/shared/fileStorage'
+import { forgetProjectGroupId, readProjectFile, rememberProjectGroupId } from '../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups'
 const logged = vi.hoisted(() => ({ warn: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/lib/logger', () => ({ createLogger: () => ({ info: vi.fn(), warn: logged.warn, error: vi.fn(), debug: vi.fn() }) }))
 const copyFault = vi.hoisted(() => ({ mode: '' }))
@@ -32,7 +30,7 @@ beforeEach(async () => {
   await rememberProjectGroupId('project', 'group', 'owner', env)
 })
 
-describe('external selections become durable project-owned copies through the same publisher', () => {
+describe('external selections become durable copies in the device store through the same publisher', () => {
   it('allocates a fresh pasted working copy without replacing another agent’s edits', async () => {
     const first = await writeTaskCopy(join(home, 'working'), 'brief.txt', data, 'text/plain')
     await writeFile(first.path, 'agent edit')
@@ -45,77 +43,78 @@ describe('external selections become durable project-owned copies through the sa
   const selected = () => ({ name: file.name, path: join(home, 'selected.bin'), size: data.length, contentType: file.contentType })
   it('copies into a fenced directory named by its sha256, never overwrites a same-name original, and survives original deletion', async () => {
     const f = fixture(); await writeFile(selected().path, data)
-    await f.publish('group', selected(), null, 'owner')
+    await f.publishTask('group', selected(), null, 'owner')
     const [path] = publishedPaths(f)
     expect(path).toBe(`.gugu/attachments/${createHash('sha256').update(data).digest('hex')}/file.bin`)
-    expect(await readFile(join(root, path))).toEqual(Buffer.from(data))
+    expect(await readFile(join(store, path))).toEqual(Buffer.from(data))
     await rm(selected().path)
-    expect(await readFile(join(root, path))).toEqual(Buffer.from(data))
+    expect(await readFile(join(store, path))).toEqual(Buffer.from(data))
     expect(await readFile(join(root, file.name))).toEqual(Buffer.from(data))
+    expect(await readdir(root)).toEqual([file.name])
     expect(f.store).not.toHaveBeenCalled()
   })
   it('reuses a verified indexed copy for repeated identical content even when the incoming name changes', async () => {
     const f = fixture(); await writeFile(selected().path, data)
-    await f.publish('group', selected(), null, 'owner')
-    await f.publish('group', { ...selected(), name: 'renamed.bin' }, null, 'owner')
+    await f.publishTask('group', selected(), null, 'owner')
+    await f.publishTask('group', { ...selected(), name: 'renamed.bin' }, null, 'owner')
     expect(publishedPaths(f)[1]).toBe(publishedPaths(f)[0])
-    expect(await readdir(join(root, '.gugu/attachments'))).toHaveLength(1)
+    expect(await readdir(join(store, '.gugu/attachments'))).toHaveLength(1)
     expect(f.rpc.mock.calls.filter(([name]) => name === 'file_device_publish')[1][1].p_filename).toBe('renamed.bin')
   })
   it('imports a pasted file that has no disk path from its bytes, leaving no temp copy behind', async () => {
     const f = fixture(), pasted = { name: 'image.png', path: '', size: data.length, contentType: 'image/png', data: data.buffer }
-    await expect(f.publish('group', pasted, null, 'owner')).resolves.toEqual(row)
+    await expect(f.publishTask('group', pasted, null, 'owner')).resolves.toMatchObject({ ...row, path: expect.stringContaining('gugu-pasted-') })
     const [path] = publishedPaths(f)
     expect(path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{64}\/image\.png$/)
-    expect(await readFile(join(root, path))).toEqual(Buffer.from(data))
+    expect(await readFile(join(store, path))).toEqual(Buffer.from(data))
     expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_filename: 'image.png', p_type: 'image/png', p_sha: createHash('sha256').update(data).digest('hex') })
     expect((await readdir(tmpdir())).filter(name => name.startsWith('gugu-pasted-'))).toHaveLength(0)
   })
-  it('still imports a pasted file when the bound root contains the temp directory', async () => {
-    const f = fixture(), previous = process.env.TMPDIR, inside = join(root, 'tmp')
+  it('still imports a pasted file when the store contains the temp directory', async () => {
+    const f = fixture(), previous = process.env.TMPDIR, inside = join(store, 'tmp')
     await mkdir(inside); process.env.TMPDIR = inside
-    try { await f.publish('group', { name: 'image.png', path: '', size: data.length, contentType: 'image/png', data: data.buffer }, null, 'owner') }
+    try { await f.publishTask('group', { name: 'image.png', path: '', size: data.length, contentType: 'image/png', data: data.buffer }, null, 'owner') }
     finally { if (previous === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = previous }
     const [path] = publishedPaths(f)
     expect(path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{64}\/image\.png$/)
-    expect(await readFile(join(root, path))).toEqual(Buffer.from(data))
+    expect(await readFile(join(store, path))).toEqual(Buffer.from(data))
     expect(await readdir(inside)).toEqual([])
   })
   it('refuses pasted bytes that disagree with the declared size or arrive with a path', async () => {
     const f = fixture(), pasted = { name: 'image.png', path: '', size: data.length, contentType: 'image/png', data: data.buffer }
-    await expect(f.publish('group', { ...pasted, size: data.length + 1 }, null, 'owner')).rejects.toThrow('Pasted file')
-    await expect(f.publish('group', { ...pasted, path: join(home, 'selected.bin') }, null, 'owner')).rejects.toThrow('Pasted file')
+    await expect(f.publishTask('group', { ...pasted, size: data.length + 1 }, null, 'owner')).rejects.toThrow('Pasted file')
+    await expect(f.publishTask('group', { ...pasted, path: join(home, 'selected.bin') }, null, 'owner')).rejects.toThrow('Pasted file')
     expect(publishedPaths(f)).toEqual([])
   })
   it.each(['missing', 'corrupt'])('imports again when its kept copy is %s, without reusing invalid bytes', async state => {
     const f = fixture(); await writeFile(selected().path, data)
-    await f.publish('group', selected(), null, 'owner')
-    const old = join(root, publishedPaths(f)[0])
+    await f.publishTask('group', selected(), null, 'owner')
+    const old = join(store, publishedPaths(f)[0])
     if (state === 'missing') await rm(old); else await writeFile(old, new Uint8Array([9, 9, 9]))
-    await f.publish('group', selected(), null, 'owner')
+    await f.publishTask('group', selected(), null, 'owner')
     expect(publishedPaths(f)[1]).toBe(publishedPaths(f)[0])
-    expect(await readFile(join(root, publishedPaths(f)[1]))).toEqual(Buffer.from(data))
+    expect(await readFile(join(store, publishedPaths(f)[1]))).toEqual(Buffer.from(data))
   })
   it.each(['missing', 'corrupt'])('reuses the repaired copy on the next real new-item publication after a %s copy', async state => {
     const f = fixture(), originalRpc = f.rpc.getMockImplementation()!
     f.rpc.mockImplementation(async (name, args) => name === 'file_device_publish' ? { item_id: args.p_item }
       : name === 'workspace_get_as' ? [{ ...row, id: args.p_item_id }] : originalRpc(name, args))
     await writeFile(selected().path, data)
-    await f.publish('group', selected(), null, 'owner')
-    const old = join(root, publishedPaths(f)[0])
+    await f.publishTask('group', selected(), null, 'owner')
+    const old = join(store, publishedPaths(f)[0])
     if (state === 'missing') await rm(old); else await writeFile(old, new Uint8Array([9, 9, 9]))
-    await f.publish('group', selected(), null, 'owner')
-    await f.publish('group', selected(), null, 'owner')
+    await f.publishTask('group', selected(), null, 'owner')
+    await f.publishTask('group', selected(), null, 'owner')
     expect(new Set(publishedPaths(f)).size).toBe(1)
-    expect(await readFile(join(root, publishedPaths(f)[2]))).toEqual(Buffer.from(data))
-    expect(await readdir(join(root, '.gugu/attachments'))).toHaveLength(1)
+    expect(await readFile(join(store, publishedPaths(f)[2]))).toEqual(Buffer.from(data))
+    expect(await readdir(join(store, '.gugu/attachments'))).toHaveLength(1)
     expect(f.store).not.toHaveBeenCalled()
   })
-  it.each(['.gugu', '.gugu/attachments'])('rejects a %s symlink escaping the root before copying or publishing', async link => {
+  it.each(['.gugu', '.gugu/attachments'])('rejects a %s symlink escaping the store before copying or publishing', async link => {
     const f = fixture(), outside = join(home, 'outside'); await mkdir(outside); await writeFile(selected().path, data)
-    if (link.includes('/')) await mkdir(join(root, '.gugu'))
-    await symlink(outside, join(root, link))
-    await expect(f.publish('group', selected(), null, 'owner')).rejects.toThrow('outside')
+    if (link.includes('/')) await mkdir(join(store, '.gugu'))
+    await symlink(outside, join(store, link))
+    await expect(f.publishTask('group', selected(), null, 'owner')).rejects.toThrow('outside')
     expect(await readdir(outside)).toEqual([]); expect(publishedPaths(f)).toEqual([])
   })
   it.each(['copy-failure', 'changed-source'])('cleans only its unpublished copy after %s, keeping the user original and no index', async mode => {
@@ -123,29 +122,28 @@ describe('external selections become durable project-owned copies through the sa
     // This fault is injected at Node's copyFile, so exercise that branch on every test platform.
     const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
     Object.defineProperty(process, 'platform', { ...platform, value: 'linux' })
-    try { await expect(f.publish('group', selected(), null, 'owner')).rejects.toThrow() }
+    try { await expect(f.publishTask('group', selected(), null, 'owner')).rejects.toThrow() }
     finally { Object.defineProperty(process, 'platform', platform) }
-    expect(await readdir(join(root, '.gugu/attachments'))).toEqual([])
+    expect(await readdir(join(store, '.gugu/attachments'))).toEqual([])
     expect(await readFile(join(root, file.name))).toEqual(Buffer.from(data))
     expect(publishedPaths(f)).toEqual([]); expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'device', env, noRecord)).toBeNull()
   })
   it('retains its complete local copy when publication fails, without inventing an indexed reference, and the retry reuses it', async () => {
     const f = fixture(); await writeFile(selected().path, data)
     f.rpc.mockRejectedValueOnce(new Error('publication outcome unknown'))
-    await expect(f.publish('group', selected(), null, 'owner')).rejects.toThrow('publication outcome unknown')
-    const directories = await readdir(join(root, '.gugu/attachments'))
+    await expect(f.publishTask('group', selected(), null, 'owner')).rejects.toThrow('publication outcome unknown')
+    const directories = await readdir(join(store, '.gugu/attachments'))
     expect(directories).toHaveLength(1)
-    expect(await readFile(join(root, '.gugu/attachments', directories[0], file.name))).toEqual(Buffer.from(data))
+    expect(await readFile(join(store, '.gugu/attachments', directories[0], file.name))).toEqual(Buffer.from(data))
     expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'device', env, noRecord)).toBeNull()
     // The retry publishes that copy rather than leaving one more per attempt.
-    await f.publish('group', selected(), null, 'owner')
-    expect(await readdir(join(root, '.gugu/attachments'))).toEqual(directories)
+    await f.publishTask('group', selected(), null, 'owner')
+    expect(await readdir(join(store, '.gugu/attachments'))).toEqual(directories)
   })
 })
 const publishedPaths = (f: ReturnType<typeof fixture>) => f.rpc.mock.calls.filter(([name]) => name === 'file_device_publish').map(([, args]) => args.p_path as string)
 afterEach(async () => { expect(home.startsWith(join(tmpdir(), 'gugu-file-publication-153-'))).toBe(true); await rm(home, { recursive: true, force: true }) })
-/** `project`: this device's project bound to the chat (here 'project' for 'group'); `projectChat`: whether the chat is one of the account's projects (here, any chat but 'ordinary'). */
-function fixture(proactive = false, identity = { accountId: 'owner', deviceId: 'device' }, storage: Partial<FileStorage> = {}) {
+function fixture(identity = { accountId: 'owner', deviceId: 'device' }) {
   let accountId = identity.accountId
   const rpc = vi.fn(async (name: string, _args: Record<string, unknown>): Promise<unknown> => {
     if (name === 'file_device_publish') return { item_id: 'item', ...(_args.p_message ? { message: { id: 'message', file_item_id: 'item', file_version: 1 } } : {}) }
@@ -154,14 +152,15 @@ function fixture(proactive = false, identity = { accountId: 'owner', deviceId: '
   })
   const cloud = vi.fn(async () => row), preview = vi.fn(async (_original: Blob, _contentType: string, _sha256: string) => {})
   const publish = createProjectFilePublisher({ identity: async () => ({ accountId, deviceId: identity.deviceId }),
-    root: async id => id === 'project' ? root : id === 'device-store' ? store : null, project: async chat => chat === 'group' ? 'project' : undefined, rpc, env, preview,
-    storage: async () => ({ ...DEFAULT_FILE_STORAGE, proactive_upload: proactive, ...storage }), projectChat: async chat => chat !== 'ordinary' })
-  return { publish, rpc, store: cloud, preview, account: (value: string) => { accountId = value } }
+    store: async () => store, rpc, env, preview })
+  const publishTask = (...[chat, upload, parent, actor, store, options]: Parameters<typeof publish>) =>
+    publish(chat, upload, parent, actor, store, { ...options, task: true })
+  return { publish, publishTask, rpc, store: cloud, preview, account: (value: string) => { accountId = value } }
 }
-describe('project file publication runs before document conversion or cloud upload', () => {
+describe('task input file publication', () => {
   it('publishes only metadata by default and stores authentic workspace fields in the existing local index', async () => {
     const f = fixture()
-    expect(await f.publish('group', file, null, 'owner', f.store)).toEqual(row)
+    expect(await f.publishTask('group', file, null, 'owner', f.store)).toMatchObject({ ...row, path: expect.stringContaining('gugu-pasted-') })
     expect(f.store).not.toHaveBeenCalled()
     const publication = f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]
     expect(publication).toMatchObject({ p_sha: createHash('sha256').update(data).digest('hex'), p_size: 3, p_device: 'device' })
@@ -170,58 +169,50 @@ describe('project file publication runs before document conversion or cloud uplo
     expect(Object.values(publication)).not.toContain(root)
     expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'device', env, noRecord)).toMatchObject({ workspace: { path: row.path, created_at: row.created_at, created_by: row.created_by }, sha256: publication.p_sha })
   })
-  it('reuses the one ordinary uploader only when proactive upload was explicitly enabled', async () => {
-    const f = fixture(true)
-    expect(await f.publish('group', file, null, 'owner', f.store)).toEqual(row)
-    expect(f.store).toHaveBeenCalledOnce()
+  it('leaves both single-member and multi-member group files to the ordinary uploader', async () => {
+    const f = fixture()
+    for (const chat of ['single-member-group', 'multi-member-group']) {
+      expect(await f.publish(chat, file, null, 'owner', f.store)).toBeNull()
+    }
+    expect(f.store).not.toHaveBeenCalled()
     expect(f.rpc).not.toHaveBeenCalled()
     expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'device', env, noRecord)).toBeNull()
   })
-  it('plans without publishing and commits a message in the same existing publication RPC', async () => {
+  it('commits the task attachment and its message in the same publication RPC', async () => {
     const f = fixture(), message = { message_id: 'message', chat_id: 'group', sender_user_id: 'owner', file_name: file.name, to_user_ids: ['member'], caption: 'caption' }
-    await expect(f.publish.local('group')).resolves.toBe(true)
-    await expect(fixture(true).publish.local('group')).resolves.toBe(false)
-    await expect(f.publish.local('ordinary')).resolves.toBe(false)
-    expect(f.rpc).not.toHaveBeenCalled()
-    expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'device', env, noRecord)).toBeNull()
-    await expect(f.publish('group', { name: file.name, path: join(root, file.name), size: data.length, contentType: file.contentType }, null, 'owner', undefined, { message }))
-      .resolves.toMatchObject({ ...row, message: { id: 'message', file_item_id: 'item', file_version: 1 } })
+    await expect(f.publishTask('group', { name: file.name, path: join(root, file.name), size: data.length, contentType: file.contentType }, null, 'owner', undefined, { message }))
+      .resolves.toMatchObject({ ...row, path: join(root, file.name), message: { id: 'message', file_item_id: 'item', file_version: 1 } })
     expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_message: message })
     expect(f.store).not.toHaveBeenCalled()
   })
   it('publishes a file inside the bound folder as its own snapshot: editing the original never changes the sent version', async () => {
     const f = fixture(), selected = { name: file.name, path: join(root, file.name), size: data.length, contentType: file.contentType }
-    expect(await f.publish('group', selected, null, 'owner')).toEqual(row)
+    expect(await f.publishTask('group', selected, null, 'owner')).toMatchObject({ ...row, path: selected.path })
     expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_sha: createHash('sha256').update(data).digest('hex'), p_size: data.length })
     const [path] = publishedPaths(f)
     expect(path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{64}\/file\.bin$/)
     await writeFile(selected.path, 'edited afterwards')
-    expect(await readFile(join(root, path))).toEqual(Buffer.from(data))
+    expect(await readFile(join(store, path))).toEqual(Buffer.from(data))
     for (const path of [join(home, 'secret'), '', 'relative/file.bin']) {
-      await expect(f.publish('group', { ...selected, path }, null, 'owner')).rejects.toThrow()
+      await expect(f.publishTask('group', { ...selected, path }, null, 'owner')).rejects.toThrow()
     }
-    await expect(f.publish('group', { ...selected, size: 4 }, null, 'owner')).rejects.toThrow('Selected file changed')
+    await expect(f.publishTask('group', { ...selected, size: 4 }, null, 'owner')).rejects.toThrow('Selected file changed')
   })
-  it('returns the ordinary provider decision before opening a native selection when cloud upload is enabled', async () => {
-    const f = fixture(true)
-    expect(await f.publish('group', { name: file.name, path: '', size: data.length, contentType: file.contentType }, null, 'owner')).toBeNull()
-    expect(f.store).not.toHaveBeenCalled()
-    expect(f.rpc).not.toHaveBeenCalled()
-  })
-  it('leaves non-project uploads with their existing uploader', async () => {
+  it('leaves ordinary chat uploads with their existing uploader', async () => {
     const f = fixture()
     expect(await f.publish('ordinary', file, null, 'owner', f.store)).toBeNull()
-    expect(f.rpc).not.toHaveBeenCalled(); expect(f.store).not.toHaveBeenCalled()
+    expect(f.rpc).not.toHaveBeenCalled()
+    expect(f.store).not.toHaveBeenCalled()
   })
   // An App's upload (an agent's new text, a page's pick) is bytes with a name: imported as a project-owned copy, like a
   // paste — never read as a project path named by its title (#719: workspace__create with content answered "not found").
   it.each(['a title nothing on disk is called', 'a same-name project file with other bytes', 'a name that climbs out'])('imports an App upload with %s from its own bytes', async (kind) => {
     const f = fixture(), name = kind.includes('nothing') ? '行程.md' : kind.includes('climbs') ? '../secret' : file.name
     if (kind.includes('other bytes')) await writeFile(join(root, file.name), new Uint8Array([9, 9, 9]))
-    await f.publish('group', { ...file, name }, null, 'owner')
+    await f.publishTask('group', { ...file, name }, null, 'owner')
     const [path] = publishedPaths(f)
     expect(path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{64}\/[^/]+$/)
-    expect(await readFile(join(root, path))).toEqual(Buffer.from(data))
+    expect(await readFile(join(store, path))).toEqual(Buffer.from(data))
     expect(f.rpc.mock.calls.find(([call]) => call === 'file_device_publish')?.[1]).toMatchObject({ p_sha: createHash('sha256').update(data).digest('hex'), p_size: data.length })
     if (kind.includes('other bytes')) expect(await readFile(join(root, file.name))).toEqual(Buffer.from([9, 9, 9]))
     await expect(readFile(join(home, 'secret'))).rejects.toThrow()
@@ -229,40 +220,46 @@ describe('project file publication runs before document conversion or cloud uplo
   // #719: an agent stores a folder file's next version — the same item, from the version it read.
   it('publishes the next version of an existing file from the version named', async () => {
     const f = fixture()
-    expect(await f.publish('group', file, null, 'owner', undefined, { next: { itemId: 'existing', expectedVersion: 3 } })).toEqual(row)
+    expect(await f.publishTask('group', file, null, 'owner', undefined, { next: { itemId: 'existing', expectedVersion: 3 } })).toMatchObject({ ...row, path: expect.stringContaining('gugu-pasted-') })
     expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_item: 'existing', p_expected: 3 })
   })
   it('does not invent local metadata when the account changes during publication', async () => {
     const f = fixture(), original = f.rpc.getMockImplementation()!
     f.rpc.mockImplementation(async (name, args) => { if (name === 'workspace_get_as') f.account('other'); return original(name, args) })
-    await expect(f.publish('group', file, null, 'owner')).rejects.toThrow('account changed')
+    await expect(f.publishTask('group', file, null, 'owner')).rejects.toThrow('account changed')
     const mapping = await readFile(join(home, 'taskpage-project-groups.json'), 'utf8')
     expect(mapping).not.toContain('"sha256"')
   })
 })
 
-// A project chat has no host: a device keeps what it sends — under a project it binds to the chat, or in its device store.
-describe('every device keeps what it sends into a project chat', () => {
+// Task inputs are held by the device that runs the task.
+describe('devices keep their own task inputs', () => {
   it('a device with no project bound to the chat keeps the file in its device store and names it', async () => {
-    const f = fixture(false, { accountId: 'owner', deviceId: 'laptop' })
-    expect(await f.publish('elsewhere', file, null, 'owner')).toEqual(row)
+    const f = fixture({ accountId: 'owner', deviceId: 'laptop' })
+    expect(await f.publishTask('elsewhere', file, null, 'owner')).toMatchObject({ ...row, path: expect.stringContaining('gugu-pasted-') })
     const publication = f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]
     expect(publication).toMatchObject({ p_chat: 'elsewhere', p_device: 'laptop', p_project: 'device-store' })
     expect(await readFile(join(store, String(publication.p_path)))).toEqual(Buffer.from(data))
     expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'laptop', env, noRecord)).toMatchObject({ host_device_id: 'laptop', host_project_id: 'device-store', chat_id: 'group' })
   })
-  it('a bound device names its project; a next version is kept by whichever device writes it', async () => {
+  it('a bound device keeps it in its device store too, never in the project; a next version is kept by whichever device writes it', async () => {
     const f = fixture()
-    await f.publish('group', file, null, 'owner', undefined, { next: { itemId: 'item', expectedVersion: 1 } })
-    expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]).toMatchObject({ p_project: 'project', p_device: 'device', p_expected: 1 })
-    const other = fixture(false, { accountId: 'member', deviceId: 'laptop' })
-    await other.publish('elsewhere', file, null, 'member', undefined, { next: { itemId: 'item', expectedVersion: 2 } })
+    await f.publishTask('group', file, null, 'owner', undefined, { next: { itemId: 'item', expectedVersion: 1 } })
+    const publication = f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]
+    expect(publication).toMatchObject({ p_project: 'device-store', p_device: 'device', p_expected: 1 })
+    expect(await readFile(join(store, String(publication.p_path)))).toEqual(Buffer.from(data))
+    expect(await readdir(root)).toEqual([file.name])
+    // Found by device and path alone: still held once the project is no longer bound to the chat.
+    await forgetProjectGroupId('project', 'owner', env)
+    expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'device', env, noRecord)).toMatchObject({ host_project_id: 'device-store', relative_path: publication.p_path })
+    const other = fixture({ accountId: 'member', deviceId: 'laptop' })
+    await other.publishTask('elsewhere', file, null, 'member', undefined, { next: { itemId: 'item', expectedVersion: 2 } })
     expect(other.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]).toMatchObject({ p_project: 'device-store', p_device: 'laptop', p_expected: 2 })
   })
   it('a conflict from an older version is the ordinary one', async () => {
     const f = fixture()
     f.rpc.mockRejectedValueOnce(new Error('File revision conflict'))
-    await expect(f.publish('group', file, null, 'owner', undefined, { next: { itemId: 'item', expectedVersion: 1 } })).rejects.toThrow('File revision conflict')
+    await expect(f.publishTask('group', file, null, 'owner', undefined, { next: { itemId: 'item', expectedVersion: 1 } })).rejects.toThrow('File revision conflict')
   })
 })
 
@@ -273,8 +270,8 @@ describe('a published image offers its preview', () => {
   beforeEach(() => logged.warn.mockReset())
   it('offers the preview of an image it publishes, with or without a message', async () => {
     const f = fixture()
-    await expect(f.publish('group', image, null, 'owner', undefined, { message })).resolves.toMatchObject({ message: { id: 'message' } })
-    await f.publish('group', image, null, 'owner')
+    await expect(f.publishTask('group', image, null, 'owner', undefined, { message })).resolves.toMatchObject({ message: { id: 'message' } })
+    await f.publishTask('group', image, null, 'owner')
     await vi.waitFor(() => expect(f.preview).toHaveBeenCalledTimes(2))
     const [original, contentType, sha256] = f.preview.mock.calls[0]!
     expect(contentType).toBe('image/png')
@@ -283,14 +280,14 @@ describe('a published image offers its preview', () => {
   })
   it('offers nothing for another kind of file', async () => {
     const f = fixture()
-    await f.publish('group', file, null, 'owner', undefined, { message: { ...message, file_name: file.name } })
+    await f.publishTask('group', file, null, 'owner', undefined, { message: { ...message, file_name: file.name } })
     expect(f.preview).not.toHaveBeenCalled()
   })
   it('names an image\'s pixel size, read from its header, in its publication', async () => {
     const png = new Uint8Array(24); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x06, 0x40, 0, 0, 0x01, 0x90])
     const f = fixture()
-    await f.publish('group', { ...image, bytes: png.buffer }, null, 'owner', undefined, { message })
-    await f.publish('group', image, null, 'owner', undefined, { message })
+    await f.publishTask('group', { ...image, bytes: png.buffer }, null, 'owner', undefined, { message })
+    await f.publishTask('group', image, null, 'owner', undefined, { message })
     const [sized, unread] = f.rpc.mock.calls.filter(([name]) => name === 'file_device_publish').map(([, args]) => args)
     expect(sized).toMatchObject({ p_width: 1600, p_height: 400 })
     expect(unread).not.toHaveProperty('p_width')
@@ -298,31 +295,7 @@ describe('a published image offers its preview', () => {
   it('a refused offer is only logged: the image is still sent', async () => {
     const f = fixture()
     f.preview.mockRejectedValueOnce(new Error('preview refused'))
-    await expect(f.publish('group', image, null, 'owner', undefined, { message })).resolves.toMatchObject({ message: { id: 'message' } })
+    await expect(f.publishTask('group', image, null, 'owner', undefined, { message })).resolves.toMatchObject({ message: { id: 'message' } })
     await vi.waitFor(() => expect(logged.warn).toHaveBeenCalledWith({ item: 'item', error: 'Error: preview refused' }, 'image preview offer failed'))
-  })
-})
-
-// Audit item 4: "is this a project chat" is the account's project list (chat.project_groups), not a count of device rows.
-describe('a project chat is one of the account\'s projects, as the backend lists them', () => {
-  it('a project group with no folder on any machine keeps its files here; a chat that is no project uploads', async () => {
-    const { createDesktopFileAccess } = await import('../../../../apps/desktop/electron/desktopFileAccess')
-    const { deviceFile, writeDeviceIdCache } = await import('@gugu/core/cloud/deviceRuntime')
-    await writeDeviceIdCache(deviceFile(env, 'owner'), 'device')
-    const asked: string[] = []
-    const settings = { select: () => settings, eq: () => settings, maybeSingle: async () => ({ data: null, error: null }) }
-    const db = {
-      rpc: async (fn: string, args: { p_chat_id: string }) => {
-        asked.push(fn)
-        return { data: args.p_chat_id === 'folderless-project', error: null }
-      },
-      from: (table: string) => { asked.push(table); return settings },
-    }
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }) as never, root: async () => root, project: async () => undefined,
-      links: () => null, tempRoot: join(home, 'snapshots'), fetch: vi.fn() as never, rpc: vi.fn(), env,
-      deviceStore: store, home: store, identityDb: () => db as never })
-    expect(await access.publish.local('folderless-project')).toBe(true)
-    expect(await access.publish.local('a-dm')).toBe(false)
-    expect(asked.filter((name) => name !== 'user_settings')).toEqual(['is_my_project', 'is_my_project'])
   })
 })

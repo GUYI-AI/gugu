@@ -466,13 +466,13 @@ describe('G1 files.replace acting for an agent: a stored file\'s next version', 
       { n: 1, blob_id: first, made_by: w.agent },
       { n: 2, blob_id: second, made_by: w.agent },
     ])
-    // 10-13 换版本要说清从哪一版改起:没说 ⇒ 拒,一个字节都不传;说的是旧版 ⇒ 库里拒,条目还是第 2 版。
+    // 10-13 换版本要说清从哪里改起(updatedAt,旧 App 给版本):都没说 ⇒ 拒,一个字节都不传;说的是旧版 ⇒ 库里拒,条目还是第 2 版。
     const before = staged.size
     await expect(files.replace(surface, { ref: { id: uploaded!.id }, file: { name: '', contentType: '', bytes: bytes([8]) }, expectedVersion: undefined }))
-      .rejects.toMatchObject({ code: 'invalid', message: expect.stringMatching(/needs the version you started from/) })
+      .rejects.toMatchObject({ code: 'invalid', message: expect.stringMatching(/needs what you started from/) })
     expect(staged.size).toBe(before)
     await expect(files.replace(surface, { ref: { id: uploaded!.id }, file: { name: '', contentType: '', bytes: bytes([8]) }, expectedVersion: 1 }))
-      .rejects.toMatchObject({ code: 'content-changed', message: expect.stringMatching(/is version 2 now, not 1/) })
+      .rejects.toMatchObject({ code: 'content-changed', message: expect.stringMatching(/changed after it was read/) })
     expect(await blobOf()).toBe(second)
     // A text document's next version goes to the server's door too (API 67), never refused here: the database takes it only
     // once the file service has checked it against the live text (prepared), which this fixture has no service for.

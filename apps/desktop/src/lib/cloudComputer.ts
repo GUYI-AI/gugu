@@ -113,11 +113,6 @@ export function cloudFailureOf(reading: Reading<CloudComputerState>): CloudCompu
   return failure ? cloudComputerFailureKind(failure) : null
 }
 
-/** Feature visibility is not readiness: an unread or failed status cannot enable cloud setup. */
-export function canSetUpCloudAssistant(reading: Reading<CloudComputerState>): boolean {
-  return reading.state === 'value' && reading.value.available && reading.error === null
-}
-
 /** 叫醒被管家拒了的那几台(按设备记,属于这个账号):醒不来,❌ 当「收回着、有事自己醒」;只在快照仍是那台 asleep 时算数。 */
 export const wakeRefusals = createSelectStore<Readonly<Record<string, CloudComputerFailureKind>>>({}, { scope: 'account' })
 

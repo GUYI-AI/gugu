@@ -49,6 +49,8 @@ export type ClaudeRecordItem =
   | { kind: 'thinking'; text: string }
   | { kind: 'tool_use'; id: string; name: string; input: unknown }
   | { kind: 'tool_result'; toolUseId: string; isError: boolean; content: unknown; fileChange?: ClaudeFileChange }
+  /** A context compaction Claude completed (`compact_boundary`), under the id of the line that holds it. */
+  | { kind: 'compaction'; id: string; trigger: 'manual' | 'automatic'; preTokens?: number; postTokens?: number; durationMs?: number }
 
 /** 这一行把这一轮收在哪。`aborted` = 用户按 Esc / 宿主发 cancel 打断;`error` = claude 自己记下的 API 报错(额度、4xx/5xx)。 */
 export type ClaudeRecordEnd = 'end_turn' | 'max_tokens' | 'refusal' | 'error' | 'aborted'
@@ -108,6 +110,50 @@ function isInterruptMarker(content: unknown): boolean {
  * claude 的 `stop_reason`。取值以 Anthropic Messages API 的枚举为准：
  * `tool_use` / `pause_turn` 是「接着干」（当成收尾会把一轮切成好几轮），其余都是这一轮到此为止。
  */
+/**
+ * The person's `/compact`, as Claude records the command it ran (`<command-name>/compact</command-name>` and its
+ * `<command-args>`): the words they sent, or null for any other line. Claude writes it after the compaction it ran
+ * (`compact_boundary`, the summary); whether one ran is that boundary's to say, not this line's (a `/compact` sent
+ * into a running turn is recorded without one). Other commands' lines stay unread (`isUserText`).
+ */
+export function claudeCompactCommand(entry: Record<string, unknown>): string | null {
+  const content = entry.type === 'user' ? asRecord(entry.message)?.content : undefined
+  const text = typeof content === 'string' ? content
+    : Array.isArray(content) && content.length === 1 && asRecord(content[0])?.type === 'text' ? String(asRecord(content[0])?.text ?? '') : null
+  const name = text === null ? null : /^\s*<command-name>([^<]*)<\/command-name>/.exec(text)?.[1]?.trim()
+  if (name !== '/compact') return null
+  const args = /<command-args>([^<]*)<\/command-args>/.exec(text!)?.[1]?.trim()
+  return args ? `${name} ${args}` : name
+}
+
+/** A compaction's summary line (`isCompactSummary`): its text, or null for any other line. */
+export function claudeCompactSummary(entry: Record<string, unknown>): string | null {
+  if (entry.isCompactSummary !== true) return null
+  const content = asRecord(entry.message)?.content
+  const text = typeof content === 'string' ? content
+    : Array.isArray(content) ? content.map(asRecord).flatMap(block => block?.type === 'text' && typeof block.text === 'string' ? [block.text] : []).join('\n\n') : ''
+  return text.trim() ? text : null
+}
+
+/**
+ * The summary line an automatic compaction names (`compactMetadata.preservedMessages.anchorUuid`), or null. A manual
+ * compaction's summary goes to the turn holding it (`withCompaction`), not by name.
+ */
+export function claudeCompactAnchor(entry: Record<string, unknown>): string | null {
+  if (entry.type !== 'system' || entry.subtype !== 'compact_boundary') return null
+  const meta = asRecord(entry.compactMetadata)
+  if (meta?.trigger === 'manual') return null
+  return nonEmptyString(asRecord(meta?.preservedMessages)?.anchorUuid) ?? nonEmptyString(asRecord(meta?.preservedSegment)?.anchorUuid) ?? null
+}
+
+function tokensOf(meta: Record<string, unknown> | null):{ preTokens?: number; postTokens?: number; durationMs?: number } {
+  const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined)
+  const pre = count(meta?.preTokens)
+  const post = count(meta?.postTokens)
+  const duration = count(meta?.durationMs)
+  return { ...(pre !== undefined ? { preTokens: pre } : {}), ...(post !== undefined ? { postTokens: post } : {}), ...(duration !== undefined ? { durationMs: duration } : {}) }
+}
+
 function readStopReason(value: unknown): ClaudeRecordEnd | null {
   if (typeof value !== 'string' || value === 'tool_use' || value === 'pause_turn') return null
   return value === 'max_tokens' || value === 'refusal' ? value : 'end_turn'
@@ -223,8 +269,20 @@ export function readClaudeRecord(entry: Record<string, unknown>): ClaudeRecord {
     record.items = readItems(queued.content, 'user', queued.isMeta)
     return record
   }
+  // A compaction Claude completed: on its own (mid-turn), or the person's `/compact` (`claudeCompactCommand`).
+  if (entry.type === 'system' && entry.subtype === 'compact_boundary') {
+    const meta = asRecord(entry.compactMetadata)
+    if (uuid) record.items = [{ kind: 'compaction', id: uuid, trigger: meta?.trigger === 'manual' ? 'manual' : 'automatic', ...tokensOf(meta) }]
+    return record
+  }
   const message = entry.type === 'user' || entry.type === 'assistant' ? asRecord(entry.message) : null
   if (!message) return record
+  const compact = claudeCompactCommand(entry)
+  if (compact !== null) {
+    record.messageId = uuid
+    record.items = [{ kind: 'text', role: 'user', text: compact }]
+    return record
+  }
   if (entry.type === 'assistant') {
     // Claude Code's own answer to its own meta line ("No response requested." after a resume's "Continue from where you
     // left off."): no model said it, and it ends nothing. Its other synthetic lines are API errors, read below.

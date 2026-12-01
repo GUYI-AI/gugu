@@ -1,0 +1,108 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { page, userEvent } from 'vitest/browser'
+import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
+import { LocalizationProvider, setLocalePreference } from '@/i18n'
+import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences'
+import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
+import '@/i18n/registerMessagingCatalog'
+import '@/styles/tokens.css'
+
+const members = Array.from({ length: 7 }, (_, i) => ({ id: `notification-agent-${i}`, name: `Agent ${i}`, type: 'agent' as const }))
+const agents: GroupAgentItem[] = members.map(member => ({ id: member.id, type: 'agent', role: 'member', account_status: 'active',
+  listen_mode: 'active', client: null, model_source: null, tools: [], permission_scope: null,
+  current_task_id: null, current_task_title: null, last_action: null, last_active_at: null }))
+let harness: ReturnType<typeof createReactHarness>
+let preferences: ReturnType<typeof readDevicePreferences>
+const send = vi.fn(async (_text: string, _options?: { toUserIds?: string[] | null }) => {})
+
+async function mount(roster: GroupAgentItem[] | null = agents) {
+  await renderWithAppProviders(harness, <LocalizationProvider><ChatMessageComposer chatId="notification-room" currentUserId="user-1"
+    isGroupChat groupMembers={members} groupAgents={roster} groupNotificationRules={{creatorId:'user-1',levels:Object.fromEntries(members.map(member=>[member.id,'all']))}} onSend={send} /></LocalizationProvider>)
+}
+async function type(text = 'hello') {
+  const input = page.getByTestId('chat-composer')
+  await input.click(); await userEvent.type(input, text)
+  return input
+}
+const label = () => page.getByTestId('composer-notification').element().querySelector('.composer-notification-label')!
+
+beforeEach(async () => {
+  preferences = readDevicePreferences()
+  writeDevicePreferences({ composerListeningHint: true, composerMentionHint: true, composerListeningIntroSeen: true })
+  setLocalePreference('zh-CN'); await page.viewport(1100, 760)
+  harness = createReactHarness(); harness.container.style.cssText = 'position:absolute;left:24px;top:340px;width:894px'
+  send.mockClear()
+})
+afterEach(() => { harness.cleanup(); writeDevicePreferences(preferences) })
+
+it('shows nothing before input or while the roster is unread', async () => {
+  await mount(null); await type()
+  expect(page.getByTestId('composer-notification').elements()).toHaveLength(0)
+})
+it.each([894, 480, 358])('uses five or three visible avatars without overflow at %i px', async width => {
+  harness.container.style.width = `${width}px`
+  await mount()
+  expect(page.getByTestId('composer-notification').elements()).toHaveLength(0)
+  await type()
+  await until('active notification hint', () => page.getByTestId('composer-notification').elements().length === 1)
+  expect(label().textContent).toBe('通知 7 个 agent')
+  const visible = [...harness.container.querySelectorAll<HTMLElement>('.composer-notification-avatar')].filter(el => getComputedStyle(el).display !== 'none')
+  expect(visible).toHaveLength(width > 600 ? 5 : 3)
+  const notification = page.getByTestId('composer-notification').element().getBoundingClientRect()
+  const sendBox = page.getByRole('button', { name: '发送消息', exact: true }).element().getBoundingClientRect()
+  expect(notification.right).toBeLessThanOrEqual(sendBox.left)
+  expect(sendBox.right).toBeLessThanOrEqual(harness.container.getBoundingClientRect().right)
+})
+it('opens a bounded list, inserts its row as a real mention, and preserves structural send recipients', async () => {
+  await mount(); const input = await type()
+  await userEvent.click(label())
+  const list = page.getByTestId('composer-notification-list')
+  await until('list opens', () => list.elements().length === 1)
+  const box = list.element().querySelector<HTMLElement>('.composer-notification-list')!
+  expect(box.clientHeight).toBeLessThanOrEqual(252)
+  await list.getByRole('button', { name: '只通知 Agent 2', exact: true }).click()
+  await until('member inserted', () => input.element().querySelector('[data-mention-id="notification-agent-2"]') !== null)
+  expect(label().textContent).toBe('只通知 Agent 2')
+  await until('list closes after mentioning', () => list.elements().length === 0)
+  await page.getByRole('button', { name: '发送消息', exact: true }).click()
+  await until('sent to the selected member', () => send.mock.calls.length === 1)
+  expect(send.mock.calls[0][1]?.toUserIds).toEqual(['notification-agent-2'])
+})
+it('lets an avatar mention its own person, and one token deletion restores the active-listener preview', async () => {
+  await mount(); const input = await type()
+  await page.getByRole('button', { name: '只通知 Agent 0', exact: true }).click()
+  await until('avatar mention', () => label().textContent === '只通知 Agent 0')
+  await input.click(); await userEvent.keyboard('{End}{Backspace}{Backspace}')
+  await until('mention token removed whole', () => !input.element().querySelector('[data-mention-id]'))
+  expect(label().textContent).toBe('通知 7 个 agent')
+})
+it('opens all agents when none are listening, and Escape closes the list', async () => {
+  await mount(agents.map(agent => ({ ...agent, listen_mode: 'passive' }))); await type()
+  expect(label().textContent).toBe('不通知 agent，@ 谁通知谁')
+  await userEvent.click(label())
+  await until('passive list', () => page.getByTestId('composer-notification-list').elements().length === 1)
+  expect(page.getByTestId('composer-notification-list').element().querySelectorAll('button')).toHaveLength(7)
+  await userEvent.keyboard('{Escape}')
+  await until('dismissed', () => page.getByTestId('composer-notification-list').elements().length === 0)
+})
+it('keeps the listening and mention preferences independent', async () => {
+  await mount(); await type()
+  writeDevicePreferences({ composerListeningHint: false })
+  await until('listening hint disabled', () => page.getByTestId('composer-notification').elements().length === 0)
+  writeDevicePreferences({ composerListeningHint: true })
+  await until('listening hint returns', () => page.getByTestId('composer-notification').elements().length === 1)
+  await page.getByRole('button', { name: '只通知 Agent 0', exact: true }).click()
+  writeDevicePreferences({ composerMentionHint: false })
+  await until('mention hint disabled', () => page.getByTestId('composer-notification').elements().length === 0)
+})
+it('explains active listening once without stealing the editor focus', async () => {
+  writeDevicePreferences({ composerListeningIntroSeen: false })
+  await mount(); const input = await type()
+  await until('explanation opens', () => page.getByTestId('composer-notification-intro').elements().length === 1)
+  expect(document.activeElement).toBe(input.element())
+  await page.getByRole('button', { name: '知道了', exact: true }).click()
+  await until('explanation acknowledged', () => page.getByTestId('composer-notification-intro').elements().length === 0)
+  expect(readDevicePreferences().composerListeningIntroSeen).toBe(true)
+})

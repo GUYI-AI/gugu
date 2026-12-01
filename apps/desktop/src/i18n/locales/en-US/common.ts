@@ -15,10 +15,10 @@ export default {
   },
   "needsYou": {
     "title": "Needs you",
-    "waitingTasks": "Tasks waiting for you",
+    "waitingTasks": "Agents waiting for you",
     "count": "Needs you · {{count}}",
     "loading": "Reading the request…",
-    "sourceTask": "From task · {{title}}"
+    "sourceTask": "From agent · {{title}}"
   },
   "actions": {
     "copiedAgentId": "Agent ID copied",
@@ -54,6 +54,8 @@ export default {
     }
   },
   "connection": {
+    "checkDeviceAfterMigration": "Open Gugu and check the network on “{{device}}”. If you just moved your account, sign in there with the same email to continue the original agents.",
+    "signInOnDevice": "Sign in to Gugu with the same email on “{{device}}” to continue the original agents.",
     "online": "Online",
     "connecting": "Connecting",
     "deviceOffline": "Device offline",

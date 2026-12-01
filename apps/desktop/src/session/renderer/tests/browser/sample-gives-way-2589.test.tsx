@@ -68,16 +68,18 @@ vi.mock('@/lib/sampleProject', () => ({
   subscribeSampleProject: () => () => {},
   dismissSampleProject: async () => {},
 }));
-vi.mock('@renderer/features/sidebar/sample-project-row', () => ({ SampleProjectSidebar: () => <div data-row="sample" /> }));
+vi.mock('@renderer/features/sidebar/sample-project-row', () => ({ SampleProjectSidebar: () => <div data-row="sample" />, openSampleProject: () => {} }));
 vi.mock('@renderer/features/sidebar/project-item', () => ({
   SidebarProjectItem: ({ projectId }: { projectId: string }) => <div data-row={`project:${projectId}`} />,
 }));
-vi.mock('@renderer/features/sidebar/one-list-task-row', () => ({ OneListTaskRow: () => null }));
+vi.mock('@renderer/features/sidebar/one-list-task-row', () => ({ OneListTaskRow: () => null, oneListTaskLit: () => false }));
 vi.mock('@renderer/features/projects/components/account-projects-error', () => ({ AccountProjectsError: () => null }));
 vi.mock('@renderer/lib/layout/layout-provider', () => ({ useWorkspaceLayoutContext: () => ({ isLeftOpen: true }) }));
 vi.mock('@renderer/lib/stores/app-state', async () => {
   const { accountProjectsStore } = await import('@renderer/features/projects/stores/account-projects-store');
   return {
+    // The one list's walk ends (Mod+↓/↑) read navigation only when walked.
+    appState: { navigation: { currentViewId: 'session', navigate: () => {} } },
     sidebarStore: {
       // 和 sidebar-store 一样:账号上没归档的项目一个一行(这里没有本地项目,行 id 就是群)。
       get sidebarProjects() {

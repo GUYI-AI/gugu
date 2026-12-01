@@ -2828,7 +2828,7 @@ function askAboutNames(arrived, before) {
         const file = await gugu.files.open(entry, { readOnly: true })
         const blob = await file.blob()
         file.close()
-        await gugu.files.replace(old, blob, { expectedVersion: old.version })
+        await gugu.files.replace(old, blob, { expectedUpdatedAt: old.updatedAt })
         await gugu.files.remove(entry)
         return { ...old, contentType: entry.contentType }
       }))
@@ -2930,7 +2930,6 @@ async function openHanded(maxBytes) {
     }
     const current = { entry: file.entry, file, view: null, unbind: null, offs: [] }
     state.current = current
-    bindFileMenu(current)
     showDoc(file.entry)
     watchStatus(current)
     watchPresence(current)
@@ -3072,7 +3071,7 @@ function wholeFileCalls(current) {
       }
     },
     async write(text) {
-      current.entry = await gugu.files.replace(ref(), new Blob([text], { type: ref().contentType }), { expectedVersion: ref().version })
+      current.entry = await gugu.files.replace(ref(), new Blob([text], { type: ref().contentType }), { expectedUpdatedAt: ref().updatedAt })
     },
   }
 }
@@ -3108,7 +3107,9 @@ async function openWhole(entry, token, maxBytes, first = null) {
   if (loaded.kind === 'binary') return showDownloadOnly(entry)
   if (loaded.kind === 'too-large') return showTooLarge(entry, loaded.totalSize)
   current.source = source
-  const readOnly = first?.exact === false || !canWriteHere(entry)
+  // A version handed (a message's attachment, a `?v=` link) is that snapshot: it is read, never written back over the file.
+  const snapshot = state.ctx.file?.id === entry.id && state.ctx.file.version !== undefined
+  const readOnly = first?.exact === false || !canWriteHere(entry) || snapshot
   current.file = bufferFile(cm, entry, loaded.initial, readOnly, source)
   current.readOnlyNote = first?.exact === false
   current.jsonApply = () => saveWhole(current)
@@ -3127,7 +3128,6 @@ async function showWhole(current) {
   const { file, entry } = current
   state.current = current
   applyMode()
-  bindFileMenu(current)
   showDoc(current.entry)
   if (file.readOnly) {
     $('doc-status').textContent = state.t.readOnly
@@ -3411,17 +3411,17 @@ function refOf(current, { lines }) {
   return { file: current.entry, at: placeOf(current.file.text, first, last), label: fmt(first === last ? state.t.line : state.t.lines, { first, last }) }
 }
 
-// Cite: the selection's places, each a pill into this chat's composer (a gugu.dispatch draft with refs) — its link names
+// Cite (a block's ⋯ menu; a right click is the host's file menu): the places, each a pill into this chat's composer (a gugu.dispatch draft with refs) — its link names
 // the lines, so the words picked are not quoted beside it; the person says what to do with them, @s whom they like and
 // sends it; a code file's the same. A JSON file's view is not its text: its cite stays as it was, each range quoted with
 // the lines it is shown on, and a pill to the file. Called inside the click, as a draft needs.
-async function cite(current = state.current, picks = state.picks, whole = false) {
-  const cited = citeOf(current, picks, whole)
+async function cite(current, picks) {
+  const cited = citeOf(current, picks)
   if (!cited) return
   try {
     await gugu.dispatch(cited.text, { draft: true, refs: cited.refs })
     // Words picked go with the selection; a block cited from its menu had none on screen to drop.
-    if (!whole && picks.some((pick) => pick.text)) dropSelection()
+    if (picks.some((pick) => pick.text)) dropSelection()
   } catch (error) {
     showBanner(failureText(error), 'error')
   }
@@ -3434,46 +3434,12 @@ function dropSelection() {
 }
 
 // What a cite carries: a pill per place.
-function citeOf(current, picks, whole = false) {
-  if (!current || (!whole && !picks.length)) return null
-  if (whole) return { text: '', refs: [{ file: current.entry }] }
+function citeOf(current, picks) {
+  if (!current || !picks.length) return null
   const quoted = ({ text, lines: [first, last] }) =>
     `${fmt(first === last ? state.t.line : state.t.lines, { first, last })}\n${text.replace(/\s+$/, '').split('\n').map((line) => `> ${line}`).join('\n')}`
   if (current.file.type === 'text' || current.file.type === 'source') return { text: '', refs: picks.map((pick) => refOf(current, pick)) }
   return { text: picks.map(quoted).join('\n\n'), refs: [{ file: current.entry }] }
-}
-
-// The shared content menu keeps the App's existing refs/line fingerprints and editor history.
-function bindFileMenu(current) {
-  for (const id of ['editor', 'preview']) {
-    const root = $(id)
-    root.dataset.guguFileViewer = crypto.randomUUID()
-    let pending = null
-    const receive = ({ detail }) => {
-      if (detail.action === 'snapshot') {
-        const picks = (id === 'editor' ? !picksInPreview : picksInPreview) ? [...state.picks] : []
-        pending = { requestId: detail.requestId, picks, source: { entry: { ...current.entry }, file: { type: current.file.type, text: current.file.text } } }
-        detail.selection = { text: picks.map(pick => pick.text).join('\n') }
-        detail.editable = id === 'editor' && !!current.view && !current.view.state.readOnly
-        if (detail.editable && (current.file.type !== 'text' || current.source)) detail.editorHistory = { undo: state.cm.commands.undoDepth(current.view.state) > 0, redo: state.cm.commands.redoDepth(current.view.state) > 0 }
-        detail.customSelectAll = id === 'editor'
-      } else if (pending?.requestId === detail.requestId) {
-        const captured = pending
-        pending = null
-        if (detail.action === 'select-all') {
-          current.view?.dispatch({ selection: { anchor: 0, head: current.view.state.doc.length } })
-          current.view?.focus()
-        } else if (detail.action === 'undo' || detail.action === 'redo') {
-          current.view?.focus()
-          if (current.view && !current.view.state.readOnly) state.cm.commands[detail.action](current.view)
-        } else if (detail.action === 'quote-selection' || detail.action === 'quote-file') {
-          void cite(captured.source, captured.picks, detail.action === 'quote-file')
-        }
-      }
-    }
-    root.addEventListener('gugu:file-viewer-menu', receive)
-    current.offs.push(() => { root.removeEventListener('gugu:file-viewer-menu', receive); delete root.dataset.guguFileViewer })
-  }
 }
 
 // Lines marked in the source — the place a pill pointed at — as line decorations that follow edits;
@@ -3896,27 +3862,47 @@ function blockLinks(current, pick) {
   ]
 }
 
-function readBlockMenu(event) {
+// A right click on the file is the host's file menu (API 68): with it go the person's real selection in that pane, if any,
+// and apart from it the place under the pointer (the reading's block, the source's line), where its gugu URL points.
+function contentMenu(event, inPreview) {
   const current = state.current
-  if (document.body.dataset.mode !== 'preview' || current?.file.type !== 'text' || current.previewPending) return
-  // While text is selected here, a press belongs to the selection: its bar (Copy, Cite) is its one menu. A
-  // phone's long-press selects a word and then sends this event, which would open the block's menu over that bar.
-  const picked = document.getSelection()
-  if (picked && !picked.isCollapsed && $('preview').contains(picked.anchorNode)) return event.preventDefault()
-  let block = event.target.closest('[data-line]')
+  if (!current || current.previewPending) return
+  // A finger's long press in the source keeps the platform's own selection handles.
+  if (!inPreview && event.pointerType === 'touch') return
+  // On a Mac a right press on a word outside the selection selects it, as the system's menu does (taken over here).
+  const view = current.view, at = !inPreview && view ? view.posAtCoords({ x: event.clientX, y: event.clientY }) : null
+  if (at !== null && /Mac/.test(navigator.platform) && !view.state.selection.ranges.some((range) => !range.empty && range.from <= at && at <= range.to)) {
+    const word = view.state.wordAt(at)
+    if (word) view.dispatch({ selection: { anchor: word.from, head: word.to } })
+  }
+  const picks = picksInPreview === inPreview ? state.picks.filter((pick) => pick.lines && pick.text) : []
+  // A phone's long press selects a word and then sends this: that selection's own bar (Copy, Cite) is its menu.
+  if (event.pointerType === 'touch' && picks.length) return event.preventDefault()
+  event.preventDefault()
+  // A text file's lines are its places (each with its fingerprint, found again once the file changes); a JSON view's lines
+  // are not the file's, so its words go alone and the link is the file's.
+  const placed = current.file.type === 'text' || current.file.type === 'source'
+  const placeAt = ([first, last]) => ({ at: Object.fromEntries(Object.entries(placeOf(current.file.text, first, last)).map(([key, value]) => [key, String(value)])) })
+  const under = !placed ? null : inPreview ? readingBlock(event.target) : at === null ? null : [view.state.doc.lineAt(at).number, view.state.doc.lineAt(at).number]
+  void gugu.showContextMenu({
+    x: event.clientX, y: event.clientY, items: [], file: current.entry,
+    ...(picks.length ? { selection: {
+      text: picks.map((pick) => pick.text).join('\n'),
+      ...(placed ? { places: picks.slice(0, 8).map(({ lines }) => placeAt(lines)) } : {}),
+      ...(current.file.type === 'text' ? {} : { code: true }),
+    } } : {}),
+    ...(under ? { place: placeAt(under) } : {}),
+  }).catch((error) => showBanner(failureText(error), 'error'))
+}
+
+// The source lines of the reading's top-level block under a point.
+function readingBlock(target) {
+  let block = target instanceof Element ? target.closest('[data-line]') : null
   const root = $('preview').firstElementChild
-  if (!block || !root?.contains(block)) return
+  if (!block || !root?.contains(block)) return null
   while (block.parentElement !== root) block = block.parentElement
   const span = spanOf(block.dataset.line)
-  if (!span) return
-  // Like the existing native selection menu, capture the source now; no editor/module wait on the read path.
-  const text = current.file.text, lines = text.split('\n')
-  if (span[1] > lines.length) return
-  const captured = { entry: current.entry, file: { type: 'text', text } }
-  const pick = () => ({ text: lines.slice(span[0] - 1, span[1]).join('\n'), lines: span })
-  event.preventDefault()
-  event.stopPropagation()
-  void blockAction(() => sharedMenu(event.clientX, event.clientY, blockLinks(captured, pick)))()
+  return span && span[1] <= state.current.file.text.split('\n').length ? span : null
 }
 
 function blockCompletions(current, cm) {
@@ -4708,7 +4694,8 @@ function start() {
     button.addEventListener('pointerdown', (event) => event.preventDefault())
     button.onclick = () => format(button.dataset.fmt)
   }
-  $('preview').addEventListener('contextmenu', readBlockMenu)
+  $('preview').addEventListener('contextmenu', (event) => contentMenu(event, true))
+  $('editor').addEventListener('contextmenu', (event) => contentMenu(event, false))
   $('block-controls').addEventListener('pointerenter', cancelBlockHandleHide)
   $('block-controls').addEventListener('pointerleave', scheduleBlockHandleHide)
   $('block-controls').addEventListener('focusout', scheduleBlockHandleHideUnlessHovered)

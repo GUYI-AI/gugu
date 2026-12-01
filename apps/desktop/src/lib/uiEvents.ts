@@ -32,8 +32,6 @@ export const UI_EVENTS = {
   repairCustomModelRoute: '__repair_custom_model_route',
   // 设置弹窗里开出去的东西要带人去别的页(搬家结果页「去资源库重新连接」):先收起设置弹窗,不然盖在新页上面。
   closeSettings: '__close_settings',
-  // #7350 关闭咕咕:设置里的「关闭咕咕」、通讯录 / agent 设置里删它都只发这一声,确认框只有一个(AssistantCloseHost)。
-  closeAssistant: '__close_assistant',
   // 手机的全局设置与资料页打开同一份连接应用流程。
   openAssistantConnectors: '__open_assistant_connectors',
   openContact: '__open_contact',
@@ -43,7 +41,7 @@ export const UI_EVENTS = {
   // 「在本群打开」(app-redesign §5): an App was opened from a chat (detail = { extensionId, chatId? }) — `useOpenApp`.
   openApp: '__open_app',
   // 群的「+ → 新建 Agent」(detail = { chatId }):壳打开这个群,把输入框切成派任务并带上进群
-  // —— 建出来的 agent 坐任务座位进群(与 session_spawn 的 chat_id 同一条 birth-groups 链),结果回这个群。
+  // —— 建出来的 agent 坐任务座位进群(与 session_spawn 的 chat_id 同一条 birthGroup 链),结果回这个群。
   createAgentInGroup: '__create_agent_in_group',
   // 「添加成员」 (detail = { chatId }): the shell draws the member picker (GroupAddMembersHost).
   addGroupMembers: '__add_group_members',

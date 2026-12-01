@@ -45,13 +45,15 @@ function codexContext(entry: Record<string, unknown>, record: CodexRecord): Cont
 // （session-core 的 codex-jsonl 记录源）都从它取，各自只做自己那一层映射。
 
 export type CodexRecordItem =
-  | { kind: 'text'; role: 'user' | 'assistant'; text: string }
-  | { kind: 'thinking'; text: string }
+  | { kind: 'text'; role: 'user' | 'assistant'; text: string; id?: string }
+  | { kind: 'thinking'; text: string; id?: string }
   | { kind: 'tool_call'; id: string; name: string; input: unknown; namespace?: string }
   | { kind: 'tool_result'; callId: string; output: unknown; failed: boolean }
   | { kind: 'file_change'; id: string; failed: boolean; changes: Array<{ path: string; kind: { type: 'add' | 'delete' } | { type: 'update'; move_path: string | null }; diff: string }> }
   | { kind: 'subagent'; id: string; threadId: string; name: string; activity: string }
   | { kind: 'mcp_call'; id: string; call: Record<string, unknown>; failed: boolean }
+  /** A context compaction Codex completed (`item_completed` `ContextCompaction`): `/compact` and automatic alike. */
+  | { kind: 'compaction'; id: string }
 
 /** 这一行把这一轮收在哪。`aborted` = 用户打断。 */
 export type CodexRecordEnd = 'end_turn' | 'failed' | 'aborted'
@@ -64,6 +66,16 @@ export interface CodexRecord {
   turnStart: boolean
   item: CodexRecordItem | null
   end: CodexRecordEnd | null
+  /** What a failed turn's `task_complete` recorded as its error (`error.message`: the provider's body, word for word). */
+  failure?: string
+  /**
+   * The id of a reply or reasoning Codex completed as an item of its turn (`item_completed` `AgentMessage` /
+   * `Reasoning`). Codex's own history shows those items; a model output it records with no such item is not one of
+   * them (the handoff summary a compaction writes).
+   */
+  completedOutput?: string
+  /** The id of the person's message Codex completed as an item of its turn (`item_completed` `UserMessage`). */
+  completedInput?: string
 }
 
 /**
@@ -127,12 +139,14 @@ function readResponseItem(payload: Record<string, unknown>): CodexRecordItem | n
       if (role !== 'user' && role !== 'assistant') return null // developer/system 位是注入的运行时上下文
       const text = blockTexts(payload.content).join('\n')
       if (text.trim().length === 0) return null
-      return role === 'assistant' || isUserText(text) ? { kind: 'text', role, text } : null
+      const id = nonEmptyString(payload.id)
+      return role === 'assistant' || isUserText(text) ? { kind: 'text', role, text, ...(id ? { id } : {}) } : null
     }
     case 'reasoning': {
       // 摘要是 `summary_text` 块，原文是 `reasoning_text` 块；`encrypted_content` 不进任何一组。
       const text = codexReasoningText(blockTexts(payload.summary), blockTexts(payload.content))
-      return text ? { kind: 'thinking', text } : null
+      const id = nonEmptyString(payload.id)
+      return text ? { kind: 'thinking', text, ...(id ? { id } : {}) } : null
     }
     case 'function_call':
     case 'custom_tool_call': {
@@ -201,10 +215,15 @@ export function readCodexRecord(entry: Record<string, unknown>): CodexRecord {
         ? payload?.error == null ? 'end_turn' : 'failed'
         : event === 'turn_aborted' ? 'aborted' : null
   }
+  const failure = record.end === 'failed' ? asRecord(payload?.error)?.message : undefined
+  if (typeof failure === 'string' && failure.trim()) record.failure = failure
   if (event === 'item_completed') {
     const item = asRecord(payload?.item)
     if (item?.type === 'FileChange') record.item = readFileChange(item)
     if (item?.type === 'McpToolCall') record.item = readMcpCall(item)
+    if (item?.type === 'ContextCompaction' && typeof item.id === 'string' && item.id) record.item = { kind: 'compaction', id: item.id }
+    if ((item?.type === 'AgentMessage' || item?.type === 'Reasoning') && typeof item.id === 'string' && item.id) record.completedOutput = item.id
+    if (item?.type === 'UserMessage' && typeof item.id === 'string' && item.id) record.completedInput = item.id
     if (item?.type === 'SubAgentActivity' && typeof item.agent_thread_id === 'string' && typeof item.agent_path === 'string' && typeof item.id === 'string') {
       record.item = { kind: 'subagent', id: item.id, threadId: item.agent_thread_id, name: item.agent_path, activity: String(item.kind) }
     }

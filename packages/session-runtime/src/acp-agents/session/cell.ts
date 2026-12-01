@@ -47,14 +47,14 @@ import {
   createToolCallItem,
   makeToolId,
   permissionWaitKind,
-  isSessionContextText,
+  withoutSessionContext,
   runningBackgroundCommands,
   SESSION_PLAN_ID,
 } from '@gugu/session-core/acp';
 import type { Result } from '@gugu/session-shared';
 import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
 import { GOAL_TOKENS_FLAG, goalAcceptsTokenBudget, invokesCommand, parseGoalCommand } from '@gugu/session-core/acp/commands';
-import { nativePromptMeta, UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
+import { nativePromptDigest, nativePromptMeta, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
 import { inlinePromptParts } from './inline-images';
 import { annotationPromptText } from '@gugu/session-core/acp/client';
 import { classifyTurnFailure, refusedTurnOutcome } from './turn-failure';
@@ -79,7 +79,7 @@ import { RawAcpLog, type RawAcpEvent } from './raw-log';
 import { acceptPromptMessage, cancelledPromptResult, settleAcceptedRequests, type PromptRequest, type PromptResult } from './prompt-request';
 import { PromptEchoes } from './prompt-echoes';
 import { prepareNativePrompt, type NativePromptPreparation } from './prompt-preparation';
-import { canYieldRepliedAssistant, replyItems } from '@gugu/session-core/session-record/reply-process';
+import { replyItems } from '@gugu/session-core/session-record/reply-process';
 
 export interface AcpChatHistory {
   committed: TranscriptTurn[];
@@ -149,14 +149,14 @@ export class SessionCell {
    */
   private pendingTurnContext = new Map<string, string>();
   private replayingHistory = false;
-  private lastReplayedSessionContext: string | null = null;
+  /** What the agent replays while `replayingHistory`, folded in one go when it ends (`@@@replay-is-history`). */
+  private replayedEvents: NormalizedEvent[] = [];
+  private foldingReplay = false;
   private replayHistoryUnknown = false;
   /** #980 见 `useRecordedDeliveries`。`undefined` = 这次以重放为准。 */
   private recordedDeliveryIds: ReadonlySet<string> | null | undefined = undefined;
   /** 这一轮的 cancel 是我们为插话发的 ⇒ 结算成 `interrupted_for_message`,而不是「你停止了这一轮」。 */
   private interruptedForMessage = false;
-  /** A replied assistant turn yields at its next tool boundary to this queued input (#566). */
-  private yieldingRepliedAssistant: string | null = null;
   /** Native steering acknowledges admission, not consumption. Keep uncertain inputs until a
    * subsequent tool call or a completed turn proves the provider moved past their admission. */
   private pendingNativeSteers: Array<{ prompt: QueuedPrompt; toolsAtAdmission: ReadonlySet<string> }> = [];
@@ -426,6 +426,7 @@ export class SessionCell {
     this.recordedDeliveryIds = undefined;
     this.transcript.setTurnIndexBase(0);
     this.replayingHistory = true;
+    this.replayedEvents = [];
     this.promptSequence += 1;
     this.applyEvent({ type: 'ReplayStarted' });
     this.transcript.beginReplay(at);
@@ -433,20 +434,27 @@ export class SessionCell {
     this.lastRunningCommandTaskIds = [];
   }
 
+  /**
+   * @@@replay-is-history - what an agent replays on `session/load` is history that comes over the ACP stream, never a
+   * turn in progress. It is held while the replay runs and folded here in one go, so no replayed turn is ever this
+   * session's active turn (the host would draw it as one). When the host reads this agent's own record (it gave the
+   * deliveries that record holds, `useRecordedDeliveries`), the record is the history: the replay only brought the agent
+   * back, and what it says of the past is dropped, its state (config, modes, commands, agents) kept. Otherwise the
+   * replay is the history, without the session context Gugu sent in front of a prompt: the one place a replayed
+   * message is read for it.
+   */
   endReplay(at = Date.now(), outcome?: TranscriptTurnOutcome): void {
     this.lastTurnError = outcome?.kind === 'error' ? outcome.detail ?? outcome.said ?? outcome.reason ?? null : null;
-    this.replayingHistory = false;
-    // 历史里最近一次送过的会话级背景与这次要送的一字不差 ⇒ agent 手上已经有了,❌ 不再追加一份
-    // (每次重开都追加会让同一段 ~20KB 在历史里越堆越多)。内容变了(规则改过、平台块升级)才送新的。
-    if (
-      this.pendingSessionContext
-      && this.lastReplayedSessionContext?.trim() === this.pendingSessionContext.trim()
-    ) {
-      this.pendingSessionContext = null;
+    this.foldingReplay = true;
+    try {
+      for (const event of this.replayedEvents.splice(0)) this.push(event);
+    } finally {
+      this.foldingReplay = false;
     }
-    this.lastReplayedSessionContext = null;
+    this.replayingHistory = false;
     const previousRunningAgentCount = this.lastRunningAgentCount;
     this.transcript.endReplay(at, outcome);
+    this.transcript.replaceHistory(this.recordedDeliveryIds instanceof Set ? [] : withoutReplayedContext(this.transcript.history));
     this.reconcileReplayedQueue();
     this.dispatchAgentsChangedIfNeeded(previousRunningAgentCount);
     this.applyEvent({ type: 'ReplayEnded', status: outcome?.kind === 'error' ? 'error' : 'complete' });
@@ -498,7 +506,7 @@ export class SessionCell {
    */
   abandonReplay(at = Date.now()): void {
     this.replayingHistory = false;
-    this.lastReplayedSessionContext = null;
+    this.replayedEvents = [];
     const previousRunningAgentCount = this.lastRunningAgentCount;
     this.transcript.endReplay(at);
     this.dispatchAgentsChangedIfNeeded(previousRunningAgentCount);
@@ -593,7 +601,7 @@ export class SessionCell {
       return;
     }
     if (event.kind === 'prompt_result') {
-      this.applyReceiptMetadata(event.requestId, event._meta);
+      this.applyReceiptMetadata(event.requestId, event._meta, event.userMessageId);
       const request = this.requests.get(event.requestId);
       if (event.error && request) this.promptEchoes.settle(request, event.error);
       if (this.promptEchoes.admissionClosed) this.dequeueAfterFailure = false;
@@ -620,6 +628,10 @@ export class SessionCell {
       }
       return;
     }
+    if (this.replayingHistory && !this.foldingReplay) {
+      this.replayedEvents.push(event);
+      return;
+    }
     // #3005 A compaction inside our own idle `/compact` cycle is not the person's `/compact`: say it ran while they were away.
     if (!this.replayingHistory && this.compacting && event.kind === 'compaction') event = { ...event, trigger: 'idle' };
     if (!this.replayingHistory && event.kind === 'message' && event.role === 'user') {
@@ -628,12 +640,6 @@ export class SessionCell {
       event = resolved;
       // Multiple inserted user messages can belong to the same foreground cycle.
       if (this.transcript.activeTurn && this.activeTurnCompletion) event = { ...event, steering: true };
-    }
-    // 会话级背景(③)是第一轮里**单独的一个文本块**;回放历史时这一家把它当用户的话原样放回来
-    // (Antigravity ACP 1.2.1 `session/load` 实测)。那不是用户说的 ⇒ 回放里丢掉,❌ 不画进转录。
-    if (this.replayingHistory && isReplayedSessionContext(event)) {
-      this.lastReplayedSessionContext = (event as { text: string }).text;
-      return;
     }
     if (
       this.deps.sessionModes === 'none'
@@ -1481,7 +1487,6 @@ export class SessionCell {
   private closeTurnCompletion(result: Result<SessionPromptResult, AcpSendPromptError> = ok({ queued: false })): void {
     this.retrying = null;
     this.interruptedForMessage = false;
-    this.yieldingRepliedAssistant = null;
     this.nativeInputAfterStart = false;
     this.providerTurnFailure = null;
     this.providerStderrFailure = null;
@@ -1604,21 +1609,27 @@ export class SessionCell {
     const finish = (point: AcpRevertPoint | null = null) => {
       if (this.activeTurnCompletion !== cycle) return;
       // A turn that made no point of its own may report the newest one, which an earlier message already carries.
-      if (point && point.before !== this.transcript.lastRevertAnchor()) this.transcript.setActiveRevertAnchor(point.before, point.files === true);
+      if (point && point.before !== this.transcript.lastRevertAnchor()) {
+        this.transcript.setActiveRevertAnchor(point.before, point.files === true);
+        // A point that is the id of the prompt that opened the turn (`pointIsPrompt`) names that message, learned only
+        // now: the commit that follows keeps it with the turn's receipts. A turn holding several prompts cannot tell whose.
+        const prompts = this.deps.revert?.pointIsPrompt
+          ? this.transcript.activeTurn?.items.filter(item => item.kind === 'message' && item.role === 'user') ?? [] : [];
+        if (prompts.length === 1) this.transcript.setNativeMessageId(prompts[0]!.id, point.before);
+      }
       this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId,
         stopReason: event.stopReason, ...(event.error ? { error: toSerializedError(Object.assign(new Error(event.error.message), event.error)) } : {}) });
       if (event.error || event.stopReason === 'error') {
-        if (this.requeuedAfterTokenBoundary) {
-          this.endWork({ kind: 'done', reason: 'end_turn' }, { foreground: event, dequeueQueuedPrompt: false,
-            result: ok({ queued: true, requeuedAfterTokenBoundary: true }) });
-          return;
-        }
+        // A delivery the provider refused at its token boundary is kept for the next turn (`requeuedAfterTokenBoundary`):
+        // that is the delivery's fact, handed to whoever sent it. The turn still ended as it ended (turn-identity C6).
+        const requeued = this.requeuedAfterTokenBoundary;
         const classified = classifyTurnFailure({ at: 'prompt',
           cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
           hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
           credentialRefusal: this.credentialRefusal });
         if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
-        if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: this.dequeueAfterFailure })) this.lastFailureProvisional = classified.provisional;
+        if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
+          ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;
       } else {
         const reason = event.stopReason;
         this.endWork(reason === 'end_turn' || reason === 'cancelled' || reason === 'refusal'
@@ -1647,8 +1658,13 @@ export class SessionCell {
     } else settle();
   }
 
-  private applyReceiptMetadata(requestId: string, meta: SessionPromptReceipt['_meta']): void {
+  private applyReceiptMetadata(requestId: string, meta: SessionPromptReceipt['_meta'], nativeMessageId?: string): void {
     const request = this.requests.get(requestId);
+    // A prompt response that names the person's message (ACP `userMessageId`) gives the same id its record keeps.
+    if (request && nativeMessageId) {
+      this.transcript.setNativeMessageId(request.messageId, nativeMessageId);
+      this.emitTranscriptChanged();
+    }
     // Only a harness that can revert gets revert points: no hook, no entry.
     const point = this.deps.revert ? guguRevertPoint(meta) : null;
     if (request && point) {
@@ -1949,8 +1965,15 @@ export class SessionCell {
 
   /** 这一轮怎么结算:为插话停下的、被掩盖的失败,各按实情;其余照 stopReason。 */
   private settledOutcome(stopReason: StopReason): TranscriptTurnOutcome {
-    if (stopReason === 'cancelled' && this.interruptedForMessage) {
-      return { kind: 'cancelled', reason: 'interrupted_for_message' };
+    // A turn the host cancelled ended because it was cancelled, whatever its harness answers (MiMo answers `end_turn`):
+    // the host knows it sent the cancel; every reader takes the outcome from here (turn-identity C6).
+    // A harness that reports a turn it gave up on as cancelled (`turnFailure.cancelledWithoutCancel`): when the host
+    // sent no cancel, nobody stopped it; it failed.
+    if (stopReason === 'cancelled' && this.machine.phase.kind !== 'cancelling' && this.deps.turnFailure?.cancelledWithoutCancel) {
+      return { kind: 'error', reason: 'prompt_failed' };
+    }
+    if (stopReason === 'cancelled' || this.machine.phase.kind === 'cancelling') {
+      return this.interruptedForMessage ? { kind: 'cancelled', reason: 'interrupted_for_message' } : { kind: 'cancelled', reason: 'cancelled' };
     }
     const refused = this.deps.hostCredentials ? refusedTurnOutcome(this.credentialRefusal) : null;
     if (stopReason === 'end_turn' && refused) return refused;
@@ -2002,18 +2025,6 @@ export class SessionCell {
       return result;
     }
     if (this.reverting) return acpErr.sessionBusy('Conversation revert is in progress.');
-    if (!opts?.fromQueue && prompt.origin === 'communication' && this.machine.phase.kind === 'working'
-      && this.canYieldRepliedAssistant(prompt.text)) {
-      // QueuePrompt synchronously saves through the manager callback. The new input must
-      // remain outside the provider: native cancel withdraws all of its pending inputs.
-      const held = this.dispatchFor<AcpSendPromptError>({ type: 'QueuePrompt', prompt }, ['invalid_state']);
-      if (!held.success) return held;
-      this.yieldingRepliedAssistant = prompt.text;
-      this.yieldRepliedAssistantAtToolBoundary();
-      const queued = ok({ queued: true });
-      opts?.onAdmission?.(queued);
-      return queued;
-    }
     // Preserve input order; explicit queue steering (and the owner overtaking someone else's turn) may bypass waiting inputs.
     const steerIfBusy = opts?.steerIfBusy === true
       && (opts.fromQueue === true || opts.overtakeQueue === true || this.machine.queuedPrompts.length === 0);
@@ -2211,8 +2222,10 @@ export class SessionCell {
       // ③ 只在**第一次真正发出去的那一轮**随行,发完即清。放在最前面:它是这场会话的
       // 常驻背景,该在用户这一句之前被读到。
       // ⚠️ 在 await 之后、构造请求之前取并清空 —— 并发的第二轮不会再带上它。
-      const sessionContext = this.pendingSessionContext;
+      const pendingContext = this.pendingSessionContext;
       this.pendingSessionContext = null;
+      // This agent session already holds the same context: its last process was sent it (the host keeps that, not the replay).
+      const sessionContext = pendingContext && nativePromptDigest(pendingContext) !== this.deps.sessionContextSent ? pendingContext : null;
       const contextBlocks = sessionContext
         ? [{ type: 'text' as const, text: sessionContext }]
         : [];
@@ -2258,7 +2271,8 @@ export class SessionCell {
       };
       // Bind the exact native bytes to the person's own prompt, without putting any marker on the wire: a record holds
       // the native prompt, and the host restores what the person sent from this receipt (`host-prompts.ts`).
-      submittedMessage._meta = { ...submittedMessage._meta, ...nativePromptMeta(promptRequest.prompt) };
+      submittedMessage._meta = { ...submittedMessage._meta, ...nativePromptMeta(promptRequest.prompt),
+        ...(sessionContext ? { [SESSION_CONTEXT_SENT]: { digest: nativePromptDigest(sessionContext), providerSessionId: this.acpSessionId } } : {}) };
       if (!nativeSteer) this.push({ ...submittedMessage, steering: true, trigger: undefined }, true);
       this.rawLog.record({
         kind: 'prompt',
@@ -2394,38 +2408,6 @@ export class SessionCell {
       this.push({ kind: 'prompt_result', requestId, error: toSerializedError(error) });
       return this.failedPrompt(toSerializedError(error));
     }
-  }
-
-  /**
-   * #566 A personal assistant that already sent its reply may yield its trailing turn to the owner's
-   * next message — only at a tool boundary with nothing else of the turn still in flight.
-   */
-  private canYieldRepliedAssistant(text: string): boolean {
-    const ownerId = this.deps.assistantOwnerId;
-    return ownerId !== undefined && !this.nativeInputAfterStart
-      && this.runningToolIds().size === 0 && this.lastRunningAgentCount === 0
-      && this.lastRunningCommandTaskIds.length === 0 && this.machine.pendingPermissions.length === 0
-      && canYieldRepliedAssistant(this.transcript.activeTurn, text, ownerId);
-  }
-
-  private yieldRepliedAssistantAtToolBoundary(): void {
-    const text = this.yieldingRepliedAssistant;
-    if (!text) return;
-    this.yieldingRepliedAssistant = null;
-    // A new tool can arrive while QueuePrompt synchronously saves. Abandon yielding,
-    // retaining the normal queue; never wait for that tool and then cancel its work.
-    if (this.deps.queuedPromptsPersisted?.() !== true || !this.canYieldRepliedAssistant(text)) return;
-    // 用户已经自己点了停止(phase 已是 cancelling)⇒ 这一轮是用户停的,❌ 改标成「为插话停下」。
-    if (this.machine.phase.kind !== 'working') return;
-    this.interruptedForMessage = true;
-    void this.cancel().then((result) => {
-      if (!result.success) {
-        this.deps.logger.warn('SessionCell: interrupt for mid-turn message failed', {
-          sessionId: this.sessionId,
-          error: result.error,
-        });
-      }
-    });
   }
 
   /** A refused preparation leaves the queued input in place and retries it with backoff. */
@@ -2811,6 +2793,7 @@ export class SessionCell {
   }
 
   private emitTranscriptChanged(): void {
+    if (this.foldingReplay) return;
     this.deps.callbacks?.onTranscriptChanged?.();
   }
 }
@@ -2907,8 +2890,22 @@ function promptTrigger(prompt: { origin?: QueuedPrompt['origin']; text: string }
   return { kind: 'delivery', ...(chatIds.length ? { chatIds } : {}) };
 }
 
-function isReplayedSessionContext(event: NormalizedEvent): boolean {
-  return event.kind === 'message' && event.role === 'user' && isSessionContextText(event.text);
+/**
+ * Replayed history without the session context Gugu sent in front of a prompt (`@@@replay-is-history`): an agent
+ * replays it as the person's words, as one message of its own (Antigravity ACP 1.2.1) or joined with theirs.
+ */
+function withoutReplayedContext(turns: readonly TranscriptTurn[]): TranscriptTurn[] {
+  return turns.map((turn) => {
+    let changed = false;
+    const items = turn.items.flatMap((item) => {
+      if (item.kind !== 'message' || item.role !== 'user') return [item];
+      const text = withoutSessionContext(item.text);
+      if (text === item.text) return [item];
+      changed = true;
+      return text ? [{ ...item, text, content: [{ type: 'text' as const, text }] }] : [];
+    });
+    return changed ? { ...turn, items } : turn;
+  });
 }
 
 function outcomeFromStopReason(stopReason: StopReason): TranscriptTurnOutcome {

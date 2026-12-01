@@ -1,0 +1,80 @@
+import { sessionSummarySchema, transcriptTurnSchema, type AcpRuntimeApiContract, type SessionSummary, type TranscriptTurn } from '@gugu/session-core/acp';
+import { ReplicaState } from '@gugu/session-wire';
+import type { ContractClient } from '@gugu/session-wire/api';
+import { z } from 'zod';
+import { dropRunningTurn, journalLineId, keepRunningTurn } from '@main/core/sessions/session-journal';
+import { keepNativePromptReceipts } from '@main/core/sessions/native-prompt-receipts';
+import { log } from '@main/lib/logger';
+
+const sessionSummaryListSchema = z.record(z.string(), sessionSummarySchema);
+
+/** How often a streaming turn's copy is written at most. */
+const COPY_EVERY_MS = 1_000;
+
+type Client = Pick<ContractClient<AcpRuntimeApiContract>, 'sessions' | 'session'>;
+
+/**
+ * Keeps the copy of each running turn (`@@@running-turn-copy` in session-journal.ts) as the runtime streams it, while
+ * its session works. The copy goes when the runtime commits the turn (`committed`), the commit being in the journal by
+ * then; a turn committed is never copied again, however late its last stream event arrives.
+ */
+export async function watchRunningTurns(client: Client): Promise<{ committed(sessionId: string, turn: TranscriptTurn): void; dispose(): void }> {
+  const watched = new Map<string, { providerId: string; replica: ReplicaState<TranscriptTurn | null>; timer: ReturnType<typeof setTimeout> | null; latest: TranscriptTurn | null }>();
+  const committed = new Set<string>();
+
+  const write = (sessionId: string) => {
+    const one = watched.get(sessionId);
+    if (!one) return;
+    one.timer = null;
+    const turn = one.latest;
+    if (!turn || turn.outcome || turn.endedAt !== undefined || committed.has(journalLineId(turn))) return;
+    // A prompt's receipt, and the turn it opened, are kept once the runtime has it, not when the turn ends: the record
+    // gets the prompt before then, and a turn that never ends is never committed (`@@@turn-identity`).
+    try { keepNativePromptReceipts(sessionId, turn); } catch (error) { log.warn('runningTurns: a running turn\'s receipts were not kept', { sessionId, error: String(error) }); }
+    void keepRunningTurn(sessionId, one.providerId, turn).catch((error: unknown) => log.warn('runningTurns: a running turn was not copied', { sessionId, error: String(error) }));
+  };
+  const watch = (sessionId: string, providerId: string) => {
+    const one = {
+      providerId,
+      timer: null as ReturnType<typeof setTimeout> | null,
+      latest: null as TranscriptTurn | null,
+      replica: new ReplicaState<TranscriptTurn | null>(client.session.state({ sessionId }, 'activeTurn'), {
+        schema: transcriptTurnSchema.nullable(),
+        onChange: (turn) => {
+          one.latest = turn;
+          one.timer ??= setTimeout(() => write(sessionId), COPY_EVERY_MS);
+        },
+      }),
+    };
+    watched.set(sessionId, one);
+    void one.replica.ready.catch((error: unknown) => log.warn('runningTurns: a running turn could not be watched', { sessionId, error: String(error) }));
+  };
+  const unwatch = (sessionId: string) => {
+    const one = watched.get(sessionId);
+    if (!one) return;
+    watched.delete(sessionId);
+    if (one.timer) clearTimeout(one.timer);
+    void one.replica.dispose();
+  };
+  const follow = (list: Record<string, SessionSummary>) => {
+    const working = new Map(Object.values(list).filter(row => row.lifecycle === 'working' || row.lifecycle === 'cancelling').map(row => [row.sessionId, row.providerId]));
+    for (const [sessionId, providerId] of working) if (!watched.has(sessionId)) watch(sessionId, providerId);
+    for (const sessionId of [...watched.keys()]) if (!working.has(sessionId)) unwatch(sessionId);
+  };
+
+  const sessions = new ReplicaState<Record<string, SessionSummary>>(client.sessions.state(undefined, 'list'), { schema: sessionSummaryListSchema, onChange: follow });
+  await sessions.ready;
+  follow(sessions.current());
+  return {
+    committed(sessionId, turn) {
+      committed.add(journalLineId(turn));
+      const one = watched.get(sessionId);
+      if (one?.timer) { clearTimeout(one.timer); one.timer = null; }
+      void dropRunningTurn(sessionId).catch((error: unknown) => log.warn('runningTurns: a committed turn\'s copy was not removed', { sessionId, error: String(error) }));
+    },
+    dispose() {
+      void sessions.dispose();
+      for (const sessionId of [...watched.keys()]) unwatch(sessionId);
+    },
+  };
+}

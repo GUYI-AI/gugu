@@ -125,14 +125,14 @@ it('keeps markdown and code/text separate and leaves keys outside a file on the 
 })
 
 it('binds HTML zoom to the displayed iframe and refuses unrelated and hidden sources', async () => {
-  await harness.render(createElement(HtmlPreviewSurface, { fileName: 'page.html', url: 'blob:current', onLink() {} }))
+  await harness.render(createElement(HtmlPreviewSurface, { fileName: 'page.html', url: 'blob:current', onLink: () => true }))
   const frame = harness.container.querySelector('iframe')!
   const change = (source: MessageEventSource | null) => window.dispatchEvent(new MessageEvent('message', { source, data: { type: 'gugu-preview-zoom', command: 'zoomIn' } }))
   await act(async () => { change(window); change(null) })
   expect(readInterface('gugu.file-content-zoom.html')).toBeUndefined()
   await act(async () => change(frame.contentWindow))
   expect(readInterface<number>('gugu.file-content-zoom.html')).toBeCloseTo(1.2)
-  await harness.render(createElement(HtmlPreviewSurface, { fileName: 'page.html', url: 'blob:next', onLink() {} }))
+  await harness.render(createElement(HtmlPreviewSurface, { fileName: 'page.html', url: 'blob:next', onLink: () => true }))
   const next = harness.container.querySelectorAll('iframe')[1]!
   // Loading is not permission to update the visible old document's preference.
   await act(async () => change(next.contentWindow))
@@ -207,8 +207,8 @@ it('zooming one of two previews of a kind leaves the other at its ratio; a previ
 
 it('zooming one of two HTML pages side by side sends the new ratio to that page only', async () => {
   await harness.render(createElement('div', null,
-    createElement(HtmlPreviewSurface, { fileName: 'left.html', url: 'blob:left', onLink() {} }),
-    createElement(HtmlPreviewSurface, { fileName: 'right.html', url: 'blob:right', onLink() {} })))
+    createElement(HtmlPreviewSurface, { fileName: 'left.html', url: 'blob:left', onLink: () => true }),
+    createElement(HtmlPreviewSurface, { fileName: 'right.html', url: 'blob:right', onLink: () => true })))
   const [left, right] = Array.from(harness.container.querySelectorAll('iframe'))
   const sent = (frame: HTMLIFrameElement) => vi.spyOn(frame.contentWindow!, 'postMessage')
   const toLeft = sent(left!)
