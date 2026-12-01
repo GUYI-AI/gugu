@@ -11,7 +11,7 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/electron/foundation/engine-downloader.ts",
+    "file": "apps/desktop/electron/engine-downloader.ts",
     "count": 2
   },
   {

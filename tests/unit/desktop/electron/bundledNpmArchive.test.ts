@@ -8,8 +8,8 @@ import { promisify } from 'node:util'
 import { build } from 'esbuild'
 import JSZip from 'jszip'
 import { createHash } from 'node:crypto'
-import { prepareBundledNpm } from '../../../../apps/desktop/electron/foundation/bundled-npm/cache'
-import { parseBundleManifest } from '../../../../apps/desktop/electron/foundation/bundled-npm/format.cjs'
+import { prepareBundledNpm } from '../../../../apps/desktop/electron/bundled-npm/cache'
+import { parseBundleManifest } from '../../../../apps/desktop/electron/bundled-npm/format.cjs'
 
 const require = createRequire(import.meta.url)
 const { archivePackedNpm } = require('../../../../scripts/build/archive-packed-npm.cjs') as {
@@ -146,7 +146,7 @@ describe('offline npm archive', () => {
   test('concurrent independent processes publish and verify the same complete cache', async () => {
     const f = fixture()
     await archivePackedNpm({ appDir: f.app })
-    const source = path.resolve(__dirname, '../../../../apps/desktop/electron/foundation/bundled-npm/cache.ts')
+    const source = path.resolve(__dirname, '../../../../apps/desktop/electron/bundled-npm/cache.ts')
     const bundled = await build({
       stdin: {
         contents: `import {prepareBundledNpm} from ${JSON.stringify(source)}; prepareBundledNpm(process.argv[2], {GUGU_HOME:process.argv[3]}).then(p=>process.stdout.write(p)).catch(e=>{console.error(e);process.exitCode=1})`,
@@ -246,7 +246,7 @@ describe('offline npm archive', () => {
   test('accepts a complete cache published after its initial absence check', async () => {
     const f = fixture()
     await archivePackedNpm({ appDir: f.app })
-    const source = path.resolve(__dirname, '../../../../apps/desktop/electron/foundation/bundled-npm/cache.ts')
+    const source = path.resolve(__dirname, '../../../../apps/desktop/electron/bundled-npm/cache.ts')
     const bundled = await build({
       stdin: { contents: `export {prepareBundledNpm} from ${JSON.stringify(source)}`, resolveDir: process.cwd(), loader: 'ts' },
       bundle: true, platform: 'node', format: 'cjs', write: false
