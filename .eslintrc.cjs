@@ -353,7 +353,7 @@ module.exports = {
       // certificates, deadlines and failure wording are decided there. Node's globals and raw stacks skip all of it:
       // behind a system-only proxy every Gugu tool call failed while the rest of the app worked. Tests stub on purpose.
       files: ['apps/desktop/electron/**', 'packages/core/src/**', 'packages/session-core/src/**', 'packages/session-runtime/src/**', 'packages/session-plugins/src/**'],
-      excludedFiles: ['**/*.test.*', '**/test-support/**', '**/__tests__/**', 'apps/desktop/electron/egress/**', 'packages/core/src/shared/egress/**', 'packages/core/src/local/loopback.ts', 'apps/desktop/electron/foundation/lib/file-response.ts'],
+      excludedFiles: ['**/*.test.*', '**/test-support/**', '**/__tests__/**', 'apps/desktop/electron/egress/**', 'apps/desktop/electron/foundation/egress/**', 'packages/core/src/shared/egress/**', 'packages/core/src/local/loopback.ts', 'apps/desktop/electron/foundation/lib/file-response.ts'],
       rules: {
         'no-restricted-globals': ['error', ...['fetch', 'WebSocket'].map((name) => ({ name, message: egressMessage }))],
         // Overrides replace a rule whole: the AbortSignal.any entry is repeated from the top level.

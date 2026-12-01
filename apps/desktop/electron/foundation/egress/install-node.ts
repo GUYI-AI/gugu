@@ -1,7 +1,7 @@
 import { createEgress, installEgress, installEnvironmentFetch, type EgressBackend } from '@gugu/core/shared/egress'
 import { installSystemCertificates, nodeEgressBackend } from './node'
 import { createEnvironmentFetch } from './environment'
-import { envRoutes, installProxyRoutes, type RoutesFor } from '../../egress/proxy-route'
+import { envRoutes, installProxyRoutes, type RoutesFor } from './proxy-route'
 
 const stderrLog: EgressBackend['log'] = ({ kind, host, backend }) => {
   process.stderr.write(`${JSON.stringify({ event: 'egress: no answer', kind, host, backend })}\n`)

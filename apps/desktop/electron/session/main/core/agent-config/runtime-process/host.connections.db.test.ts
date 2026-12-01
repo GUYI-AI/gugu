@@ -1,4 +1,4 @@
-import { installNodeEgress } from '../../../../../egress/install-node'
+import { installNodeEgress } from '../../../../../foundation/egress/install-node'
 /**
  * #2507 宿主这一层(renderer ↔ worker 之间)的两件事,走真的连接表与真的 run context 解析:
  *

@@ -1,6 +1,6 @@
 import { Agent, Dispatcher, ProxyAgent, WebSocket as UndiciWebSocket, fetch as undiciFetch } from 'undici'
 import { EgressError, causeCode, type EgressBackend, type EgressErrorKind } from '@gugu/core/shared/egress'
-import { ProxyRouteError, type ProxyRoute, type RoutesFor } from '../../egress/proxy-route'
+import { ProxyRouteError, type ProxyRoute, type RoutesFor } from './proxy-route'
 export { installSystemCertificates } from './certificates'
 
 export interface NodeBackendOptions {

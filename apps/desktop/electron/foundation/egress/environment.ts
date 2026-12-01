@@ -1,6 +1,6 @@
 import { createEgress, type EgressBackend, type EnvironmentFetch, type Egress } from '@gugu/core/shared/egress'
 import { nodeEgressBackend } from './node'
-import { envRoutes } from '../../egress/proxy-route'
+import { envRoutes } from './proxy-route'
 
 const ENVIRONMENT_INPUTS = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'] as const
 
