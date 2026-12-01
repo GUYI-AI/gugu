@@ -10,6 +10,9 @@ import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { HistoryCursor } from '@gugu/session-core/acp/client';
 import { collectBackgroundCommandRoster } from '@gugu/session-chat-ui';
 import { WireError } from '@gugu/session-wire';
+import { runInAction } from 'mobx';
+import type { AcpLiveSession } from '@renderer/lib/acp/acp-live-session';
+import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { host, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
 
 
@@ -116,6 +119,73 @@ beforeEach(() => {
   custody.mockClear();
 });
 afterEach(() => vi.restoreAllMocks());
+
+describe('changing the model on a live session', () => {
+  function setupModelChange() {
+    const { store, internals } = makeStore();
+    const setModelOption = vi.fn<AcpLiveSession['setModelOption']>();
+    internals.session = { setModelOption } satisfies Pick<AcpLiveSession, 'setModelOption'>;
+    const toastError = vi.spyOn(store, '_toastError');
+    runInAction(() => {
+      store.modelSettingError = 'previous model failure';
+      store._modelSettingRecovery = true;
+    });
+    return { store, setModelOption, toastError };
+  }
+
+  it.each(['returned', 'thrown'])('exposes a %s model rejection with only the first detail line', async (mode) => {
+    const { store, setModelOption, toastError } = setupModelChange();
+    const error = {
+      data: { kind: 'model-unavailable', requestedValue: 'requested-model' },
+      message: 'Model disabled\nFurther diagnostic details',
+    };
+    if (mode === 'returned') setModelOption.mockResolvedValueOnce({ success: false, error });
+    else setModelOption.mockRejectedValueOnce(error);
+
+    await expect(store.setModel('requested-model')).resolves.toEqual({
+      kind: 'model-unavailable',
+      requestedValue: 'requested-model',
+    });
+    expect(setModelOption).toHaveBeenCalledExactlyOnceWith('model', 'requested-model');
+    expect(store.modelSettingError).toBe(translateSessionMessage('taskError.settingFailedRetry'));
+    expect(store._modelSettingRecovery).toBe(false);
+    expect(toastError).toHaveBeenCalledExactlyOnceWith('acpFailure.changeModel', error, 'Model disabled');
+  });
+
+  it('preserves the previous picker error if a turn starts before the model change', async () => {
+    const { store, setModelOption, toastError } = setupModelChange();
+    setModelOption.mockResolvedValueOnce({ success: false, error: { cause: { name: 'LiveSettingBusy' } } });
+
+    await expect(store.setModel('requested-model')).resolves.toBeNull();
+    expect(store.modelSettingError).toBe('previous model failure');
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it('clears the previous picker error and forwards the effective model when applied', async () => {
+    const { store, setModelOption, toastError } = setupModelChange();
+    setModelOption.mockResolvedValueOnce({
+      success: true,
+      data: { status: 'applied', effectiveValue: 'effective-model', channel: 'acp-config-option' },
+    });
+
+    await expect(store.setModel('requested-model')).resolves.toEqual({
+      kind: 'applied',
+      effectiveValue: 'effective-model',
+    });
+    expect(store.modelSettingError).toBeNull();
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it('routes an ordinary failure through the shared setting error path', async () => {
+    const { store, setModelOption, toastError } = setupModelChange();
+    const error = new Error('provider failure');
+    setModelOption.mockResolvedValueOnce({ success: false, error });
+
+    await expect(store.setModel('requested-model')).resolves.toBeNull();
+    expect(store.modelSettingError).toBe(translateSessionMessage('taskError.settingFailedRetry'));
+    expect(toastError).toHaveBeenCalledExactlyOnceWith('acpFailure.changeModel', error);
+  });
+});
 
 describe('#7304 原地回退后的历史对账', () => {
   async function setup(canRevert = true) {
