@@ -231,7 +231,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // Listen for RPC-triggered quote
   useEffect(() => {
     const handler = (e: Event) => {
-      const { messageId, senderName = '', content, source } = (e as CustomEvent).detail as NonNullable<ChatMessageComposerProps['quoteContent']>
+      const { messageId, senderName = '', content, source } = (e as CustomEvent<NonNullable<ChatMessageComposerProps['quoteContent']>>).detail
       setQuoteText({ messageId, senderName, content, source })
     }
     window.addEventListener(UI_EVENTS.quoteMessage, handler)
@@ -239,7 +239,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   }, [setQuoteText])
 
   const handleDelete = useCallback((messageId: string) => {
-    deleteMessage(messageId).catch((err) => {
+    deleteMessage(messageId).catch((err: unknown) => {
       console.error('[ChatAreaPanel] deleteMessage failed', err)
     })
   }, [deleteMessage])
@@ -272,7 +272,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   })
 
   const handleReaction = useCallback((messageId: string, emoji: string) => {
-    void toggleReaction(messageId, emoji).catch((error) => toast(t('message.actions.react'), 'error', safeFailureLine(String((error as Error)?.message ?? error))))
+    void toggleReaction(messageId, emoji).catch((error: unknown) => toast(t('message.actions.react'), 'error', safeFailureLine(String((error as Error)?.message ?? error))))
   }, [toggleReaction, toast, t])
 
   const groupAgentIds = useMemo(() => groupCollabSnapshot?.agents.map((agent) => agent.id) ?? [], [groupCollabSnapshot?.agents])

@@ -119,7 +119,7 @@ function zoomCommandForKey(event: KeyboardEvent): FileZoomCommand | null {
 export function bindFileZoom(element: HTMLElement, apply: (command: FileZoomCommand) => boolean | void): () => void {
   element.setAttribute(FILE_ZOOM_ATTRIBUTE, '');
   const command = (event: Event) => {
-    const detail = (event as CustomEvent).detail;
+    const detail = (event as CustomEvent<{ command?: unknown; handled?: boolean } | null>).detail;
     if (!isFileZoomCommand(detail?.command)) return;
     detail.handled = apply(detail.command) !== false;
   };

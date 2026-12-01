@@ -39,9 +39,7 @@ export function AgentShareHost() {
   // 号一到位就地变成可复制的名片(❌ 一句 toast 把人挡在外面)。
   useEffect(() => {
     const handleSessionpageShareAgent = (event: Event) => {
-      const detail = (event as CustomEvent).detail as
-        | { agentUserId?: string; displayName?: string; sessionId?: string }
-        | undefined
+      const detail = (event as CustomEvent<{ agentUserId?: string; displayName?: string; sessionId?: string } | undefined>).detail
       if (!detail?.agentUserId) return
       const contact = contacts.find((c) => c.id === detail.agentUserId)
       const name = contact?.alias?.trim() || contact?.display_name || detail.displayName || detail.agentUserId

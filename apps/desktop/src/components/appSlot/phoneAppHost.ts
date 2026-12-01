@@ -155,7 +155,7 @@ export function hostAppFrame(
         post: (message) => port1.postMessage(message),
         close: () => port1.close(),
       })
-      port1.onmessage = (event) => relay.fromPage(page, event.data)
+      port1.onmessage = (event: MessageEvent<unknown>) => relay.fromPage(page, event.data)
       port1.start()
       heldPort = port2
       handOverPort()
@@ -598,7 +598,7 @@ export function hostAppFrame(
   // as long as the browser holds an activation (Chromium: 5 s), for this App's frame only.
   let commandGestureUntil = 0
   let documentStarted = false
-  const onMessage = (messageEvent: MessageEvent) => {
+  const onMessage = (messageEvent: MessageEvent<unknown>) => {
     if (!channel.accepts(messageEvent)) return
     const message = messageEvent.data as FrameToHost | null
     if (!message || message.m !== APP_FRAME_MARKER) return
