@@ -57,24 +57,21 @@ it('the screen layout and where Apps are placed move into the last signed-in acc
   expect(left('gugu.screen-layout.v1', 'gugu.app-placement.v1')).toEqual([])
 })
 
-it('per-account memories: tab placement, participant panes, recent tasks, recent searches, last @mention, the referral draft', async () => {
+it('per-account memories: tab placement, recent tasks, recent searches, last @mention, the referral draft', async () => {
   const { readViewState } = await start({
     'gugu.tab-placement.v1:acc': JSON.stringify({ 'folder:/docs': 'beside', bad: 'nope' }),
-    'gugu.group-participant-pane.v1:acc': JSON.stringify({ rightWidth: 520, placements: {} }),
     'gugu:recent-tasks:acc': JSON.stringify(['t1', 't2']),
     'gugu.globalSearch.recent': JSON.stringify({ c1: ['alpha'], '*': ['beta'] }),
     'gugu:group-mention:acc/c1': 'member-1',
     'gugu:referral-entry-review:acc': 'CODE42',
   }, async () => {
     await import('../../../apps/desktop/src/session/renderer/features/tabs/tab-placement-memory')
-    await import('../../../apps/desktop/src/session/renderer/features/chats/group-participant-panes')
     await import('../../../apps/desktop/src/session/renderer/features/command-palette/recent-tasks')
     await import('../../../apps/desktop/src/session/renderer/features/global-search/search-session')
     await import('../../../apps/desktop/src/lib/groupMentionRecall')
     await import('../../../apps/desktop/src/components/referralPreview/ReferralPreview')
   })
   expect(readViewState({ conversation: '', panel: 'tab-placement', account: 'acc' })).toEqual({ placements: { 'folder:/docs': 'beside' } })
-  expect(readViewState({ conversation: '', panel: 'participant-panes', account: 'acc' })).toEqual({ rightWidth: 520, placements: {} })
   expect(readViewState({ conversation: '', panel: 'recent-tasks', account: 'acc' })).toEqual({ ids: ['t1', 't2'] })
   expect(readViewState({ conversation: 'c1', panel: 'search-recent', account: 'acc' })).toEqual({ words: ['alpha'] })
   expect(readViewState({ conversation: '*', panel: 'search-recent', account: 'acc' })).toEqual({ words: ['beta'] })

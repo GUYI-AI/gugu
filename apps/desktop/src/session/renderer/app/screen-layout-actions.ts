@@ -15,7 +15,6 @@ import { readChatSummaries } from '@/lib/chatSummariesBridge';
 import { subscribeChatRemovals } from '@/lib/chatRemovalBridge';
 import { isScreenView } from './screen-views';
 import { contentKey, MAX_SCREEN_BLOCKS, screenLayout, type ScreenBlockContent, type ScreenLayoutSnapshot, type ScreenSession, type WindowableContent } from './screen-layout';
-import { groupParticipantPanes } from '@renderer/features/chats/group-participant-panes';
 import { chatViewOf, roomListsSession, roomOfEntry } from '@renderer/features/sidebar/inner-sidebar-scope';
 import { tabFullscreen } from '@renderer/features/tabs/tab-fullscreen';
 import { dropShapeOf, hideDropHighlight, showDropHighlight, type DropShape } from '@renderer/lib/drop-highlight';
@@ -158,7 +157,7 @@ export function ensureScreenLayoutSync(): void {
   pruneGoneChats();
   // 左边列表把拼成一组的几行并在一处(spec session-page「拼在一屏的几块是一组」):列表自己不认这屏,由这里喂。
   reaction(
-    () => groupParticipantPanes.joinedGroups(screenLayout.joinedGroups),
+    () => screenLayout.joinedGroups,
     (groups) => sidebarStore.setJoinedGroups(groups),
     { fireImmediately: true }
   );
@@ -331,12 +330,6 @@ export function focusScreenBlock(blockId: string): void {
 
 /** 从这屏拿走一块(⋮⋮ 拖回内层侧栏或松在不收的地方、侧栏一行右键「取消并排」、一块最后一格关掉)。 */
 export function closeScreenBlock(blockId: string): void {
-  const participantOf = groupParticipantPanes.ownerOf(blockId);
-  if (participantOf) {
-    groupParticipantPanes.hide(participantOf);
-    followFocus();
-    return;
-  }
   if (screenLayout.close(blockId)) followFocus();
 }
 
