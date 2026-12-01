@@ -44,6 +44,8 @@ const ROOTS: Record<string, string> = { 'session:bound-task': '/home/me/task', '
 vi.mock('./app-files', async (original) => ({
   ...await original<object>(),
   openAppFile: async (_page: unknown, args: { ref: Record<string, unknown> }) => ({ entry: { ...args.ref, name: 'a.md' }, docName: 'doc', access: 'rw', self: { userId: 'me', name: 'Me' } }),
+}));
+vi.mock('./app-workspace-location', () => ({
   localRootOf: async ({ workspace }: { workspace: string }) => {
     if (!ROOTS[workspace]) throw Object.assign(new Error('not here'), { code: 'not-found' });
     return { workspaceRoot: ROOTS[workspace], projectId: 'p-1', workspaceId: null };

@@ -501,7 +501,7 @@ async function workspaceRelativeFile(place: WorkspacePlace | null, filePath?: st
   if (!filePath) return null;
   if (!path.isAbsolute(filePath)) return filePath.split(path.sep).join('/');
   if (!place) return null;
-  const { localRootOf } = await import('@main/core/extensions/app-files');
+  const { localRootOf } = await import('./app-workspace-location');
   const found = await localRootOf(place).catch(() => null);
   if (!found) return filePath;
   const { canonicalPath, inWorkingCopy } = await import('@gugu/session-core/files');
@@ -1258,7 +1258,7 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
   if (!sessionId) {
     // A project's root folder, or one of its folders (`folder:`, on this computer or another — its path is said only here).
     const target = workspaceTarget({ workspace: id });
-    const { localRootOf } = await import('@main/core/extensions/app-files');
+    const { localRootOf } = await import('./app-workspace-location');
     const root = mayReachWorkspace ? await localRootOf({ workspace: id }).catch(() => null) : null;
     const projectId = 'project' in target ? target.project : root?.projectId;
     const elsewhere = 'folder' in target && !(await (await import('@main/core/sessions/session-family')).otherMachines().isThisDevice(target.folder.deviceId));
@@ -1748,7 +1748,7 @@ async function selectionMenuOf(page: SurfaceBinding, ref: AppFileRef) {
   const { conversation, folders, own } = selectionPlace(page, ref);
   let named = own;
   if (own && 'workspace' in ref && !folders.some((folder) => folder.workspace === ref.workspace)) {
-    const { localRootOf } = await import('@main/core/extensions/app-files');
+    const { localRootOf } = await import('./app-workspace-location');
     named = await localRootOf({ workspace: ref.workspace }).then(() => true, () => false);
   }
   return selectionMenu(conversation, named, true, requireHost().presentation().locale);
