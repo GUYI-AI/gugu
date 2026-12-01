@@ -108,7 +108,7 @@ export function resolveComposerModelPanel(input: {
 
 import { formatTokenCount, metadataSeparator } from '@gugu/session-shared/format';
 
-export function formatContextWindow(tokens: number): string {
+function formatContextWindow(tokens: number): string {
   // 进位判据与别处同一份(session-shared);这里只换成「N tokens」的写法。
   const count = formatTokenCount(tokens);
   if (count.endsWith('M')) return `${(tokens / 1_000_000).toFixed(0)}M tokens`;

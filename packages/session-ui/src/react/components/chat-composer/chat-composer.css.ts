@@ -804,7 +804,7 @@ export const modelDetailFastThumb = style({
     [`${modelDetailFastSwitch}[aria-checked="true"] &`]: { transform: 'translateX(10px)', backgroundColor: vars.background },
   },
 });
-export const contextThresholdContent = style({ width: '11rem', padding: '0.25rem' });
+const contextThresholdContent = style({ width: '11rem', padding: '0.25rem' });
 export const modelDetailSubmenu = style([contextThresholdContent, { width: '11.5rem', gap: 0 }]);
 export const contextThresholdInput = style({
   width: '100%', minHeight: '2rem', borderRadius: tokenVars.radiusMd, background: 'transparent',
@@ -1674,7 +1674,7 @@ export const composerPanelItemIcon = style({
  * 左右内距相等(owner 11-25「entry 离右边太远、左边太近」):logo 离面板左边 = 勾离面板右边;
  * 勾那一列只有 14px,没选中的行不再空出 `composerPanelItem` 那 2.25rem 的勾位。
  */
-export const MODEL_ROW_INLINE_PADDING = '1rem';
+const MODEL_ROW_INLINE_PADDING = '1rem';
 export const modelPanelItemCompact = style({
   alignItems: 'center',
   paddingTop: '0.375rem',
