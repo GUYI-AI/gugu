@@ -43,6 +43,9 @@ async function main(): Promise<void> {
   installHostEgress()
   const { startSessionHostWsServer } = await loadHostWsServer()
   const { bootSessionHostCore, disposeEmdashModule, setSessionMessageRouter } = await loadEmbeddedBoot()
+  // 资源库 → MCP「咕咕提供」lists tools with the host's own listers; hand them in before boot (dynamic: after the hook).
+  const { wireProvidedTools } = await import('./sessionpage/provided-tools-wiring')
+  wireProvidedTools()
   const { log } = await loadLogger()
 
   // 咕咕壳(main.ts)在 boot 前给任务宿主接的十几个融合钩子里,只有这一个是 boot 硬要求的:
