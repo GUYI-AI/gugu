@@ -40,10 +40,10 @@ export async function removeRetiredDesktopCodexRuns(log: StartupMaintenanceLog):
   }
 }
 
-export function sweepDesktopStartupSettings(log: StartupMaintenanceLog): void {
+export function sweepDesktopStartupSettings(reportError: StartupMaintenanceLog['error']): void {
   // @@@2503 同一条理由的孪生:上一轮被硬杀的进程会把带中转令牌的 `--settings` 覆盖文件留在 tmpdir。
   // 令牌本身有硬过期(续期靠活着的进程驱动),但 0600 挡不住同一账号下的其它程序,没有理由留到自然过期。
   // fire-and-forget、不阻塞启动;只收「写它的那个 pid 已经不在」的文件,不误删同机另一个实例正在用的。
   void sweepStalePlatformSettingsFiles()
-    .catch((err) => { log.error('[sessionpage] stale settings sweep failed:', err) })
+    .catch((err) => { reportError('[sessionpage] stale settings sweep failed:', err) })
 }

@@ -1505,11 +1505,6 @@ function stopDesktopOwnedResources(): Promise<void> {
   })
 }
 
-const startupMaintenanceLog = {
-  log: (message: string) => console.log(message),
-  error: (message: string, ...details: unknown[]) => console.error(message, ...details),
-}
-
 app.whenReady().then(async () => {
   // Before anything reaches the network: every host request and cloud socket goes through the egress from here on.
   installHostEgress()
@@ -1536,7 +1531,10 @@ app.whenReady().then(async () => {
   })
   void cleanupStaleRemoteFileDirectories(remoteFileTempRoot)
     .catch((error) => createLogger('remote-file-open').error({ err: error }, 'stale cleanup failed'))
-  await reapDesktopStartupEngines(startupMaintenanceLog)
+  await reapDesktopStartupEngines({
+    log: message => console.log(message),
+    error: message => console.error(message),
+  })
   installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
   try {
     enableMacTouchIdPasskeys(loadEmdashBridge)
@@ -1544,7 +1542,10 @@ app.whenReady().then(async () => {
     createLogger('webauthn').error({ err: error }, 'Touch ID 通行密钥没开成,内置浏览器照旧(网站会以为这台电脑没有指纹)')
   }
 
-  await removeRetiredDesktopCodexRuns(startupMaintenanceLog)
+  await removeRetiredDesktopCodexRuns({
+    log: message => console.log(message),
+    error: (message, error) => console.error(message, error),
+  })
   installBuiltRendererProtocol(protocol, { appPath: app.getAppPath(), mainEntryPath: __filename })
   // @@@deeplink-register - Packaged builds declare gugu:// via electron-builder `protocols`
   // #6387 前缀按版本区分(见 GUGU_LINK_SCHEME):同机的正式版、Beta、开发版各认各的链接。
@@ -1920,7 +1921,7 @@ app.whenReady().then(async () => {
     updateChecks.startAutomatic()
   }
 
-  sweepDesktopStartupSettings(startupMaintenanceLog)
+  sweepDesktopStartupSettings((message, error) => console.error(message, error))
 
   if (SERVER_MODE) {
     await startDesktopServerRuntime({
