@@ -29,7 +29,6 @@ import { registerContentContextMenus } from './sessionpage/content-context-menu'
 import { registerHostLayer } from './host-layer'
 import { accountAttachmentsEndpoint, drawImagePreviews } from '@gugu/core/cloud/attachmentsApi'
 import '@gugu/core/local/agent/firstTurnRender' // load order only: used by ./sessionpage-pty-start
-import type { FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
 import { createDesktopFileAccess, signedInFileRpc } from './desktopFileAccess'
 import { loadAppFiles, loadFileSync } from './sessionpage/host-api/app-host'
 import { loadPreviewProtocol, setMachineFileStreams } from './sessionpage/host-api/file-streams'
@@ -128,7 +127,8 @@ import { LegacyWechatStore } from './wechat/store'
 import './device-command-wake' // load order only: used by ./device-runtime-start
 import { subscribeDesktopOwnerBroadcast } from './owned-agent-changes'
 import { createCloudTaskNameAdopter } from './sessionpage/cloud-task-names'
-import { createDesktopDeviceRpcSubscription, type OpenTopicPublisher } from './device-rpc-responder'
+import './device-rpc-responder' // load order only: used by ./device-runtime-start
+import type { OpenTopicPublisher } from './device-rpc-responder'
 import {
   type MessagePreviewHostDeps,
   type PendingRow as SessionLifePendingRow,
@@ -226,7 +226,7 @@ import { kickInboxWhenAuthed } from './sessionpage/agent-inbox-kick'
 import { droidDaemonSessionDelivery } from './sessionpage/droid-daemon-session-delivery'
 import { opencodeServeAttachSessionDelivery } from './sessionpage/opencode-serve-attach-delivery'
 import { relayTurnLifecycleEvent, type TurnLifecycleEdge } from './sessionpage/turn-lifecycle-relay'
-import { teardownSessionpageSessionRuntimes } from './sessionpage/sessionpage-session-runtime-registry'
+import './sessionpage/sessionpage-session-runtime-registry' // load order only: used by ./sessionpage-pty-start
 import { fatalSessionpageBoot as showFatalSessionpageBoot, type FatalBootDeps } from './sessionpage/fatal-boot'
 import { agentStatusFeed } from './sessionpage/agent-status-feed'
 // 该模块的加载副作用把 app-server 认领者注册进投递注册表(spec session-injection「认领者是注册表」)。
@@ -285,7 +285,6 @@ import {
 import { assertAgentModelSelectionOpen, listCustomModelEffortFacts, settleResidualPlatformModelAccess } from './model-access'
 import {
   heldPlatformModelForSession,
-  platformCredentialGenerationForSession,
   sweepStalePlatformSettingsFiles,
   configurePlatformRelayPersistence,
   configurePlatformCredentialRefusalSink,
