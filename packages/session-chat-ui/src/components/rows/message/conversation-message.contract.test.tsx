@@ -804,7 +804,7 @@ it.each([188, 220, 320, 600])('keeps a repeated speaker reference in the bubble 
   }
 });
 it.each([188, 220, 320, 600])('keeps the bubble reply mark clear of the words and the measured height at width %s', async width => {
-  const texts = ['ok', '一二三四五六七八九十'.repeat(3), 'a line that runs long enough to reach the end of the bubble '.repeat(4), 'first\n\nsecond paragraph', 'see:\n\n```\ncode()\n```'];
+  const texts = ['ok', '一二三四五六七八九十'.repeat(3), 'a line that runs long enough to reach the end of the bubble '.repeat(3), 'first\n\nsecond paragraph', 'see:\n\n```\ncode()\n```'];
   for (const [index, text] of texts.entries()) {
     const target = 'gugu-session://11111111-1111-4111-8111-111111111111?message=original';
     const view = await mount({ kind: 'message', id: `mark-${index}`, role: 'user', at: 1700000000000, text, conversationPreviousSpeaker: '$owner',
@@ -813,6 +813,8 @@ it.each([188, 220, 320, 600])('keeps the bubble reply mark clear of the words an
       const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
       expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
       const mark = row.querySelector<HTMLElement>('[data-bubble-reply-mark] [data-slot="conversation-quote"]')!.getBoundingClientRect();
+      // Short of the fold threshold (a folded bubble keeps the mark in its corner, over the fade).
+      expect(row.querySelector('[data-user-card-expandable]')).toBeNull();
       // The words' own line boxes (text nodes), not the blocks around them, which span the bubble's width.
       const walker = document.createTreeWalker(row.querySelector<HTMLElement>('[data-conversation-text]')!, NodeFilter.SHOW_TEXT);
       const lines: DOMRect[] = [];
@@ -827,6 +829,21 @@ it.each([188, 220, 320, 600])('keeps the bubble reply mark clear of the words an
       }
     } finally { view.dispose(); }
   }
+});
+it('keeps the reply mark in a folded bubble\'s corner, above its fade', async () => {
+  const target = 'gugu-session://11111111-1111-4111-8111-111111111111?message=original';
+  const view = await mount({ kind: 'message', id: 'mark-folded', role: 'user', at: 1700000000000, text: '这是一条很长的消息，用来验证折叠。\n\n'.repeat(30),
+    conversationPreviousSpeaker: '$owner', conversationReply: { itemId: target, text: 'Original', from: 'Other' } }, 320, { onConversationReply: () => {} });
+  try {
+    const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
+    expect(row.querySelector('[data-user-card-expandable]')).not.toBeNull();
+    expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
+    const card = row.querySelector<HTMLElement>('[data-user-card]')!.getBoundingClientRect();
+    const arrow = row.querySelector<HTMLElement>('[data-bubble-reply-mark] [data-slot="conversation-quote"]')!, mark = arrow.getBoundingClientRect();
+    expect(mark.right).toBeLessThanOrEqual(card.right); expect(mark.bottom).toBeLessThanOrEqual(card.bottom);
+    expect(card.bottom - mark.bottom).toBeLessThanOrEqual(16);
+    expect(document.elementFromPoint(mark.left + mark.width / 2, mark.top + mark.height / 2)?.closest('[data-slot="conversation-quote"]')).toBe(arrow);
+  } finally { view.dispose(); }
 });
 it('mounts one host source control and cleans it when the reference moves from name to bubble', async () => {
   const cleanup = vi.fn(), mountSource = vi.fn(() => cleanup);
