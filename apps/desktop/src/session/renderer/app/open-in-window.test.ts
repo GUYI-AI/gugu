@@ -1,0 +1,58 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { appState } from '@renderer/lib/stores/app-state';
+import { auxWindows } from './aux-windows';
+import { openInWindow } from './screen-layout-actions';
+import { screenLayout } from './screen-layout';
+
+// jsdom has no CSS.escape (block lookups escape their ids).
+globalThis.CSS ??= { escape: (value: string) => value } as typeof CSS;
+
+const s = (sessionId: string) => ({ projectId: 'p', sessionId });
+const windowed = (sessionId: string) => ({ kind: 'session' as const, ...s(sessionId) });
+const sessionsOn = () => screenLayout.sessions.map((entry) => entry.sessionId);
+const reset = () => {
+  for (const id of [...auxWindows.windows.keys()]) auxWindows.remove(id);
+  screenLayout.replaceWith(null);
+  screenLayout.previous = null;
+};
+
+describe('单独成窗:主窗不留占位,摆回之前看的(刘威、yangchichi 12-01)', () => {
+  beforeEach(reset);
+  afterEach(reset);
+
+  it('它是屏上唯一一块:主窗摆回这屏之前看的那一样,导航跟过去', () => {
+    screenLayout.show(s('b'));
+    screenLayout.show(s('a'));
+    openInWindow(windowed('a'));
+    expect(auxWindows.windowOfSession('a')).toBeDefined();
+    expect(sessionsOn()).toEqual(['b']);
+    expect(appState.navigation.currentViewId).toBe('session');
+    expect((appState.navigation.viewParamsStore.session as { sessionId?: string }).sessionId).toBe('b');
+  });
+
+  it('之前没有看过别的:回首页,主窗不留一张空的会话页', () => {
+    screenLayout.show(s('a'));
+    appState.navigation.navigate('session', s('a'));
+    openInWindow(windowed('a'));
+    expect(sessionsOn()).toEqual([]);
+    expect(appState.navigation.currentViewId).toBe('home');
+  });
+
+  it('之前看的那一样自己也开在窗里了:不摆它(一样东西只在一处),回首页', () => {
+    screenLayout.show(s('b'));
+    screenLayout.show(s('a'));
+    openInWindow(windowed('b'));
+    appState.navigation.navigate('session', s('a'));
+    openInWindow(windowed('a'));
+    expect(sessionsOn()).toEqual([]);
+    expect(appState.navigation.currentViewId).toBe('home');
+  });
+
+  it('屏上还有别的块:只收掉它那块', () => {
+    screenLayout.show(s('b'));
+    screenLayout.showBeside(s('a'));
+    openInWindow(windowed('a'));
+    expect(sessionsOn()).toEqual(['b']);
+  });
+});
