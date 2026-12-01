@@ -1,7 +1,6 @@
 import type { IAcpBehavior } from '@gugu/session-core/agents/plugins';
 import { noteCodexPreparation } from './codex-preparation-progress';
 import type { SessionCommandDefinition } from '@gugu/session-core/acp';
-import { isAcpAuthRequired, isCodexRefreshTokenRevoked } from '@gugu/session-core/acp';
 import type { AcpPermissionParams } from '@gugu/session-core/agents/plugins';
 import { trimItemsForTransport } from '@gugu/session-core/session-record';
 import { randomUUID } from 'node:crypto';
@@ -104,6 +103,7 @@ import { ASSISTANT_IDLE_COMPACTION, CLAUDE_CACHE_LAST_REQUEST_MAX_AGE_MS, IdleCo
 import { readPromptCache, resolveClaudeIdleCompaction } from './claude-idle-compaction';
 import type { HistoryPage, SessionRecord, SessionRecordBase, StartupNotice, StartupSettingDimension } from './session-manager-record';
 import { ephemeralForkMeta, isRecord, mergeClaudeOptions, sessionOpenMeta, usesHostCredentials } from './start-input-meta';
+import { isAuthRequiredError, toProviderSerializedError } from './provider-start-errors';
 import { collectToolNodes, type RecentActionState } from './summary-recent-actions';
 
 export type { HistoryPage } from './session-manager-record';
@@ -3028,29 +3028,6 @@ function sameQueuedPrompts(
 }
 
 const LATE_MODEL_DIMENSION_WAIT_MS = 30_000;
-
-function isAuthRequiredError(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const value = error as { code?: unknown; data?: unknown; cause?: unknown };
-  if (isAcpAuthRequired(value) || isCodexRefreshTokenRevoked(toSerializedError(error))) return true;
-  return isAuthRequiredError(value.cause);
-}
-
-function toProviderSerializedError(error: unknown) {
-  if (typeof error === 'object' && error !== null) {
-    const value = error as { code?: unknown; name?: unknown; message?: unknown; stack?: unknown };
-    if (typeof value.message === 'string') {
-      const message =
-        typeof value.code === 'number' ? `${value.code}: ${value.message}` : value.message;
-      return {
-        name: typeof value.name === 'string' ? value.name : 'ProviderError',
-        message,
-        ...(typeof value.stack === 'string' ? { stack: value.stack } : {}),
-      };
-    }
-  }
-  return toSerializedError(error);
-}
 
 type IAcpBehaviorDiscover = NonNullable<
   import('@gugu/session-core/agents/plugins').IAcpBehavior['discoverCommands']
