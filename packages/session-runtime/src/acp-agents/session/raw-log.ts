@@ -1,14 +1,14 @@
 import type { NewSessionResponse } from '@agentclientprotocol/sdk';
 import type { SerializedError } from '@gugu/session-shared';
 
-export interface RawAcpLogMeta {
+interface RawAcpLogMeta {
   sessionId: string;
   providerId: string;
   acpSessionId: string;
   createdAt: string;
 }
 
-export interface RawAcpLogExportMeta extends RawAcpLogMeta {
+interface RawAcpLogExportMeta extends RawAcpLogMeta {
   generatedAt: string;
   droppedEvents?: number;
 }
@@ -92,7 +92,7 @@ export type RawAcpEvent =
   | RawAcpPermissionRequestEvent
   | RawAcpPermissionResolvedEvent;
 
-export interface RawAcpLogEntry {
+interface RawAcpLogEntry {
   seq: number;
   ts: number;
   event: RawAcpEvent;

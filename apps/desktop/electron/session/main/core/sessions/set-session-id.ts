@@ -5,7 +5,7 @@ import { sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 
-export type SetProviderSessionIdError = BaseError<'empty-session-id' | 'session-not-found'>;
+type SetProviderSessionIdError = BaseError<'empty-session-id' | 'session-not-found'>;
 
 /**
  * Writes the agent-facing session id and publishes the same fact to live renderers.

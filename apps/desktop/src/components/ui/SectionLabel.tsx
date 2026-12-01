@@ -8,7 +8,7 @@ import { cn } from '@/lib/cn'
  * 面板里分区只有一层,计数放 trailing(右端),折叠的 chevron 也放 trailing —— 分区名留在面板的左边线上。
  * 可折叠分区把 chevron 放 leading、加号放 trailing;点击折叠由调用方挂 onClick + interactive。
  */
-export interface SectionLabelProps extends HTMLAttributes<HTMLDivElement> {
+interface SectionLabelProps extends HTMLAttributes<HTMLDivElement> {
   children: ReactNode
   leading?: ReactNode
   trailing?: ReactNode

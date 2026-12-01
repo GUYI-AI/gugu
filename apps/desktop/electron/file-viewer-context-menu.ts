@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { BrowserWindow, clipboard, shell, type App, type ContextMenuParams, type WebContents } from 'electron';
-import { showContentContextMenu } from './content-context-menu';
+import { showContentContextMenu } from './sessionpage/content-context-menu';
 import { isWebLink, linkMenuEntries } from '../src/session/shared/link-menu';
 import { hostCopy } from './host-locale-store';
-import { captureEditableContext, editingEnabled, showEditableContextMenu } from './editable-context-menu';
+import { captureEditableContext, editingEnabled, showEditableContextMenu } from './sessionpage/editable-context-menu';
 import { FILE_VIEWER_ATTRIBUTE, FILE_VIEWER_MENU_EVENT, type FileViewerMenuAction, type FileViewerMenuRequest, type FileViewerMenuLabels, fileViewerMenuItems } from '../src/session/shared/preview/file-viewer-menu';
 
 type Context = FileViewerMenuRequest & { viewerId: string };

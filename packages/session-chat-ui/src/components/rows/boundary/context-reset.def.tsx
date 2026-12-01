@@ -31,7 +31,7 @@ import { boundaryLabel, boundaryRow, boundaryRule } from './boundary.css';
  * ⚠️ 改这个值必须同时改 `boundary.css.ts` 里标签的 `line-height`，
  * 否则标签会被行根静静裁掉而高度契约仍然吻合。
  */
-export const CONTEXT_RESET_ROW_H = 24;
+const CONTEXT_RESET_ROW_H = 24;
 
 function boundaryLayout(data: TranscriptContextReset, ctx: MeasureCtx) {
   const actions = 0;

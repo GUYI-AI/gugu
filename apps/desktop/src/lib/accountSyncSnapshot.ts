@@ -26,7 +26,7 @@ const schema = z.object({
 })
 
 /** Decode into the existing projection algebra; there is no second list assembler. */
-export function decodeAccountSnapshot(value: unknown, accountId: string) {
+function decodeAccountSnapshot(value: unknown, accountId: string) {
   const snapshot = schema.parse(value)
   if (snapshot.account_id !== accountId) throw new Error('account snapshot crossed account boundary')
   const cells = new Map<string, Cell>()

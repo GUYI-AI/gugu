@@ -4,7 +4,7 @@ import { WIDGET_HEIGHT_MIN, WIDGET_HEIGHT_MAX } from '@gugu/core/shared/ui/widge
 import { EXTENSION_API_VERSION, EXTENSION_TOOL_CONFINEMENT_API_VERSION } from './bridge-protocol';
 import { networkHostAllowed } from './network-host';
 import { APP_PLATFORMS } from './app-platforms';
-import { claimTakes } from './file-openers';
+import { claimedSuffixes, claimTakes } from './file-claims';
 import { withoutRetiredWords } from './retired-words';
 import { INSTRUCTIONS_MAX_CHARS, SUBTITLE_MAX_CHARS } from './app-listing';
 import { BINDING_ACTION_API_VERSION, BINDING_ACTION_CAPABILITY, BINDING_NAME, CONVERSATION_BINDING_ACTIONS, CONVERSATION_SURFACE_PLACEMENTS } from './unread-binding';
@@ -1057,13 +1057,5 @@ export function opensInChats(manifest: ExtensionManifest): boolean {
   });
 }
 
-/**
- * What `tab` claims in `context`: suffixes (`.csv`) and, since 摩擦单 F82, file names (`todo.md`, `todo-*.md`),
- * lowercased — matched and ranked by `fileOpenersFor` (file-openers.ts).
- */
-export function claimedSuffixes(
-  tab: { opensFiles?: { session?: readonly string[]; chat?: readonly string[] } },
-  context: FileOpenContext
-): readonly string[] {
-  return tab.opensFiles?.[context] ?? [];
-}
+/** What a tab claims in a context: defined in file-claims.ts, part of this contract. */
+export { claimedSuffixes };

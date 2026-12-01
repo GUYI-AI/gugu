@@ -6,7 +6,7 @@
  * 本文件只有决策;读进程、读库、停进程、通知渲染层都由安装处注入(install-idle-reclaim.ts)。
  */
 
-export const IDLE_RECLAIM_AFTER_MS = 10 * 60_000;
+const IDLE_RECLAIM_AFTER_MS = 10 * 60_000;
 export const IDLE_RECLAIM_TICK_MS = 60_000;
 
 export type ReclaimTarget = { projectId: string; sessionId: string };

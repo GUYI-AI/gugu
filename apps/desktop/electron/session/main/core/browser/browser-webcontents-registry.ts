@@ -1,7 +1,7 @@
 import { browserAnnotationSpaceChannel } from '@shared/events/browserEvents';
 import { annotationConversationKey, type AnnotationConversation } from '@shared/browser-annotation';
-import { showContentContextMenu } from '../../../../content-context-menu';
-import { showEditableContextMenu } from '../../../../editable-context-menu';
+import { showContentContextMenu } from '@main/core/context-menu/content-context-menu';
+import { showEditableContextMenu } from '@main/core/context-menu/editable-context-menu';
 import type { ContentMenuEntry } from '@shared/content-context-menu';
 import { linkMenuEntries } from '@shared/link-menu';
 import { sessionHostCopy } from '@main/core/host-copy';

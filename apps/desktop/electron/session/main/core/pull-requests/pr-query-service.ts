@@ -73,7 +73,7 @@ async function fetchRelated(rows: PrRow[]): Promise<PullRequest[]> {
   );
 }
 
-export class PrQueryService {
+class PrQueryService {
   async getSessionPullRequests(sessionBranch: string, repositoryUrl: string): Promise<PullRequest[]> {
     const rows = await db
       .select()

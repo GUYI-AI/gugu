@@ -7,7 +7,7 @@ import { automations, kv, providerAccounts, sessions, appSettings } from '@main/
 import { customModelOptionId, customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { saveCustomModelSchema } from '@gugu/session-core/workspace-server/agent-config';
 import { installEnvironmentFetch } from '@gugu/core/shared/egress';
-import { createEnvironmentFetch } from '../../../../egress/environment';
+import { createEnvironmentFetch } from '../../../../foundation/egress/environment';
 import { releaseCustomModelForwarders } from './custom-model-forwarder';
 import { migrateCustomModels } from './custom-model-migration';
 const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null }));

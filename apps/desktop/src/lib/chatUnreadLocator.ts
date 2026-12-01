@@ -10,7 +10,7 @@ import type { UnreadLocatorCommit } from './chatUnreadLocatorWindow'
 
 const unreadLocatorLog = rendererLogger('chat/unread-locator')
 
-export function markThreadStreamRead(chatId: string, rootId: string, seq: number): void {
+function markThreadStreamRead(chatId: string, rootId: string, seq: number): void {
   void writeRead(cloudReadTarget(chatId, rootId, seq))
     .catch((err) => unreadLocatorLog.error({ error: String(err) }, 'mark thread read failed'))
 }

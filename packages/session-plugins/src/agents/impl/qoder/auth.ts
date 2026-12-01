@@ -22,7 +22,7 @@ import type { AgentAuthContext, AgentAuthStatus } from '@gugu/session-core/agent
 export const QODER_LOGIN_METHOD_ID = 'qoder-login';
 
 /** PAT 的环境变量名 —— 官方文档 `https://docs.qoder.com/cli/authentication.md`。 */
-export const QODER_PAT_ENV = 'QODER_PERSONAL_ACCESS_TOKEN';
+const QODER_PAT_ENV = 'QODER_PERSONAL_ACCESS_TOKEN';
 
 /**
  * 「登没登 Qoder 账号」。

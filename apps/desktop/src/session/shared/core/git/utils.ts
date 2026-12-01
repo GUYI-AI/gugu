@@ -60,7 +60,7 @@ export function commitRef(sha: string): GitObjectRef {
   return { kind: 'commit', sha };
 }
 
-export function selectPreferredRemote(
+function selectPreferredRemote(
   configuredRemote: string | undefined,
   remotes: ReadonlyArray<GitRemote>
 ): GitRemote {
@@ -89,7 +89,7 @@ export function resolveConfiguredRemotes(
   };
 }
 
-export function bareRefName(ref: string): string {
+function bareRefName(ref: string): string {
   const slash = ref.indexOf('/');
   return slash !== -1 ? ref.slice(slash + 1) : ref;
 }

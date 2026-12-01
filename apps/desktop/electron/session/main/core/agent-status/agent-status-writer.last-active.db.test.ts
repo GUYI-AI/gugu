@@ -84,7 +84,7 @@ describe('会话的最近活动跟着每一轮走', () => {
 
   beforeAll(async () => {
     await agentHookService.initialize();
-    agentStatusWriter.initialize();
+    agentStatusWriter.initialize(agentHookService);
   });
   afterAll(() => {
     agentStatusWriter.dispose();

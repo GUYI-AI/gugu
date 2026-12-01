@@ -2,7 +2,7 @@ import { chatDb } from './supabase'
 
 type ChatKind = 'dm' | 'ai' | 'group'
 
-export async function getChatKind(chatId: string, operation: string): Promise<ChatKind> {
+async function getChatKind(chatId: string, operation: string): Promise<ChatKind> {
   const { data, error } = await chatDb
     .from('chats')
     .select('kind')

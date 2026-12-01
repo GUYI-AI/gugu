@@ -189,7 +189,7 @@ export function readProjectionCursor(repository: AccountImRepository | null): st
  * `durable`: the list and its people as the repository stored them at the committed cursor, or null when they are not a
  * complete list (nothing stored, or a row whose people are missing locally).
  */
-export type HeldObjects = {
+type HeldObjects = {
   rows: () => readonly ChatItem[]
   identity: (id: string) => DisplayIdentity | undefined
   durable?: () => { rows: readonly ChatItem[]; identities: readonly DisplayIdentity[] } | null
@@ -883,5 +883,3 @@ export function parseWakeHead(payload: unknown): string | null {
   if (typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0) return String(revision)
   return null
 }
-
-export { splitKey }

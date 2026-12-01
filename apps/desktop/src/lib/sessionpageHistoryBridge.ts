@@ -5,8 +5,8 @@
 // 会话页比壳晚加载:挂桥时广播一次 READY,壳那边据此重新读 —— ❌ 否则冷启动落在任务 tab 上时,
 // 按钮的可用态会一直停在「会话页还没来」那一刻。
 
-export const SESSIONPAGE_HISTORY_KEY = '__GUGU_SESSIONPAGE_HISTORY__' as const
-export const SESSIONPAGE_HISTORY_READY_EVENT = '__gugu_sessionpage_history_ready' as const
+const SESSIONPAGE_HISTORY_KEY = '__GUGU_SESSIONPAGE_HISTORY__' as const
+const SESSIONPAGE_HISTORY_READY_EVENT = '__gugu_sessionpage_history_ready' as const
 
 export interface SessionpageHistory {
   canGoBack(): boolean
@@ -30,7 +30,7 @@ export function installSessionpageHistoryBridge(w: SessionpageHistoryBridgeWindo
 }
 
 /** 壳那一半。这个装配里没有会话页(网页 / 手机),或它还没加载完,都是 null。 */
-export function readSessionpageHistory(
+function readSessionpageHistory(
   w: SessionpageHistoryBridgeWindow = window as unknown as SessionpageHistoryBridgeWindow,
 ): SessionpageHistory | null {
   return w[SESSIONPAGE_HISTORY_KEY] ?? null

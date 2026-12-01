@@ -54,7 +54,7 @@ describe('状态来源失效:随状态输出发布,不改读数', () => {
       )
       .run();
     await agentHookService.initialize();
-    agentStatusWriter.initialize();
+    agentStatusWriter.initialize(agentHookService);
   });
 
   afterEach(() => {

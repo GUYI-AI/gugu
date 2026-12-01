@@ -8,7 +8,7 @@ export type GitRepoUpdateEvent = {
 
 export const gitRepoUpdateChannel = defineEvent<GitRepoUpdateEvent>('git:repo-update');
 
-export type GitWorktreeUpdateEvent = {
+type GitWorktreeUpdateEvent = {
   projectId: string;
   workspaceId: string;
   update: GitWorktreeUpdate;

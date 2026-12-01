@@ -89,14 +89,14 @@ export interface CloudMarketListing {
   fetchedAt: string;
 }
 
-export interface CloudMarketListOptions {
+interface CloudMarketListOptions {
   /** 第几页,从 0 起。 */
   page?: number;
   /** 搜索词;空串 = 不搜。按名字 / 简介 / id 做不区分大小写的包含匹配。 */
   search?: string;
 }
 
-export interface CloudExtensionMarketOptions {
+interface CloudExtensionMarketOptions {
   /** 解开的包落在哪儿(应用可写的临时区),不是扩展安装根目录。 */
   stagingRoot: string;
   /**

@@ -11,7 +11,7 @@ export function splitActiveTurn(turns: readonly TranscriptTurn[]): { settled: re
   return last && !last.outcome ? { settled: turns.slice(0, -1), active: last } : { settled: turns, active: null }
 }
 
-export type HistorySync =
+type HistorySync =
   | { op: 'none' }
   | { op: 'append'; turns: readonly TranscriptTurn[] }
   | { op: 'prepend'; turns: readonly TranscriptTurn[] }

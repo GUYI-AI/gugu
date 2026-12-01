@@ -1,6 +1,6 @@
 import { comparer, reaction } from 'mobx';
 import { rpc } from '@renderer/lib/ipc';
-import { appState } from '@renderer/lib/stores/app-state';
+import { appState } from '@renderer/lib/stores/app-state-ref';
 import { log } from '@renderer/utils/logger';
 import type { SessionParams } from './recent-session-pages';
 import { auxWindows } from './aux-windows';
@@ -51,7 +51,7 @@ export function sessionPagesOnScreen(): SessionParams[] {
 }
 
 /** 此刻在屏上的每一条会话。 */
-export function sessionsOnScreen(): string[] {
+function sessionsOnScreen(): string[] {
   return sessionPagesOnScreen().map((page) => page.sessionId);
 }
 

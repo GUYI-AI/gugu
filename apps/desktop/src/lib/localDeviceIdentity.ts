@@ -15,7 +15,7 @@ export function isLocalDeviceUnidentified(error: unknown): error is LocalDeviceU
 }
 
 /** How long a reader waits for this computer to be identified before it gives up with the original error. */
-export const LOCAL_DEVICE_IDENTIFY_WAIT_MS = 30_000
+const LOCAL_DEVICE_IDENTIFY_WAIT_MS = 30_000
 
 /**
  * Runs `read`; if it fails only because this computer is not identified yet, waits for the identification

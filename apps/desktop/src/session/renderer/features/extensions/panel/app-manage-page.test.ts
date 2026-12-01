@@ -13,6 +13,8 @@ let hosts = 0;
 vi.mock('./app-given-section', () => ({ AppGivenSection: () => React.createElement('div', { 'data-testid': 'given' }) }));
 
 const { AppManagePage } = await import('./app-manage-page');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 
 const translate = ((key: string, params?: Record<string, string>) =>
   params ? `${key}(${Object.values(params).join('|')})` : key) as never;

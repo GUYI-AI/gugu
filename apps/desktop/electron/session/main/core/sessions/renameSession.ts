@@ -86,7 +86,7 @@ async function renameTask(sessionId: string, rawName: string, source: 'manual' |
 }
 
 /** Search and every renderer follow one announcement per name change. */
-export function announceTaskName(sessionId: string, projectId: string, name: string): void {
+function announceTaskName(sessionId: string, projectId: string, name: string): void {
   sessionEvents._emit('session:renamed', sessionId, projectId, name);
   events.emit(sessionChangedChannel, { sessionId, projectId, changes: { title: name } });
 }

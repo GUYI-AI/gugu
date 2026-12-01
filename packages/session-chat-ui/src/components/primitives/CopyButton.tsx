@@ -16,7 +16,7 @@ import { useCommands } from '../contexts/CommandsContext';
 import { copyButtonInline, copyButtonOverlay } from './copy-button.css';
 import { useChatTranslator, type ChatTranslationKey } from '@session-chat/localization';
 
-export type CopyButtonProps = {
+type CopyButtonProps = {
   text: string;
   variant: 'inline' | 'overlay';
   /**

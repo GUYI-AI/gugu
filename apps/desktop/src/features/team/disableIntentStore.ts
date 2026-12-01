@@ -1,6 +1,6 @@
 import { TeamApiError } from './errors'
 
-export interface TeamDisableIntent {
+interface TeamDisableIntent {
   member_id: string
   handoff_member_id?: string
   expected_revision: number

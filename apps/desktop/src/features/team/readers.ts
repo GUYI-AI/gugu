@@ -14,7 +14,7 @@ export function text(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) throw new TeamResponseError(field)
   return value
 }
-export function nullableText(value: unknown, field: string): string | null {
+function nullableText(value: unknown, field: string): string | null {
   if (value === null || typeof value === 'string') return value
   throw new TeamResponseError(field)
 }
@@ -40,7 +40,7 @@ export function memberState(value: unknown): TeamMemberState {
   if (value !== 'active' && value !== 'disabled' && value !== 'invited' && value !== 'provisioning') throw new TeamResponseError('state')
   return value
 }
-export function monthScope(value: unknown): TeamMonthScope {
+function monthScope(value: unknown): TeamMonthScope {
   const row = object(value, 'scope')
   const starts_at = text(row.starts_at, 'scope.starts_at'), ends_at = text(row.ends_at, 'scope.ends_at')
   const label = text(row.label, 'scope.label')

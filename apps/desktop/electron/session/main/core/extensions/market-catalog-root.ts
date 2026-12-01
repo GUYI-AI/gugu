@@ -8,7 +8,6 @@ import { log } from '@main/lib/logger';
 import { currentMarketHost } from '@shared/extensions/market';
 import { marketRefreshedChannel } from '@shared/extensions/marketEvents';
 import type { MarketSnapshotStore } from '@shared/extensions/market-snapshot';
-import { } from '../../../../supabase';
 import feeds from '../../../../updateFeeds.json';
 import { DownloadSiteMarketBackend } from './download-site';
 import { CloudExtensionMarket } from './market-catalog';

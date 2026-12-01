@@ -79,6 +79,7 @@ export const DEFAULT_ROOTS = [
   'packages/session-ui/src',
   'packages/session-chat-ui/src',
   'apps/desktop/shared/host-localization.ts',
+  'apps/desktop/shared/locale-subtables.ts',
   // Main-process modules whose sentences the renderer shows as they are (see @@@main-ui-sinks).
   'apps/desktop/electron/model-access.ts',
   'apps/desktop/electron/macDmgUpdater.ts',
@@ -135,6 +136,7 @@ const CATALOGS: readonly CatalogFile[] = [
   },
   { file: /^packages\/session-chat-ui\/src\/localization\.tsx$/, english: /^fallbackMessages$/ },
   { file: /^apps\/desktop\/src\/features\/team\/catalog\.ts$/, english: /^en$/, translation: /^zh$/ },
+  { file: /^apps\/desktop\/shared\/locale-subtables\.ts$/, english: /^enUS/, translation: /^zhCN/ },
 ]
 
 function toPosix(file: string): string {

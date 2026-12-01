@@ -44,7 +44,7 @@ export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, 
 }
 
 /** 「修改头像」: a picture of one's own, or back to the default face. The default face itself is not editable. */
-export function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset, onClose }: {
+function GroupAvatarEditor({ chatId, groupName, avatarUrl, busy, onFile, onReset, onClose }: {
   chatId: string
   groupName: string
   avatarUrl: string | null

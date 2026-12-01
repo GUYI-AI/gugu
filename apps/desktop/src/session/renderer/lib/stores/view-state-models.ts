@@ -14,7 +14,7 @@
  */
 export const VIEW_STATE_BUDGET_BYTES = 256 * 1024;
 
-export interface ViewStateModel {
+interface ViewStateModel {
   name: string;
   match: RegExp;
   maxEntries: number;
@@ -24,7 +24,7 @@ export interface ViewStateModel {
 
 // View-state table entries are `view:<account>/<conversation>/<panel>` (lib/viewStateTable). A chat strip is about 500
 // bytes a pane plus 150-300 a tab.
-export const VIEW_STATE_MODELS: readonly ViewStateModel[] = [
+const VIEW_STATE_MODELS: readonly ViewStateModel[] = [
   { name: 'navigation', match: /^navigation$/, maxEntries: 1, maxBytes: 4 * 1024 },
   // Grows with the projects and sessions shown in the sidebar (their order), hence the room.
   { name: 'sidebar', match: /^sidebar$/, maxEntries: 1, maxBytes: 16 * 1024 },

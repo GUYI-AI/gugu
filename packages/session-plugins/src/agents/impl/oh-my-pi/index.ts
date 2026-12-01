@@ -113,10 +113,3 @@ export const provider = registerPluginBehavior(plugin, {
     legacyRelativePaths: ['.omp/extensions/emdash-hook.ts'],
   }),
 });
-
-export {
-  OH_MY_PI_ACP_SOURCE,
-  OH_MY_PI_ACP_VERSION,
-  materializeOhMyPiSessionBundle,
-  ohMyPiSessionBundleDescriptor,
-} from './session-bundle';

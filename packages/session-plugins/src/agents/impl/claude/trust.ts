@@ -30,7 +30,7 @@ import type { RuntimeEnvTrustBehavior } from '@gugu/session-core/agents/plugins'
  * 关着 auto-trust 时什么都不给:claude 走它自己的原生首启(向导 + 信任对话框),用户在终端里
  * 亲自答,写的是 claude 自己的文件 —— 那是引擎自己的行为,不是咕咕的落地写。
  */
-export const CLAUDE_TRUST_ENV = Object.freeze({
+const CLAUDE_TRUST_ENV = Object.freeze({
   CLAUDE_CODE_SANDBOXED: '1',
   IS_DEMO: '1',
 });

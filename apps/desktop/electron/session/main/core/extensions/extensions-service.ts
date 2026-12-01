@@ -27,8 +27,6 @@ import { BUNDLE_SKIP_NAMES, type MarketInstallRecord } from '@shared/extensions/
 import { appVariantsSchema, type AppVariants, type ExtensionVariant } from '@shared/extensions/variants';
 import { removeTreeSync } from '@main/core/utils/remove-tree';
 
-export type { ExtensionOrigin };
-
 /**
  * Inventory of installed task extensions. The extensions root holds one
  * directory per extension, named by its manifest id; the directory scan is the
@@ -180,7 +178,7 @@ export interface InstalledExtension {
 }
 
 /** A directory under the extensions root that is not a valid extension. */
-export interface InvalidExtensionDir {
+interface InvalidExtensionDir {
   dirName: string;
   reason: string;
 }

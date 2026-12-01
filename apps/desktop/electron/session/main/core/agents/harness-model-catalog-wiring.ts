@@ -117,7 +117,7 @@ export function wireHarnessModelCatalog(): void {
  * ❌ 不走 `buildSpawn`:那要一个 cwd,而 cwd 每趟都是新建的临时目录、并不是身份的一部分。
  * 解析不出来(没装 / 运行时版本不兼容)返回 `null`,由调用方退回 TTL。
  */
-export async function resolveHarnessSpawnIdentity(
+async function resolveHarnessSpawnIdentity(
   pluginId: string,
   leg: SessionpageLeg
 ): Promise<string | null> {
@@ -236,7 +236,7 @@ function legConfigRootEnv(pluginId: string, leg: SessionpageLeg): Record<string,
  * 目录缓存键:两条腿读的配置根不同(声明了 `acpConfigRoot`)才按腿分开,否则一家一份(#6246)。
  * 未知插件交给探针自己报 `not-installed`,这里不先判。
  */
-export function harnessCatalogKey(pluginId: string, leg: SessionpageLeg): string {
+function harnessCatalogKey(pluginId: string, leg: SessionpageLeg): string {
   let declaresLegRoot = false;
   try {
     declaresLegRoot = !!getPlugin(pluginId).capabilities.sessionBundle.acpConfigRoot;

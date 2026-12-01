@@ -38,10 +38,10 @@ const log = rendererLogger('session-host/device')
  * closed, and the one opened in its place is sent every frame as it is.
  */
 let packUnreadable = false
-export function readsPackedFrames(): boolean {
+function readsPackedFrames(): boolean {
   return !packUnreadable && typeof DecompressionStream === 'function'
 }
-export async function unpackFrame(packed: string): Promise<string> {
+async function unpackFrame(packed: string): Promise<string> {
   const stream = new Blob([base64ToBytes(packed) as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('gzip'))
   return await new Response(stream).text()
 }
@@ -66,7 +66,7 @@ const DEVICE_LINK_FRAME_ATTEMPTS = 3
  */
 export const HEARTBEAT_REPLY_TIMEOUT_MS = 4_000
 
-export type RemoteSessionHostPipeOptions = {
+type RemoteSessionHostPipeOptions = {
   /**
    * 给了 = 心跳兼探活,只装着心跳的那一批等这么久(桌面连别的机器:HEARTBEAT_REPLY_TIMEOUT_MS)。
    * 不给 = 心跳与办事的那一批一样等 FRAME_TIMEOUT_MS(手机:蜂窝网一切换就是几秒,❌ 几秒没回就断线重开、重新订阅)。

@@ -51,18 +51,18 @@ export interface MessageStoreAdapter {
   clear(): void
 }
 
-export const decimalRevision = /^(0|[1-9]\d*)$/
+const decimalRevision = /^(0|[1-9]\d*)$/
 
 export function requireId(id: string): void {
   if (typeof id !== 'string' || !id.trim()) throw new Error('Persistent messages require a scoped identity')
 }
 
-export function requireLimit(limit: number): void {
+function requireLimit(limit: number): void {
   if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Error('Invalid persistent message page limit')
 }
 
 /** What every platform stores: no renderer-only fields, and no absent (undefined) fields, as a JSON row has none. */
-export function storedForm(message: MessageItem): MessageItem {
+function storedForm(message: MessageItem): MessageItem {
   const value = { ...message } as Record<string, unknown>
   delete value.image_dimensions
   for (const key of Object.keys(value)) if (key.startsWith('local_send_') || value[key] === undefined) delete value[key]

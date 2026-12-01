@@ -1,7 +1,7 @@
 import { toIntegrationError } from '../../helpers/error';
 import type { IntegrationError } from '../../types';
 
-export const GITHUB_API_ERROR_MESSAGES = {
+const GITHUB_API_ERROR_MESSAGES = {
   AUTH_FAILED: 'GitHub authentication failed. Check your credentials.',
   MISSING_PERMISSIONS: 'GitHub credentials were accepted but are missing required permissions.',
   SSO_REQUIRED: 'GitHub requires single sign-on authorization for this organization.',

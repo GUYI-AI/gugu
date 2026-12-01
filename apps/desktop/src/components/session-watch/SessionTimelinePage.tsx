@@ -52,6 +52,7 @@ import { useMobileShell } from '@/hooks/useMobileShell'
 import { hostedInputIds } from './local-queued-inputs'
 import { canResumePhoneInput, phoneInputQueueIntent } from './phone-input-queue'
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice'
+import { registerSessionTimelinePage } from './sessionTimelinePageRegistry'
 
 /**
  * owner 10-16 The App tabs a session offers on the phone: installed, switched on, opening no file — the session page's 「+」
@@ -355,3 +356,5 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     </PhoneLiveWindowConversation>
   )
 })
+// PeekSessionTimeline draws this page through the registry: importing it there would close a cycle back through SessionAppFrame.
+registerSessionTimelinePage(SessionTimelinePage)

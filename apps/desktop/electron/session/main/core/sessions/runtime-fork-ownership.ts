@@ -5,9 +5,9 @@ import { atomicWriteText, resolveGuguHome } from '@gugu/core/local/state/paths'
 const DIRECTORY = 'runtime-fork-ownership'
 const VERSION = 1
 
-export type RuntimeForkOwnershipStatus = 'active' | 'closed'
+type RuntimeForkOwnershipStatus = 'active' | 'closed'
 
-export type RuntimeForkOwnership = {
+type RuntimeForkOwnership = {
   version: 1
   kind: 'runtime-only-fork'
   runtimeSessionId: string
@@ -22,7 +22,7 @@ export type RuntimeForkOwnership = {
   updatedAt: string
 }
 
-export type RuntimeForkOwnershipInput = Omit<
+type RuntimeForkOwnershipInput = Omit<
   RuntimeForkOwnership,
   'version' | 'kind' | 'status' | 'updatedAt'
 >

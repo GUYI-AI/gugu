@@ -25,7 +25,7 @@ export const DEFAULT_PRESERVE_PATTERNS = [
   'docker-compose.override.yml',
 ] as const;
 
-export const defaultBranchSettingSchema = z.union([
+const defaultBranchSettingSchema = z.union([
   z.string(),
   z.object({ name: z.string(), remote: z.literal(true) }),
 ]);
@@ -34,7 +34,7 @@ const preservePatternsSchema = z
   .array(z.string())
   .transform((patterns) => patterns.filter((pattern) => pattern !== PROJECT_CONFIG_FILE));
 
-export const shareableProjectScriptsSettingsSchema = z.object({
+const shareableProjectScriptsSettingsSchema = z.object({
   setup: z.string().optional(),
   run: z.string().optional(),
   teardown: z.string().optional(),
@@ -46,7 +46,7 @@ export const shareableProjectSettingsSchema = z.object({
   scripts: shareableProjectScriptsSettingsSchema.optional(),
 });
 
-export const shareableProjectSettingsWithDefaultsSchema = shareableProjectSettingsSchema.extend({
+const shareableProjectSettingsWithDefaultsSchema = shareableProjectSettingsSchema.extend({
   preservePatterns: preservePatternsSchema.default([...DEFAULT_PRESERVE_PATTERNS]),
 });
 

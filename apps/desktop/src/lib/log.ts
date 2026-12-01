@@ -30,7 +30,7 @@ export function hasRendererLogBridge(): boolean {
   return bridge() !== null
 }
 
-export interface RendererLogger {
+interface RendererLogger {
   debug(fields: Fields, msg: string): void
   info(fields: Fields, msg: string): void
   warn(fields: Fields, msg: string): void

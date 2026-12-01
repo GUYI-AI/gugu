@@ -4,7 +4,6 @@ const key = 'gugu:pending-personal-referral'
 let memory: { code: string; userId?: string } | null = null
 let storageFailed = false
 export const REFERRAL_LINK_EVENT = 'gugu:personal-referral-link'
-export const REFERRAL_CHANGED_EVENT = 'gugu:personal-referral-changed'
 
 export function rememberPersonalReferral(code: string): void {
   const normalized = normalizeReferralCode(code)

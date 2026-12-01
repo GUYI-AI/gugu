@@ -181,8 +181,3 @@ export const provider = registerPluginBehavior(plugin, {
   },
   mcp: geminiMcp,
 });
-
-export {
-  geminiSessionBundleDescriptor,
-  materializeGeminiSessionBundle,
-} from './session-bundle';

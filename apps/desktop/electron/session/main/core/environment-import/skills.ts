@@ -34,8 +34,8 @@ export type CodexSkillItem = {
   /** Importing resources does not install dependencies, authenticate tools or run a skill. */
   resources: { files: number; hasScripts: boolean; externalLinks: number };
 };
-export type CodexSkillSelection = { localSourceId: string; fingerprint: string };
-export type CodexSkillScan = {
+type CodexSkillSelection = { localSourceId: string; fingerprint: string };
+type CodexSkillScan = {
   count: number;
   items: CodexSkillItem[];
   counts: { codex: number; duplicates: number; custom: number };

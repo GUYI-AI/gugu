@@ -5,7 +5,7 @@ import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import type { IDisposable, IInitializable } from '@gugu/session-shared';
 import { app, clipboard, dialog, shell } from 'electron';
 import { getMainWindow } from '@main/app/window';
-import { showContentContextMenu } from '../../../../content-context-menu';
+import { showContentContextMenu } from '@main/core/context-menu/content-context-menu';
 import { textContextMenuItems } from '@shared/text-context-menu';
 import { isWebLink, linkMenuEntries } from '@shared/link-menu';
 import { sessionHostCopy } from '@main/core/host-copy';

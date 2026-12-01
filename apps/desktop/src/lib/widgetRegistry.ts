@@ -6,7 +6,7 @@ import { chatDb } from './supabase'
 
 /** What reading an original takes: the message's id, its chat and its body. Nothing else of the row changes the read. */
 export type WidgetOriginMessage = Pick<MessageItem, 'id' | 'chat_id' | 'content'>
-export interface RegisteredWidget {
+interface RegisteredWidget {
   id: string
   chat_id: string
   message_id: string
@@ -18,7 +18,7 @@ export interface RegisteredWidget {
 }
 const WIDGET_COLUMNS = 'id,chat_id,message_id,app,view,text,data,created_by'
 
-export async function registeredWidgetBy(column: 'id' | 'message_id', value: string): Promise<RegisteredWidget | null> {
+async function registeredWidgetBy(column: 'id' | 'message_id', value: string): Promise<RegisteredWidget | null> {
   const { data, error } = await chatDb.from('widgets').select(WIDGET_COLUMNS).eq(column, value).maybeSingle()
   if (error) throw new Error(error.message)
   return data as RegisteredWidget | null

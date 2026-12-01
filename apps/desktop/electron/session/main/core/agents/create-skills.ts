@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { harnessSkillDirs } from './skill-dirs';
 import { parse } from 'yaml';
 
-export type NativeCreationSkill = { id: string; name: string; description: string };
+type NativeCreationSkill = { id: string; name: string; description: string };
 
 /** Real SKILL.md files only. Missing directories are empty; permission and read failures remain failures. */
 export async function readNativeCreationSkills(roots: readonly string[], builtIn: readonly string[] = []): Promise<NativeCreationSkill[]> {

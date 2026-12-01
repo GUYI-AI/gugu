@@ -27,7 +27,7 @@ const SIZE = {
   icon: 'icon'
 } as const
 
-export type ButtonProps = Omit<ComponentProps<typeof GuguButton>, 'variant' | 'size'> & {
+type ButtonProps = Omit<ComponentProps<typeof GuguButton>, 'variant' | 'size'> & {
   variant?: keyof typeof VARIANT
   size?: keyof typeof SIZE
 }

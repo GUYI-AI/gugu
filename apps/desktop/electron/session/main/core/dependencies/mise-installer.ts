@@ -15,7 +15,7 @@ import { resolveMiseDistribution, type MiseTarget } from './mise-distribution';
 import { MISE_COMMAND_TIMEOUT_MS, miseLineActivity, miseProgress, runMiseProcess } from './mise-process';
 import { startInstallProgressMeter } from './install-progress-meter';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
-import { installerEnvironment } from '../../../../egress/installer';
+import { installerEnvironment } from '../../../../foundation/egress/installer';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import semver from 'semver';
 import { selectInstallSources, type InstallSourceCandidate, type InstallSourceSelection } from './install-source-race';

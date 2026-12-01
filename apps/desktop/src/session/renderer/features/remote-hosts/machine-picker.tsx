@@ -67,7 +67,7 @@ function MachineKindIcon({ machine, className }: { machine: MachineChoice; class
  * 侧栏那一格与它菜单里的机器方块(shadcn TeamSwitcher 的 logo 方块):触发器与菜单行同一种细边空心方块(owner 嫌墨色实心「太黑」),
  * 触发器上的小一号。别的机器在方块右下角挂在线点,外圈一道底色把点和方块分开(头像在线点的惯例)。
  */
-export function MachineTile({ machine, solid, dot = true }: { machine: MachineChoice | null; solid: boolean; dot?: boolean }) {
+function MachineTile({ machine, solid, dot = true }: { machine: MachineChoice | null; solid: boolean; dot?: boolean }) {
   return (
     <span
       className={cn(
@@ -114,7 +114,7 @@ export function MachineRow({ machine, meta, trailing }: { machine: MachineChoice
 }
 
 /** 名字在上、系统与连法(或「离线 · X 前」)在下,两行。 */
-export function MachineLines({ label, meta, muted }: { label: string; meta: string | null; muted?: boolean }) {
+function MachineLines({ label, meta, muted }: { label: string; meta: string | null; muted?: boolean }) {
   return (
     <span className="grid min-w-0 flex-1 text-left leading-tight">
       <span title={label} className={cn('truncate text-sm font-medium', muted ? 'text-foreground-passive' : 'text-foreground')}>

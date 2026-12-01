@@ -87,6 +87,11 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: {},
   sidebarStore: {},
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state');
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} };
+});
 
 import { AcpChatPanel } from '@renderer/features/sessions/acp/acp-chat-panel';
 

@@ -15,7 +15,7 @@ export type { OtherMachines };
  * session_children 同一个关系;派出去但没挂的不算,owner 10-08)、传递、哪台机器上的都算 —— 再对每一条走它所在
  * 机器上的单条归档。收起会话只有归档(#6949),删除不带子树。
  */
-export type FamilyMember = {
+type FamilyMember = {
   id: string;
   projectId: string;
   /** 在别的机器上时那台机器;本机为 null。 */

@@ -24,7 +24,7 @@ const STATIC_RULES: { test: RegExp; say: (match: RegExpExecArray) => string }[] 
   },
 ];
 
-export interface StaticHint {
+interface StaticHint {
   message: string;
   source: string;
   line: string;

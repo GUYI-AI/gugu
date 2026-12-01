@@ -16,7 +16,7 @@ export class SubscriptionSessionsBusyError extends Error {
   }
 }
 
-export type ConnectionFailure = {
+type ConnectionFailure = {
   type: 'invalid-state';
   message: string;
   sessionsBusy?: { providerId: string; count: number };

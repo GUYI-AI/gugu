@@ -160,7 +160,7 @@ export function createAcpLegAdapter(sessionId: string, fork: RuntimeFork | null)
   }
 
   async function startInput(workspace: Workspace): Promise<StartInput> {
-    const { acpStartInputFor } = await import('@main/embedded-boot');
+    const { acpStartInputFor } = await import('./acp-start-input');
     const session = known();
     if (fork) {
       return { input: { ...acpStartInputFor(session, workspace.workspaceId, workspace.path), sessionId,

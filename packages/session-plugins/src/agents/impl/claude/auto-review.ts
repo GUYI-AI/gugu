@@ -14,7 +14,7 @@ export function claudeReviewSettings(settings: Record<string, unknown>, modelId 
 }
 
 /** Only the selected host executable's version counts; the SDK/bridge version does not. */
-export function claudeAutoReviewAvailable(version: string | undefined, model: string | null | undefined): boolean {
+function claudeAutoReviewAvailable(version: string | undefined, model: string | null | undefined): boolean {
   return meetsReviewModeRequirements(CLAUDE_PERMISSION_MODES['ai-review'].reviewRequirements, { cliVersion: version, model });
 }
 
@@ -22,12 +22,12 @@ export function claudeAutoReviewAvailable(version: string | undefined, model: st
  * A gateway session (platform / custom connection) whose reviewer the host resolved: the main model only has to be
  * one the CLI runs Auto mode on (anything but Claude 4.5 and older), on a CLI that honours the named reviewer.
  */
-export function claudeGatewayReviewAvailable(version: string | undefined, model: string | null | undefined): boolean {
+function claudeGatewayReviewAvailable(version: string | undefined, model: string | null | undefined): boolean {
   return !!model && meetsReviewModeVersion(CLAUDE_PERMISSION_MODES['ai-review'].reviewRequirements, version) && !cliRefusesAutoMode(model);
 }
 
 /** Resolve current or target aliases from the same native model choices. */
-export function claudeReviewModelAvailable(options: readonly SessionConfigOption[], version: string | undefined, selected: string | null | undefined): boolean {
+function claudeReviewModelAvailable(options: readonly SessionConfigOption[], version: string | undefined, selected: string | null | undefined): boolean {
   const model = options.find(option => option.category === 'model' && option.type === 'select');
   const choice = model?.type === 'select' ? flattenSelectOptions(model.options).find(option => option.value === selected) : undefined;
   // A default/haiku alias needs the model the producer describes, rather than an SDK default.

@@ -29,14 +29,6 @@ export function assistantPaths(home: string, projectPath: string, kind: Assistan
 export { readFrontmatter,parseMemoryNote,memoryIndexHints,removeIndexEntry,isOwnerProfileNote } from '@gugu/core/shared/assistantMemory';
 export type { MemoryNote,MemoryKind } from '@gugu/core/shared/assistantMemory';
 
-export type SkillInfo = {
-  /** 技能所在的那一夹名字(删除、编辑都按它)。 */
-  dir: string;
-  name: string;
-  description: string;
-  body: string;
-};
-
 // 上传规矩与名字规矩搬到了 @gugu/core/shared/assistantResourceRules(主进程替 App 上传时照同一套,#48)。
 export { RESOURCE_MAX_BYTES, resourceRejection, folderNameProblem } from '@gugu/core/shared/assistantResourceRules';
 export type { ResourceRejection } from '@gugu/core/shared/assistantResourceRules';

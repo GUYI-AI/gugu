@@ -59,7 +59,7 @@ export const holderText = ({ machine, outdated }: { machine: string; outdated?: 
 }
 
 /** A teammate's machine is in no device list of this account: the resolver, which answers any reader, is asked again this often. */
-export const HOLDER_ASK_MS = 15_000
+const HOLDER_ASK_MS = 15_000
 type Waiter = { itemId: string; version?: number; back: () => void }
 /** One question per machine, however many files wait on it. */
 const asking = new Map<string, Set<Waiter>>()

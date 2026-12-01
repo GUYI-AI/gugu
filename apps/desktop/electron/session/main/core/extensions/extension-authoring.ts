@@ -20,7 +20,7 @@ import { extensionManifestSchema, type ExtensionManifest } from '@shared/extensi
  */
 
 /** A bundle is its manifest.json and its files; nothing else. */
-export interface ScaffoldRequest {
+interface ScaffoldRequest {
   /** Directory to write the bundle into. Must not already contain one, unless `update`. */
   targetDir: string;
   /**

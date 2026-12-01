@@ -117,7 +117,7 @@ async function claimant(typedName: string) {
  * one the host handed it (`ctx.file`). Plus what only a desktop has: the system's open and save dialogs.
  */
 
-export { AppFileError, type FileSurface };
+export { AppFileError };
 
 /**
  * Who asks, on the desktop: a page (or an App's program), and the one file the host handed it — the file a page was

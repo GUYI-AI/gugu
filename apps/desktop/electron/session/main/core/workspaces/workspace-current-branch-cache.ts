@@ -3,7 +3,7 @@ import { db } from '@main/db/client';
 import { workspaces } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 
-export type WorkspaceCurrentBranchCacheRefresh =
+type WorkspaceCurrentBranchCacheRefresh =
   | {
       branchName: string | null;
       changed: boolean;

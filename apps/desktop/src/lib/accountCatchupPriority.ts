@@ -1,4 +1,4 @@
-export const FOREGROUND_PRIORITY_BUDGET_MS = 5000
+const FOREGROUND_PRIORITY_BUDGET_MS = 5000
 
 /** Foreground reads own the network/write budget before account-wide catch-up. */
 export function createAccountCatchupPriority() {

@@ -9,6 +9,9 @@ import { i18n } from '@/i18n';
 import '@/i18n/registerMainCatalog';
 import '@/i18n/registerSettingsCatalog';
 import '@/styles/tokens.css';
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 const fixture = vi.hoisted(() => ({
   assistant: { id: 'assistant-layer', display_name: 'Layer assistant', avatar: null, type: 'agent' as const, owner_user_id: 'owner-layer', agent_type: 'claude-code' as const },

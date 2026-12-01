@@ -77,7 +77,7 @@ export async function startProvisionOperation(
 // Provision-owned IDEMPOTENT history import (wraps the non-idempotent base importer server-side). Returns the
 // durable thread root; same payload replays to the same root, a divergent payload fails loud. Must land before
 // complete when the member declared history_import_required.
-export async function importAgentProvisionHistory(
+async function importAgentProvisionHistory(
   provisionId: string,
   payload: AgentHistoryImportInput,
 ): Promise<string> {
@@ -113,7 +113,7 @@ export async function claimProvisionSlots(operationId: string, limit?: number, r
 
 // prepare only ADVANCES a pre-existing member row (start_agent_provision_operation created every member).
 // The params come straight off the claimed row, so the server-derived hash always matches the stored one.
-export async function prepareClaimedMember(row: AgentProvision): Promise<AgentProvision> {
+async function prepareClaimedMember(row: AgentProvision): Promise<AgentProvision> {
   const { data, error } = await identityDb.rpc('prepare_agent_provision', {
     p_provision_id: row.id,
     p_operation_id: row.operation_id,
@@ -133,7 +133,7 @@ export async function prepareClaimedMember(row: AgentProvision): Promise<AgentPr
   return p
 }
 
-export async function settleProvisionTerminal(provisionId: string): Promise<AgentProvision> {
+async function settleProvisionTerminal(provisionId: string): Promise<AgentProvision> {
   const { data, error } = await identityDb.rpc('settle_agent_provision_terminal', {
     p_provision_id: provisionId,
   })
@@ -143,7 +143,7 @@ export async function settleProvisionTerminal(provisionId: string): Promise<Agen
   return p
 }
 
-export async function completeProvision(provisionId: string): Promise<CompleteAgentProvisionResult> {
+async function completeProvision(provisionId: string): Promise<CompleteAgentProvisionResult> {
   const { data, error } = await identityDb.rpc('complete_agent_provision', {
     p_provision_id: provisionId,
   })
@@ -226,24 +226,7 @@ export async function listOperationMembers(operationId: string): Promise<AgentPr
   return (data ?? []) as AgentProvision[]
 }
 
-// Rediscovery after a crash/reload: owner's non-terminal operations (RLS-scoped). 'failed' is included
-// because a failed member is resumable via explicit same-agent retry.
-const RESUMABLE_OPERATION_PHASES: AgentProvisionOperationPhase[] = [
-  'provisioning_members',
-  'failed',
-  'cleaning_up',
-]
-export async function findResumableOperations(): Promise<AgentProvisionOperation[]> {
-  const { data, error } = await identityDb
-    .from('agent_provision_operations')
-    .select('*')
-    .in('phase', RESUMABLE_OPERATION_PHASES)
-    .order('created_at', { ascending: true })
-  if (error) throw new Error(error.message)
-  return (data ?? []) as AgentProvisionOperation[]
-}
-
-export function isTerminalOperationPhase(phase: AgentProvisionOperationPhase): boolean {
+function isTerminalOperationPhase(phase: AgentProvisionOperationPhase): boolean {
   return AGENT_PROVISION_TERMINAL_OPERATION_PHASES.includes(phase)
 }
 
@@ -368,9 +351,9 @@ export async function runClaimedMember(
 
 // ── durable resume RECORD (persisted BEFORE the first RPC; fail-loud on write failure) ──────────────────
 // The client mints operation + provision ids up front, so the resume pointer must carry the FULL replay
-// intent — a bare operation id is useless because a fresh provisionSingleAgent call would mint DIFFERENT ids.
+// intent — a bare operation id is useless because a fresh start would mint DIFFERENT ids.
 // Persisted per-owner (no cross-account global key), re-driven by resumeSingleAgent replaying start with the
-// SAME ids + blueprint (idempotent → never a second operation). DB findResumableOperations() is the
+// SAME ids + blueprint (idempotent → never a second operation). The DB operation row is the
 // authoritative POST-start rediscovery, NOT a substitute for this pre-ack record (pre-ack has no DB row yet).
 // ── client-only versioned source fingerprint (change-detection ONLY; SQL NEVER trusts it) ───────────────
 // ONE deterministic serialization reused for the initial resume record AND resume-time reread comparison, so a
@@ -522,7 +505,7 @@ function isAgentCreateChoice(value: unknown): value is AgentCreateChoice {
     (key === 'model' || key === 'effort' || key === 'permissionMode') && (v === null || isNonEmptyStr(v)))
 }
 
-export function isProvisionResumeRecord(x: unknown): x is ProvisionResumeRecord {
+function isProvisionResumeRecord(x: unknown): x is ProvisionResumeRecord {
   if (!x || typeof x !== 'object') return false
   const r = x as Record<string, unknown>
   return (
@@ -562,7 +545,7 @@ const RESUME_STORE_PREFIX = 'gugu:agent-provision:pending:'
  * 一份按主人分开的续建记录(localStorage)。默认那份归「新建 agent」(未完成的单 agent 留给用户继续或删除);
  * #7199 个人助理另用一份(前缀不同,扫不到它):建到一半退出,下次打开引导接着建同一个,❌ 被当成没建完的普通 agent 撤掉。
  */
-export function createResumeStore(prefix: string): ProvisionResumeStore {
+function createResumeStore(prefix: string): ProvisionResumeStore {
   const resumeStoreKey = (ownerUserId: string): string => `${prefix}${ownerUserId}`
   const store: ProvisionResumeStore = {
     remember(record) {
@@ -742,7 +725,7 @@ export function newProvisionId(): string {
 
 // ── single-agent full flow (kind='single', exactly one member, no group / no finalize) ──────────────────
 
-export interface SingleProvisionResult {
+interface SingleProvisionResult {
   operationId: string
   provisionId: string
   operation: AgentProvisionOperation
@@ -829,77 +812,17 @@ const defaultReadHistory = async (): Promise<AgentHistoryImportInput | null> => 
   throw new Error('resume requires a readHistory provider (inject deps.readHistory)')
 }
 
-export interface SingleProvisionDeps extends ProvisionRuntimeDeps {
+interface SingleProvisionDeps extends ProvisionRuntimeDeps {
   resumeStore?: ProvisionResumeStore
-  newId?: () => string
   getOwnerUserId?: () => Promise<string>
-  // Publish the durable identity immediately after remember(). The UI uses this exact record for every retry,
-  // including errors thrown before start returns a row.
-  onAttemptRecorded?: (record: ProvisionResumeRecord) => void
   // Emitted only after start_agent_provision_operation returns its durable row. Before this fence, a local record
   // is resumable but is not a valid destructive-cancel handle.
   onOperationAcknowledged?: (record: ProvisionResumeRecord) => void
-  // raw cloud memory bytes for THIS member (keyed by source) — passed SEPARATELY to start (p_memory_content).
-  memoryContent?: AgentMemoryContentInput
-  // transcript payload for the required history-import stage + its durable source reference (for resume re-read).
-  historyPayload?: AgentHistoryImportInput
-  historySource?: { filePath: string; source: string; sessionId?: string }
-  // online fast-fail before remember/start; injectable for tests (default = listDevices-derived is_online).
-  ensureDeviceOnline?: (deviceId: string) => Promise<void>
   // versioned client-only fingerprint fn (default clientSourceDigest) — reused for record + resume compare.
   computeSourceDigest?: (payload: unknown) => Promise<string>
   // resume-time local source readers (return null when the source is missing).
   readMemory?: (sources: AgentMemorySource[]) => Promise<AgentMemoryContentInput | null>
   readHistory?: (ref: AgentProvisionHistorySourceRef) => Promise<AgentHistoryImportInput | null>
-}
-
-export async function provisionSingleAgent(
-  deviceId: string,
-  member: AgentProvisionMemberInput,
-  deps: SingleProvisionDeps = {},
-): Promise<SingleProvisionResult> {
-  // Online fast-fail FIRST — before the resume record is persisted and before the first RPC (zero side effects
-  // on an offline device).
-  await (deps.ensureDeviceOnline ?? defaultEnsureDeviceOnline)(deviceId)
-  const newId = deps.newId ?? newProvisionId
-  const store = deps.resumeStore ?? defaultResumeStore
-  const digest = deps.computeSourceDigest ?? clientSourceDigest
-  const ownerUserId = await (deps.getOwnerUserId ?? getCurrentAuthUserId)()
-  const operationId = newId()
-  const provisionId = newId()
-  const blueprint = buildSingleBlueprint({ ...member, provisionId })
-
-  // Divergence fails loud (P1.5): memoryContent supplied without a matching memory_sources set is inconsistent
-  // intent — surface it, do NOT silently drop it client-side (the DB's exact validation must be able to reject).
-  if (deps.memoryContent && !(member.memorySources && member.memorySources.length > 0)) {
-    throw new Error('provisionSingleAgent: memoryContent supplied without memory_sources (divergent memory input)')
-  }
-  const hasMemory = !!(member.memorySources && member.memorySources.length > 0 && deps.memoryContent)
-  const memoryContentMap = hasMemory ? { [member.memberKey]: deps.memoryContent as AgentMemoryContentInput } : undefined
-
-  // v2 member ref: ids + client-only source refs/fingerprints ONLY (no raw memory bytes, no transcript turns).
-  const memberRef: ProvisionResumeMemberRef = { provisionId, memberKey: member.memberKey }
-  if (hasMemory) {
-    memberRef.memorySourceRef = { sources: member.memorySources as AgentMemorySource[], clientDigest: await digest(deps.memoryContent) }
-  }
-  if (member.historyImportRequired) {
-    if (!deps.historySource || !deps.historyPayload) {
-      throw new Error('history_import_required but no historySource/historyPayload supplied')
-    }
-    memberRef.historySourceRef = { ...deps.historySource, clientDigest: await digest(deps.historyPayload) }
-  }
-
-  const record: ProvisionResumeRecord = { version: 2, ownerUserId, operationId, deviceId, blueprint, members: [memberRef] }
-  if (deps.model !== undefined || deps.effort !== undefined || deps.permissionMode !== undefined) {
-    record.createChoice = { model: deps.model ?? null, effort: deps.effort ?? null, permissionMode: deps.permissionMode ?? null }
-  }
-  if (!isProvisionResumeRecord(record)) {
-    throw new Error('provisionSingleAgent produced an invalid durable resume record')
-  }
-  // Persist the resume record BEFORE the first RPC. remember() fails loud → a failed persist issues zero RPCs.
-  store.remember(record)
-  deps.onAttemptRecorded?.(record)
-  return driveSingleProvision(record, store, deps, { memoryContentMap, historyPayload: deps.historyPayload })
 }
 
 // Consume a durable resume record (crash / reload / lost start-ack). Rehydrates local sources from the record's

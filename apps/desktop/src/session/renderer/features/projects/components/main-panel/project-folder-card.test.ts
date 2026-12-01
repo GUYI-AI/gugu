@@ -42,6 +42,8 @@ vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({
 vi.mock('@renderer/lib/stores/app-state', () => ({
   sidebarStore: { placement: { entries: mocks.entries } },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ sidebarStore: (await import('@renderer/lib/stores/app-state')).sidebarStore, bindAppState: () => {} }));
 vi.mock('@renderer/lib/chat/sender-avatar', () => ({
   senderAvatarUrl: (fromId: string) => `avatar:${fromId}`,
   senderAvatarChanges: { get: () => 0, subscribe: () => () => {} },

@@ -7,7 +7,7 @@ import { readIdentityDirectoryBridge, type IdentityDirectoryBridge } from '@/lib
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 
 /** 一条本机会话的属主 agent 的 gugu user id;没有属主(没开户 / 已被收走)⇒ undefined。 */
-export type SessionOwnerLookup = (sessionId: string) => string | undefined;
+type SessionOwnerLookup = (sessionId: string) => string | undefined;
 
 /**
  * 会话 → 属主 agent:读本机花名册那张表(壳口 `agentNames`,宿主按 localAgentForSession 同一行给出,

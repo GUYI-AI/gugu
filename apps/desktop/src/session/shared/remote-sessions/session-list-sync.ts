@@ -17,7 +17,7 @@ export type SessionpageSessionListClient = {
   onLinkChange(deviceId: string, cb: (open: boolean) => void): () => void
 }
 
-export type SessionListSyncHandlers = {
+type SessionListSyncHandlers = {
   /** 拿到那台机器此刻的一份(首列、推送、补列都走这里)。没读到之前画什么见 deviceSessionsOf(它上报过的那份)。 */
   onList: (result: SessionpageSessionsListResult) => void
   onLoading?: (loading: boolean) => void

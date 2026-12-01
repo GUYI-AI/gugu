@@ -2,7 +2,7 @@ import { Monitor, type IconComponent } from '@/lib/icons'
 import { Button } from './Button'
 import './machine-list.css'
 
-export type MachineListItem = { id: string; label: string; isLocal?: boolean; isOnline: boolean }
+type MachineListItem = { id: string; label: string; isLocal?: boolean; isOnline: boolean }
 
 export function MachineList({ label, machines, selected, onlineLabel, offlineLabel, onSelect, compact = false, icon: Icon = Monitor }: {
   label: string

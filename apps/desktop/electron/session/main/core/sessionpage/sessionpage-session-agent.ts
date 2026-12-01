@@ -6,7 +6,7 @@ export const SESSIONPAGE_SESSION_CACHE_KEY = 'emdash_session_id'
 export const SESSIONPAGE_PROJECT_CACHE_KEY = 'emdash_project_id'
 export const SESSIONPAGE_GROUP_CHAT_CACHE_KEY = 'sessionpage_group_chat_id'
 /** The person's private chat with the session's agent (provisioning's `DIRECT_CHAT_CACHE_KEY`). */
-export const SESSIONPAGE_DIRECT_CHAT_CACHE_KEY = 'sessionpage_direct_chat_id'
+const SESSIONPAGE_DIRECT_CHAT_CACHE_KEY = 'sessionpage_direct_chat_id'
 /**
  * #4277 会话不带账号:这两格让同一条会话在不同账号名下各有各的 agent。
  * - owner:这条记录的 agent 归哪个咕咕账号(缓存云端 identity.users.owner_user_id 这个既有事实;
@@ -99,7 +99,7 @@ export async function guguAgentUserIdForSession(
  * 那更可能是这条会话还没供给身份、或键名分了家。两者都退回点对点,但只有前者是对的,所以把
  * 原因一起交出去,让读的人能在日志里把它们分开(❌ 不折成一个 `hasGroup:false`)。
  */
-export type SessionpageProjectGroup =
+type SessionpageProjectGroup =
   | { kind: 'group'; projectId: string; groupChatId: string }
   | { kind: 'none'; reason: 'no-roster-record' | 'no-project' | 'no-group-yet' }
 

@@ -8,7 +8,7 @@ export interface LocalAgentCreationTool {
   engine: SelectableAgentType
 }
 
-export interface AgentCreationToolDescriptor {
+interface AgentCreationToolDescriptor {
   id: string
   engine: string
   label: string
@@ -67,7 +67,7 @@ const FALLBACK_AGENT_TYPES: readonly SelectableAgentType[] = AGENT_TYPES.filter(
   return meta.acpCreatableWithoutElectron
 })
 
-export const LOCAL_AGENT_CREATION_TOOLS: LocalAgentCreationTool[] = FALLBACK_AGENT_TYPES
+const LOCAL_AGENT_CREATION_TOOLS: LocalAgentCreationTool[] = FALLBACK_AGENT_TYPES
   .map((engine) => {
     const meta = LOCAL_TOOL_META[engine as SelectableAgentType]
     if (!meta) throw new Error(`Missing local agent creation metadata for '${engine}'`)
@@ -85,7 +85,7 @@ function iconSource(icon: string): string {
     : icon
 }
 
-export function agentCreationToolsFromDescriptors(
+function agentCreationToolsFromDescriptors(
   descriptors: readonly AgentCreationToolDescriptor[],
 ): LocalAgentCreationTool[] {
   return descriptors.map((descriptor) => {

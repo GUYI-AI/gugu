@@ -13,7 +13,7 @@ interface StartupChrome {
   startupTiming(options: { timing: Record<string, unknown> }): Promise<void>
 }
 interface MotionHandle { frameReady: Promise<void>; reveal(): void }
-export interface AndroidStartupMotionApi {
+interface AndroidStartupMotionApi {
   defer(): void
   start(options: {
     initialPhase: 'assemble'; hold: boolean; attemptId: string

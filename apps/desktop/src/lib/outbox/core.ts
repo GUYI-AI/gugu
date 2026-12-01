@@ -60,7 +60,7 @@ export class OutboxTimeout extends Error {
  * PostgREST's own PGRST codes (its connection and credential failures) may differ next time. Looks through `cause`:
  * a writer may wrap the server's error.
  */
-export function isServerRefusal(error: unknown): boolean {
+function isServerRefusal(error: unknown): boolean {
   for (let at = error, depth = 0; at && typeof at === 'object' && depth < 4; at = (at as { cause?: unknown }).cause, depth += 1) {
     const { code, status } = at as { code?: unknown; status?: unknown }
     if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return !/^(08|40|53|57|58|XX)/.test(code) && code !== '55P03'
@@ -150,8 +150,8 @@ export interface Outbox {
 const log = rendererLogger('outbox')
 // Owner's rule: three automatic retries, about 1 s, 4 s and 15 s apart; then the write shows as not sent (and is still
 // sent again on its own when the network or its target comes back).
-export const OUTBOX_BACKOFF_MS = [1_000, 4_000, 15_000] as const
-export const OUTBOX_MAX_ATTEMPTS = OUTBOX_BACKOFF_MS.length + 1
+const OUTBOX_BACKOFF_MS = [1_000, 4_000, 15_000] as const
+const OUTBOX_MAX_ATTEMPTS = OUTBOX_BACKOFF_MS.length + 1
 export const OUTBOX_TIMEOUT_MS = 20_000
 
 type Waiter = { resolve: (value: unknown) => void; reject: (error: Error) => void }
