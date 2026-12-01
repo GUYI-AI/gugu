@@ -34,7 +34,10 @@ rl.on('line', (line) => {
     out({ method: 'turn/started', params: { threadId: 'th-anchor', turn: { id: turnId, status: 'inProgress' } } })
     const directive = m.params.input.find((part) => part.type === 'text' && part.text.startsWith('OUTCOME '))
     if (directive) {
-      const { retry, items = [], ...completion } = JSON.parse(directive.text.slice('OUTCOME '.length))
+      const { retry, items = [], notifications = [], ...completion } = JSON.parse(directive.text.slice('OUTCOME '.length))
+      for (const { method, params } of notifications) {
+        out({ method, params: { threadId: 'th-anchor', turnId, ...params } })
+      }
       for (const item of items) {
         out({ method: 'item/completed', params: { threadId: 'th-anchor', turnId, item } })
       }
@@ -247,5 +250,57 @@ describe('Codex ACP tool rows', () => {
       { sessionUpdate: 'tool_call_update', toolCallId: 'failed', status: 'failed', title: 'mcp__fixture__copy',
         name: 'mcp__fixture__copy', kind: 'other', rawOutput: error },
     ])
+  })
+})
+
+describe('Codex ACP native notifications', () => {
+  async function updatesFrom(notifications: ReadonlyArray<{ method: string; params: object }>) {
+    const rig = start('legacy')
+    const sessionId = await openSession(rig)
+    await rig.reply(rig.send('session/prompt', { sessionId, prompt: prompt(`OUTCOME ${JSON.stringify({ notifications })}`) }), 'receipt')
+    await awaitFact('turn end', () => rig.idle()[0])
+    return rig.updates
+  }
+
+  it('clears retry on current-turn output and filters messages from other threads', async () => {
+    const updates = await updatesFrom([
+      { method: 'error', params: { willRetry: true, error: { message: 'Reconnecting', additionalDetails: 'Temporary link loss' } } },
+      { method: 'item/agentMessage/delta', params: { threadId: 'other', itemId: 'foreign', delta: 'foreign text' } },
+      { method: 'item/agentMessage/delta', params: { turnId: 'old', itemId: 'old-output', delta: 'older output' } },
+      { method: 'item/agentMessage/delta', params: { itemId: 'current-output', delta: 'live output' } },
+      { method: 'item/completed', params: { item: { type: 'agentMessage', id: 'current-output', text: 'replayed duplicate' } } },
+    ])
+    expect(updates.filter((update) => update.sessionUpdate === 'agent_message_chunk'
+      || update.sessionUpdate === 'notice' || Object.hasOwn(update._meta ?? {}, 'guguRetrying'))).toEqual([
+      { sessionUpdate: 'state_update', state: 'running', _meta: {
+        guguRetrying: { since: expect.any(Number), message: 'Reconnecting: Temporary link loss' },
+      } },
+      { sessionUpdate: 'notice', severity: 'warning', title: 'Reconnecting: Temporary link loss' },
+      { sessionUpdate: 'agent_message_chunk', messageId: 'old-output', content: { type: 'text', text: 'older output' } },
+      { sessionUpdate: 'state_update', state: 'running', _meta: { guguRetrying: null } },
+      { sessionUpdate: 'agent_message_chunk', messageId: 'current-output', content: { type: 'text', text: 'live output' } },
+    ])
+  })
+
+  it('separates reasoning sections and publishes plans and denied review notices', async () => {
+    const updates = await updatesFrom([
+      { method: 'item/reasoning/textDelta', params: { itemId: 'reasoning', contentIndex: 0, delta: 'first' } },
+      { method: 'item/reasoning/textDelta', params: { itemId: 'reasoning', contentIndex: 0, delta: ' continuation' } },
+      { method: 'item/reasoning/summaryTextDelta', params: { itemId: 'reasoning', summaryIndex: 1, delta: 'next' } },
+      { method: 'item/completed', params: { item: { type: 'reasoning', id: 'reasoning', summary: ['replayed duplicate'] } } },
+      { method: 'turn/plan/updated', params: { plan: [{ step: 'Check results', status: 'inProgress' }, { step: 'Record results', status: 'pending' }] } },
+      { method: 'item/autoApprovalReview/completed', params: { action: { toolName: 'fixture-tool' }, review: { status: 'denied', rationale: 'Fixture denial' } } },
+    ])
+    expect(updates.filter(({ sessionUpdate }) => ['agent_thought_chunk', 'plan', 'notice'].includes(sessionUpdate)))
+      .toEqual([
+        { sessionUpdate: 'agent_thought_chunk', messageId: 'reasoning', content: { type: 'text', text: 'first' } },
+        { sessionUpdate: 'agent_thought_chunk', messageId: 'reasoning', content: { type: 'text', text: ' continuation' } },
+        { sessionUpdate: 'agent_thought_chunk', messageId: 'reasoning', content: { type: 'text', text: '\n\nnext' } },
+        { sessionUpdate: 'plan', entries: [
+          { content: 'Check results', status: 'in_progress', priority: 'medium' },
+          { content: 'Record results', status: 'pending', priority: 'medium' },
+        ] },
+        { sessionUpdate: 'notice', severity: 'warning', title: 'fixture-tool: Fixture denial' },
+      ])
   })
 })
