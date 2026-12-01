@@ -6,7 +6,7 @@ import type { MemberProfileCardModel } from '@/components/MemberProfileCard';
 import { memberNameHue } from '@/lib/memberNameHue';
 import { ComposerCardFrame, TaskCardHandedTo, TaskStatusMark } from '@/components/chat/ComposerCardView';
 import { FileAttachmentCard } from '@/components/chat/FileAttachmentCard';
-import { MessageQuoteFrame } from '@/components/chat/MessageQuote';
+import { MessageQuoteFrame } from '@/components/chat/MessageQuoteFrame';
 import { buildBubbleStyle } from '@/components/chat/messageBubbleStyle';
 import { useMentionRender } from '@/components/chat/useMentionRender';
 import '@/components/chat/messageBubbleChrome.css';
@@ -170,9 +170,9 @@ function SampleText({ message, owner, onOpenFile }: { message: Extract<SampleMes
   };
   return (
     <div
-      className="msg-time-room"
+      className="gg-md-tail-room"
       onClickCapture={claimFileLink}
-      style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px', '--msg-time-room': `"${message.time}"` } as CSSProperties}
+      style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px', '--gg-md-tail-text': `"${message.time}"` } as CSSProperties}
     >
       <Markdown trust="chat" content={rendered.content ?? text} mentionMarker={rendered.mentionMarker} onAccent={mine} hardBreaks={mine} />
     </div>

@@ -176,7 +176,7 @@ function handle(msg) {
       expect(state).toMatchObject({ kind: 'ready', selected: target, efforts: target === 'target-low' ? [{ id: 'low', name: 'low' }] : [] })
     }
   })
-  it('清理失败进入 unavailable，不发布 ready 或误报 harness 未安装', async () => {
+  it('收树失败不改读数：仍发布读到的目录，不误报 harness 未安装', async () => {
     await useAgent(SESSION_WITH_MODELS)
     const stop = engineTree.signalEngineTree
     const spy = vi.spyOn(engineTree, 'signalEngineTree').mockImplementationOnce((...args) => {
@@ -185,7 +185,7 @@ function handle(msg) {
     })
     try {
       const state = await probeHarnessModelCatalog('opencode', 'acp')
-      expect(state).toEqual({ kind: 'unavailable', reason: 'ACP model probe cleanup failed: cleanup command missing' })
+      expect(state).toMatchObject({ kind: 'ready' })
     } finally {
       spy.mockRestore()
     }
