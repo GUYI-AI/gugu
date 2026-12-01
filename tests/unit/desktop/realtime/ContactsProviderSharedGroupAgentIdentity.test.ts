@@ -21,6 +21,9 @@ const { authUser, contactsServiceMock, identitiesById, putIdentitiesMock, getImR
       getContactGroups: vi.fn(),
       getReceivedRequests: vi.fn(),
       getSentRequests: vi.fn(),
+      createContactGroup: vi.fn(),
+      renameContactGroup: vi.fn(),
+      deleteContactGroup: vi.fn(),
       updateContactAlias: vi.fn(),
       removeOwnedAgent: vi.fn(),
       updateOwnedAgentProfile: vi.fn(),
@@ -79,9 +82,9 @@ async function flushReact(): Promise<void> {
   await act(async () => { await Promise.resolve(); await Promise.resolve() })
 }
 
-async function renderProvider() {
+async function renderProvider(active = true) {
   const harness = createReactHarness()
-  await harness.render(createNode(ContactsProvider, null, createNode(Capture)))
+  await harness.render(createNode(ContactsProvider, { active }, createNode(Capture)))
   await flushReact()
   return harness
 }
@@ -263,6 +266,62 @@ describe('the identity prune keeps what the contacts domain names', () => {
       await flushReact()
       const keep = lifecycle.mock.calls.at(-1)![3]()
       expect(keep).toEqual(expect.arrayContaining(['friend-1', 'sender-1', 'asked-1']))
+    } finally { harness.cleanup() }
+  })
+})
+
+describe('ContactsProvider read and action boundaries', () => {
+  it('keeps contact reads idle while the provider is inactive', async () => {
+    const harness = await renderProvider(false)
+    try {
+      expect(store?.contactsStatus).toBe('idle')
+      expect(store?.requestsStatus).toBe('idle')
+      expect(store?.groupChatsStatus).toBe('idle')
+      expect(contactsServiceMock.getContacts).not.toHaveBeenCalled()
+      expect(contactsServiceMock.getContactGroups).not.toHaveBeenCalled()
+      expect(contactsServiceMock.getReceivedRequests).not.toHaveBeenCalled()
+    } finally { harness.cleanup() }
+  })
+
+  it('writes alias input to the service and projects the normalized alias locally', async () => {
+    const friend: ContactUser = { ...sharedGroupAgent, id: 'friend', type: 'human', owner_user_id: null }
+    contactsServiceMock.getContacts.mockResolvedValue([friend])
+    const harness = await renderProvider()
+    try {
+      await act(async () => { await store!.updateContactAlias(friend.id, '  Colleague  ') })
+      expect(contactsServiceMock.updateContactAlias).toHaveBeenLastCalledWith(authUser.id, friend.id, '  Colleague  ')
+      expect(store?.contacts[0]?.alias).toBe('Colleague')
+      await act(async () => { await store!.updateContactAlias(friend.id, '  ') })
+      expect(store?.contacts[0]?.alias).toBeNull()
+      expect(refreshChatsMock).toHaveBeenCalledTimes(2)
+    } finally { harness.cleanup() }
+  })
+
+  it('projects a created, renamed and deleted contact group without rereading the group list', async () => {
+    const group = {
+      id: 'contact-group',
+      owner_user_id: authUser.id,
+      name: 'Work',
+      sort_order: 1,
+      contactIds: [],
+      created_at: '2026-11-21T00:00:00Z',
+      updated_at: '2026-11-21T00:00:00Z',
+    }
+    contactsServiceMock.createContactGroup.mockResolvedValue(group)
+    const harness = await renderProvider()
+    try {
+      expect(store?.groups).toEqual([])
+      const reads = contactsServiceMock.getContactGroups.mock.calls.length
+      await act(async () => { await expect(store!.createGroup('Work')).resolves.toBe(group.id) })
+      expect(contactsServiceMock.createContactGroup).toHaveBeenCalledWith(authUser.id, 'Work')
+      expect(store?.groups).toEqual([group])
+      await act(async () => { await store!.renameGroup(group.id, '  Team  ') })
+      expect(contactsServiceMock.renameContactGroup).toHaveBeenCalledWith(group.id, '  Team  ')
+      expect(store?.groups[0]?.name).toBe('Team')
+      await act(async () => { await store!.deleteGroup(group.id) })
+      expect(contactsServiceMock.deleteContactGroup).toHaveBeenCalledWith(group.id)
+      expect(store?.groups).toEqual([])
+      expect(contactsServiceMock.getContactGroups).toHaveBeenCalledTimes(reads)
     } finally { harness.cleanup() }
   })
 })
