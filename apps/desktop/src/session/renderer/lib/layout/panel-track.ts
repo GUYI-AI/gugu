@@ -36,7 +36,7 @@ export function onPanelRest(element: Element, listener: () => void): () => void 
 /** A size this close to nothing is nothing. */
 export const PANEL_LANDED_PX = 0.5;
 /** A fading slot's soft edge: transparent at its drawn edge, opaque this far in. */
-export const PANEL_SOFT_EDGE_PX = 24;
+const PANEL_SOFT_EDGE_PX = 24;
 const softEdge = (toward: string) => `linear-gradient(to ${toward}, transparent 0, black ${PANEL_SOFT_EDGE_PX}px)`;
 /** The edge that moves: a slot's far end, the fill's near end. */
 const SOFT_EDGE = {
@@ -64,7 +64,7 @@ export interface SlotTarget {
   reflows?: boolean;
 }
 
-export interface PanelSlotNodes {
+interface PanelSlotNodes {
   /** In the flow, laid out at its drawn size; through a move `panelRest` has the size its content will rest at. */
   place: HTMLElement;
   /** Fills `place` and clips the content (overflow clip, ❌ hidden: focus coming into a hidden box scrolls it). */

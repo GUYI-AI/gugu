@@ -5,7 +5,7 @@ import {
 import type { Session } from '@shared/core/sessions/sessions';
 import { observable, runInAction } from 'mobx';
 
-export class SessionRegistry {
+class SessionRegistry {
   private readonly entries = observable.map<string, PageSessionsStore>(undefined, { deep: false });
 
   acquire(sessionId: string, projectId: string, preloaded?: Session[]): PageSessionsStore {

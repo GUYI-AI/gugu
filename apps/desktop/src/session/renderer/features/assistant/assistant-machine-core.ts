@@ -157,7 +157,7 @@ export async function uploadFile(
   return path;
 }
 
-export function nativeRpc(machine: AssistantMachine): MachineRpc {
+function nativeRpc(machine: AssistantMachine): MachineRpc {
   if (!machine.rpc) throw new AssistantFileError('execution-required','This action requires an execution host');
   return machine.rpc;
 }
@@ -173,7 +173,7 @@ function entryTime(entry: DirectoryEntry): string | null {
 }
 
 /** Pure: derived at render; each card's text is read when it is shown. */
-export function memoryNotesOf(rows: readonly AssistantPanelItem[], memoryDir: string): { notes: MemoryEntry[]; index: string | null } {
+function memoryNotesOf(rows: readonly AssistantPanelItem[], memoryDir: string): { notes: MemoryEntry[]; index: string | null } {
   const notes = rows.filter(row => typeof row.data.relativePath === 'string' && !String(row.data.relativePath).includes('/')
     && /\.md$/i.test(String(row.data.relativePath)) && !['MEMORY.md','working-context.md'].includes(String(row.data.relativePath)))
     .map(row => {

@@ -100,13 +100,13 @@ const HOST_NOT_SETTLED: ReadonlySet<string> = new Set(['closed', 'lost', 'starti
  * ⚠️ 它是一个**产品状态**,不是一句错误文案 —— 这正是 #5556 的病根:曾经它只是一句
  *    点不到任何东西的错误提示。
  */
-export type LiveSettingOutcome =
+type LiveSettingOutcome =
   | { kind: 'applied'; effectiveValue: string }
   | { kind: 'restart-required'; requestedValue: string }
   | ModelSettingRejection
   | null;
 
-export interface AgentAffordances {
+interface AgentAffordances {
   isWorking: boolean;
   isBusy: boolean;
   hasPendingPermission: boolean;
