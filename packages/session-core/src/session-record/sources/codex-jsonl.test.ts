@@ -511,6 +511,49 @@ describe('codex rollout 记录源', () => {
     expect(userTexts).toEqual(['真实用户问题']);
   });
 
+  it("carries Codex's own ids for the turn's messages, the ones the app-server gives them live", async () => {
+    // Codex 0.172.0: the prompt, then its UserMessage item (the id the bridge's receipt and live message carry);
+    // each output's item, then the output under the same id (the id `item/*/delta` streams it under).
+    const at = (s: number) => `2026-11-30T03:44:${String(s).padStart(2, '0')}.000Z`;
+    const { root } = await stage([
+      JSON.stringify({ timestamp: at(0), type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } }),
+      JSON.stringify({ timestamp: at(1), type: 'response_item', payload: { type: 'message', role: 'user', id: 'msg_prompt',
+        content: [{ type: 'input_text', text: 'Say pong.' }] } }),
+      JSON.stringify({ timestamp: at(1), type: 'event_msg', payload: { type: 'item_completed', turn_id: 'turn-1',
+        item: { type: 'UserMessage', id: '01a22a8d-fada-70c2-93b0-ced9b91d58cd', client_id: 'bridge-client', content: [{ type: 'text', text: 'Say pong.' }] } } }),
+      JSON.stringify({ timestamp: at(2), type: 'event_msg', payload: { type: 'item_completed', turn_id: 'turn-1', item: { type: 'Reasoning', id: 'rs_1' } } }),
+      JSON.stringify({ timestamp: at(2), type: 'response_item', payload: { type: 'reasoning', id: 'rs_1', summary: [{ type: 'summary_text', text: 'Easy.' }] } }),
+      JSON.stringify({ timestamp: at(3), type: 'event_msg', payload: { type: 'item_completed', turn_id: 'turn-1', item: { type: 'AgentMessage', id: 'msg_reply' } } }),
+      JSON.stringify({ timestamp: at(3), type: 'response_item', payload: { type: 'message', role: 'assistant', id: 'msg_reply',
+        content: [{ type: 'output_text', text: 'pong' }] } }),
+      JSON.stringify({ timestamp: at(4), type: 'event_msg', payload: { type: 'task_complete', turn_id: 'turn-1' } }),
+    ]);
+    const timeline = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }),
+      { sessionId: 'codex-own-ids' });
+    disposers.push(() => timeline.dispose());
+    const [turn] = timeline.getSnapshot().turns;
+    expect(turn!.items.map(item => [item.kind, item.id.replace(`${turn!.id}:`, ''), 'text' in item ? item.text : undefined,
+      item.kind === 'message' ? item._meta?.guguNativeMessageId : undefined])).toEqual([
+      ['message', expect.stringMatching(/^message:codex:/), 'Say pong.', '01a22a8d-fada-70c2-93b0-ced9b91d58cd'],
+      ['thinking', 'thinking:rs_1', 'Easy.', undefined],
+      ['message', 'message:msg_reply', 'pong', undefined],
+    ]);
+    // Only the id is added: the prompt is as recorded, so its receipt is too.
+    expect(turn!.items[0]).toMatchObject({ content: [{ type: 'text', text: 'Say pong.' }] });
+  });
+
+  it('a rollout that writes no UserMessage item keeps the prompt as it is', async () => {
+    const { root } = await stage([
+      JSON.stringify({ type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } }),
+      JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Say pong.' }] } }),
+      JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', turn_id: 'turn-1' } }),
+    ]);
+    const entries = await start(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }));
+    expect(entries.map(entry => entry.event).filter(event => event.kind === 'message'))
+      .toEqual([expect.objectContaining({ kind: 'message', role: 'user', text: 'Say pong.' })]);
+    expect(entries[0]!.event).not.toHaveProperty('_meta');
+  });
+
   it('canonical gugu delivery input is retained as a user message', async () => {
     const delivery = '<gugu_delivery route="chat"><![CDATA[来自聊天页的消息]]></gugu_delivery>';
     const { root } = await stage([

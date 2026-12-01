@@ -72,6 +72,8 @@ export interface CodexRecord {
    * them (the handoff summary a compaction writes).
    */
   completedOutput?: string
+  /** The id of the person's message Codex completed as an item of its turn (`item_completed` `UserMessage`). */
+  completedInput?: string
 }
 
 /**
@@ -217,6 +219,7 @@ export function readCodexRecord(entry: Record<string, unknown>): CodexRecord {
     if (item?.type === 'McpToolCall') record.item = readMcpCall(item)
     if (item?.type === 'ContextCompaction' && typeof item.id === 'string' && item.id) record.item = { kind: 'compaction', id: item.id }
     if ((item?.type === 'AgentMessage' || item?.type === 'Reasoning') && typeof item.id === 'string' && item.id) record.completedOutput = item.id
+    if (item?.type === 'UserMessage' && typeof item.id === 'string' && item.id) record.completedInput = item.id
     if (item?.type === 'SubAgentActivity' && typeof item.agent_thread_id === 'string' && typeof item.agent_path === 'string' && typeof item.id === 'string') {
       record.item = { kind: 'subagent', id: item.id, threadId: item.agent_thread_id, name: item.agent_path, activity: String(item.kind) }
     }
