@@ -48,7 +48,6 @@ import {
   session,
   BrowserWindow,
   ipcMain,
-  nativeTheme,
   dialog,
   Notification,
   protocol,
@@ -60,7 +59,7 @@ import './device-actions/capability-ask' // load order only: used by ./local-ses
 import './device-actions/runtime' // load order only: used by ./device-actions-runtime-host
 import type { DeviceActionsRuntime } from './device-actions/runtime'
 import './device-actions/screen-capture' // load order only: used by ./device-actions-runtime-host
-import { applyNativeThemePreference } from './native-appearance'
+import './native-appearance' // load order only: used by ./desktop-host-presentation
 import '@gugu/core/cloud/deviceActionCaller' // load order only: used by ./cross-machine-host
 import type { DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
 import {
@@ -374,9 +373,8 @@ import {
   probeBusNameHasOwner,
   resolveSessionBusPath,
 } from './linux-notification-service'
-import { HostLocaleStore, hostCopy, hostLocaleStore, installHostLocaleStore } from './host-locale-store'
+import { HostLocaleStore, hostCopy, installHostLocaleStore } from './host-locale-store'
 import { createDesktopTrayHost } from './desktop-tray-host'
-import type { DevicePreferences } from '../shared/device-preferences'
 import '../shared/host-localization' // load order only: used by ./main-window-presentation
 import { registerDeviceFreeCreditsHost } from './device-free-credits-host'
 import { createCloudComputerClientHost } from './cloud-computer-client-host'
@@ -416,6 +414,7 @@ import { startDesktopServerRuntime } from './server/desktop-server-boot'
 import { createExtensionGatewayRuntimeHost } from './extension-gateway-runtime-host'
 import { createDesktopMenuHost } from './desktop-menu-host'
 import { installDesktopSessionIdentity, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
+import { createDesktopHostPresentation } from './desktop-host-presentation'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
@@ -730,23 +729,6 @@ function focusMainWindow(): void {
   mainWindow.focus()
 }
 
-/**
- * @@@5301 把当下的语言推给会话页那一侧:agent 通知的文案,和语言本身(App 名字按它挑,host-locale.ts)。
- * 启动时推一次、语言切换时再推一次 —— 会话页自己够不到宿主的语言 store(跨界只会拿到复制品)。
- */
-function publishSessionHostLocale(): void {
-  if (!emdashBridge) return
-  emdashBridge.setSessionHostCopy(hostCopy().sessionHost)
-  emdashBridge.setSessionHostLocale(hostLocaleStore().current())
-}
-
-function publishWindowChromeLabels(): void {
-  mainWindow?.webContents.send(
-    'window-chrome:labels-changed',
-    hostCopy().windowChrome,
-  )
-}
-
 // ⌘W 交给主窗渲染层的前提是它认领了「关闭」(menu-close-routing.ts);认领随那一页的文档与进程走。
 const menuCloseRouting = createMenuCloseRouting()
 ipcMain.on(menuCloseHandlerChannel.name, (event, handles: unknown) => menuCloseRouting.claim(event.sender.id, handles === true))
@@ -757,35 +739,16 @@ const { refresh: refreshApplicationMenu, keyboardChanged } = createDesktopMenuHo
   menuCloseRouting,
 })
 
-/** Resolve the host's language again (its preference changed, or the system's languages may have); its surfaces follow a change. */
-function applyHostLocale(preference?: DevicePreferences['locale']): void {
-  if (!hostLocaleStore().apply(preference)) return
-  trayHost.refreshTrayChrome()
-  refreshApplicationMenu()
-  publishSessionHostLocale()
-  publishWindowChromeLabels()
-  tellHostPresentationChanged()
-}
+const {
+  publishSessionHostLocale, applyHostLocale, applyDevicePreferences, currentHostLocale,
+  hostPresentationListeners, tellHostPresentationChanged,
+} = createDesktopHostPresentation({
+  get emdashBridge() { return emdashBridge },
+  get mainWindow() { return mainWindow },
+  trayHost,
+  refreshApplicationMenu,
+})
 
-/**
- * @@@device-preferences — the host applies this device's preferences from its own settings (shared/device-preferences.ts):
- * at startup, before the window's contents load, and on every change. ❌ The renderer pushing them: one owner of each value.
- */
-function applyDevicePreferences(preferences: DevicePreferences): void {
-  applyNativeThemePreference(process.platform, nativeTheme, preferences.theme)
-  applyHostLocale(preferences.locale)
-  trayHost.setTrayBadgeEnabled(preferences.trayBadge)
-}
-
-function currentHostLocale(): string {
-  return hostLocaleStore().current()
-}
-
-// 语言与色调是宿主自己的记录(HostLocaleStore、windowTone),App 的上下文从这里读;变了告诉会话页那一侧。
-const hostPresentationListeners = new Set<() => void>()
-function tellHostPresentationChanged(): void {
-  for (const listener of hostPresentationListeners) listener()
-}
 // App 页的 `operator.guguNumber`:登录账号自己的咕咕号,按信封同一张身份表查,一个账号查一次。
 const selfGuguNumber = createSelfGuguNumber({
   userId: () => signedInAccountId(),

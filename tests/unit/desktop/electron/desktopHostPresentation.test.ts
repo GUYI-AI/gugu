@@ -22,16 +22,20 @@ function setup() {
     process: { platform: 'darwin' },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const first = source.indexOf('function publishSessionHostLocale()')
-  const firstEnd = source.indexOf('// ⌘W 交给主窗', first)
-  const second = source.indexOf('function applyHostLocale(', firstEnd)
-  const secondEnd = source.indexOf('// App 页的 `operator.guguNumber`', second)
-  if ([first, firstEnd, second, secondEnd].some(pos => pos < 0)) throw new Error('Missing desktop presentation wiring')
-  const { outputText } = ts.transpileModule(`${source.slice(first, firstEnd)}\n${source.slice(second, secondEnd)}\n;({
+  const start = source.indexOf('const {\n  publishSessionHostLocale, applyHostLocale')
+  const end = source.indexOf('// App 页的 `operator.guguNumber`', start)
+  if (start < 0 || end < 0) throw new Error('Missing desktop presentation wiring')
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/desktop-host-presentation.ts', import.meta.url), 'utf8')
+  const compilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  const { outputText: helperJs } = ts.transpileModule(helper, { compilerOptions })
+  const createDesktopHostPresentation = runInNewContext(`${helperJs}\nexports.createDesktopHostPresentation`, {
+    process: globals.process, exports: {}, require: () => globals,
+  })
+  const { outputText } = ts.transpileModule(`${source.slice(start, end)}\n;({
     applyHostLocale, applyDevicePreferences, currentHostLocale,
     follow: (listener: () => void) => { hostPresentationListeners.add(listener); return () => hostPresentationListeners.delete(listener) },
-  })`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
-  const presentation = runInNewContext(outputText, globals) as {
+  })`, { compilerOptions })
+  const presentation = runInNewContext(outputText, { ...globals, createDesktopHostPresentation }) as {
     applyHostLocale: (locale: string) => void
     applyDevicePreferences: (preferences: object) => void
     currentHostLocale: () => string
