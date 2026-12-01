@@ -46,7 +46,7 @@ export const runningText = style({
   WebkitTextFillColor: vars.fgPassive,
 });
 
-/** Shared with the host message viewport; paint only, never intercept selection or scrolling. */
+/** A painted fade at the top of a nested scroller (process steps); paint only, never intercept selection or scrolling. */
 export const viewportTopFade = {
   height: 16,
   pointerEvents: 'none',

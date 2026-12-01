@@ -10,9 +10,10 @@ import '@renderer/index.css';
 import '@/mobile/phone-shell.css';
 import '@/mobile/phone-look.css';
 
-// owner 11-09 (phone Beta, dark): a bright band under the title bar and above the composer. The transcript's
-// edge fades are drawn in --chat-bg; on the phone the transcript has no surface of its own and sits on the
-// shell's page color, so a --chat-bg that differs from it paints a lighter strip instead of a fade.
+// owner 11-09 (phone Beta, dark): a bright band under the title bar and above the composer. The composer's edge
+// fades are drawn in --chat-bg; on the phone the transcript has no surface of its own and sits on the shell's page
+// color, so a --chat-bg that differs from it paints a lighter strip instead of a fade. The top edge is a mask on the
+// scroller (tokens.css .gg-scroll-top-fade): it has no color, so it cannot paint a band.
 const cleanups: (() => void)[] = [];
 const oldTheme = document.documentElement.dataset.theme;
 afterEach(() => {
@@ -21,9 +22,7 @@ afterEach(() => {
   else delete document.documentElement.dataset.theme;
 });
 
-const firstColor = (gradient: string) => gradient.match(/(rgba?\([^)]*\)|color\([^)]*\))/)?.[1];
-
-it.each(['dark', 'light'] as const)('%s: phone transcript edge fades start from the page color behind them', async theme => {
+it.each(['dark', 'light'] as const)('%s: phone transcript edge fades follow the page color behind them', async theme => {
   await page.viewport(390, 780);
   document.documentElement.dataset.theme = theme;
   const shell = document.body.appendChild(document.createElement('div'));
@@ -45,5 +44,8 @@ it.each(['dark', 'light'] as const)('%s: phone transcript edge fades start from 
   const probe = root.appendChild(document.createElement('i'));
   probe.style.backgroundColor = 'var(--chat-bg)';
   expect(getComputedStyle(probe).backgroundColor, 'the chat page color is the phone page color').toBe(page_);
-  expect(firstColor(getComputedStyle(root, '::before').backgroundImage), 'the top fade starts from the page color').toBe(page_);
+  const scroller = root.querySelector<HTMLElement>('[data-chat-scroll]')!;
+  expect(scroller.classList.contains('gg-scroll-top-fade'), 'the top edge is the shared mask fade').toBe(true);
+  expect(getComputedStyle(scroller).maskImage, 'the top fade is a mask, not a painted strip').not.toBe('none');
+  expect(getComputedStyle(root, '::before').backgroundImage, 'no painted top strip').toBe('none');
 });
