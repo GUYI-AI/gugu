@@ -89,6 +89,9 @@ export class SessionRuntimeCompatibilityError extends Error {
   readonly supportedFloor: string | null;
   readonly supportedRanges: readonly string[] | null;
   readonly runtime: 'harness' | 'node';
+  /** 读到的版本落在声明的 `unsupportedFrom` 及以上时:那个界限和该装什么;否则 null。界面按它说「暂不支持」而不是「请升级」。 */
+  readonly unsupportedFrom: string | null;
+  readonly unsupportedHint: string | null;
   /**
    * 版本探针的现场。
    *
@@ -149,6 +152,8 @@ export class SessionRuntimeCompatibilityError extends Error {
     this.supportedFloor = input.supportedFloor ?? null;
     this.supportedRanges = input.supportedRanges ?? null;
     this.runtime = input.runtime ?? 'harness';
+    this.unsupportedFrom = input.unsupportedFrom ?? null;
+    this.unsupportedHint = input.unsupportedHint ?? null;
     this.probe = input.probe ?? null;
   }
 }
