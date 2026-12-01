@@ -366,7 +366,7 @@ import {
 import { installPageFullscreen } from './page-fullscreen'
 import { createMainWindow } from './main-window'
 import { applyApplicationMenu } from './app-menu'
-import { createMainRendererGoneHandler, createMainRendererResponsivenessLog, type CrashDialogChoice } from './renderer-crash-recovery'
+import { createMainRendererGoneHandler, createMainRendererResponsivenessLog } from './renderer-crash-recovery'
 import { menuCloseChannel, menuCloseHandlerChannel, menuOpenSettingsChannel } from '@shared/events/appEvents'
 import { createMenuCloseRouting } from './menu-close-routing'
 import { pinDesktopPointerMedia } from './linux-pointer-media'
@@ -381,7 +381,7 @@ import { HostLocaleStore, hostCopy, hostLocaleStore, installHostLocaleStore } fr
 import { createDesktopTrayHost } from './desktop-tray-host'
 import type { AppSettings } from '../src/session/shared/core/app-settings'
 import type { DevicePreferences } from '../shared/device-preferences'
-import { hostText } from '../shared/host-localization'
+import '../shared/host-localization' // load order only: used by ./main-window-presentation
 import { registerDeviceFreeCreditsHost } from './device-free-credits-host'
 import { createCloudComputerClientHost } from './cloud-computer-client-host'
 import { createWechatHandoffHost } from './wechat/handoff-host'
@@ -414,6 +414,7 @@ import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-w
 import { createSessionMcpPersistence, startPersistedMcpHosts } from './mcp-startup-host'
 import { configureDesktopRuntimeEnvironment, configureDesktopUserData } from './desktop-startup-environment'
 import { enableMacTouchIdPasskeys } from './mac-webauthn-host'
+import { createMainWindowPresentation, WINDOW_TONE_BG } from './main-window-presentation'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
@@ -844,35 +845,16 @@ function appStatePath(): string {
 const readAppState = (): Record<string, unknown> => readStateFile(appStatePath())
 const writeAppState = (state: Record<string, unknown>): void => writeStateFile(appStatePath(), state)
 
-/**
- * @@@window-tone — 主窗在网页内容画出来之前露出来的那块底色。
- *
- * 从前这里写死 `#111114`(深色),而**咕咕的默认主题是浅色**(见 index.html 的引导脚本与
- * `session/renderer/lib/theme/host-theme.ts` 的 `DEFAULT_PREFERENCE = 'light'`)⇒ 浅色用户每次
- * 启动、每次拖动窗口都会看到一块与产品无关的深色。
- *
- * 真值在渲染层(`<html data-theme>` 是它的唯一写入者),主进程**问不到**,所以:
- * 建窗时用上次记住的色调(首次启动 = 产品默认的浅色),渲染层一落属性就同步过来改写并记住。
- * ❌ 别拿 `nativeTheme.shouldUseDarkColors` 冒充它:那是系统外观,不是用户在咕咕里选的那一项。
- */
-const WINDOW_TONE_BG = { light: '#ffffff', dark: '#0f0f0f' } as const // = tokens.css --bg
-type WindowTone = keyof typeof WINDOW_TONE_BG
-
 let hostThemeColors: Record<string, string> | undefined
-
-function readWindowTone(): WindowTone {
-  const saved = readAppState().windowTone
-  return saved === 'dark' ? 'dark' : 'light'
-}
-
-function syncWindowTone(value: unknown): void {
-  const tone: WindowTone = value === 'dark' ? 'dark' : 'light'
-  if (readWindowTone() !== tone) {
-    writeAppState({ ...readAppState(), windowTone: tone })
-    tellHostPresentationChanged()
-  }
-  for (const win of BrowserWindow.getAllWindows()) win.setBackgroundColor(WINDOW_TONE_BG[tone])
-}
+const {
+  readWindowTone, syncWindowTone, loadMainWindowContents, askAfterRepeatedRendererCrashes, contentsRequested,
+} = createMainWindowPresentation({
+  get mainWindow() { return mainWindow },
+  IS_TEST_MODE,
+  readAppState,
+  writeAppState,
+  tellHostPresentationChanged,
+})
 
 async function maybeShowCloseToTrayHint(): Promise<void> {
   if (IS_TEST_MODE || !(await notificationGate.usable())) return
@@ -904,50 +886,6 @@ async function showAuthExpiredNotification(message: string): Promise<void> {
     notificationLogger.warn({ error: String(error) }, `[notification] 登录过期提示被系统拒绝: ${error}`)
   })
   notification.show()
-}
-
-// @@@6295 界面是否已开始加载 —— 启动链失败时「还有没有可挽救的界面」只看它:启动链开头就建了一个**隐藏、
-// 未加载**的主窗口(见 createWindow(false)),窗口在 ≠ 用户看得见。
-let mainWindowContentsRequested = false
-
-function loadMainWindowContents(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) return
-  mainWindowContentsRequested = true
-  // In dev mode, vite-plugin-electron sets VITE_DEV_SERVER_URL
-  if (process.env.VITE_DEV_SERVER_URL) {
-    mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
-    if (!IS_TEST_MODE && process.env.GUGU_DEVTOOLS === '1') {
-      mainWindow.webContents.openDevTools()
-    }
-  } else {
-    // @@@gugu-app-scheme - 生产从自定义协议加载(见 registerSchemesAsPrivileged 注释);
-    // renderer output 打包在 app root 的 dist/,由 whenReady 里的 protocol.handle 供给。
-    mainWindow.loadURL('gugu-app://app/index.html')
-  }
-}
-
-/**
- * 连着崩到上限:当面问 —— 重新载入还是退出。窗口可能正收在托盘里,先让它露面:
- * ❌ 把对话框挂在看不见的窗口上,那等于没问,本机 agent 的令牌也一直签不出来。
- */
-async function askAfterRepeatedRendererCrashes(count: number): Promise<CrashDialogChoice> {
-  if (!mainWindow || mainWindow.isDestroyed()) return 'no-window'
-  mainWindow.show()
-  mainWindow.focus()
-  const copy = hostCopy().rendererCrash
-  const { response } = await dialog.showMessageBox(mainWindow, {
-    type: 'error',
-    message: copy.title,
-    detail: hostText(copy.detail, { count: String(count) }),
-    buttons: [copy.reload, copy.quit],
-    defaultId: 0,
-    // 退出会停掉所有本机 agent,必须明确点它 ⇒ ❌ 让 Esc 落到「退出」(不传 cancelId 时 Electron 44 就这么配:
-    // dialog.ts 里 defaultId=0 ⇒ cancelId=1)。也 ❌ cancelId=0:mac 上它把默认按钮的回车换成 Esc,
-    // 那颗按钮就不再是默认的,被排到左边,右边那颗主按钮变成「退出」(message_box_mac.mm;实测点右边 = 退出)。
-    // -1 = 不绑 Esc:mac 上 Esc 什么都不做;Windows / Linux 关掉对话框回 -1,下面按「重新载入」算。
-    cancelId: -1,
-  })
-  return response === 1 ? 'quit' : 'reload'
 }
 
 // 主窗口渲染进程没了:说出来并重新载入,连着崩就停下来当面问(renderer-crash-recovery.ts)。
@@ -2541,7 +2479,7 @@ app.whenReady().then(async () => {
   // 自然可用;界面已经在了 = 别把用户正在用的界面炸掉,只响亮记账。
   // ❌ 不按「有没有窗口」判:那个隐藏的空主窗口也算一个窗口,按它判就留下看不见的活死人(#6295)。
   createLogger('main').error({ err: error }, '启动链失败')
-  if (!mainWindowContentsRequested) {
+  if (!contentsRequested()) {
     killEnginesOnCrash('startup-failure')
     process.exit(1) // fail loud:非零退出 + 释放单实例锁,❌ 不留活死人进程
   }

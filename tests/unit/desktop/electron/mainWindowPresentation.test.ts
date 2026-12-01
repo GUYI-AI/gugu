@@ -24,16 +24,19 @@ function setup(options: { devUrl?: string; devTools?: boolean; testMode?: boolea
     hostText: (text: string, { count }: { count: string }) => `${text}: ${count}`,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const toneStart = source.indexOf('const WINDOW_TONE_BG =')
-  const toneEnd = source.indexOf('async function maybeShowCloseToTrayHint', toneStart)
-  const loadStart = source.indexOf('let mainWindowContentsRequested =')
-  const loadEnd = source.indexOf('// 主窗口渲染进程没了', loadStart)
-  if ([toneStart, toneEnd, loadStart, loadEnd].some(pos => pos < 0)) throw new Error('Missing main window presentation wiring')
-  const { outputText } = ts.transpileModule(`${source.slice(toneStart, toneEnd)}\n${source.slice(loadStart, loadEnd)}
-    ;({ readWindowTone, syncWindowTone, loadMainWindowContents, askAfterRepeatedRendererCrashes,
-        contentsRequested: () => mainWindowContentsRequested })
-  `, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
-  const presentation = runInNewContext(outputText, globals) as {
+  const start = source.indexOf('const {\n  readWindowTone, syncWindowTone, loadMainWindowContents')
+  const end = source.indexOf('async function maybeShowCloseToTrayHint', start)
+  if (start < 0 || end < 0) throw new Error('Missing main window presentation wiring')
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/main-window-presentation.ts', import.meta.url), 'utf8')
+  const compilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  const { outputText: helperJs } = ts.transpileModule(helper, { compilerOptions })
+  const createMainWindowPresentation = runInNewContext(`${helperJs}\nexports.createMainWindowPresentation`, {
+    process: globals.process, exports: {}, require: () => globals,
+  })
+  const { outputText } = ts.transpileModule(`${source.slice(start, end)}\n;({
+    readWindowTone, syncWindowTone, loadMainWindowContents, askAfterRepeatedRendererCrashes, contentsRequested,
+  })`, { compilerOptions })
+  const presentation = runInNewContext(outputText, { ...globals, createMainWindowPresentation }) as {
     readWindowTone: () => string
     syncWindowTone: (value: unknown) => void
     loadMainWindowContents: () => void
