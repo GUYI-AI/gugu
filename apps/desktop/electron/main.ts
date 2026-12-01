@@ -209,7 +209,6 @@ import './sessionpage/sessionpage-agent-mapping' // load order only: used by ./c
 import './sessionpage/local-session-delivery' // load order only: used by ./sessionpage/desktop-delivery-lifecycle
 import { listCustomModelEffortFacts, settleResidualPlatformModelAccess } from './model-access'
 import {
-  clearPlatformIssueBackoff,
   restorePlatformRelaySessions,
 } from './sessionpage/sessionpage-platform-model'
 import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
@@ -221,7 +220,7 @@ import './sessionpage/sessionpage-platform-recovery' // load order only: used by
 import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessionpage-platform-recovery'
 import { sessionpagePlatformGate } from './sessionpage/sessionpage-platform-catalog'
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/agents/session-reload'
-import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
+import { installSessionBackendRecovery } from './sessionpage/backend-outage-recovery-host'
 import { installSessionTitleNaming } from './sessionpage/session-title-naming'
 import { registerClipboardNotificationIpcHandlers, registerDialogIpcHandlers, registerSessionpagePlatformIpcHandlers } from './sessionpage-platform-ipc'
 import './sessionpage/sessionpage-platform-search' // load order only: used by ./device-runtime-start
@@ -845,13 +844,7 @@ function handleShellChannel(channel: string, handler: Parameters<typeof ipcMain.
 
 registerSessionpagePlatformIpcHandlers({ handleShellChannel, desktopAuthProvider, readAuth, desktopFiles })
 
-// 后端恢复(这个宿主的心跳失败过又答上,见 backendReachability):起不来、还压着消息的会话各自重来一次,
-// 先清它的取票退避 —— 和人点重试同一条路。没有窗口的宿主也一样。
-subscribeBackendRecovered(() => {
-  if (!sessionLifeBooted) return
-  const started = bootedSessionLife().startAfterOutage(clearPlatformIssueBackoff)
-  if (started.length) createLogger('session-life').info({ started }, 'backend recovered; restarting failed sessions')
-})
+installSessionBackendRecovery(() => sessionLifeBooted ? bootedSessionLife() : null)
 
 handleShellChannel(SESSIONPAGE_SESSION_RELOAD_CHANNEL, createSessionReloadHandler(loadEmdashBridge))
 

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
 function setup() {
@@ -15,10 +16,17 @@ function setup() {
     get sessionLifeBooted() { return booted },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('subscribeBackendRecovered(() =>')
+  const start = source.indexOf('installSessionBackendRecovery(() =>')
   const end = source.indexOf('handleShellChannel(SESSIONPAGE_SESSION_RELOAD_CHANNEL,', start)
   if (start < 0 || end < 0) throw new Error('Missing backend recovery wiring')
-  runInNewContext(source.slice(start, end), globals)
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/backend-outage-recovery-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const installSessionBackendRecovery = runInNewContext(`${outputText}\nexports.installSessionBackendRecovery`, {
+    exports: {}, require: () => globals,
+  })
+  runInNewContext(source.slice(start, end), Object.assign(globals, { installSessionBackendRecovery }))
   const [recovered] = subscribeBackendRecovered.mock.calls[0]
   return { ...globals, startAfterOutage, recovered, info, finishBoot: () => { booted = true } }
 }
