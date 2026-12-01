@@ -1253,11 +1253,20 @@ export class AcpChatStore {
   }
 
   /**
+   * After `restartSession`: start the session on its new engine session. Not `retry`: the restart itself settled the
+   * failure the page showed (the life view went from failed to dormant), and that view can arrive before the restart's
+   * answer, leaving `retry` nothing to retry.
+   */
+  startAfterRestart(): void {
+    this._retry('start', true);
+  }
+
+  /**
    * `open`:上一次失败出在打开那一步(读不到它在不在跑),再打开一次 —— ❌ 借「再试一次」把它起起来(#980);
    * `start`:上一次失败出在起它的那一步(或这一下就是要起它:停着时发了一句),重新起。
    */
-  private _retry(mode: 'open' | 'start'): void {
-    if (this.historyLoading || !this.loadError) return;
+  private _retry(mode: 'open' | 'start', restarted = false): void {
+    if (this.historyLoading || (!this.loadError && !restarted)) return;
     this._unsubs.splice(0).forEach((unsub) => unsub());
     this.session?.dispose();
     this.session = null;
