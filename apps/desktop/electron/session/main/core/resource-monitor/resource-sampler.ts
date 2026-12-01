@@ -39,8 +39,6 @@ const runId = randomUUID();
 /** Cumulative page totals behind each snapshot; only a recorded sample moves the page baseline. */
 const pageTotalsOf = new WeakMap<ResourceSnapshot, PageTotals>();
 let latest: ResourceSnapshot | null = null;
-/** The last recorded sample (with its last-minute page summary): what the settings page and the external reading show. */
-export function latestResourceSnapshot(): ResourceSnapshot | null { return latest; }
 let inFlight: Promise<ResourceSnapshot> | null = null;
 export function sampleOnce(): Promise<ResourceSnapshot> {
   inFlight ??= collectSample().finally(() => { inFlight = null; });
@@ -261,7 +259,7 @@ export function startResourceSampler(): void {
 }
 
 /** How long one external reading keeps the sampler running when the setting is off. */
-export const ON_DEMAND_SAMPLING_MS = 15 * 60_000;
+const ON_DEMAND_SAMPLING_MS = 15 * 60_000;
 let demandUntil = 0;
 let demandTimer: NodeJS.Timeout | null = null;
 let samplingSince: number | null = null;
