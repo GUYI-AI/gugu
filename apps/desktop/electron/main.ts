@@ -186,7 +186,7 @@ import './sessionpage/agent-rename-notice' // load order only: used by ./session
 import './sessionpage/sessionpage-delivery-owner-registry' // load order only: used by ./sessionpage/desktop-local-delivery-host
 import './sessionpage/codex-pty-provisioning' // load order only: used by ./sessionpage-platform-recovery-host
 import './sessionpage/session-tui-host-start' // load order only: used by ./sessionpage-pty-start
-import { hostedMcpToolsListedGate } from './sessionpage/mcp-ready-gate'
+import { createSessionMcpStartupHooks } from './sessionpage/mcp-ready-gate'
 import { resolveBootOwner, type BootOwnerAnswer } from './sessionpage/boot-owner'
 import './sessionpage/sessionpage-agent-reaper' // load order only: used by ./sessionpage-platform-recovery-host
 import { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
@@ -1608,12 +1608,9 @@ app.whenReady().then(async () => {
     // spec agent-provisioning:显式命名过的会话用那个名字开户;缺席才落到「<引擎 label> <序号>」。
     emdash.setEmdashIdentityProvisioner(request =>
       provisionSessionpageAgentForSession({ ...request, surface: 'acp' }, sessionpageIdentityDeps))
-    /** The native conversation an ACP start opens: the one it forks from, else the one it resumes; absent for a new one. */
-    const openedProviderSession = (info: { forkFromProviderSessionId?: string; providerSessionId?: string | null }): string | undefined =>
-      info.forkFromProviderSessionId ?? info.providerSessionId ?? undefined
-    /** 订阅要在起引擎进程之前(注入器返回之后才起),错不过那几次 `tools/list`;等与预算在开通道那一步。 */
-    const sessionToolsListed = (servers: Parameters<typeof hostedMcpToolsListedGate>[1], sessionId: string): (() => Promise<void>) =>
-      hostedMcpToolsListedGate([primaryGuguMcpHost, integrationMcp.currentHost(), currentExtensionGatewayHost()], servers, sessionId)
+    const { openedProviderSession, sessionToolsListed } = createSessionMcpStartupHooks(() => [
+      primaryGuguMcpHost, integrationMcp.currentHost(), currentExtensionGatewayHost(),
+    ])
     emdash.setEmdashMcpInjector(createSessionpageMcpInjector({
       authProvider: () => authProvider,
       primaryGuguMcpHost: () => primaryGuguMcpHost,
