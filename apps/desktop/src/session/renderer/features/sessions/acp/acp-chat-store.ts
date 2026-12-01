@@ -2051,13 +2051,7 @@ export class AcpChatStore {
     });
   }
 
-  private _subscribeLiveSession(session: AcpLiveSession): void {
-    this._unsubs.splice(0).forEach((unsub) => unsub());
-    // 挂上了:停着时盯会话表的那一格交还 —— 之后它停没停由这条会话自己的状态说(`_onSessionClosedByHost`)。
-    this._setParkWatch(null);
-    const initialState = session.sessionState.current();
-    this._clearConfirmedModelSettingError(session);
-    this._unsubs.push(session.config.onChange(() => this._clearConfirmedModelSettingError(session)));
+  private _subscribeSubagentCards(session: AcpLiveSession): void {
     let refreshingChildren = false;
     let childrenChanged = false;
     let unsubscribed = false;
@@ -2083,6 +2077,48 @@ export class AcpChatStore {
       shownCardFacts = facts;
       if (!this._history) void refreshChildHistory();
     }));
+  }
+
+  private _onLiveSessionStateChange(session: AcpLiveSession): void {
+    const next = session.sessionState.current();
+    this._clearConfirmedModelSettingError(session);
+    const startedNewTurn =
+      next.activeTurnId !== null && next.activeTurnId !== this._lastActiveTurnId;
+    const removedManual = this._lastQueuedPrompts.find(
+      (prompt) =>
+        prompt.origin === 'manual'
+        && !prompt.clientMessageId
+        && !next.queuedPrompts.some((current) => current.id === prompt.id)
+    );
+    const active = session.activeTurn.current();
+    if (
+      startedNewTurn
+      && removedManual
+      && !containsUserPrompt(active, removedManual)
+    ) {
+      // The queue and active turn are separate live models. Keep the stable queue id visible
+      // for the few frames between their updates; the authoritative active turn replaces it.
+      this.chatState.transcript.activeTurn.set(queuedPromptTurn(removedManual));
+    }
+    this._lastQueuedPrompts = [...next.queuedPrompts];
+    this._lastActiveTurnId = next.activeTurnId;
+    this._syncRuntimeBackgroundTaskIds(next);
+    if (next.lifecycle === 'lost' && this.session === session) {
+      this._onSessionLost(next);
+      this._onSessionClosedByHost(session, this.loadError);
+    }
+    if (next.lifecycle === 'closed') this._onSessionClosedByHost(session);
+    this._syncMessageCount();
+  }
+
+  private _subscribeLiveSession(session: AcpLiveSession): void {
+    this._unsubs.splice(0).forEach((unsub) => unsub());
+    // 挂上了:停着时盯会话表的那一格交还 —— 之后它停没停由这条会话自己的状态说(`_onSessionClosedByHost`)。
+    this._setParkWatch(null);
+    const initialState = session.sessionState.current();
+    this._clearConfirmedModelSettingError(session);
+    this._unsubs.push(session.config.onChange(() => this._clearConfirmedModelSettingError(session)));
+    this._subscribeSubagentCards(session);
     this._lastQueuedPrompts = [...initialState.queuedPrompts];
     this._lastActiveTurnId = initialState.activeTurnId;
     runInAction(() => {
@@ -2127,39 +2163,7 @@ export class AcpChatStore {
     this._unsubs.push(
       disconnectChatSession,
       this._bindTerminalOutputs(session),
-      session.sessionState.onChange(() =>
-        runInAction(() => {
-          const next = session.sessionState.current();
-          this._clearConfirmedModelSettingError(session);
-          const startedNewTurn =
-            next.activeTurnId !== null && next.activeTurnId !== this._lastActiveTurnId;
-          const removedManual = this._lastQueuedPrompts.find(
-            (prompt) =>
-              prompt.origin === 'manual'
-              && !prompt.clientMessageId
-              && !next.queuedPrompts.some((current) => current.id === prompt.id)
-          );
-          const active = session.activeTurn.current();
-          if (
-            startedNewTurn
-            && removedManual
-            && !containsUserPrompt(active, removedManual)
-          ) {
-            // The queue and active turn are separate live models. Keep the stable queue id visible
-            // for the few frames between their updates; the authoritative active turn replaces it.
-            this.chatState.transcript.activeTurn.set(queuedPromptTurn(removedManual));
-          }
-          this._lastQueuedPrompts = [...next.queuedPrompts];
-          this._lastActiveTurnId = next.activeTurnId;
-          this._syncRuntimeBackgroundTaskIds(next);
-          if (next.lifecycle === 'lost' && this.session === session) {
-            this._onSessionLost(next);
-            this._onSessionClosedByHost(session, this.loadError);
-          }
-          if (next.lifecycle === 'closed') this._onSessionClosedByHost(session);
-          this._syncMessageCount();
-        })
-      ),
+      session.sessionState.onChange(() => runInAction(() => this._onLiveSessionStateChange(session))),
       // #7327 运行时进程重启过(本机 worker 被拉起、server 升级重起账号进程):新进程里没有这条会话,
       // 旧进程也没来得及发 `closed`。重连时这份状态被拒(NOT_FOUND)就是那句话 —— 与宿主停掉是同一个状态。
       // 少了这一行,句柄指着不存在的会话:打一个字被拒一次「草稿没存上」,发出去的那句停在「处理中」。
