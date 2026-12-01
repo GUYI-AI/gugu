@@ -118,7 +118,8 @@ import { useMobileChatOpenNonce } from '../hooks/useMobileChatOpenNonce'
 import { useTranslation } from 'react-i18next'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import type { SessionpageMessageHost } from '@shared/sessionpage-message-host'
-import { scheduleComposerFocus, type ComposerFocusReason } from '../lib/focusComposer'
+import type { ComposerFocusReason } from '../lib/focusComposer'
+import { useComposerFocusForUserEntry } from './mainLayout/useComposerFocusForUserEntry'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
 import { createShellTabStore, ShellTabContext, useShellTabOf, useShellTabStore } from '../lib/shellTab'
 import { useStableHandler } from '../hooks/useStableHandler'
@@ -253,17 +254,7 @@ function InnerLayout({
   // gugu-dev#181 桌面上没有单独的聊天页:对话是会话页这屏的一块,打开一条对话 = 请会话页把它那块摆出来(项目群摆项目块,
   // 那边判)。返回真实呈现槽标识;没有块宿主时返回 null,照旧落在聊天页。
   const chatsAreBlocks = !mobile && sessionHostAvailable
-  const composerFocusCleanupRef = useRef<(() => void) | null>(null)
-  // 门控与移动软键盘语义都在契约里（见 lib/focusComposer.ts）；这里只表达「用户从哪个入口进来的」。
-  // chatId:落到这条对话那一格里的输入框(屏上可以并排几块对话,❌ 落进别的块)。
-  const focusComposerForUserEntry = useCallback((reason: ComposerFocusReason, chatId?: string) => {
-    composerFocusCleanupRef.current?.()
-    const target = chatId
-      ? () => document.querySelector<HTMLTextAreaElement>(`[data-chat-slot="${chatId}"] [data-testid="${AUTOMATION_TEST_IDS.chatComposer}"]`)
-      : undefined
-    composerFocusCleanupRef.current = scheduleComposerFocus(reason, { mobileShell: mobile, target })
-  }, [mobile])
-  useEffect(() => () => composerFocusCleanupRef.current?.(), [])
+  const focusComposerForUserEntry = useComposerFocusForUserEntry(mobile)
   const openOwnedAgent = useOwnedAgentConversationEntry({ ownerId: user.id, chats: () => readChats().chats, contacts: () => readContacts().contacts, mobile, onOpen: () => { if (!mobile) setActiveTab('tasks') } })
   const openChatBlock = useCallback((chatId: string, focus?: ComposerFocusReason, peerId?: string, draft?: string, sourceChatId?: string, purpose?: 'resource', within = false, beside = false): string | null => {
     if (openOwnedAgent(chatId, peerId, draft, sourceChatId, purpose, undefined, undefined, beside)) return 'tasks'
