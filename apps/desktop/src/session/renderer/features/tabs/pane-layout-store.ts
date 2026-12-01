@@ -1057,7 +1057,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     if (!this._registry.has(kind)) return;
     if (config.from !== null && ![...this.groups, ...this.windowPanes.values()].some(({ pane }) => pane.entries.has(config.from!))) return;
     const def = this._registry.get(kind) as AnyTabProvider;
-    const state = def.onBeforeOpen ? def.onBeforeOpen(args as never, this._ctx) : args;
+    const state: unknown = def.onBeforeOpen ? def.onBeforeOpen(args as never, this._ctx) : args;
     if (state !== null) return this._openFrom(kind, state, config);
   }
 
