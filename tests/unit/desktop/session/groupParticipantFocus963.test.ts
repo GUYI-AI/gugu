@@ -4,9 +4,9 @@ const host = vi.hoisted(() => ({ ready: vi.fn(), focus: vi.fn() }));
 vi.mock('@main/core/extensions/extensions-root', () => ({
   extensionsService: () => ({ list: () => ({ extensions: [] }), isEnabled: () => true }),
 }));
-vi.mock('@main/core/extensions/extension-bridge', () => ({ bringSessionUp: host.focus }));
+vi.mock('@main/core/extensions/extension-surface-events', () => ({ bringSessionUp: host.focus }));
 vi.mock('@main/core/extensions/extension-show-session', () => ({ sessionHere: async () => 'imported-project' }));
-vi.mock('@main/core/extensions/extension-bridge-relay', () => ({
+vi.mock('@main/core/extensions/extension-surface-events-relay', () => ({
   actInWindow: async () => undefined, listedSessionProject: async () => null,
 }));
 vi.mock('@main/core/host-locale', () => ({ sessionHostLocale: () => 'en-US' }));

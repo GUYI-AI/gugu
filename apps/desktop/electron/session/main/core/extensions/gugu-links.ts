@@ -30,9 +30,9 @@ export function setSessionOpening(next: SessionOpening | null): void {
  * `asker`: an App page's link goes to that page's window as its own action, so it opens where the page is.
  */
 export async function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: { message?: MessageItem }, asker?: (action: ExtensionHostAction) => Promise<ExtensionHostActionResult>): Promise<LinkOpenOutcome> {
-  const [{ extensionsService }, bridge, { sessionHere }, { actInWindow, listedSessionProject }] = await Promise.all([
+  const [{ extensionsService }, surfaceEvents, { sessionHere }, { actInWindow, listedSessionProject }] = await Promise.all([
     import('./extensions-root'),
-    import('./extension-bridge'),
+    import('./extension-surface-events'),
     import('./extension-show-session'),
     import('./extension-bridge-relay'),
   ]);
@@ -63,10 +63,10 @@ export async function openLink(raw: string | OpenTarget, groupParticipantRequest
       },
       bringUp: async (session) => {
         if (await sessionHere(session.sessionId)) await opening?.ensureReady(session.sessionId);
-        await bridge.bringSessionUp({ ...session, ...(groupParticipantRequestId ? { groupParticipantRequestId } : {}) });
+        await surfaceEvents.bringSessionUp({ ...session, ...(groupParticipantRequestId ? { groupParticipantRequestId } : {}) });
       },
       deliver: (id, event, opened) => {
-        bridge.deliverToExtension(id, event, opened);
+        surfaceEvents.deliverToExtension(id, event, opened);
       },
     },
     raw,
