@@ -196,6 +196,15 @@ const urlProblem = (args: Args) => {
   return url && !/^[a-z][a-z0-9+.-]*:/i.test(url) ? 'url must be an absolute URL (https://…)' : null
 }
 
+function eventTimeOrderProblem(args: Args, start: string, end: string): string | null {
+  if (args.all_day === true || (DATE_ONLY.test(start) && DATE_ONLY.test(end))) {
+    if (end.slice(0, 10) < start.slice(0, 10)) return 'for all_day events end is the last day and must not be before start'
+  } else if (localMs(end) <= localMs(start)) {
+    return 'end must be after start'
+  }
+  return null
+}
+
 /** 建 / 改共用的检查。 */
 function eventFieldsProblem(args: Args, creating: boolean): string | null {
   const start = str(args, 'start')
@@ -205,11 +214,8 @@ function eventFieldsProblem(args: Args, creating: boolean): string | null {
   if (start && !isTime(start)) return `start must be ${TIME_HINT}`
   if (end && !isTime(end)) return `end must be ${TIME_HINT}`
   if (start && end) {
-    if (args.all_day === true || (DATE_ONLY.test(start) && DATE_ONLY.test(end))) {
-      if (end.slice(0, 10) < start.slice(0, 10)) return 'for all_day events end is the last day and must not be before start'
-    } else if (localMs(end) <= localMs(start)) {
-      return 'end must be after start'
-    }
+    const problem = eventTimeOrderProblem(args, start, end)
+    if (problem) return problem
   }
   if (args.all_day !== undefined && typeof args.all_day !== 'boolean') return 'all_day must be true or false'
   return alarmsProblem(args.alarms_minutes_before) ?? urlProblem(args) ?? recurrenceProblem(args.recurrence)
