@@ -126,21 +126,26 @@ export function nativeHistoryClosure(root: string, inventory: readonly NativeRol
   }
   return { members, files: [...files] };
 }
-function retention(root: string, members: ReadonlySet<string>, inventory: readonly NativeRollout[], owned: ReadonlySet<string>, ancestry: Record<string, string> = {}) {
-  if (!owned.has(root) || inventory.some(file => file.unreadable || members.has(file.meta.id) && file.meta.model_provider !== PLATFORM)) return 'subtreeNotOwned';
+function hasCompleteAncestry(root: string, members: ReadonlySet<string>, inventory: readonly NativeRollout[], ancestry: Record<string, string>): boolean {
   const parents = new Map(Object.entries(ancestry)), observed = new Map<string, string>();
   for (const file of inventory) if (members.has(file.meta.id) && file.meta.id !== root) {
     const from = parent(file.meta);
-    if (!from || observed.has(file.meta.id) && observed.get(file.meta.id) !== from) return 'subtreeNotOwned';
+    if (!from || observed.has(file.meta.id) && observed.get(file.meta.id) !== from) return false;
     observed.set(file.meta.id, from); parents.set(file.meta.id, from);
   }
   for (const id of members) {
     let current = id; const visited = new Set<string>();
     while (current !== root) {
-      if (visited.has(current) || !members.has(current) || !parents.has(current)) return 'subtreeNotOwned';
+      if (visited.has(current) || !members.has(current) || !parents.has(current)) return false;
       visited.add(current); current = parents.get(current)!;
     }
   }
+  return true;
+}
+
+function retention(root: string, members: ReadonlySet<string>, inventory: readonly NativeRollout[], owned: ReadonlySet<string>, ancestry: Record<string, string> = {}) {
+  if (!owned.has(root) || inventory.some(file => file.unreadable || members.has(file.meta.id) && file.meta.model_provider !== PLATFORM)) return 'subtreeNotOwned';
+  if (!hasCompleteAncestry(root, members, inventory, ancestry)) return 'subtreeNotOwned';
   const rolloutIds = new Set(inventory.filter(file => members.has(file.meta.id)).map(file => file.rolloutId));
   if (inventory.some(file => file.meta.attached_thread && (members.has(file.meta.id) || members.has(file.meta.forked_from_id ?? '')))) return 'referenced';
   if (inventory.some(file => !members.has(file.meta.id) && rolloutIds.has(file.meta.history_base?.thread_id ?? ''))) return 'referenced';
