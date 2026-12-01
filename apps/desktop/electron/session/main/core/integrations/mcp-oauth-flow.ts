@@ -38,7 +38,7 @@ export class McpReauthorizationRequiredError extends Error {
   }
 }
 
-export type AuthorizeMcpServerOptions = {
+type AuthorizeMcpServerOptions = {
   serverUrl: string;
   signal: AbortSignal;
   openExternal: (url: string) => Promise<void>;

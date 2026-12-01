@@ -42,7 +42,7 @@ export async function checkSourceConnection(source: ConnectionSource): Promise<C
   }
 }
 
-export async function checkSourceConfigured(source: ConnectionSource): Promise<boolean> {
+async function checkSourceConfigured(source: ConnectionSource): Promise<boolean> {
   if (!source.isConfigured) return (await checkSourceConnection(source)).connected;
   try {
     return await source.isConfigured();

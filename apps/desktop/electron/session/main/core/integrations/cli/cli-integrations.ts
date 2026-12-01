@@ -27,7 +27,7 @@ function shellQuote(value: string): string {
  * agent 敲的那个命令:一个小脚本,带上这个工具在咕咕里的登录态目录,再交给装好的程序。
  * 连上才写、断开就删 —— agent 的 PATH 上有它 = 在咕咕里连着。
  */
-export function cliLauncherScript(recipe: CliToolRecipe, installed: InstalledCliTool, platform: string = process.platform): string {
+function cliLauncherScript(recipe: CliToolRecipe, installed: InstalledCliTool, platform: string = process.platform): string {
   if (platform === 'win32') {
     const quote = (value: string) => {
       if (/[\r\n"]/.test(value)) throw new Error('命令行工具的目录包含无效字符。');
