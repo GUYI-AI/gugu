@@ -14,10 +14,9 @@ function setup() {
   const createLogger = vi.fn(() => ({ error }))
   const globals = { loadEmdashBridge, createLogger }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('const recordDeviceSleep =')
-  const end = source.indexOf('function runLocalSessionAction(', start)
-  if (start < 0 || end < 0) throw new Error('Missing host sleep record wiring')
-  const { outputText } = ts.transpileModule(`${source.slice(start, end)}\nrecordDeviceSleep`, {
+  const binding = source.split('\n').find(line => line.startsWith('const recordDeviceSleep ='))
+  if (!binding) throw new Error('Missing host sleep record wiring')
+  const { outputText } = ts.transpileModule(`${binding}\nrecordDeviceSleep`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/server/account-resume-wiring.ts', import.meta.url), 'utf8')
