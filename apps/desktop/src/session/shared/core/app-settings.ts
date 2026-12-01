@@ -1,11 +1,11 @@
 import type z from 'zod';
-import {
+import type {
   appSettingsSchema,
-  type changesViewModeSchema,
-  type newSessionMemorySchema,
-  type projectSettingsSchema,
-  type providerCustomConfigEntrySchema,
-  type sessionSettingsSchema,
+  changesViewModeSchema,
+  newSessionMemorySchema,
+  projectSettingsSchema,
+  providerCustomConfigEntrySchema,
+  sessionSettingsSchema,
 } from '@main/core/settings/schema';
 export type ProjectSettings = z.infer<typeof projectSettingsSchema>;
 export type SessionSettings = z.infer<typeof sessionSettingsSchema>;
@@ -16,5 +16,3 @@ export type ChangesSection = keyof ChangesViewMode;
 export type ChangesListViewMode = ChangesViewMode[ChangesSection];
 export type AppSettings = z.infer<typeof appSettingsSchema>;
 export type AppSettingsKey = keyof AppSettings;
-
-export const AppSettingsKeys = Object.keys(appSettingsSchema.shape) as AppSettingsKey[];

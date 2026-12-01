@@ -417,10 +417,6 @@ function perform(sessionId: string | null, tabId: string, action: ExtensionHostA
       return import('@/lib/assistantAppHost').then(({ advanceAssistantSetup }) => advanceAssistantSetup(action.next, action.ownerId));
     case 'renameAssistant':
       return import('@/lib/assistantAppHost').then(({ renameAssistantFor }) => renameAssistantFor(action.text, action.ownerId));
-    case 'assistantFigure': {
-      const { figure, ownerId, who } = action;
-      return import('../apps/app-host-layer').then(({ setAssistantFigure, pageKey }) => setAssistantFigure(extensionId, figure && ownerId ? { figure, ownerId, who, from: pageKey(sessionId, tabId) } : null));
-    }
     case 'openAssistantConnector':
       return import('../apps/assistant-app-counts').then(({ openAssistantConnector }) => openAssistantConnector(action.id, action.ownerId));
     case 'toast':

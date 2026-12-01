@@ -1,4 +1,4 @@
-import { resolveLocale, type SupportedLocale } from '@/i18n/locale'
+import { resolveLocale, type SupportedLocale } from '../shared/locale'
 import type { LocalePreference } from '../shared/device-preferences'
 import { hostCatalog, type HostCatalog } from '../shared/host-localization'
 

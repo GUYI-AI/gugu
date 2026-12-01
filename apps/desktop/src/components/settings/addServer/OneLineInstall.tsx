@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { refreshFailure, replica, useReplica } from '../../../lib/replica'
 import { useTranslation } from 'react-i18next'
 
-import { SERVER_SSH_INSTALL_CHANNELS, type ServerSshInstallInfo } from '../../../lib/serverSshInstall'
+import { SERVER_SSH_INSTALL_CHANNELS, type ServerSshInstallInfo } from '../../../../shared/server-ssh-install'
 import { canOpenNewSessionOnDevice, openNewSessionOnDevice } from '../../../lib/sessionpageNewSessionBridge'
 import { useDevicesStore } from '../../../store/devicesContext'
 import { cn } from '../../../lib/cn'

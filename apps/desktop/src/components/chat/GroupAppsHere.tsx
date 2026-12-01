@@ -1,6 +1,5 @@
 import { rendererLogger } from '@/lib/log'
 import { replica, useReplica } from '../../lib/replica'
-import { useAuth } from '../../store/auth'
 import { isInstallRefused } from '../../session/shared/extensions/attachment-install'
 import { useInstalledApps, type RailApp } from '../../session/renderer/features/extensions/installed-extensions'
 import { appsHere } from '../appSlot/appsHere'
@@ -43,8 +42,9 @@ export const groupAppsWithFiles = replica({
  */
 export function useGroupApps(chatId: string): GroupApp[] | null {
   const installed = useInstalledApps(HERE_HOST)
-  const { user } = useAuth()
-  const shared = useReplica(sharedAppPackages, appsHere && user?.id ? [chatId] : null)
+  // Read only while someone is signed in, as every account replica is; ❌ useAuth: the side panel is in the session page,
+  // which has no auth context, so it never read.
+  const shared = useReplica(sharedAppPackages, appsHere ? [chatId] : null)
   // Apps that open a chat's files and name none of their own (`chatFile`: asking for those makes their file).
   const candidates = installed.state === 'value'
     ? installed.value.appsIn('chat').filter((app) => !installed.value.mainTabOf(app.extensionId)

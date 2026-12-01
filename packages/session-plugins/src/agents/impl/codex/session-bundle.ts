@@ -165,8 +165,21 @@ export const CODEX_NATIVE_HOME = {
   evidence: 'openai/codex codex-rs find_codex_home:CODEX_HOME,否则 ~/.codex',
 } as const satisfies NativeHome;
 
+/**
+ * Where Codex reads skills. `builtIn` is the one rule for "Codex's own, not the person's": the skill library skips it, the
+ * Data import of Codex skills skips it, and the managed-home copy leaves it out (Codex writes it again itself).
+ */
+export const CODEX_SKILLS = {
+  configRoot: ['skills'],
+  home: ['.agents/skills'],
+  project: ['.agents/skills'],
+  builtIn: ['skills/.system'],
+  evidence: 'Codex reads $CODEX_HOME/skills (its own built-ins under .system), the shared ~/.agents/skills even with a managed home (GUYI-AI/gugu#3653 rollout A/B) and <project>/.agents/skills.',
+} as const;
+
 export const codexSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
+  skills: CODEX_SKILLS,
   nativeHome: CODEX_NATIVE_HOME,
   configRoot: {
     ...CODEX_NATIVE_HOME,
@@ -184,7 +197,7 @@ export const codexSessionBundleDescriptor = {
     carryExclusions: [
       ...['sessions', 'archived_sessions'].map((path) => ({ path, upgradeHistory: true, evidence: 'Native session transcripts imported when upgrading Gugu.' })),
       ...['log', 'logs', 'tmp', '.tmp', '.cache', 'cache', 'shell_snapshots', 'history.jsonl',
-        'thread-writer-locks', 'installation_id', '.sandbox_migration', '.sqlite-maintenance.lock', 'skills/.system'].map((path) => ({ path, evidence: 'Codex regenerates runtime files, caches, locks and installation state in its active root.' })),
+        'thread-writer-locks', 'installation_id', '.sandbox_migration', '.sqlite-maintenance.lock', ...CODEX_SKILLS.builtIn].map((path) => ({ path, evidence: 'Codex regenerates runtime files, caches, locks and installation state in its active root.' })),
     ],
     legacyCleanup: [{ path: 'config.toml', update: async (fs, path) => {
       const original = await fs.read(path);

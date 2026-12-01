@@ -4,7 +4,7 @@ import {
   GUGU_TERMINAL_PLATFORM_BLOCK,
   GUGU_PLATFORM_PROMPT_TOKEN_BUDGET,
   estimatePromptTokens,
-  GUGU_ACKNOWLEDGEMENT, GUGU_OWNER_DM_TRANSPORT, personalAssistantPlatformPrompt,
+  GUGU_OWNER_DM_TRANSPORT,
 } from '../../../../apps/desktop/electron/product-platform-prompt'
 import { GUGU_APPS_SEARCH_LINE, guguSessionSurfaceBlock } from '../../../../apps/desktop/electron/capability-bundle'
 import { z } from 'zod'
@@ -29,7 +29,7 @@ describe('GUGU platform prompt budget', () => {
 // 那张清单漏掉哪家,哪家的模型就按裸名去找;按家的形态只在会话自述块里(taskTuiCapabilityLaunchContract 守)。
 describe('platform block carries no per-harness tool naming (#6192)', () => {
   it('treats messages as separate events, not turns, and has no silence marker or examples', () => {
-    const blocks = [GUGU_PLATFORM_BLOCK, personalAssistantPlatformPrompt(GUGU_PLATFORM_BLOCK), guguSessionSurfaceBlock('acp', 'claude', true)]
+    const blocks = [GUGU_PLATFORM_BLOCK, guguSessionSurfaceBlock('acp', 'claude', true)]
     for (const block of blocks) {
       expect(block).not.toMatch(/\bturns?\b|\btrigger/i)
       expect(block).not.toContain('NO_REPLY')
@@ -137,23 +137,7 @@ describe('tool usage belongs to schemas and assistant duplicates keep one owner'
     expect(GUGU_APPS_SEARCH_LINE).not.toMatch(/^>|\(from /m)
   })
 
-  it('keeps all group guidance and general style when suppressing only the assistant acknowledgement duplicate', () => {
-    const assistant = personalAssistantPlatformPrompt(GUGU_PLATFORM_BLOCK)
-    for (const tag of ['gugu_silence', 'gugu_collaboration']) {
-      const section = GUGU_PLATFORM_BLOCK.match(new RegExp(`<${tag}>[\\s\\S]*?</${tag}>`))![0]
-      expect(assistant).toContain(section)
-    }
-    // Same mechanism, different prompt (scenario 09): an agent answers its owner's private chat in its session,
-    // the assistant speaks there through message_send. Only that one transport line differs.
-    expect(GUGU_PLATFORM_BLOCK).toContain(GUGU_OWNER_DM_TRANSPORT)
-    expect(assistant).not.toContain(GUGU_OWNER_DM_TRANSPORT)
-    expect(assistant).toContain('private chat with you is answered with `message_send`')
-    expect(assistant.match(/<gugu_transport>[\s\S]*?<\/gugu_transport>/)![0].split('\n').length)
-      .toBe(GUGU_PLATFORM_BLOCK.match(/<gugu_transport>[\s\S]*?<\/gugu_transport>/)![0].split('\n').length)
-    expect(assistant).toContain('Short. Lead with the answer')
-    expect(assistant).toContain('In mathematical prose')
-    expect(assistant).not.toContain(GUGU_ACKNOWLEDGEMENT)
-    expect(GUGU_PLATFORM_BLOCK).toContain(GUGU_ACKNOWLEDGEMENT)
+  it('describes source_link the same way on session_spawn and session_message', () => {
     for (const name of ['session_spawn', 'session_message']) {
       const schema = SESSION_TOOL_DEFS.find(tool => tool.name === name)!.schema
       const json = z.toJSONSchema(schema, { io: 'input' })

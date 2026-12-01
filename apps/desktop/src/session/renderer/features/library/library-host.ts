@@ -44,6 +44,8 @@ export type LibraryAgentsRpc = {
 
 /** 资源库 → MCP:咕咕自己管的那份列表与各家自己的那几台(本机 `rpc.mcpLibrary.*`,别的机器同一个控制器)。 */
 export type LibraryMcpRpc = typeof rpc.mcpLibrary;
+/** #1800 资源库 → 技能(本机 `rpc.skillLibrary.*`,别的机器同一个控制器)。 */
+export type LibrarySkillRpc = typeof rpc.skillLibrary;
 
 type IntegrationsApi = typeof rpc.integrations;
 type GithubApi = typeof rpc.github;
@@ -106,6 +108,7 @@ export type LibraryHost = {
   key: string;
   agents: LibraryAgentsRpc;
   mcpLibrary: LibraryMcpRpc;
+  skillLibrary: LibrarySkillRpc;
   integrations: LibraryIntegrationsRpc;
   github: LibraryGithubRpc;
   /** 扩展(另一台咕咕桌面才有;咕咕 server 没有窗口,那一格不用它)。 */
@@ -171,6 +174,7 @@ export const LOCAL_LIBRARY_HOST: LibraryHost = {
   key: LOCAL_HOST_KEY,
   agents: localAgents,
   mcpLibrary: rpc.mcpLibrary,
+  skillLibrary: rpc.skillLibrary,
   integrations: localIntegrations,
   github: localGithub,
   extensions: LOCAL_EXTENSIONS_HOST,
@@ -248,6 +252,7 @@ export function createRemoteLibraryHost(
     key: `remote:${deviceId}`,
     agents,
     mcpLibrary: there.mcpLibrary,
+    skillLibrary: there.skillLibrary,
     integrations,
     github: {
       listAccounts: () => there.github.listAccounts(),

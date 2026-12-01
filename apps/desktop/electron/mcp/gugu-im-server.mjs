@@ -724,7 +724,7 @@ async function requireChat(args, deps) {
 async function resolveWriteTarget(args, deps, toolName) {
   const address = typeof args?.chat_id === 'string' ? args.chat_id.trim() : ''
   if (!address) throw new Error('chat_id is required; the gugu MCP server never infers a conversation target')
-  const ownerReads = deps.context.personalAssistant ? undefined : deps.context.ownerReads
+  const ownerReads = deps.context.ownerReads
   if (!ownerReads) return { chatId: await requireChat(args, deps) }
   if (/^(aid|user|gugu):/.test(address)) {
     const decoded = decodeIdentityAddress(address, 'chat_id')
@@ -761,7 +761,7 @@ function terminalOwnerWriteError(toolName) {
  * (the kind from chat facts its group-rules check has just read), so this adds no request.
  */
 async function assertNotTerminalOwnerChat(deps, chatId, memberRows, toolName) {
-  if (deps.context.personalAssistant || deps.context.ownerReads !== 'terminal') return
+  if (deps.context.ownerReads !== 'terminal') return
   const kind = await chatKindOf(deps, chatId)
   if ((kind === 'dm' || kind === 'ai') && await isOwnerPrivateChat(deps, memberRows)) throw terminalOwnerWriteError(toolName)
 }

@@ -35,7 +35,7 @@ import {
 } from '../session/main/core/pty/attach/attach-protocol'
 import { SERVER_UPDATE_CONTROL_RPCS, serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
 import { createDeviceRpcReplyEnvelope, parseDeviceRpcRequest } from '@gugu/core/cloud/deviceRpcProtocol'
-import type { SshLinkFailure } from '../../src/lib/sshLink'
+import type { SshLinkFailure } from '../../shared/ssh-link'
 import { classifySshFailure, unknownCommandLine, type SshTarget } from './ssh-install/logic'
 import { sshBatchArgs } from './ssh-batch'
 import { desktopServerChannel, remoteServerPaths } from './server-names'

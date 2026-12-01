@@ -10,6 +10,8 @@ import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-s
 import { ExtensionsSettingsCard } from '@renderer/features/settings/components/ExtensionsSettingsCard'
 import { InstalledAgents } from './InstalledAgents'
 import { InstalledConnectors } from './InstalledConnectors'
+import { ProjectNav, ProjectReadOnly } from './InstalledProjects'
+import { InstalledSkills } from './InstalledSkills'
 import { InstalledItems, pageScroller, type InventoryView } from './InstalledItems'
 import type { InstalledItem, InstalledSection } from './installed-item'
 import type { AppsLocation } from '@renderer/features/apps/apps-location'
@@ -29,10 +31,14 @@ export const InstalledManager = observer(function InstalledManager({
 }) {
   const { t } = useTranslation('main')
   const itemsRef = useRef<HTMLDivElement>(null)
-  const layout = place.layout ?? (section === 'apps' ? 'list' : 'grid')
+  const layout = place.layout ?? (section === 'apps' || section === 'skills' ? 'list' : 'grid')
   const selected = place.deviceId ?? LOCAL_IMPORT_DEVICE
   const setLayout = (next: InventoryView) => onPlace({ ...place, layout: next })
-  const setSelected = (id: string) => onPlace({ ...place, deviceId: id === LOCAL_IMPORT_DEVICE ? undefined : id, scroll: undefined, focusId: undefined, query: undefined })
+  const setSelected = (id: string) => onPlace({ ...place, deviceId: id === LOCAL_IMPORT_DEVICE ? undefined : id, projectId: undefined, scroll: undefined, focusId: undefined, query: undefined })
+  // #1800 Connectors and skills have a project level too: each agent reads it itself, so it is listed, read only.
+  const projectsShown = section === 'connectors' || section === 'skills'
+  const projectId = projectsShown ? place.projectId : undefined
+  const setProject = (id: string) => onPlace({ ...place, projectId: id, scroll: undefined, focusId: undefined, query: undefined })
   const choices = orderMachines(useInstalledMachines())
 
   const selectedChoice = choices.find(({ id }) => id === selected)
@@ -62,10 +68,18 @@ export const InstalledManager = observer(function InstalledManager({
 
   return (
     <div className="gg-installed-body" data-testid="installed-manager">
-      <MachineList label={t('settings.nav.devices')} machines={visibleChoices} selected={machine.id}
-        onlineLabel={t('installedManager.online')} offlineLabel={t('installedManager.offlineStatus')} onSelect={setSelected} />
       <LibraryHostProvider value={host} key={host.key}>
-        {host.remote?.online === false ? renderItems([]) : section === 'agents' ? (
+        <div className="gg-installed-side">
+          <MachineList label={t('settings.nav.devices')} machines={visibleChoices} selected={projectId ? '' : machine.id}
+            onlineLabel={t('installedManager.online')} offlineLabel={t('installedManager.offlineStatus')} onSelect={setSelected} />
+          {projectsShown && <ProjectNav selected={projectId ?? null} onSelect={setProject} />}
+        </div>
+        {host.remote?.online === false ? renderItems([]) : projectId ? (
+          <ProjectReadOnly section={section as 'connectors' | 'skills'} projectId={projectId}
+            deviceLabel={deviceId ? machine.label : t('installedManager.thisComputer')} layout={layout} setLayout={setLayout} />
+        ) : section === 'skills' ? (
+          <InstalledSkills render={renderItems} onOpenApp={openApp} />
+        ) : section === 'agents' ? (
           <InstalledAgents render={renderItems} onOpenAgent={openAgent} />
         ) : section === 'apps' ? (
           <ExtensionsSettingsCard renderInstalledApps={renderItems} onOpenInstalledApp={openApp} />

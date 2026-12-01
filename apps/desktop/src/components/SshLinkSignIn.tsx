@@ -6,7 +6,7 @@ import { readServerVersionSwitchBusyAgents, restartServerVersionNow, retryServer
 import type { Device } from '@gugu/core/shared/types/chat'
 import { reportedSshUpdate } from '../lib/sshLinkOnline'
 import { openDeviceRecovery } from '@/lib/deviceActionsIntent'
-import type { SshLinkFailure } from '../lib/sshLink'
+import type { SshLinkFailure } from '../../shared/ssh-link'
 import { useSshPromptTarget, useSshStatusShown, sshLinkNoticeReason, type SshLinkNotice } from '../lib/sshLinkNotice'
 import {
   answerSshSignInPrompt,

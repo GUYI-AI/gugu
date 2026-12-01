@@ -12,12 +12,12 @@ person signed in on that phone, checked again after every wait.
   no header of your own. `hostPage`: one of the phone's own screens covers your page now. `gugu.bindings.onSurface(fn)` hears
   each move; `gugu.bindings.setPanel("main", { section })` moves the layer; `gugu.navigation.onBack(fn)` holds Back for your steps.
 - `{ state: "unsupported" }` — closed, not an error, the same if asked again: hide that control on a phone. It answers
-  `gugu.bindings.setPanel("main", { collapsed })`, `gugu.assistant.open("main", "move")` (a phone is never its home), `advanceSetup`,
-  `gugu.assistant.figure` (the layer's header draws the face) and every `gugu.voiceNote.*` (聊天 records with the phone's own
+  `gugu.bindings.setPanel("main", { collapsed })`, `gugu.assistant.open("main", "move")` (a phone is never its home), `advanceSetup`
+  and every `gugu.voiceNote.*` (聊天 records with the phone's own
   recorder). Composer entries (`composerActions`) and `unreadSource` draw nothing there: 聊天 keeps the phone's own 「+」.
 - `onSurface` also brings `intent` there, once: `{ kind: "voice-note" }` when the person opens the note the recording bar shows
   (the layer is on `memory`; read it through `voice-notes`), `{ kind: "profile" }` from the assistant's 自定义 card (on `profile`).
-- `gugu.assistant.open` opens the phone's own screens: `setup` and `settings` its settings page, `look` its 换形象 page,
+- `gugu.assistant.open` opens the phone's own screens: `setup` and `settings` its settings page,
   `model`, `devices`, `connected-apps`, `projects` theirs under 资料, `health` its 健康 page under 记忆,
   `close` the one confirmation. `gugu.assistant.rename` works as on a computer. `gugu.bindings.openWork` draws the task's
   conversation over 任务, with its own back. A `{ binding }` draft lands in 聊天 and the layer goes there.

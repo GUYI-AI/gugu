@@ -310,11 +310,24 @@
   min-width: 0;
 }
 .gg-folder-card__machines {
+  position: relative;
+  flex: 1 1 0;
   display: flex;
   gap: 4px;
   min-width: 0;
   flex-wrap: nowrap;
   overflow: hidden;
+}
+.gg-folder-card__machines > [data-folded] {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+}
+.gg-folder-card__machines-more {
+  flex: none;
+  border: 0;
+  cursor: pointer;
 }
 .gg-folder-card__agents {
   display: flex;
@@ -460,7 +473,6 @@
 .gg-folder-card--group:not(.is-open) .gg-folder-paper__path,
 .gg-folder-card--group:not(.is-open) .gg-folder-paper__where,
 .gg-folder-card--group:not(.is-open) .gg-folder-paper-slot:not([data-front-paper]) .gg-folder-paper__top { visibility: hidden; }
-.gg-folder-card--group .gg-folder-card__machines { flex-wrap: wrap; overflow: visible; }
 
 /* The open fan receives the pointer; blank card space still bubbles to its toggle. */
 .gg-folder-card--group.is-open .gg-folder-card__group-toggle { pointer-events: none; }

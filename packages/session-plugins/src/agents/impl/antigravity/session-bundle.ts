@@ -269,6 +269,13 @@ export const ANTIGRAVITY_INVOCATION_CONTEXT_ENV = 'GUGU_AGY_INVOCATION_CONTEXT';
  *  · **autonomy**:不占物化格,三档 modes 由 `session/new` 自报,运行期 `session/set_mode` 下发
  *    (读数见 `./permission-modes.ts` 的 `ANTIGRAVITY_PERMISSION_MODES`)。
  */
+/** The four skill roots `agy_acp_server` hard-codes (see `./skills.ts` for how they were read); the descriptor and the `/` scan share this. */
+export const ANTIGRAVITY_SKILLS = {
+  configRoot: ['config/skills', 'antigravity-cli/skills'],
+  project: ['.agents/skills', '.gemini/skills'],
+  evidence: 'agy_acp_server 1.2.1 resolve_skills_paths(cwd): these four roots, nothing else.',
+} as const;
+
 export const antigravitySessionBundleDescriptor = {
   /**
    * 托管配置根(#6335,owner 2026-09-24「行，你做吧」,照 Kimi 做)。举证(`AgentInjectionMode` 要求的
@@ -284,6 +291,7 @@ export const antigravitySessionBundleDescriptor = {
   // 品牌数据根,与 `KIMI_CODE_HOME` 同类:咕咕托管配置根的那把钥匙(`configRoot.envVar`),也是用户自己挪过家时唯一的告知方式 ——
   // 不透传,咕咕算出的托管路径就递不到子进程,登录写一处、会话读另一处(#6335)。
   shellEnv: { passThrough: ['GEMINI_HOME'] },
+  skills: ANTIGRAVITY_SKILLS,
   configRoot: {
     importGroups: [{ id: 'settings', paths: ['antigravity-cli/settings.json', 'antigravity-acp/settings.json'], evidence: 'CLI and ACP settings reside in their respective product directories.' }, { id: 'skills', paths: ['config/skills/', 'antigravity-cli/skills/'], evidence: 'Shared and CLI skills directories.' }, { id: 'hooks', paths: ['config/hooks.json'], evidence: 'Antigravity user hooks file.' }, { id: 'mcp', paths: ['config/mcp_config.json'], evidence: 'Antigravity user MCP file.' }],
     credentialPaths: [{ path: 'antigravity-cli/antigravity-oauth-token', evidence: 'CLI OAuth credentials.' }, { path: 'antigravity-acp/acp_token.json', evidence: 'ACP credentials.' }],
