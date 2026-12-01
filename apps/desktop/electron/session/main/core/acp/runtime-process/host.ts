@@ -543,6 +543,34 @@ export function provisionStartIdentity(
   });
 }
 
+function trustedSessionStartFacts(
+  input: { sourceSessionId?: string; forkFromProviderSessionId?: string; forkKeepsAgent?: boolean },
+  facts: SessionInjectionFacts,
+) {
+  return {
+    billingRoute: facts.platformModel === null ? 'own' : facts.platformModel ? 'platform' : 'unknown',
+    // Renderer start payloads can be an older snapshot than the row created by the composer.
+    // The conversation facts read above are the shared persisted source for every ACP injection
+    // leg, so the provider receives the same effort that platformModelForSession materializes.
+    ...(facts.effort !== undefined ? { effort: facts.effort } : {}),
+    fastMode: facts.fastMode,
+    // 同一条理由(#6196):要断言的「自己的模型」只由会话记录说了算,见 `SessionInjectionFacts.model`。
+    model: facts.model,
+    // 同一条理由,更硬的一格(#5869):要续哪个 provider 会话**只由会话记录说了算**。
+    // ❌ 不写成「渲染进程给了就用它」—— 那正是坏掉的那版:陈旧的 `null` 会让 runtime 跳过
+    //    `session/load` 去 `session/new`,悄悄把这条会话的历史换成空的。缺席与陈旧在线上同形,
+    //    所以这里**无条件**覆盖,而不是只在渲染进程没给的时候补。
+    providerSessionId: facts.providerSessionId,
+    // #7223 同一份记录、同一条纪律:无条件以宿主读到的为准(缺席就是缺席),分叉不带 —— 换计费路的分叉除外:
+    // 它续的就是这条会话,一句没聊过的原生会话在引擎里没有存档可分叉,与续接时同样缺的只是一次首启。
+    freshIfProviderSessionMissing: (!input.forkFromProviderSessionId || input.forkKeepsAgent)
+      && facts.residentNeverRun ? true : undefined,
+    ...(input.sourceSessionId && input.forkFromProviderSessionId && facts.sourceSession
+      ? { forkSourceSession: facts.sourceSession }
+      : {}),
+  };
+}
+
 export async function withEmdashPlatformInjection<T extends { input: { sessionId: string; sourceSessionId?: string; forkFromProviderSessionId?: string; forkKeepsAgent?: boolean; projectId: string; workspaceId: string; providerId: string; cwd: string; effort?: string | null; providerSessionId?: string | null } }>(
   input: T,
   lifecycle: 'fresh' | 'fork' | 'resume',
@@ -566,26 +594,7 @@ export async function withEmdashPlatformInjection<T extends { input: { sessionId
   const stripped = { ...input, input: stripUntrustedSessionAuthority(input.input) };
   const trustedInput = {
     ...stripped.input,
-    billingRoute: facts.platformModel === null ? 'own' : facts.platformModel ? 'platform' : 'unknown',
-    // Renderer start payloads can be an older snapshot than the row created by the composer.
-    // The conversation facts read above are the shared persisted source for every ACP injection
-    // leg, so the provider receives the same effort that platformModelForSession materializes.
-    ...(facts.effort !== undefined ? { effort: facts.effort } : {}),
-    fastMode: facts.fastMode,
-    // 同一条理由(#6196):要断言的「自己的模型」只由会话记录说了算,见 `SessionInjectionFacts.model`。
-    model: facts.model,
-    // 同一条理由,更硬的一格(#5869):要续哪个 provider 会话**只由会话记录说了算**。
-    // ❌ 不写成「渲染进程给了就用它」—— 那正是坏掉的那版:陈旧的 `null` 会让 runtime 跳过
-    //    `session/load` 去 `session/new`,悄悄把这条会话的历史换成空的。缺席与陈旧在线上同形,
-    //    所以这里**无条件**覆盖,而不是只在渲染进程没给的时候补。
-    providerSessionId: facts.providerSessionId,
-    // #7223 同一份记录、同一条纪律:无条件以宿主读到的为准(缺席就是缺席),分叉不带 —— 换计费路的分叉除外:
-    // 它续的就是这条会话,一句没聊过的原生会话在引擎里没有存档可分叉,与续接时同样缺的只是一次首启。
-    freshIfProviderSessionMissing: (!input.input.forkFromProviderSessionId || input.input.forkKeepsAgent)
-      && facts.residentNeverRun ? true : undefined,
-    ...(input.input.sourceSessionId && input.input.forkFromProviderSessionId && facts.sourceSession
-      ? { forkSourceSession: facts.sourceSession }
-      : {}),
+    ...trustedSessionStartFacts(input.input, facts),
     ...(capabilityMcpServers ? { mcpServers: capabilityMcpServers } : {}),
     // ⚠️ 展开成线上的两格**只有这一处**:载荷与载体在进程内一直捆着,到边界才拆。
     //    多一处展开就多一条它们能走散的路。
