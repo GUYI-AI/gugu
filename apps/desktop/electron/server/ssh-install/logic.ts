@@ -393,6 +393,17 @@ export function buildSshArgs(
 
 // ── SSH 的提问 ─────────────────────────────────────────────────────────────────
 
+/** 主机指纹的提问:从中读出主机与指纹(读不出就只带原话)。 */
+function hostKeyPrompt(message: string): Omit<ServerSshInstallPrompt, 'id' | 'retry'> {
+  const host = message.match(/authenticity of host '([^']+)'/)?.[1]?.replace(/\s*\(.*\)$/, '') ?? ''
+  const key = message.match(/(\S+) key fingerprint is:?\s*(\S+?)\.?\s*$/m)
+  return {
+    kind: 'hostKey',
+    message,
+    ...(host || key ? { hostKey: { host, keyType: key?.[1] ?? '', fingerprint: key?.[2] ?? '' } } : {}),
+  }
+}
+
 /**
  * 把 ssh 经 askpass 问的一句话认成界面上的一种提问。`mode` 是 ssh 给 askpass 的 SSH_ASKPASS_PROMPT:
  * `none` = 只是提醒人去做件事(碰一下安全密钥),ssh 不等回答。`home` 用来把密钥路径缩成 `~/…`。
@@ -403,13 +414,7 @@ export function describePrompt(message: string, mode = '', home = ''): Omit<Serv
   if (mode === 'none') return { kind: 'notice', message, label: firstLine }
   // Windows 上 askpass 经 .cmd 转一手,cmd 在第一个换行处截断参数:主机指纹的提问只剩「authenticity of host」那一行。
   if (/continue connecting|\(yes\/no|Please type 'yes', 'no'|authenticity of host/i.test(message)) {
-    const host = message.match(/authenticity of host '([^']+)'/)?.[1]?.replace(/\s*\(.*\)$/, '') ?? ''
-    const key = message.match(/(\S+) key fingerprint is:?\s*(\S+?)\.?\s*$/m)
-    return {
-      kind: 'hostKey',
-      message,
-      ...(host || key ? { hostKey: { host, keyType: key?.[1] ?? '', fingerprint: key?.[2] ?? '' } } : {}),
-    }
+    return hostKeyPrompt(message)
   }
   const passphrase = message.match(/passphrase for (?:key )?'([^']+)'/i)
   if (passphrase) {
