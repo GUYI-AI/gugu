@@ -67,15 +67,15 @@ export function PhoneSessionDraftRecovery({ deviceId, sessionId, composer, sendi
 
   if ((!pending && !error) || (sending && !retrying)) return null
   return (
-    <div className="gg-aw-action-error" data-testid="phone-task-draft-recovery">
+    <div className="gg-aw-action-error" data-testid="phone-session-draft-recovery">
       {error ? <p role="alert">{error}</p> : (
         <>
           <p role="status">{t('draftRecovery.pending')}</p>
           <details>
             <summary>{t('draftRecovery.viewOriginal')}</summary>
-            <div className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words" data-testid="phone-task-recovered-text">{pending!.text}</div>
+            <div className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words" data-testid="phone-session-recovered-text">{pending!.text}</div>
           </details>
-          <Button size="sm" disabled={sending || retrying} data-testid="phone-task-retry-original" onClick={() => void retry()}>{retrying ? t('draftRecovery.retrying') : t('draftRecovery.retryOriginal')}</Button>
+          <Button size="sm" disabled={sending || retrying} data-testid="phone-session-retry-original" onClick={() => void retry()}>{retrying ? t('draftRecovery.retrying') : t('draftRecovery.retryOriginal')}</Button>
           {retryError && <p role="alert">{retryError}</p>}
         </>
       )}

@@ -29,8 +29,8 @@ let harness: ReturnType<typeof createReactHarness>
 const oldScroll = Element.prototype.scrollTo
 const input = () => harness.container.querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
 const draft = () => { const field = input(); return field ? readComposer(field) : null }
-const recovery = () => harness.container.querySelector<HTMLElement>('[data-testid="phone-task-draft-recovery"]')
-const retry = () => harness.container.querySelector<HTMLElement>('[data-testid="phone-task-retry-original"]')!
+const recovery = () => harness.container.querySelector<HTMLElement>('[data-testid="phone-session-draft-recovery"]')
+const retry = () => harness.container.querySelector<HTMLElement>('[data-testid="phone-session-retry-original"]')!
 async function leaveUnconfirmed(text: string) {
   const invoke = vi.fn().mockRejectedValue(new Error('lost acknowledgement'))
   await expect(sendPhoneSessionText('phone-draft', 'task-draft', text, invoke)).rejects.toThrow('lost acknowledgement')

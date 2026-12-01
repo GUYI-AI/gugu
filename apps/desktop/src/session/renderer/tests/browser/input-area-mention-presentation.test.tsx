@@ -35,7 +35,7 @@ const sessionMentions = createLocalSessionMentionProvider()
 function SessionEditor() {
   const { renderMentionIcon } = useSessionAgentCreationTools()
   return <MessageProvider locale="en-US" translate={translateSessionMessage}>
-    <ChatComposer editorOptions={{ inputTestId: 'task-mention-editor' }} mentionProvider={sessionMentions}
+    <ChatComposer editorOptions={{ inputTestId: 'session-mention-editor' }} mentionProvider={sessionMentions}
       renderMentionIcon={renderMentionIcon} onSubmit={() => {}} onInputChange={() => {}} />
   </MessageProvider>
 }
@@ -96,7 +96,7 @@ describe('participant mention presentation', () => {
 
   it('shows the task identity avatar in suggestions and only @name in its pill', async () => {
     root!.render(<LocalizationProvider><SessionEditor /></LocalizationProvider>)
-    const input = page.getByTestId('task-mention-editor')
+    const input = page.getByTestId('session-mention-editor')
     await input.click()
     await userEvent.keyboard('@Claude')
     const option = page.getByRole('option', { name: /Claude/ })

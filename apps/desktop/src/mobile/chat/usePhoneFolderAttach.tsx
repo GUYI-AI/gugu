@@ -72,7 +72,7 @@ export function usePhoneFolderAttach(project: ChatSessionFolders | null, devices
   }
   const root = document.querySelector('[data-phone-shell]')
   const picker = device && root ? createPortal(
-    <div className="gg-phone-folder-picker" data-testid="phone-task-attach-folder">
+    <div className="gg-phone-folder-picker" data-testid="phone-session-attach-folder">
       <Pane paneRole="detail" mobile className="gg-partners">
         <PaneHeader mobile leading={<PaneBackButton label={t('common.cancel')} onBack={close} />} title={t('composer.phoneTask.attachFolder')} />
         {error ? <p role="alert" className="gg-partners-error">{t('composer.phoneTask.attachFailed')}</p> : null}

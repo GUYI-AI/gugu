@@ -44,7 +44,7 @@ const io = vi.hoisted(() => ({
 vi.mock('@renderer/features/sessions/new-session-page', () => ({
   NewSessionComposer: (props: ComposerProps) => {
     io.composer = props;
-    return <div data-testid="new-task-composer" />;
+    return <div data-testid="new-session-composer" />;
   },
 }));
 vi.mock('@renderer/features/sessions/composer-verb-tag', () => ({ composerVerbLook: (tone: string) => ({ tone, tag: () => null }) }));
@@ -172,7 +172,7 @@ afterEach(() => {
 describe('the sample project\'s composer (#2569)', () => {
   it('is the new-task composer with no project yet, its draft kept under the sample, nothing in its way', async () => {
     await render();
-    expect(host.querySelector('[data-testid="new-task-composer"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="new-session-composer"]')).not.toBeNull();
     expect(io.composer).toMatchObject({ projectId: undefined, draftKey: SAMPLE_DRAFT_KEY, blocked: false, blockReason: null });
     expect(io.composer?.sendWithoutProject).toBeTypeOf('function');
     expect(text()).not.toContain('projects.sample.note');

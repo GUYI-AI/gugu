@@ -31,8 +31,8 @@ export function PhoneSessionSkills({ deviceId, sessionId, online, busy = false, 
   if (!ownerId || !phoneAgentAvailable() || thisPhoneDeviceId(ownerId) !== deviceId) return null
   return (
     <>
-      {menuBar ? <PhoneComposerControl label={t('skills')} icon={<BookOpen />} menuExpanded={open} disabled={!online} onClick={() => setOpen(true)} testId="phone-task-skills-open" />
-        : <IconButton size="md" aria-label={t('phoneSkills.configure')} title={online ? t('phoneSkills.configure') : t('phoneSkills.configureOffline')} disabled={!online} onClick={() => setOpen(true)} data-testid="phone-task-skills-open"><BookOpen /></IconButton>}
+      {menuBar ? <PhoneComposerControl label={t('skills')} icon={<BookOpen />} menuExpanded={open} disabled={!online} onClick={() => setOpen(true)} testId="phone-session-skills-open" />
+        : <IconButton size="md" aria-label={t('phoneSkills.configure')} title={online ? t('phoneSkills.configure') : t('phoneSkills.configureOffline')} disabled={!online} onClick={() => setOpen(true)} data-testid="phone-session-skills-open"><BookOpen /></IconButton>}
       {open && <PhoneSkillsManager key={`${ownerId}:${deviceId}:${sessionId}`} deviceId={deviceId} sessionId={sessionId} busy={busy || !online} onClose={() => setOpen(false)} />}
     </>
   )
@@ -97,12 +97,12 @@ export function PhoneSkillsManager({ deviceId, sessionId, busy, onClose }: { dev
   }
 
   return (
-    <Sheet onClose={close} onEscape={() => { if (selected && !saving) { setEditId(null); return true } return false }} mobileHeight="92dvh" desktopWidth="min(640px, 100%)" desktopHeight="640px" testId="phone-task-skills" ariaLabel={t('phoneSkills.title')} closeOnBackdrop={!saving}>
+    <Sheet onClose={close} onEscape={() => { if (selected && !saving) { setEditId(null); return true } return false }} mobileHeight="92dvh" desktopWidth="min(640px, 100%)" desktopHeight="640px" testId="phone-session-skills" ariaLabel={t('phoneSkills.title')} closeOnBackdrop={!saving}>
       <div className="gg-phone-skills">
         <PhoneSheetHandle onDismiss={close} disabled={saving || importing} />
         <PaneHeader mobile title={selected ? selected.name || t('phoneSkills.newSkill') : t('phoneSkills.title')} titleLevel="page" leading={selected ? <IconButton size="md" aria-label={t('phoneSkills.backToList')} disabled={saving} onClick={() => setEditId(null)}><ChevronLeft /></IconButton> : undefined} actions={<>
           {selected && <IconButton size="md" aria-label={t('phoneSkills.delete')} disabled={disabled} onClick={() => { setDraft((items) => items.filter((item) => item.id !== selected.id)); setEditId(null); setError(null) }} data-testid="phone-skill-delete"><Trash2 /></IconButton>}
-          <IconButton size="lg" aria-label={t('close')} disabled={saving || importing} onClick={close} data-testid="phone-task-skills-close"><X /></IconButton>
+          <IconButton size="lg" aria-label={t('close')} disabled={saving || importing} onClick={close} data-testid="phone-session-skills-close"><X /></IconButton>
         </>} />
         <div className="gg-phone-skills-body">
           <SettingsNote>{t('phoneSkills.scopeNote')}</SettingsNote>

@@ -129,7 +129,7 @@ describe('#2599 the project field in a group', () => {
     await act(async () => root.render(<SessionDispatchComposer chatId="dm-offline" />));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(messageHost.rememberedSessionProject).toHaveBeenCalledWith('dm-offline', 'mac');
-    expect(host.querySelector('[data-testid="task-dispatch-project-failed"]')).toBeNull();
+    expect(host.querySelector('[data-testid="session-dispatch-project-failed"]')).toBeNull();
     expect(host.querySelector('[data-composer-placeholder]')).not.toBeNull();
   });
 
@@ -154,7 +154,7 @@ describe('the remembered project is a reading', () => {
     await act(async () => root.render(<SessionDispatchComposer chatId="dm-3" />));
     await act(async () => {});
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    const failed = host.querySelector('[data-testid="task-dispatch-project-failed"]');
+    const failed = host.querySelector('[data-testid="session-dispatch-project-failed"]');
     expect(failed?.textContent).toContain('无法读取此对话上次使用的项目');
     // No composer: the task cannot be sent anywhere until the project is known.
     expect(host.querySelector('[data-composer-placeholder]')).toBeNull();
@@ -163,7 +163,7 @@ describe('the remembered project is a reading', () => {
     await act(async () => { failed!.querySelector<HTMLButtonElement>('[data-read-failed] button')!.click(); });
     // react-query hands the answer over on its next notify tick.
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    expect(host.querySelector('[data-testid="task-dispatch-project-failed"]')).toBeNull();
+    expect(host.querySelector('[data-testid="session-dispatch-project-failed"]')).toBeNull();
     expect(host.querySelector('[data-composer-placeholder]')).not.toBeNull();
   });
 
@@ -181,14 +181,14 @@ describe('the remembered project is a reading', () => {
     expect(host.querySelector('[data-refresh-failed]')).not.toBeNull();
     // The box stays: what was read is still drawn.
     expect(host.querySelector('[data-composer-placeholder]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="task-dispatch-project-failed"]')).toBeNull();
+    expect(host.querySelector('[data-testid="session-dispatch-project-failed"]')).toBeNull();
   });
 
   it('after a failed read the project can be picked by hand, and the task goes to the picked project', async () => {
     messageHost.rememberedSessionProject.mockRejectedValueOnce(new Error('host gone'));
     await act(async () => root.render(<SessionDispatchComposer chatId="dm-4" />));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    const failed = host.querySelector('[data-testid="task-dispatch-project-failed"]')!;
+    const failed = host.querySelector('[data-testid="session-dispatch-project-failed"]')!;
     // The picker sits beside the failure; with nothing picked there is no composer, so nothing can be sent.
     expect(failed.querySelector('[data-testid="project-picker"]')).not.toBeNull();
     expect(failed.querySelector('[data-read-failed]')).not.toBeNull();
