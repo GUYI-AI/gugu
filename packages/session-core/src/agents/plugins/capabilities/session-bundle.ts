@@ -93,7 +93,7 @@ export interface SessionpageInjectionDeclaration {
  * 缺席 = 这家没有这条约束 ⇒ 零延迟,与今天逐字节直写完全一致。**❌ 不给通用默认值**:没有哪家
  * 该为别家的解析缺陷付延迟,谁量到谁声明。
  */
-export interface SessionpageTerminalInputDeclaration {
+interface SessionpageTerminalInputDeclaration {
   /**
    * 提交键与它前一次写入之间必须保持的最小间隔(毫秒)。取值要**大于实测的失败上界**,
    * 并把测量本身写进 `evidence`。
