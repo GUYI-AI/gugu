@@ -11,7 +11,7 @@ import { log } from '@main/lib/logger';
 import { parsePtySessionId } from '@shared/core/pty/ptySessionId';
 import { sessionReclaimedChannel } from '@shared/core/sessions/provisionEvents';
 import { subscriptionSwitchProgressChannel } from '@shared/core/sessions/subscriptionSwitchEvents';
-import { stopExactSessionpageSession } from './session-orchestration';
+import { stopExactSessionpageSession } from './session-transport-stop';
 import { SubscriptionSessionsBusyError } from './subscription-sessions-busy';
 import { sessionLife } from './session-life';
 import { runtimeForksOf } from './session-life-forks';

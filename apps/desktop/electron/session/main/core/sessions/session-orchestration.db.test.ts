@@ -214,11 +214,10 @@ import {
   setRemotePaneOpener,
   setRemoteTaskViewers,
   openTaskPagesOfApp,
-  stopExactSessionpageSession,
   type SessionCallerContext,
-  stopSessionByPerson,
   receivedMessageIds,
 } from './session-orchestration';
+import { stopExactSessionpageSession, stopSessionByPerson } from './session-transport-stop';
 import type { RemoteSessionCaller, SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { setOtherMachines, type OtherMachines } from './session-family';

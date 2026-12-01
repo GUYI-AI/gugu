@@ -26,6 +26,7 @@ import { installActivityCollector } from '@main/core/activity/collector'
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
 import { openLink } from './core/extensions/gugu-links'
 import { resolveCreateModelChoice } from './core/sessions/spawn-model-selection'
+import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
 import type { LinkOpenOutcome } from '@shared/extensions/open-link'
 import * as path from 'node:path'
 import { appSourcesRoot, extensionDataRoot, extensionsService } from './core/extensions/extensions-root'
@@ -196,7 +197,6 @@ import {
   sessionCallerFacts,
   setRemotePaneOpener,
   setRemoteTaskViewers,
-  stopExactSessionpageSession,
   type SessionAction,
   type SessionCallerContext,
 } from '@main/core/sessions/session-orchestration'
