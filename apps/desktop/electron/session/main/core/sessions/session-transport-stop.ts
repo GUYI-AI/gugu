@@ -1,16 +1,16 @@
-import { cancelExtensionSessionCalls } from '@main/core/extensions/extension-program-access';
 import { eq } from 'drizzle-orm';
-import { resolveSession } from '@main/core/projects/utils';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
-import { sessionLife } from '../session-life';
+import { resolveSession } from '@main/core/projects/utils';
+import { cancelExtensionSessionCalls } from '@main/core/extensions/extension-program-access';
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
 import { killTmuxSession, listTmuxSessionNames, makeTmuxSessionName } from '@main/core/pty/tmux-session-name';
 import { makePtySessionId } from '@shared/core/pty/ptySessionId';
 import { sessionsAliveInTmux } from '@main/core/sessions/session-process';
-import { projectSessionRows, transportOf } from './rows';
-import type { SessionRow, SessionStopReason } from './types';
+import { sessionLife } from './session-life';
+import { projectSessionRows, transportOf } from './session-row-readers';
+import type { SessionRow, SessionStopReason } from './orchestration/types';
 
 export async function stopSessionTransport(target: SessionRow, reason: SessionStopReason = 'user-stop'): Promise<void> {
   if (transportOf(target) === 'acp') {

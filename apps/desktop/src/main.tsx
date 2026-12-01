@@ -42,10 +42,10 @@ import { isAnimationWindowVisible } from '@gugu/session-shared/animation-visibil
 import { installPerfCounterResponder } from './lib/perfCounterResponder'
 import { installErrorSummaryConsent } from './lib/errorSummaryConsent'
 import { installReadOnReturn } from './lib/foregroundReturn'
-import { setPhoneHostLoader } from './lib/phoneHost'
+import { wireMainRendererViews } from './components/wire-shared-preview-views'
 
-// The phone's App host stays a lazy chunk; lib/ loads it through this (lib/phoneHost.ts).
-setPhoneHostLoader(() => import('./components/appSlot/phoneAppHost'))
+// The shell supplies its previews and the phone's on-demand App host before rendering.
+wireMainRendererViews()
 
 // Before the first render: the phone's system font size decides how large text is drawn (textScale.ts).
 installTextScale()

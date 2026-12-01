@@ -10,12 +10,14 @@ import { db } from '@main/db/client';
 import { messages, sessions } from '@main/db/schema';
 import { sessionLife } from '../session-life';
 import { displayStatus } from '@shared/core/sessions/session-life';
-import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { sessionPlatformModel } from '../platform-model-selection';
 import { sessionModelFromDecision, type SessionModel } from '../session-model-fact';
 import { sessionParentId, sessionSpawnerId } from '../utils';
 import { taskName } from '../task-name';
+import { transportOf } from '../session-row-readers';
 import type { SessionCallerContext, SessionPreview, SessionRow, SessionSnapshot } from './types';
+
+export { allSessionRows, projectSessionRows, transportOf } from '../session-row-readers';
 
 /**
  * 一条会话的近况:与 working 栏悬浮卡同一份投影(MessagePreview,#6357),`ended` 是最后一轮怎么收的。
@@ -28,11 +30,6 @@ export async function sessionPreview(sessionId: string): Promise<SessionPreview>
   return { ...rest, entries: entries.map(({ id: _id, ...entry }) => entry) };
 }
 
-/** The row's transport. `type` is nullable in the schema; pre-ACP rows are pty, same as everywhere else. */
-export function transportOf(row: SessionRow): SessionRuntime {
-  return row.runtime === 'acp' ? 'acp' : 'pty';
-}
-
 /**
  * 平台决策在会话**创建时**写一次、删除会话时收回，生命期内不变（`platform-model-selection` 的
  * 唯一两个写入点）。
@@ -42,15 +39,6 @@ export async function sessionModel(row: SessionRow): Promise<SessionModel> {
     await sessionPlatformModel(row.id),
     row.config?.model ?? null,
   );
-}
-
-export async function projectSessionRows(projectId: string): Promise<SessionRow[]> {
-  return db.select().from(sessions).where(eq(sessions.projectId, projectId));
-}
-
-/** `session:<id>` 是账号级地址:本机上够得着任一项目里的会话,别的机器上的由宿主转过去。 */
-export async function allSessionRows(): Promise<SessionRow[]> {
-  return db.select().from(sessions);
 }
 
 /** 这几个 id 里哪些是这台机器上的会话(含已归档)。 */

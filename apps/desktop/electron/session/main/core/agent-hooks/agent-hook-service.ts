@@ -23,13 +23,6 @@ import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 
-/** 用时再 import:agent-config 那一侧的 worker ❌ 因为钩子服务起来就被提前拉起(同 acp runtime-process/host)。 */
-const hookAuthExpiryWriter: AuthExpiryWriter = {
-  mark: async (providerId, sessionId) => (await import('@main/core/agent-config/runtime-process/host')).markAgentAuthExpired(providerId, sessionId),
-  clear: async (providerId, sessionId) => (await import('@main/core/agent-config/runtime-process/host')).clearAgentAuthExpired(providerId, sessionId),
-  log: (message, detail) => log.warn(message, detail),
-};
-
 /** A custom model's key is the host's to supply, as the platform ticket is (ACP: `runContext.customModel`). */
 function terminalUsesHostCredentials(sessionId: string): boolean {
   if (sessionUsesHostCredentials(sessionId)) return true;
@@ -37,8 +30,8 @@ function terminalUsesHostCredentials(sessionId: string): boolean {
 }
 
 /** #6264「编程」终端会话里登录被拒同样回写「登录已失效」;正常结束一轮就撤掉(见 auth-expiry-from-turns.ts)。 */
-function learnAuthExpiryFromEvent(event: AgentEvent): void {
-  if (event.type !== 'error' && event.type !== 'stop') return;
+function learnAuthExpiryFromEvent(event: AgentEvent, writer: AuthExpiryWriter | undefined): void {
+  if (!writer || (event.type !== 'error' && event.type !== 'stop')) return;
   void applyHookToAuthExpiry(
     {
       providerId: event.providerId,
@@ -47,7 +40,7 @@ function learnAuthExpiryFromEvent(event: AgentEvent): void {
       signInRequired: event.payload.signInRequired,
       hostCredentials: terminalUsesHostCredentials(event.sessionId),
     },
-    hookAuthExpiryWriter
+    writer
   );
 }
 
@@ -140,6 +133,7 @@ export async function handleSessionEvent(
  */
 export class AgentHookService implements IInitializable, IDisposable, Hookable<AgentHookServiceHooks> {
   private server = new HookServer();
+  private authExpiryWriter: AuthExpiryWriter | undefined;
   private readonly disposers: Array<() => void> = [];
   private readonly _hooks = new HookCore<AgentHookServiceHooks>((name, e) =>
     log.error(`AgentHookService: ${String(name)} hook error`, e)
@@ -153,12 +147,16 @@ export class AgentHookService implements IInitializable, IDisposable, Hookable<A
     this._hooks.callHookBackground('agent:event', event);
   }
 
+  setAuthExpiryWriter(writer: AuthExpiryWriter): void {
+    this.authExpiryWriter = writer;
+  }
+
   /**
    * 不经 CLI 钩子服务器的终端会话回合边界(codex app-server / opencode serve 的 sidecar)。
    * 与钩子那条腿同一套后续:先把回合终局落到「登录已失效」标记上,再照常播状态事件(#6264)。
    */
   emitProviderLifecycleEvent(event: AgentEvent): void {
-    learnAuthExpiryFromEvent(event);
+    learnAuthExpiryFromEvent(event, this.authExpiryWriter);
     this.emitAgentEvent(event);
   }
 
@@ -231,7 +229,7 @@ export class AgentHookService implements IInitializable, IDisposable, Hookable<A
       }
 
       const event = parsed.event;
-      learnAuthExpiryFromEvent(event);
+      learnAuthExpiryFromEvent(event, this.authExpiryWriter);
       this.emitAgentEvent(event);
     });
   }

@@ -170,13 +170,16 @@ vi.mock('../extensions/extensions-root', () => ({
     list: () => ({ extensions: mocks.installedExtensions, invalid: [] }),
   }),
 }));
+vi.mock('../agents/session-platform-model-catalog', async (original) => ({
+  ...await original<typeof import('../agents/session-platform-model-catalog')>(),
+  listLocalPlatformModels: (...args: unknown[]) => mocks.listLocalPlatformModels(...args),
+}));
 vi.mock('../agents/session-discovery', async () => {
   const actual = await vi.importActual<typeof import('../agents/session-discovery')>('../agents/session-discovery');
   return {
   ...actual,
   listLocalHarnesses: () => mocks.listLocalHarnesses(),
   listLocalModels: (...args: unknown[]) => mocks.listLocalModels(...args),
-  listLocalPlatformModels: (...args: unknown[]) => mocks.listLocalPlatformModels(...args),
   // 启动那道闸要起真的版本探针、解析真的可执行文件;这里只判编排在闸之后做什么。
   assertLocalHarnessLaunchable: (pluginId: string, transport: string) => mocks.assertLocalHarnessLaunchable(pluginId, transport),
   };
@@ -211,11 +214,10 @@ import {
   setRemotePaneOpener,
   setRemoteTaskViewers,
   openTaskPagesOfApp,
-  stopExactSessionpageSession,
   type SessionCallerContext,
-  stopSessionByPerson,
   receivedMessageIds,
 } from './session-orchestration';
+import { stopExactSessionpageSession, stopSessionByPerson } from './session-transport-stop';
 import type { RemoteSessionCaller, SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { setOtherMachines, type OtherMachines } from './session-family';
@@ -536,7 +538,9 @@ describe('session orchestration', () => {
       const actual = await vi.importActual<typeof import('./sendMessage')>('./sendMessage');
       const { noopLogger } = await import('@gugu/session-shared/logger');
       const { AutomationScheduler } = await import('../automations/automation-scheduler');
+      const { setAgentScheduleDelivery } = await import('../automations/actions/deliverToAgent');
       const { createAgentSchedule, getAutomation } = await import('../automations/repo');
+      setAgentScheduleDelivery(messageSessionDeliveryFrom);
       type Adapter = import('./session-life-adapter').LegAdapter;
       type Stage = import('@gugu/core/local/session-life/types').StageName;
       type Out = import('@gugu/core/local/session-life/types').StageOut;

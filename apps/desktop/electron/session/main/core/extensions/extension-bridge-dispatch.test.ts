@@ -103,7 +103,7 @@ vi.mock('./extension-session', () => ({
   extensionIdForSession: (session: { extensionId: string }) => session.extensionId,
   isExtensionSessionConfigured: () => true,
 }));
-vi.mock('./extension-background', () => ({
+vi.mock('./extension-background-registry', () => ({
   extensionBackgroundWebContentsId: (id: string) => id === APP && hooks.background ? BACKGROUND : null,
 }));
 vi.mock('./extensions-root', () => ({
@@ -170,7 +170,7 @@ vi.mock('./projection-viewer-host', async (load) => ({
 vi.mock('./app-surface-host', async (load) => ({
   ...await load<typeof import('./app-surface-host')>(),
   appSurfaceScreen: hooks.screens,
-  extensionAppSurfaces: hooks.surfaces,
+  createExtensionAppSurfaces: () => hooks.surfaces,
 }));
 vi.mock('./task-page-host', async (load) => ({
   ...await load<typeof import('./task-page-host')>(),
@@ -515,7 +515,7 @@ describe('extension host method routing', () => {
     const request = { title: 'Notes ready' };
     hooks.notify.mockResolvedValueOnce({ shown: true });
     expect(await answerCall(program, 'notify', request)).toEqual(ok({ shown: true }));
-    expect(hooks.notify).toHaveBeenCalledExactlyOnceWith({ extensionId: APP, request });
+    expect(hooks.notify).toHaveBeenCalledExactlyOnceWith({ extensionId: APP, request }, expect.any(Function));
     hooks.linkTo.mockResolvedValueOnce('https://example.test/chat');
     expect(await call(PAGE, 'linkTo', { kind: 'chat', chat: CHAT, external: true })).toEqual(ok('https://example.test/chat'));
     expect(hooks.linkTo).toHaveBeenCalledExactlyOnceWith({ kind: 'chat', chatId: CHAT }, true);

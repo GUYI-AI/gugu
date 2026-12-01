@@ -24,7 +24,7 @@ import {
   sessionPreview,
   snapshot,
 } from './rows';
-import { stopSessionTransport } from './stop';
+import { stopSessionTransport } from '../session-transport-stop';
 
 /**
  * 这条会话的 child = 挂在它下面的(父会话这条边,与侧栏建树同一个 `sessionParentId`;父会话可以在别的机器上)。

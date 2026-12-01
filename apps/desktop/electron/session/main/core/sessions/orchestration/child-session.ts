@@ -28,7 +28,7 @@ import {
 import { storedParent } from '../utils';
 import { UNATTENDED_SESSION_PERMISSION_MODE } from '../unattended-session-autonomy';
 import type { DeliveryEnvelope, SessionRow } from './types';
-import { setSpawnStartupState, stopSessionTransport } from './stop';
+import { setSpawnStartupState, stopSessionTransport } from '../session-transport-stop';
 import { rememberActivitySource, withActivitySource } from './activity-link';
 
 /**

@@ -107,9 +107,9 @@ const {
   openFileBesideConversation,
   openFileInSessionEditor,
   openHostRequestedBrowserInSessionWhenReady,
-  openHostRequestedExtensionInSessionWhenReady,
   openHostRequestedFileInSessionWhenReady,
 } = await import('./open-file-in-file-editor');
+const { openHostRequestedExtensionInSessionWhenReady } = await import('../../extensions/open-session-tab');
 const { followRendererSession, queryClient } = await import('@/lib/replica');
 
 describe('task file preview routing', () => {

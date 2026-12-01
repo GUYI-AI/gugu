@@ -569,7 +569,7 @@ async function configureSessionCreation(context: SessionCreationContext, agent: 
   if (request.model?.trim()) {
     try {
       // 手机是从 createModels 给的两组里**点**出来的,解释规则见 resolveCreateModelChoice。
-      const { resolveCreateModelChoice } = await import('@main/core/sessions/session-orchestration');
+      const { resolveCreateModelChoice } = await import('@main/core/sessions/spawn-model-selection');
       const choice = await resolveCreateModelChoice(provider, runtime, request.model);
       if (choice) ({ model, platformModel } = choice);
     } catch (error) {

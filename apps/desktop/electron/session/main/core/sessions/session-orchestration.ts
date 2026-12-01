@@ -71,7 +71,7 @@ import type {
 
 export { revealExtensionTabInSession } from './session-pane-open';
 export { localSessionIds, receivedMessageIds } from './orchestration/rows';
-export { stopExactSessionpageSession, stopSessionByPerson } from './orchestration/stop';
+export { stopExactSessionpageSession, stopSessionByPerson } from './session-transport-stop';
 export { resolveCreateModelChoice, resolveSpawnModelSelection } from './orchestration/model-choice';
 export {
   openSessionFileForApp,

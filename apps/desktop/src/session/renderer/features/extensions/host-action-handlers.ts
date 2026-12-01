@@ -198,7 +198,7 @@ export const extensionHostActionHandlers: RendererRpcHandlers = {
   /**
    * 已装的集合变了 —— 重新登记 tab,新装的扩展这才在 tab 栏里出现。
    *
-   * 动态 import 与 open-file-in-file-editor 那处同因:把 register-extension-tabs 的模块图静态拉进
+   * 动态 import 与 open-session-tab 那处同因:把 register-extension-tabs 的模块图静态拉进
    * 这份 handler,等于把它塞进每一条走 extensions 通道的路径。❌ 别改成顶层 import。
    */
   [EXTENSION_INSTALLED_CHANGED_METHOD]: async (): Promise<{ ok: true }> => {
