@@ -249,8 +249,6 @@ export const enUSProjectMessages = {
   'projects.create.restoreIncomplete': 'The recovery record is incomplete. Contact the maintainers to check it.',
   'projects.create.restoreCheckPermissions':
     'Check the folder access permissions and the project group permissions, then try again.',
-  'projects.create.blankProject': 'New blank project',
-  'projects.create.existingFolder': 'Use an existing folder',
   'projects.create.creating': 'Creating…',
   'projects.create.save': 'Save',
   'projects.create.failed': 'Could not create the project',
@@ -516,8 +514,6 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'projects.create.restoreFailed': '项目未恢复',
   'projects.create.restoreIncomplete': '恢复记录不完整，请联系维护者核对。',
   'projects.create.restoreCheckPermissions': '请检查文件夹访问权限和项目群权限后重试。',
-  'projects.create.blankProject': '新建空白项目',
-  'projects.create.existingFolder': '使用现有文件夹',
   'projects.create.creating': '创建中…',
   'projects.create.save': '保存',
   'projects.create.failed': '项目创建失败',
