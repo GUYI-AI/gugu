@@ -11,6 +11,7 @@ import {
   sessionMcpProtocolServers,
 } from '../../helpers/session-mcp';
 import { sessionContextPrompt } from '../../helpers/session-bundle';
+import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session-bundle-env';
 
 /**
  * ZCode(智谱)只开聊天面板腿。
@@ -185,14 +186,10 @@ export function materializeZcodeSessionBundle(
   if (!zcodeSessionBundleDescriptor.surfaces.includes(ctx.surface as never)) {
     throw new Error(`ZCode session adapter does not support surface '${ctx.surface}'`);
   }
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
+  const env = definedEnv(bundle.env);
   const mcpServers = sessionMcpProtocolServers(bundle, 'ZCode');
   // Authorization 只进 MCP 的 header,❌ 再以环境变量交给 harness 进程。
-  for (const server of bundle.mcpServers) {
-    if (server.transport !== 'stdio' && server.authorizationEnv) delete env[server.authorizationEnv];
-  }
+  dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
   const prompt = sessionContextPrompt(bundle.promptBlocks);
   const modelEnv = zcodePlatformEnv(bundle.model);
   const loaded = { status: 'loaded' as const };

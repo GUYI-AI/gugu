@@ -131,7 +131,7 @@
   },
   {
     "rule": "copy-leaks-raw-error-field",
-    "file": "packages/session-runtime/src/acp-agents/runtime/session-manager.ts",
+    "file": "packages/session-runtime/src/acp-agents/runtime/start-failure-message.ts",
     "count": 1
   },
   {
