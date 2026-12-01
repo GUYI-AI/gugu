@@ -10,7 +10,7 @@ import {
   DOWNLOAD_STALL_TIMEOUT_MS,
   STALL_KILL_ESCALATE_MS,
   type StallWatchDeps,
-} from '../../../../apps/desktop/electron/engine-downloader'
+} from '../../../../apps/desktop/electron/foundation/engine-downloader'
 const createdDirs: string[] = []
 function freshDir(tag: string): string {
   const raw = join(tmpdir(), `gugu-dl-${tag}-${Date.now()}-${Math.random().toString(16).slice(2)}`)
