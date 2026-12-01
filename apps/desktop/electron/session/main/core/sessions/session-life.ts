@@ -80,11 +80,50 @@ interface Entry {
   /** Invalidates in-flight recovery intents even when an interrupt returns to the same state. */
   recoveryEpoch: number;
   /** Ephemeral, one-use consent. Restart, account change, stop or replacing the row invalidates it. */
-  resendConfirmations: Map<string, { token: string; account: string; epoch: number; recoveryEpoch: number; seq: Seq; isCurrent?: () => boolean }>;
+  resendConfirmations: Map<string, ResendConfirmation>;
   since: number;
   run: Run | null;
   /** IO ownership only. Life, not this promise, answers whether a session can accept a message. */
   effects: Promise<void>;
+}
+
+interface ResendConfirmation {
+  token: string;
+  account: string;
+  epoch: number;
+  recoveryEpoch: number;
+  seq: Seq;
+  isCurrent?: () => boolean;
+}
+
+interface RecoveryScope {
+  account: string | null;
+  epoch: number;
+  recoveryEpoch: number;
+  observed: Entry | undefined;
+}
+
+interface RecoveryAttempt {
+  account: string;
+  epoch: number;
+  recoveryEpoch: number;
+  resend: boolean;
+  options: NativeInputRetryOptions;
+  confirmation: ResendConfirmation | undefined;
+}
+
+interface RecoveryRow {
+  sessionId: string;
+  messageId: string;
+  entry: Entry;
+  store: LifeStore;
+  row: PendingRow;
+}
+
+interface RecoveryObservation {
+  evidence: NativeInputEvidence;
+  lookupFailed: boolean;
+  lookupError?: unknown;
 }
 
 function same(a: Gen, b: Gen): boolean { return a.auth === b.auth && a.attempt === b.attempt; }
@@ -102,6 +141,51 @@ function discardable(row: PendingRow): boolean {
  */
 function settledByHand(row: PendingRow): boolean {
   return (row.state === 'failed' || row.state === 'unknown') && row.kind !== 'inbox-batch' && row.turn.kind === 'prompt';
+}
+
+function claimResendConfirmation(
+  scope: RecoveryScope, messageId: string, resend: boolean, options: NativeInputRetryOptions,
+): ResendConfirmation | undefined {
+  const { observed, account, epoch, recoveryEpoch } = scope;
+  const confirmation = resend && options.confirmation !== undefined ? observed?.resendConfirmations.get(messageId) : undefined;
+  if (resend && options.confirmation !== undefined) {
+    if (!confirmation || confirmation.token !== options.confirmation || confirmation.account !== account
+      || confirmation.epoch !== epoch || confirmation.recoveryEpoch !== recoveryEpoch) {
+      throw new Error('The resend confirmation expired; check this message again');
+    }
+    // Claim before any await: a second click cannot reuse the same consent.
+    observed!.resendConfirmations.delete(messageId);
+  }
+  return confirmation;
+}
+
+function refuseRecovery(resend: boolean, message: string): void {
+  if (resend) throw new Error(message);
+}
+
+function canRecoverRow(row: PendingRow | undefined, resend: boolean, confirmation: ResendConfirmation | undefined): row is PendingRow {
+  if (!row || !(row.state === 'unknown' || (resend && row.state === 'failed' && settledByHand(row)))) return false;
+  if (confirmation && (confirmation.seq !== row.seq || row.state !== 'unknown')) throw new Error('The message changed after resend confirmation');
+  return true;
+}
+
+function failedRecoveryLookup(error: unknown): RecoveryObservation {
+  return { evidence: { state: 'incomplete', reason: 'native_lookup_failed', detail: String(error) }, lookupFailed: true, lookupError: error };
+}
+
+function checkRecoveryBinding(
+  row: PendingRow, findEcho: NativeInputLookup, confirmation: ResendConfirmation | undefined, observation: RecoveryObservation,
+): RecoveryObservation & { bindingChanged: boolean } {
+  // Ownership may await while the native session is rebound. No await may separate this check from the receipt commit.
+  try {
+    const bindingChanged = row.state === 'unknown' && (findEcho.isCurrent?.() === false || confirmation?.isCurrent?.() === false
+      || observation.evidence.state === 'incomplete' && observation.evidence.reason === 'native_session_changed');
+    return bindingChanged
+      ? { ...observation, bindingChanged, evidence: { state: 'incomplete', reason: 'native_session_changed' } }
+      : { ...observation, bindingChanged };
+  } catch (error) {
+    return { ...failedRecoveryLookup(error), bindingChanged: true };
+  }
 }
 
 /**
@@ -467,66 +551,54 @@ export class SessionLife {
     findEcho: NativeInputLookup, resend: boolean, options: NativeInputRetryOptions = {}): Promise<NativeInputRetryResult | void> {
     const account = this.account, epoch = this.epoch;
     const observed = this.entries.get(sessionId), recoveryEpoch = observed?.recoveryEpoch ?? 0;
-    const confirmation = resend && options.confirmation !== undefined ? observed?.resendConfirmations.get(messageId) : undefined;
-    if (resend && options.confirmation !== undefined) {
-      if (!confirmation || confirmation.token !== options.confirmation || confirmation.account !== account
-        || confirmation.epoch !== epoch || confirmation.recoveryEpoch !== recoveryEpoch) {
-        throw new Error('The resend confirmation expired; check this message again');
-      }
-      // Claim before any await: a second click cannot reuse the same consent.
-      observed!.resendConfirmations.delete(messageId);
-    }
-    if (!account || this.leaving || !await this.ports.ownedBy(sessionId, account)
-      || this.account !== account || this.epoch !== epoch || this.leaving) {
-      if (resend) throw new Error('This account cannot resend this input');
-      return;
+    const scope = { account, epoch, recoveryEpoch, observed };
+    const confirmation = claimResendConfirmation(scope, messageId, resend, options);
+    if (!account || this.leaving || !await this.ports.ownedBy(sessionId, account) || !this.recoveryAccountMatches(scope)) {
+      return refuseRecovery(resend, 'This account cannot resend this input');
     }
     const entry = this.entry(sessionId);
-    const allowed = () => (!observed || observed === entry) && this.account === account && this.epoch === epoch && !this.leaving
-      && this.entries.get(sessionId) === entry && entry.recoveryEpoch === recoveryEpoch && entry.life.kind !== 'archived' && entry.life.kind !== 'stopping'
-      && !((entry.life.kind === 'dormant' || entry.life.kind === 'failed') && entry.life.hold?.reason === 'sign-out');
-    if (!allowed()) {
-      if (resend) throw new Error('This session cannot resend an input now');
-      return;
-    }
+    const allowed = () => this.recoveryEntryMatches(sessionId, entry, scope);
+    if (!allowed()) return refuseRecovery(resend, 'This session cannot resend an input now');
+
     const store = this.ports.store(sessionId);
     const row = store.unaccepted(sessionId).find(item => item.message.id === messageId);
-    if (!row || !(row.state === 'unknown' || (resend && row.state === 'failed' && settledByHand(row)))) return;
-    if (confirmation && (confirmation.seq !== row.seq || row.state !== 'unknown')) throw new Error('The message changed after resend confirmation');
-    let evidence: NativeInputEvidence;
-    let lookupFailed = false, lookupError: unknown;
+    if (!canRecoverRow(row, resend, confirmation)) return;
+    let observation: RecoveryObservation;
     try {
-      evidence = row.state === 'unknown' ? await findEcho(row.message) : { state: 'absent', reason: 'native_input_absent' };
+      const evidence: NativeInputEvidence = row.state === 'unknown' ? await findEcho(row.message) : { state: 'absent', reason: 'native_input_absent' };
+      observation = { evidence, lookupFailed: false };
     } catch (error) {
-      lookupFailed = true; lookupError = error;
-      evidence = { state: 'incomplete', reason: 'native_lookup_failed', detail: String(error) };
+      observation = failedRecoveryLookup(error);
     }
     if (!await this.ports.ownedBy(sessionId, account) || !allowed()) {
-      if (resend) throw new Error('The session changed while checking delivery');
-      return;
+      return refuseRecovery(resend, 'The session changed while checking delivery');
     }
     // Another click or a receipt may have consumed this exact row while history was read.
     if (!store.unaccepted(sessionId).some(current => current.seq === row.seq && current.state === row.state)) return;
-    // Ownership may await while the native session is rebound. No await may separate this check from the receipt commit.
-    let bindingChanged = false;
-    try {
-      bindingChanged = row.state === 'unknown' && (findEcho.isCurrent?.() === false || confirmation?.isCurrent?.() === false
-        || evidence.state === 'incomplete' && evidence.reason === 'native_session_changed');
-      if (bindingChanged) evidence = { state: 'incomplete', reason: 'native_session_changed' };
-    } catch (error) {
-      bindingChanged = true;
-      lookupFailed = true; lookupError = error;
-      evidence = { state: 'incomplete', reason: 'native_lookup_failed', detail: String(error) };
-    }
+    return this.completeRecovery({ sessionId, messageId, entry, store, row }, {
+      account, epoch, recoveryEpoch, resend, options, confirmation,
+    }, findEcho, observation);
+  }
+
+  private recoveryAccountMatches(scope: RecoveryScope): boolean {
+    return this.account === scope.account && this.epoch === scope.epoch && !this.leaving;
+  }
+
+  private recoveryEntryMatches(sessionId: string, entry: Entry, scope: RecoveryScope): boolean {
+    return (!scope.observed || scope.observed === entry) && this.recoveryAccountMatches(scope)
+      && this.entries.get(sessionId) === entry && entry.recoveryEpoch === scope.recoveryEpoch
+      && entry.life.kind !== 'archived' && entry.life.kind !== 'stopping'
+      && !((entry.life.kind === 'dormant' || entry.life.kind === 'failed') && entry.life.hold?.reason === 'sign-out');
+  }
+
+  private completeRecovery(
+    recovery: RecoveryRow, attempt: RecoveryAttempt, findEcho: NativeInputLookup, observation: RecoveryObservation,
+  ): NativeInputRetryResult | void {
+    const { sessionId, messageId, entry, store, row } = recovery;
+    const { account, epoch, recoveryEpoch, resend, options, confirmation } = attempt;
+    const { evidence, bindingChanged, lookupFailed, lookupError } = checkRecoveryBinding(row, findEcho, confirmation, observation);
     if (evidence.state !== 'received' && (!resend || evidence.state === 'incomplete' && (!confirmation || bindingChanged))) {
-      const cause = { name: 'NativeInputUnresolved', code: evidence.reason,
-        message: evidence.state === 'incomplete' ? evidence.detail ?? evidence.reason : evidence.reason };
-      if (row.failure?.code !== cause.code) {
-        const receipt: Receipt = { state: 'unknown', cause };
-        store.commit(sessionId, [{ e: 'write-receipt', seq: row.seq, receipt }]);
-        this.logReceipt(sessionId, row.seq, receipt);
-        this.publish(sessionId, entry);
-      }
+      this.recordUnresolvedInput(recovery, evidence);
       if (resend) {
         // Automatic reconciliation never reaches this branch or obtains a confirmation.
         if (options.allowConfirmation && evidence.state === 'incomplete' && !bindingChanged) {
@@ -546,6 +618,18 @@ export class SessionLife {
     if (evidence.state === 'received') { this.reconcileRead(sessionId, row.seq); return; }
     this.start(sessionId, 'retry');
     this.deliver(sessionId, row.seq);
+  }
+
+  private recordUnresolvedInput(recovery: RecoveryRow, evidence: Exclude<NativeInputEvidence, { state: 'received' }>): void {
+    const { sessionId, entry, store, row } = recovery;
+    const cause = { name: 'NativeInputUnresolved', code: evidence.reason,
+      message: evidence.state === 'incomplete' ? evidence.detail ?? evidence.reason : evidence.reason };
+    if (row.failure?.code !== cause.code) {
+      const receipt: Receipt = { state: 'unknown', cause };
+      store.commit(sessionId, [{ e: 'write-receipt', seq: row.seq, receipt }]);
+      this.logReceipt(sessionId, row.seq, receipt);
+      this.publish(sessionId, entry);
+    }
   }
 
   private reconcileNativeInputs(sessionId: string): void {
