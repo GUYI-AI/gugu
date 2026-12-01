@@ -537,20 +537,32 @@ export function resolveActiveInstallation(
 }
 
 /**
- * Derives the overall dependency status from the currently-used installation.
- * Returns 'missing' when no matching installation is found.
+ * The copy Gugu actually runs: the one the selection names when it is on this host, otherwise the one
+ * auto-resolution finds first (`isActive`) — the same rule `resolveAgentExecutable` applies at launch
+ * ("matches no installed copy — falling back to auto-resolution"). A `cli` selection has no fallback there
+ * (launch fails), so none here either.
+ *
+ * Everything that says which copy is in use — status, version, latest version, "update" — reads this, so the
+ * panel shows the copy Gugu starts (spec: 面板显示哪一份,咕咕就启动哪一份). The selection only says where installs
+ * and updates go. Before, the summary read the selection alone: a `method` selection with no copy of that method
+ * (a Gugu-managed npm-era Codex 0.153 left under `method: mise`) showed no version news and no Update while that
+ * very copy was the one running (gugu-dev#1908).
+ */
+export function resolveRunningInstallation(
+  installations: Installation[],
+  used: SelectedSource,
+): Installation | undefined {
+  const named = resolveActiveInstallation(installations, used);
+  if (named || used.kind === 'cli') return named;
+  return resolveActiveInstallation(installations, { kind: 'auto' });
+}
+
+/**
+ * Derives the overall dependency status from the copy that runs. Returns 'missing' when there is none.
+ * (#4271: a `method` selection never fulfilled must not show "not installed" on a machine with copies that run.)
  */
 export function deriveHostDependencyStatus(dep: HostDependency): DependencyStatus {
-  const chosen = resolveActiveInstallation(dep.installations, dep.used);
-  if (chosen) return chosen.status;
-  // 选中的那一份解析不出来时,**运行时会落回自动解析**(`resolveAgentExecutable`:"matches no
-  // installed copy — falling back to auto-resolution")。状态就得跟着落回去,否则面板挂着
-  // 「未安装」而咕咕照样把它跑起来 —— 正是 spec 里那条「面板显示哪一份,咕咕就启动哪一份」
-  // 的反面。
-  //
-  // 实遇(#4271,owner 机器):点了一下「＋ 让咕咕装一份」,`used` 被写成一个从没兑现的
-  // `{kind:'method', homebrew}`,于是装着两份能跑的 Claude Code 的机器上,列表显示「未安装」。
-  return resolveActiveInstallation(dep.installations, { kind: 'auto' })?.status ?? 'missing';
+  return resolveRunningInstallation(dep.installations, dep.used)?.status ?? 'missing';
 }
 
 /**

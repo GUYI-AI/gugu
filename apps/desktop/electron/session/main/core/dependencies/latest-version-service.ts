@@ -2,6 +2,7 @@ import { egress } from '@gugu/core/shared/egress'
 import type { ReleaseSource } from '@gugu/session-core/deps';
 import { ACP_REGISTRY_URL, DEFAULT_NPM_REGISTRY_ID, npmRegistryUrl } from '@gugu/session-core/deps';
 import type { Logger } from '@gugu/session-core/lib';
+import { log } from '@main/lib/logger';
 import { githubLatestReleaseUrl, parseVendorManifest, vendorManifestUrl, vendorPlatformLookupKey } from './mise-distribution';
 
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -97,7 +98,9 @@ export class LatestVersionService {
       this.cache.set(cacheKey, { version, expiresAt: Date.now() + CACHE_TTL_MS });
       return version;
     } catch (err) {
-      this.logger?.debug(`[latest-version] failed to fetch ${cacheKey}: ${(err as Error).message}`);
+      // Seen, not swallowed: a failed read leaves the panel with no "new version", and that has to be traceable
+      // (gugu-dev#1908: a user saw no update offer and there was nothing to tell why).
+      log.warn('[latest-version] could not read the latest version', { key: cacheKey, source: source.kind, registry: registryId ?? 'default', error: String((err as Error)?.message ?? err).slice(0, 300) });
       return null;
     }
   }

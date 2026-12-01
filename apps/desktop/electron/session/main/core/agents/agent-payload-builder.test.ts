@@ -81,4 +81,15 @@ describe('whether session start accepts the copy in use reaches the installation
       hostDep as unknown as Parameters<typeof toAgentInstallationStatus>[2]);
     expect(reading).toMatchObject({ version: '0.145.0', versionSupported: false });
   });
+  it('a selection with no copy of its own shows the copy that runs, with its update (gugu-dev#1908)', () => {
+    // The owner's machine: Gugu's own npm-era Codex 0.153 is the only copy and the one that runs, under a `method: mise`
+    // selection left with no mise copy. The summary used to read the selection alone: no version news, no Update.
+    const npmCopy = { id: 'npm', realpath: '/home/x/.gugu-beta/agents/lib/node_modules/@openai/codex/bin/codex.js', pathEntry: '/home/x/.gugu-beta/agents/bin/codex',
+      isActive: true, manageable: true, provenance: { kind: 'npm', confidence: 'confirmed', ours: true }, status: 'available', version: '0.153.0',
+      latestVersion: '0.172.0', updateAvailable: true };
+    const hostDep = { used: { kind: 'method', method: 'mise', registry: 'official' }, installations: [npmCopy] };
+    const reading = toAgentInstallationStatus('codex', { id: 'codex', status: 'available', version: '0.153.0' } as Parameters<typeof toAgentInstallationStatus>[1],
+      hostDep as unknown as Parameters<typeof toAgentInstallationStatus>[2]);
+    expect(reading).toMatchObject({ status: 'available', version: '0.153.0', latestVersion: '0.172.0', updateAvailable: true });
+  });
 });

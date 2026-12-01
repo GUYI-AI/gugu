@@ -23,6 +23,7 @@ export {
   readHostDependency,
   readingFromStatus,
   resolveActiveInstallation,
+  resolveRunningInstallation,
   resolveSelectedSource,
   sameSelection,
   sourceKey,
