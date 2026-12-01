@@ -18,11 +18,10 @@ import { localFileResponse } from './lib/file-response'
 import { bindPasswordBetaAgent } from './password-vault/beta-runtime-port'
 import { PASSWORD_AGENT_RPC } from './password-vault/server-delivery'
 import { createPasswordBetaPolicyReader } from './password-vault/beta-policy-reader'
-import { isNativeAccountSender, registerDesktopClosureIpc } from './account-closure/ipc'
+import { registerDesktopClosureIpc } from './account-closure/ipc'
 import { closureV2Auth } from './account-closure/v2-auth'
 import { registerDesktopClosureAgentResumeIpc, registerDesktopClosureV2Ipc } from './account-closure/v2-ipc'
 import type { createDesktopClosureV2Service } from './account-closure/v2-service'
-import { CUSTOM_MODEL_KEY_CHANNEL } from '@gugu/session-core/models/custom-model'
 import { createClosureAuthChange } from './account-closure/auth-change'
 import { ClosureFailure } from './account-closure/receipts'
 import type { createDesktopClosureService } from './account-closure/service'
@@ -101,6 +100,7 @@ import {
   switchLogFileForOwner,
   RENDERER_LOG_CHANNEL,
 } from './lib/logger'
+import { registerAccountSessionIpcHandlers } from './account-session-ipc'
 import { createRendererLogForwarder } from './local-renderer-diagnostics'
 import { collectFeedbackAttachments } from './lib/feedback-bundle'
 import type { FeedbackContext } from '../shared/feedback-attachments'
@@ -2703,11 +2703,6 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     })
   },
 })
-// A model key in plain text goes only to this computer's own window: device and browser connections never reach ipcMain.
-ipcMain.handle(CUSTOM_MODEL_KEY_CHANNEL, async (event, connectionId: unknown) => {
-  if (!isNativeAccountSender(event, mainWindow) || typeof connectionId !== 'string') throw new Error('A model key is shown only in this computer’s own window')
-  return (await loadCustomModels()).readCustomModelKey(connectionId)
-})
 let mainRendererDocument = 0
 const identityMigrationPause = new IdentityMigrationPause({
   owner: humanAuthUserId,
@@ -2718,42 +2713,16 @@ const identityMigrationPause = new IdentityMigrationPause({
   },
   resume: async owner => { if (sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(owner) },
 })
-ipcMain.handle('account-identity-migration:prepare', async (event, ownerId: unknown) => {
-  if (!isNativeAccountSender(event, mainWindow) || typeof ownerId !== 'string') {
-    throw new Error('Account identity migration owner changed')
-  }
-  await identityMigrationPause.prepare(ownerId, mainRendererDocument)
+registerAccountSessionIpcHandlers({
+  mainWindow: () => mainWindow,
+  mainRendererDocument: () => mainRendererDocument,
+  identityMigrationPause,
+  humanAuthUserId,
+  humanAuthSessionIpc,
+  desktopFiles,
+  deviceRuntimeHost: () => deviceRuntimeHost,
+  getLocalDeviceSelfSnapshot,
 })
-ipcMain.handle('account-identity-migration:finish', async (event, ownerId: unknown) => {
-  if (!isNativeAccountSender(event, mainWindow) || typeof ownerId !== 'string') return
-  await identityMigrationPause.finish(ownerId)
-})
-ipcMain.handle('human-auth-session:write', async (event, session: unknown) => {
-  if (!isNativeAccountSender(event, mainWindow)) throw new ClosureFailure('wrong_local_owner')
-  const document = mainRendererDocument
-  const written = await humanAuthSessionIpc.write(session as Parameters<typeof writeHumanAuthSession>[0])
-  await identityMigrationPause.reconnected(humanAuthUserId(), document)
-  return written
-})
-ipcMain.handle('human-auth-session:clear', async (event, reason: unknown) => {
-  if (!isNativeAccountSender(event, mainWindow)) throw new ClosureFailure('wrong_local_owner')
-  const leaving = humanAuthUserId()
-  const cleared = await humanAuthSessionIpc.clear(reason)
-  // Signed out: the chat files this account read here no longer open offline (the bytes stay a cache like any other).
-  if (reason === 'signed-out' && leaving) await desktopFiles.forgetAccount(leaving).catch((error: unknown) => createLogger('files/file-versions').warn({ error: String(error) }, 'File versions not forgotten at sign-out'))
-  return cleared
-})
-// #5906 —— 渲染层刚把一条设备命令放回了 pending(失败条的「重试」)。那是 UPDATE,库那侧的 `command_created`
-// 广播只挂在 INSERT 上 ⇒ 没有任何事件会叫醒宿主;由发起方在这里说一声。
-ipcMain.on('device-runtime:commands-changed', () => {
-  deviceRuntimeHost?.notifyCommandsChanged()
-})
-// 渲染层刚建 / 改 / 删了定时任务。agent_scheduled_tasks 上没有任何事件,宿主只在兜底周期(wake 订着时 5 分钟)重读 ⇒ 由发起方说一声。
-ipcMain.on('device-runtime:scheduled-tasks-changed', () => {
-  deviceRuntimeHost?.notifyScheduledTasksChanged()
-})
-// @@@local-device-self - The renderer should not ask the cloud whether its own machine
-ipcMain.handle('device:get-self-snapshot', () => getLocalDeviceSelfSnapshot())
 
 ipcMain.handle('dialog:select-file', async () => {
   const options: OpenDialogOptions = { properties: ['openFile'] }

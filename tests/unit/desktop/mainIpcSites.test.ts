@@ -8,6 +8,7 @@ const MAIN = fileURLToPath(new URL('../../../apps/desktop/electron/main.ts', imp
 // main.ts). Their registrations are listed at the call site, so a pure extraction leaves the pinned list unchanged.
 const EXTRACTED: Record<string, string> = {
   registerWindowChromeIpcHandlers: './window-chrome-ipc.ts',
+  registerAccountSessionIpcHandlers: './account-session-ipc.ts',
 }
 
 describe('main.ts IPC registration sites', () => {
