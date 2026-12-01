@@ -84,6 +84,14 @@ async function sourceRoot(options: CodexProjectOptions): Promise<string> {
   catch (error) { if (code(error) === 'ENOENT') return root; throw error; }
 }
 
+function assertSourceRow(row: SourceRow): void {
+  if (!row || typeof row.path !== 'string' || !isAbsolute(row.path) || row.path.includes('\0')
+    || typeof row.projectId !== 'string' || typeof row.name !== 'string'
+    || typeof row.revision !== 'string' || !Number.isInteger(row.position) || !Number.isInteger(row.rootPosition)) {
+    throw new Error('Invalid Codex project source');
+  }
+}
+
 async function readRows(root: string, signal?: AbortSignal): Promise<{ count: number; rows: SourceRow[] } | null> {
   signal?.throwIfAborted();
   const file = join(root, 'state_5.sqlite');
@@ -110,11 +118,7 @@ async function readRows(root: string, signal?: AbortSignal): Promise<{ count: nu
   }
   const rows: SourceRow[] = [];
   for (const row of parsed.rows as SourceRow[]) {
-    if (!row || typeof row.path !== 'string' || !isAbsolute(row.path) || row.path.includes('\0')
-      || typeof row.projectId !== 'string' || typeof row.name !== 'string'
-      || typeof row.revision !== 'string' || !Number.isInteger(row.position) || !Number.isInteger(row.rootPosition)) {
-      throw new Error('Invalid Codex project source');
-    }
+    assertSourceRow(row);
     rows.push(row);
   }
   return { count: parsed.count, rows };
