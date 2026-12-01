@@ -502,11 +502,7 @@ export function takeAppOffScreen(tabKind: string): void {
  * `at`:拖到窗口外松手的那一点(屏幕坐标),新窗开在那里。
  */
 export function openInWindow(content: WindowableContent, at?: { screenX: number; screenY: number }): void {
-  const existing = auxWindows.windowOf(content);
-  if (existing) {
-    existing.handle?.focus();
-    return;
-  }
+  if (raiseWindowOf(content)) return;
   const blockId = blockOf(content);
   // 它在收起来的组里(左边那行右键「在新窗口打开」):从那组拿出来 —— 一条会话只在一处。
   if (!blockId) screenLayout.release(content);
