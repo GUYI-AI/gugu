@@ -10,11 +10,11 @@ import type {
   SessionMaterialization,
   SessionMaterializationContext,
   SessionModelCapability,
-  SessionPromptBlocks,
   SessionpageSessionSurface,
 } from '@gugu/session-core/agents/plugins';
 import { assertSessionMcpStdioEnv, sessionMcpAuthorization, sessionMcpStdioEnv } from '../../helpers/session-mcp';
 import { definedEnv } from '../../helpers/session-bundle-env';
+import { renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 import {
   GUGU_PI_AUTONOMY_ENV,
   GUGU_PI_MCP_SERVERS_ENV,
@@ -308,10 +308,6 @@ export const piSessionBundleDescriptor = {
   //   2. 一份**真实的 v3 会话**(装上 pi 跑一轮产出,或上游补 v3 fixture)。
   //   出处 earendil-works/pi@d981de1229ef899957bbe968bc8dcda02a21f477。
 } satisfies SessionBundleDescriptor;
-
-function renderPromptBlocks(blocks: SessionPromptBlocks): string {
-  return (blocks.platform ?? '') + (blocks.identity ?? '');
-}
 
 function childEnv(
   bundle: SessionCapabilityBundle,

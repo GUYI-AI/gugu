@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { mcpToggleDirective } from '@gugu/session-core/mcp';
 import { assertSessionMcpStdioEnv, sessionMcpAuthorization } from '../../helpers/session-mcp';
+import { deliveredPromptBlocks, renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 import { codexNotifyConfigValue, isLegacyCodexTrustFile, stripLegacyCodexNotify } from './hooks';
 import { CODEX_PLATFORM_PROVIDER_ID, codexPlatformProviderConfigArgs } from './platform-provider-args';
 import { codexPlatformModelFacts, GUGU_PLATFORM_MODELS_ENV } from './platform-models';
@@ -106,7 +107,6 @@ import {
   type SessionMaterialization,
   type SessionMaterializationContext,
   type SessionMcpServer,
-  type SessionPromptBlocks,
 } from '@gugu/session-core/agents/plugins';
 const CODEX_GUGU_PACKAGE_ID = 'gugu-product-codex';
 const CODEX_GUGU_PLUGIN_ID = 'gugu-product';
@@ -570,14 +570,6 @@ function mcpSuffix(name: string): string {
  */
 function mcpConfigKey(name: string): string {
   return name.replace(/[^A-Za-z0-9_]/g, '_');
-}
-
-function renderPromptBlocks(blocks: SessionPromptBlocks): string {
-  return (blocks.platform ?? '') + (blocks.identity ?? '');
-}
-
-function deliveredPromptBlocks(blocks: SessionPromptBlocks): (keyof SessionPromptBlocks)[] {
-  return (['platform', 'identity'] as const).filter((key) => Boolean(blocks[key]));
 }
 
 function tomlString(value: string): string {
