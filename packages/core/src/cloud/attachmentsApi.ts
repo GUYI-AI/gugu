@@ -481,16 +481,7 @@ async function sendAttachmentPlan(endpoint: AttachmentsEndpoint, form: Attachmen
     if (!form.staging_key) throw new AttachmentsError('upload', 502, 'invalid', 'a multipart upload plan without its staging key')
     return uploadAttachmentParts(endpoint, form.staging_key, form.parts, file, partAttempts, onProgress, signal)
   }
-  const method = form.method ?? 'POST'
-  if (method !== 'POST' && method !== 'PUT') throw new AttachmentsError('upload', 502, 'invalid', 'unsupported upload method')
-  const blob = file.bytes instanceof Blob ? file.bytes : new Blob([file.bytes as BlobPart], { type: file.contentType })
-  let body: Blob | FormData = blob
-  if (method === 'POST') {
-    body = new FormData()
-    for (const [key, value] of Object.entries(form.fields)) body.append(key, value)
-    body.append('file', blob, file.name)
-  }
-  const init = { method, body, headers: method === 'PUT' ? { 'content-type': file.contentType, ...form.headers } : form.headers, signal }
+  const init = objectUploadRequest(form, file, signal)
   const attempts = { used: 0 }
   const posted = await retryUploadRequest(() => sendAttachmentRequest(endpoint, form.url, init, size, onProgress), attempts, signal)
   // The final object is never overwritten. Its store refusing (OSS 409, Supabase 409 or 400 "Duplicate") goes on to
@@ -500,6 +491,21 @@ async function sendAttachmentPlan(endpoint: AttachmentsEndpoint, form: Attachmen
   if (posted.status !== 200 && posted.status !== 204 && !exists) {
     throw new AttachmentsError('upload', posted.status, 'failed', `storing ${file.name} failed: HTTP ${posted.status}${posted.said ? ` (${posted.said})` : ''}`)
   }
+}
+
+function objectUploadRequest(
+  form: AttachmentUploadPlan, file: { bytes: Uint8Array | Blob; name: string; contentType: string }, signal: AbortSignal,
+): Parameters<AttachmentUploadTransport>[1] {
+  const method = form.method ?? 'POST'
+  if (method !== 'POST' && method !== 'PUT') throw new AttachmentsError('upload', 502, 'invalid', 'unsupported upload method')
+  const blob = file.bytes instanceof Blob ? file.bytes : new Blob([file.bytes as BlobPart], { type: file.contentType })
+  let body: Blob | FormData = blob
+  if (method === 'POST') {
+    body = new FormData()
+    for (const [key, value] of Object.entries(form.fields)) body.append(key, value)
+    body.append('file', blob, file.name)
+  }
+  return { method, body, headers: method === 'PUT' ? { 'content-type': file.contentType, ...form.headers } : form.headers, signal }
 }
 
 /** The SHA-256 (hex) an upload claims for its file, read in chunks (natively where the host has node:crypto). */
