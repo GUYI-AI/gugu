@@ -12,7 +12,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { AcpChatStore } from './acp-chat-store';
 import { selectedMessageText, sessionMessageQuoteSource } from './session-message-quote';
-import { restoreSessionQuote, setSessionQuote } from './session-quote-draft';
+import { restoreSessionQuote, setSessionQuote, turnFileAttachment } from './session-quote-draft';
 import { sessionForwardPieces } from './session-message-forward';
 import { openForward } from '@/components/chat/forwardToChats';
 import type { TranscriptTurn } from '@gugu/session-chat-ui';
@@ -89,7 +89,9 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const unavailable = !!clicked?.closest('[data-sent-message-body]')?.querySelector('[data-attachment-unavailable]');
       const file = carried?.content_type === 'attachment' ? parseAttachmentContent(carried.content, carried.session_file
         ? { ...carried, session_file: { ...carried.session_file, session_id: current.sessionId } } : carried) : null;
-      if (!text.trim() && !file) return;
+      // The whole message quotes with its files: one the agent sent, or the ones a person attached to the prompt.
+      const quotedFiles = selection !== undefined ? [] : file ? [file] : (message.files ?? []).map(turnFileAttachment);
+      if (!text.trim() && !quotedFiles.length) return;
       // Whole-message copy keeps a snapshot; selected text can still be extended with handles.
       const selectionRange = selection !== undefined && Capacitor.getPlatform() === 'android'
         ? target.root.ownerDocument.getSelection()?.getRangeAt(0).cloneRange() : undefined;
@@ -115,14 +117,14 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const quoteSender = target.sender?.() ?? '';
       const pieces = sessionForwardPieces({ itemId: target.itemId, message, text: message.text, sender: target.sender?.() ?? null, carried, turns });
       showRendererMessageMenu({
-        x: event.clientX, y: event.clientY, isRetracted: false, content: text, hasSelection: selection !== undefined,
+        x: event.clientX, y: event.clientY, isRetracted: false, content: text.trim() ? text : quotedFiles[0]?.fileName ?? '', hasSelection: selection !== undefined,
         ...(acts.phone ? { lift: { bubble: menuRoot, touchY: event.clientY, mine: message.role === 'user' } } : {}),
         onCopy: usable(() => copy(text)),
         // Quoted the way a chat quotes: a card above the composer, the source kept, the typed words untouched. The whole
         // message, or on a computer the selection, which is also commented on: 复制 · 引用 · 评论. A phone's selection is
         // copied only. A row with no durable source yet (still being written) cannot be quoted.
         ...(source && (selection === undefined || !acts.phone) ? { onQuoteToComposer: usable(() => {
-          setSessionQuote(current, { source, text, sender: quoteSender });
+          setSessionQuote(current, { source, text, sender: quoteSender, ...(quotedFiles.length ? { files: quotedFiles } : {}) });
           editor.current?.focus('end');
         }) } : {}),
         ...(selection !== undefined && at && !acts.phone ? { onCommentSelection: usable(() => openCommentLine({ kind: 'session', sessionId: current.sessionId }, at,

@@ -9,8 +9,10 @@ import { MessageQuotePreview } from '@/components/chat/ChatComposerContextBands'
 import { sessionPromptBody } from './session-message-quote';
 import { getSessionQuote, quotedSessionPrompt, restoreSessionQuote, sessionQuoteOf, setSessionQuote, subscribeSessionQuote, type SessionQuoteDraft } from './session-quote-draft';
 
+// A chat's card: a quoted file shows as its picture and its name, as a reply to a file does in a group.
 const previewOf = (quote: SessionQuoteDraft | null, onClear?: () => void) => quote
-  ? <MessageQuotePreview quote={{ senderName: quote.sender, content: quote.text }} onClear={onClear} /> : null;
+  ? <MessageQuotePreview quote={{ senderName: quote.sender, content: quote.text.trim() || (quote.files ?? []).map(file => file.fileName).join(', '),
+    ...(quote.files?.[0] ? { attachment: quote.files[0] } : {}) }} onClear={onClear} /> : null;
 
 /**
  * The task composer's words and its quote. A quote is the chat's card above the input, never text in it: a prompt that

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readMessageQuote } from '@gugu/core/shared/ui/messageQuote';
-import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt, restoreSessionQuote, setSessionQuote, subscribeSessionQuote } from './session-quote-draft';
+import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt, restoreSessionQuote, setSessionQuote, subscribeSessionQuote, turnFileAttachment } from './session-quote-draft';
 
 const first = { source: { kind: 'session' as const, sessionId: 'task', itemId: 'first' }, text: 'same words', sender: 'Agent' };
 describe('task quote admission', () => {
@@ -29,5 +29,14 @@ describe('task quote admission', () => {
     // Words typed while a quote waits keep it: a plain blockquote is the person's own text, not a quote to decode.
     expect(restoreSessionQuote(store, '> plain words\n\nquestion')).toBe('> plain words\n\nquestion');
     expect(getSessionQuote(store)).toEqual(first);
+  });
+  it('quotes a file as its link for the agent, and a returned prompt shows the file on its card again', () => {
+    const picture = turnFileAttachment({ itemId: 'item-1', version: 2, name: 'shot (1).png', mimeType: 'image/png', sizeBytes: 10 });
+    expect(picture).toMatchObject({ kind: 'image', fileName: 'shot (1).png', source: { kind: 'item', itemId: 'item-1', version: 2 } });
+    const prompt = quotedSessionPrompt('what is this?', { ...first, text: '', files: [picture] });
+    expect(readMessageQuote(prompt)).toMatchObject({ excerpt: '[shot (1).png](gugu-file://item-1?v=2)', body: 'what is this?' });
+    const store = {};
+    expect(restoreSessionQuote(store, prompt)).toBe('what is this?');
+    expect(getSessionQuote(store)).toMatchObject({ text: '', files: [{ kind: 'image', fileName: 'shot (1).png', source: { kind: 'item', itemId: 'item-1', version: 2 } }] });
   });
 });
