@@ -39,7 +39,7 @@ const label = () => page.getByTestId('composer-notification').element().querySel
 
 beforeEach(async () => {
   preferences = readDevicePreferences()
-  writeDevicePreferences({ composerListeningHint: true, composerMentionHint: true })
+  writeDevicePreferences({ composerListeningHint: true, composerMentionHint: true, composerListeningIntroSeen: false })
   account.row = { composerNotificationIntro: 'seen' }; account.writes = []; ownSettings.set(['user'], account.row)
   setLocalePreference('zh-CN'); await page.viewport(1100, 760)
   harness = createReactHarness(); harness.container.style.cssText = 'position:absolute;left:24px;top:340px;width:894px'
@@ -128,4 +128,13 @@ it('keeps the explanation closed in another composer once it was closed any way'
   await mount(); await type()
   await until('the other composer shows its line', () => page.getByTestId('composer-notification').elements().length === 1)
   expect(page.getByTestId('composer-notification-intro').elements()).toHaveLength(0)
+})
+it('carries an earlier device "Got it" onto the account once, without showing the explanation again', async () => {
+  account.row = {}; ownSettings.set(['user'], account.row)
+  writeDevicePreferences({ composerListeningIntroSeen: true })
+  await mount(); await type()
+  await until('the line shows', () => page.getByTestId('composer-notification').elements().length === 1)
+  await until('carried onto the account', () => account.row.composerNotificationIntro === 'seen')
+  expect(page.getByTestId('composer-notification-intro').elements()).toHaveLength(0)
+  expect(account.writes.length > 0 && account.writes.every(value => value === 'seen')).toBe(true)
 })

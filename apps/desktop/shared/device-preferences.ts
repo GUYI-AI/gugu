@@ -25,6 +25,8 @@ export type DevicePreferences = {
   confirmBeforeCancelAndSend: boolean
   composerListeningHint: boolean
   composerMentionHint: boolean
+  /** Legacy: read only to carry an earlier device's "Got it" onto the account (lib/composerNotificationIntro); never written. */
+  composerListeningIntroSeen: boolean
 }
 
 /** @@@1424 the factory theme is light; language follows the system; the tint is off; badge, notifications and reminder on. */
@@ -39,6 +41,7 @@ export const DEVICE_PREFERENCES_FACTORY: DevicePreferences = {
   confirmBeforeCancelAndSend: true,
   composerListeningHint: true,
   composerMentionHint: true,
+  composerListeningIntroSeen: false,
 }
 
 type StoredRule = {
@@ -106,6 +109,11 @@ export const STORED_PREFERENCES = {
     key: 'gugu.composer.mention-hint',
     read: (raw) => ({ composerMentionHint: raw !== 'false' }),
     write: (p) => String(p.composerMentionHint),
+  },
+  composerListeningIntroSeen: {
+    key: 'gugu.composer.listening-intro-seen',
+    read: (raw) => ({ composerListeningIntroSeen: raw === 'true' }),
+    write: (p) => String(p.composerListeningIntroSeen),
   },
   confirmBeforeCancelAndSend: {
     key: 'gugu.confirm-before-cancel-and-send',

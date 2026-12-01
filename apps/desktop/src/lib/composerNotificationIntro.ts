@@ -1,4 +1,6 @@
+import { useEffect } from 'react'
 import { ownSettings, updateOwnSettingsKey, useOwnUserSetting } from './ownSettings'
+import { useDevicePreferences } from './devicePreferences'
 import { rendererLogger } from './log'
 
 /**
@@ -25,8 +27,15 @@ export function markComposerNotificationIntroSeen(userId: string): void {
   })
 }
 
-/** true while unread or unreadable: the card waits for the account's answer (❌ showing it on a guess). */
+/**
+ * true while unread or unreadable: the card waits for the account's answer (❌ showing it on a guess).
+ * Carry-over: a device that said "Got it" before the account kept it (devicePreferences.composerListeningIntroSeen) writes
+ * `seen` onto the account once; from then on only the account is read.
+ */
 export function useComposerNotificationIntroSeen(userId: string | null | undefined): boolean {
   const reading = useOwnUserSetting(userId ?? null, parseComposerNotificationIntroSeen)
-  return reading.state === 'value' ? reading.value : true
+  const seenOnDevice = useDevicePreferences().composerListeningIntroSeen
+  const carry = !!userId && reading.state === 'value' && !reading.value && seenOnDevice
+  useEffect(() => { if (carry && userId) markComposerNotificationIntroSeen(userId) }, [carry, userId])
+  return reading.state === 'value' ? reading.value || seenOnDevice : true
 }
