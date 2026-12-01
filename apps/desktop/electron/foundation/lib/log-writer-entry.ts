@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { isMainThread, parentPort, Worker } from 'node:worker_threads'
 import { LogFileSink } from './log-file-sink'
-import type { LogPipeMessage } from './log-pipe-protocol'
+import type { LogPipeMessage } from './log-pipe-protocol.mts'
 
 if (isMainThread) {
   const input = createReadStream(process.argv[2], { encoding: 'utf8' })

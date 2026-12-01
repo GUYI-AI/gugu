@@ -1,7 +1,7 @@
 // @@@desktop-workers — the one list of worker entries. desktopWorkerPath (worker-manifest.ts) spawns them;
 // the build derives its entries from this list (scripts/build/product-build-entries.mts) and checks every
 // `file` landed in dist-electron. `entry` is relative to apps/desktop/electron/session/.
-import { LOG_WRITER_FILE } from '../../foundation/lib/log-pipe-protocol.ts';
+import { LOG_WRITER_FILE } from '../../foundation/lib/log-pipe-protocol.mts';
 
 export const desktopWorkers = {
   'file-log-writer': { entry: '../foundation/lib/log-writer-entry.ts', file: LOG_WRITER_FILE },

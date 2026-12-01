@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { execFile, spawn } from '@gugu/core/local/childProcess'
-import { LOG_WRITER_FILE, type LogPipeMessage, type LogRecord } from './log-pipe-protocol'
+import { LOG_WRITER_FILE, type LogPipeMessage, type LogRecord } from './log-pipe-protocol.mts'
 
 const openFd = promisify(open)
 const createFifo = promisify(execFile)
