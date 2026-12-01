@@ -46,7 +46,6 @@ import {
   createToolCallItem,
   makeToolId,
   permissionWaitKind,
-  withoutSessionContext,
   runningBackgroundCommands,
 } from '@gugu/session-core/acp';
 import type { Result } from '@gugu/session-shared';
@@ -80,6 +79,7 @@ import { prepareNativePrompt, type NativePromptPreparation } from './prompt-prep
 import { replyItems } from '@gugu/session-core/session-record/reply-process';
 import { machineOutcome, outcomeFromStopReason, outlivesTurn } from './cell-turn-outcome';
 import { findToolCall, isEmptyPayload, type FillSource, type ToolUpdateEvent } from './cell-tool-fill';
+import { withoutReplayedContext } from './cell-replay-context';
 
 export interface AcpChatHistory {
   committed: TranscriptTurn[];
@@ -2852,22 +2852,4 @@ function promptTrigger(prompt: { origin?: QueuedPrompt['origin']; text: string }
     return chat ? [chat] : [];
   }))];
   return { kind: 'delivery', ...(chatIds.length ? { chatIds } : {}) };
-}
-
-/**
- * Replayed history without the session context Gugu sent in front of a prompt (`@@@replay-is-history`): an agent
- * replays it as the person's words, as one message of its own (Antigravity ACP 1.2.1) or joined with theirs.
- */
-function withoutReplayedContext(turns: readonly TranscriptTurn[]): TranscriptTurn[] {
-  return turns.map((turn) => {
-    let changed = false;
-    const items = turn.items.flatMap((item) => {
-      if (item.kind !== 'message' || item.role !== 'user') return [item];
-      const text = withoutSessionContext(item.text);
-      if (text === item.text) return [item];
-      changed = true;
-      return text ? [{ ...item, text, content: [{ type: 'text' as const, text }] }] : [];
-    });
-    return changed ? { ...turn, items } : turn;
-  });
 }
