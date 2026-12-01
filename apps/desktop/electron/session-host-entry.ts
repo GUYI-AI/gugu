@@ -4,6 +4,7 @@
 // 要 import 宿主侧模块(身份供给);而会话页树 ❌ 不许 import 宿主模块(理由=
 // 模块级状态会被复制一份)。方向只有一个:宿主 import 引擎,与 main.ts 同。
 //
+// 进程形态:用 Electron 二进制当 node 起(ELECTRON_RUN_AS_NODE=1),所以 runAsNode fuse 承重。
 // 开机顺序(先把 require('electron') 钉到替身、宿主模块一律动态 import)在 session/headless/session-host-boot.ts;
 // 这里只交进去三步宿主侧的事,三步都要 **动态** import(理由同上:替身装好之前不许碰 electron)。
 import { startHeadlessSessionHost } from './sessionpage/host-api/host-boot'
