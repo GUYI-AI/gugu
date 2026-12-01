@@ -4,7 +4,7 @@ import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatMo
 // #2548 固定到左侧栏 (Pin to sidebar). 置顶 only orders a session first within the list it is in; 固定到左侧栏 gives
 // an agent that lives in a group or a project its own row at the top of the desktop left list, saying where it lives.
 
-export type SidebarPinMenuAction = 'pin' | 'unpin';
+type SidebarPinMenuAction = 'pin' | 'unpin';
 
 /**
  * Which 固定到左侧栏 item to offer for a session, including a child. The menu lives in the desktop task renderer,
@@ -33,7 +33,7 @@ export function sidebarAgentHome<H extends SidebarHomeCandidate>(entry: ChatAgen
 }
 
 /** The facts of a session this needs; both a mounted session's data and a listed directory row map onto it. */
-export type SidebarPinCandidate = {
+type SidebarPinCandidate = {
   sessionId: string;
   parentSessionId?: string | null;
   isPinnedToSidebar?: boolean;
@@ -42,7 +42,7 @@ export type SidebarPinCandidate = {
   createdAt?: string | null;
 };
 
-export type PinnedSidebarAgent<T extends SidebarPinCandidate, H extends SidebarAgentHome> = { session: T; home: H | null };
+type PinnedSidebarAgent<T extends SidebarPinCandidate, H extends SidebarAgentHome> = { session: T; home: H | null };
 
 /**
  * The agents pinned to the top of the left list, in display order (newest interaction first, like the Pinned section).

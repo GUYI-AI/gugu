@@ -1,6 +1,5 @@
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import { chatForCapabilities } from '@shared/extensions/bridge-protocol';
-import type { AppSurfaceIntent } from '@shared/extensions/unread-binding';
 import { appStateOf } from '@shared/extensions/app-state';
 import { sameWidgetIdentity, widgetContext } from '@shared/extensions/widget-context';
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
@@ -51,7 +50,8 @@ import {
   callRefusal,
   type CallRefusalCaller,
 } from '@shared/extensions/bridge-protocol';
-import type { ExtensionHostAction, ExtensionHostActionOrigin, ExtensionHostActionResult } from '@shared/extensions/host-actions';
+import type { ExtensionHostAction, ExtensionHostActionResult } from '@shared/extensions/host-actions';
+import { requireHost } from './extension-bridge-host';
 import { appContextMenuOf } from '@shared/extensions/app-context-menu';
 import { EXTENSION_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
 import type { AnnotationConversation } from '@shared/browser-annotation';
@@ -66,9 +66,8 @@ import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
 import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/app-files-core';
 import { coalescedReads } from '@shared/extensions/coalesced-reads';
 import { agentReport } from '@shared/extensions/agent-view';
-import { stopResourceWatches } from './app-resource-watches';
-import { stopVoiceWatches } from './app-voice-note-watches';
 import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/core/extensions/app-files';
+export { extensionPresentation, setExtensionBridgeHost, type ExtensionBridgeHost } from './extension-bridge-host';
 
 /**
  * The host side of the extension bridge.
@@ -530,9 +529,6 @@ const workingCopyPages = new Set<number>();
 export function stopPageWatches(pageId: number): void {
   for (const stop of cloudWatches.get(pageId)?.values() ?? []) stop();
   cloudWatches.delete(pageId);
-  stopResourceWatches(pageId);
-  // #1927 (47) Its hearing of the recorder goes with the page; a recording it started does not.
-  stopVoiceWatches(pageId);
   for (const stop of scheduleWatches.get(pageId)?.values() ?? []) stop();
   scheduleWatches.delete(pageId);
   const watching = pageWatches.get(pageId);
@@ -1202,68 +1198,6 @@ export function updateAppSurfaceData(webContentsId: number, surfaceId: string, d
   pushContext(webContentsId);
 }
 
-/**
- * Host callbacks the bridge needs but must not implement itself.
- *
- * Renaming a tab, badging it, opening a browser tab and delivering a message
- * are all things the **host** does; the bridge only decides whether the ask is
- * allowed. Keeping them injected is what stops this module from reaching into
- * the tab store and the conversation store, and is why it stays unit-testable
- * without Electron.
- */
-export interface ExtensionBridgeHost {
-  /**
-   * Hands one allowed action to whoever draws it. Throws if it cannot be
-   * delivered — a surface that asked for something and got silence would have
-   * no way to tell "done" from "went nowhere".
-   */
-  deliver(
-    origin: ExtensionHostActionOrigin & { embedderId: number | null },
-    action: ExtensionHostAction
-  ): Promise<ExtensionHostActionResult>;
-  /**
-   * Host-side facts main cannot compute on its own (language, theme) plus the
-   * window state it can (fullscreen), read together so one call answers「用户此刻
-   * 看到的是什么样子」.
-   */
-  presentation(): {
-    locale: string;
-    themeMode: 'light' | 'dark';
-    /** The person's color theme, when one is on (`ExtensionHostContext.themeColors`). */
-    themeColors?: Readonly<Record<string, string>>;
-    fullscreen: boolean;
-    /**
-     * Whether gugu's window is in the foreground.
-     *
-     * Sits with `fullscreen`, not with the renderer's report, for the reason
-     * `ExtensionSurfaceMetrics` already states: it is a window fact main reads
-     * directly, and a second reporter would mean one truth with two sources.
-     */
-    windowFocused: boolean;
-  };
-  /**
-   * The signed-in account's own 咕咕号, for a person's page (`operator.guguNumber`): `undefined` while it is still being
-   * looked up, `null` when the account has none or the lookup failed. A change is announced as a presentation change.
-   */
-  selfGuguNumber(): number | null | undefined;
-}
-
-let host: ExtensionBridgeHost | null = null;
-
-export function setExtensionBridgeHost(next: ExtensionBridgeHost | null): void {
-  host = next;
-}
-
-/** The same presentation facts every App context receives, also when no App page can be opened. */
-export function extensionPresentation(): ReturnType<ExtensionBridgeHost['presentation']> {
-  return requireHost().presentation();
-}
-
-function requireHost(): ExtensionBridgeHost {
-  if (!host) throw new Error('App bridge host is not installed');
-  return host;
-}
-
 /** Sends one action to the renderer that draws this surface: a tab of a task, or a slot in no task (`sessionId` null). */
 /** Native guest shortcuts use the same host-stamped own-tab action as navigation.go. */
 export async function forwardSurfaceNavigation(webContentsId: number, delta: -1 | 1): Promise<void> {
@@ -1578,85 +1512,20 @@ export function pushContext(webContentsId: number): void {
 
 /**
  * #1925 Each page of this App the person works is told what `gugu.bindings.surface` answers it now — after the window's
- * report of what it draws beside the App's main page, or over its panel (46), changed. A page elsewhere hears `unbound`.
- * 46: with `intent`, the person's click in the host's row is told once, with that answer, to the page drawn beside the
- * conversation — only while the row may be drawn (`surfaceIntentHolds`); otherwise the pages hear the answer alone.
+ * report of what it draws beside the App's main page changed. A page elsewhere hears `unbound`.
  */
-export async function pushBindingSurfaces(extensionId: string, intent?: AppSurfaceIntent): Promise<void> {
-  const { appBindingSurface, conversationSurfaceBinding, surfaceIntentHolds, withIntent } = await import('./app-unread-bindings');
+export async function pushBindingSurfaces(extensionId: string): Promise<void> {
+  const { appBindingSurface, conversationSurfaceBinding } = await import('./app-unread-bindings');
   // Uninstalled meanwhile: its pages are gone with it.
   if (!extensionsService().isInstalled(extensionId)) return;
   const name = conversationSurfaceBinding(extensionsService().get(extensionId).manifest);
   if (!name) return;
-  const told = intent && await surfaceIntentHolds(extensionId) ? intent : undefined;
   for (const [webContentsId, binding] of [...bindings]) {
     if (binding.extensionId !== extensionId || binding.operator.kind !== 'person') continue;
     const surface = await appBindingSurface(extensionId, binding, { name }).catch(() => ({ name, state: 'unbound' as const }));
     const contents = webContents.fromId(webContentsId);
     if (bindings.get(webContentsId) !== binding || !contents || contents.isDestroyed()) continue;
-    sendEvent(contents, { type: 'bindingSurface', surface: told ? withIntent(surface, told) : surface });
-  }
-}
-
-/**
- * #1927 (48) The page drawn beside the bound conversation is told `intent` once (`gugu.bindings.onSurface`), its panel
- * expanded and uncovered first — the host's run of a `page-intent` composer entry, or of its recording bar's open.
- * Only that page, only while it is drawn there for the person (`appBindingSurface` answers `bound`). False: no page heard it.
- */
-export async function deliverSurfaceIntent(extensionId: string, intent: AppSurfaceIntent): Promise<boolean> {
-  const { tellSurfaceIntent } = await import('./app-unread-bindings');
-  if (!extensionsService().isInstalled(extensionId)) return false;
-  const pages = [...bindings].filter(([, binding]) => binding.extensionId === extensionId).map(([webContentsId, binding]) => ({
-    tabName: binding.tabName, tabId: binding.tabId, person: binding.operator.kind === 'person',
-    uncover: () => deliver(binding, { kind: 'conversationPanel', collapsed: false, uncover: true }),
-    tell: (surface: import('@shared/extensions/unread-binding').AppBindingSurface) => {
-      const contents = webContents.fromId(webContentsId);
-      if (bindings.get(webContentsId) !== binding || !contents || contents.isDestroyed()) return false;
-      sendEvent(contents, { type: 'bindingSurface', surface });
-      return true;
-    },
-  }));
-  return tellSurfaceIntent(extensionId, intent, pages);
-}
-
-/**
- * #1925 (46) Each page of this App the person works is told what `gugu.bindings.work` answers now — after the window read the
- * ledger again or changed the task drawn in the App's panel (`onWorkChanged`; a refusal is heard as `unavailable`). One telling
- * per App at a time: changes meanwhile are told once more after it, the newest; the same answer twice is told once.
- */
-const workTellings = new Map<string, Promise<void>>();
-const workAgain = new Set<string>();
-const workTold = new Map<string, string>();
-export function pushBindingWork(extensionId: string): Promise<void> {
-  const running = workTellings.get(extensionId);
-  if (running) {
-    workAgain.add(extensionId);
-    return running;
-  }
-  const telling = (async () => {
-    do {
-      workAgain.delete(extensionId);
-      await tellBindingWork(extensionId);
-    } while (workAgain.has(extensionId));
-  })().finally(() => workTellings.delete(extensionId));
-  workTellings.set(extensionId, telling);
-  return telling;
-}
-async function tellBindingWork(extensionId: string): Promise<void> {
-  const { appBindingWorkHeard, workBindingName } = await import('./app-work-binding');
-  // Uninstalled meanwhile: its pages are gone with it.
-  if (!extensionsService().isInstalled(extensionId)) return void workTold.delete(extensionId);
-  const name = workBindingName(extensionsService().get(extensionId).manifest);
-  const pages = [...bindings].filter(([, binding]) => binding.extensionId === extensionId && binding.operator.kind === 'person');
-  // No page the person works: nothing to tell, nothing asked.
-  if (!name || pages.length === 0) return void workTold.delete(extensionId);
-  const work = await appBindingWorkHeard(extensionId, name);
-  const said = JSON.stringify(work);
-  if (workTold.get(extensionId) === said) return;
-  workTold.set(extensionId, said);
-  for (const [webContentsId, binding] of pages) {
-    const contents = webContents.fromId(webContentsId);
-    if (bindings.get(webContentsId) === binding && contents && !contents.isDestroyed()) sendEvent(contents, { type: 'bindingWork', work });
+    sendEvent(contents, { type: 'bindingSurface', surface });
   }
 }
 
@@ -1859,16 +1728,6 @@ function failure(extensionId: string, method: string, error: unknown): Extension
   const failed = bridgeFailure(error);
   log.error('Extension bridge call failed', { extensionId, method, message: failed.message });
   return { ok: false, ...failed };
-}
-
-/**
- * #1925 An event only the person's grant reaches: to this App's pages the person works — no background page, no page an
- * agent works (`app_check`), as the binding's verbs answer no one else.
- */
-export function deliverToPersonPages(extensionId: string, event: ExtensionHostEvent): void {
-  for (const [webContentsId, binding] of bindings) {
-    if (binding.extensionId === extensionId && binding.operator.kind === 'person') hearOn(webContentsId)(event);
-  }
 }
 
 /** Send an event to every live page of one extension — its background and all its tabs. */
@@ -2276,73 +2135,6 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
         await deliver(page, { kind: 'conversationPanel', collapsed });
       });
     }
-    case 'assistantStatus':
-    case 'assistantOpen':
-    case 'assistantAdvanceSetup':
-    case 'assistantRename':
-    case 'assistantFigure':
-    case 'assistantConnect': {
-      // #1925 The person's own assistant, through their grant: an agent working the page is not that account.
-      const page = thePage(caller);
-      if (page.operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works reaches none of its assistant'), { code: 'denied' });
-      const assistant = await import('./app-assistant-binding');
-      if (method === 'assistantStatus') return await assistant.appAssistantStatus(caller.extensionId, args);
-      const act = (action: ExtensionHostAction) => deliver(page, action);
-      if (method === 'assistantOpen') return await assistant.appAssistantOpen(caller.extensionId, args, act);
-      if (method === 'assistantRename') return await assistant.appAssistantRename(caller.extensionId, args, act);
-      if (method === 'assistantFigure') return await assistant.appAssistantFigure(caller.extensionId, args, act);
-      if (method === 'assistantConnect') return await assistant.appAssistantConnect(caller.extensionId, args, act);
-      return await assistant.appAssistantAdvanceSetup(caller.extensionId, args, act);
-    }
-    case 'bindingsResources':
-    case 'bindingsResource':
-    case 'bindingsWatch':
-    case 'bindingsSave':
-    case 'bindingsRemove': {
-      // #1927 (42) The person's grant, as for the binding's files: a page an agent works (`app_check`) reaches none of it.
-      if (thePage(caller).operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works reaches none of its agent\'s resources'), { code: 'denied' });
-      const resources = await import('./app-bound-resources');
-      if (method === 'bindingsWatch') return await resources.appResourceWatch(caller.extensionId, caller.pageId, args, (watchId, event) => caller.hear({ type: 'bindingResources', watchId, event }));
-      const verb = { bindingsResources: resources.appResourceList, bindingsResource: resources.appResourceRead, bindingsSave: resources.appResourceSave, bindingsRemove: resources.appResourceRemove }[method];
-      return await verb(caller.extensionId, args);
-    }
-    case 'bindingsUpload':
-    case 'bindingsCreateFolder':
-    case 'bindingsRename':
-    case 'bindingsRemoveFolder':
-    case 'bindingsTranscribeVoiceNote':
-    case 'bindingsRemoveVoiceNote':
-    case 'bindingsExportVoiceNote': {
-      // 50 As the resources above: the person's own, never a page an agent works.
-      const page = thePage(caller);
-      if (page.operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works manages none of its agent\'s resources'), { code: 'denied' });
-      const manage = await import('./app-bound-resources-manage');
-      if (method === 'bindingsCreateFolder') return await manage.appResourceCreateFolder(caller.extensionId, args);
-      if (method === 'bindingsRename') return await manage.appResourceRename(caller.extensionId, args);
-      const verb = {
-        bindingsUpload: manage.appResourceUpload, bindingsRemoveFolder: manage.appResourceRemoveFolder,
-        bindingsTranscribeVoiceNote: manage.appVoiceNoteTranscribe, bindingsRemoveVoiceNote: manage.appVoiceNoteRemove, bindingsExportVoiceNote: manage.appVoiceNoteExport,
-      }[method];
-      return await verb(caller.extensionId, page.embedderId, args);
-    }
-    case 'voiceNoteStart':
-    case 'voiceNotePause':
-    case 'voiceNoteResume':
-    case 'voiceNoteStop':
-    case 'voiceNoteRetry':
-    case 'voiceNoteOpenMicSettings':
-    case 'voiceNoteStatus':
-    case 'voiceNoteWatch': {
-      // #1927 (47) The person's recorder, as the binding's resources are the person's: a page an agent works drives none of it.
-      if (thePage(caller).operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works does not record'), { code: 'denied' });
-      const voice = await import('./app-voice-notes');
-      if (method === 'voiceNoteWatch') return await voice.appVoiceNoteWatch(caller.extensionId, caller.pageId, args, (watchId, event) => caller.hear({ type: 'voiceNote', watchId, event }));
-      if (method === 'voiceNoteStart') return await voice.appVoiceNoteStart(caller.extensionId, args);
-      if (method === 'voiceNoteRetry') return await voice.appVoiceNoteRetry(caller.extensionId, args);
-      if (method === 'voiceNoteOpenMicSettings') return await voice.appVoiceNoteOpenMicSettings(caller.extensionId, args);
-      const verb = ({ voiceNotePause: 'pause', voiceNoteResume: 'resume', voiceNoteStop: 'stop', voiceNoteStatus: 'status' } as const)[method];
-      return await voice.appVoiceNote(verb, caller.extensionId, args);
-    }
     case 'bindingsSchedules':
     case 'bindingsSchedulesWatch':
     case 'bindingsScheduleControl': {
@@ -2354,18 +2146,6 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
       }
       const { appBoundSchedules, appBoundScheduleControl } = await import('./app-bound-schedules');
       return await (method === 'bindingsSchedules' ? appBoundSchedules : appBoundScheduleControl)(caller.extensionId, args);
-    }
-    case 'bindingsWork':
-    case 'bindingsOpenWork':
-    case 'bindingsCloseWork': {
-      // #1925 (46) As its files (#1927): the binding is the person's, so a page an agent works reads none of its work.
-      const page = thePage(caller);
-      if (page.operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works reads none of its work'), { code: 'denied' });
-      const work = await import('./app-work-binding');
-      if (method === 'bindingsWork') return await work.appBindingWork(caller.extensionId, args);
-      const act = (action: ExtensionHostAction) => deliver(page, action);
-      if (method === 'bindingsOpenWork') return await work.appOpenWork(caller.extensionId, page, args, act);
-      return await work.appCloseWork(caller.extensionId, args, act);
     }
     // 64 Answered where the page is drawn (the preload tells its host, extension-bridge-preload.ts): nothing to do here.
     case 'ready':

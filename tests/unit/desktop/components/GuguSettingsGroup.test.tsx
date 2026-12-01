@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
-// owner 10-16「只有一个设置:咕咕的设置是全局设置里的一组,咕咕页里的齿轮直接开到这一组」:
-// 资料(AssistantSection)与连接应用(ConnectorsSection)两页。
+// Settings has nothing of the retired assistant; its connected apps live in the connections page (ConnectorsSection).
 import { act, createElement, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clickElement, createNode, createReactHarness, renderWithAppProviders, typeInto } from '../../../support/testHarness'
+import { createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
 type Mine = { contact: { id: string; display_name: string; avatar: string | null } | null; agentId: string | null; loading: boolean; error: string | null }
 const authority = vi.hoisted(() => ({ mode: 'legacy' as 'legacy' | 'owner' }))
@@ -58,7 +57,6 @@ vi.mock('../../../../apps/desktop/src/lib/cloudComputer', async (importOriginal)
 }))
 
 const { SettingsPanel } = await import('../../../../apps/desktop/src/components/SettingsPanel')
-const { AssistantSection } = await import('../../../../apps/desktop/src/components/settings/AssistantSection')
 const { ConnectorsSection } = await import('../../../../apps/desktop/src/components/settings/ConnectorsSection')
 const { DevicesContext } = await import('../../../../apps/desktop/src/store/devicesContext')
 
@@ -94,95 +92,6 @@ async function render(node: ReactNode, cloud: typeof awake | typeof asleep, upda
 }
 const q = (testId: string) => harness.container.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
 
-describe('咕咕的设置页(资料,画在它 App 的面板上)', () => {
-  it('名字原位编辑:点笔后才出现输入,保存通讯录里它那一位', async () => {
-    mine.value = { contact: CONTACT, agentId: 'a1', loading: false, error: null }
-    const update = await render(createNode(AssistantSection, { available: ['connectors', 'devices', 'channels'], onOpenSection: vi.fn() }), awake)
-    expect(q('assistant-name-input')).toBeNull()
-    await clickElement(q('assistant-name-edit')!)
-    const input = q('assistant-name-input') as HTMLInputElement
-    expect(input.value).toBe('小咕')
-    await typeInto(input, '小团')
-    await clickElement(q('assistant-name-save')!)
-    expect(update).toHaveBeenCalledWith('a1', { name: '小团' })
-  })
-
-  it('「它用的东西」三行指向设置里别的页(同一份数据、同一个入口);这台宿主没有的页不画', async () => {
-    mine.value = { contact: CONTACT, agentId: 'a1', loading: false, error: null }
-    const open = vi.fn()
-    await render(createNode(AssistantSection, { available: ['connectors', 'devices'], onOpenSection: open }), awake)
-    expect(q('settings-assistant-open-channels')).toBeNull()
-    expect(q('settings-assistant-model')?.querySelector('.gg-settings-row-leading svg')).not.toBeNull()
-    await clickElement(q('settings-assistant-open-connectors')!)
-    await clickElement(q('settings-assistant-open-devices')!)
-    expect(open.mock.calls.map((c) => c[0])).toEqual(['connectors', 'devices'])
-  })
-
-  it('助理 App 的数据页(记忆 / 定时任务)入口只在桌面给;手机上助理是底部 tab,不给', async () => {
-    mine.value = { contact: CONTACT, agentId: 'a1', loading: false, error: null }
-    await render(createNode(AssistantSection, { available: [], onOpenSection: vi.fn() }), awake)
-    expect(q('settings-assistant-open-memory')).toBeNull()
-    harness.cleanup()
-    harness = createReactHarness()
-    const openPage = vi.fn()
-    await render(createNode(AssistantSection, { available: [], onOpenSection: vi.fn(), onOpenAssistantPage: openPage }), awake)
-    await clickElement(q('settings-assistant-open-tasks')!)
-    expect(openPage).toHaveBeenCalledWith('tasks')
-  })
-
-  it('形象与性格打开它的形象工坊;状态组是壳那份(同一个组件)', async () => {
-    mine.value = { contact: CONTACT, agentId: 'a1', loading: false, error: null }
-    await render(createNode(AssistantSection, { available: [], onOpenSection: vi.fn() }), awake)
-    expect(q('status-groups')?.textContent).toBe('小咕')
-    await clickElement(q('settings-assistant-look')!)
-    expect(q('agent-settings-modal')?.getAttribute('data-tab')).toBe('look')
-  })
-
-  it('它住在人自己的电脑上(非会员):画「住哪」那几组,没有云上的状态组;住云上画状态组', async () => {
-    mine.value = { contact: CONTACT, agentId: 'a1', loading: false, error: null, homeDeviceId: 'mac-1' } as never
-    await render(createNode(AssistantSection, { available: [], onOpenSection: vi.fn() }), awake, vi.fn(async () => {}), [
-      { device_id: 'mac-1', label: 'MacBook', is_online: true, is_current_device: true },
-    ])
-    expect(q('computer-home-groups')).not.toBeNull()
-    expect(q('status-groups')).toBeNull()
-    harness.cleanup()
-    harness = createReactHarness()
-    mine.value = { contact: CONTACT, agentId: 'a1', loading: false, error: null, homeDeviceId: 'cloud-1' } as never
-    await render(createNode(AssistantSection, { available: [], onOpenSection: vi.fn() }), awake)
-    expect(q('status-groups')).not.toBeNull()
-    expect(q('computer-home-groups')).toBeNull()
-  })
-
-  it('管家说没开放云电脑、但它住在这台电脑上:页面照样画(不整页空)', async () => {
-    mine.value = { contact: CONTACT, agentId: 'a1', loading: false, error: null, homeDeviceId: 'mac-1' } as never
-    await render(createNode(AssistantSection, { available: [], onOpenSection: vi.fn() }), cloudValue({ available: false }) as never, vi.fn(async () => {}), [
-      { device_id: 'mac-1', label: 'MacBook', is_online: true, is_current_device: true },
-    ])
-    expect(q('settings-assistant-who')).not.toBeNull()
-    expect(q('computer-home-groups')).not.toBeNull()
-  })
-
-  it('云上的状态读到过、再读失败:状态组照画,说没读到最新的、给重试(❌ 当成当前的)', async () => {
-    mine.value = { contact: CONTACT, agentId: 'a1', loading: false, error: null }
-    await render(createNode(AssistantSection, { available: [], onOpenSection: vi.fn() }), { ...awake, stale: true, error: new Error('steward unreachable') } as never)
-    expect(q('status-groups')?.textContent).toBe('小咕')
-    expect(harness.container.querySelector('[data-refresh-failed]')).not.toBeNull()
-  })
-
-  it('留着的「还没有」、再读失败:说读不到,❌ 照旧的画开通', async () => {
-    mine.value = { contact: null, agentId: null, loading: false, error: null, keptError: new Error('offline') } as never
-    await render(createNode(AssistantSection, { available: [], onOpenSection: vi.fn() }), awake)
-    expect(q('onboarding-slot')).toBeNull()
-    expect(q('settings-assistant')?.textContent).not.toBe('')
-  })
-
-  it('还没开通:这一页只说开通(流程在引导格里),不画名字 / 状态那些', async () => {
-    await render(createNode(AssistantSection, { available: [], onOpenSection: vi.fn() }), cloudValue({ available: true, snapshot: { state: 'none', deviceId: null, error: null, since: null } }) as never)
-    expect(q('onboarding-slot')).not.toBeNull()
-    expect(q('settings-assistant-who')).toBeNull()
-    expect(q('status-groups')).toBeNull()
-  })
-})
 
 describe('咕咕的连接应用(画在它 App 的面板上)', () => {
   it('应用列表委托给会话页，不再混入设备授权或三格页签', async () => {

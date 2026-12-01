@@ -125,7 +125,6 @@ import {
   EXTENSION_INSTALLED_CHANGED_METHOD,
   EXTENSION_LISTED_SESSION_METHOD,
   EXTENSION_MEMBER_FACES_METHOD,
-  EXTENSION_VOICE_NOTE_METHOD,
   type ExtensionInstallConsentResult,
 } from '@shared/extensions/host-actions'
 import { givesAgentTools } from '@shared/extensions/app-places'
@@ -191,7 +190,7 @@ import {
 import { startTunnelEndpoint, type TunnelEndpoint } from './server/tunnel-endpoint'
 import { findFrpc, frpcCandidates } from './server/frpc-runner'
 import { createTunnelMachines, type TunnelMachines } from './server/tunnel-machines'
-import { TUNNEL_MACHINES_CHANNELS, type TunnelWant } from '../src/lib/tunnelMachines'
+import { TUNNEL_MACHINES_CHANNELS, type TunnelWant } from '../shared/tunnel-machines'
 import { machineDisplayName } from '@gugu/core/device/machineDisplayName'
 import {
   createDeviceRuntimeHostLoop,
@@ -223,8 +222,7 @@ import type { SessionMessage } from '@shared/core/sessions/sessions'
 import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { attachAuxWindows, isOwnPage } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
-import { installAssistantHome } from './assistant-home'
-import { installProcessAssistantRules } from './assistant-rules-root'
+import { requiredIpcString, requiredSessionpageAgentId, requiredSessionpageFilePath, requiredSessionpageLeg } from './ipc-args'
 import { receivePhoneDeviceFile } from './phone-device-file'
 import {
   clearSessionpageSessionIntegrationOverridesForTest,
@@ -262,8 +260,6 @@ import {
   type GuguIdentity,
 } from '@gugu/core/local/agent/deliveryEnvelope'
 import { handleUnifiedSessionMessage, type UnifiedRecipientResult } from './unified-session-message'
-import { enqueueAssistantWorkMessage } from './sessionpage/assistant-work-ledger'
-import {withAssistantWorkReply} from '@gugu/core/shared/assistantWorkReply'
 import { landTaskCardFirstTurn } from './sessionpage/task-card-first-turn'
 import { withQuestionCard } from './sessionpage/question-card'
 import { createQuestionCardSync } from './sessionpage/question-card-sync'
@@ -391,14 +387,6 @@ import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/a
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../src/session/shared/core/agents/platform-model'
 import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
-import {
-  VOICE_NOTE_MEETINGS_CHANNEL,
-  VOICE_NOTE_MICROPHONE_CHANNEL,
-  VOICE_NOTE_RELEASE_CHANNEL,
-  VOICE_NOTE_TRANSCRIBE_CHANNEL,
-  type VoiceNoteTranscribeRequest,
-} from '../src/session/shared/core/voice-notes'
-import { release as releaseVoiceNoteTicket, transcribeVoiceNoteSegment, upcomingMeetings, voiceNoteMicrophone } from './voice-notes'
 import { createSessionTitleNamer } from './session-title-namer'
 import { SESSION_TITLE_MODELS_CHANNEL } from '../src/session/shared/core/sessions/session-title-namer'
 import { sessionEvents } from './session/main/core/sessions/session-events'
@@ -424,6 +412,7 @@ import {
   setSessionWebSearchBridge,
   setSessionExtensionBridge,
   setSessionLibraryMcpBridge,
+  setSessionLibrarySkillBridge,
   setSessionContextThresholdReader,
 } from './capability-bundle'
 import { mcpService } from './session/main/core/mcp/services/McpService'
@@ -442,11 +431,8 @@ import { platformCredentials } from './session/main/core/integrations/platform-c
 import { connectedCliSkills } from './session/main/core/integrations/cli/cli-integrations'
 import { integrationCredentialStore } from './session/main/core/integrations/integration-credential-store-instance'
 import { applySessionMaterialization } from './session-materialization'
-import { assistantHomeTaskContext } from './sessionpage/assistant-context'
-import { startupDiscovery } from './sessionpage/startup-discovery'
 import { createConnectionRuntime } from './sessionpage/connection-runtime'
 import { isPersonalAssistantAgent, isRetiredAssistant, personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
-import { assistantWorkForAgent } from './sessionpage/assistant-work'
 import { createStableMcpPersistence, persistedMcpGrantCount, sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import {
@@ -2297,10 +2283,6 @@ ipcMain.handle('feedback:collect', (event, context: FeedbackContext) => {
   if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Feedback attachments are only collected for the main window')
   return collectFeedbackAttachments(event.sender, context ?? {})
 })
-// #1931 The assistant's product rules: the trusted assistant App's, its last good copy, or the built-in copy.
-installProcessAssistantRules()
-// #7199 个人助理住在这台电脑上时,它的家在本机准备(工作目录、说明、禁用的工具、开通时主人留的那条记忆)。
-installAssistantHome()
 
 ipcMain.handle('updates:check', () => updateChecks.check())
 // @@@5837 界面随时可以来问「现在是什么状态」—— 横幅与「设置→关于」挂载时各问一次,所以
@@ -2455,16 +2437,6 @@ app.on('will-quit', () => { attachmentUploads.dispose(); void nativeFiles.drop()
 // @@@local-runtime-open - Opening a terminal window is strictly local, so it bypasses cloud device commands.
 // The renderer's harness selectors consume this exact main-process reachability decision.
 ipcMain.handle('agent-creation-tools:list', () => listAgentCreationTools())
-function requiredIpcString(value: unknown, field: string): string {
-  if (typeof value !== 'string' || !value.trim()) throw new Error(`${field} is required`)
-  return value.trim()
-}
-
-function requiredSessionpageLeg(value: unknown): 'acp' | 'tui' {
-  if (value === 'acp' || value === 'tui') return value
-  throw new Error('surface must be acp or tui')
-}
-
 // #6264 别的电脑经设备连接打开这台机器上的会话时,壳那几条(device-session-host.ts 的 REMOTE_SHELL_CHANNELS)
 // 问的是这里注册的同一个 handler。Electron 的 ipcMain 不交出已注册的 handler ⇒ 注册时另记一份。
 const remoteShellHandlers = new Map<string, Parameters<typeof ipcMain.handle>[1]>()
@@ -2505,27 +2477,6 @@ ipcMain.handle(SESSION_TITLE_MODELS_CHANNEL, async () => {
   return models
     .filter((model) => model.enabled && !model.hidden && model.protocols.includes('openai-chat-completions'))
     .map((model) => ({ id: model.id, displayName: model.displayName, requiresMembership: model.requiresMembership }))
-})
-
-// #7199 语音笔记:转写一段(以个人助理的名义签平台票,按积分计费)、结票、麦克风授权。只在本机问(录音在这台电脑上)。
-ipcMain.handle(VOICE_NOTE_TRANSCRIBE_CHANNEL, (_event, input: unknown) => {
-  const row = (input ?? {}) as Partial<VoiceNoteTranscribeRequest>
-  return transcribeVoiceNoteSegment(desktopAuthProvider(), {
-    agentUserId: requiredIpcString(row.agentUserId, 'agentUserId'),
-    audioBase64: requiredIpcString(row.audioBase64, 'audioBase64'),
-    prompt: requiredIpcString(row.prompt, 'prompt'),
-  })
-})
-ipcMain.handle(VOICE_NOTE_RELEASE_CHANNEL, (_event, agentUserId: unknown) =>
-  releaseVoiceNoteTicket(desktopAuthProvider(), requiredIpcString(agentUserId, 'agentUserId')))
-ipcMain.handle(VOICE_NOTE_MICROPHONE_CHANNEL, (_event, action: unknown) =>
-  voiceNoteMicrophone(action === 'open-settings' ? 'open-settings' : 'request'))
-ipcMain.handle(VOICE_NOTE_MEETINGS_CHANNEL, () => {
-  // 实测 / e2e:用一份 JSON(calendar.events.list 回的那个形状)冒充这台电脑的日历,不碰真日历、不弹授权框。只在开发包里认。
-  const fakeCalendar = process.env.GUGU_FAKE_CALENDAR_FILE?.trim()
-  if (fakeCalendar && !app.isPackaged)
-    return upcomingMeetings(async () => ({ ok: true, data: JSON.parse(readFileSync(fakeCalendar, 'utf8')) as unknown }))
-  return upcomingMeetings((args) => deviceActionsRuntime().readLocal('calendar.events.list', args))
 })
 
 // #7103 人点的重试:这条会话下一次签咕咕额度真去问一次(自动唤醒照旧被取票退避挡着)。
@@ -4181,20 +4132,6 @@ ipcMain.handle(SESSION_SHELL_CHANNELS.openFeedback, async (_event, context?: Fee
   return true
 })
 
-function requiredSessionpageAgentId(value: unknown): string {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new Error('Agent id 无效，无法解析任务会话')
-  }
-  return value.trim()
-}
-
-function requiredSessionpageFilePath(value: unknown): string {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new Error('文件路径无效，无法打开任务文件')
-  }
-  return value
-}
-
 async function ensureSessionpageSessionReady(
   sessionId: string,
   trigger: string,
@@ -4522,11 +4459,6 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
       listedSession: (sessionId, hint) => {
         if (!mainWindow || mainWindow.isDestroyed()) return Promise.reject(new Error('Renderer not ready'))
         return invokeRendererExtensions(EXTENSION_LISTED_SESSION_METHOD, { sessionId, ...hint }, mainWindow.webContents.id) as Promise<string | null>
-      },
-      // #1927 (47) `gugu.voiceNote`: the recorder lives in this window, whichever window drew the App's page.
-      voiceNote: (request) => {
-        if (!mainWindow || mainWindow.isDestroyed()) return Promise.reject(Object.assign(new Error('Renderer not ready'), { code: 'unavailable' }))
-        return invokeRendererExtensions(EXTENSION_VOICE_NOTE_METHOD, request, mainWindow.webContents.id) as Promise<import('../src/session/shared/extensions/voice-note-session').VoiceNoteWindowAnswer>
       },
       act: async (command) => {
         if (!mainWindow || mainWindow.isDestroyed()) throw new Error('Renderer not ready')
@@ -4948,8 +4880,6 @@ app.whenReady().then(async () => {
       signal: AbortSignal,
     ): Promise<unknown> => {
       signal.throwIfAborted()
-      record=await withAssistantWorkReply(record,await emdash.readCurrentAssistantWorkInput(context.sessionId),async number=>
-        (await crossMachine().messageDeps(()=>remoteCaller(auth,context),signal).locateAgents({userIds:[],numbers:[number]})).numberToUserId.get(number))
       const prepareFiles = async (files: SessionFileInput[], targets: Array<{sessionId: string; deviceId?: string; agentId?: string}>) => {
           await crossMachine().assertFileHandoffSupported(targets.flatMap(target => target.deviceId && !target.agentId ? [target.deviceId] : []))
           const sender = await senderBinding(context, auth.userId)
@@ -4975,28 +4905,6 @@ app.whenReady().then(async () => {
       }
       return handleUnifiedSessionMessage(record, {
         prepareFiles,
-        localDeviceId: () => crossMachine().thisDevice().then(row => row.deviceId),
-        enqueueWork: enqueueAssistantWorkMessage,
-        workTitle:async(intent,targets)=>{
-          const store=assistantWorkForAgent(intent.assistant_id)
-          if(!store)throw new Error('Assistant dispatch reference is unavailable')
-          // Dispatch never waits on reachability: only a local task's title is read here. A remote or
-          // unreadable one keeps the requested title; the work list projects it from the device digest.
-          const target=targets.length===1?targets[0]:undefined
-          if(!target||target.deviceId!==(await crossMachine().thisDevice()).deviceId)return intent.title
-          return store.dispatchTitle(intent.work_id,intent.operation_id,async()=>{
-            const snapshot=await emdash.runSessionAction(context,{action:'get',session_id:target.sessionId},signal)
-            const title=(snapshot as {title?:unknown})?.title
-            if(typeof title!=='string')throw new Error('Addressed task has no readable title')
-            return title
-          }).catch((error:unknown)=>{
-            if(signal.aborted)throw error
-            createLogger('assistant/work').warn({workId:intent.work_id,error:String(error)},'assistant work title unavailable; dispatching with the requested title')
-            return intent.title
-          })
-        },
-        // gugu-dev#1708 The personal assistant is retired: a task it started has no one to report its work to.
-        enqueueReport: async () => { throw new Error('assistant_retired') },
         graphMessage: async (sessionIds, text, said) => await emdash.runSessionAction(
           context,
           { action: 'message', session_ids: sessionIds, text, ...said } as SessionAction,
@@ -6014,13 +5922,11 @@ app.whenReady().then(async () => {
           },
         })
         injectMark('session-bundle-built')
-        const loaded = loadSessionAcpCapabilities(info.providerId, bundle, {
+        const capabilities = loadSessionAcpCapabilities(info.providerId, bundle, {
           cwd: info.cwd,
           lifecycle: info.lifecycle,
           providerSessionId: openedProviderSession(info),
         })
-        const capabilities = info.providerId === 'claude'
-          ? await assistantHomeTaskContext(loaded, info.cwd, resolveGuguHome(process.env)) : loaded
         injectMark('capabilities-loaded')
         await applySessionMaterialization({
           cwd: info.cwd,
@@ -6397,9 +6303,7 @@ app.whenReady().then(async () => {
         },
       }
     }
-    const emdashBoot = emdash.bootEmdashModule(ipcMain, {
-      scheduleDiscovery: (work) => startupDiscovery.schedule(work),
-    })
+    const emdashBoot = emdash.bootEmdashModule(ipcMain)
     sessionHostBoot = emdashBoot
     void emdashBoot.then(() => { desktopClosureBootReady = true; desktopClosureReady.resolve(); deviceRuntimeHost?.notifyAuthChanged(); resumeAccountClosureV2() }, error => desktopClosureReady.reject(error))
     platformCredentialsBoot = emdashBoot.catch(() => undefined)
@@ -6625,6 +6529,8 @@ app.whenReady().then(async () => {
         })
         // 资源库 → MCP:这条任务带上的那几台,经能力包送进去。包建好以后连同留在外面的(让给这一家自己的、
         // 这条腿收不到的、和咕咕自己的撞了的、资源库里已删的)记成这一次的事实,任务的 `/mcp` 面板读它。
+        // #1800 资源库 → 技能:与 App 的技能同一条路(extensionSkills),各家原样挂。
+        setSessionLibrarySkillBridge((sessionId) => emdash.emdashLibrarySkillsForSession(sessionId))
         setSessionLibraryMcpBridge(async (sessionId, selectionFrom) => {
           const picked = await emdash.emdashLibraryMcpForSession(selectionFrom ?? sessionId)
           const servers = picked.servers.map((server) => ({

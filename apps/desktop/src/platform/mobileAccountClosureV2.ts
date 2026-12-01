@@ -1,7 +1,7 @@
 import type {
   AccountClosureV2Confirmation, AccountClosureV2Handle, AccountClosureV2Native,
   AccountClosureV2Policy, AccountClosureV2Snapshot,
-} from './accountClosureV2'
+} from '../../shared/account-closure-v2'
 
 /** Native transport boundary shared by the two phone shells, with no legacy adapter. */
 export interface MobileAccountClosureV2Bridge {

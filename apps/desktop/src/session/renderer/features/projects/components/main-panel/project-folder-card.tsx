@@ -22,6 +22,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@renderer/lib/ui/dropdown-menu';
+import { Popover, PopoverContent, PopoverTrigger } from '@renderer/lib/ui/popover';
+import { useRowFit } from '@/hooks/useRowFit';
 import { cn } from '@renderer/utils/utils';
 import type { ProjectFoldersState, ShownFolder } from './project-folders';
 import { ProjectFolderMenu } from './project-folder-menu';
@@ -129,7 +131,7 @@ const FAN_MAX_ANGLE = (48 * Math.PI) / 180;
 const FAN_ROW_RISE = 30;
 
 /** 栏宽 → 0..1 的缓出量:420 起长,1200 到顶。 */
-export function fanEase(column: number): number {
+function fanEase(column: number): number {
   const t = Math.min(1, Math.max(0, (column - 420) / (1200 - 420)));
   return 1 - Math.pow(1 - t, 1.6);
 }
@@ -144,7 +146,7 @@ function jitter(key: string, salt: string, amplitude: number): number {
   return (((h >>> 0) % 1000) / 1000 - 0.5) * 2 * amplitude;
 }
 
-export type FanSlot = { x: number; y: number; rot: number; z: number; row: number };
+type FanSlot = { x: number; y: number; rot: number; z: number; row: number };
 
 /**
  * 第 slot 张(展示顺序:0 = 前一行最右,即选中的那张)在扇面里的位置,相对纸的收起位置(中心不动时)。
@@ -290,8 +292,9 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
   const sessions = [...new Map((sidebarStore.placement.entries.get(projectId) ?? [])
     .filter((entry) => members.has(entry.projectId))
     .map((entry) => [entry.sessionId, entry] as const)).values()];
-  // 卡面列这个项目涉及的机器(同名去重),纸上标各自那一台;那台此刻答不上(只列着上次读到的)就标离线。
-  const machinesShown = [...new Map(machines.map((deviceId) => [deviceId ?? 'local', machineOf(deviceId)] as const)).values()];
+  // 卡面列这个项目涉及的机器(同名去重,在线的在前),纸上标各自那一台;那台此刻答不上(只列着上次读到的)就标离线。
+  const machinesShown = [...new Map(machines.map((deviceId) => [deviceId ?? 'local', machineOf(deviceId)] as const)).values()]
+    .sort((a, b) => Number(b.online) - Number(a.online));
   const paperMachine = (folder: ShownFolder): FolderCardMachine => {
     const m = machineOf(folder.deviceId);
     return folder.offline ? { ...m, online: false } : m;
@@ -307,7 +310,7 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
     })
     .filter((agent): agent is { sessionId: string; url: string; title: string; createdAt: string | undefined } => agent.url !== null);
   const shownNames = useShownAgentName(agents.map(agent => ({ name: agent.title, createdAt: agent.createdAt })));
-  const shownAgents = agents.slice(0, 6).map((agent, index) => ({ ...agent, title: shownNames[index] }));
+  const shownAgents = agents.slice(0, 3).map((agent, index) => ({ ...agent, title: shownNames[index] }));
 
   const folders = state.folders ?? [];
   // 「刚挂上」只在挂上后的两分钟里算数:过后它就是一个普通的文件夹,❌ 一直挂着那个标。
@@ -353,7 +356,7 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
       if (header) {
         const target = event.target;
         if (!(target instanceof Element) || !cardRef.current?.contains(target)
-          || target.closest('input, textarea, [contenteditable="true"], [role="menu"]')) return;
+          || target.closest('input, textarea, [contenteditable="true"], [role="menu"], [data-popup-open]')) return;
         // The desktop command dispatcher captures at document: the focused card owns the first Escape.
         event.preventDefault();
         event.stopPropagation();
@@ -629,17 +632,13 @@ export const ProjectFolderCard = observer(function ProjectFolderCard({
                 </div>
               ) : null}
               <div className="gg-folder-card__foot">
-                <div className="gg-folder-card__machines">
-                  {machinesShown.map((m) => (
-                    <MachineChip key={m.id === undefined ? m.label : m.id ?? 'local'} machine={m} title={header ? translate(m.online ? 'projects.folders.groupMachineOnline' : 'projects.folders.groupMachineOffline', { machine: m.label }) : undefined} />
-                  ))}
-                </div>
+                <MachineRow machines={machinesShown} group={!!header} />
                 <div className="gg-folder-card__agents" title={translate('projects.folders.agentTotal', { count: agents.length })}>
                   {shownAgents.map((agent) => (
                     <img key={agent.sessionId} src={agent.url} alt="" title={agent.title} />
                   ))}
                   {agents.length > shownAgents.length ? (
-                    <span className="gg-folder-card__more" title={shownNames.slice(shownAgents.length).join('\n')} aria-label={translate('projects.folders.agentMore', { count: agents.length - shownAgents.length })}>{translate('projects.folders.agentCount', { count: agents.length })}</span>
+                    <span className="gg-folder-card__more" title={shownNames.slice(shownAgents.length).join('\n')} aria-label={translate('projects.folders.agentMore', { count: agents.length - shownAgents.length })}>{agents.length}</span>
                   ) : null}
                 </div>
                 <AttachButton machines={attachMachines} onAttach={onAttach} onAddMachine={onAddMachine} label={translate('projects.folders.attach')} heading={translate('projects.folders.attachOn')} addLabel={translate('projects.folders.addMachine')} />
@@ -736,9 +735,58 @@ function AttachButton({
   );
 }
 
-function MachineChip({ machine, title }: { machine: FolderCardMachine; title?: string }) {
+const machineKey = (machine: FolderCardMachine) => (machine.id === undefined ? machine.label : machine.id ?? 'local');
+const MACHINE_GAP_PX = 4;
+
+/**
+ * 卡面那一行机器:一行不换行,放得下几个放几个,其余收进最后一个「+N」(离线的排在后面,最先收进去)。
+ * 点「+N」列出全部机器和各自在不在线。浮层开在 portal 里,点击照样冒泡回卡片 —— 拦住,❌ 顺手把卡片摊开。
+ */
+function MachineRow({ machines, group }: { machines: readonly FolderCardMachine[]; group: boolean }) {
+  const { translate } = useSessionMessages();
+  const box = useRef<HTMLDivElement | null>(null);
+  const visible = useRowFit(box, { items: ':scope > .gg-folder-chip:not(.gg-folder-card__machines-more)', more: ':scope > .gg-folder-card__machines-more', gap: MACHINE_GAP_PX },
+    machines.map((m) => `${machineKey(m)}:${m.label}:${m.online}`).join(' '));
+  const hidden = machines.length - Math.min(visible, machines.length);
+  const online = machines.filter((m) => m.online).length;
+  const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
   return (
-    <span className="gg-folder-chip" title={title}>
+    <div ref={box} className="gg-folder-card__machines" data-testid="project-folder-machines">
+      {machines.map((m, index) => (
+        <MachineChip key={machineKey(m)} machine={m} folded={index >= visible}
+          title={group ? translate(m.online ? 'projects.folders.groupMachineOnline' : 'projects.folders.groupMachineOffline', { machine: m.label }) : undefined} />
+      ))}
+      {hidden > 0 ? (
+        <Popover>
+          <PopoverTrigger className="gg-folder-chip gg-folder-card__machines-more" data-testid="project-folder-machines-more"
+            aria-label={translate('projects.folders.machinesMore', { count: hidden })} onClick={stop}>
+            +{hidden}
+          </PopoverTrigger>
+          <PopoverContent side="bottom" align="end" className="w-64 gap-0 p-2" onClick={stop} onKeyDown={stop}
+            data-testid="project-folder-machines-list">
+            <div className="flex items-center justify-between px-2 py-1 text-xs text-foreground-muted">
+              <span>{translate('projects.folders.machineCount', { count: machines.length })}</span>
+              <span>{translate('projects.folders.machinesOnline', { count: online })}</span>
+            </div>
+            {machines.map((m) => (
+              <div key={machineKey(m)} className="flex min-w-0 items-center gap-2 px-2 py-2">
+                {m.kind === 'server' ? <Server className="size-3.5 shrink-0 text-foreground-muted" /> : <Monitor className="size-3.5 shrink-0 text-foreground-muted" />}
+                <span className="min-w-0 flex-1 truncate">{m.label}</span>
+                <span className="shrink-0 text-xs text-foreground-muted">{translate(m.online ? 'projects.folders.machineOnline' : 'machinePicker.offline')}</span>
+                <span className={cn('gg-folder-chip__dot', !m.online && 'is-offline')} />
+              </div>
+            ))}
+          </PopoverContent>
+        </Popover>
+      ) : null}
+    </div>
+  );
+}
+
+function MachineChip({ machine, title, folded = false }: { machine: FolderCardMachine; title?: string; folded?: boolean }) {
+  return (
+    // A folded chip stays only to be measured (useRowFit): hidden and out of the row.
+    <span className="gg-folder-chip" title={title} data-folded={folded ? '' : undefined} aria-hidden={folded || undefined}>
       {machine.kind === 'server' ? <Server /> : <Monitor />}
       {machine.label}
       <span className={cn('gg-folder-chip__dot', !machine.online && 'is-offline')} />

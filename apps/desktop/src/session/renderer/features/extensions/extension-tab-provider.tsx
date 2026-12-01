@@ -41,7 +41,7 @@ import { AppFileMark } from './app-file-mark';
  * be choosing which file it is looking at, and every file call is bounded by the
  * working copy precisely so that choice is not the extension's.
  */
-export type ExtensionTabState = {
+type ExtensionTabState = {
   filePath?: string;
   /**
    * The host opened `filePath` for an App (`files.openWith`), not the person or an agent of theirs (`open_in_tab`): a file outside the

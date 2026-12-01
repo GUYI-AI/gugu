@@ -512,7 +512,7 @@ export function MessageList({
     <MessageQuoteSourceContext.Provider value={quoteSources}>
     <div style={frameStyle}>
       {/* 每换一条线(resetKey)换一个滚动容器:落点、贴底电平、锚定都从这条线自己的第一帧开始。 */}
-      <div key={resetKey} ref={handleScrollerRef} tabIndex={0} data-testid={AUTOMATION_TEST_IDS.chatMessageList} data-unread-stream-surface="main" data-chat-dock-reads="" data-message-avatars="true" data-image-gallery="" style={LIST_SCROLLER_STYLE}>
+      <div key={resetKey} ref={handleScrollerRef} tabIndex={0} data-testid={AUTOMATION_TEST_IDS.chatMessageList} data-unread-stream-surface="main" data-chat-dock-reads="" data-message-avatars="true" data-image-gallery="" className="gg-scroll-top-fade" style={LIST_SCROLLER_STYLE}>
         <div ref={contentRef} inert={readOnly || undefined}>
           {rows.slice(start, end).map((row) => <MessageListSlot key={row.message.id} id={row.message.id} flash={row.message.id === rowProps.flashMessageId} seenRows={seenRows} />)}
           {end >= rows.length ? footer : null}

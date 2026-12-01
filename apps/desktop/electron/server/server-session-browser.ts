@@ -6,11 +6,11 @@ import { onErrorEvents } from '@gugu/session-shared';
 import { mkdir } from 'node:fs/promises';
 import type { Readable, Writable } from 'node:stream';
 import { promisify } from 'node:util';
-import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
+import type { TaskPageControl, TaskPageControlResult, TaskPageState } from '@shared/browser-task-page';
 import { runPrivateLogin, type PrivateLoginInput, type PrivateLoginStatus } from './server-private-login';
 import { browserPageFeedback } from '@shared/browser-page-feedback';
-import { FALLBACK_LOCALE } from '@/i18n/locale';
-import { SessionAppPageCapture } from './server-session-app-page-capture';
+import { FALLBACK_LOCALE } from '../../shared/locale';
+import { TaskPageCapture } from './server-task-page-capture';
 
 /**
  * #1607 node 4b — a Gugu server's task pages (owner decision 11-08): one headless Chromium ("new" headless) per
@@ -26,11 +26,11 @@ import { SessionAppPageCapture } from './server-session-app-page-capture';
 type CdpMessage = { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { message: string }; sessionId?: string };
 
 /** One painted picture of a task page: JPEG, and the page's CSS pixel size it maps input to. */
-export type SessionAppPageScreenFrame = { data: string; width: number; height: number;
+export type TaskPageScreenFrame = { data: string; width: number; height: number;
   feedback?: ReturnType<typeof import('@shared/browser-page-feedback').browserFrameFeedback> };
 
 /** The subset of Electron's `WebContents` / `Debugger` that `createPageProtocol` uses. */
-export interface SessionAppPageContents {
+export interface TaskPageContents {
   readonly debugger: {
     attach(protocolVersion?: string): void;
     detach(): void;
@@ -102,7 +102,7 @@ class PipeConnection extends EventEmitter {
 }
 
 /** One task's page as a WebContents-shaped object; each `attach` is one flattened CDP session on its target. */
-class PageTarget extends EventEmitter implements SessionAppPageContents {
+class PageTarget extends EventEmitter implements TaskPageContents {
   // A headless server has no person's language to read: its captions use the product default.
   readonly feedback = browserPageFeedback(this, () => FALLBACK_LOCALE);
   private session: string | null = null;
@@ -116,7 +116,7 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
   private history: { entries: { url: string }[]; ids: number[]; index: number } = { entries: [], ids: [], index: -1 };
   title = '';
   url = 'about:blank';
-  private readonly capture = new SessionAppPageCapture((method, params) => {
+  private readonly capture = new TaskPageCapture((method, params) => {
     if (!this.watchSession || this.destroyed) throw new Error('the task page was closed');
     return this.connection.send(method, params, this.watchSession);
   }, this.feedback, () => !this.destroyed && !!this.watchSession,
@@ -214,7 +214,7 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
    * The page as the person on another computer sees it (#1607 node 5): requested JPEG frames in its CSS pixel space.
    * The same capture cadence as native task pages also refreshes feedback on static pages. On the host's own session.
    */
-  async startScreen(onFrame: (frame: SessionAppPageScreenFrame) => void): Promise<void> {
+  async startScreen(onFrame: (frame: TaskPageScreenFrame) => void): Promise<void> {
     if (!this.watchSession || this.destroyed) throw new Error('the task page was closed');
     await this.capture.start(onFrame);
   }
@@ -259,7 +259,7 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
   }
 
   /** What the person's toolbar shows for this page on another computer. */
-  state(): SessionAppPageState {
+  state(): TaskPageState {
     const { index, ids } = this.history;
     return { url: this.url, title: this.title, isLoading: this.loading, canGoBack: index > 0, canGoForward: index >= 0 && index < ids.length - 1 };
   }
@@ -270,7 +270,7 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
    * The person's toolbar on another computer: what the same toolbar does to a page on their own (go to an address, back,
    * forward, reload, stop), and the size of the tab it fills there.
    */
-  async control(control: SessionAppPageControl): Promise<SessionAppPageControlResult> {
+  async control(control: TaskPageControl): Promise<TaskPageControlResult> {
     const session = this.watchSession;
     if (!session || this.destroyed) throw new Error('the task page was closed');
     switch (control.action) {
@@ -327,14 +327,14 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
 }
 
 /** Chrome's own user agent, minus the headless marker (reduced UA form: major.0.0.0). */
-export function sessionBrowserUserAgent(versionOutput: string, platform: NodeJS.Platform = process.platform): string {
+export function taskBrowserUserAgent(versionOutput: string, platform: NodeJS.Platform = process.platform): string {
   const major = /(\d+)\.\d+\.\d+\.\d+/.exec(versionOutput)?.[1];
   if (!major) throw new Error(`Cannot read the task browser version from "${versionOutput.trim()}"`);
   const os = platform === 'darwin' ? 'Macintosh; Intel Mac OS X 10_15_7' : platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : 'X11; Linux x86_64';
   return `Mozilla/5.0 (${os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
 }
 
-export function sessionBrowserArguments(profile: string, userAgent: string, root: boolean): string[] {
+export function taskBrowserArguments(profile: string, userAgent: string, root: boolean): string[] {
   return [
     '--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, `--user-agent=${userAgent}`,
     '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-sync',
@@ -345,36 +345,36 @@ export function sessionBrowserArguments(profile: string, userAgent: string, root
 }
 
 /** A task page as another computer watches and drives it. */
-export interface SessionAppPageScreenTarget {
+export interface TaskPageScreenTarget {
   feedback?: import('@shared/browser-page-feedback').BrowserPageFeedback;
-  startScreen(onFrame: (frame: SessionAppPageScreenFrame) => void): Promise<void>;
+  startScreen(onFrame: (frame: TaskPageScreenFrame) => void): Promise<void>;
   stopScreen(): Promise<void>;
   input(method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText', params: Record<string, unknown>): Promise<unknown>;
-  state(): SessionAppPageState;
-  control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>;
+  state(): TaskPageState;
+  control(control: TaskPageControl): Promise<TaskPageControlResult>;
   isDestroyed(): boolean;
   once(event: 'destroyed', listener: () => void): unknown;
   on(event: 'state', listener: () => void): unknown;
   off(event: 'state', listener: () => void): unknown;
 }
 
-export interface ServerSessionBrowser {
+export interface ServerTaskBrowser {
   /** This task's page (opened at `url` the first time), as the shared page protocol's contents. */
-  pageFor(sessionId: string, url: string | undefined, signal: AbortSignal): Promise<SessionAppPageContents>;
+  pageFor(sessionId: string, url: string | undefined, signal: AbortSignal): Promise<TaskPageContents>;
   /** The task's page if it has one already; watching never opens one. */
-  existingPage(sessionId: string): Promise<SessionAppPageScreenTarget | null>;
+  existingPage(sessionId: string): Promise<TaskPageScreenTarget | null>;
   /** The task ended: close its page. */
-  closeSession(sessionId: string): Promise<void>;
+  closeTask(sessionId: string): Promise<void>;
   /** A password login in a private context (server-private-login.ts); on success the task's page opens the site. */
   privateLogin(sessionId: string, input: Omit<PrivateLoginInput, 'website'>): Promise<{ status: PrivateLoginStatus; cookies: number }>;
   dispose(): Promise<void>;
 }
 
-export function createServerSessionBrowser(options: {
+export function createServerTaskBrowser(options: {
   binary: () => string | null;
   profile: string;
   log: { info(message: string, fields?: object): void; warn(message: string, fields?: object): void };
-}): ServerSessionBrowser {
+}): ServerTaskBrowser {
   let starting: Promise<{ process: ChildProcess; connection: PipeConnection }> | null = null;
   const pages = new Map<string, Promise<PageTarget>>();
 
@@ -382,9 +382,9 @@ export function createServerSessionBrowser(options: {
     const binary = options.binary();
     if (!binary) throw new Error('Browser Use on this server needs Chrome or Chromium (GUGU_APP_BROWSER_CHROME selects it)');
     const { stdout } = await promisify(execFile)(binary, ['--version'], { timeout: 15_000 });
-    const userAgent = sessionBrowserUserAgent(stdout);
+    const userAgent = taskBrowserUserAgent(stdout);
     await mkdir(options.profile, { recursive: true });
-    const child = spawn(binary, sessionBrowserArguments(options.profile, userAgent, process.getuid?.() === 0), {
+    const child = spawn(binary, taskBrowserArguments(options.profile, userAgent, process.getuid?.() === 0), {
       stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'],
     });
     let stderr = '';
@@ -448,7 +448,7 @@ export function createServerSessionBrowser(options: {
       const target = await pages.get(sessionId)?.catch(() => null);
       return target && !target.isDestroyed() ? target : null;
     },
-    async closeSession(sessionId) {
+    async closeTask(sessionId) {
       const page = pages.get(sessionId);
       pages.delete(sessionId);
       const target = await page?.catch(() => null);

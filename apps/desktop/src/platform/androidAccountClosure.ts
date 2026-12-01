@@ -1,5 +1,5 @@
 import { registerPlugin } from '@capacitor/core'
-import type { AccountClosureNative, AccountClosureResult, AccountClosureScope } from './accountClosure'
+import type { AccountClosureNative, AccountClosureResult, AccountClosureScope } from '../../shared/account-closure'
 
 interface AndroidClosureBridge {
   put(input: AccountClosureScope & { receipt: string }): Promise<void>

@@ -11,7 +11,7 @@ import { machineCodec } from '@renderer/lib/machine-routing';
  * 那台机器的项目表记时间的写法(SQLite `CURRENT_TIMESTAMP`,UTC,`YYYY-MM-DD HH:MM:SS`):侧栏按它与本机、连着的机器的
  * 项目一起排,写法不同就排乱了。账号上记的是 ISO(带时区),换回来。
  */
-export function machineTimestamp(iso: string): string {
+function machineTimestamp(iso: string): string {
   return new Date(iso).toISOString().slice(0, 19).replace('T', ' ');
 }
 

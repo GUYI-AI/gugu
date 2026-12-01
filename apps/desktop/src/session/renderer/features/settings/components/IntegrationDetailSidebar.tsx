@@ -198,16 +198,16 @@ function InfoRow({ label, children }: { label: string; children: ReactNode }) {
  * 绿 = 连着;红 = 存着却用不了(要重连);灰 = 这台没连。
  * ❌ 没连画成红点:从没连过不是出了错(11-07 资源库盘点:「未连接」配红点,看着像坏了)。
  */
-export type StatusDotTone = 'connected' | 'failed' | 'notConnected';
+type StatusDotTone = 'connected' | 'failed' | 'notConnected';
 
-export const STATUS_DOT_CLASS: Record<StatusDotTone, string> = {
+const STATUS_DOT_CLASS: Record<StatusDotTone, string> = {
   connected: 'bg-foreground-success',
   failed: 'bg-foreground-destructive',
   notConnected: 'bg-foreground-muted/40',
 };
 
 /** 「可用于以下设备」那一行的点:那台连没连(问得到时)。 */
-export function deviceStatusTone(isConfigured: boolean): StatusDotTone {
+function deviceStatusTone(isConfigured: boolean): StatusDotTone {
   return isConfigured ? 'connected' : 'notConnected';
 }
 

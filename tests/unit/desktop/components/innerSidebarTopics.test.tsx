@@ -76,7 +76,7 @@ describe('the inner sidebar topics slot', () => {
     openChat.mockReset()
     confirm.mockReset()
     vi.spyOn(chatService, 'getGroupChatSettings').mockResolvedValue(groupSettings(false))
-    installSessionViewRequestBridge(window, { openChat })
+    installSessionViewRequestBridge(window, { openChat, returnToChat: vi.fn() })
     setInnerSidebarTopicsAll(null)
   })
   afterEach(() => {

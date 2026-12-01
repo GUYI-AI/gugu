@@ -1,6 +1,5 @@
-import { transcriptFileRefSchema } from '@gugu/session-core/acp/client'
-import type { SettlementQuestion } from '@gugu/session-core/session-record/contract'
-import { parseQuestionAnswers, questionAnswerError } from '@gugu/session-core/session-record/question-answer'
+import { transcriptFileRefSchema } from '../turnFiles'
+import { parseQuestionAnswers, questionAnswerError, type SettlementQuestion } from '../questionAnswer'
 
 export type QuestionCardResult =
   | { state: 'answered'; answers: NonNullable<ReturnType<typeof parseQuestionAnswers>> }
@@ -20,7 +19,7 @@ export type QuestionCardSettlement = QuestionCardResult & { at: string }
 export interface TaskCard {
   v: 1
   type: 'task'
-  files?: Array<import('@gugu/session-core/session-record/contract').TurnFileRef>
+  files?: Array<import('../turnFiles').TurnFileRef>
   /** The person's words, verbatim. */
   text: string
   agentUserId: string

@@ -20,7 +20,7 @@ import { LOCAL_DEVICE_SCOPE, deviceScopeTrayDevices, type DeviceScopeStore } fro
 import { MachinePicker } from './machine-picker';
 import { useWakeCloudOnce } from './use-wake-cloud-once';
 
-export type SelectedRemoteDevice = {
+type SelectedRemoteDevice = {
   deviceId: string;
   device: RemoteHostDevice;
 };

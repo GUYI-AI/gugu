@@ -5,9 +5,7 @@ import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary
 import { sessionName, sessionNameFor } from './session-name';
 import { sessionHostLocale } from '@main/core/host-locale';
 import { cancelExtensionSessionCalls } from '@main/core/extensions/extension-program-access';
-import { assistantWorkIntentSchema,type AssistantWorkIntent } from '@gugu/core/shared/assistantWorkIntent';
 import { SessionArchivedError } from '@gugu/core/shared/sessionArchival';
-import { assistantWorkLedgerContext } from '../../../../sessionpage/assistant-work-ledger';
 import { withSessionAttachments, type SessionAttachmentRef } from '@gugu/core/cloud/sessionAttachments';
 import { isActivityAction, runActivityAction, type ActivityAction } from '../activity/actions';
 import { tabHygiene, type TabHygieneResult } from './tab-hygiene';
@@ -15,7 +13,6 @@ import { DEFAULT_SESSION_VIEW } from '@shared/core/sessions/new-session-defaults
 import { SESSION_DETAILS_BATCH_SIZE, SESSION_PREVIEW_CONCURRENCY, type SessionPaneTabsResult } from '@gugu/session-core/session-record/contract';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import { readCurrentActivitySource } from './session-activity-source';
-import { receiveAssistantWorkReport, workReportSchema, type WorkReport } from '../../../../sessionpage/assistant-work';
 import { isProjectAgentAction, runProjectAgentAction, type ProjectAgentAction } from '../projects/project-agent-actions';
 import { machineLocalProjectOf, machineLocalProjectsOf, machineOutwardProjectIds } from '../projects/project-public-id';
 import { getProjectById } from '../projects/operations/getProjects';
@@ -161,7 +158,6 @@ export type SessionAction =
   | { action: 'list_models'; harness?: string; transport?: SessionRuntime; force?: boolean }
   | {
       action: 'spawn';
-      assistant_work?: AssistantWorkIntent;
       prompt: string;
       source_link?: string;
       title?: string;
@@ -185,7 +181,6 @@ export type SessionAction =
       action: 'message';
       delivery_id?: string; delivery_at?: string; // Host-owned durable retry identity; not a model tool argument.
       attachments?: SessionAttachmentRef[];
-      work_result?: WorkReport;
       /** Internal account-outbox receipt; one destination only. Never generated again during retry. */
       client_message_id?: string;
       client_message_at?: string;
@@ -227,7 +222,6 @@ export type SessionAction =
 export type { SessionModel } from './session-model-fact';
 
 export type SessionSnapshot = {
-  assistant_work_target?: {session_id:string;device_id:string};
   session_id: string;
   source_links?: readonly string[];
   spawned_by_session_id: string | null;
@@ -839,12 +833,11 @@ export async function resolveCreateModelChoice(
 async function spawnedBy(
   by: { localSessionId: string } | { deviceId: string; sessionId: string; agentUserId?: string; name?: string },
   parentId?: string | null,
-  childId?: string,
 ): Promise<{ relations: Omit<InternalSessionRelations, 'spawnedByExtensionId'>; not_reached: string[] }> {
   const spawner = 'localSessionId' in by ? by : { deviceId: by.deviceId, sessionId: by.sessionId };
   const { parent, not_reached } = parentId === undefined
     ? { parent: spawner, not_reached: [] }
-    : await resolveSessionParent(childId, parentId);
+    : await resolveSessionParent(undefined, parentId);
   return {
     relations: { ...('localSessionId' in by ? { spawnedBySessionId: by.localSessionId } : { spawnedByRemote: by }), ...storedParent(parent) },
     not_reached,
@@ -916,7 +909,7 @@ async function spawnSession(
   });
   signal?.throwIfAborted();
 
-  const { relations, not_reached } = await spawnedBy({ localSessionId: context.sessionId }, action.parent_session_id, action.assistant_work?.child_session_id);
+  const { relations, not_reached } = await spawnedBy({ localSessionId: context.sessionId }, action.parent_session_id);
   const row = await createChildSession({
     ledger,
     projectId,
@@ -927,7 +920,6 @@ async function spawnSession(
     title: action.title,
     thinking: action.thinking,
     sourceLink: action.source_link,
-    assistantWork: action.assistant_work,
     envelope: envelopeOf(await localEnvelopeSender(caller)),
     // 带 chat_id 开的子会话是派出去干活的:任务座位(不发入群提示)。
     ...(action.chat_id ? { birthGroup: { chatId: action.chat_id, asTask: true } } : {}),
@@ -959,7 +951,6 @@ async function spawnSession(
   return {
     ...snapshot(row, {}, await sessionModel(row), await machineOutwardProjectIds()),
     ...(not_reached.length ? { not_reached } : {}),
-    ...(action.assistant_work ? {assistant_work_target:{session_id:row.id,device_id:(await assistantWorkLedgerContext()).deviceId}} : {}),
     // child 是本项目里生出来的，因此和 caller 同属这个群（[[agent-provisioning]] 的入群是它 session
     // start 的一步）。点名了别的项目时 child 入的是那个项目的群，caller 不在里面 ⇒ 只有点对点。
     //
@@ -1055,7 +1046,6 @@ async function createChildSession(input: {
   transport: SessionRuntime;
   prompt: string;
   sourceLink?: string;
-  assistantWork?: AssistantWorkIntent;
   title?: string;
   /** The first turn's envelope: the sending session's, or the App's. */
   envelope: DeliveryEnvelope;
@@ -1093,25 +1083,10 @@ async function createChildSession(input: {
   // permission prompts. Its autonomy is therefore decided here, once, before either transport sees it.
   // Keep the session-page composer's durable choice unchanged; only this delegated child is fully automatic.
 
-  const intent=input.assistantWork ? assistantWorkIntentSchema.parse(input.assistantWork) : null;
-  const sessionId = intent?.child_session_id ?? randomUUID();
-  const messageId = intent?.message_id ?? randomUUID();
-  if(intent) {
-    const remote=input.relations.spawnedByRemote;
-    if(remote ? remote.sessionId!==intent.coordinator.session_id || remote.deviceId!==intent.coordinator.device_id
-      : input.relations.spawnedBySessionId!==intent.coordinator.session_id) throw new Error('Assistant work coordinator does not match the spawning session');
-    const [existing]=await db.select().from(sessions).where(eq(sessions.id,sessionId));
-    if(existing) {
-      const sameSender=remote ? existing.config?.spawnedByRemote?.sessionId===remote.sessionId && existing.config.spawnedByRemote.deviceId===remote.deviceId
-        : existing.spawnedBySessionId===input.relations.spawnedBySessionId;
-      if(!sameSender || existing.projectId!==projectId || existing.workspaceId!==input.workspaceId || existing.provider!==provider
-        || transportOf(existing)!==transport || existing.config?.firstUtterance!==prompt) throw new Error('Assistant work seat ID belongs to a different dispatch');
-      ledger.settle({sessionId});
-      return existing;
-    }
-  }
+  const sessionId = randomUUID();
+  const messageId = randomUUID();
   const useProviderInitialPrompt =
-    !intent && transport === 'pty' && providerConsumesStartupPrompt(
+    transport === 'pty' && providerConsumesStartupPrompt(
       getPlugin(provider).capabilities.prompt,
       transport,
     );
@@ -1129,7 +1104,7 @@ async function createChildSession(input: {
   // spawn joins that same start, wakes up inside the gap, and the empty-cell guard (#4949) reported
   // a working child as "The engine could not start" (real Electron on dev: 4/4; the guard fired 37 ms
   // before the first turn began).
-  const initialQueue = !intent && transport === 'acp'
+  const initialQueue = transport === 'acp'
     ? [{ text: input.envelope(messageId, prompt), origin: 'communication' as const, kind: 'session-direct' as const }]
     : undefined;
   signal?.throwIfAborted();
@@ -1188,12 +1163,6 @@ async function createChildSession(input: {
   }
   const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId));
   if (!row) throw new Error('spawned session disappeared before startup');
-  if(intent) {
-    // The coordinator commits this seat's first delivery with its ledger row.
-    // Only the account outbox may inject it or start the executor afterwards.
-    ledger.settle({sessionId});
-    return row;
-  }
   if (!initialPrompt && !initialQueue) {
     try {
       signal?.throwIfAborted();
@@ -1313,7 +1282,7 @@ async function spawnModelSelection(
 async function newSessionModel(provider: AgentProviderId, transport: SessionRuntime): Promise<string | undefined> {
   const [{ createModels }, { defaultCreateModel }] = await Promise.all([
     import('../session-timeline/create-session'),
-    import('../../../../../src/lib/createModelDefault'),
+    import('../../../../../shared/create-model-default'),
   ]);
   const models = await createModels({ harness: provider, sessionView: transport === 'pty' ? 'code' : 'general' });
   return (models.ok ? defaultCreateModel(models.value) : null) ?? undefined;
@@ -1903,7 +1872,6 @@ function checkedMessage(
   if (action.reply_to_message_id !== undefined && !SESSION_MESSAGE_REPLY_TO.test(action.reply_to_message_id)) {
     throw new Error(`reply_to_message_id must be a msg:<uuid> as a delivery's msg gives it (got ${JSON.stringify(action.reply_to_message_id).slice(0, 80)})`);
   }
-  if (action.work_result !== undefined) workReportSchema.parse(action.work_result);
   if (action.client_message_id !== undefined && (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(action.client_message_id)
     || action.session_ids.length !== 1 || !action.client_message_at || !Number.isFinite(Date.parse(action.client_message_at)))) {
     throw new Error('Account outbox delivery requires one recipient, a stable UUID and timestamp');
@@ -1934,9 +1902,7 @@ async function sendSessionMessage(
 ): Promise<{ recipients: SessionDirectRecipientResult[] }> {
   signal?.throwIfAborted();
   if (!action.text.trim()) throw new Error('message text is required');
-  const report = action.work_result ? workReportSchema.parse(action.work_result) : null;
-  const text = withSessionAttachments(withActivitySource(action.text.trim(), action.source_link), action.attachments)
-    + (report ? `\n<gugu_work_result>\n${JSON.stringify(report)}\n</gugu_work_result>` : '');
+  const text = withSessionAttachments(withActivitySource(action.text.trim(), action.source_link), action.attachments);
   if (!text) throw new Error('message text is required');
   if (!Array.isArray(action.session_ids) || action.session_ids.length === 0) {
     throw new Error('message requires at least one session target');
@@ -1992,10 +1958,6 @@ async function sendSessionMessage(
                   : { code: 'SESSION_DIRECT_DELIVERY_FAILED', message: `delivery ended in status ${result.status}` },
             }),
       });
-      if (admitted && report && keyScope.startsWith('session:')) {
-        try { receiveAssistantWorkReport(target.id, keyScope.slice('session:'.length), report, result.id); }
-        catch (error) { log.error('assistant result received but recovery metadata could not be updated', { sessionId: target.id, error: String(error) }); }
-      }
     } catch (error) {
       if (signal?.aborted) throw error;
       // 本工具的合同是「每个收件人各自有一句判决」。所以**一旦有人已经收到,这个调用就不许再抛** ——
@@ -2488,7 +2450,7 @@ async function spawnForRemoteCaller(
     sessionId: caller.sessionId,
     ...(caller.agentUserId ? { agentUserId: caller.agentUserId } : {}),
     ...(caller.name ? { name: caller.name } : {}),
-  }, action.parent_session_id, action.assistant_work?.child_session_id);
+  }, action.parent_session_id);
   const row = await createChildSession({
     ledger,
     projectId,
@@ -2499,7 +2461,6 @@ async function spawnForRemoteCaller(
     title: action.title,
     thinking: action.thinking,
     sourceLink: action.source_link,
-    assistantWork: action.assistant_work,
     envelope: envelopeOf(remoteEnvelopeSender(caller)),
     ...(action.chat_id ? { birthGroup: { chatId: action.chat_id, asTask: true } } : {}),
     model: selection.kind === 'gugu'
@@ -2513,7 +2474,6 @@ async function spawnForRemoteCaller(
     ...snapshot(row, {}, await sessionModel(row), await machineOutwardProjectIds()),
     ...(projectNote ? { project_note: projectNote } : {}),
     ...(not_reached.length ? { not_reached } : {}),
-    ...(action.assistant_work ? {assistant_work_target:{session_id:row.id,device_id:(await assistantWorkLedgerContext()).deviceId}} : {}),
     // 保留跨机 child 的点对点回信入口。
     message_route: { tool: 'session_message', to: [encodeTypedId('session', row.id)] },
   };

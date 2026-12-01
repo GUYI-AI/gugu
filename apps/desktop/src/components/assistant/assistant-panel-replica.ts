@@ -65,7 +65,7 @@ function watchPanel(ownerId: string, assistantId: string): () => void {
   const stopBus = requireAssistantPanelBridge().subscribeChanges(ownerId, (payload) => {
     const about = (payload as { assistantId?: string } | null | undefined)?.assistantId
     if (!about || about === assistantId) refresh()
-  }, 'panel')
+  })
   return () => { clearTimeout(settle); stopBus() }
 }
 

@@ -1,5 +1,5 @@
 import { replica } from './replica'
-import { SERVER_SSH_MACHINES_CHANNELS, type SshMachineSummary } from './serverSshMachines'
+import { SERVER_SSH_MACHINES_CHANNELS, type SshMachineSummary } from '../../shared/server-ssh-machines'
 import { desktopIpc } from '../platform/desktopIpc'
 
 type Entry = [deviceId: string, address: string, startCommand?: string]

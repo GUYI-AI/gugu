@@ -37,7 +37,8 @@ import {
 /**
  * `HostDependencyDescriptor.versionLine` 给「`--version` 只打一行裸版本号」的家:那一行就是版本号(行尾空白、Windows 的
  * `\r` 都容)。包装器的 banner 行不会是裸版本号,所以认得出。2026-10-28 Linux 2 实测(npm 装真包跑 `--version`)
- * 是这个样子的:cline、codebuddy、commandcode、continue、gemini、kilocode、kimi、mimocode、opencode、pi、qoder、qwen。
+ * 是这个样子的:cline、codebuddy、commandcode、continue、gemini、kilocode、kimi、mimocode、pi、qoder、qwen。
+ * (opencode 原在此列;@opencode/cli v2 打 `opencode v2.4.3`,改用它自己的 `OPENCODE_VERSION_LINE`。)
  */
 export const BARE_VERSION_LINE = /^v?\d+\.\d+\.\d+\s*$/;
 

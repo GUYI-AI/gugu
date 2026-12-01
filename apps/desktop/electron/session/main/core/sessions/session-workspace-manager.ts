@@ -13,7 +13,7 @@ import type {
   ProvisionResult,
   SessionMount,
 } from '../projects/project-provider';
-import { withTimeout } from '../projects/utils';
+import { withTimeout } from '@main/lib/timeout';
 import {
   formatProvisionSessionError,
   formatTeardownSessionError,

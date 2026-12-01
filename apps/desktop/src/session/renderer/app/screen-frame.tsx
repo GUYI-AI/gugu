@@ -1,6 +1,10 @@
 import { tabFullscreen, WORKSPACE_ANCHOR } from '@renderer/features/tabs/tab-fullscreen';
 import { observer } from 'mobx-react-lite';
-import { type CSSProperties, type DragEvent } from 'react';
+import { useContext, type CSSProperties, type DragEvent } from 'react';
+import { SurfaceShownContext } from '@/lib/retainedSurface';
+import { sessionPeek } from './session-peek';
+import { screenPark, sessionPageHost } from './screen-block-boxes';
+import { SurfaceBox } from '@renderer/lib/layout/place-in';
 import { Settings } from '@/lib/icons';
 import { groupParticipantPanes } from '@renderer/features/chats/group-participant-panes';
 import { participantSplitSizes } from '@renderer/features/chats/group-participant-width';
@@ -70,20 +74,6 @@ const soleBlock = (pane: Extract<PaneLayoutNode, { type: 'pane' }>): Extract<Pan
   sizes: [100],
 });
 
-/** 一块的内容那一格贴到哪个锚点名上:会话页按这个名字找到自己那块(在那块的家那一列旁边)。 */
-export const blockAnchorName = (blockId: string) => `--${blockId}`;
-
-/** 一个会话页贴到它那块上:四条边对齐那块的四条边(CSS 锚点定位,跟着分界逐帧走,不用量)。 */
-export const anchoredToBlock = (blockId: string): CSSProperties =>
-  ({
-    position: 'absolute',
-    positionAnchor: blockAnchorName(blockId),
-    top: 'anchor(top)',
-    bottom: 'anchor(bottom)',
-    left: 'anchor(left)',
-    right: 'anchor(right)',
-  }) as CSSProperties;
-
 /** 一块(或一刀下的几块)最少多宽 / 多高:每块按它里面的格子算(blockMinExtent),顺着排的加起来,横着叠的取最大。 */
 function blockTreeMin(node: PaneLayoutNode, axis: 'width' | 'height'): number {
   if (node.type === 'pane') return blockMinExtent(node.paneId, axis);
@@ -131,13 +121,18 @@ const BlockCut = observer(function BlockCut({ node }: { node: Extract<PaneLayout
 });
 
 /**
- * 一块的占位:它的家那一列(@@@block-home)和它的内容。会话块的内容是空的(会话页贴在内容那一格上,所以它在那一列旁边);
+ * 一块的占位:它的家那一列(@@@block-home)和它的内容。会话块的内容是会话页(放进内容那一格,screen-block-boxes,所以它在那一列旁边);
  * App 块、项目块在这里画它那条页签条和它的页。
  */
 const BlockSlot = observer(function BlockSlot({ blockId }: { blockId: string }) {
   const { translate } = useSessionMessages();
   const block = screenLayout.blocks.get(blockId);
+  // A session's block shows that session's page, unless the screen is not drawn and the page is beside an App instead.
+  const shown = useContext(SurfaceShownContext);
   if (!block) return null;
+  const page = block.kind === 'session' && (shown || sessionPeek.current?.sessionId !== block.sessionId)
+    ? sessionPageHost(block.sessionId)
+    : null;
   return (
     <div
       className="relative flex h-full w-full min-h-0 min-w-0 flex-1 bg-[var(--screen-ground,var(--color-background))]"
@@ -145,7 +140,8 @@ const BlockSlot = observer(function BlockSlot({ blockId }: { blockId: string }) 
       data-screen-block={blockId}
       onPointerDownCapture={() => focusScreenBlock(blockId)}
     >
-      <BlockHomeColumn blockId={blockId} content={block} anchor={{ anchorName: blockAnchorName(blockId) } as CSSProperties}>
+      <BlockHomeColumn blockId={blockId} content={block}>
+        <SurfaceBox host={page} park={screenPark} className="contents" />
         <BlockFrame blockId={blockId} content={{ ...block, title: '' }} label={translate('screen.gripApp')}
           menu={block.kind === 'app' ? <AppGripMenu blockId={blockId} tabKind={block.tabKind} /> : undefined}>
           {block.kind === 'app' ? <AppBlock blockId={blockId} tabKind={block.tabKind} /> : null}

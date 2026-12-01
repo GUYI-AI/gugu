@@ -44,7 +44,7 @@ type ViewedMachineSession = { deviceId: string; projectId: string; sessionId: st
  * 屏上的每一条都订着(见下面的 reaction):那台机器的闲置回收认这些订阅,❌ 只订主窗那一页 ——
  * 摆在别的块里、开在窗里的会话会被那台机器当成没人看停掉(#92)。
  */
-export function machineSessionsOnScreen(): ViewedMachineSession[] {
+function machineSessionsOnScreen(): ViewedMachineSession[] {
   return sessionPagesOnScreen().flatMap(({ projectId, sessionId }) => {
     const deviceId = machineRegistry.machineOf(projectId);
     return deviceId ? [{ deviceId, projectId, sessionId }] : [];
@@ -52,7 +52,7 @@ export function machineSessionsOnScreen(): ViewedMachineSession[] {
 }
 
 /** 此刻在看的、在别的机器上的那条会话(主窗正显示的那一页;不是 ⇒ null):焦点给谁 —— 链接开在哪。 */
-export function viewedMachineSession(): ViewedMachineSession | null {
+function viewedMachineSession(): ViewedMachineSession | null {
   if (appState.navigation.currentViewId !== 'session') return null;
   const params = appState.navigation.viewParamsStore['session'] as { projectId?: string; sessionId?: string } | undefined;
   if (!params?.projectId || !params.sessionId) return null;

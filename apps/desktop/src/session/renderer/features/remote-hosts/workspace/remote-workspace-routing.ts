@@ -11,7 +11,7 @@ import type { RemoteHostDevice } from '@/session/shared/remote-hosts';
 import { formatAgo, type Translate } from '../connection-status';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 
-export type RemoteWorkspaceTool = 'review' | 'terminal' | 'browser' | 'ports' | 'files';
+type RemoteWorkspaceTool = 'review' | 'terminal' | 'browser' | 'ports' | 'files';
 
 /**
  * 与本机工作区清单同序(getSessionWorkspaceActionOrder 去掉侧边聊天);「端口」照 VS Code 放在浏览器旁边
@@ -61,7 +61,7 @@ export function directToolsUnavailableText(
 }
 
 /** 这一格此刻够不够得着:机器离线时文件 / 审阅照样列着,只是说「离线,上次在线 X」(❌ 从清单里消失)。 */
-export type RemoteToolReach = { ok: true } | { ok: false; label: string };
+type RemoteToolReach = { ok: true } | { ok: false; label: string };
 
 export function remoteToolReach(
   device: Pick<RemoteHostDevice, 'isOnline' | 'lastSeenAt' | 'label' | 'cloudComputer'> | null,

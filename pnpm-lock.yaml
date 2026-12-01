@@ -119,8 +119,8 @@ importers:
         specifier: 10.9.4
         version: 10.9.4
       pi-acp:
-        specifier: npm:@gugu-acp/pi-acp@1.1.0
-        version: '@gugu-acp/pi-acp@1.1.0'
+        specifier: npm:@gugu-acp/pi-acp@1.3.0
+        version: '@gugu-acp/pi-acp@1.3.0'
       picomatch:
         specifier: ^4.0.4
         version: 4.0.4
@@ -929,8 +929,8 @@ importers:
         specifier: 10.1.1
         version: 10.1.1
       pi-acp:
-        specifier: npm:@gugu-acp/pi-acp@1.1.0
-        version: '@gugu-acp/pi-acp@1.1.0'
+        specifier: npm:@gugu-acp/pi-acp@1.3.0
+        version: '@gugu-acp/pi-acp@1.3.0'
       smol-toml:
         specifier: ^1.6.0
         version: 1.7.1
@@ -2925,8 +2925,8 @@ packages:
     peerDependencies:
       yjs: 13.6.33
 
-  '@gugu-acp/pi-acp@1.1.0':
-    resolution: {integrity: sha512-8HcfrDE/h9kTD1RVAXya5/tLcsWFhPG1BT5dppu0XeEpofIvaQfenY79vtNYSTp6XAzJMdDQyrEmKpwGDnFXIw==}
+  '@gugu-acp/pi-acp@1.3.0':
+    resolution: {integrity: sha512-stcDQziafNK80GdWz0BsgqvvoJBtfEAIHOo6++TY8ojwM0zbfmNNhbqQS68y5u8nBaxyQDjQ5Tx/oN7PTUmYfw==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -14156,7 +14156,7 @@ snapshots:
     dependencies:
       yjs: 13.6.33
 
-  '@gugu-acp/pi-acp@1.1.0':
+  '@gugu-acp/pi-acp@1.3.0':
     dependencies:
       '@agentclientprotocol/sdk': 0.26.0(zod@3.25.76)
       cross-spawn: 7.0.6

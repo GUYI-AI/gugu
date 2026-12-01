@@ -39,8 +39,8 @@ import {
 import {
   SERVER_SSH_INSTALL_CHANNELS,
   type ServerSshInstallState,
-} from '../../../../apps/desktop/src/lib/serverSshInstall'
-import { SERVER_SSH_MACHINES_CHANNELS } from '../../../../apps/desktop/src/lib/serverSshMachines'
+} from '../../../../apps/desktop/shared/server-ssh-install'
+import { SERVER_SSH_MACHINES_CHANNELS } from '../../../../apps/desktop/shared/server-ssh-machines'
 import {
   handOverToSessionpage,
   HOST_OPEN_NEW_SESSION_KEY,

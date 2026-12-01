@@ -1234,7 +1234,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
   );
 });
 
-export function SessionHistoryTitlebar() {
+function SessionHistoryTitlebar() {
   return <ShellTitlebar />;
 }
 

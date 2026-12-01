@@ -4,13 +4,13 @@
  */
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { spawn } from '@gugu/core/local/childProcess'
-import type { SshSignInState } from '../../src/lib/serverSshMachines'
+import type { SshSignInState } from '../../shared/server-ssh-machines'
 import type { SshTarget } from './ssh-install/logic'
 import { parseStatusJson, type StatusReport } from './server-status'
 import { sshBatchArgs } from './ssh-batch'
 import { desktopServerChannel, remoteServerPaths } from './server-names'
 
-export function signInStateFrom(report: StatusReport | null, userId: string): SshSignInState {
+function signInStateFrom(report: StatusReport | null, userId: string): SshSignInState {
   if (!report) return { state: 'unknown' }
   const account = report.accounts.find((a) => a.userId === userId)
   if (!account) return { state: 'signedOut' }
@@ -20,7 +20,7 @@ export function signInStateFrom(report: StatusReport | null, userId: string): Ss
   return { state: 'signedOut' }
 }
 
-export type SpawnStatusSsh = (args: string[]) => ChildProcessWithoutNullStreams
+type SpawnStatusSsh = (args: string[]) => ChildProcessWithoutNullStreams
 
 export function sshSignInState(options: {
   target: SshTarget

@@ -10,13 +10,12 @@
  *   const paneLayout = sessionTabView.createPaneLayoutStore(ctx);
  *   paneLayout.open('file-view', { path: '/foo.png' });   // typed ✓
  *
- * `SessionTabKind`, `SessionOpenArgsOf`, etc. are derived from the provider set,
+ * Tab kinds and their open args are derived from the provider set,
  * so they stay in sync automatically.
  */
 
 import { chatResourceTabProvider } from './chat-resource-tab-provider';
 import { browserTabProvider } from '@renderer/features/browser/browser-tab-provider';
-import { type KindOf, type OpenArgsOf } from '@renderer/features/tabs/core/tab-provider-registry';
 import { createTabView } from '@renderer/features/tabs/tab-view-factory';
 import { acpChatTabProvider } from './acp/acp-chat-tab-provider';
 import { sideChatTabProvider } from './acp/side-chat-tab-provider';
@@ -54,11 +53,6 @@ export const sessionTabView = createTabView(
   ] as const,
   { makePersistor: (ctx) => createSessionTabPersistor(ctx as SessionTabContext) }
 );
-
-type SessionRegistry = typeof sessionTabView.registry;
-
-export type SessionTabKind = KindOf<SessionRegistry>;
-export type SessionOpenArgsOf<K extends SessionTabKind> = OpenArgsOf<SessionRegistry, K>;
 
 export const { useTabLayout, useTabSelection, TabLayoutProvider } = sessionTabView;
 

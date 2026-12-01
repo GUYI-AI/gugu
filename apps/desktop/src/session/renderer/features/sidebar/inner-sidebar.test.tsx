@@ -57,6 +57,7 @@ const state = vi.hoisted(() => ({
   placementReads: 0,
   openChatOnScreen: vi.fn(),
   navigateToGroupRoot: vi.fn(),
+  showGroupOnScreen: vi.fn(),
   openInfoTab: vi.fn(),
   closeInfoTab: vi.fn(),
   infoShown: false,
@@ -83,7 +84,7 @@ vi.mock('@renderer/features/projects/stores/account-projects-store', () => ({
 }));
 vi.mock('@renderer/features/chats/open-chat', () => ({ openChatOnScreen: (...args: unknown[]) => state.openChatOnScreen(...args) }));
 // The group head goes back to the group itself (#2709): whatever was opened from it and parked on its screen goes.
-vi.mock('@renderer/app/screen-layout-actions', async (original) => ({ ...(await original<Record<string, unknown>>()), navigateToGroupRoot: (...args: unknown[]) => state.navigateToGroupRoot(...args) }));
+vi.mock('@renderer/app/screen-layout-actions', async (original) => ({ ...(await original<Record<string, unknown>>()), navigateToGroupRoot: (...args: unknown[]) => state.navigateToGroupRoot(...args), showGroupOnScreen: (...args: unknown[]) => state.showGroupOnScreen(...args) }));
 vi.mock('@renderer/features/sessions/open-session-in-session', () => ({
   openSessionInSessionWhenReady: (...args: unknown[]) => state.openSessionWhenReady(...args),
 }));
@@ -175,7 +176,7 @@ const moreRows = () => [...host.querySelectorAll<HTMLElement>('[data-more-row]')
 const FocusedBlock = observer(function FocusedBlock() {
   useHomeColumnSwitch(isScreenView(state.live.pageViewId));
   const id = screenLayout.focusedBlockId;
-  return id ? <BlockHomeColumn key={id} blockId={id} content={screenLayout.blocks.get(id)} anchor={{}}>{null}</BlockHomeColumn> : null;
+  return id ? <BlockHomeColumn key={id} blockId={id} content={screenLayout.blocks.get(id)}>{null}</BlockHomeColumn> : null;
 });
 const render = () => act(async () => root.render(<FocusedBlock />));
 // Folded = the block's column is away (its slot goes to 0 on the track, its expand button is up).
@@ -193,7 +194,14 @@ function ShellProbe() {
   return null;
 }
 
+// jsdom has no Web Animations: a block's column track moving on the spring would call Element.animate. These tests are
+// about where each fold lands, so they ask for reduced motion, which the track honours by placing at once.
+const reducedMotion = (query: string) => ({
+  matches: query.includes('prefers-reduced-motion: reduce'), media: query, onchange: null,
+  addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+}) as unknown as MediaQueryList;
 beforeEach(() => {
+  vi.stubGlobal('matchMedia', reducedMotion);
   vi.stubGlobal('ResizeObserver', InitialResizeObserver);
   installShellSlots();
   runInAction(() => {
@@ -201,6 +209,7 @@ beforeEach(() => {
   });
   state.openChatOnScreen.mockClear();
   state.navigateToGroupRoot.mockClear();
+  state.showGroupOnScreen.mockClear();
   state.openInfoTab.mockClear();
   state.closeInfoTab.mockClear();
   state.infoShown = false;
@@ -353,14 +362,15 @@ describe('inner sidebar', () => {
     expect(create.parentElement).toBe(head().parentElement);
     await act(async () => create.click());
     expect(readComposerVerb('group')).toBe('task');
-    // The create flow brings up its composer itself. It must not also fire the heading.
-    expect(state.navigateToGroupRoot).toHaveBeenCalledTimes(3);
+    // Creating shows the group without going back to its timeline (that would leave the creation it just opened).
+    expect(state.navigateToGroupRoot).toHaveBeenCalledTimes(2);
+    expect(state.showGroupOnScreen).toHaveBeenLastCalledWith('group');
 
     openProject('p-shop');
     await render();
     await act(async () => host.querySelector<HTMLElement>('[data-inner-head="shop-chat"] [data-inner-head-create]')!.click());
     expect(readComposerVerb('shop-chat')).toBe('task');
-    expect(state.navigateToGroupRoot).toHaveBeenLastCalledWith('shop-chat');
+    expect(state.showGroupOnScreen).toHaveBeenLastCalledWith('shop-chat');
   });
 
   it.each(['metaKey', 'ctrlKey'])('opens the parent beside a topic when its name is clicked with %s', async modifier => {
@@ -592,7 +602,7 @@ describe('inner sidebar', () => {
 describe('each block folds its own column (@@@block-fold)', () => {
   const TOPICS = [{ id: 'group', kind: 'group', name: 'Planning', unread_count: 0 }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', unread_count: 0 }] as const;
   const Blocks = ({ blocks }: { blocks: ReadonlyArray<[string, string]> }) => (
-    <>{blocks.map(([id, chatId]) => <div key={id} data-test-block={id}><BlockHomeColumn blockId={id} content={{ kind: 'chat', chatId }} anchor={{}}>{null}</BlockHomeColumn></div>)}</>
+    <>{blocks.map(([id, chatId]) => <div key={id} data-test-block={id}><BlockHomeColumn blockId={id} content={{ kind: 'chat', chatId }}>{null}</BlockHomeColumn></div>)}</>
   );
   const drawBlocks = (blocks: ReadonlyArray<[string, string]>) => act(async () => root.render(<Blocks blocks={blocks} />));
   const press = (id: string, selector: string) => act(async () => host.querySelector<HTMLElement>(`[data-test-block="${id}"] ${selector}`)!.click());

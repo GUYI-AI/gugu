@@ -21,7 +21,7 @@ const SECTION_MIN_PX = 150;
 const SECTIONS = ['unstaged', 'staged', 'pullRequests'] as const;
 
 /** A folded section takes its header, the open ones share the rest evenly; with all folded the rest is the spacer's. */
-export function sectionShares(expanded: ExpandedSections, span: number): number[] {
+function sectionShares(expanded: ExpandedSections, span: number): number[] {
   const header = span > 0 ? (SECTION_HEADER_PX / span) * 100 : 0;
   const open = SECTIONS.filter((key) => expanded[key]).length;
   const rest = 100 - header * (SECTIONS.length - open);

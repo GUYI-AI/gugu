@@ -372,7 +372,7 @@ export function terminalLegUnstartableForCreation(input: {
 }
 
 /** Resolve the leg for this creation without retiring a still-targeted TUI form. */
-export function sessionpageLegForCreation(input: {
+function sessionpageLegForCreation(input: {
   sessionpage: AgentCapabilities['sessionpage'] | null | undefined;
   preferred: 'acp' | 'tui';
   /** `terminalLegUnstartableForCreation` 的答案。 */
@@ -392,7 +392,7 @@ export function sessionpageLegForCreation(input: {
  */
 type LastStartedSessionConfiguration = NonNullable<NewSessionMemory['lastStarted']>;
 
-export function resolveInitialModel(
+function resolveInitialModel(
   provider: AgentProviderId | null,
   models: AgentModelsCapability | undefined,
   lastStarted: LastStartedSessionConfiguration | null

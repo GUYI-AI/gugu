@@ -18,9 +18,9 @@ import { composerDrafts } from './composer-drafts';
 import { implicitSessionHome } from './implicit-session-home-project';
 import { ComposerEmptyHero, NewSessionComposer } from './new-session-page';
 import { ComposerTray } from './composer-tray';
-import { cancelComposerVerb, composerVerbLook } from './composer-verb-tag';
+import { cancelComposerVerb, composerVerbLook, taskDispatchDraftKey } from './composer-verb-tag';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName, sessionComposerTrayTriggerClassName } from './session-composer-styles';
-import { ComposerVerbDock, sessionDispatchDraftKey } from './session-dispatch-composer';
+import { ComposerVerbDock } from './task-dispatch-composer';
 import { describeImplicitProjectFailure, machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
 import { openGroupFolder, rememberGroupFolder, retryGroupFolderMemory, useGroupFolderMemory, takeGroupCreationFolder, type GroupFolderChoice } from './group-agent-folder';
 
@@ -48,7 +48,7 @@ export function GroupAgentChatBody({ chatId, children }: { chatId: string; child
 
 const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { chatId: string }) {
   const { translate } = useSessionMessages();
-  const draftKey = sessionDispatchDraftKey(chatId);
+  const draftKey = taskDispatchDraftKey(chatId);
   const [selection, setSelection] = useState<Selection | undefined>(() => {
     const folder = takeGroupCreationFolder(chatId);
     return folder ? { deviceId: folder.deviceId, folder } : undefined;
@@ -99,7 +99,7 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
   const homeFailure = home.state === 'error' ? describeImplicitProjectFailure(home.error, translate) : null;
   const host = context?.host ?? machineLibraryHost(null);
   const labelOf = (id: string | null) => !id || id === localDeviceId
-    ? translate('session.deviceLocal')
+    ? translate('task.deviceLocal')
     : remoteHostsStore.device(id)?.label ?? id;
   const selectedLabel = choice ? folderName(choice.path) : translate('groupAgent.noFolder');
 
@@ -155,7 +155,7 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
       </div>
       <div className={sessionComposerDockBandClassName}>
         <div ref={dock} className={sessionComposerDockedWidthClassName} data-testid="group-agent-creation-composer">
-          {readFailed ? <button type="button" className="mb-1 px-2 text-xs underline" onClick={() => void retryGroupFolderMemory()}>{translate('sessionDispatch.projectMemoryFailed')}</button> : null}
+          {readFailed ? <button type="button" className="mb-1 px-2 text-xs underline" onClick={() => void retryGroupFolderMemory()}>{translate('taskDispatch.projectMemoryFailed')}</button> : null}
           <ComposerTray
             projectPicker={null}
             devicePicker={
@@ -237,7 +237,7 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
             <NewSessionComposer
               draftKey={draftKey}
               placeholder={translate('groupAgent.placeholder')}
-              verb={composerVerbLook('task', { label: translate('sessionDispatch.agent'), onCancel: () => cancelComposerVerb(chatId, draftKey), testId: 'task-dispatch' })}
+              verb={composerVerbLook('task', { label: translate('taskDispatch.agent'), onCancel: () => cancelComposerVerb(chatId, draftKey), testId: 'task-dispatch' })}
               taskChatId={chatId}
               birthChatId={chatId}
               workspaceId={choice?.workspaceId ?? null}
@@ -251,7 +251,7 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
                   const saved = choice ? { deviceId: choice.deviceId, projectId: choice.projectId, workspaceId: choice.workspaceId } : deviceId ? { deviceId } : null;
                   void rememberGroupFolder(userId, chatId, saved).catch((error: unknown) => {
                     log.warn('[group-agent] could not remember the folder', { error });
-                    toast({ title: translate('session.newSessionMemoryNotSaved'), tier: 'warning' });
+                    toast({ title: translate('task.newSessionMemoryNotSaved'), tier: 'warning' });
                   });
                 }
                 setComposerVerb(chatId, null);

@@ -5,7 +5,7 @@ import {
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { MarketCard, MarketCategoryBar, MarketGrid } from './desktop-market-cards';
 
-export type ConnectorMarketProps<T extends CatalogApp> = {
+type ConnectorMarketProps<T extends CatalogApp> = {
   apps: readonly T[];
   query: string;
   isConnectionKnown: (app: T) => boolean;

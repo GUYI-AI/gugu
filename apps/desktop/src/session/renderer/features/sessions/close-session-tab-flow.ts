@@ -73,7 +73,7 @@ export function confirmCloseSessionTab(
 }
 
 /** 这一块里除了会话自己那枚以外的每一枚页签(所有格子)。 */
-export function otherTabs(layout: LayoutLike, sessionId: string): ReadonlySet<string> {
+function otherTabs(layout: LayoutLike, sessionId: string): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const { pane } of layout.groups) {
     for (const id of pane.tabOrder) {

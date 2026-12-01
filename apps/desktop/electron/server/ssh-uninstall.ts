@@ -13,8 +13,8 @@ import type {
   ServerUninstallAccount,
   ServerUninstallInspection,
   ServerUninstallState,
-} from '../../src/lib/serverSshMachines'
-import type { ServerSshInstallPrompt } from '../../src/lib/serverSshInstall'
+} from '../../shared/server-ssh-machines'
+import type { ServerSshInstallPrompt } from '../../shared/server-ssh-install'
 import { buildSshArgs, classifySshFailure, lastLines, type SshTarget } from './ssh-install/logic'
 import type { SpawnSsh, SshRunResult } from './ssh-install/runner'
 import { desktopServerChannel, isServerSessionId, remoteServerPaths, SERVER_LOGIN_FOR_UNINSTALL, SERVER_LOGIN_REVOKED, serverNames, UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server-names'
@@ -65,8 +65,8 @@ export function inspectScript(): string {
   ].join('\n')
 }
 
-export type InspectedAccount = { userId: string; signedIn: boolean; email: string | null }
-export type InspectResult = { installed: boolean; supported: boolean; cleanupPending: boolean; home: string | null; archivedFor: string | null; version: string | null; accounts: InspectedAccount[] }
+type InspectedAccount = { userId: string; signedIn: boolean; email: string | null }
+type InspectResult = { installed: boolean; supported: boolean; cleanupPending: boolean; home: string | null; archivedFor: string | null; version: string | null; accounts: InspectedAccount[] }
 
 export function parseInspectOutput(stdout: string): InspectResult | null {
   const begin = stdout.lastIndexOf(INSPECT_BEGIN)
@@ -190,7 +190,7 @@ export function uninstallScript(userId: string, sessionId: string): string {
   ].join('\n')
 }
 
-export type UninstallDeps = {
+type UninstallDeps = {
   spawnSsh: SpawnSsh
   controlPath: string | null
   /** 桌面此刻登着的账号,用来在清单里标「你」。 */

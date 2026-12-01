@@ -60,12 +60,12 @@ type SidebarSessionEntry = {
  * 行 id = 代表那一个(groupRowOrder),navigate('project')、项目块照旧认它;一个都没有(哪台上都没有文件夹,
  * 或文件夹只在还没载入的机器上):行 id = 项目群,点开是项目群。
  */
-export type SidebarProjectRef =
+type SidebarProjectRef =
   | { kind: 'local'; id: string; chatId: string; name: string; activeAt: string | null; project: ProjectStore }
   | { kind: 'group'; id: string; chatId: string; name: string; activeAt: string | null };
 
 /** #6264 侧栏要知道的机器读数(由 remoteHostsStore 注入;不注入 = 全是本机,单测默认如此)。 */
-export type SidebarMachines = {
+type SidebarMachines = {
   machineOf(projectId: string): string | null;
   label(deviceId: string): string | null;
   homeDir(deviceId: string): string | null;

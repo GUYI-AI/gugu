@@ -11,7 +11,7 @@ import { GenericTabDragPreview, GenericTabItem } from '../tabs/tab-bar/generic-t
 const SessionTabAvatar = lazy(() => import('./session-tab-avatar').then((module) => ({ default: module.SessionTabAvatar })));
 const detailsMark = (sessionId: string) => <Suspense fallback={<Info size={14} />}><SessionTabAvatar sessionId={sessionId} size={16} /></Suspense>;
 
-export type SessionDetailsState = { sessionId: string };
+type SessionDetailsState = { sessionId: string };
 export class SessionDetailsResource implements TabResource {
   constructor(readonly state: SessionDetailsState) {}
   dispose() {}

@@ -61,7 +61,7 @@ function accountIsNewer(projectId: string): boolean {
   return machine ? remoteHostsStore.accountIsNewer(machine) : false;
 }
 
-export function chosenFolderOf(rowId: string, folders: readonly ShownFolder[] | null): ShownFolder | null {
+function chosenFolderOf(rowId: string, folders: readonly ShownFolder[] | null): ShownFolder | null {
   const real = folders?.filter((folder) => !folder.placeholder) ?? [];
   if (real.length === 0) return null;
   const chosen = folderChoice.get(rowId);

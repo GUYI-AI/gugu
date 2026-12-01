@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import type { AccountClosureScope } from '../../src/platform/accountClosure'
+import type { AccountClosureScope } from '../../shared/account-closure'
 import { createClosureAuthBarrier } from './auth-barrier'
 import { ClosureFailure, createDesktopClosureReceipts, scopeOf, type DesktopClosureReceiptPorts } from './receipts'
 

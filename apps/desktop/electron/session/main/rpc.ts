@@ -1,6 +1,6 @@
 import { createRPCNamespace, createRPCRouter } from '@shared/lib/ipc/rpc';
 import { agentsController } from './core/agents/controller';
-import { agentSessionController, assistantWorkController } from './core/sessions/agent-session-controller';
+import { agentSessionController } from './core/sessions/agent-session-controller';
 import { appController } from './core/app/controller';
 import { automationsController } from './core/automations/controller';
 import { browserController } from './core/browser/controller';
@@ -17,6 +17,7 @@ import { integrationsController } from './core/integrations/controller';
 import { issueController } from './core/issues/controller';
 import { mcpController } from './core/mcp/controller';
 import { mcpLibraryController } from './core/mcp-library/controller';
+import { skillLibraryController } from './core/skill-library/controller';
 import { previewServersController } from './core/preview-servers/controller';
 import { projectController } from './core/projects/controller';
 import { promptLibraryController } from './core/prompt-library/controller';
@@ -40,7 +41,6 @@ export const rpcRouter = createRPCRouter({
   agents: agentsController,
   // agent 的 session_* 跨机器动作:别的机器经 `taskhost.call` 交给这台执行。
   agentSession: agentSessionController,
-  assistantWork: assistantWorkController,
   app: appController,
   automations: automationsController,
   appSettings: appSettingsController,
@@ -67,6 +67,7 @@ export const rpcRouter = createRPCRouter({
   terminals: terminalsController,
   mcp: mcpController,
   mcpLibrary: mcpLibraryController,
+  skillLibrary: skillLibraryController,
   pullRequests: pullRequestController,
   viewState: viewStateController,
   search: searchController,

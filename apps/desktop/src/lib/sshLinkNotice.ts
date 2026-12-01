@@ -1,5 +1,5 @@
 import { createSelectStore, patch, useSelect, type SelectStore } from './selectStore'
-import type { SshLinkFailure } from './sshLink'
+import type { SshLinkFailure } from '../../shared/ssh-link'
 
 /** 要这张卡片出面的原因。纯连不上、要先登录 = 用到那台机器的地方各自就地说(登录在那里点),这里不重复、不打扰。 */
 const NOTICE_REASONS: ReadonlySet<SshLinkFailure> = new Set([

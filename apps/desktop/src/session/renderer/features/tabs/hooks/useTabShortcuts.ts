@@ -5,7 +5,7 @@ import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
  * Minimal interface required for tab navigation shortcuts.
  * Both PaneStore and EditorViewStore satisfy this shape.
  */
-export interface TabNavigationProvider {
+interface TabNavigationProvider {
   setNextTabActive: () => void;
   setPreviousTabActive: () => void;
   setTabActiveIndex: (index: number) => void;
@@ -16,7 +16,7 @@ export interface TabNavigationProvider {
   renameActiveTab?: () => boolean;
 }
 
-export interface UseTabShortcutsOptions {
+interface UseTabShortcutsOptions {
   /**
    * When false, all tab shortcuts are disabled. Use this to scope shortcuts
    * to a specific panel so they only fire when that panel is focused.

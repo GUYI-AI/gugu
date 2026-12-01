@@ -9,7 +9,7 @@ import { getIssueSessionName } from './issue-session-name';
 import { useSessionName } from './use-session-name';
 import { useWorkspaceConfig } from './use-workspace-config';
 
-export type LinkedType = 'issue' | 'pr' | null;
+type LinkedType = 'issue' | 'pr' | null;
 
 type NameRequest = { key: string; input: { title?: string; description?: string } };
 

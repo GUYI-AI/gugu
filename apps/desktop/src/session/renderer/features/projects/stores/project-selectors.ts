@@ -26,7 +26,7 @@ export function getProjectStore(projectId: string): ProjectStore | undefined {
 }
 
 /** Summary for routing the project shell; call only inside `observer` (or other MobX reactions). */
-export type ProjectViewKind =
+type ProjectViewKind =
   | 'missing'
   | 'creating'
   | 'bootstrapping'

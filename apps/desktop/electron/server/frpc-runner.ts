@@ -13,11 +13,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { RelayEndpoint } from '@gugu/core/cloud/remoteTunnel'
 
-export type FrpcProxy = { kind: 'proxy'; name: string; secretKey: string; localPort: number }
-export type FrpcVisitor = { kind: 'visitor'; name: string; serverUser: string; serverName: string; secretKey: string; bindPort: number }
+type FrpcProxy = { kind: 'proxy'; name: string; secretKey: string; localPort: number }
+type FrpcVisitor = { kind: 'visitor'; name: string; serverUser: string; serverName: string; secretKey: string; bindPort: number }
 
 /** TOML 字符串:只放我们自己生成 / 校验过的值,仍按 TOML 规则转义。纯函数。 */
-export function tomlString(value: string): string {
+function tomlString(value: string): string {
   return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 }
 
@@ -64,7 +64,7 @@ export function frpcConfig(input: { relay: RelayEndpoint; user: string; entry: F
   return `${lines.join('\n')}\n`
 }
 
-export type FrpcEvent = 'up' | 'down' | 'rejected'
+type FrpcEvent = 'up' | 'down' | 'rejected'
 
 /**
  * 一行 frpc 日志说了什么:

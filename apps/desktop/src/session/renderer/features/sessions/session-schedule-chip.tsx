@@ -44,7 +44,7 @@ export function SessionScheduleSlot({ machine, reading }: { machine: string | nu
  * 聊天形态在输入框上沿的托盘里(acp-chat-panel),终端形态在「添加上下文」左边(ContextBar 的 leading)。
  * 调用方只在有定时时放它(那条托盘 / 那一行跟着它出现)。
  */
-export function SessionScheduleChip({
+function SessionScheduleChip({
   machine,
   schedules,
 }: {

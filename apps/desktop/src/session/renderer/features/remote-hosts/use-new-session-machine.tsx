@@ -12,7 +12,7 @@ import { useMachineCreateContext, type MachineCreateContext } from '@renderer/fe
 /** 设备选择器里「本机」那一行的 id(本机不在 remoteHostsStore 里)。 */
 const LOCAL_DEVICE = 'local';
 
-export type NewSessionMachineTarget = { deviceId: string };
+type NewSessionMachineTarget = { deviceId: string };
 
 export function useNewSessionMachine(initialDeviceId?: string | null): {
   /** null = 本机。 */

@@ -22,7 +22,7 @@ export type MachineReadiness =
  * 助理那条会话跑在哪个目录:会话目录里它自己那一行 → 那个项目的路径。读的是会话目录(列出不挂载),所以是 observer 里调。
  * pending = 目录还不是此刻的读数(刚连上);missing = 此刻的目录里没有它的会话(如实说,❌ 退回主目录去读一片空)。
  */
-export type AssistantWorkdir = { state: 'found'; path: string } | { state: 'pending' } | { state: 'missing' };
+type AssistantWorkdir = { state: 'found'; path: string } | { state: 'pending' } | { state: 'missing' };
 
 export function assistantWorkdir(home: AssistantHomePlace, assistantId: string): AssistantWorkdir {
   const { sessions, live } = homeSessions(home);

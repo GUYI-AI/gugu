@@ -15,7 +15,7 @@ export class ServerPackageDeferredError extends Error {}
 
 export const isServerPackageBad = (home: string, version: string): boolean => readBadVersions(home)[version] !== undefined
 
-export type ServerTransition = { from: string; to: string; fromDir: string; toDir: string; switchedAt: number; request?: number }
+type ServerTransition = { from: string; to: string; fromDir: string; toDir: string; switchedAt: number; request?: number }
 const dataDir = (home: string) => path.join(home, 'data')
 
 export function pointCurrent(home: string, versionDir: string): void {

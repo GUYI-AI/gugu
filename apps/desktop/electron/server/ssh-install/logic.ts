@@ -16,7 +16,7 @@ import type {
   ServerSshInstallPrompt,
   ServerSshInstallWarning,
   SshConfigHost,
-} from '../../../src/lib/serverSshInstall'
+} from '../../../shared/server-ssh-install'
 import type { DirectTerminalReason } from '../../../src/session/shared/direct-terminal-link'
 import { MACHINE_LIMIT_ERROR, parseMachineLimitRefusal, type MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 import { serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
@@ -40,7 +40,7 @@ export type SshTarget = {
   options?: string[]
 }
 
-export type SshTargetProblem = { problem: 'invalid' | 'unsupportedOption' | 'command'; option?: string }
+type SshTargetProblem = { problem: 'invalid' | 'unsupportedOption' | 'command'; option?: string }
 
 const HOST_RE = /^[A-Za-z0-9_](?:[A-Za-z0-9._-]*[A-Za-z0-9_])?$/
 const USER_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/
@@ -428,12 +428,12 @@ export function describePrompt(message: string, mode = '', home = ''): Omit<Serv
 export const PROBE_BEGIN = '__GUGU_PROBE_BEGIN__'
 export const PROBE_END = '__GUGU_PROBE_END__'
 /** 与 electron/server/server-login.ts 同名常量一致;那边打、这边读。 */
-export const LOGIN_RESULT_MARK = '__GUGU_LOGIN_RESULT__'
-export const LOGIN_ERROR_MARK = '__GUGU_LOGIN_ERROR__'
+const LOGIN_RESULT_MARK = '__GUGU_LOGIN_RESULT__'
+const LOGIN_ERROR_MARK = '__GUGU_LOGIN_ERROR__'
 /** 下载脚本打给桌面看的机器可读行。 */
-export const BYTES_MARK = '__GUGU_BYTES__'
-export const TOTAL_MARK = '__GUGU_TOTAL__'
-export const MANIFEST_MARK = '__GUGU_MANIFEST__'
+const BYTES_MARK = '__GUGU_BYTES__'
+const TOTAL_MARK = '__GUGU_TOTAL__'
+const MANIFEST_MARK = '__GUGU_MANIFEST__'
 export const NO_INTERNET_MARK = '__GUGU_NO_INTERNET__'
 const ALIVE_MARK = '__GUGU_ALIVE__'
 /** 下载脚本连不上下载站时的退出码(桌面据此改走「本机下载后传过去」)。 */
@@ -445,7 +445,7 @@ const { bin: SERVER_BIN, home: SERVER_HOME } = remoteServerPaths(desktopServerCh
 export const UPLOAD_FILE = '.gugu-server-upload.tar.gz'
 
 /** 咕咕 server 带的 Node 官方构建要求 glibc ≥ 2.28(Debian 10 / Ubuntu 18.10 / RHEL 8 起)。 */
-export const MIN_GLIBC: readonly [number, number] = [2, 28]
+const MIN_GLIBC: readonly [number, number] = [2, 28]
 /** 装一次要的空间:包约 110MB,解开约 350MB,下载(或传过来的包及其副本)与解包同时在盘上。 */
 export const MIN_FREE_KB = 700 * 1024
 
@@ -609,7 +609,7 @@ export function installedProtocolUnreadable(probe: Pick<ProbeResult, 'installedV
 }
 
 /** `glibc 2.35` → [2, 35];musl / 读不到 → null。 */
-export function glibcVersion(libc: string): [number, number] | null {
+function glibcVersion(libc: string): [number, number] | null {
   const match = libc.match(/glibc\s+(\d+)\.(\d+)/i)
   return match ? [Number(match[1]), Number(match[2])] : null
 }
@@ -915,7 +915,7 @@ export function machineLimitFromLoginError(error: string | null): { refusal: Mac
   return { refusal: parseMachineLimitRefusal(error.slice(MACHINE_LIMIT_ERROR.length).trim()) }
 }
 
-export type LoginOutcome =
+type LoginOutcome =
   | { ok: true; userId: string; email: string | null; others: string[]; deviceId: string | null }
   | { ok: false; error: string | null }
 

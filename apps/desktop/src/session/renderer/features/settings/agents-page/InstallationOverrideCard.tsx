@@ -10,7 +10,7 @@ import { Button } from '@renderer/lib/ui/button';
 import { looksLikeAbsolutePath } from './installation-sources';
 import { isImeComposing } from '@/lib/ime';
 
-export type InstallationOverrideCardProps = {
+type InstallationOverrideCardProps = {
   vm: HostDependencyInstallation;
   /** Initial value from persisted selection, if any. */
   initialValue?: string;

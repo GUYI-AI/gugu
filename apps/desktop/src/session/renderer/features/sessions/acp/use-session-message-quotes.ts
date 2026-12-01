@@ -25,7 +25,7 @@ type Target = Parameters<NonNullable<ChatCommands['onMessageTextMount']>>[0];
 const log = rendererLogger('session/message-actions');
 
 /** What a task page adds to the chat's message menu: the desktop edits and forks; the phone lifts the bubble as the chat's phone menu does. */
-export type SessionMessageActions = {
+type SessionMessageActions = {
   canEdit?: (itemId: string) => boolean;
   onEdit?: (itemId: string) => void;
   onForkSession?: () => void;

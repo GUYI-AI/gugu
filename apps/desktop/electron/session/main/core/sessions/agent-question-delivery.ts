@@ -1,7 +1,7 @@
 import { questionAnswerError, type PendingRequest, type Settlement } from '@gugu/session-core/session-record';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import { log } from '@main/lib/logger';
-import type { AskAnswer } from '../asks';
+import type { AskAnswer, AskResult } from '../asks/ask';
 import { publicQuestionCard, type PublicQuestionCard } from './agent-question-model';
 
 type Question = PendingRequest & { origin: NonNullable<PendingRequest['origin']> };
@@ -41,7 +41,7 @@ export function restoredAgentQuestion(settlement: Settlement): { request: Questi
 }
 
 export function deliverAgentQuestionAnswer(sessionId: string, projectId: string, request: Question, answerMessageId: string,
-  result: Promise<import('../asks').AskResult>): void {
+  result: Promise<AskResult>): void {
   void result.then(async (answer) => {
     if (typeof answer === 'string') return;
     const submitted = Boolean(answer.answers);

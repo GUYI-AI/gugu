@@ -170,6 +170,13 @@ export type SessionRuntimeCompatibility =
   | {
       kind: 'semver-supported-floor';
       supportedFloor: string;
+      /**
+       * First version this harness's integration does not support (a later major that changed its storage or flags).
+       * A version read at or above it is refused like one below the floor, with `unsupportedHint` as the remedy.
+       */
+      unsupportedFrom?: string;
+      /** What to install instead, shown when the version is at or above `unsupportedFrom`. */
+      unsupportedHint?: string;
       versionArgs: readonly string[];
       /** Probe the harness itself (the default) or the interpreter that launches it. */
       runtime?: 'harness' | 'node';
@@ -709,6 +716,25 @@ export interface NativeHome {
 }
 
 /**
+ * #1800 这一家**自己**读技能(`<目录>/<名字>/SKILL.md`)的那几处 —— 新建任务的技能选择器、市场「技能」页的项目只读组、
+ * 用户技能库(它就是各家用户级目录的实时视图)和「这一家自己已有同名的就不再挂」都只读这一份,❌ 各处另写目录表。
+ *
+ * - `configRoot`:相对这一家**正在读的**配置根(托管了就是托管那份;解析见宿主 `harnessSkillDirs`)。
+ * - `home`:相对 OS home 的共享目录(如 `.agents/skills`,几家都读)。
+ * - `project`:相对项目目录。
+ * - `builtIn`:配置根里这一家自带、自己会重新长出来的(如 Codex 的 `skills/.system`)—— 不算用户的技能。
+ *
+ * 没声明 = 咕咕没核实过这一家读哪里:用户技能照样经平台块的清单送到,只是这一家自己的那份列不出来。
+ */
+export interface HarnessSkills {
+  configRoot?: readonly string[];
+  home?: readonly string[];
+  project: readonly string[];
+  builtIn?: readonly string[];
+  evidence: string;
+}
+
+/**
  * 用户 shell 里**这一家自己的**环境变量名(品牌前缀、它自己的数据根、它自己的模型旋钮)。
  * 多家共用的厂商 SDK 约定(`OPENAI_API_KEY`、`AWS_*`、`GOOGLE_*`…)不在这里,在 session-core `agent-env.ts`。
  * 宿主取全部注册插件的并集:白名单对每条会话一样(一个名字只是「这一家会读」,别家不读也无害)。
@@ -930,6 +956,8 @@ export interface SessionBundleDescriptor {
   configRoot?: AgentConfigRoot;
   /** 见 `NativeHome`。 */
   nativeHome?: NativeHome;
+  /** 见 `HarnessSkills`。 */
+  skills?: HarnessSkills;
   /** 见 `ShellEnv`。 */
   shellEnv?: ShellEnv;
   /**
@@ -1912,6 +1940,8 @@ const sessionRuntimeCompatibilitySchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('semver-supported-floor'),
     supportedFloor: semverSchema,
+    unsupportedFrom: semverSchema.optional(),
+    unsupportedHint: z.string().min(1).optional(),
     versionArgs: z.array(z.string().min(1)).min(1),
     runtime: z.enum(['harness', 'node']).optional(),
   }).strict(),
@@ -2048,6 +2078,14 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
   configRoot: agentConfigRootSchema.optional(),
   /** ⚠️ 同上:少了这一条,`nativeHome` 会被 zod 静默剥掉,读记录的宿主就找不到这一家的配置根。 */
   nativeHome: z.object({ envVar: z.string().min(1), userPath: z.string().min(1), evidence: z.string().min(1) }).strict().optional(),
+  /** ⚠️ 同上:少了这一条,`skills` 会被 zod 静默剥掉,技能目录就只剩各处自己猜。 */
+  skills: z.object({
+    configRoot: z.array(z.string().min(1).refine((path) => !path.startsWith('/') && !path.split('/').includes('..'))).optional(),
+    home: z.array(z.string().min(1).refine((path) => !path.startsWith('/') && !path.split('/').includes('..'))).optional(),
+    project: z.array(z.string().min(1).refine((path) => !path.startsWith('/') && !path.split('/').includes('..'))),
+    builtIn: z.array(z.string().min(1).refine((path) => !path.startsWith('/') && !path.split('/').includes('..'))).optional(),
+    evidence: z.string().min(1),
+  }).strict().optional(),
   /** ⚠️ 同上:少了这一条,`shellEnv` 会被 zod 静默剥掉,这一家的变量就到不了它的进程。 */
   shellEnv: z.object({
     passThrough: z.array(z.string().regex(/^[A-Z][A-Z0-9_]*$/)).optional(),

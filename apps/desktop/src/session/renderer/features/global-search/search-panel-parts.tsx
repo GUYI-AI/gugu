@@ -86,7 +86,7 @@ export const ChatFace = observer(function ChatFace({ chatId, name, topic, peerId
 /** A person's or an agent's face, as their row and their messages draw it. */
 export const PersonFace = observer(function PersonFace({ userId, name }: { userId: string; name: string }) {
   const identity = useAvatarIdentity(userId)
-  return <Avatar name={identity?.display_name ?? name} avatarUrl={identity?.avatar} seed={userId} size={ONE_LIST_AVATAR_PX} isAgent={identity?.type === 'agent'} still />
+  return <Avatar name={identity?.display_name ?? name} avatarUrl={identity?.avatar} seed={userId} size={ONE_LIST_AVATAR_PX} isAgent={identity?.type === 'agent'} />
 })
 
 /** A task's face, as its row in the one list draws it: its agent's, with its status. */

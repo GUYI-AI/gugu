@@ -249,6 +249,10 @@
   background: transparent;
 }
 .gg-md [data-streamdown='code-block-body'] :is(pre, code) { background: transparent; }
+/* The body is the block's one scroller: Streamdown caps it (`codeBlockMaxHeight`, 400px) and scrolls it both ways.
+   A `pre` that scrolled sideways by itself put its scrollbar at the end of the code, reachable only after scrolling
+   the body to the bottom. */
+.gg-md [data-streamdown='code-block-body'] pre { overflow: visible; }
 /* Streamdown 2.5 gives a code line its `block` class only when line numbers are on. Its lines only: code painted by
    `paintHighlight` (the transcript's runs, App pages) is one span per token with the line breaks between them. */
 .gg-md [data-streamdown='code-block-body'] pre > code > span { display: block; }

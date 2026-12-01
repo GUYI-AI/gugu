@@ -13,7 +13,7 @@ import { REMOTE_PROTOCOL_VERSION, serverProtocolTooOld } from '@gugu/core/cloud/
 import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { readCachedDevices } from '../store/devicesCache'
-import { TUNNEL_MACHINES_CHANNELS, type TunnelState, type TunnelWant } from './tunnelMachines'
+import { TUNNEL_MACHINES_CHANNELS, type TunnelState, type TunnelWant } from '../../shared/tunnel-machines'
 import {
   SSH_LINK_CHANNELS,
   SshLinkError,
@@ -24,7 +24,7 @@ import {
   type SshLinkAnswer,
   type SshLinkPromptEvent,
   type SshUpgradeEvent,
-} from './sshLink'
+} from '../../shared/ssh-link'
 
 type ElectronBridge = {
   invoke(channel: string, ...args: unknown[]): Promise<unknown>

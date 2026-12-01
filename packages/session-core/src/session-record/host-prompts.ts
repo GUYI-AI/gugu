@@ -9,6 +9,8 @@ export type PromptTurnReceipts = { byReceipt(digest: string): PromptTurn[]; byNa
 
 /** Why a record's turn kept the record's own name: no prompt opened it, no turn was kept for its prompt, or several were. */
 export type TurnNameMiss = 'not-a-prompt' | 'no-receipt' | 'ambiguous';
+/** How a running turn gave way to the record's copy of it: under the runtime's name (`kept`), or why not. */
+export type TurnHandover = 'kept' | TurnNameMiss;
 
 /**
  * A person's prompt as they sent it, in place of the native prompt an agent's record holds for it.
@@ -76,7 +78,8 @@ export class HostPrompts {
       });
       const restored = items.every((item, index) => item === turn.items[index]) ? turn : { ...turn, items };
       const found = this.nameOf(restored);
-      if ('miss' in found && found.miss === 'no-receipt') complete = false;
+      // A turn not named yet can still be: by a receipt kept later, or by an id the agent gives at the end of the turn.
+      if ('miss' in found && found.miss !== 'not-a-prompt') complete = false;
       const next = 'link' in found ? renamed(restored, found.link) : restored;
       if ('miss' in found) this.misses.set(next.id, found.miss);
       else this.misses.delete(next.id);
