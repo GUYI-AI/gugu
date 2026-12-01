@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { Popover } from '@/components/ui/Popover';
-import { MessageQuoteFrame } from '@/components/chat/MessageQuote';
+import { MessageQuoteFrame } from '@/components/chat/MessageQuoteFrame';
 import { Reply } from '@/lib/icons';
 import '@/components/chat/chat-reply-quote.css';
 

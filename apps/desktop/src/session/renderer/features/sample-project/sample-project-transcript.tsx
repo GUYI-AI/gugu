@@ -6,7 +6,7 @@ import type { MemberProfileCardModel } from '@/components/MemberProfileCard';
 import { memberNameHue } from '@/lib/memberNameHue';
 import { ComposerCardFrame, TaskCardHandedTo, TaskStatusMark } from '@/components/chat/ComposerCardView';
 import { FileAttachmentCard } from '@/components/chat/FileAttachmentCard';
-import { MessageQuoteFrame } from '@/components/chat/MessageQuote';
+import { MessageQuoteFrame } from '@/components/chat/MessageQuoteFrame';
 import { buildBubbleStyle } from '@/components/chat/messageBubbleStyle';
 import { useMentionRender } from '@/components/chat/useMentionRender';
 import '@/components/chat/messageBubbleChrome.css';
