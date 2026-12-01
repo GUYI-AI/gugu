@@ -83,7 +83,6 @@ import { clearTraceLeftovers } from './session/main/core/resource-monitor/captur
 import { createScreenCapture } from './device-actions/screen-capture'
 import { applyNativeThemePreference } from './native-appearance'
 import { createDeviceActionCaller, type DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
-import type { DeviceActionResult } from '@gugu/core/shared/deviceActions'
 import {
   createLogger,
   currentLogFile,
@@ -588,16 +587,14 @@ import type { DevicePreferences } from '../shared/device-preferences'
 import { HOST_SYSTEM_LANGUAGES_CHANNEL, hostText, updateRestartCopy } from '../shared/host-localization'
 
 // ── Dual-instance support ────────────────────────────────────────────────────
-// CLI arg (preferred): --user-data-dir=/path/to/dir ; env fallback: GUGU_USER_DATA_DIR=/path/to/dir
-function getArgValue(flag: string): string | undefined {
-  const arg = process.argv.find((a) => a.startsWith(`${flag}=`))
-  return arg ? arg.slice(flag.length + 1) : undefined
-}
 
 import { writeSharedUserDataPointer } from './session/headless/shared-user-data'
 import { removeLegacyBrowserLogins } from './lib/remove-legacy-browser-logins'
 import { removeLegacyAssistantPanelState } from './lib/remove-legacy-assistant-panel-state'
 import { enterUserDataDirectory } from './working-directory'
+import { definedEnv, getArgValue } from './process-args'
+import { appInstallFrom, hoistDevicePictures } from './device-action-results'
+import { ptySessionCallerContext, sessionpageSurfaceKey } from './sessionpage/session-surface'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。
@@ -843,18 +840,6 @@ if (SERVER_MODE) {
 // F33 渲染进程推来的会话(见下面 human-auth-session:write / clear)。桌面模式的 getAuth 平时就用它。
 let pushedHumanAuth: PushedRuntimeAuth = undefined
 let humanAuthRevision = 0
-/**
- * #7290 `app_install { device }` from another machine of the owner's (`fromDevice`), as this machine's App action: a part of
- * their folder's package, sent over the device channel (`package_part`); then that package, installed here as a folder
- * (`package_upload` + `package_digest` → `install_folder_package`, only from the bytes of that digest); or a card, by its
- * message.
- */
-function appInstallFrom(fromDevice: string, action: Record<string, unknown>): Record<string, unknown> {
-  const { package_part: part, package_upload: upload, package_digest: digest, action: _app, device: _device, ...rest } = action
-  if (part !== undefined) return { ...(part as Record<string, unknown>), action: 'receive_package_part', from_device: fromDevice }
-  if (upload !== undefined || digest !== undefined) return { ...rest, action: 'install_folder_package', from_device: fromDevice, upload_id: upload, digest }
-  return { ...action, action: 'install_attachment' }
-}
 
 function desktopAuthProvider(): RuntimeAuthProvider {
   return (authProvider ??= createPushedRuntimeAuthProvider(() => pushedHumanAuth))
@@ -3669,14 +3654,6 @@ type EmdashSessionStartInfo = Omit<EmdashStartInfo, 'lifecycle'>
 // `contextWindow` 时就漏了它,typecheck 照样绿:属性是**展开**进去的,而 TS 的多余属性检查只管
 // 字面量、不管展开,所以那条边界上一个编译期保护都没有。删掉副本、认真身,才谈得上「加字段会被编译器拦住」。
 type LocalSessionBridgeContext = EmdashSessionStartInfo
-// 会话页那侧把 override.env 合进 Record<string, string> 再交给 pty;NodeJS.ProcessEnv 的值类型是
-// string | undefined,过不了编译期契约(@@@4865 之前被运行时 createRequire 的 cast 掩住)。
-// 运行时 process.env 从不含 undefined 值(赋 undefined 会被转成字符串),这里只是把类型说实。
-function definedEnv(env: NodeJS.ProcessEnv): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const [key, value] of Object.entries(env)) if (value !== undefined) out[key] = value
-  return out
-}
 let emdashBridge: EmdashBridgeModule | null = null
 let reconcileSessionpagePlatformOnResume: (() => Promise<void>) | null = null
 let sessionpagePlatformRecovery: SessionpagePlatformRecoveryCoordinator | null = null
@@ -3694,16 +3671,6 @@ let localSessionActionDispatcher: ((
 let crossMachineSessions: CrossMachineSessions | null = null
 let crossMachineRequester: ReturnType<typeof createDeviceRpcRequester> | null = null
 let deviceActionCallerInstance: DeviceActionCaller | null = null
-/**
- * 设备动作结果里的图(截图、剪贴板里的图)在 data.pictures:提到顶层 `pictures`,交给 MCP 那层变成图片块给 agent 看
- * (withPictures),❌ 让 base64 以文字进上下文。
- */
-function hoistDevicePictures(result: DeviceActionResult): unknown {
-  if (!result.ok || !result.data || typeof result.data !== 'object' || Array.isArray(result.data)) return result
-  const { pictures, ...data } = result.data as { pictures?: unknown }
-  if (!Array.isArray(pictures) || pictures.length === 0) return result
-  return { ...result, data, pictures }
-}
 
 /**
  * Agent native actions stay on this computer; other devices are discovery-only.
@@ -3978,35 +3945,6 @@ function runLocalSessionAction(
 ): Promise<unknown> {
   if (!localSessionActionDispatcher) throw new Error('local session actions are unavailable')
   return localSessionActionDispatcher(auth, context, action, signal)
-}
-
-// @@@session-graph PTY caller coordinates — the session coordinates a session-page TUI's gugu tools bind to.
-// Same five ids the ACP path binds; the PTY start info now CARRIES workspaceId rather than the host
-// filling in '' (which every workspace check downstream then read as "workspace not ready", refusing
-// spawn/open_in_tab on a session that had a perfectly good workspace). A projection, not a defaults site:
-// a missing id must fail where it is missing, not be papered over here.
-function ptySessionCallerContext(info: EmdashPtySessionpageStartInfo): EmdashSessionStartInfo {
-  return {
-    sessionId: info.sessionId,
-    projectId: info.projectId,
-    workspaceId: info.workspaceId,
-    providerId: info.providerId,
-    cwd: info.cwd,
-  }
-}
-
-/**
- * 会话页那条会话的咕咕格子号。
- *
- * 一条 conversation 一个格子（不是一个 agent 一个）：同一个会话页会话可能先后走 claude TUI、
- * codex app-server 与 GUI ACP 三条腿，它们说的是同一条会话，工具面也该是同一个。
- *
- * 前缀故意还叫 `taskpage:`(PR-2 没改):这个 key 是 `<name>-grants.json` 里每一行的主键。tmux 里跑着的 agent 手上的卡
- * 只有地址(slot)和 capability,宿主重启后靠 capability 找回盘上那一行(gugu-mcp-host.ts dormantFor),再从这个 key
- * 认出是哪条会话(stable-mcp-persistence.ts)。改前缀就得迁 grants 文件,不迁的话跑着的卡就认不回来。
- */
-function sessionpageSurfaceKey(sessionId: string): string {
-  return `taskpage:${sessionId}`
 }
 
 // @@@fail-loud(owner 拍板 2026-07-24):会话页起不来(桥缺件/资产损坏/boot 失败)= 应用级
