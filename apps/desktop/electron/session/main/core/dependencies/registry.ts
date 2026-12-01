@@ -13,7 +13,7 @@ function buildAgentDependencies(): DependencyDescriptor[] {
   return pluginRegistry.getAll().flatMap(buildDescriptorsFromProvider);
 }
 
-export const DEPENDENCIES: DependencyDescriptor[] = [
+const DEPENDENCIES: DependencyDescriptor[] = [
   ...CORE_DEPENDENCIES,
   ...buildAgentDependencies(),
 ];

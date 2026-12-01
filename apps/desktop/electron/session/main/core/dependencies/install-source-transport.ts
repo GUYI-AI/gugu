@@ -15,7 +15,7 @@ function value(env: NodeJS.ProcessEnv, key: string): string {
   return upper ?? lower ?? '';
 }
 
-export function installProxyRoute(env: NodeJS.ProcessEnv, url: string): string | null {
+function installProxyRoute(env: NodeJS.ProcessEnv, url: string): string | null {
   if (env.SSL_CERT_FILE || env.SSL_CERT_DIR) throw new UnmeasurableInstallTransport('custom-trust-store');
   const destination = new URL(url);
   if (!['http:', 'https:'].includes(destination.protocol)) throw new UnmeasurableInstallTransport('unsupported-url-scheme');
