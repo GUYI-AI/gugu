@@ -635,9 +635,12 @@ describe('names in global search', () => {
     expect(remote.opened).toEqual([conversationLink(OTHER)])
   })
 
-  it('a person or my agent opens their 1:1 (beside on Ctrl/Cmd), as their avatar does; someone else\'s agent its profile', async () => {
-    publishContactSummaries([{ id: 'person-1', name: '设计师小林' }, { id: 'mine-1', name: '设计助手' }, { id: 'theirs-1', name: '设计机器人' }])
+  it('a person or my agent opens their 1:1 (beside on Ctrl/Cmd), as their avatar does; someone else\'s agent, me, and one not loaded yet their card', async () => {
+    publishContactSummaries([{ id: 'person-1', name: '设计师小林' }, { id: 'mine-1', name: '设计助手' }, { id: 'theirs-1', name: '设计机器人' },
+      { id: 'me-1', name: '设计我自己' }, { id: 'unknown-1', name: '设计新人' }])
     publishIdentityDirectory({
+      'person-1': displayIdentity('person-1', { type: 'human', display_name: '设计师小林' }),
+      'me-1': displayIdentity('me-1', { type: 'human', display_name: '设计我自己' }),
       'mine-1': displayIdentity('mine-1', { type: 'agent', display_name: '设计助手', owner_user_id: 'me-1' }),
       'theirs-1': displayIdentity('theirs-1', { type: 'agent', display_name: '设计机器人', owner_user_id: 'someone-else' }),
     }, ensureIdentity)
@@ -652,6 +655,13 @@ describe('names in global search', () => {
       await act(async () => row('设计机器人').click())
       expect((openContact.mock.calls[0]![0] as CustomEvent).detail, 'someone else\'s agent has no 1:1 of mine').toBe('theirs-1')
       expect(remote.opened, 'its profile, no 1:1').toHaveLength(2)
+      await act(async () => row('设计我自己').dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true })))
+      expect((openContact.mock.calls[1]![0] as CustomEvent).detail, 'I have no 1:1 with myself').toBe('me-1')
+      ensureIdentity.mockClear()
+      await act(async () => row('设计新人').click())
+      expect((openContact.mock.calls[2]![0] as CustomEvent).detail, 'not loaded yet: no DM is assumed').toBe('unknown-1')
+      expect(ensureIdentity, 'and it is asked for').toHaveBeenCalledWith(['unknown-1'])
+      expect(remote.opened, 'no 1:1 tried for either').toHaveLength(2)
     } finally {
       window.removeEventListener(UI_EVENTS.openContact, openContact)
     }
