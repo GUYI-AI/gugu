@@ -11,7 +11,6 @@ function loadModelWiring() {
   const sessionIdForAgent = vi.fn<(_agent: string) => string | null>().mockReturnValue(null)
   const applyEmdashSessionModelSelection = vi.fn(async () => ({ applied: 'reload', nativeSession: 'preserved' }))
   const globals = {
-    Error,
     findLocalAgentByUserId: vi.fn<(_agent: string) => Promise<typeof localAgent | null>>().mockResolvedValue(localAgent),
     catalogEngineIdForAgent: vi.fn<() => string | null>().mockReturnValue('catalog-engine'),
     engineIdForAgentType: vi.fn(),
@@ -27,15 +26,21 @@ function loadModelWiring() {
     authProvider: auth,
     process: { env: {} },
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('async function applyAgentModelSelectionOnDevice(')
-  const end = source.indexOf('registerSessionpageAgentIpcHandlers({', start)
-  expect(start).toBeGreaterThanOrEqual(0)
-  expect(end).toBeGreaterThan(start)
-  const { outputText } = ts.transpileModule(source.slice(start, end), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/agent-model-selection-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const apply = runInNewContext(`${outputText}\napplyAgentModelSelectionOnDevice`, globals) as (
+  const apply = runInNewContext(`${outputText}\nexports.createAgentModelSelectionHost(options)`, {
+    require: () => globals,
+    exports: {},
+    Error,
+    process: globals.process,
+    options: {
+      currentAuthProvider: () => auth,
+      getSessionpageLocalDelivery: globals.getSessionpageLocalDelivery,
+      loadEmdashBridge: globals.loadEmdashBridge,
+    },
+  }) as (
     input: { agentUserId: string; engineId: string | null; selection: typeof selection },
   ) => Promise<unknown>
   return { apply, sessionIdForAgent, applyEmdashSessionModelSelection, ...globals }
