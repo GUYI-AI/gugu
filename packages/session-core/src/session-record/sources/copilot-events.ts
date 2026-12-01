@@ -13,7 +13,8 @@ import {
   type SessionRecordSourceOptions,
   toolCallResult,
   toolCallStart,
-  toolKindTable
+  toolKindTable,
+  failedBoundary,
 } from './shared';
 
 
@@ -127,7 +128,7 @@ function decode(event: Record<string, unknown>): RecordEntry[] {
       return [boundary({ kind: 'turn_aborted' })];
     case 'session.error':
       // 重试用尽、这一轮停在错误上。
-      return [boundary({ kind: 'turn_failed' })];
+      return [boundary(failedBoundary(data.message, data.statusCode))];
     default:
       return [];
   }

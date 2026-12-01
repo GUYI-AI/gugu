@@ -13,7 +13,8 @@ import {
   type SessionRecordSourceOptions,
   toolCallStart,
   toolCallResult,
-  toolKindTable
+  toolKindTable,
+  failedBoundary,
 } from './shared';
 import { SqlitePollSource, openSessionDb } from './sqlite-db';
 
@@ -333,7 +334,10 @@ function settledOf(data: Record<string, unknown>): Settled | null {
   const at = typeof value === 'number' && Number.isFinite(value) ? value : undefined;
   const stamp = at !== undefined ? { at } : {};
   const error = asRecord(data.error);
-  if (error) return { ...stamp, boundary: error.name === 'MessageAbortedError' ? { kind: 'turn_aborted' } : { kind: 'turn_failed' } };
+  if (error) {
+    const said = asRecord(error.data);
+    return { ...stamp, boundary: error.name === 'MessageAbortedError' ? { kind: 'turn_aborted' } : failedBoundary(said?.message, said?.statusCode) };
+  }
   if (at === undefined || data.finish === 'tool-calls') return null;
   return { ...stamp, boundary: { kind: 'turn_end', stopReason: data.finish === 'length' ? 'max_tokens' : 'end_turn' } };
 }
