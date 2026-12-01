@@ -354,3 +354,48 @@ it('publishes a newly listed DM together with its previously unknown identity', 
     expect(imSelectors.identitiesById(repository.snapshot())['new-peer']?.display_name).toBe('name-new-peer')
   } finally { repository.close() }
 })
+
+describe('projection lifecycle and scheduler', () => {
+  it('keeps non-list journal observations out of a hydrated projection', async () => {
+    const projection = createChatProjection(VIEWER)
+    const rows = await projection.hydrate('5', signal())
+    calls.length = 0
+    const result = await projection.advance([
+      { revision: '6', event: 'reaction_changed', chatId: 'g-1', entityId: 'reaction-1' },
+      { revision: '7', event: 'member_read_changed', chatId: 'd-1', entityId: PEER },
+      { revision: '8', event: 'delivery_changed', chatId: 'g-2', entityId: 'delivery-1', receipt: true },
+    ], '8', signal())
+    expect(result).toBeNull()
+    expect(projection.current()).toBe(rows)
+    expect(calls).toEqual([])
+  })
+
+  it('clears local deletion and archive evidence when resetting the reader', async () => {
+    const projection = createChatProjection(VIEWER)
+    const before = (rowsByKey.get('chats') ?? []).map(row => row as ReturnType<typeof chatRow>)
+    rowsByKey.set('chats', before.map(row => row.id === 'g-2' ? { ...row, status: 'archived' } : row))
+    await projection.hydrate('5', signal())
+    expect(projection.isConversationArchived('g-2')).toBe(true)
+    projection.confirmPersonalDeletion({ chat_id: 'g-1', deleted_at: '2026-11-06T00:00:00Z' })
+    expect(projection.isConversationDeleted('g-1')).toBe(true)
+    projection.reset()
+    expect(projection.current()).toEqual([])
+    expect(projection.ledger()).toEqual([])
+    expect(projection.isConversationArchived('g-2')).toBe(false)
+    expect(projection.isConversationDeleted('g-1')).toBe(false)
+    rowsByKey.set('chats', before)
+    expect((await projection.hydrate('8', signal())).map(row => row.id)).toEqual(['d-1', 'g-2', 'g-1'])
+  })
+
+  it('releases a failed entity wave so the next observation can complete it', async () => {
+    const projection = createChatProjection(VIEWER)
+    await projection.hydrate('5', signal())
+    const op = { revision: '6', event: 'message_created', chatId: 'g-1', entityId: 'm-1' } as const
+    errorsByKey.set('rpc:list_chat_previews', { message: 'Preview server unavailable' })
+    await expect(projection.advance([op], '6', signal())).rejects.toThrow('Preview server unavailable')
+    expect(projection.ledger().at(-1)).toMatchObject({ ok: false, error: 'Preview server unavailable' })
+    errorsByKey.delete('rpc:list_chat_previews')
+    expect(await projection.advance([op], '6', signal())).not.toBeNull()
+    expect(projection.ledger().at(-1)).toMatchObject({ ok: true, revisions: ['6', '6'] })
+  })
+})
