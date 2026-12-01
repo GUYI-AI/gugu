@@ -762,14 +762,14 @@ function MachineRow({ machines, group }: { machines: readonly FolderCardMachine[
             aria-label={translate('projects.folders.machinesMore', { count: hidden })} onClick={stop}>
             +{hidden}
           </PopoverTrigger>
-          <PopoverContent side="bottom" align="end" className="w-64 gap-0.5 p-1.5" onClick={stop} onKeyDown={stop}
+          <PopoverContent side="bottom" align="end" className="w-64 gap-0 p-2" onClick={stop} onKeyDown={stop}
             data-testid="project-folder-machines-list">
             <div className="flex items-center justify-between px-2 py-1 text-xs text-foreground-muted">
               <span>{translate('projects.folders.machineCount', { count: machines.length })}</span>
               <span>{translate('projects.folders.machinesOnline', { count: online })}</span>
             </div>
             {machines.map((m) => (
-              <div key={machineKey(m)} className="flex min-w-0 items-center gap-2 px-2 py-1.5">
+              <div key={machineKey(m)} className="flex min-w-0 items-center gap-2 px-2 py-2">
                 {m.kind === 'server' ? <Server className="size-3.5 shrink-0 text-foreground-muted" /> : <Monitor className="size-3.5 shrink-0 text-foreground-muted" />}
                 <span className="min-w-0 flex-1 truncate">{m.label}</span>
                 <span className="shrink-0 text-xs text-foreground-muted">{translate(m.online ? 'projects.folders.machineOnline' : 'machinePicker.offline')}</span>
