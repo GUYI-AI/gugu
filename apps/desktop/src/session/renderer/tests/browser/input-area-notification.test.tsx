@@ -140,7 +140,7 @@ it('carries an earlier device "Got it" onto the account once, without showing th
   expect(account.writes.length > 0 && account.writes.every(value => value === 'seen')).toBe(true)
 })
 it.each(['zh-CN', 'en-US'] as const)('lays the %s explanation diagram out from its own label lengths', async locale => {
-  setLocalePreference(locale); writeDevicePreferences({ composerListeningIntroSeen: false })
+  setLocalePreference(locale); account.row = {}; ownSettings.set(['user'], account.row)
   await mount(agents.map((agent, i) => i < 3 ? agent : { ...agent, listen_mode: 'passive' })); await type()
   await until('explanation opens', () => page.getByTestId('composer-notification-intro').elements().length === 1)
   const intro = page.getByTestId('composer-notification-intro').element()
