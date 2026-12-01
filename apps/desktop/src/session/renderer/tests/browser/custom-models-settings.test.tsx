@@ -880,6 +880,19 @@ it('adds a connection with the several models checked from the list its address 
   expect(state.saved?.models.map(({ id }) => id)).toEqual(['model-a', 'model-c', 'model-d']);
   expect(state.saved?.endpoints).toEqual([{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }]);
 });
+it('adding a connection whose address lists no models says so, and saves the name typed by hand', async () => {
+  state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], models: [], failures: [{ step: 'models', reason: 'no-list' }] };
+  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
+  await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
+  await expect.element(page.getByText('This address does not list its models. Type the model name.')).toBeVisible();
+  await userEvent.fill(page.getByRole('textbox', { name: 'Model name', exact: true }), 'typed-model');
+  await userEvent.click(page.getByRole('button', { name: 'Add model', exact: true }));
+  await expect.element(page.getByTestId('custom-model-picker').getByRole('button', { name: 'Remove typed-model' })).toBeVisible();
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await until('the form saved', () => state.saved !== null);
+  expect(state.saved?.models.map(({ id }) => id)).toEqual(['typed-model']);
+});
 it('a preset offers the models its list read returned as candidates for the name', async () => {
   state.testResult = { kind: 'listed', models: ['glm-5', 'glm-5-air'] };
   render(<CustomModelDialog machine={null} connection={unnamed('api')} onClose={() => {}} />);
