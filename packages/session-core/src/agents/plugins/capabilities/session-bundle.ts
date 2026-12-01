@@ -105,7 +105,7 @@ export interface SessionpageTerminalInputDeclaration {
   measurement: string;
 }
 
-export interface SessionpagePromptInputDeclaration {
+interface SessionpagePromptInputDeclaration {
   multiline: 'bracketed-paste' | 'plain';
   evidence: string;
 }
@@ -477,7 +477,7 @@ export const SESSION_COEXISTENCE_DIMENSIONS = [
  * 答案键的维度想声称「我在抽象里有落点」,就得指得出落在哪个具名槽位,
  * 而不是往一张手写字符串表里贴个名字。
  */
-export type SessionBundleUnitDimension = keyof SessionBundleDescriptor['units'];
+type SessionBundleUnitDimension = keyof SessionBundleDescriptor['units'];
 
 export const SESSION_BUNDLE_UNIT_DIMENSIONS = [
   'mcp',

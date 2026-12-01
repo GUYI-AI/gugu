@@ -197,7 +197,7 @@ export function closeActive(
  * Uses the CURRENT active turn's id — not a tentative next-turn id — so the
  * lookup matches the items already stored in the turn.
  */
-export function isNewUserMessage(
+function isNewUserMessage(
   active: TranscriptTurn | null,
   event: Extract<NormalizedEvent, { kind: 'message' }>,
   segment: SegmentState
