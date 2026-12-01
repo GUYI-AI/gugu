@@ -7,9 +7,7 @@ import { app, type ipcMain } from 'electron'
 import { requireRuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { createLogger } from './lib/logger'
 import { PROJECT_FILE_STREAM } from './projectFileHost'
-import { createWorkingCopyStreamer } from './sessionpage/host-api/app-host'
-import { MACHINE_FILE_STREAM } from './sessionpage/host-api/file-streams'
-import { loadProjectUtils } from './sessionpage/host-api/projects'
+import { workingCopyStreams } from './sessionpage/host-api/app-host'
 import { loadContextThreshold } from './sessionpage/host-api/platform-models'
 import { givesAgentTools } from '@shared/extensions/app-places'
 import { makeIdentityClient } from './supabase'
@@ -123,12 +121,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
         streams: {
           [PROJECT_FILE_STREAM]: desktopFiles.stream,
           // The link's own account: a working copy streams only to it, as its app calls answer only it.
-          [MACHINE_FILE_STREAM]: createWorkingCopyStreamer(async () => process.env.GUGU_SERVER_ACCOUNT ?? '', async (projectId, workspaceId) => {
-            const { resolveWorkspace } = await loadProjectUtils()
-            const workspace = await resolveWorkspace(projectId, workspaceId)
-            if (!workspace) throw new Error(`No workspace ${workspaceId} in project ${projectId}`)
-            return workspace.path
-          }),
+          ...workingCopyStreams(async () => process.env.GUGU_SERVER_ACCOUNT ?? ''),
         },
       })
       await emdash.startSessionPtyAttachServer(app.getPath('userData'), { link, serverUpdate: callServerUpdate,
