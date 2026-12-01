@@ -54,7 +54,6 @@ import {
   Notification,
   protocol,
   powerMonitor,
-  safeStorage,
   webContents
 } from 'electron'
 import { listAgents, type RuntimeAuthProvider } from '@gugu/core'
@@ -111,8 +110,8 @@ import { makeChatClient, makeIdentityClient, supabase, onElectronCloudAnswer, bi
 import { createAccountResumeHandler, installNativeResumeSource, installNativeSleepActivity } from './server/account-resume-wiring'
 import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
 import './scheduled-tasks-runner' // load order only: used by ./device-runtime-start
-import { handOffLegacyWechat } from './wechat/handoff'
-import { LegacyWechatStore } from './wechat/store'
+import './wechat/handoff' // load order only: used by ./wechat/handoff-host
+import './wechat/store' // load order only: used by ./wechat/handoff-host
 import './device-command-wake' // load order only: used by ./device-runtime-start
 import { subscribeDesktopOwnerBroadcast } from './owned-agent-changes'
 import { createCloudTaskNameAdopter } from './sessionpage/cloud-task-names'
@@ -152,9 +151,9 @@ import {
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { createDeviceSelfHost } from './device-self-host'
 import { registerTeamPaymentHost } from './team-payment-host'
-import { cloudComputerBaseUrl } from '@gugu/core/cloud/cloudComputer'
-import { cloudComputerEnabled } from '@gugu/core/cloud/optionalServices'
-import { createChatChannelsClient } from '@gugu/core/cloud/chatChannels'
+import '@gugu/core/cloud/cloudComputer' // load order only: used by ./cloud-computer-client-host, ./wechat/handoff-host
+import '@gugu/core/cloud/optionalServices' // load order only: used by ./cloud-computer-client-host, ./device-free-credits-host, ./wechat/handoff-host
+import '@gugu/core/cloud/chatChannels' // load order only: used by ./wechat/handoff-host
 import '@shared/window-chrome-native' // load order only: used by ./main-window
 import { isOwnPage } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
@@ -400,6 +399,7 @@ import type { DevicePreferences } from '../shared/device-preferences'
 import { hostText } from '../shared/host-localization'
 import { registerDeviceFreeCreditsHost } from './device-free-credits-host'
 import { createCloudComputerClientHost } from './cloud-computer-client-host'
+import { createWechatHandoffHost } from './wechat/handoff-host'
 
 // ── Dual-instance support ────────────────────────────────────────────────────
 
@@ -691,6 +691,7 @@ let humanAuthRevision = 0
 
 function desktopAuthProvider(): RuntimeAuthProvider { return mainAccount.provider() }
 const cloudComputerClient = createCloudComputerClientHost(desktopAuthProvider)
+const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, desktopAuthProvider })
 bindElectronSupabaseAuth(async (forceRefresh) =>
   (await desktopAuthProvider().getAuth({ forceRefresh }))?.accessToken ?? null)
 const questionCardSync = startQuestionCardSync({
@@ -1457,29 +1458,6 @@ function refreshPlatformCredentials(): void {
     platformCredentials.invalidate()
     return platformCredentials.refresh()
   })
-}
-// 「设置 → 聊天渠道 → 微信」的收发在云电脑管家上(#7199,桌面关了照样能聊);界面直接调管家。
-// 主进程只剩一件事:桌面第一版在本机连过的微信,登录后交给管家、交完删掉本机那份(owner 不用重扫)。
-let wechatHandOff: Promise<unknown> | null = null
-function handOffWechatIfAny(): void {
-  if (SERVER_MODE || wechatHandOff) return
-  wechatHandOff = (async () => {
-    const auth = await desktopAuthProvider().getAuth()
-    if (!auth?.accessToken || !auth.userId) return
-    const baseUrl = cloudComputerBaseUrl({ enabled: cloudComputerEnabled(), override: process.env.GUGU_CLOUD_COMPUTER_URL ?? null, supabaseUrl: getSupabaseUrl() })
-    await handOffLegacyWechat({
-      userId: auth.userId,
-      store: new LegacyWechatStore(join(app.getPath('userData'), 'wechat-channel'), { decrypt: (data) => safeStorage.decryptString(data) }),
-      client: baseUrl
-        ? createChatChannelsClient({ baseUrl, accessToken: async () => auth.accessToken, anonKey: getSupabaseAnonKey() })
-        : null,
-      log: createLogger('wechat-channel'),
-    })
-  })()
-    .catch((error: unknown) => createLogger('wechat-channel').warn({ error: error instanceof Error ? error.message : String(error) }, 'wechat hand-off crashed'))
-    .finally(() => {
-      wechatHandOff = null
-    })
 }
 // F33 渲染进程的协调器每接受一次会话(登录、每次续期)都写这份镜像,登出 / 会话永久丢失时清掉 ——
 // 这就是它把令牌推给主进程的那一条路,主进程记下来,平时的 getAuth 就不再问渲染进程。

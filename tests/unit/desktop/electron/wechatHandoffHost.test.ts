@@ -14,7 +14,6 @@ function loadWechatWiring(serverMode = false) {
   const handOffLegacyWechat = vi.fn(async (_options: { client: ClientConfig | null }) => {})
   const warn = vi.fn()
   const globals = {
-    SERVER_MODE: serverMode,
     desktopAuthProvider: () => ({ getAuth }),
     cloudComputerBaseUrl: vi.fn<() => string | null>().mockReturnValue('https://wechat.example.test'),
     cloudComputerEnabled: () => true,
@@ -30,17 +29,18 @@ function loadWechatWiring(serverMode = false) {
     handOffLegacyWechat,
     createLogger: () => ({ warn }),
     process: { env: {} },
-    Error,
   }
-  const main = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = main.indexOf('let wechatHandOff:')
-  const end = main.indexOf('// F33', start)
-  expect(start).toBeGreaterThanOrEqual(0)
-  expect(end).toBeGreaterThan(start)
-  const { outputText } = ts.transpileModule(main.slice(start, end), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/wechat/handoff-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const kick = runInNewContext(`${outputText}\nhandOffWechatIfAny`, globals) as () => void
+  const kick = runInNewContext(`${outputText}\nexports.createWechatHandoffHost(options)`, {
+    require: () => globals,
+    exports: {},
+    process: globals.process,
+    options: { serverMode, desktopAuthProvider: globals.desktopAuthProvider },
+    Error,
+  }) as () => void
   return { kick, getAuth, warn, ...globals }
 }
 
