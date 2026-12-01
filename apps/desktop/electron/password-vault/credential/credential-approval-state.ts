@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { CredentialUseBinding, CredentialUseInvalidation } from './credential-use-contract';
-import { assertCredentialWebsite } from './credential-website';
+import { assertCredentialWebsite } from '../../foundation/credential-website';
 
 const REQUEST_MS = 5 * 60_000;
 const START_MS = 60_000;

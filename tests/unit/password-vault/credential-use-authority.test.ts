@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CredentialApprovalState } from './credential-approval-state';
-import { CredentialUseAuthorityBridge } from './credential-use-authority';
-import type { CredentialUseBinding, CredentialUseCleanup, VaultUseCapability } from './credential-use-contract';
+import { CredentialApprovalState } from '../../../apps/desktop/electron/password-vault/credential/credential-approval-state';
+import { CredentialUseAuthorityBridge } from '../../../apps/desktop/electron/password-vault/credential/credential-use-authority';
+import type { CredentialUseBinding, CredentialUseCleanup, VaultUseCapability } from '../../../apps/desktop/electron/password-vault/credential/credential-use-contract';
 
 function fixture() {
   const target = { accountId: 'owner', installationId: 'installation', agentId: 'agent', sessionId: 'session',

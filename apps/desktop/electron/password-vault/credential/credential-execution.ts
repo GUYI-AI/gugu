@@ -1,6 +1,6 @@
 import { anySignal } from '@gugu/core/shared/anySignal';
-import type { PasswordPermissionPort, PasswordPermissionTarget } from '../../../../permissions/password-execution';
-import type { CredentialUseResult } from '../../../../password-vault/contracts';
+import type { PasswordPermissionPort, PasswordPermissionTarget } from '../../permissions/password-execution';
+import type { CredentialUseResult } from '../contracts';
 import { CredentialApprovalState } from './credential-approval-state';
 import { CredentialUseAuthorityBridge } from './credential-use-authority';
 import { CredentialPermissionBoundary } from './credential-permission';
