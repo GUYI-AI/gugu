@@ -7,7 +7,7 @@ import type { HarnessPresenceFile, HarnessPresenceStatus, HooksDescriptor } from
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
 import { log } from '@main/lib/logger';
 import { sessionBootTasks } from '../boot-tasks';
-import { isProcessAlive } from '../../../../server/process-alive';
+import { isProcessAlive } from '../../../../foundation/server/process-alive';
 import { agentHookService } from './agent-hook-service';
 import { harnessConfigRootOf } from './harness-config-roots';
 
