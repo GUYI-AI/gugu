@@ -34,7 +34,7 @@ export function questionAnswerError(questions: readonly SettlementQuestion[], an
   for (const [index, question] of questions.entries()) {
     const answer = answers[index]
     if (!answer || !Array.isArray(answer.selected) || (answer.other !== undefined && typeof answer.other !== 'string')
-      || answer.selected.some((id) => !question.options.some((option) => option.optionId === id))) return '答案包含失效的选项'
+      || answer.selected.some((id: unknown) => !question.options.some((option) => option.optionId === id))) return '答案包含失效的选项'
     if (answer.skipped !== undefined && answer.skipped !== true) return '跳过标记无效'
     if (answer.skipped === true) {
       if (answer.selected.length || answer.other?.trim()) return '跳过的题目不能包含答案'
@@ -53,9 +53,11 @@ export function questionAnswerText(answers: readonly QuestionAnswer[]): string {
   return answers.map((answer) => answer.skipped === true ? '（已跳过）' : [...(answer.selected ?? []), ...(answer.other?.trim() ? [answer.other.trim()] : [])].join(', ')).join(' / ')
 }
 
+type StoredQuestionAnswer = { selected?: unknown; other?: unknown; skipped?: unknown }
+
 /** 读取保存的答案时只校验数据形状，不替代写入端针对具体题目的校验。 */
 export function parseQuestionAnswers(value: unknown): readonly QuestionAnswer[] | null {
-  if (!Array.isArray(value) || value.some((answer) => !answer || typeof answer !== 'object'
+  if (!Array.isArray(value) || value.some((answer: StoredQuestionAnswer | null | undefined) => !answer || typeof answer !== 'object'
     || !Array.isArray(answer.selected) || answer.selected.some((selected: unknown) => typeof selected !== 'string')
     || (answer.other !== undefined && typeof answer.other !== 'string')
     || (answer.skipped !== undefined && answer.skipped !== true)
