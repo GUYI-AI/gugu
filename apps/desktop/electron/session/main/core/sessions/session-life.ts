@@ -808,6 +808,7 @@ export class SessionLife {
           ...(row.message.delivery?.annotations?.length ? { annotations: row.message.delivery.annotations } : {}), discardable: discardable(row) || settledByHand(row),
           resendable: (row.state === 'unknown' || (row.state === 'failed' && settledByHand(row))) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null })) },
       hold: hold?.reason ?? null,
+      ...(hold?.reason === 'start-failed' && hold.awaitsPerson ? { awaitsPerson: true as const } : {}),
       failure: life.kind === 'failed' ? { at: life.hold.reason === 'start-failed' ? life.hold.stage : null, message: life.hold.cause.message, cause: life.hold.cause } : null,
       lastExit: life.kind === 'dormant' ? life.lastExit?.cause.message ?? null : null,
       processExited: life.kind === 'dormant' && life.lastExit?.processExited === true,

@@ -25,6 +25,11 @@ export interface LifeView {
     readonly items: readonly { seq: number; messageId: string; preview: string; text: string; kind: 'ordinary' | 'session-direct' | 'inbox-batch'; /** Absent from a host older than this client. */ sentAt?: number; discardable?: boolean; /** Explicit unknown-input recovery; absent on older hosts. */ resendable?: boolean; /** The folder files sent with it (a first message that is a picture alone): drawn with its words while it waits. */ files?: readonly import('@gugu/session-core/session-record/contract').TurnFileRef[]; /** The comments sent with it, as the person sees them. */ annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[]; state: Receipt['state']; failure: string | null }[];
   };
   readonly hold: Hold['reason'] | null;
+  /**
+   * The failed start said only the person can resolve it (the engine no longer has the session's record): new input waits
+   * for their choice (retry, or a new engine session) instead of failing. Absent on hosts older than this client.
+   */
+  readonly awaitsPerson?: true;
   /** at = the failed startup stage; null = an effect fault outside any stage. cause = what the leg reported. */
   readonly failure: { readonly at: StageName | null; readonly message: string; readonly cause: SerializedError } | null;
   readonly lastExit: string | null;

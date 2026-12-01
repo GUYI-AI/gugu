@@ -68,7 +68,7 @@ const life = vi.hoisted(() => ({
   end: vi.fn(async (_forkId: string) => {}),
   settle: (_sessionId: string, _kind: 'ready' | 'failed', _failure?: Failure) => {},
   /** The host's view while it starts the session, with its custody rows. */
-  pend: (_sessionId: string, _kind: 'starting' | 'ready' | 'failed' | 'dormant' | 'stopping', _items: PendingRow[], _hold?: string | null, _failure?: Failure) => {},
+  pend: (_sessionId: string, _kind: 'starting' | 'ready' | 'failed' | 'dormant' | 'stopping', _items: PendingRow[], _hold?: string | null, _failure?: Failure, _awaitsPerson?: true) => {},
   /** Sessions whose view the page asked for (the real mirror reads the host on the first ask). */
   viewed: new Set<string>(),
 }));
@@ -80,8 +80,9 @@ vi.mock('../stores/session-life-views', async () => {
   const views = observable.map<string, View>();
   life.settle = (sessionId, kind, failure) => runInAction(() =>
     views.set(sessionId, { kind, hold: null, version: (views.get(sessionId)?.version ?? 0) + 1, failure: failure ?? null, pending: { items: [], count: 0 } } as View));
-  life.pend = (sessionId, kind, items, hold = null, failure) => runInAction(() =>
-    views.set(sessionId, { kind, hold, version: (views.get(sessionId)?.version ?? 0) + 1, failure: failure ?? null, pending: { items, count: items.filter(row => row.state === 'queued' || row.state === 'dispatching').length } } as View));
+  life.pend = (sessionId, kind, items, hold = null, failure, awaitsPerson) => runInAction(() =>
+    views.set(sessionId, { kind, hold, version: (views.get(sessionId)?.version ?? 0) + 1, failure: failure ?? null, pending: { items, count: items.filter(row => row.state === 'queued' || row.state === 'dispatching').length },
+      ...(awaitsPerson ? { awaitsPerson } : {}) } as View));
   return {
     sessionLifeView: (sessionId: string) => { life.viewed.add(sessionId); return views.get(sessionId) ?? null; },
     readSessionLife: async (sessionId: string) => {
@@ -385,6 +386,33 @@ describe('sender custody uses the ordinary transcript row', () => {
     expect(store.chatState.transcript.state.committedTurns.flatMap(turn => turn.items).filter(item => item.id === input.id)).toHaveLength(1);
     store.dispose();
     if (machine) machineRegistry.forgetMachine(machine);
+  });
+
+  it('input held because the engine no longer has the session waits for the person: not failed, and the composer is not running', async () => {
+    const { store } = storeFor();
+    store.bootstrap();
+    await parked(store);
+    // Observed, as the task page observes it: a cached value that is never told about the head prompt would stay stale.
+    const working: boolean[] = [];
+    const stop = reaction(() => store.affordances.isWorking, (value) => working.push(value), { fireImmediately: true });
+    const input = { id: 'held-input', sessionId: store.runtimeSessionId, accountId: 'test-owner', deviceId: null,
+      text: 'still there?', createdAt: 5000, queued: false as const };
+    Object.assign(inputState(), { accountId: 'test-owner', valid: () => true, rows: [input] });
+    inputsChanged();
+    expect(store.affordances.isWorking).toBe(true);
+    const failure: Failure = { at: 'channel', message: 'ACP session did not start: provider_session_missing',
+      cause: { name: 'AcpStartFailed', message: 'ACP session did not start: provider_session_missing' } };
+    const held: PendingRow = { seq: 1, messageId: input.id, preview: input.text, text: input.text, kind: 'ordinary', state: 'queued', failure: null, sentAt: 5000 };
+    life.pend(store.sessionId, 'failed', [held], 'start-failed', failure, true);
+    inputState().rows = [];
+    inputsChanged();
+    expect(store.chatState.session.state.pendingPrompt).toMatchObject({ id: input.id, delivery: { state: 'waiting' } });
+    expect(store.failedRowIds).toEqual([]);
+    expect(store.affordances.isWorking).toBe(false);
+    expect(store.affordances.canCancel).toBe(false);
+    expect(working.at(-1)).toBe(false);
+    stop();
+    store.dispose();
   });
 
   it('queues a follow-up while an attached idle host has not yet echoed the first input', async () => {

@@ -1092,6 +1092,8 @@ const enUSCoreMessages = {
   'transcript.waitingToReceive': 'Waiting to be received',
   'composer.steeringHostUpdateRequired': 'Update the machine running this agent to insert this message now',
   'transcript.waitingToSend': 'Waiting to send',
+  // Held while the engine no longer has the session: the choice is the session's condition row, below the messages.
+  'transcript.waitingForEngineChoice': 'choose below',
   'transcript.waitingHostOffline': 'Machine offline',
   'transcript.waitingHostNotReady': 'Machine not ready',
   'transcript.waitingSendInterrupted': 'Send interrupted',
@@ -1297,6 +1299,8 @@ const enUSCoreMessages = {
   'transcript.condition.retry': 'Try again',
   'transcript.condition.restartAgent': 'Restart',
   'transcript.condition.startFresh': 'Continue in a new engine session',
+  // Until a new engine session keeps the earlier history on screen; delete this key with that fix.
+  'transcript.condition.startFreshHidesHistory': '(the history above will no longer show)',
   'transcript.condition.reconnectOriginal': 'Try again (reconnect)',
   'transcript.hookNoticeFrom': 'from the {hook} hook',
   'transcript.hookNoticeLevel.notice': 'Notice',
@@ -2468,6 +2472,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'transcript.waitingToReceive': '等待接收',
   'composer.steeringHostUpdateRequired': '请更新运行 Agent 的机器，以便立即插入此消息',
   'transcript.waitingToSend': '等待发送',
+  'transcript.waitingForEngineChoice': '等你在下方选择',
   'transcript.waitingHostOffline': '机器离线',
   'transcript.waitingHostNotReady': '机器未就绪',
   'transcript.waitingSendInterrupted': '发送中断',
@@ -2665,6 +2670,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'transcript.condition.retry': '重试',
   'transcript.condition.restartAgent': '重新启动',
   'transcript.condition.startFresh': '在新的引擎会话中继续',
+  'transcript.condition.startFreshHidesHistory': '（切到新的引擎会话后，上面的历史不再显示）',
   'transcript.condition.reconnectOriginal': '重试（重新连接原会话）',
   'transcript.hookNoticeFrom': '来自 {hook} 钩子',
   'transcript.hookNoticeLevel.notice': '提示',

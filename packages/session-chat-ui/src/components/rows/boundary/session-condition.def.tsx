@@ -60,7 +60,8 @@ function conditionLabel(data: SessionConditionItem, translate: import('@session-
 }
 
 function boundaryLayout(data: SessionConditionItem, ctx: MeasureCtx) {
-  const actions = (data.actions ?? []).reduce((sum, action) => sum + readableLabel(action.label, ctx).width + 10, 0);
+  const actions = (data.actions ?? []).reduce((sum, action) => sum + readableLabel(action.label, ctx).width + 10
+    + (action.hint ? readableLabel(action.hint, ctx).width + 10 : 0), 0);
   return readableLabel(conditionLabel(data, rowTranslator(ctx)), ctx, ctx.width - 20 - actions, 12, 18);
 }
 
@@ -94,15 +95,18 @@ export const sessionConditionUnitDef = defineUnit<SessionConditionItem, { rowH: 
         </span>
         <For each={props.data.actions ?? []}>
           {(action, index) => (
-            <button
-              type="button"
-              data-slot="session-condition-action"
-              class={boundaryAction}
-              disabled={action.pending}
-              onClick={event => commands().onConditionAction?.({ index: index(), anchor: event.currentTarget })}
-            >
-              {action.label}
-            </button>
+            <>
+              <button
+                type="button"
+                data-slot="session-condition-action"
+                class={boundaryAction}
+                disabled={action.pending}
+                onClick={event => commands().onConditionAction?.({ index: index(), anchor: event.currentTarget })}
+              >
+                {action.label}
+              </button>
+              {action.hint ? <span data-slot="session-condition-action-hint" class={boundaryLabel}>{action.hint}</span> : null}
+            </>
           )}
         </For>
         <span data-slot="session-condition-rule" aria-hidden="true" class={boundaryRule} />

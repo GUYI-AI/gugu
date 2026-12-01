@@ -48,7 +48,7 @@ import { changeRejectedSessionInput, deleteQueuedSessionInput, editQueuedSession
 import type { SessionInput } from '@/lib/sessionInput';
 import { sessionSendQueueOrder } from '@/lib/sessionSendQueueOrder';
 import { projectSessionPendingInput } from '@/lib/pendingSessionInput';
-import { isTranscriptDelivery, loadPendingDeliveryHistory, projectSessionPendingDeliveries, settledHostRow } from '@/lib/pendingSessionDeliveries';
+import { awaitingChoiceDelivery, awaitsChoice, isTranscriptDelivery, loadPendingDeliveryHistory, projectSessionPendingDeliveries, settledHostRow } from '@/lib/pendingSessionDeliveries';
 import { batch } from 'solid-js';
 import { AcpLiveSession, AcpStartError, asValueSource } from '@renderer/lib/acp/acp-live-session';
 import { attachAcpSessionWhenReady } from '@renderer/lib/acp/acp-session-attachment';
@@ -781,9 +781,8 @@ export class AcpChatStore {
       if (this.session !== session || generation !== this._historyGeneration) return false;
       if (!await this._readRevertedHistory(generation, session)) return false;
       runInAction(() => {
-        this.chatState.session.setPendingPrompt(null);
+        this._setPendingPrompt(null);
         if (restoreDraft && this.draftText === draftBefore) this.setDraftText(item.text);
-        this._syncMessageCount();
       });
       return true;
     } catch (error) { this._toastError('acpFailure.revert', error); return false; }
@@ -837,6 +836,10 @@ export class AcpChatStore {
     // Not attached: input goes to the host's custody outbox, which holds it until session-life runs the session. A failed
     // start never disables it: sending is how a person starts it again, e.g. once the missing engine is installed.
     // Starting with its message drawn is running: the composer stops it (`stop` asks the host), as in any turn.
+    // The pending prompt is solid-js state: mobx learns of its changes only through `transcriptRevision`, which every write
+    // of it bumps (`_setPendingPrompt`). Without this read the cached value keeps the state it had at the send: a stop
+    // button that never leaves once the host holds the input (same rule as `promptHistory`).
+    void this.transcriptRevision;
     const deliveryState = this.chatState.session.state.pendingPrompt?.delivery?.state;
     const startingDrawn = !!this.startPhaseOf(sessionLifeView(this.runtimeSessionId)) || (!state && this.transcriptPendingId !== null && deliveryState !== 'waiting' && deliveryState !== 'failed' && deliveryState !== 'unknown');
     return {
@@ -983,11 +986,8 @@ export class AcpChatStore {
         const next = pending ? { ...pending, starting,
           // Sender custody keeps its delivery status; host-owned startup failures recover through the task action.
           ...(view?.kind === 'failed' && view.failure && !sender.some(row => row.id === pending.id) && view.pending.items.some(row => row.messageId === pending.id)
-            ? { delivery: { state: 'failed' as const, retryable: false, error: view.failure.message } } : {}) } : null;
-        if (!isDeepEqual(prior, next)) {
-          session.setPendingPrompt(next);
-          this._syncMessageCount();
-        }
+            ? { delivery: awaitsChoice(view) ? awaitingChoiceDelivery() : { state: 'failed' as const, retryable: false, error: view.failure.message } } : {}) } : null;
+        if (!isDeepEqual(prior, next)) this._setPendingPrompt(next);
       });
       return;
     }
@@ -1003,16 +1003,14 @@ export class AcpChatStore {
         if (shown?.id === drawn) {
           // Accepted: its turn is on its way to this page, and takes the row over when it lands (no empty frame between).
           // A failed start is drawn below as a transcript turn; other host row failures remain in the tray.
-          if (!row || row.state === 'accepted') session.setPendingPrompt({ ...shown, starting: undefined, held: false });
-          else { session.setPendingPrompt(null); this._syncMessageCount(); }
+          this._setPendingPrompt(!row || row.state === 'accepted' ? { ...shown, starting: undefined, held: false } : null);
         }
       }
       // An accepted row whose turn already finished before this page saw it: history has it, nothing will take it over.
       const landed = session.state.pendingPrompt;
       if (landed && !landed.held && landed.sentAt !== undefined
         && this.chatState.transcript.state.committedTurns.some(turn => turn.startedAt !== undefined && turn.startedAt >= landed.sentAt!)) {
-        session.setPendingPrompt(null);
-        this._syncMessageCount();
+        this._setPendingPrompt(null);
       }
       this._drawQueuedTurns(bubbles[0]?.state === 'stopped' ? bubbles[0] : null, view);
       if (!head || this.chatState.transcript.state.activeTurnSnapshot) return;
@@ -1020,15 +1018,14 @@ export class AcpChatStore {
       this.transcriptPendingId = head.id;
       const shown = session.state.pendingPrompt;
       if (shown) {
-        if (shown.starting !== starting) session.setPendingPrompt({ ...shown, starting });
+        if (shown.starting !== starting) this._setPendingPrompt({ ...shown, starting });
         return;
       }
       // Same origin as the turn that takes this row over (`SessionCell`): the send, or the end of the turn it waited behind.
       const row = view!.pending.items.find(item => item.messageId === head.id)!;
       const sentAt = row.sentAt === undefined ? undefined : Math.max(row.sentAt, this.chatState.transcript.state.committedTurns.at(-1)?.endedAt ?? 0);
-      session.setPendingPrompt({ id: head.id, text: head.text, ...(row.files?.length ? { files: row.files } : {}),
+      this._setPendingPrompt({ id: head.id, text: head.text, ...(row.files?.length ? { files: row.files } : {}),
         ...(row.annotations?.length ? { annotations: row.annotations } : {}), ...(sentAt !== undefined ? { sentAt } : {}), starting, held: true });
-      this._syncMessageCount();
     });
   }
 
@@ -1067,7 +1064,8 @@ export class AcpChatStore {
     const transcript = this.chatState.transcript;
     const turns = () => transcript.state.committedTurns;
     const live = transcript.state.activeTurnSnapshot;
-    const failed = view && lifeHoldIsFailure(view.hold)
+    // Held for the person's choice is not a failure: those inputs wait as bubbles (projectSessionPendingDeliveries).
+    const failed = view && lifeHoldIsFailure(view.hold) && !awaitsChoice(view)
       ? [...view.pending.items].filter(row => row.state === 'queued' || row.state === 'dispatching').sort((a, b) => a.seq - b.seq) : [];
     const wanted = [
       ...(stopped ? [{ rowId: stopped.id, turnId: stoppedTurnId(stopped.id), outcome: { kind: 'cancelled', reason: 'cancelled' } as const }] : []),
@@ -2653,7 +2651,7 @@ export class AcpChatStore {
       transcript.activeTurn.set(live ? view.activeTurn : view.behind ? null : shown);
       const pending = this.chatState.session.state.pendingPrompt;
       if (pending && ((released && !pending.delivery) || (pending.delivery && pendingPromptLanded(pending, view.turns)))) {
-        this.chatState.session.setPendingPrompt(null);
+        this._setPendingPrompt(null);
       }
       this._syncMessageCount();
     }));
@@ -3030,7 +3028,7 @@ export class AcpChatStore {
         // Do not clear a prompt that was admitted after this reconciliation started.
         if (this.chatState.session.state.pendingPrompt === retainedPending
           && (!retainedPending?.delivery || pendingPromptLanded(retainedPending, this._composedHistory()))) {
-          this.chatState.session.setPendingPrompt(null);
+          this._setPendingPrompt(null);
         }
       }
       // 这一百毫秒里用户可能已经开了新一轮 —— 那一轮此刻占着 activeTurn，别把它抹掉。
@@ -3042,6 +3040,12 @@ export class AcpChatStore {
       }
       this._syncMessageCount();
     }));
+  }
+
+  /** The one writer of the pending prompt (solid-js state): mobx readers (`affordances`) follow it through `transcriptRevision`. */
+  private _setPendingPrompt(prompt: PendingPrompt | null): void {
+    this.chatState.session.setPendingPrompt(prompt);
+    this._syncMessageCount();
   }
 
   private _syncMessageCount(): void {
