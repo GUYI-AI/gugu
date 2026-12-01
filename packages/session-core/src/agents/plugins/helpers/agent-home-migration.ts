@@ -191,15 +191,7 @@ export async function streamImportFile(
     const after = await input.stat(),
       current = await disk.lstat(source),
       digest = hash.digest('hex')
-    if (
-      total !== before.size ||
-      after.size !== before.size ||
-      after.mtimeMs !== before.mtimeMs ||
-      current.ino !== before.ino ||
-      current.dev !== before.dev ||
-      current.mtimeMs !== before.mtimeMs ||
-      (expected && digest !== expected)
-    ) {
+    if (sourceChanged(total, before, after, current, expected, digest)) {
       throw Object.assign(new Error('Source changed'), { code: 'ESTALE' })
     }
     return digest
@@ -207,4 +199,23 @@ export async function streamImportFile(
     await output?.close()
     await input.close()
   }
+}
+type FileIdentity = { size: number; mtimeMs: number; ino: number; dev: number }
+function sourceChanged(
+  total: number,
+  before: FileIdentity,
+  after: FileIdentity,
+  current: FileIdentity,
+  expected: string | undefined,
+  digest: string
+) {
+  return (
+    total !== before.size ||
+    after.size !== before.size ||
+    after.mtimeMs !== before.mtimeMs ||
+    current.ino !== before.ino ||
+    current.dev !== before.dev ||
+    current.mtimeMs !== before.mtimeMs ||
+    (expected && digest !== expected)
+  )
 }
