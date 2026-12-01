@@ -84,20 +84,25 @@ function placeOf(at: unknown, index: number): Record<string, string> {
   }));
 }
 
+function refFileOf(file: unknown, index: number): CheckedRef['file'] {
+  let place: AppFileRef;
+  try {
+    place = fileRefOf(file);
+  } catch (error) {
+    throw new AppSendError('invalid', `refs[${index}].file: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (isWorkspace(place) || !('id' in place) || !UUID.test(place.id)) {
+    throw new AppSendError('invalid', `refs[${index}].file is a chat file: pass its entry or ctx.file`);
+  }
+  return place;
+}
+
 function refsOf(refs: unknown): CheckedRef[] {
   if (!Array.isArray(refs) || refs.length === 0) throw new AppSendError('invalid', 'refs is a list of { file, at?, label?, version? }, at least one');
   if (refs.length > APP_REFS_MAX) throw new AppSendError('invalid', `At most ${APP_REFS_MAX} refs in one call`);
   return refs.map((ref: unknown, index) => {
     const { file, at, label, version } = (ref ?? {}) as { file?: unknown; at?: unknown; label?: unknown; version?: unknown };
-    let place: AppFileRef;
-    try {
-      place = fileRefOf(file);
-    } catch (error) {
-      throw new AppSendError('invalid', `refs[${index}].file: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    if (isWorkspace(place) || !('id' in place) || !UUID.test(place.id)) {
-      throw new AppSendError('invalid', `refs[${index}].file is a chat file: pass its entry or ctx.file`);
-    }
+    const place = refFileOf(file, index);
     const where = at === undefined ? undefined : placeOf(at, index);
     if (label !== undefined && typeof label !== 'string') throw new AppSendError('invalid', `refs[${index}].label is what the pill says after the file's name, a string`);
     if (version !== undefined && (typeof version !== 'number' || !Number.isInteger(version) || version < 1)) {
