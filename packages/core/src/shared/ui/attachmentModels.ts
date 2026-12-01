@@ -75,11 +75,6 @@ const SIZE_PREFIX = '[Size] '
 const KIND_PREFIX = '[Kind] '
 const CAPTION_MARKER = '[Caption]'
 
-export function formatLegacyAttachmentContent(fileName: string, mimeType: string, textContent: string): string {
-  const header = `${HEADER_PREFIX}${fileName}${mimeType ? ` (${mimeType})` : ''}`
-  return textContent ? `${header}\n${textContent}` : header
-}
-
 /** The body of a new attachment message, as the server writes it (`chat.attachment_envelope`): a task turn's attachment reads the same. */
 export function attachmentEnvelope(fileName: string, sizeBytes: number, mimeType: string, caption?: string): string {
   const said = caption?.trim()

@@ -246,8 +246,3 @@ export function resolveDeviceHostInfo(env: NodeJS.ProcessEnv = process.env, deps
   }
   return info
 }
-
-/** 测试用:清掉系统名缓存。 */
-export function resetDeviceHostInfoCacheForTest(): void {
-  cachedOsName = null
-}

@@ -166,10 +166,6 @@ function createOptimisticChat(
   }
 }
 
-export function createOptimisticAgentChat(chatId: string, agentUserId: string | null = null): ChatItem {
-  return createOptimisticChat(chatId, 'ai', '', agentUserId)
-}
-
 export function createOptimisticDmChat(chatId: string, peerUserId: string): ChatItem {
   return createOptimisticChat(chatId, 'dm', '', peerUserId)
 }

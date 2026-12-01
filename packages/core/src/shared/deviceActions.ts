@@ -127,18 +127,6 @@ export interface DeviceActionAccepted {
   state: 'accepted'
 }
 
-/** 执行中每 15 秒推的事件(`type = device.action.progress`)。 */
-interface DeviceActionProgress {
-  v: number
-  state: 'running'
-  call_id: string
-  /** 设备开始执行的时刻 / 最近一次报进度的时刻(ISO)。 */
-  started_at: string
-  progress_at: string
-  /** 可选:正在做什么(给人和 agent 看)。 */
-  note?: string
-}
-
 export type DeviceActionErrorCode =
   /** 设备离线(调用方发之前就判出来,命令根本没发)。 */
   | 'device_offline'
@@ -242,21 +230,6 @@ export function readDeviceActionResult(raw: unknown): DeviceActionResult | null 
     code,
     message: typeof raw.message === 'string' ? raw.message : code,
     ...(confirm ? { confirm } : {}),
-  }
-}
-
-export function readDeviceActionProgress(raw: unknown): DeviceActionProgress | null {
-  if (!isRecord(raw) || raw.state !== 'running') return null
-  const progressAt = typeof raw.progress_at === 'string' ? raw.progress_at : ''
-  const startedAt = typeof raw.started_at === 'string' ? raw.started_at : progressAt
-  if (!progressAt) return null
-  return {
-    v: typeof raw.v === 'number' ? raw.v : DEVICE_ACTION_PROTOCOL_VERSION,
-    state: 'running',
-    call_id: typeof raw.call_id === 'string' ? raw.call_id : '',
-    started_at: startedAt,
-    progress_at: progressAt,
-    ...(typeof raw.note === 'string' && raw.note ? { note: raw.note } : {}),
   }
 }
 

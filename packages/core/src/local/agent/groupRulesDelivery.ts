@@ -139,10 +139,6 @@ export function memoryGroupRulesLedger(): GroupRulesLedger {
   }
 }
 
-export function resetGroupRulesLedgersForTests(): void {
-  ledgers.clear()
-}
-
 // ── 群规现取 ────────────────────────────────────────────────────────────────────
 export interface ChatFactsRow {
   kind: string | null

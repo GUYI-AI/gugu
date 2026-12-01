@@ -98,7 +98,3 @@ export async function readAssistantPanelBody(item: AssistantPanelItem, input: As
     return bytes
   } finally { await handle.dispose(); chunks.clear() }
 }
-
-export async function readAssistantPanelText(item: AssistantPanelItem, input: AssistantPanelBodyAccess): Promise<string> {
-  return new TextDecoder('utf-8',{ fatal: true }).decode(await readAssistantPanelBody(item,input))
-}

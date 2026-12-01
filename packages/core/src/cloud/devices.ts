@@ -40,13 +40,6 @@ export interface DeviceRpcClient {
   ): PromiseLike<{ error: { message: string } | null }>
 }
 
-/** 设备删除被绑定 agent 拦住时的哨兵前缀(DB RAISE 'DEVICE_HAS_AGENTS: N agent(s)…')。 */
-const DEVICE_HAS_AGENTS_PREFIX = 'DEVICE_HAS_AGENTS'
-
-export function isDeviceHasAgentsError(message: string): boolean {
-  return message.includes(DEVICE_HAS_AGENTS_PREFIX)
-}
-
 /**
  * #6264 这台机器已被账号主人移除(DB RAISE 'DEVICE_REMOVED: …',见迁移 *_device_removal_signs_out_server_6264)。
  * 库对被移除的咕咕 server 的心跳一律回这一句,直到这个账号在那台机器上重新登录。

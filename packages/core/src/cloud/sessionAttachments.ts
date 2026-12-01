@@ -2,7 +2,6 @@ import { attachmentRequest, type AttachmentsEndpoint } from './attachmentsApi'
 
 export type SessionFileInput = { file_path: string; file_name?: string; mime_type?: string }
 export type SessionAttachmentRef = { attachment_id: string; file_name: string; sha256: string; size_bytes: number; content_type: string }
-type SessionAttachmentDownload = SessionAttachmentRef & { url: string; expires_at: string }
 
 export async function commitSessionAttachment(endpoint: AttachmentsEndpoint, args: {
   staging_key: string; attachment_id: string; sender_user_id: string; sender_session_id: string;
@@ -11,13 +10,6 @@ export async function commitSessionAttachment(endpoint: AttachmentsEndpoint, arg
   const answer = await attachmentRequest(endpoint, 'session-commit', args) as { attachment?: SessionAttachmentRef }
   if (!answer.attachment) throw new Error('Session attachment commit returned no receipt')
   return answer.attachment
-}
-
-export async function resolveSessionAttachment(endpoint: AttachmentsEndpoint, id: string, actor: string): Promise<SessionAttachmentDownload> {
-  const answer = await attachmentRequest(endpoint, 'session-urls', { attachment_ids: [id], as: actor }) as { attachments?: SessionAttachmentDownload[] }
-  const file = answer.attachments?.find(item => item.attachment_id === id)
-  if (!file) throw new Error('Session attachment is unavailable or not addressed to this Agent')
-  return file
 }
 
 /** The head of a session message's attachment block; the task card and the agent's envelope find the block by it. */

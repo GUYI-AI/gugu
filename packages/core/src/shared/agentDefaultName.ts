@@ -13,7 +13,6 @@
  * The server is the authority: identity.provision_taskpage_agent lifts a candidate that is below its
  * record. A correct `floor` just means the name a session starts with is the name it keeps.
  */
-import { coreLogger } from '../log'
 import { normalizeAgentType, VALID_AGENT_TYPES } from '../agentTypes'
 import { getAgentTypeLabel } from './enums/agentTypeModels'
 type OwnedAgentLike = { display_name: string }
@@ -93,31 +92,4 @@ export function uniqueAgentDisplayName(
   let serial = 2
   while (taken.has(`${name} ${serial}`)) serial += 1
   return `${name} ${serial}`
-}
-
-/**
- * #1586 — derive the default name from the FRESHEST owned-agents list at submit time, not a snapshot
- * captured when the modal opened (a second agent created within ~1.5s must see the first one).
- * #6396 — together with the server's record of the highest number used, fetched in the same beat.
- *
- * Both fetches are best-effort — a transient hiccup must NOT block creation (#1183 invariant): the list
- * falls back to the caller's snapshot, the floor to 0 (the names alone still give "highest + 1").
- */
-export async function resolveAgentDefaultName(
-  fetchLatestOwned: () => Promise<OwnedAgentLike[]>,
-  fallbackOwned: OwnedAgentLike[],
-  fetchFloor: (label: string) => Promise<number>,
-  label: string,
-): Promise<string> {
-  const [owned, floor] = await Promise.allSettled([fetchLatestOwned(), fetchFloor(label)])
-  const failed = [
-    ...(owned.status === 'rejected' ? [['owned-agents list → caller snapshot', owned.reason]] : []),
-    ...(floor.status === 'rejected' ? [['serial floor → 0, numbering from the names alone', floor.reason]] : []),
-  ]
-  if (failed.length > 0) coreLogger('agent-default-name').warn({ failed: failed.map(([what, reason]) => [what, String(reason)]) }, 'fetch failed; falling back')
-  return nextAgentDefaultName(
-    owned.status === 'fulfilled' ? owned.value : fallbackOwned,
-    label,
-    { floor: floor.status === 'fulfilled' ? floor.value : 0 },
-  )
 }

@@ -67,11 +67,6 @@ export function parseWidgetMessage(content: string | null | undefined): WidgetMe
   } catch { return null }
 }
 
-/** New messages name their widget; historical v2 messages keep their original message id. */
-export function widgetIdOf(message: { id: string; content: string | null | undefined }): string {
-  return parseWidgetMessage(message.content)?.wid ?? message.id
-}
-
 export function serializeWidgetMessage(widget: WidgetMessage): string {
   const error = widgetMessageError(widget)
   if (error) throw new Error(error)
