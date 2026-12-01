@@ -13,7 +13,7 @@ import {
   registeredSessionData,
 } from './session-page-guards';
 import type { SessionPageStore } from './session-store';
-import { terminalRegistry } from './terminal-registry';
+import { lookupTerminals } from './terminal-lookup';
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels';
 import { workspaceRegistry } from './workspace-registry';
 import type { WorkspaceViewModel } from './workspace-view-model';
@@ -156,7 +156,7 @@ export function getPageSessions(sessionId: string) {
 }
 
 export function getTerminalsForSession(sessionId: string) {
-  return terminalRegistry.get(sessionId);
+  return lookupTerminals(sessionId);
 }
 
 /** Returns the display name from any task store variant. */
