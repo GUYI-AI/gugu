@@ -37,7 +37,7 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/electron/main.ts",
-    "count": 15
+    "count": 14
   },
   {
     "rule": "console-member",
@@ -53,6 +53,11 @@
     "rule": "console-member",
     "file": "apps/desktop/electron/session/main/core/acp/emdash-platform-injector.ts",
     "count": 2
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/sessionpage-boot-continuation.ts",
+    "count": 1
   },
   {
     "rule": "console-member",
