@@ -102,7 +102,7 @@ import '../shared/update-state' // load order only: used by ./update-host
 import { installBuiltRendererProtocol } from './renderer-protocol'
 import { installHostEgress } from './egress/install'
 import { ensureWindowsNpmGlobalBinInPath, hydrateLoginShellPath, loginShellEnvSnapshot } from './shellPath'
-import { makeIdentityClient, bindElectronSupabaseAuth, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime } from './supabase'
+import { bindElectronSupabaseAuth, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime } from './supabase'
 import { createAccountResumeHandler, installNativeResumeSource, installNativeSleepActivity } from './server/account-resume-wiring'
 import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
 import './scheduled-tasks-runner' // load order only: used by ./device-runtime-start
@@ -121,7 +121,7 @@ import { installResourceMonitorHost, syncResourceMonitorPermission } from './ses
 import '@gugu/session-core/session-record/message-preview' // load order only: used by ./sessionpage/primary-device-rpc-host
 import './server/device-link-host' // load order only: used by ./sessionpage-boot-continuation
 import './server/server-names' // load order only: used by ./ssh-machines-host
-import { serverDeviceLabel } from '@gugu/core/cloud/serverConnectVia'
+import '@gugu/core/cloud/serverConnectVia' // load order only: used by ./device-heartbeat-host
 import { SERVER_LOGIN_ACTION } from '@gugu/core/cloud/remoteTunnel'
 import './server/tunnel-endpoint' // load order only: used by ./server-tunnel-host
 import './server/frpc-runner' // load order only: used by ./server-tunnel-host
@@ -316,8 +316,7 @@ import {
   defaultSshMachinesFile,
   findSshMachine,
 } from './server/ssh-machines'
-import { createLocalDeviceIdResolver, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
-import { announceLocalDeviceIdentity } from './local-device-identity'
+import { createDeviceHeartbeatHost } from './device-heartbeat-host'
 import '@gugu/core/cloud/deviceProjectsPublisher' // load order only: used by ./sessionpage-boot-continuation
 import type { DeviceProjectsPublisher } from '@gugu/core/cloud/deviceProjectsPublisher'
 import { createRuntimeBeforeQuitHandler, type ShutdownPhaseEvent } from './runtime-quit'
@@ -402,10 +401,6 @@ const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。
 // 没有窗口 ⇒ 不建窗口、不建托盘、不弹界面更新;登录态由主进程自己持有(server/server-auth.ts)。
 const SERVER_MODE = process.env.GUGU_SERVER_MODE === '1'
-// 这台设备首次登记时报的名字:server 报登录时记在 connect-via.json 的名字(远程 SSH 填的别名、云电脑开通给的「云电脑」),
-// 没有就报空名由库取 `Linux 1`;桌面不传,沿用 hostname。**登记设备的每一处都用这一份** —— #7199 远程隧道让
-// localDeviceId 在 server 一起来就先登记一次,那笔没带名字,行就按沙箱 hostname(iZbp…)建了,之后改不回来。
-const deviceLabelOption: { label?: () => string } = SERVER_MODE ? { label: () => serverDeviceLabel(process.env) } : {}
 
 const userDataDir = configureDesktopUserData(SERVER_MODE, writeSharedUserDataPointer)
 // @@@logging (#2382) - 日志要尽早起来,但必须在 userData 定好之后(日志文件就落在 userData/logs 里)。
@@ -812,40 +807,18 @@ function startDeviceRuntimeWhenRendererReady(): void {
   })
 }
 
-/**
- * 这台机器那一行里,只有心跳写得出的几样:每个写这一行的心跳都带齐(行是整块覆盖的:`capabilities`、`session_digest`
- * 少带一样,就把别的写者刚登记的抹掉)。#7317 真机:`liveResolveLocalDeviceId` 那一次登记心跳没带动作清单,
- * 开机后第一次 device_actions 之后,紧接着的 device_call 读到一行没有动作的记录 ⇒ 报「版本太旧」,直到下一次心跳。
- */
-const heartbeatRowSources = {
-  // 会话摘要随心跳上云:机器离线后手机就只剩它可读了(product spec 的验收)。
-  // 经桥拿,与设备 RPC 同一条规矩。桥没起来就报空 —— 那时这台机器上确实一条会话页会话
-  // 都还没有,❌ 不为此把心跳判失败(心跳是 presence 的唯一写者,拿主要的换次要的)。
-  sessionDigest: (limit: number) => loadEmdashBridge()?.sessionpageSessionDigest?.(limit) ?? [],
-  // #7199 第二步:这台电脑能被调用的动作随心跳登记(没授权的也登记、标不可用)。
-  deviceActions: () => deviceActionsRuntime().capability(),
-}
-
 const { localCapabilitiesOnce, getLocalDeviceSelfSnapshot } = createDeviceSelfHost({
   runtimeReady: () => !!deviceRuntimeHost,
   localDeviceId: () => localDeviceId(),
 })
 
-// 本机在当前账号下的设备 id:按 owner 记一次,第一次先登记心跳(createLocalDeviceIdResolver)。设备自查、会话页身份供给、
-// 设备动作、跨机器、server 隧道都问这一个;❌ 先等设备运行时一轮 tick(#4181 / #4320② 的等待环)。
-const resolveLocalDeviceId = createLocalDeviceIdResolver({
+const { heartbeatRowSources, deviceLabelOption, localDeviceId } = createDeviceHeartbeatHost({
+  serverMode: SERVER_MODE,
   getAuth: async () => (authProvider ? authProvider.getAuth() : null),
-  heartbeatClient: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceHeartbeatTableClient,
-  capabilities: () => localCapabilitiesOnce(),
-  ...heartbeatRowSources,
-  ...deviceLabelOption,
+  loadEmdashBridge,
+  deviceActionsRuntime,
+  localCapabilitiesOnce,
   warn: (message) => deviceHeartbeatLogger.warn({}, message),
-})
-// 认出来的那一刻告诉各个窗口(device:self-identified):登录交过来之前读的设备表分不出哪行是本机,要重读。
-const localDeviceId = announceLocalDeviceIdentity(resolveLocalDeviceId, (deviceId) => {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send('device:self-identified', deviceId)
-  }
 })
 
 // The window chrome's IPC (badge, title bar, app focus and presence, tone, system languages, first frame): window-chrome-ipc.ts.

@@ -34,14 +34,20 @@ function setup(SERVER_MODE: boolean) {
     createDeviceSelfHost: () => ({ localCapabilitiesOnce }), loadEmdashBridge, deviceActionsRuntime,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const label = source.split('\n').find(line => line.startsWith('const deviceLabelOption:'))
-  const start = source.indexOf('const heartbeatRowSources =')
+  const start = source.indexOf('const { localCapabilitiesOnce, getLocalDeviceSelfSnapshot }')
   const end = source.indexOf('// The window chrome\'s IPC', start)
-  if (!label || start < 0 || end < 0) throw new Error('Missing device heartbeat wiring')
-  const { outputText } = ts.transpileModule(`${label}\n${source.slice(start, end)}
+  if (start < 0 || end < 0) throw new Error('Missing device heartbeat wiring')
+  const { outputText } = ts.transpileModule(`${source.slice(start, end)}
     ;({ heartbeatRowSources, deviceLabelOption, localDeviceId })
   `, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
-  const host = runInNewContext(outputText, globals) as {
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/device-heartbeat-host.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const createDeviceHeartbeatHost = runInNewContext(`${helperJs}\nexports.createDeviceHeartbeatHost`, {
+    exports: {}, require: () => globals, process: globals.process,
+  })
+  const host = runInNewContext(outputText, { ...globals, createDeviceHeartbeatHost }) as {
     heartbeatRowSources: RowSources
     deviceLabelOption: { label?: () => string }
     localDeviceId: typeof resolve
