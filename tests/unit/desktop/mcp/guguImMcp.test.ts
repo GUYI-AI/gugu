@@ -31,7 +31,7 @@ import {
   dollarRunBoundaryFixtures,
   markdownStructureBoundaryFixtures,
 } from '../lib/markdownMathDelimiterRunFixtures'
-import { drawImagePreviews } from '../../../../packages/core/src/cloud/attachmentsApi'
+import { AttachmentsError, drawImagePreviews } from '../../../../packages/core/src/cloud/attachmentsApi'
 
 // Main registers its image preview drawer at boot; here it never finishes one, so only the send's own requests are seen.
 drawImagePreviews({ draw: () => new Promise(() => {}), warn: () => {} })
@@ -2529,6 +2529,111 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.commitBodies).toEqual([])
     expect(h.calls.inserts).toEqual([])
   })
+  test.each([
+    ['a changed file', new AttachmentsError('finish', 409, 'upload_mismatch', 'file changed'),
+      { upload: 'failed', reason: 'upload_mismatch', note: 'The message was sent, but the file changed after declaration. Do not resend the same message; send the new file version if needed.' }],
+    ['the storage limit', new AttachmentsError('finish', 413, 'denied', 'too large'),
+      { upload: 'failed', reason: 'too_large', note: 'The message was sent, but the file exceeds the storage limit and cannot upload. Do not resend the same message.' }],
+    ['a permanent refusal', new AttachmentsError('finish', 403, 'denied', 'forbidden'),
+      { upload: 'failed', reason: 'denied', note: 'The message was sent, but its attachment was refused. Do not send the same message again.' }],
+    ['an interrupted upload', new TypeError('fetch failed'),
+      { upload: 'retrying', note: 'The attachment is pending and can resume from this machine. Do not send it again.' }],
+    ['expired authorization', new AttachmentsError('finish', 401, 'denied', 'expired'),
+      { upload: 'retrying', note: 'The attachment is pending and can resume from this machine. Do not send it again.' }],
+    ['a missing upload', new AttachmentsError('finish', 404, 'upload_not_found', 'missing'),
+      { upload: 'retrying', note: 'The attachment is pending and can resume from this machine. Do not send it again.' }],
+    ['an unclassified failure', new Error('unknown storage error'),
+      { upload: 'unverified', note: 'The message was sent, but its attachment recovery could not be verified. Do not send the same message again.' }],
+  ] as const)('message_send keeps the committed receipt after %s', async (_label, failure, receipt) => {
+    const h = harness(['agent-1'])
+    const drop = vi.fn()
+    const declared = { staging_key: 'staging/owner-1/fixture', sha256: '0'.repeat(64), size_bytes: 3 }
+    const declare = vi.fn(async () => {
+      const uploaded = Promise.reject(failure)
+      void uploaded.catch(() => {})
+      return { declared, uploaded }
+    })
+    const sent = JSON.parse(await callTool('message_send', {
+      chat_id: '00000000-0000-4000-8000-000000000001',
+      file_path: fixtureFile('declared.png', Buffer.from([1, 2, 3])),
+      temporary: true,
+    }, { ...h.deps, attachments: { declare, drop } }))
+
+    expect(h.commitBodies).toEqual([expect.objectContaining({ ...declared, keep: 'temporary' })])
+    expect(sent).toMatchObject({
+      status: 'sent',
+      message_id: `msg:${String(h.commitBodies[0]!.message_id)}`,
+      file_name: 'declared.png',
+      ...receipt,
+    })
+    expect(declare).toHaveBeenCalledTimes(1)
+    expect(h.calls.inserts).toHaveLength(1)
+    expect(drop).not.toHaveBeenCalled()
+  })
+
+  test('message_send shares the specified folder version and trims its caption', async () => {
+    const h = harness(['agent-1'])
+    const chatId = '00000000-0000-4000-8000-000000000001'
+    const share = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body))
+      return new Response(JSON.stringify({ message: {
+        id: body.message_id,
+        content: '[附件] deck.pdf (application/pdf)\n[Size] 123\n[Kind] file',
+        content_type: 'attachment',
+        file_item_id: W_FILE,
+        file_version: 3,
+      } }))
+    })
+    const endpoint = await h.deps.attachmentsEndpoint()
+    const sent = JSON.parse(await callTool('message_send', {
+      chat_id: chatId, text: '  a caption  ', file: `gugu-file://${W_FILE}?v=3`,
+    }, { ...h.deps, attachmentsEndpoint: async () => ({ ...endpoint, fetch: share }) }))
+
+    expect(share).toHaveBeenCalledTimes(1)
+    const [url, request] = share.mock.calls[0]!
+    expect(url).toBe('https://db.test/functions/v1/attachments/share')
+    expect(JSON.parse(String(request?.body))).toEqual({
+      item_id: W_FILE, version: 3, chat_id: chatId, message_id: sent.message_id.slice(4),
+      sender_user_id: 'agent-1', to_user_ids: [], thread_root_id: null, caption: 'a caption',
+    })
+    expect(sent).toMatchObject({ status: 'sent', file_name: 'deck.pdf', file: `gugu-file://${W_FILE}?v=3`, size_bytes: 123 })
+  })
+
+  test('message_send refuses a folder reference in a whisper before sharing', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const endpoint = vi.fn(h.deps.attachmentsEndpoint)
+    await expect(callTool('message_send', {
+      chat_id: '00000000-0000-4000-8000-000000000001',
+      file: `gugu-file://${W_FILE}?v=3`, whisper: true, to_user_ids: ['user:peer-1'],
+    }, { ...h.deps, attachmentsEndpoint: endpoint })).rejects.toThrow('a whisper cannot carry a file of the chat')
+    expect(endpoint).not.toHaveBeenCalled()
+  })
+
+  test('message_send keeps a device-published attachment on that device', async () => {
+    const h = harness(['agent-1'])
+    const chatId = '00000000-0000-4000-8000-000000000001'
+    const path = fixtureFile('held.pdf', 'gugu')
+    const publishFile = vi.fn(async (_chat: string, _file: object, _agent: string, message: { message_id: string }) => ({
+      message: {
+        id: message.message_id,
+        content: '[附件] held.pdf (application/pdf)\n[Size] 4\n[Kind] file',
+        content_type: 'attachment',
+        file_item_id: W_FILE,
+        file_version: 2,
+      },
+    }))
+    const sent = JSON.parse(await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'message_send', {
+      chat_id: chatId, file_path: path,
+    }, h.deps))
+
+    expect(publishFile).toHaveBeenCalledTimes(1)
+    expect(publishFile).toHaveBeenCalledWith(chatId, {
+      name: 'held.pdf', path, size: 4, contentType: 'application/pdf',
+    }, 'agent-1', expect.objectContaining({ message_id: sent.message_id.slice(4), file_name: 'held.pdf' }), undefined, null)
+    expect(sent).toMatchObject({ status: 'sent', file_name: 'held.pdf', file: `gugu-file://${W_FILE}?v=2` })
+    expect(h.attachmentRequests).toEqual([])
+  })
+
   test('message_send #1114: lost commit answers retain uncertain and one idempotent message', async () => {
     const h = harness(['agent-1'])
     h.loseCommitAnswers(3)
