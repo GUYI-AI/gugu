@@ -1,6 +1,6 @@
 import type { GroupAgentItem, GroupMemberRole } from '@gugu/core/shared/types/chat'
 import type { GroupRosterCandidate } from '@/lib/mention'
-import { memberAcceptsNotification, type GroupNotificationRules } from './groupNotificationRuleModel'
+import { memberAcceptsNotification, memberNotificationLevel, type GroupNotificationRules } from './groupNotificationRuleModel'
 
 export type NotificationMember = GroupRosterCandidate & { role: GroupMemberRole }
 export type ComposerNotification = {
@@ -34,11 +34,12 @@ export function composerNotification(input: {
   if (!agents.length && !members.some(member => member.type === 'agent' && input.recipientIds.includes(member.id))) return null
   const all = input.recipientIds.includes('*')
   const relevant = input.directed ? members.filter(member => all || input.recipientIds.includes(member.id)) : agents
-  if (relevant.some(member => input.rules!.levels[member.id] === undefined)) return null
+  const level = (member: NotificationMember) => memberNotificationLevel(input.rules!, member.id, input.recipientIds.includes(member.id))
+  if (relevant.some(member => level(member) === undefined)) return null
   const creator = input.rules.creatorId === input.currentUserId
   const accepts = (member: NotificationMember, named: boolean) => {
-    const level = input.rules!.levels[member.id]
-    return level !== undefined && memberAcceptsNotification(level, creator, named)
+    const known = level(member)
+    return known !== undefined && memberAcceptsNotification(known, creator, named)
   }
   const active = agents.filter(member => roster.get(member.id)?.listen_mode === 'active' && accepts(member, false))
   const rawActiveCount = agents.filter(member => roster.get(member.id)?.listen_mode === 'active').length

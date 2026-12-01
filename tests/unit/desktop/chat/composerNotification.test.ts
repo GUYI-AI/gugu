@@ -35,9 +35,15 @@ describe('composer notification projection', () => {
   it('shows everyone without pretending that an avatar stack can represent all people', () => {
     expect(composerNotification({ ...base, recipientIds: ['*'], directed: true })).toMatchObject({ kind: 'everyone', everyoneAccepted: true })
   })
-  it('can show a source-line agent mentioned into a topic, before it joins the topic roster', () => {
+  it('can show a source-line agent mentioned into a topic, before it has a row or a roster seat there', () => {
+    // A topic's rules hold only the topic's own rows; the @ joins the source-line member at the column default.
+    const topic = { creatorId: 'self', levels: {}, joinOnMention: ['source-agent'] }
     expect(composerNotification({ ...base, agents: [], members: [{ id: 'source-agent', name: 'Source', type: 'agent' }],
-      rules: {creatorId: 'self', levels: {'source-agent': 'all'}}, recipientIds: ['source-agent'], directed: true, mentionsOnly: true })?.recipients.map(member => member.id)).toEqual(['source-agent'])
+      rules: topic, recipientIds: ['source-agent'], directed: true, mentionsOnly: true })?.recipients.map(member => member.id)).toEqual(['source-agent'])
+  })
+  it('does not count an unnamed source-line member of a topic as a listener', () => {
+    const topic = { creatorId: 'self', levels: { active: 'all' as const }, joinOnMention: ['passive'] }
+    expect(composerNotification({ ...base, rules: topic, agents: agents.slice(0, 1) })?.recipients.map(member => member.id)).toEqual(['active'])
   })
   it('does not notify a muted agent, even when explicitly addressed or when the sender is creator', () => {
     const muted = { ...rules, levels: { ...rules.levels, passive: 'none' as const } }

@@ -3,6 +3,7 @@ import { page, userEvent } from 'vitest/browser'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences'
+import { ownSettings } from '@/lib/ownSettings'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
@@ -16,6 +17,14 @@ const agents: GroupAgentItem[] = members.map(member => ({ id: member.id, type: '
 let harness: ReturnType<typeof createReactHarness>
 let preferences: ReturnType<typeof readDevicePreferences>
 const send = vi.fn(async (_text: string, _options?: { toUserIds?: string[] | null }) => {})
+// The explanation's "seen" is a key of the account's own `user` settings row (lib/composerNotificationIntro).
+const account = vi.hoisted(() => ({ row: {} as Record<string, unknown>, writes: [] as unknown[] }))
+vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(),
+  readUserSettingsConfig: async () => account.row,
+  updateUserSettingsKey: async (_client: unknown, userId: string, scope: string, key: string, edit: (value: unknown) => unknown) => {
+    account.row = { ...account.row, [key]: edit(account.row[key]) }; account.writes.push(account.row[key])
+    return { user_id: userId, scope, config: account.row, version: account.writes.length }
+  } }))
 
 async function mount(roster: GroupAgentItem[] | null = agents) {
   await renderWithAppProviders(harness, <LocalizationProvider><ChatMessageComposer chatId="notification-room" currentUserId="user-1"
@@ -30,7 +39,8 @@ const label = () => page.getByTestId('composer-notification').element().querySel
 
 beforeEach(async () => {
   preferences = readDevicePreferences()
-  writeDevicePreferences({ composerListeningHint: true, composerMentionHint: true, composerListeningIntroSeen: true })
+  writeDevicePreferences({ composerListeningHint: true, composerMentionHint: true })
+  account.row = { composerNotificationIntro: 'seen' }; account.writes = []; ownSettings.set(['user'], account.row)
   setLocalePreference('zh-CN'); await page.viewport(1100, 760)
   harness = createReactHarness(); harness.container.style.cssText = 'position:absolute;left:24px;top:340px;width:894px'
   send.mockClear()
@@ -98,11 +108,24 @@ it('keeps the listening and mention preferences independent', async () => {
   await until('mention hint disabled', () => page.getByTestId('composer-notification').elements().length === 0)
 })
 it('explains active listening once without stealing the editor focus', async () => {
-  writeDevicePreferences({ composerListeningIntroSeen: false })
+  account.row = {}; ownSettings.set(['user'], account.row)
   await mount(); const input = await type()
   await until('explanation opens', () => page.getByTestId('composer-notification-intro').elements().length === 1)
   expect(document.activeElement).toBe(input.element())
   await page.getByRole('button', { name: '知道了', exact: true }).click()
   await until('explanation acknowledged', () => page.getByTestId('composer-notification-intro').elements().length === 0)
-  expect(readDevicePreferences().composerListeningIntroSeen).toBe(true)
+  await until('stored on the account', () => account.writes.length === 1)
+  expect(account.row.composerNotificationIntro).toBe('seen')
+})
+it('keeps the explanation closed in another composer once it was closed any way', async () => {
+  account.row = {}; ownSettings.set(['user'], account.row)
+  await mount(); await type()
+  await until('explanation opens', () => page.getByTestId('composer-notification-intro').elements().length === 1)
+  await userEvent.keyboard('{Escape}')
+  await until('explanation closed', () => page.getByTestId('composer-notification-intro').elements().length === 0)
+  await until('stored on the account', () => account.row.composerNotificationIntro === 'seen')
+  harness.cleanup(); harness = createReactHarness(); harness.container.style.cssText = 'position:absolute;left:24px;top:340px;width:894px'
+  await mount(); await type()
+  await until('the other composer shows its line', () => page.getByTestId('composer-notification').elements().length === 1)
+  expect(page.getByTestId('composer-notification-intro').elements()).toHaveLength(0)
 })
