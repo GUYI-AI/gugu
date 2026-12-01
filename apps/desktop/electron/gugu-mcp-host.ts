@@ -9,6 +9,8 @@ import { agentEndpointServer, listenStable, type EndpointLog, type EndpointPorts
 import { defaultServicePermissionRuntime } from './permissions/default-runtime'
 import { permissionTransport } from './permissions/transport'
 import type { ServicePermissionRuntime } from './permissions/runtime'
+import type { GuguMcpRequestTracker } from '../shared/mcp/request-tracker'
+export type { GuguMcpRequestTracker } from '../shared/mcp/request-tracker'
 const MCP_PATH = '/mcp'
 const MCP_BODY_MAX_BYTES = 40 * 1024 * 1024
 const MCP_DRAIN_TIMEOUT_MS = 5_000
@@ -16,11 +18,6 @@ const MCP_PAYLOAD_TOO_LARGE = Symbol('MCP_PAYLOAD_TOO_LARGE')
 const log = createLogger('gugu-mcp-host')
 export interface GuguMcpGrant { url: string; capability: string }
 export interface GuguMcpGrantInvariant { ownerId: string; subjectId: string; toolScope: string }
-/**
- * Track each tool call. When supplied, `toolName` is also recorded with its elapsed time so slow IM
- * calls identify the actual tool instead of leaving the host log to guess.
- */
-export type GuguMcpRequestTracker = <T>(work: Promise<T>, toolName?: string, requestId?: string | number) => Promise<T>
 export type GuguMcpServerFactory<TContext> = (
   getContext: () => TContext,
   signal: AbortSignal,

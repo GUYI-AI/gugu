@@ -9,7 +9,7 @@ import { SESSION_DETAILS_BATCH_SIZE } from '@gugu/session-core/session-record/co
 // `gugu_session`(action 参数 + union 摊平 + 变体挑选报错)整套退役;每个工具的描述就是该动作的
 // 完整用法,独享一份顶层描述预算。
 
-import type { GuguMcpRequestTracker } from '../../electron/gugu-mcp-host'
+import type { GuguMcpRequestTracker } from './request-tracker'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { SESSION_MESSAGE_REPLY_TO, SESSION_MESSAGE_THEN } from '@gugu/core/local/agent/deliveryEnvelope'

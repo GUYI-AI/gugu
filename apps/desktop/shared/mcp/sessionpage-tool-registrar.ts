@@ -15,7 +15,7 @@ import { TYPED_ID_KINDS, decodeTypedId, type TypedIdKind } from '@gugu/core/shar
 import { encodeResult, withPictures } from './sessionpage-tool-result'
 export { withPictures } from './sessionpage-tool-result'
 import { registerGuguTool } from './register-gugu-tool.mjs'
-import type { GuguMcpRequestTracker } from '../../electron/gugu-mcp-host'
+import type { GuguMcpRequestTracker } from './request-tracker'
 import { windowResult, withoutListArgs, type ListSpec } from '@gugu/core/shared/listWindow.mjs'
 
 /** 分派一次工具调用。计时不在这里:整次调用交给宿主的 trackRequest(registerGuguTool),社交域也是它。 */
