@@ -79,7 +79,7 @@ describe('desktop agent banners follow the status reading, whatever path it came
 
   beforeAll(async () => {
     await agentHookService.initialize();
-    agentStatusWriter.initialize();
+    agentStatusWriter.initialize(agentHookService);
     setSessionHostCopy(hostCatalog('en-US').sessionHost);
     setSystemNotificationsUsable(async () => true);
   });
