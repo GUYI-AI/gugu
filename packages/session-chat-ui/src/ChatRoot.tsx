@@ -64,6 +64,7 @@ import type { FrameState } from './chat-root/frame-state';
 import { createHeightCoalescer } from './chat-root/height-coalesce';
 import { handleViewportClick } from './chat-root/viewport-click';
 import { readViewportFrame, writeViewportFrame } from './chat-root/viewport-frame';
+import { measureViewportUnit, updateViewportColumn, watchVirtualizerCount } from './chat-root/viewport-measure';
 import { mountViewport } from './chat-root/viewport-mount';
 import { createViewportPrefetch } from './chat-root/viewport-prefetch';
 import { renderViewport } from './chat-root/viewport-render';
@@ -72,10 +73,9 @@ import {
   abortViewportSmoothScroll, createItemScrollEpoch, createViewportIntent, firstScrollUnitIndex, prependOlderPage,
   scrollItemEdgeIndex, scrollViewportToBottom, scrollViewportToItem, scrollViewportToTop,
 } from './chat-root/viewport-scroll';
-import { genericEstimate } from './core/layout/generic-estimate';
 import { keepUnchangedUnits, unitReservedHeight } from './core/units';
 import { Virtualizer } from './core/virtualizer';
-import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
+import type { ChatMessage, TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
 import { activeTurnWithInputs, latestVisibleTurnId, pendingPromptLanded, projectPendingMessages, type PendingMessageProjectionCache } from './state/pending-prompt';
 import { isEmptyAgentTurn } from './state/turn-fold';
@@ -334,24 +334,10 @@ export function ChatRoot(props: ChatRootProps) {
   const [viewHeight, setViewHeight] = createSignal(600);
   const [containerWidth, setContainerWidth] = createSignal(0);
 
-  // @@@width-keeps-the-reading-spot — an anchor is a row plus pixels into it. New width rewraps that row, so the same pixels
-  // are a different part of it; a long reply makes that many sections. The spot is the same share of the row.
-  const setColumnWidth = (width: number) => {
-    if (width === containerWidth()) return;
-    const m = anchor();
-    const i = m.kind === 'anchor' && m.edge === 'top' ? unitIndexOf(m.itemId, m.edge) : -1;
-    if (m.kind !== 'anchor' || i < 0) return void setContainerWidth(width);
-    const before = virt.size(i);
-    setContainerWidth(width);
-    measureUnitAt(i);
-    if (before > 0 && virt.size(i) !== before) setAnchor({ ...m, offset: (m.offset * virt.size(i)) / before });
-  };
-  // `boxWidth` / `boxHeight`: the size a ResizeObserver delivered. Reading the box instead would lay the page out again
-  // after whatever an earlier observer in the same delivery wrote (the rows re-measured at a new width).
-  const updateContentColumnGeometry = (boxWidth?: number) => {
-    const width = boxWidth ?? widthProbeEl?.getBoundingClientRect().width ?? 0;
-    if (width > 0) setColumnWidth(width);
-  };
+  const updateContentColumnGeometry = (boxWidth?: number) => updateViewportColumn({
+    widthProbe: () => widthProbeEl, virt, containerWidth, setContainerWidth,
+    anchor, setAnchor, unitIndexOf, measureUnitAt,
+  }, boxWidth);
 
   // measureEpoch comes from ChatContext so all views share one epoch signal.
   // When fonts load, ChatContext bumps it and all views re-measure.
@@ -651,64 +637,15 @@ export function ChatRoot(props: ChatRootProps) {
     expanded: (id: string) => viewState().isCollapsed(id),
   });
 
-  // ── Count sync effect ─────────────────────────────────────────────────────
-  // The ids the active-tier slots were last sized for, and where that tier started (@@@sizes-follow-units).
-  let sizedCommittedLength = 0;
-  let sizedActiveIds: (string | undefined)[] = [];
-  createEffect(() => {
-    const us = units();
-    theme();
-    untrack(() => {
-      const estimateCtx = estimateContext();
-      // lastWidth > 0 iff onCleanup wrote a snapshot on a prior dispose.
-      // Skip the Map.get pass entirely on cold mounts (empty heightmap).
-      const currentState = state();
-      const hasHeightmapSnapshot = currentState.heightmap.lastWidth > 0;
-      const seed = (i: number) => {
-        const u = us.at(i);
-        if (!u) return 60;
-        // A mounted row's reported height first (a row measured before a swap re-seed won't report again, #6578),
-        // then the persisted heightmap (no scrollbar drift on remount), then the cheap estimate.
-        const live = tweenRegistry.heightOf(u.id);
-        if (live !== undefined) return live;
-        if (u.activityFold && !viewState().isCollapsed(u.activityFold)) return 0;
-        if (hasHeightmapSnapshot) {
-          const snapped = currentState.heightmap.get(u.id);
-          if (snapped !== undefined) return snapped;
-        }
-        const unitDef = UNIT_REGISTRY[u.kind];
-        // Wrapped row labels need the real column even before their first mount.
-        const unitCtx = { ...estimateCtx, width: Math.max(0, estimateCtx.width - 2 * (u.chrome?.insetX ?? 0)) };
-        const contentH =
-          unitDef?.estimate?.(u.data, unitCtx, unitDef.vars ?? {}) ??
-          genericEstimate(u.data as unknown as ChatItem, unitCtx);
-        return unitReservedHeight(u, contentH);
-      };
-      // @@@sizes-follow-units (#2296) — virt keeps a size per index across setCount. A unit that moved to an
-      // index another unit used to hold must not inherit that unit's size: a pending input pushed down by a
-      // hidden zero-height A2A child would read 0, be left out of the visible set, and never mount to measure
-      // itself. Committed-tier moves already reseed the whole virtualizer (committed-tier computation); only
-      // the slots from the shorter committed prefix on can change hands without that, so only those are compared.
-      const committedLength = committedUnits().length;
-      for (let i = Math.min(sizedCommittedLength, committedLength); i < Math.min(virt.count, us.length); i++) {
-        const before = i >= sizedCommittedLength ? sizedActiveIds[i - sizedCommittedLength] : undefined;
-        if (us.at(i)?.id !== before) virt.setSize(i, seed(i));
-      }
-      virt.setCount(us.length, seed);
-      sizedCommittedLength = committedLength;
-      sizedActiveIds = [];
-      for (let i = committedLength; i < us.length; i++) sizedActiveIds.push(us.at(i)?.id);
-      refreshTotal();
+  watchVirtualizerCount({
+    units, theme, estimateContext, state, tweenHeight: (id) => tweenRegistry.heightOf(id),
+    viewState, committedUnits, committedBuild, virt, refreshTotal, frame,
+    consumeRebuildPosition: () => {
       const moved = rebuiltUnder;
       rebuiltUnder = null;
-      const now = moved ? committedBuild()!.indexById.get(moved.itemId) : undefined;
-      // A scroller that is not drawn keeps the offset the browser froze (@@@skipped-scroller); its next drawn frame
-      // projects the anchor, which names a surviving row.
-      if (moved && now !== undefined && !frame.skipped) shiftScrollBy(virt.top(now) - moved.top);
-      // Defer projection to the write phase: projectAnchor will fire once per
-      // frame (not once per row) preventing layout thrashing on streaming updates.
-      frame.needsProject = true;
-    });
+      return moved;
+    },
+    shiftScrollBy: (delta) => shiftScrollBy(delta),
   });
 
   // Width change: do NOT flush caches. The per-block fingerprint
@@ -831,23 +768,8 @@ export function ChatRoot(props: ChatRootProps) {
   });
   const abortSmoothScroll = () => abortViewportSmoothScroll(scrollGeometry);
 
-  const measureUnitAt = (ui: number): void => {
-    if (!viewShown()) return;
-    const u = units().at(ui);
-    if (!u) return;
-    // A folded activity owns zero height (or its in-flight closing tween). Idle
-    // prefetch must not reserve the hidden bubble's full measured height again.
-    if (u.activityFold && !viewState().isCollapsed(u.activityFold)) return;
-    const unitDef = UNIT_REGISTRY[u.kind];
-    if (!unitDef) return;
-    const c = u.chrome;
-    const unitInsetX = c?.insetX ?? 0;
-    const ctx = measureContext(unitInsetX);
-    const contentH = unitDef.measure(u.data, ctx, unitDef.vars ?? {});
-    const h = unitReservedHeight(u, contentH);
-    const delta = virt.setSize(ui, h);
-    if (delta !== 0) onHeightChanged(ui, delta);
-  };
+  const measurement = { viewShown, units, viewState, measureContext, virt, onHeightChanged };
+  const measureUnitAt = (index: number) => measureViewportUnit(measurement, index);
 
   // @@@fold-out-of-view — a bubble that stops being the newest folds (#1012), but not under the reader's eyes: sending a
   // line under a long reply you are reading folded it in that frame, and the tail pin then showed its head instead of
