@@ -31,6 +31,13 @@ rl.on('line', (line) => {
     out({ method: 'item/started', params: { threadId: 'th-anchor', turnId, item: { type: 'userMessage', id: 'user-' + m.id, clientId: m.params.clientUserMessageId, content: m.params.input } } })
     out({ id: m.id, result: { turn: { id: turnId, status: 'inProgress' } } })
     out({ method: 'turn/started', params: { threadId: 'th-anchor', turn: { id: turnId, status: 'inProgress' } } })
+    const directive = m.params.input.find((part) => part.type === 'text' && part.text.startsWith('OUTCOME '))
+    if (directive) {
+      const { retry, ...completion } = JSON.parse(directive.text.slice('OUTCOME '.length))
+      return retry
+        ? out({ method: 'error', params: { threadId: 'th-anchor', turnId, willRetry: true, error: retry } })
+        : out({ method: 'turn/completed', params: { threadId: 'th-anchor', turn: { id: turnId, ...completion } } })
+    }
     if (JSON.stringify(m.params.input ?? '').includes('FINISH')) {
       out({ method: 'turn/completed', params: { threadId: 'th-anchor', turn: { id: turnId, status: 'completed' } } })
     }
@@ -69,7 +76,13 @@ function start(historyMode: string | undefined) {
   chmodSync(fake, 0o755)
   const child = spawn(process.execPath, [ADAPTER], {
     cwd: dir,
-    env: { ...process.env, GUGU_CODEX_BIN: fake, ...(historyMode ? { HISTORY_MODE: historyMode } : {}) },
+    env: {
+      ...process.env,
+      GUGU_HOME: join(dir, 'gugu-home'),
+      GUGU_USER_DATA_DIR: join(dir, 'user-data'),
+      GUGU_CODEX_BIN: fake,
+      ...(historyMode ? { HISTORY_MODE: historyMode } : {}),
+    },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   adapter = child
@@ -125,5 +138,60 @@ describe('Codex ACP prompt receipt carries the turn it opened', () => {
     expect(receipt).toEqual({ messageId: expect.stringMatching(/^user-/) })
     const ended = await awaitFact('turn end', () => rig.idle()[0])
     expect(ended._meta).toBeUndefined()
+  })
+})
+
+describe('Codex ACP turn completion', () => {
+  async function completeWith(native: object, historyMode = 'paginated') {
+    const rig = start(historyMode)
+    const sessionId = await openSession(rig)
+    await rig.reply(rig.send('session/prompt', { sessionId, prompt: prompt(`OUTCOME ${JSON.stringify(native)}`) }), 'receipt')
+    return awaitFact('turn end', () => rig.idle()[0])
+  }
+
+  it('defaults a missing native status to completed', async () => {
+    expect(await completeWith({})).toEqual({
+      sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn',
+      _meta: { guguRevert: { before: 'turn-1' } },
+    })
+  })
+
+  it('reports a normal interruption as cancellation', async () => {
+    expect(await completeWith({ status: 'interrupted' }, 'legacy')).toEqual({
+      sessionUpdate: 'state_update', state: 'idle', stopReason: 'cancelled',
+    })
+  })
+
+  it('retains the failure and its HTTP status with its revert point', async () => {
+    const error = { message: 'gateway busy', codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 503 } } }
+    expect(await completeWith({ status: 'failed', error })).toEqual({
+      sessionUpdate: 'state_update', state: 'idle', stopReason: 'error',
+      _meta: { guguRevert: { before: 'turn-1' } },
+      error: { code: -32603, message: 'gateway busy', data: { ...error, httpStatusCode: 503 } },
+    })
+  })
+
+  it.each([
+    ['failed', 'local Codex turn failed'],
+    ['newStatus', 'unexpected local Codex turn status: newStatus'],
+  ])('reports %s with no native error details', async (status, message) => {
+    expect(await completeWith({ status }, 'legacy')).toEqual({
+      sessionUpdate: 'state_update', state: 'idle', stopReason: 'error',
+      error: { code: -32603, message, data: null },
+    })
+  })
+
+  it.each([
+    { details: 'Key denied', retryMessage: 'Reconnecting... 1/5', message: 'Key denied' },
+    { details: ' ', retryMessage: 'Reconnecting... 1/5', message: 'Reconnecting... 1/5' },
+    { details: undefined, retryMessage: undefined, message: 'local Codex turn failed' },
+  ])('reports an interrupted key refusal as "$message"', async ({ details, retryMessage, message }) => {
+    const codexErrorInfo = { httpConnectionFailed: { httpStatusCode: 401 } }
+    const retry = { additionalDetails: details, message: retryMessage, codexErrorInfo }
+    expect(await completeWith({ retry })).toEqual({
+      sessionUpdate: 'state_update', state: 'idle', stopReason: 'error',
+      _meta: { guguRevert: { before: 'turn-1' } },
+      error: { code: -32603, message, data: { message, codexErrorInfo, httpStatusCode: 401 } },
+    })
   })
 })
