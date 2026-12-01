@@ -5,7 +5,7 @@
 
 import { hasRendererLogBridge, rendererLogger } from './log'
 
-export interface RecentError {
+interface RecentError {
   at: string
   kind: 'error' | 'unhandledrejection' | 'console.error'
   message: string

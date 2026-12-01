@@ -45,7 +45,7 @@ export function rankModels(amounts: readonly ModelAmount<CreditAmount>[], range:
 }
 
 /** 一年档按周成桶(一根柱子一周),其余按天。label 是桶起始日的「MM-DD」。 */
-export function buckets(range: DayRange): { start: string; end: string; label: string }[] {
+function buckets(range: DayRange): { start: string; end: string; label: string }[] {
   const step = range.days > 120 ? 7 : 1
   const out: { start: string; end: string; label: string }[] = []
   for (let start = range.from; start <= range.to; start = addDays(start, step)) {
@@ -82,14 +82,4 @@ export function stackedPoints(amounts: readonly ModelAmount<CreditAmount>[], ran
     for (const model of domain) points.push({ time: b.label, model, value: grid[i].get(model) ?? 0 })
   })
   return { points, domain, total: ranked.reduce<CreditAmount>((sum, m) => addCreditAmounts(sum, m.value), 0) }
-}
-
-/** 平均每分钟:区间内的总量 ÷ 区间分钟数(今天只算到此刻)。统计条的 RPM/TPM 口径。 */
-export function perMinute(total: number, range: { from: string; to: string }, now: Date): number {
-  // parseDay 落在正午(防夏令时),这里要的是当天零点。
-  const midnight = (day: string) => { const d = parseDay(day); d.setHours(0, 0, 0, 0); return d.getTime() }
-  const start = midnight(range.from)
-  const endOfRange = midnight(addDays(range.to, 1))
-  const minutes = (Math.min(endOfRange, now.getTime()) - start) / 60_000
-  return minutes > 0 ? total / minutes : 0
 }

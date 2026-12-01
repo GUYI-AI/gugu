@@ -3,7 +3,7 @@ import { deviceFsListDirectory } from './deviceFs'
 import type { DeviceRpcError } from './deviceRpc'
 import { rendererLogger } from './log'
 import { replica } from './replica'
-import { sortEntries } from '../components/remoteFolderPath'
+import { sortEntries } from './remoteFolderPath'
 
 const LIST_DIRECTORY_TIMEOUT_MS = 20_000
 const log = rendererLogger('remote-directory')

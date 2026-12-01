@@ -16,7 +16,7 @@
  * 过期之后再宽限这么久才算数。会话协调器在到期前 REFRESH_EARLY_MS 续期,
  * 不留宽限的话,一次正常的续期窗口就会闪一条「登录已失效」——那是另一个方向的假话。
  */
-export const SESSION_WRITE_BLOCKED_GRACE_MS = 60_000
+const SESSION_WRITE_BLOCKED_GRACE_MS = 60_000
 
 export function isSessionPastExpiry(
   session: { expires_at?: number | null } | null | undefined,
@@ -39,7 +39,7 @@ export function isSessionPastExpiry(
 /** 可恢复期的安静窗口。实测:网络恢复后 90s 内自愈完成,退避重试最长一轮 30s。 */
 export const SESSION_RECOVERY_QUIET_MS = 60_000
 /** 两次求值间隔明显超过一次轮询 = 进程被挂起过(休眠);那段没有重试机会,不计入。 */
-export const SESSION_SUSPEND_GAP_MS = 30_000
+const SESSION_SUSPEND_GAP_MS = 30_000
 
 export type WriteBlockedMemo = { strugglingSince: number | null; lastSeenAt: number }
 

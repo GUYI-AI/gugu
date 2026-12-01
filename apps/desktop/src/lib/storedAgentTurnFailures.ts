@@ -5,7 +5,7 @@ import { identityDb } from './supabase'
 export type StoredAgentTurnFailure = AgentTurnFailure & { revision: string }
 
 /** 每位 Agent 只认当前聊天/话题的最新投递；后来的成功或重试会盖掉以前的失败。只读这些 agent:离开的 agent 不会再有投递来盖掉它的失败。 */
-export function storedAgentTurnFailures(rows: unknown[], agentIds: readonly string[]): StoredAgentTurnFailure[] {
+function storedAgentTurnFailures(rows: unknown[], agentIds: readonly string[]): StoredAgentTurnFailure[] {
   const seen = new Set<string>()
   const failures: StoredAgentTurnFailure[] = []
   for (const raw of rows) {
@@ -40,7 +40,7 @@ function olderHostReason(row: Record<string, unknown>, result: Record<string, un
 }
 
 /** 最新一次投递已成功的 Agent：额度/模型类的「关掉别再提醒」到这里解除。 */
-export function storedAgentRecoveries(rows: unknown[], agentIds: readonly string[]): string[] {
+function storedAgentRecoveries(rows: unknown[], agentIds: readonly string[]): string[] {
   const seen = new Set<string>()
   const recovered: string[] = []
   for (const raw of rows) {

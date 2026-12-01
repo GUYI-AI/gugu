@@ -44,7 +44,7 @@ const SESSION_ENTRY_REASONS: ReadonlySet<ComposerFocusReason> = new Set([
   'notification-open',
 ])
 
-export interface ComposerFocusContext {
+interface ComposerFocusContext {
   /** 当前是不是移动壳（`useMobileShell`）。缺省按桌面处理。 */
   mobileShell?: boolean
   /** 聚焦后把光标放在第几个字符（插入表情/提及后回到插入点）。缺省不动光标。 */
@@ -54,7 +54,7 @@ export interface ComposerFocusContext {
 }
 
 /** 纯判定：这次 reason 在这个宿主形态下该不该抢焦点。单测直接测它，不需要 DOM。 */
-export function shouldFocusComposer(
+function shouldFocusComposer(
   reason: ComposerFocusReason,
   context: ComposerFocusContext = {},
 ): boolean {

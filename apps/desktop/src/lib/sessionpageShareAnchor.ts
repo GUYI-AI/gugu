@@ -6,6 +6,6 @@
 //
 // 名字写在这里、两侧都 import:❌ 任何一侧手写字符串。改错一边不会报错,只会让浮层悄悄退回
 // 「贴窗口右缘」的兜底位置 —— 那正是 owner 实机看到的「漂在右侧栏之上」。
-export const SESSIONPAGE_SHARE_ANCHOR_ATTRIBUTE = 'data-sessionpage-share-anchor'
+const SESSIONPAGE_SHARE_ANCHOR_ATTRIBUTE = 'data-sessionpage-share-anchor'
 
 export const SESSIONPAGE_SHARE_ANCHOR_SELECTOR = `[${SESSIONPAGE_SHARE_ANCHOR_ATTRIBUTE}]`

@@ -7,7 +7,6 @@ import { xhrAttachmentUpload } from './attachmentUploadTransport'
 import { failAttachmentUploadProgress, setAttachmentUploadProgress } from './attachmentUploadProgress'
 import { noteAttachmentChanged } from './attachmentChanges'
 import { rendererLogger } from './log'
-export type { AttachmentUploadTask } from '@gugu/core/cloud/declaredUploads'
 
 const log = rendererLogger('chat/attachment-uploads')
 const timings = new Map<string, ReturnType<typeof attachmentSendTiming>>()
@@ -24,7 +23,7 @@ function progress(messageId: string, value?: DeclaredUploadProgress) {
   if (value) {
     if (shas.get(messageId) !== value.sha256) {
       shas.set(messageId, value.sha256)
-      void import('./attachmentBytes').then(async ({ localAttachmentCopy }) => {
+      void import('./attachmentLocalCopies').then(async ({ localAttachmentCopy }) => {
         const file = await localAttachmentCopy(value.sha256)
         if (shas.get(messageId) !== value.sha256) return
         if (file) { copies.set(messageId, file); noteAttachmentChanged(messageId) }
@@ -39,8 +38,8 @@ function progress(messageId: string, value?: DeclaredUploadProgress) {
   }
 }
 const local = native ? null : createDeclaredUploads({
-  endpoint: async () => ({ ...await (await import('./attachmentsEndpoint')).attachmentsEndpoint(), upload: xhrAttachmentUpload }),
-  copyOf: async sha => (await import('./attachmentBytes')).localAttachmentCopy(sha), progress, warn,
+  endpoint: async () => ({ ...await (await import('./attachmentServer')).attachmentsEndpoint(), upload: xhrAttachmentUpload }),
+  copyOf: async sha => (await import('./attachmentLocalCopies')).localAttachmentCopy(sha), progress, warn,
 })
 native?.eventOn('attachments:progress', value => {
   const event = value as AttachmentProgressEvent

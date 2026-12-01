@@ -21,7 +21,7 @@ import { replica } from './replica'
  * `rejected` 才是硬读数:macOS 从 Electron 42 起走 UNNotification,被拒时系统回一个原因
  * (常见的是 "Notifications are not allowed for this application"),这里原样带给用户。
  */
-export type NotificationTestResult =
+type NotificationTestResult =
   | { kind: 'accepted' }
   | { kind: 'rejected'; error: string }
   | { kind: 'unsupported' }
@@ -34,7 +34,7 @@ export const ANDROID_NOTIFICATION_PROBLEM_COPY = {
 
 export type AndroidNotificationProblem = keyof typeof ANDROID_NOTIFICATION_PROBLEM_COPY
 
-export async function readAndroidNotificationProblem(silent: boolean): Promise<AndroidNotificationProblem | null | undefined> {
+async function readAndroidNotificationProblem(silent: boolean): Promise<AndroidNotificationProblem | null | undefined> {
   try {
     const status = await platform.androidNotificationSettings?.read(silent)
     if (!status) return undefined

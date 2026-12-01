@@ -20,7 +20,7 @@ export interface IdentityDirectoryBridge {
   ensure(ids: readonly string[]): void
 }
 
-export const IDENTITY_DIRECTORY_BRIDGE_KEY = '__GUGU_IDENTITY_DIRECTORY__' as const
+const IDENTITY_DIRECTORY_BRIDGE_KEY = '__GUGU_IDENTITY_DIRECTORY__' as const
 
 type IdentityDirectoryWindow = Window & { [IDENTITY_DIRECTORY_BRIDGE_KEY]?: IdentityDirectoryBridge }
 

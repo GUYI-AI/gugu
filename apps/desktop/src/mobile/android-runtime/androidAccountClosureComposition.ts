@@ -4,7 +4,7 @@ import { composePhoneAccountClosure, type AccountClosureRequestActions } from '@
 import type { AccountClosureJournal } from '@/components/settings/accountDeletion/accountClosureLocalCleanup'
 import type { PhoneCloseAcknowledgement } from '@/components/settings/accountDeletion/phoneAccountClosureFlow'
 
-export interface AndroidClosureDependencies {
+interface AndroidClosureDependencies {
   native: AccountClosureNative
   preparation: AndroidClosurePreparation
   currentOwnerId: () => string | null

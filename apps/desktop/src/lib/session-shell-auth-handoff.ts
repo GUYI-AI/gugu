@@ -16,7 +16,7 @@ const log = rendererLogger('session-host/identity-auth')
 
 type SessionLike = { access_token: string; refresh_token: string; user: { id: string } } | null
 
-export function identityAuthOf(session: SessionLike): SessionpageIdentityAuth | null {
+function identityAuthOf(session: SessionLike): SessionpageIdentityAuth | null {
   if (!session?.access_token || !session.user?.id) return null
   return { accessToken: session.access_token, refreshToken: session.refresh_token ?? '', userId: session.user.id }
 }

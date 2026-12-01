@@ -19,7 +19,7 @@ export function useAgentSessionRow(agentUserId: string | null): SessionDirectory
 }
 
 /** The agent's most recently used session among the directory rows (`lastInteractedAt`), or null. */
-export function latestAgentSessionRow(rows: readonly SessionDirectoryRow[], agentUserId: string): SessionDirectoryRow | null {
+function latestAgentSessionRow(rows: readonly SessionDirectoryRow[], agentUserId: string): SessionDirectoryRow | null {
   let latest: SessionDirectoryRow | null = null
   for (const row of rows) {
     if (row.session.agent?.userId !== agentUserId) continue

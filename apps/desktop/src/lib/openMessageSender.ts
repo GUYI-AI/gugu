@@ -14,7 +14,7 @@ export function openMessageSender(target: MessageSenderTarget, beside = false): 
 }
 
 /** What is known of an identity: its directory row or its member model, whichever the caller holds. */
-export type KnownIdentity = { type: string; ownerUserId?: string | null }
+type KnownIdentity = { type: string; ownerUserId?: string | null }
 
 /**
  * @@@one-to-one — whether `id` has a 1:1 of mine: a person other than me, or one of my own agents (its task). Someone

@@ -7,7 +7,7 @@ import type { ShareToAppsPayload } from '../platform/types'
 type ShareMessage = Pick<MessageItem, 'content' | 'content_type' | 'file_item_id' | 'file_version' | 'file_blob_id'> & { id?: string }
 
 /** 要分享的东西:附件先记字节从哪来,点下去那一刻再签成链接(安卓原生按链接下载)。 */
-export interface SharePlan {
+interface SharePlan {
   text?: string
   files?: Array<{ source: AttachmentSource; name: string; mimeType?: string }>
 }
@@ -44,7 +44,7 @@ export function sharePayloadForMessages(
  * 分享不了的返回 null,转发页里就不出现「分享到其他应用」:
  *   语音 —— 消息里没有可取的文件地址;文件已从群文件夹删了;卡片 / 组件 / 系统消息 —— 不是一段能交给别的 App 的内容。
  */
-export function sharePayloadForMessage(
+function sharePayloadForMessage(
   message: ShareMessage,
 ): SharePlan | null {
   const content = message.content

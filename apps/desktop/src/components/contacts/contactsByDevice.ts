@@ -31,7 +31,7 @@ export interface ContactsDeviceSection {
   groups: ContactGroupChat[]
 }
 
-export interface ContactsDevicePartition {
+interface ContactsDevicePartition {
   /** 设备段,按「本机 → 其他设备(设备 store 顺序) → 咕咕云 → 未知」排;主段恒在,其余空则不出现。 */
   sections: ContactsDeviceSection[]
   /** 没有任何我的 agent 的群 = 云段的群(别人的群 / 手工建的纯人群)。 */
@@ -40,7 +40,7 @@ export interface ContactsDevicePartition {
   primaryKey: string
 }
 
-export const CLOUD_DEVICE_PREFIX = 'cloud:'
+const CLOUD_DEVICE_PREFIX = 'cloud:'
 
 // #4277 段按**电脑**归并,不按设备行(三句模型「设备是电脑」)。设备 id 由(机器, 账号, tier)派生(#523),同一台
 // 电脑上正式版与测试版是两条设备行、两个 device_id;没有这一步归并,通讯录会把一台 Mac 显示成两段

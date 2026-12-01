@@ -342,7 +342,7 @@ export function useTimelineSession(
 /** What following a session's stream asks of its machine: pages, the subscription and its pushes, the link. */
 export type TimelineStreamClient = Pick<SessionpageTimelineClient, 'fetchSnapshot' | 'fetchAfter' | 'subscribeSession' | 'unsubscribeSession'
   | 'subscribeSessionEvents' | 'subscribeSessionErrors' | 'onLinkChange' | 'reconcileOnSubscribe'>
-export type FollowParams = { client: TimelineStreamClient; deviceId: string; sessionId: string; enabled: boolean; lean?: LeanPage }
+type FollowParams = { client: TimelineStreamClient; deviceId: string; sessionId: string; enabled: boolean; lean?: LeanPage }
 /** One follow of a session's host stream, shared by every page showing it (ref-counted); writes `sessionStreams`. */
 type SessionFollow = {
   params: FollowParams

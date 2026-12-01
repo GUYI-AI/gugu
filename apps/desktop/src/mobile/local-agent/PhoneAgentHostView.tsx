@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button'
 import { SettingsGroup, SettingsNote, SettingsRow } from '@/components/settings/SettingsPrimitives'
 import '../phone-device/phone-device.css'
 
-export interface PhoneAgentHostViewProps {
+interface PhoneAgentHostViewProps {
   setup?: boolean
   summary?: boolean
   enabled: boolean

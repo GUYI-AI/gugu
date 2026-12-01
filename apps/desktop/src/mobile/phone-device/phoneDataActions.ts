@@ -1,7 +1,7 @@
 import { registerPlugin } from '@capacitor/core'
 import type { PhoneActionDefinition } from './phoneActionCatalog'
 
-export type PhoneDataGroup = 'sms' | 'recordings' | 'photos'
+type PhoneDataGroup = 'sms' | 'recordings' | 'photos'
 export interface PhoneDataStatus {
   supported: boolean
   sms: boolean

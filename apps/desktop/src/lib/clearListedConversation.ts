@@ -1,7 +1,7 @@
 import { chatDb } from './supabase'
 import type { PersonalConversationHiding } from './hideListedConversation'
 
-export type PersonalConversationClear = PersonalConversationHiding & { cleared_at: string }
+type PersonalConversationClear = PersonalConversationHiding & { cleared_at: string }
 
 /** Clears only the caller's visible history; group and Agent lifecycles are separate actions. */
 export async function clearListedConversation(chatId: string, operationId: string): Promise<PersonalConversationClear> {

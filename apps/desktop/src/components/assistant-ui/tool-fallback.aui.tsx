@@ -32,7 +32,7 @@ const ANIMATION_DURATION = 200;
 
 const pressable = "active:scale-[0.98]";
 
-export type ToolFallbackRootProps = Omit<
+type ToolFallbackRootProps = Omit<
   React.ComponentProps<typeof Collapsible>,
   "open" | "onOpenChange"
 > & {
@@ -757,11 +757,4 @@ ToolFallback.Approval = ToolFallbackApproval;
 
 export {
   ToolFallback,
-  ToolFallbackRoot,
-  ToolFallbackTrigger,
-  ToolFallbackContent,
-  ToolFallbackArgs,
-  ToolFallbackResult,
-  ToolFallbackError,
-  ToolFallbackApproval,
 };

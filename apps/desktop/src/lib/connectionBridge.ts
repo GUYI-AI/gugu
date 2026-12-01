@@ -1,10 +1,10 @@
 import { useEffect,useMemo,useSyncExternalStore,useCallback } from 'react'
-import { connectionReadDelay } from '@/components/connections/connection-read-policy'
-import { useConnectionReadNotice } from '@/components/connections/useConnectionReadNotice'
+import { connectionReadDelay } from '@/lib/connection-read-policy'
+import { useConnectionReadNotice } from '@/lib/useConnectionReadNotice'
 import { refreshFailure,replica,replicaAccount,useReplica } from '@/lib/replica'
 import type { ConnectionClient } from '@gugu/core/cloud/connections'
 import { ConnectionError } from '@gugu/core/cloud/connections'
-import type { ConnectionMetadataStore } from '@/components/connections/connection-metadata'
+import type { ConnectionMetadataStore } from '@/lib/connection-metadata'
 import type { ConnectionRoute,createConnectionRouting } from '@gugu/core/cloud/connectionRouting'
 
 /** Installed by the authenticated shell, before either settings bundle mounts. */

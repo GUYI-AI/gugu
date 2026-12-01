@@ -265,7 +265,7 @@ export function applyLocalSettlement(
   return { ...state, settlements: mergeSettlements(state.settlements, [settlement]) }
 }
 
-export function pendingSettlements(state: AgentWatchTimeline): Settlement[] {
+function pendingSettlements(state: AgentWatchTimeline): Settlement[] {
   return Object.values(state.settlements).filter((settlement) => settlement.state === 'pending')
 }
 
@@ -277,7 +277,7 @@ export function pendingSettlements(state: AgentWatchTimeline): Settlement[] {
  *   idle    = 一轮都没有
  * 只读时间线本身,不另信一个会与它矛盾的状态字段。
  */
-export type AgentWatchAttention = 'waiting' | 'done' | 'running' | 'idle'
+type AgentWatchAttention = 'waiting' | 'done' | 'running' | 'idle'
 
 export function deriveAttention(state: AgentWatchTimeline): AgentWatchAttention {
   if (pendingSettlements(state).length > 0) return 'waiting'

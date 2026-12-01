@@ -10,7 +10,7 @@ const publicationLog = rendererLogger('im/first-frame')
 
 /** Cached chats whose people are all known locally. A chat missing one is left out of the first frame (the account
  * read brings it back); it never takes the other rows with it. */
-export function readCompleteCachedChats(repository: AccountImRepository): ChatItem[] {
+function readCompleteCachedChats(repository: AccountImRepository): ChatItem[] {
   const { chats, incomplete } = splitCachedChats(repository)
   if (incomplete.length > 0) publicationLog.error({ count: incomplete.length, chatIds: incomplete.slice(0, 20) }, 'cached chats reference people missing locally; left out of the first frame')
   return chats

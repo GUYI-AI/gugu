@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 
 // Radix 的 Slot.Slottable 去掉了:咕咕不装 radix-ui,而这里它只是给 asChild 组合用的透传壳,
 // 直接渲染 children 效果一致(咕咕的 Button 不走 asChild)。
-export type TooltipIconButtonProps = ComponentPropsWithRef<typeof Button> & {
+type TooltipIconButtonProps = ComponentPropsWithRef<typeof Button> & {
   tooltip: string;
   side?: "top" | "bottom" | "left" | "right";
 };

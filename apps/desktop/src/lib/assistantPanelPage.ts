@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 
-export type AssistantPanelPage = { key: string; back: () => void }
+type AssistantPanelPage = { key: string; back: () => void }
 type PageStore = { get: () => AssistantPanelPage | null; subscribe: (fn: () => void) => () => void; open: (page: AssistantPanelPage, priority: number) => () => void }
 const KEY = '__GUGU_ASSISTANT_PANEL_PAGE__'
 

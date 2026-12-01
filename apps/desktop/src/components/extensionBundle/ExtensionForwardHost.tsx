@@ -22,7 +22,7 @@ import { useExtensionWorkspaceRevisions } from './useExtensionWorkspaceRevisions
 
 const log = rendererLogger('chat/extension-forward')
 
-export interface ExtensionForwardRequest {
+interface ExtensionForwardRequest {
   extensionId: string
   name: string
   version: string
