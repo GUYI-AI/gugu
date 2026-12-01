@@ -275,10 +275,9 @@ type SwitchToChat = ReturnType<typeof useSwitchToChat>
 type OpenLinkSender = NonNullable<Parameters<typeof useLinkNavigation>[0]['openSender']>
 
 function useShellLinkRoutes({
-  mobile, user, readChats, readContacts, openChatTarget,
+  user, readChats, readContacts, openChatTarget,
   setOpenedPhoneApp, setActiveTab, openSender, openSettings,
 }: {
-  mobile: boolean
   user: Pick<AuthUser, 'id'>
   readChats: ReadChats
   readContacts: ReadContacts
@@ -1372,7 +1371,7 @@ function InnerLayout({
     { setOpenedPhoneApp, openChatBlock, enterChat, setActiveChatId }, chatId, purpose, beside,
   ), [enterChat, openChatBlock, setActiveChatId])
   const { appDetail, clearAppDetail } = useShellLinkRoutes({
-    mobile, user, readChats, readContacts, openChatTarget, setOpenedPhoneApp, setActiveTab,
+    user, readChats, readContacts, openChatTarget, setOpenedPhoneApp, setActiveTab,
     openSender: (target, sourceChatId, beside) => handleSwitchToChat(target, undefined, sourceChatId, !beside, beside),
     openSettings: section => openSettingsSection(section),
   })
