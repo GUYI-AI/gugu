@@ -8,7 +8,7 @@ import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-s
 const SETTINGS_KEY = 'group_agent_folders';
 
 export type GroupFolderChoice = { deviceId: string; projectId: string; workspaceId: string };
-export type GroupCreationFolder = GroupFolderChoice & { path: string };
+type GroupCreationFolder = GroupFolderChoice & { path: string };
 const creationFolders = new Map<string, GroupCreationFolder>();
 const creationKey = (chatId: string) => `${replicaAccount().id}:${chatId}`;
 export function selectGroupCreationFolder(chatId: string, folder: GroupCreationFolder) { creationFolders.set(creationKey(chatId), folder); }

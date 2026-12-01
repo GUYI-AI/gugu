@@ -10,7 +10,7 @@ import { getDiffTabManager } from './stores/diff-tab-manager';
 import type { DiffPayload } from './stores/diff-tab-resource';
 import { DiffTabResource } from './stores/diff-tab-resource';
 
-export interface DiffOpenArgs {
+interface DiffOpenArgs {
   activeFile: ActiveFile;
   status?: GitChangeStatus;
 }

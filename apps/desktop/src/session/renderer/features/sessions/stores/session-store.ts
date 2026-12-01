@@ -12,9 +12,9 @@ import type { SessionFailure } from './session-failure';
 
 export type { SessionFailure } from './session-failure';
 
-export type UnregisteredSessionPhase = 'creating' | 'create-error';
+type UnregisteredSessionPhase = 'creating' | 'create-error';
 
-export type UnprovisionedSessionPhase = 'provision' | 'provision-error' | 'idle';
+type UnprovisionedSessionPhase = 'provision' | 'provision-error' | 'idle';
 
 /**
  * 一条会话在会话页里的那一份:它的挂载状态(还在建 / 没挂工作区 / 挂好了)和右侧工作台的视图模型。
@@ -163,13 +163,13 @@ export class SessionPageStore {
 
 }
 
-export type UnregisteredSession = SessionPageStore & {
+type UnregisteredSession = SessionPageStore & {
   state: 'unregistered';
   phase: UnregisteredSessionPhase;
   failure: SessionFailure | undefined;
 };
 
-export type UnprovisionedSession = SessionPageStore & {
+type UnprovisionedSession = SessionPageStore & {
   state: 'unprovisioned';
   phase: UnprovisionedSessionPhase;
   failure: SessionFailure | undefined;

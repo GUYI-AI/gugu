@@ -1,6 +1,6 @@
 import type { IDisposable } from '@gugu/session-shared';
 
-export type SessionHydrationAdapter = {
+type SessionHydrationAdapter = {
   hydrateSession(sessionId: string): Promise<void>;
   dehydrateSession(sessionId: string): Promise<void>;
 };
@@ -23,7 +23,7 @@ type SessionHydrationReconcilerOptions = {
 // hydrate 再点一遍。重来的出口有两个:显式 retry(),或者关掉标签页重开(见 cleanupIfIdle)。
 type SessionState = 'stopped' | 'starting' | 'running' | 'stopping' | 'failed';
 
-export const DEHYDRATE_RETRY_DELAY_MS = 500;
+const DEHYDRATE_RETRY_DELAY_MS = 500;
 
 type Entry = {
   desired: boolean;
