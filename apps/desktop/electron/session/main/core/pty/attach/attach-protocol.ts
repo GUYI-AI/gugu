@@ -34,7 +34,7 @@ type FrameType = (typeof FRAME)[keyof typeof FRAME];
 export type Frame = { type: number; payload: Buffer };
 
 /** 单帧上限。超过 = 对端不是我们的协议,当场断。 */
-export const MAX_FRAME_BYTES = 8 * 1024 * 1024;
+const MAX_FRAME_BYTES = 8 * 1024 * 1024;
 
 const HEADER_BYTES = 5;
 

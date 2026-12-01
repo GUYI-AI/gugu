@@ -60,13 +60,6 @@ function fsError(error: unknown, target: string): WorkspaceTransferError {
   return new WorkspaceTransferError('internal_error', (error as Error)?.message ?? String(error));
 }
 
-/** `candidate` 是不是 `base` 自己或它里面的东西(只按字面;`..` 逃不出去)。 */
-export function isInside(base: string, candidate: string): boolean {
-  if (!path.isAbsolute(candidate)) return false;
-  const rel = path.relative(path.resolve(base), path.resolve(candidate));
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
-}
-
 /** 这一版的标记:纳秒级修改时间 + 大小(同一秒里被 agent 改两次也分得出来)。 */
 export function etagOf(info: { mtimeNs: bigint; size: bigint }): string {
   return `${info.mtimeNs.toString()}-${info.size.toString()}`;

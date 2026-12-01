@@ -36,7 +36,7 @@ export function machineFileStreams(): MachineFileStreams | null {
 
 type Version = { size: number; etag: string };
 /** The stream request the machine's streamer takes; `etag` = the version it must be of (absent: the one on disk). */
-export type StreamRequest = (offset: number, stream: string, etag?: string) => Record<string, unknown>;
+type StreamRequest = (offset: number, stream: string, etag?: string) => Record<string, unknown>;
 type Open = Version & { next: number; bytes: FileStreamBytes; idle?: ReturnType<typeof setTimeout> };
 const reads = new Map<string, Open>();
 const operations = new Map<string, Promise<void>>();

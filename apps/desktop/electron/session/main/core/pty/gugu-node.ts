@@ -25,7 +25,7 @@ import { resolveGuguHome } from '@gugu/core';
 import { quoteShellArg } from '@main/utils/shellEscape';
 import { type HelperFs, pathWithFirst, writeHelperScripts } from './server-browser-env';
 
-export const GUGU_NODE = 'gugu-node';
+const GUGU_NODE = 'gugu-node';
 
 /** 脚本里那行说明。批处理按控制台的 OEM 代码页读,所以只用 ASCII。 */
 const NOTE = "gugu's own Node. gugu rewrites this file at every start: a change here does not last.";
