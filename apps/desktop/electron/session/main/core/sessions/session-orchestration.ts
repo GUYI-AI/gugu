@@ -1,7 +1,7 @@
 import { agentReceiptNote } from '@gugu/core/shared/agentReceiptNote';
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary';
-import { taskName, taskNameFor } from './task-name';
+import { taskNameFor } from './task-name';
 import { sessionHostLocale } from '@main/core/host-locale';
 import { SessionArchivedError } from '@gugu/core/shared/sessionArchival';
 import { withSessionAttachments } from '@gugu/core/cloud/sessionAttachments';
@@ -64,10 +64,8 @@ import {
 } from '@shared/events/appEvents';
 import { encodeTypedId } from '@gugu/core/shared/typedId.mjs';
 import {
-  buildSessionDirectEnvelope,
   SESSION_MESSAGE_REPLY_TO,
   SESSION_MESSAGE_THEN,
-  formatDeliveryTimestamp,
 } from '@gugu/core/local/agent/deliveryEnvelope';
 import {
   resolveSessionpageSessionIntegration,
@@ -115,7 +113,6 @@ import { UNATTENDED_SESSION_PERMISSION_MODE } from './unattended-session-autonom
 import { requestPaneOpen } from './session-pane-open';
 import type {
   DeliveryEnvelope,
-  EnvelopeSender,
   SessionAction,
   SessionCallerContext,
   SessionRow,
@@ -136,6 +133,8 @@ import {
   transportOf,
 } from './orchestration/rows';
 import { setSpawnStartupState, stopSessionTransport } from './orchestration/stop';
+import { envelopeOf, localEnvelopeSender, remoteEnvelopeSender, sessionDirectEnvelope } from './orchestration/envelope';
+import { rememberActivitySource, withActivitySource } from './orchestration/activity-link';
 
 export { revealExtensionTabInSession } from './session-pane-open';
 export { localSessionIds, receivedMessageIds } from './orchestration/rows';
@@ -197,69 +196,6 @@ function assertMessageableTarget(
     );
   }
   return target;
-}
-
-async function localEnvelopeSender(caller: SessionRow): Promise<EnvelopeSender> {
-  return { sessionId: caller.id, title: taskName(caller) };
-}
-
-/** 别的机器上的发信人:名字后面带上机器名 —— 收信的 agent 与看转录的人都要知道这句话从哪台机器来。 */
-function remoteEnvelopeSender(caller: RemoteSessionCaller): EnvelopeSender {
-  const name = caller.name?.trim() || providerDisplayName(caller.harness) || null;
-  const device = caller.deviceLabel?.trim();
-  return { sessionId: caller.sessionId, title: name && device ? `${name} (${device})` : name ?? device ?? null };
-}
-
-/**
- * 身份一时查不到(还在重建 / 这条会话还没挂上身份)时,发信人退回**这一家智能体的名字**。
- * ❌ 不退回空 —— 空的 `from` 会让收信方界面只剩 `session:<uuid>` 可显示,那是内部 id 进了人眼。
- */
-function providerDisplayName(providerId: string | null | undefined): string | null {
-  if (!providerId) return null;
-  try {
-    return getPlugin(providerId).metadata.name;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * 普通 session-direct 的字节 = [[device-command-runtime]] 那个**跨渠道统一信封**（#4280）。
- *
- * 本域只提供发信 session 的地址（`from_id="session:<id>"`）与它的名字；形状、格子清单以及那句贴着
- * 这一轮的回路提示（`arrival`，取值点名 `session_message`）都归 core 的唯一 producer。本域自己拼壳
- * 的那一版已退役——正是「两个属主」让 agent→agent 渠道一直没有回复指引。
- */
-function sessionDirectEnvelope(
-  sender: EnvelopeSender,
-  messageId: string,
-  text: string,
-  said: Pick<Extract<SessionAction, { action: 'message' }>, 'then' | 'reply_to_message_id' | 'delivery_at' | 'client_message_at'> = {},
-): string {
-  return buildSessionDirectEnvelope({
-    senderSessionId: sender.sessionId,
-    senderTitle: sender.title,
-    messageId,
-    content: text,
-    at: formatDeliveryTimestamp(said.client_message_at ?? said.delivery_at ?? new Date().toISOString()),
-    then: said.then,
-    inReplyTo: said.reply_to_message_id,
-  });
-}
-
-function withActivitySource(text: string, sourceLink?: string): string {
-  if (!sourceLink) return text;
-  if (!parseConversationLink(sourceLink)?.messageId) throw new Error('source_link requires a message reference');
-  return `Source: [original request](${sourceLink})\n\n${text}`;
-}
-
-async function rememberActivitySource(sessionId: string, link: string): Promise<void> {
-  db.transaction((tx) => {
-    const row = tx.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)).get();
-    if (!row?.config) throw new Error('Activity session is unavailable');
-    const links = row.config.activitySourceLinks ?? [];
-    if (!links.includes(link)) tx.update(sessions).set({ config: { ...row.config, activitySourceLinks: [...links, link] } }).where(eq(sessions.id, sessionId)).run();
-  });
 }
 
 async function startSpawnedSession(input: {
@@ -681,11 +617,6 @@ async function missingHarnessWayOut(provider: AgentProviderId): Promise<string> 
     `session_spawn does not install harnesses: a person installs ${name} on this machine in Gugu → Library → Agents → ${name} → Install`
       + ' (a Gugu-managed download, usually a few minutes), then retries.',
   ].join('\n');
-}
-
-/** A session's first turn as session-direct writes it: the sending session's envelope. */
-function envelopeOf(sender: EnvelopeSender): DeliveryEnvelope {
-  return (messageId, text) => sessionDirectEnvelope(sender, messageId, text);
 }
 
 /**
