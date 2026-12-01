@@ -802,6 +802,50 @@ describe('session orchestration', () => {
       } finally { setOtherMachines(null); }
     });
 
+    it('stays local when the named device is this computer and passes a named folder through to placement', async () => {
+      project2Root();
+      const isThisDevice = vi.fn(async (_deviceId: string) => true);
+      const appSpawn = vi.fn<OtherMachines['appSpawn']>();
+      setOtherMachines({
+        devices: async () => [], isThisDevice, appSpawn,
+        sessions: async () => ({ sessions: [], unreached: [] }), archive: vi.fn(),
+        appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
+      });
+
+      const result = await spawnSessionForApp({
+        extensionId: 'board', envelope, prompt: 'inspect', device: 'device:local', project: ' /other ', harness: 'codex',
+      });
+      expect(isThisDevice).toHaveBeenCalledOnce();
+      expect(isThisDevice).toHaveBeenCalledWith('local');
+      expect(appSpawn).not.toHaveBeenCalled();
+      expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectId: undefined, projectPath: '/other' });
+      expect(result).toMatchObject({ projectId: 'project-2', workspaceId: 'workspace-p2' });
+    });
+
+    it('refuses a named remote device without an installed App name before attempting an RPC', async () => {
+      const appSpawn = vi.fn<OtherMachines['appSpawn']>();
+      setOtherMachines({
+        devices: async () => [], isThisDevice: async () => false, appSpawn,
+        sessions: async () => ({ sessions: [], unreached: [] }), archive: vi.fn(),
+        appMessage: vi.fn(), appCall: vi.fn(), sessionHome: vi.fn(),
+      });
+
+      await expect(spawnSessionForApp({
+        extensionId: 'board', envelope, prompt: 'inspect', device: 'device:remote',
+      })).rejects.toThrow('App spawn needs the installed App name');
+      expect(appSpawn).not.toHaveBeenCalled();
+      expect(mocks.resolveProjectWorkspace).not.toHaveBeenCalled();
+      expect(childRows()).toEqual([]);
+    });
+
+    it('rejects a blank local App prompt before resolving its project', async () => {
+      await expect(spawnSessionForApp({
+        extensionId: 'board', envelope, prompt: '   ', project: '/other',
+      })).rejects.toThrow('prompt is required');
+      expect(mocks.resolveProjectWorkspace).not.toHaveBeenCalled();
+      expect(childRows()).toEqual([]);
+    });
+
     it('naming nothing: the engine and shape the new-session memory holds — in the home project; started before it answers', async () => {
       project2Root();
       memory = { lastPicked: null, lastStarted: { provider: 'codex', providerChosenByUser: true }, sessionView: 'general' };
@@ -1324,6 +1368,77 @@ describe('session orchestration', () => {
       const result = (await runRemoteSessionAction(remoteCaller, { action: 'message', session_ids: ['caller'], text: 'the run finished' })) as
         { recipients: Array<{ to: string; status: string; message_id?: string; error?: unknown }> };
       expect(result.recipients).toEqual([{ to: 'session:caller', status: 'queued', message_id: expect.any(String) }]);
+    });
+
+    it('rejects missing text and targets before sending a message', async () => {
+      await expect(runRemoteSessionAction(remoteCaller, {
+        action: 'message', session_ids: ['caller'], text: '   ',
+      })).rejects.toThrow('message text is required');
+      await expect(runRemoteSessionAction(remoteCaller, {
+        action: 'message', session_ids: [], text: 'inspect',
+      })).rejects.toThrow('message requires at least one session target');
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('preserves a completed delivery when the next recipient is archived during the first send', async () => {
+      insertPtyChild('later');
+      mocks.sendMessage.mockImplementationOnce(async () => {
+        fixture.sqlite.prepare("UPDATE sessions SET archived_at = '2026-10-28T09:00:00Z' WHERE id = 'later'").run();
+        return { id: 'm1', status: 'delivered' };
+      });
+      await expect(runRemoteSessionAction(remoteCaller, {
+        action: 'message', session_ids: ['caller', 'later'], text: 'inspect',
+      })).resolves.toEqual({ recipients: [
+        { to: 'session:caller', status: 'delivered', message_id: 'm1' },
+        { to: 'session:later', status: 'failed', error: { code: 'SESSION_ARCHIVED', message: expect.any(String) } },
+      ] });
+      expect(mocks.sendMessage).toHaveBeenCalledOnce();
+    });
+
+    it('keeps a queued receipt when a later recipient fails outside the delivery protocol', async () => {
+      insertPtyChild('later');
+      const failure = new Error('delivery service unavailable');
+      mocks.sendMessage
+        .mockResolvedValueOnce({ id: 'm1', status: 'queued' })
+        .mockRejectedValueOnce(failure);
+      await expect(runRemoteSessionAction(remoteCaller, {
+        action: 'message', session_ids: ['caller', 'later'], text: 'inspect',
+      })).resolves.toEqual({ recipients: [
+        { to: 'session:caller', status: 'queued', message_id: 'm1' },
+        { to: 'session:later', status: 'failed', error: { code: 'SESSION_DIRECT_HOST_ERROR', message: failure.message } },
+      ] });
+
+      mocks.sendMessage.mockRejectedValueOnce(failure);
+      await expect(runRemoteSessionAction(remoteCaller, {
+        action: 'message', session_ids: ['caller'], text: 'inspect',
+      })).rejects.toBe(failure);
+    });
+
+    it('propagates cancellation from the delivery even if the first recipient has a receipt', async () => {
+      insertPtyChild('later');
+      const controller = new AbortController();
+      const reason = new Error('delivery cancelled');
+      mocks.sendMessage
+        .mockResolvedValueOnce({ id: 'm1', status: 'delivered' })
+        .mockImplementationOnce(async () => {
+          controller.abort(reason);
+          throw reason;
+        });
+
+      await expect(runRemoteSessionAction(remoteCaller, {
+        action: 'message', session_ids: ['caller', 'later'], text: 'inspect',
+      }, controller.signal)).rejects.toBe(reason);
+      expect(mocks.sendMessage.mock.calls.map(([request]) => request.signal)).toEqual([controller.signal, controller.signal]);
+    });
+
+    it('records an explicit source on the recipient and includes it in the delivered envelope', async () => {
+      const source = 'gugu-chat://00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002';
+      mocks.sendMessage.mockResolvedValueOnce({ id: 'm1', status: 'delivered' });
+      await runRemoteSessionAction(remoteCaller, {
+        action: 'message', session_ids: ['caller'], text: 'inspect', source_link: source,
+      });
+      expect(configOf('caller')).toMatchObject({ activitySourceLinks: [source] });
+      expect(mocks.sendMessage.mock.calls[0]?.[0].text).toContain(source);
     });
 
     it('reports a confirmed startup failure only in the sender’s queued receipt', async () => {
@@ -2543,6 +2658,22 @@ describe('session orchestration', () => {
     expect(transportOfRow(terminalChild.session_id)).toBe('pty');
     await vi.waitFor(() => expect(mocks.ptyStartSession).toHaveBeenCalledTimes(1));
     expect(admittedTurns(terminalChild.session_id)).toEqual([]);
+  });
+
+  it('reads the calling session and its preview when local get omits the target', async () => {
+    await expect(runSessionAction(context, { action: 'get' })).resolves.toMatchObject({ session_id: 'caller' });
+    expect(mocks.readSessionPreview).toHaveBeenCalledWith('caller');
+  });
+
+  it('reports a target removed while its terminal stop was in flight', async () => {
+    insertPtyChild('removed');
+    mocks.ptyStopSession.mockImplementationOnce(async () => {
+      fixture.sqlite.prepare("DELETE FROM sessions WHERE id = 'removed'").run();
+    });
+    await expect(runSessionAction(context, {
+      action: 'stop', session_id: 'removed',
+    })).rejects.toThrow('session disappeared after stop');
+    expect(mocks.ptyStopSession).toHaveBeenCalledOnce();
   });
 
   it('reads a pty child status from its agent-hook row and stops it through its mount', async () => {
