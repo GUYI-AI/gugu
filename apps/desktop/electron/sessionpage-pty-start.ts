@@ -31,7 +31,6 @@ import {
   hasCredentialSink,
 } from './engine-injection-contract'
 import { definedEnv } from './process-args'
-import { emdashPlatformReleaseIntent } from './sessionpage/host-api/platform-models'
 import { teardownSessionpageSessionRuntimes } from './sessionpage/sessionpage-session-runtime-registry'
 import {
   demoteSessionpageDeliveryOwnerFromRegistration,
@@ -328,7 +327,6 @@ export function createEmdashPtySessionpageTeardown(deps: EmdashPtySessionpageTea
         return sessionpagePlatformHooks.release(
           sessionId,
           expectedAccessSessionId,
-          emdashPlatformReleaseIntent(sessionId, expectedAccessSessionId),
         )
       },
       // claude 会话结束也要摘登记:否则下次投递会打给一个已经不存在的会话,报的还是 claude 的错、

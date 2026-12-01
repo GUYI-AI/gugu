@@ -7,7 +7,6 @@ import type { DeviceActionsRuntime } from './device-actions/runtime'
 import type { createProjectionDeviceRuntime } from './projection-device-runtime'
 import type { TunnelEndpoint } from './server/tunnel-endpoint'
 import type { HostLocalSessionSource } from './sessionpage/local-session-source'
-import { releaseCustomModelForwarders, releaseConversionRouters } from './sessionpage/host-api/platform-models'
 import { killAllMiseProcessesSync } from './sessionpage/host-api/resources'
 import { createLogger } from './lib/logger'
 import { cleanupRemoteFileDirectory } from './remoteFileOpen'
@@ -128,8 +127,6 @@ export async function runDesktopOwnedShutdown(deps: DesktopOwnedShutdownDeps): P
         createLogger('sessionpage/platform-model').error({ err: error }, '退出时读不出 tmux 会话;候选票全部保留交给下次启动判定')
         return null
       })
-      releaseCustomModelForwarders()
-      releaseConversionRouters()
       await releasePlatformModelsAtExit(live)
     }, reportShutdownPhase),
   ])
