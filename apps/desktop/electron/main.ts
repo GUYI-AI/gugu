@@ -191,7 +191,7 @@ import {
 import { startTunnelEndpoint, type TunnelEndpoint } from './server/tunnel-endpoint'
 import { findFrpc, frpcCandidates } from './server/frpc-runner'
 import { createTunnelMachines, type TunnelMachines } from './server/tunnel-machines'
-import { TUNNEL_MACHINES_CHANNELS, type TunnelWant } from '../src/lib/tunnelMachines'
+import { TUNNEL_MACHINES_CHANNELS, type TunnelWant } from '../shared/tunnel-machines'
 import { machineDisplayName } from '@gugu/core/device/machineDisplayName'
 import {
   createDeviceRuntimeHostLoop,

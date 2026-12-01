@@ -1,6 +1,6 @@
 import { replica } from '../../../lib/replica'
 import { getRendererSession } from '../../../lib/sessionPublication'
-import type { AccountClosureV2Policy } from '../../../platform/accountClosureV2'
+import type { AccountClosureV2Policy } from '../../../../shared/account-closure-v2'
 import { accountClosureV2Controller } from './accountClosureV2Runtime'
 
 type Controller = NonNullable<ReturnType<typeof accountClosureV2Controller>>

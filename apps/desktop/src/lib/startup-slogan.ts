@@ -1,4 +1,4 @@
-import { LOCALE_CHANGED_EVENT, isSupportedLocale, preferHostLanguages, resolveLocale, type LocaleSnapshot } from '../i18n/locale'
+import { LOCALE_CHANGED_EVENT, isSupportedLocale, preferHostLanguages, resolveLocale, type LocaleSnapshot } from '../../shared/locale'
 import { STORED_PREFERENCES, firstDevicePreferences } from '../../shared/device-preferences'
 import enUS from '../i18n/locales/en-US/common'
 import zhCN from '../i18n/locales/zh-CN/common'

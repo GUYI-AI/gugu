@@ -1,4 +1,4 @@
-import { SUPPORTED_LOCALES, type SupportedLocale } from '@/i18n/locale'
+import { SUPPORTED_LOCALES, type SupportedLocale } from './locale'
 
 // @@@host-system-languages — 宿主真实系统语言列表的同步取值通道(sendSync)。renderer 在首帧之前
 // (preload 加载时)就要拿到它,所以是同步的:异步 IPC 会让第一帧退回 navigator 语言、再闪换成宿主语言,

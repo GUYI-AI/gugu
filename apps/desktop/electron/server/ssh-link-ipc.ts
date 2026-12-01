@@ -17,7 +17,7 @@ import {
   type SshLinkFailure,
   type SshLinkOpenResult,
   type SshUpgradeEvent,
-} from '../../src/lib/sshLink'
+} from '../../shared/ssh-link'
 import type { TunnelMachines } from './tunnel-machines'
 import type { SshKeyInstallOutcome } from '../../src/session/shared/ssh-prompt'
 import type { DirectTerminalAskpass } from '../session/main/core/pty/direct-terminal/ssh-connect'

@@ -42,8 +42,8 @@ import { sshLinkArgs } from '../../../../apps/desktop/electron/server/ssh-link'
 import { asBroadcast, createDeviceLinkHost } from '../../../../apps/desktop/electron/server/device-link-host'
 import { sshBatchArgs } from '../../../../apps/desktop/electron/server/ssh-batch'
 import { buildForwardSshArgs } from '../../../../apps/desktop/electron/server/ssh-install/logic'
-import { tunnelFacts, wantsTunnel, type TunnelState } from '../../../../apps/desktop/src/lib/tunnelMachines'
-import { sshPathFailed } from '../../../../apps/desktop/src/lib/sshLink'
+import { tunnelFacts, wantsTunnel, type TunnelState } from '../../../../apps/desktop/shared/tunnel-machines'
+import { sshPathFailed } from '../../../../apps/desktop/shared/ssh-link'
 
 const RELAY = { serverAddr: 'relay.example.com', serverPort: 30019, token: 'tok_EN-1' }
 

@@ -1,5 +1,5 @@
 import { createAccountClosureV2Flow, type AccountClosureV2FlowState } from '../../../platform/accountClosureV2Flow'
-import type { AccountClosureV2Confirmation, AccountClosureV2Native } from '../../../platform/accountClosureV2'
+import type { AccountClosureV2Confirmation, AccountClosureV2Native } from '../../../../shared/account-closure-v2'
 
 /** App and Settings share this one native-led execution flow. There is no renderer
  * receipt journal, local success inference or automatic destructive retry.

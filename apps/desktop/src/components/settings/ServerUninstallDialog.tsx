@@ -9,7 +9,7 @@ import {
   SERVER_SSH_MACHINES_CHANNELS,
   type ServerUninstallStartResponse,
   type ServerUninstallState,
-} from '../../lib/serverSshMachines'
+} from '../../../shared/server-ssh-machines'
 import { rendererLogger } from '../../lib/log'
 import { desktopIpc } from '../../platform/desktopIpc'
 import { Button } from '../ui/Button'

@@ -16,7 +16,7 @@ import type {
   ServerSshInstallPrompt,
   ServerSshInstallWarning,
   SshConfigHost,
-} from '../../../src/lib/serverSshInstall'
+} from '../../../shared/server-ssh-install'
 import type { DirectTerminalReason } from '../../../src/session/shared/direct-terminal-link'
 import { MACHINE_LIMIT_ERROR, parseMachineLimitRefusal, type MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 import { serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'

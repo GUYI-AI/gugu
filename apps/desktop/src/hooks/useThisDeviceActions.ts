@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { DEVICE_ACTIONS_CHANNELS, type DeviceActionsState } from '../lib/deviceActionsIpc'
+import { DEVICE_ACTIONS_CHANNELS, type DeviceActionsState } from '../../shared/device-actions-ipc'
 import { refreshFailure, replica, useReplica } from '../lib/replica'
 import { messageForUser } from '../lib/userFacingError'
 import { desktopIpc } from '../platform/desktopIpc'

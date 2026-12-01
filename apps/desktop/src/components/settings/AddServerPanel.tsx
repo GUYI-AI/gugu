@@ -9,7 +9,7 @@ import {
   type ServerSshInstallStartResponse,
   type ServerSshInstallState,
   type SshConfigHost,
-} from '../../lib/serverSshInstall'
+} from '../../../shared/server-ssh-install'
 import { canOpenNewSessionOnDevice, openNewSessionOnDevice } from '../../lib/sessionpageNewSessionBridge'
 import { useDevicesStore } from '../../store/devicesContext'
 import { Button } from '../ui/Button'
