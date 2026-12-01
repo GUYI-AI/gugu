@@ -462,7 +462,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     if (!userId || !isAppActive() || !cache.isObserved(chatId)) return
     const receipts = cache.readReceipts(chatId)
     if (message.seq > 0 && !message.is_mine && !message.thread_root_id && !unreadNavigationRef.current?.ownsChat(chatId)
-      && cache.rows(chatId).some((row) => row.id === message.id)) advanceSeenReadWatermark(chatsRef.current, chatId, message.seq, patchChat)
+      && cache.rows(chatId).some((row) => row.id === message.id)) advanceSeenReadWatermark(chatsRef.current, chatId, message.seq, patchChat, canAcknowledgeOpenChat(chatId))
     if (!message.to_user_ids?.includes(userId) || message.sender_user_id === userId
       || message.delivery_status === 'read' || receipts.has(message.id)) return
     receipts.add(message.id)
@@ -470,7 +470,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       receipts.delete(message.id)
       revisionLog.warn({ error, chatId }, 'message read receipt failed')
     })
-  }, [cache, chatsRef, patchChat, userId]) // Coming back to the window re-reports the seen rows (MessageList); never replay cached history.
+  }, [cache, canAcknowledgeOpenChat, chatsRef, patchChat, userId]) // Coming back to the window re-reports the seen rows (MessageList); never replay cached history.
 
   useAccountStartBeat(userId, {
     getImRepository, getRevisionCoordinator, coordinatorRef: revisionCoordinatorRef, registrationsRef: revisionRegistrationsRef,
