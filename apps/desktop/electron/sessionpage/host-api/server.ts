@@ -20,6 +20,4 @@ export {
   ptyAttachSocketPath,
 } from '../../session/main/core/pty/attach/attach-protocol'
 export type { AttachError } from '../../session/main/core/pty/attach/attach-protocol'
-export type { DirectTerminalResolver } from '../../session/main/core/pty/direct-terminal/controller'
-export type { DirectTerminalAskpass, SshPromptOutcome } from '../../session/main/core/pty/direct-terminal/ssh-connect'
 export { quoteShellArg } from '../../session/main/utils/shellEscape'
