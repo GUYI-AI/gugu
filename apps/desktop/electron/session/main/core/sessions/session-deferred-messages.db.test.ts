@@ -18,6 +18,7 @@ vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn() } }));
 
 import {
   claimInterruptedDeferredMessages,
+  deferToSession,
   flushDeferredMessages,
   installDeferredMessageDelivery,
   deferredMessagesSettled,
@@ -185,6 +186,19 @@ describe('deferred messages: kept on the session, sent when it starts working', 
     storeDeferredMessage({ sessionId: 's1', id: 'a2', text: 'KEY2', key: 'session:caller:paper' });
     expect(routed).toEqual([]);
     expect(states()).toEqual([{ id: 'other', state: 'deferred' }, { id: 'a2', state: 'deferred' }]);
+  });
+
+  it('defers to a session that is not working without sending, and delivers at once to one that is', async () => {
+    deferToSession({ sessionId: 's1', id: 'idle-1', text: 'WHILE-IDLE', key: 'host:agent-rename' });
+    await deferredMessagesSettled('s1');
+    expect(routed).toEqual([]);
+    expect(states()).toEqual([{ id: 'idle-1', state: 'deferred' }]);
+    fixture.sqlite.exec(`UPDATE sessions SET agent_status = 'working' WHERE id = 's1'`);
+    deferToSession({ sessionId: 's1', id: 'busy-1', text: 'WHILE-WORKING', key: 'host:agent-rename' });
+    await deferredMessagesSettled('s1');
+    // The newer one of the same key replaced the waiting one, and went in because the session was already working.
+    expect(routed.map((entry) => entry.id)).toEqual(['busy-1']);
+    expect(states()).toEqual([{ id: 'busy-1', state: 'accepted' }]);
   });
 
   // 变异对照:把边沿判据改成「每次读到 working 都冲」,C 会在第二次 working(没有边沿)时就被投出 ⇒ 第三条断言红。

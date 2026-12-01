@@ -97,7 +97,7 @@ import {
 } from '@gugu/session-plugins/agents';
 import { providerConsumesStartupPrompt } from '@gugu/session-core/agents/plugins';
 import type { SessionMessageDelivery } from '@shared/core/sessions/sessions';
-import { flushDeferredMessages, sessionIsWorking, storeDeferredMessage } from './session-deferred-messages';
+import { deferToSession, sessionIsWorking } from './session-deferred-messages';
 import { childHarnessDefault } from './child-harness-default';
 import { HarnessNotInstalledError } from './impl/resolve-agent-executable';
 import { platformModelIdFromOption, platformOptionId } from '@shared/platform-model-id';
@@ -1956,10 +1956,8 @@ async function sendSessionMessage(
       const note = agentReceiptNote(sessionStatus({ ...target, ...current }));
       // 附带:目标已经在运行中就当场按普通发送投出;否则存下来(不叫醒),等它进入运行中那一刻再投(session-deferred-messages.ts)。
       if (plan && 'defer' in plan && !sessionIsWorking(target.id)) {
-        storeDeferredMessage({ sessionId: target.id, id: messageId, text: envelope(messageId, text), ...plan.defer });
+        deferToSession({ sessionId: target.id, id: messageId, text: envelope(messageId, text), ...plan.defer });
         recipients.push({ to: encodeTypedId('session', target.id), status: 'deferred', message_id: messageId, ...(note ? { recipient_note: note } : {}) });
-        // 存下之前那一瞬刚进入运行中的,边沿已经过去了:再看一次,在跑就当场冲。
-        if (sessionIsWorking(target.id)) void flushDeferredMessages(target.id);
         continue;
       }
       const result = await sendMessage({
