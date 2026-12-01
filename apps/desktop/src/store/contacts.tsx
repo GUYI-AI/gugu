@@ -251,15 +251,16 @@ export function ContactsProvider({ children, active = true }: { children: React.
     await refreshChats()
   }, [applyAgentProfileUpdate, refreshChats])
 
-  const uploadAgentAvatar = useCallback(async (agentId: string, file: File, profile?: { name?: string; bio?: string }) => {
-    // The name (if any) goes the one rename way (updateAgentProfile → renameOwnedAgent); the upload carries the rest.
-    if (profile?.name !== undefined) await updateAgentProfile(agentId, { name: profile.name })
-    const updated = await contactsService.uploadOwnedAgentAvatar(agentId, file, {
-      ...(profile?.bio !== undefined ? { bio: profile.bio } : {}),
-    })
+  // An owned agent's face: a picture uploaded, or (`null`) back to the default one; into the one identity cache and the chat
+  // list, as updateAgentProfile's write is. Clicked anywhere (OwnedAgentAvatar), the session page's cards too through the shell's
+  // actions (AssistantShellHost).
+  const changeAgentAvatar = useCallback(async (agentId: string, file: File | null) => {
+    const updated = file
+      ? await contactsService.uploadOwnedAgentAvatar(agentId, file)
+      : await contactsService.updateOwnedAgentProfile(agentId, { avatar: null })
     await applyAgentProfileUpdate(updated)
     await refreshChats()
-  }, [applyAgentProfileUpdate, refreshChats, updateAgentProfile])
+  }, [applyAgentProfileUpdate, refreshChats])
 
   /** 删掉一个联系人 / 自家 agent:云端确认后,本地先拿掉它(落在发起删除的那个账号,❌ 换号后的下一个),再按权威数据重读。 */
   const removeContact = useCallback(
@@ -339,7 +340,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
       setAgentPublic,
       setAgentDesiredStatus,
       updateAgentProfile,
-      uploadAgentAvatar,
+      changeAgentAvatar,
       removeOwnedAgent,
       removeContact,
     }
@@ -349,7 +350,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
     loadingGroups, contactsStatus, groupChatsStatus, sendRequest, acceptRequest,
     rejectRequest, loadContacts, loadGroups, refreshAllRequests, loadGroupJoinRequests, createGroup, renameGroup,
     deleteGroup, updateContactAlias, setAgentPublic, setAgentDesiredStatus,
-    updateAgentProfile, uploadAgentAvatar, removeOwnedAgent, removeContact,
+    updateAgentProfile, changeAgentAvatar, removeOwnedAgent, removeContact,
   ])
   const [store] = useState(() => createSelectStore<ContactsContextValue>(value))
   store.publish(value)

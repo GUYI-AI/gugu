@@ -23,6 +23,11 @@ export default {
     "failed": "无法处理该邀请，请刷新后重试。",
     "full": "群人数已满，请联系群主增加人数上限。"
 },
+  "agentAvatar": {
+    "change": "点击修改头像，或拖入图片",
+    "updated": "头像已更新",
+    "failed": "头像没有改成"
+  },
   "agentName": {
     "editAction": "编辑 Agent 名字",
     "edit": "重命名",

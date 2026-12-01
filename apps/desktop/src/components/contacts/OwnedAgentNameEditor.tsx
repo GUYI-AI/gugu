@@ -8,6 +8,7 @@ import { useAuth } from '../../store/auth'
 import { useContactsStore } from '../../store/contactsContext'
 import { IconButton } from '../ui/IconButton'
 import { Hint } from '../ui/Tooltip'
+import { ownsAgent } from './ownsAgent'
 
 /**
  * The agent's name line: its owner renames it in place from a pencil beside the name (the assistant's name in
@@ -31,7 +32,7 @@ export function OwnedAgentNameEditor({ agentId, name, ownerUserId, status, membe
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const pending = useRef(false)
-  const canRename = !!user?.id && ownerUserId === user.id && status !== 'removed' && membership !== 'removed'
+  const canRename = ownsAgent(user?.id, ownerUserId, status === 'removed' || membership === 'removed')
 
   const cancel = () => {
     if (pending.current) return

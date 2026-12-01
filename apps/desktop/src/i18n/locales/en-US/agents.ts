@@ -279,9 +279,7 @@ export default {
       "nameRequired": "Name is required",
       "saved": "Saved",
       "saveFailed": "Could not save. Try again later.",
-      "tooLarge": "Avatar files must be 5 MB or smaller",
-      "upload": "Upload image",
-      "uploadHint": "PNG, JPEG, GIF, or WebP; up to 5 MB"
+      "tooLarge": "Avatar files must be 5 MB or smaller"
     },
     "share": {
       "copied": "Copied",

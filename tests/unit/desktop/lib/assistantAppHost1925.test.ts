@@ -31,7 +31,7 @@ const snapshot = (over: Partial<AssistantShellSnapshot> = {}): AssistantShellSna
 
 installAssistantShellBridge()
 const bridge = readAssistantShellBridge()!
-const actions = { renameAssistant: vi.fn(async () => undefined), archive: vi.fn(async () => undefined), openModel: vi.fn(), refreshCloud: vi.fn(), advanceSetup: vi.fn() } satisfies AssistantShellActions
+const actions = { renameAssistant: vi.fn(async () => undefined), changeAgentAvatar: vi.fn(async () => undefined), archive: vi.fn(async () => undefined), openModel: vi.fn(), refreshCloud: vi.fn(), advanceSetup: vi.fn() } satisfies AssistantShellActions
 
 /** Every entry a screen could be opened by: the settings sections, the agent archive, the agent settings tabs. */
 const opened: string[] = []

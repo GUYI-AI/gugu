@@ -2,6 +2,7 @@ import { observer } from 'mobx-react-lite';
 import { useEffect, useRef, useState } from 'react';
 import { AppWindow, Archive, Bell, Copy, Folder, GitFork, LayoutGrid, Pin, PanelLeft, RotateCcw, Search } from '@/lib/icons';
 import { Avatar } from '@/components/Avatar';
+import { OwnedAgentAvatar } from '@/components/contacts/OwnedAgentAvatar';
 import { ChatAppsPicker } from '@/components/chat/ChatAppsPicker';
 import { DetailsChip, DetailsGroupTitle, DetailsSegmented, DetailsHero, DetailsList, DetailsName, DetailsPage, DetailsRow, DetailsSwitch, DetailsTile, DetailsTiles } from '@/components/details/DetailsParts';
 import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
@@ -80,7 +81,9 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   return (
     <DetailsPage testId="session-details">
       <DetailsHero
-        avatar={<Avatar name={name} seed={agentId || sessionId} avatarUrl={identity?.avatar} isAgent size={64} />}
+        avatar={agentId
+          ? <OwnedAgentAvatar agentId={agentId} name={name} avatar={identity?.avatar} ownerUserId={identity?.owner_user_id} removed={!!identity?.removed_at} size={64} />
+          : <Avatar name={name} seed={sessionId} isAgent size={64} />}
         name={editing
           ? <InlineNameInput name={store.data.title ?? ''} onCommit={(next) => sessionRegistry.get(sessionId)!.renameSession(sessionId, next)} onClose={() => setEditing(false)} testId="session-details-name-input" />
           : <DetailsName name={name} onEdit={() => setEditing(true)} testId="session-details-name" />}
