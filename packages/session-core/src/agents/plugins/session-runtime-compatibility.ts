@@ -1,6 +1,7 @@
 import semver from 'semver';
 import { resolveCommandPath, versionProbeArgs, versionTextOf, withProbeSwitches } from '../../host-dependencies/runtime';
 import type { IExecutionContext } from '../../exec';
+import { consoleLogger } from '../../lib/logger';
 // ⚠️ 直接从无 `node:` 导入的那个模块取,❌ 走 `../../exec` 的 barrel:本文件在 web 构建里(#6390)。
 import {
   resolvePosixNodeScriptEntry,
@@ -20,7 +21,6 @@ export type SessionRuntimeCompatibilityErrorCode =
   | 'runtime-surface-undeclared'
   | 'runtime-version-probe-failed'
   | 'runtime-version-probe-cancelled'
-  | 'runtime-version-unparseable'
   | 'runtime-version-unsupported'
   | 'runtime-compatibility-missing'
   | 'runtime-node-not-found'
@@ -487,14 +487,20 @@ export async function resolveSessionRuntimeCompatible(input: {
 
   const installedVersion = parseRuntimeVersion(output, requirement.runtime === 'node' ? undefined : input.versionLine);
   if (!installedVersion) {
-    throw new SessionRuntimeCompatibilityError({
-      code: 'runtime-version-unparseable', providerId: input.providerId, surface: input.surface,
-      installedVersion: null,
-      supportedFloor: requirement.kind === 'semver-supported-floor' ? requirement.supportedFloor : null,
-      supportedRanges: requirement.kind === 'semver-supported-ranges' ? requirement.supportedRanges : null,
-      runtime: requirement.runtime,
-      probe,
-    });
+    // @@@unparseable-passes — 探针跑起来了、却认不出版本号:只说明我们的读法跟不上它的输出格式,
+    // 不说明它太旧。闸只拦「读到了版本、而且低于要求」;读不懂就照常启动,记一条 warn 留现场。
+    // 2026-12-01 Windows 实撞:@opencode/cli 2.4.3 打 `opencode v2.4.3`,旧读法不认,
+    // 闸把一个满足要求的版本挡在门外,报「found unknown」。
+    // 不进缓存:下一次照旧真探(读法修好或它改回格式就能读到)。探针根本没跑起来的那一类仍在上面抛。
+    consoleLogger.warn(
+      `[runtime-compat] ${input.providerId} ${input.surface}: version not recognized, starting anyway.`
+        + describeProbe(probe),
+    );
+    return {
+      executable,
+      ...(requirement.runtime === 'node' ? { runtimeExecutable } : {}),
+      harnessVersion: null,
+    };
   }
   // 版本读出来了。兼容的总记;不兼容的只在键里有文件身份时记(见缓存的说明)。
   if (stamp || runtimeSatisfied(installedVersion, requirement)) {

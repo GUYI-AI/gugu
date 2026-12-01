@@ -9,7 +9,6 @@ import {
   buildStandardCommand,
   createFileDropPlugin,
   miseDependency,
-  BARE_VERSION_LINE,
 } from '@gugu/session-core/agents/plugins/helpers';
 import { connectStdioAcp } from '../../helpers/acp-stdio';
 import { opencodeAuthStatus, opencodeModelCredential } from './auth';
@@ -26,6 +25,12 @@ import {
 } from '../../helpers/opencode-family-model-config';
 
 const validateProviderSessionId = (id: string) => id.startsWith('ses');
+/**
+ * `--version` 里 opencode 自己那一行。两个 npm 包都装出 `opencode` 这个命令,输出不同(2026-12-01 gpu2 npm 真装实测):
+ * `opencode-ai`(0.15.0、1.0.0、1.18.0、1.19.6)打裸版本号 `1.19.6`;`@opencode/cli`(OpenCode v2,从 2.0.0 起,
+ * 实测 2.0.0、2.4.3)打 `opencode v2.4.3`。两种都认。
+ */
+export const OPENCODE_VERSION_LINE = /^(?:opencode\s+)?v?\d+\.\d+\.\d+\s*$/;
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
 import { opencodeFamilyCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
 import { opencodeScopedMcpAdapter } from './mcp-scopes';
@@ -184,7 +189,7 @@ export const plugin = definePlugin(
         'linux-x64': 'bin/opencode', 'linux-arm64': 'bin/opencode',
         'win32-x64': 'bin/opencode.exe', 'win32-arm64': 'bin/opencode.exe',
       },
-    }), versionLine: BARE_VERSION_LINE },
+    }), versionLine: OPENCODE_VERSION_LINE },
     mcp: {
       kind: 'supported',
       scope: 'global',
