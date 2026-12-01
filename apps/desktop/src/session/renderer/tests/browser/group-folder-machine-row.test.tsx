@@ -13,13 +13,12 @@ import '@gugu/session-ui/styles/base.css'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 
-vi.mock('@renderer/lib/stores/app-state', async (original) => ({ ...(await original<typeof import('@renderer/lib/stores/app-state')>()), sidebarStore: { placement: { entries: new Map() } } }))
 vi.mock('@renderer/lib/chat/sender-avatar', () => ({
   senderAvatarUrl: () => null,
   senderAvatarChanges: { get: () => 0, subscribe: () => () => {} },
 }))
 
-const ROOT = { workspaceId: 'ws-root', projectId: 'p1', kind: 'root' as const, path: '/www/work' as CanonicalPath, branch: null, sessionIds: [], attachedAt: null, offline: false, deviceId: null }
+const ROOT = { workspaceId: 'ws-root', projectId: 'p1', kind: 'root' as const, path: '/www/work' as CanonicalPath, branch: null, sessionIds: [], attachedAt: null, offline: false, deviceId: 'gpu' }
 const state: ProjectFoldersState = {
   folders: [ROOT], loadError: false, unanswered: [], chosen: ROOT, fresh: undefined,
   choose: vi.fn(), reload: vi.fn(), attach: vi.fn(), detach: vi.fn(),
@@ -29,7 +28,7 @@ const NAMES = ['gpu', 'thinkpad', 'wenclaude', 'juma4', 'ali-bj1-rc5', 'ali-bj1-
 const machinesOf = (count: number): Record<string, FolderCardMachine> => Object.fromEntries(NAMES.slice(0, count)
   .map((label, index) => [label, { label, kind: 'server' as const, online: count < 12 || index < 10 }]))
 
-const chips = () => [...document.querySelectorAll<HTMLElement>('[data-testid="project-folder-machines"] > .gg-folder-chip')]
+const chips = () => [...document.querySelectorAll<HTMLElement>('[data-testid="project-folder-machines"] > .gg-folder-chip:not([data-testid="project-folder-machines-more"])')]
 const shownChips = () => chips().filter((chip) => getComputedStyle(chip).visibility !== 'hidden' && !chip.hasAttribute('data-folded'))
 const more = () => document.querySelector<HTMLElement>('[data-testid="project-folder-machines-more"]')
 

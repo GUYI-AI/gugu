@@ -37,7 +37,8 @@ export function settleRowFit(maximum: number, showAndMeasure: (visible: number) 
  * every item and the +N; `key` changes when the items do.
  */
 export function useRowFit(box: RefObject<HTMLElement | null>, { items, more, gap }: { items: string; more: string; gap: number }, key: string): number {
-  const [fitted, setFitted] = useState(Number.POSITIVE_INFINITY)
+  // Stored with the items it was measured for: new items are unmeasured (everything shown) until their own fit lands.
+  const [fitted, setFitted] = useState({ key, visible: Number.POSITIVE_INFINITY })
   // @@@measure-after-layout - sizes are read only in the ResizeObserver callback, after the frame's own layout: reading
   // them in a layout effect forced a synchronous layout of everything the commit had just written (a freshly opened
   // chat's rows), once per parent render. In the callback only the row is dirty after its own update, so fitting again
@@ -51,7 +52,7 @@ export function useRowFit(box: RefObject<HTMLElement | null>, { items, more, gap
       // Without the +N, this is an upper bound. Test each smaller prefix
       // with its real +N; a narrower +11 must not send us back to +10.
       settleRowFit(fit(0), (visible) => {
-        flushSync(() => setFitted(visible))
+        flushSync(() => setFitted({ key, visible }))
         return fit()
       })
     })
@@ -59,5 +60,5 @@ export function useRowFit(box: RefObject<HTMLElement | null>, { items, more, gap
     shown.forEach(item => observer.observe(item))
     return () => observer.disconnect()
   }, [box, items, more, gap, key])
-  return fitted
+  return fitted.key === key ? fitted.visible : Number.POSITIVE_INFINITY
 }
