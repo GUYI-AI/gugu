@@ -117,11 +117,11 @@ export function createGugu(
    * A chat's file needs `expectedVersion` (the entry's `version` as read): `content-changed` if it was replaced since,
    * `invalid` without it. A working copy's file has no versions and takes none.
    */
-  const replace = (file: unknown, content: unknown, options?: { expectedVersion?: number }) =>
+  const replace = (file: unknown, content: unknown, options?: { expectedUpdatedAt?: string; expectedVersion?: number }) =>
     withRef(file, async (ref) => {
       if (!(content instanceof Blob)) throw guguError('invalid', 'gugu.files.replace(file, content) takes the new content: a Blob or File');
-      const expectedVersion = options?.expectedVersion ?? null;
-      return host.appFiles.replace({ ref, file: { name: '', contentType: content.type, bytes: await content.arrayBuffer() }, expectedVersion });
+      const expectedVersion = options?.expectedVersion ?? null, expectedUpdatedAt = options?.expectedUpdatedAt ?? null;
+      return host.appFiles.replace({ ref, file: { name: '', contentType: content.type, bytes: await content.arrayBuffer() }, expectedUpdatedAt, expectedVersion });
     });
   const selectionMenu = selectionMenuApi(host);
   // Every call names where its file is (真源原则 13): an entry or `ctx.file` carries it, a place says it.
@@ -132,8 +132,11 @@ export function createGugu(
       const counts = countsOf(host);
       counts?.opened();
       return withRef(file, (ref) => {
-        const entry = (file as { entry?: { version?: unknown }; version?: unknown } | null)?.entry ?? file as { version?: unknown } | null;
-        const requested = host.appFiles.open({ ref, ...(!host.program ? { deferDetails: true } : {}), ...(typeof entry?.version === 'number' ? { expectedVersion: entry.version } : {}), ...(options?.readOnly === true ? { readOnly: true } : {}) });
+        const entry = (file as { entry?: { version?: unknown; type?: unknown }; version?: unknown; type?: unknown } | null)?.entry ?? file as { version?: unknown; type?: unknown } | null;
+        // A version names a snapshot (gugu-dev#1865). A stored file's entry names the snapshot it is, which is its content
+        // (its local copy answers it); a live text file (`text`/`json`) is opened as it is now, so its entry names none.
+        const snapshot = typeof entry?.version === 'number' && entry.type !== 'text' && entry.type !== 'json' ? entry.version : undefined;
+        const requested = host.appFiles.open({ ref, ...(!host.program ? { deferDetails: true } : {}), ...(snapshot !== undefined ? { expectedVersion: snapshot } : {}), ...(options?.readOnly === true ? { readOnly: true } : {}) });
         void requested.then((opened) => selectionMenu.remember(opened.entry, opened.selectionMenu), () => undefined);
         const opening = loadFiles().then((m) => m.openFile(host, requested));
         // Observe a fast refusal even while the runtime is still loading.
@@ -374,14 +377,13 @@ export function createGugu(
   // `gugu.assistant` (44, `assistant:status` / `assistant:open`): the bound conversation's assistant, by the binding's name.
   // `open` and `advanceSetup` are called straight through: the preload reads the person's gesture on this very call.
   if (raw.assistant) {
-    const { status, open, advanceSetup, rename, figure, connect } = raw.assistant;
+    const { status, open, advanceSetup, rename, connect } = raw.assistant;
     const onAssistantChanged = raw.onAssistantChanged;
     api.assistant = Object.freeze({
       status: coded(status),
       open: coded(open),
       advanceSetup: coded(advanceSetup),
       rename: coded(rename),
-      figure: coded(figure),
       connect: coded(connect),
       ...(onAssistantChanged ? {
         onChanged: (handler: unknown): (() => void) => {

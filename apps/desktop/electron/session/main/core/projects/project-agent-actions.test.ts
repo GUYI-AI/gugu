@@ -66,7 +66,7 @@ describe('agent project operations', () => {
     const api = ops({ folders: async () => ok([folder('/work/app', 'root')]) });
     const added = await runProjectAgentAction({ projectId: 'p1' }, { action: 'project_add_folder', path: '/work/docs' }, api);
     expect(api.attach).toHaveBeenCalledWith('p1', '/work/docs');
-    expect(added).toMatchObject({ project_id: 'chat1', undo: { tool: 'project_remove_folder', project_id: 'chat1', folder_id: 'f1' }, group_notice: { chat_id: 'chat1', text: expect.stringContaining('/work/docs') } });
+    expect(added).toMatchObject({ project_id: 'chat1', undo: { tool: 'project_remove_folder', project_id: 'chat1', folder_id: 'f1' }, group_notice: { chat_id: 'chat1', text: '挂载了一个文件夹。' } });
   });
 
   it('explains an existing local project root before joining its agents to the target group', async () => {
@@ -92,7 +92,7 @@ describe('agent project operations', () => {
     expect(joined).toMatchObject({
       project_id: 'chat1', source_project_id: 'old-chat', folder_id: 'source-root',
       undo: { tool: 'project_restore_device', project_id: 'old-chat', path: source.path, expected_chat_id: 'chat1' },
-      group_notice: { chat_id: 'chat1', text: expect.stringContaining('原群历史保留') },
+      group_notice: { chat_id: 'chat1', text: '挂载了 1 个文件夹。' },
     });
   });
 

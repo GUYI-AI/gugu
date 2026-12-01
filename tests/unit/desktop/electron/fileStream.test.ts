@@ -8,7 +8,7 @@ import { encodeDataFrame, parseDataFrame, FrameDecoder, FRAME } from '../../../.
 import { createDeviceLinkHost, STREAM_FIRST_WINDOW_BYTES } from '../../../../apps/desktop/electron/server/device-link-host'
 import { STALL_NOTICE_MS, openProjectFileStream } from '../../../../apps/desktop/electron/projectFileSsh'
 import { registerSshLinkIpc } from '../../../../apps/desktop/electron/server/ssh-link-ipc'
-import { SSH_LINK_CHANNELS } from '../../../../apps/desktop/src/lib/sshLink'
+import { SSH_LINK_CHANNELS } from '../../../../apps/desktop/shared/ssh-link'
 import type { FileRevision } from '@gugu/core/shared/fileResolver'
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))

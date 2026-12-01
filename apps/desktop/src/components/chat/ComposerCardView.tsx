@@ -15,6 +15,7 @@ import { useAvatarIdentity } from '../../lib/avatarIdentity'
 import { myAgentJoinRequests } from '../../lib/agentJoinRequests'
 import { useReplica } from '../../lib/replica'
 import { thisDeviceId } from '../../store/thisDevice'
+import { useDevicesStore } from '../../store/devicesContext'
 import { useChatStore } from '../../store/chatContext'
 import { useAuth } from '../../store/auth'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
@@ -177,7 +178,7 @@ export function TaskCardHandedTo({ agentName, agentAvatar, agentUserId, note, ma
     <span className="flex h-5 min-w-0 items-center gap-2 text-[var(--font-caption)] text-[var(--muted-fg)]">
       <span className="shrink-0">{t('message.taskCard.handedTo')}</span>
       <span className="flex min-w-0 items-center gap-1">
-        <Avatar name={agentName} avatarUrl={agentAvatar} seed={agentUserId} isAgent size={16} still />
+        <Avatar name={agentName} avatarUrl={agentAvatar} seed={agentUserId} isAgent size={16} />
         <b className="truncate font-medium text-[var(--text-secondary)]">{agentName}</b>
       </span>
       <span className="min-w-0 truncate">{note}</span>
@@ -201,20 +202,22 @@ export function TaskStatusMark({ status }: { status: AgentDisplayStatus | undefi
 }
 
 /**
- * 卡上「在哪」:我的卡、会话就在这台电脑上 = 不写(点卡打开;卡就在它的项目群或对话里,原型里卡上只有三行);
- * 我在别的电脑上派的 = 那台电脑;同事的卡 = 在他的电脑上(过程看不到,结果看群里)。
+ * 卡上「在哪」:我的卡、会话就在这台电脑上 = 不写(点卡打开;卡就在它的群或对话里,原型里卡上只有三行);
+ * 我在别的电脑上派的 = 那台电脑,名字和选择器、设备列表同一个(设备表的 label;卡上存的是派出时的名字,设备没了才用它);
+ * 同事的卡 = 在他的电脑上(过程看不到,结果看群里)。
  */
 function useTaskCardPlace(task: TaskCard | null, isMine: boolean, senderName: string): { local: boolean | null; label: string | null } {
   const { t } = useTranslation('messaging')
   // 这台电脑是哪一台:本机宿主说(IPC,❌ 等云端设备表 —— 离线或没读过时它是未知)。
   const self = useReplica(thisDeviceId, task && isMine ? [] : null)
+  const { devices } = useDevicesStore()
   if (!task) return { local: false, label: null }
   if (!isMine) return { local: false, label: t('message.taskCard.onColleagueComputer', { name: senderName }) }
   // 还不知道这台是哪台:卡上不写「在哪」,也不能点(❌ 猜)。本机宿主答不出(error):按会话 id 打开,对哪台电脑都成立。
   if (self.state === 'unknown') return { local: null, label: null }
   if (self.state === 'error') return { local: false, label: null }
   const here = self.value
-  if (here !== task.deviceId) return { local: false, label: here ? t('message.taskCard.onMachine', { machine: task.machineLabel }) : null }
+  if (here !== task.deviceId) return { local: false, label: here ? t('message.taskCard.onMachine', { machine: devices.find((device) => device.device_id === task.deviceId)?.label || task.machineLabel }) : null }
   return { local: true, label: null }
 }
 

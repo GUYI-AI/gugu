@@ -3,13 +3,11 @@ import { confirmOwnedAgentArchive } from '@/lib/archiveOwnedAgent'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { rendererLogger } from '../../lib/log'
-import { Palette } from '@/lib/icons'
 import type { AgentSettingsPaneProps } from './types'
 import { useContactsStore } from '../../store/contactsContext'
 import { useAuth } from '../../store/auth'
 import { useToast } from '../toastContext'
 import { asClass, profileInputClass } from './agentSettingsStyles'
-import { useIsAssistantAvatar } from '../../lib/avatarIdentity'
 import { OwnedAgentAvatar } from '../contacts/OwnedAgentAvatar'
 import { Button } from '../ui/Button'
 import { AgentPauseRow } from './AgentPauseRow'
@@ -17,9 +15,8 @@ import './AgentProfilePane.css'
 
 const profileLog = rendererLogger('agents/profile')
 
-export function AgentProfilePane({ agent, onClose, onOpenTab }: AgentSettingsPaneProps) {
+export function AgentProfilePane({ agent, onClose }: AgentSettingsPaneProps) {
   const { t } = useTranslation('agents')
-  const assistant = useIsAssistantAvatar(agent.id)
   const { updateAgentProfile, removeOwnedAgent } = useContactsStore()
   const { user } = useAuth()
   const { toast } = useToast()
@@ -79,7 +76,7 @@ export function AgentProfilePane({ agent, onClose, onOpenTab }: AgentSettingsPan
             与聊天列表 / 新建群聊 / 通讯录 等所有 surface 共享同一 projection。 */}
         <div className={asClass.profileAvatar}>
           <OwnedAgentAvatar agentId={agent.id} name={agent.display_name} avatar={agent.avatar} ownerUserId={agent.owner_user_id}
-            size={52} openLook={onOpenTab ? () => onOpenTab('look') : undefined} />
+            size={52} />
         </div>
         <div className={asClass.profileAprField}>
           <div className={asClass.profileLabel}>{t('settings.profile.name')}</div>
@@ -118,25 +115,6 @@ export function AgentProfilePane({ agent, onClose, onOpenTab }: AgentSettingsPan
           )}
         </div>
       </div>
-
-      {/* The face is changed by clicking it above (OwnedAgentAvatar), as a group's is; the assistant's 形象 also has its studio here. */}
-      {assistant && onOpenTab ? (
-        <div className={asClass.profileField}>
-          <div className={asClass.profileLabel}>{t('settings.profile.avatar')}</div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="gg-as-profile-look"
-              onClick={() => onOpenTab('look')}
-            >
-              <Palette aria-hidden="true" className="h-4 w-4" />
-              {t('settings.profile.openStudio')}
-            </Button>
-          </div>
-        </div>
-      ) : null}
 
       {/* Agent ID */}
       <div className={asClass.profileField}>

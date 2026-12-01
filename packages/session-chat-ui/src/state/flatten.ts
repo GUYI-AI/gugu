@@ -547,6 +547,9 @@ export function flattenTier(
           replyRow = standIn
             ? emitConversationReply(reply, [], steps, undefined, { output: output.reply, activity: replyActivity })
             : emitConversationReply(reply, [], steps, replyActivity);
+        } else if (!output.stopReason && ops.length > 0 && ops.every(op => op.kind === 'row' && op.item.kind === 'compaction')) {
+          // A turn that only compacts is that one step, ❌ a header over it (owner 2026-11-30, option A).
+          emitOps(ops, turn.id);
         } else {
           processItem({ kind: 'turn-process', ...process, turnId: turn.id,
             ...(output.silent ? { silent: true } : {}),

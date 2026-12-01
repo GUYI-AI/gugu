@@ -37,6 +37,8 @@ export interface ExtensionHostActionOrigin {
   tabId: string;
   /** The asking page (its webContents id): what the host draws for it goes in the window that page is drawn in. */
   pageId: number | null;
+  /** The conversation the page is drawn in (a topic itself, not its folder's chat); null when none. What it opens shows there. */
+  chatId: string | null;
 }
 
 export type ExtensionHostAction =
@@ -107,7 +109,6 @@ export type ExtensionHostAction =
    * #1925 (44) The assistant's moving figure over this App's page at `figure` (null: taken away): the bound assistant's,
    * or — `draft` — the setup guide's bird while the account has none. `ownerId` is main's checked account.
    */
-  | { kind: 'assistantFigure'; figure: import('./assistant-binding').AssistantFigure | null; ownerId: string | null; who: 'assistant' | 'draft' }
   /** #1925 (44) The connect dialog of one service of the connect step's list, for the assistant's home (`useOpenConnector`). */
   | { kind: 'openAssistantConnector'; id: string; ownerId: string };
 

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { CONTEXT_TIERS, contextTierChoice } from '@gugu/session-core/models/context-threshold';
+import { contextTierChoice } from '@gugu/session-core/models/context-threshold';
+import { CatalogModelFields, CustomModelCatalog } from './CustomModelCatalog';
+import { CONTEXT_LIMITS, INPUT_LIMITS, OUTPUT_LIMITS, formatTokenLimit, maxContextOf, parseTokenLimit, type LimitKey } from './token-limits';
 import {
-  CONVERSION_PREFERENCE, CUSTOM_MODEL_EFFORT_LEVELS, CUSTOM_MODEL_PROBE_DEADLINE_MS, CUSTOM_MODEL_KEY_CHANNEL, FAST_PROTOCOLS, customModelAcceptsImages, customModelCatalogLevels, customModelRouteSchema,
+  CONVERSION_PREFERENCE, CUSTOM_MODEL_EFFORT_LEVELS, CUSTOM_MODEL_PROBE_DEADLINE_MS, CUSTOM_MODEL_KEY_CHANNEL, FAST_PROTOCOLS, customModelApiUrl, customModelAcceptsImages, customModelCatalogLevels, customModelRouteSchema,
   customModelThinks, modelProtocolSchema, normalizeModelBaseUrl, proposedDefaultEffort,
   type CustomModelConnection, type CustomModelEffortLevel, type CustomModelEntry, type CustomModelMeta, type CustomModelRoute, type ModelProtocol,
 } from '@gugu/session-core/models/custom-model';
@@ -20,7 +22,7 @@ import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link';
 import { errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
-import { useConnectionModelList, probeModelList, type ConnectionModelSource, type ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
+import { ModelNameField, useConnectionModelList, probeModelList, type ConnectionModelSource, type ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
 import type { CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import { connectionProbeMessageKey } from '@renderer/features/settings/subscriptions/connection-probe-messages';
@@ -71,26 +73,6 @@ function advancedOf(entry: CustomModelEntry | undefined, routes: readonly Custom
   };
 }
 
-const INPUT_LIMITS = [['32K', 32_768], ['64K', 65_536], ['128K', 131_072], ['256K', 262_144]] as const;
-const OUTPUT_LIMITS = [['8K', 8_192], ['16K', 16_384], ['32K', 32_768], ['64K', 65_536]] as const;
-const CONTEXT_LIMITS = CONTEXT_TIERS.map(value => [formatTokenLimit(value), value] as const);
-
-/** A token count as people say it (300K, 1M, 8K for 8192); never a raw seven-digit number in the field. */
-function formatTokenLimit(value: number | undefined): string {
-  if (value === undefined) return '';
-  if (value % 1_000_000 === 0) return `${value / 1_000_000}M`;
-  if (value % 1_000 === 0) return `${value / 1_000}K`;
-  if (value % 1_024 === 0) return `${value / 1_024}K`;
-  return String(value);
-}
-
-/** What a typed limit means: digits, optionally with K (thousand) or M (million). Empty is the provider default. */
-function parseTokenLimit(text: string): number | undefined | null {
-  if (!text.trim()) return undefined;
-  const match = /^(\d+(?:\.\d+)?)\s*([km]?)$/i.exec(text.trim());
-  const value = match ? Math.round(Number(match[1]) * ({ k: 1_000, m: 1_000_000 }[match[2]!.toLowerCase()] ?? 1)) : NaN;
-  return Number.isSafeInteger(value) && value > 0 ? value : null;
-}
 const CUSTOM_PROVIDER = 'custom';
 
 type ConnectionTest = { kind: 'idle' } | { kind: 'testing' } | { kind: 'ok' } | { kind: 'failed'; message: string };
@@ -125,10 +107,12 @@ const SAVE_REFUSALS: readonly (readonly [string, SessionMessageLookupKey])[] = [
 ];
 
 export function CustomModelDialog({ machine, connection, modelId, group = providerPresets.find(preset => preset.id === connection?.preset)?.group ?? 'custom',
-  initialAccount, initialRoute, onClose }: {
+  initialAccount, initialRoute, manageCatalog = false, onClose }: {
   machine: string | null; connection?: CustomModelConnection; group?: 'coding-plan' | 'api' | 'custom';
   /** The model of `connection` this dialog edits; its other models are kept as they are. */
   modelId?: string;
+  /** Edits the whole saved connection instead of one model: which of its models are on, and their settings together. */
+  manageCatalog?: boolean;
   initialAccount?: 'claude' | 'codex' | 'antigravity'; initialRoute?: Omit<CustomModelRoute, 'id'>; onClose: () => void;
 }) {
   const { translate, locale } = useSessionMessages();
@@ -195,10 +179,13 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const address = !preset && normalized?.[0] ? normalized[0].baseUrl : null;
   const keySource = typedKey ? { apiKey: typedKey } : connection?.keySaved ? { connectionId: connection.id } : null;
   // The check asks about the model named here, once the person has named one (gugu-dev#1617).
-  const namedModel = modelName.trim();
+  // Managing a whole connection, the check asks about its first model, as editing that model does.
+  const namedModel = manageCatalog ? connection?.models[0]?.id ?? '' : modelName.trim();
   const source: ConnectionModelSource | null = !keySource || !normalized ? null
     : address ? { ...keySource, baseUrl: address, ...(namedModel ? { modelId: namedModel } : {}) } : { ...keySource, endpoints: normalized };
   const list = useConnectionModelList(machine, source);
+  // The address and key the list is read for; naming a model asks again, and the list read so far stays offered meanwhile.
+  const listFrom = JSON.stringify(source && { ...source, modelId: undefined });
   // What the background read found wrong with the key or address, until the person's own test replaces it. A preset has no
   // address field, so an address reason is said as what is known rather than "check this address" (B7-F03).
   const keyProblem = list.kind !== 'unlisted' || list.reason === 'no-list' ? ''
@@ -235,6 +222,16 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     id: crypto.randomUUID(), incoming: 'any', outgoing: routeEndpoints[0]?.protocol ?? 'openai-chat-completions',
   }, ...current]);
   const model = modelName.trim();
+
+  // The connection's models as the person sets them here; nothing is saved until Save (manageCatalog only).
+  const [enabledModels, setEnabledModels] = useState(() => connection?.models.map(({ id }) => id) ?? []);
+  const [modelEdits, setModelEdits] = useState<Map<string, CustomModelEntry>>(() => new Map());
+  const [limitDrafts, setLimitDrafts] = useState<Partial<Record<LimitKey, string>>>({});
+  const catalogEntries = new Map([...(connection?.disabledModels ?? []), ...(connection?.models ?? []), ...modelEdits.values()].map(entry => [entry.id, entry]));
+  const catalogChanged = modelEdits.size > 0 || enabledModels.length !== connection?.models.length ||
+    Boolean(connection?.models.some(({ id }) => !enabledModels.includes(id)));
+  const catalogModelId = enabledModels[0] ?? connection?.models[0]?.id;
+  const checkedModel = manageCatalog ? catalogModelId : model;
 
   // The levels models.dev knows for the named model are checked for the person, once per name, until they check their own.
   const [lookupId, setLookupId] = useState(model);
@@ -294,7 +291,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     setTest({ kind: 'testing' });
     try {
       const client = await getAgentConfigRuntimeClient(machine);
-      const named = model ? { modelId: model } : {};
+      const named = checkedModel ? { modelId: checkedModel } : {};
       if (address) {
         // The host ends its own check at the deadline; a host that does not answer at all is not waited for past it either.
         const probe = await within(client.detectCustomModelProtocols({ ...keySource, baseUrl: address, ...named }), CUSTOM_MODEL_PROBE_DEADLINE_MS + 5_000);
@@ -330,7 +327,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const save = async () => {
     setFailure('');
     if (!normalized) { setFailure(addressProblem); return; }
-    if (!model) { setFailure(translate('subscriptions.connections.modelsRequired')); return; }
+    if (!manageCatalog && !model) { setFailure(translate('subscriptions.connections.modelsRequired')); return; }
     setBusy('save');
     try {
       const client = await within(getAgentConfigRuntimeClient(machine), SAVE_ANSWER_MS);
@@ -348,13 +345,13 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
           // it?"): a chat with a model that does not work says so itself. A check slower than SAVE_CHECK_MS is not waited for. The format is not asked:
           // the first path that answered, refusing the key (401/403) or the model, exists, so it is that one, else OpenAI Chat at
           // the address as typed. The connection stays unverified until a save the address answers.
-          const probe = await within(client.detectCustomModelProtocols({ ...keySource, baseUrl: address, modelId: model }), SAVE_CHECK_MS).catch(() => null);
+          const probe = await within(client.detectCustomModelProtocols({ ...keySource, baseUrl: address, modelId: checkedModel }), SAVE_CHECK_MS).catch(() => null);
           const found = probe && probe !== LATE && probe.success ? probe.data : null;
           saved = found?.endpoints ?? [];
           if (!saved.length) {
             saved = [found?.unserved?.[0] ?? found?.refused?.[0] ?? { protocol: 'openai-chat-completions', baseUrl: address }];
             unverified = true;
-            unverifiedReason = { reason: found ? uncheckedReason(found) : 'unchecked', modelId: model };
+            unverifiedReason = { reason: found ? uncheckedReason(found) : 'unchecked', modelId: checkedModel };
           }
         }
         unverified ??= false;
@@ -363,7 +360,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       const savedRoutes = (advanced.customProtocol ? routes : []).map((route) => customModelRouteSchema.parse({
         ...route,
         baseUrl: route.baseUrl?.trim() || undefined,
-        modelId: route.modelId === editedModel?.id ? model : route.modelId,
+        modelId: !manageCatalog && route.modelId === editedModel?.id ? model : route.modelId,
       }));
       if (savedRoutes.some(({ outgoing, baseUrl }) => !baseUrl && !saved.some(endpoint => endpoint.protocol === outgoing))) {
         throw new Error(translate('customModels.routeAddressRequired'));
@@ -385,16 +382,31 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       };
       // The edited model keeps its place; the connection's other models are saved as they are.
       const models = (connection?.models ?? []).flatMap(item => item.id === editedModel?.id ? [entry] : item.id === model ? [] : [stored(item)]);
+      // Managing the connection: the models on, in the order chosen, and the rest kept off with their settings.
+      if (manageCatalog && Object.values(limitDrafts).some(text => parseTokenLimit(text) === null)) throw new Error(translate('customModels.limitInvalid'));
+      // A model whose settings were changed here is checked as one model's form checks them; the rest are kept as saved.
+      const catalogStored = (id: string) => {
+        const item = stored(catalogEntries.get(id) ?? { id });
+        if (!modelEdits.has(id)) return item;
+        const max = maxContextOf(item);
+        if (max && item.contextWindow && max > item.contextWindow) throw new Error(translate('customModels.maxContextOverInput'));
+        return { ...item, contextWindow: item.contextWindow ?? max, fast: item.fast && fastCarried(saved) };
+      };
+      const catalogModels = enabledModels.map(catalogStored);
+      const catalogDisabled = [...catalogEntries.keys()].filter(id => !enabledModels.includes(id)).map(catalogStored);
+      if (manageCatalog && !catalogModels.length && !catalogDisabled.length) throw new Error(translate('subscriptions.connections.modelsRequired'));
       const saving = client.saveCustomModel({
         ...(connection ? { id: connection.id } : {}),
         name: connection?.name || preset?.name || new URL(saved[0]!.baseUrl).host,
         preset: preset?.id ?? null, endpoints: saved,
+        ...(manageCatalog && connection ? { apiUrl: address ?? customModelApiUrl(connection) } : {}),
         routes: savedRoutes,
         harnessProtocols: connection?.harnessProtocols,
         ...(unverified === undefined ? {} : { unverified }),
         ...(unverifiedReason ? { unverifiedReason } : {}),
         ...(typedKey ? { apiKey: typedKey } : {}),
-        models: editedModel ? models : [entry, ...models],
+        models: manageCatalog ? catalogModels : editedModel ? models : [entry, ...models],
+        ...(manageCatalog ? { disabledModels: catalogDisabled } : {}),
       });
       const result = await within(saving, SAVE_ANSWER_MS);
       if (result === LATE) {
@@ -442,6 +454,59 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const droppingRoutes = advanced.customProtocol ? 0 : connection?.routes?.length ?? 0;
   const checkbox = (testId: string, label: string, checked: boolean, onChange: (checked: boolean) => void) =>
     <label className="gg-model-check" data-testid={testId}><Checkbox checked={checked} onCheckedChange={onChange} />{label}</label>;
+  const protocolRow = (
+  <div className="gg-model-check-row">
+    {checkbox('custom-model-custom-protocol', translate('customModels.customProtocol'), advanced.customProtocol, checkCustomProtocol)}
+    {droppingRoutes > 0 && <p className="gg-model-hint" data-tone="warning" role="status" data-testid="custom-model-drop-routes">
+      {translate('customModels.dropRoutes', { count: droppingRoutes })}</p>}
+  </div>
+  );
+  const routesFieldset = <>
+  {advanced.customProtocol && <fieldset className="gg-model-routes" data-testid="custom-model-routes">
+    <legend className="gg-model-field-label">{translate('customModels.routing')}</legend>
+    {routes.map((route, index) => (
+      <div key={route.id} className={`grid items-end gap-2 ${routeAddresses
+        ? 'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.15fr)_auto]'
+        : 'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_minmax(0,1fr)_auto]'}`}>
+        <label className="gg-model-route-cell">{translate('customModels.incoming')}
+          <Select value={route.incoming} onValueChange={(value) => { if (value) updateRoute(route.id, { incoming: value }); }}>
+            <SelectTrigger className="w-full" data-testid={`custom-model-route-incoming-${index}`}><SelectValue>{route.incoming === 'any' ? translate('customModels.anyProtocol') : protocolLabel(route.incoming)}</SelectValue></SelectTrigger>
+            <SelectContent><SelectItem value="any">{translate('customModels.anyProtocol')}</SelectItem>
+              {modelProtocolSchema.options.map(protocol => <SelectItem key={protocol} value={protocol}>{protocolLabel(protocol)}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </label>
+        <span className="self-end pb-2 text-foreground-muted" aria-hidden="true">→</span>
+        <label className="gg-model-route-cell">{translate('customModels.outgoing')}
+          <Select value={route.outgoing} onValueChange={(value) => { if (value) updateRoute(route.id, { outgoing: value }); }}>
+            <SelectTrigger className="w-full" data-testid={`custom-model-route-outgoing-${index}`}><SelectValue>{protocolLabel(route.outgoing)}</SelectValue></SelectTrigger>
+            <SelectContent>
+              {modelProtocolSchema.options.map(protocol => <SelectItem key={protocol} value={protocol}>{protocolLabel(protocol)}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </label>
+        <label className="gg-model-route-cell">{translate('customModels.applicableModel')}
+          <Select value={route.modelId ?? ''} onValueChange={(value) => updateRoute(route.id, { modelId: value || undefined })}>
+            <SelectTrigger className="w-full" data-testid={`custom-model-route-model-${index}`}><SelectValue>{route.modelId ?? translate('customModels.allModels')}</SelectValue></SelectTrigger>
+            <SelectContent><SelectItem value="">{translate('customModels.allModels')}</SelectItem>
+              {(manageCatalog ? [...new Set([...enabledModels, ...(route.modelId ? [route.modelId] : [])])] : [...new Set([...(model ? [model] : []), ...(connection?.models ?? []).map(({ id }) => id).filter(id => id !== editedModel?.id)])])
+                .map(id => <SelectItem key={id} value={id}>{id}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </label>
+        {routeAddresses && <label className="gg-model-route-cell">{translate('customModels.routeAddressColumn')}
+          <Input type="url" aria-label={translate('customModels.routeAddress', { index: index + 1 })}
+            data-testid={`custom-model-route-address-${index}`} value={route.baseUrl ?? ''}
+            placeholder={routeAddressPlaceholder(route.outgoing)}
+            onChange={(event) => updateRoute(route.id, { baseUrl: event.target.value })} />
+        </label>}
+        <IconButton size="sm" aria-label={translate('customModels.removeRoute', { index: index + 1 })}
+          onClick={() => setRoutes(current => current.filter(({ id }) => id !== route.id))}><X aria-hidden className="size-4" /></IconButton>
+      </div>
+    ))}
+    <Button type="button" size="sm" variant="outline" className="self-start" disabled={routes.length >= 100} onClick={addRoute}>{translate('customModels.addRoute')}</Button>
+  </fieldset>}
+  </>;
   const fastCheckbox = <label className="gg-model-check" data-testid="custom-model-fast" data-disabled={fastSupported ? undefined : ''}>
     <Checkbox checked={advanced.fast && fastSupported} disabled={!fastSupported} onCheckedChange={checked => check('fast', checked)} />{translate('customModels.fast')}</label>;
   const formId = 'custom-model-form';
@@ -497,11 +562,25 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
             {test.kind === 'failed' && <p className="subscription-error" role="alert" data-testid="custom-model-test-result">{test.message}</p>}
             {test.kind === 'idle' && keyProblem && <p className="subscription-error" role="alert" data-testid="custom-model-key-problem">{keyProblem}</p>}
           </div>
-          <label className="gg-model-field gg-model-field-spaced"><span className="gg-model-field-label">{translate('customModels.modelName')}</span>
-            <Input data-testid="custom-model-name" required spellCheck={false} maxLength={200} placeholder={translate('customModels.modelNamePlaceholder')} value={modelName} onChange={(event) => { setModelName(event.target.value); setTest({ kind: 'idle' }); }} />
-          </label>
+          {manageCatalog ? <CustomModelCatalog list={reading} enabled={enabledModels} entries={catalogEntries} onChange={setEnabledModels}
+            allowManual={reading.kind === 'failed' || reading.kind === 'unlisted'} /> : <label className="gg-model-field gg-model-field-spaced"><span className="gg-model-field-label">{translate('customModels.modelName')}</span>
+            <ModelNameField list={reading} from={listFrom} value={modelName} placeholder={translate('customModels.modelNamePlaceholder')} onChange={(name) => { setModelName(name); setTest({ kind: 'idle' }); }} />
+          </label>}
           <div className="gg-model-advanced" data-testid="custom-model-advanced">
             <span className="gg-model-field-label">{translate('customModels.advancedConfig')}</span>
+            {manageCatalog ? enabledModels.length > 0 ? <div className="gg-model-advanced-fields">
+              <CatalogModelFields entries={enabledModels.map(id => catalogEntries.get(id))} protocolControl={<>{protocolRow}{routesFieldset}</>} fastSupported={fastSupported}
+                limitDrafts={limitDrafts} onLimitDraft={(key, text) => setLimitDrafts(current => ({ ...current, [key]: text }))}
+                onChange={patch => setModelEdits(current => {
+                  // Only the field changed here is written to every model on; what each had otherwise stays its own.
+                  const next = new Map(current);
+                  for (const id of enabledModels) {
+                    const entry = current.get(id) ?? catalogEntries.get(id);
+                    next.set(id, { ...entry, ...(typeof patch === 'function' ? patch(entry) : patch), id });
+                  }
+                  return next;
+                })} />
+            </div> : <div className="gg-model-checks">{protocolRow}{routesFieldset}</div> : <>
             <div className="gg-model-checks">
               {checkbox('custom-model-tool-call', translate('customModels.toolCall'), advanced.toolCall, checked => check('toolCall', checked))}
               {checkbox('custom-model-image', translate('customModels.image'), advanced.image, checked => check('image', checked))}
@@ -509,56 +588,9 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
               {advanced.thinking && checkbox('custom-model-thinking-only', translate('customModels.thinkingOnly'), advanced.thinkingOnly, checked => check('thinkingOnly', checked))}
               {advanced.thinking && checkbox('custom-model-thinking-optional', translate('customModels.thinkingOptional'), advanced.thinkingOptional, checked => check('thinkingOptional', checked))}
               {fastCheckbox}
-              <div className="gg-model-check-row">
-                {checkbox('custom-model-custom-protocol', translate('customModels.customProtocol'), advanced.customProtocol, checkCustomProtocol)}
-                {droppingRoutes > 0 && <p className="gg-model-hint" data-tone="warning" role="status" data-testid="custom-model-drop-routes">
-                  {translate('customModels.dropRoutes', { count: droppingRoutes })}</p>}
-              </div>
+              {protocolRow}
             </div>
-            {advanced.customProtocol && <fieldset className="gg-model-routes" data-testid="custom-model-routes">
-              <legend className="gg-model-field-label">{translate('customModels.routing')}</legend>
-              {routes.map((route, index) => (
-                <div key={route.id} className={`grid items-end gap-2 ${routeAddresses
-                  ? 'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.15fr)_auto]'
-                  : 'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_minmax(0,1fr)_auto]'}`}>
-                  <label className="gg-model-route-cell">{translate('customModels.incoming')}
-                    <Select value={route.incoming} onValueChange={(value) => { if (value) updateRoute(route.id, { incoming: value }); }}>
-                      <SelectTrigger className="w-full" data-testid={`custom-model-route-incoming-${index}`}><SelectValue>{route.incoming === 'any' ? translate('customModels.anyProtocol') : protocolLabel(route.incoming)}</SelectValue></SelectTrigger>
-                      <SelectContent><SelectItem value="any">{translate('customModels.anyProtocol')}</SelectItem>
-                        {modelProtocolSchema.options.map(protocol => <SelectItem key={protocol} value={protocol}>{protocolLabel(protocol)}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </label>
-                  <span className="self-end pb-2 text-foreground-muted" aria-hidden="true">→</span>
-                  <label className="gg-model-route-cell">{translate('customModels.outgoing')}
-                    <Select value={route.outgoing} onValueChange={(value) => { if (value) updateRoute(route.id, { outgoing: value }); }}>
-                      <SelectTrigger className="w-full" data-testid={`custom-model-route-outgoing-${index}`}><SelectValue>{protocolLabel(route.outgoing)}</SelectValue></SelectTrigger>
-                      <SelectContent>
-                        {modelProtocolSchema.options.map(protocol => <SelectItem key={protocol} value={protocol}>{protocolLabel(protocol)}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </label>
-                  <label className="gg-model-route-cell">{translate('customModels.applicableModel')}
-                    <Select value={route.modelId ?? ''} onValueChange={(value) => updateRoute(route.id, { modelId: value || undefined })}>
-                      <SelectTrigger className="w-full" data-testid={`custom-model-route-model-${index}`}><SelectValue>{route.modelId ?? translate('customModels.allModels')}</SelectValue></SelectTrigger>
-                      <SelectContent><SelectItem value="">{translate('customModels.allModels')}</SelectItem>
-                        {[...new Set([...(model ? [model] : []), ...(connection?.models ?? []).map(({ id }) => id).filter(id => id !== editedModel?.id)])]
-                          .map(id => <SelectItem key={id} value={id}>{id}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </label>
-                  {routeAddresses && <label className="gg-model-route-cell">{translate('customModels.routeAddressColumn')}
-                    <Input type="url" aria-label={translate('customModels.routeAddress', { index: index + 1 })}
-                      data-testid={`custom-model-route-address-${index}`} value={route.baseUrl ?? ''}
-                      placeholder={routeAddressPlaceholder(route.outgoing)}
-                      onChange={(event) => updateRoute(route.id, { baseUrl: event.target.value })} />
-                  </label>}
-                  <IconButton size="sm" aria-label={translate('customModels.removeRoute', { index: index + 1 })}
-                    onClick={() => setRoutes(current => current.filter(({ id }) => id !== route.id))}><X aria-hidden className="size-4" /></IconButton>
-                </div>
-              ))}
-              <Button type="button" size="sm" variant="outline" className="self-start" disabled={routes.length >= 100} onClick={addRoute}>{translate('customModels.addRoute')}</Button>
-            </fieldset>}
+            {routesFieldset}
             {advanced.thinking && <div className="gg-model-thinking" data-testid="custom-model-thinking-levels">
               {!advanced.efforts.length && <p className="gg-model-hint" data-testid="custom-model-effort-hint">{translate('customModels.effortHint')}</p>}
               <div className="gg-model-field">
@@ -585,6 +617,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
             <div className="gg-model-limits">
               {limitField('maxContext', CONTEXT_LIMITS, fromCodexConfig && limits.maxContext === editedModel?.contextWindow ? translate('customModels.contextFromCodex') : undefined)}
             </div>
+            </>}
           </div>
         </form>}
       </DialogContentArea>
@@ -592,7 +625,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
         {/* Beside the button that was pressed: a long form (thinking levels, context lengths) puts its bottom out of view. */}
         {failure && <p className="subscription-error gg-model-dialog-failure" role="alert" data-testid="custom-model-save-failure">{failure}</p>}
         <Button type="button" variant="outline" disabled={!!busy} onClick={onClose}>{translate('common.cancel')}</Button>
-        <Button type="submit" form={formId} disabled={!!busy} data-testid="custom-model-save">{translate(busy === 'save' ? 'subscriptions.connections.saving' : 'common.save')}</Button>
+        <Button type="submit" form={formId} data-testid="custom-model-save" disabled={!!busy || (manageCatalog && !catalogChanged && !typedKey &&
+          endpoints === connection?.endpoints && routes === (connection?.routes ?? routes) && advanced.customProtocol === Boolean(connection?.routes?.length))}>{translate(busy === 'save' ? 'subscriptions.connections.saving' : 'common.save')}</Button>
       </div>}
     </DialogContent>
   </Dialog>;

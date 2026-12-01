@@ -369,7 +369,6 @@ export function contactsStore(overrides: Partial<ContactsContextValue> = {}): Co
     setAgentDesiredStatus: vi.fn(async () => {}),
     changeAgentAvatar: vi.fn(async () => {}),
     updateAgentProfile: vi.fn(async () => {}),
-    setAssistantLook: vi.fn(async () => {}),
     removeOwnedAgent: vi.fn(async () => {}),
     removeContact: vi.fn(async () => {}),
     ...overrides,

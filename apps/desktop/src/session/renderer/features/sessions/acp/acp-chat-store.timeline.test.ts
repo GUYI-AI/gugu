@@ -5,14 +5,18 @@
  */
 import { afterEach, expect, it, vi } from 'vitest';
 import type { TranscriptTurn } from '@gugu/session-core/acp/client';
+import { HOST_PROMPT_HASH } from '@gugu/session-core/acp/native-prompt';
 import { host, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
 
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: () => {} }));
 installAcpChatStoreHost();
 const { AcpChatStore } = await import('./acp-chat-store');
 
+// A prompt carries the receipt of what was sent, in the runtime's copy and the record's alike (`host-prompts.ts`): two
+// copies of a turn share it, whatever ids each gives the turn. Here the words stand for what was sent.
 const turn = (id: string, seq: number, text: string, startedAt = seq * 100): TranscriptTurn => ({
-  id, seq, initiator: 'user', startedAt, items: [{ kind: 'message', id: `${id}:m`, seq: 0, role: 'user', text, at: startedAt }],
+  id, seq, initiator: 'user', startedAt, items: [{ kind: 'message', id: `${id}:m`, seq: 0, role: 'user', text, at: startedAt,
+    _meta: { [HOST_PROMPT_HASH]: `sent:${text}` } }],
 });
 type Internals = {
   session: { activeTurn: ReturnType<typeof replica<TranscriptTurn | null>> } | null;

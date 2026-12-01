@@ -72,7 +72,7 @@ import { setEmbedView, type EmbedView } from './lib/stores/embed-view';
 import { installSessionStartupFailureBridge } from './features/sessions/stores/session-startup-failures';
 import { installSessionViewRequestBridge } from './features/sessions/stores/session-view-requests';
 import { openChatResource } from './features/sessions/open-chat-resource';
-import { openChatOnScreen } from './features/chats/open-chat';
+import { openChatOnScreen, returnToChatOnScreen } from './features/chats/open-chat';
 import { showGroupParticipant } from './features/chats/group-participant-actions';
 import { groupParticipantRequests } from './features/chats/group-participant-requests';
 import { wireGroupParticipantAccount } from './features/chats/group-participant-account';
@@ -169,6 +169,7 @@ function wireProcess(): void {
   // gugu-dev#181 壳要打开一条对话:对话是这屏的一块(项目群开项目块)(session-view-requests.ts)。同上,热更新前装。
   installSessionViewRequestBridge(window, {
     openChat: openChatOnScreen,
+    returnToChat: returnToChatOnScreen,
     openChatResource,
     openGroupChat: (sourceChatId, chatId) => showGroupParticipant(sourceChatId, { kind: 'chat', chatId }),
     prepareGroupSession: (sourceChatId, target) => groupParticipantRequests.prepare(sourceChatId, target),
@@ -237,8 +238,8 @@ function wireProcess(): void {
   // session page never waits on an inventory read to become usable. The providers follow the
   // installedExtensions('local') replica from here on; this reads it once (the snapshot kept only the dock).
   wireInstalledExtensionTabs();
-  // 有新版 / 被撤回 / 已弃用的提示在启动时查一次(#5410 spec:❌ 轮询、❌ 横幅),之后跟着市场目录变 ——
-  // 同样脱离关键路径;读失败落在 marketUpdates('local') 的读数上(角标不画),不吞成「没有更新」。
+  // 有新版 / 被撤回 / 已弃用的提示在启动时查一次(#5410 spec:❌ 轮询、❌ 横幅),之后跟着市场目录变;自动更新做了什么进铃铛 ——
+  // 同样脱离关键路径;读失败落在 marketUpdates('local') 的读数上(App 页不写版本),不吞成「没有更新」。
   wireMarketRefresh();
   wireProgramNotifications();
   wireRemoteExtensionResync();

@@ -490,7 +490,7 @@ export function MemberProfileCard({
       />
     ) : null}
     {showShare && ownedAgentContact ? (
-      <ShareAgentModal agent={ownedAgentContact} contacts={peopleContacts(contacts)} zIndex="var(--z-modal-top)" onClose={() => { setShowShare(false) }} />
+      <ShareAgentModal agent={ownedAgentContact} contacts={peopleContacts(contacts)} onClose={() => { setShowShare(false) }} />
     ) : null}
     </>
   )

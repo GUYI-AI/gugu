@@ -18,12 +18,12 @@ export const ASSISTANT_BINDING_API_VERSION = 44;
 
 /**
  * The host screens `gugu.assistant.open` opens: the assistant's own pages, drawn over the App's panel
- * (`ASSISTANT_LAYER_SCREENS`); the one close confirmation, its look and model tabs, and the Settings devices section, each
+ * (`ASSISTANT_LAYER_SCREENS`); the one close confirmation, its model tab, and the Settings devices section, each
  * by its existing entry (`lib/assistantAppHost.ts`); `health` (API 49) the phone's own health page (its data read on the
  * phone, never handed to the App; a computer answers `unsupported`). A closed list: no other value, and nothing more than
  * the value, is taken. Nothing of the assistant is in Settings (owner 11-06, 11-12: everything about it lives in its App).
  */
-export const ASSISTANT_SCREENS = ['setup', 'move', 'close', 'look', 'model', 'devices', 'connected-apps', 'settings', 'projects', 'health'] as const;
+export const ASSISTANT_SCREENS = ['setup', 'move', 'close', 'model', 'devices', 'connected-apps', 'settings', 'projects', 'health'] as const;
 export type AssistantScreen = (typeof ASSISTANT_SCREENS)[number];
 /**
  * The assistant's own pages, drawn by the host in the App's panel, over its page, with a back control of its own (the App's
@@ -54,20 +54,6 @@ export function renameCheck(text: string, current: string | null): { result: 'em
   if (name.length > ASSISTANT_NAME_MAX) return { result: 'too-long' };
   return name === current ? { result: 'unchanged' } : { name };
 }
-
-/**
- * Where a page wants the host to draw the assistant's moving figure (`gugu.assistant.figure(name, figure)`, the same
- * `AssistantFigure` the built-in hero and setup guide draw — code, not an image, so it cannot be handed over): its top-left
- * corner in the page's own CSS pixels and its size. The host lays it over the page there, clipped to the page, letting
- * clicks through; the page says it again when its layout moves, and null takes it away. With no assistant yet it is the
- * setup guide's bird.
- */
-export const assistantFigureSchema = z.strictObject({
-  x: z.number().finite().min(-100_000).max(100_000),
-  y: z.number().finite().min(-100_000).max(100_000),
-  size: z.number().int().min(16).max(512),
-});
-export type AssistantFigure = z.infer<typeof assistantFigureSchema>;
 
 /**
  * Where setup is (the built-in view's `AssistantSetupStep`): `shell` the host's part (welcome → name → home), `connect` /
@@ -102,8 +88,7 @@ export const isAssistantFace = (value: string) => value.length <= FACE_MAX && FA
  * `connectors` and `nameMax`, as an App sees it: only what the built-in view already holds and an App needs to draw what
  * it draws — no chat, device or account id, no path, no token.
  * - `assistant`: found / loading / none / unreadable (a failed read, never said as none);
- * - `name`, `avatar`, `tint`: its name, face (`data:` image) and theme hue (its bird's body colour, 0–360; null for a
- *   photo face), null until it is found;
+ * - `name`, `avatar`: its name and face (`data:` image), null until it is found;
  * - `home`: where it lives (cloud, this computer, another computer, a server), whether it answers there now (a cloud home
  *   that is resting wakes when spoken to: online), and that computer's name as the person named it (`label`, null on the
  *   cloud or unnamed); null until known;
@@ -117,7 +102,6 @@ export const shownAssistantSchema = z.strictObject({
   assistant: z.enum(['found', 'loading', 'none', 'unreadable']),
   name: z.string().max(NAME_MAX).nullable(),
   avatar: z.string().max(FACE_MAX).regex(FACE).nullable(),
-  tint: z.number().finite().min(0).max(360).nullable(),
   home: z.strictObject({
     kind: z.enum(['cloud', 'this-computer', 'other-computer', 'server']),
     online: z.boolean(),
@@ -221,7 +205,7 @@ export type AppAssistantHeard =
 
 /** The snapshot an App sees while the account shows no assistant: nothing that would name, place, colour or count one (the person's own name stays). */
 export const withoutAssistant = (status: ShownAssistant): AppAssistantStatus => ({
-  ...status, name: null, avatar: null, tint: null, home: null, counts: null, connectors: null, nameMax: ASSISTANT_NAME_MAX,
+  ...status, name: null, avatar: null, home: null, counts: null, connectors: null, nameMax: ASSISTANT_NAME_MAX,
 });
 
 /** What the window hands main each time the snapshot changes: whose it is (host data, never passed on) and what it is. */

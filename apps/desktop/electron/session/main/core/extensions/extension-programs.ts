@@ -15,6 +15,7 @@ import { PROGRAM_CALL_META_KEY } from '@shared/extensions/app-runtime-protocol';
 import { recordLiveWindowActivity } from './live-window-activity';
 import { confinedLaunch, CONFINE_HOSTS_ENV, type ProgramConfinement } from '@shared/extensions/program-confinement';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
+import { getSupabaseUrl } from '@gugu/core/cloud/config';
 import { firstSentence } from '../../../../mcp/first-sentence';
 import {
   attachProgramSurface,
@@ -210,6 +211,11 @@ export const WORKSPACE_META_KEY = 'gugu/workspaceRoot';
 export const MODEL_META_KEY = 'gugu/model';
 export const MODEL_LABEL_META_KEY = 'gugu/modelLabel';
 export const AGENT_NAME_META_KEY = 'gugu/agentName';
+/**
+ * API 69: the calling agent's face at a public address (the backend's `face` function: its uploaded picture, else its default
+ * face) — what an App shows beside the agent's name outside gugu, as the GitHub App's PR stamp does. Built here, no request.
+ */
+export const AGENT_FACE_META_KEY = 'gugu/agentFace';
 export const TASK_TITLE_META_KEY = 'gugu/taskTitle';
 /** The caller's conversation: the person's private chat with it — where `gugu.dispatch` / `sendToMember` reaches them. */
 export const CONVERSATION_META_KEY = 'gugu/conversation';
@@ -250,7 +256,7 @@ export async function callerMeta(caller: Caller, sessionContext?: CallerSessionC
   const agent = agentAddress(caller.agentUserId);
   const context = caller.agentId && sessionContext ? await sessionContext(caller.agentId) : null;
   return {
-    ...(agent ? { [AGENT_META_KEY]: agent } : {}),
+    ...(agent ? { [AGENT_META_KEY]: agent, [AGENT_FACE_META_KEY]: `${getSupabaseUrl().replace(/\/+$/, '')}/functions/v1/face/${agent.slice('user:'.length)}.png` } : {}),
     ...(context ? { [SESSION_META_KEY]: context.sessionId } : {}),
     ...(context?.conversation ? { [CONVERSATION_META_KEY]: context.conversation } : {}),
     ...(context?.workspaceRoot ? { [WORKSPACE_META_KEY]: context.workspaceRoot } : {}),

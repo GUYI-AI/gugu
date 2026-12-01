@@ -22,7 +22,7 @@ import { ComposerTray } from './composer-tray';
 import { implicitSessionHome } from './implicit-session-home-project';
 import { NewSessionComposer } from './new-session-page';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName } from './session-composer-styles';
-import { cancelComposerVerb, composerVerbLook } from './composer-verb-tag';
+import { cancelComposerVerb, composerVerbLook, taskDispatchDraftKey } from './composer-verb-tag';
 import { machineComposerProps } from './use-machine-create-target';
 
 /** The project a chat remembers for new tasks on this computer (kept by the host per chat and device; never pushed). */
@@ -33,10 +33,6 @@ const chatTaskProject = replica({
   read: (_owner, chatId: string, deviceId: string) => sessionpageMessageHost().rememberedTaskProject(chatId, deviceId),
   fresh: 0,
 });
-
-export function taskDispatchDraftKey(chatId: string): string {
-  return `task:${chatId}`;
-}
 
 /**
  * gugu-dev#181「派任务」:对话块的输入框选了「新任务」(composerVerbBridge)时,换上来的就是这个框 —— 与新建会话页

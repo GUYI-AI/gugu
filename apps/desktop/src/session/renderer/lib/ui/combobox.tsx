@@ -1,4 +1,4 @@
-import { Combobox as ComboboxPrimitive } from '@base-ui/react';
+import { Autocomplete as AutocompletePrimitive, Combobox as ComboboxPrimitive } from '@base-ui/react';
 import { CheckIcon, XIcon } from '@/lib/icons'
 import * as React from 'react';
 import { useUiPortalContainer, useUiPopupZIndex, OpenLayer } from '@gugu/session-ui/react/primitives';
@@ -13,6 +13,10 @@ import { cn } from '@renderer/utils/utils';
 import { useProbedRef } from '@/lib/overlayOcclusion';
 
 const Combobox = ComboboxPrimitive.Root;
+/** Free text with the items as suggestions: Base UI's Autocomplete root drives the same Content, List, Item and Empty parts. */
+const Autocomplete = AutocompletePrimitive.Root;
+/** The bare input part, for a field that keeps the look of a plain `Input` (pass it as `render`). */
+const ComboboxBareInput = ComboboxPrimitive.Input;
 
 function ComboboxValue({ ...props }: ComboboxPrimitive.Value.Props) {
   return <ComboboxPrimitive.Value data-slot="combobox-value" {...props} />;
@@ -244,9 +248,11 @@ function ComboboxChip({
   className,
   children,
   showRemove = true,
+  removeLabel,
   ...props
 }: ComboboxPrimitive.Chip.Props & {
   showRemove?: boolean;
+  removeLabel?: string;
 }) {
   return (
     <ComboboxPrimitive.Chip
@@ -262,6 +268,7 @@ function ComboboxChip({
         <ComboboxPrimitive.ChipRemove
           render={<Button variant="ghost" size="icon-xs" />}
           className="-ml-1 opacity-50 hover:opacity-100"
+          aria-label={removeLabel}
           data-slot="combobox-chip-remove"
         >
           <XIcon className="pointer-events-none" />
@@ -286,7 +293,9 @@ function useComboboxAnchor() {
 }
 
 export {
+  Autocomplete,
   Combobox,
+  ComboboxBareInput,
   ComboboxInput,
   ComboboxContent,
   ComboboxList,

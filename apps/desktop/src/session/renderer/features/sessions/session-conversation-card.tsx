@@ -43,8 +43,8 @@ export const SessionConversationCard = observer(function SessionConversationCard
   if (!store) return null;
   return <ConversationCard
     avatar={agentId
-      ? <OwnedAgentAvatar agentId={agentId} name={name} avatar={identity?.avatar} ownerUserId={identity?.owner_user_id} removed={!!identity?.removed_at} size={44} still testId="conversation-card-avatar" />
-      : <Avatar name={name} seed={sessionId} isAgent size={44} still />}
+      ? <OwnedAgentAvatar agentId={agentId} name={name} avatar={identity?.avatar} ownerUserId={identity?.owner_user_id} removed={!!identity?.removed_at} size={44} testId="conversation-card-avatar" />
+      : <Avatar name={name} seed={sessionId} isAgent size={44} />}
     name={name}
     subtitle={modelLabel}
     onRename={(next) => sessionRegistry.get(sessionId)!.renameSession(sessionId, next)}

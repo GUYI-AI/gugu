@@ -5,7 +5,7 @@ import { Avatar } from '../Avatar'
 import { AvatarEditControl } from '../AvatarEditControl'
 
 /** The group card and details expose the same face, permissions, image drop and editor. */
-export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, setAvatarUrl, onError, square, still, testId = 'group-avatar' }: {
+export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, setAvatarUrl, onError, square, testId = 'group-avatar' }: {
   chatId: string
   name: string
   settings: GroupChatSettings | null
@@ -14,7 +14,6 @@ export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, 
   setAvatarUrl: (url: string | null) => void
   onError: (error: string | null) => void
   square?: boolean
-  still?: boolean
   testId?: string
 }) {
   const { t } = useTranslation('messaging')
@@ -24,7 +23,7 @@ export function GroupAvatarControl({ chatId, name, settings, fallbackUrl, size, 
     chatId, viewerIsManager: canEdit, setAvatarUrl, setActionError: onError,
   })
   return <AvatarEditControl canEdit={canEdit} busy={avatarUploading} hasPicture={!!url} label={t('group.settings.changeAvatar')}
-    face={<Avatar variant="group" seed={chatId} name={name} avatarUrl={url} size={size} still={still} />}
+    face={<Avatar variant="group" seed={chatId} name={name} avatarUrl={url} size={size} />}
     editorFace={<Avatar variant="group" name={name} avatarUrl={url ?? null} seed={chatId} size={96} />}
     onFile={handleAvatarFile} onReset={handleAvatarReset} square={square} testId={testId} editorPrefix="group-avatar" />
 }

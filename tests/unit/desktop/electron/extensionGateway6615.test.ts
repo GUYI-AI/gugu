@@ -496,13 +496,13 @@ describe('who called, and the files a call hands its program (F16)', () => {
     })
     const client = await connect(gateway.servers[0]!)
     await client.callTool({ name: 'add_note', arguments: {}, _meta: { 'gugu/agent': 'user:forged' } })
-    expect(calls.map((call) => call._meta)).toEqual([{ 'gugu/agent': `user:${AGENT}` }])
+    expect(calls.map((call) => call._meta)).toEqual([{ 'gugu/agent': `user:${AGENT}`, 'gugu/agentFace': `http://supabase.test.local/functions/v1/face/${AGENT}.png` }])
   })
 
   it('a catalog call carries the same; an id that is not a uuid is never passed off as one', async () => {
     await (await catalog().tools('s1', 'conv-a', AGENT))[0]!.run({}, extra)
     await (await catalog().tools('s1', 'conv-b', 'agent-b'))[0]!.run({}, extra)
-    expect(calls.map((call) => call._meta)).toEqual([{ 'gugu/agent': `user:${AGENT}` }, {}])
+    expect(calls.map((call) => call._meta)).toEqual([{ 'gugu/agent': `user:${AGENT}`, 'gugu/agentFace': `http://supabase.test.local/functions/v1/face/${AGENT}.png` }, {}])
   })
 
   it('a gugu-file argument is checked as the caller and handed to the program for that call', async () => {

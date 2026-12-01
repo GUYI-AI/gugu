@@ -8,13 +8,13 @@ import { deviceRecoveryTarget, openDeviceRecovery } from '@/lib/deviceActionsInt
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { DevicesSection } from '@/components/settings/DevicesSection'
 import { signInSshMachine } from '@/lib/sshLinkChannel'
-import type { SshLinkOpenResult } from '@/lib/sshLink'
+import type { SshLinkOpenResult } from '../../../../apps/desktop/shared/ssh-link'
 import { Sheet } from '@/components/ui/Sheet'
 import { SessionLocalizationProvider } from '@/session/renderer/localization/localization-provider'
 import { ProjectFolderCard } from '@/session/renderer/features/projects/components/main-panel/project-folder-card'
 import { DevicesContext, type DevicesContextValue } from '@/store/devicesContext'
 import type { Device } from '@gugu/core/shared/types/chat'
-import type { ServerUninstallState } from '@/lib/serverSshMachines'
+import type { ServerUninstallState } from '../../../../apps/desktop/shared/server-ssh-machines'
 const retryMatch = vi.hoisted(() => vi.fn(async (_deviceId: string) => true))
 const restartNow = vi.hoisted(() => vi.fn(async (_deviceId: string, _version: string, _confirmedRpc: boolean) => ({ requested: true })))
 vi.mock('@/lib/serverVersionRetry', () => ({ retryServerVersionMatch: retryMatch, restartServerVersionNow: restartNow, readServerVersionSwitchBusyAgents: async () => undefined }))

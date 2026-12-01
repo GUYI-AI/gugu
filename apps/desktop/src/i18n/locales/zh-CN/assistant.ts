@@ -546,7 +546,6 @@ export default {
     "modelNote": "选择模型，以及使用你的账号额度或咕咕积分。",
 
     "whoNote": "你的咕咕",
-    "look": "形象与性格",
     "name": "名字",
     "save": "保存",
     "renameFailed": "重命名失败，请重试。",

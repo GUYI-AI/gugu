@@ -43,6 +43,12 @@
 .gg-team-dialog-body { display: flex; flex-direction: column; gap: 16px; padding-block: 24px; }
 .gg-team-dialog-body p { margin: 0; }
 .gg-team-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.gg-team-migration-blockers { display: flex; flex-direction: column; gap: 16px; padding-block: 16px; border-block: 1px solid var(--border-color); }
+.gg-team-migration-agents { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.gg-team-migration-agents li { display: flex; flex-direction: column; gap: 4px; }
+.gg-team-migration-agents strong { font-weight: var(--font-weight-medium); }
+.gg-team-migration-agents span { color: var(--text-secondary); }
+.gg-team-migration-blocker-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
 .gg-team-command-list { display: flex; flex-direction: column; gap: 8px; }
 .gg-team-error { color: var(--danger-fg); }
 .gg-team-pause { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; max-width: 560px; padding-top: 24px; }
@@ -51,9 +57,7 @@
 .gg-team-access-blocker { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--bg-primary); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
 .gg-team-access-blocker > div { display: flex; gap: 8px; }
 .gg-team-account-role { display: inline-flex; padding: 4px 8px; border-radius: var(--radius-control); background: var(--muted); color: var(--muted-fg); }
-.gg-team-login-link { display: flex; justify-content: flex-end; margin-top: 16px; }
 .gg-team-auth .gugu-auth-form { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
-.gg-team-choice { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 @media (max-width: 959px) {
   .gg-team-nav { flex-basis: 160px; }
   .gg-team-overview-grid { grid-template-columns: 1fr; }
@@ -100,3 +104,41 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-topup-coupon { display: flex; align-items: center; gap: var(--spacing-sm); }
 .gg-team-topup-coupon > input { flex: 1; min-width: 0; }
 .gg-team-topup-pay { flex: 1; }
+
+.gg-team-auth-mode { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 16px; color: var(--text-secondary); font-size: var(--font-caption); }
+.gg-team-auth-mode > button { min-height: 36px; height: auto; padding: 4px; color: var(--text-primary); font-size: inherit; }
+
+.gg-team-auth-choosing { width: 340px; }
+.gg-team-auth-choosing .gugu-auth-heading { margin-bottom: 0; }
+.gg-team-auth-choosing .gugu-auth-heading strong { color: var(--text-primary); font-weight: 500; }
+.gg-team-auth-choosing .gugu-auth-form { margin-top: 22px; }
+.gg-team-chooser > [data-slot="search-field"] { height: 38px; margin-bottom: 14px; }
+.gg-team-choice-list { max-height: 340px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--border); border-radius: 12px; }
+.gg-team-choice-list .gg-team-choice-row { display: flex; width: 100%; height: 52px; min-height: 52px; justify-content: flex-start; gap: 12px; padding: 0 10px; border: 0; border-radius: 8px; text-align: left; }
+.gg-team-choice-avatar { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 8px; background: var(--team-choice-avatar); color: var(--card); font-size: var(--font-title); font-weight: 600; }
+.gg-team-choice-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); font-size: var(--font-body); font-weight: 500; }
+.gg-team-choice-name mark { background: transparent; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.gg-team-choice-role { flex-shrink: 0; color: var(--text-tertiary); font-size: var(--font-caption); font-weight: 400; }
+.gg-team-choice-arrow { display: none; flex-shrink: 0; color: var(--text-secondary); }
+.gg-team-choice-row:focus-visible:not([data-pointer-focus]) .gg-team-choice-arrow { display: block; }
+.gg-team-choice-row:focus-visible:not([data-pointer-focus]) .gg-team-choice-role { display: none; }
+.gg-team-choice-empty { margin: 0; padding: 18px 12px; color: var(--text-secondary); text-align: center; font-size: var(--font-caption); }
+.gg-team-choice-alternative { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 16px; color: var(--text-secondary); font-size: var(--font-caption); }
+.gg-team-choice-alternative > button { padding: 2px 4px; color: var(--text-primary); font-size: inherit; font-weight: 400; }
+@media (hover: hover) { .gg-team-choice-row:hover:not([data-disabled]) .gg-team-choice-arrow { display: block; } .gg-team-choice-row:hover:not([data-disabled]) .gg-team-choice-role { display: none; } }
+
+.gg-team-choice-row[aria-busy="true"] { opacity: 1; }
+.gg-team-choice-row[aria-busy="true"] .gg-team-choice-role, .gg-team-choice-row[aria-busy="true"] .gg-team-choice-arrow { display: none; }
+
+.gg-team-choice-avatar[data-tone="1"] { --team-choice-avatar: var(--avatar-group-text-1); }
+.gg-team-choice-avatar[data-tone="2"] { --team-choice-avatar: var(--avatar-group-text-2); }
+.gg-team-choice-avatar[data-tone="3"] { --team-choice-avatar: var(--avatar-group-text-3); }
+.gg-team-choice-avatar[data-tone="4"] { --team-choice-avatar: var(--avatar-group-text-4); }
+.gg-team-choice-avatar[data-tone="5"] { --team-choice-avatar: var(--avatar-group-text-5); }
+.gg-team-choice-avatar[data-tone="6"] { --team-choice-avatar: var(--avatar-group-text-6); }
+.gg-team-choice-avatar[data-tone="7"] { --team-choice-avatar: var(--avatar-group-text-7); }
+.gg-team-choice-avatar[data-tone="8"] { --team-choice-avatar: var(--avatar-group-text-8); }
+.gg-team-choice-avatar[data-tone="9"] { --team-choice-avatar: var(--avatar-group-text-9); }
+.gg-team-choice-avatar[data-tone="10"] { --team-choice-avatar: var(--avatar-group-text-10); }
+.gg-team-choice-avatar[data-tone="11"] { --team-choice-avatar: var(--avatar-group-text-11); }
+.gg-team-choice-avatar[data-tone="12"] { --team-choice-avatar: var(--avatar-group-text-12); }

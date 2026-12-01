@@ -25,7 +25,6 @@ export default {
 },
   "agentAvatar": {
     "change": "点击修改头像，或拖入图片",
-    "openLook": "点击打开形象工坊",
     "updated": "头像已更新",
     "failed": "头像没有改成"
   },

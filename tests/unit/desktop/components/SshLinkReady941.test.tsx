@@ -5,7 +5,7 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import { translateSessionMessage } from '../../../../apps/desktop/src/session/renderer/localization/locale-store'
 import { act } from 'react'
 import { ToastContext } from '@/components/toastContext'
-import type { SshUpgradeEvent } from '@/lib/sshLink'
+import type { SshUpgradeEvent } from '../../../../apps/desktop/shared/ssh-link'
 
 const state = vi.hoisted(() => ({ devices: [] as Device[], ssh: false, calls: [] as unknown[][], busyAgents: 0 as number | undefined, refused: false, restartError: false, onUpgrade: null as ((event: SshUpgradeEvent) => void) | null, problem: 'waitingIdle', onPrompt: null as ((event: { deviceId: string; prompt: unknown }) => void) | null }))
 vi.mock('@/lib/deviceRpc', () => ({ callDeviceRpc: async (...args: unknown[]) => {
@@ -229,7 +229,7 @@ it('shows reported update progress for a pending mismatch and keeps real transpo
   host.capabilities.server_update!.state = 'failed'
   expect(reportedSshUpdate(host, 'outdated')).toBe('updateFailed')
   host.capabilities.server_update = undefined
-  host.capabilities.remote_protocol = 20
+  host.capabilities.remote_protocol = 21
   host.capabilities.server_update_outcome = { kind: 'switched', request: 1 }
   expect(reportedSshUpdate(host, 'confirmationRequired')).toBeNull()
   // This device still accepts SSH retries, but its last cloud update has gone stale.

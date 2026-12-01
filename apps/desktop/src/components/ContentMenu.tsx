@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronLeft, FileText, MoreHorizontal, Reply } from '@/lib/icons'
+import { ChevronLeft, Copy, FileText, MessageSquare, MoreHorizontal, Reply } from '@/lib/icons'
 import { formatHotkeyText } from '@/session/renderer/lib/ui/shortcut-format'
 import type { RendererContentContextMenu } from '@/lib/contentContextMenu'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -50,7 +50,7 @@ function Rows({ items: given, onAction, onOpen }: RowsProps & { onOpen?: (row: R
   const { top: items, more } = contentMenuLayout(given)
   // Icons are all or none in one list: a row without one keeps the empty slot, so every label starts on one edge (「Any」 over members).
   const slot = given.some(item => item.type !== 'separator' && (item.person || item.icon || item.program)) ? <span aria-hidden /> : undefined
-  const iconOf = (item: Row) => item.icon === 'quote' ? <Reply /> : item.icon === 'file' ? <FileText /> : item.program ? <ProgramIcon id={item.program} /> : slot
+  const iconOf = (item: Row) => item.icon === 'quote' ? <Reply /> : item.icon === 'file' ? <FileText /> : item.icon === 'comment' ? <MessageSquare /> : item.icon === 'copy' ? <Copy /> : item.program ? <ProgramIcon id={item.program} /> : slot
   const rows = (list: readonly ContentMenuItem[]) => list.map((item, index) => item.type === 'separator' ? <MenuSeparator key={index} />
     : item.items ? onOpen ? <MenuItem key={item.id} icon={iconOf(item)} submenu closeOnClick={false} onClick={() => onOpen(item)}>{item.label}</MenuItem>
       : <Submenu key={item.id} item={item} icon={iconOf(item)} onAction={onAction} />
@@ -104,7 +104,7 @@ function PersonRow({ item, onAction }: { item: Row; onAction: (id: string) => vo
   const identity = useAvatarIdentity(id)
   const name = useShownAgentName({ name: identity?.display_name ?? item.label.trim(), createdAt: identity?.type === 'agent' ? identity.created_at ?? undefined : undefined })
   return <MenuItem checked={item.checked} disabled={item.enabled === false} title={item.title} onClick={() => onAction(item.id)}
-    icon={<Avatar name={name} avatarUrl={identity?.avatar} seed={id} size={20} isAgent={identity ? identity.type === 'agent' : undefined} still />}>
+    icon={<Avatar name={name} avatarUrl={identity?.avatar} seed={id} size={20} isAgent={identity ? identity.type === 'agent' : undefined} />}>
     {name}
   </MenuItem>
 }

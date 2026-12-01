@@ -310,11 +310,24 @@
   min-width: 0;
 }
 .gg-folder-card__machines {
+  position: relative;
+  flex: 1 1 0;
   display: flex;
   gap: 4px;
   min-width: 0;
   flex-wrap: nowrap;
   overflow: hidden;
+}
+.gg-folder-card__machines > [data-folded] {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+}
+.gg-folder-card__machines-more {
+  flex: none;
+  border: 0;
+  cursor: pointer;
 }
 .gg-folder-card__agents {
   display: flex;
@@ -429,3 +442,37 @@
   font-weight: 400;
   color: var(--muted-fg);
 }
+
+/* The group identity sits on the existing folder cover; the rest of group details keeps its layout. */
+.gg-folder-card--group .gg-folder-card__group-avatar {
+  position: absolute;
+  top: 66px;
+  left: 12px;
+  z-index: 2;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: 0 1px 4px var(--fc-edge);
+}
+.gg-folder-card__group-toggle {
+  position: absolute;
+  inset: 0 0 136px;
+  width: 100%;
+  height: auto;
+  background: transparent;
+  border: 0;
+}
+.gg-folder-card__group-toggle:hover,
+.gg-folder-card__group-toggle:active { background: transparent; }
+.gg-folder-card--group .gg-folder-card__group-name {
+  width: 100%;
+  min-width: 0;
+  /* The 52px avatar starts 12px from the edge; keep an 8px gap to its right. */
+  padding-inline-start: 56px;
+}
+.gg-folder-card--group:not(.is-open) .gg-folder-paper__path,
+.gg-folder-card--group:not(.is-open) .gg-folder-paper__where,
+.gg-folder-card--group:not(.is-open) .gg-folder-paper-slot:not([data-front-paper]) .gg-folder-paper__top { visibility: hidden; }
+
+/* The open fan receives the pointer; blank card space still bubbles to its toggle. */
+.gg-folder-card--group.is-open .gg-folder-card__group-toggle { pointer-events: none; }

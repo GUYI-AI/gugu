@@ -1,6 +1,6 @@
 // #1925 「助理」搬进一个装上的 App(App id gugu-assistant)之后,壳这一侧替它做的三件小事(主进程先验过权,见
 // electron/.../app-assistant-binding.ts):
-//   · 打开壳自己的那几屏(关闭 / 形象 / 模型 / 设备)—— 每一个都走它现成的入口,❌ 另画一份;开通、资料(搬家在里面)、
+//   · 打开壳自己的那几屏(关闭 / 模型 / 设备)—— 每一个都走它现成的入口,❌ 另画一份;开通、资料(搬家在里面)、
 //     连接应用是它自己的页,画在 App 的面板上(app-host-layer.tsx),❌ 设置里(owner 11-12:设置里不该有咕咕设置);
 //   · 把壳发布的快照(lib/assistantShellBridge.ts)按 App 能看的那几项交给主进程 —— ❌ 任何 id、路径、令牌;
 //   · App 自己画的开通后两步(连应用 → 一切就绪 → 走完)往下走一步,走的是内置视图同一个 advanceSetup。
@@ -17,7 +17,6 @@ import {
   type PushedAssistantStatus,
   type ShownAssistant,
 } from '@shared/extensions/assistant-binding'
-import { assistantTintHue } from './assistantTint'
 import { readAssistantShellBridge, type AssistantShellActions, type AssistantShellBridge, type AssistantShellSnapshot } from './assistantShellBridge'
 import { UI_EVENTS } from './uiEvents'
 
@@ -39,7 +38,7 @@ function actionsOf(bridge: AssistantShellBridge): AssistantShellActions {
 }
 
 /**
- * 每一屏现成的入口:关闭 = 归档它,和任何自己的 agent 同一份归档确认(lib/archiveOwnedAgent);形象 = 它的 agent 设置(只有形象);模型 = App 资料页的模型那一屏;
+ * 每一屏现成的入口:关闭 = 归档它,和任何自己的 agent 同一份归档确认(lib/archiveOwnedAgent);模型 = App 资料页的模型那一屏;
  * 设备 = 设置里那一格。
  */
 export function openAssistantScreen(screen: AssistantScreen, ownerId: string): void {
@@ -47,8 +46,6 @@ export function openAssistantScreen(screen: AssistantScreen, ownerId: string): v
   switch (screen) {
     case 'close':
       return void actionsOf(bridge).archive()
-    case 'look':
-      return actionsOf(bridge).openLook()
     case 'model':
       return actionsOf(bridge).openModel()
     case 'devices':
@@ -94,8 +91,6 @@ const CLOUD_ANSWERS = new Set(['awake', 'asleep', 'waking'])
 export function appAssistantStatusOf(snapshot: AssistantShellSnapshot, face: string | null): ShownAssistant {
   const found = snapshot.assistantState === 'found' && snapshot.assistant ? snapshot.assistant : null
   const home = snapshot.home
-  // 主题色 = 它那只鸟的身体色相(内置视图 `.ta-app` 的 --ta-tint-h 同一个);照片头像没有 = null。
-  const tint = found ? assistantTintHue(found.id, found.avatar) ?? null : null
   // 安家途中云上的家正在开 / 没开成:内置视图整页换成宿主的安家流程(进度、失败与重来都在那里说),App 也该照此画安家那一页。
   const cloudBeingMade = home?.kind === 'cloud' && snapshot.setup !== null
     && (snapshot.cloud?.state === 'provisioning' || snapshot.cloud?.state === 'error')
@@ -103,7 +98,6 @@ export function appAssistantStatusOf(snapshot: AssistantShellSnapshot, face: str
     assistant: snapshot.assistantState,
     name: found ? found.display_name.slice(0, NAME_MAX) : null,
     avatar: found && face && isAssistantFace(face) ? face : null,
-    tint: tint !== null && Number.isFinite(tint) && tint >= 0 && tint <= 360 ? tint : null,
     home: !home ? null
       : home.kind === 'cloud' ? { kind: 'cloud', online: CLOUD_ANSWERS.has(snapshot.cloud?.state ?? ''), label: null }
       : { kind: home.hostKind === 'server' ? 'server' : home.thisDevice ? 'this-computer' : 'other-computer', online: home.online, label: textOrNull(home.label) },

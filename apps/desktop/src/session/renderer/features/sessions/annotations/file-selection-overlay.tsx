@@ -21,10 +21,17 @@ export function runFileSelection(guest: HTMLElement, container: HTMLElement | nu
 }
 
 /** An App's file menu, its rows the window runs (API 68, either host): a quote into the composer, or the file's gugu URL. */
-export async function runAppFileMenu(ask: AppFileMenuAsk): Promise<void> {
-  if (ask.action === 'quote-selection' || ask.action === 'quote-file') {
-    const pick = ask.action === 'quote-selection' && ask.pick ? ask.pick : null;
-    await citeIntoConversation(ask.conversation!, selectionCite(ask.conversation!, ask.file, pick)).catch(failed);
+export async function runAppFileMenu(ask: AppFileMenuAsk, anchor?: { guest: HTMLElement; container: HTMLElement | null; x: number; y: number }): Promise<void> {
+  if (ask.action === 'comment-selection') {
+    if (!anchor || !ask.conversation || !ask.pick?.text) return;
+    const { guest, container, x, y } = anchor;
+    const box = guest.getBoundingClientRect();
+    openCommentLine(ask.conversation, new DOMRect(box.left + x, box.top + y, 0, 0), guest,
+      { kind: 'file', file: ask.file, places: ask.pick.places, text: ask.pick.text }, container);
+    return;
+  }
+  if (ask.action === 'quote-file') {
+    await citeIntoConversation(ask.conversation!, selectionCite(ask.conversation!, ask.file, null)).catch(failed);
     return;
   }
   const { runResourceAction } = await import('@/lib/resourceActions');

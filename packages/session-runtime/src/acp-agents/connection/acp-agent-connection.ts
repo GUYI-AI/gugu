@@ -14,6 +14,14 @@ import { ok, toSerializedError, type Serializable, type SerializedError } from '
 import { noopLogger, type Logger } from '@gugu/session-shared/logger';
 import type { Scope } from '@gugu/session-wire/util';
 
+/**
+ * The session capability (and setup-request `_meta` key) of an adapter whose `session/new`, `session/resume` and
+ * `session/fork` take the initial values of the session's config options — Gugu's Claude bridge (@gugu-acp
+ * claude-agent-acp 1.7.3+, patch 0019) until it follows upstream's Session options RFD, whose standard field is
+ * `configOptions`.
+ */
+export const INITIAL_CONFIG_OPTIONS_META = 'gugu/initialConfigOptions';
+
 type AcpAgentProcessHost = Pick<AcpProcessHost, 'spawn' | 'spawnTerminal'>;
 
 type ProcessClosed =
@@ -44,6 +52,8 @@ export interface AcpAgentConnection {
   supportsImagePrompt: boolean;
   /** agent 在 initialize._meta 里声明 ACP steering 扩展。 */
   supportsSteering: boolean;
+  /** The setup requests take initial config values (`sessionCapabilities._meta[INITIAL_CONFIG_OPTIONS_META]`). */
+  supportsInitialConfigOptions?: boolean;
   /** `initialize.agentInfo.version`: which build of its adapter this process runs, when it says. */
   agentVersion?: string;
   /**
@@ -196,6 +206,8 @@ export async function createAcpAgentConnection(
     const supportsImagePrompt = initialized.agentCapabilities?.promptCapabilities?.image === true;
     const initializeMeta = (initialized as InitializeResponse & { _meta?: unknown })._meta;
     const supportsSteering = isSteeringCapability(initializeMeta);
+    const sessionMeta = (initialized.agentCapabilities?.sessionCapabilities as { _meta?: Record<string, unknown> | null } | undefined)?._meta;
+    const supportsInitialConfigOptions = sessionMeta?.[INITIAL_CONFIG_OPTIONS_META] === true;
     const agentVersion = initialized.agentInfo?.version;
     logger.debug('createAcpAgentConnection: initialized', {
       supportsLoadSession,
@@ -203,6 +215,7 @@ export async function createAcpAgentConnection(
       supportsForkSession,
       supportsImagePrompt,
       supportsSteering,
+      supportsInitialConfigOptions,
     });
     const ended = processExit.then(async (exit) => {
       const closed = { kind: 'exit' as const, exitCode: exit.code, signal: exit.signal };
@@ -254,6 +267,7 @@ export async function createAcpAgentConnection(
       supportsForkSession,
       supportsImagePrompt,
       supportsSteering,
+      supportsInitialConfigOptions,
       ...(agentVersion ? { agentVersion } : {}),
       pid: typeof handle.pid === 'number' ? handle.pid : null,
       stopProcess: async () => {

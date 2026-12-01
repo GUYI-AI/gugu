@@ -4,7 +4,7 @@ import { useReplica, type Reading } from '../lib/replica'
 import { machineKeyOf } from '@gugu/core/shared/deviceMachines'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { serverMachineNotices } from '@gugu/core/cloud/serverMachineHealth'
-import type { SshSignInState } from '../lib/serverSshMachines'
+import type { SshSignInState } from '../../shared/server-ssh-machines'
 import { useSshSignInStates } from './useSshSignInStates'
 import {
   canOpenTunnels,
@@ -14,7 +14,7 @@ import {
   tunnelLinks,
   wantTunnels,
 } from '../lib/sshLinkChannel'
-import { tunnelFacts, wantsTunnel } from '../lib/tunnelMachines'
+import { tunnelFacts, wantsTunnel } from '../../shared/tunnel-machines'
 import { remoteLinkFacts, reportedSshUpdate } from '../lib/sshLinkOnline'
 import { useSshLinkProblems } from './useSshLinkProblems'
 import { useSshMachineIds } from './useSshMachines'

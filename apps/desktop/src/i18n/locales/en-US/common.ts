@@ -54,6 +54,8 @@ export default {
     }
   },
   "connection": {
+    "checkDeviceAfterMigration": "Open Gugu and check the network on “{{device}}”. If you just moved your account, sign in there with the same email to continue the original agents.",
+    "signInOnDevice": "Sign in to Gugu with the same email on “{{device}}” to continue the original agents.",
     "online": "Online",
     "connecting": "Connecting",
     "deviceOffline": "Device offline",

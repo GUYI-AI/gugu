@@ -280,10 +280,14 @@ const defaultCreateModelsDeps: CreateModelsDeps = {
  * Why Auto mode is off on the create menu (a message key). A gateway session's reviewer is the host's verdict: the native
  * login (signed out on a machine that only uses Gugu models) and the native reviewer say nothing about it, so only the
  * CLI version comes before the host's reason (#3940).
+ *
+ * An unknown CLI version is a reason only for a harness that declares a minimum version for Auto (`versionFloor`).
+ * The host reads the version only for those; for any other harness it is never known, and "cannot confirm" would hide
+ * the real answer (a Codex that does not offer `auto-review` reads as "eligibility could not be confirmed" forever).
  */
-export function autoReviewOffReason(input: { cliVersion: string | undefined; versionTooOld: boolean; hostVerdict: boolean;
-  hostReason: string | undefined; nativeReady: boolean; nativeReviewer: boolean }): string {
-  if (!input.cliVersion) return 'taskConfig.reviewEligibilityUnknown';
+export function autoReviewOffReason(input: { cliVersion: string | undefined; versionFloor: boolean; versionTooOld: boolean;
+  hostVerdict: boolean; hostReason: string | undefined; nativeReady: boolean; nativeReviewer: boolean }): string {
+  if (input.versionFloor && !input.cliVersion) return 'taskConfig.reviewEligibilityUnknown';
   if (input.versionTooOld) return 'taskConfig.reviewVersionUnsupported';
   if (input.hostVerdict) return input.hostReason ?? 'taskConfig.reviewUnavailable';
   if (!input.nativeReady) return 'taskConfig.reviewEligibilityUnknown';
@@ -364,7 +368,7 @@ export async function createModels(
       leg: sessionpageLegOfView(view.view),
       review: { allowed: reviewAllowed, byHaiku: reviewByHaiku,
         ...(hostReviewer ? { reviewer: { label: hostReviewer.label, kind: hostReviewer.kind } } : {}),
-        reason: autoReviewOffReason({ cliVersion, versionTooOld: !!versionTooOld, hostVerdict: hostReview !== null, hostReason: reviewReason,
+        reason: autoReviewOffReason({ cliVersion, versionFloor: !!floor, versionTooOld: !!versionTooOld, hostVerdict: hostReview !== null, hostReason: reviewReason,
           nativeReady: state.kind === 'ready', nativeReviewer: state.kind === 'ready' && state.reviewerAvailable === true }) },
     });
     return {

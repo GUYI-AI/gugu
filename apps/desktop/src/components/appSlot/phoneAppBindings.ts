@@ -9,7 +9,7 @@ import {
 import { DEFAULT_TEXT_MAX_BYTES, type AppFileEntry } from '../../session/shared/extensions/app-runtime-protocol'
 import type { PathText } from '../../session/shared/extensions/app-files-core'
 import { dispatchCallOf } from '../../session/shared/extensions/app-dispatch-core'
-import { ASSISTANT_SCREENS, assistantFigureSchema, renameCheck, withoutAssistant, type AppAssistantRead, type AppAssistantStatus, type AssistantRenameResult } from '../../session/shared/extensions/assistant-binding'
+import { ASSISTANT_SCREENS, renameCheck, withoutAssistant, type AppAssistantRead, type AppAssistantStatus, type AssistantRenameResult } from '../../session/shared/extensions/assistant-binding'
 import { assistantLayerEntry, type AssistantAppInstall } from '../../session/shared/extensions/assistant-entry'
 import { reasonOf, refusedOrUnavailable, unavailable } from '../../session/shared/extensions/bound-resources-core'
 import {
@@ -649,17 +649,6 @@ export function createPhoneBindings(ports: PhoneBindingPorts) {
     return unsupportedHere(name)
   }
   /**
-   * `assistant.figure(name, figure)` (44): on a phone the layer's own header already draws the assistant's face; nothing is
-   * laid over the App's page there — `unsupported`, once the App may ask.
-   */
-  async function assistantFigure(extensionId: string, input: unknown): Promise<AppBindingUnsupported> {
-    const { name } = argsOf(z.strictObject({ name: z.string(), figure: assistantFigureSchema.nullable() }), input,
-      'gugu.assistant.figure takes the binding\'s name and { x, y, size } (CSS pixels of the page), or null')
-    declared(installed(extensionId), name, 'assistant-status')
-    return unsupportedHere(name)
-  }
-
-  /**
    * A page the person works hears, while it is up: its surface each time the layer moves (`bindingSurface`), and the
    * assistant each time the layer's snapshot changes (`assistantChanged`) — each answered as a read would answer it now.
    */
@@ -737,7 +726,7 @@ export function createPhoneBindings(ports: PhoneBindingPorts) {
   return {
     get, list, read, draft, surface, setPanel, resources, resource, save, remove, watch, pageGone,
     schedules, controlSchedule, watchSchedules, work, openWork, closeWork,
-    assistantStatus, assistantOpen, assistantAdvanceSetup, assistantRename, assistantFigure, assistantConnect, voiceNote, manage, attach,
+    assistantStatus, assistantOpen, assistantAdvanceSetup, assistantRename, assistantConnect, voiceNote, manage, attach,
   }
 }
 export type PhoneBindings = ReturnType<typeof createPhoneBindings>
@@ -778,7 +767,6 @@ export function answerPhoneBinding(
     case 'assistantOpen': return bindings.assistantOpen(page.extensionId, args)
     case 'assistantAdvanceSetup': return bindings.assistantAdvanceSetup(page.extensionId, args)
     case 'assistantRename': return bindings.assistantRename(page.extensionId, args)
-    case 'assistantFigure': return bindings.assistantFigure(page.extensionId, args)
     case 'assistantConnect': return bindings.assistantConnect(page.extensionId, args)
     case 'bindingsUpload': case 'bindingsCreateFolder': case 'bindingsRename': case 'bindingsRemoveFolder':
     case 'bindingsTranscribeVoiceNote': case 'bindingsRemoveVoiceNote': case 'bindingsExportVoiceNote':

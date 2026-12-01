@@ -174,10 +174,13 @@ describe('#113 项目记在账号上:客户端写的那份,库收得下、读回
     })
   })
 
-  it('a binding to someone else\'s group is reported as refused and kept without the group; one\'s own group is accepted', async () => {
+  it('refuses a binding to a group the caller is outside and accepts a binding to their own group', async () => {
     await rollback(async ({ owner, other, device }) => {
       const foreign = randomUUID(), mine = randomUUID()
       await db.query(`INSERT INTO chat.chats (id,kind,name,creator_user_id) VALUES ($1,'group','113 foreign',$2),($3,'group','113 mine',$4)`, [foreign, other, mine, owner])
+      // The create-group RPC records the creator's membership. Direct inserts above bypass it.
+      await db.query(`INSERT INTO chat.chat_members (chat_id,user_id,role)
+        VALUES ($1,$2,'owner'),($3,$4,'owner')`, [foreign, other, mine, owner])
       const [first, second] = projects(randomUUID())
       const written = [{ ...first!, chatId: foreign }, { ...second!, chatId: mine }]
       await expect(publishDeviceProjects(clientAs(owner), device, written)).resolves.toEqual({ changed: true, rejected: [first!.localProjectId] })

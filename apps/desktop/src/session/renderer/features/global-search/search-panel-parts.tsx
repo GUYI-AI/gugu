@@ -1,0 +1,96 @@
+import type { Hotkey } from '@tanstack/react-hotkeys'
+import { observer } from 'mobx-react-lite'
+import type { ReactNode } from 'react'
+import { Avatar } from '@/components/Avatar'
+import { ListRowContent } from '@/components/ui/ListRow'
+import { SessionAvatar } from '@/components/session-watch/StatusGlyph'
+import { useAvatarIdentity } from '@/lib/avatarIdentity'
+import { useChatSummariesSelect } from '@/lib/chatSummariesBridge'
+import { MessageSquare, Search } from '@/lib/icons'
+import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList'
+import { matchRanges } from '@shared/core/search'
+import { sidebarStore } from '@renderer/lib/stores/app-state'
+import { Shortcut } from '@renderer/lib/ui/shortcut'
+import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
+
+/**
+ * @@@search-panel — the one panel both finders are: global search (Mod+Shift+F, ⌘F in a chat) and Go to (Mod+K / Mod+O).
+ * The same frame, field row, rows and footer; what a row opens is one opener per kind (palette-chats openConversation /
+ * openIdentity, a task's session link, a project's page). A row wears the face its sidebar row wears: the same component at
+ * the same size (ONE_LIST_AVATAR_PX), ❌ a smaller copy of its own (a group's initials drop out below that size).
+ */
+export const PANEL_CLASS = 'flex max-h-[min(600px,80vh)] flex-col overflow-hidden max-sm:h-full max-sm:max-h-none'
+export const FIELD_INPUT_CLASS = 'h-full min-w-24 flex-1 bg-transparent text-[length:var(--font-title)] outline-none placeholder:text-foreground/35'
+
+/** The field row: the search glyph, then what is typed in (chips and the input); the phone page's Cancel at its end. */
+export function SearchFieldRow({ children, cancel }: { children: ReactNode; cancel?: ReactNode }) {
+  return (
+    // The phone page: the field is a filled capsule, roomier than the desktop modal's bare row.
+    <div className="flex h-12 shrink-0 items-center gap-2 px-4 max-sm:h-16 max-sm:gap-3">
+      <div className="flex h-full min-w-0 flex-1 items-center gap-2 max-sm:h-11 max-sm:rounded-full max-sm:bg-foreground/[0.06] max-sm:px-4">
+        <Search className="h-4 w-4 shrink-0 text-foreground/40 max-sm:h-5 max-sm:w-5" />
+        {children}
+      </div>
+      {cancel}
+    </div>
+  )
+}
+
+/** The footer: keys and what they do; `end`, when given, sits at the far end. */
+export function PanelHints({ hints, end }: { hints: readonly { keys: readonly Hotkey[]; label: string }[]; end?: { keys: readonly Hotkey[]; label: string } }) {
+  const hint = ({ keys, label }: { keys: readonly Hotkey[]; label: string }, className?: string) => (
+    <span key={label} className={className ?? 'flex items-center gap-1'}>{keys.map((key) => <Shortcut key={key} hotkey={key} variant="keycaps" />)}{label}</span>
+  )
+  return (
+    <div className="flex shrink-0 items-center gap-4 border-t border-foreground/[0.08] px-4 py-2 text-xs text-foreground/40 max-sm:hidden">
+      {hints.map((item) => hint(item))}
+      {end && hint(end, 'ml-auto flex items-center gap-1')}
+    </div>
+  )
+}
+
+/** A row's text with the typed words marked, in both panels' rows (names, tasks, hits). */
+export function Highlighted({ text, query }: { text: string; query: string }): ReactNode {
+  const parts: ReactNode[] = []
+  let at = 0
+  for (const { start, end } of matchRanges(text, query)) {
+    if (start > at) parts.push(text.slice(at, start))
+    parts.push(<mark key={start} className="rounded-[2px] bg-[var(--accent-tint-row)] px-px text-inherit">{text.slice(start, end)}</mark>)
+    at = end
+  }
+  parts.push(text.slice(at))
+  return parts
+}
+
+/** One result: its face, its name (and a second line when it has one); a Ctrl/Cmd click opens it beside. */
+export function ResultRow({ id, testId, face, title, subtitle, trailing, selected, onSelect, onOpen }: {
+  id: string; testId: string; face: ReactNode; title: ReactNode; subtitle?: ReactNode; trailing?: ReactNode
+  selected: boolean; onSelect: () => void; onOpen: (beside: boolean) => void
+}) {
+  return (
+    <button type="button" data-testid={testId} data-id={id} role="option" aria-selected={selected} data-selected={selected || undefined}
+      onMouseMove={onSelect} onClick={(event) => onOpen(event.metaKey || event.ctrlKey)} className="gg-list-row gg-row max-sm:min-h-11">
+      <ListRowContent leading={face} title={title} subtitle={subtitle} trailing={trailing} />
+    </button>
+  )
+}
+
+/** A conversation's face as its sidebar row draws it: a group's (initials or picture), a topic's mark, a 1:1's peer. */
+export const ChatFace = observer(function ChatFace({ chatId, name, topic, peerId }: { chatId: string; name: string; topic?: boolean; peerId?: string | null }) {
+  const picture = useChatSummariesSelect((summaries) => summaries.get(chatId)?.avatar ?? null)
+  if (topic) return <span className="grid shrink-0 place-items-center" style={{ width: ONE_LIST_AVATAR_PX, height: ONE_LIST_AVATAR_PX }}><MessageSquare size={13} className="text-foreground/45" /></span>
+  if (peerId) return <PersonFace userId={peerId} name={name} />
+  return <Avatar variant="group" name={name} seed={chatId} avatarUrl={picture} size={ONE_LIST_AVATAR_PX} />
+})
+
+/** A person's or an agent's face, as their row and their messages draw it. */
+export const PersonFace = observer(function PersonFace({ userId, name }: { userId: string; name: string }) {
+  const identity = useAvatarIdentity(userId)
+  return <Avatar name={identity?.display_name ?? name} avatarUrl={identity?.avatar} seed={userId} size={ONE_LIST_AVATAR_PX} isAgent={identity?.type === 'agent'} />
+})
+
+/** A task's face, as its row in the one list draws it: its agent's, with its status. */
+export const TaskFace = observer(function TaskFace({ sessionId }: { sessionId: string }) {
+  const entry = sidebarStore.placement.nodeById.get(sessionId)?.item
+  return <SessionAvatar agentId={sessionAgentBindings.bindingFor(sessionId)?.agentUserId} sessionId={sessionId} presentation={entry?.presentation ?? null} size={ONE_LIST_AVATAR_PX} />
+})

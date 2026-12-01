@@ -25,7 +25,6 @@ export default {
 },
   "agentAvatar": {
     "change": "Click to change the avatar, or drop an image",
-    "openLook": "Click to open the look studio",
     "updated": "Avatar updated",
     "failed": "Avatar not changed"
   },

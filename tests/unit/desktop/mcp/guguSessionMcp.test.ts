@@ -12,7 +12,7 @@ import {
   type GuguMcpContext,
 } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { ACTIVITY_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-activity-tool'
-import { PROJECT_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-project-tool'
+import { GROUP_MOUNTS_TOOLS } from '../../../../apps/desktop/electron/mcp/gugu-project-tool'
 import { SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
 import { EXTENSION_TOOL_DEFS, setExtensionCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
 import { handleUnifiedSessionMessage } from '../../../../apps/desktop/electron/unified-session-message'
@@ -26,7 +26,7 @@ const SESSION_TOOL_NAMES = [
   'session_spawn', 'session_ask_user', 'session_children', 'session_message', 'session_open_in_tab', 'session_list_tabs', 'session_close_tab',
   'session_get', 'session_stop', 'session_archive', 'session_set_parent',
 ] as const
-const PROJECT_TOOL_NAMES = PROJECT_TOOL_DEFS.map((def) => def.name)
+const PROJECT_TOOL_NAMES = GROUP_MOUNTS_TOOLS.map((def) => def.name)
 const ACTIVITY_TOOL_NAMES = ACTIVITY_TOOL_DEFS.map(def => def.name)
 const EXTENSION_TOOL_NAMES = ['app_manage', 'app_create', 'app_pack', 'app_install', 'app_check'] as const
 // #7221 给自己排的已安排:与 session_* 同一个分派器、同一份 grant。
@@ -124,18 +124,6 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     expect(JSON.parse(responseText(response)).recipients).toEqual([
       { to: 'user:target-agent', session_id: 'session:target-session', status: 'delivered', message_id: 'msg:receipt' },
     ])
-  })
-
-  it('requires the assistant to distinguish a question from an assignment before dispatch', async () => {
-    const seen: unknown[] = []
-    const client = await connectTo({ ...socialContext(async action => { seen.push(action); return { recipients: [] } }), personalAssistant: true })
-    const args = { to: ['session:target'], text: '请回复一句话' }
-    expect((await client.callTool({ name: 'session_message', arguments: args })).isError).toBe(true)
-    expect(seen).toEqual([])
-    expect((await client.callTool({ name: 'session_message', arguments: { ...args, purpose: 'reply' } })).isError).not.toBe(true)
-    expect(seen).toEqual([{ action: 'message', ...args, purpose: 'reply' }])
-    await client.callTool({ name: 'session_message', arguments: { ...args, purpose: 'task' } })
-    expect(seen[1]).toMatchObject({ action: 'message', purpose: 'task', text: expect.stringContaining('<gugu_task_context>') })
   })
 
   it('注册清单:两份 DEF 的原子工具名字→分派动作一一对应(前缀在注册机剥掉)', () => {

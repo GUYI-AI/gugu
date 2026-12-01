@@ -1,5 +1,6 @@
 import { sessionContextChoiceSchema } from '@shared/core/sessions/session-config'
 import { createTeamPaymentCheckout } from './team-payment-checkout'
+import { IdentityMigrationPause } from './account-identity-migration-pause'
 import { openTeamPaymentWindow } from './team-payment-window'
 import { releaseCustomModelForwarders } from './session/main/core/agents/custom-model-forwarder'
 import { releaseConversionRouters } from './session/main/core/agents/conversion-routers'
@@ -128,7 +129,7 @@ import {
   type ExtensionInstallConsentResult,
 } from '@shared/extensions/host-actions'
 import { givesAgentTools } from '@shared/extensions/app-places'
-import { readDocumentText } from '@shared/extensions/chat-folder-text'
+import { readDocumentNow } from '@shared/extensions/chat-folder-text'
 import { buildProbePlatformCredentials, buildNativeHistoryProbeCredentials } from './harness-catalog-probe-env'
 import { runWindowMenuCommand } from './window-menu-commands'
 import { isWindowMenuCommand } from '../shared/window-menu-commands'
@@ -190,7 +191,7 @@ import {
 import { startTunnelEndpoint, type TunnelEndpoint } from './server/tunnel-endpoint'
 import { findFrpc, frpcCandidates } from './server/frpc-runner'
 import { createTunnelMachines, type TunnelMachines } from './server/tunnel-machines'
-import { TUNNEL_MACHINES_CHANNELS, type TunnelWant } from '../src/lib/tunnelMachines'
+import { TUNNEL_MACHINES_CHANNELS, type TunnelWant } from '../shared/tunnel-machines'
 import { machineDisplayName } from '@gugu/core/device/machineDisplayName'
 import {
   createDeviceRuntimeHostLoop,
@@ -441,8 +442,6 @@ import { platformCredentials } from './session/main/core/integrations/platform-c
 import { connectedCliSkills } from './session/main/core/integrations/cli/cli-integrations'
 import { integrationCredentialStore } from './session/main/core/integrations/integration-credential-store-instance'
 import { applySessionMaterialization } from './session-materialization'
-import { assistantHomeTaskContext } from './sessionpage/assistant-context'
-import { startupDiscovery } from './sessionpage/startup-discovery'
 import { createConnectionRuntime } from './sessionpage/connection-runtime'
 import { isPersonalAssistantAgent, isRetiredAssistant, personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
 import { assistantWorkForAgent } from './sessionpage/assistant-work'
@@ -1115,7 +1114,7 @@ function createDeviceSessionpageBridge() {
           }),
           resolveDeviceId: async () => deviceId,
           resolveProjectName: (projectId: string) => emdash.emdashProjectName(projectId),
-          takeBirthGroup: (sessionId: string) => emdash.emdashTakeBirthGroup(sessionId),
+          birthGroupOf: (sessionId: string) => emdash.emdashBirthGroup(sessionId),
           provisionOneTrip: (input) => provisionSessionpageAgentOneTrip({ ...input, fetchImpl: egress.fetch }),
           env: process.env,
         })
@@ -1750,7 +1749,10 @@ function createWindow(loadContents = true): void {
     const id = contents.id
     // A new document, a crashed renderer or a destroyed page has not claimed ⌘W (yet): the menu closes the window.
     contents.on('did-start-navigation', (details: { isMainFrame?: boolean; isSameDocument?: boolean }) => {
-      if (details?.isMainFrame !== false && details?.isSameDocument !== true) menuCloseRouting.release(id)
+      if (details?.isMainFrame !== false && details?.isSameDocument !== true) {
+        mainRendererDocument += 1
+        menuCloseRouting.release(id)
+      }
     })
     contents.on('render-process-gone', () => menuCloseRouting.release(id))
     contents.once('destroyed', () => menuCloseRouting.release(id))
@@ -2370,8 +2372,7 @@ const desktopFiles = createDesktopFileAccess({ auth: () => desktopAuthProvider()
   rpc: signedInFileRpc(() => desktopAuthProvider().getAuth(), makeChatClient),
   fetch: egress.fetch, links: () => sshLinks,
   root: async projectId => { const bridge = loadEmdashBridge(); if (!bridge) throw new Error('Project registry is unavailable'); return bridge.emdashProjectRoot(projectId) },
-  project: async chatId => { const bridge = loadEmdashBridge(); if (!bridge) throw new Error('Project registry is unavailable'); return bridge.emdashProjectOfGroup(chatId) },
-  deviceStore: join(resolveGuguHome(process.env), 'project-files'), identityDb: makeIdentityClient, home: resolveGuguHome(process.env),
+  deviceStore: join(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
 })
 // A file on another of this account's machines streams over its device link (`@@@machine-file-stream`).
 setMachineFileStreams(remoteFileStreams(() => sshLinks ?? null, async () => (await requireAuth()).userId, linkReaches))
@@ -2404,7 +2405,7 @@ const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments
   owner: async () => (await desktopAuthProvider().getAuth())?.userId ?? null,
   alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),
   local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message, task) => desktopFiles.publish(chat, file, null, actor, undefined, { message, ...(task ? { task: true, itemId: task.itemId } : {}) }),
-  taskCopy: (name, bytes, mimeType) => writeTaskCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: desktopFiles.publish.local,
+  taskCopy: (name, bytes, mimeType) => writeTaskCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: async () => false,
   openPath: path => shell.openPath(path), published: directory => trackRemoteFileDirectory(remoteFileOpenDirectories, directory),
   stored: sha256 => desktopFiles.here(sha256),
   versions: { known: desktopFiles.knownVersion, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
@@ -2432,7 +2433,7 @@ function sessionSocialBridge(host: DesktopGuguMcpHost, sessionId: string, runAct
     // A live text file has no stored bytes: its text is the file service's, read as the Files App reads it.
     readDocument: async (itemId, accessToken, actorId) => {
       const { fileServiceUrl } = await import('./session/main/core/extensions/file-sync')
-      return readDocumentText({ filesUrl: fileServiceUrl, fetch: (...args) => egress.fetch(...args) }, accessToken, itemId, actorId)
+      return readDocumentNow({ filesUrl: fileServiceUrl, fetch: (...args) => egress.fetch(...args) }, accessToken, itemId, actorId)
     },
     publishFile: (chat, file, actor, message, next, parentId) => desktopFiles.publish(chat, file, parentId ?? null, actor, undefined, { message, next }),
     attachments: attachmentUploads,
@@ -2828,9 +2829,32 @@ ipcMain.handle(CUSTOM_MODEL_KEY_CHANNEL, async (event, connectionId: unknown) =>
   if (!isNativeAccountSender(event, mainWindow) || typeof connectionId !== 'string') throw new Error('A model key is shown only in this computer’s own window')
   return (await import('./session/main/core/agents/custom-models')).readCustomModelKey(connectionId)
 })
-ipcMain.handle('human-auth-session:write', (event, session: unknown) => {
+let mainRendererDocument = 0
+const identityMigrationPause = new IdentityMigrationPause({
+  owner: humanAuthUserId,
+  pause: async owner => { if (sessionLifeBooted) await bootedSessionLife().pauseForIdentityMigration(owner) },
+  settle: async () => {
+    const settled = await settleResidualPlatformModelAccess(desktopAuthProvider(), liveTmuxSessionIds)
+    if (settled.failed.length || settled.adopted.length) throw new Error('Account identity migration still has unsettled model sessions')
+  },
+  resume: async owner => { if (sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(owner) },
+})
+ipcMain.handle('account-identity-migration:prepare', async (event, ownerId: unknown) => {
+  if (!isNativeAccountSender(event, mainWindow) || typeof ownerId !== 'string') {
+    throw new Error('Account identity migration owner changed')
+  }
+  await identityMigrationPause.prepare(ownerId, mainRendererDocument)
+})
+ipcMain.handle('account-identity-migration:finish', async (event, ownerId: unknown) => {
+  if (!isNativeAccountSender(event, mainWindow) || typeof ownerId !== 'string') return
+  await identityMigrationPause.finish(ownerId)
+})
+ipcMain.handle('human-auth-session:write', async (event, session: unknown) => {
   if (!isNativeAccountSender(event, mainWindow)) throw new ClosureFailure('wrong_local_owner')
-  return humanAuthSessionIpc.write(session as Parameters<typeof writeHumanAuthSession>[0])
+  const document = mainRendererDocument
+  const written = await humanAuthSessionIpc.write(session as Parameters<typeof writeHumanAuthSession>[0])
+  await identityMigrationPause.reconnected(humanAuthUserId(), document)
+  return written
 })
 ipcMain.handle('human-auth-session:clear', async (event, reason: unknown) => {
   if (!isNativeAccountSender(event, mainWindow)) throw new ClosureFailure('wrong_local_owner')
@@ -5097,6 +5121,15 @@ app.whenReady().then(async () => {
           device && !(await crossMachine().isThisDevice(device))
             ? crossMachine().runOnDevice(device, caller, step as { action: string }, signal)
             : emdash.runSessionAction(context, step as SessionAction, signal)
+        if (typeof record.project_id === 'string' && typeof record.target_device === 'string' && typeof record.path === 'string') {
+          return projectResult(await onDevice(record.target_device, {
+            action: 'project_bind_folder',
+            chat_id: record.project_id,
+            name: record.path.split(/[\\/]/).filter(Boolean).at(-1) ?? record.project_id,
+            path: record.path,
+            merge_existing: record.merge_existing,
+          }))
+        }
         return projectResult(await linkProjectDevice(record as unknown as Parameters<typeof linkProjectDevice>[0], onDevice))
       }
       // A session named by a prefix is its full id before anything routes on it (a full id returns at once, unlisted).
@@ -5211,6 +5244,10 @@ app.whenReady().then(async () => {
           })
         }
       },
+      // Its unit's delivery already succeeded at acceptance; only the chats are told.
+      reportTurnFailure: (row, cause) => settleSessionLifeSources([row], async (agent, sources, deps) => {
+        await discloseInboxRowsFailed(agent, sources, deps, { kind: 'turnFailed', cause })
+      }),
     })
     // @@@sessionpage TASKPAGE-FUSION — re-map every persisted session-page agent binding at boot so it stays
     // addressable BEFORE its session-page session reopens: a deliver to a mapped-but-not-live agent becomes
@@ -5304,7 +5341,7 @@ app.whenReady().then(async () => {
       // #4320② 锁内解析:localDeviceId 不起 tick,不会派发要同一把锁的设备命令。
       resolveDeviceId: localDeviceId,
       resolveProjectName: (projectId: string) => emdash.emdashProjectName(projectId),
-      takeBirthGroup: (sessionId: string) => emdash.emdashTakeBirthGroup(sessionId),
+      birthGroupOf: (sessionId: string) => emdash.emdashBirthGroup(sessionId),
       sessionFacts: (target, options) => emdash.emdashSessionProvisionInput(target, options),
       listSessionFacts: () => emdash.emdashSessionpageSessionFacts(),
     })
@@ -5975,13 +6012,11 @@ app.whenReady().then(async () => {
           },
         })
         injectMark('session-bundle-built')
-        const loaded = loadSessionAcpCapabilities(info.providerId, bundle, {
+        const capabilities = loadSessionAcpCapabilities(info.providerId, bundle, {
           cwd: info.cwd,
           lifecycle: info.lifecycle,
           providerSessionId: openedProviderSession(info),
         })
-        const capabilities = info.providerId === 'claude'
-          ? await assistantHomeTaskContext(loaded, info.cwd, resolveGuguHome(process.env)) : loaded
         injectMark('capabilities-loaded')
         await applySessionMaterialization({
           cwd: info.cwd,
@@ -6358,9 +6393,7 @@ app.whenReady().then(async () => {
         },
       }
     }
-    const emdashBoot = emdash.bootEmdashModule(ipcMain, {
-      scheduleDiscovery: (work) => startupDiscovery.schedule(work),
-    })
+    const emdashBoot = emdash.bootEmdashModule(ipcMain)
     sessionHostBoot = emdashBoot
     void emdashBoot.then(() => { desktopClosureBootReady = true; desktopClosureReady.resolve(); deviceRuntimeHost?.notifyAuthChanged(); resumeAccountClosureV2() }, error => desktopClosureReady.reject(error))
     platformCredentialsBoot = emdashBoot.catch(() => undefined)

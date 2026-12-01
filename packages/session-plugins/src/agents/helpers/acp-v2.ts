@@ -212,6 +212,8 @@ function initializeResponse(response: v2.InitializeResponse): InitializeResponse
       },
       sessionCapabilities: {
         ...(session?.fork ? { fork: {} } : {}),
+        // Adapter extensions of session setup (e.g. initial config values) are declared here.
+        ...(session?._meta ? { _meta: session._meta } : {}),
         // `session/list` and `session/close` are v2's baseline.
         close: {},
         list: {},

@@ -64,7 +64,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
     pinned: store.data.isPinned === true,
     setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
   });
-  const sidebarPin = pin.row === 'chat' ? null : sidebarPinMenuAction({ parentSessionId: store.data.parentSessionId, isPinnedToSidebar: store.data.isPinnedToSidebar });
+  const sidebarPin = sidebarPinMenuAction({ isPinnedToSidebar: store.data.isPinnedToSidebar });
   const children = [...sessionRegistry.allSessions()].filter(([, child]) => child.data.parentSessionId === sessionId);
   const openChild = ([id, child]: (typeof children)[number]) => {
     const target = { projectId: child.data.projectId, sessionId: id };
@@ -82,8 +82,8 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
     <DetailsPage testId="session-details">
       <DetailsHero
         avatar={agentId
-          ? <OwnedAgentAvatar agentId={agentId} name={name} avatar={identity?.avatar} ownerUserId={identity?.owner_user_id} removed={!!identity?.removed_at} size={64} still />
-          : <Avatar name={name} seed={sessionId} isAgent size={64} still />}
+          ? <OwnedAgentAvatar agentId={agentId} name={name} avatar={identity?.avatar} ownerUserId={identity?.owner_user_id} removed={!!identity?.removed_at} size={64} />
+          : <Avatar name={name} seed={sessionId} isAgent size={64} />}
         name={editing
           ? <InlineNameInput name={store.data.title ?? ''} onCommit={(next) => sessionRegistry.get(sessionId)!.renameSession(sessionId, next)} onClose={() => setEditing(false)} testId="session-details-name-input" />
           : <DetailsName name={name} onEdit={() => setEditing(true)} testId="session-details-name" />}

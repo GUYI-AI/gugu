@@ -6,9 +6,8 @@ import { Sheet } from './ui/Sheet'
 /**
  * A face its editor may change (a group's for its managers, an agent's for its owner): the face itself is the button —
  * a click opens 「修改头像」, an image dropped on it goes in at once. Without the right it is only the face.
- * `onOpen`: the face is changed elsewhere (the assistant's 形象 studio) — a click goes there, nothing is dropped.
  */
-export function AvatarEditControl({ face, editorFace, canEdit, busy, hasPicture, label, onFile, onReset, onOpen, square, testId, editorPrefix }: {
+export function AvatarEditControl({ face, editorFace, canEdit, busy, hasPicture, label, onFile, onReset, square, testId, editorPrefix }: {
   face: ReactNode
   /** The face drawn large in the editor. */
   editorFace: ReactNode
@@ -20,7 +19,6 @@ export function AvatarEditControl({ face, editorFace, canEdit, busy, hasPicture,
   label: string
   onFile: (file: File) => Promise<void>
   onReset: () => Promise<void>
-  onOpen?: () => void
   square?: boolean
   testId: string
   /** The editor's test ids: `<prefix>-editor`, `<prefix>-upload`, `<prefix>-reset`. */
@@ -32,10 +30,10 @@ export function AvatarEditControl({ face, editorFace, canEdit, busy, hasPicture,
   if (!canEdit) return <span data-testid={testId}>{face}</span>
   return <>
     <Button variant="ghost" data-testid={testId} aria-label={label} title={label}
-      disabled={busy} onClick={() => (onOpen ? onOpen() : setEditing(true))}
-      onDragOver={(event) => { if (onOpen) return; event.preventDefault(); setDragging(true) }}
+      disabled={busy} onClick={() => setEditing(true)}
+      onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
       onDragLeave={() => setDragging(false)}
-      onDrop={(event) => { if (onOpen) return; event.preventDefault(); setDragging(false); const file = event.dataTransfer.files[0]; if (file) void onFile(file) }}
+      onDrop={(event) => { event.preventDefault(); setDragging(false); const file = event.dataTransfer.files[0]; if (file) void onFile(file) }}
       className={`relative grid h-fit min-h-0 w-fit shrink-0 cursor-pointer max-[719px]:min-h-0 place-items-center overflow-hidden border-0 bg-transparent p-0 disabled:cursor-default ${square ? 'rounded-[var(--radius-2xl)]' : 'rounded-full'} ${dragging ? 'outline-1 outline-dashed outline-[var(--primary)]' : ''}`}>
       {face}
       {busy && <span className="absolute inset-0 grid place-items-center bg-[var(--bg-overlay-modal)] text-[length:var(--font-caption)] text-[var(--color-white)]">{t('group.settings.uploading')}</span>}
