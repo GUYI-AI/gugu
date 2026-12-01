@@ -17,7 +17,7 @@ export function useIntegrationAccounts(
   { check = true }: { check?: boolean } = {}
 ) {
   const host = keepLibraryHost(useLibraryHost());
-  const reachable = host.assistantPanelExpected ? !!host.assistantPanel : host.remote?.online !== false;
+  const reachable = host.remote?.online !== false;
   const accounts = useReplica(integrationAccounts, configured ? [host.key, integrationId] : null, { read: reachable });
   const listed = accounts.state === 'value' && accounts.value.supported ? accounts.value.accounts : null;
   const checks = useReplica(integrationAccountChecks, check && listed?.length ? [host.key, integrationId] : null, { read: reachable });

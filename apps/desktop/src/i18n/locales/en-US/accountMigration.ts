@@ -1,7 +1,7 @@
 import type zh from '../zh-CN/accountMigration'
 const en: Record<keyof typeof zh, string> = {
-  enter: 'Move into an organization', leave: 'Return to personal', summary: 'Keep the same account, credits, membership, friends, chats, assistants and files.',
-  retained: 'Your personal account is retained. Friends, private chats, assistants, groups, devices and files keep the same owner.',
+  enter: 'Move into an organization', leave: 'Return to personal', summary: 'Keep the same account, credits, membership, friends, chats, agents and files.',
+  retained: 'Your personal account is retained. Friends, private chats, agents, groups, devices and files keep the same owner.',
   membership: 'Membership follows your account. It does not become team balance, and its expiry keeps running.',
   credits: 'Credits move into the team pool. Returning refunds your contribution minus your usage, capped by available team balance, at the original exchange rate.',
   sessions: 'Agents working now will stop first; you can continue with them after moving. All devices sign in again; this computer switches automatically, and other devices use your original email.',
@@ -10,7 +10,7 @@ const en: Record<keyof typeof zh, string> = {
   preview: 'Review migration', loading: 'Reading', committing: 'Moving', confirmEnter: 'Confirm move', confirmLeave: 'Confirm return', back: 'Edit', cancel: 'Cancel',
   returnSummary: 'Return {{credits}} credits to your personal account. Membership continues until {{date}}.',
   returnWithoutMembership: 'Return {{credits}} credits to your personal account. No active membership.',
-  retainedShort: 'Your friends, private chats, assistants and files stay with you.',
+  retainedShort: 'Your friends, private chats, agents and files stay with you.',
   sessionsShort: 'Agents stop first. This computer switches automatically; use the same email to sign in on other computers.',
   enterAmount: '{{credits}} personal credits become ¥{{amount}} in team balance.', leaveAmount: 'Return ¥{{amount}} from the team, restoring {{credits}} personal credits.',
   expiry: 'Membership expires {{date}}, unchanged.', noMembership: 'No active personal membership.',

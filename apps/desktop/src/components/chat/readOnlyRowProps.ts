@@ -12,7 +12,7 @@ const NO_SELECTION = new Set<string>()
  * Row props for a message list that is only looked at (MessageList readOnly, a preview): what its rows draw, and nothing
  * they do. No read state either: a preview's read rings could only be stale.
  */
-export function readOnlyRowProps(view: Pick<MessageListRowProps, 'rows' | 'messages' | 'isGroupChat' | 'threeParty' | 'memberProfiles' | 'topicAnchors'>): MessageListRowProps {
+export function readOnlyRowProps(view: Pick<MessageListRowProps, 'rows' | 'messages' | 'isGroupChat' | 'memberProfiles' | 'topicAnchors'>): MessageListRowProps {
   return {
     ...view, mobile: false, flashMessageId: null, memberReadSeqs: NO_READS, deliveryWaits: NO_WAITS, recipientFacts: NO_FACTS,
     onReaction: none, readReceiptHandle: undefined, onQuote: none, onForward: none, onDelete: none, onVisible: none, memberProfileOpener: undefined,

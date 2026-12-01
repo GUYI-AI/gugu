@@ -30,8 +30,8 @@ import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 
 const host = vi.hoisted(() => ({ set: vi.fn(), normal: false, supported: true, fast: 'off', effort: 'medium' }))
-vi.mock('@/components/assistant/assistantTimelineClient', async original => ({
-  ...await original<typeof import('@/components/assistant/assistantTimelineClient')>(),
+vi.mock('@/components/session-watch/sessionTimelineClient', async original => ({
+  ...await original<typeof import('@/components/session-watch/sessionTimelineClient')>(),
   conversationOptionClient: () => {
     const read = () => ({
       mode: null,

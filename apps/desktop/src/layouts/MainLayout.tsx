@@ -13,7 +13,7 @@ import { CustomModelRouteRepairHost } from '@/components/settings/CustomModelRou
 import { reopenGlobalSearch } from '@/session/renderer/features/global-search/search-session'
 import { useCallback, useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ComponentProps } from 'react'
 import '@/styles/desktop-shell.css'
-import '@/session/renderer/features/assistant/assistant-today.css'
+import '@/session/renderer/features/apps/app-conversation.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import { PhoneViewportShell } from '@/mobile/PhoneViewportShell'
@@ -39,7 +39,6 @@ import { PhoneMeButton } from '@/mobile/PhoneMeButton'
 import { PhonePartnersPage } from '@/mobile/partners/PhonePartnersPage'
 import { useAppActive, useReportChatOnScreen } from '@/lib/onScreenChat'
 import { useLinkNavigation } from '../hooks/useLinkNavigation'
-import { readAssistantShellBridge } from '../lib/assistantShellBridge'
 import { ChatListPanel } from '../components/ChatListPanel'
 import { ChatAreaPanel } from '../components/ChatAreaPanel'
 import type { MemberProfileChatTarget } from '../components/MemberProfileCard'
@@ -71,13 +70,12 @@ import { DevicesProvider } from '../store/devices'
 import { ServerLoginApproveHost } from '../mobile/server-login/ServerLoginApproveHost'
 import { PasswordDeviceHost } from '../components/password/PasswordDeviceHost'
 import { PhoneMessageSearch } from '../mobile/chat/PhoneMessageSearch'
-import { AssistantShellHost } from '../components/assistant/AssistantShellHost'
+import { ShellIdentityHost } from '../components/ShellIdentityHost'
 import { OwnedAgentResourcesHost } from '../components/appSlot/OwnedAgentResourcesHost'
 import { ChatSlotHost } from '../components/ChatSlotHost'
 import { AppConversationSurfaceHost } from '../components/appSlot/AppConversationSurfaceHost'
 import { appConversationSurfaceShows } from '../lib/appConversationSurfaceBridge'
 import { ChatListSlotHost } from '../components/ChatListSlotHost'
-import { AssistantTaskChatOpener } from '../components/assistant/AssistantTaskChatOpener'
 import { FeedbackHost } from '../components/FeedbackHost'
 import { useBackgroundUsageSync } from '../components/usage/useBackgroundUsageSync'
 import { useContactsReader, usePendingRequestCount } from '../store/contactsContext'
@@ -296,15 +294,6 @@ function InnerLayout({
     },
     openProject: (projectId) => { setOpenedPhoneApp(null); setActiveTab('tasks'); appState.navigation.navigate('project', { projectId }) },
     openChat: (chatId, beside) => openChatTarget(chatId, undefined, beside),
-    openAssistant: (tasks) => {
-      // A phone has no assistant surface of its own: its chat is any chat.
-      if (mobile) return undefined
-      setOpenedPhoneApp(null); setActiveTab('tasks')
-      // The assistant's chat as any chat; a task it started opens as any session (AssistantTaskChatOpener).
-      if (tasks) return undefined
-      const chatId = readAssistantShellBridge()?.getSnapshot()?.chatId
-      return chatId ? openChatTarget(chatId) : undefined
-    },
   })
   // 手机底栏的格子:「消息 / 伙伴」(owner 10-26,#446);桌面壳不变。
   // 引用要稳:分页器按它定位(useLayoutEffect 依赖 tabs),每次渲染换一个新数组就会在滑动 / 吸附途中被未读数一类的更新拽回当前页。
@@ -383,14 +372,6 @@ function InnerLayout({
     if (team.status === 'ready') openSettingsSection(section === 'usage' ? 'usage' : 'team')
   }, [team.status, openSettingsSection]))
 
-  useEffect(() => {
-    if (!mobile) return
-    const open = (event: Event) => {
-      if ((event as CustomEvent<{ sub?: string }>).detail?.sub !== 'settings') openSettingsSection('connectors')
-    }
-    window.addEventListener(UI_EVENTS.openAssistantConnectors, open)
-    return () => window.removeEventListener(UI_EVENTS.openAssistantConnectors, open)
-  }, [mobile, openSettingsSection])
   // The phone's assistant tab is gone (the assistant is retired): a remembered one opens the chats.
   useEffect(() => {
     if (activeTab === 'assistant') setActiveTab('chats')
@@ -1021,11 +1002,10 @@ function InnerLayout({
           实测(chole/Windows 11,真鼠标点击 + WM_NCHITTEST):挂最前 ht=2、点最小化窗口不动;
           挂最后 ht=1、点最小化窗口收起。❌ 别把它移回上面去。 */}
       <WindowControls activeTab={activeTab} activeChatId={activeChatId} sessionHostAvailable={sessionHostAvailable} onSelectTab={selectTab} onOpenChat={(chatId) => { if (!chatId || !openChatBlock(chatId)) setActiveChatId(chatId) }} onNewAgent={openAgentCreateDraftFromContacts} onOpenSettings={openSettingsSection} />
-      {/* #7199 「助理」App 在壳这一侧的那一半:发布云电脑 / 个人助理,把壳的组件画进 App 留的格子(lib/assistantShellBridge.ts)。 */}
-      <AssistantTaskChatOpener visible={!mobile && screenTab === 'tasks'} desktop={!mobile} />
+      {/* 把登录的人(及已下线的个人助理)发布给会话页(lib/shellIdentity.ts)。 */}
       <FeedbackHost />
       {!mobile && sessionHostAvailable && (
-        <AssistantShellHost />
+        <ShellIdentityHost />
       )}
       {/* gugu-dev#181 项目块、对话块里的对话:会话页留格子(lib/shellSlots.ts 的 chat:<id>),这里画进去。 */}
       {(mobile || sessionHostAvailable) && <OwnedAgentResourcesHost ownerId={user.id} mobile={mobile} />}

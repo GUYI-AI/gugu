@@ -1,7 +1,6 @@
 // #1931 A release build ships the client's trust table for compiled market releases
 // (apps/desktop/src/session/shared/extensions/release/release-keys.json). An App it names installs only as a release
-// signed with one of its keys, so a slot left empty (`publicKey: null`) means that App never installs and the assistant has
-// no trusted rules. This gate stops a production build in that state: build-env-preflight.mts runs it whenever the build
+// signed with one of its keys, so a slot left empty (`publicKey: null`) means that App never installs or updates. This gate stops a production build in that state: build-env-preflight.mts runs it whenever the build
 // targets the production database, and `pnpm release:trust-keys` runs it on its own.
 import { createPublicKey } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -9,7 +8,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const RELEASE_TRUST_TABLE = 'apps/desktop/src/session/shared/extensions/release/release-keys.json'
-/** Apps a release must be able to install whatever the table says: the assistant's rules come from this one. */
+/** Apps a release must be able to install whatever the table says: installed copies of gugu-assistant update only as signed releases. */
 export const RELEASE_REQUIRED_APPS: readonly string[] = Object.freeze(['gugu-assistant'])
 
 interface Entry { id?: unknown; appId?: unknown; sourceRepo?: unknown; publicKey?: unknown; revoked?: unknown }

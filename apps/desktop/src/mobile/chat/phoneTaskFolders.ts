@@ -1,7 +1,7 @@
 import type { Device } from '@gugu/core/shared/types/chat'
 import { receivedCanonicalPath } from '@gugu/session-shared/canonical-path';
 import type { AccountProject } from '@gugu/core/cloud/deviceProjects'
-import type { AssistantHomeRow } from '@/lib/assistantHome'
+import type { CloudComputerRow } from '@/lib/cloudComputerDevice'
 import type { FolderCardMachine } from '@renderer/features/projects/components/main-panel/project-folder-card'
 import type { ShownFolder } from '@renderer/features/projects/components/main-panel/project-folders'
 import { phoneAccountProjects } from '../phoneAccountProjects'
@@ -34,7 +34,7 @@ export function folderCardMachine(device: Device, label: (device: Device) => str
 export function taskFoldersOfChat(
   project: AccountProject | undefined,
   devices: readonly Device[],
-  machines: { label: (device: Device) => string; isHome: (device: AssistantHomeRow) => boolean },
+  machines: { label: (device: Device) => string; isHome: (device: CloudComputerRow) => boolean },
 ): ChatTaskFolders | null {
   const [entry] = project ? phoneAccountProjects([project], devices, machines.isHome) : []
   const [row] = entry?.members ?? []
