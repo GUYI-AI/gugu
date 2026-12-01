@@ -1,0 +1,85 @@
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
+import { describe, expect, it, vi } from 'vitest'
+
+function setup() {
+  const targets = new Map()
+  const ensureEmdashSession = vi.fn(async () => {})
+  const emdash = {
+    ensureEmdashSession,
+    emdashSessionArchivalState: vi.fn(() => ({ session: 'archival' })),
+    emdashSessionMessageRefused: vi.fn(() => true),
+    sessionProcess: vi.fn(() => ({})),
+    getRuntimeUpgradeRequirement: vi.fn(() => ({})),
+  }
+  const loadEmdashBridge = vi.fn<() => typeof emdash | null>().mockReturnValue(emdash)
+  const kickInboxForAgent = vi.fn()
+  const confirmedRevision = vi.fn(() => 4)
+  const rehydration = Promise.resolve()
+  const globals = {
+    sessionpageDeliveryTargets: vi.fn(() => targets), loadEmdashBridge, kickInboxForAgent,
+    sessionpageLocalDelivery: null, sessionpageArchival: { sync: { confirmedRevision } },
+    sessionpageAgentRehydration: rehydration, isQuitting: false,
+  }
+  class SessionpageLocalDeliveryRouter {
+    constructor(readonly targets: Map<unknown, unknown>, readonly options: {
+      waitUntilReady: () => Promise<void>
+      wakeSession: (sessionId: string) => Promise<void>
+      archivalState: (sessionId: string) => unknown
+      confirmedRevision: (agentId: string, state: unknown) => number
+      messageRefused: (...args: unknown[]) => boolean
+      processRunning: (sessionId: string) => boolean
+      runtimeUpgradeRequired: (sessionId: string) => boolean
+      onWakeComplete: (agentUserId: string) => void
+    }) {}
+  }
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const start = source.indexOf('function getSessionpageLocalDelivery()')
+  const end = source.indexOf('function createDeviceSessionpageBridge()', start)
+  if (start < 0 || end < 0) throw new Error('Missing local session delivery host wiring')
+  const { outputText } = ts.transpileModule(`${source.slice(start, end)}\ngetSessionpageLocalDelivery`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const scope = { ...globals, SessionpageLocalDeliveryRouter }
+  const getSessionpageLocalDelivery = runInNewContext(outputText, scope) as () => SessionpageLocalDeliveryRouter
+  return { scope, getSessionpageLocalDelivery, emdash, targets, rehydration }
+}
+
+describe('local session delivery host wiring', () => {
+  it('creates a single router with the registered targets and current readiness and archive data', () => {
+    const f = setup()
+    expect(f.scope.sessionpageDeliveryTargets).not.toHaveBeenCalled()
+    const router = f.getSessionpageLocalDelivery()
+    expect(f.getSessionpageLocalDelivery()).toBe(router)
+    expect(router.targets).toBe(f.targets)
+    expect(router.options.waitUntilReady()).toBe(f.rehydration)
+    const next = Promise.resolve()
+    f.scope.sessionpageAgentRehydration = next
+    expect(router.options.waitUntilReady()).toBe(next)
+    expect(router.options.archivalState('session')).toEqual({ session: 'archival' })
+    expect(router.options.confirmedRevision('agent', 'live')).toBe(4)
+    expect(router.options.messageRefused('session', 'message', 33, 8)).toBe(true)
+    expect(f.emdash.emdashSessionMessageRefused).toHaveBeenCalledExactlyOnceWith('session', 'message', 33, 8)
+    expect(router.options.runtimeUpgradeRequired('session')).toBe(true)
+    expect(router.options.processRunning('session')).toBe(true)
+    f.scope.loadEmdashBridge.mockReturnValue(null)
+    expect(router.options.archivalState('session')).toBeNull()
+    expect(router.options.messageRefused('session', 'message', 33, 8)).toBe(false)
+    expect(router.options.processRunning('session')).toBe(false)
+  })
+
+  it('rejects wakes during shutdown or without the bridge and signals the inbox when the router reports readiness', async () => {
+    const f = setup()
+    const { options } = f.getSessionpageLocalDelivery()
+    await options.wakeSession('session')
+    expect(f.emdash.ensureEmdashSession).toHaveBeenCalledExactlyOnceWith('session')
+    f.scope.loadEmdashBridge.mockReturnValue(null)
+    await expect(options.wakeSession('session')).rejects.toThrow('session-page session lifecycle is unavailable')
+    f.scope.isQuitting = true
+    await expect(options.wakeSession('session')).rejects.toThrow('session-page host is shutting down')
+    expect(f.emdash.ensureEmdashSession).toHaveBeenCalledTimes(1)
+    options.onWakeComplete('agent')
+    expect(f.scope.kickInboxForAgent).toHaveBeenCalledExactlyOnceWith('agent', 'wake-complete')
+  })
+})
