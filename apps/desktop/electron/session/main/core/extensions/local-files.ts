@@ -679,254 +679,311 @@ const grantKey = (place: WorkspacePlace, rel: string) => `${placeKey(place)}/${r
  * of the working copy a call names. The file the host handed the page needs nothing; any other needs `files:read`
  * (read-only) or `files:write` — the same two words, whichever session it is.
  */
-export function createLocalAppFiles(platform: {
+type LocalAppFilesPlatform = {
   service: LocalFileService;
   sync: FilesPlatform['sync'];
   hasCapability: FilesPlatform['hasCapability'];
   self(): Promise<LocalActor>;
-}) {
+};
+
+type LocalAppFilesContext = {
+  platform: LocalAppFilesPlatform;
+  service: LocalFileService;
+  sync: FilesPlatform['sync'];
+};
+
+export function createLocalAppFiles(platform: LocalAppFilesPlatform) {
   const { service, sync } = platform;
-  const has = (surface: LocalSurface, capability: 'files:read' | 'files:write') => platform.hasCapability(surface.extensionId, capability);
-
-  /**
-   * A path in the working copy (`@@@working-copy-containment`, the one check): where its bytes are, and its path there. A link
-   * in it that leads inside is read where it leads; one that leads out is not there.
-   */
-  function inside(root: CanonicalPath, rel: string, what: 'existing' | 'new'): { abs: string; rel: string } {
-    if (typeof rel !== 'string' || !rel || rel.includes('\0') || path.isAbsolute(rel)) {
-      throw new AppFileError('invalid', 'Say which file, by its path in the working copy');
-    }
-    try {
-      const file = canonicalPath(path.join(root, rel));
-      const placed = inWorkingCopy(root, file);
-      if (!placed) throw new Error('outside');
-      const abs = what === 'existing' ? fs.realpathSync(file) : file;
-      return { abs, rel: what === 'existing' ? inWorkingCopy(root, canonicalPath(abs)) ?? placed : placed };
-    } catch {
-      throw new AppFileError('not-found', `No file ${JSON.stringify(rel)} in this working copy`);
-    }
-  }
-
-  /** The folders a new path needs, made only once it is known to be inside (R22): `../x/y` or a link out makes none outside. */
-  function makeFolderOf(root: CanonicalPath, rel: string): void {
-    if (typeof rel !== 'string' || !rel || path.isAbsolute(rel)) return;
-    const target = canonicalPath(path.join(root, rel));
-    if (inWorkingCopy(root, target)) fs.mkdirSync(path.dirname(target), { recursive: true });
-  }
-
-  /** In a working copy a file's id and its name are the same thing: its path. */
-  /** A file's path in the working copy. The host hands a page its file by the absolute path: inside the root, that is the same path. */
-  const pathOf = (surface: LocalSurface, ref: WorkspaceFileRef) => {
-    const name = 'id' in ref ? ref.id : ref.name;
-    if (!path.isAbsolute(name)) return name;
-    return placeUnder(surface.workspaceRoot, canonicalPath(name)) || name;
-  };
-
-  const nameTaken = (rel: string) => new AppFileError('name-taken', `${rel} already exists`);
-
-  /** What is at `rel` itself: a link stays the link, wherever it points. Its folder must be inside; the top is no entry to move or delete. */
-  function entryAt(root: CanonicalPath, rel: string): { abs: string; rel: string } {
-    const name = path.posix.basename(rel);
-    const folder = path.posix.dirname(rel);
-    const parent = folder === '.' ? { abs: root, rel: '' } : inside(root, folder, 'existing');
-    const abs = path.join(parent.abs, name);
-    if (!name || name === '.' || name === '..' || !fs.lstatSync(abs, { throwIfNoEntry: false })) throw new AppFileError('not-found', `No file ${JSON.stringify(rel)} in this working copy`);
-    return { abs, rel: path.posix.join(parent.rel, name) };
-  }
-
-  function moveEntry(surface: LocalSurface, from: { abs: string; rel: string }, wanted: string): AppFileEntry {
-    makeFolderOf(surface.workspaceRoot, wanted);
-    const to = inside(surface.workspaceRoot, wanted, 'new');
-    if (to.abs === from.abs) throw new AppFileError('invalid', `${to.rel} is already there`);
-    if (to.abs.startsWith(from.abs + path.sep)) throw new AppFileError('invalid', `${from.rel} cannot go inside itself`);
-    // The same file under another case on a disk that does not tell them apart is a rename, not a clash.
-    const at = fs.lstatSync(to.abs, { throwIfNoEntry: false });
-    const was = fs.lstatSync(from.abs);
-    if (at && (at.ino !== was.ino || at.dev !== was.dev)) throw nameTaken(to.rel);
-    try {
-      fs.renameSync(from.abs, to.abs);
-    } catch (error) {
-      throw new AppFileError('failed', `${from.rel} was not moved: ${messageOf(error)}`);
-    }
-    service.renamed(from.abs, to.abs, to.rel);
-    const stat = fs.statSync(to.abs, { throwIfNoEntry: false }) ?? null;
-    return stat?.isDirectory() ? workingCopyFolder(surface.place, to.rel) : workingCopyEntry(surface.place, to.rel, stat);
-  }
-
-  /** A file the page may read: the one handed to it, or any other with `files:read`/`:write`. */
-  function readable(surface: LocalSurface, ref: WorkspaceFileRef, what: 'saving' | 'opening'): { abs: string; rel: string } {
-    const found = inside(surface.workspaceRoot, pathOf(surface, ref), 'existing');
-    requireHandedOr(found.rel === surface.filePath, (capability) => has(surface, capability), ['files:read', 'files:write'], what);
-    if (!fs.statSync(found.abs).isFile()) throw new AppFileError('invalid', `${found.rel} is not a file`);
-    return found;
-  }
-
-  async function open(surface: LocalSurface, args: { ref: WorkspaceFileRef; readOnly?: boolean }): Promise<AppFileOpened> {
-    await requireAgentFileTreeAccess(surface.workspaceRoot);
-    // The gate before a byte is read, as for a chat's files: the one handed to the page, or files:read / files:write.
-    const found = readable(surface, args.ref, 'opening');
-    const stat = fs.statSync(found.abs);
-    // Over a document's size, or not text: read in pieces by the page (`f.read`, `f.blob`), as the file panel reads it —
-    // never whole here, whatever its size.
-    const kind = stat.size > MAX_BYTES ? null : documentKind(found.rel, fs.readFileSync(found.abs));
-    if (kind?.kind !== 'document') {
-      const opened = { entry: workingCopyEntry(surface.place, found.rel, stat), docName: '', access: 'ro' as const, self: await platform.self() };
-      const raw = opensAsStoredText(found.rel, localContentType(found.rel), stat.size) ? fs.readFileSync(found.abs) : null;
-      if (!raw || !workspaceStoredText(found.rel, localContentType(found.rel), raw)) return { ...opened, chunked: true };
-      return { ...opened, bytes: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer };
-    }
-    const handedOver = found.rel === surface.filePath;
-    let access: Grant['access'];
-    let needs: Grant['needs'];
-    if (handedOver) {
-      access = args.readOnly ? 'ro' : 'rw';
-      needs = null;
-    } else if (!args.readOnly && has(surface, 'files:write')) {
-      access = 'rw';
-      needs = 'files:write';
-    } else {
-      access = 'ro';
-      needs = has(surface, 'files:read') ? 'files:read' : 'files:write';
-    }
-    const self = await platform.self();
-    const docName = service.register({ ...found, root: surface.workspaceRoot }, kind.contentType, self);
-    sync.grant(sync.pageFor(surface.pageId, surface.extensionId), { docName, itemId: grantKey(surface.place, found.rel), access, needs });
-    return { entry: workingCopyEntry(surface.place, found.rel, stat, kind.contentType), docName, access, self };
-  }
-
+  const context = { platform, service, sync };
   return {
-    open,
+    open(surface: LocalSurface, args: { ref: WorkspaceFileRef; readOnly?: boolean }): Promise<AppFileOpened> {
+      return openLocalAppFile(context, surface, args);
+    },
 
     /** After `stale-epoch:<n>`: the same file under its new generation; the old grant is dropped. */
-    async reopen(surface: LocalSurface, args: { ref: WorkspaceFileRef & { id: string }; readOnly?: boolean }): Promise<AppFileOpened> {
-      const opened = await open(surface, { ref: args.ref, ...(args.readOnly ? { readOnly: true } : {}) });
-      if (opened.bytes || opened.chunked) throw new AppFileError('invalid', `${opened.entry.id} is no longer a document (it is binary now, or over a document's size)`);
-      const key = grantKey(surface.place, opened.entry.id);
-      sync.revoke(surface.pageId, null, (grant) => grant.itemId === key && grant.docName !== opened.docName);
-      return opened;
+    reopen(surface: LocalSurface, args: { ref: WorkspaceFileRef & { id: string }; readOnly?: boolean }): Promise<AppFileOpened> {
+      return reopenLocalAppFile(context, surface, args);
     },
 
     close(surface: LocalSurface, args: { docName: string }): void {
-      sync.ungrant(surface.pageId, String(args.docName));
+      closeLocalAppFile(context.sync, surface, args);
     },
 
-    async create(surface: LocalSurface, args: { name: string; content: string }): Promise<AppFileEntry> {
-      await requireAgentFileTreeAccess(surface.workspaceRoot);
-      const name = String(args.name ?? '').trim();
-      if (!name) throw new AppFileError('invalid', 'A file needs a name');
-      const content = String(args.content ?? '');
-      if (isJson(localContentType(name))) {
-        try {
-          parseJsonObject(content);
-        } catch {
-          throw new AppFileError('invalid', 'A JSON file must hold an object at the top');
-        }
-      }
-      makeFolderOf(surface.workspaceRoot, name);
-      const target = inside(surface.workspaceRoot, name, 'new');
-      try {
-        fs.writeFileSync(target.abs, content, { flag: 'wx', mode: FRESH_MODE });
-      } catch (error) {
-        if (code(error) === 'EEXIST') throw nameTaken(target.rel);
-        throw error;
-      }
-      return workingCopyEntry(surface.place, target.rel, fs.statSync(target.abs));
+    create(surface: LocalSurface, args: { name: string; content: string }): Promise<AppFileEntry> {
+      return createLocalAppFile(surface, args);
     },
 
     /** A folder at `path`, made all the way down — refused when something is at that path already. */
-    async mkdir(surface: LocalSurface, args: { path: string }): Promise<AppFileEntry> {
-      await requireAgentFileTreeAccess(surface.workspaceRoot);
-      const rel = String(args.path ?? '').trim();
-      if (!rel) throw new AppFileError('invalid', 'A folder needs its path');
-      makeFolderOf(surface.workspaceRoot, rel);
-      const target = inside(surface.workspaceRoot, rel, 'new');
-      try {
-        fs.mkdirSync(target.abs);
-      } catch (error) {
-        if (code(error) === 'EEXIST') throw nameTaken(target.rel);
-        throw new AppFileError('failed', `${target.rel} was not made: ${messageOf(error)}`);
-      }
-      return workingCopyFolder(surface.place, target.rel);
+    mkdir(surface: LocalSurface, args: { path: string }): Promise<AppFileEntry> {
+      return createLocalAppFolder(surface, args);
     },
 
     /** The entry itself moves or goes, never what a link points at: a link is named by its parent's real path and its own name. */
-    async rename(surface: LocalSurface, args: { ref: WorkspaceFileRef; name: string }): Promise<AppFileEntry> {
-      await requireAgentFileTreeAccess(surface.workspaceRoot);
-      const name = String(args.name ?? '').trim();
-      if (!name) throw new AppFileError('invalid', 'A file needs a name');
-      const from = entryAt(surface.workspaceRoot, pathOf(surface, args.ref));
-      // A bare name stays in its folder, as renaming a group file does; a path moves it.
-      return moveEntry(surface, from, name.includes('/') ? name : path.posix.join(path.posix.dirname(from.rel), name));
+    rename(surface: LocalSurface, args: { ref: WorkspaceFileRef; name: string }): Promise<AppFileEntry> {
+      return renameLocalAppFile(context.service, surface, args);
     },
 
     /** Into `folder` ('' the top), under `name` when one is given. */
-    async move(surface: LocalSurface, args: { ref: WorkspaceFileRef; folder?: string; name?: string }): Promise<AppFileEntry> {
-      await requireAgentFileTreeAccess(surface.workspaceRoot);
-      const from = entryAt(surface.workspaceRoot, pathOf(surface, args.ref));
-      const folder = args.folder ?? path.posix.dirname(from.rel);
-      return moveEntry(surface, from, path.posix.join(folder, args.name ?? path.posix.basename(from.rel)));
+    move(surface: LocalSurface, args: { ref: WorkspaceFileRef; folder?: string; name?: string }): Promise<AppFileEntry> {
+      return moveLocalAppFile(context.service, surface, args);
     },
 
     /**
      * G1 A stored file of the working copy written over with its next content — the bytes beside it, renamed over it.
      * Its history is the working copy's own (git). Gated like opening it read-write; a document changes through its open file.
      */
-    async replace(surface: LocalSurface, args: { ref: WorkspaceFileRef; file: AppFileUpload }): Promise<AppFileEntry> {
-      await requireAgentFileTreeAccess(surface.workspaceRoot);
-      const file = args.file;
-      if (!file || !(file.bytes instanceof ArrayBuffer)) throw new AppFileError('invalid', 'files.replace(file, content) takes the new content: a Blob');
-      const found = inside(surface.workspaceRoot, pathOf(surface, args.ref), 'existing');
-      if (found.rel !== surface.filePath && !has(surface, 'files:write')) {
-        throw new AppFileError('denied', 'Not permitted: replacing a file other than the one this page was opened for needs "files:write"');
-      }
-      const stat = fs.statSync(found.abs);
-      if (!stat.isFile()) throw new AppFileError('invalid', `${found.rel} is not a file`);
-      if (stat.size <= MAX_BYTES && documentKind(found.rel, fs.readFileSync(found.abs))?.kind === 'document') {
-        throw new AppFileError('invalid', `${found.rel} is a live text file: change it through files.open, it is never replaced`);
-      }
-      if (file.bytes.byteLength > APP_FILE_MAX_BYTES) throw tooLargeError([found.rel]);
-      const tmp = path.join(path.dirname(found.abs), `.${path.basename(found.abs)}.${randomBytes(4).toString('hex')}.gugu-tmp`);
-      try {
-        fs.writeFileSync(tmp, new Uint8Array(file.bytes), { mode: stat.mode & 0o7777 });
-        fs.renameSync(tmp, found.abs);
-      } catch (error) {
-        fs.rmSync(tmp, { force: true });
-        throw new AppFileError('failed', `${found.rel} was not replaced: ${messageOf(error)}`);
-      }
-      return workingCopyEntry(surface.place, found.rel, fs.statSync(found.abs));
+    replace(surface: LocalSurface, args: { ref: WorkspaceFileRef; file: AppFileUpload }): Promise<AppFileEntry> {
+      return replaceLocalAppFile(context.platform, surface, args);
     },
 
     /** A file, a link (not what it points at) or a folder with all in it. */
-    async remove(surface: LocalSurface, args: { ref: WorkspaceFileRef }): Promise<void> {
-      await requireAgentFileTreeAccess(surface.workspaceRoot);
-      const found = entryAt(surface.workspaceRoot, pathOf(surface, args.ref));
-      try {
-        await fs.promises.rm(found.abs, { recursive: true });
-      } catch (error) {
-        throw new AppFileError('failed', `${found.rel} was not deleted: ${messageOf(error)}`);
-      }
-      service.removed(found.abs);
+    remove(surface: LocalSurface, args: { ref: WorkspaceFileRef }): Promise<void> {
+      return removeLocalAppFile(context.service, surface, args);
     },
 
     /**
      * Where a file or folder of the working copy is on this computer, for a program of this computer. A file outside it is
      * the one handed to the page. `follow`: what opens it reads through a link, so the link must lead somewhere it may read.
      */
-    async localPath(surface: LocalSurface, args: { ref: WorkspaceFileRef; follow?: boolean }): Promise<string> {
-      const named = pathOf(surface, args.ref);
-      if (path.isAbsolute(named)) return requireAgentFileAccess(named);
-      await requireAgentFileTreeAccess(surface.workspaceRoot);
-      // `.` is the working copy's own folder: what opens a folder in a program opens this one too. It is no entry to reveal in a folder above.
-      if (args.follow && named === '.') return surface.workspaceRoot;
-      if (!args.follow) return entryAt(surface.workspaceRoot, named).abs;
-      return requireAgentFileAccess(inside(surface.workspaceRoot, named, 'existing').abs);
+    localPath(surface: LocalSurface, args: { ref: WorkspaceFileRef; follow?: boolean }): Promise<string> {
+      return localAppFilePath(surface, args);
     },
 
     /** 「用 X 打开」 and saving: which file of the working copy, gated as opening it read-only. Who opens it is the host's to work out. */
-    async openTarget(surface: LocalSurface, args: { ref: WorkspaceFileRef }): Promise<{ place: WorkspacePlace; path: string; name: string }> {
-      await requireAgentFileTreeAccess(surface.workspaceRoot);
-      const found = readable(surface, args.ref, 'opening');
-      return { place: surface.place, path: found.rel, name: path.posix.basename(found.rel) };
+    openTarget(surface: LocalSurface, args: { ref: WorkspaceFileRef }): Promise<{ place: WorkspacePlace; path: string; name: string }> {
+      return localAppFileOpenTarget(context.platform, surface, args);
     },
   };
+}
+
+function has(platform: LocalAppFilesPlatform, surface: LocalSurface, capability: 'files:read' | 'files:write'): boolean {
+  return platform.hasCapability(surface.extensionId, capability);
+}
+
+/**
+ * A path in the working copy (`@@@working-copy-containment`, the one check): where its bytes are, and its path there. A link
+ * in it that leads inside is read where it leads; one that leads out is not there.
+ */
+function inside(root: CanonicalPath, rel: string, what: 'existing' | 'new'): { abs: string; rel: string } {
+  if (typeof rel !== 'string' || !rel || rel.includes('\0') || path.isAbsolute(rel)) {
+    throw new AppFileError('invalid', 'Say which file, by its path in the working copy');
+  }
+  try {
+    const file = canonicalPath(path.join(root, rel));
+    const placed = inWorkingCopy(root, file);
+    if (!placed) throw new Error('outside');
+    const abs = what === 'existing' ? fs.realpathSync(file) : file;
+    return { abs, rel: what === 'existing' ? inWorkingCopy(root, canonicalPath(abs)) ?? placed : placed };
+  } catch {
+    throw new AppFileError('not-found', `No file ${JSON.stringify(rel)} in this working copy`);
+  }
+}
+
+/** The folders a new path needs, made only once it is known to be inside (R22): `../x/y` or a link out makes none outside. */
+function makeFolderOf(root: CanonicalPath, rel: string): void {
+  if (typeof rel !== 'string' || !rel || path.isAbsolute(rel)) return;
+  const target = canonicalPath(path.join(root, rel));
+  if (inWorkingCopy(root, target)) fs.mkdirSync(path.dirname(target), { recursive: true });
+}
+
+/** In a working copy a file's id and its name are the same thing: its path. */
+/** A file's path in the working copy. The host hands a page its file by the absolute path: inside the root, that is the same path. */
+function pathOf(surface: LocalSurface, ref: WorkspaceFileRef): string {
+  const name = 'id' in ref ? ref.id : ref.name;
+  if (!path.isAbsolute(name)) return name;
+  return placeUnder(surface.workspaceRoot, canonicalPath(name)) || name;
+}
+
+function nameTaken(rel: string): AppFileError {
+  return new AppFileError('name-taken', `${rel} already exists`);
+}
+
+/** What is at `rel` itself: a link stays the link, wherever it points. Its folder must be inside; the top is no entry to move or delete. */
+function entryAt(root: CanonicalPath, rel: string): { abs: string; rel: string } {
+  const name = path.posix.basename(rel);
+  const folder = path.posix.dirname(rel);
+  const parent = folder === '.' ? { abs: root, rel: '' } : inside(root, folder, 'existing');
+  const abs = path.join(parent.abs, name);
+  if (!name || name === '.' || name === '..' || !fs.lstatSync(abs, { throwIfNoEntry: false })) throw new AppFileError('not-found', `No file ${JSON.stringify(rel)} in this working copy`);
+  return { abs, rel: path.posix.join(parent.rel, name) };
+}
+
+function moveEntry(service: LocalFileService, surface: LocalSurface, from: { abs: string; rel: string }, wanted: string): AppFileEntry {
+  makeFolderOf(surface.workspaceRoot, wanted);
+  const to = inside(surface.workspaceRoot, wanted, 'new');
+  if (to.abs === from.abs) throw new AppFileError('invalid', `${to.rel} is already there`);
+  if (to.abs.startsWith(from.abs + path.sep)) throw new AppFileError('invalid', `${from.rel} cannot go inside itself`);
+  // The same file under another case on a disk that does not tell them apart is a rename, not a clash.
+  const at = fs.lstatSync(to.abs, { throwIfNoEntry: false });
+  const was = fs.lstatSync(from.abs);
+  if (at && (at.ino !== was.ino || at.dev !== was.dev)) throw nameTaken(to.rel);
+  try {
+    fs.renameSync(from.abs, to.abs);
+  } catch (error) {
+    throw new AppFileError('failed', `${from.rel} was not moved: ${messageOf(error)}`);
+  }
+  service.renamed(from.abs, to.abs, to.rel);
+  const stat = fs.statSync(to.abs, { throwIfNoEntry: false }) ?? null;
+  return stat?.isDirectory() ? workingCopyFolder(surface.place, to.rel) : workingCopyEntry(surface.place, to.rel, stat);
+}
+
+/** A file the page may read: the one handed to it, or any other with `files:read`/`:write`. */
+function readable(platform: LocalAppFilesPlatform, surface: LocalSurface, ref: WorkspaceFileRef, what: 'saving' | 'opening'): { abs: string; rel: string } {
+  const found = inside(surface.workspaceRoot, pathOf(surface, ref), 'existing');
+  requireHandedOr(found.rel === surface.filePath, (capability) => has(platform, surface, capability), ['files:read', 'files:write'], what);
+  if (!fs.statSync(found.abs).isFile()) throw new AppFileError('invalid', `${found.rel} is not a file`);
+  return found;
+}
+
+async function openLocalAppFile(context: LocalAppFilesContext, surface: LocalSurface, args: { ref: WorkspaceFileRef; readOnly?: boolean }): Promise<AppFileOpened> {
+  const { platform, service, sync } = context;
+  await requireAgentFileTreeAccess(surface.workspaceRoot);
+  // The gate before a byte is read, as for a chat's files: the one handed to the page, or files:read / files:write.
+  const found = readable(platform, surface, args.ref, 'opening');
+  const stat = fs.statSync(found.abs);
+  // Over a document's size, or not text: read in pieces by the page (`f.read`, `f.blob`), as the file panel reads it —
+  // never whole here, whatever its size.
+  const kind = stat.size > MAX_BYTES ? null : documentKind(found.rel, fs.readFileSync(found.abs));
+  if (kind?.kind !== 'document') {
+    const opened = { entry: workingCopyEntry(surface.place, found.rel, stat), docName: '', access: 'ro' as const, self: await platform.self() };
+    const raw = opensAsStoredText(found.rel, localContentType(found.rel), stat.size) ? fs.readFileSync(found.abs) : null;
+    if (!raw || !workspaceStoredText(found.rel, localContentType(found.rel), raw)) return { ...opened, chunked: true };
+    return { ...opened, bytes: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer };
+  }
+  const handedOver = found.rel === surface.filePath;
+  let access: Grant['access'];
+  let needs: Grant['needs'];
+  if (handedOver) {
+    access = args.readOnly ? 'ro' : 'rw';
+    needs = null;
+  } else if (!args.readOnly && has(platform, surface, 'files:write')) {
+    access = 'rw';
+    needs = 'files:write';
+  } else {
+    access = 'ro';
+    needs = has(platform, surface, 'files:read') ? 'files:read' : 'files:write';
+  }
+  const self = await platform.self();
+  const docName = service.register({ ...found, root: surface.workspaceRoot }, kind.contentType, self);
+  sync.grant(sync.pageFor(surface.pageId, surface.extensionId), { docName, itemId: grantKey(surface.place, found.rel), access, needs });
+  return { entry: workingCopyEntry(surface.place, found.rel, stat, kind.contentType), docName, access, self };
+}
+
+async function reopenLocalAppFile(context: LocalAppFilesContext, surface: LocalSurface, args: { ref: WorkspaceFileRef & { id: string }; readOnly?: boolean }): Promise<AppFileOpened> {
+  const { sync } = context;
+  const opened = await openLocalAppFile(context, surface, { ref: args.ref, ...(args.readOnly ? { readOnly: true } : {}) });
+  if (opened.bytes || opened.chunked) throw new AppFileError('invalid', `${opened.entry.id} is no longer a document (it is binary now, or over a document's size)`);
+  const key = grantKey(surface.place, opened.entry.id);
+  sync.revoke(surface.pageId, null, (grant) => grant.itemId === key && grant.docName !== opened.docName);
+  return opened;
+}
+
+function closeLocalAppFile(sync: FilesPlatform['sync'], surface: LocalSurface, args: { docName: string }): void {
+  sync.ungrant(surface.pageId, String(args.docName));
+}
+
+async function createLocalAppFile(surface: LocalSurface, args: { name: string; content: string }): Promise<AppFileEntry> {
+  await requireAgentFileTreeAccess(surface.workspaceRoot);
+  const name = String(args.name ?? '').trim();
+  if (!name) throw new AppFileError('invalid', 'A file needs a name');
+  const content = String(args.content ?? '');
+  if (isJson(localContentType(name))) {
+    try {
+      parseJsonObject(content);
+    } catch {
+      throw new AppFileError('invalid', 'A JSON file must hold an object at the top');
+    }
+  }
+  makeFolderOf(surface.workspaceRoot, name);
+  const target = inside(surface.workspaceRoot, name, 'new');
+  try {
+    fs.writeFileSync(target.abs, content, { flag: 'wx', mode: FRESH_MODE });
+  } catch (error) {
+    if (code(error) === 'EEXIST') throw nameTaken(target.rel);
+    throw error;
+  }
+  return workingCopyEntry(surface.place, target.rel, fs.statSync(target.abs));
+}
+
+async function createLocalAppFolder(surface: LocalSurface, args: { path: string }): Promise<AppFileEntry> {
+  await requireAgentFileTreeAccess(surface.workspaceRoot);
+  const rel = String(args.path ?? '').trim();
+  if (!rel) throw new AppFileError('invalid', 'A folder needs its path');
+  makeFolderOf(surface.workspaceRoot, rel);
+  const target = inside(surface.workspaceRoot, rel, 'new');
+  try {
+    fs.mkdirSync(target.abs);
+  } catch (error) {
+    if (code(error) === 'EEXIST') throw nameTaken(target.rel);
+    throw new AppFileError('failed', `${target.rel} was not made: ${messageOf(error)}`);
+  }
+  return workingCopyFolder(surface.place, target.rel);
+}
+
+async function renameLocalAppFile(service: LocalFileService, surface: LocalSurface, args: { ref: WorkspaceFileRef; name: string }): Promise<AppFileEntry> {
+  await requireAgentFileTreeAccess(surface.workspaceRoot);
+  const name = String(args.name ?? '').trim();
+  if (!name) throw new AppFileError('invalid', 'A file needs a name');
+  const from = entryAt(surface.workspaceRoot, pathOf(surface, args.ref));
+  // A bare name stays in its folder, as renaming a group file does; a path moves it.
+  return moveEntry(service, surface, from, name.includes('/') ? name : path.posix.join(path.posix.dirname(from.rel), name));
+}
+
+async function moveLocalAppFile(service: LocalFileService, surface: LocalSurface, args: { ref: WorkspaceFileRef; folder?: string; name?: string }): Promise<AppFileEntry> {
+  await requireAgentFileTreeAccess(surface.workspaceRoot);
+  const from = entryAt(surface.workspaceRoot, pathOf(surface, args.ref));
+  const folder = args.folder ?? path.posix.dirname(from.rel);
+  return moveEntry(service, surface, from, path.posix.join(folder, args.name ?? path.posix.basename(from.rel)));
+}
+
+async function replaceLocalAppFile(platform: LocalAppFilesPlatform, surface: LocalSurface, args: { ref: WorkspaceFileRef; file: AppFileUpload }): Promise<AppFileEntry> {
+  await requireAgentFileTreeAccess(surface.workspaceRoot);
+  const file = args.file;
+  if (!file || !(file.bytes instanceof ArrayBuffer)) throw new AppFileError('invalid', 'files.replace(file, content) takes the new content: a Blob');
+  const found = inside(surface.workspaceRoot, pathOf(surface, args.ref), 'existing');
+  if (found.rel !== surface.filePath && !has(platform, surface, 'files:write')) {
+    throw new AppFileError('denied', 'Not permitted: replacing a file other than the one this page was opened for needs "files:write"');
+  }
+  const stat = fs.statSync(found.abs);
+  if (!stat.isFile()) throw new AppFileError('invalid', `${found.rel} is not a file`);
+  if (stat.size <= MAX_BYTES && documentKind(found.rel, fs.readFileSync(found.abs))?.kind === 'document') {
+    throw new AppFileError('invalid', `${found.rel} is a live text file: change it through files.open, it is never replaced`);
+  }
+  if (file.bytes.byteLength > APP_FILE_MAX_BYTES) throw tooLargeError([found.rel]);
+  const tmp = path.join(path.dirname(found.abs), `.${path.basename(found.abs)}.${randomBytes(4).toString('hex')}.gugu-tmp`);
+  try {
+    fs.writeFileSync(tmp, new Uint8Array(file.bytes), { mode: stat.mode & 0o7777 });
+    fs.renameSync(tmp, found.abs);
+  } catch (error) {
+    fs.rmSync(tmp, { force: true });
+    throw new AppFileError('failed', `${found.rel} was not replaced: ${messageOf(error)}`);
+  }
+  return workingCopyEntry(surface.place, found.rel, fs.statSync(found.abs));
+}
+
+async function removeLocalAppFile(service: LocalFileService, surface: LocalSurface, args: { ref: WorkspaceFileRef }): Promise<void> {
+  await requireAgentFileTreeAccess(surface.workspaceRoot);
+  const found = entryAt(surface.workspaceRoot, pathOf(surface, args.ref));
+  try {
+    await fs.promises.rm(found.abs, { recursive: true });
+  } catch (error) {
+    throw new AppFileError('failed', `${found.rel} was not deleted: ${messageOf(error)}`);
+  }
+  service.removed(found.abs);
+}
+
+async function localAppFilePath(surface: LocalSurface, args: { ref: WorkspaceFileRef; follow?: boolean }): Promise<string> {
+  const named = pathOf(surface, args.ref);
+  if (path.isAbsolute(named)) return requireAgentFileAccess(named);
+  await requireAgentFileTreeAccess(surface.workspaceRoot);
+  // `.` is the working copy's own folder: what opens a folder in a program opens this one too. It is no entry to reveal in a folder above.
+  if (args.follow && named === '.') return surface.workspaceRoot;
+  if (!args.follow) return entryAt(surface.workspaceRoot, named).abs;
+  return requireAgentFileAccess(inside(surface.workspaceRoot, named, 'existing').abs);
+}
+
+async function localAppFileOpenTarget(platform: LocalAppFilesPlatform, surface: LocalSurface, args: { ref: WorkspaceFileRef }): Promise<{ place: WorkspacePlace; path: string; name: string }> {
+  await requireAgentFileTreeAccess(surface.workspaceRoot);
+  const found = readable(platform, surface, args.ref, 'opening');
+  return { place: surface.place, path: found.rel, name: path.posix.basename(found.rel) };
 }
