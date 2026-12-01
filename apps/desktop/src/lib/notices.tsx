@@ -1,16 +1,17 @@
 import { useEffect, type ReactNode } from 'react'
 import { toast as sonner } from 'sonner'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
-import { TOAST_DWELL_MS, isReadableTier, type ToastTier } from './toastTiers'
+import { TOAST_DWELL_MS, type ToastTier } from './toastTiers'
 import { rendererLogger } from './log'
 import { requestToasterId } from '@renderer/app/aux-layers'
 
 const noticeLog = rendererLogger('notice')
 
 /**
- * 全 app 唯一的提示出口(#137)。谁调都落到 NoticeHost.tsx 那一处,位置只由寿命决定(owner 11-22 选的 B):
+ * 全 app 唯一的提示出口(#137)。谁调都落到 NoticeHost.tsx 那一处,位置只由寿命决定(owner 11-22 选的 B)。
+ * 每一条都能当场关掉:关闭钮由宿主统一给,❌ 按条决定要不要(gugu-dev#1914)。
  *  · 转瞬(默认):一条确认,到点消失,画在提示条上。通常在 composer 上方居中，也可指定右下角。
- *    `duration: Infinity` 是「要你当场看到、处理了才走」的提醒(会议即将开始):同一个位置,不自己消失,带关闭钮。
+ *    `duration: Infinity` 是「要你当场看到、处理了才走」的提醒(会议即将开始):同一个位置,不自己消失。
  *  · 常驻(`ongoing`):「这件事还没完、要你做个决定」,画在右上角那一叠卡上 —— 窗口按钮那条车道下面,浮在内容上、
  *    在所有弹窗之下(--z-notice),一次露一张,「‹ 1/N ›」翻其余。用户点「以后再说」= 收进铃铛(NeedsYou 列表),
  *    在铃铛里清掉才算关(onDismiss)。它描述的状态结束了(同 key 再发 / dismissNotice)就收掉,不管在卡上还是铃铛里。
@@ -35,11 +36,6 @@ export interface Notice {
   ongoing?: boolean
   /** This decision is already visible at its point of use. Keep it available from the notification list. */
   shownInline?: boolean
-  /**
-   * 常驻的默认带关闭钮。`false` = 只能由它的结果收掉:它陈述的是一个持续为真、用户关了也改变不了的事实(登录失效)。
-   * 只对常驻有意义。
-   */
-  dismissible?: false
   /** 在等:图标是产品里唯一的那个加载态(loading-state spec),❌ 另画 spinner。 */
   waiting?: boolean
   action?: { label: string; onClick: () => void }
@@ -92,7 +88,7 @@ export function notify(notice: Notice): string | number {
 }
 
 function showToast({ key, title, description, tier, variant, waiting, action, icon, duration, position, onDismiss, onAutoClose, onHoverChange }: Notice): string | number {
-  // 转瞬的确认(成功 / 提示、没有动作)点击穿透,别挡住下面的按钮一个停留周期。
+  // 转瞬的确认(成功 / 提示、没有动作)点击穿透,别挡住下面的按钮一个停留周期;只有它的关闭钮接点击(notice-host.css)。
   const passthrough = !action && (tier === 'success' || tier === 'info')
   // 每个字段都显式给(没有就是 undefined):sonner 更新同 id 的提示时是 `{...旧的, ...新的}`,省略的字段会沿用上一次。
   let id: string | undefined
@@ -131,8 +127,6 @@ function showToast({ key, title, description, tier, variant, waiting, action, ic
     className: passthrough ? 'gugu-notice-passthrough' : undefined,
     duration,
     ...(position || live ? { position } : {}),
-    // 不自己消失的(提醒)一定能当场关掉。
-    closeButton: duration === Infinity ? true : undefined as boolean | undefined,
     // A new toast shows in the window it was asked from (aux-layers; NoticeHost draws a strip in each pop-out). One
     // updated in place stays where it is: sonner keeps the field it is not given.
     ...(!live && { toasterId }),
@@ -146,12 +140,7 @@ function showToast({ key, title, description, tier, variant, waiting, action, ic
     return sonner(title ?? '', options)
   }
 
-  return SONNER_BY_TIER[tier](title ?? '', {
-    ...options,
-    duration: options.duration ?? TOAST_DWELL_MS[tier],
-    // 要读要复制的那两档必须能当场关掉 —— 停留翻倍之后,「不可关闭」比「短暂遮挡」更难受。
-    closeButton: duration === Infinity || isReadableTier(tier),
-  })
+  return SONNER_BY_TIER[tier](title ?? '', { ...options, duration: options.duration ?? TOAST_DWELL_MS[tier] })
 }
 
 // ── Hover on a toast strip, and closing a toast all the way ───────────────────────────────────────────────────────
@@ -319,7 +308,7 @@ export const persistentNotices = {
   /** 用户在卡片上点了「以后再说」/ ✕:这条离开卡片叠,收进铃铛,还在、还能处理。不算关掉(不回调 onDismiss)。 */
   defer(key: string): void {
     const { list } = persistent()
-    if (!list.some((entry) => entry.key === key && entry.dismissible !== false)) return
+    if (!list.some((entry) => entry.key === key)) return
     publish(list.map((entry) => (entry.key === key ? { ...entry, deferred: true } : entry)))
     rememberDeferred(key, list.find((entry) => entry.key === key)?.title ?? '')
   },
