@@ -1032,25 +1032,6 @@ function updateStreamedItem(
  * Input must be plain objects (not Solid/MobX proxies).
  */
 export function finalizeItems(items: TranscriptItem[], at: number): TranscriptItem[] {
-  const finalizeNode = (item: ToolNode): ToolNode => {
-    if (isToolGroup(item)) {
-      const children = item.children.map(finalizeNode);
-      return { ...item, children, status: readGroupStatus(children) };
-    }
-
-    // The launch belongs to this turn; its nested tools belong to the child.
-    // Their own tool updates can still arrive after this turn is committed.
-    const children = item.kind === 'spawn-subagent-tool-call'
-      ? item.children
-      : item.children?.map(finalizeNode);
-    const status = item.status === 'running' ? 'done' : item.status;
-    return {
-      ...item,
-      status,
-      ...(children?.length ? { children } : {}),
-    } as ToolNode;
-  };
-
   return items.map((item): TranscriptItem => {
     switch (item.kind) {
       case 'message':
@@ -1085,4 +1066,23 @@ export function finalizeItems(items: TranscriptItem[], at: number): TranscriptIt
         return finalizeNode(item) as TranscriptItem;
     }
   });
+}
+
+function finalizeNode(item: ToolNode): ToolNode {
+  if (isToolGroup(item)) {
+    const children = item.children.map(finalizeNode);
+    return { ...item, children, status: readGroupStatus(children) };
+  }
+
+  // The launch belongs to this turn; its nested tools belong to the child.
+  // Their own tool updates can still arrive after this turn is committed.
+  const children = item.kind === 'spawn-subagent-tool-call'
+    ? item.children
+    : item.children?.map(finalizeNode);
+  const status = item.status === 'running' ? 'done' : item.status;
+  return {
+    ...item,
+    status,
+    ...(children?.length ? { children } : {}),
+  } as ToolNode;
 }
