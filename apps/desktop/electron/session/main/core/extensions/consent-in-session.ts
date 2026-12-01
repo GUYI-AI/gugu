@@ -59,6 +59,25 @@ const defaults: ConsentInSessionDependencies = {
   closeWindow: closeExtensionInstallConsent,
 };
 
+function sessionInstallItem(
+  requestId: string,
+  request: ExtensionInstallConsentRequest,
+  requester: ExtensionConsentRequester,
+  ask: ExtensionInstallConsentRequest,
+): Parameters<SessionTimelineService['ask']>[1] {
+  return {
+    itemId: requestId,
+    kind: 'permission',
+    // What a surface that does not know this kind shows; those that do draw the App, the agent and their own sheet.
+    title: request.removeVariant ? `${requester.name}: remove fork ${request.removeVariant.name} from ${request.manifest.name}` : `${requester.name}: install ${request.manifest.name}`,
+    options: [
+      { optionId: APP_INSTALL_OPTION, name: request.removeVariant ? 'Remove fork' : 'Install', kind: 'allow_once' },
+      { optionId: APP_INSTALL_DECLINE_OPTION, name: request.removeVariant ? 'Keep fork' : 'Do not install', kind: 'reject_once' },
+    ],
+    origin: { source: 'app-install', payload: { request: ask } satisfies AppInstallAsk },
+  };
+}
+
 /**
  * D-31 (owner 10-06「怎么符合用户思维和操作路径怎么来」): an agent's App install is asked of the person as an approval in that
  * agent's session — kept on its timeline (L11 复核 67: a chat-UI session and a terminal one alike), wherever they follow it:
@@ -83,17 +102,7 @@ export async function askInstallInSession(
   try {
     const answered = timeline.ask(
       sessionId,
-      {
-        itemId: requestId,
-        kind: 'permission',
-        // What a surface that does not know this kind shows; those that do draw the App, the agent and their own sheet.
-        title: request.removeVariant ? `${requester.name}: remove fork ${request.removeVariant.name} from ${request.manifest.name}` : `${requester.name}: install ${request.manifest.name}`,
-        options: [
-          { optionId: APP_INSTALL_OPTION, name: request.removeVariant ? 'Remove fork' : 'Install', kind: 'allow_once' },
-          { optionId: APP_INSTALL_DECLINE_OPTION, name: request.removeVariant ? 'Keep fork' : 'Do not install', kind: 'reject_once' },
-        ],
-        origin: { source: 'app-install', payload: { request: ask } satisfies AppInstallAsk },
-      },
+      sessionInstallItem(requestId, request, requester, ask),
       {
         signal: callSignal,
         refuse: (answer) =>
