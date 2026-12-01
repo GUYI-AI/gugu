@@ -2904,6 +2904,28 @@ describe('message_members = 可寻址名录(spec ⑨)', () => {
     expect(rows.find((row) => row.display_name === 'Codex 8')).toMatchObject({ status_from: 'cloud', host_online: true })
     await client.close()
   })
+  test('archived cloud status survives an invalid host reply without using stale activity', async () => {
+    const h = directoryHarness()
+    const restRpc = vi.fn(async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'get_agent_presence_batch') {
+        return { results: { 'codex-8-id': { status: 'presence', presence: {
+          session_archived_at: '2026-09-26T12:00:00Z', agent_status: 'working', agent_status_detail: 'stale',
+        } } } }
+      }
+      return h.deps.restRpc(name, body, profile)
+    })
+
+    const result = JSON.parse(await callTool('message_members', {
+      chat_id: '00000000-0000-4000-8000-000000000001',
+    }, { ...h.deps, restRpc, callSessionHost: async () => ({ status: 'invalid host reply' }) }))
+    expect(result.status_unavailable).toBe('this machine: host returned a non-list result')
+    expect(result.items.find((row: DirectoryRow) => row.user_id === 'user:codex-8-id')).toMatchObject({
+      status: 'archived', detail: null, status_from: 'cloud', status_at: null, host_online: null,
+    })
+    expect(result.items.find((row: DirectoryRow) => row.user_id === 'user:agent-1')).not.toHaveProperty('status')
+    expect(restRpc).toHaveBeenCalledWith('get_agent_presence_batch', { p_agent_user_ids: ['agent-1', 'codex-8-id'] }, 'identity')
+  })
+
   // 状态是名录的附加信息:读不到时名录照给(寻址靠它),原因写在返回里,❌ 整张失败,也 ❌ 悄悄当没有。
   test('状态读不到时名录照给,返回里写明哪一路读不到;写错的状态词即使一个都筛不中也响亮地拒', async () => {
     const h = directoryHarness()
@@ -3309,6 +3331,76 @@ describe('#3805 运行时分叉:IM 工具注册照旧,执行一律拒', () => {
 
 // #6835 悄悄话 = `whisper` 标志 + 只点一个人的 to_user_ids,只在主线里说。
 // 写入走同一条插入路径,行上是 is_whisper + 那一个收件人;地址解析与非成员检查就是普通发送那一套。
+describe('group tools keep the authenticated agent at the RPC boundary', () => {
+  const chatId = '00000000-0000-4000-8000-000000000001'
+  const groupInfo = { id: chatId, my_role: 'admin', can_manage: true, can_dissolve: false, can_archive_topic: true }
+
+  test.each([
+    {
+      tool: 'group_add_agent', args: { chat_id: chatId }, rpc: 'add_group_agent',
+      params: { p_chat_id: chatId, p_agent_user_id: 'agent-1', p_message: null, p_as_task: false },
+      receipt: { chat_id: chatId, status: 'pending_approval' },
+    },
+    {
+      tool: 'group_set_role', args: { chat_id: chatId, listen_mode: 'passive' }, rpc: 'set_agent_listen_mode_as',
+      params: { p_chat_id: chatId, p_agent_user_id: 'agent-1', p_mode: 'passive' },
+      receipt: { chat_id: chatId, user_id: 'agent-1', listen_mode: 'passive' },
+    },
+    {
+      tool: 'group_set_role', args: { chat_id: chatId, member: 'user:peer-1', role: 'admin' }, rpc: 'set_group_member_role_as',
+      params: { p_chat_id: chatId, p_member_user_id: 'peer-1', p_role: 'admin' },
+      receipt: { chat_id: chatId, user_id: 'peer-1', role: 'admin' },
+    },
+    {
+      tool: 'group_remove_member', args: { chat_id: chatId, member: 'user:peer-1' }, rpc: 'remove_group_member_as',
+      params: { p_chat_id: chatId, p_member_user_id: 'peer-1' },
+      receipt: { chat_id: chatId, user_id: 'peer-1', status: 'removed' },
+    },
+    {
+      tool: 'group_update', args: { chat_id: chatId, changes: { rules: '', hide_history: false } }, rpc: 'update_group_as',
+      params: { p_chat_id: chatId, p_changes: { group_prompt: '', hide_history: false } },
+      receipt: groupInfo,
+    },
+    {
+      tool: 'group_announcement_update', args: { announcement_id: 'note-1', changes: { text: 'Updated', pinned: false } },
+      rpc: 'update_group_announcement_as',
+      params: { p_announcement_id: 'note-1', p_changes: { content: 'Updated', pinned: false } },
+      receipt: { id: 'note-1', pinned: false },
+    },
+    {
+      tool: 'group_announcement_delete', args: { announcement_id: 'note-1' }, rpc: 'delete_group_announcement_as',
+      params: { p_announcement_id: 'note-1' },
+      receipt: { id: 'note-1', status: 'deleted' },
+    },
+    {
+      tool: 'group_join_decide', args: { request_id: 'request-1', accept: false }, rpc: 'decide_group_join',
+      params: { p_request_id: 'request-1', p_accept: false },
+      receipt: { request_id: 'request-1', status: 'rejected' },
+    },
+  ])('$tool passes $rpc its precise fields', async ({ tool, args, rpc: name, params, receipt }) => {
+    const h = harness()
+    const restRpc = vi.fn(async (called: string, body: Record<string, unknown>) => (
+      called === name ? receipt : h.deps.restRpc(called, body)
+    ))
+    const result = JSON.parse(await callTool(tool, args, { ...h.deps, restRpc }))
+
+    expect(restRpc.mock.calls.filter(([called]) => called !== 'chat_facts')).toEqual([
+      [name, { ...params, p_as_user_id: 'agent-1' }],
+    ])
+    const expected = 'user_id' in receipt ? { ...receipt, user_id: `user:${receipt.user_id}` } : receipt
+    expect(result).toMatchObject(expected)
+  })
+
+  test('group_info does not run the admin RPC for a topic', async () => {
+    const h = harness()
+    const restRpc = vi.fn(async () => [{ id: chatId, kind: 'topic' }])
+    await expect(callTool('group_info', { chat_id: chatId }, { ...h.deps, restRpc }))
+      .rejects.toThrow('group_info: chat_id must identify a group')
+    expect(restRpc).toHaveBeenCalledTimes(1)
+    expect(restRpc).toHaveBeenCalledWith('chat_facts', { p_chat_id: chatId, p_as_user_id: 'agent-1' })
+  })
+})
+
 describe('message_send whisper (#6835)', () => {
   async function send(h: ReturnType<typeof harness>, args: Record<string, unknown>, context: Record<string, unknown> = TEST_CONTEXT) {
     const server = createGuguImServerImpl(() => context, { trackRequest: passThrough, ...h.deps })
