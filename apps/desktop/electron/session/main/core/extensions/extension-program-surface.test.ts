@@ -91,8 +91,9 @@ const dispatchForApp = vi.fn(async (_id: string, args: { to?: unknown }) => ({ t
 const messagesHistory = vi.fn(async () => ({ messages: [], next: null }));
 vi.mock('@main/core/extensions/extension-send', () => ({ dispatchForApp, messagesForApp: { history: messagesHistory, search: vi.fn() } }));
 
-const { attachProgramSurface, endCallsIn } = await import('./extension-program-surface');
-const { notifyGroupWorkspaceChanged, setExtensionBridgeHost } = await import('./extension-bridge');
+const { attachProgramSurface, endCallsIn, setProgramSurfaceBridge } = await import('./extension-program-surface');
+const { answerCall, notifyGroupWorkspaceChanged, setExtensionBridgeHost, stopPageWatches } = await import('./extension-bridge');
+setProgramSurfaceBridge({ answerCall, stopPageWatches });
 const { APP_FRAME_MARKER } = await import('@shared/extensions/app-runtime-protocol');
 
 function fakeChild() {

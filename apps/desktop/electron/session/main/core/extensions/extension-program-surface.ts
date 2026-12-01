@@ -4,13 +4,24 @@ import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import { APP_FRAME_MARKER, fileRefOf, isWorkspace, placeOf, type FrameToHost, type HostToFrame } from '@shared/extensions/app-runtime-protocol';
 import { currentAccountAccessToken } from '@main/core/extensions/account-token';
 import { log } from '@main/lib/logger';
-import type { BridgeCaller } from './extension-bridge';
+import type { BridgeCaller } from './extension-bridge-types';
+import type { answerCall, stopPageWatches } from './extension-bridge';
 import type { DesktopFilePage } from './app-files';
 import { fileSync } from './file-sync';
 import { resourceChatIdOf } from '@shared/extensions/app-files-core';
 import { extensionProjections } from './extension-projection-bridge';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { closeProgramResources, programResourceCount } from './program-resource-lifetime';
+
+type ProgramSurfaceBridge = {
+  answerCall: typeof answerCall;
+  stopPageWatches: typeof stopPageWatches;
+};
+let bridge: ProgramSurfaceBridge | undefined;
+
+export function setProgramSurfaceBridge(next: ProgramSurfaceBridge): void {
+  bridge = next;
+}
 
 /**
  * An App's MCP program as a caller of the App (摩擦单 F16, 真源 §4): the same `gugu` a page has but for a page's own
@@ -153,10 +164,12 @@ export function attachProgramSurface(extensionId: string, child: ChildProcess): 
       return;
     }
     if (frame.t !== 'call') return;
-    // Imported when called: the bridge reaches the programs (`extensionPrograms`), which reach this file.
+    if (!bridge) {
+      post({ m: APP_FRAME_MARKER, t: 'result', id: frame.id, ok: false, code: 'failed', message: 'App program bridge is not wired' });
+      return;
+    }
     const caller = callerFor(typeof frame.call === 'string' ? frame.call : undefined);
-    void import('./extension-bridge')
-      .then(({ answerCall }) => answerCall(caller, frame.method, (frame.args ?? {}) as Record<string, unknown>))
+    void bridge.answerCall(caller, frame.method, (frame.args ?? {}) as Record<string, unknown>)
       .then((answer) =>
         post(
           answer.ok
@@ -200,7 +213,7 @@ export function attachProgramSurface(extensionId: string, child: ChildProcess): 
       calls.clear();
       programCalls.delete(calls);
       fileSync.pageGone(pageId);
-      void import('./extension-bridge').then(({ stopPageWatches }) => stopPageWatches(pageId));
+      bridge?.stopPageWatches(pageId);
       closing = (async () => {
         const results = await Promise.allSettled([extensionProjections.closeProgram(pageId), closeProgramResources(pageId)]);
         const failures = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
