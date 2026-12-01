@@ -1,8 +1,9 @@
 import { messageForUser } from '@/lib/userFacingError';
 import '@/components/firstRun/first-run-onboarding.css'
 import '@/session/renderer/features/apps/app-conversation.css'
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { OCCUPATION_KEYS, OCCUPATION_OTHER_MAX, occupationComplete, type Occupation } from '@gugu/core/shared/firstRun'
 import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
@@ -81,6 +82,40 @@ export function FirstRunGate(props: { user: AuthUser; children: ReactNode }) {
 
 function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode }) {
   const { t } = useTranslation('main')
+  const progress = useFirstRunProgress(user)
+  const { state, setState, done } = progress
+  useFirstRunInstallNotices(state.kind, user)
+  const afterTheme = useFirstRunTour(setState)
+  const overlay = state.kind === 'tourChoice'
+  // 一旦进入过主界面,回到前置页也保留它:嵌入入口每个文档只求值一次。
+  const productVisible = state.kind === 'done' || state.kind === 'theme' || state.kind === 'tour' || state.kind === 'films' || (overlay && platform.kind === 'electron')
+  const [productMounted, setProductMounted] = useState(productVisible)
+  if (productVisible && !productMounted) setProductMounted(true)
+
+  const wizard = renderFirstRunWizard(user, t, progress)
+
+  // Keep the embedded product connected across setup, tour choice, tour and films.
+  const content = productMounted || productVisible ? (
+    <PhoneAgentSetupGate key={user.id} ownerId={user.id}>
+      <div className="contents" inert={!productVisible || overlay} style={productVisible ? undefined : { display: 'none' }}>{children}</div>
+      {!productVisible && wizard}
+      {state.kind === 'tourChoice' && <div className="ta-first-run ta-first-run-overlay" data-ta-scope data-testid="first-run-tour-choice"><div className="ta-onb"><StepCount step="tourChoice" />
+        <FirstRunTourChoice userId={user.id} onBack={() => setState({ kind: 'terminal' })}
+          onDone={(tour) => { rememberFirstRunDone(user.id); if (readStoredThemePackSlots() === null) setState({ kind: 'theme', tour }); else afterTheme(tour) }} /></div></div>}
+      {/* 新用户进主界面先挑一次主题(owner 11-26):背后就是真界面,点卡片实时换。关掉后才接导览。只走这一次:
+          走完已经记在账号和本机上(上一行),中途退出也不会再弹。主题按电脑存:这台电脑上已经选过(别的账号选的)就不问。 */}
+      {state.kind === 'theme' && <FirstRunThemePicker onClose={() => afterTheme(state.tour)} />}
+      {state.kind === 'tour' && <ProductTour key={user.id} userId={user.id} steps={state.steps} start={state.start} onDone={done} />}
+      {state.kind === 'films' && <FeatureFilms onClose={done} />}
+    </PhoneAgentSetupGate>
+  ) : wizard
+
+  return platform.kind === 'electron'
+    ? <FirstRunInstallProvider showNotification={state.kind === 'done'}>{content}</FirstRunInstallProvider>
+    : content
+}
+
+function useFirstRunProgress(user: AuthUser) {
   const [state, setState] = useState<GateState>({ kind: 'loading' })
   const done = useCallback(() => { rememberFirstRunDone(user.id); setState({ kind: 'done' }) }, [user.id])
   // 退回上一页时「已填的内容还在」(规范 7-2):选过的 Agent 记在这里,称呼和身份由 FirstRunProfile 从账号读回。
@@ -117,22 +152,28 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
 
   useEffect(load, [load])
 
+  return { state, setState, done, harnessPicked, backToProfile, load }
+}
+
+function useFirstRunInstallNotices(stage: GateState['kind'], user: AuthUser): void {
   useEffect(() => {
-    if (state.kind !== 'done' || platform.kind !== 'electron') return
+    if (stage !== 'done' || platform.kind !== 'electron') return
     let active = true
     void agentHomeUpgradeResults.fetch().then((homes) => {
       if (active) showAgentHomeUpgradeNotice(homes)
     }).catch((error: unknown) => log.error({ error: String(error) }, 'read configuration upgrade notices failed'))
     const stop = watchFirstInstallImportNotices(user.id)
     return () => { active = false; stop() }
-  }, [state.kind, user.id])
+  }, [stage, user.id])
+}
 
+function useFirstRunTour(setState: Dispatch<SetStateAction<GateState>>) {
   const startTour = useCallback((from: TourStepId | null) => {
     const steps = availableTourSteps()
     // 一格都找不到(功能栏没画出来):不弹指向空白的卡片(规范 2.3),直接进主界面。
     if (!steps.length) { setState({ kind: 'done' }); return }
     setState({ kind: 'tour', steps, start: from && steps.includes(from) ? from : steps[0] })
-  }, [])
+  }, [setState])
   // 「帮助与导览」(规范 4.3):从第 n 步继续、从头开始、看功能短片。老账号也只从这里看,❌ 自动重放。
   useEffect(() => {
     if (platform.kind !== 'electron') return
@@ -143,16 +184,18 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
     }
     window.addEventListener(UI_EVENTS.reopenProductTour, reopen)
     return () => window.removeEventListener(UI_EVENTS.reopenProductTour, reopen)
-  }, [startTour])
+  }, [setState, startTour])
 
   const afterTheme = (tour: boolean) => { if (tour) startTour(null); else setState({ kind: 'done' }) }
-  const overlay = state.kind === 'tourChoice'
-  // 一旦进入过主界面,回到前置页也保留它:嵌入入口每个文档只求值一次。
-  const productVisible = state.kind === 'done' || state.kind === 'theme' || state.kind === 'tour' || state.kind === 'films' || (overlay && platform.kind === 'electron')
-  const [productMounted, setProductMounted] = useState(productVisible)
-  if (productVisible && !productMounted) setProductMounted(true)
+  return afterTheme
+}
 
-  const wizard = state.kind === 'loading' ? <FullScreenLoader /> : (
+function renderFirstRunWizard(
+  user: AuthUser,
+  t: TFunction<'main'>,
+  { state, setState, done, harnessPicked, backToProfile, load }: ReturnType<typeof useFirstRunProgress>,
+) {
+  return state.kind === 'loading' ? <FullScreenLoader /> : (
     <div className="ta-first-run" data-ta-scope data-testid={`first-run-${state.kind}`}>
       <div className={`ta-onb${state.kind === 'harness' ? ' first-run-harness-panel' : state.kind === 'terminal' ? ' first-run-terminal-panel' : ''}`}>
         {state.kind === 'unreadable' ? (
@@ -184,26 +227,6 @@ function FirstRunFlow({ user, children }: { user: AuthUser; children: ReactNode 
       </div>
     </div>
   )
-
-  // Keep the embedded product connected across setup, tour choice, tour and films.
-  const content = productMounted || productVisible ? (
-    <PhoneAgentSetupGate key={user.id} ownerId={user.id}>
-      <div className="contents" inert={!productVisible || overlay} style={productVisible ? undefined : { display: 'none' }}>{children}</div>
-      {!productVisible && wizard}
-      {state.kind === 'tourChoice' && <div className="ta-first-run ta-first-run-overlay" data-ta-scope data-testid="first-run-tour-choice"><div className="ta-onb"><StepCount step="tourChoice" />
-        <FirstRunTourChoice userId={user.id} onBack={() => setState({ kind: 'terminal' })}
-          onDone={(tour) => { rememberFirstRunDone(user.id); if (readStoredThemePackSlots() === null) setState({ kind: 'theme', tour }); else afterTheme(tour) }} /></div></div>}
-      {/* 新用户进主界面先挑一次主题(owner 11-26):背后就是真界面,点卡片实时换。关掉后才接导览。只走这一次:
-          走完已经记在账号和本机上(上一行),中途退出也不会再弹。主题按电脑存:这台电脑上已经选过(别的账号选的)就不问。 */}
-      {state.kind === 'theme' && <FirstRunThemePicker onClose={() => afterTheme(state.tour)} />}
-      {state.kind === 'tour' && <ProductTour key={user.id} userId={user.id} steps={state.steps} start={state.start} onDone={done} />}
-      {state.kind === 'films' && <FeatureFilms onClose={done} />}
-    </PhoneAgentSetupGate>
-  ) : wizard
-
-  return platform.kind === 'electron'
-    ? <FirstRunInstallProvider showNotification={state.kind === 'done'}>{content}</FirstRunInstallProvider>
-    : content
 }
 
 function FirstRunProfile({ user, initial, step, onDone }: { user: AuthUser; initial: Occupation | null; step: ReactNode; onDone: () => void | Promise<void> }) {
