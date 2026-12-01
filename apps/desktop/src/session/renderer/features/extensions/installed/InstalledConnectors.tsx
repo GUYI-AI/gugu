@@ -54,6 +54,7 @@ function ConnectorItems({ render, directManagement }: Props) {
   const installedMcp = (library.servers ?? []).map((server): InstalledItem => ({
     id: `mcp:${server.name}`,
     name: server.name,
+    version: t('installedManager.source.mcp', { target: server.url ?? [server.command, ...(server.args ?? [])].filter(Boolean).join(' ') }),
     icon: (size) => <span className="gg-installed-connector-icon" style={{ width: size, height: size }}><Plug size={Math.round(size * .55)} /></span>,
     open: () => { void editMcp(server) },
     enabled: server.enabledByDefault,
@@ -67,6 +68,7 @@ function ConnectorItems({ render, directManagement }: Props) {
     return [{
       id: `integration:${integration.id}`,
       name: integration.name,
+      version: t('installedManager.source.app'),
       icon: (size) => <IntegrationIcon provider={integration.id} icon={integration.icon} size={size} />,
       open: () => setDetails(integration.id),
       busy: connections.isIntegrationMutating(integration.id),

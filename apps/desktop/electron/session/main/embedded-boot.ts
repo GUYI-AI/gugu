@@ -163,6 +163,9 @@ import { recordedSessionModelOption } from '@main/core/sessions/utils'
 import { sessionArchivalInventory, sessionArchivalState } from '@main/core/sessions/session-archival'
 export { sessionArchivalState as emdashSessionArchivalState, sessionMessageRefused as emdashSessionMessageRefused } from '@main/core/sessions/session-archival'
 import { mcpLibraryService, planLibraryMcpDelivery } from '@main/core/mcp-library/service'
+import { skillLibraryService } from '@main/core/skill-library/service'
+import { LIBRARY_SKILL_EXTENSION_ID } from '@shared/skill-library'
+import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import { mcpService } from '@main/core/mcp/services/McpService'
 import type { LibraryMcpServer } from '@shared/mcp-library'
 import type { SessionLibraryMcpFact } from '@shared/core/sessions/session-config'
@@ -2213,6 +2216,18 @@ export async function emdashLibraryMcpForSession(sessionId: string): Promise<Emd
     ? new Set((await mcpService.listForAgent(session.providerId, provision?.cwd)).map((server) => server.name))
     : new Set<string>()
   return planLibraryMcpDelivery({ servers, missing, delivery, own })
+}
+
+/**
+ * #1800 资源库 → 技能:这条会话那一家会多拿到的用户技能 —— 开着的、它自己(用户级或这个项目里)还没有同名的。
+ * 与 App 的技能同一条路进会话(`extensionSkills`),挂在哪由各家原样决定。
+ */
+export async function emdashLibrarySkillsForSession(sessionId: string): Promise<ExtensionSkill[]> {
+  const session = (await getSessions()).find((row) => row.id === sessionId)
+  if (!session) return []
+  const provision = await emdashSessionProvisionInput({ projectId: session.projectId, sessionId })
+  const { skills } = await skillLibraryService.forSession(session.providerId, provision?.cwd)
+  return skills.map((skill) => ({ extensionId: LIBRARY_SKILL_EXTENSION_ID, name: skill.name, description: skill.description, dir: skill.dir }))
 }
 
 /** 包建好以后记下这一次的送达事实(`/mcp` 面板读它)。 */

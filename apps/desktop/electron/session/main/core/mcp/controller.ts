@@ -7,6 +7,7 @@ import { mcpService } from './services/McpService';
 import { extensionsService } from '../extensions/extensions-root';
 import { sessionHostLocale } from '@main/core/host-locale';
 import { localizedManifestText } from '@shared/extensions/catalog';
+import { LIBRARY_SKILL_EXTENSION_ID } from '@shared/skill-library';
 
 /**
  * #6387 The extension's name as the person knows it. The record holds only its id: the name is
@@ -14,6 +15,8 @@ import { localizedManifestText } from '@shared/extensions/catalog';
  * programs this session still has — is shown by its id.
  */
 function extensionLabel(extensionId: string): { id: string; name: string } {
+  // #1800 Skills from the person's skill library come from no App.
+  if (extensionId === LIBRARY_SKILL_EXTENSION_ID) return { id: extensionId, name: sessionHostLocale().startsWith('zh') ? '技能库' : 'skill library' };
   try {
     return { id: extensionId, name: localizedManifestText(extensionsService().get(extensionId).manifest, sessionHostLocale()).name };
   } catch {
