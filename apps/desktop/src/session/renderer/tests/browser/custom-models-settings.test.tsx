@@ -943,12 +943,15 @@ it('a check that ran out of time keeps the saved protocols it could not decide, 
 it('manages connection settings and stages catalog changes until the connection is saved', async () => {
   const connection = { ...record(), keySaved: true, models: [{ id: 'enabled-model' }] };
   state.rows = [connection];
-  state.testResult = { kind: 'listed', models: ['catalog-model', 'enabled-model'] };
+  state.probe = { endpoints: connection.endpoints, models: ['catalog-model', 'enabled-model'], failures: [] };
   render(<CustomModelsGroup />);
   await userEvent.click(page.getByRole('button', { name: 'Manage models', exact: true }));
   const dialog = page.getByTestId('custom-model-dialog');
   await expect.element(dialog.getByTestId('custom-model-address-0')).toBeVisible();
   await expect.element(dialog.getByTestId('custom-model-key')).toBeVisible();
+  // What editing one model shows stays: the provider, and the line saying what the address takes.
+  await expect.element(dialog.getByTestId('custom-model-provider')).toBeVisible();
+  await expect.element(dialog.getByTestId('custom-model-recognized')).toBeVisible();
   const picker = dialog.getByTestId('custom-model-picker');
   const search = picker.getByRole('combobox');
   const existing = picker.getByRole('button', { name: 'Remove enabled-model' });
@@ -987,7 +990,8 @@ it('manages connection settings and stages catalog changes until the connection 
   await until('the connection editor closes', () => dialog.query() === null);
   expect(state.saved?.models).toEqual([...connection.models, { id: 'catalog-model' }]);
   expect(state.saved?.disabledModels).toEqual([]);
-  expect(state.probes).toEqual([]);
+  // As editing one model does (dev): the saved key at the saved address is asked about the connection's first model.
+  expect(state.probes[0]).toEqual({ connectionId: connection.id, baseUrl: 'https://provider.test/v1', modelId: 'enabled-model' });
 });
 
 
@@ -997,7 +1001,7 @@ it('applies advanced changes to all selected models and preserves their other se
     { id: 'second', image: false, efforts: ['high'] as const, defaultEffort: 'high' as const },
   ].map(model => ({ ...model, efforts: [...model.efforts] })), disabledModels: [{ id: 'disabled', image: false }] };
   state.rows = [connection];
-  state.testResult = { kind: 'listed', models: ['first', 'second', 'disabled'] };
+  state.probe = { endpoints: connection.endpoints, models: ['first', 'second', 'disabled'], failures: [] };
   render(<CustomModelsGroup />);
   await userEvent.click(page.getByRole('button', { name: 'Manage models', exact: true }));
   const dialog = page.getByTestId('custom-model-dialog');
@@ -1038,7 +1042,7 @@ it('applies advanced changes to all selected models and preserves their other se
 it('sets the max context of all selected models the way one model form does', async () => {
   const connection = { ...record(), keySaved: true, models: [{ id: 'first' }, { id: 'second', contextWindow: 400_000 }] };
   state.rows = [connection];
-  state.testResult = { kind: 'listed', models: ['first', 'second'] };
+  state.probe = { endpoints: connection.endpoints, models: ['first', 'second'], failures: [] };
   render(<CustomModelsGroup />);
   await userEvent.click(page.getByRole('button', { name: 'Manage models', exact: true }));
   const advanced = page.getByTestId('custom-model-dialog').getByTestId('custom-model-advanced');
@@ -1049,4 +1053,26 @@ it('sets the max context of all selected models the way one model form does', as
     { id: 'first', contextWindow: 300_000, contextLengths: [300_000], defaultContextLength: 300_000 },
     { id: 'second', contextWindow: 400_000, contextLengths: [300_000], defaultContextLength: 300_000 },
   ]);
+});
+
+it('shows a setting the selected models disagree on as a dash, not as unchecked', async () => {
+  const connection = { ...record(), keySaved: true, models: [{ id: 'first', image: true }, { id: 'second', image: false }] };
+  state.rows = [connection];
+  state.probe = { endpoints: connection.endpoints, models: ['first', 'second'], failures: [] };
+  render(<CustomModelsGroup />);
+  await userEvent.click(page.getByRole('button', { name: 'Manage models', exact: true }));
+  const advanced = page.getByTestId('custom-model-dialog').getByTestId('custom-model-advanced');
+  const mixed = advanced.getByRole('checkbox', { name: 'Image input', exact: true });
+  const checked = advanced.getByRole('checkbox', { name: 'Tool calling', exact: true });
+  await expect.element(mixed).toHaveAttribute('aria-checked', 'mixed');
+  await expect.element(checked).toHaveAttribute('aria-checked', 'true');
+  const box = (locator: typeof mixed) => {
+    const element = locator.element();
+    const mark = element.querySelector<SVGElement>('[data-slot=checkbox-indicator] svg');
+    return { fill: getComputedStyle(element).backgroundColor, mark: mark ? mark.getBoundingClientRect().width > 0 : false, glyph: mark?.innerHTML ?? '' };
+  };
+  // The dash sits on the same fill as a checked box, and it is not the check mark.
+  expect(box(mixed).mark).toBe(true);
+  expect(box(mixed).fill).toBe(box(checked).fill);
+  expect(box(mixed).glyph).not.toBe(box(checked).glyph);
 });

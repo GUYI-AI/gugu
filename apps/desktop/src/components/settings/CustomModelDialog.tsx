@@ -179,11 +179,9 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const address = !preset && normalized?.[0] ? normalized[0].baseUrl : null;
   const keySource = typedKey ? { apiKey: typedKey } : connection?.keySaved ? { connectionId: connection.id } : null;
   // The check asks about the model named here, once the person has named one (gugu-dev#1617).
-  const namedModel = manageCatalog ? '' : modelName.trim();
-  // A saved connection whose address and key are untouched lists its models through what it saved.
-  const savedConnectionUnchanged = manageCatalog && !!connection?.keySaved && !typedKey && endpoints === connection.endpoints;
+  // Managing a whole connection, the check asks about its first model, as editing that model does.
+  const namedModel = manageCatalog ? connection?.models[0]?.id ?? '' : modelName.trim();
   const source: ConnectionModelSource | null = !keySource || !normalized ? null
-    : savedConnectionUnchanged && connection ? { connectionId: connection.id }
     : address ? { ...keySource, baseUrl: address, ...(namedModel ? { modelId: namedModel } : {}) } : { ...keySource, endpoints: normalized };
   const list = useConnectionModelList(machine, source);
   // The address and key the list is read for; naming a model asks again, and the list read so far stays offered meanwhile.
@@ -338,7 +336,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       let unverified: boolean | undefined;
       /** Why the connection is saved unverified: kept with it for diagnosis, never shown (owner 2026-11-27: a chat that fails says so). */
       let unverifiedReason: NonNullable<CustomModelMeta['unverifiedReason']> | undefined;
-      if (address && keySource && !savedConnectionUnchanged) {
+      if (address && keySource) {
         // What this test or the background check found; an address neither answered is checked again with the model named here.
         saved = checked;
         if (!saved.length) {
@@ -519,7 +517,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
         <DialogTitle>{translate(connection ? 'customModels.edit' : group === 'coding-plan' ? 'customModels.addPlan' : group === 'api' ? 'customModels.addApi' : 'customModels.add')}</DialogTitle>
       </DialogHeader>
       <DialogContentArea className="gg-model-dialog-body">
-        {!manageCatalog && <div className="gg-model-field">
+        <div className="gg-model-field">
           <span className="gg-model-field-label flex items-center justify-between">{translate(group === 'coding-plan' ? 'customModels.plan' : 'customModels.provider')}{(preset || accountProvider) && <Button type="button" size="sm" variant="link" className="gg-model-provider-link" onClick={() => openExternalLinkInBrowser(accountProvider === 'antigravity' ? 'https://antigravity.google/docs/plans' : accountProvider === 'claude' ? 'https://claude.ai/upgrade' : accountProvider === 'codex' ? 'https://chatgpt.com/pricing' : preset!.docsUrl)}>{translate(accountProvider ? 'customModels.purchasePlan' : 'customModels.docs')} ↗</Button>}</span>
           <Combobox
             value={presetId}
@@ -548,7 +546,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
               <ComboboxEmpty>{translate('customModels.noProviders')}</ComboboxEmpty>
             </ComboboxContent>
           </Combobox>
-        </div>}
+        </div>
         {accountProvider ? accountAgent ? <SubscriptionConnections key={accountProvider} agent={accountAgent} machine={machine} modelAccount={{ onClose, onBusyChange: setAccountCreating }} /> : agentsError ? <SettingsNote tone="danger" role="alert">{errorText(agentsError)} <Button size="sm" variant="outline" onClick={retryOf(agentsReading)}>{translate('common.retry')}</Button></SettingsNote> : agents ? <SettingsNote tone="danger">{translate('customModels.accountUnavailable')}</SettingsNote> : <Unknown className="h-9 w-full" /> : <form id={formId} className="gg-model-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
           {!preset && <label className="gg-model-field"><span className="gg-model-field-label">{translate('customModels.address')}</span><Input data-testid="custom-model-address-0" type="url" required spellCheck={false} placeholder={translate('customModels.addressPlaceholder')} value={endpoints[0]?.baseUrl ?? ''} onChange={(event) => setAddress(event.target.value)} />{recognized && <span className="gg-model-hint" data-testid="custom-model-recognized">{recognized}</span>}</label>}
           <div className="gg-model-field">
