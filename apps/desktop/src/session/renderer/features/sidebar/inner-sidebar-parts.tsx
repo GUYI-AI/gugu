@@ -2,7 +2,7 @@ import './inner-sidebar-head.css';
 import { Button } from '@/components/ui/Button';
 import { PanelToggleIcon } from '@/components/PanelToggleIcon';
 import { SquarePen } from '@/lib/icons';
-import { Fragment, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useContext, type CSSProperties, type ReactNode } from 'react';
 import { Chip } from '@/components/ui/Chip';
 import { TITLEBAR_ACTION_SLOT_GAP_PX, TITLEBAR_ACTION_SLOT_WIDTH_PX } from '@/lib/window-chrome';
 import { Button as TabStripButton } from '@renderer/lib/ui/button';
@@ -10,7 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/toolti
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { INNER_FOLD_FADES, INNER_FOLD_LINE } from '@renderer/lib/layout/inner-fold-paint';
 import { cn } from '@renderer/utils/utils';
-import { setInnerSidebarFolded } from './inner-sidebar-fold';
+import { FoldThisColumn } from './inner-sidebar-fold';
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -109,15 +109,18 @@ export function InnerHeadRowLayout({
   );
 }
 
-/** 头一行最右那枚，收起这一列（#2548 ⑤）；收起后那一块正文左上角同一枚，展开它(home-column)。 */
-export function InnerSidebarFoldButton({ open = true, onClick = () => setInnerSidebarFolded(true) }: { open?: boolean; onClick?: () => void }) {
+/** 头一行最右那枚，收起这一列所在的那一块的（#2548 ⑤，@@@block-fold）；收起后那一块正文左上角同一枚，展开它(home-column)。 */
+export function InnerSidebarFoldButton({ open = true, onClick }: { open?: boolean; onClick?: () => void }) {
   const { translate } = useSessionMessages();
+  const foldThisColumn = useContext(FoldThisColumn);
+  const press = onClick ?? foldThisColumn;
+  if (!press) throw new Error('a column fold button is drawn outside a block (home-column BlockHomeColumn)');
   const label = translate(open ? 'sidebar.collapseInner' : 'sidebar.expandInner');
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          <TabStripButton size="icon-sm" variant="ghost" className="window-no-drag-region" aria-label={label} data-inner-head-fold={open ? '' : undefined} onClick={onClick}>
+          <TabStripButton size="icon-sm" variant="ghost" className="window-no-drag-region" aria-label={label} data-inner-head-fold={open ? '' : undefined} onClick={press}>
             <PanelToggleIcon open={open} />
           </TabStripButton>
         }

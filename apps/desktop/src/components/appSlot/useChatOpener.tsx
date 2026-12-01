@@ -94,14 +94,14 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
           return
         }
         if (from.at) tellFilePlace(detail.itemId, from.at)
-        return show(chatId, { kind: null, file: detail.file, itemId: detail.itemId, title: detail.name, typedName: detail.typedName }, from)
+        return show(chatId, { kind: null, file: detail.file, itemId: detail.itemId, ...(detail.snapshot !== undefined ? { snapshot: detail.snapshot } : {}), title: detail.name, typedName: detail.typedName }, from)
       }
       if (detail.choice.kind === 'one') {
         const { candidate } = detail.choice
         let opening = detail.opening
         delete detail.opening
         const takeOpening = () => { const taken = opening; opening = undefined; return taken }
-        return show(chatId, { kind: candidate.tabKind, itemId: detail.itemId, title: displayNameOf(detail.name, candidate.suffix), fileName: detail.name, typedName: detail.typedName, takeOpening }, from)
+        return show(chatId, { kind: candidate.tabKind, itemId: detail.itemId, ...(detail.snapshot !== undefined ? { snapshot: detail.snapshot } : {}), title: displayNameOf(detail.name, candidate.suffix), fileName: detail.name, typedName: detail.typedName, takeOpening }, from)
       }
       setPrompt({ ...detail, ...from, chatId })
     },
@@ -159,8 +159,8 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
       const source = 'from' in ask ? ask.from : undefined
       // Asked before its host answered: its waiting page now — or, the file open here already, that tab in front.
       if ('waiting' in ask) {
-        const { waitId, itemId, fileName, message, from, intent } = ask.waiting
-        const open = panelTabsOf(chatId).find((tab) => tab.item.itemId === itemId)
+        const { waitId, itemId, snapshot, fileName, message, from, intent } = ask.waiting
+        const open = panelTabsOf(chatId).find((tab) => tab.item.itemId === itemId && tab.item.snapshot === snapshot)
         if (open) {
           openPanelItem(chatId, open.item, { ...(from ? { from } : {}), intent: 'navigate' })
           void Promise.resolve(onShow?.(chatId, open.tabId)).catch(error => log.warn({ error: String(error) }, 'the open file could not be shown'))

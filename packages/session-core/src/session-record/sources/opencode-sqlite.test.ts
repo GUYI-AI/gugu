@@ -506,7 +506,8 @@ describe('mimocode 库(opencode 族)', () => {
     disposers.push(() => timeline.dispose());
     const turns = timeline.getSnapshot().turns;
     expect(turns).toHaveLength(1);
-    expect(turns[0].outcome?.kind).toBe('error');
+    const error = (JSON.parse(assistant.data) as { error: { data: { message: string; statusCode: number } } }).error.data;
+    expect(turns[0].outcome).toMatchObject({ kind: 'error', said: `${error.message} (HTTP ${error.statusCode})` });
   });
 
   it('主 agent 每一轮都有结局', async () => {
@@ -549,7 +550,11 @@ describe('mimocode 库(opencode 族)', () => {
     const all = await startAll(
       createOpencodeSqliteSource({ harness: 'opencode', providerSessionId: sessions[1].session.id, agentId: 'main', roots: [dbPath] })
     );
-    expect(boundaryEntries(all).map((entry) => entry.boundary)).toEqual([{ kind: 'turn_failed' }]);
+    // The rebuilt turn keeps what the gateway said and the status it answered with, as the live failure does.
+    const assistant = sessions[1].messages.find((row) => (JSON.parse(row.data) as { role: string }).role === 'assistant')!;
+    const said = (JSON.parse(assistant.data) as { error: { data: { message: string; statusCode: number } } }).error.data;
+    expect(boundaryEntries(all).map((entry) => entry.boundary))
+      .toEqual([{ kind: 'turn_failed', detail: said.message, status: said.statusCode }]);
   });
 });
 

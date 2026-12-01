@@ -66,6 +66,8 @@ export interface CodexRecord {
   turnStart: boolean
   item: CodexRecordItem | null
   end: CodexRecordEnd | null
+  /** What a failed turn's `task_complete` recorded as its error (`error.message`: the provider's body, word for word). */
+  failure?: string
   /**
    * The id of a reply or reasoning Codex completed as an item of its turn (`item_completed` `AgentMessage` /
    * `Reasoning`). Codex's own history shows those items; a model output it records with no such item is not one of
@@ -213,6 +215,8 @@ export function readCodexRecord(entry: Record<string, unknown>): CodexRecord {
         ? payload?.error == null ? 'end_turn' : 'failed'
         : event === 'turn_aborted' ? 'aborted' : null
   }
+  const failure = record.end === 'failed' ? asRecord(payload?.error)?.message : undefined
+  if (typeof failure === 'string' && failure.trim()) record.failure = failure
   if (event === 'item_completed') {
     const item = asRecord(payload?.item)
     if (item?.type === 'FileChange') record.item = readFileChange(item)

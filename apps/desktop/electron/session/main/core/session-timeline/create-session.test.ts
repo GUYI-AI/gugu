@@ -661,7 +661,7 @@ describe('attachment draft creation preflight and deferred launch', () => {
 });
 
 describe('autoReviewOffReason: why Auto mode is off on the create menu (#3940)', () => {
-  const signedOut = { cliVersion: '2.1.318', versionTooOld: false, nativeReady: false, nativeReviewer: false };
+  const signedOut = { cliVersion: '2.1.318', versionFloor: true, versionTooOld: false, nativeReady: false, nativeReviewer: false };
 
   it('a Gugu-model session on a machine with no Claude login shows the host reason, not "cannot confirm"', () => {
     expect(autoReviewOffReason({ ...signedOut, hostVerdict: true, hostReason: 'taskConfig.reviewNoReviewer' }))
@@ -675,6 +675,15 @@ describe('autoReviewOffReason: why Auto mode is off on the create menu (#3940)',
       .toBe('taskConfig.reviewEligibilityUnknown');
     expect(autoReviewOffReason({ ...signedOut, versionTooOld: true, hostVerdict: true, hostReason: 'taskConfig.reviewNoReviewer' }))
       .toBe('taskConfig.reviewVersionUnsupported');
+  });
+
+  it('an unknown version is no reason for a harness without a version floor: a CLI that does not offer Auto says so', () => {
+    // Codex declares no minimum version, so the host never reads it. A signed-in Codex whose own modes lack auto-review
+    // (0.153.0) must not read as "eligibility could not be confirmed".
+    const codex = { cliVersion: undefined, versionFloor: false, versionTooOld: false, hostVerdict: false, hostReason: undefined };
+    expect(autoReviewOffReason({ ...codex, nativeReady: true, nativeReviewer: false })).toBe('taskConfig.reviewNativeUnavailable');
+    expect(autoReviewOffReason({ ...codex, nativeReady: false, nativeReviewer: false })).toBe('taskConfig.reviewEligibilityUnknown');
+    expect(autoReviewOffReason({ ...codex, nativeReady: true, nativeReviewer: true })).toBe('taskConfig.reviewUnavailable');
   });
 
   it('a native login keeps the native reasons', () => {

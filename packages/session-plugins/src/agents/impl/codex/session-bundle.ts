@@ -649,7 +649,20 @@ function codexThreadPermission(bundle: SessionCapabilityBundle): {
   threadStart: Readonly<Record<string, string>>;
 } | undefined {
   if (!bundle.autonomy) return undefined;
-  const mode = codexPermissionMode(bundle);
+  return codexThreadPermissionFor(codexPermissionMode(bundle));
+}
+
+/**
+ * The thread permission a session in `mode` starts with: the native profile plus the `thread/start` fields. Sessions send
+ * it as `_meta.guguCodex`; the model catalog probe sends the Edit one too, so it reads the engine as a Gugu session
+ * runs it. Without it the probe thread takes the user's own `config.toml` default: a `sandbox_mode` set there leaves
+ * Codex reporting no active profile, the bridge then has no current mode to publish, and the catalog loses every
+ * permission mode, Auto among them (gugu-dev#1907).
+ */
+export function codexThreadPermissionFor(mode: CodexPermissionMode): {
+  profile: string;
+  threadStart: Readonly<Record<string, string>>;
+} {
   const autonomy = CODEX_AUTONOMY_BY_MODE[mode];
   return {
     profile: codexPermissionProfile(mode),
