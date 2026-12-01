@@ -1,4 +1,4 @@
-import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
+import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { FILE_LINK_IN_TEXT, groupFileLink, parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { personId, placeOf } from './app-runtime-protocol';
 
@@ -91,7 +91,7 @@ function queryOf(args: Record<string, unknown>): string {
 export function createAppMessages(platform: { account(): Promise<{ token: string }> }) {
   async function read(name: string, args: Record<string, unknown>, chat: string, limit: number): Promise<AppMessagesPage> {
     const { token } = await platform.account();
-    const { data, error } = await createGuguSupabaseClient({ schema: 'chat', headers: { Authorization: `Bearer ${token}` } }).rpc(name, args);
+    const { data, error } = await createBearerSupabaseClient(token, 'chat').rpc(name, args);
     if (error) throw Object.assign(new Error(error.message), { code: 'failed' as const });
     const rows = (data as MessageRow[] | null) ?? [];
     return {
