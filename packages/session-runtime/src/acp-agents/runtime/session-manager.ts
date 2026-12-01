@@ -120,7 +120,7 @@ import {
   type SessionsListModel,
 } from '../state/live-models';
 import type { AcpRuntimeDeps, AcpStartInput, SendPromptInput } from './types';
-import { ASSISTANT_IDLE_COMPACTION, CLAUDE_CACHE_LAST_REQUEST_MAX_AGE_MS, IdleCompaction, claudeCacheIdleCompaction, type IdleCompactionPolicy } from './idle-compaction';
+import { CLAUDE_CACHE_LAST_REQUEST_MAX_AGE_MS, IdleCompaction, claudeCacheIdleCompaction, type IdleCompactionPolicy } from './idle-compaction';
 import { readPromptCache, resolveClaudeIdleCompaction } from './claude-idle-compaction';
 
 type StartupSettingDimension = 'model' | 'effort' | 'fast';
@@ -265,8 +265,6 @@ export function sessionOpenMeta(input: AcpStartInput): { _meta?: Record<string, 
     input.sessionPromptCarrier === 'session-context' ? undefined : input.sessionPrompt?.trim();
   if (!input.sessionMeta && !platform) return {};
   const meta: Record<string, unknown> = { ...(input.sessionMeta ?? {}) };
-  // Trusted host scheduling policy is not provider configuration or model context.
-  delete meta.guguAssistant;
   if (platform) {
     const existing = meta.systemPrompt;
     const append = isRecord(existing) && typeof existing.append === 'string'
@@ -2386,7 +2384,6 @@ export class SessionManager implements InboundRouter {
   ): SessionRecord {
     const record = {} as SessionRecord;
     const provider = this.deps.agentHost.get(input.providerId);
-    const assistant = input.sessionMeta?.guguAssistant;
     const callbacks: SessionCellCallbacks = {
       onPromptSteered: () => this.deps.onPromptSteered?.(input.sessionId),
       onSessionStateChanged: () => this.syncRecord(record),
@@ -2478,18 +2475,14 @@ export class SessionManager implements InboundRouter {
       lastSynced: initialLastSynced(cell),
     });
     this.cells.set(input.sessionId, record);
-    if (isRecord(assistant) && assistant.idleCompaction === true) {
-      record.idleCompaction = this.idleCompactionFor(record, cell, 'assistant', ASSISTANT_IDLE_COMPACTION);
-    } else if (input.providerId === 'claude') {
-      this.armClaudeIdleCompaction(record, cell);
-    }
+    if (input.providerId === 'claude') this.armClaudeIdleCompaction(record, cell);
     return record;
   }
 
   private idleCompactionFor(
     record: SessionRecord,
     cell: SessionCell,
-    kind: 'assistant' | 'claude',
+    kind: 'claude',
     policy: IdleCompactionPolicy,
     beforeCompact: () => Promise<string | null> = async () => null,
   ): IdleCompaction {

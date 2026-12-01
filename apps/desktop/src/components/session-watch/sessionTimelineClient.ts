@@ -36,7 +36,7 @@ const localUntrimmed = localClient(false)
 const remoteClient: SessionpageTimelineClient = { ...remote, fetchSnapshot: (device, session, limit, lean) => remote.fetchSnapshot(device, session, limit ?? 30, lean) }
 
 /** `trim: false` only changes the local client; another machine always trims what it sends over the wire. */
-export function assistantTimelineClient(isLocal: boolean, options?: { trim?: boolean }): SessionpageTimelineClient {
+export function sessionTimelineClient(isLocal: boolean, options?: { trim?: boolean }): SessionpageTimelineClient {
   if (!isLocal) return remoteClient
   return options?.trim === false ? localUntrimmed : local
 }

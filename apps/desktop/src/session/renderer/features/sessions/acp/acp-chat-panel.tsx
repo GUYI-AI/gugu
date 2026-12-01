@@ -99,7 +99,7 @@ import { rpc } from '@renderer/lib/ipc';
 import { machineLabel } from '@renderer/lib/machine-clients';
 import { machineUnavailableLabel } from '../machine-unavailable-label';
 import { machineRegistry } from '@renderer/lib/machine-routing';
-import { readConversationFile } from '@/components/assistant/assistantTimelineClient';
+import { readConversationFile } from '@/components/session-watch/sessionTimelineClient';
 import { isEmbedVisible } from '@renderer/lib/portal-container';
 import { platformModelIdFromRuntimeOption, platformOptionId } from '@/session/shared/platform-model-id';
 import { openComposerImage, openDiagramViewer } from '@/lib/imageViewer';

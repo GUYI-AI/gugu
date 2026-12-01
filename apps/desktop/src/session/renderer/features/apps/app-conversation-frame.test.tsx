@@ -100,7 +100,7 @@ describe('an App\'s main page beside its bound conversation', () => {
     const anchor = find('app-conversation-panel')!.querySelector('[data-app-page-anchor]');
     expect(anchor?.contains(find('app-page'))).toBe(true);
     const { readFileSync } = await import('node:fs');
-    const css = readFileSync(`${process.cwd()}/apps/desktop/src/session/renderer/features/assistant/assistant-today.css`, 'utf8');
+    const css = readFileSync(`${process.cwd()}/apps/desktop/src/session/renderer/features/apps/app-conversation.css`, 'utf8');
     const panel = /\n\.ta-panel \{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(panel).toContain('border: 1px solid var(--ta-panel-border);');
     expect(panel).toContain('border-radius: var(--ta-radius-panel);');

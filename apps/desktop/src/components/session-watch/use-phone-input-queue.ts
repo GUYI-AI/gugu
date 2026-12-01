@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract'
 import { useConversationQueue, type ConversationQueueTarget } from '@/components/chat/useConversationQueue'
-import { assistantTimelineClient, changeConversationQueue } from '@/components/assistant/assistantTimelineClient'
+import { sessionTimelineClient, changeConversationQueue } from '@/components/session-watch/sessionTimelineClient'
 import { deleteQueuedSessionInput, editQueuedSessionInput, releaseQueuedSessionInput, reorderQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput'
 import type { SessionInput } from '@/lib/sessionInput'
 import { messageForUser } from '@/lib/userFacingError'
@@ -43,7 +43,7 @@ export function usePhoneInputQueue(target: ConversationQueueTarget, inputs: read
     } else {
       if (target.phoneHost || (!action.steers && remote.length)) return sendPhoneQueuedInputNow(target, turns, action.id, action.steers)
       if (working && !action.steers) {
-        const client = assistantTimelineClient(target.local)
+        const client = sessionTimelineClient(target.local)
         await client.cancelSessionTurn(target.deviceId, target.sessionId)
       }
       await releaseQueuedSessionInput(target.sessionId, turns, action.id, action.steers)

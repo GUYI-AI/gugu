@@ -1,7 +1,7 @@
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { AccountProject } from '@gugu/core/cloud/deviceProjects'
 import type { DeviceProject } from '@gugu/core/shared/types/deviceProject'
-import type { AssistantHomeRow } from '@/lib/assistantHome'
+import type { CloudComputerRow } from '@/lib/cloudComputerDevice'
 import { groupRowOrder } from '@/session/renderer/features/projects/stores/project-group-layout'
 
 /** 一个项目在一台机器上的那一份:那台机器、它上面的本地项目、那台发布在账号上的记录(还没读到 = undefined)。 */
@@ -26,7 +26,7 @@ const orderRow = (member: PhoneProjectMember) => ({
 export function phoneAccountProjects(
   projects: readonly AccountProject[],
   devices: readonly Device[],
-  isHome: (device: AssistantHomeRow) => boolean,
+  isHome: (device: CloudComputerRow) => boolean,
 ): PhoneAccountProject[] {
   const byDevice = new Map(devices.map((device) => [device.device_id, device]))
   const home = (deviceId: string) => isHome(byDevice.get(deviceId) ?? { device_id: deviceId })

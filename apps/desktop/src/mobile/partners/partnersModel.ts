@@ -6,7 +6,7 @@ import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatMo
 import { contactAgents, peopleContacts } from '@/components/contacts/contactSelectors'
 import { safePathSegment } from '@/session/shared/path-name'
 import type { AccountProject } from '@gugu/core/cloud/deviceProjects'
-import type { AssistantHomeRow } from '@/lib/assistantHome'
+import type { CloudComputerRow } from '@/lib/cloudComputerDevice'
 import { phoneAccountProjects } from '../phoneAccountProjects'
 
 /**
@@ -28,7 +28,7 @@ export type PartnerProject = {
 export function partnerProjects(
   accountList: readonly AccountProject[],
   devices: readonly Device[],
-  isHome: (device: AssistantHomeRow) => boolean,
+  isHome: (device: CloudComputerRow) => boolean,
 ): PartnerProject[] {
   const accounts = phoneAccountProjects(accountList, devices, isHome)
   const bound = new Set(accountList.flatMap((project) => project.bindings.map((binding) => `${binding.deviceId}:${binding.localProjectId}`)))

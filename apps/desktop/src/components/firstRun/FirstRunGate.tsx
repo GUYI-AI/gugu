@@ -1,6 +1,6 @@
 import { messageForUser } from '@/lib/userFacingError';
-import '../assistant/assistant-onboarding.css'
-import '../../session/renderer/features/assistant/assistant-today.css'
+import '@/components/firstRun/first-run-onboarding.css'
+import '@/session/renderer/features/apps/app-conversation.css'
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { OCCUPATION_KEYS, OCCUPATION_OTHER_MAX, occupationComplete, type Occupation } from '@gugu/core/shared/firstRun'
