@@ -24,8 +24,7 @@
       ],
       "ignore": [
         "tests/fixtures/**",
-        "tests/**/fixtures/**",
-        "tests/unit/desktop/assistantRules/capture.ts"
+        "tests/**/fixtures/**"
       ]
     },
     "apps/desktop": {
