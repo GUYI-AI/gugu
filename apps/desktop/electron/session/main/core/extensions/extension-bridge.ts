@@ -2176,7 +2176,7 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
     case 'notify': {
       // What a click opens is the call's to say (`open`), wherever the page that posts it is.
       const { showExtensionNotification } = await import('@main/core/extensions/extension-notifications');
-      return await showExtensionNotification({ extensionId, request: args });
+      return await showExtensionNotification({ extensionId, request: args }, deliverToExtension);
     }
 
     case 'linkTo': {
