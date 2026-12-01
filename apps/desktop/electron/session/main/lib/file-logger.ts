@@ -4,6 +4,7 @@ import { redactAll } from '@gugu/session-shared/logger';
 import { app } from 'electron';
 import type pinoLib from 'pino';
 import { flushTaskLogWrites, LOG_FILE_RETENTION, switchTaskLogFile, taskLogDestination } from '../../../foundation/lib/logger';
+import { flushDetachedLogWriter } from '../../../foundation/lib/log-pipe';
 
 // 会话页那半边的日志。宿主那半边是 `gugu-main.log`,两份并排放在同一个 logs 目录里,
 // 用户翻日志时看得见文件名 —— 所以它也得姓 gugu。
@@ -92,7 +93,7 @@ export function getLogFileDestination(): pinoLib.DestinationStream {
 
 export function flushLogWrites(): Promise<void> {
   flushTaskLogWrites();
-  return Promise.resolve();
+  return flushDetachedLogWriter();
 }
 
 /** Exported for lifecycle-script output tails. */

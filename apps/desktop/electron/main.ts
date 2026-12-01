@@ -78,6 +78,8 @@ import {
   initLogging,
   installConsoleBridge,
 } from './lib/logger'
+import { startDetachedLogWriter } from './foundation/lib/log-pipe'
+import { desktopWorkerPath } from './session/main/worker-manifest'
 import { registerAccountSessionIpcHandlers } from './account-session-ipc'
 import { createRendererLogForwarder } from './local-renderer-diagnostics'
 import { collectFeedbackAttachments } from './lib/feedback-bundle'
@@ -498,6 +500,9 @@ initLogging({
   level: app.isPackaged ? 'info' : 'debug',
   stdout: !app.isPackaged || process.env.GUGU_LOG_STDOUT === '1',
 })
+if (process.platform === 'darwin' && !SERVER_MODE) {
+  void startDetachedLogWriter(desktopWorkerPath('file-log-writer'))
+}
 installConsoleBridge()
 // core 是 transport-agnostic 的(同一份代码也跑在 cloud worker / 脚本里),所以它只认接口;
 // 主进程在这里把 pino 塞进去,core 的日志就和主进程同流、同脱敏、同落盘。

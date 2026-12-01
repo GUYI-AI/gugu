@@ -1,17 +1,17 @@
 // Main-process logging has two output formats and one implementation for writing
 // to disk. The root logger writes gugu-main.log and optionally echoes to stdout.
 // The session serializer writes gugu-task.log and installs the session log context.
-// Keep both destinations in-process for packaged Electron and the headless host.
-import { closeSync, fstatSync, mkdirSync, openSync, renameSync, statSync, writeSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+// A desktop transport can hand serialized records to an independent file writer.
+import { join } from 'node:path'
 import { Writable } from 'node:stream'
 import pino, { multistream, type DestinationStream, type Logger as PinoLogger } from 'pino'
 import { createVariadicAdapter, redactAll, redactSecrets } from '@gugu/session-shared/logger'
 import { initProcessLogging, writeLogSync } from '@gugu/session-shared/logger/node'
 
-/** 单文件上限,超了就轮转;保留 KEEP 份历史。日志是给人发回来看的,别让它无限长。两份文件同一套。 */
-const MAX_BYTES = 5 * 1024 * 1024
-export const LOG_FILE_RETENTION = 5
+import { LogFileSink, MAX_BYTES } from './log-file-sink'
+import { forwardLogRecord } from './log-pipe'
+
+export { LOG_FILE_RETENTION } from './log-file-sink'
 
 export interface LoggerOptions {
   /** 日志目录;缺省用 Electron 的 userData/logs(拿不到 electron 时退到 GUGU_LOG_DIR / 不落盘)。 */
@@ -260,165 +260,9 @@ function resolveDir(explicit?: string): string | null {
   return explicit ?? process.env.GUGU_LOG_DIR ?? null
 }
 
-const MAX_BUFFER_BYTES = 256 * 1024
-
-/** Both log formats use sync append and rotate before a line crosses the limit. */
-class LogFileSink {
-  private file: { fd: number; path: string; device: number; inode: number; bytes: number } | null = null
-  private maxBytes = MAX_BYTES
-  private buffered: string[] = []
-  private bufferedBytes = 0
-  private dropped = 0
-  private echoToStdout = false
-
-  constructor(private readonly sharedPath = false) {}
-
-  get path(): string | null {
-    return this.file?.path ?? null
-  }
-
-  write(line: string): void {
-    if (!line) return
-    if (this.file) {
-      try {
-        this.append(line)
-      } catch {
-        if (this.echoToStdout) writeStdout(line)
-      }
-      return
-    }
-    if (this.echoToStdout) {
-      writeStdout(line)
-      return
-    }
-    // The root log directory becomes available only after Electron sets userData.
-    if (this.bufferedBytes + line.length <= MAX_BUFFER_BYTES) {
-      this.buffered.push(line)
-      this.bufferedBytes += line.length
-      return
-    }
-    this.dropped += 1
-    if (this.dropped === 1) {
-      writeLogSync(2, `[logger] 日志缓冲已满(${MAX_BUFFER_BYTES} 字节)且还没拿到落盘目录 —— 后续行将被丢弃。`
-        + '请给 initLogging({dir}) 或设 GUGU_LOG_DIR。\n')
-    }
-  }
-
-  private open(path: string) {
-    const fd = openSync(path, 'a')
-    try {
-      const stat = fstatSync(fd)
-      return { fd, path, device: stat.dev, inode: stat.ino, bytes: stat.size }
-    } catch (error) {
-      this.close(fd)
-      throw error
-    }
-  }
-
-  private close(fd: number): void {
-    try {
-      closeSync(fd)
-    } catch {
-      // Logging never throws on file I/O.
-    }
-  }
-
-  private append(line: string): void {
-    const previous = this.file
-    if (!previous) return
-    let file = previous
-    if (this.sharedPath) {
-      // Desktop and the windowless host can use the same task log. If the
-      // other process rotated it, reopen the active path before appending.
-      const current = statSync(file.path, { throwIfNoEntry: false })
-      if (current && current.dev === file.device && current.ino === file.inode) {
-        file.bytes = current.size
-      } else {
-        file = this.open(file.path)
-        this.file = file
-        this.close(previous.fd)
-      }
-    }
-
-    const bytes = Buffer.from(line)
-    if (file.bytes && file.bytes + bytes.length > this.maxBytes) {
-      this.file = null
-      this.close(file.fd)
-      try {
-        this.rotate(file.path)
-      } catch {
-        // Another process may have rotated the task file first.
-      }
-      try {
-        file = this.open(file.path)
-        this.file = file
-      } catch (error) {
-        this.giveUp(!this.sharedPath)
-        throw error
-      }
-      if (file.bytes && file.bytes + bytes.length > this.maxBytes) return
-    }
-    for (let offset = 0; offset < bytes.length;) {
-      const written = writeSync(file.fd, bytes, offset, bytes.length - offset)
-      if (written === 0) break
-      offset += written
-      file.bytes += written
-    }
-  }
-
-  private rotate(path: string): void {
-    for (let i = LOG_FILE_RETENTION - 1; i >= 1; i -= 1) {
-      try {
-        renameSync(`${path}.${i}`, `${path}.${i + 1}`)
-      } catch {
-        // Missing backups are normal.
-      }
-    }
-    renameSync(path, `${path}.1`)
-  }
-
-  /** Open the new file before emitting an outgoing pointer or releasing the old descriptor. */
-  useFile(path: string, maxBytes = MAX_BYTES, note?: (direction: 'to' | 'from', path: string) => void): void {
-    const previous = this.file
-    if (previous?.path === path) return
-    mkdirSync(dirname(path), { recursive: true })
-    const next = this.open(path)
-    if (previous) {
-      note?.('to', path)
-      // Writing the note can rotate the previous file.
-      if (this.file) this.close(this.file.fd)
-    }
-    this.file = next
-    this.maxBytes = maxBytes
-    this.echoToStdout = false
-    const pending = this.buffered
-    const dropped = this.dropped
-    this.reset()
-    for (const line of pending) this.write(line)
-    if (dropped) {
-      this.write(`${JSON.stringify({
-        level: 40, time: Date.now(), scope: 'logger',
-        msg: `日志目录到位前缓冲已满,丢了 ${dropped} 行(上限 ${MAX_BUFFER_BYTES} 字节)`,
-      })}\n`)
-    }
-    if (previous) note?.('from', previous.path)
-  }
-
-  giveUp(echo: boolean): void {
-    this.echoToStdout = echo
-    if (echo) for (const line of this.buffered) writeStdout(line)
-    this.reset()
-  }
-
-  private reset(): void {
-    this.buffered = []
-    this.bufferedBytes = 0
-    this.dropped = 0
-  }
-}
-
 let root: PinoLogger | null = null
-const mainSink = new LogFileSink()
+const mainSink = new LogFileSink(false, writeStdout, (path, limit, line) =>
+  forwardLogRecord({ sink: 'main', path, limit, line }))
 let logBaseDir: string | null = null
 let logMaxBytes: number | undefined
 
@@ -461,7 +305,8 @@ export function currentLogFile(): string | null {
   return mainSink.path
 }
 
-const taskSink = new LogFileSink(true)
+const taskSink = new LogFileSink(true, writeStdout, (path, limit, line) =>
+  forwardLogRecord({ sink: 'task', path, limit, line }))
 let taskLogger: ReturnType<typeof createVariadicAdapter> | undefined
 let finishTaskBootstrap: (() => void) | undefined
 
