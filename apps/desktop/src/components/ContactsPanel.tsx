@@ -362,15 +362,7 @@ function ContactsNav({
   )
 }
 
-function GroupChatsDetail({
-  groups,
-  mobile = false,
-  onBack,
-  onOpenGroupChat,
-  onCreateGroup, onGroupPin, onGroupToggleNotif, onGroupLeave,
-  groupPinned,
-  groupNotifMuted,
-}: {
+type GroupChatsDetailProps = {
   groups: ContactGroupChat[]
   mobile?: boolean
   onBack?: () => void
@@ -381,7 +373,9 @@ function GroupChatsDetail({
   onGroupLeave?: (group: ContactGroupChat) => void
   groupPinned?: Map<string, boolean>
   groupNotifMuted?: Map<string, boolean>
-}) {
+}
+
+function useGroupChatSelection(groups: ContactGroupChat[], mobile: boolean, groupPinned: GroupChatsDetailProps['groupPinned']) {
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null)
   // #1169 (b): the bare-数字群号 SEARCH/lookup (gugu-specific #653 enumeration surface) is removed —
   // typing a number no longer previews a foreign group. Token-gated JOINING moved to GroupInviteJoinModal,
@@ -391,18 +385,6 @@ function GroupChatsDetail({
     () => sortGroupChatsPinnedFirst(groups, (g) => groupPinned?.get(g.id) ?? false),
     [groups, groupPinned],
   )
-
-  const menuForGroup = (group: ContactGroupChat): ContactRowMenuActions | undefined => {
-    if (!onGroupPin || !onGroupToggleNotif || !onGroupLeave) return undefined
-    return {
-      removeLabel: ct('contextMenu.leaveGroup'), group: { chatId: group.id, role: group.my_role, name: group.name },
-      isPinned: groupPinned?.get(group.id) ?? false,
-      notifMuted: groupNotifMuted?.get(group.id) ?? group.is_muted,
-      onPin: () => onGroupPin(group),
-      onToggleNotif: () => onGroupToggleNotif(group),
-      onRemove: () => onGroupLeave(group),
-    }
-  }
 
   useEffect(() => {
     if (visibleGroups.length === 0) {
@@ -418,6 +400,28 @@ function GroupChatsDetail({
   const selectedGroup =
     visibleGroups.find((group) => group.id === selectedGroupId) ??
     (mobile ? null : (visibleGroups[0] ?? null))
+  return { visibleGroups, selectedGroup, selectedGroupId, setSelectedGroupId }
+}
+
+function groupChatMenu(
+  group: ContactGroupChat,
+  { onGroupPin, onGroupToggleNotif, onGroupLeave, groupPinned, groupNotifMuted }: Pick<GroupChatsDetailProps,
+    'onGroupPin' | 'onGroupToggleNotif' | 'onGroupLeave' | 'groupPinned' | 'groupNotifMuted'>,
+): ContactRowMenuActions | undefined {
+  if (!onGroupPin || !onGroupToggleNotif || !onGroupLeave) return undefined
+  return {
+    removeLabel: ct('contextMenu.leaveGroup'), group: { chatId: group.id, role: group.my_role, name: group.name },
+    isPinned: groupPinned?.get(group.id) ?? false,
+    notifMuted: groupNotifMuted?.get(group.id) ?? group.is_muted,
+    onPin: () => onGroupPin(group),
+    onToggleNotif: () => onGroupToggleNotif(group),
+    onRemove: () => onGroupLeave(group),
+  }
+}
+
+function GroupChatsDetail(props: GroupChatsDetailProps) {
+  const { groups, mobile = false, onBack, onOpenGroupChat, onCreateGroup, groupPinned } = props
+  const { visibleGroups, selectedGroup, selectedGroupId, setSelectedGroupId } = useGroupChatSelection(groups, mobile, groupPinned)
   const title = groupChatListTitle()
 
   if (mobile && selectedGroupId) {
@@ -469,7 +473,7 @@ function GroupChatsDetail({
                   setSelectedGroupId(group.id)
                 }}
                 cardId={group.id}
-                menu={menuForGroup(group)}
+                menu={groupChatMenu(group, props)}
               />
             ))
           )}
