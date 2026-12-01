@@ -376,7 +376,7 @@ export async function reloadSessionModel(
   const row = readSessionRow(input.conversationId);
   if (!row) return fail('session_not_found', '这台机器上没有这条会话');
   try {
-    const { reloadEmdashSession } = await import('@main/embedded-boot');
+    const { reloadEmdashSession } = await import('@main/core/sessions/session-reload');
     await reloadEmdashSession({
       sessionId: row.id,
       reason: 'model-switch',
