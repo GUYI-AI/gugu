@@ -32,8 +32,8 @@ function gate(tests: string, overrides: Record<string, string> = {}, full = test
 describe('documentation/mobile filtering with immutable Mac calls', () => {
   it('keeps both Mac calls unconditional with exact pins and original changes inputs', () => {
     for (const [id, key, input, sha] of [
-      ['session-db', 'full', 'tests-required', 'b97314c509105b6b16bf2e3d98e738200f6103b5'],
-      ['desktop-build-mac', 'desktop-mac', 'build-required', '1d2825340664d2bee0f0e5526a4ff47226a69987'],
+      ['session-db', 'full', 'tests-required', '8ca558c1a92b5e7dc9d0713844df4e1fbd53d030'],
+      ['desktop-build-mac', 'desktop-mac', 'build-required', '8ca558c1a92b5e7dc9d0713844df4e1fbd53d030'],
     ]) {
       expect(ci.jobs[id].if).toBeUndefined()
       expect(ci.jobs[id].uses).toBe(`GUYI-AI/gugu/.github/workflows/${id === 'session-db' ? 'ci-mac-session' : 'ci-mac-build'}.yml@${sha}`)
@@ -41,17 +41,28 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     }
     expect(ci.jobs['desktop-build-mac'].with['native-required']).toBe('${{ needs.changes.outputs.native }}')
   })
-  it('unconditionally expands matrix jobs while guarding every docs-only or full-run step', () => {
-    for (const [id, key] of [['unit', 'tests'], ['web-smoke', 'full']]) {
-      expect(ci.jobs[id].if).toBeUndefined()
-      expect(ci.jobs[id].strategy['fail-fast']).toBe(false)
-      for (const step of ci.jobs[id].steps) expect([
-        `needs.changes.outputs.${key} == 'true'`,
-        `\${{ always() && needs.changes.outputs.${key} == 'true' }}`,
-      ]).toContain(step.if)
-    }
-    for (const id of ['session-browser', 'projection-media', 'supabase-contract']) {
+  it('starts the unit shards without waiting and guards every step after their own exact classifier', () => {
+    const unit = ci.jobs.unit
+    expect(unit.if).toBeUndefined()
+    expect(unit.needs).toBeUndefined()
+    expect(unit.strategy['fail-fast']).toBe(false)
+    expect(unit.steps[0]).toEqual({ uses: 'actions/checkout@v4', with: { 'fetch-depth': 2 } })
+    expect(unit.steps[1]).toEqual(ci.jobs.changes.steps[1])
+    expect(unit.steps.length).toBeGreaterThan(2)
+    for (const step of unit.steps.slice(2)) expect(step.if).toBe("steps.classify.outputs.tests == 'true'")
+    // Full-run test jobs are skipped at job level, so an ordinary PR starts no runner for them.
+    for (const id of ['web-smoke', 'session-browser', 'projection-media', 'supabase-contract']) {
       expect(ci.jobs[id].if).toBe("needs.changes.outputs.full == 'true'")
+    }
+    expect(ci.jobs['web-smoke'].strategy).toBeUndefined()
+  })
+  it('skips each Mac callee route with the same caller input its child requires', () => {
+    for (const [id, input] of [['desktop-build-mac', 'build-required'], ['session-db', 'tests-required']]) {
+      const callee = reusableWorkflows[ci.jobs[id].uses]
+      const jobs = YAML.parse(callee.source).jobs
+      expect(jobs.route.if).toBe(`\${{ inputs.${input} == 'true' }}`)
+      expect(Object.values(jobs).filter(job => (job as { needs?: string }).needs === 'route')
+        .every(job => (job as { if?: string }).if === `\${{ inputs.${input} == 'true' }}`)).toBe(true)
     }
   })
   it('rejects a failed/cancelled/skipped required test, including each Mac payload, on full runs', () => {
@@ -117,12 +128,13 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       conclusion: filtered[name] ? 'skipped' : 'success',
       outputs: name === 'Detect changed areas' ? outputs(full) : undefined,
     }))
-    expect(Object.values(filtered).filter(filter => filter.output === 'full')).toHaveLength(7)
+    // session-db's route and child, four browser groups, projection-media, web-smoke and supabase-contract.
+    expect(Object.values(filtered).filter(filter => filter.output === 'full')).toHaveLength(9)
     expect(evaluateCheckSnapshots(profiles, [runsFor('false'), runsFor('false')]).verdict).toBe('GREEN')
     expect(evaluateCheckSnapshots(profiles, [runsFor('true'), runsFor('true')]).verdict).toBe('RED')
   })
   it('collects every source test command through the docs and full-run guards', () => {
-    const shards = Array.from({ length: 6 }, (_, i) => `--shard=${i + 1}/6`)
+    const shards = Array.from({ length: 3 }, (_, i) => `--shard=${i + 1}/3`)
     for (const [changedPath, full] of [
       ['tests/integration/next.test.ts', false],
       ['apps/desktop/src/App.tsx', false],
@@ -166,6 +178,26 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       changedPaths: ['tests/integration/new.test.ts'],
       workflows: [{ path: entry.path, source: YAML.stringify(entry.workflow), reusableWorkflows }],
     }])).toThrow()
+  })
+  it.each(['shallow-checkout', 'sparse-checkout', 'pinned-ref', 'reordered', 'constant-classifier', 'job-bash-env', 'job-container',
+    'job-services', 'job-defaults', 'job-condition', 'other-output', 'other-step'])('rejects a unit shard whose self-classification is %s', mutation => {
+    const entry = structuredClone(entries[0])
+    const unit = entry.workflow.jobs.unit
+    const steps = unit.steps
+    if (mutation === 'shallow-checkout') steps[0] = { uses: 'actions/checkout@v4' }
+    if (mutation === 'sparse-checkout') steps[0] = { ...steps[0], with: { ...steps[0].with, 'sparse-checkout': '.github' } }
+    if (mutation === 'pinned-ref') steps[0] = { ...steps[0], with: { ...steps[0].with, ref: 'dev' } }
+    if (mutation === 'reordered') steps.splice(0, 2, steps[1], steps[0])
+    if (mutation === 'constant-classifier') steps[1] = { ...steps[1], run: "echo 'tests=false' >> \"$GITHUB_OUTPUT\"" }
+    if (mutation === 'job-bash-env') unit.env = { ...unit.env, BASH_ENV: '/tmp/hook' }
+    if (mutation === 'job-container') unit.container = 'attacker/image'
+    if (mutation === 'job-services') unit.services = { hook: { image: 'attacker/image' } }
+    if (mutation === 'job-defaults') unit.defaults = { run: { shell: 'sh' } }
+    if (mutation === 'job-condition') unit.if = "github.event_name == 'pull_request'"
+    if (mutation === 'other-output') steps.at(-1).if = "steps.classify.outputs.android == 'true'"
+    if (mutation === 'other-step') steps.at(-1).if = "steps.setup.outputs.tests == 'true'"
+    expect(() => collectAutomaticRunnerCommands({ workflows: [entry], changedPaths: ['apps/desktop/src/App.tsx'], packageScripts: {} }))
+      .toThrow('condition prevents')
   })
   it('rejects arbitrary guards and missing classifier dependency rather than exempting tests', () => {
     const entry = structuredClone(entries[0])
