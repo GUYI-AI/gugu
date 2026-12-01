@@ -5,7 +5,6 @@ import { AgentIcon } from '@renderer/lib/components/agent-icon';
 import { AgentStatusGlyph } from '@renderer/lib/components/agent-status-indicator';
 import { presentationAttention, type AgentStatusPresentation } from '@gugu/core/shared/agentStatusPresentation';
 import { ContextMenu } from '@/components/ui/Menu';
-import { Chip } from '@/components/ui/Chip';
 import { RelativeTime } from '@renderer/lib/ui/relative-time';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -72,8 +71,6 @@ type SessionRowShellProps = {
    */
   schedule?: SessionpageScheduleDigest | null;
   doneUnread: boolean;
-  /** 你在会话页问的那一轮,agent 答完了你还没看:行尾挂红点,与话题行的未读点同一枚 Chip(设计 12-01)。 */
-  replyUnread?: boolean;
   isActive: boolean;
   isCursor: boolean;
   isPendingArchive: boolean;
@@ -112,7 +109,6 @@ export function SessionRowShell({
   lastInteractedAt,
   schedule = null,
   doneUnread,
-  replyUnread = false,
   isActive,
   isCursor,
   isPendingArchive,
@@ -131,8 +127,8 @@ export function SessionRowShell({
   // 列表正文 #191C1F > 菜单键/项目行 #3B3E40 > 区段标题 #A8A9A9。会话标题是最深那一档,
   // 所以这里单独抬到 text-foreground(皮肤下 = --text-primary #171717,与 #191C1F 基本重合);
   // 行本身仍是中间档 -rest(#3C3C3C),对应 Codex 的菜单键。
-  // @@@done-unread 「做完未读」= idle + 未 seen,是正交属性不是状态(spec agent-status):用字重与
-  // 时间墨色表达。有没看过的回复另挂一枚红点(replyUnread,设计 12-01 推翻「❌ 不画点」):读的是回复账本,不是这一格状态。seen=0 只由回合结束那条边写出,所以这里不会把出生 / 退出的 idle 加粗。
+  // @@@done-unread 「做完未读」= idle + 未 seen,是正交属性不是状态(spec agent-status):只用字重与
+  // 时间墨色表达,❌ 不画点。seen=0 只由回合结束那条边写出,所以这里不会把出生 / 退出的 idle 加粗。
   // 点不开的行(#6264 机器离线)退到被动墨色 —— 列着、看得见,但一眼读得出「此刻点不动」。
   // 这一行的状态画成什么:与聊天、手机同一个 presentAgentStatus(#6448 owner 定表)。
   // 行尾那一格画的是定时那枚钟吗(owner 10-19 C:空闲时盖掉时间,别的状态的标志优先)。与下面那条状态链同一个次序。
@@ -248,9 +244,6 @@ export function SessionRowShell({
               </span>
             ) : null}
             <span className={sidebarRowRestActionsClass}>
-              {replyUnread ? (
-                <Chip tone="danger" shape="dot" role="img" aria-label={translate('sidebar.unreadReply')} title={translate('sidebar.unreadReply')} data-reply-unread="" />
-              ) : null}
               {presentation && presentationAttention(presentation) ? (
                 <span className="flex size-5 items-center justify-center">
                   <AgentStatusGlyph presentation={presentation} label={translate(`agentStatus.${presentation.label}`)} />
