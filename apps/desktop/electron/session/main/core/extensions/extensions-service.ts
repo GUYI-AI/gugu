@@ -965,6 +965,12 @@ export class ExtensionsService {
     else current.add(permission);
     if (current.size === 0) delete revocations[extensionId];
     else revocations[extensionId] = [...current];
+    this.forgetPermissionAuthorities(extensionId, permission, granted);
+    this.revocationsFile.write(revocations);
+    this.bindingAuthorityChanged(extensionId);
+  }
+
+  private forgetPermissionAuthorities(extensionId: string, permission: string, granted: boolean): void {
     if (permission === 'chat:unread') {
       this.forgetAuthorities(extensionId);
       if (!granted) this.forgetConversationUnreadBindings(extensionId);
@@ -974,8 +980,6 @@ export class ExtensionsService {
     if (permission === 'chat:files' || permission === 'chat:draft') this.unreadAuthorities.delete(extensionId);
     if (permission === 'chat:surface') this.forgetAuthorities(extensionId);
     if (permission === 'chat:schedules' || permission === 'chat:schedules:control') this.unreadAuthorities.delete(extensionId);
-    this.revocationsFile.write(revocations);
-    this.bindingAuthorityChanged(extensionId);
   }
 
   uninstall(extensionId: string): void {
