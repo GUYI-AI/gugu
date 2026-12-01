@@ -22,3 +22,12 @@ export function getOwnerTimeZoneContext(): OwnerTimeZoneContext | null {
 export function getLocalTimeZone(): string {
   return getOwnerTimeZoneContext()?.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone || FALLBACK_TIME_ZONE;
 }
+
+/**
+ * The zone this process started in, read once when this module is first evaluated. main.ts loads this module
+ * statically (through electron/server/owner-timezone.ts), so that happens before main.ts applies an inherited owner
+ * time-zone context in its body. automations/repo.ts gives a stored cron trigger without `tz` this zone: it used to
+ * read the zone at its own load, which was also before that point, and it now loads later. schedule-time.ts and
+ * validation.ts keep reading the zone live.
+ */
+export const LAUNCH_TIME_ZONE = getLocalTimeZone();

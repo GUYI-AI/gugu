@@ -72,7 +72,6 @@ import { conversationBubbleKey, latestConversationBubbleId } from './components/
 import type { ChatCaches } from './core/caches';
 import type { ThemeVarKey } from './core/config';
 import type { MeasureCtx } from './core/define';
-import { itemBlockInView, keepMounted, overscanRange, sizedRows } from './core/layout/chat-root-geometry';
 import { genericEstimate } from './core/layout/generic-estimate';
 import { SCROLL_END_EPSILON_PX } from './core/stick-to-bottom';
 import { keepUnchangedUnits, unitContainsItem, unitItemIds, unitReservedHeight } from './core/units';
@@ -124,6 +123,12 @@ const DEFAULT_CONTENT_CLASS = defaultContentClass;
 
 // Vertical breathing room added above the first row and below the last row.
 const TRANSCRIPT_VERTICAL_PADDING = 32;
+
+// Symmetric overscan used when idle or velocity unknown
+const OVERSCAN_BASE = 12;
+// Leading buffer in the direction of scroll; trailing buffer behind it
+const OVERSCAN_LEADING = 20;
+const OVERSCAN_TRAILING = 8;
 
 // Idle-time prefetch: how many rows beyond the overscan window to pre-measure
 // during requestIdleCallback slices. Rows ahead in scroll direction get a
@@ -1059,19 +1064,43 @@ export function ChatRoot(props: ChatRootProps) {
   // These functions read virt, shadow values, and Solid signals lazily (signals
   // are never subscribed inside a rAF callback — they just return cached values).
   // They must NOT write any signals or DOM nodes.
-  // The arithmetic lives in core/layout/chat-root-geometry.ts; these wrappers read the frame's inputs in order.
 
   /**
    * Computes the list of unit indices that should be rendered, using the
    * direction-aware asymmetric overscan and the current shadow scroll geometry.
    */
+  /** `next` plus the rows mounted now that still name a sized unit — a set that mounts without unmounting. */
+  function keepMounted(current: readonly number[], next: readonly number[]): number[] {
+    const n = units().length;
+    const all = new Set(next);
+    for (const i of current) if (i < n && virt.size(i) > 0) all.add(i);
+    return [...all].sort((a, b) => a - b);
+  }
+
   function computeVisible(): number[] {
-    const { start, end } = overscanRange(virt, shadowScrollTop, shadowViewHeight, scrollVelocity(), padTop());
+    const st = shadowScrollTop;
+    const vh = shadowViewHeight;
+    const v = scrollVelocity();
+    let before: number;
+    let after: number;
+    if (v > 0) {
+      before = OVERSCAN_TRAILING;
+      after = OVERSCAN_LEADING;
+    } else if (v < 0) {
+      before = OVERSCAN_LEADING;
+      after = OVERSCAN_TRAILING;
+    } else {
+      before = OVERSCAN_BASE;
+      after = OVERSCAN_BASE;
+    }
+    const { start, end } = virt.range(Math.max(0, st - padTop()), vh, before, after);
     const n = units().length;
     const visEnd = Math.min(end, n - 1);
     lastVisibleStart = start;
     lastVisibleEnd = visEnd;
-    return sizedRows(virt, start, visEnd);
+    const arr: number[] = [];
+    for (let i = start; i <= visEnd; i++) if (virt.size(i) > 0) arr.push(i);
+    return arr;
   }
 
   /**
@@ -1082,7 +1111,19 @@ export function ChatRoot(props: ChatRootProps) {
   function computeActiveUserVisible(st: number, vh: number, pt: number): boolean {
     const idx = lastUserUnitIdx();
     if (idx < 0) return true; // no user message yet — nothing to chase
-    return itemBlockInView(units(), idx, virt, st, vh, pt);
+    const us = units();
+    const itemId = us.at(idx)?.itemId;
+    if (!itemId) return true;
+    let height = 0;
+    for (let ui = idx; ui < us.length; ui++) {
+      const u = us.at(ui);
+      if (!u || u.itemId !== itemId) break;
+      height += virt.size(ui);
+    }
+    const top = virt.top(idx) + pt;
+    const bottom = top + height;
+    // Visible if the block intersects the viewport [st, st+vh].
+    return top < st + vh && bottom > st;
   }
 
   // ── Scroll intent (ScrollMode) ────────────────────────────────────────────
@@ -1601,7 +1642,7 @@ export function ChatRoot(props: ChatRootProps) {
     const followingTail = anchor().kind === 'tail' && performance.now() - lastUserScrollAt > SCROLL_SETTLE_MS;
     // Rows mounting here measure synchronously; settle their deltas before any
     // row position is computed from the new geometry.
-    setVisible(followingTail ? keepMounted(untrack(visible), nextVisible, units().length, virt) : nextVisible);
+    setVisible(followingTail ? keepMounted(untrack(visible), nextVisible) : nextVisible);
     applyAboveCompensation();
     if (followingTail) {
       if (totalDirty && needsProject) {
