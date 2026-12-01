@@ -94,7 +94,7 @@ import './installer-failure-log' // load order only: used by ./update-host
 import './macDmgUpdater' // load order only: used by ./update-host
 import './macWebAuthn' // load order only: used by ./mac-webauthn-host
 import '../shared/team-account-claims' // load order only: used by ./cloud-computer-client-host
-import { installDeepLinkHost } from './deep-link-host'
+import { installDeepLinkHost, registerDefaultDesktopProtocol } from './deep-link-host'
 import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
 import { cleanupStaleRemoteFileDirectories } from './remoteFileOpen'
 import '../shared/update-state' // load order only: used by ./update-host
@@ -1494,18 +1494,7 @@ app.whenReady().then(async () => {
     error: (message, error) => console.error(message, error),
   })
   installBuiltRendererProtocol(protocol, { appPath: app.getAppPath(), mainEntryPath: __filename })
-  // @@@deeplink-register - Packaged builds declare gugu:// via electron-builder `protocols`
-  // #6387 前缀按版本区分(见 GUGU_LINK_SCHEME):同机的正式版、Beta、开发版各认各的链接。
-  if (!IS_TEST_MODE) {
-    if (process.defaultApp) {
-      if (process.argv.length >= 2) {
-        // The app path, not `resolve(argv[1])`: the working directory is userData by now (@@@app-cwd).
-        app.setAsDefaultProtocolClient(GUGU_LINK_SCHEME, process.execPath, [app.getAppPath()])
-      }
-    } else {
-      app.setAsDefaultProtocolClient(GUGU_LINK_SCHEME)
-    }
-  }
+  registerDefaultDesktopProtocol(GUGU_LINK_SCHEME, IS_TEST_MODE)
   setupRendererCommandIpcHandlers()
   // 应用菜单(app-menu.ts):mac「咕咕」那一栏多一项「设置…」;@@@devtools-lock 锁了的包「视图」里没有
   // reload / forceReload / toggleDevTools。要在 ready 之后、窗口出现之前:菜单是原生资源,ready 前设不生效。
