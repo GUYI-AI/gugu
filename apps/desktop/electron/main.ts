@@ -231,12 +231,9 @@ import {
 import '@shared/core/sessions/session-life' // load order only: used by ./local-session-actions
 import { fetchThreadMessagesViaRest } from '@gugu/core/cloud/threadMessagesRest'
 // #4280 —— 壳的唯一 producer 住在这里,三条渠道都从它出字节。
-import {
-  formatDeliveryTimestamp,
-  type GuguIdentity,
-} from '@gugu/core/local/agent/deliveryEnvelope'
+import type { GuguIdentity } from '@gugu/core/local/agent/deliveryEnvelope'
 import { handleUnifiedSessionMessage, type UnifiedRecipientResult } from './unified-session-message'
-import { landTaskCardFirstTurn } from './sessionpage/task-card-first-turn'
+import './sessionpage/task-card-first-turn' // load order only: used by ./sessionpage-pty-start
 import './sessionpage/question-card' // load order only: used by ./local-session-actions
 import { createQuestionCardSync } from './sessionpage/question-card-sync'
 import {
@@ -265,7 +262,6 @@ import { releaseAgentLocalFootprint } from './sessionpage/agent-local-footprint'
 import {
   awaitSessionpageCloudIdentity,
   onSessionpageAgentProvisioned,
-  openOwnerDirectChatForAgent,
   cacheString,
   SESSION_CACHE_KEY,
   PARKED_SESSION_CACHE_KEY,
@@ -285,12 +281,8 @@ import {
   unregisterSessionpageDeliveryOwners,
 } from './sessionpage/sessionpage-delivery-owner-registry'
 import * as codexPtyProvisioning from './sessionpage/codex-pty-provisioning'
-import type { CodexPtyOverride } from './sessionpage/codex-pty-provisioning'
-import {
-  startSessionTuiHost,
-  type SessionTuiHostContext,
-  type SessionTuiStartInfo as EmdashPtySessionpageStartInfo,
-} from './sessionpage/session-tui-host-start'
+import './sessionpage/session-tui-host-start' // load order only: used by ./sessionpage-pty-start
+import type { SessionTuiHostContext } from './sessionpage/session-tui-host-start'
 import { hostedMcpToolsListedGate } from './sessionpage/mcp-ready-gate'
 import { resolveBootOwner, type BootOwnerAnswer } from './sessionpage/boot-owner'
 import { reconcileSessionpageAgents } from './sessionpage/sessionpage-agent-reaper'
@@ -321,10 +313,6 @@ import {
   readLocalSessionDeliveryFailuresForTest,
 } from './sessionpage/local-session-delivery'
 import { assertAgentModelSelectionOpen, listCustomModelEffortFacts, settleResidualPlatformModelAccess } from './model-access'
-import {
-  findInjectionContract,
-  hasCredentialSink,
-} from './engine-injection-contract'
 import {
   sessionBundleModelFor,
   heldPlatformModelForSession,
@@ -538,6 +526,7 @@ import { registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandler
 import { configureAutoUpdater, createUpdateHost } from './update-host'
 import { installSshMachines } from './ssh-machines-host'
 import { createLocalSessionActionDispatcher } from './local-session-actions'
+import { createLandChatPageFirstTurn, createSessionpagePtyHook } from './sessionpage-pty-start'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。
@@ -3608,90 +3597,12 @@ app.whenReady().then(async () => {
       await sessionpagePlatformHooks.onHostResume()
       await recovery.reconcileExpired()
     }
-    /**
-     * 对话页「新建 Agent」那一句 —— **它是一条真的咕咕消息,不是会话的启动参数**。
-     *
-     * 两条腿(ACP 的 `session/prompt`、PTY 的 argv/stdin)共用这一个函数,所以「首句怎么变成一条
-     * 消息」只有一条链(#4500 §二 第一禁令)。会话起来之前依序做完:
-     *   1. 私聊开好 —— 它是这条消息的容器,也是 agent 回复要落回去的地方;
-     *   2. 按 exact `messageId` **幂等**落库 —— 聊天页那个正常气泡就是它。幂等是因为 spawn 会重试
-     *      (pty 起不来、能力物化失败),重试必须收敛到同一条消息而不是又发一条;
-     *   3. 给 agent 标记已读 —— 否则收件箱读者会把同一条**再投递一遍**,变成两轮;
-     *   4. 交回 route=chat 信封,由调用方塞进这条腿自己的启动槽。
-     *
-     * ⚠️ 信封是**临时构造**的,❌ 不写进持久化的 `config.initialPrompt`(spec agent-create);
-     *    落库与重开会话读到的一直是裸文本 + 稳定 message id。
-     */
-    const landChatPageFirstTurn = async (input: {
-      sessionId: string
-      guguAgentUserId: string
-      knownChatId: string | null | undefined
-      messageId: string
-      text: string
-      files?: import('@gugu/session-core/session-record/contract').TurnFileRef[]
-      /** gugu-dev#181 派任务:首句落成这个对话里的一张任务卡(task-card-first-turn.ts),❌ 进 agent 私聊。 */
-      taskChatId?: string
-      projectId: string
-    }): Promise<{ chatId: string; render: FirstTurnRender }> => {
-      const content = input.text.trim()
-      if (!content) {
-        throw new Error(`chat-page first turn for ${input.sessionId} has no text`)
-      }
-      const auth = await getSessionpageAuth()
-      if (!auth) throw new Error('chat-page startup envelope: owner not authenticated')
-      if (input.taskChatId) {
-        const deviceId = await localDeviceId()
-        if (!deviceId) throw new Error(`task card for ${input.sessionId}: this device is not registered yet`)
-        return landTaskCardFirstTurn({
-          auth,
-          sessionId: input.sessionId,
-          projectId: input.projectId,
-          agentUserId: input.guguAgentUserId,
-          chatId: input.taskChatId,
-          messageId: input.messageId,
-          text: content,
-          files: input.files,
-          deviceId,
-          machineLabel: (await getLocalDeviceSelfSnapshot())?.label || hostname(),
-          senderIdentities: await envelopeSenderIdentities(auth.userId, auth.accessToken),
-          timestamp: formatDeliveryTimestamp(new Date().toISOString()),
-          env: process.env,
-        })
-      }
-      const chatId = input.knownChatId || await openOwnerDirectChatForAgent(
-        input.guguAgentUserId,
-        auth.accessToken,
-        process.env,
-      )
-      // The row's own text is rendered later (renderFirstTurn); landing fixes the chat facts it renders with.
-      const render: FirstTurnRender = {
-        kind: 'envelope',
-        envelope: { guguUserId: input.guguAgentUserId, chatId, messageId: input.messageId, senderUserId: auth.userId, replyTo: null, threadRootId: null },
-        identities: await envelopeSenderIdentities(auth.userId, auth.accessToken),
-        chat: { publicId: null, name: null, kind: 'dm' },
-        timestamp: formatDeliveryTimestamp(new Date().toISOString()),
-      }
-      const { error: messageError } = await makeChatClient(auth.accessToken).rpc('send_message_idempotent', {
-        p_message_id: input.messageId,
-        p_chat_id: chatId,
-        p_sender_user_id: auth.userId,
-        p_to_user_ids: [input.guguAgentUserId],
-        p_content: content,
-        p_content_type: 'text',
-        p_reply_to_message_id: null,
-        p_thread_root_id: null,
-        p_is_thread_root: false,
-        p_is_whisper: false,
-      })
-      if (messageError) throw new Error(`chat-page initial message write failed: ${messageError.message}`)
-      const { error: readError } = await makeIdentityClient(auth.accessToken).rpc('mark_read_on_deliver', {
-        p_chat_id: chatId,
-        p_message_id: input.messageId,
-        p_user_id: input.guguAgentUserId,
-      })
-      if (readError) throw new Error(`chat-page initial message read mark failed: ${readError.message}`)
-      return { chatId, render }
-    }
+    const landChatPageFirstTurn = createLandChatPageFirstTurn({
+      getSessionpageAuth,
+      localDeviceId,
+      getLocalDeviceSelfSnapshot,
+      envelopeSenderIdentities,
+    })
     ipcMain.removeHandler(SESSION_SHELL_CHANNELS.ensureAgentAddress)
     handleShellChannel(SESSION_SHELL_CHANNELS.ensureAgentAddress, (_event, input: unknown) =>
       sessionpageIdentityHost.ensureAgentAddress(input as Parameters<typeof sessionpageIdentityHost.ensureAgentAddress>[0]),
@@ -4229,96 +4140,11 @@ app.whenReady().then(async () => {
     }
     // 宿主的 hook 返回 CodexPtyOverride(env: NodeJS.ProcessEnv);会话页那侧要 Record<string, string>。
     // 在注册这一层规整一次(definedEnv),❌ 不去改会话页的类型迁就宿主。
-    const sessionpagePtyHook = async (info: EmdashPtySessionpageStartInfo): Promise<CodexPtyOverride | null> => {
-      if (process.env.GUGU_DEBUG_AUTONOMY === '1') {
-        autonomyDebugLogger.warn({
-          sessionId: info.sessionId,
-          providerId: info.providerId,
-          permissionMode: info.permissionMode,
-          resumeProviderSessionId: info.resumeProviderSessionId,
-          forkFromProviderSessionId: info.forkFromProviderSessionId,
-        }, 'main PTY hook received')
-      }
-      // Reopen with a live app-server: that process keeps the token baked into its environment
-      // at spawn. Issuing afresh here would first REVOKE that token under the live process —
-      // every turn 401s from then on — while the replacement has no consumer. Reuse the held
-      // launch; the provisioning below reuses the same app-server, and renewal keeps running
-      // on the held record. (An electron restart empties both maps together, so a fresh spawn
-      // with a fresh token is exactly what happens then.)
-      //
-      // 谁该复用、谁该重签,由引擎的注入契约说了算,不由这里认 provider 名字:令牌绑在哪个东西的
-      // 存活上是引擎的进程拓扑决定的(codex 绑 app-server,claude TUI 绑可见进程本身)。表上没有
-      // 这个引擎(插件引擎)→ 不复用,与从前一致。
-      // 平台那一半与网页版无头宿主共用同一份实现(sessionpage-platform-hooks.ts):复用判定 + 解析。
-      // 这里保留的是桌面壳**独有**的那一半 —— 与 provider hook(sidecar / 投递登记)的叠放。
-      // #5331 这两发是并发的,不是排队的:平台令牌签发(云,实测 1.4–2.2 s)与 provider 供给
-      // (身份 + 能力包物化 + sidecar,实测 1.9–3.3 s)之间没有依赖 —— 从前两段时长直接相加,
-      // 全挡在用户面前。现在同时开跑,宿主段的耗时是两者的**最大值**而不是和。
-      //
-      // ⚠️ 先挂一个空 catch:provider 那一侧若在落地令牌之前就抛,这个 promise 会没人接
-      //    (Node 把它算成 unhandledRejection,electron 里直接是一条崩溃日志)。真正的错误
-      //    仍由下面的 await 抛出来,一次都不会被吞。
-      const hookStartedAt = Date.now()
-      const platformPromise = sessionpagePlatformHooks.ptyPlatform(info).then((it) => {
-        platformMs = Date.now() - hookStartedAt
-        return it
-      })
-      platformPromise.catch(() => undefined)
-      let platformMs = 0
-      const logHookLedger = (providerMs: number, reusedHeld: boolean): void => {
-        createLogger('sessionpage/pty-start').info({
-          sessionId: info.sessionId,
-          providerId: info.providerId,
-          reusedHeld,
-          platformMs,
-          providerMs,
-          totalMs: Date.now() - hookStartedAt,
-        }, 'pty sessionpage host steps')
-      }
-      const providerStartedAt = Date.now()
-      const overridePromise = startSessionTuiHost(sessionTuiHostContext, info, platformPromise.then((it) => it.platform))
-      overridePromise.catch(() => undefined)
-      const [{ platform, reusedHeld }, override] = await Promise.all([platformPromise, overridePromise])
-      logHookLedger(Date.now() - providerStartedAt, reusedHeld)
-      if (reusedHeld) {
-        const contract = findInjectionContract(info.providerId, 'tui')
-        const clientArgs = contract && hasCredentialSink(contract, 'visibleClient', 'providerConfigArgs')
-          ? platform.clientArgs
-          : []
-        return override ? {
-          ...override,
-          args: [...override.args, ...clientArgs],
-          env: { ...platform.env, ...(override.env ?? {}) },
-        } : override
-      }
-      if (!Object.keys(platform.env).length) return override
-      if (override) {
-        // The app-server already got the relay and token when its process was built inside the
-        // hook. But the visible TUI runs codex's own login gate first — auth.json or a supported
-        // auth env var — and a platform-quota user has neither, so without this env it lands on
-        // the onboarding screen asking for an API key (owner hit this on the real rig). The TUI
-        // only draws the UI; inference stays in the app-server, and OPENAI_BASE_URL keeps any
-        // stray direct call on the relay where the token is single-model.
-        const contract = findInjectionContract(info.providerId, 'tui')
-        const clientArgs = contract && hasCredentialSink(contract, 'visibleClient', 'providerConfigArgs')
-          ? platform.clientArgs
-          : []
-        return {
-          ...override,
-          args: [...override.args, ...clientArgs],
-          env: { ...platform.env, ...(override.env ?? {}) },
-        }
-      }
-      // The plain case: no divert, so the session is pinned by environment on its own argv.
-      // A provider with no divert still gets its own argv back — the override contract requires
-      // a command, and reconstructing one here would drift from the session backend's buildCommand.
-      return {
-        command: info.baseCommand,
-        // 同样只追加(见 claude 分支的说明);非平台会话 clientArgs 为空 → argv 与从前一致。
-        args: [...info.baseArgs, ...platform.clientArgs],
-        env: { ...platform.env, ...platform.spawnEnv },
-      }
-    }
+    const sessionpagePtyHook = createSessionpagePtyHook({
+      autonomyDebugLogger,
+      sessionpagePlatformHooks,
+      sessionTuiHostContext,
+    })
     emdash.setEmdashPtySessionpageHook(async (info) => {
       const override = await sessionpagePtyHook(info)
       return override ? { ...override, env: override.env ? definedEnv(override.env) : undefined } : null
