@@ -3055,6 +3055,36 @@ describe('InitialSessionField', () => {
         .toEqual([undefined, undefined, undefined, undefined, undefined]);
     });
 
+    it('keeps a dropped file out of the chips if the attachment queue rejects it', async () => {
+      const enqueueAttachments = vi.fn<InitialSessionState['enqueueAttachments']>();
+      enqueueAttachments.mockRejectedValueOnce(new Error('queue unavailable'));
+      await renderField({ stateOverrides: { enqueueAttachments } });
+      const note = new File(['notes'], 'notes.txt', { type: 'text/plain' });
+
+      await act(async () => chatComposerProps().onFilesDropped?.([note]));
+      await flush();
+
+      expect(enqueueAttachments).toHaveBeenCalledExactlyOnceWith([note]);
+      expect(chatComposerProps().attachments).toEqual([]);
+    });
+
+    it('reports an image-only drop without enqueueing when the selected model cannot read images', async () => {
+      const enqueueAttachments = vi.fn<InitialSessionState['enqueueAttachments']>();
+      await renderField({ stateOverrides: { acceptsImageAttachments: false, enqueueAttachments } });
+      mocks.toast.mockClear();
+
+      await act(async () => chatComposerProps().onImageFilesDropped?.([
+        new File(['image'], 'shot.png', { type: 'image/png' }),
+      ]));
+
+      expect(enqueueAttachments).not.toHaveBeenCalled();
+      expect(mocks.toast).toHaveBeenCalledExactlyOnceWith({
+        title: 'customModels.imagesUnsupported',
+        variant: 'destructive',
+      });
+      expect(chatComposerProps().attachments).toEqual([]);
+    });
+
     it('a folder dropped becomes a path pill on this computer; a machine reached without SSH refuses it out loud', async () => {
       await renderField();
       mocks.droppedPath = '/Users/me/notes';
