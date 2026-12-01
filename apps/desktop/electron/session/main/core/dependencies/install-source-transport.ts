@@ -1,6 +1,6 @@
 import { isIP } from 'node:net';
 import { fetchWithEnv, type EgressFetchInit } from '@gugu/core/shared/egress';
-import { installerEnvironment } from '../../../../egress/installer';
+import { installerEnvironment } from '../../../../foundation/egress/installer';
 
 export type InstallFetch = (url: string, init?: EgressFetchInit) => Promise<Response>;
 
