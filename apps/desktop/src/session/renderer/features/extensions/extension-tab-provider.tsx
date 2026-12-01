@@ -1,12 +1,14 @@
 import { observer } from 'mobx-react-lite';
 import { useContext, useMemo } from 'react';
-import { PaneContext } from '@renderer/features/tabs/pane-context';
+import { PaneContext, type PaneContextValue } from '@renderer/features/tabs/pane-context';
 import type {
   ResolvedTab,
   TabBarItemProps,
   TabContentProps,
+  TabEntry,
   TabProvider,
   TabResource,
+  TabViewContext,
 } from '@renderer/features/tabs/core/tab-provider';
 import { createTabProvider } from '@renderer/features/tabs/core/tab-provider-registry';
 import {
@@ -14,6 +16,7 @@ import {
   GenericTabItem,
 } from '@renderer/features/tabs/tab-bar/generic-tab-item';
 import { extensionTabKind, parseExtensionTabKind } from '@shared/extensions/manifest';
+import type { TabHistorySnapshot } from '@shared/view-state';
 import { declaredMenuCommands, runExtensionCommand } from './extension-commands';
 import { ExtensionTabBadge } from './extension-tab-badge';
 import { TabKindMark } from './extension-mark';
@@ -111,6 +114,21 @@ function isPerSession(kind: string): boolean {
   return peekInstalledAppsTracked()?.allTabContributions.find((entry) => entry.kind === kind)?.perSession === true;
 }
 
+function extensionTabNavigation(
+  pane: PaneContextValue['pane'] | undefined,
+  tabId: string,
+  history: TabHistorySnapshot | undefined,
+) {
+  const opener = pane?.openerOf(tabId);
+  const backToConversation =
+    (history?.index ?? 0) === 0 && !!opener && pane!.registry.has(opener.kind) && pane!.registry.get(opener.kind).conversation === true;
+  return {
+    canBack: !!pane?.canGo(tabId, -1),
+    canForward: !!history && history.index < history.pages.length - 1,
+    backToConversation,
+  };
+}
+
 function createExtensionTabContent(extensionId: string, kind: string) {
   return observer(function ExtensionTabContent({ host, ctx }: TabContentProps) {
     const pane = useContext(PaneContext)?.pane;
@@ -125,9 +143,7 @@ function createExtensionTabContent(extensionId: string, kind: string) {
       return null;
     }
     const history = host.navigationOf(activeTab.tabId);
-    const opener = pane?.openerOf(activeTab.tabId);
-    const backToConversation = (history?.index ?? 0) === 0 && !!opener && pane!.registry.has(opener.kind) && pane!.registry.get(opener.kind).conversation === true;
-    const navigation = { canBack: !!pane?.canGo(activeTab.tabId, -1), canForward: !!history && history.index < history.pages.length - 1, backToConversation };
+    const navigation = extensionTabNavigation(pane, activeTab.tabId, history);
     const place = ctx.place;
     const sessionId = place?.kind === 'session' ? place.sessionId : undefined;
     if (!resource.filePath) {
@@ -158,6 +174,120 @@ const ExtensionTabIcon = observer(function ExtensionTabIcon({ kind, file }: { ki
 });
 
 
+function createExtensionTabBarItem(kind: string, titleOf: () => string) {
+  // Observers: the title is read through the replica's MobX tick.
+  return observer(function ExtensionTabBarItem({
+    tab,
+    host,
+    ctx,
+  }: TabBarItemProps<ExtensionTabResource>) {
+    // What the extension has said about *this* tab wins over the manifest:
+    // a live title is the whole point of letting it set one. The manifest
+    // title stays the fallback, so a tab is never nameless.
+    const place = ctx.place;
+    const sessionId = place?.kind === 'session' ? place.sessionId : null;
+    const own = extensionSurfaceStore.state(sessionId, tab.tabId);
+    // 常驻的那一格对着的是这个任务里那张常驻页,它说的话按页记;认领文件的格才各记各的。
+    const claimedFileForSurface =
+      tab.resource instanceof ExtensionTabResource ? tab.resource.filePath : undefined;
+    const perSession = isPerSession(kind);
+    const surface = claimedFileForSurface
+      ? own
+      : extensionSurfaceStore.sharedState(residentPageKey(kind, residentPlace({ ...place, tabId: tab.tabId, perSession })));
+    // GenericTabItem 是 observer(= React.memo)。每次渲染给一个新数组身份,
+    // 那层 memo 就永远比不中 —— 这是「稳定引用确有理由」的那种情况。
+    // The file this tab was opened for, when a claim opened it.
+    const claimedFile =
+      tab.resource instanceof ExtensionTabResource ? tab.resource.filePath : undefined;
+    const { translate } = useSessionMessages();
+    const kindCommands = useMemo(
+      () => [
+        // ⚠️ The escape hatch, and the reason a file claim is safe to honour at
+        // all: without it, installing an extension could make a file type
+        // unopenable — an ability no install may have. Host-provided and first,
+        // so it cannot be hidden behind an extension's own entries.
+        ...declaredMenuCommands(kind).map((command) => ({
+          id: `${kind}:${command.id}`,
+          label: command.title,
+          group: 'extension',
+          run: () => {
+            runExtensionCommand(sessionId, tab.tabId, command.id);
+          },
+        })),
+        // Whatever state the page is in (it did not load, it threw), the person can have it built again from the start.
+        {
+          id: `${kind}:reload-page`,
+          label: translate('extensions.reloadPage'),
+          group: 'extension',
+          run: () => void reloadAppPage(sessionId, tab.tabId, claimedFile),
+        },
+        {
+          id: `${kind}:app-settings`,
+          label: translate('extensions.appSettings'),
+          group: 'extension',
+          run: () => void followLink({ kind: 'app-detail', extensionId: parseExtensionTabKind(kind)!.extensionId, fromApp: true }),
+        },
+      ],
+      [claimedFile, place, sessionId, tab.tabId, translate]
+    );
+    // 同一个 App 开着两个不同目录下的同名文件:与文件页签同一条规矩,补上区分它们的那截路径(file-tab-label.ts)。
+    const claimedTabs = host.resolvedTabs.filter((t): t is ResolvedTab<ExtensionTabResource> => t.kind === kind && !!(t.resource as ExtensionTabResource).filePath);
+    const pathHint = claimedFile
+      ? fileTabLabels(claimedTabs.map((t) => ({ path: t.resource.filePath ?? '', title: null })))[claimedTabs.findIndex((t) => t.tabId === tab.tabId)]?.hint
+      : undefined;
+    const presentation = extensionTabTitle(surface, titleOf(), claimedFile ? { name: fileBaseName(claimedFile), path: claimedFile, hint: pathHint } : undefined);
+    return (
+      <GenericTabItem
+        tab={tab}
+        host={host}
+        ctx={ctx}
+        // 摩擦单 F95: a tab opened for a file says which file first — two of them, or the App's and the built-in
+        // editor's on the same file, would otherwise read the same; the App and, for same-named files, the folder follow
+        // in muted text (as a diff tab's group does). The whole path is in the tooltip.
+        label={presentation.label}
+        hint={presentation.hint}
+        tooltip={presentation.tooltip}
+        hasError={surface.error !== null}
+        preSlot={<ExtensionTabIcon kind={kind} file={claimedFile} />}
+        statusSlot={own.dirtyIn !== null
+          ? <div className="size-2 rounded-full bg-foreground" title={translate('task.unsavedChanges')} />
+          : <ExtensionTabBadge badge={surface.badge} />}
+        // Declared entries sit after the engine's own (close, split, …): the
+        // host's commands are the ones a user expects in a fixed place, and an
+        // extension does not get to push them down.
+        kindCommands={kindCommands}
+      />
+    );
+  });
+}
+
+function initializeExtensionTab(
+  extensionId: string,
+  kind: string,
+  entry: TabEntry<ExtensionTabState>,
+  ctx: TabViewContext,
+  titleOf: () => string,
+): ExtensionTabResource {
+  return new ExtensionTabResource(
+    extensionId,
+    entry.state?.filePath,
+    () => {
+      if (entry.state?.filePath) return fileBaseName(entry.state.filePath);
+      const surface = extensionSurfaceStore.sharedState(
+        residentPageKey(kind, residentPlace({ ...ctx.place, tabId: entry.tabId, perSession: isPerSession(kind) })),
+      );
+      return extensionTabTitle(surface, titleOf()).label;
+    },
+    () => extensionSurfaceStore.state(ctx.place?.kind === 'session' ? ctx.place.sessionId : null, entry.tabId).dirtyIn !== null,
+    entry.state?.byHost === true,
+  );
+}
+
+function extensionTabOpenState(kind: string, args: ExtensionTabState): ExtensionTabState {
+  if (args?.filePath) return { filePath: args.filePath, ...(args.byHost ? { byHost: true } : {}) };
+  return isPerSession(kind) ? { perSession: true } : {};
+}
+
 /**
  * Builds a tab provider for one `contributes.tabs` entry of one extension.
  *
@@ -180,12 +310,8 @@ export function createExtensionTabProvider(
     // Its own page beside the conversation takes the width its manifest declares (`sideWidth`, read now: an update can
     // change it); a file opened in it is the conversation's peer, half each.
     sideWidth: (state: ExtensionTabState) => (state?.filePath ? undefined : peekInstalledAppsTracked()?.sideWidth(kind)),
-    onBeforeOpen: (args: ExtensionTabState): ExtensionTabState => args?.filePath ? { filePath: args.filePath, ...(args.byHost ? { byHost: true as const } : {}) } : (isPerSession(kind) ? { perSession: true } : {}),
-    initialize: (entry, _handle, ctx) => new ExtensionTabResource(extensionId, entry.state?.filePath, () => {
-      if (entry.state?.filePath) return fileBaseName(entry.state.filePath);
-      const surface = extensionSurfaceStore.sharedState(residentPageKey(kind, residentPlace({ ...ctx.place, tabId: entry.tabId, perSession: isPerSession(kind) })));
-      return extensionTabTitle(surface, titleOf()).label;
-    }, () => extensionSurfaceStore.state(ctx.place?.kind === 'session' ? ctx.place.sessionId : null, entry.tabId).dirtyIn !== null, entry.state?.byHost === true),
+    onBeforeOpen: (args: ExtensionTabState) => extensionTabOpenState(kind, args),
+    initialize: (entry, _handle, ctx) => initializeExtensionTab(extensionId, kind, entry, ctx, titleOf),
     dispose: (entry, resource: ExtensionTabResource, ctx) => {
       // A reopened tab starts at its manifest title, not at what an earlier one was told.
       const sessionId = ctx.place?.kind === 'session' ? ctx.place.sessionId : null;
@@ -195,90 +321,7 @@ export function createExtensionTabProvider(
     onBeforeClose: (entry, _resource, ctx) => confirmCloseOfUnsaved(ctx.place?.kind === 'session' ? ctx.place.sessionId : null, entry.tabId, entry.state?.filePath),
     closed: (tabId, ctx) => extensionViewStore.closeSlot(ctx.place?.kind === 'session' ? ctx.place.sessionId : null, tabId),
 
-    // Observers: the title is read through the replica's MobX tick.
-    TabBarItem: observer(function ExtensionTabBarItem({
-      tab,
-      host,
-      ctx,
-    }: TabBarItemProps<ExtensionTabResource>) {
-      // What the extension has said about *this* tab wins over the manifest:
-      // a live title is the whole point of letting it set one. The manifest
-      // title stays the fallback, so a tab is never nameless.
-      const place = ctx.place;
-      const sessionId = place?.kind === 'session' ? place.sessionId : null;
-      const own = extensionSurfaceStore.state(sessionId, tab.tabId);
-      // 常驻的那一格对着的是这个任务里那张常驻页,它说的话按页记;认领文件的格才各记各的。
-      const claimedFileForSurface =
-        tab.resource instanceof ExtensionTabResource ? tab.resource.filePath : undefined;
-      const perSession = isPerSession(kind);
-      const surface = claimedFileForSurface
-        ? own
-        : extensionSurfaceStore.sharedState(residentPageKey(kind, residentPlace({ ...place, tabId: tab.tabId, perSession })));
-      // GenericTabItem 是 observer(= React.memo)。每次渲染给一个新数组身份,
-      // 那层 memo 就永远比不中 —— 这是「稳定引用确有理由」的那种情况。
-      // The file this tab was opened for, when a claim opened it.
-      const claimedFile =
-        tab.resource instanceof ExtensionTabResource ? tab.resource.filePath : undefined;
-      const { translate } = useSessionMessages();
-      const kindCommands = useMemo(
-        () => [
-          // ⚠️ The escape hatch, and the reason a file claim is safe to honour at
-          // all: without it, installing an extension could make a file type
-          // unopenable — an ability no install may have. Host-provided and first,
-          // so it cannot be hidden behind an extension's own entries.
-          ...declaredMenuCommands(kind).map((command) => ({
-            id: `${kind}:${command.id}`,
-            label: command.title,
-            group: 'extension',
-            run: () => {
-              runExtensionCommand(sessionId, tab.tabId, command.id);
-            },
-          })),
-          // Whatever state the page is in (it did not load, it threw), the person can have it built again from the start.
-          {
-            id: `${kind}:reload-page`,
-            label: translate('extensions.reloadPage'),
-            group: 'extension',
-            run: () => void reloadAppPage(sessionId, tab.tabId, claimedFile),
-          },
-          {
-            id: `${kind}:app-settings`,
-            label: translate('extensions.appSettings'),
-            group: 'extension',
-            run: () => void followLink({ kind: 'app-detail', extensionId: parseExtensionTabKind(kind)!.extensionId, fromApp: true }),
-          },
-        ],
-        [claimedFile, place, sessionId, tab.tabId, translate]
-      );
-      // 同一个 App 开着两个不同目录下的同名文件:与文件页签同一条规矩,补上区分它们的那截路径(file-tab-label.ts)。
-      const claimedTabs = host.resolvedTabs.filter((t): t is ResolvedTab<ExtensionTabResource> => t.kind === kind && !!(t.resource as ExtensionTabResource).filePath);
-      const pathHint = claimedFile
-        ? fileTabLabels(claimedTabs.map((t) => ({ path: t.resource.filePath ?? '', title: null })))[claimedTabs.findIndex((t) => t.tabId === tab.tabId)]?.hint
-        : undefined;
-      const presentation = extensionTabTitle(surface, titleOf(), claimedFile ? { name: fileBaseName(claimedFile), path: claimedFile, hint: pathHint } : undefined);
-      return (
-        <GenericTabItem
-          tab={tab}
-          host={host}
-          ctx={ctx}
-          // 摩擦单 F95: a tab opened for a file says which file first — two of them, or the App's and the built-in
-          // editor's on the same file, would otherwise read the same; the App and, for same-named files, the folder follow
-          // in muted text (as a diff tab's group does). The whole path is in the tooltip.
-          label={presentation.label}
-          hint={presentation.hint}
-          tooltip={presentation.tooltip}
-          hasError={surface.error !== null}
-          preSlot={<ExtensionTabIcon kind={kind} file={claimedFile} />}
-          statusSlot={own.dirtyIn !== null
-            ? <div className="size-2 rounded-full bg-foreground" title={translate('task.unsavedChanges')} />
-            : <ExtensionTabBadge badge={surface.badge} />}
-          // Declared entries sit after the engine's own (close, split, …): the
-          // host's commands are the ones a user expects in a fixed place, and an
-          // extension does not get to push them down.
-          kindCommands={kindCommands}
-        />
-      );
-    }),
+    TabBarItem: createExtensionTabBarItem(kind, titleOf),
 
     TabBarItemDragPreview: observer(function ExtensionTabDragPreview() {
       return (
