@@ -92,6 +92,15 @@ type ConfigDimension = 'model' | 'effort' | 'fast';
 type IdleAgentState = Extract<NormalizedEvent, { kind: 'agent_state'; state: 'idle' }>;
 type EndWorkOptions = { dequeueQueuedPrompt?: boolean; foreground?: TranscriptTurn['foreground']; result?: PromptResult };
 
+type QueuedLiveSetting<E extends AcpSetModeOptionError | AcpSetModelOptionError> = {
+  dimension: LiveSettingDimension;
+  value: string;
+  configId: string | null;
+  capability: LiveSettingCapability;
+  startupOnly: boolean;
+  fail: (cause: ReturnType<typeof toSerializedError>) => Result<never, E>;
+};
+
 type SendPromptOptions = {
   steerIfBusy?: boolean;
   fromQueue?: boolean;
@@ -1257,71 +1266,8 @@ export class SessionCell {
         message: `Cannot change ${dimension} while the current turn is in flight`,
       }));
     }
-    const run = async (): Promise<Result<LiveSettingApplyResult, E>> => {
-      // `queue-next-turn` means the provider accepts the update while a turn is active and
-      // applies it to the next turn. `reject` already returned above, so waiting here would
-      // silently turn the provider's queued capability into the old end-of-turn behavior.
-      const channel = startupOnly
-        ? this.startupChannel(dimension, configId)
-        : dimension === 'permission' && !configId && capability.channel === 'acp-config-option'
-          ? 'acp-mode'
-          : capability.channel;
-      const hasConfigTarget = dimension === 'permission' || configId !== null;
-      if (
-        hasConfigTarget
-        && (startupOnly || (channel !== 'reload-session' && channel !== 'unsupported' && channel !== 'per-prompt'))
-      ) {
-        const validation = dimension === 'permission'
-          ? this.dispatchFor<AcpSetModeOptionError>({ type: 'SetMode', modeId: value }, [
-              'invalid_state',
-              'set_mode_failed',
-            ])
-          : this.dispatchFor<AcpSetModelOptionError>(
-              { type: 'SetConfigOption', configId: configId ?? '', value },
-              ['invalid_state', 'set_config_failed'],
-            );
-        if (!validation.success) return validation as unknown as Result<LiveSettingApplyResult, E>;
-      }
-      let dispatched = false;
-      const onDispatch = () => { dispatched = true; };
-      const result = await this.applyLiveSetting(dimension, value, configId, capability, startupOnly, fail, onDispatch);
-      if (!result.success) {
-        // Local rejection cannot change provider state. Preserve any earlier uncertainty,
-        // but only a dispatched mutation can introduce a new prompt-admission block.
-        if (!dispatched) return result;
-        // A rejected enable has no toggle path back to an already displayed Off value.
-        // Confirm Off once through the same native authority so a failed optional speed
-        // choice cannot strand the next user turn or leave an unconfirmed premium tier.
-        if (dimension === 'fast' && value === 'on') {
-          const off = await this.applyLiveSetting(dimension, 'off', configId, capability, startupOnly, fail, onDispatch);
-          if (off.success && off.data.status === 'applied') {
-            this.settingsBlockedReasons.delete(dimension);
-            return result;
-          }
-        }
-        // The provider's own sentence (`data.details`), not the JSON-RPC envelope's "Internal error".
-        const causeMessage = 'cause' in result.error ? errorDetail(result.error.cause)?.split('\n')[0] : undefined;
-        this.settingsBlockedReasons.set(dimension, causeMessage ?? result.error.message ?? `Unable to apply ${dimension}`);
-        return result;
-      }
-      // 用户在会话里改了档 ⇒ 作答判据跟着换(见 autoApprovePermissions)。
-      // 启动期那一发(startupOnly)是在兑现开会话时的档,不改判据。
-      // 放权只认 provider 确认生效(`applied`);收权在 provider 接下(含 `pending_next_turn`)那一刻
-      // 就生效 —— 咕咕替用户作答的范围永远不宽于用户最新的选择。
-      if (dimension === 'permission' && !startupOnly && result.data.status !== 'restart_required') {
-        const modeId = result.data.status === 'applied' ? result.data.effectiveValue : result.data.requestedValue;
-        const fullAccess =
-          classifyProviderPermissionMode(modeId, this.deps.permissionModeMap) === 'full-access';
-        if (result.data.status === 'applied' || !fullAccess) this.autoApprovePermissions = fullAccess;
-      }
-      if (result.data.status !== 'applied') {
-        this.settingsBlockedReasons.set(dimension,
-          `Setting '${dimension}' was not confirmed (${result.data.status}); next turn is paused`);
-      } else {
-        this.settingsBlockedReasons.delete(dimension);
-      }
-      return result;
-    };
+    const setting = { dimension, value, configId, capability, startupOnly, fail };
+    const run = () => this.runQueuedSetting(setting);
 
     if (startupOnly) return run();
     this.settingsInFlight += 1;
@@ -1338,6 +1284,93 @@ export class SessionCell {
     );
     this.settingsTail = settled.then(() => undefined, () => undefined);
     return settled;
+  }
+
+  private async runQueuedSetting<E extends AcpSetModeOptionError | AcpSetModelOptionError>(
+    setting: QueuedLiveSetting<E>,
+  ): Promise<Result<LiveSettingApplyResult, E>> {
+    const { dimension, value, configId, capability, startupOnly, fail } = setting;
+    // `queue-next-turn` means the provider accepts the update while a turn is active and
+    // applies it to the next turn. `reject` already returned above, so waiting here would
+    // silently turn the provider's queued capability into the old end-of-turn behavior.
+    const channel = this.liveSettingChannel(dimension, configId, capability, startupOnly);
+    const validation = this.validateLiveSetting(dimension, value, configId, channel, startupOnly);
+    if (validation && !validation.success) return validation as unknown as Result<LiveSettingApplyResult, E>;
+    let dispatched = false;
+    const onDispatch = () => { dispatched = true; };
+    const result = await this.applyLiveSetting(dimension, value, configId, capability, startupOnly, fail, onDispatch);
+    if (!result.success) {
+      // Local rejection cannot change provider state. Preserve any earlier uncertainty,
+      // but only a dispatched mutation can introduce a new prompt-admission block.
+      if (!dispatched) return result;
+      // A rejected enable has no toggle path back to an already displayed Off value.
+      // Confirm Off once through the same native authority so a failed optional speed
+      // choice cannot strand the next user turn or leave an unconfirmed premium tier.
+      if (dimension === 'fast' && value === 'on') {
+        const off = await this.applyLiveSetting(dimension, 'off', configId, capability, startupOnly, fail, onDispatch);
+        if (off.success && off.data.status === 'applied') {
+          this.settingsBlockedReasons.delete(dimension);
+          return result;
+        }
+      }
+      // The provider's own sentence (`data.details`), not the JSON-RPC envelope's "Internal error".
+      const causeMessage = 'cause' in result.error ? errorDetail(result.error.cause)?.split('\n')[0] : undefined;
+      this.settingsBlockedReasons.set(dimension, causeMessage ?? result.error.message ?? `Unable to apply ${dimension}`);
+      return result;
+    }
+    this.recordLiveSettingConfirmation(dimension, startupOnly, result.data);
+    return result;
+  }
+
+  private liveSettingChannel(
+    dimension: LiveSettingDimension, configId: string | null, capability: LiveSettingCapability, startupOnly: boolean,
+  ): LiveSettingCapability['channel'] {
+    return startupOnly
+      ? this.startupChannel(dimension, configId)
+      : dimension === 'permission' && !configId && capability.channel === 'acp-config-option'
+        ? 'acp-mode'
+        : capability.channel;
+  }
+
+  private validateLiveSetting(
+    dimension: LiveSettingDimension, value: string, configId: string | null,
+    channel: LiveSettingCapability['channel'], startupOnly: boolean,
+  ) {
+    const hasConfigTarget = dimension === 'permission' || configId !== null;
+    if (
+      hasConfigTarget
+      && (startupOnly || (channel !== 'reload-session' && channel !== 'unsupported' && channel !== 'per-prompt'))
+    ) {
+      return dimension === 'permission'
+        ? this.dispatchFor<AcpSetModeOptionError>({ type: 'SetMode', modeId: value }, [
+            'invalid_state',
+            'set_mode_failed',
+          ])
+        : this.dispatchFor<AcpSetModelOptionError>(
+            { type: 'SetConfigOption', configId: configId ?? '', value },
+            ['invalid_state', 'set_config_failed'],
+          );
+    }
+    return undefined;
+  }
+
+  private recordLiveSettingConfirmation(dimension: LiveSettingDimension, startupOnly: boolean, result: LiveSettingApplyResult): void {
+    // 用户在会话里改了档 ⇒ 作答判据跟着换(见 autoApprovePermissions)。
+    // 启动期那一发(startupOnly)是在兑现开会话时的档,不改判据。
+    // 放权只认 provider 确认生效(`applied`);收权在 provider 接下(含 `pending_next_turn`)那一刻
+    // 就生效 —— 咕咕替用户作答的范围永远不宽于用户最新的选择。
+    if (dimension === 'permission' && !startupOnly && result.status !== 'restart_required') {
+      const modeId = result.status === 'applied' ? result.effectiveValue : result.requestedValue;
+      const fullAccess =
+        classifyProviderPermissionMode(modeId, this.deps.permissionModeMap) === 'full-access';
+      if (result.status === 'applied' || !fullAccess) this.autoApprovePermissions = fullAccess;
+    }
+    if (result.status !== 'applied') {
+      this.settingsBlockedReasons.set(dimension,
+        `Setting '${dimension}' was not confirmed (${result.status}); next turn is paused`);
+    } else {
+      this.settingsBlockedReasons.delete(dimension);
+    }
   }
 
   private finishSetting(): void {
