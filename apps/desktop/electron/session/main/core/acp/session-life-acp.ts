@@ -80,7 +80,7 @@ function beforeStartupDeadline<T>(work: Promise<T>, deadline: AbortSignal): Prom
     if (deadline.aborted) expired();
     else deadline.addEventListener('abort', expired, { once: true });
     const detach = () => deadline.removeEventListener('abort', expired);
-    void work.then(value => { detach(); resolve(value); }, error => { detach(); reject(error); });
+    void work.then(value => { detach(); resolve(value); }, (error: unknown) => { detach(); reject(error); });
   });
 }
 
@@ -283,7 +283,7 @@ export function createAcpLegAdapter(sessionId: string, fork: RuntimeFork | null)
     const { injection, facts: f } = read<Capabilities>(have.capabilities);
     void import('../asks/human-tool-wait').then(({ restoreHumanToolResults }) =>
       restoreHumanToolResults(sessionId, command.input.projectId, true))
-      .catch(error => log.error('Human tool results could not resume', { sessionId, error: String(error) }));
+      .catch((error: unknown) => log.error('Human tool results could not resume', { sessionId, error: String(error) }));
     void persistSessionMcpServers(sessionId, command.input.providerId, command.input.cwd, f.mcpDisabledServers, injection.extensionDelivery);
     const previous = fork ? null : known().providerSessionId ?? null;
     // A route-switch fork is a new native id carrying the conversation; how much of it the session itself says. Its
@@ -414,7 +414,7 @@ export function createAcpLegAdapter(sessionId: string, fork: RuntimeFork | null)
           // The attempt can stop before the platform stage took the ticket (its issue may still be out, or never answer):
           // settle only the generation this early operation owns, without waiting for it.
           lateTeardown = platformPreparation.then(generation => generation ? releaseEmdashPlatformSession(sessionId, generation) : undefined);
-          void lateTeardown.catch(error => log.warn('early platform preparation could not settle', { sessionId, error: String(error) }));
+          void lateTeardown.catch((error: unknown) => log.warn('early platform preparation could not settle', { sessionId, error: String(error) }));
         } else if (have.capabilities) await releaseEmdashPlatformSession(sessionId); // a session on its own model asks no ticket early
       } finally {
         finishPiStartup();

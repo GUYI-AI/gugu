@@ -727,9 +727,7 @@ export async function subscribeSessions(
   // 先挂上变化来源再算底:算的那一会儿里的变化不会漏(记成 dirty,底推出去后补一次)。
   const stops = [
     sessionStatusFeed(schedule),
-    tapMainEvents((channel, data) => {
-      if (changesSessionList(channel, data)) schedule();
-    }),
+    watchSessionListChanges(schedule),
   ];
   const mine = {
     stop: () => {
@@ -754,6 +752,12 @@ export async function subscribeSessions(
   ready = true;
   if (dirty) schedule();
   return { ok: true, value: { subscriptionId } };
+}
+
+function watchSessionListChanges(schedule: () => void): () => void {
+  return tapMainEvents((channel, data) => {
+    if (changesSessionList(channel, data)) schedule();
+  });
 }
 
 export function unsubscribeSessions(subscriptionId: string): void {

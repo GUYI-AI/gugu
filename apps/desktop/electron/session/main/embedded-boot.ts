@@ -453,7 +453,7 @@ export async function bootEmdashModule(ipcMain: IpcMain): Promise<void> {
 
 /** Host service readiness, rather than module initialization, starts the optional index work. */
 export function startSessionpageSearchBackfill(logger: SessionIndexLogger): void {
-  void indexSessionsInBackground(logger).catch(error => logger.error({ error: String(error) }, 'Session index failed'))
+  void indexSessionsInBackground(logger).catch((error: unknown) => logger.error({ error: String(error) }, 'Session index failed'))
 }
 
 async function maybeStartDevWsHost(): Promise<HostIpc | null> {
@@ -728,7 +728,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   appService.initialize()
   await appSettingsService.initialize()
   // 「终端」开关还没定值(升级上来的第一次启动)就按老用户迁移规则算一次写回,渲染层与新会话都读这一份。
-  await settleTerminalEnabled().catch((e) => log.warn('terminal setting: migration failed; it stays off until set', { error: e }))
+  await settleTerminalEnabled().catch((e: unknown) => log.warn('terminal setting: migration failed; it stays off until set', { error: e }))
   // #2548 一张表侧栏的第一次启动:项目里置顶的会话一并固定到左侧栏(标记守着,只一次)。失败不拦启动:标记没写,下次启动重来。
   try {
     upgradeProjectPinsToSidebarOnce()
@@ -749,15 +749,15 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
     noteDatabaseActivity()
     if (reading.status === 'idle' && reading.detail === 'done') sessionBootTasks.clearTask(sessionId)
   })
-  agentHookService.initialize().catch((e) => {
+  agentHookService.initialize().catch((e: unknown) => {
     log.error('Failed to start agent event service:', e)
   })
 
   // --- Wire surface #2: ACP + agent-config runtime workers (index.ts:159-165). ---
-  initializeAcpRuntimeProcess().catch((e) => {
+  initializeAcpRuntimeProcess().catch((e: unknown) => {
     log.error('Failed to start ACP runtime process:', e)
   })
-  initializeAgentConfigRuntimeProcess().catch((e) => {
+  initializeAgentConfigRuntimeProcess().catch((e: unknown) => {
     log.error('Failed to start agent-config runtime process:', e)
   })
   acpAgentStatusBridge.initialize()

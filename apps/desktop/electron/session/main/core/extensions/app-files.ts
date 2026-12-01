@@ -739,7 +739,7 @@ export async function renameAppFile(page: DesktopFilePage, args: { ref?: unknown
 
 /** 「设为临时 / 一直保留」: a chat file's cloud copy (a working copy's file has none). */
 export async function keepAppFile(page: DesktopFilePage, args: { refs?: unknown; how?: unknown }): Promise<{ changed: number }> {
-  const refs = (Array.isArray(args.refs) ? args.refs : []).map((ref) => fileRefOf(ref));
+  const refs = (Array.isArray(args.refs) ? args.refs : []).map((ref: unknown) => fileRefOf(ref));
   if (refs.some((ref) => !isChat(ref))) throw new AppFileError('invalid', "A working copy's file has no cloud copy to keep");
   return files.keep(chatSurface(page), { refs: refs as ChatFileRef[], how: args.how });
 }
@@ -830,7 +830,7 @@ export async function replaceAppFile(page: DesktopFilePage, args: { ref?: unknow
  * rule); a working copy's is what the App may do: `files:write`, wherever the working copy is.
  */
 export async function appFilesCanDelete(page: DesktopFilePage, args: { refs?: unknown }): Promise<boolean[]> {
-  const refs = (Array.isArray(args.refs) ? args.refs : []).map((ref) => fileRefOf(ref));
+  const refs = (Array.isArray(args.refs) ? args.refs : []).map((ref: unknown) => fileRefOf(ref));
   const chat = await files.canDelete(chatSurface(page), { refs: refs.filter(isChat) });
   let next = 0;
   const mayWrite = extensionsService().hasCapability(page.extensionId, 'files:write');

@@ -68,7 +68,7 @@ class AcpAgentStatusBridge {
       return;
     }
     void this.attach()
-      .catch((error) => {
+      .catch((error: unknown) => {
         // 不重试:下一个起来的运行时会再叫到这里(会话启动就会拉起它)。
         log.warn('ACP agent status bridge failed to attach; it attaches when the runtime next comes up', {
           error: String(error),
@@ -106,7 +106,7 @@ class AcpAgentStatusBridge {
       const handle = await initializeAcpRuntimeProcess();
       this.processExitUnsubscribe = handle.process.onExit((exit) => {
         if (exit.willRestart) return;
-        void this.resetAll().catch((error) => {
+        void this.resetAll().catch((error: unknown) => {
           log.warn('ACP agent status bridge failed to reset statuses on disconnect', {
             error: String(error),
           });
@@ -226,7 +226,7 @@ class AcpAgentStatusBridge {
             sessionId: action.sessionId,
             projectId: action.projectId,
           })
-          .catch((error) => {
+          .catch((error: unknown) => {
             log.warn('ACP agent status bridge failed to reset session status', {
               sessionId: action.sessionId,
               error: String(error),

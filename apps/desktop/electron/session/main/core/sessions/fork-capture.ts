@@ -104,7 +104,7 @@ export function scheduleExternalForkCapture(projectId: string, sessionId?: strin
   lastScanAt.set(projectId, now);
   inFlight.add(projectId);
   void captureExternalForks(projectId, ...sessionWorkspaceManager.sessionsOf(projectId), ...(sessionId ? [sessionId] : []))
-    .catch((error) => {
+    .catch((error: unknown) => {
       log.warn('forkCapture: scan failed', { projectId, error: String(error) });
     })
     .finally(() => {
@@ -120,7 +120,7 @@ type CodexForkTranscript = {
 };
 
 async function listJsonlFiles(dir: string): Promise<string[]> {
-  let entries;
+  let entries: Dirent[];
   try {
     entries = await readdir(dir, { withFileTypes: true });
   } catch (error) {

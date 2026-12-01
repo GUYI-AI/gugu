@@ -235,7 +235,7 @@ export async function runMiseOperation(context: InstallCommandContext, preparati
     const output = await run(['ls', '--json', toolName]);
     const entries: unknown = JSON.parse(output);
     // Filtered 'mise ls --json TOOL' is an array; the unfiltered command returns an object.
-    if (!Array.isArray(entries) || entries.some((entry) => !entry || typeof entry.version !== 'string' || typeof entry.install_path !== 'string' || typeof entry.installed !== 'boolean')) throw new Error('Invalid mise installation inventory');
+    if (!Array.isArray(entries) || entries.some((entry: { version?: unknown; install_path?: unknown; installed?: unknown } | null) => !entry || typeof entry.version !== 'string' || typeof entry.install_path !== 'string' || typeof entry.installed !== 'boolean')) throw new Error('Invalid mise installation inventory');
     return entries;
   };
   const failure = async (error: unknown): Promise<Result<InstallCommandOutcome, InstallCommandError>> => {

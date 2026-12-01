@@ -287,7 +287,7 @@ async function downloadTo(
     try {
       return await downloadWatched(url, file, algorithm, encoding, report, watch, offset, (value) => (resumable = value));
     } catch (thrown) {
-      const error = watch.signal.aborted ? watch.signal.reason : thrown;
+      const error: unknown = watch.signal.aborted ? watch.signal.reason : thrown;
       if (attempt >= attempts || !retriesDownload(error)) throw error;
       log.warn('Connector tool download broke off; downloading again', {
         file: fileName,

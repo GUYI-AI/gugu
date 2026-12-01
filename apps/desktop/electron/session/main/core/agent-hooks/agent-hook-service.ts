@@ -195,7 +195,7 @@ export class AgentHookService implements IInitializable, IDisposable, Hookable<A
     await this.server.start(async (raw) => {
       // 这一发 spawn 的 harness 自己打回了一条 hook(❌ 宿主替它发的回合边沿):起没起来的诊断只认这一条(pty-first-turn-watch)。
       this._hooks.callHookBackground('agent:hook', { sourceId: raw.sourceId });
-      let parsed;
+      let parsed: Awaited<ReturnType<typeof parseHookEvent>>;
       try {
         parsed = await parseHookEvent(raw);
       } catch (error) {
@@ -221,7 +221,7 @@ export class AgentHookService implements IInitializable, IDisposable, Hookable<A
               providerSessionId,
             });
           })
-          .catch((error) => {
+          .catch((error: unknown) => {
             log.warn('AgentHookService: failed to persist session id', {
               ptyId: raw.ptyId,
               error: String(error),
