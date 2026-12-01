@@ -1255,3 +1255,97 @@ describe('#1449 every attachment entry uses the current-host ready gate', () => 
     opened.dispose(); if (opened !== store) store.dispose();
   });
 });
+
+describe('reattaching after a host restart', () => {
+  it('disposes a late attachment without replacing the newer live session', async () => {
+    const { store } = storeFor();
+    const older = Promise.withResolvers<ReturnType<typeof liveSession>>();
+    const disposeOlder = vi.fn<() => void>();
+    const olderSession = { ...liveSession(), dispose: disposeOlder };
+    const newerSession = liveSession();
+    create.mockImplementationOnce(() => older.promise).mockResolvedValueOnce(newerSession);
+
+    try {
+      store.bootstrap();
+      await parked(store);
+      store.reattachAfterHostReload();
+      await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+
+      store.reattachAfterHostReload();
+      await vi.waitFor(() => expect(store.session).toBe(newerSession));
+
+      older.resolve(olderSession);
+      await vi.waitFor(() => expect(disposeOlder).toHaveBeenCalledTimes(1));
+      expect(store.session).toBe(newerSession);
+      expect(store.loadError).toBeNull();
+      expect(life.start).not.toHaveBeenCalled();
+    } finally {
+      older.resolve(olderSession);
+      store.dispose();
+    }
+  });
+
+  it('surfaces an idle child session whose first utterance is absent from its transcript', async () => {
+    host.storedPages = [page()];
+    const { store } = storeFor({
+      providerId: 'claude',
+      providerSessionId: 'child-on-host',
+      spawnedBySessionId: 'parent-session',
+      firstUtterance: 'Continue the investigation',
+    });
+    create.mockResolvedValueOnce(liveSession());
+
+    try {
+      store.bootstrap();
+      await parked(store);
+      store.reattachAfterHostReload();
+
+      await vi.waitFor(() => expect(store.loadError).toMatchObject({
+        kind: 'generic',
+        message: expect.stringContaining('ACP transcript is empty'),
+      }));
+      expect(store.historyLoading).toBe(false);
+      expect(store.session).toBeNull();
+      expect(life.start).not.toHaveBeenCalled();
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('recovers an interrupted attachment when the remote link returns during the grace period', async () => {
+    const { store } = storeFor();
+    const machine = 'bootstrap-remote-link';
+    const recoveredSession = liveSession();
+    const failure = Object.assign(new Error('Wire transport disconnected'), {
+      name: 'WireError',
+      code: 'DISCONNECTED',
+    });
+    const failures: NonNullable<Store['loadError']>[] = [];
+    machineRegistry.register(machine, [store.runtimeSessionId]);
+    const stop = reaction(() => store.loadError, (error) => {
+      if (error) failures.push(error);
+    });
+    create.mockRejectedValueOnce(failure).mockResolvedValueOnce(recoveredSession);
+
+    try {
+      store.bootstrap();
+      await parked(store);
+      link.state = 'closed';
+      store.reattachAfterHostReload();
+      await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+      expect(store.session).toBeNull();
+
+      link.state = 'open';
+      for (const listener of [...link.reconnected]) listener();
+
+      await vi.waitFor(() => expect(store.session).toBe(recoveredSession));
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(failures).toEqual([]);
+      expect(life.start).not.toHaveBeenCalled();
+    } finally {
+      stop();
+      store.dispose();
+      machineRegistry.forgetMachine(machine);
+    }
+  });
+});
