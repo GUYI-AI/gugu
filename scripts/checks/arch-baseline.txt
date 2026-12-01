@@ -1,8 +1,5 @@
 # Wrong-layer imports and import cycles that exist today: lines may be removed, never added.
 # Rules and definitions: scripts/checks/arch-ratchet.mts. After a fix: node scripts/checks/arch-ratchet.mts prune
-layer session-is-self-contained apps/desktop/electron/session/main/core/agents/acp-bridge/claude-bridge.ts -> apps/desktop/electron/lib/logger.ts
-layer session-is-self-contained apps/desktop/electron/session/main/core/agents/harness-model-catalog-wiring.ts -> apps/desktop/electron/lib/logger.ts
-layer session-is-self-contained apps/desktop/electron/session/main/core/agents/harness-model-catalog.ts -> apps/desktop/electron/lib/logger.ts
 layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-send.ts -> apps/desktop/electron/realtime-channel.ts
 layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-send.ts -> apps/desktop/electron/supabase.ts
 layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/market-catalog-root.ts -> apps/desktop/electron/updateFeeds.json
