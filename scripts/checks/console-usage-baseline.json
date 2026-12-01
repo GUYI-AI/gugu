@@ -116,7 +116,7 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/chatMessageRevalidation.ts",
+    "file": "apps/desktop/src/lib/messages/chatMessageRevalidation.ts",
     "count": 2
   },
   {
@@ -126,32 +126,32 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/identityFace.ts",
+    "file": "apps/desktop/src/lib/account/identityFace.ts",
     "count": 1
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/errorRingBuffer.ts",
+    "file": "apps/desktop/src/lib/diagnostics/errorRingBuffer.ts",
     "count": 2
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/feedback.ts",
+    "file": "apps/desktop/src/lib/diagnostics/feedback.ts",
     "count": 1
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/log.ts",
+    "file": "apps/desktop/src/lib/platform/log.ts",
     "count": 5
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/realtimeChannel.ts",
+    "file": "apps/desktop/src/lib/account/realtimeChannel.ts",
     "count": 8
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/realtimeSessionManager.ts",
+    "file": "apps/desktop/src/lib/account/realtimeSessionManager.ts",
     "count": 1
   },
   {
