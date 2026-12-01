@@ -346,6 +346,17 @@ function clearReadSecrets(dataKey: Uint8Array | undefined, lease: Download | und
   if (lease) delete lease.key
 }
 
+function fileReadCacheKey({ context, revision, encrypted }: FileReadRequest, lease: Download | undefined) {
+  const digest = encrypted ? lease!.ciphertext_sha256! : revision.sha256
+  return cacheKey(context, digest ?? crypto.randomUUID())
+}
+
+function releaseFileReadCache(deps: CloudFileDependencies, source: ReturnType<typeof remoteSource>, context: FileContext, key: string) {
+  // The sink holds the bytes once read. Only an interrupted or abandoned read keeps its chunks, to resume from them.
+  if (!source.interrupted() && !context.signal?.aborted) return deps.cache.clear(key)
+  return deps.cache.rest?.(key)
+}
+
 async function readCloudFile(deps: CloudFileDependencies, transport: CloudFileTransport, revision: FileRevision, context: FileContext, encrypted: boolean, destination?: FileSink): Promise<FileBytes> {
   const input = { context, revision, ref: revisionRef(context.ref, revision), encrypted }
   // A server that knows `download_request_id` answers `download` (the lease, once the copy is ready) and checks the
@@ -360,8 +371,7 @@ async function readCloudFile(deps: CloudFileDependencies, transport: CloudFileTr
   const sign = createFileReadSigner(transport, input, authorization, accept)
   // A key still requires the current download ACL, even if every ciphertext chunk is cached.
   if (encrypted && !authorization.lease) await sign()
-  const digest = encrypted ? authorization.lease!.ciphertext_sha256! : revision.sha256
-  const key = cacheKey(context, digest ?? crypto.randomUUID())
+  const key = fileReadCacheKey(input, authorization.lease)
   const openSource = () => openFileReadSource(deps, transport, input, key, authorization, sign)
   const source = openSource()
   // @@@save-through-cache - a save to disk reads through the same chunk cache as a read for display, so a read that dies
@@ -395,9 +405,7 @@ async function readCloudFile(deps: CloudFileDependencies, transport: CloudFileTr
   } finally {
     clearReadSecrets(dataKey, authorization.lease)
     await source.dispose()
-    // The sink holds the bytes once read. Only an interrupted or abandoned read keeps its chunks, to resume from them.
-    if (!source.interrupted() && !context.signal?.aborted) await deps.cache.clear(key)
-    else await deps.cache.rest?.(key)
+    await releaseFileReadCache(deps, source, context, key)
   }
 }
 
