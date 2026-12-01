@@ -145,11 +145,10 @@ function renderSessionTree(container: HTMLElement, mountEl: HTMLElement | undefi
  * invalidation and extension wiring). Runs once per evaluation of this module.
  */
 function wireProcess(): void {
+  wireSharedPreviewViews();
   // Install the shared document listeners before any animated surface mounts.
   isAnimationWindowVisible();
-  // Portals (Base UI dialogs/popovers/tooltips + raw createPortal) must stay inside the shadow
-  // root — document.body is outside it and has none of the session page's CSS (dialogs render as bare
-  // unstyled text there). Give them a dedicated layer next to the app mount, before any init below.
+  // Portals use the mount element so they inherit the session page theme.
   const mountEl = window.__EMDASH_MOUNT__;
 
   // 页签的界面那半由这里登记(@@@tab-views):provider 里只留按 kind 取内容的薄壳。登记幂等,热更新再跑一遍无妨。
@@ -317,7 +316,6 @@ function unmountSessionPage(): void {
 
 let commandsReady = false;
 let hmrReevaluated = false;
-wireSharedPreviewViews();
 wireProcess();
 publishSessionPageEntry({ mountSessionPage, unmountSessionPage });
 // Opened on its own (session-embedded.html, no host): there is no account lifetime around it, so it mounts at once.
