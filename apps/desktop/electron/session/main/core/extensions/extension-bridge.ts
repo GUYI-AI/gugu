@@ -1115,19 +1115,21 @@ export function updateExtensionSurfaceLayout(
     const embedder = webContents.fromId(binding.embedderId);
     if (guest && !guest.isDestroyed() && guest.isFocused?.() && guest.hostWebContents?.id === binding.embedderId && embedder && !embedder.isDestroyed()) embedder.focus();
   }
-  const unchanged =
-    binding.metrics.visible === metrics.visible &&
-    binding.metrics.occluded === metrics.occluded &&
-    binding.metrics.width === metrics.width &&
-    binding.metrics.height === metrics.height &&
-    binding.metrics.x === metrics.x && binding.metrics.y === metrics.y &&
-    (['x', 'y', 'width', 'height'] as const).every(key => binding.metrics.clip?.[key] === metrics.clip?.[key]);
   // A resize drag fires continuously; re-pushing an identical context would turn
   // one drag into a stream of events every surface has to ignore.
-  if (unchanged) return;
+  if (sameSurfaceLayout(binding.metrics, metrics)) return;
   binding.metrics = metrics;
   layoutAppPageResources(webContentsId);
   pushContext(webContentsId);
+}
+
+function sameSurfaceLayout(previous: ExtensionSurfaceMetrics, metrics: ExtensionSurfaceMetrics): boolean {
+  return previous.visible === metrics.visible &&
+    previous.occluded === metrics.occluded &&
+    previous.width === metrics.width &&
+    previous.height === metrics.height &&
+    previous.x === metrics.x && previous.y === metrics.y &&
+    (['x', 'y', 'width', 'height'] as const).every(key => previous.clip?.[key] === metrics.clip?.[key]);
 }
 
 function withoutOcclusion({ occluded: _occluded, ...metrics }: ExtensionSurfaceMetrics): ExtensionSurfaceMetrics {
