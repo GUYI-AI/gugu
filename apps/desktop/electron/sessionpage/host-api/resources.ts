@@ -2,6 +2,5 @@
 // Re-exports only: root code imports these names from here, never from ../session directly.
 export { killAllMiseProcessesSync } from '../../session/main/core/dependencies/mise-process'
 export { captureReading, currentReading, historyReading } from '../../session/main/core/resource-monitor/reading'
-export { setMacFootprintReader } from '../../session/main/core/resource-monitor/footprint'
-export { clearTraceLeftovers } from '../../session/main/core/resource-monitor/capture'
+export { startResourceMonitor } from '../../session/main/core/resource-monitor/start'
 export { writeSharedUserDataPointer } from '../../session/headless/shared-user-data'

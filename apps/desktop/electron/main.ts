@@ -43,8 +43,7 @@ import './resource-monitor-window' // load order only: used by ./main-window
 import './sessionpage/host-api/projects' // load order only: used by ./local-session-actions, ./sessionpage-boot-continuation
 import {
   killAllMiseProcessesSync,
-  setMacFootprintReader,
-  clearTraceLeftovers,
+  startResourceMonitor,
   writeSharedUserDataPointer,
 } from './sessionpage/host-api/resources'
 import {
@@ -1392,16 +1391,14 @@ function startServerTunnelEndpoint(): Promise<void> {
 let deviceActionsRuntimeInstance: DeviceActionsRuntime | null = null
 // The resource monitor reads macOS phys_footprint through the same native helper (System.swift `process.footprint`);
 // without the helper (an uncompiled dev checkout) it keeps RSS and says so.
-if (process.platform === 'darwin') setMacFootprintReader(() => {
+void startResourceMonitor(() => {
   const helper = deviceActionsRuntimeInstance?.macHelper()
   if (!helper) return null
   return async (pids) => {
     const { footprints } = await helper.call<{ footprints: Record<string, number> }>('process.footprint', { pids }, { timeoutMs: 5_000 })
     return new Map(Object.entries(footprints).map(([pid, bytes]) => [Number(pid), bytes]))
   }
-})
-// A raw resource trace left by a crash mid-recording (it can hold full URLs) does not outlive the next start.
-void app.whenReady().then(clearTraceLeftovers).catch((error: unknown) => createLogger('resource-monitor').warn({ error }, 'could not clear trace leftovers'))
+}).catch((error: unknown) => createLogger('resource-monitor').warn({ error }, 'could not clear trace leftovers'))
 
 function deviceActionsRuntime(): DeviceActionsRuntime {
   if (deviceActionsRuntimeInstance) return deviceActionsRuntimeInstance
