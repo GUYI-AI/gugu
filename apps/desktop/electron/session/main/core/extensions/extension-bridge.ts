@@ -1793,7 +1793,165 @@ async function selectionTarget(page: SurfaceBinding, ref: AppFileRef, version?: 
 
 type DispatchHandler = (caller: BridgeCaller, args: Record<string, unknown>) => Promise<unknown>;
 
+const pageDispatchHandlers = {
+  async modalOpen(caller, args) {
+    const { extensionId } = caller;
+    const source = thePage(caller);
+    const modal = appModals.open(caller.pageId, { ...source }, args);
+    try {
+      const installed = extensionsService().get(extensionId);
+      if (!fs.statSync(path.join(installed.rootDir, modal.options.entry), { throwIfNoEntry: false })?.isFile()) throw new Error(`App modal page not found: ${modal.options.entry}`);
+      await deliver(source, { kind: 'openAppModal', page: {
+        id: modal.id, extensionId, appName: localizedManifestText(installed.manifest, requireHost().presentation().locale).name,
+        title: modal.options.title, size: modal.options.size,
+        partition: extensionPartition(extensionId), entryUrl: extensionResourceUrl(extensionId, modal.options.entry),
+      } });
+    } catch (error) {
+      await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));
+    }
+    return await appModals.result(modal);
+  },
+  async modalClose(caller, args) {
+    return await appModals.close(appModals.forPage(caller.pageId).id, args.result ?? null);
+  },
+  async modalKey(caller, args) {
+    const modal = appModals.forPage(caller.pageId);
+    if (args.key !== 'tab') throw Object.assign(new Error('Unknown modal keyboard action'), { code: 'invalid' });
+    await deliver(modal.binding, { kind: 'focusAppModalClose', id: modal.id });
+    return undefined;
+  },
+  async navigationGo(caller, args) {
+    if (args.delta !== -1 && args.delta !== 1) throw Object.assign(new Error('Navigation delta must be -1 or 1'), { code: 'invalid' });
+    const result = await deliver(thePage(caller), { kind: 'navigateTab', delta: args.delta });
+    return !!result && typeof result === 'object' && 'navigated' in result && result.navigated;
+  },
+  // A desktop tab has no system Back to hand over: its back is the tab's page history (navigationGo). Not claimed.
+  async navigationClaimBack() {
+    return false;
+  },
+  async getContext(caller) {
+    const { binding, extensionId } = caller;
+    if (!binding) return contextOutside(extensionId);
+    // Through API 26, the members come with the first answer. Newer Apps ask for them explicitly. An unread chat is said (the
+    // files API's own error), never left out: no `chat` would tell the App it is not in one.
+    // @@@offline-handed-file - a page handed a file opens it though the server cannot be asked (offline): its chat is
+    // then not given, as the file does not need it. A refusal, or a page with no file of its own, still fails.
+    if (binding.resourceChat && !chatIsRead(binding)) await chatRead(binding.resourceChat, contextHasMembers(binding)).catch((error: unknown) => {
+      if (!handedFileOf(binding) || !unanswered(error)) throw error;
+      log.warn('The chat could not be read; the page opens its file without it', { chatId: binding.resourceChat });
+    });
+    return contextFor(binding, await workspaceOf(binding));
+  },
+  async getAppState(caller) {
+    const { extensionId } = caller;
+    await appViewNamed;
+    return appStateFor(extensionId);
+  },
+  async setTabTitle(caller, args) {
+    // Bounded here rather than in the UI (pageArgument, the phone's host takes the same). A task's tab or a
+    // group's slot header, the one way (摩擦单 F13).
+    await sayAboutPage(thePage(caller), { kind: 'setTabTitle', title: pageArgument('setTabTitle', args) });
+    return undefined;
+  },
+  async setTabDirty(caller, args) {
+    if (typeof args.tabId !== 'string' || typeof args.dirty !== 'boolean') throw new Error('setTabDirty(tabId, dirty)');
+    await sayAboutPage(thePage(caller), { kind: 'setTabDirty', tabId: args.tabId, dirty: args.dirty, webContentsId: caller.pageId });
+    return undefined;
+  },
+  async setTabBadge(caller, args) {
+    await sayAboutPage(thePage(caller), { kind: 'setTabBadge', badge: pageArgument('setTabBadge', args) });
+    return undefined;
+  },
+  async openBrowserTab(caller, args) {
+    const { binding } = caller;
+    const url = String(args.url ?? '');
+    // Only the two schemes a person could have typed. `file:`, `gugu-ext:` and
+    // custom schemes would turn "open a page" into "reach the machine".
+    if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs can be opened');
+    // A chat's file has a pane too. Only an explicit external open, or a page outside both conversations,
+    // goes to the system browser; the renderer resolves the asking page's host-stamped tab.
+    if (args.external === true || !binding || (!sessionOfBinding(binding) && !binding.conversation)) {
+      await shell.openExternal(url);
+      return undefined;
+    }
+    await deliver(binding, { kind: 'openBrowserTab', url });
+    return undefined;
+  },
+  async reportError(caller, args) {
+    await reportFrom(caller, String(args.message ?? '').slice(0, 500), args.level === 'hint' ? 'hint' : 'error');
+    return undefined;
+  },
+  async checkCounts(caller, args) {
+    const page = agentPages.get(caller.pageId);
+    // Only a page an agent works is heard: any other that calls it changes nothing.
+    if (!page) return undefined;
+    page.counts = {
+      writes: countOf(args.writes),
+      writesPerSecond: countOf(args.writesPerSecond),
+      presenceSets: countOf(args.presenceSets),
+      presencePerSecond: countOf(args.presencePerSecond),
+      opens: countOf(args.opens),
+      opensSettled: countOf(args.opensSettled),
+    };
+    return undefined;
+  },
+  async sendToBackground(caller, args) {
+    const { extensionId } = caller;
+    const backgroundId = extensionBackgroundWebContentsId(extensionId);
+    // 没声明 background 的扩展、或后台已经没了 —— 响亮失败。静默丢一条消息,
+    // 在作者那儿的样子是「我发了,它没反应」,查起来最费。
+    if (backgroundId === null) throw new Error('This App has no background instance');
+    // 宿主填的,不是视图自报 —— 一个能自报上下文的视图等于能冒充别的会话。形状就是它 context 里的那几项。
+    hearOn(backgroundId)({ type: 'from-view', message: args.message, from: await pageFrom(thePage(caller)) });
+    return undefined;
+  },
+  async broadcastToViews(caller, args) {
+    const { extensionId } = caller;
+    let delivered = 0;
+    for (const [webContentsId, page] of bindings) {
+      if (page.extensionId !== extensionId) continue;
+      const contents = webContents.fromId(webContentsId);
+      if (!contents || contents.isDestroyed()) continue;
+      sendEvent(contents, { type: 'from-background', message: args.message });
+      delivered += 1;
+    }
+    // 如实回「送到了几个」,❌ 不假装成功:一个视图都没开着是常态(后台本来就不依赖视图),
+    // 但后台想据此决定要不要省点活儿,它得看得见这个数。
+    return { delivered };
+  },
+  // 64 Answered where the page is drawn (the preload tells its host, extension-bridge-preload.ts): nothing to do here.
+  async ready() {
+    return undefined;
+  },
+  async toast(caller, args) {
+    // #1925 (44) The host's own toast: the person's page, on screen and focused now, at its rate (app-toast.ts).
+    const page = thePage(caller);
+    const { appToast } = await import('./app-toast');
+    await appToast({
+      extensionId: caller.extensionId,
+      person: page.operator.kind === 'person',
+      onScreen: page.metrics.visible && page.metrics.width > 0,
+      focused: () => webContents.fromId(caller.pageId)?.isFocused() === true,
+    }, args, (action) => deliver(page, action));
+    return undefined;
+  },
+  async showContextMenu(caller, args) {
+    const { showAppContextMenu } = await import('./app-context-menu');
+    const menu = appContextMenuOf(args);
+    if (!menu.file) return showAppContextMenu(caller.pageId, menu);
+    // API 68: the host's file menu for the page's own file, its quotes into the page's conversation (as 60's Cite).
+    const page = thePage(caller);
+    return showAppContextMenu(caller.pageId, menu, { ...await pageFile(page, menu.file.ref, menu.file.version), embedderId: page.embedderId });
+  },
+  async clipboardWriteText(_caller, args) {
+    // The gesture was judged at the door (`callRefusal`, on what the preload read).
+    await clipboard.writeText(pageArgument('clipboardWriteText', args));
+    return undefined;
+  },
+} satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
+
 const dispatchHandlers: Partial<Record<ExtensionBridgeMethod, DispatchHandler>> = {
+  ...pageDispatchHandlers,
   ...bindingDispatchHandlers({
     thePage,
     setPanel: (page, collapsed) => deliver(page, { kind: 'conversationPanel', collapsed }),
@@ -1865,126 +2023,6 @@ async function dispatchRemaining(caller: BridgeCaller, method: ExtensionBridgeMe
         if (!service.isEnabled(id) || !service.hasCapability(id, 'agents:tools')) throw new Error('App task page access was revoked');
       } });
     }
-    case 'modalOpen': {
-      const source = thePage(caller);
-      const modal = appModals.open(caller.pageId, { ...source }, args);
-      try {
-        const installed = extensionsService().get(extensionId);
-        if (!fs.statSync(path.join(installed.rootDir, modal.options.entry), { throwIfNoEntry: false })?.isFile()) throw new Error(`App modal page not found: ${modal.options.entry}`);
-        await deliver(source, { kind: 'openAppModal', page: {
-          id: modal.id, extensionId, appName: localizedManifestText(installed.manifest, requireHost().presentation().locale).name,
-          title: modal.options.title, size: modal.options.size,
-          partition: extensionPartition(extensionId), entryUrl: extensionResourceUrl(extensionId, modal.options.entry),
-        } });
-      } catch (error) {
-        await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));
-      }
-      return await appModals.result(modal);
-    }
-    case 'modalClose':
-      return await appModals.close(appModals.forPage(caller.pageId).id, args.result ?? null);
-    case 'modalKey': {
-      const modal = appModals.forPage(caller.pageId);
-      if (args.key !== 'tab') throw Object.assign(new Error('Unknown modal keyboard action'), { code: 'invalid' });
-      await deliver(modal.binding, { kind: 'focusAppModalClose', id: modal.id });
-      return undefined;
-    }
-    case 'navigationGo': {
-      if (args.delta !== -1 && args.delta !== 1) throw Object.assign(new Error('Navigation delta must be -1 or 1'), { code: 'invalid' });
-      const result = await deliver(thePage(caller), { kind: 'navigateTab', delta: args.delta });
-      return !!result && typeof result === 'object' && 'navigated' in result && result.navigated;
-    }
-    // A desktop tab has no system Back to hand over: its back is the tab's page history (navigationGo). Not claimed.
-    case 'navigationClaimBack':
-      return false;
-    case 'getContext':
-      if (!binding) return contextOutside(extensionId);
-      // Through API 26, the members come with the first answer. Newer Apps ask for them explicitly. An unread chat is said (the
-      // files API's own error), never left out: no `chat` would tell the App it is not in one.
-      // @@@offline-handed-file - a page handed a file opens it though the server cannot be asked (offline): its chat is
-      // then not given, as the file does not need it. A refusal, or a page with no file of its own, still fails.
-      if (binding.resourceChat && !chatIsRead(binding)) await chatRead(binding.resourceChat, contextHasMembers(binding)).catch((error: unknown) => {
-        if (!handedFileOf(binding) || !unanswered(error)) throw error;
-        log.warn('The chat could not be read; the page opens its file without it', { chatId: binding.resourceChat });
-      });
-      return contextFor(binding, await workspaceOf(binding));
-
-    case 'getAppState':
-      await appViewNamed;
-      return appStateFor(extensionId);
-
-    case 'setTabTitle':
-      // Bounded here rather than in the UI (pageArgument, the phone's host takes the same). A task's tab or a
-      // group's slot header, the one way (摩擦单 F13).
-      await sayAboutPage(thePage(caller), { kind: 'setTabTitle', title: pageArgument('setTabTitle', args) });
-      return undefined;
-
-    case 'setTabDirty':
-      if (typeof args.tabId !== 'string' || typeof args.dirty !== 'boolean') throw new Error('setTabDirty(tabId, dirty)');
-      await sayAboutPage(thePage(caller), { kind: 'setTabDirty', tabId: args.tabId, dirty: args.dirty, webContentsId: caller.pageId });
-      return undefined;
-
-    case 'setTabBadge':
-      await sayAboutPage(thePage(caller), { kind: 'setTabBadge', badge: pageArgument('setTabBadge', args) });
-      return undefined;
-
-    case 'openBrowserTab': {
-      const url = String(args.url ?? '');
-      // Only the two schemes a person could have typed. `file:`, `gugu-ext:` and
-      // custom schemes would turn "open a page" into "reach the machine".
-      if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs can be opened');
-      // A chat's file has a pane too. Only an explicit external open, or a page outside both conversations,
-      // goes to the system browser; the renderer resolves the asking page's host-stamped tab.
-      if (args.external === true || !binding || (!sessionOfBinding(binding) && !binding.conversation)) {
-        await shell.openExternal(url);
-        return undefined;
-      }
-      await deliver(binding, { kind: 'openBrowserTab', url });
-      return undefined;
-    }
-
-    case 'reportError':
-      await reportFrom(caller, String(args.message ?? '').slice(0, 500), args.level === 'hint' ? 'hint' : 'error');
-      return undefined;
-
-    case 'checkCounts': {
-      const page = agentPages.get(caller.pageId);
-      // Only a page an agent works is heard: any other that calls it changes nothing.
-      if (!page) return undefined;
-      page.counts = {
-        writes: countOf(args.writes),
-        writesPerSecond: countOf(args.writesPerSecond),
-        presenceSets: countOf(args.presenceSets),
-        presencePerSecond: countOf(args.presencePerSecond),
-        opens: countOf(args.opens),
-        opensSettled: countOf(args.opensSettled),
-      };
-      return undefined;
-    }
-
-    case 'sendToBackground': {
-      const backgroundId = extensionBackgroundWebContentsId(extensionId);
-      // 没声明 background 的扩展、或后台已经没了 —— 响亮失败。静默丢一条消息,
-      // 在作者那儿的样子是「我发了,它没反应」,查起来最费。
-      if (backgroundId === null) throw new Error('This App has no background instance');
-      // 宿主填的,不是视图自报 —— 一个能自报上下文的视图等于能冒充别的会话。形状就是它 context 里的那几项。
-      hearOn(backgroundId)({ type: 'from-view', message: args.message, from: await pageFrom(thePage(caller)) });
-      return undefined;
-    }
-
-    case 'broadcastToViews': {
-      let delivered = 0;
-      for (const [webContentsId, page] of bindings) {
-        if (page.extensionId !== extensionId) continue;
-        const contents = webContents.fromId(webContentsId);
-        if (!contents || contents.isDestroyed()) continue;
-        sendEvent(contents, { type: 'from-background', message: args.message });
-        delivered += 1;
-      }
-      // 如实回「送到了几个」,❌ 不假装成功:一个视图都没开着是常态(后台本来就不依赖视图),
-      // 但后台想据此决定要不要省点活儿,它得看得见这个数。
-      return { delivered };
-    }
 
     case 'dispatch': {
       // 15: the one way an App hands something to someone (app-dispatch-core.ts) — the shared answer with this computer's
@@ -2028,22 +2066,6 @@ async function dispatchRemaining(caller: BridgeCaller, method: ExtensionBridgeMe
           from: await operatorSession(caller),
         },
       );
-    }
-
-    // 64 Answered where the page is drawn (the preload tells its host, extension-bridge-preload.ts): nothing to do here.
-    case 'ready':
-      return undefined;
-    case 'toast': {
-      // #1925 (44) The host's own toast: the person's page, on screen and focused now, at its rate (app-toast.ts).
-      const page = thePage(caller);
-      const { appToast } = await import('./app-toast');
-      await appToast({
-        extensionId: caller.extensionId,
-        person: page.operator.kind === 'person',
-        onScreen: page.metrics.visible && page.metrics.width > 0,
-        focused: () => webContents.fromId(caller.pageId)?.isFocused() === true,
-      }, args, (action) => deliver(page, action));
-      return undefined;
     }
     case 'messagesHistory':
     case 'messagesSearch': {
@@ -2174,15 +2196,6 @@ async function dispatchRemaining(caller: BridgeCaller, method: ExtensionBridgeMe
       const { linkTo } = await import('./gugu-links');
       const { linkTargetOf } = await import('@gugu/core/shared/ui/guguLink');
       return linkTo(linkTargetOf(args, extensionsService().get(extensionId).manifest), args.external === true);
-    }
-
-    case 'showContextMenu': {
-      const { showAppContextMenu } = await import('./app-context-menu');
-      const menu = appContextMenuOf(args);
-      if (!menu.file) return showAppContextMenu(caller.pageId, menu);
-      // API 68: the host's file menu for the page's own file, its quotes into the page's conversation (as 60's Cite).
-      const page = thePage(caller);
-      return showAppContextMenu(caller.pageId, menu, { ...await pageFile(page, menu.file.ref, menu.file.version), embedderId: page.embedderId });
     }
 
     case 'filesOpen':
@@ -2430,11 +2443,6 @@ async function dispatchRemaining(caller: BridgeCaller, method: ExtensionBridgeMe
       }
       return undefined;
     }
-
-    case 'clipboardWriteText':
-      // The gesture was judged at the door (`callRefusal`, on what the preload read).
-      await clipboard.writeText(pageArgument('clipboardWriteText', args));
-      return undefined;
 
     default:
       // Unreachable: the method table is checked before dispatch. Kept so a new
