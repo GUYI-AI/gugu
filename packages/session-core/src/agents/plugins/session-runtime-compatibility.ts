@@ -108,6 +108,9 @@ export class SessionRuntimeCompatibilityError extends Error {
     supportedRanges?: readonly string[] | null;
     runtime?: 'harness' | 'node';
     probe?: RuntimeVersionProbeRecord | null;
+    /** 读到的版本落在声明的 `unsupportedFrom` 及以上:该装什么(替换「Update it」那句)。 */
+    unsupportedFrom?: string;
+    unsupportedHint?: string;
     /** 仅 `runtime-entry-unresolved`:那个没能解析出 JS 入口的壳。 */
     executable?: string;
     cause?: unknown;
@@ -132,6 +135,9 @@ export class SessionRuntimeCompatibilityError extends Error {
         ? `${input.providerId} ${input.surface} runs through Node, but ${input.executable ?? 'the harness executable'}`
           + ' is a Windows shell script whose JavaScript entry could not be read from it; refusing to hand it to node.'
           + ' Reinstall the engine, then retry.'
+      : input.code === 'runtime-version-unsupported' && input.unsupportedFrom
+        ? `${input.providerId} ${input.surface} does not support ${runtime} ${input.unsupportedFrom} or newer; found ${installed}.`
+          + `${describeProbe(input.probe ?? null)} ${input.unsupportedHint ?? 'Install an older version, then retry.'}`
       : `${input.providerId} ${input.surface} requires ${runtime} ${requirement}; found ${installed}.`
           + `${describeProbe(input.probe ?? null)} Update it, then retry.`;
     super(message, input.cause === undefined ? undefined : { cause: input.cause });
@@ -221,7 +227,8 @@ export type SessionRuntimeResolution = {
 
 function runtimeSatisfied(version: string, requirement: SessionRuntimeCompatibility): boolean {
   if (requirement.kind === 'semver-supported-floor') {
-    return semver.gte(version, requirement.supportedFloor);
+    return semver.gte(version, requirement.supportedFloor)
+      && !(requirement.unsupportedFrom && semver.gte(version, requirement.unsupportedFrom));
   }
   return requirement.supportedRanges.some((range) => semver.satisfies(version, range));
 }
@@ -517,9 +524,12 @@ function versionGate(
   runtimeExecutable: string,
 ): SessionRuntimeResolution {
   if (!runtimeSatisfied(reading.installedVersion, requirement)) {
+    const tooNew = requirement.kind === 'semver-supported-floor' && requirement.unsupportedFrom
+      && semver.gte(reading.installedVersion, requirement.unsupportedFrom);
     throw new SessionRuntimeCompatibilityError({
       code: 'runtime-version-unsupported', providerId: input.providerId, surface: input.surface,
       installedVersion: reading.installedVersion,
+      ...(tooNew ? { unsupportedFrom: requirement.unsupportedFrom, unsupportedHint: requirement.unsupportedHint } : {}),
       supportedFloor: requirement.kind === 'semver-supported-floor' ? requirement.supportedFloor : null,
       supportedRanges: requirement.kind === 'semver-supported-ranges' ? requirement.supportedRanges : null,
       runtime: requirement.runtime,
