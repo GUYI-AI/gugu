@@ -41,7 +41,7 @@ import { anySignal } from '@gugu/core/shared/anySignal'
  * - A tool whose MCP Apps visibility has no `model` is its extension's pages' alone: not listed, not callable.
  */
 
-export interface ExtensionGatewayContext {
+interface ExtensionGatewayContext {
   ownerUserId: string
   subjectId: string
   /** The session this entry belongs to (its grant key): whose App scope it answers by (D-30). */
@@ -57,7 +57,7 @@ export type ExtensionGatewayHost = GuguMcpHost<ExtensionGatewayContext>
 type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>
 
 /** What the gateway reads besides the programs: where the calling session works. */
-export interface GatewayReaders {
+interface GatewayReaders {
   sessionContext?: CallerSessionContext
 }
 
@@ -87,7 +87,7 @@ export async function inScopeOf(session: string, extensionId: string): Promise<b
  * tools/list and tools/call, the catalog, app_search, skills). Refused first (not installed, switched off, `agents:tools` taken
  * back, a broken configuration: `agentToolsRefusal`, with its words), then given to this agent (D-30, `inScopeOf`).
  */
-export type AppAccess = { ok: true } | { ok: false; state: 'refused' | 'not_given'; next: string }
+type AppAccess = { ok: true } | { ok: false; state: 'refused' | 'not_given'; next: string }
 export async function appAccess(programs: Pick<ExtensionPrograms, 'agentToolsRefusal'>, session: string | undefined, extensionId: string): Promise<AppAccess> {
   const refusal = programs.agentToolsRefusal(extensionId)
   if (refusal) return { ok: false, state: 'refused', next: refusal }
@@ -105,7 +105,7 @@ export const SWITCHED_OFF = (name: string) =>
   'once it is on, app_search finds it on and catalog_list lists what it gives you'
 
 /** An installed App as the catalog reads it (main: the App contributions): what an agent's app_search says about it. */
-export interface CatalogInstalledApp {
+interface CatalogInstalledApp {
   manifest: ExtensionManifest
   enabled: boolean
   /** It brings agents tools or a skill: only then can it be refused to them. */

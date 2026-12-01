@@ -10,7 +10,7 @@ export const PROJECT_FILE_READ = 'file.read'
 export const PROJECT_FILE_STREAM = 'file.stream'
 const LINE_BUDGET_MS = 2_500
 type ReadRequest = { ref: FileRef; offset: number; length: number; etag?: string }
-export type ProjectFileChunk = { revision: FileRevision; offset: number; etag: string; data: string }
+type ProjectFileChunk = { revision: FileRevision; offset: number; etag: string; data: string }
 export type ProjectFileReader = (request: ReadRequest) => Promise<ProjectFileChunk>
 
 /** The host chooses the path from the version record (readProjectFile). No reader path or write operation is accepted. */

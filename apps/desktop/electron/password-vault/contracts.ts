@@ -65,7 +65,7 @@ export type { VaultUseCapability, CredentialUseLease as VaultUseControl } from '
 import type { VaultUseCapability, CredentialUseBinding, CredentialUseLease, AuditedCredentialUseLease, CredentialUseCleanup, CredentialLoginOutcome } from '../sessionpage/host-api/password-vault'
 import type { FixedVaultUseSettlementSink } from '../sessionpage/host-api/password-vault'
 export type VaultUseBinding = CredentialUseBinding
-export type BrowserOutcome = CredentialLoginOutcome
+type BrowserOutcome = CredentialLoginOutcome
 export type VaultSinkControl = AuditedCredentialUseLease
 /** One value of a credential, by what it is: the account, the password, a field (by id), or the current one-time code
  * computed from a field holding a TOTP seed. */

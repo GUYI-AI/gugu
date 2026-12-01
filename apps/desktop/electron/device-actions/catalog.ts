@@ -106,7 +106,7 @@ export interface FamilyDeps {
   perf?: PerfReadings
 }
 
-export interface PerfReadings {
+interface PerfReadings {
   snapshot(): unknown
   history(since: number, until: number): unknown
   capture(seconds: number): Promise<unknown>
@@ -134,7 +134,7 @@ export const clampInt = (value: number | undefined, fallback: number, min: numbe
   value === undefined ? fallback : Math.min(Math.max(min, Math.round(value)), max)
 
 /** 结果里要给 agent「看」的图:放进 data.pictures,调用方把它们变成图片块(❌ base64 文本进上下文)。 */
-export interface ActionPicture {
+interface ActionPicture {
   label: string
   mimeType: string
   data: string

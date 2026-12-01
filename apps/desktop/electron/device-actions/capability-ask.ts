@@ -17,7 +17,7 @@ import { loadAsks } from '../sessionpage/host-api/asks'
 
 type Ask = typeof import('../session/main/core/asks').ask
 
-export interface CapabilityAskInput {
+interface CapabilityAskInput {
   /** The calling agent's session (where the approval is shown). */
   sessionId: string
   action: string

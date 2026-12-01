@@ -24,7 +24,7 @@ const keyOf = (value: VaultFillValue, index: number) => value.kind === 'account'
 const unavailable = () => new Error('password_login_unavailable')
 type Execution = ReturnType<typeof createCredentialExecution>
 /** 「记住」 after a fill: waiting for the login to go through, kept, or dropped (it did not). */
-export type FillKeep = 'waiting' | 'kept' | 'dropped'
+type FillKeep = 'waiting' | 'kept' | 'dropped'
 type Attempt = { binding: CredentialUseBinding; execution: Execution; running?: Promise<void>; view: PasswordApproval; result: string; plan: VaultFillPlan
   /** The Agent's own tab, its inputs (CSS selectors, in the order of the values) and what the review found there. */
   contents: WebContents; page: AgentPageFill; fills: string[]; review: AgentPageReview
@@ -46,7 +46,7 @@ const LOGIN_WATCH_MS = 5 * 60_000
 /** A page without a password input this many checks in a row (one a second): the login went through. */
 const LOGIN_SETTLED_CHECKS = 2
 
-export interface BetaLoginHost {
+interface BetaLoginHost {
   ownerId: string; deviceId: string; signal: AbortSignal
   access: ReturnType<typeof createBetaPasswordAccess>
   assertCurrent(): void

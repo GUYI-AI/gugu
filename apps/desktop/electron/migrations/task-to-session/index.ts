@@ -39,7 +39,7 @@ export const ORPHAN_DIR = 'task-to-session-orphans'
 const LEGACY_TUI_PREFIX = 'emdash-'
 const LEGACY_ROSTER_KEY = 'emdash_task_id'
 
-export interface TaskToSessionDeps {
+interface TaskToSessionDeps {
   db: BetterSqlite3.Database
   userData: string
   /** 跑一条 tmux 命令(已含 `-L` 套接字标签),回 stdout。 */

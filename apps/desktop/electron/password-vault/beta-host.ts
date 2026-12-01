@@ -28,7 +28,7 @@ import { PasswordAccountLifetime } from './account-lifetime'
 import { createVaultPulling } from './pulling'
 
 export const PASSWORD_UI_CHANNEL = 'gugu:password-beta-ui'
-export const PASSWORD_CHANGED_CHANNEL = 'gugu:password-beta-changed'
+const PASSWORD_CHANGED_CHANNEL = 'gugu:password-beta-changed'
 interface NativeHost { window(): BrowserWindow | null; account(): Promise<string | null>; device(): string | null | Promise<string | null>;
   deliver(sessionId: string, requestId: string, status: string): Promise<void>;
   deliverSave(sessionId: string, requestId: string, status: SaveResult, credentialId?: string): Promise<void>;
@@ -319,9 +319,9 @@ export function passwordBetaRemoteHandlers() {
 }
 
 /** A saved credential as the host's own screens show it: never a secret value. */
-export interface HostCredential { id: string; name: string; origin: string; sites: readonly string[]; account?: string; maskedAccount: string }
+interface HostCredential { id: string; name: string; origin: string; sites: readonly string[]; account?: string; maskedAccount: string }
 /** Whether a credential is for `site` (a bare hostname): its own website or one of its other sites, subdomains included. */
-export const credentialServes = (item: { origin: string; sites: readonly string[] }, site: string) =>
+const credentialServes = (item: { origin: string; sites: readonly string[] }, site: string) =>
   [item.origin, ...item.sites].some(origin => { const host = new URL(origin).hostname; return host === site || host.endsWith(`.${site}`) })
 /**
  * The host's own use of the vault (main only): a connector keeps its token here, an App's request carries the one the

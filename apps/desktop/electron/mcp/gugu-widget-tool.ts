@@ -10,7 +10,7 @@ const schema = z.object({
     .min(WIDGET_HEIGHT_MIN, { error: WIDGET_HEIGHT_ERROR }).max(WIDGET_HEIGHT_MAX, { error: WIDGET_HEIGHT_ERROR }).optional(),
   data: z.record(z.string(), z.unknown()).optional(), reply_to_message_id: z.string().optional(),
 }).strict()
-export type WidgetSendArgs = z.infer<typeof schema>
+type WidgetSendArgs = z.infer<typeof schema>
 
 export function registerGuguWidgetTool(server: McpServer, source: AppSearchSource,
   send: (args: WidgetSendArgs, content: string) => Promise<string>, get: (widgetId: string) => Promise<string>): void {

@@ -182,7 +182,7 @@ export function createDesktopDeviceRpcSubscription<TChannel>({
   }
 }
 
-export type TopicPublisher = { send: (payload: unknown) => unknown; close: () => void }
+type TopicPublisher = { send: (payload: unknown) => unknown; close: () => void }
 export type OpenTopicPublisher = (topic: string, event: string) => TopicPublisher
 
 /** 只往外推的私有频道:加入前只压最新一份(整份状态),加入/重连后补发。 */

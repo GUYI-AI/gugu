@@ -17,7 +17,7 @@ const MCP_DRAIN_TIMEOUT_MS = 5_000
 const MCP_PAYLOAD_TOO_LARGE = Symbol('MCP_PAYLOAD_TOO_LARGE')
 const log = createLogger('gugu-mcp-host')
 export interface GuguMcpGrant { url: string; capability: string }
-export interface GuguMcpGrantInvariant { ownerId: string; subjectId: string; toolScope: string }
+interface GuguMcpGrantInvariant { ownerId: string; subjectId: string; toolScope: string }
 export type GuguMcpServerFactory<TContext> = (
   getContext: () => TContext,
   signal: AbortSignal,
@@ -593,8 +593,8 @@ export class GuguMcpHost<TContext> {
  * standalone SSE 流会这样一直开着(出错的 GET 当场就结束了)。❌ 读 content-type:SDK 经 hono 用 writeHead 直接发头,
  * `getHeader` 读不到。
  */
-export const SSE_KEEPALIVE_MS = 60_000
-export function keepSseStreamAlive(response: ServerResponse): () => void {
+const SSE_KEEPALIVE_MS = 60_000
+function keepSseStreamAlive(response: ServerResponse): () => void {
   const timer = setInterval(() => {
     if (!response.headersSent || response.writableEnded || response.statusCode !== 200) return
     response.write(': keepalive\n\n')
@@ -613,7 +613,7 @@ export function keepSseStreamAlive(response: ServerResponse): () => void {
  * stream. A call without a token gets nothing: the spec only allows progress for a token the caller sent.
  */
 export const TOOL_CALL_PROGRESS_MS = 30_000
-export function reportToolCallProgress(server: McpServer, body: unknown): (() => void) | null {
+function reportToolCallProgress(server: McpServer, body: unknown): (() => void) | null {
   const call = body as { method?: unknown; id?: unknown; params?: { _meta?: { progressToken?: unknown } } } | null | undefined
   const progressToken = call?.params?._meta?.progressToken
   if (call?.method !== 'tools/call' || (typeof call.id !== 'string' && typeof call.id !== 'number')) return null

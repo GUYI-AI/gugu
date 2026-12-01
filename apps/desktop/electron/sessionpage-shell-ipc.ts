@@ -26,7 +26,7 @@ import { makeIdentityClient } from './supabase'
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 
 /** What the session-page shell channels use from main.ts. */
-export interface SessionpageShellIpcDeps {
+interface SessionpageShellIpcDeps {
   /** main.ts's wrapper around `ipcMain.handle` that also serves the channel to other computers' device sessions. */
   handleShellChannel: (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => void
   fatalBootDeps: FatalBootDeps
@@ -122,7 +122,7 @@ export function registerSessionpageShellIpcHandlers(deps: SessionpageShellIpcDep
 }
 
 /** What the session-page agent channels and the agent status feed use from main.ts. */
-export interface SessionpageAgentIpcDeps {
+interface SessionpageAgentIpcDeps {
   loadEmdashBridge: () => EmdashBridgeModule | null
   ensureSessionpageSessionReady: (
     sessionId: string,

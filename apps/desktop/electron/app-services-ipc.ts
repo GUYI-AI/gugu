@@ -19,7 +19,7 @@ import { changelogUrl } from './updateFeeds'
  * `inspectHtmlPreviewAnnotation` and `collectFeedbackAttachments` come from main.ts's own imports, so main.ts keeps
  * loading their modules at the same point as before.
  */
-export interface AppServicesIpcDeps {
+interface AppServicesIpcDeps {
   mainWindow: () => BrowserWindow | null
   inspectHtmlPreviewAnnotation: typeof inspectHtmlPreviewAnnotation
   collectFeedbackAttachments: typeof collectFeedbackAttachments
@@ -84,7 +84,7 @@ export function registerAppServicesIpcHandlers(deps: AppServicesIpcDeps): void {
  * What the auth and opened-link channels read from main.ts, each read when a channel is invoked: `mainWindow` is
  * reassigned, and the link scheme (from the env main.ts reads at load) and the mailbox are declared further down.
  */
-export interface AuthLinkIpcDeps {
+interface AuthLinkIpcDeps {
   mainWindow: () => BrowserWindow | null
   linkScheme: () => string
   openedLinks: () => OpenedLinkMailbox

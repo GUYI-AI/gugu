@@ -5,7 +5,7 @@ import type { FixedOutcomeAuditPort } from '../sessionpage/host-api/password-vau
 
 export type VaultStorageDependencies = Omit<VaultDependencies, 'browser' | 'acquireFeatureGuard'>
 export type VaultFeatureGuardProvider = NonNullable<VaultDependencies['acquireFeatureGuard']>
-export type VaultStoragePorts = Readonly<{ vault: LocalPasswordVault; outcomeAudit: FixedOutcomeAuditPort }>
+type VaultStoragePorts = Readonly<{ vault: LocalPasswordVault; outcomeAudit: FixedOutcomeAuditPort }>
 
 /** Fixed desktop-host construction only. No default readiness, registration, new custodian or lock state.
  * The native factory supplies systemVaultKeyProtector(), trusted identities, the protected root and live readers.

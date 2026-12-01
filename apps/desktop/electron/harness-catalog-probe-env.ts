@@ -72,9 +72,9 @@ import { codexPlatformProviderConfigArgs, type NativeHistoryProvider } from '@gu
 import { applySessionMaterialization } from './session-materialization'
 
 /** 立即拒连的回环地址 —— 端口 1 上不会有任何东西在听。这是中转**根**;各方言自己的形状由协议表决定。 */
-export const PROBE_RELAY_ROOT = 'http://127.0.0.1:1'
+const PROBE_RELAY_ROOT = 'http://127.0.0.1:1'
 /** 显式标记的假令牌:它一旦出现在任何日志里,一眼就知道不是真票。 */
-export const PROBE_RELAY_TOKEN = 'gugu-catalog-probe-not-a-real-token'
+const PROBE_RELAY_TOKEN = 'gugu-catalog-probe-not-a-real-token'
 /** 占位模型 id —— 探针**不读**模型清单,只读档位,所以这个 id 不会被当成读数用。 */
 export const PROBE_MODEL_ID = 'gugu-catalog-probe'
 

@@ -9,7 +9,7 @@ export function editingEnabled(flags: EditFlags): TextContextMenu['enabled'] {
 }
 
 /** Keep DOM references in their source frame; no input value crosses into the menu model. */
-export function editableSnapshotScript(key: string): string {
+function editableSnapshotScript(key: string): string {
   return `(() => {
     let element=document.activeElement;
     while (element?.shadowRoot?.activeElement) element=element.shadowRoot.activeElement;

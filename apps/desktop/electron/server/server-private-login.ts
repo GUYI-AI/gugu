@@ -14,7 +14,7 @@ interface CdpEvents {
   on(event: 'event', listener: (message: CdpEvent) => void): unknown;
   removeListener(event: 'event', listener: (message: CdpEvent) => void): unknown;
 }
-export interface LoginSelection { form: string; account: string; password: string; submitter?: string }
+interface LoginSelection { form: string; account: string; password: string; submitter?: string }
 export interface PrivateLoginInput {
   url: string; origin: string; selection: LoginSelection; account: string; password: string; signal: AbortSignal;
   /** Tests only: a local site that is not https. */
