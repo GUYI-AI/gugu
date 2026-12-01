@@ -29,15 +29,20 @@ function setup() {
     onSessionpageSessionLive, kickInboxForAgent, createLogger,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const liveStart = source.indexOf('emdash.setLocalSessionDeliveryBridge(withSessionLiveInboxKick(')
+  const liveStart = source.indexOf('installLocalSessionLiveHooks(emdash,')
   const liveEnd = source.indexOf('const bootOwnerWithin =', liveStart)
-  const statusStart = source.indexOf('agentStatusFeed.subscribe(', liveEnd)
+  const statusStart = source.indexOf('subscribeToLocalSessionStatus(', liveEnd)
   const statusEnd = source.indexOf('installSessionLifeSourceHost(', statusStart)
   if ([liveStart, liveEnd, statusStart, statusEnd].some(offset => offset < 0)) throw new Error('Missing delivery lifecycle wiring')
   const { outputText } = ts.transpileModule(source.slice(liveStart, liveEnd) + source.slice(statusStart, statusEnd), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, globals)
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-delivery-lifecycle.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const hooks = runInNewContext(`${helperJs}\nexports`, { exports: {}, require: () => globals })
+  runInNewContext(outputText, Object.assign(globals, hooks))
   return {
     ...globals, error, send, closeWindow: () => { mainWindow = undefined },
     localLive: withSessionLiveInboxKick.mock.calls[0][1],

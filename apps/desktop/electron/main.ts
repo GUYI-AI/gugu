@@ -175,10 +175,9 @@ import { opencodeServeAttachSessionDelivery } from './sessionpage/opencode-serve
 import './sessionpage/turn-lifecycle-relay' // load order only: used by ./sessionpage-pty-start
 import './sessionpage/sessionpage-session-runtime-registry' // load order only: used by ./sessionpage-pty-start
 import { fatalSessionpageBoot as showFatalSessionpageBoot, type FatalBootDeps } from './sessionpage/fatal-boot'
-import { agentStatusFeed } from './sessionpage/agent-status-feed'
+import './sessionpage/agent-status-feed' // load order only: used by ./sessionpage/desktop-delivery-lifecycle
 // 该模块的加载副作用把 app-server 认领者注册进投递注册表(spec session-injection「认领者是注册表」)。
 import {
-  codexAppServerRegistry,
   killAllCodexAppServerProcessGroupsSync,
   resumeAllCodexAppServerTurnWaiters,
 } from './sessionpage/codex-app-server-delivery'
@@ -213,10 +212,7 @@ import './sessionpage/sessionpage-project-group-binding' // load order only: use
 import './sessionpage/project-agent-notice' // load order only: used by ./local-session-actions
 import './sessionpage/sessionpage-project-groups' // load order only: used by ./sessionpage/desktop-project-host
 import './sessionpage/sessionpage-agent-mapping' // load order only: used by ./cross-machine-host
-import {
-  createLocalSessionDeliveryBridge,
-  withSessionLiveInboxKick,
-} from './sessionpage/local-session-delivery'
+import './sessionpage/local-session-delivery' // load order only: used by ./sessionpage/desktop-delivery-lifecycle
 import { listCustomModelEffortFacts, settleResidualPlatformModelAccess } from './model-access'
 import {
   sweepStalePlatformSettingsFiles,
@@ -236,10 +232,8 @@ import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
 import { installSessionTitleNaming } from './sessionpage/session-title-naming'
 import { registerClipboardNotificationIpcHandlers, registerDialogIpcHandlers, registerSessionpagePlatformIpcHandlers } from './sessionpage-platform-ipc'
 import './sessionpage/sessionpage-platform-search' // load order only: used by ./device-runtime-start
-import {
-  claudeSessionDelivery,
-  sweepStaleRendezvousSocksNow,
-} from './sessionpage/claude-session-delivery'
+import { sweepStaleRendezvousSocksNow } from './sessionpage/claude-session-delivery'
+import { installLocalSessionLiveHooks, subscribeToLocalSessionStatus } from './sessionpage/desktop-delivery-lifecycle'
 import './capability-bundle' // load order only: used by ./sessionpage-mcp-injector, ./sessionpage-boot-continuation
 import './sessionpage/host-api/app-market' // load order only: used by ./sessionpage-boot-continuation
 import './extension-gateway' // load order only: used by ./extension-gateway-runtime-host
@@ -1679,31 +1673,7 @@ app.whenReady().then(async () => {
   let sessionHostBoot: Promise<void> | undefined
   if (emdash) {
     const localDelivery = getSessionpageLocalDelivery()
-    // The session-page PTY provider is a separately bundled module graph. Install the host-owned registry before
-    // any persisted/session rehydration can start, so every live/offline registration is visible to the
-    // ordinary Contacts delivery router immediately and carries the real provider callback back across.
-    emdash.setLocalSessionDeliveryBridge(withSessionLiveInboxKick(
-      createLocalSessionDeliveryBridge(),
-      // S2b 读者触发③(TUI 腿转 live):九家 local-session TUI 的注入点就在这一刻可用。
-      (agentUserId, sessionId) => onSessionpageSessionLive(agentUserId, sessionId),
-    ))
-    // codex app-server 腿的 live 转换 = 这条认领的 threadId 到位(新会话要等 TUI 把 thread 建出来,比
-    // provisioned 事件晚 —— 那一脚落在「还不可投」的窗口里只是空拉,真正的就绪在这里)。
-    codexAppServerRegistry.setLiveHooks({
-      onLive: (reg) => onSessionpageSessionLive(reg.guguAgentUserId, reg.sessionId),
-    })
-    // claude rendezvous 腿的 live 转换 = 该会话的 gugu MCP 送出 tools/list(spec delivery-routing #4896);
-    // 预算到点仍未就绪 ⇒ 同一条路把在等的消息推成响亮失败(读者披露行 / outbox failed 收据)。
-    claudeSessionDelivery.setLiveHooks({
-      onLive: (reg) => onSessionpageSessionLive(reg.guguAgentUserId, reg.sessionId),
-      onOverdue: (reg, detail) => {
-        createLogger('sessionpage/deliver').error(
-          { sessionId: reg.sessionId, agentUserId: reg.guguAgentUserId, ...detail },
-          'claude TUI gugu MCP readiness overdue: pending deliveries to this session now fail loud',
-        )
-        onSessionpageSessionLive(reg.guguAgentUserId, reg.sessionId, 'ready-overdue')
-      },
-    })
+    installLocalSessionLiveHooks(emdash, onSessionpageSessionLive)
     // #5025 取归属只走 resolveBootOwner:它问的是一个能区分「还不知道」和「没登录」的问题。
     // ❌ 别改回 race(getAuth(), 计时器):开机这一刻 authProvider 往往还没建好,那句会立刻得到 null,
     // 于是预算写 3s 还是 60s 都一样 —— 它压根没问过任何人(理由与实测数字见 boot-owner.ts)。
@@ -1742,13 +1712,7 @@ app.whenReady().then(async () => {
       localSessionPeers,
       ensureSessionpageSessionReady,
     })
-    // 触发②(agent 停下):running→false 的转变事件踢一次读者(触发④开机扫在 boot 那里)。
-    agentStatusFeed.subscribe((agentUserId, entry, previous, version) => {
-      // 按 agent 的同一份条目,两个读者:聊天页的本机事件流与云端 presence(device-runtime 那条腿)。
-      mainWindow?.webContents.send('agent-status-feed', { agentUserId, entry, version })
-      // agent 停下(做完、被打断、进 park)= 又收得进投递了:排着的消息现在就拉进来。
-      if (entry && previous?.reading?.running && !entry.reading?.running) kickInboxForAgent(agentUserId, 'agent-stopped')
-    })
+    subscribeToLocalSessionStatus(() => mainWindow, kickInboxForAgent)
     installSessionLifeSourceHost(emdash, settleSessionLifeSources)
     // @@@sessionpage TASKPAGE-FUSION — re-map every persisted session-page agent binding at boot so it stays
     // addressable BEFORE its session-page session reopens: a deliver to a mapped-but-not-live agent becomes
