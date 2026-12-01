@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { replica, useReplicas, type Reading } from '../lib/replica'
 import type { Device } from '@gugu/core/shared/types/chat'
-import { SERVER_SSH_MACHINES_CHANNELS, type SshSignInState } from '../lib/serverSshMachines'
+import { SERVER_SSH_MACHINES_CHANNELS, type SshSignInState } from '../../shared/server-ssh-machines'
 import { desktopIpc } from '../platform/desktopIpc'
 
 /**

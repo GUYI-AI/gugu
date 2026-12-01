@@ -91,6 +91,7 @@ async function fitLargeSheets(data: ArrayBuffer, errorMessage: string): Promise<
 function openHtmlLink(href: string) {
   const externalUrl = toExternalUrl(href)
   if (externalUrl) window.open(externalUrl)
+  return !!externalUrl
 }
 
 export function DocumentPreviewContent({ kind, content, title, onOpenExternally, registerHtml = registerHtmlPreview, at, htmlAnnotation }: DocumentPreviewContentProps) {

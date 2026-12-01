@@ -184,7 +184,8 @@ async function screenSplit() {
   await until('the real screen split has two blocks and a divider', () =>
     harness.container.querySelectorAll('[data-screen-block]').length === 2 &&
     harness.container.querySelector('[data-slot="resizable-handle"]') !== null);
-  blocks = [...harness.container.querySelectorAll<HTMLElement>('[data-screen-block]')];
+  // A page in a block is drawn in its content cell, beside the block's home column (@@@block-home).
+  blocks = [...harness.container.querySelectorAll<HTMLElement>('[data-screen-block] [data-block-content]')];
   await harness.render(view());
   await until('both resident documents occupy the real screen blocks', () =>
     harness.container.querySelectorAll('[data-extension-view] webview').length === 2 &&

@@ -143,7 +143,7 @@ function membersHash(memberIds: readonly string[]): string {
  */
 export function useProjectFolders(rowId: string, memberIds: readonly string[] = [rowId]): ProjectFoldersState {
   const membersKey = memberIds.join('\u0000');
-  const members = useMemo(() => [...new Set(membersKey.split('\u0000'))], [membersKey]);
+  const members = useMemo(() => membersKey ? [...new Set(membersKey.split('\u0000'))] : [], [membersKey]);
   const readings = useReplicas(projectFolders, members.map((id) => [id] as [string]));
   const layoutArgs: [string, string] = [rowId, membersHash(members)];
   const layout = useReplica(projectFolderLayout, layoutArgs, { read: false });
@@ -172,6 +172,7 @@ export function useProjectFolders(rowId: string, memberIds: readonly string[] = 
   const inFlight = readings.map((entry) => entry.state === 'unknown' || (entry.state === 'value' && entry.stale)).join();
   useEffect(() => {
     setLate(false);
+    if (!membersKey) return;
     const deadline = setTimeout(() => setLate(true), UNANSWERED_AFTER_MS);
     return () => clearTimeout(deadline);
   }, [rowId, membersKey, asked, inFlight]);
@@ -188,8 +189,8 @@ export function useProjectFolders(rowId: string, memberIds: readonly string[] = 
     return reading.state === 'unknown' || (reading.state === 'value' && reading.stale && !reading.error && reading.value.length === 0);
   });
   const merged = known.flat();
-  const folders = waiting || known.length === 0 || (merged.length === 0 && unanswered.length > 0) ? null : merged;
-  const loadError = !waiting && known.length === 0 && lists.every((list) => list === 'nothing');
+  const folders = members.length > 0 && (waiting || known.length === 0 || (merged.length === 0 && unanswered.length > 0)) ? null : merged;
+  const loadError = members.length > 0 && !waiting && known.length === 0 && lists.every((list) => list === 'nothing');
 
   // A folder new in a member's answer (attached elsewhere, by an agent, undone) is the fresh one.
   const answered = readings.map((reading) => (reading.state === 'value' ? reading.value : null));

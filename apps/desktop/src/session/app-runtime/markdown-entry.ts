@@ -103,6 +103,7 @@ function drawDiagrams(root: HTMLElement): void {
       const box = document.createElement('div');
       box.className = 'gg-md-mermaid';
       if (pre.dataset.line) box.dataset.line = pre.dataset.line;
+      if (code.dataset.fileSourceStart) Object.assign(box.dataset, { fileSourceStart: code.dataset.fileSourceStart, fileSourceEnd: code.dataset.fileSourceEnd });
       box.innerHTML = svg;
       pre.replaceWith(box);
     };

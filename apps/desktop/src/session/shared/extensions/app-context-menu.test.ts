@@ -56,11 +56,13 @@ const fileMenu = (args: Record<string, unknown>, at: Parameters<typeof appFileMe
   const row = (label: string) => rows.find((r) => r.type !== 'separator' && r.label === label) as { click: () => void; fold?: true };
   return { run, row, labels: rows.map((r) => r.type === 'separator' ? '—' : `${r.label}${r.fold ? '~' : ''}`) };
 };
-it('API 68 file menu: a selection is copied or quoted; the links fold; the App\'s rows follow', () => {
+it('API 68 file menu: a selection can be copied or commented on; the links fold; the App\'s rows follow', () => {
   const { run, row, labels } = fileMenu({ selection: { text: 'First', places: [{ at: { lines: '9' } }] }, place: { at: { lines: '3' } } });
-  expect(labels).toEqual(['Copy', 'Quote Selection', 'Copy gugu URL~', 'Copy URL & send to…~', 'Mark']);
+  expect(labels).toEqual(['Copy', 'Comment', 'Copy gugu URL~', 'Copy URL & send to…~', 'Mark']);
   row('Copy').click();
   expect(run.copy).toHaveBeenCalledWith('First');
+  row('Comment').click();
+  expect(run.ask).toHaveBeenCalledWith(expect.objectContaining({ action: 'comment-selection', pick: { text: 'First', places: [{ at: { lines: '9' } }] } }));
   // The link is the place under the pointer, never the selection's.
   row('Copy gugu URL').click();
   expect(run.ask).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'copy-resource-url', link: { itemId: chatFile.id, version: 3, at: { lines: '3' } } }));
@@ -72,7 +74,7 @@ it('API 68 file menu: nothing selected quotes the file; no conversation, no quot
   expect(none.run.ask).toHaveBeenCalledWith(expect.objectContaining({ action: 'quote-file', pick: null }));
   expect(fileMenu({}, { conversation: null, file: { name: 'a.md', target: '/project/a.md' } }).labels).toEqual(['Mark']);
   const editor = fileMenu({ selection: { text: 'line' } }, named, { canPaste: true });
-  expect(editor.labels).toEqual(['Cut', 'Copy', 'Paste', 'Quote Selection', 'Undo~', 'Redo~', 'Copy gugu URL~', 'Copy URL & send to…~', 'Select All~', 'Mark']);
+  expect(editor.labels).toEqual(['Cut', 'Copy', 'Comment', 'Paste', 'Undo~', 'Redo~', 'Copy gugu URL~', 'Copy URL & send to…~', 'Select All~', 'Mark']);
   editor.row('Cut').click();
   expect(editor.run.edit).toHaveBeenCalledWith('cut');
 });

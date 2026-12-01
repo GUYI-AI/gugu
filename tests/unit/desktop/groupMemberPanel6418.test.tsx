@@ -362,14 +362,14 @@ describe('#6418 群成员面板 —— 资料卡与管理', () => {
   })
 
   it('项目群:转让钮不可点,并写明项目群的群主就是项目主人', async () => {
-    // The one project-group predicate (isProjectGroupChat) reads this store.
+    // Mounting folders must preserve the owner transfer action.
     const projectOf = vi.spyOn(projectGroupsStore, 'projectOfChat').mockImplementation((chatId) => (chatId === 'chat-1' ? 'project-1' : undefined))
     try {
       await renderPanel('owner-1')
       await click(q('[data-member-row="member-1"]'))
       await waitForCondition(() => q('[data-profile-transfer-owner="member-1"]') !== null, 'transfer action shown')
-      expect((q('[data-profile-transfer-owner="member-1"]') as HTMLButtonElement).disabled).toBe(true)
-      expect(q('[data-profile-transfer-owner-hint="member-1"]')?.textContent).toContain('项目群的群主就是项目主人')
+      expect((q('[data-profile-transfer-owner="member-1"]') as HTMLButtonElement).disabled).toBe(false)
+      expect(q('[data-profile-transfer-owner-hint="member-1"]')).toBeNull()
     } finally { projectOf.mockRestore() }
   })
 

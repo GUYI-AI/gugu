@@ -65,9 +65,31 @@ test('SDK observation resolves commit by message identity and emits only safe re
   observe({ type: 'compaction_start', reason: 'overflow' })
   observe({ type: 'compaction_end', result: { summary: 'private-context-summary' }, aborted: false, willRetry: true })
   const notices = events.filter((event) => event.type === 'runtime_notice')
-  assert.deepEqual(notices.map((event) => event.code), ['retry_start', 'compaction_start', 'compaction_end'])
-  assert.equal(JSON.stringify(notices).includes('private-provider-error-body'), false)
-  assert.equal(JSON.stringify(notices).includes('private-context-summary'), false)
+  // A compaction is the transcript's compaction step, ❌ a notice (its record entry carries the summary).
+  assert.deepEqual(notices.map((event) => event.code), ['retry_start'])
+  const compactions = events.filter((event) => event.kind === 'compaction')
+  assert.deepEqual(compactions.map(({ id, status, trigger }) => ({ id: id.replace(/:[^:]+:/, ':job:'), status, trigger })),
+    [{ id: 'phone-compaction:job:1', status: 'in_progress', trigger: 'automatic' }, { id: 'phone-compaction:job:1', status: 'completed', trigger: undefined }])
+  assert.equal(JSON.stringify(events).includes('private-provider-error-body'), false)
+  assert.equal(JSON.stringify(events).includes('private-context-summary'), false)
+})
+
+test('a live compaction is drawn until Pi records it, and a failed one until its run finishes', () => {
+  const live = createPhoneLiveProjection()
+  const agent = { sessionId: randomUUID(), contextEpoch: randomUUID() }
+  const job = { id: randomUUID(), contextEpoch: agent.contextEpoch, status: 'running' }
+  live.accept(agent, job, { kind: 'compaction', id: 'phone-compaction:j:1', at: 20, status: 'in_progress', trigger: 'automatic' })
+  assert.deepEqual(live.project(agent, []).pending.map((entry) => entry.event), [{ kind: 'compaction', compactionId: 'phone-compaction:j:1', status: 'in_progress', trigger: 'automatic' }])
+  live.accept(agent, job, { kind: 'compaction', id: 'phone-compaction:j:1', at: 25, status: 'completed' })
+  // Ended, not yet in the record: still drawn (done), ❌ a gap.
+  assert.equal(live.project(agent, []).pending[0].event.status, 'completed')
+  const recorded = [{ key: 'pi:c1#0', at: 25, event: { kind: 'compaction', compactionId: 'c1', status: 'completed', summary: 's' } }]
+  assert.deepEqual(live.project(agent, recorded).pending, [])
+  live.accept(agent, job, { kind: 'compaction', id: 'phone-compaction:j:2', at: 30, status: 'in_progress', trigger: 'manual' })
+  live.accept(agent, job, { kind: 'compaction', id: 'phone-compaction:j:2', at: 31, status: 'failed', error: 'aborted' })
+  assert.equal(live.project(agent, recorded).pending[0].event.status, 'failed')
+  live.finish(agent, job)
+  assert.deepEqual(live.project(agent, recorded).pending, [])
 })
 
 test('cancel/context rotation discards uncommitted drafts and late events cannot revive a completed job', () => {

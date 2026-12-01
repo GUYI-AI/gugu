@@ -46,6 +46,11 @@ export interface FileRevision {
   host_online?: boolean
   relative_path?: string
   temporary_transfer?: boolean
+  /**
+   * For a reference with no version (the file as it is now): the moment its content last changed, the stamp a writer names
+   * to replace it (gugu-dev#1865). An opaque string, never a Date (it is exact to the microsecond).
+   */
+  updated_at?: string
   /** Actual workspace metadata kept at publication in the existing local revision index. */
   workspace?: { path: string; parent_id: string | null; created_at: string | null; updated_at: string | null; created_by: string | null; source_message_ids: string[] }
 }
@@ -209,8 +214,9 @@ export function parseFileMetadata(value: unknown, ref?: FileRef): FileMetadata {
   if (row.status === 'gone') return { status: row.status, sha256: row.sha256 ?? null }
   if (row.status === 'expired') return { status: row.status, sha256: row.sha256 ?? null, ...(row.preview ? { preview: row.preview } : {}) }
   if (row.status !== 'ready') throw new Error('Invalid file metadata')
-  const { source, item_id, version, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_label, host_online, relative_path, temporary_transfer } = row
-  const revision = { source, item_id, version, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_label, host_online, relative_path, temporary_transfer }
+  const { source, item_id, version, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_label, host_online, relative_path, temporary_transfer, updated_at } = row
+  const revision = { source, item_id, version, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_label, host_online, relative_path, temporary_transfer,
+    ...(typeof updated_at === 'string' && ref && 'item_id' in ref && ref.version === undefined ? { updated_at } : {}) }
   if (source === 'managed-object' && sha256 === null && row.bucket_id === 'chat-media' && typeof row.object_name === 'string' && row.object_name &&
     ref && 'message_id' in ref && row.message_id === ref.message_id) {
     Object.assign(revision, { legacy_object: Object.freeze({ bucket_id: 'chat-media', object_name: row.object_name, message_id: row.message_id }) })

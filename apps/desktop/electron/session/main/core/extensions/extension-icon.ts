@@ -19,6 +19,9 @@ import { ICON_PIXELS, iconSizeRefusal, iconTypeRefusal } from '@shared/extension
  *
  * What may be an icon, how large, and at what size it is drawn are shared with the
  * phone, which re-encodes the same way in its gugu page (app-icon.ts). Refs #2374.
+ *
+ * A gugu server is this code without Electron: its nativeImage decodes nothing (headless electron-shim.ts), so there
+ * the decode/encode round trip is sharp's, as the server's image previews are (core local/files/nodeImagePreview).
  */
 
 export interface ExtensionIconFailure {
@@ -27,14 +30,14 @@ export interface ExtensionIconFailure {
 
 /**
  * Returns a `data:image/png` URL of the host's own re-encoding, or a reason it
- * could not produce one. Never throws: a broken icon must not take down the
+ * could not produce one. Never rejects for a bad file: a broken icon must not take down the
  * inventory read that lists every other extension.
  */
-export function renderExtensionIcon(
+export async function renderExtensionIcon(
   rootDir: string,
   iconRelativePath: string,
   pixels = ICON_PIXELS
-): { dataUrl: string } | ExtensionIconFailure {
+): Promise<{ dataUrl: string } | ExtensionIconFailure> {
   const wrongType = iconTypeRefusal(iconRelativePath);
   if (wrongType) return { reason: wrongType };
 
@@ -55,11 +58,20 @@ export function renderExtensionIcon(
     return { reason: 'icon file is missing or unreadable' };
   }
 
-  const image = nativeImage.createFromBuffer(bytes);
-  if (image.isEmpty()) return { reason: 'icon is not an image the host can decode' };
-
-  const resized = image.resize({ width: pixels, height: pixels, quality: 'best' });
-  const reencoded = resized.toPNG();
+  const reencoded = await (process.versions.electron ? electronPng : nodePng)(bytes, pixels);
+  if (!reencoded) return { reason: 'icon is not an image the host can decode' };
   if (reencoded.length === 0) return { reason: 'icon could not be re-encoded' };
   return { dataUrl: `data:image/png;base64,${reencoded.toString('base64')}` };
+}
+
+/** Electron's decoder; null when it cannot decode the bytes. */
+async function electronPng(bytes: Buffer, pixels: number): Promise<Buffer | null> {
+  const image = nativeImage.createFromBuffer(bytes);
+  return image.isEmpty() ? null : image.resize({ width: pixels, height: pixels, quality: 'best' }).toPNG();
+}
+
+/** sharp (libvips), loaded with the first icon; null when it cannot decode the bytes. Never in Electron (nodeImagePreview.ts). */
+async function nodePng(bytes: Buffer, pixels: number): Promise<Buffer | null> {
+  const { default: sharp } = await import('sharp');
+  return sharp(bytes).resize(pixels, pixels, { fit: 'fill' }).png().toBuffer().catch(() => null);
 }

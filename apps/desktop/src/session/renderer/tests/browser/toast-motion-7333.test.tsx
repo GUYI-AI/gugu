@@ -49,14 +49,16 @@ describe('notice appearance and reduced motion (#7333, #137)', () => {
       const element = toast(kind)!
       const style = getComputedStyle(element)
       expect({ size: Number.parseFloat(style.fontSize), leading: Math.round(Number.parseFloat(style.lineHeight)), radius: style.borderRadius }).toEqual({ size: 14, leading: 20, radius: '12px' })
+      // Confirmations (success / info) let clicks through to what is underneath; errors and warnings take them.
       const readable = kind === 'error' || kind === 'warning'
       expect(style.pointerEvents).toBe(readable ? 'auto' : 'none')
-      const dismiss = dismissOf(element)
-      expect(Boolean(dismiss)).toBe(readable)
-      if (dismiss) {
-        await click(dismiss)
-        await until('the dismissed toast leaves', () => toast(kind) === null)
-      }
+      // Every tier closes on the spot: the host gives each toast its close button, which takes the pointer even on a
+      // click-through toast (gugu-dev#1914).
+      const dismiss = dismissOf(element)!
+      expect(dismiss, kind).not.toBeNull()
+      expect(getComputedStyle(dismiss).pointerEvents).toBe('auto')
+      await click(dismiss)
+      await until('the dismissed toast leaves', () => toast(kind) === null)
     }
   })
 

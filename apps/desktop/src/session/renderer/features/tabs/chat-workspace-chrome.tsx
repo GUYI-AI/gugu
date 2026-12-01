@@ -26,7 +26,6 @@ import { ChatWorkspaceTabContext } from './chat-workspace-context';
 export type ChatWorkspaceChromeProps = {
   actions: ReactNode;
   addTab: ReactNode;
-  leading?: ReactNode;
   reserveShellRestoreLane?: boolean;
   leadingReservePx?: number;
   embedded?: boolean;
@@ -36,7 +35,7 @@ export type ChatWorkspaceChromeProps = {
 const CAPSULE_BAR_STYLE = { '--tab-strip-height': '56px', '--tab-strip-inset-start': '0px', '--tab-strip-inset-end': '0px', '--tab-strip': 'var(--bg)', '--color-tab-strip': 'var(--bg)' } as CSSProperties;
 
 export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
-  layout, heads, inCells, park, anchor, actions, addTab, leading, reserveShellRestoreLane, leadingReservePx,
+  layout, heads, inCells, park, anchor, actions, addTab, reserveShellRestoreLane, leadingReservePx,
   embedded = false,
 }: ChatWorkspaceChromeProps & {
   layout: PaneLayoutStore;
@@ -150,7 +149,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   const tab = chat.pane.resolvedTabs.find(({ tabId }) => tabId === layout.primaryChatTabId);
   const Title = tab && chat.pane.registry.has(tab.kind) ? chat.pane.registry.get(tab.kind).TabBarItem : null;
   const toolsShown = full || mode === 'split' || leaving;
-  const leadingProps = { leadingSlot: leading, reserveShellRestoreLane, leadingReservePx };
+  const leadingProps = { frameStart: true, reserveShellRestoreLane, leadingReservePx };
   // The capsule row (no tools shown beside it, also while they go off; nothing merged): every button floats at its top right,
   // the block's and the view's in one row.
   const floating = !full && mode !== 'split';

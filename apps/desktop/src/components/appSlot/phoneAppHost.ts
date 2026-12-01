@@ -4,7 +4,7 @@ import { showRendererContentMenu } from '../../lib/contentContextMenu'
 import { appContextMenuOf, appFileMenuItems, appMenuEntries, type AppFileMenu } from '../../session/shared/extensions/app-context-menu'
 import { findContentMenuItem } from '../../session/shared/content-context-menu'
 import { hostCatalog } from '../../../shared/host-localization'
-import { FALLBACK_LOCALE, matchSupportedLocale } from '../../i18n/locale'
+import { FALLBACK_LOCALE, matchSupportedLocale } from '../../../shared/locale'
 import { fileBlob } from '@gugu/core/shared/fileResolver'
 import { guguLink, guguLinkScheme, linkTargetOf, type OpenTarget } from '@gugu/core/shared/ui/guguLink'
 import { openLinkWith } from '../../session/shared/extensions/open-link'
@@ -232,7 +232,7 @@ const files = createAppFiles({
     return resolveFile({ item_id: ref.id, ...(options.version ? { version: options.version } : {}) }, fileReader(actorId), { signal: fileReadSignal() });
   },
   // Who opens a group file of this kind here — the same choice a tap makes (摩擦单 F39).
-  claimant(typedName) {
+  async claimant(typedName) {
     const candidate = claimantOf(typedName, appsHereNow(), 'chat', phoneApps.remembered)
     if (!candidate) return null
     // The icon it declared for this kind of file (`fileIcons`), as this page re-encoded it (app-icon.ts) — as main does on the desktop.
@@ -884,7 +884,7 @@ export function hostAppFrame(
         const items = menu.file ? appFileMenuItems(menu.file, { conversation: conversation?.kind === 'chat' ? conversation : null, file: await chatFileName(menu.file.ref, menu.file.version) },
           hostCatalog(matchSupportedLocale(hosted.binding.locale) ?? FALLBACK_LOCALE), {
             copy: (text) => platform.writeClipboardText(text),
-            ask: async (ask) => (await import('../../session/renderer/features/sessions/annotations/file-selection-overlay')).runAppFileMenu(ask),
+            ask: async (ask) => (await import('../../session/renderer/features/sessions/annotations/file-selection-overlay')).runAppFileMenu(ask, { guest: frame, container: null, x: menu.x, y: menu.y }),
           }, appItems) : appItems
         const picked = await showRendererContentMenu(items, { x: rect.x + menu.x, y: rect.y + menu.y })
         const item = picked === null ? undefined : findContentMenuItem(items, picked)
@@ -908,7 +908,8 @@ export function hostAppFrame(
       case 'filesRemove':
         return files.remove(surface(), { ref: chatRef(args.ref) })
       case 'filesReplace':
-        return files.replace(surface(), { ref: chatRef(args.ref), file: args.file as AppFileUpload, expectedVersion: (args.expectedVersion ?? null) as number | null })
+        return files.replace(surface(), { ref: chatRef(args.ref), file: args.file as AppFileUpload,
+          expectedUpdatedAt: (args.expectedUpdatedAt ?? null) as string | null, expectedVersion: (args.expectedVersion ?? null) as number | null })
       case 'filesCanDelete':
         return files.canDelete(surface(), { refs: (Array.isArray(args.refs) ? args.refs : []).map(chatRef) })
       case 'filesVersions':

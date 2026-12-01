@@ -13,7 +13,6 @@ const {
   innerSidebarMaxWidth,
   innerSidebarShownWidth,
   INNER_SIDEBAR_DEFAULT_WIDTH_PX,
-  INNER_SIDEBAR_WIDTH_STORAGE_KEY,
   sidebarEdgeDrag,
   sidebarEdgeSnapsOpen,
   SIDEBAR_RAIL_PX,
@@ -212,54 +211,18 @@ describe('dragging the edge of a sidebar that collapses to a rail', () => {
 });
 
 describe('the inner column\'s width (#2642)', () => {
-  it('starts at today\'s width when nothing is stored, else at the stored width clamped to 200–520', async () => {
-    await mount();
-    expect(layout.innerWidth.get()).toBe(INNER_SIDEBAR_DEFAULT_WIDTH_PX);
-    expect(layout.innerShownWidth()).toBe(INNER_SIDEBAR_DEFAULT_WIDTH_PX);
-    act(() => root.unmount());
-    for (const [stored, expected] of [['310', 310], ['90', 200], ['9000', 520], ['nonsense', INNER_SIDEBAR_DEFAULT_WIDTH_PX]] as const) {
-      writeInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY, Number(stored));
-      root = createRoot(host);
-      await mount();
-      expect(layout.innerWidth.get(), stored).toBe(expected);
-      act(() => root.unmount());
-    }
-    root = createRoot(host);
-  });
-
-  it('is stored only when asked, under its own key; the list\'s width is its own', async () => {
-    await mount();
-    act(() => layout.setInnerWidth(333));
-    expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBeUndefined();
-    act(() => layout.setInnerWidth(333.4, { persist: true }));
-    expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBe(333);
-    expect(INNER_SIDEBAR_WIDTH_STORAGE_KEY).not.toBe('gugu.taskpage.sidebarWidth');
-    expect(readInterface('gugu.taskpage.sidebarWidth')).toBeUndefined();
-    expect(layout.leftWidth.get()).toBe(SIDEBAR_DEFAULT_WIDTH_PX);
-  });
-
-  it('may take at most 40% of the card, never less than today\'s width nor more than 520', () => {
+  it('may take at most 40% of its block, never less than today\'s width nor more than 520', () => {
     expect(innerSidebarMaxWidth(860)).toBe(344);
-    expect(innerSidebarMaxWidth(500), 'a narrow card still holds today\'s width').toBe(INNER_SIDEBAR_DEFAULT_WIDTH_PX);
+    expect(innerSidebarMaxWidth(500), 'a narrow block still holds today\'s width').toBe(INNER_SIDEBAR_DEFAULT_WIDTH_PX);
     expect(innerSidebarMaxWidth(-40)).toBe(INNER_SIDEBAR_DEFAULT_WIDTH_PX);
     expect(innerSidebarMaxWidth(4000)).toBe(520);
     expect(innerSidebarMaxWidth(null), 'not measured yet: only the hard cap').toBe(520);
   });
 
-  it('is drawn at the chosen width clamped into that cap (and the minimum), following the page and the list', async () => {
+  it('is drawn at the chosen width clamped into that cap (and the minimum)', () => {
     expect(innerSidebarShownWidth(500, 760)).toBe(304);
     expect(innerSidebarShownWidth(300, 1360)).toBe(300);
     expect(innerSidebarShownWidth(150, 1360)).toBe(200);
-    writeInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY, Number('500'));
-    await mount();
-    expect(layout.innerShownWidth(), 'not measured yet').toBe(500);
-    act(() => layout.setWorkspaceWidth(1000));
-    // The card is the page less the list's default width; the column takes 40% of it.
-    expect(layout.innerShownWidth()).toBeCloseTo((1000 - SIDEBAR_DEFAULT_WIDTH_PX) * 0.4);
-    act(() => layout.setLeftWidth(400));
-    expect(layout.innerShownWidth()).toBe(Math.max(INNER_SIDEBAR_DEFAULT_WIDTH_PX, (1000 - 400) * 0.4));
-    act(() => layout.setWorkspaceWidth(2000));
-    expect(layout.innerShownWidth()).toBe(500);
-    expect(layout.innerWidth.get(), 'the choice itself never changed').toBe(500);
+    expect(innerSidebarShownWidth(500, null), 'not measured yet').toBe(500);
   });
 });

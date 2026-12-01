@@ -13,7 +13,7 @@ import {
   type ServerUninstallAnswer,
   type ServerUninstallStartResponse,
   type ServerUninstallState,
-} from '../../src/lib/serverSshMachines'
+} from '../../shared/server-ssh-machines'
 import { createSshPromptBroker, openAskpassWorkspace, workspaceControlPath, type AskpassWorkspace, type SshPromptBroker } from './ssh-prompts'
 import { systemSpawnSsh } from './ssh-install/system'
 import { closeMachineMaster, sshTargetOf, type SshMachineStore } from './ssh-machines'

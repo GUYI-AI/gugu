@@ -734,6 +734,46 @@ describe('AgentConfigRuntime', () => {
     await runtime.dispose();
   });
 
+  it('asks once when one caller names the current connection and another leaves it out (gugu-dev#1874)', async () => {
+    const authCheckStatus = vi.fn(async (_ctx: AgentAuthContext): Promise<AgentAuthStatus> => ({ kind: 'unauthenticated' }));
+    const { runtime } = makeRuntime({ authCheckStatus });
+    const native: AgentRunContext = { ...SELECTED_CLI, connectionId: 'native' };
+    // The composer asks for "the current one"; the library detail names it. Same CLI, same credentials.
+    await Promise.all([
+      runtime.refreshAuthStatus('claude', native),
+      runtime.refreshAuthStatus('claude', native, undefined, 'native'),
+    ]);
+    await runtime.refreshAuthStatus('claude', native, undefined, 'native');
+    expect(authCheckStatus).toHaveBeenCalledTimes(1);
+    // Both slots got the reading.
+    expect(runtime.install.getAuth('claude').status).toEqual({ kind: 'unauthenticated' });
+    expect(runtime.install.getAuth('claude', undefined, 'native').status).toEqual({ kind: 'unauthenticated' });
+    await runtime.dispose();
+  });
+
+  it('a check still running when the sign-in ends is not handed to the check after it', async () => {
+    const ptySpawner = new FakePtySpawner();
+    let releaseOld!: () => void;
+    const authCheckStatus = vi.fn()
+      // Started during the sign-in, answers after it: the old credentials.
+      .mockImplementationOnce(() => new Promise<AgentAuthStatus>((resolve) => { releaseOld = () => resolve({ kind: 'unauthenticated' }); }))
+      .mockResolvedValue({ kind: 'authenticated', account: 'ada@example.com' });
+    const { runtime } = makeRuntime({ ptySpawner, authCheckStatus });
+    await runtime.startLogin('claude', 'login', SELECTED_CLI);
+    const during = runtime.refreshAuthStatus('claude', SELECTED_CLI);
+    await vi.waitFor(() => expect(authCheckStatus).toHaveBeenCalledTimes(1));
+    ptySpawner.processes[0]!.emitExit({ exitCode: 0, signal: null });
+    // Let the check that follows the sign-in get asked for while the old one is still out.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    releaseOld();
+    expect(await during).toEqual(ok({ kind: 'unauthenticated' }));
+    await vi.waitFor(() => expect(authCheckStatus).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(runtime.install.getAuth('claude').status).toEqual({ kind: 'authenticated', account: 'ada@example.com' }));
+    expect(await runtime.refreshAuthStatus('claude', SELECTED_CLI)).toEqual(ok({ kind: 'authenticated', account: 'ada@example.com' }));
+    expect(authCheckStatus).toHaveBeenCalledTimes(2);
+    await runtime.dispose();
+  });
+
   it('does not reuse "unknown": it is not a reading', async () => {
     const authCheckStatus = vi.fn(async (_ctx: AgentAuthContext): Promise<AgentAuthStatus> => ({ kind: 'unknown' }));
     const { runtime } = makeRuntime({ authCheckStatus });

@@ -67,6 +67,7 @@ function useDocumentClaim(claim: 'noticeHost', embedded: boolean): boolean {
  * 全 app 唯一的通知宿主(lib/notices 的两个位置都画在这里):
  *  · 转瞬的提示条:composer 上方居中(看得见 composer / 手机 tab 栏时贴其上沿 8px,以它为中线),一次一条。
  *  · 常驻的那一叠卡:右上角、窗口按钮车道下面,在所有弹窗之下(--z-notice),一次露一张。
+ * 两处的每一条都带关闭钮,由这里给(提示条的 `closeButton`、卡片的 ✕),❌ 交给发提示的一方按条决定(gugu-dev#1914)。
  */
 export function NoticeHost({ closeLabel, embedded = false }: { closeLabel?: string; /** 会话页里的那一份(见上)。 */ embedded?: boolean }) {
   // 主题真值读全局订阅,❌ 读 React 上下文:会话页是另一棵根,拿不到主 app 的 ThemeContext。
@@ -87,6 +88,7 @@ export function NoticeHost({ closeLabel, embedded = false }: { closeLabel?: stri
           style={anchor && ({ '--gugu-notice-center': `${anchor.center}px` } as React.CSSProperties)}
           position="bottom-center"
           visibleToasts={1}
+          closeButton
           offset={offset}
           mobileOffset={offset}
           theme={theme}
@@ -95,7 +97,7 @@ export function NoticeHost({ closeLabel, embedded = false }: { closeLabel?: stri
       </StripHover>
       {popOuts.map(({ layer, toasterId }) => createPortal(
         <StripHover toasterId={toasterId}>
-          <Toaster id={toasterId} className="gugu-notices" position="bottom-center" visibleToasts={1} theme={theme} toastOptions={toastOptions} />
+          <Toaster id={toasterId} className="gugu-notices" position="bottom-center" visibleToasts={1} closeButton theme={theme} toastOptions={toastOptions} />
         </StripHover>, layer, toasterId))}
       <NoticeDeck />
     </>
@@ -138,7 +140,6 @@ export function NoticeCard({ notice, pager, onLater, onClear }: {
   const { t } = useTranslation('common')
   const TierIcon = notice.tier ? TIER_ICON[notice.tier] : undefined
   const icon = notice.waiting ? <LoadingIndicator size="inline" /> : notice.icon ?? (TierIcon && <TierIcon size={16} />)
-  const closable = notice.dismissible !== false
   const close = onClear ?? onLater
   return (
     <section className="gugu-notice-card" data-tier={notice.tier} data-notice-key={notice.key}
@@ -147,16 +148,16 @@ export function NoticeCard({ notice, pager, onLater, onClear }: {
       <div className="gugu-notice-card-body">
         {notice.title && <div className="gugu-notice-card-title">{notice.title}</div>}
         {notice.description && <div className="gugu-notice-card-description">{notice.description}</div>}
-        {(pager || notice.action || (closable && onLater && !onClear)) && (
+        {(pager || notice.action || (onLater && !onClear)) && (
           <div className="gugu-notice-card-actions">
             {pager}
             <span className="gugu-notice-card-spacer" />
-            {closable && onLater && !onClear && notice.action && <Button size="sm" variant="ghost" onClick={onLater}>{t('notice.later')}</Button>}
+            {onLater && !onClear && notice.action && <Button size="sm" variant="ghost" onClick={onLater}>{t('notice.later')}</Button>}
             {notice.action && <Button size="sm" variant="primary" onClick={notice.action.onClick}>{notice.action.label}</Button>}
           </div>
         )}
       </div>
-      {closable && close && (
+      {close && (
         <IconButton size="sm" className="gugu-notice-card-close" aria-label={onClear ? t('notice.clear') : t('notice.later')} data-notice-close="" onClick={close}><X size={14} /></IconButton>
       )}
     </section>

@@ -1,5 +1,5 @@
 import { LeftSidebar } from '@renderer/features/sidebar/left-sidebar';
-import { InnerSidebar, InnerSidebarRestore } from '@renderer/features/sidebar/inner-sidebar';
+import { homeColumnBeside, useHomeColumnSwitch } from '@renderer/features/sidebar/home-column';
 import { PinnedSidebarAgentsPublisher } from '@renderer/features/sidebar/sidebar-pinned-agents';
 import { SessionKeyboardNavListener } from '@renderer/features/sidebar/session-keyboard-nav-listener';
 import { SESSION_NAV_FOCUS_REGION } from '@renderer/features/sidebar/session-navigation-focus';
@@ -77,8 +77,6 @@ export function Workspace() {
       <PinnedSidebarAgentsPublisher />
       <WorkspaceLayout
         leftSidebar={<LeftSidebar />}
-        innerSidebar={<InnerSidebar />}
-        innerSidebarRestore={<InnerSidebarRestore />}
         mainContent={
           <PageArea page={page} />
         }
@@ -119,6 +117,7 @@ const ScreenArea = observer(function ScreenArea({
   // 焦点在某扇子窗:主窗这屏没有「正看着的那块」,快捷键全给那扇窗。
   const mainFocused = auxWindows.focusedWindowId === null;
   const handlers = screenDropHandlers(onSessionView);
+  useHomeColumnSwitch(onSessionView);
   const embedVisible = useSyncExternalStore(subscribeEmbedVisibility, isEmbedVisible);
   // 原生拖放(左边一行、⋮⋮):拖着的时候内嵌网页让开指针;落点只在拖的过程中画,拖到窗口外松手、按 Esc 取消也收掉。
   useEffect(
@@ -154,7 +153,6 @@ const ScreenArea = observer(function ScreenArea({
         // Beside an App the page is where the App is: on another of gugu's tabs this screen is not drawn, its blocks with it.
         const peeked = peek?.sessionId === sessionId && (!embedVisible || !onSessionView || !screenLayout.blockOfSession(sessionId));
         const blockId = onSessionView && !peeked ? (screenLayout.blockOfSession(sessionId) ?? null) : null;
-        const corners = blockId ? screenLayout.corners(blockId) : { topLeft: false };
         return (
           <RetainedSessionPage
             key={sessionId}
@@ -163,7 +161,7 @@ const ScreenArea = observer(function ScreenArea({
             blockId={blockId}
             peekBox={peeked && peek ? peek.box : null}
             focused={peeked || (blockId !== null && mainFocused && screenLayout.focusedBlockId === blockId)}
-            topLeft={corners.topLeft}
+            beside={homeColumnBeside(blockId)}
             multi={multi}
           />
         );
@@ -204,9 +202,9 @@ const RetainedSessionPage = memo(function RetainedSessionPage({
   blockId,
   peekBox,
   focused,
-  topLeft,
+  beside,
   multi,
-}: SessionParams & { blockId: string | null; peekBox: HTMLElement | null; focused: boolean; topLeft: boolean; multi: boolean }) {
+}: SessionParams & { blockId: string | null; peekBox: HTMLElement | null; focused: boolean; beside: boolean; multi: boolean }) {
   // A block is drawn only while the frame is; a page peeked beside an App is drawn over the shell even when the frame is hidden.
   const embedVisible = useSyncExternalStore(subscribeEmbedVisibility, isEmbedVisible);
   const shown = (blockId !== null && embedVisible) || peekBox !== null;
@@ -217,13 +215,15 @@ const RetainedSessionPage = memo(function RetainedSessionPage({
   const host = sessionPageHost(sessionId);
   useLayoutEffect(() => { if (!host.isConnected) placeIn(host, screenPark.current); });
   useLayoutEffect(() => () => { host.remove(); sessionPageHosts.delete(sessionId); }, [host, sessionId]);
-  const place = useMemo(() => ({ blockId, focused, topLeft, multi }), [blockId, focused, topLeft, multi]);
+  const place = useMemo(() => ({ blockId, focused, multi }), [blockId, focused, multi]);
   return createPortal(
     <div
       className="flex min-h-0 min-w-0 flex-col"
       ref={pageRef}
       style={blockId ? FILLS_BOX : peekBox ? PEEKED_PAGE_STYLE : RETAINED_SURFACE_HIDDEN_STYLE}
       data-screen-page={blockId ?? undefined}
+      // Its block's column is drawn beside it: the page gives up its left corners to it (desktop-shell.css @@@inner-on-card).
+      data-inner-column={beside ? '' : undefined}
       // 在一块里按下 = 看这一块(导航跟到它的会话);已经是正看着的就什么都不做。
       onPointerDownCapture={blockId && !focused ? () => focusScreenBlock(blockId) : undefined}
     >

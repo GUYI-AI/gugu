@@ -8,6 +8,8 @@ import type { PanelTrack } from './panel-track';
  * track only. `windowProps` go on the window (the box the panel is seen through: data attributes, z, a hidden style).
  * `fill`: the track's fill in the same three boxes (it takes the rest, nothing clips it), so a child that becomes or
  * stops being the last of a cut keeps its nodes (TrackCut).
+ * The sizes on the three boxes are the writing track's: a slot that changes role (fill or not) or axis (a cut turned from
+ * side by side to stacked) starts clean, ❌ keeps the width the row wrote when the column writes only heights.
  */
 export function PanelSlot({
   track,
@@ -31,12 +33,12 @@ export function PanelSlot({
   children: ReactNode;
 }) {
   const nodes = useRef<{ place?: HTMLDivElement | null; window?: HTMLDivElement | null; content?: HTMLDivElement | null }>({});
-  const role = useRef(fill);
+  const role = useRef({ fill, axis });
   const attach = useCallback(() => {
     const { place, window, content } = nodes.current;
-    // Became the fill or stopped being it: what the other role's track wrote goes, the new track writes its own.
-    if (role.current !== fill && place && window && content) {
-      role.current = fill;
+    // Became the fill or stopped being it, or turned axis: what the other track wrote goes, the new track writes its own.
+    if ((role.current.fill !== fill || role.current.axis !== axis) && place && window && content) {
+      role.current = { fill, axis };
       for (const { style } of [place, window, content]) {
         style.width = style.height = style.left = style.top = style.right = style.bottom = '';
         style.maskImage = style.transform = '';
@@ -46,7 +48,7 @@ export function PanelSlot({
     const all = place && window && content ? { place, window, content } : null;
     if (fill) track.attachFill(all);
     else track.attach(id, all);
-  }, [track, id, fill]);
+  }, [track, id, fill, axis]);
   const ref = (key: 'place' | 'window' | 'content') => (element: HTMLDivElement | null) => {
     nodes.current[key] = element;
     attach();

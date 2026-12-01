@@ -13,7 +13,7 @@ import {
   type DeviceActionsGroupView,
   type DeviceActionsRecentCall,
   type DeviceActionsState,
-} from '../../lib/deviceActionsIpc'
+} from '../../../shared/device-actions-ipc'
 import { desktopIpc } from '../../platform/desktopIpc'
 import { platform } from '../../platform'
 import { messageForUser } from '../../lib/userFacingError'
@@ -53,6 +53,12 @@ import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow, Toggle } from '
 import { useDeviceActionGroupText } from './deviceActionGroupText'
 import { devicesModel } from '../../store/devicesCache'
 import { useReplica } from '../../lib/replica'
+import { deviceUploads } from '@gugu/core/shared/fileStorage'
+import { writeDeviceUpload } from '../../lib/fileStorage'
+import { ownSettings } from '../../lib/ownSettings'
+import { useAuth } from '../../store/auth'
+import { useMobileShell } from '@/hooks/useMobileShell'
+import { DeviceFileUploadControl } from './FileStorageSection'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { useSettingsDetail } from './SettingsDetailNavigation'
 import { DeviceMachineConfigurations, type DeviceConfigurationActions } from '../devices/DeviceMachineConfigurations'
@@ -142,6 +148,7 @@ export function DeviceActionsPage({ device, isThisDevice, onBack, embedded = fal
         subtitle={renameFailed ? <span className="text-[var(--danger-fg)]">{renameFailed}</span> : undefined}
         backLabel={t('devices.deviceActions.back')} onBack={onBack} />}
       {versions}
+      {!isPhoneDevice(selected) && <DeviceFileUpload device={selected} />}
       <OtherDeviceActions device={selected} compact={embedded} machineOnline={device.is_online || configurations?.some(version => version.is_online) === true} />
     </SettingsPage>
   )
@@ -495,4 +502,21 @@ function OtherDeviceActions({ device, compact = false, machineOnline }: { device
       </SettingsGroup>
     </>
   )
+}
+
+/** The file storage choice for this account's remote device. */
+function DeviceFileUpload({ device }: { device: Device }) {
+  const mobile = useMobileShell()
+  const userId = useAuth().user?.id
+  const row = useReplica(ownSettings, userId ? ['user'] : null)
+  const [failed, setFailed] = useState('')
+  if (row.state !== 'value' || !userId) return null
+  const uploads = deviceUploads(row.value, device.device_id, device.capabilities?.connect_via)
+  return <SettingsGroup footer={failed ? <SettingsNote tone="danger">{failed}</SettingsNote> : undefined}>
+    <DeviceFileUploadControl id={`device-file-mode-${device.device_id}`} name={device.label} uploads={uploads} mobile={mobile}
+      onChange={upload => {
+        setFailed('')
+        writeDeviceUpload(userId, device.device_id, upload).catch((cause: unknown) => setFailed(messageForUser(cause)))
+      }} />
+  </SettingsGroup>
 }

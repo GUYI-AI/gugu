@@ -5,7 +5,7 @@
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { desktopIpc } from '../platform/desktopIpc'
-import { ASSISTANT_HOME_CHANNELS, type AssistantRulesState } from './assistantHomeIpc'
+import { ASSISTANT_HOME_CHANNELS, type AssistantRulesState } from '../../shared/assistant-home-ipc'
 import { notify } from './notices'
 import { replica } from './replica'
 import '../i18n/registerMainCatalog'

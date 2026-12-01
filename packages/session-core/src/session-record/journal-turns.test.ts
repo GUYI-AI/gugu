@@ -35,16 +35,53 @@ describe('a recorded turn that ended abnormally', () => {
     expect(texts(withJournalTurns(record, [], [runtime]))).toEqual([['write', 'the streamed half']]);
   });
 
-  it('keeps an error the agent recorded over a runtime that saw the turn cancelled', () => {
-    const failed = { kind: 'error', reason: 'prompt_failed', detail: 'Empty stream' } as const;
-    const record = [turn('rec-3', [prompt('rec-3', 'write')], { outcome: failed })];
+  it('takes how the turn ended from the runtime, and why from the record when the runtime could not say', () => {
+    // CodeBuddy's empty model stream as its record reads back (`turn_failed` with its sentence): detail and what it said.
+    const sentence = 'Empty stream: upstream gateway sent only placeholder chunks without any model output (chunks=0, bytes=0, elapsed=0ms)';
+    const recordFailed = { kind: 'error', reason: 'prompt_failed', detail: sentence, said: sentence } as const;
+    const record = [turn('rec-3', [prompt('rec-3', 'write')], { outcome: recordFailed })];
+    // The runtime failed it with only a generic code (CodeBuddy's `cancelled` that nobody asked for): the turn ends as the
+    // parent build showed it, the record's account whole, so its row says the same words (parent = branch).
+    const failed = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'error', reason: 'prompt_failed' }, endedAt: 9_000 });
+    expect(withJournalTurns(record, [], [failed])[0]!.outcome).toEqual(recordFailed);
+    // A record that says no more than the runtime: the runtime's.
+    const bareRecord = [turn('rec-3', [prompt('rec-3', 'write')], { outcome: { kind: 'error', reason: 'prompt_failed' } })];
+    expect(withJournalTurns(bareRecord, [], [failed])[0]!.outcome).toEqual(failed.outcome);
+    // A runtime error that names more than a code (a Gugu refusal) keeps its own account.
+    const refused = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'error', reason: 'prompt_failed', guguReason: 'membership-required' }, endedAt: 9_000 });
+    expect(withJournalTurns(record, [], [refused])[0]!.outcome).toEqual(refused.outcome);
+    // The runtime's word stands over the record's, error or not (turn-identity C6).
     const cancelled = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'cancelled', reason: 'cancelled' }, endedAt: 9_000 });
-    expect(withJournalTurns(record, [], [cancelled])[0]!.outcome).toEqual(failed);
-    expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write')])], [], [cancelled])[0]!.outcome).toEqual(cancelled.outcome);
+    expect(withJournalTurns(record, [], [cancelled])[0]!.outcome).toEqual(cancelled.outcome);
+    const saidOwn = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'error', reason: 'process_closed', detail: 'exit code=1' }, endedAt: 9_000 });
+    expect(withJournalTurns(record, [], [saidOwn])[0]!.outcome).toEqual(saidOwn.outcome);
   });
 
   it('is the same object on every read', () => {
     const record = [turn('rec-3', [prompt('rec-3', 'write')])];
     expect(withJournalTurns(record, [], [runtime])[0]).toBe(withJournalTurns(record, [], [runtime])[0]);
+  });
+});
+
+// A journaled end (a stop the record wrote no end for) finds the record's copy by the turn's name, not by the journal
+// line's own id (`journalLineId`), and by no other named turn's (`@@@turn-identity`).
+describe('a journaled end of a named turn', () => {
+  const name = 'source:7f6c';
+  // As the journal source reads it back: under the line's own id, the turn's name kept.
+  const ended = turn(`S:${name}@1000`, [prompt(`S:${name}`, '/compact')], { referenceId: name, outcome: { kind: 'cancelled', reason: 'cancelled' }, endedAt: 9_000 });
+
+  it('ends the record copy that carries its name, with the record\'s own items', () => {
+    const record = [turn(`S:${name}`, [prompt(`S:${name}`, '/compact'), { kind: 'compaction', id: `S:${name}:compaction:1`, seq: 1 } as TranscriptTurn['items'][number]], { referenceId: name })];
+    const shown = withJournalTurns(record, [], [ended]);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]!.outcome).toEqual({ kind: 'cancelled', reason: 'cancelled' });
+    expect(shown[0]!.endedAt).toBe(9_000);
+    expect(shown[0]!.items).toBe(record[0]!.items);
+  });
+
+  it('is no other named turn\'s end', () => {
+    const other = [turn('S:source:other', [prompt('S:source:other', '/compact')], { referenceId: 'source:other' })];
+    const shown = withJournalTurns(other, [], [ended]);
+    expect(shown.find((one) => one.referenceId === 'source:other')!.outcome).toBeUndefined();
   });
 });

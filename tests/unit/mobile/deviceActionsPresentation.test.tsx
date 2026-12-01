@@ -6,7 +6,7 @@ import { SettingsDetailNavigation, type SettingsDetailState } from '../../../app
 import type { Device } from '@gugu/core/shared/types/chat'
 import { DeviceActionsPage, ThisDeviceActions } from '../../../apps/desktop/src/components/settings/DeviceActionsPage'
 import { PermissionsSection } from '../../../apps/desktop/src/components/settings/PermissionsSection'
-import type { DeviceActionsState } from '../../../apps/desktop/src/lib/deviceActionsIpc'
+import type { DeviceActionsState } from '../../../apps/desktop/shared/device-actions-ipc'
 import { UI_EVENTS } from '../../../apps/desktop/src/lib/uiEvents'
 import { DevicesContext, type DevicesContextValue } from '../../../apps/desktop/src/store/devicesContext'
 import { clickElement, createReactHarness, typeInto } from '../../support/testHarness'

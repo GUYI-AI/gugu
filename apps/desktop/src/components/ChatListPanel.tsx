@@ -8,7 +8,7 @@ import { memo, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallbac
 import { flushSync } from 'react-dom'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { useTranslation } from 'react-i18next'
-import { BellOff, ChevronDown, ChevronRight, FolderClosed, MessageCircle, MessageSquare, PanelLeft, Plus, SquarePen, UserRound, Users, X, Zap } from '@/lib/icons'
+import { BellOff, ChevronDown, ChevronRight, MessageCircle, MessageSquare, PanelLeft, Plus, SquarePen, UserRound, Users, X, Zap } from '@/lib/icons'
 import { Sheet } from './ui/Sheet'
 import { useGrowingList, useOffsetInScroller } from '@gugu/session-ui/react/growing-list'
 import { DropdownMenu, MenuItem } from './ui/Menu'
@@ -20,7 +20,6 @@ import { ListRow } from './ui/ListRow'
 import { Chip } from './ui/Chip'
 import { Button } from './ui/Button'
 import { IconButton } from './ui/IconButton'
-import { useProjectGroupChats } from '../lib/projectGroupChatsBridge'
 import { useChatStore } from '../store/chatContext'
 import { ChatRowContextMenu } from './chat/ChatRowContextMenu'
 import { warmRowAuthority } from './chat/useGroupChatSettings'
@@ -29,7 +28,6 @@ import { formatCalendarDay } from '@/i18n/format'
 import { CreateGroupChatForm, MEMBER_PICKER_SHEET } from './CreateGroupChatModal'
 import { AddFriendSearch } from './AddFriendSearch'
 import { Avatar } from './Avatar'
-import { PhoneProjectChatAvatar } from '@/mobile/partners/PhoneProjectChatAvatar'
 import { chatLineCalls, chatLineIsUnread, chatLineNews } from '@/lib/chatLineUnread'
 import { AvatarUnread } from './AvatarUnread'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
@@ -41,7 +39,7 @@ import { isOneListProjectLine, ONE_LIST_AVATAR_PX, oneListAgentRows, oneListShow
 import { usePublishOneListAgentRows } from '../lib/innerSidebarBridge'
 import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
 import { readShellSlots } from '../lib/shellSlots'
-import { installOneListNeighbour, oneListProjectSlotKey, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarNotificationsOpen, useSidebarPinnedAgents, type ShellChatDialog } from '../lib/sidebarChatsBridge'
+import { installOneListNeighbour, oneListProjectSlotKey, readOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarNotificationsOpen, useSidebarPinnedAgents, type ShellChatDialog } from '../lib/sidebarChatsBridge'
 import { NotificationSlot } from './needsYou/NotificationSlot'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
 import { blockKey, joinRows, type JoinedGroup, type SidebarJoin } from '../lib/sidebarJoinedGroups'
@@ -103,7 +101,6 @@ interface ChatListPanelProps {
   /** 手机页头左上角(自己的头像 →「我的」)。 */
   headerLeading?: ReactNode
   /** 手机右上加号菜单里的「新项目」。 */
-  onNewProject?: () => void
 }
 
 const CHAT_LIST_PLUS_BUTTON_SELECTOR = AUTOMATION_TEST_IDS.chatListPlusButton
@@ -361,7 +358,7 @@ const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = false, agen
         leading={
           // Avatar — agent status lives in the corner badge (AvatarStatusBadge); the old
           // top-right dot was consolidated into it (#793 follow-up).
-          <AvatarUnread calls={unreadCount} news={newsDot}><PhoneProjectChatAvatar chat={chat} mobile={mobile}><Avatar
+          <AvatarUnread calls={unreadCount} news={newsDot}><Avatar
             name={shownName}
             avatarUrl={isRoom ? chat.avatar : peerIdentity?.avatar}
             seed={isRoom ? chat.id : chat.peer_user_id ?? undefined}
@@ -369,7 +366,7 @@ const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = false, agen
             isAgent={isAgentChat}
             agentStatus={agentStatus}
             variant={isRoom ? 'group' : 'default'}
-          /></PhoneProjectChatAvatar></AvatarUnread>
+          /></AvatarUnread>
         }
         title={
           <>
@@ -460,15 +457,13 @@ interface PlusMenuItemsProps {
   onAddFriend: () => void
   onScan?: () => void
   /** Phone More contains social/project actions; the separate pen owns Agent creation. */
-  onNewProject?: () => void
   mobile?: boolean
 }
 
-function PlusMenuItems({ onSessionCreate, onGroupChat, onAddFriend, onScan, onNewProject, mobile = false }: PlusMenuItemsProps) {
+function PlusMenuItems({ onSessionCreate, onGroupChat, onAddFriend, onScan, mobile = false }: PlusMenuItemsProps) {
   const { t } = useTranslation('messaging')
   const phoneItems = mobile ? [
     { testid: 'plus-menu-create-group', icon: <Users size={15} />, label: t('chatList.createGroupMobile'), onClick: onGroupChat },
-    ...(onNewProject ? [{ testid: 'plus-menu-new-project', icon: <FolderClosed size={15} />, label: t('chatList.newProject'), onClick: onNewProject }] : []),
     { testid: 'plus-menu-add-friend', icon: <UserRound size={15} />, label: t('chatList.addContact'), onClick: onAddFriend },
   ] : null
   // design line 592: 新建群聊 (contacts icon) + 添加联系人 (add-person icon)
@@ -560,7 +555,6 @@ export function ChatListPanel({
   lead,
   leadChatId = null,
   headerLeading,
-  onNewProject,
 }: ChatListPanelProps) {
   const inSidebar = placement === 'sidebar'
   // The IM page's list (web / phone) is on screen when the shell shows 消息; the task page's sidebar copy never is.
@@ -574,7 +568,6 @@ export function ChatListPanel({
   const listReadFailed = chatsLoadFailed && imChats.length === 0
   const chats = useNativeAgentChats(imChats)
   useOwnedAgentEntries()
-  const projectGroupChats = useProjectGroupChats()
   const membershipProjection = useMemo(createChatMembershipProjection, [])
   const membership = membershipProjection(chats, identitiesById)
   // #2548 the desktop sidebar is one list: the task page's left sidebar publishes that it is mounted (never on the phone).
@@ -642,8 +635,7 @@ export function ChatListPanel({
   const hasSearchQuery = listQuery.trim().length > 0
   // @@@empty-dm-not-listed — 没有过消息的单聊不占列表行(判据在 core,见 isChatListed)。搜索是一次明确的
   // 指名道姓,不受此约束:搜得到就打得开,不然会话页开出来的空私聊只剩通讯录一条路。
-  // 桌面项目群归项目块；手机消息列表一段对话一行，话题只从对话页签进入(#446)。
-  const isProjectGroupLine = (chat: ChatItem) => projectGroupChats.has(chat.kind === 'topic' ? (chat.source_chat_id ?? '') : chat.id)
+  // 手机消息列表一段对话一行，话题只从对话页签进入(#446)。
   const shownAsLead = lead ? leadChatId : null
   const listedByActivity = (chat: ChatItem) => hasSearchQuery || isChatListed(chat, { activeChatId: selectedChatId, hasDraft: Boolean(drafts[chat.id]?.trim()) })
   const visibleIds = new Set(visibleConversationRows(chats).map(chat => chat.id))
@@ -651,7 +643,7 @@ export function ChatListPanel({
     (hasSearchQuery || visibleIds.has(chat.id))
       && chat.id !== shownAsLead
       && (agentHomes ? oneListShows(chat, listedByActivity(chat), agentHomes, isOwnedAgentPeer)
-        : (!mobile || chat.kind !== 'topic') && (mobile || !isProjectGroupLine(chat)) && listedByActivity(chat))
+        : (!mobile || chat.kind !== 'topic') && listedByActivity(chat))
   // @@@5856 沉降:长期无活动的话题落到底部的「更早」。它**只是列表位置**,不是话题的一种状态 ——
   // 话题没有开关(product spec)。任何人发一句,last_message_at 前移,这一条自己就浮回来了。
   // 搜索时不分段:搜索是一次指名道姓,沉下去的照样要搜得到。
@@ -674,10 +666,10 @@ export function ChatListPanel({
     // isListed / matchesSearch 都是每次渲染新建的闭包,进依赖数组等于不缓存;
     // 它们的输入(chats / 搜索词 / 草稿 / 当前会话)已经在下面列全了。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chats, listQuery, selectedChatId, drafts, projectGroupChats, shownAsLead, mobile, agentHomes, inSidebar])
+  }, [chats, listQuery, selectedChatId, drafts, shownAsLead, mobile, agentHomes, inSidebar])
   const isTopLevel = (c: ChatItem) => isTopLevelChatRow(c, topicNesting, isListed, matchesSearch)
   // #2548 one list: the pinned agents' DM rows sit at the very top, newest interaction first, above the pinned conversations.
-  const sidebarPinned = agentHomes ? sidebarPinnedRows(chats, sidebarPins, isTopLevel) : []
+  const sidebarPinned = agentHomes ? sidebarPinnedRows(chats.filter((chat) => chat.id !== shownAsLead), sidebarPins, hasSearchQuery ? matchesSearch : null) : []
   const pinOf = new Map(sidebarPinned.map(({ chat, pin }) => [chat.id, pin]))
   // B3: while the pointer is over the list a row does not move out from under it; the newest-first order returns on leaving.
   const pinnedChats = useHeldOrder(sidebarPinned.map(({ chat }) => chat).concat(chats.filter((c) => c.is_pinned && isTopLevel(c) && !pinOf.has(c.id)).sort(byTime)), chatIdOf, pointer.held)
@@ -701,7 +693,7 @@ export function ChatListPanel({
   // 键盘上下走的次序与画出来的一致:并过组之后的次序。
   const shownChats = pinnedRows.map(({ row }) => row).concat(normalLines.map(({ row }) => row))
   // #2574 my agents drawn as rows of their own: a standalone agent's inner column opens only on these (one rule, the list's).
-  usePublishOneListAgentRows(agentHomes ? oneListAgentRows(shownChats, pinOf, isOwnedAgentPeer, identitiesById) : null)
+  usePublishOneListAgentRows(agentHomes ? oneListAgentRows(shownChats, new Map([...pinOf].filter(([, pin]) => pin.home)), isOwnedAgentPeer, identitiesById) : null)
   const visibleChats = useMemo(
     () => shownChats.flatMap((chat) => {
       if (mobile || collapsedTopicSources.has(chat.id)) return [chat]
@@ -724,7 +716,7 @@ export function ChatListPanel({
     } })), loadingChats)
     // Read the exact render predicates; the diagnostic never changes their decisions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mobile, inSidebar, imChats, chats, visibleChatIds, loadingChats, selectedChatId, drafts, listQuery, shownAsLead, projectGroupChats])
+  }, [mobile, inSidebar, imChats, chats, visibleChatIds, loadingChats, selectedChatId, drafts, listQuery, shownAsLead])
 
   useEffect(() => {
     if (focusedChatId && visibleChatIds.includes(focusedChatId)) return
@@ -771,7 +763,7 @@ export function ChatListPanel({
         draft={drafts[chat.id]}
         tabIndex={focusedChatId === chat.id ? 0 : -1}
         actions={rowActions}
-        pinnedHome={pinOf.get(chat.id)?.home.name}
+        pinnedHome={pinOf.get(chat.id)?.home?.name}
         pinnedSessionId={pinOf.get(chat.id)?.sessionId}
       />
     )
@@ -851,7 +843,7 @@ export function ChatListPanel({
     if (inSidebar) {
       const sessionPage = readSessionpageViewRequestBridge()
       if (!sessionPage) throw new Error('sessionpage view request bridge is not installed')
-      sessionPage.openChat(chat.id, aside)
+      if (!aside && chat.id === selectedChatId) sessionPage.returnToChat(chat.id); else sessionPage.openChat(chat.id, aside)
       if (chat.unread_locator) void openUnreadChat(chat.id, selectedChatId === chat.id).catch((error) => {
         chatListLog.error({ error: String(error) }, 'unread locator open failed')
       })
@@ -887,7 +879,7 @@ export function ChatListPanel({
   const activateChatRow = (chat: ChatItem, beside = false) => {
     // #2548 a pinned agent's row opens the group / project it lives in, the agent selected in its column (task page).
     const pin = pinOf.get(chat.id)
-    if (pin) {
+    if (pin?.home) {
       const sessionPage = readSessionpageViewRequestBridge()
       if (!sessionPage?.openSidebarPin) throw new Error('sessionpage view request bridge cannot open a pinned agent')
       sessionPage.openSidebarPin(pin.sessionId, pin.home.chatId)
@@ -905,7 +897,26 @@ export function ChatListPanel({
   const walksListKeys = inSidebar ? agentHomes !== null && tasksShown : chatsShown
   // The keys are commands (session.next/previous, chat.select1–9) answered by the one dispatcher; this list is their
   // handler while it is the one on screen. A key the list has nothing to do with right now returns false and passes on.
-  const walkTo = (pick: (ids: readonly string[]) => string | null): boolean => {
+  // #2548 the one list's order: its pinned agents, these rows, then its tasks without an agent and the sample (the task page
+  // publishes those ends, sidebarChatsBridge). Each row opens and lights itself as its click does; ❌ a chats-only order that
+  // skips the rest and, with one of them open, starts over from an end.
+  type WalkRow = { id: string; chat?: ChatItem; lit: () => boolean; open: (focus: 'composer' | 'sidebar') => void }
+  const walkRows = (): WalkRow[] => {
+    const rows: WalkRow[] = visibleChats.map((chat) => ({ id: chat.id, chat, lit: () => chat.id === selectedChatId, open: (focus) => {
+      selectChat(chat, focus)
+      if (focus === 'sidebar') focusChatRow(chat.id)
+    } }))
+    if (!oneList) return rows
+    const { head, tail } = readOneListEnds()
+    const end = (row: OneListEndRow): WalkRow => ({ id: row.id, lit: row.lit, open: () => row.open() })
+    return [...head.map(end), ...rows, ...tail.map(end)]
+  }
+  /** The lit row: a pinned agent / task / sample row lit by its open page first (the chat list may still hold a chat lit). */
+  const litAt = (rows: readonly WalkRow[]) => {
+    const own = rows.findIndex((row) => !row.chat && row.lit())
+    return own >= 0 ? own : rows.findIndex((row) => row.lit())
+  }
+  const walkTo = (pick: (rows: readonly WalkRow[], at: number) => WalkRow | undefined): boolean => {
     if (readSidebarNotificationsOpen()) return false
     const focused = deepActiveElement()
     const path = focused instanceof HTMLElement ? focused : null
@@ -916,13 +927,17 @@ export function ChatListPanel({
     if (!insideChatComposer && path?.closest('input, textarea, [contenteditable="true"], [role="textbox"]')) return false
     const listbox = path?.closest('[role="listbox"]')
     if (listbox && listbox !== listboxRef.current) return false
-    const targetId = pick(visibleChatIds)
-    const target = targetId ? chats.find((chat) => chat.id === targetId) : undefined
+    const rows = walkRows()
+    const target = pick(rows, litAt(rows))
     if (!target) return false
-    const focusTarget = insideChatComposer ? 'composer' : 'sidebar'
-    selectChat(target, focusTarget)
-    if (focusTarget === 'sidebar') focusChatRow(targetId)
+    target.open(insideChatComposer ? 'composer' : 'sidebar')
     return true
+  }
+  /** One step along the order; with nothing lit, from the end the step comes from. */
+  const step = (direction: 1 | -1, accepts: (row: WalkRow) => boolean = () => true) => (rows: readonly WalkRow[], at: number) => {
+    const start = at === -1 && direction === -1 ? rows.length : at
+    for (let i = start + direction; i >= 0 && i < rows.length; i += direction) if (accepts(rows[i]!)) return rows[i]
+    return undefined
   }
   const unreadIds = useMemo(() => new Set(visibleChats.filter(chat => chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0)).map(chat => chat.id)), [visibleChats, lineCalls])
   useCommandProvider({
@@ -930,12 +945,12 @@ export function ChatListPanel({
     surface: 'shell',
     isActive: () => walksListKeys,
     getCommands: () => [
-      { id: 'chat.nextUnread', execute: () => walkTo(ids => nextChatId(ids, selectedChatId, 1, id => unreadIds.has(id))) },
-      { id: 'chat.previousUnread', execute: () => walkTo(ids => nextChatId(ids, selectedChatId, -1, id => unreadIds.has(id))) },
-      { id: 'session.next', execute: () => walkTo((ids) => nextChatId(ids, selectedChatId, 1)) },
-      { id: 'session.previous', execute: () => walkTo((ids) => nextChatId(ids, selectedChatId, -1)) },
+      { id: 'chat.nextUnread', execute: () => walkTo(step(1, (row) => unreadIds.has(row.id))) },
+      { id: 'chat.previousUnread', execute: () => walkTo(step(-1, (row) => unreadIds.has(row.id))) },
+      { id: 'session.next', execute: () => walkTo(step(1)) },
+      { id: 'session.previous', execute: () => walkTo(step(-1)) },
       ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) => ({
-        id: `chat.select${n}` as const, execute: () => walkTo((ids) => ids[n - 1] ?? null),
+        id: `chat.select${n}` as const, execute: () => walkTo((rows) => rows[n - 1]),
       })),
     ],
   })
@@ -943,11 +958,11 @@ export function ChatListPanel({
   // #2548 ⌃X⌃X on the task page archives the open task, then opens the row after the lit one as ⌘↓ does (the one before it
   // at the end); false = no other row, and the task page goes to New task (sidebarChatsBridge.installOneListNeighbour).
   const openNeighbour = useStableHandler((): boolean => {
-    const index = selectedChatId ? visibleChatIds.indexOf(selectedChatId) : -1
-    const targetId = index === -1 ? undefined : visibleChatIds[index + 1] ?? visibleChatIds[index - 1]
-    const target = targetId ? chats.find((chat) => chat.id === targetId) : undefined
+    const rows = walkRows()
+    const at = litAt(rows)
+    const target = at === -1 ? undefined : rows[at + 1] ?? rows[at - 1]
     if (!target) return false
-    selectChat(target, 'sidebar')
+    target.open('sidebar')
     return true
   })
   useEffect(() => (oneList ? installOneListNeighbour(openNeighbour) : undefined), [oneList, openNeighbour])
@@ -1110,7 +1125,6 @@ export function ChatListPanel({
                     onGroupChat={() => setShowGroupModal(true)}
                     onAddFriend={() => setShowAddFriendModal(true)}
                     onScan={onScan}
-                    onNewProject={onNewProject ? () => { setShowPlusMenu(false); onNewProject() } : undefined}
                     mobile={mobile}
                   />
                 </DropdownMenu.Content>

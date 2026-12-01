@@ -24,6 +24,11 @@ export function cancelComposerVerb(verbKey: string, draftKey: string): void {
   setComposerVerb(verbKey, null, text);
 }
 
+/** The draft of a conversation's task composer (the group's agent creation writes the same one). */
+export function taskDispatchDraftKey(chatId: string): string {
+  return `task:${chatId}`;
+}
+
 export function composerVerbLook(
   tone: ComposerVerbLook['tone'],
   { label, onCancel, testId }: { label: string; onCancel?: () => void; /** 标签 `<testId>-verb`,× 是 `<testId>-cancel`。 */ testId?: string },

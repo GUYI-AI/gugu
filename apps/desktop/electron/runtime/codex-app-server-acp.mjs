@@ -16,7 +16,7 @@ import { appendFileSync, readFileSync, statSync } from 'node:fs'
 import { createJsonlReader, jsonlParseError } from './jsonl-reader.mjs'
 import { CODEX_PREPARATION_PREFIX, retryCodexPreparation, codexBackfillWaiting } from '../../../../packages/core/src/local/codex-initialize.mjs'
 import { fileURLToPath } from 'node:url'
-import { GUGU_MCP_CONFIG_KEY, normalizeGuguToolName } from '../mcp/gugu-mcp-name.mjs'
+import { GUGU_MCP_CONFIG_KEY } from '../mcp/gugu-mcp-name.mjs'
 import { joinPromptText, promptInputItems } from './codex-app-server-prompt.mjs'
 import { historyUnknownError, replayHistoryWithinBudget, resumeReplayRequest } from './codex-app-server-history.mjs'
 import { codexForkHandoffItems } from './codex-fork-handoff.mjs'
@@ -140,7 +140,6 @@ let loadGeneration = 0
 const appPending = new Map()
 // 流过增量的条目(→ 最近一段增量的段号):`item/completed` 时不再整条补发。有的模型思考不流增量,整条只在 completed 里(#6830)。
 const streamedItems = new Map()
-const toolOutcomesByTurn = new Map()
 // itemId → native command. A null turnId means the turn ended and the host owns a background task.
 const runningCommands = new Map()
 
@@ -1647,8 +1646,6 @@ function onAppNotification(message) {
     trackRunningCommand(params, 'completed')
     const item = params.item ?? {}
     if (item.type === 'contextCompaction') return compactionUpdate(item, 'completed')
-    const outcome = guguToolOutcome(item)
-    if (outcome) recordGuguToolOutcome(outcome.tool, { ...params, itemId: item.id }, outcome.success, outcome.cause)
     const streamed = streamedItems.has(String(item.id ?? ''))
     if (item.type === 'agentMessage' && item.text && !streamed) {
       sessionUpdate({
@@ -1665,7 +1662,7 @@ function onAppNotification(message) {
       sessionUpdate({
         sessionUpdate: 'tool_call_update',
         toolCallId: String(item.id ?? ''),
-        status: outcome?.success === false ? 'failed' : acpToolStatus(item.status, 'completed'),
+        status: guguToolFailed(item) ? 'failed' : acpToolStatus(item.status, 'completed'),
         ...tool,
       })
     }
@@ -1754,7 +1751,6 @@ function beginCycle(turnId) {
 }
 function settleCycle(turn) {
   const turnId = String(turn?.id ?? '')
-  toolOutcomesByTurn.delete(turnId)
   if (activeCycle?.turnId !== turnId) return
   const cycle = activeCycle
   activeCycle = null
@@ -1763,7 +1759,6 @@ function settleCycle(turn) {
 
 function turnOutcome(turn) {
   const status = String(turn?.status ?? 'completed')
-  const failure = toolOutcomesByTurn.get(String(turn?.id ?? ''))?.failure
   const _meta = historyCanRevert ? { guguRevert: { before: String(turn.id) } } : undefined
   // The bridge stopped this turn because the address refused the key (#3939): it failed, nobody cancelled it.
   const keyRefusal = activeCycle?.turnId === String(turn?.id ?? '') ? activeCycle.keyRefusal : undefined
@@ -1775,14 +1770,21 @@ function turnOutcome(turn) {
       data: withCodexHttpStatus({ message: said, codexErrorInfo: keyRefusal.codexErrorInfo }) } }
   }
   if (status === 'interrupted') return { stopReason: 'cancelled', ...(_meta ? { _meta } : {}) }
-  if (status === 'completed' && !failure) return { stopReason: 'end_turn', ...(_meta ? { _meta } : {}) }
+  // A turn ends as Codex says it did. Whether its reply was delivered is the delivery's fact (the message_send row
+  // shows its own failure), never the turn's outcome (turn-identity contract C6).
+  if (status === 'completed') return { stopReason: 'end_turn', ...(_meta ? { _meta } : {}) }
   // A failed turn is the one a person most needs to step back from: a refused turn stays in the context and
   // every later turn is refused with it. Its receipt carries the revert point like any other.
   return { stopReason: 'error', ...(_meta ? { _meta } : {}), error: { code: -32603,
     message: status === 'failed' ? String(turn?.error?.message ?? 'local Codex turn failed')
-      : failure ? `local Codex turn had a failed Gugu tool call: ${failure.tool} (${failure.itemId}): ${failure.details}`
       : `unexpected local Codex turn status: ${status}`,
-    data: turn?.error ? withCodexHttpStatus(turn.error) : failure ?? null } }
+    data: turn?.error ? withCodexHttpStatus(turn.error) : null } }
+}
+
+/** A Gugu tool call that did not succeed shows as failed on its own row; it does not change how the turn ended (C6). */
+function guguToolFailed(item) {
+  return item?.type === 'mcpToolCall' && item.server === GUGU_MCP_CONFIG_KEY
+    && (item.status !== 'completed' || Boolean(item.error) || item.result?.isError === true)
 }
 
 function activeTurnIdFromThread(value) {
@@ -1794,45 +1796,6 @@ function activeTurnIdFromThread(value) {
     if (turn?.status === 'inProgress' && turn.id) return String(turn.id)
   }
   return null
-}
-
-function guguToolOutcome(item) {
-  const tool = normalizeGuguToolName(item?.tool)
-  if (item?.type === 'mcpToolCall' && item.server === GUGU_MCP_CONFIG_KEY) {
-    return {
-      tool,
-      success: item.status === 'completed' && !item.error && item.result?.isError !== true,
-      cause: item.error ?? item.result ?? { status: item.status },
-    }
-  }
-  return null
-}
-
-function recordGuguToolOutcome(tool, params, success, cause) {
-  // Only the reply tool decides the turn: a turn whose reply was rejected must not settle as
-  // answered (#4052). Any other Gugu tool error — a bad argument, an extension tool reached
-  // through catalog_call — is an ordinary tool result the model already sees and can correct,
-  // same as a tool on any other MCP server (#6628).
-  if (tool !== 'message_send') return
-  const turnId = String(params?.turnId ?? '')
-  const itemId = String(params?.itemId ?? '')
-  // Never infer turn ownership from whichever ACP prompt happens to be active.
-  if (!turnId || !itemId || (params?.threadId && params.threadId !== sessionId)) return
-  const outcomes = toolOutcomesByTurn.get(turnId) ?? { seen: new Set(), failure: null }
-  if (outcomes.seen.has(itemId)) return
-  outcomes.seen.add(itemId)
-  if (!success) {
-    const content = Array.isArray(cause) ? cause : cause?.content
-    const details = cause?.message
-      ?? (Array.isArray(content) ? content.map((item) => item?.text ?? '').filter(Boolean).join('\n') : '')
-    // The shared SerializedError boundary keeps scalar data only. Encode the
-    // original cause losslessly so it survives into the persisted turn detail.
-    outcomes.failure = { tool, turnId, itemId, cause: JSON.stringify(cause), details: details || JSON.stringify(cause) }
-  } else {
-    // Only a later, distinct successful reply recovers an earlier failure (#4052).
-    outcomes.failure = null
-  }
-  toolOutcomesByTurn.set(turnId, outcomes)
 }
 
 // `item/tool/requestUserInput` —— **向人提问**,不是权限闸。
@@ -2695,7 +2658,8 @@ async function handleAcpRequest(message) {
       compactInsertion = insertion
       try {
         await appRequest('thread/compact/start', { threadId: sessionId })
-        await receipt(id, insertion)
+        // Codex records the compaction, not the line the person typed: the host journals that line, as for `/goal`.
+        await receipt(id, insertion, '', { [UNRECORDED_PROMPT]: true })
       } finally {
         if (compactInsertion === insertion) compactInsertion = null
       }

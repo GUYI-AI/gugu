@@ -6,7 +6,7 @@ import { followRendererSession, queryClient } from '../../../../apps/desktop/src
 import type { Device } from '@gugu/core/shared/types/chat'
 import { MIN_SERVER_PROTOCOL } from '@gugu/core/cloud/serverMachineHealth'
 import { applyUpgradeEvent, sshLinkProblems } from '../../../../apps/desktop/src/lib/sshLinkChannel'
-import { SSH_LINK_CHANNELS } from '../../../../apps/desktop/src/lib/sshLink'
+import { SSH_LINK_CHANNELS } from '../../../../apps/desktop/shared/ssh-link'
 import { DevicesProvider } from '../../../../apps/desktop/src/store/devices'
 import { useDevicesStore } from '../../../../apps/desktop/src/store/devicesContext'
 import { writeCachedDevices } from '../../../../apps/desktop/src/store/devicesCache'

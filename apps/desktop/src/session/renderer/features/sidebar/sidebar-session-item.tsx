@@ -217,9 +217,8 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   });
   const isPinned = pin.pinned;
   const setPinned = pin.setPinned;
-  // #2548 固定到左侧栏 sits next to 置顶, same shape; offered per sidebarPinMenuAction (top-level only).
-  const sidebarPin = pin.row === 'chat' ? null : sidebarPinMenuAction({
-    parentSessionId: row.parentSessionId,
+  // #2548 固定到左侧栏 sits next to 置顶, same shape; offered per sidebarPinMenuAction .
+  const sidebarPin = sidebarPinMenuAction({
     isPinnedToSidebar: row.isPinnedToSidebar,
   });
 

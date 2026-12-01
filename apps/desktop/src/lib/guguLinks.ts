@@ -10,7 +10,8 @@ import { readMobileShell } from '../hooks/useMobileShell'
 /** One shell request for a resolved target, shared by the main and session renderer roots. */
 export const OPEN_LINK_TARGET = 'gugu:open-link-target'
 export type SenderFile = { path: string; at?: FilePlace }
-export type SenderChatTarget = { kind: 'sender'; userId: string; sourceChatId?: string; file?: SenderFile }
+/** `beside`: a Ctrl/Cmd-click (a message's avatar): the sender's 1:1 opens beside what the screen view shows, as a row's does. */
+export type SenderChatTarget = { kind: 'sender'; userId: string; sourceChatId?: string; file?: SenderFile; beside?: true }
 export type LinkNavigation = {
   target: GuguLinkTarget | SenderChatTarget
   /** The message it was clicked in: its chat is where a file's tab waits for the host's answer. */

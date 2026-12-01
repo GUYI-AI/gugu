@@ -5,7 +5,7 @@ import {
   rendererCommandReadyChannel,
   rendererCommandResultChannel,
   type RendererCommandDomain,
-} from '../src/lib/rendererCommandProtocol'
+} from '../shared/renderer-command-protocol'
 import {
   EXTENSION_INSTALL_CONSENT_METHOD,
   EXTENSION_PICK_DISPATCH_TARGET_METHOD,

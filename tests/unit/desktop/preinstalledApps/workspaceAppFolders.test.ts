@@ -419,7 +419,9 @@ describe('making, moving, uploading, deleting', () => {
     expect($('conflicts').hidden).toBe(false)
     ;[...$('conflict-list').querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '替换原来的')!.click()
     await until('deal2 removed', () => gugu.files.remove.mock.calls.some(([e]) => (e as { id?: string } | undefined)?.id === 'deal2'))
-    expect(gugu.files.replace).toHaveBeenCalledWith(expect.objectContaining({ id: 'deal' }), expect.any(Blob), { expectedVersion: 1 })
+    // What it replaces is the old file as listed: its updatedAt, handed back as given (gugu-dev#1865).
+    const deal = (gugu.files.replace.mock.calls.at(-1) as unknown[])[0] as { updatedAt: string }
+    expect(gugu.files.replace).toHaveBeenCalledWith(expect.objectContaining({ id: 'deal' }), expect.any(Blob), { expectedUpdatedAt: deal.updatedAt })
     expect($('conflicts').hidden).toBe(true)
   })
 

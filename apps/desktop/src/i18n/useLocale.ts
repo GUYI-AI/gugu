@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { LocalePreference } from './locale'
+import type { LocalePreference } from '../../shared/locale'
 import { getLocaleSnapshot, subscribeLocale } from './runtime'
 import { setLocalePreference } from '../lib/devicePreferences'
 
