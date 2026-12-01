@@ -47,9 +47,7 @@
  */
 import { chmod, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-// 类型住在会话页那侧的消费方;type-only import 编译后擦除,不会把那边的模块打进宿主。
-import type { ProbePlatformCredentials } from './sessionpage/host-api/host-boot'
-export type { ProbePlatformCredentials }
+import type { AcpPlatformInjection } from '@gugu/session-core/acp'
 import { findInjectionContract } from './engine-injection-contract'
 import {
   buildAcpModelCapability,
@@ -70,6 +68,18 @@ import { claudeAcpAdapterEnv } from './sessionpage/sessionpage-platform-hooks'
 import { codexPlatformInjection } from './sessionpage/sessionpage-platform-model'
 import { codexPlatformProviderConfigArgs, type NativeHistoryProvider } from '@gugu/session-plugins/agents/codex-history'
 import { applySessionMaterialization } from './session-materialization'
+
+/**
+ * 第二遍探测要叠上去的东西,宿主这侧声明的形状。收它的是会话页那侧的 `ProbePlatformEnvResolver`:
+ * main.ts 用 `setProbePlatformEnvResolver(buildProbePlatformCredentials)` 装进去,两边对不上那一行就编译不过。
+ */
+export type ProbePlatformCredentials = {
+  env: Record<string, string>
+  /** 插件策略明说这家没有平台路由可探,不是凭据出错。 */
+  skipReason?: 'platform-unsupported'
+  sessionMeta?: Record<string, unknown>
+  platform?: AcpPlatformInjection
+}
 
 /** 立即拒连的回环地址 —— 端口 1 上不会有任何东西在听。这是中转**根**;各方言自己的形状由协议表决定。 */
 const PROBE_RELAY_ROOT = 'http://127.0.0.1:1'
