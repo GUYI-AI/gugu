@@ -33,7 +33,7 @@ import type {
 import type { TurnAnnotation } from '@gugu/session-core/acp/client';
 import { advertisedCommandItems } from './slash-command-matching';
 import { permissionWaitKind } from '@gugu/session-core/acp/models/permissions';
-import type { AgentState, HistoryPage, LiveSettingResult, PermissionWaitKind } from '@gugu/session-core/acp';
+import type { AgentState, HistoryPage, PermissionWaitKind } from '@gugu/session-core/acp';
 import { isDeepEqual } from '@gugu/session-shared';
 import { action, computed, makeObservable, observable, reaction, runInAction, when } from 'mobx';
 import { flushSync } from 'react-dom';
@@ -67,7 +67,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import { failureReason, failureText } from '../gugu-reason';
-import { modelSettingRejection, type ModelSettingRejection } from '../session-config/model-setting-rejection';
+import type { ModelSettingRejection } from '../session-config/model-setting-rejection';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { sessionHasPriorContext } from '@shared/core/sessions/prior-context';
@@ -80,6 +80,7 @@ import { containsUserPrompt, copyOf, describeFailureCause, failedTurnId, lifeFai
 import * as editRevert from './acp-chat-store-edit';
 import * as historyWindow from './acp-chat-store-history';
 import * as queue from './acp-chat-store-queue';
+import * as settings from './acp-chat-store-settings';
 
 /**
  * 起会话途中到那台机器的线断了,先等它这么久:换线(开机时咕咕云 → 隧道)、几秒的抖动都在这里面悄悄重开,
@@ -257,10 +258,11 @@ export class AcpChatStore {
     turnId: string;
     requestId: number;
   } | null = null;
-  private _permissionModeRequestId = 0;
+  /** @internal Also read by acp-chat-store-settings.ts, as is `_modelSettingRecovery`. */
+  _permissionModeRequestId = 0;
   /** A model failure stays beside that setting until a model change is confirmed. */
   modelSettingError: string | null = null;
-  private _modelSettingRecovery = false;
+  _modelSettingRecovery = false;
   private _draftTimer: number | null = null;
   private _lastQueuedPrompts: QueuedPrompt[] = [];
   /** The side chat's fork entry in session-life (`lifeFork`); ended when the page is disposed. */
@@ -1242,29 +1244,9 @@ export class AcpChatStore {
    *
    * 调用点拿到 null 后必须自己**回滚已经做出的乐观改动**，否则用户会看到一条
    * 停在屏幕上、实际一个字节没发出去的消息。
-   */
-  /**
-   * provider 已确认的活设置 → 会话记录。
    *
-   * ⚠️ 少了这一步,重开(app 重启 / 进程重拉 / 重载)时两条启动路读到的仍是建会话时那一档,
-   * 运行时在 `session/load` 上把它重新下发 ⇒ 会话**悄悄回退**;权限那一维会回退到比用户
-   * 最后一次选的**更松**的档。只在 `applied` 之后调,❌ 不乐观写(见主进程 record-live-session-setting)。
-   * 分叉的侧边聊天(`runtimeView`)不落库:它借的是来源会话的 id,写了等于改来源那条的记录。
-   *
-   * 写失败只报错不回滚:活会话上已经生效了,回滚活会话等于再改一次用户的设置。
+   * @internal Also called by acp-chat-store-queue.ts and acp-chat-store-settings.ts.
    */
-  private async _recordLiveSetting(
-    setting: Parameters<typeof rpc.sessions.recordLiveSessionSetting>[1],
-  ): Promise<void> {
-    if (this.runtimeView) return;
-    try {
-      await rpc.sessions.recordLiveSessionSetting(this.sessionId, setting);
-    } catch (error: unknown) {
-      this._toastError('acpFailure.changeSetting', error);
-    }
-  }
-
-  /** @internal Also called by acp-chat-store-queue.ts. */
   _requireSession(failureTitle: AcpFailureTitle): AcpLiveSession | null {
     const session = this.session;
     if (!session) {
@@ -1331,215 +1313,21 @@ export class AcpChatStore {
       .catch((error: unknown) => this._toastError('acpFailure.stop', error));
   }
 
-  /**
-   * 三维实时设置的公共尾巴 —— 运行时把结局送回来了,这里只负责**分流**,❌ 不折成文案。
-   *
-   * · `applied`          ⇒ 成了;带着生效值交给调用方 —— 模型那一维的调用方要据此让会话记录跟上(#6182),❌ 别吞成 null。
-   * · `restart_required` ⇒ **不是错误**:这一维在这一家上只能重开会话才换得成。
-   *   ⇒ 原样交给调用方,由它把「已有的那个重启动作」摆到用户面前。
-   *   ⚠️ 这里曾经是一句 `_toastError('…must be explicitly restarted…')` —— 一句**没有任何动作**
-   *      的错误提示:产品告诉用户「必须先重启会话」,而那句话里点不到任何东西(#5556,
-   *      owner 亲手撞到)。重启这件事产品**早就有**(`requestSessionReload`,会话标题菜单里那个),
-   *      缺的只是这条状态和那个动作之间的线。⇒ 分流在这里,接线在 `acp-chat-panel`。
-   * · `pending_next_turn` ⇒ 下一轮才生效,照旧只提示。
-   */
-  /**
-   * #6552 会话还在起时的一次选择:交给运行时,由启动在 `session/new` 之后设这一维的那一步采用
-   * (与新建会话设记录里的值是同一步),应答在启动落定时回来,形状与活会话热切相同。
-   * 界面先显示选的值;没设成就撤回,并照活会话那样报错。
-   */
-  private async _chooseAtStartup(
-    dimension: 'model' | 'effort',
-    value: string,
-    title: AcpFailureTitle,
-  ): Promise<LiveSettingOutcome> {
-    const previous = this.startupChoice;
-    runInAction(() => {
-      this.startupChoice = { ...previous, [dimension]: value };
-    });
-    const rollback = () => runInAction(() => {
-      if (this.startupChoice[dimension] === value) this.startupChoice = previous;
-    });
-    try {
-      const client = await getAcpRuntimeClient(machineRegistry.machineOf(this.runtimeSessionId));
-      const result = await client.setModelOption({
-        sessionId: this.runtimeSessionId,
-        dimension,
-        value,
-      });
-      if (!result.success) rollback();
-      return this._settleLiveSetting(title, result);
-    } catch (error: unknown) {
-      rollback();
-      this._toastError(title, error);
-      return null;
-    }
-  }
-
   private _sessionRecord() {
     return sessionRegistry.get(this.sessionId)?.sessions.get(this.sessionId)?.data;
   }
 
-  private _settleLiveSetting(
-    title: AcpFailureTitle,
-    result: { success: true; data: LiveSettingResult } | { success: false; error: unknown },
-  ): LiveSettingOutcome {
-    if (!result.success) {
-      this._toastError(title, result.error);
-      return null;
-    }
-    if (result.data.status === 'applied') {
-      return { kind: 'applied', effectiveValue: result.data.effectiveValue };
-    }
-    if (result.data.status === 'restart_required') {
-      return { kind: 'restart-required', requestedValue: result.data.requestedValue };
-    }
-    toast({ title: translateSessionMessage('acpNotice.pendingNextTurn', { value: result.data.requestedValue }) });
-    return null;
-  }
+  // Live settings: the bodies live in acp-chat-store-settings.ts; these delegates keep the annotations and `this`.
+  setModel(model: string): Promise<LiveSettingOutcome> { return settings.setModel(this, model); }
 
-  async setModel(model: string): Promise<LiveSettingOutcome> {
-    if (!this.session && this.starting) return this._chooseAtStartup('model', model, 'acpFailure.changeSetting');
-    // 没有活会话(起不来、或已经停了):换模型不需要它 —— 这一维只能按记录重开,交给调用方那条
-    // 「宿主先写记录、再停、再起」的重开路。❌ 不拿「not connected」拦:记着的模型下架后会话正是因此
-    // 起不来,拦下就等于这条会话永远换不走(2026-10-02 生产实撞)。
-    const session = this.session;
-    if (!session) return { kind: 'restart-required', requestedValue: model };
-    try {
-      this._modelSettingRecovery = false;
-      const result = await session.setModelOption('model', model);
-      // The menu locks during a turn; this is the turn that started while it was open. Nothing is wrong with the
-      // model or the session, so nothing stays on the picker.
-      if (!result.success && (result.error as { cause?: { name?: unknown } }).cause?.name === 'LiveSettingBusy') {
-        toast({ title: translateSessionMessage('composer.modelBusy') });
-        return null;
-      }
-      const rejection = result.success ? null : modelSettingRejection(result.error);
-      const reason = result.success ? undefined : describeFailureCause(result.error);
-      const displayReason = rejection ? reason?.split('\n')[0] : reason;
-      runInAction(() => {
-        if (!result.success) {
-          this.modelSettingError = failureReason(displayReason ?? '')
-            ? failureText(displayReason ?? '', translateSessionMessage)
-            : translateSessionMessage('taskError.settingFailedRetry');
-        } else if (result.data.status === 'applied') {
-          this.modelSettingError = null;
-        }
-      });
-      if (!result.success && rejection) {
-        this._toastError('acpFailure.changeModel', result.error, displayReason);
-        return rejection;
-      }
-      return this._settleLiveSetting('acpFailure.changeModel', result);
-    } catch (error: unknown) {
-      const rejection = modelSettingRejection(error);
-      const reason = describeFailureCause(error);
-      const displayReason = rejection ? reason?.split('\n')[0] : reason;
-      runInAction(() => {
-        this.modelSettingError = failureReason(displayReason ?? '')
-            ? failureText(displayReason ?? '', translateSessionMessage)
-            : translateSessionMessage('taskError.settingFailedRetry');
-      });
-      this._toastError('acpFailure.changeModel', error, displayReason);
-      return rejection;
-    }
-  }
+  setMode(modeId: string): Promise<LiveSettingOutcome> { return settings.setMode(this, modeId); }
 
-  async setMode(modeId: string): Promise<LiveSettingOutcome> {
-    // #7342 停下了:没有进程可设,记录就是下一次起的那一档 —— 直接记下,与活会话确认后记的是同一个写者。
-    // ❌ 拿「not connected」拦:停下时摆出来的下拉点了就报错,是个假控件。
-    // 还在起时不走这里:启动参数已经发出去了,此刻改记录 = 记录说一档、进程跑另一档。
-    if (this.detachedPermissionTier !== null) {
-      await this._recordLiveSetting({ dimension: 'permission', modeId });
-      return null;
-    }
-    const session = this._requireSession('acpFailure.changeSetting');
-    if (!session) return null;
-    // 回合中改权限模式 ⇒ 排队记为「下一回合生效」,getter/notice 投影这个队首;落定后按结局清留。
-    const activeTurnId = session.sessionState.current().activeTurnId;
-    const requestId = ++this._permissionModeRequestId;
-    if (activeTurnId) {
-      this.pendingPermissionMode = { modeId, turnId: activeTurnId, requestId };
-    }
-    try {
-      const result = await session.setModeOption(modeId);
-      if (!result.success) {
-        if (this.pendingPermissionMode?.requestId === requestId) this.pendingPermissionMode = null;
-        // 这一家在回复进行中不收权限改动(`busy: 'reject'`):说人话,告诉他等这一轮结束 —— ❌ 弹运行时的英文原话。
-        if ((result.error as { cause?: { name?: unknown } }).cause?.name === 'LiveSettingBusy') {
-          toast({ title: translateSessionMessage('acpNotice.permissionBusy') });
-          return null;
-        }
-        this._toastError('acpFailure.changeSetting', result.error);
-        return null;
-      }
-      if (result.data.status === 'restart_required') {
-        if (this.pendingPermissionMode?.requestId === requestId) this.pendingPermissionMode = null;
-        return { kind: 'restart-required', requestedValue: result.data.requestedValue };
-      }
-      if (result.data.status === 'applied') {
-        if (this.pendingPermissionMode?.requestId === requestId) this.pendingPermissionMode = null;
-        // 落库的是 provider **确认回来的**那一档(effectiveValue),❌ 不是我们发出去的那个。
-        await this._recordLiveSetting({ dimension: 'permission', modeId: result.data.effectiveValue });
-      }
-      if (result.data.status === 'pending_next_turn') {
-        return null;
-      }
-      return null;
-    } catch (error: unknown) {
-      if (this.pendingPermissionMode?.requestId === requestId) this.pendingPermissionMode = null;
-      this._toastError('acpFailure.changeSetting', error);
-      return null;
-    }
-  }
-
-  async setEffort(effort: string): Promise<LiveSettingOutcome> {
-    if (!this.session && this.starting) {
-      const outcome = await this._chooseAtStartup('effort', effort, 'acpFailure.changeSetting');
-      if (outcome?.kind === 'applied') {
-        await this._recordLiveSetting({ dimension: 'effort', value: outcome.effectiveValue });
-      }
-      return outcome;
-    }
-    const session = this._requireSession('acpFailure.changeSetting');
-    if (!session) return null;
-    try {
-      const result = await session.setModelOption('effort', effort);
-      if (result.success && result.data.status === 'applied') {
-        await this._recordLiveSetting({ dimension: 'effort', value: result.data.effectiveValue });
-      }
-      return this._settleLiveSetting('acpFailure.changeSetting', result);
-    } catch (error: unknown) {
-      this._toastError('acpFailure.changeSetting', error);
-      return null;
-    }
-  }
+  setEffort(effort: string): Promise<LiveSettingOutcome> { return settings.setEffort(this, effort); }
 
   /** A custom model's Fast is the session record itself: the model forwarder reads it on the next request, no harness round-trip. */
-  async setCustomFastMode(enabled: boolean): Promise<LiveSettingOutcome> {
-    try {
-      await rpc.sessions.recordLiveSessionSetting(this.sessionId, { dimension: 'fast', value: enabled });
-      return { kind: 'applied', effectiveValue: enabled ? 'on' : 'off' };
-    } catch (error: unknown) {
-      this._toastError('acpFailure.changeSetting', error);
-      return null;
-    }
-  }
+  setCustomFastMode(enabled: boolean): Promise<LiveSettingOutcome> { return settings.setCustomFastMode(this, enabled); }
 
-  async setFastMode(enabled: boolean): Promise<LiveSettingOutcome> {
-    const session = this._requireSession('acpFailure.changeSetting');
-    if (!session) return null;
-    try {
-      const result = await session.setModelOption('fast', enabled ? 'on' : 'off');
-      if (result.success && result.data.status === 'applied') {
-        await this._recordLiveSetting({ dimension: 'fast', value: result.data.effectiveValue === 'on' });
-      }
-      return this._settleLiveSetting('acpFailure.changeSetting', result);
-    } catch (error: unknown) {
-      this._toastError('acpFailure.changeSetting', error);
-      return null;
-    }
-  }
+  setFastMode(enabled: boolean): Promise<LiveSettingOutcome> { return settings.setFastMode(this, enabled); }
 
   resolvePermission(requestId: string, optionId: string): void {
     const session = this._requireSession('acpFailure.resolvePermission');
