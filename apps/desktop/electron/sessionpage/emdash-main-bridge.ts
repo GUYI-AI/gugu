@@ -14,6 +14,10 @@ export { recordConfirmedDeviceSleep } from '../session/main/core/activity/collec
 export { commitOwnerNotification } from '../session/main/core/sessions/owner-notifications'
 export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from './password-beta-delivery'
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers } from '../password-vault/beta-host'
+import { passwordVaultForHost } from '../password-vault/beta-host'
+import { bindHostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
+// The session backend reaches the host's vault through this port; bound when this module loads, before installPasswordBetaHost.
+bindHostPasswordVault(passwordVaultForHost)
 export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
 export { serverTaskPrivateLogin } from '../session/main/core/extensions/task-page-host'
