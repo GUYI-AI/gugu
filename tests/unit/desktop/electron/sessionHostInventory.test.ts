@@ -12,20 +12,20 @@ function loadForTest() {
   const onProject = vi.fn((_channel: string, _listener: () => void) => vi.fn())
   const onMount = vi.fn((_channel: string, _listener: () => void) => vi.fn())
   const error = vi.fn()
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/embedded-boot.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('export async function emdashSessionpageInventory(')
-  const end = source.indexOf('let extensionAgentFeedInstalled', start)
-  expect(start).toBeGreaterThanOrEqual(0)
-  expect(end).toBeGreaterThan(start)
-  const { outputText } = ts.transpileModule(source.slice(start, end), {
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/core/sessions/host-inventory.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   })
+  const imports: Record<string, unknown> = {
+    '@main/core/projects/operations/getProjects': { getProjects },
+    '@main/core/projects/project-events': { projectEvents: { on: onProject } },
+    '@main/lib/logger': { log: { error } },
+    './session-archival': { sessionArchivalInventory: () => archival },
+    './session-events': { sessionEvents: { on: onSession } },
+    './session-workspace-manager': { sessionWorkspaceManager: { hooks: { on: onMount } } },
+  }
   const exports = {} as { emdashSessionpageInventory: typeof emdashSessionpageInventory; onEmdashSessionpageReapTrigger: typeof onEmdashSessionpageReapTrigger }
-  runInNewContext(outputText, {
-    exports, sessionArchivalInventory: () => archival, getProjects,
-    sessionEvents: { on: onSession }, projectEvents: { on: onProject }, sessionWorkspaceManager: { hooks: { on: onMount } },
-    log: { error },
-  })
+  runInNewContext(outputText, { exports, require: (id: string) => imports[id] })
   return { ...exports, archival, getProjects, onSession, onProject, onMount, error }
 }
 
