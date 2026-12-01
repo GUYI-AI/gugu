@@ -37,7 +37,7 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/electron/main.ts",
-    "count": 17
+    "count": 15
   },
   {
     "rule": "console-member",
@@ -52,6 +52,11 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/electron/session/main/core/acp/emdash-platform-injector.ts",
+    "count": 2
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/sessionpage-mcp-injector.ts",
     "count": 2
   },
   {
