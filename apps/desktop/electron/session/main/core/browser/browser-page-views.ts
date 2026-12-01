@@ -169,7 +169,7 @@ function onScreen(page: BrowserPage): boolean {
   return pageIsShown(page) && !!host && !host.isDestroyed() && host.isVisible() && !host.isMinimized();
 }
 
-export type MountBrowserPageResult =
+type MountBrowserPageResult =
   | { success: true; reused: boolean; ready: boolean; state: BrowserPageState }
   | { success: false; error: string };
 
