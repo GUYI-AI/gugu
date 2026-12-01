@@ -4,7 +4,8 @@ import { metadataSeparator } from '@/i18n/format'
 import { useEffect } from 'react'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useTranslation } from 'react-i18next'
-import type { MessagePreviewEntry } from '@gugu/session-core/session-record/message-preview'
+import type { TFunction } from 'i18next'
+import type { MessagePreviewEntry, MessagePreviewPayload } from '@gugu/session-core/session-record/message-preview'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { useChatStore } from '../store/chatContext'
 import { useDevicesStore } from '../store/devicesContext'
@@ -87,6 +88,14 @@ type Block =
 /** 条目 → 版块:prompt 读得到画正文、读不到或没有 id 画占位,还在取的先不画;连续工具并成一行、按类别合计。 */
 const promptIdOf = (messageId: string) => messageId.replace(/^msg:/, '')
 
+function appendToolBlock(blocks: Block[], entry: Extract<MessagePreviewEntry, { kind: 'tool' }>) {
+  const last = blocks[blocks.length - 1]
+  const same = last?.kind === 'tools' ? last.parts.find((part) => part.state === entry.state) : undefined
+  if (same) same.count += entry.count
+  else if (last?.kind === 'tools') last.parts.push({ state: entry.state, count: entry.count })
+  else blocks.push({ kind: 'tools', id: entry.id, parts: [{ state: entry.state, count: entry.count }] })
+}
+
 function toBlocks(entries: readonly MessagePreviewEntry[], lookup: (id: string) => PromptLookup | undefined, activityText: ReturnType<typeof useActivityPreviewText>): Block[] {
   const blocks: Block[] = []
   const activities = new Set<string>()
@@ -105,11 +114,7 @@ function toBlocks(entries: readonly MessagePreviewEntry[], lookup: (id: string) 
       const readable = message instanceof Error ? message : message && message.content && !message.retracted_at ? message : null
       blocks.push({ kind: 'prompt', id: entry.id, message: readable, failed })
     } else if (entry.kind === 'tool') {
-      const last = blocks[blocks.length - 1]
-      const same = last?.kind === 'tools' ? last.parts.find((part) => part.state === entry.state) : undefined
-      if (same) same.count += entry.count
-      else if (last?.kind === 'tools') last.parts.push({ state: entry.state, count: entry.count })
-      else blocks.push({ kind: 'tools', id: entry.id, parts: [{ state: entry.state, count: entry.count }] })
+      appendToolBlock(blocks, entry)
     } else {
       blocks.push({ kind: 'text', id: entry.id, text: entry.truncated ? `…${entry.text}` : entry.text })
     }
@@ -160,6 +165,61 @@ function BlockView({ block, senderName }: { block: Block; senderName: (id: strin
   )
 }
 
+type PreviewState = ReturnType<typeof useAgentMessagePreview>
+
+function classifiedPreview(state: PreviewState) {
+  return state.status === 'live' && state.preview.activityVersion === 1
+    && state.preview.entries.every(entry => entry.kind === 'tool' || hasPreviewActivity(entry)) ? state.preview : null
+}
+
+function promptSenderIds(blocks: readonly Block[]): string[] {
+  const ids = new Set<string>()
+  for (const block of blocks) {
+    if (block.kind === 'prompt' && block.message && !(block.message instanceof Error) && block.message.sender_user_id) {
+      ids.add(block.message.sender_user_id)
+    }
+  }
+  return [...ids]
+}
+
+function usePreviewContent(
+  preview: MessagePreviewPayload | null,
+  activityText: ReturnType<typeof useActivityPreviewText>,
+  agentId: string,
+  rawDisplayName: string,
+) {
+  const { messages, threadMessages, identitiesById } = useChatStore()
+  const displayName = useShownAgentName({ name: rawDisplayName, createdAt: identitiesById[agentId]?.created_at ?? undefined })
+  const promptIds = (preview?.entries ?? []).flatMap((entry) =>
+    entry.kind === 'prompt' && entry.messageId && activityText(entry.activity) === null ? [promptIdOf(entry.messageId)] : [],
+  )
+  const lookupPrompt = usePromptMessages(promptIds, [...messages, ...threadMessages])
+  const blocks = preview ? toBlocks(preview.entries, lookupPrompt, activityText) : []
+  const senderIds = promptSenderIds(blocks)
+  const senderNames = useShownAgentName(senderIds.map(id => ({ name: identitiesById[id]?.display_name ?? '', createdAt: identitiesById[id]?.type === 'agent' ? identitiesById[id]?.created_at ?? undefined : undefined })))
+  const senderName = (id: string | null) => id ? senderNames[senderIds.indexOf(id)] ?? '' : ''
+  return { displayName, blocks, senderName }
+}
+
+function previewNote(state: PreviewState, preview: MessagePreviewPayload | null, hostLabel: string | undefined, t: TFunction<'agents'>) {
+  if (state.status === 'live' && !preview) return t('runtime.messagePreview.unavailable')
+  if (state.status === 'connecting' || state.status === 'idle') return t('runtime.messagePreview.connecting')
+  if (state.status === 'unavailable' && (state.error === 'host_silent' || state.error === 'host_offline')) {
+    return t(state.error === 'host_silent' ? 'runtime.messagePreview.hostSilent' : 'runtime.messagePreview.hostOffline', { machine: hostLabel || t('runtime.messagePreview.hostMachine') })
+  }
+  if (state.status === 'unavailable') {
+    return t(state.error === 'record_not_found' ? 'runtime.messagePreview.recordNotFound' : 'runtime.messagePreview.unavailable')
+  }
+  if (preview && preview.entries.length === 0 && !preview.running) return t('runtime.messagePreview.empty')
+  return null
+}
+
+function previewNow(preview: MessagePreviewPayload | null, t: TFunction<'agents'>) {
+  if (preview?.running) return { key: preview.now ?? 'writing', label: t(`runtime.stateWord.${preview.now ?? 'running'}`) }
+  if (preview && preview.entries.length > 0) return { key: 'done', label: t('runtime.messagePreview.done') }
+  return null
+}
+
 export function MessagePreviewCard({
   chatId,
   token,
@@ -177,23 +237,13 @@ export function MessagePreviewCard({
 }) {
   const { t } = useTranslation('agents')
   const state = useAgentMessagePreview(chatId, token.id, open)
-  const preview = state.status === 'live' && state.preview.activityVersion === 1
-    && state.preview.entries.every(entry => entry.kind === 'tool' || hasPreviewActivity(entry)) ? state.preview : null
+  const preview = classifiedPreview(state)
   const activityText = useActivityPreviewText()
   // 宿主没应答 / 离线时说是哪台机器:自己账号的机器有名字,别人的机器只说「它所在的电脑」。
   const { devices } = useDevicesStore()
   const hostDeviceId = state.status === 'unavailable' ? state.hostDeviceId : undefined
   const hostLabel = hostDeviceId ? devices.find(device => device.device_id === hostDeviceId)?.label.trim() : undefined
-  const { messages, threadMessages, identitiesById } = useChatStore()
-  const displayName = useShownAgentName({ name: rawDisplayName, createdAt: identitiesById[token.id]?.created_at ?? undefined })
-  const promptIds = (preview?.entries ?? []).flatMap((entry) =>
-    entry.kind === 'prompt' && entry.messageId && activityText(entry.activity) === null ? [promptIdOf(entry.messageId)] : [],
-  )
-  const lookupPrompt = usePromptMessages(promptIds, [...messages, ...threadMessages])
-  const blocks = preview ? toBlocks(preview.entries, lookupPrompt, activityText) : []
-  const senderIds = [...new Set(blocks.flatMap(block => block.kind === 'prompt' && block.message && !(block.message instanceof Error) && block.message.sender_user_id ? [block.message.sender_user_id] : []))]
-  const senderNames = useShownAgentName(senderIds.map(id => ({ name: identitiesById[id]?.display_name ?? '', createdAt: identitiesById[id]?.type === 'agent' ? identitiesById[id]?.created_at ?? undefined : undefined })))
-  const senderName = (id: string | null) => id ? senderNames[senderIds.indexOf(id)] ?? '' : ''
+  const { displayName, blocks, senderName } = usePreviewContent(preview, activityText, token.id, rawDisplayName)
   const rel = formatRelativeTime(token.lastActiveAt) ?? t('runtime.justNow')
   const meta = [
     t(`runtime.stateWord.${token.stateKey}`),
@@ -203,18 +253,8 @@ export function MessagePreviewCard({
     .filter(Boolean)
     .join(metadataSeparator())
 
-  let note: string | null = null
-  if (state.status === 'live' && !preview) note = t('runtime.messagePreview.unavailable')
-  if (state.status === 'connecting' || state.status === 'idle') note = t('runtime.messagePreview.connecting')
-  else if (state.status === 'unavailable' && (state.error === 'host_silent' || state.error === 'host_offline'))
-    note = t(state.error === 'host_silent' ? 'runtime.messagePreview.hostSilent' : 'runtime.messagePreview.hostOffline', { machine: hostLabel || t('runtime.messagePreview.hostMachine') })
-  else if (state.status === 'unavailable')
-    note = t(state.error === 'record_not_found' ? 'runtime.messagePreview.recordNotFound' : 'runtime.messagePreview.unavailable')
-  else if (preview && preview.entries.length === 0 && !preview.running) note = t('runtime.messagePreview.empty')
-
-  let now: { key: string; label: string } | null = null
-  if (preview?.running) now = { key: preview.now ?? 'writing', label: t(`runtime.stateWord.${preview.now ?? 'running'}`) }
-  else if (preview && preview.entries.length > 0) now = { key: 'done', label: t('runtime.messagePreview.done') }
+  const note = previewNote(state, preview, hostLabel, t)
+  const now = previewNow(preview, t)
 
   const head = <>
     <Avatar name={displayName} avatarUrl={token.avatarUrl} seed={token.avatarSeed} size="xs" isAgent />
