@@ -168,6 +168,35 @@ async function viewImages(resolvedPath: string, view: ImageView): Promise<void> 
   await openViewerFromClick(items, Math.max(0, index), view.origin);
 }
 
+type SessionFileOpenOptions = { intent?: TabOpenIntent; from?: string | null; byHost?: boolean; among?: string[]; origin?: ViewBox };
+
+function fileSourceTab(
+  sessionId: string, viewModel: WorkspaceViewModel | null | undefined, beside: boolean | undefined, from: string | null | undefined,
+): string | null {
+  return from !== undefined ? from
+    : beside && viewModel ? sessionConversationTabId(viewModel.paneLayout, sessionId)
+      : viewModel?.activePane.resolvedActiveTabId ?? null;
+}
+
+function workspaceImageView(
+  projectId: string, workspaceId: string, workspace: { path: string }, asked: string,
+  options: SessionFileOpenOptions | undefined, first: BegunRead | undefined,
+): ImageView {
+  // Keep the App's spelling for the clicked item. Retain only paths the workspace read can accept.
+  return {
+    projectId, workspaceId, asked,
+    ...(options?.among ? { among: options.among.flatMap((path) => resolveEditorFilePath(workspace.path, path) ?? []) } : {}),
+    ...(options?.origin ? { origin: options.origin } : {}),
+    ...(first ? { first } : {}),
+  };
+}
+
+function beginFileImageRead(projectId: string, workspaceId: string, namedInside: string | null, ask: boolean, intent: TabOpenIntent): BegunRead | undefined {
+  return namedInside !== null && !ask && opensInImageViewer(namedInside, null, intent)
+    ? beginWorkspaceRead(projectId, workspaceId, namedInside)
+    : undefined;
+}
+
 async function openSessionFile(
   projectId: string,
   sessionId: string,
@@ -175,22 +204,20 @@ async function openSessionFile(
   target: FileOpenTarget,
   at?: FilePlace,
   ask = false,
-  options?: { intent?: TabOpenIntent; from?: string | null; byHost?: boolean; among?: string[]; origin?: ViewBox }
+  options?: SessionFileOpenOptions
 ): Promise<string | null | undefined> {
   const provisioned = asProvisioned(getSessionPageStore(projectId, sessionId));
   if (!provisioned) throw new Error('This session has no prepared workspace');
   const workspace = workspaceRegistry.get(projectId, provisioned.workspaceId);
   if (!workspace) throw new Error('This session has no workspace');
   const viewModel = provisioned.viewModel;
-  const from = options?.from !== undefined ? options.from : target === 'beside' && viewModel ? sessionConversationTabId(viewModel.paneLayout, sessionId) : viewModel?.activePane.resolvedActiveTabId ?? null;
+  const from = fileSourceTab(sessionId, viewModel, target === 'beside', options?.from);
   const intent = options?.intent ?? 'navigate';
   const filePath = await expandHomeTildePath(rawFilePath);
   const namedInside = resolveEditorFilePath(workspace.path, filePath);
   // An image the viewer shows is begun beside `fileExists`, not after it (`@@@first-read-early`), so a file on another
   // machine has its pixels a round trip sooner. Missing, a folder, or opened by an App: that one range was read for nothing.
-  const first = namedInside !== null && !ask && opensInImageViewer(namedInside, null, intent)
-    ? beginWorkspaceRead(projectId, provisioned.workspaceId, namedInside)
-    : undefined;
+  const first = beginFileImageRead(projectId, provisioned.workspaceId, namedInside, ask, intent);
   // The machine says whether the file is in this working copy and in which spelling (`@@@canonical-path`): an absolute
   // path written through an alias (an old transcript's `accounts/<id>/…`) is inside although its letters are not, and
   // the tab is keyed on the machine's spelling, never on the one this link happened to carry.
@@ -223,14 +250,7 @@ async function openSessionFile(
     from, intent,
     ...(at ? { place: { sessionId, at } } : {}),
     ...(ask ? { ask } : {}),
-    // The App's paths spelled as this one is (its place among them found by that spelling). One outside the copy is
-    // dropped here when absolute; a relative `../` one is refused by the machine's read (`readWorkspaceChunk`).
-    view: {
-      projectId, workspaceId: provisioned.workspaceId, asked: namedInside ?? resolvedPath,
-      ...(options?.among ? { among: options.among.flatMap((path) => resolveEditorFilePath(workspace.path, path) ?? []) } : {}),
-      ...(options?.origin ? { origin: options.origin } : {}),
-      ...(first ? { first } : {}),
-    },
+    view: workspaceImageView(projectId, provisioned.workspaceId, workspace, namedInside ?? resolvedPath, options, first),
   });
 }
 
@@ -256,6 +276,26 @@ export async function openFileBesideConversation(
   await makeFileLinkHandlers(projectId, sessionId, { beside: true }).onOpenFile(filePath);
 }
 
+function openExternalFileTab(
+  viewModel: WorkspaceViewModel | undefined,
+  filePath: string,
+  from: string | null,
+  intent: TabOpenIntent,
+  opts: { byHost?: boolean } | undefined,
+): boolean {
+  const target = attachmentOpenTarget(filePath);
+  if (target !== 'system') {
+    // 没有可用的面板就退到系统默认程序 —— ❌ 不许在这里静默 return。
+    // 「未选择项目」建出来的任务没有工作区面板,而它照样附得了文件(#5269)。
+    if (viewModel) {
+      const tab = opts?.byHost ? hostFileTabTarget(filePath, true) : fileTabTarget(filePath, true);
+      viewModel.paneLayout.open(tab.kind, tab.args, { from, intent });
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function openExternalFilePath(
   projectId: string,
   sessionId: string,
@@ -266,7 +306,7 @@ export async function openExternalFilePath(
   // 不展开的话会拿字面 `~` 开外部页签,而 readExternalFile 只收绝对路径 —— 必然坏页签。
   const provisioned = asProvisioned(getSessionPageStore(projectId, sessionId));
   const viewModel = provisioned?.viewModel ?? getSessionView(projectId, sessionId);
-  const from = opts?.from !== undefined ? opts.from : opts?.beside && viewModel ? sessionConversationTabId(viewModel.paneLayout, sessionId) : viewModel?.activePane.resolvedActiveTabId ?? null;
+  const from = fileSourceTab(sessionId, viewModel, opts?.beside, opts?.from);
   const intent = opts?.intent ?? 'navigate';
   const filePath = await expandHomeTildePath(rawFilePath);
   // 工作区外的绝对路径先问一句「它是什么」:缺失 → 明确 toast(❌ 不是开出永远 Loading 的
@@ -296,16 +336,7 @@ export async function openExternalFilePath(
     await openViewerFromClick([workingCopyImageItem(fileBaseName(filePath), () => readWorkspaceFileBytes(projectId, workspaceId, filePath, false))], 0);
     return;
   }
-  const target = attachmentOpenTarget(filePath);
-  if (target !== 'system') {
-    // 没有可用的面板就退到系统默认程序 —— ❌ 不许在这里静默 return。
-    // 「未选择项目」建出来的任务没有工作区面板,而它照样附得了文件(#5269)。
-    if (viewModel) {
-      const tab = opts?.byHost ? hostFileTabTarget(filePath, true) : fileTabTarget(filePath, true);
-      viewModel.paneLayout.open(tab.kind, tab.args, { from, intent });
-      return;
-    }
-  }
+  if (openExternalFileTab(viewModel, filePath, from, intent, opts)) return;
   await openPathWithFailureToast(filePath);
 }
 
