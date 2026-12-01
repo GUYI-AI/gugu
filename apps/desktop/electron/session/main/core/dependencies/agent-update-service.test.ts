@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('../agents/agent-payload-builder', () => ({ toAgentInstallationStatus: vi.fn() }));
 vi.mock('./registry', () => ({ getDependencyDescriptor: vi.fn() }));
-vi.mock('../agents/plugin-registry', () => ({ getPlugin: vi.fn() }));
+vi.mock('../agents/plugin-registry', () => ({ getPlugin: vi.fn(), findPlugin: vi.fn() }));
 
 import { AgentUpdateService } from './agent-update-service';
+import { findPlugin } from '../agents/plugin-registry';
+import { getDependencyDescriptor } from './registry';
 import { LatestVersionService } from './latest-version-service';
 
 const platform = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux';
@@ -64,4 +66,22 @@ describe('AgentUpdateService 的「有新版本」判据', () => {
     expect(enrich(descriptor(['brew']), '0.84.2', '0.87.0').updateAvailable).toBe(false);
   });
 
+});
+
+describe('AgentUpdateService 备适配器:只把「没有这一家」当成没有适配器', () => {
+  const event = { id: 'not-a-plugin', state: { id: 'not-a-plugin', status: 'available', version: '1.0.0' }, connectionId: 'local' };
+  const handle = (service: AgentUpdateService) =>
+    (service as unknown as { handleManagerEvent(e: unknown): void }).handleManagerEvent(event);
+
+  it('没有这一家的插件 → 不备适配器,照常往下走', () => {
+    vi.mocked(getDependencyDescriptor).mockReturnValue({ id: 'not-a-plugin', category: 'agent' } as never);
+    vi.mocked(findPlugin).mockReturnValue(undefined);
+    expect(() => handle(new AgentUpdateService())).not.toThrow();
+  });
+
+  it('插件表本身出错 → 照实抛出,❌ 被当成「没有适配器」吞掉', () => {
+    vi.mocked(getDependencyDescriptor).mockReturnValue({ id: 'not-a-plugin', category: 'agent' } as never);
+    vi.mocked(findPlugin).mockImplementation(() => { throw new Error('plugin registry broken'); });
+    expect(() => handle(new AgentUpdateService())).toThrow(/plugin registry broken/);
+  });
 });

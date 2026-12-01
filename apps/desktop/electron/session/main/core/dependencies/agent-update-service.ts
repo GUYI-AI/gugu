@@ -18,7 +18,7 @@ import type { InstallSourceVersions } from '@shared/core/agents/agent-payload';
 import { agentInstallationStatusUpdatedChannel } from '@shared/events/appEvents';
 import { toAgentInstallationStatus } from '../agents/agent-payload-builder';
 import { foldAgentPrograms } from '../agents/agent-programs';
-import { getPlugin } from '../agents/plugin-registry';
+import { findPlugin, getPlugin } from '../agents/plugin-registry';
 import { agentProgramFor, agentProgramsOf } from '@gugu/session-core/deps/runtime';
 import { ensureHostAdapter } from '../agents/acp-bridge';
 import { onHostAdapterStatusChanged, withAdapterStatus } from '../agents/acp-bridge/adapter-status';
@@ -122,13 +122,9 @@ export class AgentUpdateService {
    */
   private ensureAdapter(event: DependencyStatusUpdatedEvent, descriptor: DependencyDescriptor): void {
     const pluginId = descriptor.ownerId ?? event.id;
-    let acpProgram: string;
-    try {
-      acpProgram = agentProgramFor(getPlugin(pluginId), 'acp').dependencyId;
-    } catch {
-      return;
-    }
-    if (acpProgram !== event.id) return;
+    // 不是插件的 agent 依赖(没有这一家)没有适配器;其余错误照常抛。
+    const plugin = findPlugin(pluginId);
+    if (!plugin || agentProgramFor(plugin, 'acp').dependencyId !== event.id) return;
     ensureHostAdapter(pluginId, event.state.status === 'available' ? event.state.version : null);
   }
 

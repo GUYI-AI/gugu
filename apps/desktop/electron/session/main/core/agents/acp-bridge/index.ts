@@ -13,10 +13,10 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { app } from 'electron';
 import type { AgentRunContext } from '@gugu/session-core/agents/agent-run-context';
-import type { AcpBridgeSource } from '@gugu/session-core/agents/plugins';
+import type { CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins';
 import type { AgentProgramRole } from '@gugu/session-core/deps/runtime';
 import { clearAdapterStatus, reportAdapterStatus } from './adapter-status';
-import { getPlugin } from '@main/core/agents/plugin-registry';
+import { findPlugin, getPlugin } from '@main/core/agents/plugin-registry';
 import { appRuntimeEntryPath } from '@main/worker-manifest';
 import { ensurePairedAdapter, resolvePairedAdapterEntry, type BridgeWait, type PairedAdapterSpec } from './paired-adapter';
 import { resolveAcpBridgeEntry, type BridgeResolveDeps } from './resolve-bridge';
@@ -28,9 +28,10 @@ export type { BridgeWait } from './paired-adapter';
 export { hostAdapterStatus, onHostAdapterStatusChanged, withAdapterStatus } from './adapter-status';
 
 /** 声明了配对的家才有;`null` = 这一家的适配器不跟 CLI 走(或没有适配器)。 */
-function pairedSpecOf(providerId: string, bridge = getPlugin(providerId).behavior.acp?.bridge): PairedAdapterSpec | null {
+function pairedSpecOf(plugin: CLIAgentPluginProvider, bridge = plugin.behavior.acp?.bridge): PairedAdapterSpec | null {
   if (bridge?.kind !== 'package' || bridge.compat === undefined) return null;
-  const hostDep = getPlugin(providerId).capabilities.hostDependency;
+  const providerId = plugin.metadata.id;
+  const hostDep = plugin.capabilities.hostDependency;
   // 版本按聊天腿那个程序读(带伴随程序的家,聊天腿可能是伴随程序)。
   const program = hostDep.companions?.find((companion) => companion.legs.includes('acp'))?.dependency ?? hostDep;
   return {
@@ -47,12 +48,9 @@ function pairedSpecOf(providerId: string, bridge = getPlugin(providerId).behavio
  * 读数经 `onHostAdapterStatusChanged` 报出。没声明配对的家什么都不做。
  */
 export function ensureHostAdapter(providerId: string, cliVersion: string | null): void {
-  let spec: PairedAdapterSpec | null;
-  try {
-    spec = pairedSpecOf(providerId);
-  } catch {
-    return; // 未知的家:没有插件就没有适配器
-  }
+  const plugin = findPlugin(providerId);
+  if (!plugin) return; // 未知的家:没有插件就没有适配器
+  const spec = pairedSpecOf(plugin);
   if (!spec) return;
   if (!cliVersion) {
     clearAdapterStatus(providerId);
@@ -74,7 +72,7 @@ const realDeps = (providerId: string): BridgeResolveDeps => ({
   resolveBundled: (specifier) => createRequire(join(app.getAppPath(), 'package.json')).resolve(specifier),
   appRuntimeEntry: appRuntimeEntryPath,
   pair: (bridge, cliPath, env, wait) => resolvePairedAdapterEntry({
-    spec: pairedSpecOf(providerId, bridge)!,
+    spec: pairedSpecOf(getPlugin(providerId), bridge)!,
     cliPath,
     env,
     cacheDir: adapterCacheDir(),
@@ -96,19 +94,15 @@ export async function resolveHostAcpAdapterEntry(
   wait?: BridgeWait
 ): Promise<string | undefined> {
   if (role !== 'acp' && role !== 'primary') return undefined;
-  let bridge: AcpBridgeSource | undefined;
-  try {
-    bridge = getPlugin(providerId).behavior.acp?.bridge;
-  } catch {
-    return undefined; // 未知的家:没有插件就没有桥,由调用方各自的「未知 provider」路径去报
-  }
+  // 未知的家:没有插件就没有桥,由调用方各自的「未知 provider」路径去报。其余错误照常抛。
+  const bridge = findPlugin(providerId)?.behavior.acp?.bridge;
   if (!bridge) return undefined;
   return resolveAcpBridgeEntry(bridge, { providerId, role, cli, env, ...(wait ? { wait } : {}) }, realDeps(providerId));
 }
 
 /** Version of the selected executable used by a version-paired adapter. Missing stays unknown. */
 export async function resolveHostAcpCliVersion(providerId: string, cli: AgentRunContext['cli'], env: Record<string, string>): Promise<string | undefined> {
-  const spec = pairedSpecOf(providerId);
+  const spec = pairedSpecOf(getPlugin(providerId));
   if (cli.kind !== 'resolved' || !spec) return undefined;
   return await realPairedAdapterDeps.probeCliVersion(cli.path, env, spec.versionLine).catch(() => undefined) ?? undefined;
 }
