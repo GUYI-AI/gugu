@@ -729,31 +729,58 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     const displaced = activate ? shown : before;
     const unchanged = before?.pinned === pinned && before.side === side && shown?.pinned === pinned && shown.side === side;
     this._pair = { pinnedTabId: pinned, sideTabId: side };
-    if (activate) {
-      let sideGroup = this.sideGroup;
-      if (this._groupOf(pinned) !== main) this._move(pinned, main);
-      if (!sideGroup) {
-        sideGroup = this._createPane();
-        this.groups.push(sideGroup);
-        this.sidePaneId = sideGroup.paneId;
-      }
-      if (this._groupOf(side) !== sideGroup) this._move(side, sideGroup);
-      const rebuilt = !!opts.edge || this.layout.type === 'pane';
-      if (rebuilt) {
-        const target = currentGroup === main ? sideGroup : main;
-        this.layout = insertBeside(paneLeaf(currentGroup.paneId), currentGroup.paneId, target.paneId, opts.edge ?? 'right');
-        this._syncGroupOrder();
-      }
-      main.pane.activeTabId = pinned;
-      sideGroup.pane.activeTabId = side;
-      if (rebuilt || !unchanged) this._seatSide(pinned, side, extent);
-      if (opts.focus) this.activePaneId = this._groupOf(other)!.paneId;
+    if (activate) this._showPair(currentGroup, main, pinned, side, other, extent, unchanged, opts);
+    this._rememberPairPlacement(pinned, side);
+    this._recordDisplaced(opts.by, pinned, side, before, displaced);
+  }
+
+  /** pairWith's on-screen part: both pages in their panes, in front, seated; the focus moved when asked. */
+  private _showPair(
+    currentGroup: Pane<R>,
+    main: Pane<R>,
+    pinned: string,
+    side: string,
+    other: string,
+    extent: number | null,
+    unchanged: boolean,
+    opts: { edge?: PairEdge; focus?: boolean },
+  ): void {
+    let sideGroup = this.sideGroup;
+    if (this._groupOf(pinned) !== main) this._move(pinned, main);
+    if (!sideGroup) {
+      sideGroup = this._createPane();
+      this.groups.push(sideGroup);
+      this.sidePaneId = sideGroup.paneId;
     }
+    if (this._groupOf(side) !== sideGroup) this._move(side, sideGroup);
+    const rebuilt = !!opts.edge || this.layout.type === 'pane';
+    if (rebuilt) {
+      const target = currentGroup === main ? sideGroup : main;
+      this.layout = insertBeside(paneLeaf(currentGroup.paneId), currentGroup.paneId, target.paneId, opts.edge ?? 'right');
+      this._syncGroupOrder();
+    }
+    main.pane.activeTabId = pinned;
+    sideGroup.pane.activeTabId = side;
+    if (rebuilt || !unchanged) this._seatSide(pinned, side, extent);
+    if (opts.focus) this.activePaneId = this._groupOf(other)!.paneId;
+  }
+
+  private _rememberPairPlacement(pinned: string, side: string): void {
     for (const id of [pinned, side]) {
       const entry = this._groupOf(id)?.pane.entries.get(id);
       if (entry) this._rememberPlacement(entry, 'beside');
     }
-    const by = opts.by ?? 'push';
+  }
+
+  /** pairWith's record of what the pair pushed out (a push), or the user's own pair clearing those records. */
+  private _recordDisplaced(
+    byOption: 'push' | 'user' | 'restore' | undefined,
+    pinned: string,
+    side: string,
+    before: { pinned: string; side: string } | null,
+    displaced: { pinned: string; side: string } | null,
+  ): void {
+    const by = byOption ?? 'push';
     if (by === 'user') {
       for (const id of [pinned, side, before?.pinned, before?.side]) if (id) this._displaced.delete(id);
     } else if (by === 'push' && displaced) {
