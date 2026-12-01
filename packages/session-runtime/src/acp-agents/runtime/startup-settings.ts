@@ -185,9 +185,22 @@ async function applyInitialModel(
   if (result.error.type !== 'set_config_failed') {
     if (result.error.type === 'invalid_state') return result as Result<never, InvalidStateError>;
   }
-  const cause: SerializedError = result.error.cause?.message
-    ? result.error.cause
-    : { name: result.error.cause?.name ?? result.error.type, message: result.error.message ?? result.error.type };
+  return confirmStartupFallbackModel(deps, record, input, origin, requested, target.wireValue, result.error, providerConfigOptions);
+}
+
+async function confirmStartupFallbackModel(
+  deps: StartupSettingsDeps,
+  record: SessionRecord,
+  input: AcpStartInput,
+  origin: 'new-session' | 'existing-provider-session',
+  requested: string,
+  wireValue: string,
+  error: AcpSetModelOptionError,
+  providerConfigOptions: readonly SessionConfigOption[] | null | undefined,
+): Promise<Result<StartupNotice | null, InvalidStateError | SetConfigFailedError>> {
+  const cause: SerializedError = error.cause?.message
+    ? error.cause
+    : { name: error.cause?.name ?? error.type, message: error.message ?? error.type };
   const explanation = deps.agentHost.resolveAcp(input.providerId)?.behavior.explainError?.(cause);
   const explainedCause = explanation
     ? { ...cause, message: `${cause.message} ${explanation}` }
@@ -202,9 +215,9 @@ async function applyInitialModel(
   deps.logger.warn('SessionManager: initial model cannot be applied; confirming the provider current model', {
     sessionId: input.sessionId,
     providerId: input.providerId,
-    model: target.wireValue,
+    model: wireValue,
     origin,
-    error: result.error,
+    error: error,
   });
   const effective = currentModelValue(providerConfigOptions);
   if (!effective) {
