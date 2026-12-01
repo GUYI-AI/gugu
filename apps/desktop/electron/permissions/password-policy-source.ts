@@ -20,6 +20,14 @@ type RealtimeClient<T> = {
 const object = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 
+function validatedPolicySetting(event: unknown, ownerId: string): Record<string, unknown> | null {
+  const payload = object(object(event)?.payload), setting = object(payload?.setting)
+  if (!payload || typeof payload.op !== 'string' || !['insert', 'update', 'deleted'].includes(payload.op) || !setting
+    || setting.user_id !== ownerId || typeof setting.scope !== 'string'
+    || typeof setting.updated_at !== 'string' || !Number.isFinite(Date.parse(setting.updated_at))) return null
+  return setting
+}
+
 /**
  * Account-policy facts only. Uses the existing private setting_changed bus and settings read/CAS.
  * Phase 1 does not promise zero delay from a cloud commit to a local native action. Missing or
@@ -65,10 +73,8 @@ export async function createPasswordPolicySource<T>({ ownerId, store, supabase, 
     const value = channel(topic, { config: { private: true } }) as T & SettingsChannel
     value.on('broadcast', { event: 'setting_changed' }, event => {
       if (disposed || attempt !== physical) return
-      const payload = object(object(event)?.payload), setting = object(payload?.setting)
-      if (!payload || typeof payload.op !== 'string' || !['insert', 'update', 'deleted'].includes(payload.op) || !setting
-        || setting.user_id !== ownerId || typeof setting.scope !== 'string'
-        || typeof setting.updated_at !== 'string' || !Number.isFinite(Date.parse(setting.updated_at))) {
+      const setting = validatedPolicySetting(event, ownerId)
+      if (!setting) {
         unreliable = true; joined = false; invalidate(); return
       }
       // Broadcast contents never grant access or replace a fresh settings read.
