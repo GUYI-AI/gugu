@@ -61,7 +61,6 @@ import {
   protocol,
   powerMonitor,
   safeStorage,
-  screen,
   webContents
 } from 'electron'
 import { listAgents, resolveMachineHardwareId, type RuntimeAuthProvider } from '@gugu/core'
