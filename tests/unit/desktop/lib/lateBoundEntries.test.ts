@@ -61,7 +61,7 @@ describe('registration lines stay in the modules the entries load statically', (
     ['apps/desktop/src/mobile/android-push/startAndroidPush.ts', 'androidPushSignOutEntry.register('],
     ['apps/desktop/src/mobile/phone-device/phoneDeviceRuntime.ts', 'phoneClosureQuiesceEntry.register('],
     ['apps/desktop/src/mobile/phone-device/phoneDeviceRuntime.ts', 'closedPhoneOwnerQuiesceEntry.register('],
-    ['apps/desktop/src/components/session-watch/sessionpage-rpc.ts', 'registerRemoteQuestionResponder('],
+    ['apps/desktop/src/lib/sessionpageRpc.ts', 'registerRemoteQuestionResponder('],
     ['apps/desktop/src/components/session-watch/SessionTimelinePage.tsx', 'registerSessionTimelinePage('],
   ])('%s contains %s', (path, line) => {
     expect(source(path), `${path} must contain ${line}: ${STATIC}`).toContain(line)
