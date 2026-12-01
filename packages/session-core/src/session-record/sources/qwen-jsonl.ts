@@ -77,10 +77,12 @@ function decode(node: TreeNode): RecordEntry[] {
     // 人说的话才进时间线;通知、定时任务这些是 qwen 替人塞的(`provenance: system`)。
     if (record.provenance !== 'real_user') return [];
     const blocks = parts.flatMap((part) => userBlock(asRecord(part)));
-    // A prompt rewinds by the promptId its lines carry, files included, the point `qwenRevert` gets live.
+    // A prompt's promptId (`<sessionId>########<n>`, one per prompt; on its line from 0.27, not on 0.24.4) is Qwen's
+    // own id for it: the point `qwenRevert` gets live and puts on the runtime's message (`pointIsPrompt`), so the
+    // message goes by it here too, and rewinds by it, files included.
     const point = typeof record.promptId === 'string' && record.promptId ? record.promptId : null;
     return blocks.map((block, index) => {
-      const event = messageEvent('user', block, key(0));
+      const event = messageEvent('user', block, point ?? key(0));
       return { key: key(index), ...stamp, event: point && event.kind === 'message' ? { ...event, revertAnchor: point, revertFiles: true as const } : event };
     });
   }

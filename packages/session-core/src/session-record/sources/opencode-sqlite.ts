@@ -269,10 +269,14 @@ class OpencodeSqliteSource extends SqlitePollSource<SessionRecordLocator> {
     const key = emissions === 0 ? `opencode:${row.id}` : `opencode:${row.id}#${emissions}`;
     this.parts.set(row.id, { emittedText: text, signature, emissions: emissions + 1 });
 
-    const messageId = `opencode:${row.id}`;
+    // The agent's own message ids, as its ACP agent streams them live (opencode 1.19.6 `handlePartDelta`): reasoning by
+    // its part id, the agent's text by its message id, so the record's copy of a turn shares them with the runtime's
+    // (`identityKeys`, `HostPrompts.nameOf`). ACP never sees the person's message id; their parts keep their own.
     const event: NormalizedEvent = type === 'reasoning'
-      ? { kind: 'thinking', messageId, text: delta }
-      : { kind: 'message', role: this.roleOf(row.message_id) === 'user' ? 'user' : 'assistant', messageId, text: delta };
+      ? { kind: 'thinking', messageId: row.id, text: delta }
+      : this.roleOf(row.message_id) === 'user'
+        ? { kind: 'message', role: 'user', messageId: `opencode:${row.id}`, text: delta }
+        : { kind: 'message', role: 'assistant', messageId: row.message_id, text: delta };
     return { key, at: row.time_created, event };
   }
 

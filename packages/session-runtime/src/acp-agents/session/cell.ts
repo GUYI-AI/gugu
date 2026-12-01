@@ -601,7 +601,7 @@ export class SessionCell {
       return;
     }
     if (event.kind === 'prompt_result') {
-      this.applyReceiptMetadata(event.requestId, event._meta);
+      this.applyReceiptMetadata(event.requestId, event._meta, event.userMessageId);
       const request = this.requests.get(event.requestId);
       if (event.error && request) this.promptEchoes.settle(request, event.error);
       if (this.promptEchoes.admissionClosed) this.dequeueAfterFailure = false;
@@ -1609,7 +1609,14 @@ export class SessionCell {
     const finish = (point: AcpRevertPoint | null = null) => {
       if (this.activeTurnCompletion !== cycle) return;
       // A turn that made no point of its own may report the newest one, which an earlier message already carries.
-      if (point && point.before !== this.transcript.lastRevertAnchor()) this.transcript.setActiveRevertAnchor(point.before, point.files === true);
+      if (point && point.before !== this.transcript.lastRevertAnchor()) {
+        this.transcript.setActiveRevertAnchor(point.before, point.files === true);
+        // A point that is the id of the prompt that opened the turn (`pointIsPrompt`) names that message, learned only
+        // now: the commit that follows keeps it with the turn's receipts. A turn holding several prompts cannot tell whose.
+        const prompts = this.deps.revert?.pointIsPrompt
+          ? this.transcript.activeTurn?.items.filter(item => item.kind === 'message' && item.role === 'user') ?? [] : [];
+        if (prompts.length === 1) this.transcript.setNativeMessageId(prompts[0]!.id, point.before);
+      }
       this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId,
         stopReason: event.stopReason, ...(event.error ? { error: toSerializedError(Object.assign(new Error(event.error.message), event.error)) } : {}) });
       if (event.error || event.stopReason === 'error') {
@@ -1651,8 +1658,13 @@ export class SessionCell {
     } else settle();
   }
 
-  private applyReceiptMetadata(requestId: string, meta: SessionPromptReceipt['_meta']): void {
+  private applyReceiptMetadata(requestId: string, meta: SessionPromptReceipt['_meta'], nativeMessageId?: string): void {
     const request = this.requests.get(requestId);
+    // A prompt response that names the person's message (ACP `userMessageId`) gives the same id its record keeps.
+    if (request && nativeMessageId) {
+      this.transcript.setNativeMessageId(request.messageId, nativeMessageId);
+      this.emitTranscriptChanged();
+    }
     // Only a harness that can revert gets revert points: no hook, no entry.
     const point = this.deps.revert ? guguRevertPoint(meta) : null;
     if (request && point) {

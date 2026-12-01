@@ -589,6 +589,12 @@ export type AcpRevert = {
    * that needs a request (a Promise) holds the turn's settlement until it answers.
    */
   point(agent: Pick<AcpAgentApi, 'extMethod'>, sessionId: string, response: Readonly<Record<string, unknown>>): AcpRevertPoint | null | Promise<AcpRevertPoint | null>;
+  /**
+   * The point is the agent's own id for the person's message that opened the turn, the id its record keeps on that
+   * message: the runtime's message takes it as its native id (`guguNativeMessageId`), so the record's copy of the turn
+   * takes the runtime's name by it (`HostPrompts.nameOf`). Unset = the point names something else (a turn).
+   */
+  pointIsPrompt?: true;
   /** Step back to before `before`, in place. `restoreFiles: false` must leave files untouched. Throws when it cannot. */
   revert(agent: Pick<AcpAgentApi, 'extMethod'>, sessionId: string, before: string, restoreFiles: boolean): Promise<void>;
 };
