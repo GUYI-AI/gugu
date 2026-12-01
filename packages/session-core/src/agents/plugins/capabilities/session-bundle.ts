@@ -1,12 +1,9 @@
 import type { HarnessPlatform, HarnessWireProtocol } from './platform';
 import type { IPlatformModelBehavior } from './platform-model';
-import type { McpServerOwner } from '../../../mcp/session-toggle';
 import type { McpServer } from '@agentclientprotocol/sdk';
 import semver from 'semver';
 import { definePluginCapability } from '@gugu/session-shared/plugins';
 import z from 'zod';
-import type { GuguPermissionMode } from '../../../acp/models/permissions';
-import type { CustomModelEntry, PiCustomModelProvider } from '../../../models/custom-model';
 import type {
   AgentConfigRoot,
   AgentFirstRunState,
@@ -32,10 +29,31 @@ import {
   type HarnessSessionSurface,
   type McpDeliveryExtra,
   type SurfaceScopedUnitDelivery,
-  type UnitDelivery,
 } from './session-bundle-delivery';
 import { matchesRuntimeCompatibility, type SessionRuntimeCompatibility } from './session-bundle-runtime-compat';
 import { citedEvidenceSchema, hasCitedEvidence } from './session-bundle-evidence';
+import {
+  declaresSessionTuiLeg,
+  type SessionpageSessionIntegration,
+  type SessionpageSessionSurface,
+  type SessionTuiHostAdapter,
+  type SessionTuiInterrupt,
+  type SessionTuiQuestionAnswer,
+} from './session-bundle-sessionpage';
+import type {
+  AcpConfigRoot,
+  SessionCredentialLifecycle,
+  SessionCredentialLifecycleBySurface,
+} from './session-bundle-credential';
+import type { SessionCoexistence } from './session-bundle-coexistence';
+import type { ExtensionDelivery, ExtensionSkill } from './session-bundle-extension';
+import {
+  MODEL_CONFIG_DIALECTS,
+  type SessionAutonomyCapability,
+  type SessionMcpServer,
+  type SessionModelCapability,
+  type SessionPromptBlocks,
+} from './session-bundle-model';
 
 export type {
   AgentConfigRoot,
@@ -75,167 +93,47 @@ export {
 } from './session-bundle-delivery';
 export { matchesRuntimeCompatibility, type SessionRuntimeCompatibility } from './session-bundle-runtime-compat';
 export { citedEvidenceSchema, EVIDENCE_CITATION_PATTERN, hasCitedEvidence } from './session-bundle-evidence';
-
-export type SessionpageSessionSurface = Extract<HarnessSessionSurface, 'acp' | 'tui'>;
-
-/**
- * Static provider capability for short-lived platform credentials.
- *
- * This is deliberately separate from the host runtime lease record: it says how a harness
- * consumes a credential and which recovery shape is supported, never whether a token is valid.
- */
-export type SessionCredentialLifecycle = {
-  delivery:
-    | 'child-process-env'
-    | 'process-config'
-    | 'child-process-env+process-config'
-    | 'credential-helper'
-    | 'credential-proxy';
-  originalProcessRefresh: 'supported' | 'unsupported';
-  recovery: 'reopen' | 'none';
-  inferenceOwner: 'provider-process' | 'app-server-process-thread' | 'serve-process-descendants';
-  reopenEntry: 'host-session-reload';
-  /**
-   * What a cross-billing model reload does with the native provider session.
-   * `preserve` = 原样续接同一条原生会话。
-   * `replace` = 原生会话记着的模型在另一条计费路上断言不掉,只能换一条新的原生会话;历史仍在咕咕的会话记录里,
-   *   harness 自己的上下文从零开始。
-   * `fork` = 原生会话不能换路续接,但能在新路的进程里分叉出一条带着全部历史的新原生会话(同一个 agent,
-   *   上下文都在);此后这条会话就续接分叉出来的那条。
-   */
-  sourceChangeSession: 'preserve' | 'replace' | 'fork';
-};
-
-/**
- * ACP 腿跑在一份咕咕自有的配置根上 —— 环境变量名 + 相对 `GUGU_HOME` 的路径段。
- *
- * 声明它的家,ACP 腿看见什么(provider、模型声明、登录态)由这份根决定,而不是用户自己的默认根;
- * 所以「这条腿能选哪些模型」的目录探针也必须指到这里,两处读的是同一个事实。
- */
-export type AcpConfigRoot = {
-  envVar: string;
-  guguHomePath: readonly string[];
-};
-
-export type SessionCredentialLifecycleBySurface = Partial<
-  Record<HarnessSessionSurface, SessionCredentialLifecycle>
->;
-
-/**
- * 注入时机档 —— 分界线只有一条:**模型看见这条消息的时刻**(spec session-injection)。
- * `next-tool-call` = 当前循环的下一个工具边界就看见;`idle-only` = 整轮结束后才看见。
- * ❌ 不按"字节被谁收下、排在哪个队列"分档:那是管子,不是可观测行为。
- */
-export type SessionpageInjectionTiming = 'next-tool-call' | 'idle-only';
-
-/**
- * 一家 harness 在一个 sessionpage surface 上的注入时机声明。
- *
- * 声明只能来自专项证据(#4472 判据:走 provider 自己的控制通道、不另起 provider 进程、
- * 第一轮里的模型看得见后来消息,三条同时成立),`evidence` 必须是可复核坐标
- * (URL 或 `owner/repo@sha`,见 {@link hasCitedEvidence})——与 `sessionTuiInterrupt` 同一道闸:
- * 填不出出处 = 还没取证 = 这一格不该声明,让它落回缺省的最保守 `idle-only`。
- */
-export interface SessionpageInjectionDeclaration {
-  timing: SessionpageInjectionTiming;
-  evidence: string;
-  /**
-   * 这一格的**已知偏差** —— 实测到、但两档模型装不下的形状,记在声明上让读者看得见:
-   * 例如「稳定晚一个工具边界才可见」(仍属 next-tool-call,但与'下一个边界'的字面有稳定偏差)、
-   * 「busy 时第二条 prompt 被 4xx 且 SDK 吞成静默成功 ⇒ ❌ 不可升档」(缺陷,声明必须停在 idle-only)。
-   * ⚠️ 它**不是第三档**:分界线只有「模型看见它的时刻」(owner 裁决),路由只读 `timing`;
-   * 这一格只是警示标签,防止「droid 的绿」和「claude 的晚一个」在声明面上看起来一样。
-   */
-  deviations?: string;
-}
-
-/**
- * 这家 harness 的**可见终端**对用户键入的解析约束。
- *
- * 一次提交是**两个**用户事件:先是正文,再是提交键。宿主把两者写进 harness 的 stdin 时,如果它们
- * 挨得足够近以至于 harness 一次 read 就全收走,而这家的 TUI 又拿提交键去结算一个尚未收下正文的
- * composer,那么**整条提交就没了 —— 没有报错、没有回显、什么都不留**。这不是投递层的忙闲探测,
- * 也不是「等它准备好」:正文与提交键照旧立即写出,只是保持成两个可分辨的事件。
- *
- * 缺席 = 这家没有这条约束 ⇒ 零延迟,与今天逐字节直写完全一致。**❌ 不给通用默认值**:没有哪家
- * 该为别家的解析缺陷付延迟,谁量到谁声明。
- */
-interface SessionpageTerminalInputDeclaration {
-  /**
-   * 提交键与它前一次写入之间必须保持的最小间隔(毫秒)。取值要**大于实测的失败上界**,
-   * 并把测量本身写进 `evidence`。
-   */
-  submitSeparationMs: number;
-  /** 可复核坐标(URL 或 `owner/repo@sha`),与 injection 同一道闸。 */
-  evidence: string;
-  /** 阈值是怎么量出来的、怎么重量 —— 一个带出处的常数是工程,一个裸 sleep 是迷信。 */
-  measurement: string;
-}
-
-interface SessionpagePromptInputDeclaration {
-  multiline: 'bracketed-paste' | 'plain';
-  evidence: string;
-}
-
-export interface SessionpageSessionIntegration {
-  identity: 'addressable' | 'none';
-  messageTransport: 'router' | 'local-session' | 'none';
-  /**
-   * 入站可达性 —— 这条腿**收不收得进**消息。与 `identity`(给不给身份)和出站能力(MCP 工具进没进
-   * 模型的工具表)**正交**:三者可以任意组合,而此前的词表说不出「有身份 · 能往外发 · 收不进来」那一格。
-   *
-   * 为什么必须单独一轴,而不是把 `messageTransport` 改成 `'none'`:后者被
-   * `canProvisionSessionpageAgent` 同时读着,一说"无入站"就连**身份供给**一起否掉,
-   * 把 #4403 买到的 MCP 载体与身份自述一并丢掉(kimi tui 实例,#4670)。
-   *
-   * 也不能从 `capabilities.prompt.kind === 'none'` **推**出来:那是 provider 级的**启动首句**通道声明,
-   * 而这一轴是 per-surface 的入站事实;`none` 有两种成因(无状态一次性引擎 / 实测没有非-PTY 通道),
-   * 其中前者并不蕴含"收不进"。跨轴推断正是本仓在注入档位上明令禁止的那种(spec session-injection)。
-   *
-   * 缺席 = `'deliverable'`。⚠️ 这条默认与本仓「缺席 = 最保守」的惯例**相反**,是有依据的:
-   * 现存 51 个 `addressable` 格的入站早已被各自的投递读数证实,把它们一律降成"收不进"才是编造。
-   * 由 meta 判据钉住:声明 `'none'` 的格必须是显式写下的。
-   */
-  inbound?: 'deliverable' | 'none';
-  hostAdapter?: Exclude<SessionpageHostAdapter, 'provider-session-bundle'>;
-  /** 见 {@link SessionpageTerminalInputDeclaration};只有可见终端(tui)这一行用得上。 */
-  terminalInput?: SessionpageTerminalInputDeclaration;
-  /** 多行正文在可见终端中的编码；缺席保持 bracketed-paste 兼容默认。 */
-  promptInput?: SessionpagePromptInputDeclaration;
-  /**
-   * 消息注入时机 —— 与 identity/messageTransport 同一张每家一行的表的第三轴:
-   * 前两轴回答「能不能被寻址/能不能收消息」,这一轴回答「模型什么时候看见」。
-   * 缺席 = 未判定 → 内核按最保守的 `idle-only` 处理(❌ 不推断升档)。
-   * 升档 = 改这一格并携证据,内核与注入下水道零 diff(spec session-injection 的加家判据)。
-   */
-  injection?: SessionpageInjectionDeclaration;
-  /**
-   * 这一格为什么关着 —— provider 自述的一句原因。它从前接在对话页创建的 fail-loud 口(`messageTransportError`)
-   * 后面;那条入口随 gugu-dev#181 收成会话页后已删,此刻没有界面读它。
-   *
-   * 为什么是**自由字符串**而不是复用 units 的结构化 {@link Degradation}:格的关闭跨了 code 枚举
-   * 说不出的类别。grok 就是活证——tui 那格是「未从发布源实测过」(≈unverified),而 acp
-   * 那格能力齐备(mcp/model/autonomy/promptBlocks 全 native),只是首轮路由还没接、要与 #4653 链
-   * 一起落地,是**被门控**而非 unverified/upstream-broken。硬套 code 只能撒谎。⇒ 单元用 code、
-   * 格用一句话,是两笔不同的账,❌ 别把 unit 的词表铺过来。
-   */
-  reason?: string;
-}
-
-/** Host transport topology for a session-TUI session; provider selection remains in the registry. */
-export type SessionTuiHostAdapter =
-  | 'provider-session-bundle'
-  | 'claude-rendezvous-v1'
-  | 'codex-app-server-v1'
-  | 'kimi-web-rest-v1'
-  | 'droid-daemon-v1'
-  | 'opencode-serve-attach-v1';
-
-export type SessionpageHostAdapter = SessionTuiHostAdapter;
-
-export type SessionTuiDeliveryToolNames = {
-  message: string;
-};
+export {
+  declaredInjectionTiming,
+  declaresSessionTuiLeg,
+  type SessionpageHostAdapter,
+  type SessionpageInjectionDeclaration,
+  type SessionpageInjectionTiming,
+  type SessionpageSessionIntegration,
+  type SessionpageSessionSurface,
+  type SessionTuiDeliveryToolNames,
+  type SessionTuiHostAdapter,
+  type SessionTuiInterrupt,
+  type SessionTuiQuestionAnswer,
+} from './session-bundle-sessionpage';
+export type {
+  AcpConfigRoot,
+  SessionCredentialLifecycle,
+  SessionCredentialLifecycleBySurface,
+} from './session-bundle-credential';
+export {
+  BASE_SESSION_COEXISTENCE,
+  resolveSessionCoexistence,
+  SESSION_COEXISTENCE_DIMENSIONS,
+  type SessionCoexistence,
+  type SessionCoexistenceDimension,
+} from './session-bundle-coexistence';
+export {
+  extensionSkillFolderName,
+  mountsExtensionSkillsNatively,
+  type ExtensionDelivery,
+  type ExtensionSkill,
+} from './session-bundle-extension';
+export {
+  MODEL_CONFIG_DIALECT,
+  MODEL_CONFIG_DIALECTS,
+  type ModelConfigDialect,
+  type PlatformCallableRoutes,
+  type SessionAutonomyCapability,
+  type SessionMcpServer,
+  type SessionModelCapability,
+  type SessionPromptBlocks,
+} from './session-bundle-model';
 
 /**
  * 这一家这条腿收不收咕咕经能力包送的 MCP、收哪几种传输(资源库 → MCP 勾选与送达都按它算)。
@@ -280,127 +178,6 @@ export function resolveSessionCredentialLifecycle(
 }
 
 /**
- * 这家**对外提供**终端腿吗 —— 即 `buildPromptCommand` 会不会真的替它拉起一条 pty。
- *
- * ⚠️ 判据不是「有没有 `behavior.prompt.buildCommand` 这个函数」。两者会分叉:一个家可以
- *    留着构造函数(登录那条路要用、或那条腿是**暂不开启**的特性)却不声明这条腿,此时
- *    `PluginHost.buildPromptCommand` 会先 `capability-unsupported` 挡回去,那个函数
- *    **运行期永远不会被调用**。拿「函数在不在」当判据,就会去要求一条到不了的腿。
- *
- * 只此一处定义:这条规则此前在 plugin-host / registry / capability-bundle / 各测试里各写一遍,
- * 抄漏一处就是判据与运行时说两套话。
- */
-/**
- * 这一格声明的注入时机 —— 「忙时这家能不能把一句话插进当前回合」的**唯一**读取口:投递、扩展插话、
- * 排队提示的立即发送都读它(#6574)。声明缺席 = 未判定 ⇒ 最保守的 `idle-only`,❌ 从别的格推断升档。
- * 这家具体怎么插(原生 steering、并发 prompt、工具边界打断)是运行时的事,不在这里分。
- */
-export function declaredInjectionTiming(
-  integration: Pick<SessionpageSessionIntegration, 'injection'> | undefined,
-): SessionpageInjectionTiming {
-  return integration?.injection?.timing ?? 'idle-only';
-}
-
-export function declaresSessionTuiLeg(descriptor: {
-  surfaces: readonly string[];
-  sessionpage: Record<string, unknown>;
-}): boolean {
-  if (descriptor.surfaces.includes('tui')) return true;
-  // app-server 那类家没有独立的 'tui' surface,终端腿挂在 sessionpage 上。
-  return descriptor.surfaces.includes('app-server') && Boolean(descriptor.sessionpage['tui']);
-}
-
-/**
- * 共处能力 —— 一个会话**已经跑起来之后**,咕咕能不能看住它、打断它、读回它。
- *
- * 与 `units` 的分界:`units` 建模的是咕咕往引擎里**推**什么(MCP、env、模型、提示块的投递通道);
- * 这八条建模的是咕咕对一个活着的会话**能做什么**。两者语义不同,混进同一个字段会让「通道」
- * 和「能力」互相冒充。
- *
- * 为什么八条一起建:它们不是八件事,是同一件事(咕咕的 harness 抽象只覆盖了接入、没覆盖共处)
- * 的八个切面。分期补,等于把「抽象不完备」分八次暴露 —— 那正是要解决的问题本身(#3889)。
- *
- * ⚠️ 声明的是**咕咕接没接通**,不是**厂商有没有**。厂商侧的事实是外部证据,不在本声明里
- * (来自 #3889 的 36 家官方调研)。对照这两者:
- * - 厂商有、咕咕 `none + unverified` = 待办(诚实)
- * - 厂商有、咕咕 `none + unsupported-channel` = **把「我们没接」说成「它做不到」**,违规
- * - 厂商无、咕咕 `native` = 声明了做不到
- */
-export interface SessionCoexistence {
-  /**
-   * 会话暂停 —— agent 停下手里的活,**进程活着、会话还在、能接着说**。
-   *
-   * ⚠️ 三级术语不许混:暂停(本条)/ 停止(进程没了,输出与状态留着,能否恢复由 history 管)/
-   * 移除(全清)。混用会直接导致比错 —— 拿 TUI 的 stopSession 去跟 ACP 的协议 cancel 并排比,
-   * 根本不在一级上。
-   */
-  pause: UnitDelivery<'protocol-cancel' | 'interrupt-key' | 'process-signal'>;
-
-  /**
-   * 读侧观测 —— harness 自己报不报「本轮在飞」。
-   * 声明的是「咕咕那套会话状态词汇里,哪些它观测得到」,不是「它有没有输出」。
-   */
-  observability: UnitDelivery<'stream-json' | 'acp-update' | 'event-stream' | 'rpc-stream'>;
-
-  /**
-   * 能不能问用户(澄清型) —— agent 想问「选 A 还是 B」时有没有一条通到人的路。
-   */
-  askUser: UnitDelivery<'mcp-elicitation' | 'native-tool' | 'permission-ask'>;
-
-  /**
-   * 能报出什么(MCP / hooks / skill / slash / plugin)。
-   * 通道区分获取方式:`config-scan` 扫配置文件(不用启引擎)、`running-engine` 问运行中的引擎
-   * (得先开会话)。❌ 读「咕咕注进去的」不等于读「用户自己的」—— 只声明后者。
-   */
-  introspection: UnitDelivery<'config-scan' | 'running-engine'>;
-
-  /**
-   * 历史持久化 —— 咕咕能不能把它的会话历史读回来。
-   * ⚠️ 「它自己存到什么程度」(决定 resume 后上下文完不完整)是另一回事,不在本条声明。
-   *
-   * 唯一判据:core 的 `transcriptSources/` 注册表里有没有它那一份 spec
-   * (packages/core/src/local/agent/transcriptSources/index.ts)。声明 native 之前先去加 spec —— 两侧由
-   * `tests/unit/core/local/transcriptSources.test.ts` 双向对账,单方面改这一行会红。
-   * ⚠️ `'server'` 按 #3889 的口径**不该出现在这里**:云端历史咕咕管不到人家的云,
-   * 声明它等于承诺一件做不到的事(纯云端遥控壳那一类就属此列 —— 历史例子 jules 已随 #6097 删)。
-   * `'sqlite'` 通用层今天**还没实现**读取路径 —— 声明前先看 core 的
-   * `transcriptSource.ts` 里 `TranscriptStorageChannel` 的说明。
-   */
-  history: UnitDelivery<'jsonl' | 'sqlite' | 'server'>;
-
-  /**
-   * 定时自动化 —— 与 hooks 正交(hooks 是「出了 X 就跑」,cron 是「到点就跑」)。
-   * ⚠️ `cloud` 对咕咕基本等于没有 —— 咕咕管不到人家的云,声明它只为如实记录,不为依赖。
-   */
-  cron: UnitDelivery<'local' | 'cloud'>;
-
-  /**
-   * 读 agent 的 todo / plan。
-   * ⚠️ 结构化数组与纯 markdown 是两回事;另注意「原生有而 ACP 桥不发」的情形确实存在。
-   */
-  todo: UnitDelivery<'acp-plan' | 'structured-event' | 'markdown'>;
-
-  /**
-   * agent memory —— 磁盘上 agent **自己会去读**的文件。
-   * ❌ 别跟 `promptBlocks` 混:那是咕咕每次会话注入的提示块,这是引擎自己的记忆文件。
-   */
-  memory: UnitDelivery<'agents-md' | 'vendor-file'>;
-}
-
-export type SessionCoexistenceDimension = keyof SessionCoexistence;
-
-export const SESSION_COEXISTENCE_DIMENSIONS = [
-  'pause',
-  'observability',
-  'askUser',
-  'introspection',
-  'history',
-  'cron',
-  'todo',
-  'memory',
-] as const satisfies readonly SessionCoexistenceDimension[];
-
-/**
  * 投递单元的维度名 —— 与 `SESSION_COEXISTENCE_DIMENSIONS` 同一套路、同一目的:
  * 给「这个概念在抽象里到底有没有槽位」提供一个**编不出来的**判据。
  *
@@ -417,111 +194,6 @@ export const SESSION_BUNDLE_UNIT_DIMENSIONS = [
   'autonomy',
   'promptBlocks',
 ] as const satisfies readonly SessionBundleUnitDimension[];
-
-const NOT_WIRED: Degradation = {
-  code: 'unverified',
-  reason: '咕咕尚未接通这一维;厂商侧有没有见 #3889 的官方证据矩阵,勿据本条推断厂商不支持',
-};
-
-/**
- * 共处能力的**基类** —— 每一维都是「咕咕还没接」。
- *
- * 这是诚实的默认,不是绿灯:`unverified` 说的是「咕咕没接/没验」,**不是**「厂商做不到」。
- * ❌ 谁都不许把基类里的 `unverified` 改写成 `unsupported-channel` 来「解释」缺失 —— 那正是
- * #3889 方法论红线挡的事:本仓 grep 不到只能证明咕咕没接。
- *
- * 各家适配器只覆盖**自己真接通了**的那几维(`resolveSessionCoexistence` 做合并),
- * 没覆盖的自动落回基类。这样加一维不会同时打破 45 处 descriptor,各家可以各自上线。
- */
-export const BASE_SESSION_COEXISTENCE: SessionCoexistence = {
-  pause: { kind: 'none', degraded: NOT_WIRED },
-  observability: { kind: 'none', degraded: NOT_WIRED },
-  askUser: { kind: 'none', degraded: NOT_WIRED },
-  introspection: { kind: 'none', degraded: NOT_WIRED },
-  history: { kind: 'none', degraded: NOT_WIRED },
-  cron: { kind: 'none', degraded: NOT_WIRED },
-  todo: { kind: 'none', degraded: NOT_WIRED },
-  memory: { kind: 'none', degraded: NOT_WIRED },
-};
-
-/** 把某一家的子类声明合到基类上;没声明的维度落回基类(= 尚未接通)。 */
-export function resolveSessionCoexistence(
-  declared?: Partial<SessionCoexistence>
-): SessionCoexistence {
-  return { ...BASE_SESSION_COEXISTENCE, ...declared };
-}
-
-export type ExtensionDelivery =
-  | {
-      kind: 'declarative-bundle';
-      format: 'claude' | 'codex';
-      /**
-       * 这一包**怎么被引擎激活**。`'skill-roots'` = 包里只有 skill 被铺开,而且不进任何 home:
-       * 咕咕在自己的目录里给这条会话建一个 skill 根(`<extension>-<skill>` 链到扩展目录),
-       * 由引擎在运行时登记成额外的 skill 根 —— codex 的 app-server `skills/extraRoots/set`。
-       * 合成 home 会毁掉授权,用户自己的 home ❌ 动,所以 mcp / hooks 不走这条。
-       */
-      activation: 'session-dir' | 'isolated-home' | 'skill-roots';
-      carries: { mcp: 'manifest' | 'none'; skills: 'manifest'; hooks: 'manifest' | 'none' };
-    }
-  | {
-      kind: 'event-module';
-      format: 'opencode';
-      scope: 'workspace';
-      carries: { mcp: 'none'; skills: 'none'; systemPrompt: 'none'; hooks: 'module' };
-    }
-  | {
-      kind: 'event-module';
-      format: 'pi';
-      scope: 'workspace';
-      carries: { mcp: 'none'; skills: 'none'; systemPrompt: 'module'; hooks: 'module' };
-    }
-  | { kind: 'none'; degraded: Degradation };
-
-/**
- * TUI 腿的中断键 —— 宿主往 pty 写的原始字节。
- *
- * ⚠️ 三级术语不许混(见 `SessionCoexistence.pause` 的注释):这里做的是**暂停** —— agent 停下
- * 手里的活,进程活着、会话还在、能接着说。它**不是** `stopSession`(进程没了),更不是删除。
- *
- * ⚠️ 键位是**厂商事实**,必须逐家取证再填:各家把 Esc / Ctrl-C 绑到了不同语义上 —— 有的家单按
- * Esc 只清输入框、双击才中断,有的家 Ctrl-C 直接退进程。填错的代价不是「没反应」,是**把用户
- * 的会话杀了**却在界面上报「已暂停」。因此本类型强制带 `evidence`:填不出出处 = 还没取证 =
- * 这一家不该声明 `pause`。
- */
-export interface SessionTuiInterrupt {
-  /** 原始字节序列。ESC = `'\u001b'`,Ctrl-C = `'\u0003'`。 */
-  sequence: string;
-  /** 连按次数。缺省 1;>1 用于「单按只清输入框、双击才中断」的家。 */
-  presses?: number;
-  /** 连按之间的间隔(毫秒)。`presses > 1` 时必填 —— 连着写两个字节多半会被当成一次按键。 */
-  intervalMs?: number;
-  /**
-   * 这个键位的**厂商出处**:官方文档 URL / 键位表 / 源码位置,外加取证日期。
-   *
-   * 不是形式主义:护栏里写死的外部事实会过期(上游改键位不会通知我们),留出处才让下一个人
-   * 有得核。❌ 不许填「实测」「应该是」这类无从复核的话。
-   */
-  evidence: string;
-}
-
-/**
- * 终端里的原生提问选择器能从咕咕的提问卡回答(#6798、#7035):宿主往 pty 写一次 `cancel` 关掉选择器,
- * 等记录里这道题有了结果,再把用户的回答当一条普通消息发给 agent。拒答 = 只关掉选择器。
- * 终端前的人照旧用原生选择器,这条路不碰它。
- *
- * 只声明一个键:取消的语义每家都有,按键的布局才是各家各样的 —— ❌ 再按选项去编键序。
- */
-export interface SessionTuiQuestionAnswer {
-  /** 关掉选择器的那个键的字节(Claude 是 Esc)。 */
-  cancel: string;
-  /** 写完取消键后,终端连续这么久没有新输出才算重画完(毫秒)。 */
-  settleMs: number;
-  /** 最多等这么久的重画(毫秒);等不到 ⇒ 报错,不发回答。 */
-  maxWaitMs: number;
-  /** 取消键的厂商出处,规则同 `SessionTuiInterrupt.evidence`。 */
-  evidence: string;
-}
 
 export interface SessionBundleDescriptor {
   /**
@@ -791,221 +463,6 @@ export function requiredExactRuntimeCompatibility(
     && descriptor.extension.format === 'opencode'
     ? SUPPORTED_EVENT_MODULE_SESSION_ACP_RUNTIME
     : null;
-}
-
-export type SessionMcpServer =
-  | {
-      name: string;
-      /** Omitted on legacy HTTP declarations; stdio is always explicitly discriminated. */
-      transport?: 'http';
-      url: string;
-      /** Environment variable name only; the credential value stays in the child-process env. */
-      authorizationEnv?: string;
-      alwaysLoad?: boolean;
-      owner?: McpServerOwner;
-      /** 资源库 → MCP 勾上的那台(用户自己的 server,经咕咕送):Claude 把它放进单独一个插件,❌ 混进咕咕品牌的那个。 */
-      library?: true;
-    }
-  | {
-      name: string;
-      transport: 'stdio';
-      command: string;
-      args?: readonly string[];
-      /** Map of MCP env names to references in the child-process environment, never raw values. */
-      env?: Readonly<Record<string, string>>;
-      cwd?: string;
-      alwaysLoad?: boolean;
-      owner?: McpServerOwner;
-      /** 资源库 → MCP 勾上的那台(用户自己的 server,经咕咕送):Claude 把它放进单独一个插件,❌ 混进咕咕品牌的那个。 */
-      library?: true;
-    };
-
-export const MODEL_CONFIG_DIALECTS = [
-  'codex-config-flags',
-  'provider-env',
-  'pi-models-json',
-  'opencode-config-content',
-  'qwen-openai-env',
-  'hermes-serve-env',
-  'grok-xai-env',
-  'gemini-env',
-  'kimi-model-env',
-  'qoder-byok-settings',
-  'mimocode-config-content',
-  'kilocode-config-content',
-  'copilot-provider-env',
-  'zcode-provider-table',
-  'codebuddy-settings-env',
-  'dsh-patch-document',
-] as const;
-
-export type ModelConfigDialect = (typeof MODEL_CONFIG_DIALECTS)[number];
-
-export const MODEL_CONFIG_DIALECT = { requiresContextWindow: new Set<ModelConfigDialect>(['opencode-config-content', 'mimocode-config-content', 'kilocode-config-content']) };
-
-/**
- * 签发响应的 `callable_routes`(#6921):网关路由原文(`/v1/images/generations`)→ 这枚会话令牌在那条路由上能调的模型。
- * 只给 harness 判断要不要打开对应的内置工具(codex 出图),❌ 不进模型选择器。
- */
-export type PlatformCallableRoutes = Readonly<Record<string, readonly string[]>>;
-
-export interface SessionModelCapability {
-  dialect: ModelConfigDialect
-  model?: string
-  /** Selected custom record, plus the stable provider catalog for Pi's shared configuration. */
-  customModels?: {
-    connectionId: string;
-    routeId?: string;
-    entries: readonly CustomModelEntry[];
-    piProviders?: readonly PiCustomModelProvider[];
-  }
-  reasoningEffort?: string
-  serviceTier?: string
-  /** Per-session Fast intent, independently gated by the current native model. */
-  fastMode?: boolean
-  /**
-   * The platform relay this session was issued, when it is running on Gugu quota.
-   *
-   * Only set for platform sessions. Harnesses that cannot be redirected by a bare
-   * base-URL/key pair (opencode reads a config document, not provider env vars) need
-   * the endpoint and the session token together with the model id, because for them
-   * "which model" and "whose endpoint" are one declaration rather than two.
-   *
-   * Deliberately passed in rather than read back out of the spawn environment: on a
-   * BYOK or default session that environment may legitimately carry the user's own
-   * OPENAI_API_KEY, and treating that as a platform token would bill the wrong party
-   * and leak a user key into a Gugu-authored provider block.
-   */
-  platformProvider?: { baseUrl: string; apiKey: string }
-  /**
-   * Who provides the model, in the name the harness's own UI shows for the provider block Gugu writes.
-   *
-   * Set only for an API key connection (#2507): the connection's name — the user's note, or the generated
-   * one ("Pi 1"). The endpoint and key there are the user's, so the harness must not call that provider
-   * "Gugu 平台额度" / `gugu-platform`. Absent = a Gugu-model session: each writer keeps its platform id and
-   * name byte-for-byte. Each writer decides where the name goes (pi shows the provider id, opencode its name).
-   */
-  providerName?: string
-  /**
-   * The interface the provider block speaks, when it is not the harness's declared platform `wireProtocol`.
-   *
-   * Custom records select among the writer's declared OpenAI protocols. Absent uses the harness's native platform protocol.
-   */
-  wireProtocol?: 'openai-responses' | 'openai-chat-completions'
-  /**
-   * Every Gugu model this session may run on, for harnesses whose own model picker we
-   * populate.
-   *
-   * A platform session points the whole process at Gugu's relay, so any model the harness
-   * offers that we do not serve would be rejected on use. Listing ours — and only ours — in
-   * the picker is what keeps the harness's own switcher from becoming a trap. It is a set,
-   * not one id, because the user is entitled to switch among them; `model` remains the one
-   * the session starts on.
-   */
-  platformModels?: readonly {
-    id: string
-    displayName: string
-    contextWindow?: number | null
-    reasoningEfforts?: readonly string[] | null
-  }[]
-  /**
-   * The reasoning levels this platform model accepts (`billing.platform_models.reasoning_efforts`, #6447).
-   *
-   * Per model, like the window: the gateway passes `reasoning.effort` / `output_config` through and each
-   * upstream validates its own set (glm-5.3 low/high/max, claude-opus-5 up to max). Codex's catalog
-   * declares it for models codex has no metadata for. Null/absent = the directory has none.
-   */
-  reasoningEfforts?: readonly string[] | null
-  /**
-   * The platform model's real context window, in tokens (`billing.platform_models.context_window`).
-   *
-   * A harness sizes its own compaction against whatever window it believes the model has, and a
-   * gateway alias is never an id it recognizes — so left alone every one of them falls back to a
-   * conservative default and compacts (or hard-errors) far below the real limit. Gugu owns the
-   * true value, so Gugu states it.
-   *
-   * Carried on the capability rather than folded into `platformSettingsEnv` because only Claude
-   * Code takes it as an environment variable; codex takes a config flag and opencode a field
-   * inside its config document. Each harness emits it in its own shape (see each plugin's `platform-model.ts`).
-   *
-   * Null/absent = unknown. Dialects that can keep their own conservative default may omit it;
-   * OpenCode-family config documents omit the whole `limit` block when the window is unknown (generic
-   * materialization, an API key connection — their schema requires `limit.context` once `limit` is
-   * present), while the platform launch path rejects an unknown window before spawning.
-   * ❌ Never substitute a guess: too large turns "compacts early" into "overflows the gateway",
-   * which is the worse failure.
-   */
-  contextWindow?: number | null
-  /**
-   * The provider environment this platform session must run on, in the shape the harness's own
-   * **settings file** takes — for harnesses whose settings file out-ranks the process environment.
-   *
-   * Claude Code is one: an `env` block in `~/.claude/settings.json` is written into the process
-   * environment at startup and therefore beats anything we exported before spawning (documented
-   * on code.claude.com's env-vars page; caught on a real machine, where a user's own
-   * `ANTHROPIC_BASE_URL` silently took a platform-billed session to their own gateway). Carrying
-   * the values here lets the loader put them somewhere that outranks that file.
-   *
-   * Anthropic-shaped on purpose: `platformProvider.baseUrl` carries the `/v1` suffix the two
-   * OpenAI-surface dialects need, which is exactly wrong for `ANTHROPIC_BASE_URL`.
-   */
-  platformSettingsEnv?: Readonly<Record<string, string>>
-  /**
-   * The issue response's `callable_routes` (#6921): gateway route, verbatim → the models this session
-   * token may call there. Gates tool availability (Codex image generation/standalone search and
-   * host-provided search); never a picker input. Absent = an older server = none.
-   */
-  platformCallableRoutes?: PlatformCallableRoutes
-  /**
-   * The model that reviews Auto mode on this platform session: a Gugu model on the same ticket, or a host alias the
-   * relay diverts to the user's own connection. The loader names it as the reviewer AND lists it as an allowed
-   * model — Claude Code silently swaps a reviewer the session's model policy excludes (2.1.309, measured).
-   * `null` = the host resolved no reviewer: the loader removes Auto mode from the session (`permissions.disableAutoMode`),
-   * so the CLI's own mode switch cannot start it with a swapped-in reviewer either.
-   */
-  autoReviewModel?: string | null
-}
-
-export interface SessionAutonomyCapability {
-  /** The exact product tier: the one channel every materializer reads (full access = `full-access`). */
-  permissionMode: GuguPermissionMode;
-}
-
-export interface SessionPromptBlocks {
-  platform?: string;
-  identity?: string;
-  threadBootstrap?: string;
-}
-
-/**
- * #6387 An Agent Skill an installed extension brings (`<dir>/SKILL.md`). Adapters whose
- * per-session plugin folder carries skills natively mount `dir` there; every other session
- * gets it through the catalog in the platform block (name, description, where SKILL.md is).
- */
-export interface ExtensionSkill {
-  extensionId: string;
-  name: string;
-  description: string;
-  dir: string;
-}
-
-/**
- * Whether this harness mounts extension skills itself — a per-session plugin folder that carries
- * skills (claude), or skill roots its engine registers (codex). The rest get the catalog in the
- * platform block instead — never both, so no agent sees the same skill twice.
- */
-export function mountsExtensionSkillsNatively(extension: ExtensionDelivery | undefined): boolean {
-  return (
-    extension?.kind === 'declarative-bundle' &&
-    (extension.activation === 'session-dir' || extension.activation === 'skill-roots') &&
-    extension.carries.skills === 'manifest'
-  );
-}
-
-/** Folder name a skill is mounted under: prefixed so two extensions' `notes` never collide. */
-export function extensionSkillFolderName(skill: ExtensionSkill): string {
-  const folder = skill.dir.split(/[\\/]/).filter(Boolean).pop() ?? skill.name;
-  return `${skill.extensionId}-${folder}`;
 }
 
 export interface SessionCapabilityBundle {
