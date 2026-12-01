@@ -17,6 +17,7 @@ const EXTRACTED: Record<string, string> = {
   installDesktopFileHost: './sessionpage/desktop-file-host.ts',
   registerTeamPaymentHost: './team-payment-host.ts',
   registerAuthLinkIpcHandlers: './app-services-ipc.ts',
+  registerAgentCreationToolsIpc: './sessionpage/agent-creation-tools-ipc.ts',
   registerSessionpagePlatformIpcHandlers: './sessionpage-platform-ipc.ts',
   registerClipboardNotificationIpcHandlers: './sessionpage-platform-ipc.ts',
   registerDialogIpcHandlers: './sessionpage-platform-ipc.ts',

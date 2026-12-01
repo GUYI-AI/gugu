@@ -111,10 +111,8 @@ import './device-command-wake' // load order only: used by ./device-runtime-star
 import './owned-agent-changes' // load order only: used by ./sessionpage/desktop-owner-connections
 import './sessionpage/cloud-task-names' // load order only: used by ./sessionpage/desktop-identity-boot
 import './device-rpc-responder' // load order only: used by ./device-runtime-start
-import {
-  listAgentCreationTools,
-  type EmdashSessionStartInfo as EmdashStartInfo,
-} from './sessionpage/host-api/session-state'
+import type { EmdashSessionStartInfo as EmdashStartInfo } from './sessionpage/host-api/session-state'
+import { registerAgentCreationToolsIpc } from './sessionpage/agent-creation-tools-ipc'
 import { createPlatformCredentialRefresh } from './sessionpage/desktop-platform-credentials'
 import { installResourceMonitorHost, syncResourceMonitorPermission } from './sessionpage/resource-monitor-host'
 import '@gugu/session-core/session-record/message-preview' // load order only: used by ./sessionpage/primary-device-rpc-host
@@ -859,7 +857,7 @@ const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
 // @@@payment-window (#1907) - 支付在专用 BrowserWindow 原生 POST 落地,主窗不再被支付页顶掉。
 // @@@local-runtime-open - Opening a terminal window is strictly local, so it bypasses cloud device commands.
 // The renderer's harness selectors consume this exact main-process reachability decision.
-ipcMain.handle('agent-creation-tools:list', () => listAgentCreationTools())
+registerAgentCreationToolsIpc()
 // #6264 别的电脑经设备连接打开这台机器上的会话时,壳那几条(device-session-host.ts 的 REMOTE_SHELL_CHANNELS)
 // 问的是这里注册的同一个 handler。Electron 的 ipcMain 不交出已注册的 handler ⇒ 注册时另记一份。
 const remoteShellHandlers = new Map<string, Parameters<typeof ipcMain.handle>[1]>()
