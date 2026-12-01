@@ -845,6 +845,18 @@ it('keeps the reply mark in a folded bubble\'s corner, above its fade', async ()
     expect(document.elementFromPoint(mark.left + mark.width / 2, mark.top + mark.height / 2)?.closest('[data-slot="conversation-quote"]')).toBe(arrow);
   } finally { view.dispose(); }
 });
+it('binds the message menu to the file strip of a message of files alone', async () => {
+  const mountMenu = vi.fn(() => undefined);
+  const view = await mount({ kind: 'message', id: 'files-alone', role: 'user', text: '', at: 1700000000000, conversationPreviousSpeaker: '$owner',
+    attachments: [{ id: 'a', name: 'picture.png', kind: 'image' }] }, 600, { onMessageTextMount: mountMenu });
+  try {
+    expect(view.host.querySelector('[data-user-card]')).toBeNull();
+    const strip = view.host.querySelector<HTMLElement>('.gg-file-rows')!;
+    expect(mountMenu).toHaveBeenCalled();
+    const target = (mountMenu.mock.calls.at(-1) as unknown as [{ root: HTMLElement; menuRoot?: HTMLElement }])[0];
+    expect(target.root).toBe(strip); expect(target.menuRoot).toBe(strip); expect(target.root.isConnected).toBe(true);
+  } finally { view.dispose(); }
+});
 it('mounts one host source control and cleans it when the reference moves from name to bubble', async () => {
   const cleanup = vi.fn(), mountSource = vi.fn(() => cleanup);
   const raw: ChatMessage = { kind: 'message', id: 'host-reference', role: 'assistant', text: 'follow-up', at: 1700000000000,

@@ -58,7 +58,8 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
   const textMount = createMemo(() => commands().onMessageTextMount);
   const textMessageId = createMemo(() => props.data.id);
   createEffect(() => {
-    const strip = stripRoot(), root = textRoot() ?? strip, bubble = menuRoot() ?? strip, mount = textMount(), itemId = textMessageId();
+    // A ref outlives its element: the bubble drawn before the first measure leaves its text root behind once it goes.
+    const strip = stripRoot(), drawn = hasBubble(), root = drawn ? textRoot() : strip, bubble = drawn ? menuRoot() : strip, mount = textMount(), itemId = textMessageId();
     if (!props.conversation || !root || !mount) return;
     const cleanup = mount({ root, menuRoot: bubble, itemId, message: () => props.data, sender: () => props.sender?.() ?? null, commands });
     if (cleanup) onCleanup(cleanup);
@@ -78,6 +79,8 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
   };
 
   const isCurrent = () => turn.currentMessageId() === props.data.id;
+  /** Whether the bubble is drawn: not for a message of files alone (`stack`/`sent` are declared below; read lazily). */
+  const hasBubble = () => Boolean(!mCtx() || stack() || sent() || props.data.streaming);
   /** 这一条就是正在跑的那一轮 —— 卡片高亮用它，与宿主接没接停止回调无关。 */
   const isGenerating = () => !commands().canDiscardSend?.(props.data.id) && isCurrent() && turn.turnStatus() === 'generating';
   /**
@@ -227,7 +230,7 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
       </Show>
     <Show when={edit()} fallback={<>
     {/* 只有附件、没有正文(长文本自动转成的 pasted-text.txt 就是这样):不画气泡 —— 空气泡是一条整行宽的色带。 */}
-    <Show when={!mCtx() || stack() || sent() || props.data.streaming}>
+    <Show when={hasBubble()}>
     <div
       ref={setMenuRoot}
       data-user-card={props.data.id}
