@@ -175,21 +175,25 @@ function spawnOf(spawn: unknown): DispatchSpawn {
   const out: DispatchSpawn = {};
   for (const [key, value] of Object.entries(spawn as Record<string, unknown>)) {
     if (value === undefined || value === null) continue;
-    if (key === 'device') {
-      try { decodeTypedId('device', value, 'spawn.device'); } catch (error) { invalid(error instanceof Error ? error.message : String(error)); }
-      out.device = value as string;
-    } else if (key === 'transport') {
-      if (value !== 'acp' && value !== 'pty') invalid('spawn.transport is "acp" (a chat UI session) or "pty" (a terminal session)');
-      out.transport = value as 'acp' | 'pty';
-    } else if (key === 'chat') {
-      if (typeof value !== 'string' || !UUID.test(value)) invalid("spawn.chat is a chat's id, a string as getContext() gives it");
-      out.chat = value as string;
-    } else if (key === 'title' || key === 'harness' || key === 'model' || key === 'project') {
-      if (typeof value !== 'string' || !value.trim()) invalid(`spawn.${key} is a non-empty string`);
-      out[key] = value as string;
-    } else invalid(`${shape}: no ${key}`);
+    spawnFieldInto(out, key, value, shape);
   }
   return out;
+}
+
+function spawnFieldInto(out: DispatchSpawn, key: string, value: unknown, shape: string): void {
+  if (key === 'device') {
+    try { decodeTypedId('device', value, 'spawn.device'); } catch (error) { invalid(error instanceof Error ? error.message : String(error)); }
+    out.device = value as string;
+  } else if (key === 'transport') {
+    if (value !== 'acp' && value !== 'pty') invalid('spawn.transport is "acp" (a chat UI session) or "pty" (a terminal session)');
+    out.transport = value as 'acp' | 'pty';
+  } else if (key === 'chat') {
+    if (typeof value !== 'string' || !UUID.test(value)) invalid("spawn.chat is a chat's id, a string as getContext() gives it");
+    out.chat = value as string;
+  } else if (key === 'title' || key === 'harness' || key === 'model' || key === 'project') {
+    if (typeof value !== 'string' || !value.trim()) invalid(`spawn.${key} is a non-empty string`);
+    out[key] = value as string;
+  } else invalid(`${shape}: no ${key}`);
 }
 
 /**
