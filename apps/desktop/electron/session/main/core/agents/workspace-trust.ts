@@ -30,7 +30,7 @@ type WorkspaceTrustOutcome = {
 
 const NO_TRUST_ENV: WorkspaceTrustOutcome = { env: {}, args: [] };
 
-export class WorkspaceTrustService {
+class WorkspaceTrustService {
   private readonly homeLocks = new Map<string, Promise<void>>();
 
   constructor(private readonly deps: WorkspaceTrustDeps) {}

@@ -68,7 +68,7 @@ const remoteInvokePolicy: FrameInvokePolicy = (channel) => {
  * Measured on a real 3055-turn conversation read back to its first turn: 38 folded pages, 18.7MB as written on the
  * line, 6.1MB packed; packing all of them took 0.26 s on this side and unpacking 0.03 s on the other.
  */
-export function packAnswer(frame: string): string | null {
+function packAnswer(frame: string): string | null {
   return frame.startsWith('{"t":"result"') ? gzipSync(frame).toString('base64') : null;
 }
 

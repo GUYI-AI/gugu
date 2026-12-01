@@ -117,7 +117,7 @@ export function wireHarnessModelCatalog(): void {
  * ❌ 不走 `buildSpawn`:那要一个 cwd,而 cwd 每趟都是新建的临时目录、并不是身份的一部分。
  * 解析不出来(没装 / 运行时版本不兼容)返回 `null`,由调用方退回 TTL。
  */
-export async function resolveHarnessSpawnIdentity(
+async function resolveHarnessSpawnIdentity(
   pluginId: string,
   leg: SessionpageLeg
 ): Promise<string | null> {

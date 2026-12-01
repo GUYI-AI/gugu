@@ -87,7 +87,7 @@ const devicePreferencesSchema = z.object({
  * 红字)。owner 2026-09-17 真机实遇后拍板:「如果用户刚下载下来,什么 agent 都没装过,那自然就是
  * 一个 agent 都没选」。选中哪一个由 `provider-selection.ts` 按「本机真的有什么」现算。
  */
-export const defaultAgentSchema = z
+const defaultAgentSchema = z
   .custom<AgentProviderId>(isValidProviderId)
   .nullable()
   .optional()
