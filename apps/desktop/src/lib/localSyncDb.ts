@@ -461,7 +461,7 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
       const db = await handle.get()
       const transaction = db.transaction([...IM_STORE_NAMES, RETIRED_ACCOUNTS], 'readonly')
       const done = transactionDone(transaction)
-      const retired = requestResult(transaction.objectStore(RETIRED_ACCOUNTS).get(accountId))
+      const retired = requestResult<unknown>(transaction.objectStore(RETIRED_ACCOUNTS).get(accountId))
       const entries = await Promise.all(IM_STORE_NAMES.map(async (name) => {
         const values = await requestResult<LocalImRow[]>(transaction.objectStore(name).getAll(accountRange(accountId)))
         return [name, values] as const
@@ -516,7 +516,7 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
       let pending = owners.length, refused = false
       if (!pending) enqueue()
       for (const owner of owners) {
-        const check = transaction.objectStore(RETIRED_ACCOUNTS).get(owner)
+        const check: IDBRequest<unknown> = transaction.objectStore(RETIRED_ACCOUNTS).get(owner)
         check.onsuccess = () => {
           if (refused) return
           if (check.result) {
@@ -525,7 +525,7 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
           if (--pending === 0) enqueue()
         }
       }
-      await done.catch((error) => { throw enqueueError ?? error })
+      await done.catch((error: unknown) => { throw enqueueError ?? error })
     },
     async retireAccount(accountId) {
       assertId(accountId, 'accountId')
