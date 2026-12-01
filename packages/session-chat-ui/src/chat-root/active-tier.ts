@@ -1,11 +1,12 @@
 import type { ChatContext } from '../chat-context';
 import { SEGMENTERS, UNIT_REGISTRY } from '../components/engine/unit-registry';
+import type { MeasureCtx } from '../core/define';
 import type { SegmentCtx } from '../core/units';
 import type { ChatMessage, TranscriptTurn } from '../model';
 import { trailingActivity } from '../state/agent-activity';
 import type { ChatState } from '../state/chat-state';
 import { conversationBackgroundOwner } from '../state/conversation-background';
-import { BACKGROUND_TASKS_ID, flattenTier, lastConversationMessage } from '../state/flatten';
+import { BACKGROUND_TASKS_ID, backgroundTasksView, flattenTier, lastConversationMessage } from '../state/flatten';
 import { activeTurnWithInputs, type projectPendingMessages } from '../state/pending-prompt';
 import type { CommittedBuild } from './committed-tier';
 
@@ -100,4 +101,13 @@ export function buildActiveLayout(reads: ActiveTierReads): { units: Units; backg
   const owner = activeOwner === undefined ? backgroundOwnerIn(committedUnits(), theme) ?? null : activeOwner;
   if (owner) return { units, backgroundOwner: owner };
   return { units: buildActiveRows(reads, input, true), backgroundOwner: BACKGROUND_TASKS_ID };
+}
+
+/** Reserve attached background tasks with their owner row. A standalone row carries its own tasks. */
+export function measureBackgroundAttachment(owner: string | null, state: () => ChatState,
+  viewState: () => ChatState['viewState']): MeasureCtx['background'] {
+  if (!owner || owner === BACKGROUND_TASKS_ID) return null;
+  const tasks = state().session.state.backgroundTasks;
+  const view = backgroundTasksView(tasks, (id) => viewState().isCollapsed(id));
+  return { ownerId: owner, commands: view.commands, subagents: view.subagents, expanded: view.expanded };
 }

@@ -41,10 +41,9 @@ import {
 } from 'solid-js';
 import { useViewShown } from './view-visibility';
 import type { ChatContext } from './chat-context';
-import { buildActiveLayout } from './chat-root/active-tier';
+import { buildActiveLayout, measureBackgroundAttachment } from './chat-root/active-tier';
 import { buildCommittedTier, type CommittedBuild } from './chat-root/committed-tier';
 import { createComposerLayout } from './chat-root/composer-layout';
-import { collectSubagentRoster } from './lib/subagent-roster';
 import type { ChatCommands, ScrollToItemOptions } from './commands';
 import { DebugContext } from './components/contexts/debug-context';
 import { createFrameScheduler } from './components/engine/frame-scheduler';
@@ -52,7 +51,6 @@ import { createTweenRegistry } from './components/engine/tween-registry';
 import { UNIT_REGISTRY } from './components/engine/unit-registry';
 import { latestConversationBubbleId } from './components/rows/message/conversation-body';
 import type { ChatCaches } from './core/caches';
-import type { ThemeVarKey } from './core/config';
 import type { MeasureCtx } from './core/define';
 import { itemBlockInView, overscanRange, sizedRows } from './chat-root/chat-root-geometry';
 import type { FrameState } from './chat-root/frame-state';
@@ -64,31 +62,24 @@ import { createOlderPageLoading, snapshotViewport, watchCommittedRebuild } from 
 import { measureViewportUnit, updateViewportColumn, watchVirtualizerCount } from './chat-root/viewport-measure';
 import { mountViewport } from './chat-root/viewport-mount';
 import { createViewportPrefetch } from './chat-root/viewport-prefetch';
-import { renderViewport } from './chat-root/viewport-render';
+import { renderViewport, viewportThemeStyle } from './chat-root/viewport-render';
 import { createAtBottomReporter, createViewportProtection } from './chat-root/viewport-reports';
 import {
   abortViewportSmoothScroll, createItemScrollEpoch, createViewportIntent, firstScrollUnitIndex, prependOlderPage,
   scrollItemEdgeIndex, scrollViewportToBottom, scrollViewportToItem, scrollViewportToTop,
 } from './chat-root/viewport-scroll';
+import {
+  activeTranscriptItemIds, chatStateAccessor, createTranscriptProjection, createViewportSegmenter,
+  finalReplyItemId, findLastUserMessageId, lastUserUnitIndex, watchPendingPromptLanding,
+} from './chat-root/viewport-transcript';
 import { keepUnchangedUnits } from './core/units';
 import { Virtualizer } from './core/virtualizer';
-import type { ChatMessage, TranscriptTurn } from './model';
+import type { TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
-import { latestVisibleTurnId, pendingPromptLanded, projectPendingMessages, type PendingMessageProjectionCache } from './state/pending-prompt';
-import { isEmptyAgentTurn } from './state/turn-fold';
-import { withContinuedActiveTurn } from './state/conversation-segments';
-import {
-  isDeliveredFromAgent,
-  makeUnitsView,
-  BACKGROUND_TASKS_ID,
-  backgroundTasksView,
-} from './state/flatten';
-import type { UnitsView } from './state/flatten';
-import { segmentCtxFor } from './state/segment-ctx';
+import { makeUnitsView, type UnitsView } from './state/flatten';
 import { sameRange } from './state/geometry';
 import { defaultContentClass } from './chat-root.css';
 import './chat-fonts.css';
-import { vars } from './styles/theme.css';
 
 // Centered content column. The scroll container stays full width (so the
 // scrollbar sits at the viewport edge) while rows are measured and laid out
@@ -100,21 +91,6 @@ export type ComposerPlacement = 'bottom' | 'center';
 export type ComposerPlacementOptions = {
   animate?: boolean;
 };
-
-function findLastUserMessageId(turns: readonly TranscriptTurn[]): string | null {
-  for (let turnIndex = turns.length - 1; turnIndex >= 0; turnIndex--) {
-    const turn = turns[turnIndex];
-    for (let itemIndex = turn.items.length - 1; itemIndex >= 0; itemIndex--) {
-      const item = turn.items[itemIndex];
-      // 别的 agent 投递进来的通知不算「人刚发言」—— 它不该把视图拽到底、也不该被钉住
-      // (owner 2026-09-06:「更不应该有 stick 效果」)。
-      if (item.kind === 'message' && item.role === 'user' && !isDeliveredFromAgent(item)) {
-        return item.id;
-      }
-    }
-  }
-  return null;
-}
 
 // ── EngineControls ────────────────────────────────────────────────────────────
 
@@ -250,20 +226,8 @@ export type ChatRootProps = {
 
 export function ChatRoot(props: ChatRootProps) {
   const viewShown = useViewShown();
-  // Normalize state prop to an accessor so ChatRoot is reactive when the host
-  // swaps models via view.setModel(). Plain ChatState objects (the common path)
-  // are wrapped in a stable closure that never changes its value.
-  const state: () => ChatState =
-    typeof props.state === 'function' ? props.state : () => props.state as ChatState;
-  const pendingMessageCache: PendingMessageProjectionCache = new WeakMap();
-  const projectedInputs = createMemo(() => {
-    const s = state();
-    const projected = projectPendingMessages(s.transcript.state.committedTurns, s.transcript.state.activeTurnSnapshot, s.session.state.pendingMessages, pendingMessageCache);
-    // A running turn that continues the last one renders together with it (#2587).
-    return props.context.theme.layout.agentConversation ? withContinuedActiveTurn(projected) : projected;
-  });
-  const projectedCommitted = createMemo(() => projectedInputs().committed, undefined,
-    { equals: (a, b) => a.length === b.length && a.every((turn, index) => turn === b[index]) });
+  const state = chatStateAccessor(props);
+  const { projectedInputs, projectedCommitted } = createTranscriptProjection(state, () => props.context);
 
   // Assemble the full ChatCaches bundle from context (shared) + state (parse).
   // Leaf components (Code.tsx, Diff.tsx) consume this via useCaches().
@@ -273,17 +237,7 @@ export function ChatRoot(props: ChatRootProps) {
     ...state().parseCaches,
   }));
 
-  // CSS vars — set once at creation time (color changes are CSS-variable themed).
-  // The theme is read reactively: `ChatContext.setLayout` swaps it and bumps measureEpoch (#4874).
-  const scrollElStyle = (() => {
-    const tv = props.context.theme.themeVars;
-    const style: Record<string, string> = {};
-    for (const k of Object.keys(tv) as ThemeVarKey[]) {
-      const ref = String(vars[k as keyof typeof vars]);
-      style[ref.startsWith('var(') ? ref.slice(4, -1) : ref] = tv[k];
-    }
-    return style;
-  })();
+  const scrollElStyle = viewportThemeStyle(props.context);
   const theme = () => props.context.theme;
   const contentClass = () => props.contentClass ?? DEFAULT_CONTENT_CLASS;
   const commands = () => ({
@@ -347,20 +301,7 @@ export function ChatRoot(props: ChatRootProps) {
   const contentH = () => totalHeight() + padTop() + padBottom();
   const maxScrollTop = () => Math.max(0, contentH() - viewHeight());
 
-  // ── Flat unit view (two-tier, incremental) ────────────────────────────────
-  // Identity changes only once per new turn, not for every streamed update.
-  const latestTurnId = createMemo(() => latestVisibleTurnId(state().transcript.state.activeTurnSnapshot,
-    state().transcript.state.committedTurns, state().session.state.pendingPrompt, state().session.state.pendingMessages));
-  // Only an empty acknowledgement's visibility depends on which turn is latest.
-  // An ordinary pending input must not rebuild/re-measure every committed bubble.
-  // Keep a stable non-matching id while none of those acknowledgements is latest;
-  // undefined would make flattenTier fall back to the committed tail instead.
-  const committedLatestTurnId = createMemo(() => {
-    const id = latestTurnId();
-    return projectedCommitted().some(turn => turn.id === id && isEmptyAgentTurn(turn)) ? id : '';
-  });
-  const segmentCtx = (active = false) => segmentCtxFor(props.context, state(), caches(), active,
-    active ? latestTurnId() : committedLatestTurnId());
+  const { latestTurnId, segmentCtx } = createViewportSegmenter(state, () => props.context, caches, projectedCommitted);
 
   const itemScrollEpoch = createItemScrollEpoch(state);
   // The plain per-frame state (chat-root/frame-state.ts, one field per former `let`). Declared here, before the
@@ -424,31 +365,8 @@ export function ChatRoot(props: ChatRootProps) {
   });
   const activeUnits = () => activeLayout().units;
 
-  /**
-   * 量高要知道的那一份:后台挂在哪条回复上、挂的是什么、单子开着没有。挂在回复上时那条回复照它多量出单子的高度
-   * (与 `finalReplyId` 同一路:由这里算,行里只比对)。单独成行时这一份为 null —— 那一行自己的条目里就带着。
-   */
-  const backgroundAttachment = createMemo<MeasureCtx['background']>(() => {
-    const owner = activeLayout().backgroundOwner;
-    if (!owner || owner === BACKGROUND_TASKS_ID) return null;
-    const tasks = state().session.state.backgroundTasks;
-    const view = backgroundTasksView(tasks, (id) => viewState().isCollapsed(id));
-    return { ownerId: owner, commands: view.commands, subagents: view.subagents, expanded: view.expanded };
-  });
-
-  let pendingPromptCommittedTurns = state().transcript.state.committedTurns;
-  createEffect(() => {
-    const s = state();
-    const pendingPrompt = s.session.state.pendingPrompt;
-    const committedTurns = s.transcript.state.committedTurns;
-    const hasActiveTurn = s.transcript.state.activeTurnSnapshot !== null;
-    if (pendingPrompt && (pendingPrompt.delivery
-      ? pendingPromptLanded(pendingPrompt, [...committedTurns, ...(s.transcript.state.activeTurnSnapshot ? [s.transcript.state.activeTurnSnapshot] : [])])
-      : hasActiveTurn || (!pendingPrompt.held && committedTurns !== pendingPromptCommittedTurns))) {
-      s.session.setPendingPrompt(null);
-    }
-    pendingPromptCommittedTurns = committedTurns;
-  });
+  const backgroundAttachment = createMemo(() => measureBackgroundAttachment(activeLayout().backgroundOwner, state, viewState));
+  watchPendingPromptLanding(state);
 
   const units = createMemo<UnitsView>(() => {
     committedBuild();
@@ -463,36 +381,7 @@ export function ChatRoot(props: ChatRootProps) {
   const latestConversationMessageId = createMemo(() => latestConversationBubbleId(units(), { theme: theme() }));
   const pendingBubbleMeasures = new Set<string>();
 
-  /**
-   * 「跑完后的最后一条回复」—— 整个转录里唯一带页脚(复制按钮)的那条(#4981)。
-   *
-   * 会话还在忙(在流式、等后台子智能体、agent 自发的 cycle 没收口)就没有最终回复:
-   * 那时每一段都只是临时片段。忙不忙读的是 runtime 投影的 `isGenerating`,与停止键
-   * 亮不亮同源 —— ❌ 不拿「有没有活动轮」自己猜:等后台子智能体那会儿活动轮是空的,
-   * 中途那条汇报就会被当成最终回复给上页脚,子智能体一回来又收掉,页面一跳一跳。
-   *
-   * 还有两条(owner 2026-09-06 截图:「派出」底下出了复制按钮,「这不是在过程中吗」):
-   *   · 面板上还有在跑的后台子智能体 ⇒ 没有最终回复,哪怕 runtime 已经说不忙了 ——
-   *     花名册与面板那张卡同源,卡还在,人就还在等;
-   *   · 最终回复必须是**最后一行**:它后面再吊着任何过程行(子智能体跑完的通知、后续的
-   *     工具调用)都说明事情还没完;最后一条消息若是用户的(问完 agent 没答)也没有。
-   *     日界行这种装饰不算行。
-   */
-  const finalReplyId = createMemo<string | null>(() => {
-    const s = state();
-    if (s.session.state.generating) return null;
-    if (s.transcript.state.activeTurnSnapshot !== null) return null;
-    if (collectSubagentRoster(s.transcript.state.committedTurns, null, '').length > 0) return null;
-    const us = units();
-    for (let i = us.length - 1; i >= 0; i--) {
-      const u = us.at(i);
-      if (!u || u.kind === 'day-separator' || u.kind === 'background-tasks') continue;
-      if (u.kind !== 'message') return null;
-      const m = u.data as ChatMessage;
-      return m.role === 'assistant' && !m.hookNotice ? u.itemId : null;
-    }
-    return null;
-  });
+  const finalReplyId = createMemo(() => finalReplyItemId(state, units));
 
   const userTopGap = UNIT_REGISTRY.message?.margin?.top ?? 8;
 
@@ -558,50 +447,9 @@ export function ChatRoot(props: ChatRootProps) {
   // richInline cache is width-independent (intrinsic glyph widths).
   // measureEpoch bumps (on font load) invalidate everything globally.
 
-  // ── Last user message unit index ──────────────────────────────────────────
-  // Finds the first unit index (in the full units() view) for the last user-
-  // role message. Scans activeTurn first for the freshly-sent message during
-  // streaming, then falls back to committed. Used by the visibility check.
-  //
-  // Memoized on committedBuild + activeTurn identity so it does not
-  // recompute on every streaming text patch (only on structural turn changes).
   const lastUserUnitIdx = createMemo(() => {
     committedBuild();
-    const transcript = state().transcript.state;
-    let targetId: string | null = null;
-
-    // 1. Scan activeTurn backward for the latest user message.
-    const active = transcript.activeTurnSnapshot;
-    if (active) {
-      for (let i = active.items.length - 1; i >= 0; i--) {
-        const item = active.items[i];
-        if (
-          item &&
-          item.kind === 'message' &&
-          (item as ChatMessage).role === 'user' &&
-          !isDeliveredFromAgent(item)
-        ) {
-          targetId = item.id;
-          break;
-        }
-      }
-    }
-
-    // 1b. A pending prompt is the latest user message before its real turn arrives.
-    if (targetId === null && !active) {
-      targetId = state().session.state.pendingPrompt?.id ?? null;
-    }
-
-    // 2. Fall back to the last committed user message.
-    if (targetId === null) {
-      targetId = findLastUserMessageId(transcript.committedTurns);
-    }
-
-    if (targetId === null) return -1;
-
-    // 3. Map itemId to its first unit index via the O(1) committed map +
-    //    O(activeTurn) scan — no full units() scan needed.
-    return firstUnitIndexOf(targetId);
+    return lastUserUnitIndex(state, firstUnitIndexOf);
   });
 
   // ── Pure geometry compute functions (called from write phase only) ─────────
@@ -801,19 +649,8 @@ export function ChatRoot(props: ChatRootProps) {
     doScrollToTop, doScrollToBottom, doScrollToItem, doLoadOlder, setComposerPlacement,
   }));
 
-  // ── Active-turn id set ────────────────────────────────────────────────────
-  const activeTurnItemIds = createMemo(() => {
-    const active = state().transcript.state.activeTurnSnapshot;
-    const ids = new Set(active?.items.map((i) => i.id) ?? []);
-    const pendingPrompt = state().session.state.pendingPrompt;
-    if (pendingPrompt) ids.add(pendingPrompt.id);
-    return ids;
-  });
-
-  const currentMessageId = createMemo<string | null>(() => {
-    return findLastUserMessageId(state().transcript.state.committedTurns);
-  });
-
+  const activeTurnItemIds = createMemo(() => activeTranscriptItemIds(state));
+  const currentMessageId = createMemo(() => findLastUserMessageId(state().transcript.state.committedTurns));
   const turnStatus = () => state().transcript.state.turnStatus;
 
   return renderViewport({

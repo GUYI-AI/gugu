@@ -16,6 +16,7 @@ import { ThemeContext } from '../components/contexts/ThemeContext';
 import { TurnStateContext, type TurnState } from '../components/contexts/TurnStateContext';
 import { UnitRow } from '../components/engine/UnitRow';
 import type { ChatCaches } from '../core/caches';
+import type { ThemeVarKey } from '../core/config';
 import type { MeasureCtx } from '../core/define';
 import type { Virtualizer } from '../core/virtualizer';
 import { AppNameProvider } from '../lib/app-name';
@@ -25,6 +26,18 @@ import { SenderAvatarProvider } from '../lib/sender-avatar';
 import { ChatTranslationProvider } from '../localization';
 import type { ChatState } from '../state/chat-state';
 import type { UnitsView } from '../state/flatten';
+import { vars } from '../styles/theme.css';
+
+/** Set the CSS-variable bundle once. Layout updates travel through the theme accessor. */
+export function viewportThemeStyle(context: ChatContext): Record<string, string> {
+  const variables = context.theme.themeVars;
+  const style: Record<string, string> = {};
+  for (const key of Object.keys(variables) as ThemeVarKey[]) {
+    const ref = String(vars[key as keyof typeof vars]);
+    style[ref.startsWith('var(') ? ref.slice(4, -1) : ref] = variables[key];
+  }
+  return style;
+}
 
 type RowProps = Parameters<typeof UnitRow>[0];
 type ViewportRows = {
