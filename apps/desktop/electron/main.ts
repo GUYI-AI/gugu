@@ -395,7 +395,7 @@ import { installSessionTestHooks } from './session-test-hooks'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { buildDeviceActionsRuntime } from './device-actions-runtime-host'
 import { getDesktopClosureHost, getDesktopClosureV2Host, runAccountClosureV2Recovery } from './account-closure-host'
-import { showAppNotification as showAppNotificationWith, type AppNotification, type ShowAppNotificationResult } from './app-notification-host'
+import { createNativeAppNotifications, showAppNotification as showAppNotificationWith, type AppNotification, type ShowAppNotificationResult } from './app-notification-host'
 import { createRunSessionpageReap } from './sessionpage-platform-recovery-host'
 import { installSessionpagePlatformRecovery } from './sessionpage-platform-boot'
 import { createSessionAgentRosterHost } from './sessionpage/session-agent-roster-host'
@@ -764,37 +764,15 @@ const {
   tellHostPresentationChanged,
 })
 
-async function maybeShowCloseToTrayHint(): Promise<void> {
-  if (IS_TEST_MODE || !(await notificationGate.usable())) return
-  const state = readAppState()
-  if (state.closeToTrayHintShown === true) return
-  const message = hostCopy().notifications.closeToTray
-  const hint = new Notification({
-    title: message.title,
-    body: message.body,
-  })
-  // @@@5301 系统拒了要留痕。❌ 别再 fire-and-forget —— 这条不弹时以前连日志都没有。
-  hint.once('failed', (_event, error) => {
-    notificationLogger.warn({ error: String(error) }, `[notification] close-to-tray 提示被系统拒绝: ${error}`)
-  })
-  hint.show()
-  writeAppState({ ...state, closeToTrayHintShown: true })
-}
-
-// @@@auth-expired-notification - the device runtime host raises this exactly once when its auth is
-async function showAuthExpiredNotification(message: string): Promise<void> {
-  console.warn(message)
-  if (IS_TEST_MODE || !(await notificationGate.usable())) return
-  const copy = hostCopy().notifications.authExpired
-  const notification = new Notification({
-    title: copy.title,
-    body: copy.body,
-  })
-  notification.once('failed', (_event, error) => {
-    notificationLogger.warn({ error: String(error) }, `[notification] 登录过期提示被系统拒绝: ${error}`)
-  })
-  notification.show()
-}
+const { maybeShowCloseToTrayHint, showAuthExpiredNotification, notifyPasswordVault } = createNativeAppNotifications({
+  notificationGate,
+  isTestMode: IS_TEST_MODE,
+  notificationLogger,
+  get mainWindow() { return mainWindow },
+  readAppState,
+  writeAppState,
+  reportAuthExpired: message => console.warn(message),
+})
 
 // 主窗口渲染进程没了:说出来并重新载入,连着崩就停下来当面问(renderer-crash-recovery.ts)。
 const handleMainRendererGone = createMainRendererGoneHandler({
@@ -1955,16 +1933,7 @@ app.whenReady().then(async () => {
       isAccountSealed: (owner) => desktopClosureHost().isSealed(owner),
       deviceActionsRuntime,
       appPresence,
-      notify: (title, body) => {
-        if (IS_TEST_MODE || mainWindow?.isFocused()) return
-        void notificationGate.usable().then(usable => {
-          if (!usable) return
-          const notification = new Notification({ title, body })
-          notification.on('click', () => { if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus() } })
-          notification.once('failed', (_event, error) => { notificationLogger.warn({ error: String(error) }, `[notification] 密码设备提示被系统拒绝: ${error}`) })
-          notification.show()
-        })
-      },
+      notify: notifyPasswordVault,
     })
     sessionpageArchival = startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
       liveState: id => emdash.emdashSessionArchivalState(id),

@@ -3,7 +3,8 @@
 // on it (shown, rejected with the system's reason, or unknown after a timeout). main.ts keeps showAppNotification as
 // a function declaration that hands its consts and clickNotification in on every call, because main.ts passes it to
 // registerClipboardNotificationIpcHandlers before its own line.
-import { Notification } from 'electron'
+import { Notification, type BrowserWindow } from 'electron'
+import { hostCopy } from './host-locale-store'
 import type { createLogger } from './lib/logger'
 import type { createNotificationGate } from './linux-notification-service'
 
@@ -107,4 +108,71 @@ export async function showAppNotification(params: unknown, deps: AppNotification
   }
   payload.displayed = result.outcome === 'shown'
   return { success: true, displayed: payload.displayed }
+}
+
+
+interface NativeAppNotificationDeps {
+  notificationGate: ReturnType<typeof createNotificationGate>
+  isTestMode: boolean
+  notificationLogger: ReturnType<typeof createLogger>
+  readonly mainWindow: BrowserWindow | null
+  readAppState: () => Record<string, unknown>
+  writeAppState: (state: Record<string, unknown>) => void
+  reportAuthExpired: (message: string) => void
+}
+
+export function createNativeAppNotifications(deps: NativeAppNotificationDeps) {
+  const { notificationGate, isTestMode, notificationLogger, readAppState, writeAppState, reportAuthExpired } = deps
+
+  async function maybeShowCloseToTrayHint(): Promise<void> {
+    if (isTestMode || !(await notificationGate.usable())) return
+    const state = readAppState()
+    if (state.closeToTrayHintShown === true) return
+    const message = hostCopy().notifications.closeToTray
+    const hint = new Notification({
+      title: message.title,
+      body: message.body,
+    })
+    // @@@5301 系统拒了要留痕。❌ 别再 fire-and-forget —— 这条不弹时以前连日志都没有。
+    hint.once('failed', (_event, error) => {
+      notificationLogger.warn({ error: String(error) }, `[notification] close-to-tray 提示被系统拒绝: ${error}`)
+    })
+    hint.show()
+    writeAppState({ ...state, closeToTrayHintShown: true })
+  }
+
+  // The device runtime host raises this once when its account auth expires.
+  async function showAuthExpiredNotification(message: string): Promise<void> {
+    reportAuthExpired(message)
+    if (isTestMode || !(await notificationGate.usable())) return
+    const copy = hostCopy().notifications.authExpired
+    const notification = new Notification({
+      title: copy.title,
+      body: copy.body,
+    })
+    notification.once('failed', (_event, error) => {
+      notificationLogger.warn({ error: String(error) }, `[notification] 登录过期提示被系统拒绝: ${error}`)
+    })
+    notification.show()
+  }
+
+  function notifyPasswordVault(title: string, body: string): void {
+    if (isTestMode || deps.mainWindow?.isFocused()) return
+    void notificationGate.usable().then(usable => {
+      if (!usable) return
+      const notification = new Notification({ title, body })
+      notification.on('click', () => {
+        if (deps.mainWindow && !deps.mainWindow.isDestroyed()) {
+          deps.mainWindow.show()
+          deps.mainWindow.focus()
+        }
+      })
+      notification.once('failed', (_event, error) => {
+        notificationLogger.warn({ error: String(error) }, `[notification] 密码设备提示被系统拒绝: ${error}`)
+      })
+      notification.show()
+    })
+  }
+
+  return { maybeShowCloseToTrayHint, showAuthExpiredNotification, notifyPasswordVault }
 }

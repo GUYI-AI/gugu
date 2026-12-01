@@ -35,6 +35,7 @@ function install(serverMode: boolean, closureReady = true) {
   const createPasswordBetaPolicyReader = vi.fn(() => 'policy-reader')
   const globals = {
     deviceActionsRuntime: vi.fn(),
+    notifyPasswordVault: vi.fn(),
     emdash, getSessionpageAuth, localDeviceId, bindPasswordBetaAgent, crossMachine,
     crossMachineRequester: { call }, PASSWORD_AGENT_RPC: 'password-agent',
     process: { env: serverMode ? { GUGU_SERVER_MODE: '1' } : {} },

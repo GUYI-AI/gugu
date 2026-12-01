@@ -25,15 +25,19 @@ function setup(testMode = false) {
     console: { warn: vi.fn() },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('async function maybeShowCloseToTrayHint')
+  const start = source.indexOf('const { maybeShowCloseToTrayHint,')
   const end = source.indexOf('// 主窗口渲染进程没了', start)
-  const password = source.indexOf('      notify: (title, body) => {', source.indexOf('    installDesktopPasswordVaultHost({'))
-  const passwordEnd = source.indexOf('    })\n    sessionpageArchival =', password)
-  if ([start, end, password, passwordEnd].some(pos => pos < 0)) throw new Error('Missing native notification wiring')
+  if (start < 0 || end < 0) throw new Error('Missing native notification wiring')
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/app-notification-host.ts', import.meta.url), 'utf8')
+  const compilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  const { outputText: helperJs } = ts.transpileModule(helper, { compilerOptions })
+  const createNativeAppNotifications = runInNewContext(`${helperJs}\nexports.createNativeAppNotifications`, {
+    exports: {}, require: () => globals,
+  })
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}\n;({
-    maybeShowCloseToTrayHint, showAuthExpiredNotification, ${source.slice(password, passwordEnd)}
-  })`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
-  const notices = runInNewContext(outputText, globals) as {
+    maybeShowCloseToTrayHint, showAuthExpiredNotification, notify: notifyPasswordVault,
+  })`, { compilerOptions })
+  const notices = runInNewContext(outputText, { ...globals, createNativeAppNotifications }) as {
     maybeShowCloseToTrayHint: () => Promise<void>
     showAuthExpiredNotification: (message: string) => Promise<void>
     notify: (title: string, body: string) => void

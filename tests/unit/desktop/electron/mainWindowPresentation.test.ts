@@ -25,7 +25,7 @@ function setup(options: { devUrl?: string; devTools?: boolean; testMode?: boolea
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const {\n  readWindowTone, syncWindowTone, loadMainWindowContents')
-  const end = source.indexOf('async function maybeShowCloseToTrayHint', start)
+  const end = source.indexOf('const { maybeShowCloseToTrayHint,', start)
   if (start < 0 || end < 0) throw new Error('Missing main window presentation wiring')
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/main-window-presentation.ts', import.meta.url), 'utf8')
   const compilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
