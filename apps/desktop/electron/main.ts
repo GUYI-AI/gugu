@@ -131,7 +131,6 @@ import {
   stopRuntimeHostWithTimeout,
   runtimeAuthFromSupabaseTokens,
   clearHumanAuthSession,
-  resolveGuguHome,
   writeHumanAuthSession,
   type DeviceRuntimeHost,
   type RuntimeAuth,
@@ -289,7 +288,7 @@ protocol.registerSchemesAsPrivileged([
   // bytes) only the renderer's own origin; a previewed page's files, the page itself (preview-protocol.ts).
   previewSchemePrivilege()
 ])
-import { reapDesktopStartupEngines, removeRetiredDesktopCodexRuns, sweepDesktopStartupSettings } from './desktop-startup-maintenance'
+import './enginePidReap' // load order only: used by ./desktop-startup-maintenance
 import { createHumanAuthSessionIpc, createPushedRuntimeAuthProvider, type PushedRuntimeAuth } from './runtime-auth-provider'
 import { createAccountAuth } from './foundation/account'
 import { createServerAuthProvider, type ServerAuthProvider } from './server/server-auth'
@@ -347,8 +346,7 @@ import { createWechatHandoffHost } from './wechat/handoff-host'
 
 // ── Dual-instance support ────────────────────────────────────────────────────
 
-import { removeLegacyBrowserLogins } from './lib/remove-legacy-browser-logins'
-import { removeLegacyAssistantPanelState } from './lib/remove-legacy-assistant-panel-state'
+import { reapDesktopStartupEngines, removeRetiredDesktopCodexRuns, runLegacyDesktopMigrations, sweepDesktopStartupSettings } from './desktop-startup-maintenance'
 import './working-directory' // load order only: used by ./desktop-startup-environment
 import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
 import './sessionpage/session-surface' // load order only: used by ./extension-gateway-runtime-host
@@ -466,16 +464,7 @@ if (!hasSingleInstanceLock) {
   app.quit()
 }
 if (hasSingleInstanceLock) {
-  const migrationLog = createLogger('browser/saved-login-migration')
-  removeLegacyBrowserLogins(app.getPath('userData'), {
-    info: (message, fields) => migrationLog.info(fields ?? {}, message),
-    warn: (message, fields) => migrationLog.warn(fields ?? {}, message),
-  })
-  const panelMigrationLog = createLogger('assistant-panel/migration')
-  removeLegacyAssistantPanelState(resolveGuguHome(process.env), {
-    info: (message, fields) => panelMigrationLog.info(fields ?? {}, message),
-    warn: (message, fields) => panelMigrationLog.warn(fields ?? {}, message),
-  })
+  runLegacyDesktopMigrations()
 }
 
 let mainWindow: BrowserWindow | null = null

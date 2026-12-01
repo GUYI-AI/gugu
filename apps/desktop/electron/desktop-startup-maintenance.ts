@@ -1,5 +1,9 @@
+import { app } from 'electron'
+import { resolveGuguHome } from '@gugu/core'
 import { reapResidualEngineGroupsOnce, createReapDeps, describeReapSummary } from './enginePidReap'
 import { createLogger } from './lib/logger'
+import { removeLegacyBrowserLogins } from './lib/remove-legacy-browser-logins'
+import { removeLegacyAssistantPanelState } from './lib/remove-legacy-assistant-panel-state'
 import { removeRetiredCodexCapabilityRuns } from './sessionpage/codex-app-server-transport'
 import { sweepStalePlatformSettingsFiles } from './sessionpage/sessionpage-platform-model'
 import { startTmuxBackendStartupSweep } from './sessionpage/tmux-backend'
@@ -46,4 +50,17 @@ export function sweepDesktopStartupSettings(reportError: StartupMaintenanceLog['
   // fire-and-forget、不阻塞启动;只收「写它的那个 pid 已经不在」的文件,不误删同机另一个实例正在用的。
   void sweepStalePlatformSettingsFiles()
     .catch((err) => { reportError('[sessionpage] stale settings sweep failed:', err) })
+}
+
+export function runLegacyDesktopMigrations(): void {
+  const migrationLog = createLogger('browser/saved-login-migration')
+  removeLegacyBrowserLogins(app.getPath('userData'), {
+    info: (message, fields) => migrationLog.info(fields ?? {}, message),
+    warn: (message, fields) => migrationLog.warn(fields ?? {}, message),
+  })
+  const panelMigrationLog = createLogger('assistant-panel/migration')
+  removeLegacyAssistantPanelState(resolveGuguHome(process.env), {
+    info: (message, fields) => panelMigrationLog.info(fields ?? {}, message),
+    warn: (message, fields) => panelMigrationLog.warn(fields ?? {}, message),
+  })
 }

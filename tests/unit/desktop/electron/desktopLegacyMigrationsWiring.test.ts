@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
 type MigrationLog = { info: (message: string, fields?: object) => void; warn: (message: string, fields?: object) => void }
@@ -18,7 +19,14 @@ function start(hasSingleInstanceLock: boolean) {
   const from = source.indexOf('if (hasSingleInstanceLock) {')
   const to = source.indexOf('let mainWindow:', from)
   if (from < 0 || to < 0) throw new Error('Missing startup migration wiring')
-  runInNewContext(source.slice(from, to), globals)
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/desktop-startup-maintenance.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const runLegacyDesktopMigrations = runInNewContext(`${outputText}\nexports.runLegacyDesktopMigrations`, {
+    exports: {}, require: () => globals, process,
+  })
+  runInNewContext(source.slice(from, to), { hasSingleInstanceLock, runLegacyDesktopMigrations })
   return { ...globals, browserLog, panelLog }
 }
 
