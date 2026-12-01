@@ -23,7 +23,7 @@ export function extensionsRoot(): string {
  * 摩擦单 F81 (S23: `?? kanban-app/` in the person's repository) Where `app_create` writes an App's source when the
  * agent names no folder: this computer's own, outside every working copy — one folder per App id.
  */
-export const APP_SOURCES_DIR_NAME = 'app-sources';
+const APP_SOURCES_DIR_NAME = 'app-sources';
 
 export function appSourcesRoot(): string {
   return path.join(app.getPath('userData'), APP_SOURCES_DIR_NAME);

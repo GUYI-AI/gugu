@@ -4,7 +4,7 @@ import type { ExtensionHostAction, ExtensionHostActionResult } from '@shared/ext
 import { openLinkWith, type LinkOpenOutcome } from '@shared/extensions/open-link';
 import { sessionHostLocale } from '@main/core/host-locale';
 
-export function currentLinkScheme(): string {
+function currentLinkScheme(): string {
   return guguLinkScheme({ tier: process.env.GUGU_TIER, devLaunch: Boolean(process.defaultApp) });
 }
 
@@ -16,7 +16,7 @@ export const linkTo = (target: Exclude<GuguLinkTarget, { kind: 'server-login' }>
  * What only the app's main process knows when a session is opened (set at boot): the session an agent runs (its mapping on
  * this computer, else its machine's session list) and the platform recovery a session here gets before it is shown.
  */
-export type SessionOpening = {
+type SessionOpening = {
   agentSession(agentId: string, deviceId?: string): Promise<{ sessionId: string; deviceId?: string } | null>;
   ensureReady(sessionId: string): Promise<void>;
 };

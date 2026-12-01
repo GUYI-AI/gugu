@@ -9,7 +9,7 @@ import { PAGE_FULLSCREEN_PREFERENCES } from '../../../../page-fullscreen';
  * either would silently move the other. Refs #2374.
  */
 
-export type ExtensionAttachValidation =
+type ExtensionAttachValidation =
   | { ok: true; extensionId: string; partition: string; url: string }
   | {
       ok: false;

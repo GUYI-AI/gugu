@@ -180,7 +180,7 @@ export interface InstalledExtension {
 }
 
 /** A directory under the extensions root that is not a valid extension. */
-export interface InvalidExtensionDir {
+interface InvalidExtensionDir {
   dirName: string;
   reason: string;
 }

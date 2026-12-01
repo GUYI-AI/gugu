@@ -18,7 +18,7 @@ import { log } from '@main/lib/logger';
  * chat's card downloaded and unpacked) — and what its own source decided about asking. Where they came from is the
  * caller's; from here on every install is the same.
  */
-export interface PreparedInstall {
+interface PreparedInstall {
   variant?: import('@shared/extensions/variants').ExtensionVariant;
   dir: string;
   manifest: ExtensionManifest;
@@ -42,7 +42,7 @@ export interface InstallDependencies {
   afterInstall?: (installed: InstalledExtension) => void;
 }
 
-export type PreparedOutcome =
+type PreparedOutcome =
   | { outcome: 'ask'; ask: Omit<ExtensionInstallConsentRequest, 'sourceDir'>; asks: boolean }
   | { outcome: Exclude<ExtensionInstallConsentResult['outcome'], 'confirmed'> }
   | {
