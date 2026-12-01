@@ -49,19 +49,15 @@ import {
   session,
   BrowserWindow,
   ipcMain,
-  Tray,
-  Menu,
-  nativeImage,
   nativeTheme,
   dialog,
   Notification,
   protocol,
   powerMonitor,
-  safeStorage,
   webContents
 } from 'electron'
-import { listAgents, resolveMachineHardwareId, type RuntimeAuthProvider } from '@gugu/core'
-import { claimDeviceFreeCredits, readDeviceClaimStatus } from './device-free-credits'
+import { listAgents, type RuntimeAuthProvider } from '@gugu/core'
+import './device-free-credits' // load order only: used by ./device-free-credits-host
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
 import './device-actions/runtime' // load order only: used by ./device-actions-runtime-host
 import type { DeviceActionsRuntime } from './device-actions/runtime'
@@ -102,7 +98,7 @@ import './updaterCache' // load order only: used by ./update-host
 import './installer-failure-log' // load order only: used by ./update-host
 import './macDmgUpdater' // load order only: used by ./update-host
 import { createSelectAccountHandler, webAuthnKeychainGroup } from './macWebAuthn'
-import { teamAccountTokenHint } from '../shared/team-account-claims'
+import '../shared/team-account-claims' // load order only: used by ./cloud-computer-client-host
 import { installDeepLinkHost } from './deep-link-host'
 import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
 import { cleanupStaleRemoteFileDirectories } from './remoteFileOpen'
@@ -114,20 +110,19 @@ import { makeChatClient, makeIdentityClient, supabase, onElectronCloudAnswer, bi
 import { createAccountResumeHandler, installNativeResumeSource, installNativeSleepActivity } from './server/account-resume-wiring'
 import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
 import './scheduled-tasks-runner' // load order only: used by ./device-runtime-start
-import { handOffLegacyWechat } from './wechat/handoff'
-import { LegacyWechatStore } from './wechat/store'
+import './wechat/handoff' // load order only: used by ./wechat/handoff-host
+import './wechat/store' // load order only: used by ./wechat/handoff-host
 import './device-command-wake' // load order only: used by ./device-runtime-start
 import { subscribeDesktopOwnerBroadcast } from './owned-agent-changes'
 import { createCloudTaskNameAdopter } from './sessionpage/cloud-task-names'
 import './device-rpc-responder' // load order only: used by ./device-runtime-start
-import type { OpenTopicPublisher } from './device-rpc-responder'
 import {
   platformCredentials,
   listAgentCreationTools,
   type EmdashSessionStartInfo as EmdashStartInfo,
 } from './sessionpage/host-api/session-state'
 import { installResourceMonitorHost, syncResourceMonitorPermission } from './sessionpage/resource-monitor-host'
-import { MESSAGE_PREVIEW_EVENT } from '@gugu/session-core/session-record/message-preview'
+import '@gugu/session-core/session-record/message-preview' // load order only: used by ./sessionpage/primary-device-rpc-host
 import './server/device-link-host' // load order only: used by ./sessionpage-boot-continuation
 import './server/server-names' // load order only: used by ./ssh-machines-host
 import { serverDeviceLabel } from '@gugu/core/cloud/serverConnectVia'
@@ -149,11 +144,6 @@ import {
   clearHumanAuthSession,
   resolveGuguHome,
   writeHumanAuthSession,
-  findLocalAgentByUserId,
-  catalogEngineIdForAgent,
-  engineIdForAgentType,
-  setLocalAgentModelSelection,
-  type AgentModelSelection,
   type DeviceRuntimeHost,
   type RuntimeAuth,
   setCoreLoggerFactory
@@ -161,9 +151,9 @@ import {
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { createDeviceSelfHost } from './device-self-host'
 import { registerTeamPaymentHost } from './team-payment-host'
-import { cloudComputerBaseUrl, createCloudComputerClient } from '@gugu/core/cloud/cloudComputer'
-import { cloudComputerEnabled, officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
-import { createChatChannelsClient } from '@gugu/core/cloud/chatChannels'
+import '@gugu/core/cloud/cloudComputer' // load order only: used by ./cloud-computer-client-host, ./wechat/handoff-host
+import '@gugu/core/cloud/optionalServices' // load order only: used by ./cloud-computer-client-host, ./device-free-credits-host, ./wechat/handoff-host
+import '@gugu/core/cloud/chatChannels' // load order only: used by ./wechat/handoff-host
 import '@shared/window-chrome-native' // load order only: used by ./main-window
 import { isOwnPage } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
@@ -176,7 +166,6 @@ import {
 } from './sessionpage/session-injection'
 import {
   resolveGuguIds as resolveGuguIdsForInbox,
-  type AgentRosterRemovalReason,
 } from '@gugu/core/local/agent/deviceCommandRuntime'
 import {
   agentsWithInbox,
@@ -214,23 +203,19 @@ import {
   resumeAllCodexAppServerTurnWaiters,
 } from './sessionpage/codex-app-server-delivery'
 import { removeRetiredCodexCapabilityRuns } from './sessionpage/codex-app-server-transport'
-import { releaseAgentLocalFootprint } from './sessionpage/agent-local-footprint'
+import './sessionpage/agent-local-footprint' // load order only: used by ./sessionpage/session-agent-roster-host
 import {
-  onSessionpageAgentProvisioned,
   cacheString,
   SESSION_CACHE_KEY,
-  PARKED_SESSION_CACHE_KEY,
-  PROJECT_CACHE_KEY,
   provisionSessionpageAgentForSession,
   registerExistingSessionpageAgents,
   unregisterForeignSessionpageAgents,
   setSessionpageAgentCardRevoker,
 } from './sessionpage/emdash-agent-provisioning'
-import { sessionpageRenameAnnouncement, type SessionpageAgentNameTaken } from './sessionpage/sessionpage-rename-announcement'
-import { tellAgentItWasRenamed, type AgentRenamed } from './sessionpage/agent-rename-notice'
+import './sessionpage/sessionpage-rename-announcement' // load order only: used by ./sessionpage/session-identity-events
+import './sessionpage/agent-rename-notice' // load order only: used by ./sessionpage/session-identity-events
 import {
   sessionpageDeliveryTargets,
-  unregisterSessionpageDeliveryOwners,
 } from './sessionpage/sessionpage-delivery-owner-registry'
 import './sessionpage/codex-pty-provisioning' // load order only: used by ./sessionpage-platform-recovery-host
 import './sessionpage/session-tui-host-start' // load order only: used by ./sessionpage-pty-start
@@ -239,15 +224,15 @@ import { hostedMcpToolsListedGate } from './sessionpage/mcp-ready-gate'
 import { resolveBootOwner, type BootOwnerAnswer } from './sessionpage/boot-owner'
 import './sessionpage/sessionpage-agent-reaper' // load order only: used by ./sessionpage-platform-recovery-host
 import { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
-import type { RemovedSessionIdentity } from '@gugu/core/shared/sessionArchival'
 import {
   createHostLocalSessionSource,
   type HostLocalSessionSource,
 } from './sessionpage/local-session-source'
 import { loadSessionpageCanonicalAgentIdentities } from './sessionpage/sessionpage-agent-identity'
 import { SESSION_SHELL_CHANNELS } from '../src/session/shared/lib/ipc/shell-port'
-import { sessionpageAgentProvisionedEvent, sessionpageBirthGroupJoinEvent } from '../src/session/shared/lib/ipc/sessionpage-identity-contract'
-import { onSessionpageBirthGroupJoin } from './sessionpage/sessionpage-birth-group-join'
+import '../src/session/shared/lib/ipc/sessionpage-identity-contract' // load order only: used by ./sessionpage/session-identity-events
+import './sessionpage/sessionpage-birth-group-join' // load order only: used by ./sessionpage/session-identity-events
+import { installSessionIdentityEvents } from './sessionpage/session-identity-events'
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import { createSessionpageIdentityHost } from './sessionpage/sessionpage-identity-host'
@@ -259,9 +244,8 @@ import {
   createLocalSessionDeliveryBridge,
   withSessionLiveInboxKick,
 } from './sessionpage/local-session-delivery'
-import { assertAgentModelSelectionOpen, listCustomModelEffortFacts, settleResidualPlatformModelAccess } from './model-access'
+import { listCustomModelEffortFacts, settleResidualPlatformModelAccess } from './model-access'
 import {
-  heldPlatformModelForSession,
   sweepStalePlatformSettingsFiles,
   configurePlatformRelayPersistence,
   configurePlatformCredentialRefusalSink,
@@ -359,7 +343,7 @@ import { createServerAuthProvider, type ServerAuthProvider } from './server/serv
 import { ensureUtf8Locale } from './server/server-locale'
 import { killAccountTmuxServer, SESSION_FILE } from './server/server-layout'
 import { EXIT_RESTART, EXIT_SIGNED_OUT, isSingleServerRun } from './server/server-exit'
-import { singleServerUpdater, serverUpdateRpcHandlers } from './server/server-updater'
+import { singleServerUpdater } from './server/server-updater'
 import { markStopped } from './server/server-keeper'
 import './server/ssh-install/ipc' // load order only: used by ./ssh-machines-host
 import './server/ssh-uninstall-ipc' // load order only: used by ./ssh-machines-host
@@ -409,15 +393,13 @@ import {
   resolveSessionBusPath,
 } from './linux-notification-service'
 import { HostLocaleStore, hostCopy, hostLocaleStore, installHostLocaleStore } from './host-locale-store'
-import {
-  OVERLAY_BADGE_SIZE,
-  buildOverlayBadgeBitmap,
-  formatBadgeCount,
-  paintBadgeOnBitmap,
-} from './tray-badge'
+import { createDesktopTrayHost } from './desktop-tray-host'
 import type { AppSettings } from '../src/session/shared/core/app-settings'
 import type { DevicePreferences } from '../shared/device-preferences'
 import { hostText } from '../shared/host-localization'
+import { registerDeviceFreeCreditsHost } from './device-free-credits-host'
+import { createCloudComputerClientHost } from './cloud-computer-client-host'
+import { createWechatHandoffHost } from './wechat/handoff-host'
 
 // ── Dual-instance support ────────────────────────────────────────────────────
 
@@ -429,6 +411,7 @@ import { getArgValue } from './process-args'
 import { appInstallFrom } from './device-action-results'
 import { ptySessionCallerContext, sessionpageSurfaceKey } from './sessionpage/session-surface'
 import { installDesktopFileHost } from './sessionpage/desktop-file-host'
+import { createPrimaryDeviceRpcHost } from './sessionpage/primary-device-rpc-host'
 import { registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
 import { configureAutoUpdater, createUpdateHost } from './update-host'
 import { installSshMachines } from './ssh-machines-host'
@@ -442,6 +425,8 @@ import { buildDeviceActionsRuntime } from './device-actions-runtime-host'
 import { getDesktopClosureHost, getDesktopClosureV2Host, runAccountClosureV2Recovery } from './account-closure-host'
 import { showAppNotification as showAppNotificationWith, type AppNotification, type ShowAppNotificationResult } from './app-notification-host'
 import { createReconcileSessionpagePlatformOnResume, createRunSessionpageReap, sessionpagePlatformHooksOptions, sessionpagePlatformRecoveryOptions } from './sessionpage-platform-recovery-host'
+import { createSessionAgentRosterHost } from './sessionpage/session-agent-roster-host'
+import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。
@@ -646,7 +631,12 @@ if (hasSingleInstanceLock) {
 }
 
 let mainWindow: BrowserWindow | null = null
-let tray: Tray | null = null
+const trayHost = createDesktopTrayHost({
+  mainWindow: () => mainWindow,
+  focusMainWindow,
+  setDockBadge: (count) => app.setBadgeCount(count),
+  setTaskbarBadge: (window, icon, label) => window.setOverlayIcon(icon, label),
+})
 let deviceRuntimeHost: DeviceRuntimeHost | null = null
 /** The connection runtime's start of hearing this account's connection changes; set once the session host booted. */
 let watchOwnerConnections: (() => void) | null = null
@@ -705,6 +695,8 @@ let pushedHumanAuth: PushedRuntimeAuth = undefined
 const rendererAccountKnown = Promise.withResolvers<void>()
 let humanAuthRevision = 0
 
+const cloudComputerClient = createCloudComputerClientHost(readAuth)
+const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, readAuth })
 bindElectronSupabaseAuth(async (forceRefresh) =>
   (await readAuth({ forceRefresh }))?.accessToken ?? null)
 const questionCardSync = startQuestionCardSync({
@@ -832,153 +824,23 @@ function createDeviceSessionpageBridge() {
   })
 }
 
-async function disposeSessionpageAgentFromRoster(agent: {
-  gugu_user_id: string | null
-  cache?: Record<string, unknown> | null
-}): Promise<void> {
-  if (!agent.gugu_user_id) return
-  const projectId = cacheString(agent.cache, PROJECT_CACHE_KEY)
-  const sessionId = cacheString(agent.cache, SESSION_CACHE_KEY)
-  if (!projectId || !sessionId) return
-  const emdash = loadEmdashBridge()
-  if (!emdash) return
-  await emdash.disposeSessionpageAgentSession({ projectId, sessionId })
-}
+const { revokeAgentCards, onLocalAgentRosterRemoved, retireSessionpageAgent, stopSessionpageAgent } = createSessionAgentRosterHost({
+  loadEmdashBridge,
+  mcpHosts: () => [primaryGuguMcpHost, integrationMcp.currentHost(), extensionGatewayHost],
+  assistantRetireLogger,
+})
 
-/**
- * 收回发给这个 agent 身份的每一张 gugu MCP 卡(三个 host)。身份没了,卡就跟着作废:不撤的话,这条会话下次以新身份
- * 要卡时,撞上 grant 里「同主人改 subject」的检查,点几次重试都一样。两处用它:#6938 云端已经没有这个 agent;
- * 第 19 条开户失败撤掉的身份,在那条会话下一次铸身份时(emdash-agent-provisioning)。
- */
-async function revokeAgentCards(agentUserId: string): Promise<void> {
-  await Promise.all([primaryGuguMcpHost, integrationMcp.currentHost(), extensionGatewayHost].map((host) => host?.revokeSubject(agentUserId)))
-}
-
-/**
- * 设备 runtime 删掉了名册上的一行(主账号与附加账号的宿主同用这一个)。
- * `owner-change`:换账号时归属未知的老行,连会话一起拆(原样)。
- * `cloud-gone`:不可写只撤投递和卡;`cloud-removed`:先用云收据归档同一任务,保留历史。
- */
-async function onLocalAgentRosterRemoved(
-  agent: { gugu_user_id: string | null; cache?: Record<string, unknown> | null },
-  reason: AgentRosterRemovalReason,
-  receipt?: RemovedSessionIdentity,
-): Promise<void> {
-  const agentUserId = agent.gugu_user_id
-  if (!agentUserId) return
-  if (reason === 'cloud-gone' || reason === 'cloud-removed') {
-    const sessionId = cacheString(agent.cache, SESSION_CACHE_KEY) || cacheString(agent.cache, PARKED_SESSION_CACHE_KEY)
-    if (reason === 'cloud-removed' && receipt?.userId !== agentUserId) throw new Error('Confirmed removal receipt does not match the Agent')
-    await unregisterSessionpageDeliveryOwners(agentUserId)
-    await revokeAgentCards(agentUserId)
-    if (reason === 'cloud-removed') {
-      if (sessionId) {
-        const emdash = loadEmdashBridge()
-        if (!emdash) throw new Error('Task runtime is unavailable for confirmed identity removal')
-        const task = (await emdash.emdashSessionpageSessionFacts()).find(row => row.sessionId === sessionId)
-        if (task) await emdash.archiveSession(task.projectId, sessionId, { removeSocialIdentity: true }, receipt)
-      }
-    }
-    return
-  }
-  unregisterSessionpageDeliveryOwners(agentUserId)
-  await disposeSessionpageAgentFromRoster(agent)
-}
+const applyAgentModelSelectionOnDevice = createAgentModelSelectionHost({
+  currentAuthProvider: () => authProvider,
+  getSessionpageLocalDelivery,
+  loadEmdashBridge,
+})
 
 function focusMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
   if (mainWindow.isMinimized()) mainWindow.restore()
   if (!mainWindow.isVisible()) mainWindow.show()
   mainWindow.focus()
-}
-
-function trayIconPath(): string {
-  const dir = join(app.getAppPath(), 'build-resources')
-  if (process.platform === 'darwin') return join(dir, 'tray-iconTemplate.png')
-  const tone = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
-  const ext = process.platform === 'win32' ? 'ico' : 'png'
-  return join(dir, `tray-icon-${tone}.${ext}`)
-}
-
-function loadTrayIcon(): ReturnType<typeof nativeImage.createFromPath> {
-  const iconPath = trayIconPath()
-  const icon = nativeImage.createFromPath(iconPath)
-  if (icon.isEmpty()) throw new Error(`TRAY_ICON_MISSING: ${iconPath}`)
-  return icon
-}
-
-function buildTrayMenu(): Menu {
-  const labels = hostCopy().tray
-  return Menu.buildFromTemplate([
-    {
-      label: labels.show,
-      click: () => focusMainWindow(),
-    },
-    { type: 'separator' },
-    {
-      label: labels.quit,
-      click: () => app.quit(),
-    },
-  ])
-}
-
-function refreshTrayChrome(): void {
-  if (!tray) return
-  tray.setToolTip(hostCopy().tray.tooltip)
-  // owner 2026-09-05 定调:托盘就是系统原生菜单「打开 / 退出」,左右键都弹它;❌ 自定义面板窗口(做过两版都被砍)。
-  tray.setContextMenu(buildTrayMenu())
-}
-
-/**
- * @@@5295 托盘数字角标（参考微信）。
- *
- * 角标数 = **未读聊天消息**,与会话列表上那些未读数(免打扰的除外)逐条对得上账。
- * ❌ 别再把会话页的「做完未读」加进来(#6433,owner 2026-09-24「我们只算消息聊天未读消息吧」):
- * agent 被聊天消息唤醒、回完话,同一件事在聊天侧已经算过一次;任务侧那个数在应用里又没有
- * 任何一处显示总数 ⇒ 角标就成了一个用户对不上账、只涨不落的数。
- */
-let unreadChatMessages = 0
-let trayBadgeEnabled = true
-
-function applyUnreadBadge(): void {
-  const total = trayBadgeEnabled ? unreadChatMessages : 0
-  const label = formatBadgeCount(total)
-
-  if (process.platform === 'darwin') {
-    // 菜单栏图标是 template 图(单色,系统按明暗自己反相),往里画红块会被压成黑方块 ⇒
-    // mac 用原生的 setTitle 在图标旁写文本。Dock 角标照旧走 app.setBadgeCount。
-    app.setBadgeCount(total)
-    tray?.setTitle(label)
-    return
-  }
-  tray?.setImage(badgedTrayIcon(total))
-  if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed()) {
-    // 任务栏 overlay:Windows 上用户多数时间看的是任务栏而不是托盘区。
-    // ⚠️ 喂进去的必须是**只有角标**的图 —— overlay 是叠在应用图标上的,喂托盘图进去
-    // 任务栏上就是两只鸟拼在一起(#5929,owner 实机照片 + win-dev 复现)。见 tray-badge.ts。
-    mainWindow.setOverlayIcon(label ? overlayBadgeIcon(label) : null, label || '')
-  }
-}
-
-/** 任务栏 overlay 图:透明底 + 红圆角标,❌ 不含咕咕鸟(它已经是任务栏按钮的底图了)。 */
-function overlayBadgeIcon(label: string): ReturnType<typeof nativeImage.createFromBitmap> {
-  const size = OVERLAY_BADGE_SIZE
-  return nativeImage.createFromBitmap(buildOverlayBadgeBitmap(label, size), {
-    width: size,
-    height: size,
-  })
-}
-
-/** 把角标画进托盘图标。0 时原样返回底图 —— 干净退回,❌ 不留一个画着 0 的圈。 */
-function badgedTrayIcon(count: number): ReturnType<typeof nativeImage.createFromPath> {
-  const base = loadTrayIcon()
-  const label = formatBadgeCount(count)
-  if (!label) return base
-  const { width, height } = base.getSize()
-  if (width === 0 || height === 0) return base
-  const bitmap = base.toBitmap()
-  paintBadgeOnBitmap(bitmap, width, height, label)
-  return nativeImage.createFromBitmap(bitmap, { width, height })
 }
 
 /**
@@ -1026,7 +888,7 @@ function refreshApplicationMenu(): void {
 /** Resolve the host's language again (its preference changed, or the system's languages may have); its surfaces follow a change. */
 function applyHostLocale(preference?: DevicePreferences['locale']): void {
   if (!hostLocaleStore().apply(preference)) return
-  refreshTrayChrome()
+  trayHost.refreshTrayChrome()
   refreshApplicationMenu()
   publishSessionHostLocale()
   publishWindowChromeLabels()
@@ -1040,10 +902,7 @@ function applyHostLocale(preference?: DevicePreferences['locale']): void {
 function applyDevicePreferences(preferences: DevicePreferences): void {
   applyNativeThemePreference(process.platform, nativeTheme, preferences.theme)
   applyHostLocale(preferences.locale)
-  if (trayBadgeEnabled !== preferences.trayBadge) {
-    trayBadgeEnabled = preferences.trayBadge
-    applyUnreadBadge()
-  }
+  trayHost.setTrayBadgeEnabled(preferences.trayBadge)
 }
 
 function currentHostLocale(): string {
@@ -1257,7 +1116,7 @@ function createWindow(loadContents = true): void {
     readWindowTone,
     IS_TEST_MODE,
     isQuitting: () => isQuitting,
-    tray: () => tray,
+    tray: trayHost.currentTray,
     updateQuit: () => updateQuit,
     updaterLogger: () => updaterLogger,
     maybeShowCloseToTrayHint,
@@ -1285,24 +1144,6 @@ function serverDeviceRemovedHandler(auth: ServerAuthProvider): (message: string)
         setTimeout(() => process.kill(process.pid, 'SIGTERM'), 500)
       })
   }
-}
-
-/**
- * 主账号这台机器的设备 RPC 处理表:咕咕云频道(createDesktopDeviceRpcSubscription)与 SSH 设备连接
- * (server/device-link-host.ts)共用这一份 —— 两条通道只差字节走哪。
- */
-function createPrimaryDeviceRpcHandlers(io?: { openTopicPublisher: OpenTopicPublisher }) {
-  // 桥拿不到 = 会话页后端没起来 ⇒ 响亮失败。❌ 别退回一个空 handler 集:
-  // 那会让手机端「正在读取会话…」永远转下去,而日志里一个字都没有。
-  const bridge = loadEmdashBridge()
-  if (!bridge) throw new Error('任务页桥未加载,设备 RPC 的会话处理器装不上')
-  // MessagePreview(#6357)只挂咕咕云频道:它往 realtime topic 推,SSH 设备连接没有这条路。
-  const base = projectionDeviceRuntime.track(bridge.createSessionpageSessionDeviceRpcHandlers(io
-    ? { preview: messagePreviewHostDeps(io), projection: projectionDeviceRuntime.options } : undefined))
-  // #7199 第二步:别的机器上的 agent 调这台电脑的单个动作(请执行 / 结果收到)。
-  // 「本机送」(#2481): the account's servers ask the desktop that keeps the vault. A server has no vault to answer from.
-  const passwords = process.env.GUGU_SERVER_MODE === '1' ? {} : bridge.passwordBetaRemoteHandlers()
-  return { ...base, handlers: { ...base.handlers, ...serverUpdateRpcHandlers(), ...deviceActionsRuntime().rpcHandlers(), ...tunnelRpcHandlers(), ...desktopFiles.handlers(io ? 'realtime' : 'ssh'), ...passwords } }
 }
 
 /**
@@ -1355,44 +1196,7 @@ function deviceActionsRuntime(): DeviceActionsRuntime {
   })
 }
 
-function messagePreviewHostDeps({ openTopicPublisher }: {
-  openTopicPublisher: OpenTopicPublisher
-}): MessagePreviewHostDeps {
-  const previewLog = createLogger('sessionpage/message-preview')
-  return {
-    // agent → 会话与「打开会话页」同一映射。
-    resolveSessionId: async (agentId) =>
-      (await readSessionpageOpenTarget(agentId))?.sessionId ??
-      emdashAgentRegistry.liveSessionIdByAgent(agentId),
-    openPublisher: (topic) => openTopicPublisher(topic, MESSAGE_PREVIEW_EVENT),
-    warn: (message, meta) => previewLog.warn(meta ?? {}, message),
-  }
-}
-
-// 免费额度跟设备走(官方会员口径):owner 确立时认领一次,结果记在本机;失败静默,下次启动再试。
-const deviceClaimStorePath = () => join(app.getPath('userData'), 'device-free-credits.json')
-async function claimFreeCreditsForOwner(provider: RuntimeAuthProvider, ownerUserId: string): Promise<void> {
-  if (!officialServicesEnabled()) return
-  const auth = await provider.getAuth().catch(() => null)
-  if (!auth || auth.userId !== ownerUserId) return
-  const log = createLogger('billing/device-claim')
-  const status = await claimDeviceFreeCredits({
-    machineId: resolveMachineHardwareId,
-    claim: async (accessToken, deviceHash) => {
-      const { data, error } = await makeIdentityClient(accessToken).schema('billing')
-        .rpc('claim_device_free_credits', { p_device_hash: deviceHash })
-      if (error) throw new Error(error.message)
-      return data
-    },
-    storePath: deviceClaimStorePath(),
-    warn: (message) => log.warn({ ownerUserId }, message),
-  }, auth)
-  if (status) log.info({ ownerUserId, status }, 'device free credits claim')
-}
-ipcMain.handle('device:free-credits-status', async () => {
-  const auth = await authProvider?.getAuth().catch(() => null)
-  return auth ? readDeviceClaimStatus(deviceClaimStorePath(), auth.userId) : null
-})
+const claimFreeCreditsForOwner = registerDeviceFreeCreditsHost(() => authProvider)
 
 function startDeviceRuntimeWhenRendererReady(): void {
   startDeviceRuntime({
@@ -1465,8 +1269,8 @@ const localDeviceId = announceLocalDeviceIdentity(resolveLocalDeviceId, (deviceI
 
 // The window chrome's IPC (badge, title bar, app focus and presence, tone, system languages, first frame): window-chrome-ipc.ts.
 const { appPresence } = registerWindowChromeIpcHandlers({
-  setUnreadChatMessages: (count) => { unreadChatMessages = count },
-  applyUnreadBadge,
+  setUnreadChatMessages: trayHost.setUnreadChatMessages,
+  applyUnreadBadge: trayHost.applyUnreadBadge,
   mainWindow: () => mainWindow,
   applyHostLocale,
   windowMenuLogger,
@@ -1516,6 +1320,10 @@ const {
   loadEmdashBridge,
   hasEmdashBridge: () => !!emdashBridge,
   extensionActionsFor,
+})
+
+const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
+  loadEmdashBridge, projectionDeviceRuntime, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles,
 })
 
 // @@@payment-window (#1907) - 支付在专用 BrowserWindow 原生 POST 落地,主窗不再被支付页顶掉。
@@ -1647,29 +1455,6 @@ function refreshPlatformCredentials(): void {
     platformCredentials.invalidate()
     return platformCredentials.refresh()
   })
-}
-// 「设置 → 聊天渠道 → 微信」的收发在云电脑管家上(#7199,桌面关了照样能聊);界面直接调管家。
-// 主进程只剩一件事:桌面第一版在本机连过的微信,登录后交给管家、交完删掉本机那份(owner 不用重扫)。
-let wechatHandOff: Promise<unknown> | null = null
-function handOffWechatIfAny(): void {
-  if (SERVER_MODE || wechatHandOff) return
-  wechatHandOff = (async () => {
-    const auth = await readAuth()
-    if (!auth?.accessToken || !auth.userId) return
-    const baseUrl = cloudComputerBaseUrl({ enabled: cloudComputerEnabled(), override: process.env.GUGU_CLOUD_COMPUTER_URL ?? null, supabaseUrl: getSupabaseUrl() })
-    await handOffLegacyWechat({
-      userId: auth.userId,
-      store: new LegacyWechatStore(join(app.getPath('userData'), 'wechat-channel'), { decrypt: (data) => safeStorage.decryptString(data) }),
-      client: baseUrl
-        ? createChatChannelsClient({ baseUrl, accessToken: async () => auth.accessToken, anonKey: getSupabaseAnonKey() })
-        : null,
-      log: createLogger('wechat-channel'),
-    })
-  })()
-    .catch((error: unknown) => createLogger('wechat-channel').warn({ error: error instanceof Error ? error.message : String(error) }, 'wechat hand-off crashed'))
-    .finally(() => {
-      wechatHandOff = null
-    })
 }
 // F33 渲染进程的协调器每接受一次会话(登录、每次续期)都写这份镜像,登出 / 会话永久丢失时清掉 ——
 // 这就是它把令牌推给主进程的那一条路,主进程记下来,平时的 getAuth 就不再问渲染进程。
@@ -2011,7 +1796,6 @@ const { GUGU_LINK_SCHEME, openedLinks, flushPendingGuguLinks } = installDeepLink
 // (B2, 10-17): a hand-written shape beside it drifted, and the compiler checks the real exports at every call.
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 // Shapes this file hands the bridge, read off the bridge's own parameters (same reason: no second copy to drift).
-type MessagePreviewHostDeps = NonNullable<NonNullable<Parameters<EmdashBridgeModule['createSessionpageSessionDeviceRpcHandlers']>[0]>['preview']>
 let sessionpageLocalSessionSource: HostLocalSessionSource | null = null
 
 async function localSessionPeers(
@@ -2116,24 +1900,6 @@ function crossMachine(): CrossMachineSessions {
   })
 }
 
-/** #7199 主进程到云电脑管家的那一条;拿不到地址 = null(这个功能不在)。 */
-async function cloudComputerClient() {
-  const baseUrl = cloudComputerBaseUrl({ enabled: cloudComputerEnabled(), override: process.env.GUGU_CLOUD_COMPUTER_URL ?? null, supabaseUrl: getSupabaseUrl() })
-  if (!baseUrl) return null
-  const account = await readAuth()
-  if (account && teamAccountTokenHint(account.accessToken) !== 'personal') return null
-  return createCloudComputerClient({
-    baseUrl,
-    accessToken: async () => {
-      const auth = await readAuth()
-      if (!auth?.accessToken) throw new Error('this machine is not signed in to 咕咕')
-      if (teamAccountTokenHint(auth.accessToken) !== 'personal') throw new Error('Cloud computer spending requires a separate personal account')
-      return auth.accessToken
-    },
-    anonKey: getSupabaseAnonKey(),
-  })
-}
-
 const inheritedOwnerTimeZone = ownerTimeZoneFromEnvironment()
 if (inheritedOwnerTimeZone) applyOwnerTimeZoneContext(inheritedOwnerTimeZone)
 
@@ -2225,76 +1991,6 @@ async function ensureSessionpageSessionReady(
     ?? { status: 'ready' }
 }
 
-/**
- * #5276 设备命令 `agent.set_model` 的宿主实现：校验（与目录、协议、引擎一致）→ 落本地 agent cache
- * （下次 spawn 用）→ 该 agent 此刻有活会话就当场应用（热切 / 重开续上）。三步顺序固定：校验不过
- * 什么都不写；活会话应用失败时本地默认已落下，如实回报 `next-session` 之外的失败原话 —— ❌ 不把
- * 「默认改了、活会话没换」报成成功。
- */
-async function applyAgentModelSelectionOnDevice(input: {
-  agentUserId: string
-  engineId: string | null
-  selection: AgentModelSelection
-}): Promise<{ applied: 'hot' | 'reload' | 'next-session'; warning?: string; nativeSession?: 'preserved' | 'replaced' | 'route-switched' }> {
-  const localAgent = await findLocalAgentByUserId(input.agentUserId, process.env)
-  if (!localAgent) throw new Error(hostCopy().hostErrors.agentNotOnDevice)
-  const engineId = catalogEngineIdForAgent(localAgent, engineIdForAgentType) ?? input.engineId
-  await assertAgentModelSelectionOpen({ authProvider, engineId, selection: input.selection })
-  await setLocalAgentModelSelection(input.agentUserId, input.selection, process.env)
-
-  let sessionId: string | null = null
-  try {
-    sessionId = getSessionpageLocalDelivery().sessionIdForAgent(input.agentUserId)
-  } catch (error) {
-    // 交接窗口里的结构歧义（两个认领者）：默认已落下，活会话这一步说不清该动哪条 —— 响亮报，❌ 不猜。
-    throw new Error(hostText(hostCopy().hostErrors.modelSessionUnknown, { detail: error instanceof Error ? error.message : String(error) }))
-  }
-  if (!sessionId) return { applied: 'next-session' }
-  const emdash = loadEmdashBridge()
-  if (!emdash) throw new Error(hostCopy().hostErrors.modelRuntimeUnavailable)
-  const outcome = await emdash.applyEmdashSessionModelSelection({
-    sessionId,
-    selection: input.selection,
-    runningOn: heldPlatformModelForSession(sessionId) ? 'platform' : 'own',
-  })
-  return outcome
-}
-
-/**
- * #7199 个人助理搬去了别的设备(agent.retire):这台归档它的任务和名册、停运行时、撤它排的已安排、
- * 作废发给它的卡。❌ 删文件(工作目录、记忆都留着:搬坏了还有退路)。幂等:这台上本来就没有它 = `found:false`。
- * 顺序:先撤已安排(会话还在,才查得到它们挂在哪条会话上),再归档名册与任务,保留绑定和历史以便恢复。
- */
-async function retireSessionpageAgent(agentUserId: string): Promise<{ found: boolean; schedulesRemoved: number }> {
-  const roster = await listAgents(process.env, { includeGuests: true })
-  const agent = roster.find((entry) => entry.gugu_user_id === agentUserId)
-  if (!agent) return { found: false, schedulesRemoved: 0 }
-  const emdash = loadEmdashBridge()
-  const sessionId = cacheString(agent.cache, SESSION_CACHE_KEY)
-  const schedulesRemoved = emdash && sessionId ? await emdash.removeSessionSchedules(sessionId) : 0
-  // 拆之前记一笔:花名册里它有没有会话 / 项目的记载,决定下面能不能真的拆掉会话与已安排(没有 = 只摘名册,会话与已安排留在原处)。
-  assistantRetireLogger.info(
-    { agentUserId, hasEmdash: !!emdash, sessionId: sessionId ?? null, projectId: cacheString(agent.cache, PROJECT_CACHE_KEY) ?? null, schedulesRemoved },
-    'agent.retire: tearing down the assistant on this machine'
-  )
-  // 等它写完(它是 async):不等的话下面拆会话时登记表里这个 agent 还在,投递可能又落到刚要停的会话上。
-  await unregisterSessionpageDeliveryOwners(agentUserId)
-  // 先归档名册(云端 presence 的周期写只遍历活动视图),再停任务:停会话时冒出来的状态变化不会再被写成云端的「离线」。
-  // 身份已经属于新家 —— 旧家 ❌ 报 offline、❌ 删云端身份(运行态按时间单调,后写的赢,旧家后写的 offline 会盖掉新家的 online)。
-  await releaseAgentLocalFootprint({ agentUserId, identityRemoved: false, env: process.env })
-  await disposeSessionpageAgentFromRoster(agent)
-  await revokeAgentCards(agentUserId)
-  return { found: true, schedulesRemoved }
-}
-
-async function stopSessionpageAgent(agentUserId: string): Promise<void> {
-  const target = await readSessionpageOpenTarget(agentUserId)
-  if (!target) throw new Error(`Agent ${agentUserId} has no session-page session mapping`)
-  const emdash = loadEmdashBridge()
-  if (!emdash) throw new Error('任务页运行时不可用')
-  await emdash.emdashStopSession(target)
-}
-
 registerSessionpageAgentIpcHandlers({
   loadEmdashBridge,
   ensureSessionpageSessionReady,
@@ -2308,69 +2004,14 @@ registerSessionpageAgentIpcHandlers({
 function sendUiEvent<T>(event: EventDefinition<T>, ...payload: T extends void ? [] : [T]): void {
   mainWindow?.webContents.send(event.name, ...payload)
 }
-// 身份是会话启动后**才**到位的(云端 provision + roster 落盘),任务一创建就已渲染 → 分享入口第一次查必然是 null,
-// 所以一落地就播一次(❌ 轮询)。播给本机窗口,也播给经设备连接看着这台机器的别的电脑(#6264:server 上只有后者)。
-// 载荷形状由事件定义钉住(会话页按 conversationId 认领),❌ 原样转主进程自己那份事件(那边叫 sessionId)。
-function sendSessionpageIdentityEvent<T extends object>(event: EventDefinition<T>, payload: T): void {
-  mainWindow?.webContents.send(event.name, payload)
-  emdashBridge?.broadcastDeviceSessionHostEvent(event.name, payload)
-}
 installSessionTitleNaming(desktopAuthProvider)
-
-onSessionpageAgentProvisioned((event) => {
-  sendSessionpageIdentityEvent(sessionpageAgentProvisionedEvent, {
-    conversationId: event.sessionId,
-    agentUserId: event.agentUserId,
-    displayName: event.displayName,
-  })
-  // #6396 会话起来时的名字在登记时已经用过 ⇒ 服务端登记成了下一个。侧栏靠上面那条事件换名;
-  // 对话里那一行告知在这里画。agent 不另行告知:名字不在它的上下文里,要知道就调 profile_whoami(#6490)。
-  if (event.renamedFrom) announceSessionpageAgentRename({ ...event, previousName: event.renamedFrom })
-  // S2b 读者触发③(身份就绪):可投递 = 身份就绪 + 各腿登记好,两个边界各踢一次,后到的那一次投得出去。
-  // 各腿的登记点另踢(ACP:运行时启动成功;PTY:registerLive;codex:threadId;claude:tools/list)。
-  onSessionpageSessionLive(event.agentUserId, event.sessionId)
+const { tellRenamedAgentsSession } = installSessionIdentityEvents({
+  sendToWindow: (channel, payload) => mainWindow?.webContents.send(channel, payload),
+  emdashBridge: () => emdashBridge,
+  loadEmdashBridge,
+  getSessionpageLocalDelivery,
+  onSessionpageSessionLive,
 })
-
-// A born-in-chat join that failed (or a retry that settled it): the session page shows it as a condition with a retry.
-onSessionpageBirthGroupJoin(({ sessionId, join }) => {
-  sendSessionpageIdentityEvent(sessionpageBirthGroupJoinEvent, { conversationId: sessionId, join })
-})
-
-/** #6396 在这条会话的对话里画「名字已被占用」那一行(见 sessionpage-rename-announcement.ts)。递不到只记一笔:名字本身已经换好了。 */
-function announceSessionpageAgentRename(rename: SessionpageAgentNameTaken): void {
-  const emdash = loadEmdashBridge()
-  if (!emdash) return
-  void emdash.announceEmdashSession(sessionpageRenameAnnouncement(rename))
-    .then(({ delivered }) => {
-      createLogger('sessionpage/provision').info(
-        { sessionId: rename.sessionId, from: rename.previousName, to: rename.displayName, delivered },
-        '#6396 agent rename announced to its session',
-      )
-    })
-    .catch((error: unknown) => {
-      createLogger('sessionpage/provision').warn(
-        { sessionId: rename.sessionId, error: error instanceof Error ? error.message : String(error) },
-        '#6396 agent rename could not be announced to its session',
-      )
-    })
-}
-
-/** #6593 主人改了 agent 的名字 ⇒ 告诉它自己的会话(见 agent-rename-notice.ts)。递不到只记一笔:名字本身已经改好了。 */
-function tellRenamedAgentsSession(rename: AgentRenamed): void {
-  void tellAgentItWasRenamed(getSessionpageLocalDelivery(), rename)
-    .then((verdict) => {
-      createLogger('sessionpage/provision').info(
-        { agentUserId: rename.agentUserId, to: rename.displayName, verdict },
-        '#6593 agent rename told to its session',
-      )
-    })
-    .catch((error: unknown) => {
-      createLogger('sessionpage/provision').warn(
-        { agentUserId: rename.agentUserId, error: error instanceof Error ? error.message : String(error) },
-        '#6593 agent rename could not be told to its session',
-      )
-    })
-}
 
 function loadEmdashBridge(): EmdashBridgeModule | null {
   if (emdashBridge) return emdashBridge
@@ -3161,12 +2802,6 @@ app.whenReady().then(async () => {
   void sweepStalePlatformSettingsFiles()
     .catch((err) => { console.error('[sessionpage] stale settings sweep failed:', err) })
 
-  // Tray
-  // @@@tray-icon-blank — 图标按 app 根解析(`app.getAppPath()`:开发态=仓库根,打包=Resources/app),
-  // ❌ 别再按 `__dirname/../build-resources` 拼:main.js 在 apps/desktop/dist-electron/ 下,那条路指向不存在的
-  // apps/desktop/build-resources/,于是 nativeImage 静默给空图 → 所有 mac 用户的菜单栏挂着一个透明空槽(owner 实机圈出)。
-  // 空图直接抛,别再静默。资源规格见 scripts/build/gen-tray-icons.py:mac 模板图 16 + @2x 32(文件名以 Template
-  // 结尾,系统按亮/暗/毛玻璃自己着色);Windows ICO / Linux PNG 各出黑白两套,按系统深浅色换。
   if (SERVER_MODE) {
     // 心跳 = 这个账号进程真的起来了(守护进程据此判新版本站稳):后端没起完、或起不来,❌ 先报心跳。
     if (!sessionHostBoot) throw new Error('Session backend boot was not started')
@@ -3207,17 +2842,7 @@ app.whenReady().then(async () => {
     startServerActivity()
     return
   }
-  tray = new Tray(loadTrayIcon())
-  refreshTrayChrome()
-  applyUnreadBadge()
-  // mac 上装了 contextMenu 之后左键就是弹菜单,这个 click 只对 Windows / Linux 生效(左键直接把窗口拉起来)。
-  tray.on('click', () => {
-    focusMainWindow()
-  })
-  nativeTheme.on('updated', () => {
-    // @@@5295 换深浅色要重画的是**带角标的**那张图,直接 loadTrayIcon() 会把角标抹掉。
-    if (tray && process.platform !== 'darwin') applyUnreadBadge()
-  })
+  trayHost.startTray()
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
