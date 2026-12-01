@@ -32,8 +32,6 @@ import { latestViewerInput, resetActivityOnInput } from './state/activity-bounda
  */
 
 import {
-  For,
-  Show,
   createEffect,
   createComputed,
   createMemo,
@@ -46,28 +44,18 @@ import {
 } from 'solid-js';
 import { useViewShown } from './view-visibility';
 import type { ChatContext } from './chat-context';
-import { ChatTranslationProvider } from './localization';
-import { SelfIdentityProvider } from './lib/self-identity';
-import { SenderAvatarProvider } from './lib/sender-avatar';
-import { AppNameProvider } from './lib/app-name';
-import { ChatNameProvider } from './lib/chat-name';
 import { buildActiveLayout } from './chat-root/active-tier';
 import { buildCommittedTier, type CommittedBuild } from './chat-root/committed-tier';
 import { createComposerLayout } from './chat-root/composer-layout';
 import { itemScrollTarget } from './core/scroll-to-item';
 import { collectSubagentRoster } from './lib/subagent-roster';
 import type { ChatCommands, ScrollToItemOptions } from './commands';
-import { CachesContext } from './components/contexts/CachesContext';
-import { CommandsContext } from './components/contexts/CommandsContext';
 import { DebugContext } from './components/contexts/debug-context';
-import { ThemeContext } from './components/contexts/ThemeContext';
-import { TurnStateContext } from './components/contexts/TurnStateContext';
 import { createFrameScheduler } from './components/engine/frame-scheduler';
 import { createTweenRegistry } from './components/engine/tween-registry';
 import { createActivityGeometry } from './components/engine/activity-geometry';
 import { UNIT_REGISTRY } from './components/engine/unit-registry';
 import { CONVERSATION_PREVIEW_MAX_H } from './components/engine/row-metrics';
-import { UnitRow } from './components/engine/UnitRow';
 import { conversationBubbleKey, latestConversationBubbleId } from './components/rows/message/conversation-body';
 import type { ChatCaches } from './core/caches';
 import type { ThemeVarKey } from './core/config';
@@ -78,6 +66,7 @@ import { createHeightCoalescer } from './chat-root/height-coalesce';
 import { handleViewportClick } from './chat-root/viewport-click';
 import { readViewportFrame, writeViewportFrame } from './chat-root/viewport-frame';
 import { mountViewport } from './chat-root/viewport-mount';
+import { renderViewport } from './chat-root/viewport-render';
 import { genericEstimate } from './core/layout/generic-estimate';
 import { SCROLL_END_EPSILON_PX } from './core/stick-to-bottom';
 import { keepUnchangedUnits, unitContainsItem, unitReservedHeight } from './core/units';
@@ -97,25 +86,7 @@ import {
 import type { UnitsView } from './state/flatten';
 import { segmentCtxFor } from './state/segment-ctx';
 import { sameRange } from './state/geometry';
-import {
-  canvas,
-  composerSlotAnimatingClass,
-  composerSlotCenteredClass,
-  composerSlotClass,
-  composerSlotInnerCenteredClass,
-  composerSlotInnerClass,
-  contentOverlaySlotClass,
-  defaultContentClass,
-  heroSlotClass,
-  heroSlotHiddenClass,
-  heroSlotVisibleClass,
-  outerClip,
-  scrollContainer,
-  scrollContainerEmbedded,
-  unitRowWrapper,
-  widthProbeClass,
-  olderPageLoading, olderPageLoadingDot,
-} from './chat-root.css';
+import { defaultContentClass } from './chat-root.css';
 import './chat-fonts.css';
 import { vars } from './styles/theme.css';
 
@@ -1406,165 +1377,21 @@ export function ChatRoot(props: ChatRootProps) {
 
   const turnStatus = () => state().transcript.state.turnStatus;
 
-  // ── Render ────────────────────────────────────────────────────────────────
-  return (
-    <ChatTranslationProvider value={props.context}>
-      <SelfIdentityProvider value={props.context.selfIdentity}>
-      <SenderAvatarProvider value={props.context.senderAvatar}>
-      <AppNameProvider value={props.context.appName}>
-      <ChatNameProvider value={props.context.chatName}>
-      <DebugContext.Provider value={debugValue}>
-        <ThemeContext.Provider value={theme}>
-        <CachesContext.Provider value={caches()}>
-          <CommandsContext.Provider value={commands}>
-            <TurnStateContext.Provider value={{ currentMessageId, turnStatus }}>
-              <div
-                ref={(el) => {
-                  outerEl = el;
-                }}
-                data-chat-root
-                data-chat-layout={theme().layout.preset}
-                data-agent-conversation={theme().layout.agentConversation ? 'true' : undefined}
-                onMouseOver={event => setHoveredUtterance(utteranceAt(event.target))}
-                onMouseOut={event => setHoveredUtterance(utteranceAt(event.relatedTarget))}
-                class={outerClip}
-                style={scrollElStyle}
-              >
-                <div
-                  ref={(el) => {
-                    scrollEl = el;
-                  }}
-                  data-chat-scroll
-                  class={`${scrollContainer}${props.embedded ? ` ${scrollContainerEmbedded}` : ''}${props.class ? ` ${props.class}` : ''}`}
-                >
-                  {/* Zero-height probe: same max-width cap as rows; the width
-                      ResizeObserver targets this to isolate layout-width changes
-                      from canvas height mutations (streaming / tween updates). */}
-                  <div
-                    ref={(el) => {
-                      widthProbeEl = el;
-                    }}
-                    data-chat-width-probe
-                    aria-hidden="true"
-                    class={`${widthProbeClass} ${contentClass()}`}
-                  />
-                  <div
-                    ref={(el) => {
-                      canvasEl = el;
-                      el.style.height = `${contentH()}px`;
-                    }}
-                    data-chat-canvas
-                    class={`${canvas} ${contentClass()}`}
-                  >
-                    <Show when={olderPageLoadingFor() === state()}>
-                      <div
-                        data-older-page-loading
-                        role="status"
-                        aria-label={props.context.translate('transcript.loadingOlder')}
-                        class={olderPageLoading}
-                        style={{ top: `${Math.max(0, padTop() - 18)}px` }}
-                      >
-                        <span class={olderPageLoadingDot} /><span class={olderPageLoadingDot} /><span class={olderPageLoadingDot} />
-                      </div>
-                    </Show>
-                    <For each={visible()}>
-                      {(unitIndex) => {
-                        const u = createMemo(() => units().at(unitIndex));
-                        const isActiveTurn = () => {
-                          const unit = u();
-                          return unit ? activeTurnItemIds().has(unit.itemId) : false;
-                        };
-
-                        return (
-                          <Show when={u()}>
-                            <div
-                              class={unitRowWrapper}
-                              ref={(el) => {
-                                rowEls.set(unitIndex, el);
-                                // Seed the placement; commit() reconciles on each frame.
-                                placeRow(el, unitIndex, virt.top(unitIndex) + padTop());
-                                onCleanup(() => {
-                                  rowEls.delete(unitIndex);
-                                  appliedTop.delete(unitIndex);
-                                });
-                              }}
-                              data-index={String(unitIndex)}
-                            >
-                              <UnitRow
-                                unit={u()!}
-                                index={unitIndex}
-                                rowWidth={containerWidth()}
-                                theme={theme()}
-                                viewState={viewState()}
-                                virt={virt}
-                                onHeightChanged={onHeightChanged}
-                                tweenRegistry={tweenRegistry}
-                                onActivityTweenReleased={activityGeometry.release}
-                                isActiveTurn={isActiveTurn()}
-                                caches={caches()}
-                                measureEpoch={measureEpoch()}
-                                expandedId={expandedUserId()}
-                                editingMessage={editingMessage()}
-                                bodySize={bodySizeOf}
-                                finalReplyId={finalReplyId()}
-                                latestConversationMessageId={latestConversationMessageId()}
-                                utteranceHovered={u()?.kind === 'turn-completion' && !!u()?.conversationUtterance
-                                  && hoveredUtterance() === u()?.conversationUtterance}
-                                background={backgroundAttachment()}
-                              />
-                            </div>
-                          </Show>
-                        );
-                      }}
-                    </For>
-                  </div>
-                </div>
-                {/* Content overlay slot: absolute cover above transcript/scroll,
-                    below the composer (z-index 15). Hosts portal loading/empty/
-                    disabled states into this element. */}
-                <Show when={props.contentOverlay}>
-                  <div
-                    ref={(el) => {
-                      contentOverlaySlotEl = el;
-                    }}
-                    class={contentOverlaySlotClass}
-                  />
-                </Show>
-                {/* Composer slot: full-width positioning layer; the inner
-                    centered div is what the host portals its React composer
-                    into, and what the ResizeObserver measures for padBottom. */}
-                <Show when={props.composer === 'slot'}>
-                  <div
-                    ref={(el) => {
-                      composerSlotLayerEl = el;
-                    }}
-                    data-chat-composer-placement={effectiveComposerPlacement()}
-                    class={`${effectiveComposerPlacement() === 'center' ? composerSlotCenteredClass : composerSlotClass}${composerAnimating() ? ` ${composerSlotAnimatingClass}` : ''}`}
-                  >
-                    <div
-                      ref={(el) => {
-                        heroSlotEl = el;
-                      }}
-                      class={`${heroSlotClass} ${effectiveComposerPlacement() === 'center' ? heroSlotVisibleClass : heroSlotHiddenClass}`}
-                    />
-                    <div
-                      ref={(el) => {
-                        composerSlotEl = el;
-                      }}
-                      class={`${composerSlotInnerClass}${effectiveComposerPlacement() === 'center' ? ` ${composerSlotInnerCenteredClass}` : ''}`}
-                    />
-                  </div>
-                </Show>
-              </div>
-            </TurnStateContext.Provider>
-          </CommandsContext.Provider>
-        </CachesContext.Provider>
-        </ThemeContext.Provider>
-      </DebugContext.Provider>
-      </ChatNameProvider>
-      </AppNameProvider>
-      </SenderAvatarProvider>
-      </SelfIdentityProvider>
-    </ChatTranslationProvider>
-  );
+  return renderViewport({
+    props, state, debugValue, theme, caches, commands, currentMessageId, turnStatus,
+    setHoveredUtterance, utteranceAt, scrollElStyle, contentClass, contentH, olderPageLoadingFor, padTop, visible,
+    effectiveComposerPlacement, composerAnimating, units, activeTurnItemIds, rowEls, placeRow, virt, appliedTop,
+    containerWidth, viewState, onHeightChanged, tweenRegistry, releaseActivityTween: activityGeometry.release, measureEpoch,
+    expandedUserId, editingMessage, bodySizeOf, finalReplyId, latestConversationMessageId, hoveredUtterance, backgroundAttachment,
+    refs: {
+      outerEl: (el) => { outerEl = el; },
+      scrollEl: (el) => { scrollEl = el; },
+      widthProbeEl: (el) => { widthProbeEl = el; },
+      canvasEl: (el) => { canvasEl = el; },
+      contentOverlaySlotEl: (el) => { contentOverlaySlotEl = el; },
+      composerSlotLayerEl: (el) => { composerSlotLayerEl = el; },
+      heroSlotEl: (el) => { heroSlotEl = el; },
+      composerSlotEl: (el) => { composerSlotEl = el; },
+    },
+  });
 }
