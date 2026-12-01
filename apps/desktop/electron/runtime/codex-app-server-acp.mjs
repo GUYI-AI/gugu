@@ -258,7 +258,7 @@ function rejectAppPending(error) {
 /** Allows a human to complete an MCP approval without the transport timing out first. */
 const GUGU_MCP_TOOL_TIMEOUT_SEC = 900
 
-function mcpConfig(servers) {
+function mcpServerOptions(servers) {
   const config = {}
   const env = {}
   const keys = new Set()
@@ -287,6 +287,10 @@ function mcpConfig(servers) {
       config[`mcp_servers.${key}.bearer_token_env_var`] = envName
     }
   }
+  return { config, env }
+}
+
+function applyMcpConfigFragment(config) {
   // The materializer supplies disabled servers and the session-owned bearer env
   // names through this private child env. Flatten it into the same dotted map so
   // the app-server sees one native override layer and no MCP argv assignments.
@@ -310,6 +314,9 @@ function mcpConfig(servers) {
       }
     }
   }
+}
+
+function applyNotifyConfig(config) {
   // @@@5380 agent 事件 hook 的 `notify` 回调走**同一张 map**。
   //
   // 它原本(#5301)是拼在 argv 上的 `-c notify=…`,靠桥把 argv 原样转发给 `codex app-server`;
@@ -329,7 +336,13 @@ function mcpConfig(servers) {
     }
     config.notify = notify
   }
-  return { config, env }
+}
+
+function mcpConfig(servers) {
+  const options = mcpServerOptions(servers)
+  applyMcpConfigFragment(options.config)
+  applyNotifyConfig(options.config)
+  return options
 }
 
 function hasGuguServer(servers) {
@@ -1109,6 +1122,10 @@ async function publishAvailableCommandsInner(cwd, extraRoots) {
     }
     return
   }
+  sessionUpdate({ sessionUpdate: 'available_commands_update', availableCommands: commandsFromSkills(response) })
+}
+
+function commandsFromSkills(response) {
   const seen = new Set()
   const availableCommands = [...CODEX_OWN_COMMANDS]
   for (const entry of Array.isArray(response?.data) ? response.data : []) {
@@ -1124,7 +1141,7 @@ async function publishAvailableCommandsInner(cwd, extraRoots) {
       })
     }
   }
-  sessionUpdate({ sessionUpdate: 'available_commands_update', availableCommands })
+  return availableCommands
 }
 
 /**
