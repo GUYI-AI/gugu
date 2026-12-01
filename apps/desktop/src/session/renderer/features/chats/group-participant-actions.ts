@@ -9,7 +9,7 @@ import { showChatOnly } from './chat-tabs/chat-layouts';
 import { groupParticipantPanes } from './group-participant-panes';
 
 /** The block a chat is on this screen as: its own, or the project whose group it is. Not on screen = undefined. */
-export function chatBlockOnScreen(chatId: string): ScreenBlockContent | undefined {
+function chatBlockOnScreen(chatId: string): ScreenBlockContent | undefined {
   for (const id of screenLayout.order) {
     const content = screenLayout.blocks.get(id);
     if (content?.kind === 'project' && accountProjectsStore.projectOfLocal(content.projectId)?.chatId === chatId) return content;

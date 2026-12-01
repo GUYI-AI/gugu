@@ -25,7 +25,7 @@ import { computeMergeUiState } from './merge-ui-state';
 import { commitRangeForPullRequest } from './use-commits';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
-export type MergeMode = 'merge' | 'squash' | 'rebase';
+type MergeMode = 'merge' | 'squash' | 'rebase';
 
 export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr: PullRequest }) {
   const { translate } = useSessionMessages();

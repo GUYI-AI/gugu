@@ -3,7 +3,7 @@ import type { Translate } from '@renderer/features/remote-hosts/connection-statu
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 
 /** 码 → 词条。新增码时 `satisfies` 逼着这里补一条，词条两种语言都要有（词条表类型把关）。每条都是整句（不拼接）。 */
-export const IMPORT_ERROR_COPY = {
+const IMPORT_ERROR_COPY = {
   'transcript-unreadable': 'sessionImport.error.transcriptUnreadable',
   'transcript-outside-roots': 'sessionImport.error.transcriptOutsideRoots',
   'transcript-empty': 'sessionImport.error.transcriptEmpty',

@@ -7,7 +7,7 @@ import type { TaskPageScreenTarget, TaskPageScreenFrame } from '../../../../serv
 import { acquireBrowserPage, type BrowserPageLease } from './browser-page-runtime';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
 import { browserPageFeedback, browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
-import { extensionPresentation } from '../extensions/extension-bridge';
+import { extensionPresentation } from '../extensions/extension-bridge-host';
 
 /** A person's existing desktop tab watched from their phone; its native layout and owner stay in place. */
 class NativeTaskPageScreen extends EventEmitter implements TaskPageScreenTarget {

@@ -283,8 +283,7 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
     // Older hosts understand default/spawner and root through nest. The new parent field stays authoritative.
     const wire = sessionCaller && action.action === 'spawn' ? { ...action, nest: action.parent_session_id !== null } : action
     // A separate method makes old hosts reject thinking before they can silently discard it.
-    const channel = action.action === 'spawn' && action.thinking !== undefined ? 'agentSession.spawnWithThinking'
-      : action.action === 'spawn' && action.assistant_work ? 'assistantWork.prepare' : `agentSession.${action.action}`
+    const channel = action.action === 'spawn' && action.thinking !== undefined ? 'agentSession.spawnWithThinking' : `agentSession.${action.action}`
     const appFacts = action.action === 'app_call' ? factsForAppCall() : null
     // A page's call that only reads goes out beside the cloud computer's state; one that changes something waits for it
     // (refused after, it may have been done already).

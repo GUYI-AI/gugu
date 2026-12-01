@@ -57,9 +57,9 @@ export function launchedByAssistant(
 }
 
 /** 任务列表的分组:今天 / 昨天 / 近 7 天 / 更早(按本地日历日)。 */
-export type DayBucket = 'today' | 'yesterday' | 'week' | 'earlier';
+type DayBucket = 'today' | 'yesterday' | 'week' | 'earlier';
 
-export function dayBucket(iso: string | null, now: Date): DayBucket {
+function dayBucket(iso: string | null, now: Date): DayBucket {
   if (!iso) return 'earlier';
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return 'earlier';

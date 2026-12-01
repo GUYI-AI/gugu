@@ -46,6 +46,12 @@ let root: Root, host: HTMLDivElement;
 beforeEach(() => { queryClient.clear(); catalog.results.clear(); setLocalePreference('en-US'); state.rows = []; state.saved = null; state.reads = []; state.probe = null; state.probes = []; state.testResult = null; state.agents = []; state.saveError = null; state.toasts = []; host = document.createElement('div'); host.className = 'gugu-skin emlight'; document.body.append(host); root = createRoot(host); });
 afterEach(() => { root.unmount(); host.remove(); });
 const record = (): CustomModelConnection => ({ id: '481825a8-60b9-4c83-8d1b-f104e3db0269', name: 'Existing provider', credentialRef: 'ref', keySaved: false, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://provider.test/v1' }], models: [] });
+// One model's form, for the tests of its fields: a saved connection with no model yet opens it, as a new connection did before
+// gugu-dev#1969 (a new one now offers the models its address lists to check).
+const unnamed = (group: 'custom' | 'api' = 'custom'): CustomModelConnection => {
+  const preset = group === 'api' ? providerPresets.find(item => item.group === 'api') : undefined;
+  return { ...record(), name: '', preset: preset?.id ?? null, ...(preset ? { endpoints: preset.endpoints } : {}) };
+};
 const toastSink = { toast: (...args: unknown[]) => { state.toasts.push(args); } };
 const render = (content: React.ReactNode) => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider><ToastContext.Provider value={toastSink}>{content}</ToastContext.Provider></SessionLocalizationProvider></QueryClientProvider>);
 const isChecked = (testId: string) => document.querySelector(`[data-testid="${testId}"] [data-slot=checkbox]`)?.hasAttribute('data-checked') ?? false;
@@ -61,7 +67,7 @@ async function shot(name: string) {
 }
 it('starts with thinking on and nothing checked; thinking off hides its settings and turning it on starts over', async () => {
   setLocalePreference('zh-CN');
-  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
   await expect.element(page.getByTestId('custom-model-effort-hint')).toHaveTextContent('当前仅展示思考开关，不展示强度选择；如需调节强度，请在下方选择可用档位。');
   expect(['tool-call', 'image', 'thinking', 'thinking-only', 'thinking-optional', 'fast', 'custom-protocol'].map(id => isChecked(`custom-model-${id}`)))
     .toEqual([true, false, true, false, true, false, false]);
@@ -78,7 +84,7 @@ it('starts with thinking on and nothing checked; thinking off hides its settings
 });
 it('proposes the default from the checked levels and lists only Automatic and those levels', async () => {
   setLocalePreference('zh-CN');
-  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
   const level = (id: string) => userEvent.click(page.getByTestId(`custom-model-effort-${id}`));
   const defaultIs = (text: string) => expect.element(page.getByTestId('custom-model-default-effort')).toHaveTextContent(text);
   await level('low'); await defaultIs('低');
@@ -107,7 +113,7 @@ it('proposes the default from the checked levels and lists only Automatic and th
 });
 it('checks the levels models.dev knows for the named model until the person checks their own', async () => {
   catalog.results.set('relay/model', { kind: 'found', catalogId: 'relay/model', name: 'Relay', efforts: ['low', 'high', 'max'] });
-  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
   await userEvent.fill(page.getByTestId('custom-model-name'), 'relay/model');
   await until('the catalog levels are checked', () => isChecked('custom-model-effort-high'));
   expect(['low', 'medium', 'high', 'xhigh', 'max'].map(id => isChecked(`custom-model-effort-${id}`))).toEqual([true, false, true, false, true]);
@@ -123,7 +129,7 @@ it('opened with the pointer, its first focus draws no ring; the keyboard brings 
   expect(document.activeElement?.hasAttribute('data-pointer-focus')).toBe(false);
 });
 it('draws an unchecked box with a control edge darker than the shared hairline', async () => {
-  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
   const box = await vi.waitFor(() => {
     const element = document.querySelector<HTMLElement>('[data-testid="custom-model-image"] [data-slot=checkbox]');
     if (!element) throw new Error('The image input box is not drawn yet');
@@ -200,7 +206,7 @@ it('saves every declared field, keeps the other models, and reads them back', as
 });
 it('offers Fast only for an address that answers OpenAI Chat or Responses', async () => {
   state.probe = { endpoints: [{ protocol: 'anthropic-messages', baseUrl: 'https://relay.test' }], models: [], failures: [] };
-  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
   await expect.element(page.getByTestId('custom-model-fast')).toBeVisible();
   expect(page.getByTestId('custom-model-fast').element().hasAttribute('data-disabled')).toBe(false);
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test');
@@ -209,7 +215,7 @@ it('offers Fast only for an address that answers OpenAI Chat or Responses', asyn
   expect(isChecked('custom-model-fast')).toBe(false);
 });
 it('choosing another provider puts the advanced configuration back', async () => {
-  render(<CustomModelDialog machine={null} group="api" onClose={() => {}} />);
+  render(<CustomModelDialog machine={null} connection={unnamed('api')} onClose={() => {}} />);
   await userEvent.click(page.getByTestId('custom-model-image'));
   await userEvent.click(page.getByTestId('custom-model-tool-call'));
   await userEvent.click(page.getByTestId('custom-model-provider'));
@@ -227,7 +233,7 @@ for (const theme of ['light', 'dark'] as const) {
       state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://api.example.com/v1' }], models: [], failures: [] };
       // Opened the way a person opens it: with the pointer, so its first focus carries no keyboard ring.
       document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-      render(<UiPortalContainerProvider value={host}><CustomModelDialog machine={null} group="custom" onClose={() => {}} /></UiPortalContainerProvider>);
+      render(<UiPortalContainerProvider value={host}><CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} /></UiPortalContainerProvider>);
       await shot(`${theme}-1-start`);
       dialogBody().scrollTop = dialogBody().scrollHeight;
       await userEvent.click(page.getByTestId('custom-model-thinking'));
@@ -427,7 +433,7 @@ it('a custom address shows no protocol and saves the addresses it recognized for
     endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }, { protocol: 'openai-responses', baseUrl: 'https://relay.test' }],
     models: ['model-a', 'model-b'], failures: [{ step: 'anthropic-messages', reason: 'refused' }],
   };
-  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
   await userEvent.fill(page.getByTestId('custom-model-name'), 'model-b');
@@ -443,7 +449,7 @@ it('says in one line which protocols a custom address takes, Responses first, an
     endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }, { protocol: 'openai-responses', baseUrl: 'https://relay.test/v1' }],
     models: ['m'], failures: [],
   };
-  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
   await expect.element(page.getByTestId('custom-model-recognized')).toHaveTextContent('Recognized: takes OpenAI Responses, OpenAI Chat');
@@ -543,7 +549,7 @@ it('a connection on another device shows only the end of its key, with no eye', 
 it('a connection failure that first occurs during the save-time named-model probe does not stop the save; it is kept as the reason', async () => {
   state.probe = { endpoints: [], models: [], failures: [{ step: 'models', reason: 'no-list' }] };
   const closed = vi.fn();
-  render(<CustomModelDialog machine={null} group="custom" onClose={closed} />);
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={closed} />);
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
   await userEvent.fill(page.getByTestId('custom-model-name'), 'my-model');
@@ -556,7 +562,7 @@ it('a connection failure that first occurs during the save-time named-model prob
 });
 it('an address the background check could not resolve is said before saving, and saved unverified with the same reason', async () => {
   state.probe = { endpoints: [], models: [], failures: [{ step: 'models', reason: 'dns' }] };
-  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
   await userEvent.fill(page.getByTestId('custom-model-name'), 'my-model');
@@ -640,7 +646,9 @@ const refusedProbe = (refused?: CustomModelProtocolProbe['refused']): CustomMode
 async function fillRefused() {
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-refused');
-  await userEvent.fill(page.getByTestId('custom-model-name'), 'relay/model');
+  // The refused key leaves the list unread, so a new connection takes the model name typed by hand (gugu-dev#1969).
+  await userEvent.fill(page.getByRole('textbox', { name: translateSessionMessage('customModels.modelName'), exact: true }), 'relay/model');
+  await userEvent.click(page.getByRole('button', { name: translateSessionMessage('customModels.add'), exact: true }));
 }
 it('a refused key does not stop the save: it keeps the key, saves the path that answered 401 and marks it unverified', async () => {
   setLocalePreference('zh-CN');
@@ -786,7 +794,7 @@ it('owner 11-27: a relay that does not offer the model is saved at the path that
   const unserved = { protocol: 'openai-chat-completions' as const, baseUrl: 'https://relay.test/v1' };
   state.probe = { endpoints: [], models: ['gemini-2.5-flash', 'gemini-4-neon'], unserved: [unserved], failures: [{ step: 'openai-chat-completions', reason: 'model-not-found' }] };
   const closed = vi.fn();
-  render(<CustomModelDialog machine={null} group="custom" onClose={closed} />);
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={closed} />);
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
   await userEvent.fill(page.getByTestId('custom-model-name'), 'gemini-4-neon');
@@ -805,7 +813,7 @@ it('owner 11-27: an unverified connection is listed like any other, with no mark
 });
 it('Test connection says a relay does not offer the named model instead of that it connected', async () => {
   state.probe = { endpoints: [], models: ['other', 'm'], unserved: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], failures: [{ step: 'openai-chat-completions', reason: 'model-not-found' }] };
-  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
   await userEvent.fill(page.getByTestId('custom-model-name'), 'm');
@@ -818,7 +826,7 @@ it('a save the settings process refuses is said beside Save, translated, with th
   setLocalePreference('zh-CN');
   state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], models: ['m'], failures: [] };
   state.saveError = 'Add a new connection to change this API address. Existing sessions still use this address.';
-  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-other');
   await userEvent.fill(page.getByTestId('custom-model-name'), 'm');
@@ -848,39 +856,48 @@ it('the edit page says what the saved connection takes while the address is chec
 
 it('checks the address with the model the person named', async () => {
   state.probe = { endpoints: [], models: ['a-first', 'mine'], failures: [] };
-  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
   await userEvent.fill(page.getByTestId('custom-model-name'), 'mine');
   await until('the check names the model', () => state.probes.some(probe => (probe as { modelId?: string }).modelId === 'mine'));
 });
 
-// gugu-dev#1866: the name stays free text; the models the address lists are offered as candidates.
-it('offers the models the address lists as candidates for the name, and saves a name it does not list as typed', async () => {
-  state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], models: ['model-a', 'model-b'], failures: [] };
+// gugu-dev#1969: adding a connection offers the models its address lists to check, several at once, as managing one does.
+it('adds a connection with the several models checked from the list its address returned', async () => {
+  state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], models: ['model-a', 'model-b', 'model-c', 'model-d'], failures: [] };
   render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  expect(page.getByTestId('custom-model-name').query()).toBeNull();
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
   await until('the address is read', () => state.probes.length > 0);
-  await userEvent.click(page.getByTestId('custom-model-name'));
-  await expect.element(page.getByRole('option', { name: 'model-b', exact: true })).toBeVisible();
-  expect([...document.querySelectorAll('[role=option]')].map(option => option.textContent)).toEqual(['model-a', 'model-b']);
-  await userEvent.click(page.getByRole('option', { name: 'model-b', exact: true }));
-  await expect.element(page.getByTestId('custom-model-name')).toHaveValue('model-b');
-  // Asking about the named model reads the address again; the list stays offered meanwhile.
-  await userEvent.fill(page.getByTestId('custom-model-name'), 'model');
-  await expect.element(page.getByRole('option', { name: 'model-a', exact: true })).toBeVisible();
-  await userEvent.fill(page.getByTestId('custom-model-name'), 'my-own-model');
-  await expect.element(page.getByText('No matching model')).toBeVisible();
-  await expect.element(page.getByTestId('custom-model-name')).toHaveValue('my-own-model');
-  expect(page.getByTestId('custom-model-name-note').query()).toBeNull();
+  const search = page.getByTestId('custom-model-picker').getByRole('combobox');
+  for (const id of ['model-a', 'model-c', 'model-d']) {
+    await userEvent.click(search);
+    await userEvent.click(page.getByRole('option', { name: id, exact: true }));
+  }
+  await userEvent.keyboard('{Escape}');
   await userEvent.click(page.getByTestId('custom-model-save'));
   await until('the form saved', () => state.saved !== null);
-  expect(state.saved?.models.map(({ id }) => id)).toEqual(['my-own-model']);
+  expect(state.saved?.models.map(({ id }) => id)).toEqual(['model-a', 'model-c', 'model-d']);
+  expect(state.saved?.endpoints).toEqual([{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }]);
+});
+it('adding a connection whose address lists no models says so, and saves the name typed by hand', async () => {
+  state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], models: [], failures: [{ step: 'models', reason: 'no-list' }] };
+  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
+  await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
+  await expect.element(page.getByText('This address does not list its models. Type the model name.')).toBeVisible();
+  await userEvent.fill(page.getByRole('textbox', { name: 'Model name', exact: true }), 'typed-model');
+  await userEvent.click(page.getByRole('button', { name: 'Add model', exact: true }));
+  await expect.element(page.getByTestId('custom-model-picker').getByRole('button', { name: 'Remove typed-model' })).toBeVisible();
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await until('the form saved', () => state.saved !== null);
+  expect(state.saved?.models.map(({ id }) => id)).toEqual(['typed-model']);
 });
 it('a preset offers the models its list read returned as candidates for the name', async () => {
   state.testResult = { kind: 'listed', models: ['glm-5', 'glm-5-air'] };
-  render(<CustomModelDialog machine={null} group="api" onClose={() => {}} />);
+  render(<CustomModelDialog machine={null} connection={unnamed('api')} onClose={() => {}} />);
   expect(document.querySelector('[data-testid=custom-model-address-0]')).toBeNull();
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
   await until('the preset list is read', () => state.reads.length > 0);
@@ -891,7 +908,7 @@ it('a preset offers the models its list read returned as candidates for the name
 });
 it('an address that lists no models says so under the name, offers no other address’s list, and the name is typed by hand', async () => {
   state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://listing.test/v1' }], models: ['model-a'], failures: [] };
-  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://listing.test/v1');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
   await userEvent.click(page.getByTestId('custom-model-name'));
@@ -908,7 +925,7 @@ it('an address that lists no models says so under the name, offers no other addr
 
 it('Test connection fills the line with what it found, and says when the address did not answer in time', async () => {
   state.probe = { endpoints: [], models: [], failures: [{ step: 'models', reason: 'no-list' }] };
-  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
   await userEvent.fill(page.getByTestId('custom-model-name'), 'mine');

@@ -40,7 +40,7 @@ import { AppUnreadBindingSection, type UnreadBindingApi } from './app-unread-bin
 import { AppCredentialRows } from './app-credential-rows';
 import { InstalledRowNoticeLine, programFailureText, type InstalledRowNotice } from './installed-extension-row';
 
-export type ManagePageApi = Partial<UnreadBindingApi> & { marketHistory: (args: { extensionId: string }) => Promise<{ success: boolean; data?: MarketVersionHistoryEntry[]; error?: string }> } &
+type ManagePageApi = Partial<UnreadBindingApi> & { marketHistory: (args: { extensionId: string }) => Promise<{ success: boolean; data?: MarketVersionHistoryEntry[]; error?: string }> } &
   Partial<Pick<ExtensionsApi, 'agentTools' | 'agentSkills' | 'appData'>>;
 
 /**

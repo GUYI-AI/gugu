@@ -49,7 +49,7 @@ import { turnFailureMarker } from '../../shared/ui/systemNotice'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
 import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
 import { isTransientNetworkError } from '../../shared/networkError'
-import { annotationPromptText } from '@gugu/session-core/acp/client'
+import { annotationPromptText } from '../../shared/turnAnnotations'
 import { annotationsFromRow } from '../../cloud/messageItem'
 
 const log = coreLogger('agent-inbox-reader')
@@ -92,7 +92,7 @@ export interface AgentInboxUnreadRow {
   sendGroupId?: string | null
   sendGroupSize?: number | null
   /** Comments sent beside the words: the agent reads each one's promptText after the message. */
-  annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[] | null
+  annotations?: import('../../shared/turnAnnotations').TurnAnnotation[] | null
   /**
    * The rules in force on a group or topic line ('' when none; a topic without its own takes its source group's), read
    * with the message by pull_agent_inbox_v2. null off rooms.

@@ -4,7 +4,7 @@ import { isIssueIntegration } from './integration-display';
 import { useIntegrationsContext } from './integrations-provider';
 import { isProviderUsable, type ProviderContext } from './provider-utils';
 
-export interface UseConnectedIssueProvidersResult {
+interface UseConnectedIssueProvidersResult {
   connectedProviders: IssueProviderType[];
   hasAnyIssueIntegration: boolean;
   isProviderUsable: (provider: IssueProviderType) => boolean;

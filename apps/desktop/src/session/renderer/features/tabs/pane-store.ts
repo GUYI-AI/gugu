@@ -81,7 +81,7 @@ class TabEntryImpl<S = unknown> implements TabEntry<S> {
  * What a pane inside a layout can ask of it. 并排(spec session-page「并排」)is the layout's: one strip for the session,
  * the side of a pair in a pane of its own (PaneLayoutStore `@@@pair`).
  */
-export interface PaneSplitter {
+interface PaneSplitter {
   /**
    * Closing this tab would close its pane: the layout may take the pane off the screen first (its page live until it is
    * off) and run `close` then. True = it will; the tab stays until then.

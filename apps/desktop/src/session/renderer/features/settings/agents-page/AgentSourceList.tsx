@@ -24,7 +24,7 @@ import { useAgentUninstallConfirmation } from './agent-uninstall-confirmation';
 import { AgentLookupLine } from './agent-lookup-line';
 
 export type SourceKind = 'local' | 'managed' | 'custom';
-export type AgentSourceListProps = {
+type AgentSourceListProps = {
   vm: HostDependencyInstallation;
   agentPayload: AgentPayload | undefined;
   inUse: SourceKind | null;

@@ -71,7 +71,7 @@ export function BrowserStartPage({
   );
 }
 
-export function formatServerAddress(url: string): string {
+function formatServerAddress(url: string): string {
   try {
     const parsed = new URL(url);
     return parsed.port ? `${parsed.hostname}:${parsed.port}` : parsed.hostname;

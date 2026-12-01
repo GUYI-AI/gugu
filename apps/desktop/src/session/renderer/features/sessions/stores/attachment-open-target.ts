@@ -10,7 +10,7 @@ import { getFileKind } from '@renderer/lib/editor/fileKind';
  * ❌ 不在这里另抄一份扩展名清单。抄一份的下场是:那张表里加了 PDF,这里还当它是二进制,
  * 于是一件明明画得出来的东西被推给了系统 —— 同一个问题两个答案,迟早对不上。
  */
-export type AttachmentOpenTarget = 'editor' | 'system';
+type AttachmentOpenTarget = 'editor' | 'system';
 
 export function attachmentOpenTarget(path: string): AttachmentOpenTarget {
   return getFileKind(path) === 'binary' ? 'system' : 'editor';

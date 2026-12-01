@@ -115,7 +115,7 @@ async function loadModified(
 }
 
 /** Keyed by what names its bytes; bytes that change in place add the worktree's status revision. */
-export const imageDiffSide = replica({
+const imageDiffSide = replica({
   name: 'imageDiffSide',
   scope: 'device',
   read: (_owner, projectId: string, workspaceId: string, side: Side, activeFile: ImageFile, _revision: number): Promise<SideState> =>

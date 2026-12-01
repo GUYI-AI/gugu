@@ -120,7 +120,7 @@ export function orderMachines(machines: readonly MachineChoice[]): MachineChoice
 }
 
 /** 系统名是产品名(macOS / Linux / Windows),不随语言翻译;认不出的不标。 */
-export function platformHint(platform: string | null | undefined): string | null {
+function platformHint(platform: string | null | undefined): string | null {
   const p = (platform ?? '').toLowerCase();
   if (!p) return null;
   if (p.includes('darwin') || p.includes('mac')) return 'macOS';

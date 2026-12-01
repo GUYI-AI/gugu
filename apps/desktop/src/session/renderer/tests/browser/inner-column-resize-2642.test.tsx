@@ -71,7 +71,7 @@ async function renderBlock({ chatId = 'group', width = 1100 }: { chatId?: string
     <div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0 }}>
       <SessionLocalizationProvider>
         <div ref={(element) => { if (element) blockBox = element; }} data-screen-block="b" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width, display: 'flex' }}>
-          <BlockHomeColumn blockId="b" content={{ kind: 'chat', chatId }} anchor={{}}>
+          <BlockHomeColumn blockId="b" content={{ kind: 'chat', chatId }}>
             <TabStripShell>
               <TabSlot><TabChip isActive isFocusedPane label="产品讨论群" /></TabSlot>
             </TabStripShell>
@@ -217,7 +217,8 @@ it('a block too narrow for column and content folds its own column away, without
   expect(blockColumnFolded('b', 'home'), 'the block\'s own fold is untouched').toBe(false);
   await act(async () => ui.expand()!.click());
   await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX);
-  expect(homeColumnAway('b')).toBe(false);
+  // The expand button is held until the move has landed, a frame after the width is within half a pixel of its end.
+  await expect.poll(() => homeColumnAway('b')).toBe(false);
   // Wide again and narrow again: crowded out again (the opening held only while it was crowded).
   blockBox.style.width = '1200px';
   await expect.poll(() => width(ui.content())).toBeGreaterThan(900);

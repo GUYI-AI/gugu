@@ -8,7 +8,9 @@ import { useSyncExternalStore } from 'react'
 const ENTRY = '__GUGU_OWNED_AGENT_ENTRY__'
 const CHANGED = 'gugu:owned-agent-entries'
 export type OwnedAgentOpenReceipt = { resolve(): void; reject(error: unknown): void }
-type Entry = { open(chatId: string | undefined, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource', receipt?: OwnedAgentOpenReceipt, file?: SenderFile, beside?: boolean): boolean; owns(peerId: string): boolean }
+/** Where the agent's task opens instead of in front: `beside` what the screen view shows (a Ctrl/Cmd-click), or in a `window` of its own (a double-click). */
+export type OwnedAgentPlace = 'beside' | 'window'
+type Entry = { open(chatId: string | undefined, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource', receipt?: OwnedAgentOpenReceipt, file?: SenderFile, place?: OwnedAgentPlace): boolean; owns(peerId: string): boolean }
 export function installOwnedAgentEntry(entry: Entry): () => void {
   const host = window as unknown as Record<string, unknown>
   host[ENTRY] = entry
@@ -16,8 +18,8 @@ export function installOwnedAgentEntry(entry: Entry): () => void {
   return () => { if (host[ENTRY] === entry) { delete host[ENTRY]; window.dispatchEvent(new Event(CHANGED)) } }
 }
 function entry(): Entry | undefined { return typeof window === 'undefined' ? undefined : (window as unknown as Record<string, Entry>)[ENTRY] }
-/** `beside`: a Ctrl/Cmd-click: the task opens beside what the screen view shows, as any row's does. */
-export function openOwnedAgentEntry(chatId: string, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource', beside = false): boolean { return entry()?.open(chatId, peerId, draft, sourceChatId, purpose, undefined, undefined, beside) ?? false }
+/** `place`: beside what the screen view shows, or in a window of its own, as any session row's does (OwnedAgentPlace). */
+export function openOwnedAgentEntry(chatId: string, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource', place?: OwnedAgentPlace): boolean { return entry()?.open(chatId, peerId, draft, sourceChatId, purpose, undefined, undefined, place) ?? false }
 /** A file must wait for the existing native conversation, including its failure. */
 export function openOwnedAgentResource(chatId: string): Promise<boolean> {
   return new Promise((resolve, reject) => {

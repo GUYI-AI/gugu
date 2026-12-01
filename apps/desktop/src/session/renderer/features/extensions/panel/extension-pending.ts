@@ -13,7 +13,7 @@ import type { SessionTranslate } from '../extension-consent';
 export type ExtensionPendingAction = 'inspecting' | 'downloading' | 'installing' | 'uninstalling';
 
 /** Shared by the inventory and detail views, including when either view remounts for a different device. */
-export type ExtensionOperation = {
+type ExtensionOperation = {
   phase?: ExtensionPendingAction;
   percent?: number;
   result?: { version: string; error?: string };

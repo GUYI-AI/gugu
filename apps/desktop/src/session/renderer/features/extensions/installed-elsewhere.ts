@@ -2,7 +2,7 @@ import { findRemoteHostsBridge, type RemoteHostDevice } from '@shared/remote-hos
 import { installedExtensions, LOCAL_HOST } from './installed-extensions';
 import { remoteHostKey } from './extensions-api';
 
-export interface InstalledElsewhereDependencies {
+interface InstalledElsewhereDependencies {
   /** The person's other computers, as this window knows them. */
   devices: () => readonly Pick<RemoteHostDevice, 'id' | 'isOnline'>[];
   /** The Apps installed on one computer (null: this one). */

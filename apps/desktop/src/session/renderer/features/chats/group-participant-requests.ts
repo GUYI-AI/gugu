@@ -3,7 +3,7 @@ import type { ScreenSession } from '@renderer/app/screen-layout';
 export type GroupParticipantRequest = (() => void) & { requestId: string };
 
 /** Main still authorizes/imports the session. Its focus notification carries out this renderer-owned placement. */
-export class GroupParticipantRequests {
+class GroupParticipantRequests {
   private sequence = 0;
   private pending = new Map<string, { sourceChatId: string; sessionId: string; sequence: number; active: boolean }>();
 

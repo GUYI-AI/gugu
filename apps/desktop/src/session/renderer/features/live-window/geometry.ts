@@ -1,6 +1,6 @@
 import type { LiveWindowSize } from './types';
 
-export function validLiveWindowSize(size: LiveWindowSize | null | undefined): size is LiveWindowSize {
+function validLiveWindowSize(size: LiveWindowSize | null | undefined): size is LiveWindowSize {
   return !!size && Number.isFinite(size.width) && Number.isFinite(size.height) && size.width > 0 && size.height > 0;
 }
 

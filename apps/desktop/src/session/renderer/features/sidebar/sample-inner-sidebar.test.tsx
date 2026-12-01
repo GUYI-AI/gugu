@@ -123,7 +123,7 @@ const lookAtSample = () => look([['sample-block', { kind: 'sample-project' }]], 
 const Blocks = observer(function Blocks() {
   return <>{[...state.live.screen.blocks].map(([id, content]) => (
     <div key={id} data-test-block={id}>
-      <BlockHomeColumn blockId={id} content={content as never} anchor={{}}>
+      <BlockHomeColumn blockId={id} content={content as never}>
         {content.kind === 'sample-project' ? <SampleProjectBlock blockId={id} /> : null}
       </BlockHomeColumn>
     </div>
@@ -135,7 +135,14 @@ const render = async () => {
 };
 const columnIn = (block: string) => host.querySelector<HTMLElement>(`[data-test-block="${block}"] [data-region="inner-sidebar"]`);
 
+// jsdom has no Web Animations: a block's column track moving on the spring would call Element.animate. These tests are
+// about where each fold lands, so they ask for reduced motion, which the track honours by placing at once.
+const reducedMotion = (query: string) => ({
+  matches: query.includes('prefers-reduced-motion: reduce'), media: query, onchange: null,
+  addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+}) as unknown as MediaQueryList;
 beforeEach(async () => {
+  vi.stubGlobal('matchMedia', reducedMotion);
   vi.stubGlobal('ResizeObserver', InitialResizeObserver);
   io.rows.clear();
   io.failWrite = false;

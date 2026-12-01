@@ -27,7 +27,7 @@ function sanitizeCommandOutput(output: string): string {
 }
 
 /** 够用来回答「那个路径上是谁」的最小形状；`Installation` 天然满足。 */
-export type OccupantCandidate = {
+type OccupantCandidate = {
   realpath: string;
   pathEntry: string | null;
   version: string | null;
@@ -48,7 +48,7 @@ const METHOD_LABELS: Record<string, string> = {
  * 写在 `npm error path`。这不是网络问题也不是权限问题，重试一百次都是同一个结果 —— 所以要把
  * 路径挖出来,好让上层能回答「谁占着」。拿不准就返回 null:宁可不解释,也不瞎猜一个路径。
  */
-export function npmBlockedBinPath(output: string): string | null {
+function npmBlockedBinPath(output: string): string | null {
   const clean = sanitizeCommandOutput(output);
   if (!/\bEEXIST\b/.test(clean)) return null;
   const raw =
@@ -123,7 +123,7 @@ export type Translate = ReturnType<typeof useSessionMessages>['translate'];
 type MessageKey = Parameters<Translate>[0];
 
 /** 本机枚举到的副本；给了才可能点名占位者。 */
-export type InstallFailureContext = {
+type InstallFailureContext = {
   installations?: readonly OccupantCandidate[];
   translate?: Translate;
 };
@@ -220,7 +220,7 @@ export function getAgentInstallErrorPresentation(
 }
 
 /** MutationCache 里一次安装的残留:变量、结果、抛出的异常、发起时刻。 */
-export type SettledInstallEntry = {
+type SettledInstallEntry = {
   vars: { id: string } | undefined;
   data: { success: true } | { success: false; error: AgentInstallError | AgentUpdateError } | undefined;
   error: Error | null | undefined;

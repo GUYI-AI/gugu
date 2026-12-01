@@ -38,8 +38,8 @@ a board, a form, a small game. When people have many things to act on together, 
 them one by one in chat. Installing puts it on your owner's computer; given a chat's \`chat_id\` and
 data, it also goes in as a card the others install from. This page is enough for a chat App;
 \`apps-files\` (the live file), \`apps-page\` (\`window.gugu\`), \`apps-ui\` (the look), \`apps-programs\`
-(tools for agents) and \`apps-fork\` (changing an App) go further. Host integrations — bindings, the
-assistant, projection, task pages, cloud, sessions, editors, settings pages, agents — are documented at
+(tools for agents) and \`apps-fork\` (changing an App) go further. Host integrations — bindings,
+projection, task pages, cloud, sessions, editors, settings pages, agents — are documented at
 ${APP_REFERENCE_DOCS_URL}.
 
 ## A chat App, end to end

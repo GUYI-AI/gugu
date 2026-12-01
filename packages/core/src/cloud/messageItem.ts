@@ -1,7 +1,7 @@
 import { nullableText, nullableTextArray, numberOrSentinel, text } from './payload'
 import type { MessageContentType, MessageItem } from '../shared/types/chat'
 import { parseFileMetadata, type FileMetadata } from '../shared/fileResolver'
-import { turnAnnotationSchema } from '@gugu/session-core/acp/client'
+import { turnAnnotationSchema } from '../shared/turnAnnotations'
 
 // @@@ message-item-builder — see git history for full context.
 // @@@threads (#957) thread_root_id：thread 回复指向其 root；主时间线据此过滤、thread 视图据此聚合。

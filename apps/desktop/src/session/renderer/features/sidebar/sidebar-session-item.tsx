@@ -68,7 +68,7 @@ import { rowPinOf } from './row-pin';
 // 那句「会话行不显示 provider 图标」)。标的是**跑这条会话的 harness**(Claude Code / Codex /
 // …),不是模型 —— 一眼看出这条会话归谁跑。图标随 agent 元数据来,拿不到就整个不渲染:不留占位
 // 方块,也就不会在元数据还没到时先撑出一列、到了再塌回去。
-export type SidebarSessionItemProps = {
+type SidebarSessionItemProps = {
   projectId: string;
   sessionId: string;
   /** 'tree' nests under a project; 'section' rows (Pinned / Tasks) sit flush left. */
@@ -377,6 +377,8 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
         // ⚠️ 因此这里**不能**再 `onMouseDown preventDefault` —— 它原本只为「点这一行不抢焦点」
         // 而设,但拦掉 mousedown 的默认动作同时也拦掉了浏览器发起原生拖拽(headless Chromium
         // 实测:拦了就连 dragstart 都不发)。行内那枚标题按钮同理,见 allowNativeDrag。
+        // 双击 = 单独成窗(右键「在新窗口打开」那一项):前两下单击已经照常打开了它,openInWindow 把它从这屏拿走。
+        onDoubleClick: menuRun['open-window'],
         draggable: true,
         onDragStart: (e) => {
           // 拖起来就不是在看这张卡了。

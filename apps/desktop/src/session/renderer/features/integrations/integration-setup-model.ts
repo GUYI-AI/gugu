@@ -5,8 +5,8 @@ import type { IntegrationFormInput } from './types';
 // 共用,两端只画法不同:这里不碰界面、不碰 rpc。
 
 type AuthMethods = IntegrationMetadata['auth']['methods'];
-export type FormAuthMethod = Extract<AuthMethods[number], { kind: 'form' }>;
-export type CliAuthMethod = Extract<AuthMethods[number], { kind: 'cli' }>;
+type FormAuthMethod = Extract<AuthMethods[number], { kind: 'form' }>;
+type CliAuthMethod = Extract<AuthMethods[number], { kind: 'cli' }>;
 type Authable = { auth: { methods: readonly { kind: string }[] } };
 
 export function formMethodOf(metadata: Authable | undefined): FormAuthMethod | undefined {

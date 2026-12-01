@@ -22,7 +22,6 @@ import {
   type PromptInput,
   type QueuedPrompt,
   type QueuedPromptEdit,
-  type AcpRuntimeError,
 } from '@gugu/session-core/acp/client';
 import type {
   CommandItem,
@@ -36,11 +35,11 @@ import type { TurnAnnotation } from '@gugu/session-core/acp/client';
 import { advertisedCommandItems } from './slash-command-matching';
 import { permissionWaitKind } from '@gugu/session-core/acp/models/permissions';
 import type { AgentState, HistoryPage, LiveSettingResult, PermissionWaitKind } from '@gugu/session-core/acp';
-import { errorDetail, isDeepEqual } from '@gugu/session-shared';
+import { isDeepEqual } from '@gugu/session-shared';
 import { action, computed, makeObservable, observable, reaction, runInAction, when } from 'mobx';
 import { flushSync } from 'react-dom';
 import { discardSessionLifeRow, endSessionLife, forkSessionLife, readSessionLife, retryUnknownSessionInput, sessionLifeView, startSessionLife, stopSessionLife } from '../stores/session-life-views';
-import { ACP_START_FAILED, lifeHoldIsFailure, lifeIsStarting, type LifeView } from '@shared/core/sessions/session-life';
+import { lifeHoldIsFailure, lifeIsStarting, type LifeView } from '@shared/core/sessions/session-life';
 import { sendThroughCustody } from './queue-native-input';
 import { sendHeldInputNow } from './send-held-input-now';
 import { sessionInputBubbles } from '@/lib/sessionInput';
@@ -50,7 +49,7 @@ import { sessionSendQueueOrder } from '@/lib/sessionSendQueueOrder';
 import { projectSessionPendingInput } from '@/lib/pendingSessionInput';
 import { isTranscriptDelivery, loadPendingDeliveryHistory, projectSessionPendingDeliveries, settledHostRow } from '@/lib/pendingSessionDeliveries';
 import { batch } from 'solid-js';
-import { AcpLiveSession, AcpStartError, asValueSource } from '@renderer/lib/acp/acp-live-session';
+import { AcpLiveSession, asValueSource } from '@renderer/lib/acp/acp-live-session';
 import { attachAcpSessionWhenReady } from '@renderer/lib/acp/acp-session-attachment';
 import { getAcpRuntimeClient } from '@renderer/lib/acp/runtime-client';
 import { watchRunningSession, type RunningSessionWatch } from '@renderer/lib/acp/running-sessions';
@@ -66,7 +65,7 @@ import { sideChatOwnTurns } from './history-composition';
 import { AcpTimelineFeed, type TimelineFeed } from './acp-timeline-feed';
 import { RemoteTimelineFeed } from './remote-timeline-feed';
 import { projectOwnerNotifications } from '@gugu/session-core/session-record/owner-notifications';
-import { endedTurnIds, sameTurnAs, withoutCopiesOf } from '@gugu/session-core/session-record/runtime-turn';
+import { endedTurnIds, withoutCopiesOf } from '@gugu/session-core/session-record/runtime-turn';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import type { SessionMessageKey } from '@renderer/localization/messages';
@@ -75,12 +74,12 @@ import { modelSettingRejection, type ModelSettingRejection } from '../session-co
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { sessionHasPriorContext } from '@shared/core/sessions/prior-context';
-import type { Session } from '@shared/core/sessions/sessions';
 import { sessionRegistry } from '../stores/session-registry';
 import { type AcpLoadError, isConnectionLostError, resultError, toLoadError } from './acp-load-error';
 import { bindSessionTerminalOutputs } from './acp-terminal-output-binding';
 import { recordedContextUsage } from './recorded-context-usage';
 import { notifyCommittedTurn } from '@renderer/lib/session-output-observers';
+import { containsUserPrompt, copyOf, describeFailureCause, failedTurnId, lifeFailureError, pendingPersistentFork, queuedPromptTurn, stoppedTurnId } from './acp-chat-store-helpers';
 
 /**
  * 起会话途中到那台机器的线断了,先等它这么久:换线(开机时咕咕云 → 隧道)、几秒的抖动都在这里面悄悄重开,
@@ -139,20 +138,6 @@ import { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prom
 import { conversationQueueText, editedConversationQueueText } from '@shared/core/sessions/conversation-queue-text';
 
 export type { AcpLoadError } from './acp-load-error';
-
-function stoppedTurnId(rowId: string): string {
-  return `${rowId}:stopped`;
-}
-
-function failedTurnId(rowId: string): string {
-  return `${rowId}:failed`;
-}
-
-/** The timeline's copies of a turn drawn from the runtime: the same id, or `sameTurnAs` it and not ended before it. */
-function copyOf(turn: TranscriptTurn, endedBefore: ReadonlySet<string>): (other: TranscriptTurn) => boolean {
-  const same = sameTurnAs(turn);
-  return other => other.id === turn.id || (!endedBefore.has(other.id) && same(other));
-}
 
 export class AcpChatStore {
   readonly chatContext: ChatContext;
@@ -3078,98 +3063,4 @@ export class AcpChatStore {
     if (attempt) attempt.failed(notice);
     else toast({ ...notice, key: inputAction ? `session-action:${this.sessionId}:${title}` : undefined });
   }
-}
-
-/**
- * 把失败的**病因**取出来,供日志与弹窗共用。失败的那一轮本身由转录里「回合失败」那一行说,原文在它的详情里。
- *
- * ⚠️ 这条路上的失败大多**不是 `Error` 实例** —— 它们是 Result 的错误对象
- * (`{ type, message }`)或 ACP 的 `RequestError`。原来的写法是
- * `error instanceof Error ? error.message : undefined`,于是这些一律落成 `undefined`
- * ⇒ 用户只看到一句 `Failed to send message`,而**唯一能做的动作是重试,重试永远不会成功**
- * (owner 2026-09-07 实撞:侧边聊天第一条就失败,界面一个字的线索都没有)。
- *
- * ⇒ 不带病因的失败提示,与不报错只差一层皮:它让用户以为这是偶发。
- *
- * ⚠️ **`cause` 这一层不是锦上添花** —— ACP 那侧的失败是 `acpErr.promptFailed(cause)`,形状是
- * `{ type: 'prompt_failed', cause: SerializedError }`:它**没有** `message`,于是旧写法一路落到
- * `record.type`,弹给用户的那句描述就是字面量 `prompt_failed`。真机 A/B(chole/Windows,
- * 回合进行中杀掉 codex app-server):dev 上 toast = 「Failed to send message / prompt_failed」,
- * 带上这一层 = 「Failed to send message / ACP connection closed」。
- * `depth` 只为挡住自指的 `cause`(x.cause === x)—— 那会栈溢出,而栈溢出在渲染层是白屏。
- *
- * ⚠️ 2026-09-20(#5858):`errorDataDetail` 改宽并改名成 `errorDetail` —— 它现在把**句子和
- * 结构化负载一起**交出来,而不只是 `data` 里那半句。这一侧一个字没改:精度顺序仍然只有那一份,
- * toast 与失败回合的 `outcome.detail` 读的是同一个函数,❌ 不许在这里再抄一份。
- */
-function describeFailureCause(error: unknown, depth = 0): string | undefined {
-  if (depth > 3) return undefined;
-  const detail = errorDetail(error);
-  if (detail) return detail;
-  if (error instanceof Error) return error.message;
-  if (typeof error === 'string') return error || undefined;
-  if (error && typeof error === 'object') {
-    const record = error as { message?: unknown; type?: unknown; cause?: unknown };
-    if (typeof record.message === 'string' && record.message) return record.message;
-    const cause = describeFailureCause(record.cause, depth + 1);
-    if (cause) return cause;
-    if (typeof record.type === 'string' && record.type) return record.type;
-  }
-  return undefined;
-}
-
-function containsUserPrompt(turn: TranscriptTurn | null, prompt: QueuedPrompt): boolean {
-  return Boolean(
-    turn?.items.some(
-      (item) =>
-        item.kind === 'message'
-        && item.role === 'user'
-        && (item.id === prompt.id || item.text === prompt.text)
-    )
-  );
-}
-
-type StartRecord = Pick<Session, 'providerSessionId' | 'forkFromProviderSessionId'>;
-
-/**
- * 持久分叉还没分出去时的来源 provider 会话。⚠️ 只在**还没认领首启**时发起:`providerSessionId` 一旦有值,
- * 分叉早已发生过,再发一次就会凭空多出一条分叉。侧边聊天(运行时分叉)不走这里。
- */
-function pendingPersistentFork(record: StartRecord): string | undefined {
-  return record.providerSessionId == null ? record.forkFromProviderSessionId : undefined;
-}
-
-function queuedPromptTurn(prompt: QueuedPrompt): TranscriptTurn {
-  return {
-    id: `queued:${prompt.id}`,
-    seq: 0,
-    initiator: 'user',
-    items: [
-      {
-        kind: 'message',
-        id: prompt.id,
-        seq: 0,
-        role: 'user',
-        text: prompt.text,
-        ...(prompt.files?.length ? { files: prompt.files } : {}),
-        ...(prompt.annotations?.length ? { annotations: prompt.annotations } : {}),
-        ...(prompt.attachments?.length
-          ? {
-              attachments: prompt.attachments.map((attachment, index) => ({
-                id: attachment.type === 'attachment' ? attachment.id : `${prompt.id}-image-${index}`,
-                name: attachment.name ?? `image-${index + 1}`,
-                mimeType: attachment.mimeType,
-              })),
-            }
-          : {}),
-      },
-    ],
-  };
-}
-
-/** The ACP leg's typed refusal keeps its runtime error (and so the load-error remedies); any other failure its words. */
-function lifeFailureError(failure: NonNullable<LifeView['failure']>): Error {
-  return failure.cause.name === ACP_START_FAILED
-    ? new AcpStartError(JSON.parse(failure.cause.data as string) as AcpRuntimeError)
-    : new Error(failure.message);
 }

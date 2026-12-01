@@ -9,8 +9,8 @@
 import { SERVER_LOGIN_ACTION } from '@gugu/core/cloud/remoteTunnel'
 import type { ServerAccount } from './server-layout'
 
-export const STATUS_JSON_BEGIN = '__GUGU_STATUS_BEGIN__'
-export const STATUS_JSON_END = '__GUGU_STATUS_END__'
+const STATUS_JSON_BEGIN = '__GUGU_STATUS_BEGIN__'
+const STATUS_JSON_END = '__GUGU_STATUS_END__'
 
 export type StatusAccount = {
   userId: string

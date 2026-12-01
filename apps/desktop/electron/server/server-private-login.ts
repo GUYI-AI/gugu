@@ -8,9 +8,9 @@ import { assertCredentialWebsite } from '../session/main/core/browser/credential
  * carry a body is the form's own submission. Afterwards only the site's cookies move to the account's normal
  * context, where the Agent's page is, and the private context is disposed.
  */
-export type Send = (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<unknown>;
-export type CdpEvent = { method?: string; params?: Record<string, unknown>; sessionId?: string };
-export interface CdpEvents {
+type Send = (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<unknown>;
+type CdpEvent = { method?: string; params?: Record<string, unknown>; sessionId?: string };
+interface CdpEvents {
   on(event: 'event', listener: (message: CdpEvent) => void): unknown;
   removeListener(event: 'event', listener: (message: CdpEvent) => void): unknown;
 }
@@ -27,7 +27,7 @@ type Paused = { requestId: string; request: { url: string; method: string; postD
   resourceType?: string; frameId?: string; redirectedRequestId?: string };
 
 /** What the pinned network lets through. Pure: the tests drive it without a browser. */
-export function privateLoginRequestAllowed(paused: Paused, state: { mainFrame: string | null; submission: string | null; submitted: boolean },
+function privateLoginRequestAllowed(paused: Paused, state: { mainFrame: string | null; submission: string | null; submitted: boolean },
   website: (url: string, origin: string) => void, origin: string): { allow: boolean; submits?: boolean } {
   try { website(paused.request.url, origin); } catch { return { allow: false }; }
   // A page of another frame inside the login page could watch the typing.

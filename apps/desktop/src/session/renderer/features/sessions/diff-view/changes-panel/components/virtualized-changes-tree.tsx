@@ -14,7 +14,7 @@ import { buildChangesTree } from './changes-tree-utils';
 
 import { STATE_LAYERS } from '@renderer/lib/ui/state-layers';
 
-export interface VirtualizedChangesTreeProps<T extends ChangeRow = GitChange> {
+interface VirtualizedChangesTreeProps<T extends ChangeRow = GitChange> {
   changes: T[];
   rootPath?: string;
   onSelectChange?: (change: T) => void;

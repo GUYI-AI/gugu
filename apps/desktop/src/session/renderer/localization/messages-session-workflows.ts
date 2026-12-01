@@ -751,6 +751,7 @@ export const enUSSessionWorkflowMessages = {
   'taskError.sessionStartRetrying': 'Retrying…',
   'taskError.runtimeUpgradeRequired':
     'This agent needs {harnessName} {supportedFloor} or newer. The copy in use is {installedVersion}.',
+  'taskError.runtimeUnsupported': '{harnessName} {unsupportedFrom} and newer are not supported yet. The copy in use is {installedVersion}.',
   'taskError.runtimeUpgradeExecutable': 'Copy in use: {executable}',
   'taskError.runtimeUpgradeOpenInstaller': 'Install or update {harnessName}',
   'taskError.runtimeUpgradeSelfHint': 'The task retries when you close the panel. You can also upgrade your own copy, then retry. Gugu does not change copies it did not install.',
@@ -1458,6 +1459,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'taskError.sessionStartRetry': '重试',
   'taskError.sessionStartRetrying': '正在重试…',
   'taskError.runtimeUpgradeRequired': '请将 {harnessName} 升级到 {supportedFloor} 或更新的版本，当前使用的是 {installedVersion}。',
+  'taskError.runtimeUnsupported': '暂不支持 {harnessName} {unsupportedFrom} 及以上版本，当前使用的是 {installedVersion}。',
   'taskError.runtimeUpgradeExecutable': '当前使用：{executable}',
   'taskError.runtimeUpgradeOpenInstaller': '安装或更新 {harnessName}',
   'taskError.runtimeUpgradeSelfHint': '关闭该面板后将自动重试。也可以自行升级你的副本后点击重试。咕咕不会改动非其安装的副本。',

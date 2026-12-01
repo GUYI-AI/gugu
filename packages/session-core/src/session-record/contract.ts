@@ -1,4 +1,5 @@
 import type { CustomModelConnection, ModelProtocol } from '../models/custom-model';
+import type { QuestionAnswer, SettlementOption, SettlementQuestion } from '../../../core/src/shared/questionAnswer.ts';
 import type { TurnFileRef } from '../acp/models/turn-files';
 export type {
   CreationAttachmentManifest, CreationAttachmentTarget, CreationAttachmentDraftReceipt,
@@ -28,6 +29,7 @@ import type { ToolNode } from '../acp/models/turns/tool-calls';
 import type { QueuedPrompt } from '../acp/models/prompt';
 import type { SessionLiveReply } from './live-reply';
 export type { SessionLiveReply } from './live-reply';
+export type { TurnHandover, TurnNameMiss } from './host-prompts';
 
 /**
  * D-31 (owner 10-06「怎么符合用户思维和操作路径怎么来」): an approval the host asks on an agent's behalf — not one its
@@ -277,21 +279,7 @@ export interface SessionRecordSource {
 export const SETTLEMENT_STATES = ['pending', 'resolved', 'cancelled'] as const;
 export type SettlementState = (typeof SETTLEMENT_STATES)[number];
 
-/**
- * 一个可选项。`optionId` 是 provider 自己的字符串（ACP `PermissionOption.optionId`），
- * `kind` 是它的提示（allow_once / reject_once / …，各家可扩展）。
- * ❌ 读侧不许自造 optionId —— 造出来的 id 发回去 agent 认不得，按钮就是个骗人的按钮。
- */
-export type SettlementOption = {
-  optionId: string;
-  name: string;
-  kind?: string;
-  /**
-   * 这一项是什么意思（AskUserQuestion 的 `options[].description`）。
-   * 光有 label 时，几个选项在手机小屏上常常只差一两个词，人分不出来 ⇒ 要么点错、要么放着不点。
-   */
-  description?: string;
-};
+export type { SettlementOption } from '../../../core/src/shared/questionAnswer.ts';
 
 /**
  * 审批/提问的一次性结算。谁先答谁生效；第二个端答的被拒并拿到已有结算。
@@ -339,19 +327,7 @@ export type Settlement = {
   resolvedAt: number | null;
 };
 
-/** 提问的一道题。`options[].optionId` 同样取 label 原文。 */
-export type SettlementQuestion = {
-  question: string;
-  header?: string;
-  multiSelect: boolean;
-  options: readonly SettlementOption[];
-};
-
-/**
- * 一道题怎么答:选中的 label,外加(可选)自己写的一段话。
- * 单选:恰好一个 label,或者只有 `other`;多选:零到全部 label,外加可选的 `other`。显式跳过时 `selected` 为空且不填 `other`。
- */
-export type QuestionAnswer = { selected: readonly string[]; other?: string; skipped?: true };
+export type { SettlementQuestion, QuestionAnswer } from '../../../core/src/shared/questionAnswer.ts';
 
 /**
  * 这一项从另一端(手机)答不答得了;答不了时码与宿主写侧抛的 `SessionWriteError` 同名。

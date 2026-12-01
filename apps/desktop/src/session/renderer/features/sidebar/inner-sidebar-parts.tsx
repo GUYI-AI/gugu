@@ -25,7 +25,7 @@ import {
  * card (inner-sidebar-head.css [data-inner-module-stack]). The head row is not a module: it stays on the card as the group's
  * title. `open` = the one module opened in place (the topics' "All"): it takes the panel and the others step aside.
  */
-export type InnerModule = { id: string; node: ReactNode };
+type InnerModule = { id: string; node: ReactNode };
 export function InnerModuleStack({ modules, open = null }: { modules: readonly InnerModule[]; open?: string | null }) {
   const shown = open ? modules.filter((module) => module.id === open) : modules;
   return (

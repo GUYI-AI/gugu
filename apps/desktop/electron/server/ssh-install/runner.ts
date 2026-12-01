@@ -143,7 +143,7 @@ class StepFailure extends Error {
   }
 }
 
-export function initialInstallState(runId: string, target: string): ServerSshInstallState {
+function initialInstallState(runId: string, target: string): ServerSshInstallState {
   return {
     runId,
     target,

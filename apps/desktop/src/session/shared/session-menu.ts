@@ -139,7 +139,8 @@ function allItems(state: SessionMenuState): SessionMenuItem[] {
   // 更多 — copy the session id: a tool for reporting a problem.
   items.push({ id: 'copy-id', label: session('sidebar.copySessionId'), icon: 'copy', fold: true })
   // 更多 — the legacy history: read once, after the move to tasks.
-  // A window of its own: now and then, to keep an eye on a task beside the main window. The task's only such entry.
+  // A window of its own: now and then, to keep an eye on a task beside the main window. Offered on the left list's rows
+  // (canOpenWindow), where a double-click on the row does the same.
   if (state.canOpenWindow) items.push({ id: 'open-window', label: session('screen.openInWindow'), icon: 'window', fold: true })
   if (state.hasLegacyHistory) items.push({ id: 'legacy-history', label: session('legacyDm.history'), icon: 'history', fold: true })
   return items

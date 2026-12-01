@@ -11,7 +11,6 @@ import { enUSLegacyDmMessages, zhCNLegacyDmMessages } from './messages-legacy-dm
 import { enUSSessionHistoryBatchMessages, zhCNSessionHistoryBatchMessages } from './messages-session-history-batch';
 import { enUSSessionScheduleMessages, zhCNSessionScheduleMessages } from './messages-session-schedules';
 import { enUSAgentStatusMessages, zhCNAgentStatusMessages } from './messages-agent-status';
-import { enUSResourceKindMessages, zhCNResourceKindMessages } from './messages-resource-kinds';
 import { enUSAppSettingsMessages, zhCNAppSettingsMessages } from './messages-app-settings';
 import { enUSThemeMessages, zhCNThemeMessages } from './messages-themes';
 import { enUSCommandMessages, zhCNCommandMessages } from './messages-commands';
@@ -340,20 +339,12 @@ const enUSCoreMessages = {
   'extensions.permissionsChatSurface': 'Show its page beside the conversation you select; the App cannot see that conversation',
   // #1927 (42): your personal assistant, when that conversation is your private one with it. {kinds}: only what this App
   // lists (`extensions.resourceKind.*`).
-  'extensions.permissionsChatResources': 'Read only what your agent keeps in the conversation you select: {kinds}',
-  'extensions.permissionsChatResourcesWrite': 'Change what your agent keeps in the conversation you select: {kinds}; your agent applies the changes',
-  'extensions.permissionsChatVoiceNotesManage': 'Transcribe, export or delete the voice notes your agent keeps in the conversation you select; you confirm each delete',
   // #1928: only when that conversation is your private one with an agent of yours.
   'extensions.permissionsChatSchedules': 'See only the schedules of your agent in the conversation you select, without changing them',
   'extensions.permissionsChatSchedulesControl': 'Add, change, pause or remove the schedules of your agent in the conversation you select',
   // #1925: that conversation's assistant, only when it is the person's own.
-  'extensions.permissionsAssistantStatus': 'See your name and setup progress while you have no assistant; then, for your assistant in the conversation you select: its name, look and colour, its runtime device and the device\'s name, setup progress, which apps it can connect and whether each is connected, and how many devices, connected apps, projects and capabilities it has; and have its moving figure drawn on the App\'s page',
-  'extensions.permissionsAssistantOpen': 'When you click, open setup while you have no assistant, and the setup, migration, close, settings, projects and capabilities pages of your assistant in the conversation you select, or advance its setup',
-  'extensions.permissionsAssistantRename': 'Rename your assistant in the conversation you select',
   // #1925 (46): only when that conversation is the person's chat with their own assistant; a task's conversation is drawn by gugu.
-  'extensions.permissionsChatWork': 'See the tasks your assistant handed out, their titles and progress, and show a task\'s conversation in its panel; the App cannot see that conversation',
   // #1927 (47): the host records; the App starts and stops it and draws the bar.
-  'extensions.permissionsChatVoiceNotesRecord': 'Record voice notes from your microphone when you click, for your agent in the conversation you select; the App never gets the audio',
   'extensions.unreadBindingChoose': 'Choose conversation',
   'extensions.unreadBindingSearch': 'Search conversations',
   'extensions.unreadBindingEmpty': 'No available conversations',
@@ -725,10 +716,6 @@ const enUSCoreMessages = {
   'task.closeSessionKindOther': 'other',
   'task.closeSessionKindSeparator': ', ',
   'screen.openInWindow': 'Open in New Window',
-  'screen.putBack': 'Back to Gugu',
-  'screen.inWindow': '“{title}” is open in its own window',
-  'screen.goToWindow': 'Switch to It',
-  'screen.putBackHere': 'Put It Back Here',
   'tabs.unavailableTooltip': '{kind} is not available',
   'tabs.unavailableTitle': 'This tab cannot be shown',
   'tabs.unavailableDescription':
@@ -1767,16 +1754,8 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'extensions.permissionsChatFiles': '仅读取你选定的会话中的文件，不做修改',
   'extensions.permissionsChatDraft': '仅在你选定的会话输入框中放入草稿，是否发送由你决定',
   'extensions.permissionsChatSurface': '在你选定的会话旁显示它的页面，应用无法查看该会话',
-  'extensions.permissionsChatResources': '仅读取你选定的会话中 agent 保存的{kinds}',
-  'extensions.permissionsChatResourcesWrite': '修改你选定的会话中 agent 保存的{kinds}，由 agent 执行修改',
-  'extensions.permissionsChatVoiceNotesManage': '转写、导出或删除你选定的会话中 agent 保存的语音笔记，每次删除都需你确认',
   'extensions.permissionsChatSchedules': '仅查看你选定的会话中你的 agent 的已安排，不做修改',
   'extensions.permissionsChatSchedulesControl': '添加、修改、暂停或删除你选定的会话中你的 agent 的已安排',
-  'extensions.permissionsAssistantStatus': '尚无助理时，获取你的称呼和开通进度；有助理后，仅获取你选定的会话中你的助理的名称、形象与主题色、运行设备及该设备的名称、开通进度、可连接的应用及各自的连接状态，以及设备、已连接应用、项目和能力的数量；并在应用页面上绘制它的动态形象',
-  'extensions.permissionsAssistantOpen': '在你点击时：尚无助理则打开开通页；有助理后，为你选定会话中的助理打开开通、迁移、关闭、设置、项目和能力页面，或推进开通步骤',
-  'extensions.permissionsAssistantRename': '重命名你选定会话中的助理',
-  'extensions.permissionsChatWork': '查看你的助理分派的任务（标题和进度），并在其面板中显示某个任务的对话；应用无法查看该对话',
-  'extensions.permissionsChatVoiceNotesRecord': '仅在你点击时通过麦克风录制语音笔记，交给你选定的会话中的 agent；应用无法获取录音',
   'extensions.unreadBindingChoose': '选择会话',
   'extensions.unreadBindingSearch': '搜索会话',
   'extensions.unreadBindingEmpty': '暂无可选会话',
@@ -2117,10 +2096,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'task.closeSessionKindOther': '其他',
   'task.closeSessionKindSeparator': '、',
   'screen.openInWindow': '在新窗口打开',
-  'screen.putBack': '放回咕咕',
-  'screen.inWindow': '「{title}」已在单独窗口中打开',
-  'screen.goToWindow': '切换到该窗口',
-  'screen.putBackHere': '放回这里',
   'tabs.unavailableTooltip': '{kind} 暂不可用',
   'tabs.unavailableTitle': '无法显示此标签页',
   'tabs.unavailableDescription': '用于显示 {kind} 的应用或内置功能不可用。你可以关闭此标签页。',
@@ -2852,7 +2827,6 @@ export const enUSMessages = {
   ...enUSSubscriptionMessages,
   ...enUSCustomModelMessages,
   ...enUSAgentStatusMessages,
-  ...enUSResourceKindMessages,
   ...enUSAppSettingsMessages,
   ...enUSSessionScheduleMessages,
   ...enUSThemeMessages,
@@ -2881,7 +2855,6 @@ export const zhCNMessages: Record<SessionMessageKey, string> = {
   ...zhCNSubscriptionMessages,
   ...zhCNCustomModelMessages,
   ...zhCNAgentStatusMessages,
-  ...zhCNResourceKindMessages,
   ...zhCNAppSettingsMessages,
   ...zhCNSessionScheduleMessages,
   ...zhCNThemeMessages,

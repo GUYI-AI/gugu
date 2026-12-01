@@ -1,4 +1,3 @@
-import { assistantWorkIntentSchema } from '../../../packages/core/src/shared/assistantWorkIntent.ts'
 import { randomUUID } from 'node:crypto'
 import { buildSessionDirectEnvelope, formatDeliveryTimestamp } from '../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { stableId, uuid } from './phone-agent-store.mjs'
@@ -11,8 +10,6 @@ const required = (value, name) => { if (typeof value !== 'string' || !value.trim
 export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projectId, root, models, tick, admit, snapshot, publish }) {
   const provisioning = new Map()
   const provisionOnce = async (requestId, action, caller = null, inputDataProof = null, options = {}) => {
-    const intent=action.assistant_work ? assistantWorkIntentSchema.parse(action.assistant_work) : null
-    if(intent && (!caller || caller.sessionId!==intent.coordinator.session_id || caller.deviceId!==intent.coordinator.device_id)) throw new Error('Assistant work coordinator does not match the phone caller')
     let request = store.state.requests[requestId]
     try {
       const harness = action.harness ?? 'pi'
@@ -24,7 +21,7 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
       if (options.deferFirstInput) validateCreationAttachmentRequest(action)
       const prompt = options.deferFirstInput && typeof action.prompt === 'string' ? action.prompt.trim() : required(action.prompt, 'prompt')
       const requestedGroup = action.chat_id ?? action.chatId ?? null
-      const inputFingerprint = stableId('phone-provision-intent', { prompt, title: action.title ?? action.displayName ?? null, harness, model: action.model ?? caller?.platformModel ?? null, chat: requestedGroup, projectId: action.projectId ?? action.project_id ?? null, projectPath: action.projectPath ?? action.project_path ?? null, callerSession: caller?.sessionId ?? null, callerDevice: caller?.deviceId ?? null,...(intent ? {assistantWork:intent} : {}), ...(options.deferFirstInput ? { attachmentIntent: creationAttachmentIntentIdentity(ownerId, deviceId, action) } : {}) })
+      const inputFingerprint = stableId('phone-provision-intent', { prompt, title: action.title ?? action.displayName ?? null, harness, model: action.model ?? caller?.platformModel ?? null, chat: requestedGroup, projectId: action.projectId ?? action.project_id ?? null, projectPath: action.projectPath ?? action.project_path ?? null, callerSession: caller?.sessionId ?? null, callerDevice: caller?.deviceId ?? null, ...(options.deferFirstInput ? { attachmentIntent: creationAttachmentIntentIdentity(ownerId, deviceId, action) } : {}) })
       if (request?.inputFingerprint && request.inputFingerprint !== inputFingerprint) throw new Error('One create request cannot change its task, name, group or model; start a new create request')
       if (request?.result) return request.result
       if (!request) {
@@ -37,7 +34,7 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
           birthGroupChatId = data.id
         }
         const modelId = await models.resolve(action.model ?? caller?.platformModel)
-        request = { kind: 'spawn',...(intent ? {assistantWork:intent} : {}), inputFingerprint, birthGroupChatId, operationId: randomUUID(), provisionId: randomUUID(), displayName: action.title?.trim() || action.displayName?.trim() || '手机任务 Agent', modelId, prompt, caller, ...(options.deferFirstInput ? { deferredAttachmentInput: true } : {}), ...(inputDataProof ? { inputDataProof: structuredClone(inputDataProof) } : {}), createdAt: new Date().toISOString() }
+        request = { kind: 'spawn', inputFingerprint, birthGroupChatId, operationId: randomUUID(), provisionId: randomUUID(), displayName: action.title?.trim() || action.displayName?.trim() || '手机任务 Agent', modelId, prompt, caller, ...(options.deferFirstInput ? { deferredAttachmentInput: true } : {}), ...(inputDataProof ? { inputDataProof: structuredClone(inputDataProof) } : {}), createdAt: new Date().toISOString() }
       }
     } catch (cause) {
       // Only validation before durable admission is safe to edit. A recorded intent, a failed
@@ -79,12 +76,6 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
     await cloud.rpc('identity', 'complete_agent_provision', { p_provision_id: row.id })
     const agent = store.state.agents[row.agent_user_id]
     if (!agent) throw new Error('The agent create command finished, but the phone session does not exist')
-    if(request.assistantWork && agent.sessionId!==request.assistantWork.child_session_id) {
-      if(Object.values(store.state.jobs).some(job=>job.agentUserId===agent.agentUserId)
-        || Object.values(store.state.agents).some(other=>other!==agent && other.sessionId===request.assistantWork.child_session_id)) throw new Error('Assistant work seat ID belongs to an existing phone conversation')
-      agent.sessionId=request.assistantWork.child_session_id
-    }
-    if(request.assistantWork) agent.assistantWork=request.assistantWork
     if (caller) {
       agent.caller = caller
       agent.knownSessions ??= {}; agent.knownSessions[caller.sessionId] = caller.deviceId
@@ -98,11 +89,6 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
       } catch (error) { agent.birthGroup = { chatId: request.birthGroupChatId, status: 'failed', error: error.message } }
     }
     await store.save()
-    if(request.assistantWork) {
-      request.result={...snapshot(agent),assistant_work_target:{session_id:agent.sessionId,device_id:deviceId}}
-      await store.save();publish()
-      return request.result
-    }
     if (request.deferredAttachmentInput) {
       request.result = snapshot(agent)
       await store.save(); publish()
@@ -117,7 +103,7 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
     return request.result
   }
   const provision = async (requestId, action, caller = null, inputDataProof = null, options = {}) => {
-    const key = action.assistant_work ? `assistant-work:${assistantWorkIntentSchema.parse(action.assistant_work).operation_id}` : action.clientRequestId ? `client:${uuid(action.clientRequestId, 'clientRequestId')}` : required(requestId, 'request id')
+    const key = action.clientRequestId ? `client:${uuid(action.clientRequestId, 'clientRequestId')}` : required(requestId, 'request id')
     const active = provisioning.get(key)
     if (active) {
       // Even concurrent retries must pass the durable intent check before reusing the answer.

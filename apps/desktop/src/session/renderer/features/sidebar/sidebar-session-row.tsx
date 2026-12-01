@@ -31,14 +31,14 @@ import type { SessionBranchSummary } from './sidebar-session-branch';
 // (#6264,sidebar-remote-conversation-item)共用这一份 —— 行长得一模一样,只有数据来源和动作落点不同。
 // ❌ 给远端另抄一份行:两份迟早分叉(行高、浮层底色、命中区这些都是 owner 逐条实机校过的)。
 
-export type SessionRowQuickActions = {
+type SessionRowQuickActions = {
   isPinned: boolean;
   onSetPinned: (pinned: boolean) => void;
   archiveLabel: string;
   onArchive: () => void;
 };
 
-export type SessionRowShellProps = {
+type SessionRowShellProps = {
   rowRef?: React.Ref<HTMLDivElement>;
   sessionId: string;
   /** 'tree' nests under a project; 'section' rows (Pinned / Tasks) sit flush left. */
