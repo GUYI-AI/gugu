@@ -1,4 +1,4 @@
-import type { CredentialUseBinding } from '../session/main/core/browser/credential-use-contract'
+import type { CredentialUseBinding } from '../sessionpage/host-api/permissions'
 import { PasswordFactWindow, PasswordPermissionError, passwordUnavailable, type LivePasswordFact } from './password-facts'
 import { decidePasswordUsePermission, type PasswordPermissionCaller, type PasswordResourceAuthority } from './password-policy'
 import { requirePasswordProtections, type PasswordExecutionMode, type PasswordProtectionFacts } from './password-readiness'
