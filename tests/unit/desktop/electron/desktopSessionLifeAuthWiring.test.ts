@@ -17,15 +17,21 @@ function setup(serverMode = false) {
     SERVER_MODE: serverMode, sessionLifeBooted: false, emdashBoot: boot.promise,
     createLogger: () => ({ error }),
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('function bootedSessionLife()')
-  const end = source.indexOf('\n// 「帮助改进咕咕」', start)
-  const watchStart = source.indexOf('    // session-life signs in once the backend')
-  const watchEnd = source.indexOf('    // 认回重启前留在 tmux', watchStart)
-  if (start < 0 || end < 0 || watchStart < 0 || watchEnd < 0) throw new Error('Missing desktop session-life auth wiring')
   const config = { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
-  const { outputText } = ts.transpileModule(`${source.slice(start, end)}\n${source.slice(watchStart, watchEnd)}\n;({ sessionLifeLeaveIfChanging, sessionLifeEnter })`, config)
-  const sessionLife = runInNewContext(outputText, globals) as {
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-session-life-host.ts', import.meta.url), 'utf8')
+  const helperJs = ts.transpileModule(helper, config).outputText
+  const createDesktopSessionLifeHost = runInNewContext(`${helperJs}\nexports.createDesktopSessionLifeHost`, {
+    exports: {}, require: () => globals,
+  })
+
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const start = source.indexOf('const {\n  bootedSessionLife, sessionLifeLeaveIfChanging,')
+  const end = source.indexOf('\n})', start)
+  const watchStart = source.indexOf('    watchSessionLifeBoot(emdashBoot)')
+  const watchEnd = source.indexOf('\n', watchStart)
+  if (start < 0 || end < 0 || watchStart < 0 || watchEnd < 0) throw new Error('Missing desktop session-life auth wiring')
+  const { outputText } = ts.transpileModule(`${source.slice(start, end + 3)}\n${source.slice(watchStart, watchEnd)}\n;({ sessionLifeLeaveIfChanging, sessionLifeEnter })`, config)
+  const sessionLife = runInNewContext(outputText, Object.assign(globals, { createDesktopSessionLifeHost })) as {
     sessionLifeLeaveIfChanging(nextUserId: string | null): Promise<void>
     sessionLifeEnter(): Promise<void>
   }

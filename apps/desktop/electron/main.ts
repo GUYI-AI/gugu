@@ -163,6 +163,7 @@ import { startDesktopQuestionCardSync } from './question-card-host'
 import './sessionpage/emdash-agent-registry' // load order only: used by ./sessionpage/life-source-host
 import './sessionpage/session-addressing' // load order only: used by ./sessionpage/desktop-session-identities
 import { installSessionLifeSourceHost } from './sessionpage/life-source-host'
+import { createDesktopSessionLifeHost } from './sessionpage/desktop-session-life-host'
 import { createSessionInboxHost } from './sessionpage/inbox-host'
 import { droidDaemonSessionDelivery } from './sessionpage/droid-daemon-session-delivery'
 import { opencodeServeAttachSessionDelivery } from './sessionpage/opencode-serve-attach-delivery'
@@ -932,20 +933,13 @@ const resumeAccountClosureV2 = createAccountClosureV2Recovery({
   desktopClosureV2Host,
   mainWindow: () => mainWindow,
 })
-/** Booted ⇒ the bridge is loaded; a missing bridge here is a broken boot, said loudly. */
-function bootedSessionLife() {
-  const bridge = loadEmdashBridge()
-  if (!bridge) throw new Error('session-life: the session page module is not loaded')
-  return bridge.sessionLife()
-}
-async function sessionLifeLeaveIfChanging(nextUserId: string | null): Promise<void> {
-  const current = accountId()
-  if (sessionLifeBooted && current && current !== nextUserId) await bootedSessionLife().signOut()
-}
-async function sessionLifeEnter(): Promise<void> {
-  const userId = accountId()
-  if (sessionLifeBooted && userId && (SERVER_MODE || !await desktopClosureHost().isPaused(userId))) await bootedSessionLife().signIn(userId)
-}
+const {
+  bootedSessionLife, sessionLifeLeaveIfChanging, sessionLifeEnter, watchSessionLifeBoot,
+} = createDesktopSessionLifeHost({
+  serverMode: SERVER_MODE, accountId, readAuth, loadEmdashBridge, desktopClosureHost,
+  isBooted: () => sessionLifeBooted,
+  markBooted: () => { sessionLifeBooted = true },
+})
 // 「帮助改进咕咕」开关在所有桌面版上都记;真正发送仍只在配好接收地址的已发布 Beta 上(下一段)。
 const errorSummaryConsent = registerErrorSummaryConsent({
   eligible: !SERVER_MODE,
@@ -1661,12 +1655,7 @@ app.whenReady().then(async () => {
       .catch((error: unknown) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Adopting task names failed'))
     refreshPlatformCredentials()
     syncResourceMonitorPermission(emdashBoot, deviceActionsRuntime)
-    // session-life signs in once the backend that owns it is up; later account changes come through the auth IPC.
-    void emdashBoot.then(async () => {
-      sessionLifeBooted = true
-      const auth = await readAuth()
-      if (auth?.userId && (SERVER_MODE || !await desktopClosureHost().isPaused(auth.userId))) await bootedSessionLife().signIn(auth.userId)
-    }).catch((error: unknown) => createLogger('session-life').error({ error: String(error) }, 'session-life could not sign in at boot'))
+    watchSessionLifeBoot(emdashBoot)
     // 认回重启前留在 tmux 里的平台会话(#7120):它读 tmux 名与平台票账本,两样都是 boot 里段 2 迁移改的
     // (task-to-session 改 tmux 名、session-naming 改账本键)—— 先读就把旧名下活着的会话判死、删掉它的取票文件。
     // 所以与下面的开机重注册一样排在 boot 之后。只读本机、不等登录;boot 失败也照样跑,终端腿与启动结清都在等它落定。
