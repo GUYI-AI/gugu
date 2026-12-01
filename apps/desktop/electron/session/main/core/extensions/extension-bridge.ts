@@ -51,7 +51,8 @@ import {
   callRefusal,
   type CallRefusalCaller,
 } from '@shared/extensions/bridge-protocol';
-import type { ExtensionHostAction, ExtensionHostActionOrigin, ExtensionHostActionResult } from '@shared/extensions/host-actions';
+import type { ExtensionHostAction, ExtensionHostActionResult } from '@shared/extensions/host-actions';
+import { requireHost } from './extension-bridge-host';
 import { appContextMenuOf } from '@shared/extensions/app-context-menu';
 import { EXTENSION_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
 import type { AnnotationConversation } from '@shared/browser-annotation';
@@ -69,6 +70,7 @@ import { agentReport } from '@shared/extensions/agent-view';
 import { stopResourceWatches } from './app-resource-watches';
 import { stopVoiceWatches } from './app-voice-note-watches';
 import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/core/extensions/app-files';
+export { extensionPresentation, setExtensionBridgeHost, type ExtensionBridgeHost } from './extension-bridge-host';
 
 /**
  * The host side of the extension bridge.
@@ -1202,68 +1204,6 @@ export function updateAppSurfaceData(webContentsId: number, surfaceId: string, d
   pushContext(webContentsId);
 }
 
-/**
- * Host callbacks the bridge needs but must not implement itself.
- *
- * Renaming a tab, badging it, opening a browser tab and delivering a message
- * are all things the **host** does; the bridge only decides whether the ask is
- * allowed. Keeping them injected is what stops this module from reaching into
- * the tab store and the conversation store, and is why it stays unit-testable
- * without Electron.
- */
-export interface ExtensionBridgeHost {
-  /**
-   * Hands one allowed action to whoever draws it. Throws if it cannot be
-   * delivered — a surface that asked for something and got silence would have
-   * no way to tell "done" from "went nowhere".
-   */
-  deliver(
-    origin: ExtensionHostActionOrigin & { embedderId: number | null },
-    action: ExtensionHostAction
-  ): Promise<ExtensionHostActionResult>;
-  /**
-   * Host-side facts main cannot compute on its own (language, theme) plus the
-   * window state it can (fullscreen), read together so one call answers「用户此刻
-   * 看到的是什么样子」.
-   */
-  presentation(): {
-    locale: string;
-    themeMode: 'light' | 'dark';
-    /** The person's color theme, when one is on (`ExtensionHostContext.themeColors`). */
-    themeColors?: Readonly<Record<string, string>>;
-    fullscreen: boolean;
-    /**
-     * Whether gugu's window is in the foreground.
-     *
-     * Sits with `fullscreen`, not with the renderer's report, for the reason
-     * `ExtensionSurfaceMetrics` already states: it is a window fact main reads
-     * directly, and a second reporter would mean one truth with two sources.
-     */
-    windowFocused: boolean;
-  };
-  /**
-   * The signed-in account's own 咕咕号, for a person's page (`operator.guguNumber`): `undefined` while it is still being
-   * looked up, `null` when the account has none or the lookup failed. A change is announced as a presentation change.
-   */
-  selfGuguNumber(): number | null | undefined;
-}
-
-let host: ExtensionBridgeHost | null = null;
-
-export function setExtensionBridgeHost(next: ExtensionBridgeHost | null): void {
-  host = next;
-}
-
-/** The same presentation facts every App context receives, also when no App page can be opened. */
-export function extensionPresentation(): ReturnType<ExtensionBridgeHost['presentation']> {
-  return requireHost().presentation();
-}
-
-function requireHost(): ExtensionBridgeHost {
-  if (!host) throw new Error('App bridge host is not installed');
-  return host;
-}
-
 /** Sends one action to the renderer that draws this surface: a tab of a task, or a slot in no task (`sessionId` null). */
 /** Native guest shortcuts use the same host-stamped own-tab action as navigation.go. */
 export async function forwardSurfaceNavigation(webContentsId: number, delta: -1 | 1): Promise<void> {
@@ -1617,47 +1557,6 @@ export async function deliverSurfaceIntent(extensionId: string, intent: AppSurfa
     },
   }));
   return tellSurfaceIntent(extensionId, intent, pages);
-}
-
-/**
- * #1925 (46) Each page of this App the person works is told what `gugu.bindings.work` answers now — after the window read the
- * ledger again or changed the task drawn in the App's panel (`onWorkChanged`; a refusal is heard as `unavailable`). One telling
- * per App at a time: changes meanwhile are told once more after it, the newest; the same answer twice is told once.
- */
-const workTellings = new Map<string, Promise<void>>();
-const workAgain = new Set<string>();
-const workTold = new Map<string, string>();
-export function pushBindingWork(extensionId: string): Promise<void> {
-  const running = workTellings.get(extensionId);
-  if (running) {
-    workAgain.add(extensionId);
-    return running;
-  }
-  const telling = (async () => {
-    do {
-      workAgain.delete(extensionId);
-      await tellBindingWork(extensionId);
-    } while (workAgain.has(extensionId));
-  })().finally(() => workTellings.delete(extensionId));
-  workTellings.set(extensionId, telling);
-  return telling;
-}
-async function tellBindingWork(extensionId: string): Promise<void> {
-  const { appBindingWorkHeard, workBindingName } = await import('./app-work-binding');
-  // Uninstalled meanwhile: its pages are gone with it.
-  if (!extensionsService().isInstalled(extensionId)) return void workTold.delete(extensionId);
-  const name = workBindingName(extensionsService().get(extensionId).manifest);
-  const pages = [...bindings].filter(([, binding]) => binding.extensionId === extensionId && binding.operator.kind === 'person');
-  // No page the person works: nothing to tell, nothing asked.
-  if (!name || pages.length === 0) return void workTold.delete(extensionId);
-  const work = await appBindingWorkHeard(extensionId, name);
-  const said = JSON.stringify(work);
-  if (workTold.get(extensionId) === said) return;
-  workTold.set(extensionId, said);
-  for (const [webContentsId, binding] of pages) {
-    const contents = webContents.fromId(webContentsId);
-    if (bindings.get(webContentsId) === binding && contents && !contents.isDestroyed()) sendEvent(contents, { type: 'bindingWork', work });
-  }
 }
 
 /** Re-pushes context to every open surface and background page — used when theme or language moves. */
@@ -2352,18 +2251,6 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
       }
       const { appBoundSchedules, appBoundScheduleControl } = await import('./app-bound-schedules');
       return await (method === 'bindingsSchedules' ? appBoundSchedules : appBoundScheduleControl)(caller.extensionId, args);
-    }
-    case 'bindingsWork':
-    case 'bindingsOpenWork':
-    case 'bindingsCloseWork': {
-      // #1925 (46) As its files (#1927): the binding is the person's, so a page an agent works reads none of its work.
-      const page = thePage(caller);
-      if (page.operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works reads none of its work'), { code: 'denied' });
-      const work = await import('./app-work-binding');
-      if (method === 'bindingsWork') return await work.appBindingWork(caller.extensionId, args);
-      const act = (action: ExtensionHostAction) => deliver(page, action);
-      if (method === 'bindingsOpenWork') return await work.appOpenWork(caller.extensionId, page, args, act);
-      return await work.appCloseWork(caller.extensionId, args, act);
     }
     // 64 Answered where the page is drawn (the preload tells its host, extension-bridge-preload.ts): nothing to do here.
     case 'ready':

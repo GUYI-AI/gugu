@@ -17,7 +17,7 @@ import { Popover } from '@/components/ui/Popover';
 import { CONVERSATION_CAPSULE_CLASS, CONVERSATION_CAPSULE_LAYER_CLASS } from './conversation-capsule';
 
 /** Props for GenericTabItem — aligns with TabBarItemProps<any> for convenience. */
-export interface GenericTabItemProps {
+interface GenericTabItemProps {
   tab: ResolvedTab;
   host: TabHost;
   ctx: TabViewContext;

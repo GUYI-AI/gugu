@@ -11,7 +11,7 @@ import { resolveModelProvider } from './model-provider';
 import { openCustomModelRouteRepair } from '@renderer/lib/open-shell-settings';
 
 /** Which vendor an address belongs to: its registrable domain without the public suffix (`api.deepseek.com` → `deepseek`). An IP or a local name has none. */
-export function vendorTag(baseUrl: string | undefined): string | undefined {
+function vendorTag(baseUrl: string | undefined): string | undefined {
   return (baseUrl && getDomainWithoutSuffix(baseUrl)) || undefined;
 }
 
@@ -44,7 +44,7 @@ export function numberSharedLabels<T>(items: readonly T[], labelOf: (item: T) =>
 }
 
 /** What a harness's own sign-in reads as: the sign-in reading's kind, and the plan reading when there is one. */
-export type OwnSignIn = { credentialKind?: 'subscription' | 'api-key'; plan?: SubscriptionPlanReading | null };
+type OwnSignIn = { credentialKind?: 'subscription' | 'api-key'; plan?: SubscriptionPlanReading | null };
 
 /**
  * The tag on a harness's own models (owner 11-24 draft): signed in with a plan, the plan as the vendor sells it

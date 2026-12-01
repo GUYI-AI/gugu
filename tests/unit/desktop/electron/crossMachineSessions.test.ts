@@ -770,13 +770,6 @@ describe('a sleeping cloud computer', () => {
 })
 
 
-it('prepares a dormant work seat only through the dedicated capability and never falls back to old spawn', async () => {
-  const { xm, call } = makeCrossMachine(async (_device, channel) => channel === 'assistantWork.prepare'
-    ? { error: { code: 'unknown_method', message: 'No handler registered for assistantWork.prepare' } } : { result: { started: true } })
-  await expect(xm.runOnDevice('dev-b', CALLER, { action: 'spawn', assistant_work: { version: 1 }, prompt: 'task' })).rejects.toMatchObject({ code: 'SESSION_DEVICE_OUTDATED' })
-  expect(call).toHaveBeenCalledOnce()
-  expect(call.mock.calls[0]?.[1]).toBe('assistantWork.prepare')
-})
 
 it.each([false, true])('thinking requires the receiving router capability; ordinary spawn remains compatible (supportsThinking=%s)', async (supportsThinking) => {
   const handlers = new Map<string, (event: { sender: { id: number } }, ...args: unknown[]) => unknown>()

@@ -7,9 +7,9 @@ import { billingLinksAvailable } from '@/lib/appLinks';
 import { errorSentence } from '@gugu/session-shared';
 
 /** 原因上的那一个按钮(规格原因表的按钮列);`null` = 只说一句(没有动作能改变它)。 */
-export type GuguReasonAction = 'retry' | 'switch-model' | 'join-membership' | 'sign-in' | 'model-settings' | null;
+type GuguReasonAction = 'retry' | 'switch-model' | 'join-membership' | 'sign-in' | 'model-settings' | null;
 
-export type GuguReasonCopy = {
+type GuguReasonCopy = {
   copy: SessionMessageKey;
   /** 能说出是哪个咕咕模型时用的那一句(`{model}` = 「咕咕 X」,照模型按钮上的叫法)。 */
   named?: SessionMessageKey;
@@ -71,7 +71,7 @@ export function guguReasonText(kind: GuguCatalogReason, translate: Translate, mo
 }
 
 /** 各个界面手上真接得上的动作;没给的就不摆那颗按钮(控件要么真生效,要么不渲染)。 */
-export type GuguReasonHandlers = {
+type GuguReasonHandlers = {
   /** 人点的再试一次(调用方先清这条会话的取票退避,真去问一次)。 */
   retry?: () => void;
   switchModel?: () => void;

@@ -6,7 +6,7 @@ import {
   type NestedFileNode,
 } from '@renderer/features/sessions/file-tree/tree-utils';
 
-export interface ChangesTree<T extends ChangeRow = ChangeRow> {
+interface ChangesTree<T extends ChangeRow = ChangeRow> {
   rootNodes: NestedFileNode[];
   changeByPath: Map<string, T>;
   directoryPaths: Set<string>;

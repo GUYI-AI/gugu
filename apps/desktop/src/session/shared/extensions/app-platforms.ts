@@ -31,7 +31,6 @@ export const PHONE_CAPABILITY_SUPPORT = {
   'assistant:status': 'available',
   'assistant:open': 'available',
   'assistant:rename': 'available',
-  'chat:work': 'available',
   'chat:voice-notes:record': 'available',
   'agents:read': 'available',
   'agents:read:all': 'agent',

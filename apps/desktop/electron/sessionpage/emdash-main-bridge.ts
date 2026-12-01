@@ -8,7 +8,6 @@
 export { injectEmdashPromptDetached } from '../session/main/core/acp/inject-prompt'
 export { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 export { recordConfirmedDeviceSleep } from '../session/main/core/activity/collector'
-export { readAssistantWorkOwnerReceipts } from '../session/main/core/sessions/assistant-work-owner-receipts'
 export { commitOwnerNotification } from '../session/main/core/sessions/owner-notifications'
 export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from '../session/main/core/sessions/password-beta-delivery'
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers } from '../password-vault/beta-host'
@@ -37,7 +36,6 @@ export {
   setSessionAdmissionPreparation,
   assistantPanelLocal,
   readCurrentActivityInput,
-  readCurrentAssistantWorkInput,
   disposeEmdashModule,
   emdashRpcRouter,
   // @@@sessionpage TASKPAGE-FUSION — control-channel entries: the host injects a new ACP turn into a
@@ -92,7 +90,6 @@ export {
   runRemoteSessionAction,
   // 离开这台机器的动作:本地项目 id 不出这台机器(cross-machine-sessions 的唯一出口 call 调它)。
   assertOutboundProjectIds,
-  readAssistantWorkReceipts,
   sessionCallerFacts,
   localSessionIds,
   // 宿主的唤醒入口要读它:引擎进程在不在跑、归宿主还是 tmux(漏在这里只会在唤醒时才发现)。

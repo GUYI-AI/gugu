@@ -1212,6 +1212,13 @@ button, [role="button"] {
 /* The composer layer's height, written on the transcript's scroller and read there only (ChatRoot, assistant-task-chat.css):
    not inherited, so a change of the composer's height restyles the scroller, ❌ every row in it. */
 @property --chat-composer-slot-h { syntax: '<length>'; inherits: false; initial-value: 0px; }
+/* A message stream's top edge: what scrolls up under the head fades out instead of being cut (group, topic: MessageList;
+   session page: ChatTranscript). A mask, so it follows whatever page is behind it in either theme. It grows over the first
+   48px of scroll and stays: at the very top the first message is not washed out. Scroll-driven like .gg-topic-list:
+   no listener, so a pane switched away and back reads its fade off the scroll position it kept. */
+@property --gg-scroll-top-fade { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes gg-scroll-top-fade-in { from { --gg-scroll-top-fade: 0px; } to { --gg-scroll-top-fade: 48px; } }
+.gg-scroll-top-fade { mask-image: linear-gradient(to bottom, transparent, var(--color-white) var(--gg-scroll-top-fade)); animation: gg-scroll-top-fade-in linear both; animation-timeline: scroll(self); animation-range: 0 48px; }
 
 textarea::placeholder,
 input::placeholder {
@@ -2306,6 +2313,8 @@ body.barcode-scanner-active #root {
    四周各让 5px:占一枚一位数计数(18×18)的位置、落在它正中 —— 与上下行的数同一列,收起成头像列时也落在数落的那个角上。
    它不装字:❌ 吃 .gg-chip 那条按字号长高的 min-height(吃了就被撑成 8×18 的竖长条)。 */
 .gg-chip[data-shape='dot'] { flex: none; width: 8px; height: 8px; min-height: 0; margin: 5px; padding: 0; background: var(--faint-fg); }
+/* 红点:同一枚点,tone=danger —— 你在会话页问的那一轮 agent 答完了、你还没看(会话行,设计 12-01)。 */
+.gg-chip[data-shape='dot'][data-tone='danger'] { background: var(--danger-solid); }
 /* A row's unread mark on its avatar's top-right corner (AvatarUnread): the count's left edge 12px in from the avatar's
    right edge, its top 2px above the avatar. */
 .gg-avatar-unread { position: relative; display: inline-flex; flex: none; }

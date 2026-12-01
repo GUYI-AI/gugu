@@ -10,19 +10,19 @@ import type { GuguToolsOff } from '@shared/gugu-tool-groups';
 import type { LibraryMcpCheck, LibraryMcpHarnessServer, LibraryMcpProvided, LibraryMcpServer } from '@shared/mcp-library';
 
 /** The MCP library of a library host (@@@client-state-model). No push: `reload` reads it again. */
-export const mcpLibraryServers = replica({
+const mcpLibraryServers = replica({
   name: 'mcpLibraryServers',
   scope: 'device',
   read: (_owner: string, hostKey: string): Promise<LibraryMcpServer[]> => libraryHostOf(hostKey).mcpLibrary.list(),
 })
 
-export const mcpProvided = replica({
+const mcpProvided = replica({
   name: 'mcpProvided',
   scope: 'device',
   read: (_owner: string, hostKey: string): Promise<LibraryMcpProvided> => libraryHostOf(hostKey).mcpLibrary.provided(),
 })
 
-export const harnessMcpServers = replica({
+const harnessMcpServers = replica({
   name: 'harnessMcpServers',
   scope: 'device',
   read: async (_owner: string, hostKey: string, agentId: string): Promise<LibraryMcpHarnessServer['server'][]> =>

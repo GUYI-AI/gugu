@@ -5,7 +5,7 @@ import { PanelSlot } from '@renderer/lib/layout/panel-slot';
 import { PanelTrack } from '@renderer/lib/layout/panel-track';
 import { cn } from '@renderer/utils/utils';
 
-export interface TrackCutChild {
+interface TrackCutChild {
   id: string;
   /** The least this child may be along the cut (px). */
   min: number;

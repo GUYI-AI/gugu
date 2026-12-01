@@ -28,7 +28,7 @@ import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import { frpcConfig, startFrpc, type FrpcRunner } from './frpc-runner'
 
 /** 桌面登进来用的用户名(只是个标签:命令一律以账号进程的系统用户跑)。 */
-export const TUNNEL_SSH_USER = 'gugu'
+const TUNNEL_SSH_USER = 'gugu'
 
 /** 一个账号进程最多同时记多少把桌面钥匙(超了丢最早登记的)。 */
 const MAX_AUTHORIZED_KEYS = 32

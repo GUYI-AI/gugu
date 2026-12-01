@@ -334,17 +334,6 @@ function perform(sessionId: string | null, tabId: string, action: ExtensionHostA
         if (action.uncover) readAppHostLayerBridge()?.close(extensionId);
         setAppConversationPanelCollapsed(extensionId, action.collapsed);
       });
-    // #1925 (46) Main checked the account, the grant, the assistant's chat and the row: the shell draws that task in the App's
-    // panel, or takes it away. The shell's bridge refuses an account or a row it does not have now.
-    case 'openWork':
-    case 'closeWork': {
-      // #1925 (46) The host page over the App's panel (lib/appHostLayerBridge.ts): opening a task replaces any page there;
-      // closing takes away a task only, never another host page the person opened.
-      const bridge = readAppHostLayerBridge();
-      if (!bridge) throw new Error('This window draws no host pages over an App');
-      if (action.kind === 'closeWork') return bridge.close(extensionId, 'work');
-      return bridge.open(extensionId, { kind: 'work', ownerId: action.ownerId, workId: action.workId, sessionId: action.sessionId });
-    }
     // The chat shell takes them (MainLayout: another chat comes up first), as the phone's page gives them.
     case 'showMessage':
       return openLinkTarget({ kind: 'chat', chatId: action.detail.chatId, messageId: action.detail.messageId });

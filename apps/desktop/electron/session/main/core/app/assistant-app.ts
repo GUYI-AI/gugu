@@ -4,11 +4,7 @@ import { ASSISTANT_BINDING_ARGS, ASSISTANT_BINDING_RPC, pickAssistant } from '@g
 import { listAgentsForExtension } from '@main/core/extensions/extension-agents';
 import { currentAccountAccessToken } from '@main/core/extensions/account-token';
 import { messageAgentFromHostApp, AppSendError } from '@main/core/extensions/extension-send';
-import { notifyFromNativeProgram } from '@main/core/extensions/extension-programs';
-import { ASSISTANT_PANEL_APP, ASSISTANT_PANEL_SERVER } from '@shared/extensions/assistant-app';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types';
-import { z } from 'zod';
-import { assistantWorkForAgent, onAssistantWorkChanged } from '../../../../sessionpage/assistant-work';
+import { ASSISTANT_PANEL_APP } from '@shared/extensions/assistant-app';
 
 async function account() {
   const token = await currentAccountAccessToken();
@@ -25,7 +21,7 @@ export async function callAssistantApp(verb: string, input: unknown, expectedOwn
   if (expectedOwnerId && ownerId !== expectedOwnerId) throw new AppSendError('denied', 'Account changed');
   const args = input as Record<string, unknown> | null;
   if (!args || typeof args !== 'object' || Array.isArray(args)) throw new AppSendError('invalid', 'App arguments must be an object');
-  if (!expectedOwnerId && (verb === 'dispatch' || (verb === 'callProgram' && args.name === 'assistant_work_clear'))) {
+  if (!expectedOwnerId && verb === 'dispatch') {
     throw new AppSendError('denied', 'The App view is not bound to an account');
   }
   if (verb === 'dispatch' || verb === 'listAgents') {
@@ -51,31 +47,5 @@ export async function callAssistantApp(verb: string, input: unknown, expectedOwn
     const receipt = await messageAgentFromHostApp(ASSISTANT_PANEL_APP, 'all-machines', { agentId: `user:${agentId}`, text: args.text, delivery: 'defer' });
     return { to: { agent: `user:${agentId}` }, ...receipt };
   }
-  if (verb === 'callProgram') {
-    if (args.server !== undefined && args.server !== ASSISTANT_PANEL_SERVER) throw new AppSendError('invalid', 'Unknown assistant App program');
-    if (args.name === 'assistant_work_list' || args.name === 'assistant_work_clear') {
-      z.object({}).strict().parse(args.arguments ?? {});
-      const client = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
-      const { data, error } = await client.rpc(ASSISTANT_BINDING_RPC, ASSISTANT_BINDING_ARGS);
-      if (error) throw new AppSendError('failed', 'Could not verify the personal assistant');
-      const personal = pickAssistant(data);
-      if ((await account()).ownerId !== ownerId) throw new AppSendError('denied', 'Account changed');
-      const store = personal ? assistantWorkForAgent(personal.agentId) : null;
-      if (!store) throw new AppSendError('failed', 'Personal assistant recovery state is not available on this device');
-      if (args.name === 'assistant_work_clear') store.clear();
-      const result = { version: 1, items: store.list() };
-      return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: { result } } satisfies CallToolResult;
-    }
-    throw new AppSendError('invalid', 'Unknown assistant App tool');
-  }
   throw new AppSendError('denied', 'This verb is not offered by the assistant App');
 }
-
-/** The same programNotification event an extension page receives. State remains in the resource store. */
-export function notifyAssistantApp(ownerId: string, resource: string): void {
-  notifyFromNativeProgram({ ...ASSISTANT_PANEL_APP, server: ASSISTANT_PANEL_SERVER }, {
-    method: 'notifications/resources/updated', params: { ownerId, resource },
-  });
-}
-
-onAssistantWorkChanged(() => { void account().then(({ ownerId }) => notifyAssistantApp(ownerId, 'pending-work')).catch(() => undefined); });

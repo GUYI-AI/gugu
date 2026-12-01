@@ -25,7 +25,7 @@ export const STATUS_MESSAGE_KEY: Record<SessionHistoryStatus, SessionMessageKey>
 };
 
 /** 行上的动作按状态定(spec session-page「会话历史」):活跃 → 打开;已归档 → 恢复;未导入 → 导入(沿用导入管道,导完直接进对话)。 */
-export const ACTION_MESSAGE_KEY: Record<SessionHistoryStatus, SessionMessageKey> = {
+const ACTION_MESSAGE_KEY: Record<SessionHistoryStatus, SessionMessageKey> = {
   active: 'sessionHistory.open',
   archived: 'sessionHistory.restore',
   'not-imported': 'sessionHistory.import',

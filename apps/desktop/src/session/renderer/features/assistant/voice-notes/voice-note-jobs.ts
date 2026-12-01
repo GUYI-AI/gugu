@@ -52,7 +52,7 @@ import { voiceRecorder, type RecordedSegment, type RecorderError } from './voice
 
 // ── 此刻在跟哪位助理、它家哪台打交道(助理 App 每次渲染时交进来) ─────────────────────────────
 
-export type VoiceNotesContext = {
+type VoiceNotesContext = {
   deviceId: string;
   /** 它住哪:眼前这台走本机,别的机器走那台的线(homeTarget)。 */
   home: AssistantHomePlace;
@@ -87,11 +87,11 @@ export function subscribeVoiceNotesContext(listener: () => void): () => void {
   };
 }
 
-export function voiceNotesDir(machine: AssistantMachine): string {
+function voiceNotesDir(machine: AssistantMachine): string {
   return joinPath(machine.paths.memoryDir, VOICE_NOTES_DIR);
 }
 
-export function voiceNoteDir(machine: AssistantMachine, id: string): string {
+function voiceNoteDir(machine: AssistantMachine, id: string): string {
   return joinPath(voiceNotesDir(machine), id);
 }
 

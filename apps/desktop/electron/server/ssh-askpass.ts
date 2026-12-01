@@ -26,7 +26,7 @@ export type AskpassQuestion = {
 /** 回答;null = 人取消了。 */
 export type AskpassHandler = (question: AskpassQuestion) => Promise<string | null>
 
-export type AskpassSession = {
+type AskpassSession = {
   /** 交给 ssh 子进程的环境变量。 */
   env: NodeJS.ProcessEnv
   close: () => Promise<void>

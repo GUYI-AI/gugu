@@ -11,9 +11,9 @@ import { log } from '@renderer/utils/logger';
  * agent's chat-list row (sidebarStore.rowOfSession = null), so it is pinned among the conversations (the chat's pin).
  * Every session menu reads it here, so 置顶 in the tab and in the chat list are one state.
  */
-export type RowPin = { pinned: boolean; setPinned: (pinned: boolean) => void };
+type RowPin = { pinned: boolean; setPinned: (pinned: boolean) => void };
 /** Which row 置顶 acts on. A chat-list row is already a row of the left list: 固定到左侧栏 has nothing to add there. */
-export type RowPinned = RowPin & { row: 'session' | 'chat' };
+type RowPinned = RowPin & { row: 'session' | 'chat' };
 
 /** `session` = the session's own pin and how the caller writes it (its store), used when the row is the session's. */
 export function rowPinOf(projectId: string, sessionId: string, session: RowPin): RowPinned {

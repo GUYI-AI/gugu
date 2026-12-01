@@ -12,7 +12,7 @@ export type UnregisteredProjectPhase =
   | 'registering' // db insert
   | 'error';
 
-export type UnmountedProjectPhase = 'opening' | 'error' | 'closing' | 'idle';
+type UnmountedProjectPhase = 'opening' | 'error' | 'closing' | 'idle';
 
 /**
  * Holds all mounted-only state for a project. Created atomically by
@@ -135,7 +135,7 @@ export type UnregisteredProject = ProjectStore & {
   error: string | undefined;
 };
 
-export type UnmountedProject = ProjectStore & {
+type UnmountedProject = ProjectStore & {
   state: 'unmounted';
   data: LocalProject;
   phase: UnmountedProjectPhase;

@@ -15,7 +15,7 @@ import { peekInstalledAppsTracked, type InstalledApps } from './installed-extens
  * extension can lean on. Refs #2374.
  */
 
-export interface ExtensionDeclaredCommand {
+interface ExtensionDeclaredCommand {
   id: string;
   title: string;
 }

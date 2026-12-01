@@ -18,7 +18,7 @@ export function createSessionTabPersistor(ctx: SessionTabContext): TabViewPersis
   });
 }
 
-export function normalizeTabGroupsSnapshot(
+function normalizeTabGroupsSnapshot(
   snapshot: TabGroupsSnapshot,
   workspacePath: string | undefined
 ): TabGroupsSnapshot {

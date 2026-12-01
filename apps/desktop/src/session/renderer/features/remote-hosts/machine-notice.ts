@@ -12,7 +12,7 @@ import { isSshAttention, machineBlockIsStatus, machineNoticeLabel, machineUnavai
  * 正在连 / 重连的提示等这么久才出现:一次转瞬的重连(几百毫秒)不值得打扰人 ——
  * 出现又消失的提示本身就是闪烁。已经出现了的,后面的变化立刻换,不再等。
  */
-export const CONNECTING_NOTICE_DELAY_MS = 2_500;
+const CONNECTING_NOTICE_DELAY_MS = 2_500;
 
 export type MachineNoticeSpec = Pick<Notice, 'title' | 'description' | 'tier' | 'waiting' | 'action'> & {
   /** 是个「还在试」的状态:先等 CONNECTING_NOTICE_DELAY_MS 看会不会自己好。 */

@@ -13,7 +13,7 @@ export interface PaneDimensionSink {
 }
 
 /** 任务浮层定位或显示期间可能出现短暂的零尺寸帧。 */
-export function isUsablePaneDimensions(width: number, height: number): boolean {
+function isUsablePaneDimensions(width: number, height: number): boolean {
   return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0;
 }
 
@@ -36,7 +36,7 @@ export function createPaneDimensionSink(): PaneDimensionSink {
 
 // ── Context ───────────────────────────────────────────────────────────────────
 
-export interface PaneDimensionsValue {
+interface PaneDimensionsValue {
   containerRef: React.RefObject<HTMLDivElement | null>;
   sink: PaneDimensionSink;
 }

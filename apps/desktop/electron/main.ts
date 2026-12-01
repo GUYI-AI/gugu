@@ -224,6 +224,7 @@ import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { attachAuxWindows, isOwnPage } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
 import { installAssistantHome } from './assistant-home'
+import { requiredIpcString, requiredSessionpageAgentId, requiredSessionpageFilePath, requiredSessionpageLeg } from './ipc-args'
 import { installProcessAssistantRules } from './assistant-rules-root'
 import { receivePhoneDeviceFile } from './phone-device-file'
 import {
@@ -262,8 +263,6 @@ import {
   type GuguIdentity,
 } from '@gugu/core/local/agent/deliveryEnvelope'
 import { handleUnifiedSessionMessage, type UnifiedRecipientResult } from './unified-session-message'
-import { enqueueAssistantWorkMessage } from './sessionpage/assistant-work-ledger'
-import {withAssistantWorkReply} from '@gugu/core/shared/assistantWorkReply'
 import { landTaskCardFirstTurn } from './sessionpage/task-card-first-turn'
 import { withQuestionCard } from './sessionpage/question-card'
 import { createQuestionCardSync } from './sessionpage/question-card-sync'
@@ -445,7 +444,6 @@ import { integrationCredentialStore } from './session/main/core/integrations/int
 import { applySessionMaterialization } from './session-materialization'
 import { createConnectionRuntime } from './sessionpage/connection-runtime'
 import { isPersonalAssistantAgent, isRetiredAssistant, personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
-import { assistantWorkForAgent } from './sessionpage/assistant-work'
 import { createStableMcpPersistence, persistedMcpGrantCount, sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import {
@@ -2454,16 +2452,6 @@ app.on('will-quit', () => { attachmentUploads.dispose(); void nativeFiles.drop()
 // @@@local-runtime-open - Opening a terminal window is strictly local, so it bypasses cloud device commands.
 // The renderer's harness selectors consume this exact main-process reachability decision.
 ipcMain.handle('agent-creation-tools:list', () => listAgentCreationTools())
-function requiredIpcString(value: unknown, field: string): string {
-  if (typeof value !== 'string' || !value.trim()) throw new Error(`${field} is required`)
-  return value.trim()
-}
-
-function requiredSessionpageLeg(value: unknown): 'acp' | 'tui' {
-  if (value === 'acp' || value === 'tui') return value
-  throw new Error('surface must be acp or tui')
-}
-
 // #6264 别的电脑经设备连接打开这台机器上的会话时,壳那几条(device-session-host.ts 的 REMOTE_SHELL_CHANNELS)
 // 问的是这里注册的同一个 handler。Electron 的 ipcMain 不交出已注册的 handler ⇒ 注册时另记一份。
 const remoteShellHandlers = new Map<string, Parameters<typeof ipcMain.handle>[1]>()
@@ -4180,20 +4168,6 @@ ipcMain.handle(SESSION_SHELL_CHANNELS.openFeedback, async (_event, context?: Fee
   return true
 })
 
-function requiredSessionpageAgentId(value: unknown): string {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new Error('Agent id 无效，无法解析任务会话')
-  }
-  return value.trim()
-}
-
-function requiredSessionpageFilePath(value: unknown): string {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new Error('文件路径无效，无法打开任务文件')
-  }
-  return value
-}
-
 async function ensureSessionpageSessionReady(
   sessionId: string,
   trigger: string,
@@ -4947,8 +4921,6 @@ app.whenReady().then(async () => {
       signal: AbortSignal,
     ): Promise<unknown> => {
       signal.throwIfAborted()
-      record=await withAssistantWorkReply(record,await emdash.readCurrentAssistantWorkInput(context.sessionId),async number=>
-        (await crossMachine().messageDeps(()=>remoteCaller(auth,context),signal).locateAgents({userIds:[],numbers:[number]})).numberToUserId.get(number))
       const prepareFiles = async (files: SessionFileInput[], targets: Array<{sessionId: string; deviceId?: string; agentId?: string}>) => {
           await crossMachine().assertFileHandoffSupported(targets.flatMap(target => target.deviceId && !target.agentId ? [target.deviceId] : []))
           const sender = await senderBinding(context, auth.userId)
@@ -4974,28 +4946,6 @@ app.whenReady().then(async () => {
       }
       return handleUnifiedSessionMessage(record, {
         prepareFiles,
-        localDeviceId: () => crossMachine().thisDevice().then(row => row.deviceId),
-        enqueueWork: enqueueAssistantWorkMessage,
-        workTitle:async(intent,targets)=>{
-          const store=assistantWorkForAgent(intent.assistant_id)
-          if(!store)throw new Error('Assistant dispatch reference is unavailable')
-          // Dispatch never waits on reachability: only a local task's title is read here. A remote or
-          // unreadable one keeps the requested title; the work list projects it from the device digest.
-          const target=targets.length===1?targets[0]:undefined
-          if(!target||target.deviceId!==(await crossMachine().thisDevice()).deviceId)return intent.title
-          return store.dispatchTitle(intent.work_id,intent.operation_id,async()=>{
-            const snapshot=await emdash.runSessionAction(context,{action:'get',session_id:target.sessionId},signal)
-            const title=(snapshot as {title?:unknown})?.title
-            if(typeof title!=='string')throw new Error('Addressed task has no readable title')
-            return title
-          }).catch((error:unknown)=>{
-            if(signal.aborted)throw error
-            createLogger('assistant/work').warn({workId:intent.work_id,error:String(error)},'assistant work title unavailable; dispatching with the requested title')
-            return intent.title
-          })
-        },
-        // gugu-dev#1708 The personal assistant is retired: a task it started has no one to report its work to.
-        enqueueReport: async () => { throw new Error('assistant_retired') },
         graphMessage: async (sessionIds, text, said) => await emdash.runSessionAction(
           context,
           { action: 'message', session_ids: sessionIds, text, ...said } as SessionAction,

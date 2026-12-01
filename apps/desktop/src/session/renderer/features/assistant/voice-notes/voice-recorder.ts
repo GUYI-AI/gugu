@@ -32,7 +32,7 @@ export type RecordedSegment = {
   voicedMs: number;
 };
 
-export type RecorderHandlers = {
+type RecorderHandlers = {
   onSegment: (segment: RecordedSegment) => void;
   onEnd: (info: { durationMs: number; interrupted: boolean }) => void;
 };

@@ -15,7 +15,7 @@ export type PaneLayoutNode =
 
 export type PaneEdge = 'left' | 'right' | 'top' | 'bottom';
 
-export const edgeOrientation = (edge: PaneEdge): PaneSplitOrientation =>
+const edgeOrientation = (edge: PaneEdge): PaneSplitOrientation =>
   edge === 'left' || edge === 'right' ? 'horizontal' : 'vertical';
 
 const before = (edge: PaneEdge) => edge === 'left' || edge === 'top';

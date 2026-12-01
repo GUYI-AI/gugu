@@ -2,7 +2,7 @@ import { useState, type ComponentProps } from 'react';
 import { RETAINED_SURFACE_HIDDEN_STYLE, SurfaceShown } from '@/lib/retainedSurface';
 
 /** The visible tabs, those holding what would be lost (`held`), plus at most three recently viewed tabs. Never mount an unvisited restored tab. */
-export const KEPT_HIDDEN_TABS = 3;
+const KEPT_HIDDEN_TABS = 3;
 
 export function useRetainedTabs(available: readonly string[], shown: readonly string[], held: readonly string[] = []): ReadonlySet<string> {
   const [recent, setRecent] = useState<readonly string[]>([]);

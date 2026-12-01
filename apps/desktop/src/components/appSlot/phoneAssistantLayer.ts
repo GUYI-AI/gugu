@@ -1,7 +1,6 @@
 import type { AppAssistantCounts, AppAssistantStatus } from '../../session/shared/extensions/assistant-binding'
 import type { PhoneAssistantScreen, PhoneSurfaceSection } from '../../session/shared/extensions/phone-binding'
 import type { AppSurfaceIntent } from '../../session/shared/extensions/unread-binding'
-import type { PushedWorkLedger } from '../../session/shared/extensions/work-binding'
 
 /**
  * The phone's assistant layer as the App host sees it (API 49): which App page it shows now and in which section, what the
@@ -17,8 +16,6 @@ export type PhoneLayerActions = {
   open(screen: PhoneAssistantScreen): void
   /** The layer's own assistant renamed as 自定义 saves a name (refused for any other agent). */
   rename(agentId: string, name: string): Promise<void>
-  /** The task's own conversation, drawn by the layer over the 任务 section (its back closes it); null closes it. */
-  openWork(work: { workId: string; sessionId: string } | null): void
   /** API 50 `removeVoiceNote`: the layer's own question before a voice note goes (删除“…”？); true = the person said yes. */
   confirmRemoval(question: { kind: 'voice-note'; title: string | null }): Promise<boolean>
 }
@@ -29,10 +26,6 @@ let actions: PhoneLayerActions | null = null
 let status: PhoneLayerStatus | null = null
 /** The 资料 rows' numbers, read by the layer (PhoneAssistantCounts.tsx) while the App is its page. */
 let counts: { ownerId: string; counts: AppAssistantCounts } | null = null
-/** The assistant's work list as the layer's own 任务 list reads it (API 46), and the task whose conversation it draws now. */
-let work: PushedWorkLedger | null = null
-let openWork: { ownerId: string; workId: string; sessionId: string } | null = null
-const workListeners = new Set<() => void>()
 const shownListeners = new Set<() => void>()
 const statusListeners = new Set<() => void>()
 const intentListeners = new Set<(intent: AppSurfaceIntent) => void>()
@@ -84,17 +77,5 @@ export const phoneAssistantLayer = {
   onIntent(listener: (intent: AppSurfaceIntent) => void): () => void {
     intentListeners.add(listener)
     return () => { intentListeners.delete(listener) }
-  },
-  work: (): PushedWorkLedger | null => work,
-  openWork: (): { ownerId: string; workId: string; sessionId: string } | null => openWork,
-  publishWork(next: PushedWorkLedger | null, open: { ownerId: string; workId: string; sessionId: string } | null): void {
-    if (same([work, openWork], [next, open])) return
-    work = next
-    openWork = open
-    for (const listener of workListeners) listener()
-  },
-  onWork(listener: () => void): () => void {
-    workListeners.add(listener)
-    return () => { workListeners.delete(listener) }
   },
 }

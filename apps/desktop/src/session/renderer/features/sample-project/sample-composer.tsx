@@ -121,7 +121,7 @@ function useSampleAgentNotice(): AgentNotice {
 }
 
 /** 哪一步没成,框下那一句说接下来能怎么做;内部原因只进日志(convertSampleProject 记)。 */
-export function sampleConversionFailureLine(failure: SampleConversionFailure, translate: Translate): string {
+function sampleConversionFailureLine(failure: SampleConversionFailure, translate: Translate): string {
   switch (failure.kind) {
     case 'no-default-directory':
       return translate('projects.sample.convert.noDirectory');

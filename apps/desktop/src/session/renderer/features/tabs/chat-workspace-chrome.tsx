@@ -98,8 +98,8 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   const leaving = mode === 'hidden' && !!tools && layout.isPaneShown(tools.paneId);
   const divided = (mode === 'split' || leaving) && !!tools;
   const toolsFirst = divided && layout.groups[0] === tools;
-  // Side by side with the tools on the right, the conversation and the tools are two cards (index.css): each gives half
-  // the gutter out of its cell.
+  // Side by side with the tools on the right, the conversation and the tools are the two halves of one card (index.css): the
+  // conversation's slot ends in the divider's pixel, the line between them.
   const toolCard = !!layout.chatToolCardPaneId;
   const full = mode === 'full';
   // @@@strip-in-cells — the strip's columns are rendered once each, into hosts: side by side each is the head of its
@@ -114,36 +114,6 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
     };
     return onPanelRest(column, read);
   }, [divided, inCells]);
-  // @@@card-gap — the conversation's half of the gutter closes with the last pixels of the tools' cell. Written on the
-  // two boxes (❌ an inherited variable on the workspace: it restyled the whole conversation, owner
-  // 11-26「刚弹出来一点点的那一瞬间卡顿」).
-  useLayoutEffect(() => {
-    const workspace = park.current?.closest<HTMLElement>('[data-chat-tool-workspace]');
-    if (!toolCard || !workspace) return undefined;
-    const halfGap = parseFloat(getComputedStyle(workspace).getPropertyValue('--chat-card-half-gap')) || 0;
-    const cards = () => [
-      chatColumn.current,
-      [...workspace.querySelectorAll<HTMLElement>('[data-chat-card]')]
-        .find((card) => card.closest('[data-chat-tool-workspace]') === workspace)
-    ];
-    const close = new ResizeObserver(([entry]) => {
-      const gap = Math.max(0, Math.min(halfGap, entry.contentRect.width - (leaving ? 0 : 1)));
-      for (const card of cards()) if (card) card.style.marginRight = gap < halfGap ? `${gap}px` : '';
-    });
-    // The tools' cell as a move around it starts (onPanelRest), ❌ as this runs: their strip's host may not be in it
-    // yet.
-    const watch = () => {
-      const cell = heads.tools.closest('[data-panel-slot], [data-panel-fill]');
-      close.disconnect();
-      if (cell) close.observe(cell);
-    };
-    const unhear = onPanelRest(heads.tools, watch);
-    return () => {
-      unhear();
-      close.disconnect();
-      for (const card of cards()) card?.style.removeProperty('margin-right');
-    };
-  }, [toolCard, heads, leaving, inCells]);
   if (!panes || !mode) return null;
   const { chat } = panes;
   const tab = chat.pane.resolvedTabs.find(({ tabId }) => tabId === layout.primaryChatTabId);

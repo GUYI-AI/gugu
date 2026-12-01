@@ -25,6 +25,7 @@ export type DevicePreferences = {
   confirmBeforeCancelAndSend: boolean
   composerListeningHint: boolean
   composerMentionHint: boolean
+  /** Legacy: read only to carry an earlier device's "Got it" onto the account (lib/composerNotificationIntro); never written. */
   composerListeningIntroSeen: boolean
 }
 

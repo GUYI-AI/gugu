@@ -39,7 +39,6 @@ type Host = {
   credentials: Record<'write' | 'choose', (...args: unknown[]) => Promise<unknown>>
   pickAgent(ask: Record<string, unknown>): Promise<unknown>
   assistant: Record<'open' | 'advanceSetup' | 'rename' | 'connect', (name: string, value: string) => Promise<unknown>>
-  bindings: { openWork(name: string, handle: string): Promise<unknown> }
   voiceNote: Record<'start' | 'resume' | 'retry' | 'openMicSettings', (name: string, value?: unknown) => Promise<unknown>>
 }
 const host = electron.exposed.__guguHost as Host
@@ -73,8 +72,6 @@ const gestureCalls: Record<string, () => Promise<unknown>> = {
   bindingsExportVoiceNote: () => bound().exportVoiceNote!('main', 'n1'),
   assistantRename: () => host.assistant.rename('main', 'Pip'),
   assistantConnect: () => host.assistant.connect('main', 'feishu'),
-  // #1925 (46): one of the assistant's tasks drawn in the App's panel.
-  bindingsOpenWork: () => host.bindings.openWork('main', 'wAAAAAAAAAAAAAAAAAAAAAA'),
   // #1927 (47): the host's voice-note recorder, started, resumed, retried, or the microphone settings opened.
   voiceNoteStart: () => host.voiceNote.start('main'),
   voiceNoteResume: () => host.voiceNote.resume('main'),

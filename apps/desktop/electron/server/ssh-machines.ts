@@ -80,7 +80,7 @@ export function parseSshMachines(text: string): SshMachine[] {
 }
 
 /** 同一台设备再装一次(换了地址、换了端口)就覆盖旧的那条。 */
-export function upsertSshMachine(machines: readonly SshMachine[], next: SshMachine): SshMachine[] {
+function upsertSshMachine(machines: readonly SshMachine[], next: SshMachine): SshMachine[] {
   return [...machines.filter((m) => m.deviceId !== next.deviceId), next]
 }
 
@@ -89,13 +89,13 @@ export function findSshMachine(machines: readonly SshMachine[], deviceId: string
 }
 
 /** 刚装上、设备行还没出现的宽限(装好到第一次心跳落库通常几秒;多给些余量)。 */
-export const RECONCILE_GRACE_MS = 10 * 60_000
+const RECONCILE_GRACE_MS = 10 * 60_000
 
 /**
  * #6264 账号名下已经没有的机器(在别的电脑上被移除了)—— 这台电脑也该忘掉它,❌ 留一条通不到任何东西的映射。
  * 只看这个账号装上的;刚装上还在宽限里的不算(它的设备行可能还没落库)。纯函数。
  */
-export function machinesGoneFromAccount(
+function machinesGoneFromAccount(
   machines: readonly SshMachine[],
   ownerUserId: string,
   present: ReadonlySet<string>,
@@ -118,7 +118,7 @@ export type SshMachineStore = {
 }
 
 /** 渲染层看得到的那一份:设备 id + 给人看的地址。❌ 不给目的地原串与端口(它们只在真连的时候用)。 */
-export function summarizeSshMachines(machines: readonly SshMachine[]): SshMachineSummary[] {
+function summarizeSshMachines(machines: readonly SshMachine[]): SshMachineSummary[] {
   const startCommand = remoteServerStartCommand()
   return machines.map((m) => ({ deviceId: m.deviceId, display: m.display, startCommand }))
 }
