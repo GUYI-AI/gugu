@@ -185,6 +185,21 @@ function journalUnrecordedInput(sessionId: string, turn: TranscriptTurn): void {
 }
 
 /**
+ * Gugu's own notices on a turn (`session-notice`: the session opened on another model, or under another permission than
+ * the one picked) are events only the runtime saw; an agent's record never has them. They are kept here as a turn of their
+ * own, placed by when the turn started. A notice the provider sent (`provider-notice`) comes with the record and stays there.
+ */
+function journalRuntimeNotices(sessionId: string, turn: TranscriptTurn): void {
+  const items = turn.items.filter((item) => item.kind === 'session-notice' && item.code !== 'provider-notice');
+  if (items.length === 0) return;
+  const notices: TranscriptTurn = { ...turn, id: `${turn.id}~notices`, items, outcome: { kind: 'done' }, endedAt: turn.startedAt };
+  // Committed again on a reconnect: written once.
+  void appendJournalTurnOnce(sessionId, notices).catch((error: unknown) => {
+    log.warn('sessionJournal: a session notice was not written', { sessionId, error: String(error) });
+  });
+}
+
+/**
  * A turn the runtime committed, kept here when its agent keeps no record gugu reads. With a record, the record has
  * the turn, but not always how it ended when that was not a plain finish: a failure only the runtime saw (the engine
  * died mid-turn, a prompt never delivered; a revision when the exit comes after), or a stop the agent wrote no end
@@ -196,6 +211,7 @@ export function journalCommittedTurn(event: { sessionId: string; providerId?: st
   const provider = event.providerId ?? db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, event.sessionId)).get()?.provider;
   const recorded = sessionRecordHarnessForProvider(provider) !== null;
   if (recorded) journalUnrecordedInput(event.sessionId, event.turn);
+  if (recorded) journalRuntimeNotices(event.sessionId, event.turn);
   if (recorded && event.turn.outcome?.kind !== 'error' && event.turn.outcome?.kind !== 'cancelled') return Promise.resolve();
   return appendJournalTurn(event.sessionId, event.turn, recorded).catch((error: unknown) => {
     log.warn('sessionJournal: a committed turn was not written', { sessionId: event.sessionId, error: String(error) });

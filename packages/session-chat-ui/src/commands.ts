@@ -229,6 +229,12 @@ export type ChatCommands = {
   describeRefusal?: (guguReason: string) => { text: string; action?: { label: string; run: () => void } };
 
   /**
+   * #1878 「这个模型不支持 Auto」那一行上的按钮:打开输入框的权限档菜单(与模型菜单的 `openRequest` 同一种开法)。
+   * 宿主不注入 ⇒ 那一行只说话、不摆按钮。
+   */
+  onChangePermission?: () => void;
+
+  /**
    * Synchronously classify an `href` from a rendered markdown link.
    * Returns `{ kind: 'workspace-file'; path: string; at? }` for workspace files (`at` the place its `#…` names),
    * `{ kind: 'group-file'; itemId, at? }` for a file of a group (`gugu-file://…`, claimed first by `onOpenLink`; `at` the place a pill points at),
