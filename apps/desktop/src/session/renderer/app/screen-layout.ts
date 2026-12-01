@@ -104,6 +104,11 @@ export class ScreenLayoutStore {
   entry: string | null = null;
   /** 正在打开的这一样算在哪一行入口下(withinEntry:这屏的入口;openUnder:话题算它的群),不另起入口。 */
   private under: string | null = null;
+  /**
+   * 这屏被换掉之前正看着的那一样(show / showRoot 换屏时记下):开去窗里的那块是屏上唯一一块时,主窗摆回它
+   * (screen-layout-actions openInWindow)。一屏单块不进 parked(它就是入口),只有这里记着它。
+   */
+  previous: ScreenBlockContent | null = null;
 
   constructor() {
     makeObservable(this, {
@@ -230,31 +235,6 @@ export class ScreenLayoutStore {
   }
 
   /**
-   * 这一块此刻挨着谁、在它哪一边(拿走之前记下,放回来时回到原处):同一刀里它前面那块 → 在那块的右 / 下边;
-   * 它是第一块 → 在后面那块的左 / 上边。屏上只有它一块 = null。
-   */
-  originOf(blockId: string): { neighborId: string; edge: PaneEdge } | null {
-    const visit = (node: PaneLayoutNode): { neighborId: string; edge: PaneEdge } | null => {
-      if (node.type === 'pane') return null;
-      const at = node.children.findIndex((child) => child.type === 'pane' && child.paneId === blockId);
-      if (at >= 0) {
-        const horizontal = node.orientation === 'horizontal';
-        const before = node.children[at - 1];
-        if (before) return { neighborId: paneOrder(before).at(-1)!, edge: horizontal ? 'right' : 'bottom' };
-        const after = node.children[at + 1];
-        if (after) return { neighborId: paneOrder(after)[0], edge: horizontal ? 'left' : 'top' };
-        return null;
-      }
-      for (const child of node.children) {
-        const found = visit(child);
-        if (found) return found;
-      }
-      return null;
-    };
-    return this.layout ? visit(this.layout) : null;
-  }
-
-  /**
    * 「这样东西此刻是并排着的几块里的一块」的唯一真值(contentKey;一块时为空):侧栏里一行的「取消并排」只认它 ——
    * 会话页自己的行直接读,壳画的行经 sidebarChatView 读同一份。群旁边贴着的那块(group-participant-panes)也算。
    */
@@ -287,6 +267,7 @@ export class ScreenLayoutStore {
       this.focus(at);
       return;
     }
+    this.notePrevious();
     const key = contentKey(content);
     // 从这屏里面点开的:换掉这屏,入口不变(只有一块的那屏就是入口的一步,不另记)。
     const entry = this.currentEntry;
@@ -331,12 +312,18 @@ export class ScreenLayoutStore {
       this.entry = key;
       return this.focus(at);
     }
+    this.notePrevious();
     if (this.entry === key && this.order.length < 2) this.clearScreen();
     else {
       if (this.entry === key) this.entry = null;
       this.park();
     }
     this.showAlone(target, key);
+  }
+
+  private notePrevious(): void {
+    const focused = this.focusedBlockId ? this.blocks.get(this.focusedBlockId) : undefined;
+    if (focused) this.previous = focused;
   }
 
   /** 这屏的入口:记着的那一行;没记(存下来的旧摆法读回、一屏多块拆剩一块)的一块屏 = 那一块自己。 */
@@ -442,6 +429,7 @@ export class ScreenLayoutStore {
 
   /** 这样东西没了(会话归档删除、App 停用、项目删除):它那块收掉(收起来的组里也一样);是屏上唯一一块就整屏清空。 */
   forgetContent(content: ScreenBlockContent): void {
+    if (this.previous && sameContent(this.previous, content)) this.previous = null;
     const at = this.blockOf(content);
     if (at) this.forget(at);
     else this.release(content);

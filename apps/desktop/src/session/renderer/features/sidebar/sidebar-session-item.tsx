@@ -377,6 +377,8 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
         // ⚠️ 因此这里**不能**再 `onMouseDown preventDefault` —— 它原本只为「点这一行不抢焦点」
         // 而设,但拦掉 mousedown 的默认动作同时也拦掉了浏览器发起原生拖拽(headless Chromium
         // 实测:拦了就连 dragstart 都不发)。行内那枚标题按钮同理,见 allowNativeDrag。
+        // 双击 = 单独成窗(右键「在新窗口打开」那一项):前两下单击已经照常打开了它,openInWindow 把它从这屏拿走。
+        onDoubleClick: menuRun['open-window'],
         draggable: true,
         onDragStart: (e) => {
           // 拖起来就不是在看这张卡了。

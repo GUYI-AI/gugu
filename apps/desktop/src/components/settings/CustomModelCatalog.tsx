@@ -83,6 +83,8 @@ export function CustomModelCatalog({ list, enabled, entries, onChange, allowManu
   const available = list.kind === 'listed' ? list.models : [];
   const ids = [...new Set([...available, ...enabled, ...entries.keys()])];
   const status = list.kind === 'reading' ? 'subscriptions.connections.modelsReading'
+    // Said as one model's name field says it: the names are typed below.
+    : list.kind === 'unlisted' && list.reason === 'no-list' ? 'subscriptions.connections.modelsUnlisted.no-list'
     : ids.length === 0 && !allowManual ? 'subscriptions.connections.modelsWaiting' : null;
   const statusId = status ? `${labelId}-status` : undefined;
 
