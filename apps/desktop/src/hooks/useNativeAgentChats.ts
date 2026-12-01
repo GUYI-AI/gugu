@@ -11,6 +11,31 @@ import { hasPreviewActivity } from '@gugu/session-core/session-record/preview-ac
 
 const EMPTY_SESSIONS: readonly SessionpageSessionSummary[] = []
 
+function projectNativeChat(
+  chat: ChatItem,
+  sessions: readonly SessionpageSessionSummary[] | null,
+  activityText: ReturnType<typeof useActivityPreviewText>,
+): ChatItem {
+  if (sessions === null) return chat
+  // Several conversations can belong to the same agent; the latest reply can be in an older task.
+  const last = sessions.reduce<SessionpageSessionSummary['nativeLastMessage']>((latest, session) => {
+    const candidate = session.nativeLastMessage
+    return candidate
+      && (!chat.conversation_cleared_at || Date.parse(candidate.at) >= Date.parse(chat.conversation_cleared_at))
+      && hasPreviewActivity(candidate)
+      && (!latest || Date.parse(candidate.at) > Date.parse(latest.at)) ? candidate : latest
+  }, undefined)
+  const notifications = sessions[0]?.nativeOwnerNotificationUnreadCount ?? 0
+  const withNotifications = notifications ? { ...chat, unread_count: chat.unread_count + notifications } : chat
+  const newer = last && Date.parse(last.at) >= (chat.last_message_at ? Date.parse(chat.last_message_at) : 0)
+  return newer ? {
+    ...withNotifications,
+    last_message_preview: activityText(last.activity) ?? last.text,
+    last_message_at: last.at,
+    last_message_notice: null,
+  } : withNotifications
+}
+
 /** Ordinary replies keep their native journal; explicit owner notifications also light the numeric badge. */
 export function useNativeAgentChats(chats: readonly ChatItem[]): ChatItem[] {
   const directory = useLiveDeviceSessions()
@@ -31,18 +56,9 @@ export function useNativeAgentChats(chats: readonly ChatItem[]): ChatItem[] {
     }
     return previousBuckets.current = replaceEqualDeep(previousBuckets.current, byAgent)
   }, [devices, directory])
-  const project = useMemo(() => memoizeByReference((chat: ChatItem, sessions: readonly SessionpageSessionSummary[] | null): ChatItem => {
-    if (sessions === null) return chat
-    // Several conversations can belong to the same agent; the latest reply can be in an older task.
-    const last = sessions.reduce<SessionpageSessionSummary['nativeLastMessage']>((latest, session) => {
-      const candidate = session.nativeLastMessage
-      return candidate && (!chat.conversation_cleared_at || Date.parse(candidate.at) >= Date.parse(chat.conversation_cleared_at)) && hasPreviewActivity(candidate) && (!latest || Date.parse(candidate.at) > Date.parse(latest.at)) ? candidate : latest
-    }, undefined)
-    const notifications = sessions[0]?.nativeOwnerNotificationUnreadCount ?? 0
-    const withNotifications = notifications ? { ...chat, unread_count: chat.unread_count + notifications } : chat
-    const newer = last && Date.parse(last.at) >= (chat.last_message_at ? Date.parse(chat.last_message_at) : 0)
-    return newer ? { ...withNotifications, last_message_preview: activityText(last.activity) ?? last.text, last_message_at: last.at, last_message_notice: null } : withNotifications
-  }), [activityText])
+  const project = useMemo(() => memoizeByReference(
+    (chat: ChatItem, sessions: readonly SessionpageSessionSummary[] | null) => projectNativeChat(chat, sessions, activityText),
+  ), [activityText])
   const shared = useRef<ChatItem[]>([])
   shared.current = shareRows(shared.current, chats.map(chat => project(chat,
     (chat.kind === 'dm' || chat.kind === 'ai') && isOwnedAgentPeer(chat.peer_user_id)
