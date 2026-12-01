@@ -442,8 +442,6 @@ import { platformCredentials } from './session/main/core/integrations/platform-c
 import { connectedCliSkills } from './session/main/core/integrations/cli/cli-integrations'
 import { integrationCredentialStore } from './session/main/core/integrations/integration-credential-store-instance'
 import { applySessionMaterialization } from './session-materialization'
-import { assistantHomeTaskContext } from './sessionpage/assistant-context'
-import { startupDiscovery } from './sessionpage/startup-discovery'
 import { createConnectionRuntime } from './sessionpage/connection-runtime'
 import { isPersonalAssistantAgent, isRetiredAssistant, personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
 import { assistantWorkForAgent } from './sessionpage/assistant-work'
@@ -6014,13 +6012,11 @@ app.whenReady().then(async () => {
           },
         })
         injectMark('session-bundle-built')
-        const loaded = loadSessionAcpCapabilities(info.providerId, bundle, {
+        const capabilities = loadSessionAcpCapabilities(info.providerId, bundle, {
           cwd: info.cwd,
           lifecycle: info.lifecycle,
           providerSessionId: openedProviderSession(info),
         })
-        const capabilities = info.providerId === 'claude'
-          ? await assistantHomeTaskContext(loaded, info.cwd, resolveGuguHome(process.env)) : loaded
         injectMark('capabilities-loaded')
         await applySessionMaterialization({
           cwd: info.cwd,
@@ -6397,9 +6393,7 @@ app.whenReady().then(async () => {
         },
       }
     }
-    const emdashBoot = emdash.bootEmdashModule(ipcMain, {
-      scheduleDiscovery: (work) => startupDiscovery.schedule(work),
-    })
+    const emdashBoot = emdash.bootEmdashModule(ipcMain)
     sessionHostBoot = emdashBoot
     void emdashBoot.then(() => { desktopClosureBootReady = true; desktopClosureReady.resolve(); deviceRuntimeHost?.notifyAuthChanged(); resumeAccountClosureV2() }, error => desktopClosureReady.reject(error))
     platformCredentialsBoot = emdashBoot.catch(() => undefined)
