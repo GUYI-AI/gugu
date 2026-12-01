@@ -4,7 +4,7 @@ import { getSessionView } from '@renderer/features/sessions/stores/session-selec
 import type { PaneStore } from '@renderer/features/tabs/pane-store';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc } from '@renderer/lib/ipc';
-import { appState } from '@renderer/lib/stores/app-state';
+import { appState } from '@renderer/lib/stores/app-state-ref';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { normalizeExternalHttpUrl } from './external-url';
 import { activeRemoteLinkTarget } from './remote-link-target';

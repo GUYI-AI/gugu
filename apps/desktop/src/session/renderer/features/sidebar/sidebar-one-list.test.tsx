@@ -36,6 +36,8 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
     get tasksWithoutAgent() { return state.tasks; },
   },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ sidebarStore: (await import('@renderer/lib/stores/app-state')).sidebarStore, bindAppState: () => {} }));
 // The chat list is drawn into this slot by the shell's tree (ChatListPanel, its own tests); here it stands for every
 // activity-sorted conversation row, with the places it left for project rows between them.
 vi.mock('./sidebar-chats-section', () => ({

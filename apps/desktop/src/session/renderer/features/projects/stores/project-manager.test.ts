@@ -84,6 +84,8 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
     },
   },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 
 vi.mock('@renderer/lib/stores/view-state-cache', () => ({
   viewStateCache: {

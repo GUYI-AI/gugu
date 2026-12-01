@@ -182,6 +182,8 @@ timeline.read = async () => {
   return page?.turns ?? [];
 };
 const { AcpChatStore } = await import('./acp-chat-store');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 const { MACHINE_LINK_GRACE_MS } = await import('./acp-chat-store');
 const { machineRegistry } = await import('@renderer/lib/machine-routing');
 type Store = InstanceType<typeof AcpChatStore>;

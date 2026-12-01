@@ -15,6 +15,8 @@ vi.mock('@renderer/lib/acp/runtime-client', () => ({
 
 installAcpChatStoreHost();
 const { AcpChatStore } = await import('./acp-chat-store');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 const { toComposerPermission } = await import('./composer-permission');
 
 describe('permission queue wait kinds', () => {

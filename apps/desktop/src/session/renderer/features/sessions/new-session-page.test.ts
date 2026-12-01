@@ -189,6 +189,11 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
     }
   }
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state');
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} };
+});
 
 // 项目选择器只列账号上的项目(accountProjectsStore):每个 mocks.orderedProjects 是一个项目(名字 = id),
 // 绑在它所在的机器上;`extra` 是另给的(没有文件夹的等)。

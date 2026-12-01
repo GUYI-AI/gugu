@@ -1,6 +1,6 @@
 import type { ProjectsTranslate } from '@renderer/localization/messages-projects';
 import { isWorkspaceProject } from '@renderer/features/sessions/session-home-project-constants';
-import { appState } from '@renderer/lib/stores/app-state';
+import { appState } from '@renderer/lib/stores/app-state-ref';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import type { LocalProject } from '@shared/projects';
 import type { GitRepositoryStore } from './git-repository-store';

@@ -9,6 +9,8 @@ vi.mock('@/lib/useAssistantHome', () => ({ useAssistantHome: () => ({ home: worl
 vi.mock('@/lib/connectionBridge',() => ({ useConnectionAuthority: () => ({ route: { mode: 'legacy',epoch: '0',phase: 'stable',acceptingNewOperations: true } }) }))
 vi.mock('@/components/assistant/assistant-panel-files', () => ({ useCloudAssistantFiles: (_assistant: string,chat: string,device: string) => chat && device ? {} : undefined }))
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: {} }))
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }))
 vi.mock('@renderer/lib/ipc', () => ({ rpc: {} }))
 vi.mock('@/session/renderer/features/assistant/assistant-home-sessions', () => ({ homeSessions: vi.fn() }))
 vi.mock('@/components/sessionpage/SessionSettingsSection', () => ({ SessionSettingsSection: () => null }))

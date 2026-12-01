@@ -17,6 +17,9 @@ import { SelectionLineLayer } from '../../features/sessions/annotations/selectio
 import { sessionAnnotations } from '../../features/sessions/annotations/session-annotations';
 import { ChatStoreProvider } from '@/store/chatContext';
 import { chatStore } from '../../../../../../../tests/support/testHarness';
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 vi.mock('@/platform', () => ({ platform: { writeClipboardText: vi.fn() } }));

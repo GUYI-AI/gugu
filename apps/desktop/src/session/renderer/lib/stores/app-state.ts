@@ -5,6 +5,7 @@ import { NavigationHistoryStore } from './navigation-history-store';
 import { NavigationStore } from './navigation-store';
 import { ResourceMonitorStore } from './resource-monitor-store';
 import { snapshotRegistry, type SnapshotRegistry } from './snapshot-registry';
+import { bindAppState } from './app-state-ref';
 
 class AppState {
   readonly projects: ProjectManagerStore;
@@ -37,6 +38,10 @@ class AppState {
 }
 
 export const appState = new AppState();
+// Modules this construction loads read the singleton through app-state-ref (importing this module closed a cycle).
+bindAppState(appState);
 
 // Re-export for callers that previously imported sidebarStore from sidebar-store.ts.
 export const sidebarStore = appState.sidebar;
+
+export type { AppState };

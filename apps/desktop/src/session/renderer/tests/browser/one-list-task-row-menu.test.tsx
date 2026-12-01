@@ -21,6 +21,11 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
     },
   },
 }))
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state')
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} }
+})
 vi.mock('@renderer/features/sessions/archive-session-flow', () => ({ requestArchiveSession }))
 vi.mock('@renderer/features/sidebar/with-mounted-session', () => ({ withMountedSession }))
 vi.mock('@renderer/features/sidebar/sidebar-session-item', () => ({ openSidebarSession: () => undefined }))
