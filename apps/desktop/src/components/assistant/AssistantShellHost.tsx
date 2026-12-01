@@ -3,6 +3,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { CloudComputerSnapshot } from '@gugu/core/cloud/cloudComputer'
 import type { Device } from '@gugu/core/shared/types/chat'
+import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { useAssistantDm } from './useAssistantDm'
 import { Button } from '../ui/Button'
 import { SettingsGroup, SettingsNote, SettingsRow } from '../settings/SettingsPrimitives'
@@ -12,6 +13,7 @@ import {
   publishAssistantShell,
   readAssistantShellBridge,
   type AssistantSetupStep,
+  type AssistantShellSnapshot,
 } from '../../lib/assistantShellBridge'
 import { cloudComputer, cloudFailureOf, cloudSnapshotOf, useCloudComputer } from '../../lib/cloudComputer'
 import { assistantIdentityState, myAssistant, useMyAssistantContact } from '../../lib/myAssistant'
@@ -28,9 +30,9 @@ import { installShellSlots } from '../../lib/shellSlots'
 import { platform } from '../../platform'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { openAssistantPageInApp } from '../../lib/assistantEntry'
-import { useAuth } from '../../store/auth'
+import { useAuth, type AuthUser } from '../../store/auth'
 import { hasTeamAccountMarker } from '@/features/team/accountKind'
-import { useContactsStore } from '../../store/contactsContext'
+import { useContactsStore, type ContactsContextValue } from '../../store/contactsContext'
 import { useDevicesStore } from '../../store/devicesContext'
 import type { ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels'
 import '../../i18n/registerAssistantCatalog'
@@ -104,12 +106,47 @@ export function AssistantShellHost() {
   // 和它的那条私聊:聊天格子画它,「今天」页读它的文件夹 —— 同一条,在这里认一次。
   const dm = useAssistantDm(contact?.id ?? null)
   const ownerUserId = user?.id ?? null
+  useAssistantIdentityRefresh(ownerUserId, snapshot)
+  useAssistantShellActions({ contact, updateAgentProfile, removeOwnedAgent, ownerUserId })
+  // 这台电脑能不能当它的家:桌面版(有本机运行时)才行,网页 / 手机装不了它。
+  const localDeviceId = platform.capabilities.agentRuntime ? devices.find((d) => d.is_current_device)?.device_id ?? null : null
+  const home = useMemo(() => (contact ? assistantHomePlace(mine.homeDeviceId, devices, cloudDeviceId) : null), [contact, mine.homeDeviceId, devices, cloudDeviceId])
+
+  const assistantState = assistantIdentityState(contact !== null, mine.reading, contactsStatus)
+  // 会员档:最左栏入口在「还没有咕咕」时按它写提示;没读到、读不到 = null(不当成非会员)。
+  const spending = useSpendingPower(user)
+  const member = teamAccount ? null : isMember(spending)
+  // 云上正在开 = 管家说 provisioning。
+  const preparing = !contact && snapshot?.state === 'provisioning'
+  // 引导走到哪一步(记在这台电脑上):还没有它 = 前半(欢迎 → 起名 → 称呼 → 安家);安好之后接着连应用 → 一切就绪。
+  const storedStep = useSyncExternalStore(
+    subscribeSetupStep,
+    () => readSetupStep(ownerUserId),
+  )
+  const setup: AssistantSetupStep | null = contact ? storedStep : assistantState === 'none' ? 'shell' : null
+  const deviceCount = deviceMachines(withoutAssistantHome([...devices, ...(phones ?? [])], cloudDeviceId)).length
+  usePublishAssistantShell({
+    deviceCount, cloud, localDeviceId, snapshot, contact, assistantState, user, dm, home, setup, member, teamAccount, preparing,
+  })
+
+  return null
+}
+
+function useAssistantIdentityRefresh(ownerUserId: string | null, snapshot: CloudComputerSnapshot | null) {
   const readyCloudDeviceId = snapshot?.state === 'awake' ? snapshot.deviceId : null
   useEffect(() => {
     // A retry completes the same provision and identity: the contacts key can
     // remain unchanged. Re-read its marker when the host reports completion.
     if (ownerUserId && readyCloudDeviceId) void myAssistant.refresh()
   }, [ownerUserId, readyCloudDeviceId])
+}
+
+function useAssistantShellActions({
+  contact, updateAgentProfile, removeOwnedAgent, ownerUserId,
+}: Pick<ContactsContextValue, 'updateAgentProfile' | 'removeOwnedAgent'> & {
+  contact: ContactUser | null
+  ownerUserId: string | null
+}) {
   useEffect(() => {
     const bridge = readAssistantShellBridge()
     if (!bridge) return
@@ -137,23 +174,20 @@ export function AssistantShellHost() {
     })
     return () => bridge.setActions(null)
   }, [contact, updateAgentProfile, removeOwnedAgent, ownerUserId])
-  // 这台电脑能不能当它的家:桌面版(有本机运行时)才行,网页 / 手机装不了它。
-  const localDeviceId = platform.capabilities.agentRuntime ? devices.find((d) => d.is_current_device)?.device_id ?? null : null
-  const home = useMemo(() => (contact ? assistantHomePlace(mine.homeDeviceId, devices, cloudDeviceId) : null), [contact, mine.homeDeviceId, devices, cloudDeviceId])
+}
 
-  const assistantState = assistantIdentityState(contact !== null, mine.reading, contactsStatus)
-  // 会员档:最左栏入口在「还没有咕咕」时按它写提示;没读到、读不到 = null(不当成非会员)。
-  const spending = useSpendingPower(user)
-  const member = teamAccount ? null : isMember(spending)
-  // 云上正在开 = 管家说 provisioning。
-  const preparing = !contact && snapshot?.state === 'provisioning'
-  // 引导走到哪一步(记在这台电脑上):还没有它 = 前半(欢迎 → 起名 → 称呼 → 安家);安好之后接着连应用 → 一切就绪。
-  const storedStep = useSyncExternalStore(
-    subscribeSetupStep,
-    () => readSetupStep(ownerUserId),
-  )
-  const setup: AssistantSetupStep | null = contact ? storedStep : assistantState === 'none' ? 'shell' : null
-  const deviceCount = deviceMachines(withoutAssistantHome([...devices, ...(phones ?? [])], cloudDeviceId)).length
+function usePublishAssistantShell({
+  deviceCount, cloud, localDeviceId, snapshot, contact, assistantState, user, dm, home, setup, member, teamAccount, preparing,
+}: Pick<AssistantShellSnapshot, 'assistantState' | 'home' | 'setup' | 'member' | 'preparing'> & {
+  deviceCount: number
+  cloud: ReturnType<typeof useCloudComputer>
+  localDeviceId: string | null
+  snapshot: CloudComputerSnapshot | null
+  contact: ContactUser | null
+  user: AuthUser | null
+  dm: ReturnType<typeof useAssistantDm>
+  teamAccount: boolean
+}) {
   useEffect(() => {
     publishAssistantShell({
       deviceCount,
@@ -174,6 +208,4 @@ export function AssistantShellHost() {
       preparing,
     })
   }, [deviceCount, cloud, localDeviceId, snapshot, contact, assistantState, user?.nickname, user?.id, user?.avatarUrl, dm.chatId, dm.failed, home, setup, member, teamAccount, preparing])
-
-  return null
 }
