@@ -97,6 +97,7 @@ describe('一个对话单独成窗(群、话题、私聊;刘威、yangchichi 12-
     screenLayout.show(s('b'));
     openInWindow(chat('g'));
     const id = auxWindows.windowOf(chat('g'))!.id;
+    appState.navigation.navigate('session', s('b'));
     windowFocused(id);
     expect(appState.navigation.currentViewId).toBe('chat');
     expect((appState.navigation.viewParamsStore.chat as { chatId?: string }).chatId).toBe('g');
