@@ -85,7 +85,7 @@ export function requestPhoneTaskDirectory(): () => void {
   }
 }
 
-export function phoneTaskDirectoryRequested(): boolean { return directoryState().phoneReaders > 0 }
+function phoneTaskDirectoryRequested(): boolean { return directoryState().phoneReaders > 0 }
 function subscribePhoneTaskDirectory(listener: () => void): () => void {
   const listeners = directoryState().demandListeners
   listeners.add(listener)

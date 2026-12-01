@@ -25,12 +25,12 @@ export type ConversationRowMenuState = {
   friend?: boolean
 }
 
-export type ConversationMenuItem = MenuTableItem<ConversationRowAction>
+type ConversationMenuItem = MenuTableItem<ConversationRowAction>
 
 const LEAVE_IN_CONTACTS_OR_ROW = 'Leaving is on the group\'s own row in the chat list and in contacts.'
 const PROJECT_ROW = 'The project row stands for the project; its conversation\'s own actions are on its chat-list row.'
 /** The actions an entry leaves out, each with its reason. */
-export const CONVERSATION_MENU_EXCLUDES: MenuExcludes<ConversationMenuEntry, ConversationRowAction> = {
+const CONVERSATION_MENU_EXCLUDES: MenuExcludes<ConversationMenuEntry, ConversationRowAction> = {
   'topic-popup': {
     'open-chat': 'Clicking the row opens it.',
     'mark-unread': 'The popup is a quick reader of the group\'s topics.',

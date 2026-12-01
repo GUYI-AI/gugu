@@ -23,7 +23,7 @@
  * 那种形状要是能直接递进来,它会静静地答「没有前文」——正是本判据要消灭的那次误读,
  * 而编译器一声不响。键设为必填,调用方就必须先说清每一格从哪来。
  */
-export type SessionPriorContextFacts = {
+type SessionPriorContextFacts = {
   /** 新建时记下的首轮(落库的行在 `config.firstUtterance`)。 */
   firstUtterance: string | undefined;
   /** 已经认领的 provider 会话 id。 */

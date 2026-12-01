@@ -25,10 +25,10 @@ export type SessionMenuAction =
   | 'leave-split'
   | 'open-window'
 
-export type SessionMenuEntry = 'tab' | 'sidebar-row' | 'one-list-task' | 'phone' | 'contacts'
-export type SessionMenuItem = MenuTableItem<SessionMenuAction>
+type SessionMenuEntry = 'tab' | 'sidebar-row' | 'one-list-task' | 'phone' | 'contacts'
+type SessionMenuItem = MenuTableItem<SessionMenuAction>
 
-export type SessionMenuState = {
+type SessionMenuState = {
   /** 置顶 acts on the row this agent shows as in the left list (see {@link SessionMenuPin}). */
   pinned: boolean
   /** 固定到左侧栏: null = not offered (a child session never is a row of the left list). */
@@ -60,7 +60,7 @@ export type SessionMenuPin = 'session' | 'chat'
  * The actions an entry leaves out, each with its reason. A test pins that every reason is non-empty; an entry with no
  * handler for an action that is not listed here throws when the menu is built — fail loud, ❌ silently missing.
  */
-export const SESSION_MENU_EXCLUDES: MenuExcludes<SessionMenuEntry, SessionMenuAction> = {
+const SESSION_MENU_EXCLUDES: MenuExcludes<SessionMenuEntry, SessionMenuAction> = {
   tab: {
     'open-chat': 'The tab is the open chat.',
     'mark-read': 'The tab is open: what it shows is being read.',

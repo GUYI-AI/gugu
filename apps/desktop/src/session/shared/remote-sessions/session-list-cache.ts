@@ -7,7 +7,7 @@ import { getAgentWatchStore } from './local-store'
  * 这一格原先**完全没存**：每次回列表页、每次冷启动，都要等机器把整份列表送过来才有东西看，
  * 而列表恰恰是进 App 第一眼看到的那一页。
  */
-export type CachedSessionList<P, S> = { projects: readonly P[]; sessions: readonly S[] }
+type CachedSessionList<P, S> = { projects: readonly P[]; sessions: readonly S[] }
 
 export async function readCachedSessionList<P, S>(
   deviceId: string
