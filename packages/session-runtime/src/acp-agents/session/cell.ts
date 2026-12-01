@@ -92,6 +92,15 @@ type ConfigDimension = 'model' | 'effort' | 'fast';
 type IdleAgentState = Extract<NormalizedEvent, { kind: 'agent_state'; state: 'idle' }>;
 type EndWorkOptions = { dequeueQueuedPrompt?: boolean; foreground?: TranscriptTurn['foreground']; result?: PromptResult };
 
+type QueuedLiveSetting<E extends AcpSetModeOptionError | AcpSetModelOptionError> = {
+  dimension: LiveSettingDimension;
+  value: string;
+  configId: string | null;
+  capability: LiveSettingCapability;
+  startupOnly: boolean;
+  fail: (cause: ReturnType<typeof toSerializedError>) => Result<never, E>;
+};
+
 type SendPromptOptions = {
   steerIfBusy?: boolean;
   fromQueue?: boolean;
@@ -1257,71 +1266,8 @@ export class SessionCell {
         message: `Cannot change ${dimension} while the current turn is in flight`,
       }));
     }
-    const run = async (): Promise<Result<LiveSettingApplyResult, E>> => {
-      // `queue-next-turn` means the provider accepts the update while a turn is active and
-      // applies it to the next turn. `reject` already returned above, so waiting here would
-      // silently turn the provider's queued capability into the old end-of-turn behavior.
-      const channel = startupOnly
-        ? this.startupChannel(dimension, configId)
-        : dimension === 'permission' && !configId && capability.channel === 'acp-config-option'
-          ? 'acp-mode'
-          : capability.channel;
-      const hasConfigTarget = dimension === 'permission' || configId !== null;
-      if (
-        hasConfigTarget
-        && (startupOnly || (channel !== 'reload-session' && channel !== 'unsupported' && channel !== 'per-prompt'))
-      ) {
-        const validation = dimension === 'permission'
-          ? this.dispatchFor<AcpSetModeOptionError>({ type: 'SetMode', modeId: value }, [
-              'invalid_state',
-              'set_mode_failed',
-            ])
-          : this.dispatchFor<AcpSetModelOptionError>(
-              { type: 'SetConfigOption', configId: configId ?? '', value },
-              ['invalid_state', 'set_config_failed'],
-            );
-        if (!validation.success) return validation as unknown as Result<LiveSettingApplyResult, E>;
-      }
-      let dispatched = false;
-      const onDispatch = () => { dispatched = true; };
-      const result = await this.applyLiveSetting(dimension, value, configId, capability, startupOnly, fail, onDispatch);
-      if (!result.success) {
-        // Local rejection cannot change provider state. Preserve any earlier uncertainty,
-        // but only a dispatched mutation can introduce a new prompt-admission block.
-        if (!dispatched) return result;
-        // A rejected enable has no toggle path back to an already displayed Off value.
-        // Confirm Off once through the same native authority so a failed optional speed
-        // choice cannot strand the next user turn or leave an unconfirmed premium tier.
-        if (dimension === 'fast' && value === 'on') {
-          const off = await this.applyLiveSetting(dimension, 'off', configId, capability, startupOnly, fail, onDispatch);
-          if (off.success && off.data.status === 'applied') {
-            this.settingsBlockedReasons.delete(dimension);
-            return result;
-          }
-        }
-        // The provider's own sentence (`data.details`), not the JSON-RPC envelope's "Internal error".
-        const causeMessage = 'cause' in result.error ? errorDetail(result.error.cause)?.split('\n')[0] : undefined;
-        this.settingsBlockedReasons.set(dimension, causeMessage ?? result.error.message ?? `Unable to apply ${dimension}`);
-        return result;
-      }
-      // 用户在会话里改了档 ⇒ 作答判据跟着换(见 autoApprovePermissions)。
-      // 启动期那一发(startupOnly)是在兑现开会话时的档,不改判据。
-      // 放权只认 provider 确认生效(`applied`);收权在 provider 接下(含 `pending_next_turn`)那一刻
-      // 就生效 —— 咕咕替用户作答的范围永远不宽于用户最新的选择。
-      if (dimension === 'permission' && !startupOnly && result.data.status !== 'restart_required') {
-        const modeId = result.data.status === 'applied' ? result.data.effectiveValue : result.data.requestedValue;
-        const fullAccess =
-          classifyProviderPermissionMode(modeId, this.deps.permissionModeMap) === 'full-access';
-        if (result.data.status === 'applied' || !fullAccess) this.autoApprovePermissions = fullAccess;
-      }
-      if (result.data.status !== 'applied') {
-        this.settingsBlockedReasons.set(dimension,
-          `Setting '${dimension}' was not confirmed (${result.data.status}); next turn is paused`);
-      } else {
-        this.settingsBlockedReasons.delete(dimension);
-      }
-      return result;
-    };
+    const setting = { dimension, value, configId, capability, startupOnly, fail };
+    const run = () => this.runQueuedSetting(setting);
 
     if (startupOnly) return run();
     this.settingsInFlight += 1;
@@ -1340,6 +1286,93 @@ export class SessionCell {
     return settled;
   }
 
+  private async runQueuedSetting<E extends AcpSetModeOptionError | AcpSetModelOptionError>(
+    setting: QueuedLiveSetting<E>,
+  ): Promise<Result<LiveSettingApplyResult, E>> {
+    const { dimension, value, configId, capability, startupOnly, fail } = setting;
+    // `queue-next-turn` means the provider accepts the update while a turn is active and
+    // applies it to the next turn. `reject` already returned above, so waiting here would
+    // silently turn the provider's queued capability into the old end-of-turn behavior.
+    const channel = this.liveSettingChannel(dimension, configId, capability, startupOnly);
+    const validation = this.validateLiveSetting(dimension, value, configId, channel, startupOnly);
+    if (validation && !validation.success) return validation as unknown as Result<LiveSettingApplyResult, E>;
+    let dispatched = false;
+    const onDispatch = () => { dispatched = true; };
+    const result = await this.applyLiveSetting(dimension, value, configId, capability, startupOnly, fail, onDispatch);
+    if (!result.success) {
+      // Local rejection cannot change provider state. Preserve any earlier uncertainty,
+      // but only a dispatched mutation can introduce a new prompt-admission block.
+      if (!dispatched) return result;
+      // A rejected enable has no toggle path back to an already displayed Off value.
+      // Confirm Off once through the same native authority so a failed optional speed
+      // choice cannot strand the next user turn or leave an unconfirmed premium tier.
+      if (dimension === 'fast' && value === 'on') {
+        const off = await this.applyLiveSetting(dimension, 'off', configId, capability, startupOnly, fail, onDispatch);
+        if (off.success && off.data.status === 'applied') {
+          this.settingsBlockedReasons.delete(dimension);
+          return result;
+        }
+      }
+      // The provider's own sentence (`data.details`), not the JSON-RPC envelope's "Internal error".
+      const causeMessage = 'cause' in result.error ? errorDetail(result.error.cause)?.split('\n')[0] : undefined;
+      this.settingsBlockedReasons.set(dimension, causeMessage ?? result.error.message ?? `Unable to apply ${dimension}`);
+      return result;
+    }
+    this.recordLiveSettingConfirmation(dimension, startupOnly, result.data);
+    return result;
+  }
+
+  private liveSettingChannel(
+    dimension: LiveSettingDimension, configId: string | null, capability: LiveSettingCapability, startupOnly: boolean,
+  ): LiveSettingCapability['channel'] {
+    return startupOnly
+      ? this.startupChannel(dimension, configId)
+      : dimension === 'permission' && !configId && capability.channel === 'acp-config-option'
+        ? 'acp-mode'
+        : capability.channel;
+  }
+
+  private validateLiveSetting(
+    dimension: LiveSettingDimension, value: string, configId: string | null,
+    channel: LiveSettingCapability['channel'], startupOnly: boolean,
+  ) {
+    const hasConfigTarget = dimension === 'permission' || configId !== null;
+    if (
+      hasConfigTarget
+      && (startupOnly || (channel !== 'reload-session' && channel !== 'unsupported' && channel !== 'per-prompt'))
+    ) {
+      return dimension === 'permission'
+        ? this.dispatchFor<AcpSetModeOptionError>({ type: 'SetMode', modeId: value }, [
+            'invalid_state',
+            'set_mode_failed',
+          ])
+        : this.dispatchFor<AcpSetModelOptionError>(
+            { type: 'SetConfigOption', configId: configId ?? '', value },
+            ['invalid_state', 'set_config_failed'],
+          );
+    }
+    return undefined;
+  }
+
+  private recordLiveSettingConfirmation(dimension: LiveSettingDimension, startupOnly: boolean, result: LiveSettingApplyResult): void {
+    // 用户在会话里改了档 ⇒ 作答判据跟着换(见 autoApprovePermissions)。
+    // 启动期那一发(startupOnly)是在兑现开会话时的档,不改判据。
+    // 放权只认 provider 确认生效(`applied`);收权在 provider 接下(含 `pending_next_turn`)那一刻
+    // 就生效 —— 咕咕替用户作答的范围永远不宽于用户最新的选择。
+    if (dimension === 'permission' && !startupOnly && result.status !== 'restart_required') {
+      const modeId = result.status === 'applied' ? result.effectiveValue : result.requestedValue;
+      const fullAccess =
+        classifyProviderPermissionMode(modeId, this.deps.permissionModeMap) === 'full-access';
+      if (result.status === 'applied' || !fullAccess) this.autoApprovePermissions = fullAccess;
+    }
+    if (result.status !== 'applied') {
+      this.settingsBlockedReasons.set(dimension,
+        `Setting '${dimension}' was not confirmed (${result.status}); next turn is paused`);
+    } else {
+      this.settingsBlockedReasons.delete(dimension);
+    }
+  }
+
   private finishSetting(): void {
     this.settingsInFlight = Math.max(0, this.settingsInFlight - 1);
     if (this.settingsInFlight !== 0 || this.settingsBlockedReason) return;
@@ -1355,11 +1388,7 @@ export class SessionCell {
     fail: (cause: ReturnType<typeof toSerializedError>) => Result<never, E>,
     onDispatch: () => void,
   ): Promise<Result<LiveSettingApplyResult, E>> {
-    const channel = startupOnly
-      ? this.startupChannel(dimension, configId)
-      : dimension === 'permission' && !configId && capability.channel === 'acp-config-option'
-        ? 'acp-mode'
-        : capability.channel;
+    const channel = this.liveSettingChannel(dimension, configId, capability, startupOnly);
     if (!startupOnly && channel === 'unsupported') {
       return fail({ name: 'LiveSettingUnsupported', message: `No live setting channel for ${dimension}` });
     }
@@ -1387,44 +1416,14 @@ export class SessionCell {
         return this.confirmSettingResponse(dimension, value, configId, capability, response, fail, channel);
       }
 
-      if ((channel === 'acp-config-option' || channel === 'provider-thread-settings') && !configId) {
-        return fail({
-          name: 'LiveSettingExecutorMissing',
-          message: `Agent connection does not expose ${dimension} configuration`,
-        });
-      }
       if (channel === 'acp-config-option' || channel === 'provider-thread-settings') {
-        if (!agent.setSessionConfigOption) {
-          // Compatibility for unannotated ACP test/legacy adapters: a permission setting may use
-          // the stable mode RPC when the unstable config setter is absent. Explicit provider
-          // contracts use `ack-read-back` and must fail instead of silently changing channels.
-          if (dimension === 'permission' && (capability.ack === 'ack' || startupOnly) && agent.setSessionMode) {
-            onDispatch();
-            await agent.setSessionMode({
-              sessionId: this.acpSessionId,
-              modeId: value,
-            } satisfies SetSessionModeRequest);
-            return ok({ status: 'applied', effectiveValue: value, channel: 'acp-mode' });
-          }
+        if (!configId) {
           return fail({
             name: 'LiveSettingExecutorMissing',
-            message: `Agent connection does not support setSessionConfigOption for ${dimension}`,
+            message: `Agent connection does not expose ${dimension} configuration`,
           });
         }
-        const request = {
-          sessionId: this.acpSessionId,
-          configId: configId!,
-          value,
-        } satisfies SetSessionConfigOptionRequest;
-        this.rawLog.record({ kind: 'session_config_option_request', sessionId: this.acpSessionId, request });
-        onDispatch();
-        const response = await agent.setSessionConfigOption(request);
-        this.rawLog.record({
-          kind: 'session_config_option_response',
-          sessionId: this.acpSessionId,
-          response,
-        });
-        return this.confirmSettingResponse(dimension, value, configId, capability, response, fail, channel);
+        return await this.applyAcpConfigSetting(agent, { dimension, value, configId, capability, startupOnly, fail }, channel, onDispatch);
       }
       if (channel !== 'acp-mode' || !agent.setSessionMode) {
         return fail({ name: 'LiveSettingExecutorMissing', message: `No executor for ${dimension}` });
@@ -1441,6 +1440,44 @@ export class SessionCell {
     } catch (error) {
       return fail(toSerializedError(error));
     }
+  }
+
+  private async applyAcpConfigSetting<E extends AcpSetModeOptionError | AcpSetModelOptionError>(
+    agent: NonNullable<SessionCellDeps['agent']>, setting: QueuedLiveSetting<E> & { configId: string },
+    channel: LiveSettingCapability['channel'], onDispatch: () => void,
+  ): Promise<Result<LiveSettingApplyResult, E>> {
+    const { dimension, value, configId, capability, startupOnly, fail } = setting;
+    if (!agent.setSessionConfigOption) {
+      // Compatibility for unannotated ACP test/legacy adapters: a permission setting may use
+      // the stable mode RPC when the unstable config setter is absent. Explicit provider
+      // contracts use `ack-read-back` and must fail instead of silently changing channels.
+      if (dimension === 'permission' && (capability.ack === 'ack' || startupOnly) && agent.setSessionMode) {
+        onDispatch();
+        await agent.setSessionMode({
+          sessionId: this.acpSessionId,
+          modeId: value,
+        } satisfies SetSessionModeRequest);
+        return ok({ status: 'applied', effectiveValue: value, channel: 'acp-mode' });
+      }
+      return fail({
+        name: 'LiveSettingExecutorMissing',
+        message: `Agent connection does not support setSessionConfigOption for ${dimension}`,
+      });
+    }
+    const request = {
+      sessionId: this.acpSessionId,
+      configId,
+      value,
+    } satisfies SetSessionConfigOptionRequest;
+    this.rawLog.record({ kind: 'session_config_option_request', sessionId: this.acpSessionId, request });
+    onDispatch();
+    const response = await agent.setSessionConfigOption(request);
+    this.rawLog.record({
+      kind: 'session_config_option_response',
+      sessionId: this.acpSessionId,
+      response,
+    });
+    return this.confirmSettingResponse(dimension, value, configId, capability, response, fail, channel);
   }
 
   private confirmSettingResponse<E extends AcpSetModeOptionError | AcpSetModelOptionError>(
@@ -2665,13 +2702,9 @@ export class SessionCell {
     if (this.queuedSteeringInFlight) return;
     this.queuedSteeringInFlight = true;
     try {
-      while (!this.closeRequested && !this.promptEchoes.admissionClosed && !this.replayingHistory && !this.compacting && !this.reverting
-        && !this.queuedTurnFence
-        && this.machine.phase.kind === 'working' && this.settingsInFlight === 0
-        && this.settingsBlockedReason === null && this.machine.pendingPermissions.length === 0) {
-        const [head] = this.machine.queuedPrompts;
-        if (!head || head === this.blockedQueuedSteer || head.queueTiming !== 'next-tool-call'
-          || head.origin !== 'communication' || head.attachments?.length || head.files?.length || head.queueEdit || head.queueDispatching) return;
+      while (this.canSteerWaitingQueue()) {
+        const head = this.nextSteerableQueueHead();
+        if (!head) return;
         // Interrupt-only transports already own the next-tool boundary; retain the queue for WorkEnded.
         if (!this.supportsSteering && this.agent.interruptForMessage) {
           if (this.interruptedQueuedHead === head.id) return;
@@ -2688,22 +2721,7 @@ export class SessionCell {
         });
         void sending.then(result => admission.resolve(result), error => admission.resolve(acpErr.promptFailed(toSerializedError(error))));
         const result = await admission.promise;
-        const phaseAfterAdmission = this.sessionState.lifecycle;
-        // injected proves admission, not consumption. A receipt from a withdrawn generation
-        // cannot remove this input's replay copy, regardless of the cell's current phase.
-        const accepted = result.success && !result.data.queued && !this.closeRequested
-          && admissionGeneration === this.nativeAdmissionGeneration;
-        this.dispatch({ type: 'ReleaseQueuedPrompt', id: head.id, accepted });
-        if (!result.success) {
-          this.blockedQueuedSteer = this.machine.queuedPrompts.find(prompt => prompt.id === head.id) ?? null;
-          this.deps.logger.error('SessionCell: queued steering refused; input retained', {
-            sessionId: this.sessionId, promptId: head.id, error: result.error,
-          });
-          return;
-        }
-        if (!accepted) return;
-        // A normal promptRequired race may have opened a new foreground cycle.
-        if (phaseAfterAdmission === 'ready') this.releaseQueueAfterEdit();
+        if (!this.finishQueuedSteering(head, admissionGeneration, result)) return;
       }
     } catch (error) {
       this.deps.logger.error('SessionCell: queued steering failed; input retained', {
@@ -2712,6 +2730,42 @@ export class SessionCell {
     } finally {
       this.queuedSteeringInFlight = false;
     }
+  }
+
+  private canSteerWaitingQueue(): boolean {
+    return !this.closeRequested && !this.promptEchoes.admissionClosed && !this.replayingHistory && !this.compacting && !this.reverting
+      && !this.queuedTurnFence
+      && this.machine.phase.kind === 'working' && this.settingsInFlight === 0
+      && this.settingsBlockedReason === null && this.machine.pendingPermissions.length === 0;
+  }
+
+  private nextSteerableQueueHead(): QueuedPrompt | undefined {
+    const [head] = this.machine.queuedPrompts;
+    if (!head || head === this.blockedQueuedSteer || head.queueTiming !== 'next-tool-call'
+      || head.origin !== 'communication' || head.attachments?.length || head.files?.length || head.queueEdit || head.queueDispatching) return undefined;
+    return head;
+  }
+
+  private finishQueuedSteering(
+    head: QueuedPrompt, admissionGeneration: number, result: Result<{ queued: boolean }, AcpSendPromptError>,
+  ): boolean {
+    const phaseAfterAdmission = this.sessionState.lifecycle;
+    // injected proves admission, not consumption. A receipt from a withdrawn generation
+    // cannot remove this input's replay copy, regardless of the cell's current phase.
+    const accepted = result.success && !result.data.queued && !this.closeRequested
+      && admissionGeneration === this.nativeAdmissionGeneration;
+    this.dispatch({ type: 'ReleaseQueuedPrompt', id: head.id, accepted });
+    if (!result.success) {
+      this.blockedQueuedSteer = this.machine.queuedPrompts.find(prompt => prompt.id === head.id) ?? null;
+      this.deps.logger.error('SessionCell: queued steering refused; input retained', {
+        sessionId: this.sessionId, promptId: head.id, error: result.error,
+      });
+      return false;
+    }
+    if (!accepted) return false;
+    // A normal promptRequired race may have opened a new foreground cycle.
+    if (phaseAfterAdmission === 'ready') this.releaseQueueAfterEdit();
+    return true;
   }
 
   private requestSteering(
