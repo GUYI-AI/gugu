@@ -30,7 +30,7 @@ import { openAskpassWorkspace } from './ssh-prompts'
 export type { SshKeyInstallOutcome }
 
 /** 咕咕自己那把钥匙的文件名(放在咕咕数据目录下的 ssh/ 里)。 */
-export const GUGU_KEY_FILE = 'id_ed25519'
+const GUGU_KEY_FILE = 'id_ed25519'
 
 const ADDED = '__GUGU_KEY_ADDED__'
 const PRESENT = '__GUGU_KEY_PRESENT__'
@@ -160,7 +160,7 @@ export function classifyVerifyFailure(stderr: string): 'not-accepted' | 'unreach
     : 'unreachable'
 }
 
-export type GuguKeyDeps = {
+type GuguKeyDeps = {
   /** 放咕咕钥匙的目录(咕咕数据目录下的 ssh/)。 */
   dir: string
   /** 跑 ssh-keygen;找不到它 = 拒绝。 */

@@ -17,7 +17,6 @@ import { startAskpass, type AskpassHandler } from './ssh-askpass'
 import { describePrompt } from './ssh-install/logic'
 
 /** 一个提问是怎么收场的:人答了、人取消了、ssh 不等了(askpass 被杀 / 整件事被取消)。 */
-export type { SshPromptOutcome }
 
 export type SshPromptBroker = {
   /** 交给 startAskpass 的 handler。 */
