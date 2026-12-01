@@ -19,11 +19,11 @@ env:
   # Match pnpm-lock.yaml; update the version and digest together when Playwright changes.
   PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.59.1-noble@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53
 jobs:
-  # Docs-only PRs skip tests and packaging; mixed/source PRs retain every test. Builds run only when
-  # `full` is true: on workflow_dispatch, and on PRs that change CI, the toolchain, dependencies,
-  # repository scripts, test configuration or the e2e specs.
-  # ci-spec-coverage accepts only this exact tests output guard, not arbitrary test conditions.
-  # Manual diagnostic runs always build everything.
+  # Docs-only PRs skip tests and packaging. Other PRs run Source checks and the unit shards; builds
+  # and every other test job run only when `full` is true: on workflow_dispatch, and on PRs that
+  # change CI, the toolchain, dependencies, repository scripts, test configuration or the e2e specs.
+  # ci-spec-coverage accepts only these exact tests/full output guards, not arbitrary test conditions.
+  # Manual diagnostic runs always build and test everything.
   changes:
     name: Detect changed areas
     runs-on: ubuntu-24.04
@@ -312,11 +312,11 @@ jobs:
     needs: changes
     uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@b97314c509105b6b16bf2e3d98e738200f6103b5
     with:
-      tests-required: ${{ needs.changes.outputs.tests }}
+      tests-required: ${{ needs.changes.outputs.full }}
   projection-media:
     name: Projection native media
     needs: changes
-    if: needs.changes.outputs.tests == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -347,7 +347,7 @@ jobs:
           go build -race -o "$RUNNER_TEMP/projection-media" ./cmd/projection-media
           export GUGU_TEST_MEDIA_HELPER="$RUNNER_TEMP/projection-media"
           test -x "$GUGU_TEST_CHROMIUM"
-          # One pass each: every PR runs this job again, so repeating identical inputs inside one run adds no coverage.
+          # One pass each: repeating identical inputs inside one run adds no coverage.
           go test -race -tags 'browser helper' -count=1 -timeout=5m ./...
           go vet -tags 'browser helper' ./...
           export GUGU_PROJECTION_FFMPEG
@@ -356,7 +356,7 @@ jobs:
   session-browser:
     name: Session browser project (${{ matrix.shard }}/4)
     needs: changes
-    if: needs.changes.outputs.tests == 'true'
+    if: needs.changes.outputs.full == 'true'
     # On GitHub-hosted macOS (macos-14 and macos-15 alike) a full session-browser run turns animation,
     # IME and tab-density cases red that pass there in isolation, on Linux runners and on local Macs;
     # until that host difference is understood this project runs on Linux (87/87 green there).
@@ -426,25 +426,25 @@ jobs:
       # The vite dev server serving the renderer needs the same heap headroom as the build.
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
-      - if: needs.changes.outputs.tests == 'true'
+      - if: needs.changes.outputs.full == 'true'
         uses: actions/checkout@v4
-      - if: needs.changes.outputs.tests == 'true'
+      - if: needs.changes.outputs.full == 'true'
         uses: ./.github/actions/setup-community
-      - if: needs.changes.outputs.tests == 'true'
+      - if: needs.changes.outputs.full == 'true'
         name: Bind run-owned web resources
         run: echo "GUGU_E2E_RUN_ID=community-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
-      - if: needs.changes.outputs.tests == 'true'
+      - if: needs.changes.outputs.full == 'true'
         uses: ./.github/actions/setup-playwright
         with:
           container-image: ${{ env.PLAYWRIGHT_IMAGE }}
-      - if: needs.changes.outputs.tests == 'true'
+      - if: needs.changes.outputs.full == 'true'
         name: Run automatically discovered CI web specs
         run: pnpm exec playwright test --project=${{ matrix.playwright_project }} ${{ matrix.shard_arg }} --workers=1
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
-      - if: ${{ always() && needs.changes.outputs.tests == 'true' }}
+      - if: ${{ always() && needs.changes.outputs.full == 'true' }}
         name: Verify local Playwright artifacts exist
         run: test -d playwright-report && test -d test-results
-      - if: ${{ always() && needs.changes.outputs.tests == 'true' }}
+      - if: ${{ always() && needs.changes.outputs.full == 'true' }}
         name: Upload Playwright report and test artifacts
         uses: actions/upload-artifact@v4
         continue-on-error: true
@@ -458,7 +458,7 @@ jobs:
   supabase-contract:
     name: Client and community database contracts
     needs: changes
-    if: needs.changes.outputs.tests == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -522,8 +522,19 @@ jobs:
           test "${{ needs.policy.result }}" = success
           case "${{ needs.changes.outputs.tests }}" in
             true)
-              if [ "${{ needs.unit.result }}" != "success" ] ||
-                 [ "${{ needs.session-db.result }}" != "success" ] ||
+              if [ "${{ needs.unit.result }}" != "success" ]; then
+                exit 1
+              fi
+              ;;
+            false)
+              # Only a successful classifier may exempt docs-only test payloads.
+              case "${{ needs.unit.result }}" in success|skipped) ;; *) exit 1 ;; esac
+              ;;
+            *) exit 1 ;;
+          esac
+          case "${{ needs.changes.outputs.full }}" in
+            true)
+              if [ "${{ needs.session-db.result }}" != "success" ] ||
                  [ "${{ needs.session-browser.result }}" != "success" ] ||
                  [ "${{ needs.projection-media.result }}" != "success" ] ||
                  [ "${{ needs.web-smoke.result }}" != "success" ] || \
@@ -532,8 +543,8 @@ jobs:
               fi
               ;;
             false)
-              for result in "${{ needs.unit.result }}" "${{ needs.session-db.result }}" "${{ needs.session-browser.result }}" "${{ needs.projection-media.result }}" "${{ needs.web-smoke.result }}" "${{ needs.supabase-contract.result }}"; do
-                # Only a successful classifier may exempt docs-only test payloads.
+              for result in "${{ needs.session-db.result }}" "${{ needs.session-browser.result }}" "${{ needs.projection-media.result }}" "${{ needs.web-smoke.result }}" "${{ needs.supabase-contract.result }}"; do
+                # Only a successful classifier may leave these to workflow_dispatch and CI/toolchain PRs.
                 case "$result" in success|skipped) ;; *) exit 1 ;; esac
               done
               ;;

@@ -87,13 +87,13 @@ describe('CI e2e/integration spec coverage', () => {
       { id: 'local', runtime: 'local', db_target: '', playwright_project: 'ci-local', shard_arg: '' },
     ])
     expect(runSteps).toHaveLength(1)
-    expect(runSteps.every((step: { if?: unknown }) => step.if === "needs.changes.outputs.tests == 'true'")).toBe(true)
+    expect(runSteps.every((step: { if?: unknown }) => step.if === "needs.changes.outputs.full == 'true'")).toBe(true)
     expect(runSteps.every((step: { 'continue-on-error'?: unknown }) => step['continue-on-error'] === undefined)).toBe(true)
     expect(runSteps.every((step: { run: string }) => step.run.includes('--workers=1'))).toBe(true)
     expect(runSteps.map((step: { run: string }) => step.run)).toEqual([
       'pnpm exec playwright test --project=${{ matrix.playwright_project }} ${{ matrix.shard_arg }} --workers=1',
     ])
-    expect(artifactStep.if).toBe("${{ always() && needs.changes.outputs.tests == 'true' }}")
+    expect(artifactStep.if).toBe("${{ always() && needs.changes.outputs.full == 'true' }}")
     expect(artifactStep.with['if-no-files-found']).toBe('error')
     expect(workflow.jobs.gate.name).toBe('Typecheck, lint, and test')
     expect(workflow.jobs.gate.needs).toContain('web-smoke')
@@ -105,6 +105,7 @@ describe('CI e2e/integration spec coverage', () => {
     const manifest = JSON.parse(readFileSync('.github/ci-spec-coverage.json', 'utf8'))
     expect(manifest.automaticExecutors).toHaveLength(1)
     expect(manifest.automaticExecutors[0].specs).toBeUndefined()
+    expect(manifest.automaticExecutors[0].pullRequestScope).toBe('full')
   })
 
   // 这条守的是自动发现机制本身:往「还在自动执行的目录」放一个新 spec,它必须被收进去,
@@ -183,7 +184,7 @@ describe('CI e2e/integration spec coverage', () => {
     })
 
     expect(mutated.errors).toEqual([
-      'automatic executor pr-web-smoke-slice required gate does not explicitly reject a non-success web-smoke result',
+      'automatic executor web-smoke-full-run required gate does not explicitly reject a non-success web-smoke result',
     ])
   })
 
@@ -351,7 +352,7 @@ describe('CI e2e/integration spec coverage', () => {
     expect(auditCoverage({ root }).errors).toEqual([])
   })
 
-  it('refuses to exempt an e2e spec: e2e only holds specs the PR CI runs (#6270)', () => {
+  it('refuses to exempt an e2e spec: e2e only holds specs the full CI run executes (#6270)', () => {
     const root = fixtureRoot()
     const spec = 'tests/e2e/new-feature.spec.ts'
     writeFileSync(path.join(root, spec), "import { test } from '@playwright/test'\ntest('new', () => {})\n")

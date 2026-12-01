@@ -20,17 +20,19 @@ const profiles = deriveCheckProfiles([{
   changedPaths: ['README.md'], inventoryRef: 'fixture',
   workflows: [{ path: '.github/workflows/ci.yml', source, reusableWorkflows }],
 }])
-const dueTests = ['unit', 'session-db', 'session-browser', 'projection-media', 'web-smoke', 'supabase-contract']
-function gate(tests: string, overrides: Record<string, string> = {}) {
-  const step = ci.jobs.gate.steps[0].run.replace(/\$\{\{\s*needs\.([\w-]+)\.(result|outputs\.tests)\s*\}\}/g,
-    (_: string, id: string, property: string) => property === 'result' ? (overrides[id] ?? 'success') : tests)
+const fullRunTests = ['session-db', 'session-browser', 'projection-media', 'web-smoke', 'supabase-contract']
+const dueTests = ['unit', ...fullRunTests]
+function gate(tests: string, overrides: Record<string, string> = {}, full = tests) {
+  const step = ci.jobs.gate.steps[0].run.replace(/\$\{\{\s*needs\.([\w-]+)\.(result|outputs\.tests|outputs\.full)\s*\}\}/g,
+    (_: string, id: string, property: string) => property === 'result' ? (overrides[id] ?? 'success')
+      : property === 'outputs.full' ? full : tests)
   return spawnSync('/bin/bash', ['-e', '-c', step], { env: { PATH: '/usr/bin:/bin' } }).status
 }
 
 describe('documentation/mobile filtering with immutable Mac calls', () => {
   it('keeps both Mac calls unconditional with exact pins and original changes inputs', () => {
     for (const [id, key, input, sha] of [
-      ['session-db', 'tests', 'tests-required', 'b97314c509105b6b16bf2e3d98e738200f6103b5'],
+      ['session-db', 'full', 'tests-required', 'b97314c509105b6b16bf2e3d98e738200f6103b5'],
       ['desktop-build-mac', 'desktop-mac', 'build-required', 'f97750b20dfad4d2503bfc0e896cdd16a7e344db'],
     ]) {
       expect(ci.jobs[id].if).toBeUndefined()
@@ -38,21 +40,32 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       expect(ci.jobs[id].with[input]).toBe(`\${{ needs.changes.outputs.${key} }}`)
     }
   })
-  it('unconditionally expands matrix jobs while guarding every docs-only step', () => {
-    for (const id of ['unit', 'web-smoke']) {
+  it('unconditionally expands matrix jobs while guarding every docs-only or full-run step', () => {
+    for (const [id, key] of [['unit', 'tests'], ['web-smoke', 'full']]) {
       expect(ci.jobs[id].if).toBeUndefined()
       expect(ci.jobs[id].strategy['fail-fast']).toBe(false)
       for (const step of ci.jobs[id].steps) expect([
-        "needs.changes.outputs.tests == 'true'",
-        "${{ always() && needs.changes.outputs.tests == 'true' }}",
+        `needs.changes.outputs.${key} == 'true'`,
+        `\${{ always() && needs.changes.outputs.${key} == 'true' }}`,
       ]).toContain(step.if)
     }
+    for (const id of ['session-browser', 'projection-media', 'supabase-contract']) {
+      expect(ci.jobs[id].if).toBe("needs.changes.outputs.full == 'true'")
+    }
   })
-  it('rejects a failed/cancelled/skipped required test, including each Mac payload, on source PRs', () => {
+  it('rejects a failed/cancelled/skipped required test, including each Mac payload, on full runs', () => {
     expect(gate('true')).toBe(0)
     for (const id of dueTests) for (const result of ['failure', 'cancelled', 'skipped', '']) {
       expect(gate('true', { [id]: result })).toBe(1)
     }
+  })
+  it('requires the unit shards on other source PRs and accepts only success or designed skips for the rest', () => {
+    expect(gate('true', Object.fromEntries(fullRunTests.map(id => [id, 'skipped'])), 'false')).toBe(0)
+    for (const result of ['failure', 'cancelled', 'skipped', '']) expect(gate('true', { unit: result }, 'false')).toBe(1)
+    for (const id of fullRunTests) for (const result of ['failure', 'cancelled', '']) {
+      expect(gate('true', { [id]: result }, 'false')).toBe(1)
+    }
+    for (const value of ['', 'unknown', 'TRUE']) expect(gate('true', {}, value)).toBe(1)
   })
   it('accepts only success or designed skips for docs, retaining the classifier and policy gates', () => {
     expect(gate('false', Object.fromEntries(dueTests.map(id => [id, 'skipped'])))).toBe(0)
@@ -83,7 +96,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
   it('requires every registered check, even for docs-only paths', () => {
     const runs = profiles.flatMap(profile => profile.checks).map((name, index) => ({
       id: index, event: 'pull_request', name, status: 'completed', conclusion: 'success',
-      outputs: name === 'Detect changed areas' ? { tests: 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false' } : undefined,
+      outputs: name === 'Detect changed areas' ? { tests: 'false', full: 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false' } : undefined,
     }))
     const filtered = profiles[0].pathFiltered ?? {}
     for (const run of runs) if (filtered[run.name]) run.conclusion = 'skipped'
@@ -95,14 +108,33 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     const noMarker = runs.map(run => ({ ...run, outputs: undefined }))
     expect(evaluateCheckSnapshots(profiles, [noMarker, noMarker]).verdict).toBe('RED')
   })
-  it('collects every source test command through the sole docs guard', () => {
-    const commands = collectAutomaticRunnerCommands({ workflows: entries, changedPaths: ['tests/integration/next.test.ts'], packageScripts: {} })
-    expect(commands.some(command => command.job === 'session-db/session' && command.args.includes('tooling'))).toBe(true)
-    expect(commands.some(command => command.job === 'web-smoke')).toBe(true)
-    const units = commands.filter(command => command.job === 'unit')
-    expect(units).toHaveLength(6)
-    expect(units.map(command => command.args.find(arg => arg.startsWith('--shard='))).sort())
-      .toEqual(Array.from({ length: 6 }, (_, i) => `--shard=${i + 1}/6`))
+  it('is GREEN on a source PR only when the skipped jobs are exactly the ones full=false left out', () => {
+    const outputs = (full: string) => ({ tests: 'true', full, build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false' })
+    const filtered = profiles[0].pathFiltered ?? {}
+    const runsFor = (full: string) => profiles.flatMap(profile => profile.checks).map((name, index) => ({
+      id: index, event: 'pull_request', name, status: 'completed',
+      conclusion: filtered[name] ? 'skipped' : 'success',
+      outputs: name === 'Detect changed areas' ? outputs(full) : undefined,
+    }))
+    expect(Object.values(filtered).filter(filter => filter.output === 'full')).toHaveLength(7)
+    expect(evaluateCheckSnapshots(profiles, [runsFor('false'), runsFor('false')]).verdict).toBe('GREEN')
+    expect(evaluateCheckSnapshots(profiles, [runsFor('true'), runsFor('true')]).verdict).toBe('RED')
+  })
+  it('collects every source test command through the docs and full-run guards', () => {
+    const shards = Array.from({ length: 6 }, (_, i) => `--shard=${i + 1}/6`)
+    for (const [changedPath, full] of [
+      ['tests/integration/next.test.ts', false],
+      ['apps/desktop/src/App.tsx', false],
+      ['tests/e2e/ci/local/next.spec.ts', true],
+      ['.github/workflows/ci.yml', true],
+      ['pnpm-lock.yaml', true],
+    ] as const) {
+      const commands = collectAutomaticRunnerCommands({ workflows: entries, changedPaths: [changedPath], packageScripts: {} })
+      expect(commands.some(command => command.job === 'session-db/session' && command.args.includes('tooling'))).toBe(full)
+      expect(commands.some(command => command.job === 'web-smoke')).toBe(full)
+      const units = commands.filter(command => command.job === 'unit')
+      expect(units.map(command => command.args.find(arg => arg.startsWith('--shard='))).sort()).toEqual(shards)
+    }
   })
   it.each(['constant-false', 'missing-step', 'wrong-event', 'wrong-checkout', 'wrong-output', 'workflow-bash-env', 'job-bash-env', 'job-container', 'workflow-path', 'workflow-loader', 'job-services', 'job-defaults', 'workflow-defaults'])('rejects %s classifiers in both coverage and canonical', mutation => {
     const entry = structuredClone(entries[0])
