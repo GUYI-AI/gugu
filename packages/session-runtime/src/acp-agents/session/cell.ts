@@ -33,7 +33,6 @@ import type {
   SessionPromptReceipt,
   StopReason,
   ToolCallItem,
-  ToolNode,
   TranscriptTurn,
   TranscriptTurnOutcome,
   TranscriptTurnTrigger,
@@ -80,6 +79,7 @@ import { PromptEchoes } from './prompt-echoes';
 import { prepareNativePrompt, type NativePromptPreparation } from './prompt-preparation';
 import { replyItems } from '@gugu/session-core/session-record/reply-process';
 import { machineOutcome, outcomeFromStopReason, outlivesTurn } from './cell-turn-outcome';
+import { findToolCall, isEmptyPayload, type FillSource, type ToolUpdateEvent } from './cell-tool-fill';
 
 export interface AcpChatHistory {
   committed: TranscriptTurn[];
@@ -2808,34 +2808,6 @@ function isUnsupportedSessionClose(error: unknown): boolean {
 
 function isInvalidToken(error: { message?: string; cause?: { message?: string } }): boolean {
   return /\binvalid token\b/i.test(`${error.message ?? ''} ${error.cause?.message ?? ''}`);
-}
-
-type ToolUpdateEvent = Extract<NormalizedEvent, { kind: 'tool_update' }>;
-/** 补流里那一行的来源:请求解码出的那条更新，或待批请求里的那一行。 */
-type FillSource = Pick<ToolCallItem, 'toolCallId' | 'rawInput' | 'outputText' | 'toolName'> & { contentBlocks?: ToolUpdateEvent['contentBlocks'] };
-
-/** 流里那一行的 rawInput 没有内容:缺席、空串,或空对象(qwen 的准备帧就是 `{}`)。 */
-function isEmptyPayload(value: string | undefined): boolean {
-  const text = value?.trim() ?? '';
-  return text === '' || text === '{}';
-}
-
-function findToolCall(
-  items: Array<ToolNode | { kind: string; id: string }>,
-  id: string,
-  toolCallId: string
-): ToolCallItem | undefined {
-  for (const item of items) {
-    if (item.kind.endsWith('-tool-call') && 'toolCallId' in item) {
-      if (item.id === id || item.toolCallId === toolCallId) return item as ToolCallItem;
-      const found = findToolCall((item as ToolCallItem).children ?? [], id, toolCallId);
-      if (found) return found;
-    } else if (item.kind === 'tool-group' && 'children' in item) {
-      const found = findToolCall(item.children as ToolNode[], id, toolCallId);
-      if (found) return found;
-    }
-  }
-  return undefined;
 }
 
 /** dev 已有的接纳看门狗:communication 的原生 receipt 这么久不来 ⇒ 传输层 cancel,以 prompt_admission_timeout 失败。 */
