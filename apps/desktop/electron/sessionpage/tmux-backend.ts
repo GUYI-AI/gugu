@@ -14,26 +14,20 @@
 //
 // 环境 ❌ 进命令行(里面有 MCP 授权、平台中转口令):写进一份 0600 的启动脚本,由 `env -i /bin/sh <脚本>` 读完即删,
 // 而且 `env -i` 先把 tmux 服务器自己的全局环境清空 —— 那是第一次起服务器那条会话的环境,不是这一条的。
-import { execFile } from '@gugu/core/local/childProcess'
 import crypto from 'node:crypto'
 import { closeSync, openSync, readSync, fstatSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
-import {
-  getConfiguredTmuxSocketLabel,
-  TMUX_SESSION_PREFIX,
-  tmuxExecArgs,
-} from '../session/main/core/pty/tmux-session-name'
+import { TMUX_SESSION_PREFIX } from '../session/main/core/pty/tmux-session-name'
 import { quoteShellArg } from '../session/main/utils/shellEscape'
 import { setTmuxBackendStartupSweep } from '../session/main/core/pty/tmux-backend-startup-sweep'
-import { ensurePrivateSocketDir } from './codex-app-server-transport'
+import { BACKEND_SESSION_PREFIX, defaultTmuxBackendDeps, type TmuxBackendDeps } from '../session/main/core/pty/tmux-backend-deps'
 import { createLogger } from '../lib/logger'
 
-const execFileAsync = promisify(execFile)
 const log = () => createLogger('sessionpage/tmux-backend')
 
-export const BACKEND_SESSION_PREFIX = 'gugubk-'
+export { BACKEND_SESSION_PREFIX, defaultTmuxBackendDeps }
+export type { TmuxBackendDeps }
+
 type TmuxBackendKind = 'codex-app-server' | 'opencode-serve' | 'droid-daemon'
 const KIND_OPTION = '@gugu-backend-kind'
 const ENDPOINT_OPTION = '@gugu-backend-endpoint'
@@ -51,47 +45,6 @@ export function backendSessionNameFor(tuiSessionName: string | undefined | null)
 
 function tuiSessionNameFor(backendName: string): string {
   return `${TMUX_SESSION_PREFIX}${backendName.slice(BACKEND_SESSION_PREFIX.length)}`
-}
-
-export type TmuxBackendDeps = {
-  /** 跑一条 tmux 命令(已含 `-L`),回 stdout。 */
-  tmux: (args: string[]) => Promise<string>
-  /** 挂不挂 session-closed 钩子:只在咕咕自己的 tmux 服务器(有套接字标签)上挂,❌ 动用户自己的 tmux。 */
-  ownServer: () => boolean
-  isPidAlive: (pid: number) => boolean
-  signalGroup: (pgid: number, signal: NodeJS.Signals) => void
-  scratchDir: () => string
-  sleep: (ms: number) => Promise<void>
-}
-
-export const defaultTmuxBackendDeps: TmuxBackendDeps = {
-  tmux: async (args) => {
-    const { command, args: full } = tmuxExecArgs({ supportsLocalSpawn: true }, args)
-    return (await execFileAsync(command, full, { timeout: 10_000 })).stdout
-  },
-  ownServer: () => Boolean(getConfiguredTmuxSocketLabel()),
-  isPidAlive: (pid) => {
-    try {
-      process.kill(pid, 0)
-      return true
-    } catch (error) {
-      return (error as NodeJS.ErrnoException).code === 'EPERM'
-    }
-  },
-  signalGroup: (pgid, signal) => {
-    try {
-      process.kill(-pgid, signal)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
-    }
-  },
-  scratchDir: () => {
-    const uid = typeof process.getuid === 'function' ? process.getuid() : 'x'
-    const dir = join(tmpdir(), `gugu-bk-${uid}`)
-    if (!ensurePrivateSocketDir(dir)) throw new Error(`tmux backend: private scratch dir ${dir} is not usable`)
-    return dir
-  },
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }
 
 /** tmux 里的一台后台。pid = pane 进程 = 守着后台的那个 sh,也是它那一组的组长(tmux 给每个 pane setsid;后台与它同组)。 */
