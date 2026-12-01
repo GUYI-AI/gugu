@@ -3,6 +3,7 @@ import type { SshLinkFailure } from '../../../../../shared/ssh-link';
 import { remoteLinkFacts, reportedSshUpdate } from '@/lib/sshLinkOnline';
 import { machineNotice } from './machine-notice';
 import { describe, expect, it, vi } from 'vitest';
+import { runInAction } from 'mobx';
 import { installRemoteHostsBridge, type RemoteHostDevice } from '@/session/shared/remote-hosts';
 import {
   RemoteHostsStore,
@@ -570,6 +571,77 @@ describe('#7158 gugu.showSession: the row the task list draws for another machin
 });
 
 describe('#7199 打开云电脑上的会话:醒着也现问管家(设备表里的「醒着」可能还是睡下之前的)', () => {
+  it('starts wake tracking once and checks the viewed cloud machine again only on a visible return', async () => {
+    const { appState, sidebarStore } = await import('@renderer/lib/stores/app-state');
+    const { machineRegistry } = await import('@renderer/lib/machine-routing');
+    const nav = appState.navigation;
+    const previousView = nav.currentViewId;
+    const previousSession = nav.viewParamsStore.session;
+    const previousMachines = sidebarStore.machines;
+    const projectId = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    const deviceId = 'cloud-wake-start-fixture';
+    const store = new RemoteHostsStore();
+    const wake = vi.spyOn(store, 'wakeCloudComputer').mockResolvedValue(true);
+    const revalidate = vi.spyOn(nav, 'revalidate').mockImplementation(() => {});
+    const addEvent = vi.spyOn(document, 'addEventListener');
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+
+    try {
+      runInAction(() => { nav.currentViewId = 'home'; });
+      store.start();
+      const firstPassRevalidations = revalidate.mock.calls.length;
+      expect(firstPassRevalidations).toBeGreaterThan(0);
+      store.start();
+      expect(revalidate).toHaveBeenCalledTimes(firstPassRevalidations);
+      const registered = addEvent.mock.calls.filter(([event]) => event === 'visibilitychange');
+      expect(registered).toHaveLength(1);
+      const listener = registered[0]?.[1];
+      if (typeof listener !== 'function') throw new Error('Expected a visibility listener');
+
+      machineRegistry.register(deviceId, [projectId]);
+      const record = device({ id: deviceId, directTerminal: false, cloudComputer: 'awake' });
+      runInAction(() => {
+        store.hosts.set(deviceId, { device: record, link: 'closed', synced: false });
+        nav.viewParamsStore.session = { projectId, sessionId };
+        nav.currentViewId = 'session';
+      });
+      expect(wake).toHaveBeenCalledExactlyOnceWith(deviceId);
+
+      runInAction(() => {
+        store.hosts.set(deviceId, { device: { ...record, cloudComputer: 'asleep' }, link: 'closed', synced: false });
+      });
+      listener(new Event('visibilitychange'));
+      expect(wake).toHaveBeenCalledTimes(1);
+
+      visibility.mockReturnValue('visible');
+      listener(new Event('visibilitychange'));
+      expect(wake).toHaveBeenCalledTimes(2);
+      expect(wake).toHaveBeenLastCalledWith(deviceId);
+
+      runInAction(() => {
+        store.hosts.set(deviceId, { device: { ...record, cloudComputer: 'waking' }, link: 'closed', synced: false });
+      });
+      listener(new Event('visibilitychange'));
+      expect(wake).toHaveBeenCalledTimes(2);
+    } finally {
+      for (const [event, listener] of addEvent.mock.calls) {
+        if (event === 'visibilitychange') document.removeEventListener(event, listener);
+      }
+      runInAction(() => {
+        nav.currentViewId = previousView;
+        nav.viewParamsStore.session = previousSession;
+        sidebarStore.machines = previousMachines;
+        store.hosts.delete(deviceId);
+      });
+      machineRegistry.forgetMachine(deviceId);
+      visibility.mockRestore();
+      addEvent.mockRestore();
+      revalidate.mockRestore();
+      wake.mockRestore();
+    }
+  });
+
   it('keeps a terminal wake timeout through repeated waking snapshots until the host is awake', async () => {
     const store = new RemoteHostsStore();
     store.start();
