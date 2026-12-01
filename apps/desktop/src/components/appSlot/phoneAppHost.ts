@@ -79,6 +79,7 @@ import { pickFiles, holdPlaceForOpeningPage, takeOpeningLinks } from './phoneCha
 export { chatDocumentPlace, besideChatDocument, saveFilesToChatFolder, groupFileOpener, appInChat } from './phoneChatFiles'
 import { phoneLinkScheme, openPhoneLink } from './phoneLinks'
 export { phoneLinkScheme, openPhoneLink } from './phoneLinks'
+import { answerPhoneAppData, refused } from './phoneAppAnswers'
 
 
 /**
@@ -109,10 +110,6 @@ const ACTIVATION_LIFETIME_MS = 5000
 
 /** A frame's binding as kept here: its granted words with the narrower ones they cover, so a check for those finds them. */
 const granted = (binding: PhoneAppBinding): PhoneAppBinding => ({ ...binding, capabilities: withCoveredCapabilities(binding.capabilities) })
-
-function refused(code: string, message: string): never {
-  throw Object.assign(new Error(message), { code })
-}
 
 /**
  * Put `frame` (an App's sandboxed iframe) under this page's hosting. Returns what the slot drives:
@@ -696,14 +693,10 @@ export function hostAppFrame(
       // The App's own data folder and program: in a session they are its computer's (owner 10-16「程序跟着数据」), done
       // THERE; in a chat the data folder is the phone's own, and a phone runs no program.
       case 'callProgram':
-        return refused('invalid', 'Not available on the phone: callProgram (a phone runs no program; a page in a session calls its computer\'s)')
       case 'readData':
-        return phoneApps.data.read(hosted.binding.extensionId, typeof args.path === 'string' ? args.path : '')
       case 'listData':
-        return phoneApps.data.list(hosted.binding.extensionId, typeof args.path === 'string' ? args.path : '.')
       case 'writeData':
-        if (typeof args.content !== 'string') refused('invalid', 'content must be a string')
-        return phoneApps.data.write(hosted.binding.extensionId, typeof args.path === 'string' ? args.path : '', args.content as string)
+        return answerPhoneAppData(method, hosted.binding.extensionId, args)
       default:
         return refused('invalid', `Not available on the phone: ${method}`)
     }
