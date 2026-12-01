@@ -169,7 +169,7 @@ export async function projectRootPlacement(
  * (`spawnSessionForApp`)共用。调用方已经把「在哪建、用哪家哪个模型、谁派的」全部定好并校验过;这里只做建:
  * 会话行 + 挂载 → 首句 → 起引擎。
  */
-export async function createChildSession(input: {
+type CreateChildSessionInput = {
   /** ACP creation that needs its identity at once (an App spawn): bind it before the row exists. */
   bindIdentityFirst?: boolean;
   ledger: ReturnType<typeof createStageLedger>;
@@ -193,30 +193,25 @@ export async function createChildSession(input: {
   awaitStart?: boolean;
   relations: InternalSessionRelations;
   signal?: AbortSignal;
-}): Promise<SessionRow> {
-  const { ledger, projectId, provider, transport, signal } = input;
-  let effort: string | undefined;
-  if (input.thinking !== undefined) {
-    const platform = input.platformModel ?? (input.platformModel === undefined && input.inheritPlatformModelFrom
-      ? await sessionPlatformModel(input.inheritPlatformModelFrom) : null);
-    const { resolveCreateEffort } = await import('../../session-timeline/create-session');
-    const resolved = await resolveCreateEffort({
-      harness: provider,
-      sessionView: transport === 'pty' ? 'code' : 'general',
-      model: platform ? platformOptionId(platform.modelId) : input.model,
-      effort: input.thinking,
-    });
-    if (!resolved.ok) throw new Error(`${resolved.error.code}: ${resolved.error.message}`);
-    effort = resolved.value ?? undefined;
-  }
-  const prompt = withActivitySource(input.prompt, input.sourceLink);
-  const mark = (stage: string, extra?: Record<string, unknown>) => ledger.mark(stage, extra);
-  // Binding the identity first binds the name the task carries, so it is named here, by the one rule (task-name.ts).
-  const title = input.bindIdentityFirst ? await taskNameFor(provider, input.title) : input.title?.trim() || undefined;
-  // A gugu-spawned child is a chat member, not a session-page session with a person present to answer
-  // permission prompts. Its autonomy is therefore decided here, once, before either transport sees it.
-  // Keep the session-page composer's durable choice unchanged; only this delegated child is fully automatic.
+};
 
+async function resolveChildEffort(input: CreateChildSessionInput, thinking: string): Promise<string | undefined> {
+  const { provider, transport } = input;
+  const platform = input.platformModel ?? (input.platformModel === undefined && input.inheritPlatformModelFrom
+    ? await sessionPlatformModel(input.inheritPlatformModelFrom) : null);
+  const { resolveCreateEffort } = await import('../../session-timeline/create-session');
+  const resolved = await resolveCreateEffort({
+    harness: provider,
+    sessionView: transport === 'pty' ? 'code' : 'general',
+    model: platform ? platformOptionId(platform.modelId) : input.model,
+    effort: thinking,
+  });
+  if (!resolved.ok) throw new Error(`${resolved.error.code}: ${resolved.error.message}`);
+  return resolved.value ?? undefined;
+}
+
+function childStartupOf(input: CreateChildSessionInput, prompt: string) {
+  const { provider, transport } = input;
   const sessionId = randomUUID();
   const messageId = randomUUID();
   const useProviderInitialPrompt =
@@ -241,7 +236,17 @@ export async function createChildSession(input: {
   const initialQueue = transport === 'acp'
     ? [{ text: input.envelope(messageId, prompt), origin: 'communication' as const, kind: 'session-direct' as const }]
     : undefined;
-  signal?.throwIfAborted();
+  return { sessionId, messageId, initialPrompt, initialQueue, needsOutbox: !initialPrompt && !initialQueue };
+}
+
+function attachChildForStartup(
+  input: CreateChildSessionInput,
+  startup: ReturnType<typeof childStartupOf>,
+  details: { prompt: string; title: string | undefined; effort: string | undefined },
+) {
+  const { projectId, provider, transport } = input;
+  const { sessionId, messageId, initialPrompt, initialQueue } = startup;
+  const { prompt, title, effort } = details;
   // Providers whose declared prompt capability consumes the startup prompt (argv/stdin, not
   // `delivery-bridge`) receive the envelope at spawn time. Host-owned transports that declare
   // `startupDelivery: 'delivery-bridge'` — codex's app-server, opencode's serve/attach — have no argv
@@ -269,7 +274,7 @@ export async function createChildSession(input: {
     runtime: transport,
     deferStart: true,
   }, db, input.relations);
-  const created = input.bindIdentityFirst && transport === 'acp'
+  return input.bindIdentityFirst && transport === 'acp'
     ? bindIdentityThenCreate(
       async () => {
         const cwd = (await resolveWorkspace(projectId, input.workspaceId))?.path;
@@ -280,6 +285,28 @@ export async function createChildSession(input: {
       attach,
       () => unbindSessionAgent(sessionId, process.env))
     : attach();
+}
+
+/**
+ * 建 child 的那一段 —— 本机 `session_spawn`、别的机器发来的 spawn(`runRemoteSessionAction`)与 App 的 `spawnAgent`
+ * (`spawnSessionForApp`)共用。调用方已经把「在哪建、用哪家哪个模型、谁派的」全部定好并校验过;这里只做建:
+ * 会话行 + 挂载 → 首句 → 起引擎。
+ */
+export async function createChildSession(input: CreateChildSessionInput): Promise<SessionRow> {
+  const { ledger, projectId, provider, transport, signal } = input;
+  const effort = input.thinking !== undefined ? await resolveChildEffort(input, input.thinking) : undefined;
+  const prompt = withActivitySource(input.prompt, input.sourceLink);
+  const mark = (stage: string, extra?: Record<string, unknown>) => ledger.mark(stage, extra);
+  // Binding the identity first binds the name the task carries, so it is named here, by the one rule (task-name.ts).
+  const title = input.bindIdentityFirst ? await taskNameFor(provider, input.title) : input.title?.trim() || undefined;
+  // A gugu-spawned child is a chat member, not a session-page session with a person present to answer
+  // permission prompts. Its autonomy is therefore decided here, once, before either transport sees it.
+  // Keep the session-page composer's durable choice unchanged; only this delegated child is fully automatic.
+
+  const startup = childStartupOf(input, prompt);
+  const { sessionId, messageId, initialPrompt, initialQueue, needsOutbox } = startup;
+  signal?.throwIfAborted();
+  const created = attachChildForStartup(input, startup, { prompt, title, effort });
   const session = await created.catch((error: unknown) => {
     ledger.settle({ outcome: 'failed' });
     throw error;
@@ -297,7 +324,7 @@ export async function createChildSession(input: {
   }
   const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId));
   if (!row) throw new Error('spawned session disappeared before startup');
-  if (!initialPrompt && !initialQueue) {
+  if (needsOutbox) {
     try {
       signal?.throwIfAborted();
       await sendMessage({
@@ -324,7 +351,7 @@ export async function createChildSession(input: {
       { id: messageId, text: initialPrompt! },
     );
   }
-  if (!initialPrompt && !initialQueue) mark('delegation-enqueued', { sessionId });
+  if (needsOutbox) mark('delegation-enqueued', { sessionId });
   // Startup runs after the durable child + delegation are visible. Its result is observed by get
   // through the same runtime/PTY sources; this call is intentionally not awaited by the MCP action.
   const mounted = resolveSession(projectId, sessionId);
