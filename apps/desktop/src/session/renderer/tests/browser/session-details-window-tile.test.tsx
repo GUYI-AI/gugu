@@ -4,6 +4,7 @@ import { createReactHarness } from '../../../../../../../tests/support/testHarne
 import { ScreenBlockContext } from '@renderer/app/screen-block-context';
 import { auxWindows } from '@renderer/app/aux-windows';
 import { i18n } from '@/i18n';
+import type { TabContentProps } from '@renderer/features/tabs/core/tab-provider';
 import '@renderer/index.css';
 import '@/styles/tokens.css';
 
@@ -39,7 +40,7 @@ afterEach(() => {
   for (const id of [...auxWindows.windows.keys()]) auxWindows.remove(id);
 });
 
-const host = { resolvedTabs: [{ kind: 'session-details', isActive: true, resource: { state: { sessionId: 's1' } } }] } as never;
+const props = { host: { resolvedTabs: [{ kind: 'session-details', isActive: true, resource: { state: { sessionId: 's1' } } }] } } as unknown as TabContentProps;
 
 async function mount(windowId?: string) {
   await i18n.changeLanguage('zh-CN');
@@ -47,7 +48,7 @@ async function mount(windowId?: string) {
   harness.container.classList.add('emlight', 'gugu-skin');
   await harness.render(
     <ScreenBlockContext.Provider value={{ blockId: null, focused: true, multi: false, windowId }}>
-      <TabContent host={host} />
+      <TabContent {...props} />
     </ScreenBlockContext.Provider>
   );
 }
