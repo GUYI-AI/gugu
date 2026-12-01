@@ -2,7 +2,7 @@ import { lazy, type ComponentPropsWithoutRef, type MouseEvent, type ReactNode } 
 import { useTranslation } from 'react-i18next'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { widgetMessagePreview } from '@gugu/core/shared/ui/widgetModels'
-import { refreshFailure, replica, useReplica } from '../../lib/replica'
+import { refreshFailure, replica, useReplica, type Reading } from '../../lib/replica'
 import { chatFileMetadata } from '../../lib/fileMetadataReplica'
 import { readableTopic } from '../../lib/readableTopic'
 import { messageById } from '../../lib/messageById'
@@ -13,7 +13,7 @@ import { GroupFileName } from './GroupFileName'
 import { MentionPill } from './MentionPill'
 import { linkPillTarget } from './linkPills'
 import { conversationLink, groupFileLink, parseShortRef } from '@gugu/core/shared/ui/guguLink'
-import type { Device, MessageItem } from '@gugu/core/shared/types/chat'
+import type { ChatItem, Device, MessageItem } from '@gugu/core/shared/types/chat'
 import { messagesByIdPrefix } from '../../lib/messageIdPrefix'
 import { shownMemberName } from '../../lib/memberFallbackName'
 import type { DisplayIdentity } from '../../lib/displayIdentity'
@@ -149,32 +149,9 @@ function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProp
   const topic = useReplica(readableTopic, messageId || joined ? null : [chatId])
   const reading = useReplica(messageById, messageId ? [messageId] : null)
   const message = { data: reading.state === 'value' ? reading.value : undefined, isError: refreshFailure(reading) !== null, isSuccess: reading.state === 'value' }
-  let label: ReactNode = children
-  let icon: ReactNode = MESSAGE_MARK
-  let unavailable = false
-  let named = false
-  let open = onClick
-  if (messageId) {
-    // The same checks as opening the link (useLinkNavigation): a live message in that chat.
-    const row = message.data && message.data.chat_id === chatId && !message.data.retracted_at ? message.data : null
-    unavailable = message.isError || (message.isSuccess && !row)
-    named = row !== null
-    if (row) label = messageLabel(row, t, row.sender_user_id ? senderOf(identitiesById[row.sender_user_id]) : undefined)
-    if (row?.file_item_id) open = (event) => { event.preventDefault(); openMessage(row) }
-  } else {
-    const listed = joined ?? (topic.state === 'value' ? topic.value : null)
-    // A group, a topic, a direct chat with a person or with an agent: the glyph the kind is drawn with, never a face.
-    if (listed) {
-      const peer = listed.peer_user_id ? identitiesById[listed.peer_user_id] : undefined
-      // A direct chat is named by the one on the other side, as the chat list names it.
-      label = listed.kind === 'group' || listed.kind === 'topic' ? listed.name : peer?.display_name ?? listed.name
-      icon = listed.kind === 'topic' ? TOPIC_MARK : listed.kind === 'group' ? GROUP_MARK
-        : listed.kind === 'ai' || peer?.type === 'agent' ? AGENT_MARK : PERSON_MARK
-    } else { unavailable = topic.state !== 'unknown'; icon = null }
-  }
-  // Unavailable: the words already name the kind, so the mark goes. A message read before whose read again failed keeps
-  // its name, greyed (❌ drawn as current, ❌ its name dropped).
-  if (unavailable) { if (!named) label = t(messageId ? 'linkPill.messageUnavailable' : 'linkPill.chatUnavailable'); icon = null }
+  const { label, icon, unavailable, open } = messageId
+    ? messagePillProjection(message, chatId, children, identitiesById, onClick, t)
+    : chatPillProjection(joined, topic, children, identitiesById, onClick, t)
   // A chat the reader is in previews its last messages on hover (no native tooltip over it); a message link names its message already.
   const previewed = messageId ? undefined : chats.find(row => row.id === chatId)
   const preview = useChatPreviewHover(chatLinkPreviewCard, previewed, 'bottom')
@@ -183,6 +160,44 @@ function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProp
       rest={{ ...rest, ...preview.hover }}>{label}</MentionPill>
     {preview.card}
   </>
+}
+
+type LinkPillTranslate = ReturnType<typeof useTranslation<'messaging'>>['t']
+type LinkPillIdentities = Readonly<Record<string, DisplayIdentity>>
+
+function messagePillProjection(
+  message: { data: MessageItem | null | undefined; isError: boolean; isSuccess: boolean }, chatId: string, children: ReactNode,
+  identitiesById: LinkPillIdentities, onClick: DrawProps['onClick'], t: LinkPillTranslate,
+) {
+  let label = children
+  let open = onClick
+  // The same checks as opening the link (useLinkNavigation): a live message in that chat.
+  const row = message.data && message.data.chat_id === chatId && !message.data.retracted_at ? message.data : null
+  const unavailable = message.isError || (message.isSuccess && !row)
+  if (row) label = messageLabel(row, t, row.sender_user_id ? senderOf(identitiesById[row.sender_user_id]) : undefined)
+  if (row?.file_item_id) open = (event) => { event.preventDefault(); openMessage(row) }
+  // A read that fails over a previously read name keeps that name, greyed.
+  if (unavailable && !row) label = t('linkPill.messageUnavailable')
+  return { label, icon: unavailable ? null : MESSAGE_MARK, unavailable, open }
+}
+
+function chatPillProjection(
+  joined: ChatItem | undefined, topic: Reading<ChatItem | null>, children: ReactNode,
+  identitiesById: LinkPillIdentities, onClick: DrawProps['onClick'], t: LinkPillTranslate,
+) {
+  const listed = joined ?? (topic.state === 'value' ? topic.value : null)
+  if (!listed) {
+    const unavailable = topic.state !== 'unknown'
+    return { label: unavailable ? t('linkPill.chatUnavailable') : children, icon: null, unavailable, open: onClick }
+  }
+
+  // A group, a topic, a direct chat with a person or with an agent: the glyph the kind is drawn with, never a face.
+  const peer = listed.peer_user_id ? identitiesById[listed.peer_user_id] : undefined
+  // A direct chat is named by the one on the other side, as the chat list names it.
+  const label = listed.kind === 'group' || listed.kind === 'topic' ? listed.name : peer?.display_name ?? listed.name
+  const icon = listed.kind === 'topic' ? TOPIC_MARK : listed.kind === 'group' ? GROUP_MARK
+    : listed.kind === 'ai' || peer?.type === 'agent' ? AGENT_MARK : PERSON_MARK
+  return { label, icon, unavailable: false, open: onClick }
 }
 
 /** SessionPill's read of the session directory: the sessions its link names, and whether that is still being read. */
