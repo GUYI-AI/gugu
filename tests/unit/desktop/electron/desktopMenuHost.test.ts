@@ -22,14 +22,21 @@ function setup() {
     hostCopy: () => ({ appMenu: { settings: live.settings } }),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('let menuKeyboard:')
+  const start = source.indexOf('const menuCloseRouting = createMenuCloseRouting()')
   const end = source.indexOf('/** Resolve the host', start)
   if (start < 0 || end < 0) throw new Error('Missing application menu wiring')
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}\n;({
     refresh: refreshApplicationMenu,
-    keyboardChanged: keyboard => { menuKeyboard = keyboard; refreshApplicationMenu() },
+    keyboardChanged,
   })`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
-  const menu = runInNewContext(outputText, globals) as { refresh: () => void; keyboardChanged: (value: object) => void }
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/desktop-menu-host.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const createDesktopMenuHost = runInNewContext(`${helperJs}\nexports.createDesktopMenuHost`, {
+    exports: {}, require: () => globals,
+  })
+  const menu = runInNewContext(outputText, { ...globals, createDesktopMenuHost }) as { refresh: () => void; keyboardChanged: (value: object) => void }
   return { ...globals, win, menuCloseRouting, menu, live }
 }
 

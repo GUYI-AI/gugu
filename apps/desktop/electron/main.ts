@@ -362,9 +362,9 @@ import {
 } from './devtools-lock'
 import { installPageFullscreen } from './page-fullscreen'
 import { createMainWindow } from './main-window'
-import { applyApplicationMenu } from './app-menu'
+import './app-menu' // load order only: used by ./desktop-menu-host
 import { createMainRendererGoneHandler, createMainRendererResponsivenessLog } from './renderer-crash-recovery'
-import { menuCloseChannel, menuCloseHandlerChannel, menuOpenSettingsChannel } from '@shared/events/appEvents'
+import { menuCloseHandlerChannel } from '@shared/events/appEvents'
 import { createMenuCloseRouting } from './menu-close-routing'
 import { pinDesktopPointerMedia } from './linux-pointer-media'
 import {
@@ -376,7 +376,6 @@ import {
 } from './linux-notification-service'
 import { HostLocaleStore, hostCopy, hostLocaleStore, installHostLocaleStore } from './host-locale-store'
 import { createDesktopTrayHost } from './desktop-tray-host'
-import type { AppSettings } from '../src/session/shared/core/app-settings'
 import type { DevicePreferences } from '../shared/device-preferences'
 import '../shared/host-localization' // load order only: used by ./main-window-presentation
 import { registerDeviceFreeCreditsHost } from './device-free-credits-host'
@@ -415,6 +414,7 @@ import { enableMacTouchIdPasskeys } from './mac-webauthn-host'
 import { createMainWindowPresentation, WINDOW_TONE_BG } from './main-window-presentation'
 import { startDesktopServerRuntime } from './server/desktop-server-boot'
 import { createExtensionGatewayRuntimeHost } from './extension-gateway-runtime-host'
+import { createDesktopMenuHost } from './desktop-menu-host'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
@@ -747,29 +747,14 @@ function publishWindowChromeLabels(): void {
 }
 
 // ⌘W 交给主窗渲染层的前提是它认领了「关闭」(menu-close-routing.ts);认领随那一页的文档与进程走。
-let menuKeyboard: AppSettings['keyboard'] | undefined
 const menuCloseRouting = createMenuCloseRouting()
 ipcMain.on(menuCloseHandlerChannel.name, (event, handles: unknown) => menuCloseRouting.claim(event.sender.id, handles === true))
 
-/** 应用菜单跟着宿主语言走(「设置…」是自己的字,换语言要重装一次)。 */
-function refreshApplicationMenu(): void {
-  applyApplicationMenu({
-    locked: isDevtoolsLocked(),
-    settingsLabel: hostCopy().appMenu.settings,
-    keyboard: menuKeyboard,
-    // 设置是会话页那边的弹窗(product spec):主窗收在托盘里也先拉出来,再叫它打开。
-    // ⌘W / 菜单「关闭」:主窗交给渲染层的快捷键登记(有页签关页签,没有才关窗);别的窗口照旧直接关。
-    closeFromMenu: (window, tabFirst) => {
-      const main = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
-      menuCloseRouting.route(window, main, () => main?.webContents.send(menuCloseChannel.name, tabFirst), () => window?.close())
-    },
-    openSettings: () => {
-      if (!mainWindow || mainWindow.isDestroyed()) return
-      focusMainWindow()
-      mainWindow.webContents.send(menuOpenSettingsChannel.name)
-    },
-  })
-}
+const { refresh: refreshApplicationMenu, keyboardChanged } = createDesktopMenuHost({
+  get mainWindow() { return mainWindow },
+  focusMainWindow,
+  menuCloseRouting,
+})
 
 /** Resolve the host's language again (its preference changed, or the system's languages may have); its surfaces follow a change. */
 function applyHostLocale(preference?: DevicePreferences['locale']): void {
@@ -1942,10 +1927,7 @@ app.whenReady().then(async () => {
   // window's contents load; then on every change (a settings write, or the first-frame move of the old keys).
   applyDevicePreferences(emdashBridgeModule.devicePreferencesNow())
   emdashBridgeModule.onDevicePreferencesChanged(applyDevicePreferences)
-  emdashBridgeModule.onKeyboardSettingsChanged(keyboard => {
-    menuKeyboard = keyboard
-    refreshApplicationMenu()
-  })
+  emdashBridgeModule.onKeyboardSettingsChanged(keyboardChanged)
   hydrateLoginShellPath()
   ensureWindowsNpmGlobalBinInPath()
   if (SERVER_MODE) {
