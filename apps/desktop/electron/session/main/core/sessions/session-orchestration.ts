@@ -1,27 +1,49 @@
+// Preserve the existing initialization order before the extracted orchestration modules run.
+import '@gugu/core/shared/agentReceiptNote';
+import '@gugu/core/shared/ui/chatModels';
+import '@gugu/core/local/state/agentFileBoundary';
+import './task-name';
+import '@main/core/host-locale';
+import '@main/core/extensions/extension-program-access';
 import { isActivityAction, runActivityAction } from '../activity/actions';
+import './tab-hygiene';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import { readCurrentActivitySource } from './session-activity-source';
 import { isProjectAgentAction, runProjectAgentAction } from '../projects/project-agent-actions';
 import { machineLocalProjectsOf } from '../projects/project-public-id';
+import './session-direct-identity';
+import '@main/core/session-timeline/preview-rpc';
 import {
   sessionpageProjectGroupForSession,
 } from '@main/core/sessionpage/sessionpage-session-agent';
-import type { RemoteSessionCaller } from '@gugu/session-core/session-record/contract';
+import '@main/core/sessions/session-service';
+import '@shared/extensions/machine-call';
+import '@shared/core/sessions/provider-selection';
+import '@shared/core/sessions/session-life';
+import '@main/lib/stage-ledger';
+import { events } from '@main/lib/events';
+import '@shared/preview/remote-page-url';
+import '@shared/extensions/manifest';
+import '@shared/extensions/file-openers';
 import {
   sessionManageTabsChannel,
   sessionManageTabsResultChannel,
 } from '@shared/events/appEvents';
+import './session-deferred-messages';
+import './child-harness-default';
 import { platformOptionId } from '@shared/platform-model-id';
+import '../extensions/extensions-root';
 import {
   listLocalHarnesses,
   listLocalModels,
 } from '../agents/session-discovery';
+import './session-family';
+import './attach-agent-to-session';
 import { sessionPlatformModel } from './platform-model-selection';
+import './session-model-fact';
+import '../session-timeline/remote-pane';
+import './unattended-session-autonomy';
 import { requestPaneOpen } from './session-pane-open';
-import type {
-  SessionAction,
-  SessionCallerContext,
-} from './orchestration/types';
 import {
   allSessionRows,
   callerRow,
@@ -41,6 +63,11 @@ import {
 import { assertMessageableTarget, sendSessionMessage } from './orchestration/message-delivery';
 import { spawnForRemoteCaller, spawnSession } from './orchestration/spawn-actions';
 import { childMetadata, readSessionDetails, runTargetAction } from './orchestration/target-actions';
+import type { RemoteSessionCaller } from '@gugu/session-core/session-record/contract';
+import type {
+  SessionAction,
+  SessionCallerContext,
+} from './orchestration/types';
 
 export { revealExtensionTabInSession } from './session-pane-open';
 export { localSessionIds, receivedMessageIds } from './orchestration/rows';
