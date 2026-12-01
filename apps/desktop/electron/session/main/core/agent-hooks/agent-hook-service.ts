@@ -51,7 +51,7 @@ function learnAuthExpiryFromEvent(event: AgentEvent): void {
   );
 }
 
-export type AgentHookServiceHooks = {
+type AgentHookServiceHooks = {
   'agent:event': (event: AgentEvent) => void | Promise<void>;
   /** The harness of this spawn called the hook server (any type) — never an event the host emits on its behalf. */
   'agent:hook': (input: { sourceId: string }) => void | Promise<void>;
@@ -82,7 +82,7 @@ const TURN_LIFECYCLE_RELAY_HOST_ADAPTERS: ReadonlySet<string> = new Set([
   'codex-app-server-v1',
 ]);
 
-export function sessionTuiTurnStartPublishedByHostAdapter(providerId: string): boolean {
+function sessionTuiTurnStartPublishedByHostAdapter(providerId: string): boolean {
   const plugin = getPlugin(providerId);
   const hostAdapter = plugin.capabilities.sessionBundle.sessionpage['tui']?.hostAdapter
     ?? plugin.behavior.sessionBundle?.sessionTuiHostAdapter;

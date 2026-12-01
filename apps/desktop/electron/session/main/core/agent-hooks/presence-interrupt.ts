@@ -36,9 +36,9 @@ const nodeFs: PresenceWatchFs = {
   readdir: (path) => readdir(path),
 };
 
-export const PRESENCE_POLL_MS = 500;
+const PRESENCE_POLL_MS = 500;
 /** 在跑或在等了这么久还没有它的在场文件 = 声明的协议不成立。 */
-export const PRESENCE_APPEAR_WITHIN_MS = 10_000;
+const PRESENCE_APPEAR_WITHIN_MS = 10_000;
 /** One deadline for the complete boot scan, independent of the number of surviving sessions. */
 export const PRESENCE_BOOT_TIMEOUT_MS = 2_000;
 
@@ -71,7 +71,7 @@ function presenceConfigRoots(presence: HarnessPresenceFile, sessionId: string, s
   return [...new Set([harnessConfigRootOf(sessionId), fromEnv, fallback].filter((root): root is string => Boolean(root)))];
 }
 
-export function watchPresenceInterrupt(options: {
+function watchPresenceInterrupt(options: {
   presence: HarnessPresenceFile;
   /**
    * 这次 spawn 的配置目录候选,每次找都现取:harness 自己在 hook 里报的那个(`transcript_path` 推出,见
