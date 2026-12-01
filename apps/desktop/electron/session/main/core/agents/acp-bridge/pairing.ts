@@ -1,5 +1,5 @@
 /**
- * 桥接 ↔ CLI 版本配对的纯逻辑(#6394)。IO 在 `claude-bridge.ts`。
+ * 适配器 ↔ CLI 版本配对的纯逻辑(#6394)。流程在 `paired-adapter.ts`,IO 在 `paired-adapter-deps.ts`。
  *
  * 配对表是**咕咕自己的声明**:shuxueshuxue/gugu-acp 的 `compat.json`,发布成 npm 包 `@gugu-acp/compat`
  * (整张表内联在它 package.json 的 `gugu.compat`)。上游 SDK 里的 `claudeCodeVersion` 只是起点,
@@ -85,6 +85,11 @@ export function highestKnownCli(bridge: CompatBridge): string {
   return top;
 }
 
+/** 这份 CLI 在不在这一格验证过的范围之内(不超过 `highestKnownCli`);超出的照样配最新那一版,只是标「未验证」。 */
+export function isVerifiedCli(bridge: CompatBridge, cliVersion: string): boolean {
+  return compareVersions(cliVersion, highestKnownCli(bridge)) <= 0;
+}
+
 export type ReleasePick =
   | { release: CompatRelease; reason: 'in-range' }
   /** 用户的 CLI 比表里最低的 cliFrom 还旧:没有哪个发布声明过管它,取最低的那个并如实记下。 */
@@ -114,7 +119,7 @@ export function shouldRefreshCompat(input: {
   lastCheck: CompatCheck | null;
   now: number;
 }): boolean {
-  if (compareVersions(input.cliVersion, highestKnownCli(input.bridge)) <= 0) return false;
+  if (isVerifiedCli(input.bridge, input.cliVersion)) return false;
   const last = input.lastCheck;
   if (last && last.cli === input.cliVersion && input.now - last.at < COMPAT_RECHECK_MS) return false;
   return true;

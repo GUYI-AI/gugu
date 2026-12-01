@@ -5,6 +5,7 @@ import {
   useInstallSourceVersions,
 } from '@renderer/lib/stores/use-agent-installation-statuses';
 import type {
+  AgentAdapterStatus,
   AgentPayload,
   Installation,
   InstallMethod,
@@ -35,6 +36,8 @@ import { InstallProgressRow } from './InstallProgressRow';
 
 export type AgentInstallationHeader = {
   version: string | null;
+  /** 聊天腿的适配器(按这份 CLI 配出来的那一版);没有配对适配器的家没有。 */
+  adapter: AgentAdapterStatus | null;
   source: SourceKind | null;
   installed: boolean;
   runnable: boolean;
@@ -336,6 +339,7 @@ export const InstallSection = observer(function InstallSection({
   if (!renderPage) return settings;
   return renderPage({
     version: describedInstall?.version ?? null,
+    adapter: vm.data?.adapter ?? null,
     source: inUse,
     installed,
     runnable,

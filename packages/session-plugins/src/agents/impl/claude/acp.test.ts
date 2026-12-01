@@ -226,7 +226,7 @@ describe('claude acp behavior', () => {
         kind: 'package',
         alias: '@agentclientprotocol/claude-agent-acp',
         entry: 'dist/index.js',
-        pairWith: 'claude',
+        compat: 'claude-agent-acp-v2',
       });
       // 阴控:宿主没递入口 ⇒ 当场报错,❌ 插件自己再 require.resolve 一份(#5050 的「两个 adapter」)。
       const { adapterEntry: _omit, ...withoutEntry } = spawnCtx;

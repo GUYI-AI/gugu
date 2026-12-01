@@ -7,7 +7,6 @@ import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } f
 import { randomBytes } from 'node:crypto'
 import { basename, dirname, resolve } from 'node:path'
 import { homedir } from 'node:os'
-import { createRequire } from 'node:module'
 import {
   rendererChunkCycleGuard,
   rendererAsciiOutput,
@@ -46,8 +45,6 @@ import { pdfjsResources } from './scripts/build/pdfjs-resources.mts'
 import { ENGINE_FLOOR_BUILD_TARGET } from './scripts/build/engine-floor.mts'
 import { Features } from 'lightningcss'
 import { colorMixFallback } from './scripts/build/color-mix-fallback.mts'
-
-const require = createRequire(import.meta.url)
 
 // @@@task-fusion (#2802) — Solid 与 React 在同一次 rollup 里共存的分界线。只有这一个包是 Solid,
 // 两个 JSX 插件都按它做包含/排除,写成常量免得两处漂移。
@@ -228,8 +225,9 @@ const sessionMainVite: ElectronOptions['vite'] = {
     // @@@4587 打包成功 ≠ 产物能跑:产物里残留、旁边又不存在目标的相对 require = 运行时 ENOENT。
     sessionpageResidualRequireGate(),
     {
-      // Local harnesses must not install anything on first use. These bundles contain protocol
-      // glue only: Codex app-server -> ACP, plus claude-agent-acp without optional native Claude.
+      // Adapters Gugu writes itself and builds with the app (Codex app-server -> ACP, Hermes serve -> ACP),
+      // plus the MCP stdio relay. Package adapters (Claude, Pi, ZCode) are not built here: the host resolves them
+      // from the app's node_modules or the paired-adapter cache (core/agents/acp-bridge).
       name: 'gugu-bundle-local-harness-adapters',
       async closeBundle() {
         const esbuild = await import('esbuild')
@@ -267,24 +265,6 @@ const sessionMainVite: ElectronOptions['vite'] = {
           platform: 'node',
           format: 'esm',
           target: 'node18',
-        })
-        await esbuild.build({
-          entryPoints: [require.resolve('@agentclientprotocol/claude-agent-acp/dist/index.js')],
-          outfile: resolve(outDir, 'claude-agent-acp.mjs'),
-          bundle: true,
-          platform: 'node',
-          format: 'esm',
-          target: 'node18',
-          external: [
-            '@anthropic-ai/claude-agent-sdk-darwin-arm64',
-            '@anthropic-ai/claude-agent-sdk-darwin-x64',
-            '@anthropic-ai/claude-agent-sdk-linux-arm64',
-            '@anthropic-ai/claude-agent-sdk-linux-arm64-musl',
-            '@anthropic-ai/claude-agent-sdk-linux-x64',
-            '@anthropic-ai/claude-agent-sdk-linux-x64-musl',
-            '@anthropic-ai/claude-agent-sdk-win32-arm64',
-            '@anthropic-ai/claude-agent-sdk-win32-x64',
-          ],
         })
       },
     },

@@ -197,15 +197,19 @@ export type AcpSpawnContext = {
 /**
  * 这一家的 ACP 桥从哪来 —— 只声明,由宿主**唯一一处**解析成入口(#6394):
  *
- * - `package`:随包的 npm 包(咕咕维护的构建 `@gugu-acp/*`,按别名装在 `alias` 下)。
- *   `pairWith` 给出时,宿主按用户这份 CLI 的版本从配对表(`@gugu-acp/compat`)选版本,
- *   随包那份不合适就下载配对的那份;不给则总用随包那份。
+ * - `package`:咕咕维护的构建 `@gugu-acp/*`,`entry` 是包内入口。
+ *   - `compat` 给出时,适配器跟着用户这份 CLI 走:宿主按这份 CLI(这一家聊天腿那个程序)的版本,
+ *     从配对表(`@gugu-acp/compat`)的 `compat` 这一格选版本;随包那份不合适就用缓存或下载配对的那份。
+ *     包名从配对表那一格读,这里不重复。
+ *   - `alias` 给出时随包(按别名装在 `alias` 下);不给 = 不随包,第一次用时下载(要联网)。
+ *   - 只有 `alias`、没有 `compat` = 总用随包那份,不跟 CLI 走。
  * - `app-runtime`:咕咕自己写、随应用一起构建的桥(`dist-electron/runtime/<file>`)。
  *
  * 不声明 = 没有桥:CLI 自己讲 ACP(`createNativeAcpBehavior` 那些家)。
  */
 export type AcpBridgeSource =
-  | { kind: 'package'; alias: string; entry: string; pairWith?: 'claude' }
+  | { kind: 'package'; entry: string; alias: string; compat?: string }
+  | { kind: 'package'; entry: string; alias?: undefined; compat: string }
   | { kind: 'app-runtime'; file: string };
 
 export type AcpSpawnResult = {

@@ -414,7 +414,10 @@ export const provider = registerPluginBehavior(plugin, {
       kind: 'package',
       alias: '@agentclientprotocol/claude-agent-acp',
       entry: 'dist/index.js',
-      pairWith: 'claude',
+      // 配对表里管这一家的那一格:**ACP v2 的桥**(1.5.0 起)。这一版宿主只讲 v2(`connectStdioAcpV2`),
+      // 讲 v1 的桥留在冻结的旧格 `claude-agent-acp` 里,只给讲 v1 的旧宿主读 —— 新宿主看不见它们,
+      // 旧宿主也看不见这一格,两边都不会配到一座自己没见过协议的桥。
+      compat: 'claude-agent-acp-v2',
     },
     buildSpawn: (ctx) => {
       const claude = claudeLaunchForAdapter(ctx.cli, ctx.env);

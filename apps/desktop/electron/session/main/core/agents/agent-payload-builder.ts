@@ -18,6 +18,7 @@ import type {
 } from '@gugu/session-core/deps/runtime';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
+import { hostAdapterStatus, withAdapterStatus } from './acp-bridge/adapter-status';
 import { harnessVersionSupported } from '@gugu/session-core/agents/plugins';
 import type {
   AgentIconAsset,
@@ -126,6 +127,7 @@ async function buildOne(
     usedId: sourceKey(used),
     versionSupported: versionSupported(id, usedInst?.version ?? state?.version ?? null),
     ...programs,
+    ...(hostAdapterStatus(id) ? { adapter: hostAdapterStatus(id) } : {}),
   };
 }
 
@@ -175,9 +177,10 @@ export function pluginInstallationStatus(
   dependencyManager: HostDependencyManager,
   enrichHostDep?: EnrichHostDep,
 ): AgentInstallationStatus | undefined {
-  return foldAgentPrograms(agentProgramsOf(getPlugin(pluginId)), (dependencyId) =>
+  const folded = foldAgentPrograms(agentProgramsOf(getPlugin(pluginId)), (dependencyId) =>
     programInstallationStatus(dependencyId, dependencyManager, enrichHostDep),
   );
+  return folded && withAdapterStatus(folded);
 }
 
 export async function buildAgentPayload(

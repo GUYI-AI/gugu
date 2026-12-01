@@ -19,7 +19,9 @@ import { agentInstallationStatusUpdatedChannel } from '@shared/events/appEvents'
 import { toAgentInstallationStatus } from '../agents/agent-payload-builder';
 import { foldAgentPrograms } from '../agents/agent-programs';
 import { getPlugin } from '../agents/plugin-registry';
-import { agentProgramsOf } from '@gugu/session-core/deps/runtime';
+import { agentProgramFor, agentProgramsOf } from '@gugu/session-core/deps/runtime';
+import { ensureHostAdapter } from '../agents/acp-bridge';
+import { onHostAdapterStatusChanged, withAdapterStatus } from '../agents/acp-bridge/adapter-status';
 import type { AgentInstallationStatus } from '@shared/core/agents/agent-payload';
 import { LatestVersionService } from './latest-version-service';
 import { getDependencyDescriptor } from './registry';
@@ -90,6 +92,9 @@ export class AgentUpdateService {
    * 而事件是一行一行来的。
    */
   private lastStatuses = new Map<string, AgentInstallationStatus>();
+  /** 每一家最后一次发出的(合并过的)安装状态;适配器读数变了时带上新的那一格再发一次。 */
+  private lastEmitted = new Map<string, AgentInstallationStatus>();
+  private detachAdapterListener: (() => void) | undefined;
 
   constructor(options?: { logger?: Logger }) {
     this.latestVersionService = new LatestVersionService({ logger: options?.logger });
@@ -104,6 +109,27 @@ export class AgentUpdateService {
     manager.onStatusUpdated.subscribe((event: DependencyStatusUpdatedEvent) => {
       this.handleManagerEvent(event);
     });
+    // 适配器读数变了(开始下、下完、失败)⇒ 这一家的安装状态再发一次,带上新的那一格。
+    this.detachAdapterListener ??= onHostAdapterStatusChanged((pluginId) => {
+      const last = this.lastEmitted.get(pluginId);
+      if (last) events.emit(agentInstallationStatusUpdatedChannel, withAdapterStatus(last));
+    });
+  }
+
+  /**
+   * 适配器是 agent 的一部分:这一家聊天腿那个程序的读数一到(装好、升级、用户自己换了版本),
+   * 就按它的版本把配对的那一版适配器备好。没装 / 用不了 = 没有可配的(`null`)。
+   */
+  private ensureAdapter(event: DependencyStatusUpdatedEvent, descriptor: DependencyDescriptor): void {
+    const pluginId = descriptor.ownerId ?? event.id;
+    let acpProgram: string;
+    try {
+      acpProgram = agentProgramFor(getPlugin(pluginId), 'acp').dependencyId;
+    } catch {
+      return;
+    }
+    if (acpProgram !== event.id) return;
+    ensureHostAdapter(pluginId, event.state.status === 'available' ? event.state.version : null);
   }
 
   /** Returns cached update info for a dep. null/false when unknown. */
@@ -231,6 +257,7 @@ export class AgentUpdateService {
 
     const storageKey = `local:${event.id}`;
     this.storedEvents.set(storageKey, { raw: event, installedVersion: event.state.version });
+    this.ensureAdapter(event, descriptor);
 
     const registry = this.registryFor(descriptor, event.hostDependency);
     const latestCached = this.latestVersionCache.get(
@@ -324,7 +351,10 @@ export class AgentUpdateService {
         ? foldAgentPrograms(parts, (dependencyId) => this.lastStatuses.get(dependencyId))
         : dto;
       // 主程序那一行还没来过 = 这一家还没法说清,等它来(它来时会带上这一行)。
-      if (folded) events.emit(agentInstallationStatusUpdatedChannel, folded);
+      if (folded) {
+        this.lastEmitted.set(pluginId, folded);
+        events.emit(agentInstallationStatusUpdatedChannel, withAdapterStatus(folded));
+      }
     }
   }
 

@@ -394,6 +394,29 @@ export type AgentInstallationStatus = {
   programs?: AgentProgramStatus[];
   /** 每条腿的读数 —— 起某条腿之前按它问(`agentReadingForLeg`),缺席就是顶层 `reading`。 */
   legReadings?: Partial<Record<SessionpageLeg, InstallationReading>>;
+  /**
+   * 这一家聊天腿的适配器(ACP 桥),按用户这份 CLI 的版本配出来的那一版。适配器是 agent 的一部分:
+   * 装 / 升级 / 探到 CLI 换了版本,宿主就把配对的那一版备好。没有配对适配器的家(CLI 自己讲 ACP、
+   * 或适配器随应用走)没有这一格;老版本的远端桌面也不发它。
+   */
+  adapter?: AgentAdapterStatus;
+};
+
+/**
+ * 一家适配器的读数。`source`:
+ * - `bundled` 随包那份就是配对的那一版;`cached` 配对的那一版已下载在本机;
+ * - `downloading` 正在下;`missing` 还没下(下一次用到时下);`failed` 下载或配对失败(`error` 说为什么)。
+ * `verified`:这份 CLI 的版本在配对表验证过的范围之内;超出时照样用最新那一版,只是标「未验证」。
+ */
+export type AgentAdapterStatus = {
+  /** npm 包名;配对表都读不出时为 null。 */
+  package: string | null;
+  version: string | null;
+  /** 配这一版用的 CLI 版本。 */
+  cliVersion: string | null;
+  source: 'bundled' | 'cached' | 'downloading' | 'missing' | 'failed';
+  verified: boolean;
+  error?: string;
 };
 
 /**

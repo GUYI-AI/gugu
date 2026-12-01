@@ -19,6 +19,7 @@ import { deviceScopeNotice } from '@renderer/features/remote-hosts/device-scope-
 import { DeviceScopeNoticeLine } from '@renderer/features/remote-hosts/device-scope-picker';
 import { MarketDetailCard } from './market-detail-dialog';
 import { MarketAgentDevices } from './market-detail-agent-devices';
+import { agentVersionFact } from './agent-version-fact';
 import { marketAgentDescription } from './market-agent-description';
 
 const SOURCE_LABELS = {
@@ -26,10 +27,6 @@ const SOURCE_LABELS = {
   managed: 'agentsPage.sourceManaged',
   custom: 'agentsPage.sourceCustom',
 } as const;
-
-function agentVersion(version: string | null | undefined) {
-  return version ? `v${version.replace(/^v/, '')}` : null;
-}
 
 type AdvancedSettings = { advancedOpen: boolean; onToggleAdvanced: () => void };
 
@@ -72,7 +69,7 @@ function AgentCard({ titleId, agent, installation, onCreate, notice, advancedOpe
 } & AdvancedSettings) {
   const { translate, locale } = useSessionMessages();
   const { confirmation, requestUninstall } = useAgentUninstallConfirmation();
-  const { installed, runnable, install, update, uninstall, busy, installing, updating, uninstalling, version, source, failure, check } = installation;
+  const { installed, runnable, install, update, uninstall, busy, installing, updating, uninstalling, version, adapter, source, failure, check } = installation;
 
   // Installing and updating show the settings page's progress row below (installation.progress), with its own cancel.
   const actions = installing || updating ? undefined : uninstalling ? (
@@ -121,7 +118,7 @@ function AgentCard({ titleId, agent, installation, onCreate, notice, advancedOpe
           )}
         </>}
         facts={[
-          { label: translate('extensions.stripVersion'), value: agentVersion(version) ?? '—' },
+          { label: translate('extensions.stripVersion'), value: agentVersionFact(version, adapter, translate) },
           { label: translate('agentsPage.sourceHeading'), value: source ? translate(SOURCE_LABELS[source]) : '—' },
           { label: translate('extensions.infoCategory'), value: translate(agentMarketCategoryOf(agent.id) === 'general' ? 'agentsPage.detailGeneral' : 'agentsPage.detailCoding') },
         ]}

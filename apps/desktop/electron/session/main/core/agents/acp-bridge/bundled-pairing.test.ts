@@ -1,6 +1,5 @@
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { CLAUDE_BRIDGE_KEY } from './claude-bridge';
 import { parseCompat, pickRelease } from './pairing';
 
 /**
@@ -9,6 +8,9 @@ import { parseCompat, pickRelease } from './pairing';
  * the bundled bridge, every current CLI is paired with an older release and downloads it on first use,
  * and the model catalog and the first chat wait on that download. Bump `@gugu-acp/compat` with the bridge.
  */
+/** The Claude plugin's `acp.bridge.compat` (asserted in impl/claude/acp.test.ts). */
+const CLAUDE_BRIDGE_KEY = 'claude-agent-acp-v2';
+
 describe('bundled Claude bridge pairing', () => {
   it('pairs the newest Claude CLI with the bundled bridge', () => {
     const require = createRequire(import.meta.url);
