@@ -123,21 +123,19 @@ function noLocalMessageEncodingError(
   );
 }
 
-function injectWhenReady(args: {
-  pty: Pty;
-  session: Session;
-  text: string;
-  messageId?: string;
-  beforeAdmission?: () => void;
-}): Promise<'accepted' | 'not-ready'> {
-  if (!args.text.trim()) return Promise.resolve('accepted');
+type DeliveryPlan = {
+  keystroke: boolean;
+  submitSequence: string;
+  submitDelayMs: number | undefined;
+  payload: string;
+};
 
-  const plugin = getPlugin(args.session.providerId);
+/** The one delivery plan both inject paths use: the error for a provider that cannot take bytes, else how to write. */
+function deliveryPlan(session: Session, text: string): { error: Error } | DeliveryPlan {
+  const plugin = getPlugin(session.providerId);
   const promptDelivery = plugin.capabilities.prompt;
   if (promptDelivery.kind === 'none') {
-    return Promise.reject(
-      noLocalMessageEncodingError(args.session.providerId, promptDelivery),
-    );
+    return { error: noLocalMessageEncodingError(session.providerId, promptDelivery) };
   }
 
   const submitSequence = promptDelivery.kind === 'keystroke'
@@ -148,9 +146,43 @@ function injectWhenReady(args: {
     : undefined;
 
   const payload = buildPromptInjectionPayload({
-    text: args.text,
-    multilineEncoding: multilineEncodingFor(args.session),
+    text,
+    multilineEncoding: multilineEncodingFor(session),
   });
+  return { keystroke: promptDelivery.kind === 'keystroke', submitSequence, submitDelayMs, payload };
+}
+
+/** After the keystrokes: ask `beforeAdmission` again, then submit, after `submitDelayMs` when one is declared. */
+function submitAfterKeystrokes(
+  args: { pty: Pty; beforeAdmission?: () => void },
+  plan: DeliveryPlan,
+  resolve: (status: 'accepted') => void,
+  reject: (error: unknown) => void,
+): void {
+  const submit = () => {
+    try {
+      args.beforeAdmission?.();
+      args.pty.write(plan.submitSequence);
+      resolve('accepted');
+    } catch (error) {
+      reject(error);
+    }
+  };
+  if (plan.submitDelayMs && plan.submitDelayMs > 0) setTimeout(submit, plan.submitDelayMs);
+  else submit();
+}
+
+function injectWhenReady(args: {
+  pty: Pty;
+  session: Session;
+  text: string;
+  messageId?: string;
+  beforeAdmission?: () => void;
+}): Promise<'accepted' | 'not-ready'> {
+  if (!args.text.trim()) return Promise.resolve('accepted');
+
+  const plan = deliveryPlan(args.session, args.text);
+  if ('error' in plan) return Promise.reject(plan.error);
 
   return new Promise<'accepted' | 'not-ready'>((resolve, reject) => {
     let injected = false;
@@ -164,22 +196,12 @@ function injectWhenReady(args: {
       clearTimeout(maxWaitTimer);
       try {
         args.beforeAdmission?.();
-        if (promptDelivery.kind === 'keystroke') {
-          writeKeystrokes(args.pty, payload);
-          const submit = () => {
-            try {
-              args.beforeAdmission?.();
-              args.pty.write(submitSequence);
-              resolve('accepted');
-            } catch (error) {
-              reject(error);
-            }
-          };
-          if (submitDelayMs && submitDelayMs > 0) setTimeout(submit, submitDelayMs);
-          else submit();
+        if (plan.keystroke) {
+          writeKeystrokes(args.pty, plan.payload);
+          submitAfterKeystrokes(args, plan, resolve, reject);
           return;
         }
-        args.pty.write(`${payload}${submitSequence}`);
+        args.pty.write(`${plan.payload}${plan.submitSequence}`);
         resolve('accepted');
       } catch (error) {
         log.warn('SessionProvider: failed to inject ordinary message', {
@@ -237,44 +259,18 @@ function injectImmediately(args: {
   messageId: string;
   beforeAdmission?: () => void;
 }): Promise<'accepted'> {
-  const plugin = getPlugin(args.session.providerId);
-  const promptDelivery = plugin.capabilities.prompt;
-  if (promptDelivery.kind === 'none') {
-    return Promise.reject(
-      noLocalMessageEncodingError(args.session.providerId, promptDelivery),
-    );
-  }
-
-  const submitSequence = promptDelivery.kind === 'keystroke'
-    ? (promptDelivery.submitSequence ?? '\r')
-    : '\r';
-  const submitDelayMs = promptDelivery.kind === 'keystroke'
-    ? promptDelivery.submitDelayMs
-    : undefined;
-  const payload = buildPromptInjectionPayload({
-    text: args.text,
-    multilineEncoding: multilineEncodingFor(args.session),
-  });
+  const plan = deliveryPlan(args.session, args.text);
+  if ('error' in plan) return Promise.reject(plan.error);
 
   try {
     args.beforeAdmission?.();
-    if (promptDelivery.kind === 'keystroke') {
-      writeKeystrokes(args.pty, payload);
+    if (plan.keystroke) {
+      writeKeystrokes(args.pty, plan.payload);
       return new Promise<'accepted'>((resolve, reject) => {
-        const submit = () => {
-          try {
-            args.beforeAdmission?.();
-            args.pty.write(submitSequence);
-            resolve('accepted');
-          } catch (error) {
-            reject(error);
-          }
-        };
-        if (submitDelayMs && submitDelayMs > 0) setTimeout(submit, submitDelayMs);
-        else submit();
+        submitAfterKeystrokes(args, plan, resolve, reject);
       });
     }
-    args.pty.write(`${payload}${submitSequence}`);
+    args.pty.write(`${plan.payload}${plan.submitSequence}`);
     return Promise.resolve('accepted');
   } catch (error) {
     log.warn('SessionProvider: failed to inject ordinary message', {
