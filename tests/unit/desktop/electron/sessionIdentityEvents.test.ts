@@ -20,10 +20,6 @@ function loadIdentityWiring() {
   const onSessionpageBirthGroupJoin = vi.fn<(_listener: (event: BirthJoin) => void) => void>()
   const localDelivery = {}
   const globals = {
-    mainWindow: { webContents: { send } },
-    get emdashBridge() { return state.bridge },
-    installSessionTitleNaming: vi.fn(),
-    desktopAuthProvider: vi.fn(),
     onSessionpageAgentProvisioned,
     onSessionpageBirthGroupJoin,
     sessionpageAgentProvisionedEvent,
@@ -35,15 +31,21 @@ function loadIdentityWiring() {
     tellAgentItWasRenamed: vi.fn(async () => 'delivered'),
     createLogger: () => ({ info: vi.fn(), warn: vi.fn() }),
   }
-  const main = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = main.indexOf('function sendSessionpageIdentityEvent')
-  const end = main.indexOf('function loadEmdashBridge', start)
-  expect(start).toBeGreaterThanOrEqual(0)
-  expect(end).toBeGreaterThan(start)
-  const { outputText } = ts.transpileModule(main.slice(start, end), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/session-identity-events.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const tellRenamedAgentsSession = runInNewContext(`${outputText}\ntellRenamedAgentsSession`, globals) as (event: Renamed) => void
+  const { tellRenamedAgentsSession } = runInNewContext(`${outputText}\nexports.installSessionIdentityEvents(options)`, {
+    require: () => globals,
+    exports: {},
+    options: {
+      sendToWindow: send,
+      emdashBridge: () => state.bridge,
+      loadEmdashBridge: globals.loadEmdashBridge,
+      getSessionpageLocalDelivery: globals.getSessionpageLocalDelivery,
+      onSessionpageSessionLive: globals.onSessionpageSessionLive,
+    },
+  }) as { tellRenamedAgentsSession: (event: Renamed) => void }
   return {
     tellRenamedAgentsSession, send, announceEmdashSession, broadcastDeviceSessionHostEvent, localDelivery, state, ...globals,
     provisioned: onSessionpageAgentProvisioned.mock.calls[0]![0],
