@@ -1,1 +1,1 @@
-export * from './session/main/core/context-menu/content-context-menu';
+export * from './sessionpage/content-context-menu';
