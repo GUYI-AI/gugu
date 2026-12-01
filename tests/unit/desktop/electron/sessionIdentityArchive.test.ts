@@ -1,24 +1,29 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestLocalAgent, isolatedGuguEnv } from '../../../support/deviceRuntimeHarness'
-import { updateAgent } from '@gugu/core'
+import { listAgents, updateAgent, writeAgentName } from '@gugu/core'
 import { createSessionpageIdentityHost } from '../../../../apps/desktop/electron/sessionpage/sessionpage-identity-host'
 
-const cloud = vi.hoisted(() => ({ rpc: vi.fn() }))
+const cloud = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/supabase', () => ({
-  makeIdentityClient: () => ({ rpc: cloud.rpc }),
+  makeIdentityClient: () => ({ rpc: cloud.rpc, from: cloud.from }),
 }))
 
 const receipt = { userId: 'old-agent', removedAt: '2026-10-31T03:00:00Z' }
 const auth = { accessToken: 'test-token', refreshToken: '', userId: 'owner' }
-const host = (env: NodeJS.ProcessEnv, beforeIdentityRemoval?: Parameters<typeof createSessionpageIdentityHost>[0]['beforeIdentityRemoval']) => createSessionpageIdentityHost({
+type HostDeps = Parameters<typeof createSessionpageIdentityHost>[0]
+const host = (env: NodeJS.ProcessEnv, beforeIdentityRemoval?: HostDeps['beforeIdentityRemoval'], overrides?: Partial<HostDeps>) => createSessionpageIdentityHost({
   beforeIdentityRemoval,
   env, getAuth: async () => auth, resolveDeviceId: async () => 'device',
   resolveProjectName: async () => 'Project', sessionFacts: async () => null, listSessionFacts: async () => [],
+  ...overrides,
 })
 const bind = (env: NodeJS.ProcessEnv, key: string, id = 'old-agent') => createTestLocalAgent(env,
   { gugu_user_id: id }, { cache: { [key]: 'same-task', sessionpage_owner_user_id: 'owner' } })
 
-beforeEach(() => cloud.rpc.mockReset())
+beforeEach(() => {
+  cloud.rpc.mockReset()
+  cloud.from.mockReset()
+})
 
 describe('shared identity host archival receipt', () => {
   it('waits for admitted state writes before it removes cloud write authority', async () => {
@@ -83,5 +88,46 @@ describe('shared identity host archival receipt', () => {
     await updateAgent({ guguUserId: 'old-agent' }, { cache: { emdash_session_id: 'same-task', sessionpage_owner_user_id: 'other-owner' } }, env)
     await expect(host(env).archive('same-task', receipt)).rejects.toThrow('no longer matches')
     expect(cloud.rpc).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('shared identity host ownership and names', () => {
+  it('uses the current owner and real host device for new attachments', async () => {
+    const env = await isolatedGuguEnv('gugu-attachment-owner-')
+    const getAuth = vi.fn<HostDeps['getAuth']>().mockResolvedValueOnce(null).mockResolvedValue(auth)
+    const resolveDeviceId = vi.fn<HostDeps['resolveDeviceId']>().mockResolvedValueOnce(null).mockResolvedValue('actual-device')
+    const identityHost = host(env, undefined, { getAuth, resolveDeviceId })
+    if (!identityHost.attachmentCreationContext) throw new Error('Missing attachment creation context')
+    await expect(identityHost.attachmentCreationContext()).rejects.toThrow('requires an authenticated owner')
+    expect(resolveDeviceId).not.toHaveBeenCalled()
+    await expect(identityHost.attachmentCreationContext()).rejects.toThrow('requires the actual host device')
+    await expect(identityHost.attachmentCreationContext()).resolves.toEqual({ ownerId: 'owner', deviceId: 'actual-device' })
+  })
+
+  it('keeps a throttled name pending and adopts the saved cloud name after retrying', async () => {
+    const env = await isolatedGuguEnv('gugu-publish-pending-name-')
+    await bind(env, 'emdash_session_id')
+    await writeAgentName('old-agent', 'Local name', 'local', env)
+    const query = {
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn()
+        .mockResolvedValueOnce({ data: null, error: { message: 'throttled' }, status: 429 })
+        .mockResolvedValueOnce({ data: { display_name: 'Cloud name' }, error: null, status: 200 }),
+    }
+    cloud.from.mockReturnValue(query)
+    const identityHost = host(env)
+    await identityHost.publishPendingNames()
+    const local = async () => (await listAgents(env, { includeGuests: true })).find((entry) => entry.gugu_user_id === 'old-agent')
+    await expect(local()).resolves.toMatchObject({ name: 'Local name', cache: { name_pending: true } })
+    await identityHost.publishPendingNames()
+    expect(await local()).toMatchObject({ name: 'Cloud name' })
+    expect((await local())?.cache?.name_pending).toBeUndefined()
+    expect(query.update).toHaveBeenNthCalledWith(1, { display_name: 'Local name' })
+    expect(query.update).toHaveBeenNthCalledWith(2, { display_name: 'Local name' })
+    expect(query.eq).toHaveBeenCalledWith('owner_user_id', 'owner')
+    await identityHost.publishPendingNames()
+    expect(query.update).toHaveBeenCalledTimes(2)
   })
 })
