@@ -72,23 +72,17 @@ function AllTopics({ chatId }: { chatId: string }) {
   )
 }
 
-function TopicRows({ chatId, all, query, others = [] }: { chatId: string; all: boolean; query: string; others?: readonly TopicSummary[] }) {
-  const { t } = useTranslation('messaging')
-  const { toast } = useToast()
-  const closeTopic = useCloseTopic()
-  const { pinChat, hideConversation, setChatNotificationLevel } = useChatStore('pinChat', 'hideConversation', 'setChatNotificationLevel')
-  // Only this chat's topics: a message elsewhere must not redraw these rows.
-  const topics = useStoreValueBy(
-    (store) => topicsOfChat(store.chats, chatId),
-    (store) => [chatId, store.chats.filter((chat) => chat.source_chat_id === chatId)],
-  )
-  const { focusedChatId, split = [] } = useSidebarChatView()
+function selectTopicRows(topics: readonly ChatItem[], others: readonly TopicSummary[], query: string, focusedChatId: string | null) {
   const needle = query.trim().toLocaleLowerCase()
   const rows = needle ? topics.filter(topic => (topic.name ?? '').toLocaleLowerCase().includes(needle)) : topics
   const unjoined = others.filter(topic => !topics.some(joined => joined.id === topic.chat_id) && topic.name.toLocaleLowerCase().includes(needle))
   const calling = topics.reduce((sum, topic) => sum + chatAttention(topic).forYou, 0)
-  const list = useRef<HTMLDivElement>(null)
   const active = topics.some(topic => topic.id === focusedChatId) ? focusedChatId : null
+  return { needle, rows, unjoined, calling, active }
+}
+
+function useActiveTopicViewport(active: string | null, all: boolean) {
+  const list = useRef<HTMLDivElement>(null)
   // Navigation may reveal an offscreen topic. List updates and manual scrolling leave the viewport alone.
   useLayoutEffect(() => {
     if (!active || all) return
@@ -100,6 +94,22 @@ function TopicRows({ chatId, all, query, others = [] }: { chatId: string; all: b
     if (item.top < frame.top) viewport.scrollTop += item.top - frame.top
     else if (item.bottom > frame.bottom) viewport.scrollTop += item.bottom - frame.bottom
   }, [active, all])
+  return list
+}
+
+function TopicRows({ chatId, all, query, others = [] }: { chatId: string; all: boolean; query: string; others?: readonly TopicSummary[] }) {
+  const { t } = useTranslation('messaging')
+  const { toast } = useToast()
+  const closeTopic = useCloseTopic()
+  const { pinChat, hideConversation, setChatNotificationLevel } = useChatStore('pinChat', 'hideConversation', 'setChatNotificationLevel')
+  // Only this chat's topics: a message elsewhere must not redraw these rows.
+  const topics = useStoreValueBy(
+    (store) => topicsOfChat(store.chats, chatId),
+    (store) => [chatId, store.chats.filter((chat) => chat.source_chat_id === chatId)],
+  )
+  const { focusedChatId, split = [] } = useSidebarChatView()
+  const { needle, rows, unjoined, calling, active } = selectTopicRows(topics, others, query, focusedChatId)
+  const list = useActiveTopicViewport(active, all)
   const sourceRole = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId)?.my_role ?? 'unknown')
   const { settings, error } = useGroupChatSettings(rows.length ? chatId : null, sourceRole)
   // For group/project topics the server derives can_archive_topic from the source group's management authority.
