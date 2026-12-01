@@ -27,7 +27,12 @@ export function configureDesktopUserData(serverMode: boolean): string | undefine
   return userDataDir
 }
 
-export function configureDesktopRuntimeEnvironment(userDataDir: string | undefined, tier: string, distribution: string): void {
+export function configureDesktopRuntimeEnvironment(
+  userDataDir: string | undefined,
+  tier: string,
+  distribution: string,
+  log: (message: string) => void,
+): void {
   // @@@home-unify - one account home shared by desktop, CLI, and runtime host. The DEFAULT instance's
   if (!process.env.GUGU_HOME) {
     if (userDataDir) {
@@ -59,7 +64,7 @@ export function configureDesktopRuntimeEnvironment(userDataDir: string | undefin
       : join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'tmux-bundle', 'tmux')
     if (existsSync(bundledTmux)) {
       process.env.GUGU_TMUX_BIN = bundledTmux
-      console.log(`[tmux] using bundled tmux: ${bundledTmux}`)
+      log(`[tmux] using bundled tmux: ${bundledTmux}`)
     }
   }
   // @@@tier-device-id (#523) - surface the build-time tier to core so deviceRuntime.resolveTier can fold

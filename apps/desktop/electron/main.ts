@@ -542,7 +542,7 @@ registerFileViewerMenus(app, () => hostCopy().fileViewerMenu, (error) => {
 declare const __GUGU_TIER__: string
 declare const __GUGU_BUILD_DISTRIBUTION__: string
 
-configureDesktopRuntimeEnvironment(userDataDir, __GUGU_TIER__, __GUGU_BUILD_DISTRIBUTION__)
+configureDesktopRuntimeEnvironment(userDataDir, __GUGU_TIER__, __GUGU_BUILD_DISTRIBUTION__, message => console.log(message))
 // ────────────────────────────────────────────────────────────────────────────
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock()
@@ -2408,6 +2408,7 @@ app.whenReady().then(async () => {
       runLocalSessionAction,
       getPlatformRecovery: () => sessionpagePlatformRecovery,
       loadEmdashBridge,
+      reportMissingProject: message => console.error(message),
     })
     const sessionpageProvisionDeps = sessionTuiHostContext.provisionDeps
     if (process.env.GUGU_DEBUG_AUTONOMY === '1') {
@@ -2477,6 +2478,7 @@ app.whenReady().then(async () => {
         startSessionpageAgentRehydration(rehydration)
       },
       kickInboxForAgent,
+      log: { log: message => console.log(message), warn: message => console.warn(message) },
     })
     // The boot OK line the boot smoke test greps for (@@@2302) is in ./sessionpage-boot-continuation.
     await emdashBoot.then(

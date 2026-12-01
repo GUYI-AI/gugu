@@ -60,12 +60,13 @@ interface DesktopSessionTuiContextDeps {
   runLocalSessionAction: SessionpageMcpInjectorDeps['runLocalSessionAction']
   getPlatformRecovery: SessionTuiHostContext['platformRecovery']
   loadEmdashBridge: () => Pick<EmdashBridgeModule, 'recordFailedSessionDirectMessage'> | null
+  reportMissingProject: (message: string) => void
 }
 
 export function createDesktopSessionTuiHostContext(deps: DesktopSessionTuiContextDeps): SessionTuiHostContext {
   const {
     emdash, provisionDeps, readAuthProvider, getMcpHost, sessionSocialBridge, runLocalSessionAction,
-    getPlatformRecovery, loadEmdashBridge,
+    getPlatformRecovery, loadEmdashBridge, reportMissingProject,
   } = deps
   // Sidecar-backed session-TUI legs (codex app-server, opencode serve) deliver over their own socket and
   // publish turn boundaries back through this one relay; the host never writes to the PTY for them.
@@ -81,7 +82,7 @@ export function createDesktopSessionTuiHostContext(deps: DesktopSessionTuiContex
       edge: TurnLifecycleEdge,
     ) => {
       if (!info.projectId) {
-        console.error(
+        reportMissingProject(
           `[sessionpage] cannot relay ${info.providerId} turn lifecycle without a project id: ${info.sessionId}`,
         )
         return

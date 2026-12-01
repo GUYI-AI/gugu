@@ -13,10 +13,11 @@ interface SessionBootRosterDeps {
   bootOwnerWithin: (ms: number) => Promise<string | null>
   publish: (rehydration: Promise<void>) => void
   kickInboxForAgent: ReturnType<typeof createSessionInboxHost>['kickInboxForAgent']
+  log: Pick<Console, 'log' | 'warn'>
 }
 
 export function startSessionBootRoster(deps: SessionBootRosterDeps): void {
-  const { emdash, emdashBoot, bootOwnerWithin, publish, kickInboxForAgent } = deps
+  const { emdash, emdashBoot, bootOwnerWithin, publish, kickInboxForAgent, log } = deps
   // 开机重注册读名册,而名册的键名是 boot 里那段名字迁移改的(embedded-boot.ts runSessionNamingOnce):
   // 先读就读到旧键,一条也登记不上,冷会话从此唤不醒。所以和下面的收残一样排在 boot 之后。
   // 路由等的就是这份 promise(waitUntilReady),它在 boot 开始的这一刻就换上,boot 期间的投递等着,
@@ -26,10 +27,10 @@ export function startSessionBootRoster(deps: SessionBootRosterDeps): void {
   const sessionpageAgentRehydration = emdashBoot.then(() =>
     registerExistingSessionpageAgents(process.env, { ownerUserId: null, bootTasks: emdash.sessionBootTasks })
       .then((n) => {
-        if (n > 0) console.log(`[sessionpage] re-registered ${n} persisted session-page agent binding(s)`)
+        if (n > 0) log.log(`[sessionpage] re-registered ${n} persisted session-page agent binding(s)`)
       })
       .catch((err) => {
-        console.warn(`[sessionpage] session-page agent re-registration failed: ${(err as Error).message}`)
+        log.warn(`[sessionpage] session-page agent re-registration failed: ${(err as Error).message}`)
         throw err
       }),
   )
