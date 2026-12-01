@@ -686,3 +686,121 @@ describe("opencode revert marker", () => {
     expect(messageIdsOf(entries, fixture).has(REVERTED)).toBe(false);
   });
 });
+
+// OpenCode 2.x (`@opencode/cli`) writes `session_v2` / `session_message` / `session_part`. Rows below are what 2.4.3
+// wrote on gpu2 (2026-12-01) through `opencode acp` and `opencode run` against a scripted model; the schema is its own.
+describe('opencode 2.x tables', () => {
+  const V2_FIXTURE = fileURLToPath(new URL('../__fixtures__/opencode-v2-rows.json', import.meta.url));
+  const V2_SCHEMA = fileURLToPath(new URL('../__fixtures__/opencode-v2-schema.sql', import.meta.url));
+  type V2Fixture = { sessions: Array<{ id: string; messages: Array<Record<string, string | number>>; parts: Array<Record<string, string | number | null>> }> };
+
+  async function stageV2(options: { withV1Tables?: boolean; mutate?: (f: V2Fixture) => void } = {}) {
+    const fixture = JSON.parse(await readFile(V2_FIXTURE, 'utf8')) as V2Fixture;
+    options.mutate?.(fixture);
+    const dir = await mkdtemp(join(tmpdir(), 'opencode-v2-record-'));
+    disposers.push(() => rm(dir, { recursive: true, force: true }));
+    const dbPath = join(dir, 'opencode.db');
+    const db = new Database(dbPath);
+    // The schema is 2.4.3's own; its foreign keys point at tables (project, …) the reader never reads.
+    db.pragma('foreign_keys = OFF');
+    db.exec(await readFile(V2_SCHEMA, 'utf8'));
+    if (options.withV1Tables) db.exec('CREATE TABLE session (id text PRIMARY KEY, title text NOT NULL, time_created integer NOT NULL, time_updated integer NOT NULL);');
+    const now = 1796131210000;
+    for (const session of fixture.sessions) {
+      db.prepare(`insert into session_v2 (id, project_id, slug, directory, version, time_created, time_updated) values (?, 'p', 's', '/w', '2.4.3', ?, ?)`)
+        .run(session.id, now, now);
+      for (const m of session.messages) {
+        db.prepare('insert into session_message (id, session_id, type, seq, time_created, time_updated, data) values (?, ?, ?, ?, ?, ?, ?)')
+          .run(m.id, m.session_id, m.type, m.seq, m.time_created, m.time_updated, m.data);
+      }
+      for (const p of session.parts) {
+        db.prepare('insert into session_part (message_id, session_id, ordinal, type, call_id, time_created, time_updated, data) values (?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(p.message_id, p.session_id, p.ordinal, p.type, p.call_id, p.time_created, p.time_updated, p.data);
+      }
+    }
+    db.close();
+    return { dbPath, fixture };
+  }
+  const read = (dbPath: string, id: string) =>
+    startAll(createOpencodeSqliteSource({ harness: 'opencode', providerSessionId: id, roots: [dbPath] }));
+  const said = (entries: RecordEntry[]) => contentEntries(entries).map(({ event }) =>
+    event.kind === 'message' ? [event.role, event.text] : event.kind === 'thinking' ? ['thinking', event.text] : [event.kind]);
+
+  it('reads a cancelled turn, a refused request and a finished turn, each with its ending', async () => {
+    const { dbPath, fixture } = await stageV2();
+    const entries = await read(dbPath, fixture.sessions[0].id);
+    expect(said(entries)).toEqual([
+      ['user', 'SLOW story'], ['thinking', 'thinking a bit'], ['assistant', 'Hello '],
+      ['user', 'FAIL now'],
+      ['user', 'plain hello'], ['thinking', 'thinking a bit'], ['assistant', 'Hello from the fake model. Done.'],
+    ]);
+    expect(boundaryEntries(entries).map(entry => entry.boundary)).toEqual([
+      { kind: 'turn_aborted' },
+      { kind: 'turn_failed', detail: 'fake upstream boom', status: 400 },
+      { kind: 'turn_end', stopReason: 'end_turn' },
+    ]);
+  });
+
+  it('reads a tool call with its output, and the turn ends only after the step that answered', async () => {
+    const { dbPath, fixture } = await stageV2();
+    const entries = await read(dbPath, fixture.sessions[1].id);
+    const tool = contentEntries(entries).map(({ event }) => event).find(event => event.kind === 'tool_call')!;
+    expect(tool).toMatchObject({ toolCallId: 'call_1', toolKind: 'execute', status: 'completed' });
+    expect((tool as { outputText?: string }).outputText).toContain('hi');
+    expect(boundaryEntries(entries).map(entry => entry.boundary.kind)).toEqual(['turn_end', 'turn_failed']);
+  });
+
+  it('names reasoning and text as the 2.x ACP agent streams them: `<message>:reasoning:<n>` and the message id', async () => {
+    const { dbPath, fixture } = await stageV2();
+    const session = fixture.sessions[0];
+    const answered = session.messages.findLast(m => m.type === 'assistant')!.id as string;
+    const ids = contentEntries(await read(dbPath, session.id)).map(({ event }) => event)
+      .filter(event => event.kind === 'thinking' || (event.kind === 'message' && event.role === 'assistant'))
+      .map(event => (event as { messageId: string }).messageId);
+    expect(ids).toContain(`${answered}:reasoning:0`);
+    expect(ids).toContain(answered);
+  });
+
+  it('finds a 2.x session in a 1.x database that 2.x has upgraded (both table sets present)', async () => {
+    const { dbPath, fixture } = await stageV2({ withV1Tables: true });
+    expect(said(await read(dbPath, fixture.sessions[0].id))[0]).toEqual(['user', 'SLOW story']);
+  });
+
+  it('follows a reply as it grows on a tail read', async () => {
+    fakePollClock();
+    const { dbPath, fixture } = await stageV2({
+      mutate: (f) => {
+        const s = f.sessions[0];
+        const last = s.messages.findLast(m => m.type === 'assistant')!;
+        s.parts = s.parts.filter(p => p.message_id !== last.id);
+        s.messages = s.messages.filter(m => m.seq as number <= (last.seq as number));
+        last.data = JSON.stringify({ ...JSON.parse(last.data as string), finish: undefined, time: { created: last.time_created } });
+      },
+    });
+    const session = fixture.sessions[0];
+    const last = session.messages.findLast(m => m.type === 'assistant')!;
+    const entries: RecordEntry[] = [];
+    const source = createOpencodeSqliteSource({ harness: 'opencode', providerSessionId: session.id, roots: [dbPath] });
+    disposers.push(() => source.stop());
+    await source.start({ onEntries: batch => entries.push(...batch), onReset: () => {} });
+    expect(boundaryEntries(entries)).toHaveLength(2);
+
+    const db = new Database(dbPath);
+    const t = (last.time_updated as number) + 10;
+    db.prepare(`insert into session_part (message_id, session_id, ordinal, type, call_id, time_created, time_updated, data) values (?, ?, 0, 'text', null, ?, ?, ?)`)
+      .run(last.id, session.id, t, t, JSON.stringify({ type: 'text', text: 'Hel' }));
+    db.close();
+    await vi.advanceTimersByTimeAsync(1000);
+    const db2 = new Database(dbPath);
+    db2.prepare('update session_part set data = ?, time_updated = ? where message_id = ? and ordinal = 0')
+      .run(JSON.stringify({ type: 'text', text: 'Hello' }), t + 5, last.id);
+    db2.prepare('update session_message set data = ?, time_updated = ? where id = ?')
+      .run(JSON.stringify({ time: { created: last.time_created, completed: t + 6 }, finish: 'stop' }), t + 6, last.id);
+    db2.close();
+    await vi.advanceTimersByTimeAsync(1000);
+    const replies = contentEntries(entries).filter(({ event }) => event.kind === 'message' && event.role === 'assistant')
+      .map(({ event }) => (event as { text: string }).text);
+    expect(replies.slice(-2)).toEqual(['Hel', 'lo']);
+    expect(boundaryEntries(entries).at(-1)!.boundary).toEqual({ kind: 'turn_end', stopReason: 'end_turn' });
+  });
+});

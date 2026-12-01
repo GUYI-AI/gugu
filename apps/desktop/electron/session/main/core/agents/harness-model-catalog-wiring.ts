@@ -172,7 +172,7 @@ export async function resolveHarnessModelCatalogSpawn(
   if (plugin.capabilities.acp.kind !== 'supported' || !acp) return null;
 
   const { resolveLocalAcpSpawnContext } = await import('../acp/transport/local-acp-process-host');
-  const { cli, agentEnv, runContext } = await resolveLocalAcpSpawnContext(pluginId);
+  const { cli, agentEnv, runContext, harnessVersion } = await resolveLocalAcpSpawnContext(pluginId);
   if (pluginId === 'codex') await scrubCodexProbeTrustOnce(agentEnv);
   const spawn = acp.buildSpawn({
     cwd,
@@ -184,7 +184,7 @@ export async function resolveHarnessModelCatalogSpawn(
     ...(runContext.acpAdapterEntry ? { adapterEntry: runContext.acpAdapterEntry } : {}),
   });
   // `cwd` is the probe's own scratch directory, removed when the probe ends.
-  const overlay = acp.catalogProbeOverlay?.(cwd);
+  const overlay = acp.catalogProbeOverlay?.(cwd, harnessVersion);
   for (const file of overlay?.files ?? []) await writeFile(file.path, file.content, { mode: 0o600 });
   return {
     command: spawn.command,

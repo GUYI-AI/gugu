@@ -69,7 +69,7 @@ class HermesSqliteSource extends SqlitePollSource<SessionRecordLocator> {
   }
 
   protected open(): { db: Database.Database; dbPath: string } {
-    return openSessionDb({ name: 'hermes state.db', dbPaths: this.locator.roots, table: 'sessions', sessionId: this.locator.providerSessionId });
+    return openSessionDb({ name: 'hermes state.db', dbPaths: this.locator.roots, tables: ['sessions'], sessionId: this.locator.providerSessionId });
   }
 
   /** resume-tail: continue after row `afterId`. A turn cut in half there is matched away by the fill. */
