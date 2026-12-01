@@ -114,6 +114,8 @@ describe('ProjectFolderCard', () => {
     vi.stubGlobal('CustomEvent', dom.window.CustomEvent);
     vi.stubGlobal('KeyboardEvent', dom.window.KeyboardEvent);
     vi.stubGlobal('localStorage', dom.window.localStorage);
+    // The machine row fits itself in a ResizeObserver callback; jsdom has no layout, so it never fires here.
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     container = dom.window.document.querySelector('#root') as HTMLDivElement;
     root = createRoot(container);
     setLocalePreference('zh-CN');
@@ -199,19 +201,19 @@ describe('ProjectFolderCard', () => {
     expect([...container.querySelectorAll('img')].map((img) => img.getAttribute('src')).sort()).toEqual(['avatar:session:s1', 'avatar:session:s2']);
   });
 
-  it('counts each session once and explains six visible agents plus two more', async () => {
+  it('counts each session once and explains three visible agents plus five more', async () => {
     const entries = Array.from({ length: 8 }, (_, i) => ({
       projectId: 'p1', sessionId: `s${i}`, group: null, time: 8 - i, title: `agent ${i}`,
     }));
     mocks.entries.set('p1', [...entries, entries[0]!]);
     await renderCard(stateOf({}));
     expect(container.textContent).toContain('8 个 Agent');
-    expect(container.querySelectorAll('.gg-folder-card__agents img')).toHaveLength(6);
+    expect(container.querySelectorAll('.gg-folder-card__agents img')).toHaveLength(3);
     expect(container.querySelector('.gg-folder-card__agents')?.getAttribute('title')).toBe('共 8 个 Agent');
     const more = container.querySelector('.gg-folder-card__more');
-    expect(more?.textContent).toBe('共 8 个');
-    expect(more?.getAttribute('aria-label')).toBe('另有 2 个 Agent');
-    expect(more?.getAttribute('title')).toBe('agent 6\nagent 7');
+    expect(more?.textContent).toBe('8');
+    expect(more?.getAttribute('aria-label')).toBe('另有 5 个 Agent');
+    expect(more?.getAttribute('title')).toBe('agent 3\nagent 4\nagent 5\nagent 6\nagent 7');
   });
 
   it('says how many sessions started in a folder even when none is running, and drops the stale fresh mark', async () => {
@@ -239,7 +241,16 @@ describe('ProjectFolderCard', () => {
     const foot = container.querySelector('.gg-folder-card__machines')?.textContent ?? '';
     expect(foot).toContain('这台电脑');
     expect(foot).toContain('d15');
+    expect(container.querySelector('[data-testid="project-folder-machines-more"]'), 'both fit: no +N').toBeNull();
     expect(container.querySelector('[data-testid="project-folder-stale"]'), 'read this time: no stale mark').toBeNull();
+  });
+
+  it('lists online machines before offline ones on the card', async () => {
+    await renderCard(stateOf({}), {
+      machines: ['off-1', 'on-1', 'off-2', 'on-2'],
+      machineOf: (deviceId) => ({ label: deviceId ?? '这台电脑', online: deviceId?.startsWith('on') === true, kind: 'server' }),
+    });
+    expect([...container.querySelectorAll('.gg-folder-card__machines > .gg-folder-chip')].map((chip) => chip.textContent)).toEqual(['on-1', 'on-2', 'off-1', 'off-2']);
   });
 
   it('labels a folder whose machine’s project list could not be read this time', async () => {

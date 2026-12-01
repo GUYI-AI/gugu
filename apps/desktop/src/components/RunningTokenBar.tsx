@@ -2,8 +2,7 @@
 // DM = 1 个 token（退化态）；群聊 = 多 token 单行，手机和桌面一样：排不下 → +N（owner 10-30：平时最多一行）。
 // 消除 DM 三跳点 vs GroupAgentStatusBar(群聊竖排文字+工具名) 双轨(两者都已删)。
 // 设计 SSOT: design/agent-running-group-1687.html（.bar/.tok/.state/.pop/.more/.ov/.otok/.opop）。
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react'
-import { flushSync } from 'react-dom'
+import { useEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -22,7 +21,7 @@ import { Chip } from './ui/Chip'
 import { MessagePreviewCard } from './MessagePreviewCard'
 import type { MemberProfileChatTarget } from './MemberProfileCard'
 import { useAgentSessionEntry } from './session-watch/useAgentSessionRow'
-import { settleRunningTokenFit } from './runningTokenFit'
+import { useRowFit } from '../hooks/useRowFit'
 
 export interface RunningToken {
   id: string
@@ -83,17 +82,6 @@ const PILL_GAP_PX = 8
 export function RunningBarSlot({ children }: { children: ReactNode }) {
   return <div data-running-bar-slot="" className="flex h-[42px] shrink-0 items-center"><div data-running-bar-content="" className="w-full">{children}</div></div>
 }
-// 桌面一行能放几个:全部放得下就全放,否则留出 +N 的位置后能放几个放几个,至少 1 个。
-function fitCount(width: number, pills: number[], more: number): number {
-  if (pills.reduce((sum, pill) => sum + pill + PILL_GAP_PX, -PILL_GAP_PX) <= width) return pills.length
-  let used = more
-  for (let i = 0; i < pills.length; i++) {
-    used += pills[i] + PILL_GAP_PX
-    if (used > width) return Math.max(1, i)
-  }
-  return pills.length
-}
-
 // 每条运行条一张悬停卡(产品统一的行悬浮卡,components/ui/RowHoverCard.tsx):停够才开、换 pill 即换、离开即收、移进卡不收。
 // 溢出列表里的 pill 是另一枚触发点(key 带 more: 前缀):同一个 agent 在运行条里还留着一枚折叠起来量宽度的,两枚 ❌ 同时认领一张卡。
 function RunningTokenItem({
@@ -253,31 +241,9 @@ function MoreOverflow({
 export function RunningTokenBar({ tokens, onTokenClick, onTokenOpen, testId, previewChatId }: RunningTokenBarProps) {
   const [card] = useState(() => new RowHoverCardController('running-agent'))
   const boxRef = useRef<HTMLDivElement | null>(null)
-  const [fitted, setFitted] = useState(Number.POSITIVE_INFINITY)
-  const empty = tokens.length === 0
-  const visible = fitted
   const ids = tokens.map(token => token.id).join(' ')
-  // @@@measure-after-layout - sizes are read only in the ResizeObserver callback, after the frame's own layout: reading
-  // them in a layout effect forced a synchronous layout of everything the commit had just written (a freshly opened
-  // chat's rows), once per parent render. In the callback only the bar is dirty after its own update, so fitting again
-  // with the +N chip in place lays out just the bar, and the fitted row lands in the same frame.
-  useLayoutEffect(() => {
-    const el = boxRef.current
-    if (!el) return
-    const pills = [...el.querySelectorAll<HTMLElement>('.rtb-bar > [data-message-preview-trigger]')]
-    const fit = (more = el.querySelector<HTMLElement>('.rtb-more')?.offsetWidth ?? 0) => fitCount(el.clientWidth, pills.map(pill => pill.offsetWidth), more)
-    const observer = new ResizeObserver(() => {
-      // Without the counter, this is an upper bound. Test each smaller prefix
-      // with its real counter; a narrower +11 must not send us back to +10.
-      settleRunningTokenFit(fit(0), (visible) => {
-        flushSync(() => setFitted(visible))
-        return fit()
-      })
-    })
-    observer.observe(el)
-    pills.forEach(pill => observer.observe(pill))
-    return () => observer.disconnect()
-  }, [ids])
+  const visible = useRowFit(boxRef, { items: '.rtb-bar > [data-message-preview-trigger]', more: '.rtb-more', gap: PILL_GAP_PX }, ids)
+  const empty = tokens.length === 0
   if (empty) return null
   const overflow = tokens.slice(visible)
   return (
