@@ -99,7 +99,7 @@ import './updaterCache' // load order only: used by ./update-host
 import './installer-failure-log' // load order only: used by ./update-host
 import './macDmgUpdater' // load order only: used by ./update-host
 import { createSelectAccountHandler, webAuthnKeychainGroup } from './macWebAuthn'
-import { teamAccountTokenHint } from '../shared/team-account-claims'
+import '../shared/team-account-claims' // load order only: used by ./cloud-computer-client-host
 import { installDeepLinkHost } from './deep-link-host'
 import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
 import { cleanupStaleRemoteFileDirectories } from './remoteFileOpen'
@@ -152,7 +152,7 @@ import {
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { createDeviceSelfHost } from './device-self-host'
 import { registerTeamPaymentHost } from './team-payment-host'
-import { cloudComputerBaseUrl, createCloudComputerClient } from '@gugu/core/cloud/cloudComputer'
+import { cloudComputerBaseUrl } from '@gugu/core/cloud/cloudComputer'
 import { cloudComputerEnabled } from '@gugu/core/cloud/optionalServices'
 import { createChatChannelsClient } from '@gugu/core/cloud/chatChannels'
 import '@shared/window-chrome-native' // load order only: used by ./main-window
@@ -399,6 +399,7 @@ import type { AppSettings } from '../src/session/shared/core/app-settings'
 import type { DevicePreferences } from '../shared/device-preferences'
 import { hostText } from '../shared/host-localization'
 import { registerDeviceFreeCreditsHost } from './device-free-credits-host'
+import { createCloudComputerClientHost } from './cloud-computer-client-host'
 
 // ── Dual-instance support ────────────────────────────────────────────────────
 
@@ -689,6 +690,7 @@ let pushedHumanAuth: PushedRuntimeAuth = undefined
 let humanAuthRevision = 0
 
 function desktopAuthProvider(): RuntimeAuthProvider { return mainAccount.provider() }
+const cloudComputerClient = createCloudComputerClientHost(desktopAuthProvider)
 bindElectronSupabaseAuth(async (forceRefresh) =>
   (await desktopAuthProvider().getAuth({ forceRefresh }))?.accessToken ?? null)
 const questionCardSync = startQuestionCardSync({
@@ -1921,24 +1923,6 @@ function crossMachine(): CrossMachineSessions {
     sshLinks: () => sshLinks,
     emdashBridge: () => emdashBridge,
     setCrossMachineRequester: (requester) => { crossMachineRequester = requester },
-  })
-}
-
-/** #7199 主进程到云电脑管家的那一条;拿不到地址 = null(这个功能不在)。 */
-async function cloudComputerClient() {
-  const baseUrl = cloudComputerBaseUrl({ enabled: cloudComputerEnabled(), override: process.env.GUGU_CLOUD_COMPUTER_URL ?? null, supabaseUrl: getSupabaseUrl() })
-  if (!baseUrl) return null
-  const account = await desktopAuthProvider().getAuth()
-  if (account && teamAccountTokenHint(account.accessToken) !== 'personal') return null
-  return createCloudComputerClient({
-    baseUrl,
-    accessToken: async () => {
-      const auth = await desktopAuthProvider().getAuth()
-      if (!auth?.accessToken) throw new Error('this machine is not signed in to 咕咕')
-      if (teamAccountTokenHint(auth.accessToken) !== 'personal') throw new Error('Cloud computer spending requires a separate personal account')
-      return auth.accessToken
-    },
-    anonKey: getSupabaseAnonKey(),
   })
 }
 

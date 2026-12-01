@@ -18,15 +18,16 @@ function loadClientWiring() {
     createCloudComputerClient: vi.fn((options: ClientOptions) => options),
     process: { env: { GUGU_CLOUD_COMPUTER_URL: 'https://override.example.test' } },
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('async function cloudComputerClient(')
-  const end = source.indexOf('const inheritedOwnerTimeZone', start)
-  expect(start).toBeGreaterThanOrEqual(0)
-  expect(end).toBeGreaterThan(start)
-  const { outputText } = ts.transpileModule(source.slice(start, end), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/cloud-computer-client-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const open = runInNewContext(`${outputText}\ncloudComputerClient`, globals) as () => Promise<ClientOptions | null>
+  const open = runInNewContext(`${outputText}\nexports.createCloudComputerClientHost(desktopAuthProvider)`, {
+    require: () => globals,
+    exports: {},
+    desktopAuthProvider: globals.desktopAuthProvider,
+    process: globals.process,
+  }) as () => Promise<ClientOptions | null>
   return { open, getAuth, ...globals }
 }
 
