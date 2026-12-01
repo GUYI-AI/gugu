@@ -254,7 +254,7 @@ export function automationRunDeadline(
   return null;
 }
 
-export function getNextRunAt(
+function getNextRunAt(
   trigger: TriggerConfig,
   from: number | Date = new Date()
 ): number | null {
@@ -880,7 +880,7 @@ export async function startCreatingSession(
   return run ?? null;
 }
 
-export type AutomationRunCleanupTarget = {
+type AutomationRunCleanupTarget = {
   runId: string;
   status: AutomationRunStatus;
   sessionId: string | null;

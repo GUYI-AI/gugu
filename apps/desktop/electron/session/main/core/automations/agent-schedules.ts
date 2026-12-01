@@ -17,7 +17,7 @@ export type AgentScheduleAction =
   | { action: 'schedule_list'; session_id?: string }
   | { action: 'schedule_cancel'; schedule_id: string; session_id?: string };
 
-export type AgentScheduleCaller = { sessionId: string; projectId: string; provider: string | null };
+type AgentScheduleCaller = { sessionId: string; projectId: string; provider: string | null };
 
 /** 一条会话同时开着的上限:一个打转的 agent 不该在主人的列表里排出几百条。 */
 export const MAX_ACTIVE_SCHEDULES_PER_SESSION = 50;
@@ -139,7 +139,7 @@ export type AgentScheduleChange =
   /** #1928 人授权的 App 替它排了一条(只走 App 那条路;人自己在界面上是让它自己排)。 */
   | { kind: 'added'; automation: Automation; nextRunAt: number | null };
 
-export type AgentScheduleNotifyDeps = {
+type AgentScheduleNotifyDeps = {
   /** 存下来、不叫醒,它下一次开始干活时一起送进去(`session_message` 的 defer 那一档)。 */
   defer(sessionId: string, envelope: (messageId: string, text: string) => string, text: string, keyScope: string): Promise<unknown>;
 };
