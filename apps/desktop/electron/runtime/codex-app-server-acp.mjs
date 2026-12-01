@@ -1149,44 +1149,50 @@ function viewedImage(path) {
   }
 }
 
+function imageViewTool(item) {
+  // Code mode's `tools.view_image(…)` inside `exec` reaches the app-server only as this item: the `exec` call itself
+  // has none. The same row Claude's Read of a picture makes — a read of that file, with the picture as its content.
+  const raw = String(item.path ?? '')
+  const path = raw.startsWith('file:') ? fileURLToPath(raw) : raw
+  const image = viewedImage(path)
+  return {
+    title: 'View image', kind: 'read', rawInput: { path }, locations: [{ path }],
+    ...(image ? { content: [{ type: 'content', content: image }] } : {}),
+  }
+}
+
+function commandExecutionTool(item, terminalId) {
+  const { type: _type, id: _id, status: _status, aggregatedOutput: _output, exitCode: _exit, durationMs, ...input } = item
+  return {
+    title: item.command || 'Command', kind: 'execute', rawInput: input,
+    content: [{ type: 'terminal', terminalId: String(terminalId) }],
+    ...(durationMs != null ? { _meta: { durationMs } } : {}),
+  }
+}
+
+function mcpToolRow(item) {
+  // The shared tool row only offers disclosure when it receives a payload. The same mapping serves live updates, history
+  // replay and the rollout record (codexMcpCall).
+  const { name, rawInput, rawOutput, blocks } = codexMcpCall(item)
+  return {
+    name,
+    title: name,
+    kind: 'other',
+    rawInput,
+    rawOutput,
+    ...(blocks.length ? { content: blocks.map((block) => ({ type: 'content', content: block })) } : {}),
+  }
+}
+
 function itemTool(item, terminalId = item?.id) {
   const type = String(item?.type ?? '')
-  if (type === 'imageView') {
-    // Code mode's `tools.view_image(…)` inside `exec` reaches the app-server only as this item: the `exec` call itself
-    // has none. The same row Claude's Read of a picture makes — a read of that file, with the picture as its content.
-    const raw = String(item.path ?? '')
-    const path = raw.startsWith('file:') ? fileURLToPath(raw) : raw
-    const image = viewedImage(path)
-    return {
-      title: 'View image', kind: 'read', rawInput: { path }, locations: [{ path }],
-      ...(image ? { content: [{ type: 'content', content: image }] } : {}),
-    }
-  }
-  if (type === 'commandExecution') {
-    const { type: _type, id: _id, status: _status, aggregatedOutput: _output, exitCode: _exit, durationMs, ...input } = item
-    return {
-      title: item.command || 'Command', kind: 'execute', rawInput: input,
-      content: [{ type: 'terminal', terminalId: String(terminalId) }],
-      ...(durationMs != null ? { _meta: { durationMs } } : {}),
-    }
-  }
+  if (type === 'imageView') return imageViewTool(item)
+  if (type === 'commandExecution') return commandExecutionTool(item, terminalId)
   if (type === 'fileChange') {
     const content = codexFilePatches(item)
     return { title: 'Edit files', kind: 'edit', ...(content.length ? { content } : {}) }
   }
-  if (type === 'mcpToolCall') {
-    // The shared tool row only offers disclosure when it receives a payload. The same mapping serves live updates, history
-    // replay and the rollout record (codexMcpCall).
-    const { name, rawInput, rawOutput, blocks } = codexMcpCall(item)
-    return {
-      name,
-      title: name,
-      kind: 'other',
-      rawInput,
-      rawOutput,
-      ...(blocks.length ? { content: blocks.map((block) => ({ type: 'content', content: block })) } : {}),
-    }
-  }
+  if (type === 'mcpToolCall') return mcpToolRow(item)
   if (type === 'dynamicToolCall') {
     return {
       title: item.tool || 'Tool',
