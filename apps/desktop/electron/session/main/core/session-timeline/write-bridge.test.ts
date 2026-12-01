@@ -318,8 +318,10 @@ describe('session text admission fencing', () => {
     const files = [{ itemId: 'folder-item', version: 2, name: 'a.png', mimeType: 'image/png', sizeBytes: 10 }];
     const fence = vi.fn(() => { state.calls.push('fence'); });
     state.sendStatus = 'queued';
+    // Rows from before the explicit runtime field can still reach this bridge with null.
+    const legacyTarget = { ...ptyTarget, runtime: null } as unknown as SessionWriteTarget;
     const result = await bridge.deliverSessionText(
-      { ...ptyTarget, runtime: null },
+      legacyTarget,
       { text: '  Caption stays.  ', clientMessageId: 'terminal-file', files },
       fence,
     );
