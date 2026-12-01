@@ -4,11 +4,13 @@ import { homedir } from 'os'
 import { dirname, join, resolve } from 'path'
 import { resolveGuguHome } from '@gugu/core'
 import { tierSuffix } from '@gugu/core/shared/ui/guguLink'
-import { writeSharedUserDataPointer } from './sessionpage/host-api/resources'
 import { getArgValue } from './process-args'
 import { enterUserDataDirectory } from './working-directory'
 
-export function configureDesktopUserData(serverMode: boolean): string | undefined {
+export function configureDesktopUserData(
+  serverMode: boolean,
+  writeSharedUserDataPointer: (directory: string) => void,
+): string | undefined {
   const userDataDir = getArgValue('--user-data-dir') ?? process.env.GUGU_USER_DATA_DIR
   if (userDataDir) {
     // Absolute before the working directory moves into it (below): a relative one would mean something else afterwards.

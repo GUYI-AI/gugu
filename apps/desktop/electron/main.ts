@@ -42,6 +42,7 @@ import './resource-monitor-window' // load order only: used by ./main-window
 import './sessionpage/host-api/projects' // load order only: used by ./local-session-actions, ./sessionpage-boot-continuation
 import {
   killAllMiseProcessesSync,
+  writeSharedUserDataPointer,
 } from './sessionpage/host-api/resources'
 import {
   app,
@@ -426,7 +427,7 @@ const SERVER_MODE = process.env.GUGU_SERVER_MODE === '1'
 // localDeviceId 在 server 一起来就先登记一次,那笔没带名字,行就按沙箱 hostname(iZbp…)建了,之后改不回来。
 const deviceLabelOption: { label?: () => string } = SERVER_MODE ? { label: () => serverDeviceLabel(process.env) } : {}
 
-const userDataDir = configureDesktopUserData(SERVER_MODE)
+const userDataDir = configureDesktopUserData(SERVER_MODE, writeSharedUserDataPointer)
 // @@@logging (#2382) - 日志要尽早起来,但必须在 userData 定好之后(日志文件就落在 userData/logs 里)。
 // installConsoleBridge:存量 console.* 立刻进文件(逐个改成结构化调用是增量的事)。
 // 未捕获异常/未处理拒绝在这之前是彻底静默的 —— 打包后连崩在哪都不知道。
