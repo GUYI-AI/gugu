@@ -1189,6 +1189,15 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     await this.ctx.refreshShellEnv?.();
     this.detector.invalidate();
 
+    const pending = this.recordPendingInstall(id, option, command, installResult);
+
+    const state = await this.probe(id);
+    return this.finishInstall(id, option, pending, state);
+  }
+
+  private recordPendingInstall(
+    id: DependencyId, option: InstallOption, command: string, installResult: { data?: InstallCommandOutcome },
+  ): PendingInstall {
     const pending: PendingInstall = {
       method: option?.method,
       registry: option?.target?.kind === 'mise' ? installResult.data?.registry ?? null : pinnedRegistryIn(command, option?.registry),
@@ -1196,8 +1205,10 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     };
     this.pendingInstall.set(id, pending);
     this.lastInstallRecords.delete(id);
+    return pending;
+  }
 
-    const state = await this.probe(id);
+  private finishInstall(id: DependencyId, option: InstallOption, pending: PendingInstall, state: DependencyState): DependencyInstallResult {
     if (state.status !== 'available' || (option?.target && !this.lastInstallRecords.get(id))) {
       // 说清「没找到」是哪一种:装的那份在哪儿找过、找到了什么、每一份探出来是什么。
       this.logOperation('install', 'failed', id, {
