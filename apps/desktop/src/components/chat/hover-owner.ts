@@ -6,7 +6,7 @@
  */
 export type HoverElements = { trigger: HTMLElement | null; popup: HTMLElement | null }
 type HoverPoint = { x: number; y: number }
-export type HoverOwner = { id: symbol; locked: boolean; elements?: HoverElements; point?: HoverPoint } | null
+type HoverOwner = { id: symbol; locked: boolean; elements?: HoverElements; point?: HoverPoint } | null
 let hoverOwner: HoverOwner = null
 const hoverOwnerListeners = new Set<() => void>()
 export const readHoverOwner = (): HoverOwner => hoverOwner

@@ -11,7 +11,7 @@ export type { GroupNotificationRules } from './groupNotificationRuleModel'
  * except one case the backend settles before delivery: in a topic, an @ of a source-line member who has no row of their
  * own joins them at the column default (chat.join_topic_participants), so `joinOnMention` lists who that applies to.
  */
-export async function readGroupNotificationRules(chatId: string): Promise<GroupNotificationRules> {
+async function readGroupNotificationRules(chatId: string): Promise<GroupNotificationRules> {
   const [members, chat] = await Promise.all([
     chatDb.from('chat_members').select('user_id,notification_level').eq('chat_id', chatId),
     chatDb.from('chats').select('creator_user_id,kind,source_chat_id').eq('id', chatId).single(),

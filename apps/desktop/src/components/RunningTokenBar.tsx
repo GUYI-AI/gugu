@@ -37,7 +37,7 @@ export interface RunningToken {
   mine?: boolean
 }
 
-export interface RunningTokenBarProps {
+interface RunningTokenBarProps {
   tokens: RunningToken[]
   onTokenClick?: (id: string) => void
   /** The card's top line opens the agent's session, through the same entry as its profile card's 发消息 (own agents only). */

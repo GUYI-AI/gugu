@@ -46,7 +46,7 @@ export const PAGE_MODAL_FRAME = {
   zIndex: 'var(--z-settings)',
 } as const satisfies Partial<SheetProps>
 
-export interface SheetProps {
+interface SheetProps {
   open?: boolean
   onClosed?: () => void
   /** Dismiss the sheet (backdrop click, the ✕, or Escape all call this). */

@@ -30,7 +30,7 @@ class FirstRunArrivals {
   }
 }
 
-export const firstRunArrivals = new FirstRunArrivals()
+const firstRunArrivals = new FirstRunArrivals()
 
 /** Unwraps an answer of the phone's store, saying what failed. */
 async function answered<T>(call: Promise<{ success: boolean; data?: T; error?: string }>): Promise<T> {
@@ -89,14 +89,4 @@ export function startFirstRunApps(): void {
     phoneRunner = firstRunRunner(phoneDeps())
     void phoneRunner.run()
   }
-}
-
-/** Another go at what did not go in (a file of it was opened): answered once that go is over; what is left is in `firstRunArrivals`. */
-export async function retryFirstRun(): Promise<void> {
-  if (platform.kind === 'electron') {
-    const answer = await rpc.extensions.retryFirstRun()
-    if (!answer.success) log.warn({ error: answer.error }, 'the first-run set was not tried again')
-    return
-  }
-  await phoneRunner?.run()
 }

@@ -34,7 +34,7 @@ import type { FilePlace } from '@gugu/core/shared/ui/guguLink'
 // pdf.js, docx-preview and the sheet parser load with the first document opened, not with the chat.
 const DocumentPreviewContent = lazy(() => import('./DocumentPreviewContent').then((m) => ({ default: m.DocumentPreviewContent })))
 
-export interface MessageFilePreviewPanelProps {
+interface MessageFilePreviewPanelProps {
   viewerRef?: Ref<HTMLElement>
   file: Pick<AttachmentMeta, 'fileName' | 'sizeBytes' | 'mimeType'>
   /** 视频:<video> 按需分段取的那个链接(❌ 整段读进内存)。 */

@@ -2,7 +2,7 @@
 // 路径是**那台机器上**的路径(POSIX 为主,兼容 Windows 盘符),❌ 不能用本机的 node:path 去算。
 import type { DeviceFsEntry } from '@gugu/core/cloud/deviceFsProtocol'
 
-export type PathSegment = { label: string; path: string }
+type PathSegment = { label: string; path: string }
 
 const WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/
 

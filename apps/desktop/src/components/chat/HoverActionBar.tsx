@@ -100,7 +100,7 @@ export function MessageHoverTrigger(props: ComponentProps<typeof PreviewCard.Tri
 }
 
 /** 工具条上一颗钮弹出的浮层:钮就是它的 Trigger,开着时再点这颗钮就关(Base UI 管开关)。 */
-export interface HoverBarPopup {
+interface HoverBarPopup {
   open: boolean
   onOpenChange: (open: boolean) => void
   /** 浮层本体(Portal 那一层),画在这颗钮的 Root 里。 */

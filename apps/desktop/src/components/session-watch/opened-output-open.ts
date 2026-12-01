@@ -19,7 +19,7 @@ import { isTransientNetworkError } from '@gugu/core/shared/networkError'
  *   那台电脑自己的网页(localhost、内网) → 手机够不着,卡上如实说,❌ 点开一个必然打不开的地址;
  *   文件(path 或 file:// 打开的)→ 从那台电脑现读(与时间线同一条线,不经云),图走看图器,文档走 App 现成的预览。
  */
-export type PhoneOpenPlan =
+type PhoneOpenPlan =
   | { kind: 'browser'; url: string }
   | { kind: 'machine-only' }
   | { kind: 'file'; path: string; name: string; mimeType: string; view: 'image' | DocumentPreviewKind }

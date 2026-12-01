@@ -140,7 +140,7 @@ export interface MemberProfileEditControls {
 
 // @@@profile-alias - Provided only when the member is one of the viewer's contacts
 // (self and non-contacts are absent from the contacts list, so they get no editor).
-export interface MemberProfileAliasControls {
+interface MemberProfileAliasControls {
   alias: string | null
   onSave: (alias: string) => Promise<void> | void
 }

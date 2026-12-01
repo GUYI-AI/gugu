@@ -56,7 +56,7 @@ import { useOpenWebLink, type WebLinkClick } from '@/hooks/useOpenWebLink'
 
 export type MarkdownDensity = 'compact' | 'comfortable'
 
-export interface MarkdownProps {
+interface MarkdownProps {
   content: string
   /** Whose words these are — decides raw HTML, images and table controls (see the dialect). */
   trust: MarkdownTrust

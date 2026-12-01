@@ -193,7 +193,7 @@ const SUNK_SECTION_STYLE: React.CSSProperties = {
 // ── Chat row ───────────────────────────────────────────────────────────────────
 
 /** 一列会话行共用的那一份动作:身份不随列表重渲染而换,行(memo)才认得出「我这一行没变」。 */
-export interface ChatRowActions {
+interface ChatRowActions {
   /** `beside`: a Ctrl/Cmd-click: opens beside what the screen view shows, as a sidebar or topic row's does (desktop sidebar only). */
   activate: (chat: ChatItem, beside?: boolean) => void
   /** 点话题子行:换成它这条主会话(selectChat),❌ 不走来源行的「重复点击收起」。 */
@@ -293,7 +293,7 @@ export const TopicSubRow = memo(function TopicSubRow({ topic, mobile, isActive, 
 })
 
 /** The same topic branch and More disclosure under every source conversation. */
-export function TopicSubRows({ topics, isSunk, expanded, onExpand, children }: {
+function TopicSubRows({ topics, isSunk, expanded, onExpand, children }: {
   topics: readonly ChatItem[]
   isSunk: (topic: ChatItem) => boolean
   expanded: boolean

@@ -66,7 +66,7 @@ export function pieceSender(piece: Extract<ForwardPiece, { kind: 'text' }>, name
  * Chats are written to one after another; `sent` hears each one done, so a failure part-way (the outbox refusing a write)
  * can tell which chats already have their copy.
  */
-export async function forwardToChats(pieces: readonly ForwardPiece[], targetChatIds: readonly string[], note: ForwardNote, io: Send & Names,
+async function forwardToChats(pieces: readonly ForwardPiece[], targetChatIds: readonly string[], note: ForwardNote, io: Send & Names,
   sent: (chatId: string) => void = () => {}): Promise<void> {
   const words: { quote: ForwardQuoteItem; message?: MessageItem }[] = []
   const own: MessageItem[] = []

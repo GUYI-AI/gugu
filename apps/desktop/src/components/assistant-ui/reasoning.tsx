@@ -22,7 +22,7 @@ import {
 import { cn } from "@/lib/utils";
 import { usePauseFollow } from "./thread-follow";
 
-export const ANIMATION_DURATION = 200;
+const ANIMATION_DURATION = 200;
 
 const ReasoningPreviewContext = createContext(false);
 
@@ -39,7 +39,7 @@ const reasoningVariants = cva("aui-reasoning-root mb-4 w-full", {
   },
 });
 
-export type ReasoningRootProps = Omit<
+type ReasoningRootProps = Omit<
   React.ComponentProps<typeof Collapsible>,
   "open" | "onOpenChange"
 > &
