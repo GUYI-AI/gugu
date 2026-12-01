@@ -52,7 +52,14 @@ function setup() {
   const createDesktopOwnerConnectionRuntime = runInNewContext(`${ownerJs}\nexports.createDesktopOwnerConnectionRuntime`, {
     process: scope.process, exports: {}, require: () => scope,
   })
-  runInNewContext(outputText, Object.assign(scope, { createDesktopOwnerConnectionRuntime }))
+  const projects = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-project-host.ts', import.meta.url), 'utf8')
+  const { outputText: projectJs } = ts.transpileModule(projects, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const installDesktopProjectHost = runInNewContext(`${projectJs}\nexports.installDesktopProjectHost`, {
+    process: scope.process, exports: {}, require: () => scope,
+  })
+  runInNewContext(outputText, Object.assign(scope, { createDesktopOwnerConnectionRuntime, installDesktopProjectHost }))
   return { scope, connection, auth }
 }
 

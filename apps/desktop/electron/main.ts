@@ -219,9 +219,9 @@ import { installSessionIdentityEvents } from './sessionpage/session-identity-eve
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import './sessionpage/sessionpage-identity-host' // load order only: used by ./sessionpage/desktop-identity-boot
-import { createSessionpageProjectGroupHost } from './sessionpage/sessionpage-project-group-binding'
+import './sessionpage/sessionpage-project-group-binding' // load order only: used by ./sessionpage/desktop-project-host
 import './sessionpage/project-agent-notice' // load order only: used by ./local-session-actions
-import { onProjectGroupMappingChanged } from './sessionpage/sessionpage-project-groups'
+import './sessionpage/sessionpage-project-groups' // load order only: used by ./sessionpage/desktop-project-host
 import './sessionpage/sessionpage-agent-mapping' // load order only: used by ./cross-machine-host
 import {
   createLocalSessionDeliveryBridge,
@@ -257,7 +257,7 @@ import './extension-gateway' // load order only: used by ./extension-gateway-run
 import './app-scope' // load order only: used by ./sessionpage-boot-continuation
 import { installSessionIntegrationMcp } from './sessionpage/session-integration-mcp-host'
 import './sessionpage/connection-runtime' // load order only: used by ./sessionpage/desktop-owner-connections
-import { personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
+import './sessionpage/assistant-agent-role' // load order only: used by ./sessionpage/desktop-project-host
 import { buildDeviceSessionpageBridge } from './device-sessionpage-bridge'
 import './stable-mcp-persistence' // load order only: used by ./mcp-startup-host
 import {
@@ -415,6 +415,7 @@ import { installDesktopSessionIdentity, startSessionIdentityPublication } from '
 import { createDesktopHostPresentation } from './desktop-host-presentation'
 import { createDesktopLocalDeliveryHost } from './sessionpage/desktop-local-delivery-host'
 import { createDesktopOwnerConnectionRuntime } from './sessionpage/desktop-owner-connections'
+import { installDesktopProjectHost } from './sessionpage/desktop-project-host'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
@@ -2034,18 +2035,8 @@ app.whenReady().then(async () => {
       }
       return { text,accepted: async () => {} }
     })
-    // 项目的跨设备身份由宿主的群对照维护；每次写入后通知渲染层重读。
-    emdash.setProjectGroupHost(createSessionpageProjectGroupHost({ getAuth: getSessionpageAuth, env: process.env }))
-    emdash.setAssistantProjectCleanupOwner(async () => (await getSessionpageAuth())?.userId ?? null, localDeviceId, async () => {
-      const auth = await getSessionpageAuth()
-      if (!auth) return []
-      const bindings = await personalAssistantSessionBindings(auth, await listAgents(process.env, { includeGuests: true }))
-      if ((await getSessionpageAuth())?.userId !== auth.userId) throw new Error('Assistant cleanup account changed')
-      return bindings
-    })
-    onElectronCloudAnswer(() => { void emdash.runPendingAssistantProjectCleanup().catch(error =>
-      createLogger('assistant-project-cleanup').error({ error: String(error) }, 'Project cleanup remains pending')) })
-    onProjectGroupMappingChanged(({ projectId }) => emdash.notifyProjectGroupBindingChanged(projectId))
+    // 项目的跨设备身份由宿主的群对照维护。
+    installDesktopProjectHost({ emdash, getSessionpageAuth, localDeviceId })
     setSessionpageAgentCardRevoker(revokeAgentCards)
     const { sessionpagePlatformHooks, reconcile } = installSessionpagePlatformRecovery({
       emdash,
