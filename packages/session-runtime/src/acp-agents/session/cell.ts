@@ -89,6 +89,7 @@ export interface AcpChatHistory {
 }
 
 type ConfigDimension = 'model' | 'effort' | 'fast';
+type IdleAgentState = Extract<NormalizedEvent, { kind: 'agent_state'; state: 'idle' }>;
 type EndWorkOptions = { dequeueQueuedPrompt?: boolean; foreground?: TranscriptTurn['foreground']; result?: PromptResult };
 
 export class SessionCell {
@@ -1621,37 +1622,14 @@ export class SessionCell {
       }
       return;
     }
+    this.onAgentIdle(event);
+  }
+
+  private onAgentIdle(event: IdleAgentState): void {
     const cycle = this.activeTurnCompletion;
     const finish = (point: AcpRevertPoint | null = null) => {
       if (this.activeTurnCompletion !== cycle) return;
-      // A turn that made no point of its own may report the newest one, which an earlier message already carries.
-      if (point && point.before !== this.transcript.lastRevertAnchor()) {
-        this.transcript.setActiveRevertAnchor(point.before, point.files === true);
-        // A point that is the id of the prompt that opened the turn (`pointIsPrompt`) names that message, learned only
-        // now: the commit that follows keeps it with the turn's receipts. A turn holding several prompts cannot tell whose.
-        const prompts = this.deps.revert?.pointIsPrompt
-          ? this.transcript.activeTurn?.items.filter(item => item.kind === 'message' && item.role === 'user') ?? [] : [];
-        if (prompts.length === 1) this.transcript.setNativeMessageId(prompts[0]!.id, point.before);
-      }
-      this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId,
-        stopReason: event.stopReason, ...(event.error ? { error: toSerializedError(Object.assign(new Error(event.error.message), event.error)) } : {}) });
-      if (event.error || event.stopReason === 'error') {
-        // A delivery the provider refused at its token boundary is kept for the next turn (`requeuedAfterTokenBoundary`):
-        // that is the delivery's fact, handed to whoever sent it. The turn still ended as it ended (turn-identity C6).
-        const requeued = this.requeuedAfterTokenBoundary;
-        const classified = classifyTurnFailure({ at: 'prompt',
-          cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
-          hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-          credentialRefusal: this.credentialRefusal });
-        if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
-        if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
-          ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;
-      } else {
-        const reason = event.stopReason;
-        this.endWork(reason === 'end_turn' || reason === 'cancelled' || reason === 'refusal'
-          || reason === 'max_tokens' || reason === 'max_turn_requests'
-          ? this.settledOutcome(reason) : { kind: 'done', reason: 'cycle_end' }, { foreground: event });
-      }
+      this.settleAgentIdle(event, point);
     };
     // The turn settles once its revert point is known, so the point lands on this turn's own user message.
     // A lookup that fails or does not answer in time only means this turn has no revert entry.
@@ -1672,6 +1650,41 @@ export class SessionCell {
       && !this.turnHadAgentOutput && !this.providerTurnFailure && !this.providerStderrFailure) {
       void new Promise(resolve => setTimeout(resolve, STDERR_FAILURE_GRACE_MS)).then(settle);
     } else settle();
+  }
+
+  private settleAgentIdle(event: IdleAgentState, point: AcpRevertPoint | null): void {
+    // A turn that made no point of its own may report the newest one, which an earlier message already carries.
+    if (point && point.before !== this.transcript.lastRevertAnchor()) {
+      this.transcript.setActiveRevertAnchor(point.before, point.files === true);
+      // A point that is the id of the prompt that opened the turn (`pointIsPrompt`) names that message, learned only
+      // now: the commit that follows keeps it with the turn's receipts. A turn holding several prompts cannot tell whose.
+      const prompts = this.deps.revert?.pointIsPrompt
+        ? this.transcript.activeTurn?.items.filter(item => item.kind === 'message' && item.role === 'user') ?? [] : [];
+      if (prompts.length === 1) this.transcript.setNativeMessageId(prompts[0]!.id, point.before);
+    }
+    this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId,
+      stopReason: event.stopReason, ...(event.error ? { error: toSerializedError(Object.assign(new Error(event.error.message), event.error)) } : {}) });
+    if (event.error || event.stopReason === 'error') {
+      this.settleFailedAgentIdle(event);
+    } else {
+      const reason = event.stopReason;
+      this.endWork(reason === 'end_turn' || reason === 'cancelled' || reason === 'refusal'
+        || reason === 'max_tokens' || reason === 'max_turn_requests'
+        ? this.settledOutcome(reason) : { kind: 'done', reason: 'cycle_end' }, { foreground: event });
+    }
+  }
+
+  private settleFailedAgentIdle(event: IdleAgentState): void {
+    // A delivery the provider refused at its token boundary is kept for the next turn (`requeuedAfterTokenBoundary`):
+    // that is the delivery's fact, handed to whoever sent it. The turn still ended as it ended (turn-identity C6).
+    const requeued = this.requeuedAfterTokenBoundary;
+    const classified = classifyTurnFailure({ at: 'prompt',
+      cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
+      hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
+      credentialRefusal: this.credentialRefusal });
+    if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
+    if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
+      ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;
   }
 
   private applyReceiptMetadata(requestId: string, meta: SessionPromptReceipt['_meta'], nativeMessageId?: string): void {
