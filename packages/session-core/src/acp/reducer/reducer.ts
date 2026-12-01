@@ -899,75 +899,84 @@ export function reduce(s: ParserState, input: ReducerInput, deps: ReducerDeps): 
 }
 
 function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): ParserState {
-  if (input.kind === 'user_boundary') {
-    return { ...s, transcript: openTurn(closeActive(s.transcript, input.at), deps, 'user', input.at), segment: initialSegment() };
+  switch (input.kind) {
+    case 'user_boundary':
+      return { ...s, transcript: openTurn(closeActive(s.transcript, input.at), deps, 'user', input.at), segment: initialSegment() };
+    case 'replay_start':
+      return { ...initialState(), replaying: true };
+    case 'replay_end': return finishReplay(s, input);
+    case 'turn_outcome_superseded': return supersedeTurnOutcome(s, input);
+    case 'turn_end': return finishTurn(s, input);
+    case 'tail': return foldTurnTail(s, input, deps);
+    case 'event': return reduceSessionEvent(s, input, deps);
   }
-  if (input.kind === 'replay_start') {
-    return { ...initialState(), replaying: true };
-  }
+}
 
-  if (input.kind === 'replay_end') {
-    const transcript = closeActive(s.transcript, input.at, input.outcome);
-    // 重放里派出去、到这儿还没等到完成通知的后台子智能体:它们跑在**上一个**进程里,
-    // resume 不会把它们带过来,也没有接口能去问 —— 见 agents.ts `lost`。
-    // ❌ 不判 completed / failed:我们不知道,也不装知道。
-    const agents = s.agents.map((agent) =>
-      agent.status === 'running' && agent.background === true
-        ? { ...agent, status: 'lost' as const }
-        : agent
-    );
-    // 与 `turn_end` 同理:段计数留给最后那一轮的尾巴(`tail`),否则尾巴的合成 id 撞上它已有的消息。
-    const segment = closeSynthesizedSegment(s.transcript, s.segment, input.at).segment;
-    return { ...s, transcript, agents, segment, replaying: false };
-  }
+function finishReplay(s: ParserState, input: Extract<ReducerInput, { kind: 'replay_end' }>): ParserState {
+  const transcript = closeActive(s.transcript, input.at, input.outcome);
+  // 重放里派出去、到这儿还没等到完成通知的后台子智能体:它们跑在**上一个**进程里,
+  // resume 不会把它们带过来,也没有接口能去问 —— 见 agents.ts `lost`。
+  // ❌ 不判 completed / failed:我们不知道,也不装知道。
+  const agents = s.agents.map((agent) =>
+    agent.status === 'running' && agent.background === true
+      ? { ...agent, status: 'lost' as const }
+      : agent
+  );
+  // 与 `turn_end` 同理:段计数留给最后那一轮的尾巴(`tail`),否则尾巴的合成 id 撞上它已有的消息。
+  const segment = closeSynthesizedSegment(s.transcript, s.segment, input.at).segment;
+  return { ...s, transcript, agents, segment, replaying: false };
+}
 
-  if (input.kind === 'turn_outcome_superseded') {
-    const { committed, active } = s.transcript;
-    const last = committed.at(-1);
-    if (active || !last || last.outcome?.kind !== 'error') return s;
-    const rest = committed.slice(0, -1);
-    return {
-      ...s,
-      transcript: { ...s.transcript, committed: [...rest, { ...last, outcome: input.outcome }] },
-    };
-  }
+function supersedeTurnOutcome(s: ParserState, input: Extract<ReducerInput, { kind: 'turn_outcome_superseded' }>): ParserState {
+  const { committed, active } = s.transcript;
+  const last = committed.at(-1);
+  if (active || !last || last.outcome?.kind !== 'error') return s;
+  const rest = committed.slice(0, -1);
+  return {
+    ...s,
+    transcript: { ...s.transcript, committed: [...rest, { ...last, outcome: input.outcome }] },
+  };
+}
 
-  if (input.kind === 'turn_end') {
-    let transcript = closeActive(
-      s.transcript,
-      input.at,
-      input.outcome,
-      s.replaying ? undefined : input.at
-    );
-    if (input.foreground && transcript !== s.transcript) {
-      transcript = { ...transcript, committed: transcript.committed.map((turn, index) =>
-        index === transcript.committed.length - 1 ? { ...turn, foreground: input.foreground } : turn) };
-    }
-    // 段计数**留给这一轮的尾巴**(`tail`):收口只封住当前开着的段,下一条尾巴拿新号。
-    // 新一轮开起来时(用户消息 / 懒开)才从零数。
-    const segment = closeSynthesizedSegment(s.transcript, s.segment, input.at).segment;
-    return transcript === s.transcript ? { ...s, segment } : { ...s, transcript, segment };
+function finishTurn(s: ParserState, input: Extract<ReducerInput, { kind: 'turn_end' }>): ParserState {
+  let transcript = closeActive(
+    s.transcript,
+    input.at,
+    input.outcome,
+    s.replaying ? undefined : input.at
+  );
+  if (input.foreground && transcript !== s.transcript) {
+    transcript = { ...transcript, committed: transcript.committed.map((turn, index) =>
+      index === transcript.committed.length - 1 ? { ...turn, foreground: input.foreground } : turn) };
   }
+  // 段计数**留给这一轮的尾巴**(`tail`):收口只封住当前开着的段,下一条尾巴拿新号。
+  // 新一轮开起来时(用户消息 / 懒开)才从零数。
+  const segment = closeSynthesizedSegment(s.transcript, s.segment, input.at).segment;
+  return transcript === s.transcript ? { ...s, segment } : { ...s, transcript, segment };
+}
 
-  if (input.kind === 'tail') {
-    const { committed, active } = s.transcript;
-    const last = committed.at(-1);
-    const event: ReducerInput = { kind: 'event', event: input.event, at: input.at };
-    if (active) return reduce(s, event, deps);
-    const reopened: ParserState = last
-      ? { ...s, transcript: { committed: committed.slice(0, -1), active: last } }
-      : s;
-    const folded = reduce(reopened, event, deps);
-    // 重开的那一轮带着自己的 outcome / endedAt,`closeActive` 原样保留;新成的一轮以此刻为终点。
-    const transcript = closeActive(
-      folded.transcript,
-      input.at,
-      undefined,
-      last || s.replaying ? undefined : input.at
-    );
-    return { ...folded, transcript };
-  }
+function foldTurnTail(s: ParserState, input: Extract<ReducerInput, { kind: 'tail' }>, deps: ReducerDeps): ParserState {
+  const { committed, active } = s.transcript;
+  const last = committed.at(-1);
+  const event: ReducerInput = { kind: 'event', event: input.event, at: input.at };
+  if (active) return reduce(s, event, deps);
+  const reopened: ParserState = last
+    ? { ...s, transcript: { committed: committed.slice(0, -1), active: last } }
+    : s;
+  const folded = reduce(reopened, event, deps);
+  // 重开的那一轮带着自己的 outcome / endedAt,`closeActive` 原样保留;新成的一轮以此刻为终点。
+  const transcript = closeActive(
+    folded.transcript,
+    input.at,
+    undefined,
+    last || s.replaying ? undefined : input.at
+  );
+  return { ...folded, transcript };
+}
 
+type EventInput = Extract<ReducerInput, { kind: 'event' }>;
+
+function reduceSessionEvent(s: ParserState, input: EventInput, deps: ReducerDeps): ParserState {
   const event = canonicalizeSubagentIdentity(input.event, s.agents);
 
   if (event.kind === 'subagent_done' && event.subagentSessionId) {
@@ -983,17 +992,33 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
     return { ...s, plan: updatePlanSlice(s.plan, event, input.at), transcript: { ...s.transcript, committed: s.transcript.committed.map(turn => turn === owner ? { ...owner, items } : turn) } };
   }
 
-  if (event.kind === 'plan_remove') {
-    const remove = (turn: TranscriptTurn): TranscriptTurn => {
-      const items = turn.items.filter(item => item.kind !== 'create-plan-tool-call' || item.planId !== event.planId);
-      return items.length === turn.items.length ? turn : { ...turn, items };
-    };
-    return { ...s, plan: updatePlanSlice(s.plan, event, input.at), transcript: {
-      committed: s.transcript.committed.map(remove),
-      active: s.transcript.active ? remove(s.transcript.active) : null,
-    } };
-  }
+  if (event.kind === 'plan_remove') return reducePlanRemoval(s, event, input.at);
 
+  const configuration = reduceConfigurationEvent(s, event);
+  if (configuration !== undefined) return configuration;
+
+  const metadata = reduceSessionMetadataEvent(s, event, input);
+  if (metadata !== undefined) return metadata;
+
+  return reduceTranscriptEvent(s, event, input, deps);
+}
+
+function reducePlanRemoval(
+  s: ParserState,
+  event: Extract<NormalizedEvent, { kind: 'plan_remove' }>,
+  at: number,
+): ParserState {
+  const remove = (turn: TranscriptTurn): TranscriptTurn => {
+    const items = turn.items.filter(item => item.kind !== 'create-plan-tool-call' || item.planId !== event.planId);
+    return items.length === turn.items.length ? turn : { ...turn, items };
+  };
+  return { ...s, plan: updatePlanSlice(s.plan, event, at), transcript: {
+    committed: s.transcript.committed.map(remove),
+    active: s.transcript.active ? remove(s.transcript.active) : null,
+  } };
+}
+
+function reduceConfigurationEvent(s: ParserState, event: NormalizedEvent): ParserState | undefined {
   switch (event.kind) {
     case 'config': {
       const groups = deriveConfigGroups(event.options);
@@ -1053,6 +1078,13 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
       });
       return { ...s, config: { ...s.config, availableCommands } };
     }
+    default:
+      return undefined;
+  }
+}
+
+function reduceSessionMetadataEvent(s: ParserState, event: NormalizedEvent, input: EventInput): ParserState | undefined {
+  switch (event.kind) {
     case 'usage': {
       // The account's limit is reported only when it changes: a usage update without one keeps the last (G3).
       const rateLimit = event.usage.rateLimit ?? s.usage?.rateLimit;
@@ -1068,11 +1100,8 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
     case 'terminal_chunk':
     case 'ignored':
       return s;
-    case 'terminal_snapshots': {
-      const committed = s.transcript.committed.map(turn => withReferencedTerminals(turn, event.terminals));
-      return committed.some((turn, index) => turn !== s.transcript.committed[index])
-        ? { ...s, transcript: { ...s.transcript, committed } } : s;
-    }
+    case 'terminal_snapshots':
+      return updateCommittedTerminalSnapshots(s, event);
     case 'subagent_update': {
       // ⚠️ 只更新登记册,**从不回头去改转录里那一行**。
       //
@@ -1084,13 +1113,31 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
       return agents === s.agents ? s : { ...s, agents };
     }
     default:
-      break; // falls through to transcript handling below
+      return undefined;
   }
+}
 
+function updateCommittedTerminalSnapshots(
+  s: ParserState,
+  event: Extract<NormalizedEvent, { kind: 'terminal_snapshots' }>,
+): ParserState {
+  const committed = s.transcript.committed.map(turn => withReferencedTerminals(turn, event.terminals));
+  return committed.some((turn, index) => turn !== s.transcript.committed[index])
+    ? { ...s, transcript: { ...s.transcript, committed } } : s;
+}
+
+type TranscriptEventState = {
+  transcript: TranscriptSlice;
+  segment: SegmentState;
+  agents: AgentState[];
+  plan: SessionPlans | null;
+};
+
+function reduceTranscriptEvent(s: ParserState, event: NormalizedEvent, input: EventInput, deps: ReducerDeps): ParserState {
   let t = s.transcript;
   let segment = s.segment;
   const plan = updatePlanSlice(s.plan, event, input.at);
-  let agents = s.agents;
+  const agents = s.agents;
 
   // The wall clock to stamp on any turn opened below. During replay `input.at`
   // is the moment we are rebuilding history, not the moment it happened, so
@@ -1106,6 +1153,21 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
     }
   }
 
+  const resolvedEvent = resolveTranscriptEvent(event, agents, t);
+  if (resolvedEvent === null) return s;
+
+  const working = { transcript: t, segment, agents, plan };
+  const patched = patchBackgroundCommandOutsideActiveTurn(s, resolvedEvent, input, deps, working);
+  if (patched !== undefined) return patched;
+
+  return foldActiveTranscriptEvent(s, resolvedEvent, input, deps, working, openedAt);
+}
+
+function resolveTranscriptEvent(
+  event: NormalizedEvent,
+  agents: AgentState[],
+  t: TranscriptSlice,
+): NormalizedEvent | null {
   // 「任务跑完了」的通知不只子智能体会发:后台跑的 Bash 命令(`run_in_background`)
   // 走的是**同一条** task_notification 通道,而通知本身不带任务类型(SDK 0.3.197 的
   // task_notification 只有 task_id / tool_use_id / status / summary / output_file)。
@@ -1120,7 +1182,7 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
   let resolvedEvent: typeof event = event;
   if (event.kind === 'subagent_done') {
     const target = resolveTaskNotification(event, agents, t);
-    if (target === null) return s;
+    if (target === null) return null;
     resolvedEvent = target;
   }
   if (
@@ -1129,10 +1191,19 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
     event.kind === 'async_task_state'
   ) {
     const target = resolveAsyncTask(event, t, agents);
-    if (target === null) return s;
+    if (target === null) return null;
     resolvedEvent = target;
   }
+  return resolvedEvent;
+}
 
+function patchBackgroundCommandOutsideActiveTurn(
+  s: ParserState,
+  resolvedEvent: NormalizedEvent,
+  input: EventInput,
+  deps: ReducerDeps,
+  { transcript: t, segment, agents, plan }: TranscriptEventState,
+): ParserState | undefined {
   // 后台任务的归属/落定要改的那张卡,多半**不在当前轮**:这是协议本意 —— 0.75.1 只为
   // **子智能体**推迟收口(`Turn.deferredSettle`,源码注释「held for background subagents it
   // spawned」),后台 Bash 的轮当场收口,终态之后单独到根会话(真机 `raw-aae46e84.json`:
@@ -1167,6 +1238,19 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
       return done ? reduce(patched, { kind: 'event', event: done, at: input.at }, deps) : patched;
     }
   }
+  return undefined;
+}
+
+function foldActiveTranscriptEvent(
+  s: ParserState,
+  resolvedEvent: NormalizedEvent,
+  input: EventInput,
+  deps: ReducerDeps,
+  working: TranscriptEventState,
+  openedAt: number | undefined,
+): ParserState {
+  let { transcript: t, segment, agents } = working;
+  const { plan } = working;
 
   // 命令卡就在当前轮:照常 fold 到卡上,再补一行「跑完了」(见 backgroundCommandDone)。
   const commandDoneAfterFold =
