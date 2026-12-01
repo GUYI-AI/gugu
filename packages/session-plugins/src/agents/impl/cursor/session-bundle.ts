@@ -144,7 +144,7 @@ export const cursorSessionBundleDescriptor = {
    */
 } satisfies SessionBundleDescriptor;
 
-export function materializeCursorSessionBundle(
+function materializeCursorSessionBundle(
   ctx: SessionMaterializationContext,
   bundle: SessionCapabilityBundle
 ): SessionMaterialization {

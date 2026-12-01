@@ -122,7 +122,7 @@ export const kilocodeSessionBundleDescriptor = {
   },
 } satisfies SessionBundleDescriptor;
 
-export function kilocodeCredentialLifecycle(surface: HarnessSessionSurface) {
+function kilocodeCredentialLifecycle(surface: HarnessSessionSurface) {
   const lifecycle = resolveSessionCredentialLifecycle(kilocodeSessionBundleDescriptor, surface);
   if (!lifecycle) throw new Error(`Kilo credential lifecycle is undeclared for surface '${surface}'`);
   return lifecycle;
