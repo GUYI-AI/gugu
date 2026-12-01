@@ -18,14 +18,13 @@ function setup() {
     createLogger: () => ({ warn }), Error,
   }
   const emdash = { emdashSessionpageSessionFacts: vi.fn(() => ['session-fact']) }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('async function localSessionPeers(')
-  const end = source.indexOf('/**\n * 起会话时那一侧', start)
-  if (start < 0 || end < 0) throw new Error('Missing session identity lookup wiring')
-  const { outputText } = ts.transpileModule(`${source.slice(start, end)}\n;({ localSessionPeers, envelopeSenderIdentities })`, {
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-session-identities.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const ports = runInNewContext(outputText, globals) as {
+  const ports = runInNewContext(`${outputText}\nexports`, {
+    ...globals, exports: {}, require: () => ({ ...globals, resolveGuguIds: resolveGuguIdsForInbox }),
+  }) as {
     localSessionPeers: (bridge: typeof emdash, account: typeof auth, target?: string) => Promise<unknown>
     envelopeSenderIdentities: (sender: string, token?: string) => Promise<typeof identity>
   }

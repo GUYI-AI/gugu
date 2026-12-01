@@ -54,7 +54,7 @@ import {
   protocol,
   powerMonitor,
 } from 'electron'
-import { listAgents, type RuntimeAuthProvider } from '@gugu/core'
+import type { RuntimeAuthProvider } from '@gugu/core'
 import './device-free-credits' // load order only: used by ./device-free-credits-host
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
 import './device-actions/runtime' // load order only: used by ./device-actions-runtime-host
@@ -167,17 +167,13 @@ import { agentsWithInbox } from '@gugu/core/local/agent/agentInboxReader'
 import '@shared/core/sessions/session-life' // load order only: used by ./local-session-actions
 import '@gugu/core/cloud/threadMessagesRest' // load order only: used by ./sessionpage/inbox-host
 // #4280 —— 壳的唯一 producer 住在这里,三条渠道都从它出字节。
-import type { GuguIdentity } from '@gugu/core/local/agent/deliveryEnvelope'
 import './unified-session-message' // load order only: used by ./session-message-routing
 import './sessionpage/task-card-first-turn' // load order only: used by ./sessionpage-pty-start
 import './sessionpage/question-card' // load order only: used by ./sessionpage/question-card-store
 import './sessionpage/question-card-sync' // load order only: used by ./sessionpage/question-card-store
 import { startQuestionCardSync } from './sessionpage/question-card-store'
 import './sessionpage/emdash-agent-registry' // load order only: used by ./sessionpage/life-source-host
-import type { LocalSessionPeer } from './sessionpage/emdash-agent-registry'
-import {
-  resolveSessionpageSessionPeers,
-} from './sessionpage/session-addressing'
+import './sessionpage/session-addressing' // load order only: used by ./sessionpage/desktop-session-identities
 import { installSessionLifeSourceHost } from './sessionpage/life-source-host'
 import { createSessionInboxHost } from './sessionpage/inbox-host'
 import { droidDaemonSessionDelivery } from './sessionpage/droid-daemon-session-delivery'
@@ -211,7 +207,7 @@ import {
   createHostLocalSessionSource,
   type HostLocalSessionSource,
 } from './sessionpage/local-session-source'
-import { loadSessionpageCanonicalAgentIdentities } from './sessionpage/sessionpage-agent-identity'
+import './sessionpage/sessionpage-agent-identity' // load order only: used by ./sessionpage/desktop-session-identities
 import { SESSION_SHELL_CHANNELS } from '../src/session/shared/lib/ipc/shell-port'
 import '../src/session/shared/lib/ipc/sessionpage-identity-contract' // load order only: used by ./sessionpage/session-identity-events
 import './sessionpage/sessionpage-birth-group-join' // load order only: used by ./sessionpage/session-identity-events
@@ -417,6 +413,7 @@ import { createDesktopLocalDeliveryHost } from './sessionpage/desktop-local-deli
 import { createDesktopOwnerConnectionRuntime } from './sessionpage/desktop-owner-connections'
 import { installDesktopProjectHost } from './sessionpage/desktop-project-host'
 import { createDesktopProjectionHost } from './desktop-projection-host'
+import { envelopeSenderIdentities, localSessionPeers } from './sessionpage/desktop-session-identities'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
@@ -1516,36 +1513,6 @@ type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 // Shapes this file hands the bridge, read off the bridge's own parameters (same reason: no second copy to drift).
 let sessionpageLocalSessionSource: HostLocalSessionSource | null = null
 
-async function localSessionPeers(
-  emdash: EmdashBridgeModule,
-  auth: RuntimeAuth,
-  sessionId?: string,
-): Promise<LocalSessionPeer[]> {
-  return resolveSessionpageSessionPeers({
-    listRoster: () => listAgents(process.env, { includeGuests: true }),
-    ownerUserId: auth.userId,
-    sessionId,
-    lookupIdentities: (agentUserIds) => loadSessionpageCanonicalAgentIdentities(auth, agentUserIds, Boolean(sessionId)),
-    listSessionFacts: () => emdash.emdashSessionpageSessionFacts(),
-  })
-}
-// #5048 信封的 `from` 一格是 producer 的义务(spec delivery-envelope):拿得到 owner token 就解析发信人的
-// 昵称/咕咕号再拼壳。这里曾有三处传空 map(聊天页首轮、roster 直投、agent.create 首句),owner 自己的
-// 第一条消息在会话页就显示成 `user:<uuid>`。解析失败只降级为「省略 from + warn」,❌ 阻塞投递。
-async function envelopeSenderIdentities(
-  senderUserId: string,
-  accessToken: string | undefined,
-): Promise<Map<string, GuguIdentity>> {
-  try {
-    return await resolveGuguIdsForInbox([senderUserId], accessToken)
-  } catch (error) {
-    createLogger('sessionpage/envelope').warn(
-      { senderUserId, err: error instanceof Error ? error.message : String(error) },
-      'envelope sender identity lookup failed; delivering with from_id only',
-    )
-    return new Map<string, GuguIdentity>()
-  }
-}
 /**
  * 起会话时那一侧递过来的全部事实 —— **认真身,不再手抄**(#5192)。
  *
