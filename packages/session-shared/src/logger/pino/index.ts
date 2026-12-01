@@ -23,6 +23,8 @@ export interface PinoLoggerOptions {
    * Merged with DEFAULT_REDACT_PATHS.
    */
   extraRedactPaths?: string[];
+  /** Customize the censor used by the configured structural redaction paths. */
+  redactCensor?: (value: unknown) => unknown;
 }
 
 export function createPinoLogger(opts: PinoLoggerOptions = {}): Logger {
@@ -36,7 +38,7 @@ export function createPinoLogger(opts: PinoLoggerOptions = {}): Logger {
     timestamp: pinoLib.stdTimeFunctions.isoTime,
     redact: {
       paths: redactPaths,
-      censor: '[REDACTED]',
+      censor: opts.redactCensor ?? '[REDACTED]',
     },
     formatters: {
       level: (label) => ({ level: label }),
