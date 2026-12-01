@@ -65,7 +65,7 @@ describe('desktop delivery lifecycle wiring', () => {
     const f = setup()
     f.claude.onOverdue({ guguAgentUserId: 'a', sessionId: 's' }, { stage: 'tools' })
     expect(f.createLogger).toHaveBeenCalledExactlyOnceWith('sessionpage/deliver')
-    expect(f.error).toHaveBeenCalledExactlyOnceWith({ sessionId: 's', agentUserId: 'a', detail: { stage: 'tools' } },
+    expect(f.error).toHaveBeenCalledExactlyOnceWith({ sessionId: 's', agentUserId: 'a', stage: 'tools' },
       'claude TUI gugu MCP readiness overdue: pending deliveries to this session now fail loud')
     expect(f.onSessionpageSessionLive).toHaveBeenCalledExactlyOnceWith('a', 's', 'ready-overdue')
     expect(f.error.mock.invocationCallOrder[0]).toBeLessThan(f.onSessionpageSessionLive.mock.invocationCallOrder[0])
