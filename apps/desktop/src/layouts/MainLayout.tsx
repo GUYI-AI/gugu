@@ -103,10 +103,8 @@ import { APP_COMPOSE_EVENT, APP_OPEN_IN_CHAT_EVENT, APP_OPEN_WITH_EVENT, type Ap
 import { chatSlotKey } from '../lib/shellSlots'
 import { resourceChatIdOf } from '../session/shared/extensions/app-files-core'
 import { getRendererAccessToken } from '../lib/sessionPublication'
-import { resolveQrScanRoute, type QrScanRoute } from '../lib/qrScanRoute'
-import { describeBarcodeScanError } from '../lib/barcodeScanError'
-import { PlatformError } from '../platform/errors'
 import { CameraPermissionSheet } from '../components/CameraPermissionSheet'
+import { useQrScan } from './mainLayout/useQrScan'
 import { RemoteMachinesHost } from '../components/sessionpage/RemoteMachinesHost'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
 import { IconButton } from '../components/ui/IconButton'
@@ -495,9 +493,7 @@ function InnerLayout({
     w.__EMDASH_SET_EMBED_VIEW__?.(view)
   }, [showSessionCreate, sessionHostAvailable])
   const { toast } = useToast()
-  // @@@scan-orchestrate (#537) - the scan entry now lives in the chat-list "+" menu, but a decoded QR
-  const [scanSeed, setScanSeed] = useState<{ route: QrScanRoute; token: number } | null>(null)
-  const [cameraPermissionSheetOpen, setCameraPermissionSheetOpen] = useState(false)
+  const { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan } = useQrScan(setActiveTab, toast, t)
 
   // @@@1507 直达指定设置 section(侧栏「额度」→ quota)。移动端无设置弹窗:直达「我的」tab 对应 detail 面。
   const openSettingsSection = useCallback((section: ActiveSection) => {
@@ -856,41 +852,6 @@ function InnerLayout({
       delete w.__GUGU_SESSION_CREATED__
     }
   }, [t, sessionHostAvailable, toast, shellTab])
-
-  // 相机扫到的码,和系统交给 App 的同一条短链(官网 /j/ 页拉起 App),走同一条路。
-  const openScanRoute = useCallback((route: QrScanRoute) => {
-    setActiveTab('contacts')
-    setScanSeed({ route, token: Date.now() })
-  }, [setActiveTab])
-
-  const handleScan = async () => {
-    let raw: string | null
-    try {
-      raw = await platform.scanQrCode()
-    } catch (err) {
-      // product spec:相机没开是「缺了干不了活」—— 当场拦下并给一步去开的路,❌ 只丢一句 toast。
-      if (
-        err instanceof PlatformError
-        && err.code === 'BARCODE_SCAN_CAMERA_PERMISSION_DENIED'
-        && platform.systemPermissions.includes('camera')
-      ) {
-        setCameraPermissionSheetOpen(true)
-        return
-      }
-      // fail-loud (#1122): surface the real reason (permission / plugin / device) instead of a
-      // generic failure — and never confuse it with a user cancel (which returns null below).
-      const reason = describeBarcodeScanError(err, t)
-      toast(t('shell.toast.scanFailed', { reason }), 'error')
-      return
-    }
-    if (!raw) return // user cancelled
-    const route = resolveQrScanRoute(raw)
-    if (!route) {
-      toast(t('shell.toast.qrUnrecognized'), 'error')
-      return
-    }
-    openScanRoute(route)
-  }
 
   // gugu-dev#181:「消息」=会话页侧栏里的「项目 | 对话」;没有会话页的形态落在聊天页。两个都是外壳的命令,
   // 键位登记在 COMMANDS(app.goMessages / app.goContacts),由唯一的分发器接。
