@@ -123,6 +123,9 @@ afterEach(async () => {
 
 // The typed words are asked at once (no debounce); the two queries answer on the next turns.
 const settle = async () => { for (let round = 0; round < 3; round++) await act(async () => { await vi.advanceTimersByTimeAsync(120) }) }
+/** A result row's name (the face before it draws a group's initials). */
+const rowTitle = (row: Element) => row.querySelector('.gg-list-row-title')?.textContent ?? null
+
 async function render(text: string, tasks = true) {
   await act(async () => root.render(<QueryClientProvider client={replicaClient}><GlobalSearch tasks={tasks} onClose={() => {}} onOpen={() => { closed++ }} /><SessionProbe /></QueryClientProvider>))
   await act(async () => updateSearchSession({ text }))
@@ -612,7 +615,7 @@ describe('names in global search', () => {
   it('lists the groups and people the words name above the messages; a group opens its conversation', async () => {
     publishContactSummaries([{ id: 'person-1', name: '设计师小林' }])
     await render('设计', false)
-    expect(nameRows().map((row) => row.textContent)).toEqual(['设计组', '设计师小林'])
+    expect(nameRows().map(rowTitle)).toEqual(['设计组', '设计师小林'])
     await act(async () => nameRows()[0]!.click())
     expect(remote.opened).toEqual([conversationLink(OTHER)])
     expect(closed).toBe(1)
@@ -625,7 +628,7 @@ describe('names in global search', () => {
     ])
     resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP, contentOnly: true }] })
     await render('设计')
-    expect(nameRows().map(row => row.textContent)).toEqual(['设计定稿'])
+    expect(nameRows().map(rowTitle)).toEqual(['设计定稿'])
     expect(sessionSnapshot()?.chips).toEqual([{ kind: 'in', chatId: GROUP, contentOnly: true }])
     const input = host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
     await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
@@ -640,7 +643,7 @@ describe('names in global search', () => {
     }, ensureIdentity)
     const openContact = vi.fn()
     window.addEventListener(UI_EVENTS.openContact, openContact)
-    const row = (name: string) => nameRows().find((candidate) => candidate.textContent === name)!
+    const row = (name: string) => nameRows().find((candidate) => rowTitle(candidate) === name)!
     try {
       await render('设计', false)
       await act(async () => row('设计师小林').click())
@@ -688,7 +691,7 @@ describe('quick-filter kinds', () => {
 describe('picking a sender or a conversation', () => {
   const people = [{ id: 'u2', name: '小林', type: 'human' as const }, { id: 'u1', name: '阿威', type: 'human' as const }, { id: 'a1', name: 'Codex 1', type: 'agent' as const }]
   const candidates = () => [...host.querySelectorAll<HTMLElement>('[data-testid=global-search-scope-candidates] [data-testid=global-search-name]')]
-  const names = () => candidates().map((row) => row.textContent)
+  const names = () => candidates().map(rowTitle)
   beforeEach(() => {
     roster.humans = [{ id: 'u2', type: 'human' }, { id: 'u1', type: 'human' }, { id: 'me-1', type: 'human' }]
     roster.agents = [{ id: 'a1', type: 'agent' }]

@@ -1,5 +1,3 @@
-import { Command } from 'cmdk';
-import { Hash, Users } from '@/lib/icons';
 import { useChatSummaries, useContactSummaries } from '@/lib/chatSummariesBridge';
 import { besideLink, followLink } from '@/lib/guguLinks';
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
@@ -8,8 +6,6 @@ import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { conversationLink } from '@gugu/core/shared/ui/guguLink';
 import { projectGroupsStore } from '@renderer/features/projects/stores/project-groups-store';
-import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { PALETTE_ITEM_CLASS } from './palette-item-styles';
 import { rankPaletteMatches } from './palette-rank';
 
 /** Conversations and people named by `query` in both search panels. `enabled` false: none, without ranking anything. */
@@ -45,41 +41,4 @@ export function openIdentity(id: string, beside = false): void {
     return;
   }
   openMessageSender({ kind: 'sender', userId: id }, beside);
-}
-
-export function PaletteChatGroups({ query, groupClassName, onDone, beside }: {
-  query: string; groupClassName: string; onDone: () => void;
-  /** Whether the pick being made was a Ctrl/Cmd one (cmdk's onSelect carries no event). */
-  beside: () => boolean;
-}) {
-  const { translate } = useSessionMessages();
-  const { chats, people } = useNameMatches(query, query.trim() ? 20 : 5);
-  return (
-    <>
-      {(['group', 'topic'] as const).map(kind => {
-        const rows = chats.filter(([, chat]) => chat.kind === kind);
-        const Icon = kind === 'topic' ? Hash : Users;
-        return rows.length > 0 && (
-        <Command.Group key={kind} heading={translate(kind === 'topic' ? 'palette.topics' : 'palette.groups')} className={groupClassName}>
-          {rows.map(([id, chat]) => (
-            <Command.Item key={id} value={`chat:${id}`} className={PALETTE_ITEM_CLASS}
-              onSelect={() => { onDone(); openConversation(id, beside()); }}>
-              <Icon size={14} className="shrink-0 text-foreground/40" /><span className="flex-1 truncate">{chat.alias || chat.name}</span>
-            </Command.Item>
-          ))}
-        </Command.Group>
-        );
-      })}
-      {people.length > 0 && (
-        <Command.Group heading={translate('palette.contacts')} className={groupClassName}>
-          {people.map((contact) => (
-            <Command.Item key={contact.id} value={`contact:${contact.id}`} className={PALETTE_ITEM_CLASS}
-              onSelect={() => { onDone(); openIdentity(contact.id, beside()); }}>
-              <Users size={14} className="shrink-0 text-foreground/40" /><span className="flex-1 truncate">{contact.name}</span>
-            </Command.Item>
-          ))}
-        </Command.Group>
-      )}
-    </>
-  );
 }
