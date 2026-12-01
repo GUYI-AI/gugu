@@ -3391,6 +3391,30 @@ describe('native in-place conversation revert', () => {
     expect(users.map(item => item?._meta?.guguNativeMessageId)).toEqual(['native-1', undefined, 'native-3']);
   });
 
+  it('a point that is the agent\'s id for the prompt names the person\'s message, as the record does', async () => {
+    const agent = new FakeAcpAgent();
+    let newest = 0;
+    const point = vi.fn(async () => ({ before: `vendor-${newest}` }));
+    const { cell } = makeCell(agent, { revert: { pointIsPrompt: true, point, revert: vi.fn(async () => {}) } });
+    agent.prompt = vi.fn().mockImplementation(async () => { newest += 1; return { stopReason: 'end_turn' }; });
+    for (const text of ['one', 'two']) await cell.prompt({ text });
+    await vi.waitFor(() => expect(cell.history().committed).toHaveLength(2));
+    // The next turn makes no point of its own and is told the newest one again: it is not that message.
+    agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
+    await cell.prompt({ text: 'made none' });
+    await vi.waitFor(() => expect(cell.history().committed).toHaveLength(3));
+    const natives = cell.history().committed.map(turn => turn.items.find((item): item is Extract<typeof item, { kind: 'message' }> => item.kind === 'message' && item.role === 'user')?._meta?.guguNativeMessageId);
+    expect(natives).toEqual(['vendor-1', 'vendor-2', undefined]);
+  });
+
+  it('a point that names a turn, not the prompt, is no id for the person\'s message', async () => {
+    const { cell, agent } = bridged();
+    agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn', _meta: { guguRevert: { before: 'turn-1' } } });
+    await cell.prompt({ text: 'hello' });
+    await vi.waitFor(() => expect(anchors(cell)).toEqual([['turn-1', undefined]]));
+    expect(cell.history().committed[0]!.items[0]).not.toHaveProperty('_meta.guguNativeMessageId');
+  });
+
   it('a point reported again by the next turn stays with the turn it came from', async () => {
     const agent = new FakeAcpAgent();
     const revert = { point: vi.fn(async () => ({ before: 'only-point' })), revert: vi.fn(async () => {}) };

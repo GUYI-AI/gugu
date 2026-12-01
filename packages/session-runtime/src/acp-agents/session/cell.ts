@@ -1609,7 +1609,14 @@ export class SessionCell {
     const finish = (point: AcpRevertPoint | null = null) => {
       if (this.activeTurnCompletion !== cycle) return;
       // A turn that made no point of its own may report the newest one, which an earlier message already carries.
-      if (point && point.before !== this.transcript.lastRevertAnchor()) this.transcript.setActiveRevertAnchor(point.before, point.files === true);
+      if (point && point.before !== this.transcript.lastRevertAnchor()) {
+        this.transcript.setActiveRevertAnchor(point.before, point.files === true);
+        // A point that is the id of the prompt that opened the turn (`pointIsPrompt`) names that message, learned only
+        // now: the commit that follows keeps it with the turn's receipts. A turn holding several prompts cannot tell whose.
+        const prompts = this.deps.revert?.pointIsPrompt
+          ? this.transcript.activeTurn?.items.filter(item => item.kind === 'message' && item.role === 'user') ?? [] : [];
+        if (prompts.length === 1) this.transcript.setNativeMessageId(prompts[0]!.id, point.before);
+      }
       this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId,
         stopReason: event.stopReason, ...(event.error ? { error: toSerializedError(Object.assign(new Error(event.error.message), event.error)) } : {}) });
       if (event.error || event.stopReason === 'error') {
