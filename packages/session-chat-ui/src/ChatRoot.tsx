@@ -1,5 +1,4 @@
 /** @jsxImportSource solid-js */
-import { trailingActivity } from './state/agent-activity';
 import { activityLanes, joinedActivityLanes } from './state/activity-lanes';
 import { latestViewerInput, resetActivityOnInput } from './state/activity-boundary';
 /**
@@ -47,12 +46,12 @@ import {
 } from 'solid-js';
 import { useViewShown } from './view-visibility';
 import type { ChatContext } from './chat-context';
-import { conversationBackgroundOwner } from './state/conversation-background';
 import { ChatTranslationProvider } from './localization';
 import { SelfIdentityProvider } from './lib/self-identity';
 import { SenderAvatarProvider } from './lib/sender-avatar';
 import { AppNameProvider } from './lib/app-name';
 import { ChatNameProvider } from './lib/chat-name';
+import { buildActiveLayout } from './chat-root/active-tier';
 import { buildCommittedTier, type CommittedBuild } from './chat-root/committed-tier';
 import { createComposerLayout } from './chat-root/composer-layout';
 import { itemScrollTarget } from './core/scroll-to-item';
@@ -66,7 +65,7 @@ import { TurnStateContext } from './components/contexts/TurnStateContext';
 import { createFrameScheduler } from './components/engine/frame-scheduler';
 import { createTweenRegistry } from './components/engine/tween-registry';
 import { createActivityGeometry } from './components/engine/activity-geometry';
-import { SEGMENTERS, UNIT_REGISTRY } from './components/engine/unit-registry';
+import { UNIT_REGISTRY } from './components/engine/unit-registry';
 import { CONVERSATION_PREVIEW_MAX_H } from './components/engine/row-metrics';
 import { UnitRow } from './components/engine/UnitRow';
 import { conversationBubbleKey, latestConversationBubbleId } from './components/rows/message/conversation-body';
@@ -87,7 +86,6 @@ import { activeTurnWithInputs, latestVisibleTurnId, pendingPromptLanded, project
 import { isEmptyAgentTurn } from './state/turn-fold';
 import { withContinuedActiveTurn } from './state/conversation-segments';
 import {
-  flattenTier, lastConversationMessage,
   isDeliveredFromAgent,
   makeUnitsView,
   BACKGROUND_TASKS_ID,
@@ -577,76 +575,7 @@ export function ChatRoot(props: ChatRootProps) {
     setAnchor({ kind: 'anchor', itemId: previous.units[to]!.itemId, edge: 'top', offset: position - virt.top(to) });
   }
 
-  /**
-   * 还在跑的后台任务挂在哪(owner 2026-10-27 原型:后台那一句与「执行中」同一行)。
-   *
-   * 列表末尾那条 agent 回复带着过程行 ⇒ 挂在它的过程行上(返回它的 itemId);末尾不是这样一条(人刚说完话、
-   * 还没有任何回复、旧样式没有过程行)⇒ 单独一行贴在列表最后(`BACKGROUND_TASKS_ID`)。
-   * 往回找时跳过日界行与「此刻的状态」那一行;这一档空着(轮早就收口了)就到已提交那一档的末尾去找。
-   */
-  const backgroundOwnerIn = (us: ReturnType<typeof flattenTier>, live = false): string | null | undefined => {
-    if (theme().layout.agentConversation) return conversationBackgroundOwner(us);
-    for (let i = us.length - 1; i >= 0; i--) {
-      const u = us[i];
-      if (!u || u.kind === 'day-separator' || u.kind === 'session-condition' || u.kind === 'background-tasks') continue;
-      // 正在跑、还没出正文的这一轮(对话布局):头是只有过程的那一行,步骤摊在它下面 ⇒ 越过步骤挂到这条过程行上
-      // (owner 0 号图「执行中 · 9m16s · 39 步 ⌄ | 后台 · 4 个子智能体 ›」)。只在活动那一档这样找,那里只有这一轮。
-      if (live && theme().layout.agentConversation) {
-        if (u.kind === 'turn-process') return u.itemId;
-        if (u.kind !== 'message') continue;
-        // 过程里中途说的话(灰色单行)也是步骤,越过去(MBP 验收 10-28:有中途的话时药丸掉到了过程最底下)。
-        if ((u.data as ChatMessage).conversationNarration) continue;
-      }
-      if (u.kind === 'message') {
-        const m = u.data as ChatMessage;
-        if (m.role === 'assistant' && m.conversationProcess) return u.itemId;
-        // 一轮末尾是气泡、过程行在它上面那一行(对话布局拆成头 + 气泡)⇒ 后台照旧挂在那条过程行上。
-        if (m.role === 'assistant' && m.conversationPart === 'body' && m.conversationHead) return m.conversationHead;
-      }
-      return null;
-    }
-    return undefined;
-  };
-
-  const activeLayoutNow = () => {
-    committedBuild();
-    const at = projectedInputs().active;
-    const pendingPrompt = state().session.state.pendingPrompt;
-    const pendingMessages = projectedInputs().waiting;
-    // ⚠️ 有「当前状态」要说时这一档不能空手返回 —— 那一行就贴在这一档的末尾。
-    // 没有活动轮也没有待发提示时，它是这一档**唯一**的一行（会话起不来时正是这种情形）。
-    const condition = state().session.state.condition;
-    const tasks = state().session.state.backgroundTasks;
-    const background = tasks.commands.length > 0 || tasks.subagents.length > 0;
-    const prevKind =
-      committedUnits().length > 0
-        ? committedUnits()[committedUnits().length - 1].kind
-        : undefined;
-    const build = (withBackground: boolean) => {
-      const full = segmentCtx(true);
-      const ctx = withBackground ? full : { ...full, backgroundTasks: () => null };
-      if (!at && !pendingPrompt && !pendingMessages.length) {
-        if (!condition && !withBackground) return [] as ReturnType<typeof flattenTier>;
-        return flattenTier([], ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(committedUnits()), trailingActivity(committedUnits()), committedUnits().at(-1));
-      }
-      const activeTurn = activeTurnWithInputs(at, pendingPrompt, pendingMessages, state().transcript.state.committedTurns)!;
-      // Reserve the same process row from send to startup: adding it at acknowledgement scrolls a long transcript.
-      const pending = [...(pendingPrompt ? [pendingPrompt] : []), ...pendingMessages];
-      const failedPending = !at && pending.length > 0 && pending.every(input => input.stopped || input.delivery?.state === 'waiting' || input.delivery?.state === 'failed' || input.delivery?.state === 'unknown');
-      const body = flattenTier([activeTurn], failedPending ? { ...ctx, active: false } : ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, committedBuild()!.dayKey, lastConversationMessage(committedUnits()), trailingActivity(committedUnits()), committedUnits().at(-1));
-      // A held input has no running process row, but it cannot hide the host's compression/stop/failure state.
-      if (!failedPending) return body;
-      return [...body, ...flattenTier([], ctx, SEGMENTERS, UNIT_REGISTRY, body.at(-1)?.kind ?? prevKind, committedBuild()!.dayKey, lastConversationMessage(body), trailingActivity(body), body.at(-1))];
-    };
-    const units = build(false);
-    if (!background) return { units, backgroundOwner: null as string | null };
-    // ⚠️ 不能写 `??`:这一档末尾是别的行(人刚说了话)返回的是 null,它的意思是「别挂」,❌ 接着去已提交那一档找。
-    const activeOwner = backgroundOwnerIn(units, true);
-    const owner = activeOwner === undefined ? backgroundOwnerIn(committedUnits()) ?? null : activeOwner;
-    if (owner) return { units, backgroundOwner: owner as string | null };
-    // 没有可挂的过程行:后台单独一行贴在最后(轮早就收口了、命令还在跑,这一档也不能空手返回)。
-    return { units: build(true), backgroundOwner: BACKGROUND_TASKS_ID as string | null };
-  };
+  const activeLayoutNow = () => buildActiveLayout({ state, projectedInputs, committedBuild, committedUnits, segmentCtx, theme });
   // Unchanged units of the running turn keep last tick's objects (@@@stable-active-units).
   const activeLayout = createMemo<ReturnType<typeof activeLayoutNow>>((previous) => {
     const next = activeLayoutNow();
