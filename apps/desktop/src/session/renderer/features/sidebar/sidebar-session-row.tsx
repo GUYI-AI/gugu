@@ -127,6 +127,8 @@ export function SessionRowShell({
   // 列表正文 #191C1F > 菜单键/项目行 #3B3E40 > 区段标题 #A8A9A9。会话标题是最深那一档,
   // 所以这里单独抬到 text-foreground(皮肤下 = --text-primary #171717,与 #191C1F 基本重合);
   // 行本身仍是中间档 -rest(#3C3C3C),对应 Codex 的菜单键。
+  // 🔴 严禁按「轮的归属」（谁发起的那一轮）给这一行挂点或任何未读标记，见 @@@no-turn-ownership
+  // （personal-conversation.ts）。#4307 这样做过，owner 12-01 亲手 revert（#4332）。
   // @@@done-unread 「做完未读」= idle + 未 seen,是正交属性不是状态(spec agent-status):只用字重与
   // 时间墨色表达,❌ 不画点。seen=0 只由回合结束那条边写出,所以这里不会把出生 / 退出的 idle 加粗。
   // 点不开的行(#6264 机器离线)退到被动墨色 —— 列着、看得见,但一眼读得出「此刻点不动」。
