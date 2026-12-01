@@ -1136,13 +1136,10 @@ function closePhoneHost(host) {
 }
 
 async function handlePhoneHostCommand(host, command) {
-  const { ownerId, store, emit, deviceId } = host
+  const { ownerId, emit, deviceId } = host
   if (command.ownerId && command.ownerId !== ownerId) throw new Error('手机宿主消息的账号不匹配')
   if (command.type === 'host_stop') { await host.close(); return }
-  if (command.type === 'cancel') {
-    if (command.jobId && (host.activeJob?.id !== command.jobId || store.state.agents[host.activeJob.agentUserId]?.sessionId !== command.sessionId || host.activeJob.status !== 'running')) return
-    await host.cancel(host.findSession(command.sessionId), command.jobId ? { jobId: command.jobId } : {}); return
-  }
+  if (command.type === 'cancel') return cancelPhoneHostJob(host, command)
   if (command.type === 'host_call') {
     try { emit({ type: 'host_result', ownerId, id: command.id, result: await host.invoke(command.channel, command.args, command.id, command.source === 'native-ui' ? { kind: 'native-ui', ownerId } : { kind: 'device-rpc' }) }) }
     catch (error) { emit({ type: 'host_result', ownerId, id: command.id, error: { code: error.code ?? 'call_failed', message: error.message, admission: sessionInputAdmission(error) } }) }
@@ -1159,6 +1156,12 @@ async function handlePhoneHostCommand(host, command) {
     await host.authQueue; return
   }
   throw new Error(`未知手机宿主命令 ${command.type}`)
+}
+
+async function cancelPhoneHostJob(host, command) {
+  const { store } = host
+  if (command.jobId && (host.activeJob?.id !== command.jobId || store.state.agents[host.activeJob.agentUserId]?.sessionId !== command.sessionId || host.activeJob.status !== 'running')) return
+  await host.cancel(host.findSession(command.sessionId), command.jobId ? { jobId: command.jobId } : {})
 }
 
 async function completePhoneAuthRequest(host, command) {
