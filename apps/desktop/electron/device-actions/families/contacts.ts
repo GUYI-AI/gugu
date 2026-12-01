@@ -79,7 +79,7 @@ function checkFields(args: Args): string | null {
     if (list === undefined) continue
     if (!Array.isArray(list)) return `${key} must be an array of objects`
     if (list.length > 50) return `${key}: at most 50 entries`
-    if (list.some((item) => !item || typeof item !== 'object' || Array.isArray(item))) return `${key}: every entry must be an object`
+    if (list.some((item: unknown) => !item || typeof item !== 'object' || Array.isArray(item))) return `${key}: every entry must be an object`
   }
   const badEmail = entriesOf(args, 'emails').find((e) => !EMAIL.test(valueOf(e)))
   if (badEmail) return `emails: "${valueOf(badEmail)}" is not an email address`
