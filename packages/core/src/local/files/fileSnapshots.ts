@@ -98,6 +98,26 @@ const readStaged = async (staged: StagedChunks, index: number): Promise<Uint8Arr
   return bytes
 }
 
+async function writeStagedChunk(staged: StagedChunks, index: number, bytes: Uint8Array): Promise<void> {
+  // One writer per chunk: whoever comes second waits, then brings the same bytes or is refused.
+  await staged.writing.get(index)?.catch(() => undefined)
+  if (staged.lengths.has(index)) {
+    const kept = await readStaged(staged, index)
+    if (kept.length !== bytes.length || Buffer.compare(kept, bytes)) throw new FileIntegrityError('Cached file chunk')
+    return
+  }
+  const written = (async () => {
+    const at = index * FILE_CHUNK_BYTES
+    for (let wrote = 0; wrote < bytes.length;) {
+      wrote += (await staged.data.write(bytes, wrote, bytes.length - wrote, at + wrote)).bytesWritten
+    }
+    await staged.done.appendFile(`${index} ${bytes.length}\n`)
+    staged.lengths.set(index, bytes.length)
+  })()
+  staged.writing.set(index, written)
+  try { await written } finally { staged.writing.delete(index) }
+}
+
 /** Raw resumable chunks share the existing private open-file cache and its stale-directory cleanup. */
 export function createFileChunkCache(tempRoot: string): FileChunkCache {
   // Normalize the stable parent, not the removable child: aliases of one cache share the file.
@@ -125,25 +145,7 @@ export function createFileChunkCache(tempRoot: string): FileChunkCache {
       const { name, directory } = await place(key, index)
       for (;;) {
         const staged = (await stagedIn(name, directory, true))!
-        const put = await withStaged(staged, async () => {
-          // One writer per chunk: whoever comes second waits, then brings the same bytes or is refused.
-          await staged.writing.get(index)?.catch(() => undefined)
-          if (staged.lengths.has(index)) {
-            const kept = await readStaged(staged, index)
-            if (kept.length !== bytes.length || Buffer.compare(kept, bytes)) throw new FileIntegrityError('Cached file chunk')
-            return
-          }
-          const written = (async () => {
-            const at = index * FILE_CHUNK_BYTES
-            for (let wrote = 0; wrote < bytes.length;) {
-              wrote += (await staged.data.write(bytes, wrote, bytes.length - wrote, at + wrote)).bytesWritten
-            }
-            await staged.done.appendFile(`${index} ${bytes.length}\n`)
-            staged.lengths.set(index, bytes.length)
-          })()
-          staged.writing.set(index, written)
-          try { await written } finally { staged.writing.delete(index) }
-        })
+        const put = await withStaged(staged, () => writeStagedChunk(staged, index, bytes))
         if (put !== GONE) return
       }
     },
