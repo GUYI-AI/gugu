@@ -501,5 +501,4 @@ export const provider = registerPluginBehavior(plugin, {
 export {
   CLAUDE_GUGU_CAPABILITY_PACKAGE,
   claudeSessionBundleDescriptor,
-  materializeClaudeSessionBundle,
 };
