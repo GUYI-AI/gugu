@@ -1,9 +1,6 @@
 import type { CanonicalHookEvent } from '@gugu/session-core/agents/plugins';
-import {
-  buildNestedJsonHookConfig,
-  defaultHookEventParser,
-  makeStdinHookCommand,
-} from '@gugu/session-core/agents/plugins/helpers';
+import { buildNestedJsonHookConfig, makeStdinHookCommand } from '@gugu/session-core/agents/plugins/helpers';
+import { parsePermissionRequestHookEvent } from '../../helpers/claude-shaped-hook-events';
 
 /**
  * 工作区本地设置 —— CodeBuddy 的 `PROJECT_LOCAL` 那一层(`dist/codebuddy.js` 里
@@ -13,21 +10,7 @@ import {
 const CODEBUDDY_SETTINGS_PATH = '.codebuddy/settings.local.json';
 
 function parseCodebuddyHookEvent(eventType: string, body: Record<string, unknown>): CanonicalHookEvent {
-  if (eventType === 'notification' && body.hook_event_name === 'PermissionRequest') {
-    return {
-      kind: 'status',
-      type: 'notification',
-      notificationType: 'permission_prompt',
-      title: 'Permission Required',
-      message:
-        typeof body.message === 'string'
-          ? body.message
-          : typeof body.tool_name === 'string'
-            ? `CodeBuddy is requesting permission to use ${body.tool_name}.`
-            : undefined,
-    };
-  }
-  return defaultHookEventParser(eventType, body);
+  return parsePermissionRequestHookEvent('CodeBuddy', eventType, body);
 }
 
 /**

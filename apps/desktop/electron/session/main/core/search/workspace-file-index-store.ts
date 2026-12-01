@@ -190,14 +190,7 @@ export class WorkspaceFileIndexStore implements IWorkspaceFileIndexStore {
            AND (path = ? OR path LIKE ? ESCAPE '\\')`
       )
       .all(workspaceId, path, `${escapeSqliteLike(path)}/%`) as Array<{ path: string }>;
-
-    for (let offset = 0; offset < rows.length; offset += SUBTREE_DELETE_BATCH_SIZE) {
-      const batch = rows.slice(offset, offset + SUBTREE_DELETE_BATCH_SIZE);
-      this.transaction(() => {
-        for (const row of batch) this.deleteIndexedRow(workspaceId, row.path);
-      });
-      if (offset + SUBTREE_DELETE_BATCH_SIZE < rows.length) await yieldToEventLoop();
-    }
+    await this.deleteRowsInBatches(workspaceId, rows);
   }
 
   countIndexedFiles(workspaceId: string): number {
@@ -401,6 +394,11 @@ export class WorkspaceFileIndexStore implements IWorkspaceFileIndexStore {
     const rows = sqlite
       .prepare(`SELECT path FROM workspace_file_index_rows WHERE workspace_id = ?`)
       .all(workspaceId) as Array<{ path: string }>;
+    await this.deleteRowsInBatches(workspaceId, rows);
+  }
+
+  /** Delete these rows a batch per transaction, yielding to the event loop between batches. */
+  private async deleteRowsInBatches(workspaceId: string, rows: Array<{ path: string }>): Promise<void> {
     for (let offset = 0; offset < rows.length; offset += SUBTREE_DELETE_BATCH_SIZE) {
       const batch = rows.slice(offset, offset + SUBTREE_DELETE_BATCH_SIZE);
       this.transaction(() => {

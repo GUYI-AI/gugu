@@ -1,4 +1,5 @@
-import type { IMcpBehavior, McpScopedServers } from '@gugu/session-core/agents/plugins';
+import type { IMcpBehavior } from '@gugu/session-core/agents/plugins';
+import { projectLayeredMcpAdapter } from '../../helpers/project-layered-mcp';
 import { codexMcpAdapter } from './mcp';
 
 /**
@@ -17,18 +18,5 @@ import { codexMcpAdapter } from './mcp';
  * 只读到这个目录这一层:往上的父目录、git 仓根那一层没有读(未核)。
  */
 export function codexScopedMcpAdapter(): IMcpBehavior {
-  const user = codexMcpAdapter();
-  const project = codexMcpAdapter('.codex/config.toml');
-  return {
-    ...user,
-    async readScopedServers(fs, dirs) {
-      const byName = new Map((await user.readServers(fs)).map((reg) => [reg.name, reg]));
-      const scoped: McpScopedServers[] = [];
-      for (const { dir, fs: dirFs } of dirs) {
-        const servers = (await project.readServers(dirFs)).map((reg) => ({ ...byName.get(reg.name), ...reg }));
-        if (servers.length > 0) scoped.push({ kind: 'project', dir, servers });
-      }
-      return scoped;
-    },
-  };
+  return projectLayeredMcpAdapter(codexMcpAdapter(), codexMcpAdapter('.codex/config.toml'));
 }

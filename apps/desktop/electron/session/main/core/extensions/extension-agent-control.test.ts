@@ -86,6 +86,9 @@ vi.mock('@main/core/projects/utils', () => ({
   resolveSession: () => ({ sessions: { stopSession: () => Promise.resolve() } }),
   resolveWorkspace: () => ({ path: '/tmp/wc' }),
 }));
+vi.mock('@main/core/projects/resolve-session', () => ({
+  resolveSession: () => ({ sessions: { stopSession: () => Promise.resolve() } }),
+}));
 vi.mock('@main/core/sessions/utils', async (importOriginal) => ({
   refuseItself: (await importOriginal<typeof import('@main/core/sessions/utils')>()).refuseItself,
   mapSessionRowToSession: (row: Record<string, unknown>) => ({

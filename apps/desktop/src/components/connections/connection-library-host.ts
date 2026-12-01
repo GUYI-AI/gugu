@@ -1,4 +1,4 @@
-import type { ConnectionMetadataStore } from './connection-metadata'
+import type { ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { builtinConnectionCatalog } from './builtin-connection-catalog'
 import { readOwnerConnectionMetadata } from './owner-connection-metadata'
 import type { LibraryHost, LibraryIntegrationsRpc, LibraryGithubRpc } from '@/session/renderer/features/library/library-host'

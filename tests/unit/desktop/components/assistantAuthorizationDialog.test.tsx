@@ -5,7 +5,7 @@ import { buildIntegrationListPayload } from '../../../../apps/desktop/electron/s
 import type { LibraryHost } from '../../../../apps/desktop/src/session/renderer/features/library/library-host'
 import type { AssistantPanelFiles } from '@gugu/core/cloud/assistantPanelFiles'
 import { assistantPanelLibraryHost } from '../../../../apps/desktop/src/components/assistant/assistant-panel-library-host'
-import type { ConnectionMetadataStore } from '../../../../apps/desktop/src/components/connections/connection-metadata'
+import type { ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { connectionActionNoticeScope,reportConnectionActionFailure } from '../../../../apps/desktop/src/components/connections/connection-action-notice'
 import { prepareThenStartCliLogin } from '../../../../apps/desktop/src/session/renderer/features/integrations/cli-tool-prepare'
 import { ownerConnectionActions } from '../../../../apps/desktop/src/components/connections/owner-connection-actions'

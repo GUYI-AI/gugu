@@ -34,6 +34,16 @@ const lastInstallProgressSchema = z.object({
   elapsedMs: z.number().nonnegative(),
 });
 
+/** What a failed install attempt left on disk. */
+const installArtifactsSchema = z
+  .array(
+    z.object({
+      path: z.string(),
+      bytes: z.number().int().nonnegative().nullable(),
+    }),
+  )
+  .optional();
+
 export const installCommandErrorSchema = z.union([
   z.object({
     type: z.literal('cancelled'),
@@ -41,14 +51,7 @@ export const installCommandErrorSchema = z.union([
     output: z.string(),
     stage: z.string().optional(),
     lastProgress: lastInstallProgressSchema.optional(),
-    artifacts: z
-      .array(
-        z.object({
-          path: z.string(),
-          bytes: z.number().int().nonnegative().nullable(),
-        }),
-      )
-      .optional(),
+    artifacts: installArtifactsSchema,
   }),
   z.object({
     type: z.literal('stalled'),
@@ -57,14 +60,7 @@ export const installCommandErrorSchema = z.union([
     idleMs: z.number().int().nonnegative(),
     stage: z.string().optional(),
     lastProgress: lastInstallProgressSchema.optional(),
-    artifacts: z
-      .array(
-        z.object({
-          path: z.string(),
-          bytes: z.number().int().nonnegative().nullable(),
-        }),
-      )
-      .optional(),
+    artifacts: installArtifactsSchema,
   }),
   z.object({
     type: z.literal('permission-denied'),
@@ -72,14 +68,7 @@ export const installCommandErrorSchema = z.union([
     output: z.string(),
     exitCode: z.number().int().optional(),
     stage: z.string().optional(),
-    artifacts: z
-      .array(
-        z.object({
-          path: z.string(),
-          bytes: z.number().int().nonnegative().nullable(),
-        }),
-      )
-      .optional(),
+    artifacts: installArtifactsSchema,
   }),
   z.object({
     type: z.literal('command-failed'),
@@ -88,14 +77,7 @@ export const installCommandErrorSchema = z.union([
     exitCode: z.number().int().optional(),
     stage: z.string().optional(),
     lastProgress: lastInstallProgressSchema.optional(),
-    artifacts: z
-      .array(
-        z.object({
-          path: z.string(),
-          bytes: z.number().int().nonnegative().nullable(),
-        }),
-      )
-      .optional(),
+    artifacts: installArtifactsSchema,
   }),
   z.object({ type: z.literal('pty-open-failed'), message: z.string() }),
   // 这儿没有安装通道(远端主机 / 无头 runtime)—— 一条命令都没跑,所以没有 output。

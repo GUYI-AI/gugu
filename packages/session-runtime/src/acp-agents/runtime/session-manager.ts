@@ -1,12 +1,9 @@
 import type { IAcpBehavior } from '@gugu/session-core/agents/plugins';
 import { noteCodexPreparation } from './codex-preparation-progress';
-import type { SessionCommandDefinition } from '@gugu/session-core/acp';
-import { isAcpAuthRequired, isCodexRefreshTokenRevoked } from '@gugu/session-core/acp';
 import type { AcpPermissionParams } from '@gugu/session-core/agents/plugins';
 import { trimItemsForTransport } from '@gugu/session-core/session-record';
 import { randomUUID } from 'node:crypto';
 import type { HistoryCursor } from '@gugu/session-core/acp/client';
-import { readdir, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import type {
   CreateTerminalRequest,
@@ -36,45 +33,33 @@ import type {
   AcpStartStage,
   AcpSteerQueuedPromptError,
   AcpStopSessionError,
-  AgentState,
   InvalidStateError,
   SetConfigFailedError,
   NormalizedEvent,
-  SessionPlans,
-  PromptDraft,
   PromptInput,
   PromptDraftUpdate,
   QueuedPrompt,
   QueuedPromptEdit,
-  SessionConfigState,
   SessionFailure,
   SessionState,
   SessionSummary,
-  SessionUsage,
-  TranscriptItem,
   TerminalState,
   TranscriptTurn,
 } from '@gugu/session-core/acp';
 import {
   acpErr,
-  canRepresentPermissionMode,
-  classifyProviderPermissionMode,
-  permissionModeSupportsBillingRoute,
   isAutoApproveIntent,
-  isTopPermissionRung,
-  resolvePermissionModeFallback,
   isProviderSessionMissingError,
   resolveSessionPermissionMode,
   platformModelIdFromRuntimeOption,
   runtimeOptionForPlatformModelId,
   RECENT_ACTION_MAX_ENTRIES,
   RECENT_ACTION_WINDOW_MS,
-  recentActionName,
 } from '@gugu/session-core/acp';
-import { resolveUnitDelivery } from '@gugu/session-core/agents/plugins';
+import { applyConfiguredPermissionMode } from './startup-permission-mode';
 import { composeAgentSpawnEnv } from '@gugu/session-core/agents/agent-run-context';
-import type { Err, Lease, Result, SerializedError } from '@gugu/session-shared';
-import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
+import type { Err, Result, SerializedError } from '@gugu/session-shared';
+import { ok, toSerializedError } from '@gugu/session-shared';
 import type { Logger } from '@gugu/session-shared/logger';
 import { acquireAsResult } from '@gugu/session-wire/util';
 import { buildAgentClient, type InboundRouter } from '../agent-ports/agent-client';
@@ -88,7 +73,6 @@ import {
   makeAcpConnectionKey,
   type AcpConnectionContext,
   type AcpConnectionSource,
-  type PooledAcpProcess,
 } from '../connection/source';
 import { SessionCell, type AcpChatHistory } from '../session/cell';
 import { pendingPermissionWaits } from '../session/permission-broker';
@@ -96,18 +80,6 @@ import { classifyTurnFailure } from '../session/turn-failure';
 import type { LiveSettingApplyResult, SessionCellCallbacks, TurnEnvelope } from '../session/cell-deps';
 import type { SessionConfigOption } from '@agentclientprotocol/sdk';
 import { historyUnknownReason } from './history-recovery';
-import type { SessionNoticeCode } from '@gugu/session-core/acp';
-
-/**
- * 启动期的一次降级：会话照常开，但有一件事必须告诉用户
- * （spec `session-always-openable`）。会话 ready 之后落成转录里的一行。
- */
-type StartupNotice = {
-  code: SessionNoticeCode;
-  detail: string;
-  effectiveValue?: string;
-  previousValue?: string;
-};
 import {
   createAcpSessionLiveHost,
   createAcpSessionsLiveHost,
@@ -122,246 +94,18 @@ import {
 import type { AcpRuntimeDeps, AcpStartInput, SendPromptInput } from './types';
 import { ASSISTANT_IDLE_COMPACTION, CLAUDE_CACHE_LAST_REQUEST_MAX_AGE_MS, IdleCompaction, claudeCacheIdleCompaction, type IdleCompactionPolicy } from './idle-compaction';
 import { readPromptCache, resolveClaudeIdleCompaction } from './claude-idle-compaction';
+import type { HistoryPage, SessionRecord, StartupNotice, StartupSettingDimension } from './session-manager-record';
+import { closedSessionState, initialLastSynced, sameQueuedPrompts } from './session-state-shapes';
+import { ephemeralForkMeta, isRecord, mergeClaudeOptions, sessionOpenMeta, usesHostCredentials } from './start-input-meta';
+import { isAuthRequiredError, toProviderSerializedError } from './provider-start-errors';
+import { collectToolNodes, type RecentActionState } from './summary-recent-actions';
+import { discoveryFs, mergeCommands, type IAcpBehaviorDiscover, type IAcpBehaviorReadRules } from './provider-commands';
+import { startFailureMessage } from './start-failure-message';
 
-type StartupSettingDimension = 'model' | 'effort' | 'fast';
+export type { HistoryPage } from './session-manager-record';
 
 /** 流式正文的显示节拍(毫秒):一拍里的改动合成一次推送。 */
 const TRANSCRIPT_TICK_MS = 100;
-
-interface SessionRecordBase {
-  closing?: boolean;
-  /** Set while the record is still starting: `onProcessClosed` has no route to it yet. */
-  startupProcessExit?: AdapterExit;
-  idleCompaction?: IdleCompaction;
-  input: AcpStartInput;
-  sessionProgram?: string | null;
-  cell: SessionCell;
-  live: SessionLiveModels;
-  /**
-   * 这条会话名下的子智能体会话号(#5117)。谈成 `clientCapabilities.subagents` 后,子智能体
-   * 的输出**改写了 sessionId** 发在它自己的会话上;这些会话号路由回本会话,进 cell 时裹成
-   * `subagent_stream`,❌ 不当成本会话自己的事件(那会把 cell 的 acpSessionId 改成子会话号,
-   * 之后 prompt/cancel 全打到一个不存在的会话上)。
-  */
-  childProviderSessionIds: Set<string>;
-  /**
-   * 此刻 cell 正在回放 `session/load` 推回来的历史(#5381)。
-   *
-   * 由 begin/endReplay 的调用方(也就是本类)持有,❌ 不去问状态机的 phase:`endReplay()` 是
-   * **先**把状态机切出 replaying、**后**才发 transcript 变更的,那一刻问 phase 会把重放回来的
-   * 最后一回合报成刚发生的。
-   */
-  replaying: boolean;
-  /**
-   * #6396 会话还在起的时候宿主送来的通知(见 `announce`)。cell 在 ready 之前不收事件,所以先存在这里,
-   * 在启动期降级通知的**同一个落点**画出来 —— ❌ 不另找一个时机。
-   */
-  announcedNotices: StartupNotice[];
-  /**
-   * #6552 会话还在起的时候用户选的模型 / 强度。启动在 `session/new` 之后本来就要设这两维
-   * (新建会话设记录里的值,见 `applyInitialModel` / `applyInitialEffort`);这里有值,那一步设的就是它。
-   * 某一维那一步一旦开始,就进 `startupSettingsSealed`,之后再来的选择照活会话处理。
-   */
-  startupSettings: Partial<Record<StartupSettingDimension, string>>;
-  startupSettingsSealed: Set<StartupSettingDimension>;
-  /** 启动那一步对上面这些值的应答,交还给等着的那次 `setConfigOption`。 */
-  startupSettingOutcomes: Partial<
-    Record<StartupSettingDimension, Result<LiveSettingApplyResult, AcpSetModelOptionError>>
-  >;
-  /**
-   * 上一次推给主进程时的已提交回合列表(引用)。长度是水位;逐轮比引用就知道哪几轮被 reducer 改过 ——
-   * reducer 改一轮就换掉那一轮的对象,没改的原样保留(#6582)。
-   */
-  emittedTurns: readonly TranscriptTurn[];
-  /**
-   * 本条记录以 `live` 推出去、因而确定由它落过盘的回合 id。修订只对这些回合成立:运行时回合 id
-   * 每次重开都从 0 重数,重放推回来的那几轮可能根本没落盘(库里已有更早的整段),按 id 去库里找
-   * 会命中上一次会话的另一轮(#6191 评审)。
-   */
-  liveTurnIds: Set<string>;
-  /** 回合结束钩子连续要求「继续」的次数(见 `runTurnEndHook`)。 */
-  stopHookContinuations?: number;
-  /** 这一家自己报的最后一张命令表(见 `IAcpBehavior.discoverCommands`)。未到 = undefined。 */
-  providerCommands?: readonly SessionCommandDefinition[];
-  /** 宿主按这一家的目录约定补出来的命令;合并时同名让位给 `providerCommands`。 */
-  supplementalCommands?: readonly SessionCommandDefinition[];
-  queuePersistenceError: unknown | null;
-  queuePersistenceFailure: () => Result<never, InvalidStateError> | null;
-  /**
-   * 流式正文的显示节拍(见 `publishOnTick`):这一拍还没过完 = 计时器在;这一拍里有没发出去的正文 = `transcriptPending`。
-   */
-  transcriptTick: ReturnType<typeof setTimeout> | null;
-  transcriptPending: boolean;
-  lastSynced: {
-    sessionState?: SessionState;
-    config?: SessionConfigState;
-    usage?: SessionUsage | null;
-    plan?: SessionPlans | null;
-    agents?: AgentState[];
-    activeTurn?: TranscriptTurn | null;
-    draft?: PromptDraft | null;
-    terminals?: TerminalState[];
-    terminalChunks?: TerminalState[];
-  };
-}
-
-type SessionRecord = SessionRecordBase & (
-  | { phase: 'starting'; processKey?: string; connectionLease?: Lease<PooledAcpProcess> }
-  | { phase: 'ready'; processKey: string; connectionLease: Lease<PooledAcpProcess> }
-  | { phase: 'lost'; processKey: string; connectionLease: Lease<PooledAcpProcess>; loss: SessionFailure }
-);
-
-type RecentActionState = {
-  entries: Array<{ id: string; name: string; atMs: number }>;
-  seenToolIds: Set<string>;
-  /** The newest tool action ever seen here, kept past the window: `lastActionAt` is that fact, not the window's edge. */
-  lastAtMs: number | null;
-};
-
-function collectToolNodes(nodes: readonly TranscriptItem[], out: Array<{ id: string; name: string }>): void {
-  for (const node of nodes) {
-    if (node.kind === 'message' || node.kind === 'thinking' || node.kind === 'compaction' || node.kind === 'context-reset' || node.kind === 'session-notice') continue
-    if (node.kind === 'tool-group') {
-      collectToolNodes(node.children, out)
-      continue
-    }
-    const name = recentActionName(node)
-    if (name) out.push({ id: node.id, name })
-    if (node.children) collectToolNodes(node.children, out)
-  }
-}
-
-export interface HistoryPage {
-  turns: TranscriptTurn[];
-  nextCursor: number | null;
-  /** 此刻的改动游标:下一次带着它问 `changedSince`,只拿这之后新增或改过的回合(@@@history-change-cursor)。 */
-  cursor: HistoryCursor;
-  reset: boolean;
-  /** 此刻已提交的回合数:比手里的少 = 有回合被拿掉了(回退 / 分叉)。 */
-  count: number;
-}
-
-/**
- * @@@system-prompt-channel — 会话级平台自述块是**系统提示词**，只能走系统通道。
- *
- * 它曾经被挂在 `hiddenContext` 上随用户消息一起发出（`sessionPromptPending`）。后果是普通用户消息
- * 在 wire 上变成「用户的话 + 8064 字符系统块」融成的**复合 user turn**：
- *   content[0] = "你能干啥"      content[1] = <gugu_platform>…
- * 于是 ① 任何按「一条消息」读取的地方都认不出它；
- *      ② agent 收到的那段话身份是「用户说的」而不是「系统指令」，它照着里面的话去调工具。
- *
- * `hiddenContext` 本身是正当的——它是**这一条消息自己**的附加上下文（issue context、mention）。
- * 会话级的东西借道它，就是把会话级状态伪装成消息内容。这里让系统提示词回到 `_meta.systemPrompt`，
- * 与 claude 适配器既有的 `{ systemPrompt: { append } }` 同一个信封、同一个键名，❌ 不另发明一个。
- *
- * ❌ 不允许在没有系统通道时"退回"塞进用户消息：那会让「这条会话的 agent 没收到平台块」这件事
- * 以「用户消息里多了 8000 字」的形态存活下去，看着正常、无人报错。
- */
-function sessionOpenMeta(input: AcpStartInput): { _meta?: Record<string, unknown> } {
-  // ⚠️ 走用户级载体的那一份(behavior `agent-context-injection` 的 ③)**不进这里**。
-  //    同一段字节只去一个地方:进了 `_meta` 又进首轮 = 一场会话里说两遍;两边都不进 = 静默
-  //    没送到。路由位就是为了让这件事只有一种可能。
-  const platform =
-    input.sessionPromptCarrier === 'session-context' ? undefined : input.sessionPrompt?.trim();
-  if (!input.sessionMeta && !platform) return {};
-  const meta: Record<string, unknown> = { ...(input.sessionMeta ?? {}) };
-  // Trusted host scheduling policy is not provider configuration or model context.
-  delete meta.guguAssistant;
-  if (platform) {
-    const existing = meta.systemPrompt;
-    const append = isRecord(existing) && typeof existing.append === 'string'
-      ? `${existing.append}\n\n${platform}`
-      : platform;
-    meta.systemPrompt = { ...(isRecord(existing) ? existing : {}), append };
-  }
-  return { _meta: meta };
-}
-
-/**
- * The host supplied this session's credential: a Gugu platform ticket, or the person's own key from a model connection.
- * A refusal then speaks about that credential, never about the harness's sign-in on this machine (#6264).
- */
-function usesHostCredentials(input: { platformAccessSessionId?: string; runContext: { customModel?: unknown } }): boolean {
-  return Boolean(input.platformAccessSessionId || input.runContext.customModel);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/**
- * 运行时分叉(侧边聊天)不能在 provider 那边留下会话历史。
- *
- * 这不是自造的规矩 —— 两家 provider 都为它备了一等开关,而咕咕只做过一半:
- *   - codex:`thread/fork` 的 `ephemeral: true`(官方 app-server 文档:"create an in-memory fork
- *     without adding it to stored thread listings")—— 早就在传,见
- *     `electron/runtime/codex-app-server-acp.mjs` 的 `session/fork` 分支。
- *   - claude:Agent SDK 的 `persistSession`(官方文档:`false` = "disables session persistence to
- *     disk. Sessions cannot be resumed later",默认 `true`)—— **漏了**,于是每开一次侧边聊天,
- *     就在 `~/.claude/projects/<cwd>/` 里留下一份真 transcript。
- *
- * 后果不止「多一条历史」:那份 transcript 与来源会话有 uuid 谱系重叠,外部 fork 捕获扫描
- * (fork-capture)会把它判成「用户在产品外面 fork 的」,补登记成一条正式会话 —— 运行时分叉就这样
- * 冒回了会话列表(#4230)。让 artifact 根本不存在,那条判断就无从发生,捕获逻辑一行都不用改。
- *
- * claude 的 ACP 适配器是三方包,够不着它内部,所以按 ACP extensibility 规范走 `_meta` 的厂商命名
- * 空间:`claudeCode.options` 正是 claude-agent-acp 读出来后**整体展开**进 SDK options 的那一格。
- * 对不认这个命名空间的 agent 是惰性的(codex 的 shim 只读 `_meta.systemPrompt.append`)。
- *
- * ❌ 别退化成「只对某个 provider 加」:走到这里的每一条都是运行时分叉(`forkFromSessionId` 只有
- * 侧边聊天会给),没有哪一条 ACP 分叉是该留历史的。
- */
-function ephemeralForkMeta(
-  meta: Record<string, unknown> | undefined
-): Record<string, unknown> {
-  const base = meta ?? {};
-  const claudeCode = isRecord(base.claudeCode) ? base.claudeCode : {};
-  const options = isRecord(claudeCode.options) ? claudeCode.options : {};
-  return {
-    ...base,
-    claudeCode: {
-      ...claudeCode,
-      options: {
-        ...options,
-        persistSession: false,
-      },
-    },
-  };
-}
-
-/**
- * 把一家自己的分叉 `_meta` 并进基础 `_meta` —— **`claudeCode.options` 要逐键合并**,
- * ❌ 不能整块覆盖:基础那份带着 `persistSession: false`(分叉不落库),
- * 覆盖掉的话分叉会在用户自己的 harness 里留下一条会话,而没有任何地方会报错。
- */
-function mergeClaudeOptions(
-  base: Record<string, unknown>,
-  extra: Record<string, unknown>
-): Record<string, unknown> {
-  const claudeOf = (meta: Record<string, unknown>): Record<string, unknown> =>
-    isRecord(meta.claudeCode) ? meta.claudeCode : {};
-  const optionsOf = (meta: Record<string, unknown>): Record<string, unknown> => {
-    const claude = claudeOf(meta);
-    return isRecord(claude.options) ? claude.options : {};
-  };
-  const baseOptions = optionsOf(base);
-  const extraOptions = optionsOf(extra);
-  const baseEnv = isRecord(baseOptions.env) ? baseOptions.env : undefined;
-  const extraEnv = isRecord(extraOptions.env) ? extraOptions.env : undefined;
-  return {
-    ...base,
-    ...extra,
-    claudeCode: {
-      ...claudeOf(base),
-      ...claudeOf(extra),
-      options: {
-        ...baseOptions,
-        ...extraOptions,
-        ...(baseEnv || extraEnv ? { env: { ...baseEnv, ...extraEnv } } : {}),
-      },
-    },
-  };
-}
 
 export class SessionManager implements InboundRouter {
   readonly sessionHost: AcpSessionLiveHost = createAcpSessionLiveHost();
@@ -1470,7 +1214,7 @@ export class SessionManager implements InboundRouter {
     if (effort.data) notices.push(effort.data);
     const fast = await this.applyInitialFastMode(record, input);
     if (!fast.success) return { ok: false, step: 'fast', result: fast };
-    const permission = await this.applyConfiguredPermissionMode(record, input);
+    const permission = await applyConfiguredPermissionMode(this.deps, record, input);
     if (permission) notices.push(permission);
     return { ok: true, notices };
   }
@@ -2601,211 +2345,6 @@ export class SessionManager implements InboundRouter {
     }
   }
 
-  private async applyConfiguredPermissionMode(
-    record: SessionRecord,
-    input: AcpStartInput
-  ): Promise<StartupNotice | null> {
-    const provider = this.deps.agentHost.get(input.providerId);
-    if (input.permissionMode === 'ai-review' && !provider?.capabilities.autoApprove.modes?.['ai-review']) {
-      throw new Error('This harness does not support AI review');
-    }
-    if (!permissionModeSupportsBillingRoute(
-      resolveSessionPermissionMode(input),
-      provider?.capabilities.autoApprove.modes,
-      input.platformModel ? 'platform' : input.billingRoute ?? 'unknown',
-    )) throw new Error('This permission tier is unavailable for the session billing route');
-    if (provider?.capabilities.acp.sessionModes === 'none') return null;
-    if (provider?.capabilities.autoApprove.kind !== 'supported') return null;
-    // 只读**权限那一维**的声明:三维各自声明(见 `LiveSettingsCapability`),量过模型那一维的家
-    // 不因此就「声明了权限」—— 那一维缺席时仍走下面「未声明」那条规则。
-    const permissionSetting = provider.capabilities.acp.liveSettings?.permission;
-    // Any permissive fallback below is explicitly startup-only. A live mutation never reaches
-    // this method; it is handled by SessionCell's serialized setting authority and must fail when
-    // the provider cannot confirm the requested value.
-    const allowStartupDowngrade = permissionSetting ? permissionSetting.allowStartupDowngrade !== false : true;
-    // 与界面、终端腿同一个函数。生产调用方(runtime-process/host.ts 的启动包装,本机与远端机器都是它)
-    // 在下发前就解析出显式档;❌ 「什么都没带就不碰档」—— 那等于把选档交给 harness 自己(#7366)。
-    const wanted = resolveSessionPermissionMode(input);
-    // 有些 harness 的「完全访问」不是它会自报的 mode,而是**会话包在 spawn 那一刻已兑现的**:
-    // opencode 把完全访问写成 permission 规则(`{"*":"allow"}`,由 units.autonomy 落进
-    // OPENCODE_CONFIG_CONTENT);grok 更彻底 —— 它的 ACP server 结构上恒为完全访问,从不发
-    // `session/request_permission`、`session/new` 里连档位表都不报(P3f 实测,#4658)。这类家的
-    // 缺档有两种形状:要么整张 modeOptions 缺席(grok),要么报了但表里没有「完全访问」这一档
-    // (opencode 只报 build/plan)。两种都不是错,照旧抛就变成「用户要完全访问 ⇒ 会话起不来」。
-    //
-    // ⚠️ 放行卡得很死,❌ 不是把 throw 软化掉:
-    //  · 只对 `full-access` —— 会话包自治维只能**精确**表达这一档(另一档 approval-required
-    //    分不出 plan / read-only / edit),拿它冒充用户选的那一档就是骗人,那些情况必须继续响亮失败。
-    //  · 且该家 **acp 腿**的 units.autonomy 确实是 native —— 经 `resolveUnitDelivery` 按腿解析,
-    //    ❌ 别扁平读 `.kind`:per-surface 的 `.kind` 既不是 native 也不是 none,扁平读会把
-    //    「这条腿 native」误判成不 native(grok 的 autonomy 正是 per-surface,只有 acp 那条 native)。
-    const bundleDeliversFullAccess =
-      wanted === 'full-access'
-      && resolveUnitDelivery(
-        provider.capabilities.sessionBundle.units.autonomy,
-        'acp'
-      ).kind === 'native';
-    // 清单漏了 liveSettings 声明 —— 那是**本仓自己的 bug**。这里此前是一句无条件 throw,
-    // 于是我们自己的一个清单错误会让用户**一条会话都打不开**。
-    //
-    // ⚠️ 但这一维不能照模型那条无脑放行:权限档位放行错了方向,会让会话跑在**比用户所选更松**
-    // 的档上(claude 的 ACP 适配器默认档实测就是 `bypassPermissions`,全部工具调用自动批准)。
-    // ⇒ 沿用本函数下面那条已有的判据,❌ 不另发明一条:**只有当用户要的就是阶梯顶端时**,
-    //   「跑在这家自己的默认档上」才不可能比他要的更松 —— 那时照常开会话;更严的档仍然响亮失败,
-    //   因为「悄悄给了更多权限」比「这条会话打不开」更坏。
-    if (!permissionSetting) {
-      if (isTopPermissionRung(wanted)) {
-        this.deps.logger.error(
-          'SessionManager: provider host omits the live permission setting; session opens on the provider default permission mode',
-          { sessionId: input.sessionId, providerId: input.providerId, wanted }
-        );
-        return null;
-      }
-      const error = new Error(
-        `Provider '${input.providerId}' did not declare a live permission setting`,
-      );
-      error.name = 'LiveSettingUndeclared';
-      throw error;
-    }
-    // 这一家的档位**不经 ACP 设**(权限一维声明 unsupported,或 reload-session:换档 = 带新档重起),而 acp 腿的
-    // 自治维由会话包兑现 ⇒ 用户所选的那一档在 spawn 那刻已经精确落进进程(dsh:物化器按同一个档写进 `--patch`
-    // 的权限插件,表外的档在物化时就响亮失败)。这里没有可设的东西,❌ 再去找它不报的档位表。
-    const bundleDeliversTier = (permissionSetting.channel === 'unsupported' || permissionSetting.channel === 'reload-session')
-      && resolveUnitDelivery(provider.capabilities.sessionBundle.units.autonomy, 'acp').kind === 'native';
-    if (bundleDeliversTier) return null;
-    const options = record.cell.config.modeOptions;
-    if (!options) {
-      // 该档已在 spawn 那刻由会话包兑现(见上) —— grok 走这条:它一个档位都不报。
-      if (bundleDeliversFullAccess) return null;
-      // 阶梯顶端 ⇒ 无论这家自己默认跑在哪一档,都不可能比用户所选的更松 ⇒ 照常开会话。
-      // ❌ 不是把 throw 软化掉:更严的档走到这里仍然失败(见 isTopPermissionRung 抬头)。
-      if (allowStartupDowngrade && isTopPermissionRung(wanted)) {
-        this.deps.logger.warn('SessionManager: provider exposes no permission modes, starting anyway', {
-          sessionId: input.sessionId,
-          providerId: input.providerId,
-          wanted,
-        });
-        return null;
-      }
-      throw new Error(
-        `Provider '${input.providerId}' did not expose a permission mode for the session`
-      );
-    }
-    // ⚠️ 按三档归类匹配,❌ 别退回「找第一个非破坏性档」:codex 报的
-    // [:read-only, :workspace, :danger-full-access] 里,非破坏性的头一个是**只读**,
-    // 于是「改文件前问我」会静默变成「根本不能改」。
-    // 归类以 harness 自己声明的对应表为准 —— claude 的 `default` 是只读档,按名字猜必错。
-    const modeMap = provider.capabilities.autoApprove.modes;
-    // ⚠️ 归类之外还要过一道「这个 id 能不能代表这一档」:该家为这一档指名过代表就只认那个
-    // id,没指名才许按名字猜着填。少了这道,claude 报的 `auto`(咕咕故意不映射、下拉也不摆)
-    // 会被猜成 `edit` 且它排在表**第一个** ⇒ 用户选编辑、启动侧选中 auto;而收得太死又会
-    // 挡掉 droid 那种只声明一档、其余留给启发式的家。判据见 canRepresentPermissionMode。
-    // 表**完整**(modesExhaustive)时没声明的档 = 这家没有:表外的 id 一档都不代表,❌ 再按名字猜着填。
-    // qwen 报的 `auto-edit` 按名字会被猜成编辑,可它对任意路径的写入都放行、比编辑松(#6221 实测);
-    // 终端腿(registry 的 withDeclaredPermissionModes)和会话页下拉早就只认表里的档(#6953)。
-    const exhaustive = provider.capabilities.autoApprove.modesExhaustive === true;
-    const ladder = options.available
-      .map((mode) => ({ id: mode.id, rung: classifyProviderPermissionMode(mode.id, modeMap) }))
-      .filter((mode) => canRepresentPermissionMode(mode.id, mode.rung, modeMap, exhaustive));
-    const exact = ladder.find((mode) => mode.rung === wanted);
-    let targetId = exact?.id;
-    if (!targetId) {
-      // 「档位表里找不到完全访问」是 opencode 这类家的**预期**(它只报 build/plan) ——
-      // 与上面 `!options` 同一条放行:该档已在 spawn 那刻由会话包兑现。判据同为
-      // `bundleDeliversFullAccess`(经 resolveUnitDelivery 按腿解析),❌ 别在这里另写一份
-      // 扁平读 —— 那会漏掉 per-surface 的家,也会与上面那道闸判得不一致。
-      // ⚠️ 这一条必须排在降档之前:会话包已经兑现完全访问的家,再去 set 一个凑数的档
-      // (opencode 的 build 是可写档、不是完全访问)就是把已经到手的那一档降掉。
-      if (bundleDeliversFullAccess) return null;
-      // 档位对不上**不该毙掉会话**(owner 2026-09-05:「用户既然选择了以 bypass 运行,
-      // 我们就不该说启动不起来」)。落到不超过用户所选、且离它最近的那一档 ——
-      // 不变量与两个方向的代价见 resolvePermissionModeFallback 抬头。
-      const fallback = resolvePermissionModeFallback(
-        wanted,
-        ladder.map((mode) => mode.id),
-        modeMap
-      );
-      // Auto (AI review) is declared by this provider but not offered for the model this session runs: the person chose
-      // the model, so the model stands, and the session runs under the provider's own tier instead — the tier it fell
-      // back to when that is no looser than Auto, otherwise the provider's declared read-only tier (claude: `default`).
-      // The transcript says so, with a way to change the permission. No such tier ⇒ the start still fails below.
-      if (wanted === 'ai-review' && modeMap?.['ai-review']) {
-        const running = ladder.find((mode) => mode.id === options.selected);
-        const kept = running && running.rung !== 'ai-review' && running.rung !== 'full-access' ? running : undefined;
-        const fallbackTier = kept ?? ladder.find((mode) => mode.id === modeMap['read-only']?.id);
-        if (fallbackTier) {
-          this.deps.logger.warn('SessionManager: AI review is not offered for this model; the session runs under a provider tier', {
-            sessionId: input.sessionId,
-            providerId: input.providerId,
-            selected: options.selected,
-            applied: fallbackTier.id,
-          });
-          if (fallbackTier.id !== options.selected) {
-            const applied = await record.cell.setMode(fallbackTier.id, { startupOnly: true });
-            if (!applied.success) {
-              throw new Error(`Failed to apply permission mode '${fallbackTier.id}' for a model without AI review`, { cause: applied.error });
-            }
-          }
-          return { code: 'auto-review-unavailable', detail: `AI review is not offered for this model; running '${fallbackTier.id}'`, effectiveValue: fallbackTier.rung };
-        }
-      }
-      if (!fallback) {
-        // 阶梯顶端:一档都挑不出来也照常开 —— 实际落在哪一档都不可能比完全访问更松。
-        if (allowStartupDowngrade && isTopPermissionRung(wanted)) {
-          this.deps.logger.warn('SessionManager: no representable mode, starting anyway', {
-            sessionId: input.sessionId,
-            providerId: input.providerId,
-            wanted,
-            available: options.available.map((mode) => mode.id),
-          });
-          return null;
-        }
-        // 只剩比用户所选**更松**的档(例:只报 build 的家 + 用户选了规划)。
-        // 这一格响亮失败 —— 往松的方向降是另一个方向的事故,不是降级是越权。
-        throw new Error(
-          `Provider '${input.providerId}' did not expose a permission mode matching '${wanted}'`
-            + ` or anything more restrictive`
-            + ` (available: ${options.available.map((mode) => mode.id).join(', ') || 'none'})`
-        );
-      }
-      // 降档是产品事实,必须留痕:会话页的档位下拉显示的是实际生效那一档,日志给出为什么。
-      if (!allowStartupDowngrade) {
-        throw new Error(
-          `Provider '${input.providerId}' did not expose permission mode '${wanted}' for live-safe startup`
-        );
-      }
-      this.deps.logger.warn('SessionManager: configured permission mode unavailable, downgraded (startup-only)', {
-        sessionId: input.sessionId,
-        providerId: input.providerId,
-        wanted,
-        applied: fallback.mode,
-        appliedModeId: fallback.modeId,
-        available: options.available.map((mode) => mode.id),
-      });
-      targetId = fallback.modeId;
-    }
-    if (targetId === options.selected) return null;
-    const result = await record.cell.setMode(targetId, { startupOnly: true });
-    if (!result.success) {
-      // 切档失败之后会话到底停在哪一档,我们没有验证过 —— 拿 `options.selected` 当既成事实
-      // 是假设不是读数。但阶梯顶端不需要这个读数:未知的那一档也不可能比完全访问更松,
-      // 所以照常开;更严的档下这个未知就是越权风险,仍然响亮失败。
-      if (!allowStartupDowngrade || !isTopPermissionRung(wanted)) {
-        throw new Error(`Failed to apply configured permission mode '${targetId}'`, {
-          cause: result.error,
-        });
-      }
-      this.deps.logger.warn('SessionManager: failed to apply permission mode, starting anyway', {
-        sessionId: input.sessionId,
-        providerId: input.providerId,
-        wanted,
-        targetId,
-        error: result.error,
-      });
-    }
-    return null;
-  }
-
   /** Push new turns and in-place revisions to the single durable history writer. */
   private emitCommittedTurns(record: SessionRecord, terminals?: TerminalState[]): void {
     // Later replayed child records can revise an earlier parent turn. Publish the complete
@@ -3243,150 +2782,4 @@ export class SessionManager implements InboundRouter {
   }
 }
 
-/** 这条会话在运行时里不存在(从没起过,或已被停掉 / 关掉)时的状态。 */
-function closedSessionState(): SessionState {
-  return {
-    lifecycle: 'closed',
-    activeTurnId: null,
-    pendingPermissions: [],
-    lastStopReason: null,
-    lastTurnOutcome: 'none',
-    queuedPrompts: [],
-    backgroundAgentCount: 0,
-    backgroundCommandCount: 0,
-    backgroundCommandTaskIds: [],
-    isGenerating: false,
-    canSubmit: false,
-    canCancel: false,
-    failure: null,
-  };
-}
-
-function sameQueuedPrompts(
-  previous: readonly QueuedPrompt[] | undefined,
-  next: readonly QueuedPrompt[],
-): boolean {
-  if (!previous || previous.length !== next.length) return false;
-  return previous.every((prompt, index) => {
-    const current = next[index];
-    return current
-      && prompt.id === current.id
-      && prompt.updatedAt === current.updatedAt
-      && prompt.text === current.text
-      && prompt.origin === current.origin
-      && prompt.queueEdit?.draftText === current.queueEdit?.draftText
-      && prompt.queueEdit?.originalDraftText === current.queueEdit?.originalDraftText;
-  });
-}
-
 const LATE_MODEL_DIMENSION_WAIT_MS = 30_000;
-
-function isAuthRequiredError(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const value = error as { code?: unknown; data?: unknown; cause?: unknown };
-  if (isAcpAuthRequired(value) || isCodexRefreshTokenRevoked(toSerializedError(error))) return true;
-  return isAuthRequiredError(value.cause);
-}
-
-function toProviderSerializedError(error: unknown) {
-  if (typeof error === 'object' && error !== null) {
-    const value = error as { code?: unknown; name?: unknown; message?: unknown; stack?: unknown };
-    if (typeof value.message === 'string') {
-      const message =
-        typeof value.code === 'number' ? `${value.code}: ${value.message}` : value.message;
-      return {
-        name: typeof value.name === 'string' ? value.name : 'ProviderError',
-        message,
-        ...(typeof value.stack === 'string' ? { stack: value.stack } : {}),
-      };
-    }
-  }
-  return toSerializedError(error);
-}
-
-type IAcpBehaviorDiscover = NonNullable<
-  import('@gugu/session-core/agents/plugins').IAcpBehavior['discoverCommands']
->;
-
-/** 合并两张命令表:这一家自己报的排前、同名以它为准;补出来的只补它没有的名字。 */
-function mergeCommands(
-  provider: readonly SessionCommandDefinition[],
-  supplemental: readonly SessionCommandDefinition[] | undefined
-): SessionCommandDefinition[] {
-  if (!supplemental?.length) return [...provider];
-  const taken = new Set(provider.map((command) => command.name));
-  return [...provider, ...supplemental.filter((command) => !taken.has(command.name))];
-}
-
-/** `discoverCommands` 的只读文件口:缺席即空,❌ 不抛(少几条命令不该挡会话)。 */
-const discoveryFs = {
-  async listDirs(dir: string): Promise<string[]> {
-    try {
-      const entries = await readdir(dir, { withFileTypes: true });
-      return entries.filter((entry) => entry.isDirectory() || entry.isSymbolicLink()).map((entry) => entry.name);
-    } catch {
-      return [];
-    }
-  },
-  async listFiles(dir: string): Promise<string[]> {
-    try {
-      const entries = await readdir(dir, { withFileTypes: true });
-      return entries.filter((entry) => entry.isFile() || entry.isSymbolicLink()).map((entry) => entry.name);
-    } catch {
-      return [];
-    }
-  },
-  async readText(file: string): Promise<string | null> {
-    try {
-      return await readFile(file, 'utf8');
-    } catch {
-      return null;
-    }
-  },
-};
-
-type IAcpBehaviorReadRules = NonNullable<
-  import('@gugu/session-core/agents/plugins').IAcpBehavior['readRules']
->;
-const START_STAGE_PHRASE: Record<AcpStartStage, string> = {
-  'preparing-adapter': 'preparing the ACP adapter',
-  'checking-executable': 'checking the engine executable',
-  'starting-engine': 'waiting for the engine to initialize',
-  'opening-session': 'opening the engine session',
-};
-
-/**
- * 启动失败那一句人话:**卡在哪一步、等了多久**,然后是底层原因
- * (cause 能说的全部 > 错误自己的 message > 错误类型)。取消也是这一句,只是动词换成「取消」。
- */
-function startFailureMessage(
-  error: AcpStartSessionError,
-  progress: AcpStartProgress | null,
-  abandoned: boolean,
-  now: number,
-): string {
-  const cause = 'cause' in error ? error.cause : undefined;
-  const reason = (cause ? errorDetail(cause) : undefined) ?? error.message ?? error.type;
-  if (!progress) return reason;
-  const where = START_STAGE_PHRASE[progress.stage]
-    + (progress.executable ? ` (${progress.executable})` : '');
-  const waited = `${((now - progress.since) / 1000).toFixed(1)}s in this step, `
-    + `${((now - progress.startedAt) / 1000).toFixed(1)}s since the start began`;
-  return abandoned
-    ? `Start cancelled while ${where}, after ${waited}.`
-    : `Start failed while ${where}, after ${waited}: ${reason}`;
-}
-
-/** 刚建好的活模型里各格的初值;「上一次推过什么」从这里起算。 */
-function initialLastSynced(cell: Pick<SessionCell, 'sessionState' | 'config' | 'usage'>): SessionRecordBase['lastSynced'] {
-  return {
-    sessionState: cell.sessionState,
-    config: cell.config,
-    usage: cell.usage,
-    plan: null,
-    agents: [],
-    activeTurn: null,
-    draft: null,
-    terminals: [],
-  };
-}

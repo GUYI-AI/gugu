@@ -13,7 +13,7 @@ import {
   parseJson,
   ptyAttachSocketPath,
   type AttachError,
-} from '../sessionpage/host-api/server'
+} from '../foundation/server/attach-protocol'
 import type { ServerAccount } from './server-layout'
 
 /** Released CLI callers may name the current identity, but cannot select a directory. */

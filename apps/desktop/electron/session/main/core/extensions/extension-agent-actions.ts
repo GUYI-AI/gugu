@@ -36,7 +36,7 @@ import { extensionVariants, removeExtensionVariant, prepareVariant, switchExtens
 import { installPrepared, notGivenNoteOf } from './install-prepared';
 import { resolvesInside } from './path-containment';
 import { readExtensionSkills } from './extension-skills';
-import { appLine, skillLine, skillUseLine } from '../../../../extension-agent-lines';
+import { appLine, skillLine, skillUseLine } from './extension-agent-lines';
 import { EXTENSION_ARCHIVE_MIME, EXTENSION_ARCHIVE_SUFFIX, packExtensionArchive, packInstalledExtension, unpackExtensionArchive } from './extension-archive';
 import type { CloudExtensionMarket, CloudMarketListing } from './market-catalog';
 import { APP_CHECK_ARGS, APP_CREATE_ARGS, APP_INSTALL_ARGS, APP_PACK_ARGS, APP_MANAGE_ARGS, manifestFragmentSchema, appCheckTargetError } from '@shared/extensions/app-tool-args';

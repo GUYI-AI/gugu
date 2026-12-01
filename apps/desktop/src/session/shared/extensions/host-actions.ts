@@ -128,6 +128,9 @@ export const EXTENSION_CHOOSE_CREDENTIAL_METHOD = 'extensions.chooseCredential';
  */
 export const INSTALL_CONSENT_HUMAN_WINDOW_MS = 280_000;
 
+/** #7290 The largest App package `app_install { device, source_dir }` sends to another machine: the sender checks it, the receiver caps the upload at it. */
+export const FOLDER_PACKAGE_MAX_BYTES = 25 * 1024 * 1024;
+
 export type ExtensionInstallConsentOutcome =
   | 'confirmed'
   | 'declined'

@@ -21,7 +21,7 @@ import {
   newFolderNameProblem,
   pathSegments,
   splitCompletionDraft,
-} from './remoteFolderPath'
+} from '@/lib/remoteFolderPath'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { isImeComposing } from '@/lib/ime'
 

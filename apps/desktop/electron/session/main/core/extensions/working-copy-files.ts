@@ -10,6 +10,7 @@ import type { RuntimeManager } from '@main/core/runtime/types';
 import { log } from '@main/lib/logger';
 import type { FileTreeProjector } from '@main/core/files/file-tree/projector';
 import { createWorkspaceUploads, inWorkspace, streamFileRange, WorkspaceTransferError, type WorkspaceWriteChunk } from '@main/core/files/workspace-transfer';
+import { MACHINE_FILE_STREAM } from '@main/core/files/machine-file-streams';
 import { workingCopyEntry, workingCopyFolder } from './local-files';
 import { canonicalPath, inWorkingCopy, placeUnder, type CanonicalPath } from '@gugu/session-core/files';
 
@@ -243,6 +244,21 @@ export function createWorkingCopyStreamer(owner: () => Promise<string>, workspac
     const info = await fsp.stat(file, { bigint: true });
     if (!info.isFile()) throw new AppFileError('invalid', `not a file: ${file}`);
     return streamFileRange(file, { etag: request.etag as string | undefined }, request.offset, context);
+  };
+}
+
+/**
+ * The streams a machine's device link serves for its working copies, keyed by stream type: `files.stream` to `owner`'s
+ * own account. A `place`'s workspace is resolved here, on first use (its module opens the database).
+ */
+export function workingCopyStreams(owner: () => Promise<string>) {
+  return {
+    [MACHINE_FILE_STREAM]: createWorkingCopyStreamer(owner, async (projectId, workspaceId) => {
+      const { resolveWorkspace } = await import('@main/core/projects/utils');
+      const workspace = await resolveWorkspace(projectId, workspaceId);
+      if (!workspace) throw new Error(`No workspace ${workspaceId} in project ${projectId}`);
+      return workspace.path;
+    }),
   };
 }
 

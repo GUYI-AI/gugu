@@ -16,7 +16,7 @@ import {
   type DeviceRpcHandlers,
 } from '@gugu/core/cloud/deviceRpcResponder'
 import { createDeviceRpcReplyEnvelope, parseDeviceRpcRequest } from '@gugu/core/cloud/deviceRpcProtocol'
-import { encodeDataFrame } from '../sessionpage/host-api/server'
+import { encodeDataFrame } from '../foundation/server/attach-protocol'
 import type { StreamVersion } from '../projectFileSsh'
 import { SESSION_HOST_FRAME_EVENT, SESSION_HOST_RPC } from '@shared/lib/ipc/session-host-device-frames'
 

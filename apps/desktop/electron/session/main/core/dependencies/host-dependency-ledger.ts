@@ -5,7 +5,7 @@ import type {
   ManagedInstallDirs,
 } from '@gugu/session-core/deps/runtime';
 import type { Platform } from '@gugu/session-core/deps';
-import { resolveLocalAgentSpawnEnv } from '@main/core/agents/agent-run-context';
+import { resolveLocalAgentSpawnEnv } from '@main/core/agents/agent-spawn-env';
 import { hostDependencyStore } from './host-dependency-store';
 import {
   managedAgentBinDir,

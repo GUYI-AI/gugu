@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
-import type { TaskPageScreenFrame, TaskPageScreenTarget } from '../../../../server/server-task-browser';
+import type { TaskPageScreenFrame, TaskPageScreenTarget } from './server-task-browser';
 import { connectTaskPageScreen, releaseHeld, taskPageInput, type HeldInput } from './task-page-screen';
 
 const frame = { width: 1280, height: 720 };

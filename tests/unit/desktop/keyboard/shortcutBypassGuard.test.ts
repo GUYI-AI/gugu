@@ -26,7 +26,7 @@ const ALLOWED: Record<string, string> = {
   'apps/desktop/src/components/productTour/ProductTour.tsx': 'the open product tour\'s own keys',
   'apps/desktop/src/lib/flowList.ts': 'select-all inside a virtual list (prepares the rows)',
   'apps/desktop/src/lib/focus-modality.ts': 'input bookkeeping: keyboard vs pointer focus',
-  'apps/desktop/src/lib/localRendererDiagnostics.ts': 'input bookkeeping: diagnostics',
+  'apps/desktop/src/lib/diagnostics/localRendererDiagnostics.ts': 'input bookkeeping: diagnostics',
   'apps/desktop/src/lib/typing-diagnostics-recorder.ts': 'input bookkeeping: diagnostics',
   'apps/desktop/src/mobile/usePhoneImeDismiss.ts': 'phone IME dismissal on Enter',
   'apps/desktop/src/session/app-runtime/modal.ts': 'an App modal\'s focus trap',
