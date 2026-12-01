@@ -706,12 +706,7 @@ export async function handleAgentDeliverDeviceCommand(
     // #5041 — 队列按持有判据只把本实例持有、或没有任何活着的实例持有(持有预算已尽)的命令交到这里;拿到一条名册里没有的
     // agent = 这台设备上没有运行中的实例持有它(典型:它所在的咕咕窗口已关闭)。终态必须对用户显形——先向来源 chat 落一条
     // 稳定 id 的 system 披露,再 fail loud 落 error,并在错误上标记「已显形」,宿主据此不再叠第二层通用失败提示。
-    const disclosed = text(payload.source)
-      ? await discloseAppUndeliverable(text(payload.source), guguUserId, payload as Record<string, unknown>, options)
-      : await discloseUndeliverable(
-        { agentUserId: guguUserId, chatId, messageId, threadRootId: text(payload.thread_root_id) || null, isWhisper: payload.is_whisper === true },
-        options,
-      )
+    const disclosed = await discloseMissingAgent(payload, guguUserId, chatId, messageId, options)
     throw new UndeliverableAgentCommandError(guguUserId, disclosed)
   }
   const runtimeBridge = options.runtimeBridge
@@ -765,6 +760,21 @@ export async function handleAgentDeliverDeviceCommand(
     }
     throw err
   }
+}
+
+function discloseMissingAgent(
+  payload: AgentDeliverDevicePayload,
+  guguUserId: string,
+  chatId: string,
+  messageId: string,
+  options: HandleAgentDeliverDeviceCommandOptions,
+): Promise<boolean> {
+  return text(payload.source)
+    ? discloseAppUndeliverable(text(payload.source), guguUserId, payload as Record<string, unknown>, options)
+    : discloseUndeliverable(
+      { agentUserId: guguUserId, chatId, messageId, threadRootId: text(payload.thread_root_id) || null, isWhisper: payload.is_whisper === true },
+      options,
+    )
 }
 
 /** 把 host bridge + tick 材料装配成读者 deps(nudge 与 main 的触发③④共用同一装配)。 */
