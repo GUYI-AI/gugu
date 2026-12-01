@@ -37,7 +37,7 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/electron/main.ts",
-    "count": 14
+    "count": 12
   },
   {
     "rule": "console-member",
@@ -62,6 +62,11 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/electron/sessionpage-mcp-injector.ts",
+    "count": 2
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/sessionpage-platform-recovery-host.ts",
     "count": 2
   },
   {

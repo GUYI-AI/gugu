@@ -2,9 +2,7 @@ import { sessionContextChoiceSchema } from '@shared/core/sessions/session-config
 import { createTeamPaymentCheckout } from './team-payment-checkout'
 import { IdentityMigrationPause } from './account-identity-migration-pause'
 import { openTeamPaymentWindow } from './team-payment-window'
-import {
-  loadCustomModels,
-} from './sessionpage/host-api/platform-models'
+import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
 import { inspectHtmlPreviewAnnotation } from './sessionpage/host-api/browser'
 import { createAttachmentUploadHost } from './attachmentUploadHost'
 import { egress } from '@gugu/core/shared/egress'
@@ -190,7 +188,7 @@ import { isOwnPage } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
 import { requiredIpcString } from './ipc-args'
 import './phone-device-file' // load order only: used by ./local-session-actions
-import { resolveSessionpageCredentialLifecycle } from '@gugu/session-plugins/agents'
+import '@gugu/session-plugins/agents' // load order only: used by ./session-test-hooks, ./sessionpage-platform-recovery-host
 // Session-page delivery is the only local agent runtime bridge. Unmapped agents fail loud.
 import {
   SessionpageLocalDeliveryRouter,
@@ -257,12 +255,12 @@ import {
   sessionpageDeliveryTargets,
   unregisterSessionpageDeliveryOwners,
 } from './sessionpage/sessionpage-delivery-owner-registry'
-import * as codexPtyProvisioning from './sessionpage/codex-pty-provisioning'
+import './sessionpage/codex-pty-provisioning' // load order only: used by ./sessionpage-platform-recovery-host
 import './sessionpage/session-tui-host-start' // load order only: used by ./sessionpage-pty-start
 import type { SessionTuiHostContext } from './sessionpage/session-tui-host-start'
 import { hostedMcpToolsListedGate } from './sessionpage/mcp-ready-gate'
 import { resolveBootOwner, type BootOwnerAnswer } from './sessionpage/boot-owner'
-import { reconcileSessionpageAgents } from './sessionpage/sessionpage-agent-reaper'
+import './sessionpage/sessionpage-agent-reaper' // load order only: used by ./sessionpage-platform-recovery-host
 import { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
 import type { RemovedSessionIdentity } from '@gugu/core/shared/sessionArchival'
 import {
@@ -287,10 +285,7 @@ import {
 import { assertAgentModelSelectionOpen, listCustomModelEffortFacts, settleResidualPlatformModelAccess } from './model-access'
 import {
   heldPlatformModelForSession,
-  expiredPlatformModelSessions,
   platformCredentialGenerationForSession,
-  platformRequestsUseCredentialProxy,
-  reissueExpiredPlatformModelForSession,
   sweepStalePlatformSettingsFiles,
   configurePlatformRelayPersistence,
   configurePlatformCredentialRefusalSink,
@@ -318,7 +313,7 @@ import {
 } from './sessionpage/claude-session-delivery'
 import './capability-bundle' // load order only: used by ./sessionpage-mcp-injector, ./sessionpage-boot-continuation
 import './sessionpage/host-api/app-market' // load order only: used by ./sessionpage-boot-continuation
-import { createExtensionGatewayHost, forgetSessionAppScope, inScopeOf, type ExtensionGatewayHost } from './extension-gateway'
+import { createExtensionGatewayHost, inScopeOf, type ExtensionGatewayHost } from './extension-gateway'
 import './app-scope' // load order only: used by ./sessionpage-boot-continuation
 import {
   buildIntegrationBridge,
@@ -474,6 +469,7 @@ import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes,
 import { buildDeviceActionsRuntime } from './device-actions-runtime-host'
 import { getDesktopClosureHost, getDesktopClosureV2Host, runAccountClosureV2Recovery } from './account-closure-host'
 import { showAppNotification as showAppNotificationWith, type AppNotification, type ShowAppNotificationResult } from './app-notification-host'
+import { createReconcileSessionpagePlatformOnResume, createRunSessionpageReap, sessionpagePlatformHooksOptions, sessionpagePlatformRecoveryOptions } from './sessionpage-platform-recovery-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。
@@ -3164,7 +3160,7 @@ app.whenReady().then(async () => {
     configurePlatformMembershipListener((change) => {
       mainWindow?.webContents.send('session:platform-membership-changed', change)
     })
-    const sessionpagePlatformHooks = createSessionpagePlatformHooks({
+    const sessionpagePlatformHooks = createSessionpagePlatformHooks(sessionpagePlatformHooksOptions({
       // #5092 现读:这一格在 `startDeviceRuntimeWhenRendererReady()` 之前构造,当场取值只会取到 null,
       // 而且是**永久**的 —— 下拉列得出咕咕模型(那条 IPC 在 handler 体内现读)、一开会话必报
       // 「platform model token requires authenticated Supabase runtime auth」。
@@ -3172,101 +3168,21 @@ app.whenReady().then(async () => {
       provisionDeps: sessionpageIdentityDeps,
       // PTY 那腿多挂 onTurnLifecycle,与 ACP 那份不是同一个对象;它定义得比这里晚,故惰性取。
       ptyProvisionDeps: () => sessionpageProvisionDeps,
-      // 两家 detachedInference 拓扑各自回答自己那台推理进程;一条 conversation 只属于其中一家。
-      inferenceProcessLive: (sessionId) =>
-        codexPtyProvisioning.hasLiveSession(sessionId)
-        || opencodeServeAttachSessionDelivery.hasLiveServe(sessionId),
-      onPlatformCredentialExpired: async (target) => {
-        sessionpagePlatformRecovery?.markExpired(target)
-      },
-      onPlatformCredentialObservation: (sessionId, observation) => {
-        sessionpagePlatformRecovery?.recordObservation(sessionId, observation)
-      },
-      onPlatformSessionEnded: (sessionId) => { sessionpagePlatformRecovery?.forget(sessionId) },
-      onHostResume: resumeAllCodexAppServerTurnWaiters,
-      // A session binds its own custom provider independently of harness account defaults.
-      // 动态 import:连接那一层在加载时读库,与 agent-run-context 里同一个理由。
-      connectionModel: async ({ providerId, surface, sessionId, sourceSessionId }) => {
-        const { resolveCustomModelLaunch } = await loadCustomModels()
-        const connection = await resolveCustomModelLaunch(providerId, sessionId, sourceSessionId)
-        if (!connection) return null
-        const { connectionModelLaunch } = await import('./sessionpage/connection-model-launch')
-        createLogger('sessionpage/platform').info(
-          { providerId, surface, connectionId: connection.connectionId },
-          'Custom model bound to session',
-        )
-        return connectionModelLaunch({ providerId, surface, ...connection })
-      },
-      env: process.env,
-    })
+      sessionpagePlatformRecovery: () => sessionpagePlatformRecovery,
+    }))
     sessionpagePlatformRecoveryHooks = sessionpagePlatformHooks
-    /** The conversation-keyed owner of a credential target, if it declares that target's provider × surface. */
-    const credentialOwnerOf = async (target: { sessionId: string; providerId: string; surface: string }) => {
-      const owner = await getSessionpageLocalDelivery().deliveryTargetForSession(target.sessionId)
-      const session = owner ? await owner.target.sessionProviderSurface(owner.deliveryKey) : null
-      return session?.providerId === target.providerId && session.surface === target.surface ? owner!.target : null
-    }
-    const recovery = new SessionpagePlatformRecoveryCoordinator({
-      bootTasks: emdash.sessionBootTasks,
-      isExpired: (sessionId) => expiredPlatformModelSessions().includes(sessionId),
-      resolveTarget: (sessionId) => sessionpagePlatformRecoveryHooks?.targetForSession(sessionId) ?? null,
-      currentGeneration: platformCredentialGenerationForSession,
-      requestCredentialsManaged: (target) => platformRequestsUseCredentialProxy(target.sessionId),
-      credentialLifecycleFor: (target) => resolveSessionpageCredentialLifecycle(target.providerId, target.surface),
-      refresh: async (target) => {
-        if (!await reissueExpiredPlatformModelForSession(target.sessionId)) {
-          throw new Error('platform credential original-process refresh did not establish a new lease')
-        }
-      },
-      reopen: async (target) => {
-        const emdash = loadEmdashBridge()
-        if (!emdash) throw new Error('任务页运行时不可用，无法恢复平台会话')
-        const reload = () => emdash.reloadEmdashSession({
-          sessionId: target.sessionId,
-          reason: 'platform-credential-expired',
-        })
-        if (target.credentialGeneration) {
-          await emdash.withEmdashPlatformSessionRestart(target.sessionId, target.credentialGeneration, reload)
-        } else {
-          await reload()
-        }
-      },
-      waitUntilReady: async (target) => {
-        // Native owners must expose an admission waiter. Lookup is the router's own conversation-keyed owner and its
-        // declared session surface, never a provider-specific lifecycle branch.
-        const owner = await credentialOwnerOf(target)
-        if (!owner) throw new Error(`sessionpage credential owner is not live for ${target.providerId}/${target.surface}`)
-        if (!owner.waitUntilReady) {
-          throw new Error(`sessionpage owner ${owner.deliveryTargetName ?? 'unknown'} has no admission waiter`)
-        }
-        await owner.waitUntilReady(target.sessionId)
-      },
-      isTurnInFlight: async (target) => {
-        const owner = await credentialOwnerOf(target)
-        return owner?.isSessionTurnInFlight ? await owner.isSessionTurnInFlight(target.sessionId) : false
-      },
-      onStateChange: (target, state) => {
-        createLogger('sessionpage/platform').info({
-          sessionId: target.sessionId,
-          status: state.status,
-          ...(state.observation ? { observation: state.observation } : {}),
-          ...(state.error ? { error: state.error } : {}),
-        }, '平台凭据恢复状态变化')
-        mainWindow?.webContents.send('session:platform-recovery-changed', {
-          ...target,
-          status: state.status,
-          ...(state.error ? { error: state.error } : {}),
-        })
-      },
-    })
+    const recovery = new SessionpagePlatformRecoveryCoordinator(sessionpagePlatformRecoveryOptions({
+      emdash,
+      sessionpagePlatformRecoveryHooks: () => sessionpagePlatformRecoveryHooks,
+      mainWindow: () => mainWindow,
+      loadEmdashBridge,
+      getSessionpageLocalDelivery,
+    }))
     sessionpagePlatformRecovery = recovery
     const recoveryBridge = loadEmdashBridge()
     if (!recoveryBridge) throw new Error('任务页运行时不可用，无法安装平台恢复 gate')
     recoveryBridge.setPlatformRecoveryReadyGate((sessionId, trigger) => recovery.ensureReady(sessionId, trigger))
-    reconcileSessionpagePlatformOnResume = async () => {
-      await sessionpagePlatformHooks.onHostResume()
-      await recovery.reconcileExpired()
-    }
+    reconcileSessionpagePlatformOnResume = createReconcileSessionpagePlatformOnResume({ sessionpagePlatformHooks, recovery })
     const landChatPageFirstTurn = createLandChatPageFirstTurn({
       getSessionpageAuth,
       localDeviceId,
@@ -3277,31 +3193,12 @@ app.whenReady().then(async () => {
     handleShellChannel(SESSION_SHELL_CHANNELS.ensureAgentAddress, (_event, input: unknown) =>
       sessionpageIdentityHost.ensureAgentAddress(input as Parameters<typeof sessionpageIdentityHost.ensureAgentAddress>[0]),
     )
-    const runSessionpageReap = (reason: string): void => {
-      void reconcileSessionpageAgents({
-        onFailure: (operation, taskId, error) => emdash.sessionBootTasks.record(operation, taskId, error),
-        getAuth: getSessionpageAuth,
-        resolveDeviceId: localDeviceId,
-        getInventory: () => emdash.emdashSessionpageInventory(),
-        disposeSession: async (sessionId) => {
-          await teardownSessionpageSessionRuntimes(sessionId)
-          await primaryGuguMcpHost?.revoke(sessionpageSurfaceKey(sessionId))
-          forgetSessionAppScope(sessionpageSurfaceKey(sessionId))
-        },
-        env: process.env,
-      })
-        .then(({ reapedAgents, archivedGroups }) => {
-          // Always log the boot passes (a silent "nothing happened" is indistinguishable from "never ran" —
-          // that ambiguity already hid an ordering bug once). Per-trigger passes log only when they act,
-          // since a plain tab detach fires the trigger too and would otherwise spam the log.
-          if (reason.startsWith('boot') || reapedAgents || archivedGroups) {
-            console.log(
-              `[sessionpage] session-page reap (${reason}): reaped ${reapedAgents} agent(s), archived ${archivedGroups} group(s)`,
-            )
-          }
-        })
-        .catch((err) => console.warn(`[sessionpage] session-page reap (${reason}) failed: ${(err as Error).message}`))
-    }
+    const runSessionpageReap = createRunSessionpageReap({
+      emdash,
+      getSessionpageAuth,
+      localDeviceId,
+      primaryGuguMcpHost: () => primaryGuguMcpHost,
+    })
     // The boot pass is kicked off only after bootEmdashModule resolves (see below) — it READS the session
     // backend's database, which bootEmdashModule is what initializes.
     if (!isQuitting) {
