@@ -14,7 +14,7 @@ import { platform } from '../../platform'
 import { AppFileError, rosterMoved, type ChatFileRef, type FileSurface, type MemberChange } from '../../session/shared/extensions/app-files-core'
 import { chatSelectionPills, dispatchFromApp } from '../../session/shared/extensions/app-send-core'
 import { answerAgentPick, pickAgentAsk } from '../../session/shared/extensions/app-dispatch-core'
-import { pickDispatchTarget } from '@/lib/chatDispatchAsk'
+import { pickDispatchTarget } from '@/lib/dispatchAsk'
 import { chatOf } from '../../session/shared/extensions/app-messages-core'
 import {
   APP_FRAME_MARKER,

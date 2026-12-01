@@ -425,7 +425,7 @@ export const extensionHostActionHandlers: RendererRpcHandlers = {
   },
   /** `gugu.dispatch` naming no target: the person picks one in the shell's sheet (DispatchSheet). */
   [EXTENSION_PICK_DISPATCH_TARGET_METHOD]: async (params: unknown) => {
-    const { pickDispatchTarget } = await import('@/lib/chatDispatchAsk');
+    const { pickDispatchTarget } = await import('@/lib/dispatchAsk');
     return pickDispatchTarget(params as DispatchAsk);
   },
   /** API 60 Cite or Send pressed on a page's selection menu (file-selection.ts): a draft, or the host's line at that page. */
