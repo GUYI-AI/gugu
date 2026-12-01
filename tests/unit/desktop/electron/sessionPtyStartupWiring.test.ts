@@ -41,7 +41,7 @@ function install() {
   const start = source.indexOf('    const sessionpageProvisionDeps = {')
   const end = source.indexOf('    // TEST-ONLY, env-gated', start)
   if (start < 0 || end < 0) throw new Error('Missing terminal startup wiring')
-  const { outputText } = ts.transpileModule(`${source.slice(start, end)}\n({sessionpageProvisionDeps, sessionTuiHostContext})`, {
+  const { outputText } = ts.transpileModule(`${source.slice(start, end)}\n;({sessionpageProvisionDeps, sessionTuiHostContext})`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const scope = {
