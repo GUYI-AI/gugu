@@ -86,23 +86,32 @@ const BlockGrip = observer(function BlockGrip({
 function stickyReveal(grip: HTMLElement | null): (() => void) | undefined {
   const bar = grip?.closest<HTMLElement>('.session-tab-bar');
   if (!grip || !bar) return undefined;
-  const header = bar.closest<HTMLElement>('[data-chat-workspace-header]') ?? bar;
-  const doc = header.ownerDocument;
+  // The header is found as the pointer comes, ❌ when the grip mounts: a conversation's title row is portaled into its
+  // header and gets there after it mounts (until then this would be the bar alone, and the × beside it would show nothing).
+  const header = () => bar.closest<HTMLElement>('[data-chat-workspace-header]') ?? bar;
+  const doc = bar.ownerDocument;
   const view = doc.defaultView ?? window;
-  const show = () => { header.dataset.gripShown = ''; };
-  const hide = () => { delete header.dataset.gripShown; };
+  let shown: HTMLElement | null = null;
+  const hide = () => { if (shown) delete shown.dataset.gripShown; shown = null; };
+  const over = (event: PointerEvent) => {
+    const at = header();
+    if (!at.contains(event.target as Node)) return;
+    if (shown !== at) hide();
+    at.dataset.gripShown = '';
+    shown = at;
+  };
   const moved = (event: PointerEvent) => {
-    if (!('gripShown' in header.dataset)) return;
-    const r = header.getBoundingClientRect();
+    if (!shown) return;
+    const r = shown.getBoundingClientRect();
     if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) hide();
   };
   const left = (event: PointerEvent) => { if (!event.relatedTarget) hide(); };
-  header.addEventListener('pointerover', show);
+  doc.addEventListener('pointerover', over, true);
   doc.addEventListener('pointermove', moved, true);
   doc.addEventListener('pointerout', left, true);
   view.addEventListener('blur', hide);
   return () => {
-    header.removeEventListener('pointerover', show);
+    doc.removeEventListener('pointerover', over, true);
     doc.removeEventListener('pointermove', moved, true);
     doc.removeEventListener('pointerout', left, true);
     view.removeEventListener('blur', hide);

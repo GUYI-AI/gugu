@@ -1170,6 +1170,10 @@
     --tab-strip-inset-start: calc((var(--chat-tool-strip-height) - 1px - var(--chat-tool-tab-height)) / 2);
     --tab-strip-inset-end: var(--tab-strip-inset-start);
     height: var(--chat-tool-strip-height);
+    /* The strip sits in the tools' cell, as their card's body does: the same edges (the divider's pixel is the
+       conversation's, the last cell has one more on its right). */
+    margin-left: -1px;
+    margin-right: 1px;
     border-radius: 0 12px 0 0;
     box-shadow: inset 0 -1px 0 var(--border), 0.5px 0 0 var(--chat-card-ring), 0 -0.5px 0 var(--chat-card-ring);
   }
@@ -1206,6 +1210,13 @@
 
   [data-chat-tool-cards] [data-chat-tool-divider] {
     background: var(--border-color);
+  }
+
+  /* The divider is its cell's edge, and the cell holds its strip: it starts under the strips, ❌ across them. */
+  [data-chat-tool-workspace] [data-chat-tool-divider] {
+    top: var(--chat-card-head-height, 56px);
+    height: auto;
+    bottom: 0;
   }
 
   [data-chat-tool-collapse-preview][data-chat-tool-collapse-ready] {
@@ -1622,10 +1633,4 @@ html[data-gugu-dragging] :is(webview, iframe) {
 
 [data-chat-tool-cards] [data-chat-tool-collapse-preview][data-chat-tool-collapse-ready] {
   background: color-mix(in oklab, var(--fg) 15%, transparent);
-}
-
-/* 两张卡片时,工具卡片的正文往上接住它 46 高的页签条,伸进 56 高的头那一行(@@@card-head-width)。页面那层的 clip 只为左右
-   滑进滑出的页面(pane-tree-view @@@leaving-panes),竖直方向没有东西在动:卡片模式下只裁左右,❌ 把正文顶上那 10px 裁掉。 */
-[data-chat-tool-workspace][data-chat-tool-cards] > [data-pane-tree-pages] {
-  overflow-y: visible;
 }

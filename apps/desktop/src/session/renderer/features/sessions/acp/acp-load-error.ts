@@ -30,7 +30,7 @@ export type AcpLoadError =
    * 这一家的版本低于这一版客户端要的下界(#6341 的同一件事,聊天腿)。两个数由运行时原样带过来
    * (`source.ts` 把它们放在 spawn_failed 的 `cause.data`);界面照终端腿那份提示说,给更新入口与重试。
    */
-  | { kind: 'runtime_upgrade'; message: string; installedVersion: string; supportedFloor: string }
+  | { kind: 'runtime_upgrade'; message: string; installedVersion: string; supportedFloor: string; unsupportedFrom?: string; unsupportedHint?: string }
   /**
    * 起会话途中,到这条会话所在那台机器(`deviceId`)的线断了:换通道(开机时先走咕咕云、隧道通了改走隧道)、
    * 对面重启、网断。引擎那边没坏,这一侧也没有可说的病因 —— ❌ 说成「引擎没能启动」。
@@ -110,7 +110,7 @@ export function toLoadError(error: unknown, machine: string | null = null): AcpL
     return { kind: 'agent_home_import', message };
   }
   const upgrade = cause && typeof cause === 'object' && (cause as { code?: unknown }).code === 'runtime-version-unsupported'
-    ? (cause as { data?: { installedVersion?: unknown; supportedFloor?: unknown } }).data
+    ? (cause as { data?: { installedVersion?: unknown; supportedFloor?: unknown; unsupportedFrom?: unknown; unsupportedHint?: unknown } }).data
     : undefined;
   if (
     error instanceof AcpStartError
@@ -118,7 +118,11 @@ export function toLoadError(error: unknown, machine: string | null = null): AcpL
     && typeof upgrade?.installedVersion === 'string'
     && typeof upgrade.supportedFloor === 'string'
   ) {
-    return { kind: 'runtime_upgrade', message, installedVersion: upgrade.installedVersion, supportedFloor: upgrade.supportedFloor };
+    return {
+      kind: 'runtime_upgrade', message, installedVersion: upgrade.installedVersion, supportedFloor: upgrade.supportedFloor,
+      ...(typeof upgrade.unsupportedFrom === 'string' ? { unsupportedFrom: upgrade.unsupportedFrom } : {}),
+      ...(typeof upgrade.unsupportedHint === 'string' ? { unsupportedHint: upgrade.unsupportedHint } : {}),
+    };
   }
   if (
     error instanceof AcpStartError

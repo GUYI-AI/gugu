@@ -94,10 +94,7 @@ beforeEach(() => {
   document.body.appendChild(frame)
   posted = vi.fn()
   Object.defineProperty(frame.contentWindow!, 'postMessage', { value: posted, configurable: true })
-  // `assistant:open`, `assistant:rename` (#1925, 44), `chat:voice-notes:record` (#1927, 47) and the
-  // 50 managing words are the desktop's alone: held here only so their verbs reach the gesture door, which refuses them
-  // in the same sentence.
-  start(['files:read', 'files:write', 'agents:tools', 'assistant:open', 'assistant:rename', 'chat:voice-notes:record', 'chat:resources:write', 'chat:voice-notes:manage'])
+  start(['files:read', 'files:write', 'agents:tools'])
 })
 afterEach(() => {
   host?.dispose()
@@ -133,19 +130,6 @@ const gestureCalls: Record<string, Record<string, unknown>> = {
   credentialsChoose: { site: 'github.com' },
   pickAgent: {},
   taskMessage: { intent: 'pause' },
-  assistantOpen: { name: 'main', screen: 'move' },
-  assistantAdvanceSetup: { name: 'main', next: 'ready' },
-  bindingsUpload: { name: 'main' },
-  bindingsRemoveFolder: { name: 'main', key: 'docs' },
-  bindingsTranscribeVoiceNote: { name: 'main', key: 'n1' },
-  bindingsRemoveVoiceNote: { name: 'main', key: 'n1' },
-  bindingsExportVoiceNote: { name: 'main', key: 'n1' },
-  assistantRename: { name: 'main', text: 'Pip' },
-  assistantConnect: { name: 'main', id: 'feishu' },
-  voiceNoteStart: { name: 'main' },
-  voiceNoteResume: { name: 'main' },
-  voiceNoteRetry: { name: 'main', job: 'job-1' },
-  voiceNoteOpenMicSettings: { name: 'main' },
 }
 
 describe('the phone refuses a verb outside the gesture it needs, in the same sentence as the desktop (L11 B4)', () => {

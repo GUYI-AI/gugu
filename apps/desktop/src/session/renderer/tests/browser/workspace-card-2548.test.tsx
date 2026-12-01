@@ -81,7 +81,7 @@ async function renderDesktop(theme: 'light' | 'dark', inner: boolean, folded = f
               leftSidebar={<div>one list</div>}
               mainContent={
                 <div data-screen-block="b" className="relative flex h-full w-full min-h-0 min-w-0 flex-1">
-                  <BlockHomeColumn blockId="b" content={{ kind: 'chat', chatId: inner ? 'group' : 'dm' }} anchor={{}}>
+                  <BlockHomeColumn blockId="b" content={{ kind: 'chat', chatId: inner ? 'group' : 'dm' }}>
                     <WorkspaceContentLayout titlebarSlot={null} mainPanel={<div data-surface-chat="tools">reading surface</div>} />
                   </BlockHomeColumn>
                 </div>

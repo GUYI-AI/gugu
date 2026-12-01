@@ -1,6 +1,6 @@
 import { comparer, observable, reaction, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { readableTopic } from '@/lib/readableTopic';
 import { useReplica } from '@/lib/replica';
 import { useChatSummaries, type ChatSummary } from '@/lib/chatSummariesBridge';
@@ -21,8 +21,8 @@ import {
   useInnerColumnTrack,
 } from '@renderer/lib/layout/layout-provider';
 import { PanelSlot } from '@renderer/lib/layout/panel-slot';
-import { PANEL_LANDED_PX } from '@renderer/lib/layout/panel-track';
-import { INNER_FOLD_FADES, INNER_FOLD_LINE, innerFoldOpacity } from '@renderer/lib/layout/inner-fold-paint';
+import { MOVE, PANEL_LANDED_PX } from '@renderer/lib/layout/panel-track';
+import { INNER_FOLD_FADES, INNER_FOLD_LINE, innerFoldFrames, innerFoldOpacity } from '@renderer/lib/layout/inner-fold-paint';
 import { PanelResizeDragGuard, PanelResizeHandle } from '@renderer/lib/layout/panel-resize-handle';
 import { RESTORE_LANE_FOLLOWER, ShellRestoreLane } from '@renderer/lib/components/titlebar/shell-restore-lane';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -80,6 +80,9 @@ const columnShapes = observable.map<string, BlockFoldShape>();
 export const homeColumnAway = (blockId: string | null | undefined): boolean => !!blockId && awayBlocks.has(blockId);
 export const homeColumnBeside = (blockId: string | null | undefined): boolean => !!blockId && besideBlocks.has(blockId);
 
+const all = (root: Element | null | undefined, name: string) => [...(root?.getElementsByClassName(name) ?? [])] as HTMLElement[];
+const moves = (from: number, to: number, content: number) => Math.abs(from - to) >= PANEL_LANDED_PX && content > 0;
+
 /** The block's width, measured (null until it is). */
 function useWidth(ref: React.RefObject<HTMLElement | null>): number | null {
   const [width, setWidth] = useState<number | null>(null);
@@ -97,8 +100,8 @@ function useWidth(ref: React.RefObject<HTMLElement | null>): number | null {
 }
 
 /**
- * A block with its home's column: [column | content]. The content cell carries the block's anchor (a task page is drawn
- * over it, screen-frame anchoredToBlock), so a task sits beside its column like a chat does.
+ * A block with its home's column: [column | content]. A task page is placed in the content cell (screen-frame, @@@placed-surface),
+ * so a task sits beside its column like a chat does.
  * Folding is this block's, for what it shows (@@@block-fold): a topic starts folded, any other home as the last one was
  * left; from then on only this block changes it. A block too narrow
  * for column and content folds its own column away without touching that, and its expand button opens it here until the
@@ -107,12 +110,10 @@ function useWidth(ref: React.RefObject<HTMLElement | null>): number | null {
 export const BlockHomeColumn = observer(function BlockHomeColumn({
   blockId,
   content,
-  anchor,
   children,
 }: {
   blockId: string;
   content: ScreenBlockContent | undefined;
-  anchor: CSSProperties;
   children: ReactNode;
 }) {
   const { translate } = useSessionMessages();
@@ -133,8 +134,25 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
   const shape: BlockFoldShape = home !== null && home !== 'sample' && chatId !== null && chatId !== home.chatId ? 'topic' : 'home';
   const folded = blockColumnFolded(blockId, shape);
   const shown = home !== null && !folded && (!crowded || openedCrowded);
-  const away = home !== null && !shown;
   const homeKey = home === 'sample' ? 'sample' : home?.chatId ?? null;
+  const track = useInnerColumnTrack();
+  const placed = useRef<boolean | null>(null);
+  // Whether the column is on its way open or folded (a move under way on its track).
+  const [moving, setMoving] = useState(false);
+  // Landing draws again even when no move was seen (reduced motion, nothing to move on screen: `to` places at once), so
+  // `away` reads where the column was placed, ❌ the place it had before.
+  const [, landed] = useReducer((count: number) => count + 1, 0);
+  useLayoutEffect(() => {
+    const off = [
+      track.ride('inner', (from, to) => (setMoving(Math.abs(from - to) > PANEL_LANDED_PX), [])),
+      track.onLanded(() => { setMoving(false); landed(); }),
+    ];
+    return () => off.forEach((stop) => stop());
+  }, [track]);
+  // The expand button stays through the whole move, folding or unfolding: it fades in over a fold's second half and out over
+  // an unfold's first. ❌ `moving` alone: it comes a render after the move starts, so an unfold's first render has neither,
+  // and the button unmounting there would come back as a new one the move's riders never had.
+  const away = home !== null && (!shown || moving || placed.current === false);
   useLayoutEffect(() => {
     runInAction(() => { if (away) awayBlocks.add(blockId); else awayBlocks.delete(blockId); });
     return () => runInAction(() => { awayBlocks.delete(blockId); besideBlocks.delete(blockId); });
@@ -145,51 +163,53 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
     runInAction(() => columnShapes.set(blockId, shape));
     return () => runInAction(() => { if (columnShapes.get(blockId) === shape) columnShapes.delete(blockId); });
   }, [blockId, shape, home === null]);
-  // Where the column goes (PanelTrack): a fold or an unfold moves on the spring; a width, a crowded block, a mount jump.
-  const { track, edge } = useInnerColumnTrack();
-  const placed = useRef<boolean | null>(null);
-  useLayoutEffect(() => {
-    const target = { inner: { size: shown ? width : 0, content: width } };
-    if (placed.current !== null && placed.current !== shown) track.to(target);
-    else track.jump(target);
-    placed.current = shown;
-  }, [track, shown, width]);
-  // @@@inner-fold-motion (owner 11-26) — every frame of the column's move, written on the few elements that move (❌ an inherited
-  // variable: each frame would restyle everything under it): the expand button and the strip that leaves it room get
-  // `--shell-restore-lane-shown` (in over a fold's second half, out over an unfold's first); in the column, the line's `right`
-  // and the fading blocks' `opacity`; the content (and a task page drawn over it) keeps `data-inner-column` while any of the
-  // column is drawn, so it gives up its left corners at the start of an unfold and takes them back at the end of a fold.
   const contentRef = useRef<HTMLDivElement | null>(null);
   const contentCell = useCallback((element: HTMLDivElement | null) => {
     contentRef.current = element;
     track.attachFill(element);
   }, [track]);
+  const followers = () => {
+    const page = [...document.querySelectorAll<HTMLElement>('[data-screen-page]')].find((element) => element.dataset.screenPage === blockId);
+    return [contentRef.current, page].flatMap((root) => all(root, RESTORE_LANE_FOLLOWER));
+  };
+  // @@@inner-fold-motion (owner 11-26) — what goes with the column's move, as animations riding it on these elements only
+  // (❌ an inherited variable: each frame would restyle everything under it): in the column (inner-fold-paint.ts) the line's
+  // `right` and the fading blocks' `opacity`; the expand button and the strips that leave it room get
+  // `--shell-restore-lane-shown` (in over a fold's second half, out over an unfold's first).
   useLayoutEffect(() => {
-    const host = hostRef.current;
-    const content = contentRef.current;
-    let held: boolean | null = null;
-    const paint = () => {
-      const drawn = track.drawn('inner');
-      const laid = track.content('inner');
-      const lane = String(Math.max(0, Math.min(1, 1 - (2 * drawn) / (laid || 1))));
-      const page = [...document.querySelectorAll<HTMLElement>('[data-screen-page]')].find((element) => element.dataset.screenPage === blockId);
-      for (const root of [content, page]) for (const follower of root?.getElementsByClassName(RESTORE_LANE_FOLLOWER) ?? []) (follower as HTMLElement).style.setProperty('--shell-restore-lane-shown', lane);
-      const column = host?.querySelector(':scope > [data-panel-slot="inner"]');
-      const clip = laid - drawn;
-      const moving = clip > PANEL_LANDED_PX && laid > 0;
-      for (const line of column?.getElementsByClassName(INNER_FOLD_LINE) ?? []) (line as HTMLElement).style.right = moving ? `${clip}px` : '';
-      const opacity = moving ? String(innerFoldOpacity(drawn / laid)) : '';
-      for (const fade of column?.getElementsByClassName(INNER_FOLD_FADES) ?? []) (fade as HTMLElement).style.opacity = opacity;
-      const beside = homeKey !== null && (shown || drawn > PANEL_LANDED_PX);
-      content?.toggleAttribute('data-inner-column', beside);
-      if (beside !== held) {
-        held = beside;
-        runInAction(() => { if (beside) besideBlocks.add(blockId); else besideBlocks.delete(blockId); });
-      }
+    const column = () => hostRef.current?.querySelector(':scope > [data-panel-slot="inner"]');
+    return track.ride('inner', (from, to, content) => !moves(from, to, content) ? [] : [
+      ...all(column(), INNER_FOLD_LINE)
+        .map((line) => line.animate({ right: [`${content - from}px`, `${content - to}px`] }, MOVE)),
+      ...all(column(), INNER_FOLD_FADES)
+        .map((block) => block.animate(innerFoldFrames(from, to, content, 'opacity', innerFoldOpacity), MOVE)),
+    ]);
+  }, [track]);
+  // A strip takes the lane a render after the move starts (it reads homeColumnAway, as this does): the followers' rider is
+  // registered again then, and joins the move under way.
+  const lane = homeColumnAway(blockId);
+  useLayoutEffect(() => track.ride('inner', (from, to, content) => !moves(from, to, content) ? [] : followers().map((follower) =>
+    follower.animate(innerFoldFrames(from, to, content, '--shell-restore-lane-shown', (open) => innerFoldOpacity(1 - open)), MOVE))),
+  [track, blockId, lane]);
+  // Where the column goes (PanelTrack): a fold or an unfold moves on the spring; a width, a crowded block, a mount jump.
+  // After the move starts and when it lands, the content keeps `data-inner-column` while any of the column is drawn (its left
+  // corners go at the start of an unfold and come back when a fold has landed), and the followers rest where they are.
+  useLayoutEffect(() => {
+    const rest = () => {
+      const beside = homeKey !== null && (shown || track.moving);
+      contentRef.current?.toggleAttribute('data-inner-column', beside);
+      runInAction(() => { if (beside) besideBlocks.add(blockId); else besideBlocks.delete(blockId); });
+      for (const follower of followers()) follower.style.setProperty('--shell-restore-lane-shown', shown ? '0' : '1');
     };
-    paint();
-    return track.subscribe(paint);
-  }, [track, blockId, shown, homeKey]);
+    track.measure(hostWidth ?? 0);
+    const target = { inner: { size: shown ? width : 0, content: width } };
+    if (placed.current !== null && placed.current !== shown) track.to(target);
+    else track.jump(target);
+    placed.current = shown;
+    rest();
+    return track.onLanded(rest);
+  }, [track, shown, width, hostWidth, homeKey, blockId]);
+  const edges = `--edge-${useId().replace(/[^\w-]/g, '')}`;
   // The list's highlight and its search scope follow the focused block's home (colour only, @@@block-home).
   const focused = screenLayout.focusedBlockId === blockId && isScreenView(appState.navigation.pageViewId);
   const room = home === 'sample' ? null : home;
@@ -207,21 +227,10 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
   return (
     <div ref={hostRef} className="relative flex min-h-0 min-w-0 flex-1" data-block-home={homeKey ?? undefined}>
       {home ? (
-        <PanelSlot track={track} id="inner">
-          <FoldThisColumn.Provider value={fold}>
-            <HomeColumnBody home={home} place={blockId} active={home !== 'sample' && (content?.kind === 'project' || (content?.kind === 'chat' && content.chatId === home.chatId))} />
-          </FoldThisColumn.Provider>
-        </PanelSlot>
-      ) : null}
-      <div ref={contentCell} className="relative flex min-h-0 min-w-0 flex-1 flex-col" style={anchor} data-block-content="">
-        {children}
-        {away ? <ShellRestoreLane><InnerSidebarFoldButton open={false} onClick={expand} /></ShellRestoreLane> : null}
-      </div>
-      {shown ? (
-        <>
+        <PanelSlot track={track} id="inner" edge={shown ? (
           <PanelResizeHandle
-            offset={edge}
             ariaLabel={translate('task.resizeInnerSidebar')}
+            anchor={`${edges}-inner`}
             getSize={() => width}
             minSize={INNER_SIDEBAR_MIN_WIDTH_PX}
             maxSize={() => innerSidebarMaxWidth(hostWidth)}
@@ -236,10 +245,19 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
               setColumnWidth(size, true);
             }}
           />
-          {/* The content's tab strip lies over the handle's right half: the guard after it makes that half resize, ❌ drag the window. */}
-          <PanelResizeDragGuard offset={edge} />
-        </>
+        ) : null}>
+          <FoldThisColumn.Provider value={fold}>
+            <HomeColumnBody home={home} place={blockId} active={home !== 'sample' && (content?.kind === 'project' || (content?.kind === 'chat' && content.chatId === home.chatId))} />
+          </FoldThisColumn.Provider>
+        </PanelSlot>
       ) : null}
+      <div ref={contentCell} className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-block-content="">
+        {children}
+        {away ? <ShellRestoreLane><InnerSidebarFoldButton open={false} onClick={expand} /></ShellRestoreLane> : null}
+      </div>
+      {/* The content's tab strip lies over the handle's right half: the guard after it makes that half resize, ❌ drag the window.
+          It comes and goes in a box that stays, like a slot's edge: ❌ flip the content cell's :last-child on a fold. */}
+      <div className="contents">{shown ? <PanelResizeDragGuard anchor={`${edges}-inner`} /> : null}</div>
     </div>
   );
 });

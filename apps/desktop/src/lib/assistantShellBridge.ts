@@ -58,8 +58,6 @@ export type AssistantShellSnapshot = {
   member: boolean | null
   /** 正在给它安家(云上正在开 / 本机正在建):入口那一格画转圈,❌ 画成坏掉或「没有」。 */
   preparing: boolean
-  /** #1931 住这台电脑的它在等自己的规则(助理 App 正在装):已经有它也画转圈,它的会话等规则到了才开。 */
-  rulesPending?: boolean
 }
 
 /** 壳往会话页里画的那几格(在 lib/shellSlots.ts 里登记为 `assistant:<格>`)。新增一格 = 这里加一个名字,壳那一侧配一个组件。 */
@@ -204,7 +202,6 @@ function sameSnapshot(a: AssistantShellSnapshot, b: AssistantShellSnapshot): boo
     // #1925 只差会员档、正在安家、换了账号的那一份也是新的:从前漏比,读到会员档 / 开始安家 / 换号后桥上一直是旧的。
     a.member === b.member && a.preparing === b.preparing && a.ownerId === b.ownerId && a.ownerAvatar === b.ownerAvatar &&
     // #1931 等不等自己的规则也要比:漏了,只变这一项的那一份被吞,栏顶那一格一直不转圈(或一直转)。
-    (a.rulesPending ?? false) === (b.rulesPending ?? false) &&
     JSON.stringify(a.cloud) === JSON.stringify(b.cloud) &&
     JSON.stringify(a.assistant) === JSON.stringify(b.assistant)
   )
