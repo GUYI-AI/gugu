@@ -157,7 +157,6 @@ import { persistedWorkspacePath, resolveSession } from '@main/core/projects/util
 import { RETIRED_REMOTE_WORKSPACE_MESSAGE } from '@main/core/workspaces/resolve-workspace-kind'
 import { archiveSession } from '@main/core/sessions/archiveSession'
 import { getSessions } from '@main/core/sessions/getSessions'
-export { acpStartInputFor } from '@main/core/acp/acp-start-input'
 import { sessionArchivalInventory, sessionArchivalState } from '@main/core/sessions/session-archival'
 export { sessionArchivalState as emdashSessionArchivalState, sessionMessageRefused as emdashSessionMessageRefused } from '@main/core/sessions/session-archival'
 import { mcpLibraryService, planLibraryMcpDelivery } from '@main/core/mcp-library/service'
@@ -332,7 +331,6 @@ export {
 export { getRuntimeUpgradeRequirement } from '@main/core/sessions/spawn-failure'
 export {
   setSessionMessageRouter,
-  setSessionMessageOutboxReady,
   type SessionMessageRouter,
 } from '@main/core/sessions/session-message-router'
 export {

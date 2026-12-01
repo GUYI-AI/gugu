@@ -9,7 +9,7 @@ import { resourceSamplingSince, sampleOnDemand } from './resource-sampler';
  * draws, through one projection. The reader was granted this, which is the consent to sample: with the setting off, a reading
  * starts the sampler for a while (`sampleOnDemand`), and history says honestly from when it has records.
  */
-export async function currentReading(): Promise<PublicResourceReading> {
+async function currentReading(): Promise<PublicResourceReading> {
   return publicResourceReading(await sampleOnDemand());
 }
 
