@@ -2698,13 +2698,9 @@ export class SessionCell {
     if (this.queuedSteeringInFlight) return;
     this.queuedSteeringInFlight = true;
     try {
-      while (!this.closeRequested && !this.promptEchoes.admissionClosed && !this.replayingHistory && !this.compacting && !this.reverting
-        && !this.queuedTurnFence
-        && this.machine.phase.kind === 'working' && this.settingsInFlight === 0
-        && this.settingsBlockedReason === null && this.machine.pendingPermissions.length === 0) {
-        const [head] = this.machine.queuedPrompts;
-        if (!head || head === this.blockedQueuedSteer || head.queueTiming !== 'next-tool-call'
-          || head.origin !== 'communication' || head.attachments?.length || head.files?.length || head.queueEdit || head.queueDispatching) return;
+      while (this.canSteerWaitingQueue()) {
+        const head = this.nextSteerableQueueHead();
+        if (!head) return;
         // Interrupt-only transports already own the next-tool boundary; retain the queue for WorkEnded.
         if (!this.supportsSteering && this.agent.interruptForMessage) {
           if (this.interruptedQueuedHead === head.id) return;
@@ -2721,22 +2717,7 @@ export class SessionCell {
         });
         void sending.then(result => admission.resolve(result), error => admission.resolve(acpErr.promptFailed(toSerializedError(error))));
         const result = await admission.promise;
-        const phaseAfterAdmission = this.sessionState.lifecycle;
-        // injected proves admission, not consumption. A receipt from a withdrawn generation
-        // cannot remove this input's replay copy, regardless of the cell's current phase.
-        const accepted = result.success && !result.data.queued && !this.closeRequested
-          && admissionGeneration === this.nativeAdmissionGeneration;
-        this.dispatch({ type: 'ReleaseQueuedPrompt', id: head.id, accepted });
-        if (!result.success) {
-          this.blockedQueuedSteer = this.machine.queuedPrompts.find(prompt => prompt.id === head.id) ?? null;
-          this.deps.logger.error('SessionCell: queued steering refused; input retained', {
-            sessionId: this.sessionId, promptId: head.id, error: result.error,
-          });
-          return;
-        }
-        if (!accepted) return;
-        // A normal promptRequired race may have opened a new foreground cycle.
-        if (phaseAfterAdmission === 'ready') this.releaseQueueAfterEdit();
+        if (!this.finishQueuedSteering(head, admissionGeneration, result)) return;
       }
     } catch (error) {
       this.deps.logger.error('SessionCell: queued steering failed; input retained', {
@@ -2745,6 +2726,42 @@ export class SessionCell {
     } finally {
       this.queuedSteeringInFlight = false;
     }
+  }
+
+  private canSteerWaitingQueue(): boolean {
+    return !this.closeRequested && !this.promptEchoes.admissionClosed && !this.replayingHistory && !this.compacting && !this.reverting
+      && !this.queuedTurnFence
+      && this.machine.phase.kind === 'working' && this.settingsInFlight === 0
+      && this.settingsBlockedReason === null && this.machine.pendingPermissions.length === 0;
+  }
+
+  private nextSteerableQueueHead(): QueuedPrompt | undefined {
+    const [head] = this.machine.queuedPrompts;
+    if (!head || head === this.blockedQueuedSteer || head.queueTiming !== 'next-tool-call'
+      || head.origin !== 'communication' || head.attachments?.length || head.files?.length || head.queueEdit || head.queueDispatching) return undefined;
+    return head;
+  }
+
+  private finishQueuedSteering(
+    head: QueuedPrompt, admissionGeneration: number, result: Result<{ queued: boolean }, AcpSendPromptError>,
+  ): boolean {
+    const phaseAfterAdmission = this.sessionState.lifecycle;
+    // injected proves admission, not consumption. A receipt from a withdrawn generation
+    // cannot remove this input's replay copy, regardless of the cell's current phase.
+    const accepted = result.success && !result.data.queued && !this.closeRequested
+      && admissionGeneration === this.nativeAdmissionGeneration;
+    this.dispatch({ type: 'ReleaseQueuedPrompt', id: head.id, accepted });
+    if (!result.success) {
+      this.blockedQueuedSteer = this.machine.queuedPrompts.find(prompt => prompt.id === head.id) ?? null;
+      this.deps.logger.error('SessionCell: queued steering refused; input retained', {
+        sessionId: this.sessionId, promptId: head.id, error: result.error,
+      });
+      return false;
+    }
+    if (!accepted) return false;
+    // A normal promptRequired race may have opened a new foreground cycle.
+    if (phaseAfterAdmission === 'ready') this.releaseQueueAfterEdit();
+    return true;
   }
 
   private requestSteering(
