@@ -400,14 +400,24 @@ async function withModelMenu(
     const platform = await (await import('@main/core/sessions/platform-model-selection')).sessionPlatformModel(row.id);
     const read = platform === undefined ? null : await (await import('./create-session')).createModels({ harness: row.provider, sessionView: 'general',
       model: platform ? 'platform:' + platform.modelId : row.config?.model });
-    const group = (read?.ok ? read.value.permissionOptions : null) ?? buildSessionPermissionOptions({ modeMap: declared,
-      ...(read && !read.ok ? { review: { allowed: false, reason: PERMISSION_OPTIONS_UNREADABLE } } : {}) });
-    options = { ...options, mode: group ? { ...group, selected: options.mode?.selected ?? (row.config?.permissionMode ? declared[row.config.permissionMode]?.id ?? null : null) } : null };
+    const mode = reviewPermissionOptions(row, declared, read, options);
+    options = { ...options, mode };
   }
   const modeMap = options.mode ? declared : undefined;
   const modelMenu = options.model ? await readSessionModelMenu(row.id, row.provider, includeOwnModelCatalog) : undefined;
   const permissionAgentName = options.mode ? modelMenu?.agentName ?? await readSessionPermissionAgentName(row.provider) : undefined;
   return { ...options, ...(modelMenu ? { modelMenu } : {}), ...(modeMap ? { modeMap } : {}), ...(permissionAgentName ? { permissionAgentName } : {}) };
+}
+
+function reviewPermissionOptions(
+  row: SessionRow,
+  declared: NonNullable<ReturnType<typeof declaredModeMap>>,
+  read: Awaited<ReturnType<typeof import('./create-session').createModels>> | null,
+  options: SessionpageSessionOptions,
+): SessionpageSessionOptions['mode'] {
+  const group = (read?.ok ? read.value.permissionOptions : null) ?? buildSessionPermissionOptions({ modeMap: declared,
+    ...(read && !read.ok ? { review: { allowed: false, reason: PERMISSION_OPTIONS_UNREADABLE } } : {}) });
+  return group ? { ...group, selected: options.mode?.selected ?? (row.config?.permissionMode ? declared[row.config.permissionMode]?.id ?? null : null) } : null;
 }
 
 /** 这家声明的权限档表;没声明(或不认识这家)就没有。 */
@@ -794,50 +804,87 @@ export async function send(input: InputAdmissionPayload, admissionFence?: () => 
   finally { admittingInputs.delete(key); }
 }
 
-async function sendOnce(input: InputAdmissionPayload, admissionFence?: () => void): Promise<InputAdmissionResult> {
-  const { conversationId, text, clientMessageId, files, attachments, annotations, steerIfBusy } = input;
-  const rejected = (code: string, message: string): InputAdmissionResult => {
-    try {
-      const prior = priorInputAdmission(input);
-      return prior === 'accepted'
-        ? { ok: true, value: { accepted: 'queued', admission: 'accepted', clientMessageId } }
-        : { ok: false, error: { code, message, admission: prior ?? 'rejected' } };
-    } catch (error) {
-      return { ok: false, error: { code: 'send_failed', message: (error as Error)?.message ?? String(error), admission: 'uncertain' } };
-    }
-  };
-  if (steerIfBusy !== undefined && steerIfBusy !== true) return rejected('invalid_request', '插话意图无效');
-  if (files !== undefined && !turnFileRefSchema.array().safeParse(files).success) return rejected('invalid_request', '附件引用无效');
-  if (attachments !== undefined && !promptAttachmentSchema.array().safeParse(attachments).success) return rejected('invalid_request', '附件引用无效');
-  if (annotations !== undefined && !turnAnnotationSchema.array().safeParse(annotations).success) return rejected('invalid_request', '评论无效');
-  if (clientMessageId !== undefined && (!clientMessageId.trim() || clientMessageId.length > 256)) return rejected('invalid_request', '消息标识无效');
-  if (!text.trim() && !files?.length && !attachments?.length && !annotations?.length) return rejected('empty_text', '消息是空的');
-  // Confirm custody before re-reading a provider or resolving files whose permissions may have changed.
+type InputRequestError = { code: string; message: string };
+
+function invalidPromptMetadata({ steerIfBusy, files, attachments, annotations }: InputAdmissionPayload): InputRequestError | undefined {
+  if (steerIfBusy !== undefined && steerIfBusy !== true) return { code: 'invalid_request', message: '插话意图无效' };
+  if (files !== undefined && !turnFileRefSchema.array().safeParse(files).success) return { code: 'invalid_request', message: '附件引用无效' };
+  if (attachments !== undefined && !promptAttachmentSchema.array().safeParse(attachments).success) return { code: 'invalid_request', message: '附件引用无效' };
+  if (annotations !== undefined && !turnAnnotationSchema.array().safeParse(annotations).success) return { code: 'invalid_request', message: '评论无效' };
+}
+
+function invalidSendInput(input: InputAdmissionPayload): InputRequestError | undefined {
+  const invalidMetadata = invalidPromptMetadata(input);
+  if (invalidMetadata) return invalidMetadata;
+  const { clientMessageId, text, files, attachments, annotations } = input;
+  if (clientMessageId !== undefined && (!clientMessageId.trim() || clientMessageId.length > 256)) {
+    return { code: 'invalid_request', message: '消息标识无效' };
+  }
+  if (!text.trim() && !files?.length && !attachments?.length && !annotations?.length) {
+    return { code: 'empty_text', message: '消息是空的' };
+  }
+}
+
+function admissionReadFailed(error: unknown): InputAdmissionResult {
+  return { ok: false, error: { code: 'send_failed', message: (error as Error)?.message ?? String(error), admission: 'uncertain' } };
+}
+
+function rejectedSend(input: InputAdmissionPayload, clientMessageId: string | undefined, code: string, message: string): InputAdmissionResult {
+  try {
+    const prior = priorInputAdmission(input);
+    return prior === 'accepted'
+      ? { ok: true, value: { accepted: 'queued', admission: 'accepted', clientMessageId } }
+      : { ok: false, error: { code, message, admission: prior ?? 'rejected' } };
+  } catch (error) {
+    return admissionReadFailed(error);
+  }
+}
+
+function priorSendResult(input: InputAdmissionPayload, clientMessageId: string | undefined): InputAdmissionResult | undefined {
   try {
     const prior = priorInputAdmission(input);
     if (prior === 'accepted') return { ok: true, value: { accepted: 'queued', admission: 'accepted', clientMessageId } };
     if (prior === 'uncertain') return { ok: false, error: { code: 'input_conflict', message: '原消息的接管记录尚无法确认', admission: 'uncertain' } };
   } catch (error) {
-    return { ok: false, error: { code: 'send_failed', message: (error as Error)?.message ?? String(error), admission: 'uncertain' } };
+    return admissionReadFailed(error);
   }
+}
+
+function sendToRuntimeFork(
+  { conversationId, text, clientMessageId, files, attachments, annotations, steerIfBusy }: InputAdmissionPayload,
+  admissionFence?: () => void,
+): InputAdmissionResult {
+  try {
+    admissionFence?.();
+    sessionLife().enqueue({ sessionId: conversationId, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'ordinary',
+      delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(files?.length ? { files } : {}), ...(attachments?.length ? { attachments } : {}),
+        ...(annotations?.length ? { annotations } : {}) } });
+    return { ok: true, value: { accepted: 'queued', admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
+  } catch (error) {
+    return { ok: false, error: { code: error instanceof SessionInputAdmissionError ? error.code ?? 'send_failed' : 'send_failed',
+      message: (error as Error)?.message ?? String(error), admission: sessionInputAdmission(error) } };
+  }
+}
+
+function sendDeliveryErrorCode(error: unknown): string {
+  return error instanceof SessionWriteError || error instanceof SessionInputAdmissionError ? error.code ?? 'send_failed' : 'send_failed';
+}
+
+async function sendOnce(input: InputAdmissionPayload, admissionFence?: () => void): Promise<InputAdmissionResult> {
+  const { conversationId, text, clientMessageId, files, attachments, annotations, steerIfBusy } = input;
+  const request = { conversationId, text, clientMessageId, files, attachments, annotations, steerIfBusy };
+  const invalid = invalidSendInput(request);
+  if (invalid) return rejectedSend(input, clientMessageId, invalid.code, invalid.message);
+  // Confirm custody before re-reading a provider or resolving files whose permissions may have changed.
+  const prior = priorSendResult(input, clientMessageId);
+  if (prior) return prior;
   // A side chat has no session row: its custody send lands in its fork entry's queue.
-  if (runtimeFork(conversationId)) {
-    try {
-      admissionFence?.();
-      sessionLife().enqueue({ sessionId: conversationId, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'ordinary',
-        delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(files?.length ? { files } : {}), ...(attachments?.length ? { attachments } : {}),
-          ...(annotations?.length ? { annotations } : {}) } });
-      return { ok: true, value: { accepted: 'queued', admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
-    } catch (error) {
-      return { ok: false, error: { code: error instanceof SessionInputAdmissionError ? error.code ?? 'send_failed' : 'send_failed',
-        message: (error as Error)?.message ?? String(error), admission: sessionInputAdmission(error) } };
-    }
-  }
+  if (runtimeFork(conversationId)) return sendToRuntimeFork(request, admissionFence);
   const row = readSessionRow(conversationId);
-  if (!row) return rejected('session_not_found', '这台机器上已没有这条任务');
+  if (!row) return rejectedSend(input, clientMessageId, 'session_not_found', '这台机器上已没有这条任务');
   // provider 为空 = 这一行没记下是哪家引擎；再往下走只会在插件表里抛一句认不出来的话。
   if (!row.provider?.trim()) {
-    return rejected('provider_unknown', '任务没有记下 provider，投不出去');
+    return rejectedSend(input, clientMessageId, 'provider_unknown', '任务没有记下 provider，投不出去');
   }
   // 还没开起来的会话(建的时候 agent 没起来,#6264):先按「再试一次」同一条路把它起来 —— 第一句话随之投递 ——
   // 再发这一句。❌ 直接唤醒:唤醒不带第一句,agent 会只看到后来这一句。
@@ -846,8 +893,8 @@ async function sendOnce(input: InputAdmissionPayload, admissionFence?: () => voi
     const accepted = await deliverSessionText(writeTargetFrom(row), input, admissionFence);
     return { ok: true, value: { ...accepted, admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
   } catch (error) {
-    if (sessionInputAdmission(error) === 'rejected') return rejected(error instanceof SessionWriteError || error instanceof SessionInputAdmissionError ? error.code ?? 'send_failed' : 'send_failed', (error as Error)?.message ?? String(error));
-    return { ok: false, error: { code: error instanceof SessionWriteError || error instanceof SessionInputAdmissionError ? error.code ?? 'send_failed' : 'send_failed',
+    if (sessionInputAdmission(error) === 'rejected') return rejectedSend(input, clientMessageId, sendDeliveryErrorCode(error), (error as Error)?.message ?? String(error));
+    return { ok: false, error: { code: sendDeliveryErrorCode(error),
       message: (error as Error)?.message ?? String(error), admission: sessionInputAdmission(error) } };
   }
 }
@@ -932,6 +979,25 @@ export async function respond(
   return result;
 }
 
+function respondHostOption(
+  timeline: SessionTimeline,
+  input: Extract<SessionpageSessionRespondRequest, { optionId: string }>,
+): SessionTimelineResult<SessionpageSessionRespondResult> | undefined {
+  // The host's own ask is settled here, on either kind of session.
+  const current = settlementOf(timeline, input.itemId);
+  if (current?.origin?.source === 'agent-question') return fail('answer_invalid', '请提交这道题的完整回答');
+  if (current?.origin) {
+    const source = askSourceSpec(current.origin.source);
+    if (!source) {
+      timeline.cancelSettlement(current.itemId);
+      const cancelled = settlementOf(timeline, current.itemId);
+      if (!cancelled) throw new Error('Cancelled request is missing from the timeline');
+      return { ok: true, value: { accepted: false, settlement: cancelled } };
+    }
+    if (source.raisedBy === 'host') return respondAsk(timeline, input, current);
+  }
+}
+
 async function respondOn(
   row: SessionRow,
   input: SessionpageSessionRespondRequest
@@ -951,19 +1017,8 @@ async function respondOn(
       if (question?.origin?.source === 'agent-question') return respondAskQuestion(timeline, input, question);
       return await respondQuestion(target, timeline, input);
     }
-    // D-31 The host's own ask: settled here, on either kind of session — no runtime to hand it to.
-    const current = settlementOf(timeline, input.itemId);
-    if (current?.origin?.source === 'agent-question') return fail('answer_invalid', '请提交这道题的完整回答');
-    if (current?.origin) {
-      const source = askSourceSpec(current.origin.source);
-      if (!source) {
-        timeline.cancelSettlement(current.itemId);
-        const cancelled = settlementOf(timeline, current.itemId);
-        if (!cancelled) throw new Error('Cancelled request is missing from the timeline');
-        return { ok: true, value: { accepted: false, settlement: cancelled } };
-      }
-      if (source.raisedBy === 'host') return respondAsk(timeline, input, current);
-    }
+    const hostReply = respondHostOption(timeline, input);
+    if (hostReply) return hostReply;
     // 这条腿上根本没有结算口 ⇒ 抢之前就拒,❌ 抢成 resolved 推出去再放回(#6739)。
     const unavailable = permissionChannelError(target, input.kind);
     if (unavailable) return fail(unavailable.code, unavailable.message);
