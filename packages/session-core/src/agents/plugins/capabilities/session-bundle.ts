@@ -26,6 +26,16 @@ import type {
   RetiredArtifact,
   TomlOverlay,
 } from './session-bundle-artifacts';
+import {
+  resolveUnitDelivery,
+  type Degradation,
+  type HarnessSessionSurface,
+  type McpDeliveryExtra,
+  type SurfaceScopedUnitDelivery,
+  type UnitDelivery,
+} from './session-bundle-delivery';
+import { matchesRuntimeCompatibility, type SessionRuntimeCompatibility } from './session-bundle-runtime-compat';
+import { citedEvidenceSchema, hasCitedEvidence } from './session-bundle-evidence';
 
 export type {
   AgentConfigRoot,
@@ -53,8 +63,19 @@ export type {
   RetiredArtifact,
   TomlOverlay,
 } from './session-bundle-artifacts';
+export {
+  resolveUnitDelivery,
+  unitDeliveryIsNativeAnywhere,
+  unitDeliveryIsNativeEverywhere,
+  type Degradation,
+  type HarnessSessionSurface,
+  type McpDeliveryExtra,
+  type SurfaceScopedUnitDelivery,
+  type UnitDelivery,
+} from './session-bundle-delivery';
+export { matchesRuntimeCompatibility, type SessionRuntimeCompatibility } from './session-bundle-runtime-compat';
+export { citedEvidenceSchema, EVIDENCE_CITATION_PATTERN, hasCitedEvidence } from './session-bundle-evidence';
 
-export type HarnessSessionSurface = 'acp' | 'tui' | 'app-server';
 export type SessionpageSessionSurface = Extract<HarnessSessionSurface, 'acp' | 'tui'>;
 
 /**
@@ -201,40 +222,6 @@ export interface SessionpageSessionIntegration {
   reason?: string;
 }
 
-/**
- * 一个 surface 的运行时兼容性声明。
- *
- * 只有 floor 一种形态 —— ❌ 不提供「恰好等于某个 patch 版本」的档。曾经有过（`exact-version`
- * 钉死 opencode `1.18.18`），它把「我们只测过这一版」编码成了「只有这一版能用」：装 `1.18.16`
- * 的用户读不出模型清单，装 `1.18.19` 的**同样**被拒。upstream 两三天发一个 patch，这种闸每
- * 发一次版就把全体用户锁在门外一次，是一条注定过期的护栏。
- *
- * floor 的语义是「低于此版本已知不可用」，因此它只该在拿到「某版本确实坏了」的证据时上移；
- * ❌ 不因为「我们只在某版本上测过」就把 floor 抬到那一版。
- */
-export type SessionRuntimeCompatibility =
-  | {
-      kind: 'semver-supported-floor';
-      supportedFloor: string;
-      /**
-       * First version this harness's integration does not support (a later major that changed its storage or flags).
-       * A version read at or above it is refused like one below the floor, with `unsupportedHint` as the remedy.
-       */
-      unsupportedFrom?: string;
-      /** What to install instead, shown when the version is at or above `unsupportedFrom`. */
-      unsupportedHint?: string;
-      versionArgs: readonly string[];
-      /** Probe the harness itself (the default) or the interpreter that launches it. */
-      runtime?: 'harness' | 'node';
-    }
-  | {
-      kind: 'semver-supported-ranges';
-      supportedRanges: readonly string[];
-      versionArgs: readonly string[];
-      /** Probe the harness itself (the default) or the interpreter that launches it. */
-      runtime?: 'harness' | 'node';
-    };
-
 /** Host transport topology for a session-TUI session; provider selection remains in the registry. */
 export type SessionTuiHostAdapter =
   | 'provider-session-bundle'
@@ -249,71 +236,6 @@ export type SessionpageHostAdapter = SessionTuiHostAdapter;
 export type SessionTuiDeliveryToolNames = {
   message: string;
 };
-
-export type Degradation = {
-  code: 'unsupported-channel' | 'violates-zero-residue' | 'upstream-broken' | 'unverified';
-  reason: string;
-};
-
-/** `X`:某一格自己多带的字段(只有 `mcp` 用,见 {@link McpDeliveryExtra})。 */
-export type UnitDelivery<C extends string, X extends object = {}> =
-  | ({ kind: 'native'; channel: C } & X)
-  | { kind: 'none'; degraded: Degradation };
-
-export type McpDeliveryExtra = {
-  /**
-   * 这条腿收得下哪几种传输。缺席 = stdio 和 http 都收。
-   * (antigravity 终端腿:共用的 `mcp_config.json` 里写不了每条会话的 env,只收 http。)
-   */
-  transports?: readonly ('stdio' | 'http')[];
-};
-
-/**
- * 一个能力单元的投递声明。
- *
- * 扁平写法(`{kind:'native'|'none'}`)= **两条腿同一个答案**,绝大多数家都是这样。
- *
- * `{kind:'per-surface'}` 用于**两条腿答案确实不同**的家 —— 不是为了灵活,是因为
- * 两条腿能递进去的东西本来就不一样(终端腿咕咕能定启动参数,协议腿只能用协议给的字段),
- * 而 behavior `agent-config-boundary` 明令 **❌ 不许借另一条腿的通道假装它有**。
- * 没有这一格,一家「PTY 腿真送到了、ACP 腿什么都没送」就只能二选一地撒谎:
- * 报 native 是替 ACP 腿吹牛,报 none 是把 PTY 腿真做到的事抹掉。
- *
- * ⚠️ 读取一律经 {@link resolveUnitDelivery},❌ 别直接读 `.kind`/`.channel` ——
- * `per-surface` 的 `.kind` 既不是 `'native'` 也不是 `'none'`,直接判会把「两条腿都通」
- * 静默读成「没通」。
- *
- * ⚠️ 这一格**只**开给 `units`。`coexistence` 那八条仍是单值 {@link UnitDelivery}:
- * 它们今天确实也有按腿分叉的实情(kimi 的注释里就写着「session-TUI 腿这四条一条都没有」),
- * 但那是**另一笔账**,要单独测量后再开 —— ❌ 别顺手把这一格铺过去,那等于在没有读数的
- * 情况下把八维一起改成可分叉,把「还没量」伪装成「已经分好了」。
- */
-export type SurfaceScopedUnitDelivery<C extends string, X extends object = {}> =
-  | UnitDelivery<C, X>
-  | {
-      kind: 'per-surface';
-      surfaces: Partial<Record<HarnessSessionSurface, UnitDelivery<C, X>>>;
-    };
-
-/**
- * 取这条腿上的实际投递。
- *
- * `per-surface` 里缺了该腿 = 作者漏写(descriptor 的 `surfaces` 已经声明这条腿存在),
- * 按铁律 fail loud 报错,❌ 不落回 `none` —— 那会把一个漏写伪装成一条如实的降级记录。
- */
-export function resolveUnitDelivery<C extends string, X extends object = {}>(
-  delivery: SurfaceScopedUnitDelivery<C, X>,
-  surface: HarnessSessionSurface
-): UnitDelivery<C, X> {
-  if (delivery.kind !== 'per-surface') return delivery;
-  const leaf = delivery.surfaces[surface];
-  if (leaf === undefined) {
-    throw new Error(
-      `per-surface unit delivery is missing surface '${surface}'`
-    );
-  }
-  return leaf;
-}
 
 /**
  * 这一家这条腿收不收咕咕经能力包送的 MCP、收哪几种传输(资源库 → MCP 勾选与送达都按它算)。
@@ -355,43 +277,6 @@ export function resolveSessionCredentialLifecycle(
   surface: HarnessSessionSurface,
 ): SessionCredentialLifecycle | null {
   return descriptor.credentialLifecycle?.[surface] ?? null;
-}
-
-/**
- * 这个单元是不是**每一条声明了的腿上都** native。
- *
- * 给「咕咕集成档」这类**整家**的问题用:一条腿通、另一条腿不通,整家就不算通 ——
- * ❌ 别改成 `some`,那就是让强的那条腿替弱的那条背书,正是 behavior 禁的那件事。
- */
-export function unitDeliveryIsNativeEverywhere(delivery?: {
-  kind?: string;
-  surfaces?: Record<string, { kind?: string }>;
-}): boolean {
-  if (delivery?.kind === 'native') return true;
-  if (delivery?.kind !== 'per-surface') return false;
-  const leaves = Object.values(delivery.surfaces ?? {});
-  return leaves.length > 0 && leaves.every((leaf) => leaf?.kind === 'native');
-}
-
-/**
- * 这一格**至少有一条腿**是 native。
- *
- * 与上面那个的分工要分清,❌ 别混用:
- *  · `…Everywhere` 回答「整家这一维通不通」——用于咕咕集成档那类**对外承诺**的判据;
- *  · `…Anywhere`   回答「这家有没有自己的物化器值得调」——用于**路由**,不是投递声明。
- *
- * ⚠️ 存在这个函数是因为按腿声明落地时踩过一次:`capability-bundle.ts` 的
- *    `declaresProviderMaterializedDelivery` 是扁平读 `kind === 'native'` 的,而 oh-my-pi 把
- *    最后一格扁平 native(mcp)改成按腿之后就**一格都不剩** ⇒ 它的终端腿当场失去物化器、
- *    会话起不来(CI 抓到)。路由判据要问的是「有没有」,不是「每条腿都有」。
- */
-export function unitDeliveryIsNativeAnywhere(delivery?: {
-  kind?: string;
-  surfaces?: Record<string, { kind?: string }>;
-}): boolean {
-  if (delivery?.kind === 'native') return true;
-  if (delivery?.kind !== 'per-surface') return false;
-  return Object.values(delivery.surfaces ?? {}).some((leaf) => leaf?.kind === 'native');
 }
 
 /**
@@ -592,28 +477,6 @@ export type ExtensionDelivery =
       carries: { mcp: 'none'; skills: 'none'; systemPrompt: 'module'; hooks: 'module' };
     }
   | { kind: 'none'; degraded: Degradation };
-
-/**
- * 出处必须落到一个**可复核的坐标**上,而不是一句说辞。
- *
- * 只接受两种形态:
- * - URL —— 官方文档 / 键位表 / 上游源码页(要求带点的主机名,`https://x` 这种占位不算);
- * - `owner/repo@<sha>` —— 上游源码的某一次提交,7–40 位 hex。
- *
- * 为什么必须机器判而不是靠 review:`evidence: z.string().min(1)` 只挡得住空串,挡不住
- * 「实测」「应该是」「同 claude」—— 这三种写法在评审里都读得过去,却在半年后上游改了键位时
- * **无从复核**。而键位填错的代价是往 pty 写错字节:杀掉用户正在跑的会话,界面上还报「已暂停」。
- *
- * ⚠️ 它判的是「有没有坐标」,判不了坐标是不是真的 —— 编一个 URL 照样过。这条闸的作用是把
- * 「懒得取证」和「取了证」分开,不是替人核对。❌ 别因为它挡不住伪造就把它放宽。
- */
-export const EVIDENCE_CITATION_PATTERN =
-  /(?:https?:\/\/[^\s/]+\.[^\s/]+\S*)|(?:[\w.-]+\/[\w.-]+@[0-9a-f]{7,40}\b)/;
-
-/** 这条出处串里有没有可复核的坐标(URL 或 `owner/repo@sha`)。 */
-export function hasCitedEvidence(evidence: string): boolean {
-  return EVIDENCE_CITATION_PATTERN.test(evidence);
-}
 
 /**
  * TUI 腿的中断键 —— 宿主往 pty 写的原始字节。
@@ -928,34 +791,6 @@ export function requiredExactRuntimeCompatibility(
     && descriptor.extension.format === 'opencode'
     ? SUPPORTED_EVENT_MODULE_SESSION_ACP_RUNTIME
     : null;
-}
-
-/**
- * 插件声明的 floor 是否可接受。
- *
- * 允许 declared **高于** required —— 插件拿到「某个更高的版本以下确实坏了」的证据时，能自己
- * 上移下界，不必回头改这里的结构常量。❌ 不允许更低：那等于插件单方面放宽核心的已知下界。
- */
-export function matchesRuntimeCompatibility(
-  declared: SessionRuntimeCompatibility | SessionRuntimeCompatibility[],
-  required: SessionRuntimeCompatibility,
-): boolean {
-  if (Array.isArray(declared)) return declared.some((entry) => matchesRuntimeCompatibility(entry, required));
-  if (declared.kind !== required.kind) return false;
-  if (declared.runtime !== required.runtime) return false;
-  if (declared.versionArgs.length !== required.versionArgs.length
-    || !declared.versionArgs.every((arg, index) => arg === required.versionArgs[index])) {
-    return false;
-  }
-  if (declared.kind === 'semver-supported-floor' && required.kind === 'semver-supported-floor') {
-    return semver.valid(declared.supportedFloor) !== null
-      && semver.gte(declared.supportedFloor, required.supportedFloor);
-  }
-  if (declared.kind === 'semver-supported-ranges' && required.kind === 'semver-supported-ranges') {
-    return declared.supportedRanges.length === required.supportedRanges.length
-      && declared.supportedRanges.every((range, index) => range === required.supportedRanges[index]);
-  }
-  return false;
 }
 
 export type SessionMcpServer =
@@ -1613,12 +1448,6 @@ const sessionpageInjectionDeclarationSchema = z.object({
     });
   }
 });
-
-/** 带可复核坐标的出处串(见 `hasCitedEvidence`);声明会话级通道的各格共用。 */
-export const citedEvidenceSchema = (label: string) =>
-  z.string().min(1).refine(hasCitedEvidence, {
-    message: `${label} evidence must cite a checkable source: a URL, or owner/repo@<sha>.`,
-  });
 
 const harnessSelfUpdateControlSchema = z.discriminatedUnion('kind', [
   z.object({
