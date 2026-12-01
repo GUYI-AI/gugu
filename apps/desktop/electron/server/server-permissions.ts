@@ -59,6 +59,28 @@ export function desiredMode(kind: 'dir' | 'file', name: string, mode: number): n
   return next === perm ? null : next
 }
 
+function fixServerEntry(io: TightenFs, uid: number | null, changes: PermissionChange[], target: string, kind: 'dir' | 'file'): boolean {
+  let stat: fs.Stats
+  try {
+    stat = io.lstatSync(target)
+  } catch {
+    return false
+  }
+  if (stat.isSymbolicLink()) return false
+  if (uid !== null && stat.uid !== uid) return false
+  const actualKind = stat.isDirectory() ? 'dir' : stat.isFile() ? 'file' : null
+  if (actualKind !== kind) return false
+  const to = desiredMode(kind, path.basename(target), stat.mode)
+  if (to === null) return true
+  try {
+    io.chmodSync(target, to)
+    changes.push({ path: target, from: stat.mode & 0o7777, to })
+  } catch {
+    // 改不了就算了(只读挂载等),下次启动再试
+  }
+  return true
+}
+
 /**
  * 把 server 数据目录收成只有本人能进。返回改过的每一项(给日志)。
  * `versions/` 只收到版本目录这一层:里面是安装包原样解出来的程序,不是数据,也太大。
@@ -68,28 +90,6 @@ export function tightenServerTree(home: string, options: TightenOptions = {}): P
   const uid = options.uid === undefined ? (typeof process.getuid === 'function' ? process.getuid() : null) : options.uid
   let budget = options.maxEntries ?? 20_000
   const changes: PermissionChange[] = []
-
-  const fix = (target: string, kind: 'dir' | 'file'): boolean => {
-    let stat: fs.Stats
-    try {
-      stat = io.lstatSync(target)
-    } catch {
-      return false
-    }
-    if (stat.isSymbolicLink()) return false
-    if (uid !== null && stat.uid !== uid) return false
-    const actualKind = stat.isDirectory() ? 'dir' : stat.isFile() ? 'file' : null
-    if (actualKind !== kind) return false
-    const to = desiredMode(kind, path.basename(target), stat.mode)
-    if (to === null) return true
-    try {
-      io.chmodSync(target, to)
-      changes.push({ path: target, from: stat.mode & 0o7777, to })
-    } catch {
-      // 改不了就算了(只读挂载等),下次启动再试
-    }
-    return true
-  }
 
   const walk = (dir: string, depth: number): void => {
     let entries: fs.Dirent[]
@@ -105,27 +105,31 @@ export function tightenServerTree(home: string, options: TightenOptions = {}): P
       if (entry.isDirectory()) {
         // 一个 git 仓库 = 用户的项目:连它本身一概不碰。
         if (io.existsSync(path.join(full, '.git'))) continue
-        if (!fix(full, 'dir')) continue
+        if (!fixServerEntry(io, uid, changes, full, 'dir')) continue
         if (NO_DESCEND.has(entry.name)) continue
         // versions/<版本>/ 只收这一层
         if (depth === 0 && entry.name === 'versions') {
-          for (const version of safeList(io, full)) {
-            if (version.isDirectory() && !version.isSymbolicLink()) fix(path.join(full, version.name), 'dir')
-          }
+          fixVersionRoots(io, uid, changes, full)
           continue
         }
         walk(full, depth + 1)
       } else if (entry.isFile()) {
-        fix(full, 'file')
+        fixServerEntry(io, uid, changes, full, 'file')
       }
       // 套接字、管道:由所在目录(0700)挡住,不单独改
     }
   }
 
   if (!io.existsSync(home)) return changes
-  if (!fix(home, 'dir')) return changes
+  if (!fixServerEntry(io, uid, changes, home, 'dir')) return changes
   walk(home, 0)
   return changes
+}
+
+function fixVersionRoots(io: TightenFs, uid: number | null, changes: PermissionChange[], directory: string): void {
+  for (const version of safeList(io, directory)) {
+    if (version.isDirectory() && !version.isSymbolicLink()) fixServerEntry(io, uid, changes, path.join(directory, version.name), 'dir')
+  }
 }
 
 function safeList(io: TightenFs, dir: string): fs.Dirent[] {

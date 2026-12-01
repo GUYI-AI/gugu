@@ -9,7 +9,7 @@ import { writeThemePreference } from '@renderer/lib/theme/host-theme'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
-import '@renderer/features/assistant/assistant-today.css'
+import '@/session/renderer/features/apps/app-conversation.css'
 
 vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))

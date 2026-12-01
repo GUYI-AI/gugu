@@ -78,33 +78,15 @@ function readRequest(payload: unknown): PreviewRequest | null {
 
 const rpcError = (code: string, message: string): DeviceRpcResponse<never> => ({ error: { code, message } });
 
-export function createMessagePreviewHost(deps: MessagePreviewHostDeps): {
-  handlers: DeviceRpcHandlers;
-  sweep: () => string[];
-  dispose: () => void;
-  watchCount: () => number;
-} {
-  const now = deps.now ?? (() => Date.now());
-  const idleMs = deps.idleMs ?? SUBSCRIPTION_IDLE_MS;
-  const throttleMs = deps.throttleMs ?? MESSAGE_PREVIEW_THROTTLE_MS;
-  const warn = deps.warn ?? (() => undefined);
-  const epoch = randomUUID();
-  const watches = new Map<string, Watch>();
-  let disposed = false;
+type PreviewSubscription = (request: PreviewRequest) => Promise<DeviceRpcResponse<{ topic: string }>>;
 
-  const teardown = (watch: Watch) => {
-    if (watch.closed) return;
-    watch.closed = true;
-    watches.delete(watch.topic);
-    if (watch.timer) clearTimeout(watch.timer);
-    service.unsubscribe(watch.serviceSubscriptionId);
-    try {
-      watch.publisher.close();
-    } catch (error) {
-      warn('messagePreview: publisher close failed', { topic: watch.topic, error: String(error) });
-    }
-  };
-
+function createPreviewScheduler({ now, throttleMs, warn, epoch, turnLimit }: {
+  now: () => number;
+  throttleMs: number;
+  warn: NonNullable<MessagePreviewHostDeps['warn']>;
+  epoch: string;
+  turnLimit: () => number | undefined;
+}) {
   const publish = async (watch: Watch) => {
     if (watch.closed) return;
     watch.inFlight = true;
@@ -112,7 +94,7 @@ export function createMessagePreviewHost(deps: MessagePreviewHostDeps): {
     const force = watch.force;
     watch.force = false;
     try {
-      const read = await readSessionPreview(watch.sessionId, deps.turnLimit);
+      const read = await readSessionPreview(watch.sessionId, turnLimit());
       if (watch.closed) return;
       if (!read.ok) warn('messagePreview: snapshot failed', { topic: watch.topic, error: read.error });
       // 读不到也推:查看端照原错误码说是哪一种(记录不在这台机器上……),❌ 让它等满超时报「连不上」。
@@ -146,7 +128,61 @@ export function createMessagePreviewHost(deps: MessagePreviewHostDeps): {
     watch.timer.unref?.();
   };
 
-  const subscribe = async (request: PreviewRequest): Promise<DeviceRpcResponse<{ topic: string }>> => {
+  return schedule;
+}
+
+function teardownPreviewWatch(watch: Watch, watches: Map<string, Watch>, warn: NonNullable<MessagePreviewHostDeps['warn']>): void {
+  if (watch.closed) return;
+  watch.closed = true;
+  watches.delete(watch.topic);
+  if (watch.timer) clearTimeout(watch.timer);
+  service.unsubscribe(watch.serviceSubscriptionId);
+  try {
+    watch.publisher.close();
+  } catch (error) {
+    warn('messagePreview: publisher close failed', { topic: watch.topic, error: String(error) });
+  }
+}
+
+function withPreviewRequest(run: PreviewSubscription) {
+  return async (payload: unknown) => {
+    const request = readRequest(payload);
+    return request ? run(request) : rpcError('invalid_payload', 'chatId / agentId / subscriptionId 都是必填的');
+  };
+}
+
+function expirePreviewLeases(watches: Map<string, Watch>, cutoff: number, teardown: (watch: Watch) => void): string[] {
+  const dropped: string[] = [];
+  for (const watch of [...watches.values()]) {
+    for (const [lease, at] of [...watch.leases]) {
+      if (at > cutoff) continue;
+      watch.leases.delete(lease);
+      dropped.push(lease);
+    }
+    if (watch.leases.size === 0) teardown(watch);
+  }
+  return dropped;
+}
+
+export function createMessagePreviewHost(deps: MessagePreviewHostDeps): {
+  handlers: DeviceRpcHandlers;
+  sweep: () => string[];
+  dispose: () => void;
+  watchCount: () => number;
+} {
+  const now = deps.now ?? (() => Date.now());
+  const idleMs = deps.idleMs ?? SUBSCRIPTION_IDLE_MS;
+  const throttleMs = deps.throttleMs ?? MESSAGE_PREVIEW_THROTTLE_MS;
+  const warn = deps.warn ?? (() => undefined);
+  const epoch = randomUUID();
+  const watches = new Map<string, Watch>();
+  let disposed = false;
+
+  const teardown = (watch: Watch) => teardownPreviewWatch(watch, watches, warn);
+
+  const schedule = createPreviewScheduler({ now, throttleMs, warn, epoch, turnLimit: () => deps.turnLimit });
+
+  const subscribe: PreviewSubscription = async (request) => {
     if (disposed) return rpcError('host_disposed', '这条设备频道已经拆了');
     const topic = messagePreviewTopic(request.chatId, request.agentId);
     const existing = watches.get(topic);
@@ -198,17 +234,11 @@ export function createMessagePreviewHost(deps: MessagePreviewHostDeps): {
     return subscribed.ok ? { result: { topic } } : { error: subscribed.error };
   };
 
-  const withRequest =
-    (run: (request: PreviewRequest) => Promise<DeviceRpcResponse<{ topic: string }>>) => async (payload: unknown) => {
-      const request = readRequest(payload);
-      return request ? run(request) : rpcError('invalid_payload', 'chatId / agentId / subscriptionId 都是必填的');
-    };
-
   const handlers: DeviceRpcHandlers = {
-    [MESSAGE_PREVIEW_RPC.subscribe]: withRequest(subscribe),
+    [MESSAGE_PREVIEW_RPC.subscribe]: withPreviewRequest(subscribe),
     // 保活与订阅同形:宿主重启后手里没有这份时,保活就地重建。
-    [MESSAGE_PREVIEW_RPC.keepalive]: withRequest(subscribe),
-    [MESSAGE_PREVIEW_RPC.unsubscribe]: withRequest(async (request) => {
+    [MESSAGE_PREVIEW_RPC.keepalive]: withPreviewRequest(subscribe),
+    [MESSAGE_PREVIEW_RPC.unsubscribe]: withPreviewRequest(async (request) => {
       const topic = messagePreviewTopic(request.chatId, request.agentId);
       const watch = watches.get(topic);
       watch?.leases.delete(request.subscriptionId);
@@ -217,23 +247,9 @@ export function createMessagePreviewHost(deps: MessagePreviewHostDeps): {
     }),
   };
 
-  const sweep = (): string[] => {
-    const cutoff = now() - idleMs;
-    const dropped: string[] = [];
-    for (const watch of [...watches.values()]) {
-      for (const [lease, at] of [...watch.leases]) {
-        if (at > cutoff) continue;
-        watch.leases.delete(lease);
-        dropped.push(lease);
-      }
-      if (watch.leases.size === 0) teardown(watch);
-    }
-    return dropped;
-  };
-
   return {
     handlers,
-    sweep,
+    sweep: () => expirePreviewLeases(watches, now() - idleMs, teardown),
     watchCount: () => watches.size,
     dispose: () => {
       disposed = true;

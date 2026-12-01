@@ -92,8 +92,7 @@ export function readQuestion(update: Pick<Extract<NormalizedEvent, { kind: 'tool
   const plan = typeof raw?.plan === 'string' ? raw.plan : null;
   const title =
     (typeof question?.question === 'string' && question.question) || plan || toolName;
-  const header = typeof question?.header === 'string' ? question.header : null;
-  const detail = header ?? (question ? undefined : (plan ?? undefined));
+  const detail = questionDetail(question, plan);
 
   const options = readOptions(question);
 
@@ -108,15 +107,24 @@ export function readQuestion(update: Pick<Extract<NormalizedEvent, { kind: 'tool
     ...(toolName !== 'ExitPlanMode' && questions.length > 0
       ? {
           // 题面与 label 原样,❌ 裁剪:回答协议按问题原文与 label 原文对账,裁过的对不上。
-          questions: questions.map((q) => ({
-            question: typeof q.question === 'string' ? q.question : '',
-            ...(typeof q.header === 'string' ? { header: q.header } : {}),
-            // Claude 叫 multiSelect、opencode 叫 multiple;codex 只有单选。
-            multiSelect: q.multiSelect === true || q.multiple === true,
-            options: readOptions(q)
-          }))
+          questions: questions.map((q) => readSettlementQuestion(q))
         }
       : {})
+  };
+}
+
+function questionDetail(question: Record<string, unknown> | null, plan: string | null): string | undefined {
+  const header = typeof question?.header === 'string' ? question.header : null;
+  return header ?? (question ? undefined : (plan ?? undefined));
+}
+
+function readSettlementQuestion(q: Record<string, unknown>): SettlementQuestion {
+  return {
+    question: typeof q.question === 'string' ? q.question : '',
+    ...(typeof q.header === 'string' ? { header: q.header } : {}),
+    // Claude 叫 multiSelect、opencode 叫 multiple;codex 只有单选。
+    multiSelect: q.multiSelect === true || q.multiple === true,
+    options: readOptions(q)
   };
 }
 

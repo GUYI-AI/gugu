@@ -2,6 +2,7 @@ import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import { automations } from '@main/db/schema';
+import { setAgentScheduleDelivery } from './actions/deliverToAgent';
 import { runAgentScheduleAction } from './agent-schedules';
 import { AutomationScheduler } from './automation-scheduler';
 import { AutomationsService } from './automations-service';
@@ -22,10 +23,6 @@ vi.mock('@main/db/client', () => ({
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('@main/core/sessions/archiveSession', () => ({ archiveSession: vi.fn() }));
 vi.mock('./actions/sessionCreate', () => ({ executeSessionCreate: vi.fn() }));
-vi.mock('@main/core/sessions/session-orchestration', () => ({
-  messageSessionFrom: mocks.messageSessionFrom,
-  messageSessionDeliveryFrom: mocks.messageSessionFrom,
-}));
 
 // 2026-10-19 10:00 北京时间
 const NOW = Date.UTC(2026, 9, 19, 2, 0, 0);
@@ -35,6 +32,7 @@ const OTHER = { sessionId: 'other', projectId: 'project-1', provider: 'claude' }
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 
 beforeEach(async () => {
+  setAgentScheduleDelivery(mocks.messageSessionFrom);
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   fixture = await openFixture('empty');

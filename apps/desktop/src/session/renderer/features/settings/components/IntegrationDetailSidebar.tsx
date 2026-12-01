@@ -406,7 +406,7 @@ const DeviceAvailability = observer(function DeviceAvailability({ integration }:
   const machines: { key: string; label: string; online: boolean; host: LibraryHost }[] = [
     { key: LOCAL_LIBRARY_HOST.key, label: translate('task.deviceLocal'), online: true, host: LOCAL_LIBRARY_HOST },
     // #7199 个人助理住的那台不列(用户看不到它住在哪;它用的账号服务在「助理」App 的「连接应用 · 云端」)。
-    ...[...remoteHostsStore.hosts.values()].filter(({ device }) => !device.assistantHome).map(({ device }) => {
+    ...[...remoteHostsStore.hosts.values()].filter(({ device }) => !device.cloudComputerHost).map(({ device }) => {
       const host = machineLibraryHost({
         deviceId: device.id,
         deviceLabel: device.label,

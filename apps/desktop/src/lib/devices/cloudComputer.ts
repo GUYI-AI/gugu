@@ -249,7 +249,7 @@ export function wakeAndWaitOnline(deviceId: string, deps: { isOnline: (deviceId:
         noteSnapshotError(snapshot)
         cache.set({ available: true, snapshot })
       },
-    }).catch(error => { if (signal.aborted) throw error; return noteWakeFailure(error, deviceId) }).then(outcome => {
+    }).catch((error: unknown) => { if (signal.aborted) throw error; return noteWakeFailure(error, deviceId) }).then(outcome => {
       if (outcome === 'not-cloud') throw new CloudComputerWakeError('failed', `device ${deviceId} is not this account's cloud computer`)
       forgetRefusal(deviceId)
     }).finally(() => {
@@ -279,7 +279,7 @@ export function wakeAndWaitOnline(deviceId: string, deps: { isOnline: (deviceId:
     const onAbort = () => finish(() => reject(deps.signal!.reason))
     // Cancelling one consumer leaves another explicit operation's wake alive.
     deps.signal!.addEventListener('abort', onAbort, { once: true })
-    shared.promise.then(() => finish(resolve), error => finish(() => reject(error)))
+    shared.promise.then(() => finish(resolve), (error: unknown) => finish(() => reject(error)))
     if (deps.signal!.aborted) onAbort()
   })
 }

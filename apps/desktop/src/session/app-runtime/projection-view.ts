@@ -69,7 +69,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
       if (text && pendingText.has(text.id)) pendingText.set(text.id, { ...text, state: result.status === 'rejected' ? 'not-sent' : 'unconfirmed', reason: result.reason });
       if (result.status === 'unknown') pause(new Error(result.reason));
       else options.error?.(new Error(result.reason));
-    }, error => {
+    }, (error: unknown) => {
       if (text && pendingText.has(text.id)) pendingText.set(text.id, { ...text, state: error instanceof ProjectionInputNotSent ? 'not-sent' : 'unconfirmed', reason: error instanceof ProjectionInputNotSent ? PROJECTION_NOT_SENT : PROJECTION_UNCONFIRMED });
       if (error instanceof ProjectionInputNotSent) options.error?.(error);
       else pause(error);

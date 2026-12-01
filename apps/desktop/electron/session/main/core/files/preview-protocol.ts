@@ -348,7 +348,7 @@ async function comparePreviewAssets(previewId: string, changedPaths: readonly st
       registration.assets.delete(path);
       continue;
     }
-    const current = read.ok ? assetHash(read.bytes) : `error:${read.response.status}`;
+    const current = previewReadFingerprint(read);
     if (current !== fingerprint) return true;
   }
   return false;
@@ -356,6 +356,10 @@ async function comparePreviewAssets(previewId: string, changedPaths: readonly st
 
 function assetHash(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
+}
+
+function previewReadFingerprint(read: Awaited<ReturnType<typeof readPreviewBytes>>): string {
+  return read.ok ? assetHash(read.bytes) : `error:${read.response.status}`;
 }
 
 /**
@@ -517,12 +521,7 @@ async function servePreviewRequest(url: URL, surface: PreviewSurface, range: str
 
   if (registration.source.kind === 'chat') return serveBesideDocument(url.hostname, registration, registration.source.chatId, resolved, range);
 
-  const assets = (registration.assets ??= new Map());
-  // A new request owns its eventual response, but does not erase bytes already supplied.
-  const asset: PreviewAsset = assets.get(resolved) ?? {};
-  const request = {};
-  asset.request = request;
-  assets.set(resolved, asset);
+  const recordAsset = trackServedAsset(url, registration, resolved, generation);
   const operation = new AbortController();
   const read = await withDeadline(readPreviewBytes(registration, resolved, operation.signal), PREVIEW_REQUEST_DEADLINE_MS, () => {
     operation.abort();
@@ -531,10 +530,7 @@ async function servePreviewRequest(url: URL, surface: PreviewSurface, range: str
     log.error('Preview resource read failed', { path: resolved, error: String(error) });
     return { ok: false as const, response: failurePage(registration.failureCopy, 'unavailable', 500, 'error') };
   });
-  if (registration.generation === generation && registry.get(url.hostname) === registration && assets.get(resolved) === asset && asset.request === request) {
-    if (!read.ok && read.response.status === 403) assets.delete(resolved);
-    else asset.fingerprint = read.ok ? assetHash(read.bytes) : `error:${read.response.status}`;
-  }
+  recordAsset(read);
   if (!read.ok) return read.response;
 
   const mimeType = mimeTypeFor(resolved);
@@ -553,6 +549,21 @@ async function servePreviewRequest(url: URL, surface: PreviewSurface, range: str
       'Cache-Control': 'no-store',
     },
   });
+}
+
+function trackServedAsset(url: URL, registration: PreviewRegistration, resolved: string, generation: number | undefined) {
+  const assets = (registration.assets ??= new Map());
+  // A new request owns its eventual response, but does not erase bytes already supplied.
+  const asset: PreviewAsset = assets.get(resolved) ?? {};
+  const request = {};
+  asset.request = request;
+  assets.set(resolved, asset);
+  return (read: Awaited<ReturnType<typeof readPreviewBytes>>): void => {
+    if (registration.generation === generation && registry.get(url.hostname) === registration && assets.get(resolved) === asset && asset.request === request) {
+      if (!read.ok && read.response.status === 403) assets.delete(resolved);
+      else asset.fingerprint = previewReadFingerprint(read);
+    }
+  };
 }
 
 /** 取一份资源的字节:本机读盘,别的机器经渲染层按块取。失败时直接给出该答的那个响应。 */
@@ -608,7 +619,7 @@ async function serveBesideDocument(previewId: string, registration: PreviewRegis
   const path = resolved.replace(/^\/+/, '');
   const copy = chatFolderCopy(registration.failureCopy);
   const csp = chatFolderPreviewCsp(`${PREVIEW_SCHEME}:`);
-  const beside = (registration.beside ??= new Map());
+  const beside = (registration.beside ??= new Map<string, Promise<BesideFile | null>>());
   let pending = beside.get(path);
   if (!pending) {
     pending = import('@main/core/extensions/app-files').then(({ besideChatDocument }) => besideChatDocument(chatId, path));

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildIntegrationListPayload } from './integration-payload-builder';
 import { builtinConnectionCatalog } from '@/components/connections/builtin-connection-catalog';
-import { integrationListCopy } from '@/components/assistant/assistant-panel-integrations';
+import { integrationListCopy } from '@/components/connections/connection-integrations';
 
 it('uses the execution host to hide unsupported CLI entries while retaining working applications', () => {
   const catalog = (platform: string, arch: string) => buildIntegrationListPayload('zh-CN', undefined, undefined, { platform, arch });

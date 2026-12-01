@@ -33,14 +33,14 @@ vi.mock('@main/db/client', () => ({ db: {
 } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
-vi.mock('./session-orchestration', () => ({ stopExactSessionpageSession: vi.fn(async () => true) }));
+vi.mock('./session-transport-stop', () => ({ stopExactSessionpageSession: vi.fn(async () => true) }));
 vi.mock('./sessions-on-screen', () => ({ sessionOnScreen: () => false }));
 vi.mock('./tui-resume-exactness', () => ({ tuiResumesExactly: () => true }));
 vi.mock('./utils', () => ({ mapSessionRowToSession: (row: unknown) => row }));
 
 import { makeTmuxSessionName } from '@main/core/pty/tmux-session-name';
 import { installIdleReclaim } from './install-idle-reclaim';
-import { stopExactSessionpageSession } from './session-orchestration';
+import { stopExactSessionpageSession } from './session-transport-stop';
 
 describe('idle reclaim resource enumeration', () => {
   let dispose: (() => void) | undefined;

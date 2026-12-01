@@ -59,7 +59,12 @@ describe('workspace operations after the host process loses its cache', () => {
       };
     });
     registry = (await import('./workspace-registry')).workspaceRegistry;
-    resolve = (await import('../projects/utils')).resolveWorkspace;
+    const utils = await import('../projects/utils');
+    const { workspaceBootstrapService } = await import('./workspace-bootstrap-service');
+    utils.setWorkspaceRestorer((projectId, workspaceId) =>
+      workspaceBootstrapService.ensureWorkspaceSetupForWorkspace(projectId, workspaceId)
+    );
+    resolve = utils.resolveWorkspace;
     files = (await import('../files/file-system/controller')).workspaceFileSystemController;
   });
 

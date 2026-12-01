@@ -5,11 +5,15 @@ import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { SshLinkFailure, SshLinkState } from '../../../shared/ssh-link'
 
+function outsideSshUpdate(problem: SshLinkFailure | null): boolean {
+  return problem !== 'outdated' && problem !== 'waitingIdle' && problem !== 'confirmationRequired' && problem !== 'updating'
+}
+
 // An update already observed on the host takes precedence over a pending local protocol probe.
 // Authentication, transport errors and explicit attempt failures keep their own cause.
 export function reportedSshUpdate(device: Pick<Device, 'status' | 'capabilities'>, problem: SshLinkFailure | null): SshLinkFailure | null {
   // status is the cloud observation; the device list also marks retryable SSH hosts is_online.
-  if (!isDeviceOnline(device.status) || (problem !== 'outdated' && problem !== 'waitingIdle' && problem !== 'confirmationRequired' && problem !== 'updating')) return problem
+  if (!isDeviceOnline(device.status) || outsideSshUpdate(problem)) return problem
   const caps = device.capabilities
   const update = caps?.server_update
   if (update && update.version !== caps.app_version) {

@@ -6,7 +6,7 @@ import { integrationErrorText } from '@renderer/features/integrations/integratio
 import { keptByPlatform } from '@renderer/features/integrations/integration-setup-model';
 import { integrationSections } from '@renderer/features/integrations/integration-sections';
 import { ConnectorMarketCatalog } from '@renderer/features/extensions/panel/connector-market-catalog';
-import { connectorState } from '@renderer/features/assistant/assistant-connector-status';
+import { connectorState } from '@/components/connections/connector-status';
 import { useIntegrationsContext } from '@renderer/features/integrations/integrations-provider';
 import { PageLoading } from '@renderer/lib/components/page-layout';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
