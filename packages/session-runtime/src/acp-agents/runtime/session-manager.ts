@@ -281,7 +281,7 @@ export function sessionOpenMeta(input: AcpStartInput): { _meta?: Record<string, 
  * The host supplied this session's credential: a Gugu platform ticket, or the person's own key from a model connection.
  * A refusal then speaks about that credential, never about the harness's sign-in on this machine (#6264).
  */
-export function usesHostCredentials(input: { platformAccessSessionId?: string; runContext: { customModel?: unknown } }): boolean {
+function usesHostCredentials(input: { platformAccessSessionId?: string; runContext: { customModel?: unknown } }): boolean {
   return Boolean(input.platformAccessSessionId || input.runContext.customModel);
 }
 
@@ -311,7 +311,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * ❌ 别退化成「只对某个 provider 加」:走到这里的每一条都是运行时分叉(`forkFromSessionId` 只有
  * 侧边聊天会给),没有哪一条 ACP 分叉是该留历史的。
  */
-export function ephemeralForkMeta(
+function ephemeralForkMeta(
   meta: Record<string, unknown> | undefined
 ): Record<string, unknown> {
   const base = meta ?? {};
@@ -3309,7 +3309,7 @@ type IAcpBehaviorDiscover = NonNullable<
 >;
 
 /** 合并两张命令表:这一家自己报的排前、同名以它为准;补出来的只补它没有的名字。 */
-export function mergeCommands(
+function mergeCommands(
   provider: readonly SessionCommandDefinition[],
   supplemental: readonly SessionCommandDefinition[] | undefined
 ): SessionCommandDefinition[] {

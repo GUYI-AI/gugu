@@ -114,7 +114,7 @@ type StatusProbe = {
  *    (`forgetRecentReadings`),所以在咕咕里登录、换账号之后的第一次读数一定是新探的。
  *    代价如实记:在咕咕之外(自己的终端里)登录,咕咕最多晚这一个窗口才看到,与「已登录」这一侧一直以来的代价相同。
  */
-export const AUTH_PROBE_REUSE_MS = 5 * 60_000;
+const AUTH_PROBE_REUSE_MS = 5 * 60_000;
 
 export class AgentAuthManager {
   private readonly scope: Scope;

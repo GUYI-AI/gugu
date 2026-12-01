@@ -36,7 +36,7 @@ export interface SessionMachineContext {
   configOptionIds?: readonly string[];
 }
 
-export function emptySessionMachineContext(): SessionMachineContext {
+function emptySessionMachineContext(): SessionMachineContext {
   return { modeIds: [], configOptionIds: [] };
 }
 
