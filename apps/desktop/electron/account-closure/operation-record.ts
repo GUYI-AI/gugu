@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { ClosureFailure } from './receipts'
-import type { AccountClosureV2ServerState } from '../../src/platform/accountClosureV2'
+import type { AccountClosureV2ServerState } from '../../shared/account-closure-v2'
 import type { ClosureV2Operation } from './v2-http'
 
 export type ClosureOperationPhase = 'captured' | 'registered' | 'challenge' | 'local-prepared' | 'prepared'

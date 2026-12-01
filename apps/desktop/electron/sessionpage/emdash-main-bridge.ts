@@ -60,6 +60,7 @@ export {
   emdashBirthGroup,
   // 资源库 → MCP:这条任务带上的那几台(会话能力包的桥问它)。
   emdashLibraryMcpForSession,
+  emdashLibrarySkillsForSession,
   emdashRecordLibraryMcp,
   // #4277 日志按账号分文件:宿主在 owner 边界处叫它,会话页那份 gugu-task.log 跟着切。
   setSessionpageLogFileOwner,

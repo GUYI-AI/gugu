@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { SshLinkFailure } from '@/lib/sshLink';
+import type { SshLinkFailure } from '../../../../../shared/ssh-link';
 import { remoteLinkFacts, reportedSshUpdate } from '@/lib/sshLinkOnline';
 import { machineNotice } from './machine-notice';
 import { describe, expect, it, vi } from 'vitest';

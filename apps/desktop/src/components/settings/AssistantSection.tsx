@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { refreshFailure } from '../../lib/replica'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { useTranslation } from 'react-i18next'
@@ -7,8 +6,6 @@ import { AssistantStatusGroups, OnboardingSlot } from '../assistant/AssistantShe
 import { ComputerHomeGroups } from '../assistant/ComputerHomeSettings'
 import { Avatar } from '../Avatar'
 import { AssistantNameInline } from '../assistant/AssistantNameInline'
-import { AgentSettingsModal } from '../agentsettings/AgentSettingsModal'
-import { Button } from '../ui/Button'
 import { ChevronRight, Clock, Database, Monitor, Plug, MessageCircle, SidebarMinimalistic } from '@/lib/icons'
 import { useAssistantHome } from '../../lib/useAssistantHome'
 import { useContactsStore } from '../../store/contactsContext'
@@ -38,7 +35,6 @@ export function AssistantSection({ available, onOpenSection, onOpenAssistantPage
   const device = cloudDeviceId ? devices.find((d) => d.device_id === cloudDeviceId) ?? null : null
   const name = contact?.display_name ?? t('rail')
 
-  const [lookOpen, setLookOpen] = useState(false)
 
   // 还没有咕咕:一页只画「安家」的流程(会员一键领取、非会员装在这台电脑上)。认它是谁还在读 / 读不到时照实说,❌ 当成没有。
   // 读到过、再读失败(比如留着的「还没有」):此刻不知道,照实说读不到,❌ 照旧的画「安家」。
@@ -101,7 +97,6 @@ export function AssistantSection({ available, onOpenSection, onOpenAssistantPage
             leading={<Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={44} isAgent />}
             title={<AssistantNameInline key={contact.id} name={contact.display_name} activation="double-click" onCommit={(next) => updateAgentProfile(contact.id, { name: next })} />}
             description={t('settingsPage.whoNote')}
-            control={<Button size="sm" onClick={() => setLookOpen(true)} data-testid="settings-assistant-look">{t('settingsPage.look')}</Button>}
             stack
           />
         ) : null}
@@ -141,7 +136,6 @@ export function AssistantSection({ available, onOpenSection, onOpenAssistantPage
           <AssistantStatusGroups snapshot={snapshot} device={device} assistantName={name} />
         </>
       ) : null}
-      {lookOpen && contact ? <AgentSettingsModal agent={contact} initialTab="look" zIndex="var(--z-settings-modal)" onClose={() => setLookOpen(false)} /> : null}
     </SettingsPage>
   )
 }

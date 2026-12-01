@@ -1,4 +1,4 @@
-import { isAccountClosureV2ErrorCode, type AccountClosureV2Native } from './accountClosureV2'
+import { isAccountClosureV2ErrorCode, type AccountClosureV2Native } from '../../shared/account-closure-v2'
 const failure = (code: string): never => { throw Object.assign(new Error(code), { code }) }
 async function invoke(type: string, handle?: unknown, confirmation?: unknown): Promise<unknown> {
   const api = window.electronAPI

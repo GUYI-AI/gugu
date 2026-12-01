@@ -22,12 +22,3 @@ export const TOAST_DWELL_MS: Record<ToastTier, number> = {
   warning: 5000,
   error: 6000,
 }
-
-/**
- * 需要读、可能要复制的那两档:文字可选中、给关闭钮。
- *
- * 停留翻倍之后「不可关闭」比「短暂遮挡」更难受,所以可读的那两档必须能被当场关掉。
- */
-export function isReadableTier(tier: ToastTier): boolean {
-  return tier === 'error' || tier === 'warning'
-}

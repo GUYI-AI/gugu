@@ -10,38 +10,36 @@ import { createAllFamilies } from '../../../../apps/desktop/electron/device-acti
 import { CORE_TOOL_RISKS, DEVICE_ACTION_RISKS } from '../../../../apps/desktop/electron/permissions/inventory'
 
 describe('service permission risk inventory', () => {
-  it('classifies the entire actual MCP composition, including catalog-only tools and both provision roles', async () => {
+  it('classifies the entire actual MCP composition, including catalog-only tools', async () => {
     const names = new Set<string>()
     setExtensionCheckAvailable(true)
     try {
-      for (const assistant of [false, true]) {
-        const host = createDesktopGuguMcpHost()
-        const client = new Client({ name: 'permission-inventory', version: '1' })
-        try {
-          await host.start()
-          const grant = await host.grant('permission-inventory', {
-            kind: 'social', ...(assistant ? { personalAssistant: true as const } : {}),
-            expectedOwnerUserId: 'inventory-owner', subjectId: 'inventory-agent', agentId: 'inventory-agent',
-            supabaseUrl: 'https://supabase.invalid', anonKey: 'test',
-            guguHome: join(tmpdir(), 'permission-inventory'), getAccessToken: async () => 'test',
-            runSessionAction: async () => ({}), runExtensionAction: async () => ({}),
-            webSearch: { available: () => true, run: async () => '' },
-          })
-          await client.connect(new StreamableHTTPClientTransport(new URL(grant.url), {
-            requestInit: { headers: { Authorization: `Bearer ${grant.capability}` } },
-          }))
-          for (const tool of (await client.listTools()).tools) names.add(tool.name)
-          let rows: string | null = '20'
-          while (rows) {
-            const result = await client.callTool({ name: 'catalog_list', arguments: { rows } })
-            expect(result.isError).not.toBe(true)
-            const text = (result.content as { type: string; text: string }[])[0]!.text
-            const page = JSON.parse(text) as { next: string | null; items: { call?: string }[] }
-            for (const item of page.items) if (item.call) names.add(item.call.split('(')[0]!)
-            rows = page.next
-          }
-        } finally { await client.close(); await host.dispose() }
-      }
+      const host = createDesktopGuguMcpHost()
+      const client = new Client({ name: 'permission-inventory', version: '1' })
+      try {
+        await host.start()
+        const grant = await host.grant('permission-inventory', {
+          kind: 'social',
+          expectedOwnerUserId: 'inventory-owner', subjectId: 'inventory-agent', agentId: 'inventory-agent',
+          supabaseUrl: 'https://supabase.invalid', anonKey: 'test',
+          guguHome: join(tmpdir(), 'permission-inventory'), getAccessToken: async () => 'test',
+          runSessionAction: async () => ({}), runExtensionAction: async () => ({}),
+          webSearch: { available: () => true, run: async () => '' },
+        })
+        await client.connect(new StreamableHTTPClientTransport(new URL(grant.url), {
+          requestInit: { headers: { Authorization: `Bearer ${grant.capability}` } },
+        }))
+        for (const tool of (await client.listTools()).tools) names.add(tool.name)
+        let rows: string | null = '20'
+        while (rows) {
+          const result = await client.callTool({ name: 'catalog_list', arguments: { rows } })
+          expect(result.isError).not.toBe(true)
+          const text = (result.content as { type: string; text: string }[])[0]!.text
+          const page = JSON.parse(text) as { next: string | null; items: { call?: string }[] }
+          for (const item of page.items) if (item.call) names.add(item.call.split('(')[0]!)
+          rows = page.next
+        }
+      } finally { await client.close(); await host.dispose() }
     } finally { setExtensionCheckAvailable(false) }
     // The project aliases remain callable through catalog_call during the compatibility window.
     // They are deliberately absent from both discovery surfaces.

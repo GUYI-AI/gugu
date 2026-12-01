@@ -1,7 +1,7 @@
 // #6264「会话页里的别的机器」:和别的机器的连接此刻处在哪一步,以及每一步给人看的那句话。
 // 侧栏机器名旁那颗点、聊天界面消息列表末尾那一行、真终端最后一行状态,都从这里取判据与措辞 ——
 // 三处说同一件事,❌ 各写一套。纯函数(翻译函数注入),每条判据都有单测。
-import type { SshLinkState } from '@/lib/sshLink';
+import type { SshLinkState } from '../../../../../shared/ssh-link';
 import type { RemoteHostDevice } from '../../../shared/remote-hosts';
 import { formatBytes, type ServerMachineNotice } from '@gugu/core/cloud/serverMachineHealth';
 import { cloudComputerFailureKindOf } from '@gugu/core/cloud/cloudComputer';

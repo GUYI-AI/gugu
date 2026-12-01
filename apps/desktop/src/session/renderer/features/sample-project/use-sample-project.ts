@@ -1,6 +1,6 @@
 import { comparer, reaction } from 'mobx';
 import { useEffect, useSyncExternalStore } from 'react';
-import type { SupportedLocale } from '@/i18n/locale';
+import type { SupportedLocale } from '../../../../../shared/locale';
 import { dismissSampleProject, readSampleProject, subscribeSampleProject } from '@/lib/sampleProject';
 import { useSidebarChatSignals } from '@/lib/sidebarChatsBridge';
 import { useAssistantShell } from '@renderer/features/assistant/assistant-shell';

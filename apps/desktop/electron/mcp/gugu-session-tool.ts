@@ -341,11 +341,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
 
 /**
  * 把 session_* 原子工具注册进已有 MCP server，动作交给宿主的会话分派器。
- *
- * F54: keep fixed definitions within each role. The coordinator omits device_call;
- * executors retain it, including those in the assistant's workspace. These are two
- * fixed surfaces, not per-session variants; assistants share their own prefix and
- * already have a different system prompt from executors. No shared settings deny.
+ * 一份固定的定义,不按会话变,模型前缀照样复用。
  * 调用方自己是终端还是面板(#4378 曾写进 session_spawn 的说明)由会话的 surface 自述块说
  * (capability-bundle.ts guguSessionSurfaceBody)。
  */
@@ -353,11 +349,6 @@ export function registerGuguSessionTools(
   server: McpServer,
   runAction: SessionDispatcher | undefined,
   track: GuguMcpRequestTracker,
-  personalAssistant = false,
 ): void {
-  const defs = personalAssistant ? SESSION_TOOL_DEFS.filter(def => def.name !== 'device_call').map(def=>def.name==='session_message'?{
-    ...def,description:'Send to session:/aid:/gugu: from session_peers. Chats: message_send.',
-    schema:(def.schema as z.ZodObject).extend({purpose:z.enum(['reply','task','new']).describe('reply: relay/question; task: result required; new: unrelated task.')}),
-  }:def) : SESSION_TOOL_DEFS
-  registerSessionpageTools(server, defs, runAction, (tool) => `${tool} is unavailable for this grant`, track)
+  registerSessionpageTools(server, SESSION_TOOL_DEFS, runAction, (tool) => `${tool} is unavailable for this grant`, track)
 }

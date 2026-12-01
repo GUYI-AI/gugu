@@ -1,7 +1,7 @@
 import { guguLink } from '@gugu/core/shared/ui/guguLink'
 import { platform } from '@/platform'
 import { i18n } from '@/i18n/runtime'
-import { FALLBACK_LOCALE, matchSupportedLocale } from '@/i18n/locale'
+import { FALLBACK_LOCALE, matchSupportedLocale } from '../../shared/locale'
 import { hostCatalog } from '../../shared/host-localization'
 import { readCachedDevices } from '@/store/devicesCache'
 import { directoryRows, liveDeviceSessions, rowOpens } from '@/session/shared/remote-sessions/session-directory'

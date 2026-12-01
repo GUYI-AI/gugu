@@ -6,7 +6,7 @@ import { createReactHarness } from '../../../../../../../tests/support/testHarne
 import { TabStripShell } from '@renderer/features/tabs/tab-bar';
 import { TabChip, TabSlot } from '@renderer/features/tabs/tab-bar/tab-chip';
 import { BlockHomeColumn, homeColumnAway } from '@renderer/features/sidebar/home-column';
-import { setInnerSidebarFolded } from '@renderer/features/sidebar/inner-sidebar-fold';
+import { blockColumnFolded, setBlockColumnFolded } from '@renderer/features/sidebar/inner-sidebar-fold';
 import { sidebarFolds } from '@renderer/features/sidebar/sidebar-folds';
 import {
   INNER_SIDEBAR_BODY_MIN_PX,
@@ -214,7 +214,7 @@ it('a block too narrow for column and content folds its own column away, without
   const ui = await renderBlock({ width: INNER_SIDEBAR_DEFAULT_WIDTH_PX + INNER_SIDEBAR_BODY_MIN_PX - 20 });
   await settled(ui, 0);
   expect(homeColumnAway('b')).toBe(true);
-  expect(sidebarFolds.has('inner'), 'the user\'s switch is untouched').toBe(false);
+  expect(blockColumnFolded('b', 'home'), 'the block\'s own fold is untouched').toBe(false);
   await act(async () => ui.expand()!.click());
   await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX);
   expect(homeColumnAway('b')).toBe(false);
@@ -251,7 +251,7 @@ it('folding the column takes its handle and guard away and leaves the expand but
   writeInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY, 320);
   const ui = await renderBlock();
   await settled(ui, 320);
-  await act(async () => runInAction(() => setInnerSidebarFolded(true)));
+  await act(async () => runInAction(() => setBlockColumnFolded('b', 'home', true)));
   expect(ui.handles()).toHaveLength(0);
   expect(ui.guards()).toHaveLength(0);
   await settled(ui, 0);

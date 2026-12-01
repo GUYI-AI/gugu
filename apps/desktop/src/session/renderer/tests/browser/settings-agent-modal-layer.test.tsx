@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { contact, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
-import { AssistantSection } from '@/components/settings/AssistantSection';
 import { AgentSettingsModal } from '@/components/agentsettings/AgentSettingsModal';
 import { AgentModelPicker } from '@/components/agentsettings/AgentModelPicker';
 import { Sheet } from '@/components/ui/Sheet';
@@ -23,9 +22,6 @@ vi.mock('@/lib/myAssistant', async (original) => ({
 }));
 vi.mock('@/lib/useAssistantHome', () => ({
   useAssistantHome: () => ({ mine: { reading: { state: 'value', value: { agentId: fixture.assistant.id, provisionDeviceId: null }, stale: false, error: null } }, contact: fixture.assistant, home: null, localDeviceId: null, snapshot: null, cloudDeviceId: null, cloudComputer: { state: 'value', value: { available: false }, stale: false, error: null }, devices: [] }),
-}));
-vi.mock('@/lib/avatarIdentity', async (original) => ({
-  ...await original<object>(), useIsAssistantAvatar: (id: string) => id === fixture.assistant.id,
 }));
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../../../../../tests/support/agentDisplayStatusTestDouble'));
 vi.mock('@/session/renderer/lib/ipc', async (original) => ({ ...await original<object>(), invokeOnMachine: async () => ({ ok: true }) }));
@@ -53,29 +49,15 @@ async function dialog() {
   return document.querySelector<HTMLElement>('[data-testid="agent-settings-modal"]')!;
 }
 
-// The assistant's settings page (drawn over its App's panel; nothing of it is in Settings) opens its figure dialog; its model
-// is a screen of that same page (AssistantSettingsPage), not a dialog.
-it.each(['look'])('the real %s settings dialog receives hits above the assistant settings page', async (entry) => {
-  await renderWithAppProviders(harness, <AssistantSection available={[]} onOpenSection={vi.fn()} onOpenModel={vi.fn()} />, {
-    auth: { id: 'owner-layer' }, contacts: { contacts: [contact(fixture.assistant)] },
-  });
-  const trigger = page.getByTestId(`settings-assistant-${entry}`);
-  await userEvent.click(trigger);
-  const modal = await dialog();
-  const box = modal.getBoundingClientRect();
-  const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-  expect(modal.contains(hit)).toBe(true);
-});
-
 it('keeps the default agent dialog outside Settings at the ordinary modal layer', async () => {
-  await renderWithAppProviders(harness, <AgentSettingsModal agent={contact(fixture.assistant)} initialTab="look" onClose={vi.fn()} />, {
+  await renderWithAppProviders(harness, <AgentSettingsModal agent={contact(fixture.assistant)} initialTab="profile" onClose={vi.fn()} />, {
     auth: { id: 'owner-layer' }, contacts: {},
   });
   const modal = await dialog();
   expect(getComputedStyle(modal.closest('.gg-sheet-viewport')!).zIndex).toBe('2000');
 });
 
-it.each(['look', 'aimodel'] as const)('one desktop Escape closes %s settings', async (initialTab) => {
+it.each(['profile', 'aimodel'] as const)('one desktop Escape closes %s settings', async (initialTab) => {
   const close = vi.fn();
   await renderWithAppProviders(harness, <AgentSettingsModal agent={contact(fixture.assistant)} initialTab={initialTab} onClose={close} />, {
     auth: { id: 'owner-layer' }, contacts: { contacts: [contact(fixture.assistant)] },

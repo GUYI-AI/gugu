@@ -7,7 +7,7 @@ import { WorkspaceLayout, WorkspaceContentLayout } from '@renderer/lib/layout/wo
 import { WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { BlockHomeColumn } from '@renderer/features/sidebar/home-column';
-import { setInnerSidebarFolded } from '@renderer/features/sidebar/inner-sidebar-fold';
+import { setBlockColumnFolded } from '@renderer/features/sidebar/inner-sidebar-fold';
 import { sidebarFolds } from '@renderer/features/sidebar/sidebar-folds';
 import { publishChatSummaries } from '@/lib/chatSummariesBridge';
 import '@/styles/tokens.css';
@@ -70,7 +70,7 @@ async function renderDesktop(theme: 'light' | 'dark', inner: boolean, folded = f
   // themes run with the desktop window's marker like the real main window.
   document.documentElement.dataset.windowMaterial = 'opaque';
   modules.open = open;
-  if (folded) runInAction(() => setInnerSidebarFolded(true));
+  if (folded) runInAction(() => setBlockColumnFolded('b', 'home', true));
   harness = createReactHarness();
   await harness.render(<div data-desktop-shell="" style={{ position: 'fixed', inset: 0, display: 'flex' }}>
     <div style={{ flex: 1, minWidth: 0, display: 'flex' }}>
@@ -201,7 +201,7 @@ for (const theme of ['light', 'dark'] as const) {
         if (until(frame)) return;
       }
     };
-    await act(async () => runInAction(() => setInnerSidebarFolded(true)));
+    await act(async () => runInAction(() => setBlockColumnFolded('b', 'home', true)));
     await record((frame) => frame.drawn < 0.5 && !frame.marked);
     const moving = frames.filter((frame) => frame.drawn > 0.5 && frame.drawn < open - 0.5);
     expect(moving.length, 'drawn on the way, not jumped').toBeGreaterThan(3);
@@ -214,7 +214,7 @@ for (const theme of ['light', 'dark'] as const) {
     expect(frames.at(-1)!.marked, 'landed: the card has its corners back').toBe(false);
 
     frames.length = 0;
-    await act(async () => runInAction(() => setInnerSidebarFolded(false)));
+    await act(async () => runInAction(() => setBlockColumnFolded('b', 'home', false)));
     await record((frame) => frame.drawn > open - 0.5 && frame.opacity === 1);
     expect(frames.every((frame) => frame.marked), 'unfolding: the card gives up its corners from the first frame').toBe(true);
   });

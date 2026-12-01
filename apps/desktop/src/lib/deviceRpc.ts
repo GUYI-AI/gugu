@@ -30,7 +30,7 @@ import {
   usesDeviceLink,
   type SshLinkHandle,
 } from './sshLinkChannel'
-import { SshLinkError, type SshLinkFailure } from './sshLink'
+import { SshLinkError, type SshLinkFailure } from '../../shared/ssh-link'
 import { rendererLogger } from './log'
 
 export type { DeviceRpcError, DeviceRpcResponse } from '@gugu/core/cloud/deviceRpcProtocol'

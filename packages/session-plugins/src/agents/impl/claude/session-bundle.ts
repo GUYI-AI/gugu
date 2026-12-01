@@ -82,6 +82,7 @@ export const CLAUDE_NATIVE_HOME = {
 
 export const claudeSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
+  skills: { configRoot: ['skills'], project: ['.claude/skills'], evidence: 'Claude Code reads <CLAUDE_CONFIG_DIR>/skills and <project>/.claude/skills (code.claude.com/docs skills).' },
   nativeHome: CLAUDE_NATIVE_HOME,
   configRoot: {
     ...CLAUDE_NATIVE_HOME,

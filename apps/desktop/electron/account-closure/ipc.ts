@@ -1,5 +1,5 @@
 import type { IpcMain, IpcMainInvokeEvent, BrowserWindow } from 'electron'
-import type { AccountClosureErrorCode, AccountClosureScope } from '../../src/platform/accountClosure'
+import type { AccountClosureErrorCode, AccountClosureScope } from '../../shared/account-closure'
 import type { createDesktopClosureService } from './service'
 
 export const DESKTOP_CLOSURE_CHANNEL = 'account-closure:local'

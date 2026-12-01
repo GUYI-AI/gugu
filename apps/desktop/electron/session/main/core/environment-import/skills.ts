@@ -4,8 +4,9 @@ import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parse } from 'yaml';
 import type { ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
+import { pluginRegistry } from '@gugu/session-plugins/agents';
 import {
-  AgentHomeSensitiveLinkError, checkAgentHomeImportSpace, initializeManagedAgentHome, resolveAgentHomeImportLink,
+  AgentHomeSensitiveLinkError, checkAgentHomeImportSpace, resolveAgentHomeImportLink,
   snapshotAgentHomeDirectory, streamImportFile, type AgentHomeDirectorySnapshot,
 } from '@gugu/session-core/agents/plugins/helpers';
 
@@ -40,7 +41,8 @@ export type CodexSkillScan = {
   counts: { codex: number; duplicates: number; custom: number };
   excludedRoots: { path: string; reason: 'built-in' | 'plugin-cache' | 'shared' }[];
 };
-type Options = { home: ResolvedAgentHome; signal?: AbortSignal };
+/** `targetRoot`: where copies land — the skill library's imported folder (#1800), not Codex's managed home. */
+type Options = { home: ResolvedAgentHome; targetRoot: string; signal?: AbortSignal };
 type Candidate = { item: CodexSkillItem; source: string };
 
 function inside(root: string, path: string): boolean {
@@ -115,15 +117,16 @@ async function metadata(root: string, snapshot: AgentHomeDirectorySnapshot, sign
   } finally { await handle.close(); }
 }
 
-async function inspect({ home, signal }: Options) {
+async function inspect({ home, targetRoot, signal }: Options) {
   signal?.throwIfAborted();
   const root = sourceRoot(home);
-  const targetRoot = join(home.configRoot, 'skills');
+  // Codex's own skill declaration is the one rule for what is not the person's: its built-ins, and the shared folders it
+  // reads itself (a Codex skill folder linking into one is already read from there).
+  const declared = pluginRegistry.get('codex')?.capabilities.sessionBundle.skills;
   const excludedRoots: CodexSkillScan['excludedRoots'] = [
-    { path: join(root, '.system'), reason: 'built-in' },
+    ...(declared?.builtIn ?? []).map((path) => ({ path: join(home.userConfigRoot, path), reason: 'built-in' as const })),
     { path: join(home.userConfigRoot, 'plugins', 'cache'), reason: 'plugin-cache' },
-    // A Codex skill folder that links into the shared folder is already read from there.
-    { path: join(home.osHomeDir, '.agents', 'skills'), reason: 'shared' },
+    ...(declared?.home ?? []).map((path) => ({ path: join(home.osHomeDir, path), reason: 'shared' as const })),
   ];
   const excluded = await Promise.all(excludedRoots.map(async ({ path }) => disk.realpath(path).catch((error: unknown) => {
     if (missing(error)) return resolve(path);
@@ -231,17 +234,16 @@ async function removeStaging(path: string): Promise<void> {
 
 async function publish(home: ResolvedAgentHome, candidate: Candidate, signal?: AbortSignal): Promise<void> {
   const { item, source } = candidate;
-  await initializeManagedAgentHome(home);
   const root = dirname(item.target);
-  try { await disk.mkdir(root, { mode: 0o700 }); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+  await disk.mkdir(root, { recursive: true, mode: 0o700 });
   if (!(await disk.lstat(root)).isDirectory()) throw new Error('Managed skill root is not a directory');
   // A hidden complete tree plus an exclusive visible link gives atomic publication without overwriting
-  // an existing target. This is the native skills directory, with no parallel registry or source marker.
+  // an existing target. Where it came from is recorded in the skill library (`recordImported`).
   const temporary = await disk.mkdtemp(join(root, '.gugu-skill-'));
   let published = false;
   try {
-    const copied = await snapshotAgentHomeDirectory(home, source, { destination: temporary, signal });
+    // The copier writes only below a Gugu-owned private root without links: here that root is the library's folder.
+    const copied = await snapshotAgentHomeDirectory({ ...home, shadowHome: root }, source, { destination: temporary, signal });
     const verified = await snapshotAgentHomeDirectory(home, temporary, { signal });
     const current = await snapshotAgentHomeDirectory(home, source, { signal });
     if (issueReason(copied) || issueReason(verified) || issueReason(current)
@@ -289,7 +291,10 @@ export async function importCodexSkills(
   }], signal);
   for (const candidate of selected) {
     signal?.throwIfAborted();
-    try { await publish(home, candidate, signal); candidate.item.status = 'imported'; }
+    try {
+      await publish(home, candidate, signal);
+      candidate.item.status = 'imported';
+    }
     catch (error) {
       signal?.throwIfAborted();
       const code = (error as NodeJS.ErrnoException).code;

@@ -1085,7 +1085,7 @@ export function createAppFiles(platform: FilesPlatform) {
     // content is never a version, and a stored file's older version is not its content. Read-only, from that version's bytes.
     if (row && args.expectedVersion !== undefined && (row.kind === 'document' || args.expectedVersion !== row.version)) {
       const file = (await fileFor(surface, { id: row.id }, args.expectedVersion))!;
-      return storedOpen(surface, entryOf(snapshotRow(row, file.revision)), 'ro', self, file);
+      return storedOpen(surface, await claimEntry(entryOf(snapshotRow(row, file.revision)), platform.claimant), 'ro', self, file);
     }
     if (stored) return storedOpen(surface, await entryOne(token, row!, actor), access, self);
     const epoch = usable ? opening.epoch : row!.epoch;

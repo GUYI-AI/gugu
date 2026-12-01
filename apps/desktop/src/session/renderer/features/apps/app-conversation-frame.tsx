@@ -122,7 +122,7 @@ export function AppConversationFrame({ extensionId, tabKind }: {
         <section className="ta-panel" data-testid="app-conversation-panel">
           {layer ? <AppHostLayerView extensionId={extensionId} kind={layer} onCollapse={() => setCollapsed(true)} /> : (
             <>
-              <AppPagePlace extensionId={extensionId} tabKind={tabKind} />
+              <AppPagePlace tabKind={tabKind} />
               <div style={CORNER} data-testid="app-conversation-panel-corner">
                 <button type="button" className="ta-circle ta-panel-collapse" style={{ pointerEvents: 'auto' }} aria-label={t('panel.collapse')} title={t('panel.collapse')} onClick={() => setCollapsed(true)} data-testid="app-conversation-panel-collapse">
                   <PanelToggleIcon side="right" open />

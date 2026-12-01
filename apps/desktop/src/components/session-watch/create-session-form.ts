@@ -11,7 +11,7 @@ import type {
   SessionpageSessionSummary,
 } from '@gugu/session-core/session-record/contract'
 import { createModelName } from './session-model-menu'
-import { canUseOwnCreateModels, defaultCreateModel, offeredInCreateMenu } from '@/lib/createModelDefault'
+import { canUseOwnCreateModels, defaultCreateModel, offeredInCreateMenu } from '../../../shared/create-model-default'
 import { PREFERRED_SESSION_PROVIDERS } from '@/session/shared/core/sessions/new-session-defaults'
 
 /**

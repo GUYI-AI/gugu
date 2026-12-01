@@ -1,4 +1,4 @@
-import { observable, runInAction } from 'mobx';
+import { comparer, observable, reaction, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { readableTopic } from '@/lib/readableTopic';
@@ -28,7 +28,7 @@ import { RESTORE_LANE_FOLLOWER, ShellRestoreLane } from '@renderer/lib/component
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { viewAnchor, innerSidebarChat, type InnerSidebarRoomAnchor } from './inner-sidebar-anchor';
 import { chatViewOf, homeRoomOfSession } from './inner-sidebar-scope';
-import { innerSidebarFolded, setInnerSidebarFolded } from './inner-sidebar-fold';
+import { blockColumnFolded, FoldThisColumn, forgetGoneBlockFolds, setBlockColumnFolded, startBlockColumn, type BlockFoldShape } from './inner-sidebar-fold';
 import { publishPanelToggle } from '@/lib/panelToggles';
 import { publishInnerSidebarPresent } from '@/lib/innerSidebarBridge';
 import { HomeColumnBody, innerSidebarShownFor } from './inner-sidebar';
@@ -75,6 +75,8 @@ function setColumnWidth(width: number, persist: boolean): void {
 const awayBlocks = observable.set<string>();
 /** Blocks whose column is drawn: the content beside it gives up its left corners to it (desktop-shell.css @@@inner-on-card). */
 const besideBlocks = observable.set<string>();
+/** Blocks that draw a column, and what they show as it folds (@@@block-fold): the workspace switch acts on the focused one. */
+const columnShapes = observable.map<string, BlockFoldShape>();
 export const homeColumnAway = (blockId: string | null | undefined): boolean => !!blockId && awayBlocks.has(blockId);
 export const homeColumnBeside = (blockId: string | null | undefined): boolean => !!blockId && besideBlocks.has(blockId);
 
@@ -97,8 +99,10 @@ function useWidth(ref: React.RefObject<HTMLElement | null>): number | null {
 /**
  * A block with its home's column: [column | content]. The content cell carries the block's anchor (a task page is drawn
  * over it, screen-frame anchoredToBlock), so a task sits beside its column like a chat does.
- * Folding is the one global switch (inner-sidebar-fold, 「全局记住」); a block too narrow for column and content folds its
- * own column away without touching that switch, and its expand button opens it here until the block is wide again.
+ * Folding is this block's, for what it shows (@@@block-fold): a topic starts folded, any other home as the last one was
+ * left; from then on only this block changes it. A block too narrow
+ * for column and content folds its own column away without touching that, and its expand button opens it here until the
+ * block is wide again.
  */
 export const BlockHomeColumn = observer(function BlockHomeColumn({
   blockId,
@@ -125,7 +129,9 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
   const crowded = hostWidth !== null && hostWidth - width < INNER_SIDEBAR_BODY_MIN_PX;
   const [openedCrowded, setOpenedCrowded] = useState(false);
   useEffect(() => { if (!crowded) setOpenedCrowded(false); }, [crowded]);
-  const folded = innerSidebarFolded.get();
+  // A topic (or a topic's App) is drawn beside its group's column; everything else beside its own home's.
+  const shape: BlockFoldShape = home !== null && home !== 'sample' && chatId !== null && chatId !== home.chatId ? 'topic' : 'home';
+  const folded = blockColumnFolded(blockId, shape);
   const shown = home !== null && !folded && (!crowded || openedCrowded);
   const away = home !== null && !shown;
   const homeKey = home === 'sample' ? 'sample' : home?.chatId ?? null;
@@ -133,6 +139,12 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
     runInAction(() => { if (away) awayBlocks.add(blockId); else awayBlocks.delete(blockId); });
     return () => runInAction(() => { awayBlocks.delete(blockId); besideBlocks.delete(blockId); });
   }, [blockId, away]);
+  useLayoutEffect(() => {
+    if (home === null) return;
+    startBlockColumn(blockId, shape);
+    runInAction(() => columnShapes.set(blockId, shape));
+    return () => runInAction(() => { if (columnShapes.get(blockId) === shape) columnShapes.delete(blockId); });
+  }, [blockId, shape, home === null]);
   // Where the column goes (PanelTrack): a fold or an unfold moves on the spring; a width, a crowded block, a mount jump.
   const { track, edge } = useInnerColumnTrack();
   const placed = useRef<boolean | null>(null);
@@ -190,12 +202,15 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
     return () => runInAction(() => { if (innerSidebarShownFor.get() === homeKey) innerSidebarShownFor.set(null); });
   }, [shown, homeKey]);
   const resized = useRef(false);
-  const expand = () => (folded ? setInnerSidebarFolded(false) : setOpenedCrowded(true));
+  const expand = () => (folded ? setBlockColumnFolded(blockId, shape, false) : setOpenedCrowded(true));
+  const fold = useCallback(() => setBlockColumnFolded(blockId, shape, true), [blockId, shape]);
   return (
     <div ref={hostRef} className="relative flex min-h-0 min-w-0 flex-1" data-block-home={homeKey ?? undefined}>
       {home ? (
         <PanelSlot track={track} id="inner">
-          <HomeColumnBody home={home} place={blockId} active={home !== 'sample' && (content?.kind === 'project' || (content?.kind === 'chat' && content.chatId === home.chatId))} />
+          <FoldThisColumn.Provider value={fold}>
+            <HomeColumnBody home={home} place={blockId} active={home !== 'sample' && (content?.kind === 'project' || (content?.kind === 'chat' && content.chatId === home.chatId))} />
+          </FoldThisColumn.Provider>
         </PanelSlot>
       ) : null}
       <div ref={contentCell} className="relative flex min-h-0 min-w-0 flex-1 flex-col" style={anchor} data-block-content="">
@@ -230,18 +245,29 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
 });
 
 /**
- * The workspace's one switch for every block's column (@@@panel-toggles: the View menu, the shortcut), and the mark the
- * shell reads to drop a group head's topics button (the column has it). Off the screen views the list highlights no home.
+ * The workspace's switch for the focused block's column (@@@panel-toggles: the View menu, the shortcut; @@@block-fold), and
+ * the mark the shell reads to drop a group head's topics button (the column has it). A focused block with no column (a DM,
+ * an App) has nothing to fold. Off the screen views the list highlights no home.
  */
 export function useHomeColumnSwitch(onScreen: boolean): void {
   const { translate } = useSessionMessages();
-  const folded = innerSidebarFolded.get();
+  const focused = screenLayout.focusedBlockId;
+  const shape = focused ? columnShapes.get(focused) : undefined;
+  const folded = !!focused && !!shape && blockColumnFolded(focused, shape);
   const label = translate(folded ? 'sidebar.expandInner' : 'sidebar.collapseInner');
-  useLayoutEffect(() => publishPanelToggle('column:inner', { open: !folded, label, toggle: () => setInnerSidebarFolded(!folded) }), [folded, label]);
+  useLayoutEffect(() => publishPanelToggle('column:inner', {
+    open: !folded, label, toggle: () => { if (focused && shape) setBlockColumnFolded(focused, shape, !folded); },
+  }), [focused, shape, folded, label]);
   useEffect(() => {
     publishInnerSidebarPresent(true);
     return () => publishInnerSidebarPresent(false);
   }, []);
+  // A block that leaves every screen takes its folds with it: a restart reuses `block-N` for a new block.
+  useEffect(() => reaction(
+    () => [...screenLayout.blocks.keys(), ...screenLayout.parked.flatMap((group) => Object.keys(group.blocks))].sort(),
+    forgetGoneBlockFolds,
+    { equals: comparer.structural },
+  ), []);
   useEffect(() => {
     if (!onScreen) runInAction(() => innerSidebarChat.set(null));
   }, [onScreen]);

@@ -22,13 +22,9 @@ vi.mock('../../../../apps/desktop/src/session/renderer/features/assistant/assist
 vi.mock('../../../../apps/desktop/src/components/assistant/AssistantProjectsLibrary', () => ({ AssistantProjectsLibrary: () => <div data-testid="page-projects" /> }));
 vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/assistant-app-counts', () => ({ AssistantAppCountsSource: () => null }));
 vi.mock('../../../../apps/desktop/src/lib/myAssistant', () => ({ myAssistant: { peek: () => ({ state: 'unknown' }), fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => undefined }, useMyAssistant: () => ({ state: 'unknown' }) }));
-// The engine draws in WebGL, which jsdom has not: who is drawn, and how big, is what is checked here.
-vi.mock('../../../../apps/desktop/src/components/assistantFigure/AssistantFigure', () => ({
-  AssistantFigure: ({ id, size, look }: { id: string; size: number; look?: unknown }) => <div data-testid={`avatar-${id}`} data-size={size} data-look={look ? 'default' : 'own'} />,
-}));
 
 const { installAssistantShellBridge, publishAssistantShell } = await import(`${D}/lib/assistantShellBridge`);
-const { AppHostLayerFrame, openAssistantLayer, setAssistantFigure, appPageNewDocument, pageKey, resetMountedAppPagesForTest, useAppHostLayer } = await import(`${D}/session/renderer/features/apps/app-host-layer`);
+const { AppHostLayerFrame, openAssistantLayer, appPageNewDocument, pageKey, resetMountedAppPagesForTest, useAppHostLayer } = await import(`${D}/session/renderer/features/apps/app-host-layer`);
 const { installAppHostLayerBridge, readAppHostLayerBridge, resetAppHostLayersForTest, setAppHostLayerAccount } = await import(`${D}/lib/appHostLayerBridge`);
 installAppHostLayerBridge();
 
@@ -46,7 +42,7 @@ let root: Root;
 let container: HTMLDivElement;
 const shown = () => [...container.querySelectorAll('[data-testid]')].map((node) => node.getAttribute('data-testid'));
 const mount = () => act(() => root.render(<AppHostLayerFrame extensionId={APP} tabKind={`${APP}.main`} />));
-/** The App's page where it stands (a box around it, for the figure, 44). */
+/** The App's page where it stands. */
 const PAGE = ['app-page-anchor', 'app-page'];
 const PANEL = pageKey(null, 'dock');
 const open = (screen: 'settings' | 'projects', owner = OWNER) => act(() => openAssistantLayer(APP, screen, owner, PANEL));
@@ -149,73 +145,3 @@ describe('the host layer over an App\'s panel', () => {
   });
 });
 
-describe('the assistant\'s figure over an App\'s page', () => {
-  const WHERE = { x: 24, y: 40, size: 96 };
-  const drawn = () => document.body.querySelector('[data-testid="app-assistant-figure"]') as HTMLElement | null;
-  const figure = (over: Record<string, unknown> = {}) => act(() => setAssistantFigure(APP, { figure: WHERE, ownerId: OWNER, who: 'assistant', from: PANEL, ...over } as never));
-
-  it('the assistant itself, at the place the page said, over the page, clipped to it and letting clicks through; null takes it away', () => {
-    mount();
-    figure();
-    const over = drawn()!;
-    expect(over.dataset.who).toBe('assistant');
-    expect(over.style.position).toBe('fixed');
-    expect(over.style.overflow).toBe('hidden');
-    expect(over.style.pointerEvents).toBe('none');
-    const spot = over.firstElementChild as HTMLElement;
-    expect([spot.style.left, spot.style.top, spot.style.width]).toEqual(['24px', '40px', '96px']);
-    expect(over.querySelector('[data-testid="avatar-44000000-0000-4000-8000-000000000004"]')?.getAttribute('data-size')).toBe('96');
-    act(() => setAssistantFigure(APP, null));
-    expect(drawn()).toBeNull();
-  });
-
-  it('with no assistant yet: the setup guide\'s bird', () => {
-    act(() => publishAssistantShell(shell({ assistantState: 'none', assistant: null, setup: 'shell' })));
-    mount();
-    figure({ who: 'draft' });
-    expect(drawn()?.dataset.who).toBe('draft');
-    expect(drawn()?.querySelector('[data-testid="avatar-assistant-draft"]')?.getAttribute('data-look')).toBe('default');
-  });
-
-  it('refused, drawing nothing: no panel on screen, another account, the assistant where the window shows none, the bird where it shows one', () => {
-    expect(() => setAssistantFigure(APP, { figure: WHERE, ownerId: OWNER, who: 'assistant', from: PANEL })).toThrow();
-    mount();
-    expect(() => setAssistantFigure(APP, { figure: WHERE, ownerId: OTHER, who: 'assistant', from: PANEL })).toThrow();
-    expect(() => setAssistantFigure(APP, { figure: WHERE, ownerId: OWNER, who: 'draft', from: PANEL })).toThrow();
-    act(() => publishAssistantShell(shell({ assistantState: 'none', assistant: null })));
-    expect(() => setAssistantFigure(APP, { figure: WHERE, ownerId: OWNER, who: 'assistant', from: PANEL })).toThrow();
-    expect(drawn()).toBeNull();
-  });
-
-  it('taken away on an account change, when the assistant appears or goes, when the panel goes, and with the page\'s document', () => {
-    mount();
-    figure();
-    act(() => publishAssistantShell(shell({ ownerId: OTHER })));
-    expect(drawn()).toBeNull();
-    act(() => publishAssistantShell(shell()));
-    expect(drawn()).toBeNull();
-    figure();
-    act(() => publishAssistantShell(shell({ assistantState: 'none', assistant: null })));
-    expect(drawn()).toBeNull();
-    figure({ who: 'draft' });
-    act(() => publishAssistantShell(shell()));
-    expect(drawn()).toBeNull();
-    figure();
-    act(() => appPageNewDocument(APP, pageKey(null, 'other-tab')));
-    expect(drawn()).not.toBeNull();
-    act(() => appPageNewDocument(APP, PANEL));
-    expect(drawn()).toBeNull();
-    figure();
-    act(() => root.render(<div />));
-    expect(drawn()).toBeNull();
-    mount();
-    expect(drawn()).toBeNull();
-  });
-
-  it('not drawn over a host page open in the App\'s place', () => {
-    mount();
-    figure();
-    open('settings');
-    expect(drawn()).toBeNull();
-  });
-});

@@ -24,9 +24,13 @@
   line-height: var(--lh-body);
 }
 
-/* 成功 / 提示是转瞬的确认:点击穿透,❌ 把下面的按钮挡住一个停留周期。要读的两档、常驻的、带动作的不在此列。 */
+/* 成功 / 提示是转瞬的确认:点击穿透,❌ 把下面的按钮挡住一个停留周期。要读的两档、常驻的、带动作的不在此列。
+   只有它的关闭钮接点击:每一条都能当场关掉(NoticeHost 统一给的)。 */
 .gugu-notices [data-sonner-toast].gugu-notice-passthrough {
   pointer-events: none;
+}
+.gugu-notices [data-sonner-toast].gugu-notice-passthrough [data-close-button] {
+  pointer-events: auto;
 }
 
 /* Sonner's zero-height host ends at the card's border box, 8px above the composer

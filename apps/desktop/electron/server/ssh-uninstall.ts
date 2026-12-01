@@ -13,8 +13,8 @@ import type {
   ServerUninstallAccount,
   ServerUninstallInspection,
   ServerUninstallState,
-} from '../../src/lib/serverSshMachines'
-import type { ServerSshInstallPrompt } from '../../src/lib/serverSshInstall'
+} from '../../shared/server-ssh-machines'
+import type { ServerSshInstallPrompt } from '../../shared/server-ssh-install'
 import { buildSshArgs, classifySshFailure, lastLines, type SshTarget } from './ssh-install/logic'
 import type { SpawnSsh, SshRunResult } from './ssh-install/runner'
 import { desktopServerChannel, isServerSessionId, remoteServerPaths, SERVER_LOGIN_FOR_UNINSTALL, SERVER_LOGIN_REVOKED, serverNames, UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server-names'
