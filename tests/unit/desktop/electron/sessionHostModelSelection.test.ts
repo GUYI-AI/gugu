@@ -12,20 +12,23 @@ function loadSelectionForTest() {
   const select = vi.fn(() => ({ from: () => ({ where: async () => [{ config: {} }] }) }))
   const recordLiveModelSwitch = vi.fn(async () => {})
   const reloadEmdashSession = vi.fn<(_input: unknown) => Promise<{ warning?: string; nativeSession: ReloadNativeSession }>>(async () => ({ nativeSession: 'preserved' }))
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/embedded-boot.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('async function liveWireValue(')
-  const end = source.indexOf('export interface SessionpageAgentSessionStartInput', start)
-  expect(start).toBeGreaterThanOrEqual(0)
-  expect(end).toBeGreaterThan(start)
-  const { outputText } = ts.transpileModule(source.slice(start, end), {
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/core/sessions/host-model-selection.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   })
+  const imports: Record<string, unknown> = {
+    '@gugu/session-core/models/custom-model': { customModelRefFromOption, customModelRuntimeOption, runtimeModelId },
+    '@main/core/acp/controller': { peekAcpRuntimeClient: async () => ({ setModelOption }) },
+    '@main/core/session-timeline/live-options': { readSessionOptions },
+    '@main/db/client': { db: { select } },
+    '@main/db/schema': { sessions: { config: 'config', id: 'id' } },
+    '@shared/platform-model-id': { runtimeOptionForPlatformModelId },
+    'drizzle-orm': { eq: vi.fn() },
+    './live-model-switch': { recordLiveModelSwitch },
+    './session-reload': { reloadEmdashSession },
+  }
   const exports = {} as { applyEmdashSessionModelSelection: typeof applyEmdashSessionModelSelection }
-  runInNewContext(outputText, {
-    exports, setModelOption, readSessionOptions, db: { select }, sessions: { config: 'config', id: 'id' }, eq: vi.fn(),
-    peekAcpRuntimeClient: async () => ({ setModelOption }), recordLiveModelSwitch, reloadEmdashSession,
-    customModelRefFromOption, customModelRuntimeOption, runtimeModelId, runtimeOptionForPlatformModelId,
-  })
+  runInNewContext(outputText, { exports, require: (id: string) => imports[id] })
   return { selectModel: exports.applyEmdashSessionModelSelection, setModelOption, readSessionOptions, select, recordLiveModelSwitch, reloadEmdashSession }
 }
 
