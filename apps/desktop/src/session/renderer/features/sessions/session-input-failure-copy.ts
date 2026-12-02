@@ -1,8 +1,9 @@
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import type { SessionTranslate } from './stores/session-failure-message';
 import type { SessionFailure } from './stores/session-failure';
+import { safeFailureLine } from './gugu-reason';
 
-/** Known startup diagnostics have a specific repair; unknown diagnostics stay in the log. */
+/** Known startup diagnostics have a specific repair; any other start failure is said in its own words (sessionStartFailureLine). */
 export function codexNeedsUpgrade(reason: unknown): boolean {
   return codexStartupKind(reason) === 'version';
 }
@@ -20,6 +21,17 @@ export function sessionStartupFailureCopy(reason: unknown, translate: SessionTra
     'provider-mismatch': 'taskError.codexProviderMismatch',
     'provider-policy': 'taskError.codexProviderPolicy' } as const;
   return translate(copy[kind]);
+}
+
+/**
+ * The line a failed start shows: a known Codex diagnostic gets its repair; anything else says which stage failed and the
+ * error itself, the same words as the host log's `Start stage '…' failed:` line (paths and tokens redacted).
+ */
+export function sessionStartFailureLine(error: { message: string }, stage: string | null, translate: SessionTranslate): string {
+  if (isCodexStartupFailure(error)) return sessionStartupFailureCopy(error, translate);
+  const said = safeFailureLine(error.message);
+  if (!said) return translate('taskError.startFailedRetry');
+  return translate('taskError.startFailedBecause', { reason: stage ? `Start stage '${stage}' failed: ${said}` : said });
 }
 
 /** Creation errors are application failures, unlike raw failed-turn contents in the transcript. */

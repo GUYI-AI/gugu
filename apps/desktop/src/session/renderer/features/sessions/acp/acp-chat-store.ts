@@ -816,6 +816,11 @@ export class AcpChatStore {
     return failure ? toLoadError(lifeFailureError(failure), machineRegistry.machineOf(this.runtimeSessionId)) : this._loadError;
   }
 
+  /** The startup stage the shown failure came from; null when it is not a failed start. */
+  get loadErrorStage(): string | null {
+    return this._lifeFailure()?.at ?? null;
+  }
+
   set loadError(error: AcpLoadError | null) {
     this._loadError = error;
   }

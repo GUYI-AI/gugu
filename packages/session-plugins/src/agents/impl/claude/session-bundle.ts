@@ -531,6 +531,7 @@ function extensionSkillLinks(bundle: SessionCapabilityBundle, root: string): Gen
     sourcePath: skill.dir,
     path: join(root, 'skills', extensionSkillFolderName(skill)),
     optionalSource: false,
+    skill: skill.name,
   }));
 }
 

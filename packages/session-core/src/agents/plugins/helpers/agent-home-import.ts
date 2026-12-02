@@ -17,6 +17,7 @@ import {
 } from './agent-home-migration';
 export * from './agent-home-migration';
 export * from './agent-home-history';
+import { directoryLinkType } from './directory-link';
 import {
   AGENT_HOME_NOT_IMPORTED, AGENT_HOME_IMPORT_REQUIRED } from '../../../workspace-server/agent-config/homes';
 
@@ -515,7 +516,7 @@ async function writeItem(
           first.linkTarget,
           temporary,
           await disk.stat(resolve(home.userConfigRoot, first.path)).then(
-            (stat) => (stat.isDirectory() ? 'dir' : 'file'),
+            (stat) => (stat.isDirectory() ? directoryLinkType(first.linkTarget!) : 'file'),
             () => 'file'
           )
         );
@@ -857,7 +858,7 @@ export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: reado
             link,
             target,
             await disk.stat(source).then(
-              (stat) => (stat.isDirectory() ? 'dir' : 'file'),
+              (stat) => (stat.isDirectory() ? directoryLinkType(link) : 'file'),
               () => 'file'
             )
           );
