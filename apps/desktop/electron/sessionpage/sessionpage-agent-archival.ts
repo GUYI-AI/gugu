@@ -17,6 +17,7 @@ interface SyncedAgent {
   pending?: AgentSessionArchivalOperation
 }
 interface SyncStore { version: 1; agents: Record<string, SyncedAgent> }
+type ArchivalBinding = { agentUserId: string; ownerUserId: string; sessionId: string }
 
 function changedIntervals(local: SessionArchivalState, synced: SyncedAgent) {
   const changed = local.intervals.filter((interval) => !Object.hasOwn(synced.intervals, interval.id) || synced.intervals[interval.id] !== interval.restoredAt)
@@ -32,7 +33,7 @@ export interface SessionpageArchivalSyncDeps {
   subscribe: (listener: (reason?: string, sessionId?: string) => void) => () => void
   liveState?: (sessionId: string) => SessionArchivalState | null
   env?: NodeJS.ProcessEnv
-  bindings?: () => Promise<Array<{ agentUserId: string; ownerUserId: string; sessionId: string }>>
+  bindings?: () => Promise<ArchivalBinding[]>
   readRevision?: typeof agentSessionArchivalRevision
   synchronize?: typeof syncAgentSessionArchival
   projectRoster?: typeof projectArchivalOntoRoster
@@ -137,57 +138,78 @@ export class SessionpageAgentArchivalSync {
       const local = states.get(binding.sessionId)
       if (!local || local.revision === 0 || local.removedIdentity?.userId === binding.agentUserId) continue
       try {
-        const previous = store.agents[binding.agentUserId]
-        if (previous && previous.ownerUserId !== auth.userId) throw new Error('Session archival synchronization owner changed')
-        const state = previous ?? (store.agents[binding.agentUserId] = { ownerUserId: auth.userId, intervals: {} })
-        // One open interval plus up to 255 closed intervals per operation keeps
-        // arbitrarily long offline histories within the RPC's bounded payload.
-        for (;;) {
-          const click = Array.from(this.clicks).find(s => s.sessionId === local.sessionId && s.revision <= local.revision)
-          const target = click ?? local
-          if (!state.pending) {
-            const intervals = changedIntervals(target, state)
-            if (intervals.length === 0 && state.archivedAt === target.archivedAt) {
-              if (!click) break
-              this.clicks.delete(click)
-              continue
-            }
-            const revision = await (this.deps.readRevision ?? agentSessionArchivalRevision)(binding.agentUserId, auth.accessToken)
-            state.pending = { operationId: randomUUID(), revision: revision + 1, archivedAt: target.archivedAt, intervals }
-            await this.persist()
-          }
-          const operation = state.pending
-          try {
-            const edge = click?.intervals.at(-1)
-            const live = edge && operation.intervals.some(i => i.id === edge.id && i.restoredAt === edge.restoredAt)
-              ? { id: edge.id, edge: edge.restoredAt === null ? 'archived_at' as const : 'restored_at' as const } : undefined
-            if (click && live) this.clicks.delete(click)
-            await (this.deps.synchronize ?? syncAgentSessionArchival)(binding.agentUserId, deviceId, auth.accessToken, operation, live)
-          } catch (error) {
-            if ((error as { code?: string }).code === 'PT409') {
-              // Rebase from today's local journal, never from an old pending
-              // archive that a later restore has already superseded.
-              const latest = (await this.deps.inventory()).archival.find((item) => item.sessionId === binding.sessionId)
-              if (!latest) throw new Error('Session disappeared while archival synchronization was pending')
-              state.pending = { operationId: randomUUID(), archivedAt: latest.archivedAt, intervals: changedIntervals(latest, state),
-                revision: 1 + await (this.deps.readRevision ?? agentSessionArchivalRevision)(binding.agentUserId, auth.accessToken) }
-              await this.persist()
-            }
-            throw error
-          }
-          for (const interval of operation.intervals) state.intervals[interval.id] = interval.restoredAt
-          state.archivedAt = operation.archivedAt
-          delete state.pending
-          await this.persist()
-          // Re-read on a coalesced pass: archive/restore may have changed while
-          // this operation was in flight. Never overwrite that newer journal.
-        }
+        await this.synchronizeBinding(binding, local, deviceId, auth, store)
       } catch (error) {
         for (const click of this.clicks) if (click.sessionId === local.sessionId && click.revision <= local.revision) this.clicks.delete(click)
         failures.push(error)
       }
     }
     if (failures.length) throw new AggregateError(failures, 'Session archival synchronization is pending; local refusal remains active')
+  }
+
+  private async synchronizeBinding(
+    binding: ArchivalBinding,
+    local: SessionArchivalState,
+    deviceId: string,
+    auth: { userId: string; accessToken: string },
+    store: SyncStore,
+  ): Promise<void> {
+    const previous = store.agents[binding.agentUserId]
+    if (previous && previous.ownerUserId !== auth.userId) throw new Error('Session archival synchronization owner changed')
+    const state = previous ?? (store.agents[binding.agentUserId] = { ownerUserId: auth.userId, intervals: {} })
+    // One open interval plus up to 255 closed intervals per operation keeps
+    // arbitrarily long offline histories within the RPC's bounded payload.
+    for (;;) {
+      const click = Array.from(this.clicks).find(s => s.sessionId === local.sessionId && s.revision <= local.revision)
+      const target = click ?? local
+      if (!state.pending) {
+        const intervals = changedIntervals(target, state)
+        if (intervals.length === 0 && state.archivedAt === target.archivedAt) {
+          if (!click) break
+          this.clicks.delete(click)
+          continue
+        }
+        const revision = await (this.deps.readRevision ?? agentSessionArchivalRevision)(binding.agentUserId, auth.accessToken)
+        state.pending = { operationId: randomUUID(), revision: revision + 1, archivedAt: target.archivedAt, intervals }
+        await this.persist()
+      }
+      const operation = state.pending
+      await this.synchronizeOperation(binding, deviceId, auth, state, operation, click)
+      // Re-read on a coalesced pass: archive/restore may have changed while
+      // this operation was in flight. Never overwrite that newer journal.
+    }
+  }
+
+  private async synchronizeOperation(
+    binding: ArchivalBinding,
+    deviceId: string,
+    auth: { accessToken: string },
+    state: SyncedAgent,
+    operation: AgentSessionArchivalOperation,
+    click: SessionArchivalState | undefined,
+  ): Promise<void> {
+    try {
+      const edge = click?.intervals.at(-1)
+      const live = edge && operation.intervals.some(i => i.id === edge.id && i.restoredAt === edge.restoredAt)
+        ? { id: edge.id, edge: edge.restoredAt === null ? 'archived_at' as const : 'restored_at' as const } : undefined
+      if (click && live) this.clicks.delete(click)
+      await (this.deps.synchronize ?? syncAgentSessionArchival)(binding.agentUserId, deviceId, auth.accessToken, operation, live)
+    } catch (error) {
+      if ((error as { code?: string }).code === 'PT409') {
+        // Rebase from today's local journal, never from an old pending
+        // archive that a later restore has already superseded.
+        const latest = (await this.deps.inventory()).archival.find((item) => item.sessionId === binding.sessionId)
+        if (!latest) throw new Error('Session disappeared while archival synchronization was pending')
+        state.pending = { operationId: randomUUID(), archivedAt: latest.archivedAt, intervals: changedIntervals(latest, state),
+          revision: 1 + await (this.deps.readRevision ?? agentSessionArchivalRevision)(binding.agentUserId, auth.accessToken) }
+        await this.persist()
+      }
+      throw error
+    }
+    for (const interval of operation.intervals) state.intervals[interval.id] = interval.restoredAt
+    state.archivedAt = operation.archivedAt
+    delete state.pending
+    await this.persist()
   }
 }
 
