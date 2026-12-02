@@ -1,7 +1,7 @@
 import { act, useRef, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import type { PasswordBetaUi, PasswordSnapshot, PasswordSyncView } from '@gugu/core/shared/passwordBetaProtocol';
+import type { PasswordBetaUi, PasswordSnapshot, PasswordSyncRequest, PasswordSyncView } from '@gugu/core/shared/passwordBetaProtocol';
 import { PasswordSection } from '@/components/settings/PasswordSection';
 import { PasswordDeviceHost } from '@/components/password/PasswordDeviceHost';
 import { NoticeHost } from '@/components/NoticeHost';
@@ -171,4 +171,31 @@ it('reuses recovery input, retains errors, and shows the replacement code after 
   expect(harness.container.querySelector('[data-testid="password-settings"]')).not.toBeNull();
   expect(harness.container.querySelector('[data-testid="password-unlock-settings"]')).toBeNull();
   expect(sheet()).toBeNull();
+});
+
+it('requires the comparison stage before approving and only offers rejection after a mismatch', async () => {
+  await mount(true);
+  const request: PasswordSyncRequest = {
+    deviceId: 'new-device', label: 'New device', platform: 'linux', current: false, stage: 'waiting',
+  };
+  const show = (pending: PasswordSyncRequest) => push(snapshot({
+    state: 'ready', devices: [], requests: [pending], recovery: 'set',
+  }));
+  const prompt = () => document.querySelector<HTMLElement>('[data-testid="password-device-prompt"]');
+  const allow = () => prompt()?.querySelector<HTMLButtonElement>('[data-testid="password-device-allow"]');
+
+  await show(request);
+  await vi.waitFor(() => expect(allow()?.disabled).toBe(true));
+  await show({ ...request, stage: 'compare', code: '120450' });
+  await vi.waitFor(() => expect(allow()?.disabled).toBe(false));
+  expect(prompt()?.querySelector('[data-testid="password-device-code"]')?.textContent).toBe('120 450');
+  await page.elementLocator(allow()!).click();
+  expect(invoke).toHaveBeenCalledWith({ type: 'sync-approve', deviceId: 'new-device' });
+
+  await show({ ...request, stage: 'mismatch' });
+  await vi.waitFor(() => expect(prompt()?.querySelector('[data-stage="mismatch"]')).toBeTruthy());
+  expect(allow()).toBeNull();
+  expect(prompt()?.querySelector('[data-testid="password-device-code"]')).toBeNull();
+  await page.elementLocator(prompt()!.querySelector<HTMLButtonElement>('[data-testid="password-device-deny"]')!).click();
+  expect(invoke).toHaveBeenCalledWith({ type: 'sync-reject', deviceId: 'new-device' });
 });
