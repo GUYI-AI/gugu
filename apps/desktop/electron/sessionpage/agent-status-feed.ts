@@ -204,20 +204,28 @@ export class AgentStatusFeed {
     }
   }
 
-  private publish(agentUserId: string): void {
-    const sessionId = this.sessionOf.get(agentUserId)
-    const change = sessionId ? this.changes.get(sessionId) : undefined
-    const previous = this.entries.get(agentUserId) ?? null
+  private readEntry(
+    agentUserId: string,
+    sessionId: string | undefined,
+    change: AgentStatusChange | undefined,
+  ): AgentStatusFeedEntry | null {
     const life = sessionId ? this.lifeOf(sessionId) : null
     const activityAt = sessionId ? this.activityAt.get(sessionId) : undefined
     // The lifecycle stands on its own: a session that is starting (or failed) before its first status reading shows so.
-    const next: AgentStatusFeedEntry | null = sessionId && (change || life)
+    return sessionId && (change || life)
       ? { sessionId, agentUserId, reading: change?.reading ?? null, unseen: change?.unseen ?? false, reviewGate: change?.reviewGate ?? null,
         providerBlocker: change?.providerBlocker ?? null, statusSourceFault: change?.statusSourceFault ?? null,
         lastInteractedAt: activityAt === undefined ? null : new Date(activityAt).toISOString(),
         modelName: this.modelOf.get(sessionId) ?? null,
-        life: life ? { kind: life.kind, stage: life.stage, ...(life.processExited ? { processExited: true } : {}) } : null }
+        life: copyLifeStatus(life) }
       : null
+  }
+
+  private publish(agentUserId: string): void {
+    const sessionId = this.sessionOf.get(agentUserId)
+    const change = sessionId ? this.changes.get(sessionId) : undefined
+    const previous = this.entries.get(agentUserId) ?? null
+    const next = this.readEntry(agentUserId, sessionId, change)
     if (previous === null && next === null) return
     if (previous && next && sameEntry(previous, next)) return
     if (next) this.entries.set(agentUserId, next)
@@ -232,6 +240,10 @@ export class AgentStatusFeed {
       }
     }
   }
+}
+
+function copyLifeStatus(life: LifeStatus | null): LifeStatus | null {
+  return life ? { kind: life.kind, stage: life.stage, ...(life.processExited ? { processExited: true } : {}) } : null
 }
 
 function sameEntry(a: AgentStatusFeedEntry, b: AgentStatusFeedEntry): boolean {
