@@ -275,7 +275,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
   const elsewhere = (() => hasQuery && chips.some(chip => chip.kind === 'in') ? view.elsewhere : null)()
   return (
     <div className={PANEL_CLASS} data-testid="global-search">
-      <SearchFieldRow cancel={<button type="button" onClick={onClose} className="-mr-2 min-h-11 shrink-0 px-2 text-[length:var(--font-title)] text-foreground sm:hidden">{translate('globalSearch.cancel')}</button>}>
+      <SearchFieldRow cancel={<button type="button" data-search-close="" onClick={onClose} className="-mr-2 min-h-11 shrink-0 px-2 text-[length:var(--font-title)] text-foreground sm:hidden">{translate('globalSearch.cancel')}</button>}>
         {chips.map((chip, index) => (
           <span key={`${chip.kind}:${index}`} className="flex h-6 min-w-0 max-w-40 items-center gap-1 rounded-md bg-foreground/[0.06] pl-2 pr-1 text-xs text-foreground/75">
             <span className="truncate">{chipLabel(chip)}</span>

@@ -105,7 +105,7 @@ public final class GuguAuthStoragePlugin: CAPPlugin, CAPBridgedPlugin {
             }
         }
         if pending.key == "sb-main", let ownerSession {
-            ownerSession.prepareMainWrite(nextOwnerId: pending.session?.ownerId, nextAccessToken: pending.session?.accessToken) { prepared($0.map { Optional.some($0) }) }
+            ownerSession.prepareLocalMainWrite(nextOwnerId: pending.session?.ownerId, nextAccessToken: pending.session?.accessToken) { prepared($0.map { Optional.some($0) }) }
         } else { prepared(.success(nil)) }
     }
 

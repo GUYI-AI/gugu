@@ -1,9 +1,10 @@
-import { type CSSProperties, type ReactNode } from 'react'
+import { useContext, type CSSProperties, type ReactNode } from 'react'
 import type { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useTranslation } from 'react-i18next'
 import { UiPortalContainerProvider, useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
 import { cn } from '@/lib/cn'
 import { useMobileShell } from '../../hooks/useMobileShell'
+import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
 import { Dialog } from './Dialog'
 import { sheetBackdropMotion, sheetContentMotion } from './sheetMotion'
 import { useBackLayer } from './sheetStack'
@@ -128,6 +129,7 @@ export function Sheet({
 }: SheetProps) {
   const { t } = useTranslation()
   const mobile = useMobileShell()
+  const viewport = useContext(PhoneViewportContext)
   // An explicit layer is the caller's choice; the default follows the surface it is opened from (useUiPopupZIndex).
   const layered = useUiPopupZIndex('var(--z-modal)')
   const zIndex = zIndexProp ?? layered
@@ -135,12 +137,17 @@ export function Sheet({
 
   const mobileData = mobile ? 'true' : 'false'
   const backdropStyle: CSSProperties = { zIndex, ...(dimNested && { background: 'var(--bg-overlay-modal)' }) }
-  const viewportStyle: CSSProperties = { alignItems: mobile ? 'flex-end' : 'center', padding: mobile ? 0 : '16px', zIndex }
+  const viewportHeight = mobile ? viewport?.viewportHeight ?? null : null
+  const viewportStyle: CSSProperties = {
+    alignItems: mobile ? 'flex-end' : 'center', padding: mobile ? 0 : '16px', zIndex,
+    ...(viewportHeight !== null && viewport && { top: viewport.viewportOffsetTop, bottom: 'auto', height: viewportHeight }),
+  }
   const frame: CSSProperties = mobile ? {
     width: '100%',
     maxWidth: '100%',
-    height: fullScreenMobile ? '100dvh' : mobileFitContent ? 'auto' : mobileHeight,
-    maxHeight: fullScreenMobile ? undefined : mobileHeight,
+    height: fullScreenMobile ? viewportHeight ?? '100dvh' : mobileFitContent ? 'auto' : mobileHeight,
+    maxHeight: viewportHeight === null ? (fullScreenMobile ? undefined : mobileHeight)
+      : fullScreenMobile ? viewportHeight : `min(${mobileHeight}, ${viewportHeight}px)`,
     borderRadius: fullScreenMobile ? '0' : 'calc(var(--radius-control) + var(--spacing-lg)) calc(var(--radius-control) + var(--spacing-lg)) 0 0',
     paddingBlockEnd: 'env(safe-area-inset-bottom)',
     background: fullScreenMobile ? 'var(--bg)' : 'var(--modal-bg)',
