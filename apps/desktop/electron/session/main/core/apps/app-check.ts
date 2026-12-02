@@ -17,7 +17,7 @@ import {
 } from '@shared/extensions/extension-check';
 import { opensInChats, type ExtensionTabContribution } from '@shared/extensions/manifest';
 import { appPartition, appResourceUrl } from '@shared/extensions/partition';
-import { resolveAppBridgePreload } from './bridge-preload-path';
+import { isAllowedAppNavigation, resolveAppBridgePreload } from '../app-pages/webview';
 import { sourceLine, staticHints } from './app-check-source';
 import {
   bindAppSurface,
@@ -34,7 +34,6 @@ import { endPictures, GROUP_PANEL, keepPainting, PHONE, PICTURE_MAX_HEIGHT, pict
 import { agentToolsOf, appProgramRegistry, programFailureReason } from './app-programs';
 import { configureAppSession } from './app-session';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
-import { isAllowedAppNavigation } from './app-webview-security';
 import { readAppSkills } from './app-skills';
 import { appsService } from './apps-root';
 import type { InstalledApp } from './apps-service';

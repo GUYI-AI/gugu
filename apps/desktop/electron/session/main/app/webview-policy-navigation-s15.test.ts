@@ -10,7 +10,11 @@ import { describe, expect, it, vi } from 'vitest';
 const reported = vi.hoisted(() => [] as unknown[][]);
 const nativeNavigation = vi.hoisted(() => vi.fn(() => true));
 vi.mock('electron', () => ({ app: { on: () => undefined }, webContents: { getAllWebContents: () => [] } }));
-vi.mock('@main/core/apps/bridge-preload-path', () => ({ appBridgePreloadCandidates: () => [], resolveAppBridgePreload: () => null }));
+vi.mock('@main/core/app-pages/webview', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@main/core/app-pages/webview')>(),
+  appBridgePreloadCandidates: () => [],
+  resolveAppBridgePreload: () => null,
+}));
 vi.mock('@main/core/apps/app-session', () => ({ appIdForSession: () => 'board', configuredAppIds: () => new Set(['board']) }));
 vi.mock('@main/core/apps/app-bridge', () => ({ reportBlockedNavigation: (...args: unknown[]) => void reported.push(args), forwardSurfaceNavigation: nativeNavigation }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: () => undefined, error: () => undefined, info: () => undefined } }));

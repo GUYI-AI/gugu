@@ -5,8 +5,7 @@ import { surfaceScreenSchema, type AppSurfaceBounds, type AppSurfaceScreen } fro
 import { InstalledAppSurfaces } from './installed-app-surfaces';
 import { appsService } from './apps-root';
 import { configureAppSession } from './app-session';
-import { resolveAppBridgePreload } from './bridge-preload-path';
-import { hardenAppWebviewPreferences, isAllowedAppNavigation } from './app-webview-security';
+import { hardenAppWebviewPreferences, isAllowedAppNavigation, resolveAppBridgePreload } from '../app-pages/webview';
 import { sessionEvents } from '../sessions/session-events';
 import { projectEvents } from '../projects/project-events';
 import { presentAppSurface } from './app-surface-presentation';

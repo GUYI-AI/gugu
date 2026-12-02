@@ -6,7 +6,7 @@ import { BACKGROUND_PAGE_ARG, EXTENSION_BRIDGE_EVENT_CHANNEL } from '@shared/ext
 import { serverAppBackground } from './server-app-background';
 import { configureAppSession } from './app-session';
 import { appsService } from './apps-root';
-import { resolveAppBridgePreload } from './bridge-preload-path';
+import { resolveAppBridgePreload } from '../app-pages/webview';
 import type { AppBundle } from './app-protocol';
 import { backgrounds } from './app-background-registry';
 

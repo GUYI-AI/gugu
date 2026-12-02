@@ -71,7 +71,11 @@ vi.mock('electron', () => ({
   },
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: () => undefined } }));
-vi.mock('./bridge-preload-path', () => ({ resolveAppBridgePreload: () => '/preload.js' }));
+vi.mock('../app-pages/webview', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../app-pages/webview')>(),
+  resolveAppBridgePreload: () => '/preload.js',
+  isAllowedAppNavigation: () => true,
+}));
 vi.mock('./app-check-source', () => ({ sourceLine: () => null, staticHints: () => [] }));
 vi.mock('./app-bridge', () => ({
   appPresentation: () => ({ locale: 'en-US', themeMode: 'dark', fullscreen: false, windowFocused: false }),
@@ -105,7 +109,6 @@ vi.mock('./app-look-picture', async (importOriginal) => ({
     return [];
   },
 }));
-vi.mock('./app-webview-security', () => ({ isAllowedAppNavigation: () => true }));
 const widgetAvailability = vi.hoisted(() => ({ missing: false, enabled: true, view: true, platforms: ['desktop', 'phone'] }));
 vi.mock('./apps-root', () => ({
   appsService: () => {

@@ -5,24 +5,17 @@ import {
   type WebviewPreferences,
 } from '@main/core/browser/webview-security';
 import {
+  appBridgePreloadCandidates,
   hardenAppWebviewPreferences,
   isAllowedAppNavigation,
+  resolveAppBridgePreload,
   stripAppWebviewParams,
   validateAppWebviewAttach,
-} from '@main/core/apps/app-webview-security';
-import {
-  appBridgePreloadCandidates,
-  resolveAppBridgePreload,
-} from '@main/core/apps/bridge-preload-path';
+} from '@main/core/app-pages/webview';
 import { configuredAppIds, appIdForSession } from '@main/core/apps/app-session';
 import { log } from '@main/lib/logger';
 import { appIdFromPartition } from '@shared/extensions/partition';
 import { browserWebContentsRegistry } from '@main/core/browser/browser-webcontents-registry';
-
-/** Where the bridge preload landed in this build, or null if it did not — see bridge-preload-path.ts. */
-function appBridgePreloadPath(): string | null {
-  return resolveAppBridgePreload(__dirname);
-}
 
 /**
  * Admission control for every <webview> in the app.
@@ -91,7 +84,7 @@ function handleWillAttachWebview(
     // asked for precisely so that *this* line is the one that decides. A preload
     // runs with more authority than the page, so which script that is has to be
     // the main process's choice, not a field in an attach request.
-    const bridge = appBridgePreloadPath();
+    const bridge = resolveAppBridgePreload(__dirname);
     if (!bridge) {
       // ❌ 不静默降级:少了桥,扩展会以「装上了却什么都不响应」的样子出现,而那是
       // 打包出的错。拒绝并大声报,好过画一个半死的面、让人去查扩展本身。
