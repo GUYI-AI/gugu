@@ -160,13 +160,6 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
       build.steps.push({
         name: 'Compile the Swift mac helper', if: "${{ inputs.native-required == 'true' }}", run: 'node scripts/build/build-mac-native.mjs',
       })
-    } else {
-      // The same three real-Electron specs now live beside the App implementation.
-      for (const step of previous.jobs.session.steps as Step[]) {
-        if (step.run) step.run = step.run.replace(
-          /core\/extensions\/(projection(?:-image|-media)?\.real-electron\.test\.ts)\b/g, 'core/apps/$1',
-        )
-      }
     }
     expect(current).toEqual(previous)
   }
