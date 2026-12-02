@@ -45,6 +45,27 @@ function notOverGugusCopy(service: ReturnType<typeof extensionsService>, id: str
   return null;
 }
 
+function validateAutomaticMarketInstall(
+  service: ReturnType<typeof extensionsService>,
+  prepared: MarketPrepared,
+  manifest: Pick<ExtensionManifest, 'id' | 'version'>,
+  displaced: boolean,
+  consent: Extract<MarketInstall['consent'], { kind: 'gugu' }>,
+): void {
+  // Nobody asked: so only gugu's own — the code in its own repository (the bytes were checked against what the market
+  // published from there) — and never over an App installed here, whose update asks as any update does. Files with no
+  // record of where they came from are an install a start cut off between landing and its record: put in again.
+  if (!isOfficialMarketSource(prepared.source)) {
+    throw new Error(`${manifest.id} is not gugu's own App (its code is at ${prepared.source.repo}); only gugu's own go in without asking`);
+  }
+  if (displaced && service.origins()[manifest.id] !== undefined) {
+    const refused = notOverGugusCopy(service, manifest.id, consent.over);
+    if (refused) throw new Error(`${manifest.id} is installed here already; ${refused}`);
+    // Over a copy here: only a signed release, the one thing the host trusts more than what is there.
+    if (!prepared.release) throw new Error(`${manifest.id}@${manifest.version} is not a signed release; it does not go over the copy here`);
+  }
+}
+
 export interface MarketInstallDependencies extends InstallDependencies {
   market?: Pick<CloudExtensionMarket, 'entry' | 'materialize' | 'hold' | 'held' | 'discard'>;
 }
@@ -110,18 +131,7 @@ export async function installExtensionFromMarket(
     const plan = installPlan(service, manifest, 'market');
     const variant = plan.displaced && service.variants(manifest.id).variants.length > 0 ? { name: 'upstream', base: manifest.version, commit: prepared.source.commit, repo: prepared.source.repo, path: prepared.source.path, dir: null, sha256: prepared.sha256, bytes: prepared.bytes } : undefined;
     if (install.consent?.kind === 'gugu') {
-      // Nobody asked: so only gugu's own — the code in its own repository (the bytes were checked against what the market
-      // published from there) — and never over an App installed here, whose update asks as any update does. Files with no
-      // record of where they came from are an install a start cut off between landing and its record: put in again.
-      if (!isOfficialMarketSource(prepared.source)) {
-        throw new Error(`${manifest.id} is not gugu's own App (its code is at ${prepared.source.repo}); only gugu's own go in without asking`);
-      }
-      if (plan.displaced && service.origins()[manifest.id] !== undefined) {
-        const refused = notOverGugusCopy(service, manifest.id, install.consent.over);
-        if (refused) throw new Error(`${manifest.id} is installed here already; ${refused}`);
-        // Over a copy here: only a signed release, the one thing the host trusts more than what is there.
-        if (!prepared.release) throw new Error(`${manifest.id}@${manifest.version} is not a signed release; it does not go over the copy here`);
-      }
+      validateAutomaticMarketInstall(service, prepared, manifest, !!plan.displaced, install.consent);
       const installed = service.installFromDirectory(prepared.sourceDir, manifestDigest, 'market', undefined, variant, marketInstallRecord(prepared));
       (dependencies.afterInstall ?? applyInstalledExtension)(installed);
       const announced = await announceInstalledChanged(dependencies.notifyInstalledChanged);
