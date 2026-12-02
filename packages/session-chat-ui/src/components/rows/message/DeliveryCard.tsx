@@ -14,7 +14,7 @@ import { useSenderAvatar } from '@session-chat/lib/sender-avatar';
 import { useAppName } from '@session-chat/lib/app-name';
 import { useChatName } from '@session-chat/lib/chat-name';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
-import { composerCardPreview } from '@gugu/core/shared/ui/taskCardModels';
+import { composerCardPreview } from '@gugu/core/shared/ui/agentCardModels';
 import type { ChatMessage } from '@session-chat/model';
 import { pxTokens } from '@session-chat/styles/px-tokens';
 import { assignInlineVars } from '@vanilla-extract/dynamic';

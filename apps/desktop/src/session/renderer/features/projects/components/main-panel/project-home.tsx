@@ -53,7 +53,7 @@ export const ProjectHome = observer(function ProjectHome({ projectId }: { projec
 /**
  * 在项目里开新任务的那个框:托盘(项目 · 设备 · 文件夹)+ 新建框。项目首页摆着它;群里已有消息时,项目块里点「新任务」
  * 换上来的也是它(gugu-dev#181 ⑦ ⑧ 同一个样子),❌ 另画一份。
- * 输入框是新建任务页那一个(托盘 + NewSessionComposer):首句落成项目群里的一张任务卡,发完人留在项目块里。
+ * 输入框是新建任务页那一个(托盘 + NewSessionComposer):首句落成项目群里的一张 Agent 卡,发完人留在项目块里。
  */
 export const ProjectSessionComposer = observer(function ProjectSessionComposer({
   projectId,
@@ -115,8 +115,9 @@ export const ProjectSessionComposer = observer(function ProjectSessionComposer({
               // 选了别的机器上的文件夹 = 换了创建目标(那台机器上的本地项目):同样整棵重挂;草稿按这一页暂存,跟着走。
               key={targetProjectId}
               draftKey={projectDraftKey(projectId)}
-              // gugu-dev#181 在项目里派任务:首句落成项目群里的一张任务卡,发完人留在项目块里(点卡把会话拼到右边)。
-              taskChatId={accountProjectsStore.projectOfLocal(rowId)?.chatId}
+              // gugu-dev#181 在项目里派任务:首句落成项目群里的一张 Agent 卡,发完人留在项目块里(点卡把会话拼到右边)。
+              agentCardChatId={accountProjectsStore.projectOfLocal(rowId)?.chatId}
+              joinsProjectGroup
               placeholder={placeholder}
               verb={verb}
               workspaceId={scopedFolders.chosen?.workspaceId ?? null}

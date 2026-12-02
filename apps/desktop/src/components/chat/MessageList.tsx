@@ -483,7 +483,7 @@ export function MessageList({
     ...stableHandlers,
     ...Object.fromEntries(OPTIONAL_HANDLERS.map((key, i) => [key, given[i] === '1' ? stableHandlers[key] : undefined])),
   }), [given, stableHandlers])
-  // 气泡里的名字(@、引用、任务卡)只认名字 / 头像 / 是否在群;agent 的运行态每翻一次,整张表就是新的,
+  // 气泡里的名字(@、引用、Agent 卡)只认名字 / 头像 / 是否在群;agent 的运行态每翻一次,整张表就是新的,
   // 递下去会打穿每一只可见气泡的 memo(连同正文的 markdown 重新解析)。发送者自己的状态照旧走 memberProfile。
   const bubbleMemberProfiles = useStructurallyShared(useMemo(() => withoutLiveStatus(rowProps.memberProfiles), [rowProps.memberProfiles]))
   // A member's profile object stays the same while its fields do: a status flip re-renders that sender's rows only.

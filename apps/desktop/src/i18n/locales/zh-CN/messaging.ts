@@ -1019,8 +1019,9 @@ export default {
       "noViewbox": "这段 SVG 无法显示：根元素缺少 viewBox",
       "tooLarge": "这段 SVG 无法显示：超过 64 KB"
     },
-    "taskCard": {
-      "task": "新建 Agent",
+    "agentCard": {
+      "groupDestination": "这条消息将发给新建的 {{engine}} Agent，它会加入这个群。",
+      "title": "新建 Agent",
       "schedule": "已安排",
       "handedTo": "交给",
       "onMachine": "在 {{machine}} 上",

@@ -550,7 +550,6 @@ export default {
       "permissionLabel": "权限档",
       "lastUsedDropped": "上次使用的{{items}}在此机器上不可用，已恢复默认。",
       "lastUsedJoiner": "、",
-      "taskGroup": "任务卡将发送到「{{name}}」，agent 将加入该群",
       "modelDefault": "默认",
       "modelDefaultHint": "未指定时使用该 harness 的默认模型",
       "modelLoading": "正在读取该设备的模型列表…",

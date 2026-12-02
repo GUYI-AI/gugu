@@ -16,8 +16,9 @@ type QuestionCardSettlement = QuestionCardResult & { at: string }
  * when the identity cannot be read. The engine mark always uses the posted type: a colleague may not see an agent
  * that is still waiting to be let in, yet the card still has to identify its engine.
  */
-export interface TaskCard {
+export interface AgentCard {
   v: 1
+  /** Published card messages use this discriminator across client versions. */
   type: 'task'
   files?: Array<import('../turnFiles').TurnFileRef>
   /** The person's words, verbatim. */
@@ -75,7 +76,7 @@ export interface QuestionCard {
   machineLabel: string
 }
 
-export type ComposerCard = TaskCard | ScheduleCard | QuestionCard
+export type ComposerCard = AgentCard | ScheduleCard | QuestionCard
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -102,9 +103,9 @@ export function parseComposerCard(content: string | null | undefined): ComposerC
     if (card.files !== undefined) {
       const files = transcriptFileRefSchema.array().safeParse(card.files)
       if (!files.success) return null
-      return { ...card, files: files.data } as unknown as TaskCard
+      return { ...card, files: files.data } as unknown as AgentCard
     }
-    return card as unknown as TaskCard
+    return card as unknown as AgentCard
   }
   if (card.type === 'schedule' && isText(card.automationId) && isText(card.scheduleLabel)) {
     return card as unknown as ScheduleCard
