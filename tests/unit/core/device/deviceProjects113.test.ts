@@ -193,7 +193,10 @@ describe('withDeviceProjects', () => {
 })
 
 describe('createDeviceProjectsPublisher', () => {
-  function harness(overrides: { auth?: () => Promise<{ accessToken: string; userId: string } | null> } = {}) {
+  function harness(overrides: {
+    auth?: () => Promise<{ accessToken: string; userId: string } | null>
+    deviceId?: () => Promise<string | null>
+  } = {}) {
     const timers: { run: () => void; ms: number }[] = []
     const signals: AbortSignal[] = []
     const reply = vi.fn(async () => ({ data: { changed: true, rejected: [] } as unknown, error: null as { message: string } | null }))
@@ -208,7 +211,7 @@ describe('createDeviceProjectsPublisher', () => {
     const backend = { probes: 0, recovered: new Set<() => void>() }
     const publisher = createDeviceProjectsPublisher({
       getAuth: overrides.auth ?? (async () => ({ accessToken: 'token', userId: 'u1' })),
-      deviceId: async () => 'dev-1',
+      deviceId: overrides.deviceId ?? (async () => 'dev-1'),
       client: () => ({ rpc }) as never,
       records,
       warn,
@@ -362,6 +365,35 @@ describe('createDeviceProjectsPublisher', () => {
     // A failed drop is a failed publish: retried on the backend-recovered edge, at the latest on the refresh.
     expect(timers.map((timer) => timer.ms)).toEqual([REFRESH_MS])
     expect(backend.recovered.size).toBe(1)
+  })
+
+  it('waits for account device registration before reading projects and retries on backend recovery', async () => {
+    const deviceId = vi.fn(async (): Promise<string | null> => 'dev-1').mockResolvedValueOnce(null)
+    const { publisher, timers, records, rpc, warn, backend, fire } = harness({ deviceId })
+
+    publisher.notify()
+    await fire()
+    expect(deviceId).toHaveBeenCalledTimes(1)
+    expect(records).not.toHaveBeenCalled()
+    expect(rpc).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('publish failed'),
+      expect.objectContaining({ error: expect.stringContaining('no device id') }),
+    )
+    expect(backend.probes).toBe(1)
+    expect(timers.map((timer) => timer.ms)).toEqual([REFRESH_MS])
+
+    expect(backend.recovered.size).toBe(1)
+    for (const recovered of backend.recovered) recovered()
+    expect(timers.map((timer) => timer.ms)).toEqual([SETTLE_MS])
+    await fire()
+
+    expect(deviceId).toHaveBeenCalledTimes(2)
+    expect(records).toHaveBeenCalledTimes(1)
+    expect(rpc).toHaveBeenCalledTimes(1)
+    expect(backend.recovered.size).toBe(0)
+    expect(timers.map((timer) => timer.ms)).toEqual([REFRESH_MS])
+    publisher.stop()
   })
 
   it('a machine whose projects cannot be read is retried, ❌ published as an empty list', async () => {
