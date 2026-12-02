@@ -67,6 +67,21 @@ it('shows the harness default in K and returns to it by choosing the checked def
   expect(set).toHaveBeenCalledExactlyOnceWith(null);
 });
 
+it('shows a harness default Gugu knows when the harness reports none', async () => {
+  const set = vi.fn().mockResolvedValue(undefined);
+  render(<MessageProvider locale="en-US" translate={translate}>
+    <ChatComposer onSubmit={() => {}} selectedModel="opencode-model"
+      contextThresholds={() => ({ minimum: 8_000, maximum: 1_000_000, value: null, defaultTokens: 850_000, set })}
+      contextUsage={{ used: 25_000, size: 1_000_000, costSource: 'subscription' }} />
+  </MessageProvider>);
+  await page.getByTestId('context-usage-trigger').click();
+  const footer = page.getByTestId('context-usage-panel').getByRole('button', { name: /Auto.?compact/i });
+  await expect.element(footer).toHaveTextContent('850K');
+  await footer.click();
+  await page.getByRole('button', { name: '300K', exact: true }).click();
+  expect(set).toHaveBeenCalledExactlyOnceWith(300_000);
+});
+
 it.each([{ value: null, label: null }, { value: 128_000, label: '128K' }])(
   'shows a threshold without harness metadata only when the user explicitly chose it',
   async ({ value, label }) => {

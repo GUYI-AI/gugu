@@ -1,4 +1,4 @@
-import { contextCompactionSettings, contextThresholdMinimum } from '@gugu/session-core/models/context-threshold';
+import { CONTEXT_WINDOW_ENV, contextCompactionSettings, contextThresholdMinimum } from '@gugu/session-core/models/context-threshold';
 import { claudeReviewSettings } from './auto-review';
 import { harnessPlatform } from './platform';
 import {
@@ -673,9 +673,12 @@ export function materializeClaudeSessionBundle(
   const env: Record<string, string> = reviewer ? { CLAUDE_CODE_AUTO_MODE_MODEL: reviewer, CLAUDE_CODE_AUTO_MODE_SERVER: '0' } : {};
   materializeMcpEnv(bundle, env);
   materializeModel(bundle, env);
-  const threshold = contextCompactionSettings(bundle.env, bundle.model?.contextWindow);
-  if (threshold && threshold.tokens >= contextThresholdMinimum('claude')) {
-    env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(threshold.tokens);
+  // The saved point, else the chosen window: a model ID Claude recognizes ignores CLAUDE_CODE_MAX_CONTEXT_TOKENS, so its
+  // auto-compact window is the only way to hold it to the chosen context.
+  const threshold = contextCompactionSettings(bundle.env, bundle.model?.contextWindow)?.tokens
+    ?? Number(bundle.env[CONTEXT_WINDOW_ENV]);
+  if (Number.isSafeInteger(threshold) && threshold >= contextThresholdMinimum('claude')) {
+    env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(threshold);
   }
   const promptValue = renderPromptBlocks(bundle.promptBlocks);
   const delivered = deliveredPromptBlocks(bundle.promptBlocks);
