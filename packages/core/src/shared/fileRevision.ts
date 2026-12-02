@@ -59,14 +59,22 @@ export function requireFileRange(size: number, offset: number, length: number): 
     length > FILE_CHUNK_BYTES || offset > size || length > size - offset) throw new Error('Invalid file range')
 }
 
-export function requireFileRevision(revision: FileRevision): void {
-  requireFileRange(revision.size_bytes, 0, 0)
-  const legacy = revision.sha256 === null && revision.source === 'managed-object' && !revision.item_id && revision.version == null &&
+function hasLegacyFileReference(revision: FileRevision): boolean {
+  return revision.sha256 === null && revision.source === 'managed-object' && !revision.item_id && revision.version == null &&
     revision.legacy_object?.bucket_id === 'chat-media' && typeof revision.legacy_object.object_name === 'string' && !!revision.legacy_object.object_name &&
     typeof revision.legacy_object.message_id === 'string' && !!revision.legacy_object.message_id
+}
+
+function requireLocalFileRevision(revision: FileRevision): void {
+  if (!revision.item_id || !Number.isSafeInteger(revision.version) || revision.version! < 1 ||
+    !revision.host_device_id || !revision.host_project_id || !revision.host_account_id || typeof revision.relative_path !== 'string' || !revision.relative_path ||
+    /(^\/|\/\/|\/$|:|\\|\p{Cc}|(^|\/)\.\.?($|\/))/u.test(revision.relative_path)) throw new Error('Invalid local file revision')
+}
+
+export function requireFileRevision(revision: FileRevision): void {
+  requireFileRange(revision.size_bytes, 0, 0)
+  const legacy = hasLegacyFileReference(revision)
   if (!(typeof revision.sha256 === 'string' && /^[0-9a-f]{64}$/.test(revision.sha256) || legacy) || revision.legacy_object && !legacy || typeof revision.file_name !== 'string' || !revision.file_name || typeof revision.content_type !== 'string' || !revision.content_type ||
     !['local', 'managed-object'].includes(revision.source)) throw new Error('Invalid file revision')
-  if (revision.source === 'local' && (!revision.item_id || !Number.isSafeInteger(revision.version) || revision.version! < 1 ||
-    !revision.host_device_id || !revision.host_project_id || !revision.host_account_id || typeof revision.relative_path !== 'string' || !revision.relative_path ||
-    /(^\/|\/\/|\/$|:|\\|\p{Cc}|(^|\/)\.\.?($|\/))/u.test(revision.relative_path))) throw new Error('Invalid local file revision')
+  if (revision.source === 'local') requireLocalFileRevision(revision)
 }
