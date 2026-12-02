@@ -234,7 +234,7 @@ import './app-scope' // load order only: used by ./sessionpage-boot-continuation
 import { installSessionIntegrationMcp } from './sessionpage/session-integration-mcp-host'
 import './sessionpage/connection-runtime' // load order only: used by ./sessionpage/desktop-owner-connections
 import './sessionpage/retired-assistant' // load order only: used by ./sessionpage/desktop-project-host
-import { buildDeviceSessionpageBridge } from './device-sessionpage-bridge'
+import { createDeviceSessionpageBridgeFactory } from './device-sessionpage-bridge'
 import './stable-mcp-persistence' // load order only: used by ./mcp-startup-host
 import {
   type DesktopGuguMcpHost,
@@ -482,6 +482,12 @@ let deviceProjectsPublisher: DeviceProjectsPublisher | null = null
 // @@@local-device-truth (#777) - retained so localDeviceId can resolve this machine's device id
 // instead of returning null → misrouting. Same provider the host ticks with.
 let authProvider: RuntimeAuthProvider | null = null
+const createDeviceSessionpageBridge = createDeviceSessionpageBridgeFactory(() => ({
+  getSessionpageLocalDelivery, stopSessionpageAgent, retireSessionpageAgent, ensureSessionpageSessionReady,
+  applyAgentModelSelectionOnDevice, desktopAuthProvider, loadEmdashBridge,
+  authProvider: () => authProvider,
+  localDeviceId: () => localDeviceId(),
+}))
 const { kickInboxForAgent, settleSessionLifeSources, onSessionpageSessionLive } = createSessionInboxHost({
   getAuth: () => authProvider?.getAuth(),
   loadEmdashBridge,
@@ -563,15 +569,6 @@ function noteQuitIntent(): void {
 
 function getSessionpageLocalDelivery(): SessionpageLocalDeliveryRouter {
   return localDeliveryHost()
-}
-
-function createDeviceSessionpageBridge() {
-  return buildDeviceSessionpageBridge({
-    getSessionpageLocalDelivery, stopSessionpageAgent, retireSessionpageAgent, ensureSessionpageSessionReady,
-    applyAgentModelSelectionOnDevice, desktopAuthProvider, loadEmdashBridge,
-    authProvider: () => authProvider,
-    localDeviceId: () => localDeviceId(),
-  })
 }
 
 const { revokeAgentCards, onLocalAgentRosterRemoved, retireSessionpageAgent, stopSessionpageAgent } = createSessionAgentRosterHost({

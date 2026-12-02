@@ -36,7 +36,7 @@ function setup() {
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('function getSessionpageLocalDelivery()')
-  const end = source.indexOf('function createDeviceSessionpageBridge()', start)
+  const end = source.indexOf('\n}', source.indexOf('function getSessionpageLocalDelivery()', start)) + 2
   if (start < 0 || end < 0) throw new Error('Missing local session delivery host wiring')
   const init = source.indexOf('const localDeliveryHost = createDesktopLocalDeliveryHost')
   const initEnd = source.indexOf('// 开机重注册那一份 promise', init)
