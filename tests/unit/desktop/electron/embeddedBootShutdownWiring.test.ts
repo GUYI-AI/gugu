@@ -7,8 +7,10 @@ function setup() {
   const order: string[] = []
   const action = (name: string) => vi.fn(() => { order.push(name) })
   const gate = Promise.withResolvers<void>()
+  const maintenanceStarted = Promise.withResolvers<void>()
   const stopDatabaseMaintenance = vi.fn(async () => {
     order.push('database-maintenance')
+    maintenanceStarted.resolve()
     await gate.promise
   })
   const globals = {
@@ -52,7 +54,7 @@ function setup() {
     stopDatabaseMaintenance = activeStops.database
   `, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
   runInNewContext(outputText, { ...globals, exports })
-  return { ...globals, dispose: exports.disposeEmdashModule, gate, order }
+  return { ...globals, dispose: exports.disposeEmdashModule, gate, maintenanceStarted, order }
 }
 
 describe('embedded session host shutdown', () => {
@@ -60,7 +62,7 @@ describe('embedded session host shutdown', () => {
     const f = setup()
     const first = f.dispose()
     expect(f.dispose()).toBe(first)
-    await Promise.resolve()
+    await f.maintenanceStarted.promise
     expect(f.order).toEqual(['extension-backgrounds', 'quit-intent', 'search', 'index-backfill', 'data-dir', 'extension-backgrounds', 'database-maintenance'])
     expect(f.releaseDataDir).toHaveBeenCalledExactlyOnceWith('/test/profile')
     f.gate.resolve()
