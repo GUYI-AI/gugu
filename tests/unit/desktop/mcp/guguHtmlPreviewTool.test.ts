@@ -7,6 +7,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { registerGuguHtmlPreviewTool, type HtmlPreviewRequest, type HtmlPreviewResult } from '../../../../apps/desktop/electron/mcp/gugu-html-preview-tool'
+import { HTML_RENDER_BUBBLE_WIDTH } from '@gugu/session-chat-ui/html-render'
 
 vi.mock('electron', () => ({}))
 
@@ -37,8 +38,8 @@ describe('html_preview', () => {
     const content = result.content as Content
     expect(content[0]).toEqual({ type: 'image', data: 'AAAA', mimeType: 'image/jpeg' })
     expect(content[1]!.text).toContain('```html-render height=316')
-    expect(JSON.parse(content[1]!.text!.split('\n')[0]!)).toEqual({ width: 560, height: 316, contentHeight: 316, consoleMessages: [{ level: 'error', text: 'boom' }] })
-    expect(requests).toEqual([{ html: '<div>bars</div>', width: 560, appearance: 'light' }])
+    expect(JSON.parse(content[1]!.text!.split('\n')[0]!)).toEqual({ width: HTML_RENDER_BUBBLE_WIDTH, height: 316, contentHeight: 316, consoleMessages: [{ level: 'error', text: 'boom' }] })
+    expect(requests).toEqual([{ html: '<div>bars</div>', width: HTML_RENDER_BUBBLE_WIDTH, appearance: 'light' }])
   })
 
   it('reads an absolute .html path, and says when the page is past what a chat frame shows', async () => {
