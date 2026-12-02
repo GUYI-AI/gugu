@@ -48,6 +48,28 @@ async function fire(name: string, detail: unknown) {
 const text = () => harness.container.textContent ?? ''
 
 describe('关于页说得出「下载新版本中… N%」', () => {
+  it('disables the check while it is pending and keeps release notes reachable', async () => {
+    const pending = Promise.withResolvers<unknown>()
+    checkForUpdates.mockReturnValueOnce(pending.promise)
+    await harness.render(createElement(AboutSection))
+    const check = [...harness.container.querySelectorAll('button')].find(button => button.textContent === '检查更新')!
+    const notes = harness.container.querySelector<HTMLElement>('[data-testid="about-release-notes"]')!
+    const openNotes = vi.fn()
+    window.addEventListener(UI_EVENTS.openReleaseNotes, openNotes)
+    try {
+      await act(async () => check.click())
+      expect(check.disabled).toBe(true)
+      await act(async () => { check.click(); notes.click() })
+      expect(checkForUpdates).toHaveBeenCalledTimes(1)
+      expect(openNotes).toHaveBeenCalledTimes(1)
+      await act(async () => pending.resolve({ status: 'idle', updateInfo: null, revision: 1 }))
+      expect(check.disabled).toBe(false)
+      expect(check.textContent).toBe('检查更新')
+    } finally {
+      window.removeEventListener(UI_EVENTS.openReleaseNotes, openNotes)
+    }
+  })
+
   it('reports a failed check without exposing raw IPC diagnostics in the UI', async () => {
     checkForUpdates.mockRejectedValueOnce(new Error('internal IPC failure /private/example'))
     await harness.render(createElement(AboutSection))
