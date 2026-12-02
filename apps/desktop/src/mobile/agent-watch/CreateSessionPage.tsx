@@ -485,6 +485,7 @@ function CreateOnMachine({
   ) : null
 
   // 上次那一套有几格这次没沿用上:说一句为什么变了(behavior mobile-session-view),与上面那句同一种说明口气。
+  /** 人动过选择没有 —— 动过之后「上次那一套没沿用上」就不再说(那是人自己的改动)。 */
   const dropped = options && chosen === null ? lastUsedDropped(options, selection) : []
   const lastUsedNotice = dropped.length > 0 ? (
     <div className="gg-aw-create-blocker" data-testid="agent-watch-create-last-used" data-dropped={dropped.join(' ')}>

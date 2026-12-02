@@ -249,6 +249,8 @@ export function cloudFileProviders(deps: {
       async (renew, origin) => !renew && !origin && lease ? { lease, direct } : sign(renew, origin),
       () => objectTransport(context), session, context.signal, context.progress, revision.legacy_object ? 1 : DOWNLOAD_LANES)
     const source = openSource()
+    // @@@save-through-cache - a save to disk reads through the same chunk cache as a read for display, so a read that dies
+    // halfway (the process stops, the retry window runs out) resumes from the chunks it has; once it ends they are dropped.
     const adoptStagedRead = (sink: FileSink, writing: FileSink): FileSink | undefined => {
       // @@@adopt-staged-file A checked plaintext staging file can move into the sink without another write.
       const chunks = Math.max(1, Math.ceil(revision.size_bytes / FILE_CHUNK_BYTES)), staging = deps.cache

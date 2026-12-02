@@ -150,7 +150,11 @@ export function useCreateSessionCallback({
     deliveryErrorSubjectRef.current = deliveryErrorSubject;
     if (deliveryError) setDeliveryError(null);
   }
-  // A new session needs a first turn it can recover; a turn with only a file qualifies.
+  // spec session-resume:新建会话必须带首轮 —— 没有第一句话的会话在引擎侧什么都不是,
+  // 重开时既恢复不了(没有历史)也重来不了(连可重来的那句话都没有)。所以这里不是「建议填」,
+  // 是**建不出来**:❌ 不给用户造出一具他以后打不开的空壳。主进程的闸是第二道。
+  //
+  // 判据是「这一轮带了内容」,❌ 不是「打了字」:**纯图片也是首轮**,所以这里读的是 hasTurnContent。
   const canCreate = !isCreating && (
     canRetry || (
       !!selectedProjectId
@@ -240,7 +244,11 @@ export function useCreateSessionCallback({
       return { files, text, session };
     };
     const prepare = () => {
-      // Seed the model shown before the host confirms it. A replica without a signed-in owner cannot take that seed.
+      // #1570 The session page opens before this session's platform preselection has been read (about half a second), and
+      // until then its composer shows a blank model button and no context ring. What was just picked here is that
+      // preselection: put it under the new id now; once the session exists it is read again and the answer replaces it.
+      // Only for a signed-in account (`key` is null without one): the entry belongs to an account, and a display aid never
+      // stands in the way of creating the session.
       const selectionArgs = baseSession.type === 'acp' && input.provider
         ? [sessionId, input.provider, 'acp', deviceId] as Parameters<typeof sessionPlatformSelection.set>[0]
         : null;
@@ -269,7 +277,8 @@ export function useCreateSessionCallback({
           initialSession: session,
         },
         workspaceConfig: resolvedWorkspaceConfig,
-        // A group Agent card uses a task seat, without a separate membership notice.
+        // 对话里派的新任务(agentCardChatId)进群坐任务座位:不发入群提示。群里「+ → 新建 Agent」也走派任务,同样是任务座位;
+        // 只给出生群、不带 agentCardChatId 的调用方现在没有,那时按普通座位进群(发入群提示)。
         ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId) } } : {}),
       };
 
@@ -281,6 +290,10 @@ export function useCreateSessionCallback({
     const { createInput, message, selectionKey, placingFiles } = prepare();
     // #6264 别的机器上还没装所选的家:先在那台机器上装好再建(装不上就不建,原因说出来)。
     const reportFailure = (error: unknown) => {
+      // @@@5173 已知的建任务失败带着领域语义过来 ⇒ 成句在这里发生,给用户看的是产品文案。
+      // ❌ 别再把 `createSession failed: <type>` 这种开发者诊断串铺给用户 —— 那条路上文案分岔
+      // (「正在被替换,稍后重试」vs「没装,去装」)会被整个抹平成同一句看不懂的话。
+      //
       setDeliveryError(error instanceof SessionCreationFailedError ? error.failure : rawSessionFailure(error));
       log.error(pendingMessage() ? 'send message to created session failed' : 'create session failed', error);
     };
@@ -389,7 +402,7 @@ export function useCreateSessionCallback({
       const deviceId = selectedProjectId ? machineRegistry.machineOf(selectedProjectId) : null;
       if (deviceId) {
         const device = readCachedDevices().find(device => device.device_id === deviceId);
-        try { assertSessionAttachmentProtocol(device?.capabilities.remote_protocol); }
+        try { assertSessionAttachmentProtocol(device?.capabilities?.remote_protocol); }
         catch (error) {
           const detail = error instanceof Error ? error.message : String(error);
           log.warn('Attachment protocol check failed', { machineId: deviceId, error: detail });
