@@ -53,8 +53,8 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
 
   const shownAgent = useShownAgentStatus() // #7199 资料卡画的那一格:宿主闲时收回着 ≠ 不在线
   const profileOf = useCallback((memberId: string): MemberProfileCardModel | null => {
+    if (!snapshot || !Object.hasOwn(identities, memberId)) return null
     const identity = identities[memberId]
-    if (!snapshot || !identity) return null
     const human = snapshot.humans.find((member) => member.id === memberId)
     if (human) return toHumanProfile(human, identity)
     const agent = snapshot.agents.find((member) => member.id === memberId)
@@ -69,7 +69,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
       await onReload()
       return true
     } catch (err) {
-      setError(String((err as Error)?.message ?? err))
+      setError(String((err as { message?: unknown } | null | undefined)?.message ?? err))
       // @@@2247 失败后按权威名册重读:删不掉的幽灵行靠 allow-shrink 自愈,没权限的成员留着、错误显示出来。
       void onReload()
       return false
