@@ -35,6 +35,7 @@ import {
   materializeModelCapability,
   positiveWindow,
   providerDeliversModelViaConfigFile,
+  sessionContextWindow,
   type SessionModelCapability,
 } from '../capability-bundle'
 import {
@@ -1890,7 +1891,9 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
     platformAccess: {
       relayUrl: platformProvider.baseUrl.replace(/\/v1$/, ''),
       token: platformProvider.apiKey,
-      contextWindow: launch.access.contextWindow,
+      // The context tier chosen in the composer is the window the harness runs with (Codex `model_context_window`,
+      // Claude `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, OpenCode `limit.context`, Pi `contextWindow`).
+      contextWindow: await sessionContextWindow(input.sessionId, launch.access.contextWindow),
       reasoningEfforts: launch.access.reasoningEfforts,
       // #6921 令牌在哪些路由上能调哪些模型 —— 服务端随令牌算出,原样交给声明(codex 据此开出图工具)。
       callableRoutes: launch.access.callableRoutes,

@@ -1,11 +1,12 @@
 import { useCallback, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { chatPickRow, forwardPreview, PERSON_ROW, personPickRow, sendableConversations, sendablePeople, sendablePickRows } from './forwardMessageUtils'
 import { chatDisplayName, createOptimisticDmChat } from '@gugu/core/shared/ui/chatModels'
 import { ChatPickSheet } from './ChatPickSheet'
-import { useChatStore } from '../../store/chatContext'
+import { useChatStore, type ChatContextValue } from '../../store/chatContext'
 import { useContactList } from '../../store/contactsContext'
 import { useAuth } from '../../store/auth'
 import { useNativeAgentChats } from '../../hooks/useNativeAgentChats'
@@ -42,6 +43,20 @@ interface ForwardMessageDialogProps {
    */
   onForward: (targetChatIds: string[], note: ForwardNote, sent: (chatId: string) => void) => Promise<void>
   onClose: () => void
+}
+
+function summarizeForwardContent(
+  subject: string | undefined,
+  messages: readonly MessageItem[],
+  identitiesById: ChatContextValue['identitiesById'],
+  t: TFunction<'messaging'>,
+) {
+  const labels = { attachment: t('forward.preview.attachment'), card: t('forward.preview.card'), empty: t('forward.preview.empty') }
+  const said = (message: MessageItem) => `${identitiesById[message.sender_user_id ?? '']?.display_name ?? ''}：${forwardPreview(message, labels)}`
+  const detail = subject ?? messages.map(said).join('\n')
+  if (!detail) return null
+  const line = subject !== undefined ? subject.split('\n').at(-1) ?? '' : messages.length > 1 ? t('forward.batchPreview', { count: messages.length }) : said(messages[0]!)
+  return { line, detail }
 }
 
 /**
@@ -98,11 +113,9 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
     .map((contact) => ({ row: personPickRow(contact), chat: { ...createOptimisticDmChat(`${PERSON_ROW}${contact.id}`, contact.id), peer_alias: contact.alias || contact.display_name } })),
   [contacts, sendable, ownerId, query, chats, sourceChatId])
 
-  const labels = { attachment: t('forward.preview.attachment'), card: t('forward.preview.card'), empty: t('forward.preview.empty') }
-  const said = (message: MessageItem) => `${identitiesById[message.sender_user_id ?? '']?.display_name ?? ''}：${forwardPreview(message, labels)}`
-  const detail = subject ?? messages.map(said).join('\n')
-  if (!detail) return null
-  const line = subject !== undefined ? subject.split('\n').at(-1) ?? '' : messages.length > 1 ? t('forward.batchPreview', { count: messages.length }) : said(messages[0]!)
+  const content = summarizeForwardContent(subject, messages, identitiesById, t)
+  if (!content) return null
+  const { line, detail } = content
 
   const back = () => {
     setConfirming(false)
