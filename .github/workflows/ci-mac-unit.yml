@@ -86,15 +86,10 @@ jobs:
           printf '%s\n' "GUGU_HOME=$profile/home" "GUGU_USER_DATA_DIR=$profile/user-data" >> "$GITHUB_ENV"
       - &prepare-dependencies
         name: Prepare dependencies in the runner's private workspace
-        id: setup
         shell: bash
         run: |
           node scripts/build/node-version-preflight.mts
           test "$(pnpm --version)" = 10.28.2
-          {
-            printf 'node-version=v%s\n' "$(node -p 'process.versions.node')"
-            printf 'source-tree=%s\n' "$(git rev-parse HEAD^{tree})"
-          } >> "$GITHUB_OUTPUT"
           lock=$(shasum -a 256 pnpm-lock.yaml apps/desktop/session-tooling/node-deps/package-lock.json | shasum -a 256)
           locksha=${lock%% *}
           # Match the trusted prewarm inputs even when neither lock changed.
@@ -249,12 +244,6 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - *prepare-dependencies
-      # Restore the latest compatible dev snapshot; ESLint validates file content.
-      - uses: actions/cache/restore@v4
-        with:
-          path: node_modules/.cache/eslint
-          key: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-${{ steps.setup.outputs.source-tree }}
-          restore-keys: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-
       - name: Check permanent removal call sites
         run: node scripts/checks/check-permanent-removal.mts
       - name: Check frozen source file growth
