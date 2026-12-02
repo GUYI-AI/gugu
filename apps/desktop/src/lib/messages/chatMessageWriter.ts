@@ -49,9 +49,20 @@ export async function writeIdempotentChatMessage(
     ...(input.annotations?.length ? { p_annotations: input.annotations } : {}),
   } as never)
   if (error) throw new Error(error.message, { cause: error })
+  const message = decodeWrittenMessage(data, input.senderUserId)
+  // gugu-dev#181 ⑨ a reply to an agent's question card is its answer (questionCardAnswer.ts). The reply is sent either way;
+  // an answer that does not land leaves the card waiting, where the owner sees it.
+  if (message.reply_to_message_id) {
+    void import('../questionCardAnswer').then(({ answerIfQuestionReply }) => answerIfQuestionReply(message, input.senderUserId))
+      .catch((cause: unknown) => writerLog.error({ messageId: message.id, error: cause instanceof Error ? cause.message : String(cause) }, 'question card answer failed'))
+  }
+  return message
+}
+
+function decodeWrittenMessage(data: unknown, senderUserId: string): MessageItem {
   const row = data && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : null
   const message = row?.message && typeof row.message === 'object'
-    ? messageItemFromRow(row.message as RawMessageRow, input.senderUserId)
+    ? messageItemFromRow(row.message as RawMessageRow, senderUserId)
     : null
   if (!message || !row) throw new Error('send_message_with_overlays returned an unexpected row shape', { cause: { data } })
   if (!('reactions' in row) || !('deliveries' in row) || !('delivery_blocks' in row)) {
@@ -60,12 +71,6 @@ export async function writeIdempotentChatMessage(
   if (!Array.isArray(row.reactions) || !Array.isArray(row.deliveries) || !Array.isArray(row.delivery_blocks)) {
     throw new Error('send_message_with_overlays returned invalid message overlays')
   }
-  Object.assign(message, foldMessageOverlays([message.id], input.senderUserId, row as unknown as MessageOverlayRows).get(message.id))
-  // gugu-dev#181 ⑨ a reply to an agent's question card is its answer (questionCardAnswer.ts). The reply is sent either way;
-  // an answer that does not land leaves the card waiting, where the owner sees it.
-  if (message.reply_to_message_id) {
-    void import('../questionCardAnswer').then(({ answerIfQuestionReply }) => answerIfQuestionReply(message, input.senderUserId))
-      .catch((cause: unknown) => writerLog.error({ messageId: message.id, error: cause instanceof Error ? cause.message : String(cause) }, 'question card answer failed'))
-  }
+  Object.assign(message, foldMessageOverlays([message.id], senderUserId, row as unknown as MessageOverlayRows).get(message.id))
   return message
 }
