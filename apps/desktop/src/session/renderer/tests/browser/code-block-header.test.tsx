@@ -36,17 +36,18 @@ it.each([
 ])('labels %j as %s and shows its copy button only on hover, above the code', async (content, label) => {
   const { host, away } = bubble(content);
   await until('the code block is drawn', () => !!host.querySelector('[data-streamdown="code-block-body"] pre code > span'));
-  const header = part(host, 'code-block-header');
-  const actions = part(host, 'code-block-actions');
-  const body = part(host, 'code-block-body');
-
-  expect(header.innerText.trim()).toBe(label);
+  // Read each part when it is used: Streamdown swaps its plain body for the highlighted one once the highlighter
+  // loads, so a body element held from earlier can be a detached node with an all-zero box.
+  expect(part(host, 'code-block-header').innerText.trim()).toBe(label);
   await userEvent.hover(away);
-  await until('the copy button is hidden off the block', () => opacity(actions) === 0);
+  await until('the copy button is hidden off the block', () => opacity(part(host, 'code-block-actions')) === 0);
 
-  await userEvent.hover(body);
-  await until('the copy button shows on hover', () => opacity(actions) === 1);
+  await userEvent.hover(part(host, 'code-block'));
+  await until('the copy button shows on hover', () => opacity(part(host, 'code-block-actions')) === 1);
   // In the header row, not over the code: the button ends above the body's top edge.
-  expect(actions.getBoundingClientRect().bottom).toBeLessThanOrEqual(body.getBoundingClientRect().top);
-  expect(header.getBoundingClientRect().height).toBeGreaterThanOrEqual(actions.getBoundingClientRect().height);
+  const actions = part(host, 'code-block-actions').getBoundingClientRect();
+  const body = part(host, 'code-block-body');
+  expect(body.isConnected).toBe(true);
+  expect(actions.bottom).toBeLessThanOrEqual(body.getBoundingClientRect().top);
+  expect(part(host, 'code-block-header').getBoundingClientRect().height).toBeGreaterThanOrEqual(actions.height);
 });

@@ -13,7 +13,8 @@ import { reserveHeight } from '@session-chat/core/layout/reserve-height';
 import type { CodeBlock } from '@session-chat/core/markdown/document';
 import type { FontConfig } from '@session-chat/core/measure/fonts';
 
-const CODE_BLOCK_PAD_Y = 8;
+/** Space under the last line (the header row is the space above the first). */
+export const CODE_BLOCK_PAD_Y = 8;
 const CODE_BLOCK_BORDER = 1;
 /** The header row above the code: the language on the left, the copy button on the right (Code.tsx). It holds the
  * button (6px inset + 18px) so the button never sits over the first line. */

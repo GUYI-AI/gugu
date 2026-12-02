@@ -10,6 +10,7 @@
  */
 
 import { codeLine, codeWrapper } from '@session-chat/components/rows/markdown/code/code.css'
+import { CODE_BLOCK_PAD_Y } from '@session-chat/components/rows/markdown/code/layout'
 import { codeBlockDef } from '@session-chat/components/rows/markdown/code/code.def'
 import { htmlBlockDef } from '@session-chat/components/rows/markdown/html/html.def'
 import { mathBlockDef } from '@session-chat/components/rows/markdown/math/math.def'
@@ -443,7 +444,6 @@ const inspectCode: ContractInspector = (host) => {
   const wrapper = host.querySelector<HTMLElement>(`.${codeWrapper}`)
   const lines = Array.from(host.querySelectorAll<HTMLElement>(`.${codeLine}`))
   const wrapperStyle = wrapper ? getComputedStyle(wrapper) : null
-  const minTop = lines.length > 0 ? Math.min(...lines.map((line) => line.offsetTop)) : 0
   const maxBottom = lines.length > 0 ? Math.max(...lines.map((line) => line.offsetTop + line.offsetHeight)) : 0
   const border = wrapperStyle
     ? px(wrapperStyle.borderTopWidth) + px(wrapperStyle.borderBottomWidth)
@@ -453,7 +453,8 @@ const inspectCode: ContractInspector = (host) => {
     rootFound: root ? 1 : 0,
     contentCount: lines.length,
     rootBox: root?.clientHeight ?? 0,
-    occupiedBox: border + 2 * minTop + (maxBottom - minTop),
+    // Lines start under the header row (offsetTop counts it); below the last line is the bottom pad.
+    occupiedBox: border + maxBottom + CODE_BLOCK_PAD_Y,
     contentExtent: wrapper?.scrollHeight ?? 0,
     clientBox: wrapper?.clientHeight ?? 0
   }
