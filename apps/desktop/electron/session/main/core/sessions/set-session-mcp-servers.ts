@@ -32,7 +32,7 @@ export async function setSessionMcpServers(
   sessionId: string,
   names: readonly string[],
   /** #6387 扩展交付进来的程序与技能 —— 同一时刻的另一半事实。缺席 = 这次启动没有注入器。 */
-  extensions?: SessionAppDelivery
+  appDelivery?: SessionAppDelivery
 ): Promise<boolean> {
   const rows = await db
     .select({ config: sessions.config })
@@ -46,7 +46,7 @@ export async function setSessionMcpServers(
   //    所以只让**补丁**是 Record,底仍然是读回来的那一份。
   const patch: Record<string, unknown> = {
     mcpSessionServers: [...names],
-    ...(extensions ? { mcpSessionExtensions: extensions } : {}),
+    ...(appDelivery ? { mcpSessionExtensions: appDelivery } : {}),
   };
   await db
     .update(sessions)

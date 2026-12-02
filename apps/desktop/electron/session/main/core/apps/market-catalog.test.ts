@@ -170,8 +170,8 @@ describe('CloudExtensionMarket.list', () => {
       appOf('good-one', [versionFor(good, 'good-one')]),
       appOf('broken', [versionFor(good, 'broken', '1.0.0', { manifest: { apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', id: 'broken' } })]),
     ]);
-    const { extensions, invalid } = await marketOf(site).list();
-    expect(extensions.map((entry) => entry.manifest.id)).toEqual(['good-one']);
+    const { extensions: apps, invalid } = await marketOf(site).list();
+    expect(apps.map((entry) => entry.manifest.id)).toEqual(['good-one']);
     expect(invalid).toHaveLength(1);
     expect(invalid[0]!.extensionId).toBe('broken');
   });
@@ -179,8 +179,8 @@ describe('CloudExtensionMarket.list', () => {
   it('manifest 与目录里的 id 对不上也算读不出来', async () => {
     const bytes = await zipOf({ 'manifest.json': '{}' });
     const site = siteOf([appOf('listed-as', [versionFor(bytes, 'listed-as', '1.0.0', { manifest: manifestOf('says-otherwise') })])]);
-    const { extensions, invalid } = await marketOf(site).list();
-    expect(extensions).toHaveLength(0);
+    const { extensions: apps, invalid } = await marketOf(site).list();
+    expect(apps).toHaveLength(0);
     expect(invalid[0]!.reason).toContain('says-otherwise');
   });
 
@@ -201,8 +201,8 @@ describe('CloudExtensionMarket.list', () => {
         deprecated: { note: '换用 better-one', replacedBy: 'better-one' },
       }),
     ]);
-    const { extensions } = await marketOf(site).list();
-    expect(extensions[0]).toMatchObject({
+    const { extensions: apps } = await marketOf(site).list();
+    expect(apps[0]).toMatchObject({
       iconUrl: 'https://download.example/market/media/rich/abc.png',
       releaseNotes: 'notes for 1.0.0',
       deprecated: { note: '换用 better-one', replacedBy: 'better-one' },
@@ -221,18 +221,18 @@ describe('CloudExtensionMarket.list', () => {
         versionFor(bytes, 'ext', '1.3.0', { minAppVersion: '9.9.9' }),
       ]),
     ]);
-    const { extensions } = await marketOf(site).list();
-    expect(extensions).toHaveLength(1);
-    expect(extensions[0]).toMatchObject({ version: '1.1.0', compat: null, newerNeedsApp: '1.3.0' });
-    expect(extensions[0]!.manifest.version).toBe('1.1.0');
+    const { extensions: apps } = await marketOf(site).list();
+    expect(apps).toHaveLength(1);
+    expect(apps[0]).toMatchObject({ version: '1.1.0', compat: null, newerNeedsApp: '1.3.0' });
+    expect(apps[0]!.manifest.version).toBe('1.1.0');
   });
 
   it('一版都装不了 → 卡片留着、compat 说原因,❌ 不消失也不算读不出来', async () => {
     const bytes = await zipOf({ 'manifest.json': '{}' });
     const site = siteOf([appOf('future', [versionFor(bytes, 'future', '2.0.0', { minAppVersion: '9.9.9' })])]);
-    const { extensions, invalid } = await marketOf(site).list();
+    const { extensions: apps, invalid } = await marketOf(site).list();
     expect(invalid).toHaveLength(0);
-    expect(extensions[0]).toMatchObject({
+    expect(apps[0]).toMatchObject({
       version: '2.0.0',
       compat: { reason: 'needs-newer-app', minAppVersion: '9.9.9' },
     });
@@ -241,8 +241,8 @@ describe('CloudExtensionMarket.list', () => {
   it('全撤回了 → 清单上没有这一行', async () => {
     const bytes = await zipOf({ 'manifest.json': '{}' });
     const site = siteOf([appOf('pulled', [versionFor(bytes, 'pulled', '1.0.0', { yanked: { reason: 'bad' } })])]);
-    const { extensions, invalid, total } = await marketOf(site).list();
-    expect([extensions.length, invalid.length, total]).toEqual([0, 0, 0]);
+    const { extensions: apps, invalid, total } = await marketOf(site).list();
+    expect([apps.length, invalid.length, total]).toEqual([0, 0, 0]);
   });
 
   it('协议号比宿主新的 manifest 解析不过,但那是兼容问题:卡片照画,写「需要更新咕咕」', async () => {
@@ -255,10 +255,10 @@ describe('CloudExtensionMarket.list', () => {
         }),
       ]),
     ]);
-    const { extensions, invalid } = await marketOf(site).list();
+    const { extensions: apps, invalid } = await marketOf(site).list();
     expect(invalid).toHaveLength(0);
-    expect(extensions[0]).toMatchObject({ version: '2.0.0', compat: { reason: 'needs-newer-app' } });
-    expect(extensions[0]!.manifest.name).toBe('Extension proto2');
+    expect(apps[0]).toMatchObject({ version: '2.0.0', compat: { reason: 'needs-newer-app' } });
+    expect(apps[0]!.manifest.name).toBe('Extension proto2');
   });
 
   it('兼容判定不进缓存:同一份缓存,换一台更老的咕咕读,结论跟着变', async () => {
@@ -302,8 +302,8 @@ describe('CloudExtensionMarket.list', () => {
       withCategory('e-papers', ['games', 'research']),
       withCategory('f-arxiv', ['research']),
     ]);
-    const { extensions } = await marketOf(site).list({ page: 0 });
-    expect(extensions.map((entry) => entry.manifest.id)).toEqual(['e-papers', 'f-arxiv', 'd-notes', 'b-dev', 'a-game', 'c-none']);
+    const { extensions: apps } = await marketOf(site).list({ page: 0 });
+    expect(apps.map((entry) => entry.manifest.id)).toEqual(['e-papers', 'f-arxiv', 'd-notes', 'b-dev', 'a-game', 'c-none']);
   });
 
   it('carries the first publication date in every market record independently of later updates', async () => {

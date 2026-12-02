@@ -42,15 +42,15 @@ export function createInstalledAppSurfaces(bridge: AppSurfaceBindings): Installe
     const service = appsService(); service.get(appId);
     if (!service.isEnabled(appId) || !service.hasCapability(appId, 'agents:tools')) throw new Error('App surface access was revoked');
   }, async sessionId => (await import('./projection-session')).projectionSessionProject(sessionId),
-  async ({ id, extensionId, sessionId, options, signal, closed }) => {
+  async ({ id, extensionId: appId, sessionId, options, signal, closed }) => {
     if (process.env.GUGU_SERVER_MODE === '1') throw new Error('This host has no desktop surface');
-    const installed = appsService().get(extensionId), service = appsService();
+    const installed = appsService().get(appId), service = appsService();
     const preload = resolveAppBridgePreload(__dirname);
     if (!preload) throw new Error('App bridge preload is missing from this build');
-    configureAppSession({ extensionId, apiVersion: installed.manifest.apiVersion, rootDir: installed.rootDir,
-      networkHosts: service.grantedHosts(extensionId), declaredHosts: installed.manifest.permissions?.network ?? [] });
+    configureAppSession({ extensionId: appId, apiVersion: installed.manifest.apiVersion, rootDir: installed.rootDir,
+      networkHosts: service.grantedHosts(appId), declaredHosts: installed.manifest.permissions?.network ?? [] });
     signal.throwIfAborted();
-    const preferences: WebPreferences = { partition: appPartition(extensionId) };
+    const preferences: WebPreferences = { partition: appPartition(appId) };
     hardenAppWebviewPreferences(preferences);
     preferences.preload = preload;
     preferences.focusOnNavigation = false;
@@ -77,14 +77,14 @@ export function createInstalledAppSurfaces(bridge: AppSurfaceBindings): Installe
       win.setAlwaysOnTop(false);
       win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
       contents.setWindowOpenHandler(() => ({ action: 'deny' }));
-      contents.on('will-navigate', (event, url) => { if (!isAllowedAppNavigation(url, extensionId)) event.preventDefault(); });
+      contents.on('will-navigate', (event, url) => { if (!isAllowedAppNavigation(url, appId)) event.preventDefault(); });
       contents.once('destroyed', () => { bridge.unbindAppSurface(pageId); closed('App surface page closed'); });
       contents.once('render-process-gone', () => { close(); closed('App surface renderer exited'); });
       // Main owns both identity and task binding, before the App's first script can run.
-      await bridge.bindAppSurface({ webContentsId: pageId, extensionId, tabId: id, tabKind: `${extensionId}.surface`,
+      await bridge.bindAppSurface({ webContentsId: pageId, extensionId: appId, tabId: id, tabKind: `${appId}.surface`,
         workspace: `session:${sessionId}`, surface: { id, data: options.data, decorative: options.decorative } });
       signal.throwIfAborted();
-      await win.loadURL(appResourceUrl(extensionId, options.entry));
+      await win.loadURL(appResourceUrl(appId, options.entry));
       signal.throwIfAborted();
       let presentation = { visible: options.visible, relativeTo: options.relativeTo, decorative: options.decorative }, failure: string | undefined;
       const present = () => {

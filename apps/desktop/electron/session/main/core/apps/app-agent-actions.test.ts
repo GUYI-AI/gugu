@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * 写进 manifest」—— 装上去认领不生效,而没有任何地方报错;二是工具描述里写的动作与这里
  * 真正接住的动作可能对不上,agent 调一个不存在的动作只会拿到一句解析错误。
  *
- * 这里用真的 scaffoldExtension(临时目录),只把 extensionsService 挡掉。Refs #2374
+ * 这里用真的 scaffoldApp(临时目录),只把 appsService 挡掉。Refs #2374
  */
 
 const inspectDirectory = vi.fn();

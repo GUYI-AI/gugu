@@ -375,14 +375,14 @@ export async function openAppInTab(
  */
 export async function openSessionAppPagesOfApp(
   target: { projectId: string; sessionId: string },
-  extensionId: string,
+  appId: string,
   signal?: AbortSignal,
 ): Promise<string[]> {
   const installed = appsService()
     .list()
-    .extensions.find((entry) => entry.manifest.id === extensionId);
-  if (!installed) throw new Error(`no installed App with id: ${extensionId}`);
-  const kinds = installed.manifest.contributes.tabs.filter((tab) => tab.perSession).map((tab) => extensionTabKind(extensionId, tab.name));
+    .extensions.find((entry) => entry.manifest.id === appId);
+  if (!installed) throw new Error(`no installed App with id: ${appId}`);
+  const kinds = installed.manifest.contributes.tabs.filter((tab) => tab.perSession).map((tab) => extensionTabKind(appId, tab.name));
   for (const tabKind of kinds) {
     // #1607 On a Gugu server the desktop showing this task draws it (or gets it when it opens the task).
     // Not bound to the program's call: once handed over, the desktop opens it whether or not that call is still running

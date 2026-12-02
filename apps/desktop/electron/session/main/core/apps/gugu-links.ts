@@ -30,7 +30,7 @@ export function setSessionOpening(next: SessionOpening | null): void {
  * `asker`: an App page's link goes to that page's window as its own action, so it opens where the page is.
  */
 export async function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: { message?: MessageItem }, asker?: (action: AppHostAction) => Promise<AppHostActionResult>): Promise<LinkOpenOutcome> {
-  const [{ appsService: extensionsService }, surfaceEvents, { sessionHere }, { actInWindow, listedSessionProject }] = await Promise.all([
+  const [{ appsService }, surfaceEvents, { sessionHere }, { actInWindow, listedSessionProject }] = await Promise.all([
     import('./apps-root'),
     import('./app-surface-events'),
     import('./app-show-session'),
@@ -38,8 +38,8 @@ export async function openLink(raw: string | OpenTarget, groupParticipantRequest
   ]);
   return await openLinkWith(
     {
-      installed: () => extensionsService().list().extensions,
-      isEnabled: (id) => extensionsService().isEnabled(id),
+      installed: () => appsService().list().extensions,
+      isEnabled: (id) => appsService().isEnabled(id),
       locale: sessionHostLocale,
       // An archived session of this computer only when the opener named its project (任务历史 opens those).
       sessionProject: async (sessionId, hint) =>

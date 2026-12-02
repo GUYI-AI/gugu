@@ -16,7 +16,7 @@ export function AppUnreadBindingSection(props: { extensionId: string; name: stri
   return ownerId ? <UnreadBindingChooser key={`${ownerId}/${props.extensionId}/${props.name}`} {...props} ownerId={ownerId} /> : null;
 }
 
-function UnreadBindingChooser({ extensionId, name, api, translate, disabled, ownerId }: {
+function UnreadBindingChooser({ extensionId: appId, name, api, translate, disabled, ownerId }: {
   extensionId: string; name: string; api: UnreadBindingApi; translate: SessionTranslate; disabled: boolean; ownerId: string;
 }) {
   const [choices, setChoices] = useState<Choices | null>(null);
@@ -27,7 +27,7 @@ function UnreadBindingChooser({ extensionId, name, api, translate, disabled, own
   async function open() {
     setBusy(true);
     try {
-      const result = await api.unreadBindingChoices({ extensionId, name });
+      const result = await api.unreadBindingChoices({ extensionId: appId, name });
       if (!result.success || !result.data || result.data.ownerId !== ownerId || accountId() !== ownerId) throw new Error('Conversation selection is unavailable');
       setChoices(result.data);
       setSelected(new Set(result.data.selected ? [result.data.selected] : []));
@@ -41,7 +41,7 @@ function UnreadBindingChooser({ extensionId, name, api, translate, disabled, own
     setBusy(true);
     try {
       if (!choices || accountId() !== ownerId) throw new Error('Account changed');
-      const result = await api.setUnreadBinding({ extensionId, name, ownerId, authority: choices.authority, chatId });
+      const result = await api.setUnreadBinding({ extensionId: appId, name, ownerId, authority: choices.authority, chatId });
       if (!result.success) throw new Error(result.error);
       if (accountId() === ownerId) { setChoices(null); setError(''); }
     } catch (cause) {

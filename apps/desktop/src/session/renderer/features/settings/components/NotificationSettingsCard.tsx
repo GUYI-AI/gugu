@@ -30,18 +30,18 @@ function AppNotificationPermissions() {
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
 
-  const grant = async (extensionId: string, granted: boolean) => {
-    setPending((now) => ({ ...now, [extensionId]: true }));
+  const grant = async (appId: string, granted: boolean) => {
+    setPending((now) => ({ ...now, [appId]: true }));
     try {
       // Same IPC as the App product page: the bridge reads this grant on every call.
-      const result = await rpc.extensions.setPermissionGranted({ extensionId, permission: 'notifications', granted });
+      const result = await rpc.extensions.setPermissionGranted({ extensionId: appId, permission: 'notifications', granted });
       if (!result.success || !result.data) throw new Error(result.error);
-      revokedPermissions.at(LOCAL_HOST).set((now) => ({ ...now, [extensionId]: result.data!.revoked }));
+      revokedPermissions.at(LOCAL_HOST).set((now) => ({ ...now, [appId]: result.data!.revoked }));
       setError(null);
     } catch (cause) {
       setError(messageForUser(cause));
     } finally {
-      setPending((now) => ({ ...now, [extensionId]: false }));
+      setPending((now) => ({ ...now, [appId]: false }));
     }
   };
   const readError = revoked.state === 'error' ? messageForUser(revoked.error) : installed.state === 'error' ? messageForUser(installed.error) : null;

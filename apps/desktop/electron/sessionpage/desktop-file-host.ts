@@ -30,7 +30,7 @@ export function installDesktopFileHost({
   linkReaches: (deviceId: string) => Promise<boolean>
   loadEmdashBridge: () => Pick<typeof import('./emdash-main-bridge'), 'emdashProjectRoot'> | null
   hasEmdashBridge: () => boolean
-  appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runExtensionAction']>
+  appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runAppAction']>
 }) {
   const remoteFileTempRoot = join(app.getPath('userData'), 'cache', 'remote-files')
   const remoteFileOpenDirectories = new Set<string>()
@@ -109,7 +109,7 @@ export function installDesktopFileHost({
       runSessionAction: runAction,
       // @@@2374 No auth: writing files and installing Apps call no cloud API for the person. Without the bridge this leg
       // is not wired, so gugu_session's app_* actions fail when called rather than look usable.
-      ...(hasEmdashBridge() ? { runExtensionAction: appActionsFor(sessionId) } : {}),
+      ...(hasEmdashBridge() ? { runAppAction: appActionsFor(sessionId) } : {}),
     }
   }
   registerNativeFileIpc(ipcMain, nativeFiles, error => createLogger('files').warn({ error: String(error) }, 'Native file operation failed'))

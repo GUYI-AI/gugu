@@ -18,9 +18,9 @@ export class ProjectionMediaAccess {
 
   open(caller: BridgeCaller, sourceId: string) {
     if (caller.kind !== 'page' || !workspaceSession(caller.binding)) throw new Error('Projection media needs a bound task page');
-    const { extensionId, pageId } = caller, sessionId = workspaceSession(caller.binding)!, epoch = this.epochOf(pageId);
-    return this.openBinding({ extensionId, sessionId, pageId, epoch, assertCurrent: () => {
-      if (caller.kind !== 'page' || caller.extensionId !== extensionId || caller.pageId !== pageId
+    const { extensionId: appId, pageId } = caller, sessionId = workspaceSession(caller.binding)!, epoch = this.epochOf(pageId);
+    return this.openBinding({ extensionId: appId, sessionId, pageId, epoch, assertCurrent: () => {
+      if (caller.kind !== 'page' || caller.extensionId !== appId || caller.pageId !== pageId
         || workspaceSession(caller.binding) !== sessionId || this.epochOf(pageId) !== epoch) {
         throw new Error('Projection media page binding changed');
       }
@@ -33,11 +33,11 @@ export class ProjectionMediaAccess {
 
   private openBinding(binding: Binding, sourceId: string) {
     binding.signal?.throwIfAborted(); binding.assertCurrent();
-    const { extensionId, sessionId, pageId, epoch } = binding;
+    const { extensionId: appId, sessionId, pageId, epoch } = binding;
     if (this.active.size >= 64 || [...this.active].filter(access => access.pageId === pageId).length >= 16) {
       throw new Error('Too many projection media bindings');
     }
-    const source = this.resources.sourceAccess({ extensionId, sessionId }, sourceId);
+    const source = this.resources.sourceAccess({ extensionId: appId, sessionId }, sourceId);
     const lifetime = new AbortController();
     const release = () => {
       source.signal.removeEventListener('abort', revokeSource); binding.signal?.removeEventListener('abort', revokeBinding);
@@ -55,14 +55,14 @@ export class ProjectionMediaAccess {
     const assertCurrent = () => {
       try {
         lifetime.signal.throwIfAborted(); binding.signal?.throwIfAborted(); binding.assertCurrent(); source.assertCurrent();
-        if (binding.extensionId !== extensionId || binding.sessionId !== sessionId || binding.pageId !== pageId || binding.epoch !== epoch) {
+        if (binding.extensionId !== appId || binding.sessionId !== sessionId || binding.pageId !== pageId || binding.epoch !== epoch) {
           throw new Error('Projection media page binding changed');
         }
       } catch (error) { lifetime.abort(error); release(); throw error; }
     };
     try { assertCurrent(); }
     catch (error) { release(); throw error; }
-    return Object.freeze({ extensionId, sessionId, pageId, epoch, sourceId, signal: lifetime.signal, assertCurrent, release });
+    return Object.freeze({ extensionId: appId, sessionId, pageId, epoch, sourceId, signal: lifetime.signal, assertCurrent, release });
   }
 
   closePage(pageId: number): void {

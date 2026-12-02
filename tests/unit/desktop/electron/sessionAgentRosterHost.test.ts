@@ -16,7 +16,7 @@ function loadRosterWiring() {
   }
   const primary = { revokeSubject: vi.fn(async () => {}) }
   const integration = { revokeSubject: vi.fn(async () => {}) }
-  const extension = { revokeSubject: vi.fn(async () => {}) }
+  const app = { revokeSubject: vi.fn(async () => {}) }
   const globals = {
     loadEmdashBridge: () => bridge,
     cacheString: (cache: Record<string, string> | undefined, key: string) => cache?.[key],
@@ -40,7 +40,7 @@ function loadRosterWiring() {
     process: globals.process,
     options: {
       loadEmdashBridge: globals.loadEmdashBridge,
-      mcpHosts: () => [primary, integration, extension],
+      mcpHosts: () => [primary, integration, app],
       assistantRetireLogger: globals.assistantRetireLogger,
     },
   }) as {
@@ -48,7 +48,7 @@ function loadRosterWiring() {
     retireSessionpageAgent: (agentId: string) => Promise<{ found: boolean; schedulesRemoved: number }>
     stopSessionpageAgent: (agentId: string) => Promise<void>
   }
-  return { host, bridge, primary, integration, extension, ...globals }
+  return { host, bridge, primary, integration, extension: app, ...globals }
 }
 
 describe('session agent roster wiring', () => {

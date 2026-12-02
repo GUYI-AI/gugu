@@ -49,9 +49,9 @@ function marketItem({ manifest, ...cloud }: CloudMarketEntry): MarketListItem {
 }
 
 export const phoneProductApi: ProductPageApi = {
-  marketListing: async ({ extensionId, version }) => {
+  marketListing: async ({ extensionId: appId, version }) => {
     try {
-      return { success: true as const, data: await phoneApps.market.listing(extensionId, version) }
+      return { success: true as const, data: await phoneApps.market.listing(appId, version) }
     } catch (error) {
       return { success: false as const, error: String(error) }
     }
@@ -67,9 +67,9 @@ export const phoneProductApi: ProductPageApi = {
       return { success: false as const, error: String(error) }
     }
   },
-  marketHistory: async ({ extensionId }) => {
+  marketHistory: async ({ extensionId: appId }) => {
     try {
-      return { success: true, data: await phoneApps.market.history(extensionId) }
+      return { success: true, data: await phoneApps.market.history(appId) }
     } catch (error) {
       return { success: false, error: String(error) }
     }

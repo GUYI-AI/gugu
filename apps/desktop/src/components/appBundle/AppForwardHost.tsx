@@ -63,8 +63,8 @@ export function AppForwardHost() {
   const [request, setRequest] = useState<AppForwardRequest | null>(null)
   useEffect(() => {
     const open = (event: Event) => setRequest((event as CustomEvent<AppForwardRequest>).detail)
-    window.addEventListener(UI_EVENTS.forwardExtension, open)
-    return () => window.removeEventListener(UI_EVENTS.forwardExtension, open)
+    window.addEventListener(UI_EVENTS.forwardApp, open)
+    return () => window.removeEventListener(UI_EVENTS.forwardApp, open)
   }, [])
   if (!request || !user) return null
   const t = translateSessionMessage

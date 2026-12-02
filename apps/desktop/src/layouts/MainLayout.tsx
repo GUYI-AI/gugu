@@ -301,9 +301,9 @@ function useShellLinkRoutes({
       if (!await openOwnedAgentResource(chatId)) openChatTarget(chatId, 'resource')
       await askChatFile(chatId, { itemId: target.itemId, opener, ...(target.at ? { at: target.at } : {}), ...(source.message ? { message: source.message } : {}), ...(source.restore ? { restore: source.restore } : {}) })
     },
-    openApp: (chatId, extensionId, tab) => { openChatTarget(chatId, 'resource'); askChat(chatId, { app: extensionId, ...(tab ? { tab } : {}) }) },
-    openOwnApp: (extensionId, tab) => {
-      const page = peekInstalledApps(LISTED_HOST)?.allTabContributions.find((entry) => entry.kind === `${extensionId}.${tab}`)
+    openApp: (chatId, appId, tab) => { openChatTarget(chatId, 'resource'); askChat(chatId, { app: appId, ...(tab ? { tab } : {}) }) },
+    openOwnApp: (appId, tab) => {
+      const page = peekInstalledApps(LISTED_HOST)?.allTabContributions.find((entry) => entry.kind === `${appId}.${tab}`)
       if (!page) throw new Error('App tab is unavailable')
       setOpenedPhoneApp({ kind: page.kind, name: page.extensionName })
     },

@@ -187,8 +187,8 @@ async function tellSessionFromApp(
 ): Promise<AppMessageReceipt> {
   const said = String(text ?? '').trim();
   if (!said) throw new AppSendError('invalid', 'Say something: text is empty');
-  const { extensionId, extensionName } = app;
-  const delivery = { delivery: options.delivery, key: options.key, keyScope: `app:${extensionId}`, from: options.from };
+  const { extensionId: appId, extensionName: appName } = app;
+  const delivery = { delivery: options.delivery, key: options.key, keyScope: `app:${appId}`, from: options.from };
   // Why it was not told, in the session layer's words — naming the agent as the App did (F35), never by its session.
   const refused = (error: unknown): never => {
     const why = error instanceof Error ? error.message : String(error);
@@ -197,7 +197,7 @@ async function tellSessionFromApp(
   const { messageSessionFrom } = await import('@main/core/sessions/session-orchestration');
   return messageSessionFrom(
     (messageId, content) =>
-      buildExtensionEnvelope({ extensionId, extensionName, messageId, content, at: formatDeliveryTimestamp(new Date().toISOString()) }),
+      buildExtensionEnvelope({ extensionId: appId, extensionName: appName, messageId, content, at: formatDeliveryTimestamp(new Date().toISOString()) }),
     sessionId,
     said,
     delivery,
@@ -217,12 +217,12 @@ export async function messageAgentFromHostApp(
   args: { agentId: string; text: unknown } & AppMessageOptions,
   options: { from?: string } = {},
 ): Promise<AppMessageReceipt> {
-  const { extensionId } = app;
+  const { extensionId: appId } = app;
   const to = args.agentId;
   // Checked where the call is read (`dispatchCallOf`); a built-in App names its own.
   const how: AppMessageOptions = { ...(args.delivery ? { delivery: args.delivery } : {}), ...(args.key ? { key: args.key } : {}) };
   const { visibleAgentsForApp, sessionsElsewhere } = await import('@main/core/apps/app-agents');
-  const sessionId = (await visibleAgentsForApp({ scope: reach, extensionId })).get(to);
+  const sessionId = (await visibleAgentsForApp({ scope: reach, extensionId: appId })).get(to);
   if (sessionId) return tellSessionFromApp(app, sessionId, args.text, { ...how, ...options, to });
   if (reach !== 'all-machines') throw new AppSendError('not-found', `${to} is not an agent this App reaches on this computer`);
   const { rows, unreached } = await sessionsElsewhere();

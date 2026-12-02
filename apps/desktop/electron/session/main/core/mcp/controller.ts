@@ -14,13 +14,13 @@ import { LIBRARY_SKILL_APP_ID } from '@shared/skill-library';
  * looked up when the panel opens, and an extension uninstalled since the session started — whose
  * programs this session still has — is shown by its id.
  */
-function appLabel(extensionId: string): { id: string; name: string } {
+function appLabel(appId: string): { id: string; name: string } {
   // #1800 Skills from the person's skill library come from no App.
-  if (extensionId === LIBRARY_SKILL_APP_ID) return { id: extensionId, name: sessionHostLocale().startsWith('zh') ? '技能库' : 'skill library' };
+  if (appId === LIBRARY_SKILL_APP_ID) return { id: appId, name: sessionHostLocale().startsWith('zh') ? '技能库' : 'skill library' };
   try {
-    return { id: extensionId, name: localizedManifestText(appsService().get(extensionId).manifest, sessionHostLocale()).name };
+    return { id: appId, name: localizedManifestText(appsService().get(appId).manifest, sessionHostLocale()).name };
   } catch {
-    return { id: extensionId, name: extensionId };
+    return { id: appId, name: appId };
   }
 }
 

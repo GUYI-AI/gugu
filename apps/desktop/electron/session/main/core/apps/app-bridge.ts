@@ -277,15 +277,15 @@ export function recentAppErrors(appId: string): readonly AppErrorRecord[] {
 }
 
 function recordAppError(caller: BridgeCaller, message: string, level: 'error' | 'hint' = 'error'): void {
-  const { extensionId, binding } = caller;
-  const records = errorRecords.get(extensionId) ?? [];
+  const { extensionId: appId, binding } = caller;
+  const records = errorRecords.get(appId) ?? [];
   const page = binding
-    ? { tabKind: `${extensionId}.${binding.tabName}`, chatId: binding.conversation, itemId: binding.itemId, sessionId: sessionOfBinding(binding), tabId: binding.tabId }
-    : { tabKind: `${extensionId} (${caller.kind === 'background' ? 'background page' : 'program'})`, chatId: null, itemId: null, sessionId: null, tabId: '' };
+    ? { tabKind: `${appId}.${binding.tabName}`, chatId: binding.conversation, itemId: binding.itemId, sessionId: sessionOfBinding(binding), tabId: binding.tabId }
+    : { tabKind: `${appId} (${caller.kind === 'background' ? 'background page' : 'program'})`, chatId: null, itemId: null, sessionId: null, tabId: '' };
   records.push({ at: new Date().toISOString(), message, level, page });
   if (records.length > ERROR_RECORD_MAX) records.splice(0, records.length - ERROR_RECORD_MAX);
-  errorRecords.set(extensionId, records);
-  log.warn('Extension reported an error', { extensionId, chatId: binding?.conversation ?? null, message });
+  errorRecords.set(appId, records);
+  log.warn('Extension reported an error', { extensionId: appId, chatId: binding?.conversation ?? null, message });
 }
 
 /**
@@ -640,7 +640,7 @@ function surfaceIdentityForBind(input: BindAppSurfaceInput) {
   if (!tabName) {
     throw new Error(`Tab kind "${input.tabKind}" does not belong to "${sessionAppId}"`);
   }
-  return { contents, sessionExtensionId: sessionAppId, tabName };
+  return { contents, sessionAppId, tabName };
 }
 
 function retainedSurfaceMetadata(prior: SurfaceBinding | undefined, input: BindAppSurfaceInput): SurfaceBinding['surface'] {
@@ -662,10 +662,10 @@ function createSurfaceBinding(
   resourceChat: string | null,
   surface: SurfaceBinding['surface'],
 ): SurfaceBinding {
-  const { contents, sessionExtensionId, tabName } = identity;
+  const { contents, sessionAppId, tabName } = identity;
   return {
     ...(input.opening ? { opening: input.opening } : {}),
-    extensionId: sessionExtensionId,
+    extensionId: sessionAppId,
     workspace,
     // Where it is drawn (a topic stays a topic), and the chat its files and members are (a topic's group).
     conversation: input.conversation ?? null,
@@ -1619,25 +1619,25 @@ function agentScope(appId: string, word: 'agents:read' | 'agents:history' | 'age
  * the same implementation that machine's own pages reach (`machineVerbs`).
  */
 async function machineCall(caller: BridgeCaller, method: MachineVerb, args: Record<string, unknown>): Promise<unknown> {
-  const { binding, extensionId } = caller;
+  const { binding, extensionId: appId } = caller;
   const sessionId = binding ? sessionOfBinding(binding) : null;
   if (args.device !== undefined || sessionId) {
-    const manifest = appsService().get(extensionId).manifest;
+    const manifest = appsService().get(appId).manifest;
     const { followsSessionMachine, appDeviceId } = await import('@shared/extensions/machine-call');
     if (args.device !== undefined) {
       const { callOnSessionMachine } = await import('./app-programs-elsewhere');
       const { device, ...callArgs } = args;
-      const done = await callOnSessionMachine({ extensionId, manifest }, { deviceId: appDeviceId(device) }, method, callArgs, binding?.operator.kind === 'agent');
+      const done = await callOnSessionMachine({ extensionId: appId, manifest }, { deviceId: appDeviceId(device) }, method, callArgs, binding?.operator.kind === 'agent');
       if (done.there) return done.value;
     } else if (binding && sessionId && followsSessionMachine(method, args)) {
       const { callOnSessionMachine } = await import('./app-programs-elsewhere');
-      const done = await callOnSessionMachine({ extensionId, manifest }, sessionId, method, args, binding.operator.kind === 'agent');
+      const done = await callOnSessionMachine({ extensionId: appId, manifest }, sessionId, method, args, binding.operator.kind === 'agent');
       if (done.there) return done.value;
     }
   }
   const { machineVerbs } = await import('@main/core/apps/machine-verbs');
   // The agent that works the page (owner 10-14): the call is its, from its own session, as its own tool call would be.
-  return await machineVerbs[method](extensionId, args, binding?.operator.kind === 'agent'
+  return await machineVerbs[method](appId, args, binding?.operator.kind === 'agent'
     ? { agent: binding.operator.id, agentSession: await operatorSession(caller) }
     : sessionId ? { sessionId } : {});
 }
@@ -1698,16 +1698,16 @@ type DispatchHandler = (caller: BridgeCaller, args: Record<string, unknown>) => 
 
 const pageDispatchHandlers = {
   async modalOpen(caller, args) {
-    const { extensionId } = caller;
+    const { extensionId: appId } = caller;
     const source = thePage(caller);
     const modal = appModals.open(caller.pageId, { ...source }, args);
     try {
-      const installed = appsService().get(extensionId);
+      const installed = appsService().get(appId);
       if (!fs.statSync(path.join(installed.rootDir, modal.options.entry), { throwIfNoEntry: false })?.isFile()) throw new Error(`App modal page not found: ${modal.options.entry}`);
       await deliver(source, { kind: 'openAppModal', page: {
-        id: modal.id, extensionId, appName: localizedManifestText(installed.manifest, requireHost().presentation().locale).name,
+        id: modal.id, extensionId: appId, appName: localizedManifestText(installed.manifest, requireHost().presentation().locale).name,
         title: modal.options.title, size: modal.options.size,
-        partition: appPartition(extensionId), entryUrl: appResourceUrl(extensionId, modal.options.entry),
+        partition: appPartition(appId), entryUrl: appResourceUrl(appId, modal.options.entry),
       } });
     } catch (error) {
       await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));
@@ -1733,8 +1733,8 @@ const pageDispatchHandlers = {
     return false;
   },
   async getContext(caller) {
-    const { binding, extensionId } = caller;
-    if (!binding) return contextOutside(extensionId);
+    const { binding, extensionId: appId } = caller;
+    if (!binding) return contextOutside(appId);
     // Through API 26, the members come with the first answer. Newer Apps ask for them explicitly. An unread chat is said (the
     // files API's own error), never left out: no `chat` would tell the App it is not in one.
     // @@@offline-handed-file - a page handed a file opens it though the server cannot be asked (offline): its chat is
@@ -1746,9 +1746,9 @@ const pageDispatchHandlers = {
     return contextFor(binding, await workspaceOf(binding));
   },
   async getAppState(caller) {
-    const { extensionId } = caller;
+    const { extensionId: appId } = caller;
     await appViewNamed;
-    return appStateFor(extensionId);
+    return appStateFor(appId);
   },
   async setTabTitle(caller, args) {
     // Bounded here rather than in the UI (pageArgument, the phone's host takes the same). A task's tab or a
@@ -1799,8 +1799,8 @@ const pageDispatchHandlers = {
     return undefined;
   },
   async sendToBackground(caller, args) {
-    const { extensionId } = caller;
-    const backgroundId = appBackgroundWebContentsId(extensionId);
+    const { extensionId: appId } = caller;
+    const backgroundId = appBackgroundWebContentsId(appId);
     // 没声明 background 的扩展、或后台已经没了 —— 响亮失败。静默丢一条消息,
     // 在作者那儿的样子是「我发了,它没反应」,查起来最费。
     if (backgroundId === null) throw new Error('This App has no background instance');
@@ -1809,10 +1809,10 @@ const pageDispatchHandlers = {
     return undefined;
   },
   async broadcastToViews(caller, args) {
-    const { extensionId } = caller;
+    const { extensionId: appId } = caller;
     let delivered = 0;
     for (const [webContentsId, page] of bindings) {
-      if (page.extensionId !== extensionId) continue;
+      if (page.extensionId !== appId) continue;
       const contents = webContents.fromId(webContentsId);
       if (!contents || contents.isDestroyed()) continue;
       sendEvent(contents, { type: 'from-background', message: args.message });
@@ -1870,9 +1870,9 @@ async function dispatchPrompts(
   method: 'promptsList' | 'promptsSave' | 'promptsDelete',
   args: Record<string, unknown>,
 ): Promise<unknown> {
-  const { extensionId } = caller;
+  const { extensionId: appId } = caller;
   const { promptsForApp } = await import('@main/core/apps/app-prompts');
-  return await promptsForApp(method, args, extensionId);
+  return await promptsForApp(method, args, appId);
 }
 
 async function dispatchCredentialRequest(
@@ -1880,12 +1880,12 @@ async function dispatchCredentialRequest(
   method: 'credentialsRead' | 'credentialsWrite',
   args: Record<string, unknown>,
 ): Promise<unknown> {
-  const { extensionId } = caller;
+  const { extensionId: appId } = caller;
   // A page an agent works never sends the person's credential: a write was handed to the agent before here (toAgent);
   // a read is refused, so an App's credential is never a way around the agent's own.
   if (caller.binding?.operator.kind === 'agent') throw Object.assign(new Error('Saved credentials are used only on a page the person works'), { code: 'unavailable' });
   const { appCredentials } = await import('@main/core/apps/app-credentials-instance');
-  return await appCredentials.request(extensionId, args, method === 'credentialsWrite');
+  return await appCredentials.request(appId, args, method === 'credentialsWrite');
 }
 
 async function dispatchCloudCall(
@@ -1914,12 +1914,12 @@ async function loadAppSurfaces() {
   const installedAppSurfaces = appSurfaces ??= createInstalledAppSurfaces({
     bindAppSurface, unbindAppSurface, updateAppSurfaceLayout, updateAppSurfaceData,
   });
-  return { extensionAppSurfaces: installedAppSurfaces, appSurfaceScreen };
+  return { installedAppSurfaces, appSurfaceScreen };
 }
 
 const appDispatchHandlers = {
   async dispatch(caller, args) {
-    const { extensionId } = caller;
+    const { extensionId: appId } = caller;
     // 15: the one way an App hands something to someone (app-dispatch-core.ts) — the shared answer with this computer's
     // sheet, composers and agents. As whoever works the page (owner 10-14): its agent writes to a chat as itself, and is
     // the one telling or starting an agent. The sheet lists the page's chat and who is in it, the page's session first.
@@ -1933,7 +1933,7 @@ const appDispatchHandlers = {
     const drawnIn = page?.resourceChat ? chatsDrawnIn.get(page.resourceChat) : undefined;
     const operator = page?.operator;
     return await dispatchForApp(
-      extensionId,
+      appId,
       args,
       {
         chat: drawnIn?.chat ? { id: drawnIn.chat.id, name: drawnIn.chat.name, members: page && contextHasMembers(page) ? drawnIn.members! : [] } : null,
@@ -1984,11 +1984,11 @@ const appDispatchHandlers = {
   credentialsRead(caller, args) { return dispatchCredentialRequest(caller, 'credentialsRead', args); },
   credentialsWrite(caller, args) { return dispatchCredentialRequest(caller, 'credentialsWrite', args); },
   async credentialsChoose(caller, args) {
-    const { extensionId } = caller;
+    const { extensionId: appId } = caller;
     // The person's own dialog, in the window that draws the page they clicked; never on a page an agent works.
     if (caller.binding?.operator.kind === 'agent') throw Object.assign(new Error('Saved credentials are chosen only on a page the person works'), { code: 'unavailable' });
     const { appCredentials } = await import('@main/core/apps/app-credentials-instance');
-    return await appCredentials.choose(extensionId, appsService().get(extensionId).manifest.name, args, thePage(caller));
+    return await appCredentials.choose(appId, appsService().get(appId).manifest.name, args, thePage(caller));
   },
   cloudRead(caller, args) { return dispatchCloudCall(caller, 'cloudRead', args); },
   cloudWrite(caller, args) { return dispatchCloudCall(caller, 'cloudWrite', args); },
@@ -2009,12 +2009,12 @@ const appDispatchHandlers = {
     return { members: await files.chatMembersOf(place.chat, { asAgent: asAgent ?? null }) };
   },
   async stopAgent(caller, args) {
-    const { extensionId } = caller;
+    const { extensionId: appId } = caller;
     const { visibleAgentsForApp, stopAgentForApp } = await import('@main/core/apps/app-agents');
     // 只要 id 集,不要整份视图:后者会去读 ACP 活会话摘要,而那一步会把运行时
     // 进程启起来——一次范围检查不该有那种副作用。
-    const scope = agentScope(extensionId, 'agents:control');
-    const visibleAgents = await visibleAgentsForApp({ scope, extensionId });
+    const scope = agentScope(appId, 'agents:control');
+    const visibleAgents = await visibleAgentsForApp({ scope, extensionId: appId });
     const agentId = String(args.agentId ?? '');
     // 停只在这台电脑上:`:all-machines` 让 messageAgent 够到别的电脑,❌ 让一条别处的 agent 在这里报成「看不见」。
     if (scope === 'all-machines' && !visibleAgents.has(agentId)) {
@@ -2024,11 +2024,11 @@ const appDispatchHandlers = {
     return undefined;
   },
   async readAgentHistory(caller, args) {
-    const { extensionId } = caller;
+    const { extensionId: appId } = caller;
     // 可见集合从 listAgents 那条同一条路算出来,而不是另写一遍过滤:「能看见谁」只有一个答案。
     // history 的范围独立于 read 的范围——一个扩展可以只声明 history:all,所以这里查的是 history 自己那档。
     const { visibleAgentsForApp, readAgentHistoryForApp } = await import('@main/core/apps/app-agents');
-    const visibleAgents = await visibleAgentsForApp({ scope: agentScope(extensionId, 'agents:history'), extensionId });
+    const visibleAgents = await visibleAgentsForApp({ scope: agentScope(appId, 'agents:history'), extensionId: appId });
     // 游标原样过桥:它是运行时的 seq,不是这一层能编的东西。给了非数就当没给
     // ——❌ 别 `Number(x) || undefined` 悄悄把一个坏游标变成「从头读」。
     const before = args.before;
@@ -2036,14 +2036,14 @@ const appDispatchHandlers = {
     return await readAgentHistoryForApp({ agentId: String(args.agentId ?? ''), visibleAgents, ...(before === undefined ? {} : { before }) });
   },
   async listAgents(caller, args) {
-    const { extensionId } = caller;
+    const { extensionId: appId } = caller;
     // 范围在这里定,而且只在这里定:门禁查的是窄的那个词,宽窄之差不体现为「能不能调」,而体现为「答得多宽」。
     // 惰性 import:静态引它会把会话/DB/日志整条栈拖进桥的模块图;桥是每次 IPC 都要过的路,它的依赖越少越好。
     const { listAgentsForApp } = await import('@main/core/apps/app-agents');
-    const scope = agentScope(extensionId, 'agents:read');
-    const { agents, unreached } = await listAgentsForApp({ scope, extensionId });
+    const scope = agentScope(appId, 'agents:read');
+    const { agents, unreached } = await listAgentsForApp({ scope, extensionId: appId });
     // 问不到的机器(离线、太旧、没回话)不在清单里,记一条,❌ 静默。
-    for (const machine of unreached) log.warn('listAgents: another machine was not read', { extensionId, ...machine });
+    for (const machine of unreached) log.warn('listAgents: another machine was not read', { extensionId: appId, ...machine });
     // Monitoring must distinguish an unreachable computer from a removed agent. Scope and rows stay the same.
     if (args.report === true) {
       const devices = scope === 'all-machines' ? await (await import('@main/core/sessions/session-family')).otherMachines().devices() : [];
@@ -2052,16 +2052,16 @@ const appDispatchHandlers = {
     return agents;
   },
   async notify(caller, args) {
-    const { extensionId } = caller;
+    const { extensionId: appId } = caller;
     // What a click opens is the call's to say (`open`), wherever the page that posts it is.
     const { showAppNotification } = await import('@main/core/apps/app-notifications');
-    return await showAppNotification({ extensionId, request: args }, deliverToApp);
+    return await showAppNotification({ extensionId: appId, request: args }, deliverToApp);
   },
   async linkTo(caller, args) {
-    const { extensionId } = caller;
+    const { extensionId: appId } = caller;
     const { linkTo } = await import('./gugu-links');
     const { linkTargetOf } = await import('@gugu/core/shared/ui/guguLink');
-    return linkTo(linkTargetOf(args, appsService().get(extensionId).manifest), args.external === true);
+    return linkTo(linkTargetOf(args, appsService().get(appId).manifest), args.external === true);
   },
 } satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
 
@@ -2456,20 +2456,20 @@ const surfaceDispatchHandlers = {
     return appSurfaceScreen(args);
   },
   async appSurfaceOpen(caller, args) {
-    const { extensionAppSurfaces } = await loadAppSurfaces();
-    return extensionAppSurfaces.open(caller, args);
+    const { installedAppSurfaces } = await loadAppSurfaces();
+    return installedAppSurfaces.open(caller, args);
   },
   async appSurfaceUpdate(caller, args) {
-    const { extensionAppSurfaces } = await loadAppSurfaces();
-    return extensionAppSurfaces.update(caller, args.id, args.update);
+    const { installedAppSurfaces } = await loadAppSurfaces();
+    return installedAppSurfaces.update(caller, args.id, args.update);
   },
   async appSurfaceClose(caller, args) {
-    const { extensionAppSurfaces } = await loadAppSurfaces();
-    return extensionAppSurfaces.release(caller, args.id);
+    const { installedAppSurfaces } = await loadAppSurfaces();
+    return installedAppSurfaces.release(caller, args.id);
   },
   async appSurfacePost(caller, args) {
-    const { extensionAppSurfaces } = await loadAppSurfaces();
-    return extensionAppSurfaces.post(caller, args.message);
+    const { installedAppSurfaces } = await loadAppSurfaces();
+    return installedAppSurfaces.post(caller, args.message);
   },
   async taskPageAcquire(caller, args) {
     const { appSessionAppPages: appTaskPages } = await import('./session-app-page-host');
@@ -2531,10 +2531,10 @@ const surfaceDispatchHandlers = {
     return await appProjections.call(caller, 'projectionSend', args);
   },
   async taskMessage(caller, args) {
-    const { extensionId } = caller;
+    const { extensionId: appId } = caller;
     const service = appsService();
-    service.get(extensionId);
-    if (!service.isEnabled(extensionId)) throw new Error('App task message access was revoked');
+    service.get(appId);
+    if (!service.isEnabled(appId)) throw new Error('App task message access was revoked');
     return sendTaskMessage(caller, args, requireHost().presentation().locale,
       (page, text) => deliver(page, { kind: 'taskMessage', text }));
   },

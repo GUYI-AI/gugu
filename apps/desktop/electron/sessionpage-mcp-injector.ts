@@ -51,7 +51,7 @@ export interface SessionpageMcpInjectorDeps {
   primaryGuguMcpHost: () => DesktopGuguMcpHost | null
   /** main.ts `let emdashBridge`: read when the session-only bridge is built. */
   emdashBridge: () => EmdashBridgeModule | null
-  appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runExtensionAction']>
+  appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runAppAction']>
   runLocalSessionAction: (
     auth: RuntimeAuth,
     context: Omit<EmdashSessionStartInfo, 'lifecycle'>,
@@ -229,7 +229,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
           // 加载成功时这条腿就不接,gugu_session 的 app_* 动作于是在调用时报错 ——
           // ❌ 不给一个看起来能用却调不通的动作。
           ...(emdashBridge()
-            ? { runExtensionAction: appActionsFor(info.sessionId) }
+            ? { runAppAction: appActionsFor(info.sessionId) }
             : {}),
         },
       )
@@ -242,9 +242,9 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         mcpDisabled: undefined,
         env: { GUGU_HOME: resolveGuguHome(process.env) },
         // 侧边聊天只挂咕咕自己那台桥(已连接的集成也不挂),扩展同此。
-        extensionSkills: [],
-        extensionApps: [],
-        extensionServerOrigins: [],
+        appSkills: [],
+        apps: [],
+        appServerOrigins: [],
         model: null,
         autonomy: { permissionMode: resolveSessionPermissionMode(info) },
         // ❌ 运行时分叉(侧边聊天)**不得**在这里多加一格。owner 2026-08-21 定调:分叉会话的

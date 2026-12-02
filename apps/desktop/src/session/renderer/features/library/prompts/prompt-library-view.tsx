@@ -94,9 +94,9 @@ function AppPromptBody({ prompt, actions, disabled, actionsShown }: { prompt: Ap
 }
 
 /** One App's prompts, on its settings page. Same data and writes as the library page. */
-export function AppPromptsSection({ extensionId, store }: { extensionId: string; store: Pick<InstalledApps, 'appPrompts'> }) {
+export function AppPromptsSection({ extensionId: appId, store }: { extensionId: string; store: Pick<InstalledApps, 'appPrompts'> }) {
   const actions = usePromptLibraryActions(store);
-  return <>{(actions.appPrompts ?? []).filter((prompt) => prompt.key.startsWith(`${extensionId}/`)).map((prompt) => <div className="mg-row" key={prompt.key}><AppPromptBody prompt={prompt} actions={actions} disabled={actions.isBusy} actionsShown /></div>)}</>;
+  return <>{(actions.appPrompts ?? []).filter((prompt) => prompt.key.startsWith(`${appId}/`)).map((prompt) => <div className="mg-row" key={prompt.key}><AppPromptBody prompt={prompt} actions={actions} disabled={actions.isBusy} actionsShown /></div>)}</>;
 }
 
 /** Sections like the composer's `/` (prompt-slash-items.ts): the person's own, then each enabled App's. */

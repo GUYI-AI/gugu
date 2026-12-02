@@ -18,8 +18,8 @@ export function BrowserStartPage({
   const shortcutTitle = useShortcutTitle();
   const localUrls = devServerUrls.filter(isLocalUrl);
   const order = ['review', 'terminal', 'files', 'side-session', 'browser', 'ports'];
-  const tiles = [...actions.filter((action) => action.section !== 'extensions')
-    .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)), ...actions.filter((action) => action.section === 'extensions')];
+  const tiles = [...actions.filter((action) => action.section !== 'apps')
+    .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)), ...actions.filter((action) => action.section === 'apps')];
 
   return (
     <div className={styles.startPage}>

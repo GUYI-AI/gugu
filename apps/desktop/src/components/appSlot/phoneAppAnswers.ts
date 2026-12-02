@@ -94,7 +94,7 @@ function openPhoneChatFile(
       ...(args.at && typeof args.at === 'object' ? { at: args.at as Record<string, string> } : {}),
       ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: args.viewState as Record<string, unknown> } : {}) }
     return import('../../session/renderer/features/apps/host-action-handlers')
-      .then(({ applyAppHostAction: applyExtensionHostAction }) => applyExtensionHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
+      .then(({ applyAppHostAction }) => applyAppHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
       .then(() => undefined)
   }
   return files.openTarget(surface(), { ref: chatRef(args.ref) }).then((target) => {

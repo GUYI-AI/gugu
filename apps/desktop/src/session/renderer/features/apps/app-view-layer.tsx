@@ -136,7 +136,7 @@ function boxOf(element: HTMLElement, layer: HTMLElement): { full: Box; clip: Box
  */
 export const AppPage = observer(function AppPage({
   kind,
-  extensionId,
+  extensionId: appId,
   layerRef: residentLayerRef,
   pageKey,
   itemId,
@@ -177,7 +177,7 @@ export const AppPage = observer(function AppPage({
   const webviewRef = useRef<BrowserWebviewElement | null>(null);
   const guestReadyRef = useRef<BrowserWebviewElement | null>(null);
   const [guestBinding] = useState(() => new AppGuestBinding({
-    bind: (webContentsId, target) => rpc.extensions.bindSurface({ ...target, webContentsId, extensionId, tabKind: kind }),
+    bind: (webContentsId, target) => rpc.extensions.bindSurface({ ...target, webContentsId, extensionId: appId, tabKind: kind }),
     retarget: (webContentsId, target) => rpc.extensions.retargetSurface({ ...target, webContentsId }),
   }));
   const guestTeardownRef = useRef<(() => void) | null>(null);
@@ -198,7 +198,7 @@ export const AppPage = observer(function AppPage({
   const inlineRef = useRef(inline);
   inlineRef.current = inline;
   const isInline = inline !== undefined;
-  const manifest = installed.state === 'value' ? installed.value.manifestFor(extensionId) : undefined;
+  const manifest = installed.state === 'value' ? installed.value.manifestFor(appId) : undefined;
   // @@@widget-ready - a widget whose App declares this interface says itself when its content is drawn (gugu.ready()):
   // its snapshot stays over it until then, and the snapshot is taken again at that moment.
   const waitsForReadyRef = useRef(false);
@@ -249,7 +249,7 @@ export const AppPage = observer(function AppPage({
     let disposed = false;
     setSurface(null);
     void rpc.extensions
-      .activate({ extensionId, tabKind: kind })
+      .activate({ extensionId: appId, tabKind: kind })
       .then((result) => {
         if (disposed) return;
         if (result.success && result.data) setSurface(result.data);
@@ -261,7 +261,7 @@ export const AppPage = observer(function AppPage({
     return () => {
       disposed = true;
     };
-  }, [extensionId, kind, managed]);
+  }, [appId, kind, managed]);
 
   /** 尺寸与可见性报给桥(它会去重);没绑定时无处可报,静默。 */
   const report = useCallback((visible: boolean, width: number, height: number, following = false, placed?: { page: Box; clip: Box }) => {
@@ -389,7 +389,7 @@ export const AppPage = observer(function AppPage({
         aimAt(claimOf());
         if (isInline && !waitsForReadyRef.current) fallback = setTimeout(painted, 3_000);
         else if (isInline) fallback = setTimeout(() => {
-          log.warn('Widget did not call gugu.ready() in 10s; showing it as it is', { kind, extensionId });
+          log.warn('Widget did not call gugu.ready() in 10s; showing it as it is', { kind, extensionId: appId });
           painted();
         }, 10_000);
       };
@@ -432,7 +432,7 @@ export const AppPage = observer(function AppPage({
       element.addEventListener('ipc-message', escape);
       // A tab's page is zoomed by the host, remembered per App (zoom B); a widget in a message keeps the chat's size.
       const box = isInline ? null : element.closest<HTMLElement>('[data-extension-view]');
-      const offZoom = box ? bindAppPageZoom(box, element, extensionId) : null;
+      const offZoom = box ? bindAppPageZoom(box, element, appId) : null;
       guestTeardownRef.current = () => {
         offZoom?.();
         element.removeEventListener('dom-ready', ready);
@@ -445,7 +445,7 @@ export const AppPage = observer(function AppPage({
         if (frame) cancelAnimationFrame(frame);
       };
     },
-    [aimAt, claimOf, guestBinding, kind, isInline, extensionId, capture, notePainted, pageKey]
+    [aimAt, claimOf, guestBinding, kind, isInline, appId, capture, notePainted, pageKey]
   );
 
   // 认领方一换(切会话 / 换 tab / 聊天栏换会话)→ 重新指向 + 重新摆位。
@@ -578,7 +578,7 @@ export const AppPage = observer(function AppPage({
   // Not started yet, its box is still placed: the loading mark shows from the moment the page is asked for.
   if (!surface && !managed && inline) return null;
   const page = managed && manifest ? <AppSettingsPage key={`${manifest.version}:${JSON.stringify(manifest.settings)}`} manifest={manifest} active={claimOf() !== undefined} /> : surface ? <webview
-    key={`${extensionId}:${surface.partition}`}
+    key={`${appId}:${surface.partition}`}
     ref={attachWebview}
     src={surface.entryUrl}
     partition={surface.partition}

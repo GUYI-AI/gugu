@@ -17,7 +17,7 @@ const INTEGRATION_SERVER = 'connected-apps';
 
 /**
  * 「咕咕提供」里递给 agent 的那几台,取自递送本身的来源:集成 = `connectedSessionIntegrations` 汇成的那一台 `connected-apps`;
- * App = `extensionPrograms.installed()`(会话网关递的就是这份程序描述),名字照 `extensionServerName`。❌ 另抄一份。
+ * App = `appProgramRegistry.installed()`(会话网关递的就是这份程序描述),名字照 `appServerName`。❌ 另抄一份。
  * 工具列表在 `providedTools` 里按需取:列 App 的工具会把程序起起来。
  */
 export async function libraryMcpProvided(): Promise<LibraryMcpProvided> {
@@ -33,11 +33,11 @@ export async function libraryMcpProvided(): Promise<LibraryMcpProvided> {
       reach: 'every-task',
     });
   }
-  const extensions = appsService();
+  const apps = appsService();
   const locale = sessionHostLocale();
   for (const program of appProgramRegistry.installed()) {
     const refusal = appProgramRegistry.agentToolsRefusal(program.extensionId);
-    const { manifest } = extensions.get(program.extensionId);
+    const { manifest } = apps.get(program.extensionId);
     // 命令照 App 清单里写的(`node launch.mjs`、工具模块 `tools.js`;过时版本的宿主程序没有命令),
     // ❌ 咕咕解析后的那一串(本机的 Electron 路径、快照目录)。
     const declared = (manifest.contributes.mcpServers ?? []).find((entry) => programName(entry, program.extensionId) === program.server);
@@ -49,7 +49,7 @@ export async function libraryMcpProvided(): Promise<LibraryMcpProvided> {
       ...(declared && 'command' in declared ? { command: declared.command, ...(declared.args?.length ? { args: declared.args } : {}) } : {}),
       ...(declared && 'tools' in declared ? { command: declared.tools } : {}),
       from: [localizedManifestText(manifest, locale).name],
-      reach: refusal ? 'off' : extensions.disclosure(program.extensionId) === 'full' ? 'every-task' : 'on-demand',
+      reach: refusal ? 'off' : apps.disclosure(program.extensionId) === 'full' ? 'every-task' : 'on-demand',
       ...(refusal ? { refusal } : {}),
     });
   }
@@ -58,7 +58,7 @@ export async function libraryMcpProvided(): Promise<LibraryMcpProvided> {
 
 /**
  * 一台的工具列表,和递给 agent 时 `tools/list` 答的是同一份(内置:宿主组装的那台 server;集成:桥的 `listConnectedTools`;
- * App:`extensionPrograms.tools`)。
+ * App:`appProgramRegistry.tools`)。
  */
 export async function libraryMcpProvidedTools(key: string): Promise<LibraryMcpCheck> {
   const signal = AbortSignal.timeout(30_000);

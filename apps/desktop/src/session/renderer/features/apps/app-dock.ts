@@ -54,14 +54,14 @@ export function openApp(appId: string, tab?: string): LinkPlace | 'own' {
   const placed = main ? appPlacementStore.of(main.kind) : undefined;
   const navigation = appState.navigation;
   if (!main || !placed) {
-    navigation.navigate('app', { appId: appId, ...(tab ? { tab } : {}) });
+    navigation.navigate('app', { appId, ...(tab ? { tab } : {}) });
     return 'own';
   }
   navigation.navigate('session', { projectId: placed.projectId, sessionId: placed.sessionId });
   // 那条会话页可能还没在内存里:等它就绪再把那一枚翻到前面(和 agent 开一个 App 页签同一条路)。
   // 动态 import:那个模块拉着整套会话页 store,左栏不该一直背着它。
-  void import('./open-session-tab').then(({ openHostRequestedAppInSessionWhenReady: openHostRequestedExtensionInSessionWhenReady }) =>
-    openHostRequestedExtensionInSessionWhenReady({
+  void import('./open-session-tab').then(({ openHostRequestedAppInSessionWhenReady }) =>
+    openHostRequestedAppInSessionWhenReady({
       ...placed,
       tabKind: main.kind,
       intent: 'navigate',

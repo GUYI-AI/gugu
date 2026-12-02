@@ -21,17 +21,17 @@ export const appCredentialStates = replica({ name: 'appCredentialStates', scope:
  * The App's permissions, API 61: per website it declares a credential for, which saved one it uses on this computer.
  * The list comes from the password vault through main; no value ever comes here.
  */
-export function AppCredentialRows({ extensionId, hosts, translate, disabled }: {
+export function AppCredentialRows({ extensionId: appId, hosts, translate, disabled }: {
   extensionId: string; hosts: readonly string[]; translate: SessionTranslate; disabled: boolean;
 }) {
   const [busy, setBusy] = useState(false);
-  const reading = useReplica(appCredentialStates, [extensionId]);
+  const reading = useReplica(appCredentialStates, [appId]);
   async function pick(site: string, credentialId: string | null) {
     setBusy(true);
     try {
-      const result = await rpc.extensions.setAppCredential({ extensionId, site, credentialId });
+      const result = await rpc.extensions.setAppCredential({ extensionId: appId, site, credentialId });
       if (!result.success) log.warn('Could not pick the App\'s saved credential', result.error);
-      await appCredentialStates.refresh(extensionId);
+      await appCredentialStates.refresh(appId);
     } finally { setBusy(false); }
   }
   if (reading.state === 'unknown') return null; // not read yet: no rows rather than empty ones

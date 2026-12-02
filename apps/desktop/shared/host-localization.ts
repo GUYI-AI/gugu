@@ -146,7 +146,7 @@ const HOST_CATALOG = {
       },
     },
     /** #6387 点了一条 gugu://ext 链接却没打开时,告诉人为什么。{name} = 扩展名(没装时是它的 id)。 */
-    extensionLinks: {
+    appLinks: {
       title: '无法打开链接',
       notInstalled: '此链接需要打开 App「{name}」,但该 App 未安装。',
       disabled: '此链接需要打开「{name}」,但它已停用。请在左栏「App」中启用。',
@@ -314,7 +314,7 @@ const HOST_CATALOG = {
         failedWithoutReason: 'The option could not be changed. The provider gave no reason.',
       },
     },
-    extensionLinks: {
+    appLinks: {
       title: 'Could not open the link',
       notInstalled: 'This link opens the App "{name}", which is not installed.',
       disabled: 'This link opens {name}, which is turned off. Turn it on in Apps, in the left rail.',

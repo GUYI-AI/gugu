@@ -201,8 +201,8 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
         .map((contribution) => session.extensionTools === 'catalog'
           ? { ...contribution, disclosure: 'progressive' as const }
           : contribution)
-      const inScope = (extensionId: string) => {
-        const given = emdash.emdashAppGiven(extensionId)
+      const inScope = (appId: string) => {
+        const given = emdash.emdashAppGiven(appId)
         return inAppScope(given.here, given.app, readScope)
       }
       setSessionAppScope(session.grantKey, inScope)
@@ -238,7 +238,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     })
     // 资源库 → MCP:这条任务带上的那几台,经能力包送进去。包建好以后连同留在外面的(让给这一家自己的、
     // 这条腿收不到的、和咕咕自己的撞了的、资源库里已删的)记成这一次的事实,任务的 `/mcp` 面板读它。
-    // #1800 资源库 → 技能:与 App 的技能同一条路(extensionSkills),各家原样挂。
+    // #1800 资源库 → 技能:与 App 的技能同一条路(appSkills),各家原样挂。
     setSessionLibrarySkillBridge((sessionId) => emdash.emdashLibrarySkillsForSession(sessionId))
     setSessionLibraryMcpBridge(async (sessionId, selectionFrom) => {
       const picked = await emdash.emdashLibraryMcpForSession(selectionFrom ?? sessionId)

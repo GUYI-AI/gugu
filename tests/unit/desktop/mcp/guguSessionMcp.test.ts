@@ -175,7 +175,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     setAppCheckAvailable(true)
     const client = await connectTo({
       ...socialContext(async () => ({ ok: true })),
-      runExtensionAction: async () => ({ ok: true }),
+      runAppAction: async () => ({ ok: true }),
     })
     const names = (await reachableTools(client)).map((tool) => tool.name)
     expect(names).toContain('message_send')
@@ -201,7 +201,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     setAppCheckAvailable(false)
     const client = await connectTo({
       ...socialContext(async () => ({ ok: true })),
-      runExtensionAction: async () => ({ ok: true }),
+      runAppAction: async () => ({ ok: true }),
     })
     const names = (await reachableTools(client)).map((tool) => tool.name)
     expect(names).not.toContain('app_check')
@@ -243,7 +243,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
         }
         return { accepted: true }
       },
-      runExtensionAction: async () => ({ extensions: [] }),
+      runAppAction: async () => ({ extensions: [] }),
     })
 
     const reachable = await reachableTools(client)
@@ -599,7 +599,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
         seenSession.push(action)
         return { ok: true }
       }),
-      runExtensionAction: async (action) => {
+      runAppAction: async (action) => {
         seenApp.push(action)
         return { ok: true }
       },
@@ -620,7 +620,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
       kind: 'session-only',
       expectedOwnerUserId: 'owner-1',
       subjectId: 'agent-1',
-      runExtensionAction: async (action) => {
+      runAppAction: async (action) => {
         seen.push(action)
         return { file_path: '/tmp/x.guguext', file_name: 'x-1.0.0.guguext' }
       },
@@ -641,7 +641,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
       kind: 'session-only',
       expectedOwnerUserId: 'owner-1',
       subjectId: 'agent-1',
-      runExtensionAction: async () => ({ packed: true }),
+      runAppAction: async () => ({ packed: true }),
     })
 
     // ❌ 别用「不注册」实现「不许用」:工具清单在模型前缀里,少一个工具就是另一份前缀,

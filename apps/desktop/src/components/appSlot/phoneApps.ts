@@ -705,15 +705,15 @@ async function installFromMarket(args: {
 }): Promise<Result<PhoneMarketOutcome>> {
   try {
     await writable()
-    const { extensionId } = args.ref
-    const key = (version: string) => `${extensionId}@${version}`
+    const { extensionId: appId } = args.ref
+    const key = (version: string) => `${appId}@${version}`
     let pkg = args.consent?.kind === 'given' && args.ref.version ? held.get(key(args.ref.version)) : undefined
     let signed = false
     if (!pkg) {
-      const fetched = await market.fetch(extensionId, args.ref.version)
+      const fetched = await market.fetch(appId, args.ref.version)
       signed = fetched.release !== undefined
       pkg = { ...(await readPackage(fetched.bytes)), source: fetched.source, releaseNotes: fetched.releaseNotes }
-      requireMarketPackageIdentity(pkg.manifest, extensionId, fetched.version)
+      requireMarketPackageIdentity(pkg.manifest, appId, fetched.version)
     }
     const { manifest } = pkg
     const installed = installedHere(manifest.id)
@@ -736,8 +736,8 @@ async function installFromMarket(args: {
     held.delete(key(manifest.version))
     if (done.outcome !== 'confirmed') return { success: true, data: { installed: false, outcome: done.outcome, ...summary } }
     // An older version than the market gives this phone, picked by the person: it stays, not updated by itself (as on the desktop).
-    const offered = (await market.entries()).find((entry) => entry.manifest.id === extensionId)?.version ?? null
-    if (pinsAutoUpdate(manifest.version, offered)) await writeAutoUpdate(extensionId, false)
+    const offered = (await market.entries()).find((entry) => entry.manifest.id === appId)?.version ?? null
+    if (pinsAutoUpdate(manifest.version, offered)) await writeAutoUpdate(appId, false)
     return { success: true, data: { installed: true, outcome: 'confirmed', ...summary, ...(installed ? { updatedFrom: installed.manifest.version } : {}) } }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

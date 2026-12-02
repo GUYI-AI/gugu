@@ -39,10 +39,10 @@ describe('a group App picked in its group\'s side panel', () => {
 
 describe('the group Apps in a group', () => {
   it('keeps the Apps with a file here when asking about another one fails', async () => {
-    appInChat.mockImplementation(async ({ extensionId }: { extensionId: string }) => {
-      if (extensionId === 'broken') throw new Error('rpc gone')
-      if (extensionId === 'unread') return { success: false, error: 'offline' }
-      return { success: true, data: { files: extensionId === 'board' ? [{ itemId: 'f1', name: 'a.board.json', displayName: 'a' }] : [] } }
+    appInChat.mockImplementation(async ({ extensionId: appId }: { extensionId: string }) => {
+      if (appId === 'broken') throw new Error('rpc gone')
+      if (appId === 'unread') return { success: false, error: 'offline' }
+      return { success: true, data: { files: appId === 'board' ? [{ itemId: 'f1', name: 'a.board.json', displayName: 'a' }] : [] } }
     })
     expect(await appsWithFilesIn('chat-1', ['broken', 'board', 'unread', 'empty'])).toEqual(['board'])
   })

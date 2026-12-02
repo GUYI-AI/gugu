@@ -88,7 +88,7 @@ export function appAgentPrograms(
     for (const server of contribution.servers) {
       const name = programName(server, contribution.extensionId)
       if ('host' in server) {
-        // Kept so the catalog, the App's settings and its pages say it needs an update (extensionPrograms), never run.
+        // Kept so the catalog, the App's settings and its pages say it needs an update (appProgramRegistry), never run.
         programs.push({ extensionId: contribution.extensionId, server: name, digest: contribution.digest, outdated: true,
           command: hostProgramLine(server.host), args: [], env: {}, cwd: contribution.rootDir, dataDir: contribution.dataDir })
         continue
@@ -165,8 +165,8 @@ export function agentAppsOf(
   programs: readonly AppProgram[],
 ): AgentAppContribution[] {
   const running = new Set(programs.filter((program) => !program.outdated).map((program) => program.extensionId))
-  return contributions.flatMap(({ extensionId, name, instructions, skillsDir }): AgentAppContribution[] => {
-    if (instructions === undefined || (!running.has(extensionId) && skillsDir === null)) return []
-    return [{ extensionId, name, instructions }]
+  return contributions.flatMap(({ extensionId: appId, name, instructions, skillsDir }): AgentAppContribution[] => {
+    if (instructions === undefined || (!running.has(appId) && skillsDir === null)) return []
+    return [{ extensionId: appId, name, instructions }]
   })
 }

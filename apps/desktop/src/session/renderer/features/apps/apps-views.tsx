@@ -69,7 +69,7 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
                     section={location.tab === 'market' ? 'apps' : location.tab}
                     onPlace={(next) => moveAppsLocation((here) => ({ ...here, [listing.key]: next }))}
                     onOpenAgent={(agentId, deviceId) => { void followLink({ kind: 'agent-app-detail', agentId, deviceId }); }}
-                    onOpenApp={(extensionId, deviceId) => { void followLink({ kind: 'app-detail', extensionId, deviceId }); }} />}
+                    onOpenApp={(appId, deviceId) => { void followLink({ kind: 'app-detail', extensionId: appId, deviceId }); }} />}
                 />
               </LibraryHostProvider>
             </AppOperationsContext.Provider>

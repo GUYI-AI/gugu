@@ -94,14 +94,14 @@ export async function installAppFromMarket(
   dependencies: MarketInstallDependencies = {}
 ): Promise<MarketInstallOutcome> {
   const market = dependencies.market ?? (await import('./market-catalog-root')).cloudAppMarket();
-  const { extensionId } = install.ref;
-  const version = install.ref.version ?? (await offeredVersion(market, extensionId));
+  const { extensionId: appId } = install.ref;
+  const version = install.ref.version ?? (await offeredVersion(market, appId));
   // Agreed to after a `return`: the package kept for it, when this process still has it — the same bytes the person saw.
-  const kept = install.consent?.kind === 'given' ? await market.held(extensionId, version) : null;
+  const kept = install.consent?.kind === 'given' ? await market.held(appId, version) : null;
   let prepared: MarketPrepared | null =
     kept ??
-    (await market.materialize(extensionId, version, (received, total) =>
-      events.emit(marketDownloadProgressChannel, { extensionId, version, received, total })
+    (await market.materialize(appId, version, (received, total) =>
+      events.emit(marketDownloadProgressChannel, { extensionId: appId, version, received, total })
     ));
   try {
     const service = appsService();
@@ -152,8 +152,8 @@ export async function installAppFromMarket(
     if (done.outcome !== 'confirmed') return { installed: false, outcome: done.outcome, ...summary };
     // An older version than the market gives this machine, picked by the person (the version history, an agent's `id@version`):
     // it stays as picked — no longer updated by itself — until they switch 「自动更新」 back on.
-    const pinned = pinsAutoUpdate(done.installed.manifest.version, (await market.entry(extensionId))?.version ?? null);
-    if (pinned) service.setAutoUpdate(extensionId, false);
+    const pinned = pinsAutoUpdate(done.installed.manifest.version, (await market.entry(appId))?.version ?? null);
+    if (pinned) service.setAutoUpdate(appId, false);
     return {
       installed: true,
       outcome: 'confirmed',

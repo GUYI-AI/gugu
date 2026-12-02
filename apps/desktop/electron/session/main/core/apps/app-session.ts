@@ -44,17 +44,17 @@ const configured = new Map<string, ConfiguredApp>();
  * the old one on the live session.
  */
 export function configureAppSession(bundle: AppBundle): Session {
-  const { extensionId } = bundle;
-  const existing = configured.get(extensionId);
+  const { extensionId: appId } = bundle;
+  const existing = configured.get(appId);
   if (existing) {
     existing.bundle = bundle;
     return existing.session;
   }
 
-  const partition = appPartition(extensionId);
+  const partition = appPartition(appId);
   const ses = session.fromPartition(partition);
   const entry: ConfiguredApp = { session: ses, bundle };
-  configured.set(extensionId, entry);
+  configured.set(appId, entry);
 
   // Serving the bundle is per-session: a handler on the default session would
   // never be consulted by a webview running on this partition.
@@ -67,7 +67,7 @@ export function configureAppSession(bundle: AppBundle): Session {
       return;
     }
     log.warn('Blocked extension network request', {
-      extensionId,
+      extensionId: appId,
       reason: decision.reason,
       url: redactUrl(details.url),
     });
@@ -77,7 +77,7 @@ export function configureAppSession(bundle: AppBundle): Session {
   const corsRequests = new Map<number, AppCorsRequest>();
 
   ses.webRequest.onBeforeSendHeaders((details, callback) => {
-    const corsRequest = appCorsRequest(details.requestHeaders, extensionId);
+    const corsRequest = appCorsRequest(details.requestHeaders, appId);
     if (corsRequest) corsRequests.set(details.id, corsRequest);
     else corsRequests.delete(details.id);
     callback({ requestHeaders: details.requestHeaders });
@@ -97,7 +97,7 @@ export function configureAppSession(bundle: AppBundle): Session {
   ses.webRequest.onErrorOccurred((details) => corsRequests.delete(details.id));
 
   applyEmbeddedPagePermissions(ses, (permission) =>
-    log.debug('Denied extension permission request', { extensionId, permission })
+    log.debug('Denied extension permission request', { extensionId: appId, permission })
   );
 
   return ses;

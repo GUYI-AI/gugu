@@ -5,7 +5,7 @@ import { EXTENSION_BRIDGE_CHANNEL } from '@shared/extensions/bridge-protocol';
 import type { AppHostAction, AppHostActionOrigin } from '@shared/extensions/host-actions';
 
 /**
- * What the window does for an action main has already allowed (`applyExtensionHostAction`): a page's (`perform`, with the
+ * What the window does for an action main has already allowed (`applyAppHostAction`): a page's (`perform`, with the
  * page's origin) and a link's or a banner's click (`openForClick`, no origin). Pins today's behaviour of each action kind,
  * its result and its refusals; the collaborators it calls are stand-ins.
  */

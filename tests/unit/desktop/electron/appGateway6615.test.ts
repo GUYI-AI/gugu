@@ -453,7 +453,7 @@ describe('what the catalog leaves out, and why (#6634 问题 16)', () => {
       programs: () => ({
         ...programs,
         installed,
-        agentToolsRefusal: (extensionId) => refused.get(extensionId) ?? null,
+        agentToolsRefusal: (appId) => refused.get(appId) ?? null,
       }),
       onProblem: () => {},
       apps: appsOf(installed),
@@ -682,7 +682,7 @@ describe('an App reaches only the sessions its owner gave it to (D-30)', () => {
   })
 
   it('the catalog leaves it out of a session it is not given to, and says why; a session it is given to has it', async () => {
-    setSessionAppScope('given', async (extensionId) => extensionId === 'agent-notes')
+    setSessionAppScope('given', async (appId) => appId === 'agent-notes')
     setSessionAppScope('not-given', async () => false)
     const catalog = createAppCatalog({ programs: () => programs, onProblem: (message) => { throw new Error(message) }, ...withApps })
     expect((await catalog.tools('given', 'conv-a')).map((tool) => tool.name)).toEqual(['agent-notes__add_note'])
@@ -694,9 +694,9 @@ describe('an App reaches only the sessions its owner gave it to (D-30)', () => {
   })
 
   it('#6387 its skills follow its tools: listed to a session it is given to, not to one it is not, nor once it may not give tools', async () => {
-    setSessionAppScope('given', async (extensionId) => extensionId === 'agent-notes')
+    setSessionAppScope('given', async (appId) => appId === 'agent-notes')
     setSessionAppScope('not-given', async () => false)
-    const skill = (extensionId: string) => ({ extensionId, name: 'notes', description: 'Keep notes.', dir: `/apps/${extensionId}/skills/notes` })
+    const skill = (appId: string) => ({ extensionId: appId, name: 'notes', description: 'Keep notes.', dir: `/apps/${appId}/skills/notes` })
     let refused: string | null = null
     const catalog = createAppCatalog({
       programs: () => ({ ...programs, agentToolsRefusal: () => refused }),

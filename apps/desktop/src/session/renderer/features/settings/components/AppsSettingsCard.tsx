@@ -115,7 +115,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   /** What is installed, drawn under the header in place of the market while the location says Installed. */
   installedPage?: ReactNode;
   renderInstalledApps?: (items: readonly InstalledItem[], state: { loading?: boolean; error?: boolean }) => ReactNode;
-  onOpenInstalledApp?: (extensionId: string) => void;
+  onOpenInstalledApp?: (appId: string) => void;
 }) {
   const { translate, locale } = useSessionMessages();
   const inventoryOnly = !!renderInstalledApps;
@@ -226,7 +226,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const [marketStale, setMarketStale] = useState<string | null>(null);
   // Market pages' subjects read for Apps the list has not got (a link, a page of the list not read yet), by id.
   const [subjects, setSubjects] = useState<Record<string, MarketSubject>>({});
-  const subjectOf = (extensionId: string): MarketSubject | undefined => subjectIn(shelf, subjects, extensionId);
+  const subjectOf = (appId: string): MarketSubject | undefined => subjectIn(shelf, subjects, appId);
   const keepSubject = (subject: MarketSubject) => setSubjects((known) => ({ ...known, [subject.manifest.id]: subject }));
   const page = location.detail;
   const marketSubject = page?.page === 'market' ? subjectOf(page.extensionId) : undefined;
@@ -345,13 +345,13 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
    * null = 市场里没有它;市场读不到就 reject —— 两者对人说的不一样。
    */
   const shelfItemFor = useCallback(
-    async (extensionId: string): Promise<ShelfItem | null> =>
-      fullShelf?.items.find((item) => item.manifest.id === extensionId) ?? (await marketEntry.fetch(hostKeyRef.current, extensionId)),
+    async (appId: string): Promise<ShelfItem | null> =>
+      fullShelf?.items.find((item) => item.manifest.id === appId) ?? (await marketEntry.fetch(hostKeyRef.current, appId)),
     [fullShelf]
   );
-  const withShelfItem = async (extensionId: string, name: string, act: (item: ShelfItem) => void): Promise<void> => {
+  const withShelfItem = async (appId: string, name: string, act: (item: ShelfItem) => void): Promise<void> => {
     try {
-      const item = await shelfItemFor(extensionId);
+      const item = await shelfItemFor(appId);
       if (item) act(item);
       else toast({ title: translate('apps.notInMarket', { name }), tier: 'error' });
     } catch (error) {
@@ -359,7 +359,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       toast({
         title: translate('apps.marketUnavailable'),
         tier: 'error',
-        action: { label: translate('apps.retry'), onClick: () => void withShelfItem(extensionId, name, act) },
+        action: { label: translate('apps.retry'), onClick: () => void withShelfItem(appId, name, act) },
       });
     }
   };
@@ -417,14 +417,14 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
    *
    * ⚠️ 用户点头的是「这个包声明了什么」:main 读的是解开的那一份 manifest,不是清单上那张卡片写的。
    */
-  const installFromShelf = async (ref: MarketSourceRef, extensionId?: string, options: { singleMachine?: boolean } = {}) => {
+  const installFromShelf = async (ref: MarketSourceRef, appId?: string, options: { singleMachine?: boolean } = {}) => {
     const { singleMachine = false } = options;
-    if (extensionId) {
-      if (operation(extensionId)?.phase) return;
-      beginPending(extensionId, 'inspecting');
+    if (appId) {
+      if (operation(appId)?.phase) return;
+      beginPending(appId, 'inspecting');
     }
     const stopProgress = host.onEvent(marketDownloadProgressChannel, ({ extensionId: id, received, total }) => {
-      if (id === extensionId && operation(id)?.phase && operation(id)?.phase !== 'installing') {
+      if (id === appId && operation(id)?.phase && operation(id)?.phase !== 'installing') {
         beginPending(id, 'downloading', total > 0 ? Math.min(100, Math.round(received / total * 100)) : undefined);
       }
     });
@@ -457,12 +457,12 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         tier: 'error',
         action: {
           label: translateRef.current('apps.retry'),
-          onClick: () => void installFromShelf(ref, extensionId, options),
+          onClick: () => void installFromShelf(ref, appId, options),
         },
       });
     } finally {
       stopProgress();
-      if (extensionId) endPending(extensionId);
+      if (appId) endPending(appId);
     }
   };
 
@@ -687,7 +687,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
 
   // #6646 The chat's own forward page sends it (ExtensionForwardHost); exporting to a file is a row there.
   const forwardApp = (manifest: ExtensionManifest) => {
-    window.dispatchEvent(new CustomEvent(UI_EVENTS.forwardExtension, { detail: { extensionId: manifest.id, name: localizedManifestText(manifest, locale).name, version: manifest.version } }));
+    window.dispatchEvent(new CustomEvent(UI_EVENTS.forwardApp, { detail: { extensionId: manifest.id, name: localizedManifestText(manifest, locale).name, version: manifest.version } }));
   };
 
   /**
@@ -755,17 +755,17 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // ── derived views ───────────────────────────────────────────────────────
   const installedById = useMemo(() => (apps ? new Map(apps.manifests.map((manifest) => [manifest.id, manifest])) : null), [apps]);
 
-  const lifecycleOf = (extensionId: string, item?: Pick<ShelfItem, 'manifest' | 'cloud'>): AppLifecycle =>
-    lifecycleFor({ apps, installedById, updates, onRail, translate }, extensionId, item);
+  const lifecycleOf = (appId: string, item?: Pick<ShelfItem, 'manifest' | 'cloud'>): AppLifecycle =>
+    lifecycleFor({ apps, installedById, updates, onRail, translate }, appId, item);
 
-  const runLifecycle = (extensionId: string, state: AppLifecycle, item?: ShelfItem) => {
-    const installed = installedById?.get(extensionId);
+  const runLifecycle = (appId: string, state: AppLifecycle, item?: ShelfItem) => {
+    const installed = installedById?.get(appId);
     if (!state) return;
-    if (state.kind === 'get' && item) void installFromShelf(item.ref, extensionId);
+    if (state.kind === 'get' && item) void installFromShelf(item.ref, appId);
     // 更新:没新增权限直接换(按「更新」本身就是同意,spec「装与卸」);新增了的照旧问那几项。
-    else if (state.kind === 'update') void installFromShelf({ extensionId, version: state.version }, extensionId, { singleMachine: !item });
+    else if (state.kind === 'update') void installFromShelf({ extensionId: appId, version: state.version }, appId, { singleMachine: !item });
     else if (state.kind === 'enable' && installed) void switchApp(installed, true);
-    else if (state.kind === 'open') openApp(extensionId);
+    else if (state.kind === 'open') openApp(appId);
   };
 
 
@@ -777,7 +777,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         navigate('new-session');
       };
 
-  const resourceOf = (extensionId: string) => appResourceOf(remote, updates, extensionId);
+  const resourceOf = (appId: string) => appResourceOf(remote, updates, appId);
   const menuOf = (manifest: ExtensionManifest) => ({
     resource: resourceOf(manifest.id),
     onSettings: () => openInstalledDetail(manifest),
@@ -825,7 +825,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // A link names only the App: it settles on its settings or its market page (beside the market list).
   useAppDetailRequest({
     page: location.detail, deviceId: location.deviceId, ready: installed.state === 'value', host, rootRef,
-    hasSubject: (extensionId) => subjectOf(extensionId) !== undefined,
+    hasSubject: (appId) => subjectOf(appId) !== undefined,
     onSubject: keepSubject,
     onPage: (settled) => moveAppsLocation((here) => here.detail
       ? { ...here, tab: settled === 'market' ? 'market' : here.tab, detail: { ...here.detail, page: settled } }
@@ -881,7 +881,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   };
 
   const searchPlaceholder = searchPlaceholderOf(tab, translate);
-  const pendingPermissionsOf = (extensionId: string) => pendingPermissionsIn(pendingPermissions, extensionId);
+  const pendingPermissionsOf = (appId: string) => pendingPermissionsIn(pendingPermissions, appId);
 
   if (renderInstalledApps) {
     const items: InstalledItem[] = installedRows.map((manifest) => {

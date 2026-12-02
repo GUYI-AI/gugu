@@ -241,7 +241,7 @@ export async function showAppNotification(
   deliver: AppNotifierDeps['deliver'],
 ): Promise<{ shown: true }> {
   if (!notifier) {
-    const [{ appsService: extensionsService }, { appSettingsService }, { focusAppFromNotification }, orchestration, { log }, { agentSessionContext }, { actInWindow }, files, { systemNotificationsUsable }] =
+    const [{ appsService }, { appSettingsService }, { focusAppFromNotification }, orchestration, { log }, { agentSessionContext }, { actInWindow }, files, { systemNotificationsUsable }] =
       await Promise.all([
         import('./apps-root'),
         import('@main/core/settings/settings-service'),
@@ -259,7 +259,7 @@ export async function showAppNotification(
       return projectId;
     };
     notifier = createAppNotifier({
-      manifestOf: (id) => extensionsService().get(id).manifest,
+      manifestOf: (id) => appsService().get(id).manifest,
       locale: sessionHostLocale,
       notificationSettings: async () => {
         const { enabled, sound } = await appSettingsService.get('notifications');

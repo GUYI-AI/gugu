@@ -36,8 +36,8 @@ export type ShelfState = DesktopMarketShelf | { status: 'loading' | 'error' };
 export const MARKET_REOPEN_MIN_MS = 60_000;
 
 /** The permissions taken back from one App, in a list read (an App it names none for has none taken back). */
-export function takenBack(byApp: Record<string, string[]>, extensionId: string): string[] {
-  return byApp[extensionId] ?? [];
+export function takenBack(byApp: Record<string, string[]>, appId: string): string[] {
+  return byApp[appId] ?? [];
 }
 
 /** 「上次更新于」的那个时刻:今天的只写几点几分,不是今天的带上日期。 */
@@ -96,9 +96,9 @@ export function shelfStateOf(
 }
 
 /** The market page subject for an App: its row in the list read so far, else the one read for it by id. */
-export function subjectIn(shelf: ShelfState, subjects: Record<string, MarketSubject>, extensionId: string): MarketSubject | undefined {
-  const listed = shelf.status === 'ready' ? shelf.items.find((row) => row.manifest.id === extensionId) : undefined;
-  return listed ? { manifest: listed.manifest, cloud: listed.cloud, installRef: listed.ref } : subjects[extensionId];
+export function subjectIn(shelf: ShelfState, subjects: Record<string, MarketSubject>, appId: string): MarketSubject | undefined {
+  const listed = shelf.status === 'ready' ? shelf.items.find((row) => row.manifest.id === appId) : undefined;
+  return listed ? { manifest: listed.manifest, cloud: listed.cloud, installRef: listed.ref } : subjects[appId];
 }
 
 /** The App page the location's `detail` draws: its settings, or its market page once its subject is known. */
@@ -157,26 +157,26 @@ export function lifecycleFor(
     onRail: (manifest: ExtensionManifest) => boolean;
     translate: SessionTranslate;
   },
-  extensionId: string,
+  appId: string,
   item?: Pick<ShelfItem, 'manifest' | 'cloud'>
 ): AppLifecycle {
   // ❌ 「安装」 for an App that may be installed.
   if (!apps || !installedById) return null;
-  const installed = installedById.get(extensionId);
-  const fork = apps.origins[extensionId] === 'fork';
+  const installed = installedById.get(appId);
+  const fork = apps.origins[appId] === 'fork';
   return appLifecycle({
     installed,
     enabled: installed ? apps.isEnabled(installed.id) : false,
-    updateVersion: fork ? undefined : updates?.updates[extensionId]?.version,
+    updateVersion: fork ? undefined : updates?.updates[appId]?.version,
     offered: fork ? undefined : item,
-    preinstalled: apps.isPreinstalled(extensionId),
+    preinstalled: apps.isPreinstalled(appId),
     canOpen: installed ? onRail(installed) : false,
   }, translate);
 }
 
 /** The resource an App's menus and links name: its detail page on the machine looked at (this one when local). */
-export function appResourceOf(remote: LibraryRemoteDevice | null, updates: MarketUpdatesSummary | null, extensionId: string) {
-  return { kind: 'app' as const, target: { kind: 'app-detail' as const, extensionId, deviceId: remote?.deviceId ?? readCachedDevices().find(device => device.is_current_device)?.device_id }, facts: updates?.forkBehind?.[extensionId] ? ['behind' as const] : [] };
+export function appResourceOf(remote: LibraryRemoteDevice | null, updates: MarketUpdatesSummary | null, appId: string) {
+  return { kind: 'app' as const, target: { kind: 'app-detail' as const, extensionId: appId, deviceId: remote?.deviceId ?? readCachedDevices().find(device => device.is_current_device)?.device_id }, facts: updates?.forkBehind?.[appId] ? ['behind' as const] : [] };
 }
 
 /** The installed Apps the search matches, by name. */
@@ -205,10 +205,10 @@ export function searchPlaceholderOf(tab: AppsTab, translate: SessionTranslate): 
 }
 
 /** One App's permission switches in flight, from the `<extensionId>\u0000<permission>` keys. */
-export function pendingPermissionsIn(pendingPermissions: Record<string, true>, extensionId: string): string[] {
+export function pendingPermissionsIn(pendingPermissions: Record<string, true>, appId: string): string[] {
   return Object.keys(pendingPermissions)
-    .filter((key) => key.startsWith(`${extensionId}\u0000`))
-    .map((key) => key.slice(extensionId.length + 1));
+    .filter((key) => key.startsWith(`${appId}\u0000`))
+    .map((key) => key.slice(appId.length + 1));
 }
 
 // The catalog read again while this page is open (a new version listed): the page says the newer one, as the list does.
@@ -218,6 +218,6 @@ export function productSubjectOf(marketRows: ShelfItem[], detail: Extract<AppDet
 }
 
 // 「在市场查看」 and the versions: a market App not said to be gone (the market's word not known yet: not gone).
-export function isInMarket(origin: AppOrigin | undefined, updates: MarketUpdatesSummary | null, extensionId: string): boolean {
-  return (origin === 'market' || origin === 'fork') && !updates?.gone?.includes(extensionId);
+export function isInMarket(origin: AppOrigin | undefined, updates: MarketUpdatesSummary | null, appId: string): boolean {
+  return (origin === 'market' || origin === 'fork') && !updates?.gone?.includes(appId);
 }

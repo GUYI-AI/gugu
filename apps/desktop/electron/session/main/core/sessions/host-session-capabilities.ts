@@ -86,7 +86,7 @@ export async function emdashLibraryMcpForSession(sessionId: string): Promise<Emd
 
 /**
  * #1800 资源库 → 技能:这条会话那一家会多拿到的用户技能 —— 开着的、它自己(用户级或这个项目里)还没有同名的。
- * 与 App 的技能同一条路进会话(`extensionSkills`),挂在哪由各家原样决定。
+ * 与 App 的技能同一条路进会话(`appSkills`),挂在哪由各家原样决定。
  */
 export async function emdashLibrarySkillsForSession(sessionId: string): Promise<ExtensionSkill[]> {
   const session = (await getSessions()).find((row) => row.id === sessionId)

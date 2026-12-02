@@ -46,7 +46,7 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => 
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ useShowModal: () => host.showModal }));
 vi.mock('@renderer/features/sessions/stores/open-file-in-file-editor', () => ({
   openHostRequestedBrowserInSessionWhenReady: host.openBrowser,
-  openHostRequestedExtensionInSessionWhenReady: vi.fn(),
+  openHostRequestedAppInSessionWhenReady: vi.fn(),
   openHostRequestedFileInSessionWhenReady: vi.fn(),
   manageSessionTabsWhenReady: vi.fn(),
 }));

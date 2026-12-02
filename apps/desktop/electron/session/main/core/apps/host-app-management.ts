@@ -64,7 +64,7 @@ export function createHostAppManagement(headlessServer: boolean) {
 
 /**
  * #6387 每个已装扩展带来的 MCP 程序与 skill 目录,不论它此刻能不能给 agent 用 —— 能不能只由
- * `extensionPrograms.agentToolsRefusal` 判:会话开场只取被允许的(#6615),catalog 要看得见被停用 / 撤权的才说得出原因。
+ * `appProgramRegistry.agentToolsRefusal` 判:会话开场只取被允许的(#6615),catalog 要看得见被停用 / 撤权的才说得出原因。
  */
 export function emdashAppAgentContributions(): {
   extensionId: string
@@ -146,7 +146,7 @@ export function emdashLookPicture(): Promise<AppPicture> {
 
 /** #6387 Frozen bundle copies only; missing installed bundles never authorize deleting App data. */
 export function sweepAppSessionLeftovers(): void {
-  const { extensions } = appsService().list()
+  const { extensions: apps } = appsService().list()
   const userData = app.getPath('userData')
-  pruneSessionSnapshots(userData, new Map(extensions.map(({ manifest, rootDir }) => [manifest.id, bundleContentDigest(rootDir)])))
+  pruneSessionSnapshots(userData, new Map(apps.map(({ manifest, rootDir }) => [manifest.id, bundleContentDigest(rootDir)])))
 }

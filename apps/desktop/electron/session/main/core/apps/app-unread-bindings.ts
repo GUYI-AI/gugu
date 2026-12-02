@@ -212,18 +212,18 @@ const surfaceReportSchema = z.strictObject({
 
 /** Trusted renderer only, not an App bridge verb. True when what the App's pages hear changed. */
 export function reportConversationSurface(input: unknown): boolean {
-  const { extensionId, tabKind, tabId, shown } = surfaceReportSchema.parse(input);
-  const tabName = tabKind.startsWith(`${extensionId}.`) ? tabKind.slice(extensionId.length + 1) : '';
-  if (!tabName) throw invalid(`Tab kind "${tabKind}" does not belong to "${extensionId}"`);
-  const before = shownSurfaces.get(extensionId);
+  const { extensionId: appId, tabKind, tabId, shown } = surfaceReportSchema.parse(input);
+  const tabName = tabKind.startsWith(`${appId}.`) ? tabKind.slice(appId.length + 1) : '';
+  if (!tabName) throw invalid(`Tab kind "${tabKind}" does not belong to "${appId}"`);
+  const before = shownSurfaces.get(appId);
   if (!shown) {
     if (before?.tabName !== tabName || before.tabId !== tabId) return false;
-    shownSurfaces.delete(extensionId);
+    shownSurfaces.delete(appId);
     return true;
   }
   const next = { tabName, tabId, ...shown };
   if (before && JSON.stringify(before) === JSON.stringify(next)) return false;
-  shownSurfaces.set(extensionId, next);
+  shownSurfaces.set(appId, next);
   return true;
 }
 
@@ -349,10 +349,10 @@ async function grantedBindings<T extends StoredUnreadBinding>(
   await current(ownerId);
   const active = new Set(memberships.map(row => row.chat_id));
   const result: Record<string, T> = {};
-  for (const { extensionId, binding } of candidates) {
+  for (const { extensionId: appId, binding } of candidates) {
     if (!active.has(binding.chatId)) continue;
     try {
-      if (selection(service, ownerId, extensionId, binding.name)?.handle === binding.handle) result[extensionId] = answer(service, ownerId, extensionId, binding);
+      if (selection(service, ownerId, appId, binding.name)?.handle === binding.handle) result[appId] = answer(service, ownerId, appId, binding);
     } catch (error) {
       // Confirmed withdrawal is absence of authority, not a failed/empty unread read.
       if ((error as { code?: string }).code !== 'denied') throw error;

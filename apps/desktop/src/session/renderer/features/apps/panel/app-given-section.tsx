@@ -19,7 +19,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
  */
 export function AppGivenSection({
   hostKey,
-  extensionId,
+  extensionId: appId,
   api,
   machineName,
   blocked,
@@ -37,7 +37,7 @@ export function AppGivenSection({
 }) {
   const { translate } = useSessionMessages();
   // No push: the person may have changed it from another computer.
-  const reading = useReplica(appPlaces, [hostKey, extensionId]);
+  const reading = useReplica(appPlaces, [hostKey, appId]);
   const places = reading.state === 'value' ? reading.value : null;
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState('');
@@ -46,7 +46,7 @@ export function AppGivenSection({
   const shownFailure = failed || (readFailure ? messageForUser(readFailure) : '');
   const load = () => {
     setFailed('');
-    void appPlaces.refresh(hostKey, extensionId);
+    void appPlaces.refresh(hostKey, appId);
   };
   // Its place, the size of the line it becomes (lib/replica.ts): ❌ a 「checking…」 sentence that a fast read replaces at once.
   if (reading.state === 'unknown') return <Unknown className="w-48" />;
@@ -54,10 +54,10 @@ export function AppGivenSection({
     setBusy(true);
     try {
       // Each change on its own (architecture I9): what another computer changed meanwhile is never written over.
-      const result = await api.changeAppPlaces({ extensionId, changes: [...changes] });
+      const result = await api.changeAppPlaces({ extensionId: appId, changes: [...changes] });
       if (!result.success) throw result.error;
       // A write with no version: read again after it (I1).
-      await appPlaces.refresh(hostKey, extensionId);
+      await appPlaces.refresh(hostKey, appId);
     } catch (error) {
       rendererLogger('actions/app-given-section').error({ error }, 'action failed'); setFailed(messageForUser(error));
     } finally {
@@ -71,7 +71,7 @@ export function AppGivenSection({
     </p>}
     {places &&
     // Read again when opened: the person may have changed it from another computer, or an install chose it since.
-    <Collapsible className="xp-row-details" data-testid={`app-given-${extensionId}`} onOpenChange={(open) => { if (open) load(); }}>
+    <Collapsible className="xp-row-details" data-testid={`app-given-${appId}`} onOpenChange={(open) => { if (open) load(); }}>
       <CollapsibleTrigger className="xp-row-details-toggle">
         <span>{translate('apps.manageGivenTitle')}</span>
         <span className="mg-given-to">

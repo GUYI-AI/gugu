@@ -121,9 +121,9 @@ function PanelIcon({ item }: { item: PanelItem }) {
   const installed = useInstalledApps(LOCAL_HOST);
   if (isFolderItem(item)) return <TabKindMark kind={WORKSPACE_APP_KIND} />;
   const apps = installed.state === 'value' ? installed.value : null;
-  const extensionId = item.kind && (installed.state === 'unknown' || !showsFile(item, apps)) ? parseExtensionTabKind(item.kind)?.extensionId : undefined;
-  if (extensionId && installed.state === 'unknown') return <Unknown className="size-4 shrink-0" />;
-  const app = extensionId && apps ? apps.appsIn('page').find((candidate) => candidate.extensionId === extensionId) : undefined;
+  const appId = item.kind && (installed.state === 'unknown' || !showsFile(item, apps)) ? parseExtensionTabKind(item.kind)?.extensionId : undefined;
+  if (appId && installed.state === 'unknown') return <Unknown className="size-4 shrink-0" />;
+  const app = appId && apps ? apps.appsIn('page').find((candidate) => candidate.extensionId === appId) : undefined;
   return app ? <RailAppIcon app={app} className="size-4" /> : <AppFileMark kind={item.kind} fileName={item.fileName ?? item.title} context="chat" size={14} />;
 }
 

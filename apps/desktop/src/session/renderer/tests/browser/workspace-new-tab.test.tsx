@@ -113,7 +113,7 @@ it('shows the context tools, opens recent resources, and removes them only from 
       actions={[
         { id: 'files', label: '文件', icon: <Folder />, onClick: openFolder },
         { id: 'browser', label: '浏览器', icon: <Globe />, onClick: () => {} },
-        { id: 'browser-app', label: '浏览器', icon: <Globe />, section: 'extensions', onClick: openApp },
+        { id: 'browser-app', label: '浏览器', icon: <Globe />, section: 'apps', onClick: openApp },
       ]}
       onOpenUrl={openUrl}
     />

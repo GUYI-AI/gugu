@@ -235,7 +235,7 @@ function renderProductAbout({
 }
 
 function renderProductNews({
-  cloud, extensionId, history, historyOpen, setHistoryOpen, installedVersion, locale, translate, readOnly, onOpenExternal, onInstallVersion,
+  cloud, extensionId: appId, history, historyOpen, setHistoryOpen, installedVersion, locale, translate, readOnly, onOpenExternal, onInstallVersion,
 }: {
   cloud: CloudMarketEntryMeta;
   extensionId: string;
@@ -277,13 +277,13 @@ function renderProductNews({
             <div className="mk-vers">
               <VersionHistorySection
                 reading={history}
-                extensionId={extensionId}
+                extensionId={appId}
                 installedVersion={installedVersion}
                 offeredVersion={null}
                 locale={locale}
                 translate={translate}
                 onOpenExternal={onOpenExternal}
-                onInstallVersion={!installedVersion && onInstallVersion ? (version) => onInstallVersion({ extensionId: extensionId, version }) : undefined}
+                onInstallVersion={!installedVersion && onInstallVersion ? (version) => onInstallVersion({ extensionId: appId, version }) : undefined}
               />
             </div>
           </fieldset>

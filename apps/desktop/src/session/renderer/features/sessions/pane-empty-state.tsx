@@ -102,16 +102,16 @@ export function useSessionWorkspaceActions(
   // 把它放到这一格(它原来在哪就从哪拿走,一个 App 只有一份,#7052)。
   const installed = useInstalledApps(LOCAL_HOST);
   const appActions: WorkspacePanelAction[] = installed.state === 'error'
-    ? [{ id: 'extensions-failed', label: `${messageForUser(installed.error)} · ${translate('apps.retry')}`, icon: null, section: 'extensions', onClick: () => void installed.retry?.() }]
+    ? [{ id: 'apps-failed', label: `${messageForUser(installed.error)} · ${translate('apps.retry')}`, icon: null, section: 'apps', onClick: () => void installed.retry?.() }]
     : installed.state !== 'value'
-    ? [{ id: 'extensions-unknown', label: '', icon: null, section: 'extensions', unknown: true, disabled: true, onClick: () => undefined }]
+    ? [{ id: 'apps-unknown', label: '', icon: null, section: 'apps', unknown: true, disabled: true, onClick: () => undefined }]
     : installed.value.enabledTabContributions.map((contribution) => ({
       id: contribution.kind,
       // The name its tab will carry once opened (an App's own page is called by the App's name, `tabTitle`), so the
       // entry and the tab it opens never read as two different things (「动态」 opening 「咕咕助理」).
       label: installed.value.tabTitle(contribution.kind) ?? contribution.title,
       icon: <TabKindMark kind={contribution.kind} />,
-      section: 'extensions',
+      section: 'apps',
       onClick: () => onOpenApp(contribution.kind),
     }));
 
@@ -188,16 +188,16 @@ function localSessionWorkspaceActionOrder(): SessionWorkspaceActionId[] {
 /**
  * Which group an entry belongs to. Built-ins are the four the app ships; every
  * installed extension lands under one heading instead of being appended to the
- * same list, so a workspace with a dozen extensions still reads as "the things
+ * same list, so a workspace with a dozen Apps still reads as "the things
  * the app does" plus "the things I added" rather than one list that keeps
  * growing. behavior tab-extensions 增量③.
  */
-export type WorkspacePanelSection = 'builtin' | 'extensions';
+export type WorkspacePanelSection = 'builtin' | 'apps';
 
 export interface WorkspacePanelAction {
   /**
    * Stable identity for this entry. Titles are free text an extension author
-   * chooses (two extensions may both call a tab "Notes", and one may collide
+   * chooses (two Apps may both call a tab "Notes", and one may collide
    * with a built-in), so the label cannot be the React key.
    */
   id: string;
@@ -225,8 +225,8 @@ const WorkspacePanelActionList = observer(function WorkspacePanelActionList({
 }) {
   const { translate } = useSessionMessages();
 
-  const builtins = entries.filter((entry) => entry.section !== 'extensions');
-  const extensions = entries.filter((entry) => entry.section === 'extensions');
+  const builtins = entries.filter((entry) => entry.section !== 'apps');
+  const apps = entries.filter((entry) => entry.section === 'apps');
   const enabledEntries = entries.filter((entry) => !entry.disabled);
 
   const { selectedIndex, setSelectedIndex } = useArrowKeyNavigation(
@@ -267,14 +267,14 @@ const WorkspacePanelActionList = observer(function WorkspacePanelActionList({
         ))}
 
         <div
-          data-testid="workspace-panel-section-extensions"
+          data-testid="workspace-panel-section-apps"
           // 一次性 11px → 收进闭合字阶(design.md:type roles are a closed set —— 2026-09-22)。
           className="text-foreground-passive mt-2 flex items-center justify-between pl-2 pr-1 pt-1 text-xs"
         >
           <span>{translate('apps.appsSection')}</span>
           {/* One door, not two: with nothing enabled the sentence below is the way
               in, so the「+」only appears once there is a list to add to (owner). */}
-          {extensions.some((entry) => !entry.unknown) && (
+          {apps.some((entry) => !entry.unknown) && (
             <Button
               size="icon-sm"
               variant="ghost"
@@ -287,10 +287,10 @@ const WorkspacePanelActionList = observer(function WorkspacePanelActionList({
           )}
         </div>
 
-        {extensions.length === 0 ? (
+        {apps.length === 0 ? (
           <button
             type="button"
-            data-testid="workspace-panel-extensions-empty"
+            data-testid="workspace-panel-apps-empty"
             onClick={openAppsSettings}
             className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm text-foreground-passive transition-colors hover:bg-row-hover active:bg-row-press hover:text-foreground"
           >
@@ -298,7 +298,7 @@ const WorkspacePanelActionList = observer(function WorkspacePanelActionList({
             <ArrowRight className="size-3.5 shrink-0" />
           </button>
         ) : (
-          extensions.map((entry) => (
+          apps.map((entry) => (
             <div key={entry.id} className="flex">
               {renderAction(entry, 'min-w-0 flex-1')}
             </div>

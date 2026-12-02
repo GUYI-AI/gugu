@@ -38,10 +38,10 @@ export async function autoUpdateAppsOnce(dependencies: AutoUpdateDependencies = 
   const service = appsService();
   const origins = service.origins();
   const off = new Set(service.autoUpdateOffIds());
-  const { extensions, invalid } = service.list();
+  const { extensions: apps, invalid } = service.list();
   // An App written for an older interface does not run here, and goes to the version the market has for this one (App 模型 v2).
   const eligible = [
-    ...extensions.map(({ manifest }) => ({ id: manifest.id, version: manifest.version })),
+    ...apps.map(({ manifest }) => ({ id: manifest.id, version: manifest.version })),
     ...invalid.flatMap(({ dirName }) => service.olderInterface(dirName) ?? []).map(({ id, version }) => ({ id, version })),
   ].filter(({ id }) => origins[id] === 'market' && service.isEnabled(id) && !off.has(id));
   const pass: AppsAutoUpdated = { updated: [], asks: [] };

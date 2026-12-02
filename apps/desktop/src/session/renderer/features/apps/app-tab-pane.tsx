@@ -35,7 +35,7 @@ interface AppSurface {
 type SurfaceFailure = { kind: 'activation' } | { kind: 'reported'; message: string };
 
 export function AppTabPane({
-  extensionId,
+  extensionId: appId,
   tabKind,
   sessionId,
   tabId,
@@ -75,14 +75,14 @@ export function AppTabPane({
   const { translate } = useSessionMessages();
   // Where it is (`AppWhere`): a chat's tab is in that chat, a session's in the person's private chat with its agent.
   const taskConversation = useSessionConversation(chatId ? null : sessionId);
-  const taskProjectChat = useSessionProjectChat(!chatId && extensionId === WORKSPACE_APP_ID ? sessionId : null);
+  const taskProjectChat = useSessionProjectChat(!chatId && appId === WORKSPACE_APP_ID ? sessionId : null);
   // Read when it binds (a ref: the chat list coming in later must not re-attach the webview).
   const conversationRef = useRef<string | null>(null);
   conversationRef.current = chatId ?? taskConversation ?? taskProjectChat;
   const resourceChatRef = useRef(resourceChat);
   resourceChatRef.current = resourceChat ?? taskProjectChat ?? undefined;
   const workspace = appTabWorkspace(sessionId, fileWorkspace, filePath);
-  const { surface, failure } = useAppActivation(extensionId, tabKind);
+  const { surface, failure } = useAppActivation(appId, tabKind);
   const containerRef = useRef<HTMLDivElement | null>(null);
   // Not looked at while its retained session page is hidden (@@@retained-session-pages).
   const shown = useContext(SurfaceShownContext);
@@ -98,9 +98,9 @@ export function AppTabPane({
   const { startLayoutReports, layoutTeardownRef } = useAppLayoutReports(containerRef, webviewRef, shown);
 
   const guestBinding = useMemo(() => new AppGuestBinding({
-    bind: (webContentsId, target) => rpc.extensions.bindSurface({ webContentsId, extensionId, tabKind, ...target }),
+    bind: (webContentsId, target) => rpc.extensions.bindSurface({ webContentsId, extensionId: appId, tabKind, ...target }),
     retarget: (webContentsId, target) => rpc.extensions.retargetSurface({ webContentsId, ...target }),
-  }), [extensionId, tabKind]);
+  }), [appId, tabKind]);
   const targetRef = useRef<AppGuestTarget>({ tabId, workspace, conversation: conversationRef.current });
   targetRef.current = { workspace, conversation: conversationRef.current, resourceChat: resourceChatRef.current, tabId, itemId, filePath, ...(byHost ? { byHost } : {}), viewState, navigation };
   // @@@one-guest-many-tabs - Tabs of one kind share this pane and its webview, so another tab is a retarget of the live
@@ -109,7 +109,7 @@ export function AppTabPane({
   const slotRef = useRef({ sessionId, tabId });
   slotRef.current = { sessionId, tabId };
   const { aim, attachWebview } = useAppGuestCallbacks(
-    extensionId, guestBinding, startLayoutReports, { webviewRef, layoutTeardownRef, slotRef, targetRef },
+    appId, guestBinding, startLayoutReports, { webviewRef, layoutTeardownRef, slotRef, targetRef },
   );
   useEffect(() => { void aim().catch((error: unknown) => log.warn('Extension surface binding failed:', error)); }, [aim, sessionId, tabId, chatId, taskConversation, resourceChat, taskProjectChat, filePath, itemId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation]);
 
@@ -132,7 +132,7 @@ export function AppTabPane({
         <div className="flex h-full w-full flex-col">
           <AppTabToolbar tabKind={tabKind} sessionId={sessionId} tabId={tabId} />
           <webview
-            key={`${extensionId}:${surface.partition}`}
+            key={`${appId}:${surface.partition}`}
             ref={attachWebview}
             src={surface.entryUrl}
             partition={surface.partition}

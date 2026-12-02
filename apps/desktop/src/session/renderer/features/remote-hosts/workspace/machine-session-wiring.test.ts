@@ -15,7 +15,7 @@ vi.mock('@/lib/guguLinks', () => ({ openLink: fixture.openLink }));
 vi.mock('@renderer/features/sessions/file-view/file-view-kinds', () => ({ fileTabTarget: () => fixture.tab }));
 vi.mock('@renderer/features/sessions/view/session-pane-policy', () => ({ sessionConversationTabId: () => 'conversation' }));
 vi.mock('@renderer/features/sessions/stores/session-pane-tabs', () => ({ sessionPaneTabs: fixture.paneTabs, closeSessionPaneTab: vi.fn() }));
-vi.mock('@renderer/features/sessions/stores/open-file-in-file-editor', () => ({ openHostRequestedExtensionInSessionWhenReady: vi.fn() }));
+vi.mock('@renderer/features/sessions/stores/open-file-in-file-editor', () => ({ openHostRequestedAppInSessionWhenReady: vi.fn() }));
 vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
   sessionRegistry: { get: () => ({ sessions: new Map([['agent-session', {}]]) }) },
 }));

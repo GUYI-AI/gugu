@@ -131,8 +131,8 @@ export function marketUpdatesFrom(
   const summary: MarketUpdatesSummary & { gone: string[] } = { checkedAt, updates: {}, yanked: {}, deprecated: {}, gone: [] };
   const ids = new Set(installed.map((entry) => entry.id));
   const apps = index.apps.filter((app) => ids.has(app.id));
-  const { extensions } = marketEntriesFrom(apps, host, (relativePath) => relativePath, index.hostApi);
-  const offeredById = new Map(extensions.map((entry) => [entry.manifest.id, entry]));
+  const { extensions: entries } = marketEntriesFrom(apps, host, (relativePath) => relativePath, index.hostApi);
+  const offeredById = new Map(entries.map((entry) => [entry.manifest.id, entry]));
   for (const { id, version, fromMarket, forkBase } of installed) {
     const app = apps.find((entry) => entry.id === id);
     if (!app) {

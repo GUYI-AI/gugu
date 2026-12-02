@@ -29,7 +29,7 @@ const log = rendererLogger('settings/phone-app-manage')
  * An App's settings page on the phone: the desktop's page, with what this phone can manage. It has no agents and no App
  * background, and permissions are not taken back one by one here, so those hand it no action.
  */
-export function PhoneAppManage({ extensionId, updateVersion, gone, onClose, onViewInMarket, remote }: {
+export function PhoneAppManage({ extensionId: appId, updateVersion, gone, onClose, onViewInMarket, remote }: {
   extensionId: string
   updateVersion?: string
   gone: boolean
@@ -47,15 +47,15 @@ export function PhoneAppManage({ extensionId, updateVersion, gone, onClose, onVi
   const reading = useInstalledApps(hostKey)
   // Opened from a row of the list, so it is read; were it not (yet), nothing to manage is drawn until it is.
   const store = reading.state === 'value' ? reading.value : null
-  const installed = store?.manifests.find((manifest) => manifest.id === extensionId)
+  const installed = store?.manifests.find((manifest) => manifest.id === appId)
   if (!store || !installed) return null
   const name = localizedManifestText(installed, locale).name
-  const enabled = store.isEnabled(extensionId)
-  const origin = remote ? store.origins[extensionId] : phoneApps.originOf(extensionId) ?? undefined
+  const enabled = store.isEnabled(appId)
+  const origin = remote ? store.origins[appId] : phoneApps.originOf(appId) ?? undefined
   const fromMarket = origin === 'market'
-  const autoUpdate = store.autoUpdates(extensionId)
-  const main = remote ? undefined : store.mainTabOf(extensionId)
-  const builtIn = store.isPreinstalled(extensionId)
+  const autoUpdate = store.autoUpdates(appId)
+  const main = remote ? undefined : store.mainTabOf(appId)
+  const builtIn = store.isPreinstalled(appId)
   const notice: InstalledRowNotice | undefined = updateVersion
     ? { kind: 'update', version: updateVersion, releaseNotes: '' }
     : gone ? { kind: 'gone' } : undefined
@@ -66,12 +66,12 @@ export function PhoneAppManage({ extensionId, updateVersion, gone, onClose, onVi
     try {
       const result = await action()
       if (!result.success) {
-        log.error({ extensionId, error: result.error }, 'Phone App action failed')
+        log.error({ extensionId: appId, error: result.error }, 'Phone App action failed')
         setFailed({ title, cause: messageForUser(result.error) })
       }
       return result.success
     } catch (error) {
-      log.error({ extensionId, error: String(error) }, 'Phone App action failed')
+      log.error({ extensionId: appId, error: String(error) }, 'Phone App action failed')
       setFailed({ title, cause: messageForUser(error) })
       return false
     } finally {
@@ -80,18 +80,18 @@ export function PhoneAppManage({ extensionId, updateVersion, gone, onClose, onVi
   }
 
   const changeEnabled = (on: boolean) => run(translate('apps.switchFailed'), async () => {
-    if (!remote) return phoneApps.setEnabled(extensionId, on)
+    if (!remote) return phoneApps.setEnabled(appId, on)
     await setAppEnabled(installed, on, remote.host)
     return { success: true }
   })
   const changeAutoUpdate = (on: boolean) => run(translate('apps.switchFailed'), async () => {
-    if (!remote) return phoneApps.setAutoUpdate(extensionId, on)
-    await setAutoUpdate(hostKey, extensionId, on)
+    if (!remote) return phoneApps.setAutoUpdate(appId, on)
+    await setAutoUpdate(hostKey, appId, on)
     return { success: true }
   })
   const uninstall = () => run(translate('apps.uninstallFailed'), async () => {
-    if (!remote) return phoneApps.uninstall(extensionId)
-    const lastAnywhere = !await installedElsewhere(extensionId, remote.device.device_id, {
+    if (!remote) return phoneApps.uninstall(appId)
+    const lastAnywhere = !await installedElsewhere(appId, remote.device.device_id, {
       devices: () => remote.devices.map(device => ({ id: device.device_id, isOnline: device.is_online })),
       installed: async deviceId => {
         if (!deviceId) {
@@ -104,7 +104,7 @@ export function PhoneAppManage({ extensionId, updateVersion, gone, onClose, onVi
         return (await installedApps.reread(marketDeviceHost(device).extensions.key)).extensions.map(app => app.id)
       },
     })
-    const result = await remote.host.api.uninstall({ extensionId, lastAnywhere })
+    const result = await remote.host.api.uninstall({ extensionId: appId, lastAnywhere })
     if (result.success) await installedApps.refresh(hostKey)
     return result
   })
@@ -116,7 +116,7 @@ export function PhoneAppManage({ extensionId, updateVersion, gone, onClose, onVi
           {failed ? <SettingsNote tone="danger" role="alert" data-testid="settings-apps-failed">{failed.title}: {failed.cause}</SettingsNote> : null}
           <AppManagePage
             manifest={remote ? installed : grantableBy(installed, PHONE_CAPABILITIES)}
-            iconDataUrl={store.appIcons[extensionId]}
+            iconDataUrl={store.appIcons[appId]}
             enabled={enabled}
             switching={busy}
             lifecycle={appLifecycle({ installed, enabled, preinstalled: builtIn, canOpen: Boolean(main) && !builtIn }, translate)}
@@ -134,7 +134,7 @@ export function PhoneAppManage({ extensionId, updateVersion, gone, onClose, onVi
             onBack={onClose}
             onLifecycle={() => {
               if (!enabled) void changeEnabled(true)
-              else if (main) void followLink({ kind: 'app', extensionId, tab: main.kind.slice(extensionId.length + 1), path: '', query: {}, place: null })
+              else if (main) void followLink({ kind: 'app', extensionId: appId, tab: main.kind.slice(appId.length + 1), path: '', query: {}, place: null })
             }}
             onInstallVersion={fromMarket && !remote ? (ref) => void run(translate('apps.installFailed'), () => phoneApps.installFromMarket({ ref })) : undefined}
             onToggleEnabled={builtIn ? undefined : (on) => void changeEnabled(on)}

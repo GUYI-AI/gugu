@@ -57,7 +57,7 @@ vi.mock('@renderer/features/apps/register-app-tabs', () => ({ registerInstalledA
 // A row's 「给哪些 agent」 is the main renderer's editor, which reads the platform as it loads: not what these cells are about.
 vi.mock('@renderer/features/apps/panel/app-given-section', () => ({ AppGivenSection: () => null }));
 vi.mock('@renderer/features/library/library-host', async () => {
-  const extensions = {
+  const appHost = {
     key: 'local',
     api: h.api,
     onEvent: () => () => undefined,
@@ -69,7 +69,7 @@ vi.mock('@renderer/features/library/library-host', async () => {
     useLibraryHost: () => ({
       key: 'local',
       agents: { listManagement: h.agentList, listAgentInstallationStatus: async () => [] },
-      extensions,
+      extensions: appHost,
       remote: undefined,
     }),
   };
@@ -108,8 +108,8 @@ beforeEach(() => {
 });
 
 /** An App's settings page, opened as the Installed sheet and App links open it: a place on the Apps page. */
-async function openSettings(extensionId: string) {
-  await act(async () => openAppsLocation({ tab: 'agents', detail: { page: 'manage', extensionId } }));
+async function openSettings(appId: string) {
+  await act(async () => openAppsLocation({ tab: 'agents', detail: { page: 'manage', extensionId: appId } }));
 }
 
 /** The card as the Installed sheet's Apps segment uses it: the installed Apps as items, drawn by the sheet. */

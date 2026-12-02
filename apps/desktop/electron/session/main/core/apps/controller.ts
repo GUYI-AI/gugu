@@ -139,7 +139,7 @@ export const appsController = createRPCController({
     (await import('./gugu-links')).linkTo(target),
   list: async () => {
     try {
-      const { extensions, invalid } = appsService().list();
+      const { extensions: apps, invalid } = appsService().list();
       // Icons are re-encoded here rather than fetched by the renderer: the
       // privileged renderer has no gugu-ext:// handler and must not be pointed
       // at extension-supplied bytes. A tab whose icon fails to decode simply
@@ -148,7 +148,7 @@ export const appsController = createRPCController({
       // The App's own icon, for the far-left rail (its dock): drawn there at the rail's size.
       const appIcons: Record<string, string> = {};
       const variants: Record<string, AppVariants> = {};
-      for (const entry of extensions) {
+      for (const entry of apps) {
         try {
           variants[entry.manifest.id] = appsService().variants(entry.manifest.id);
         } catch (error) {
@@ -183,7 +183,7 @@ export const appsController = createRPCController({
       return {
         success: true,
         data: {
-          extensions: extensions.map((entry) => entry.manifest),
+          extensions: apps.map((entry) => entry.manifest),
           invalid,
           icons,
           appIcons,
@@ -195,7 +195,7 @@ export const appsController = createRPCController({
           quit: quitApps(),
           dock: appsService().dock(),
           hiddenTabs: appsService().hiddenTabs(),
-          disclosure: disclosureOf(extensions.map((entry) => entry.manifest)),
+          disclosure: disclosureOf(apps.map((entry) => entry.manifest)),
           // Where each came from (E-05): the session page keeps the preinstalled ones out of every session's tabs, and a
           // chat's card offers no update of those — the only kind a package from chat may not replace.
           origins: appsService().origins(),
@@ -694,9 +694,9 @@ export const appsController = createRPCController({
    */
   marketUpdates: async () => {
     try {
-      const { extensions } = appsService().list();
+      const { extensions: apps } = appsService().list();
       const origins = appsService().origins();
-      const installed = extensions
+      const installed = apps
         // 预装的跟着咕咕更新,市场的版本也装不进来(installFromDirectory 拒别的包顶替预装的 id):不问。问了,一个比它新的版本
         // 就会在它身上挂出一个按了只会报错的「更新」(10-16 实测,office 0.1.1 对预装 0.1.0)。
         .filter((entry) => origins[entry.manifest.id] !== 'preinstalled')
@@ -1135,11 +1135,11 @@ export const appsController = createRPCController({
 
   agentStatus: async () => {
     try {
-      const { extensions } = appsService().list();
+      const { extensions: apps } = appsService().list();
       return {
         success: true,
         data: Object.fromEntries(
-          extensions
+          apps
             .filter((entry) => (entry.manifest.contributes.mcpServers ?? []).length > 0)
             .map((entry) => [entry.manifest.id, appProgramStatus(entry.manifest.id)])
         ),
@@ -1180,11 +1180,11 @@ export const appsController = createRPCController({
   revoked: async () => {
     try {
       const service = appsService();
-      const { extensions } = service.list();
+      const { extensions: apps } = service.list();
       return {
         success: true,
         data: Object.fromEntries(
-          extensions.map((entry) => [
+          apps.map((entry) => [
             entry.manifest.id,
             service.revokedPermissions(entry.manifest.id),
           ])
@@ -1214,15 +1214,15 @@ export const appsController = createRPCController({
       // The bundle is gone; its storage must go with it, or a reinstall would
       // silently inherit state the user believed they had removed.
       // Uninstall cancels now, unlike an upgrade's drain. Do not clear data while its old process can still write it.
-      const { extensionId } = args;
+      const { extensionId: appId } = args;
       await stopped;
       const grants = identity ? await import('@main/core/apps/app-given') : null;
-      if (!appsService().isInstalled(extensionId)) {
+      if (!appsService().isInstalled(appId)) {
         if (identity) void grants!.forgetAccountGrants(identity);
-        await clearAppSessionData(extensionId);
-        await removeUninstalledLeftovers(app.getPath('userData'), appDataRoot(extensionId), extensionId);
+        await clearAppSessionData(appId);
+        await removeUninstalledLeftovers(app.getPath('userData'), appDataRoot(appId), appId);
       }
-      if (forgetQuit(extensionId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
+      if (forgetQuit(appId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
       syncAppBackgrounds();
       // #6264 卸载也可能来自另一台桌面(设备 RPC):这台的窗口据此撤下 provider,开着的 tab 退回占位。
       events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });

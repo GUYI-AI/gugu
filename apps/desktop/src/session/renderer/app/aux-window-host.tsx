@@ -251,7 +251,7 @@ const AuxAppPage = observer(function AuxAppPage({ windowId, tabKind }: { windowI
  * App 在窗里的那张页。主窗那层的页摆不到另一扇窗里(它按主窗里一格的位置浮在上面),网页也不能挪窗不重载 ——
  * 所以窗里另开一张,主窗那张(此刻没有谁要它)收掉:同一时刻仍只有一张在跑。关窗时这张关掉,主窗那层再开一张。
  */
-function AuxAppSurface({ windowId, tabKind, extensionId }: { windowId: string; tabKind: string; extensionId: string }) {
+function AuxAppSurface({ windowId, tabKind, extensionId: appId }: { windowId: string; tabKind: string; extensionId: string }) {
   const [surface, setSurface] = useState<{ partition: string; entryUrl: string } | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const sizeWatch = useRef<ResizeObserver | null>(null);
@@ -262,7 +262,7 @@ function AuxAppSurface({ windowId, tabKind, extensionId }: { windowId: string; t
     appViewStore.forgetIdle(tabKind);
     let disposed = false;
     void rpc.extensions
-      .activate({ extensionId, tabKind })
+      .activate({ extensionId: appId, tabKind })
       .then((result) => {
         if (disposed) return;
         if (result.success && result.data) setSurface(result.data);
@@ -272,14 +272,14 @@ function AuxAppSurface({ windowId, tabKind, extensionId }: { windowId: string; t
     return () => {
       disposed = true;
     };
-  }, [extensionId, tabKind]);
+  }, [appId, tabKind]);
 
   const attach = useCallback(
     (element: BrowserWebviewElement | null) => {
       if (!element) return;
       element.addEventListener('dom-ready', () => {
         const webContentsId = element.getWebContentsId();
-        void rpc.extensions.bindSurface({ webContentsId, extensionId, tabKind, tabId }).then((result) => {
+        void rpc.extensions.bindSurface({ webContentsId, extensionId: appId, tabKind, tabId }).then((result) => {
           if (!result.success) {
             log.warn('[aux-window] App surface binding refused:', result.error);
             return;
@@ -300,7 +300,7 @@ function AuxAppSurface({ windowId, tabKind, extensionId }: { windowId: string; t
         });
       });
     },
-    [extensionId, tabId, tabKind]
+    [appId, tabId, tabKind]
   );
 
   useEffect(
@@ -316,7 +316,7 @@ function AuxAppSurface({ windowId, tabKind, extensionId }: { windowId: string; t
     <div ref={boxRef} className="min-h-0 flex-1 bg-background">
       {surface ? (
         <webview
-          key={`${extensionId}:${surface.partition}`}
+          key={`${appId}:${surface.partition}`}
           ref={attach}
           src={surface.entryUrl}
           partition={surface.partition}

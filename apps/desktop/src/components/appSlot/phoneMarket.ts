@@ -77,7 +77,7 @@ export function phoneMarket(
       const raw = await read(row.release.manifest, MAX_RELEASE_MANIFEST_BYTES)
       const signature = await read(row.release.signature, RELEASE_SIGNATURE_BYTES)
       const release = verifyMarketRelease(
-        { appId: appId, version: row.version, keyId: row.release.keyId, raw, signature, appZip: { sha256: row.sha256, bytes: row.bytes }, appVersion: host().appVersion },
+        { appId, version: row.version, keyId: row.release.keyId, raw, signature, appZip: { sha256: row.sha256, bytes: row.bytes }, appVersion: host().appVersion },
         trust,
       )
       return { release, proof: releaseProof(row.release.keyId, raw, signature) }

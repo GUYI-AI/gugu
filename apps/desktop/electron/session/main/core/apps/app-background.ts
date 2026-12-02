@@ -155,10 +155,10 @@ export function stopAllAppBackgrounds(): void {
  */
 export function syncAppBackgrounds(): void {
   const service = appsService();
-  const { extensions } = service.list();
+  const { extensions: apps } = service.list();
   const shouldRun = new Set<string>();
 
-  for (const installed of extensions) {
+  for (const installed of apps) {
     const { manifest, rootDir } = installed;
     if (!manifest.background?.entry) continue;
     if (!service.isEnabled(manifest.id)) continue;
@@ -186,8 +186,8 @@ export function syncAppBackgrounds(): void {
   // 对完账说一句「该有几个」。「一个都不该有」和「该有却没起来」在日志里必须分得开 ——
   // 两种情况的现象都是「没有后台在跑」,而只有前者是正常的。
   log.info('Extension backgrounds synced', {
-    installed: extensions.length,
-    declaring: extensions.filter((e) => e.manifest.background?.entry).length,
+    installed: apps.length,
+    declaring: apps.filter((e) => e.manifest.background?.entry).length,
     running: shouldRun.size,
   });
 }

@@ -50,7 +50,7 @@ export function readAppConversationSurfaceBridge(w: Window | undefined = typeof 
 
 /** 会话页留给壳画原生会话的那一格(lib/shellSlots.ts 的公共格子表里的键)。 */
 export const APP_CONVERSATION_SLOT_PREFIX = 'app-conversation:'
-export const appConversationSlotKey = (extensionId: string) => `${APP_CONVERSATION_SLOT_PREFIX}${extensionId}`
+export const appConversationSlotKey = (appId: string) => `${APP_CONVERSATION_SLOT_PREFIX}${appId}`
 
 /** 壳:此刻画在某个 App 旁边的会话(按画它的列数记)。 */
 const drawn = new Map<string, number>()

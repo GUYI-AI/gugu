@@ -20,7 +20,7 @@ export function shortDate(iso: string, locale: string): string {
 
 export function VersionHistorySection({
   reading,
-  extensionId,
+  extensionId: appId,
   installedVersion,
   offeredVersion,
   locale,
@@ -67,7 +67,7 @@ export function VersionHistorySection({
           key={entry.version}
           entry={entry}
           showReleaseNotes={showReleaseNotes}
-          extensionId={extensionId}
+          extensionId={appId}
           installedVersion={installedVersion}
           pins={pinsAutoUpdate(entry.version, offeredVersion)}
           locale={locale}
@@ -93,7 +93,7 @@ export function VersionHistorySection({
 function VersionHistoryRow({
   entry,
   showReleaseNotes,
-  extensionId,
+  extensionId: appId,
   installedVersion,
   pins,
   locale,
@@ -131,7 +131,7 @@ function VersionHistoryRow({
       : translate('apps.historyUse');
 
   return (
-    <li data-testid={`app-history-${extensionId}-${entry.version}`}>
+    <li data-testid={`app-history-${appId}-${entry.version}`}>
       <div className={cn("xp-history-row", !showReleaseNotes && "xp-history-row-compact")}>
         <span className={cn('xp-history-version', entry.yanked && 'is-yanked')}>{showReleaseNotes ? entry.version : `v${entry.version}`}</span>
         <span className="xp-history-date">{shortDate(entry.publishedAt, locale)}</span>

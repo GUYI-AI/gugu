@@ -174,7 +174,7 @@ type WorkingCopyPreview = {
 }
 
 function renderHostedPhoneApp({
-  app, extensionId, hidden, workingCopy, session, devicesRef, frameRef, itemId, testId, loaded, placeholder,
+  app, extensionId: appId, hidden, workingCopy, session, devicesRef, frameRef, itemId, testId, loaded, placeholder,
 }: Pick<PhoneAppFrameProps, 'session' | 'itemId' | 'testId'> & {
   app: FramedPage
   extensionId: string
@@ -202,7 +202,7 @@ function renderHostedPhoneApp({
         // Another version or another account is another document: a new frame, and a new host for it.
         key={documentKey}
         ref={frameRef}
-        title={extensionId}
+        title={appId}
         // Tells the page's runtime it is in a session: its program calls go to that computer (framed-host.ts).
         {...(session ? { name: APP_SESSION_FRAME_NAME } : {})}
         // Its own origin (appOrigin.ts), never this page's: storage of its own, and still no way to this page or its
@@ -255,7 +255,7 @@ type PhoneAppHostingInputs = {
 }
 
 function usePhoneAppHosting({
-  app, deviceId, extensionId, frameRef, hostRef, bindingRef, navigateRef, devicesRef, onOpenWithRef,
+  app, deviceId, extensionId: appId, frameRef, hostRef, bindingRef, navigateRef, devicesRef, onOpenWithRef,
   setBackClaimed, setWorkingCopy, setLoaded,
 }: PhoneAppHostingInputs) {
   useEffect(() => {
@@ -269,7 +269,7 @@ function usePhoneAppHosting({
       }),
     )
     hostRef.current = host
-    const stopProgramNotifications = subscribeToPhoneAppProgram(deviceId, extensionId, host)
+    const stopProgramNotifications = subscribeToPhoneAppProgram(deviceId, appId, host)
     return () => {
       stopProgramNotifications()
       hostRef.current = null
@@ -277,7 +277,7 @@ function usePhoneAppHosting({
       setBackClaimed(false)
     }
   }, [
-    app, deviceId, extensionId, frameRef, hostRef, bindingRef, navigateRef, devicesRef, onOpenWithRef,
+    app, deviceId, appId, frameRef, hostRef, bindingRef, navigateRef, devicesRef, onOpenWithRef,
     setBackClaimed, setWorkingCopy, setLoaded,
   ])
 }

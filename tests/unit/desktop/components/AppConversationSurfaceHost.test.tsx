@@ -86,8 +86,8 @@ const waiting = () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   };
 };
-const note = async (extensionId: string) => {
-  await act(async () => { for (const listener of state.inventoryNotes) listener({ extensionId }); });
+const note = async (appId: string) => {
+  await act(async () => { for (const listener of state.inventoryNotes) listener({ extensionId: appId }); });
   // What the note put (the App undrawn) reaches the host on react-query's turn: a task boundary, not a wall-clock wait.
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 };

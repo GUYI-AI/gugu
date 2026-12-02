@@ -7,15 +7,15 @@ import { conversationUnreadProjection } from '@/session/shared/extensions/unread
 import { appUnreadBindings } from '../appSlot/appBindingReplicas';
 
 /** Mounted by the host rail, never by an App guest. Until `appUnreadBindings` is read (or when it cannot be), no unread is said. */
-export function AppConversationUnread({ extensionId, children }: {
+export function AppConversationUnread({ extensionId: appId, children }: {
   extensionId: string; children: (unread: boolean | null) => ReactNode;
 }) {
   const { user } = useAuth();
   const ownerId = user?.id ?? null;
   const { chats } = useChatStore('chats');
   const installed = useInstalledApps(LOCAL_HOST);
-  const name = installed.state === 'value' ? installed.value.manifestFor(extensionId)?.contributes.unreadSource?.binding : undefined;
+  const name = installed.state === 'value' ? installed.value.manifestFor(appId)?.contributes.unreadSource?.binding : undefined;
   const bindings = useReplica(appUnreadBindings, ownerId && name ? [] : null);
   if (!name || bindings.state !== 'value') return children(null);
-  return children(conversationUnreadProjection({ ownerId, binding: bindings.value[extensionId], name, chats }));
+  return children(conversationUnreadProjection({ ownerId, binding: bindings.value[appId], name, chats }));
 }

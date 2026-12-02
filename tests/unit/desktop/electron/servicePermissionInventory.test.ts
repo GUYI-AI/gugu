@@ -23,7 +23,7 @@ describe('service permission risk inventory', () => {
           expectedOwnerUserId: 'inventory-owner', subjectId: 'inventory-agent', agentId: 'inventory-agent',
           supabaseUrl: 'https://supabase.invalid', anonKey: 'test',
           guguHome: join(tmpdir(), 'permission-inventory'), getAccessToken: async () => 'test',
-          runSessionAction: async () => ({}), runExtensionAction: async () => ({}),
+          runSessionAction: async () => ({}), runAppAction: async () => ({}),
           webSearch: { available: () => true, run: async () => '' },
         })
         await client.connect(new StreamableHTTPClientTransport(new URL(grant.url), {

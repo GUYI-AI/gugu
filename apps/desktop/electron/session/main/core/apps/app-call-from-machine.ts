@@ -57,15 +57,15 @@ export async function answerAppCall(caller: RemoteAppCaller, action: AppCallActi
  * page, switched on (a program also still giving agents tools).
  */
 async function admit(caller: RemoteAppCaller, action: AppCallAction): Promise<void> {
-  const [{ agentSessionContext }, { appsService: extensionsService }, { appProgramRegistry: extensionPrograms }] = await Promise.all([
+  const [{ agentSessionContext }, { appsService }, { appProgramRegistry }] = await Promise.all([
     import('@main/core/apps/app-agent-context'),
     import('@main/core/apps/apps-root'),
     import('@main/core/apps/app-programs'),
   ]);
-  const service = extensionsService();
+  const service = appsService();
   const tooLarge = overCallLimit('call', action, action);
   if (tooLarge) throw tooLarge;
-  if (verbFacts(action.method)?.machine !== 'place') admitAppCall(caller, action, service, extensionPrograms);
+  if (verbFacts(action.method)?.machine !== 'place') admitAppCall(caller, action, service, appProgramRegistry);
   // A project folder is only read from elsewhere: this machine holds that line too, whatever the asker's host checked.
   const folder = workspaceFolder((action.args.place ?? action.args.ref) as { workspace?: string } | null | undefined);
   if (folder && verbFacts(action.method)?.reads !== true) throw Object.assign(new Error('A folder on this computer is read-only from another one'), { code: 'denied' });

@@ -82,7 +82,7 @@ export function installDeepLinkHost(deps: DeepLinkHostDeps): DeepLinkHost {
       (outcome) => {
         if (outcome.kind !== 'failed') return
         // 人点了链接、在等:打不开要当面说清为什么,❌ 只记日志。
-        const copy = hostCopy().extensionLinks
+        const copy = hostCopy().appLinks
         const template = {
           'not-installed': copy.notInstalled,
           disabled: copy.disabled,

@@ -85,7 +85,7 @@ describe('desktop social MCP bridge', () => {
     const runHostAction = vi.fn(async () => ({ host: true }))
     const runSessionAction = vi.fn(async () => ({ session: true }))
     const runAppAction = vi.fn(async () => ({ extension: true }))
-    await fixture.build({ readDocument, runHostAction, runSessionAction, runExtensionAction: runAppAction })
+    await fixture.build({ readDocument, runHostAction, runSessionAction, runAppAction })
     const { signal } = new AbortController()
     const refreshed = { ...ownerAuth, accessToken: 'refreshed-token' }
     fixture.getAuth.mockResolvedValue(refreshed)
@@ -98,7 +98,7 @@ describe('desktop social MCP bridge', () => {
     expect(runHostAction).toHaveBeenCalledWith({ action: 'read' }, refreshed, signal)
     await expect(granted.runSessionAction?.({ action: 'list' }, signal)).resolves.toEqual({ session: true })
     expect(runSessionAction).toHaveBeenCalledWith({ action: 'list' }, refreshed, signal)
-    expect(granted.runExtensionAction).toBe(runAppAction)
+    expect(granted.runAppAction).toBe(runAppAction)
     await granted.attachments?.drop('fixture-message')
     expect(fixture.deps.attachments.drop).toHaveBeenCalledWith('fixture-message')
   })

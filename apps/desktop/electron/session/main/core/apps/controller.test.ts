@@ -190,8 +190,8 @@ async function installViaController(hosts: string[], tab?: Record<string, unknow
 beforeEach(async () => {
   configured.length = 0;
   reloaded.length = 0;
-  const { extensions } = appsService().list();
-  for (const entry of extensions) await appsController.uninstall({ extensionId: entry.manifest.id });
+  const { extensions: apps } = appsService().list();
+  for (const entry of apps) await appsController.uninstall({ extensionId: entry.manifest.id });
 });
 
 describe('extensions controller', () => {

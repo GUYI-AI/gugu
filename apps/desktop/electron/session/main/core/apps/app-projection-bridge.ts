@@ -36,7 +36,7 @@ export class AppProjectionBridge {
   private readonly watches = new Map<string, string>();
 
   constructor(authorize: (appId: string) => void, private readonly projectOf: (session: string) => Promise<string>) {
-    this.resources = new AppProjections(({ extensionId }) => authorize(extensionId));
+    this.resources = new AppProjections(({ extensionId: appId }) => authorize(appId));
     this.mediaAccess = new ProjectionMediaAccess(this.resources, pageId => this.epochs.get(pageId) ?? 0);
   }
 
@@ -49,7 +49,7 @@ export class AppProjectionBridge {
   /** Called only with the host's actual page caller, before any remote negotiation. */
   viewerPage(caller: BridgeCaller) {
     if (caller.kind !== 'page' || !workspaceSession(caller.binding)) throw new Error('Projection viewer needs a bound task page');
-    const { pageId, extensionId } = caller, sessionId = workspaceSession(caller.binding)!, epoch = this.epochs.get(pageId) ?? 0;
+    const { pageId, extensionId: appId } = caller, sessionId = workspaceSession(caller.binding)!, epoch = this.epochs.get(pageId) ?? 0;
     const scopes = this.pageLeases.get(pageId) ?? new Set<AbortController>();
     if (scopes.size >= 16) throw new Error('Too many projection viewer page leases');
     const lifetime = new AbortController(); scopes.add(lifetime); this.pageLeases.set(pageId, scopes);
@@ -57,12 +57,12 @@ export class AppProjectionBridge {
       if (!scopes.size && this.pageLeases.get(pageId) === scopes) this.pageLeases.delete(pageId); };
     const assertCurrent = () => {
       lifetime.signal.throwIfAborted();
-      if (caller.kind !== 'page' || caller.pageId !== pageId || caller.extensionId !== extensionId
+      if (caller.kind !== 'page' || caller.pageId !== pageId || caller.extensionId !== appId
         || workspaceSession(caller.binding) !== sessionId || (this.epochs.get(pageId) ?? 0) !== epoch) {
         release(); throw new Error('Projection viewer page changed');
       }
     };
-    return Object.freeze({ id: String(pageId), epoch: epoch + 1, appId: extensionId, sessionId,
+    return Object.freeze({ id: String(pageId), epoch: epoch + 1, appId, sessionId,
       signal: lifetime.signal, assertCurrent, release });
   }
 
@@ -262,8 +262,8 @@ export class AppProjectionBridge {
   /** The session is on another of the person's computers: its program publishes there, so watch it there. */
   private async watchElsewhere(appId: string, deviceId: string, sessionId: string, source: string,
     deliver: (packet: ProjectionHostPacket) => void, presentation: boolean) {
-    const [{ appsService: extensionsService }, { watchRemoteProjection }] = await Promise.all([import('./apps-root'), import('./projection-remote-viewer')]);
-    const version = extensionsService().get(appId).manifest.version;
+    const [{ appsService }, { watchRemoteProjection }] = await Promise.all([import('./apps-root'), import('./projection-remote-viewer')]);
+    const version = appsService().get(appId).manifest.version;
     return watchRemoteProjection(deviceId, { app: appId, version, session: sessionId, source,
       ...(presentation ? { presentation: 1 as const } : {}) }, deliver);
   }

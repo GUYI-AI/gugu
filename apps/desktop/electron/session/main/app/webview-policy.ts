@@ -117,8 +117,8 @@ function handleWillAttachWebview(
 function handleDidAttachWebview(attached: WebContents): void {
   // Routed by session identity, not URL: the session is known the instant a
   // webview attaches, while its URL can still be empty that early.
-  const extensionId = appIdForSession(attached.session);
-  if (extensionId) {
+  const appId = appIdForSession(attached.session);
+  if (appId) {
     browserWebContentsRegistry.bindAppShortcuts(attached, (command) => {
       if (command !== 'app.navigateBack' && command !== 'app.navigateForward') return false;
       void import('@main/core/apps/app-bridge')
@@ -130,9 +130,9 @@ function handleDidAttachWebview(attached: WebContents): void {
     // outside the tab the user opened and outside the sandbox they agreed to.
     attached.setWindowOpenHandler(() => ({ action: 'deny' }));
     attached.on('will-navigate', (event, url) => {
-      if (isAllowedAppNavigation(url, extensionId)) return;
+      if (isAllowedAppNavigation(url, appId)) return;
       event.preventDefault();
-      log.warn('Blocked extension navigation away from its bundle', { extensionId });
+      log.warn('Blocked extension navigation away from its bundle', { extensionId: appId });
       // And the App's author hears it, pointed at gugu.openBrowserTab (统筹 06:52) — not a silence.
       void import('@main/core/apps/app-bridge').then(({ reportBlockedNavigation }) => reportBlockedNavigation(attached.id, url));
     });

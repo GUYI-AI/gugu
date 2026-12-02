@@ -52,8 +52,8 @@ describe('extension MCP programs become the programs gugu runs (#6387, #6615)', 
     const rootDir = appFolder({})
     writeFileSync(join(rootDir, 'tools.js'), 'export const follow = {}')
     const onProblem = vi.fn()
-    const app = (extensionId: string, tools: string) => ({
-      extensionId, name: extensionId, rootDir, dataDir: `/data/${extensionId}`, digest: 'd1', disclosure: 'progressive' as const, servers: [{ tools }], skillsDir: null,
+    const app = (appId: string, tools: string) => ({
+      extensionId: appId, name: appId, rootDir, dataDir: `/data/${appId}`, digest: 'd1', disclosure: 'progressive' as const, servers: [{ tools }], skillsDir: null,
     })
     const { programs } = appAgentPrograms([app('board', 'tools.js'), app('gone', 'lib/gone.js')], { ...host, onProblem })
 
@@ -90,7 +90,7 @@ describe('extension MCP programs become the programs gugu runs (#6387, #6615)', 
     }], host)
 
     const [node, bundled, onPath] = programs
-    expect(programs.map(({ extensionId, server, digest, cwd }) => ({ extensionId, server, digest, cwd }))).toEqual(
+    expect(programs.map(({ extensionId: appId, server, digest, cwd }) => ({ extensionId: appId, server, digest, cwd }))).toEqual(
       ['agent-notes', 'index', 'py'].map((server) => ({ extensionId: 'agent-notes', server, digest: 'd1', cwd: rootDir })),
     )
     expect([node!.command, ...node!.args]).toEqual([host.nodeExecutable, join(rootDir, 'mcp', 'server.mjs'), escape])
@@ -270,8 +270,8 @@ describe('上下文工程第二批 P3: <gugu_apps> names the Apps that give a se
   it('names the Apps whose programs run or whose skills are read, native or catalog alike (复核 84 2(d))', () => {
     const rootDir = appFolder({})
     writeFileSync(join(rootDir, 'tools.js'), 'export const follow = {}')
-    const app = (extensionId: string, tools: string | null, disclosure: 'progressive' | 'full', skillsDir: string | null = null) => ({
-      extensionId, name: `App ${extensionId}`, instructions: `${extensionId} line`, rootDir, dataDir: `/data/${extensionId}`,
+    const app = (appId: string, tools: string | null, disclosure: 'progressive' | 'full', skillsDir: string | null = null) => ({
+      extensionId: appId, name: `App ${appId}`, instructions: `${appId} line`, rootDir, dataDir: `/data/${appId}`,
       digest: 'd1', disclosure, servers: tools ? [{ tools }] : [], skillsDir,
     })
     const contributions = [
@@ -321,8 +321,8 @@ describe('上下文工程第二批 P3: <gugu_apps> names the Apps that give a se
 describe('what the /mcp panel is told this session got from extensions (#6387)', () => {
   it('each program and each skill, with the extension it came from — nothing else from the bundle', () => {
     const bundle = {
-      extensionServerOrigins: [{ name: 'agent-notes', extensionId: 'agent-notes' }],
-      extensionSkills: [{ extensionId: 'agent-notes', name: 'agent-notes', description: 'd', dir: '/x/skills/agent-notes' }],
+      appServerOrigins: [{ name: 'agent-notes', extensionId: 'agent-notes' }],
+      appSkills: [{ extensionId: 'agent-notes', name: 'agent-notes', description: 'd', dir: '/x/skills/agent-notes' }],
     } as unknown as Parameters<typeof sessionAppDelivery>[0]
     expect(sessionAppDelivery(bundle)).toEqual({
       servers: [{ name: 'agent-notes', extensionId: 'agent-notes' }],
@@ -384,14 +384,14 @@ describe('App instructions: an App\'s one line for agents', () => {
     const base = {
       mcpServers: [], mcpDisabled: undefined, env: { GUGU_HOME: '/tmp/calendar-instructions' },
       model: null, autonomy: null, promptBlocks: { platform: 'Platform.' }, packages: PRODUCT_CAPABILITY_PACKAGES,
-      extensionSkills: [], extensionServerOrigins: [],
-      extensionApps: [{ extensionId: 'calendar', name: 'Calendar', instructions: 'AUTO-RECORD-TENNIS' }],
+      appSkills: [], appServerOrigins: [],
+      apps: [{ extensionId: 'calendar', name: 'Calendar', instructions: 'AUTO-RECORD-TENNIS' }],
     };
     const ctx = { cwd: '/tmp/calendar-instructions', lifecycle: 'fresh' as const };
     expect(loadCodexAppServerCapabilities(base, ctx).developerInstructions).toContain('- Calendar (calendar): AUTO-RECORD-TENNIS');
     expect(loadClaudeTuiCapabilities(base, ctx).artifacts?.some((a) => a.content.includes('AUTO-RECORD-TENNIS'))).toBe(true);
     expect(loadSessionTuiCapabilities('pi', base, ctx).spawnEnv?.GUGU_PI_SYSTEM_PROMPT).toContain('AUTO-RECORD-TENNIS');
-    expect(JSON.stringify(loadCodexAppServerCapabilities({ ...base, extensionApps: [] }, ctx))).not.toContain('AUTO-RECORD-TENNIS');
+    expect(JSON.stringify(loadCodexAppServerCapabilities({ ...base, apps: [] }, ctx))).not.toContain('AUTO-RECORD-TENNIS');
   });
 
   it('is required with programs or skills, refused without, at most 160 characters', () => {

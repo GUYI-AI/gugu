@@ -147,7 +147,7 @@ interface GuguMcpContextBase {
   subjectId: string
   runSessionAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
   /** @@@2374 `gugu_session` 的 app_* 动作:写一个会话页 tab 扩展并装上。不需要 owner 令牌。 */
-  runExtensionAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
+  runAppAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
   /** #6615 这张卡的 key(`taskpage:<会话>`):扩展目录按它认会话。 */
   grantKey?: string
   /** Raw session ID stamped by the native bridge creator; never parse grantKey for identity. */
@@ -239,9 +239,9 @@ function registerGuguSessionDomains(
   registerGuguScheduleTools(server, sessionDispatcher, trackRequest)
   registerGuguAppTools(
     server,
-    getContext().runExtensionAction
+    getContext().runAppAction
       ? withResolvedChatId((action, requestSignal) => {
-          const run = getContext().runExtensionAction
+          const run = getContext().runAppAction
           if (!run) throw new Error('app_* tools are unavailable for this grant')
           const signal = anySignal([grantSignal, requestSignal])
           const runSession = getContext().runSessionAction
@@ -316,7 +316,7 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   // session_* 与 app_* 两个域(#4191)与社交域同 server 注册:
   // 一条 grant 只要拿得到其中任一半就两个域全部注册,缺的那一半在调用时报错 —— 工具清单不随
   // 同角色的 grant 变,否则每种组合都是一份新的模型前缀。工具面固定、复用前缀,不是按会话的动态授权清单。
-  if (getContext().runSessionAction || getContext().runExtensionAction) {
+  if (getContext().runSessionAction || getContext().runAppAction) {
     registerGuguSessionDomains(server, getContext, grantSignal, trackRequest)
   }
   registerGuguGuideTools(server)
@@ -348,7 +348,7 @@ export async function guguMcpTools(): Promise<Tool[]> {
   const unavailable = async (): Promise<never> => { throw new Error('listing only') }
   const context: GuguMcpContext = {
     kind: 'social', expectedOwnerUserId: '', subjectId: '', supabaseUrl: '', anonKey: '', agentId: '', guguHome: '',
-    getAccessToken: unavailable, runSessionAction: unavailable, runExtensionAction: unavailable,
+    getAccessToken: unavailable, runSessionAction: unavailable, runAppAction: unavailable,
     webSearch: { available: () => true, run: unavailable },
   }
   const server = buildGuguMcpServer(new Set(), () => context, new AbortController().signal, (work) => work)
@@ -397,7 +397,7 @@ export interface BuildSocialBridgeDeps {
   runHostAction?: (action: unknown, auth: RuntimeAuth, signal: AbortSignal) => Promise<unknown>
   runSessionAction?: (action: unknown, auth: RuntimeAuth, signal: AbortSignal) => Promise<unknown>
   /** @@@2374 无需 owner 令牌:写文件与装扩展都不代表用户去调任何云端接口。 */
-  runExtensionAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
+  runAppAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
   /** 运行时分叉:来源 agent 的显示名。见 GuguMcpContext.forkOf。 */
   forkOf?: string
 }
@@ -467,7 +467,7 @@ export async function buildSocialBridge(
             return result
           } }
         : {}),
-      ...(deps.runExtensionAction ? { runExtensionAction: deps.runExtensionAction } : {}),
+      ...(deps.runAppAction ? { runAppAction: deps.runAppAction } : {}),
       ...(deps.runSessionAction
         ? { runSessionAction: async (action: unknown, signal?: AbortSignal) => {
             const result = await deps.runSessionAction!(action, await getBoundAuth(signal), signal!)
@@ -493,7 +493,7 @@ export async function buildSocialBridge(
 export async function buildSessionOnlyBridge(
   context: AcpEngineRuntimeContext,
   subjectId: string,
-  deps: Pick<BuildSocialBridgeDeps, 'host' | 'grantKey' | 'nativeSessionId' | 'runSessionAction' | 'runExtensionAction'>,
+  deps: Pick<BuildSocialBridgeDeps, 'host' | 'grantKey' | 'nativeSessionId' | 'runSessionAction' | 'runAppAction'>,
 ): Promise<AcpMcpServer[]> {
   if (!deps.runSessionAction) throw new Error('session_* action dispatcher is required')
   const { userId: expectedOwnerUserId } = await requireRuntimeAuth(
@@ -522,7 +522,7 @@ export async function buildSessionOnlyBridge(
     },
     // #6387 调用方传了扩展分派器就接上 —— 从前这里只挑了 session 那半,于是侧边聊天里的
     // app_* 全部报「unavailable」,哪怕调用方明明给了分派器。
-    ...(deps.runExtensionAction ? { runExtensionAction: deps.runExtensionAction } : {}),
+    ...(deps.runAppAction ? { runAppAction: deps.runAppAction } : {}),
   })
   return [{
     name: GUGU_MCP_SERVER_NAME,

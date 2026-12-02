@@ -217,12 +217,12 @@ export class CloudAppMarket {
     const page = options.page ?? 0;
     const needle = options.search ?? '';
     const { index, fetchedAt } = await this.index(false);
-    const { extensions, invalid } = await this.entriesFrom(index.apps, index.hostApi);
+    const { extensions: apps, invalid } = await this.entriesFrom(index.apps, index.hostApi);
     const matched = (
       // 10-19 按词打分,与已装列表、agent 的 app_search 同一条规矩(query-score.ts);❌ 再按整串包含。
       queryWords(needle).length > 0
-        ? extensions.filter(({ manifest }) => queryScore(needle, appSearchText(manifest)) > 0)
-        : extensions
+        ? apps.filter(({ manifest }) => queryScore(needle, appSearchText(manifest)) > 0)
+        : apps
     ).sort(
       (a, b) =>
         // 按分区排好再切页(#7059):页上一区一区往下排,后取到的一页只会接在最后一区后面、或开下一区,
@@ -275,8 +275,8 @@ export class CloudAppMarket {
     const { index } = await this.index(fresh);
     const app = index.apps.find(entry => entry.id === appId);
     if (!app) return null;
-    const { extensions } = await this.entriesFrom([app], index.hostApi);
-    return extensions[0] ?? null;
+    const { extensions: apps } = await this.entriesFrom([app], index.hostApi);
+    return apps[0] ?? null;
   }
 
   /** 目录里的 App → 卡片(market-entries.ts:手机读同一份目录,规矩只有这一份)。 */
@@ -488,7 +488,7 @@ export class CloudAppMarket {
       const raw = await this.backend.download(row.release.manifest, { expectedBytes: MAX_RELEASE_MANIFEST_BYTES });
       const signature = await this.backend.download(row.release.signature, { expectedBytes: RELEASE_SIGNATURE_BYTES });
       const release = verifyMarketRelease(
-        { appId: appId, version, keyId: row.release.keyId, raw, signature, appZip: { sha256: row.sha256, bytes: row.bytes }, appVersion },
+        { appId, version, keyId: row.release.keyId, raw, signature, appZip: { sha256: row.sha256, bytes: row.bytes }, appVersion },
         this.trust
       );
       return { release, proof: releaseProof(row.release.keyId, raw, signature) };
