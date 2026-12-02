@@ -5,6 +5,7 @@ import { conversationLink, groupFileLink, parseGroupFileLink } from '@gugu/core/
 import { compareByName } from '@gugu/core/shared/ui/chatModels'
 import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral'
+import { prependMentions } from '@gugu/core/shared/prependMentions'
 import { readSendReceipt } from './message-delivery-blocks.mjs'
 
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
@@ -1167,7 +1168,7 @@ export function reconcileMentionExpression(members, content, toUserIds, exemptId
     if (m) prefixes.push('@' + m.display_name)
   }
   if (mentionsAll && !declaredSet.has(ALL)) mismatches.push('@all')
-  return { content: prefixes.length ? `${prefixes.join(' ')} ${normalized}` : normalized, mismatches: [...mismatches, ...unresolved] }
+  return { content: prependMentions(prefixes, normalized), mismatches: [...mismatches, ...unresolved] }
 }
 
 // @@@3643 群规每次现取:它会被群主随时改,记忆化会让 agent 按一份作废的规矩行事。

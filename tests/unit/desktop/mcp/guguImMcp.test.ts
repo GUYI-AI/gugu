@@ -1,4 +1,5 @@
 import { testAttachmentUploads } from '../../../support/attachmentUploadHost'
+import { parseMarkdown } from '@gugu/session-shared/markdown/dialect'
 import { verifiedFileHandle } from '../../../support/verifiedFileHandle'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, openAsBlob, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
@@ -1632,6 +1633,26 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.calls.inserts).toHaveLength(0)
     await client.close()
   })
+  test.each([
+    ['```html-render height=160\n<div>chart</div>\n```', 'code'],
+    ['~~~js\nconst answer = 42\n~~~', 'code'],
+    ['    indented code', 'code'],
+    ['| name | role |\n| --- | --- |\n| A | B |', 'table'],
+    ['name | role\n--- | ---\nA | B', 'table'],
+    ['# Heading', 'heading'],
+    ['Heading\n===', 'heading'],
+    ['- item', 'list'],
+    ['2. item', 'list'],
+    ['> quote', 'blockquote'],
+    ['---', 'thematicBreak'],
+  ])('auto-added mentions preserve the opening Markdown block: %s', (body, kind) => {
+    const { content } = reconcileMentionExpression([{ id: 'u-jia', display_name: '分析甲' }], body, ['u-jia'])
+    expect(content).toBe(`@分析甲\n\n${body}`)
+    const nodes = parseMarkdown(content).children
+    expect(nodes.map(node => node.type)).toEqual(['paragraph', kind])
+    if (body.startsWith('```html-render')) expect(nodes[1]).toMatchObject({ lang: 'html-render', value: '<div>chart</div>' })
+  })
+
   test('reconcileMentionExpression 纯函数', () => {
     const members = [
       { id: 'u-jia', display_name: '分析甲' },
