@@ -6,15 +6,14 @@ import {
   sessionpageAgentProvisionedEvent, sessionpageBirthGroupJoinEvent,
 } from '../../../../apps/desktop/src/session/shared/lib/ipc/sessionpage-identity-contract'
 
-type Provisioned = { sessionId: string; agentUserId: string; displayName: string; renamedFrom?: string }
+type Provisioned = { sessionId: string; agentUserId: string; displayName: string }
 type BirthJoin = { sessionId: string; join: { status: string } }
 type Renamed = { sessionId: string; agentUserId: string; displayName: string }
 
 function loadIdentityWiring() {
   const send = vi.fn()
-  const announceEmdashSession = vi.fn(async () => ({ delivered: true }))
   const broadcastDeviceSessionHostEvent = vi.fn()
-  const bridge = { announceEmdashSession, broadcastDeviceSessionHostEvent }
+  const bridge = { broadcastDeviceSessionHostEvent }
   const state = { bridge: bridge as typeof bridge | null }
   const onSessionpageAgentProvisioned = vi.fn<(_listener: (event: Provisioned) => void) => void>()
   const onSessionpageBirthGroupJoin = vi.fn<(_listener: (event: BirthJoin) => void) => void>()
@@ -23,9 +22,7 @@ function loadIdentityWiring() {
     onSessionpageBirthGroupJoin,
     sessionpageAgentProvisionedEvent,
     sessionpageBirthGroupJoinEvent,
-    loadEmdashBridge: () => state.bridge,
     onSessionpageSessionLive: vi.fn(),
-    sessionpageRenameAnnouncement: vi.fn((event: Provisioned) => event),
     deferAgentRenameNotice: vi.fn(),
     createLogger: () => ({ info: vi.fn(), warn: vi.fn() }),
   }
@@ -39,29 +36,25 @@ function loadIdentityWiring() {
     options: {
       sendToWindow: send,
       emdashBridge: () => state.bridge,
-      loadEmdashBridge: globals.loadEmdashBridge,
       onSessionpageSessionLive: globals.onSessionpageSessionLive,
     },
   }) as { tellRenamedAgentsSession: (event: Renamed) => void }
   return {
-    tellRenamedAgentsSession, send, announceEmdashSession, broadcastDeviceSessionHostEvent, state, ...globals,
+    tellRenamedAgentsSession, send, broadcastDeviceSessionHostEvent, state, ...globals,
     provisioned: onSessionpageAgentProvisioned.mock.calls[0]![0],
     birthJoin: onSessionpageBirthGroupJoin.mock.calls[0]![0],
   }
 }
 
 describe('session identity event wiring', () => {
-  it('publishes the shell identity before announcing a taken name and retrying delivery', () => {
+  it('publishes the shell identity before retrying delivery', () => {
     const f = loadIdentityWiring()
-    const event = { sessionId: 'session', agentUserId: 'agent', displayName: 'New', renamedFrom: 'Old' }
-    f.provisioned(event)
+    f.provisioned({ sessionId: 'session', agentUserId: 'agent', displayName: 'New' })
     const payload = { conversationId: 'session', agentUserId: 'agent', displayName: 'New' }
     expect(f.send).toHaveBeenCalledExactlyOnceWith(sessionpageAgentProvisionedEvent.name, payload)
     expect(f.broadcastDeviceSessionHostEvent).toHaveBeenCalledExactlyOnceWith(sessionpageAgentProvisionedEvent.name, payload)
     expect(f.send).toHaveBeenCalledBefore(f.broadcastDeviceSessionHostEvent)
-    expect(f.broadcastDeviceSessionHostEvent).toHaveBeenCalledBefore(f.announceEmdashSession)
-    expect(f.announceEmdashSession).toHaveBeenCalledWith({ ...event, previousName: 'Old' })
-    expect(f.announceEmdashSession).toHaveBeenCalledBefore(f.onSessionpageSessionLive)
+    expect(f.broadcastDeviceSessionHostEvent).toHaveBeenCalledBefore(f.onSessionpageSessionLive)
     expect(f.onSessionpageSessionLive).toHaveBeenCalledExactlyOnceWith('agent', 'session')
   })
 
@@ -83,6 +76,5 @@ describe('session identity event wiring', () => {
     const event = { sessionId: 'session', agentUserId: 'agent', displayName: 'Renamed' }
     f.tellRenamedAgentsSession(event)
     expect(f.deferAgentRenameNotice).toHaveBeenCalledExactlyOnceWith(event)
-    expect(f.announceEmdashSession).not.toHaveBeenCalled()
   })
 })
