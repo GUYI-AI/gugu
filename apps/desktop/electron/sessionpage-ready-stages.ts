@@ -93,8 +93,8 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   envelopeSenderIdentities: FirstTurn['envelopeSenderIdentities']
   handleShellChannel: (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => void
   integrationMcp: Pick<ReturnType<typeof installSessionIntegrationMcp>, 'currentHost'>
-  currentExtensionGatewayHost: ReturnType<typeof createAppGatewayRuntimeHost>['currentHost']
-  extensionActionsFor: McpInjector['extensionActionsFor']
+  currentAppGatewayHost: ReturnType<typeof createAppGatewayRuntimeHost>['currentHost']
+  appActionsFor: McpInjector['appActionsFor']
   runLocalSessionAction: McpInjector['runLocalSessionAction']
   sessionSocialBridge: McpInjector['sessionSocialBridge']
   loadEmdashBridge: () => EmdashBridgeModule | null
@@ -123,7 +123,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
     settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,
     notifyAgentRenamed, revokeAgentCards, getLocalDeviceSelfSnapshot, envelopeSenderIdentities, handleShellChannel,
-    integrationMcp, currentExtensionGatewayHost, extensionActionsFor, runLocalSessionAction, sessionSocialBridge,
+    integrationMcp, currentAppGatewayHost, appActionsFor, runLocalSessionAction, sessionSocialBridge,
     loadEmdashBridge, autonomyDebugLogger, createDeviceSessionpageBridge, desktopClosureReady, resumeAccountClosureV2,
     watchPlatformCredentialsBoot, refreshPlatformCredentials, watchSessionLifeBoot, liveTmuxSessionIds,
     startSessionpageAgentRehydration, fatalSessionpageBoot, reportMissingProject, bootRosterLog, reportBootFailure, continuation,
@@ -263,13 +263,13 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     emdash.setEmdashIdentityProvisioner(request =>
       provisionSessionpageAgentForSession({ ...request, surface: 'acp' }, sessionpageIdentityDeps))
     const { openedProviderSession, sessionToolsListed } = createSessionMcpStartupHooks(() => [
-      state.primaryGuguMcpHost, integrationMcp.currentHost(), currentExtensionGatewayHost(),
+      state.primaryGuguMcpHost, integrationMcp.currentHost(), currentAppGatewayHost(),
     ])
     emdash.setEmdashMcpInjector(createSessionpageMcpInjector({
       authProvider: () => state.authProvider,
       primaryGuguMcpHost: () => state.primaryGuguMcpHost,
       emdashBridge: () => state.emdashBridge,
-      extensionActionsFor,
+      appActionsFor,
       runLocalSessionAction,
       sessionSocialBridge,
       sessionpagePlatformHooks,

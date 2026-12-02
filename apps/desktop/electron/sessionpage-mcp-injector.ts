@@ -51,7 +51,7 @@ export interface SessionpageMcpInjectorDeps {
   primaryGuguMcpHost: () => DesktopGuguMcpHost | null
   /** main.ts `let emdashBridge`: read when the session-only bridge is built. */
   emdashBridge: () => EmdashBridgeModule | null
-  extensionActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runExtensionAction']>
+  appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runExtensionAction']>
   runLocalSessionAction: (
     auth: RuntimeAuth,
     context: Omit<EmdashSessionStartInfo, 'lifecycle'>,
@@ -78,7 +78,7 @@ export interface SessionpageMcpInjectorDeps {
 
 export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): SessionpageMcpInjector {
   const {
-    authProvider, primaryGuguMcpHost, emdashBridge, extensionActionsFor, runLocalSessionAction, sessionSocialBridge,
+    authProvider, primaryGuguMcpHost, emdashBridge, appActionsFor, runLocalSessionAction, sessionSocialBridge,
     sessionpagePlatformHooks, landChatPageFirstTurn, openedProviderSession, sessionToolsListed,
   } = deps
   return async (info, provisioned, applyMaterialization = (apply) => apply()) => {
@@ -229,7 +229,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
           // 加载成功时这条腿就不接,gugu_session 的 app_* 动作于是在调用时报错 ——
           // ❌ 不给一个看起来能用却调不通的动作。
           ...(emdashBridge()
-            ? { runExtensionAction: extensionActionsFor(info.sessionId) }
+            ? { runExtensionAction: appActionsFor(info.sessionId) }
             : {}),
         },
       )

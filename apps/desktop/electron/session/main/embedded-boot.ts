@@ -449,7 +449,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   await initializeSessionHostSettings(setStopActivityCollector)
   connectSessionHostServices({
     browserFeatures, presenceReconciliation, installSessionsGoneFeed, onSessionsGone,
-    installPlatformCheckpointFeed, installExtensionAgentChangeFeed: installAppAgentChangeFeed, onAgentStatus,
+    installPlatformCheckpointFeed, installAppAgentChangeFeed, onAgentStatus,
     ensureEmdashSession, cancelEmdashTurn,
   })
 

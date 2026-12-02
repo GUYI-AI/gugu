@@ -960,7 +960,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         </ToggleGroupItem>
         <ToggleGroupItem value="market" data-testid="apps-section-market">
           <LayoutGrid className="size-4" aria-hidden />
-          {translate('apps.tabExtensions')}
+          {translate('apps.tabApps')}
         </ToggleGroupItem>
         <ToggleGroupItem value="connectors" data-testid="apps-section-connectors">
           <Plug className="size-4" aria-hidden />

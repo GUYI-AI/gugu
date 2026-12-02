@@ -67,10 +67,10 @@ export interface SessionpageBootContinuationDeps {
   flushPendingGuguLinks: () => void
   /** main.ts `const { GUGU_LINK_SCHEME }` from installDeepLinkHost. */
   GUGU_LINK_SCHEME: string
-  extensionCallerSessionContext: NonNullable<Parameters<typeof createAppCatalog>[0]['sessionContext']>
+  appCallerSessionContext: NonNullable<Parameters<typeof createAppCatalog>[0]['sessionContext']>
   /** main.ts `let authProvider`: read each time a session's extension bridge runs, where the old code read it. */
   authProvider: () => RuntimeAuthProvider | null
-  getExtensionGatewayHost: () => AppGatewayHost
+  getAppGatewayHost: () => AppGatewayHost
   /** The whenReady callback's `const runSessionpageReap`. */
   runSessionpageReap: (reason: string) => void
   /** main.ts `let deviceProjectsPublisher`: created here when still empty, then read where the old code read it. */
@@ -91,8 +91,8 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
   const {
     sessionpageAgentRehydration, SERVER_MODE, emdash, remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers,
     resumeAccountMessaging, recordDeviceSleep, ensureServerTunnelEndpoint, sshMachineStore, desktopAuthProvider,
-    tunnelMachines, flushPendingGuguLinks, GUGU_LINK_SCHEME, extensionCallerSessionContext, authProvider,
-    getExtensionGatewayHost, runSessionpageReap, deviceProjectsPublisher, setDeviceProjectsPublisher, localDeviceId,
+    tunnelMachines, flushPendingGuguLinks, GUGU_LINK_SCHEME, appCallerSessionContext, authProvider,
+    getAppGatewayHost, runSessionpageReap, deviceProjectsPublisher, setDeviceProjectsPublisher, localDeviceId,
     sessionpageActivityLogger, bootOwnerWithin, getSessionpageAuth,
   } = deps
   // @@@2302 正向信号:产物启动冒烟(scripts/appimage-boot-smoke.sh)靠这一行断言「会话页
@@ -168,7 +168,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     const appCatalog = createAppCatalog({
       programs: () => emdash.emdashAppPrograms(),
       onProblem,
-      sessionContext: extensionCallerSessionContext,
+      sessionContext: appCallerSessionContext,
       // A broken skill was reported when the session opened (extensionAgentPrograms below); the catalog only leaves it out.
       skills: () => appAgentPrograms(emdash.emdashAppAgentContributions(), { ...programHost, onProblem: () => {} }).skills,
       apps: () => emdash.emdashAppAgentContributions().map(({ manifest, enabled }) => ({
@@ -224,7 +224,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
       const gateway = programs.length === 0 || !authProvider()
         ? { servers: [], origins: [] }
         : await requireRuntimeAuth(authProvider()!, 'extension gateway')
-          .then(({ userId }) => buildAppGateway(getExtensionGatewayHost(), { ...session, ownerUserId: userId }, programs, onProblem))
+          .then(({ userId }) => buildAppGateway(getAppGatewayHost(), { ...session, ownerUserId: userId }, programs, onProblem))
           .catch((error: unknown) => {
             onProblem(`extension gateway left out of the session: ${(error as Error).message}`)
             return { servers: [], origins: [] }

@@ -13,9 +13,9 @@ import { presentAppSurface } from './app-surface-presentation';
 import type { bindAppSurface, unbindAppSurface, updateAppSurfaceLayout, updateAppSurfaceData } from './app-bridge';
 
 type AppSurfaceBindings = {
-  bindExtensionSurface: typeof bindAppSurface;
-  unbindExtensionSurface: typeof unbindAppSurface;
-  updateExtensionSurfaceLayout: typeof updateAppSurfaceLayout;
+  bindAppSurface: typeof bindAppSurface;
+  unbindAppSurface: typeof unbindAppSurface;
+  updateAppSurfaceLayout: typeof updateAppSurfaceLayout;
   updateAppSurfaceData: typeof updateAppSurfaceData;
 };
 
@@ -78,10 +78,10 @@ export function createInstalledAppSurfaces(bridge: AppSurfaceBindings): Installe
       win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
       contents.setWindowOpenHandler(() => ({ action: 'deny' }));
       contents.on('will-navigate', (event, url) => { if (!isAllowedAppNavigation(url, extensionId)) event.preventDefault(); });
-      contents.once('destroyed', () => { bridge.unbindExtensionSurface(pageId); closed('App surface page closed'); });
+      contents.once('destroyed', () => { bridge.unbindAppSurface(pageId); closed('App surface page closed'); });
       contents.once('render-process-gone', () => { close(); closed('App surface renderer exited'); });
       // Main owns both identity and task binding, before the App's first script can run.
-      await bridge.bindExtensionSurface({ webContentsId: pageId, extensionId, tabId: id, tabKind: `${extensionId}.surface`,
+      await bridge.bindAppSurface({ webContentsId: pageId, extensionId, tabId: id, tabKind: `${extensionId}.surface`,
         workspace: `session:${sessionId}`, surface: { id, data: options.data, decorative: options.decorative } });
       signal.throwIfAborted();
       await win.loadURL(appResourceUrl(extensionId, options.entry));
@@ -94,7 +94,7 @@ export function createInstalledAppSurfaces(bridge: AppSurfaceBindings): Installe
       present();
       const reportLayout = () => {
         const bounds = win.getContentBounds();
-        bridge.updateExtensionSurfaceLayout(pageId, { visible: win.isVisible(), width: bounds.width, height: bounds.height });
+        bridge.updateAppSurfaceLayout(pageId, { visible: win.isVisible(), width: bounds.width, height: bounds.height });
       };
       reportLayout();
       return { pageId, shown: () => !win.isDestroyed() && win.isVisible(), reason: () => failure, close,

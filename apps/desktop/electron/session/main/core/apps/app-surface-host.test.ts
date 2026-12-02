@@ -4,8 +4,8 @@ import type { BridgeCaller } from './app-bridge';
 import { closeProgramResources } from './program-resource-lifetime';
 
 const state = vi.hoisted(() => ({ windows: [] as unknown[], failPassthrough: false }));
-const binding = vi.hoisted(() => ({ bindExtensionSurface: vi.fn(async () => {}), unbindExtensionSurface: vi.fn(),
-  updateExtensionSurfaceLayout: vi.fn(), updateAppSurfaceData: vi.fn() }));
+const binding = vi.hoisted(() => ({ bindAppSurface: vi.fn(async () => {}), unbindAppSurface: vi.fn(),
+  updateAppSurfaceLayout: vi.fn(), updateAppSurfaceData: vi.fn() }));
 vi.mock('electron', () => ({
   screen: { getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 }) },
   BrowserWindow: class extends EventEmitter {
@@ -41,14 +41,14 @@ const open = () => installedAppSurfaces.open(from, { entry: 'cursor.html', bound
 
 it('sets native passthrough and a trusted immutable binding before any App script loads', async () => {
   expect(open()).toMatchObject({ shown: false });
-  await vi.waitFor(() => expect(binding.bindExtensionSurface).toHaveBeenCalled());
+  await vi.waitFor(() => expect(binding.bindAppSurface).toHaveBeenCalled());
   const win = state.windows[0] as Window;
   expect(win.options).toMatchObject({ focusable: false, show: false, webPreferences: { sandbox: true, contextIsolation: true, focusOnNavigation: false } });
   expect(win.setIgnoreMouseEvents).toHaveBeenCalledWith(true);
   expect(win.setIgnoreMouseEvents.mock.calls.every(args => args.length === 1)).toBe(true);
   expect(win.setFocusable).toHaveBeenCalledWith(false);
   expect(win.setIgnoreMouseEvents.mock.invocationCallOrder[0]).toBeLessThan(win.loadURL.mock.invocationCallOrder[0]!);
-  expect(binding.bindExtensionSurface).toHaveBeenCalledWith(expect.objectContaining({ workspace: 'session:task-a', surface: expect.objectContaining({ decorative: true }) }));
+  expect(binding.bindAppSurface).toHaveBeenCalledWith(expect.objectContaining({ workspace: 'session:task-a', surface: expect.objectContaining({ decorative: true }) }));
   const preventDefault = vi.fn(); win.webContents.emit('before-input-event', { preventDefault });
   expect(preventDefault).toHaveBeenCalledOnce();
 });
@@ -58,5 +58,5 @@ it('closes the hidden native window on a passthrough failure while open already 
   await vi.waitFor(() => expect((state.windows[0] as Window).destroy).toHaveBeenCalled());
   const win = state.windows[0] as Window;
   expect(win.visible).toBe(false); expect(win.showInactive).not.toHaveBeenCalled(); expect(win.loadURL).not.toHaveBeenCalled();
-  expect(binding.bindExtensionSurface).not.toHaveBeenCalled();
+  expect(binding.bindAppSurface).not.toHaveBeenCalled();
 });

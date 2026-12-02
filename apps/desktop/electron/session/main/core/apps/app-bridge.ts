@@ -1910,9 +1910,9 @@ async function dispatchCloudWatch(
 let appSurfaces: ReturnType<typeof createInstalledAppSurfaces> | undefined;
 
 async function loadAppSurfaces() {
-  const { createInstalledAppSurfaces: createExtensionAppSurfaces, appSurfaceScreen } = await import('./app-surface-host');
-  const installedAppSurfaces = appSurfaces ??= createExtensionAppSurfaces({
-    bindExtensionSurface: bindAppSurface, unbindExtensionSurface: unbindAppSurface, updateExtensionSurfaceLayout: updateAppSurfaceLayout, updateAppSurfaceData,
+  const { createInstalledAppSurfaces, appSurfaceScreen } = await import('./app-surface-host');
+  const installedAppSurfaces = appSurfaces ??= createInstalledAppSurfaces({
+    bindAppSurface, unbindAppSurface, updateAppSurfaceLayout, updateAppSurfaceData,
   });
   return { extensionAppSurfaces: installedAppSurfaces, appSurfaceScreen };
 }

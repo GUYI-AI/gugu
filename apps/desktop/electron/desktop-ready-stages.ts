@@ -73,7 +73,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
       setPrimaryGuguMcpHost: mcpHosts.setPrimaryGuguMcpHost,
       stableMcpPersistence: mcpHosts.stableMcpPersistence,
       ensureIntegrationMcpHost: mcpHosts.ensureIntegrationMcpHost,
-      getExtensionGatewayHost: mcpHosts.getExtensionGatewayHost,
+      getAppGatewayHost: mcpHosts.getAppGatewayHost,
     })
     installNativeSleepActivity(powerMonitor, recordDeviceSleep)
     installNativeResumeSource(powerMonitor, notifyRendererForeground, resumeAccountMessaging)

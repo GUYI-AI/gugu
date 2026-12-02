@@ -27,7 +27,7 @@ function setup() {
   const end = source.indexOf('let sessionpageArchival:', start)
   if (start < 0 || end < 0) throw new Error('Missing extension gateway startup wiring')
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}\n;({
-    getExtensionGatewayHost, extensionActionsFor, extensionCallerSessionContext, currentHost: currentAppGatewayHost,
+    getAppGatewayHost, appActionsFor, appCallerSessionContext, currentHost: currentAppGatewayHost,
   })`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/app-gateway-runtime-host.ts', import.meta.url), 'utf8')
   const { outputText: helperJs } = ts.transpileModule(helper, {
@@ -37,9 +37,9 @@ function setup() {
     exports: {}, require: () => globals,
   })
   const host = runInNewContext(outputText, { ...globals, createAppGatewayRuntimeHost }) as {
-    getExtensionGatewayHost: () => object; currentHost: () => object | null
-    extensionActionsFor: (session: string) => (action: unknown, signal?: AbortSignal) => ReturnType<typeof emdash.runEmdashExtensionAction>
-    extensionCallerSessionContext: (agent: string) => Promise<{ workspaceRoot: string }>
+    getAppGatewayHost: () => object; currentHost: () => object | null
+    appActionsFor: (session: string) => (action: unknown, signal?: AbortSignal) => ReturnType<typeof emdash.runEmdashExtensionAction>
+    appCallerSessionContext: (agent: string) => Promise<{ workspaceRoot: string }>
   }
   return { ...globals, host, emdash, programs }
 }
@@ -49,8 +49,8 @@ describe('extension gateway runtime host', () => {
     const f = setup()
     expect(f.host.currentHost()).toBeNull()
     expect(f.createAppGatewayHost).not.toHaveBeenCalled()
-    const gateway = f.host.getExtensionGatewayHost()
-    expect(f.host.getExtensionGatewayHost()).toBe(gateway)
+    const gateway = f.host.getAppGatewayHost()
+    expect(f.host.getAppGatewayHost()).toBe(gateway)
     expect(f.host.currentHost()).toBe(gateway)
     expect(f.stableMcpPersistence).toHaveBeenCalledExactlyOnceWith('extension-gateway')
     const [getPrograms, persistence, ports] = f.createAppGatewayHost.mock.calls[0]
@@ -65,7 +65,7 @@ describe('extension gateway runtime host', () => {
   it('binds each extension action to its session workspace, signal and app scope', async () => {
     const f = setup()
     const signal = new AbortController().signal
-    const actions = f.host.extensionActionsFor('session')
+    const actions = f.host.appActionsFor('session')
     const input = actions({ action: 'list' }, signal)
     expect(input).toMatchObject({ sessionId: 'session', signal })
     await expect(input.workspaceRoot()).resolves.toBe('/work')

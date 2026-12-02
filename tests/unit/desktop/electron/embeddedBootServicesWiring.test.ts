@@ -46,7 +46,7 @@ function setup(browserFeatures: boolean) {
     installRunIntervalRecorder: action('run-intervals'), sessionEvents: {},
     sessionBootTasks: { runSync: (_stage: string, _key: string, work: () => void) => work() },
     installDeferredMessageDelivery: action('deferred'), installIdleReclaim: action('idle-reclaim'),
-    installExtensionAgentChangeFeed: action('extension-feed'),
+    installAppAgentChangeFeed: action('extension-feed'),
     setSessionStatusFeed: action('session-status-feed'), onAgentStatus: vi.fn(() => () => {}),
     setConnectionConfigRootResolver: action('connection-config'), connectionConfigRoot: vi.fn(),
     setSessionWake: action('session-wake'), ensureEmdashSession: vi.fn(),
@@ -93,7 +93,7 @@ describe('embedded startup services', () => {
     const f = setup(false)
     await f.run()
     expect(f.globals.migrateLegacyBrowserPartitionDirs).not.toHaveBeenCalled()
-    expect(f.globals.installExtensionAgentChangeFeed).not.toHaveBeenCalled()
+    expect(f.globals.installAppAgentChangeFeed).not.toHaveBeenCalled()
     expect(f.globals.setSessionStatusFeed).toHaveBeenCalledExactlyOnceWith(f.globals.onAgentStatus)
     expect(f.globals.installDeferredMessageDelivery).not.toHaveBeenCalled()
     f.presence.resolve()

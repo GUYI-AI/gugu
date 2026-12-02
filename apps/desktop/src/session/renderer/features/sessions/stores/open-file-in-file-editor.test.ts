@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
   registeredKinds: new Set<string>(),
   /** The kinds of the tabs already open in the session's panes. */
   openKinds: [] as string[],
-  registerInstalledExtensionTabs: vi.fn(),
+  registerInstalledAppTabs: vi.fn(),
   statExternalFile: vi.fn(),
   toastError: vi.fn(),
   sessionFilePlace: vi.fn(),
@@ -38,7 +38,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../live-window/reveal-live-window', () => ({ revealLiveWindow: mocks.revealLiveWindow }));
 
 vi.mock('@renderer/features/apps/register-app-tabs', () => ({
-  registerInstalledAppTabs: mocks.registerInstalledExtensionTabs,
+  registerInstalledAppTabs: mocks.registerInstalledAppTabs,
 }));
 
 vi.mock('sonner', () => ({
@@ -150,7 +150,7 @@ describe('task file preview routing', () => {
     mocks.openWithDefaults = {};
     mocks.registeredKinds.clear();
     mocks.openKinds.length = 0;
-    mocks.registerInstalledExtensionTabs.mockReset();
+    mocks.registerInstalledAppTabs.mockReset();
     const viewModel = {
       activePane: {
         open: mocks.activePaneOpen,
@@ -837,7 +837,7 @@ describe('task file preview routing', () => {
   it('registers newly installed extension tabs before opening one', async () => {
     // agent 那条安装路整个发生在主进程里,渲染层压根没听说过这次安装(设置页那条会自己补
     // 登记)。所以「装上、马上打开」必须由这里补一次登记,否则刚装的扩展开不出来。
-    mocks.registerInstalledExtensionTabs.mockImplementation(() => {
+    mocks.registerInstalledAppTabs.mockImplementation(() => {
       mocks.registeredKinds.add('fresh.panel');
       return Promise.resolve();
     });
@@ -851,7 +851,7 @@ describe('task file preview routing', () => {
     });
 
     await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ success: true }));
-    expect(mocks.registerInstalledExtensionTabs).toHaveBeenCalledTimes(1);
+    expect(mocks.registerInstalledAppTabs).toHaveBeenCalledTimes(1);
     expect(mocks.paneLayoutOpen).toHaveBeenCalledWith('fresh.panel', {}, { from: null, intent: 'beside', activate: false });
     dispose();
   });

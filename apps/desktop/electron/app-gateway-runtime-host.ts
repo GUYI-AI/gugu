@@ -42,8 +42,8 @@ export function createAppGatewayRuntimeHost(deps: AppGatewayRuntimeHostDeps) {
 
   return {
     currentHost: () => appGatewayHost,
-    getExtensionGatewayHost: getAppGatewayHost,
-    extensionCallerSessionContext: appCallerSessionContext,
-    extensionActionsFor: appActionsFor,
+    getAppGatewayHost,
+    appCallerSessionContext,
+    appActionsFor,
   }
 }

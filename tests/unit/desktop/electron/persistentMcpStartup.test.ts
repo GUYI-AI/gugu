@@ -20,7 +20,7 @@ function setup(persisted: string[], boot: Promise<void> = Promise.resolve()) {
     .mockReturnValue({ ensureEmdashSession })
   const globals = {
     createDesktopGuguMcpHost, persistedMcpGrantCount, createLogger, createStableMcpPersistence,
-    integrationMcp, getExtensionGatewayHost: getAppGatewayHost, loadEmdashBridge, primaryGuguMcpHost: null,
+    integrationMcp, getAppGatewayHost, loadEmdashBridge, primaryGuguMcpHost: null,
     app: { getPath: () => '/user-data' }, isQuitting: false, sessionpageAgentRehydration: boot,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')

@@ -49,7 +49,7 @@ export function DesktopAppMarket({
   const activeCategory = choices.some((choice) => choice.value === category) ? category : 'all';
   const visible = activeCategory === 'all' ? entries : entries.filter((item) => marketCategoryOf(item.manifest) === activeCategory);
   const title = query ? translate('apps.searchResults') : activeCategory === 'all'
-    ? translate('apps.allExtensions') : categoryLabel(activeCategory);
+    ? translate('apps.allMarketApps') : categoryLabel(activeCategory);
 
   const card = (item: MarketListItem) => {
     const id = item.manifest.id;
@@ -82,7 +82,7 @@ export function DesktopAppMarket({
           {visible.map((item) => card(item))}
         </MarketGrid>
       ) : !shelf.hasMore ? (
-        <div className="mk-empty">{query ? translate('apps.noMatch', { query }) : translate('apps.extensionMarketEmpty')}</div>
+        <div className="mk-empty">{query ? translate('apps.noMatch', { query }) : translate('apps.appMarketEmpty')}</div>
       ) : null}
       {shelf.hasMore && (
         <div className="mk-foot" ref={sentinelRef} data-testid="app-market-more">

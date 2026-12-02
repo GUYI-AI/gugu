@@ -151,7 +151,7 @@ export function UnavailableTabPlaceholder({
           {notEnabled && (
             <Button size="sm" disabled={enabling} onClick={() => void enable()}>
               {enabling && <Spinner className="size-3" />}
-              {translate(enabling ? 'tabs.enabling' : 'tabs.enableExtension')}
+              {translate(enabling ? 'tabs.enabling' : 'tabs.enableApp')}
             </Button>
           )}
           <Button variant="outline" size="sm" onClick={onClose}>

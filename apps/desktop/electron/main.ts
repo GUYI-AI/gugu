@@ -527,7 +527,7 @@ const integrationMcp = installSessionIntegrationMcp({
   logger: integrationMcpLogger,
 })
 const {
-  currentHost: currentAppGatewayHost, getExtensionGatewayHost, extensionCallerSessionContext, extensionActionsFor,
+  currentHost: currentAppGatewayHost, getAppGatewayHost, appCallerSessionContext, appActionsFor,
 } = createAppGatewayRuntimeHost({
   stableMcpPersistence,
   loadEmdashBridge,
@@ -789,7 +789,7 @@ const {
   linkReaches,
   loadEmdashBridge,
   hasEmdashBridge: () => !!emdashBridge,
-  extensionActionsFor,
+  appActionsFor,
 })
 
 const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
@@ -1313,7 +1313,7 @@ const desktopReady = createDesktopReadyStages({
     setPrimaryGuguMcpHost: host => { primaryGuguMcpHost = host },
     stableMcpPersistence,
     ensureIntegrationMcpHost: () => integrationMcp.ensureHost(),
-    getExtensionGatewayHost,
+    getAppGatewayHost,
   },
   recordDeviceSleep, resumeAccountMessaging,
   reconcileSessionpagePlatformOnResume: () => reconcileSessionpagePlatformOnResume,
@@ -1343,7 +1343,7 @@ const sessionpageReady = createSessionpageReadyStages({
   settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,
   notifyAgentRenamed: value => sendUiEvent(MAIN_UI_EVENTS.ownedAgentRenamed, value),
   revokeAgentCards, getLocalDeviceSelfSnapshot, envelopeSenderIdentities, handleShellChannel,
-  integrationMcp, currentExtensionGatewayHost: currentAppGatewayHost, extensionActionsFor, runLocalSessionAction, sessionSocialBridge,
+  integrationMcp, currentAppGatewayHost, appActionsFor, runLocalSessionAction, sessionSocialBridge,
   loadEmdashBridge, autonomyDebugLogger, createDeviceSessionpageBridge, desktopClosureReady, resumeAccountClosureV2,
   watchPlatformCredentialsBoot, refreshPlatformCredentials, watchSessionLifeBoot, liveTmuxSessionIds,
   startSessionpageAgentRehydration, fatalSessionpageBoot,
@@ -1376,7 +1376,7 @@ const sessionpageReady = createSessionpageReadyStages({
     sessionpageAgentRehydration: () => sessionpageAgentRehydration,
     remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers, resumeAccountMessaging, recordDeviceSleep,
     ensureServerTunnelEndpoint, sshMachineStore, tunnelMachines: () => tunnelMachines, flushPendingGuguLinks,
-    GUGU_LINK_SCHEME, extensionCallerSessionContext, getExtensionGatewayHost,
+    GUGU_LINK_SCHEME, appCallerSessionContext, getAppGatewayHost,
     deviceProjectsPublisher: () => deviceProjectsPublisher,
     setDeviceProjectsPublisher: publisher => { deviceProjectsPublisher = publisher },
     sessionpageActivityLogger,

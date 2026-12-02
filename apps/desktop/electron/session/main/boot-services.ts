@@ -112,7 +112,7 @@ type SessionHostServicePorts = {
   installSessionsGoneFeed(): void
   onSessionsGone(listener: (scope: SessionScope) => void): () => void
   installPlatformCheckpointFeed(): void
-  installExtensionAgentChangeFeed(): void
+  installAppAgentChangeFeed(): void
   onAgentStatus: NonNullable<Parameters<typeof setSessionStatusFeed>[0]>
   ensureEmdashSession: NonNullable<Parameters<typeof setSessionWake>[0]>
   cancelEmdashTurn: NonNullable<Parameters<typeof setSessionCancel>[0]>
@@ -120,7 +120,7 @@ type SessionHostServicePorts = {
 
 export function connectSessionHostServices({
   browserFeatures, presenceReconciliation, installSessionsGoneFeed, onSessionsGone,
-  installPlatformCheckpointFeed, installExtensionAgentChangeFeed, onAgentStatus,
+  installPlatformCheckpointFeed, installAppAgentChangeFeed, onAgentStatus,
   ensureEmdashSession, cancelEmdashTurn,
 }: SessionHostServicePorts): void {
   // 写入者先于任何事件来源就位:它订 hook 总线,births / 收残 / 回收都经它(spec agent-status-writer)。
@@ -163,7 +163,7 @@ export function connectSessionHostServices({
   // Subscribed here rather than inside the bridge because a static import of agentHookService
   // there would drag the conversation/DB stack into the bridge's module graph — the reason
   // `listAgents` imports its reader lazily. Must run AFTER the same two initializers above.
-  if (browserFeatures) installExtensionAgentChangeFeed()
+  if (browserFeatures) installAppAgentChangeFeed()
   // 手机端「跨页提醒」与会话列表的实时状态,读的是同一条 tap ——
   // ❌ 不再自造第二份「事件 → 状态」的推导(#3961 的教训:同形拷贝各改各的,
   // 于是有一份永远是旧的)。注入而不是 import:session-timeline 那条链被本模块 import,
