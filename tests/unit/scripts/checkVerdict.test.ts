@@ -879,7 +879,6 @@ if (args[0] === 'pr') {
 
     it('ties exactly the real path-filtered builds to the changes job output that gates them', () => {
       const [profile] = realCiProfiles()
-      const macUnitShards: number = YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8')).jobs['unit-mac'].with.shards
 
       expect(profile.pathFiltered).toEqual({
         ...Object.fromEntries([1, 2, 3].map(shard => [
@@ -887,7 +886,7 @@ if (args[0] === 'pr') {
         ])),
         ...Object.fromEntries([
           'macOS unit tests / Route',
-          ...Array.from({ length: macUnitShards }, (_, i) => `macOS unit tests / Unit shard (${i + 1})`),
+          'macOS unit tests / Unit tests',
         ].map(name => [name, { decider: DECIDER, output: 'unit-mac' }])),
         'Renderer build (web target)': { decider: DECIDER, output: 'build' },
         'Desktop app build (ubuntu-24.04)': { decider: DECIDER, output: 'desktop-linux' },
@@ -920,7 +919,6 @@ if (args[0] === 'pr') {
 
     it.each([
       ['unit-hosted', 'Unit tests (${{ matrix.shard }}/3)', 'Unit tests (1/3)'],
-      ['unit-mac', 'macOS unit tests / Unit shard (${{ matrix.shard }})', 'macOS unit tests / Unit shard (1)'],
       ['full', 'Session browser project (${{ matrix.shard }}/4)', 'Session browser project (1/4)'],
     ])('requires a verified %s decision to accept a skipped matrix template', (output, template, first) => {
       const profiles = realCiProfiles()

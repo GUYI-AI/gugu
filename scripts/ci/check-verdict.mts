@@ -9,7 +9,6 @@ import { parseArgs } from 'node:util'
 import picomatch from 'picomatch'
 import YAML from 'yaml'
 import { hasVerifiedDocsClassifier } from './docs-filter-contract.mts'
-import { macUnitShardAssignments, macUnitShardCount } from './mac-unit-contract.mts'
 import { inheritedJobSource, type WorkflowJob } from './inherited-job-source.mts'
 
 /** Parsed workflow YAML / GitHub JSON: untyped input, validated where each field is read. */
@@ -509,10 +508,7 @@ function jobCheckNames(
       if: `${match[1]} == 'true'`, needs: caller.job.needs
     }, label)
   }
-  const count = macUnitShardCount(entry.path, ownWorkflow, id, caller?.job)
-  const assignments = count === undefined
-    ? matrixAssignments(job, `${label} job ${id}`)
-    : macUnitShardAssignments(count)
+  const assignments = matrixAssignments(job, `${label} job ${id}`)
   const template = String(job.name ?? id)
   const names = assignments.map((assignment) =>
     expandJobName(template, assignment, `${label} job ${id} name`))

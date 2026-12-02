@@ -12,7 +12,6 @@ import picomatch from 'picomatch'
 import ts from 'typescript'
 import { pinnedWorkflow } from './check-verdict.mts'
 import { fullRunDue, hasVerifiedDocsClassifier, selfClassifies } from './docs-filter-contract.mts'
-import { macUnitShardAssignments, macUnitShardCount } from './mac-unit-contract.mts'
 
 /** Parsed workflow YAML / manifest / reporter JSON: untyped input, validated where each field is read. */
 type Parsed = ReturnType<typeof JSON.parse>
@@ -482,7 +481,6 @@ export function collectAutomaticRunnerCommands({
     ancestors: string[] = [],
     conditional = false,
     boundInput: ClassifierGuard | undefined = undefined,
-    callerJob?: Parsed
   ): void => {
     for (const [id, job] of Object.entries<Parsed>(entry.workflow.jobs ?? {})) {
       const jobId = prefix + id
@@ -504,7 +502,7 @@ export function collectAutomaticRunnerCommands({
         const childInput = binding && needs.includes('changes') && hasVerifiedDocsClassifier(entry.workflow)
           ? binding[1] as ClassifierGuard
           : undefined
-        visit(child, `${jobId}/`, [...ancestors, job.uses], conditional || job.if !== undefined, childInput, job)
+        visit(child, `${jobId}/`, [...ancestors, job.uses], conditional || job.if !== undefined, childInput)
       }
       for (const [stepIndex, step] of (job.steps ?? []).entries() as IterableIterator<
         [number, Parsed]
@@ -530,23 +528,11 @@ export function collectAutomaticRunnerCommands({
         if (workingDirectory !== undefined) {
           throw new Error(`${label} working-directory prevents reliable execution derivation`)
         }
-        const count = macUnitShardCount(entry.path, entry.workflow, id, callerJob)
-        const assignments = count === undefined
-          ? matrixAssignments(job, `${entry.path} job ${jobId}`)
-          : macUnitShardAssignments(count)
-        const run = count === undefined ? step.run : step.run.replaceAll('${{ inputs.shards }}', String(count))
-        // Only the verified Mac route can bind shell arguments from its two numeric shard inputs.
-        const macShardEnv = count !== undefined && step.env?.UNIT_SHARD === '${{ matrix.shard }}'
-          && step.env?.UNIT_SHARD_COUNT === '${{ inputs.shards }}'
-        const stepEnv = macShardEnv ? { ...step.env, UNIT_SHARD_COUNT: count } : step.env
-        for (const assignment of assignments) {
-          const expandedRun = applyMatrix(run, assignment, label)
-          const env = resolvedEnvironment(assignment, label, entry.workflow.env, job.env, stepEnv)
+        for (const assignment of matrixAssignments(job, `${entry.path} job ${jobId}`)) {
+          const expandedRun = applyMatrix(step.run, assignment, label)
+          const env = resolvedEnvironment(assignment, label, entry.workflow.env, job.env, step.env)
           for (const command of extractRunnerCommands(expandedRun, packageScripts)) {
-            const args = macShardEnv && command.runner === 'vitest'
-              ? command.args.map((argument) => argument === '--shard=$UNIT_SHARD/$UNIT_SHARD_COUNT'
-                ? `--shard=${env.UNIT_SHARD}/${env.UNIT_SHARD_COUNT}` : argument)
-              : command.args
+            const { args } = command
             if (args.some((argument) => /\$(?:\{?[A-Za-z_]|\()/.test(argument))) {
               throw new Error(
                 `${label} has dynamic runner arguments that cannot be collected reliably`

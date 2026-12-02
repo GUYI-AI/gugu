@@ -194,7 +194,7 @@ jobs:
         run: |
           # Read exact callee objects without moving the original PR base.
           git fetch --no-tags --no-write-fetch-head --depth=1 origin c3c0241add0e9d42d18829988648935f6b2a0fac
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin e84de014b10293ddcbd29c8a6a5a0a67e419f81b
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 2b3b434ab53cdcc6edbbb6cb65dc11bca5d1d32d
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
@@ -232,10 +232,9 @@ jobs:
   unit-mac:
     name: macOS unit tests
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@e84de014b10293ddcbd29c8a6a5a0a67e419f81b
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@2b3b434ab53cdcc6edbbb6cb65dc11bca5d1d32d
     with:
       tests-required: ${{ needs.changes.outputs.unit-mac }}
-      shards: 16
   renderer-build:
     name: Renderer build (web target)
     needs: changes

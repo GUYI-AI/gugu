@@ -41,8 +41,8 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       expect(ci.jobs[id].with[input]).toBe(`\${{ needs.changes.outputs.${key} }}`)
     }
     expect(ci.jobs['unit-mac'].if).toBeUndefined()
-    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@e84de014b10293ddcbd29c8a6a5a0a67e419f81b')
-    expect(ci.jobs['unit-mac'].with).toEqual({ 'tests-required': '${{ needs.changes.outputs.unit-mac }}', shards: 16 })
+    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@2b3b434ab53cdcc6edbbb6cb65dc11bca5d1d32d')
+    expect(ci.jobs['unit-mac'].with).toEqual({ 'tests-required': '${{ needs.changes.outputs.unit-mac }}' })
     expect(ci.jobs['desktop-build-mac'].with['native-required']).toBe('${{ needs.changes.outputs.native }}')
   })
   it('routes hosted unit work after classification and leaves full-run jobs job-gated', () => {
@@ -163,14 +163,15 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     }
   })
   it('derives all Mac checks and requires spec discovery on both unit routes', () => {
-    expect(profiles[0].checks.filter(name => name.startsWith('macOS unit tests / Unit shard (')))
-      .toEqual(Array.from({ length: 16 }, (_, i) => `macOS unit tests / Unit shard (${i + 1})`).sort())
+    expect(profiles[0].checks.filter(name => name.startsWith('macOS unit tests / ')).sort())
+      .toEqual(['macOS unit tests / Route', 'macOS unit tests / Unit tests'])
     const spec = 'tests/integration/canonical.fixture.test.ts'
     const inputs = { workflows: entries, changedPaths: [spec], packageScripts: {} }
     const commands = collectAutomaticRunnerCommands({ ...inputs, unitRoute: 'unit-mac' })
-    expect(commands.filter(command => command.job === 'unit-mac/unit')
-      .map(command => command.args.find(arg => arg.startsWith('--shard='))))
-      .toEqual(Array.from({ length: 16 }, (_, i) => `--shard=${i + 1}/16`))
+    const local = commands.filter(command => command.job === 'unit-mac/unit')
+    expect(local).toHaveLength(1)
+    expect(local[0].env.GUGU_CI_WORKER_BUDGET).toBe('16')
+    expect(local[0].args.some(arg => arg.startsWith('--shard'))).toBe(false)
     expect(commands.some(command => command.job === 'unit')).toBe(false)
     expect(auditChangedSpecExecution({ ...inputs, root: process.cwd(),
       collectFiles: (_root, cmd) => cmd.job === 'unit' ? [spec] : [],
@@ -179,15 +180,14 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       collectFiles: (_root, cmd) => cmd.job === 'unit' || cmd.job === 'unit-mac/unit' ? [spec] : [],
     }).gaps).toEqual([])
   })
-  it.each(['unverified-shard-count', 'other-runner-argument'])('rejects %s in macOS runner arguments', mutation => {
+  it('rejects dynamic arguments in the macOS unit command', () => {
     const entry = structuredClone(entries[0])
     const use = entry.workflow.jobs['unit-mac'].uses
     const step = entry.reusableWorkflows![use].workflow.jobs.unit.steps.at(-1)
-    if (mutation === 'unverified-shard-count') step.env.UNIT_SHARD_COUNT = '${{ github.run_number }}'
-    else step.run += ' --project="$OTHER_PROJECT"'
+    step.run += ' --project="$OTHER_PROJECT"'
     expect(() => collectAutomaticRunnerCommands({ workflows: [entry], changedPaths: ['tests/integration/new.test.ts'],
       packageScripts: {}, unitRoute: 'unit-mac',
-    })).toThrow(mutation === 'unverified-shard-count' ? 'cannot be resolved statically' : 'dynamic runner arguments')
+    })).toThrow('dynamic runner arguments')
   })
   it.each(['constant-false', 'missing-step', 'wrong-event', 'wrong-checkout', 'wrong-output', 'workflow-bash-env', 'job-bash-env', 'job-container', 'workflow-path', 'workflow-loader', 'job-services', 'job-defaults', 'workflow-defaults'])('rejects %s classifiers in both coverage and canonical', mutation => {
     const entry = structuredClone(entries[0])
