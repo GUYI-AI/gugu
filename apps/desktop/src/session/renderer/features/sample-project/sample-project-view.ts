@@ -12,7 +12,7 @@ export function sampleProjectInView(): boolean {
 /** 示例那一块右边开着的那一栏:看一份文件,或看那一趟任务(SampleTaskPane);null = 没开。 */
 type SamplePane = { kind: 'file'; fileId: string } | { kind: 'task' } | null;
 
-// 示例在这一屏上只有一块,所以开着哪一栏记在这一处:块里点文件卡 / 任务卡,与内层侧栏点那个智能体写的是同一格。
+// 示例在这一屏上只有一块,所以开着哪一栏记在这一处:块里点文件卡 / Agent 卡,与内层侧栏点那个智能体写的是同一格。
 const pane = observable.box<SamplePane>(null, { deep: false });
 
 export function samplePane(): SamplePane {

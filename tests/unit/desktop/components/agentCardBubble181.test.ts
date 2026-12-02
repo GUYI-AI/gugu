@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// gugu-dev#181 任务卡在群里的样子:卡头带时刻,「交给」带头像,我自己这台电脑上的卡不写在哪个项目,不挂已读环;
+// gugu-dev#181 Agent 卡 在群里的样子:卡头带时刻,「交给」带头像,我自己这台电脑上的卡不写在哪个项目,不挂已读环;
 // agent 回群引用那张卡时,引用块是卡头「新建智能体」+ 原话,不是「发卡的人 / 新建智能体：原话」。
 import { act } from 'react'
 import { ComposerCardView } from '../../../../apps/desktop/src/components/chat/ComposerCardView'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageBubble } from '../../../../apps/desktop/src/components/chat/MessageBubble'
-import { serializeComposerCard, type TaskCard } from '../../../../packages/core/src/shared/ui/taskCardModels'
+import { serializeComposerCard, type AgentCard } from '../../../../packages/core/src/shared/ui/agentCardModels'
 import { createNode, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../support/testHarness'
 import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
 import { installIdentityDirectoryBridge, publishIdentityDirectory } from '../../../../apps/desktop/src/lib/identityDirectoryBridge'
@@ -15,7 +15,7 @@ import { devicesModel } from '../../../../apps/desktop/src/store/devicesCache'
 import type { Device } from '@gugu/core/shared/types/chat'
 
 const cardOpen = vi.hoisted(() => ({ open: vi.fn(), snapshot: vi.fn(async () => ({ device_id: 'device-1' })) }))
-vi.mock('../../../../apps/desktop/src/components/chat/openTaskCardSession', () => ({ openTaskCardSession: cardOpen.open }))
+vi.mock('../../../../apps/desktop/src/components/chat/openAgentCardSession', () => ({ openAgentCardSession: cardOpen.open }))
 vi.mock('../../../../apps/desktop/src/platform', async (original) => {
   const actual = await original<typeof import('../../../../apps/desktop/src/platform')>()
   return { ...actual, platform: { ...actual.platform, getLocalDeviceSelfSnapshot: cardOpen.snapshot } }
@@ -46,7 +46,7 @@ beforeEach(async () => {
 })
 afterEach(() => { harness.cleanup(); publishIdentityDirectory(null, null); vi.useRealTimers() })
 
-const CARD: TaskCard = {
+const CARD: AgentCard = {
   v: 1, type: 'task', text: '用一句话介绍你自己', agentUserId: 'agent-1', agentName: 'Codex 1', agentType: 'codex',
   sessionId: 'session-1', projectId: 'project-1', deviceId: 'device-1', machineLabel: 'This computer',
 }
@@ -56,10 +56,10 @@ const bubble = (msg: ReturnType<typeof message>, compactMobile = false) => creat
 })
 const ring = () => harness.container.querySelector('[data-testid="message-read-receipt"]')
 
-describe('task cards follow the current agent identity', () => {
+describe('Agent cards follow the current agent identity', () => {
   const at = '2026-11-02T08:00:00.000Z'
   const content = () => harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
-  const renderSession = async (card: TaskCard = CARD, createdAt = at, compactMobile = false, identityCreatedAt: string | null = at) => {
+  const renderSession = async (card: AgentCard = CARD, createdAt = at, compactMobile = false, identityCreatedAt: string | null = at) => {
     await act(async () => publishIdentityDirectory(identityCreatedAt ? { [card.agentUserId]: displayIdentity(card.agentUserId, {
       type: 'agent', display_name: card.agentName, owner_user_id: 'user-1', created_at: identityCreatedAt,
     }) } : {}, () => {}))
@@ -137,7 +137,7 @@ describe('task cards follow the current agent identity', () => {
   })
 })
 
-describe('task card in a chat (gugu-dev#181)', () => {
+describe('Agent card in a chat (gugu-dev#181)', () => {
   it('shows three rows with the time and the agent avatar, and no read ring', async () => {
     await renderWithAppProviders(harness, bubble(message({
       id: 'card-1', is_mine: true, content_type: 'card', content: serializeComposerCard(CARD), created_at: '2026-10-22T15:26:00.000Z',
@@ -148,7 +148,7 @@ describe('task card in a chat (gugu-dev#181)', () => {
     expect(card.textContent).toContain('Codex 1')
     expect(card.querySelector('[data-agent-harness]'), 'the card head is the agent engine mark').not.toBeNull()
     expect(card.textContent).not.toContain('project-1')
-    expect(ring(), 'a task card is an event, not a line to read').toBeNull()
+    expect(ring(), 'an Agent card is an event, not a line to read').toBeNull()
   })
 
   it('draws who took it from the card, whatever this viewer can look up about that agent (80e)', async () => {
@@ -163,7 +163,7 @@ describe('task card in a chat (gugu-dev#181)', () => {
   it('a card from before the type was kept gets a neutral mark, not an error', async () => {
     const { agentType: _dropped, ...old } = CARD
     await renderWithAppProviders(harness, bubble(message({
-      id: 'card-3', is_mine: true, content_type: 'card', content: serializeComposerCard(old as TaskCard),
+      id: 'card-3', is_mine: true, content_type: 'card', content: JSON.stringify(old),
     })))
     const card = harness.container.querySelector('[data-testid="composer-card"]')!
     expect(card.querySelector('[data-agent-harness]')).toBeNull()
@@ -203,7 +203,7 @@ describe('task card in a chat (gugu-dev#181)', () => {
 
 // 审批群里我派的卡:等群主同意时写「等待群主同意其入群」。同意 / 拒绝时库给发起人发 friend_requests_changed,
 // 卡跟着变,不用刷新页面;agent 已经坐进群里(成员表随 chat_members_changed 更新)就不读请求、不等。
-describe('a task card waiting for the group owner (gugu-dev#181)', () => {
+describe('an Agent card waiting for the group owner (gugu-dev#181)', () => {
   type Subscribe = ChatContextValue['subscribeAccountRevision']
   let changed: Array<Parameters<Subscribe>[1]> = []
   const chat = { subscribeAccountRevision: ((_events, listener) => { changed.push(listener); return () => {} }) as Subscribe }
@@ -251,9 +251,9 @@ describe('a task card waiting for the group owner (gugu-dev#181)', () => {
 })
 
 
-describe('task card resource access', () => {
+describe('Agent card resource access', () => {
   beforeEach(() => { cardOpen.open.mockClear(); cardOpen.snapshot.mockReset().mockResolvedValue({ device_id: 'device-1' }) })
-  const renderCard = (isMine: boolean, card: TaskCard = CARD) => renderWithAppProviders(harness,
+  const renderCard = (isMine: boolean, card: AgentCard = CARD) => renderWithAppProviders(harness,
     createNode(ComposerCardView, { card, isMine, isGroup: true, chatId: 'chat-1', senderName: 'Colleague', time: '12:00' }))
 
   it('opens the owner remote task through the resource route, while a local task keeps its layout opener', async () => {
@@ -322,7 +322,7 @@ describe('task card resource access', () => {
     }))
     const card = harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
     expect(card.tagName).toBe('DIV') // a card holding links is not a <button> around them
-    const file = card.querySelector<HTMLElement>('[data-testid="task-card-file"]')!
+    const file = card.querySelector<HTMLElement>('[data-testid="agent-card-file"]')!
     expect(file.textContent).toBe('brief.csv')
     await act(async () => { file.click() })
     expect(onOpenFile).toHaveBeenCalledWith({ kind: 'file', fileName: 'brief.csv', mimeType: 'text/csv', sizeBytes: 12, source: { kind: 'item', itemId: 'brief', version: 2 } })

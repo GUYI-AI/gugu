@@ -32,7 +32,7 @@ import type { SessionViewLockState } from './session-view-lock';
 
 /**
  * 从这里建,终端腿起不来:首句要终端腿接住一条真的咕咕消息,而它接不住。
- * 派进群里的任务(项目里的新任务):首句是那张任务卡,终端腿要有吃得下消息首句的启动通道
+ * 派进群里的任务(项目里的新任务):首句是那张 Agent 卡,终端腿要有吃得下消息首句的启动通道
  *    (`providerTakesMessageStartupInPty`,codex 那一格)—— 主进程起 pty 时那道闸问的是同一个函数,
  *    所以框里给得出「终端」的,起得来。
  */

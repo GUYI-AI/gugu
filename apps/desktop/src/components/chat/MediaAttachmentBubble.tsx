@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, type RefObject, type CSSProperties, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, type RefObject, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { ORIGINAL_CHANGED } from '@gugu/core/cloud/declaredUploads'
@@ -23,6 +23,7 @@ import { useAttachmentChange } from '../../lib/attachmentChanges'
 import { SentMessageSurface } from './sentMessageSurface'
 import { useNearViewport } from './useNearViewport'
 import { originalSize, validSize } from './originalSize'
+import { inlineImageStyle } from './inlineImageBox'
 import { ExpiredAttachmentCard } from './ExpiredAttachmentCard'
 import { Markdown } from '../markdown/Markdown'
 import './mediaAttachmentBubble.css'
@@ -36,8 +37,6 @@ const failedReason = (upload: AttachmentUploadProgress | undefined, t: TFunction
 const FIT_BUBBLE = 'max-w-full'
 
 
-/** 与 .chat-inline-image 的上限一致:按宽高先留出画出来的那么大。 */
-const INLINE_MAX = 280
 
 // @@@inline-image-decision - 画不画成图只看「浏览器能不能画」(mime ∪ 扩展名,shared/imageMime.mjs),
 // 不看写进正文的 [Kind]:历史上 agent 不带 mime_type 发的 PNG 被记成 file,这里让它们自愈。
@@ -214,18 +213,6 @@ function unavailableInlineImage({ meta, messageId, isMine, view, holder, picture
   return null
 }
 
-function fitInline(width: number, height: number): { width: number; height: number } {
-  const scale = Math.min(1, INLINE_MAX / width, INLINE_MAX / height)
-  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
-}
-
-
-/** Sending, loading and decoded pixels keep the same fitted box, including narrow columns. */
-function inlineImageStyle(size?: { width: number; height: number }): CSSProperties | undefined {
-  if (!size) return undefined
-  const fitted = fitInline(size.width, size.height)
-  return { width: fitted.width, height: 'auto', aspectRatio: `${fitted.width} / ${fitted.height}`, maxWidth: 'min(100%, calc(100cqw - 24px))' }
-}
 
 /** Bytes still to come: the sender reads "uploading" only while this device is uploading them, else that they are not up yet. */
 const pendingLabel = (isMine: boolean, upload: AttachmentUploadProgress | undefined) =>

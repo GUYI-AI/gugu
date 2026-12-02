@@ -95,6 +95,17 @@ function codexTurnSignInRequired(message: Pick<RpcMessage, 'method' | 'params'>)
   })
 }
 
+export type CodexThreadModel = { model: string; modelProvider: string }
+
+/** Only native thread responses/settings are evidence of the model actually selected. */
+function codexThreadModel(value: unknown): CodexThreadModel | null {
+  if (!value || typeof value !== 'object') return null
+  const { model, modelProvider } = value as Record<string, unknown>
+  return typeof model === 'string' && model.trim() && typeof modelProvider === 'string' && modelProvider.trim()
+    ? { model: model.trim(), modelProvider: modelProvider.trim() }
+    : null
+}
+
 interface CodexAppServerRuntimeOptions {
   platform?: NodeJS.Platform
   startupTimeoutMs?: number
@@ -110,6 +121,7 @@ interface CodexAppServerRuntimeOptions {
   tmuxBackendDeps?: TmuxBackendDeps
   /** codex 给这条 thread 起了名(见 `observeThreadName`)。 */
   onThreadName?: (name: string) => void
+  onThreadModel?: (model: CodexThreadModel) => void
 }
 
 const trackedCodexAppServerSessions = new Set<CodexAppServerSession>()
@@ -1014,6 +1026,7 @@ export async function openCodexThread(
   developerInstructions?: string,
   config?: Readonly<Record<string, unknown>>,
   threadStart?: Readonly<Record<string, unknown>>,
+  onThreadModel?: (model: CodexThreadModel) => void,
 ): Promise<string> {
   const method = forkFromThreadId
     ? 'thread/fork'
@@ -1047,6 +1060,8 @@ export async function openCodexThread(
           ...(threadStart ? { ...threadStart } : {}),
         }
   const started = (await client.rpc(method, params)) as { thread: { id: string } }
+  const model = codexThreadModel(started)
+  if (model) onThreadModel?.(model)
   return started.thread.id
 }
 
@@ -1179,6 +1194,7 @@ export class CodexAppServerSession {
   private readonly turnStarts = new CodexTurnStartTracker()
   private readonly onThreadIdChanged?: (threadId: string) => Promise<void>
   private readonly onThreadName?: CodexAppServerRuntimeOptions['onThreadName']
+  private readonly onThreadModel?: CodexAppServerRuntimeOptions['onThreadModel']
   /** 新建与重开都给 TUI 的 `-c`:模型窗口 + 工作目录的按次信任(codexTuiSessionConfigArgs)+ 模型目录。 */
   private modelMetadataArgs: string[] = []
   /** 新建与重开都给 TUI 的 code mode 直接命名空间(codexTuiDirectOnlyArgs);resume 那条放进子命令里。 */
@@ -1263,6 +1279,7 @@ export class CodexAppServerSession {
     this.turnCompletions = new CodexTurnCompletionTracker(runtimeOptions.turnCompletionTimeoutMs)
     this.onThreadIdChanged = runtimeOptions.onThreadIdChanged
     this.onThreadName = runtimeOptions.onThreadName
+    this.onThreadModel = runtimeOptions.onThreadModel
     this.sessionId = runtimeOptions.sessionId ?? agentKey
     this.productSessionId = runtimeOptions.sessionId ?? null
     this.pidfileEnabled = runtimeOptions.sessionId !== undefined
@@ -1289,6 +1306,12 @@ export class CodexAppServerSession {
   private observeThreadName(message: RpcMessage, threadId: string): void {
     const name = codexThreadName(message, threadId)
     if (name) this.onThreadName?.(name)
+  }
+
+  private observeThreadModel(message: RpcMessage, threadId: string): void {
+    if (message.method !== 'thread/settings/updated' || message.params?.threadId !== threadId) return
+    const model = codexThreadModel(message.params.threadSettings)
+    if (model) this.onThreadModel?.(model)
   }
 
   belongsToSession(sessionId: string): boolean {
@@ -1517,6 +1540,8 @@ export class CodexAppServerSession {
     // 刚被 TUI 新建的 thread 还没落盘,resume 认不到 —— 先写盘;TUI resume 进来的本就在盘上。
     if (opts.materialize) await client.rpc('thread/section/move', { threadId, sectionId: null })
     const resumed = await client.rpc('thread/resume', { threadId })
+    const model = codexThreadModel(resumed)
+    if (model) this.onThreadModel?.(model)
     this.threadMaterialization = 'materialized'
     if (opts.materialize) {
       // TUI 建的这条日后若要重拉 TUI(崩溃重拉 / 重开),走的是 `resume <tid>`,同样得把 thread 自己的
@@ -1882,6 +1907,7 @@ export class CodexAppServerSession {
         opts?.developerInstructions,
         opts?.threadConfig,
         opts?.threadStart,
+        this.onThreadModel,
       )
       this.threadMaterialization = opts?.forkFromThreadId || opts?.resumeThreadId
         ? 'unknown'
@@ -1991,6 +2017,7 @@ export class CodexAppServerSession {
       this.observeTuiLoadedThread(message)
       if (!this.threadId) return
       this.observeThreadName(message, this.threadId)
+      this.observeThreadModel(message, this.threadId)
       this.observeQueuedDispatch(message)
       const action = codexRecentActionFromEvent(message, this.threadId)
       if (action) {

@@ -7,6 +7,7 @@ import '@/i18n/registerMainCatalog'
 import { ThemeProvider } from '@/store/theme'
 import type { AppPlatform, SystemPermissionState } from '@/platform/types'
 import { createReactHarness } from '../../../support/testHarness'
+import { readDevicePreferences, writeDevicePreferences } from '@/lib/devicePreferences'
 
 const host = vi.hoisted(() => {
   const permission: { value: SystemPermissionState } = { value: 'blocked' }
@@ -77,4 +78,16 @@ it('offers the test action without reporting an unreadable permission as blocked
   await openSettings()
   expect(harness.container.querySelector(blockedRow)).toBeNull()
   expect(harness.container.querySelector('button[aria-label="Send a test notification"]')).not.toBeNull()
+})
+
+it('the group details entry switch reads and writes the shared device preference', async () => {
+  writeDevicePreferences({ groupDetailsEntryHint: true })
+  await openSettings()
+  const toggle = harness.container.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Group details entry hints"]')
+  expect(toggle?.getAttribute('aria-checked')).toBe('true')
+  await act(async () => { toggle?.click() })
+  expect(readDevicePreferences().groupDetailsEntryHint).toBe(false)
+  expect(toggle?.getAttribute('aria-checked')).toBe('false')
+  await act(async () => { toggle?.click() })
+  expect(readDevicePreferences().groupDetailsEntryHint).toBe(true)
 })

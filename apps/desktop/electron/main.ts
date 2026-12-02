@@ -150,7 +150,7 @@ import '@shared/core/sessions/session-life' // load order only: used by ./local-
 import '@gugu/core/cloud/threadMessagesRest' // load order only: used by ./sessionpage/inbox-host
 // #4280 —— 壳的唯一 producer 住在这里,三条渠道都从它出字节。
 import './unified-session-message' // load order only: used by ./session-message-routing
-import './sessionpage/task-card-first-turn' // load order only: used by ./sessionpage-pty-start
+import './sessionpage/agent-card-first-turn' // load order only: used by ./sessionpage-pty-start
 import './sessionpage/question-card' // load order only: used by ./sessionpage/question-card-store
 import './sessionpage/question-card-sync' // load order only: used by ./sessionpage/question-card-store
 import { startDesktopQuestionCardSync } from './question-card-host'
@@ -324,6 +324,7 @@ import { hostCopy } from './host-locale-store'
 import { createDesktopTrayHost } from './desktop-tray-host'
 import '../shared/host-localization' // load order only: used by ./main-window-presentation
 import { registerDeviceFreeCreditsHost } from './device-free-credits-host'
+import { registerWebImageHost } from './web-image-host'
 import { createCloudComputerClientHost } from './cloud-computer-client-host'
 import { createWechatHandoffHost } from './wechat/handoff-host'
 
@@ -691,6 +692,7 @@ function deviceActionsRuntime(): DeviceActionsRuntime {
 }
 
 const claimFreeCreditsForOwner = registerDeviceFreeCreditsHost(() => authProvider)
+registerWebImageHost()
 
 const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   SERVER_MODE,
@@ -909,13 +911,15 @@ const {
   isBooted: () => sessionLifeBooted,
   markBooted: () => { sessionLifeBooted = true },
 })
-// 「帮助改进咕咕」开关在所有桌面版上都记;真正发送仍只在配好接收地址的已发布 Beta 上(下一段)。
+// 「帮助改进咕咕」开关在所有桌面版上都记;发送由已发布桌面构建、接收地址和同一个本机开关共同控制。
 const errorSummaryConsent = registerErrorSummaryConsent({
   eligible: !SERVER_MODE,
   owner: () => pushedHumanAuth === undefined ? undefined : accountId(),
 })
 registerErrorSummaryReporting({
-  eligible: !SERVER_MODE && __GUGU_TIER__ === 'beta' && __GUGU_BUILD_DISTRIBUTION__ === 'published',
+  serverMode: SERVER_MODE,
+  tier: __GUGU_TIER__,
+  distribution: __GUGU_BUILD_DISTRIBUTION__,
   owner: () => pushedHumanAuth === undefined ? undefined : accountId(),
 })
 const humanAuthSessionIpc = createHumanAuthSessionIpc({

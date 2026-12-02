@@ -1,6 +1,6 @@
 import type { Settlement } from '@gugu/session-core/session-record/contract';
 import { parseQuestionAnswers } from '@gugu/session-core/session-record/question-answer';
-import { isQuestionCardSettlement, type QuestionCardResult } from '@gugu/core/shared/ui/taskCardModels';
+import { isQuestionCardSettlement, type QuestionCardResult } from '@gugu/core/shared/ui/agentCardModels';
 import { publicQuestionCard } from '../session/main/core/sessions/agent-question-model';
 
 type Auth = { userId: string; accessToken: string };
