@@ -44,6 +44,90 @@ type Resource = {
 };
 const same = (a: ProjectionPrincipal, b: ProjectionPrincipal) => a.extensionId === b.extensionId && a.sessionId === b.sessionId;
 
+type ProjectionInputPacket = Extract<ReturnType<typeof projectionViewerPacket>, { type: 'input' }>;
+
+function queueProjectionInput(
+  resource: Resource,
+  viewer: ProjectionViewer,
+  packet: ProjectionInputPacket,
+  frame: ProjectionFrame,
+  signal: AbortSignal,
+  drain: () => Promise<void>,
+  authorize: () => void,
+) {
+  let started = false;
+  resource.queued += 1;
+  const session = resource.queue.then(async () => {
+    signal.throwIfAborted();
+    await drain();
+    signal.throwIfAborted();
+    authorize();
+    if ((packet.input.kind === 'pointer' || packet.input.kind === 'wheel')
+      && (frame.width !== resource.geometry?.width || frame.height !== resource.geometry.height)) {
+      throw new Error('Projection geometry changed');
+    }
+    if (resource.driver && resource.driver !== viewer.generation) throw new Error('Projection is controlled by another viewer');
+    resource.driver = viewer.generation;
+    started = true;
+    const outcome = await resource.source.input(packet.input, { frame, signal, viewer: viewer.generation });
+    if (outcome && outcome.status !== 'applied') throw new ProjectionInputFailure(outcome.reason, outcome.status === 'unknown', outcome);
+    signal.throwIfAborted();
+  }).finally(() => { resource.queued -= 1; });
+  // One source's native input is ordered; a different source is never held behind it.
+  resource.queue = session.catch(() => undefined);
+  return { session, hasStarted: () => started };
+}
+
+async function receiveProjectionPacket(
+  raw: unknown,
+  resource: Resource,
+  viewer: ProjectionViewer,
+  drain: () => Promise<void>,
+  authorize: () => void,
+): Promise<void> {
+  authorize();
+  resource.controller.signal.throwIfAborted();
+  const packet = projectionViewerPacket(raw);
+  if (packet.type === 'ack') return viewer.ack(packet);
+  const releasesThisViewer = () => isProjectionRelease(packet.input)
+    && packet.generation === viewer.generation && !viewer.abort.signal.aborted;
+  const releaseBarrier = async (): Promise<never> => {
+    viewer.close('Projection input release barrier');
+    await resource.queue;
+    throw new ProjectionInputFailure('Projection input generation reset after release barrier', true);
+  };
+  if (resource.queued >= 64) {
+    if (releasesThisViewer()) {
+      // No extra queue capacity: cancel the old generation and await its
+      // disconnect barrier, which releases all native keys and buttons.
+      return releaseBarrier();
+    }
+    throw new Error('Projection input queue is full');
+  }
+  let frame: ProjectionFrame;
+  try { frame = viewer.admit(packet); }
+  catch (error) {
+    if (releasesThisViewer()) return releaseBarrier();
+    throw error;
+  }
+  const signal = anySignal([viewer.abort.signal, resource.controller.signal]);
+  const { session, hasStarted } = queueProjectionInput(resource, viewer, packet, frame, signal, drain, authorize);
+  let abort!: () => void;
+  try {
+    return await Promise.race([session, new Promise<never>((_resolve, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener('abort', abort, { once: true });
+      if (signal.aborted) abort();
+    })]);
+  } catch (error) {
+    // A rejected release must still end this viewer's held controls, even
+    // when the frame changed or its native driver refused the operation.
+    if (releasesThisViewer()) return releaseBarrier();
+    if (error instanceof ProjectionInputFailure) throw error;
+    throw new ProjectionInputFailure(error instanceof Error ? error.message : String(error), hasStarted());
+  } finally { signal.removeEventListener('abort', abort); }
+}
+
 /** Generic picture/input resources. This registry neither finds native windows nor implements a driver. */
 export class ExtensionProjections {
   private readonly resources = new Map<string, Resource>();
@@ -157,69 +241,9 @@ export class ExtensionProjections {
     }
     try { resource.source.refresh(); }
     catch { viewer.close('Capture failed'); throw new Error('Projection capture failed'); }
+    const authorize = () => this.authorize(principal);
     return {
-      receive: async (raw) => {
-        this.authorize(principal);
-        resource.controller.signal.throwIfAborted();
-        const packet = projectionViewerPacket(raw);
-        if (packet.type === 'ack') return viewer.ack(packet);
-        const releasesThisViewer = () => isProjectionRelease(packet.input)
-          && packet.generation === viewer.generation && !viewer.abort.signal.aborted;
-        const releaseBarrier = async (): Promise<never> => {
-          viewer.close('Projection input release barrier');
-          await resource.queue;
-          throw new ProjectionInputFailure('Projection input generation reset after release barrier', true);
-        };
-        if (resource.queued >= 64) {
-          if (releasesThisViewer()) {
-            // No extra queue capacity: cancel the old generation and await its
-            // disconnect barrier, which releases all native keys and buttons.
-            return releaseBarrier();
-          }
-          throw new Error('Projection input queue is full');
-        }
-        let frame: ProjectionFrame;
-        try { frame = viewer.admit(packet); }
-        catch (error) {
-          if (releasesThisViewer()) return releaseBarrier();
-          throw error;
-        }
-        const signal = anySignal([viewer.abort.signal, resource.controller.signal]);
-        let started = false;
-        resource.queued += 1;
-        const session = resource.queue.then(async () => {
-          signal.throwIfAborted();
-          await drain();
-          signal.throwIfAborted();
-          this.authorize(principal);
-          if ((packet.input.kind === 'pointer' || packet.input.kind === 'wheel')
-            && (frame.width !== resource.geometry?.width || frame.height !== resource.geometry.height)) {
-            throw new Error('Projection geometry changed');
-          }
-          if (resource.driver && resource.driver !== viewer.generation) throw new Error('Projection is controlled by another viewer');
-          resource.driver = viewer.generation;
-          started = true;
-          const outcome = await resource.source.input(packet.input, { frame, signal, viewer: viewer.generation });
-          if (outcome && outcome.status !== 'applied') throw new ProjectionInputFailure(outcome.reason, outcome.status === 'unknown', outcome);
-          signal.throwIfAborted();
-        }).finally(() => { resource.queued -= 1; });
-        // One source's native input is ordered; a different source is never held behind it.
-        resource.queue = session.catch(() => undefined);
-        let abort!: () => void;
-        try {
-          return await Promise.race([session, new Promise<never>((_resolve, reject) => {
-            abort = () => reject(signal.reason);
-            signal.addEventListener('abort', abort, { once: true });
-            if (signal.aborted) abort();
-          })]);
-        } catch (error) {
-          // A rejected release must still end this viewer's held controls, even
-          // when the frame changed or its native driver refused the operation.
-          if (releasesThisViewer()) return releaseBarrier();
-          if (error instanceof ProjectionInputFailure) throw error;
-          throw new ProjectionInputFailure(error instanceof Error ? error.message : String(error), started);
-        } finally { signal.removeEventListener('abort', abort); }
-      },
+      receive: (raw) => receiveProjectionPacket(raw, resource, viewer, drain, authorize),
       close: () => viewer.close('Viewer closed'),
       // The direct-media authority must release held native input before its lease.
       // Keep the uncaught cleanup result even though the resource queue handles failure.
