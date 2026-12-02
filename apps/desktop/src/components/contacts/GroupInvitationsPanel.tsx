@@ -13,15 +13,12 @@ import { RequestDetailSheet } from '../requests/RequestDetailSheet'
 
 const invitationLog = rendererLogger('contacts/group-invitations')
 
-export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation }) {
-  const { t } = useTranslation('contacts')
+function useInvitationDecision(invitationId: string, t: ReturnType<typeof useTranslation<'contacts'>>['t']) {
   const { refreshRequests } = useContactsStore()
-  const groupName = useGroupDisplayName({ id: invitation.chat_id, name: invitation.group_name })
   const { refreshChats } = useChatStore('refreshChats')
   const busyRef = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [open, setOpen] = useState(false)
 
   async function decide(accept: boolean) {
     if (busyRef.current) return
@@ -29,13 +26,13 @@ export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation
     setBusy(true)
     setError(null)
     try {
-      await decideGroupInvitation(invitation.id, accept)
+      await decideGroupInvitation(invitationId, accept)
       if (accept) {
         await refreshChats()
       }
       await refreshRequests()
     } catch (cause) {
-      invitationLog.error({ invitationId: invitation.id, error: String(cause) }, 'group invitation decision failed')
+      invitationLog.error({ invitationId: invitationId, error: String(cause) }, 'group invitation decision failed')
       setError(cause instanceof Error && (cause.message === 'Group member limit reached' || cause.message === 'member_limit_reached')
         ? t('groupInvitations.full')
         : messageForUser(cause))
@@ -44,6 +41,15 @@ export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation
       setBusy(false)
     }
   }
+
+  return { busy, error, decide }
+}
+
+export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation }) {
+  const { t } = useTranslation('contacts')
+  const groupName = useGroupDisplayName({ id: invitation.chat_id, name: invitation.group_name })
+  const { busy, error, decide } = useInvitationDecision(invitation.id, t)
+  const [open, setOpen] = useState(false)
 
   // 同一种请求行(头像 · 谁 · 一行说明 · 行尾同意 / 拒绝或灰字状态),点行看详情:与好友申请、入群申请一样。
   const invitedLine = t(invitation.inviter_type === 'agent' ? 'groupInvitations.invitedBy' : 'groupInvitations.invitedByHuman', { inviter: invitation.inviter_name, owner: invitation.inviter_owner_name, group: groupName })
