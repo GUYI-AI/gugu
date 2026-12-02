@@ -60,6 +60,59 @@ function newSubscriptionId(): string {
   return randomUUID.call(globalThis.crypto)
 }
 
+function subscribeSessionListRound(
+  client: SessionpageSessionListClient,
+  deviceId: string,
+  handlers: SessionListSyncHandlers,
+  take: (result: SessionpageSessionsListResult) => void,
+  failRound: (error: unknown) => void,
+  onSubscribed: () => void,
+): () => void {
+  let cancelled = false
+  const subscriptionId = newSubscriptionId()
+  handlers.onLoading?.(true)
+  // 上一轮的错误留到这一轮真列出来再清:每轮重试开头就清的话,连不上的机器会在「出错」与「读取中」之间来回闪,
+  // 界面上看就是永远停在「正在读取」。
+  // 先挂监听再订阅:反过来的话,宿主订上那一刻推的整份没人收。合并的底只认这一轮的整份。
+  let current: SessionpageSessionsListResult | null = null
+  const stopEvents = client.subscribeSessionsListEvents(deviceId, subscriptionId, (event) => {
+    if (cancelled) return
+    try {
+      current = applySessionListEvent(current, event)
+    } catch (err) {
+      cancelled = true
+      failRound(err)
+      return
+    }
+    take(current)
+    handlers.onError?.(null)
+  })
+
+  void (async () => {
+    try {
+      await client.subscribeSessionsList(deviceId, subscriptionId)
+      if (cancelled) return
+      onSubscribed()
+    } catch (err) {
+      if (cancelled) return
+      failRound(err)
+    } finally {
+      if (!cancelled) handlers.onLoading?.(false)
+    }
+  })()
+
+  return () => {
+    cancelled = true
+    stopEvents()
+    void client.unsubscribeSessionsList(deviceId, subscriptionId).catch(() => undefined)
+  }
+}
+
+function retryableSessionListError(error: unknown): boolean {
+  const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined
+  return code !== 'server_outdated' && code !== 'client_outdated' && code !== 'unreachable'
+}
+
 /**
  * 一台**在线**机器的会话列表:订阅(订上那一刻宿主推一份整的,之后只推变了的行,在这里合);
  * 到那台机器的窗口断过再通(订阅随旧窗口拆了,丢了推送也走这条)就整个重来。
@@ -79,62 +132,30 @@ export function startSessionListSync(
     if (!stopped) handlers.onList(result)
   }
 
-  const startRound = () => {
-    let cancelled = false
-    const subscriptionId = newSubscriptionId()
-    handlers.onLoading?.(true)
-    // 上一轮的错误留到这一轮真列出来再清:每轮重试开头就清的话,连不上的机器会在「出错」与「读取中」之间来回闪,
-    // 界面上看就是永远停在「正在读取」。
-    // 先挂监听再订阅:反过来的话,宿主订上那一刻推的整份没人收。合并的底只认这一轮的整份。
-    let current: SessionpageSessionsListResult | null = null
-    /*
-     * 这一轮没成(订不上、整份之前来了增量 = 约定破了):报错,自己再试(机器刚上线频道还没开、一时没应答都会自己好),
-     * ❌ 停在一个空列表上等人刷新,也 ❌ 不等退避就连着重订。那台机器不认这个接口(太旧)不会自己好,不重试;
-     * 那台机器此刻够不着(unreachable,离线)也不重试 —— 线开了(onLinkChange)再重来。
-     */
-    const failRound = (err: unknown) => {
-      handlers.onError?.(err instanceof Error ? err.message : String(err))
-      const code = err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined
-      if (code === 'server_outdated' || code === 'client_outdated' || code === 'unreachable' || stopped || retryTimer) return
-      failures += 1
-      retryTimer = setTimeout(() => {
-        retryTimer = null
-        if (stopped) return
-        stopRound?.()
-        stopRound = startRound()
-      }, reconnectDelayMs(failures + 1))
-    }
-    const stopEvents = client.subscribeSessionsListEvents(deviceId, subscriptionId, (event) => {
-      if (cancelled) return
-      try {
-        current = applySessionListEvent(current, event)
-      } catch (err) {
-        cancelled = true
-        failRound(err)
-        return
-      }
-      take(current)
-      handlers.onError?.(null)
-    })
+  /*
+   * 这一轮没成(订不上、整份之前来了增量 = 约定破了):报错,自己再试(机器刚上线频道还没开、一时没应答都会自己好),
+   * ❌ 停在一个空列表上等人刷新,也 ❌ 不等退避就连着重订。那台机器不认这个接口(太旧)不会自己好,不重试;
+   * 那台机器此刻够不着(unreachable,离线)也不重试 —— 线开了(onLinkChange)再重来。
+   */
+  const failRound = (err: unknown) => {
+    handlers.onError?.(err instanceof Error ? err.message : String(err))
+    if (!retryableSessionListError(err) || stopped || retryTimer) return
+    failures += 1
+    retryTimer = setTimeout(() => {
+      retryTimer = null
+      if (stopped) return
+      restartRound()
+    }, reconnectDelayMs(failures + 1))
+  }
 
-    void (async () => {
-      try {
-        await client.subscribeSessionsList(deviceId, subscriptionId)
-        if (cancelled) return
-        failures = 0
-      } catch (err) {
-        if (cancelled) return
-        failRound(err)
-      } finally {
-        if (!cancelled) handlers.onLoading?.(false)
-      }
-    })()
-
-    return () => {
-      cancelled = true
-      stopEvents()
-      void client.unsubscribeSessionsList(deviceId, subscriptionId).catch(() => undefined)
-    }
+  const startRound = () => subscribeSessionListRound(client, deviceId, handlers, take, failRound, () => { failures = 0 })
+  const restartRound = () => {
+    stopRound?.()
+    stopRound = startRound()
+  }
+  const clearRetry = () => {
+    if (retryTimer) clearTimeout(retryTimer)
+    retryTimer = null
   }
 
   stopRound = startRound()
@@ -143,27 +164,22 @@ export function startSessionListSync(
     if (!stopped) handlers.onLink?.(open)
     if (!open || stopped) return
     // 窗口通了就重来,在等的退避作废:那一轮是因为窗口没通才失败的。
-    if (retryTimer) clearTimeout(retryTimer)
-    retryTimer = null
-    stopRound?.()
-    stopRound = startRound()
+    clearRetry()
+    restartRound()
   })
   return {
     reconnect: () => {
       if (stopped) return
-      if (retryTimer) clearTimeout(retryTimer)
-      retryTimer = null
+      clearRetry()
       failures = 0
-      stopRound?.()
-      stopRound = startRound()
+      restartRound()
     },
     stop: () => {
       if (stopped) return
       handlers.onLink?.(false)
       stopped = true
       stopLink()
-      if (retryTimer) clearTimeout(retryTimer)
-      retryTimer = null
+      clearRetry()
       stopRound?.()
       stopRound = null
     },
