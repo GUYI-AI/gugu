@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -19,12 +19,24 @@ function write(path: string, code: string): void {
   writeFileSync(file, code)
 }
 
-function lint(mode = 'check') {
+function lint(mode = 'check', baseRef = '') {
   const result = spawnSync(process.execPath, [
     join(root, scripts, 'eslint-ratchet.mjs'), mode, '.', '--ext', '.ts',
     '--cache', '--cache-strategy', 'content', '--cache-location', join(root, 'node_modules-cache') + '/',
-  ], { cwd: root, encoding: 'utf8', env: { ...process.env, GUGU_ESLINT_BASE_REF: '' } })
+  ], { cwd: root, encoding: 'utf8', env: { ...process.env, GUGU_ESLINT_BASE_REF: baseRef } })
   return { status: result.status, output: result.stdout + result.stderr }
+}
+
+const movedFile = 'apps/desktop/src/新 入口.test.ts'
+const renameBody = `export type Existing = any\n${Array.from({ length: 12 }, (_, i) => `export const stable${i} = ${i}`).join('\n')}`
+const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe' })
+
+function commitBaseline() {
+  write(testFile, renameBody)
+  expect(lint('init').status).toBe(0)
+  git('init', '-q')
+  git('add', testFile, baseline)
+  git('-c', 'user.name=Ratchet Fixture', '-c', 'user.email=ratchet@example.invalid', 'commit', '-qm', 'Record original debt')
 }
 
 beforeEach(() => {
@@ -108,6 +120,50 @@ describe('ESLint syntax ratchets', () => {
       expect(added.status).toBe(1)
       expect(added.output).toContain(`${testFile}: explicit-any 1 -> 2`)
     }
+  }, 20_000)
+
+  test('carries debt across a Git rename and prunes it to the new path', () => {
+    commitBaseline()
+    git('mv', testFile, movedFile)
+    expect(lint('check', 'HEAD')).toEqual({ status: 0, output: '' })
+    expect(lint('prune', 'HEAD').status).toBe(0)
+    expect(JSON.parse(readFileSync(join(root, baseline), 'utf8'))).toEqual([
+      { rule: 'explicit-any', file: movedFile, count: 1 },
+    ])
+    expect(lint('check', 'HEAD')).toEqual({ status: 0, output: '' })
+  }, 20_000)
+
+  test('rejects debt in a copied file when the original remains', () => {
+    commitBaseline()
+    write(movedFile, renameBody)
+    git('add', movedFile)
+    const result = lint('check', 'HEAD')
+    expect(result.status).toBe(1)
+    expect(result.output).toContain(`${movedFile}: explicit-any 0 -> 1`)
+  }, 20_000)
+
+  test('rejects a new rule hit in a renamed file', () => {
+    commitBaseline()
+    git('mv', testFile, movedFile)
+    write(movedFile, `${renameBody}\nexport const added = undefined as any`)
+    const result = lint('check', 'HEAD')
+    expect(result.status).toBe(1)
+    expect(result.output).toContain(`${movedFile}: cast-any 0 -> 1`)
+  }, 20_000)
+
+  test('rejects increased debt after a rename even if the candidate baseline is edited', () => {
+    commitBaseline()
+    git('mv', testFile, movedFile)
+    write(movedFile, `${renameBody}\nexport type Added = any`)
+    const increased = lint('check', 'HEAD')
+    expect(increased.status).toBe(1)
+    expect(increased.output).toContain(`${movedFile}: explicit-any 1 -> 2`)
+
+    write(baseline, JSON.stringify([{ rule: 'explicit-any', file: movedFile, count: 2 }]))
+    const raised = lint('check', 'HEAD')
+    expect(raised.status).toBe(2)
+    expect(raised.output).toContain('The baseline can only shrink')
+    expect(raised.output).toContain(`${movedFile}: explicit-any 1 -> 2`)
   }, 20_000)
 
   test('blocks renderer value imports and feed config directly', () => {
