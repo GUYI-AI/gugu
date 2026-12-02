@@ -102,7 +102,7 @@ function rehypeChips(mentions: readonly MdastMention[], imageSlots = false) {
         if (child.type !== 'element') return child;
         const slot = typeof child.properties.id === 'string' ? child.properties.id : '';
         const index = slot.startsWith(SANITIZED_MENTION_SLOT) ? Number(slot.slice(SANITIZED_MENTION_SLOT.length)) : -1;
-        const mention = mentions[index];
+        const mention = Number.isInteger(index) && index >= 0 ? mentions.at(index) : undefined;
         if (mention) return mentionChip(mention);
         if (child.tagName === 'img') return imageChip(child, imageSlots);
         if (child.tagName === 'a') child.properties.dataPaneOpener = '';
