@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { contactsService } from '@/lib/contacts'
 import { chatDb } from '@/lib/supabase'
