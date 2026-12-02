@@ -10,7 +10,7 @@ import { sessionModelFromDecision, type SessionModel } from './session-model-fac
 
 /**
  * The task sidebar's facts for each existing session, including archived tasks: its title, project, status,
- * whether it is pinned, and when it was last active. `session_peers` rows are these facts joined to identity.
+ * its recorded model, whether it is pinned, and when it was last active. `session_peers` rows join these facts to identity.
  * This is deliberately a separate bridge from ACP runtime summaries: PTY sessions have no ACP summary, and a
  * runtime summary is not the source of the user's sidebar label. Status is the session-page status writer's
  * reading in this machine's task DB — the same column the sidebar and the phone digest read.
