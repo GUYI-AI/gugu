@@ -6,22 +6,23 @@ import type { createRuntimeBeforeQuitHandler } from '../../../../apps/desktop/el
 
 type QuitOptions = Parameters<typeof createRuntimeBeforeQuitHandler>[0]
 
-const entry = new URL('../../../../apps/desktop/electron/main.ts', import.meta.url)
-const source = ts.createSourceFile('main.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
-const quitBlocks = source.statements.filter((statement) => {
-  if (ts.isVariableStatement(statement)) {
-    return statement.declarationList.declarations.some(declaration =>
-      ts.isIdentifier(declaration.name) && declaration.name.text === 'reportShutdownPhase')
-  }
-  if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) return false
-  const { expression, arguments: [event] } = statement.expression
-  return expression.getText(source) === 'app.on' && event && ts.isStringLiteral(event) && event.text === 'before-quit'
+const entry = new URL('../../../../apps/desktop/electron/desktop-exit-lifecycle.ts', import.meta.url)
+const source = ts.createSourceFile('desktop-exit-lifecycle.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
+const stages = source.statements.filter(statement => ts.isFunctionDeclaration(statement) && (
+  statement.name?.text === 'createDesktopShutdownPhaseReporter' || statement.name?.text === 'installDesktopQuitLifecycle'
+))
+if (stages.length !== 2) throw new Error('Missing desktop quit stages')
+const { outputText } = ts.transpileModule(stages.map(stage => stage.getText(source)).join('\n') + `
+installDesktopQuitLifecycle({
+  app, getHost: () => deviceRuntimeHost, setQuitting: (value) => { isQuitting = value },
+  noteQuitIntent, invalidateProjection: () => projectionDeviceRuntime.invalidate(),
+  updateQuit, killEnginesOnCrash, squirrelHandoff,
+  reportPhase: createDesktopShutdownPhaseReporter(shutdownLogger),
+  stopOwnedResources: stopDesktopOwnedResources,
+  flushDurableStorage: () => session.defaultSession.flushStorageData(),
+})`, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 })
-if (quitBlocks.length !== 3) throw new Error('Missing desktop quit blocks')
-const { outputText } = ts.transpileModule(
-  quitBlocks.map(statement => statement.getText(source)).join('\n'),
-  { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
-)
 
 function setup(forUpdate = false) {
   const trace: string[] = []
@@ -31,6 +32,7 @@ function setup(forUpdate = false) {
   const noteExitReason = vi.fn()
   const hardExit = vi.fn((_code: number): never => { throw new Error('exit fixture') })
   const globals = {
+    exports: {},
     app: { getPath: vi.fn(() => '/profile'), on: vi.fn<(event: string, cb: () => void) => void>() },
     console: { warn: vi.fn() },
     deviceRuntimeHost: { stop: vi.fn() },

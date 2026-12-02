@@ -260,8 +260,13 @@ import {
 import { createDeviceHeartbeatHost } from './device-heartbeat-host'
 import '@gugu/core/cloud/deviceProjectsPublisher' // load order only: used by ./sessionpage-boot-continuation
 import type { DeviceProjectsPublisher } from '@gugu/core/cloud/deviceProjectsPublisher'
-import { createRuntimeBeforeQuitHandler, type ShutdownPhaseEvent } from './runtime-quit'
-import { holdSessionStartsForDesktopQuit, runDesktopOwnedShutdown } from './desktop-owned-shutdown'
+import './runtime-quit' // load order only: used by ./desktop-exit-lifecycle
+import { runDesktopOwnedShutdown } from './desktop-owned-shutdown'
+import {
+  createDesktopQuitIntent,
+  createDesktopShutdownPhaseReporter,
+  installDesktopQuitLifecycle,
+} from './desktop-exit-lifecycle'
 import './projection-device-runtime' // load order only: used by ./desktop-projection-host
 import './projection-device-transport' // load order only: used by ./desktop-projection-host
 import './update-quit' // load order only: used by ./update-host
@@ -486,10 +491,10 @@ let sessionpageAgentRehydration: Promise<void> = new Promise<void>((resolve, rej
 })
 void sessionpageAgentRehydration.catch(() => undefined)
 let isQuitting = false
-function noteQuitIntent(): void {
-  isQuitting = true
-  holdSessionStartsForDesktopQuit(() => emdashBridge)
-}
+const noteQuitIntent = createDesktopQuitIntent(
+  (value) => { isQuitting = value },
+  () => emdashBridge,
+)
 
 function getSessionpageLocalDelivery(): SessionpageLocalDeliveryRouter {
   return localDeliveryHost()
@@ -960,35 +965,20 @@ app.setAboutPanelOptions({
 })
 
 const shutdownLogger = createLogger('shutdown')
-const reportShutdownPhase = (event: ShutdownPhaseEvent): void => {
-  const error = event.error ? ` error=${JSON.stringify(event.error)}` : ''
-  shutdownLogger.info(event, `[shutdown] phase=${event.phase} state=${event.state} elapsedMs=${event.elapsedMs}${error}`)
-}
-
-// 正常退出:留一句,下次开机收残据此说「重启打断了这一轮」,❌ 说成没正常退出。
-app.on('before-quit', () => noteExitReason(app.getPath('userData'), 'restart'))
-app.on('before-quit', createRuntimeBeforeQuitHandler({
+const reportShutdownPhase = createDesktopShutdownPhaseReporter(shutdownLogger)
+installDesktopQuitLifecycle({
+  app,
   getHost: () => deviceRuntimeHost,
-  setQuitting: (value) => {
-    isQuitting = value
-    if (value) noteQuitIntent()
-    if (value) projectionDeviceRuntime.invalidate()
-    // @@@5793 停机已经开始,看门狗的使命结束 —— 别在停机中途再捅一次 app.quit()。
-    if (value) updateQuit.noteShutdownStarted()
-  },
-  exit: (code) => {
-    // The hard exit below skips will-quit, so the owned-process reap runs here too: whatever the bounded stop left
-    // running (a worker past its grace, with the agent CLIs under it) goes now instead of outliving the app.
-    killEnginesOnCrash('quit')
-    const hardExit = (): never =>
-      (process as NodeJS.Process & { reallyExit: (exitCode: number) => never }).reallyExit(code)
-    squirrelHandoff.exit(updateQuit.forUpdate, hardExit)
-  },
-  warn: (message) => console.warn(message),
+  setQuitting: (value) => { isQuitting = value },
+  noteQuitIntent,
+  invalidateProjection: () => projectionDeviceRuntime.invalidate(),
+  updateQuit,
+  killEnginesOnCrash: (label) => killEnginesOnCrash(label),
+  squirrelHandoff,
   reportPhase: reportShutdownPhase,
   stopOwnedResources: stopDesktopOwnedResources,
   flushDurableStorage: () => session.defaultSession.flushStorageData(),
-}))
+})
 
 // 崩溃/信号路径同步回收 Desktop 自己拥有的**每一条**原生腿的进程组。
 //

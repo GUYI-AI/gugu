@@ -12,10 +12,11 @@ function setup() {
     emdashBridge: { beginSessionLifeHostQuit: holdSessionStarts } as { beginSessionLifeHostQuit: () => void } | null,
     createLogger,
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('function noteQuitIntent(): void {')
-  const end = source.indexOf('\n}', start)
-  if (start < 0 || end < 0) throw new Error('Missing desktop quit intent wiring')
+  const file = new URL('../../../../apps/desktop/electron/desktop-exit-lifecycle.ts', import.meta.url)
+  const source = ts.createSourceFile('desktop-exit-lifecycle.ts', readFileSync(file, 'utf8'), ts.ScriptTarget.ESNext, true)
+  const factory = source.statements.find(statement =>
+    ts.isFunctionDeclaration(statement) && statement.name?.text === 'createDesktopQuitIntent')
+  if (!factory) throw new Error('Missing desktop quit intent factory')
   const config = { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/desktop-owned-shutdown.ts', import.meta.url), 'utf8')
   const helperStart = helper.indexOf('export function holdSessionStartsForDesktopQuit(')
@@ -24,8 +25,11 @@ function setup() {
   const holdSessionStartsForDesktopQuit = runInNewContext(`${helperJs}\nexports.holdSessionStartsForDesktopQuit`, {
     exports: {}, createLogger,
   })
-  const { outputText } = ts.transpileModule(`${source.slice(start, end + 2)}\nnoteQuitIntent`, config)
-  const noteQuitIntent = runInNewContext(outputText, Object.assign(globals, { holdSessionStartsForDesktopQuit })) as () => void
+  const { outputText } = ts.transpileModule(`${factory.getText(source)}
+createDesktopQuitIntent((value) => { isQuitting = value }, () => emdashBridge)`, config)
+  const noteQuitIntent = runInNewContext(outputText, Object.assign(globals, {
+    exports: {}, holdSessionStartsForDesktopQuit,
+  })) as () => void
   return { noteQuitIntent, globals, createLogger, holdSessionStarts, logger }
 }
 
