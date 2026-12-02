@@ -309,7 +309,8 @@ export {
 // @@@2374 — 扩展的宿主动作(改标题/角标、开浏览器 tab、报错、投进对话)最后一步必须回到宿主
 // 那个渲染器。宿主的 renderer 通道住在 main.js 里,会话页这一侧 import 不到它——相对 import
 // 只会把那个模块**再打一份**进本 bundle,而那一份的窗口永远是 null。所以走注入。
-export { setExtensionHostWindowChannel, type ExtensionHostWindowChannel } from './core/extensions/host-window-ports'
+export { setExtensionHostWindowChannel } from './core/extensions/host-window-ports'
+export type { ExtensionHostWindowChannel } from '@main/core/extensions/extension-bridge-relay'
 import '@main/core/resource-monitor/resource-sampler' // load order only: used by ./boot-lifecycle
 import '@main/core/dependencies/dependency-managers' // load order only: used by ./boot-lifecycle
 import '@main/core/dependencies/mise-installer' // load order only: used by ./boot-lifecycle

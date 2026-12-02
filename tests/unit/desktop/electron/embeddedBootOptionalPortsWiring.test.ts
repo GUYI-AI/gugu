@@ -111,7 +111,7 @@ describe('embedded host optional work and ports', () => {
 
   it('starts the index on demand and logs background rejection', async () => {
     const fixture = setup()
-    const logger = { error: vi.fn() } as Parameters<Ports['startSessionpageSearchBackfill']>[0]
+    const logger = { error: vi.fn(), info: vi.fn() }
     fixture.indexSessionsInBackground.mockRejectedValue(new Error('fixture'))
 
     expect(fixture.indexSessionsInBackground).not.toHaveBeenCalled()
