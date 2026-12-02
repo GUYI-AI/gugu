@@ -1,3 +1,4 @@
+import { isAuthError } from '@supabase/supabase-js'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
@@ -35,7 +36,9 @@ export function serverDenial(error: unknown): ServerDenial | null {
 
 /** The existing UI error boundary preserves the cause and removes sensitive text. */
 export function messageForUser(error: unknown): string {
-  const auth = authSessionFailureCopy(error)
+  const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code.toLowerCase() : ''
+  const auth = isAuthError(error) || code.startsWith('auth_') || ['pgrst301', 'pgrst303'].includes(code)
+    ? authSessionFailureCopy(error) : null
   if (auth) return auth
   const kind = codexStartupKind(error)
   if (isCodexProviderStartupKind(kind)) return sessionStartupFailureCopy({ startupReason: kind }, translateSessionMessage)

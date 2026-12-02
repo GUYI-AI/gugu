@@ -1,3 +1,4 @@
+import { PERMANENT_AUTH_CODES } from './account/authFailureCodes'
 import type { HumanAuthSession } from '@gugu/core'
 import { isAuthRetryableFetchError, type Session, type User } from '@supabase/supabase-js'
 import { hydrateIdentityAuthUser } from './auth'
@@ -75,8 +76,6 @@ function withAuthBudget<T>(label: string, work: Promise<T>, ms = AUTH_CALL_TIMEO
 // 它排程的那一刻,SDK 看到的会话永远还没进边界,刷新只由协调器这一次发出。数据请求不经 SDK 会话,见 supabase.ts。
 const AUTH_JS_EXPIRY_MARGIN_MS = 90_000
 const REFRESH_EARLY_MS = AUTH_JS_EXPIRY_MARGIN_MS + 30_000
-const PERMANENT_AUTH_CODES = new Set(['session_not_found', 'session_expired', 'refresh_token_not_found',
-  'refresh_token_already_used', 'user_not_found', 'user_banned'])
 
 // 服务端不认这张通行证(签名章换了、被提前作废)。它不是「会话没了」—— 刷新凭证照样能换新证 ——
 // 也不是「暂时失败」:拿同一张证重试永远不会好(#6338:换章后在线用户卡满一小时、重启也不好)。
