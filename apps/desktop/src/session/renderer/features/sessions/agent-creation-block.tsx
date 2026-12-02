@@ -11,7 +11,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { log } from '@renderer/utils/logger';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { implicitSessionHome } from './implicit-session-home-project';
-import { ComposerEmptyHero, NewSessionComposer } from './new-session-page';
+import { ComposerEmptyHero, NewSessionComposer } from './new-session-composer';
 import { ComposerTray } from './composer-tray';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName } from './session-composer-styles';
 import { ComposerDevicePicker, ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolder } from './composer-device-folder-pickers';

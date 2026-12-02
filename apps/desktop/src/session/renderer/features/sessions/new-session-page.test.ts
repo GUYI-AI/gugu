@@ -11,7 +11,8 @@ import { IMPLICIT_SESSION_HOME_PROJECT_ID } from './session-home-project-constan
 import { homeView } from '@renderer/app/home-view';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { ProjectHome } from '@renderer/features/projects/components/main-panel/project-home';
-import { NewSessionComposer, NewSessionPage } from './new-session-page';
+import { NewSessionPage } from './new-session-page';
+import { NewSessionComposer } from './new-session-composer';
 import { openFolderProject } from './open-folder-project';
 import { remoteInstallNote } from './remote-install-before-create';
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker';
