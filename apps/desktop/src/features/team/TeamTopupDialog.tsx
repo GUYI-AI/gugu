@@ -91,9 +91,8 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
     try { setIntent(checkout.read()); setInitialized(true) } catch (cause) { setError(teamErrorCopy(cause, t)) }
   }, [checkout, t])
   const amount = teamTopupAmount(amountText), admin = session.status === 'ready' && session.context?.role !== 'member'
-  const context = session.context
-  const quote = useReplica(teamTopupQuote, admin && initialized && !intent && amount !== null && context
-    ? [teamId, context.membership_revision, amount, couponCode] : null)
+  const quote = useReplica(teamTopupQuote, admin && initialized && !intent && amount !== null && session.context
+    ? [teamId, session.context.membership_revision, amount, couponCode] : null)
   const quoteFailure = refreshFailure(quote)
   const offered = quote.state === 'value' ? quote.value : undefined, expired = offered ? offered.expiresAt <= serverNow() : false
   const entryExpired = intent ? intent.quote.expiresAt <= serverNow() : false
@@ -110,11 +109,10 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
   const settledOrder = order.state === 'value' ? order.value : undefined
   const orderFailure = refreshFailure(order)
   useEffect(() => {
-    const value = settledOrder
-    if (busy || !intent || !value || value.status === 'pending' || settled.current === value.id) return
-    settled.current = value.id
+    if (busy || !intent || !settledOrder || settledOrder.status === 'pending' || settled.current === settledOrder.id) return
+    settled.current = settledOrder.id
     try {
-      checkout.clear(); setIntent(null); setNotice(t(value.status === 'paid' ? 'paymentPaid' : 'paymentFinished'))
+      checkout.clear(); setIntent(null); setNotice(t(settledOrder.status === 'paid' ? 'paymentPaid' : 'paymentFinished'))
       // Only closes the cashier; if that fails the user can close it by hand.
       void openPayment(intent, 'settled').catch(() => undefined)
       void onSettled().catch(cause => { if (alive.current) setError(teamErrorCopy(cause, t)) })
@@ -126,6 +124,7 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
   const restart = () => restartTopup(checkout, alive, t, onSettled, { admin, intent, busy }, set)
   if (!admin) return null
   const displayed = intent?.quote ?? current, tile = custom ? 'custom' : amount
+  const showCoupon = couponOpen || couponCode
   const choose = (value: number | 'custom') => { setCustom(value === 'custom'); if (value !== 'custom') setAmountText(String(value)) }
   return <TeamDialog title={t('topUp')} onClose={() => { if (!busy) onClose() }} actions={
     <Button variant="primary" className="gg-team-topup-pay" disabled={busy || !initialized || (!intent && !current)} onClick={() => { void (entryExpired ? restart() : pay()) }}>
@@ -149,9 +148,9 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
           {(['alipay', 'wxpay'] as const).map(value => <Button key={value} role="radio" aria-checked={method === value} tabIndex={method === value ? 0 : -1} disabled={busy}
             size="sm" variant="ghost" onClick={() => setMethod(value)}>{t(value === 'alipay' ? 'alipay' : 'wxpay')}</Button>)}
         </div>
-        {!couponOpen && !couponCode && <Button variant="ghost" size="sm" className="gg-team-topup-link" disabled={busy} onClick={() => setCouponOpen(true)}>{t('couponLink')}</Button>}
+        {!showCoupon && <Button variant="ghost" size="sm" className="gg-team-topup-link" disabled={busy} onClick={() => setCouponOpen(true)}>{t('couponLink')}</Button>}
       </div>
-      {(couponOpen || couponCode) && <Field.Root disabled={busy}><Field.Label>{t('coupon')}</Field.Label><div className="gg-team-topup-coupon">
+      {showCoupon && <Field.Root disabled={busy}><Field.Label>{t('coupon')}</Field.Label><div className="gg-team-topup-coupon">
         <Field.Input value={couponText} maxLength={64} autoComplete="off" onChange={event => setCouponText(event.target.value)} />
         <Button disabled={busy || !couponText.trim()} onClick={() => { setCouponCode(couponText.trim().toUpperCase()); setError('') }}>{t('applyCoupon')}</Button>
         {(couponText || couponCode) && <Button variant="ghost" disabled={busy} onClick={() => { setCouponText(''); setCouponCode(''); setError('') }}>{t('removeCoupon')}</Button>}

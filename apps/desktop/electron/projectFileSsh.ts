@@ -193,9 +193,8 @@ export function openLinkStream(line: StreamLine, type: string, request: (offset:
           if (result !== 'done') send(`${type}.cancel`, { stream })
           if (result instanceof Error) reject(result); else resolve(result)
         }
-        const sent = line.links.send(line.deviceId, { type: 'broadcast', event: 'broadcast',
-          payload: createDeviceRpcRequestEnvelope(type, requestId, line.accountId, request(received, stream, version?.etag ?? pin.etag)) })
-        if (!sent) finish('again')
+        if (!line.links.send(line.deviceId, { type: 'broadcast', event: 'broadcast',
+          payload: createDeviceRpcRequestEnvelope(type, requestId, line.accountId, request(received, stream, version?.etag ?? pin.etag)) })) finish('again')
       })
       if (outcome === 'done') break
     }
@@ -207,7 +206,7 @@ export function openLinkStream(line: StreamLine, type: string, request: (offset:
     if (offset !== consumed) throw new Error('A file stream is read front to back')
     while (buffered < length) {
       if (failure) throw failure
-      if (finished && buffered < length) throw new Error('File stream ended before its size')
+      if (finished) throw new Error('File stream ended before its size')
       await new Promise<void>(resolve => { wake = resolve })
     }
     const out = new Uint8Array(length)

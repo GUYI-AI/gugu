@@ -64,10 +64,8 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
     return ref;
   });
 
-  const patch = (
-    (chipId: string, next: Partial<ComposerAttachment>) =>
-      readArgs().setAttachments((prev) => prev.map((att) => (att.id === chipId ? { ...att, ...next } : att)))
-  );
+  const patch = (chipId: string, next: Partial<ComposerAttachment>) =>
+    readArgs().setAttachments((prev) => prev.map((att) => (att.id === chipId ? { ...att, ...next } : att)));
 
   const start = (chipId: string, file: File) => {
     const controller = new AbortController();
@@ -78,8 +76,9 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
     uploads.set(chipId, upload);
     const active = () => !controller.signal.aborted && uploads.get(chipId) === upload;
     const quality = readArgs().resumable ? screenshotQuality(file) : undefined;
-    patch(chipId, { imageQuality: quality, state: 'uploading', progress: retained ? (upload.total ? 100 * upload.confirmed / upload.total : 100) : !previous && quality === 'compressed' ? undefined : 0,
-      cancelable: true, retryable: undefined, meta: retained ? progressMeta(upload.confirmed, upload.total) : !previous && quality === 'compressed' ? readArgs().translate('composer.screenshotPreparing') : progressMeta(0, file.size) });
+    const preparing = !previous && quality === 'compressed';
+    patch(chipId, { imageQuality: quality, state: 'uploading', progress: retained ? (upload.total ? 100 * upload.confirmed / upload.total : 100) : preparing ? undefined : 0,
+      cancelable: true, retryable: undefined, meta: retained ? progressMeta(upload.confirmed, upload.total) : preparing ? readArgs().translate('composer.screenshotPreparing') : progressMeta(0, file.size) });
     const to = (target.current ??= readArgs().to().catch((error: unknown) => { target.current = null; throw error; }));
     let selected = file;
     let phase: 'uploading' | 'resuming' | 'confirming' = 'uploading';
