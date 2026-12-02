@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { contactsService } from '@/lib/contacts'
+import { chatDb } from '@/lib/supabase'
 
 const fetchLists = vi.hoisted(() => vi.fn<(input: RequestInfo | URL) => Promise<Response>>())
 
@@ -43,11 +44,25 @@ function respondWithNull(table: string, otherRows: Record<string, unknown[]> = {
 beforeEach(() => {
   fetchLists.mockReset()
 })
+afterEach(() => vi.restoreAllMocks())
 
 it('uses an empty discoverable group list when the RPC returns a null JSON body', async () => {
   respondWithNull('search_discoverable_groups')
   await expect(contactsService.searchDiscoverableGroups('group')).resolves.toEqual([])
   expect(fetchLists).toHaveBeenCalledTimes(1)
+})
+
+describe('discoverable group searches', () => {
+  it.each([undefined, null])('sends an empty query for a missing argument (%s)', async (query) => {
+    fetchLists.mockResolvedValueOnce(Response.json([]))
+    const rpc = vi.spyOn(chatDb, 'rpc')
+    await Reflect.apply(contactsService.searchDiscoverableGroups, contactsService, [query])
+
+    expect(rpc).toHaveBeenLastCalledWith('search_discoverable_groups', {
+      p_query: '',
+      p_limit: 30,
+    })
+  })
 })
 
 it('still returns owned agents when the friendships query returns a null JSON body', async () => {
