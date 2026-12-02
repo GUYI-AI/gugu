@@ -15,22 +15,7 @@ const commandSchema = z.discriminatedUnion('type', [
 ])
 const envelope = z.strictObject({ requestId: z.string().uuid(), sealed: z.string().min(1).max(8_000_000) })
 const openedSchema = z.strictObject({ requestId: z.string().uuid(), nonce: z.string().uuid(), replyKey: z.string().regex(/^[A-Za-z0-9+/]{43}=$/), command: commandSchema })
-
-function scopedSaveReply(reply: PasswordUiReply, pending: ReturnType<BetaPasswordSaves['card']>, requestId: string): PasswordUiReply {
-  // A remote card cannot enumerate the vault, manage grants or reveal a stored secret.
-  return reply.ok ? { ok: true, snapshot: { items: reply.snapshot.items.filter(item => item.reference.id === pending.view.credentialId),
-    approvals: [], saves: reply.snapshot.saves.filter(request => request.requestId === requestId), candidates: [], outcomes: reply.snapshot.outcomes?.filter(outcome => outcome.requestId === requestId) }, ...(reply.draft ? { draft: reply.draft } : {}) } : reply
-}
-
-function saveCardCommand(opened: z.infer<typeof openedSchema>, requestId: string, pending: ReturnType<BetaPasswordSaves['card']>) {
-  const command = opened.command
-  if (opened.requestId !== requestId || command.type !== 'snapshot' && command.requestId !== requestId) throw new Error('unavailable')
-  if (command.type === 'save' && (command.origin !== pending.view.origin || command.reference?.id !== pending.view.credentialId)) throw new Error('unavailable')
-  if (pending.result !== 'pending' && command.type !== 'snapshot') throw new Error('unavailable')
-  return command
-}
-
-/** Person card endpoint, separate from the Agent tools. Every command is scoped to one still-pending request. */
+/** Person card endpoint. Each command and reply is scoped to one request and exposes no stored secret. */
 export function passwordSaveCardHandler(load: () => Promise<{ ownerId: string; saves: BetaPasswordSaves; items(): Promise<PasswordItem[]>; invoke(command: PasswordUiCommand): Promise<PasswordUiReply> }>) {
   return async (payload: unknown, ctx: { request: { user_id: string } }) => {
     try {
@@ -38,7 +23,10 @@ export function passwordSaveCardHandler(load: () => Promise<{ ownerId: string; s
       if (ctx.request.user_id !== value.ownerId) throw new Error('unavailable')
       const input = envelope.parse(payload), pending = value.saves.card(input.requestId)
       const opened = openedSchema.parse(await openPasswordCard(pending.key, input.sealed))
-      const command = saveCardCommand(opened, input.requestId, pending)
+      const command = opened.command
+      if (opened.requestId !== input.requestId || command.type !== 'snapshot' && command.requestId !== input.requestId) throw new Error('unavailable')
+      if (command.type === 'save' && (command.origin !== pending.view.origin || command.reference?.id !== pending.view.credentialId)) throw new Error('unavailable')
+      if (pending.result !== 'pending' && command.type !== 'snapshot') throw new Error('unavailable')
       let reply: PasswordUiReply
       if (command.type === 'save') reply = await value.invoke(command)
       else {
@@ -49,7 +37,8 @@ export function passwordSaveCardHandler(load: () => Promise<{ ownerId: string; s
         reply = { ok: true, snapshot: { items, approvals: [], saves: value.saves.pending(), candidates: [], outcomes: value.saves.outcomes() },
           ...(command.type === 'save-draft' ? { draft: value.saves.draft(input.requestId) } : {}) }
       }
-      const scoped = scopedSaveReply(reply, pending, input.requestId)
+      const scoped: PasswordUiReply = reply.ok ? { ok: true, snapshot: { items: reply.snapshot.items.filter(item => item.reference.id === pending.view.credentialId),
+        approvals: [], saves: reply.snapshot.saves.filter(request => request.requestId === input.requestId), candidates: [], outcomes: reply.snapshot.outcomes?.filter(outcome => outcome.requestId === input.requestId) }, ...(reply.draft ? { draft: reply.draft } : {}) } : reply
       return { result: { sealed: await sealPasswordCard(opened.replyKey, { requestId: input.requestId, nonce: opened.nonce, reply: scoped }) } }
     } catch { return { error: { code: 'PASSWORD_CARD_UNAVAILABLE', message: '保存卡暂时无法读取，请稍后重试。' } } }
   }
