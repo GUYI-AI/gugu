@@ -86,6 +86,8 @@ describe('injectSessionMessageWhenReady', () => {
       session: session('opencode'),
       text: 'system bootstrap',
     });
+    // The roster read for the chat context resolves first; the injector then waits for a quiet TUI.
+    await vi.advanceTimersByTimeAsync(0);
     target.emitData('ready');
     await vi.advanceTimersByTimeAsync(900);
     await expect(bootstrap).resolves.toBeUndefined();
@@ -108,6 +110,8 @@ describe('injectSessionMessageWhenReady', () => {
       session: session('opencode'),
       text: 'system bootstrap',
     });
+    // The roster read for the chat context resolves first; the injector then waits for a quiet TUI.
+    await vi.advanceTimersByTimeAsync(0);
     target.emitData('ready');
     await vi.advanceTimersByTimeAsync(900);
     await expect(bootstrap).resolves.toBeUndefined();

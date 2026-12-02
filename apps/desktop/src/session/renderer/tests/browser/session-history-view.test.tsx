@@ -421,14 +421,14 @@ describe('会话历史(按目录分节)核心合同', () => {
     const list = screen.getByTestId('session-history-list');
     await vi.waitFor(() => expect(list.getByTestId('session-history-section').all()).toHaveLength(2));
     const sections = list.getByTestId('session-history-section').all();
-    // 咕咕行的一节 = 它的项目(侧栏那一行);对不上项目的原件按「机器 · 目录」一节。
+    // 咕咕行与原件一样,按「机器 · 目录」一节。
     expect(sections.map((s) => s.element().getAttribute('data-section-key'))).toEqual([`dir:local:${WEBAPP}`, `dir:local:${BILLING}`]);
     await expect.element(list.getByText('webapp', { exact: true })).toBeVisible();
-    // 目录一节的名字 = 目录末级名(参照页就是一个词);完整路径在 title 上。项目一节不挂路径(几台机器上路径各不同)。
+    // 目录一节的名字 = 目录末级名(参照页就是一个词);完整路径在 title 上。
     await expect.element(list.getByText('billing-service', { exact: true })).toBeVisible();
     expect(
       list.getByTestId('session-history-section-name').all().map((el) => el.element().getAttribute('title'))
-    ).toEqual([null, BILLING]);
+    ).toEqual([WEBAPP, BILLING]);
     // 第 2 稿:节默认收起,一行都不画;节头一行写各状态几条(当前筛选下)。
     expect(list.getByTestId('session-history-section-head').all().map((h) => h.element().getAttribute('aria-expanded'))).toEqual(['false', 'false']);
     expect(screen.getByTestId('session-history-row').all()).toHaveLength(0);
@@ -771,7 +771,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     const rowAction = (key: string) =>
       screen.getByTestId('session-history-row').all().find((row) => row.element().getAttribute('data-row-key') === key)!
         .getByTestId('session-history-action').element() as HTMLElement;
-    // 对不上项目的原件一节:节头标着它的机器。
+    // 另一台机器上的目录一节:节头标着它的机器。
     await expect.element(screen.getByTestId('session-history-section-machine').first()).toHaveTextContent('d22');
 
     rowAction('dev-d22/gugu:remote-z').click();

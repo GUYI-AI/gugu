@@ -213,6 +213,11 @@ vi.mock('@/components/ui/Menu', async (importOriginal) => {
 // The creation block remembers the last computer and folder in the account's own settings (no backend here).
 const folderMemory = vi.hoisted(() => ({ remember: vi.fn(async () => ({})), value: undefined as undefined | { deviceId: string; path?: string } }));
 vi.mock('./open-folder-project', () => ({ openFolderProject: vi.fn() }));
+// The creation block reads my mounts in the group (groupMounts.ts); this account has none, and no cloud is here.
+vi.mock('@/lib/supabase', () => ({
+  identityDb: { rpc: async () => ({ data: [], error: null }) },
+  chatDb: { rpc: async () => ({ data: [], error: null }) },
+}));
 vi.mock('./group-agent-folder', () => ({
   useGroupFolderMemory: () => ({ userId: 'tester', memory: { state: 'value', value: folderMemory.value, error: null } }),
   rememberGroupFolder: folderMemory.remember,

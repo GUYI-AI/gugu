@@ -7,8 +7,8 @@ can name a device. Other APIs: `apps-page`. Monitoring without an open page belo
 Free — what the app is showing:
 
 - `getAppState()` → what the APP is showing, as opposed to where you sit:
-  `{ windowFocused, activeSessionId, activeProjectId, panes: [{ paneId, focused, activeTab: { tabId, kind, agentId?, filePath? } | null }] }`.
-  `activeProjectId` is ungated. Walk `panes`: the workspace splits, so never assume `panes[0]` is focused.
+  `{ windowFocused, activeSessionId, panes: [{ paneId, focused, activeTab: { tabId, kind, agentId?, filePath? } | null }] }`.
+  Walk `panes`: the workspace splits, so never assume `panes[0]` is focused.
   `focused` holds the keyboard; `kind` is open-ended (Apps register kinds), so ignore unknown ones.
   `agentId` needs `agents:read`, `filePath` needs `files:read`; absent means "not granted", not "not that sort of tab".
   `panes` says what is OPEN, not painted: a zero-width pane or a collapsed panel still lists its tab. For whether YOUR OWN

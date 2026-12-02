@@ -388,11 +388,14 @@ describe('a group folder on another machine', () => {
     await expect(writeAppFileChunk(page(), { place, path: 'a.txt', offset: 0, data: '', done: true } as never)).rejects.toThrow(/read-only/);
     expect(f.remote).not.toHaveBeenCalled();
   });
-  it('opening one of its files asks for all-machines, then is refused: that machine names the folder by its path only', async () => {
+  it('opening one of its files asks for all-machines, then opens it beside the page by its folder path on that machine', async () => {
     f.capabilities.add('files:read');
-    await expect(openWithTarget(page(), { ref: { workspace: place.workspace, id: 'x.txt' } })).rejects.toThrow(/files:read:all-machines/);
+    await expect(openWithTarget(page(), { ref: { workspace: place.workspace, id: 'docs/x.pdf' } })).rejects.toThrow(/files:read:all-machines/);
     f.capabilities.add('files:read:all-machines');
-    await expect(openWithTarget(page(), { ref: { workspace: place.workspace, id: 'x.txt' } })).rejects.toMatchObject({ code: 'unavailable' });
+    await expect(openWithTarget(page(), { ref: { workspace: place.workspace, id: 'docs/x.pdf' } })).resolves.toEqual({
+      kind: 'peek',
+      target: { kind: 'mounted', place, deviceId: 'dev-b', folder: '/home/b/repo', path: 'docs/x.pdf', absolutePath: '/home/b/repo/docs/x.pdf', name: 'x.pdf', ask: false },
+    });
   });
   it('watching one of its files hears nothing, and fails nothing', async () => {
     f.capabilities.add('files:read').add('files:read:all-machines');
