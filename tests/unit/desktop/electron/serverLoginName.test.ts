@@ -46,6 +46,7 @@ const saved = { ...process.env }
 const stdin = Object.getOwnPropertyDescriptor(process, 'stdin')!
 
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   layout.dataDir = await mkdtemp(join(tmpdir(), 'gugu-server-login-name-'))
   process.env.GUGU_HOME = layout.dataDir
   process.env.GUGU_TASK_HOST_USER_DATA = layout.dataDir
@@ -53,6 +54,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.useRealTimers()
   layout.accounts = []
   layout.checkLayout.mockReset()
   process.env = { ...saved }
@@ -84,7 +86,9 @@ async function login(
     throw new Error(`Unexpected HTTP request to ${path}`)
   }))
   const { runServerLogin } = await import('../../../../apps/desktop/electron/server/server-login')
-  return runServerLogin(line => lines.push(line), args)
+  const result = runServerLogin(line => lines.push(line), args)
+  await vi.runAllTimersAsync()
+  return result
 }
 
 const adoptionMarker = '2026-11-28T00:00:00Z'
