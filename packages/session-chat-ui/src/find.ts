@@ -125,13 +125,157 @@ function revealInner(range: Range, row: HTMLElement): void {
   }
 }
 
-/** Find over the model (every row, folds open); a jump opens the match's folds, anchors its row, then highlights. */
-export function createChatFind(deps: {
+type FindDependencies = {
   parent: HTMLElement;
   context: ChatContext;
   state: () => ChatState;
   controls: EngineControls;
+};
+
+function findRow(parent: HTMLElement, itemId: string) {
+  return parent.querySelector<HTMLElement>(`[data-chat-canvas] [data-item-id="${CSS.escape(itemId)}"]`);
+}
+
+function scrollFindTo(controls: EngineControls, itemId: string, offset: number) {
+  controls.setScrollMode?.({ kind: 'anchor', itemId, edge: 'top', offset });
+}
+
+/** The part of the scroller not covered by the composer floating over its bottom. */
+function findBand(deps: FindDependencies) {
+  const box = deps.parent.querySelector('[data-chat-scroll]')?.getBoundingClientRect() ?? { top: 0, bottom: 0 };
+  const slot = deps.controls.composerSlot?.getBoundingClientRect();
+  const covered = slot && slot.height > 0 && slot.top > box.top && slot.top < box.bottom;
+  return { top: box.top, bottom: covered ? slot.top : box.bottom };
+}
+
+function allFindUnits(deps: FindDependencies) {
+  const state = deps.state();
+  const caches: ChatCaches = { ...deps.context.sharedCaches, ...state.parseCaches };
+  // Every row the transcript can show: flattened like the engine does, with all folds open.
+  const { committedTurns, activeTurnSnapshot: live } = state.transcript.state;
+  const ctx = (active: boolean) => ({ ...segmentCtxFor(deps.context, state, caches, active), revealAllFolds: true });
+  const head = flattenTier(committedTurns, ctx(false), SEGMENTERS, UNIT_REGISTRY);
+  const dayKey = trailingDayKey(committedTurns, undefined, ctx(false).latestTurnId);
+  const tail = live ? flattenTier([live], ctx(true), SEGMENTERS, UNIT_REGISTRY, head.at(-1)?.kind, dayKey) : [];
+  return { units: [...head, ...tail], caches };
+}
+
+function searchFindMatches(deps: FindDependencies, query: string) {
+  const { units, caches } = allFindUnits(deps);
+  const needle = query.toLowerCase();
+  const found: Match[] = [];
+  units.forEach((unit, order) => {
+    const msg = unit.data as ChatMessage;
+    const userCard = unit.kind === 'message' && msg.role === 'user' && !msg.guguDelivery;
+    const entry = { unit, order, parts: unitParts(unit, caches), userCard };
+    entry.parts.forEach((p, part) => {
+      const hay = p.text.toLowerCase();
+      for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + needle.length)) {
+        found.push({ entry, part, start: at });
+      }
+    });
+  });
+  return { units, found };
+}
+
+
+function expectedFindOffset(deps: FindDependencies, match: Match) {
+  const isOpen = (gate: FoldGate) => deps.state().viewState.isCollapsed(gate.id) === gate.stored;
+  return match.entry.parts
+    .slice(0, match.part)
+    .filter((p) => p.gates.every(isOpen))
+    .reduce((n, p) => n + nonWs(p.text), nonWs((match.entry.parts[match.part] as Part).text.slice(0, match.start)));
+}
+
+function observeFindCanvas(parent: HTMLElement, range: Range | null, onChange: () => void) {
+  const canvas = parent.querySelector('[data-chat-canvas]');
+  if (!range || !canvas) return null;
+  const observer = new MutationObserver(onChange);
+  observer.observe(canvas, { childList: true, subtree: true, characterData: true });
+  return observer;
+}
+
+function firstFindMatch(deps: FindDependencies, units: RenderUnit[], matches: Match[]) {
+  // Start at the first match at or below the top row on screen.
+  const view = findBand(deps);
+  const top = [...deps.parent.querySelectorAll<HTMLElement>('[data-chat-canvas] [data-item-id]')]
+    .filter((row) => row.getBoundingClientRect().bottom > view.top && row.getBoundingClientRect().height > 0)
+    .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
+  const topOrder = top ? units.findIndex((u) => u.itemId === top.dataset.itemId) : 0;
+  return matches.length === 0 ? -1 : Math.max(0, matches.findIndex((m) => m.entry.order >= topOrder));
+}
+
+function openFindMatch(state: ChatState, m: Match) {
+  const itemId = m.entry.unit.itemId;
+  batch(() => {
+    for (const gate of [...(m.entry.unit.folds ?? []), ...(m.entry.parts[m.part] as Part).gates]) {
+      state.viewState.setCollapsed(gate.id, gate.stored);
+    }
+    if (m.entry.userCard && state.expandedUserId.get() !== itemId) state.expandedUserId.set(itemId);
+  });
+}
+
+function settleFindMatch(deps: FindDependencies, itemId: string, {
+  locate, show, setFrame,
+}: {
+  locate: (row: HTMLElement) => Range | null;
+  show: (range: Range | null) => void;
+  setFrame: (frame: number) => void;
 }) {
+  let frames = 0;
+  let last = '';
+  const tick = () => {
+    setFrame(0);
+    const row = findRow(deps.parent, itemId);
+    if (!row && ++frames === 2) scrollFindTo(deps.controls, itemId, -(findBand(deps).bottom - findBand(deps).top) / 3);
+    const found = row ? locate(row) : null;
+    // Settled = the match sits at the same place in an unchanged row for two frames running.
+    const rowBox = row?.getBoundingClientRect();
+    const sig = found && rowBox
+      ? `${Math.round(found.getBoundingClientRect().top - rowBox.top)}|${Math.round(rowBox.height)}`
+      : '';
+    if (row && found && rowBox && (sig === last || frames >= MAX_FRAMES)) {
+      revealInner(found, row);
+      const hit = found.getBoundingClientRect();
+      const view = findBand(deps);
+      if (hit.top < view.top + 24 || hit.bottom > view.bottom - 24) {
+        scrollFindTo(deps.controls, itemId, hit.top - rowBox.top + hit.height / 2 - (view.bottom - view.top) / 2);
+      }
+      return show(found);
+    }
+    if (row) frames++;
+    last = sig;
+    if (frames >= MAX_FRAMES) return show(null);
+    setFrame(requestAnimationFrame(tick));
+  };
+  setFrame(requestAnimationFrame(tick));
+}
+
+function openFindItem(state: ChatState, unit: RenderUnit, opts?: { preserveActivity?: boolean }) {
+  const itemId = unit.itemId;
+  batch(() => {
+    for (const gate of unit.folds ?? []) {
+      if (opts?.preserveActivity && gate.id === unit.activityFold) continue;
+      state.viewState.setCollapsed(gate.id, gate.stored);
+    }
+    if (unit.kind === 'message' && (unit.data as ChatMessage).conversationNarration) {
+      state.viewState.setCollapsed(`${itemId}:conversation-text`, true);
+    }
+  });
+}
+
+function stepFindMatch(matches: Match[], was: Match | undefined, direction: 'next' | 'prev') {
+  const n = matches.length;
+  // The same match again (the transcript may have grown or been paged in around it), else start over.
+  const same = (m: Match) =>
+    !!was && m.entry.unit.id === was.entry.unit.id && m.part === was.part && m.start === was.start;
+  const at = matches.findIndex(same);
+  if (at === -1) return n === 0 ? -1 : direction === 'next' ? 0 : n - 1;
+  return (at + (direction === 'next' ? 1 : n - 1)) % n;
+}
+
+/** Find over the model (every row, folds open); a jump opens the match's folds, anchors its row, then highlights. */
+export function createChatFind(deps: FindDependencies) {
   const token = {};
   let query = '';
   let matches: Match[] = [];
@@ -141,108 +285,30 @@ export function createChatFind(deps: {
   let identityFrame = 0;
   let observer: MutationObserver | null = null;
 
-  const rowOf = (itemId: string) =>
-    deps.parent.querySelector<HTMLElement>(`[data-chat-canvas] [data-item-id="${CSS.escape(itemId)}"]`);
-  const isOpen = (gate: FoldGate) => deps.state().viewState.isCollapsed(gate.id) === gate.stored;
-  /** The part of the scroller not covered by the composer floating over its bottom. */
-  const band = () => {
-    const box = deps.parent.querySelector('[data-chat-scroll]')?.getBoundingClientRect() ?? { top: 0, bottom: 0 };
-    const slot = deps.controls.composerSlot?.getBoundingClientRect();
-    const covered = slot && slot.height > 0 && slot.top > box.top && slot.top < box.bottom;
-    return { top: box.top, bottom: covered ? slot.top : box.bottom };
-  };
-  const scrollTo = (itemId: string, offset: number) =>
-    deps.controls.setScrollMode?.({ kind: 'anchor', itemId, edge: 'top', offset });
-  const expected = (m: Match) =>
-    m.entry.parts
-      .slice(0, m.part)
-      .filter((p) => p.gates.every(isOpen))
-      .reduce((n, p) => n + nonWs(p.text), nonWs((m.entry.parts[m.part] as Part).text.slice(0, m.start)));
-
-  const allUnits = () => {
-    const state = deps.state();
-    const caches: ChatCaches = { ...deps.context.sharedCaches, ...state.parseCaches };
-    // Every row the transcript can show: flattened like the engine does, with all folds open.
-    const { committedTurns, activeTurnSnapshot: live } = state.transcript.state;
-    const ctx = (active: boolean) => ({ ...segmentCtxFor(deps.context, state, caches, active), revealAllFolds: true });
-    const head = flattenTier(committedTurns, ctx(false), SEGMENTERS, UNIT_REGISTRY);
-    const dayKey = trailingDayKey(committedTurns, undefined, ctx(false).latestTurnId);
-    const tail = live ? flattenTier([live], ctx(true), SEGMENTERS, UNIT_REGISTRY, head.at(-1)?.kind, dayKey) : [];
-    return { units: [...head, ...tail], caches };
-  };
-
-  const search = () => {
-    const { units, caches } = allUnits();
-    const needle = query.toLowerCase();
-    const found: Match[] = [];
-    units.forEach((unit, order) => {
-      const msg = unit.data as ChatMessage;
-      const userCard = unit.kind === 'message' && msg.role === 'user' && !msg.guguDelivery;
-      const entry = { unit, order, parts: unitParts(unit, caches), userCard };
-      entry.parts.forEach((p, part) => {
-        const hay = p.text.toLowerCase();
-        for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + needle.length)) {
-          found.push({ entry, part, start: at });
-        }
-      });
-    });
-    return { units, found };
-  };
+  const expected = (match: Match) => expectedFindOffset(deps, match);
 
   const show = (next: Range | null) => {
     range = next;
     paintFindHighlight(deps.parent.ownerDocument, token, next);
     observer?.disconnect();
     observer = null;
-    const canvas = deps.parent.querySelector('[data-chat-canvas]');
-    if (!next || !canvas) return;
     // A recycled or re-rendered row detaches the range: find the match again in the same row.
-    observer = new MutationObserver(() => {
+    observer = observeFindCanvas(deps.parent, next, () => {
       const m = matches[current];
-      const row = m && !frame && !range?.startContainer.isConnected ? rowOf(m.entry.unit.itemId) : null;
+      const row = m && !frame && !range?.startContainer.isConnected ? findRow(deps.parent, m.entry.unit.itemId) : null;
       if (!m || !row) return;
       range = locateFindRange(row, query, expected(m), srOnly);
       paintFindHighlight(deps.parent.ownerDocument, token, range);
     });
-    observer.observe(canvas, { childList: true, subtree: true, characterData: true });
   };
 
-  const reveal = (m: Match) => {
-    const s = deps.state();
-    const itemId = m.entry.unit.itemId;
-    batch(() => {
-      for (const gate of [...(m.entry.unit.folds ?? []), ...(m.entry.parts[m.part] as Part).gates]) {
-        s.viewState.setCollapsed(gate.id, gate.stored);
-      }
-      if (m.entry.userCard && s.expandedUserId.get() !== itemId) s.expandedUserId.set(itemId);
+  const reveal = (match: Match) => {
+    openFindMatch(deps.state(), match);
+    settleFindMatch(deps, match.entry.unit.itemId, {
+      locate: (row) => locateFindRange(row, query, expected(match), srOnly),
+      show,
+      setFrame: (id) => { frame = id; },
     });
-    let frames = 0;
-    let last = '';
-    const tick = () => {
-      frame = 0;
-      const row = rowOf(itemId);
-      if (!row && ++frames === 2) scrollTo(itemId, -(band().bottom - band().top) / 3);
-      const found = row ? locateFindRange(row, query, expected(m), srOnly) : null;
-      // Settled = the match sits at the same place in an unchanged row for two frames running.
-      const rowBox = row?.getBoundingClientRect();
-      const sig = found && rowBox
-        ? `${Math.round(found.getBoundingClientRect().top - rowBox.top)}|${Math.round(rowBox.height)}`
-        : '';
-      if (row && found && rowBox && (sig === last || frames >= MAX_FRAMES)) {
-        revealInner(found, row);
-        const hit = found.getBoundingClientRect();
-        const view = band();
-        if (hit.top < view.top + 24 || hit.bottom > view.bottom - 24) {
-          scrollTo(itemId, hit.top - rowBox.top + hit.height / 2 - (view.bottom - view.top) / 2);
-        }
-        return show(found);
-      }
-      if (row) frames++;
-      last = sig;
-      if (frames >= MAX_FRAMES) return show(null);
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
   };
 
   const go = (index: number): ChatFindStatus => {
@@ -259,30 +325,15 @@ export function createChatFind(deps: {
     matches = [];
     // Clearing (also on every model swap) must not measure the DOM.
     if (!query) return go(-1);
-    const { units, found } = search();
+    const { units, found } = searchFindMatches(deps, query);
     matches = found;
-    // Start at the first match at or below the top row on screen.
-    const view = band();
-    const top = [...deps.parent.querySelectorAll<HTMLElement>('[data-chat-canvas] [data-item-id]')]
-      .filter((row) => row.getBoundingClientRect().bottom > view.top && row.getBoundingClientRect().height > 0)
-      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
-    const topOrder = top ? units.findIndex((u) => u.itemId === top.dataset.itemId) : 0;
-    return go(matches.length === 0 ? -1 : Math.max(0, matches.findIndex((m) => m.entry.order >= topOrder)));
+    return go(firstFindMatch(deps, units, matches));
   };
 
   const openItem = (itemId: string, opts?: { preserveActivity?: boolean }): boolean => {
-    const unit = allUnits().units.find(unit => unit.itemId === itemId);
+    const unit = allFindUnits(deps).units.find(unit => unit.itemId === itemId);
     if (!unit) return false;
-    const state = deps.state();
-    batch(() => {
-      for (const gate of unit.folds ?? []) {
-        if (opts?.preserveActivity && gate.id === unit.activityFold) continue;
-        state.viewState.setCollapsed(gate.id, gate.stored);
-      }
-      if (unit.kind === 'message' && (unit.data as ChatMessage).conversationNarration) {
-        state.viewState.setCollapsed(`${itemId}:conversation-text`, true);
-      }
-    });
+    openFindItem(deps.state(), unit, opts);
     return true;
   };
 
@@ -294,7 +345,7 @@ export function createChatFind(deps: {
     revealItem(itemId: string): boolean {
       if (!openItem(itemId)) return false;
       const state = deps.state();
-      scrollTo(itemId, -8);
+      scrollFindTo(deps.controls, itemId, -8);
       // The process has its own bounded scroll viewport; position its actual row too.
       cancelAnimationFrame(identityFrame);
       identityFrame = requestAnimationFrame(() => {
@@ -304,14 +355,8 @@ export function createChatFind(deps: {
     },
     step(direction: 'next' | 'prev'): ChatFindStatus {
       const was = matches[current];
-      matches = query ? search().found : [];
-      const n = matches.length;
-      // The same match again (the transcript may have grown or been paged in around it), else start over.
-      const same = (m: Match) =>
-        !!was && m.entry.unit.id === was.entry.unit.id && m.part === was.part && m.start === was.start;
-      const at = matches.findIndex(same);
-      if (at === -1) return go(n === 0 ? -1 : direction === 'next' ? 0 : n - 1);
-      return go((at + (direction === 'next' ? 1 : n - 1)) % n);
+      matches = query ? searchFindMatches(deps, query).found : [];
+      return go(stepFindMatch(matches, was, direction));
     },
     clear: () => { cancelAnimationFrame(identityFrame); void find(''); },
   };
