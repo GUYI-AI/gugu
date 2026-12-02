@@ -472,7 +472,7 @@ export function useHistoryBulk(deps: {
           toast({
             title: done.length === 1 ? t('sessionHistory.restoredToast') : t('sessionHistory.restoredMany', { count: done.length }),
             duration: UNDO_DWELL_MS,
-            action: { label: t('sessionHistory.undo'), onClick: () => archiveRows(restored, true, false) },
+            action: { label: t('sessionHistory.undo'), onClick: () => archiveRows(restored, false) },
           });
         }
       }
