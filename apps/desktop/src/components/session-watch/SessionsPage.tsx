@@ -70,7 +70,7 @@ export function SessionActions({
   const [draftTitle, setDraftTitle] = useState('')
   const reason = (err: unknown): string => err instanceof Error ? err.message : String(err)
   const failed = (err: unknown): void => toast(t('agentWatch.sessions.actionFailed'), 'error', reason(err))
-  const update = (target: { deviceId: string; session: SessionpageSessionSummary }, patch: { pinned?: boolean; archived?: true; removeSocialIdentity?: boolean }): void => {
+  const update = (target: { deviceId: string; session: SessionpageSessionSummary }, patch: { pinned?: boolean; archived?: true }): void => {
     updateSession(target.deviceId, { conversationId: target.session.conversationId, ...patch })
       .then((next) => { if (next.archived) onArchived?.() })
       .catch(failed)
@@ -81,7 +81,7 @@ export function SessionActions({
     rename: () => { setDraftTitle(target.session.title); setError(null); setRenaming(target) },
     archive: () => confirmArchive({
       childCount: 0,
-      proceed: (_withChildren, removeSocialIdentity) => update(target, { archived: true, removeSocialIdentity }),
+      proceed: () => update(target, { archived: true }),
     }),
   })
   const rename = (): void => {

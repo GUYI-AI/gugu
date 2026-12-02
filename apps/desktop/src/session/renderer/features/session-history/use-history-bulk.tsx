@@ -387,14 +387,13 @@ export function useHistoryBulk(deps: {
     });
   };
 
-  const archiveRows = (rows: readonly SelectedSession[], removeSocialIdentity: boolean, undoable: boolean) =>
+  const archiveRows = (rows: readonly SelectedSession[], undoable: boolean) =>
     runBatch<ArchiveOutcome>(
       'archive',
       rows,
       async (row) => {
         const outcome = await rpcOn(machineArg(row.machine)).sessions.archiveSession(row.projectId, row.sessionId, {
           withChildren: false,
-          removeSocialIdentity,
         });
         // 归档掉正开着的那条,屏上那一块跟着收(与 archiveSessionNow 同一步)。
         for (const ref of outcome.archived) leaveSessionView(ref.projectId, ref.sessionId);
@@ -409,7 +408,7 @@ export function useHistoryBulk(deps: {
             description: text,
             variant: 'destructive',
             duration: Infinity,
-            action: { label: t('common.retry'), onClick: () => archiveRows(failed.map(({ item }) => item), removeSocialIdentity, undoable) },
+            action: { label: t('common.retry'), onClick: () => archiveRows(failed.map(({ item }) => item), undoable) },
           });
         } else if (notAttempted.length > 0) {
           toast({
@@ -473,7 +472,7 @@ export function useHistoryBulk(deps: {
           toast({
             title: done.length === 1 ? t('sessionHistory.restoredToast') : t('sessionHistory.restoredMany', { count: done.length }),
             duration: UNDO_DWELL_MS,
-            action: { label: t('sessionHistory.undo'), onClick: () => archiveRows(restored, true, false) },
+            action: { label: t('sessionHistory.undo'), onClick: () => archiveRows(restored, false) },
           });
         }
       }
@@ -497,7 +496,7 @@ export function useHistoryBulk(deps: {
       childCount: 0,
       title,
       confirmLabel: scope.kind === 'one' ? undefined : t('sessionHistory.archiveCountTitle', { count: rows.length }),
-      proceed: (_withChildren, removeSocialIdentity) => archiveRows(rows, removeSocialIdentity, true),
+      proceed: () => archiveRows(rows, true),
     });
   };
 

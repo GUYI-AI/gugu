@@ -322,12 +322,11 @@ class SessionKeyboardNavStore {
   private _archiveCursorSession(node: SidebarNavNode & { kind: 'conversation' }): void {
     withMountedSession(node.projectId, node.sessionId, () => {
       // The second press asks the one archive confirmation (archive-session-flow `confirmArchive`), like every other
-      // archive entry: it is the dialog that says whether the agent also leaves its groups and contacts. Scope stays
-      // this one session.
+      // archive entry. Scope stays this one session.
       confirmArchive({
         childCount: 0,
-        proceed: (_withChildren, removeSocialIdentity) => {
-          archiveSessionNow({ projectId: node.projectId, sessionId: node.sessionId, withChildren: false, removeSocialIdentity });
+        proceed: () => {
+          archiveSessionNow({ projectId: node.projectId, sessionId: node.sessionId, withChildren: false });
           // Then on to the next item of the list the user sees, as the old sidebar did. #2548 that is the one list's next row
           // (the one before it at the end), which the chat list opens as ⌘↓ does; no other row = the New task page.
           if (!openOneListNeighbour()) runInAction(() => this._applyNow({ kind: 'new-session' }));

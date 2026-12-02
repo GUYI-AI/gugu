@@ -50,7 +50,7 @@ async function resolveAgentArchiveTarget(agentUserId: string): Promise<ArchiveTa
 
 export async function archiveOwnedAgent(agentUserId: string, options: AgentArchiveOptions = {}): Promise<void> {
   if (options.removeSocialIdentity !== undefined && typeof options.removeSocialIdentity !== 'boolean') throw new Error('removeSocialIdentity must be a boolean')
-  const removeSocialIdentity = options.removeSocialIdentity ?? true
+  const removeSocialIdentity = options.removeSocialIdentity ?? false
   const target = await resolveAgentArchiveTarget(agentUserId)
   if (!target) {
     if (!removeSocialIdentity) throw new Error(i18n.t('confirmations.archiveAgentNoTask', { ns: 'contacts' }))
@@ -67,19 +67,19 @@ export async function archiveOwnedAgent(agentUserId: string, options: AgentArchi
 
 /**
  * The chat list, contacts and agent settings archive an agent through the one archive confirmation (archive-session-flow
- * `confirmArchive`); an orphan identity (no task left) can only be archived by removing it, so its option stays ticked.
+ * `confirmArchive`). Archiving keeps the identity; an orphan identity (no task left) can only be archived by removing it.
  */
 export async function confirmOwnedAgentArchive(agentUserId: string, name: string, archive: (id: string, options: AgentArchiveOptions) => Promise<void>): Promise<boolean> {
   const target = await resolveAgentArchiveTarget(agentUserId)
-  const choice = await new Promise<boolean | null>((resolve) => confirmArchive({
+  const confirmed = await new Promise<boolean>((resolve) => confirmArchive({
     childCount: 0,
     description: i18n.t(target ? 'confirmations.archiveAgent' : 'confirmations.archiveAgentNoTask', { ns: 'contacts', name }),
-    identity: target ? 'choice' : 'only',
-    proceed: (_withChildren, removeSocialIdentity) => resolve(removeSocialIdentity),
-    onCancel: () => resolve(null),
+    alwaysAsk: !target,
+    proceed: () => resolve(true),
+    onCancel: () => resolve(false),
   }))
-  if (choice === null) return false
-  await archive(agentUserId, { removeSocialIdentity: choice })
+  if (!confirmed) return false
+  await archive(agentUserId, { removeSocialIdentity: !target })
   return true
 }
 

@@ -1,7 +1,7 @@
 /**
- * 一个弹窗还开着时又来一次请求(通讯录里先后点两个 agent 的「归档 Agent」),换上来的是一个新弹窗:勾选回到它自己的默认值。
+ * 一个弹窗还开着时又来一次请求(先后点两条会话的「归档」),换上来的是一个新弹窗:勾选回到它自己的默认值。
  *
- * 从前内容组件不换 key,上一个弹窗里取消掉的「同时移出所有群和联系人」被带到下一个 agent 的确认框上。
+ * 从前内容组件不换 key,上一个弹窗里勾上的选项被带到下一个确认框上。
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createRoot, type Root } from 'react-dom/client';
@@ -35,12 +35,12 @@ afterEach(() => {
 });
 
 const optionBox = () => document.querySelector<HTMLElement>('[role="dialog"] [role="checkbox"]');
-const archive = (name: string, onSuccess: (result: { optionChecked: boolean }) => void) => showModal('confirmActionModal', {
+const archive = (name: string, onSuccess: (result: { scopeChecked: boolean }) => void) => showModal('confirmActionModal', {
   title: 'Archive agent',
   description: `Archive ${name}?`,
   confirmLabel: 'Archive',
   variant: 'default',
-  option: { label: 'Also remove from groups and contacts', defaultChecked: true },
+  scopeLabel: 'Also archive its child sessions',
   onSuccess,
 });
 
@@ -55,17 +55,17 @@ it('a request that replaces an open dialog starts from its own defaults, and con
   const first = vi.fn();
   const second = vi.fn();
   archive('Bill', first);
-  await until('the first dialog is open', () => optionBox()?.getAttribute('aria-checked') === 'true');
+  await until('the first dialog is open', () => optionBox()?.getAttribute('aria-checked') === 'false');
   await userEvent.click(optionBox()!);
-  await until('the option is unticked', () => optionBox()?.getAttribute('aria-checked') === 'false');
+  await until('the option is ticked', () => optionBox()?.getAttribute('aria-checked') === 'true');
 
   archive('Research', second);
   await until('the second dialog is shown', () => document.querySelector('[role="dialog"]')?.textContent?.includes('Archive Research?') === true);
-  expect(optionBox()?.getAttribute('aria-checked')).toBe('true');
+  expect(optionBox()?.getAttribute('aria-checked')).toBe('false');
 
   const confirm = [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent?.includes('Archive'));
   await userEvent.click(confirm!);
   await until('the modal is closed', () => !modalStore.isOpen);
   expect(first).not.toHaveBeenCalled();
-  expect(second).toHaveBeenCalledWith(expect.objectContaining({ optionChecked: true }));
+  expect(second).toHaveBeenCalledWith(expect.objectContaining({ scopeChecked: false }));
 });

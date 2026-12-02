@@ -10,7 +10,7 @@ import { projectManager } from '@main/core/projects/project-manager';
 import { cleanupDetachedSessions, sessionWorkspaceManager } from './session-workspace-manager';
 import { log } from '@main/lib/logger';
 import { setSessionArchival, sessionArchivalState, serializeSessionArchival } from './session-archival';
-import { sessionIdentityHost } from './session-identity-host';
+import { connectedSessionIdentityHost, sessionIdentityHost } from './session-identity-host';
 import { archiveTimestamp, type RemovedSessionIdentity } from '@gugu/core/shared/sessionArchival';
 import { archiveOnOtherMachine, familyOf } from './session-family';
 import { mapSessionRowToSession } from './utils';
@@ -59,7 +59,9 @@ export async function archiveSession(
     .where(and(eq(sessions.id, sessionId), eq(sessions.projectId, projectId)))
     .limit(1);
   if (!row) throw new Error(`Session not found: ${sessionId}`);
-  if (row.archivedAt && options.removeSocialIdentity === false) return { archived: [], unreached: [] };
+  // Archiving keeps the identity unless removal is asked for, or the cloud already removed it (a confirmed receipt).
+  const removeIdentity = options.removeSocialIdentity ?? Boolean(confirmedRemoval);
+  if (row.archivedAt && !removeIdentity) return { archived: [], unreached: [] };
 
   const { members, unreached } = options.withChildren
     ? await familyOf(sessionId)
@@ -72,19 +74,19 @@ export async function archiveSession(
       archived.push({ projectId: member.projectId, sessionId: member.id });
     }
   }
-  archived.push(...(await archiveOne(projectId, sessionId, options.skipTransportStop, options.removeSocialIdentity, confirmedRemoval)));
+  archived.push(...(await archiveOne(projectId, sessionId, options.skipTransportStop, removeIdentity, confirmedRemoval)));
   return { archived, unreached };
 }
 
 /**
  * 本机的一条:状态和拒投区间一起落库,再停运行时。工作区保留;身份按显式选项处理。
  */
-async function archiveOne(projectId: string, sessionId: string, skipTransportStop = false, removeSocialIdentity = true, confirmedRemoval?: RemovedSessionIdentity): Promise<ArchivedSessionRef[]> {
+async function archiveOne(projectId: string, sessionId: string, skipTransportStop = false, removeSocialIdentity = false, confirmedRemoval?: RemovedSessionIdentity): Promise<ArchivedSessionRef[]> {
   return serializeSessionArchival(sessionId, () => archiveOneLocked(projectId, sessionId, skipTransportStop, removeSocialIdentity, confirmedRemoval));
 }
 
 /** Caller holds serializeSessionArchival. */
-export async function archiveOneLocked(projectId: string, sessionId: string, skipTransportStop: boolean, removeSocialIdentity = true, confirmedRemoval?: RemovedSessionIdentity): Promise<ArchivedSessionRef[]> {
+export async function archiveOneLocked(projectId: string, sessionId: string, skipTransportStop: boolean, removeSocialIdentity = false, confirmedRemoval?: RemovedSessionIdentity): Promise<ArchivedSessionRef[]> {
   const [row] = await db
     .select({ runtime: sessions.runtime, archivedAt: sessions.archivedAt })
     .from(sessions)
@@ -147,7 +149,11 @@ async function restoreSessionLocked(projectId: string, sessionId: string): Promi
     .where(and(eq(sessions.id, sessionId), eq(sessions.projectId, projectId)))
     .limit(1);
   if (!row) throw new Error(`Session not found: ${sessionId}`);
-  const removedIdentity = sessionArchivalState(sessionId)?.removedIdentity;
+  // An archive that kept its identity may have outlived its retention: then the cloud removed it, and this restore
+  // takes a new identity like any restore of a removed one.
+  const removedIdentity = sessionArchivalState(sessionId)?.removedIdentity
+    ?? (row.archivedAt ? await connectedSessionIdentityHost()?.cloudRemovedIdentity?.(sessionId) : null)
+    ?? undefined;
   if (removedIdentity) await sessionIdentityHost().restore({ projectId, sessionId }, removedIdentity);
   // Hydrate/validate the lifecycle while the row is still archived. Commit its
   // receipts, archival interval and project visibility together before publishing.

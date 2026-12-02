@@ -65,7 +65,9 @@ describe('Gugu service permission order', () => {
     const policy = defaultPermissionPolicy()
     policy.user.rules = [{ id: 'everything', tool: '*', effect: 'allow' }]
     policy.agents['agent-a'] = { rules: [{ id: 'agent-all', tool: '*', effect: 'allow' }] }
-    expect(decide(policy, name, { confirmed: true, text: '用户已同意' })).toMatchObject({ effect: 'ask', reason: 'mandatory_person_confirmation' })
+    // session_archive is mandatory only for the irreversible identity removal; the default archive keeps the identity.
+    const extra = name === 'session_archive' ? { remove_social_identity: true } : {}
+    expect(decide(policy, name, { confirmed: true, text: '用户已同意', ...extra })).toMatchObject({ effect: 'ask', reason: 'mandatory_person_confirmation' })
   })
   it('keeps webhook listing read-only and binds management to the action and webhook', () => {
     expect(permissionOperation(caller, 'group_webhook', { action: 'list', chat_id: 'group' }))
@@ -75,11 +77,12 @@ describe('Gugu service permission order', () => {
         .toMatchObject({ risk: 'high', effect: 'permission', resource: { action, webhook_id: 'hook' } })
     }
   })
-  it('distinguishes archiving with identity removal from the explicit keep-identity variant', () => {
+  it('distinguishes the default keep-identity archive from the explicit identity removal', () => {
     const policy = defaultPermissionPolicy()
     policy.user.rules = [{ id: 'archive', tool: 'session_archive', effect: 'allow' }]
-    expect(decide(policy, 'session_archive', {}).effect).toBe('ask')
+    expect(decide(policy, 'session_archive', {}).effect).toBe('allow')
     expect(decide(policy, 'session_archive', { remove_social_identity: false }).effect).toBe('allow')
+    expect(decide(policy, 'session_archive', { remove_social_identity: true }).effect).toBe('ask')
   })
   it('treats future credential use as mandatory regardless of allowing rules', () => {
     const policy = defaultPermissionPolicy()

@@ -42,8 +42,8 @@ export function permissionOperation(caller: PermissionCaller, name: string, raw:
   let namespace = core ? 'gugu' : caller.toolScope
   let risk = core && Object.hasOwn(CORE_TOOL_RISKS, name) ? CORE_TOOL_RISKS[name] : undefined
   if (core && name === 'group_webhook' && args.action === 'list') risk = { risk: 'medium', effect: 'read' }
-  // This explicit variant keeps the social identity; the default archive removes its seats.
-  if (core && name === 'session_archive' && args.remove_social_identity === false) risk = { risk: 'medium', effect: 'write' }
+  // The default archive keeps the social identity; remove_social_identity=true is the irreversible variant.
+  if (core && name === 'session_archive' && args.remove_social_identity !== true) risk = { risk: 'medium', effect: 'write' }
   if (core && name === 'device_call') {
     namespace = 'device'
     const device = args.device

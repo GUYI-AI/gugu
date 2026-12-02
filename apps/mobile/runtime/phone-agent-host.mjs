@@ -634,7 +634,7 @@ async function cancelPhoneAgent(host, agent, options = {}) {
   return { cancelled }
 }
 
-async function archivePhoneAgent(host, agent, removeSocialIdentity = true) {
+async function archivePhoneAgent(host, agent, removeSocialIdentity = false) {
   const { store, inboxScans } = host
   if (typeof removeSocialIdentity !== 'boolean') throw new Error('removeSocialIdentity must be a boolean')
   if (agent.status === 'archived' && (!removeSocialIdentity || agent.removedIdentity)) return false

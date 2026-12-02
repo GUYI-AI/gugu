@@ -100,6 +100,7 @@ const identityHost = {
   archive: vi.fn(async (_sessionId: string, confirmedRemoval?: RemovedSessionIdentity): Promise<RemovedSessionIdentity | null> => confirmedRemoval ?? null),
   release: vi.fn(async (_identity: RemovedSessionIdentity) => {}),
   restore: vi.fn(async (_target: { projectId: string; sessionId: string }, _identity: RemovedSessionIdentity) => {}),
+  cloudRemovedIdentity: vi.fn(async (_sessionId: string): Promise<RemovedSessionIdentity | null> => null),
 };
 
 beforeEach(async () => {
@@ -111,6 +112,7 @@ beforeEach(async () => {
   mocks.owner = null;
   identityHost.archive.mockReset(); identityHost.archive.mockImplementation(async (_id, receipt) => receipt ?? null);
   identityHost.release.mockReset(); identityHost.restore.mockReset();
+  identityHost.cloudRemovedIdentity.mockReset(); identityHost.cloudRemovedIdentity.mockResolvedValue(null);
   setSessionIdentityHost(identityHost);
 });
 /** Sessions session-life was asked to archive, in call order (every interrupt here must carry reason 'archive'). */
@@ -178,7 +180,7 @@ describe('archiveSession', () => {
     insertSession('needs-cloud');
     const receipt = Promise.withResolvers<RemovedSessionIdentity | null>();
     identityHost.archive.mockReturnValueOnce(receipt.promise);
-    const pending = archiveSession('p1', 'needs-cloud');
+    const pending = archiveSession('p1', 'needs-cloud', { removeSocialIdentity: true });
     await vi.waitFor(() => expect(identityHost.archive).toHaveBeenCalledWith('needs-cloud', undefined));
     expect(archivedAt('needs-cloud')).toBeNull();
     expect(mocks.stopped).toEqual([]);
@@ -188,19 +190,34 @@ describe('archiveSession', () => {
     expect(archivedAt('needs-cloud')).toBeNull();
     expect(identityHost.release).not.toHaveBeenCalled();
     identityHost.archive.mockResolvedValueOnce({ userId: 'old-identity', removedAt: '2026-10-31T00:00:00Z' });
-    await archiveSession('p1', 'needs-cloud');
+    await archiveSession('p1', 'needs-cloud', { removeSocialIdentity: true });
     expect(archivedAt('needs-cloud')).not.toBeNull();
     expect(identityHost.release).toHaveBeenCalledWith({ userId: 'old-identity', removedAt: '2026-10-31T00:00:00Z' });
   });
 
-  it('keeps the existing offline archive and restore path when removal is explicitly false', async () => {
+  it('archive keeps the identity by default: offline archive and restore never touch it', async () => {
     insertSession('offline');
     setSessionIdentityHost(null);
-    await archiveSession('p1', 'offline', { removeSocialIdentity: false });
+    await archiveSession('p1', 'offline');
     expect(archivedAt('offline')).not.toBeNull();
     await expect(restoreSession('p1', 'offline')).resolves.toMatchObject({ id: 'offline', archivedAt: null });
     expect(identityHost.archive).not.toHaveBeenCalled();
     expect(identityHost.restore).not.toHaveBeenCalled();
+  });
+
+  it('restores a kept identity as is, and an identity the cloud removed past the retention with a new one', async () => {
+    insertSession('kept');
+    insertSession('outlived');
+    await archiveSession('p1', 'kept');
+    await archiveSession('p1', 'outlived');
+    expect(identityHost.archive).not.toHaveBeenCalled();
+    await restoreSession('p1', 'kept');
+    expect(identityHost.cloudRemovedIdentity).toHaveBeenCalledWith('kept');
+    expect(identityHost.restore).not.toHaveBeenCalled();
+    const receipt = { userId: 'reaped-identity', removedAt: '2026-12-02T00:00:00Z' };
+    identityHost.cloudRemovedIdentity.mockResolvedValueOnce(receipt);
+    await expect(restoreSession('p1', 'outlived')).resolves.toMatchObject({ id: 'outlived', archivedAt: null });
+    expect(identityHost.restore).toHaveBeenCalledExactlyOnceWith({ projectId: 'p1', sessionId: 'outlived' }, receipt);
   });
 
   it('restores the same session with history, files and config while replacing only its removed identity', async () => {
@@ -212,7 +229,7 @@ describe('archiveSession', () => {
     fixture.sqlite.prepare("INSERT INTO messages (id, session_id, content, sender) VALUES ('old-message', 'same-task', 'original history', 'user')").run();
     const receipt = { userId: 'old-identity', removedAt: '2026-10-31T00:00:00Z' };
     identityHost.archive.mockResolvedValueOnce(receipt);
-    await archiveSession('p1', 'same-task');
+    await archiveSession('p1', 'same-task', { removeSocialIdentity: true });
     identityHost.restore.mockRejectedValueOnce(new Error('new identity provisioning unavailable'));
     await expect(restoreSession('p1', 'same-task')).rejects.toThrow('provisioning unavailable');
     expect(archivedAt('same-task')).not.toBeNull();
