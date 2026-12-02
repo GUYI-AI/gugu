@@ -53,6 +53,26 @@ export async function switchExtensionVariant(id: string, name: string, consent?:
   return { installed: true as const, outcome: 'confirmed' as const, ...summary, manifest: done.installed.manifest, rootDir: done.installed.rootDir, asked: done.asked, announced: done.announced };
 }
 
+async function applyVariantRemoval(
+  service: ReturnType<typeof extensionsService>,
+  id: string,
+  name: string,
+  prepared: ReturnType<typeof prepareVariant> | null,
+  dependencies: InstallDependencies,
+) {
+  if (prepared) {
+    try {
+      const switched = await switchExtensionVariant(id, 'upstream', { kind: 'given', digest: prepared.manifestDigest }, dependencies);
+      if (!switched.installed) return { removed: false as const, active: service.variants(id).active, outcome: switched.outcome };
+    } catch (error) { return { removed: false as const, active: service.variants(id).active, error: String(error) }; }
+  }
+  let result;
+  try { result = service.removeVariant(id, name); }
+  catch (error) { return { removed: false as const, active: service.variants(id).active, error: String(error) }; }
+  const announced = await announceInstalledChanged(dependencies.notifyInstalledChanged);
+  return { ...result, active: service.variants(id).active, announced };
+}
+
 /** Confirmation binds the fork, active variant and original that will replace it, including new permissions. */
 export async function removeExtensionVariant(id: string, name: string, consent?: HandedConsent, dependencies: InstallDependencies = {}) {
   const service = extensionsService();
@@ -79,17 +99,7 @@ export async function removeExtensionVariant(id: string, name: string, consent?:
     () => (dependencies.requestInstallConsent ?? requestExtensionInstallConsent)({ ...ask, sourceDir: service.variantDirectory(id, name) }),
     async () => {
       if (fingerprint() !== ask.manifestDigest) throw new Error('This fork changed while awaiting confirmation; read it and ask again.');
-      if (prepared) {
-        try {
-          const switched = await switchExtensionVariant(id, 'upstream', { kind: 'given', digest: prepared.manifestDigest }, dependencies);
-          if (!switched.installed) return { removed: false as const, active: service.variants(id).active, outcome: switched.outcome };
-        } catch (error) { return { removed: false as const, active: service.variants(id).active, error: String(error) }; }
-      }
-      let result;
-      try { result = service.removeVariant(id, name); }
-      catch (error) { return { removed: false as const, active: service.variants(id).active, error: String(error) }; }
-      const announced = await announceInstalledChanged(dependencies.notifyInstalledChanged);
-      return { ...result, active: service.variants(id).active, announced };
+      return applyVariantRemoval(service, id, name, prepared, dependencies);
     });
   if (done.outcome === 'ask') return { outcome: 'ask' as const, asks: true, ask };
   return done.outcome === 'confirmed' ? done.installed : { removed: false as const, outcome: done.outcome };
