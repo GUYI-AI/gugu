@@ -118,8 +118,37 @@ export async function projectRootPlacement(
   return { projectId: resolved.value.projectId, workspaceId: resolved.value.repositoryWorkspaceId };
 }
 
-/** Create and mount the child, make its first turn durable, then start the engine. */
-export async function createChildSession(input: {
+async function resolveChildEffort(input: ChildSessionInput, thinking: string): Promise<string | undefined> {
+  // An explicit null selects the harness model. Only an absent choice inherits.
+  const platform = input.platformModel === undefined && input.inheritPlatformModelFrom
+    ? await sessionPlatformModel(input.inheritPlatformModelFrom) : input.platformModel;
+  const { resolveCreateEffort } = await import('../../session-timeline/create-session');
+  const resolved = await resolveCreateEffort({
+    harness: input.provider,
+    sessionView: input.transport === 'pty' ? 'code' : 'general',
+    model: platform ? platformOptionId(platform.modelId) : input.model,
+    effort: thinking,
+  });
+  if (!resolved.ok) throw new Error(`${resolved.error.code}: ${resolved.error.message}`);
+  return resolved.value ?? undefined;
+}
+
+function childStartupOf(input: ChildSessionInput, prompt: string) {
+  const { provider, transport } = input;
+  const sessionId = randomUUID();
+  const messageId = randomUUID();
+  // PTY uses the provider's startup slot when available, otherwise its durable outbox.
+  const initialPrompt = transport === 'pty' && providerConsumesStartupPrompt(getPlugin(provider).capabilities.prompt, transport)
+    ? input.envelope(messageId, prompt)
+    : undefined;
+  // Every ACP cell starts with its first turn queued, so concurrent opens see the turn before startup settles.
+  const initialQueue = transport === 'acp'
+    ? [{ text: input.envelope(messageId, prompt), origin: 'communication' as const, kind: 'session-direct' as const }]
+    : undefined;
+  return { sessionId, messageId, initialPrompt, initialQueue };
+}
+
+type ChildSessionInput = {
   /** ACP creation that needs its identity at once (an App spawn): bind it before the row exists. */
   bindIdentityFirst?: boolean;
   ledger: ReturnType<typeof createStageLedger>;
@@ -140,35 +169,15 @@ export async function createChildSession(input: {
   awaitStart?: boolean;
   relations: InternalSessionRelations;
   signal?: AbortSignal;
-}): Promise<SessionRow> {
+};
+
+/** Create and mount the child, make its first turn durable, then start the engine. */
+export async function createChildSession(input: ChildSessionInput): Promise<SessionRow> {
   const { ledger, projectId, provider, transport, signal } = input;
-  let effort: string | undefined;
-  if (input.thinking !== undefined) {
-    // An explicit null selects the harness model. Only an absent choice inherits.
-    const platform = input.platformModel === undefined && input.inheritPlatformModelFrom
-      ? await sessionPlatformModel(input.inheritPlatformModelFrom) : input.platformModel;
-    const { resolveCreateEffort } = await import('../../session-timeline/create-session');
-    const resolved = await resolveCreateEffort({
-      harness: provider,
-      sessionView: transport === 'pty' ? 'code' : 'general',
-      model: platform ? platformOptionId(platform.modelId) : input.model,
-      effort: input.thinking,
-    });
-    if (!resolved.ok) throw new Error(`${resolved.error.code}: ${resolved.error.message}`);
-    effort = resolved.value ?? undefined;
-  }
+  const effort = input.thinking !== undefined ? await resolveChildEffort(input, input.thinking) : undefined;
   const prompt = withActivitySource(input.prompt, input.sourceLink);
   const title = input.bindIdentityFirst ? await sessionNameFor(provider, input.title) : input.title?.trim() || undefined;
-  const sessionId = randomUUID();
-  const messageId = randomUUID();
-  // PTY uses the provider's startup slot when available, otherwise its durable outbox.
-  const initialPrompt = transport === 'pty' && providerConsumesStartupPrompt(getPlugin(provider).capabilities.prompt, transport)
-    ? input.envelope(messageId, prompt)
-    : undefined;
-  // Every ACP cell starts with its first turn queued, so concurrent opens see the turn before startup settles.
-  const initialQueue = transport === 'acp'
-    ? [{ text: input.envelope(messageId, prompt), origin: 'communication' as const, kind: 'session-direct' as const }]
-    : undefined;
+  const { sessionId, messageId, initialPrompt, initialQueue } = childStartupOf(input, prompt);
   signal?.throwIfAborted();
   const attach = () => attachAgentToSession({
     id: sessionId,
