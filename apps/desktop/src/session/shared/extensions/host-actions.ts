@@ -143,7 +143,7 @@ export type AppInstallConsentOutcome =
  * - `here`: this computer's agents, every one (`here:all`; an App nobody chose for reaches them, 125 10-06), kept with the
  *   install;
  * - `agent`: one of the person's agents — what the database keeps is the private chat with it (`id`);
- * - `group`: one of the person's groups, a project's marked (`project`).
+ * - `group`: one of the person's groups.
  */
 export interface EnablePlace {
   id: string;
@@ -151,7 +151,6 @@ export interface EnablePlace {
   name?: string;
   /** An agent's: who it is (its face's seed when it has no picture of its own). */
   agentId?: string;
-  project?: boolean;
   enabled: boolean;
   /** Drawn as the chat list draws it: an agent's face, a group's picture or the default group face. */
   avatar?: string | null;

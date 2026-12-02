@@ -684,12 +684,6 @@ export async function resolveChatIdOf(context, chatId, injected = {}) {
   return resolved
 }
 
-export async function ownerGroupIdsOf(context, injected = {}) {
-  const deps = createDeps(context, injected)
-  const groups = await ownerGroupsAs(deps, deps.context.agentId, 'group_folder_list')
-  return new Set(groups.map((group) => group.chat_id))
-}
-
 /**
  * A spawn's `chat_id`: the child joins it as its owner's agent, so it must be a group the owner is in — the list group_list
  * reads (list_owner_groups_as). One that is not, or names no chat, fails here, before any agent exists.

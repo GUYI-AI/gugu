@@ -163,15 +163,12 @@ vi.mock('@main/core/session-timeline/service', () => ({
       parentConversationId: row.parentSessionId ?? null,
       spawnedByExtensionId: row.spawnedByExtensionId ?? null,
       agent: String(row.id).startsWith('no-identity') ? null : { userId: String(row.id) },
+      bornInChatId: row.bornInChatId ?? null,
     })),
   }),
 }));
 /** 别的机器报来的会话(界面那份列表的行)与没问到的机器。 */
 let elsewhere: { sessions: Array<Record<string, unknown>>; unreached: Array<Record<string, unknown>> } = { sessions: [], unreached: [] };
-// A row's project as an App is told it: its project group's id (project-public-id.ts); 'p' is in group chat-p, others in none.
-vi.mock('@main/core/projects/project-public-id', () => ({
-  outwardProjectIdsOnMachines: async () => async (localId: string, deviceId: string | null) => (localId === 'p' && deviceId === null ? 'chat-p' : null),
-}));
 vi.mock('@main/core/sessions/session-family', () => ({
   otherMachines: () => ({ sessions: async () => elsewhere }),
 }));
@@ -555,12 +552,12 @@ describe('问题 13:扩展起的 agent 是一条独立会话(#5665),在这个扩
     ]);
   });
 
-  // API 70: the project an App reads is the one agents say (`project:<chat id>`), never this computer's row id.
-  it('projectId: the project group\'s id; null for a session in no project group', async () => {
-    agentRow('in-project');
+  // API 71: an App reads the chat a session was created in, never a project id.
+  it('chatId: the chat the session was created in; null for one created in none', async () => {
+    rows.push({ id: 'in-chat', runtime: 'acp', provider: 'claude', projectId: 'p', title: 'in chat', spawnedByExtensionId: null, bornInChatId: 'chat-1' });
     rows.push({ id: 'loose', runtime: 'acp', provider: 'claude', projectId: 'loose-row', title: 'loose', spawnedByExtensionId: null });
     const { agents: listed } = await listAgentsForApp(everyone);
-    expect(listed.map((agent) => [agent.agentId, agent.projectId])).toEqual([['user:in-project', 'chat-p'], ['user:loose', null]]);
+    expect(listed.map((agent) => [agent.agentId, agent.chatId])).toEqual([['user:in-chat', 'chat-1'], ['user:loose', null]]);
   });
 
   // A Gugu model's menu name, as kept with each session's decision; an engine's own model has none.

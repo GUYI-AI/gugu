@@ -7,9 +7,8 @@ function setup() {
   const auth = { userId: 'owner', accessToken: 'test-token' }
   const emdash = {
     connectionLocal: { setOwnerConnectionControl: vi.fn() },
-    setProjectGroupHost: vi.fn(), setAssistantProjectCleanupOwner: vi.fn(),
+    setAssistantProjectCleanupOwner: vi.fn(),
     runPendingAssistantProjectCleanup: vi.fn(async () => {}),
-    notifyProjectGroupBindingChanged: vi.fn(),
   }
   const getSessionpageAuth = vi.fn<() => Promise<typeof auth | null>>().mockResolvedValue(auth)
   const localDeviceId = vi.fn<() => Promise<string | null>>().mockResolvedValue('device')
@@ -27,11 +26,9 @@ function setup() {
     supabase: {},
     createLogger: () => ({ warn: vi.fn(), error: vi.fn() }),
     app: { once: vi.fn() },
-    createSessionpageProjectGroupHost: vi.fn(() => 'project-group-host'),
     retiredAssistantSessionBindings: vi.fn(async () => ['assistant-session']),
     listAgents: vi.fn(async () => ['roster']),
     onElectronCloudAnswer: vi.fn(),
-    onProjectGroupMappingChanged: vi.fn(),
     setSessionpageAgentCardRevoker: vi.fn(),
     revokeAgentCards: vi.fn(),
     process: { env: {} },
@@ -39,7 +36,7 @@ function setup() {
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    const ownerConnections =')
   const end = source.indexOf('    emdash.setSessionAdmissionPreparation', start)
-  const projectStart = source.indexOf('    // 项目的跨设备身份', end)
+  const projectStart = source.indexOf('    // 退役助理的项目登记清理', end)
   const projectEnd = source.indexOf('    const { sessionpagePlatformHooks, reconcile }', projectStart)
   if ([start, end, projectStart, projectEnd].some(pos => pos < 0)) throw new Error('Missing session owner cloud wiring')
   const { outputText } = ts.transpileModule(source.slice(start, end) + source.slice(projectStart, projectEnd), {
@@ -85,7 +82,7 @@ describe('session owner cloud wiring', () => {
     expect(f.nativeInbox.dispose.mock.invocationCallOrder[0]).toBeLessThan(connection.dispose.mock.invocationCallOrder[0])
   })
 
-  it('defers assistant cleanup across an account change and wires project notifications', async () => {
+  it('defers assistant cleanup across an account change', async () => {
     const { scope: f, auth } = setup()
     const [owner, device, bindings] = f.emdash.setAssistantProjectCleanupOwner.mock.calls[0]
     expect(await owner()).toBe('owner')
@@ -95,10 +92,6 @@ describe('session owner cloud wiring', () => {
     await expect(bindings()).rejects.toThrow('Assistant cleanup account changed')
     f.getSessionpageAuth.mockResolvedValueOnce(null)
     expect(await bindings()).toEqual([])
-    expect(f.emdash.setProjectGroupHost).toHaveBeenCalledExactlyOnceWith('project-group-host')
-    const [projectChanged] = f.onProjectGroupMappingChanged.mock.calls[0]
-    projectChanged({ projectId: 'project' })
-    expect(f.emdash.notifyProjectGroupBindingChanged).toHaveBeenCalledExactlyOnceWith('project')
     const [cloudAnswered] = f.onElectronCloudAnswer.mock.calls[0]
     cloudAnswered()
     expect(f.emdash.runPendingAssistantProjectCleanup).toHaveBeenCalledTimes(1)

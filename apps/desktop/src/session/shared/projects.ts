@@ -35,8 +35,8 @@ export type LocalProject = {
 
 export type Project = LocalProject;
 
-/** A confirmed missing local folder, retaining its project and group identities. */
-export type UnavailableProject = Pick<LocalProject, 'id' | 'name' | 'path'> & { chatId: string | null };
+/** A confirmed missing local folder, retaining its project identity. */
+export type UnavailableProject = Pick<LocalProject, 'id' | 'name' | 'path'>;
 
 export type ProjectRecoveryError = {
   type: 'not-found' | 'invalid-directory' | 'inspect-failed' | 'path-conflict' | 'close-failed';

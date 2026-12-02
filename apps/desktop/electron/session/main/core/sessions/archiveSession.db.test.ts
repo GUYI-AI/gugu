@@ -66,7 +66,6 @@ vi.mock('@main/core/projects/project-manager', () => ({ projectManager: { getPro
 // account group bindings are external to directory membership and stay isolated.
 vi.mock('@main/core/sessions/impl/harness-availability', () => ({ checkLocalHarnessAvailable: async () => null }));
 vi.mock('@main/core/mcp-library/service', () => ({ mcpLibraryService: { list: async () => [] } }));
-vi.mock('../projects/operations/project-groups', () => ({ listProjectGroupBindings: async () => ({ success: true, data: [] }) }));
 vi.mock('@main/core/pty/tmux-session-name', () => ({
   killTmuxSession: vi.fn(),
   makeTmuxSessionName: (id: string) => id,
@@ -86,7 +85,6 @@ vi.mock('./session-events', () => ({ sessionEvents: { _emit: vi.fn() } }));
 vi.mock('@main/core/session-import/host-source', () => ({ hasLocalSessionSource: () => false }));
 
 vi.mock('@main/core/pull-requests/pr-sync-engine', () => ({ prSyncEngine: { deleteProjectData: vi.fn() } }));
-vi.mock('../../../../sessionpage/sessionpage-project-groups', () => ({ listProjectGroupIds: async () => [], forgetProjectGroupId: vi.fn() }));
 
 const { getProjects } = await import('../projects/operations/getProjects');
 const { listSessionHistory } = await import('../session-history/list-session-history');
@@ -297,14 +295,12 @@ describe('archiveSession', () => {
     insertSession('folder-task');
     fixture.sqlite.prepare("UPDATE sessions SET workspace_id='restore-used' WHERE id='folder-task'").run();
     const { listProjectFolderRefs, resolveProjectFolder } = await import('../projects/operations/project-folders');
-    const { listDeviceProjectRecords } = await import('../projects/operations/device-project-records');
     const before = await listProjectFolderRefs('p1');
     expect(before).toHaveLength(3);
     const rows = fixture.sqlite.prepare('SELECT id, project_id, attached_at, path FROM workspaces ORDER BY id').all();
 
     await (await import('../projects/operations/deleteProject')).deleteProject('p1');
     expect(await getProjects()).toEqual([]);
-    expect(await listDeviceProjectRecords()).toEqual([]);
     expect((await getProjects({ includeHidden: true })).map(project => project.id)).toContain('p1');
     expect(fixture.sqlite.prepare('SELECT id, project_id, attached_at, path FROM workspaces ORDER BY id').all()).toEqual(rows);
 
@@ -313,7 +309,6 @@ describe('archiveSession', () => {
     expect(after).toHaveLength(before!.length);
     expect(after).toEqual(before);
     expect((await getProjects()).map(project => project.id)).toContain('p1');
-    expect((await listDeviceProjectRecords())[0]?.folders).toEqual(before);
     expect(fixture.sqlite.prepare('SELECT id, project_id, attached_at, path FROM workspaces ORDER BY id').all()).toEqual(rows);
     const { prepareCreateSession, commitCreateSession } = await import('./operations/createSession');
     mocks.getProject.mockReturnValue({});

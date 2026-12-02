@@ -356,8 +356,8 @@ source-chat preference; omit options to read it.
 Topic file addresses go to the source chat; messages keep the topic's.
 
 A call names a file (an entry, \`ctx.file\`, \`{ chat | workspace, name }\`) or a place:
-\`{ chat: ctx.chat.id }\` / \`{ workspace: ctx.workspace.id }\`. A session tab has both.
-\`gugu.projects.list()\` → \`{ projects: [{ id, name, workspace }] }\`, ids as agents say.
+\`{ chat: ctx.chat.id }\` / \`{ workspace: ctx.workspace.id }\`. A session tab has both. A group's folders:
+\`ctx.chat.folders[].workspace\`.
 
 - \`ctx.file\`: no capability. The host picked your claim (\`opensFiles\`, e.g. \`{"chat":[".vote.json"]}\`, most
   specific wins) or "open with". Session claims: \`"session"\`.

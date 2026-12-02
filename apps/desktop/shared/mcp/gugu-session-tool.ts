@@ -1,5 +1,5 @@
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink'
-import { SESSION_DETAILS_BATCH_SIZE } from '@gugu/session-core/session-record/contract'
+import { NOT_IN_ANY_CHAT, SESSION_DETAILS_BATCH_SIZE } from '@gugu/session-core/session-record/contract'
 // session_* 域 —— 会话页会话管理的十个原子工具(发现 harness/model、列任务、起子会话、读、停、归档、开 tab)。
 // 与社交域、extension 域注册在同一个会话 MCP server 上;是否注册只取决于这条 grant 是否属于
 // 会话页会话。单 server 下「域」是架构一等公民(#4191):本文件只有这个域的定义,注册机制在
@@ -177,14 +177,13 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
       source_link: sourceLinkSchema.optional(),
       title: z.string().min(1).describe('Short name; default automatic.').optional(),
       device: deviceSchema.describe(DEVICE_DESCRIPTION).optional(),
-      // #7331 先复用:描述只说「新目录当场登记」时,agent 把每个自己切的 worktree 都传进来,对方机器上一个 worktree 一个项目。
-      project: z.string().min(1).describe('Existing project:<id> or folder there. New projects only on request; worktrees/subfolders go in prompt. Omit: your project. Remote: that device\'s copy (missing: named fails, else task workspace; result says).').optional(),
+      cwd: z.string().min(1).describe('An existing folder on that device for the child to work in; worktrees/subfolders go in prompt. Omit: your folder (on another device: its home).').optional(),
       parent_session_id: sessionIdSchema.nullable().describe('session:<id>. Omit: you; null: root.').optional(),
       transport: z.enum(['acp', 'pty']).optional(),
       harness: z.string().describe('From session_list_harnesses; default: your sub-agent default.').optional(),
       model: z.string().describe('From session_list_models (verbatim) or model.spawn_model_id; platform: ids bill Gugu credits.').optional(),
       thinking: z.string().trim().min(1).describe('Harness reasoning level.').optional(),
-      chat_id: z.string().min(1).describe('A group your owner is in, for the child to join.').optional(),
+      chat_id: z.string().min(1).describe(`A group your owner is in, for the child to join; its message_route talks there. Pass "${NOT_IN_ANY_CHAT}" to create it outside any group.`),
     }).strict(),
     action: 'spawn',
   },
@@ -304,7 +303,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_get',
-    description: 'Read this session (omit session_id) or another of yours: project_id, transport, status, model, preview. Pass model.spawn_model_id, not model.id, to session_spawn.',
+    description: 'Read this session (omit session_id) or another of yours: chat_id, transport, status, model, preview. Pass model.spawn_model_id, not model.id, to session_spawn.',
     schema: z.object({ session_id: sessionIdSchema.describe(SESSION_ID_DESCRIPTION).optional() }).strict(),
     action: 'get',
     present: presentSession,
@@ -317,7 +316,7 @@ export const SESSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'session_archive',
-    description: 'Archive another session of yours: stop its process and hide it from lists, preserving its history, files and configuration. By default also remove its identity from all groups and contacts; restoring the same task creates a new identity and only joins its project group. remove_social_identity=false keeps the identity and existing seats and works offline. Removal needs a connection and a confirmed cloud receipt. It receives no messages while archived; restoring does not replay that interval. A person can restore it from history. session_get still reads it; session_children requires status:"archived". When it has child sessions, with_children is required: true archives its subtree too, false archives only this one and leaves its children running, no longer listed under it.',
+    description: 'Archive another session of yours: stop its process and hide it from lists, preserving its history, files and configuration. By default also remove its identity from all groups and contacts; restoring the same task creates a new identity. remove_social_identity=false keeps the identity and existing seats and works offline. Removal needs a connection and a confirmed cloud receipt. It receives no messages while archived; restoring does not replay that interval. A person can restore it from history. session_get still reads it; session_children requires status:"archived". When it has child sessions, with_children is required: true archives its subtree too, false archives only this one and leaves its children running, no longer listed under it.',
     schema: z.object({
       session_id: sessionIdSchema,
       remove_social_identity: z.boolean().describe('Default true: remove from all groups and contacts; restoring uses a new identity. False keeps the existing identity and seats, including when offline.').optional(),

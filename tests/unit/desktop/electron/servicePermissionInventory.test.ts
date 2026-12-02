@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createDesktopGuguMcpHost } from '../../../../apps/desktop/electron/acp-engine-utils'
-import { isProjectMountAlias } from '../../../../apps/desktop/electron/mcp/gugu-project-tool'
 import { setAppCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { createAllFamilies } from '../../../../apps/desktop/electron/device-actions/families'
 import { CORE_TOOL_RISKS, DEVICE_ACTION_RISKS } from '../../../../apps/desktop/electron/permissions/inventory'
@@ -41,17 +40,11 @@ describe('service permission risk inventory', () => {
         }
       } finally { await client.close(); await host.dispose() }
     } finally { setAppCheckAvailable(false) }
-    // The project aliases remain callable through catalog_call during the compatibility window.
-    // They are deliberately absent from both discovery surfaces.
-    expect(Object.keys(CORE_TOOL_RISKS).filter((name) => !isProjectMountAlias(name)).sort()).toEqual([...names].sort())
-    for (const name of ['project_list', 'project_get', 'project_add_folder', 'project_remove_folder',
-      'project_add_device', 'project_remove_device', 'project_restore_device']) {
-      expect(CORE_TOOL_RISKS[name]).toBeDefined()
-    }
-    // app_check drives a real page; project operations also change group access, despite their names.
+    expect(Object.keys(CORE_TOOL_RISKS).sort()).toEqual([...names].sort())
+    // app_check drives a real page; mounting a folder on a group changes what the group's agents can reach.
     expect(CORE_TOOL_RISKS.app_check).toEqual({ risk: 'high', effect: 'execute' })
-    expect(CORE_TOOL_RISKS.project_get).toEqual({ risk: 'high', effect: 'social' })
-    expect(CORE_TOOL_RISKS.project_add_folder).toEqual({ risk: 'high', effect: 'permission' })
+    expect(CORE_TOOL_RISKS.group_folder_add).toEqual({ risk: 'high', effect: 'permission' })
+    expect(CORE_TOOL_RISKS.group_folder_list).toEqual({ risk: 'medium', effect: 'read' })
     expect(CORE_TOOL_RISKS.session_archive).toEqual({ risk: 'high', effect: 'permission' })
     for (const name of ['message_rules', 'message_members', 'topic_list', 'topic_members', 'group_info', 'group_list', 'profile_whoami', 'session_devices']) {
       expect(CORE_TOOL_RISKS[name]).toEqual({ risk: 'medium', effect: 'read' })

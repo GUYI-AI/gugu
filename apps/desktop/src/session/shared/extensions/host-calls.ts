@@ -81,8 +81,6 @@ export const HOST_CALLS = {
   // The chats whoever reads is in, and one's members (`chat:read`): `{ chat }` names it.
   'chats.list': { verb: 'chatsList', pack: () => ({}) },
   'chats.members': { verb: 'chatsMembers' },
-  // This computer's projects (`files:read`): each one's folder is a place, `{ project: id }`.
-  'projects.list': { verb: 'projectsList', pack: () => ({}) },
   // `gugu.cloud.*` (31), composed in create-gugu.ts (`on` rides on subscribe + `onCloudHeard`).
   'cloud.read': { verb: 'cloudRead', pack: (name: string, args?: Record<string, unknown>) => ({ name, args }) },
   'cloud.write': { verb: 'cloudWrite', pack: (name: string, args?: Record<string, unknown>) => ({ name, args }) },

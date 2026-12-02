@@ -11,7 +11,6 @@ import {
   contentTypeOf,
   createAppFiles,
   dbFailure,
-  recordedProjectFolder,
   requireHandedOr,
   sourceMessageIdsOf,
   tooLargeError,
@@ -903,21 +902,12 @@ export async function openWithTarget(
     mayTouch(page, ref, ['files:read', 'files:write'], 'opening');
     return { kind: 'session', target: { sessionId: elsewhere.sessionId, projectId: elsewhere.projectId, deviceId: elsewhere.deviceId, path: name, ask } };
   }
-  // A project folder on another machine: the window opens it beside the page the way it opens one of this computer's, its
-  // bytes read on that machine (the window routes its project's calls there) — the project and path the account records.
-  const there = await folderElsewhere(ref);
-  if (there) {
+  // @@@group-folder-elsewhere - a group folder on another machine names only its path there; the window opens a folder file
+  // by that machine's own project row, which this computer does not know. Refused, never guessed.
+  if (await folderElsewhere(ref)) {
     mayTouch(page, ref, ['files:read', 'files:write'], 'opening');
     await elsewhereGated(page, ref);
-    const account = await signedIn();
-    if (!account) throw new AppFileError('denied', 'Nobody is signed in on this computer');
-    const { workspaceId } = workspaceFolder(ref)!;
-    const recorded = await recordedProjectFolder(account.token, account.userId, { deviceId: there.deviceId, workspaceId });
-    if (!recorded) throw new AppFileError('not-found', 'This folder is no longer in a project on that computer');
-    // That machine's own path: a Windows root keeps its separator.
-    const join = /^[A-Za-z]:\\/.test(recorded.path) ? path.win32.join : path.posix.join;
-    const absolutePath = join(recorded.path, name);
-    return { kind: 'peek', target: { kind: 'folder', place: { workspace: ref.workspace }, deviceId: there.deviceId, projectId: recorded.projectId, workspaceId, path: name, absolutePath, name: path.posix.basename(name), ask } };
+    throw new AppFileError('unavailable', 'A file in a group folder on another computer cannot be opened from here yet');
   }
   await outsideOnlyAsOpened(page, ref);
   const copy = await localFolder(page, ref);

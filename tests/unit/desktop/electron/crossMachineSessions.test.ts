@@ -76,7 +76,6 @@ function makeCrossMachine(reply: Call = async () => ({ result: { ok: true } }), 
     ],
     lookupAgents: async () => [],
     requester: { call: wire as unknown as CrossMachineDeps['requester']['call'] },
-    outbound: async () => {},
     now: () => NOW,
     ...overrides,
   }

@@ -38,7 +38,6 @@ import { registerExternalImportIpc } from './external-import/ipc'
 import '@gugu/core/local/agent/sessionFileHandoff' // load order only: used by ./session-message-routing
 import './projectFilePublication' // load order only: used by ./sessionpage/desktop-file-host
 import './resource-monitor-window' // load order only: used by ./main-window
-import './sessionpage/host-api/projects' // load order only: used by ./local-session-actions, ./sessionpage-boot-continuation
 import { writeSharedUserDataPointer } from './foundation/shared-user-data'
 import { killAllMiseProcessesSync } from './sessionpage/host-api/resources'
 import {
@@ -188,9 +187,6 @@ import { installSessionIdentityEvents } from './sessionpage/session-identity-eve
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import './sessionpage/sessionpage-identity-host' // load order only: used by ./sessionpage/desktop-identity-boot
-import './sessionpage/sessionpage-project-group-binding' // load order only: used by ./sessionpage/desktop-project-host
-import './sessionpage/project-agent-notice' // load order only: used by ./local-session-actions
-import './sessionpage/sessionpage-project-groups' // load order only: used by ./sessionpage/desktop-project-host
 import './sessionpage/sessionpage-agent-mapping' // load order only: used by ./cross-machine-host
 import './sessionpage/local-session-delivery' // load order only: used by ./sessionpage/desktop-delivery-lifecycle
 import { settleResidualPlatformModelAccess } from './model-access'
@@ -1153,7 +1149,7 @@ function linkReaches(deviceId: string): Promise<boolean> {
 // The cross-machine requester and sessions, built on first use and kept: ./cross-machine-host.
 function crossMachine(): CrossMachineSessions {
   return sharedCrossMachineSessions({
-    requireAuth, linkReaches, localDeviceId, loadEmdashBridge, cloudComputerClient,
+    requireAuth, linkReaches, localDeviceId, cloudComputerClient,
     sshLinks: () => sshLinks,
     emdashBridge: () => emdashBridge,
     setCrossMachineRequester: (requester) => { crossMachineRequester = requester },

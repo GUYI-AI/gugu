@@ -15,13 +15,13 @@ import { makeIdentityClient } from './supabase'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { GuguMcpHost, type GuguMcpHostPersistence, type GuguMcpServerFactory } from './gugu-mcp-host'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
-import { advertisedTool, createGuguImServer, createSessionState, ownerGroupIdsOf, resolveChatIdOf, resolveOwnerGroupOf, sendWidgetOf, serveToolsList, widgetGetOf } from './mcp/gugu-im-server.mjs'
+import { advertisedTool, createGuguImServer, createSessionState, resolveChatIdOf, resolveOwnerGroupOf, sendWidgetOf, serveToolsList, widgetGetOf } from './mcp/gugu-im-server.mjs'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import { guguToolsOff, liveGuguServers, registeredTools, switchGuguTools } from './sessionpage/gugu-tools-off'
 import { registerGuguWidgetTool } from './mcp/gugu-widget-tool'
 import { GUGU_MCP_SERVER_NAME } from './mcp/gugu-mcp-name.mjs'
 import { registerGuguScheduleTools } from './mcp/gugu-schedule-tool'
-import { isProjectMountAlias, registerGuguProjectTools } from './mcp/gugu-project-tool'
+import { registerGuguProjectTools } from './mcp/gugu-project-tool'
 import { registerGuguSessionTools, type SessionDispatcher } from './mcp/gugu-session-tool'
 import { withResolvedChatId } from './mcp/sessionpage-tool-registrar'
 import { registerGuguAppTools } from './mcp/gugu-app-tool'
@@ -227,11 +227,7 @@ function registerGuguSessionDomains(
       }, resolveChatId)
     : undefined
   registerGuguSessionTools(server, sessionDispatcher, trackRequest)
-  registerGuguProjectTools(server, sessionDispatcher, trackRequest, resolveChatId.ownerGroup, async () => {
-    const context = getContext()
-    if (context.kind !== 'social') throw new Error('Listing group mounts needs a session with a Gugu identity')
-    return await ownerGroupIdsOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) })
-  })
+  registerGuguProjectTools(server, sessionDispatcher, trackRequest, resolveChatId.ownerGroup)
   registerGuguActivityTools(server, sessionDispatcher, trackRequest)
   // #7221 schedule_* 与 session_* 同一个分派器:给自己排的已安排只作用于这条会话。
   registerGuguScheduleTools(server, sessionDispatcher, trackRequest)
@@ -350,7 +346,7 @@ export async function guguMcpTools(): Promise<Tool[]> {
     webSearch: { available: () => true, run: unavailable },
   }
   const server = buildGuguMcpServer(new Set(), () => context, new AbortController().signal, (work) => work)
-  const tools = Object.entries(registeredTools(server)).filter(([name]) => !isProjectMountAlias(name)).map(([name, tool]) => advertisedTool(name, tool) as Tool)
+  const tools = Object.entries(registeredTools(server)).map(([name, tool]) => advertisedTool(name, tool) as Tool)
   await server.close()
   liveGuguServers.delete(server)
   return tools

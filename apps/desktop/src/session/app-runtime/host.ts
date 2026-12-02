@@ -120,10 +120,6 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
     history(args: Record<string, unknown>): Promise<unknown>;
     search(args: Record<string, unknown>): Promise<unknown>;
   };
-  /** `gugu.projects`: this computer's projects, each one's folder a place (`{ workspace: project.workspace }`). */
-  readonly projects?: {
-    list(): Promise<unknown>;
-  };
   /** `gugu.chats` (`app-files-core.ts`): the chats whoever reads is in; `members` names its chat. */
   readonly chats?: {
     list(): Promise<unknown>;

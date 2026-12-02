@@ -238,20 +238,20 @@ export interface ExtensionChat {
   kind: 'group' | 'topic' | 'dm';
   /** The group: this chat for a group, the one a topic grew out of; null for a private chat and a topic of one. */
   groupId: string | null;
-  /** A project group's folders on the reader's own machines, the project's root first. Absent: none, or not a project group. */
+  /** A group's folders the reader mounted on it, on any of their machines. Absent: none, or not a group. */
   folders?: ExtensionChatFolder[];
 }
 
-/** A chat as a page sees it: a project's folders (paths, machines) only for a page that may read files. */
+/** A chat as a page sees it: a group's folders (paths, machines) only for a page that may read files. */
 export function chatForCapabilities<T extends ExtensionChat>(chat: T, capabilities: readonly string[]): T {
   if (!chat.folders || capabilities.some((capability) => capability.startsWith('files:'))) return chat;
   const { folders: _folders, ...rest } = chat;
   return rest as T;
 }
 
-/** One folder of a project group, as the account records it. Its machine may be offline, or no longer have it. */
+/** One folder mounted on a group, as the account records it. Its machine may be offline, or no longer have it. */
 export interface ExtensionChatFolder {
-  /** `folder:<device>/<workspace>`: the place `gugu.files.list({ workspace })` lists, on that machine. */
+  /** `folder:<device>/<path>`: the place `gugu.files.list({ workspace })` lists, on that machine. */
   workspace: string;
   path: string;
   /** The machine's name. */
@@ -276,20 +276,17 @@ export interface ExtensionMember {
 
 /**
  * The working copy a surface works on, as `getContext().workspace` gives it: a session's (`sessionId`, its agent, the
- * machine it is on) or a project's root folder. `id` is what `gugu.files` names it by (`{ workspace: id }`).
+ * machine it is on) or a folder mounted on a group. `id` is what `gugu.files` names it by (`{ workspace: id }`).
  */
 export interface ExtensionWorkspace {
-  /**
-   * `session:<id>`, `project:<id>` (the project's id, its project group's chat id) or `folder:<device>/<workspace>`: the place
-   * `gugu.files.list({ workspace: id })` lists.
-   */
+  /** `session:<id>` or `folder:<device>/<path>`: the place `gugu.files.list({ workspace: id })` lists. */
   id: string;
-  /** The session it is the working copy of; absent for a project's root folder. */
+  /** The session it is the working copy of; absent for a group's folder. */
   sessionId?: string;
   /** Its agent, `user:<uuid>` — the one id an App names an agent by (F35), `listAgents`' `agentId`. Absent: none yet. */
   agentId?: string;
-  /** The project it is in, by its id (its project group's chat id, as agents say `project:<id>`); absent in none — ❌ "". */
-  projectId?: string;
+  /** The chat its session was created in; absent: none — ❌ "". */
+  chatId?: string;
   /** The folder every task with no project works in, shared by them all: no project's, and not this task's alone. */
   taskHome?: true;
   /**
@@ -304,7 +301,7 @@ export interface ExtensionWorkspace {
    */
   deviceId?: string;
   deviceLabel?: string;
-  /** A project folder on another computer (`folder:`): only read from here, as the chat's folders say it. */
+  /** A group's folder on another computer (`folder:`): only read from here, as the chat's folders say it. */
   thisMachine?: false;
 }
 
@@ -350,8 +347,8 @@ export interface ExtensionHostContext {
   /** Apps through API 26 receive members with the first answer; API 27+ reads them through chats.members. */
   chat?: ExtensionChat & { members?: ExtensionMember[] };
   /**
-   * The working copy this surface works on — a session's tab: that session's; a page opened on a project's file: that
-   * project's folder. Absent is a real answer: it works on none. A session's tab has both: `chat` is the person's
+   * The working copy this surface works on — a session's tab: that session's; a page opened on a group folder's file: that
+   * folder. Absent is a real answer: it works on none. A session's tab has both: `chat` is the person's
    * private chat with that session's agent.
    */
   workspace?: ExtensionWorkspace;
@@ -532,8 +529,8 @@ export interface ExtensionAgentView {
   /** Which of the person's machines it runs on (`null` = this one; others only with `agents:read:all-machines`, their live fields `null`). */
   deviceId: string | null;
   deviceLabel: string | null;
-  /** Its project's id — the project group's chat id, the `project:<id>` agents say (API 70); `null`: in no project. */
-  projectId: string | null;
+  /** The chat its session was created in (API 71); `null`: none. */
+  chatId: string | null;
   title: string;
   /** Which engine is behind it, or `null` when the host never recorded one. */
   providerId: string | null;
@@ -968,12 +965,6 @@ export const BRIDGE_VERBS = {
    */
   chatsList: { needs: 'chat:read' },
   chatsMembers: { needs: 'chat:read' },
-  /**
-   * The projects this computer has a folder of, `[{ id, name, workspace }]`: `id` is the project's id everywhere (its project
-   * group's chat id — the `project:<id>` an agent says, API 70), `workspace` = `project:<id>`, its root folder here, a place for
-   * `gugu.files` read and written as a session's working copy is. The folder tasks with no project share is not one.
-   */
-  projectsList: { needs: 'files:read' },
   /**
    * `gugu.cloud` (31, app-cloud-core.ts): the App's own part of the cloud, as the person; the database judges who may see and
    * do what. A read is anyone's. A write is the person's press on a page, and on a page an agent works it is not done; a

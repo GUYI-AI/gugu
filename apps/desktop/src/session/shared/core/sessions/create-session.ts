@@ -26,7 +26,7 @@ export type CreateSessionParams = {
 
 /**
  * The group an agent is born in, and how it takes its seat there. A task agent (a new task from a chat, a child an agent
- * spawns into a chat) joins without a join notice, like a task agent in a project group; an agent pulled in on purpose
+ * spawns into a chat) joins without a join notice; an agent pulled in on purpose
  * (「新建 Agent」 from a group's members, an App's agent) joins with the notice. Both sit active.
  */
 export type BirthGroup = { chatId: string; asTask: boolean };

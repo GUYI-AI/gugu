@@ -15,7 +15,7 @@
 // 工具清单不再枚举（归各工具 description），行为纪律按环境/出口/沉默/口吻/协作/工具路由组织。
 //
 // @@@一条纪律只写一次 —— 这块与它的两个邻居（capability-bundle.ts 的 `<gugu_session_surface>`、
-// prompt-injection.ts 的 `<gugu_project_context>`）合起来才是 agent 拿到的常驻正文，所以「只有一个
+// prompt-injection.ts 的 `<gugu_chat_context>`）合起来才是 agent 拿到的常驻正文，所以「只有一个
 // 属主」是跨这三处的。复述一条已经在别处写全的纪律，代价不是难看，是每会话都再付一次这笔 token。
 // 已知的三条分界：投递路由（出口规则在 `<gugu_transport>`，surface 块只说「当面输入不算投递」）、
 // harness 工具名装饰（只由 surface 块从 adapter 的 `capabilities.mcp.toolNames` 渲染，#6192；
@@ -129,7 +129,7 @@ export const GUGU_PLATFORM_BLOCK = guguPlatformBlock({ ownerDmTransport: GUGU_OW
 export const GUGU_TERMINAL_PLATFORM_BLOCK = guguPlatformBlock({ ownerDmTransport: TERMINAL_OWNER_DM_TRANSPORT, acknowledgement: GUGU_ACKNOWLEDGEMENT })
 
 /** Dynamic session-page facts. Kept separate from the static platform contract. */
-export { buildSessionpageProjectContextBlock } from '../src/session/shared/prompt-injection'
+export { buildSessionpageChatContextBlock } from '../src/session/shared/prompt-injection'
 
 /**
  * token 估算：CJK 一字一 token，其余按 4 字符一 token。

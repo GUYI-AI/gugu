@@ -48,7 +48,6 @@ export interface CrossMachineDeps {
   emdashBridge: () => EmdashBridgeModule | null
   setCrossMachineRequester: (requester: DeviceRpcRequester) => void
   localDeviceId: () => Promise<string | null>
-  loadEmdashBridge: () => EmdashBridgeModule | null
   cloudComputerClient: () => Promise<CloudComputerClient | null>
 }
 
@@ -96,7 +95,7 @@ export function sharedDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceAc
 export function sharedCrossMachineSessions(deps: CrossMachineDeps): CrossMachineSessions {
   if (crossMachineSessions) return crossMachineSessions
   const {
-    requireAuth, sshLinks, linkReaches, emdashBridge, setCrossMachineRequester, localDeviceId, loadEmdashBridge,
+    requireAuth, sshLinks, linkReaches, emdashBridge, setCrossMachineRequester, localDeviceId,
     cloudComputerClient,
   } = deps
   const userId = async () => (await requireAuth()).userId
@@ -137,11 +136,6 @@ export function sharedCrossMachineSessions(deps: CrossMachineDeps): CrossMachine
       })
     },
     requester,
-    outbound: async (action) => {
-      const bridge = loadEmdashBridge()
-      if (!bridge) throw new Error('Project registry is unavailable')
-      await bridge.assertOutboundProjectIds(action)
-    },
     // #7199 Share the renderer's cloud-computer manager address; development may override it. Use the signed-in account's token.
     cloudComputerState: async () => {
       try {

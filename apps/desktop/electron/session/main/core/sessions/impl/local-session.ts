@@ -1364,7 +1364,6 @@ export class LocalSessionProvider implements SessionProvider {
         pty,
         session,
         text: bootstrap.readyText,
-        projectPath: this.sessionPath,
       });
     }
     void drainSessionMessageOutbox({
