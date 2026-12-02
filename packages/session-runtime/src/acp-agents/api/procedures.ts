@@ -36,6 +36,7 @@ import type { AcpRuntime } from '../runtime/runtime';
 import type { LiveSettingApplyResult } from '../session/cell-deps';
 
 export type StartSessionInput = AcpRuntimeStartInput;
+type SendPromptInput = { sessionId: string; prompt: PromptInput; steerIfBusy?: boolean };
 
 export function createAcpProcedures(runtime: AcpRuntime) {
   const detachedPrompts = new Map<string, Promise<Result<{ queued: boolean }, AcpSendPromptError>>>();
@@ -59,18 +60,12 @@ export function createAcpProcedures(runtime: AcpRuntime) {
     }): Promise<Result<void, AcpStopSessionError>> {
       return runtime.stopSession(input.sessionId, input.onlyIfIdle, input.forgetLost);
     },
-    sendPrompt(input: {
-      sessionId: string;
-      prompt: PromptInput;
-      steerIfBusy?: boolean;
-    }): Promise<Result<{ queued: boolean }, AcpSendPromptError>> {
+    sendPrompt(input: SendPromptInput): Promise<Result<{ queued: boolean }, AcpSendPromptError>> {
       return runtime.sendPrompt(input.sessionId, input.prompt, input.steerIfBusy ? { steerIfBusy: true } : undefined);
     },
-    async promptDetached(input: {
-      sessionId: string;
-      prompt: PromptInput;
-      steerIfBusy?: boolean;
-    }): Promise<{ requestId: string; queued: boolean; steered?: boolean; declined: boolean; missing?: true; reason?: string }> {
+    async promptDetached(input: SendPromptInput): Promise<{
+      requestId: string; queued: boolean; steered?: boolean; declined: boolean; missing?: true; reason?: string;
+    }> {
       const declined = { requestId: '', queued: false, declined: true };
       const started = runtime.promptDetached(input.sessionId, input.prompt, input.steerIfBusy ? { steerIfBusy: true } : undefined);
       if (!started.success) {
