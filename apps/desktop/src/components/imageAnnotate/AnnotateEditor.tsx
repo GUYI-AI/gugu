@@ -42,16 +42,7 @@ function AnnotationCanvas({ item, image, imageBounds, mobile, onCancel, onDone }
   }
   const actions = useAnnotateActions(item, editor.doc, output, onDone)
   const { background, renderError } = useAnnotationLayers(image, editor, colors)
-  const { crop } = editor.doc
-  const textShape = editor.doc.shapes.find(shape => shape.id === editor.editingText && shape.kind === 'text')
-  const planeVars = {
-    '--ia-width': `${crop.width}px`, '--ia-height': `${crop.height}px`,
-    '--ia-view-x': `${editor.view.x}px`, '--ia-view-y': `${editor.view.y}px`, '--ia-scale': editor.scale,
-    ...(textShape?.kind === 'text' ? {
-      '--ia-text-x': `${textShape.at.x - crop.x}px`, '--ia-text-y': `${textShape.at.y - crop.y}px`,
-      '--ia-text-width': `${Math.max(160 / editor.scale, textShape.size * [...textShape.text].length)}px`, '--ia-text-size': `${textShape.size}px`,
-    } : {}),
-  } as CSSProperties
+  const { textShape, planeVars } = annotationPlane(editor)
   const notes = <AnnotateNotes markers={markersOf(editor.history.present)} selected={editor.selected} hovered={editor.hovered} noteFocus={editor.noteFocus}
     onHover={editor.setHovered} onSelect={editor.setSelected} mobile={mobile} disabled={actions.busy}
     onChange={(id, note) => editor.save(editShape(editor.history.present, id, shape => shape.kind === 'marker' ? { ...shape, note } : shape))}
@@ -80,6 +71,20 @@ function AnnotationCanvas({ item, image, imageBounds, mobile, onCancel, onDone }
     <AnnotateToolbar editor={editor} />
     <p className="ia-hint">{mobile ? t('touchHint') : t('keyboardHint').split(';').map(hint => <span key={hint} className="ia-shortcut">{hint}</span>)}<span className="ia-sr-only">{annotateCaption(editor.doc, '', true)}</span></p>
   </div>
+}
+
+function annotationPlane(editor: ReturnType<typeof useAnnotateCanvas>) {
+  const { crop } = editor.doc
+  const textShape = editor.doc.shapes.find(shape => shape.id === editor.editingText && shape.kind === 'text')
+  const planeVars = {
+    '--ia-width': `${crop.width}px`, '--ia-height': `${crop.height}px`,
+    '--ia-view-x': `${editor.view.x}px`, '--ia-view-y': `${editor.view.y}px`, '--ia-scale': editor.scale,
+    ...(textShape?.kind === 'text' ? {
+      '--ia-text-x': `${textShape.at.x - crop.x}px`, '--ia-text-y': `${textShape.at.y - crop.y}px`,
+      '--ia-text-width': `${Math.max(160 / editor.scale, textShape.size * [...textShape.text].length)}px`, '--ia-text-size': `${textShape.size}px`,
+    } : {}),
+  } as CSSProperties
+  return { textShape, planeVars }
 }
 
 function useAnnotationLayers(image: HTMLImageElement, editor: ReturnType<typeof useAnnotateCanvas>, colors: AnnotateColors | null) {
