@@ -1,7 +1,7 @@
-import { reportHandledError } from '@/lib/errorSummaryReporting';
+import { reportHandledError } from '../../../../lib/diagnostics/errorSummaryReporting';
 import { rendererLogger } from '@/lib/log';
 import { replica } from '@/lib/replica';
-import { writeOver } from '@/lib/replicaWrite';
+import { writeOver } from '../../../../lib/messages/replicaWrite';
 import { events, rpc, rpcOn } from '@renderer/lib/ipc';
 import { newSessionMemoryChangedChannel } from '@shared/core/sessions/sessionEvents';
 import type { AppSettings, AppSettingsKey } from '@shared/core/app-settings';

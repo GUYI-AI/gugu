@@ -1,7 +1,7 @@
 import { createRef } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { WidgetSnapshot } from '@/components/chat/WidgetSnapshot'
-import { widgetSnapshot } from '@/lib/widgetSnapshot'
+import { widgetSnapshot } from '../../../../lib/messages/widgetSnapshot'
 import { followRendererSession } from '@/lib/replica'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'

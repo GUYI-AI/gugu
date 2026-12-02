@@ -1,7 +1,7 @@
 import type { RefObject } from 'react'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { searchInChat } from '@renderer/features/global-search/search-session'
-import { isChatSearchTarget } from '@/lib/chatSearchTarget'
+import { isChatSearchTarget } from '../../lib/messages/chatSearchTarget'
 
 /**
  * ⌘F in a conversation is the global search scoped to it (a removable in: chip), the same panel every other entry

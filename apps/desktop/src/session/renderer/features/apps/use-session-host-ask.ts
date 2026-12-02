@@ -12,7 +12,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { log } from '@renderer/utils/logger';
 import { answerAppInstall, answeredTooLate, appInstallWords, sessionWaitsOnApproval } from './app-install-approval';
 import { deviceCapabilityWords } from './device-capability-approval';
-import { latestAgentQuestion } from '@/lib/agentQuestion';
+import { latestAgentQuestion } from '../../../../lib/agents/agentQuestion';
 import { batchDiscontinuity, mergeSettlements } from '@/components/session-watch/agent-watch-store';
 
 /** The host's approvals the band answers (an agent's question has its own card). */

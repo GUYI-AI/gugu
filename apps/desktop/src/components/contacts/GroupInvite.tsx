@@ -19,7 +19,7 @@ import type {
 } from '@gugu/core/shared/types/contacts'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { groupInviteLinkFor } from '../../lib/groupInviteShareUrl'
-import { useGroupInviteJoin } from '../../lib/groupInviteJoin'
+import { useGroupInviteJoin } from '../../lib/groups/groupInviteJoin'
 import { GroupInviteCard } from '../groups/GroupInviteCard'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'

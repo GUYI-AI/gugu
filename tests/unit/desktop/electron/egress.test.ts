@@ -7,8 +7,8 @@ import { WebSocketServer } from 'ws'
 import { Request as UndiciRequest } from 'undici'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createEgress, egressErrorText, type EgressBackend } from '@gugu/core/shared/egress'
-import { nodeEgressBackend } from '../../../../apps/desktop/electron/egress/node'
-import { cachedProxyAnswers, chromiumRoutes, envRoutes, installProxyRoutes, parseProxyAnswer } from '../../../../apps/desktop/electron/egress/proxy-route'
+import { nodeEgressBackend } from '../../../../apps/desktop/electron/foundation/egress/node'
+import { cachedProxyAnswers, chromiumRoutes, envRoutes, installProxyRoutes, parseProxyAnswer } from '../../../../apps/desktop/electron/foundation/egress/proxy-route'
 
 const cleanups: (() => Promise<unknown> | unknown)[] = []
 afterEach(async () => {

@@ -1,5 +1,5 @@
 import QRCode from 'qrcode'
-import { qrColors } from '../qrColors'
+import { qrColors } from './qrColors'
 import { replica, useReplica, type Reading } from '../replica'
 
 /** A drawn QR code: the same text at the same width in the same palette is drawn once, and shown at once on the next open. */

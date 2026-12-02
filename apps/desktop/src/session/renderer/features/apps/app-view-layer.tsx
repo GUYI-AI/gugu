@@ -22,7 +22,7 @@ import { clippedElementBox, elementBox, isElementVisible, type ElementBox as Box
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
 import { useTheme } from '@/store/theme';
 import { widgetSnapshotWebP, widgetSnapshots, widgetWidthBucket } from '@/lib/widgetSnapshots';
-import { widgetSnapshot, widgetSnapshotDataUrl } from '@/lib/widgetSnapshot';
+import { widgetSnapshot, widgetSnapshotDataUrl } from '../../../../lib/messages/widgetSnapshot';
 import { PageLoading } from '@/lib/loading/PageLoading';
 
 /**

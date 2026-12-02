@@ -12,7 +12,7 @@ import {
   APP_CHOOSE_CREDENTIAL_METHOD,
   INSTALL_CONSENT_HUMAN_WINDOW_MS,
 } from '../src/session/shared/extensions/host-actions'
-import { rendererDrawingId } from './window-drawer'
+import { rendererDrawingId } from './foundation/window-drawer'
 import { registeredMainWindow as _window, setRegisteredMainWindow } from './foundation/main-window'
 
 interface PendingRendererCommand {

@@ -3,9 +3,9 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { UnfinishedAgentCreateSweeper } from '../../../apps/desktop/src/components/UnfinishedAgentCreateSweeper'
-import { readUnfinishedAgentCreates } from '../../../apps/desktop/src/lib/unfinishedAgentCreateBridge'
+import { readUnfinishedAgentCreates } from '../../../apps/desktop/src/lib/agents/unfinishedAgentCreateBridge'
 import { publishSelfIdentity } from '../../../apps/desktop/src/lib/selfIdentityBridge'
-import { unfinishedAgentCreateRows } from '../../../apps/desktop/src/lib/unfinishedAgentCreateRows'
+import { unfinishedAgentCreateRows } from '../../../apps/desktop/src/lib/agents/unfinishedAgentCreateRows'
 import { followRendererSession } from '../../../apps/desktop/src/lib/replica'
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

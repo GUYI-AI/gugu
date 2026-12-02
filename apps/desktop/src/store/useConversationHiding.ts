@@ -1,10 +1,10 @@
 import { useCallback, useMemo } from 'react'
 import type { PersonalConversationHiding, PersonalConversationStateReceipt } from '../lib/hideListedConversation'
 import { chatService } from '../lib/chat'
-import { createConversationHider } from '../lib/conversationHider'
+import { createConversationHider } from '../lib/messages/conversationHider'
 import { currentAuthSessionSignal } from '../lib/authSessionLoss'
 import { i18n } from '../i18n'
-import { clearListedConversation } from '../lib/clearListedConversation'
+import { clearListedConversation } from '../lib/messages/clearListedConversation'
 import { undoListedConversation, type PersonalConversationUndo } from '../lib/undoListedConversation'
 
 /** Shared phone/desktop actions; hiding preserves the complete addressable directory. */

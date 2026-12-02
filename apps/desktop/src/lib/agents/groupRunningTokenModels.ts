@@ -3,7 +3,7 @@ import { isTransientAgentConversationStatus } from '@gugu/core/shared/ui/agentCo
 import type { RunningToken } from '../runningToken'
 import { latestRecentAction } from '../agentRecentActionModel'
 import type { AgentRecentActivity } from '../../hooks/useAgentDisplayStatus'
-import { kindToRunningState } from '../agentRunningVerb'
+import { kindToRunningState } from './agentRunningVerb'
 import type { DisplayIdentity } from '../displayIdentity'
 
 /**

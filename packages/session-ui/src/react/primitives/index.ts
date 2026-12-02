@@ -10,7 +10,7 @@ export { ScrollContainer, type ScrollContainerProps } from './scroll-container';
 export { Surface, useSurfaceLevel, type SurfaceProps } from './surface/surface';
 export { Text, type TextProps } from './typography/Text';
 export { Heading, type HeadingProps } from './typography/Heading';
-export { textVariants, type TextVariantProps } from './typography/typography.variants';
+export { textVariants, type TextVariantProps } from './typography/typography.variants.css';
 
 // ── Multi-part namespace consts ───────────────────────────────────────────────
 export { Dialog, type DialogSize } from './dialog';
