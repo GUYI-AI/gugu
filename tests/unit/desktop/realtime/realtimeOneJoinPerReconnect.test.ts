@@ -76,6 +76,9 @@ it('sends one join per channel when the socket comes back after several failed r
   expect(reconnects.mock.calls.length).toBeGreaterThanOrEqual(3)
   const outage = connections
   backend = await listen(backend.port)
+  await vi.advanceTimersByTimeAsync(11_000)
+  await vi.waitFor(() => expect(supabase.realtime.isConnected()).toBe(true), { interval: 10 })
+  await vi.advanceTimersByTimeAsync(1_000)
 
   await vi.waitFor(() => expect(topics.every(name => subscribedSince(name, marks.get(name)!))).toBe(true), { timeout: 40_000, interval: 200 })
   await vi.advanceTimersByTimeAsync(1_000)
