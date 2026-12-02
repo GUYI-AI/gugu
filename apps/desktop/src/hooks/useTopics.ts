@@ -98,26 +98,12 @@ export const topicsOfChat = replica({
   },
 })
 
-/**
- * @param subscribeAccountRevision 订阅 chat_changed。话题的新建、改名、归档、成员变化和新消息,服务端都会给来源线的
- *   每个成员发一条 chat_changed,entity_id 是那条话题(gugu-supabase 20261106120000)。这里只重读那一条 ——
- *   否则对端要重开这条线才看得见新话题(#1588)。来源线自己的 chat_changed(每条消息一次)没有 entity_id,与这份清单无关。
- */
-export function useTopicsOfChat(
+function useTopicListRevisions(
   sourceChatId: string | null,
-  subscribeAccountRevision?: SubscribeAccountRevision,
-): UseTopicsOfChatResult {
-  const userId = useAuth().user?.id ?? null
-  // Keyed by the line: switching lines never hands out the previous line's topics, and a line seen before has its topics
-  // on the first frame (#6519) while it is read again.
-  const reading = useReplica(topicsOfChat, sourceChatId ? [sourceChatId] : null)
-  // null until the line's topics are read: no anchor card and no topic list yet, ❌ an empty list that says「没有话题」.
-  const topics = reading.state === 'value' ? reading.value : null
-  const failure = reading.state === 'error' ? reading.error : reading.state === 'value' ? reading.error : null
-  const loading = !!sourceChatId && reading.state === 'unknown'
-
-  const reload = useCallback(() => { if (sourceChatId) void topicsOfChat.refresh(sourceChatId) }, [sourceChatId])
-
+  subscribeAccountRevision: SubscribeAccountRevision | undefined,
+  reload: () => void,
+  userId: string | null,
+): void {
   useEffect(() => {
     if (!sourceChatId || !subscribeAccountRevision) return
     let active = true
@@ -156,6 +142,29 @@ export function useTopicsOfChat(
       unsubscribe()
     }
   }, [sourceChatId, subscribeAccountRevision, reload, userId])
+}
+
+/**
+ * @param subscribeAccountRevision 订阅 chat_changed。话题的新建、改名、归档、成员变化和新消息,服务端都会给来源线的
+ *   每个成员发一条 chat_changed,entity_id 是那条话题(gugu-supabase 20261106120000)。这里只重读那一条 ——
+ *   否则对端要重开这条线才看得见新话题(#1588)。来源线自己的 chat_changed(每条消息一次)没有 entity_id,与这份清单无关。
+ */
+export function useTopicsOfChat(
+  sourceChatId: string | null,
+  subscribeAccountRevision?: SubscribeAccountRevision,
+): UseTopicsOfChatResult {
+  const userId = useAuth().user?.id ?? null
+  // Keyed by the line: switching lines never hands out the previous line's topics, and a line seen before has its topics
+  // on the first frame (#6519) while it is read again.
+  const reading = useReplica(topicsOfChat, sourceChatId ? [sourceChatId] : null)
+  // null until the line's topics are read: no anchor card and no topic list yet, ❌ an empty list that says「没有话题」.
+  const topics = reading.state === 'value' ? reading.value : null
+  const failure = reading.state === 'error' ? reading.error : reading.state === 'value' ? reading.error : null
+  const loading = !!sourceChatId && reading.state === 'unknown'
+
+  const reload = useCallback(() => { if (sourceChatId) void topicsOfChat.refresh(sourceChatId) }, [sourceChatId])
+
+  useTopicListRevisions(sourceChatId, subscribeAccountRevision, reload, userId)
 
   const bySourceMessageId = useMemo(() => topics && topicsBySourceMessage(topics), [topics])
 
