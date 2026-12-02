@@ -7,6 +7,7 @@ import { isGuguServer } from '../acp/models/turns/opened-outputs';
 import { catalogCall } from '../acp/models/turns/tool-calls';
 import { sentMessageId } from './reply-process';
 import { sendReceipt } from './send-receipt';
+import { asRecord } from './sources/shared';
 
 type SentFields = Pick<MessageItem, 'id' | 'chat_id' | 'content' | 'content_type'>
   & Partial<Pick<MessageItem, 'file_item_id' | 'file_version' | 'file_blob_id' | 'session_file'>> & { at?: number };
@@ -34,36 +35,34 @@ export function sentMessageOf(item: TranscriptItem): MessageItem | null {
   // message_send_file: the phone runtime's own file send, and the gugu MCP's before 11-16 (older transcripts).
   const tool = /(?:^|__)(widget_send|message_send_file|message_send)$/.exec(viaCatalog?.tool ?? item.tool)?.[1];
   if (!tool) return null;
-  const output = item.rawOutput || item.outputText;
-  const receipt = sendReceipt(output);
+  const receipt = sendReceipt(item.rawOutput || item.outputText);
   if (receipt?.delivery === 'owner-native') return null;
   let args: Record<string, unknown>;
   try { args = (viaCatalog ? viaCatalog.args : JSON.parse(item.rawInput ?? '')) as Record<string, unknown>; } catch { return null; }
   if (!args || typeof args !== 'object') return null;
   const linked = typeof receipt?.source_link === 'string' ? parseConversationLink(receipt.source_link)?.chatId : undefined;
   const at = item.completedAt ?? item.at;
-  const carriesFile = tool === 'message_send' && Boolean(args.file || args.file_path);
-  if (tool === 'message_send' && !carriesFile) {
+  if (tool === 'message_send' && !(args.file || args.file_path)) {
     // Its receipt is the one-line `sent (id=…)`: the address the agent gave is the chat it named.
     const id = sentMessageId(item)?.replace(/^msg:/, '');
     const chatId = linked ?? (typeof args.chat_id === 'string' ? args.chat_id : null);
     return id && chatId && typeof args.text === 'string' && args.text.trim()
       ? sentChatMessage({ id, chat_id: chatId, content: args.text, content_type: 'text', at }) : null;
   }
-  if (!receipt || typeof receipt.message_id !== 'string' || !linked) return null;
+  if (typeof receipt?.message_id !== 'string' || !linked) return null;
   const id = receipt.message_id.replace(/^msg:/, '');
   if (tool === 'widget_send') {
     const { app, view, text, height, data } = args;
     if (typeof app !== 'string' || typeof view !== 'string' || typeof text !== 'string') return null;
     // The widget's identity is the receipt's, as in the message the chat holds (`send_widget` writes it into the body).
     const content = serializeWidgetMessage({ v: 2, text, app, view, ...(typeof receipt.widget_id === 'string' ? { wid: receipt.widget_id } : {}),
-      ...(typeof height === 'number' ? { height } : {}), ...(data && typeof data === 'object' && !Array.isArray(data) ? { data: data as Record<string, unknown> } : {}) });
+      ...(typeof height === 'number' ? { height } : {}), data: asRecord(data) ?? undefined });
     return sentChatMessage({ id, chat_id: linked, content, content_type: 'widget', at });
   }
   const name = receipt.file_name, size = receipt.size_bytes, mime = receipt.mime_type;
   if (typeof name !== 'string' || typeof size !== 'number' || typeof mime !== 'string') return null;
   const pinned = typeof receipt.file === 'string' ? parseGroupFileLink(receipt.file) : null;
-  const caption = carriesFile && typeof args.text === 'string' ? args.text : undefined;
+  const caption = tool === 'message_send' && typeof args.text === 'string' ? args.text : undefined;
   return sentChatMessage({ id, chat_id: linked, content: attachmentEnvelope(name, size, mime, caption), content_type: 'attachment', at,
     ...(pinned?.version !== undefined ? { file_item_id: pinned.itemId, file_version: pinned.version } : {}),
     ...(typeof receipt.file_blob_id === 'string' ? { file_blob_id: receipt.file_blob_id } : {}) });

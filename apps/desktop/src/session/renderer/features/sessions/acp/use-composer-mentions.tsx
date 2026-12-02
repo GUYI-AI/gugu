@@ -168,7 +168,6 @@ export function useComposerMentions({ store, editorApiRef, composerSlot, attachF
   }, [composerSlot, onDataDropped]);
 
   const mentionProvider = useMemo<ContextMentionProvider | undefined>(() => {
-    const wsId = workspaceId;
     const resultsChanged = new Set<() => void>();
     return {
       resolve(target, label) {
@@ -185,8 +184,8 @@ export function useComposerMentions({ store, editorApiRef, composerSlot, attachF
         // 「@」刚打出来(查询还是空的):让文件索引补一遍 —— 只有一个目录一个 watch 的平台上它才真的去扫
         // (没人盯着的目录里新建的文件靠这一下进索引)。❌ 等它:先用现有索引出结果,扫完再让弹层按当前查询重查一次。
         // 重查(重扫完了编辑器按同一查询再问一次)❌ 再触发:否则停在「@」上会一轮接一轮全量重扫。
-        if (query === '' && wsId && !options?.requery) {
-          void nudgeWorkspace(store.projectId, wsId, { reindex: true }).then((rescanned) => {
+        if (query === '' && workspaceId && !options?.requery) {
+          void nudgeWorkspace(store.projectId, workspaceId, { reindex: true }).then((rescanned) => {
             if (rescanned) for (const listener of [...resultsChanged]) listener();
           });
         }
@@ -194,15 +193,16 @@ export function useComposerMentions({ store, editorApiRef, composerSlot, attachF
           linkedIssue && issueMatchesQuery(linkedIssue, query)
             ? toIssueMentionItem(linkedIssue)
             : null;
+        const searchTerm = query.trim();
         const issueSearch =
-          issueProvider && query.trim().length >= ISSUE_SEARCH_MIN_LENGTH
+          issueProvider && searchTerm.length >= ISSUE_SEARCH_MIN_LENGTH
             ? rpc.issues
                 .searchIssues(issueProvider, {
                   limit: ISSUE_SEARCH_LIMIT,
-                  searchTerm: query.trim(),
+                  searchTerm,
                   projectId: store.projectId,
                   projectPath: issueProviderContext.projectPath,
-                  repositoryUrl: issueProviderContext.repositoryUrl ?? undefined,
+                  repositoryUrl: issueProviderContext.repositoryUrl,
                 })
                 .catch((error: unknown) => {
                   log.warn('Failed to search issue mentions', { provider: issueProvider, error });
@@ -211,20 +211,16 @@ export function useComposerMentions({ store, editorApiRef, composerSlot, attachF
             : Promise.resolve(null);
 
         const [files, issueResult, localSessionItems] = await Promise.all([
-          wsId
-            ? rpc.search.searchWorkspaceFiles({ workspaceId: wsId, query })
+          workspaceId
+            ? rpc.search.searchWorkspaceFiles({ workspaceId, query })
             : Promise.resolve([]),
           issueSearch,
           localSessionMentionProvider.search(query),
         ]);
 
-        const pinnedIssueItems: MentionItem[] = [];
+        const pinnedIssueItems = pinnedIssue ? [pinnedIssue] : [];
         const searchedIssueItems: MentionItem[] = [];
-        const seenIssueIds = new Set<string>();
-        if (pinnedIssue) {
-          pinnedIssueItems.push(pinnedIssue);
-          seenIssueIds.add(pinnedIssue.id);
-        }
+        const seenIssueIds = new Set(pinnedIssueItems.map(item => item.id));
         if (issueResult?.success) {
           for (const issue of issueResult.data) {
             const item = toIssueMentionItem(issue);
@@ -232,7 +228,7 @@ export function useComposerMentions({ store, editorApiRef, composerSlot, attachF
             seenIssueIds.add(item.id);
             searchedIssueItems.push(item);
           }
-        } else if (issueResult && !issueResult.success) {
+        } else if (issueResult) {
           log.warn('Failed to search issue mentions', {
             provider: issueProvider,
             error: issueResult.error,
