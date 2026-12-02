@@ -1,13 +1,5 @@
-// 咕咕 server 的入口(product spec):不带界面、能常驻的咕咕。
-//
-// server 跑的是**桌面同一份主进程**(main.ts)—— 「桌面版自己也跑同一个 server」那一条的字面意思:
-// 本地和远程只差挂在谁下面,不存在两套行为。这里只做三件事:
-//  ① 把 require('electron') 钉到 server 替身(没有窗口、托盘、渲染进程);
-//  ② 定数据目录;
-//  ③ 以 server 模式加载 main.ts。
-//
-// ⚠️ main.ts 必须**动态** import:cjs 产物会把静态 import 的 require('electron') 提升到 chunk 顶部、
-// 在钩子装上之前执行(与 session-host-entry.ts 同一个理由)。
+// Server and desktop share main. Dynamically load it after the Electron shim and account paths
+// are installed; a static import runs before the CommonJS loader hook.
 import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
 import fs from 'node:fs'
 import Module from 'node:module'
@@ -29,8 +21,7 @@ import { assertRuntimeBackend, ownPackageIdentity, packageBackend, packageIdenti
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { resolveServerHome } from './server/server-installation'
 import { SERVER_LOGIN_FOR_UNINSTALL, SERVER_LOGIN_REVOKED, UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server/server-names'
-import { inspectAccountLayout } from './server/server-startup'
-import { homeLockHolder } from './server/server-startup'
+import { homeLockHolder, inspectAccountLayout } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 
@@ -62,23 +53,19 @@ moduleInternals._load = function patchedLoad(this: unknown, request: string, ...
 }
 
 process.env.GUGU_SERVER_MODE = '1'
-// 设备 id 按 tier 派生(deviceRuntime.resolveTier)。main.ts 顶层也设同一个值;这里提前设,是因为
-// `login` 不加载 main.ts,却要报出账号进程上线后的设备 id(#6264 SSH 直连终端认机器靠它)。
-// 人显式设的 GUGU_TIER(开发覆盖)照旧原样传下去。
+// Even login without main needs the correct device tier. Preserve explicit developer overrides.
 declare const __GUGU_TIER__: string
 if (!process.env.GUGU_TIER) process.env.GUGU_TIER = __GUGU_TIER__
 const serverHome = resolveServerHome()
 process.env.GUGU_SERVER_HOME = serverHome
-// 数据目录的根只归本人(0700):里面的登录态、密钥、会话记录,以及运行期后来再建的一切,别人都够不着。
-// ❌ 不收紧进程 umask —— agent 与编程终端在用户项目里建的文件要跟他自己建的一样,见 server-permissions.ts。
+// Protect server data without changing the umask inherited by agents working in user projects.
 try {
   ensurePrivateDir(serverHome)
 } catch (error) {
   stderr(`[server] 数据目录 ${serverHome} 不能用:${error instanceof Error ? error.message : String(error)}`)
   process.exit(1)
 }
-// ⚠️ 这里**不**设 GUGU_TASK_HOST_USER_DATA:替身的 userData 第一次被读到就缓存住,而每个命令要指的目录不同
-// (守护进程用 data/,账号数据用 account/data/,login 要等换到令牌、知道是谁之后才定)。见 server-layout.ts。
+// The first shim lookup caches userData, so each command selects its own directory before it runs.
 
 const USAGE = `用法:
   gugu-server                    运行咕咕 server(常驻;一般由系统服务拉起)
@@ -118,41 +105,38 @@ function fail(error: unknown): never {
 
 const out = (line: string): void => void process.stdout.write(`${line}\n`)
 
+function printAndExit(line: string): never {
+  out(line)
+  return process.exit(0)
+}
+
 /** Account ownership failures must reach the CLI instead of becoming a stale PID. */
 function lockHolder(dataDir: string): number | null {
   return dataDir === supervisorDataDir() ? homeLockHolder(serverHome) : accountLockHolder(dataDir)
 }
 
-/**
- * #6264 守护进程之外还在跑的账号进程(守护进程被 kill -9 / OOM 后留下的孤儿,或刚才没来得及收的):
- * 按各账号锁里的进程号收掉。先 SIGTERM 等它正常退出(收会话、放锁),30 秒不走再 SIGKILL。
- */
+function signalIfPresent(pid: number, signal: NodeJS.Signals): void {
+  try { process.kill(pid, signal) } catch { /* The process may have exited. */ }
+}
+
+// #6264 A surviving account has 30 seconds to exit before escalation. Recheck its lock for every signal.
 async function stopAccountProcesses(): Promise<number[]> {
   const holders = accountLockDataDirs(serverHome).flatMap((dataDir) => {
     const pid = accountLockHolder(dataDir)
     return pid !== null && pid !== process.pid ? [{ pid, dataDir }] : []
   })
   const stillOwnsLock = (holder: { pid: number; dataDir: string }) => accountLockHolder(holder.dataDir) === holder.pid
-  for (const holder of holders) {
-    if (!stillOwnsLock(holder)) continue
-    try {
-      process.kill(holder.pid, 'SIGTERM')
-    } catch {
-      // 已经退出了
+  const signalHolders = (signal: NodeJS.Signals) => {
+    for (const holder of holders) {
+      if (stillOwnsLock(holder)) signalIfPresent(holder.pid, signal)
     }
   }
+  signalHolders('SIGTERM')
   const deadline = Date.now() + 30_000
   while (Date.now() < deadline && holders.some(stillOwnsLock)) {
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
-  for (const holder of holders) {
-    if (!stillOwnsLock(holder)) continue
-    try {
-      process.kill(holder.pid, 'SIGKILL')
-    } catch {
-      // 已经退出了
-    }
-  }
+  signalHolders('SIGKILL')
   return holders.map(({ pid }) => pid)
 }
 
@@ -235,14 +219,13 @@ async function prepareServerInstall(args: string[]): Promise<void> {
       : packageIdentity({ schema: 1, backendUrl: packageBackend(directory), channel })
   }
   if (channel !== identity.channel) throw new Error('Requested update channel does not match the compiled server package')
-  const installation = prepareInstallation(serverHome, identity, {
-    updateOwner: owner, migrateFrom: argument('--migrate-from'),
-  })
+  const migrateFrom = argument('--migrate-from')
+  const installation = prepareInstallation(serverHome, identity, { updateOwner: owner, migrateFrom })
   if (owner === 'controller' && directory) {
     if (args.includes('--activate')) {
       const { activateServerPackage, ServerPackageDeferredError } = await import('./server/server-version-lifecycle')
       try {
-        await activateServerPackage(serverHome, directory, { migrateFrom: argument('--migrate-from') })
+        await activateServerPackage(serverHome, directory, { migrateFrom })
       } catch (error) {
         if (error instanceof ServerPackageDeferredError) { stderr(error.message); return process.exit(75) }
         throw error
@@ -252,8 +235,7 @@ async function prepareServerInstall(args: string[]): Promise<void> {
       await checkAccountBoot(path.join(directory, 'bin', 'gugu-server'))
     }
   }
-  out(JSON.stringify(installation))
-  return process.exit(0)
+  return printAndExit(JSON.stringify(installation))
 }
 
 async function runServerSupervisor(): Promise<void> {
@@ -263,29 +245,22 @@ async function runServerSupervisor(): Promise<void> {
     tightenOwnTree()
     prepareRuntimeInstallation()
   }, runAccount)
-  return
 }
 
 async function runDeployedAccount(args: string[]): Promise<void> {
   // Compatibility for already deployed supervisors: no home lock, the same main and account lock.
-  const userId = args[0]
+  const userId = args.at(0)
   if (!userId || !/^[a-zA-Z0-9_-]{1,128}$/.test(userId) || !fs.existsSync(path.join(serverHome, 'accounts', userId))) {
     stderr(`没有这个账号:${userId ?? '(未指定)'}`)
     process.exit(2)
   }
   await runAccount(userId, path.join(serverHome, 'accounts', userId))
-  return
 }
 
 async function startServerService(): Promise<void> {
   const { restartServerAfterLogin } = await import('./server/server-service')
   restartServerAfterLogin(out)
   return process.exit(0)
-}
-
-async function loginServerAccount(args: string[]): Promise<void> {
-  const { runServerLogin } = await import('./server/server-login')
-  return process.exit(await runServerLogin(undefined, args))
 }
 
 async function logoutServerAccount(args: string[]): Promise<void> {
@@ -304,8 +279,7 @@ async function logoutServerAccount(args: string[]): Promise<void> {
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error }
     if (!(await waitForPidExit(pid, 45_000))) throw new Error(`server 进程 ${pid} 尚未退出，退出登录未完成。`)
   }
-  out(`已退出 ${target.email ?? target.userId}。server 已停止;账号数据保留。`)
-  return process.exit(0)
+  return printAndExit(`已退出 ${target.email ?? target.userId}。server 已停止;账号数据保留。`)
 }
 
 function accountStatusOverview(
@@ -365,20 +339,13 @@ async function stopServerCommand(): Promise<void> {
   const { liveKeeperPid, markStopped } = await import('./server/server-keeper')
   markStopped(serverHome)
   const keeper = liveKeeperPid(serverHome)
-  if (keeper !== null) {
-    try {
-      process.kill(keeper, 'SIGTERM')
-    } catch {
-      // 已经退出了
-    }
-  }
+  if (keeper !== null) signalIfPresent(keeper, 'SIGTERM')
   const pid = lockHolder(supervisorDataDir())
   if (pid) await stopServerProcess(pid, 45_000)
   const strays = await stopAccountProcesses()
-  if (!pid && strays.length === 0) { out('server 没在运行。'); return process.exit(0) }
+  if (!pid && strays.length === 0) return printAndExit('server 没在运行。')
   out('已停止。')
-  out('再次启动请执行 gugu-server start;移除开机自启请执行 gugu-server service uninstall。')
-  return process.exit(0)
+  return printAndExit('再次启动请执行 gugu-server start;移除开机自启请执行 gugu-server service uninstall。')
 }
 
 async function runRevokeLogin(args: string[]): Promise<void> {
@@ -389,8 +356,7 @@ async function runRevokeLogin(args: string[]): Promise<void> {
   applyAccountEnv(account.userId)
   const { revokeStoredServerLogin } = await import('./server/server-revoke-login')
   const session = await revokeStoredServerLogin(account.userId, path.join(serverHome, UNINSTALL_ARCHIVE_RECEIPT), inspect ? undefined : args[2])
-  out(inspect ? `${SERVER_LOGIN_FOR_UNINSTALL}=${session}` : SERVER_LOGIN_REVOKED)
-  return process.exit(0)
+  return printAndExit(inspect ? `${SERVER_LOGIN_FOR_UNINSTALL}=${session}` : SERVER_LOGIN_REVOKED)
 }
 
 async function unregisterServerAccount(args: string[]): Promise<void> {
@@ -408,16 +374,6 @@ async function unregisterServerAccount(args: string[]): Promise<void> {
   return process.exit(0)
 }
 
-async function linkServerConnection(args: string[]): Promise<void> {
-  const { runLink } = await import('./server/link-cli')
-  return process.exit(await runLink(args))
-}
-
-async function selftestServer(): Promise<void> {
-  const { runSelftest } = await import('./server/server-selftest')
-  return process.exit(await runSelftest(out))
-}
-
 async function keepServerRunning(): Promise<void> {
   // 开机自启(crontab @reboot)起的是看门人,由它拉起守护进程、之后崩了再拉起(server-keeper.ts)。
   const { liveKeeperPid, startKeeper } = await import('./server/server-keeper')
@@ -425,21 +381,6 @@ async function keepServerRunning(): Promise<void> {
   fs.mkdirSync(path.join(supervisorDataDir(), 'logs'), { recursive: true })
   startKeeper({ home: serverHome, logFile: path.join(supervisorDataDir(), 'logs', 'service.log') })
   return process.exit(0)
-}
-
-async function runAgentHomeCommand(args: string[]): Promise<void> {
-  const { runAgentHome } = await import('./server/agent-home-cli')
-  return process.exit(await runAgentHome(args))
-}
-
-async function runOpenUrlCommand(args: string[]): Promise<void> {
-  const { runOpenUrl } = await import('./server/open-url-cli')
-  return process.exit(await runOpenUrl(args))
-}
-
-async function resumeServer(args: string[]): Promise<void> {
-  const { runResume } = await import('./server/resume-cli')
-  return process.exit(await runResume(args))
 }
 
 async function matchServerVersion(args: string[]): Promise<void> {
@@ -472,47 +413,32 @@ async function matchServerVersion(args: string[]): Promise<void> {
   }))
 }
 
-function printUsage(): void {
-  out(USAGE)
-  return process.exit(0)
-}
-
-// 桌面经 SSH 装机时读(ssh-install/logic.ts probeScript):这份 server 说哪一版桌面↔server 协议。
-// 不认这条命令的老版本 = 比现在的桌面要求的还老(serverProtocolTooOld)。
-function printProtocolVersion(): void {
-  out(String(REMOTE_PROTOCOL_VERSION))
-  return process.exit(0)
-}
-
-function printServerVersion(): void {
-  // 只报这条命令自己的版本;在跑的那个是哪一版看 status(可能等空闲才切)。
-  out(process.env.GUGU_TASK_HOST_VERSION ?? '(开发构建)')
-  return process.exit(0)
-}
+const printUsage = () => printAndExit(USAGE)
+const printServerVersion = () => printAndExit(process.env.GUGU_TASK_HOST_VERSION ?? '(开发构建)')
 
 const commands = new Map<string, (args: string[]) => void | Promise<void>>([
   ['prepare-install', prepareServerInstall],
   ['run', runServerSupervisor],
   ['run-account', runDeployedAccount],
   ['start', startServerService],
-  ['login', loginServerAccount],
+  ['login', async args => process.exit(await (await import('./server/server-login')).runServerLogin(undefined, args))],
   ['logout', logoutServerAccount],
   ['status', reportServerStatus],
   ['service', runServiceCommand],
   ['stop', stopServerCommand],
   ['revoke-login', runRevokeLogin],
   ['unregister', unregisterServerAccount],
-  ['link', linkServerConnection],
-  ['selftest', selftestServer],
+  ['link', async args => process.exit(await (await import('./server/link-cli')).runLink(args))],
+  ['selftest', async () => process.exit(await (await import('./server/server-selftest')).runSelftest(out))],
   ['keep', keepServerRunning],
-  ['agent-home', runAgentHomeCommand],
-  ['open-url', runOpenUrlCommand],
-  ['resume', resumeServer],
+  ['agent-home', async args => process.exit(await (await import('./server/agent-home-cli')).runAgentHome(args))],
+  ['open-url', async args => process.exit(await (await import('./server/open-url-cli')).runOpenUrl(args))],
+  ['resume', async args => process.exit(await (await import('./server/resume-cli')).runResume(args))],
   ['match-version', matchServerVersion],
   ['help', printUsage],
   ['--help', printUsage],
   ['-h', printUsage],
-  ['protocol', printProtocolVersion],
+  ['protocol', () => printAndExit(String(REMOTE_PROTOCOL_VERSION))],
   ['version', printServerVersion],
   ['--version', printServerVersion],
   ['-v', printServerVersion],

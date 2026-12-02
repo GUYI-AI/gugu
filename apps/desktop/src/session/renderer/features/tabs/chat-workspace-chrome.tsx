@@ -95,8 +95,8 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   const [chatRestNarrow, setChatRestNarrow] = useState<boolean>();
   const tools = panes?.tools;
   // The tools on their way off (hidden): their tabs leave with their page (@@@leaving-panes), ❌ before it.
-  const leaving = mode === 'hidden' && !!tools && layout.isPaneShown(tools.paneId);
-  const divided = (mode === 'split' || leaving) && !!tools;
+  const leaving = mode === 'hidden' && !!tools && !layout.narrow && layout.isPaneShown(tools.paneId);
+  const divided = (mode === 'split' || leaving) && !!tools && !layout.narrow;
   const toolsFirst = divided && layout.groups[0] === tools;
   // Side by side with the tools on the right, the conversation and the tools are the two halves of one card (index.css): the
   // conversation's slot ends in the divider's pixel, the line between them.
@@ -119,11 +119,20 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   const tab = chat.pane.resolvedTabs.find(({ tabId }) => tabId === layout.primaryChatTabId);
   const Title = tab && chat.pane.registry.has(tab.kind) ? chat.pane.registry.get(tab.kind).TabBarItem : null;
   const toolsShown = full || mode === 'split' || leaving;
+  // One page at a time with the tools shown (their full view, or narrow): the conversation and the tools share one strip,
+  // the conversation's tab leading it (第 16 版 convTab, owner 11-23); else the conversation's capsule and the tools' strip.
+  const sharedStrip = full || mode === 'split' && layout.narrow;
+  const chatActive = layout.activePaneId === chat.paneId;
   const leadingProps = { frameStart: true, reserveShellRestoreLane, leadingReservePx };
   // The capsule row (no tools shown beside it, also while they go off; nothing merged): every button floats at its top right,
   // the block's and the view's in one row.
   const floating = !full && mode !== 'split';
 
+  const conversationTab = tab && Title ? <PaneProvider group={chat} passive isFocusedPane={chatActive}>
+    <ChatWorkspaceTabContext.Provider value={{ role: 'conversation', layout }}>
+      <Title tab={{ ...tab, pairRole: undefined, isActive: sharedStrip ? chatActive : tab.isActive }} host={chat.pane} ctx={chat.pane.ctx} />
+    </ChatWorkspaceTabContext.Provider>
+  </PaneProvider> : null;
   const show = translate('tabs.showToolTabs');
   const hide = translate('tabs.hideToolTabs');
   const tabsVisible = mode === 'split';
@@ -133,7 +142,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   const actionRow = (
     <TabBarActionRow>
       {mode === 'empty' && <PaneProvider group={chat} passive isFocusedPane>{addTab}</PaneProvider>}
-      {tabsVisible && tools && (
+      {tabsVisible && tools && !sharedStrip && (
         <Button size="icon-sm" variant="ghost" title={maximize} aria-label={maximize} onClick={() => layout.setChatToolLayout('full')}>
           <Maximize2 className="size-3.5" />
         </Button>
@@ -152,9 +161,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
       )}
     </TabBarActionRow>
   );
-  // The tools' full view is one row, the tools' strip: no conversation head over it (the way back is 「退出完整视图」 or the
-  // page's own 「返回对话」); the block's grip leads the strip and its buttons end the row.
-  const chatTitle = !full && (
+  const chatTitle = !sharedStrip && (
     // 第 16 版 #8:对话自己的那条页签条只剩一颗浮动胶囊(设计稿 .capbar 56 高 / .capsule 居中);在工具旁边它仍是这颗胶囊,❌ 页签。
     <div ref={chatColumn} data-chat-workspace-chat-header="" data-chat-card-head={toolCard ? '' : undefined}
       className="flex min-w-0 flex-1" style={CAPSULE_BAR_STYLE}>
@@ -192,11 +199,12 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   const toolTabs = toolsShown && tools && (
     <div className="flex min-w-0 flex-1" data-chat-tool-strip="">
       <div className="min-w-0 flex-1">
-        <PaneProvider group={tools} passive isFocusedPane={layout.isPaneShown(tools.paneId)}>
+        <PaneProvider group={tools} passive isFocusedPane={!sharedStrip || !chatActive}>
           <ChatWorkspaceTabContext.Provider value={{ role: 'tool', layout }}>
-            {/* While the conversation shows in their place, none of the tools' tabs is the selected one. */}
-            <TabBar toolsOnly tabTrailingSlot={addTab} selectedTabId={layout.isPaneShown(tools.paneId) ? undefined : tab?.tabId}
-              {...(toolsFirst || full ? leadingProps : {})} />
+            <TabBar toolsOnly tabTrailingSlot={addTab}
+              leadingTabsSlot={sharedStrip ? conversationTab : undefined}
+              selectedTabId={sharedStrip ? chatActive ? tab?.tabId : tools.pane.resolvedActiveTabId : layout.isPaneShown(tools.paneId) ? undefined : tab?.tabId}
+              {...(toolsFirst || sharedStrip ? leadingProps : {})} />
           </ChatWorkspaceTabContext.Provider>
         </PaneProvider>
       </div>
@@ -207,8 +215,8 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   return (
     <>
       {!inCells && <div
-        className={full ? 'flex min-w-0 shrink-0 bg-tab-strip' : 'relative flex min-w-0 shrink-0'}
-        data-chat-workspace-header={mode}
+        className={sharedStrip ? 'flex min-w-0 shrink-0 bg-tab-strip' : 'relative flex min-w-0 shrink-0'}
+        data-chat-workspace-header={mode} data-chat-tool-shared={toolsShown && sharedStrip ? '' : undefined}
       >
         <SurfaceBox host={heads.chat} park={park} className="contents" />
         <SurfaceBox host={heads.tools} park={park} className="contents" />

@@ -39,18 +39,14 @@ type AnyNode = Text | MdastMention;
 
 function foldBracketMentions(tree: Root, mentionProvider: MentionProvider, uri?: string): void {
   visit(tree, 'link', (node: Link, index: number | undefined, parent: Parent | undefined) => {
-    if (index == null || !parent) return;
-    const prev = parent.children[index - 1];
-    if (prev?.type !== 'text') return;
-    const textNode = prev as Text;
-    if (!textNode.value.endsWith('@')) return;
-
-    // Strip the trailing '@' from the preceding text.
-    textNode.value = textNode.value.slice(0, -1);
+    if (index === undefined || index === 0 || !parent) return;
+    const prev = parent.children.at(index - 1);
+    if (prev?.type !== 'text' || !prev.value.endsWith('@')) return;
+    prev.value = prev.value.slice(0, -1);
 
     const label = toString(node);
     const target = node.url; // angle-bracket wrapping already stripped by remark
-    const meta = mentionProvider.resolve(target, uri) ?? null;
+    const meta = mentionProvider.resolve(target, uri);
 
     const mention: MdastMention = {
       type: 'mention',
@@ -92,8 +88,7 @@ export function remarkInlineMentions() {
       if (node.type === 'link' || node.type === 'linkReference') return SKIP;
       if (node.type !== 'text' || index == null || !parent) return;
       const replacements = splitTextNode(node.value, mentionProvider, commandProvider, uri);
-      if (replacements.length === 1 && (replacements[0] as { type: string }).type === 'text')
-        return;
+      if (replacements.length === 1 && replacements[0].type === 'text') return;
       parent.children.splice(index, 1, ...(replacements as typeof parent.children));
       // Return the new index to skip re-visiting the injected nodes.
       return [SKIP, index + replacements.length] as [typeof SKIP, number];

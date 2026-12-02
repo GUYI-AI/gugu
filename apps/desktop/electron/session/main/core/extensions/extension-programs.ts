@@ -6,14 +6,13 @@ import { DEFAULT_REQUEST_TIMEOUT_MSEC } from '@modelcontextprotocol/sdk/shared/p
 import { ErrorCode, McpError, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { CallToolRequest, CallToolResult, Notification, Progress, Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { ExtensionAgentStatus, ExtensionProgramFailure } from '@shared/extensions/agent-status';
-import { log } from '@main/lib/logger';
-import { OwnedStdioTransport, lastStderrLine } from '@main/core/mcp/owned-stdio-transport';
+import { agentConversation, lastStderrLine, log, OwnedStdioTransport } from '../session-extension-services';
 import { extensionsService } from './extensions-root';
 import { revokeExtensionProgramAccess, withExtensionProgramAccess } from './extension-program-access';
 import { programRuntimePath } from './app-runtime-dir';
 import { PROGRAM_CALL_META_KEY } from '@shared/extensions/app-runtime-protocol';
 import { recordLiveWindowActivity } from './live-window-activity';
-import { confinedLaunch, CONFINE_HOSTS_ENV, type ProgramConfinement } from '@shared/extensions/program-confinement';
+import { confinedLaunch, CONFINE_HOSTS_ENV, type ProgramConfinement } from './program-confinement';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { getSupabaseUrl } from '@gugu/core/cloud/config';
 import { firstSentence } from '../../../../foundation/first-sentence';
@@ -237,17 +236,12 @@ export function agentAddress(agentUserId: string | undefined): string | null {
   return bare && UUID.test(bare) ? `user:${bare}` : null;
 }
 
-/**
- * What an App program is told of the session that called it (its `_meta`): `agentSessionContext`, and the session's
- * conversation — the person's private chat with its agent (`gugu/conversation`), where the App reaches them.
- */
+/** App program `_meta` includes the calling session and its agent's private chat (`gugu/conversation`). */
 export async function callerSessionContext(sessionId: string) {
   const { agentSessionContext } = await import('./extension-agent-context');
   const context = await agentSessionContext(sessionId);
   if (!context) return null;
-  const conversation = await import('@main/core/sessionpage/sessionpage-session-agent')
-    .then(async ({ sessionAgents }) => (await sessionAgents(process.env)).get(sessionId)?.chatId ?? null)
-    .catch(() => null);
+  const conversation = await agentConversation(sessionId).catch(() => null);
   return { ...context, conversation };
 }
 

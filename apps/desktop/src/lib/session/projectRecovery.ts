@@ -7,6 +7,7 @@ import { replica, useReplica } from '../replica'
 import { noteGroupArchived, readArchivedGroups, subscribeArchivedGroups } from '../archivedGroupsRead'
 
 const local = () => rpcOn(null).projects
+const loadGroupAdmin = () => import('../groupAdmin').then(({ currentGroupAdmin }) => currentGroupAdmin())
 
 /**
  * This computer's projects whose folder is gone: one read per account across both sidebar row trees. A return to the app
@@ -45,10 +46,10 @@ const refusalKeys: Partial<Record<RefusalType, string>> = {
 }
 
 export function projectRecoveryMessage(error: unknown): string {
-  const t = (key: string) => i18n.t(`projectRecovery.${key}`, { ns: 'messaging' })
-  if (error instanceof Error && error.message.includes('group_recovery_requires_topic_evidence')) return t('incompleteHistory')
-  const key = error instanceof ProjectRecoveryRefusal ? refusalKeys[error.type] : undefined
-  return t(key ?? 'failed')
+  const key = error instanceof Error && error.message.includes('group_recovery_requires_topic_evidence')
+    ? 'incompleteHistory'
+    : error instanceof ProjectRecoveryRefusal ? refusalKeys[error.type] : undefined
+  return i18n.t(`projectRecovery.${key ?? 'failed'}`, { ns: 'messaging' })
 }
 
 async function groupIsArchived(chatId: string): Promise<boolean> {
@@ -64,8 +65,7 @@ export async function recoverUnavailableProject(project: UnavailableProject, pat
   if (!checked.success) throw new ProjectRecoveryRefusal(checked.error.type, checked.error.message)
   // A refusal (including missing topic evidence) must leave the local project unchanged.
   if (project.chatId && await groupIsArchived(project.chatId)) {
-    const { currentGroupAdmin } = await import('../groupAdmin')
-    await (await currentGroupAdmin()).restore(project.chatId)
+    await (await loadGroupAdmin()).restore(project.chatId)
   }
   const result = await local().restoreProjectFolder(project.id, path)
   if (!result.success) throw new ProjectRecoveryRefusal(result.error.type, result.error.message)
@@ -83,11 +83,9 @@ export async function recoverRetainedProjectAtPath(path: string): Promise<string
 
 export async function archiveUnavailableProjects(confirmed: readonly UnavailableProject[]): Promise<void> {
   // Checked against the list read now (the shown one may be minutes old).
-  const current = await readUnavailableProjects()
-  const eligible = new Map(current.map(project => [project.id, project]))
+  const eligible = new Map((await readUnavailableProjects()).map(project => [project.id, project]))
   if (confirmed.some(project => eligible.get(project.id)?.chatId !== project.chatId || eligible.get(project.id)?.path !== project.path)) throw new ProjectRecoveryRefusal('state-changed', 'unavailable projects changed after confirmation')
-  const { currentGroupAdmin } = await import('../groupAdmin')
-  const admin = await currentGroupAdmin()
+  const admin = await loadGroupAdmin()
   for (const chatId of new Set(confirmed.flatMap(project => project.chatId ? [project.chatId] : []))) {
     if (readArchivedGroups().has(chatId)) continue
     await admin.archive(chatId)

@@ -53,7 +53,7 @@ import {
 } from '@/session/shared/remote-sessions/session-directory';
 import type { SessionShellPeer } from '@shared/lib/ipc/shell-port';
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
-import { sessionListFromDigest, startSessionListSync, type SessionListSync } from '@/session/shared/remote-sessions/session-list-sync';
+import { sessionListFromDigest, startSessionListSync, type SessionListSync } from '@renderer/lib/remote-sessions/session-list-sync';
 import {
   IMPLICIT_SESSION_HOME_PROJECT_ID,
   IMPLICIT_SESSION_HOME_PROJECT_NAME,
@@ -201,7 +201,7 @@ export class RemoteHostsStore {
   }
 
   private _startProjectGroupProjection(): void {
-    // 各台机器上的本地项目绑的项目群(群操作、任务卡用;❌ 用它定侧栏有哪些项目)。
+    // 各台机器上的本地项目绑的项目群(群操作、Agent 卡 用;❌ 用它定侧栏有哪些项目)。
     projectGroupsStore.start(
       () => syncedMachineIds(this.hosts.entries()),
       () => [

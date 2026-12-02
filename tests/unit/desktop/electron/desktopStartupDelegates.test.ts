@@ -38,6 +38,35 @@ function wiring<T extends (...args: never[]) => unknown>(name: string, globals: 
 }
 
 describe('desktop startup delegates', () => {
+  it('registers update callbacks before reading the updater host', async () => {
+    const file = ts.createSourceFile('main.ts', source, ts.ScriptTarget.ES2022)
+    const registration = file.statements.find(statement => ts.isExpressionStatement(statement)
+      && ts.isCallExpression(statement.expression)
+      && statement.expression.expression.getText(file) === 'registerAppServicesIpcHandlers')
+    if (!registration) throw new Error('Missing app services registration')
+    const delegates = file.statements.filter(statement => ts.isFunctionDeclaration(statement)
+      && ['downloadUpdate', 'installUpdate'].includes(statement.name?.text ?? ''))
+    const { outputText } = ts.transpileModule([registration, ...delegates].map(statement => statement.getText(file)).join('\n'), { compilerOptions })
+    const downloadUpdate = vi.fn()
+    const pending = Promise.resolve()
+    const installUpdate = vi.fn(() => pending)
+    type UpdateCallbacks = { downloadUpdate: () => void; installUpdate: () => Promise<void> }
+    const registerAppServicesIpcHandlers = vi.fn((_deps: UpdateCallbacks) => {})
+    const readUpdater = vi.fn<() => UpdateCallbacks>(() => { throw new Error('Updater was read before initialization') })
+    runInNewContext(outputText, {
+      registerAppServicesIpcHandlers, collectFeedbackAttachments: vi.fn(), forwardRendererLog: vi.fn(),
+      get updateHost() { return readUpdater() },
+    })
+    expect(registerAppServicesIpcHandlers).toHaveBeenCalledTimes(1)
+    expect(readUpdater).not.toHaveBeenCalled()
+    readUpdater.mockReturnValue({ downloadUpdate, installUpdate })
+    const [registered] = registerAppServicesIpcHandlers.mock.calls[0]
+    registered.downloadUpdate()
+    expect(registered.installUpdate()).toBe(pending)
+    expect(downloadUpdate).toHaveBeenCalledTimes(1)
+    expect(installUpdate).toHaveBeenCalledTimes(1)
+  })
+
   it('restores a minimized window, shows it if needed, and then focuses it', () => {
     const order: string[] = []
     const window = {

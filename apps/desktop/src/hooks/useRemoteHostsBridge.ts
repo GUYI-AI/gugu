@@ -1,8 +1,7 @@
-import { cloudSnapshotOf, useCloudComputer } from '../lib/cloudComputer'
+import { cloudSnapshotOf, useCloudComputer, wakeAndWaitOnline } from '../lib/cloudComputer'
 import { remoteWorkspaceDevices } from './remoteWorkspaceDevices'
 import { useReplica, type Reading } from '../lib/replica'
 import { machineKeyOf } from '@gugu/core/shared/deviceMachines'
-import type { Device } from '@gugu/core/shared/types/chat'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { serverMachineNotices } from '@gugu/core/cloud/serverMachineHealth'
 import type { SshSignInState } from '../../shared/server-ssh-machines'
@@ -15,7 +14,7 @@ import {
   tunnelLinks,
   wantTunnels,
 } from '../lib/sshLinkChannel'
-import { tunnelFacts, wantsTunnel, type TunnelState } from '../../shared/tunnel-machines'
+import { tunnelFacts, wantsTunnel } from '../../shared/tunnel-machines'
 import { remoteLinkFacts, reportedSshUpdate } from '../lib/sshLinkOnline'
 import { useSshLinkProblems } from './useSshLinkProblems'
 import { useSshMachineIds } from './useSshMachines'
@@ -25,7 +24,6 @@ import { retryServerVersionMatch } from '../lib/serverVersionRetry'
 import { requestCloudVersionMatch } from '../lib/cloudVersionMatch'
 import { listDevicesOnceIdentified } from '../lib/listDevicesOnceIdentified'
 import { CloudComputerWakeError } from '@gugu/core/cloud/cloudComputer'
-import { wakeAndWaitOnline } from '../lib/cloudComputer'
 import { reconnectMachine } from '../session/renderer/lib/machine-clients'
 import { isCloudComputer } from '../lib/cloudComputerDevice'
 import { useCloudComputerName } from './useCloudComputerName'
@@ -37,11 +35,7 @@ import {
 } from '../session/shared/remote-hosts'
 
 
-/**
- * #6264 把「名下别的机器」和「到那台机器会话页宿主的线」交给会话页(见 session/shared/remote-hosts.ts)。
- *
- * 本机不在其中(本机的项目会话页自己就有);云设备行(`cloud:<uid>`)不是一台能承载会话的机器,也不在。
- */
+/** 将账号下可运行会话的其他配置及其连接交给会话页。 */
 export function useRemoteHostsBridge(
   enabled: boolean,
   pickFolder: (deviceId: string, initialPath: string) => Promise<string | null>,
@@ -79,14 +73,42 @@ export function useRemoteHostsBridge(
         .map((device) => ({ deviceId: device.device_id, label: device.label })),
     )
   }, [devices, sshMachines])
-  const remote = useMemo<RemoteHostDevice[]>(
-    () =>
-      remoteWorkspaceDevices(devices, { includeConfigurations: true })
-        .map((device) => describeRemoteDevice(device, {
-          currentMachineKey, sshMachines, signIns, linkProblems, tunnels, homeId, homeName,
-        })),
-    [devices, currentMachineKey, sshMachines, signIns, linkProblems, tunnels, homeId, homeName],
-  )
+  const remote = useMemo(() => remoteWorkspaceDevices(devices, { includeConfigurations: true }).map(device => {
+    const { device_id: id, capabilities } = device
+    const problem = linkProblems.get(id) ?? null
+    const home = isCloudComputer(device, homeId)
+    const connection = () => {
+      const directSsh = sshMachines?.has(id) ?? false
+      const viaTunnel = sshMachines !== null && !directSsh && tunnels !== null && tunnels.ready.includes(id)
+      return {
+        directTerminal: directSsh || viaTunnel,
+        ...(viaTunnel ? { viaTunnel: true as const } : {}),
+        ...(sshMachines ? tunnelFacts(device, sshMachines, tunnels, canOpenTunnels()) : {}),
+        signInExpiredAt: sshMachines === null ? undefined : directSsh && problem === 'notSignedIn' ? null : signInExpiredAt(signIns.get(id)),
+      }
+    }
+    return {
+      id,
+      machineId: device.machine_id,
+      ...(machineKeyOf(device) === currentMachineKey ? { isCurrentMachine: true } : {}),
+      label: home ? homeName : device.label,
+      ...remoteLinkFacts(id, sshMachines, reportedSshUpdate(device, problem), device.is_online),
+      platform: device.platform,
+      lastSeenAt: device.last_seen_at || null,
+      sessionDigest: device.session_digest ?? null,
+      ...connection(),
+      hostKind: capabilities.host_kind === 'phone' ? undefined : capabilities.host_kind,
+      connectVia: capabilities.connect_via,
+      version: capabilities.app_version ?? null,
+      notices: serverMachineNotices(capabilities),
+      ...(capabilities.server_update ? { serverUpdate: capabilities.server_update } : {}),
+      ...(device.cloud_computer ? { cloudComputer: device.cloud_computer } : {}),
+      ...(home ? { cloudComputerHost: true } : {}),
+      ...(device.projects ? { projects: device.projects } : {}),
+      ...(device.projects_error ? { projectsError: device.projects_error } : {}),
+      ...(capabilities.home_dir ? { homeDir: capabilities.home_dir } : {}),
+    } satisfies RemoteHostDevice
+  }), [devices, currentMachineKey, sshMachines, signIns, linkProblems, tunnels, homeId, homeName])
   const remoteRef = useRef(remote)
   // #3433 设备表读完之前 `remote` 是空的:告诉会话页「还没读」,别把空当成「名下没有别的机器」。
   const devicesReadRef = useRef(!loading)
@@ -102,12 +124,11 @@ export function useRemoteHostsBridge(
     for (const listener of listenersRef.current) listener()
   }, [remote, loading])
 
-  // #6264 远程 SSH 的机器说「这台电脑上的咕咕太旧」(版本信号):这台桌面够得着它,请它换成匹配的那一版 ——
-  // 同一账号没有更新的桌面在用它时就降到这一版;有的话什么也不换,照旧提示更新这台电脑(主进程判,带冷却)。
+  // 远端说桌面版本太旧时请求匹配，宿主负责冷却及是否可降级。
   const askedRef = useRef(new Set<string>())
   useEffect(() => {
     for (const device of remote) {
-      if (!device.directTerminal || !device.notices?.some((notice) => notice.kind === 'desktop-too-old')) continue
+      if (!device.directTerminal || !device.notices.some((notice) => notice.kind === 'desktop-too-old')) continue
       if (askedRef.current.has(device.id)) continue
       askedRef.current.add(device.id)
       void requestSshServerUpgrade(device.id, { desktopTooOld: true })
@@ -126,84 +147,21 @@ export function useRemoteHostsBridge(
         }
       },
       // 那台机器的整套会话页宿主(一套工作台):线同上,在 deviceRpc.ts 里按机器挑。
-      openSessionHost: (deviceId) => openMachineSessionHostPipe(deviceId),
+      openSessionHost: openMachineSessionHostPipe,
       pickFolder: (deviceId, initialPath) => pickFolderRef.current(deviceId, initialPath),
       openAddMachine: () => openAddMachineRef.current?.(),
       signInSsh: async (deviceId) => (await signInSshMachine(deviceId)).ok,
       // #7199 叫醒云电脑并等它在线:在不在线现读库(心跳翻了这一行才算醒好)。失败按约定的形状抛给会话页去说。
       wakeCloudComputer,
       // #7403 那台的咕咕太旧、不认这一问:远程 SSH 由这台桌面替它升级;远程隧道 / 云电脑请它自己当场换(设备行「重试」同一条)。
-      matchServerVersion: (deviceId, options) =>
-        matchRemoteServerVersion(deviceId, options, homeIdRef.current),
+      matchServerVersion: (deviceId, options) => {
+        const retry = options?.retry === true
+        if (isSshMachine(deviceId)) return requestSshServerUpgrade(deviceId, { force: retry })
+        return homeIdRef.current === deviceId ? requestCloudVersionMatch(deviceId, retry) : retryServerVersionMatch(deviceId)
+      },
     }
     return installRemoteHostsBridge(bridge)
   }, [enabled])
-}
-
-type RemoteDeviceContext = {
-  currentMachineKey: string | null
-  sshMachines: ReturnType<typeof useSshMachineIds>
-  signIns: ReturnType<typeof useSshSignInStates>
-  linkProblems: ReturnType<typeof useSshLinkProblems>
-  tunnels: TunnelState | null
-  homeId: string | null
-  homeName: string
-}
-
-function describeRemoteDevice(device: Device, context: RemoteDeviceContext): RemoteHostDevice {
-  const { currentMachineKey, sshMachines, signIns, linkProblems, tunnels, homeId, homeName } = context
-
-  return {
-    id: device.device_id,
-    machineId: device.machine_id,
-    ...(machineKeyOf(device) === currentMachineKey ? { isCurrentMachine: true as const } : {}),
-    label: isCloudComputer(device, homeId) ? homeName : device.label,
-    ...remoteLinkFacts(device.device_id, sshMachines, reportedSshUpdate(device, linkProblems.get(device.device_id) ?? null), device.is_online),
-    platform: device.platform,
-    lastSeenAt: device.last_seen_at || null,
-    sessionDigest: device.session_digest ?? null,
-    ...terminalConnection(device, sshMachines, tunnels),
-    ...remoteHostPlatform(device.capabilities),
-    signInExpiredAt: remoteSignInExpiredAt(device.device_id, sshMachines, linkProblems, signIns),
-    notices: serverMachineNotices(device.capabilities),
-    ...(device.capabilities?.server_update ? { serverUpdate: device.capabilities.server_update } : {}),
-    ...(device.cloud_computer ? { cloudComputer: device.cloud_computer } : {}),
-    ...(isCloudComputer(device, homeId) ? { cloudComputerHost: true as const } : {}),
-    ...(device.projects ? { projects: device.projects } : {}),
-    ...(device.projects_error ? { projectsError: device.projects_error } : {}),
-    ...(device.capabilities?.home_dir ? { homeDir: device.capabilities.home_dir } : {}),
-  }
-}
-
-function remoteHostPlatform(capabilities: Device['capabilities']): Pick<RemoteHostDevice, 'hostKind' | 'connectVia' | 'version'> {
-  return {
-    hostKind: capabilities?.host_kind === 'phone' ? undefined : capabilities?.host_kind,
-    connectVia: capabilities?.connect_via,
-    version: capabilities?.app_version ?? null,
-  }
-}
-
-function terminalConnection(
-  device: Device,
-  sshMachines: RemoteDeviceContext['sshMachines'],
-  tunnels: TunnelState | null,
-): Pick<RemoteHostDevice, 'directTerminal' | 'viaTunnel' | 'tunnel'> {
-  return {
-    directTerminal: sshMachines !== null && (sshMachines.has(device.device_id) || tunnelLinked(tunnels, device.device_id)),
-    ...(sshMachines !== null && !sshMachines.has(device.device_id) && tunnelLinked(tunnels, device.device_id) ? { viaTunnel: true as const } : {}),
-    ...(sshMachines !== null ? tunnelFacts(device, sshMachines, tunnels, canOpenTunnels()) : {}),
-  }
-}
-
-function remoteSignInExpiredAt(
-  deviceId: string,
-  sshMachines: RemoteDeviceContext['sshMachines'],
-  linkProblems: RemoteDeviceContext['linkProblems'],
-  signIns: RemoteDeviceContext['signIns'],
-): string | null | undefined {
-  if (sshMachines === null) return undefined
-  if (sshMachines.has(deviceId) && linkProblems.get(deviceId) === 'notSignedIn') return null
-  return signInExpiredAt(signIns.get(deviceId))
 }
 
 async function wakeCloudComputer(deviceId: string): Promise<void> {
@@ -215,16 +173,6 @@ async function wakeCloudComputer(deviceId: string): Promise<void> {
     if (error instanceof CloudComputerWakeError) throw new CloudComputerWakeFailed(error.reason, error.code, error.message)
     throw new CloudComputerWakeFailed('failed', null, error instanceof Error ? error.message : String(error))
   }
-}
-
-function matchRemoteServerVersion(deviceId: string, options: { retry?: boolean } | undefined, homeId: string | null): Promise<boolean> {
-  if (isSshMachine(deviceId)) return requestSshServerUpgrade(deviceId, { force: options?.retry === true })
-  if (homeId === deviceId) return requestCloudVersionMatch(deviceId, options?.retry === true)
-  return retryServerVersionMatch(deviceId)
-}
-
-function tunnelLinked(tunnels: { ready: readonly string[] } | null, deviceId: string): boolean {
-  return tunnels !== null && tunnels.ready.includes(deviceId)
 }
 
 /** 登录没了(失效 / 那台机器上登出 / 被移除)的时刻;还登着或问不到 = null。 */

@@ -1,5 +1,3 @@
-// A file revision and its bytes: the checks every reader and the cipher share (fileResolver re-exports them).
-
 export const FILE_CHUNK_BYTES = 512 * 1024
 
 export interface FileRevision {
@@ -26,19 +24,13 @@ export interface FileRevision {
   host_online?: boolean
   relative_path?: string
   temporary_transfer?: boolean
-  /**
-   * For a reference with no version (the file as it is now): the moment its content last changed, the stamp a writer names
-   * to replace it (gugu-dev#1865). An opaque string, never a Date (it is exact to the microsecond).
-   */
+  /** Opaque content-change stamp for replacing the current version, exact to the microsecond (#1865). */
   updated_at?: string
   /** Actual workspace metadata kept at publication in the existing local revision index. */
   workspace?: { path: string; parent_id: string | null; created_at: string | null; updated_at: string | null; created_by: string | null; source_message_ids: string[] }
 }
 export type FilePreview = { sha256: string; size_bytes: number; content_type: string }
-/**
- * A file's sha256 is its uploader's claim (the server names the object after it and never hashes it). Bytes that do not
- * match the pinned sha are refused whole: nothing is delivered, saved or shown.
- */
+/** The uploader claims the digest. Readers refuse mismatched bytes before delivery, save or display. */
 export class FileIntegrityError extends Error {
   readonly code = 'integrity_failed'
   constructor(what = 'File') { super(`integrity_failed: ${what} SHA-256 mismatch`) }
@@ -59,22 +51,21 @@ export function requireFileRange(size: number, offset: number, length: number): 
     length > FILE_CHUNK_BYTES || offset > size || length > size - offset) throw new Error('Invalid file range')
 }
 
-function hasLegacyFileReference(revision: FileRevision): boolean {
-  return revision.sha256 === null && revision.source === 'managed-object' && !revision.item_id && revision.version == null &&
-    revision.legacy_object?.bucket_id === 'chat-media' && typeof revision.legacy_object.object_name === 'string' && !!revision.legacy_object.object_name &&
-    typeof revision.legacy_object.message_id === 'string' && !!revision.legacy_object.message_id
+function hasLegacyFileReference({ sha256, source, item_id, version, legacy_object: object }: FileRevision): boolean {
+  return sha256 === null && source === 'managed-object' && !item_id && version == null && object?.bucket_id === 'chat-media' &&
+    typeof object.object_name === 'string' && !!object.object_name && typeof object.message_id === 'string' && !!object.message_id
 }
 
-function requireLocalFileRevision(revision: FileRevision): void {
-  if (!revision.item_id || !Number.isSafeInteger(revision.version) || revision.version! < 1 ||
-    !revision.host_device_id || !revision.host_project_id || !revision.host_account_id || typeof revision.relative_path !== 'string' || !revision.relative_path ||
-    /(^\/|\/\/|\/$|:|\\|\p{Cc}|(^|\/)\.\.?($|\/))/u.test(revision.relative_path)) throw new Error('Invalid local file revision')
+function requireLocalFileRevision({ item_id, version, host_device_id, host_project_id, host_account_id, relative_path }: FileRevision): void {
+  if (!item_id || !Number.isSafeInteger(version) || version! < 1 || !host_device_id || !host_project_id || !host_account_id ||
+    typeof relative_path !== 'string' || !relative_path || /(^\/|\/\/|\/$|:|\\|\p{Cc}|(^|\/)\.\.?($|\/))/u.test(relative_path)) throw new Error('Invalid local file revision')
 }
 
 export function requireFileRevision(revision: FileRevision): void {
-  requireFileRange(revision.size_bytes, 0, 0)
-  const legacy = hasLegacyFileReference(revision)
-  if (!(typeof revision.sha256 === 'string' && /^[0-9a-f]{64}$/.test(revision.sha256) || legacy) || revision.legacy_object && !legacy || typeof revision.file_name !== 'string' || !revision.file_name || typeof revision.content_type !== 'string' || !revision.content_type ||
-    !['local', 'managed-object'].includes(revision.source)) throw new Error('Invalid file revision')
+  const { size_bytes, sha256, legacy_object, file_name, content_type, source } = revision
+  requireFileRange(size_bytes, 0, 0)
+  if ((!hasLegacyFileReference(revision) && (legacy_object || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256))) ||
+    ![file_name, content_type].every(value => typeof value === 'string' && value.length > 0) ||
+    !['local', 'managed-object'].includes(source)) throw new Error('Invalid file revision')
   if (revision.source === 'local') requireLocalFileRevision(revision)
 }

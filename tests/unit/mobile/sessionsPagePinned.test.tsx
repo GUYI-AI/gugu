@@ -40,7 +40,7 @@ vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', ()
 /** 通讯录里自己的 agent(显示名只有 identity.users 那一份,手机上就在这里)。 */
 const contacts = vi.hoisted(() => ({ list: [{ id: 'agent-1', display_name: 'Codex 3' }, { id: 'agent-7', display_name: 'Claude 7' }] }))
 vi.mock('../../../apps/desktop/src/store/contactsContext', () => ({ useContactsStore: () => ({ contacts: contacts.list }) }))
-vi.mock('../../../apps/desktop/src/session/shared/remote-sessions/session-list-cache', () => ({
+vi.mock('@renderer/lib/remote-sessions/session-list-cache', () => ({
   readCachedSessionList: vi.fn(async () => null),
   writeCachedSessionList: vi.fn(),
 }))

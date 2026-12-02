@@ -68,14 +68,13 @@ const IntegrationsContext = createContext<IntegrationsContextValue | null>(null)
 
 function useIntegrationReadings(host: LibraryHost) {
   const metadata = host.connectionMetadata;
-  const metadataExpected = host.connectionMetadataExpected;
   const ownerMode = !!host.connectionMetadataExpected;
   // 那台机器离线就不问(问不到,只会挂满超时)。
-  const enabled = metadataExpected ? !!metadata || !!host.connectionMetadataError : host.remote?.online !== false;
+  const enabled = ownerMode ? !!metadata || !!host.connectionMetadataError : host.remote?.online !== false;
   // 插件的中英两份由那台机器的主进程按这台桌面的界面语言解析成字符串;换语言重取。
   const locale = useSyncExternalStore(subscribeSessionLocale, () => getSessionLocaleSnapshot().resolvedLocale);
   // Owner mode: one snapshot (the owner's connections) is the whole answer.
-  const ownerReading = useOwnerConnectionsReading(ownerMode ? host.connectionMetadata : undefined);
+  const ownerReading = useOwnerConnectionsReading(ownerMode ? metadata : undefined);
   useConnectionReadNotice(`snapshot:${host.key}`, ownerReading.state === 'value', ownerMode && ownerReading.state === 'error' ? Infinity : 0);
   const ownerView = useMemo(() => ownerReading.state === 'value' ? ownerConnectionMetadataView(ownerReading.value, locale) : null, [ownerReading, locale]);
   const hostKey = ownerMode ? null : host.key;
@@ -83,14 +82,6 @@ function useIntegrationReadings(host: LibraryHost) {
   const statusReading = useReplica(integrationStatuses, hostKey ? [hostKey] : null, { read: enabled });
   const configuredReading = useReplica(configuredConnections, hostKey ? [hostKey] : null, { read: enabled });
 
-  return { metadata, metadataExpected, ownerMode, enabled, locale, ownerReading, ownerView, listReading, statusReading, configuredReading };
-}
-
-function useListedIntegrations(
-  host: LibraryHost,
-  { metadata, ownerMode, ownerView, listReading, locale }: ReturnType<typeof useIntegrationReadings>,
-) {
-  const remote = !!host.remote;
   const listData: IntegrationMetadata[] | null = ownerMode ? ownerView?.items ?? builtinConnectionCatalog(locale)
     : listReading.state === 'value' ? listReading.value : null;
   const summaries = useConnectionSummaries(metadata, listData ?? EMPTY_INTEGRATION_SUMMARIES, locale);
@@ -98,63 +89,52 @@ function useListedIntegrations(
   // an older host publication must not restore an unsupported setup entry.
   const integrations = useMemo(() => listData === null ? null : supportedCliIntegrations(summaries, host.executionHost), [listData, summaries, host.executionHost]);
 
+  const remote = !!host.remote;
   useEffect(() => {
     // @issue 的图标是聊天里用的,聊天只跟本机那一份走。
     if (!remote && integrations) registerIssueMentionIcons(integrations);
   }, [integrations, remote]);
 
   const integrationById = useMemo(
-    () =>
-      Object.fromEntries(
-        (integrations ?? []).map((integration: IntegrationMetadata) => [integration.id, integration])
-      ),
-    [integrations]
+    () => Object.fromEntries((integrations ?? []).map((integration) => [integration.id, integration])),
+    [integrations],
   );
+  return { metadata, integrations, integrationById, hasList: listData !== null, ...connectionStates() };
 
-  return { integrations, integrationById, hasList: listData !== null };
+  function connectionStates() {
+    const statusData = ownerMode ? ownerView?.statuses ?? null : statusReading.state === 'value' ? statusReading.value : null;
+    const configuredData = ownerMode ? ownerView?.configured ?? null : configuredReading.state === 'value' ? configuredReading.value : null;
+    const connectionReadError = refreshFailure(ownerMode ? ownerReading : statusReading);
+    const configuredConnectionsError = refreshFailure(ownerMode ? ownerReading : configuredReading);
+
+    return {
+      connectionOperations: ownerReading.state === 'value' ? ownerReading.value.application : null,
+      connectionStatus: statusData,
+      connectionCheckError: displayConnectionReadError(ownerMode, statusData, connectionReadError),
+      configuredConnectionsError: displayConnectionReadError(ownerMode, configuredData, configuredConnectionsError),
+      configuredConnections: configuredData,
+      // Checking = a read on its way or due: ❌ for a host not asked now (offline), whose answer never comes.
+      isCheckingConfiguredConnections: configuredData === null && !configuredConnectionsError && (ownerMode || enabled),
+      isCheckingConnections: statusData === null && !connectionReadError && (ownerMode || enabled),
+      listError: ownerMode ? null : refreshFailure(listReading),
+    };
+  }
 }
 
-function displayConnectionReadError(metadataExpected: boolean | undefined, data: unknown, error: unknown): unknown {
-  return metadataExpected && data !== null && isConnectionReadRetryable(error) ? null : error;
-}
-
-function connectionReadingView({
-  metadataExpected, ownerMode, enabled, ownerReading, ownerView, statusReading, configuredReading, listReading,
-}: ReturnType<typeof useIntegrationReadings>) {
-  const statusData = ownerMode ? ownerView?.statuses ?? null : statusReading.state === 'value' ? statusReading.value : null;
-  const configuredData = ownerMode ? ownerView?.configured ?? null : configuredReading.state === 'value' ? configuredReading.value : null;
-  const connectionReadError = refreshFailure(ownerMode ? ownerReading : statusReading);
-  const configuredConnectionsError = refreshFailure(ownerMode ? ownerReading : configuredReading);
-  const listError = ownerMode ? null : refreshFailure(listReading);
-
-  return {
-    connectionOperations: ownerReading.state === 'value' ? ownerReading.value.application : null,
-    connectionStatus: statusData,
-    connectionCheckError: displayConnectionReadError(metadataExpected, statusData, connectionReadError),
-    configuredConnectionsError: displayConnectionReadError(metadataExpected, configuredData, configuredConnectionsError),
-    configuredConnections: configuredData,
-    // Checking = a read on its way or due: ❌ for a host not asked now (offline), whose answer never comes.
-    isCheckingConfiguredConnections: configuredData === null && !configuredConnectionsError && (ownerMode || enabled),
-    isCheckingConnections: statusData === null && !connectionReadError && (ownerMode || enabled),
-    listError,
-  };
+function displayConnectionReadError(ownerMode: boolean, data: unknown, error: unknown): unknown {
+  return ownerMode && data !== null && isConnectionReadRetryable(error) ? null : error;
 }
 
 function useIntegrationMutationTracker() {
-  const [mutatingIntegrationIds, setMutatingIntegrationIds] = useState<Set<string>>(
-    () => new Set()
-  );
+  const [mutatingIntegrationIds, setMutatingIntegrationIds] = useState(() => new Set<string>());
 
   const setIntegrationMutating = useCallback((integrationId: string, isMutating: boolean) => {
     setMutatingIntegrationIds((current) => {
       if (current.has(integrationId) === isMutating) return current;
 
       const next = new Set(current);
-      if (isMutating) {
-        next.add(integrationId);
-      } else {
-        next.delete(integrationId);
-      }
+      if (isMutating) next.add(integrationId);
+      else next.delete(integrationId);
       return next;
     });
   }, []);
@@ -195,35 +175,13 @@ function useIntegrationActions(
     [integrations, invalidateStatuses, setIntegrationMutating]
   );
 
-  const connectIntegration = useCallback(
-    async (integrationId: string, input: IntegrationFormInput, editAccountId?: string) =>
-      runConnectionMutation(
-        integrationId,
-        () => api.connect(integrationId, input, editAccountId),
-        'Failed to connect.'
-      ),
-    [runConnectionMutation, api]
-  );
-
-  const disconnectIntegration = useCallback(
-    async (integrationId: string, accountId?: string) =>
-      runConnectionMutation(
-        integrationId,
-        () => api.disconnect(integrationId, accountId),
-        'Failed to disconnect.'
-      ),
-    [runConnectionMutation, api]
-  );
-
-  const authorizeIntegration = useCallback(
-    async (integrationId: string) =>
-      runConnectionMutation(
-        integrationId,
-        () => api.authorize(integrationId),
-        'Failed to authorize.'
-      ),
-    [runConnectionMutation, api]
-  );
+  const mutations = useMemo(() => ({
+    connectIntegration: (id: string, input: IntegrationFormInput, editAccountId?: string) =>
+      runConnectionMutation(id, () => api.connect(id, input, editAccountId), 'Failed to connect.'),
+    disconnectIntegration: (id: string, accountId?: string) =>
+      runConnectionMutation(id, () => api.disconnect(id, accountId), 'Failed to disconnect.'),
+    authorizeIntegration: (id: string) => runConnectionMutation(id, () => api.authorize(id), 'Failed to authorize.'),
+  }), [runConnectionMutation, api]);
 
   // 每次起命令行连接领一个号;取消就作废,还在等工具装好的那一圈不再起登录。
   const cliGenerations = useRef(new Map<string, number>());
@@ -267,8 +225,7 @@ function useIntegrationActions(
   const readCliProgress = useCallback((integrationId: string) => api.cliLoginProgress(integrationId), [api]);
 
   return {
-    connectIntegration, disconnectIntegration, authorizeIntegration, cancelIntegrationAuthorization,
-    startCliLogin, waitCliLogin, readCliProgress,
+    ...mutations, cancelIntegrationAuthorization, startCliLogin, waitCliLogin, readCliProgress,
   };
 }
 
@@ -281,10 +238,7 @@ export function IntegrationsProvider({ children }: { children: React.ReactNode }
   const host = keepLibraryHost(useLibraryHost());
   useEffect(() => chatChannels.hold(), []);
   const { setIntegrationMutating, isIntegrationMutating } = useIntegrationMutationTracker();
-  const readings = useIntegrationReadings(host);
-  const { metadata } = readings;
-  const { integrations, integrationById, hasList } = useListedIntegrations(host, readings);
-  const connection = connectionReadingView(readings);
+  const { metadata, ...readings } = useIntegrationReadings(host);
 
   const invalidateStatuses = useCallback(() => {
     // A completed authorization invalidates both the file snapshot and all visible consumers.
@@ -293,25 +247,15 @@ export function IntegrationsProvider({ children }: { children: React.ReactNode }
     void refreshTag(CONNECTIONS_ON_HOST, host.key);
   }, [host.key, metadata]);
 
-  const actions = useIntegrationActions(host.integrations, integrations, setIntegrationMutating, invalidateStatuses);
+  const actions = useIntegrationActions(host.integrations, readings.integrations, setIntegrationMutating, invalidateStatuses);
 
   return (
     <IntegrationsContext.Provider
       value={{
-        integrations,
-        connectionOperations: connection.connectionOperations,
-        integrationById,
-        connectionStatus: connection.connectionStatus,
-        connectionCheckError: connection.connectionCheckError,
-        configuredConnectionsError: connection.configuredConnectionsError,
-        configuredConnections: connection.configuredConnections,
-        isCheckingConfiguredConnections: connection.isCheckingConfiguredConnections,
-        isCheckingConnections: connection.isCheckingConnections,
-        reloadConnections: invalidateStatuses,
+        ...readings,
         ...actions,
         isIntegrationMutating,
-        listError: connection.listError,
-        hasList,
+        reloadConnections: invalidateStatuses,
         reloadList: () => { void integrationsCatalog.refresh(host.key); },
       }}
     >

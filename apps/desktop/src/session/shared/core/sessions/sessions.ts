@@ -49,7 +49,7 @@ export function isSessionView(value: unknown): value is SessionView {
 
 /**
  * #2599 The conversation this session's agent was created from: the group it joined at birth, else the chat whose
- * composer dispatched it (its task card's chat, kept since gugu-dev#181, so agents created before #2599 still read it).
+ * composer dispatched it (its Agent card's chat, kept since gugu-dev#181, so agents created before #2599 still read it).
  * null = not created from a conversation. The left sidebar places the agent by it, never by the groups it joins later.
  * One rule for the stored row and the renderer's optimistic session, so a just-created agent shows where it lives
  * before the host's copy arrives (the renderer keeps its optimistic object and ignores the later `session:created`).
@@ -227,7 +227,7 @@ export type Session = {
   initialQueue?: InitialQueuePrompt[];
   /** Stable id for the first startup-delivered user message. */
   initialMessageId?: string;
-  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as a task card. */
+  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as an Agent card. */
   taskChatId?: string;
   /** Ordinary messages waiting for the declared sessionpage transport to accept them. */
   messageOutbox?: SessionMessage[];

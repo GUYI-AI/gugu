@@ -52,9 +52,9 @@ const SETTINGS_DEFAULTS = {
     defaultShell: 'system' as const
   },
   devicePreferences: DEVICE_PREFERENCES_FACTORY,
-  // 出厂不预选 agent —— 理由见 schema.ts 的 `defaultAgentSchema`。
+  // 出厂不预选 agent —— 理由见 app-settings.ts 的 `defaultAgentSchema`。
   defaultAgent: null,
-  // 新建会话框的记忆:出厂什么都没记(schema.ts 的 `newSessionMemorySchema`)。
+  // 新建会话框的记忆:出厂什么都没记(app-settings.ts 的 `newSessionMemorySchema`)。
   dataImport: { owners: {} },
   newSessionMemory: { lastPicked: null, lastStarted: null, sessionView: DEFAULT_SESSION_VIEW },
   keyboard: {},

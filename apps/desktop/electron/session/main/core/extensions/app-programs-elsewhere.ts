@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { AppCallAction } from '@gugu/session-core/session-record/contract';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { appCallAction, notOnSessionMachine, overCallLimit } from '@shared/extensions/machine-call';
-import { sessionExtensionServices as sessionServices } from '../session-extension-services';
+import * as sessionServices from '../session-extension-services';
 import { appFileMachineOutdatedChannel } from '@shared/events/appEvents';
 import { verbFacts } from '@shared/extensions/bridge-protocol';
 

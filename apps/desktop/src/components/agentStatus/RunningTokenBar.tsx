@@ -1,7 +1,4 @@
-// @@@1696 统一运行态运行条：单聊/群聊共用同一「运行 token」= [头像]{名}{运行字形}；状态词只在读屏名里(owner 11-24「把 running 换成字形」)。
-// DM = 1 个 token（退化态）；群聊 = 多 token 单行，手机和桌面一样：排不下 → +N（owner 10-30：平时最多一行）。
-// 消除 DM 三跳点 vs GroupAgentStatusBar(群聊竖排文字+工具名) 双轨(两者都已删)。
-// 设计 SSOT: design/agent-running-group-1687.html（.bar/.tok/.state/.pop/.more/.ov/.otok/.opop）。
+// 单聊和群聊共用一行运行条，状态词供读屏，放不下的头像进 +N。
 import { useEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
@@ -60,29 +57,11 @@ const STYLE = `
 .rtb-tok,.rtb-more{pointer-events:auto}
 `
 
-/**
- * 运行条那一行(owner 10-25:「running pill 还是在下面,但是预先留空,它的出现和消失任何情况下不改变 layout」)。
- * 在可能有 agent 跑的会话里它始终占同一个高度、完全透明:里面有没有 pill、有几个、名字多长,都不改变它的高度。
- * 单行不换行:pill 最宽 168px(.rtb-pill),名字截断;按这一行的宽度算放几个,其余进 +N。
- * +N 的浮层与这一行同宽,按「我的 / 别人的」分组,高度封顶后内部滚动。
- */
+/** 会话为运行条预留固定高度，显示和隐藏时内容不跳动。 */
 const PILL_GAP_PX = 8
 export function RunningBarSlot({ children }: { children: ReactNode }) {
   return <div data-running-bar-slot="" className="flex h-[42px] shrink-0 items-center"><div data-running-bar-content="" className="w-full">{children}</div></div>
 }
-function useRunningTokenSessionAction(
-  token: RunningToken,
-  displayName: string,
-  dismiss: () => void,
-  onTokenOpen: RunningTokenBarProps['onTokenOpen'],
-) {
-  const session = useAgentSessionEntry(onTokenOpen && token.mine ? token.id : null)
-  return onTokenOpen && session ? () => {
-    dismiss()
-    onTokenOpen({ id: token.id, displayName, avatar: token.avatarUrl, email: null, bio: null, type: 'agent', session })
-  } : undefined
-}
-
 // 每条运行条一张悬停卡(产品统一的行悬浮卡,components/ui/RowHoverCard.tsx):停够才开、换 pill 即换、离开即收、移进卡不收。
 // 溢出列表里的 pill 是另一枚触发点(key 带 more: 前缀):同一个 agent 在运行条里还留着一枚折叠起来量宽度的,两枚 ❌ 同时认领一张卡。
 function RunningTokenItem({
@@ -104,15 +83,23 @@ function RunningTokenItem({
 }) {
   const { t } = useTranslation('agents')
   const identity = useAvatarIdentity(token.id)
-  const displayName = useShownAgentName({ name: resolveAgentRunningDisplayName(token.name), createdAt: identity?.created_at ?? undefined })
+  const previewName = resolveAgentRunningDisplayName(token.name)
+  const displayName = useShownAgentName({ name: previewName, createdAt: identity?.created_at ?? undefined })
   const stateWord = t(`runtime.stateWord.${token.stateKey}`)
   const key = overflow ? `more:${token.id}` : token.id
   const mobile = useMobileShell()
   const pill = useRef<HTMLButtonElement | null>(null)
   const { dismiss, ...hover } = useRowHoverCardTrigger(card, key, !mobile && previewChatId !== null)
-  const open = useRowHoverCardOpen(card, key) && previewChatId !== null
+  const open = useRowHoverCardOpen(card, key)
   const longPress = useLongPress(() => card.open(key))
-  const openSession = useRunningTokenSessionAction(token, displayName, dismiss, onTokenOpen)
+  const session = useAgentSessionEntry(onTokenOpen && token.mine ? token.id : null)
+  const openSession = onTokenOpen && session ? () => {
+    dismiss()
+    onTokenOpen({ id: token.id, displayName, avatar: token.avatarUrl, email: null, bio: null, type: 'agent', session })
+  } : undefined
+  const pillStyle = overflow ? { className: 'rtb-otok', avatar: 16, align: 'center' } as const
+    : { className: 'rtb-tok', avatar: 'xs', align: 'start' } as const
+  const foldedData = folded ? '' : undefined
   // 单击仍然是 @;卡只由悬停、键盘焦点或手机长按打开。
   const pressHandlers = mobile
     ? { ...longPress, onContextMenu: (event: MouseEvent) => event.preventDefault() }
@@ -125,10 +112,10 @@ function RunningTokenItem({
     <>
       <ButtonPrimitive
         ref={pill}
-        className={overflow ? 'rtb-otok' : 'rtb-tok'}
+        className={pillStyle.className}
         // A folded pill stays only to be measured: it is hidden, so its highlight would animate where nothing can show it.
-        data-folded={folded ? '' : undefined}
-        data-animation-off={folded ? '' : undefined}
+        data-folded={foldedData}
+        data-animation-off={foldedData}
         data-clickable={onTokenClick ? 'true' : 'false'}
         data-message-preview-trigger={token.id}
         aria-label={t('runtime.viewDetails', { name: displayName, status: stateWord })}
@@ -136,14 +123,14 @@ function RunningTokenItem({
         onClick={() => onTokenClick?.(token.id)}
       >
         <Chip appearance="filled" className="rtb-pill" data-chat-dock-obstacle="">
-          <Avatar name={displayName} avatarUrl={token.avatarUrl} seed={token.avatarSeed} size={overflow ? 16 : 'xs'} isAgent />
+          <Avatar name={displayName} avatarUrl={token.avatarUrl} seed={token.avatarSeed} size={pillStyle.avatar} isAgent />
           <span className="rtb-nm">{displayName}</span>
           <span className="rtb-state"><CLISpinner className="rtb-glyph" /></span>
         </Chip>
       </ButtonPrimitive>
       {open && previewChatId ? (
-        <RowHoverCard card={card} rowKey={key} anchor={() => pill.current} side="top" align={overflow ? 'center' : 'start'} label={displayName}>
-          <MessagePreviewCard chatId={previewChatId} token={token} displayName={resolveAgentRunningDisplayName(token.name)} open onOpenSession={openSession} />
+        <RowHoverCard card={card} rowKey={key} anchor={() => pill.current} side="top" align={pillStyle.align} label={displayName}>
+          <MessagePreviewCard chatId={previewChatId} token={token} displayName={previewName} open onOpenSession={openSession} />
         </RowHoverCard>
       ) : null}
     </>

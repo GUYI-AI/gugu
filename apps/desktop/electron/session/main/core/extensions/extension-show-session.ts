@@ -27,7 +27,7 @@ export async function showSession(id: unknown, deps: ShowSessionDeps): Promise<v
 
 /** The local project, including archived sessions only when the caller opens from history. */
 export async function sessionHere(sessionId: string, options: { archived?: boolean } = {}): Promise<string | null> {
-  const { sessionExtensionServices } = await import('../session-extension-services');
-  const row = await sessionExtensionServices.sessionProject(sessionId);
+  const sessionServices = await import('../session-extension-services');
+  const row = await sessionServices.sessionProject(sessionId);
   return row && (options.archived || !row.archivedAt) ? row.projectId : null;
 }

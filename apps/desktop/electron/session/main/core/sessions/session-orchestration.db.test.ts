@@ -1,5 +1,9 @@
 import { formatDeliveryTimestamp } from '@gugu/core/local/agent/deliveryEnvelope';
 import { openFixture } from '@tooling/utils/db';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { registerGuguSessionTools } from '../../../../../shared/mcp/gugu-session-tool';
 import { HarnessNotInstalledError } from './impl/resolve-agent-executable';
 import { err, ok } from '@gugu/session-shared';
 import { setProjectGroupHost } from '../projects/project-group-host';
@@ -199,6 +203,7 @@ import { restoreSession } from './archiveSession';
 import { enqueuePending } from './session-pending';
 import { getSessions } from './getSessions';
 import { sessionBirthGroup } from './session-birth-group';
+import { recordReportedSessionModel, forgetReportedSessionModel } from './session-reported-model';
 import { recordChildHarnessDefault } from './child-harness-default';
 import type { NewSessionMemory } from '@shared/core/app-settings';
 import { getPlugin } from '../agents/plugin-registry';
@@ -2754,6 +2759,46 @@ describe('session orchestration', () => {
     await expect(
       runSessionAction(context, { action: 'get', session_id: 'pty-child' })
     ).resolves.toEqual(expect.objectContaining({ status: 'working' }));
+  });
+
+  it('#2038 get and paged children report the actual Codex model before and after a live switch', async () => {
+    const id = 'codex-reported-2038';
+    insertPtyChild(id, 'idle', 'caller');
+    fixture.sqlite.prepare('UPDATE sessions SET provider = ?, runtime = ? WHERE id = ?').run('codex', 'acp', id);
+    await recordSessionPlatformModel(id, null);
+    const server = new McpServer({ name: 'session-model-regression', version: '1' });
+    registerGuguSessionTools(server,
+      (action, signal) => runSessionAction(context, action as Parameters<typeof runSessionAction>[1], signal),
+      work => work);
+    const client = new Client({ name: 'session-model-reader', version: '1' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const response = await client.callTool({ name, arguments: args });
+      expect(response.isError, JSON.stringify(response.content)).not.toBe(true);
+      const content = response.content as Array<{ type: string; text?: string }>;
+      return JSON.parse(content.filter(block => block.type === 'text').map(block => block.text).join('\n'));
+    };
+    try {
+      const before = await call('session_get', { session_id: `session:${id}` });
+      expect(before.model).toEqual({ source: 'harness', id: null });
+      await recordReportedSessionModel(id, 'gpt-6.2-sol', 'harness');
+      const after = await call('session_get', { session_id: `session:${id}` });
+      expect(after.model).toEqual({ source: 'harness', id: 'gpt-6.2-sol', spawn_model_id: 'gpt-6.2-sol' });
+      const { emdashSessionpageSessionFacts } = await import('./session-bridge-facts');
+      expect((await emdashSessionpageSessionFacts()).find(row => row.sessionId === id)?.model).toEqual(after.model);
+      await recordReportedSessionModel(id, 'gpt-6.2-astra', 'harness');
+      const switched = await call('session_get', { session_id: `session:${id}` });
+      expect(switched.model).toEqual({ source: 'harness', id: 'gpt-6.2-astra', spawn_model_id: 'gpt-6.2-astra' });
+      const children = await call('session_children', {});
+      expect(children.items.find((row: { session_id: string }) => row.session_id === `session:${id}`)?.model)
+        .toEqual(switched.model);
+    } finally {
+      await client.close();
+      await server.close();
+      await forgetReportedSessionModel(id);
+    }
   });
 
   it('#2007 pages child metadata before reading model decisions/runtime/previews and batch-enriches only selected ids', async () => {

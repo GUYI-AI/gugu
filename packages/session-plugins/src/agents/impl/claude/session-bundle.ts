@@ -627,30 +627,18 @@ function report(
   ctx: SessionMaterializationContext,
   bundle: SessionCapabilityBundle
 ): SessionMaterialization['report'] {
-  const loaded = () => ({ status: 'loaded' as const });
-  const degradedAutonomy = claudeSessionBundleDescriptor.units.autonomy.degraded;
+  const declared = (value: unknown, reason: string) => value ? { status: 'loaded' as const }
+    : { status: 'degraded' as const, reason: { code: 'unverified' as const, reason } };
   return {
     adapterId: 'claude',
     surface: ctx.surface,
     units: {
-      mcp: loaded(),
-      env: loaded(),
-      model: bundle.model?.model
-        ? loaded()
-        : { status: 'degraded', reason: { code: 'unverified', reason: 'No model was declared.' } },
-      autonomy: { status: 'degraded', reason: degradedAutonomy },
-      promptBlocks: renderPromptBlocks(bundle.promptBlocks)
-        ? loaded()
-        : {
-            status: 'degraded',
-            reason: { code: 'unverified', reason: 'No prompt blocks were declared.' },
-          },
-      packages: capabilityPackage(bundle)
-        ? loaded()
-        : {
-            status: 'degraded',
-            reason: { code: 'unverified', reason: 'No capability package was declared.' },
-          },
+      mcp: { status: 'loaded' },
+      env: { status: 'loaded' },
+      model: declared(bundle.model?.model, 'No model was declared.'),
+      autonomy: { status: 'degraded', reason: claudeSessionBundleDescriptor.units.autonomy.degraded },
+      promptBlocks: declared(renderPromptBlocks(bundle.promptBlocks), 'No prompt blocks were declared.'),
+      packages: declared(capabilityPackage(bundle), 'No capability package was declared.'),
     },
     discoveredCommands: [],
   };
@@ -682,78 +670,36 @@ export function materializeClaudeSessionBundle(
   }
   const promptValue = renderPromptBlocks(bundle.promptBlocks);
   const delivered = deliveredPromptBlocks(bundle.promptBlocks);
-  const appendTuiPrompt = ctx.lifecycle !== 'resume' && promptValue.length > 0;
-  const artifacts = claudePluginArtifacts(bundle, plugin, library?.artifacts);
-
-  const common = {
+  const common: ClaudeMaterializationBase = {
     env,
-    artifacts,
+    artifacts: plugin ? [
+      ...plugin.entry.artifacts.map(artifact => ({ ...artifact, path: join(plugin.root, artifact.path) })),
+      // The static package omits the session-specific MCP configuration.
+      { path: join(plugin.root, '.mcp.json'), content: pluginMcpConfigContent(bundle), mode: 0o644 },
+      ...(library?.artifacts ?? []),
+    ] : [],
     tomlOverlays: [],
     symlinks: plugin ? extensionSkillLinks(bundle, plugin.root) : [],
     directorySymlinkOverlays: [],
     report: report(ctx, bundle),
+    configMerges: [],
   };
 
   const paths = { plugin: plugin?.root, library: library?.root };
   const prompt = { value: promptValue, delivered };
   if (ctx.surface === 'tui') {
-    return materializeClaudeTui(common, bundle, paths, appendTuiPrompt ? prompt : undefined);
+    return materializeClaudeTui(common, bundle, paths, ctx.lifecycle !== 'resume' && promptValue ? prompt : undefined);
   }
-
   const reviewerSettings = claudeReviewerSettings(bundle, reviewer);
-  const options = claudeAcpOptions(paths, reviewerSettings);
-  if (ctx.surface === 'acp') {
-    return materializeClaudeAcp(common, bundle, options, reviewerSettings, prompt);
-  }
-
-  return {
-    ...common,
-    artifacts: [...artifacts, ...(reviewerSettings ? [reviewerSettings] : [])],
-    argsAppend: [],
-    acp: {
-      mcpServers: [],
-      meta: {
-        claudeCode: { options },
-        ...(bundle.promptBlocks.platform
-          ? { systemPrompt: { append: bundle.promptBlocks.platform } }
-          : {}),
-      },
-    },
-    ...(bundle.promptBlocks.platform
-      ? { prompt: { value: bundle.promptBlocks.platform, delivered: ['platform'] } }
-      : {}),
-    configMerges: [],
-  };
+  return materializeClaudeAcp(common, bundle, paths, reviewerSettings, prompt);
 }
 
 type ClaudeMaterializationBase = Pick<
   SessionMaterialization,
-  'env' | 'artifacts' | 'tomlOverlays' | 'symlinks' | 'directorySymlinkOverlays' | 'report'
+  'env' | 'artifacts' | 'tomlOverlays' | 'symlinks' | 'directorySymlinkOverlays' | 'report' | 'configMerges'
 >;
 type ClaudePluginPaths = { plugin?: string; library?: string };
 type ClaudePrompt = NonNullable<SessionMaterialization['prompt']>;
-
-function claudePluginArtifacts(
-  bundle: SessionCapabilityBundle,
-  plugin: { entry: CapabilityPackage; root: string } | null,
-  libraryArtifacts: readonly GeneratedArtifact[] | undefined
-): GeneratedArtifact[] {
-  return plugin
-    ? [
-        ...plugin.entry.artifacts.map((artifact) => ({
-          ...artifact,
-          path: join(plugin.root, artifact.path),
-        })),
-        // 这一份是**按会话生成**的(见 pluginMcpConfigFor);静态包里没有它,所以在这里补。
-        {
-          path: join(plugin.root, '.mcp.json'),
-          content: pluginMcpConfigContent(bundle),
-          mode: 0o644 as const,
-        },
-        ...(libraryArtifacts ?? []),
-      ]
-    : [];
-}
 
 function materializeClaudeTui(
   common: ClaudeMaterializationBase,
@@ -775,7 +721,6 @@ function materializeClaudeTui(
     ],
     ...(prompt ? { prompt } : {}),
     acp: undefined,
-    configMerges: [],
   };
 }
 
@@ -845,7 +790,7 @@ function claudeAcpDisallowedTools(bundle: SessionCapabilityBundle): string[] {
 function materializeClaudeAcp(
   common: ClaudeMaterializationBase,
   bundle: SessionCapabilityBundle,
-  options: ReturnType<typeof claudeAcpOptions>,
+  paths: ClaudePluginPaths,
   reviewerSettings: GeneratedArtifact | null,
   prompt: ClaudePrompt
 ): SessionMaterialization {
@@ -863,7 +808,7 @@ function materializeClaudeAcp(
       meta: {
         claudeCode: {
           options: {
-            ...options,
+            ...claudeAcpOptions(paths, reviewerSettings),
             ...(allowed.length > 0 ? { allowedTools: allowed } : {}),
             // 适配器把它与自己的那份合并(`[...userProvidedOptions.disallowedTools, ...自己的]`),❌ 不覆盖。
             ...(disallowed.length > 0 ? { disallowedTools: disallowed } : {}),
@@ -873,7 +818,6 @@ function materializeClaudeAcp(
       },
     },
     ...(prompt.value ? { prompt } : {}),
-    configMerges: [],
   };
 }
 

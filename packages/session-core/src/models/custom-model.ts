@@ -21,12 +21,7 @@ export function customModelApiUrl(connection: Pick<CustomModelMeta, 'apiUrl' | '
   return normalizeModelBaseUrl(connection.apiUrl ?? connection.endpoints[0]!.baseUrl);
 }
 
-/**
- * The protocol an address names by its own path, before any network request: the vendor's documented route tail or
- * prefix, or a vendor's own API host that speaks one protocol (Anthropic's, like Gemini's below). `undefined` when the
- * address doesn't say (a bare `/v1` is served by several protocols). The probe tries this one first; an address that
- * refuses every path (Anthropic and Zhipu check the key before routing) is then added as it.
- */
+/** Infer the first probe from a protocol-specific path or vendor host. A shared path such as `/v1` is ambiguous. */
 export function detectModelProtocol(value: string): ModelProtocol | undefined {
   let url: URL;
   try { url = new URL(value.trim()); } catch { return undefined; }
@@ -278,11 +273,7 @@ export type CustomModelUnavailableReason = 'protocol' | 'missing-key' | 'unsuppo
  */
 export const CONVERSION_PREFERENCE: readonly ModelProtocol[] = ['openai-responses', 'openai-chat-completions', 'anthropic-messages', 'gemini-generate-content'];
 
-/**
- * The protocol the person picked for this harness wins when the harness can use it; otherwise native protocol, then the
- * writer's other explicitly supported protocols, then a protocol the harness declares the bundled local router can
- * convert (`converted: true`), in `CONVERSION_PREFERENCE` order.
- */
+/** Explicit routes constrain selection. Otherwise prefer the harness setting, then native, supported and convertible. */
 export function matchCustomModel(input: {
   harness?: string;
   nativeProtocol?: HarnessWireProtocol;
@@ -299,7 +290,7 @@ export function matchCustomModel(input: {
   const routes = input.connection.routes;
   const route = routes?.find(({ incoming, modelId }) =>
     (incoming === 'any' || incoming === input.nativeProtocol) && (modelId === undefined || modelId === input.modelId));
-  const endpoint = selectCustomEndpoint(input, routes, route, direct, convertible);
+  const endpoint = selectCustomEndpoint(input, route, direct, convertible);
   if (!endpoint) return { reason: 'protocol' };
   if (!input.connection.keySaved) return { reason: 'missing-key' };
   if (input.hasModel === false && !input.allowDefaultModel) return { reason: 'no-model' };
@@ -312,24 +303,19 @@ export function matchCustomModel(input: {
 
 function selectCustomEndpoint(
   input: Parameters<typeof matchCustomModel>[0],
-  routes: CustomModelRoute[] | undefined,
   route: CustomModelRoute | undefined,
   direct: HarnessWireProtocol[],
   convertible: HarnessWireProtocol[]
 ): CustomModelMeta['endpoints'][number] | undefined {
   const find = (protocols: readonly HarnessWireProtocol[]) =>
     protocols.map((protocol) => input.connection.endpoints.find((item) => item.protocol === protocol)).find(Boolean);
-  let endpoint: CustomModelMeta['endpoints'][number] | undefined;
-  if (routes?.length) {
-    if (route && [...direct, ...convertible].includes(route.outgoing)) {
-      endpoint = route.baseUrl ? { protocol: route.outgoing, baseUrl: route.baseUrl } : find([route.outgoing]);
-    }
-  } else {
-    const chosen = input.harness ? input.connection.harnessProtocols?.[input.harness] : undefined;
-    endpoint = (chosen && [...direct, ...convertible].includes(chosen) ? find([chosen]) : undefined)
-      ?? find(direct) ?? find(convertible);
+  const supported = [...direct, ...convertible];
+  if (input.connection.routes?.length) {
+    if (!route || !supported.includes(route.outgoing)) return;
+    return route.baseUrl ? { protocol: route.outgoing, baseUrl: route.baseUrl } : find([route.outgoing]);
   }
-  return endpoint;
+  const chosen = input.harness ? input.connection.harnessProtocols?.[input.harness] : undefined;
+  return (chosen && supported.includes(chosen) ? find([chosen]) : undefined) ?? find(supported);
 }
 
 /** Resolve only within the provider addressing reported by this running custom session. */

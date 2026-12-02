@@ -1,0 +1,33 @@
+import { expect, it, vi } from 'vitest'
+import { topicService } from '../../../../apps/desktop/src/lib/groups/topics'
+
+const rpc = vi.hoisted(() => vi.fn())
+vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
+  chatDb: { rpc },
+  getCurrentAuthUserId: async () => 'viewer',
+}))
+
+it('returns valid topic rows in order and omits rows whose source is absent', async () => {
+  rpc.mockResolvedValueOnce({ error: null, data: [
+    { chat_id: 'first', source_message_id: 'one', name: 'First', message_count: '3', is_participant: true },
+    { chat_id: 'orphan', name: 'Missing source' },
+    { chat_id: 'last', source_message_id: 'two', name: 'Last', participant_count: '2' },
+  ] })
+  await expect(topicService.listTopicsOfChat('group')).resolves.toEqual([
+    { chat_id: 'first', name: 'First', source_message_id: 'one', creator_user_id: null, last_message_at: null, message_count: 3, participant_count: 0, is_participant: true },
+    { chat_id: 'last', name: 'Last', source_message_id: 'two', creator_user_id: null, last_message_at: null, message_count: 0, participant_count: 2, is_participant: false },
+  ])
+})
+
+it('preserves a missing topic list and requires an archive receipt for the requested topic', async () => {
+  rpc.mockResolvedValueOnce({ error: null, data: null })
+  await expect(topicService.listTopicsOfChat('group', 'topic')).resolves.toEqual([])
+  expect(rpc).toHaveBeenLastCalledWith('list_topics_of_chat', { p_source_chat_id: 'group', p_topic_chat_id: 'topic' })
+
+  for (const data of [null, { chat_id: 'other', status: 'archived' }, { chat_id: 'topic', status: 'active' }]) {
+    rpc.mockResolvedValueOnce({ error: null, data })
+    await expect(topicService.archiveTopic('topic')).rejects.toThrow('database did not confirm topic deletion')
+  }
+  rpc.mockResolvedValueOnce({ error: null, data: { chat_id: 'topic', status: 'archived' } })
+  await expect(topicService.archiveTopic('topic')).resolves.toBeUndefined()
+})

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { htmlSelections } from './html-preview-selection';
 import { useHtmlPreviewAnnotations, type HtmlPreviewAnnotationContext } from './use-html-preview-annotations';
@@ -10,10 +10,6 @@ import { followLink } from '@/lib/guguLinks';
 import { notify } from '@/lib/notices';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 
-/**
- * A link the page handed out: Gugu's own (a message, a file) opens the way it does in a chat message; the rest is the
- * host's (`onLink` answers whether it opened it). What nobody opens says so, rather than a click doing nothing.
- */
 function openPreviewLink(href: string, onLink: (href: string) => boolean) {
   if (followLink(href) || onLink(href)) return;
   notify({ tier: 'error', title: translateSessionMessage('attachmentViewer.linkUnavailable', { href }) });
@@ -25,8 +21,7 @@ export function HtmlPreviewSurface({ fileName, url, document: pageDocument, onLi
   const rootRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(url);
   const frames = useRef(new Map<string, HTMLIFrameElement>());
-  // Loaded frames whose injected script has answered (it always answers the restore posted on load). A page CSP can block it;
-  // then nothing would apply the zoom, so the window zooms. Keyed by element: the inline ref below re-runs on every render.
+  // A frame blocked by its CSP cannot apply document zoom, so fall back to window zoom.
   const scripted = useRef(new WeakSet<HTMLIFrameElement>());
   const { zoom, setZoom } = useFileZoom('html', rootRef, command => {
     const frame = frames.current.get(visible);
@@ -51,27 +46,49 @@ export function HtmlPreviewSurface({ fileName, url, document: pageDocument, onLi
   useEffect(() => {
     frames.current.get(visible)?.contentWindow?.postMessage({ type: PREVIEW_SET_ZOOM_MESSAGE_TYPE, zoom }, '*');
   }, [zoom, visible]);
-  // A load's fallback belongs to its URL, not to the current link callback.
   useEffect(() => {
     if (loaded?.frame !== frames.current.get(url) || visible === url) return;
     const timer = setTimeout(() => setVisible(url), 500);
     return () => clearTimeout(timer);
   }, [loaded, url, visible]);
-  useEffect(() => listenToPreviewFrames({ frames: frames.current, scripted: scripted.current, url, visible, onLink, scroll, setZoom, setVisible }),
-    [url, visible, onLink, scroll, setZoom]);
-  return (
-    <>
-      {annotations.toolbar && (annotation?.toolbar
-        ? createPortal(annotations.toolbar, annotation.toolbar)
-        : <div className="flex shrink-0 justify-end border-b border-border px-2 py-1">{annotations.toolbar}</div>)}
-      <div ref={rootRef} className="relative min-h-0 flex-1">
-        {renderPreviewFrames({ visible, url, id, fileName, pageDocument, frames: frames.current,
-          scripted: scripted.current, zoom, scroll, pendingAnchor, setLoaded,
-        })}
-        {annotations.overlay}
-      </div>
-    </>
-  );
+  useEffect(() => {
+    function onMessage(event: MessageEvent) {
+      const [source, frame] = [...frames.current].find(([, frame]) => frame.contentWindow === event.source) ?? [];
+      if (!source || !frame) return;
+      const data = event.data as PreviewFrameMessage | null;
+      const type = data?.type;
+      if (type === PREVIEW_RESTORED_MESSAGE_TYPE || type === PREVIEW_SCROLL_MESSAGE_TYPE || type === PREVIEW_ZOOM_MESSAGE_TYPE) scripted.current.add(frame);
+      if (source === visible) handleVisibleMessage(data, frame, onLink, setZoom, scroll);
+      if (type === PREVIEW_RESTORED_MESSAGE_TYPE && source === url) setVisible(url);
+    }
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [url, visible, onLink, scroll, setZoom]);
+  return <>
+    {annotations.toolbar && (annotation?.toolbar ? createPortal(annotations.toolbar, annotation.toolbar)
+      : <div className="flex shrink-0 justify-end border-b border-border px-2 py-1">{annotations.toolbar}</div>)}
+    <div ref={rootRef} className="relative min-h-0 flex-1">
+      {[...new Set([visible, url])].map(source => <iframe key={source}
+        ref={frame => { if (frame) frames.current.set(source, frame); else frames.current.delete(source); }}
+        title={fileName} data-html-preview-frame="" name={`gugu-preview-${id}-${source}`}
+        {...(pageDocument ? { srcDoc: pageDocument(source) } : { src: source })}
+        sandbox="allow-scripts"
+        className={`absolute inset-0 h-full w-full border-0 bg-[var(--bg-primary)] ${source === visible ? 'visible' : 'invisible'}`}
+        onLoad={event => {
+          if (source !== url) return;
+          const frame = event.currentTarget;
+          scripted.current.delete(frame);
+          htmlSelections.delete(frame);
+          const target = frames.current.get(source)?.contentWindow;
+          target?.postMessage({ type: PREVIEW_SET_ZOOM_MESSAGE_TYPE, zoom }, '*');
+          target?.postMessage({ type: PREVIEW_RESTORE_MESSAGE_TYPE, ...(pendingAnchor.current === undefined ? scroll : { anchor: pendingAnchor.current }) }, '*');
+          pendingAnchor.current = undefined;
+          setLoaded({ frame });
+        }}
+      />)}
+      {annotations.overlay}
+    </div>
+  </>;
 }
 
 type PreviewScroll = { x: number; y: number };
@@ -89,92 +106,26 @@ function updatePreviewSelection(frame: HTMLIFrameElement, message: unknown) {
   } else htmlSelections.delete(frame);
 }
 
-function markScriptedPreview(data: PreviewFrameMessage | null, frame: HTMLIFrameElement, scripted: WeakSet<HTMLIFrameElement>) {
-  if (data?.type === PREVIEW_RESTORED_MESSAGE_TYPE || data?.type === PREVIEW_SCROLL_MESSAGE_TYPE || data?.type === PREVIEW_ZOOM_MESSAGE_TYPE) scripted.add(frame);
-}
-
-function openVisiblePreviewLink(data: PreviewFrameMessage | null, source: string, visible: string, frame: HTMLIFrameElement, onLink: (href: string) => boolean) {
-  // @@@link-gesture - the page is anyone's HTML and can post this itself; only a person's input in it opens a link.
-  // The browser tells this window of input in its frames, so a click or key inside counts and a script on its own does
-  // not. Input anywhere else in the window counts too, so the input must also have left focus in this frame.
-  if (data?.type === PREVIEW_LINK_MESSAGE_TYPE && source === visible && typeof data.href === 'string'
-    && navigator.userActivation?.isActive && document.activeElement === frame) openPreviewLink(data.href, onLink);
-}
-
-function updateVisiblePreviewViewport(data: PreviewFrameMessage | null, source: string, visible: string, setZoom: SetPreviewZoom, scroll: PreviewScroll) {
-  if (data?.type === PREVIEW_ZOOM_MESSAGE_TYPE && source === visible) {
-    if (typeof data.deltaY === 'number' && Number.isFinite(data.deltaY)) setZoom(value => pinchZoom(value, data.deltaY!, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM));
-    else if (isFileZoomCommand(data.command)) {
-      const command = data.command;
-      setZoom(value => clampZoom(zoomForCommand(value, command), DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM));
+function handleVisibleMessage(data: PreviewFrameMessage | null, frame: HTMLIFrameElement, onLink: (href: string) => boolean,
+  setZoom: SetPreviewZoom, scroll: PreviewScroll) {
+  switch (data?.type) {
+    case PREVIEW_SELECTION_MESSAGE_TYPE:
+      updatePreviewSelection(frame, data);
+      break;
+    case PREVIEW_LINK_MESSAGE_TYPE:
+      // @@@link-gesture — Untrusted HTML can post this message itself. Require active user input and focus in its frame.
+      if (typeof data.href === 'string' && navigator.userActivation?.isActive && document.activeElement === frame) openPreviewLink(data.href, onLink);
+      break;
+    case PREVIEW_ZOOM_MESSAGE_TYPE: {
+      const { deltaY, command } = data;
+      if (typeof deltaY === 'number' && Number.isFinite(deltaY)) setZoom(value => pinchZoom(value, deltaY, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM));
+      else if (isFileZoomCommand(command)) setZoom(value => clampZoom(zoomForCommand(value, command), DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM));
+      break;
     }
+    case PREVIEW_SCROLL_MESSAGE_TYPE:
+      if (Number.isFinite(data.x) && Number.isFinite(data.y)) {
+        scroll.x = Math.max(0, data.x!);
+        scroll.y = Math.max(0, data.y!);
+      }
   }
-  if (data?.type === PREVIEW_SCROLL_MESSAGE_TYPE && source === visible && Number.isFinite(data.x) && Number.isFinite(data.y)) {
-    scroll.x = Math.max(0, data.x!);
-    scroll.y = Math.max(0, data.y!);
-  }
-}
-
-function listenToPreviewFrames({ frames, scripted, url, visible, onLink, scroll, setZoom, setVisible }: {
-  frames: Map<string, HTMLIFrameElement>;
-  scripted: WeakSet<HTMLIFrameElement>;
-  url: string;
-  visible: string;
-  onLink: (href: string) => boolean;
-  scroll: PreviewScroll;
-  setZoom: SetPreviewZoom;
-  setVisible: (url: string) => void;
-}): () => void {
-  function onMessage(event: MessageEvent) {
-    const [source, frame] = [...frames].find(([, frame]) => frame.contentWindow === event.source) ?? [];
-    if (!source || !frame) return;
-    const data = event.data as PreviewFrameMessage | null;
-    if (data?.type === PREVIEW_SELECTION_MESSAGE_TYPE && source === visible) updatePreviewSelection(frame, event.data);
-    markScriptedPreview(data, frame, scripted);
-    openVisiblePreviewLink(data, source, visible, frame, onLink);
-    updateVisiblePreviewViewport(data, source, visible, setZoom, scroll);
-    if (data?.type === PREVIEW_RESTORED_MESSAGE_TYPE && source === url) {
-      setVisible(url);
-    }
-  }
-  window.addEventListener('message', onMessage);
-  return () => window.removeEventListener('message', onMessage);
-}
-
-function renderPreviewFrames({ visible, url, id, fileName, pageDocument, frames, scripted, zoom, scroll, pendingAnchor, setLoaded }: {
-  visible: string;
-  url: string;
-  id: string;
-  fileName: string;
-  pageDocument?: (url: string) => string | undefined;
-  frames: Map<string, HTMLIFrameElement>;
-  scripted: WeakSet<HTMLIFrameElement>;
-  zoom: number;
-  scroll: PreviewScroll;
-  pendingAnchor: RefObject<string | undefined>;
-  setLoaded: (loaded: { frame: HTMLIFrameElement }) => void;
-}) {
-  return [...new Set([visible, url])].map(source => (
-    <iframe
-      key={source}
-      ref={frame => { if (frame) frames.set(source, frame); else frames.delete(source); }}
-      title={fileName}
-      data-html-preview-frame=""
-      name={`gugu-preview-${id}-${source}`}
-      {...(pageDocument ? { srcDoc: pageDocument(source) } : { src: source })}
-      // Keep the existing opaque sandbox; scroll/link messages never grant same-origin access.
-      sandbox="allow-scripts"
-      className={`absolute inset-0 h-full w-full border-0 bg-[var(--bg-primary)] ${source === visible ? 'visible' : 'invisible'}`}
-      onLoad={(event) => {
-        if (source !== url) return;
-        scripted.delete(event.currentTarget);
-        htmlSelections.delete(event.currentTarget);
-        frames.get(source)?.contentWindow?.postMessage({ type: PREVIEW_SET_ZOOM_MESSAGE_TYPE, zoom }, '*');
-        frames.get(source)?.contentWindow?.postMessage({ type: PREVIEW_RESTORE_MESSAGE_TYPE, ...(pendingAnchor.current === undefined ? scroll : { anchor: pendingAnchor.current }) }, '*');
-        pendingAnchor.current = undefined;
-        // A page's own CSP can block the injected script. Still reveal that page after load.
-        setLoaded({ frame: event.currentTarget });
-      }}
-    />
-  ));
 }

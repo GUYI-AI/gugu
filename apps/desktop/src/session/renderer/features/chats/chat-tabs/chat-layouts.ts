@@ -1,6 +1,6 @@
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { OpenSuperseded } from '@/lib/guguLinks';
-import { action, runInAction } from 'mobx';
+import { action, reaction, runInAction } from 'mobx';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
 import type { AppOpenWithDetail } from '@shared/extensions/app-runtime-protocol';
 import { displayNameOf, fileOpenersFor } from '@shared/extensions/file-openers';
@@ -14,6 +14,8 @@ import type { PaneStore } from '@renderer/features/tabs/pane-store';
 import { createTabView } from '@renderer/features/tabs/tab-view-factory';
 import { TabViewPersistor } from '@renderer/features/tabs/tab-view-persistor';
 import { readChatSummary } from '@/lib/chatSummariesBridge';
+import { groupParticipantPanes } from '../group-participant-panes';
+import { returnToScreen } from '@renderer/app/screen-layout-actions';
 import { groupPageSlot, isWaitingItem, type PanelItem } from './chat-panel-item';
 import { keepRestore, takeRestore } from './chat-tab-restores';
 import {
@@ -56,6 +58,13 @@ export function chatLayoutOf(chatId: string): ChatLayout {
     if (!chatTabOf(layout)) layout.open(CHAT_TAB_KIND, { chatId }, { from: null, intent: 'newTab' });
     layout.setViewActive(true);
     layout.startPersistence();
+  });
+  // A page asked for (its tab) while the block has no room to draw it beside the chat: the participant
+  // beside the group gives its width back. With room for all of them, nothing leaves.
+  reaction(() => layout.focusedPane.resolvedActiveTabId, (tabId) => {
+    const kind = tabId ? layout.focusedPane.entries.get(tabId)?.kind : undefined;
+    if (!tabId || !kind || kind === CHAT_TAB_KIND || !layout.narrow) return;
+    if (groupParticipantPanes.hide(chatId)) returnToScreen();
   });
   return layout;
 }

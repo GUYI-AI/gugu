@@ -12,7 +12,7 @@ export async function commitSessionAttachment(endpoint: AttachmentsEndpoint, arg
   return answer.attachment
 }
 
-/** The head of a session message's attachment block; the task card and the agent's envelope find the block by it. */
+/** The head of a session message's attachment block; the Agent card and the agent's envelope find the block by it. */
 export const SESSION_ATTACHMENTS_MARKER = '附件（原件引用与校验信息；仅元数据）：'
 
 /** References are data, carried inside the existing durable message envelope. No signed URLs or bytes. */

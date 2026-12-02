@@ -24,7 +24,7 @@ import {
   sessionComposerTrayTriggerClassName,
 } from '@renderer/features/sessions/session-composer-styles';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
-import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages';
+import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { machineAcceptsWork, machineMeta, orderMachines, type MachineChoice } from './machine-choice';
 import { remoteHostsStore } from './remote-hosts-store';
 
@@ -179,189 +179,6 @@ type MachinePickerProps = {
   elsewhere?: { machines: readonly MachineChoice[]; onPick: (machineId: string) => void };
 };
 
-function renderLockedMachine(
-  selected: MachineChoice, lockedHint: string, iconSize: string, selectedOffline: boolean, offlineLabel: string,
-  size: NonNullable<MachinePickerProps['size']>, testId: string,
-) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            className={cn(sessionComposerTrayChipClassName, 'px-2 py-1')}
-            data-testid={testId}
-            data-size={size}
-            data-locked="true"
-            data-selected-id={selected.id}
-          >
-            <MachineKindIcon machine={selected} className={iconSize} />
-            {!selected.isLocal ? <MachineDot machine={selected} /> : null}
-            <span className="min-w-0 max-w-[160px] truncate">{selected.label}</span>
-            {selectedOffline ? (
-              <span data-slot="machine-offline" className="shrink-0 text-foreground-passive">
-                {offlineLabel}
-              </span>
-            ) : null}
-          </span>
-        }
-      />
-      <TooltipContent>{lockedHint}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-function renderMachineTrigger(
-  selected: MachineChoice | null, label: string, sidebar: boolean, compact: boolean, testId: string,
-  size: NonNullable<MachinePickerProps['size']>, iconSize: string, stateInHeading: boolean, selectedOffline: boolean, offlineLabel: string,
-) {
-  return sidebar ? (
-    <button
-      type="button"
-      className="flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left outline-none hover:bg-row-hover active:bg-row-press focus-visible:bg-row-hover data-popup-open:bg-row-selected"
-      data-testid={testId}
-      data-size="sidebar"
-      data-selected-id={selected?.id ?? ''}
-      title={selected?.hint ?? undefined}
-    >
-      <MachineTile machine={selected} solid dot={!stateInHeading} />
-      {/* 一行:名字。系统与连法只在菜单里 —— 两行会把这一列撑宽,和下面两个字的导航项之间空出一大片。 */}
-      <span title={label} className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-        {label}
-      </span>
-      <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-foreground-muted" />
-    </button>
-  ) : (
-    <button
-      type="button"
-      className={compact ? sessionComposerTrayTriggerClassName : titleTriggerClassName}
-      data-testid={testId}
-      data-size={size}
-      data-selected-id={selected?.id ?? ''}
-      title={selected?.hint ?? undefined}
-    >
-      {selected ? (
-        <MachineKindIcon machine={selected} className={iconSize} />
-      ) : (
-        <Monitor aria-hidden="true" className={cn('shrink-0', iconSize)} />
-      )}
-      {selected && !selected.isLocal && !stateInHeading ? <MachineDot machine={selected} /> : null}
-      {/* 长名字截断,悬停看全名。 */}
-      <span title={label} className={cn('min-w-0 truncate', compact ? 'max-w-[160px]' : 'max-w-[14rem]')}>
-        {label}
-      </span>
-      {selectedOffline && !stateInHeading ? (
-        <span data-slot="machine-offline" className="shrink-0 text-foreground-passive">
-          {offlineLabel}
-        </span>
-      ) : null}
-      <ChevronDown aria-hidden="true" className={cn('shrink-0', iconSize)} />
-    </button>
-  );
-}
-
-function renderMachineChoices(
-  ordered: readonly MachineChoice[], selected: MachineChoice | null, sidebar: boolean, offlineSelectable: boolean,
-  wakeOnPick: NonNullable<MachinePickerProps['wakeOnPick']>, onSelect: MachinePickerProps['onSelect'],
-  metaOf: MachinePickerProps['metaOf'], translate: SessionTranslate,
-) {
-  return ordered.length === 0 ? (
-    <div className="px-3 py-2 text-xs text-foreground-muted">{translate('session.deviceEmpty')}</div>
-  ) : (
-    ordered.map((machine) => {
-      const isSelected = machine.id === selected?.id;
-      const offline = !machineAcceptsWork(machine);
-      const rowMeta = metaOf?.(machine) ?? machineMeta(machine, translate, { withLink: true });
-      return (
-        <DropdownMenuItem
-          key={machine.id}
-          data-device-id={machine.id}
-          data-online={offline ? 'false' : 'true'}
-          data-selected={isSelected ? 'true' : 'false'}
-          disabled={offline && !offlineSelectable && !machine.sshAttention}
-          // 选中那行用 kit 自己「已选」那一档(同 DropdownMenuRadioItem 的 data-checked);离线的退成 passive 字色。
-          className={cn(
-            sidebar && 'gap-3 py-1',
-            isSelected && !sidebar && 'bg-row-selected focus:bg-row-selected',
-            offline && offlineSelectable && 'text-foreground-passive'
-          )}
-          title={machine.isOnline || machine.cloudComputer ? (machine.hint ?? undefined) : undefined}
-          onClick={() => selectMachine(machine, wakeOnPick, offlineSelectable, onSelect)}
-        >
-          {sidebar ? (
-            <>
-              <MachineTile machine={machine} solid={false} />
-              <MachineLines label={machine.label} meta={rowMeta} muted={offline} />
-              {isSelected ? <Check aria-hidden="true" className="size-3.5 shrink-0" /> : null}
-            </>
-          ) : (
-            <MachineRow machine={machine} meta={rowMeta} />
-          )}
-        </DropdownMenuItem>
-      );
-    })
-  );
-}
-
-function renderOtherMachineChoices(elsewhere: MachinePickerProps['elsewhere'], testId: string) {
-  return elsewhere && elsewhere.machines.length > 0 ? (
-    <>
-      <DropdownMenuSeparator className="mx-0 my-0" />
-      <div className="max-h-48 overflow-y-auto py-1" data-testid={`${testId}-elsewhere`}>
-        {orderMachines(elsewhere.machines).map((machine) => {
-          const offline = !machineAcceptsWork(machine);
-          return (
-            <DropdownMenuItem
-              key={machine.id}
-              data-device-id={machine.id}
-              data-online={offline ? 'false' : 'true'}
-              disabled={offline}
-              onClick={() => elsewhere.onPick(machine.id)}
-            >
-              <MachineRow machine={machine} meta={null} trailing={<ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-foreground-muted" />} />
-            </DropdownMenuItem>
-          );
-        })}
-      </div>
-    </>
-  ) : null;
-}
-
-function renderAddMachineChoice(
-  onAddMachine: MachinePickerProps['onAddMachine'], hasOtherMachines: boolean, sidebar: boolean, translate: SessionTranslate,
-) {
-  return onAddMachine ? (
-    <>
-      {hasOtherMachines ? <DropdownMenuSeparator className="mx-0 my-0" /> : null}
-      <div className="py-1">
-        <DropdownMenuItem onClick={onAddMachine} data-testid="machine-picker-add" className={cn(sidebar && 'gap-3 py-1')}>
-          {sidebar ? (
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border">
-              <Plus className="size-3.5" />
-            </span>
-          ) : (
-            <Plus className="size-3.5" />
-          )}
-          <span className={cn(sidebar && 'text-foreground-muted')}>{translate('session.deviceAdd')}</span>
-        </DropdownMenuItem>
-      </div>
-    </>
-  ) : null;
-}
-
-function selectMachine(
-  machine: MachineChoice, wakeOnPick: NonNullable<MachinePickerProps['wakeOnPick']>,
-  offlineSelectable: boolean, onSelect: MachinePickerProps['onSelect'],
-): void {
-  // #7199 In the composer, picking a sleeping machine retries a failed wake. Elsewhere the selection wakes it directly.
-  if (machine.cloudComputer === 'wake-failed' || (wakeOnPick === 'always' && machine.cloudComputer)) {
-    void remoteHostsStore.wakeCloudComputer(machine.id);
-  }
-  // A remote SSH machine can ask for a login before the selection takes effect.
-  if (machine.sshAttention && !offlineSelectable) { openDeviceRecovery(machine.id); return; }
-  if (machine.needsSignIn) void remoteHostsStore.signIn(machine.id);
-  onSelect(machine.id);
-}
-
 export function MachinePicker({
   machines,
   selectedId,
@@ -395,12 +212,123 @@ export function MachinePicker({
   // 与同类触发器同一个图标尺寸:托盘 12px(项目选择器),页标题旁 14px(项目顶栏的名字下拉)。
   const iconSize = compact ? 'size-3' : 'size-3.5';
   const sidebar = variant === 'sidebar';
-  if (lockedHint && selected) return renderLockedMachine(selected, lockedHint, iconSize, selectedOffline, offlineLabel, size, testId);
+  if (lockedHint && selected) return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            className={cn(sessionComposerTrayChipClassName, 'px-2 py-1')}
+            data-testid={testId}
+            data-size={size}
+            data-locked="true"
+            data-selected-id={selected.id}
+          >
+            <MachineKindIcon machine={selected} className={iconSize} />
+            {!selected.isLocal ? <MachineDot machine={selected} /> : null}
+            <span className="min-w-0 max-w-[160px] truncate">{selected.label}</span>
+            {selectedOffline ? (
+              <span data-slot="machine-offline" className="shrink-0 text-foreground-passive">
+                {offlineLabel}
+              </span>
+            ) : null}
+          </span>
+        }
+      />
+      <TooltipContent>{lockedHint}</TooltipContent>
+    </Tooltip>
+  );
+  const trigger = () => (
+    <button
+      type="button"
+      className={sidebar
+        ? 'flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left outline-none hover:bg-row-hover active:bg-row-press focus-visible:bg-row-hover data-popup-open:bg-row-selected'
+        : compact ? sessionComposerTrayTriggerClassName : titleTriggerClassName}
+      data-testid={testId}
+      data-size={sidebar ? 'sidebar' : size}
+      data-selected-id={selected?.id ?? ''}
+      title={selected?.hint ?? undefined}
+    >
+      {sidebar ? <>
+        <MachineTile machine={selected} solid dot={!stateInHeading} />
+        {/* 一行:名字。系统与连法只在菜单里 —— 两行会把这一列撑宽,和下面两个字的导航项之间空出一大片。 */}
+        <span title={label} className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+          {label}
+        </span>
+        <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-foreground-muted" />
+      </> : <>
+        {selected ? (
+          <MachineKindIcon machine={selected} className={iconSize} />
+        ) : (
+          <Monitor aria-hidden="true" className={cn('shrink-0', iconSize)} />
+        )}
+        {selected && !selected.isLocal && !stateInHeading ? <MachineDot machine={selected} /> : null}
+        {/* 长名字截断,悬停看全名。 */}
+        <span title={label} className={cn('min-w-0 truncate', compact ? 'max-w-[160px]' : 'max-w-[14rem]')}>
+          {label}
+        </span>
+        {selectedOffline && !stateInHeading ? (
+          <span data-slot="machine-offline" className="shrink-0 text-foreground-passive">
+            {offlineLabel}
+          </span>
+        ) : null}
+        <ChevronDown aria-hidden="true" className={cn('shrink-0', iconSize)} />
+      </>}
+    </button>
+  );
+  const moreChoices = () => (
+    <>
+      {elsewhere && elsewhere.machines.length > 0 ? (
+        <>
+          <DropdownMenuSeparator className="mx-0 my-0" />
+          <div className="max-h-48 overflow-y-auto py-1" data-testid={`${testId}-elsewhere`}>
+            {orderMachines(elsewhere.machines).map((machine) => {
+              const offline = !machineAcceptsWork(machine);
+              return (
+                <DropdownMenuItem
+                  key={machine.id}
+                  data-device-id={machine.id}
+                  data-online={offline ? 'false' : 'true'}
+                  disabled={offline}
+                  onClick={() => elsewhere.onPick(machine.id)}
+                >
+                  <MachineRow machine={machine} meta={null} trailing={<ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-foreground-muted" />} />
+                </DropdownMenuItem>
+              );
+            })}
+          </div>
+        </>
+      ) : null}
+      {!hasOtherMachines && !elsewhere?.machines.length ? (
+        // 空状态:名下只有这一台。一句话说清别的机器是干嘛的,下面就是去添加的入口。
+        <>
+          <DropdownMenuSeparator className="mx-0 my-0" />
+          <div className="px-3 py-2 text-xs text-foreground-muted" data-testid="machine-picker-empty">
+            {translate('session.deviceNoOtherMachines')}
+          </div>
+        </>
+      ) : null}
+      {onAddMachine ? (
+        <>
+          {hasOtherMachines ? <DropdownMenuSeparator className="mx-0 my-0" /> : null}
+          <div className="py-1">
+            <DropdownMenuItem onClick={onAddMachine} data-testid="machine-picker-add" className={cn(sidebar && 'gap-3 py-1')}>
+              {sidebar ? (
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border">
+                  <Plus className="size-3.5" />
+                </span>
+              ) : (
+                <Plus className="size-3.5" />
+              )}
+              <span className={cn(sidebar && 'text-foreground-muted')}>{translate('session.deviceAdd')}</span>
+            </DropdownMenuItem>
+          </div>
+        </>
+      ) : null}
+    </>
+  );
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={renderMachineTrigger(selected, label, sidebar, compact, testId, size, iconSize, stateInHeading, selectedOffline, offlineLabel)}
-      />
+      <DropdownMenuTrigger render={trigger()} />
       {/* 菜单面与新建框的项目选择器同一副:min-w-64、p-0、列表 max-h-72 py-1。 */}
       <DropdownMenuContent
         side={side ?? (compact ? 'top' : 'bottom')}
@@ -410,19 +338,53 @@ export function MachinePicker({
           {sidebar ? (
             <div className="px-3 pt-2 pb-1 text-xs text-foreground-muted">{translate('machinePicker.menuLabel')}</div>
           ) : null}
-          {renderMachineChoices(ordered, selected, sidebar, offlineSelectable, wakeOnPick, onSelect, metaOf, translate)}
+          {ordered.length === 0 ? (
+            <div className="px-3 py-2 text-xs text-foreground-muted">{translate('session.deviceEmpty')}</div>
+          ) : (
+            ordered.map((machine) => {
+              const isSelected = machine.id === selected?.id;
+              const offline = !machineAcceptsWork(machine);
+              const rowMeta = metaOf?.(machine) ?? machineMeta(machine, translate, { withLink: true });
+              return (
+                <DropdownMenuItem
+                  key={machine.id}
+                  data-device-id={machine.id}
+                  data-online={offline ? 'false' : 'true'}
+                  data-selected={isSelected ? 'true' : 'false'}
+                  disabled={offline && !offlineSelectable && !machine.sshAttention}
+                  // 选中那行用 kit 自己「已选」那一档(同 DropdownMenuRadioItem 的 data-checked);离线的退成 passive 字色。
+                  className={cn(
+                    sidebar && 'gap-3 py-1',
+                    isSelected && !sidebar && 'bg-row-selected focus:bg-row-selected',
+                    offline && offlineSelectable && 'text-foreground-passive'
+                  )}
+                  title={machine.isOnline || machine.cloudComputer ? (machine.hint ?? undefined) : undefined}
+                  onClick={() => {
+                    // #7199 In the composer, picking a sleeping machine retries a failed wake. Elsewhere the selection wakes it directly.
+                    if (machine.cloudComputer === 'wake-failed' || (wakeOnPick === 'always' && machine.cloudComputer)) {
+                      void remoteHostsStore.wakeCloudComputer(machine.id);
+                    }
+                    // A remote SSH machine can ask for a login before the selection takes effect.
+                    if (machine.sshAttention && !offlineSelectable) { openDeviceRecovery(machine.id); return; }
+                    if (machine.needsSignIn) void remoteHostsStore.signIn(machine.id);
+                    onSelect(machine.id);
+                  }}
+                >
+                  {sidebar ? (
+                    <>
+                      <MachineTile machine={machine} solid={false} />
+                      <MachineLines label={machine.label} meta={rowMeta} muted={offline} />
+                      {isSelected ? <Check aria-hidden="true" className="size-3.5 shrink-0" /> : null}
+                    </>
+                  ) : (
+                    <MachineRow machine={machine} meta={rowMeta} />
+                  )}
+                </DropdownMenuItem>
+              );
+            })
+          )}
         </div>
-        {renderOtherMachineChoices(elsewhere, testId)}
-        {!hasOtherMachines && !(elsewhere && elsewhere.machines.length > 0) ? (
-          // 空状态:名下只有这一台。一句话说清别的机器是干嘛的,下面就是去添加的入口。
-          <>
-            <DropdownMenuSeparator className="mx-0 my-0" />
-            <div className="px-3 py-2 text-xs text-foreground-muted" data-testid="machine-picker-empty">
-              {translate('session.deviceNoOtherMachines')}
-            </div>
-          </>
-        ) : null}
-        {renderAddMachineChoice(onAddMachine, hasOtherMachines, sidebar, translate)}
+        {moreChoices()}
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -3,19 +3,9 @@ import { flushSync } from 'react-dom'
 import { memo, startTransition, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type Key, type ReactNode, type RefObject } from 'react'
 
 /**
- * @@@growing-list - the one way to draw a list whose length grows with the user's data (members, contacts, search
- * results, @ candidates, the sidebar's conversations, read receipts, changed files). Only the lines around the visible
- * part of the scroller are mounted: a 400-member group mounts as many rows as a 5-member one. ❌ `rows.map(...)` for
- * such a list (lint: only this file imports @tanstack/react-virtual).
- *
- * A scroller that holds growing lists carries `data-growing-list` (the one `<GrowingList>` makes does).
- *
- * The window first holds the lines in view, then grows outwards a few lines at a time while the page is idle, up to
- * `GROW_CAP` lines: a list that was open for a moment scrolls through lines already mounted, and a flick does not have to
- * mount them on the way.
- *
- * `useGrowingList` is the window itself, for a list laid out by its owner (the sidebar shares one scroller with the
- * sections above its lines); `<GrowingList>` also draws the lines.
+ * @@@growing-list - Virtualize all user-sized lists. Mount visible lines first, then grow while idle up to GROW_CAP
+ * so scrolling usually reaches mounted rows. Mark the scroller with data-growing-list.
+ * useGrowingList provides the window for custom layouts. GrowingList also renders its rows.
  */
 export type GrowingListOptions = {
   count: number
@@ -44,8 +34,7 @@ export type GrowingListWindow = Virtualizer<HTMLElement, Element> & {
 
 /** Lines a window holds at most once grown (every list shares it): 600 member rows are ~12 000 DOM nodes. */
 export const GROW_CAP = 600
-/** One idle slice aims at this many ms (render, commit, layout of the lines it adds); the next adds fewer lines when one
- *  took longer, never under 8: on a busy machine a slice costs itself, not its lines (at 2, 600 lines took 300 slices). */
+/** Target time for rendering and laying out one idle slice. Keep at least 8 lines to bound scheduling overhead. */
 const GROW_SLICE_MS = 5
 /** A page that is never idle still grows: a slice runs at the latest this long after the previous one. */
 const GROW_TIMEOUT_MS = 1000
@@ -146,15 +135,13 @@ export function useGrowingList({ count, getKey, estimateSize, scroller, isSticky
   const view = useRef<Span | null>(null)
   const lastIndexes = useRef<number[]>([])
   const [wakeCount, wake] = useReducer((n: number) => n + 1, 0)
+  const live = enabled && scroller !== null
   const lineWindow = useVirtualizer<HTMLElement, Element>({
     count,
     getItemKey: getKey,
     estimateSize,
     getScrollElement: () => scroller,
-    // A scroll that moves the window renders it in the next task, not inside the scroll event (flushSync): the event
-    // returns at once and several scroll events in one frame make one render. A jump to a line (`scrollToIndex`) still
-    // renders inside: it settles over the next frames as the lines it brings in are measured, and stops early if they
-    // are measured a frame late (the line it went to ends up partly outside the view).
+    // Batch scroll renders. A jump needs synchronous measurements to keep its target fully in view.
     useFlushSync: false,
     onChange: (instance, sync) => {
       if (instance.isScrolling) { if (sync && jumping.current) flushSync(redraw); return }
@@ -172,11 +159,11 @@ export function useGrowingList({ count, getKey, estimateSize, scroller, isSticky
     scrollPaddingStart: padding,
     scrollPaddingEnd: padding,
     scrollMargin,
-    enabled: enabled && scroller !== null,
+    enabled: live,
     rangeExtractor: (range) => growingRange(range, { isSticky, grown, stuck, view, lastIndexes }),
   })
 
-  useListGrowth({ live: enabled && scroller !== null, grown, count, wakeCount, lineWindow, view, grownNow, setGrown })
+  useListGrowth({ live, grown, count, wakeCount, lineWindow, view, grownNow, setGrown })
 
   const jumpTo = useRef(lineWindow.scrollToIndex)
   return Object.assign(lineWindow, {
@@ -190,10 +177,7 @@ export function useGrowingList({ count, getKey, estimateSize, scroller, isSticky
   })
 }
 
-/**
- * Where `lines` starts inside a shared `scroller`. Everything above it in the scroller (other sections, a lead row)
- * re-renders on its own: measured again whenever the scroller or one of its children changes size.
- */
+/** Measure the list's offset again when the shared scroller or one of its children resizes. */
 export function useOffsetInScroller(lines: RefObject<HTMLElement | null>, scroller: HTMLElement | null, deps: readonly unknown[] = []): number {
   const [offset, setOffset] = useState(0)
   useLayoutEffect(() => {
@@ -212,11 +196,7 @@ export function useOffsetInScroller(lines: RefObject<HTMLElement | null>, scroll
   return offset
 }
 
-/**
- * One line's content. A scroll frame re-renders `GrowingList` (the window moved) but not its owner, so `renderLine` keeps its
- * identity and every line already mounted skips rendering: only the lines entering the window render. When the owner
- * re-renders, its new `renderLine` redraws the mounted lines, as it should.
- */
+/** Skip mounted-line renders when a scroll moves the window without changing renderLine. */
 const Line = memo(function Line({ index, renderLine }: { index: number; renderLine: (index: number) => ReactNode }) {
   return renderLine(index)
 })
@@ -224,12 +204,7 @@ const Line = memo(function Line({ index, renderLine }: { index: number; renderLi
 const LINES_STYLE_BASE: CSSProperties = { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }
 const OWN_SCROLLER_STYLE: CSSProperties = { overflowY: 'auto', minHeight: 0 }
 
-/**
- * The mounted lines stack in one grid cell, each moved to its place: the cell is as wide as the widest mounted line, so a
- * list in a popover is as wide as its names. The sticky head is not moved: it sits at the top and `sticky` keeps it there.
- * Each moved line is its own compositor layer (`will-change`): a line entering during a scroll paints alone instead of
- * repainting every line already on screen.
- */
+/** One grid cell sizes to the widest mounted line. Sticky heads stay at the top and translated rows paint separately. */
 export function GrowingList({ renderLine, scroller, className, style, scrollerStyle, testId, windowRef, ...options }: Omit<GrowingListOptions, 'scroller' | 'scrollMargin'> & {
   renderLine: (index: number) => ReactNode
   /** A shared scroller; without it the list scrolls itself (`scrollerStyle`, `className`, `testId` go on that element). */

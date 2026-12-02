@@ -3,16 +3,14 @@ import { extensionsService } from './extensions-root';
 import { browserWebContentsRegistry } from '../browser/browser-webcontents-registry';
 import { acquireBrowserPage } from '../browser/browser-page-runtime';
 import { leasePageProtocol } from '../browser/leased-page-protocol';
-import { sessionEvents } from '../sessions/session-events';
-import { projectEvents } from '../projects/project-events';
+import { log, projectEvents, sessionActions, sessionEvents } from '../session-extension-services';
 import path from 'node:path';
 import { app, BrowserWindow, type WebContents } from 'electron';
 import type { ServerSessionBrowser, SessionAppPageScreenTarget } from '../browser/server-session-browser';
 import { leaseBrowserPagePresentation, browserPagePresentation, onBrowserPagePresentation } from '../browser/browser-page-views';
 import { extensionPagePresentation } from './extension-surface-bindings';
-import { log } from '@main/lib/logger';
 import type { SessionAppPageNative, SessionAppPageRect } from './extension-session-app-pages';
-import { sessionAppPageViewport } from '@shared/extensions/session-app-page-viewport';
+import { sessionAppPageViewport } from './session-app-page-viewport';
 import { readSessionFilePayloads, sessionFilePayloadSource } from './session-file-payloads';
 
 /** The host chooses one task page. Apps never supply contents IDs or partitions. */
@@ -25,7 +23,7 @@ export const extensionSessionAppPages = new ExtensionSessionAppPages(extensionId
 }, async ({ sessionId, url, signal }) => {
   if (process.env.GUGU_SERVER_MODE === '1') return serverSessionAppPage(sessionId, url, signal);
   const { agentSessionContext } = await import('./extension-agent-context');
-  const { openSessionBrowserPane } = await import('../sessions/session-orchestration');
+  const { openSessionBrowserPane } = await sessionActions();
   const { projectionSessionProject: projectionSessionProject } = await import('./projection-session');
   const projectId = await projectionSessionProject(sessionId);
   signal.throwIfAborted();
@@ -107,7 +105,7 @@ async function serverSessionAppPage(sessionId: string, url: string | undefined, 
   const contents = await (await accountSessionBrowser()).pageFor(sessionId, url, signal) as unknown as WebContents;
   signal.throwIfAborted();
   // The person sees it where they look at this task, and can take it over there.
-  const { showSessionAppPageOnDesktop } = await import('../sessions/session-orchestration');
+  const { showSessionAppPageOnDesktop } = await sessionActions();
   void showSessionAppPageOnDesktop(sessionId).catch((error: unknown) => log.warn('Task page could not be shown on the desktop', { error: String(error) }));
   const { protocol, cleanup } = leasePageProtocol(contents, {
     ready: Promise.resolve(),

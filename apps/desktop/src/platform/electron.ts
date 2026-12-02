@@ -183,6 +183,13 @@ export const electronPlatform: AppPlatform = {
     return api?.getAppVersion ? api.getAppVersion() : ''
   },
   saveFile: saveThroughMainDialog,
+  // A picture in a message is fetched by main, without the page's cookies or Referer (electron/web-image-host.ts).
+  async fetchWebImage(url) {
+    const api = electronApi()
+    if (!api?.invoke) throw unavailable('Web pictures')
+    const { bytes, contentType } = await api.invoke('web-image:fetch', url) as { bytes: Uint8Array; contentType: string }
+    return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: contentType })
+  },
   async openRemoteFile(file, filename) {
     const api = electronApi()
     if (!api?.invoke) throw unavailable('External file open')

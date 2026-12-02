@@ -9,7 +9,7 @@ import {
   type BaseProjectSettings,
   type ShareableProjectSettings,
 } from '@shared/core/project-settings/project-settings';
-import { mergeShareableProjectSettings } from '@shared/core/project-settings/project-settings-fields';
+import { mergeShareableProjectSettings } from './project-settings-fields';
 import {
   hasLegacyShareableConfigMigrated,
   markLegacyShareableConfigMigratedRaw,

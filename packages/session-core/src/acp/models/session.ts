@@ -208,6 +208,8 @@ export const sessionSummarySchema = z.object({
   contextModelId: z.string().nullable().optional(),
   /** The model this session reports it runs (ACP `currentModelId`); null until reported, absent from an older runtime. */
   modelId: z.string().nullable().optional(),
+  /** Credential route of this runtime, carried with its model observation rather than inferred from a later choice. */
+  modelSource: z.enum(['harness', 'gugu']).optional(),
   /** The account's limit as this session's engine last reported it (`usage.rateLimit`); null until it reports one in this process. */
   rateLimit: sessionUsageSchema.shape.rateLimit,
   title: z.string().nullable(),

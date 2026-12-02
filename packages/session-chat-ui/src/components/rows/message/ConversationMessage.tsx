@@ -33,9 +33,9 @@ import { conversationRoot, conversationHeader, conversationHeadBreak, conversati
 
 import { CONVERSATION_PREVIEW_MAX_H, USER_PREVIEW_MAX_H } from '@session-chat/components/engine/row-metrics';
 
-function conversationContext(ctx: MeasureCtx, item?: ChatMessage): MeasureCtx {
+function conversationContext(ctx: MeasureCtx, item: ChatMessage): MeasureCtx {
   return { ...ctx,
-    ...(item ? { expandedId: ctx.latestConversationMessageId === item.id || ctx.expanded(conversationBubbleKey(item)) ? item.id : null } : {}),
+    expandedId: ctx.latestConversationMessageId === item.id || ctx.expanded(conversationBubbleKey(item)) ? item.id : null,
     theme: { ...ctx.theme, layout: { ...ctx.theme.layout, preset: 'double', userGutter: conversationGutter(ctx.width) } } };
 }
 
@@ -51,7 +51,7 @@ function segments(item: ChatMessage): ChatMessage[] {
   return batch && batch.length > 1 ? batch.map((segment, index) => {
     const reply = segment.facts?.replyTo;
     return { ...segmentItem(item, segment, index), conversationReply: reply ? {
-      itemId: reply.messageId.replace(/^msg:/, ''), text: reply.preview ?? '',
+      itemId: reply.messageId.replace(/^msg:/, ''), text: reply.preview,
       ...(reply.from ? { from: reply.from } : {}), ...(reply.fromId ? { fromId: reply.fromId } : {}), unloaded: true,
     } : undefined, conversationPreviousSpeaker: index ? conversationSpeaker(segmentItem(item, batch[index - 1]!, index - 1)) : item.conversationPreviousSpeaker };
   }) : [item];
@@ -64,15 +64,10 @@ export function conversationMessageHeight(item: ChatMessage, ctx: MeasureCtx, va
   return segments(item).reduce((height, segment, index) => height + singleHeight(segment, ctx, vars, bodyHeight) + (index ? CONVERSATION_UTTERANCE_GAP : 0), 0);
 }
 
-/** Only an explicit IM reply or persisted timeline source gets a clickable quote. */
-function messageQuote(item: ChatMessage): NonNullable<ChatMessage['conversationReply']> | null {
-  return messageReplyReference(item) ?? null;
-}
-
 function conversationSenderName(item: ChatMessage, ctx: MeasureCtx): string {
   const self = ctx.selfIdentity ?? null, t = rowTranslator(ctx);
   if (item.role === 'assistant') return ctx.commands?.conversationAgentName?.() ?? 'Agent';
-  const sender = item.guguDelivery?.segments[0]?.facts;
+  const sender = item.guguDelivery?.segments.at(0)?.facts;
   if (!sender) return self?.displayName ?? t('transcript.deliveryUnknownSender');
   if (isSelfAddress(sender.fromId, self) && self?.displayName?.trim()) return self.displayName.trim();
   return shownSender(sender.from, sender.fromId, self) ?? t('transcript.deliveryUnknownSender');
@@ -133,18 +128,6 @@ export function ConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; 
   </Show>;
 }
 
-function conversationSenderTargetFor(
-  data: ChatMessage,
-  commands: ReturnType<typeof useCommands>,
-  self: ReturnType<typeof useSelfIdentity>,
-): MessageSenderTarget | null {
-  if (data.role === 'assistant') {
-    return conversationAgentTarget({ sessionId: commands().conversationAgentSession?.(), userId: commands().conversationAgentUserId?.() });
-  }
-  const facts = data.guguDelivery?.segments[0]?.facts;
-  return messageSenderTarget(facts) ?? (!facts && self()?.userId ? { kind: 'sender', userId: self()!.userId } : null);
-}
-
 function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
   const self = useSelfIdentity();
   const commands = useCommands();
@@ -154,9 +137,13 @@ function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; v
   const measuredCtx = () => ({ ...props.ctx.measureCtx!(), selfIdentity: self(), commands: commands(), translate, chatName });
   const name = () => conversationSenderName(props.data, measuredCtx());
   const head = createMemo(() => headerLayout(props.data, measuredCtx()));
-  const senderTarget = () => conversationSenderTargetFor(props.data, commands, self);
+  const senderTarget = (): MessageSenderTarget | null => {
+    if (subject()) return conversationAgentTarget({ sessionId: commands().conversationAgentSession?.(), userId: commands().conversationAgentUserId?.() });
+    const facts = props.data.guguDelivery?.segments.at(0)?.facts;
+    return facts ? messageSenderTarget(facts) : conversationAgentTarget({ userId: self()?.userId });
+  };
   const quoteLabel = (quote: NonNullable<ChatMessage['conversationReply']>) => replySenderLabel(quote, measuredCtx());
-  const reference = () => <Show when={messageQuote(props.data)}>{quote => <ConversationReplyReference itemId={quote().itemId}
+  const reference = () => <Show when={messageReplyReference(props.data)}>{quote => <ConversationReplyReference itemId={quote().itemId}
     head={quoteLabel(quote()) || undefined} text={quote().text || translate('transcript.showOriginalMessage')} />}</Show>;
   const bodyCtx: RenderCtx = { ...props.ctx, measureCtx: () => ({ ...conversationContext(props.ctx.measureCtx!(), props.data), replyMarkInBubble: head().referenceInBubble }) };
   return <div class={conversationRoot} data-agent-conversation-message={props.data.id} data-side={subject() ? 'left' : 'right'}
@@ -166,7 +153,7 @@ function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; v
       <Show when={head().name}>{label => <SenderName class={conversationName} name={label().text} target={senderTarget()} style={{ width: `${head().nameWidth}px` }} />}</Show>
       <Show when={head().wrap}><span class={conversationHeadBreak} aria-hidden="true" /></Show>
       {reference()}
-      <Show when={messageQuote(props.data) && subject() && props.data.conversationProcess}>
+      <Show when={messageReplyReference(props.data) && subject() && props.data.conversationProcess}>
         <span class={conversationReferenceSeparator} data-slot="conversation-reference-separator" aria-hidden="true"> </span>
       </Show>
       <Show when={subject() && props.data.conversationProcess}>{process =>

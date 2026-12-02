@@ -5,60 +5,31 @@ import { REMOTE_WORKSPACE_CHUNK_BYTES, WORKSPACE_CONFLICT_CODE } from '@gugu/ses
 import { AppFileError } from '@shared/extensions/app-files-core';
 import { placeKey, workspaceSession, type AppFileEntry, type WorkspacePlace } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
-import type { IGitWorktree } from '@gugu/session-core/git';
-import type { RuntimeManager } from '@main/core/runtime/types';
-import { log } from '@main/lib/logger';
-import type { FileTreeProjector } from '@main/core/files/file-tree/projector';
-import { createWorkspaceUploads, inWorkspace, streamFileRange, WorkspaceTransferError, type WorkspaceWriteChunk } from '@main/core/files/workspace-transfer';
-import { MACHINE_FILE_STREAM } from '@main/core/files/machine-file-streams';
+import {
+  createWorkspaceUploads, fileRuntime, inWorkspace, log, MACHINE_FILE_STREAM, readWorkspaceChunk, resolveWorkspace,
+  streamFileRange, WorkspaceTransferError, type WorkspaceWriteChunk,
+} from '../session-extension-services';
 import { workingCopyEntry, workingCopyFolder } from './local-files';
 import { canonicalPath, inWorkingCopy, placeUnder, type CanonicalPath } from '@gugu/session-core/files';
 
 /**
- * A working copy's files as an App reads them, on the machine it is on — the file panel's own chain: the file tree
- * (`FileTreeProjector`, one directory at a time), the chunked read (`readWorkspaceChunk`) and the files runtime's change
- * feed. Nothing here walks a folder or reads a file whole: it only turns those into `gugu.files` answers (entries named
- * by their path there).
- *
- * The folder comes from the session's or project's own record, and nothing here mounts it: mounting a workspace runs the
- * project's setup and run scripts (`createWorkspaceFactory`), which a page reading a folder must never set off.
+ * App files use the file panel's tree, chunked reads and change feed on the working copy's machine.
+ * Roots come from session or project records. Reading leaves the workspace unmounted to keep project scripts idle.
  */
 
 /** A subscription to the working copy's tree: a page keeps one while it is open, so the folders it listed stay loaded. */
-interface View { place: WorkspacePlace; root: CanonicalPath; projector: FileTreeProjector; subscriptionId: string; projectId: string; workspaceId: string | null; git: IGitWorktree | undefined; close: () => Promise<void> }
-
-async function openGit(manager: Pick<RuntimeManager, 'acquire'>, root: string): Promise<{ value: IGitWorktree; release: () => Promise<void> } | null> {
-  const lease = await manager.acquire();
-  try {
-    const worktree = await lease.value.git.openWorktree(root);
-    return { value: worktree.value, release: async () => { await worktree.release(); await lease.release(); } };
-  } catch (error) {
-    // A folder that is no repository has no git to say anything: the list is the same without it.
-    log.info('[working-copy] no git for this folder', { root, error: String(error) });
-    await lease.release();
-    return null;
-  }
-}
+type FileRuntime = Awaited<ReturnType<typeof fileRuntime>>;
+type View = Awaited<ReturnType<FileRuntime['openWorkingCopy']>> & {
+  place: WorkspacePlace; root: CanonicalPath; projectId: string; workspaceId: string | null;
+};
 
 async function openView(place: WorkspacePlace): Promise<View> {
-  // Imported when used: a page let go of (`releaseWorkingCopies`) must not load the workspace stack to do it.
+  // Releasing a page does not load the workspace stack.
   const { localRootOf } = await import('./app-workspace-location');
   const { workspaceRoot: root, projectId, workspaceId } = await localRootOf(place);
   await requireAgentFileTreeAccess(root);
-  const [{ acquireWorkspaceRuntime }, { runtimeManager }, { FileTreeProjector: Projector }] = await Promise.all([
-    import('@main/core/workspaces/workspace-runtime'),
-    import('@main/core/runtime/runtime-manager'),
-    import('@main/core/files/file-tree/projector'),
-  ]);
-  const unreadable = () => new AppFileError('not-found', 'This folder cannot be read on its computer');
-  const runtime = await acquireWorkspaceRuntime({ manager: runtimeManager }, root).catch(() => { throw unreadable(); });
-  const projector = new Projector(runtime.fileTree, () => undefined);
-  // The tree opens without git (a folder need not be a repository); what git says of its files, where it is one, is read beside it.
-  const git = await openGit(runtimeManager, root);
-  const close = async () => { projector.dispose(); await git?.release(); await runtime.release(); };
-  const opened = await projector.openProjection();
-  if (!opened.success) { await close(); throw unreadable(); }
-  return { place, root, projector, subscriptionId: opened.data.subscriptionId, projectId, workspaceId, git: git?.value, close };
+  const { openWorkingCopy } = await fileRuntime();
+  return { ...await openWorkingCopy(root), place, root, projectId, workspaceId };
 }
 
 const views = new Map<string, Promise<View>>();
@@ -78,12 +49,9 @@ function folderPath(root: CanonicalPath, folder: string | undefined): CanonicalP
 /** What a chunked write is still gathering beside its file: not a file of the working copy yet. */
 const UPLOADING_SUFFIX = '.gugu-tmp';
 
-/** A canonical path's place under the working copy (`placeUnder`); null outside it. */
-const relOf = (root: CanonicalPath, abs: CanonicalPath) => placeUnder(root, abs);
-
 /** One folder as entries: subfolders as `folder` entries, a file's size and dates read now. */
 async function entriesOf(view: View, dir: CanonicalPath): Promise<AppFileEntry[]> {
-  const base = relOf(view.root, dir) ?? '';
+  const base = placeUnder(view.root, dir) ?? '';
   const status = await view.git?.getStatus().catch((error: unknown) => {
     log.warn('[working-copy] git status failed', { root: view.root, error: String(error) });
     return null;
@@ -199,7 +167,6 @@ export async function fileRootOf(place: WorkspacePlace, file: string, handed: Ha
 
 /** `f.read(offset, length)`: up to 512 KB of a working copy's file, as the file panel reads it. */
 export async function readWorkingCopy(place: WorkspacePlace, file: string, offset: number, length: number, handed: HandedFile): Promise<{ size: number; etag: string; offset: number; data: string }> {
-  const { readWorkspaceChunk, WorkspaceTransferError } = await import('@main/core/files/workspace-transfer');
   const found = await fileRootOf(place, file, handed);
   try {
     const chunk = await readWorkspaceChunk(found.root, { path: found.path, offset, length: Math.min(length, REMOTE_WORKSPACE_CHUNK_BYTES) });
@@ -211,12 +178,9 @@ export async function readWorkingCopy(place: WorkspacePlace, file: string, offse
 }
 
 /**
- * `files.stream` (`@@@machine-file-stream`): the bytes of one version of a working copy's file, from `offset`, to this
- * account's own desktop over its device link. A file is named the way its reader already names it, with the same gate
- * that reader's call has — only the way the bytes travel differs:
- *  · `ref` (+ `handed`): an App's ref, as `filesRead` takes it (`fileRootOf`, a handed outside file included);
- *  · `place` + `path`: a workspace's file, as `workspace.files.readChunk` takes it (inside that workspace).
- * The version is the one on disk, said before the bytes (`head`); a reader going on with a version it has names it (`etag`).
+ * `files.stream` (`@@@machine-file-stream`) sends a file's version to this account's desktop over its device link.
+ * App refs use the `filesRead` gate, including handed files. Workspace paths use the `workspace.files.readChunk` gate.
+ * The stream reports `head` before bytes. A resumed read pins its existing `etag`.
  */
 export function createWorkingCopyStreamer(owner: () => Promise<string>, workspaceRoot: (projectId: string, workspaceId: string) => Promise<string>) {
   return async (payload: unknown, context: { userId: string; head(version: { size: number; etag: string }): void; write(offset: number, bytes: Uint8Array): Promise<void>; signal: AbortSignal }) => {
@@ -254,7 +218,6 @@ export function createWorkingCopyStreamer(owner: () => Promise<string>, workspac
 export function workingCopyStreams(owner: () => Promise<string>) {
   return {
     [MACHINE_FILE_STREAM]: createWorkingCopyStreamer(owner, async (projectId, workspaceId) => {
-      const { resolveWorkspace } = await import('@main/core/projects/utils');
       const workspace = await resolveWorkspace(projectId, workspaceId);
       if (!workspace) throw new Error(`No workspace ${workspaceId} in project ${projectId}`);
       return workspace.path;
@@ -313,43 +276,12 @@ export async function watchWorkingCopy(place: WorkspacePlace, folder: string | u
   const { workspaceRoot: root } = await localRootOf(place);
   await requireAgentFileTreeAccess(root);
   const named = folderPath(root, folder) ?? root;
-  const below = relOf(root, named) ?? '';
-  return watchFeed(root, named, (rel) => !below || rel === below || rel.startsWith(`${below}/`), (rel) => rel, hear);
+  const below = placeUnder(root, named) ?? '';
+  return (await fileRuntime()).watchFeed(root, named, (rel) => !below || rel === below || rel.startsWith(`${below}/`), (rel) => rel, hear);
 }
 
 /** One file, as a call names it, on the machine it is on: from the feed of the working copy it is in, or of its own folder. */
 export async function watchWorkingCopyFile(place: WorkspacePlace, file: string, hear: (change: ExtensionFileChangeBatch) => void, handed: HandedFile): Promise<() => void> {
   const found = await fileRootOf(place, file, handed);
-  return watchFeed(found.root, path.dirname(path.resolve(found.root, found.path)), (rel) => rel === found.path.split(path.sep).join('/'), () => file, hear);
-}
-
-/** What the file panel hears: the change feed under `root`, with `named` watched (`@@@tree-by-directories`). */
-async function watchFeed(root: CanonicalPath, named: string, wanted: (rel: string) => boolean, nameOf: (rel: string) => string, hear: (change: ExtensionFileChangeBatch) => void): Promise<() => void> {
-  const { runtimeManager } = await import('@main/core/runtime/runtime-manager');
-  const cannotWatch = () => new AppFileError('not-found', 'This folder cannot be watched on its computer');
-  const lease = await runtimeManager.acquire();
-  const feed = lease.value.files.watchChanges(root, (update) => {
-    if (update.kind === 'resync') return hear({ kind: 'resync' });
-    const changes = update.changes.flatMap((change) => {
-      const rel = relOf(root, change.path);
-      return rel && wanted(rel) ? [{ kind: change.kind, path: nameOf(rel) }] : [];
-    });
-    if (changes.length > 0) hear({ kind: 'changes', changes });
-  }, { ignore: ['**/{.git,node_modules}/**'] });
-  if (!feed.success) {
-    await lease.release();
-    throw cannotWatch();
-  }
-  const directory = lease.value.files.watchDirectory(named);
-  const stop = () => {
-    if (directory.success) directory.data();
-    feed.data.unsubscribe();
-    void lease.release();
-  };
-  const ready = await feed.data.ready();
-  if (!directory.success || !ready.success) {
-    stop();
-    throw cannotWatch();
-  }
-  return stop;
+  return (await fileRuntime()).watchFeed(found.root, path.dirname(path.resolve(found.root, found.path)), (rel) => rel === found.path.split(path.sep).join('/'), () => file, hear);
 }

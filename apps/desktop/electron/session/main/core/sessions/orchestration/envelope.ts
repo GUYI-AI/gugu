@@ -1,9 +1,6 @@
 import { sessionName } from '../session-name';
 import type { RemoteSessionCaller } from '@gugu/session-core/session-record/contract';
-import {
-  buildSessionDirectEnvelope,
-  formatDeliveryTimestamp,
-} from '@gugu/core/local/agent/deliveryEnvelope';
+import { buildSessionDirectEnvelope, formatDeliveryTimestamp } from '@gugu/core/local/agent/deliveryEnvelope';
 import { getPlugin } from '../../agents/plugin-registry';
 import type { DeliveryEnvelope, EnvelopeSender, SessionAction, SessionRow } from './types';
 
@@ -18,10 +15,7 @@ export function remoteEnvelopeSender(caller: RemoteSessionCaller): EnvelopeSende
   return { sessionId: caller.sessionId, title: name && device ? `${name} (${device})` : name ?? device ?? null };
 }
 
-/**
- * 身份一时查不到(还在重建 / 这条会话还没挂上身份)时,发信人退回**这一家智能体的名字**。
- * ❌ 不退回空 —— 空的 `from` 会让收信方界面只剩 `session:<uuid>` 可显示,那是内部 id 进了人眼。
- */
+// 身份未就绪时用已注册的引擎名，避免转录只剩内部会话 ID。
 function providerDisplayName(providerId: string | null | undefined): string | null {
   if (!providerId) return null;
   try {
@@ -31,13 +25,7 @@ function providerDisplayName(providerId: string | null | undefined): string | nu
   }
 }
 
-/**
- * 普通 session-direct 的字节 = [[device-command-runtime]] 那个**跨渠道统一信封**（#4280）。
- *
- * 本域只提供发信 session 的地址（`from_id="session:<id>"`）与它的名字；形状、格子清单以及那句贴着
- * 这一轮的回路提示（`arrival`，取值点名 `session_message`）都归 core 的唯一 producer。本域自己拼壳
- * 的那一版已退役——正是「两个属主」让 agent→agent 渠道一直没有回复指引。
- */
+// 信封与回复指引由 core 统一生成，与设备命令通道一致。
 export function sessionDirectEnvelope(
   sender: EnvelopeSender,
   messageId: string,

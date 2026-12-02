@@ -5,17 +5,12 @@ import type {
   ResolvedTab,
   TabBarItemProps,
   TabContentProps,
-  TabEntry,
   TabProvider,
   TabResource,
-  TabViewContext,
 } from '@renderer/features/tabs/core/tab-provider';
 import { createTabProvider } from '@renderer/features/tabs/core/tab-provider-registry';
-import {
-  GenericTabDragPreview,
-  GenericTabItem,
-} from '@renderer/features/tabs/tab-bar/generic-tab-item';
-import { extensionTabKind, parseExtensionTabKind } from '@shared/extensions/manifest';
+import { GenericTabDragPreview, GenericTabItem } from '@renderer/features/tabs/tab-bar/generic-tab-item';
+import { extensionTabKind } from '@shared/extensions/manifest';
 import type { TabHistorySnapshot } from '@shared/view-state';
 import { declaredMenuCommands, runExtensionCommand } from './extension-commands';
 import { ExtensionTabBadge } from './extension-tab-badge';
@@ -32,18 +27,7 @@ import { fileTabLabels } from '@renderer/features/tabs/file-tab-label';
 import { fileBaseName, filePathKey } from '@renderer/features/sessions/stores/workspace-path';
 import { AppFileMark } from './app-file-mark';
 
-/**
- * What the host knows about one open extension tab, stored per tab entry.
- *
- * `filePath` is set when this tab was opened BECAUSE it claimed a file type
- * (behavior tab-extensions:「认领某类文件的打开方式」) — the working-copy-relative
- * path the user asked to open. Absent for a tab opened from the entry rail: that
- * one was opened for its own sake and has no file to show.
- *
- * Set by the host, never by the surface. An extension that could write it would
- * be choosing which file it is looking at, and every file call is bounded by the
- * working copy precisely so that choice is not the extension's.
- */
+// Host-owned tab state also reads older history entries without a state object.
 type ExtensionTabState = {
   filePath?: string;
   /**
@@ -51,17 +35,14 @@ type ExtensionTabState = {
    * working copy is not read through it (`@@@outside-file`). Its own tab: the person opening the same file gets one of their own.
    */
   byHost?: true;
-  /**
-   * 改版前(#7052 之前)开出来的那种页签各带一个现发的身份 —— 那时「一种类型可以开很多个」。存档里还留着,
-   * 读回来不再用它:一个 App 只有一份,为自己开的那一枚按类型就是唯一的。
-   */
+  /** Persisted legacy identifier. The App kind now identifies its own tab. */
   instanceId?: string;
   /**
    * #7317 This tab is one per task (manifest `perSession`), said on the tab itself: a layout restored before the App list
    * has loaded, or one whose App is gone, still knows it is this task's own and keeps it.
    */
   perSession?: true;
-};
+} | null | undefined;
 
 export class ExtensionTabResource implements TabResource {
   constructor(
@@ -97,10 +78,9 @@ export function useAppPageTab(said: ExtensionSharedPresentation, tabKind: string
 } {
   const installed = useInstalledApps(LOCAL_HOST);
   if (installed.state !== 'value') {
-    const failed = installed.state === 'error' ? installed.error : null;
-    const retry = installed.state === 'error' ? installed.retry : undefined;
-    if (said.title === null) return { contribution: null, label: '', tooltip: '', unknown: true, failed, retry };
-    return { contribution: null, ...extensionTabTitle(said, said.title), unknown: false, failed, retry };
+    const error = installed.state === 'error' ? installed : null;
+    const title = said.title === null ? { label: '', tooltip: '' } : extensionTabTitle(said, said.title);
+    return { contribution: null, ...title, unknown: said.title === null, failed: error?.error ?? null, retry: error?.retry };
   }
   const apps = installed.value;
   const contribution = apps.allTabContributions.find((entry) => entry.kind === tabKind);
@@ -108,7 +88,6 @@ export function useAppPageTab(said: ExtensionSharedPresentation, tabKind: string
   return { contribution, ...extensionTabTitle(said, named), unknown: false, failed: null };
 }
 
-/** File and folder pages share the same per-tab navigation context; hidden pages retain their own state. */
 /** The tab is one per task (manifest `perSession`, #7317): every task keeps its own, none is moved from another. */
 function isPerSession(kind: string): boolean {
   return peekInstalledAppsTracked()?.allTabContributions.find((entry) => entry.kind === kind)?.perSession === true;
@@ -120,8 +99,8 @@ function extensionTabNavigation(
   history: TabHistorySnapshot | undefined,
 ) {
   const opener = pane?.openerOf(tabId);
-  const backToConversation =
-    (history?.index ?? 0) === 0 && !!opener && pane!.registry.has(opener.kind) && pane!.registry.get(opener.kind).conversation === true;
+  const backToConversation = Boolean(pane && opener && (history?.index ?? 0) === 0
+    && pane.registry.has(opener.kind) && pane.registry.get(opener.kind).conversation === true);
   return {
     canBack: !!pane?.canGo(tabId, -1),
     canForward: !!history && history.index < history.pages.length - 1,
@@ -135,28 +114,24 @@ function createExtensionTabContent(extensionId: string, kind: string) {
     // 并排时屏上有两枚(spec session-page「并排」):挑自己这种里亮着的那枚。
     const activeTab = host.resolvedTabs.find((tab) => tab.isActive && tab.kind === kind);
     const resource = activeTab?.resource;
-    if (
-      !activeTab ||
-      !(resource instanceof ExtensionTabResource) ||
-      resource.extensionId !== extensionId
-    ) {
-      return null;
-    }
-    const history = host.navigationOf(activeTab.tabId);
-    const navigation = extensionTabNavigation(pane, activeTab.tabId, history);
+    if (!activeTab || !(resource instanceof ExtensionTabResource) || resource.extensionId !== extensionId) return null;
+    const { tabId } = activeTab;
+    const history = host.navigationOf(tabId);
+    const viewState = history?.pages[history.index]?.viewState;
+    const navigation = extensionTabNavigation(pane, tabId, history);
     const place = ctx.place;
     const sessionId = place?.kind === 'session' ? place.sessionId : undefined;
     if (!resource.filePath) {
-      return <ExtensionSharedSlot tabKind={kind} sessionId={sessionId} chatId={place?.kind === 'chat' ? place.chatId : undefined} tabId={activeTab.tabId} navigation={navigation} viewState={host.navigationOf(activeTab.tabId)?.pages[host.navigationOf(activeTab.tabId)!.index]?.viewState} perSession={isPerSession(kind)} />;
+      return <ExtensionSharedSlot tabKind={kind} sessionId={sessionId} chatId={place?.kind === 'chat' ? place.chatId : undefined} tabId={tabId} navigation={navigation} viewState={viewState} perSession={isPerSession(kind)} />;
     }
     return (
       <ExtensionTabPane
         extensionId={extensionId}
         tabKind={kind}
         sessionId={sessionId ?? null}
-        tabId={activeTab.tabId}
+        tabId={tabId}
         navigation={navigation}
-        viewState={history?.pages[history.index]?.viewState}
+        viewState={viewState}
         filePath={resource.filePath}
         {...(resource.byHost ? { byHost: true } : {})}
       />
@@ -174,7 +149,7 @@ const ExtensionTabIcon = observer(function ExtensionTabIcon({ kind, file }: { ki
 });
 
 
-function createExtensionTabBarItem(kind: string, titleOf: () => string) {
+function createExtensionTabBarItem(extensionId: string, kind: string, titleOf: () => string) {
   // Observers: the title is read through the replica's MobX tick.
   return observer(function ExtensionTabBarItem({
     tab,
@@ -188,17 +163,13 @@ function createExtensionTabBarItem(kind: string, titleOf: () => string) {
     const sessionId = place?.kind === 'session' ? place.sessionId : null;
     const own = extensionSurfaceStore.state(sessionId, tab.tabId);
     // 常驻的那一格对着的是这个任务里那张常驻页,它说的话按页记;认领文件的格才各记各的。
-    const claimedFileForSurface =
-      tab.resource instanceof ExtensionTabResource ? tab.resource.filePath : undefined;
+    const claimedFile = tab.resource.filePath;
     const perSession = isPerSession(kind);
-    const surface = claimedFileForSurface
+    const surface = claimedFile
       ? own
       : extensionSurfaceStore.sharedState(residentPageKey(kind, residentPlace({ ...place, tabId: tab.tabId, perSession })));
     // GenericTabItem 是 observer(= React.memo)。每次渲染给一个新数组身份,
     // 那层 memo 就永远比不中 —— 这是「稳定引用确有理由」的那种情况。
-    // The file this tab was opened for, when a claim opened it.
-    const claimedFile =
-      tab.resource instanceof ExtensionTabResource ? tab.resource.filePath : undefined;
     const { translate } = useSessionMessages();
     const kindCommands = useMemo(
       () => [
@@ -225,7 +196,7 @@ function createExtensionTabBarItem(kind: string, titleOf: () => string) {
           id: `${kind}:app-settings`,
           label: translate('extensions.appSettings'),
           group: 'extension',
-          run: () => void followLink({ kind: 'app-detail', extensionId: parseExtensionTabKind(kind)!.extensionId, fromApp: true }),
+          run: () => void followLink({ kind: 'app-detail', extensionId, fromApp: true }),
         },
       ],
       [claimedFile, place, sessionId, tab.tabId, translate]
@@ -261,33 +232,6 @@ function createExtensionTabBarItem(kind: string, titleOf: () => string) {
   });
 }
 
-function initializeExtensionTab(
-  extensionId: string,
-  kind: string,
-  entry: TabEntry<ExtensionTabState>,
-  ctx: TabViewContext,
-  titleOf: () => string,
-): ExtensionTabResource {
-  return new ExtensionTabResource(
-    extensionId,
-    entry.state?.filePath,
-    () => {
-      if (entry.state?.filePath) return fileBaseName(entry.state.filePath);
-      const surface = extensionSurfaceStore.sharedState(
-        residentPageKey(kind, residentPlace({ ...ctx.place, tabId: entry.tabId, perSession: isPerSession(kind) })),
-      );
-      return extensionTabTitle(surface, titleOf()).label;
-    },
-    () => extensionSurfaceStore.state(ctx.place?.kind === 'session' ? ctx.place.sessionId : null, entry.tabId).dirtyIn !== null,
-    entry.state?.byHost === true,
-  );
-}
-
-function extensionTabOpenState(kind: string, args: ExtensionTabState): ExtensionTabState {
-  if (args?.filePath) return { filePath: args.filePath, ...(args.byHost ? { byHost: true } : {}) };
-  return isPerSession(kind) ? { perSession: true } : {};
-}
-
 /**
  * Builds a tab provider for one `contributes.tabs` entry of one extension.
  *
@@ -310,8 +254,15 @@ export function createExtensionTabProvider(
     // Its own page beside the conversation takes the width its manifest declares (`sideWidth`, read now: an update can
     // change it); a file opened in it is the conversation's peer, half each.
     sideWidth: (state: ExtensionTabState) => (state?.filePath ? undefined : peekInstalledAppsTracked()?.sideWidth(kind)),
-    onBeforeOpen: (args: ExtensionTabState) => extensionTabOpenState(kind, args),
-    initialize: (entry, _handle, ctx) => initializeExtensionTab(extensionId, kind, entry, ctx, titleOf),
+    onBeforeOpen: (args: ExtensionTabState) => args?.filePath
+      ? { filePath: args.filePath, ...(args.byHost ? { byHost: true } : {}) } : isPerSession(kind) ? { perSession: true } : {},
+    initialize: (entry, _handle, ctx) => new ExtensionTabResource(extensionId, entry.state?.filePath, () => {
+      const file = entry.state?.filePath;
+      if (file) return fileBaseName(file);
+      const place = residentPlace({ ...ctx.place, tabId: entry.tabId, perSession: isPerSession(kind) });
+      return extensionTabTitle(extensionSurfaceStore.sharedState(residentPageKey(kind, place)), titleOf()).label;
+    }, () => extensionSurfaceStore.state(ctx.place?.kind === 'session' ? ctx.place.sessionId : null, entry.tabId).dirtyIn !== null,
+      entry.state?.byHost === true),
     dispose: (entry, resource: ExtensionTabResource, ctx) => {
       // A reopened tab starts at its manifest title, not at what an earlier one was told.
       const sessionId = ctx.place?.kind === 'session' ? ctx.place.sessionId : null;
@@ -321,7 +272,7 @@ export function createExtensionTabProvider(
     onBeforeClose: (entry, _resource, ctx) => confirmCloseOfUnsaved(ctx.place?.kind === 'session' ? ctx.place.sessionId : null, entry.tabId, entry.state?.filePath),
     closed: (tabId, ctx) => extensionViewStore.closeSlot(ctx.place?.kind === 'session' ? ctx.place.sessionId : null, tabId),
 
-    TabBarItem: createExtensionTabBarItem(kind, titleOf),
+    TabBarItem: createExtensionTabBarItem(extensionId, kind, titleOf),
 
     TabBarItemDragPreview: observer(function ExtensionTabDragPreview() {
       return (

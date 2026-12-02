@@ -10,17 +10,9 @@ import {
 } from '@main/core/extensions/extension-background';
 import { retireExtensionPrograms } from '@main/core/extensions/extension-programs';
 import { notifyInstalledAppsChanged } from '@main/core/extensions/extension-bridge';
-import { log } from '@main/lib/logger';
+import { log } from '../session-extension-services';
 
-/**
- * What has to happen once a bundle's files are in place — whoever installed it.
- *
- * One function because there are two install paths (Settings, and an agent's
- * `app_install`) and they must leave the app in the same state. They did not:
- * the agent path skipped all of this, so an extension an agent installed had no
- * background page — its tools answered "no running background page" — and an
- * upgrade an agent installed kept serving the previous version. Refs #6387.
- */
+/** Apply the same background, program, and surface updates after Settings and agent installs. Refs #6387. */
 export function applyInstalledExtension(installed: { manifest: { id: string; apiVersion?: number; permissions?: { network?: readonly string[] } }; rootDir: string }): void {
   const id = installed.manifest.id;
   // An upgrade replaces the files under a session that is already serving

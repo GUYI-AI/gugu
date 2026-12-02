@@ -1,11 +1,6 @@
-// @@@task-web-host 方案 B — 会话页无头宿主的开机顺序。入口(session-host-entry.ts)住在宿主树,
-// 只调一次 startHeadlessSessionHost,并把宿主侧接线交进来;顺序由这里定。
-//
-// 进程形态:用 Electron 二进制当 node 起(ELECTRON_RUN_AS_NODE=1),原生模块(sqlite / pty)保持
-// Electron 的 ABI,一个都不用重编。这个开关下 require('electron') 只会得到一个路径字符串,所以
-// 在加载任何宿主模块**之前**把 require('electron') 钉到替身模块(electron-shim.ts)。
-// ⚠️ 下面的宿主模块必须 **动态** import:cjs 产物会把静态 import 的 require('electron') 提升到
-// chunk 顶部、在钩子装上之前执行。本文件静态 import 的只有 node:module 与替身本身。
+// @@@task-web-host: Electron runs as Node so native modules keep its ABI.
+// Install the Electron shim before importing any host module; static imports could run before the hook.
+// The host entry owns the wiring callbacks and this module owns their order.
 import Module from 'node:module'
 import * as electronShim from './electron-shim'
 import type { HostIpc } from '../main/lib/host-ipc'

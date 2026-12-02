@@ -12,40 +12,22 @@ import {
 import { SYNC_PORT_CHANNEL, type SyncRevokeReason } from '@shared/extensions/app-runtime-protocol';
 import { extensionsService } from '@main/core/extensions/extensions-root';
 import { currentAccountAccessToken } from '@main/core/extensions/account-token';
-import { log } from '@main/lib/logger';
-import { tapMainEvents } from '@main/lib/events';
+import * as sessionServices from '../session-extension-services';
 import { fileChangesChannel, type FileChangesEvent } from '@shared/core/fs/fsEvents';
 import { createLocalFileService } from '@main/core/extensions/local-files';
 
 /**
- * The App file sync relay on the desktop: the shared relay (`file-sync-core.ts`) running in main,
- * over the egress WebSocket to the file service and a MessageChannelMain port to each App page's webContents.
- * The phone runs the same relay in the outer gugu page (components/appSlot).
- *
- * A task's working copy is served by the local file service in this process (`local-files.ts`): the relay's
- * `connectLocal`, for the `wc:` documents.
+ * The desktop relay uses an egress WebSocket and one MessageChannelMain port per page. The phone uses the same relay.
+ * Working-copy documents (`wc:`) reach the local file service through `connectLocal`.
  */
 
 /** Task working copies' open files (`gugu.files` in a task). */
 export const localFileService = createLocalFileService({
-  warn: (message, data) => log.warn(message, data),
-  watchFolder: async (folder) => {
-    const { runtimeManager } = await import('@main/core/runtime/runtime-manager');
-    const lease = await runtimeManager.acquire();
-    const watched = lease.value.files.watchDirectory(folder);
-    if (!watched.success) {
-      await lease.release();
-      throw new Error(`${folder} cannot be watched: ${watched.error.message}`);
-    }
-    return () => {
-      watched.data();
-      void lease.release();
-    };
-  },
+  warn: (message, data) => sessionServices.log.warn(message, data),
+  watchFolder: async (folder) => (await sessionServices.fileRuntime()).watchFolder(folder),
 });
-// What it hears of the disk: each task working copy's change stream (workspace-factory's `watchChanges`, the file tree's
-// and search index's), as main sends it to the session page — one watch per working copy, not a second one of its own.
-tapMainEvents((channel, data) => {
+// Reuse the file tree and search index's working-copy change stream sent to the session page.
+sessionServices.tapMainEvents((channel, data) => {
   if (channel === fileChangesChannel.name) localFileService.heard((data as FileChangesEvent).update);
 });
 
@@ -76,8 +58,8 @@ const platform: FileSyncPlatform = {
   awaitLocalReturn: (docName, back) => localFileService.awaitReturn(docName, back),
   token: () => currentAccountAccessToken(),
   hasCapability: (extensionId, capability) => extensionsService().hasCapability(extensionId, capability),
-  warn: (message, data) => log.warn(message, data),
-  note: (message, data) => log.info(message, data),
+  warn: (message, data) => sessionServices.log.warn(message, data),
+  note: (message, data) => sessionServices.log.info(message, data),
 };
 
 const relay = new FileSyncRelay(platform);
@@ -102,7 +84,7 @@ function pageFor(webContentsId: number, extensionId: string): PageSync {
   port1.on('close', () => relay.pageGone(webContentsId));
   port1.start();
   contents.postMessage(SYNC_PORT_CHANNEL, null, [port2]);
-  log.info('File sync: port posted to the page', { page: webContentsId, extensionId });
+  sessionServices.log.info('File sync: port posted to the page', { page: webContentsId, extensionId });
   contents.on('did-navigate', navigated);
   contents.once('destroyed', () => relay.pageGone(webContentsId));
   return page;
@@ -113,7 +95,7 @@ export const fileSync = {
   ensureFor: (asAgent: string | null) => { relay.ensureFor(asAgent); },
   pageFor,
   grant: (page: PageSync, grant: Grant) => {
-    log.info('File sync: file granted to the page', { page: page.id, extensionId: page.extensionId, itemId: grant.itemId, access: grant.access });
+    sessionServices.log.info('File sync: file granted to the page', { page: page.id, extensionId: page.extensionId, itemId: grant.itemId, access: grant.access });
     relay.grant(page, grant);
   },
   ungrant: (webContentsId: number, docName: string) => relay.ungrant(webContentsId, docName),

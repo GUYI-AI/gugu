@@ -13,7 +13,7 @@ type SettingsChannel = ElectronManagedRealtimeChannel & {
 }
 type RealtimeClient<T> = {
   realtime: ElectronRealtimeSocket
-  getChannels(): readonly { topic: string }[]
+  getChannels?(): unknown
   channel(topic: string, options: { config: { private: boolean } }): T
   removeChannel(channel: T): unknown
 }
@@ -28,11 +28,7 @@ function validatedPolicySetting(event: unknown, ownerId: string): Record<string,
   return setting
 }
 
-/**
- * Account-policy facts only. Uses the existing private setting_changed bus and settings read/CAS.
- * Phase 1 does not promise zero delay from a cloud commit to a local native action. Missing or
- * unreliable subscription closes this source. No production vault/MCP constructor is registered.
- */
+/** Fresh account-policy facts from settings reads, invalidated on changes or loss of the private settings bus. */
 export async function createPasswordPolicySource<T>({ ownerId, store, supabase, lifetime }: {
   ownerId: string; store: ServicePermissionPolicyStore; supabase: RealtimeClient<T>; lifetime: AbortSignal
 }) {
@@ -42,11 +38,12 @@ export async function createPasswordPolicySource<T>({ ownerId, store, supabase, 
   const removeChannel = supabase.removeChannel.bind(supabase), socket = supabase.realtime
   const realtime: ElectronRealtimeSocket = { setAuth: socket.setAuth.bind(socket), isConnected: socket.isConnected.bind(socket), connect: socket.connect.bind(socket) }
   const getChannels = supabase.getChannels.bind(supabase), topic = `gugu:user:${ownerId}:events`
-  let joined = false, writing = false, disposed = false, unreliable = false
+  let joined = false, writing = false, unreliable = false
   let generation = randomUUID(), revision = new AbortController(), physical = 0
   let unsubscribe: (() => Promise<void>) | undefined
   let closing: Promise<void> | undefined
-  const available = () => joined && !writing && !disposed && !unreliable && !lifetime.aborted
+  const stopped = () => Boolean(closing) || lifetime.aborted
+  const available = () => joined && !writing && !unreliable && !stopped()
   const invalidate = () => {
     const previous = revision
     generation = randomUUID(); revision = new AbortController()
@@ -56,7 +53,7 @@ export async function createPasswordPolicySource<T>({ ownerId, store, supabase, 
   const dispose = (): Promise<void> => {
     if (closing) return closing
     closing = Promise.resolve().then(() => unsubscribe?.())
-    disposed = true; joined = false; physical++; invalidate(); offWrites()
+    joined = false; physical++; invalidate(); offWrites()
     lifetime.removeEventListener('abort', stop)
     return closing
   }
@@ -64,21 +61,17 @@ export async function createPasswordPolicySource<T>({ ownerId, store, supabase, 
   lifetime.addEventListener('abort', stop, { once: true })
   const createChannel = () => {
     joined = false; invalidate()
-    // realtime-js reuses an existing same-topic object. Never attach to or retire another owner.
-    // The native factory must provide an account-authenticated client with an unclaimed bus.
+    // realtime-js reuses same-topic channels. Leave any existing owner's channel alone.
     const existing = getChannels()
     if (!Array.isArray(existing) || existing.some((value: { topic?: unknown } | null | undefined) => !value || typeof value.topic !== 'string'
       || value.topic === topic || value.topic === `realtime:${topic}`)) throw passwordUnavailable()
     const attempt = ++physical
     const value = channel(topic, { config: { private: true } }) as T & SettingsChannel
     value.on('broadcast', { event: 'setting_changed' }, event => {
-      if (disposed || attempt !== physical) return
+      if (closing || attempt !== physical) return
       const setting = validatedPolicySetting(event, ownerId)
-      if (!setting) {
-        unreliable = true; joined = false; invalidate(); return
-      }
-      // Broadcast contents never grant access or replace a fresh settings read.
-      if (setting.scope === 'user') invalidate()
+      if (!setting) { unreliable = true; joined = false; invalidate() }
+      else if (setting.scope === 'user') invalidate() // Broadcasts never replace fresh settings reads.
     })
     return value
   }
@@ -88,17 +81,17 @@ export async function createPasswordPolicySource<T>({ ownerId, store, supabase, 
       label: `password-policy:${ownerId}`, createChannel,
       onUnavailable() { joined = false; invalidate() },
       onStatus(status, error) {
-        if (disposed) return
+        if (closing) return
         const name = subscribeStatusName(status)
         joined = !error && !unreliable && (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED'))
         invalidate()
       }, reconnectOnStatus: isSubscribeFailure,
     })
-    if (disposed || lifetime.aborted) { await unsubscribe(); throw passwordUnavailable() }
+    if (stopped()) { await unsubscribe(); throw passwordUnavailable() }
   } catch { await dispose().catch(() => {}); throw passwordUnavailable() }
 
   return Object.freeze({
-    async readPolicy(caller: PasswordPermissionCaller, signal: AbortSignal): Promise<LivePasswordFact<PermissionPolicy>> {
+    async readPolicy(caller: PasswordPermissionCaller | null | undefined, signal: AbortSignal): Promise<LivePasswordFact<PermissionPolicy>> {
       if (caller?.ownerId !== ownerId || !available() || !(signal instanceof AbortSignal) || signal.aborted) throw passwordUnavailable()
       const captured = generation, revoked = anySignal([lifetime, revision.signal, signal])
       const assertCurrent = () => {

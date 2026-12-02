@@ -22,22 +22,16 @@ type PlatformBootDeps = SessionpagePlatformHooksOptionsDeps & SessionpagePlatfor
 
 export function installSessionpagePlatformRecovery(deps: PlatformBootDeps) {
   const { loadEmdashBridge, mainWindow, setHooks, setRecovery } = deps
-  // @@@task-shell-port (#5057) 「咕咕自营模型」那五个钩子的实现与网页版无头宿主共用一份
-  // (sessionpage-platform-hooks.ts)。❌ 别把实现搬回这里:网页版就是因为实现只住在这个文件里,
-  // 才整整缺了这一层,而它的缺席是静默的。
-  // #6264 宿主供给凭据的终端会话活过宿主进程重启:端口、口令、会话行落在本账号数据目录(见 sessionpage-platform-model)。
-  {
-    const relayLog = createLogger('stable-endpoint')
-    configurePlatformRelayPersistence({
-      dataDir: app.getPath('userData'),
-      log: {
-        info: (message, fields) => relayLog.info(fields ?? {}, message),
-        warn: (message, fields) => relayLog.warn(fields ?? {}, message),
-      },
-    })
-  }
-  // 会话中途签不出票时 agent 界面上那一句,跟宿主语言走(现读:用户中途切语言也跟着变)。
-  // #7103 取票被咕咕拒:先把原因递进那条通用形态会话进行中的那一轮,再回 403(见 tellCredentialRefusal)。
+  // 宿主重启后从账号数据目录恢复终端会话；平台钩子与无头宿主共用。
+  const relayLog = createLogger('stable-endpoint')
+  configurePlatformRelayPersistence({
+    dataDir: app.getPath('userData'),
+    log: {
+      info: (message, fields) => relayLog.info(fields ?? {}, message),
+      warn: (message, fields) => relayLog.warn(fields ?? {}, message),
+    },
+  })
+  // 取票拒绝时先把原因发给正在运行的会话，文案跟随宿主当前语言。
   configurePlatformCredentialRefusalSink((sessionId, code) =>
     loadEmdashBridge()?.announceEmdashSession({ sessionId, credentialRefusal: code }) ?? Promise.resolve())
   // #7056 会员中途到期:续期发现这条会话的模型被收掉了 ⇒ 告诉任务页,它刷新目录、在下一轮之前停下说清。

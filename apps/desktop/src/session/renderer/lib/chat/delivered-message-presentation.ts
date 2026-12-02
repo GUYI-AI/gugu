@@ -90,12 +90,16 @@ export function openTranscriptImage(attachment: Pick<ChatAttachment, 'id' | 'nam
   openImageViewer([{ url: attachment.dataUrl ?? '', ...(attachment.dataUrl ? {} : { preview }), alt: attachment.name, file: { name: attachment.name }, thumb }]);
 }
 
-async function readDeliveredAttachment(id: string): Promise<string | null> {
+function readDeliveredAttachment(id: string): Promise<string | null> {
   const source = deliveredSource(id);
-  if (!source) return null;
-  // Sent from here: read on this device, even before the folder has it (`holdSentItem`).
-  const blob = sentFileCopy(source) ?? await thumbOf(source);
-  if (!blob) return null;
+  if (!source) return Promise.resolve(null);
+  // Sent from here: this device's own copy, settled at once, so the row's first frame has the picture (`holdSentItem`).
+  const held = sentFileCopy(source);
+  if (held) return Promise.resolve(URL.createObjectURL(held));
+  return thumbOf(source).then(blob => blob ? dataUrlOf(blob) : null);
+}
+
+function dataUrlOf(blob: Blob): Promise<string | null> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);

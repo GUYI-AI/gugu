@@ -1,5 +1,5 @@
 import { BrowserWindow } from 'electron';
-import { log } from '@main/lib/logger';
+import { log } from '../session-extension-services';
 import { extensionPartition, extensionResourceUrl } from '@shared/extensions/partition';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { BACKGROUND_PAGE_ARG, EXTENSION_BRIDGE_EVENT_CHANNEL } from '@shared/extensions/bridge-protocol';

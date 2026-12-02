@@ -8,7 +8,7 @@ import { subscribeStatusName } from '@gugu/core/cloud/deviceRpcProtocol';
 import { pillCite } from '@gugu/session-shared/markdown';
 import { selectionConversationOf } from '@shared/extensions/file-selection';
 import type { ExtensionChatFolder } from '@shared/extensions/bridge-protocol';
-import { sessionExtensionServices as sessionServices } from '../session-extension-services';
+import * as sessionServices from '../session-extension-services';
 import { subscribeAppCloudRealtime } from './app-cloud-realtime';
 import type { AppMessageAction, AppMessageOptions, AppMessageReceipt, RemoteAppCaller } from '@gugu/session-core/session-record/contract';
 import type { AppComposeDetail } from '@shared/extensions/app-runtime-protocol';

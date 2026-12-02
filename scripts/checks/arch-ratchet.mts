@@ -43,6 +43,8 @@ const LAYERS: [prefix: string, layer: string][] = [
 ]
 export const layerOf = (path: string) => LAYERS.find(([prefix]) => path.startsWith(prefix))?.[1] ?? 'other'
 const MAIN = ['main:root', 'main:session', 'main:sessionpage', 'main:foundation']
+const CONTRACT_RULE = 'contract-imports-neutral'
+const CONTRACT_IMPORT = /^(?:node:|(?:@main|@renderer|electron|react(?:-dom)?)(?:\/|$))/
 const BELOW_MAIN = ['core', 'session-packages', 'desktop-shared']
 
 // An import counts once, under the first rule it breaks.
@@ -57,7 +59,7 @@ export const RULES: { id: string, from: string[], forbids: (to: string) => boole
     why: 'the main process reaches electron/session only through electron/sessionpage' },
   { id: 'main-never-imports-renderer', from: MAIN, forbids: to => to === 'renderer',
     why: 'main-process code does not import renderer code; src/session/shared is the shared contract' },
-  { id: 'renderer-never-imports-main', from: ['renderer', 'contract'], forbids: to => MAIN.includes(to),
+  { id: 'renderer-never-imports-main', from: ['renderer'], forbids: to => MAIN.includes(to),
     why: 'renderer code does not import electron/' },
   { id: 'desktop-shared-is-neutral', from: ['desktop-shared'], forbids: to => MAIN.includes(to) || to === 'renderer',
     why: 'apps/desktop/shared is used by both processes and imports neither' },
@@ -148,8 +150,8 @@ function cycles(edges: Edge[]) {
 }
 
 /**
- * Baseline entries, sorted. `layer <rule> <from> -> <to>`: a production import (static, `import()`, `require`,
- * re-export) that breaks a rule; ` [lazy]` marks one made only through `import()` and is not part of its identity.
+ * Layer entries cover runtime imports. The neutral contract also checks type imports and external modules.
+ * The optional ` [lazy]` marks a dynamic import and is ignored in the entry identity.
  * `cycle <from> -> <to>`: a static import whose two ends are in the same group of files that import each other.
  * Lazy `import()` causes no load-order problem and is left out of the cycle entries. dependency-cruiser's own
  * no-circular rule is not used: it records one cycle per import, filters that one cycle and merges cycles over the
@@ -158,13 +160,24 @@ function cycles(edges: Edge[]) {
 export function entries(cruise: Cruise): string[] {
   const edges = productionEdges(cruise)
   const out: string[] = []
+  for (const { source, dependencies = [] } of cruise.modules) {
+    if (layerOf(source) !== 'contract' || TEST.test(source)) continue
+    for (const { module, resolved = '', coreModule } of dependencies) {
+      const specifier = module ?? resolved
+      const targetLayer = layerOf(resolved)
+      const processDependency = targetLayer === 'renderer' || MAIN.includes(targetLayer)
+      if (processDependency || coreModule || CONTRACT_IMPORT.test(specifier)) {
+        out.push(`layer ${CONTRACT_RULE} ${source} -> ${processDependency ? resolved : specifier}`)
+      }
+    }
+  }
   for (const edge of edges) {
     const fromLayer = layerOf(edge.from)
     const rule = RULES.find(each => each.from.includes(fromLayer) && each.forbids(layerOf(edge.to)))
     if (rule) out.push(`layer ${rule.id} ${edge.from} -> ${edge.to}${isLazy(edge) ? ' [lazy]' : ''}`)
   }
   for (const edge of cycles(edges.filter(each => !isLazy(each))).edges) out.push(`cycle ${edge.from} -> ${edge.to}`)
-  return out.sort()
+  return [...new Set(out)].sort()
 }
 
 const identity = (entry: string) => entry.replace(/ \[lazy\]$/, '')
@@ -181,9 +194,11 @@ export function explain(entry: string, kind: 'added' | 'fixed', baselinePath = B
   if (kind === 'fixed') return `${entry}\n  This is fixed: remove this line from ${baselinePath} (or run node scripts/checks/arch-ratchet.mts prune).`
   const parts = identity(entry).split(' ')
   if (parts[0] === 'layer') {
-    const rule = RULES.find(each => each.id === parts[1])
+    const why = parts[1] === CONTRACT_RULE
+      ? 'the shared contract cannot depend on Electron, the renderer, React or Node'
+      : RULES.find(each => each.id === parts[1])?.why
     return `${parts[2]} imports ${parts[4]}${entry.endsWith('[lazy]') ? ' through import()' : ''}\n`
-      + `  This breaks ${parts[1]} (${rule?.why}): remove the import or move the code to a layer that may use it.`
+      + `  This breaks ${parts[1]} (${why}): remove the import or move the code to a layer that may use it.`
   }
   return `${parts[1]} imports ${parts[3]}\n`
     + '  This import closes a cycle (the two files reach each other through imports): move what both need into a module neither imports back.'

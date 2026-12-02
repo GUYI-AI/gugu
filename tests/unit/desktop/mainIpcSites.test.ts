@@ -14,6 +14,7 @@ const EXTRACTED: Record<string, string> = {
   registerHtmlPreviewAnnotationIpc: './sessionpage/html-preview-annotation-ipc.ts',
   registerAppServicesIpcHandlers: './app-services-ipc.ts',
   registerDeviceFreeCreditsHost: './device-free-credits-host.ts',
+  registerWebImageHost: './web-image-host.ts',
   installDesktopFileHost: './sessionpage/desktop-file-host.ts',
   registerTeamPaymentHost: './team-payment-host.ts',
   registerAuthLinkIpcHandlers: './app-services-ipc.ts',

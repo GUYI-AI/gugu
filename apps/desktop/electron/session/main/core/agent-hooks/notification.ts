@@ -49,16 +49,10 @@ function getNotificationBody(reading: AgentStatusView): string {
 }
 
 async function getSessionLabel(sessionId: string): Promise<{ title: string | null; provider: string | null }> {
-  const [row] = await db
-    .select({ id: sessions.id, config: sessions.config, provider: sessions.provider })
-    .from(sessions)
-    .where(eq(sessions.id, sessionId))
-    .limit(1);
+  const rows = await db.select({ id: sessions.id, config: sessions.config, provider: sessions.provider })
+    .from(sessions).where(eq(sessions.id, sessionId)).limit(1);
+  const row = rows.at(0);
   return { title: row ? sessionName(row) : null, provider: row?.provider ?? null };
-}
-
-function getProviderName(providerId: string): string {
-  return getPluginMetadata(providerId).name;
 }
 
 /**
@@ -82,7 +76,7 @@ export async function maybeShowNotification(
     const body = getNotificationBody(next);
 
     const label = await getSessionLabel(session.sessionId);
-    const providerName = label.provider ? getProviderName(label.provider) : 'Agent';
+    const providerName = label.provider ? getPluginMetadata(label.provider).name : 'Agent';
     const title = label.title ? `${providerName} — ${label.title}` : providerName;
 
     const notification = new Notification({ title, body, silent: !sound });
@@ -97,13 +91,9 @@ export async function maybeShowNotification(
       releaseNotification();
       log.warn('notification: OS refused to show the agent notification', { error: String(error) });
     });
-    notification.on('show', () => {
-      log.debug('notification: agent notification accepted by the OS', { title });
-    });
+    notification.on('show', () => log.debug('notification: agent notification accepted by the OS', { title }));
     notification.on('click', () => {
-      const win = focusAppFromNotification();
-      if (!win) return;
-
+      if (!focusAppFromNotification()) return;
       releaseNotification();
       // The window first (a banner's click comes from outside it), then the one way a session is opened.
       void openNotificationLink?.({ kind: 'session', sessionId: session.sessionId, projectId: session.projectId });

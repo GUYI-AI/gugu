@@ -31,16 +31,16 @@ export function useAgentSignIn(
   // #6264 资源库看的是别的机器:读数与登录都在**那台机器上**(同一组动词,rpc 送到那台机器),行还是这一行。
   const host = useLibraryHost();
   const remote = options.remote === undefined ? host.remote : options.remote;
+  const machine = remote?.deviceId ?? null;
   // 没有可登录的方法就一个都不问(空列表会被读成「问主程序」)。
   const local = useAgentAuthStatuses(
     targets.length > 0 ? agent.id : null,
     targets.map((target) => target.program),
-    { machine: remote?.deviceId ?? null, ...(options.probe === false ? { probe: false } : {}) }
+    { machine, ...(options.probe === false ? { probe: false } : {}) }
   );
   const refreshAuth = local.refresh;
   const showSignIn = useSurfaceModal('agentSignInModal');
   const row = mergeAccountRows(targets.map((target, index) => accountRowOf(target, local.auths[index])));
-  const machine = remote?.deviceId ?? null;
   /**
    * 有 API Key 连接、账号是它 CLI 自己那一份的家(#2507):这一趟登的、读的是「现有 CLI 配置」(`native`)。
    * 选着一把 key 时主读数是那把 key(恒「已登录」),拿它判会在登录还没走完时就关窗;登录进程的环境由主进程定成原生。
@@ -63,63 +63,47 @@ export function useAgentSignIn(
   }, [installKey, refreshAuth]);
 
   const openSignIn = useCallback(() => {
+    const steps = row?.steps ?? [];
+    const primary = steps.find((step) => step.program === undefined);
+    const refresh = () => {
+      void refreshAuth();
+      if (remote) void refreshAgentReadings(machine);
+      refreshTag(SUBSCRIPTIONS, machine, agent.id);
+      // 本机只有主程序登录过才强制重探目录和凭据，跳过目录 TTL 让 composer 立即拿到读数。
+      if (remote || !primary) return;
+      void forceRefreshHarnessModelCatalog(agent.id);
+      void harnessModelCredential.refresh(undefined, agent.id);
+    };
+    const signIn = {
+      providerId: agent.id,
+      providerName: agent.name,
+      ...(loginConnectionId ? { connectionId: loginConnectionId } : {}),
+      onSuccess: refresh,
+      onClose: refresh,
+    };
     if (remote) {
-      /** 在那台机器上登:登完 / 关窗都让那台机器上这一家的读数(账号、模型目录)重问一遍。 */
-      const refresh = () => {
-        void refreshAuth();
-        void refreshAgentReadings(machine);
-        refreshTag(SUBSCRIPTIONS, machine, agent.id);
-      };
-      const main = row?.steps.find((step) => step.program === undefined) ?? row?.steps[0];
-      const method = main?.method;
-      const cliArgs = method?.kind === 'cli-login' ? method.args : [];
+      const method = (primary ?? steps[0])?.method;
+      const cliLogin = method?.kind === 'cli-login' ? method : undefined;
       showSignIn({
-        providerId: agent.id,
-        providerName: agent.name,
-        ...(loginConnectionId ? { connectionId: loginConnectionId } : {}),
+        ...signIn,
         steps: method ? [{ methodId: method.id }] : [],
         remote: {
           deviceId: remote.deviceId,
           deviceLabel: remote.deviceLabel,
-          headless: method?.kind === 'cli-login' && !!method.headlessArgs,
+          headless: !!cliLogin?.headlessArgs,
           // 只能自己登时,在那台机器终端里要敲的命令:CLI 名取这家的可执行文件名(与那台机器同一个名字)。
-          command: [agent.command?.split(/[\\/]/).filter(Boolean).pop() || agent.id, ...cliArgs].join(' '),
+          command: [agent.command?.split(/[\\/]/).filter(Boolean).pop() || agent.id, ...(cliLogin ? cliLogin.args : [])].join(' '),
         },
-        onSuccess: refresh,
-        onClose: refresh,
       });
       return;
     }
-    /**
-     * 登录完**强制**重读三样:这一家的登录态、它的模型目录、它的模型凭据读数。
-     *
-     * 目录那份带 force —— 主进程的 TTL 对「用户刚刚登完」这件事一无所知,不跳过它的话
-     * composer 会继续显示那句「需要先登录」,用户以为没登上又去登一遍(#5605 一族)。
-     * 三者用的都是**已有**那几把 react-query key,所以 composer 手上那份当场跟着翻。
-     * 成功与关窗都走同一条:登录成没成只有 harness 知道,关窗那一下同样要重问(见 `login-success.ts`)。
-     *
-     * 只有主程序在这一趟里登过时才强制重探目录:模型目录与凭据是主程序起出来的
-     * (`harness-model-catalog` 探的是主程序),伴随程序的登录一个字节都不影响它们。
-     */
-    const touchesMain = (row?.steps ?? []).some((step) => step.program === undefined);
-    const refreshAfterLogin = () => {
-      void refreshAuth();
-      refreshTag(SUBSCRIPTIONS, machine, agent.id);
-      if (!touchesMain) return;
-      void forceRefreshHarnessModelCatalog(agent.id);
-      void harnessModelCredential.refresh(undefined, agent.id);
-    };
     showSignIn({
-      providerId: agent.id,
-      providerName: agent.name,
-      ...(loginConnectionId ? { connectionId: loginConnectionId } : {}),
-      steps: (row?.steps ?? []).map((step) => ({
+      ...signIn,
+      steps: steps.map((step) => ({
         methodId: step.method.id,
         ...(step.program === undefined ? {} : { program: step.program }),
         transport: step.method.kind === 'acp-authenticate' ? 'acp-authenticate' : 'terminal',
       })),
-      onSuccess: refreshAfterLogin,
-      onClose: refreshAfterLogin,
     });
   }, [agent.id, agent.name, agent.command, refreshAuth, row?.steps, showSignIn, remote, machine, loginConnectionId]);
 

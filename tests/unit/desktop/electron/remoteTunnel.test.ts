@@ -321,13 +321,17 @@ describe('内嵌 SSH 服务端(只认登记过的咕咕钥匙、只转发本机�
     expect(ensureHostKey(path.join(dir, 'host')).publicKey).toBe(hostKey.publicKey)
     const keys = createAuthorizedKeys()
     const log = { info: () => undefined, warn: () => undefined }
-    const { server, port } = await listenTunnelSsh({
+    const userInfo = vi.spyOn(os, 'userInfo').mockReturnValue({
+      username: 'gugu', homedir: dir, shell: '/bin/sh', uid: 1000, gid: 1000,
+    })
+    const listening = listenTunnelSsh({
       hostPrivateKey: hostKey.privateKey,
       keys,
       log,
-      env: () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.homedir() }),
+      env: () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir }),
     })
-    cleanups.push(() => server.close())
+    const { server, port } = await listening.finally(() => userInfo.mockRestore())
+    cleanups.push(() => server.close(), () => fs.rmSync(dir, { recursive: true, force: true }))
     const keyPath = path.join(dir, 'id')
     const publicKey = normalizeOpenSshPublicKey(await keygen(keyPath))!
     const knownHostsFile = path.join(dir, 'known hosts with space')

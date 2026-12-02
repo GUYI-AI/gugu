@@ -50,57 +50,6 @@ export type MessageActionItem = {
   fold?: true
 }
 
-/** messageActionItems' rows from reply through the link rows, in menu order. */
-function messageActionItemsBeforeForward(target: MessageActionTarget, hasContent: boolean, t: TFunction<'messaging'>): (MessageActionItem | false)[] {
-  return [
-    // Reply: many times a day in any group.
-    !!target.onReply && { key: 'reply', icon: Reply, label: t('message.actions.reply'), onSelect: target.onReply, disabled: target.isRetracted },
-    // Copy: many times a day, mostly to paste into another app.
-    !!target.onCopy && { key: 'copy', icon: Copy, label: t('message.actions.copy'), onSelect: target.onCopy, disabled: !hasContent },
-    // Quote the selected words: a reply that carries only them; offered only while text is selected.
-    !!target.onQuoteSelection && { key: 'quoteSelection', icon: Reply, label: t('message.actions.quoteToComposer'), onSelect: target.onQuoteSelection, disabled: target.isRetracted },
-    // The task timeline's reply: quote into the composer, as often as reply in a chat.
-    !!target.onQuoteToComposer && { key: 'quoteToComposer', icon: Reply, label: t('message.actions.quoteToComposer'), onSelect: target.onQuoteToComposer, disabled: !hasContent },
-    // Comment on the selected words: offered only while text is selected, after quoting it.
-    !!target.onCommentSelection && { key: 'comment', icon: MessageSquare, label: t('message.actions.comment'), onSelect: target.onCommentSelection, disabled: target.isRetracted },
-    // Phone only: selecting part of a message to copy it, the phone's way to a partial copy.
-    !!target.onSelectText && { key: 'selectText', icon: TextCursorInput, label: t('message.actions.selectText'), onSelect: target.onSelectText, disabled: !hasContent },
-    // A link under the pointer: the one link menu's rows, in its order (session/shared/link-menu.ts @@@link-menu); after
-    // copy, which keeps its place so the rows a reader knows do not move under a link.
-    !!target.onOpenLink && { key: 'openLink', icon: Globe, label: t('message.actions.openLink'), onSelect: target.onOpenLink, disabled: target.isRetracted },
-    !!target.onOpenLinkSystem && { key: 'openLinkSystem', icon: ExternalLink, label: t('message.actions.openLinkSystem'), onSelect: target.onOpenLinkSystem, disabled: target.isRetracted },
-    !!target.onCopyLink && { key: 'copyLink', icon: Copy, label: t('message.actions.copyLink'), onSelect: target.onCopyLink, disabled: target.isRetracted },
-  ]
-}
-
-/** messageActionItems' rows from forward through delete, in menu order. */
-function messageActionItemsFromForward(target: MessageActionTarget, hasContent: boolean, t: TFunction<'messaging'>): (MessageActionItem | false)[] {
-  return [
-    // Forward: daily, sharing a message with another chat.
-    !!target.onForward && { key: 'forward', icon: Share, label: t('message.actions.forward'), onSelect: target.onForward, disabled: !hasContent },
-    // Open a topic: a few times a week, splitting a thread off a busy group.
-    !!target.onOpenTopic && { key: 'openTopic', icon: MessageSquare, label: t('message.actions.openTopic'), onSelect: target.onOpenTopic, disabled: target.isRetracted },
-    // A message that carries a file: opening or saving it is why it was right-clicked.
-    !!target.onOpenFile && { key: 'openFile', icon: ExternalLink, label: t('message.actions.openFile'), onSelect: target.onOpenFile, disabled: target.isRetracted },
-    !!target.onDownload && { key: 'download', icon: Download, label: t('chatArea.filePreview.download'), onSelect: target.onDownload, disabled: target.isRetracted },
-    // Edit and resend one's own task message: a few times a day while steering a task.
-    !!target.onEditMessage && { key: 'editMessage', icon: Pencil, label: t('message.actions.editMessage'), onSelect: target.onEditMessage },
-    // 更多 — fork the whole task: a few times a week at most.
-    !!target.onForkSession && { key: 'forkTask', icon: GitFork, label: t('message.actions.forkTask'), onSelect: target.onForkSession, fold: true },
-    // 更多 — multi-select: rare, to forward or delete several at once.
-    !!target.onSelect && { key: 'select', icon: SquareCheck, label: t('message.actions.select'), onSelect: target.onSelect, fold: true },
-    // 更多 — how long one's own attachment is kept: set once in a while, most files keep the default.
-    !!target.onKeep && { key: 'keep-temporary', icon: Clock, label: t('message.actions.keepTemporary'), onSelect: () => target.onKeep!('temporary'), disabled: target.isRetracted, fold: true },
-    !!target.onKeep && { key: 'keep-permanent', icon: Pin, label: t('message.actions.keepPermanent'), onSelect: () => target.onKeep!('permanent'), disabled: target.isRetracted, fold: true },
-    // 更多, last — delete: rare and destructive. It cannot be undone (it may delete for everyone), so it asks first,
-    // from every surface this table serves.
-    !!target.onDelete && { key: 'delete', icon: Trash, label: t('message.actions.delete'), danger: true, fold: true, onSelect: () => {
-      void confirmDanger({ title: t('message.actions.deleteTitle'), description: t('message.actions.deleteConfirm'), confirmLabel: t('message.actions.delete') })
-        .then((ok) => { if (ok) target.onDelete!() })
-    } },
-  ]
-}
-
 /** 一条消息能做的事。右键 / ⋯ / 长按 / 文件预览共用,按提供的 handler 取适合当前场景的动作。 */
 export function messageActionItems(input: MessageActionTarget, t: TFunction<'messaging'>): MessageActionItem[] {
   // A selection is copied, quoted (only the words picked) or commented on: 复制 · 引用 · 评论.
@@ -110,10 +59,41 @@ export function messageActionItems(input: MessageActionTarget, t: TFunction<'mes
     onCopyLink: input.onCopyLink, onOpenLink: input.onOpenLink, onOpenLinkSystem: input.onOpenLinkSystem,
   } : input
   const hasContent = !!target.content && !target.isRetracted
-  // Ordered by session/shared/menu-table.ts @@@menu-order. No click data exists; each row says why it sits where it does.
-  const items: (MessageActionItem | false)[] = [
-    ...messageActionItemsBeforeForward(target, hasContent, t),
-    ...messageActionItemsFromForward(target, hasContent, t),
-  ]
-  return items.filter((item): item is MessageActionItem => item !== false)
+  const items: MessageActionItem[] = []
+  const add = (key: string, icon: IconComponent, onSelect?: () => void,
+    flags: Pick<MessageActionItem, 'disabled' | 'danger' | 'fold'> = {}, label = `message.actions.${key}`) => {
+    if (onSelect) items.push({ key, icon, label: t(label), onSelect, ...flags })
+  }
+  const needsMessage = { disabled: target.isRetracted }
+  const needsContent = { disabled: !hasContent }
+  const more = { fold: true } as const
+
+  // @@@menu-order: keep frequent actions in place when a selection or link adds its own rows.
+  add('reply', Reply, target.onReply, needsMessage)
+  add('copy', Copy, target.onCopy, needsContent)
+  add('quoteSelection', Reply, target.onQuoteSelection, needsMessage, 'message.actions.quoteToComposer')
+  add('quoteToComposer', Reply, target.onQuoteToComposer, needsContent)
+  add('comment', MessageSquare, target.onCommentSelection, needsMessage)
+  add('selectText', TextCursorInput, target.onSelectText, needsContent)
+  // The link actions use the same order as the standalone link menu.
+  add('openLink', Globe, target.onOpenLink, needsMessage)
+  add('openLinkSystem', ExternalLink, target.onOpenLinkSystem, needsMessage)
+  add('copyLink', Copy, target.onCopyLink, needsMessage)
+  add('forward', Share, target.onForward, needsContent)
+  add('openTopic', MessageSquare, target.onOpenTopic, needsMessage)
+  add('openFile', ExternalLink, target.onOpenFile, needsMessage)
+  add('download', Download, target.onDownload, needsMessage, 'chatArea.filePreview.download')
+  add('editMessage', Pencil, target.onEditMessage)
+  add('forkTask', GitFork, target.onForkSession, more)
+  add('select', SquareCheck, target.onSelect, more)
+  if (target.onKeep) {
+    const keep = { ...needsMessage, ...more }
+    add('keep-temporary', Clock, () => target.onKeep!('temporary'), keep, 'message.actions.keepTemporary')
+    add('keep-permanent', Pin, () => target.onKeep!('permanent'), keep, 'message.actions.keepPermanent')
+  }
+  if (target.onDelete) add('delete', Trash, () => {
+    void confirmDanger({ title: t('message.actions.deleteTitle'), description: t('message.actions.deleteConfirm'), confirmLabel: t('message.actions.delete') })
+      .then(ok => { if (ok) target.onDelete!() })
+  }, { ...more, danger: true })
+  return items
 }

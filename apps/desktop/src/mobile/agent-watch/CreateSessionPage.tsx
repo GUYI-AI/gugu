@@ -1,8 +1,8 @@
 import { cloudSnapshotOf, useCloudComputer } from '@/lib/cloudComputer'
 import type { FirstPrompt } from '../../components/session-watch/use-timeline-session'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
+import { AgentCardGroupHint } from '@/components/chat/AgentCardGroupHint'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import {
@@ -33,7 +33,7 @@ import { LiveGlyph } from '../../components/session-watch/StatusGlyph'
 import { creationSkillInput } from '../../components/session-watch/create-skill-draft'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { visibleMachines } from '../../components/session-watch/machine-list'
-import { accountProjects, createMachines, runCandidates, type CreateMachine, type CreateProject } from '../../components/session-watch/create-target'
+import { accountProjects, createMachines, runCandidates } from '../../components/session-watch/create-target'
 import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
 import { CreateTarget, type CreationConfiguration } from '../../components/session-watch/CreateTarget'
 import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSetupEntry'
@@ -90,12 +90,12 @@ function describe(err: unknown): string {
 
 type CreatedHandler = (session: SessionpageSessionSummary, firstPrompt: FirstPrompt | undefined, result?: SessionpageSessionCreateResult) => void
 
-type TaskGroup = { chatId: string; name: string }
+type AgentCardGroup = { chatId: string; name: string }
 type CreateSessionPageProps = {
   onBack?: () => void
   onCreated: (device: Device, ...created: Parameters<CreatedHandler>) => void
 }
-type GroupSheet = { group: TaskGroup; onClose: () => void }
+type GroupSheet = { group: AgentCardGroup; onClose: () => void }
 
 export function CreateSessionPage(props: CreateSessionPageProps) {
   return <CreateSessionForm {...props} />
@@ -109,135 +109,65 @@ export function CreateSessionSheet({ group, onClose, onCreated }: GroupSheet & P
     <div className="gg-phone-group-agent-destination" data-testid="phone-group-agent-destination">
       <span>{tFlow('sendToGroup')}</span><span>{group.name}</span>
     </div>
-    <CreateSessionForm taskGroup={group} onCreated={onCreated} />
+    <CreateSessionForm agentCardGroup={group} onCreated={onCreated} />
   </PhoneComposerSheet>
 }
 
-function CreateSessionForm({ taskGroup = null, onBack, onCreated }: CreateSessionPageProps & { taskGroup?: TaskGroup | null }) {
-  const inSheet = taskGroup !== null
+function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateSessionPageProps & { agentCardGroup?: AgentCardGroup | null }) {
   const { t } = useTranslation('main')
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones } = useDevicesStore()
   const cloudComputer = useCloudComputer()
   const { isHome, label: machineLabel } = useMachineLabel()
-  const { machines, projects } = useCreationChoices(hosts, phones, isHome, cloudComputer)
-  // 默认不选项目(桌面 New task 同:`No project · 默认机器`)。
-  const [projectKey, setProjectKey] = useState<string | null>(null)
-  const project = projects.find((one) => one.chatId === projectKey) ?? null
-  const rows = useMemo(() => createMachines(project, machines), [project, machines])
-  const runKey = project?.chatId ?? ''
-  const { machine: machineId, pick } = useProjectRunMachine(runKey, runCandidates(rows, project), project?.chatId)
-  const { draftKey, submittedDeviceId } = readCreationTarget(ownerId, taskGroup)
-  const projectSession = usePhoneProjectSessionFolder(taskGroup?.chatId)
-  const machine = selectedCreationMachine(projectSession, rows, submittedDeviceId, machineId)
-  const editingMachine = useEditingMachine(ownerId, machine, submittedDeviceId)
-  const targetMachines = projectSession ? (machine ? [machine] : []) : rows
-  const target = (busy: boolean, configuration?: CreationConfiguration) => renderCreationTarget(
-    { projects, project, setProjectKey, targetMachines, machine, pick, machineLabel, ownerId, taskGroup, projectSession }, busy, configuration,
-  )
-
-  if (!editingMachine) return renderCreateWithoutMachine(inSheet, target, projectSession, onBack, t)
-  return renderCreateWithMachine({
-    ownerId, editingMachine, machine, project, projectSession, draftKey, target, taskGroup, onBack, onCreated,
-  })
-}
-
-function useCreationChoices(
-  hosts: readonly Device[], phones: readonly Device[] | undefined, isHome: ReturnType<typeof useMachineLabel>['isHome'],
-  cloudComputer: ReturnType<typeof useCloudComputer>,
-) {
   const devices = useMemo(() => [...new Map([...hosts, ...(phones ?? [])].map((one) => [one.device_id, one])).values()], [hosts, phones])
   const machines = useMemo(() => visibleMachines(devices, isHome), [devices, isHome])
   // 账号上的项目(accountProjectsStore,桌面项目选择器同一份)。
   const accountList = useSyncExternalStore(accountProjectsStore.subscribe, () => accountProjectsStore.projects)
   const projects = useMemo(() => accountProjects(accountList, devices, cloudSnapshotOf(cloudComputer)?.deviceId ?? null), [accountList, devices, cloudComputer])
-  return { machines, projects }
-}
-
-function readCreationTarget(ownerId: string | null, taskGroup: TaskGroup | null) {
-  const draftKey = ownerId ? mobileCreationDraftKey(ownerId, taskGroup?.chatId) : null
+  // 默认不选项目(桌面 New task 同:`No project · 默认机器`)。
+  const [projectKey, setProjectKey] = useState<string | null>(null)
+  const project = projects.find((one) => one.chatId === projectKey) ?? null
+  const rows = useMemo(() => createMachines(project, machines), [project, machines])
+  const { machine: machineId, pick } = useProjectRunMachine(project?.chatId ?? '', runCandidates(rows, project), project?.chatId)
+  const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null
   const submittedDeviceId = draftKey ? readAttachmentCreationDevice(draftKey) : null
-  return { draftKey, submittedDeviceId }
-}
-
-type PhoneProjectSession = ReturnType<typeof usePhoneProjectSessionFolder>
-
-function selectedCreationMachine(
-  projectSession: PhoneProjectSession, rows: CreateMachine[], submittedDeviceId: string | null,
-  machineId: ReturnType<typeof useProjectRunMachine>['machine'],
-) {
-  return projectSession ? projectSession.machine : rows.find(row => row.device.device_id === (submittedDeviceId ?? machineId))
-}
-
-function useEditingMachine(ownerId: string | null, machine: CreateMachine | undefined, submittedDeviceId: string | null) {
-  const previousMachine = useRef<CreateMachine | undefined>(undefined)
-  const previousOwner = useRef(ownerId)
-  if (previousOwner.current !== ownerId) { previousOwner.current = ownerId; previousMachine.current = undefined }
-  if (machine) previousMachine.current = machine
-  return machine ?? (submittedDeviceId && previousMachine.current?.device.device_id !== submittedDeviceId ? undefined : previousMachine.current)
-}
-
-function renderCreationTarget({
-  projects, project, setProjectKey, targetMachines, machine, pick, machineLabel, ownerId, taskGroup, projectSession,
-}: {
-  projects: CreateProject[]
-  project: CreateProject | null
-  setProjectKey: (key: string | null) => void
-  targetMachines: CreateMachine[]
-  machine: CreateMachine | undefined
-  pick: ReturnType<typeof useProjectRunMachine>['pick']
-  machineLabel: ReturnType<typeof useMachineLabel>['label']
-  ownerId: string | null
-  taskGroup: TaskGroup | null
-  projectSession: PhoneProjectSession
-}, busy: boolean, configuration?: CreationConfiguration) {
-  return (
-    <CreateTarget projects={projects} project={project} onProject={setProjectKey} machines={targetMachines} machine={machine} onMachine={pick} machineLabel={machineLabel}
-      conversationKey={`create:${ownerId ?? 'signed-out'}:${taskGroup?.chatId ?? ''}`}
-      busy={busy} configuration={configuration} projectSession={projectSession?.control} scopeChatId={taskGroup?.chatId ?? project?.chatId ?? null} />
+  const projectSession = usePhoneProjectSessionFolder(agentCardGroup?.chatId)
+  const machine = projectSession ? projectSession.machine : rows.find(row => row.device.device_id === (submittedDeviceId ?? machineId))
+  const previous = useRef<{ ownerId: typeof ownerId; machine?: typeof machine }>({ ownerId })
+  if (previous.current.ownerId !== ownerId) previous.current = { ownerId }
+  if (machine) previous.current.machine = machine
+  const editingMachine = machine ?? (submittedDeviceId && previous.current.machine?.device.device_id !== submittedDeviceId ? undefined : previous.current.machine)
+  const target = (busy: boolean, configuration?: CreationConfiguration) => (
+    <CreateTarget projects={projects} project={project} onProject={setProjectKey}
+      machines={projectSession ? (machine ? [machine] : []) : rows} machine={machine} onMachine={pick} machineLabel={machineLabel}
+      conversationKey={`create:${ownerId ?? 'signed-out'}:${agentCardGroup?.chatId ?? ''}`}
+      busy={busy} configuration={configuration} projectSession={projectSession?.control} scopeChatId={agentCardGroup?.chatId ?? project?.chatId ?? null} />
   )
-}
 
-function renderCreateWithoutMachine(
-  inSheet: boolean, target: (busy: boolean) => ReactNode,
-  projectSession: PhoneProjectSession, onBack: CreateSessionPageProps['onBack'], t: TFunction<'main'>,
-) {
-  if (inSheet) return <div className="gg-aw gg-phone-group-agent-form">
-    {target(false)}{projectSession ? projectSession.overlay : <PhoneHostSetupEntry />}
-  </div>
-  return (
-    <AgentWatchScreen title={t('agentWatch.create.title')} onBack={onBack} testId="agent-watch-create-page">
-      <div className="gg-aw">{target(false)}<PhoneHostSetupEntry /></div>
-    </AgentWatchScreen>
-  )
-}
-
-function renderCreateWithMachine({
-  ownerId, editingMachine, machine, project, projectSession, draftKey, target, taskGroup, onBack, onCreated,
-}: CreateSessionPageProps & {
-  ownerId: string | null
-  editingMachine: CreateMachine
-  machine: CreateMachine | undefined
-  project: CreateProject | null
-  projectSession: PhoneProjectSession
-  draftKey: string | null
-  target: (busy: boolean, configuration?: CreationConfiguration) => ReactNode
-  taskGroup: TaskGroup | null
-}) {
+  if (!editingMachine) {
+    if (agentCardGroup) return <div className="gg-aw gg-phone-group-agent-form">
+      {target(false)}{projectSession ? projectSession.overlay : <PhoneHostSetupEntry />}
+    </div>
+    return (
+      <AgentWatchScreen title={t('agentWatch.create.title')} onBack={onBack} testId="agent-watch-create-page">
+        <div className="gg-aw">{target(false)}<PhoneHostSetupEntry /></div>
+      </AgentWatchScreen>
+    )
+  }
   return (
     <CreateOnMachine
       key={ownerId ?? 'signed-out'}
       device={editingMachine.device}
       projectId={machine?.localProjectId ?? null}
-      targetAvailable={!!machine && (!projectSession || machine.available)}
+      targetAvailable={projectSession?.machine?.available ?? Boolean(machine)}
       cwd={projectSession?.machine?.path ?? undefined}
       draftKey={draftKey}
       overlay={projectSession?.overlay}
       target={target}
-      taskGroup={taskGroup}
+      agentCardGroup={agentCardGroup}
       onBack={onBack}
       onCreated={(...created) => {
-        rememberRunMachine(projectSession ? taskGroup?.chatId : project?.chatId, editingMachine.device.device_id)
+        rememberRunMachine(projectSession ? agentCardGroup?.chatId : project?.chatId, editingMachine.device.device_id)
         onCreated(editingMachine.device, ...created)
       }}
     />
@@ -253,7 +183,7 @@ function CreateOnMachine({
   overlay,
   target,
   targetAvailable,
-  taskGroup,
+  agentCardGroup,
   onBack,
   onCreated,
 }: {
@@ -266,7 +196,7 @@ function CreateOnMachine({
   cwd?: string
   draftKey: string | null
   overlay?: ReactNode
-  taskGroup: TaskGroup | null
+  agentCardGroup: AgentCardGroup | null
   onBack?: () => void
   /** firstPrompt: absent only when retrying a stored phone attempt from before the first prompt carried its id. */
   onCreated: CreatedHandler
@@ -274,7 +204,7 @@ function CreateOnMachine({
   const { t } = useTranslation('main')
   const { t: tFlow } = useTranslation('mobileTaskFlow')
   const { t: tc } = useTranslation('common')
-  const inSheet = taskGroup !== null
+  const inSheet = agentCardGroup !== null
   const { label: machineLabel } = useMachineLabel()
   const ownerId = useAuth().user?.id ?? null
   const phone = isPhoneDevice(device)
@@ -307,8 +237,6 @@ function CreateOnMachine({
   const [choice, setChoice] = useState<{ key: string; value: CreateSelection | null } | null>(null)
   const chosen = choice?.key === catalogKey ? choice.value : null
   const setChosen = (value: CreateSelection | null) => setChoice({ key: catalogKey, value })
-  /** 人动过选择没有 —— 动过之后「上次那一套没沿用上」就不再说(那是人自己的改动)。 */
-  const touched = chosen !== null
   /** 与桌面创建框同一条：明确点选的自家默认不被自动默认覆盖；换 harness 后重算。 */
   const modelTouched = useRef(submittedAttempt !== null)
   const modelScope = useRef(catalogKey)
@@ -327,6 +255,7 @@ function CreateOnMachine({
   const modelsState: 'idle' | 'loading' | 'ready' | 'failed' = !online || !harness ? 'idle' : modelsReading.state === 'value' ? 'ready' : modelsReading.state === 'error' ? 'failed' : 'loading'
   // A submitted creation is sent as it was: its selection stays (the controls are locked meanwhile).
   const selection = submittedAttempt && !chosen ? picked : reconcileModel(picked, models, modelTouched.current, options?.lastUsed)
+  const engine = options?.harnesses.find((option) => option.id === selection.harness)?.name
   /** 正在建的那句话;建成或失败后清空。它同时也是线程里唯一那条(乐观显示的)用户消息。 */
   const [pendingText, setPendingText] = useState<string | null>(null)
   const [createError, setCreateError] = useState<string | null>(null)
@@ -354,7 +283,7 @@ function CreateOnMachine({
   const modelNotice = modelReadFailed ? tFlow('modelCatalogFailed') : modelNeedsSignIn ? t('agentWatch.create.modelHarnessState.auth-required') : readingModelDefault ? t('agentWatch.create.modelLoading') : null
   const creating = pendingText !== null
   // The native retry journal is device-wide. A different group must never resume that request.
-  const otherGroupAttempt = inSheet && phoneAttempt !== null && phoneAttempt.chatId !== taskGroup?.chatId
+  const otherGroupAttempt = agentCardGroup !== null && phoneAttempt !== null && phoneAttempt.chatId !== agentCardGroup.chatId
   const canSubmit = !otherGroupAttempt && !modelReadFailed && online && options !== null && optionsError === null && blocker === null && !readingModelDefault && !modelNeedsSignIn
   const reloadOptions = () => {
     setChosen(null)
@@ -375,8 +304,7 @@ function CreateOnMachine({
     onNew: async (message: AppendMessage) => {
       const originalText = message.content.filter((part) => part.type === 'text').map((part) => part.text).join('\n')
       const files = message.attachments ?? []
-      const typedText = originalText.trim()
-      const text = typedText
+      const text = originalText.trim()
       const submittedDraft = draft.current
       submittedDraft?.hold(originalText, files)
       // 还没读到选项 / 还有拦着的原因 → 如实报,❌ 不带着空 projectId 发过去让机器来拒。
@@ -407,7 +335,7 @@ function CreateOnMachine({
           ...(selection.permissionMode ? { permissionMode: selection.permissionMode } : {}),
           ...(selection.effort ? { effort: selection.effort } : {}),
           ...(creationThinking(models, selection).fastMode !== undefined ? { fastMode: creationThinking(models, selection).fastMode } : {}),
-          ...(taskGroup ? { chatId: taskGroup.chatId, taskChatId: taskGroup.chatId } : {}),
+          ...(agentCardGroup ? { chatId: agentCardGroup.chatId, taskChatId: agentCardGroup.chatId } : {}),
         }
         if (phone && !files.length) {
           rememberPhoneSessionCreate(ownerId!, device.device_id, request)
@@ -530,15 +458,14 @@ function CreateOnMachine({
       {blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice}
     </div>
   ) : null
-  const pendingAttempt = attachmentAttempt ?? phoneAttempt
   const pendingCreationNotice = otherGroupAttempt ? (
     <div className="gg-aw-create-blocker" role="status">{tFlow('groupCreationPendingElsewhere')}</div>
-  ) : pendingAttempt && !creating ? (
+  ) : submittedAttempt && !creating ? (
     <div className="gg-aw-create-blocker" role="status" data-testid="agent-watch-create-pending">
       <div>{tFlow('pendingCreation')}</div>
       <details>
         <summary className="min-h-[var(--control-h-touch)] cursor-pointer py-3">{tFlow('originalTask')}</summary>
-        <div className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words">{pendingAttempt.prompt}</div>
+        <div className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words">{submittedAttempt.prompt}</div>
       </details>
     </div>
   ) : null
@@ -551,14 +478,14 @@ function CreateOnMachine({
   ) : null
 
   // 派到哪个群里:与上面同一种说明口气。
-  const taskGroupNotice = !taskGroup && phoneAttempt?.chatId ? (
-    <div className="gg-aw-create-blocker gg-aw-create-birth-group" data-testid="agent-watch-create-task-group">
-      <span>{t('agentWatch.create.taskGroup', { name: tFlow('previousGroup') })}</span>
+  const groupRecoveryNotice = !agentCardGroup && phoneAttempt?.chatId ? (
+    <div className="gg-aw-create-blocker gg-aw-create-birth-group" data-testid="agent-watch-create-agent-card-group">
+      <span>{tFlow('resumeGroupCreation')}</span>
     </div>
   ) : null
 
   // 上次那一套有几格这次没沿用上:说一句为什么变了(behavior mobile-session-view),与上面那句同一种说明口气。
-  const dropped = options && !touched ? lastUsedDropped(options, selection) : []
+  const dropped = options && chosen === null ? lastUsedDropped(options, selection) : []
   const lastUsedNotice = dropped.length > 0 ? (
     <div className="gg-aw-create-blocker" data-testid="agent-watch-create-last-used" data-dropped={dropped.join(' ')}>
       {t('agentWatch.create.lastUsedDropped', {
@@ -580,14 +507,14 @@ function CreateOnMachine({
       : null
   // Not reachable: the machine's state is the header subtitle (owner 11-08), ❌ a line under the header.
   const cloudAsleep = device.cloud_computer === 'asleep' || device.cloud_computer === 'waking'
-  const wakeFailed = cloudAsleep && wakeIssue !== null
-  const connection = online ? 'online' as const : connectionStateOf({ deviceOnline: false, cloudWaking: cloudAsleep, cloudWakeFailed: wakeFailed })
+  const wakeFailure = cloudAsleep ? wakeIssue : null
+  const connection = online ? 'online' as const : connectionStateOf({ deviceOnline: false, cloudWaking: cloudAsleep, cloudWakeFailed: wakeFailure !== null })
   const subtitle = !targetAvailable ? tFlow('noMachine') : connection !== 'online' ? (
     <ConnectionStatus
       state={connection}
       subject={machineLabel(device)}
       lastSeenAt={device.last_seen_at}
-      detail={wakeFailed && wakeIssue ? tc(`cloudComputer.reason.${wakeIssue.kind}`) : null}
+      detail={wakeFailure ? tc(`cloudComputer.reason.${wakeFailure.kind}`) : null}
       testId="agent-watch-connection-status"
     />
   ) : busyLabel ? (
@@ -610,8 +537,11 @@ function CreateOnMachine({
     {blockerNotice}
     {pendingCreationNotice}
     {lastUsedNotice}
-    {taskGroupNotice}
-    {target(creating || (pendingAttempt !== null && !otherGroupAttempt), {
+    {groupRecoveryNotice}
+    {inSheet && engine && !otherGroupAttempt
+      ? <AgentCardGroupHint engine={engine} className="gg-aw-create-blocker" />
+      : null}
+    {target(creating || (submittedAttempt !== null && !otherGroupAttempt), {
       options, selection, models, modelsState, skills: skillDraft.skills, onSkills: skillDraft.update,
       onOpenModels: refreshModelList,
       onChange: (next, modelPicked) => {

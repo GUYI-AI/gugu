@@ -17,7 +17,7 @@ import {
   markSessionMessageDispatching,
   markSessionMessagePending,
   nextPendingSessionMessage,
-} from '@shared/core/sessions/message-outbox-state';
+} from './message-outbox-state';
 import { mapSessionRowToSession } from './utils';
 import { getSessionMessageRouter, setSessionMessageOutboxDrain } from './session-message-router';
 import { isNoLocalMessageEncodingError } from './impl/keystroke-injection';
@@ -178,7 +178,11 @@ async function readSession(params: {
 }
 
 export function readAcceptedMessage(messageId: string): AcceptedMessageReceipt | undefined {
-  return db
+  return readMessageReceipt(db, messageId);
+}
+
+function readMessageReceipt(store: Pick<typeof db, 'select'>, messageId: string): AcceptedMessageReceipt | undefined {
+  return store
     .select({
       id: messages.id,
       sessionId: messages.sessionId,
@@ -195,23 +199,24 @@ export function readAcceptedMessage(messageId: string): AcceptedMessageReceipt |
 
 function receiptState(
   receipt: AcceptedMessageReceipt,
-  expected: { sessionId: string; id: string; text: string },
+  sessionId: string,
+  { id, text }: { id: string; text: string },
   kind: SendSessionMessageParams['kind'],
 ): MessageReceiptState {
   if (
-    receipt.id !== expected.id
-    || receipt.sessionId !== expected.sessionId
+    receipt.id !== id
+    || receipt.sessionId !== sessionId
     || (kind === 'session-direct'
-      ? sessionDirectMessageIdentity(receipt.content,expected.id) !== sessionDirectMessageIdentity(expected.text,expected.id)
-      : receipt.content !== expected.text)
+      ? sessionDirectMessageIdentity(receipt.content, id) !== sessionDirectMessageIdentity(text, id)
+      : receipt.content !== text)
     || receipt.sender !== 'user'
   ) {
-    throw new Error(`message receipt ${expected.id} conflicts with existing message bytes`);
+    throw new Error(`message receipt ${id} conflicts with existing message bytes`);
   }
   const metadata = parseMessageMetadata(receipt.metadata);
   const expectedKind = JSON.parse(messageMetadata(kind, 'queued')) as { kind: string };
   if (metadata?.kind === expectedKind.kind) return metadata.state;
-  throw new Error(`message receipt ${expected.id} has incompatible metadata`);
+  throw new Error(`message receipt ${id} has incompatible metadata`);
 }
 
 function persistDispatchState(
@@ -234,25 +239,9 @@ function persistDispatchState(
     const nextConfig = state === 'dispatching'
       ? markSessionMessageDispatching(row.config, pending.id)
       : markSessionMessagePending(row.config, pending.id);
-    const existing = tx
-      .select({
-        id: messages.id,
-        sessionId: messages.sessionId,
-        content: messages.content,
-        sender: messages.sender,
-        metadata: messages.metadata,
-      })
-      .from(messages)
-      .where(eq(messages.id, pending.id))
-      .limit(1)
-      .all()
-      .find((receipt) => receipt.id === pending.id);
+    const existing = readMessageReceipt(tx, pending.id);
     if (existing) {
-      receiptState(existing, {
-        sessionId: params.sessionId,
-        id: pending.id,
-        text: pending.text,
-      }, pending.kind);
+      receiptState(existing, params.sessionId, pending, pending.kind);
       tx.update(messages)
         .set({ metadata: messageMetadata(pending.kind, state, undefined, parseMessageMetadata(existing.metadata)?.sourceInput) })
         .where(eq(messages.id, pending.id))
@@ -300,25 +289,9 @@ function persistAcceptedMessage(
       ? markSessionMessageDispatching(row.config, pending.id)
       : row.config;
     const acceptedConfig = acceptSessionMessage(acceptanceConfig, pending, receipt.messageId);
-    const existing = tx
-      .select({
-        id: messages.id,
-        sessionId: messages.sessionId,
-        content: messages.content,
-        sender: messages.sender,
-        metadata: messages.metadata,
-      })
-      .from(messages)
-      .where(eq(messages.id, pending.id))
-      .limit(1)
-      .all()
-      .find((receipt) => receipt.id === pending.id);
+    const existing = readMessageReceipt(tx, pending.id);
     if (!existing) throw new Error(`outbox ${pending.id} has no durable receipt row`);
-    receiptState(existing, {
-      sessionId: params.sessionId,
-      id: pending.id,
-      text: pending.text,
-    }, pending.kind);
+    receiptState(existing, params.sessionId, pending, pending.kind);
     tx.update(messages)
       .set({ metadata: messageMetadata(pending.kind, 'accepted', receipt.nativeReceiptId, parseMessageMetadata(existing.metadata)?.sourceInput) })
       .where(eq(messages.id, pending.id))
@@ -450,11 +423,7 @@ async function enqueuePendingSessionDirectMessage(
     const pending = { id: params.clientMessageId, text, kind: 'session-direct' as const }
     const existing = readAcceptedMessage(params.clientMessageId)
     if (existing) {
-      const state = receiptState(existing, {
-        sessionId: params.sessionId,
-        id: params.clientMessageId,
-        text,
-      }, 'session-direct')
+      const state = receiptState(existing, params.sessionId, pending, pending.kind)
       if (state !== 'queued') return
     }
     const enqueue = enqueueSessionMessage(row.config, pending)
@@ -665,11 +634,7 @@ function existingDirectMessageResult(
   clientMessageId: string,
   text: string,
 ): SendSessionMessageResult {
-  const persistedState = receiptState(existing, {
-    sessionId: params.sessionId,
-    id: clientMessageId,
-    text,
-  }, params.kind);
+  const persistedState = receiptState(existing, params.sessionId, { id: clientMessageId, text }, params.kind);
   if (persistedState === 'accepted') return { id: clientMessageId, status: 'delivered' };
   if (persistedState === 'dispatching') return { id: clientMessageId, status: 'outcome-unknown' };
   if (persistedState === 'queued') {
@@ -720,11 +685,7 @@ async function enqueueSessionMessageOnce(
   }
   const accepted = readAcceptedMessage(clientMessageId);
   if (accepted) {
-    const persistedState = receiptState(accepted, {
-      sessionId: params.sessionId,
-      id: clientMessageId,
-      text,
-    }, params.kind);
+    const persistedState = receiptState(accepted, params.sessionId, { id: clientMessageId, text }, params.kind);
     // 收据是 `dispatching` = 同一条消息此刻正在投递中。对**这次调用**来说结果确实还不知道，
     // 所以照旧回 outcome-unknown（调用方的处置不变）。库里留的仍是 dispatching —— 界面靠这个
     // 区别才不会把「正在投」画成「永远不知道了」。

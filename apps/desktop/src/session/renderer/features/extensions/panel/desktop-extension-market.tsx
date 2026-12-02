@@ -1,7 +1,7 @@
 import { useMemo, type Ref } from 'react';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { localizedManifestText, MARKET_CATEGORIES, marketCategoryOf, type MarketCategory } from '@shared/extensions/catalog';
-import { marketHome } from '@shared/extensions/market-home';
+import { marketHome } from '@renderer/lib/extensions/market-home';
 import type { MarketListItem } from '@shared/extensions/market';
 import type { ResourceContext } from '@shared/resource-actions';
 import type { MarketShelfFull } from '../market-replicas';

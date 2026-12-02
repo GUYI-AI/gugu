@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { app } from 'electron';
 import { extensionsService } from '@main/core/extensions/extensions-root';
 import type { ExtensionsService } from '@main/core/extensions/extensions-service';
-import { log } from '@main/lib/logger';
+import { log } from '../session-extension-services';
 
 /**
  * Apps that ship inside gugu — the workspace first (真源 §2.6: 工作区是一个预装 App). They are

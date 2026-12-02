@@ -176,51 +176,33 @@ function raiseContrast(color: string, surfaces: string[], min: number, mode: The
   return next;
 }
 
-function resolveMutedLayer(
-  raw: RawPalette, mode: ThemeMode, fg: string, card: string, bg: string, layer: string | undefined,
-  surface: (value: string) => string,
-): string {
-  // 填充面比 card 再往前景走一档(深色更亮、浅色更暗),上游的 input 底常常就是 bg 本身或全透明;再看主题自己的「低一档」,都不够才由 fg 推。
-  const stepped = (value: string | undefined) => !!value
-    && Math.min(...[card, bg].map((s) => (mode === 'dark' ? lighterBy(value, s) : lighterBy(s, value)))) >= 0.025;
-  const rawMuted = raw.muted && surface(raw.muted);
-  return stepped(rawMuted) ? rawMuted! : stepped(layer) ? layer! : tameChroma(mixOklab(card, fg, mode === 'dark' ? 0.07 : 0.06), mode);
-}
-
-function paletteLayers(raw: RawPalette, mode: ThemeMode, fg: string) {
-  const lift = mode === 'light' ? Math.max(0, LIGHT_BG_MIN_LIGHTNESS - lightness(raw.bg)) : 0;
+function paletteSurfaces(raw: RawPalette, mode: ThemeMode, fg: string) {
+  const dark = mode === 'dark';
+  const lift = dark ? 0 : Math.max(0, LIGHT_BG_MIN_LIGHTNESS - lightness(raw.bg));
   const surface = (value: string) => shiftLightness(tameChroma(value, mode), lift);
   const bg = surface(raw.bg);
-  const rawPage = raw.page && surface(raw.page);
   const layer = raw.layer && surface(raw.layer);
-  const belowBg = (value: string | undefined) => !!value && lighterBy(bg, value) >= 0.012;
-  // 主题的侧栏和内容同色时,窗口底层用它自己的「低一档」(深色的选中行比内容亮,当不了底层)。
-  const page = belowBg(rawPage) ? rawPage! : belowBg(layer) ? layer! : shiftLightness(bg, mode === 'dark' ? -0.03 : -0.02);
+  // The window and light gradient start from the same darker upstream surface when one is available.
+  const belowBg = [raw.page && surface(raw.page), layer].find(value => !!value && lighterBy(bg, value) >= 0.012);
+  const page = belowBg ?? shiftLightness(bg, dark ? -0.03 : -0.02);
   const rawCard = raw.card && surface(raw.card);
-  const card = mode === 'dark'
-    ? (rawCard && lighterBy(rawCard, bg) >= 0.02 ? rawCard : shiftLightness(bg, 0.035))
-    : (rawCard && lighterBy(rawCard, bg) >= 0 ? rawCard : bg);
-  const muted = resolveMutedLayer(raw, mode, fg, card, bg, layer, surface);
-  return { page, bg, card, muted, rawPage, layer, belowBg };
-}
-
-function paletteSurfaces(raw: RawPalette, mode: ThemeMode, fg: string) {
-  const { page, bg, card, muted, rawPage, layer, belowBg } = paletteLayers(raw, mode, fg);
-  const groundBase = [rawPage, layer].find(belowBg) ?? bg;
-  const g0 = mode === 'light' ? shiftLightness(groundBase, Math.min(0, lightness(bg) - GROUND.depth - lightness(groundBase))) : page;
-  const ground = mode === 'light' ? GROUND.stops.map((amount) => mixOklab(g0, bg, amount)) : [page];
-  const topicMark = mode === 'light' ? mixOklab(g0, bg, GROUND.topicMark) : muted;
+  const card = rawCard && lighterBy(rawCard, bg) >= (dark ? 0.02 : 0) ? rawCard : dark ? shiftLightness(bg, 0.035) : bg;
+  // Muted sits a step towards the foreground from both background and card.
+  const stepped = (value: string | undefined) => !!value
+    && [card, bg].every(base => (dark ? lighterBy(value, base) : lighterBy(base, value)) >= 0.025);
+  const muted = [raw.muted && surface(raw.muted), layer].find(stepped)
+    ?? tameChroma(mixOklab(card, fg, dark ? 0.07 : 0.06), mode);
+  const groundBase = belowBg ?? bg;
+  const g0 = dark ? page : shiftLightness(groundBase, Math.min(0, lightness(bg) - GROUND.depth - lightness(groundBase)));
+  const ground = dark ? [page] : GROUND.stops.map((amount) => mixOklab(g0, bg, amount));
+  const topicMark = dark ? muted : mixOklab(g0, bg, GROUND.topicMark);
   const surfaces: Record<PaletteSurface, string> = {
     page, bg, card, muted, ground: g0, groundSelected: g0, topicMark,
   };
   return { page, bg, card, muted, g0, ground, topicMark, surfaces };
 }
 
-/**
- * 补齐 + 表面阶梯 + 对比度兜底。
- * 大面积的面先过 @@@theme-surface。阶梯照咕咕默认那套的形状:page(窗口底层)比 bg(内容)低一档;card(浮层、分组卡)深色时比 bg 亮、浅色时不比 bg 暗;
- * muted(填充面)与 card 分得开。上游不满足这个形状时由 bg 推,❌ 让浮层陷进内容里。
- */
+/** Derive the window, content, card and muted layers before enforcing text contrast. */
 export function resolvePalette(raw: RawPalette, mode: ThemeMode): ResolvedPalette {
   const fg = raw.fg;
   const { page, bg, card, muted, g0, ground, topicMark, surfaces } = paletteSurfaces(raw, mode, fg);

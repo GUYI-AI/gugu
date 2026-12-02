@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BrowserWindow } from 'electron';
-import { log } from '@main/lib/logger';
+import { log } from '../session-extension-services';
 import { CHECK_PAGE_ARG, type CheckReadings } from '@shared/extensions/bridge-protocol';
 import {
   EXTENSION_CHECK_PAGE_IDLE_MS,

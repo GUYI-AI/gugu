@@ -48,7 +48,8 @@ async function collectSample(): Promise<ResourceSnapshot> {
   const active = ptySessionRegistry.listActiveSessions();
   const { usage: appUsage, processes: electronProcesses } = sampleAppUsage();
   if (process.platform === 'win32') {
-    const entries = await sampleWindowsPtyRoots(active);
+    const pids = active.flatMap(a => typeof a.pid === 'number' && a.pid > 0 ? [a.pid] : []);
+    const entries = ptyEntries(active, await samplePidUsage(pids));
     return completeSnapshot(appUsage, electronProcesses, entries, undefined, 'electron-and-pty-roots');
   }
   const roots: ResourceProcessRoot[] = [
@@ -67,29 +68,19 @@ async function collectSample(): Promise<ResourceSnapshot> {
   mergeElectronProcessUsage(electronProcesses, usage);
   const { groups: processGroups, pidsByRoot } = accountProcessTrees(roots, processes, usage);
   const appProcesses = summarizeUnassignedElectron(roots, processGroups, pidsByRoot, electronProcesses, appUsage);
-  const entries = localAndRemotePtyEntries(active, processes, pidsByRoot, usage);
+  const entries = ptyEntries(active, usage, { processes, pidsByRoot });
 
   return completeSnapshot(appUsage, appProcesses, entries, processGroups, 'owned-process-tree', memory);
 }
 
-type ActivePtys = ReturnType<typeof ptySessionRegistry.listActiveSessions>;
-
-async function sampleWindowsPtyRoots(active: ActivePtys): Promise<ResourcePtyEntry[]> {
-  // Preserve the existing Windows scope until a native tree reader is available.
-  const localPids = active.flatMap(a => typeof a.pid === 'number' && a.pid > 0 ? [a.pid] : []);
-  const usage = await samplePidUsage(localPids);
-  return active.flatMap(a => {
-    const parsed = parsePtySessionId(a.ptySessionId);
-    const u = typeof a.pid === 'number' ? usage[String(a.pid)] : undefined;
-    if (!parsed || (typeof a.pid === 'number' && (!u || u.memory < 2 * 1024 * 1024))) return [];
-    return [{ ptySessionId: a.ptySessionId, ...parsed, pid: a.pid, ppid: u?.ppid, cpu: u?.cpu ?? 0, memory: u?.memory ?? 0, providerId: a.metadata?.providerId, title: a.metadata?.title }];
-  });
+function usageForPid(usage: ProcessUsageMap, pid: number): ProcessUsage | undefined {
+  return usage[String(pid)];
 }
 
 function mergeElectronProcessUsage(electronProcesses: ResourceAppProcess[], usage: ProcessUsageMap): void {
   // Electron CPU uses its cumulative baseline; RSS uses the same OS sampler as child processes.
   for (const p of electronProcesses) {
-    const sampled = usage[String(p.pid)];
+    const sampled = usageForPid(usage, p.pid);
     if (sampled) p.memory = sampled.memory;
     usage[String(p.pid)] = { memory: p.memory, cpu: p.cpu, ppid: sampled?.ppid };
   }
@@ -113,48 +104,42 @@ function summarizeUnassignedElectron(
   return appProcesses;
 }
 
-function localAndRemotePtyEntries(
-  active: ActivePtys,
-  processes: ResourceProcess[],
-  pidsByRoot: Map<string, number[]>,
-  usage: ProcessUsageMap,
+function ptyEntries(
+  active: ReturnType<typeof ptySessionRegistry.listActiveSessions>, usage: ProcessUsageMap,
+  tree?: { processes: ResourceProcess[]; pidsByRoot: Map<string, number[]> },
 ): ResourcePtyEntry[] {
-  const entries: ResourcePtyEntry[] = [];
-  for (const a of active) {
+  return active.flatMap(a => {
     const parsed = parsePtySessionId(a.ptySessionId);
-    if (!parsed) continue;
-    const tree = typeof a.pid === 'number' ? pidsByRoot.get(a.ptySessionId) : undefined;
-    const u = tree ? aggregateProcessUsage(tree, usage) : undefined;
-    if (typeof a.pid === 'number' && !processes.some(p => p.pid === a.pid)) continue;
-    entries.push({
-      ptySessionId: a.ptySessionId,
-      projectId: parsed.projectId,
-      scopeId: parsed.scopeId,
-      leafId: parsed.leafId,
-      pid: a.pid,
-      ppid: typeof a.pid === 'number' ? usage[String(a.pid)]?.ppid : undefined,
-      cpu: u?.cpu ?? 0,
-      memory: u?.memory ?? 0,
-      providerId: a.metadata?.providerId,
-      title: a.metadata?.title,
-    });
-  }
-  return entries;
+    if (!parsed) return [];
+    const pid = typeof a.pid === 'number' ? a.pid : undefined;
+    const rootUsage = pid === undefined ? undefined : usageForPid(usage, pid);
+    // Windows samples the root only. Tree-capable hosts keep every PTY whose process still exists.
+    if (pid !== undefined && (tree ? !tree.processes.some(p => p.pid === pid) : !rootUsage || rootUsage.memory < 2 * 1024 * 1024)) {
+      return [];
+    }
+    const pids = pid === undefined ? undefined : tree?.pidsByRoot.get(a.ptySessionId);
+    const stats = tree ? (pids && aggregateProcessUsage(pids, usage)) : rootUsage;
+    return [{
+      ...parsed, ptySessionId: a.ptySessionId, pid: a.pid, ppid: rootUsage?.ppid,
+      cpu: stats?.cpu ?? 0, memory: stats?.memory ?? 0,
+      providerId: a.metadata?.providerId, title: a.metadata?.title,
+    }];
+  });
 }
 
 /** Replace RSS with footprint where this platform can read it; RSS stays for the processes it could not. */
 async function applyFootprints(usage: ProcessUsageMap): Promise<Pick<ResourceSnapshot, 'memoryMetric' | 'memoryFallbacks'>> {
   const read = footprintReader();
-  const pids = Object.keys(usage).map(Number);
-  if (!read || !pids.length) return { memoryMetric: 'rss' };
+  const entries = Object.entries(usage);
+  if (!read || !entries.length) return { memoryMetric: 'rss' };
   let footprints: Map<number, number>;
-  try { footprints = await read(pids); }
+  try { footprints = await read(entries.map(([pid]) => Number(pid))); }
   catch (error) { log.warn('resource-sampler: footprint read failed', error); return { memoryMetric: 'rss' }; }
   let fallbacks = 0;
-  for (const pid of pids) {
-    const value = footprints.get(pid);
+  for (const [pid, sample] of entries) {
+    const value = footprints.get(Number(pid));
     if (value === undefined) fallbacks++;
-    else usage[String(pid)].memory = value;
+    else sample.memory = value;
   }
   return { memoryMetric: 'footprint', ...(fallbacks ? { memoryFallbacks: fallbacks } : {}) };
 }
@@ -220,7 +205,7 @@ function aggregateProcessUsage(pids: number[], usage: ProcessUsageMap): ProcessU
   let memory = 0;
   let found = false;
   for (const pid of pids) {
-    const item = usage[String(pid)];
+    const item = usageForPid(usage, pid);
     if (!item) continue;
     found = true;
     cpu += item.cpu ?? 0;
@@ -229,15 +214,7 @@ function aggregateProcessUsage(pids: number[], usage: ProcessUsageMap): ProcessU
   return found ? { cpu, memory } : undefined;
 }
 
-/**
- * Sum memory + CPU across all Electron processes (main, renderer, GPU, utility)
- * and capture each row individually. `workingSetSize` is reported in KiB.
- *
- * @@@cpu-from-cumulative - CPU is the `cpu.cumulativeCPUUsage` delta since a baseline at least
- * MIN_CPU_INTERVAL_MS old, as % of one core; a process with no baseline has no reading yet.
- * `percentCPUUsage` is not used: on mac1 (Electron 44, 10-21) a renderer at ~2% of a core by ps
- * cputime (which `cumulativeCPUUsage` matched to the centisecond) reported 0.08-0.29%.
- */
+/** Electron CPU is a cumulative delta per core. Report no value until a baseline exists. */
 const MIN_CPU_INTERVAL_MS = 1000;
 let cpuBaseline: { at: number; seconds: Map<number, number> } | null = null;
 
@@ -297,16 +274,12 @@ const recordedWaiters = new Set<{ resolve: (snapshot: ResourceSnapshot) => void;
 /** When the sampler last started (it records from then on), or null while it is stopped. */
 export function resourceSamplingSince(): number | null { return timer ? samplingSince : null; }
 
-/**
- * A reading asked for from outside the monitor page (device actions `perf.*`): the agent was granted it, which is the person's
- * consent to sample — so it samples, for `ON_DEMAND_SAMPLING_MS` after the last such reading, with the setting on or off (the
- * setting is only whether it samples all the time). Resolves with the last recorded sample, the first one when it just started.
- */
+/** An authorized external reading keeps sampling on for 15 minutes and returns a recorded sample. */
 export function sampleOnDemand(): Promise<ResourceSnapshot> {
   demandUntil = Date.now() + ON_DEMAND_SAMPLING_MS;
   if (demandTimer) clearTimeout(demandTimer);
   demandTimer = setTimeout(() => { demandTimer = null; void reconcileResourceSampler(); }, ON_DEMAND_SAMPLING_MS + 1_000);
-  demandTimer.unref?.();
+  demandTimer.unref();
   startResourceSampler();
   if (latest) return Promise.resolve(latest);
   return new Promise((resolve, reject) => { recordedWaiters.add({ resolve, reject }); });
@@ -355,20 +328,15 @@ async function tick(): Promise<void> {
 }
 
 export function stopResourceSampler(): void {
-  if (timer) {
-    clearTimeout(timer);
-    timer = null;
-    cpuBaseline = null;
-    latest = null;
-    samplingSince = null;
-    settleRecordedWaiters({ error: new Error('The resource monitor stopped before its first sample') });
-    stopPageCounters();
-    try {
-      pidusage.clear();
-    } catch {
-      // ignore
-    }
-  }
+  if (!timer) return;
+  clearTimeout(timer);
+  timer = null;
+  cpuBaseline = null;
+  latest = null;
+  samplingSince = null;
+  settleRecordedWaiters({ error: new Error('The resource monitor stopped before its first sample') });
+  stopPageCounters();
+  try { pidusage.clear(); } catch { /* Stop remains complete if the library cache cannot be cleared. */ }
 }
 
 export function setResourceMonitorOpen(

@@ -1,21 +1,16 @@
-import { compatOf, marketCompatText, pickForHost, type CloudMarketEntry, type MarketCodeSource, type MarketHost, type MarketIndex, type MarketIndexVersion, type MarketUpdatesSummary, type MarketVersionHistoryEntry } from '../../session/shared/extensions/market'
+import { compatOf, marketCompatText, pickForHost, type CloudMarketEntry, type MarketCodeSource, type MarketHost, type MarketIndex, type MarketIndexVersion, type MarketReleaseProof, type MarketUpdatesSummary, type MarketVersionHistoryEntry } from '../../session/shared/extensions/market'
 import { marketEntriesFrom, marketHistoryFrom, marketListingFrom, marketMetaPath, marketUpdatesFrom, type MarketListing } from '../../session/shared/extensions/market-entries'
 import { marketSnapshotSource, type MarketRefreshed, type MarketSnapshotStore } from '../../session/shared/extensions/market-snapshot'
 import { appPlatformDeclarationProblems, requireAppPlatform, type AppPlatform } from '../../session/shared/extensions/app-platforms'
-import type { MarketReleaseProof } from '../../session/shared/extensions/market'
 import {
   MAX_RELEASE_MANIFEST_BYTES, RELEASE_SIGNATURE_BYTES, releaseProof, releaseRequired, SHIPPED_RELEASE_TRUST, verifyMarketRelease,
   type ReleaseTrustTable, type SignedRelease,
 } from '../../session/shared/extensions/release/release-trust-web'
 
 /**
- * The App market as the phone reads it (L9; 161 10-15: the phone installs market Apps). The same `market/index.json` the
- * desktop reads, read through the shell (`read`: GuguAppStore.marketRead — the download site sends no CORS headers, so the
- * page cannot read it itself), and the same answers from it: which version this phone gets (`pickForHost`), what to tell
- * about what is installed (`marketUpdatesFrom`), every card (`marketEntriesFrom`). A package is checked against the size and
- * sha256 its row recorded before anything else reads it — as main does before unpacking (market-catalog.ts `materialize`).
- * The index in hand is the desktop's too (market-snapshot.ts, kept where `store` keeps it): the 「App」 page answers from it at
- * once and asks the download site behind it; an install takes the index now.
+ * The phone reads the desktop market index through the shell, since the site has no CORS headers.
+ * The catalog can show the cached index while it refreshes. Installs use a fresh index and
+ * verify package size and SHA-256 before exposing any bytes.
  */
 
 /** A version fetched from the market, checked: its bytes, and what its row says about it. */
@@ -42,10 +37,7 @@ interface PhoneMarket {
   updatesFor(installed: readonly { id: string; version: string; fromMarket?: boolean }[]): Promise<MarketUpdatesSummary>
   /** One version — this phone's when none is named — fetched and checked; what cannot be installed says why. */
   fetch(extensionId: string, version?: string): Promise<MarketPackage>
-  /**
-   * #1931 The version this build would take of an App on any platform, fetched and checked as `fetch` checks: for the data
-   * it carries (the assistant App's rules), never to install or run here.
-   */
+  /** #1931 Fetch the compatible release on any platform for its data, without installing or running it. */
   fetchData(extensionId: string): Promise<MarketPackage>
   /** Ask the download site for the index once, and say what came of it (changed / unchanged / failed): the 「App」 page's. */
   refresh(): Promise<MarketRefreshed>
@@ -64,8 +56,9 @@ export function phoneMarket(
   /** #1931 Which Apps come only as a signed release, and their keys: the table this build ships (tests pass their own). */
   trust: ReleaseTrustTable = SHIPPED_RELEASE_TRUST,
 ): PhoneMarket {
-  const snapshot = marketSnapshotSource({ readIndex: async () => new TextDecoder().decode(await read('index.json')), store, onFailure: onRefreshFailure })
-  const index = async (fresh: boolean): Promise<MarketIndex> => (await (fresh ? snapshot.fresh() : snapshot.current())).index
+  const readText = async (path: string) => new TextDecoder().decode(await read(path))
+  const snapshot = marketSnapshotSource({ readIndex: () => readText('index.json'), store, onFailure: onRefreshFailure })
+  const index = async (fresh = false) => (await (fresh ? snapshot.fresh() : snapshot.current())).index
   const download = (extensionId: string, row: MarketIndexVersion) =>
     downloadPhoneMarketPackage(read, host, trust, extensionId, row)
 
@@ -76,16 +69,16 @@ export function phoneMarket(
       return marketEntriesFrom(snapshot.apps, platform ? { ...current, platform } : current, urlOf, snapshot.hostApi).extensions
     },
     listing: async (extensionId, version) =>
-      marketListingFrom(new TextDecoder().decode(await read(marketMetaPath(extensionId, version))), extensionId, version, urlOf),
+      marketListingFrom(await readText(marketMetaPath(extensionId, version)), extensionId, version, urlOf),
     media: async (relativePath) => {
       if (!relativePath.startsWith('media/')) throw new Error(`Not a market media path: ${relativePath}`)
       return read(relativePath)
     },
     history: async (extensionId) => {
-      const snapshot = await index(false)
+      const snapshot = await index()
       return marketHistoryFrom(snapshot.apps.find((app) => app.id === extensionId) ?? null, host(), snapshot.hostApi)
     },
-    updatesFor: async (installed) => marketUpdatesFrom(await index(false), host(), installed, new Date().toISOString()),
+    updatesFor: async (installed) => marketUpdatesFrom(await index(), host(), installed, new Date().toISOString()),
     refresh: () => snapshot.refresh(),
     onRefreshed: (listener) => snapshot.onRefreshed(listener),
     fetch: async (extensionId, version) => {
@@ -113,17 +106,13 @@ function phoneInstallVersion(snapshot: MarketIndex, extensionId: string, version
   if (row.yanked) throw new Error(`${extensionId}@${row.version} was withdrawn: ${row.yanked.reason}`)
   requireAppPlatform(row.manifest, 'phone')
   const compat = compatOf(row, host(), snapshot.hostApi)
-  if (compat) {
-    throw new Error(`${extensionId}@${row.version} ${marketCompatText(compat)}`)
-  }
+  if (compat) throw new Error(`${extensionId}@${row.version} ${marketCompatText(compat)}`)
   return row
 }
 
 /**
- * #1931 An App the trust table names comes only as its signed release, as on the desktop (market-catalog.ts
- * `materialize`): `release.json` and its signature fetched and verified — the market's own contract, the shipped keys,
- * scope and revocation, this App and version, the very package the index names, this gugu inside its range — before the
- * package is. A version listed without one is refused. Every other App is fetched as before.
+ * #1931 Verify required signatures before downloading the package, including scope, revocation,
+ * exact App release and package, and compatibility with this host.
  */
 async function readPhoneMarketRelease(read: MarketRead, host: () => MarketHost, trust: ReleaseTrustTable, extensionId: string, row: MarketIndexVersion) {
   if (!releaseRequired(trust, extensionId)) return undefined
@@ -146,13 +135,10 @@ async function downloadPhoneMarketPackage(read: MarketRead, host: () => MarketHo
   // No more than the row says it is: the shell stops a bigger one while it comes (it is held in memory whole, twice).
   const bytes = await read(row.bundle, row.bytes)
   if (bytes.byteLength !== row.bytes) throw new Error(`${extensionId}@${row.version}: got ${bytes.byteLength} bytes, the market recorded ${row.bytes}`)
-  const sha256 = hex(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>))
+  const digest = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>)
+  const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
   // Consent binds a manifest, not code: anyone able to swap the file on the download site could put other code under
   // a list of permissions already agreed to. This is what stops that.
   if (sha256 !== row.sha256) throw new Error(`${extensionId}@${row.version}: the file does not match what was published`)
   return { bytes, version: row.version, sha256, source: row.source, releaseNotes: row.releaseNotes, ...(signed ? { release: signed } : {}) }
-}
-
-function hex(buffer: ArrayBuffer): string {
-  return [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }

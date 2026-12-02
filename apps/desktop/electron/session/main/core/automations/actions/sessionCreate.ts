@@ -19,7 +19,7 @@ import { sessionService } from '@main/core/sessions/session-service';
 import { db } from '@main/db/client';
 import type { SessionRow } from '@main/db/schema';
 import type { Automation } from '@shared/core/automations/automation';
-import type { AutomationRun } from '@shared/core/automations/automation-run';
+import type { AutomationRun, RunError } from '@shared/core/automations/automation-run';
 import type { AgentConfig } from '@shared/core/automations/config';
 import {
   buildInitialSessionDocument,
@@ -34,7 +34,7 @@ import {
   buildIssueMentionHiddenContext,
   issueMentionToken,
 } from '@shared/core/issues/issue-context';
-import type { CreateSessionParams } from '@shared/core/sessions/create-session';
+import type { CreateSessionError, CreateSessionParams } from '@shared/core/sessions/create-session';
 import { assertValidAutomationInput } from '../repo';
 import {
   markRunStartingAgent,
@@ -136,67 +136,72 @@ export function automationInitialSession(
   };
 }
 
+function preparationFailure(error: CreateSessionError): RunError {
+  const step = 'create_session';
+  switch (error.type) {
+    case 'project-not-found': return { step, code: 'project_not_found' };
+    case 'provision-failed': return { step, code: 'provision_failed', message: error.message };
+    // Keep transient and persistent harness failures distinct in the run history.
+    case 'harness-unavailable': return { step, code: `harness_${error.reason}`, message: error.detail };
+    case 'provision-timeout': return { step, code: 'provision_timeout', message: String(error.timeoutMs) };
+    default: return { step, code: 'unknown' };
+  }
+}
+
+function thrownCreationFailure(error: unknown): RunError & { message: string } {
+  const message = error instanceof Error ? error.message : String(error);
+  const code = error instanceof Error && 'code' in error && isAgentHomeImportCode(error.code) ? error.code : 'unknown';
+  return { step: 'create_session', code, message };
+}
+
 export async function executeSessionCreate(
   automation: Automation,
   run: AutomationRun,
   onStepCompleted: OnStepCompleted
 ): Promise<Result<{ sessionId: string }, string>> {
-  const prompt = automation.agentConfig?.prompt.trim();
+  const agentConfig = automation.agentConfig;
+  if (!agentConfig) return err('task_create_prompt_empty');
+  const prompt = agentConfig.prompt.trim();
   if (!prompt) return err('task_create_prompt_empty');
-  if (!automation.triggerConfig || !automation.agentConfig) {
-    return err('automation_config_required');
-  }
+  if (!automation.triggerConfig) return err('automation_config_required');
 
   const projectId = automation.projectId;
   if (!projectId) return err('no_project_attached');
 
+  const fail = async (failure: RunError, reason = failure.code) => {
+    onStepCompleted(await markRunFailed(run.id, failure));
+    return err(reason);
+  };
   try {
-    assertValidAutomationInput({
-      triggerConfig: automation.triggerConfig,
-      agentConfig: automation.agentConfig,
-    });
+    assertValidAutomationInput({ triggerConfig: automation.triggerConfig, agentConfig });
     const sessionConfig = automation.sessionConfig;
     const sessionId = randomUUID();
     const sessionName = run.generatedSessionName ?? generateRandom();
 
     const projectResult = await ensureProjectOpen(projectId);
     if (!projectResult.success) {
-      const failed = await markRunFailed(run.id, {
-        step: 'create_session',
-        code: 'project_not_found',
-      });
-      onStepCompleted(failed);
-      return err(projectResult.error);
+      return await fail({ step: 'create_session', code: 'project_not_found' }, projectResult.error);
     }
 
     if (!sessionConfig?.workspaceConfig) {
-      const failed = await markRunFailed(run.id, {
-        step: 'create_session',
-        code: 'no_workspace_config',
-      });
-      onStepCompleted(failed);
-      return err('no_workspace_config');
+      return await fail({ step: 'create_session', code: 'no_workspace_config' });
     }
     const workspaceConfig = sessionConfig.workspaceConfig;
 
-    const sessionRuntime = automation.agentConfig.type ?? 'pty';
+    const sessionRuntime = agentConfig.type ?? 'pty';
     // Automation work is scheduler-owned system bootstrap, not user text from a create surface.
     const initialQueue =
       sessionRuntime === 'acp'
         ? await buildAutomationInitialQueue(automation, projectId, prompt)
         : undefined;
-    const initialSession = automationInitialSession(automation, automation.agentConfig, {
-      sessionId,
-      prompt,
-      initialQueue,
-    });
+    const initialSession = automationInitialSession(automation, agentConfig, { sessionId, prompt, initialQueue });
 
     const createSessionParams: CreateSessionParams = {
       projectId,
       sessionConfig: {
         version: '1',
         name: sessionName,
-        linkedIssue: sessionConfig?.sessionConfig.linkedIssue,
+        linkedIssue: sessionConfig.sessionConfig.linkedIssue,
         // 与桌面 composer、别的机器建会话同一条 prepareCreateSession 管线:平台模型的选择、权限档、
         // 引擎能不能起的预检都在这一步。
         initialSession,
@@ -206,39 +211,7 @@ export async function executeSessionCreate(
     };
 
     const prepared = await prepareCreateSession(createSessionParams);
-    if (!prepared.success) {
-      const error = prepared.error;
-      let runError: Parameters<typeof markRunFailed>[1];
-      switch (error.type) {
-        case 'project-not-found':
-          runError = { step: 'create_session', code: 'project_not_found' };
-          break;
-        case 'provision-failed':
-          runError = { step: 'create_session', code: 'provision_failed', message: error.message };
-          break;
-        // @@@5173 引擎起不来 ⇒ 会话根本没建。自动化跑到这里要记下是哪一种:
-        // 正在被替换的下次触发多半就好了,真没装的每次都会失败 —— 落进 unknown 就把这个区别丢了。
-        case 'harness-unavailable':
-          runError = {
-            step: 'create_session',
-            code: `harness_${error.reason}`,
-            message: error.detail,
-          };
-          break;
-        case 'provision-timeout':
-          runError = {
-            step: 'create_session',
-            code: 'provision_timeout',
-            message: String(error.timeoutMs),
-          };
-          break;
-        default:
-          runError = { step: 'create_session', code: 'unknown' };
-      }
-      const failed = await markRunFailed(run.id, runError);
-      onStepCompleted(failed);
-      return err(error.type);
-    }
+    if (!prepared.success) return await fail(preparationFailure(prepared.error), prepared.error.type);
 
     let convRow!: SessionRow;
     db.transaction((tx) => {
@@ -276,26 +249,16 @@ export async function executeSessionCreate(
           platformModel: !!initialSession.platformModel,
         })
       );
-      const failed = await markRunFailed(
-        run.id,
-        launched.code === 'provision_failed'
-          ? { step: 'launch_session', code: 'provision_failed', message: setupFailure }
-          : { step: 'start_agent', code: isAgentHomeImportCode(launched.code) ? launched.code : 'failed', message: launched.detail }
-      );
-      onStepCompleted(failed);
-      return err(launched.code === 'provision_failed' ? 'provision_failed' : launched.detail);
+      if (launched.code === 'provision_failed') {
+        return await fail({ step: 'launch_session', code: 'provision_failed', message: setupFailure });
+      }
+      const code = isAgentHomeImportCode(launched.code) ? launched.code : 'failed';
+      return await fail({ step: 'start_agent', code, message: launched.detail }, launched.detail);
     }
 
     return ok({ sessionId });
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    const code = error instanceof Error && 'code' in error && isAgentHomeImportCode(error.code) ? error.code : 'unknown';
-    const failed = await markRunFailed(run.id, {
-      step: 'create_session',
-      code,
-      message: msg,
-    });
-    onStepCompleted(failed);
-    return err(msg);
+    const failure = thrownCreationFailure(error);
+    return fail(failure, failure.message);
   }
 }
