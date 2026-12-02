@@ -38,6 +38,30 @@ describe('layer rules', () => {
     }))).toEqual([])
   })
 
+  test('the session contract may import neutral types but cannot depend on a process', () => {
+    const source = 'apps/desktop/src/session/shared/contract.ts'
+    const renderer = 'apps/desktop/src/session/renderer/api.ts'
+    const graph = cruise({
+      [source]: [[`${E}/session/types.ts`, TYPE], [renderer, LAZY], ['packages/session-core/src/a.ts', TYPE]],
+      'apps/desktop/src/session/shared/contract.test.ts': [['node:assert', STATIC]],
+      'apps/desktop/src/session/shared/types.d.ts': [[renderer, TYPE]],
+    })
+    graph.modules[0].dependencies?.push(
+      { module: 'electron', resolved: 'node_modules/electron/index.js' },
+      { module: 'react/jsx-runtime', resolved: 'node_modules/react/jsx-runtime.js' },
+      { module: '@renderer/lib/unknown', resolved: '@renderer/lib/unknown' },
+      { module: '@main/later' },
+      { module: 'node:crypto' },
+      { module: 'fs', coreModule: true },
+    )
+    const rule = 'layer contract-imports-neutral'
+    expect(entries(graph)).toEqual([
+      ...[`${E}/session/types.ts`, renderer, '@main/later', '@renderer/lib/unknown', 'electron', 'fs', 'node:crypto', 'react/jsx-runtime']
+        .map(target => `${rule} ${source} -> ${target}`),
+      `${rule} apps/desktop/src/session/shared/types.d.ts -> ${renderer}`,
+    ].sort())
+  })
+
   test('an import made only through import() is labelled lazy and still counts', () => {
     expect(entries(cruise({
       [`${E}/main.ts`]: [[`${E}/session/a.ts`, LAZY], [`${E}/session/b.ts`, ['local', 'dynamic-import', 'import']]],
