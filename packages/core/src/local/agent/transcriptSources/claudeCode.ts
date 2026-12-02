@@ -10,24 +10,55 @@ import {
 import { isDeliveryEnvelope } from '../deliveryEnvelope'
 import { contextToolRefs, type ContextFrame } from './contextProjection'
 
+function renderedClaudeInstructions(rendering: unknown): string | null {
+  if (typeof rendering === 'string') return rendering
+  if (!Array.isArray(rendering)) return null
+  return rendering.flatMap((value: unknown) => {
+    const content = asRecord(value)?.content
+    return typeof content === 'string' ? [content] : []
+  }).join('')
+}
+
+function instructionFileWasTruncated(path: string, paths: string[], warnings: string[]): boolean {
+  return warnings.some((line) => line.includes(path) ||
+    (!paths.some((candidate) => line.includes(candidate)) && line.includes(path.split(/[\\/]/).at(-1)!)))
+}
+
+function claudeLoadedInstructions(
+  rendering: unknown,
+  attachment: Record<string, unknown>,
+  timestamp: ClaudeRecord['timestamp'],
+): NonNullable<ContextFrame['loaded']> {
+  const rendered = renderedClaudeInstructions(rendering)
+  const warnings = rendered?.split('\n').filter((line) => /WARNING[^\n]*(?:truncat|limit|too long)/i.test(line)) ?? []
+  const files = Array.isArray(attachment.files) ? attachment.files : []
+  const paths = files.flatMap((value: unknown) => {
+    const path = asRecord(value)?.path
+    return typeof path === 'string' ? [path] : []
+  })
+  const loaded: NonNullable<ContextFrame['loaded']> = files.flatMap((value: unknown) => {
+    const file = asRecord(value)
+    if (!file || typeof file.path !== 'string' || typeof file.content !== 'string') return []
+    return [{
+      path: file.path,
+      kind: 'instruction-file',
+      scope: typeof file.type === 'string' ? file.type : null,
+      chars: file.content.length,
+      truncated: instructionFileWasTruncated(file.path, paths, warnings),
+      at: timestamp,
+    }]
+  })
+  if (rendered !== null) {
+    loaded.push({ path: null, kind: 'rendered-total', scope: null, chars: rendered.length, truncated: warnings.length > 0, at: timestamp })
+  }
+  return loaded
+}
+
 function claudeContext(entry: Record<string, unknown>, record: ClaudeRecord): ContextFrame {
   const context: ContextFrame = { refs: record.items.flatMap((item) => item.kind === 'tool_use' ? contextToolRefs(item.name, item.input) : []) }
   const attachment = entry.type === 'attachment' ? asRecord(entry.attachment) : null
   if (attachment?.type === 'instructions') {
-    const rendering = entry.rendered ?? attachment.rendered
-    const blocks = typeof rendering === 'string' ? [rendering] : Array.isArray(rendering)
-      ? rendering.flatMap((value: unknown) => { const content = asRecord(value)?.content; return typeof content === 'string' ? [content] : [] }) : null
-    const rendered = blocks?.join('') ?? null
-    const warnings = rendered?.split('\n').filter((line) => /WARNING[^\n]*(?:truncat|limit|too long)/i.test(line)) ?? []
-    const files = Array.isArray(attachment.files) ? attachment.files : []
-    const paths = files.flatMap((value: unknown) => { const path = asRecord(value)?.path; return typeof path === 'string' ? [path] : [] })
-    context.loaded = files.flatMap((value: unknown) => {
-      const file = asRecord(value)
-      return file && typeof file.path === 'string' && typeof file.content === 'string'
-        ? [{ path: file.path, kind: 'instruction-file' as const, scope: typeof file.type === 'string' ? file.type : null, chars: file.content.length, truncated: warnings.some((line) => line.includes(file.path as string) || (!paths.some((path) => line.includes(path)) && line.includes((file.path as string).split(/[\\/]/).at(-1)!))), at: record.timestamp }]
-        : []
-    })
-    if (rendered !== null) context.loaded.push({ path: null, kind: 'rendered-total', scope: null, chars: rendered.length, truncated: warnings.length > 0, at: record.timestamp })
+    context.loaded = claudeLoadedInstructions(entry.rendered ?? attachment.rendered, attachment, record.timestamp)
   }
   if (attachment?.type === 'nested_memory' && typeof attachment.path === 'string') context.nested = [{ path: attachment.path, at: record.timestamp }]
   return context
