@@ -290,6 +290,7 @@ function useShellLinkRoutes({
   const [appDetail, setAppDetail] = useState<import('@gugu/core/shared/ui/guguLink').ExtensionAppDetailLink>()
   const clearAppDetail = useCallback(() => setAppDetail(undefined), [])
   useLinkNavigation({ ownerId: user.id, chats: () => readChats().chats, contacts: () => readContacts().contacts,
+    readChat: async chatId => (await readChats().readChatRows([chatId]))[0],
     openSender,
     openAppDetail: target => {
       if (target.deviceId || target.variant) throw new Error(translateSessionMessage('extensions.appLinkOnPhone'))
@@ -379,7 +380,7 @@ function useSwitchToChat({
   const switchingRef = useRef(false)
   return async (target: ContactUser, draft?: string, sourceChatId?: string, within = false, beside = false) => {
     const existing = readChats().chats.find((chat) => (
-      (chat.kind === 'dm' || chat.kind === 'ai') && chat.peer_user_id === target.id
+      chat.kind === 'dm' && chat.peer_user_id === target.id
     ))
     // A group participant already owns its session; no DM record or network creation is needed to open it.
     if (!existing && sourceChatId && openOwnedAgent(undefined, target.id, draft, sourceChatId)) return

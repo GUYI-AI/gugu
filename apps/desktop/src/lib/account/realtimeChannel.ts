@@ -34,11 +34,12 @@ type SubscribeAuthenticatedRealtimeChannelOptions = {
   reconnectWhenIdle?: boolean
 }
 
-export type PrivateUserEventBusHandle = {
-  userId: string
+export type PrivateTopicHandle = {
+  topic: string
   eventName: string
   listenerId: number
 }
+export type PrivateUserEventBusHandle = PrivateTopicHandle
 
 type PrivateUserEventBusOptions = {
   onSubscribed?: () => void
@@ -60,8 +61,10 @@ type InternalRealtimeChannelRegistryEntry = RealtimeChannelRegistryEntry & {
   lastEventAt: number
 }
 
-type PrivateUserEventBus = {
-  userId: string
+/** One private Realtime topic (`gugu:user:<id>:events`, `user:<id>`, `chat:<id>`, `chat:<id>:head`): one physical
+ * channel, any number of removable app listeners per event. */
+type PrivateTopicBus = {
+  topic: string
   channel: ManagedRealtimeChannel | null
   status: RealtimeChannelStatus
   listeners: Map<string, Map<number, (payload: unknown) => void>>
@@ -70,7 +73,7 @@ type PrivateUserEventBus = {
 
 const registry = new Map<string, InternalRealtimeChannelRegistryEntry>()
 const channelIds = new WeakMap<object, string>()
-const privateUserEventBuses = new Map<string, PrivateUserEventBus>()
+const privateTopicBuses = new Map<string, PrivateTopicBus>()
 let nextChannelId = 1
 let nextPrivateUserEventBusListenerId = 1
 
@@ -133,22 +136,25 @@ export function runStaleSubscriptionCheck(now: number = Date.now()): void {
 
 const staleWatchdogTimer = setInterval(() => runStaleSubscriptionCheck(), STALE_CHECK_INTERVAL_MS)
 
-function createPrivateUserEventBusChannel(userId: string): ManagedRealtimeChannel {
-  return dataClient.channel(`gugu:user:${userId}:events`, {
-    config: {
-      private: true,
-      broadcast: { self: false, ack: true },
-    },
-  })
-}
-
 export function subscribePrivateUserEventBus(
   userId: string,
   eventName: string,
   onEvent: (payload: unknown) => void,
   options: PrivateUserEventBusOptions = {},
 ): PrivateUserEventBusHandle {
-  const bus = getOrCreatePrivateUserEventBus(userId)
+  return subscribePrivateTopic(`gugu:user:${userId}:events`, eventName, onEvent, options)
+}
+
+export const unsubscribePrivateUserEventBus = (handle: PrivateUserEventBusHandle): void => unsubscribePrivateTopic(handle)
+
+/** Listen to one event of a private topic; the topic's channel is opened with its first listener and closed with its last. */
+export function subscribePrivateTopic(
+  topic: string,
+  eventName: string,
+  onEvent: (payload: unknown) => void,
+  options: PrivateUserEventBusOptions = {},
+): PrivateTopicHandle {
+  const bus = getOrCreatePrivateTopicBus(topic)
   const listenerId = nextPrivateUserEventBusListenerId
   nextPrivateUserEventBusListenerId += 1
   const listeners = bus.listeners.get(eventName) ?? new Map<number, (payload: unknown) => void>()
@@ -160,49 +166,47 @@ export function subscribePrivateUserEventBus(
       if (bus.onSubscribed.get(listenerId) === options.onSubscribed) options.onSubscribed?.()
     })
   }
-  return { userId, eventName, listenerId }
+  return { topic, eventName, listenerId }
 }
 
-export function unsubscribePrivateUserEventBus(handle: PrivateUserEventBusHandle): void {
-  const bus = privateUserEventBuses.get(handle.userId)
+export function unsubscribePrivateTopic(handle: PrivateTopicHandle): void {
+  const bus = privateTopicBuses.get(handle.topic)
   if (!bus) return
   const listeners = bus.listeners.get(handle.eventName)
   listeners?.delete(handle.listenerId)
   if (listeners?.size === 0) bus.listeners.delete(handle.eventName)
   bus.onSubscribed.delete(handle.listenerId)
-  if (privateUserEventBusListenerCount(bus) > 0) return
+  if (privateTopicListenerCount(bus) > 0) return
   if (bus.channel) unsubscribeAuthenticatedRealtimeChannel(bus.channel)
-  privateUserEventBuses.delete(handle.userId)
+  privateTopicBuses.delete(handle.topic)
 }
 
-function getOrCreatePrivateUserEventBus(userId: string): PrivateUserEventBus {
-  const existing = privateUserEventBuses.get(userId)
+function getOrCreatePrivateTopicBus(topic: string): PrivateTopicBus {
+  const existing = privateTopicBuses.get(topic)
   if (existing) return existing
-  const listeners = new Map<string, Map<number, (payload: unknown) => void>>()
-  const onSubscribed = new Map<number, () => void>()
-  const bus: PrivateUserEventBus = {
-    userId,
+  const bus: PrivateTopicBus = {
+    topic,
     channel: null,
     status: 'authenticating',
-    listeners,
-    onSubscribed,
+    listeners: new Map<string, Map<number, (payload: unknown) => void>>(),
+    onSubscribed: new Map<number, () => void>(),
   }
-  privateUserEventBuses.set(userId, bus)
+  privateTopicBuses.set(topic, bus)
   subscribeAuthenticatedRealtimeChannel(
-    () => createPrivateUserEventBusPhysicalChannel(bus),
-    `gugu:user:${userId}:events`,
+    () => createPrivateTopicPhysicalChannel(bus),
+    topic,
     {
-      shouldSubscribe: () => privateUserEventBuses.get(userId) === bus,
+      shouldSubscribe: () => privateTopicBuses.get(topic) === bus,
       reconnectWhenIdle: false,
       onStatus: (status) => {
-        const current = privateUserEventBuses.get(userId)
+        const current = privateTopicBuses.get(topic)
         if (current !== bus) return
         if (status === 'SUBSCRIBED' || String(status).endsWith('.SUBSCRIBED')) return
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') current.status = 'error'
         if (status === 'CLOSED') current.status = 'closed'
       },
       onSubscribed: () => {
-        const current = privateUserEventBuses.get(userId)
+        const current = privateTopicBuses.get(topic)
         if (current !== bus) return
         current.status = 'subscribed'
         current.onSubscribed.forEach((callback) => callback())
@@ -212,27 +216,25 @@ function getOrCreatePrivateUserEventBus(userId: string): PrivateUserEventBus {
   return bus
 }
 
-function createPrivateUserEventBusPhysicalChannel(bus: PrivateUserEventBus): ManagedRealtimeChannel {
-  const { userId } = bus
-  const channel = createPrivateUserEventBusChannel(userId)
+function createPrivateTopicPhysicalChannel(bus: PrivateTopicBus): ManagedRealtimeChannel {
+  const { topic } = bus
+  const channel = dataClient.channel(topic, { config: { private: true, broadcast: { self: false, ack: true } } })
   bus.channel = channel
   // @@@shared-user-event-bus - Supabase channels do not expose per-callback off; keep one wildcard physical channel and dispatch into removable app listeners.
   channel.on('broadcast', { event: '*' }, (payload: { event?: string; payload?: unknown }) => {
     const eventName = typeof payload?.event === 'string' ? payload.event : ''
     if (!eventName) return
-    // Private user-bus listeners receive the event's inner payload, matching the old per-event channel callbacks.
+    // Listeners receive the event's inner payload, matching the old per-event channel callbacks.
     const eventPayload = Object.prototype.hasOwnProperty.call(payload, 'payload') ? payload.payload : payload
     if (SHOULD_RECORD_REALTIME_BROADCAST_DEBUG) {
       recordRealtimeChannelBroadcast(channel, eventName, eventPayload)
     }
-    const current = privateUserEventBuses.get(userId)
-    const eventListeners = current?.listeners.get(eventName)
-    eventListeners?.forEach((listener) => listener(eventPayload))
+    privateTopicBuses.get(topic)?.listeners.get(eventName)?.forEach((listener) => listener(eventPayload))
   })
   return channel
 }
 
-function privateUserEventBusListenerCount(bus: PrivateUserEventBus): number {
+function privateTopicListenerCount(bus: PrivateTopicBus): number {
   let count = 0
   bus.listeners.forEach((listeners) => {
     count += listeners.size
@@ -390,7 +392,7 @@ export function _resetRealtimeChannelRegistryForTesting(): void {
     if (entry.subscribeWatchdogTimer) clearTimeout(entry.subscribeWatchdogTimer)
   }
   registry.clear()
-  privateUserEventBuses.clear()
+  privateTopicBuses.clear()
   nextChannelId = 1
   nextPrivateUserEventBusListenerId = 1
   clearInterval(staleWatchdogTimer)
