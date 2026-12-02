@@ -114,6 +114,8 @@ export type EmdashSessionCapabilityInjection = {
    * answered, or the budget that starts with this call ran out. The first prompt waits for it.
    */
   awaitToolsListed?: () => Promise<void>;
+  /** Rows this start's capabilities leave in the transcript (a skill that could not be mounted), drawn once it starts. */
+  notices?: readonly import('./runtime-process/host').AcpAnnounceSessionInput['notice'][];
 };
 
 /**

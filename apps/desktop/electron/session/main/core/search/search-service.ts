@@ -8,15 +8,15 @@ import type {
   CommandPaletteQuery,
   SearchItem,
   SearchItemKind,
-  TaskTurnHit,
+  SessionTurnHit,
   WorkspaceFileHit,
 } from '@shared/core/search';
 import type { Project } from '@shared/projects';
 import { sessionEvents } from '../sessions/session-events';
 import { mapSessionRowToSession } from '../sessions/utils';
-import { taskName } from '../sessions/task-name';
+import { sessionName } from '../sessions/session-name';
 import { projectEvents } from '../projects/project-events';
-import { searchTaskTurnMatches } from './task-turn-search';
+import { searchSessionTurnMatches } from './session-turn-search';
 import { textCondition } from './text-condition';
 import { workspaceFileIndexService } from './workspace-file-index-service';
 import { taskTurnIndexStatus } from '@main/db/search-backfill-state';
@@ -101,12 +101,12 @@ class SearchService {
     return results;
   }
 
-  /** What was said in local tasks, newest first: matched off the main thread (task-turn-matches.ts), named here. */
-  async searchTaskTurns(query: string, limit?: number): Promise<TaskTurnHit[]> {
-    const size = Math.min(Math.max(limit ?? 30, 1), 100), hits: TaskTurnHit[] = [];
+  /** What was said in local tasks, newest first: matched off the main thread (session-turn-matches.ts), named here. */
+  async searchSessionTurns(query: string, limit?: number): Promise<SessionTurnHit[]> {
+    const size = Math.min(Math.max(limit ?? 30, 1), 100), hits: SessionTurnHit[] = [];
     const floors = new Map<string, string | null>(), retained = new Set<string>();
     for (let offset = 0; hits.length < size; offset += size) {
-      const batch = await searchTaskTurnMatches(query, size, offset);
+      const batch = await searchSessionTurnMatches(query, size, offset);
       await Promise.all([...new Set(batch.map(hit => hit.sessionId))].filter(id => !floors.has(id))
         .map(async id => { floors.set(id, await nativeConversationHistoryFloor(id)); }));
       for (const { agentDisplayName, messageTime, ...match } of batch) {
@@ -115,7 +115,7 @@ class SearchService {
         const key = JSON.stringify([match.sessionId, match.itemId]);
         if (retained.has(key)) continue;
         retained.add(key);
-        hits.push({ ...match, title: taskName({ id: match.sessionId, config: { agentDisplayName: agentDisplayName ?? undefined } }) });
+        hits.push({ ...match, title: sessionName({ id: match.sessionId, config: { agentDisplayName: agentDisplayName ?? undefined } }) });
         if (hits.length === size) break;
       }
       if (batch.length < size) break;
@@ -141,7 +141,7 @@ class SearchService {
       kind: 'session' as const,
       id: r.id,
       projectId: r.project_id,
-      title: taskName({ id: r.id, config: { agentDisplayName: r.agent_display_name ?? undefined } }),
+      title: sessionName({ id: r.id, config: { agentDisplayName: r.agent_display_name ?? undefined } }),
       lastInteractedAt: r.last_interacted_at,
       subtitle: '',
       score: 0,
@@ -235,7 +235,7 @@ class SearchService {
         }
         for (const c of allSessions) {
           const keywords = [c.branchName, c.linkedIssue?.identifier, c.linkedIssue?.title].filter(Boolean).join(' ');
-          upsertStmt.run('session', c.id, c.projectId, taskName(c), keywords);
+          upsertStmt.run('session', c.id, c.projectId, sessionName(c), keywords);
         }
       })();
 

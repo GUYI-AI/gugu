@@ -20,7 +20,7 @@ function setup(perf: FamilyDeps['perf']) {
   return da
 }
 const ctx = () => ({ callId: 'c', signal: new AbortController().signal, note: () => undefined })
-const readings = () => ({ snapshot: vi.fn(() => ({ cpuPercent: 3 })), history: vi.fn(() => ({ points: [], count: 0 })), capture: vi.fn(async () => ({ seconds: 5, mainThreadBusyMs: 0, longTasks: 0, longTaskMs: 0, tasks: [] })) })
+const readings = () => ({ snapshot: vi.fn(() => ({ cpuPercent: 3 })), history: vi.fn(() => ({ points: [], count: 0 })), capture: vi.fn(async () => ({ seconds: 5, mainThreadBusyMs: 0, longTasks: 0, longTaskMs: 0, sessions: [] })) })
 
 describe('性能读数 perf.*', () => {
   it('登记 3 个工具;连上就是同意,一个都不再另问', () => {

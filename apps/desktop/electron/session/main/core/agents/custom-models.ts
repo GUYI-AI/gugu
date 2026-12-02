@@ -429,7 +429,7 @@ export async function detectCustomModelProtocols(input: DetectCustomModelProtoco
   const apiKey = input.apiKey ?? (input.connectionId ? (await heldConnection(input.connectionId)).key : undefined);
   if (!apiKey) throw new Error('The model’s API key is unavailable on this device');
   const probe = await probeEndpointProtocols({
-    baseUrl: normalizeModelBaseUrl(input.baseUrl), apiKey, modelId: input.modelId, hint: detectModelProtocol(input.baseUrl), env: connectionProbeEnv(),
+    baseUrl: normalizeModelBaseUrl(input.baseUrl), apiKey, modelId: input.modelId, listOnly: input.listOnly, hint: detectModelProtocol(input.baseUrl), env: connectionProbeEnv(),
   });
   const normalized = (endpoints: CustomModelMeta['endpoints']) => endpoints.map((endpoint) => ({ ...endpoint, baseUrl: normalizeModelBaseUrl(endpoint.baseUrl) }));
   return { ...probe, endpoints: normalized(probe.endpoints), ...(probe.refused ? { refused: normalized(probe.refused) } : {}) };

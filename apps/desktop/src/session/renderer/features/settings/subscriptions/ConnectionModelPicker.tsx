@@ -22,10 +22,11 @@ export type ConnectionModelSource =
  * `endpoints`: what the background check found the typed address speaks (only for a `baseUrl` source; may be empty).
  * `undecided`: the protocols the check could not decide, neither taken nor answered no to: it ran out of time, could not
  * reach the address or did not get to ask (gugu-dev#1617).
+ * `reading` with `models`: the address has listed them, and which protocols it speaks is still being asked.
  */
 export type ModelList =
   | { kind: 'waiting' }
-  | { kind: 'reading' }
+  | { kind: 'reading'; models?: string[] }
   | { kind: 'listed'; models: string[]; endpoints?: CustomModelMeta['endpoints']; undecided?: ModelProtocol[] }
   | { kind: 'unlisted'; reason: Extract<ConnectionModelList, { kind: 'unlisted' }>['reason']; endpoints?: CustomModelMeta['endpoints']; refused?: CustomModelMeta['endpoints']; undecided?: ModelProtocol[] }
   | { kind: 'failed'; message: string }
@@ -50,9 +51,16 @@ export function probeModelList(probe: CustomModelProtocolProbe): ModelList {
   return { kind: 'unlisted', reason: unlistedProbeReason(failures), endpoints, ...undecidedField }
 }
 
+/** The models a list names so far: the read's answer, or what the address listed while its protocols are still asked. */
+export function listedModels(list: ModelList): string[] {
+  return list.kind === 'listed' || list.kind === 'reading' ? list.models ?? [] : []
+}
+
 /**
  * key / 地址一变就重读(表单里打字时等 400ms 停下再读);已存的连接立刻读。A list read for another source is never returned:
  * from the render the source changes in, the answer is `reading` until the new read lands.
+ * An address's protocol check sends a generating request per protocol and can run to its deadline; the list it reads
+ * first is asked for on its own beside it, so the models are offered as soon as the address lists them.
  */
 export function useConnectionModelList(
   machine: string | null,
@@ -69,7 +77,14 @@ export function useConnectionModelList(
         try {
           const client = await getAgentConfigRuntimeClient(machine)
           if ('baseUrl' in input) {
+            let checked = false
+            void client.detectCustomModelProtocols({ ...input, listOnly: true }).then((listing) => {
+              // A list that failed says nothing the whole check will not say with its own answer.
+              if (!cancelled && !checked && listing.success && listing.data.models.length)
+                setRead({ key: sourceKey, list: { kind: 'reading', models: listing.data.models } })
+            }, () => {})
             const result = await client.detectCustomModelProtocols(input)
+            checked = true
             if (cancelled) return
             setRead({ key: sourceKey, list: result.success ? probeModelList(result.data) : { kind: 'failed', message: errorText(result.error) } })
             return
@@ -110,8 +125,9 @@ export function ModelNameField({ list, from, value, onChange, placeholder }: {
 }) {
   const { translate } = useSessionMessages()
   const [kept, setKept] = useState<{ from: string; models: string[] } | null>(null)
-  if (list.kind === 'listed' && (kept?.from !== from || kept.models !== list.models)) setKept({ from, models: list.models })
-  const models = list.kind === 'listed' ? list.models : kept?.from === from ? kept.models : []
+  const listed = listedModels(list)
+  if (listed.length && (kept?.from !== from || kept.models !== listed)) setKept({ from, models: listed })
+  const models = listed.length ? listed : kept?.from === from ? kept.models : []
   const note = list.kind === 'failed' ? list.message
     : list.kind === 'unlisted' && list.reason === 'no-list' ? translate('subscriptions.connections.modelsUnlisted.no-list')
       : list.kind === 'reading' && !models.length ? translate('subscriptions.connections.modelsReading') : ''

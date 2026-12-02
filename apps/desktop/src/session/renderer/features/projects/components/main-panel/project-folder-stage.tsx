@@ -357,7 +357,7 @@ export function useProjectFolderStage(projectId: string, { floating = false, onC
   const { translate } = useSessionMessages();
   const { rowId, memberIds, displayName } = projectStageIdentity(projectId, header);
   const folders = useProjectFolders(rowId, memberIds);
-  const thisComputer: AttachMachine = { id: null, label: translate('task.deviceLocal'), online: true, kind: 'computer' };
+  const thisComputer: AttachMachine = { id: null, label: translate('session.deviceLocal'), online: true, kind: 'computer' };
   const machineOf = (deviceId: string | null): FolderCardMachine => (deviceId ? describeMachine(deviceId) : thisComputer);
   // 「+」能挂到的机器:这台电脑 + 名下每台机器(此刻连不上的列着、灰掉)。
   const attachMachines: AttachMachine[] = [thisComputer, ...remoteHostsStore.pickableMachineIds().map(describeMachine)];

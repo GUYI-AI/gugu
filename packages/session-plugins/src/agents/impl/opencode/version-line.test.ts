@@ -57,7 +57,7 @@ describe('opencode --version', () => {
       executionContext: contextPrinting('opencode v2.4.3\n'),
     });
     await expect(refused).rejects.toMatchObject({ code: 'runtime-version-unsupported', installedVersion: '2.4.3' });
-    await expect(refused).rejects.toThrow(/does not support harness runtime 2\.0\.0 or newer; found .*hint: taskError\.opencodeTerminalUnsupported/);
+    await expect(refused).rejects.toThrow(/does not support harness runtime 2\.0\.0 or newer; found .*hint: sessionError\.opencodeTerminalUnsupported/);
   });
 
   it('a readable version below the floor is still refused', async () => {

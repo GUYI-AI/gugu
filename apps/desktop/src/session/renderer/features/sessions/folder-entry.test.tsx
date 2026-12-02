@@ -49,7 +49,7 @@ vi.mock('@renderer/lib/commands/use-command-provider', () => ({
   useCommandProvider: ({ getCommands }: { getCommands: () => { execute: () => void }[] }) => { h.command = getCommands()[0]?.execute; },
 }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({
-  translate: (key: string) => ({ 'workspace.sideTask': 'Side chat', 'workspace.review': 'Review', 'workspace.terminal': 'Terminal', 'workspace.browser': 'Browser', 'remotePorts.tool': 'Ports', 'extensions.appsSection': 'Apps', 'extensions.addAction': 'Add App', 'task.addPanel': 'Add panel' } as Record<string, string>)[key] ?? key,
+  translate: (key: string) => ({ 'workspace.sideTask': 'Side chat', 'workspace.review': 'Review', 'workspace.terminal': 'Terminal', 'workspace.browser': 'Browser', 'remotePorts.tool': 'Ports', 'extensions.appsSection': 'Apps', 'extensions.addAction': 'Add App', 'session.addPanel': 'Add panel' } as Record<string, string>)[key] ?? key,
 }) }));
 vi.mock('react-i18next', async (importOriginal) => ({ ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string) => ({ 'header.folder': 'Folder' } as Record<string, string>)[key] ?? key }) }));
 vi.mock('@/store/chatContext', () => ({ useChatStore: () => ({ chats: h.chats }) }));

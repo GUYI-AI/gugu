@@ -8,7 +8,7 @@ import { Checkbox } from '@renderer/lib/ui/checkbox';
 import { Input } from '@renderer/lib/ui/input';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import type { ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
+import { listedModels, type ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
 
 type ModelSettings = Partial<Omit<CustomModelEntry, 'id'>>;
 type ModelSettingsUpdate = (entry: ModelSettings | undefined) => ModelSettings;
@@ -80,9 +80,11 @@ export function CustomModelCatalog({ list, enabled, entries, onChange, allowManu
   const { translate } = useSessionMessages();
   const labelId = useId();
   const [manualModel, setManualModel] = useState('');
-  const available = list.kind === 'listed' ? list.models : [];
+  const available = listedModels(list);
   const ids = [...new Set([...available, ...enabled, ...entries.keys()])];
-  const status = list.kind === 'reading' ? 'subscriptions.connections.modelsReading'
+  // Every model the address lists, after the ones already on, in the list's order.
+  const missing = available.filter(id => !enabled.includes(id));
+  const status = list.kind === 'reading' && !available.length ? 'subscriptions.connections.modelsReading'
     // Said as one model's name field says it: the names are typed below.
     : list.kind === 'unlisted' && list.reason === 'no-list' ? 'subscriptions.connections.modelsUnlisted.no-list'
     : ids.length === 0 && !allowManual ? 'subscriptions.connections.modelsWaiting' : null;
@@ -93,6 +95,8 @@ export function CustomModelCatalog({ list, enabled, entries, onChange, allowManu
     <div className="flex flex-wrap items-center gap-2">
       <span id={labelId} className="gg-model-field-label">{translate('subscriptions.connections.models')}</span>
       {status && <span id={statusId} role="status" className="text-[length:var(--font-caption)]">{translate(status)}</span>}
+      {available.length > 0 && <Button type="button" variant="ghost" size="sm" className="ms-auto" data-testid="custom-model-add-all"
+        disabled={!missing.length} onClick={() => onChange([...enabled, ...missing])}>{translate('customModels.addAllListed')}</Button>}
     </div>
     <ModelCatalogPicker ids={ids} value={enabled} onChange={onChange} entries={entries} labelId={labelId} statusId={statusId} />
     {allowManual && <div className="flex items-center gap-2">

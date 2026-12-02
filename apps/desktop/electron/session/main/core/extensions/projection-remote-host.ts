@@ -1,7 +1,7 @@
 import type { DeviceRpcHandlerContext, DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder';
 import { LIVE_WINDOW_SOURCES_CHANGED, type LiveWindowResourceDescriptor } from '@shared/extensions/live-window-protocol';
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
-import { readTaskPageControl, type TaskPageControl, type TaskPageControlResult, type TaskPageState } from '@shared/browser-task-page';
+import { readSessionAppPageControl, type SessionAppPageControl, type SessionAppPageControlResult, type SessionAppPageState } from '@shared/browser-session-app-page';
 import { log } from '@main/lib/logger';
 
 /**
@@ -22,16 +22,16 @@ export const PROJECTION_REMOTE_VIEWERS = 32;
 /** An App's projection in a session there, or (`page: true`) that task's own browser page, which is gugu's. */
 export type ProjectionRemoteAppWatch = { app: string; version: string; session: string; source: string; presentation?: 1 };
 export type ProjectionRemotePacketEvent = { type: typeof PROJECTION_REMOTE_PACKET; watch: string; packet: ProjectionHostPacket };
-export type ProjectionRemotePageStateEvent = { type: typeof PROJECTION_REMOTE_PAGE_STATE; watch: string; state: TaskPageState };
+export type ProjectionRemotePageStateEvent = { type: typeof PROJECTION_REMOTE_PAGE_STATE; watch: string; state: SessionAppPageState };
 
-type Viewer = { receive(packet: unknown): Promise<void>; control?(control: TaskPageControl): Promise<TaskPageControlResult>; close(): void };
+type Viewer = { receive(packet: unknown): Promise<void>; control?(control: SessionAppPageControl): Promise<SessionAppPageControlResult>; close(): void };
 export interface ProjectionRemoteSources {
   list?(sessionId: string): Promise<LiveWindowResourceDescriptor[]>;
   observe?(sessionId: string, changed: () => void): () => void;
   /** Admit a viewer for this App's projection in this session, on this machine; throws a coded refusal. */
   connect(input: ProjectionRemoteAppWatch, send: (packet: ProjectionHostPacket) => void): Promise<Viewer>;
   /** The task's own browser page on this machine, with its toolbar's state. */
-  page(session: string, send: (packet: ProjectionHostPacket) => void, state: (state: TaskPageState) => void, presentation?: boolean): Promise<Viewer>;
+  page(session: string, send: (packet: ProjectionHostPacket) => void, state: (state: SessionAppPageState) => void, presentation?: boolean): Promise<Viewer>;
 }
 
 const ID = /^[A-Za-z0-9_-]{8,128}$/;
@@ -113,7 +113,7 @@ export function createProjectionRemoteHost(sources: () => ProjectionRemoteSource
             if (entry?.viewer === viewer) { viewers.delete(watch); entry.stop(); }
           }
         };
-        const state = (state: TaskPageState) => {
+        const state = (state: SessionAppPageState) => {
           void Promise.resolve(ctx.publishEvent({ type: PROJECTION_REMOTE_PAGE_STATE, watch, state } satisfies ProjectionRemotePageStateEvent))
             .catch((error: unknown) => log.warn('[projection-remote] page state push failed', { error: String(error) }));
         };
@@ -146,7 +146,7 @@ export function createProjectionRemoteHost(sources: () => ProjectionRemoteSource
     },
     [PROJECTION_REMOTE_RPC.control]: async (payload) => {
       const body = (payload ?? {}) as { watch?: unknown; control?: unknown };
-      const control = readTaskPageControl(body.control);
+      const control = readSessionAppPageControl(body.control);
       if (Object.keys(body).some(key => !['watch', 'control'].includes(key)) || !text(body.watch) || !control) {
         return refuse('invalid_payload', 'watch and a page control are required');
       }

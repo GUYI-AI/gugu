@@ -227,7 +227,7 @@ describe('SessionStartFailedView — the harness version is newer than this Gugu
     retrying: false,
     runtimeUpgrade: {
       providerId: 'opencode', installedVersion: '2.4.3', supportedFloor: '1.18.23', executable: '/u/bin/opencode',
-      unsupportedFrom: '2.0.0', unsupportedHintKey: 'taskError.opencodeTerminalUnsupported',
+      unsupportedFrom: '2.0.0', unsupportedHintKey: 'sessionError.opencodeTerminalUnsupported',
     },
   };
 

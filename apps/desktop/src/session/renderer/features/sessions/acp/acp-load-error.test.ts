@@ -12,10 +12,10 @@ function spawnFailed(data: Record<string, string>) {
 describe('toLoadError — runtime version', () => {
   it('a version newer than supported carries the limit and what to install', () => {
     const error = toLoadError(spawnFailed({
-      installedVersion: '2.4.3', supportedFloor: '1.18.0', unsupportedFrom: '2.0.0', unsupportedHintKey: 'taskError.opencodeTerminalUnsupported',
+      installedVersion: '2.4.3', supportedFloor: '1.18.0', unsupportedFrom: '2.0.0', unsupportedHintKey: 'sessionError.opencodeTerminalUnsupported',
     }));
     expect(error).toMatchObject({
-      kind: 'runtime_upgrade', installedVersion: '2.4.3', unsupportedFrom: '2.0.0', unsupportedHintKey: 'taskError.opencodeTerminalUnsupported',
+      kind: 'runtime_upgrade', installedVersion: '2.4.3', unsupportedFrom: '2.0.0', unsupportedHintKey: 'sessionError.opencodeTerminalUnsupported',
     });
   });
 

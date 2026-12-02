@@ -57,7 +57,7 @@ export const OPENCODE_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
  */
 const OPENCODE_V2_TERMINAL_UNSUPPORTED = {
   unsupportedFrom: '2.0.0',
-  unsupportedHintKey: 'taskError.opencodeTerminalUnsupported',
+  unsupportedHintKey: 'sessionError.opencodeTerminalUnsupported',
 } as const;
 
 export const opencodeSessionBundleDescriptor = {

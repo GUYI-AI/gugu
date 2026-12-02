@@ -20,7 +20,7 @@ vi.mock('@/store/contactsContext', async (original) => ({
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => false }))
 vi.mock('@/session/shared/remote-sessions/session-directory', async (original) => ({
   ...await original<typeof import('@/session/shared/remote-sessions/session-directory')>(),
-  usePhoneTaskDirectory: vi.fn(),
+  usePhoneSessionDirectory: vi.fn(),
   useLiveDeviceSessions: () => ({}),
 }))
 

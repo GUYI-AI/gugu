@@ -52,7 +52,7 @@ export const TabBarAddMenu = observer(function TabBarAddMenu({ chatId }: { chatI
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label={translate('task.addPanel')}
+            aria-label={translate('session.addPanel')}
             data-testid={chatId ? 'block-panel-plus' : undefined}
           />
         }
@@ -60,7 +60,7 @@ export const TabBarAddMenu = observer(function TabBarAddMenu({ chatId }: { chatI
         <Plus className="size-3.5" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-44">
-        {chatId ? <ChatAddItems chatId={chatId} /> : <TaskAddItems />}
+        {chatId ? <ChatAddItems chatId={chatId} /> : <SessionAddItems />}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -71,7 +71,7 @@ export const TabBarAddMenu = observer(function TabBarAddMenu({ chatId }: { chatI
 });
 
 /** 任务页一格的那几项:文件夹(第一项,和对话的「+」同一个位置)、给这条会话加的(侧会话、审阅、终端、浏览器、端口)。 */
-const TaskAddItems = observer(function TaskAddItems() {
+const SessionAddItems = observer(function SessionAddItems() {
   const { translate } = useSessionMessages();
   const sessionView = useWorkspaceViewModel();
   const { projectId, sessionId } = useSessionViewContext();

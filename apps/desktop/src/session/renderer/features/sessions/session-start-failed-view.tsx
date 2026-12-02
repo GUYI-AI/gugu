@@ -50,7 +50,7 @@ function FailureButtons({ buttons, retrying }: { buttons: GuguReasonButton[]; re
             onClick={button.run}
             data-testid={BUTTON_TEST_IDS[button.kind]}
           >
-            {reruns && retrying ? translate('taskError.sessionStartRetrying') : button.label}
+            {reruns && retrying ? translate('sessionError.sessionStartRetrying') : button.label}
           </Button>
         );
       })}
@@ -108,7 +108,7 @@ export function SessionStartFailedView({
       data-reason={reason ?? 'harness'}
     >
       <p className="max-w-[32ch] text-center text-[length:var(--font-caption)] leading-normal opacity-60">
-        {translate('taskError.sessionStartFailed')}
+        {translate('sessionError.sessionStartFailed')}
       </p>
       {failure.runtimeUpgrade ? (
         <RuntimeUpgradeNotice requirement={failure.runtimeUpgrade} disabled={failure.retrying} onPanelClosed={onRetry} />
@@ -211,7 +211,7 @@ function RuntimeUpgradeNotice({
         {hintKey ? <p data-testid="session-runtime-unsupported-hint">{translate(hintKey)}</p> : null}
         {requirement.executable ? (
           <p className="break-all font-mono text-[length:var(--font-caption)] opacity-60">
-            {translate('taskError.runtimeUpgradeExecutable', { executable: requirement.executable })}
+            {translate('sessionError.runtimeUpgradeExecutable', { executable: requirement.executable })}
           </p>
         ) : null}
       </div>
@@ -221,7 +221,7 @@ function RuntimeUpgradeNotice({
   return (
     <div className="flex max-w-[64ch] flex-col items-center gap-2 text-center text-sm" data-testid="session-runtime-upgrade">
       <p data-testid="session-start-failure-detail">
-        {harnessName === null ? <Unknown className="w-64" /> : translate('taskError.runtimeUpgradeRequired', {
+        {harnessName === null ? <Unknown className="w-64" /> : translate('sessionError.runtimeUpgradeRequired', {
           harnessName,
           supportedFloor: requirement.supportedFloor,
           installedVersion: requirement.installedVersion,
@@ -229,7 +229,7 @@ function RuntimeUpgradeNotice({
       </p>
       {requirement.executable ? (
         <p className="break-all font-mono text-[length:var(--font-caption)] opacity-60">
-          {translate('taskError.runtimeUpgradeExecutable', { executable: requirement.executable })}
+          {translate('sessionError.runtimeUpgradeExecutable', { executable: requirement.executable })}
         </p>
       ) : null}
       <Button
@@ -239,9 +239,9 @@ function RuntimeUpgradeNotice({
         onClick={() => setPanelOpen(true)}
         data-testid="session-runtime-upgrade-open-installer"
       >
-        {harnessName === null ? <Unknown className="w-24" /> : translate('taskError.runtimeUpgradeOpenInstaller', { harnessName })}
+        {harnessName === null ? <Unknown className="w-24" /> : translate('sessionError.runtimeUpgradeOpenInstaller', { harnessName })}
       </Button>
-      <p className="text-[length:var(--font-caption)] opacity-60">{translate('taskError.runtimeUpgradeSelfHint')}</p>
+      <p className="text-[length:var(--font-caption)] opacity-60">{translate('sessionError.runtimeUpgradeSelfHint')}</p>
       <AgentDetailModal
         agentId={panelOpen ? requirement.providerId : null}
         onClose={() => {

@@ -83,15 +83,15 @@ describe('turn outcome measurement', () => {
       kind: 'error',
       phoneInterruption: { jobId: 'phone-job', retryable: true },
     } satisfies TurnOutcomeItem['outcome'];
-    const onRetryPhoneTask = vi.fn(async () => true);
-    const canRetryPhoneTask = vi.fn(() => false);
+    const onRetryPhoneSession = vi.fn(async () => true);
+    const canRetryPhoneSession = vi.fn(() => false);
     const width = 120;
     const compact = measure(outcome, { width });
 
-    expect(measure(outcome, { width, commands: { onRetryPhoneTask } })).toBeGreaterThan(compact);
-    expect(measure(outcome, { width, commands: { onRetryPhoneTask, canRetryPhoneTask } })).toBe(compact);
-    expect(canRetryPhoneTask).toHaveBeenCalledWith('phone-job');
-    expect(onRetryPhoneTask).not.toHaveBeenCalled();
+    expect(measure(outcome, { width, commands: { onRetryPhoneSession } })).toBeGreaterThan(compact);
+    expect(measure(outcome, { width, commands: { onRetryPhoneSession, canRetryPhoneSession } })).toBe(compact);
+    expect(canRetryPhoneSession).toHaveBeenCalledWith('phone-job');
+    expect(onRetryPhoneSession).not.toHaveBeenCalled();
   });
 
   it('reserves a rewind action on a refused turn when the prompt can be reverted', () => {

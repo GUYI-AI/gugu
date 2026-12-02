@@ -418,7 +418,7 @@ export function useHistoryBulk(deps: {
           });
         } else if (undoable) {
           toast({
-            title: done.length === 1 ? t('task.archivedToast') : t('sessionHistory.archivedMany', { count: done.length }),
+            title: done.length === 1 ? t('session.archivedToast') : t('sessionHistory.archivedMany', { count: done.length }),
             duration: UNDO_DWELL_MS,
             action: {
               label: t('sessionHistory.undo'),

@@ -9,7 +9,7 @@ import {
 } from '@/lib/sampleProject';
 import { forgetSampleProjectOnScreen } from '@renderer/app/screen-layout-actions';
 import { openChatOnScreen } from '@renderer/features/chats/open-chat';
-import { prepareProjectTask } from '@renderer/features/projects/project-task-entry';
+import { prepareProjectSession } from '@renderer/features/projects/project-session-entry';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { asMounted, getProjectManagerStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
 import { composerDrafts, projectDraftKey, type ComposerHandoff } from '@renderer/features/sessions/composer-drafts';
@@ -48,7 +48,7 @@ export const SampleComposer = observer(function SampleComposer({ ownerId, conten
   const { translate, locale } = useSessionMessages();
   const agentNotice = useSampleAgentNotice();
   const name = translate('projects.sample.name');
-  const verb = useMemo(() => composerVerbLook('task', { label: translate('taskDispatch.task') }), [translate]);
+  const verb = useMemo(() => composerVerbLook('task', { label: translate('sessionDispatch.task') }), [translate]);
   const progress = sampleConversionOf(ownerId);
   const working = progress.status === 'working';
   const failure = progress.failure;
@@ -196,7 +196,7 @@ function sampleConversionHost(userId: string, turn: ComposerHandoff, translate: 
     handOff: (projectId) => {
       const draft = composerDrafts.forKey(SAMPLE_DRAFT_KEY);
       draft.setHandoff(turn);
-      prepareProjectTask(projectId, SAMPLE_DRAFT_KEY);
+      prepareProjectSession(projectId, SAMPLE_DRAFT_KEY);
       if (composerDrafts.forKey(projectDraftKey(projectId)) !== draft) {
         draft.setHandoff(null);
         throw new Error(`project ${projectId} already has an unsent first message`);
