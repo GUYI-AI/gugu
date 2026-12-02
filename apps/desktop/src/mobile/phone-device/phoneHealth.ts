@@ -198,13 +198,47 @@ export function buildHealthSummary(input: HealthSummaryInput): HealthSummary {
   const nights = buildNights(input.sleep)
   const sleepByDate = new Map(nights.map((n) => [n.date, n.asleep_minutes]))
   const hrvByDate = dailyAverage(input.hrv)
-  const all = healthDays(input.daily, sleepByDate, hrvByDate)
+  const all: HealthDay[] = input.daily.map((d) => ({
+    date: d.date,
+    steps: d.steps ?? null,
+    distance_m: d.distance_m ?? null,
+    active_kcal: d.active_kcal ?? null,
+    resting_hr: d.resting_hr ?? null,
+    hr_avg: d.hr_avg ?? null,
+    hr_min: d.hr_min ?? null,
+    hr_max: d.hr_max ?? null,
+    hrv_ms: hrvByDate.get(d.date) ?? null,
+    exercise_minutes: d.exercise_ms === null || d.exercise_ms === undefined ? null : minutes(d.exercise_ms),
+    sleep_minutes: sleepByDate.get(d.date) ?? null,
+  }))
   const shown = all.slice(-input.days)
   const granted = new Set<string>(input.status.granted_types)
-  const signals = healthSignals(all, shown, granted)
+  const signalTypes: Record<HealthSignalKey, HealthType> = { sleep: 'sleep', steps: 'steps', resting_hr: 'resting_heart_rate', hrv: 'hrv', active_kcal: 'active_calories' }
+  const signals: HealthSignal[] = (Object.keys(SIGNAL_OF) as HealthSignalKey[])
+    .filter((key) => granted.has(signalTypes[key]))
+    .map((key) => {
+      const pick = SIGNAL_OF[key]
+      // 步数 / 活动消耗:看今天(还没过完,不和基线比);其余看最近一个有数据的那天,和它之前那几天比。
+      const cumulative = key === 'steps' || key === 'active_kcal'
+      const index = cumulative ? all.length - 1 : findLastIndex(all, (d) => pick(d) !== null)
+      const day = index >= 0 ? all[index]! : null
+      const value = day ? pick(day) : null
+      const history = index >= 0 ? all.slice(0, index).map(pick) : []
+      const { baseline, status } = cumulative
+        ? { baseline: baselineStatus(key, null, history).baseline, status: null }
+        : baselineStatus(key, value, history)
+      return {
+        key,
+        date: day?.date ?? null,
+        value,
+        unit: SIGNAL_UNITS[key],
+        baseline: baseline === null ? null : Math.round(baseline),
+        status,
+        series: shown.map((d) => ({ date: d.date, value: pick(d) })),
+      }
+    })
   const today = localDate(input.now)
-  const lastNight = nights.at(-1) ?? null
-  const firstShown = shown[0]?.date ?? today
+  const lastNight = nights.at(-1), firstShown = shown[0]?.date ?? today
   return {
     v: HEALTH_SUMMARY_VERSION,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'unknown',
@@ -225,53 +259,6 @@ export function buildHealthSummary(input: HealthSummaryInput): HealthSummary {
     },
     unreadable: input.unreadable,
   }
-}
-
-function healthDays(
-  daily: NativeHealthDay[],
-  sleepByDate: ReadonlyMap<string, number>,
-  hrvByDate: ReadonlyMap<string, number>,
-): HealthDay[] {
-  return daily.map((d) => ({
-    date: d.date,
-    steps: d.steps ?? null,
-    distance_m: d.distance_m ?? null,
-    active_kcal: d.active_kcal ?? null,
-    resting_hr: d.resting_hr ?? null,
-    hr_avg: d.hr_avg ?? null,
-    hr_min: d.hr_min ?? null,
-    hr_max: d.hr_max ?? null,
-    hrv_ms: hrvByDate.get(d.date) ?? null,
-    exercise_minutes: d.exercise_ms === null || d.exercise_ms === undefined ? null : minutes(d.exercise_ms),
-    sleep_minutes: sleepByDate.get(d.date) ?? null,
-  }))
-}
-
-function healthSignals(all: readonly HealthDay[], shown: readonly HealthDay[], granted: ReadonlySet<string>): HealthSignal[] {
-  const signalTypes: Record<HealthSignalKey, HealthType> = { sleep: 'sleep', steps: 'steps', resting_hr: 'resting_heart_rate', hrv: 'hrv', active_kcal: 'active_calories' }
-  return (Object.keys(SIGNAL_OF) as HealthSignalKey[])
-    .filter((key) => granted.has(signalTypes[key]))
-    .map((key) => {
-      const pick = SIGNAL_OF[key]
-      // 步数 / 活动消耗:看今天(还没过完,不和基线比);其余看最近一个有数据的那天,和它之前那几天比。
-      const cumulative = key === 'steps' || key === 'active_kcal'
-      const index = cumulative ? all.length - 1 : findLastIndex(all, (d) => pick(d) !== null)
-      const day = index >= 0 ? all[index]! : null
-      const value = day ? pick(day) : null
-      const history = index >= 0 ? all.slice(0, index).map(pick) : []
-      const { baseline, status } = cumulative
-        ? { baseline: baselineStatus(key, null, all.slice(0, -1).map(pick)).baseline, status: null }
-        : baselineStatus(key, value, history)
-      return {
-        key,
-        date: day?.date ?? null,
-        value,
-        unit: SIGNAL_UNITS[key],
-        baseline: baseline === null ? null : Math.round(baseline),
-        status,
-        series: shown.map((d) => ({ date: d.date, value: pick(d) })),
-      }
-    })
 }
 
 function findLastIndex<T>(list: readonly T[], test: (item: T) => boolean): number {
