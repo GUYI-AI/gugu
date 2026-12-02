@@ -1,5 +1,6 @@
 import { Fragment, useRef, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { cn } from '@/lib/cn'
 import { MessageSquare, X } from '@/lib/icons'
 import { useMobileShell } from '../../hooks/useMobileShell'
@@ -78,18 +79,13 @@ const TOPIC_ROW_STYLE: CSSProperties = { paddingLeft: 40 }
 const MORE_TOPICS_STYLE: CSSProperties = { width: '100%', justifyContent: 'flex-start', paddingLeft: 40, color: 'var(--text-tertiary)' }
 const TOPIC_MARK = <MessageSquare size={13} className="shrink-0 self-center" style={{ color: 'var(--text-tertiary)' }} />
 
-/**
- * Pick chats, several at once, in the invite picker's (MemberPicker) clothes: a title, a search field, the picked as chips,
- * each chat with a round tick and its topics under it. The forward sheet (ForwardMessageDialog), 「添加群或项目」 (AppPlaces)
- * and an App's dispatch (DispatchSheet) are this one sheet; which rows a search leaves, what a row says and what the pick is
- * for are the caller's. Each row carries its chat id in `data-pick-row`.
- */
-export function ChatPickSheet(props: ChatPickSheetProps) {
-  const { t } = useTranslation('messaging')
-  const mobile = useMobileShell()
-  const { rows, sections = [], selected, query, actionDisabled = false, single = false } = props
-  // A chip outlives the search that hid its row: every row seen is kept by id.
-  const seen = useRef(new Map<string, ChatPickRow>()).current
+function renderChatPickRows(
+  props: ChatPickSheetProps,
+  seen: Map<string, ChatPickRow>,
+  mobile: boolean,
+  t: TFunction<'messaging'>,
+): ReactNode[] {
+  const { rows, sections = [], selected, single = false } = props
   const renderRow = (row: ChatPickRow, topic = false): ReactNode => {
     seen.set(row.id, row)
     return (
@@ -115,12 +111,27 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       </Fragment>
     )
   }
-  const list = [...rows.map((row) => renderRow(row)), ...sections.map((section) => section.rows.length > 0 && (
+  return [...rows.map((row) => renderRow(row)), ...sections.map((section) => section.rows.length > 0 && (
     <div key={section.id} data-pick-section={section.id}>
       <SectionLabel>{section.title}</SectionLabel>
       {section.rows.map((row) => renderRow(row))}
     </div>
   ))]
+}
+
+/**
+ * Pick chats, several at once, in the invite picker's (MemberPicker) clothes: a title, a search field, the picked as chips,
+ * each chat with a round tick and its topics under it. The forward sheet (ForwardMessageDialog), 「添加群或项目」 (AppPlaces)
+ * and an App's dispatch (DispatchSheet) are this one sheet; which rows a search leaves, what a row says and what the pick is
+ * for are the caller's. Each row carries its chat id in `data-pick-row`.
+ */
+export function ChatPickSheet(props: ChatPickSheetProps) {
+  const { t } = useTranslation('messaging')
+  const mobile = useMobileShell()
+  const { rows, sections = [], selected, query, actionDisabled = false, single = false } = props
+  // A chip outlives the search that hid its row: every row seen is kept by id.
+  const seen = useRef(new Map<string, ChatPickRow>()).current
+  const list = renderChatPickRows(props, seen, mobile, t)
   const chips = single ? [] : [...selected].flatMap((id) => seen.get(id) ?? [])
   const action = (
     <Button variant="primary" size={mobile ? 'sm' : 'md'} onClick={props.onAction} disabled={actionDisabled} data-testid={`${props.testId}-action`}>

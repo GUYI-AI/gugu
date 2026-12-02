@@ -1828,9 +1828,8 @@ export class SessionManager implements InboundRouter {
   }
 
   /**
-   * #6396 宿主告诉这条会话一件事:
-   *   - `notice` —— 在转录里画一行(存进历史、❌ 不进 agent 的上下文),例如它的 agent 登记时名字已被占用
-   *     (名字不在 agent 的上下文里,要知道就调 profile_whoami,#6490);
+   * 宿主告诉这条会话一件事:
+   *   - `notice` —— 在转录里画一行(存进历史、❌ 不进 agent 的上下文),例如有技能没挂上(`skill-unmounted`);
    *   - `turnContext` —— #6387 扩展的「附带」:随下一轮进去、**进转录**、同键替换,见 `SessionCell.setTurnContext`。
    * 会话还在起 ⇒ 附带照挂(随首轮进去),行等 ready 再画。记录在 `start` 被调用的那一拍就建出来了,
    * 所以宿主只要等到 startSession 发出去就能递到。会话不在本 worker 里、或已经丢了 ⇒ `delivered: false`,
@@ -1864,7 +1863,6 @@ export class SessionManager implements InboundRouter {
       code: notice.code,
       detail: notice.detail,
       ...(notice.effectiveValue !== undefined ? { effectiveValue: notice.effectiveValue } : {}),
-      ...(notice.previousValue !== undefined ? { previousValue: notice.previousValue } : {}),
       ...(notice.explanation !== undefined ? { explanation: notice.explanation } : {}),
     });
   }
