@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { act, useState, type ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { LocalizationProvider, setLocalePreference } from '@/i18n'
@@ -9,6 +9,8 @@ import type { ActiveMemberProfile } from '@/components/memberProfileModels'
 import { PhoneComposerControl, PhoneComposerControlRow, PhoneComposerSheet } from '@/mobile/composer/PhoneComposerControls'
 import { PhoneRoomComposerControls } from '@/mobile/chat/PhoneRoomComposerControls'
 import { PhoneSkillsManager } from '@/mobile/local-agent/PhoneSessionSkillsButton'
+import { invokePhoneHost } from '@/mobile/local-agent/phoneHostRpc'
+import { phoneSessionSkills } from '@/mobile/local-agent/phoneSessionSkills'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { NATIVE_BACK_EVENT } from '@/components/ui/sheetStack'
@@ -60,7 +62,31 @@ function direction(id: string, open: boolean) {
 }
 afterEach(() => {
   harness?.cleanup(); harness = null; closed.mockClear()
+  vi.mocked(invokePhoneHost).mockClear()
   document.documentElement.removeAttribute('data-phone-shell'); document.documentElement.removeAttribute('data-theme')
+})
+
+it('saves the skills against the revision the draft started on and keeps a rejected draft open', async () => {
+  await mount(<Skills />)
+  await page.getByTestId('phone-skill-edit-11111111-1111-4111-8111-111111111111').click()
+  const name = page.getByTestId('phone-skill-name')
+  const save = page.getByTestId('phone-skills-save')
+  await name.fill('保留的技能草稿')
+  await expect.element(save).toBeEnabled()
+  await act(async () => {
+    phoneSessionSkills.at('phone', 'session').set((current) => current && { ...current, revision: 2 })
+  })
+  vi.mocked(invokePhoneHost).mockRejectedValueOnce(new Error('技能版本已变动'))
+
+  await save.click()
+  await expect.element(page.getByTestId('phone-skills-error')).toHaveTextContent('技能版本已变动')
+  expect(invokePhoneHost).toHaveBeenCalledWith('phone', 'sessionTimeline.phoneSkillsSet', [{
+    conversationId: 'session',
+    expectedRevision: 1,
+    skills: [expect.objectContaining({ name: '保留的技能草稿' })],
+  }])
+  await expect.element(name).toHaveValue('保留的技能草稿')
+  expect(closed).not.toHaveBeenCalled()
 })
 it.each(['light', 'dark'] as const)('%s: the shared menu reflects open state and closes both root and child views with the same close action', async theme => {
   await mount(<Menus />, theme)
