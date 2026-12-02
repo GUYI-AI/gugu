@@ -168,6 +168,39 @@ describe('#2503 fork 继承源会话的 composer 模型选择', () => {
     await expect(sessionPlatformModel('conv-plain')).resolves.toBeUndefined();
   });
 
+  it('rejects a fork without a provider session before writing either the choice or the session', async () => {
+    const id = 'conv-fork-no-provider-session';
+    await expect(attachAgentToSession({
+      id,
+      projectId: PROJECT,
+      workspaceId: 'workspace-1',
+      provider: 'claude',
+      platformModel: { modelId: 'glm-5.2' },
+      origin: { kind: 'fork', forkedFrom: { sessionId: SOURCE } },
+    })).rejects.toThrow('fork needs the source provider session id');
+
+    await expect(sessionPlatformModel(id)).resolves.toBeUndefined();
+    expect(fixture.sqlite.prepare('SELECT id FROM sessions WHERE id = ?').get(id)).toBeUndefined();
+    expect(mocks.startSession).not.toHaveBeenCalled();
+  });
+
+  it('persists an ACP session and its explicit choice without starting a PTY session', async () => {
+    const id = 'conv-acp-lazy-start';
+    await attachAgentToSession({
+      id,
+      projectId: PROJECT,
+      workspaceId: 'workspace-1',
+      provider: 'claude',
+      runtime: 'acp',
+      platformModel: null,
+      origin: { kind: 'create', firstUtterance: 'Start here' },
+    });
+
+    expect(fixture.sqlite.prepare('SELECT id FROM sessions WHERE id = ?').get(id)).toEqual({ id });
+    await expect(sessionPlatformModel(id)).resolves.toBeNull();
+    expect(mocks.startSession).not.toHaveBeenCalled();
+  });
+
   // 状态写入者从进程内的出生事实开日志;出生晚于 spawn,hook 就可能先到,出生反而盖掉它们。
   describe('出生先于开口', () => {
     let order: string[];
@@ -193,6 +226,7 @@ describe('#2503 fork 继承源会话的 composer 模型选择', () => {
       });
       await expect(fork('conv-birth-failed')).rejects.toThrow('spawn failed');
       expect(order).toEqual(['born', 'spawn']);
+      expect(fixture.sqlite.prepare('SELECT id FROM sessions WHERE id = ?').get('conv-birth-failed')).toEqual({ id: 'conv-birth-failed' });
     });
   });
 });
