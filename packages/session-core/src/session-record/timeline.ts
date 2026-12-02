@@ -1117,7 +1117,7 @@ class RecordTimeline implements SessionTimeline {
     const turns = this.currentTurns();
     this.cancelRequestsFromEndedTurns(turns);
     const nextSeq = this.seq + 1;
-    const dirty = this.needsPublish || this.dirtySettlements.size > 0 || this.queuedDirty || this.liveReplyDirty || this.terminalsDirty || this.runtimeDirty;
+    const dirty = this.needsPublish || this.dirtySettlements.size > 0 || this.liveDirty();
 
     // 先把要变的都算出来放一边，确认真有变化才提交 —— seq 只在有变化时前进。
     const { staged, alive } = this.stagePublishedTurns(turns, nextSeq);
@@ -1148,6 +1148,11 @@ class RecordTimeline implements SessionTimeline {
     this.needsPublish = false;
 
     for (const subscriber of [...this.subscribers]) this.deliver(subscriber);
+  }
+
+  /** A side channel (queue, live reply, terminals, the runtime's reading) changed since the last publish. */
+  private liveDirty(): boolean {
+    return this.queuedDirty || this.liveReplyDirty || this.terminalsDirty || this.runtimeDirty;
   }
 
   private cancelRequestsFromEndedTurns(turns: TranscriptTurn[]): void {
