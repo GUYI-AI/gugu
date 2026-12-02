@@ -6,7 +6,7 @@ import {
   integrationPluginRegistry,
   type IntegrationCliMethod,
 } from '@gugu/session-plugins/integrations';
-import { readExtensionSkills } from '../../extensions/extension-skills';
+import { readExtensionSkills } from '../../agents/extension-skills';
 import { cliLauncherDir } from './cli-paths';
 import { installedCliTool, isCliToolInstalled, type InstalledCliTool } from './cli-tool-installer';
 import { cliToolRecipe, type CliToolRecipe } from './cli-tools';

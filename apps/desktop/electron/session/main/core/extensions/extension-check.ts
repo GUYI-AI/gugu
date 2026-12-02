@@ -34,7 +34,7 @@ import { endPictures, GROUP_PANEL, keepPainting, PHONE, PICTURE_MAX_HEIGHT, pict
 import { agentToolsOf, extensionPrograms, programFailureReason } from './extension-programs';
 import { configureExtensionSession } from './extension-session';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
-import { readExtensionSkills } from './extension-skills';
+import { readExtensionSkills } from '../agents/extension-skills';
 import { extensionsService } from './extensions-root';
 import type { InstalledExtension } from './extensions-service';
 import { phoneWidgetWidth } from '@gugu/core/shared/ui/messageBubbleLayout';

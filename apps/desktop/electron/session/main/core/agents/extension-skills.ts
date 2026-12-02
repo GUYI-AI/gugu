@@ -1,5 +1,5 @@
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
-import { readSkillFolders } from '../agents/skill-folders'
+import { readSkillFolders } from './skill-folders'
 
 /**
  * The skills in one extension's skills folder, read by the one skills-folder reader (`readSkillFolders`). Nothing here
