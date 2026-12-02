@@ -57,9 +57,9 @@ export function useOwnedAgentConversationEntry(input: {
     if (!contact || !isOwnedAgent(contact, state.ownerId) || contact.id === state.assistantId) return false
     if (purpose && chatId) suspendOwnedAgentResources(state.ownerId, chatId)
     const incoming: NativeComposerDraft | undefined = typeof draft === 'string' ? { text: draft } : draft
-    const existing = chatId ? store.drafts[chatId] ?? '' : ''
+    const existing = chatId ? store.drafts?.[chatId] ?? '' : ''
     const text = incoming?.append ? appendToDraft(existing, incoming.text) : incoming?.text ?? existing
-    const carried = [...(chatId ? store.draftAttachments[chatId] ?? [] : []), ...(incoming?.files ?? []).map(file => ({ id: crypto.randomUUID(), file, kind: file.type.startsWith('image/') ? 'image' as const : 'file' as const }))]
+    const carried = [...(chatId ? store.draftAttachments?.[chatId] ?? [] : []), ...(incoming?.files ?? []).map(file => ({ id: crypto.randomUUID(), file, kind: file.type.startsWith('image/') ? 'image' as const : 'file' as const }))]
     if (incoming && chatId) { store.writeDraft(chatId, text); store.setDraftAttachments(chatId, carried) }
     const api = desktopIpc()
     void ownedAgentConversation(contact.id, {
@@ -86,9 +86,9 @@ export function useOwnedAgentConversationEntry(input: {
       const clearSentDraft = () => {
         if (chatId && isCurrent()) {
           const latest = current.current.readChats()
-          if (latest.drafts[chatId] === text) latest.writeDraft(chatId, '')
+          if (latest.drafts?.[chatId] === text) latest.writeDraft(chatId, '')
           const ids = new Set(carried.map(one => one.id))
-          latest.setDraftAttachments(chatId, (latest.draftAttachments[chatId] ?? []).filter(one => !ids.has(one.id)))
+          latest.setDraftAttachments(chatId, (latest.draftAttachments?.[chatId] ?? []).filter(one => !ids.has(one.id)))
         }
       }
       const finish = () => {
