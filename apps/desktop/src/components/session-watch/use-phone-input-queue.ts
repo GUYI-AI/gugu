@@ -11,22 +11,11 @@ import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { sendPhoneQueuedInputNow } from './send-phone-queued-input-now'
 import { canReleasePhoneInput, phoneManualHostPrompts, phoneQueuedPrompts } from './phone-input-queue'
 
-type PhoneReleaseSnapshot = {
-  ready: boolean
-  working: boolean
-  stopping: boolean
-  turns: readonly TranscriptTurn[]
-  inputs: readonly SessionInput[]
-  hostedCount: number
-}
-
-type PhoneQueueError = { key: string; text: string }
-
 /** Keep queue editing and its main-composer reservation shared; only the queue's owner handles a mutation. */
 export function usePhoneInputQueue(target: ConversationQueueTarget, inputs: readonly SessionInput[],
   hosted: Parameters<typeof phoneManualHostPrompts>[0], turns: readonly TranscriptTurn[],
   working: boolean, stopping: boolean, ready: boolean, steers: boolean, authorizeRelease: () => boolean = () => true) {
-  const [error, setError] = useState<PhoneQueueError | null>(null)
+  const [error, setError] = useState<{ key: string; text: string } | null>(null)
   const key = `${target.deviceId}/${target.sessionId}`
   const current = useRef(key)
   current.current = key
@@ -53,60 +42,28 @@ export function usePhoneInputQueue(target: ConversationQueueTarget, inputs: read
       await deleteQueuedSessionInput(action.id)
     } else {
       if (target.phoneHost || (!action.steers && remote.length)) return sendPhoneQueuedInputNow(target, turns, action.id, action.steers)
-      if (working && !action.steers) {
-        const client = sessionTimelineClient(target.local)
-        await client.cancelSessionTurn(target.deviceId, target.sessionId)
-      }
+      if (working && !action.steers) await sessionTimelineClient(target.local).cancelSessionTurn(target.deviceId, target.sessionId)
       await releaseQueuedSessionInput(target.sessionId, turns, action.id, action.steers)
     }
   }
   const queue = useConversationQueue(target, [...remote, ...local], working, steers, write)
   useEffect(() => {
-    const start = { ready, working, stopping, turns, inputs, hostedCount }
-    if (!canStartPhoneRelease(start, local.length, releasing.current, key)) return
+    if (!local.length || hostedCount || releasing.current.has(key) || !canReleasePhoneInput(ready, working, stopping, turns)) return
+    const sameQueue = () => current.current === key
     releasing.current.add(key)
     void releaseQueuedSessionInput(target.sessionId, turns, undefined, false, () => {
       const latest = releaseState.current
-      return phoneReleaseStillAuthorized(latest, turns, mounted.current, current.current === key)
-    }).then(() => {
-      if (current.current === key) setError(null)
-    }, cause => {
-      if (current.current === key) setError({ key, text: messageForUser(cause) })
-    }).finally(() => {
+      return mounted.current && sameQueue() && latest.authorizeRelease() && !latest.hostedCount && latest.turns === turns
+        && canReleasePhoneInput(latest.ready, latest.working, latest.stopping, latest.turns)
+    }).then(
+      () => { if (sameQueue()) setError(null) },
+      cause => { if (sameQueue()) setError({ key, text: messageForUser(cause) }) },
+    ).finally(() => {
       releasing.current.delete(key)
       const latest = releaseState.current
-      if (phoneReleaseNeedsRetry(latest, start, mounted.current, current.current === key)) setRetry(value => value + 1)
+      if (mounted.current && sameQueue() && (latest.inputs !== inputs || latest.turns !== turns
+        || latest.ready !== ready || latest.working !== working || latest.stopping !== stopping || latest.hostedCount !== hostedCount)) setRetry(value => value + 1)
     })
   }, [inputs, turns, ready, working, stopping, target.sessionId, key, local.length, hostedCount, retry])
-  return { ...queue, error: queue.error ?? phoneQueueErrorForKey(error, key) }
-}
-
-function canStartPhoneRelease(snapshot: PhoneReleaseSnapshot, localCount: number, releasing: ReadonlySet<string>, key: string): boolean {
-  return !!localCount && !snapshot.hostedCount && !releasing.has(key)
-    && canReleasePhoneInput(snapshot.ready, snapshot.working, snapshot.stopping, snapshot.turns)
-}
-
-function phoneReleaseStillAuthorized(
-  latest: PhoneReleaseSnapshot & { authorizeRelease: () => boolean },
-  turns: readonly TranscriptTurn[],
-  mounted: boolean,
-  sameQueue: boolean,
-): boolean {
-  return mounted && sameQueue && latest.authorizeRelease() && !latest.hostedCount && latest.turns === turns
-    && canReleasePhoneInput(latest.ready, latest.working, latest.stopping, latest.turns)
-}
-
-function phoneReleaseNeedsRetry(
-  latest: PhoneReleaseSnapshot,
-  start: PhoneReleaseSnapshot,
-  mounted: boolean,
-  sameQueue: boolean,
-): boolean {
-  return mounted && sameQueue && (latest.inputs !== start.inputs || latest.turns !== start.turns
-    || latest.ready !== start.ready || latest.working !== start.working
-    || latest.stopping !== start.stopping || latest.hostedCount !== start.hostedCount)
-}
-
-function phoneQueueErrorForKey(error: PhoneQueueError | null, key: string): string | null {
-  return error?.key === key ? error.text : null
+  return { ...queue, error: queue.error ?? (error?.key === key ? error.text : null) }
 }
