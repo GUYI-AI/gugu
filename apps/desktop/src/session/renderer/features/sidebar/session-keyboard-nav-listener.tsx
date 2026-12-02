@@ -213,15 +213,11 @@ export function SessionKeyboardNavListener() {
   // every key and ⌘0 is the remaining way back.
   useEffect(() => {
     if (!terminalExitHotkey) return;
-    return setTerminalKeyboardExitHandler((event) => {
-      if (!isTerminalExitChord(event, terminalExitHotkey, {
+    return setTerminalKeyboardExitHandler((event) =>
+      isTerminalExitChord(event, terminalExitHotkey, {
         platform: PLATFORM,
         modalOpen: modalStore.isOpen || hasOpenModalDialog(),
-      })) {
-        return false;
-      }
-      return sessionKeyboardNav.leaveComposer();
-    });
+      }) && sessionKeyboardNav.leaveComposer());
   }, [terminalExitHotkey]);
 
   useEffect(() => registerSessionNavigationKeys(hotkeys), [hotkeys]);
