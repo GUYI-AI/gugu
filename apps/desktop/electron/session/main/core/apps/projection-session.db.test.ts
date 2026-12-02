@@ -4,7 +4,7 @@ import type { AppDb } from '@main/db/client';
 const state = vi.hoisted(() => ({ db: undefined as AppDb | undefined }));
 vi.mock('@main/db/client', () => ({ get db() { if (!state.db) throw new Error('Fixture not initialized'); return state.db; } }));
 import { projectionSessionProject } from './projection-session';
-import { sessionHere } from './extension-show-session';
+import { sessionHere } from './app-show-session';
 
 describe('projection creation follows the actual task lifetime', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
