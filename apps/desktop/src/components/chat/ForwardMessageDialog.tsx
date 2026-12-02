@@ -47,7 +47,8 @@ interface ForwardMessageDialogProps {
 /** Pick recipients, then confirm the content and note. The note enables mentions for a single chat. */
 export function ForwardMessageDialog({ messages = [], preview: subject, topRow, chats, contacts = [], ownerId, sourceChatId, onForward, onClose }: ForwardMessageDialogProps) {
   const { t } = useTranslation('messaging')
-  const { identitiesById } = useChatStore('identitiesById')
+  const store = useChatStore('identitiesById')
+  const identitiesById: Parameters<typeof chatPickRow>[2] = store.identitiesById
   const [several, setSeveral] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [confirming, setConfirming] = useState(false)
