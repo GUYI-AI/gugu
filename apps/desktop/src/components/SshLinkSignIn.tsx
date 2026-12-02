@@ -77,7 +77,7 @@ function MachineNotice({ machine, problem, prompt }: { machine: Device; problem:
   const [answered, setAnswered] = useState<string | null>(null)
   const [confirmRestart, setConfirmRestart] = useState<{ busyAgents: number | null | undefined } | null>(null)
   const ssh = isSshMachine(machine.device_id)
-  const update = machine.capabilities?.server_update
+  const update = machine.capabilities.server_update
   const tunnelWaiting = !ssh && machine.is_online && update?.state === 'ready'
     && serverMachineNotices(machine.capabilities).some(notice => notice.kind === 'server-too-old')
   const reason = prompt ? 'signInRequired' : sshLinkNoticeReason(reportedSshUpdate(machine, problem)) ?? (tunnelWaiting ? 'waitingIdle' : null)
