@@ -827,7 +827,7 @@ export type SessionpageSessionSummary = {
   /** 起它的 App(`spawnedByExtensionId`);App 列 agent 时由发起方比对成「是不是我起的」。老宿主不带。 */
   spawnedByExtensionId?: string | null;
   /**
-   * #2599 它是从哪个对话里建出来的:建时加入的那个群,否则派它的那张任务卡所在的对话(私聊或群)。桌面左侧栏按它定
+   * #2599 它是从哪个对话里建出来的:建时加入的那个群,否则派它的那张 Agent 卡 所在的对话(私聊或群)。桌面左侧栏按它定
    * agent 住在哪(在群里建的住那个群),之后进群退群都不改。null = 不是从对话里建的;缺席 = 老宿主不报(按不知道读)。
    */
   bornInChatId?: string | null;
@@ -1135,7 +1135,7 @@ export type SessionpageSessionCreateRequest = {
   /** 生在哪个群里(群成员里「新建 Agent」):它的身份第一次建出来时进这个群,群规照常生效。老宿主不认这一格。 */
   chatId?: string;
   /**
-   * 派任务(gugu-dev#181):第一句由那台机器落成这个对话里的一张任务卡,agent 进群坐任务座位(与 `chatId` 同给)。
+   * 派任务(gugu-dev#181):第一句由那台机器落成这个对话里的一张 Agent 卡,agent 进群坐任务座位(与 `chatId` 同给)。
    * 老宿主不认这一格。
    */
   taskChatId?: string;

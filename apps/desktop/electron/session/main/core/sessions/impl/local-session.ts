@@ -611,7 +611,7 @@ export class LocalSessionProvider implements SessionProvider {
     // A person's first line from the task page is a personal input, as each later line sent through sendMessage is,
     // and as the ACP leg's first turn is (enqueueCreationTurns): published to the owner's conversation with the
     // agent under the same input id, so the task is listed as soon as it starts. Only `session-page` starts carry a
-    // person's line; automations and agent spawns do not, and a task card's first line lands as that card.
+    // person's line; automations and agent spawns do not, and an Agent card's first line lands as that card.
     if (isSessionAppPageFirstTurn(session, agentSession, initialPrompt)) {
       const context = await nativePublicationContext(session.id);
       if (context) queueNativeInput(context, session.id, creationMessageId(session, 0), new Date().toISOString(), db);

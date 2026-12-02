@@ -1024,8 +1024,9 @@ export default {
       "noViewbox": "This SVG could not be drawn: its root needs a viewBox",
       "tooLarge": "This SVG could not be drawn: it is larger than 64 KB"
     },
-    "taskCard": {
-      "task": "New agent",
+    "agentCard": {
+      "groupDestination": "Your message will go to the new {{engine}} Agent, which will join this group.",
+      "title": "New agent",
       "schedule": "Scheduled",
       "handedTo": "Assigned to",
       "onMachine": "on {{machine}}",

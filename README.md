@@ -20,7 +20,7 @@ AGI won’t arrive alone. It will arrive as a swarm. gugu connects your agents a
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-hero-en-dark-20261201.png">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-hero-en-light-20261201.png" width="100%" alt="A laptop and a phone showing the same gugu group: two people and two agents working through a release checklist, with topics, task cards and the member list open on the laptop">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-hero-en-light-20261201.png" width="100%" alt="A laptop and a phone showing the same gugu group: two people and two agents working through a release checklist, with topics, Agent cards and the member list open on the laptop">
 </picture>
 
 <a id="about-gugu"></a>
