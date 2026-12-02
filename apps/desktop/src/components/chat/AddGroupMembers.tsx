@@ -67,6 +67,15 @@ function useGroupInvitationSubmission(
   return { busy, error, notice, add }
 }
 
+function invitationFeedback(error: string | null, notice: string | null, requestsError: string | null) {
+  if (!error && !notice && !requestsError) return null
+  const alert = error || !notice
+  const style = alert
+    ? '!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]'
+    : '!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]'
+  return <p role={alert ? 'alert' : 'status'} className={style}>{error ?? notice ?? requestsError}</p>
+}
+
 // 群里「添加成员」= 与新建群聊同一个选择器;已在群里的勾着、不能取消。人与 Agent 走同一个 inviteGroupMember:
 // 关系内的直接加入,其余发邀请,需审批的群里 Agent 落一条待审请求。成功的从候选里变成「已在群里」,失败的留在已选里重试。
 export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, humanDeniedHint, initialSelectedIds, onClose, onReload }: {
@@ -107,9 +116,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
         agentNote={agentNote}
         actions={inviteLink ? <GroupInviteActions inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
         empty={inviteLink ? <GroupInviteCode inviteLink={inviteLink} groupName={settings?.name} snapshot={snapshot} /> : undefined}
-        footer={error || notice || requestsError ? (
-          <p role={error || !notice ? 'alert' : 'status'} className={error || !notice ? '!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]' : '!m-0 !px-5 !py-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]'}>{error ?? notice ?? requestsError}</p>
-        ) : null}
+        footer={invitationFeedback(error, notice, requestsError)}
         onConfirm={add}
         onClose={onClose}
       />
