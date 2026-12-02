@@ -64,48 +64,35 @@ function mentionChip(mention: MdastMention): Element {
   const text = mentionLabel(mention);
   // A file's place stays whole: the name is what gets cut when the pill is too wide (`fileLabelParts`).
   const { name, place } = mention.mentionKind === 'file' ? fileLabelParts(text) : { name: text, place: '' };
-  const span = (className: string, value: string): Element => ({ type: 'element', tagName: 'span', properties: { className: [className] }, children: [{ type: 'text', value }] });
+  const span = (className: string, value: string): Element => element('span', { className: [className] }, [{ type: 'text', value }]);
   const label = place ? [span('gg-md-mention-label', name), span('gg-md-mention-place', place)] : [span('gg-md-mention-label', name)];
-  const icon: Element = {
-    type: 'element',
-    tagName: 'span',
-    properties: {
-      className: ['gg-md-mention-icon'],
-      dataIcon: mention.iconUrl ? 'url' : mention.mentionKind,
-      dataIconUrl: mention.iconUrl,
-      // A file's slot draws its family glyph (`FileMark`), read from the name.
-      dataIconName: mention.mentionKind === 'file' ? name : undefined,
-    },
-    children: [],
-  };
-  return {
-    type: 'element',
-    tagName: 'span',
-    properties: {
-      className: ['gg-md-mention'],
-      dataMentionId: id,
-      dataMentionLabel: mention.label,
-      dataMentionKind: mention.mentionKind,
-      dataPaneOpener: '',
-      dataMentionEngine: mention.engine,
-      dataMentionTitle: mention.title,
-      dataMentionTone: mention.tone,
-      // The label is cut to one line: the whole of it, then where it points.
-      title: [text, ...(text === id ? [] : [id]), ...(mention.title ? [mention.title] : [])].join('\n'),
-    },
-    children: mention.mentionKind ? [icon, ...label] : label,
-  };
+  const icon = element('span', {
+    className: ['gg-md-mention-icon'],
+    dataIcon: mention.iconUrl ? 'url' : mention.mentionKind,
+    dataIconUrl: mention.iconUrl,
+    // A file's slot draws its family glyph (`FileMark`), read from the name.
+    dataIconName: mention.mentionKind === 'file' ? name : undefined,
+  });
+  return element('span', {
+    className: ['gg-md-mention'],
+    dataMentionId: id,
+    dataMentionLabel: mention.label,
+    dataMentionKind: mention.mentionKind,
+    dataPaneOpener: '',
+    dataMentionEngine: mention.engine,
+    dataMentionTitle: mention.title,
+    dataMentionTone: mention.tone,
+    // The label is cut to one line: the whole of it, then where it points.
+    title: [text, ...(text === id ? [] : [id]), ...(mention.title ? [mention.title] : [])].join('\n'),
+  }, mention.mentionKind ? [icon, ...label] : label);
 }
 
 function imageChip(image: Element, slot: boolean): Element {
   const src = typeof image.properties.src === 'string' ? image.properties.src : '';
   const alt = typeof image.properties.alt === 'string' && image.properties.alt ? image.properties.alt : src;
-  return {
-    type: 'element',
-    tagName: src ? 'a' : 'span',
-    properties: { className: ['gg-md-image'], ...(src ? { href: src, dataPaneOpener: '' } : {}), ...(src && slot ? { dataGgImage: '' } : {}) },
-    children: [{ type: 'text', value: alt }],
-  };
+  return element(src ? 'a' : 'span',
+    { className: ['gg-md-image'], ...(src ? { href: src, dataPaneOpener: '' } : {}), ...(src && slot ? { dataGgImage: '' } : {}) },
+    [{ type: 'text', value: alt }]);
 }
 
 function rehypeChips(mentions: readonly MdastMention[], imageSlots = false) {
@@ -115,7 +102,7 @@ function rehypeChips(mentions: readonly MdastMention[], imageSlots = false) {
         if (child.type !== 'element') return child;
         const slot = typeof child.properties.id === 'string' ? child.properties.id : '';
         const index = slot.startsWith(SANITIZED_MENTION_SLOT) ? Number(slot.slice(SANITIZED_MENTION_SLOT.length)) : -1;
-        const mention = mentions[index];
+        const mention = Number.isInteger(index) && index >= 0 ? mentions.at(index) : undefined;
         if (mention) return mentionChip(mention);
         if (child.tagName === 'img') return imageChip(child, imageSlots);
         if (child.tagName === 'a') child.properties.dataPaneOpener = '';
@@ -151,7 +138,7 @@ function artifactBlock(node: RootContent, id: BlockId, source: string | undefine
 function readerText(node: Nodes | MdastMention): string {
   if (node.type === 'mention') return mentionLabel(node as MdastMention);
   if (node.type === 'break') return '\n';
-  if ('value' in node && typeof node.value === 'string') return node.value;
+  if ('value' in node) return node.value;
   if ('children' in node) return (node.children as Nodes[]).map(readerText).join('');
   return '';
 }
@@ -196,15 +183,10 @@ function transcriptHast(tree: Root) {
   });
   const hast = toHast({ type: 'root', children }, {
     handlers: {
-      ggArtifact: (_state: State, node: ArtifactNode): Element => ({
-        type: 'element',
-        tagName: ARTIFACT_TAG,
-        properties: { dataIndex: node.index },
-        children: [],
-      }),
+      ggArtifact: (_state: State, node: ArtifactNode) => element(ARTIFACT_TAG, { dataIndex: node.index }),
       mention: (_state: State, node: MdastMention): Element => {
         mentions.push(node);
-        return { type: 'element', tagName: 'span', properties: { id: `${MENTION_SLOT}${mentions.length - 1}` }, children: [] };
+        return element('span', { id: `${MENTION_SLOT}${mentions.length - 1}` });
       },
     } as never,
   }) as HastRoot;
