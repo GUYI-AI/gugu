@@ -119,6 +119,178 @@ function streamHead(message: unknown, type: string, stream: string): StreamVersi
   return { size: head.size as number, etag: head.etag }
 }
 
+type StreamOutcome = 'done' | 'again'
+type StreamPin = { size?: number; etag?: string }
+type StreamRequest = (offset: number, stream: string, etag?: string) => Record<string, unknown>
+type StreamTap = Parameters<HeldFileSshLinks['tap']>[1]
+type StreamPiece = Parameters<NonNullable<StreamTap['onData']>>[0]
+
+type LinkReadState = {
+  pieces: Buffer[]
+  version: StreamVersion | null
+  buffered: number
+  received: number
+  consumed: number
+  failure: Error | null
+  finished: boolean
+  stalled: boolean
+}
+
+type LinkTransfer = {
+  line: StreamLine
+  type: string
+  request: StreamRequest
+  pin: StreamPin
+  progress: FileContext['progress']
+  state: LinkReadState
+  notify: () => void
+  headed: (version: StreamVersion) => void
+  stuck: () => void
+  send: (type: string, payload: unknown) => boolean
+}
+
+type LinkAttempt = {
+  stream: string
+  requestId: string
+  lastAt: number
+  ackedAt: number
+  rateFrom: { at: number; bytes: number }
+  window: number
+  here: StreamVersion | null
+}
+
+type FinishAttempt = (result: StreamOutcome | Error) => void
+
+function receiveStreamPiece(transfer: LinkTransfer, attempt: LinkAttempt, piece: StreamPiece, finish: FinishAttempt) {
+  if (piece.stream !== attempt.stream) return
+  const { state } = transfer
+  if (!attempt.here || piece.offset !== state.received || state.received + piece.bytes.length > attempt.here.size) {
+    return finish(new Error('Invalid file stream piece'))
+  }
+  state.pieces.push(piece.bytes)
+  state.buffered += piece.bytes.length
+  state.received += piece.bytes.length
+  attempt.lastAt = Date.now()
+  state.stalled = false
+  transfer.progress?.(state.received, attempt.here.size)
+  transfer.notify()
+
+  const elapsed = Date.now() - attempt.rateFrom.at
+  if (elapsed >= 500) {
+    attempt.window = Math.max(MIN_WINDOW, Math.min(MAX_WINDOW, Math.round((state.received - attempt.rateFrom.bytes) / elapsed * WINDOW_MS)))
+    attempt.rateFrom = { at: Date.now(), bytes: state.received }
+  }
+  if (state.received - attempt.ackedAt >= ACK_EVERY_BYTES || state.received === attempt.here.size) {
+    attempt.ackedAt = state.received
+    transfer.send(`${transfer.type}.ack`, { stream: attempt.stream, received: state.received, window: attempt.window })
+  }
+}
+
+function receiveStreamMessage(transfer: LinkTransfer, attempt: LinkAttempt, message: unknown, finish: FinishAttempt) {
+  const { state, type, pin } = transfer
+  let said: StreamVersion | null
+  try { said = streamHead(message, type, attempt.stream) } catch (error) { return finish(error as Error) }
+  if (said) {
+    const want = state.version ?? pin
+    if ((want.size !== undefined && want.size !== said.size) || (want.etag !== undefined && want.etag !== said.etag)) {
+      return finish(new Error('Local file changed during read'))
+    }
+    if (state.received > said.size) return finish(new Error('Invalid file stream head'))
+    attempt.here = said
+    attempt.lastAt = Date.now()
+    if (!state.version) {
+      state.version = said
+      transfer.headed(said)
+    }
+    return
+  }
+  const reply = parseDeviceRpcReply(message)
+  if (reply?.requestId !== attempt.requestId) return
+  // A refusal comes from the machine and ends the read. A dropped link answers nothing and is retried.
+  if (reply.error) return finish(/changed/i.test(reply.error.message ?? '')
+    ? new Error('Local file changed during read') : !attempt.here && OLD_SERVER_REFUSAL.test(reply.error.message ?? '') ? serverOutdated()
+      : new Error(`The machine refused the file read: ${reply.error.message ?? reply.error.code}`))
+  finish(attempt.here && state.received === attempt.here.size ? 'done' : new Error('File stream ended before its size'))
+}
+
+function startStreamAttempt(transfer: LinkTransfer): Promise<StreamOutcome> {
+  const { line, type, request, pin, state } = transfer
+  const stream = randomUUID().replace(/-/g, '')
+  const requestId = randomUUID()
+  return new Promise((resolve, reject) => {
+    const attempt: LinkAttempt = {
+      stream, requestId, lastAt: Date.now(), ackedAt: state.received, rateFrom: { at: Date.now(), bytes: state.received },
+      window: MIN_WINDOW * 4, here: null,
+    }
+    const stall = setInterval(() => {
+      if (Date.now() - attempt.lastAt > STALL_NOTICE_MS) transfer.stuck()
+      if (Date.now() - attempt.lastAt > STREAM_STALL_MS) finish('again')
+    }, 1_000)
+    const untap = line.links.tap(line.deviceId, {
+      onData: piece => receiveStreamPiece(transfer, attempt, piece, finish),
+      onMessage: message => receiveStreamMessage(transfer, attempt, message, finish),
+      onClosed: () => finish('again'),
+    })
+    const abort = () => finish(line.signal?.reason instanceof Error ? line.signal.reason : new Error('File read aborted'))
+    line.signal?.addEventListener('abort', abort, { once: true })
+
+    function finish(result: StreamOutcome | Error) {
+      clearInterval(stall)
+      untap()
+      line.signal?.removeEventListener('abort', abort)
+      if (result !== 'done') transfer.send(`${type}.cancel`, { stream })
+      if (result instanceof Error) reject(result); else resolve(result)
+    }
+
+    const sent = line.links.send(line.deviceId, { type: 'broadcast', event: 'broadcast',
+      payload: createDeviceRpcRequestEnvelope(type, requestId, line.accountId, request(state.received, stream, state.version?.etag ?? pin.etag)) })
+    if (!sent) finish('again')
+  })
+}
+
+async function runLinkTransfer(transfer: LinkTransfer) {
+  const { line, state } = transfer
+  for (let attempt = 1; state.version === null || state.received < state.version.size; attempt++) {
+    line.signal?.throwIfAborted()
+    if (attempt > STREAM_ATTEMPTS) throw new Error('The connection to this machine kept dropping; the file could not be read. Read it again.')
+    if (attempt > 1) {
+      transfer.stuck()
+      await new Promise(resolve => setTimeout(resolve, Math.min(16_000, 1_000 * 2 ** (attempt - 2))))
+      await openLink(line.links, line.deviceId)
+    }
+    if (await startStreamAttempt(transfer) === 'done') break
+  }
+}
+
+function streamReader(state: LinkReadState, size: () => number, wait: () => Promise<void>): FileBytes {
+  return {
+    size: 0,
+    async dispose() {
+      state.failure ??= new Error('File stream disposed')
+      state.pieces.length = 0
+    },
+    async read(offset, length) {
+      requireFileRange(size(), offset, length)
+      if (offset !== state.consumed) throw new Error('A file stream is read front to back')
+      while (state.buffered < length) {
+        if (state.failure) throw state.failure
+        if (state.finished && state.buffered < length) throw new Error('File stream ended before its size')
+        await wait()
+      }
+      const out = new Uint8Array(length)
+      for (let at = 0; at < length;) {
+        const head = state.pieces[0]!, take = Math.min(head.length, length - at)
+        out.set(head.subarray(0, take), at)
+        at += take
+        if (take === head.length) state.pieces.shift(); else state.pieces[0] = head.subarray(take)
+      }
+      state.buffered -= length
+      state.consumed += length
+      return out
+    },
+  }
+}
+
 /**
  * A file on another machine as one stream of raw bytes over its device link, from `from` to its end: the server pushes it
  * as fast as the line takes it, inside the window this reader acknowledges (`@@@stream-credit` in device-link-host.ts), so
@@ -128,13 +300,12 @@ function streamHead(message: unknown, type: string, stream: string): StreamVersi
  * A link that drops, or a stream that stalls, starts again from the bytes already here, pinned to the head's version.
  * Sequential reads only, as its consumers do.
  */
-export function openLinkStream(line: StreamLine, type: string, request: (offset: number, stream: string, etag?: string) => Record<string, unknown>,
-  pin: { size?: number; etag?: string }, progress?: FileContext['progress'], from = 0): Promise<LinkStream> {
-  const pieces: Buffer[] = []
-  let version: StreamVersion | null = null
-  let buffered = 0, received = from, consumed = from, failure: Error | null = null, finished = false, stalled = false
-  const size = () => version?.size ?? 0
-  const stuck = () => { if (!stalled) { stalled = true; progress?.(received, size(), true) } }
+export function openLinkStream(line: StreamLine, type: string, request: StreamRequest,
+  pin: StreamPin, progress?: FileContext['progress'], from = 0): Promise<LinkStream> {
+  const state: LinkReadState = { pieces: [], version: null, buffered: 0, received: from, consumed: from,
+    failure: null, finished: false, stalled: false }
+  const size = () => state.version?.size ?? 0
+  const stuck = () => { if (!state.stalled) { state.stalled = true; progress?.(state.received, size(), true) } }
   let wake: (() => void) | null = null
   const notify = () => { const w = wake; wake = null; w?.() }
   let headed: (value: StreamVersion) => void = () => undefined
@@ -142,83 +313,11 @@ export function openLinkStream(line: StreamLine, type: string, request: (offset:
   const send = (type: string, payload: unknown) => line.links.send(line.deviceId, { type: 'broadcast', event: 'broadcast',
     payload: createDeviceRpcRequestEnvelope(type, randomUUID(), line.accountId, payload) })
 
-  const run = async () => {
-    for (let attempt = 1; version === null || received < version.size; attempt++) {
-      line.signal?.throwIfAborted()
-      if (attempt > STREAM_ATTEMPTS) throw new Error('The connection to this machine kept dropping; the file could not be read. Read it again.')
-      if (attempt > 1) { stuck(); await new Promise(resolve => setTimeout(resolve, Math.min(16_000, 1_000 * 2 ** (attempt - 2)))); await openLink(line.links, line.deviceId) }
-      const stream = randomUUID().replace(/-/g, ''), requestId = randomUUID()
-      const outcome = await new Promise<'done' | 'again'>((resolve, reject) => {
-        let lastAt = Date.now(), ackedAt = received, rateFrom = { at: Date.now(), bytes: received }, window = MIN_WINDOW * 4, here: StreamVersion | null = null
-        const stall = setInterval(() => {
-          if (Date.now() - lastAt > STALL_NOTICE_MS) stuck()
-          if (Date.now() - lastAt > STREAM_STALL_MS) finish('again')
-        }, 1_000)
-        const untap = line.links.tap(line.deviceId, {
-          onData(piece) {
-            if (piece.stream !== stream) return
-            if (!here || piece.offset !== received || received + piece.bytes.length > here.size) return finish(new Error('Invalid file stream piece'))
-            pieces.push(piece.bytes); buffered += piece.bytes.length; received += piece.bytes.length; lastAt = Date.now(); stalled = false
-            progress?.(received, here.size); notify()
-            const elapsed = Date.now() - rateFrom.at
-            if (elapsed >= 500) { window = Math.max(MIN_WINDOW, Math.min(MAX_WINDOW, Math.round((received - rateFrom.bytes) / elapsed * WINDOW_MS))); rateFrom = { at: Date.now(), bytes: received } }
-            if (received - ackedAt >= ACK_EVERY_BYTES || received === here.size) { ackedAt = received; send(`${type}.ack`, { stream, received, window }) }
-          },
-          onMessage(message) {
-            let said: StreamVersion | null
-            try { said = streamHead(message, type, stream) } catch (error) { return finish(error as Error) }
-            if (said) {
-              const want = version ?? pin
-              if ((want.size !== undefined && want.size !== said.size) || (want.etag !== undefined && want.etag !== said.etag)) return finish(new Error('Local file changed during read'))
-              if (received > said.size) return finish(new Error('Invalid file stream head'))
-              here = said; lastAt = Date.now()
-              if (!version) { version = said; headed(said) }
-              return
-            }
-            const reply = parseDeviceRpcReply(message)
-            if (reply?.requestId !== requestId) return
-            // An answer that is an error is the machine refusing this read (its streamer threw: changed, gone, outside,
-            // denied): said at once, never retried as if the line had dropped. A dropped link answers nothing (onClosed).
-            if (reply.error) return finish(/changed/i.test(reply.error.message ?? '')
-              ? new Error('Local file changed during read') : !here && OLD_SERVER_REFUSAL.test(reply.error.message ?? '') ? serverOutdated()
-                : new Error(`The machine refused the file read: ${reply.error.message ?? reply.error.code}`))
-            finish(here && received === here.size ? 'done' : new Error('File stream ended before its size'))
-          },
-          onClosed() { finish('again') },
-        })
-        const abort = () => finish(line.signal?.reason instanceof Error ? line.signal.reason : new Error('File read aborted'))
-        line.signal?.addEventListener('abort', abort, { once: true })
-        function finish(result: 'done' | 'again' | Error) {
-          clearInterval(stall); untap(); line.signal?.removeEventListener('abort', abort)
-          if (result !== 'done') send(`${type}.cancel`, { stream })
-          if (result instanceof Error) reject(result); else resolve(result)
-        }
-        const sent = line.links.send(line.deviceId, { type: 'broadcast', event: 'broadcast',
-          payload: createDeviceRpcRequestEnvelope(type, requestId, line.accountId, request(received, stream, version?.etag ?? pin.etag)) })
-        if (!sent) finish('again')
-      })
-      if (outcome === 'done') break
-    }
-  }
-  const ran = run().then(() => { finished = true; notify() }, (error: Error) => { failure = error; notify(); throw error })
-
-  const bytes: FileBytes = { size: 0, dispose: async () => { failure ??= new Error('File stream disposed'); pieces.length = 0 }, async read(offset, length) {
-    requireFileRange(size(), offset, length)
-    if (offset !== consumed) throw new Error('A file stream is read front to back')
-    while (buffered < length) {
-      if (failure) throw failure
-      if (finished && buffered < length) throw new Error('File stream ended before its size')
-      await new Promise<void>(resolve => { wake = resolve })
-    }
-    const out = new Uint8Array(length)
-    for (let at = 0; at < length;) {
-      const head = pieces[0]!, take = Math.min(head.length, length - at)
-      out.set(head.subarray(0, take), at); at += take
-      if (take === head.length) pieces.shift(); else pieces[0] = head.subarray(take)
-    }
-    buffered -= length; consumed += length
-    return out
-  } }
+  const ran = runLinkTransfer({ line, type, request, pin, progress, state, notify, headed, stuck, send }).then(
+    () => { state.finished = true; notify() },
+    (error: Error) => { state.failure = error; notify(); throw error },
+  )
+  const bytes = streamReader(state, size, () => new Promise<void>(resolve => { wake = resolve }))
   // Resolved by its head; a stream that fails before its head says why.
   return Promise.race([head, ran.then(() => { throw new Error('File stream ended before its head') })]).then((said) => {
     ran.catch(() => undefined)
