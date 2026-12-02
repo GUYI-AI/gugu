@@ -1,16 +1,13 @@
 import { SessionAppPages } from './app-session-app-pages';
 import { appsService } from './apps-root';
-import { browserWebContentsRegistry } from '../browser/browser-webcontents-registry';
-import { acquireBrowserPage } from '../browser/browser-page-runtime';
-import { leasePageProtocol } from '../browser/leased-page-protocol';
-import { sessionEvents } from '../sessions/session-events';
-import { projectEvents } from '../projects/project-events';
+import {
+  acquireBrowserPage, browserPagePresentation, findSessionBrowserPage, leaseBrowserPagePresentation,
+  leasePageProtocol, log, nativeSessionPageForScreen, onBrowserPagePresentation, projectEvents,
+  serverBrowserFactory, sessionEvents, sessionActions, type ServerSessionBrowser, type SessionAppPageScreenTarget,
+} from '../session-extension-services';
 import path from 'node:path';
 import { app, BrowserWindow, type WebContents } from 'electron';
-import type { ServerSessionBrowser, SessionAppPageScreenTarget } from '../browser/server-session-browser';
-import { leaseBrowserPagePresentation, browserPagePresentation, onBrowserPagePresentation } from '../browser/browser-page-views';
-import { appPagePresentation } from './app-surface-bindings';
-import { log } from '@main/lib/logger';
+import { appPagePresentation } from '../app-pages/bindings';
 import type { SessionAppPageNative, SessionAppPageRect } from './app-session-app-pages';
 import { sessionAppPageViewport } from '@shared/extensions/session-app-page-viewport';
 import { readSessionFilePayloads, sessionFilePayloadSource } from './session-file-payloads';
@@ -25,7 +22,7 @@ export const appSessionAppPages = new SessionAppPages(appId => {
 }, async ({ sessionId, url, signal }) => {
   if (process.env.GUGU_SERVER_MODE === '1') return serverSessionAppPage(sessionId, url, signal);
   const { agentSessionContext } = await import('./app-agent-context');
-  const { openSessionBrowserPane } = await import('../sessions/session-orchestration');
+  const { openSessionBrowserPane } = await sessionActions();
   const { projectionSessionProject: projectionSessionProject } = await import('./projection-session');
   const projectId = await projectionSessionProject(sessionId);
   signal.throwIfAborted();
@@ -34,7 +31,7 @@ export const appSessionAppPages = new SessionAppPages(appId => {
   if (!context || context.projectId !== projectId) throw new Error('The task has no page on this computer');
   const browserId = await openSessionBrowserPane({ projectId, sessionId }, url ?? 'about:blank', signal);
   signal.throwIfAborted();
-  const selected = browserWebContentsRegistry.browsersOfSession(sessionId).find(page => page.browserId === browserId);
+  const selected = findSessionBrowserPage(sessionId, browserId);
   if (!selected || selected.webContents.isDestroyed()) throw new Error('The task page was closed before it could be leased');
   const page = acquireBrowserPage(selected.webContents);
   if (!page) throw new Error('The task page has no native page runtime');
@@ -76,7 +73,7 @@ let serverBrowser: ServerSessionBrowser | null = null;
 
 /** A task's page on this Gugu server, for another computer to watch and take over; null when it has none. */
 export async function sessionAppPageForScreen(sessionId: string): Promise<SessionAppPageScreenTarget | null> {
-  return serverBrowser ? serverBrowser.existingPage(sessionId) : (await import('../browser/native-session-app-page-screen')).nativeSessionAppPageForScreen(sessionId);
+  return serverBrowser ? serverBrowser.existingPage(sessionId) : nativeSessionPageForScreen(sessionId);
 }
 
 /** 「本机送」: a password login for a task on this Gugu server, in a private context of the account's browser. */
@@ -86,7 +83,7 @@ export async function serverSessionPrivateLogin(sessionId: string, input: Parame
 
 async function accountSessionBrowser(): Promise<ServerSessionBrowser> {
   if (!serverBrowser) {
-    const { createServerSessionBrowser } = await import('../browser/server-session-browser');
+    const createServerSessionBrowser = await serverBrowserFactory();
     const { findAppBrowser } = await import('../../../../foundation/server/app-browser');
     serverBrowser ??= createServerSessionBrowser({ binary: () => findAppBrowser(process.env), log,
       profile: path.join(app.getPath('userData'), 'TaskBrowser') });
@@ -107,7 +104,7 @@ async function serverSessionAppPage(sessionId: string, url: string | undefined, 
   const contents = await (await accountSessionBrowser()).pageFor(sessionId, url, signal) as unknown as WebContents;
   signal.throwIfAborted();
   // The person sees it where they look at this task, and can take it over there.
-  const { showSessionAppPageOnDesktop } = await import('../sessions/session-orchestration');
+  const { showSessionAppPageOnDesktop } = await sessionActions();
   void showSessionAppPageOnDesktop(sessionId).catch((error: unknown) => log.warn('Task page could not be shown on the desktop', { error: String(error) }));
   const { protocol, cleanup } = leasePageProtocol(contents, {
     ready: Promise.resolve(),

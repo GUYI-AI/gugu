@@ -1,12 +1,10 @@
-import { events } from '@main/lib/events';
-import { log } from '@main/lib/logger';
+import { events, log, nativeSessionScreen } from '../session-extension-services';
 import { liveWindowPacketChannel, liveWindowPageStateChannel, liveWindowSourcesChannel } from '@shared/events/liveWindowEvents';
 import { PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, type ProjectionHostPacket, type ProjectionInputOutcome } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageState } from '@shared/browser-session-app-page';
 import { readLiveWindowSources } from './live-window-sources';
 import { observeLiveWindowSources } from './live-window-source-changes';
 import { admitRemoteProjection } from './projection-remote-admit';
-import { connectSessionAppPageScreen } from '../browser/session-app-page-screen';
 import { appSessionAppPages, sessionAppPageForScreen } from './session-app-page-host';
 import { ProjectionInputFailure } from './app-projections';
 
@@ -61,7 +59,7 @@ export const liveWindowController = {
       lease.signal.addEventListener('abort', close, { once: true });
       entry.off = () => lease.signal.removeEventListener('abort', close);
       lease.signal.throwIfAborted();
-      return connectSessionAppPageScreen(args.sessionId, () => sessionAppPageForScreen(args.sessionId), packet, state, true);
+      return (await nativeSessionScreen())(args.sessionId, () => sessionAppPageForScreen(args.sessionId), packet, state, true);
     })();
     try { await entry.pending; }
     catch (error) { if (watches.get(args.watchId) === entry) unwatch(args.watchId); throw error; }

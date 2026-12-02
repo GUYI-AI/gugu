@@ -1,3 +1,4 @@
+import { setAppBridgeHost } from '../app-pages/bridge-host';
 import { EventEmitter } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,7 +31,7 @@ vi.mock('electron', () => ({
   clipboard: { writeText: vi.fn() },
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
-vi.mock('@main/core/apps/app-session', () => ({ appIdForSession: () => 'board', isAppSessionConfigured: () => true }));
+vi.mock('../app-pages/partitions', () => ({ appIdForSession: () => 'board', isAppSessionConfigured: () => true }));
 vi.mock('@main/core/apps/app-background-registry', () => ({ appBackgroundWebContentsId: () => null, runningAppBackgrounds: () => [] }));
 vi.mock('./projection-session', () => ({ projectionSessionProject: async () => 'project-1' }));
 vi.mock('@main/core/apps/app-programs', () => ({ appProgramRegistry: {}, onAppProgramNotification: vi.fn() }));
@@ -90,7 +91,7 @@ const messagesHistory = vi.fn(async () => ({ messages: [], next: null }));
 vi.mock('@main/core/apps/app-send', () => ({ dispatchForApp, messagesForApp: { history: messagesHistory, search: vi.fn() } }));
 
 const { attachProgramSurface, endCallsIn, setProgramSurfaceBridge } = await import('./app-program-surface');
-const { answerCall, notifyGroupWorkspaceChanged, setAppBridgeHost, stopPageWatches } = await import('./app-bridge');
+const { answerCall, notifyGroupWorkspaceChanged, stopPageWatches } = await import('./app-bridge');
 setProgramSurfaceBridge({ answerCall, stopPageWatches });
 const { APP_FRAME_MARKER } = await import('@shared/extensions/app-runtime-protocol');
 

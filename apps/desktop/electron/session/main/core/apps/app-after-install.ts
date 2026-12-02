@@ -10,7 +10,7 @@ import {
 } from '@main/core/apps/app-background';
 import { retireAppPrograms } from '@main/core/apps/app-programs';
 import { notifyInstalledAppsChanged } from '@main/core/apps/app-bridge';
-import { log } from '@main/lib/logger';
+import { log } from '../session-extension-services';
 
 /**
  * What has to happen once a bundle's files are in place — whoever installed it.

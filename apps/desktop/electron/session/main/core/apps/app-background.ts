@@ -1,5 +1,5 @@
 import { BrowserWindow } from 'electron';
-import { log } from '@main/lib/logger';
+import { log } from '../session-extension-services';
 import { appPartition, appResourceUrl } from '@shared/extensions/partition';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { BACKGROUND_PAGE_ARG, EXTENSION_BRIDGE_EVENT_CHANNEL } from '@shared/extensions/bridge-protocol';
@@ -7,7 +7,7 @@ import { serverAppBackground } from './server-app-background';
 import { configureAppSession } from './app-session';
 import { appsService } from './apps-root';
 import { resolveAppBridgePreload } from '../app-pages/webview';
-import type { AppBundle } from './app-protocol';
+import type { AppBundle } from '../app-pages/partitions';
 import { backgrounds } from './app-background-registry';
 
 export type { BackgroundRuntime } from './app-background-registry';

@@ -15,8 +15,8 @@ vi.mock('@main/core/app-pages/webview', async (importOriginal) => ({
   appBridgePreloadCandidates: () => [],
   resolveAppBridgePreload: () => null,
 }));
-vi.mock('@main/core/apps/app-session', () => ({ appIdForSession: () => 'board', configuredAppIds: () => new Set(['board']) }));
-vi.mock('@main/core/apps/app-bridge', () => ({ reportBlockedNavigation: (...args: unknown[]) => void reported.push(args), forwardSurfaceNavigation: nativeNavigation }));
+vi.mock('@main/core/app-pages/partitions', () => ({ appIdForSession: () => 'board', configuredAppIds: () => new Set(['board']) }));
+vi.mock('@main/core/app-pages/bindings', () => ({ reportBlockedNavigation: (...args: unknown[]) => void reported.push(args), forwardSurfaceNavigation: nativeNavigation }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: () => undefined, error: () => undefined, info: () => undefined } }));
 vi.mock('@main/core/browser/browser-webcontents-registry', () => ({ browserWebContentsRegistry: {
   bindAppShortcuts: (page: EventEmitter, onCommand: (id: string) => boolean) => page.on('before-input-event', (event, input) => {

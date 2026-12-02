@@ -77,18 +77,22 @@ vi.mock('../app-pages/webview', async (importOriginal) => ({
   isAllowedAppNavigation: () => true,
 }));
 vi.mock('./app-check-source', () => ({ sourceLine: () => null, staticHints: () => [] }));
-vi.mock('./app-bridge', () => ({
+vi.mock('../app-pages/bridge-host', () => ({
   appPresentation: () => ({ locale: 'en-US', themeMode: 'dark', fullscreen: false, windowFocused: false }),
-  bindAppSurface: async (input: Record<string, unknown>) => void binds.push(input),
+}));
+vi.mock('../app-pages/bindings', () => ({
   recentAppErrors: () => [],
-  checkReadingsOf: (id: number) => readings.get(id) ?? null,
   reportBlockedNavigation: () => undefined,
-  showAgentPageInTheme: () => undefined,
-  shownTabWidth: () => shown.width,
   watchAppSurfaceErrors: (id: number, onError: (message: string, level: 'error' | 'hint') => void) => {
     watchers.set(id, onError);
     return () => watchers.delete(id);
   },
+}));
+vi.mock('./app-bridge', () => ({
+  bindAppSurface: async (input: Record<string, unknown>) => void binds.push(input),
+  checkReadingsOf: (id: number) => readings.get(id) ?? null,
+  showAgentPageInTheme: () => undefined,
+  shownTabWidth: () => shown.width,
 }));
 vi.mock('./app-programs', () => ({
   appProgramRegistry: { installed: () => [], tools: async () => [] },

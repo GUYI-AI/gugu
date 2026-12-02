@@ -1,6 +1,6 @@
 import { app } from 'electron';
 import { firstRunRunner, type FirstRunDeps } from '@shared/extensions/first-run';
-import { log } from '@main/lib/logger';
+import { log } from '../session-extension-services';
 import { appsService } from './apps-root';
 import { noteFirstRunProfile, readFirstRunRecord, writeFirstRunRecord } from './first-run-record';
 

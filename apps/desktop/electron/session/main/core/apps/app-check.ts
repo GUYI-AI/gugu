@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BrowserWindow } from 'electron';
-import { log } from '../session-extension-services';
+import { log, readAppSkills } from '../session-extension-services';
 import { CHECK_PAGE_ARG, type CheckReadings } from '@shared/extensions/bridge-protocol';
 import {
   APP_CHECK_PAGE_IDLE_MS,
@@ -18,23 +18,20 @@ import {
 import { opensInChats, type ExtensionTabContribution } from '@shared/extensions/manifest';
 import { appPartition, appResourceUrl } from '@shared/extensions/partition';
 import { isAllowedAppNavigation, resolveAppBridgePreload } from '../app-pages/webview';
+import { appPresentation } from '../app-pages/bridge-host';
+import { recentAppErrors, reportBlockedNavigation, watchAppSurfaceErrors } from '../app-pages/bindings';
 import { sourceLine, staticHints } from './app-check-source';
 import {
   bindAppSurface,
-  recentAppErrors,
   checkReadingsOf,
-  reportBlockedNavigation,
   showAgentPageInTheme,
   shownTabWidth,
-  appPresentation,
-  watchAppSurfaceErrors,
 } from './app-bridge';
 import { ariaSnapshot, byDeadline, readTree, runSteps, type StepHost } from './app-check-steps';
 import { endPictures, GROUP_PANEL, keepPainting, PHONE, PICTURE_MAX_HEIGHT, pictureOf, picturesOf, showAtSize, sessionPane, type PictureSize } from './app-look-picture';
 import { agentToolsOf, appProgramRegistry, programFailureReason } from './app-programs';
 import { configureAppSession } from './app-session';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
-import { readAppSkills } from './app-skills';
 import { appsService } from './apps-root';
 import type { InstalledApp } from './apps-service';
 import { phoneWidgetWidth } from '@gugu/core/shared/ui/messageBubbleLayout';

@@ -1,16 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { liveWindowSourcesChanged } from './live-window-source-changes';
-import { log } from '@main/lib/logger';
+import { isSupportedBrowserNavigationUrl, log, pageProtocolMaintenance, type PageProtocol } from '../session-extension-services';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import type { SessionAppPageEvent, SessionAppPagePresentation } from '@shared/extensions/session-app-page-protocol';
-import type { PageProtocol } from '../browser/page-protocol';
-import { isSupportedBrowserNavigationUrl } from '../browser/browser-navigation';
 import { openAppProgramAccess } from './app-program-access';
 import type { BridgeCaller } from './app-bridge';
 import { ownProgramResource } from './program-resource-lifetime';
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import { ownAppPageResource } from './app-page-resources';
-import { pageProtocolMaintenance } from '../browser/page-protocol-maintenance';
 import type { SessionAppPageFilePayload } from '@shared/extensions/session-app-page-files';
 
 export type SessionAppPageRect = { x: number; y: number; width: number; height: number };

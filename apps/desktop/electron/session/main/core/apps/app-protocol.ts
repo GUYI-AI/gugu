@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { localFileResponse } from '../../../../foundation/lib/file-response';
 import type { Session } from 'electron';
+import type { AppBundle } from '../app-pages/partitions';
 import { APP_SCHEME, appIdFromUrl } from '@shared/extensions/partition';
 import { APP_RUNTIME_PREFIX, injectAppRuntime } from '@shared/extensions/app-runtime-protocol';
 import { appContentSecurityPolicy } from '@shared/extensions/app-csp';
@@ -14,17 +15,6 @@ import { appRuntimeDir } from '@main/core/apps/app-runtime-dir';
  * distinct secure origin (its storage is its own, and CSP can be pinned to
  * it), and module scripts are silently refused under file://. Refs #2374.
  */
-
-/** What serving an extension needs. Read per request — see setupExtensionProtocol. */
-export interface AppBundle {
-  apiVersion?: number;
-  extensionId: string;
-  /** Absolute path of the installed bundle directory. */
-  rootDir: string;
-  /** Currently granted hosts, mirrored into the served CSP. */
-  networkHosts: readonly string[];
-  declaredHosts: readonly string[];
-}
 
 /**
  * Installs the gugu-ext handler on one extension's session.

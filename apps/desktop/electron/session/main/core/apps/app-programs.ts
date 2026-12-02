@@ -6,7 +6,7 @@ import { DEFAULT_REQUEST_TIMEOUT_MSEC } from '@modelcontextprotocol/sdk/shared/p
 import { ErrorCode, McpError, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { CallToolRequest, CallToolResult, Notification, Progress, Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { AppAgentStatus, AppProgramFailure } from '@shared/extensions/agent-status';
-import { log } from '@main/lib/logger';
+import { log } from '../session-extension-services';
 import { OwnedStdioTransport, lastStderrLine } from '@main/core/mcp/owned-stdio-transport';
 import { appsService } from './apps-root';
 import { revokeAppProgramAccess, withAppProgramAccess } from './app-program-access';

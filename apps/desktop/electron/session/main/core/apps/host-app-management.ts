@@ -5,7 +5,7 @@ import { appKey } from '@shared/extensions/app-identity'
 import type { ExtensionManifest, ExtensionMcpServerContribution } from '@shared/extensions/manifest'
 import type { AppPicture } from '@shared/extensions/extension-check'
 import { agentIdsBySession, localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent'
-import { log } from '@main/lib/logger'
+import { log } from '../session-extension-services';
 import { appSourcesRoot, appDataRoot, appsService } from './apps-root'
 import { appProgramRegistry, type AppPrograms } from './app-programs'
 import { bundleContentDigest, ensureSessionSnapshot, pruneSessionSnapshots, sessionSnapshotDir } from './app-session-snapshot'

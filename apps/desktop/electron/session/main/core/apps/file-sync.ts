@@ -12,8 +12,7 @@ import {
 import { SYNC_PORT_CHANNEL, type SyncRevokeReason } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
 import { currentAccountAccessToken } from '@main/core/apps/account-token';
-import { log } from '@main/lib/logger';
-import { tapMainEvents } from '@main/lib/events';
+import { log, tapMainEvents } from '../session-extension-services';
 import { fileChangesChannel, type FileChangesEvent } from '@shared/core/fs/fsEvents';
 import { createLocalFileService } from '@main/core/apps/local-files';
 

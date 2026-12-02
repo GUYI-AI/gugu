@@ -1,4 +1,4 @@
-import { log } from '@main/lib/logger';
+import { log } from '../session-extension-services';
 const listeners = new Map<string, Set<() => void>>();
 
 /** Metadata only. Pictures remain on their existing exact-recipient projection watch. */

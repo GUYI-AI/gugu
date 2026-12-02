@@ -8,7 +8,7 @@ import { subscribeStatusName } from '@gugu/core/cloud/deviceRpcProtocol';
 import { pillCite } from '@gugu/session-shared/markdown';
 import { selectionConversationOf } from '@shared/extensions/file-selection';
 import type { ExtensionChatFolder } from '@shared/extensions/bridge-protocol';
-import { log } from '@main/lib/logger';
+import { log, remoteMachines, sessionActions } from '../session-extension-services';
 import { subscribeAppCloudRealtime } from './app-cloud-realtime';
 import type { AppMessageAction, AppMessageOptions, AppMessageReceipt, RemoteAppCaller } from '@gugu/session-core/session-record/contract';
 import type { AppComposeDetail } from '@shared/extensions/app-runtime-protocol';
@@ -194,7 +194,7 @@ async function tellSessionFromApp(
     const why = error instanceof Error ? error.message : String(error);
     throw new AppSendError('failed', why.replaceAll(sessionId, options.to));
   };
-  const { messageSessionFrom } = await import('@main/core/sessions/session-orchestration');
+  const { messageSessionFrom } = await sessionActions();
   return messageSessionFrom(
     (messageId, content) =>
       buildExtensionEnvelope({ extensionId: appId, extensionName: appName, messageId, content, at: formatDeliveryTimestamp(new Date().toISOString()) }),
@@ -234,7 +234,7 @@ export async function messageAgentFromHostApp(
   }
   // 那台机器用同一个函数做全部的事(送法、同键):这里只把话和送法交过去。它只认得那条会话,
   // 回来的话里换回 App 叫它的名字(F35)。
-  const { otherMachines } = await import('@main/core/sessions/session-family');
+  const otherMachines = await remoteMachines();
   const there = `session:${row.session.conversationId}`;
   return await otherMachines().appMessage(app, row.deviceId, row.session.conversationId, String(args.text ?? ''), how).catch((error: unknown) => {
     // 那台机器报的码是 App 认得的那几个之一就照用(会话在那边被归档了 = not-found,与本机同一个码),其余是 failed。
