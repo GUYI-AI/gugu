@@ -283,7 +283,7 @@ export function SubscriptionConnections({
   })()
   const { mutate } = action
   const closeAndSwitch = useCallback(() => {
-    if (!refusedId || !refusedKind) return
+    if (!refusedId) return
     setProgress(null)
     mutate({ kind: refusedKind, id: refusedId, stopBusySessions: true })
   }, [refusedId, refusedKind, mutate])
@@ -380,7 +380,7 @@ export function SubscriptionConnections({
     }
     if (!listedRead) return
     signInAttempt.current = signInRequested
-    if (canSignIn) signIn(listed?.find(connection => connection.current)?.id ?? 'native')
+    if (canSignIn) signIn(listed.find(connection => connection.current)?.id ?? 'native')
     else if (cliSignIn) signInCli()
     else setOpen(true)
   }, [signInRequested, listedRead, listed, connectionsError, nativeError, canSignIn, cliSignIn, signIn, signInCli, setOpen])
