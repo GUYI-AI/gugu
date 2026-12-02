@@ -205,6 +205,27 @@ describe('the forms it opens', () => {
     await type('custom-model-key', 'sk-new')
     expect(button('custom-model-save').disabled).toBe(false)
   })
+
+  it('offers the models the address lists while its protocols are still asked, and adds them all at once', async () => {
+    h.detect = (input) => (input as { listOnly?: boolean }).listOnly ? answer(probe({ models: ['a', 'b', 'c', 'd'] })) : never()
+    await open({ manageCatalog: true, connection: saved({ models: [{ id: 'b' }] }) })
+    await advance(400)
+    const picker = q('custom-model-picker')!.closest('.gg-model-field')!
+    expect(picker.querySelector('[role="status"]')).toBeNull()
+    const chips = () => [...q('custom-model-picker')!.querySelectorAll('span[title]')].map(chip => chip.getAttribute('title'))
+    expect(chips()).toEqual(['b'])
+    await click(button('custom-model-add-all'))
+    expect(chips()).toEqual(['b', 'a', 'c', 'd'])
+    expect(button('custom-model-add-all').disabled).toBe(true)
+  })
+
+  it('says it is reading the models until the address lists any, and offers no add-all before', async () => {
+    h.detect = never
+    await open({ manageCatalog: true, connection: saved({ models: [{ id: 'b' }] }) })
+    await advance(400)
+    expect(q('custom-model-picker')!.closest('.gg-model-field')!.querySelector('[role="status"]')!.textContent).toBe('Reading models…')
+    expect(q('custom-model-add-all')).toBeNull()
+  })
 })
 
 describe('Test connection', () => {
@@ -423,7 +444,7 @@ describe('Save sends', () => {
       endpoints: [RESPONSES], models: ['m1'], failures: [{ step: 'openai-chat-completions', reason }],
     }))
     await advance(400)
-    expect(h.calls).toStrictEqual([['efforts', ['m1']], ['detect', named]])
+    expect(h.calls).toStrictEqual([['efforts', ['m1']], ['detect', { ...named, listOnly: true }], ['detect', named]])
 
     const from = h.calls.length
     await submit()
@@ -449,7 +470,7 @@ describe('Save sends', () => {
     })
     h.detect = () => answer(probe({ endpoints: [RESPONSES], models: ['m1', 'm2'] }))
     await advance(400)
-    expect(h.calls).toStrictEqual([['efforts', ['m1']], ['detect', named]])
+    expect(h.calls).toStrictEqual([['efforts', ['m1']], ['detect', { ...named, listOnly: true }], ['detect', named]])
     await type('custom-model-contextWindow', '1M')
     await click(limitPreset('maxOutput', '16K'))
     await click(limitPreset('maxContext', '600K'))
@@ -570,7 +591,7 @@ describe('Save sends', () => {
     })
     h.detect = () => answer(probe({ endpoints: [CHAT], models: ['a', 'b', 'c'] }))
     await advance(400)
-    expect(h.calls).toStrictEqual([['efforts', ['a']], ['detect', { connectionId: ID, baseUrl: ADDRESS, modelId: 'a' }]])
+    expect(h.calls).toStrictEqual([['efforts', ['a']], ['detect', { connectionId: ID, baseUrl: ADDRESS, modelId: 'a', listOnly: true }], ['detect', { connectionId: ID, baseUrl: ADDRESS, modelId: 'a' }]])
     await click(limitPreset('contextWindow', '128K'))
     await click(limitPreset('maxOutput', '16K'))
     expect(button('custom-model-save').disabled).toBe(false)
@@ -592,7 +613,7 @@ describe('Save sends', () => {
     await type('custom-model-address-0', 'https://relay.test/v1/')
     await type('custom-model-key', 'sk-typed')
     await advance(400)
-    expect(h.calls).toStrictEqual([['detect', { apiKey: 'sk-typed', baseUrl: ADDRESS }]])
+    expect(h.calls).toStrictEqual([['detect', { apiKey: 'sk-typed', baseUrl: ADDRESS, listOnly: true }], ['detect', { apiKey: 'sk-typed', baseUrl: ADDRESS }]])
     await addByName('my-model')
     h.detect = never
     const from = h.calls.length
