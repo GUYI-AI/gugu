@@ -179,6 +179,57 @@ it('copies a code gutter range, including the empty final source line', async ()
   expect(onCite).not.toHaveBeenCalled()
 })
 
+it('waits for the pointer to settle before offering to copy a native selection', async () => {
+  await act(async () => root.render(createElement(FileTextContent, { content: 'one\ntwo', kind: 'text', selectable: selectable() })))
+  const line = host.querySelector('[data-file-line="2"]')!
+  const range = document.createRange()
+  range.selectNodeContents(line)
+  await act(async () => {
+    line.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }))
+    document.getSelection()?.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+    await new Promise(resolve => requestAnimationFrame(resolve))
+  })
+  expect(document.querySelector('.gugu-selection-menu')).toBeNull()
+
+  await act(async () => {
+    document.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 }))
+    await new Promise(resolve => requestAnimationFrame(resolve))
+  })
+  const copyButton = document.querySelector<HTMLButtonElement>('.gugu-selection-menu [data-file-selection-action="copy"]')
+  expect(copyButton).not.toBeNull()
+  await act(async () => copyButton!.click())
+  expect(copy).toHaveBeenCalledWith('two')
+})
+
+it('drops the selection menu when the native range moves outside the preview', async () => {
+  await act(async () => root.render(createElement(FileTextContent, { content: 'one', kind: 'text', selectable: selectable() })))
+  const range = document.createRange()
+  range.selectNodeContents(host.querySelector('[data-file-line="1"]')!)
+  await act(async () => {
+    document.getSelection()?.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+    await new Promise(resolve => requestAnimationFrame(resolve))
+  })
+  expect(document.querySelector('.gugu-selection-menu')).not.toBeNull()
+
+  const elsewhere = document.createElement('p')
+  elsewhere.textContent = 'outside'
+  document.body.append(elsewhere)
+  try {
+    range.selectNodeContents(elsewhere)
+    await act(async () => {
+      document.getSelection()?.removeAllRanges()
+      document.getSelection()?.addRange(range)
+      document.dispatchEvent(new Event('selectionchange'))
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    })
+    expect(document.querySelector('.gugu-selection-menu')).toBeNull()
+  } finally {
+    elsewhere.remove()
+  }
+})
+
 it('says a place and quotes code as the Files App does, word for word', async () => {
   const app = readFileSync('apps/desktop/preinstalled-apps/workspace/app.js', 'utf8')
   // The App's own strings, in the order its table has them: zh first, then en.

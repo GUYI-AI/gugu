@@ -375,11 +375,6 @@ export interface SessionpageAgentProvisionedEvent {
   displayName: string
   /** Canonical owner-agent DM used by the ordinary message router. */
   chatId: string | null
-  /**
-   * #6396 这条会话起来时用的名字 —— 只在云端登记时发现它已经用过、登记成了 `displayName` 时才有。
-   * 听的人据此告诉那条会话(对话里一行 + agent 的新身份),见 sessionpage-rename-announcement.ts。
-   */
-  renamedFrom?: string
 }
 
 // Provisioning is ASYNC relative to the UI: the session page renders a task the instant it is created, but the
@@ -1361,10 +1356,9 @@ async function runCloudProvision(job: CloudProvisionJob, log: ReturnType<typeof 
   )
   const pending = pendingProvisionedEvents.get(job.sessionId)
   pendingProvisionedEvents.delete(job.sessionId)
-  const renamed = minted.displayName !== job.displayName ? { renamedFrom: job.displayName } : {}
   emitProvisioned(pending
-    ? { ...pending, displayName: minted.displayName, ...renamed }
-    : { sessionId: job.sessionId, agentUserId: job.guguAgentUserId, displayName: minted.displayName, chatId: '', ...renamed })
+    ? { ...pending, displayName: minted.displayName }
+    : { sessionId: job.sessionId, agentUserId: job.guguAgentUserId, displayName: minted.displayName, chatId: '' })
 }
 
 /**

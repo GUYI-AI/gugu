@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import type { QuestionCard } from '@gugu/core/shared/ui/taskCardModels'
 import type { Settlement, SettlementQuestion } from '@gugu/session-core/session-record/contract'
 import { parseQuestionAnswers, questionAnswerError } from '@gugu/session-core/session-record/question-answer'
@@ -48,49 +49,111 @@ export function QuestionCardView({ card, chatId, messageId, agentUserId, time, m
   const head = addressedToMe ? t(composerCardCopy.question.head, { ns: 'messaging' }) : t('needsOwner', { name: ownerName })
   const read = useTimelineSession(sessionTimelineClient(device?.is_current_device === true), mobile ? 'mobile' : 'desktop', card.deviceId, card.sessionId, mine && !card.settled)
   const settlement = read.timeline.settlements[card.questionId] ?? null
-  if (card.settled) return <div className="question-message-card" data-testid="composer-card" data-card-type="question">
-    <div className="question-message-card__head"><AgentHarnessIcon agentId={agentUserId} size={16} /><span>{head}</span><span>{time}</span></div>
-    <div className="question-message-card__receipt" data-testid="agent-question-receipt">
-      {card.settled.state === 'discuss' && card.questions?.length && <p className="question-message-card__state">{t('count', { count: card.questions.length })}</p>}
-      <p className="question-message-card__state">{t(card.settled.state === 'answered' ? 'answered' : card.settled.state === 'discuss' ? 'discuss' : 'withdrawn')}</p>
-      {card.settled.state === 'answered' && (card.questions
-        ? <AgentQuestionAnswers questions={card.questions} answers={card.settled.answers} />
-        : <p className="question-message-card__state">{questionAnsweredText(JSON.stringify(card.settled.answers))}</p>)}
-    </div>
-  </div>
+  const label = { agentUserId, time, t }
+  if (card.settled) return renderPublishedReceipt({ ...label, head, settled: card.settled, questions: card.questions })
   // The authoritative timeline already carries every question, including cards sent by older hosts.
   // Only the addressee reads that private timeline. Everyone else reads the public question snapshot.
-  if (mine && settlement?.questions?.length && (read.link === 'ok' || settlement.state !== 'pending')) {
-    const answers = settlement.state === 'resolved' ? parseQuestionAnswers(settlement.optionId ? safeAnswerJson(settlement.optionId) : null) : null
-    const completeAnswers = answers && !questionAnswerError(settlement.questions, answers) ? answers : null
-    return <div className="question-message-card" data-testid="composer-card" data-card-type="question">
-      <div className="question-message-card__head"><AgentHarnessIcon agentId={agentUserId} size={16} /><span>{t(composerCardCopy.question.head, { ns: 'messaging' })}</span><span>{time}</span></div>
-      {settlement.state === 'pending'
-        ? <AgentQuestionCard scope={`${card.deviceId}:${card.sessionId}`} settlement={settlement} mobile={mobile} embedded unavailable={read.link !== 'ok'}
-            onDiscuss={() => read.respond({ itemId: card.questionId, kind: 'question', discuss: true })}
-            respond={answers => read.respond({ itemId: card.questionId, kind: 'question', answers })} />
-        : <div className="question-message-card__receipt" data-testid="agent-question-receipt">
-            {settlement.optionId === 'discuss' && <p className="question-message-card__state">{t('count', { count: settlement.questions.length })}</p>}
-            <p className="question-message-card__state">{t(settlement.optionId === 'discuss' ? 'discuss' : settlement.state === 'resolved' ? 'answered' : 'withdrawn')}</p>
-            {completeAnswers && <AgentQuestionAnswers questions={settlement.questions} answers={completeAnswers} />}
-            {settlement.state === 'resolved' && settlement.optionId !== 'discuss' && !completeAnswers && <p className="question-message-card__state">{t('answerUnreadable')}</p>}
-          </div>}
-    </div>
+  if (canShowHostQuestion(mine, settlement, read)) {
+    return renderHostQuestion({ ...label, card, mobile, settlement, questions: settlement.questions, read })
   }
-  if (card.questions?.length) return <div className="question-message-card" data-testid="composer-card" data-card-type="question">
+  if (card.questions?.length) return renderPublicQuestion({ ...label, head, questions: card.questions, mobile, readOnly, ownerName })
+  const openable = mine && device?.is_current_device === true && card.options.length === 0
+  return renderLegacyQuestion({ ...label, card, chatId, messageId, settlement, mine, openable })
+}
+
+type QuestionCardLabel = { agentUserId: string; time: ReactNode; t: TFunction<'questions'> }
+
+function canShowHostQuestion(
+  mine: boolean,
+  settlement: Settlement | null,
+  read: Pick<ReturnType<typeof useTimelineSession>, 'link'>,
+): settlement is Settlement & { questions: readonly SettlementQuestion[] } {
+  return Boolean(mine && settlement?.questions?.length && (read.link === 'ok' || settlement.state !== 'pending'))
+}
+
+function renderPublishedReceipt({ agentUserId, head, time, t, settled, questions }: QuestionCardLabel & {
+  head: string
+  settled: NonNullable<QuestionCard['settled']>
+  questions: QuestionCard['questions']
+}) {
+  return <div className="question-message-card" data-testid="composer-card" data-card-type="question">
     <div className="question-message-card__head"><AgentHarnessIcon agentId={agentUserId} size={16} /><span>{head}</span><span>{time}</span></div>
-    <ReadonlyAgentQuestions questions={card.questions} mobile={mobile} />
+    <div className="question-message-card__receipt" data-testid="agent-question-receipt">
+      {settled.state === 'discuss' && questions?.length && <p className="question-message-card__state">{t('count', { count: questions.length })}</p>}
+      <p className="question-message-card__state">{t(settled.state === 'answered' ? 'answered' : settled.state === 'discuss' ? 'discuss' : 'withdrawn')}</p>
+      {settled.state === 'answered' && (questions
+        ? <AgentQuestionAnswers questions={questions} answers={settled.answers} />
+        : <p className="question-message-card__state">{questionAnsweredText(JSON.stringify(settled.answers))}</p>)}
+    </div>
+  </div>
+}
+
+function readConfirmedQuestionAnswers(settlement: Settlement, questions: readonly SettlementQuestion[]) {
+  const answers = settlement.state === 'resolved' ? parseQuestionAnswers(settlement.optionId ? safeAnswerJson(settlement.optionId) : null) : null
+  return answers && !questionAnswerError(questions, answers) ? answers : null
+}
+
+function renderHostQuestion({ agentUserId, time, t, card, mobile, settlement, questions, read }: QuestionCardLabel & {
+  card: QuestionCard
+  mobile: boolean
+  settlement: Settlement
+  questions: readonly SettlementQuestion[]
+  read: Pick<ReturnType<typeof useTimelineSession>, 'link' | 'respond'>
+}) {
+  const completeAnswers = readConfirmedQuestionAnswers(settlement, questions)
+  return <div className="question-message-card" data-testid="composer-card" data-card-type="question">
+    <div className="question-message-card__head"><AgentHarnessIcon agentId={agentUserId} size={16} /><span>{t(composerCardCopy.question.head, { ns: 'messaging' })}</span><span>{time}</span></div>
+    {settlement.state === 'pending'
+      ? <AgentQuestionCard scope={`${card.deviceId}:${card.sessionId}`} settlement={settlement} mobile={mobile} embedded unavailable={read.link !== 'ok'}
+          onDiscuss={() => read.respond({ itemId: card.questionId, kind: 'question', discuss: true })}
+          respond={answers => read.respond({ itemId: card.questionId, kind: 'question', answers })} />
+      : <div className="question-message-card__receipt" data-testid="agent-question-receipt">
+          {settlement.optionId === 'discuss' && <p className="question-message-card__state">{t('count', { count: questions.length })}</p>}
+          <p className="question-message-card__state">{t(settlement.optionId === 'discuss' ? 'discuss' : settlement.state === 'resolved' ? 'answered' : 'withdrawn')}</p>
+          {completeAnswers && <AgentQuestionAnswers questions={questions} answers={completeAnswers} />}
+          {settlement.state === 'resolved' && settlement.optionId !== 'discuss' && !completeAnswers && <p className="question-message-card__state">{t('answerUnreadable')}</p>}
+        </div>}
+  </div>
+}
+
+function renderPublicQuestion({ agentUserId, head, time, t, questions, mobile, readOnly, ownerName }: QuestionCardLabel & {
+  head: string
+  questions: readonly SettlementQuestion[]
+  mobile: boolean
+  readOnly: boolean
+  ownerName: string
+}) {
+  return <div className="question-message-card" data-testid="composer-card" data-card-type="question">
+    <div className="question-message-card__head"><AgentHarnessIcon agentId={agentUserId} size={16} /><span>{head}</span><span>{time}</span></div>
+    <ReadonlyAgentQuestions questions={questions} mobile={mobile} />
     {!readOnly && <p className="question-message-card__waiting"><AgentMarkGlyph kind="warn" />{t('waitingForOwner', { name: ownerName })}</p>}
   </div>
-  const openable = mine && device?.is_current_device === true && card.options.length === 0
+}
+
+function openLegacyQuestionFromKeyboard(event: KeyboardEvent<HTMLElement>, card: QuestionCard): void {
+  if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+    event.preventDefault()
+    void openTaskCardSession(card)
+  }
+}
+
+function renderLegacyQuestion({ agentUserId, time, t, card, chatId, messageId, settlement, mine, openable }: QuestionCardLabel & {
+  card: QuestionCard
+  chatId: string
+  messageId: string
+  settlement: Settlement | null
+  mine: boolean
+  openable: boolean
+}) {
   const interactiveTime = typeof time !== 'string'
   const Root = openable && !interactiveTime ? 'button' : 'div'
+  const opensFromKeyboard = openable && interactiveTime
   return (
     <Root
       type={openable ? 'button' : undefined}
-      role={openable && interactiveTime ? 'button' : undefined}
-      tabIndex={openable && interactiveTime ? 0 : undefined}
-      onKeyDown={openable && interactiveTime ? event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); void openTaskCardSession(card) } } : undefined}
+      role={opensFromKeyboard ? 'button' : undefined}
+      tabIndex={opensFromKeyboard ? 0 : undefined}
+      onKeyDown={opensFromKeyboard ? event => openLegacyQuestionFromKeyboard(event, card) : undefined}
       data-openable={openable || undefined}
       data-testid="composer-card"
       data-card-type="question"
