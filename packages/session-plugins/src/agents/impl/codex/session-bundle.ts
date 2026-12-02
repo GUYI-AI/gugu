@@ -572,16 +572,9 @@ function mcpConfigKey(name: string): string {
   return name.replace(/[^A-Za-z0-9_]/g, '_');
 }
 
+// The strings passed in -c key=value are TOML literals.
 function tomlString(value: string): string {
   return JSON.stringify(value);
-}
-
-/** `-c key=value` 里的字符串 value 始终按 TOML 字面量传递。 */
-function configValueFor(
-  _surface: SessionMaterializationContext['surface'],
-  value: string
-): string {
-  return tomlString(value);
 }
 
 function modelArgs(
@@ -595,16 +588,15 @@ function modelArgs(
     throw new Error(`Codex session adapter cannot materialize model dialect '${model.dialect}'`);
   }
   const args: string[] = [];
-  const configValue = (value: string) => configValueFor(surface, value);
-  if (model.model?.trim()) args.push('-c', `model=${configValue(model.model.trim())}`);
+  if (model.model?.trim()) args.push('-c', `model=${tomlString(model.model.trim())}`);
   if (model.reasoningEffort?.trim()) {
-    args.push('-c', `model_reasoning_effort=${configValue(model.reasoningEffort.trim())}`);
+    args.push('-c', `model_reasoning_effort=${tomlString(model.reasoningEffort.trim())}`);
   }
   // acp has no argv consumer; its bridge reads the session config env below.
   // Keep app-server argv unchanged and let the native thread/start config map
   // carry the official `model_reasoning_summary` key.
   if (model.serviceTier?.trim()) {
-    args.push('-c', `service_tier=${configValue(model.serviceTier.trim())}`);
+    args.push('-c', `service_tier=${tomlString(model.serviceTier.trim())}`);
   }
   if (model.contextWindow && model.contextWindow > 0) {
     args.push('-c', `model_context_window=${model.contextWindow}`);
@@ -829,7 +821,8 @@ function codexSessionEnvironment(
     if (server.transport === 'stdio') {
       assertSessionMcpStdioEnv(server, bundle, 'Codex');
       for (const ref of Object.values(server.env ?? {})) {
-        if (bundle.env[ref] !== undefined) env[ref] = bundle.env[ref] as string;
+        const value = bundle.env[ref];
+        if (value !== undefined) env[ref] = value;
       }
       continue;
     }
@@ -861,7 +854,6 @@ function codexSessionMcpToggle(bundle: SessionCapabilityBundle) {
 type CodexSessionMcpToggle = ReturnType<typeof codexSessionMcpToggle>;
 
 function codexStdioFragment(server: Extract<SessionMcpServer, { transport: 'stdio' }>, bundle: SessionCapabilityBundle) {
-  assertSessionMcpStdioEnv(server, bundle, 'Codex');
   return {
     command: server.command,
     args: [...(server.args ?? [])],
@@ -874,43 +866,29 @@ function configureCodexMcpFragment(
   surface: SessionMaterializationContext['surface'], bundle: SessionCapabilityBundle,
   env: Record<string, string>, toggleDirective: CodexSessionMcpToggle,
 ) {
-  /**
-   * #6387 acp: a stdio program (an extension's MCP program) does not go over ACP `session/new`.
-   * gugu's Codex bridge turns that list into Codex's own config and only takes streamable HTTP there
-   * (a stdio entry made every Codex chat session fail to open: "stdio MCP servers are no longer
-   * supported"), and the ACP stdio shape can carry neither the working folder nor real env values —
-   * this leg's process env holds only CODEX_HOME. The private config fragment below reaches the same
-   * app-server config map the terminal leg writes (`threadConfig`), so it is written the same way.
-   */
-  const stdioServers = bundle.mcpServers.filter(
-    (server): server is Extract<SessionMcpServer, { transport: 'stdio' }> => server.transport === 'stdio'
-  );
-  if (toggleDirective.kind === 'config-content' || (surface === 'acp' && stdioServers.length > 0)) {
-    // Include Gugu-owned servers so ACP deduplication cannot discard enabled=false.
-    const fragment: Record<string, Record<string, unknown>> = {};
-    for (const server of bundle.mcpServers) {
-      const key = mcpConfigKey(server.name);
-      if (server.transport === 'stdio') {
-        fragment[key] = codexStdioFragment(server, bundle);
-        continue;
-      }
-      // Only the toggle needs the HTTP servers restated here; without it they ride session/new alone.
-      if (toggleDirective.kind !== 'config-content') continue;
-      const suffix = mcpSuffix(server.name);
-      fragment[key] = {
-        url: server.url,
-        ...(env[`GUGU_SESSION_MCP_BEARER_${suffix}`] !== undefined
-          ? { bearer_token_env_var: `GUGU_SESSION_MCP_BEARER_${suffix}` }
-          : {}),
-      };
+  // #6387 ACP session/new accepts HTTP only. Stdio and toggles go through the bridge's private thread config.
+  if (surface !== 'acp') return;
+  const hasToggles = toggleDirective.kind === 'config-content';
+  if (!hasToggles && !bundle.mcpServers.some((server) => server.transport === 'stdio')) return;
+
+  const fragment: Record<string, Record<string, unknown>> = {};
+  for (const server of bundle.mcpServers) {
+    const key = mcpConfigKey(server.name);
+    if (server.transport === 'stdio') {
+      fragment[key] = codexStdioFragment(server, bundle);
+    } else if (hasToggles) {
+      const bearerVar = `GUGU_SESSION_MCP_BEARER_${mcpSuffix(server.name)}`;
+      fragment[key] = { url: server.url, ...(env[bearerVar] !== undefined ? { bearer_token_env_var: bearerVar } : {}) };
     }
-    if (toggleDirective.kind === 'config-content') {
-      for (const name of toggleDirective.disabled) {
-        fragment[mcpConfigKey(name)] = { ...(fragment[mcpConfigKey(name)] ?? {}), enabled: false };
-      }
-    }
-    if (surface === 'acp') env[GUGU_CODEX_MCP_CONFIG_ENV] = JSON.stringify(fragment);
   }
+  // Include Gugu-owned servers so ACP deduplication cannot discard enabled=false.
+  if (hasToggles) {
+    for (const name of toggleDirective.disabled) {
+      const key = mcpConfigKey(name);
+      fragment[key] = { ...fragment[key], enabled: false };
+    }
+  }
+  env[GUGU_CODEX_MCP_CONFIG_ENV] = JSON.stringify(fragment);
 }
 
 function configureCodexAcpDefaults(
@@ -919,8 +897,9 @@ function configureCodexAcpDefaults(
   if (skillRoot) env[GUGU_CODEX_SKILL_ROOTS_ENV] = JSON.stringify([skillRoot.root]);
   env[GUGU_CODEX_REASONING_SUMMARY_ENV] = 'auto';
   env[GUGU_CODEX_REASONING_SUMMARIES_SUPPORTED_ENV] = 'true';
-  const direct = codexDirectNamespaces(bundle);
-  if (bundle.mcpServers.some((server) => server.alwaysLoad)) env[GUGU_CODEX_DIRECT_TOOL_NAMESPACES_ENV] = JSON.stringify(direct);
+  if (bundle.mcpServers.some((server) => server.alwaysLoad)) {
+    env[GUGU_CODEX_DIRECT_TOOL_NAMESPACES_ENV] = JSON.stringify(codexDirectNamespaces(bundle));
+  }
 }
 
 type CodexThreadConfigEntry = readonly [string, unknown];
@@ -929,34 +908,18 @@ function appendCodexAppServerMcpEntries(
   entries: CodexThreadConfigEntry[], bundle: SessionCapabilityBundle, env: Record<string, string>,
 ) {
   for (const server of bundle.mcpServers) {
-    const key = mcpConfigKey(server.name);
-    // 问题 9:咕咕发的 server 不逐次问(Codex 缺省按注解判,没注解就问)。
-    entries.push([`mcp_servers.${key}.default_tools_approval_mode`, 'approve']);
-    if (server.owner === 'gugu') entries.push([`mcp_servers.${key}.omit_tools_from`, ['deferred']]);
+    const prefix = `mcp_servers.${mcpConfigKey(server.name)}`;
+    entries.push([`${prefix}.default_tools_approval_mode`, 'approve']);
+    if (server.owner === 'gugu') entries.push([`${prefix}.omit_tools_from`, ['deferred']]);
     if (server.transport === 'stdio') {
-      assertSessionMcpStdioEnv(server, bundle, 'Codex');
-      entries.push(
-        [`mcp_servers.${key}.command`, server.command],
-        [`mcp_servers.${key}.args`, [...(server.args ?? [])]],
-      );
-      // 扩展程序的参数是相对扩展目录写的(`node mcp/server.mjs`),不带 cwd 就找不到自己。
-      if (server.cwd) entries.push([`mcp_servers.${key}.cwd`, server.cwd]);
-      if (server.env) {
-        entries.push([`mcp_servers.${key}.env_vars`, codexSecretEnvVars(server, bundle, env)]);
-        continue;
-      }
-      for (const [name, value] of Object.entries(codexStdioEnv(server, bundle))) {
-        entries.push([`mcp_servers.${key}.env.${name}`, value]);
-      }
-      continue;
-    }
-    const suffix = mcpSuffix(server.name);
-    entries.push([`mcp_servers.${key}.url`, server.url]);
-    if (env[`GUGU_SESSION_MCP_BEARER_${suffix}`] !== undefined) {
-      entries.push([
-        `mcp_servers.${key}.bearer_token_env_var`,
-        `GUGU_SESSION_MCP_BEARER_${suffix}`,
-      ]);
+      entries.push([`${prefix}.command`, server.command], [`${prefix}.args`, [...(server.args ?? [])]]);
+      // Resolve relative arguments in the extension directory. Pass only secret names in thread config.
+      if (server.cwd) entries.push([`${prefix}.cwd`, server.cwd]);
+      if (server.env) entries.push([`${prefix}.env_vars`, codexSecretEnvVars(server, bundle, env)]);
+    } else {
+      const bearerVar = `GUGU_SESSION_MCP_BEARER_${mcpSuffix(server.name)}`;
+      entries.push([`${prefix}.url`, server.url]);
+      if (env[bearerVar] !== undefined) entries.push([`${prefix}.bearer_token_env_var`, bearerVar]);
     }
   }
 }
@@ -973,18 +936,11 @@ function codexAppServerThreadConfig(
       entries.push([`mcp_servers.${mcpConfigKey(name)}.enabled`, false]);
     }
   }
-  // @@@5380 agent 事件 hook 的回调走**这张 map**,不再走 argv `-c notify=…`。
-  //
-  // 少了它,这条腿一条 hook 事件都发不出来 ⇒ 没有 `stop` ⇒ maybeShowNotification 不被调到
-  // ⇒ **跑完没有系统横幅**(#5301,owner 2026-09-09 实机撞到)。WS 的 turn/completed 只驱动
-  // lifecycle,不产出通知事件,所以那条路顶不了这一份。
-  // ⚠️ 配置文件那条后路指望不上:codex 只有**一个** `notify` 槽,而咕咕刻意不覆盖用户自己
-  // 写的那份(`isLegacyCodexNotify` 只认咕咕的标记)—— owner 机器上它被 Codex Computer Use
-  // 占着。thread-open 的 config 覆盖优先级高于配置文件,且**不动用户的 config.toml**。
+  // @@@5380 Stop notifications need this hook (#5301). Thread-open config preserves the user's config.toml.
   entries.push(['notify', codexNotifyConfigValue()]);
-  // Process-level, so every thread of this app-server has it, the one the TUI creates too.
-  const direct = codexDirectNamespaces(bundle);
-  if (bundle.mcpServers.some((server) => server.alwaysLoad)) entries.push(['features.code_mode.direct_only_tool_namespaces', direct]);
+  if (bundle.mcpServers.some((server) => server.alwaysLoad)) {
+    entries.push(['features.code_mode.direct_only_tool_namespaces', codexDirectNamespaces(bundle)]);
+  }
   return Object.fromEntries(entries);
 }
 
@@ -1050,9 +1006,7 @@ export function materializeCodexSessionBundle(
   ) {
     throw new Error(`Codex credential lifecycle for '${ctx.surface}' does not match its native consumers`);
   }
-  //
-  // 包仍然是权威:下面两行都是 fail-loud 闸 —— 会话里没带咕咕这一包、或想路由一个包里没声明的
-  // MCP server,直接抛。❌ 但不再把包的文件铺到磁盘上:市场没人注册,铺出来就是一堆没人读的文件。
+  // Validate the installed package and the servers it declares.
   packageEntry(bundle);
   assertPackageDeclaresMcpServers(bundle);
 
@@ -1062,9 +1016,6 @@ export function materializeCodexSessionBundle(
   // Every start registers them again (open and resume alike): extra roots live in the app-server process.
   const skillRoot = extensionSkillRoot(bundle);
   if (ctx.surface === 'acp') configureCodexAcpDefaults(bundle, env, skillRoot);
-  // gugu server 的 endpoint 走 Codex 原生 thread `config` map。
-  //
-  // app-server uses this map; acp uses ACP session/new.
   const usesAcpChannel = ctx.surface === 'acp';
   const threshold = contextCompactionSettings(bundle.env, bundle.model?.contextWindow);
   if (usesAcpChannel && threshold) env[CONTEXT_THRESHOLD_ENV] = String(threshold.tokens);
