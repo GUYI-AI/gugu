@@ -504,7 +504,6 @@ export type NormalizedEvent =
       code: SessionNoticeCode;
       detail: string;
       effectiveValue?: string;
-      previousValue?: string;
       /** 只有 `provider-notice` 带:供应商 `notice` 的 title。 */
       title?: string;
     }

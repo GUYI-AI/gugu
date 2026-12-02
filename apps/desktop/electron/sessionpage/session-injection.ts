@@ -76,7 +76,7 @@ export interface SessionpageDeliveryTarget {
    */
   cancelTurn?(agentUserId: string): Promise<boolean>
   /** Mapped session-page conversation id for this gugu agent, or null → not a session-page agent. */
-  liveSessionIdByAgent(agentUserId: string): string | null
+  boundSessionIdByAgent(agentUserId: string): string | null
   /** Resolve a stable product conversation id without requiring social identity provisioning. */
   deliveryKeyForSession?(sessionId: string): string | null | Promise<string | null>
   /** Authoritative provider turn state for host recovery deferral. */
@@ -196,6 +196,15 @@ export class SessionpageLocalDeliveryRouter {
       runtimeUpgradeRequired?: (sessionId: string) => boolean;
       now?: () => number;
       onWakeComplete?: (agentUserId: string, sessionId: string) => void;
+      /**
+       * A terminal session takes a message as text typed into its TUI. What waits for its next turn (deferred messages:
+       * a group-rules or rename notice, an App's `delivery: 'defer'`) goes ahead of the message in that same text, as an
+       * ACP request's admission does it (`withDeferredMessagesBeforeAdmission`); otherwise the working edge the message
+       * opens would type them in after it. `skipClaim`: the edge's own flush, which must not wait on itself.
+       */
+      withDeferredMessages?: <T extends { declined: boolean; requestId: string }>(
+        sessionId: string, text: string, admit: (text: string) => Promise<T>, skipClaim?: boolean,
+      ) => Promise<T>;
     } = {},
   ) {}
 
@@ -339,7 +348,7 @@ export class SessionpageLocalDeliveryRouter {
   }
 
   deliveryTargetFor(agentUserId: string): SessionpageDeliveryTarget | null {
-    const owners = this.targets.filter((target) => target.liveSessionIdByAgent(agentUserId) !== null)
+    const owners = this.targets.filter((target) => target.boundSessionIdByAgent(agentUserId) !== null)
     if (owners.length > 1) {
       throw new Error(
         `Session-page delivery owner cardinality violation for ${agentUserId}: expected at most one live owner, got ${owners.length}`,
@@ -350,7 +359,7 @@ export class SessionpageLocalDeliveryRouter {
 
   /**
    * #6927 这一批的时机档,按**注入时用的同一把钥匙**查:conversation → 它的属主报出的会话 id
-   * (`deliveryKeyForSession`,codex 是 threadId)→ `sessionProviderSurface`。`liveSessionIdByAgent`
+   * (`deliveryKeyForSession`,codex 是 threadId)→ `sessionProviderSurface`。`boundSessionIdByAgent`
    * 报的是产品 conversation,codex 的 `sessionProviderSurface` 按 threadId 键,拿前者直接去查在 codex 上恒为
    * null ⇒ 一批几条各投一次。
    */
@@ -373,7 +382,7 @@ export class SessionpageLocalDeliveryRouter {
    * 解析不出 conversation 就永远取不到它。基数超一照旧在 `deliveryTargetFor` 里 fail loud。
    */
   sessionIdForAgent(agentUserId: string): string | null {
-    return this.deliveryTargetFor(agentUserId)?.liveSessionIdByAgent(agentUserId) ?? null
+    return this.deliveryTargetFor(agentUserId)?.boundSessionIdByAgent(agentUserId) ?? null
   }
 
   async deliveryTargetForSession(
@@ -461,9 +470,22 @@ export class SessionpageLocalDeliveryRouter {
     )
     this.assertNotArchived(sessionId)
     beforeAdmission?.()
-    const accepted = await (beforeAdmission
-      ? owner.target.tryInjectSessionMessage(owner.deliveryKey, message, beforeAdmission)
-      : owner.target.tryInjectSessionMessage(owner.deliveryKey, message))
+    const inject = (text: string) => beforeAdmission
+      ? owner.target.tryInjectSessionMessage(owner.deliveryKey, { ...message, text }, beforeAdmission)
+      : owner.target.tryInjectSessionMessage(owner.deliveryKey, { ...message, text })
+    let accepted: Awaited<ReturnType<typeof inject>>
+    if (capability.surface === 'tui' && this.options.withDeferredMessages) {
+      let typed: Awaited<ReturnType<typeof inject>> = false
+      await this.options.withDeferredMessages(sessionId, message.text, async (text) => {
+        typed = await inject(text)
+        return typed === false
+          ? { declined: true, requestId: '' }
+          : { declined: false, requestId: typed === true ? message.id : typed.turnId ?? message.id }
+      }, message.deferredDispatch === true)
+      accepted = typed
+    } else {
+      accepted = await inject(message.text)
+    }
     if (typeof accepted === 'object' && accepted.queued && !accepted.turnId) {
       throw new Error(
         `session injection for ${capability.providerId}×${capability.surface} returned queued without an admission identity`,
@@ -508,7 +530,7 @@ export class SessionpageLocalDeliveryRouter {
     }
     // agentUserId 只用来找到 conversation;字节只经 conversation 键控的属主(❌ 拿按 agent 找到的那个顶替)。没有 ⇒
     // 'not-live',消息留在收件箱等下一次触发(reader 对 'not-live' 不动游标并 wake)。
-    const sessionId = mappedOwner.liveSessionIdByAgent(agentUserId)
+    const sessionId = mappedOwner.boundSessionIdByAgent(agentUserId)
     if (!sessionId) return 'not-live'
     if (mappedOwner.enqueueInbox) {
       const completion = mappedOwner.enqueueInbox(sessionId, { text: message.text, agentUserId, sources: message.sources ?? [] })
@@ -546,8 +568,8 @@ type SessionpageDeliveryBridgeOptions = {
   ) => Promise<{ status: 'ready' } | { status: 'failed'; error: string }>
   // spec agent-status-writer —— 这个 agent 的状态 = 宿主按 agent 的流里的读数(默认单例;注入只为单测)。
   agentStatus?: Pick<AgentStatusFeed, 'get' | 'subscribe'>
-  /** #3641 会话此刻的 provider 原生 session id(换新上下文时它变);群规据此判断要不要重达。 */
-  providerSessionIdForSession?: (sessionId: string) => Promise<string | null>
+  /** GUYI-AI/gugu-dev#1992 Keep a message on the session for its next turn without starting one (`deferToSession`). */
+  deferToSession?: (input: { sessionId: string; id: string; text: string; key: string }) => void
   /** The session queue's frozen inbox sources (session-life's session_pending_source). */
   claimedSessionSources?: (sessionId: string, messageIds: readonly string[]) => ReadonlyMap<string, boolean>
   /** gugu-dev#1708 An agent whose runtime is not started here (the retired personal assistant): its unread stays unread. */
@@ -629,18 +651,19 @@ async function stopSessionpageAgent(
 
 function sessionpageDeliverySourceFields(
   localDelivery: SessionpageLocalDeliveryRouter,
-  options: Pick<SessionpageDeliveryBridgeOptions, 'providerSessionIdForSession' | 'claimedSessionSources'>,
-): Pick<AgentRuntimeBridge, 'deliveryContextKey' | 'claimedInboxSources'> {
+  options: Pick<SessionpageDeliveryBridgeOptions, 'deferToSession' | 'claimedSessionSources'>,
+): Pick<AgentRuntimeBridge, 'deferToAgentSession' | 'claimedInboxSources'> {
   return {
-    // #3641 上下文标识 = 会话 id + provider 原生 session id。provider 换了一条新 session(上下文清空)
-    // ⇒ 标识变 ⇒ 群规重达;同一条 session 的 resume 保留上下文,标识不变。
-    ...(options.providerSessionIdForSession
+    // GUYI-AI/gugu-dev#1992 a group-rules notice goes on the agent's bound session, running or not; none bound ⇒ false.
+    ...(options.deferToSession
       ? {
-          deliveryContextKey: async (agentUserId: string): Promise<string | null> => {
+          deferToAgentSession: async (agentUserId: string, item: { id: string; key: string; text: string }): Promise<boolean> => {
+            await localDelivery.waitUntilReady()
             const sessionId = localDelivery.sessionIdForAgent(agentUserId)
-            if (!sessionId) return null
-            const providerSessionId = await options.providerSessionIdForSession!(sessionId)
-            return `${sessionId}:${providerSessionId ?? ''}`
+            if (!sessionId) return false
+            // A fresh local id: a notice pulled again after a failed read receipt must not collide with its own first copy.
+            options.deferToSession!({ sessionId, id: randomUUID(), text: item.text, key: item.key })
+            return true
           },
         }
       : {}),

@@ -313,8 +313,8 @@ async function retireArtifacts(
 export interface UnmountedSkill {
   skill: string
   path: string
-  /** The error's code (EPERM, EEXIST…): what the transcript says. Its message stays in the log. */
-  code: string
+  /** The error as it was raised: the transcript row shows it on hover (owner 12-02 msg:d7980b6d, msg:54458bdc). */
+  reason: string
 }
 
 /** The transcript row for the skills a start could not mount: one row naming them all, the reasons on hover. */
@@ -326,7 +326,7 @@ export function skillUnmountedNotice(unmounted: readonly UnmountedSkill[]): {
   if (unmounted.length === 0) return null
   return {
     code: 'skill-unmounted',
-    detail: unmounted.map((entry) => `${entry.skill}: ${entry.code}`).join('\n'),
+    detail: unmounted.map((entry) => `${entry.skill}: ${entry.reason}`).join('\n'),
     effectiveValue: unmounted.map((entry) => entry.skill).join(', '),
   }
 }
@@ -354,9 +354,10 @@ export async function applySessionMaterialization(input: {
     try {
       await applySymlink(guguHome, link)
     } catch (error) {
-      const code = String((error as NodeJS.ErrnoException).code ?? 'unknown')
-      createLogger('skill-mount').error({ skill: link.skill, path: link.path, code, err: error }, `skipped skill '${link.skill}' (${code})`)
-      unmountedSkills.push({ skill: link.skill, path: link.path, code })
+      createLogger('skill-mount').error({ skill: link.skill, path: link.path, err: error }, `skipped skill '${link.skill}'`)
+      // @@@skill-reason-shown - the error goes to the person as is (owner 12-02 msg:d7980b6d, msg:54458bdc), so
+      // user-copy-leak-check's baseline carries this one raw-error field on purpose.
+      unmountedSkills.push({ skill: link.skill, path: link.path, reason: error instanceof Error ? error.message : String(error) })
     }
   }
   for (const overlay of input.materialization.directorySymlinkOverlays ?? []) {

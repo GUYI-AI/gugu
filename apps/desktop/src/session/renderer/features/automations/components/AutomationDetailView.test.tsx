@@ -23,7 +23,7 @@ vi.mock('../useAutomationSettingsAutoSave', () => ({
 vi.mock('./NextRunBanner', () => ({ NextRunBanner: () => null }));
 vi.mock('./RunHistory', () => ({ RunHistory: () => null }));
 vi.mock('./AutomationSettingsFields', () => ({ AutomationSettingsFields: () => null }));
-vi.mock('./sheet-header', () => ({ SheetHeader: () => null }));
+vi.mock('./automation-drawer-header', () => ({ AutomationDrawerHeader: () => null }));
 
 import { AutomationDetailView } from './AutomationDetailView';
 

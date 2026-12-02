@@ -15,7 +15,6 @@ import {
   resetAgentInboxReaderStateForTests,
   type AgentInboxUnreadRow,
 } from '@gugu/core/local/agent/agentInboxReader'
-import { memoryGroupRulesLedger } from '@gugu/core/local/agent/groupRulesDelivery'
 
 interface DatabaseClient {
   connect(): Promise<void>
@@ -119,8 +118,7 @@ async function readOnce(room: Room, agent: string, chat = room.group): Promise<s
   const seen: string[] = []
   await pullAgentInbox(agent, {
     accessToken: 'owner-authorized-sql-fixture',
-    groupRulesLedger: memoryGroupRulesLedger(),
-    fetchUnread: () => pull(room, agent, chat),
+        fetchUnread: () => pull(room, agent, chat),
     inject: async ({ sourceMessageId: messageId, text }) => {
       expect(text).toContain('from_id="system:gugu"')
       seen.push(messageId!)
@@ -150,7 +148,7 @@ describe('#6016 system delivery follows event-time listening state; #6860 unaddr
     const failed = new Set<string>()
     const injected: string[] = []
     const deps = {
-      accessToken: 'owner-authorized-sql-fixture', groupRulesLedger: memoryGroupRulesLedger(), queuesInbox: () => true,
+      accessToken: 'owner-authorized-sql-fixture', queuesInbox: () => true,
       fetchUnread: () => pull(room, agent),
       claimedSources: (_agent: string, ids: readonly string[]) => new Map(ids.filter(id => failed.has(id)).map(id => [id, false])),
       inject: async (input: import('@gugu/core/local/agent/agentInboxReader').AgentInboxInjectionInput) => {

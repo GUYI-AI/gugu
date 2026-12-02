@@ -188,7 +188,7 @@ final class GuguIOSCloudBroker {
             return Spec(path: "rest/v1/gugu_device_commands", method: "PATCH", body: ["status": "error", "error": message, "completed_at": at, "claim_token": NSNull()],
                 query: [.init(name: "id", value: "eq.\(try id(command))"), .init(name: "device_id", value: "eq.\(b.deviceId)"), .init(name: "claim_token", value: "eq.\(try id(token))"), .init(name: "status", value: "eq.running"), .init(name: "select", value: "id")], prefer: "return=representation")
         case .inbox(let agent, let chat, let seq, let scan, let fence):
-            return rpc("pull_agent_inbox_v2", ["p_agent_user_id": try id(agent), "p_chat_id": try chat.map(id) as Any? ?? NSNull(), "p_after_seq": seq as Any? ?? NSNull(), "p_limit": 80, "p_scan_after": scan as Any? ?? NSNull(), "p_scan_max_ingest_seq": fence as Any? ?? NSNull()])
+            return rpc("pull_agent_inbox_v2", ["p_agent_user_id": try id(agent), "p_chat_id": try chat.map(id) as Any? ?? NSNull(), "p_after_seq": seq as Any? ?? NSNull(), "p_limit": 80, "p_scan_after": scan as Any? ?? NSNull(), "p_scan_max_ingest_seq": fence as Any? ?? NSNull(), "p_group_rules_notices": true])
         case .markRead(let agent, let chat, let message): return rpc("mark_read_on_deliver", ["p_user_id": try id(agent), "p_chat_id": try id(chat), "p_message_id": try id(message)])
         case .runtimeState(let body): return rpc("set_agent_runtime_state", body)
         case .modelSelection(let agent, let model): return rpc("report_agent_model_selection", ["p_agent_user_id": try id(agent), "p_applied": ["source": "platform", "modelId": model], "p_error": NSNull()])

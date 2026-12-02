@@ -6,7 +6,7 @@ const chat = { chat_id: { type: 'string', description: 'The chat UUID from the o
 const definitions = [
   ['profile_whoami', "Reads this local Agent's real identity.", object({})],
   ['message_conversations', 'Reads the chats visible to this Agent.', object({})],
-  ['message_rules', "Reads the chat's current group rules; before sending to a group, follow the rules you have read.", object(chat, ['chat_id'])],
+  ['message_rules', "Reads the chat's current group rules.", object(chat, ['chat_id'])],
   ['message_members', 'Reads the chat members visible to this Agent and their addressable identities.', object(chat, ['chat_id'])],
   ['message_history', "Reads chat or topic messages within this Agent's visibility.", object({ ...chat,
     limit: { type: 'integer', minimum: 1, maximum: 100 }, before_seq: { type: 'integer' }, thread_root_id: messageRef('The thread\'s root') }, ['chat_id'])],

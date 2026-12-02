@@ -100,7 +100,7 @@ describe('session identity startup wiring', () => {
     const [namer] = f.emdash.setSessionNamer.mock.calls[0]
     await namer.renameBound('session', 'agent', 'Initial name', 'automatic')
     await namer.renameBound('session', 'agent', 'Manual name', 'manual')
-    expect(f.tellRenamedAgentsSession).toHaveBeenCalledExactlyOnceWith({ agentUserId: 'agent', displayName: 'Manual name' })
+    expect(f.tellRenamedAgentsSession).toHaveBeenCalledExactlyOnceWith({ sessionId: 'session', agentUserId: 'agent', displayName: 'Manual name' })
     expect(f.sendUiEvent.mock.calls).toEqual([
       ['owned-rename', { agentUserId: 'agent', displayName: 'Initial name' }],
       ['owned-rename', { agentUserId: 'agent', displayName: 'Manual name' }],

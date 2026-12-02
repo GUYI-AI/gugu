@@ -54,7 +54,7 @@ describe('the boot sweep wakes a terminal session that holds a pending ordinary 
     const wakeSession = vi.fn(async () => undefined);
     const router = new SessionpageLocalDeliveryRouter([{
       deliveryTargetName: 'tui-owner',
-      liveSessionIdByAgent: () => null,
+      boundSessionIdByAgent: () => null,
       deliveryKeyForSession: (sessionId) => (sessionId === target.sessionId ? sessionId : null),
       sessionProviderSurface: () => ({ providerId: 'codex', surface: 'tui' }),
       // Not live yet: the engine is not running, nothing is taken.

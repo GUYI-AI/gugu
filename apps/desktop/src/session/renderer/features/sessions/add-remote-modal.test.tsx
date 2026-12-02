@@ -24,7 +24,12 @@ vi.mock('@renderer/lib/ui/dialog', () => {
   return { DialogContentArea: pass, DialogFooter: pass, DialogHeader: pass, DialogTitle: pass };
 });
 vi.mock('@renderer/lib/ui/modal-layout', () => ({ ModalLayout: ({ header, children }: { header: React.ReactNode; children: React.ReactNode }) => React.createElement('div', null, header, children) }));
-vi.mock('@renderer/lib/ui/combobox-popover', () => ({ ComboboxPopover: ({ items }: { items: { label: string }[] }) => React.createElement('div', { 'data-testid': 'owners' }, items.map((item) => item.label).join(',')) }));
+vi.mock('@gugu/session-ui/react/components', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@gugu/session-ui/react/components')>(),
+  ComboboxPopover: ({ items, searchPlaceholder }: { items: { label: string }[]; searchPlaceholder: string }) =>
+    React.createElement('div', { 'data-testid': 'owners', 'data-search-placeholder': searchPlaceholder },
+      items.map((item) => item.label).join(',')),
+}));
 
 const { AddRemoteModal } = await import('./add-remote-modal');
 
@@ -33,7 +38,12 @@ async function draw() {
   const root = createRoot(host);
   const props = { projectId: 'p', projectName: 'demo', branchName: 'main', workspaceId: 'w', onSuccess: vi.fn(), onClose: vi.fn() } as unknown as React.ComponentProps<typeof AddRemoteModal>;
   await act(async () => root.render(<AddRemoteModal {...props} />));
-  const out = { owners: host.querySelector('[data-testid="owners"]')?.textContent, failed: host.querySelector('[data-read-failed]') };
+  const owners = host.querySelector('[data-testid="owners"]');
+  const out = {
+    owners: owners?.textContent,
+    searchPlaceholder: owners?.getAttribute('data-search-placeholder'),
+    failed: host.querySelector('[data-read-failed]'),
+  };
   out.failed?.querySelector('button')?.click();
   act(() => root.unmount());
   return out;
@@ -50,6 +60,8 @@ describe('AddRemoteModal owners', () => {
 
   it('[control] read and current: nothing said', async () => {
     h.error = null;
-    expect((await draw()).failed).toBeNull();
+    const drawn = await draw();
+    expect(drawn.failed).toBeNull();
+    expect(drawn.searchPlaceholder).toBe('common.search');
   });
 });

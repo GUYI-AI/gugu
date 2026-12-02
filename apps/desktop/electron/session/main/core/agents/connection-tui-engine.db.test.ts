@@ -64,7 +64,7 @@ vi.mock('../../../../sessionpage/emdash-agent-registry', () => ({
   unregisterEmdashAgent: vi.fn(),
   emdashAgentRegistry: {
     deliveryTargetName: 'gugu-acp',
-    liveSessionIdByAgent: () => null,
+    boundSessionIdByAgent: () => null,
     releaseAgentClaim: () => {},
     unregisterAgent: (_id: string, onReleased?: () => void) => onReleased?.(),
   },
@@ -72,7 +72,7 @@ vi.mock('../../../../sessionpage/emdash-agent-registry', () => ({
 vi.mock('../../../../sessionpage/local-session-delivery', () => ({
   registerOfflineLocalSessionDelivery: vi.fn(),
   unregisterLocalSessionDeliveryForAgent: vi.fn(),
-  localSessionDeliveryTarget: { deliveryTargetName: 'local-session-pty', liveSessionIdByAgent: () => null },
+  localSessionDeliveryTarget: { deliveryTargetName: 'local-session-pty', boundSessionIdByAgent: () => null },
 }));
 // 起 app-server 那一下:记下它拿到的 argv 与环境。
 vi.mock('../../../../sessionpage/codex-app-server-delivery', () => {
