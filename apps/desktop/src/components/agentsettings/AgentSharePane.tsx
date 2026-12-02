@@ -133,6 +133,11 @@ function externalAgentShareUrl(number: ContactUser['gugu_number']): string | nul
     : null
 }
 
+function useAgentShareQr(shareUrl: string | null, isPublic: boolean): string | null {
+  const reading = useQrCode(shareUrl && isPublic ? shareUrl : null, 132)
+  return reading.state === 'value' ? reading.value : null
+}
+
 /** 对外分享 tab content — 设计稿 lines 1084-1088。
  *  开启时 setAgentPublic(公开 = 铸咕咕号);号到了就是个人短码链接 + QR。咕咕号每次渲染从通讯录读
  *  (开启后由 putIdentities 更新),与 AgentShareHost 的名片同一份数据。 */
@@ -146,8 +151,7 @@ export function ExtPanel({ agent }: { agent: ContactUser }) {
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
 
-  const qrReading = useQrCode(shareUrl && isPublic ? shareUrl : null, 132)
-  const qr = qrReading.state === 'value' ? qrReading.value : null
+  const qr = useAgentShareQr(shareUrl, isPublic)
 
   const handleEnable = useCallback(async () => {
     if (enabling) return
