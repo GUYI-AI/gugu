@@ -18,7 +18,7 @@ const date = '2026-12-01T10:00:00Z'
 function item(id: string, category: string, deprecated = false): MarketListItem {
   const manifest = parseExtensionManifest({
     id, name: id, version: '1.0.0', apiVersion: EXTENSION_API_VERSION,
-    defaultLocale: 'en', entry: 'index.html', categories: [category],
+    defaultLocale: 'en', entry: 'index.html', contributes: {}, categories: [category],
   })
   return {
     manifest,
