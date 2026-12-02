@@ -1,13 +1,9 @@
 import { ExtensionSessionAppPages } from './extension-session-app-pages';
 import { extensionsService } from './extensions-root';
-import { browserWebContentsRegistry } from '../browser/browser-webcontents-registry';
-import { acquireBrowserPage } from '../browser/browser-page-runtime';
-import { leasePageProtocol } from '../browser/leased-page-protocol';
-import { log, projectEvents, sessionActions, sessionEvents } from '../session-extension-services';
+import { desktopSessionPages, log, nativeSessionPageForScreen, pageProtocolLease, projectEvents, serverBrowserFactory,
+  sessionActions, sessionEvents, type ServerSessionBrowser, type SessionAppPageScreenTarget } from '../session-extension-services';
 import path from 'node:path';
 import { app, BrowserWindow, type WebContents } from 'electron';
-import type { ServerSessionBrowser, SessionAppPageScreenTarget } from '../browser/server-session-browser';
-import { leaseBrowserPagePresentation, browserPagePresentation, onBrowserPagePresentation } from '../browser/browser-page-views';
 import { extensionPagePresentation } from './extension-surface-bindings';
 import type { SessionAppPageNative, SessionAppPageRect } from './extension-session-app-pages';
 import { sessionAppPageViewport } from '@shared/extensions/session-app-page-viewport';
@@ -23,8 +19,8 @@ export const extensionSessionAppPages = new ExtensionSessionAppPages(extensionId
 }, async ({ sessionId, url, signal }) => {
   if (process.env.GUGU_SERVER_MODE === '1') return serverSessionAppPage(sessionId, url, signal);
   const { agentSessionContext } = await import('./extension-agent-context');
-  const { openSessionBrowserPane } = await sessionActions();
-  const { projectionSessionProject: projectionSessionProject } = await import('./projection-session');
+  const [{ openSessionBrowserPane }, browser, leasePageProtocol] = await Promise.all([sessionActions(), desktopSessionPages(), pageProtocolLease()]);
+  const { projectionSessionProject } = await import('./projection-session');
   const projectId = await projectionSessionProject(sessionId);
   signal.throwIfAborted();
   const context = await agentSessionContext(sessionId);
@@ -32,9 +28,9 @@ export const extensionSessionAppPages = new ExtensionSessionAppPages(extensionId
   if (!context || context.projectId !== projectId) throw new Error('The task has no page on this computer');
   const browserId = await openSessionBrowserPane({ projectId, sessionId }, url ?? 'about:blank', signal);
   signal.throwIfAborted();
-  const selected = browserWebContentsRegistry.browsersOfSession(sessionId).find(page => page.browserId === browserId);
+  const selected = browser.find(sessionId, browserId);
   if (!selected || selected.webContents.isDestroyed()) throw new Error('The task page was closed before it could be leased');
-  const page = acquireBrowserPage(selected.webContents);
+  const page = browser.acquire(selected.webContents);
   if (!page) throw new Error('The task page has no native page runtime');
   try {
     const { protocol, cleanup } = leasePageProtocol(selected.webContents, {
@@ -44,13 +40,13 @@ export const extensionSessionAppPages = new ExtensionSessionAppPages(extensionId
     void page.ready.catch(() => {});
     return { projectId, title: selected.webContents.getTitle(), url: selected.webContents.getURL(), protocol,
       cleanup,
-      presentation: () => browserPagePresentation(browserId),
-      onPresentation: listener => onBrowserPagePresentation(browserId, listener),
+      presentation: () => browser.presentation(browserId),
+      onPresentation: listener => browser.onPresentation(browserId, listener),
       mount(caller, firstRect) {
         const presentation = extensionPagePresentation(caller);
         const host = BrowserWindow.fromWebContents(presentation.embedder);
         if (!host || host.isDestroyed()) throw new Error('The task App has no native host window');
-        const mount = leaseBrowserPagePresentation(browserId, host);
+        const mount = browser.mount(browserId, host);
         const layout = (rect: SessionAppPageRect) => {
           const current = extensionPagePresentation(caller);
           if (current.embedder !== presentation.embedder) throw new Error('The App host window changed');
@@ -72,9 +68,9 @@ projectEvents.on('project:deleted', projectId => extensionSessionAppPages.closeS
 
 let serverBrowser: ServerSessionBrowser | null = null;
 
-/** A task's page on this Gugu server, for another computer to watch and take over; null when it has none. */
+/** Existing task page for remote viewing and control. */
 export async function sessionAppPageForScreen(sessionId: string): Promise<SessionAppPageScreenTarget | null> {
-  return serverBrowser ? serverBrowser.existingPage(sessionId) : (await import('../browser/native-session-app-page-screen')).nativeSessionAppPageForScreen(sessionId);
+  return serverBrowser ? serverBrowser.existingPage(sessionId) : nativeSessionPageForScreen(sessionId);
 }
 
 /** 「本机送」: a password login for a task on this Gugu server, in a private context of the account's browser. */
@@ -84,7 +80,7 @@ export async function serverSessionPrivateLogin(sessionId: string, input: Parame
 
 async function accountSessionBrowser(): Promise<ServerSessionBrowser> {
   if (!serverBrowser) {
-    const { createServerSessionBrowser } = await import('../browser/server-session-browser');
+    const createServerSessionBrowser = await serverBrowserFactory();
     const { findAppBrowser } = await import('../../../../foundation/server/app-browser');
     serverBrowser ??= createServerSessionBrowser({ binary: () => findAppBrowser(process.env), log,
       profile: path.join(app.getPath('userData'), 'TaskBrowser') });
@@ -92,11 +88,7 @@ async function accountSessionBrowser(): Promise<ServerSessionBrowser> {
   return serverBrowser;
 }
 
-/**
- * #1607 4b: on a Gugu server the task's page is a page of the account's headless Chromium (server-task-browser.ts),
- * leased through the same restricted page protocol as a desktop tab. It has no window: people watch it through the
- * App, not a native view.
- */
+/** #1607 4b: The account's headless Chromium lends the task page through the desktop lease protocol. */
 async function serverSessionAppPage(sessionId: string, url: string | undefined, signal: AbortSignal): Promise<SessionAppPageNative> {
   const { agentSessionContext } = await import('./extension-agent-context');
   const context = await agentSessionContext(sessionId);
@@ -105,7 +97,7 @@ async function serverSessionAppPage(sessionId: string, url: string | undefined, 
   const contents = await (await accountSessionBrowser()).pageFor(sessionId, url, signal) as unknown as WebContents;
   signal.throwIfAborted();
   // The person sees it where they look at this task, and can take it over there.
-  const { showSessionAppPageOnDesktop } = await sessionActions();
+  const [{ showSessionAppPageOnDesktop }, leasePageProtocol] = await Promise.all([sessionActions(), pageProtocolLease()]);
   void showSessionAppPageOnDesktop(sessionId).catch((error: unknown) => log.warn('Task page could not be shown on the desktop', { error: String(error) }));
   const { protocol, cleanup } = leasePageProtocol(contents, {
     ready: Promise.resolve(),
