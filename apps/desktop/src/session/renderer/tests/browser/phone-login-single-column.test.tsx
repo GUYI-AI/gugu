@@ -1,0 +1,58 @@
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { page } from 'vitest/browser'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import { i18n } from '@/i18n'
+import '@/i18n/registerMainCatalog'
+import '@/styles/tokens.css'
+
+const hostState = vi.hoisted(() => ({ mobile: true }))
+vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => hostState.mobile }))
+vi.mock('@/lib/auth', () => ({ authService: { requestLoginOtp: vi.fn(), verifyLoginOtp: vi.fn() } }))
+vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: {} }))
+const googleIdle = { phase: 'idle', busy: false }
+vi.mock('@/lib/googleLogin', () => ({ googleLogin: { available: false, subscribe: () => () => {}, getSnapshot: () => googleIdle } }))
+const { LoginPage } = await import('@/pages/LoginPage')
+let root: Root, host: HTMLDivElement
+beforeEach(async () => {
+  await i18n.changeLanguage('en-US')
+  expect(i18n.t('auth.continue', { ns: 'main' })).not.toBe('auth.continue')
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host)
+})
+afterEach(() => { root.unmount(); host.remove(); document.documentElement.removeAttribute('data-theme') })
+
+for (const [width, height] of [[1180, 820], [820, 1180], [390, 844]]) {
+  for (const theme of ['light', 'dark']) {
+    it(`the native phone host keeps one login column at ${width}x${height}, ${theme}`, async () => {
+      hostState.mobile = true
+      document.documentElement.setAttribute('data-theme', theme)
+      await page.viewport(width, height)
+      root.render(<LoginPage />)
+      await until('the real login form is ready', () => !!host.querySelector('input[type="email"]'))
+      const shell = host.querySelector<HTMLElement>('.gugu-auth-shell')!
+      const brand = host.querySelector<HTMLElement>('.gugu-auth-brand')!
+      const form = host.querySelector<HTMLElement>('.gugu-auth-login')!
+      expect(getComputedStyle(brand).display).toBe('none')
+      expect(brand.getBoundingClientRect().height).toBe(0)
+      expect(getComputedStyle(shell).gridTemplateColumns.trim().split(/\s+/)).toHaveLength(1)
+      expect(shell.getBoundingClientRect().width).toBeGreaterThan(300)
+      expect(shell.getBoundingClientRect().width).toBeLessThanOrEqual(420)
+      const bounds = form.getBoundingClientRect()
+      expect(bounds.width).toBeGreaterThan(200)
+      expect(Math.abs(bounds.x + bounds.width / 2 - width / 2)).toBeLessThan(1)
+      expect(host.querySelector('input')!.getBoundingClientRect().height).toBe(44)
+      expect(host.querySelector('button[type="submit"]')!.getBoundingClientRect().height).toBe(44)
+      expect(getComputedStyle(host.querySelector('.gugu-auth-window-drag')!).display).toBe('none')
+      await page.screenshot({ path: `__screenshots__/phone-login-${width}-${theme}.png` })
+    })
+  }
+}
+
+it('retains the desktop login layout at the same wide size', async () => {
+  hostState.mobile = false
+  await page.viewport(1180, 820)
+  root.render(<LoginPage />)
+  await until('the desktop login form is ready', () => !!host.querySelector('input[type="email"]'))
+  expect(host.querySelector('.gugu-auth-brand')!.getBoundingClientRect().width).toBeGreaterThan(500)
+  expect(host.querySelector('input')!.getBoundingClientRect().height).toBe(40)
+})
