@@ -7,7 +7,6 @@ import { AgentContactStatusMark } from '@/components/AgentContactStatusMark';
 import { agentStatusHasMark } from '@/lib/agentStatusMark';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { cn } from '@renderer/utils/utils';
 import type { AgentStatus, AgentStatusDetail } from '@shared/core/agents/agentEvents';
 
 type AgentIndicatorStatus = AgentStatus | null;
@@ -61,16 +60,14 @@ export function AgentStatusIndicator({
 export function AgentStatusGlyph({
   presentation,
   label,
-  className,
 }: {
   presentation: AgentStatusPresentation;
   label: string;
-  className?: string;
 }) {
   const tone = displayStatusOf(presentation.tone);
   if (!agentStatusHasMark(tone)) return null;
   return (
-    <span className={cn('inline-flex', className)} aria-label={label}>
+    <span className="inline-flex" aria-label={label}>
       <AgentContactStatusMark tone={tone} />
     </span>
   );
