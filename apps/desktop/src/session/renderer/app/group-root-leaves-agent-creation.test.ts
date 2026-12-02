@@ -88,4 +88,36 @@ describe('leaving the group ends the creation started in it', () => {
     expect(composerDrafts.get(projectDraftKey('p1'))).toBe('half a task');
     stop();
   });
+
+  it('keeps creation in the visible split pane and ends it only for the group whose pane closes', () => {
+    const stop = leaveCreationWithGroup();
+    try {
+      showGroupOnScreen('g1');
+      setComposerVerb('g1', 'task', '', creating);
+      expect(screenLayout.showBeside({ kind: 'chat', chatId: 'g2' })).toBe(true);
+      setComposerVerb('g2', 'task', '', creating);
+      expect(readComposerVerb('g1')).toBe('task');
+
+      const first = screenLayout.blockOf({ kind: 'chat', chatId: 'g1' })!;
+      expect(screenLayout.close(first)).toBe(true);
+      expect(readComposerVerb('g1')).toBeNull();
+      expect(readComposerVerb('g2')).toBe('task');
+    } finally { stop(); }
+  });
+
+  it('keeps creation until the last visible block for the same project group closes', () => {
+    vi.spyOn(accountProjectsStore, 'projectOfLocal').mockImplementation((id: string) => (id === 'p1' ? { chatId: 'g1' } : undefined) as ReturnType<typeof accountProjectsStore.projectOfLocal>);
+    const stop = leaveCreationWithGroup();
+    try {
+      screenLayout.show({ kind: 'project', projectId: 'p1' });
+      setComposerVerb('g1', 'task');
+      expect(screenLayout.showBeside({ kind: 'chat', chatId: 'g1' })).toBe(true);
+      const project = screenLayout.blockOf({ kind: 'project', projectId: 'p1' })!;
+      expect(screenLayout.close(project)).toBe(true);
+      expect(readComposerVerb('g1')).toBe('task');
+
+      screenLayout.replaceWith(null);
+      expect(readComposerVerb('g1')).toBeNull();
+    } finally { stop(); }
+  });
 });
