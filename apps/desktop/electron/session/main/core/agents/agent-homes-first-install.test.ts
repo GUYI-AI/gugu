@@ -160,6 +160,7 @@ it('counts failed primary sessions once in an upgrade and keeps skipped history 
     { providerId }: { providerId: string },
     options: { historyPaths: readonly string[]; historyIssues: readonly AgentHomeImportIssue[]; upgradeSummary: (issues: readonly AgentHomeImportIssue[]) => unknown },
   ) => {
+    expect(providerId).toBe('codex');
     expect(options.historyPaths).toEqual([primary, related, 'kept/record.jsonl']);
     expect(options.historyIssues).toEqual([{ path: skipped, reason: 'historyLimit' }]);
     const issues: AgentHomeImportIssue[] = [
