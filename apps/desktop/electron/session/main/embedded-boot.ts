@@ -82,13 +82,12 @@ import {
   type ExtensionHostWindowChannel,
 } from '@main/core/extensions/extension-bridge-relay'
 import {
-  notifyExtensionAgentsChanged,
   pushAppStateToAllSurfaces,
   pushContextToAllSurfaces,
 } from '@main/core/extensions/extension-bridge'
 import './core/extensions/extension-program-surface' // load order only: used by ./boot-prepare
 import '@main/core/extensions/extension-agent-actions' // load order only: used by ./core/extensions/host-extension-apps
-import { heardAgentEvent } from '@main/core/extensions/extension-agents'
+import '@main/core/extensions/extension-agents' // load order only: used by ./core/sessions/host-session-feeds
 import '@main/core/extensions/consent-in-session' // load order only: used by ./core/extensions/host-extension-apps
 import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./core/extensions/host-extension-apps
 import { closeCheckPages } from '@main/core/extensions/extension-check'
@@ -112,7 +111,7 @@ import './migrations/session-naming' // load order only: used by ./boot-database
 import './core/pty/tmux-backend-startup-sweep' // load order only: used by ./boot-database
 import { workspaces as workspacesTable } from '@main/db/schema'
 import { eq } from 'drizzle-orm'
-import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer'
+import '@main/core/agent-status/agent-status-writer' // load order only: used by ./core/sessions/host-session-feeds
 import './core/agent-hooks/notification' // load order only: used by ./boot-services
 import '@main/core/agent-hooks/presence-interrupt' // load order only: used by ./boot-recovery
 import '@main/core/usage/run-interval-recorder' // load order only: used by ./boot-services
@@ -150,7 +149,7 @@ import type { LibraryMcpServer } from '@shared/mcp-library'
 import type { SessionLibraryMcpFact } from '@shared/core/sessions/session-config'
 import { setSessionLibraryMcp } from '@main/core/sessions/set-session-mcp-servers'
 import { sessionMcpDeliveryOn } from '@gugu/session-core/agents/plugins'
-import { projectEvents } from '@main/core/projects/project-events'
+import '@main/core/projects/project-events' // load order only: used by ./core/sessions/host-session-feeds
 import '@main/app/session-clear-data-polyfill' // load order only: used by ./boot-prepare
 import { sessionService } from '@main/core/sessions/session-service'
 import '@main/core/sessions/attach-agent-to-session' // load order only: used by ./agent-session-start
@@ -239,7 +238,7 @@ export {
   type SessionAction,
   type SessionCallerContext,
 }
-import { checkpointEmdashPlatformSession } from '@main/core/acp/emdash-platform-injector'
+import '@main/core/acp/emdash-platform-injector' // load order only: used by ./core/sessions/host-session-feeds
 // 模型目录第二遍探测的占位中转凭据 —— 实现住在宿主 bundle(要用 engine-injection-contract 与
 // capability-bundle),会话页这边只留注入口。不注册 = 第二遍与第一遍完全一样,目录退回「未登录」。
 export {
@@ -341,25 +340,20 @@ import { ensureAgentInstalled } from '@main/core/agents/ensure-agent-installed'
 import '@main/core/projects/project-manager' // load order only: used by ./agent-session-start
 import '@main/core/runtime/runtime-manager' // load order only: used by ./boot-shutdown
 import '@main/app/app-scope' // load order only: used by ./boot-shutdown
-import { sessionEvents } from '@main/core/sessions/session-events'
+import '@main/core/sessions/session-events' // load order only: used by ./core/sessions/host-session-feeds
 import { type AgentEvent } from '@shared/core/agents/agentEvents'
-import {
-  type AgentStatusChange,
-  type SessionScope,
-} from '@shared/core/sessions/sessionEvents'
 import { log } from '@main/lib/logger'
 import '@main/lib/events' // load order only: used by ./boot-lifecycle
 import { sessionLife } from '@main/core/sessions/session-life'
 import '@main/core/sessions/session-life-creation' // load order only: used by ./agent-session-start
 import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./agent-session-start
-import { isLifeSession } from '@main/core/sessions/session-pending'
+import '@main/core/sessions/session-pending' // load order only: used by ./core/sessions/host-session-feeds
 import '@main/core/sessions/session-life-host' // load order only: used by ./boot-lifecycle
 import '@main/core/sessions/session-pending-history' // load order only: used by ./boot-lifecycle
 import '@main/core/acp/session-life-acp' // load order only: used by ./boot-lifecycle
 import '@main/core/sessions/session-life-forks' // load order only: used by ./boot-lifecycle
 import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./boot-lifecycle
 import '@shared/core/sessions/sessionEvents' // load order only: used by ./boot-lifecycle
-import type { LifeStatus, LifeView } from '@shared/core/sessions/session-life'
 import './core/pty/gugu-node' // load order only: used by ./boot-prepare
 import { createStageLedger } from '@main/lib/stage-ledger'
 import { createHostSessionControls } from './core/sessions/host-session-controls'
@@ -373,6 +367,16 @@ import { prepareSessionHost, type SessionHostBootOptions } from './boot-prepare'
 import { connectSessionHostServices, initializeSessionHostSettings, prepareSessionHostApps } from './boot-services'
 import { createSessionHostShutdown } from './boot-shutdown'
 import { createHostExtensionApps, sweepExtensionSessionLeftovers } from './core/extensions/host-extension-apps'
+import {
+  installExtensionAgentChangeFeed,
+  installPlatformCheckpointFeed,
+  installSessionsGoneFeed,
+  onAgentStatus,
+  onSessionsGone,
+  publishSessionLifeView,
+} from './core/sessions/host-session-feeds'
+export { agentStatusSnapshot, onSessionLifeView, sessionLifeStatusOf } from './core/sessions/host-session-feeds'
+export { onAgentStatus, onSessionsGone }
 import { initializeSessionHostProxy, installSessionHostLifecycle, startSessionHostReconciliation } from './boot-lifecycle'
 
 // The full router, re-exported so the host's renderer IPC bridge can type the surface.
@@ -436,7 +440,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   const { ipcMain, firstRun, migrateAgentHomes, priorProfile, browserFeatures } = prepareSessionHost(options, HEADLESS_SERVER)
 
   await initializeSessionHostDatabase()
-  installSessionHostLifecycle(lifeViewSubscribers, migrateAgentHomes, priorProfile)
+  installSessionHostLifecycle(publishSessionLifeView, migrateAgentHomes, priorProfile)
   // Task names: a bound task is named by its roster identity (task-name.ts). The roster keys were just
   // renamed above, and every reader of a name below (search backfill first) needs the projection.
   await loadTaskNames()
@@ -721,115 +725,8 @@ export async function emdashOpenSessionFile(
 
 export { emdashSessionpageInventory, onEmdashSessionpageReapTrigger } from './core/sessions/host-inventory'
 
-let extensionAgentFeedInstalled = false
-/**
- * Feeds「这个 agent 动了」to open extension surfaces.
- *
- * Every event type is forwarded:
- * an extension asked to be told when agents change state, and「开始生成」is a
- * change even though nobody is blocked on a human. The bridge coalesces the
- * burst and filters by each surface's declared scope, so forwarding freely here
- * is cheap and is the only place that cannot wrongly narrow the answer.
- *
- * Channel warning: ❌ events.on(...) —— 那条是
- * main→renderer 单向发的,main 侧监听器永不触发。
- */
-function installExtensionAgentChangeFeed(): void {
-  if (extensionAgentFeedInstalled) return
-  extensionAgentFeedInstalled = true
-  agentHookService.on('agent:event', (event) => {
-    // 先记下它停下时 hook 给的那句(readAgentHistory 补记录还没追上的回答),再告诉 App:App 一听到就会去读。
-    heardAgentEvent(event)
-    notifyExtensionAgentsChanged(event.sessionId)
-  })
-  // 状态也会不经事件总线就变(打断、退出、provider 门、出生、重开):写入者的每一次输出同样算「动了」。
-  agentStatusWriter.on('agent:status', ({ sessionId }) => {
-    notifyExtensionAgentsChanged(sessionId)
-  })
-
-}
-
-let platformCheckpointFeedInstalled = false
-function installPlatformCheckpointFeed(): void {
-  if (platformCheckpointFeedInstalled) return
-  platformCheckpointFeedInstalled = true
-  agentHookService.on('agent:event', (event) => {
-    if (event.type === 'stop' || event.type === 'error') {
-      void checkpointEmdashPlatformSession(event.sessionId)
-    }
-  })
-}
-
-/**
- * spec agent-status-writer —— 宿主读会话页 agent 状态只经这一个口:状态写入者写下之后的那份输出(按 agent 的流、
- * 手机列表推送都订它)。❌ 另起一条「事件 → 状态」的推导:两份推导迟早会给出两个答案。返回退订函数。
- */
-export function onAgentStatus(cb: (change: AgentStatusChange) => void): () => void {
-  return agentStatusWriter.on('agent:status', cb)
-}
-
-/** 启动 / 重连时的对账:每条会话此刻的读数(与写入者第一次触及它时得到的同一个)。 */
-export function agentStatusSnapshot(): Promise<AgentStatusChange[]> {
-  return agentStatusWriter.snapshot()
-}
-
-const lifeViewSubscribers = new Set<(view: LifeView) => void>()
-
-/** Host-side readers of every session-life transition (`events` only reaches renderers). Returns the unsubscribe. */
-export function onSessionLifeView(cb: (view: LifeView) => void): () => void {
-  lifeViewSubscribers.add(cb)
-  return () => {
-    lifeViewSubscribers.delete(cb)
-  }
-}
-
-/** A session's current LifeView; null = session-life does not own it (terminal legs). */
-export function sessionLifeStatusOf(sessionId: string): LifeStatus | null {
-  return isLifeSession(sessionId) ? sessionLife().status(sessionId) : null
-}
-
-const sessionsGoneSubscribers = new Set<(scope: SessionScope) => void>()
-
-/** 会话不在了(删除、归档、随任务 / 项目一起走)。写入者与宿主按 agent 的流都据此回收。 */
-export function onSessionsGone(cb: (scope: SessionScope) => void): () => void {
-  sessionsGoneSubscribers.add(cb)
-  return () => {
-    sessionsGoneSubscribers.delete(cb)
-  }
-}
-
-function announceSessionsGone(scope: SessionScope): void {
-  for (const cb of sessionsGoneSubscribers) {
-    try {
-      cb(scope)
-    } catch (err) {
-      log.warn('sessions-gone subscriber threw', { error: String(err) })
-    }
-  }
-}
-
 // app_check 给这条会话留着接着用的页面(owner 10-13):会话走了(含随项目一起走),页面跟着关。
 onSessionsGone((scope) => closeCheckPages(scope))
-
-let sessionsGoneFeedInstalled = false
-function installSessionsGoneFeed(): void {
-  if (sessionsGoneFeedInstalled) return
-  sessionsGoneFeedInstalled = true
-  // 与 onEmdashSessionpageReapTrigger 同一个防护:打包产物里 lazy 段的单例可能还没求值,一条订阅失败不能带崩后端。
-  const sub = (label: string, attach: () => void): void => {
-    try {
-      attach()
-    } catch (error) {
-      log.error(`[sessionpage] 订阅 ${label} 失败 —— 这一类会话消失的回收会缺失`, error)
-    }
-  }
-  sub('session:archived', () =>
-    sessionEvents.on('session:archived', (sessionId) => announceSessionsGone({ sessionId }))
-  )
-  sub('project:deleted', () =>
-    projectEvents.on('project:deleted', (projectId) => announceSessionsGone({ projectId }))
-  )
-}
 
 /**
  * TEST-ONLY (host exposes it env-gated behind GUGU_SESSION_TEST_HOOKS). Feed a REAL AgentEvent into the

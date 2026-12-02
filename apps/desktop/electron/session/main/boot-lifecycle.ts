@@ -17,7 +17,7 @@ import { log } from '@main/lib/logger'
 import { events } from '@main/lib/events'
 
 export function installSessionHostLifecycle(
-  lifeViewSubscribers: ReadonlySet<(view: LifeView) => void>,
+  publishSessionLifeView: (view: LifeView) => void,
   migrateAgentHomes: boolean,
   priorProfile: Parameters<typeof initializeAgentHomeUpgrade>[0],
 ): void {
@@ -36,7 +36,7 @@ export function installSessionHostLifecycle(
     nativeInputs: sessionId => nativePendingInputLookup(sessionId),
     publish: view => {
       events.emit(sessionLifeViewChannel, view)
-      for (const cb of lifeViewSubscribers) cb(view)
+      publishSessionLifeView(view)
     },
     removed: sessionId => log.info('session-life: session removed', { sessionId }),
     failed: (sessionId, error) => log.error('session-life: failure', { sessionId, error: String(error) }),

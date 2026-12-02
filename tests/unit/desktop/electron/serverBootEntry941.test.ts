@@ -158,11 +158,16 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   overrides['@main/core/boot-tasks'] = overrides['./core/boot-tasks']
   overrides['@main/core/integrations/integration-connection-service'] = overrides['./core/integrations/integration-connection-service']
   overrides['./session-pending'] = overrides['@main/core/sessions/session-pending']
-  const bootModules = new Set(['./core/sessions/host-activity', './core/sessions/session-bridge-facts', './boot-recovery', './boot-database', './boot-prepare', './boot-services', './boot-shutdown', './boot-lifecycle', './agent-session-start', './core/extensions/host-extension-apps'])
-  const load = (id: string): unknown => {
+  overrides['./session-events'] = overrides['@main/core/sessions/session-events']
+  overrides['./session-life'] = overrides['@main/core/sessions/session-life']
+  const bootModules = new Set(['./core/sessions/host-activity', './core/sessions/session-bridge-facts', './boot-recovery', './boot-database', './boot-prepare', './boot-services', './boot-shutdown', './boot-lifecycle', './agent-session-start', './core/extensions/host-extension-apps', './core/sessions/host-session-feeds'])
+  const evaluatedModules = new Map<string, object>()\n  const load = (id: string): unknown => {
     if (id.startsWith('node:')) return requireBuiltin(id)
     if (bootModules.has(id)) {
+      const cached = evaluatedModules.get(id)
+      if (cached) return cached
       const exports = {}
+      evaluatedModules.set(id, exports)
       evaluateSource(path.resolve(path.dirname(entry), `${id}.ts`), exports)
       return exports
     }
