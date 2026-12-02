@@ -11,6 +11,7 @@ const h = vi.hoisted(() => {
     listeners,
     watchDirectory: vi.fn(async () => ({ success: true, data: { leaseId: 'lease-1' } })),
     releaseDirectoryWatch: vi.fn(async () => {}),
+    downloadSessionFile: vi.fn(),
     source: null as HostedPreviewFile['source'] | null,
   };
 });
@@ -28,7 +29,7 @@ vi.mock('../stores/session-selectors', () => ({ getSessionView: vi.fn() }));
 vi.mock('@renderer/lib/ipc', () => ({ rpc: {} }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
-vi.mock('@renderer/features/remote-hosts/workspace/remote-file-actions', () => ({ downloadSessionFile: vi.fn() }));
+vi.mock('@renderer/features/remote-hosts/workspace/remote-file-actions', () => ({ downloadSessionFile: h.downloadSessionFile }));
 vi.mock('@renderer/lib/editor/cite-into-conversation', () => ({ citeIntoConversation: vi.fn() }));
 vi.mock('./file-view-kinds', () => ({ FOLDER_APP_FILE_TAB: 'folder', openFolderInTab: vi.fn() }));
 
@@ -42,6 +43,7 @@ beforeEach(() => {
   h.listeners.clear();
   h.watchDirectory.mockClear();
   h.releaseDirectoryWatch.mockClear();
+  h.downloadSessionFile.mockClear();
   container = document.createElement('div');
   root = createRoot(container);
 });
@@ -81,4 +83,32 @@ it('names a selection\'s file by its path on its machine, in the session\'s conv
   await act(async () => root.render(<WorkspaceFileView projectId="p" workspaceId="w"
     path="src/example.ts" absolutePath="/home/task/src/example.ts" inWorkspace onClose={() => {}} />));
   expect(h.source?.selectable?.conversation).toBeNull();
+});
+
+it('invalidates the preview on a workspace resync and ignores unrelated file changes', async () => {
+  await draw(true);
+  const before = h.source?.key;
+  expect(before).toBe('w:/home/task/hw1.pdf@0');
+  await act(async () => {
+    for (const listener of h.listeners) {
+      listener({ workspaceId: 'other', update: { kind: 'resync' } });
+      listener({ workspaceId: 'w', update: { kind: 'changes', changes: [{ kind: 'update', path: '/home/task/other.pdf' }] } });
+    }
+  });
+  expect(h.source?.key).toBe(before);
+  await act(async () => {
+    for (const listener of h.listeners) listener({ workspaceId: 'w', update: { kind: 'resync' } });
+  });
+  expect(h.source?.key).not.toBe(before);
+});
+
+it('downloads a remote session file outside the workspace using its absolute path', async () => {
+  await act(async () => root.render(<WorkspaceFileView projectId="p" workspaceId="w" sessionId="preview-session"
+    path="notes.pdf" absolutePath="/elsewhere/notes.pdf" inWorkspace={false} onClose={() => {}} />));
+  const source = h.source;
+  expect(source?.openExternal).toBeUndefined();
+  expect(source?.openIn).toBeUndefined();
+  expect(source?.download).toBeDefined();
+  source?.download?.();
+  expect(h.downloadSessionFile).toHaveBeenCalledExactlyOnceWith('preview-session', '/elsewhere/notes.pdf', 'notes.pdf');
 });

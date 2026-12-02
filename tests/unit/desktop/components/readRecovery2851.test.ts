@@ -61,6 +61,26 @@ describe('HTML registration read recovery', () => {
     expect(ready.release).toHaveBeenCalledTimes(1)
     expect(harness.container.querySelector('iframe')).toBeNull()
   })
+
+  it('keeps one registration and updates only the latest editor buffer after the debounce', async () => {
+    const update = vi.fn(async (_html: string) => 'about:blank#revision')
+    const register = vi.fn(async () => ({ ...registration(), update }))
+    const onLink = vi.fn()
+    const draw = (rawContent: string) => harness.render(createNode(HtmlPreviewFrame, { fileName: 'notes.html', rawContent, register, onLink }))
+    const frames = () => Array.from(harness.container.querySelectorAll('iframe'), frame => frame.getAttribute('src'))
+    await draw('<p>original</p>')
+    await settled(() => expect(frames()).toEqual(['about:blank']))
+    expect(update).not.toHaveBeenCalled()
+
+    await draw('<p>intermediate</p>')
+    await draw('<p>latest</p>')
+    await act(async () => { await vi.advanceTimersByTimeAsync(199) })
+    expect(update).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(update).toHaveBeenCalledExactlyOnceWith('<p>latest</p>')
+    expect(register).toHaveBeenCalledExactlyOnceWith('<p>original</p>')
+    expect(frames()).toEqual(['about:blank', 'about:blank#revision'])
+  })
 })
 
 type HistoryApi = { marketHistory: (args: { extensionId: string }) => Promise<unknown> }

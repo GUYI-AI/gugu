@@ -146,12 +146,14 @@ export function createRemoteCaller(deps: RemoteCallerDeps) {
 export interface ResolvePrefixesDeps {
   /** main.ts function declaration. */
   crossMachine: () => CrossMachineSessions
-  /** The callback's `const localAddressRows`, declared just above resolvePrefixes; it stays in main.ts. */
-  localAddressRows: Parameters<CrossMachineSessions['resolveIdPrefixes']>[1]
+  emdash: Pick<EmdashBridgeModule, 'listLocalSessions'>
 }
 
 export function createResolvePrefixes(deps: ResolvePrefixesDeps) {
-  const { crossMachine, localAddressRows } = deps
+  const { crossMachine, emdash } = deps
+  // Lookup accepts a full ID or its first 8+ characters, with this machine's session list as the local half.
+  const localAddressRows = async () => (await emdash.listLocalSessions()).sessions
+    .map((session) => ({ sessionId: session.conversationId, agentUserId: session.agent?.userId ?? null, title: session.title }))
   return (input: { sessionIds: string[]; agentIds: string[] }, signal?: AbortSignal) =>
     crossMachine().resolveIdPrefixes(input, localAddressRows, signal)
 }

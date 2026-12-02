@@ -131,13 +131,7 @@ export function modelTitle(item: ComposerModelItem, locale = 'en-US'): string | 
   return parts.length > 0 ? parts.join(metadataSeparator(locale)) : undefined;
 }
 
-/**
- * 悬浮详情卡里的一条模型(#7056,对齐 Cursor 那张):名字 → 这条是谁的 → 一句话说明 → 事实两列 → 选不了的原因。
- * 事实里上下文、速度、智能来自 `modelFeatures`(插件 / 目录真声明过的),其余由宿主翻好递进来(`facts`)。
- * 什么都没有的那几格就不画 —— ❌ 写「未知」占位。
- */
-function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange, onContextCommit,
-  contextEffort, keyboardEntry, onReturn, fastControl, onDisabledAction }: {
+type ModelDetailProps = {
   item: ComposerModelItem;
   contextThresholds?: ComposerContextThresholds;
   efforts?: ComposerEffortItem[];
@@ -149,9 +143,23 @@ function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange,
   onReturn: () => void;
   fastControl?: React.ReactNode;
   onDisabledAction?: () => void;
-}) {
-  const { translate } = useMessages();
+};
+
+function modelContextControl(item: ComposerModelItem, contextThresholds: ComposerContextThresholds | undefined) {
   const f = item.modelFeatures;
+  const context = modelContextLengths(f?.contextLengths, f?.defaultContextLength, f?.contextWindowSize);
+  const threshold = !item.disabled ? contextThresholds?.(item.id, f?.contextWindowSize) : undefined;
+  const canSetThreshold = threshold?.selectWindow && context && context.contextLengths.length > 1 &&
+    context.contextLengths.every(value => value > threshold.minimum);
+  return canSetThreshold ? { threshold, context } : null;
+}
+
+function lockedModelEffortReason(efforts: ModelDetailProps['efforts'], translate: ReturnType<typeof useMessages>['translate']) {
+  return efforts?.length && efforts.every(level => level.disabled)
+    ? efforts[0]?.disabledReason ?? translate('composer.effortLocked') : undefined;
+}
+
+function useModelDetailMenu(keyboardEntry: number, canChooseEffort: boolean) {
   const detail = useRef<HTMLDivElement>(null);
   const effortTrigger = useRef<HTMLButtonElement>(null);
   const [submenuAnchor, setSubmenuAnchor] = useState<HTMLElement | null>(null);
@@ -159,17 +167,7 @@ function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange,
   const submenuId = React.useId();
   const focusSubmenu = useRef(false);
   const showSubmenu = submenu.show;
-  const canEditEffort = (efforts?.length ?? 0) > 1 && !!onEffortChange;
-  const canChooseEffort = canEditEffort && !!efforts?.some(level => !level.disabled);
-  const context = modelContextLengths(f?.contextLengths, f?.defaultContextLength, f?.contextWindowSize);
-  const threshold = !item.disabled ? contextThresholds?.(item.id, f?.contextWindowSize) : undefined;
-  const canSetThreshold = !!threshold?.selectWindow && !!context && context.contextLengths.length > 1 &&
-    context.contextLengths.every(value => value > threshold.minimum);
-  const effortLabel = translate('composer.thinkingStrength');
   const lockedEffortReasonId = React.useId();
-  const lockedEffortReason = efforts?.length && efforts.every(level => level.disabled)
-    ? efforts[0]?.disabledReason ?? translate('composer.effortLocked') : undefined;
-
   useEffect(() => {
     if (!keyboardEntry) return;
     if (effortTrigger.current && canChooseEffort) {
@@ -203,28 +201,126 @@ function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange,
       },
     };
   };
+  return { detail, effortTrigger, lockedEffortReasonId, submenu, submenuAnchor, submenuId, focusSubmenu, submenuTrigger };
+}
+
+function modelDetailKeyHandler(closeSubmenu: () => void, onReturn: () => void) {
+  return (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof HTMLElement) || event.nativeEvent.isComposing) return;
+    if (event.key === 'ArrowLeft' || event.key === 'Escape') {
+      if (event.key === 'ArrowLeft' && event.target instanceof HTMLInputElement && event.target.selectionStart !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeSubmenu();
+      onReturn();
+      return;
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const scope = event.target.closest('[data-slot="popover-content"]');
+    const controls = [...(scope?.querySelectorAll<HTMLElement>('button:enabled, input:enabled') ?? [])];
+    if (!controls.length) return;
+    const index = controls.indexOf(event.target);
+    const next = event.key === 'ArrowDown' ? (index + 1) % controls.length : index <= 0 ? controls.length - 1 : index - 1;
+    event.preventDefault();
+    event.stopPropagation();
+    controls[next]?.focus({ preventScroll: true });
+  };
+}
+
+function renderContextOption(
+  control: ReturnType<typeof modelContextControl>, submenuTrigger: ReturnType<typeof useModelDetailMenu>['submenuTrigger'],
+  translate: ReturnType<typeof useMessages>['translate'],
+) {
+  if (!control) return null;
+  const { threshold, context } = control;
+  return <button type="button" data-slot="popover-trigger" className={styles.contextThresholdTrigger}
+    {...submenuTrigger('context')}>
+    <span>{translate('composer.contextWindowThreshold')}</span>
+    <span className={styles.modelDetailControlValue}>
+      {formatModelContextLength(threshold.selectedWindow ?? context.defaultContextLength)}<ChevronRight size={14} aria-hidden />
+    </span>
+  </button>;
+}
+
+function modelSubmenuOffset(submenuAnchor: HTMLElement | null) {
+  return ({ side }: { side: string }) => {
+    const row = submenuAnchor?.getBoundingClientRect();
+    const card = submenuAnchor?.closest('[data-hover-card]')?.getBoundingClientRect();
+    if (!row || !card) return 0;
+    return side === 'left' ? row.left - card.left : card.right - row.right;
+  };
+}
+
+function modelSubmenuInitialFocus(
+  focusSubmenu: React.RefObject<boolean>, detail: React.RefObject<HTMLDivElement | null>, submenuId: string,
+) {
+  return () => {
+    if (!focusSubmenu.current) return false;
+    const popup = detail.current?.ownerDocument.getElementById(submenuId);
+    return popup?.querySelector<HTMLElement>('button[aria-pressed="true"]:enabled')
+      ?? popup?.querySelector<HTMLElement>('button:enabled, input:enabled') ?? true;
+  };
+}
+
+type DetailSubmenuContent = Pick<ModelDetailProps, 'onContextCommit' | 'contextEffort' | 'efforts' | 'effort' | 'onEffortChange'>
+  & Pick<ReturnType<typeof useModelDetailMenu>, 'submenu' | 'lockedEffortReasonId'> & {
+    contextControl: ReturnType<typeof modelContextControl>;
+    effortLabel: string;
+    lockedEffortReason: string | undefined;
+  };
+
+function renderDetailSubmenuContents({
+  submenu, contextControl, onContextCommit, contextEffort, effortLabel, efforts, effort, lockedEffortReason, lockedEffortReasonId, onEffortChange,
+}: DetailSubmenuContent) {
+  return submenu.open && (submenu.activeKey === 'context' ? (
+    contextControl && <ContextThresholdChoices threshold={contextControl.threshold} onCommit={onContextCommit}
+      lengths={contextControl.context.contextLengths} defaultLength={contextControl.context.defaultContextLength} effort={contextEffort} />
+  ) : (
+    <>
+      <div className={styles.contextThresholdHeading}>{effortLabel}</div>
+      {efforts?.map(level => (
+        <button type="button" key={level.id} disabled={level.disabled} aria-pressed={effort?.id === level.id}
+          className={styles.contextThresholdOption} title={level.disabledReason}
+          aria-describedby={lockedEffortReason ? lockedEffortReasonId : undefined}
+          onClick={() => onEffortChange?.(level.id)}>
+          {level.name}{effort?.id === level.id && <Check className={styles.modelSelectedCheck} size={14} aria-hidden />}
+        </button>
+      ))}
+      {lockedEffortReason && <p id={lockedEffortReasonId} className={styles.effortMenuLockedReason}>{lockedEffortReason}</p>}
+    </>
+  ));
+}
+
+function renderDetailSubmenu({
+  submenuAnchor, submenuId, submenu, focusSubmenu, detail, ...content
+}: DetailSubmenuContent & Pick<ReturnType<typeof useModelDetailMenu>, 'submenuAnchor' | 'submenuId' | 'focusSubmenu' | 'detail'>) {
+  return <HoverCard id={submenuId} anchor={submenuAnchor} ownPopup={submenuAnchor?.closest<HTMLElement>('[data-hover-card]')}
+    controller={submenu} side="left" align="start" sideOffset={modelSubmenuOffset(submenuAnchor)}
+    collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}
+    className={styles.modelDetailSubmenu}
+    initialFocus={modelSubmenuInitialFocus(focusSubmenu, detail, submenuId)}>
+    {renderDetailSubmenuContents({ ...content, submenu })}
+  </HoverCard>;
+}
+
+/**
+ * 悬浮详情卡里的一条模型(#7056,对齐 Cursor 那张):名字 → 这条是谁的 → 一句话说明 → 事实两列 → 选不了的原因。
+ * 事实里上下文、速度、智能来自 `modelFeatures`(插件 / 目录真声明过的),其余由宿主翻好递进来(`facts`)。
+ * 什么都没有的那几格就不画 —— ❌ 写「未知」占位。
+ */
+function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange, onContextCommit,
+  contextEffort, keyboardEntry, onReturn, fastControl, onDisabledAction }: ModelDetailProps) {
+  const { translate } = useMessages();
+  const canEditEffort = (efforts?.length ?? 0) > 1 && !!onEffortChange;
+  const canChooseEffort = canEditEffort && !!efforts?.some(level => !level.disabled);
+  const contextControl = modelContextControl(item, contextThresholds);
+  const effortLabel = translate('composer.thinkingStrength');
+  const lockedEffortReason = lockedModelEffortReason(efforts, translate);
+  const detailMenu = useModelDetailMenu(keyboardEntry, canChooseEffort);
+  const { detail, effortTrigger, submenu, submenuTrigger } = detailMenu;
   return (
     <div ref={detail} data-slot="composer-model-detail" className={styles.modelDetailBody} tabIndex={-1}
-      onKeyDown={event => {
-        if (!(event.target instanceof HTMLElement) || event.nativeEvent.isComposing) return;
-        if (event.key === 'ArrowLeft' || event.key === 'Escape') {
-          if (event.key === 'ArrowLeft' && event.target instanceof HTMLInputElement && event.target.selectionStart !== 0) return;
-          event.preventDefault();
-          event.stopPropagation();
-          submenu.close();
-          onReturn();
-          return;
-        }
-        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-        const scope = event.target.closest('[data-slot="popover-content"]');
-        const controls = [...(scope?.querySelectorAll<HTMLElement>('button:enabled, input:enabled') ?? [])];
-        if (!controls.length) return;
-        const index = controls.indexOf(event.target);
-        const next = event.key === 'ArrowDown' ? (index + 1) % controls.length : index <= 0 ? controls.length - 1 : index - 1;
-        event.preventDefault();
-        event.stopPropagation();
-        controls[next]?.focus({ preventScroll: true });
-      }}>
+      onKeyDown={modelDetailKeyHandler(submenu.close, onReturn)}>
       <div className={styles.modelDetailHead}>
         <span className={styles.modelDetailName}>{item.name}</span>
         {item.description && !item.creditRate && <div className={styles.modelDetailTier}>{item.description}</div>}
@@ -243,46 +339,10 @@ function ModelDetail({ item, contextThresholds, efforts, effort, onEffortChange,
         </button>
       )}
       {fastControl}
-      {canSetThreshold && <button type="button" data-slot="popover-trigger" className={styles.contextThresholdTrigger}
-        {...submenuTrigger('context')}>
-        <span>{translate('composer.contextWindowThreshold')}</span>
-        <span className={styles.modelDetailControlValue}>
-          {formatModelContextLength(threshold.selectedWindow ?? context.defaultContextLength)}<ChevronRight size={14} aria-hidden />
-        </span>
-      </button>}
-      <HoverCard id={submenuId} anchor={submenuAnchor} ownPopup={submenuAnchor?.closest<HTMLElement>('[data-hover-card]')}
-        controller={submenu} side="left" align="start" sideOffset={({ side }) => {
-          const row = submenuAnchor?.getBoundingClientRect();
-          const card = submenuAnchor?.closest('[data-hover-card]')?.getBoundingClientRect();
-          if (!row || !card) return 0;
-          return side === 'left' ? row.left - card.left : card.right - row.right;
-        }}
-        collisionAvoidance={{ side: 'flip', align: 'shift', fallbackAxisSide: 'none' }}
-        className={styles.modelDetailSubmenu}
-        initialFocus={() => {
-          if (!focusSubmenu.current) return false;
-          const popup = detail.current?.ownerDocument.getElementById(submenuId);
-          return popup?.querySelector<HTMLElement>('button[aria-pressed="true"]:enabled')
-            ?? popup?.querySelector<HTMLElement>('button:enabled, input:enabled') ?? true;
-        }}>
-        {submenu.open && (submenu.activeKey === 'context' ? (
-          canSetThreshold && <ContextThresholdChoices threshold={threshold} onCommit={onContextCommit}
-            lengths={context.contextLengths} defaultLength={context.defaultContextLength} effort={contextEffort} />
-        ) : (
-          <>
-            <div className={styles.contextThresholdHeading}>{effortLabel}</div>
-            {efforts?.map(level => (
-              <button type="button" key={level.id} disabled={level.disabled} aria-pressed={effort?.id === level.id}
-                className={styles.contextThresholdOption} title={level.disabledReason}
-                aria-describedby={lockedEffortReason ? lockedEffortReasonId : undefined}
-                onClick={() => onEffortChange?.(level.id)}>
-                {level.name}{effort?.id === level.id && <Check className={styles.modelSelectedCheck} size={14} aria-hidden />}
-              </button>
-            ))}
-            {lockedEffortReason && <p id={lockedEffortReasonId} className={styles.effortMenuLockedReason}>{lockedEffortReason}</p>}
-          </>
-        ))}
-      </HoverCard>
+      {renderContextOption(contextControl, submenuTrigger, translate)}
+      {renderDetailSubmenu({
+        ...detailMenu, contextControl, onContextCommit, contextEffort, effortLabel, efforts, effort, lockedEffortReason, onEffortChange,
+      })}
       {item.disabled && item.disabledReason && (
         <p className={styles.modelDetailSummary}>{item.disabledReason}</p>
       )}
@@ -360,37 +420,9 @@ const UNKNOWN_MODEL_NAME = {
 const modelOptions = (panel: HTMLElement | null) =>
   [...(panel?.querySelectorAll<HTMLElement>('[data-model-option-id]:not([data-disabled])') ?? [])];
 
-export function ComposerModelMenu({
-  panel,
-  disabled = false,
-  triggerTitle,
-  modelItems,
-  selectedModel,
-  modelUnknown = false,
-  onModelChange,
-  effortOptionsForModel,
-  openRequest,
-  registerOpenCommand,
-  settingNotice,
-  menuNotice,
-  onOpen,
-  modelUnlock,
-  onModelUnlock,
-  onManageModels,
-  contextThresholds,
-  effortItems: allEffortItems,
-  selectedEffort,
-  onEffortChange,
-  defaultEffort,
-  pickedEffort,
-  fastMode,
-  onFastModeChange,
-  renderFastModeHint,
-  phoneActions,
-}: ComposerModelMenuProps) {
-  const { translate, locale } = useMessages();
-  const effortItems = allEffortItems.filter(({ id }) => id.toLowerCase() !== 'default');
-
+function useComposerModelMenuOpen({
+  onOpen, panel, disabled, registerOpenCommand, openRequest,
+}: Pick<ComposerModelMenuProps, 'onOpen' | 'panel' | 'disabled' | 'registerOpenCommand' | 'openRequest'>) {
   const [modelPanelOpen, setModelPanelOpen] = useState(false);
   const onOpenRef = useRef(onOpen);
   const modelTrigger = useRef<HTMLButtonElement>(null);
@@ -408,6 +440,10 @@ export function ComposerModelMenu({
   useEffect(() => {
     if (openRequest) openModelPanel();
   }, [openRequest, openModelPanel]);
+  return { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen };
+}
+
+function useComposerModelRowDetail(modelPanelOpen: boolean) {
   /**
    * 悬浮详情卡(#7056,对齐 Cursor):指到哪一行,卡就贴着那一行出现在面板旁边。
    * ⚠️ 这三个 hook 同样必须排在早退之前。
@@ -422,7 +458,6 @@ export function ComposerModelMenu({
     panelEl.querySelector(`[data-model-option-id="${CSS.escape(repairTarget)}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [panelEl, modelPanelOpen, repairTarget]);
 
-
   /**
    * 一行的悬停:记下贴哪一条,再交给控制器去延时开卡。
    * ⚠️ 卡贴的必须是**和面板一样宽**的那一条(整行)—— 末尾那两条去路也是整行宽的按钮,同样贴它自己。
@@ -431,13 +466,24 @@ export function ComposerModelMenu({
     setKeyboardEntry(0);
     setDetailAnchor(element);
   });
-  const detailItem = modelItems.find(item => item.id === detailCard.activeKey) ?? null;
+  return { detailCard, detailAnchor, setDetailAnchor, keyboardEntry, setKeyboardEntry, panelEl, setPanelEl, repairTarget, setRepairTarget, detailHoverProps };
+}
 
+function selectedComposerModel({
+  selectedModel, modelUnknown, modelItems,
+}: Pick<ComposerModelMenuProps, 'selectedModel' | 'modelUnknown' | 'modelItems'>) {
   // While what decides the model is unknown, the selected id is only a guess (the harness default before the remembered
   // choice is read): the trigger holds the name's place, ❌ draws the guess and then switches (@@@unknown-slot).
-  const selectedModelItem = selectedModel && !modelUnknown
+  return selectedModel && !modelUnknown
     ? (modelItems.find((m) => m.id === selectedModel) ?? null)
     : null;
+}
+
+function modelMenuEffortView({
+  detailItem, selectedModelItem, effortItems, selectedEffort, defaultEffort, onModelChange, effortOptionsForModel, settingNotice,
+}: Pick<ComposerModelMenuProps, 'effortItems' | 'selectedEffort' | 'defaultEffort' | 'onModelChange' | 'effortOptionsForModel' | 'settingNotice'> & {
+  detailItem: ComposerModelItem | null; selectedModelItem: ComposerModelItem | null;
+}) {
   const detailIsSelected = !!detailItem && detailItem.id === (selectedModelItem?.aliasOf ?? selectedModelItem?.id);
   const targetOptions = detailItem && !detailItem.disabled && !detailIsSelected && onModelChange
     ? effortOptionsForModel?.(detailItem.id) : null;
@@ -449,9 +495,15 @@ export function ComposerModelMenu({
   const effectiveEffortItem = selectedEffortItem ?? defaultEffortItem;
   const triggerEffort = selectedModelItem && !settingNotice && effortItems.length > 1 ? effectiveEffortItem : undefined;
 
+  return { detailIsSelected, detailEfforts, effectiveEffortItem, triggerEffort };
+}
+
+function composerModelSwitchEffort(
+  selectedModelItem: ComposerModelItem | null, effortOptionsForModel: ComposerModelMenuProps['effortOptionsForModel'], pickedEffort: string | undefined,
+) {
   // gugu-dev#1579 (owner 2026-11-27 「B」): only a level the person picked follows the switch. A level the app filled in
   // (a model's default, the fixed medium) stays with its model: the new model starts at its own default.
-  const effortForModelSwitch = (item: ComposerModelItem) => {
+  return (item: ComposerModelItem) => {
     if (item.id === (selectedModelItem?.aliasOf ?? selectedModelItem?.id)) return undefined;
     const options = effortOptionsForModel?.(item.id);
     if (!options) return undefined;
@@ -460,21 +512,32 @@ export function ComposerModelMenu({
     const fallback = item.modelFeatures?.defaultEffortId;
     return offered(fallback) ? fallback : undefined;
   };
-  const selectModel = (item: ComposerModelItem) => {
+}
+
+function composerModelSelection(
+  effortForModelSwitch: (item: ComposerModelItem) => string | undefined, onModelChange: ComposerModelMenuProps['onModelChange'],
+) {
+  return (item: ComposerModelItem) => {
     const effort = effortForModelSwitch(item);
     if (effort === undefined) onModelChange?.(item.id);
     else onModelChange?.(item.id, effort);
   };
+}
 
+function composerModelList(
+  modelItems: ComposerModelItem[], selectedModel: string | undefined, selectedModelItem: ComposerModelItem | null,
+) {
   const visibleModels = modelItems.filter(item => !item.hiddenFromPicker);
   const selectedRowId = selectedModelItem?.aliasOf ?? selectedModel;
   const selectedModelEntry = visibleModels.find(item => item.id === selectedRowId) ?? null;
 
-  /**
-   * 每一行都有图标(owner 11-25):认得出厂商画厂商 logo,认不出的画一枚通用的 ✦ 兜底(淡色,`data-fallback`)。
-   * 以前认不出就留空位 —— 名字不错位,但那一行左边是个洞,看着像没做完。
-   */
+  return { visibleModels, selectedRowId, selectedModelEntry };
+}
 
+function useComposerModelListFocus(
+  modelPanelOpen: boolean, panelEl: HTMLElement | null, focusListOnOpen: React.RefObject<boolean>,
+  selectedRowId: string | undefined, modelCount: number,
+) {
   useEffect(() => {
     if (!modelPanelOpen || !panelEl || !focusListOnOpen.current) return;
     const options = modelOptions(panelEl);
@@ -486,19 +549,11 @@ export function ComposerModelMenu({
     // a long list scrolls the clipping frame instead, the panel is placed below the trigger with no room, and the
     // combobox keeps that side. The list scrolls the selected row into view itself once the panel is placed.
     target.focus({ preventScroll: true });
-  }, [modelPanelOpen, panelEl, selectedRowId, modelItems.length]);
+  }, [modelPanelOpen, panelEl, selectedRowId, modelCount, focusListOnOpen]);
+}
 
-  if (panel.kind !== 'shown') return null;
-
-  const closeAfterSelection = () => {
-    modelTrigger.current?.focus({ preventScroll: true });
-    detailCard.close();
-    setRepairTarget(null);
-    setKeyboardEntry(0);
-    setModelPanelOpen(false);
-  };
-
-  const modelPanelEnd = onManageModels && (
+function renderModelPanelEnd(onManageModels: (() => void) | undefined, closeAfterSelection: () => void, translate: ReturnType<typeof useMessages>['translate']) {
+  return onManageModels && (
     <div className={styles.modelPanelActions} data-slot="composer-model-footer">
       <button
         type="button"
@@ -514,8 +569,12 @@ export function ComposerModelMenu({
       </button>
     </div>
   );
+}
 
-  const handleListKey = (event: React.KeyboardEvent<HTMLElement>) => {
+function composerModelListKeyHandler({
+  phoneActions, setKeyboardEntry, setDetailAnchor, detailCard,
+}: Pick<ComposerModelMenuProps, 'phoneActions'> & Pick<ReturnType<typeof useComposerModelRowDetail>, 'setKeyboardEntry' | 'setDetailAnchor' | 'detailCard'>) {
+  return (event: React.KeyboardEvent<HTMLElement>) => {
     if (event.nativeEvent.isComposing || !(event.target instanceof HTMLElement)) return;
     const option = event.target.closest<HTMLElement>('[data-model-option-id]');
     if (!option || !event.currentTarget.contains(option)) return;
@@ -552,6 +611,279 @@ export function ComposerModelMenu({
     event.preventDefault();
     event.stopPropagation();
   };
+}
+
+function composerModelMenuOpenChange({
+  panelEl, detailCard, setRepairTarget, setKeyboardEntry, modelTrigger, openModelPanel, setModelPanelOpen,
+}: Pick<ReturnType<typeof useComposerModelRowDetail>, 'panelEl' | 'detailCard' | 'setRepairTarget' | 'setKeyboardEntry'>
+  & Pick<ReturnType<typeof useComposerModelMenuOpen>, 'modelTrigger' | 'openModelPanel' | 'setModelPanelOpen'>) {
+  return (next: boolean, details: ComboboxRootChangeEventDetails) => {
+    // 鼠标移进悬浮卡不算「离开面板」:与 ComboboxPopover 同一条判据,❌ 一碰卡面板就关。
+    if (!next && isEventInsideInteractiveLayer(details.event, panelEl)) {
+      details.cancel();
+      return;
+    }
+    if (!next) {
+      detailCard.close();
+      setRepairTarget(null);
+      setKeyboardEntry(0);
+      if (details.reason === 'escape-key' || details.reason === 'item-press') {
+        modelTrigger.current?.focus({ preventScroll: true });
+      }
+    }
+    if (next) openModelPanel();
+    else setModelPanelOpen(false);
+  };
+}
+
+function renderComposerModelTrigger({
+  modelTrigger, disabled, settingNotice, triggerTitle, selectedModelItem, modelItems, modelUnknown, triggerEffort, translate,
+}: Pick<ComposerModelMenuProps, 'disabled' | 'settingNotice' | 'triggerTitle' | 'modelItems' | 'modelUnknown'>
+  & Pick<ReturnType<typeof useComposerModelMenuOpen>, 'modelTrigger'> & {
+    selectedModelItem: ComposerModelItem | null; triggerEffort: ComposerEffortItem | undefined;
+    translate: ReturnType<typeof useMessages>['translate'];
+  }) {
+  return <Combobox.Trigger
+    ref={modelTrigger}
+    className={styles.agentTrigger}
+    disabled={disabled}
+    title={settingNotice ?? triggerTitle}
+    // 这颗触发器的可访问名是「当前模型名」——会随选择变化,拿它定位等于拿一个
+    // 动态值当锚点。旁边还有别的弹层按钮(用户菜单),按序数取第一个会抓到那个
+    // (实测抓到了「设置/会员与额度/退出登录」)。给它一个稳定锚点。
+    data-testid="composer-model-trigger"
+  >
+    {/* 上游的触发器同样先画一枚厂商 logo(`ModelSelectorValue` 里
+        `{selectedModel.icon && <ModelIcon>}`)—— 收起状态下也一眼看出这条会话
+        跑的是谁家的模型。 */}
+    {selectedModelItem?.icon && (
+      <span className={styles.modelTriggerIcon} aria-hidden="true">
+        {selectedModelItem.icon}
+      </span>
+    )}
+    {/* 触发器的名字是解剖里独立的一格(旁边还有厂商图形与强度档),给它自己的 slot ——
+        判据要能只读这一格:整颗触发器的 textContent 会把强度档("中")粘在名字后面。 */}
+    <span data-slot="composer-model-trigger-label" className={styles.modelTriggerLabel}>
+      {/* 括号在这里剥掉,清单里不剥 —— 见 @@@composer-model-trigger-label。 */}
+      {settingNotice
+        ? `${settingNotice}: ${translate('composer.changeModel')}`
+        : selectedModelItem
+        ? composerModelTriggerLabel(
+            selectedModelItem.name,
+            modelItems.map(model => model.name)
+          )
+        : modelUnknown
+        ? <span aria-busy="true" data-unknown="" className="gg-unknown" style={UNKNOWN_MODEL_NAME} />
+        : translate('composer.model')}
+    </span>
+    {/* 模型名后面跟思考档(owner 11-26:「Opus 5.5 中」)。叫法就是「思考强度」那一层菜单里的档名(同一个
+        effortItems),档位取菜单里打勾的那一档:你选的,没选就是模型自己的默认档。模型不支持思考
+        (档不到两档,菜单里也没有那一行)或一档都没有时只写名字。窄的时候名字先省略,档不截(见 modelTriggerEffort)。
+        中间那个空格给读屏与 textContent:flex 容器里只有空白的文本不排版,看得见的间距是触发器的 gap。 */}
+    {triggerEffort && (
+      <>
+        {' '}
+        <span data-slot="composer-effort" className={styles.modelTriggerEffort}>{triggerEffort.name}</span>
+      </>
+    )}
+    <ChevronDown size={11} className={styles.modelTriggerChevron} aria-hidden />
+  </Combobox.Trigger>;
+}
+
+type ComposerModelRowView = Pick<ReturnType<typeof useComposerModelRowDetail>, 'repairTarget' | 'detailHoverProps'> & {
+  locale: string;
+  selectedRowId: string | undefined;
+};
+
+function renderComposerModelRows({
+  modelUnlock, onModelUnlock, modelTrigger, setModelPanelOpen, modelPanelEnd, ...rowView
+}: Pick<ComposerModelMenuProps, 'modelUnlock' | 'onModelUnlock'>
+  & Pick<ReturnType<typeof useComposerModelMenuOpen>, 'modelTrigger' | 'setModelPanelOpen'> & ComposerModelRowView & {
+    modelPanelEnd: React.ReactNode;
+  }) {
+  return <>
+    {/* 「去登录」排在清单**最前面**(owner 2026-08-28:放末尾时它躺在咕咕那
+        15 个模型下面,「我翻了半天才找到」)。
+        ❌ 不进 Combobox.List:它不是这份清单里的一个取值,选了它不会变成「当前模型」。 */}
+    {modelUnlock ? (
+      <div className={styles.modelFilterRow}>
+        <span className={styles.modelEffortLabel}>{modelUnlock.groupLabel}</span>
+        <button
+          type="button"
+          className={styles.settingRowUnlock}
+          title={modelUnlock.title}
+          // 这颗钮跟着清单一起收走;登录菜单贴在常驻的模型触发器上,❌ 贴在一个马上离开页面的元素上。
+          onClick={event => { onModelUnlock?.(modelTrigger.current ?? event.currentTarget); setModelPanelOpen(false); }}
+          data-testid="composer-model-unlock"
+        >
+          {modelUnlock.label}
+          {modelUnlock.detail ? <span className={styles.modelEffortLabel}>{modelUnlock.detail}</span> : null}
+        </button>
+      </div>
+    ) : null}
+    <Combobox.List className={styles.modelPanelList} after={modelPanelEnd}>
+      {(m: ComposerModelItem) => renderComposerModelRow(m, rowView)}
+    </Combobox.List>
+  </>;
+}
+
+function renderComposerModelRow(
+  m: ComposerModelItem, { repairTarget, locale, detailHoverProps, selectedRowId }: ComposerModelRowView,
+) {
+  return <Combobox.Item
+    key={m.id}
+    value={m}
+    tabIndex={-1}
+    showCheck={false}
+    data-model-option-id={m.id}
+    data-route-repair-target={m.id === repairTarget || undefined}
+    // 置灰时 title 挂**原因** —— 那一刻用户要问的是「为什么不能选」
+    // (owner 2026-08-21:选不了的那一头要说明原因)。能选的行不挂 title:
+    // 规格在悬浮详情卡里,原生提示再弹一遍就是同一件事说两次。
+    title={m.disabled ? (m.disabledReason ?? modelTitle(m, locale)) : undefined}
+    disabled={m.disabled}
+    className={`${styles.composerPanelItem} ${styles.modelPanelItemCompact}`}
+    {...detailHoverProps(m.id)}
+  >
+    {/* 上游每一行左边是**厂商 logo**(`ModelIcon`,14px 见方)。宿主给成品节点 —— 这个包够不到
+        app 的图片资源。认不出厂商的行画通用兜底(见上面 owner 11-25),❌ 留空位。 */}
+    <span
+      className={m.icon ? styles.composerPanelItemIcon : `${styles.composerPanelItemIcon} ${styles.modelPanelItemIconFallback}`}
+      data-slot="composer-model-icon"
+      data-fallback={m.icon ? undefined : ''}
+      aria-hidden="true"
+    >
+      {m.icon ?? <Sparkles size={14} />}
+    </span>
+    <span data-slot="composer-model-name" className={styles.modelPanelItemName}>
+      {m.name}
+    </span>
+    {m.tag && (
+      <span data-slot="composer-model-tag" className={styles.modelPanelItemTag}>
+        {m.tag}
+      </span>
+    )}
+    <span className={styles.modelPanelItemTrailing}>
+      {m.creditRate && <span className={styles.modelPanelItemRate} data-slot="composer-model-rate">{m.creditRate}</span>}
+      <span className={styles.modelPanelItemCheck} data-slot="composer-model-check" aria-hidden="true">
+        {m.id === selectedRowId && <Check className={styles.modelSelectedCheck} size={14} />}
+      </span>
+    </span>
+  </Combobox.Item>;
+}
+
+function renderModelDetailCard({
+  detailItem, contextThresholds, detailEfforts, detailIsSelected, effectiveEffortItem, detailAnchor, panelEl, detailCard, keyboardEntry,
+  setKeyboardEntry, closeAfterSelection, effortForModelSwitch, panel, phoneActions, fastMode, disabled,
+  onFastModeChange, renderFastModeHint, setModelPanelOpen, setRepairTarget, openModelPanel, onEffortChange, onModelChange,
+}: Pick<ComposerModelMenuProps, 'contextThresholds' | 'phoneActions' | 'fastMode' | 'disabled' | 'onFastModeChange' | 'renderFastModeHint' | 'onEffortChange' | 'onModelChange'>
+  & Pick<ReturnType<typeof useComposerModelRowDetail>, 'detailAnchor' | 'panelEl' | 'detailCard' | 'keyboardEntry' | 'setKeyboardEntry' | 'setRepairTarget'>
+  & Pick<ReturnType<typeof modelMenuEffortView>, 'detailEfforts' | 'detailIsSelected' | 'effectiveEffortItem'>
+  & Pick<ReturnType<typeof useComposerModelMenuOpen>, 'setModelPanelOpen' | 'openModelPanel'> & {
+    detailItem: ComposerModelItem; closeAfterSelection: () => void;
+    effortForModelSwitch: (item: ComposerModelItem) => string | undefined;
+    panel: Extract<ComposerModelPanel, { kind: 'shown' }>;
+  }) {
+  return <HoverCard
+    anchor={detailAnchor}
+    ownPopup={panelEl}
+    controller={detailCard}
+    side="right"
+    align="start"
+    sideOffset={0}
+    className={styles.modelDetailCard}
+  >
+    <ModelDetail key={detailItem.id} item={detailItem} contextThresholds={contextThresholds}
+        efforts={detailEfforts} effort={detailIsSelected ? effectiveEffortItem
+          : detailEfforts?.find(level => level.id === detailItem.modelFeatures?.defaultEffortId)} keyboardEntry={keyboardEntry}
+        onReturn={() => {
+          detailAnchor?.focus({ preventScroll: true });
+          detailCard.close();
+          setKeyboardEntry(0);
+        }}
+        onContextCommit={closeAfterSelection}
+        contextEffort={detailIsSelected ? undefined : effortForModelSwitch(detailItem)}
+        fastControl={detailIsSelected && panel.modelRow === 'list' && !phoneActions && fastMode !== undefined
+          ? <ComposerFastMode detailRow picker={panelEl} enabled={fastMode} disabled={disabled} onChange={onFastModeChange} renderHint={renderFastModeHint} />
+          : undefined}
+        onDisabledAction={() => {
+          detailCard.close();
+          setModelPanelOpen(false);
+          detailItem.disabledAction?.open(() => {
+            setRepairTarget(detailItem.id);
+            openModelPanel();
+          });
+        }}
+        onEffortChange={detailIsSelected && !onEffortChange ? undefined : effortId => {
+          closeAfterSelection();
+          if (detailIsSelected) onEffortChange?.(effortId);
+          else onModelChange?.(detailItem.id, effortId, true);
+        }} />
+  </HoverCard>;
+}
+
+export function ComposerModelMenu({
+  panel,
+  disabled = false,
+  triggerTitle,
+  modelItems,
+  selectedModel,
+  modelUnknown = false,
+  onModelChange,
+  effortOptionsForModel,
+  openRequest,
+  registerOpenCommand,
+  settingNotice,
+  menuNotice,
+  onOpen,
+  modelUnlock,
+  onModelUnlock,
+  onManageModels,
+  contextThresholds,
+  effortItems: allEffortItems,
+  selectedEffort,
+  onEffortChange,
+  defaultEffort,
+  pickedEffort,
+  fastMode,
+  onFastModeChange,
+  renderFastModeHint,
+  phoneActions,
+}: ComposerModelMenuProps) {
+  const { translate, locale } = useMessages();
+  const effortItems = allEffortItems.filter(({ id }) => id.toLowerCase() !== 'default');
+
+  const menu = useComposerModelMenuOpen({ onOpen, panel, disabled, registerOpenCommand, openRequest });
+  const { modelPanelOpen, setModelPanelOpen, modelTrigger, openModelPanel, focusListOnOpen } = menu;
+  const detail = useComposerModelRowDetail(modelPanelOpen);
+  const { detailCard, setPanelEl, panelEl, setRepairTarget, setKeyboardEntry, repairTarget, detailHoverProps, setDetailAnchor } = detail;
+  const detailItem = modelItems.find(item => item.id === detailCard.activeKey) ?? null;
+
+  const selectedModelItem = selectedComposerModel({ selectedModel, modelUnknown, modelItems });
+  const effortView = modelMenuEffortView({
+    detailItem, selectedModelItem, effortItems, selectedEffort, defaultEffort, onModelChange, effortOptionsForModel, settingNotice,
+  });
+  const { triggerEffort } = effortView;
+  const effortForModelSwitch = composerModelSwitchEffort(selectedModelItem, effortOptionsForModel, pickedEffort);
+  const selectModel = composerModelSelection(effortForModelSwitch, onModelChange);
+
+  const { visibleModels, selectedRowId, selectedModelEntry } = composerModelList(modelItems, selectedModel, selectedModelItem);
+
+  useComposerModelListFocus(modelPanelOpen, panelEl, focusListOnOpen, selectedRowId, modelItems.length);
+
+  if (panel.kind !== 'shown') return null;
+
+  const closeAfterSelection = () => {
+    modelTrigger.current?.focus({ preventScroll: true });
+    detailCard.close();
+    setRepairTarget(null);
+    setKeyboardEntry(0);
+    setModelPanelOpen(false);
+  };
+
+  const modelPanelEnd = renderModelPanelEnd(onManageModels, closeAfterSelection, translate);
+
+  const handleListKey = composerModelListKeyHandler({ phoneActions, setKeyboardEntry, setDetailAnchor, detailCard });
 
   return (
     // `display:contents` —— 这层只为寻址存在,不参与布局(工具栏是 flex,
@@ -570,70 +902,10 @@ export function ComposerModelMenu({
           closeAfterSelection();
         }}
         open={modelPanelOpen}
-        onOpenChange={(next: boolean, details: ComboboxRootChangeEventDetails) => {
-          // 鼠标移进悬浮卡不算「离开面板」:与 ComboboxPopover 同一条判据,❌ 一碰卡面板就关。
-          if (!next && isEventInsideInteractiveLayer(details.event, panelEl)) {
-            details.cancel();
-            return;
-          }
-          if (!next) {
-            detailCard.close();
-            setRepairTarget(null);
-            setKeyboardEntry(0);
-            if (details.reason === 'escape-key' || details.reason === 'item-press') {
-              modelTrigger.current?.focus({ preventScroll: true });
-            }
-          }
-          if (next) openModelPanel();
-          else setModelPanelOpen(false);
-        }}
+        onOpenChange={composerModelMenuOpenChange({ ...menu, ...detail })}
         isItemEqualToValue={(a: ComposerModelItem, b: ComposerModelItem) => a.id === b.id}
       >
-        <Combobox.Trigger
-          ref={modelTrigger}
-          className={styles.agentTrigger}
-          disabled={disabled}
-          title={settingNotice ?? triggerTitle}
-          // 这颗触发器的可访问名是「当前模型名」——会随选择变化,拿它定位等于拿一个
-          // 动态值当锚点。旁边还有别的弹层按钮(用户菜单),按序数取第一个会抓到那个
-          // (实测抓到了「设置/会员与额度/退出登录」)。给它一个稳定锚点。
-          data-testid="composer-model-trigger"
-        >
-          {/* 上游的触发器同样先画一枚厂商 logo(`ModelSelectorValue` 里
-              `{selectedModel.icon && <ModelIcon>}`)—— 收起状态下也一眼看出这条会话
-              跑的是谁家的模型。 */}
-          {selectedModelItem?.icon && (
-            <span className={styles.modelTriggerIcon} aria-hidden="true">
-              {selectedModelItem.icon}
-            </span>
-          )}
-          {/* 触发器的名字是解剖里独立的一格(旁边还有厂商图形与强度档),给它自己的 slot ——
-              判据要能只读这一格:整颗触发器的 textContent 会把强度档("中")粘在名字后面。 */}
-          <span data-slot="composer-model-trigger-label" className={styles.modelTriggerLabel}>
-            {/* 括号在这里剥掉,清单里不剥 —— 见 @@@composer-model-trigger-label。 */}
-            {settingNotice
-              ? `${settingNotice}: ${translate('composer.changeModel')}`
-              : selectedModelItem
-              ? composerModelTriggerLabel(
-                  selectedModelItem.name,
-                  modelItems.map(model => model.name)
-                )
-              : modelUnknown
-              ? <span aria-busy="true" data-unknown="" className="gg-unknown" style={UNKNOWN_MODEL_NAME} />
-              : translate('composer.model')}
-          </span>
-          {/* 模型名后面跟思考档(owner 11-26:「Opus 5.5 中」)。叫法就是「思考强度」那一层菜单里的档名(同一个
-              effortItems),档位取菜单里打勾的那一档:你选的,没选就是模型自己的默认档。模型不支持思考
-              (档不到两档,菜单里也没有那一行)或一档都没有时只写名字。窄的时候名字先省略,档不截(见 modelTriggerEffort)。
-              中间那个空格给读屏与 textContent:flex 容器里只有空白的文本不排版,看得见的间距是触发器的 gap。 */}
-          {triggerEffort && (
-            <>
-              {' '}
-              <span data-slot="composer-effort" className={styles.modelTriggerEffort}>{triggerEffort.name}</span>
-            </>
-          )}
-          <ChevronDown size={11} className={styles.modelTriggerChevron} aria-hidden />
-        </Combobox.Trigger>
+        {renderComposerModelTrigger({ modelTrigger, disabled, settingNotice, triggerTitle, selectedModelItem, modelItems, modelUnknown, triggerEffort, translate })}
         <Combobox.Content ref={setPanelEl} className={styles.modelPanelContent} side="top" align="end" sideOffset={8}
           initialFocus={false} onKeyDownCapture={handleListKey}>
           {(settingNotice || menuNotice) && (
@@ -641,73 +913,9 @@ export function ComposerModelMenu({
               {settingNotice || menuNotice}
             </div>
           )}
-          {panel.modelRow === 'list' && (
-            <>
-              {/* 「去登录」排在清单**最前面**(owner 2026-08-28:放末尾时它躺在咕咕那
-                  15 个模型下面,「我翻了半天才找到」)。
-                  ❌ 不进 Combobox.List:它不是这份清单里的一个取值,选了它不会变成「当前模型」。 */}
-              {modelUnlock ? (
-                <div className={styles.modelFilterRow}>
-                  <span className={styles.modelEffortLabel}>{modelUnlock.groupLabel}</span>
-                  <button
-                    type="button"
-                    className={styles.settingRowUnlock}
-                    title={modelUnlock.title}
-                    // 这颗钮跟着清单一起收走;登录菜单贴在常驻的模型触发器上,❌ 贴在一个马上离开页面的元素上。
-                    onClick={event => { onModelUnlock?.(modelTrigger.current ?? event.currentTarget); setModelPanelOpen(false); }}
-                    data-testid="composer-model-unlock"
-                  >
-                    {modelUnlock.label}
-                    {modelUnlock.detail ? <span className={styles.modelEffortLabel}>{modelUnlock.detail}</span> : null}
-                  </button>
-                </div>
-              ) : null}
-              <Combobox.List className={styles.modelPanelList} after={modelPanelEnd}>
-                {(m: ComposerModelItem) => (
-                  <Combobox.Item
-                    key={m.id}
-                    value={m}
-                    tabIndex={-1}
-                    showCheck={false}
-                    data-model-option-id={m.id}
-                    data-route-repair-target={m.id === repairTarget || undefined}
-                    // 置灰时 title 挂**原因** —— 那一刻用户要问的是「为什么不能选」
-                    // (owner 2026-08-21:选不了的那一头要说明原因)。能选的行不挂 title:
-                    // 规格在悬浮详情卡里,原生提示再弹一遍就是同一件事说两次。
-                    title={m.disabled ? (m.disabledReason ?? modelTitle(m, locale)) : undefined}
-                    disabled={m.disabled}
-                    className={`${styles.composerPanelItem} ${styles.modelPanelItemCompact}`}
-                    {...detailHoverProps(m.id)}
-                  >
-                    {/* 上游每一行左边是**厂商 logo**(`ModelIcon`,14px 见方)。宿主给成品节点 —— 这个包够不到
-                        app 的图片资源。认不出厂商的行画通用兜底(见上面 owner 11-25),❌ 留空位。 */}
-                    <span
-                      className={m.icon ? styles.composerPanelItemIcon : `${styles.composerPanelItemIcon} ${styles.modelPanelItemIconFallback}`}
-                      data-slot="composer-model-icon"
-                      data-fallback={m.icon ? undefined : ''}
-                      aria-hidden="true"
-                    >
-                      {m.icon ?? <Sparkles size={14} />}
-                    </span>
-                    <span data-slot="composer-model-name" className={styles.modelPanelItemName}>
-                      {m.name}
-                    </span>
-                    {m.tag && (
-                      <span data-slot="composer-model-tag" className={styles.modelPanelItemTag}>
-                        {m.tag}
-                      </span>
-                    )}
-                    <span className={styles.modelPanelItemTrailing}>
-                      {m.creditRate && <span className={styles.modelPanelItemRate} data-slot="composer-model-rate">{m.creditRate}</span>}
-                      <span className={styles.modelPanelItemCheck} data-slot="composer-model-check" aria-hidden="true">
-                        {m.id === selectedRowId && <Check className={styles.modelSelectedCheck} size={14} />}
-                      </span>
-                    </span>
-                  </Combobox.Item>
-                )}
-              </Combobox.List>
-            </>
-          )}
+          {panel.modelRow === 'list' && renderComposerModelRows({
+            modelUnlock, onModelUnlock, modelTrigger, setModelPanelOpen, modelPanelEnd, repairTarget, locale, detailHoverProps, selectedRowId,
+          })}
           {/* 上游那段叫 **Thinking**,在 Content 最底下、清单之外,滚动列表时不跟着走。
               档位有几档、按什么顺序,都由 harness 说了算 —— codex 报 6 档、claude 活会话 7 档,
               ❌ 别按「Low/Med/High 三档」去裁:那是上游 demo 的取值,不是产品的。 */}
@@ -716,44 +924,10 @@ export function ComposerModelMenu({
             fastMode={fastMode} onFastModeChange={onFastModeChange} renderFastModeHint={renderFastModeHint}
             disabled={disabled} phoneActions={phoneActions} onCommit={() => setModelPanelOpen(false)} />
         </Combobox.Content>
-        {detailItem && (
-          <HoverCard
-            anchor={detailAnchor}
-            ownPopup={panelEl}
-            controller={detailCard}
-            side="right"
-            align="start"
-            sideOffset={0}
-            className={styles.modelDetailCard}
-          >
-            <ModelDetail key={detailItem.id} item={detailItem} contextThresholds={contextThresholds}
-                efforts={detailEfforts} effort={detailIsSelected ? effectiveEffortItem
-                  : detailEfforts?.find(level => level.id === detailItem.modelFeatures?.defaultEffortId)} keyboardEntry={keyboardEntry}
-                onReturn={() => {
-                  detailAnchor?.focus({ preventScroll: true });
-                  detailCard.close();
-                  setKeyboardEntry(0);
-                }}
-                onContextCommit={closeAfterSelection}
-                contextEffort={detailIsSelected ? undefined : effortForModelSwitch(detailItem)}
-                fastControl={detailIsSelected && panel.modelRow === 'list' && !phoneActions && fastMode !== undefined
-                  ? <ComposerFastMode detailRow picker={panelEl} enabled={fastMode} disabled={disabled} onChange={onFastModeChange} renderHint={renderFastModeHint} />
-                  : undefined}
-                onDisabledAction={() => {
-                  detailCard.close();
-                  setModelPanelOpen(false);
-                  detailItem.disabledAction?.open(() => {
-                    setRepairTarget(detailItem.id);
-                    openModelPanel();
-                  });
-                }}
-                onEffortChange={detailIsSelected && !onEffortChange ? undefined : effortId => {
-                  closeAfterSelection();
-                  if (detailIsSelected) onEffortChange?.(effortId);
-                  else onModelChange?.(detailItem.id, effortId, true);
-                }} />
-          </HoverCard>
-        )}
+        {detailItem && renderModelDetailCard({
+          ...detail, ...effortView, detailItem, contextThresholds, closeAfterSelection, effortForModelSwitch, panel, phoneActions, fastMode, disabled,
+          onFastModeChange, renderFastModeHint, setModelPanelOpen, openModelPanel, onEffortChange, onModelChange,
+        })}
       </Combobox.Root>
     </span>
   );

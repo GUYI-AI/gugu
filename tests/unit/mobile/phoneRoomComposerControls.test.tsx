@@ -1,0 +1,73 @@
+// @vitest-environment jsdom
+import { act, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { Popover } from '@/components/ui/Popover'
+import type { ActiveMemberProfile } from '@/components/memberProfileModels'
+import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
+import { PhoneRoomComposerControls } from '@/mobile/chat/PhoneRoomComposerControls'
+
+const fixture = vi.hoisted(() => ({ openSession: vi.fn<(id: string, from: string) => boolean>() }))
+vi.mock('@/mobile/chat/phone-sidebar-navigation', async original => ({
+  ...await original<object>(),
+  openPhoneSidebarSession: fixture.openSession,
+}))
+vi.mock('@/components/session-watch/useAgentSessionRow', () => ({
+  useAgentSessionRow: () => ({ session: { projectId: 'project', conversationId: 'agent-task' } }),
+}))
+vi.mock('@/hooks/useAgentActivityMs', () => ({ useAgentActivityMs: () => () => 0 }))
+vi.mock('@/store/chatContext', async original => ({
+  ...await original<object>(),
+  useChatStore: () => ({ chats: [], identitiesById: {} }),
+}))
+vi.mock('react-i18next', async original => ({
+  ...await original<object>(),
+  useTranslation: () => ({ t: (key: string) => key }),
+}))
+vi.mock('@/mobile/chat/PhoneNavigationPicker', () => ({
+  PhoneNavigationPicker: ({ items, children }: { items: unknown[]; children: (items: unknown[]) => ReactNode }) => children(items),
+}))
+vi.mock('@/mobile/composer/PhoneComposerControls', () => ({
+  PhoneComposerControl: ({ label, testId, onClick }: { label: string; testId: string; onClick: () => void }) =>
+    <button data-testid={testId} onClick={onClick}>{label}</button>,
+  PhoneComposerControlRow: ({ children }: { children: ReactNode }) => children,
+  PhoneComposerSheet: ({ open, children }: { open: boolean; children: ReactNode }) => open ? <section data-sheet>{children}</section> : null,
+}))
+
+const profile: MemberProfileCardModel = {
+  id: 'agent', displayName: 'My Agent', avatar: null, email: null, type: 'agent', ownerUserId: 'owner', role: 'member',
+  membership: 'current', profileScope: 'group', agentStatus: 'idle',
+}
+let host: HTMLDivElement
+let root: Root
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  fixture.openSession.mockReset()
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  host.remove()
+  vi.unstubAllGlobals()
+})
+
+it.each([true, false])('closes the roster and falls back to the room callback only when sidebar routing cannot open the task (%s)', async routed => {
+  fixture.openSession.mockReturnValue(routed)
+  const fallback = vi.fn()
+  await act(async () => root.render(<PhoneRoomComposerControls chatId="room" topics={[]} topicsReady current={null}
+    onPick={vi.fn()} members={[profile]} roster={{ ready: true, failed: false, retry: vi.fn() }} userId="owner"
+    profileOpener={{ handle: Popover.createHandle<ActiveMemberProfile>() }} onOpenAgent={fallback} />))
+
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="phone-room-agents"]')?.click())
+  const agent = host.querySelector<HTMLButtonElement>('[data-testid="phone-room-agent"]')
+  expect(agent?.dataset.entry).toBe('session')
+  await act(async () => agent?.click())
+
+  expect(fixture.openSession).toHaveBeenCalledExactlyOnceWith('agent-task', 'chat:room')
+  expect(host.querySelector('[data-sheet]')).toBeNull()
+  if (routed) expect(fallback).not.toHaveBeenCalled()
+  else expect(fallback).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'agent',
+    session: { projectId: 'project', sessionId: 'agent-task' } }))
+})

@@ -113,3 +113,18 @@ export function installDeepLinkHost(deps: DeepLinkHostDeps): DeepLinkHost {
 
   return { GUGU_LINK_SCHEME, openedLinks, flushPendingGuguLinks }
 }
+
+export function registerDefaultDesktopProtocol(scheme: string, isTestMode: boolean): void {
+  // @@@deeplink-register - Packaged builds declare gugu:// via electron-builder `protocols`
+  // #6387 前缀按版本区分(见 scheme):同机的正式版、Beta、开发版各认各的链接。
+  if (!isTestMode) {
+    if (process.defaultApp) {
+      if (process.argv.length >= 2) {
+        // The app path, not `resolve(argv[1])`: the working directory is userData by now (@@@app-cwd).
+        app.setAsDefaultProtocolClient(scheme, process.execPath, [app.getAppPath()])
+      }
+    } else {
+      app.setAsDefaultProtocolClient(scheme)
+    }
+  }
+}

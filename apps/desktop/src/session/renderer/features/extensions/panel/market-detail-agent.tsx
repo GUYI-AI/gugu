@@ -63,36 +63,37 @@ export function MarketAgentDetail({ agentId, titleId, onCreate, ...advanced }: {
   );
 }
 
-function AgentCard({ titleId, agent, installation, onCreate, notice, advancedOpen, onToggleAdvanced }: {
-  titleId: string;
-  agent: AgentPayload;
-  installation: AgentInstallationHeader;
-  onCreate: () => void;
-  notice: ReactNode;
-} & AdvancedSettings) {
-  const { translate, locale } = useSessionMessages();
-  const { confirmation, requestUninstall } = useAgentUninstallConfirmation();
-  const { installed, runnable, install, update, uninstall, busy, installing, updating, uninstalling, version, source, failure, check } = installation;
+type Translate = ReturnType<typeof useSessionMessages>['translate'];
 
+function agentActions(installation: AgentInstallationHeader, agent: AgentPayload, onCreate: () => void, translate: Translate) {
+  const { installed, runnable, install, update, busy, installing, updating, uninstalling, failure } = installation;
   // Installing and updating show the settings page's progress row below (installation.progress), with its own cancel.
-  const actions = installing || updating ? undefined : uninstalling ? (
+  if (installing || updating) return undefined;
+  if (uninstalling) return (
     <Button disabled aria-busy>
       <Spinner size="sm" />
       {translate('extensions.uninstalling')}
     </Button>
-  ) : installed ? (
+  );
+  if (installed) return (
     <>
       <Button disabled={busy || !runnable} onClick={onCreate}>{translate('sidebar.createAgent')}</Button>
       {update && <Button variant="outline" disabled={busy} onClick={update}>{translate(failure ? 'extensions.retry' : 'extensions.updateAction')}</Button>}
     </>
-  ) : update || install ? (
+  );
+  if (update || install) return (
     <Button disabled={busy} onClick={update ?? install}>{translate(failure ? 'extensions.retry' : update ? 'extensions.updateAction' : 'extensions.installAction')}</Button>
-  ) : agent.installDocs ? (
+  );
+  if (agent.installDocs) return (
     <Button variant="outline" onClick={() => { if (agent.installDocs) openWebLink(agent.installDocs, 'app'); }}>
       {translate('agentsPage.installDocsLink')}
     </Button>
-  ) : undefined;
-  const failureNote = failure && !busy && (
+  );
+  return undefined;
+}
+
+function agentInstallFailureNote({ failure, busy }: AgentInstallationHeader, translate: Translate) {
+  return failure && !busy && (
     <div role="alert" className="text-sm text-foreground-destructive">
       {failure.message}
       {failure.diagnostic && (
@@ -103,7 +104,20 @@ function AgentCard({ titleId, agent, installation, onCreate, notice, advancedOpe
       )}
     </div>
   );
+}
 
+function AgentCard({ titleId, agent, installation, onCreate, notice, advancedOpen, onToggleAdvanced }: {
+  titleId: string;
+  agent: AgentPayload;
+  installation: AgentInstallationHeader;
+  onCreate: () => void;
+  notice: ReactNode;
+} & AdvancedSettings) {
+  const { translate, locale } = useSessionMessages();
+  const { confirmation, requestUninstall } = useAgentUninstallConfirmation();
+  const { installed, runnable, uninstall, busy, version, source, failure, check } = installation;
+  const actions = agentActions(installation, agent, onCreate, translate);
+  const failureNote = agentInstallFailureNote(installation, translate);
   return (
     <>
       <MarketDetailCard titleId={titleId}

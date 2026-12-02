@@ -1,7 +1,7 @@
 import { useMemo, useState, useSyncExternalStore, type RefObject } from 'react'
 import { reaction } from 'mobx'
 import { useTranslation } from 'react-i18next'
-import { useDevicesStore } from '@/store/devicesContext'
+import { useDevicesStore, type DevicesContextValue } from '@/store/devicesContext'
 import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
 import { takeGroupCreationFolder } from '@renderer/features/sessions/group-agent-folder'
 import { ProjectFolderCard, type FolderCardHeader } from '@renderer/features/projects/components/main-panel/project-folder-card'
@@ -13,14 +13,16 @@ import { projectRpcOn } from '../partners/projectRpc'
 import { taskFoldersOfChat, type ChatTaskFolders } from './phoneTaskFolders'
 import { usePhoneFolderAttach } from './usePhoneFolderAttach'
 
-const subscribeAccountStatus = (listener: () => void) => reaction(() => accountProjectsStore.status, listener)
-
-/** The project group's selected folder determines the existing creation form's execution target. */
-export function usePhoneProjectTaskFolder(chatId: string | undefined, options: {
+type PhoneProjectFolderOptions = {
   header?: FolderCardHeader & { name: string }
   onChosen?: (folder: import('@renderer/features/projects/components/main-panel/project-folders').ShownFolder) => void
   onAddMachine?: () => void
-} = {}) {
+}
+
+const subscribeAccountStatus = (listener: () => void) => reaction(() => accountProjectsStore.status, listener)
+
+/** The project group's selected folder determines the existing creation form's execution target. */
+export function usePhoneProjectTaskFolder(chatId: string | undefined, options: PhoneProjectFolderOptions = {}) {
   const { t } = useTranslation('mobileCreateControls')
   const { devices, refresh, loading: devicesLoading, error: devicesError } = useDevicesStore()
   const accountStatus = useSyncExternalStore(subscribeAccountStatus, () => accountProjectsStore.status)
@@ -30,26 +32,85 @@ export function usePhoneProjectTaskFolder(chatId: string | undefined, options: {
   const accountList = useSyncExternalStore(accountProjectsStore.subscribe, () => accountProjectsStore.projects)
   const headerName = options.header?.name
   const accountProject = useMemo(
-    () => (chatId ? taskFoldersOfChat(accountList.find((one) => one.chatId === chatId), devices, { label: machineLabel, isHome }) ?? (headerName ? { chatId, rowId: chatId, name: headerName, memberIds: [], folders: [], homeOf: () => undefined } satisfies ChatTaskFolders : null) : null),
+    () => phoneProjectTaskFolders(chatId, accountList, devices, { label: machineLabel, isHome }, headerName),
     [chatId, accountList, devices, machineLabel, isHome, headerName],
   )
   const attach = usePhoneFolderAttach(accountProject, devices, refresh)
-  const project = useMemo(() => accountProject ? {
-    ...accountProject,
-    memberIds: [...new Set([...accountProject.memberIds, ...attach.added.map((item) => item.folder.projectId)])],
-    folders: [...new Map([...accountProject.folders, ...attach.added.map((item) => item.folder)].map((folder) => [folder.workspaceId, folder])).values()],
-    homeOf: (id: string) => attach.added.find((item) => item.folder.projectId === id)?.home ?? accountProject.homeOf(id),
-  } : null, [accountProject, attach.added])
+  const project = useMemo(() => withAttachedPhoneFolders(accountProject, attach.added), [accountProject, attach.added])
   const [chosenId, setChosenId] = useState<string | null>(() => !options.header && chatId ? takeGroupCreationFolder(chatId)?.workspaceId ?? null : null)
   const [anchor, setAnchor] = useState<RefObject<HTMLButtonElement | null> | null>(null)
   const chosen = project?.folders.find(folder => folder.workspaceId === chosenId) ?? null
+  const machine = chosenProjectMachine(project, chosen, devices)
+
+  const folderState = phoneProjectFolderState(project, {
+    devices, ready, loadError, chosen, attach, setChosenId, closePicker: () => setAnchor(null), onChosen: (folder) => options.onChosen?.(folder), refresh,
+  })
+
+  const renderCard = (floating: boolean) => renderPhoneProjectFolderCard(project, folderState, { attach, options, floating, ready })
+  const folderPickerOpen = !!anchor && !!project && !!folderState
+  const overlay = <>{attach.picker}{folderPickerOpen ? (
+    <PhoneComposerSheet open anchor={anchor ?? undefined} title={t('project')} testId="phone-task-folder-card"
+      onClose={() => setAnchor(null)}>{renderCard(true)}</PhoneComposerSheet>
+  ) : null}</>
+
+  return project ? {
+    machine,
+    inlineCard: <>{attach.picker}{renderCard(false)}</>,
+    control: { open: folderPickerOpen, onFolder: setAnchor },
+    overlay,
+  } : null
+}
+
+function phoneProjectTaskFolders(
+  chatId: string | undefined,
+  accountList: typeof accountProjectsStore.projects,
+  devices: DevicesContextValue['devices'],
+  machineLabels: Parameters<typeof taskFoldersOfChat>[2],
+  headerName: string | undefined,
+): ChatTaskFolders | null {
+  if (!chatId) return null
+  return taskFoldersOfChat(accountList.find((one) => one.chatId === chatId), devices, machineLabels)
+    ?? (headerName ? { chatId, rowId: chatId, name: headerName, memberIds: [], folders: [], homeOf: () => undefined } : null)
+}
+
+function withAttachedPhoneFolders(
+  accountProject: ChatTaskFolders | null,
+  added: ReturnType<typeof usePhoneFolderAttach>['added'],
+): ChatTaskFolders | null {
+  return accountProject ? {
+    ...accountProject,
+    memberIds: [...new Set([...accountProject.memberIds, ...added.map((item) => item.folder.projectId)])],
+    folders: [...new Map([...accountProject.folders, ...added.map((item) => item.folder)].map((folder) => [folder.workspaceId, folder])).values()],
+    homeOf: (id: string) => added.find((item) => item.folder.projectId === id)?.home ?? accountProject.homeOf(id),
+  } : null
+}
+
+function chosenProjectMachine(
+  project: ChatTaskFolders | null,
+  chosen: ProjectFoldersState['chosen'],
+  devices: DevicesContextValue['devices'],
+): CreateMachine | undefined {
   const home = chosen ? project?.homeOf(chosen.projectId) : undefined
   const device = devices.find(row => row.device_id === home?.deviceId)
-  const machine: CreateMachine | undefined = device && home && chosen
+  return device && home && chosen
     ? { device, localProjectId: home.localProjectId, path: chosen.path, available: home.machine.online }
     : undefined
+}
 
-  const folderState: ProjectFoldersState | null = project ? {
+function phoneProjectFolderState(project: ChatTaskFolders | null, {
+  devices, ready, loadError, chosen, attach, setChosenId, closePicker, onChosen, refresh,
+}: {
+  devices: DevicesContextValue['devices']
+  ready: boolean
+  loadError: boolean
+  chosen: ProjectFoldersState['chosen']
+  attach: ReturnType<typeof usePhoneFolderAttach>
+  setChosenId: (id: string) => void
+  closePicker: () => void
+  onChosen: NonNullable<PhoneProjectFolderOptions['onChosen']>
+  refresh: DevicesContextValue['refresh']
+}): ProjectFoldersState | null {
+  return project ? {
     folders: ready ? project.folders : null,
     loadError,
     unanswered: [],
@@ -57,7 +118,7 @@ export function usePhoneProjectTaskFolder(chatId: string | undefined, options: {
     fresh: attach.fresh,
     choose: (workspaceId) => {
       const folder = project.folders.find((candidate) => candidate.workspaceId === workspaceId)
-      if (folder) { setChosenId(folder.workspaceId); setAnchor(null); options.onChosen?.(folder) }
+      if (folder) { setChosenId(folder.workspaceId); closePicker(); onChosen(folder) }
     },
     reload: () => { void accountProjectsStore.refresh(); void refresh() },
     // 挂文件夹由同一张卡的机器菜单进入 RemoteFolderPicker。
@@ -79,8 +140,17 @@ export function usePhoneProjectTaskFolder(chatId: string | undefined, options: {
       return true
     },
   } : null
+}
 
-  const renderCard = (floating: boolean) => project && folderState ? <ProjectFolderCard
+function renderPhoneProjectFolderCard(project: ChatTaskFolders | null, folderState: ProjectFoldersState | null, {
+  attach, options, floating, ready,
+}: {
+  attach: ReturnType<typeof usePhoneFolderAttach>
+  options: Pick<PhoneProjectFolderOptions, 'header' | 'onAddMachine'>
+  floating: boolean
+  ready: boolean
+}) {
+  return project && folderState ? <ProjectFolderCard
     projectId={project.rowId} projectName={project.name} folders={folderState}
     header={floating ? undefined : options.header} memberIds={project.memberIds}
     machines={[...new Set(project.memberIds.map((id) => project.homeOf(id)?.deviceId ?? null))]}
@@ -88,16 +158,4 @@ export function usePhoneProjectTaskFolder(chatId: string | undefined, options: {
     attachMachines={ready ? attach.attachMachines : []} onAttach={attach.onAttach} onAddMachine={options.onAddMachine}
     onDropFolder={() => undefined} floating={floating} touch
   /> : null
-  const folderPickerOpen = !!anchor && !!project && !!folderState
-  const overlay = <>{attach.picker}{folderPickerOpen ? (
-    <PhoneComposerSheet open anchor={anchor ?? undefined} title={t('project')} testId="phone-task-folder-card"
-      onClose={() => setAnchor(null)}>{renderCard(true)}</PhoneComposerSheet>
-  ) : null}</>
-
-  return project ? {
-    machine,
-    inlineCard: <>{attach.picker}{renderCard(false)}</>,
-    control: { open: folderPickerOpen, onFolder: setAnchor },
-    overlay,
-  } : null
 }

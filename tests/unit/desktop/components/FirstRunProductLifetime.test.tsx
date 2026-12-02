@@ -136,6 +136,27 @@ describe('desktop product lifetime across the first-run tour', () => {
     expect(io.enrollSampleProject.mock.invocationCallOrder[0]).toBeLessThan(io.finishFirstRun.mock.invocationCallOrder[0]!)
   })
 
+  it('resumes an unseen terminal step before connecting the product', async () => {
+    io.readFirstRunProgress.mockResolvedValueOnce({
+      stage: 'intro', occupation: { key: 'research' }, harness: ['codex'], terminalSeen: false,
+      tour: { phase: 'features', index: 3 },
+    })
+    await harness.render(createNode(FirstRunGate, {
+      user: { id: 'owner-1', email: 'owner@example.test', nickname: 'Owner' },
+    }, createNode(EmdashSessionFrame)))
+
+    await waitForCondition(() => !!harness.container.querySelector('[data-testid="terminal-continue"]'), 'terminal step shown')
+    expect(harness.container.querySelector('[data-testid="first-run-step-count"]')?.textContent).toBe('3 / 4')
+    expect(entry.importSessionEntry).not.toHaveBeenCalled()
+    expect(harness.container.querySelector('[data-testid="first-run-tour-choice"]')).toBeNull()
+
+    await clickElement(harness.container.querySelector('[data-testid="terminal-continue"]')!)
+    await waitForCondition(() => sessionMount()?.textContent === 'Task page ready', 'product connected under tour choice')
+    expect(harness.container.querySelector('[data-testid="first-run-tour-choice"]')).not.toBeNull()
+    expect(entry.mounts).toBe(1)
+    expect(io.finishFirstRun).not.toHaveBeenCalled()
+  })
+
   it('keeps the task page connected when going back from the tour choice to the terminal step', async () => {
     await harness.render(createNode(FirstRunGate, {
       user: { id: 'owner-1', email: 'owner@example.test', nickname: 'Owner' },

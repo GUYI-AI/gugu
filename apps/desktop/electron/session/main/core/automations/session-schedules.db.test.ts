@@ -6,7 +6,7 @@ import { setAgentScheduleDelivery } from './actions/deliverToAgent';
 import { runAgentScheduleAction } from './agent-schedules';
 import { AutomationScheduler } from './automation-scheduler';
 import { AutomationsService } from './automations-service';
-import { getAutomation, insertRun, listSessionSchedules } from './repo';
+import { getAutomation, insertRun, listSessionSchedules, updateAutomationSettings } from './repo';
 
 // 任务页「这个任务还会回来」读的那一份(listSessionSchedules):真库,排、到点、没送到、错过、停掉都走产品自己的路径。
 
@@ -184,5 +184,36 @@ describe('listSessionSchedules', () => {
     expect(listSessionSchedules()).toHaveLength(1);
     await runAgentScheduleAction(AGENT, { action: 'schedule_cancel', schedule_id: `schedule:${idOf(created)}` });
     expect(listSessionSchedules()).toEqual([]);
+  });
+});
+
+
+describe('updating a person-created automation', () => {
+  const id = 'human-update';
+  const agentConfig = { prompt: 'Write the daily summary', provider: 'claude', autoApprove: true };
+  const triggerConfig = { expr: '0 9 * * *', tz: 'Asia/Shanghai' };
+
+  beforeEach(async () => {
+    await fixture.db.insert(automations).values({
+      id, name: 'Daily summary', agentConfig, triggerConfig, sessionConfig: null,
+      projectId: 'project-1', enabled: 1, createdAt: NOW, updatedAt: NOW,
+    });
+  });
+
+  it('moves the project and validates the unchanged agent configuration with the edited schedule', async () => {
+    fixture.sqlite
+      .prepare(`INSERT INTO projects (id, name, path, created_at, updated_at) VALUES ('project-2', 'Other', '/other', 0, 0)`)
+      .run();
+    const nextTrigger = { ...triggerConfig, expr: '30 9 * * *' };
+    expect(await updateAutomationSettings(id, { projectId: 'project-2', triggerConfig: nextTrigger }))
+      .toMatchObject({ id, projectId: 'project-2', triggerConfig: nextTrigger, agentConfig });
+    expect(await getAutomation(id)).toMatchObject({ projectId: 'project-2', triggerConfig: nextTrigger, agentConfig });
+  });
+
+  it('leaves both fields unchanged if the edited agent validation fails', async () => {
+    await expect(updateAutomationSettings(id, {
+      agentConfig: { ...agentConfig, prompt: ' ' }, triggerConfig: { ...triggerConfig, expr: '30 9 * * *' },
+    })).rejects.toThrow('agent_config_prompt_required');
+    expect(await getAutomation(id)).toMatchObject({ agentConfig, triggerConfig });
   });
 });

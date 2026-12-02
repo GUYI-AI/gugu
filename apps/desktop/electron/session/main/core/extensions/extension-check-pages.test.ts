@@ -19,6 +19,8 @@ const readings = new Map<number, CheckReadings>();
 const shown = { width: null as number | null };
 const pictured: string[][] = [];
 const navigation: string[] = [];
+let pageLoad: ((id: number) => Promise<void>) | undefined;
+let snapshotError: string | undefined;
 const TREE = { nodes: [{ nodeId: '1', role: { value: 'RootWebArea' }, childIds: ['2'] }, { nodeId: '2', parentId: '1', role: { value: 'button' }, name: { value: 'Go' }, backendDOMNodeId: 5 }] };
 const counts = (writes: number): CheckReadings => ({ writes, writesPerSecond: 0, presenceSets: 0, presencePerSecond: 0, opens: 1, opensSettled: 1, shown: [] });
 
@@ -46,6 +48,7 @@ vi.mock('electron', () => ({
           sendCommand: async (method: string) => {
             if (method === 'Accessibility.getFullAXTree') {
               navigation.push(`snapshot:${id}`);
+              if (snapshotError) throw new Error(snapshotError);
               return TREE;
             }
             if (method === 'DOM.getBoxModel') return { model: { border: [0, 0, 40, 0, 40, 20, 0, 20] } };
@@ -57,6 +60,7 @@ vi.mock('electron', () => ({
     loadURL = async () => {
       navigation.push(`loaded:${this.record.id}`);
       this.record.loads += 1;
+      if (pageLoad) await pageLoad(this.record.id);
       for (const listener of this.record.listeners.get('did-finish-load') ?? []) listener();
     };
     isDestroyed = () => this.record.destroyed;
@@ -138,8 +142,56 @@ beforeEach(() => {
   navigation.length = 0;
   readings.clear();
   shown.width = null;
+  pageLoad = undefined;
+  snapshotError = undefined;
 });
 afterEach(() => vi.useRealTimers());
+
+describe('check reports when the window or one of its reads fails', () => {
+  it('reports the load deadline and closes a page still loading', async () => {
+    pageLoad = () => new Promise<void>(() => {});
+    const report = await check({ caller: 's1', timeoutMs: 800 });
+    expect(report).toMatchObject({
+      loaded: false,
+      stuck: 'load',
+      loadError: 'the page did not finish loading within 800 ms',
+    });
+    expect(report.page).toBeUndefined();
+    expect(windows[0]!.destroyed).toBe(true);
+    expect(navigation).toEqual(['loaded:100']);
+  });
+
+  it('keeps a loaded page and still takes pictures after an accessibility error', async () => {
+    snapshotError = 'AX unavailable';
+    const report = await check({ caller: 's1' });
+    expect(report.loaded).toBe(true);
+    expect(report.snapshot).toBe('');
+    expect(report.host).toEqual([{
+      level: 'error',
+      message: "gugu could not read the page's accessibility tree: AX unavailable",
+    }]);
+    expect(report.page).toMatch(/^p-[0-9a-f]{6}$/);
+    expect(pictured).toHaveLength(1);
+    expect(windows[0]!.destroyed).toBe(false);
+  });
+
+  it('keeps Electron diagnostics separate from app exceptions and console warnings', async () => {
+    pageLoad = async (id) => {
+      const listeners = windows.find((window) => window.id === id)?.listeners.get('console-message') ?? [];
+      for (const listener of listeners) {
+        listener({ level: 'error', message: 'Bootstrap failed', sourceId: 'node:electron/bootstrap', lineNumber: 1 });
+        listener({ level: 'error', message: 'Uncaught (in promise) failed', sourceId: 'main.js', lineNumber: 2 });
+        listener({ level: 'warning', message: 'App warning', sourceId: 'main.js', lineNumber: 3 });
+      }
+    };
+    const report = await check();
+    expect(report.host).toEqual([{ level: 'error', message: 'Bootstrap failed (node:electron/bootstrap:1)' }]);
+    expect(report.errors).toEqual([{
+      kind: 'unhandledrejection', level: 'error', message: 'Uncaught (in promise) failed', source: 'main.js:2',
+    }]);
+    expect(report.console).toEqual([{ level: 'warning', message: 'App warning (main.js:3)' }]);
+  });
+});
 
 describe('a check\'s page is kept for its session to go on with (owner 10-13)', () => {
   it('kept and gone on with where it was left: the same window, loaded and bound once; the answer names it each time', async () => {

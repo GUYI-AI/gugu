@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation';
+import type { SessionpageScheduleDigest } from '@gugu/session-core/session-record/contract';
+import { act, type ComponentProps } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SessionRowShell } from './sidebar-session-row';
+
+vi.mock('@renderer/localization/use-session-messages', () => ({
+  useSessionMessages: () => ({ locale: 'en-US', translate: (key: string) => key }),
+}));
+
+type RowProps = ComponentProps<typeof SessionRowShell>;
+const onOpen = vi.fn<RowProps['onOpen']>();
+const nextRun: SessionpageScheduleDigest = {
+  count: 1,
+  nextAt: '2026-12-03T08:00:00.000Z',
+  title: 'Review the notes',
+  attention: null,
+};
+const defaultProps: RowProps = {
+  sessionId: 'fixture-session',
+  rowVariant: 'tree',
+  depth: 0,
+  hasChildren: false,
+  expanded: false,
+  title: 'Fixture',
+  harness: null,
+  presentation: presentAgentStatus({ reading: { status: 'idle', detail: null } }),
+  lastInteractedAt: null,
+  schedule: nextRun,
+  doneUnread: false,
+  isActive: false,
+  isCursor: false,
+  isPendingArchive: false,
+  quickActions: null,
+  onOpen,
+};
+
+describe('session sidebar row', () => {
+  let host: HTMLDivElement;
+  let root: ReturnType<typeof createRoot>;
+
+  beforeEach(() => {
+    onOpen.mockClear();
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    });
+    host = document.body.appendChild(document.createElement('div'));
+    root = createRoot(host);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  });
+
+  async function render(overrides: Partial<RowProps> = {}) {
+    await act(async () => root.render(<SessionRowShell {...defaultProps} {...overrides} />));
+  }
+
+  it('shows attention before unavailable status and uses the scheduled mark when idle and readable', async () => {
+    const attention = presentAgentStatus({ reading: { status: 'needs_user', detail: null } });
+    await render({ statusUnavailable: true, presentation: attention });
+    expect(host.querySelector('[aria-label="agentStatus.needsAction"]')).not.toBeNull();
+    expect(host.querySelector('[data-status-unavailable]')).toBeNull();
+    expect(host.querySelector('[data-session-schedule]')).toBeNull();
+
+    await render({ statusUnavailable: true, presentation: null });
+    expect(host.querySelector('[data-status-unavailable]')).not.toBeNull();
+    expect(host.querySelector('[data-session-schedule]')).toBeNull();
+
+    await render();
+    expect(host.querySelector('[data-status-unavailable]')).toBeNull();
+    expect(host.querySelector('[data-session-schedule="pending"]')).not.toBeNull();
+  });
+
+  it('keeps ordinary and modifier clicks distinct from keyboard navigation', async () => {
+    await render();
+    const row = host.querySelector('[role="treeitem"]');
+    if (!row) throw new Error('Missing session row');
+
+    await act(async () => {
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }));
+      row.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' }));
+      row.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+    });
+    expect(onOpen.mock.calls).toEqual([[{ beside: false }], [{ beside: true }], [{ beside: true }], []]);
+  });
+});
