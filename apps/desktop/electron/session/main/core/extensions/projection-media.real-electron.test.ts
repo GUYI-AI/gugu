@@ -27,6 +27,7 @@ describe.skipIf(!enabled)('projection factory through real media with Electron',
       '../projects/project-events': 'export const projectEvents={on(){}}',
       './projection-session': 'export async function projectionSessionProject(){return "fixture-project"}',
       './app-programs-elsewhere': 'export function knownSessionMachine(){return undefined}',
+      '../session-extension-services': 'export const log={warn(){}}; export const sessionEvents={on(){}}; export const projectEvents={on(){}}',
     };
     const entry = path.join(repo, 'apps/desktop/electron/session/main/core/apps/test-support/projection-media-electron.ts');
     const main = path.join(temporary, 'main.cjs');
