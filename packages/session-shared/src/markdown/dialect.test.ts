@@ -129,6 +129,21 @@ describe('markdown dialect', () => {
     expect(collect(document, 'image')).toHaveLength(1);
   });
 
+  it('keeps a group file image in chat trust: the reader\'s own file access draws it, nothing outside is loaded', () => {
+    const file = 'gugu-file://3118ebd7-4ab7-47a5-a49f-347062317373';
+    const chat = run(`![pinned](${file}?v=1) ![latest](${file}) ![web](https://example.com/p.png)`, { trust: 'chat' });
+    expect(collect(chat, 'image').map((node) => ('url' in node ? node.url : ''))).toEqual([`${file}?v=1`, file]);
+    expect(textOf(chat)).toContain('![web](https://example.com/p.png)');
+  });
+
+  it('drops HTML comments in chat trust wherever they stand, and keeps other raw HTML literal', () => {
+    const source = '# t\n\n![a](x.png)\n<!-- top -->\n\n- item\n\n  ![b](y.png)\n  <!-- in a list item -->\n- next\n\ninline<!-- inline -->text <b>bold</b> <!-- a --> <i>i</i>';
+    const chat = run(source, { trust: 'chat' });
+    expect(textOf(chat)).not.toContain('<!--');
+    expect(textOf(chat)).toContain('<b>bold</b>');
+    expect(textOf(chat)).toContain('<i>i</i>');
+  });
+
   it('keeps image nodes in chat only for a surface that asks (and never loads them)', () => {
     expect(collect(run('![pic](a.png) <b>x</b>', { trust: 'chat', keepImageNodes: true }), 'image')).toHaveLength(1);
     expect(collect(run('![pic](a.png) <b>x</b>', { trust: 'chat', keepImageNodes: true }), 'html')).toHaveLength(0);

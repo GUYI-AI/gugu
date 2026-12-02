@@ -1,4 +1,4 @@
-import { conversationLink, guguLinkScheme, parseGuguLink, parseShortRef, SHORT_REF_IN_TEXT } from '@gugu/core/shared/ui/guguLink';
+import { conversationLink, guguLinkScheme, parseGroupFileLink, parseGuguLink, parseShortRef, SHORT_REF_IN_TEXT } from '@gugu/core/shared/ui/guguLink';
 import { uuidPrefixRange } from '@gugu/core/shared/idPrefix';
 /**
  * The one markdown dialect of Gugu.
@@ -10,8 +10,11 @@ import { uuidPrefixRange } from '@gugu/core/shared/idPrefix';
  * transcript; a surface only chooses a trust level, never its own grammar.
  *
  * Trust levels:
- *  - `chat`: other people's words. Raw HTML and images stay literal text — no
- *    markup passthrough and no remote request on render (#1536/#1734).
+ *  - `chat`: other people's words. Raw HTML and web images stay literal text — no
+ *    markup passthrough and no remote request on render (#1536/#1734). An HTML
+ *    comment is the author's hidden note and shows nothing. An image of a group's
+ *    file (`gugu-file://`) stays an image: the reader's own file access draws it,
+ *    as it draws an attachment.
  *  - `document`: the user's own files, PR comments, extension notes. Raw HTML is
  *    parsed and then sanitized; images are rendered.
  */
@@ -285,18 +288,24 @@ function imageLiteral(node: Nodes): string {
   return `![${node.alt ?? ''}][${node.label ?? node.identifier}]`;
 }
 
-/** `chat` trust: raw HTML and images become their literal source text. */
+const HTML_COMMENT = /<!--[\s\S]*?-->/g;
+
+/**
+ * `chat` trust: raw HTML and web images become their literal source text. HTML that is only comments is dropped, as a
+ * document drops it (the sanitizer); a group file's image stays an image (it names nothing outside the reader's files).
+ */
 function remarkLiteralizeUntrusted(options: { keepImages?: boolean } = {}) {
   return (tree: Root) => {
     const visit = (parent: Parent) => {
-      parent.children = parent.children.map((child) => {
+      parent.children = parent.children.flatMap((child) => {
         const node = child as Nodes;
-        if (node.type === 'html') return { type: 'text', value: node.value } as Text as RootContent;
+        if (node.type === 'html') return node.value.replace(HTML_COMMENT, '').trim() ? [{ type: 'text', value: node.value } as Text as RootContent] : [];
+        if (node.type === 'image' && parseGroupFileLink(node.url)) return [child];
         if ((node.type === 'image' || node.type === 'imageReference') && !options.keepImages) {
-          return { type: 'text', value: imageLiteral(node) } as Text as RootContent;
+          return [{ type: 'text', value: imageLiteral(node) } as Text as RootContent];
         }
         if ('children' in node) visit(node as Parent);
-        return child;
+        return [child];
       });
     };
     visit(tree);

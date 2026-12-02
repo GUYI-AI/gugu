@@ -47,6 +47,8 @@ import { MentionPill } from './MentionPill'
 // Lazy: a link pill reads through the chat's readers (file metadata, messages, topics); Markdown itself stays free of them.
 const LinkPill = lazy(() => import('./LinkPill').then(module => ({ default: module.LinkPill })))
 import { GroupFileName } from './GroupFileName'
+// Lazy for the same reason: it draws through the chat's attachment bubble, which renders captions with Markdown.
+const GroupFileImage = lazy(() => import('./GroupFileImage').then(module => ({ default: module.GroupFileImage })))
 import { revealMarkdownAnchor } from './revealAnchor'
 import { besideLink, followLink } from '../../lib/guguLinks'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
@@ -285,10 +287,13 @@ export const Markdown = memo(function Markdown({
         // A link's site icon (link-icons.ts) is a bare image in the link's words, never a picture with controls.
         if (node?.properties?.dataLinkIcon !== undefined) return <img {...rest} src={src} alt="" />
         if (hasImageRenderer) return renderImageRef.current?.({ src: typeof src === 'string' ? src : undefined, alt: alt ?? '' })
+        // A group's file in someone's words is drawn as that file sent (the dialect keeps only these images in `chat`).
+        const groupFile = trust === 'chat' && typeof src === 'string' ? parseGroupFileLink(src) : null
+        if (groupFile && typeof src === 'string') return <Suspense fallback={`![${alt ?? ''}](${src})`}><GroupFileImage link={groupFile} alt={alt ?? ''} src={src} message={messageRef.current} /></Suspense>
         return <DefaultImage {...rest} node={node as never} src={src} alt={alt} />
       },
     }),
-    [mentionMarker, hasImageRenderer, phoneTable, messageChat]
+    [mentionMarker, hasImageRenderer, phoneTable, messageChat, trust]
   )
 
   if (!content) return null
