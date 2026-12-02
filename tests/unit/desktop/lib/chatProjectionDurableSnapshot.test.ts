@@ -372,10 +372,11 @@ describe('projection lifecycle and scheduler', () => {
 
   it('clears local deletion and archive evidence when resetting the reader', async () => {
     const projection = createChatProjection(VIEWER)
-    const before = (rowsByKey.get('chats') ?? []).map(row => row as ReturnType<typeof chatRow>)
+    const before = rowsByKey.get('rpc:list_rows') as Array<{ chat: ReturnType<typeof chatRow> }>
+    rowsByKey.set('rpc:list_rows', before.map(row => row.chat.id === 'g-2'
+      ? { ...row, chat: { ...row.chat, status: 'archived' } }
+      : row))
     await projection.hydrate('5', signal())
-    rowsByKey.set('chats', before.map(row => row.id === 'g-2' ? { ...row, status: 'archived' } : row))
-    await projection.readRestoredLayoutMemberships(['g-2'], '6', signal())
     expect(projection.isConversationArchived('g-2')).toBe(true)
     projection.confirmPersonalDeletion({ chat_id: 'g-1', deleted_at: '2026-11-06T00:00:00Z' })
     expect(projection.isConversationDeleted('g-1')).toBe(true)
@@ -384,7 +385,7 @@ describe('projection lifecycle and scheduler', () => {
     expect(projection.ledger()).toEqual([])
     expect(projection.isConversationArchived('g-2')).toBe(false)
     expect(projection.isConversationDeleted('g-1')).toBe(false)
-    rowsByKey.set('chats', before)
+    rowsByKey.set('rpc:list_rows', before)
     expect((await projection.hydrate('8', signal())).map(row => row.id)).toEqual(['d-1', 'g-2', 'g-1'])
   })
 
