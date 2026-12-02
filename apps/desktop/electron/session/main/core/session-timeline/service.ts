@@ -404,7 +404,7 @@ async function withModelMenu(
 function declaredModeMap(provider: string) {
   try {
     const autoApprove = getPlugin(provider).capabilities.autoApprove;
-    return autoApprove?.kind === 'supported' ? autoApprove.modes : undefined;
+    return autoApprove.kind === 'supported' ? autoApprove.modes : undefined;
   } catch {
     return undefined;
   }

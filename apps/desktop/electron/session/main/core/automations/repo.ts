@@ -671,7 +671,7 @@ export async function nextScheduledRunAt(now = Date.now()): Promise<number | nul
         isNull(automations.deletedAt)
       )
     );
-  return row?.at ?? null;
+  return row.at;
 }
 
 export async function markDueCronRunsQueued(

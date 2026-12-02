@@ -271,7 +271,7 @@ export async function runSshUninstall(target: SshTarget, run: UninstallRun, deps
     try {
       result = await deps.spawnSsh(args, { stdin, signal: deps.signal })
     } catch (error) {
-      if (error !== null && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') throw new UninstallFailure('sshMissing')
+      if ((error as NodeJS.ErrnoException | null | undefined)?.code === 'ENOENT') throw new UninstallFailure('sshMissing')
       throw new UninstallFailure('unknown', error instanceof Error ? error.message : String(error))
     }
     checkCancellation()

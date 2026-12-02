@@ -2508,7 +2508,7 @@ function threadSelectedProfile(requestedPermission, modes, activePermissionProfi
  * @param {{cwd: string, additionalDirectories?: string[]}} params
  * @param {ReturnType<typeof codexThreadPermissionFrom>} requestedPermission
  */
-async function replyOpenedSession(id, opened, params, requestedPermission, starting = false) {
+async function replyOpenedSession(id, opened, params, requestedPermission, includeInitialCommands = false) {
   markThreadEstablished(opened)
   const activeProfile = currentThreadProfile(opened)
   const modes = await probePermissionModes(params.cwd, activeProfile)
@@ -2519,7 +2519,7 @@ async function replyOpenedSession(id, opened, params, requestedPermission, start
   const models = await modelCatalogOnce()
   respond(id, {
     sessionId,
-    ...(starting ? { availableCommands: CODEX_OWN_COMMANDS } : {}),
+    ...(includeInitialCommands ? { availableCommands: CODEX_OWN_COMMANDS } : {}),
     configOptions: threadConfigOptions(opened?.configOptions, responseModes, selectedModel, selectedEffort, models),
   })
   // Command updates use the session ID, so publish them after the opening reply.
