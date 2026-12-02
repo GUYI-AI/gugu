@@ -145,4 +145,59 @@ describe('native Codex child-thread consumption', () => {
     expect(parser.agents[0]).toMatchObject({ status: 'running', canCancel: true });
   });
 
+  it('registers an early grandchild when its parent becomes known', () => {
+    const r = rig();
+    expect(r.send('thread/started', {
+      thread: {
+        id: 'grandchild',
+        agentNickname: 'Nested audit',
+        source: { subAgent: { thread_spawn: { parent_thread_id: 'child' } } },
+      },
+    })).toBe(true);
+    expect(r.updates).toEqual([]);
+
+    r.launch();
+
+    expect(r.updates).toEqual([
+      { sessionId: 'root', update: expect.objectContaining({ sessionUpdate: 'subagent_update', sessionId: 'child' }) },
+      { sessionId: 'child', update: expect.objectContaining({
+        sessionUpdate: 'subagent_update', sessionId: 'grandchild', title: 'Nested audit',
+      }) },
+    ]);
+  });
+
+  it('adds a separator only when a streamed reasoning item moves to a new part', () => {
+    const r = rig();
+    r.launch();
+    const before = r.updates.length;
+    r.send('item/reasoning/textDelta', { threadId: 'child', itemId: 'r', contentIndex: 0, delta: 'First' });
+    r.send('item/reasoning/textDelta', { threadId: 'child', itemId: 'r', contentIndex: 0, delta: ' part.' });
+    r.send('item/reasoning/textDelta', { threadId: 'child', itemId: 'r', contentIndex: 1, delta: 'Second part.' });
+
+    expect(r.updates.slice(before)).toEqual(
+      ['First', ' part.', '\n\nSecond part.'].map((text) => ({
+        sessionId: 'child',
+        update: {
+          sessionUpdate: 'agent_thought_chunk', messageId: 'r', content: { type: 'text', text },
+        },
+      })),
+    );
+  });
+
+  it('clears the child turn and publishes failure on a thread system error', async () => {
+    const r = rig();
+    r.launch();
+    r.send('turn/started', { threadId: 'child', turn: { id: 'child-turn' } });
+    const before = r.updates.length;
+    r.send('thread/status/changed', { threadId: 'child', status: { type: 'systemError' } });
+
+    expect(r.updates.slice(before)).toEqual([
+      { sessionId: 'root', update: {
+        sessionUpdate: 'subagent_update', sessionId: 'child', capabilities: { cancel: null },
+      } },
+      { sessionId: 'child', update: { sessionUpdate: 'state_update', state: 'idle', stopReason: 'error' } },
+    ]);
+    await expect(r.controller.stop('child')).rejects.toThrow('Codex child child has no running turn to interrupt');
+    expect(r.request).not.toHaveBeenCalled();
+  });
 });
