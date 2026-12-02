@@ -3,21 +3,15 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { expect, it, vi } from 'vitest'
 
-const entry = new URL('../../../../apps/desktop/electron/session/main/embedded-boot.ts', import.meta.url)
-const source = ts.createSourceFile('embedded-boot.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
-
-const bootEmdashModule = source.statements.find((statement): statement is ts.FunctionDeclaration =>
-  ts.isFunctionDeclaration(statement) && statement.name?.text === 'bootEmdashModule')
-const sessionHostCore = source.statements.find((statement): statement is ts.FunctionDeclaration =>
-  ts.isFunctionDeclaration(statement) && statement.name?.text === 'bootSessionHostCore')
-const registration = sessionHostCore?.body?.statements.find(statement => ts.isExpressionStatement(statement) &&
-  ts.isCallExpression(statement.expression) && statement.expression.expression.getText(source) === 'registerRPCRouter')
-if (!bootEmdashModule || !registration) throw new Error('Missing embedded host surface startup wiring')
-
-const { outputText } = ts.transpileModule(
-  bootEmdashModule.getText(source) + `\nexports.wireRouter = (ipcMain) => { ${registration.getText(source)} }`,
-  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
-)
+const entry = new URL('../../../../apps/desktop/electron/session/main/boot-host-surfaces.ts', import.meta.url)
+const source = ts.createSourceFile('boot-host-surfaces.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
+const phases = source.statements.filter(statement => ts.isFunctionDeclaration(statement) && (
+  statement.name?.text === 'bootEmbeddedSessionHostSurfaces' || statement.name?.text === 'registerEmbeddedSessionHostRpc'
+))
+if (phases.length !== 2) throw new Error('Missing embedded host surface startup phases')
+const { outputText } = ts.transpileModule(phases.map(statement => statement.getText(source)).join('\n'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+})
 
 function setup(isPackaged = false, dev: object | null = null, headless = false) {
   const electron = {}
@@ -30,7 +24,6 @@ function setup(isPackaged = false, dev: object | null = null, headless = false) 
     app: { isPackaged, getVersion: vi.fn(() => 'fixture-version') },
     BrowserWindow: {},
     MessageChannelMain: {},
-    HEADLESS_SERVER: headless,
     setRemotePaneOpener: vi.fn(),
     setRemoteSessionViewers: vi.fn(),
     sharedRemotePaneRoute: () => route,
@@ -44,9 +37,15 @@ function setup(isPackaged = false, dev: object | null = null, headless = false) 
     withRpcLogging: vi.fn((_ipc: object) => ipc),
     registerRPCRouter: vi.fn(),
   }
-  const exports = {} as { bootEmdashModule(ipcMain: object): Promise<void>; wireRouter(ipcMain: object): void }
+  const exports = {} as {
+    bootEmbeddedSessionHostSurfaces(ipcMain: object, headless: boolean, boot: typeof globals.bootSessionHostCore): Promise<void>
+    registerEmbeddedSessionHostRpc(ipcMain: object): void
+  }
   runInNewContext(outputText, { ...globals, exports })
-  return { ...globals, ...exports, electron, device, ipc, route, transport, trace }
+  return {
+    ...globals, ...exports, electron, device, ipc, route, transport, trace,
+    bootEmdashModule: (ipcMain: object) => exports.bootEmbeddedSessionHostSurfaces(ipcMain, headless, globals.bootSessionHostCore),
+  }
 }
 
 it.each([false, true])('composes Electron, devices, and optional dev host in order (dev %s)', async (hasDev) => {
@@ -83,7 +82,7 @@ it.each([false, true])('registers the same router with RPC logging only outside 
   const fixture = setup(isPackaged)
   const ipcMain = {}
 
-  fixture.wireRouter(ipcMain)
+  fixture.registerEmbeddedSessionHostRpc(ipcMain)
 
   if (isPackaged) expect(fixture.withRpcLogging).not.toHaveBeenCalled()
   else expect(fixture.withRpcLogging).toHaveBeenCalledExactlyOnceWith(ipcMain)

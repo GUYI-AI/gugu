@@ -161,6 +161,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   overrides['./session-events'] = overrides['@main/core/sessions/session-events']
   overrides['./session-life'] = overrides['@main/core/sessions/session-life']
   const bootModules = new Set([
+    './boot-host-surfaces',
     './boot-optional-work',
     './core/acp/host-session-reads',
     './core/agent-hooks/host-event-forwarders',

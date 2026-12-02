@@ -56,16 +56,13 @@ export type { SessionHostCopy } from './core/host-copy'
 export { setSessionHostLocale } from './core/host-locale'
 export { startNativeConversationInboxHost } from './core/sessions/native-conversation-inbox'
 import 'node:perf_hooks' // load order only: used by ./boot-shutdown
-import { app, BrowserWindow, MessageChannelMain, type IpcMain } from 'electron'
-import { installDevicePaneRelay } from './host-ws/device-pane-relay'
-import { installDeviceSessionHost } from './host-ws/device-session-host'
-import {
-  composeHostIpc,
-  createElectronHostIpc,
-} from '@main/lib/host-ipc'
+import { app, type IpcMain } from 'electron'
+import './host-ws/device-pane-relay' // load order only: used by ./boot-host-surfaces
+import './host-ws/device-session-host' // load order only: used by ./boot-host-surfaces
+import '@main/lib/host-ipc' // load order only: used by ./boot-host-surfaces
 import '@shared/core/sessions/sessions' // load order only: used by ./core/sessions/host-session-operations
 
-import { registerRPCRouter } from '@shared/lib/ipc/rpc'
+import '@shared/lib/ipc/rpc' // load order only: used by ./boot-host-surfaces
 // The host owns the recovery coordinator, but the session-page RPC router lives in
 // this separately bundled module graph. Re-export the setter so the host can
 // install the same gate in this bundle instead of mutating a duplicate module.
@@ -156,12 +153,10 @@ import {
   runRemoteSessionAction,
   runSessionAction,
   sessionCallerFacts,
-  setRemotePaneOpener,
-  setRemoteSessionViewers,
   type SessionAction,
   type SessionCallerContext,
 } from '@main/core/sessions/session-orchestration'
-import { sharedRemotePaneRoute } from '@main/core/session-timeline/remote-pane'
+import '@main/core/session-timeline/remote-pane' // load order only: used by ./boot-host-surfaces
 import '@main/core/session-timeline/controller' // load order only: used by ./boot-prepare
 import '@main/core/sessions/first-turn-placement' // load order only: used by ./boot-prepare
 import '@main/core/sessions/session-workspace-manager' // load order only: used by ./boot-prepare
@@ -339,7 +334,7 @@ import './core/pty/gugu-node' // load order only: used by ./boot-prepare
 import { createStageLedger } from '@main/lib/stage-ledger'
 import { createHostSessionControls } from './core/sessions/host-session-controls'
 import '@main/core/projects/operations/openProject' // load order only: used by ./core/projects/host-project-operations
-import { withRpcLogging } from '@main/lib/rpc-logging'
+import '@main/lib/rpc-logging' // load order only: used by ./boot-host-surfaces
 import '@gugu/core/agentTypes' // load order only: used by ./core/agents/host-agent-install
 import { reloadEmdashSession, type ReloadNativeSession } from './core/sessions/session-reload'
 import { recoverInterruptedSessionHostWork } from './boot-recovery'
@@ -373,28 +368,10 @@ export type EmdashRpcRouter = typeof rpcRouter
 const HEADLESS_SERVER = process.env.GUGU_SERVER_MODE === '1'
 
 export async function bootEmdashModule(ipcMain: IpcMain): Promise<void> {
-  // #6264 没有窗口:会话里的 open_in_tab 送到正看着这条会话的桌面,❌ 问一个不存在的渲染层干等超时(remote-pane.ts)。
-  if (HEADLESS_SERVER) setRemotePaneOpener(sharedRemotePaneRoute())
-  // #1607 桌面:别的电脑正看着这台机器上的任务时,App 的任务页签也推给它们(本机面板照开)。
-  else setRemoteSessionViewers(sharedRemotePaneRoute())
-  const electronIpc = createElectronHostIpc({ ipcMain, BrowserWindow, MessageChannelMain })
-  // @@@task-web-host 方案 A:桌面 app 额外对浏览器开一个 WebSocket 口。owner 09-03 硬约束——这个口等于
-  // 「操纵本机 agent 与 shell」,**对安装用户必须不可用**:打包版永远不起;dev 也要显式开关。
-  // 网页版(pnpm dev:web)不走这里,它自带无头宿主(session-host-entry.ts),不依赖这个开关。
-  const devWs = await maybeStartDevWsHost()
-  // #6264 别的桌面经设备连接(SSH / 咕咕云)用这台机器的会话页宿主 —— 与本机窗口同一张路由表(host-ws/device-session-host.ts)。
-  const deviceHost = installDeviceSessionHost({ appVersion: () => app.getVersion() })
-  // 看着这台机器上会话的那几台电脑(订阅随连接生灭,host-ws/device-pane-relay.ts):每台机器都记 —— 空闲回收据此
-  // 不停别的电脑正看着的会话(install-idle-reclaim.ts)。tab 推过去只在 server 上(上面的 opener);桌面开在自己面板。
-  installDevicePaneRelay(deviceHost, sharedRemotePaneRoute())
-  await bootSessionHostCore({
-    hostIpc: composeHostIpc(devWs ? [electronIpc, deviceHost, devWs] : [electronIpc, deviceHost]),
-    browserFeatures: true,
-  })
+  await bootEmbeddedSessionHostSurfaces(ipcMain, HEADLESS_SERVER, bootSessionHostCore)
 }
 
-/** Host service readiness, rather than module initialization, starts the optional index work. */
-import { maybeStartDevWsHost } from './boot-optional-work'
+import { bootEmbeddedSessionHostSurfaces, registerEmbeddedSessionHostRpc } from './boot-host-surfaces'
 export { startSessionpageSearchBackfill } from './boot-optional-work'
 
 export type { SessionHostBootOptions } from './boot-prepare'
@@ -423,7 +400,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   })
 
   // --- Surface #1: the RPC router registration (index.ts:183). ---
-  registerRPCRouter(rpcRouter, app.isPackaged ? ipcMain : withRpcLogging(ipcMain))
+  registerEmbeddedSessionHostRpc(ipcMain)
 
   startSessionHostReconciliation()
 
