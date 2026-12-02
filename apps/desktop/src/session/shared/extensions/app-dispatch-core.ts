@@ -58,6 +58,10 @@ export function dispatchTargetOf(to: unknown): DispatchTarget | null {
     if (typeof agent !== 'string' || !USER_ID.test(agent)) return invalid("to.agent is an agent's id, user:<uuid>");
     return named(chat) || named(member) ? invalid(shape) : { agent };
   }
+  return chatTargetOf(chat, member);
+}
+
+function chatTargetOf(chat: unknown, member: unknown): DispatchTarget {
   if (typeof chat !== 'string' || !UUID.test(chat)) return invalid("to.chat is a chat's id, as getContext() gives it");
   if (!named(member)) return { chat };
   if (typeof member !== 'string' || !USER_ID.test(member)) return invalid("to.member is a member's id, user:<uuid> — as gugu.chats.members() gives it");
@@ -106,29 +110,13 @@ export function dispatchCallOf(args: Record<string, unknown>): DispatchCall {
   const draft = args.draft === true;
   if (named(args.draft) && typeof args.draft !== 'boolean') invalid('draft is true, or absent');
   const to = dispatchTargetOf(args.to);
-  if (!text && !named(args.refs) && !named(args.attach)) invalid('Say something: text is empty');
-  if (named(args.images) && !draft) invalid('images go only into a chat\'s composer: { draft: true }');
-  if (draft && to && ('member' in to || 'new' in to)) invalid('A draft goes into a composer: to { chat }, { agent } or { binding }');
-  if (to && 'binding' in to && !draft) invalid('A binding\'s conversation takes only a draft the person sends: { draft: true, to: { binding } }');
-  if (to && 'binding' in to && (named(args.refs) || named(args.images))) invalid('A draft into a binding\'s conversation carries no refs or images: files of its folder or the agent\'s go in attach');
-  if (named(args.attach) && !(to && 'binding' in to && draft)) invalid('attach is for a draft into a binding\'s conversation: { draft: true, to: { binding }, attach }');
+  checkTextAndDraft(args, text, draft, to);
+  checkBindingDraft(args, draft, to);
   const attach = named(args.attach) ? draftAttachmentsOf(args.attach) : undefined;
-  if (!draft && to && !('member' in to) && !('agent' in to) && !('new' in to)) invalid('A chat as such is told nothing: to { chat, member }, or { draft: true }');
-  if (named(args.visible) && args.visible !== true) invalid('visible is true, or absent');
-  if (args.visible === true && (draft || (to && !('member' in to)))) invalid('visible is for a member of a chat: to { chat, member }');
-  if (named(args.delivery) && args.delivery !== 'queue' && args.delivery !== 'defer') invalid("delivery is 'queue' or 'defer'");
-  if (named(args.key) && (typeof args.key !== 'string' || !args.key)) invalid('key is a non-empty string');
-  if ((named(args.delivery) || named(args.key)) && (draft || (to && !('agent' in to)))) invalid('delivery and key are for one of your agents: to { agent }');
-  if (named(args.spawn) && (draft || (to && !('new' in to)))) invalid('spawn is for a new agent: to { new: true }');
+  checkMessageTarget(args, draft, to);
+  checkAgentOptions(args, draft, to);
   const spawn = spawnOf(args.spawn);
-  let offers: DispatchOffer[] | null = null;
-  if (named(args.offer)) {
-    if (!Array.isArray(args.offer) || args.offer.length === 0 || args.offer.some((kind) => !DISPATCH_OFFERS.includes(kind as DispatchOffer))) {
-      invalid(`offer is a list of ${DISPATCH_OFFERS.join(', ')}`);
-    }
-    if (to) invalid('offer is what the sheet shows: only without to');
-    offers = args.offer as DispatchOffer[];
-  }
+  const offers = offersOf(args, to);
   return {
     text,
     draft,
@@ -144,6 +132,43 @@ export function dispatchCallOf(args: Record<string, unknown>): DispatchCall {
   };
 }
 
+function checkTextAndDraft(args: Record<string, unknown>, text: string, draft: boolean, to: DispatchTarget | null): void {
+  if (!text && !named(args.refs) && !named(args.attach)) invalid('Say something: text is empty');
+  if (named(args.images) && !draft) invalid('images go only into a chat\'s composer: { draft: true }');
+  if (draft && to && ('member' in to || 'new' in to)) invalid('A draft goes into a composer: to { chat }, { agent } or { binding }');
+}
+
+function checkBindingDraft(args: Record<string, unknown>, draft: boolean, to: DispatchTarget | null): void {
+  if (to && 'binding' in to && !draft) invalid('A binding\'s conversation takes only a draft the person sends: { draft: true, to: { binding } }');
+  if (to && 'binding' in to && (named(args.refs) || named(args.images))) invalid('A draft into a binding\'s conversation carries no refs or images: files of its folder or the agent\'s go in attach');
+  if (named(args.attach) && !(to && 'binding' in to && draft)) invalid('attach is for a draft into a binding\'s conversation: { draft: true, to: { binding }, attach }');
+}
+
+function checkMessageTarget(args: Record<string, unknown>, draft: boolean, to: DispatchTarget | null): void {
+  if (!draft && to && !('member' in to) && !('agent' in to) && !('new' in to)) invalid('A chat as such is told nothing: to { chat, member }, or { draft: true }');
+  if (named(args.visible) && args.visible !== true) invalid('visible is true, or absent');
+  if (args.visible === true && (draft || (to && !('member' in to)))) invalid('visible is for a member of a chat: to { chat, member }');
+}
+
+function checkAgentOptions(args: Record<string, unknown>, draft: boolean, to: DispatchTarget | null): void {
+  if (named(args.delivery) && args.delivery !== 'queue' && args.delivery !== 'defer') invalid("delivery is 'queue' or 'defer'");
+  if (named(args.key) && (typeof args.key !== 'string' || !args.key)) invalid('key is a non-empty string');
+  if ((named(args.delivery) || named(args.key)) && (draft || (to && !('agent' in to)))) invalid('delivery and key are for one of your agents: to { agent }');
+  if (named(args.spawn) && (draft || (to && !('new' in to)))) invalid('spawn is for a new agent: to { new: true }');
+}
+
+function offersOf(args: Record<string, unknown>, to: DispatchTarget | null): DispatchOffer[] | null {
+  let offers: DispatchOffer[] | null = null;
+  if (named(args.offer)) {
+    if (!Array.isArray(args.offer) || args.offer.length === 0 || args.offer.some((kind) => !DISPATCH_OFFERS.includes(kind as DispatchOffer))) {
+      invalid(`offer is a list of ${DISPATCH_OFFERS.join(', ')}`);
+    }
+    if (to) invalid('offer is what the sheet shows: only without to');
+    offers = args.offer as DispatchOffer[];
+  }
+  return offers;
+}
+
 /** The words a new agent is started on (`session_spawn`'s), each said wrong where it is: never a field quietly dropped. */
 export type DispatchSpawn = AppSpawnAction['spawn'];
 
@@ -154,21 +179,25 @@ function spawnOf(spawn: unknown): DispatchSpawn {
   const out: DispatchSpawn = {};
   for (const [key, value] of Object.entries(spawn as Record<string, unknown>)) {
     if (value === undefined || value === null) continue;
-    if (key === 'device') {
-      try { decodeTypedId('device', value, 'spawn.device'); } catch (error) { invalid(error instanceof Error ? error.message : String(error)); }
-      out.device = value as string;
-    } else if (key === 'transport') {
-      if (value !== 'acp' && value !== 'pty') invalid('spawn.transport is "acp" (a chat UI session) or "pty" (a terminal session)');
-      out.transport = value as 'acp' | 'pty';
-    } else if (key === 'chat') {
-      if (typeof value !== 'string' || !UUID.test(value)) invalid("spawn.chat is a chat's id, a string as getContext() gives it");
-      out.chat = value as string;
-    } else if (key === 'title' || key === 'harness' || key === 'model' || key === 'project') {
-      if (typeof value !== 'string' || !value.trim()) invalid(`spawn.${key} is a non-empty string`);
-      out[key] = value as string;
-    } else invalid(`${shape}: no ${key}`);
+    spawnFieldInto(out, key, value, shape);
   }
   return out;
+}
+
+function spawnFieldInto(out: DispatchSpawn, key: string, value: unknown, shape: string): void {
+  if (key === 'device') {
+    try { decodeTypedId('device', value, 'spawn.device'); } catch (error) { invalid(error instanceof Error ? error.message : String(error)); }
+    out.device = value as string;
+  } else if (key === 'transport') {
+    if (value !== 'acp' && value !== 'pty') invalid('spawn.transport is "acp" (a chat UI session) or "pty" (a terminal session)');
+    out.transport = value as 'acp' | 'pty';
+  } else if (key === 'chat') {
+    if (typeof value !== 'string' || !UUID.test(value)) invalid("spawn.chat is a chat's id, a string as getContext() gives it");
+    out.chat = value as string;
+  } else if (key === 'title' || key === 'harness' || key === 'model' || key === 'project') {
+    if (typeof value !== 'string' || !value.trim()) invalid(`spawn.${key} is a non-empty string`);
+    out[key] = value as string;
+  } else invalid(`${shape}: no ${key}`);
 }
 
 /**

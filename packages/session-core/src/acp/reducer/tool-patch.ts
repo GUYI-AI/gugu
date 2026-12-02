@@ -38,6 +38,17 @@ export function patchToolEntity(item: ToolCallItem, event: ToolEvent): ToolCallI
   if (meta === undefined) delete next._meta;
   else next._meta = meta;
 
+  patchToolContent(next, fields, item, event);
+  scrubImagePayloads(next, event);
+  return next;
+}
+
+function patchToolContent(
+  next: ToolCallItem,
+  fields: Record<string, unknown>,
+  item: ToolCallItem,
+  event: ToolEvent,
+): void {
   if (event.contentBlocks !== undefined) {
     const mode = event.kind === 'tool_update' ? event.contentMode ?? 'replace' : 'replace';
     const content = foldEntityContent(mode === 'append' ? priorContent(item) : [], event.contentBlocks, mode);
@@ -56,6 +67,9 @@ export function patchToolEntity(item: ToolCallItem, event: ToolEvent): ToolCallI
       else if (value !== undefined) fields[key] = value;
     }
   }
+}
+
+function scrubImagePayloads(next: ToolCallItem, event: ToolEvent): void {
   // The provider's own copy of a picture (Claude's `source.data`, Codex's `data`) is the base64 `images` holds (#980);
   // so is a native record's whole result disclosed as text (#6020).
   const touched = event.rawOutput !== undefined || event.outputText !== undefined
@@ -64,5 +78,4 @@ export function patchToolEntity(item: ToolCallItem, event: ToolEvent): ToolCallI
     if (next.rawOutput) next.rawOutput = payloadWithoutImages(next.rawOutput, next.images);
     if (next.outputText) next.outputText = payloadWithoutImages(next.outputText, next.images);
   }
-  return next;
 }

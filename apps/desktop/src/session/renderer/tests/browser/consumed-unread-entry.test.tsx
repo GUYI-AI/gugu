@@ -57,18 +57,17 @@ async function renderConversation(width: number, naturallySeen = false) {
   const scroller = () => surfaceRoot().querySelector<HTMLElement>('[data-unread-stream-surface="main"]')!
   function Slot() { return <div ref={registerSlot} /> }
   function Host() {
-    const chatsRef = useRef([chat({ id: 'long-chat', unread_count: 341 - target, last_read_seq: target - 1, next_message_seq: 341, unread_locator: { stream_id: 'main:long-chat', stream_kind: 'main', thread_root_id: null,
-      message_id: `m${target}`, message_seq: target, unread_count: 341 - target, addressed_count: 0, cursor_seq: target - 1, version: 1, is_marked_unread: false } })])
+    const chatsRef = useRef([chat({ id: 'long-chat', last_read_seq: target - 1, next_message_seq: 341,
+      first_unread: { message_id: `m${target}`, seq: target }, calls: 0, first_call: null })])
     const activeChatIdRef = useRef<string | null>('long-chat'), cancelChatOpenRef = useRef(noop)
     // The account's primary observer stays alive when a desktop portal closes. Its snapshot epoch does not change.
     const navigation = useChatUnreadStreamNavigation({ user: { id: 'reader' }, chatsRef, activeChatIdRef, cancelChatOpenRef,
-      getMessageSnapshotEpoch: snapshotEpoch, isChatOpen: () => true, threadRootOf: () => null,
-      setActiveChatId: noop, setActiveThreadRootId: noop, setLoadingThread: noop, setThreadMessages: noop,
-      loadChats: async () => { chatsRef.current = [chat({ id: 'long-chat', unread_locator: null })] } })
+      getMessageSnapshotEpoch: snapshotEpoch, isChatOpen: () => true, setActiveChatId: noop,
+      loadChats: async () => { chatsRef.current = [chat({ id: 'long-chat' })] } })
     const { beginChatOpen, finishChatOpen } = navigation
     useEffect(() => {
       beginChatOpen('long-chat'); finishChatOpen('long-chat')
-      chatsRef.current = [chat({ id: 'long-chat', unread_locator: null })]
+      chatsRef.current = [chat({ id: 'long-chat' })]
     }, [beginChatOpen, finishChatOpen])
     const element = useSyncExternalStore((listener) => { subscribers.add(listener); return () => { subscribers.delete(listener) } }, () => slot)
     const conversation = <Conversation navigation={navigation} />
@@ -102,7 +101,7 @@ async function renderConversation(width: number, naturallySeen = false) {
     }
     const rowProps: MessageListRowProps = { rows, messages, mobile: width < 720, memberReadSeqs: {}, deliveryWaits: new Map(), recipientFacts: { agentIds: new Set(), wakes: new Map() }, memberProfiles: {},
       isGroupChat: true, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop, selectMode: false,
-      selectedIds: new Set(), onToggleSelect: noop, onEnterSelectMode: noop, flashMessageId, threeParty: undefined,
+      selectedIds: new Set(), onToggleSelect: noop, onEnterSelectMode: noop, flashMessageId,
       readReceiptHandle: undefined, memberProfileOpener: undefined, onOpenTopic: undefined, topicAnchors: undefined, onOpenTopicAnchor: undefined,
       agentFloodNoticeMessageId: undefined, onAgentFloodUndone: undefined, onOpenFile: undefined, onMentionMember: undefined }
     return <><button onClick={pinToBottom}>Return to latest</button>
@@ -111,7 +110,7 @@ async function renderConversation(width: number, naturallySeen = false) {
       <div data-window-head={messages[0]?.id} style={{ height: 560, width: '100%', display: hidden ? 'none' : 'flex', flexDirection: 'column' }}>
       {!emptySearch && <MessageList rows={rows} rowProps={rowProps} resetKey={resetKey} listRef={listRef} scrollerRef={memory.setScrollerRef}
         initialTopMostItemIndex={memory.openLocation()} followTail={!pending && !window.hasNewer} onAtBottomChange={onAtBottomChange}
-        unreadAbove={entry ? { messageId: entry.locator.message_id, messageSeq: entry.locator.message_seq, label: 'Jump to first unread', onJump: jump, onSeen: entry.consume } : null} />}
+        unreadAbove={entry ? { messageId: entry.locator.message_id, messageSeq: entry.locator.message_seq, calls: 0, onJump: jump, onSeen: entry.consume } : null} />}
     </div></>
   }
   slotHarness = createReactHarness()
@@ -119,7 +118,7 @@ async function renderConversation(width: number, naturallySeen = false) {
   await renderWithAppProviders(harness, createElement(Host))
   await until('the long conversation has completed its initial tail layout', () => Number(scroller()?.querySelector('[aria-setsize]')?.getAttribute('aria-setsize')) === 40)
   if (!naturallySeen) {
-    await page.getByRole('button', { name: 'Jump to first unread' }).click()
+    await page.getByRole('button', { name: /↑/ }).click()
     await until('unread navigation confirms the visible row or reports its failure', () => confirmed.mock.calls.length > 0 || rejected.mock.calls.length > 0)
     expect(confirmed).toHaveBeenCalledWith(`m${target}`)
   }

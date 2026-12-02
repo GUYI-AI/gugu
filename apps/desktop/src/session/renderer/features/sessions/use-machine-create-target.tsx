@@ -97,41 +97,6 @@ export function useMachineCreateContext(target: MachineCreateTarget | null): Mac
   const workspace = useReplica(machineTaskWorkspace, target && !target.projectId ? [target.deviceId] : null, { read: connected });
   const failure = workspace.state === 'error' || workspace.state === 'value' ? workspace.error : null;
   const label = device?.label ?? target?.deviceId ?? '';
-  useMachineCreateNotice(target, device, connection, label, translate);
-  if (!target) return null;
-  return {
-    projectId: target.projectId ?? (workspace.state === 'value' && !failure ? workspace.value : undefined),
-    // 它一回来发送键自己亮。
-    blockReason: failure ? describeMachineProjectFailure(failure, label, translate) : null,
-    blocked: !connected,
-    isContextPending: connected && !target.projectId && workspace.state === 'unknown',
-    host: machineCreateLibraryHost(target.deviceId, label, connected, device),
-    machine: { deviceId: target.deviceId, label },
-  };
-}
-
-function machineCreateLibraryHost(
-  deviceId: string,
-  label: string,
-  connected: boolean,
-  device: ReturnType<typeof remoteHostsStore.device> | null,
-): LibraryHost {
-  return machineLibraryHost({
-    deviceId,
-    deviceLabel: label,
-    online: connected,
-    lastSeenAt: device?.lastSeenAt ?? null,
-    hostKind: device?.hostKind,
-  });
-}
-
-function useMachineCreateNotice(
-  target: MachineCreateTarget | null,
-  device: ReturnType<typeof remoteHostsStore.device> | null,
-  connection: ReturnType<typeof remoteHostsStore.connectionState> | null,
-  label: string,
-  translate: Translate,
-): void {
   // 选着的机器掉线了:右下角那条提示说(重连第几次 → 离线 / 失败,或 → 已连上),输入框照旧可写、写好的内容留着(不重挂)。
   // Actionable SSH notices belong to the shared device card. A deliberate disconnect stays quiet.
   const sharedNotice = device?.sshLink && sshLinkNoticeReason(device.sshLink);
@@ -154,6 +119,22 @@ function useMachineCreateNotice(
       : null,
     translate
   );
+  if (!target) return null;
+  return {
+    projectId: target.projectId ?? (workspace.state === 'value' && !failure ? workspace.value : undefined),
+    // 它一回来发送键自己亮。
+    blockReason: failure ? describeMachineProjectFailure(failure, label, translate) : null,
+    blocked: !connected,
+    isContextPending: connected && !target.projectId && workspace.state === 'unknown',
+    host: machineLibraryHost({
+      deviceId: target.deviceId,
+      deviceLabel: label,
+      online: connected,
+      lastSeenAt: device?.lastSeenAt ?? null,
+      hostKind: device?.hostKind,
+    }),
+    machine: { deviceId: target.deviceId, label },
+  };
 }
 
 /** #7199 叫醒那台云电脑没成时,新建框里那一句(积分用完 / 等满了 / 管家原话);没在叫 / 叫醒了 = null。 */

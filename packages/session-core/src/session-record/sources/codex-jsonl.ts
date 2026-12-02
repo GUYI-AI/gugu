@@ -1,3 +1,4 @@
+import type { Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
@@ -9,7 +10,7 @@ import { readCodexRecord, type CodexRecord, type CodexRecordItem } from '@gugu/c
 import type { RecordEntry, SessionRecordLocator, SessionRecordSource } from '../contract';
 import { createJsonlTailSource } from './jsonl-tail-source';
 import { CodexRecordEvents } from './codex-record-events';
-import { RECORD_START } from './record-tree';
+import { RECORD_START, type RecordNode } from './record-tree';
 import { openWindowByteSource } from '../window-cache/file-source';
 import { childState, withSubagentSources } from './subagent-sources';
 import {
@@ -80,119 +81,8 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     // `calls`, `children`, `turns`, `completed` and `held` are replaced, never changed in place: a snapshot need not copy them.
     snapshot: (ordinals) => ({ ...ordinals }),
     childIds: (ordinals) => Object.keys(ordinals.children),
-    node(record, ordinals) {
-      // 序号按**每一条记录**推进，不按「解出了 event 的记录」推进:
-      // 这样以后给某个记录类型补上解码，已有 key 不会整体错位。回退掉的行也照样数。
-      const codex = readCodexRecord(record);
-      ordinals.item += 1;
-      if (codex.turnStart) {
-        ordinals.turn += 1;
-        ordinals.item = 0;
-      }
-      const id = `${ordinals.turn}:${ordinals.item}`;
-      const parent = ordinals.last;
-      ordinals.last = id;
-      const rollback = rolledBackTurns(record);
-      if (rollback !== null) {
-        const back = rollBack(ordinals, rollback);
-        return { id, parent: back === undefined ? parent : back, kind: 'rewind' };
-      }
-      if (!codex.turnStart) return { id, parent, kind: 'line' };
-      ordinals.turns = [...ordinals.turns, { id, parent }];
-      const turnId = asRecord(record.payload)?.turn_id;
-      ordinals.turnId = typeof turnId === 'string' && turnId ? turnId : null;
-      return { id, parent, kind: 'prompt' };
-    },
-    decode(record, ordinals) {
-      const codex = readCodexRecord(record);
-      if (codex.turnStart || codex.end) ordinals.userSeen = false;
-      const key = `codex:${locator.providerSessionId}:${ordinals.turn}:${ordinals.item}`;
-      const userMessage = ordinals.userMessage;
-      ordinals.userMessage = null;
-      if (userMessage && codex.completedInput) {
-        return [{ key, event: { kind: 'message', role: 'user', messageId: userMessage, text: '', content: [], _meta: { guguNativeMessageId: codex.completedInput } } }];
-      }
-      if (rolledBackTurns(record) !== null) return [];
-      // A turn's bounds let out what it held: it was no compaction's summary.
-      const released = (codex.turnStart || codex.end) ? ordinals.held.map((held) => held.entry) : [];
-      if (codex.turnStart || codex.end) { ordinals.held = []; ordinals.completed = []; }
-      if (nativeChild && codex.turnStart) return [...released, { key, at: parseTimestamp(codex.timestamp), event: childState(locator.providerSessionId, 'in_progress') }];
-      const item = codex.item;
-      if (item?.kind === 'tool_call' && item.namespace === 'collaboration') {
-        let input = item.input;
-        if (typeof input === 'string') { try { input = JSON.parse(input); } catch { input = null; } }
-        if (asRecord(input)) ordinals.calls = { ...ordinals.calls, [item.id]: { ...asRecord(input), name: item.name } };
-        return [];
-      }
-      if (item?.kind === 'tool_result' && ordinals.calls[item.callId]) return [];
-      if (item?.kind === 'subagent') {
-        // Native peer activity may point back to this record or one of its ancestors.
-        if (lineage.has(item.threadId)) return [];
-        const input = ordinals.calls[item.id] ?? {};
-        const child = ordinals.children[item.threadId] ?? {
-          id: item.threadId, name: item.name, callId: item.id,
-          ...(typeof input.message === 'string' ? { task: input.message } : {}),
-          ...(typeof input.model === 'string' ? { model: input.model } : {}),
-        };
-        const first = !ordinals.children[item.threadId];
-        ordinals.children = { ...ordinals.children, [item.threadId]: child };
-        const at = parseTimestamp(codex.timestamp);
-        // The child's own record updates its card; the root's `completed` / `interrupted` activity is the row saying it
-        // ended, in the root turn that was running when it did (a completed child's text arrives with its FINAL_ANSWER,
-        // below). Codex notes no other ending in the parent's record: a child whose turn failed shows that on its card.
-        const ended = item.activity === 'completed' ? 'completed' : item.activity === 'interrupted' ? 'stopped' : null;
-        const done: RecordEntry[] = ended
-          ? [{ key, at, event: { kind: 'subagent_done', parentRecord: true, toolCallId: child.id, agentId: child.id, status: ended } }] : [];
-        if (!first) return done;
-        return [{ key: `${key}#0`, at, event: {
-          kind: 'subagent', toolCallId: child.id, subagentSessionId: child.id,
-          ...(child.name ? { title: child.name } : {}),
-          ...((child.task ?? child.name) ? { inputSummary: child.task ?? child.name } : {}),
-          status: 'completed', parentToolCallId: null, canCancel: false, background: true,
-          ...(child.model ? { model: child.model } : {}),
-          ...(child.callId ? { agentToolUseId: child.callId } : {}),
-          ...(child.task ? { rawInput: child.task } : {}),
-        } }, ...done];
-      }
-      const answer = finalAnswer(record, ordinals.children);
-      if (answer) return [{ key, at: parseTimestamp(codex.timestamp), event: {
-        kind: 'subagent_done', parentRecord: true, toolCallId: answer.child.id, agentId: answer.child.id, status: 'completed', outputText: answer.text } }];
-      if (codex.completedOutput) {
-        ordinals.outputItems = true;
-        const own = ordinals.held.filter((held) => held.id === codex.completedOutput);
-        if (own.length > 0) {
-          ordinals.held = ordinals.held.filter((held) => held.id !== codex.completedOutput);
-          return own.map((held) => held.entry);
-        }
-        ordinals.completed = [...ordinals.completed, codex.completedOutput];
-        return [];
-      }
-      if (codex.item?.kind === 'compaction') {
-        const summary = ordinals.held.flatMap((held) => held.entry.event?.kind === 'message' ? [held.entry.event.text] : []).join('\n\n');
-        ordinals.held = [];
-        const at = parseTimestamp(codex.timestamp);
-        return [{ key, ...(at !== undefined ? { at } : {}), event: { kind: 'compaction', compactionId: codex.item.id, status: 'completed', ...(summary ? { summary } : {}) } }];
-      }
-      const entry = decode(codex, key);
-      const event = entry?.event;
-      const output = codex.item?.kind === 'thinking' || (codex.item?.kind === 'text' && codex.item.role === 'assistant') ? codex.item : null;
-      if (entry && output?.id && ordinals.outputItems && !ordinals.completed.includes(output.id)) {
-        ordinals.held = [...ordinals.held, { id: output.id, entry }];
-        return released;
-      }
-      if (released.length > 0) return [...released, ...(entry ? [entry] : [])];
-      if (entry && event?.kind === 'message' && event.role === 'user') {
-        ordinals.userMessage = event.messageId;
-        // Only task_started's leading input opens a turn; later inputs continue it.
-        const steering = ordinals.turn > 0 && ordinals.userSeen;
-        ordinals.userSeen = true;
-        if (steering) return [{ key: entry.key, at: entry.at, event: { ...event, steering: true } }];
-        // The leading input carries the point a revert steps back to: the turn's own id, which the Codex bridge puts
-        // on the prompt's receipt once `turn/start` answers and reverts to before by.
-        if (ordinals.turnId) return [{ key: entry.key, at: entry.at, event: { ...event, revertAnchor: ordinals.turnId } }];
-      }
-      return entry ? [entry] : [];
-    }
+    node: codexRecordNode,
+    decode: (record, ordinals) => decodeCodexLine(record, ordinals, locator, nativeChild, lineage),
   });
   return withSubagentSources(
     root,
@@ -201,6 +91,152 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     () => createCodexJsonlSource(locator, options, nativeChild, ancestors),
     options,
   );
+}
+
+function codexRecordNode(record: Record<string, unknown>, ordinals: Ordinals): RecordNode {
+  // 序号按**每一条记录**推进，不按「解出了 event 的记录」推进:
+  // 这样以后给某个记录类型补上解码，已有 key 不会整体错位。回退掉的行也照样数。
+  const codex = readCodexRecord(record);
+  ordinals.item += 1;
+  if (codex.turnStart) {
+    ordinals.turn += 1;
+    ordinals.item = 0;
+  }
+  const id = `${ordinals.turn}:${ordinals.item}`;
+  const parent = ordinals.last;
+  ordinals.last = id;
+  const rollback = rolledBackTurns(record);
+  if (rollback !== null) {
+    const back = rollBack(ordinals, rollback);
+    return { id, parent: back === undefined ? parent : back, kind: 'rewind' };
+  }
+  if (!codex.turnStart) return { id, parent, kind: 'line' };
+  ordinals.turns = [...ordinals.turns, { id, parent }];
+  const turnId = asRecord(record.payload)?.turn_id;
+  ordinals.turnId = typeof turnId === 'string' && turnId ? turnId : null;
+  return { id, parent, kind: 'prompt' };
+}
+
+function decodeCodexLine(
+  record: Record<string, unknown>, ordinals: Ordinals, locator: SessionRecordLocator,
+  nativeChild: boolean, lineage: ReadonlySet<string>,
+): RecordEntry[] {
+  const codex = readCodexRecord(record);
+  if (codex.turnStart || codex.end) ordinals.userSeen = false;
+  const key = `codex:${locator.providerSessionId}:${ordinals.turn}:${ordinals.item}`;
+  const userMessage = ordinals.userMessage;
+  ordinals.userMessage = null;
+  if (userMessage && codex.completedInput) {
+    return [{ key, event: { kind: 'message', role: 'user', messageId: userMessage, text: '', content: [], _meta: { guguNativeMessageId: codex.completedInput } } }];
+  }
+  if (rolledBackTurns(record) !== null) return [];
+  // A turn's bounds let out what it held: it was no compaction's summary.
+  const released = (codex.turnStart || codex.end) ? ordinals.held.map((held) => held.entry) : [];
+  if (codex.turnStart || codex.end) { ordinals.held = []; ordinals.completed = []; }
+  if (nativeChild && codex.turnStart) return [...released, { key, at: parseTimestamp(codex.timestamp), event: childState(locator.providerSessionId, 'in_progress') }];
+  const peer = decodeCodexPeer(record, codex, key, ordinals, lineage);
+  if (peer) return peer;
+  const completed = decodeCodexCompletion(codex, key, ordinals);
+  if (completed) return completed;
+  return decodeCodexItem(codex, key, ordinals, released);
+}
+
+function decodeCodexCompletion(codex: CodexRecord, key: string, ordinals: Ordinals): RecordEntry[] | null {
+  if (codex.completedOutput) {
+    ordinals.outputItems = true;
+    const own = ordinals.held.filter((held) => held.id === codex.completedOutput);
+    if (own.length > 0) {
+      ordinals.held = ordinals.held.filter((held) => held.id !== codex.completedOutput);
+      return own.map((held) => held.entry);
+    }
+    ordinals.completed = [...ordinals.completed, codex.completedOutput];
+    return [];
+  }
+  if (codex.item?.kind === 'compaction') {
+    const summary = ordinals.held.flatMap((held) => held.entry.event?.kind === 'message' ? [held.entry.event.text] : []).join('\n\n');
+    ordinals.held = [];
+    const at = parseTimestamp(codex.timestamp);
+    return [{ key, ...(at !== undefined ? { at } : {}), event: { kind: 'compaction', compactionId: codex.item.id, status: 'completed', ...(summary ? { summary } : {}) } }];
+  }
+  return null;
+}
+
+function decodeCodexPeer(
+  record: Record<string, unknown>, codex: CodexRecord, key: string, ordinals: Ordinals, lineage: ReadonlySet<string>,
+): RecordEntry[] | null {
+  const item = codex.item;
+  if (item?.kind === 'tool_call' && item.namespace === 'collaboration') {
+    let input = item.input;
+    if (typeof input === 'string') { try { input = JSON.parse(input); } catch { input = null; } }
+    if (asRecord(input)) ordinals.calls = { ...ordinals.calls, [item.id]: { ...asRecord(input), name: item.name } };
+    return [];
+  }
+  if (item?.kind === 'tool_result' && ordinals.calls[item.callId]) return [];
+  if (item?.kind === 'subagent') return codexChildEntries(item, codex, key, ordinals, lineage);
+  const answer = finalAnswer(record, ordinals.children);
+  if (answer) return [{ key, at: parseTimestamp(codex.timestamp), event: {
+    kind: 'subagent_done', parentRecord: true, toolCallId: answer.child.id, agentId: answer.child.id, status: 'completed', outputText: answer.text } }];
+  return null;
+}
+
+function codexChildEntries(
+  item: Extract<CodexRecordItem, { kind: 'subagent' }>, codex: CodexRecord,
+  key: string, ordinals: Ordinals, lineage: ReadonlySet<string>,
+): RecordEntry[] {
+  // Native peer activity may point back to this record or one of its ancestors.
+  if (lineage.has(item.threadId)) return [];
+  const input = ordinals.calls[item.id] ?? {};
+  const child = ordinals.children[item.threadId] ?? {
+    id: item.threadId, name: item.name, callId: item.id,
+    ...(typeof input.message === 'string' ? { task: input.message } : {}),
+    ...(typeof input.model === 'string' ? { model: input.model } : {}),
+  };
+  const first = !ordinals.children[item.threadId];
+  ordinals.children = { ...ordinals.children, [item.threadId]: child };
+  const at = parseTimestamp(codex.timestamp);
+  // The child's own record updates its card; the root's `completed` / `interrupted` activity is the row saying it
+  // ended, in the root turn that was running when it did (a completed child's text arrives with its FINAL_ANSWER,
+  // below). Codex notes no other ending in the parent's record: a child whose turn failed shows that on its card.
+  const ended = item.activity === 'completed' ? 'completed' : item.activity === 'interrupted' ? 'stopped' : null;
+  const done: RecordEntry[] = ended
+    ? [{ key, at, event: { kind: 'subagent_done', parentRecord: true, toolCallId: child.id, agentId: child.id, status: ended } }] : [];
+  if (!first) return done;
+  return [{ key: `${key}#0`, at, event: {
+    kind: 'subagent', toolCallId: child.id, subagentSessionId: child.id,
+    ...(child.name ? { title: child.name } : {}),
+    ...((child.task ?? child.name) ? { inputSummary: child.task ?? child.name } : {}),
+    status: 'completed', parentToolCallId: null, canCancel: false, background: true,
+    ...(child.model ? { model: child.model } : {}),
+    ...(child.callId ? { agentToolUseId: child.callId } : {}),
+    ...(child.task ? { rawInput: child.task } : {}),
+  } }, ...done];
+}
+
+function decodeCodexItem(codex: CodexRecord, key: string, ordinals: Ordinals, released: RecordEntry[]): RecordEntry[] {
+  const entry = decode(codex, key);
+  const event = entry?.event;
+  const output = codex.item?.kind === 'thinking' || (codex.item?.kind === 'text' && codex.item.role === 'assistant') ? codex.item : null;
+  if (entry && output?.id && ordinals.outputItems && !ordinals.completed.includes(output.id)) {
+    ordinals.held = [...ordinals.held, { id: output.id, entry }];
+    return released;
+  }
+  if (released.length > 0) return [...released, ...(entry ? [entry] : [])];
+  if (entry && event?.kind === 'message' && event.role === 'user') return trackCodexInput(entry, event, ordinals);
+  return entry ? [entry] : [];
+}
+
+function trackCodexInput(
+  entry: RecordEntry, event: Extract<NormalizedEvent, { kind: 'message' }>, ordinals: Ordinals,
+): RecordEntry[] {
+  ordinals.userMessage = event.messageId;
+  // Only task_started's leading input opens a turn; later inputs continue it.
+  const steering = ordinals.turn > 0 && ordinals.userSeen;
+  ordinals.userSeen = true;
+  if (steering) return [{ key: entry.key, at: entry.at, event: { ...event, steering: true } }];
+  // The leading input carries the point a revert steps back to: the turn's own id, which the Codex bridge puts
+  // on the prompt's receipt once `turn/start` answers and reverts to before by.
+  if (ordinals.turnId) return [{ key: entry.key, at: entry.at, event: { ...event, revertAnchor: ordinals.turnId } }];
+  return [entry];
 }
 
 /** `num_turns` of a `thread_rolled_back` line, or null for any other line. */
@@ -231,7 +267,7 @@ function finalAnswer(record: Record<string, unknown>, children: Record<string, C
   // A path names one live agent at a time (Codex refuses a second live one), so the latest child with it is the sender.
   const child = Object.values(children).findLast((candidate) => candidate.name === payload.author);
   if (!child || !Array.isArray(payload.content)) return null;
-  const text = payload.content.map((part) => asRecord(part)?.text).filter((part): part is string => typeof part === 'string').join('');
+  const text = payload.content.map((part: unknown) => asRecord(part)?.text).filter((part): part is string => typeof part === 'string').join('');
   const reply = /^Message Type: FINAL_ANSWER\n[\s\S]*?\nPayload:\n([\s\S]*)$/.exec(text)?.[1];
   return reply === undefined ? null : { child, text: reply };
 }
@@ -364,7 +400,7 @@ async function historyBase(path: string): Promise<{ threadId: string; endByteOff
 }
 
 async function findRollout(root: string, matches: (name: string) => boolean): Promise<string | null> {
-  let entries;
+  let entries: Dirent[];
   try {
     entries = await readdir(root, { withFileTypes: true });
   } catch {

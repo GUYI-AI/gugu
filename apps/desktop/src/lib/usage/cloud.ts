@@ -49,18 +49,18 @@ function toUsageDay(raw: Record<string, unknown>): UsageDay {
 }
 
 export async function fetchUsageDays(from: string, to: string, deviceId: string | null): Promise<UsageDay[]> {
-  const { data, error } = await dataClient.rpc('my_usage_daily', { p_from: from, p_to: to, p_device_id: deviceId })
+  const { data, error }: { data: unknown; error: { message: string } | null } = await dataClient.rpc('my_usage_daily', { p_from: from, p_to: to, p_device_id: deviceId })
   if (error) fail(error)
-  return (Array.isArray(data) ? data : []).map((row) => toUsageDay(row as Record<string, unknown>))
+  return (Array.isArray(data) ? data : []).map((row: unknown) => toUsageDay(row as Record<string, unknown>))
 }
 
 /** A device with usage on record: the activity page's device filter names it (by the device list), nothing more. */
 export type UsageDevice = { deviceId: string }
 
 export async function fetchUsageDevices(): Promise<UsageDevice[]> {
-  const { data, error } = await dataClient.rpc('my_usage_devices')
+  const { data, error }: { data: unknown; error: { message: string } | null } = await dataClient.rpc('my_usage_devices')
   if (error) fail(error)
-  return (Array.isArray(data) ? data : []).map((raw) => {
+  return (Array.isArray(data) ? data : []).map((raw: unknown) => {
     const row = raw as Record<string, unknown>
     return { deviceId: String(row.deviceId) }
   })

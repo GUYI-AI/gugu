@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { pendingPromptLanded, type PendingPrompt } from '@session-chat/state/pending-prompt'
-import { assistantTimelineClient } from '@/components/assistant/assistantTimelineClient'
+import { sessionTimelineClient } from '@/components/session-watch/sessionTimelineClient'
 import { loadPendingDeliveryHistory } from '@/lib/pendingSessionDeliveries'
 import { messageForUser } from '@/lib/userFacingError'
 import { fetchOlder } from './sessionpage-rpc'
@@ -39,7 +39,7 @@ export function usePendingDeliveryHistory({ deviceId, sessionId, local, enabled,
         return { key, extra: [...extra, ...prior.extra.filter(turn => !known.has(turn.id))], resolved: [...new Set([...prior.resolved, ...ids])], error }
       })
     }
-    const client = local ? assistantTimelineClient(true) : { fetchOlder }
+    const client = local ? sessionTimelineClient(true) : { fetchOlder }
     let before = enabled && snapshot.hasOlder ? snapshot.turns[0]?.id ?? null : null
     const readOlder = async () => {
       const page = await client.fetchOlder(deviceId, sessionId, before!, 100)

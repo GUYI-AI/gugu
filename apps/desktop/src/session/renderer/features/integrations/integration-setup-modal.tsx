@@ -1,6 +1,4 @@
 import { platform } from '@/platform';
-import { useAssistantPanelIntegration } from '@/components/assistant/useAssistantPanelIntegration';
-import { assistantPanelFailure } from '@/components/assistant/assistant-panel-errors';
 import { useTranslation } from 'react-i18next';
 import { rendererLogger } from '@/lib/log';
 import { messageForUser } from '@/lib/userFacingError';
@@ -63,10 +61,9 @@ export function IntegrationSetupModal({ host, ...props }: Props) {
 function IntegrationSetupModalBody({ integration, editAccount, onSuccess, onClose }: Omit<Props, 'host'>) {
   const { integrationById } = useIntegrationsContext();
   const { translate } = useSessionMessages();
-  const { t } = useTranslation('assistant');
-  const host = useLibraryHost();
-  const detail = useAssistantPanelIntegration(host.assistantPanel,integrationById[integration]);
-  const metadata = detail.data;
+  // A summary that is only metadata has no setup form here (its full entry is never read for this dialog).
+  const summary = integrationById[integration];
+  const metadata = summary && !summary.metadataOnly ? summary : null;
 
   return (
     <>
@@ -80,7 +77,6 @@ function IntegrationSetupModalBody({ integration, editAccount, onSuccess, onClos
         </DialogTitle>
         <LibraryHostDialogStatus />
       </DialogHeader>
-      {detail.error && !host.connectionMetadataExpected ? <p role="alert">{assistantPanelFailure(detail.error,t)}</p> : detail.loading ? <LoadingIndicator size="inline" /> : null}
       {metadata ? (
         cliMethod(metadata) ? (
           <IntegrationCliLogin

@@ -17,15 +17,19 @@ const barStyle: CSSProperties = {
   pointerEvents: 'auto',
 }
 
-type HoverState = 'closed' | 'resting' | 'waiting' | 'open'
-type HoverClaim = {
-  id: symbol
-  elements: HoverElements
-  point: RefObject<{ x: number; y: number } | undefined>
-  setHovered: (state: HoverState) => void
-}
-
-function useMessageHoverOwner(enabled: boolean, forceOpen: boolean, hovered: HoverState, { id, elements, point, setHovered }: HoverClaim) {
+/** Base UI owns travel from the row into its portal (safe polygon + close delay), including button gaps. */
+export function MessageHoverRegion({ enabled, forceOpen, style, children, actions }: {
+  enabled: boolean
+  forceOpen: boolean
+  style: CSSProperties
+  children: ReactNode
+  actions: ReactNode
+}) {
+  const [id] = useState(() => Symbol('message-hover'))
+  // resting = the pointer is on the row but has not moved since it got there (the list scrolled under it); waiting = it moved, another row holds the bar.
+  const [hovered, setHovered] = useState<'closed' | 'resting' | 'waiting' | 'open'>('closed')
+  const elements = useRef<HoverElements>({ trigger: null, popup: null }).current
+  const point = useRef<{ x: number; y: number } | undefined>(undefined)
   // 只订「浮窗是不是我的」:订整个 owner 时,鼠标每换一行,列表里每一行都跟着重渲(连同整只气泡)。菜单开着要接手的那一行
   // (forceOpen)和正穿过走廊的行例外,它们得看见上一位什么时候放开。
   const owner = useSyncExternalStore(subscribeHoverOwner, () => {
@@ -38,11 +42,7 @@ function useMessageHoverOwner(enabled: boolean, forceOpen: boolean, hovered: Hov
     if (enabled && forceOpen) claimHoverOwner(id, true, elements)
     else if (owner?.id === id && (owner.locked || hovered === 'closed')) setHoverOwner(hovered !== 'closed' ? { ...owner, locked: false } : null)
     else if (enabled && hovered === 'waiting' && claimHoverOwner(id, false, elements, point.current)) setHovered('open')
-  }, [enabled, forceOpen, hovered, id, owner, elements, point, setHovered])
-  return owner
-}
-
-function useWaitingHoverPointer(hovered: HoverState, { id, elements, point, setHovered }: HoverClaim) {
+  }, [enabled, forceOpen, hovered, id, owner, elements])
   // Only a resting or waiting row listens to movement. Leaving the corridor takes over; leaving this row cancels its request.
   useEffect(() => {
     if (hovered !== 'waiting' && hovered !== 'resting') return
@@ -63,25 +63,7 @@ function useWaitingHoverPointer(hovered: HoverState, { id, elements, point, setH
       document?.removeEventListener('pointerup', move)
       trigger?.removeEventListener('pointerleave', leave)
     }
-  }, [hovered, id, elements, point, setHovered])
-}
-
-/** Base UI owns travel from the row into its portal (safe polygon + close delay), including button gaps. */
-export function MessageHoverRegion({ enabled, forceOpen, style, children, actions }: {
-  enabled: boolean
-  forceOpen: boolean
-  style: CSSProperties
-  children: ReactNode
-  actions: ReactNode
-}) {
-  const [id] = useState(() => Symbol('message-hover'))
-  // resting = the pointer is on the row but has not moved since it got there (the list scrolled under it); waiting = it moved, another row holds the bar.
-  const [hovered, setHovered] = useState<HoverState>('closed')
-  const elements = useRef<HoverElements>({ trigger: null, popup: null }).current
-  const point = useRef<{ x: number; y: number } | undefined>(undefined)
-  const claim = { id, elements, point, setHovered }
-  const owner = useMessageHoverOwner(enabled, forceOpen, hovered, claim)
-  useWaitingHoverPointer(hovered, claim)
+  }, [hovered, id, elements])
   useEffect(() => () => releaseHoverOwner(id), [id])
   const onOpenChange: NonNullable<ComponentProps<typeof PreviewCard.Root>['onOpenChange']> = (open, details) => {
     if (!enabled) return

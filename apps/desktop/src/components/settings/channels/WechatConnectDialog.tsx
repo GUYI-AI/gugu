@@ -1,6 +1,6 @@
 import { messageForUser } from '@/lib/userFacingError';
 import { rendererLogger } from '@/lib/log';
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQrCode } from '../../../lib/qrCode'
 import { useTranslation } from 'react-i18next'
 import type { ChatChannelList, ChatChannelLogin, ChatChannelsClient } from '@gugu/core/cloud/chatChannels'
@@ -159,7 +159,7 @@ export function WechatConnectDialog({
   }
   const retry = () => setAttempt((n) => n + 1)
 
-  let content
+  let content: ReactNode
   if (requestFailed) {
     content = (
       <div className="flex w-full flex-col items-center gap-3" data-testid="wechat-connect-request-failed">

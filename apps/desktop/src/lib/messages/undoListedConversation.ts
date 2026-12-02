@@ -1,3 +1,4 @@
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { chatDb } from '../supabase'
 import type { PersonalConversationStateReceipt } from '../hideListedConversation'
 
@@ -5,7 +6,7 @@ export type PersonalConversationUndo = PersonalConversationStateReceipt & { hide
 
 /** Undo only this hide's personal intent; newer hides and clears retain their authority. */
 export async function undoListedConversation(chatId: string, hideOperationId: string, operationId: string): Promise<PersonalConversationUndo> {
-  const { data, error } = await chatDb.rpc('undo_my_conversation_hide', {
+  const { data, error }: PostgrestSingleResponse<Partial<Record<keyof PersonalConversationUndo, unknown>>> = await chatDb.rpc('undo_my_conversation_hide', {
     p_chat_id: chatId, p_hide_operation_id: hideOperationId, p_operation_id: operationId,
   })
   if (error) throw new Error(error.message)

@@ -20,7 +20,6 @@ const ALLOWED: Record<string, string> = {
   'apps/desktop/src/components/imageAnnotate/useAnnotateCanvas.ts': 'the open annotation canvas\'s own keys',
   'apps/desktop/src/components/chat/useMessageFilePreview.tsx': 'Escape out of an open file preview',
   'apps/desktop/src/components/contacts/ContactsPageFrame.tsx': 'Escape out of an open contacts page',
-  'apps/desktop/src/components/firstRun/FirstRunHints.tsx': 'dismisses a first-run hint on any key',
   'apps/desktop/src/components/preview/FileSelectionMenu.tsx': 'Escape out of an open selection menu',
   'apps/desktop/src/components/preview/file-content-zoom.ts': 'the open file viewer\'s zoom keys',
   'apps/desktop/src/components/productTour/ProductTour.tsx': 'the open product tour\'s own keys',

@@ -281,141 +281,6 @@ export function DeliveryCard(props: { data: ChatMessage; ctx: RenderCtx; vars: D
   );
 }
 
-function DeliverySenderAvatar(props: { url: string | null; onFailed: (url: () => string) => void }) {
-  return (
-    <span class={deliveryAvatar} data-slot="delivery-avatar" data-avatar-state={props.url ? 'image' : 'empty'} aria-hidden="true">
-      <Show when={props.url}>
-        {(url) => (
-          <img
-            class={deliveryAvatarImage}
-            src={url()}
-            alt=""
-            draggable={false}
-            onError={() => props.onFailed(url)}
-          />
-        )}
-      </Show>
-    </span>
-  );
-}
-
-/**
- * The named sender, or null when the envelope names nobody (the nested legacy spelling). The signed-in user's own
- * words read 「我」 (gugu-dev#181「我 来自 官网」): they are reading their own session; who that is, the details say.
- */
-function deliverySenderLabel(
-  facts: () => DeliveryReadFacts | null,
-  self: ReturnType<typeof useSelfIdentity>,
-  translate: ChatTranslator,
-) {
-  const f = facts();
-  const named = f
-    ? isSelfAddress(f.fromId, self()) ? translate('transcript.deliveryFromMe') : shownSender(f.from, f.fromId, self())
-    : null;
-  if (named) return named;
-  return translate(facts() ? 'transcript.deliveryUnknownSender' : 'transcript.deliveryLegacySender');
-}
-
-function DeliverySourceHeader(props: {
-  data: ChatMessage;
-  ctx: RenderCtx;
-  vars: DeliveryVars;
-  anchorId?: string;
-  factsId: string;
-  factsOpen: boolean;
-  hasDetails: boolean;
-  failedAvatar: string | null;
-  onAvatarFailed: (url: string) => void;
-}) {
-  const translate = useChatTranslator();
-  const self = useSelfIdentity();
-  const senderAvatar = useSenderAvatar();
-  const namers: Namers = { appName: useAppName(), chatName: useChatName() };
-  const mCtx = () => props.ctx.measureCtx?.();
-  const facts = () => cardFacts(props.data);
-  const avatarUrl = () => {
-    const url = senderAvatar(facts()?.fromId ?? null);
-    return url && url !== props.failedAvatar ? url : null;
-  };
-  const onAvatarFailed = (url: () => string) => {
-    console.error(`[DeliveryCard] avatar failed to load for ${facts()?.fromId ?? 'unknown sender'}`);
-    props.onAvatarFailed(url());
-  };
-
-  const sender = () => deliverySenderLabel(facts, self, translate);
-  const source = () => mCtx() ? sourceLayout(props.data, { ...mCtx()!, translate, selfIdentity: self(), appName: namers.appName, chatName: namers.chatName }, props.vars) : null;
-
-  return (
-    <div class={deliveryHeader} data-slot="delivery-header">
-      <div class={deliveryFactsToggle}>
-        <DeliverySenderAvatar url={avatarUrl()} onFailed={onAvatarFailed} />
-        <span data-slot="delivery-sender"><SenderName class={deliverySender} name={source()?.name.text ?? sender()} target={messageSenderTarget(facts())} /></span>
-        <Show when={facts()}>{(f) => <span class={deliveryRoute} data-slot="delivery-route">{source()?.via.text ?? routeLabel(f(), translate, namers)}</span>}</Show>
-        <Show when={props.hasDetails}>
-          <button
-            type="button"
-            class={deliveryFactsToggle}
-            data-collapse-id={props.factsId}
-            data-collapse-anchor={props.anchorId ?? props.data.id}
-            aria-expanded={props.factsOpen ? 'true' : 'false'}
-            aria-label={`${sender()}: ${facts() ? routeLabel(facts()!, translate, namers) : ''}: ${translate('transcript.deliveryDetails')}`}
-            title={translate('transcript.deliveryDetails')}
-          >
-            <span aria-hidden="true">{props.factsOpen ? '▾' : '▸'}</span>
-          </button>
-        </Show>
-      </div>
-    </div>
-  );
-}
-
-function DeliveryQuotedReply(props: { data: ChatMessage; ctx: RenderCtx }) {
-  const translate = useChatTranslator();
-  const commands = useCommands();
-  const self = useSelfIdentity();
-  const mCtx = () => props.ctx.measureCtx?.();
-  const lineH = () => mCtx()?.theme.fonts.body.lineHeight ?? 20;
-
-  return (
-    <Show when={cardFacts(props.data)?.replyTo}>
-      {(reply) => (
-        // A quoted card (a task, a question) reads as its words, not as the JSON it is stored as.
-        <button type="button" class={deliveryReply} data-slot="delivery-reply" title={quotedWords(reply().preview)}
-          style={!commands().onConversationReply && mCtx() ? { height: `${replyLayout(props.data, mCtx()!)?.height ?? lineH()}px`, 'white-space': 'pre-wrap', overflow: 'visible' } : undefined}
-          disabled={!commands().onConversationReply} aria-label={translate('transcript.showOriginalMessage')}
-          onClick={() => commands().onConversationReply?.(props.data.conversationReply?.itemId ?? reply().messageId)}>
-          {replyLayout(props.data, { ...mCtx()!, commands: commands(), selfIdentity: self(), translate })?.text ?? translate('transcript.deliveryReplyTo', {
-            from: shownSender(reply().from, reply().fromId, self()) ?? reply().fromId,
-            preview: quotedWords(reply().preview),
-          })}
-        </button>
-      )}
-    </Show>
-  );
-}
-
-function DeliveryFactsPanel(props: { data: ChatMessage; ctx: RenderCtx; details: DeliveryFactEntry[] }) {
-  const translate = useChatTranslator();
-  const mCtx = () => props.ctx.measureCtx?.();
-
-  return (
-    <div class={deliveryFacts} data-slot="delivery-facts" role="list">
-      <For each={props.details}>
-        {(entry) => (
-          <>
-            <span class={deliveryFactLabel} data-fact-label={entry.key}>
-              {translate(`transcript.deliveryFact.${entry.key}`)}
-            </span>
-            <span class={deliveryFactValue} data-fact={entry.key} title={entry.value}>
-              {mCtx() ? detailValueLayout(props.data, entry, mCtx()!).text : entry.value}
-            </span>
-          </>
-        )}
-      </For>
-    </div>
-  );
-}
-
 function SingleDelivery(props: {
   data: ChatMessage;
   ctx: RenderCtx;
@@ -424,11 +289,14 @@ function SingleDelivery(props: {
   anchorId?: string;
 }) {
   const translate = useChatTranslator();
+  const commands = useCommands();
+  const self = useSelfIdentity();
+  const senderAvatar = useSenderAvatar();
+  const namers: Namers = { appName: useAppName(), chatName: useChatName() };
   const mCtx = () => props.ctx.measureCtx?.();
   const factsId = () => deliveryFactsId(props.data.id);
   const factsOpen = () => props.ctx.viewState.isCollapsed(factsId());
-  const details = () => deliveryDetails(props.data, translate);
-  const lineH = () => mCtx()?.theme.fonts.body.lineHeight ?? 20;
+  const facts = () => cardFacts(props.data);
 
   const geometry = createMemo(() => {
     const ctx = mCtx();
@@ -438,11 +306,58 @@ function SingleDelivery(props: {
 
   // The source line keeps its avatar slot stable when an identity arrives later. A URL that fails to load leaves the slot empty.
   const [failedAvatar, setFailedAvatar] = createSignal<string | null>(null);
+  const avatarUrl = () => {
+    const url = senderAvatar(facts()?.fromId ?? null);
+    return url && url !== failedAvatar() ? url : null;
+  };
+
+  /**
+   * The named sender, or null when the envelope names nobody (the nested legacy spelling). The signed-in user's own
+   * words read 「我」 (gugu-dev#181「我 来自 官网」): they are reading their own session; who that is, the details say.
+   */
+  const namedSender = () => {
+    const f = facts();
+    if (!f) return null;
+    return isSelfAddress(f.fromId, self()) ? translate('transcript.deliveryFromMe') : shownSender(f.from, f.fromId, self());
+  };
+
+  const sender = () => {
+    const named = namedSender();
+    if (named) return named;
+    return translate(facts() ? 'transcript.deliveryUnknownSender' : 'transcript.deliveryLegacySender');
+  };
+
+  const details = () => deliveryDetails(props.data, translate);
+  const hasDetails = () => details().length > 0;
+
+  const source = () => mCtx() ? sourceLayout(props.data, { ...mCtx()!, translate, selfIdentity: self(), appName: namers.appName, chatName: namers.chatName }, props.vars) : null;
+  const sourceContent = () => (<>
+        <span class={deliveryAvatar} data-slot="delivery-avatar" data-avatar-state={avatarUrl() ? 'image' : 'empty'} aria-hidden="true">
+          <Show when={avatarUrl()}>
+            {(url) => (
+              <img
+                class={deliveryAvatarImage}
+                src={url()}
+                alt=""
+                draggable={false}
+                onError={() => {
+                  console.error(`[DeliveryCard] avatar failed to load for ${facts()?.fromId ?? 'unknown sender'}`);
+                  setFailedAvatar(url());
+                }}
+              />
+            )}
+          </Show>
+        </span>
+        <span data-slot="delivery-sender"><SenderName class={deliverySender} name={source()?.name.text ?? sender()} target={messageSenderTarget(facts())} /></span>
+        <Show when={facts()}>{(f) => <span class={deliveryRoute} data-slot="delivery-route">{source()?.via.text ?? routeLabel(f(), translate, namers)}</span>}</Show>
+  </>);
+
+  const lineH = () => mCtx()?.theme.fonts.body.lineHeight ?? 20;
 
   return (
     <div
       data-delivery-card={props.data.id}
-      data-delivery-route={cardFacts(props.data)?.route ?? 'legacy'}
+      data-delivery-route={facts()?.route ?? 'legacy'}
       data-facts-open={factsOpen() ? 'true' : 'false'}
       class={deliveryRoot}
       style={assignInlineVars(
@@ -460,24 +375,57 @@ function SingleDelivery(props: {
       )}
     >
       <Show when={!bodyOnly(props.data)}>
-        <DeliverySourceHeader
-          data={props.data}
-          ctx={props.ctx}
-          vars={props.vars}
-          anchorId={props.anchorId}
-          factsId={factsId()}
-          factsOpen={factsOpen()}
-          hasDetails={details().length > 0}
-          failedAvatar={failedAvatar()}
-          onAvatarFailed={setFailedAvatar}
-        />
-        <DeliveryQuotedReply data={props.data} ctx={props.ctx} />
+      <div class={deliveryHeader} data-slot="delivery-header">
+        <div class={deliveryFactsToggle}>
+          {sourceContent()}
+        <Show when={hasDetails()}>
+          <button
+            type="button"
+            class={deliveryFactsToggle}
+            data-collapse-id={factsId()}
+            data-collapse-anchor={props.anchorId ?? props.data.id}
+            aria-expanded={factsOpen() ? 'true' : 'false'}
+            aria-label={`${sender()}: ${facts() ? routeLabel(facts()!, translate, namers) : ''}: ${translate('transcript.deliveryDetails')}`}
+            title={translate('transcript.deliveryDetails')}
+          >
+            <span aria-hidden="true">{factsOpen() ? '▾' : '▸'}</span>
+          </button>
+        </Show>
+        </div>
+      </div>
+      <Show when={facts()?.replyTo}>
+        {(reply) => (
+          // A quoted card (a task, a question) reads as its words, not as the JSON it is stored as.
+          <button type="button" class={deliveryReply} data-slot="delivery-reply" title={quotedWords(reply().preview)}
+            style={!commands().onConversationReply && mCtx() ? { height: `${replyLayout(props.data, mCtx()!)?.height ?? lineH()}px`, 'white-space': 'pre-wrap', overflow: 'visible' } : undefined}
+            disabled={!commands().onConversationReply} aria-label={translate('transcript.showOriginalMessage')}
+            onClick={() => commands().onConversationReply?.(props.data.conversationReply?.itemId ?? reply().messageId)}>
+            {replyLayout(props.data, { ...mCtx()!, commands: commands(), selfIdentity: self(), translate })?.text ?? translate('transcript.deliveryReplyTo', {
+              from: shownSender(reply().from, reply().fromId, self()) ?? reply().fromId,
+              preview: quotedWords(reply().preview),
+            })}
+          </button>
+        )}
+      </Show>
       </Show>
       <div data-gugu-body="visible" style={{ 'margin-top': bodyOnly(props.data) ? '0' : `${props.vars.gap}px` }}>
         <UserMessageCard data={props.data} ctx={props.ctx} vars={props.messageVars} />
       </div>
       <Show when={!bodyOnly(props.data) && factsOpen() && details().length > 0}>
-        <DeliveryFactsPanel data={props.data} ctx={props.ctx} details={details()} />
+        <div class={deliveryFacts} data-slot="delivery-facts" role="list">
+          <For each={details()}>
+            {(entry) => (
+              <>
+                <span class={deliveryFactLabel} data-fact-label={entry.key}>
+                  {translate(`transcript.deliveryFact.${entry.key}`)}
+                </span>
+                <span class={deliveryFactValue} data-fact={entry.key} title={entry.value}>
+                  {mCtx() ? detailValueLayout(props.data, entry, mCtx()!).text : entry.value}
+                </span>
+              </>
+            )}
+          </For>
+        </div>
       </Show>
     </div>
   );

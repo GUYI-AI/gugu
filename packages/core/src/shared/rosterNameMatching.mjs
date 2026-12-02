@@ -27,16 +27,7 @@ function hasAsciiWordBoundary(text, start, end) {
 // behavior intact; the human composer adds only the opening-slot and fuzzy-normalization policy below.
 export function findRosterNameHits(users, content) {
   const text = String(content ?? '').normalize('NFC')
-  const byName = new Map()
-  for (const user of users) {
-    if (!user.display_name) continue
-    const name = String(user.display_name).normalize('NFC')
-    if (Array.from(name).length < 2) continue
-    const entry = byName.get(name) ?? { memberIds: new Set(), agentIds: new Set() }
-    entry.memberIds.add(String(user.id))
-    if (user.type === 'agent') entry.agentIds.add(String(user.id))
-    byName.set(name, entry)
-  }
+  const byName = rosterNamesOf(users)
   const candidates = [...byName.entries()]
     .map(([name, entry]) => ({
       name,
@@ -51,21 +42,42 @@ export function findRosterNameHits(users, content) {
   const claimed = []
   const hits = []
   for (const candidate of candidates) {
-    let from = 0
-    let matched = false
-    for (;;) {
-      const start = text.indexOf(candidate.name, from)
-      if (start < 0) break
-      const end = start + candidate.name.length
-      from = start + 1
-      if (claimed.some(([claimedStart, claimedEnd]) => start < claimedEnd && end > claimedStart)) continue
-      if (isAsciiOnly(candidate.name) && !hasAsciiWordBoundary(text, start, end)) continue
-      claimed.push([start, end])
-      matched = true
-    }
+    const matched = claimOccurrences(text, candidate.name, claimed)
     if (matched && candidate.agentIds.length) hits.push({ name: candidate.name, ids: candidate.agentIds })
   }
   return hits
+}
+
+/** Display names of two or more characters, each with the ids of the members (and of the agents) who carry it. */
+function rosterNamesOf(users) {
+  const byName = new Map()
+  for (const user of users) {
+    if (!user.display_name) continue
+    const name = String(user.display_name).normalize('NFC')
+    if (Array.from(name).length < 2) continue
+    const entry = byName.get(name) ?? { memberIds: new Set(), agentIds: new Set() }
+    entry.memberIds.add(String(user.id))
+    if (user.type === 'agent') entry.agentIds.add(String(user.id))
+    byName.set(name, entry)
+  }
+  return byName
+}
+
+/** Claims every unclaimed, word-bounded occurrence of name in text; true when at least one was claimed. */
+function claimOccurrences(text, name, claimed) {
+  let from = 0
+  let matched = false
+  for (;;) {
+    const start = text.indexOf(name, from)
+    if (start < 0) break
+    const end = start + name.length
+    from = start + 1
+    if (claimed.some(([claimedStart, claimedEnd]) => start < claimedEnd && end > claimedStart)) continue
+    if (isAsciiOnly(name) && !hasAsciiWordBoundary(text, start, end)) continue
+    claimed.push([start, end])
+    matched = true
+  }
+  return matched
 }
 
 function normalizedName(value) {

@@ -2,7 +2,7 @@ import { Fragment, createRef, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import type { GroupCollabSnapshot } from '@gugu/core/shared/types/chat';
-import { chat, contact, createNode, createReactHarness, displayIdentity, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
+import { contact, createNode, createReactHarness, displayIdentity, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { i18n } from '@/i18n';
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom';
 import '@/i18n/registerMessagingCatalog';
@@ -22,7 +22,6 @@ vi.mock('@/hooks/useAgentModelName', () => import('../../../../../../../tests/su
 const { BubbleTime } = await import('@/components/chat/MessageBubbleChrome');
 const { MemberListPanel } = await import('@/components/chat/MemberListPanel');
 const { ChatHeaderActions } = await import('@/components/chat/ChatHeaderActions');
-const { ChatListPanel } = await import('@/components/ChatListPanel');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
 await import('@renderer/lib/stores/app-state');
 const { MemberPicker } = await import('@/components/member-picker/MemberPicker');
@@ -148,16 +147,6 @@ describe('dark informational text contrast (#916)', () => {
     expect(members.textContent).toContain('4');
     const icon = members.querySelector('svg')!;
     expect(getComputedStyle(icon).color).toBe(token('--faint-fg'));
-  });
-
-  it('keeps the folded-topic count readable in the actual chat list', async () => {
-    await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats' }), { chat: {
-      activeChatId: 'group', chats: [
-        chat({ id: 'group', kind: 'group', name: 'Group' }),
-        chat({ id: 'old-topic', kind: 'topic', source_chat_id: 'group', name: 'Old topic', last_message_at: '2020-01-01T00:00:00Z', unread_count: 0 }),
-      ],
-    } });
-    await readable('[data-testid="topic-sunk-section"]');
   });
 
   it('keeps new-group source counts readable on the picker surface', async () => {

@@ -1788,6 +1788,35 @@ test('a failed heartbeat changes admission state and other healthy signals canno
   } finally { await fx.close() }
 })
 
+test('the live phone manifest changes only after the new configuration is accepted', async () => {
+  let release, configureStarted, getManifest
+  const configuring = new Promise((resolve) => { configureStarted = resolve })
+  const accepted = new Promise((resolve) => { release = resolve })
+  const fx = await fixture(async () => assert.fail('reconfiguration does not start a turn'), {
+    prepare: ({ cloud }) => {
+      cloud.configure = async () => { configureStarted(); await accepted }
+    },
+    actionFactory: async ({ getManifest: manifest }) => {
+      getManifest = manifest
+      return { tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }
+    },
+  })
+  const manifest = [{ name: 'calendar.events.list', group: 'calendar', available: true }]
+  const deviceRow = { ...fx.config.deviceRow, capabilities: { actions: { v: 1, actions: manifest } } }
+  const reconfigured = fx.host.handle({ type: 'configure', config: { ...fx.config, deviceRow } })
+  try {
+    await configuring
+    assert.deepEqual(getManifest(), [])
+    assert.deepEqual(fx.devices[0].capabilities.actions.actions, [])
+
+    release()
+    await reconfigured
+    assert.deepEqual(getManifest(), manifest)
+    assert.deepEqual(fx.devices[0].capabilities.actions.actions, manifest)
+    assert.equal(fx.host.state().ready, true)
+  } finally { release(); await fx.close() }
+})
+
 test('closing the task host withdraws runtimes and preserves its owner-scoped device version', async () => {
   const fx = await fixture(async () => ({ status: 'done', text: '[NO_REPLY]' }))
   try {

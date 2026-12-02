@@ -49,7 +49,7 @@ export function useMarketDevicePicker<Reading, Plan>({
   const devices = opened
     ? [...remoteHostsStore.hosts.values()]
       .map(({ device }) => device)
-      .filter((device) => !device.isCurrentMachine && !device.assistantHome)
+      .filter((device) => !device.isCurrentMachine && !device.cloudComputerHost)
       .sort((a, b) => a.label.localeCompare(b.label))
     : [];
   useEffect(() => remoteHostsStore.start(), []);

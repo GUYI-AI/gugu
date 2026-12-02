@@ -301,6 +301,30 @@ export class OpenFile {
       this.self.id = String(this.doc.clientID);
       this.observe();
     };
+    this.observeReplica(provider, socket);
+    if (!staged) take();
+    // Set before it attaches, so the sync carries it: on a new replica, the others see this page again at once.
+    this.publishPresence(provider.awareness);
+    provider.attach();
+    try {
+      await ready;
+    } catch (error) {
+      // A staged replica that never became the file's (refused — the epoch moved on again — or taken back meanwhile)
+      // goes here, or it stays on the page's socket for good and authenticates again on every reconnect. Out of the
+      // socket's map first: the service holds no connection for a key it refused, so a Close of ours would only wait
+      // at the service for the next Auth on it.
+      if (!taken) {
+        socket.configuration.providerMap.delete(provider.effectiveName);
+        provider.detach();
+        provider.destroy();
+        doc.destroy();
+      }
+      throw error;
+    }
+    return staged ? take : () => undefined;
+  }
+
+  private observeReplica(provider: HocuspocusProvider, socket: HocuspocusProviderWebsocket): void {
     // Until the file has taken it (`take`), a staged replica's events are not the file's.
     provider.on('status', ({ status }: { status: string }) => {
       if (this.provider !== provider) return;
@@ -347,26 +371,6 @@ export class OpenFile {
     provider.on('stateless', ({ payload }: { payload: string }) => {
       if (this.provider === provider) this.fromService(payload);
     });
-    if (!staged) take();
-    // Set before it attaches, so the sync carries it: on a new replica, the others see this page again at once.
-    this.publishPresence(provider.awareness);
-    provider.attach();
-    try {
-      await ready;
-    } catch (error) {
-      // A staged replica that never became the file's (refused — the epoch moved on again — or taken back meanwhile)
-      // goes here, or it stays on the page's socket for good and authenticates again on every reconnect. Out of the
-      // socket's map first: the service holds no connection for a key it refused, so a Close of ours would only wait
-      // at the service for the next Auth on it.
-      if (!taken) {
-        socket.configuration.providerMap.delete(provider.effectiveName);
-        provider.detach();
-        provider.destroy();
-        doc.destroy();
-      }
-      throw error;
-    }
-    return staged ? take : () => undefined;
   }
 
   private observe(): void {

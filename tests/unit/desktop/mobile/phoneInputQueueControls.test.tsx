@@ -11,7 +11,7 @@ import { phoneQueueReady } from '@/components/session-watch/phone-input-queue'
 
 const { cancel, remote, snapshot } = vi.hoisted(() => ({ cancel: vi.fn(async () => ({ cancelled: true })), remote: vi.fn(async () => null), snapshot: vi.fn() }))
 const timeline = vi.hoisted(() => ({ changed: () => {}, unsubscribe: vi.fn(async () => {}) }))
-vi.mock('@/components/assistant/assistantTimelineClient', () => ({ assistantTimelineClient: () => ({ cancelSessionTurn: cancel, fetchSnapshot: snapshot,
+vi.mock('@/components/session-watch/sessionTimelineClient', () => ({ sessionTimelineClient: () => ({ cancelSessionTurn: cancel, fetchSnapshot: snapshot,
   subscribeSession: vi.fn(async () => {}), unsubscribeSession: timeline.unsubscribe,
   subscribeSessionEvents: (_d: string, _id: string, fn: () => void) => { timeline.changed = fn; return () => {} }, onLinkChange: () => () => {},
 }), changeConversationQueue: remote }))
