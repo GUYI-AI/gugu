@@ -235,16 +235,16 @@ async function applySymlink(guguHome: string, link: GeneratedSymlink): Promise<v
   }
   if (sourceKind === 'missing') {
     if (link.optionalSource) return
-    throw new Error(`Session symlink source does not exist: ${link.sourcePath}`)
+    throw Object.assign(new Error(`Session symlink source does not exist: ${link.sourcePath}`), { code: 'ENOENT' })
   }
   const target = within(guguHome, link.path, 'Session symlink')
   const targetKind = await pathKind(target)
   if (targetKind === 'symlink') {
     const current = resolve(dirname(target), await readlink(target))
     if (current === resolve(link.sourcePath)) return
-    throw new Error(`Session symlink conflict at '${target}'`)
+    throw Object.assign(new Error(`Session symlink conflict at '${target}'`), { code: 'EEXIST' })
   }
-  if (targetKind !== 'missing') throw new Error(`Session symlink conflict at '${target}'`)
+  if (targetKind !== 'missing') throw Object.assign(new Error(`Session symlink conflict at '${target}'`), { code: 'EEXIST' })
   await mkdir(dirname(target), { recursive: true })
   await symlink(link.sourcePath, target, sourceKind === 'directory' ? directoryLinkType(link.sourcePath) : 'file')
 }
@@ -313,7 +313,8 @@ async function retireArtifacts(
 export interface UnmountedSkill {
   skill: string
   path: string
-  reason: string
+  /** The error's code (EPERM, EEXIST…): what the transcript says. Its message stays in the log. */
+  code: string
 }
 
 /** The transcript row for the skills a start could not mount: one row naming them all, the reasons on hover. */
@@ -325,7 +326,7 @@ export function skillUnmountedNotice(unmounted: readonly UnmountedSkill[]): {
   if (unmounted.length === 0) return null
   return {
     code: 'skill-unmounted',
-    detail: unmounted.map((entry) => `${entry.skill}: ${entry.reason}`).join('\n'),
+    detail: unmounted.map((entry) => `${entry.skill}: ${entry.code}`).join('\n'),
     effectiveValue: unmounted.map((entry) => entry.skill).join(', '),
   }
 }
@@ -353,9 +354,9 @@ export async function applySessionMaterialization(input: {
     try {
       await applySymlink(guguHome, link)
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
-      createLogger('skill-mount').error({ skill: link.skill, path: link.path, reason }, `skipped skill '${link.skill}': ${reason}`)
-      unmountedSkills.push({ skill: link.skill, path: link.path, reason })
+      const code = String((error as NodeJS.ErrnoException).code ?? 'unknown')
+      createLogger('skill-mount').error({ skill: link.skill, path: link.path, code, err: error }, `skipped skill '${link.skill}' (${code})`)
+      unmountedSkills.push({ skill: link.skill, path: link.path, code })
     }
   }
   for (const overlay of input.materialization.directorySymlinkOverlays ?? []) {
