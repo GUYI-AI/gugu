@@ -138,22 +138,21 @@ export async function createAcpAgentConnection(
 
   const stderrTail = captureAdapterStderr(handle, connectionScope, logger, onStderrLine);
 
-  let actualExitObserved = false;
+  const observed = { exit: false, close: false };
   connectionScope.add(() => {
     // 已退出由进程宿主识别；其它失败交给 scope 的 cleanup-error 出口。
-    if (!actualExitObserved) handle.kill('SIGTERM');
+    if (!observed.exit) handle.kill('SIGTERM');
   });
 
   const processClosed = onceProcessClosed(handle, logger);
-  let processExited = false;
-  void processClosed.then(() => { processExited = true; });
+  void processClosed.then(() => { observed.close = true; });
   // #6360 `processClosed` 在「退出」与「进程 error」谁先到就落定;而适配器秒退时先到的常是
   // stdin 的 `write EPIPE`(进程 error),真正的退出码还在路上。
   // ⇒ 启动失败要报「它自己怎么说」时,落定的时刻是**这个进程自己的退出事件**,stderr 取那一刻已读到的。
   // ❌ 不等 stderr 读到 EOF:harness 拉起的孙进程继承了 stderr 还活着时(Bun / node 包装脚本常见),
   // 管道在父进程退出后也不会关,那就是永远等下去。卡住的孙进程归收树(#6353),不归失败原因。
   const processExit = new Promise<{ code: number | null; signal: string | null }>((resolve) => {
-    handle.onExit(exit => { actualExitObserved = true; resolve(exit); });
+    handle.onExit(exit => { observed.exit = true; resolve(exit); });
   });
 
   let connection: AcpAgentApi;
@@ -192,7 +191,7 @@ export async function createAcpAgentConnection(
       ...(agentVersion ? { agentVersion } : {}),
       pid: typeof handle.pid === 'number' ? handle.pid : null,
       stopProcess: async () => {
-        if (!actualExitObserved) handle.kill('SIGTERM');
+        if (!observed.exit) handle.kill('SIGTERM');
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
           await Promise.race([
@@ -218,20 +217,14 @@ export async function createAcpAgentConnection(
     // · 其余(它回了 JSON-RPC 错误、本地校验抛错……)⇒ 它可能还活着、不会自己退 ⇒ 当场停掉它,
     //   只报它此刻的 stderr 尾巴,并如实标 `stoppedByGugu`(别让 SIGTERM 冒充「它自己崩了」)。
     const cause = toSerializedError(e);
-    const transportLost = processExited
+    const transportLost = observed.close
       || cause.code === 'EPIPE'
       || cause.code === 'ECONNRESET'
       || /ACP connection closed/.test(cause.message);
-    let exit: AdapterExit;
-    let stoppedByGugu = false;
-    if (!transportLost) {
-      handle.kill('SIGTERM');
-      stoppedByGugu = true;
-      exit = { exitCode: null, signal: null, stderrTail: stderrTail.text() };
-    } else {
-      const exited = await processExit;
-      exit = { exitCode: exited.code, signal: exited.signal, stderrTail: stderrTail.text() };
-    }
+    const stoppedByGugu = !transportLost;
+    if (stoppedByGugu) handle.kill('SIGTERM');
+    const exited = transportLost ? await processExit : null;
+    const exit = { exitCode: exited?.code ?? null, signal: exited?.signal ?? null, stderrTail: stderrTail.text() };
     logger.error('createAcpAgentConnection: initialize failed', {
       error: e instanceof Error ? e.message : String(e),
       exitCode: exit.exitCode,
@@ -257,8 +250,9 @@ function captureAdapterStderr(
   let stderrPartial = '';
   // stderr 是裸字节流:多字节字符会跨 chunk 边界,逐 chunk `toString()` 会把它劈成两个 U+FFFD
   // (`tail-reader` / `managed-terminal` 都为此用 StringDecoder;这里是同一条理由)。
-  const stderrDecoder = new StringDecoder('utf8');
-  if (handle.stderr) {
+  const stderr = handle.stderr;
+  if (stderr) {
+    const stderrDecoder = new StringDecoder('utf8');
     const onStderr = (data: Buffer): void => {
       const text = stderrDecoder.write(data);
       stderrTail.push(text);
@@ -269,31 +263,23 @@ function captureAdapterStderr(
       }
       logger.debug('createAcpAgentConnection: agent stderr', { text: text.trim() });
     };
-    handle.stderr.on('data', onStderr);
-    connectionScope.add(() => {
-      handle.stderr?.off?.('data', onStderr);
-      handle.stderr?.removeListener?.('data', onStderr);
-    });
+    stderr.on('data', onStderr);
+    connectionScope.add(() => { stderr.off('data', onStderr); });
   }
   return stderrTail;
 }
 
 function initializedConnectionCapabilities(initialized: InitializeResponse) {
-  const supportsLoadSession = initialized.agentCapabilities?.loadSession === true;
-  const supportsResumeSession = initialized.agentCapabilities?.sessionCapabilities?.resume != null;
-  const supportsForkSession = initialized.agentCapabilities?.sessionCapabilities?.fork != null;
-  const supportsImagePrompt = initialized.agentCapabilities?.promptCapabilities?.image === true;
-  const initializeMeta = (initialized as InitializeResponse & { _meta?: unknown })._meta;
-  const supportsSteering = isSteeringCapability(initializeMeta);
-  const sessionMeta = (initialized.agentCapabilities?.sessionCapabilities as { _meta?: Record<string, unknown> | null } | undefined)?._meta;
-  const supportsInitialConfigOptions = sessionMeta?.[INITIAL_CONFIG_OPTIONS_META] === true;
+  const agent = initialized.agentCapabilities;
+  const session = agent?.sessionCapabilities;
+  const sessionMeta = (session as { _meta?: Record<string, unknown> | null } | undefined)?._meta;
   return {
-    supportsLoadSession,
-    supportsResumeSession,
-    supportsForkSession,
-    supportsImagePrompt,
-    supportsSteering,
-    supportsInitialConfigOptions,
+    supportsLoadSession: agent?.loadSession === true,
+    supportsResumeSession: session?.resume != null,
+    supportsForkSession: session?.fork != null,
+    supportsImagePrompt: agent?.promptCapabilities?.image === true,
+    supportsSteering: isSteeringCapability(initialized._meta),
+    supportsInitialConfigOptions: sessionMeta?.[INITIAL_CONFIG_OPTIONS_META] === true,
   };
 }
 
@@ -310,7 +296,6 @@ async function reportReadyAdapterExit(
   },
 ): Promise<void> {
   const { handle, connectionScope, stderrTail, logger, connectionKey, providerId, onClosed } = context;
-  const closed = { kind: 'exit' as const, exitCode: exit.code, signal: exit.signal };
   // @@@5405 先把这棵树收干净,再把「进程没了」报出去 —— 顺序本身就是合同的一部分。
   // 报出去的下一步是宿主结算这一代平台额度(撤令牌 + 删那份 0600 settings 文档)。
   // 适配器被 SIGKILL 时它没机会收自己拉起的引擎,引擎 reparent 到 PID1 继续跑完手上的工具
@@ -336,8 +321,8 @@ async function reportReadyAdapterExit(
     connectionKey,
     providerId,
     pid: typeof handle.pid === 'number' ? handle.pid : null,
-    exitCode: exitCodeFromClosed(closed),
-    signal: signalFromClosed(closed),
+    exitCode: exit.code,
+    signal: exit.signal,
     stderrTailLines: stderrTail.lineCount(),
     stderrTail: stderrTail.text(),
     // 收掉了几个:0 与「没收」不是同一件事,所以这一格必须出现在每条退出记录上。
@@ -345,11 +330,7 @@ async function reportReadyAdapterExit(
     reapedPids,
     reapError,
   });
-  onClosed({
-    exitCode: exitCodeFromClosed(closed),
-    signal: signalFromClosed(closed),
-    stderrTail: stderrTail.text(),
-  });
+  onClosed({ exitCode: exit.code, signal: exit.signal, stderrTail: stderrTail.text() });
 }
 
 /**
@@ -385,19 +366,12 @@ function isSteeringCapability(meta: unknown): boolean {
 
 function onceProcessClosed(handle: AcpProcessHandle, logger: Logger): Promise<ProcessClosed> {
   return new Promise((resolve) => {
-    let settled = false;
-    const settle = (closed: ProcessClosed): void => {
-      if (settled) return;
-      settled = true;
-      resolve(closed);
-    };
-
     handle.onExit((exit) => {
-      settle({ kind: 'exit', exitCode: exit.code, signal: exit.signal });
+      resolve({ kind: 'exit', exitCode: exit.code, signal: exit.signal });
     });
     handle.onError((error) => {
       logger.error('createAcpAgentConnection: agent process error', { error: error.message });
-      settle({ kind: 'error', error, exitCode: handle.exitCode, signal: null });
+      resolve({ kind: 'error', error, exitCode: handle.exitCode, signal: null });
     });
   });
 }
@@ -504,14 +478,6 @@ function failClosedBeforeReady(closed: ProcessClosed): never {
     `ACP agent process exited before initialize completed `
       + `(code ${closed.exitCode ?? 'null'}, signal ${closed.signal ?? 'null'})`
   );
-}
-
-function exitCodeFromClosed(closed: ProcessClosed): number | null {
-  return closed.exitCode;
-}
-
-function signalFromClosed(closed: ProcessClosed): string | null {
-  return closed.signal;
 }
 
 /** 适配器 stderr 的滚动尾巴 —— 进程死了之后唯一还能问它「你最后说了什么」的地方。 */
