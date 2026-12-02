@@ -7,7 +7,7 @@ import { deviceMachineFor, type DeviceMachine } from '@gugu/core/shared/deviceMa
 import { supersededBy } from '../../lib/deviceSuperseded'
 import { rendererLogger } from '../../lib/log'
 import { useSshMachines } from '../../hooks/useSshMachines'
-import { useDevicesStore } from '../../store/devicesContext'
+import { useDevicesStore, type DevicesContextValue } from '../../store/devicesContext'
 import { Sheet } from '../ui/Sheet'
 import { Button } from '../ui/Button'
 import { DeviceMachineConfigurations, type DeviceConfigurationActions } from '../devices/DeviceMachineConfigurations'
@@ -24,40 +24,10 @@ type DialogState =
   | { kind: 'uninstall'; device: Device; machineKey?: string }
   | { kind: 'versions'; machineKey: string }
 
-export function useDeviceRemoval(machines: readonly DeviceMachine[], { onRemoved }: {
-  /** After each device this removes (one version of a machine counts): for a surface that reads what a removal changes. */
-  onRemoved?: () => void
-} = {}): {
-  /** undefined = this desktop's SSH registry not read yet. */
-  addressOf: (deviceId: string) => string | null | undefined
-  openRemove: (device: Device) => void
-  canRemoveDevices: (deviceIds: readonly string[]) => boolean
-  /**
-   * 经同一个确认页移除这些设备(同一台机器的版本;当前这台跳过)。传一台机器的全部 device_id = 移除整台机器,
-   * 每个版本都删;只传其中几个 = 只移除这几个版本。
-   */
-  openRemoveDevices: (deviceIds: readonly string[]) => void
-  openUninstall: (device: Device) => void
-  /** 一台机器有 ≥2 个版本时的「移除」:先列出版本,每个(当前这台除外)单独移除。 */
-  openVersions: (device: Device) => void
-  configurationActions: DeviceConfigurationActions
-  dialogs: ReactNode
-} {
-  const { t } = useTranslation('settings')
-  const { remove, listBoundAgents } = useDevicesStore()
-  const { addresses, forget } = useSshMachines()
-  const [dialog, setDialog] = useState<DialogState | null>(null)
+function useRemovalAgents(listBoundAgents: DevicesContextValue['listBoundAgents']) {
   const [agents, setAgents] = useState<BoundAgentsState>({ agents: [], loading: false, cascadeChecked: false })
   const [agentReadFailed, setAgentReadFailed] = useState(false)
   const agentRead = useRef(0)
-  const addressOf = useCallback((deviceId: string) => (addresses ? addresses.get(deviceId) ?? null : undefined), [addresses])
-  const endpoints = useMemo(() => machines.flatMap(machine => machine.configurations), [machines])
-  const removable = useMemo(() => endpoints.filter(device => !device.is_current_device), [endpoints])
-  const canRemoveDevices = useCallback((deviceIds: readonly string[]) => (
-    deviceIds.every(id => endpoints.some(device => device.device_id === id))
-    && removable.some(device => deviceIds.includes(device.device_id))
-  ), [endpoints, removable])
-
   const loadAgents = useCallback(async (devices: readonly Device[]) => {
     const read = ++agentRead.current
     setAgents({ agents: [], loading: true, cascadeChecked: false })
@@ -75,6 +45,23 @@ export function useDeviceRemoval(machines: readonly DeviceMachine[], { onRemoved
       setAgents({ agents: [], loading: false, cascadeChecked: false })
     }
   }, [listBoundAgents])
+
+  return { agents, setAgents, agentReadFailed, loadAgents }
+}
+
+function useRemovalDialogs(
+  machines: readonly DeviceMachine[],
+  agents: BoundAgentsState,
+  loadAgents: (devices: readonly Device[]) => Promise<void>,
+  removeDevice: (device: Device, cascade: boolean) => Promise<void>,
+) {
+  const [dialog, setDialog] = useState<DialogState | null>(null)
+  const endpoints = useMemo(() => machines.flatMap(machine => machine.configurations), [machines])
+  const removable = useMemo(() => endpoints.filter(device => !device.is_current_device), [endpoints])
+  const canRemoveDevices = useCallback((deviceIds: readonly string[]) => (
+    deviceIds.every(id => endpoints.some(device => device.device_id === id))
+    && removable.some(device => deviceIds.includes(device.device_id))
+  ), [endpoints, removable])
 
   const versionsOf = (machineKey?: string) => machines.find(machine => machine.key === machineKey)
   // 回到版本列表:那台还剩 ≥2 个版本才回去,否则就关掉。
@@ -105,18 +92,6 @@ export function useDeviceRemoval(machines: readonly DeviceMachine[], { onRemoved
     if (machine) setDialog({ kind: 'versions', machineKey: machine.key })
   }, [machines])
 
-  /** 移除 = 这个账号不再用这台机器;用 SSH 装上的,这台电脑也不再记得怎么连过去。 */
-  const removeDevice = useCallback(async (device: Device, cascade: boolean): Promise<void> => {
-    try {
-      await remove(device.device_id, { cascade })
-      await forget(device.device_id)
-    } catch (err) {
-      log.error({ err: String((err as Error)?.message ?? err), deviceId: device.device_id }, 'remove device failed')
-      throw err
-    }
-    onRemoved?.()
-  }, [remove, forget, onRemoved])
-
   const confirmRemove = async () => {
     if (dialog?.kind !== 'remove') return
     const { devices, machineKey } = dialog
@@ -131,20 +106,65 @@ export function useDeviceRemoval(machines: readonly DeviceMachine[], { onRemoved
     catch (error) { setDialog({ kind: 'remove', devices: left, removing: false, failed: messageForUser(error), machineKey }) }
   }
 
+  const versionsMachine = dialog?.kind === 'versions' ? versionsOf(dialog.machineKey) : undefined
+  return { dialog, setDialog, versionsMachine, canRemoveDevices, openRemove, openRemoveDevices, openUninstall, openVersions, back, confirmRemove }
+}
+
+function removalSelection(machines: readonly DeviceMachine[], dialog: DialogState | null) {
+  // 确认页说的是哪一台:整台机器(它的每个版本都在删除之列)说机器,否则说那个版本。
+  if (dialog?.kind !== 'remove' || dialog.devices.length === 0) return null
+  const machine = deviceMachineFor(machines, dialog.devices[0]!.device_id)
+  const whole = !machine || machine.configurations.every(device => dialog.devices.some(d => d.device_id === device.device_id))
+  return { ...dialog, device: whole && machine ? machine.device : dialog.devices[0]!, version: !whole }
+}
+
+export function useDeviceRemoval(machines: readonly DeviceMachine[], { onRemoved }: {
+  /** After each device this removes (one version of a machine counts): for a surface that reads what a removal changes. */
+  onRemoved?: () => void
+} = {}): {
+  /** undefined = this desktop's SSH registry not read yet. */
+  addressOf: (deviceId: string) => string | null | undefined
+  openRemove: (device: Device) => void
+  canRemoveDevices: (deviceIds: readonly string[]) => boolean
+  /**
+   * 经同一个确认页移除这些设备(同一台机器的版本;当前这台跳过)。传一台机器的全部 device_id = 移除整台机器,
+   * 每个版本都删;只传其中几个 = 只移除这几个版本。
+   */
+  openRemoveDevices: (deviceIds: readonly string[]) => void
+  openUninstall: (device: Device) => void
+  /** 一台机器有 ≥2 个版本时的「移除」:先列出版本,每个(当前这台除外)单独移除。 */
+  openVersions: (device: Device) => void
+  configurationActions: DeviceConfigurationActions
+  dialogs: ReactNode
+} {
+  const { t } = useTranslation('settings')
+  const { remove, listBoundAgents } = useDevicesStore()
+  const { addresses, forget } = useSshMachines()
+  const { agents, setAgents, agentReadFailed, loadAgents } = useRemovalAgents(listBoundAgents)
+  const addressOf = useCallback((deviceId: string) => (addresses ? addresses.get(deviceId) ?? null : undefined), [addresses])
+
+  /** 移除 = 这个账号不再用这台机器;用 SSH 装上的,这台电脑也不再记得怎么连过去。 */
+  const removeDevice = useCallback(async (device: Device, cascade: boolean): Promise<void> => {
+    try {
+      await remove(device.device_id, { cascade })
+      await forget(device.device_id)
+    } catch (err) {
+      log.error({ err: String((err as Error)?.message ?? err), deviceId: device.device_id }, 'remove device failed')
+      throw err
+    }
+    onRemoved?.()
+  }, [remove, forget, onRemoved])
+
+  const { dialog, setDialog, versionsMachine, canRemoveDevices, openRemove, openRemoveDevices, openUninstall, openVersions, back, confirmRemove } =
+    useRemovalDialogs(machines, agents, loadAgents, removeDevice)
+
   const configurationActions = useMemo<DeviceConfigurationActions>(() => ({
     remove: openRemove,
     uninstall: openUninstall,
     canUninstall: device => !!addressOf(device.device_id) && device.capabilities.host_kind === 'server',
   }), [openRemove, openUninstall, addressOf])
 
-  const versionsMachine = dialog?.kind === 'versions' ? versionsOf(dialog.machineKey) : undefined
-  // 确认页说的是哪一台:整台机器(它的每个版本都在删除之列)说机器,否则说那个版本。
-  const removing = (() => {
-    if (dialog?.kind !== 'remove' || dialog.devices.length === 0) return null
-    const machine = deviceMachineFor(machines, dialog.devices[0]!.device_id)
-    const whole = !machine || machine.configurations.every(device => dialog.devices.some(d => d.device_id === device.device_id))
-    return { ...dialog, device: whole && machine ? machine.device : dialog.devices[0]!, version: !whole }
-  })()
+  const removing = removalSelection(machines, dialog)
   const dialogs = <>
     {versionsMachine && versionsMachine.configurations.length > 1 && (
       <Sheet
