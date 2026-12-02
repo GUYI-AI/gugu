@@ -141,12 +141,14 @@ describe('SessionStartFailedView — the model needs a membership', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  // #4657 咕咕以外(harness 起不来)不带原因码:递它的原话一行,去掉路径,+ 重试。
-  it("passes on the harness's own words in one line, without local paths", async () => {
+  // #4657 咕咕以外(harness 起不来)不带原因码:递它的原话 + 重试。owner 12-02 msg:d7980b6d、msg:54458bdc:原话照原样,
+  // 路径、会话 id 都不替换。
+  it("passes on the harness's own words as they were raised, paths included", async () => {
     const onRetry = vi.fn();
+    const message = 'spawn codex ENOENT at /Users/someone/.local/bin/codex\n    at ChildProcess._handle';
     await render(
       <SessionStartFailedView
-        failure={{ ...failure, message: 'spawn codex ENOENT at /Users/someone/.local/bin/codex\n    at ChildProcess._handle' }}
+        failure={{ ...failure, message }}
         onRetry={onRetry}
         providerId="codex"
         onSwitchModel={() => {}}
@@ -154,25 +156,24 @@ describe('SessionStartFailedView — the model needs a membership', () => {
     );
     expect(container!.querySelector('[data-reason="harness"]')).not.toBeNull();
     const detail = container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent ?? '';
-    expect(detail).toBe('spawn codex ENOENT at [path]');
-    expect(container!.textContent).not.toContain('/Users/someone');
-    expect(container!.textContent).not.toContain('ChildProcess');
+    expect(detail).toBe(message);
     expect(container!.querySelector('[data-testid="session-start-switch-model"]')).toBeNull();
     act(() => button('session-start-retry').click());
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it("names the session it is looking at without its id", async () => {
+  it("keeps the session id the error names", async () => {
+    const message = 'session 0b8830f3-d2a0-478d-8b51-0c8e96f2a98c workspace is not ready';
     await render(
       <SessionStartFailedView
-        failure={{ ...failure, message: 'session 0b8830f3-d2a0-478d-8b51-0c8e96f2a98c workspace is not ready' }}
+        failure={{ ...failure, message }}
         onRetry={() => {}}
         providerId="codex"
         onSwitchModel={() => {}}
       />
     );
     const detail = container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent ?? '';
-    expect(detail).toBe('This session workspace is not ready');
+    expect(detail).toBe(message);
   });
 });
 

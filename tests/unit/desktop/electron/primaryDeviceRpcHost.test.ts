@@ -17,14 +17,14 @@ function loadDeviceRpcWiring() {
   const createSessionpageSessionDeviceRpcHandlers = vi.fn((_options?: PreviewOptions) => base)
   const passwordBetaRemoteHandlers = vi.fn(() => ({ vault: vi.fn() }))
   const readSessionpageOpenTarget = vi.fn<(_agent: string) => Promise<{ sessionId: string } | null>>().mockResolvedValue(null)
-  const liveSessionIdByAgent = vi.fn(() => 'live')
+  const boundSessionIdByAgent = vi.fn(() => 'live')
   const state = { bridgeReady: true }
   const globals = {
     createLogger: () => ({ warn: vi.fn() }),
     loadEmdashBridge: () => state.bridgeReady ? { createSessionpageSessionDeviceRpcHandlers, passwordBetaRemoteHandlers } : null,
     projectionDeviceRuntime: { track: vi.fn((handlers: typeof base) => handlers), options: {} },
     readSessionpageOpenTarget,
-    emdashAgentRegistry: { liveSessionIdByAgent },
+    emdashAgentRegistry: { boundSessionIdByAgent },
     serverUpdateRpcHandlers: () => ({ upgrade: vi.fn() }),
     deviceActionsRuntime: () => ({ rpcHandlers: () => ({ action: vi.fn() }) }),
     tunnelRpcHandlers: () => ({ tunnel: vi.fn() }),
@@ -44,7 +44,7 @@ function loadDeviceRpcWiring() {
   }) as (
     io?: { openTopicPublisher: (topic: string, event: string) => unknown },
   ) => typeof base
-  return { createHandlers, createSessionpageSessionDeviceRpcHandlers, passwordBetaRemoteHandlers, liveSessionIdByAgent, base, state, ...globals }
+  return { createHandlers, createSessionpageSessionDeviceRpcHandlers, passwordBetaRemoteHandlers, boundSessionIdByAgent, base, state, ...globals }
 }
 
 describe('primary device RPC wiring', () => {
@@ -66,9 +66,9 @@ describe('primary device RPC wiring', () => {
     expect(f.desktopFiles.handlers).toHaveBeenCalledExactlyOnceWith('realtime')
     f.readSessionpageOpenTarget.mockResolvedValueOnce({ sessionId: 'persisted' })
     await expect(options.preview.resolveSessionId('agent')).resolves.toBe('persisted')
-    expect(f.liveSessionIdByAgent).not.toHaveBeenCalled()
+    expect(f.boundSessionIdByAgent).not.toHaveBeenCalled()
     await expect(options.preview.resolveSessionId('agent')).resolves.toBe('live')
-    expect(f.liveSessionIdByAgent).toHaveBeenCalledExactlyOnceWith('agent')
+    expect(f.boundSessionIdByAgent).toHaveBeenCalledExactlyOnceWith('agent')
     options.preview.openPublisher('topic')
     expect(openTopicPublisher).toHaveBeenCalledExactlyOnceWith('topic', MESSAGE_PREVIEW_EVENT)
   })

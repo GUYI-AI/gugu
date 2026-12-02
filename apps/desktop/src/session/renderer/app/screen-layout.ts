@@ -35,8 +35,22 @@ export type ScreenBlockContent =
   /** 示例项目(#709):打包在 app 里的一个项目的样子,只有一份。 */
   | { kind: 'sample-project' };
 
-/** 能单独开成一扇窗的:会话、App(项目、对话这一轮只在主窗里)。 */
-export type WindowableContent = Extract<ScreenBlockContent, { kind: 'session' | 'app' }>;
+/** 能单独开成一扇窗的:会话、App、一个对话(群、话题、私聊;项目只在主窗里)。 */
+export type WindowableContent = Extract<ScreenBlockContent, { kind: 'session' | 'app' | 'chat' }>;
+
+/** 它能不能单独成窗:能 = 只留它这一样(拖起来的那份带着标题等多余的字段),不能 = null。 */
+export function windowableContent(content: ScreenBlockContent): WindowableContent | null {
+  switch (content.kind) {
+    case 'session':
+      return { kind: 'session', projectId: content.projectId, sessionId: content.sessionId };
+    case 'app':
+      return { kind: 'app', tabKind: content.tabKind };
+    case 'chat':
+      return { kind: 'chat', chatId: content.chatId };
+    default:
+      return null;
+  }
+}
 
 /**
  * 一块装的是哪一样(同一样东西只在一组的一块里):会话认会话 id,App 认页签类型,项目认项目 id,对话认对话 id。

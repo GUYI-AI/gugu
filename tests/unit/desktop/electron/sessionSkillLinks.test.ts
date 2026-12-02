@@ -67,7 +67,7 @@ describe('skill links in a session materialization', () => {
     })
 
     expect(result.unmountedSkills).toEqual([
-      { skill: 'gone', path: join(base, 'x-gone'), code: 'ENOENT' },
+      { skill: 'gone', path: join(base, 'x-gone'), reason: `Session symlink source does not exist: ${join(root, 'gone')}` },
     ])
     expect(await readlink(join(base, 'x-good'))).toBe(good)
   })

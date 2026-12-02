@@ -478,29 +478,29 @@ describe('conversation provider respawn state', () => {
 
     await provider.startSession(item);
     // 绑定 roster 身份是启动就绪的一部分(startSession 等它完成才返回)⇒ 一返回就该在,不用轮询。
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
     exitHandlers[0]?.({ exitCode: 0 });
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
     await expect(localSessionDeliveryTarget.tryInjectSessionMessage?.(item.id, {
       id: 'between-generations',
       text: 'must remain pending',
     })).resolves.toBe(false);
     await provider.stopSession(item.id);
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
 
     await provider.startSession(item);
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
     await provider.detachSession(item.id);
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
     await expect(localSessionDeliveryTarget.tryInjectSessionMessage?.(item.id, {
       id: 'while-detached',
       text: 'must remain pending while detached',
     })).resolves.toBe(false);
 
     await provider.startSession(item);
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
     await provider.stopSession(item.id);
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
   });
 
   it('fails task-TUI readiness when the local-session roster binding cannot be resolved', async () => {
@@ -515,7 +515,7 @@ describe('conversation provider respawn state', () => {
     const item = session({ id: 'droid-conversation', providerId: 'droid' });
 
     await expect(provider.startSession(item)).rejects.toThrow('roster unavailable');
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
   });
 
   // #6183: 新建任务时会话页那次 hydrate 是后到者 —— 它必须拿到在飞那次启动的结局,❌ 一个假的「起来了」。
@@ -592,7 +592,7 @@ describe('conversation provider respawn state', () => {
     // 替身在 respawn 延时之后才起,起来的就绪包含把身份绑回 roster;没有事件可等,轮询这个事实。
     await until(
       'replacement generation binds its roster identity',
-      () => localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid'),
+      () => localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid'),
       (ptySessionId) => ptySessionId === item.id,
     );
   });
@@ -1583,10 +1583,10 @@ describe('conversation provider respawn state', () => {
     await provider.startSession(item);
     await provider.detachSession(item.id);
     await provider.startSession(item);
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
     firstExitHandlers[0]?.({ exitCode: 0 });
 
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent('agent-droid')).toBe(item.id);
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent('agent-droid')).toBe(item.id);
     expect((provider as unknown as RespawnState).ptysBySession.get(
       makePtySessionId(item.projectId, item.id, item.id),
     )).toBe(secondPty);
