@@ -874,6 +874,7 @@ export default {
     "agents_one": "{{count}} agent"
   },
   "conversationCard": {
+    "groupDetailsHint": "Announcements, members",
     "rename": "Rename",
     "notifications": "Notifications",
     "details": "Details"

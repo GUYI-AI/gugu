@@ -1,10 +1,10 @@
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import type { ContentMenuEntry } from '@shared/content-context-menu';
 import { setSessionHostCopy } from '@main/core/host-copy';
 import { hostCatalog } from '../../../../../shared/host-localization';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   exec: vi.fn(),
@@ -25,6 +25,11 @@ const mocks = vi.hoisted(() => ({
   // 会把「产品码正确处理了异步」判成失败。
   clipboardWriteText: vi.fn(async () => {}),
 }));
+
+vi.mock('node:os', async importOriginal => {
+  const os = await importOriginal<typeof import('node:os')>();
+  return { ...os, homedir: vi.fn(os.homedir) };
+});
 
 vi.mock('node:child_process', () => ({
   exec: mocks.exec,
@@ -88,6 +93,12 @@ vi.mock('./utils', async importOriginal => ({
   checkMacMdfindQuery: mocks.checkMdfind,
   checkWindowsVisualStudio: mocks.checkVisualStudio,
 }));
+
+const filePathsRoot = await mkdtemp(join(await realpath(tmpdir()), 'gugu-app-paths-'));
+afterAll(() => rm(filePathsRoot, { recursive: true, force: true }));
+const testHome = join(filePathsRoot, 'home');
+await mkdir(testHome);
+vi.mocked(homedir).mockReturnValue(testHome);
 
 const { appService } = await import('./service');
 
@@ -223,13 +234,13 @@ describe('AppService.showItemInFolder', () => {
   });
 
   it('reveals the resolved path with Electron shell.showItemInFolder', async () => {
-    await appService.showItemInFolder(homedir());
+    await appService.showItemInFolder(testHome);
 
-    expect(mocks.showItemInFolder).toHaveBeenCalledWith(await realpath(homedir()));
+    expect(mocks.showItemInFolder).toHaveBeenCalledWith(testHome);
   });
 
   it('rejects paths outside the user home directory', async () => {
-    await expect(appService.showItemInFolder(tmpdir())).rejects.toThrow(
+    await expect(appService.showItemInFolder(filePathsRoot)).rejects.toThrow(
       'Path must be inside the user home directory'
     );
     expect(mocks.showItemInFolder).not.toHaveBeenCalled();
@@ -248,7 +259,7 @@ describe('AppService.openPath 与工作区', () => {
   });
 
   async function outsideHomeWorkspace(): Promise<{ root: string; file: string }> {
-    const root = await mkdtemp(join(await realpath(tmpdir()), 'gugu-openpath-ws-'));
+    const root = await mkdtemp(join(filePathsRoot, 'workspace-'));
     const file = join(root, '报表.xlsx');
     await writeFile(file, 'x');
     return { root, file };
