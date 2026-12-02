@@ -8,7 +8,7 @@
  */
 
 import { DEFAULT_THEME } from '@session-chat/core/theme';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createChatContext } from '@session-chat/chat-context';
 import type { SupportedLocale } from '@gugu/session-shared/format';
 import { createChatView } from '@session-chat/chat-view';
@@ -53,6 +53,32 @@ describe('createChatView', () => {
       changed();
       await until('Chinese history date is rendered', () => text() === `${oldYear}年1月15日 09:00`);
       expect(host.querySelector('[data-slot="day-separator"]')).toBe(row);
+    } finally {
+      view.dispose(); state.dispose(); ctx.dispose(); host.remove();
+    }
+  });
+
+  it('publishes the mounted handle and keeps unspecified host padding', async () => {
+    const ctx = createChatContext({ locale: () => 'en-US', theme: DEFAULT_THEME });
+    const state = createChatState(ctx);
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;top:0;left:0;width:800px;height:600px;';
+    document.body.appendChild(host);
+    const mounted = vi.fn<(value: ReturnType<typeof createChatView>) => void>();
+    const view = createChatView({
+      context: ctx, state, parent: host, padTop: 24, padBottom: 32, onViewMounted: mounted,
+    });
+    const canvasHeight = () => host.querySelector<HTMLElement>('[data-chat-canvas]')?.offsetHeight ?? 0;
+    try {
+      await until('the public mount callback fires', () => mounted.mock.calls.length > 0);
+      expect(mounted).toHaveBeenCalledExactlyOnceWith(view);
+      await until('explicit padding is mounted', () => canvasHeight() > 0);
+      const before = canvasHeight();
+
+      view.setContentPadding({ bottom: 0 });
+      await until('zero bottom preserves the top', canvasHeight, (value) => value === before - 32);
+      view.setContentPadding({ top: 4 });
+      await until('top update preserves zero bottom', canvasHeight, (value) => value === before - 52);
     } finally {
       view.dispose(); state.dispose(); ctx.dispose(); host.remove();
     }
