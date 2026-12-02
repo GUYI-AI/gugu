@@ -19,6 +19,20 @@ import { spawnOwnedChild } from '@gugu/session-core/exec'
 import { signalProcessDescendantsSync } from '@gugu/session-core/acp/node'
 import { readAccountActivity } from './server-layout'
 
+function checkBootReadiness(data: string, pid: number | undefined, startedAt: number, ready: PromiseWithResolvers<void>) {
+  const activity = readAccountActivity(data, Date.now(), { pid, startedAt })
+  if (activity) {
+    ready.resolve()
+    return
+  }
+  try {
+    const old = JSON.parse(fs.readFileSync(path.join(data, 'activity.json'), 'utf8')) as { at?: unknown; pid?: unknown; startedAt?: unknown }
+    if (typeof old.at === 'number' && (typeof old.pid !== 'number' || typeof old.startedAt !== 'number')) {
+      ready.reject(new Error('Target does not publish PID-bound boot readiness; automatic handoff is unsupported'))
+    }
+  } catch { /* A partial old non-atomic write is not readiness. */ }
+}
+
 /** Same cold-account smoke as ci-linux-packages.sh, through the target's actual entry. */
 export async function checkAccountBoot(binary: string): Promise<void> {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-boot-'))
@@ -36,15 +50,7 @@ export async function checkAccountBoot(binary: string): Promise<void> {
     fs.mkdirSync(data, { recursive: true, mode: 0o700 })
     fs.writeFileSync(path.join(account, 'account.json'), '{}', { mode: 0o600 })
     const checkReady = () => {
-      if (!owned) return
-      const activity = readAccountActivity(data, Date.now(), { pid: owned.child.pid, startedAt })
-      if (activity) { ready.resolve(); return }
-      try {
-        const old = JSON.parse(fs.readFileSync(path.join(data, 'activity.json'), 'utf8')) as { at?: unknown; pid?: unknown; startedAt?: unknown }
-        if (typeof old.at === 'number' && (typeof old.pid !== 'number' || typeof old.startedAt !== 'number')) {
-          ready.reject(new Error('Target does not publish PID-bound boot readiness; automatic handoff is unsupported'))
-        }
-      } catch { /* A partial old non-atomic write is not readiness. */ }
+      if (owned) checkBootReadiness(data, owned.child.pid, startedAt, ready)
     }
     owned = spawnOwnedChild(binary, ['run-account', userId], {
       detached: true, stdio: ['ignore', 'pipe', 'pipe'],
