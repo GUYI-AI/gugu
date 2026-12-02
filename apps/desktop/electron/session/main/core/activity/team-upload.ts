@@ -54,9 +54,14 @@ export interface TeamActivityTransport {
 }
 
 const SERVICE_RETRY_DELAYS = [5_000, 30_000, BATCH_DELAY];
+const MAX_NEW_INVALID_ROWS = 3;
+const MAX_SPLIT_PROBES = 24;
+const validationLimit = () => new TeamActivityUploadError('refused', 'Team activity validation limit reached for this batch');
 
 export function createTeamActivityUpload(transport: TeamActivityTransport, journal: () => ActivityJournal | null) {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // Keep the journal durable. Only this process skips a row it isolated for this particular account.
+  const invalidByOwner = new Map<string, Set<string>>();
   let serviceAttempt = 0;
   let running = false;
   let requested = false;
@@ -67,22 +72,41 @@ export function createTeamActivityUpload(transport: TeamActivityTransport, journ
     return !stopped && journal() === source && transport.owner() === owner;
   }
 
-  async function send(owner: string, source: ActivityJournal, batch: Pending[]): Promise<void> {
-    if (!current(owner, source)) return;
-    try {
-      await transport.send(owner, batch);
-    } catch (error) {
-      if (!(error instanceof TeamActivityUploadError) || error.reason !== 'invalid-row') throw error;
-      if (batch.length === 1) {
-        transport.failed(error);
-        return; // Keep the original row pending. Later rows can still be acknowledged.
+  async function drain(owner: string, source: ActivityJournal, budget: { probes: number; confirmed: number }) {
+    const excluded = invalidByOwner.get(owner) ?? new Set<string>();
+
+    async function send(batch: Pending[], probe = false): Promise<void> {
+      if (!current(owner, source)) return;
+      if (probe) {
+        if (budget.probes >= MAX_SPLIT_PROBES) throw validationLimit();
+        budget.probes++;
       }
-      const middle = Math.floor(batch.length / 2);
-      await send(owner, source, batch.slice(0, middle));
-      await send(owner, source, batch.slice(middle));
-      return;
+      try {
+        await transport.send(owner, batch);
+      } catch (error) {
+        if (!(error instanceof TeamActivityUploadError) || error.reason !== 'invalid-row') throw error;
+        if (batch.length === 1) {
+          excluded.add(batch[0]!.eventId);
+          invalidByOwner.set(owner, excluded);
+          transport.failed(error);
+          if (++budget.confirmed >= MAX_NEW_INVALID_ROWS) throw validationLimit();
+          return;
+        }
+        const middle = Math.floor(batch.length / 2);
+        await send(batch.slice(0, middle), true);
+        await send(batch.slice(middle), true);
+        return;
+      }
+      if (!stopped && journal() === source) source.acknowledgeUpload(owner, batch.map(row => row.seq));
     }
-    if (!stopped && journal() === source) source.acknowledgeUpload(owner, batch[0]!.seq, batch[batch.length - 1]!.seq);
+
+    let after = 0;
+    while (current(owner, source)) {
+      const batch = source.pendingUpload(owner, after, excluded);
+      if (!batch.length) break;
+      await send(batch);
+      after = batch[batch.length - 1]!.seq;
+    }
   }
 
   function schedule(delay: number, action: () => void) {
@@ -97,19 +121,14 @@ export function createTeamActivityUpload(transport: TeamActivityTransport, journ
     clearTimeout(timer);
     timer = undefined;
     running = true;
+    const budget = { probes: 0, confirmed: 0 };
     try {
       while (requested && !stopped) {
         requested = false;
         retryOnConnection = false;
         const owner = transport.owner(), source = journal();
         if (!owner || !source) break;
-        let after = 0;
-        while (current(owner, source)) {
-          const batch = source.pendingUpload(owner, after);
-          if (!batch.length) break;
-          await send(owner, source, batch);
-          after = batch[batch.length - 1]!.seq;
-        }
+        await drain(owner, source, budget);
       }
     } catch (error) {
       if (error instanceof TeamActivityUploadError) {
@@ -127,7 +146,7 @@ export function createTeamActivityUpload(transport: TeamActivityTransport, journ
   }
   function wake() {
     serviceAttempt = 0;
-    if (!stopped) void flush();
+    if (!stopped) return flush();
   }
   return {
     owner: transport.owner,

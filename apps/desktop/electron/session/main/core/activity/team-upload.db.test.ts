@@ -103,7 +103,7 @@ describe('team activity delivery', () => {
     upload.stop();
   });
 
-  it('delivers valid neighbors from a rejected batch and retains the original invalid row for a later batch', async () => {
+  it('delivers valid neighbors from a rejected batch and retains the original invalid row for the next process', async () => {
     const invalid = teamActivityRpcError(400, { code: 'P0001', message: 'team_request_refused', details: '400', hint: 'invalid_request' });
     const delivered: string[] = [];
     let rejectRow = true;
@@ -127,9 +127,14 @@ describe('team activity delivery', () => {
     rejectRow = false;
     append('next');
     await vi.advanceTimersByTimeAsync(300_000);
-    expect(delivered).toEqual(['first', 'last', 'temporarily-invalid', 'next']);
-    expect(journal.pendingUpload('A').map(row => row.eventId)).toEqual(['unreadable']);
+    expect(delivered).toEqual(['first', 'last', 'next']);
+    expect(journal.pendingUpload('A').map(row => row.eventId)).toEqual(['temporarily-invalid', 'unreadable']);
     upload.stop();
+    const restarted = createTeamActivityUpload({ owner: () => 'A', send, failed: vi.fn() }, () => journal);
+    await restarted.wake();
+    expect(delivered).toEqual(['first', 'last', 'next', 'temporarily-invalid']);
+    expect(journal.pendingUpload('A').map(row => row.eventId)).toEqual(['unreadable']);
+    restarted.stop();
   });
 
   it('backs off server errors independently of other cloud responses, including a 503 inside a team refusal', async () => {
