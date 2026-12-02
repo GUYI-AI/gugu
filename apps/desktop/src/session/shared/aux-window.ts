@@ -4,6 +4,13 @@
  */
 export const AUX_WINDOW_NAME_PREFIX = 'gugu-aux:';
 
+/**
+ * 一扇咕咕子窗口建出来是藏着的(`show: false`),界面画进去、首帧有了内容才由主窗界面经这条通道请主进程露出来 ——
+ * ❌ 先露一扇空白窗再等内容(Mac 约 100 ms、Windows 约 630 ms 的白窗,轻窗基线 12-02)。参数是那扇窗的名字。
+ * 契约见 electron/aux-window.ts 的 registerAuxWindowShow。
+ */
+export const AUX_WINDOW_SHOW = 'aux-window:show';
+
 /** 构建角标也要浮在原生网页视图之上,不参与宿主文档里的网页遮挡判定。 */
 export const BUILD_TAG_WINDOW_NAME = `${AUX_WINDOW_NAME_PREFIX}build-tag`;
 

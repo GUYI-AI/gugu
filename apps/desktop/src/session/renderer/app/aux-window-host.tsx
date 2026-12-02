@@ -3,7 +3,8 @@ import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
-import { AUX_WINDOW_NAME_PREFIX } from '@shared/aux-window';
+import { AUX_WINDOW_NAME_PREFIX, AUX_WINDOW_SHOW } from '@shared/aux-window';
+import { desktopIpc } from '@/platform/desktopIpc';
 import type { BrowserWebviewElement } from '@renderer/features/browser/browser-webview-types';
 import { TabKindMark } from '@renderer/features/extensions/extension-mark';
 import { extensionSurfaceStore } from '@renderer/features/extensions/extension-surface-store';
@@ -96,10 +97,11 @@ const AuxWindowFrame = observer(function AuxWindowFrame({ window: aux }: { windo
     const stopLayer = setAuxLayer(doc, layer);
     auxWindows.setHandle(id, win);
     setMounted({ win, root, layer });
-    win.focus();
+    const stopReveal = revealWhenDrawn(win, `${AUX_WINDOW_NAME_PREFIX}${id}`);
 
     return () => {
       closingOurselves = true;
+      stopReveal();
       win.removeEventListener('focus', onFocus);
       win.removeEventListener('pagehide', onGone);
       stopHotkeys();
@@ -134,6 +136,57 @@ const AuxWindowFrame = observer(function AuxWindowFrame({ window: aux }: { windo
     mounted.root
   );
 });
+
+/** 界面画好了才露出来,最多等这么久(内容一直没来:照样露出来,记一条警告 —— ❌ 双击了却什么窗都没有)。 */
+const REVEAL_BOUND_MS = 1500;
+
+/**
+ * 子窗是藏着建的(electron/aux-window.ts `show: false`):等界面画进来 —— 这扇窗的页有了内容,对话的格子也有了内容
+ * (对话正文由壳另一棵树 portal 进来,比页本身晚到) —— 再过两帧,请主进程露出来(AUX_WINDOW_SHOW)。
+ * 露出来就是一扇画好的窗,❌ 一扇空白窗再等内容(轻窗基线 12-02:Mac 白约 100 ms、Windows 约 630 ms)。
+ * 没有桌面主进程(网页版的窗是浏览器开的,本来就露着):照旧给它焦点。
+ */
+function revealWhenDrawn(win: Window, name: string): () => void {
+  const ipc = desktopIpc();
+  if (!ipc) {
+    win.focus();
+    return () => {};
+  }
+  const doc = win.document;
+  let done = false;
+  const drawn = () => {
+    const page = doc.querySelector('[data-aux-window]');
+    if (!page?.firstElementChild) return false;
+    const slot = page.querySelector('[data-chat-slot]');
+    return !slot || slot.childElementCount > 0;
+  };
+  const show = () => {
+    if (!win.closed) void ipc.invoke(AUX_WINDOW_SHOW, name);
+  };
+  const reveal = (late: boolean) => {
+    if (done) return;
+    done = true;
+    observer.disconnect();
+    clearTimeout(bound);
+    if (late) {
+      log.warn('[aux-window] shown before its content was drawn', { name, boundMs: REVEAL_BOUND_MS });
+      show();
+      return;
+    }
+    // Two frames in that window: its first frame with the content is painted before it shows.
+    win.requestAnimationFrame(() => win.requestAnimationFrame(show));
+  };
+  // The opener's MutationObserver watches the child document (same process, as mirrorDocument does).
+  const observer = new MutationObserver(() => { if (drawn()) reveal(false); });
+  observer.observe(doc.body, { childList: true, subtree: true });
+  const bound = setTimeout(() => reveal(true), REVEAL_BOUND_MS);
+  if (drawn()) reveal(false);
+  return () => {
+    done = true;
+    observer.disconnect();
+    clearTimeout(bound);
+  };
+}
 
 function useWindowTitle(aux: AuxWindow): string {
   // 一枚页签的窗:标题是它那条会话(页签自己的名字由各类页签各自画,窗口标题认会话就够分清)。

@@ -155,7 +155,7 @@ import '@gugu/core/cloud/cloudComputer' // load order only: used by ./cloud-comp
 import '@gugu/core/cloud/optionalServices' // load order only: used by ./cloud-computer-client-host, ./device-free-credits-host, ./wechat/handoff-host
 import '@gugu/core/cloud/chatChannels' // load order only: used by ./wechat/handoff-host
 import '@shared/window-chrome-native' // load order only: used by ./main-window
-import { isOwnPage } from './aux-window'
+import { isOwnPage, registerAuxWindowShow } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
 import { requiredIpcString } from './ipc-args'
 import './phone-device-file' // load order only: used by ./local-session-actions
@@ -554,6 +554,7 @@ installDevtoolsLock((url) => {
 installPageFullscreen()
 registerContentContextMenus(ipcMain)
 registerHostLayer(ipcMain)
+registerAuxWindowShow(ipcMain)
 registerFileViewerMenus(app, () => hostCopy().fileViewerMenu, (error) => {
   processGoneLogger.error({ error: String(error) }, 'Content context menu failed')
 }, (host) => isOwnPage(host.getURL(), mainWindow?.webContents.getURL() ?? ''))
