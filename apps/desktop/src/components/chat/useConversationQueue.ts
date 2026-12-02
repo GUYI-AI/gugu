@@ -2,7 +2,7 @@ import { messageForUser } from '@/lib/userFacingError'
 import { useEffect, useRef, useState } from 'react'
 import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract'
 import type { ComposerQueuedPrompt } from '@gugu/session-ui/react/components'
-import { changeConversationQueue } from '../assistant/assistantTimelineClient'
+import { changeConversationQueue } from '@/components/session-watch/sessionTimelineClient'
 import { requestSendQueuedPromptNow } from '@renderer/features/sessions/acp/send-queued-prompt-now-flow'
 
 export type ConversationQueueTarget = { deviceId: string; sessionId: string; local: boolean; phoneHost?: boolean }

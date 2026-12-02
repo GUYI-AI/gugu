@@ -2,7 +2,7 @@ import type { AppMessageAction, AppSpawnAction, UnreachedMachine } from '@gugu/s
 import { agentReport, agentViewOf, type ListedSession } from '../../session/shared/extensions/agent-view'
 import type { ExtensionAgentView } from '../../session/shared/extensions/bridge-protocol'
 import { rendererLogger } from '../../lib/log'
-import { isAssistantHome } from '../../lib/assistantHome'
+import { isCloudComputer } from '../../lib/cloudComputerDevice'
 import { readCachedDevices } from '../../store/devicesCache'
 import { appDeviceId } from '../../session/shared/extensions/machine-call'
 import { directoryRows, liveDeviceSessions, rowOpens } from '../../session/shared/remote-sessions/session-directory'
@@ -21,7 +21,7 @@ export function phoneDispatch(app: { extensionId: string; extensionName: string 
   const rows = directoryRows(devices, live)
   const local = rows.filter((row) => phoneDispatchDeviceReady(row.deviceId) && rowOpens(row.session) && row.session.agent)
     .map((row) => `user:${row.session.agent!.userId}`)
-  const computers = visibleMachines(devices, (device) => isAssistantHome(device, null)).filter((device) => device.is_online)
+  const computers = visibleMachines(devices, (device) => isCloudComputer(device, null)).filter((device) => device.is_online)
     .sort((a, b) => b.last_seen_at.localeCompare(a.last_seen_at))
   const spawnOn = phoneSpawnTarget(computers, rows, context)
   function listAgents(): Promise<ExtensionAgentView[]>
@@ -57,7 +57,7 @@ export function phoneDispatch(app: { extensionId: string; extensionName: string 
     async spawn(prompt, spawn, selectedDevice) {
       const { device, ...options } = spawn
       const deviceId = selectedDevice ?? (device !== undefined ? appDeviceId(device) : spawnOn)
-      if (!deviceId || !visibleMachines(workspaceDevices(readCachedDevices()), (device) => isAssistantHome(device, null)).some((device) => device.device_id === deviceId && device.is_online)) throw new AppSendError('failed', 'No online computer is available to start this agent')
+      if (!deviceId || !visibleMachines(workspaceDevices(readCachedDevices()), (device) => isCloudComputer(device, null)).some((device) => device.device_id === deviceId && device.is_online)) throw new AppSendError('failed', 'No online computer is available to start this agent')
       const receipt = await request(deviceId, { action: 'spawn', prompt, spawn: options })
       return receipt.agentId
     },

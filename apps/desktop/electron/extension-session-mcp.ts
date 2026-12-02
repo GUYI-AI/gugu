@@ -4,7 +4,7 @@ import { readExtensionSkills } from './sessionpage/host-api/skill-folders'
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import type { AcpMcpServer } from './acp-engine-utils'
 import type { ExtensionProgram } from './sessionpage/host-api/extensions'
-import { resolvesInside } from './sessionpage/host-api/main-utilities'
+import { resolvesInside } from '@shared/extensions/path-containment'
 import { hostProgramLine, isConfinedToolProgram, programName, type ExtensionManifest } from '@shared/extensions/manifest'
 
 export { extensionServerName, readExtensionSkills } from './sessionpage/host-api/skill-folders'

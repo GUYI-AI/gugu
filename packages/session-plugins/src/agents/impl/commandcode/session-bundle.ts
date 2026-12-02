@@ -15,6 +15,7 @@ import {
   sessionMcpAuthorization,
   sessionMcpStdioConfig,
 } from '../../helpers/session-mcp';
+import { definedEnv } from '../../helpers/session-bundle-env';
 
 const VERSION = '1.17.0';
 const unverified = (unit: string): Degradation => ({
@@ -135,9 +136,7 @@ export function materializeCommandcodeSessionBundle(
   }
   return {
     argsAppend: [],
-    env: Object.fromEntries(
-      Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-    ),
+    env: definedEnv(bundle.env),
     configMerges: [{
       kind: 'json-merge',
       path: join(ctx.cwd, '.mcp.json'),

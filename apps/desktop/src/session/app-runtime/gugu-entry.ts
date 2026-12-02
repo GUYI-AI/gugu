@@ -130,6 +130,9 @@ function appFrameOf(error: unknown): { file: string; line: number } | null {
   return null;
 }
 
+interface UncaughtErrorEvent extends ErrorEvent { readonly error: unknown }
+interface UncaughtRejectionEvent extends PromiseRejectionEvent { readonly reason: unknown }
+
 function reportUncaught(report: (message: string) => Promise<unknown>): void {
   const said = new Set<string>();
   const say = (message: string) => {
@@ -141,14 +144,14 @@ function reportUncaught(report: (message: string) => Promise<unknown>): void {
     const error = thrown as { name?: unknown; message?: unknown } | null;
     return error && typeof error === 'object' && typeof error.message === 'string' ? `${String(error.name ?? 'Error')}: ${error.message}` : fallback;
   };
-  window.addEventListener('error', (event) => {
+  window.addEventListener('error', (event: UncaughtErrorEvent) => {
     const thrownAt = event.filename ? { file: event.filename, line: event.lineno } : null;
     // Thrown in the runtime's own file: the App's line that called it instead (below).
     const at = thrownAt?.file.includes(APP_RUNTIME_PREFIX) ? (appFrameOf(event.error) ?? thrownAt) : thrownAt;
     const where = at ? ` (${at.file.slice(at.file.lastIndexOf('/') + 1)}:${at.line})` : '';
     say(`Uncaught ${described(event.error, event.message)}${where}`);
   });
-  window.addEventListener('unhandledrejection', (event) => {
+  window.addEventListener('unhandledrejection', (event: UncaughtRejectionEvent) => {
     say(`Unhandled rejection: ${described(event.reason, String(event.reason))}`);
   });
   // A script or style sheet that cannot load — app.js importing a ./glue.js the bundle lacks: a blank page, and app_check

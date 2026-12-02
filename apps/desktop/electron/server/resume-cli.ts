@@ -1,4 +1,4 @@
-import { ATTACH_EXIT, HOST_RESUME_CALL } from '../sessionpage/host-api/server'
+import { ATTACH_EXIT, HOST_RESUME_CALL } from '../foundation/server/attach-protocol'
 import { callAccountProcess, accountRequestError } from './account-call'
 import { readServerAccount } from './server-layout'
 import { ownerTimeZoneFromEnvironment } from './owner-timezone'

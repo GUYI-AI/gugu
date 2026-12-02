@@ -3,19 +3,22 @@ import type { CanonicalPath } from '@gugu/session-core/files';
 import { db } from '@main/db/client';
 import { workspaces } from '@main/db/schema';
 import { isRetiredRemoteWorkspace } from '@main/core/workspaces/resolve-workspace-kind';
+import type { Workspace } from '@main/core/workspaces/workspace';
 import { workspaceRegistry } from '@main/core/workspaces/workspace-registry';
-import { sessionWorkspaceManager } from '../sessions/session-workspace-manager';
+export { resolveSession } from './resolve-session';
 
-/** 这条会话挂载出来的运行时;没挂着就是 null。 */
-export function resolveSession(_projectId: string, sessionId: string) {
-  return sessionWorkspaceManager.getSession(sessionId) ?? null;
+type WorkspaceRestorer = (projectId: string | undefined, workspaceId: string) => Promise<Workspace | null>;
+let restoreWorkspace: WorkspaceRestorer | undefined;
+
+export function setWorkspaceRestorer(restore: WorkspaceRestorer): void {
+  restoreWorkspace = restore;
 }
 
 export async function resolveWorkspace(projectId: string | undefined, workspaceId: string) {
   const cached = workspaceRegistry.get(workspaceId);
   if (cached) return cached;
-  const { workspaceBootstrapService } = await import('@main/core/workspaces/workspace-bootstrap-service');
-  return workspaceBootstrapService.ensureWorkspaceSetupForWorkspace(projectId, workspaceId);
+  if (!restoreWorkspace) throw new Error('Workspace restore is not wired');
+  return restoreWorkspace(projectId, workspaceId);
 }
 
 /**

@@ -10,6 +10,7 @@ import type { RuntimeManager } from '@main/core/runtime/types';
 import { log } from '@main/lib/logger';
 import type { FileTreeProjector } from '@main/core/files/file-tree/projector';
 import { createWorkspaceUploads, inWorkspace, streamFileRange, WorkspaceTransferError, type WorkspaceWriteChunk } from '@main/core/files/workspace-transfer';
+import { MACHINE_FILE_STREAM } from '@main/core/files/machine-file-streams';
 import { workingCopyEntry, workingCopyFolder } from './local-files';
 import { canonicalPath, inWorkingCopy, placeUnder, type CanonicalPath } from '@gugu/session-core/files';
 
@@ -41,7 +42,7 @@ async function openGit(manager: Pick<RuntimeManager, 'acquire'>, root: string): 
 
 async function openView(place: WorkspacePlace): Promise<View> {
   // Imported when used: a page let go of (`releaseWorkingCopies`) must not load the workspace stack to do it.
-  const { localRootOf } = await import('./app-files');
+  const { localRootOf } = await import('./app-workspace-location');
   const { workspaceRoot: root, projectId, workspaceId } = await localRootOf(place);
   await requireAgentFileTreeAccess(root);
   const [{ acquireWorkspaceRuntime }, { runtimeManager }, { FileTreeProjector: Projector }] = await Promise.all([
@@ -175,7 +176,7 @@ async function outsideFile(place: WorkspacePlace, file: string, handed: HandedFi
  * the machine the file is on, with the working copy's bound and private storage shut.
  */
 export async function fileRootOf(place: WorkspacePlace, file: string, handed: HandedFile): Promise<{ root: CanonicalPath; path: string }> {
-  const { localRootOf } = await import('./app-files');
+  const { localRootOf } = await import('./app-workspace-location');
   // A working copy is handed over whole, so its whole tree is checked; a file named outside it only itself, by what reads it.
   if (!path.isAbsolute(file)) {
     const { workspaceRoot: root } = await localRootOf(place);
@@ -246,6 +247,21 @@ export function createWorkingCopyStreamer(owner: () => Promise<string>, workspac
   };
 }
 
+/**
+ * The streams a machine's device link serves for its working copies, keyed by stream type: `files.stream` to `owner`'s
+ * own account. A `place`'s workspace is resolved here, on first use (its module opens the database).
+ */
+export function workingCopyStreams(owner: () => Promise<string>) {
+  return {
+    [MACHINE_FILE_STREAM]: createWorkingCopyStreamer(owner, async (projectId, workspaceId) => {
+      const { resolveWorkspace } = await import('@main/core/projects/utils');
+      const workspace = await resolveWorkspace(projectId, workspaceId);
+      if (!workspace) throw new Error(`No workspace ${workspaceId} in project ${projectId}`);
+      return workspace.path;
+    }),
+  };
+}
+
 /** A file's size is the disk's to limit: the parts go to disk as they come, whatever the file's length. */
 const uploads = createWorkspaceUploads({ maxBytes: Number.MAX_SAFE_INTEGER });
 
@@ -292,7 +308,7 @@ export async function writeWorkingCopyChunk(place: WorkspacePlace, chunk: Worksp
 export async function watchWorkingCopy(place: WorkspacePlace, folder: string | undefined, hear: (change: ExtensionFileChangeBatch) => void): Promise<() => void> {
   const session = workspaceSession(place);
   const { sessionMachine } = await import('./app-programs-elsewhere');
-  const { localRootOf, hearElsewhere } = await import('./app-files');
+  const { localRootOf, hearElsewhere } = await import('./app-workspace-location');
   if (session && await sessionMachine(session).catch(() => null)) return hearElsewhere(session, { folder: folder ?? '' }, hear);
   const { workspaceRoot: root } = await localRootOf(place);
   await requireAgentFileTreeAccess(root);

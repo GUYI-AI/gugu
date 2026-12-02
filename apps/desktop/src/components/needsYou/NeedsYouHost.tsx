@@ -6,7 +6,6 @@ import { isNeedsYou } from '@gugu/core/shared/agentStatusPresentation'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { sessionPresentation } from '@/lib/agent-wait/watch-status'
 import { followLink } from '@/lib/guguLinks'
-import { readAssistantShellBridge } from '@/lib/assistantShellBridge'
 import { Bell, ChevronLeft } from '@/lib/icons'
 import { installShellSlots, readShellSlots } from '@/lib/shellSlots'
 import { setSidebarNotificationsOpen, useSidebarNotificationsOpen } from '@/lib/sidebarChatsBridge'
@@ -23,7 +22,9 @@ import { rowKeyActivate } from '../contacts/contactsPanelStyles'
 import { NOTIFICATION_LIST_SLOT_PREFIX, NOTIFICATION_TOGGLE_SLOT_PREFIX } from './NotificationSlot'
 import { NeedsYouTaskRow } from './NeedsYouTaskRow'
 import { GrowingList } from '@gugu/session-ui/react/growing-list'
-import { isAssistantAgent } from '@/session/renderer/features/assistant/assistant-lineage'
+import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant'
+import { retiredAssistantChatId } from '@/lib/retiredAssistantRoutes'
+import { readShellIdentityBridge } from '@/lib/shellIdentity'
 import { markNeedsYouTaskSeen, useNeedsYouTasks, type NeedsYouTask } from './useNeedsYouTasks'
 import { passwordNotifications, usePasswordVault, openPasswordRequest, openPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
 import { promptedRequests } from '../password/passwordModel'
@@ -92,18 +93,17 @@ export const NeedsYouHost = observer(function NeedsYouHost() {
       </div>}
       <GrowingList scroller={scroller} count={tasks.length} getKey={index => taskKey(tasks[index]!)} estimateSize={mobile ? mobileTaskRowEstimate : taskRowEstimate} renderLine={index => {
         const task = tasks[index]!
-        // The assistant's own session is the assistant, not a task of its: its row opens the assistant's chat, which the one
-        // decision (lib/assistantEntry.ts) sends to its App, or, when the App is not usable here, opens as any chat — never the
-        // task view, which has no place for it. The task view's read bit is not set by a chat, so this click sets it.
-        // Read at the click: the list does not follow the assistant's snapshot. On the desktop the popover closes, as a menu does.
+        // The retired assistant's own session is not a task: its row opens its chat as any chat (lib/retiredAssistantRoutes.ts), never
+        // the task view. The task view's read bit is not set by a chat, so this click sets it. Read at the click: the list does
+        // not follow the shell's snapshot. On the desktop the popover closes, as a menu does.
         const openTask = () => {
           if (!mobile) setSidebarNotificationsOpen(false)
           const failure = sessionPresentation(task.session, true)?.tone === 'error'
           if (failure) void markRead([task])
-          const assistant = readAssistantShellBridge()?.getSnapshot()
-          if (!assistant?.chatId || !isAssistantAgent(task.session.agent?.userId, assistant.assistant?.id)) return followLink({ kind: 'session', sessionId: task.session.conversationId, deviceId: task.deviceId })
+          const chatId = retiredAssistantChatId()
+          if (!chatId || !isRetiredAssistantAgent(task.session.agent?.userId, readShellIdentityBridge()?.getSnapshot()?.retiredAssistant?.id)) return followLink({ kind: 'session', sessionId: task.session.conversationId, deviceId: task.deviceId })
           if (!failure) void markRead([task])
-          return followLink({ kind: 'chat', chatId: assistant.chatId })
+          return followLink({ kind: 'chat', chatId })
         }
         return <NeedsYouTaskRow task={task} mobile={mobile} emphasis={unread(task)} onClick={openTask} onKeyDown={rowKeyActivate(openTask)} />
       }} />

@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { compare, entries, explain, main, report, type Cruise } from '../../../scripts/checks/arch-ratchet.mts'
+import { compare, entries, explain, facadeNames, main, report, type Cruise } from '../../../scripts/checks/arch-ratchet.mts'
 
 const E = 'apps/desktop/electron'
 const STATIC = ['local', 'import']
@@ -94,6 +94,58 @@ describe('cycles', () => {
     expect(report(graph).cycle).toEqual({ groups: 1, modules: 2, imports: 2 })
     expect(report(graph).cycleWithLazyImports).toEqual({ groups: 1, modules: 3, imports: 4 })
     expect(report(graph, [`${E}/session/c`]).cycleWithLazyImports).toEqual({ groups: 1, modules: 1, imports: 1 })
+  })
+})
+
+describe('names root takes from the sessionpage facades', () => {
+  const facade = (name: string) => `${E}/sessionpage/host-api/${name}.ts`
+  const dependency = (name: string, from = '.') => ({ module: `${from}/sessionpage/host-api/${name}`, resolved: facade(name), dependencyTypes: STATIC })
+  const graph: Cruise = {
+    modules: [
+      { source: `${E}/main.ts`, dependencies: [dependency('app-host'), dependency('asks')] },
+      { source: `${E}/foundation/window.ts`, dependencies: [dependency('asks', '..')] },
+      { source: `${E}/session/host.ts`, dependencies: [dependency('asks', '..')] },
+      { source: `${E}/sessionpage/adapter.ts`, dependencies: [{ ...dependency('asks'), module: './host-api/asks' }] },
+      { source: `${E}/main.test.ts`, dependencies: [dependency('asks')] },
+      { source: facade('app-host'), dependencies: [] },
+      { source: facade('asks'), dependencies: [] },
+    ],
+  }
+  const sources: Record<string, string> = {
+    [`${E}/main.ts`]: [
+      `import { a, b as bee, type T } from './sessionpage/host-api/app-host'`,
+      `import type { U, a as alsoA } from './sessionpage/host-api/app-host'`,
+      `import * as asks from './sessionpage/host-api/asks'`,
+      `export { c } from './sessionpage/host-api/asks'`,
+      'export async function load() {',
+      `  const { d } = await import('./sessionpage/host-api/app-host')`,
+      `  const e = (await import('./sessionpage/host-api/app-host')).e`,
+      '  return [a, bee, asks, d, e]',
+      '}',
+      `export type V = import('./sessionpage/host-api/app-host').V`,
+    ].join('\n'),
+    [`${E}/foundation/window.ts`]: `import { f } from '../sessionpage/host-api/asks'\nexport const g = f`,
+  }
+  const read = (path: string) => {
+    if (!(path in sources)) throw new Error(`read outside root: ${path}`)
+    return sources[path]
+  }
+
+  test('counts each name once per facade across import forms, for root files only', () => {
+    expect(facadeNames(graph, read)).toEqual({
+      names: 10,
+      typeOnly: 3,
+      importers: 2,
+      byFacade: {
+        'app-host.ts': { names: 7, typeOnly: 3, list: ['T', 'U', 'V', 'a', 'b', 'd', 'e'] },
+        'asks.ts': { names: 3, typeOnly: 0, list: ['*', 'c', 'f'] },
+      },
+    })
+  })
+
+  test('the whole-tree report carries the count, an area report does not', () => {
+    expect(report(graph, [], [], read).hostApiNames?.names).toBe(10)
+    expect(report(graph, [`${E}/session/`])).not.toHaveProperty('hostApiNames')
   })
 })
 

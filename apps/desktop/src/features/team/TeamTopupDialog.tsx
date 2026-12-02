@@ -2,11 +2,12 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { refreshFailure, useReplica } from '@/lib/replica'
 import { teamTopupOrder, teamTopupQuote } from './replicas'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { serverNow } from '@gugu/core/shared/serverClock'
 import { useAuth } from '@/store/auth'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
-import { teamCnyCents, teamTopupAmount, type TeamCheckoutIntent, type TeamPayType } from '../../../shared/team-topup'
+import { teamCnyCents, teamTopupAmount, type TeamCheckoutIntent, type TeamPayType, type TeamTopupQuote } from '../../../shared/team-topup'
 import { useTeamSession } from './context'
 import { teamErrorCopy, teamMoney } from './copy'
 import { TeamDialog } from './TeamPrimitives'
@@ -21,6 +22,58 @@ function moveRadio<T extends number | string>(event: KeyboardEvent<HTMLDivElemen
 }
 
 const PRESETS = [100, 500, 1000]
+
+type TeamTopupCheckout = ReturnType<typeof createTeamTopupCheckout>
+/** The dialog's state setters that pay and restart move. */
+interface TopupSetters {
+  setAmountText(value: string): void; setCouponText(value: string): void; setCouponCode(value: string): void
+  setCustom(value: boolean): void; setMethod(value: TeamPayType): void; setIntent(value: TeamCheckoutIntent | null): void
+  setInitialized(value: boolean): void; setBusy(value: boolean): void; setError(value: string): void; setNotice(value: string): void
+}
+/** What one render of the dialog knows, read by an action it starts. */
+interface TopupView {
+  admin: boolean; initialized: boolean; busy: boolean; intent: TeamCheckoutIntent | null
+  current: TeamTopupQuote | null; method: TeamPayType
+}
+/** `alive` is false once the dialog is gone: nothing is set (or read back) after that. */
+type Alive = { readonly current: boolean }
+
+/** Open the entry: continue the stored order, or start the quote shown with the method chosen. */
+async function payTopup(checkout: TeamTopupCheckout, alive: Alive, t: TFunction<'team'>, view: TopupView, set: TopupSetters) {
+  const { admin, initialized, busy, intent, current, method } = view
+  if (!admin || !initialized || busy || (!intent && !current)) return
+  set.setBusy(true); set.setError(''); set.setNotice('')
+  try {
+    const accepted = intent ? await checkout.retry() : await checkout.start(current!, method)
+    if (alive.current) set.setIntent(accepted)
+  } catch (cause) {
+    if (alive.current) {
+      set.setError(teamErrorCopy(cause, t))
+      try { set.setIntent(checkout.read()) } catch (readError) { set.setError(teamErrorCopy(readError, t)); set.setInitialized(false) }
+    }
+  } finally { if (alive.current) set.setBusy(false) }
+}
+
+/** Replace an expired entry: check the original order, put its amount, method and coupon back, then refresh. */
+async function restartTopup(checkout: TeamTopupCheckout, alive: Alive, t: TFunction<'team'>, onSettled: () => Promise<void>,
+  view: Pick<TopupView, 'admin' | 'intent' | 'busy'>, set: TopupSetters) {
+  const { admin, intent, busy } = view
+  if (!admin || !intent || busy) return
+  set.setBusy(true); set.setError(''); set.setNotice('')
+  try {
+    const original = intent, checked = await checkout.restart()
+    if (!alive.current) return
+    set.setIntent(null); set.setAmountText(String(original.quote.credits)); set.setCustom(!PRESETS.includes(original.quote.credits)); set.setMethod(original.payType)
+    set.setCouponText(original.quote.couponCode ?? ''); set.setCouponCode(original.quote.couponCode ?? '')
+    set.setNotice(t(checked.status === 'paid' ? 'paymentPaid' : checked.status === 'pending' ? 'replacementReady' : 'paymentFinished'))
+    await onSettled()
+  } catch (cause) {
+    if (alive.current) {
+      set.setError(teamErrorCopy(cause, t))
+      try { set.setIntent(checkout.read()) } catch { set.setInitialized(false) }
+    }
+  } finally { if (alive.current) set.setBusy(false) }
+}
 
 export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPayment }: {
   onClose(): void; onSettled(): Promise<void>; openPayment?: OpenTeamPayment
@@ -68,36 +121,9 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
     } catch (cause) { setError(teamErrorCopy(cause, t)) }
   }, [settledOrder, checkout, onSettled, t, busy, intent, openPayment])
   const money = (value: string) => teamMoney(value, i18n.language)
-  async function pay() {
-    if (!admin || !initialized || busy || (!intent && !current)) return
-    setBusy(true); setError(''); setNotice('')
-    try {
-      const accepted = intent ? await checkout.retry() : await checkout.start(current!, method)
-      if (alive.current) setIntent(accepted)
-    } catch (cause) {
-      if (alive.current) {
-        setError(teamErrorCopy(cause, t))
-        try { setIntent(checkout.read()) } catch (readError) { setError(teamErrorCopy(readError, t)); setInitialized(false) }
-      }
-    } finally { if (alive.current) setBusy(false) }
-  }
-  async function restart() {
-    if (!admin || !intent || busy) return
-    setBusy(true); setError(''); setNotice('')
-    try {
-      const original = intent, checked = await checkout.restart()
-      if (!alive.current) return
-      setIntent(null); setAmountText(String(original.quote.credits)); setCustom(!PRESETS.includes(original.quote.credits)); setMethod(original.payType)
-      setCouponText(original.quote.couponCode ?? ''); setCouponCode(original.quote.couponCode ?? '')
-      setNotice(t(checked.status === 'paid' ? 'paymentPaid' : checked.status === 'pending' ? 'replacementReady' : 'paymentFinished'))
-      await onSettled()
-    } catch (cause) {
-      if (alive.current) {
-        setError(teamErrorCopy(cause, t))
-        try { setIntent(checkout.read()) } catch { setInitialized(false) }
-      }
-    } finally { if (alive.current) setBusy(false) }
-  }
+  const set: TopupSetters = { setAmountText, setCouponText, setCouponCode, setCustom, setMethod, setIntent, setInitialized, setBusy, setError, setNotice }
+  const pay = () => payTopup(checkout, alive, t, { admin, initialized, busy, intent, current, method }, set)
+  const restart = () => restartTopup(checkout, alive, t, onSettled, { admin, intent, busy }, set)
   if (!admin) return null
   const displayed = intent?.quote ?? current, tile = custom ? 'custom' : amount
   const choose = (value: number | 'custom') => { setCustom(value === 'custom'); if (value !== 'custom') setAmountText(String(value)) }

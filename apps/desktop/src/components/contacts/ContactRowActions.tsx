@@ -27,7 +27,6 @@ export interface ContactRowMenuActions {
   isPinned: boolean
   notifMuted: boolean
   onPin: () => void
-  onMarkUnread?: () => void
   onToggleNotif: () => void
   /** Leave / dissolve a group, delete a contact, archive my agent: each handler asks its confirmation itself. */
   onRemove: () => void
@@ -44,12 +43,11 @@ export function ContactRowContextMenu({
   isPinned,
   notifMuted,
   onPin,
-  onMarkUnread,
   onToggleNotif,
   onRemove,
 }: ContactRowMenuActions & { x: number; y: number; onClose: () => void }) {
   const { updateContactAlias, updateAgentProfile } = useContactsStore()
-  const { chats, markUnread } = useChatStore('chats', 'markUnread')
+  const { chats } = useChatStore('chats')
   const markRead = useMarkChatsRead()
   const [aliasOpen, setAliasOpen] = useState(false)
   // Base UI 选中菜单项后会回调 onOpenChange(false) → 宿主清 menuPos → 本组件整个卸载,弹窗还没挂就没了。
@@ -63,7 +61,6 @@ export function ContactRowContextMenu({
   const common: Record<string, () => void> = {
     ...(onStartChat ? { 'open-chat': onStartChat } : {}),
     ...(chat ? { 'mark-read': () => markRead(chat.id) } : {}),
-    ...(onMarkUnread ? { 'mark-unread': onMarkUnread } : chat ? { 'mark-unread': () => void markUnread(chat.id) } : {}),
     pin: onPin,
     notifications: onToggleNotif,
   }

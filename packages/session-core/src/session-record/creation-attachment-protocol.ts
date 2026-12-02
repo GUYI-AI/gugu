@@ -55,7 +55,7 @@ export function creationAttachmentIntentIdentity(ownerId: string, deviceId: stri
   const sorted = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(sorted);
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value)
-      .filter(([, v]) => v !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => [k, sorted(v)]));
+      .filter(([, v]: [string, unknown]) => v !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]: [string, unknown]) => [k, sorted(v)]));
     return value;
   };
   return JSON.stringify([ownerId, deviceId, sorted(request)]);

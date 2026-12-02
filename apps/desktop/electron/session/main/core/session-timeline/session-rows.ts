@@ -165,6 +165,19 @@ export function locateRow(row: SessionRow, managedOnly = false): SessionRecordLo
   });
 }
 
+/**
+ * The agent's own record file of a session (the `.jsonl` its harness writes), or null: no such session, a harness
+ * whose record is not found here, or a record kept in a database.
+ */
+export async function sessionRecordFile(sessionId: string) {
+  const row = readSessionRow(sessionId);
+  const location = row ? locateRow(row) : null;
+  if (!location?.supported) return null;
+  const { createSessionRecordSource } = await import('@gugu/session-core/session-record');
+  const path = await createSessionRecordSource(location.locator, { readMode: 'snapshot' }).recordPath?.().catch(() => null);
+  return path?.endsWith('.jsonl') ? { harness: location.locator.harness, path } : null;
+}
+
 /** Its agent keeps no record gugu reads, and gugu's journal has its turns. */
 export function journalOnly(row: SessionRow): boolean {
   return summaryRuntime(row.runtime) === 'acp' && sessionRecordHarnessForProvider(row.provider) === null && journalHasTurns(row.id);

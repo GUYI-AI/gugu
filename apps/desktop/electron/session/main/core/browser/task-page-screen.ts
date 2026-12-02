@@ -2,7 +2,7 @@ import type { ProjectionFrame, ProjectionHostPacket, ProjectionInput } from '@sh
 import { PROJECTION_FRAME_BYTES } from '@shared/extensions/projection-protocol';
 import type { TaskPageControl, TaskPageControlResult, TaskPageState } from '@shared/browser-task-page';
 import { ExtensionProjections } from '../extensions/extension-projections';
-import type { TaskPageScreenTarget } from '../../../../server/server-task-browser';
+import type { TaskPageScreenTarget } from './server-task-browser';
 
 /**
  * #1607 node 5 — a task's page, seen and taken over from another of the person's computers.
@@ -47,18 +47,21 @@ export function taskPageInput(input: ProjectionInput, frame: Pick<ProjectionFram
     }
     case 'wheel':
       return [{ method: 'Input.dispatchMouseEvent', params: { type: 'mouseWheel', ...at(input.x, input.y), modifiers, deltaX: input.deltaX, deltaY: input.deltaY } }];
-    case 'key': {
-      if (input.action === 'down') held.keys.add(input.key); else held.keys.delete(input.key);
-      const code = KEY_CODES[input.key] ?? (input.key.length === 1 ? input.key.toUpperCase().charCodeAt(0) : undefined);
-      // Enter acts (submits a form, adds a line) through the character it types: a key-down without it does nothing.
-      // Everything else that types arrives as text; the rest acts on its key code alone.
-      const typed = input.action === 'down' && input.key === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : null;
-      return [{ method: 'Input.dispatchKeyEvent', params: { type: input.action === 'down' ? (typed ? 'keyDown' : 'rawKeyDown') : 'keyUp', key: input.key, modifiers,
-        ...(code === undefined ? {} : { windowsVirtualKeyCode: code, nativeVirtualKeyCode: code }), ...typed } }];
-    }
+    case 'key':
+      return taskPageKeyInput(input, modifiers, held);
     case 'text':
       return [{ method: 'Input.insertText', params: { text: input.text } }];
   }
+}
+
+function taskPageKeyInput(input: Extract<ProjectionInput, { kind: 'key' }>, modifiers: number, held: HeldInput): CdpInput[] {
+  if (input.action === 'down') held.keys.add(input.key); else held.keys.delete(input.key);
+  const code = KEY_CODES[input.key] ?? (input.key.length === 1 ? input.key.toUpperCase().charCodeAt(0) : undefined);
+  // Enter acts (submits a form, adds a line) through the character it types: a key-down without it does nothing.
+  // Everything else that types arrives as text; the rest acts on its key code alone.
+  const typed = input.action === 'down' && input.key === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : null;
+  return [{ method: 'Input.dispatchKeyEvent', params: { type: input.action === 'down' ? (typed ? 'keyDown' : 'rawKeyDown') : 'keyUp', key: input.key, modifiers,
+    ...(code === undefined ? {} : { windowsVirtualKeyCode: code, nativeVirtualKeyCode: code }), ...typed } }];
 }
 
 /** Releases for everything a viewer still holds. */

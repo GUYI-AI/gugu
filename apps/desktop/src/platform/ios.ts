@@ -53,7 +53,7 @@ export const iosPlatform: AppPlatform = {
   },
   subscribeNotificationClicks(listener) {
     let active = true
-    const handle = LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
+    const handle = LocalNotifications.addListener('localNotificationActionPerformed', (event: { actionId: string; notification: { extra?: { chatId?: unknown } } }) => {
       if (active && event.actionId === 'tap') listener({ chatId: typeof event.notification.extra?.chatId === 'string' ? event.notification.extra.chatId : null })
     })
     return () => { active = false; void handle.then(value => value.remove()).catch(lifecycleError) }

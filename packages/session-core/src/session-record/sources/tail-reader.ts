@@ -1,5 +1,5 @@
 import { open, stat } from 'node:fs/promises';
-import { createReadStream, watch, type FSWatcher, type ReadStream } from 'node:fs';
+import { createReadStream, watch, type FSWatcher, type ReadStream, type Stats } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 import { pipeline } from 'node:stream/promises';
 import { createZstdDecompress } from 'node:zlib';
@@ -202,7 +202,7 @@ export class TailReader {
    * @returns 真的续上了 = true；续不上 = false（**什么都没读**，由调用方决定怎么重来）。
    */
   async resumeFrom(resume: TailResume, sink: LineSink): Promise<boolean> {
-    let info;
+    let info: Stats;
     try {
       info = await stat(this.path);
     } catch {

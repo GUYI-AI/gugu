@@ -18,6 +18,7 @@ import {
   parseOpenCodeFamilyConfig,
   type OpenCodeFamilyConfigSpec,
 } from '../../helpers/opencode-family-session-config';
+import { renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 import type {
   HarnessSessionSurface,
   SessionBundleDescriptor,
@@ -293,11 +294,6 @@ const MIMOCODE_FAMILY_CONFIG_SPEC: OpenCodeFamilyConfigSpec = {
   configEnvKey: MIMOCODE_CONFIG_ENV,
   runHomeSlug: 'mimocode-capability-runs',
 };
-
-/** 与 opencode 同一套：平台自述在前，身份在后。 */
-function renderPromptBlocks(blocks: SessionCapabilityBundle['promptBlocks']): string {
-  return (blocks.platform ?? '') + (blocks.identity ?? '');
-}
 
 /**
  * MiMo-Code 的物化。

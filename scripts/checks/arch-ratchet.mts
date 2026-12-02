@@ -3,16 +3,19 @@
 //   node scripts/checks/arch-ratchet.mts check    fails on a new entry, or on a listed entry that no longer exists
 //   node scripts/checks/arch-ratchet.mts prune    removes listed entries that no longer exist; never adds one
 //   node scripts/checks/arch-ratchet.mts report [--include <path prefix>]... [--exclude <path prefix>]...
+//                                                 (without either: also the names root takes from sessionpage/host-api)
 //   node scripts/checks/arch-ratchet.mts init     writes the baseline from scratch (only when the rules change)
 // Every mode runs dependency-cruiser over apps/, packages/ and scripts/ unless --graph <depcruise.json> is given;
 // --baseline <file> replaces scripts/checks/arch-baseline.txt.
 import { spawnSync } from 'node:child_process'
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import type * as TS from 'typescript'
 
-type Dependency = { resolved?: string; dependencyTypes?: string[]; coreModule?: boolean }
+type Dependency = { module?: string; resolved?: string; dependencyTypes?: string[]; coreModule?: boolean }
 export type Cruise = { modules: { source: string; dependencies?: Dependency[] }[]; summary?: { totalCruised?: number } }
 
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '../..')
@@ -186,7 +189,97 @@ export function explain(entry: string, kind: 'added' | 'fixed', baselinePath = B
     + '  This import closes a cycle (the two files reach each other through imports): move what both need into a module neither imports back.'
 }
 
-export function report(cruise: Cruise, include: string[] = [], exclude: string[] = []) {
+const FACADES = `${D}electron/sessionpage/host-api/`
+const isRoot = (path: string) => path.startsWith(`${D}electron/`)
+  && !path.startsWith(`${D}electron/session/`) && !path.startsWith(`${D}electron/sessionpage/`)
+type FacadeCount = { names: number, typeOnly: number }
+export type FacadeNames = FacadeCount & { importers: number, byFacade: Record<string, FacadeCount & { list: string[] }> }
+
+/**
+ * The names root (electron/ outside session/ and sessionpage/) takes from the sessionpage facades
+ * (sessionpage/host-api/*): one per facade and exported name, type imports included. `*` stands for a namespace
+ * import, a whole re-export or an `import()` whose names cannot be read; `default` for a default import. A name is
+ * type-only when every import of it is.
+ */
+export function facadeNames(cruise: Cruise, readSource = (path: string) => readFileSync(join(ROOT, path), 'utf8')): FacadeNames {
+  const ts = createRequire(import.meta.url)('typescript') as typeof TS
+  const typeOnlyByName = new Map<string, Map<string, boolean>>()
+  const importers = new Set<string>()
+  const add = (facade: string, name: string, typeOnly: boolean) => {
+    const names = typeOnlyByName.get(facade) ?? new Map<string, boolean>()
+    typeOnlyByName.set(facade, names)
+    names.set(name, (names.get(name) ?? true) && typeOnly)
+  }
+  for (const module of cruise.modules) {
+    if (!isProduction(module.source) || !isRoot(module.source)) continue
+    const facadeOf = new Map<string, string>()
+    for (const dependency of module.dependencies ?? []) {
+      if (dependency.module && dependency.resolved?.startsWith(FACADES)) facadeOf.set(dependency.module, dependency.resolved.slice(FACADES.length))
+    }
+    if (facadeOf.size === 0) continue
+    importers.add(module.source)
+    const facadeAt = (node: TS.Node | undefined) => (node && ts.isStringLiteralLike(node) ? facadeOf.get(node.text) : undefined)
+    // `import(...)` or `require(...)`: names destructured from it or read off it, else `*`.
+    const calledNames = (call: TS.Node): string[] => {
+      let node = call
+      while (ts.isAwaitExpression(node.parent) || ts.isParenthesizedExpression(node.parent)) node = node.parent
+      const parent = node.parent
+      if (ts.isVariableDeclaration(parent) && parent.initializer === node && ts.isObjectBindingPattern(parent.name)) {
+        return parent.name.elements.map(element => (element.dotDotDotToken ? '*'
+          : element.propertyName && ts.isIdentifier(element.propertyName) ? element.propertyName.text
+            : ts.isIdentifier(element.name) ? element.name.text : '*'))
+      }
+      if (ts.isPropertyAccessExpression(parent) && parent.expression === node) return [parent.name.text]
+      return ['*']
+    }
+    const visit = (node: TS.Node): void => {
+      if (ts.isImportDeclaration(node)) {
+        const facade = facadeAt(node.moduleSpecifier)
+        const clause = node.importClause
+        if (facade && clause) {
+          const typeOnly = clause.phaseModifier === ts.SyntaxKind.TypeKeyword
+          if (clause.name) add(facade, 'default', typeOnly)
+          if (clause.namedBindings && ts.isNamespaceImport(clause.namedBindings)) add(facade, '*', typeOnly)
+          else for (const element of clause.namedBindings?.elements ?? []) add(facade, (element.propertyName ?? element.name).text, typeOnly || element.isTypeOnly)
+        }
+      } else if (ts.isExportDeclaration(node)) {
+        const facade = facadeAt(node.moduleSpecifier)
+        if (facade) {
+          const clause = node.exportClause
+          if (clause && ts.isNamedExports(clause)) for (const element of clause.elements) add(facade, (element.propertyName ?? element.name).text, node.isTypeOnly || element.isTypeOnly)
+          else add(facade, '*', node.isTypeOnly)
+        }
+      } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
+        const facade = facadeAt(node.moduleReference.expression)
+        if (facade) add(facade, '*', node.isTypeOnly)
+      } else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword
+        || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) {
+        const facade = facadeAt(node.arguments[0])
+        if (facade) for (const name of calledNames(node)) add(facade, name, false)
+      } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+        const facade = facadeAt(node.argument.literal)
+        let qualifier = node.qualifier
+        while (qualifier && ts.isQualifiedName(qualifier)) qualifier = qualifier.left
+        if (facade) add(facade, qualifier ? qualifier.text : '*', true)
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(ts.createSourceFile(module.source, readSource(module.source), ts.ScriptTarget.Latest, true))
+  }
+  const byFacade: FacadeNames['byFacade'] = {}
+  for (const [facade, names] of [...typeOnlyByName].sort(([a], [b]) => a.localeCompare(b))) {
+    byFacade[facade] = { names: names.size, typeOnly: [...names.values()].filter(Boolean).length, list: [...names.keys()].sort() }
+  }
+  const counts = Object.values(byFacade)
+  return {
+    names: counts.reduce((sum, each) => sum + each.names, 0),
+    typeOnly: counts.reduce((sum, each) => sum + each.typeOnly, 0),
+    importers: importers.size,
+    byFacade,
+  }
+}
+
+export function report(cruise: Cruise, include: string[] = [], exclude: string[] = [], readSource?: (path: string) => string) {
   const inScope = (path: string) => (include.length === 0 || include.some(prefix => path.startsWith(prefix)))
     && !exclude.some(prefix => path.startsWith(prefix))
   const layer = entries(cruise).filter(entry => entry.startsWith('layer ') && inScope(importer(entry)))
@@ -207,6 +300,8 @@ export function report(cruise: Cruise, include: string[] = [], exclude: string[]
     layer: { total: layer.length, static: layer.length - lazy, lazy, files: new Set(layer.map(importer)).size, byRule },
     cycle: summarize(edges.filter(edge => !isLazy(edge))),
     cycleWithLazyImports: summarize(edges),
+    // The whole tree only: the count is about one boundary, not an area.
+    ...(include.length === 0 && exclude.length === 0 ? { hostApiNames: facadeNames(cruise, readSource) } : {}),
   }
 }
 

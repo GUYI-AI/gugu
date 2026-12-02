@@ -128,6 +128,9 @@ export const EXTENSION_CHOOSE_CREDENTIAL_METHOD = 'extensions.chooseCredential';
  */
 export const INSTALL_CONSENT_HUMAN_WINDOW_MS = 280_000;
 
+/** #7290 The largest App package `app_install { device, source_dir }` sends to another machine: the sender checks it, the receiver caps the upload at it. */
+export const FOLDER_PACKAGE_MAX_BYTES = 25 * 1024 * 1024;
+
 export type ExtensionInstallConsentOutcome =
   | 'confirmed'
   | 'declined'
@@ -249,8 +252,8 @@ export interface InstallAlsoOnMachine {
  * The person's other computers, each by name: what the install sheet offers to install on too (owner 10-16). Offline ones are
  * listed as well — the sheet greys them, as everywhere a machine is picked.
  */
-export const alsoOnMachines = (devices: readonly { id: string; label: string; assistantHome?: true }[], here: string | undefined, disabledReason?: string): InstallAlsoOnMachine[] =>
-  devices.filter((device) => device.id !== here && !device.assistantHome).map((device) => ({ id: device.id, label: device.label, ...(disabledReason ? { disabledReason } : {}) }));
+export const alsoOnMachines = (devices: readonly { id: string; label: string; cloudComputerHost?: true }[], here: string | undefined, disabledReason?: string): InstallAlsoOnMachine[] =>
+  devices.filter((device) => device.id !== here && !device.cloudComputerHost).map((device) => ({ id: device.id, label: device.label, ...(disabledReason ? { disabledReason } : {}) }));
 
 export const EXTENSION_INSTALL_CONSENT_METHOD = 'extensions.requestInstallConsent';
 /** D-31 The ask was answered elsewhere (or ran out): this window's sheet for it goes. */

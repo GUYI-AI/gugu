@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { ChatAreaPanel } from '../ChatAreaPanel'
-import type { AssistantChatHandlers } from '../assistant/AssistantChatSlot'
+import type { ChatSlotHandlers } from '@/components/chat/chatSlotHandlers'
 import { useReportChatOnScreen } from '../../lib/onScreenChat'
 import { installShellSlots, readShellSlots } from '../../lib/shellSlots'
 import { APP_CONVERSATION_SLOT_PREFIX, installAppConversationSurfaceBridge, noteAppConversationDrawn, publishAppConversationSurfaces } from '../../lib/appConversationSurfaceBridge'
@@ -33,7 +33,7 @@ const EMPTY: ReadonlyMap<string, HTMLElement> = new Map()
 export function AppConversationSurfaceHost({ visible, ...handlers }: {
   /** 会话页那一屏此刻摆在眼前(MainLayout 的 tab 在「任务」):与「助理」App 的聊天同一条判据。 */
   visible: boolean
-} & AssistantChatHandlers) {
+} & ChatSlotHandlers) {
   const { user } = useAuth()
   const ownerId = user?.id ?? null
   const installedReading = useInstalledApps(LOCAL_HOST)
@@ -117,7 +117,7 @@ function appSurfaceCandidates(
  */
 const AppConversationColumn = memo(function AppConversationColumn({ chatId, viewportKey, visible, ...handlers }: {
   chatId: string; viewportKey: string; visible: boolean
-} & AssistantChatHandlers) {
+} & ChatSlotHandlers) {
   useReportChatOnScreen(visible ? chatId : null)
   // A draft for this chat (`gugu.dispatch`) lands in this composer while it is drawn: the chat need not come up (MainLayout).
   useEffect(() => noteAppConversationDrawn(chatId), [chatId])

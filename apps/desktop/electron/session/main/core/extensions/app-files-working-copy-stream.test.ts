@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const f = vi.hoisted(() => ({ capabilities: new Set<string>(), machine: vi.fn(async () => null as { deviceId: string; projectId: string | null } | null), remote: vi.fn(), root: '' }));
+const f = vi.hoisted(() => ({ capabilities: new Set<string>(), machine: vi.fn(async () => null as { deviceId: string; projectId: string | null } | null), remote: vi.fn(), root: '', workspace: vi.fn() }));
 vi.mock('electron', () => ({ BrowserWindow: {}, dialog: {}, app: { getPath: () => '/tmp' } }));
 vi.mock('@main/lib/events', () => ({ events: { on: () => () => undefined, emit: () => undefined } }));
 vi.mock('@main/core/extensions/extensions-root', () => ({ extensionsService: () => ({ hasCapability: (_app: string, cap: string) => f.capabilities.has(cap), get: () => ({ manifest: { id: 'reader' } }) }) }));
@@ -13,10 +13,11 @@ vi.mock('@main/core/extensions/extension-icon', () => ({ renderExtensionIcon: vi
 vi.mock('@main/core/extensions/app-programs-elsewhere', () => ({ sessionMachine: f.machine, callOnSessionMachine: f.remote }));
 vi.mock('@main/core/extensions/extension-agent-context', () => ({ agentSessionContext: async () => ({ workspaceRoot: f.root, projectId: 'p', workspaceId: 'w' }) }));
 vi.mock('@main/core/files/file-tree/projector', () => ({ FileTreeProjector: class {} }));
+vi.mock('@main/core/projects/utils', () => ({ resolveWorkspace: f.workspace }));
 
 const { readAppFile, readAppFileText } = await import('./app-files');
 const { setMachineFileStreams: setWorkingCopyStreams, MACHINE_FILE_STREAM } = await import('@main/core/files/machine-file-streams');
-const { createWorkingCopyStreamer, releaseWorkingCopies } = await import('./working-copy-files');
+const { createWorkingCopyStreamer, releaseWorkingCopies, workingCopyStreams } = await import('./working-copy-files');
 const { etagOf } = await import('@main/core/files/workspace-transfer');
 const { remoteFileStreams } = await import('../../../../projectFileSsh');
 
@@ -143,6 +144,21 @@ it('the machine streams its working copy\'s file to its own account only, of the
   await expect(stream(place({ etag: 'old' }), context('owner'))).rejects.toThrow(/changed/);
   expect(heads).toEqual([]);
   expect(written).toEqual([]);
+});
+
+it('a machine\'s link serves its working copies under files.stream, each place\'s workspace resolved on first use', async () => {
+  await fsp.writeFile(path.join(f.root, 'clip.bin'), Buffer.from('0123456789'));
+  f.workspace.mockImplementation(async (projectId: string, workspaceId: string) => projectId === 'p' && workspaceId === 'w' ? { path: f.root } : null);
+  const streams = workingCopyStreams(async () => 'owner');
+  expect(Object.keys(streams)).toEqual([MACHINE_FILE_STREAM]);
+  expect(f.workspace).not.toHaveBeenCalled();
+  const written: [number, string][] = [];
+  const context = { userId: 'owner', signal: new AbortController().signal, head: () => undefined,
+    write: async (offset: number, bytes: Uint8Array) => { written.push([offset, Buffer.from(bytes).toString()]); } };
+  const place = (workspaceId: string) => ({ place: { projectId: 'p', workspaceId }, path: 'clip.bin', offset: 8, stream: 's' });
+  await expect(streams[MACHINE_FILE_STREAM](place('other'), context)).rejects.toThrow('No workspace other in project p');
+  expect(await streams[MACHINE_FILE_STREAM](place('w'), context)).toMatchObject({ size: 10 });
+  expect(written).toEqual([[8, '89']]);
 });
 
 it('whether a machine streams comes from its mapping; a linked machine streams or fails, never quietly reads otherwise', async () => {

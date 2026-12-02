@@ -10,11 +10,9 @@ export async function readBytePage(source: WindowByteSource, options: {
   signal?.throwIfAborted();
   const initial = await source.snapshot();
   signal?.throwIfAborted();
-  if (!Number.isSafeInteger(initial.size) || initial.size < 0) throw new RangeError('Invalid source size');
-  if (cursor && (cursor.sourceId !== initial.sourceId || cursor.sourceInstance !== initial.sourceInstance ||
-    cursor.snapshotRevision !== initial.snapshotRevision)) return { kind: 'reset', reason: 'source_changed' };
-  const end = cursor?.before ?? initial.size;
-  if (!Number.isSafeInteger(end) || end < 0 || end > initial.size) throw new RangeError('Invalid byte-page cursor');
+  assertSourceSize(initial);
+  if (cursor && cursorMoved(cursor, initial)) return { kind: 'reset', reason: 'source_changed' };
+  const end = pageEnd(cursor, initial);
   const start = Math.max(0, end - WINDOW_FRAME_BYTES);
   // The admission callback runs only after the aggregate budget reserves this allocation.
   let bytes: Uint8Array = new Uint8Array(0);
@@ -26,7 +24,7 @@ export async function readBytePage(source: WindowByteSource, options: {
     try {
       while (consumed < bytes.length && !signal?.aborted) {
         const count = await source.read(bytes, consumed, bytes.length - consumed, start + consumed);
-        if (!Number.isSafeInteger(count) || count < 0 || count > bytes.length - consumed) throw new RangeError('Invalid read length');
+        assertReadLength(count, bytes, consumed);
         if (count === 0) break;
         consumed += count;
       }
@@ -42,4 +40,23 @@ export async function readBytePage(source: WindowByteSource, options: {
   return { kind: 'page', snapshot: initial, start, end, bytes,
     older: start > 0 ? { sourceId: initial.sourceId, sourceInstance: initial.sourceInstance,
       snapshotRevision: initial.snapshotRevision, before: start } : null };
+}
+
+function assertSourceSize(initial: { size: number }): void {
+  if (!Number.isSafeInteger(initial.size) || initial.size < 0) throw new RangeError('Invalid source size');
+}
+
+function cursorMoved(cursor: BytePageCursor, initial: Omit<BytePageCursor, 'before'>): boolean {
+  return cursor.sourceId !== initial.sourceId || cursor.sourceInstance !== initial.sourceInstance ||
+    cursor.snapshotRevision !== initial.snapshotRevision;
+}
+
+function pageEnd(cursor: BytePageCursor | undefined, initial: { size: number }): number {
+  const end = cursor?.before ?? initial.size;
+  if (!Number.isSafeInteger(end) || end < 0 || end > initial.size) throw new RangeError('Invalid byte-page cursor');
+  return end;
+}
+
+function assertReadLength(count: number, bytes: Uint8Array, consumed: number): void {
+  if (!Number.isSafeInteger(count) || count < 0 || count > bytes.length - consumed) throw new RangeError('Invalid read length');
 }

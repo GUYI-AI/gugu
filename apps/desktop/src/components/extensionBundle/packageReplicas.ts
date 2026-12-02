@@ -44,7 +44,7 @@ export const extensionPackageSummary = replica({
 
 type SharedAppPackage = { appId: string; manifest: ExtensionManifest; card: PackageCard }
 
-/** The newest package of each App shared in a chat (摩擦单 F15); refreshed by `message_created` (ExtensionForwardHost.tsx). */
+/** The newest package of each App shared in a chat (摩擦单 F15); refreshed when one arrives (ExtensionForwardHost.tsx, @@@message-arrivals). */
 export const sharedAppPackages = replica({
   name: 'sharedAppPackages',
   scope: 'account',

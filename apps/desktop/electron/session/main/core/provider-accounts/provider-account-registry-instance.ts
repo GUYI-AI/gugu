@@ -1,8 +1,9 @@
 import { encryptedAppSecretsStore } from '@main/core/secrets/encrypted-app-secrets-store';
 import { db } from '@main/db/client';
+import { hostPasswordVault } from '@main/core/password-vault/host-password-vault';
 import { ProviderAccountRegistry, vaultCredentialOf, type ProviderAccountSecretStore } from './provider-account-registry';
 
-const vault = async () => (await import('../../../../password-vault/beta-host')).passwordVaultForHost;
+const vault = async () => hostPasswordVault;
 const secretStore: ProviderAccountSecretStore = {
   getSecret: async (key) => { const id = vaultCredentialOf(key); return id ? (await vault()).secret(id) : encryptedAppSecretsStore.getSecret(key); },
   setSecret: async (key, value) => {
