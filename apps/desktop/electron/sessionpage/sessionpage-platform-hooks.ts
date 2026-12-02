@@ -226,50 +226,24 @@ type PlatformHooksContext = {
   authProvider: SessionpagePlatformHooksDeps['authProvider']
 }
 
-/**
- * 这条 ACP 会话该用的平台启动值 —— **握着活令牌就沿用那一份,❌ 不重签**。
- *
- * ## 为什么它必须是一个方法,而不是各调用点自己拼
- *
- * 「重签会撤掉活适配器手里那张票」这条纪律以前只写在下面 `acpInjector` 里,而 ACP 这条腿上
- * **签凭据的地方有三处**:这个注入器,以及能力注入器的 fresh / 运行时分叉两处(它们对
- * 「模型由自家进程配置或配置文件投递」的引擎自己解析平台额度,再用 `platformConfigured`
- * 让这个注入器整个跳过 —— opencode 正是那一族)。于是纪律只在**没被跳过的那一处**生效。
- *
- * 实测(2026-09-13,mac1 端口 9432,opencode + 咕咕 glm-5,base 404bd5e2):在一条**活着的**
- * 会话上刷新窗口 ⇒ 只有一次 startSession,worker 那边按 `SessionManager.start` 的幂等
- * 直接返回、什么都没建立,而这一步照旧「先撤旧、再签新」:`a2a0340c` 于 10:00:48.353 被撤,
- * `fbdc1e45` 于 .461 新签,**而真正在服务的适配器手里是被撤的那份** ⇒ 之后每一轮
- * `Internal error: Invalid token`(#5552)。#5550 是同一形状,只是它先多产生了一次建立。
- *
- * ⇒ 判据一句话:**没有建立,就不该有新凭据。** 复用因此是**强制**的,不是优化。
- * ❌ 不把这段判断抄进那两处 —— 抄三份等于承认第四处还会忘。
- */
+/** Keep the live adapter's lease across idempotent starts, including config-owned providers (#5552). */
 async function resolveAcpPlatformModel(
   { deps, env, provisionDeps, authProvider }: PlatformHooksContext,
   info: SessionpagePlatformAcpInfo,
 ): Promise<SessionpagePlatformModel> {
-  // ⚠️ 选了 harness 自家模型(**显式** null)就不许沿用 —— 那是「这条会话不上平台」这个决定,
-  // 拿一份平台令牌去兑现它就是「界面写着自家模型、请求打着咕咕的票」。
-  // (`undefined` = 存量会话,回退按 agent 级 model_access 解析,沿用照旧成立。)
-  // 正常路径下走不到这里:换计费路是经重载发生的,而重载的 stop 已经把凭据结清了。
-  // 这一格是**说清意图**,不是补漏 —— 少了它,下一个人从别处调进来就会踩。
-  if (info.platformModel === null) {
-    return await platformModelForSession({
-      sessionId: info.sessionId,
-      identitySessionId: info.sourceSessionId,
-      providerId: info.providerId,
-      authProvider: authProvider(),
-      env,
-      surface: 'cui',
-      platformModel: null,
-      onCredentialObservation: (observation) => deps.onPlatformCredentialObservation?.(info.sessionId, observation),
-    })
-  }
-  // ⚠️ 这里用 `findInjectionContract`(不抛),**不是** `requireInjectionContract`:
-  // 「这一格接没接线」是**信封**那一步的判据,由 `acpInjector` 照旧响亮拒;这一步只回答
-  // 「能不能沿用手里那份」。在这里改成抛,会把「表上没有这一格」的引擎从**能签**变成**签不出**,
-  // 而那是另一件事的裁决,不该由一次复用判断顺手做掉。契约缺席 ⇒ 不复用 ⇒ 与从前逐字相同。
+  const request = (): Parameters<typeof platformModelForSession>[0] => ({
+    sessionId: info.sessionId,
+    identitySessionId: info.sourceSessionId,
+    providerId: info.providerId,
+    authProvider: authProvider(),
+    env,
+    surface: 'cui',
+    platformModel: info.platformModel,
+    onCredentialObservation: observation => deps.onPlatformCredentialObservation?.(info.sessionId, observation),
+  })
+  // Explicit null selects the harness route. Existing rows with undefined retain agent-level resolution.
+  if (info.platformModel === null) return await platformModelForSession(request())
+  // Contract absence disables reuse here. The injector owns rejection of unsupported envelopes.
   const contract = findInjectionContract(info.providerId, 'cui')
   const held = heldPlatformModelForSession(info.sessionId)
   const reuse = shouldReuseHeldPlatformToken(contract, {
@@ -290,15 +264,7 @@ async function resolveAcpPlatformModel(
     return reuse
   }
   return await platformModelForSession({
-    sessionId: info.sessionId,
-    identitySessionId: info.sourceSessionId,
-    providerId: info.providerId,
-    authProvider: authProvider(),
-    env,
-    surface: 'cui',
-    platformModel: info.platformModel,
-    onCredentialObservation: (observation) => deps.onPlatformCredentialObservation?.(info.sessionId, observation),
-    // 新会话第一次启动时身份还没建 —— 选了平台模型就得先有身份才能签 token。幂等。
+    ...request(),
     awaitCloudIdentity: awaitSessionpageCloudIdentity,
     ensureAgentUserId: async () => (await provisionSessionpageAgentForSession(
       {
@@ -331,20 +297,23 @@ async function orConnectionModel(
   return (await deps.connectionModel({ providerId, surface, sessionId, ...(sourceSessionId ? { sourceSessionId } : {}) })) ?? platform
 }
 
+function trackPlatformTarget(
+  { sessionTargets }: PlatformHooksContext,
+  { sessionId, projectId, providerId }: Pick<SessionPlatformTarget, 'sessionId' | 'projectId' | 'providerId'>,
+  surface: SessionpageSessionSurface,
+  platform: SessionpagePlatformModel,
+) {
+  // Track custom credentials for release as well as platform credentials for expiry recovery.
+  sessionTargets.set(sessionId, {
+    sessionId, projectId, providerId, surface,
+    credentialGeneration: platform.accessSessionId ?? undefined,
+    expiresAt: platform.expiresAt ?? undefined,
+  })
+}
+
 async function resolveTrackedAcpModel(context: PlatformHooksContext, info: SessionpagePlatformAcpInfo): Promise<SessionpagePlatformModel> {
-  const { sessionTargets } = context
   const platform = await orConnectionModel(context, await resolveAcpPlatformModel(context, info), info.providerId, 'cui', info.sessionId, info.sourceSessionId)
-  {
-    // Keep every process target so the common end path also releases custom credentials.
-    sessionTargets.set(info.sessionId, {
-      sessionId: info.sessionId,
-      projectId: info.projectId,
-      providerId: info.providerId,
-      surface: 'acp',
-      credentialGeneration: platform.accessSessionId ?? undefined,
-      expiresAt: platform.expiresAt ?? undefined,
-    })
-  }
+  trackPlatformTarget(context, info, 'acp', platform)
   return platform
 }
 
@@ -355,10 +324,7 @@ async function injectAcpPlatform(context: PlatformHooksContext, info: Sessionpag
     const sessionMeta = await claudeCustomModelSessionMeta(info.sessionId, info.sourceSessionId, { cwd: info.cwd })
     if (sessionMeta) return { kind: 'session-meta', sessionMeta }
   }
-  // composer 没做过决定(存量会话、自动化任务、派生子会话)= 与选了 harness 自家模型(显式 null)同一条路:不上平台。
-  // ❌ 这里**不**回退 agent 级 model_access,pty 路那条回退不适用:那条回退的意义是「保住这些会话
-  // 一直以来的行为」,而 Chat UI 会话一直以来的行为是**从来上不了平台**(创建期那道墙拦着)。在这里
-  // 回退不是保住行为,是改变行为。仍经同一个解析口:这次启动走哪条路由它记进底账(换模型时据此判换没换路)。
+  // Unset Chat UI models follow the harness route. Record the billing choice for future reloads.
   const contract = info.platformModel && requireInjectionContract(info.providerId, 'cui')
   const platform = await resolveTrackedAcpModel(context, { ...info, platformModel: info.platformModel ?? null })
   // 解析下来不上平台(没选平台模型、或这个 agent 没有平台额度)→ 不注入,会话照常按它自己的配置跑。
@@ -397,16 +363,10 @@ function acpPlatformEnvelope(
       platformAccessSessionId,
       sessionMeta: claudeAcpPlatformSessionMeta({
         settingsDocumentPath: platform.settingsDocumentPath,
-        // Platform model/gateway values live only in the 0600 settings document. The
-        // ACP options.env slot is deliberately an empty child-process supplement; putting
-        // the same values here would create a second override carrier and revive #5255's
-        // precedence ambiguity.
+        // The 0600 settings document is the sole carrier of these model and relay values (#5255).
         env: {},
       }),
-      // The adapter still needs discovery/custom-option process state to construct its picker,
-      // and `ANTHROPIC_MODEL` to name the session's current model (see the set above). Only the
-      // child-only background tiers are stripped; relay credentials never enter this
-      // conversation-owned adapter environment.
+      // The picker needs discovery and the current model, while relay credentials stay in the settings document.
       adapterEnv: claudeAcpAdapterEnv(platform.spawnEnv),
       ...(platform.model ? { model: platform.model } : {}),
       // What this launch armed for Auto mode: the menu shows it, not the catalog's guess.
@@ -419,9 +379,7 @@ function acpPlatformEnvelope(
   }
 
   if (envelope === 'adapter-env') {
-    // ❌ 只发 `platform.spawnEnv`,**不叠 `platform.env`**:这一族的凭据与模型钉定整份都在
-    //    spawnEnv 里,而 `platform.env` 是中转那份**通用**环境。多叠一份没人读的键,只会让
-    //    「凭据到底从哪条键进去的」在两个界面上答案不同。
+    // This adapter reads credential and model settings from spawnEnv.
     return {
       kind: 'adapter-env',
       platformAccessSessionId,
@@ -471,21 +429,16 @@ function codexAcpLaunch(
 }
 
 async function resolvePtyPlatform(context: PlatformHooksContext, info: EmdashPtySessionpageStartInfo) {
-  const { deps, env, provisionDeps, sessionTargets, authProvider } = context
-  // 谁该复用、谁该重签,由引擎的注入契约说了算,不由这里认 provider 名字:令牌绑在哪个东西的
-  // 存活上是引擎的进程拓扑决定的(codex 绑 app-server,claude TUI 绑可见进程本身)。
-  //
-  // 上一个宿主留在 tmux 里的票要先认回,才知道手里有没有:开机唤醒常常比认回早(见 restorePlatformRelaySessions)。
+  const { deps, env, provisionDeps, authProvider } = context
+  // Restore tmux credentials before checking the engine contract's process-lifetime rule.
   await platformRelaySessionsRestored()
   const held = heldPlatformModelForSession(info.sessionId)
   const inferenceProcessLive = deps.inferenceProcessLive?.(info.sessionId) ?? false
-  const reusedHeld = Boolean(
-    shouldReuseHeldPlatformToken(findInjectionContract(info.providerId, 'tui'), {
-      inferenceProcessLive,
-      heldRecordExists: held !== null && !platformModelIsExpired(held),
-    }) && held,
-  )
-  if (reusedHeld && held) return { platform: held, reusedHeld: true }
+  const reuse = shouldReuseHeldPlatformToken(findInjectionContract(info.providerId, 'tui'), {
+    inferenceProcessLive,
+    heldRecordExists: held !== null && !platformModelIsExpired(held),
+  }) && held
+  if (reuse) return { platform: reuse, reusedHeld: true }
   // #6264 接回 tmux 里还在跑的 agent(不会起新的):它手里就是当初那份凭据,原样交回,❌ 另签一张
   // (重签会先撤掉、删掉它正在用的那份)。接回还是新起由起进程的那一处判定(`info.start`),这里不再问 tmux。
   if (held && info.start === 'reattach') return { platform: held, reusedHeld: true }
@@ -514,17 +467,7 @@ async function resolvePtyPlatform(context: PlatformHooksContext, info: EmdashPty
       deps.ptyProvisionDeps?.() ?? provisionDeps,
     ))?.guguAgentUserId ?? null,
   }), info.providerId, 'tui', info.sessionId, info.sourceSessionId)
-  // Register every PTY target after startup. onHostResume filters this map through
-  // active expired platform generations, so non-platform sessions are inert while
-  // Claude TUI credentials carried in spawnEnv cannot miss the reopen path.
-  sessionTargets.set(info.sessionId, {
-    sessionId: info.sessionId,
-    projectId: info.projectId,
-    providerId: info.providerId,
-    surface: 'tui',
-    credentialGeneration: platform.accessSessionId ?? undefined,
-    expiresAt: platform.expiresAt ?? undefined,
-  })
+  trackPlatformTarget(context, info, 'tui', platform)
   return { platform, reusedHeld: false }
 }
 
