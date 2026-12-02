@@ -176,13 +176,27 @@ export type ChatView = {
   dispose(): void;
 };
 
+function createChatViewPadding(opts: Pick<ChatViewOptions, 'padTop' | 'padBottom'>) {
+  const [padTop, setPadTop] = createSignal(opts.padTop ?? 0);
+  const [padBottom, setPadBottom] = createSignal(opts.padBottom ?? 0);
+  return {
+    top: padTop,
+    bottom: padBottom,
+    set(p: Parameters<ChatView['setContentPadding']>[0]) {
+      batch(() => {
+        if (p.top !== undefined) setPadTop(p.top);
+        if (p.bottom !== undefined) setPadBottom(p.bottom);
+      });
+    },
+  };
+}
+
 /**
  * Mount a chat transcript view into `parent` and return a ChatView handle.
  */
 export function createChatView(opts: ChatViewOptions): ChatView {
   const [shown, setShownSignal] = createSignal(opts.shown ?? true);
-  const [padTop, setPadTop] = createSignal(opts.padTop ?? 0);
-  const [padBottom, setPadBottom] = createSignal(opts.padBottom ?? 0);
+  const padding = createChatViewPadding(opts);
   const [commands, setCommandsSignal] = createSignal<ChatCommands>(opts.commands ?? {});
   // Hold the active ChatState in a signal so view.setModel() can swap models
   // reactively without tearing down the Solid root. Use a function form of
@@ -248,12 +262,7 @@ export function createChatView(opts: ChatViewOptions): ChatView {
     toggleCollapsed(id) {
       controls.toggleCollapsed?.(id);
     },
-    setContentPadding(p) {
-      batch(() => {
-        if (p.top !== undefined) setPadTop(p.top);
-        if (p.bottom !== undefined) setPadBottom(p.bottom);
-      });
-    },
+    setContentPadding: padding.set,
     setScrollMode(m) {
       controls.setScrollMode?.(m);
     },
@@ -285,8 +294,8 @@ export function createChatView(opts: ChatViewOptions): ChatView {
           stickToBottom={opts.stickToBottom}
           class={opts.class}
           contentClass={opts.contentClass}
-          padTop={padTop}
-          padBottom={padBottom}
+          padTop={padding.top}
+          padBottom={padding.bottom}
           commands={commands}
           onReachStart={onReachStart}
           onAtBottomChange={onAtBottomChange}
