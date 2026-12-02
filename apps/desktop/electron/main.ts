@@ -772,8 +772,8 @@ registerAppServicesIpcHandlers({
   // Declared further down this file: read when a channel is invoked, never here.
   updateChecks: () => updateChecks,
   updaterState: () => updaterState,
-  downloadUpdate,
-  installUpdate,
+  downloadUpdate: () => updateHost.downloadUpdate(),
+  installUpdate: () => updateHost.installUpdate(),
   updaterLogger: () => updaterLogger,
 })
 const teamPaymentCheckout = registerTeamPaymentHost({
@@ -1013,14 +1013,6 @@ const updateHost = createUpdateHost({
   loadEmdashBridge,
 })
 const { updaterState, updateChecks, squirrelHandoff, updateQuit } = updateHost
-// Handed by value to registerAppServicesIpcHandlers above, before this line runs: they stay hoisted declarations.
-function downloadUpdate(): void {
-  updateHost.downloadUpdate()
-}
-
-function installUpdate(): Promise<void> {
-  return updateHost.installUpdate()
-}
 
 function showAppNotification(params: unknown): Promise<ShowAppNotificationResult> {
   return showAppNotificationWith(params, {
