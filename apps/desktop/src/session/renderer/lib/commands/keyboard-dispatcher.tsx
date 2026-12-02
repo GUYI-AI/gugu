@@ -67,6 +67,56 @@ export function dispatchKey(event: KeyboardEvent, source: KeySource): boolean {
   }
 }
 
+type ShortcutBinding = ReturnType<typeof effectiveAliases>[number] | ReturnType<typeof getEffectiveHotkey>;
+
+function shortcutSourceAllows(id: CommandId, source: KeySource, inEditor: boolean): boolean {
+  // A non-Mac terminal keeps shell control sequences; only tab navigation may claim its effective bindings.
+  if (source === 'terminal' && PLATFORM !== 'mac' && id !== 'session.tabNext' && id !== 'session.tabPrev') return false;
+  const def = COMMANDS[id];
+  if (def.conflictBehavior === 'allow') return false;
+  // Capture phase: the entry keys a terminal or modal root would swallow, and everything while a code editor holds
+  // focus (CodeMirror stops the keys its keymaps bind) except what the editor keeps for itself.
+  if (source === 'capture' && !def.capture && !(inEditor && !def.ignoreWhenCodeEditorFocused)) return false;
+  if (source === 'bubble' && (def.capture || (inEditor && !def.ignoreWhenCodeEditorFocused))) return false;
+  return true;
+}
+
+function matchesShortcutBinding(
+  event: KeyboardEvent,
+  start: HTMLElement | null,
+  id: CommandId,
+  binding: ShortcutBinding,
+): boolean {
+  if (!binding) return false;
+  // Option changes event.key on macOS; the bracket keys still navigate the timeline.
+  if ((id === 'session.timelinePrev' && binding === 'Alt+[') || (id === 'session.timelineNext' && binding === 'Alt+]')) {
+    return event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+      event.code === (id === 'session.timelinePrev' ? 'BracketLeft' : 'BracketRight');
+  }
+  if (typeof binding === 'string') return matchesKeyboardEvent(event, binding as Hotkey, PLATFORM);
+  return binding.region === 'navigation' && !!start?.closest(`[data-region="left-sidebar"], [data-region="${SESSION_NAV_FOCUS_REGION}"]`) &&
+    event.key === binding.character && !event.metaKey && (!event.ctrlKey || event.getModifierState('AltGraph'));
+}
+
+function shortcutTargetAllows(
+  event: KeyboardEvent,
+  start: HTMLElement | null,
+  id: CommandId,
+  source: KeySource,
+  match: NonNullable<ShortcutBinding>,
+  typing: boolean,
+  inEditor: boolean,
+): boolean {
+  const def = COMMANDS[id];
+  if (def.workspaceShortcut && (source === 'aux' || source === 'terminal' || typing || inEditor || start?.isContentEditable ||
+    aModalIsOpen() || event.composedPath().some(node => node instanceof Element &&
+      node.matches('[role="textbox"], [role="combobox"], [role="dialog"], [role="alertdialog"], [role="menu"], [cmdk-root], [data-slot="popover-content"], [data-slot="popover-popup"]')))) return false;
+  if (typing && !def.capture && !inEditor && (typeof match !== 'string' || yieldsToText(id, match as Hotkey))) return false;
+  // @@@native-editor-find — CodeMirror owns replacement, regex and selection search; only app.find yields.
+  if (id === 'app.find' && start?.closest('.cm-editor, [cmdk-root], [role=menu]')) return false;
+  return true;
+}
+
 function dispatchIn(event: KeyboardEvent, source: KeySource): boolean {
   if (commandRegistry.shortcutsPaused || isImeComposing(event) || overrides === null) return false;
   const start = origin(event);
@@ -77,33 +127,11 @@ function dispatchIn(event: KeyboardEvent, source: KeySource): boolean {
     const id = command.id;
     if (seen.has(id) || !isHostCommandId(id)) continue;
     seen.add(id);
-    // A non-Mac terminal keeps shell control sequences; only tab navigation may claim its effective bindings.
-    if (source === 'terminal' && PLATFORM !== 'mac' && id !== 'session.tabNext' && id !== 'session.tabPrev') continue;
+    if (!shortcutSourceAllows(id, source, inEditor)) continue;
     const def = COMMANDS[id];
-    if (def.conflictBehavior === 'allow') continue;
-    // Capture phase: the entry keys a terminal or modal root would swallow, and everything while a code editor holds
-    // focus (CodeMirror stops the keys its keymaps bind) except what the editor keeps for itself.
-    if (source === 'capture' && !def.capture && !(inEditor && !def.ignoreWhenCodeEditorFocused)) continue;
-    if (source === 'bubble' && (def.capture || (inEditor && !def.ignoreWhenCodeEditorFocused))) continue;
     const bindings = [getEffectiveHotkey(id, overrides), ...effectiveAliases(id, overrides)];
-    const match = bindings.find(binding => {
-      if (!binding) return false;
-      // Option changes event.key on macOS; the bracket keys still navigate the timeline.
-      if ((id === 'session.timelinePrev' && binding === 'Alt+[') || (id === 'session.timelineNext' && binding === 'Alt+]')) {
-        return event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
-          event.code === (id === 'session.timelinePrev' ? 'BracketLeft' : 'BracketRight');
-      }
-      if (typeof binding === 'string') return matchesKeyboardEvent(event, binding as Hotkey, PLATFORM);
-      return binding.region === 'navigation' && !!start?.closest(`[data-region="left-sidebar"], [data-region="${SESSION_NAV_FOCUS_REGION}"]`) &&
-        event.key === binding.character && !event.metaKey && (!event.ctrlKey || event.getModifierState('AltGraph'));
-    });
-    if (!match) continue;
-    if (def.workspaceShortcut && (source === 'aux' || source === 'terminal' || typing || inEditor || start?.isContentEditable ||
-      aModalIsOpen() || event.composedPath().some(node => node instanceof Element &&
-        node.matches('[role="textbox"], [role="combobox"], [role="dialog"], [role="alertdialog"], [role="menu"], [cmdk-root], [data-slot="popover-content"], [data-slot="popover-popup"]')))) continue;
-    if (typing && !def.capture && !inEditor && (typeof match !== 'string' || yieldsToText(id, match as Hotkey))) continue;
-    // @@@native-editor-find — CodeMirror owns replacement, regex and selection search; only app.find yields.
-    if (id === 'app.find' && start?.closest('.cm-editor, [cmdk-root], [role=menu]')) continue;
+    const match = bindings.find((binding) => matchesShortcutBinding(event, start, id, binding));
+    if (!match || !shortcutTargetAllows(event, start, id, source, match, typing, inEditor)) continue;
     if (!commandRegistry.sessionPageVisible && def.whenSessionPageHidden === 'reveal') {
       runWhenVisible(id);
     } else if (!commandRegistry.dispatch(id)) {
