@@ -31,6 +31,22 @@ it('keeps the native record identity with session metadata for the central reade
   } finally { await rt.dispose(); }
 });
 
+it('ignores a mismatched record identity without failing session open (#2075)', async () => {
+  const warn = vi.fn();
+  const h = makeAcpHarness();
+  h.deps.logger = { ...h.deps.logger, warn };
+  h.agent.newSession.mockResolvedValueOnce({ sessionId: 'opened-thread',
+    _meta: { guguTranscript: { providerSessionId: 'another-thread', path: join(tmpdir(), 'rollout-another-thread.jsonl') } } });
+  const rt = new AcpRuntime(h.deps);
+  try {
+    await expect(rt.startSession(makeStartInput({ sessionId: 'mismatched-location' }))).resolves.toEqual({ success: true, data: { providerSessionId: 'opened-thread' } });
+    const summary = rt.sessionsListLiveModel().states.list.snapshot().data['mismatched-location'];
+    expect(summary).toMatchObject({ lifecycle: 'ready' });
+    expect(summary?.transcriptPath).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith('SessionManager: ignored invalid native record location', expect.objectContaining({ sessionId: 'mismatched-location' }));
+  } finally { await rt.dispose(); }
+});
+
 function modeConfigOptions(selected: 'agent' | 'agent-full-access') {
   return [
     {

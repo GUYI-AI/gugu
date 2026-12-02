@@ -2089,7 +2089,10 @@ export class SessionManager implements InboundRouter {
       const reported = (response as { _meta?: { guguTranscript?: { providerSessionId?: unknown; path?: unknown } } })?._meta?.guguTranscript;
       if (!reported) return;
       if (reported.providerSessionId !== record.cell.acpSessionId || typeof reported.path !== 'string') {
-        throw new Error('Reported transcript does not belong to the opened native session');
+        this.deps.logger.warn('SessionManager: ignored invalid native record location', {
+          sessionId: input.sessionId, providerId: input.providerId,
+        });
+        return;
       }
       record.cell.push({ kind: 'transcript_path', path: reported.path });
     };

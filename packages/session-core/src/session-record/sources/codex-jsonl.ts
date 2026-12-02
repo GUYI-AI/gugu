@@ -1,7 +1,7 @@
 import type { Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { codexRolloutPath } from '@gugu/core/local/codex-rollout-path';
+import { codexRolloutPath, codexRolloutRoot } from '@gugu/core/local/codex-rollout-path';
 
 import { codexFilePatches } from '../../acp/transport/codex-file-patches';
 import { codexMcpCall } from '../../acp/transport/codex-mcp-call';
@@ -73,7 +73,7 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     // 13: messages carry Codex's own item ids (`@@@codex-user-item`).
     resumeVersion: 13,
     resolve: () => options?.readMode === 'snapshot' || nativeChild ? resolveRolloutFile(locator, options?.readMode === 'snapshot') : resolveLiveRollout(locator),
-    watch: (failed) => new CodexRecordEvents(locator, failed),
+    watch: (failed) => new CodexRecordEvents({ ...locator, roots: threadRoots(locator) }, failed),
     continuesElsewhere: true,
     // A child's record is named by a line already written in its parent's: one that is missing is a failure.
     ...(nativeChild ? {} : { awaitsRecord: true as const }),
@@ -301,12 +301,12 @@ function decode(record: CodexRecord, key: string): RecordEntry | null {
  * 串行递归光 readdir 就要几秒，那是"打开会话"这件事最大的一块墙钟。
  */
 export async function resolveRolloutFile(locator: SessionRecordLocator, snapshot: boolean): Promise<string> {
-  if (locator.recordPath !== undefined) return codexRolloutPath(locator.providerSessionId, locator.recordPath);
+  const roots = threadRoots(locator);
   const suffix = `-${locator.providerSessionId}.jsonl`;
   // Prefer the live file across all roots. Only a historical read may open an archive.
   for (const extension of snapshot ? ['.jsonl', '.jsonl.zst'] : ['.jsonl']) {
     let newest: string | null = null;
-    for (const root of locator.roots) {
+    for (const root of roots) {
       const hit = await findRollout(root, name => {
         if (!name.endsWith(extension)) return false;
         const stem = name.slice(0, -extension.length);
@@ -319,8 +319,13 @@ export async function resolveRolloutFile(locator: SessionRecordLocator, snapshot
   }
   throw new SessionRecordNotFoundError(
     `找不到 codex rollout 记录：threadId=${locator.providerSessionId}`,
-    locator.roots.map((root) => join(root, '**', `rollout-*${suffix.replace('.jsonl', '*.jsonl')}`))
+    roots.map((root) => join(root, '**', `rollout-*${suffix.replace('.jsonl', '*.jsonl')}`))
   );
+}
+
+/** A native receipt fixes the store; the thread may acquire a newer segment or a compressed file there. */
+function threadRoots(locator: SessionRecordLocator): string[] {
+  return locator.recordPath === undefined ? locator.roots : [codexRolloutRoot(codexRolloutPath(locator.providerSessionId, locator.recordPath))];
 }
 
 /**

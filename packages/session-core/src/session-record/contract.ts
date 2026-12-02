@@ -82,7 +82,7 @@ export type SessionRecordLocator = {
    * ⚠️ 是**列表**:各家的环境变量是覆盖不是替换，只认一个 ⇒ 挪过家的机器上旧会话在手机上静默消失。
    */
   roots: string[];
-  /** The exact file this thread reported. Present means authoritative; failure never falls back to directory guesses. */
+  /** A native file receipt identifying this thread's authoritative store. Never search another store for its tail. */
   recordPath?: string;
   /**
    * opencode 族：只读这个 agent 的消息(`message.agent_id`)。mimocode 把子 agent(checkpoint-writer 之类)

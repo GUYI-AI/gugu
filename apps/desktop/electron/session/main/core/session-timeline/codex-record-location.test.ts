@@ -94,7 +94,51 @@ it('reports a missing native file instead of reading a different copy from the d
   if (!location.supported) throw new Error(location.reason);
   const source = createSessionRecordSource(location.locator, { readMode: 'snapshot' });
   cleanups.push(() => source.stop());
-  await expect(createSessionTimeline(source, { sessionId: 'gone' })).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(createSessionTimeline(source, { sessionId: 'gone' })).rejects.toMatchObject({ name: 'SessionRecordNotFoundError' });
+});
+
+it.each(['0172', '0173'])('follows a new segment across date directories in the reported store (Codex %s)', async version => {
+  const root = await mkdtemp(join(tmpdir(), 'codex-reported-segment-'));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const bytes = await readFile(new URL(`./__fixtures__/codex-${version}-directory-mismatch.jsonl`, import.meta.url), 'utf8');
+  const providerSessionId = JSON.parse(bytes.split('\n')[0]).payload.id;
+  const store = join(root, 'native', 'sessions'), other = join(root, 'other', 'sessions');
+  const initial = join(store, '2026', '12', '03'), continued = join(store, '2026', '12', '04');
+  await mkdir(initial, { recursive: true }); await mkdir(continued, { recursive: true }); await mkdir(other, { recursive: true });
+  const recordPath = join(initial, `rollout-2026-12-03T00-00-00-${providerSessionId}.jsonl`);
+  await writeFile(recordPath, bytes.split('\n')[0] + '\n');
+  const location = locateSessionRecord({ provider: 'codex', providerSessionId, recordPath, env: { CODEX_HOME: join(root, 'other') }, homeDir: root });
+  if (!location.supported) throw new Error(location.reason);
+  const source = createSessionRecordSource(location.locator);
+  const timeline = await createSessionTimeline(source, { sessionId: 'reported-segment' });
+  cleanups.push(() => timeline.dispose());
+  const next = join(continued, `rollout-2026-12-04T00-00-00-${providerSessionId}_segment.jsonl`);
+  await writeFile(next, bytes);
+  await writeFile(join(other, `rollout-2026-12-05T00-00-00-${providerSessionId}_newer.jsonl`), bytes.replaceAll('LATEST0316', 'WRONG_STORE'));
+  await timeline.catchUp();
+  expect(await source.recordPath?.()).toBe(next);
+  expect(timeline.getSnapshot().turns.flatMap(turn => turn.items).flatMap(item => item.kind === 'message' && item.role === 'assistant' ? [item.text] : []))
+    .toEqual(['LATEST0316-R1 完成', 'LATEST0316-R2 真排队完成']);
+});
+
+it.each(['0172', '0173'])('snapshot reads a compressed reported rollout without crossing stores (Codex %s)', async version => {
+  const root = await mkdtemp(join(tmpdir(), 'codex-reported-compressed-'));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const bytes = await readFile(new URL(`./__fixtures__/codex-${version}-directory-mismatch.jsonl`, import.meta.url));
+  const providerSessionId = JSON.parse(bytes.toString().split('\n')[0]).payload.id;
+  const store = join(root, 'native', 'sessions'), other = join(root, 'other', 'sessions');
+  await mkdir(store, { recursive: true }); await mkdir(other, { recursive: true });
+  const recordPath = join(store, `rollout-2026-12-03T00-00-00-${providerSessionId}.jsonl`);
+  await writeFile(recordPath + '.zst', zstdCompressSync(bytes));
+  await writeFile(join(other, `rollout-2026-12-05T00-00-00-${providerSessionId}_newer.jsonl`), bytes.toString().replaceAll('LATEST0316', 'WRONG_STORE'));
+  const location = locateSessionRecord({ provider: 'codex', providerSessionId, recordPath, env: { CODEX_HOME: join(root, 'other') }, homeDir: root });
+  if (!location.supported) throw new Error(location.reason);
+  const source = createSessionRecordSource(location.locator, { readMode: 'snapshot' });
+  const timeline = await createSessionTimeline(source, { sessionId: 'reported-compressed' });
+  cleanups.push(() => timeline.dispose());
+  expect(await source.recordPath?.()).toBe(recordPath + '.zst');
+  expect(timeline.getSnapshot().turns.flatMap(turn => turn.items).flatMap(item => item.kind === 'message' && item.role === 'assistant' ? [item.text] : []))
+    .toEqual(['LATEST0316-R1 完成', 'LATEST0316-R2 真排队完成']);
 });
 
 it('keeps a version-13 resume point when the reported location names the same physical file', async () => {

@@ -141,7 +141,7 @@ function candidates(paths: Array<string | null | undefined>): string[] {
 function codexLocation(providerSessionId: string, path: string | undefined, legacyRoots: string[]): SessionRecordLocation {
   if (path === undefined) return { supported: true, locator: { harness: 'codex', providerSessionId, roots: legacyRoots } };
   const recordPath = codexRolloutPath(providerSessionId, path);
-  // The tail is authoritative. Its referenced parent/child records may still live in an existing native store.
+  // The tail stays in the reported store. Referenced parent/child records may live in an existing native store.
   const roots = candidates([codexRolloutRoot(recordPath), ...legacyRoots]);
   return { supported: true, locator: { harness: 'codex', providerSessionId, recordPath, roots } };
 }
