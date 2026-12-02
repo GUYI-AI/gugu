@@ -209,6 +209,23 @@ describe('打开会话的第一帧', () => {
     openImRepositoryMock.mockResolvedValue(repository)
   })
 
+  it('retrying a failed first read also resumes live messages without leaving the chat', async () => {
+    network.resolve()
+    vi.mocked(chatService.getMessages).mockRejectedValueOnce(new Error('REST request timed out'))
+    const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
+    try {
+      await vi.waitFor(() => expect(scopedLines.get('chatA')!.messagesError?.message).toBe('REST request timed out'), WAIT)
+      await act(async () => { await scopedLines.get('chatA')!.refreshMessages() })
+      await vi.waitFor(() => expect(scopedLines.get('chatA')!.messages.map(row => row.id)).toEqual(['msgA1']), WAIT)
+      for (const seq of [2, 3, 4]) {
+        const next = message({ id: `after-retry-${seq}`, chat_id: 'chatA', seq, sender_user_id: 'a1', content: `after retry ${seq}` })
+        await act(async () => { await arrive(next) })
+        await vi.waitFor(() => expect(scopedLines.get('chatA')!.messages.some(row => row.id === next.id)).toBe(true), WAIT)
+      }
+      expect(scopedLines.get('chatA')!.messagesError).toBeNull()
+    } finally { await harness.cleanup() }
+  })
+
   it.each(['foreground', 'online'] as const)('a native %s reads the list, not the open conversation: its channel catches it up', async (signal) => {
     shell.native = true
     network.resolve()

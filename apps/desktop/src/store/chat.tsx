@@ -35,6 +35,7 @@ import { useChatUnreadStreamNavigation } from '../lib/chatUnreadStreamNavigation
 import { ChatStoreProvider, type SendMessageOptions, type SendAttachmentOptions, useDraftAttachmentsStore, useDraftMentionsStore, useTextDraftStore, useDraftQuotesStore, useDraftWhispersStore } from './chatContext'
 import { advanceReadWatermark, advanceSeenReadWatermark, chatReadsWhole, wholeReadSeq, applyThreadSnapshot, patchChatRows, reconcileMemberReadSeqs, type PatchChat } from './chatRealtimeMutations'
 import { attachChatLine } from '../lib/chatLineChannel'
+import { reopenConversation } from '../lib/conversationChannel'
 import { isChatOnScreen, isChatShown, isAppActive, useWatchAppActive } from '../lib/onScreenChat'
 import { useMessageReadFailures, useMessageSnapshotEpochs } from './chatMessageReads'
 import { useChatLine, type ChatConversationAccess } from './useChatConversation'
@@ -333,6 +334,8 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
 
   const refreshMessages = useCallback(async (chatId = activeChatIdRef.current ?? undefined) => {
     if (!chatId || !userId) return
+    const reopening = reopenConversation(userId, chatId)
+    if (reopening) return reopening
     const epoch = getMessageSnapshotEpoch(chatId)
     revalidateInFlightRef.current.add(chatId)
     try {

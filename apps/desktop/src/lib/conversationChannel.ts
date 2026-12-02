@@ -88,11 +88,13 @@ export type ConversationPorts = {
  * reconnect, what the channel missed is read with events_since.
  */
 /** Each attached conversation, by viewer and chat: the number its events are applied through (null: not opened yet). */
-const attached = new Map<string, { held: () => number | null; opened: Promise<void> }>()
+const attached = new Map<string, { held: () => number | null; opened: Promise<void>; reopen: () => Promise<void> }>()
 /** Every event of the conversation up to this number is in the store; null when its channel is not attached and open. */
 export const heldConversationEv = (viewerId: string, chatId: string): number | null => attached.get(`${viewerId}:${chatId}`)?.held() ?? null
 /** Settles when an attached conversation's first open has answered (or failed, or it was stopped); at once if not attached. */
 export const conversationOpened = (viewerId: string, chatId: string): Promise<void> => attached.get(`${viewerId}:${chatId}`)?.opened ?? Promise.resolve()
+/** A retry must restore the channel's event cursor too, so subsequent live messages can land. */
+export const reopenConversation = (viewerId: string, chatId: string): Promise<void> | undefined => attached.get(`${viewerId}:${chatId}`)?.reopen()
 
 export function attachConversationChannel<Handle>(chatId: string, viewerId: string, topics: TopicPort<Handle>,
   ports: ConversationPorts): { stop: () => void; reopen: () => void } {
@@ -112,6 +114,7 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
       pending.clear()
       ports.failed(error)
     })
+    return work
   }
 
   const open = async () => {
@@ -174,7 +177,8 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
 
   let subscribedOnce = false
   const key = `${viewerId}:${chatId}`
-  const entry = { held: () => held, opened }
+  const reopen = () => subscribedOnce ? serial(async () => { pending.clear(); held = null; await open() }) : Promise.resolve()
+  const entry = { held: () => held, opened, reopen }
   attached.set(key, entry)
   const topic = chatChannel(chatId)
   const handles = CHAT_EVENTS.map((name, index) => topics.subscribe(topic, name, payload => onEvent(name, payload), {
@@ -200,7 +204,7 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
       for (const handle of handles) topics.unsubscribe(handle)
     },
     /** What I see of the conversation changed beyond its events (@@@view-v): open it again from what it holds. */
-    reopen: () => { if (subscribedOnce) serial(async () => { pending.clear(); held = null; await open() }) },
+    reopen,
   }
 }
 
