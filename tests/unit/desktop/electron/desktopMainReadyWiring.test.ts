@@ -103,7 +103,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
   if (wiringStart < 0) throw new Error('Missing desktop ready stage wiring')
   const config = { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
   const ready = readFileSync(new URL('../../../../apps/desktop/electron/desktop-ready-stages.ts', import.meta.url), 'utf8')
-  const readyJs = ts.transpileModule(ready.replace("import('./sessionpage/emdash-main-bridge')", 'loadFixtureBridge()'), config).outputText
+  const readyJs = ts.transpileModule(ready.replace("return import('./sessionpage/emdash-main-bridge')", 'return loadFixtureBridge()'), config).outputText
   const createDesktopReadyStages = runInNewContext(`${readyJs}\nexports.createDesktopReadyStages`, {
     ...context, exports: {}, require: () => context, loadFixtureBridge: () => context.loadFixtureBridge(),
   })
