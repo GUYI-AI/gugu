@@ -1180,7 +1180,7 @@ class RecordTimeline implements SessionTimeline {
       steps.set(step.toolCallId, was && was.step === step ? was : { step, seq: nextSeq });
       // A subagent's call is an action of this session, as it was when it sat inside the launching turn.
       const at = step.at ?? this.lastAt;
-      if (!was && at !== null) this.recordRecentActions([step], at);
+      if (!was && at !== null && at !== undefined) this.recordRecentActions([step], at);
     }
     return steps;
   }
@@ -1431,7 +1431,7 @@ function adoptedItemIds(runtime: TranscriptTurn, record: TranscriptTurn): Map<st
   const kindOf = (item: TranscriptItem) => ('toolCallId' in item && typeof item.toolCallId === 'string' ? `tool:${item.toolCallId}` : `${item.kind}:${'role' in item ? String(item.role) : ''}`);
   const byKind = (items: readonly TranscriptItem[]) => {
     const out = new Map<string, string[]>();
-    for (const item of items) out.set(kindOf(item), [...(out.get(kindOf(item)) ?? []), item.id]);
+    for (const item of items) if (item.id !== undefined) out.set(kindOf(item), [...(out.get(kindOf(item)) ?? []), item.id]);
     return out;
   };
   const theirs = byKind(runtime.items);
