@@ -197,40 +197,61 @@ export type ProjectionOperation = {
  */
 function operationKeys(operation: ProjectionOperation): EntityKey[] {
   const { event, chatId, entityId } = operation
-  const chatKeys = (): EntityKey[] => {
-    if (!chatId) throw new Error(`${event} revision requires chat_id`)
-    return [entityKey('chat', chatId), entityKey('preview', chatId), entityKey('unread', chatId)]
-  }
   switch (event) {
     case 'chat_meta_changed':
-      return [entityKey('chat', chatId ?? ''), entityKey('preview', chatId ?? ''), entityKey('override', `group/${chatId ?? ''}`)]
+      return chatMetadataOperationKeys(chatId ?? '')
     case 'chat_changed':
       return [entityKey('chat', chatId ?? ''), entityKey('preview', chatId ?? '')]
     case 'message_created':
     case 'message_deleted':
-    case 'reaction_changed':
-      return chatKeys()
-    case 'delivery_changed':
+    case 'reaction_changed': {
+      const chat = operationChatId(event, chatId)
+      return [entityKey('chat', chat), entityKey('preview', chat), entityKey('unread', chat)]
+    }
+    case 'delivery_changed': {
       // 投递只改这条消息还算不算「等 agent 接走」⇒ 预览与未读可能变,会话行(最后一条、序号)不变。
-      if (!chatId) throw new Error(`${event} revision requires chat_id`)
-      return [entityKey('preview', chatId), entityKey('unread', chatId)]
+      const chat = operationChatId(event, chatId)
+      return [entityKey('preview', chat), entityKey('unread', chat)]
+    }
     case 'chat_members_changed':
-      if (!chatId) throw new Error(`${event} revision requires chat_id`)
-      // 成员行变化不改 chat 行 ⇒ 不顺带重读它。「已存在的会话刚被发布进我的收件箱」那一路
-      // (open_dm 只写成员/publication、不发 chat_changed)由闭包补:我的成员行**蕴含**它的会话。
-      // entityId 缺失时不知道是谁变了,退回读该会话的成员集合所依赖的 chat 行。
-      // 自己那一席的私有状态喂着 list_unread_locators:清掉尾部的手动未读不动读位,服务端就只发这一条
-      // (没有 member_read_changed)⇒ 未读要跟着重读,否则红点一直在。
-      if (operation.own && entityId) return [entityKey('membership', membershipId(chatId, entityId)), entityKey('unread', chatId)]
-      return entityId
-        ? [entityKey('membership', membershipId(chatId, entityId))]
-        : [entityKey('chat', chatId)]
+      return memberOperationKeys(operationChatId(event, chatId), entityId, operation.own)
     case 'member_read_changed':
     case 'member_stream_read_changed':
-      if (!chatId) throw new Error(`${event} revision requires chat_id`)
-      return entityId
-        ? [entityKey('membership', membershipId(chatId, entityId)), entityKey('unread', chatId)]
-        : [entityKey('unread', chatId)]
+      return memberReadOperationKeys(operationChatId(event, chatId), entityId)
+    default:
+      return relationOperationKeys(event, entityId)
+  }
+}
+
+function operationChatId(event: string, chatId: string | null): string {
+  if (!chatId) throw new Error(`${event} revision requires chat_id`)
+  return chatId
+}
+
+function chatMetadataOperationKeys(chatId: string): EntityKey[] {
+  return [entityKey('chat', chatId), entityKey('preview', chatId), entityKey('override', `group/${chatId}`)]
+}
+
+function memberOperationKeys(chatId: string, entityId: string | null, own?: boolean): EntityKey[] {
+  // 成员行变化不改 chat 行 ⇒ 不顺带重读它。「已存在的会话刚被发布进我的收件箱」那一路
+  // (open_dm 只写成员/publication、不发 chat_changed)由闭包补:我的成员行**蕴含**它的会话。
+  // entityId 缺失时不知道是谁变了,退回读该会话的成员集合所依赖的 chat 行。
+  // 自己那一席的私有状态喂着 list_unread_locators:清掉尾部的手动未读不动读位,服务端就只发这一条
+  // (没有 member_read_changed)⇒ 未读要跟着重读,否则红点一直在。
+  if (own && entityId) return [entityKey('membership', membershipId(chatId, entityId)), entityKey('unread', chatId)]
+  return entityId
+    ? [entityKey('membership', membershipId(chatId, entityId))]
+    : [entityKey('chat', chatId)]
+}
+
+function memberReadOperationKeys(chatId: string, entityId: string | null): EntityKey[] {
+  return entityId
+    ? [entityKey('membership', membershipId(chatId, entityId)), entityKey('unread', chatId)]
+    : [entityKey('unread', chatId)]
+}
+
+function relationOperationKeys(event: string, entityId: string | null): EntityKey[] {
+  switch (event) {
     case 'presence_changed':
       if (!entityId) throw new Error(`${event} revision requires entity_id`)
       return [entityKey('presence', entityId)]
