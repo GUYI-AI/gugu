@@ -2,7 +2,7 @@ import type { PersonalConversationHiding } from '../../lib/hideListedConversatio
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, NotificationLevel, TopicSummary } from '@gugu/core/shared/types/chat'
-import { chatAttention } from '@gugu/core/shared/ui/chatModels'
+import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import { Archive, MessageSquare, Pin, PinOff } from '@/lib/icons'
 import { cn } from '@/session/renderer/utils/utils'
 import {
@@ -19,10 +19,9 @@ import { publishInnerSidebarTopicsView, useInnerSidebarTopicsAll } from '../../l
 import { readSessionpageViewRequestBridge } from '../../lib/sessionpageViewRequestBridge'
 import { useSidebarChatView } from '../../lib/sidebarChatsBridge'
 import { blockKey } from '../../lib/sidebarJoinedGroups'
-import { Chip } from '../ui/Chip'
 import { SearchField } from '../ui/SearchField'
 import { ChatRowContextMenu } from './ChatRowContextMenu'
-import { TopicCallChip } from './GroupTopicsRows'
+import { TopicAttention } from './GroupTopicsRows'
 import { topicsOfChat } from './innerSidebarTopicsModel'
 import { useCloseTopic } from './useCloseTopic'
 import { useGroupChatSettings } from './useGroupChatSettings'
@@ -52,8 +51,7 @@ export function InnerSidebarTopics({ chatId }: { chatId: string }) {
 function AllTopics({ chatId }: { chatId: string }) {
   const { t } = useTranslation('messaging')
   const [query, setQuery] = useState('')
-  const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
-  const others = useTopicsOfChat(chatId, subscribeAccountRevision).topics ?? []
+  const others = useTopicsOfChat(chatId).topics ?? []
   return (
     <>
       <div className="px-1 pb-1">
@@ -86,7 +84,7 @@ function TopicRows({ chatId, all, query, others = [] }: { chatId: string; all: b
   const needle = query.trim().toLocaleLowerCase()
   const rows = needle ? topics.filter(topic => (topic.name ?? '').toLocaleLowerCase().includes(needle)) : topics
   const unjoined = others.filter(topic => !topics.some(joined => joined.id === topic.chat_id) && topic.name.toLocaleLowerCase().includes(needle))
-  const calling = topics.reduce((sum, topic) => sum + chatAttention(topic).forYou, 0)
+  const calling = topics.reduce((sum, topic) => sum + chatAttention(topic).callsYou, 0)
   const list = useRef<HTMLDivElement>(null)
   const active = topics.some(topic => topic.id === focusedChatId) ? focusedChatId : null
   // Navigation may reveal an offscreen topic. List updates and manual scrolling leave the viewport alone.
@@ -171,8 +169,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
   const menu = useRowContextMenu()
   const preview = useChatPreviewHover(topicColumnPreviewCard, topic)
   const calls = chatAttention(topic).callsYou
-  const unread = calls > 0 ? <TopicCallChip count={calls} at />
-    : topic.unread_count > 0 ? <Chip shape="dot" role="img" aria-label={t('chatList.newsNotCallingYou')} title={t('chatList.newsNotCallingYou')} /> : null
+  const unread = <TopicAttention calls={calls} unread={chatHasUnread(topic)} />
   // 拖进聊天区 = 开成一块(startChatDrag);行里那枚按钮因此放开原生拖拽。
   return (
     <>

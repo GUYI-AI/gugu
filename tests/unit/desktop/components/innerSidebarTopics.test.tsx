@@ -12,7 +12,7 @@ import { innerSidebarTopicsSlotKey, setInnerSidebarTopicsAll } from '../../../..
 import { readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { installSessionViewRequestBridge } from '../../../../apps/desktop/src/session/renderer/features/sessions/stores/session-view-requests'
 import { SCREEN_CONTENT_DRAG_TYPE } from '../../../../apps/desktop/src/session/renderer/lib/drag-screen-content'
-import { chat, clickElement, createNode, createReactHarness, renderWithAppProviders, waitForCondition } from '../../../support/testHarness'
+import { chat, clickElement, createNode, createReactHarness, renderWithAppProviders, waitForCondition, unread } from '../../../support/testHarness'
 
 vi.mock('../../../../apps/desktop/src/platform', () => import('../../../support/capacitorPlatformTestDouble'))
 vi.mock('../../../../apps/desktop/src/lib/confirmDanger', async (original) => ({
@@ -22,14 +22,7 @@ vi.mock('../../../../apps/desktop/src/lib/confirmDanger', async (original) => ({
 const NOW = Date.parse('2099-02-01T00:00:00Z')
 const DAY = 24 * 60 * 60 * 1000
 const at = (daysAgo: number) => new Date(NOW - daysAgo * DAY).toISOString()
-// Unread, of which `addressed` call me (the server's addressed_count): agents talking among themselves do not.
-const unread = (count: number, addressed: number): Partial<ChatItem> => ({
-  unread_count: count,
-  unread_locator: {
-    stream_id: 's', stream_kind: 'main', thread_root_id: null, message_id: null, message_seq: null,
-    unread_count: count, addressed_count: addressed, cursor_seq: 0, version: 1, is_marked_unread: false,
-  },
-})
+// unread(count, calls): `count` unread, of which `calls` call me: agents talking among themselves do not.
 const topic = (id: string, daysAgo: number, extra: Partial<ChatItem> = {}) =>
   chat({ id, kind: 'topic', source_chat_id: 'group', name: id, last_message_at: at(daysAgo), ...extra })
 const source = chat({ id: 'group', kind: 'group', name: 'Planning' })
@@ -51,7 +44,7 @@ describe('which topics the inner sidebar shows', () => {
 
   it('reading an unread topic does not move it', () => {
     const sorted = topicsOfChat(topics, 'group')
-    const read = topics.map(row => ({ ...row, unread_count: 0, unread_locator: null }))
+    const read = topics.map(row => ({ ...row, ...unread(0) }))
     expect(ids(topicsOfChat(read, 'group'))).toEqual(ids(sorted))
     expect(ids(sorted)).toEqual(ids([...sorted].sort(compareChatsByActivityDesc)))
   })

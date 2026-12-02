@@ -3,11 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
-import { createReactHarness } from '../../support/testHarness'
+import { createReactHarness, unread } from '../../support/testHarness'
 
 const topic = (id: string): ChatItem => ({
   id, kind: 'topic', status: 'active', name: `topic ${id}`, source_chat_id: 'g', created_at: '2026-10-01T00:00:00Z', last_message_at: null,
-  last_message_preview: null, unread_count: 0, pinned_message_id: null, last_read_seq: 0, next_message_seq: 0,
+  last_message_preview: null, ...unread(0), pinned_message_id: null, last_read_seq: 0, next_message_seq: 0,
 } as ChatItem)
 
 vi.mock('react-i18next', async (importOriginal) => ({ ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string) => key }) }))

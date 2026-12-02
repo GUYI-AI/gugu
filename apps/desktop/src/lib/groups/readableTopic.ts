@@ -15,7 +15,7 @@ export const readableTopic = replica({
     if (error) throw new Error(error.message)
     return data && {
       ...data, name: data.name ?? '', kind: 'topic', status: 'active',
-      last_message_preview: null, last_read_seq: 0, unread_count: 0,
+      last_message_preview: null, last_read_seq: 0, first_unread: null, calls: 0, first_call: null,
     }
   },
 })

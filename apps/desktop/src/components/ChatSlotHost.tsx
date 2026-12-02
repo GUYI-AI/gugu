@@ -50,7 +50,7 @@ export const ChatSlotHost = memo(function ChatSlotHost(handlers: ChatSlotHandler
         const chatId = key.slice(CHAT_SLOT_PREFIX.length)
         const chat = chats.find(chat => chat.id === chatId) ?? readableTopic.peekValue(chatId)
         if (!chat) return []
-        const privateChat = chat.kind === 'dm' || chat.kind === 'ai'
+        const privateChat = chat.kind === 'dm'
         // Wait only while the initial directory read is unfinished. Missing identities can be permanent for human DMs.
         if (privateChat && !chatsRead && !chatsLoadFailed && (!chat.peer_user_id || !identitiesById[chat.peer_user_id])) return []
         // A slot in a window of its own (aux-window-host): its popups open in that window's layer, not behind it (aux-layers).

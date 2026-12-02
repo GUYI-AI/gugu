@@ -19,9 +19,9 @@ afterEach(() => { harness.cleanup() })
 
 const identity = (id: string, type: 'human' | 'agent', display_name: string) => ({ id, type, display_name, avatar: null, owner_user_id: type === 'agent' ? 'someone' : null, device_id: null, created_at: null }) as unknown as DisplayIdentity
 const identities = [identity('owner-1', 'human', 'Owner'), identity('alice', 'human', 'Alice'), identity('coder', 'agent', 'Coder'), identity('review', 'agent', 'Review')]
-const chat = (id: string, name: string, members: string[], lastMessageAt: string | null, unread = 0) => ({
+const chat = (id: string, name: string, members: string[], lastMessageAt: string | null, count = 0) => ({
   id, name, kind: 'group', status: 'active', member_user_ids: members, created_at: '2026-11-01T00:00:00Z', last_message_at: lastMessageAt,
-  last_message_preview: null, unread_count: unread, is_pinned: false, is_muted: false,
+  last_message_preview: null, first_unread: count ? { message_id: 'unread-1', seq: 1 } : null, calls: count, first_call: null, is_pinned: false, is_muted: false,
 }) as unknown as ChatItem
 const chats = [
   chat('old', 'Old group', ['owner-1', 'alice'], '2026-11-10T00:00:00Z'),

@@ -112,7 +112,7 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/src/lib/messages/chatMessageRevalidation.ts",
-    "count": 2
+    "count": 1
   },
   {
     "rule": "console-member",
@@ -182,7 +182,7 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/src/store/chat.tsx",
-    "count": 8
+    "count": 6
   },
   {
     "rule": "console-member",
@@ -197,7 +197,7 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/src/store/chatRealtimeMutations.ts",
-    "count": 3
+    "count": 1
   },
   {
     "rule": "console-member",

@@ -77,7 +77,7 @@ describe('shared ACP prompt admission', () => {
   it('keeps human DMs in the same editable manual queue as project prompts', async () => {
     const { harness, runtime, finish } = await busySession();
     const envelopes = ['first request', 'second request'].map((content, index) => renderDeliveryEnvelope({
-      route: 'chat', chat: 'dm-1', chatKind: 'ai', from: 'Owner', fromId: 'user:owner', fromType: 'human',
+      route: 'chat', chat: 'dm-1', chatKind: 'dm', from: 'Owner', fromId: 'user:owner', fromType: 'human',
       messageId: `msg:human-${index}`, at: '2026-10-24 20:00 UTC', content,
     }));
     const deliveries = [];

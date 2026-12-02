@@ -1,3 +1,5 @@
+import type { ChatItem } from '@gugu/core/shared/types/chat'
+import { chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import { entryItems, type MenuExcludes, type MenuLabel, type MenuTableItem } from '@shared/menu-table'
 
 /**
@@ -9,7 +11,7 @@ import { entryItems, type MenuExcludes, type MenuLabel, type MenuTableItem } fro
  * felt by every member, they are at the bottom of the group's settings page and of the topic's members page.
  */
 export type ConversationRowAction =
-  | 'open-chat' | 'set-alias' | 'mark-read' | 'mark-unread' | 'pin' | 'notifications'
+  | 'open-chat' | 'set-alias' | 'mark-read' | 'pin' | 'notifications'
   | 'mark-topics-read' | 'leave-group' | 'remove-contact' | 'remove-project'
 export type ConversationMenuEntry = 'topic-popup' | 'project-row' | 'contacts' | 'contacts-group'
 export type ConversationRowMenuState = {
@@ -33,14 +35,12 @@ const PROJECT_ROW = 'The project row stands for the project; its conversation\'s
 const CONVERSATION_MENU_EXCLUDES: MenuExcludes<ConversationMenuEntry, ConversationRowAction> = {
   'topic-popup': {
     'open-chat': 'Clicking the row opens it.',
-    'mark-unread': 'The popup is a quick reader of the group\'s topics.',
     pin: 'The popup has its own topic pin, the icon on each row (it orders the topics in this popup).',
     notifications: 'The popup is a quick reader of the group\'s topics; notifications are on the topic\'s chat-list row.',
     'leave-group': LEAVE_IN_CONTACTS_OR_ROW,
   },
   'project-row': {
     'open-chat': 'Clicking the row opens it.',
-    'mark-unread': PROJECT_ROW,
     pin: PROJECT_ROW,
     notifications: PROJECT_ROW,
     'mark-topics-read': 'Only the topics popup lists one group\'s topics.',
@@ -66,10 +66,8 @@ function allItems(state: ConversationRowMenuState): ConversationMenuItem[] {
   const items: ConversationMenuItem[] = [
     // Message: what a contacts row is opened for (excluded wherever clicking the row already opens it).
     { id: 'open-chat', label: contacts('contextMenu.startChat'), icon: 'chat' },
-    // Read state, one row: mark read while something is unread, mark unread otherwise. Several times a day, triaging.
-    state.hasUnread
-      ? { id: 'mark-read', label: messaging('chatList.markRead'), icon: 'read' }
-      : { id: 'mark-unread', label: contacts('contextMenu.markUnread'), icon: 'unread' },
+    // Mark read, while something is unread. Several times a day, triaging.
+    ...(state.hasUnread ? [{ id: 'mark-read', label: messaging('chatList.markRead'), icon: 'read' } as const] : []),
   ]
   if (state.kind === 'project') {
     // Remove the project: rare and destructive, asks first; the project row's only other action (a short menu).
@@ -114,13 +112,13 @@ export function chatsInReadScope<T extends ChatScopeRow>(chats: readonly T[], ro
   return chats.filter((chat) => ids.has(chat.id))
 }
 
-export function hasUnreadInRows(rows: readonly { unread_count: number; is_marked_unread?: boolean }[]): boolean {
-  return rows.some((row) => row.unread_count > 0 || row.is_marked_unread === true)
+export function hasUnreadInRows(rows: readonly Pick<ChatItem, 'first_unread' | 'calls'>[]): boolean {
+  return rows.some(chatHasUnread)
 }
 
 /** Personal list actions do not archive the task, leave its group or remove its contact. */
 export function conversationCanHide(kind: string | null): boolean {
-  return kind === 'dm' || kind === 'ai' || kind === 'group' || kind === 'topic'
+  return kind === 'dm' || kind === 'group' || kind === 'topic'
 }
 export type PersonalConversationAction = 'leave-split' | 'pin' | 'mark-read' | 'notifications' | 'hide-chat' | 'rename-agent' | 'archive' | 'unpin-from-sidebar' | 'open-window' | 'delete-chat'
 /** `agent`: the DM's peer is an Agent, whose history is its task's: no clearing. `canArchive`: it is my active Agent. */
