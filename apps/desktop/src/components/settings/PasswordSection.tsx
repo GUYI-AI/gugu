@@ -164,6 +164,7 @@ function CredentialForm({ item, request, busy, run, go, error }: ScreenProps & {
   const [password, setPassword] = useState(() => draft?.password ?? '')
   const [sites, setSites] = useState<string[]>(() => item?.sites ?? [])
   const [shown, setShown] = useState(false)
+  // A credential without a login, such as an API key, gets the two login rows only on request.
   const [login, setLogin] = useState(() => !item || !!item.maskedAccount || !!item.account || item.hasPassword || !!draft?.account || !!draft?.password)
   // Blank keeps a stored secret. Only an explicit proposal pre-fills it.
   const [fields, setFields] = useState<PasswordField[]>(() => {
@@ -248,6 +249,7 @@ function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: 
   }
   const eye = <IconButton size="sm" aria-label={t(secrets ? 'passwords.hide' : 'passwords.showVerified')} disabled={busy} onClick={() => { void reveal() }}>{secrets ? <EyeOff /> : <Eye />}</IconButton>
   const hidden = <span className="tracking-widest text-[var(--text-secondary)]">••••••••</span>
+  // Once revealed, keep the eye visible so the person can hide the value again.
   const value = (text: string | undefined, secret?: boolean) => <div className="flex items-center gap-1">
     {secret && <span className={secrets ? 'flex' : 'flex opacity-0 transition-opacity duration-[var(--dur-fast)] group-focus-within/row:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'}>{eye}</span>}
     <span className="select-text">{text ?? hidden}</span></div>

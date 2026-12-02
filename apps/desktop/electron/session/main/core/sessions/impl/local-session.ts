@@ -1425,6 +1425,7 @@ export class LocalSessionProvider implements SessionProvider {
   private detachPty(ptySessionId: string): void {
     this.detachedPtySessionIds.add(ptySessionId);
     const pty = this.supervisor.stop(ptySessionId) ?? this.ptysBySession.get(ptySessionId);
+    // Detach leaves the roster identity resumable. Without its offline binding, Contacts could route around the missing PTY.
     // Keep the recoverable identity mapped offline unless a different PTY generation owns it.
     if (!pty || this.ptysBySession.get(ptySessionId) === pty) {
       preserveLocalSessionDeliveryForSession(ptySessionId);

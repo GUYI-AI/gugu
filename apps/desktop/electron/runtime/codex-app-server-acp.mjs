@@ -317,6 +317,7 @@ function rejectAppPending(error) {
 }
 
 /** Allows a human to complete an MCP approval without the transport timing out first. */
+// Codex's 300 s default is not extended by progress. App permissions can legitimately wait longer.
 const GUGU_MCP_TOOL_TIMEOUT_SEC = 900
 
 // Translate ACP HTTP servers into native config, with bearer values kept in the child environment.
@@ -644,6 +645,7 @@ function withModelConfigOptions(existing, modelSelected, effortSelected, models)
 }
 
 // Serialize settings changes even when a preceding change fails.
+// Model and effort share state across awaits. Concurrent updates can validate on the old model and return stale options.
 let configOptionQueue = Promise.resolve()
 
 /** @param {() => Promise<void>} run */
@@ -757,6 +759,7 @@ async function loadPermissionModes(cwd, currentProfile, timeoutMs = 45_000) {
 }
 
 /** @param {string | null | undefined} cwd @param {PermissionProfile} currentProfile */
+// Permission discovery only enriches the selector. A provider introspection failure must leave lifecycle and model settings usable.
 async function probePermissionModes(cwd, currentProfile, timeoutMs = 45_000) {
   try {
     return await loadPermissionModes(cwd, currentProfile, timeoutMs)
@@ -1513,6 +1516,7 @@ function onAppNotification(message) {
   const params = message.params ?? {}
   if (subagents.onNotification(message)) return
   // Keep child deltas and state out of the parent's ACP session.
+  // Child deltas must stay out of the root thread or they can split messages and overwrite its state.
   if (params.threadId && params.threadId !== sessionId) return
   if (dispatchNativeContext(method, params)) return
   clearNativeRetryOnOutput(method, params)
@@ -1856,6 +1860,7 @@ function turnOutcome(turn) {
   const _meta = historyCanRevert ? { guguRevert: { before: String(turn.id) } } : undefined
   // The bridge stopped this turn because the address refused the key (#3939): it failed, nobody cancelled it.
   const keyRefusal = activeCycle?.turnId === String(turn?.id ?? '') ? activeCycle.keyRefusal : undefined
+  // A failed turn can leave a refusal in context for later turns. Its revert point still matters.
   if (status === 'interrupted') return interruptedTurnOutcome(keyRefusal, _meta)
   // A reply delivery failure belongs to its tool row (turn-identity contract C6).
   if (status === 'completed') return { stopReason: 'end_turn', ...(_meta ? { _meta } : {}) }
@@ -2334,6 +2339,7 @@ async function answerUserInput(message) {
       process.stderr.write(
         `[codex-app-server-acp] requestUserInput ${id} unanswered: ${error?.message ?? error}\n`,
       )
+      // Cancellation or disconnection is also an unanswered question.
       answers[id] = { answers: [] }
     }
   }

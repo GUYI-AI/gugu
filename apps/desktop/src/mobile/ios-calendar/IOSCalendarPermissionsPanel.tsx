@@ -88,6 +88,7 @@ export function IOSCalendarPermissionsPanel({ ownerId }: { ownerId: string }) {
         try {
           status = await client.read(ownerId)
         } catch (readFailure) {
+          // Repeat only the read after activation. Replaying the OS permission request would be a second mutation.
           // EventKit can answer before the sheet restores the foreground guard.
           if (operation !== 'connect' || failureCode(cause) !== 'not_granted' || failureCode(readFailure) !== 'not_granted') throw readFailure
           recovery.current = recoveryController = new AbortController()

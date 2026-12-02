@@ -23,6 +23,7 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
   }
   const exitConfig = (message: string): never => {
     warn(message)
+    // A deployed rollback guard can still hand control back to the old multi-account server.
     if (legacyGuardActive(home)) exitServer(1)
     if (process.env.GUGU_SERVER_SUPERVISED !== 'systemd') markStopped(home)
     return exitServer(EXIT_CONFIG)

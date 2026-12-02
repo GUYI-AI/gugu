@@ -6,6 +6,7 @@ import { SurfaceShown } from '@/lib/retainedSurface'
 // @@@mobile-tab-pager #6730 Native scroll-snap supplies direction, momentum and vertical/nested-scroll priority.
 // ❌ #3284 Custom touch tracking waited until release so nothing moved during the drag, then chose the reverse direction.
 // Keep the wrappers mounted across the 720px breakpoint; on desktop they use display:contents.
+// Both shell sizes use the same wrapper elements so crossing the responsive breakpoint does not remount every page.
 const CONTENTS: CSSProperties = { display: 'contents' }
 const PAGE: CSSProperties = {
   flex: '0 0 100%',
@@ -72,6 +73,7 @@ export function MobileTabPager({ mobile, tabs, activeTab, covered = false, swipe
       } : CONTENTS}
     >
       {tabs.map((tab) => {
+        // A covered or neighboring phone page must suspend its back layer, timers and animation even while its DOM is kept for the swipe.
         const shown = !mobile || (!covered && activeTab === tab)
         return <div key={tab} data-mobile-tab-page={mobile ? tab : undefined} inert={!shown} style={mobile ? PAGE : CONTENTS}>
           <SurfaceShown shown={shown}>{pages[tab]}</SurfaceShown>

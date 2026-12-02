@@ -288,6 +288,7 @@ export const passwordBetaAgent = Object.freeze({
 
 // Device RPC requires the same owner and a machine-independent Agent grant. Project grants stay local.
 export function passwordBetaRemoteHandlers() {
+  // Remote callers receive one fixed error. Do not expose the underlying operation's failure.
   const fail = () => ({ error: { code: 'PASSWORD_UNAVAILABLE', message: 'Password vault unavailable' } })
   return {
     [PASSWORD_SAVE_CARD_RPC]: passwordSaveCardHandler(async () => {

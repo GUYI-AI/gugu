@@ -141,6 +141,7 @@ export function listElectronRealtimeChannelRegistry(): ElectronRealtimeChannelRe
   )
 }
 
+// Physical subscriptions can go stale in sleep without a CHANNEL_ERROR. Resume must not wait for the reconnect backoff.
 /** Replace stale subscriptions immediately on host resume. */
 export async function reconnectElectronRealtimeChannels(): Promise<void> {
   await Promise.all([...registry.keys()].map(id => retryNow(id)))
