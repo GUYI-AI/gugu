@@ -49,7 +49,8 @@ function open(): PreparedWindow | null {
   // App pages of this window's slots (extension-view-layer): over the shell, under its popups, as in the main window.
   const pages = doc.createElement('div');
   pages.dataset.slot = 'extension-view-layer';
-  pages.style.cssText = 'position:absolute;inset:0;pointer-events:none';
+  // The skin class is copied for its variables only: the skin root paints the page background, this layer is see-through.
+  pages.style.cssText = 'position:absolute;inset:0;pointer-events:none;background:transparent';
   const copySkin = () => {
     root.className = skinSource?.className ?? 'gugu-skin';
     layer.className = root.className;
