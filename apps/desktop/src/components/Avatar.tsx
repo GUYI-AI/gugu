@@ -67,8 +67,8 @@ export function Avatar({
     setImgFailed(false)
   }
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
-  // Every identity uses the same circular picture, matte and unavailable state.
   const radius = '50%'
+  const circle: React.CSSProperties = { width: px, height: px, borderRadius: radius, flexShrink: 0 }
 
   // An unavailable face (dirty sentinel, missing id) is an explicit empty state; faceImageUrl logs why, once per change.
   // A picture that fails to load is logged by onError below.
@@ -96,12 +96,40 @@ export function Avatar({
 
   return (
     <div style={frameStyle} data-agent={agent ? '' : undefined}>
-      {avatarPortrait({ face, url, imgFailed, setImgFailed, name, px, radius, imageMatteColor, groupFace, groupFaceMarkup })}
+      {renderPortrait()}
       {agentStatus ? (
         <AgentStatusCorner status={agentStatus} avatarSize={px} />
       ) : null}
     </div>
   )
+
+  function renderPortrait() {
+    if (url && !imgFailed) {
+      const imgStyle: React.CSSProperties = { ...circle, objectFit: 'cover', display: 'block' }
+      const matteStyle: React.CSSProperties = { ...circle, background: imageMatteColor, display: 'inline-flex', overflow: 'hidden' }
+      // A tooltip outside the avatar owns the visible name; alt supplies the accessible name.
+      const img = <img
+        src={url}
+        alt={name}
+        draggable={face.kind === 'picture' ? undefined : false}
+        data-face={face.kind}
+        style={imgStyle}
+        onError={() => { console.error(`[Avatar] failed to load canonical avatar for "${name || 'unknown'}"`); setImgFailed(true) }}
+      />
+      return imageMatteColor && face.kind === 'picture'
+        ? <span data-avatar-matte style={matteStyle}>{img}</span>
+        : img
+    }
+    if (groupFace) return <span data-group-face style={{ width: px, height: px, flexShrink: 0, display: 'block' }}
+      dangerouslySetInnerHTML={groupFaceMarkup} />
+    const avatarError = imgFailed || (face.kind === 'unavailable' && face.reason === 'invalid')
+    const emptyStyle: React.CSSProperties = {
+      ...circle, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', userSelect: 'none',
+    }
+    return <span data-avatar-empty data-avatar-error={avatarError ? '' : undefined}
+      aria-label={`${name || 'Avatar'} unavailable`} style={emptyStyle} />
+  }
 }
 
 function useAvatarFace(
@@ -117,80 +145,4 @@ function useAvatarFace(
   const face = identityFace({ id: identityKey, avatar: avatarUrl, type: variant === 'group' ? 'group' : agent === undefined ? undefined : agent ? 'agent' : 'human' })
   const url = face.kind === 'picture' || face.kind === 'human' || face.kind === 'agent' ? faceImageUrl(face, 'avatar', theme) : null
   return { agent, face, url }
-}
-
-function avatarPortrait({
-  face, url, imgFailed, setImgFailed, name, px, radius, imageMatteColor, groupFace, groupFaceMarkup,
-}: {
-  face: ReturnType<typeof identityFace>
-  url: string | null
-  imgFailed: boolean
-  setImgFailed: (failed: boolean) => void
-  name: string
-  px: number
-  radius: string
-  imageMatteColor: AvatarProps['imageMatteColor']
-  groupFace: boolean
-  groupFaceMarkup: { __html: string } | undefined
-}) {
-  const imgStyle: React.CSSProperties = {
-    width: px,
-    height: px,
-    borderRadius: radius,
-    objectFit: 'cover',
-    flexShrink: 0,
-    display: 'block',
-  }
-
-  const matteStyle: React.CSSProperties = {
-    width: px,
-    height: px,
-    borderRadius: radius,
-    background: imageMatteColor,
-    flexShrink: 0,
-    display: 'inline-flex',
-    overflow: 'hidden',
-  }
-
-  const emptyStyle: React.CSSProperties = {
-    width: px,
-    height: px,
-    borderRadius: radius,
-    background: 'var(--bg-elevated)',
-    border: '1px solid var(--border-subtle)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-    userSelect: 'none',
-  }
-
-  const showImg = !!url && !imgFailed
-  // 自定义头像坏掉（加载失败 / 非法串）才是错误；没设置头像不是错误。
-  const avatarError = imgFailed || (face.kind === 'unavailable' && face.reason === 'invalid')
-  // 脸(上传图 / 默认脸 / 空态)一律不挂原生 title:头像常被放进别人的悬停浮层(账号 Hint、
-  // 运行中 agent 的预览卡),名字由外层自己说,挂了就是两个浮层叠在一起。读屏的名字在 alt。
-  const img = showImg ? (
-    <img
-      src={url!}
-      alt={name}
-      draggable={face.kind === 'picture' ? undefined : false}
-      data-face={face.kind}
-      style={imgStyle}
-      onError={() => { console.error(`[Avatar] failed to load canonical avatar for "${name || 'unknown'}"`); setImgFailed(true) }}
-    />
-  ) : null
-  return img ? (
-    imageMatteColor && face.kind === 'picture' ? <span data-avatar-matte style={matteStyle}>{img}</span> : img
-  ) : groupFace ? (
-    <span data-group-face style={{ width: px, height: px, flexShrink: 0, display: 'block' }}
-      dangerouslySetInnerHTML={groupFaceMarkup} />
-  ) : (
-    <span
-      data-avatar-empty
-      data-avatar-error={avatarError ? '' : undefined}
-      aria-label={`${name || 'Avatar'} unavailable`}
-      style={emptyStyle}
-    />
-  )
 }
