@@ -99,10 +99,7 @@ export async function prepareTaskAttachment(file: File): Promise<TurnFileRef | n
  * named. The phone uploads it into the folder.
  */
 export type TaskAttachmentPlacement = { published?: TurnFileRef; upload?: AttachmentUploadContext }
-
-type TaskAttachmentProgress = (sent: number, total: number) => void
-
-export async function placeTaskAttachment(file: File, prepared: TurnFileRef | null, to: TaskAttachmentTarget, onProgress?: TaskAttachmentProgress,
+export async function placeTaskAttachment(file: File, prepared: TurnFileRef | null, to: TaskAttachmentTarget, onProgress?: (sent: number, total: number) => void,
   options: { signal?: AbortSignal; placement?: TaskAttachmentPlacement; resumable?: boolean; onPhase?: (phase: 'uploading' | 'resuming' | 'confirming') => void } = {}): Promise<TurnFileRef> {
   const { signal } = options
   const placement = options.placement ?? {}
@@ -112,7 +109,7 @@ export async function placeTaskAttachment(file: File, prepared: TurnFileRef | nu
     if (!placement.published) {
       const row = await publishNative({ chatId: to.chatId, task: true, itemId: prepared.itemId,
         file: { name: prepared.name, path: prepared.path, size: prepared.sizeBytes, contentType: prepared.mimeType } }) as { id: string; version: number } | null
-      assertNamedAttachmentPublication(prepared, row)
+      if (!row || row.id !== prepared.itemId || row.version !== prepared.version) throw new Error('Task attachment was not published as named')
       placement.published = prepared
     }
     signal?.throwIfAborted()
@@ -133,20 +130,6 @@ export async function placeTaskAttachment(file: File, prepared: TurnFileRef | nu
     onProgress?.(prepared.sizeBytes, prepared.sizeBytes)
     return prepared
   }
-  return placeUploadedTaskAttachment(file, to, placement, onProgress, signal)
-}
-
-function assertNamedAttachmentPublication(prepared: TurnFileRef, row: { id: string; version: number } | null): void {
-  if (!row || row.id !== prepared.itemId || row.version !== prepared.version) throw new Error('Task attachment was not published as named')
-}
-
-async function placeUploadedTaskAttachment(
-  file: File,
-  to: TaskAttachmentTarget,
-  placement: TaskAttachmentPlacement,
-  onProgress: TaskAttachmentProgress | undefined,
-  signal: AbortSignal | undefined,
-): Promise<TurnFileRef> {
   if (!placement.published) {
     const name = file.name || 'file', mimeType = resolveFileMimeType(file)
     const endpoint = await attachmentsEndpoint()

@@ -192,7 +192,7 @@ export function oneListAgentRows(
   const agents = new Map<string, OneListAgentRow>()
   for (const chat of rows) {
     const peer = chat.peer_user_id
-    if ((chat.kind !== 'dm' && chat.kind !== 'ai') || !peer || !ownsAgent(peer) || pinnedRows.has(chat.id)) continue
+    if (chat.kind !== 'dm' || !peer || !ownsAgent(peer) || pinnedRows.has(chat.id)) continue
     const identity = identities[peer]
     agents.set(peer, { chatId: chat.id, name: chatDisplayName(chat, identity?.display_name), avatar: identity?.avatar ?? null, createdAt: identity?.created_at ?? null })
   }

@@ -11,6 +11,7 @@ export const imMessagesController = createRPCController({
   windows: (accountId: string, chatIds: string[], limit: number) => localStore().windows(accountId, chatIds, limit),
   page: (accountId: string, options: ImMessagePage) => localStore().page(accountId, options),
   throughRevision: (accountId: string) => localStore().throughRevision(accountId),
+  coverage: (accountId: string, chatId: string) => localStore().coverage(accountId, chatId),
   clearAccount: (accountId: string) => localStore().clearAccount(accountId),
 })
 

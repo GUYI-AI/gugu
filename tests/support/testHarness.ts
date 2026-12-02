@@ -165,6 +165,11 @@ export async function waitForCondition(cond: () => boolean, msg: string): Promis
   }, WAIT)
 }
 
+/** A row's unread fields: `count` unread messages from seq `firstSeq`, `calls` of them calling on you (no locator meant calls = count). */
+export function unread(count: number, calls = count, firstSeq = 1): Pick<ChatItem, 'first_unread' | 'calls' | 'first_call'> {
+  return { first_unread: count > 0 ? { message_id: `unread-${firstSeq}`, seq: firstSeq } : null, calls, first_call: null }
+}
+
 export function chat(overrides: Partial<ChatItem>): ChatItem {
   return {
     id: 'chat-1',
@@ -175,7 +180,9 @@ export function chat(overrides: Partial<ChatItem>): ChatItem {
     created_at: '2026-01-01T00:00:00.000Z',
     last_message_at: null,
     last_message_preview: null,
-    unread_count: 0,
+    first_unread: null,
+    calls: 0,
+    first_call: null,
     pinned_message_id: null,
     last_read_seq: 0,
     next_message_seq: 1,
@@ -280,6 +287,7 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     discardSend: vi.fn(),
     toggleReaction: vi.fn(async () => {}),
     refreshChats: vi.fn(async () => {}),
+    readChatRows: vi.fn(async () => []),
     refreshMessages: vi.fn(async () => {}),
     loadOlderMessages: vi.fn(async () => {}),
     setFollowingTail: vi.fn(),
@@ -295,7 +303,6 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     clearConversation: vi.fn(async () => {}),
     deleteChat: vi.fn(async () => {}),
     leaveGroup: vi.fn(async () => {}),
-    markUnread: vi.fn(),
     setChatNotificationLevel: vi.fn(),
     patchChat: vi.fn(),
     setDraft: vi.fn(),

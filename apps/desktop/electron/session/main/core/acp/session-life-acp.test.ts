@@ -7,6 +7,10 @@ const h = vi.hoisted(() => ({
   watchers: new Map<string, (summary: Summary | undefined) => void>(),
   gone: null as ((cause: string) => void) | null,
   client: { tag: 'worker-client' },
+  get lease() {
+    return { client: this.client, running: () => true,
+      onGone: (cb: (cause: string) => void) => { this.gone = cb; return () => { this.gone = null; }; } };
+  },
   stopAndSettle: vi.fn(async (_client: unknown, _id: string) => undefined),
   inject: vi.fn(),
   logError: vi.fn(),
@@ -38,7 +42,7 @@ vi.mock('./runtime-process/host', () => ({
   persistProviderSessionMissing: vi.fn(),
   persistReturnedProviderSessionId: vi.fn(),
   persistSessionMcpServers: vi.fn(async () => undefined),
-  acpWorkerLease: async () => ({ client: h.client, onGone: (cb: (cause: string) => void) => { h.gone = cb; return () => { h.gone = null; }; } }),
+  acpWorkerLease: async () => h.lease,
   stopAcpSessionAndSettle: h.stopAndSettle,
   readSessionInjectionFacts: async () => ({ agentDisplayName: undefined, platformModel: h.platformModel }),
   provisionStartIdentity: async (input: { cwd: string }) => { h.identityCwd = input.cwd; return h.identity; },
@@ -192,7 +196,7 @@ describe('Pi ACP shared startup settings', () => {
       await failed;
       expect(h.piWrites.mock.calls).toEqual([['first']]);
       await first.adapter.teardown({ process: await processLease() } as StageOut, { gen });
-      expect(h.stopAndSettle).toHaveBeenCalledWith(h.client, 'first');
+      expect(h.stopAndSettle).toHaveBeenCalledWith(expect.objectContaining({ client: h.client }), 'first');
       await subsequent;
       await next.adapter.teardown({} as StageOut, { gen });
       expect(h.piWrites.mock.calls).toEqual([['first'], ['next']]);
@@ -552,7 +556,7 @@ describe('session-life ACP leg', () => {
   it('teardown uses the one ACP stop; without a process it only settles the ticket; a failed stop fails loudly', async () => {
     const process = await processLease();
     await createAcpLegAdapter('s', null).teardown({ process, platform: {} as never }, { gen });
-    expect(h.stopAndSettle).toHaveBeenCalledWith(h.client, 's');
+    expect(h.stopAndSettle).toHaveBeenCalledWith(expect.objectContaining({ client: h.client }), 's');
     expect(h.release).not.toHaveBeenCalled();
     await createAcpLegAdapter('s', null).teardown({ platform: {} as never }, { gen });
     expect(h.release).toHaveBeenCalledWith('s');
