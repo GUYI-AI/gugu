@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from 
 import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
 import { useCreateSessionCallback } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
 import { useCreateSessionState } from '@renderer/features/sessions/create-session-modal/use-create-session-state';
-import { useSessionSettings, type NewTaskSettings } from '@renderer/features/sessions/hooks/useSessionSettings';
+import { useSessionSettings, type NewSessionSettings } from '@renderer/features/sessions/hooks/useSessionSettings';
 import { Unknown } from '@/components/ui/Unknown';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { messageForUser } from '@/lib/userFacingError';
@@ -104,7 +104,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
    * 任务在那边按同一条路建。能按 = 有内容、选中了智能体;`blocked` / `blockReason` 照旧挡。
    */
   sendWithoutProject?: (input: InitialSessionState) => void;
-  sessionSettings: NewTaskSettings;
+  sessionSettings: NewSessionSettings;
 }) {
   const { translate } = useSessionMessages();
   const { navigate } = useNavigate();
@@ -245,9 +245,9 @@ export const NewSessionPage = observer(function NewSessionPage({
         testId="new-agent-creation"
         memoryKey={NEW_SESSION_DRAFT_KEY}
         draftKey={NEW_SESSION_DRAFT_KEY}
-        title={translate('task.newTask')}
-        hint={translate('task.newTaskHint')}
-        lastUsedLabel={translate('task.lastUsed')}
+        title={translate('session.newTask')}
+        hint={translate('session.newTaskHint')}
+        lastUsedLabel={translate('session.lastUsed')}
         initial={asked ? { deviceId: asked, folder: null } : undefined}
         openFolder={async (machine, path) => (await openFolderProject(machine, path)).folder}
         composer={agentSelection ? { preferredProvider: agentSelection.agentId } : undefined}

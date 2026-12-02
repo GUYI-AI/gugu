@@ -29,7 +29,7 @@ import { focusSessionComposer } from './session-keyboard-nav';
 export const SampleInnerSidebar = observer(function SampleInnerSidebar() {
   const { translate, locale } = useSessionMessages();
   const content = sampleProjectContent(locale);
-  const taskOpen = samplePane()?.kind === 'task';
+  const sessionOpen = samplePane()?.kind === 'task';
   return (
     <>
       <InnerHeadRowLayout
@@ -37,9 +37,9 @@ export const SampleInnerSidebar = observer(function SampleInnerSidebar() {
         name={translate('projects.sample.name')}
         tag={translate('projects.sample.tag')}
         avatar={<Avatar variant="group" name={translate('projects.sample.name')} seed="sample-project" size={40} />}
-        active={!taskOpen}
+        active={!sessionOpen}
         onOpen={() => {
-          if (taskOpen) openSamplePane(null);
+          if (sessionOpen) openSamplePane(null);
         }}
         trailingButtons={1}
         createAction={{
@@ -54,7 +54,7 @@ export const SampleInnerSidebar = observer(function SampleInnerSidebar() {
       </InnerHeadRowLayout>
       <InnerModuleStack modules={[
         { id: 'topics', node: <SampleTopicsSection /> },
-        { id: 'agents', node: <SampleAgentsSection agent={content.agent} active={taskOpen} /> },
+        { id: 'agents', node: <SampleAgentsSection agent={content.agent} active={sessionOpen} /> },
       ]} />
     </>
   );

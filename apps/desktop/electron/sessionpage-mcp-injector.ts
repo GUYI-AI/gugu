@@ -23,7 +23,7 @@ import {
   providerDeliversModelViaConfigFile,
   providerUsesSessionProcessConfig,
 } from './capability-bundle'
-import { applySessionMaterialization } from './session-materialization'
+import { applySessionMaterialization, skillUnmountedNotice } from './session-materialization'
 import { requireRuntimeAuth } from '@gugu/core/cloud/runtimeAuthProvider'
 import { isRetiredAssistantAgent } from './sessionpage/retired-assistant'
 import {
@@ -171,11 +171,14 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
           lifecycle: info.lifecycle,
           providerSessionId: openedProviderSession(info),
         })
-        await applyMaterialization(() => applySessionMaterialization({
-          cwd: info.cwd,
-          guguHome: forkBundle.env.GUGU_HOME ?? '',
-          materialization: forkCapabilities,
-        }))
+        let forkNotice: ReturnType<typeof skillUnmountedNotice> = null
+        await applyMaterialization(async () => {
+          forkNotice = skillUnmountedNotice((await applySessionMaterialization({
+            cwd: info.cwd,
+            guguHome: forkBundle.env.GUGU_HOME ?? '',
+            materialization: forkCapabilities,
+          })).unmountedSkills)
+        })
         createLogger('sessionpage').info(
           { sessionId: info.sessionId, sourceSessionId: info.sourceSessionId, agentUserId: forkSource.agentUserId },
           '[sessionpage] runtime fork inherits caps from its source (IM registered but refused)'
@@ -186,6 +189,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
             ? { awaitToolsListed: sessionToolsListed(forkBundle.mcpServers, info.sessionId) }
             : {}),
           extensionDelivery: sessionExtensionDelivery(forkBundle),
+          ...(forkNotice ? { notices: [forkNotice] } : {}),
           spawnEnv: forkCapabilities.spawnEnv,
           spawnArgs: forkCapabilities.extraArgs,
           sessionMeta: forkCapabilities.sessionNewPatch?.meta,
@@ -256,11 +260,12 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         promptBlocks: { platform: GUGU_PLATFORM_BLOCK },
         packages: PRODUCT_CAPABILITY_PACKAGES,
       }, { cwd: info.cwd, lifecycle: info.lifecycle, providerSessionId: openedProviderSession(info) })
-      await applyMaterialization(() => applySessionMaterialization({
+      // The session-only bridge mounts no extension skills, so there is nothing to skip and no notice to carry.
+      await applyMaterialization(async () => { await applySessionMaterialization({
         cwd: info.cwd,
         guguHome: resolveGuguHome(process.env),
         materialization: sessionCapabilities,
-      }))
+      }) })
       await writeCapabilityLoadReport(
         { kind: 'sessionpage', sessionId: info.sessionId },
         sessionCapabilities.report,
@@ -434,11 +439,12 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         providerSessionId: openedProviderSession(info),
       })
       injectMark('capabilities-loaded')
-      await applySessionMaterialization({
+      const { unmountedSkills } = await applySessionMaterialization({
         cwd: info.cwd,
         guguHome: bundle.env.GUGU_HOME ?? '',
         materialization: capabilities,
       })
+      const skillNotice = skillUnmountedNotice(unmountedSkills)
       injectMark('materialized')
       await writeCapabilityLoadReport(
         { kind: 'sessionpage', sessionId: info.sessionId },
@@ -464,6 +470,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
           ? { awaitToolsListed: sessionToolsListed(bundle.mcpServers, info.sessionId) }
           : {}),
         extensionDelivery: sessionExtensionDelivery(bundle),
+        ...(skillNotice ? { notices: [skillNotice] } : {}),
         ...(firstTurn ? { firstTurn } : {}),
         spawnEnv: capabilities.spawnEnv,
         spawnArgs: capabilities.extraArgs,

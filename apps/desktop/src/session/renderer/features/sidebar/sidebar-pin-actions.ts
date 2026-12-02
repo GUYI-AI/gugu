@@ -32,7 +32,7 @@ function sidebarProjectOf(sessionId: string): string | null {
   const node = sidebarStore.placement.nodeById.get(sessionId);
   if (node) return node.item.projectId;
   log.warn('A pinned row was used after its session left the sidebar', { sessionId });
-  toast({ title: translateSessionMessage('task.pinnedSessionGone'), variant: 'destructive' });
+  toast({ title: translateSessionMessage('session.pinnedSessionGone'), variant: 'destructive' });
   return null;
 }
 
@@ -46,7 +46,7 @@ export function setPinnedToSidebar(projectId: string, sessionId: string, pinned:
     manager.setSessionPinnedToSidebar(sessionId, pinned).catch((error: unknown) => {
       log.error('Pin to sidebar failed', { sessionId, pinned, error: String(error) });
       toast({
-        title: translateSessionMessage(pinned ? 'task.pinToSidebarFailed' : 'task.unpinFromSidebarFailed'),
+        title: translateSessionMessage(pinned ? 'session.pinToSidebarFailed' : 'session.unpinFromSidebarFailed'),
         description: messageForUser(error),
         variant: 'destructive',
       });

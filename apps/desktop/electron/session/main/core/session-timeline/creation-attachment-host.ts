@@ -17,7 +17,7 @@ export type AttachmentCreationHostDeps = {
   journal?: typeof openCreationAttachmentJournal;
   context: () => Promise<Context>;
   create: (request: SessionCreateAttachmentDraftRequest, sessionId: string, beforeCommit: () => Promise<void>) => Promise<void>;
-  task: (sessionId: string, ownerId: string) => Promise<{ projectId: string; title: string } | null>;
+  session: (sessionId: string, ownerId: string) => Promise<{ projectId: string; title: string } | null>;
   address: (sessionId: string, projectId: string) => Promise<CreationAttachmentTarget>;
   resolve: (file: TurnFileRef, target: CreationAttachmentTarget, ownerId: string) => Promise<ResolvedCreationAttachment>;
   prior: (conversationId: string, text: string, messageId: string, files: TurnFileRef[]) => 'accepted' | 'uncertain' | null;
@@ -59,8 +59,8 @@ export function createAttachmentCreationHost(deps: AttachmentCreationHostDeps) {
       await current(context);
       let result = await journal.read('created');
       if (!result) {
-        let task = await deps.task(intent.conversationId, context.ownerId);
-        if (!task) {
+        let session = await deps.session(intent.conversationId, context.ownerId);
+        if (!session) {
           if (await journal.read('creating')) throw unverified('The original task creation outcome is unknown; it cannot be recreated');
           await deps.create(intent.request, intent.conversationId, async () => {
             await current(context);
@@ -69,27 +69,27 @@ export function createAttachmentCreationHost(deps: AttachmentCreationHostDeps) {
               throw unverified('Another creation already owns the original task commit');
             }
           });
-          task = await deps.task(intent.conversationId, context.ownerId);
+          session = await deps.session(intent.conversationId, context.ownerId);
         }
-        if (!task) throw unverified('The original task has not been confirmed');
+        if (!session) throw unverified('The original task has not been confirmed');
         await current(context);
-        const target = await deps.address(intent.conversationId, task.projectId);
+        const target = await deps.address(intent.conversationId, session.projectId);
         await current(context);
-        result = { conversationId: intent.conversationId, projectId: task.projectId, title: task.title,
+        result = { conversationId: intent.conversationId, projectId: session.projectId, title: session.title,
           attachmentTarget: target, attachmentDraft: { protocol: 1, clientRequestId: request.clientRequestId,
             initialMessageId: request.initialMessageId, state: 'awaiting-placement' } };
         assertCreationAttachmentReceipt(request, result);
         await journal.append('created', result);
       }
       assertCreationAttachmentReceipt(request, result);
-      await checkTask(result, context);
+      await checkSession(result, context);
       return receipt(result, confirmed(await journal.read('admitted'), request.initialMessageId));
     });
   }
-  async function checkTask(result: SessionCreateAttachmentDraftResult, context: Context) {
+  async function checkSession(result: SessionCreateAttachmentDraftResult, context: Context) {
     await current(context);
-    const task = await deps.task(result.conversationId, context.ownerId);
-    if (!task || task.projectId !== result.projectId) throw unverified('The original task is unavailable to this owner');
+    const session = await deps.session(result.conversationId, context.ownerId);
+    if (!session || session.projectId !== result.projectId) throw unverified('The original task is unavailable to this owner');
     const target = await deps.address(result.conversationId, result.projectId);
     if (!isDeepStrictEqual(target, result.attachmentTarget)) throw unverified('The original task attachment target changed');
     await current(context);
@@ -104,7 +104,7 @@ export function createAttachmentCreationHost(deps: AttachmentCreationHostDeps) {
         || intent.request.clientRequestId !== input.clientRequestId || intent.request.initialMessageId !== input.initialMessageId
         || result.conversationId !== input.conversationId) throw unverified('The original registered attachment task is required');
       assertCreationAttachmentReceipt(intent.request, result);
-      await checkTask(result, context);
+      await checkSession(result, context);
       if (!Array.isArray(input.placements) || input.placements.length !== intent.request.attachments.length
         || new Set(input.placements.map(p => p?.attachmentId)).size !== input.placements.length) throw unverified('The complete original placement set is required');
       const key = JSON.stringify(intent.request.attachments.map(a => {

@@ -29,7 +29,7 @@ export function useComposerDeviceLabel() {
   const { translate } = useSessionMessages();
   const localDeviceId = accountProjectsStore.localDeviceId;
   return (id: string | null) => !id || id === localDeviceId
-    ? translate('task.deviceLocal')
+    ? translate('session.deviceLocal')
     : remoteHostsStore.device(id)?.label ?? id;
 }
 
@@ -74,7 +74,7 @@ export const ComposerDevicePicker = observer(function ComposerDevicePicker({ dev
             key={id ?? 'local'}
             className={`${selectedMenuRow}${offline(id) ? ' text-(--em-foreground-muted)' : ''}`}
             icon={<Monitor size={14} />}
-            shortcut={id === localDeviceId ? translate('groupAgent.thisComputer') : offline(id) ? translate('task.deviceOffline') : undefined}
+            shortcut={id === localDeviceId ? translate('groupAgent.thisComputer') : offline(id) ? translate('session.deviceOffline') : undefined}
             checked={id === deviceId}
             onClick={() => { if (id !== deviceId) onPick(id); }}
           >
@@ -85,7 +85,7 @@ export const ComposerDevicePicker = observer(function ComposerDevicePicker({ dev
         {remoteHostsStore.canAddMachine ? (
           <>
             <MenuSeparator />
-            <MenuItem icon={<Plus size={14} />} data-testid="machine-picker-add" onClick={() => { addingFrom.current = new Set(ids); remoteHostsStore.openAddMachine(); }}>{translate('task.deviceAdd')}</MenuItem>
+            <MenuItem icon={<Plus size={14} />} data-testid="machine-picker-add" onClick={() => { addingFrom.current = new Set(ids); remoteHostsStore.openAddMachine(); }}>{translate('session.deviceAdd')}</MenuItem>
           </>
         ) : null}
       </DropdownMenu.Content>

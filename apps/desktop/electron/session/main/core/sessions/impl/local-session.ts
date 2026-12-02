@@ -162,7 +162,7 @@ function preserveLocalSessionDeliveryForSession(ptySessionId: string): void {
   if (parsed) replaceLiveWithOfflineForSession(parsed.leafId);
 }
 
-function isTaskPageFirstTurn(session: Session, agentSession: SessionCommandArgs, initialPrompt: string | undefined): boolean {
+function isSessionAppPageFirstTurn(session: Session, agentSession: SessionCommandArgs, initialPrompt: string | undefined): boolean {
   return !agentSession.isResuming
     && session.startupOrigin === 'session-page'
     && !session.taskChatId
@@ -612,7 +612,7 @@ export class LocalSessionProvider implements SessionProvider {
     // and as the ACP leg's first turn is (enqueueCreationTurns): published to the owner's conversation with the
     // agent under the same input id, so the task is listed as soon as it starts. Only `session-page` starts carry a
     // person's line; automations and agent spawns do not, and a task card's first line lands as that card.
-    if (isTaskPageFirstTurn(session, agentSession, initialPrompt)) {
+    if (isSessionAppPageFirstTurn(session, agentSession, initialPrompt)) {
       const context = await nativePublicationContext(session.id);
       if (context) queueNativeInput(context, session.id, creationMessageId(session, 0), new Date().toISOString(), db);
     }

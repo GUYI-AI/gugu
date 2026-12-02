@@ -4,8 +4,8 @@ import { readComposerVerbChat, setComposerVerb, takeComposerCarry, useComposerVe
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { composerDrafts } from './composer-drafts';
-import { cancelComposerVerb, composerVerbLook, taskDispatchDraftKey } from './composer-verb-tag';
-import { ComposerVerbDock } from './task-dispatch-composer';
+import { cancelComposerVerb, composerVerbLook, sessionDispatchDraftKey } from './composer-verb-tag';
+import { ComposerVerbDock } from './session-dispatch-composer';
 import { AgentCreationBlock } from './agent-creation-block';
 import { openGroupFolder, takeGroupCreationFolder } from './group-agent-folder';
 
@@ -25,7 +25,7 @@ export function GroupAgentChatBody({ chatId, children }: { chatId: string; child
 
 const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { chatId: string }) {
   const { translate } = useSessionMessages();
-  const draftKey = taskDispatchDraftKey(chatId);
+  const draftKey = sessionDispatchDraftKey(chatId);
   const [initial] = useState(() => {
     const carried = takeComposerCarry(chatId);
     if (carried) composerDrafts.set(draftKey, carried);
@@ -45,7 +45,7 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
       openFolder={(machine, path) => openGroupFolder(chatId, machine, path)}
       composer={{
         placeholder: translate('groupAgent.placeholder'),
-        verb: composerVerbLook('task', { label: translate('taskDispatch.agent'), onCancel: () => cancelComposerVerb(chatId, draftKey), testId: 'task-dispatch' }),
+        verb: composerVerbLook('task', { label: translate('sessionDispatch.agent'), onCancel: () => cancelComposerVerb(chatId, draftKey), testId: 'task-dispatch' }),
         taskChatId: chatId,
         birthChatId: chatId,
       }}

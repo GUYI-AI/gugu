@@ -28,10 +28,10 @@ export async function createAsanaClient(credentials: AsanaCredentials): Promise<
   client.authentications.token.accessToken = credentials.accessToken;
 
   const users = new UsersApi(client);
-  const tasks = new TasksApi(client);
+  const sessions = new TasksApi(client);
   return {
     users,
-    tasks,
+    sessions,
   };
 }
 

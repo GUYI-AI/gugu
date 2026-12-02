@@ -31,7 +31,7 @@ export function reconcileGroupCollabSnapshot(
 ): GroupCollabSnapshot {
   return {
     scheduler: next.scheduler,
-    tasks: next.tasks,
+    sessions: next.sessions,
     humans: reconcileCollabMembers(prev.humans, next.humans),
     agents: reconcileCollabMembers(prev.agents, next.agents),
   }

@@ -70,7 +70,7 @@ it('phone shows one source row, aggregates topic unread, and updates after readi
   expect(source.calls).toBe(2)
 })
 
-const task = (id: string, status: 'needs_user' | 'error' | 'working' | 'idle', unseen: boolean, projectId = 'local'): SessionpageSessionSummary => ({
+const sessionRow = (id: string, status: 'needs_user' | 'error' | 'working' | 'idle', unseen: boolean, projectId = 'local'): SessionpageSessionSummary => ({
   conversationId: id, projectId, title: id, harness: 'codex', runtime: 'acp', supported: true, unseen, lastInteractedAt: null,
   agentStatus: status, status: { status, detail: status === 'needs_user' ? 'approval' : null },
 } as SessionpageSessionSummary)
@@ -88,10 +88,10 @@ function desktopDot(sessions: readonly SessionpageSessionSummary[]): number {
 }
 
 it.each([
-  ['an unread failure', true, [task('f', 'error', true)]],
-  ['a wait', true, [task('w', 'needs_user', false)]],
-  ['only read failures, working and idle', false, [...Array.from({ length: 40 }, (_, i) => task(`old-${i}`, 'error', false)), task('run', 'working', true), task('rest', 'idle', true)]],
-  ['attention in another project only', false, [task('elsewhere', 'needs_user', true, 'other')]],
+  ['an unread failure', true, [sessionRow('f', 'error', true)]],
+  ['a wait', true, [sessionRow('w', 'needs_user', false)]],
+  ['only read failures, working and idle', false, [...Array.from({ length: 40 }, (_, i) => sessionRow(`old-${i}`, 'error', false)), sessionRow('run', 'working', true), sessionRow('rest', 'idle', true)]],
+  ['attention in another project only', false, [sessionRow('elsewhere', 'needs_user', true, 'other')]],
 ] as const)('a former project has the standard phone group avatar while task status is still available in the desktop sidebar: %s', async (_name, shown, sessions) => {
   state.sessions = [...sessions]
   // A device's task status is separate from the group's aggregate unread messages.
@@ -102,7 +102,7 @@ it.each([
   expect(row().querySelector('.gg-avatar-unread-mark')?.textContent).toBe('10')
 })
 it('desktop chat rows carry no phone project badge', async () => {
-  state.sessions = [task('w', 'needs_user', true)]
+  state.sessions = [sessionRow('w', 'needs_user', true)]
   await render(false)
   expect(row().querySelector('[data-testid="phone-project-waiting"]')).toBeNull()
 })

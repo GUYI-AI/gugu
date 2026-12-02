@@ -159,6 +159,7 @@ export function useMachineNotice(deviceId: string | null, label: string, spec: M
       if (latest) show(deviceId, latest.spec);
     }, CONNECTING_NOTICE_DELAY_MS);
     pending.set(deviceId, { spec, timer });
-    // 按提示的内容重跑;spec / translate 每次渲染都是新对象,signature 才是变没变。
-  }, [deviceId, signature]);
+    // 按提示的内容重跑:spec 每次渲染都是新对象,signature 才是变没变。translate 只在切换语言时换(use-session-messages),
+    // 那时 signature 也变了;列上它,「已连上」那句才说新语言。
+  }, [deviceId, signature, translate]);
 }

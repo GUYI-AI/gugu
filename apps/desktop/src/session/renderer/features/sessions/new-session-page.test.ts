@@ -129,7 +129,7 @@ vi.mock('@renderer/features/sessions/hooks/useSessionSettings', () => ({
 vi.mock('@renderer/features/sessions/session-config/session-field', () => ({
   SessionField: (props: { showAutoApproveToggle?: boolean; canSubmit?: boolean; onSubmit?: () => void }) => {
     mocks.sessionFieldProps = props;
-    return React.createElement('div', { 'data-testid': 'active-task-composer' });
+    return React.createElement('div', { 'data-testid': 'active-session-composer' });
   }
 }));
 
@@ -675,7 +675,7 @@ describe('NewSessionPage', () => {
     expect(container.textContent).not.toContain('新建任务');
     expect(container.textContent).not.toContain('新建会话');
     expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('不用文件夹');
-    expect(container.querySelector('[data-testid="active-task-composer"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="active-session-composer"]')).not.toBeNull();
     expect(mocks.createSessionStateProjectId).toBe('implicit-task-home');
     expect(mocks.createSessionCallbackProjectId).toBe('implicit-task-home');
     expect(container.textContent).toContain('选其他文件夹…');
@@ -770,7 +770,7 @@ describe('NewSessionPage', () => {
     await renderPage();
 
     expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('不用文件夹');
-    expect(container.querySelector('[data-testid="active-task-composer"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="active-session-composer"]')).not.toBeNull();
     expect(mocks.createSessionStateProjectId).toBe('implicit-task-home');
     expect(mocks.createSessionCallbackProjectId).toBe('implicit-task-home');
     expect(container.querySelector('[role="menuitem"][title="/work/project-1"]')?.textContent).toBe('project-1');
@@ -970,7 +970,7 @@ describe('NewSessionPage', () => {
     // 项目预选这一个;这一页就是它的,没有「未选择项目」。
     expect(container.textContent).not.toContain('未选择项目');
     expect(mocks.createSessionCallbackProjectId).toBe('project-1');
-    expect(container.querySelector('[data-testid="active-task-composer"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="active-session-composer"]')).not.toBeNull();
 
     // 换一个项目 = 去那个项目的页面。
     const other = container.querySelector<HTMLButtonElement>('[data-workspace-id="ws-project-2"]')!;

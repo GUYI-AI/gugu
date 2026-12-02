@@ -147,7 +147,7 @@ describe('changing the model on a live session', () => {
       requestedValue: 'requested-model',
     });
     expect(setModelOption).toHaveBeenCalledExactlyOnceWith('model', 'requested-model');
-    expect(store.modelSettingError).toBe(translateSessionMessage('taskError.settingFailedRetry'));
+    expect(store.modelSettingError).toBe(translateSessionMessage('sessionError.settingFailedRetry'));
     expect(store._modelSettingRecovery).toBe(false);
     expect(toastError).toHaveBeenCalledExactlyOnceWith('acpFailure.changeModel', error, 'Model disabled');
   });
@@ -182,7 +182,7 @@ describe('changing the model on a live session', () => {
     setModelOption.mockResolvedValueOnce({ success: false, error });
 
     await expect(store.setModel('requested-model')).resolves.toBeNull();
-    expect(store.modelSettingError).toBe(translateSessionMessage('taskError.settingFailedRetry'));
+    expect(store.modelSettingError).toBe(translateSessionMessage('sessionError.settingFailedRetry'));
     expect(toastError).toHaveBeenCalledExactlyOnceWith('acpFailure.changeModel', error);
   });
 });

@@ -129,7 +129,7 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
       </div>
       <div className={sessionComposerDockBandClassName}>
         <div ref={dock} className={sessionComposerDockedWidthClassName} data-testid={`${testId}-composer`}>
-          {readFailed ? <button type="button" className="mb-1 px-2 text-xs underline" onClick={() => void retryGroupFolderMemory()}>{translate('taskDispatch.projectMemoryFailed')}</button> : null}
+          {readFailed ? <button type="button" className="mb-1 px-2 text-xs underline" onClick={() => void retryGroupFolderMemory()}>{translate('sessionDispatch.projectMemoryFailed')}</button> : null}
           <ComposerTray
             bare
             projectPicker={null}
@@ -165,7 +165,7 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
                   const saved = choice ? { deviceId: choice.deviceId, projectId: choice.projectId, workspaceId: choice.workspaceId } : deviceId ? { deviceId } : null;
                   void rememberGroupFolder(userId, memoryKey, saved).catch((error: unknown) => {
                     log.warn('[agent-creation] could not remember the folder', { error });
-                    toast({ title: translate('task.newSessionMemoryNotSaved'), tier: 'warning' });
+                    toast({ title: translate('session.newSessionMemoryNotSaved'), tier: 'warning' });
                   });
                 }
                 onCreated?.(result);
