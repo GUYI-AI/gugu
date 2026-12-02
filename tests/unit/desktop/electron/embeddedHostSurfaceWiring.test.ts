@@ -19,7 +19,7 @@ const { outputText } = ts.transpileModule(
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
 )
 
-function setup(isPackaged = false, dev: object | null = null) {
+function setup(isPackaged = false, dev: object | null = null, headless = false) {
   const electron = {}
   const device = {}
   const ipc = {}
@@ -30,9 +30,9 @@ function setup(isPackaged = false, dev: object | null = null) {
     app: { isPackaged, getVersion: vi.fn(() => 'fixture-version') },
     BrowserWindow: {},
     MessageChannelMain: {},
-    HEADLESS_SERVER: false,
+    HEADLESS_SERVER: headless,
     setRemotePaneOpener: vi.fn(),
-    setRemoteTaskViewers: vi.fn(),
+    setRemoteSessionViewers: vi.fn(),
     sharedRemotePaneRoute: () => route,
     createElectronHostIpc: vi.fn(() => { trace.push('electron'); return electron }),
     maybeStartDevWsHost: vi.fn(async () => { trace.push('dev'); return dev }),
@@ -67,6 +67,16 @@ it.each([false, true])('composes Electron, devices, and optional dev host in ord
   if (dev) surfaces.push(dev)
   expect(fixture.composeHostIpc).toHaveBeenCalledWith(surfaces)
   expect(fixture.bootSessionHostCore).toHaveBeenCalledWith({ hostIpc: fixture.transport, browserFeatures: true })
+})
+
+it.each([false, true])('selects one remote route for headless mode %s', async (headless) => {
+  const fixture = setup(false, null, headless)
+  await fixture.bootEmdashModule({})
+
+  const selected = headless ? fixture.setRemotePaneOpener : fixture.setRemoteSessionViewers
+  const other = headless ? fixture.setRemoteSessionViewers : fixture.setRemotePaneOpener
+  expect(selected).toHaveBeenCalledExactlyOnceWith(fixture.route)
+  expect(other).not.toHaveBeenCalled()
 })
 
 it.each([false, true])('registers the same router with RPC logging only outside packaged builds (packaged %s)', (isPackaged) => {
