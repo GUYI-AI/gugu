@@ -470,8 +470,8 @@ export const COMMANDS = defineCommands({
   },
   'session.projectHome': {
     defaultHotkey: 'ArrowLeft',
-    label: 'Project Home',
-    description: "Jump to the parent project's home, where a new agent is started",
+    label: 'New Agent Page',
+    description: 'Jump to the page where a new agent is started',
     category: 'Navigation',
     conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,

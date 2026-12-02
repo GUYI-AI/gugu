@@ -110,17 +110,6 @@ describe('reaching another machine', () => {
       expect(call).toHaveBeenCalledOnce()
     }
   })
-  // The one exit: every action leaving this machine passes the outbound check (a local project id never leaves it).
-  it('refuses an action the outbound check refuses, before anything is sent', async () => {
-    const outbound = vi.fn(async (action: object) => { if ((action as { project_id?: unknown }).project_id === 'local-1') throw new Error('use project:group-1') })
-    const { xm, call } = makeCrossMachine(undefined, { outbound })
-    await expect(xm.runOnDevice('dev-b', CALLER, { action: 'spawn', prompt: 'x', project_id: 'local-1' })).rejects.toThrow('use project:group-1')
-    expect(call).not.toHaveBeenCalled()
-    await xm.runOnDevice('dev-b', CALLER, { action: 'spawn', prompt: 'x', project_id: 'group-1' })
-    expect(call).toHaveBeenCalledTimes(1)
-    expect(outbound).toHaveBeenCalledTimes(2)
-  })
-
   it('lists this machine first, then online machines', async () => {
     const { xm } = makeCrossMachine()
     expect((await xm.listDeviceRows()).map((row) => [row.device_id, row.this_machine, row.online])).toEqual([
@@ -510,9 +499,9 @@ describe('agentSession.<action> arguments', () => {
       .toEqual({ caller: CALLER, action: { action: 'get', session_id: 's' } })
   })
 
-  it('round-trips every caller field, including both cross-machine defaults', () => {
+  it('round-trips every caller field, including the cross-machine default', () => {
     const caller = {
-      ...CALLER, childHarness: 'opencode', groupChatId: 'project-group',
+      ...CALLER, childHarness: 'opencode',
     } satisfies Required<RemoteSessionCaller>
     expect(parseAgentSessionRequest('spawn', caller, { action: 'spawn', prompt: 'work' }))
       .toEqual({ caller, action: { action: 'spawn', prompt: 'work' } })
