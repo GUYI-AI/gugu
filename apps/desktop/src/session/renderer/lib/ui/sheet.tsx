@@ -1,18 +1,12 @@
 import { Dialog as SheetPrimitive } from '@base-ui/react/dialog';
-import { XIcon } from '@/lib/icons'
 import * as React from 'react';
 import { UiPortalContainerProvider, useUiPopupZIndex, useUiPortalContainer } from '@gugu/session-ui/react/primitives';
 import { cn } from '@renderer/utils/utils';
-import { MicroLabel } from './label';
 import { useProbedRef } from '@/lib/overlayOcclusion';
 import { ModalSurfaceProvider } from '@renderer/lib/modal/modal-surface';
 
 function Sheet({ ...props }: SheetPrimitive.Root.Props) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />;
-}
-
-function SheetClose({ ...props }: SheetPrimitive.Close.Props) {
-  return <SheetPrimitive.Close data-slot="sheet-close" {...props} />;
 }
 
 function SheetPortal({ ...props }: SheetPrimitive.Portal.Props) {
@@ -91,33 +85,6 @@ function SheetContent({
   );
 }
 
-function SheetHeader({
-  className,
-  label,
-  children,
-  style,
-  ...props
-}: React.ComponentProps<'div'> & { label?: string }) {
-  return (
-    <div
-      data-slot="sheet-header"
-      className={cn('flex gap-1.5 p-4 justify-between', className)}
-      {...props}
-      // 行内写而不是再叠一条 `pr-[…]` 工具类:与 `p-4` 的胜负会随编译源序漂,而这一格的正确与否
-      // 是几何(两个 ✕ 重不重叠),不该交给类名顺序去赌。调用点给的 style 仍然压得过它。
-      style={{ paddingRight: SHEET_SAFE_INSET_RIGHT, ...style }}
-    >
-      {label && <MicroLabel>{label}</MicroLabel>}
-      {children}
-      <SheetClose>
-        <button className="mr-0 ml-auto text-foreground-muted hover:text-foreground">
-          <XIcon className="size-4" />
-        </button>
-      </SheetClose>
-    </div>
-  );
-}
-
 function SheetFooter({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
@@ -131,4 +98,4 @@ function SheetFooter({ className, ...props }: React.ComponentProps<'div'>) {
   );
 }
 
-export { Sheet, SheetContent, SheetHeader, SheetFooter };
+export { Sheet, SheetContent, SheetFooter };
