@@ -103,6 +103,20 @@ function modelRouteRepair(
   };
 }
 
+function modelCapabilityDetails(model: CustomModelConnection['models'][number], translate: ModelTranslator) {
+  return {
+    ...('contextWindow' in model ? { modelFeatures: {
+      contextWindowSize: model.contextWindow,
+      contextLengths: model.contextLengths,
+      defaultContextLength: model.defaultContextLength,
+      defaultEffortId: model.defaultEffort,
+    } } : {}),
+    ...('maxOutput' in model && model.maxOutput ? {
+      facts: [{ label: translate('customModels.output'), value: model.maxOutput.toLocaleString() }],
+    } : {}),
+  };
+}
+
 export function customComposerOptions(
   connections: readonly CustomModelConnection[], agent: (Pick<AgentPayload, 'id' | 'name'> & { capabilities: Pick<AgentPayload['capabilities'], 'modelProtocols' | 'customModel'> }) | undefined,
   translate: ModelTranslator, repairMachine?: string | null,
@@ -134,13 +148,7 @@ export function customComposerOptions(
         icon: modelProviderIcon(preset ? { id: preset.id, name: preset.name, iconKey: preset.icon } : resolveModelProvider(model.id, model.label)),
         ...(reason ? { disabled: true, disabledReason: reason } : {}),
         ...(disabledAction ? { disabledAction } : {}),
-        ...('contextWindow' in model ? { modelFeatures: {
-          contextWindowSize: model.contextWindow,
-          contextLengths: model.contextLengths,
-          defaultContextLength: model.defaultContextLength,
-          defaultEffortId: model.defaultEffort,
-        } } : {}),
-        ...('maxOutput' in model && model.maxOutput ? { facts: [{ label: translate('customModels.output'), value: model.maxOutput.toLocaleString() }] } : {}),
+        ...modelCapabilityDetails(model, translate),
       } satisfies ComposerModelOption];
     });
   }));
