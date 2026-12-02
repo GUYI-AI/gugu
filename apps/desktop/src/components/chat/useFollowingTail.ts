@@ -54,10 +54,7 @@ export function useFollowingTail({
   return { viewportAtBottom, onAtBottomChange }
 }
 
-/** The main conversation's pin, resize and navigation policy, shared by every message surface. */
-export function useTailPinning({ resetKey, messages, enabled, messageWindow, scrollerRef, listRef,
-  isAtBottomRef, isPreservingPosition, prepareForSavedPosition, forgetSavedPosition, returnToLatest, onError,
-}: {
+type TailPinningOptions = {
   resetKey: string
   messages: readonly FeedItem[]
   enabled: boolean
@@ -70,10 +67,74 @@ export function useTailPinning({ resetKey, messages, enabled, messageWindow, scr
   forgetSavedPosition: () => void
   returnToLatest: () => Promise<void>
   onError: (error: unknown) => void
-}) {
+}
+
+type TailFeedTrack = Parameters<typeof classifyFeedChange>[0]
+type TailNavigation = NonNullable<TailPinningOptions['messageWindow']>['navigation']
+
+function scrollTailViewport(
+  listRef: TailPinningOptions['listRef'],
+  scrollerRef: TailPinningOptions['scrollerRef'],
+  isPreservingPosition: TailPinningOptions['isPreservingPosition'],
+  isAtBottomRef: TailPinningOptions['isAtBottomRef'],
+) {
+  const list = listRef.current
+  if (list) { list.autoscrollToBottom(); return }
+  // Keep the pre-mount pin when the viewport exists before the list handle.
+  const el = scrollerRef.current
+  if (!el || isPreservingPosition() || !isAtBottomRef.current) return
+  el.scrollTop = el.scrollHeight
+}
+
+type TailTracking = {
+  baselineRef: RefObject<boolean>
+  lastTrackRef: RefObject<TailFeedTrack>
+  lastNavigationRef: RefObject<number>
+  isAtBottomRef: RefObject<boolean>
+}
+
+function trackTailFeed(
+  feed: readonly FeedItem[],
+  navigation: TailNavigation | undefined,
+  navigationVersion: number | undefined,
+  { baselineRef, lastTrackRef, lastNavigationRef, isAtBottomRef }: TailTracking,
+  prepareForSavedPosition: () => boolean,
+  pinToBottom: () => void,
+) {
+  const firstId = feed.length ? feed[0].id : null
+  const lastId = feed.length ? feed[feed.length - 1].id : null
+  if (baselineRef.current) {
+    if (feed.length === 0) return
+    baselineRef.current = false
+    lastTrackRef.current = { firstId, lastId }
+    lastNavigationRef.current = navigationVersion ?? 0
+    if (navigation === 'anchor') return
+    if (prepareForSavedPosition()) return
+    pinToBottom()
+    return
+  }
+  const navigated = lastNavigationRef.current !== (navigationVersion ?? 0)
+  lastNavigationRef.current = navigationVersion ?? 0
+  if (navigated && (navigation === 'older' || navigation === 'newer' || navigation === 'anchor')) {
+    lastTrackRef.current = { firstId, lastId }
+    return
+  }
+  if (navigated && navigation === 'latest') {
+    pinToBottom()
+    lastTrackRef.current = { firstId, lastId }
+    return
+  }
+  if (classifyFeedChange(lastTrackRef.current, feed, isAtBottomRef.current).pin) pinToBottom()
+  lastTrackRef.current = { firstId, lastId }
+}
+
+/** The main conversation's pin, resize and navigation policy, shared by every message surface. */
+export function useTailPinning({ resetKey, messages, enabled, messageWindow, scrollerRef, listRef,
+  isAtBottomRef, isPreservingPosition, prepareForSavedPosition, forgetSavedPosition, returnToLatest, onError,
+}: TailPinningOptions) {
   const fiResetChatRef = useRef<string | null>(null)
   const baselineRef = useRef(true)
-  const lastTrackRef = useRef<{ firstId: string | null; lastId: string | null }>({ firstId: null, lastId: null })
+  const lastTrackRef = useRef<TailFeedTrack>({ firstId: null, lastId: null })
   const lastNavigationRef = useRef(0)
   if (fiResetChatRef.current !== resetKey) {
     fiResetChatRef.current = resetKey
@@ -81,12 +142,7 @@ export function useTailPinning({ resetKey, messages, enabled, messageWindow, scr
   }
 
   const scrollToBottom = useCallback(() => {
-    const list = listRef.current
-    if (list) { list.autoscrollToBottom(); return }
-    // Keep the pre-mount pin when the viewport exists before the list handle.
-    const el = scrollerRef.current
-    if (!el || isPreservingPosition() || !isAtBottomRef.current) return
-    el.scrollTop = el.scrollHeight
+    scrollTailViewport(listRef, scrollerRef, isPreservingPosition, isAtBottomRef)
   }, [listRef, scrollerRef, isPreservingPosition, isAtBottomRef])
 
   const pinToBottom = useCallback(() => {
@@ -96,28 +152,14 @@ export function useTailPinning({ resetKey, messages, enabled, messageWindow, scr
     scrollToBottom()
   }, [scrollToBottom, messageWindow?.hasNewer, messageWindow?.loading, returnToLatest, onError, forgetSavedPosition, isAtBottomRef])
 
+  const navigation = messageWindow?.navigation
+  const navigationVersion = messageWindow?.navigationVersion
   useEffect(() => {
     if (!enabled) return
-    const feed = messages
-    const firstId = feed.length ? feed[0].id : null
-    const lastId = feed.length ? feed[feed.length - 1].id : null
-    if (baselineRef.current) {
-      if (feed.length === 0) return
-      baselineRef.current = false
-      lastTrackRef.current = { firstId, lastId }
-      lastNavigationRef.current = messageWindow?.navigationVersion ?? 0
-      if (messageWindow?.navigation === 'anchor') return
-      if (prepareForSavedPosition()) return
-      pinToBottom()
-      return
-    }
-    const navigated = lastNavigationRef.current !== (messageWindow?.navigationVersion ?? 0)
-    lastNavigationRef.current = messageWindow?.navigationVersion ?? 0
-    if (navigated && (messageWindow?.navigation === 'older' || messageWindow?.navigation === 'newer' || messageWindow?.navigation === 'anchor')) { lastTrackRef.current = { firstId, lastId }; return }
-    if (navigated && messageWindow?.navigation === 'latest') { pinToBottom(); lastTrackRef.current = { firstId, lastId }; return }
-    if (classifyFeedChange(lastTrackRef.current, feed, isAtBottomRef.current).pin) pinToBottom()
-    lastTrackRef.current = { firstId, lastId }
-  }, [messages, enabled, pinToBottom, prepareForSavedPosition, messageWindow?.navigationVersion, messageWindow?.navigation, isAtBottomRef])
+    trackTailFeed(messages, navigation, navigationVersion, {
+      baselineRef, lastTrackRef, lastNavigationRef, isAtBottomRef,
+    }, prepareForSavedPosition, pinToBottom)
+  }, [messages, enabled, pinToBottom, prepareForSavedPosition, navigationVersion, navigation, isAtBottomRef])
 
   // Content and viewport size changes are pinned by the list itself (lib/flowList.ts), before the frame is painted.
   return { pinToBottom }
