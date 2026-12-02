@@ -818,9 +818,9 @@ if (args[0] === 'pr') {
     // #5354: 分片 2 -> 4(池是 16 个并行槽,两片各 ~195s 时 unit 排在关键路径第二)。这份清单是
     // check-verdict 判绿的依据,分片数改了不同步,PR 会一直等两个永远不会出现的检查。
     // #6270: 4 -> 2(worker 按余量分)。清单是判绿依据,分片数不同步会让 PR 一直等不存在的检查。
-    // Community CI: three Ubuntu shards balanced by duration; canonical must require every member of the new matrix.
+    // Community CI: six Ubuntu shards balanced by duration; canonical must require every member of the new matrix.
     expect(names.filter(name => name.startsWith('Unit tests (')).sort())
-      .toEqual(Array.from({ length: 3 }, (_, i) => `Unit tests (${i + 1}/3)`))
+      .toEqual(Array.from({ length: 6 }, (_, i) => `Unit tests (${i + 1}/6)`))
     expect(names).not.toContain('Unit tests (1/2)')
     expect(names).toContain('Web E2E (local)')
     // #5354: electron 目标从 renderer-build 拆出来后自带的新必过检查名。
@@ -881,8 +881,8 @@ if (args[0] === 'pr') {
       const [profile] = realCiProfiles()
 
       expect(profile.pathFiltered).toEqual({
-        ...Object.fromEntries([1, 2, 3].map(shard => [
-          `Unit tests (${shard}/3)`, { decider: DECIDER, output: 'unit-hosted' },
+        ...Object.fromEntries([1, 2, 3, 4, 5, 6].map(shard => [
+          `Unit tests (${shard}/6)`, { decider: DECIDER, output: 'unit-hosted' },
         ])),
         'Source checks': { decider: DECIDER, output: 'policy-hosted' },
         'macOS unit tests / Route': { decider: DECIDER, output: 'policy-mac' },
@@ -920,7 +920,7 @@ if (args[0] === 'pr') {
     })
 
     it.each([
-      ['unit-hosted', 'Unit tests (${{ matrix.shard }}/3)', 'Unit tests (1/3)'],
+      ['unit-hosted', 'Unit tests (${{ matrix.shard }}/6)', 'Unit tests (1/6)'],
       ['browser', 'Session browser project (${{ matrix.shard }}/4)', 'Session browser project (1/4)'],
     ])('requires a verified %s decision to accept a skipped matrix template', (output, template, first) => {
       const profiles = realCiProfiles()
@@ -968,10 +968,10 @@ if (args[0] === 'pr') {
       })
       // Unit skips require the original routing decision.
       expect(
-        verdict({ [DECIDER]: { outputs: typicalSourcePr }, 'Unit tests (1/3)': skipped })
+        verdict({ [DECIDER]: { outputs: typicalSourcePr }, 'Unit tests (1/6)': skipped })
       ).toMatchObject({
         verdict: 'RED',
-        failed: [`pull_request/Unit tests (1/3) (skipped; ${DECIDER} published no ci-job-outputs unit-hosted)`]
+        failed: [`pull_request/Unit tests (1/6) (skipped; ${DECIDER} published no ci-job-outputs unit-hosted)`]
       })
       // Decider still running: not decided yet.
       expect(

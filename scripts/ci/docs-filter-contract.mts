@@ -5,7 +5,7 @@ type Parsed = ReturnType<typeof JSON.parse>
 // Paths whose change makes a pull request run the full non-browser checks (`full=true`): CI, toolchain, dependencies,
 // native code (Swift helper, Go media), repository scripts and their tests (the tooling project), test
 // configuration and the e2e specs.
-// Other source PRs run Source checks and the unit shards only.
+// Ordinary source PRs run Source checks and the hosted unit matrix. The classifier gates the whole matrix.
 // The classifier below embeds this list verbatim, and fullRunDue() reads it, so the two cannot drift.
 export const FULL_RUN_PATTERNS: readonly string[] = [
   '.github/*', '.node-version', '.npmrc', 'package.json', '*/package.json', '*/package-lock.json',

@@ -204,7 +204,7 @@ describe('dev verification workflow contracts', () => {
     // Manual-only is safe because the dev cache seeder runs the very same unit shards on every dev push.
     const shardRun = (workflow: { jobs: Record<string, { steps: Array<{ run?: string }> }> }) =>
       Object.values(workflow.jobs).flatMap(seeded => seeded.steps.map(step => step.run)).find(run => run?.startsWith('pnpm exec vitest run --project gugu'))
-    expect(shardRun(devLinux)).toContain('--shard=${{ matrix.shard }}/3')
+    expect(shardRun(devLinux)).toContain('--shard=${{ matrix.shard }}/6')
     expect(shardRun(YAML.parse(readFileSync('.github/workflows/ci-cache.yml', 'utf8')))).toBe(shardRun(devLinux))
     expect(ci.on).not.toHaveProperty('push')
     expect(devLinux.concurrency).toBeUndefined()
@@ -213,7 +213,7 @@ describe('dev verification workflow contracts', () => {
       .toBe(true)
   })
 
-  it('copies the same three Linux unit shards and runs typecheck once in its own job', () => {
+  it('copies the same six Linux unit shards and runs typecheck once in its own job', () => {
     const original = ci.jobs.unit
     const linux = devLinux.jobs['linux-checks']
     expect(linux['runs-on']).toBe(original['runs-on'])
@@ -238,7 +238,7 @@ describe('dev verification workflow contracts', () => {
     expect(deriveCheckProfiles([event])[0].checks).toEqual([])
     const manual = deriveCheckProfiles([{ ...event, id: 'manual', type: 'workflow_dispatch' }])
     expect(manual.flatMap(profile => profile.checks).sort()).toEqual([
-      ...Array.from({ length: 3 }, (_, i) => `Dev Linux checks (${i + 1}/3)`),
+      ...Array.from({ length: 6 }, (_, i) => `Dev Linux checks (${i + 1}/6)`),
       'Dev typecheck',
     ].sort())
     expect(deriveCheckProfiles([{ ...event, id: 'push:main', ref: 'refs/heads/main' }])[0].checks).toEqual([])

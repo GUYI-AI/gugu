@@ -58,7 +58,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     const unit = ci.jobs.unit
     expect(unit.if).toBe("needs.changes.outputs.unit-hosted == 'true'")
     expect(unit.needs).toBe('changes')
-    expect(unit.strategy.matrix.shard).toEqual([1, 2, 3])
+    expect(unit.strategy.matrix.shard).toEqual([1, 2, 3, 4, 5, 6])
     expect(unit.strategy['fail-fast']).toBe(false)
     expect(unit.steps[0]).toEqual({ uses: 'actions/checkout@v4' })
     expect(unit.steps.every((step: { if?: string }) => step.if === undefined)).toBe(true)
@@ -208,11 +208,18 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(Object.values(filtered).filter(filter => filter.output === 'db')).toHaveLength(2)
     expect(Object.values(filtered).filter(filter => filter.output === 'contract')).toHaveLength(1)
     expect(Object.values(filtered).filter(filter => filter.output === 'browser')).toHaveLength(6)
-    expect(evaluateCheckSnapshots(profiles, [runsFor('false'), runsFor('false')]).verdict).toBe('GREEN')
+    const ordinary = runsFor('false')
+    expect(ordinary.filter(run => run.conclusion === 'success').map(run => run.name).sort()).toEqual([
+      'Detect changed areas',
+      'Source checks',
+      'Typecheck, lint, and test',
+      ...Array.from({ length: 6 }, (_, i) => `Unit tests (${i + 1}/6)`),
+    ])
+    expect(evaluateCheckSnapshots(profiles, [ordinary, ordinary]).verdict).toBe('GREEN')
     expect(evaluateCheckSnapshots(profiles, [runsFor('true'), runsFor('true')]).verdict).toBe('RED')
   })
   it('collects every source test command through the docs and full-run guards', () => {
-    const shards = Array.from({ length: 3 }, (_, i) => `--shard=${i + 1}/3`)
+    const shards = Array.from({ length: 6 }, (_, i) => `--shard=${i + 1}/6`)
     for (const [changedPath, full] of [
       ['tests/integration/next.test.ts', false],
       ['apps/desktop/src/App.tsx', false],

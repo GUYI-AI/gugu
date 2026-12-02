@@ -114,8 +114,8 @@ it('fits the full PR plus existing dev background work in the 20-hosted-job budg
   const ci = YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
   const warm = YAML.parse(readFileSync('.github/workflows/ci-cache.yml', 'utf8'))
   const units = ci.jobs.unit.strategy.matrix.shard
-  expect(units).toEqual([1, 2, 3])
-  expect(ci.jobs.unit.steps.find((step: Step) => step.run?.includes('vitest run')).run).toContain('--shard=${{ matrix.shard }}/3')
+  expect(units).toEqual([1, 2, 3, 4, 5, 6])
+  expect(ci.jobs.unit.steps.find((step: Step) => step.run?.includes('vitest run')).run).toContain('--shard=${{ matrix.shard }}/6')
   expect(warm.jobs.unit.strategy.matrix.shard).toEqual(units)
   // Every cache stage runs even after an earlier failure, but never overlaps it.
   expect(warm.jobs.unit.needs).toBe('eslint')
@@ -125,8 +125,8 @@ it('fits the full PR plus existing dev background work in the 20-hosted-job budg
   const jobs = Object.entries(ci.jobs) as [string, { uses?: string; strategy?: { matrix?: { shard?: number[] } } }][]
   const common = jobs.filter(([id]) => !['changes', 'gate', 'unit', 'unit-mac'].includes(id))
     .reduce((sum, [, job]) => sum + (job.strategy?.matrix?.shard?.length ?? 1), 0)
-  // Fork PRs use three hosted shards. Internal PRs use one hosted route and run the shards on mac1.
-  expect(common + units.length).toBe(16)
+  // The hosted route uses six shards. The alternate Mac route uses one hosted routing job.
+  expect(common + units.length).toBe(19)
   expect(common + 1).toBe(14)
   const peak = Math.max(common + units.length, common + 1)
   expect(peak + 1 /* serial cache producer */).toBeLessThanOrEqual(20)
