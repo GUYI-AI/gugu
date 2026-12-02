@@ -7,7 +7,7 @@ import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/typ
 
 vi.mock('../../../../apps/desktop/electron/lib/logger', () => ({ createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) }))
 vi.mock('@gugu/session-shared', () => ({ onErrorEvent: (emitter: EventEmitter, listener: (error: Error) => void) => emitter.on('error', listener) }))
-vi.mock('../../../../apps/desktop/electron/session/main/lib/stable-endpoint', () => ({ agentEndpointServer: (handler: Parameters<typeof createServer>[0]) => createServer(handler) }))
+vi.mock('../../../../apps/desktop/electron/foundation/stable-endpoint', () => ({ agentEndpointServer: (handler: Parameters<typeof createServer>[0]) => createServer(handler) }))
 vi.mock('@gugu/session-plugins/integrations', async () => ({
   integrationMcpTransport: (await import('../../../../packages/session-plugins/src/integrations/helpers/mcp-transport')).integrationMcpTransport,
 }))
