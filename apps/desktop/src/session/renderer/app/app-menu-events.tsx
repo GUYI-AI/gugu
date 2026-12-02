@@ -267,7 +267,7 @@ function bindSessionFocusRequests(navigate: ReturnType<typeof useNavigate>['navi
         disposers.add(groupEntry);
         return;
       }
-      // A task card on the screen view: beside what is there, the layout kept.
+      // An Agent card on the screen view: beside what is there, the layout kept.
       if (beside && sessionId && isScreenView(appState.navigation.currentViewId)) {
         disposers.add(openSessionInSessionWhenReady({ projectId, sessionId, onReady: () => showSessionBeside({ projectId, sessionId }) }));
         return;

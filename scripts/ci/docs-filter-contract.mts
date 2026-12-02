@@ -48,7 +48,7 @@ export const DOCS_CLASSIFIER_RUN = [
   "    build=true",
   "    # CI, toolchain, dependency, native-code, script and test-configuration changes run every job.",
   "    case \"$file\" in",
-  `      ${FULL_RUN_PATTERNS.join('|')})`,
+  "      .github/*|.node-version|.npmrc|package.json|*/package.json|*/package-lock.json|pnpm-lock.yaml|pnpm-workspace.yaml|patches/*|apps/desktop/native/*|scripts/*|tests/unit/scripts/*|vitest.config.ts|playwright.config.mts|tests/e2e/*)",
   "        full=true",
   "        ;;",
   "    esac",
@@ -85,6 +85,17 @@ export const DOCS_CLASSIFIER_RUN = [
   "    android=false",
   "  fi",
   "fi",
+  "# Route source checks and any due unit tests; the pinned Mac callee verifies admission.",
+  "policy_hosted=true",
+  "policy_mac=false",
+  "unit_hosted=$tests",
+  "unit_mac=false",
+  "if [ \"$EVENT_NAME\" = pull_request ] &&",
+  "   [ \"$GITHUB_REPOSITORY\" = GUYI-AI/gugu ] && [ \"$PR_HEAD_REPOSITORY\" = \"$GITHUB_REPOSITORY\" ]; then",
+  "  case \"$PR_BASE_REF\" in",
+  "    dev|main) policy_hosted=false; policy_mac=true; unit_hosted=false; unit_mac=$tests ;;",
+  "  esac",
+  "fi",
   "{",
   "  echo \"build=$build\"",
   "  echo \"desktop-mac=$desktop_mac\"",
@@ -93,10 +104,13 @@ export const DOCS_CLASSIFIER_RUN = [
   "  echo \"tests=$tests\"",
   "  echo \"full=$full\"",
   "  echo \"native=$native\"",
+  "  echo \"unit-hosted=$unit_hosted\"",
+  "  echo \"unit-mac=$unit_mac\"",
+  "  echo \"policy-hosted=$policy_hosted\"",
+  "  echo \"policy-mac=$policy_mac\"",
   "} >> \"$GITHUB_OUTPUT\"",
-  "echo \"::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full native=$native\"",
-  "",
-].join('\n')
+  "echo \"::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac policy-hosted=$policy_hosted policy-mac=$policy_mac\"",
+].join("\n") + "\n"
 
 const WORKFLOW_ENV = {
   "CI": true,
@@ -112,7 +126,8 @@ const CLASSIFY_STEP = {
   "env": {
     "EVENT_NAME": "${{ github.event_name }}",
     "PR_HEAD_REPOSITORY": "${{ github.event.pull_request.head.repo.full_name }}",
-    "PR_HEAD_REF": "${{ github.event.pull_request.head.ref }}"
+    "PR_HEAD_REF": "${{ github.event.pull_request.head.ref }}",
+    "PR_BASE_REF": "${{ github.event.pull_request.base.ref }}"
   },
   "run": DOCS_CLASSIFIER_RUN
 }
@@ -128,7 +143,11 @@ const CHANGES_JOB = {
     "tests": "${{ steps.classify.outputs.tests }}",
     "android": "${{ steps.classify.outputs.android }}",
     "full": "${{ steps.classify.outputs.full }}",
-    "native": "${{ steps.classify.outputs.native }}"
+    "native": "${{ steps.classify.outputs.native }}",
+    "unit-hosted": "${{ steps.classify.outputs.unit-hosted }}",
+    "unit-mac": "${{ steps.classify.outputs.unit-mac }}",
+    "policy-hosted": "${{ steps.classify.outputs.policy-hosted }}",
+    "policy-mac": "${{ steps.classify.outputs.policy-mac }}"
   },
   "steps": [
     {

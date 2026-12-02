@@ -276,11 +276,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/acp/agent-status-transition.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/agent-hooks/presence-interrupt.ts",
     "count": 2
   },
@@ -1571,17 +1566,7 @@
   },
   {
     "rule": "complexity",
-    "file": "packages/core/src/shared/ui/taskCardModels.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "packages/session-chat-ui/src/components/rows/message/PasswordRequestCard.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "packages/session-chat-ui/src/components/rows/tools/tool/tool.def.tsx",
     "count": 1
   },
   {
@@ -2106,11 +2091,6 @@
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/mobile/runtime/phone-agent-chat.test.mjs",
-    "count": 2
-  },
-  {
-    "rule": "test-tmp-path",
     "file": "apps/mobile/runtime/phone-agent-file-write.test.mjs",
     "count": 2
   },
@@ -2281,11 +2261,6 @@
   },
   {
     "rule": "test-tmp-path",
-    "file": "tests/unit/desktop/mcp/guguImMcp.test.ts",
-    "count": 1
-  },
-  {
-    "rule": "test-tmp-path",
     "file": "tests/unit/desktop/mcp/guguImTokenRefresh2083.test.ts",
     "count": 1
   },
@@ -2298,11 +2273,6 @@
     "rule": "test-tmp-path",
     "file": "tests/unit/desktop/mcp/guguSessionMcp.test.ts",
     "count": 7
-  },
-  {
-    "rule": "test-tmp-path",
-    "file": "tests/unit/desktop/mcp/guguWebhookTools.test.ts",
-    "count": 1
   },
   {
     "rule": "test-tmp-path",

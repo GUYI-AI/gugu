@@ -1,7 +1,7 @@
 // gugu-dev#181 ⑨:agent 问自群里的那一句(session_ask_user 带的 source_link 指向群里一条),问题卡以这个 agent 的身份进那个群、
 // 引用那一条;消息 id 就是问题自己的 uuid(重放收敛到同一条)。私聊不发(它的对话页已经在画这道题);卡没发出去,问题照样在等,结果里说一句。
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { parseComposerCard } from '../../../../packages/core/src/shared/ui/taskCardModels'
+import { parseComposerCard } from '../../../../packages/core/src/shared/ui/agentCardModels'
 
 const kinds = new Map<string, string>()
 const writes: Array<Record<string, unknown>> = []

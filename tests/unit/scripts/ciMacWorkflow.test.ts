@@ -12,7 +12,7 @@ const devLinuxSource = readFileSync('.github/workflows/ci-dev-linux.yml', 'utf8'
 const devLinux = YAML.parse(devLinuxSource)
 const classifyScript = ci.jobs.changes.steps.find((step: { id?: string }) => step.id === 'classify').run
 
-function classify(files: string[], env: Record<string, string> = {}) {
+function classifyOutputs(files: string[], env: Record<string, string> = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'ci-mac-classify-'))
   try {
     const output = path.join(root, 'outputs')
@@ -30,6 +30,7 @@ function classify(files: string[], env: Record<string, string> = {}) {
         GITHUB_REPOSITORY: 'GUYI-AI/gugu',
         PR_HEAD_REPOSITORY: 'GUYI-AI/gugu',
         PR_HEAD_REF: 'fix/example',
+        PR_BASE_REF: 'dev',
         ...env,
       },
     })
@@ -39,10 +40,34 @@ function classify(files: string[], env: Record<string, string> = {}) {
   }
 }
 
+function classify(files: string[], env?: Record<string, string>) {
+  const outputs = classifyOutputs(files, env)
+  delete outputs['unit-hosted']
+  delete outputs['unit-mac']
+  delete outputs['policy-hosted']
+  delete outputs['policy-mac']
+  return outputs
+}
+
 const noBuilds = { build: 'false', 'desktop-mac': 'false', 'desktop-linux': 'false', android: 'false', native: 'false' }
 const allBuilds = { build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'true' }
 
 describe('PR macOS path classification', () => {
+  it('selects one unit runner for each PR or manual run', () => {
+    const source = ['apps/desktop/src/App.tsx']
+    for (const [files, env, hosted, mac, policyMac] of [
+      [source, {}, 'false', 'true', 'true'],
+      [['pnpm-lock.yaml'], {}, 'false', 'true', 'true'],
+      [source, { PR_HEAD_REPOSITORY: 'fork/gugu' }, 'true', 'false', 'false'],
+      [source, { PR_BASE_REF: 'fixture' }, 'true', 'false', 'false'],
+      [[], { EVENT_NAME: 'workflow_dispatch' }, 'true', 'false', 'false'],
+      [['README.md'], {}, 'false', 'false', 'true'],
+    ] as const) {
+      expect(classifyOutputs([...files], env)).toMatchObject({ 'unit-hosted': hosted, 'unit-mac': mac,
+        'policy-mac': policyMac, 'policy-hosted': policyMac === 'true' ? 'false' : 'true' })
+    }
+  })
+
   it.each([
     '.github/workflows/ci.yml', '.github/actions/setup-community/action.yml',
     '.node-version', '.npmrc', 'package.json', 'packages/core/package.json',
@@ -143,11 +168,7 @@ describe('dev verification workflow contracts', () => {
     expect(linux['runs-on']).toBe(original['runs-on'])
     expect(linux.strategy).toEqual(original.strategy)
     expect(linux.env).toEqual(original.env)
-    // A manual run is always full: the dev copy needs neither the classifier nor the merge parent it reads.
-    expect(linux.steps).toEqual([
-      { uses: 'actions/checkout@v4' },
-      ...original.steps.slice(2).map(({ if: _condition, ...step }: { if?: unknown }) => step),
-    ])
+    expect(linux.steps).toEqual(original.steps)
     expect(linux.permissions).toEqual({ contents: 'read', actions: 'read' })
     const typecheck = devLinux.jobs.typecheck
     expect(typecheck['runs-on']).toBe('ubuntu-24.04')
