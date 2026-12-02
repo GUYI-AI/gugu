@@ -13,7 +13,6 @@ import { MIN_PANE_HEIGHT_PX, MIN_PANE_WIDTH_PX, type PaneLayoutStore } from '@re
 import { minExtent, paneExtent, removePane } from '@renderer/features/tabs/pane-layout-tree';
 import { auxWindows, type AuxImageContent, type AuxWindowBounds, type TabWindowHome } from './aux-windows';
 import { readChatSummaries } from '@/lib/chatSummariesBridge';
-import { readableTopic } from '@/lib/readableTopic';
 import { readComposerVerb, setComposerVerb } from '@/lib/composerVerbBridge';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { subscribeChatRemovals } from '@/lib/chatRemovalBridge';
@@ -412,7 +411,7 @@ function halfWontFit(blockId: string | null, edge: PaneEdge): boolean {
 function sharesScreenRoom(content: ScreenBlockContent): boolean {
   if (blockOf(content)) return true;
   const summaries = readChatSummaries() ?? new Map();
-  const homeOf = (block: ScreenBlockContent | undefined) => homeRoomOfContent(block, summaries, (id) => readableTopic.peekValue(id)?.source_chat_id ?? null);
+  const homeOf = (block: ScreenBlockContent | undefined) => homeRoomOfContent(block, summaries);
   const entry = screenLayout.currentEntry;
   const entryBlock = [...screenLayout.blocks.values()].find((block) => contentKey(block) === entry)
     ?? (entry === null ? screenLayout.blocks.get(screenLayout.order[0]) : undefined);
