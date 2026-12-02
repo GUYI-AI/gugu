@@ -97,12 +97,15 @@ it('reads a queued attachment delivery at once and never draws its stored file l
   expect(host.textContent).not.toContain('[Size]');
 });
 
-it("draws a new task's picture from this device before its folder file is placed, and reads it once", async () => {
+it("draws a new task's picture from this device's own bytes before its folder file is placed, and reads it once", async () => {
   // A first message that is a picture alone: its row names the folder file before the folder holds it (`holdSentItem`).
   holdSentItem('33333333-4444-4555-8666-777777777777', 1, new File(['png'], 'shot.png', { type: 'image/png' }));
   try {
     const read = resolveDeliveredAttachment('gugu-file://33333333-4444-4555-8666-777777777777?v=1');
-    expect(await read).toBe(`data:image/png;base64,${btoa('png')}`);
+    // This device's own bytes, settled at once: a row drawn again has the picture in its first frame.
+    const url = await read;
+    expect(url).toMatch(/^blob:/);
+    expect(await (await fetch(url!)).text()).toBe('png');
     expect(resolveDeliveredAttachment('gugu-file://33333333-4444-4555-8666-777777777777?v=1'), 'drawn again (its turn committing): the same read').toBe(read);
   } finally { forgetSentFiles(); }
 });
