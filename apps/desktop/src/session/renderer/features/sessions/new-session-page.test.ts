@@ -242,6 +242,44 @@ vi.mock('@renderer/features/projects/components/project-picker-folders', async (
   };
 });
 
+// The New Agent page lists folders (useProjectFolders, which asks each machine): each project here has its root folder on
+// the machine it is registered to. The project home keeps the real reader.
+vi.mock('@renderer/features/projects/components/main-panel/project-folders', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@renderer/features/projects/components/main-panel/project-folders')>();
+  const { machineRegistry } = await import('@renderer/lib/machine-routing');
+  const { NEW_SESSION_DRAFT_KEY } = await import('./composer-drafts');
+  return {
+    ...actual,
+    useProjectFolders: (rowId: string, memberIds?: readonly string[]) => rowId === NEW_SESSION_DRAFT_KEY
+      ? {
+        folders: (memberIds ?? []).map((id) => ({ workspaceId: `ws-${id}`, projectId: id, kind: 'root', path: `/work/${id}`, branch: null, sessionIds: [], attachedAt: null, offline: false, deviceId: machineRegistry.machineOf(id) ?? null })),
+        loadError: null, unanswered: [], chosen: undefined, fresh: undefined, choose: () => {}, reload: () => {}, attach: async () => ({ ok: false }), detach: async () => false,
+      }
+      : actual.useProjectFolders(rowId, memberIds),
+  };
+});
+
+// The shared Menu opens its popups on demand; drawn flat here so a test can read and click every row.
+vi.mock('@/components/ui/Menu', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/ui/Menu')>();
+  type Props = { children?: React.ReactNode; [key: string]: unknown };
+  const passthrough = ({ children }: Props) => React.createElement(React.Fragment, null, children);
+  return {
+    ...actual,
+    DropdownMenu: {
+      ...actual.DropdownMenu,
+      Root: passthrough,
+      Content: passthrough,
+      Trigger: ({ children, className: _className, ...props }: Props) => React.createElement('button', { type: 'button', ...props }, children),
+    },
+    MenuItem: ({ children, icon: _icon, shortcut, checked, onClick, disabled, title, className: _className }: Props) => React.createElement('button', {
+      type: 'button', role: 'menuitem', title, disabled, 'aria-checked': checked as boolean | undefined, onClick: disabled ? undefined : onClick,
+    }, children as React.ReactNode, shortcut as React.ReactNode),
+    MenuSearch: ({ placeholder }: Props) => React.createElement('input', { placeholder }),
+    MenuSeparator: () => null,
+  };
+});
+
 const runMachineCloud = vi.hoisted(() => ({ remember: vi.fn(async () => ({})) }));
 vi.mock('@/lib/agentCreateDefaults', () => ({
   readAgentCreateDefaults: async () => ({ deviceId: null, projectByDevice: {}, projectByChat: {}, machineByProject: {} }),
@@ -619,23 +657,22 @@ describe('NewSessionPage', () => {
     } finally { composerDrafts.discard('sample-test'); }
   });
 
-  it('keeps an editable, projectless composer when no project exists', async () => {
+  it('keeps an editable composer with no folder when no project exists', async () => {
     await renderPage();
 
     // One session is one Agent in the UI (2026-11-29), replacing the task naming of #563.
     expect(container.textContent).toContain('新建 Agent');
     expect(container.textContent).not.toContain('新建任务');
     expect(container.textContent).not.toContain('新建会话');
-    expect(container.textContent).toContain('未选择项目');
+    expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('不用文件夹');
     expect(container.querySelector('[data-testid="active-task-composer"]')).not.toBeNull();
     expect(mocks.createSessionStateProjectId).toBe('implicit-task-home');
     expect(mocks.createSessionCallbackProjectId).toBe('implicit-task-home');
-    expect(container.textContent).not.toContain('Open project');
-    expect(container.textContent).not.toContain('Create repository');
-    expect(container.textContent).toContain('不使用项目');
+    expect(container.textContent).toContain('选其他文件夹…');
+    // The older project picker is gone from this page (11-30 design).
+    expect(container.textContent).not.toContain('未选择项目');
+    expect(container.textContent).not.toContain('不使用项目');
     expect(container.textContent).not.toContain('新建项目');
-    expect(container.textContent).not.toContain('新建空白项目');
-    expect(container.textContent).not.toContain('使用现有文件夹');
   });
 
   // #7341 项目首页点中的文件夹 = 新会话从哪开工:它的 workspaceId 必须交到建会话那一步,缺省才落回项目根目录。
@@ -652,15 +689,15 @@ describe('NewSessionPage', () => {
     expect(mocks.createSessionStateWorkspaceId).toBe('project-1');
   });
 
-  it('draws the shared machine picker (compact size) in the composer tray', async () => {
+  it('puts the computer first and the folder second, the group page\'s pickers', async () => {
     await renderPage();
-    const picker = container.querySelector('[data-testid="composer-device-picker"]');
-    expect(picker).not.toBeNull();
-    expect(picker?.getAttribute('data-size')).toBe('compact');
-    // 默认这台电脑:电脑图标 + 名字「本机」(托盘里各处同一个叫法)。
-    expect(picker?.getAttribute('data-selected-id')).toBe('local');
-    expect(picker?.textContent).toContain('本机');
-    expect(picker?.querySelector('[data-kind="computer"]')).not.toBeNull();
+    const device = container.querySelector('[data-testid="group-agent-device-trigger"]');
+    const folder = container.querySelector('[data-testid="group-agent-folder-trigger"]');
+    expect(device?.textContent).toBe('本机');
+    expect(device!.compareDocumentPosition(folder!) & 4).toBe(4);
+    // 「在哪台电脑上干活」: this computer is checked and says so.
+    const local = Array.from(container.querySelectorAll('[role="menuitem"]')).find((item) => item.textContent === '本机这台电脑');
+    expect(local?.getAttribute('aria-checked')).toBe('true');
   });
 
   it('keeps offline task composer device rows visible but disabled', async () => {
@@ -717,46 +754,39 @@ describe('NewSessionPage', () => {
     expect(mocks.initialPrompt).toBe('新建页的草稿');
   });
 
-  it('keeps project selection optional when a project is mounted', async () => {
+  it('keeps the folder optional when a project has one here', async () => {
     mocks.orderedProjects = [{ id: 'project-1', state: 'mounted' }];
 
     await renderPage();
 
-    expect(container.textContent).toContain('未选择项目');
+    expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('不用文件夹');
     expect(container.querySelector('[data-testid="active-task-composer"]')).not.toBeNull();
     expect(mocks.createSessionStateProjectId).toBe('implicit-task-home');
     expect(mocks.createSessionCallbackProjectId).toBe('implicit-task-home');
-    expect(container.textContent).toContain('project-1');
+    expect(container.querySelector('[role="menuitem"][title="/work/project-1"]')?.textContent).toBe('project-1');
   });
 
-  it('classifies a selected project task under that project instead of the standalone section', async () => {
+  it('a picked folder starts the agent there, in its project, on this page with the words kept', async () => {
     mocks.orderedProjects = [{ id: 'project-1', state: 'mounted' }];
+    composerDrafts.set(NEW_SESSION_DRAFT_KEY, '继续实现这一段');
     await renderPage();
 
-    // 点 › 里这个项目的文件夹 = 选了项目(设备 · 文件夹)。
-    const projectItem = container.querySelector<HTMLButtonElement>('[data-workspace-id="ws-project-1"]');
-    expect(projectItem).not.toBeNull();
-    await act(async () => projectItem?.click());
+    const folder = container.querySelector<HTMLButtonElement>('[role="menuitem"][title="/work/project-1"]');
+    await act(async () => folder!.click());
 
+    expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('project-1');
     expect(mocks.createSessionStateProjectId).toBe('project-1');
+    expect(mocks.createSessionStateWorkspaceId).toBe('ws-project-1');
     expect(mocks.createSessionCallbackProjectId).toBe('project-1');
-    expect(mocks.navigate).toHaveBeenCalledWith('project', { projectId: 'project-1' });
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    expect(composerDrafts.get(NEW_SESSION_DRAFT_KEY)).toBe('继续实现这一段');
+
+    // 「不用文件夹」 goes back to the computer's task workspace.
+    const none = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((item) => item.textContent === '不用文件夹');
+    await act(async () => none!.click());
+    expect(mocks.createSessionStateProjectId).toBe('implicit-task-home');
   });
 
-  it('选择项目进入项目首页,带上已输入的首句', async () => {
-    mocks.orderedProjects = [{ id: 'project-1', state: 'mounted' }];
-    mocks.prompt = '继续实现这一段';
-    await renderPage();
-    const projectItem = container.querySelector<HTMLButtonElement>('[data-workspace-id="ws-project-1"]');
-    expect(projectItem).not.toBeNull();
-    await act(async () => projectItem!.click());
-    expect(mocks.navigate).toHaveBeenCalledWith('project', { projectId: 'project-1' });
-    await act(async () => root.render(localized()));
-    mocks.prompt = null;
-    await renderProjectHome();
-    expect(mocks.initialPrompt).toBe('继续实现这一段');
-    expect(container.querySelector('[data-testid="project-folder-card"]')).not.toBeNull();
-  });
 
   // #2412 review ①: picking a folder on a machine without one selects that machine only once the folder is attached.
   it('keeps the current machine when attaching a folder on another machine fails', async () => {
@@ -796,78 +826,65 @@ describe('NewSessionPage', () => {
   // #2412 review ②: a machine picked on New task goes with the project only when it holds that project's folder.
   // Architecture review ④: it is handed to the project block that opens next, not written to the account settings —
   // those are written when a task is actually created on it.
-  it('hands the machine picked first to the project block only for a project that has a folder there, remembering nothing', async () => {
-    machineRegistry.register('device-9', ['project-remote']);
-    mocks.orderedProjects = [{ id: 'project-1', state: 'mounted' }, { id: 'project-remote', state: 'mounted' }];
-    remoteHostsStore.requestNewSession('device-9');
-    const { resetRunMachineMemoryForTest, useProjectRunMachine } = await import('@renderer/features/projects/components/main-panel/project-run-machine');
-    const runMachineOf = async (projectId: string) => {
-      let machine: string | null | undefined;
-      const Probe = () => {
-        machine = useProjectRunMachine(projectId, [{ key: 'local', online: true }, { key: 'device-9', online: true }], `chat-${projectId}`).machine;
-        return null;
-      };
-      await act(async () => root.render(React.createElement(Probe)));
-      return machine;
-    };
+  it('the computer menu ends with adding a device: Settings → Devices at the add step, and the device added is picked', async () => {
+    const openAddMachine = vi.fn();
+    const pickable = vi.spyOn(remoteHostsStore, 'pickableMachineIds').mockReturnValue([]);
+    // The store hears bridge changes on the window it started under (an earlier test's): hand it this one directly.
+    const store = remoteHostsStore as unknown as { attach(bridge: RemoteHostsBridge | null): void };
+    store.attach({
+      openSessionHost: () => () => new Promise(() => {}),
+      listDevices: () => [],
+      subscribeDevices: () => () => {},
+      openAddMachine,
+    } as unknown as RemoteHostsBridge);
     try {
-      runMachineCloud.remember.mockClear();
       await renderPage();
-      const pick = (name: string) => container.querySelector<HTMLButtonElement>(`[data-workspace-id="ws-${name}"]`)!;
-      await act(async () => pick('project-1').click());
-      expect(await runMachineOf('project-1')).toBeNull();
-      // The probe replaced the page in this root; the page opens again with the machine picked first.
-      remoteHostsStore.requestNewSession('device-9');
+      const add = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((item) => item.textContent === '添加新设备…');
+      await act(async () => add!.click());
+      expect(openAddMachine).toHaveBeenCalledOnce();
+      // The device added from here shows up: it is picked.
+      pickable.mockReturnValue(['device-9']);
       await renderPage();
-      await act(async () => pick('project-remote').click());
-      expect(await runMachineOf('project-remote')).toBe('device-9');
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(runMachineCloud.remember).not.toHaveBeenCalled();
+      expect(container.querySelector('[data-testid="group-agent-device-trigger"]')?.textContent).toBe('device-9');
     } finally {
-      resetRunMachineMemoryForTest();
+      pickable.mockRestore();
+      store.attach(null);
+    }
+  });
+
+  it('a device added anywhere else leaves the picked computer alone', async () => {
+    const pickable = vi.spyOn(remoteHostsStore, 'pickableMachineIds').mockReturnValue([]);
+    try {
+      await renderPage();
+      pickable.mockReturnValue(['device-9']);
+      await renderPage();
+      expect(container.querySelector('[data-testid="group-agent-device-trigger"]')?.textContent).toBe('本机');
+    } finally {
+      pickable.mockRestore();
+    }
+  });
+
+  it('lists only the folders on the chosen computer', async () => {
+    machineRegistry.register('device-9', ['project-remote']);
+    const pickable = vi.spyOn(remoteHostsStore, 'pickableMachineIds').mockReturnValue(['device-9']);
+    mocks.orderedProjects = [{ id: 'project-1', state: 'mounted' }, { id: 'project-remote', state: 'mounted' }];
+    try {
+      await renderPage();
+      const listed = () => Array.from(container.querySelectorAll('[role="menuitem"][title]')).map((item) => item.getAttribute('title'));
+      expect(listed()).toEqual(['/work/project-1']);
+      const elsewhere = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((item) => item.textContent === 'device-9');
+      await act(async () => elsewhere!.click());
+      expect(listed()).toEqual(['/work/project-remote']);
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('不用文件夹');
+    } finally {
+      pickable.mockRestore();
       machineRegistry.forgetMachine('device-9');
     }
   });
 
   // 项目与机器解耦:账号上一个文件夹都没有的项目也列出来(identity.list_my_projects)。每个项目都有 ›:有文件夹的列「设备 · 路径」,
   // 没有能用文件夹的给「在某台设备上选择文件夹」;绑在这一端没加载的设备上的,列成灰的「暂不可用」,而不是当成没有文件夹。
-  it('lists an account project that has no folder on any machine, with a way to give it one', async () => {
-    const { accountProjectsStore } = await import('@renderer/features/projects/stores/account-projects-store');
-    (accountProjectsStore as unknown as { extra: AccountProject[] }).extra = ([
-      { chatId: 'chat-empty', name: 'paper', archived: false, activeAt: '2026-01-01T00:00:00.000Z', bindings: [] },
-      { chatId: 'chat-old', name: 'retired', archived: true, activeAt: '2026-01-01T00:00:00.000Z', bindings: [] },
-      { chatId: 'chat-bound', name: 'bound', archived: false, activeAt: '2026-01-01T00:00:00.000Z', bindings: [{ deviceId: 'd', localProjectId: 'p' }] },
-    ]);
-    try {
-      mocks.orderedProjects = [{ id: 'project-1', state: 'mounted' }];
-      await renderPage();
-      const rows = Array.from(container.querySelectorAll('[data-testid="project-picker-item"]'));
-      // Archived ones are not listed; every listed project has a ›.
-      expect(rows.map((item) => item.getAttribute('data-chat-id'))).toEqual(['chat-project-1', 'chat-empty', 'chat-bound']);
-      // No binding anywhere says so; a folder only on a device that is not loaded here is not "no folder".
-      expect(rows[1]?.textContent).toContain('暂无文件夹');
-      expect(rows[2]?.textContent).not.toContain('暂无文件夹');
-      const unavailable = container.querySelector('[role="menuitem"][data-device-id="d"][disabled]');
-      expect(unavailable?.textContent).toContain('暂不可用');
-      // Neither has a usable folder, so each offers to pick one on a machine ("pick a folder", not just a machine name).
-      const pickOn = Array.from(container.querySelectorAll('[data-testid="project-pick-folder-on"]'));
-      expect(pickOn.length).toBeGreaterThanOrEqual(2);
-      expect(pickOn[0]?.textContent).toContain('选择文件夹');
-    } finally {
-      (accountProjectsStore as unknown as { extra: AccountProject[] }).extra = [];
-    }
-  });
 
-  it('项目已有草稿时保留它,全局首句也仍在', async () => {
-    composerDrafts.set(projectDraftKey('project-1'), '项目原来的草稿');
-    mocks.orderedProjects = [{ id: 'project-1', state: 'mounted' }];
-    mocks.prompt = '全局草稿';
-    await renderPage();
-    const projectItem = container.querySelector<HTMLButtonElement>('[data-workspace-id="ws-project-1"]')!;
-    await act(async () => projectItem.click());
-    expect(composerDrafts.get(projectDraftKey('project-1'))).toBe('项目原来的草稿');
-    expect(composerDrafts.get(NEW_SESSION_DRAFT_KEY)).toBe('全局草稿');
-  });
 
   it('从项目页切回不使用项目,带上该项目首句', async () => {
     mocks.prompt = '暂时脱离项目处理';

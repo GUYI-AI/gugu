@@ -175,7 +175,7 @@ export const enUSSessionWorkflowMessages = {
   'sessionHistory.importOfferAction': 'Import earlier sessions ›',
 
   'task.newTask': 'New agent',
-  'task.newTaskHint': 'Describe what you want done. Pick the project and machine below.',
+  'task.newTaskHint': 'Describe what you want done. Pick the computer and folder below.',
   'task.starterExplain': 'Explain this project',
   'task.starterExplainPrompt': 'Explain how this project is organized: its main parts, how they fit together, and where to start reading.',
   'task.starterFixTest': 'Fix a failing test',
@@ -200,7 +200,7 @@ export const enUSSessionWorkflowMessages = {
   // 「咕咕」是品牌常量，不随 locale 翻译（见 foundation/localization）；英文侧同样保留原字。
   'task.deviceEmpty': 'No Gugu devices on your account yet',
   'task.deviceNoOtherMachines': 'No other machines yet.',
-  'task.deviceAdd': 'Add a machine…',
+  'task.deviceAdd': 'Add a device…',
   'task.deviceHintBoth': 'Work and Code agents',
   'task.deviceHintGeneralOnly': 'Work only here. Code needs Remote SSH on this computer',
   'task.deviceHintCloudComputer': 'Your personal assistant supports general work only',
@@ -930,7 +930,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionHistory.importOfferAction': '导入历史会话 ›',
 
   'task.newTask': '新建 Agent',
-  'task.newTaskHint': '说说你想做的事，项目和机器在下面选。',
+  'task.newTaskHint': '说说你想做的事，电脑和文件夹在下面选。',
   'task.starterExplain': '讲讲这个项目',
   'task.starterExplainPrompt': '讲讲这个项目是怎么组织的：主要有哪几块、它们怎么配合、从哪里开始读。',
   'task.starterFixTest': '修一个挂掉的测试',
@@ -952,7 +952,7 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'task.deviceLocal': '本机',
   'task.deviceEmpty': '账号下暂无咕咕设备',
   'task.deviceNoOtherMachines': '暂无其他机器。',
-  'task.deviceAdd': '添加一台机器…',
+  'task.deviceAdd': '添加新设备…',
   'task.deviceHintBoth': '可开「通用」和「编程」Agent',
   'task.deviceHintGeneralOnly': '此处仅支持「通用」；「编程」需通过远程 SSH 添加此电脑',
   'task.deviceHintCloudComputer': '你的咕咕仅支持「通用」',

@@ -14,9 +14,11 @@ const LOCAL_DEVICE = 'local';
 
 type NewSessionMachineTarget = { deviceId: string };
 
-export function useNewSessionMachine(initialDeviceId?: string | null): {
+export function useNewSessionMachine(initialDeviceId?: string | null, projectId?: string): {
   /** null = 本机。 */
   remote: NewSessionMachineTarget | null;
+  /** 换机器(null = 本机)。 */
+  pick: (deviceId: string | null) => void;
   machineContext: MachineCreateContext | null;
   devicePicker: ReactElement;
 } {
@@ -51,7 +53,8 @@ export function useNewSessionMachine(initialDeviceId?: string | null): {
       onAddMachine={remoteHostsStore.canAddMachine ? () => remoteHostsStore.openAddMachine() : undefined}
     />
   );
-  return { remote, machineContext: useMachineCreateContext(remote), devicePicker };
+  const machineContext = useMachineCreateContext(remote ? { ...remote, projectId } : null);
+  return { remote, pick: (deviceId) => setRemote(deviceId ? { deviceId } : null), machineContext, devicePicker };
 }
 
 type Translate = ReturnType<typeof useSessionMessages>['translate'];

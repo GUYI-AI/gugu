@@ -16,11 +16,14 @@ import type { ComposerVerbLook, InitialSessionState } from '@renderer/features/s
 import { useInitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section';
 import { SessionStateProvider } from '@renderer/features/sessions/session-config/session-state-context';
 import { useNavigate, useParams } from '@renderer/lib/layout/navigation-provider';
-import { ComposerProjectPicker } from './composer-context-tray';
+import { accountProjects } from './composer-context-tray';
+import { ComposerDevicePicker, ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolder } from './composer-device-folder-pickers';
+import { openFolderProject } from './open-folder-project';
+import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
+import { useProjectFolders } from '@renderer/features/projects/components/main-panel/project-folders';
+import { useEnsureMounted } from '@renderer/features/projects/hooks/use-ensure-mounted';
 import { describeImplicitProjectFailure, machineComposerProps } from './use-machine-create-target';
 import { useNewSessionMachine } from '@renderer/features/remote-hosts/use-new-session-machine';
-import { sidebarStore } from '@renderer/lib/stores/app-state';
-import { machineRegistry } from '@renderer/lib/machine-routing';
 import { useWakeCloudOnInput } from '@renderer/features/remote-hosts/use-wake-cloud-once';
 import { machineLibraryHost } from '@renderer/features/library/library-host';
 import { ComposerTray } from './composer-tray';
@@ -36,7 +39,6 @@ import { NEW_SESSION_DRAFT_KEY, composerDrafts } from './composer-drafts';
 import { Illustration } from '@/components/ui/Illustration';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/cn';
-import { prepareProjectTask } from '@renderer/features/projects/project-task-entry';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 // 新建页与项目首页、会话页共用底部 composer。Project context is optional in the UI.
@@ -236,34 +238,34 @@ export const NewSessionPage = observer(function NewSessionPage({
   agentSelection,
 }: NewSessionPageProps) {
   const { translate } = useSessionMessages();
-  const { navigate } = useNavigate();
-  const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
-  // An unselected project is a real first-class state, not an alias for projects[0].
+  // 电脑在前、文件夹在后,与群里建 Agent 同一对选择器(composer-device-folder-pickers)。文件夹列的是账号下各项目
+  // 在所选电脑上的文件夹;不选 = 那台电脑的任务工作区(#609)。选了文件夹,agent 就建在那个项目、从那个文件夹开工。
+  const [folder, setFolder] = useState<ComposerFolder | null>(null);
+  const { remote, pick, machineContext } = useNewSessionMachine(agentSelection ? agentSelection.deviceId ?? null : undefined, folder?.projectId);
+  const localDeviceId = accountProjectsStore.localDeviceId;
+  const deviceId = remote?.deviceId ?? localDeviceId;
+  const ownedIds = new Set(composerDeviceIds());
+  const projectIds = accountProjects().flatMap((project) => project.bindings.flatMap((binding) => ownedIds.has(binding.deviceId) ? [binding.localProjectId] : []));
+  const rows = useProjectFolders(NEW_SESSION_DRAFT_KEY, projectIds);
+  const folders: ComposerFolder[] = rows.folders?.flatMap((row) => {
+    const device = row.deviceId ?? localDeviceId;
+    return !row.placeholder && device && device === deviceId ? [{ deviceId: device, projectId: row.projectId, workspaceId: row.workspaceId, path: row.path }] : [];
+  }) ?? [];
+  // The folder belongs to the computer it was picked on: a stale pick (the machine changed underneath) reads as none.
+  const choice = folder && folder.deviceId === deviceId ? folder : null;
+  const { browsing, failed: browseFailed, clearFailed, browse, canBrowse } = useComposerFolderBrowse(async (machine, path) => (await openFolderProject(machine, path)).folder, (picked) => {
+    setFolder(picked);
+    rows.reload();
+  });
+  useEnsureMounted(choice ? [choice.projectId] : []);
+  // An unselected folder is a real first-class state, not an alias for the first folder.
   const implicitProject = useReplica(implicitSessionHome, []);
   const implicitProjectId = implicitProject.state === 'value' ? implicitProject.value : undefined;
   const implicitProjectError = implicitProject.state === 'error'
     ? describeImplicitProjectFailure(implicitProject.error, translate)
     : null;
-
-  const effectiveProjectId = selectedId ?? implicitProjectId;
-  const openProject = (projectId: string | undefined) => {
-    setSelectedId(projectId);
-    if (!projectId) return;
-    // 人先选了别的机器再选项目,而那台机器有这个项目的文件夹:进了项目块就在那台上开(在那台上真建了任务才记上账号)。
-    // 机器还是默认的「这台电脑」(没人选过),或那台没有这个项目的文件夹(它不是候选):❌ 拿它盖掉这个项目记着的机器。
-    const machine = remote && sidebarStore.projectMembersOf(projectId).some((id) => machineRegistry.machineOf(id) === remote.deviceId)
-      ? remote.deviceId : undefined;
-    // gugu-dev#181 ⑩:选项目 = 去那个项目里开新任务,写好的话跟着进项目块新任务框的草稿。
-    prepareProjectTask(projectId, NEW_SESSION_DRAFT_KEY, machine);
-    navigate('project', { projectId });
-  };
-
-  // 项目入口。原本是贴在输入框左上角的单项页签,现在收进通栏托盘 —— 托盘还同时承载
-  // 环境与分支,信息密度换的是"发任务前一眼确认跑在哪"。
-  // gugu #2525: 控件本体抽到 composer-context-tray.tsx,与项目页、对话里派任务共用一份。
-  // 项目选择器列账号下的全部项目,与机器无关;没选项目时机器选择器定在哪台的任务工作区里跑。
-  const { remote, machineContext, devicePicker } = useNewSessionMachine(agentSelection ? agentSelection.deviceId ?? null : undefined);
-  const projectPicker = <ComposerProjectPicker selectedId={selectedId} onSelect={openProject} />;
+  const effectiveProjectId = choice?.projectId ?? implicitProjectId;
+  const remoteId = remote ? remote.deviceId : null;
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
@@ -275,8 +277,19 @@ export const NewSessionPage = observer(function NewSessionPage({
       <div className={sessionComposerDockBandClassName}>
         <div className={sessionComposerDockedWidthClassName}>
           <ComposerTray
-            projectPicker={projectPicker}
-            devicePicker={devicePicker}
+            projectPicker={null}
+            devicePicker={<ComposerDevicePicker deviceId={deviceId} onPick={(id) => { pick(id === localDeviceId ? null : id); setFolder(null); clearFailed(); }} disabled={browsing} />}
+            folderPicker={
+              <ComposerFolderPicker
+                deviceId={deviceId}
+                folders={folders}
+                choice={choice}
+                onPick={(picked) => { setFolder(picked); clearFailed(); }}
+                onBrowse={() => void browse(remoteId)}
+                canBrowse={canBrowse(remoteId)}
+                disabled={browsing}
+              />
+            }
             host={machineContext?.host ?? machineLibraryHost(null)}
           >
             <NewSessionComposer
@@ -285,11 +298,16 @@ export const NewSessionPage = observer(function NewSessionPage({
               key={remote?.deviceId ?? 'local'}
               preferredProvider={agentSelection && remote?.deviceId === agentSelection.deviceId ? agentSelection.agentId : undefined}
               draftKey={NEW_SESSION_DRAFT_KEY}
-              {...machineComposerProps(machineContext, { projectId: effectiveProjectId })}
+              workspaceId={choice?.workspaceId ?? null}
+              {...machineComposerProps(machineContext, {
+                projectId: effectiveProjectId,
+                blockReason: browseFailed ? translate('groupAgent.folderFailed') : null,
+                isContextPending: browsing,
+              })}
               onSessionCreated={onSessionCreated}
             />
           </ComposerTray>
-          {implicitProjectError && !selectedId ? (
+          {implicitProjectError && !choice ? (
             <p className="mt-3 text-center text-xs text-foreground-destructive">
               {implicitProjectError}
             </p>

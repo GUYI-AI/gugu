@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { ownSettings, updateOwnSettingsKey, useOwnUserSetting } from '@/lib/ownSettings';
 import { onAccountChange, replicaAccount } from '@/lib/replica';
 import { rpcOn } from '@renderer/lib/ipc';
-import { projectLinkDeps } from '@renderer/features/projects/project-link-deps';
+import { openFolderProject } from './open-folder-project';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 
 const SETTINGS_KEY = 'group_agent_folders';
@@ -44,22 +44,9 @@ export function retryGroupFolderMemory() {
 
 /** Existing directories keep their workspace, but must pass the same group binding check as new projects. */
 export async function openGroupFolder(chatId: string, machine: string | null, path: string) {
-  const host = rpcOn(machine);
-  const inspection = await host.projects.inspectProjectPath({ type: 'local', path });
-  if (inspection.error) throw new Error(inspection.error.message);
-  if (!inspection.isDirectory) throw new Error(path);
-  const opened = inspection.existingProject
-    ? { projectId: inspection.existingProject.id, created: false }
-    : await projectLinkDeps('', () => 0).createProjectOn(machine, path);
-  if (!opened) throw new Error(path);
-  const result = await host.projects.listProjectFolders(opened.projectId);
-  if (!result.success) throw new Error(result.error.message);
-  const folder = opened.created
-    ? result.data.find(({ kind }) => kind === 'root')
-    : result.data.find((item) => item.path === path);
-  if (!folder) throw new Error(path);
+  const { projectId, folder } = await openFolderProject(machine, path);
   // The null checkpoint refuses a project already bound to another group; never silently use or move it.
-  const binding = await host.projects.bindProjectToGroup(opened.projectId, chatId, null);
+  const binding = await rpcOn(machine).projects.bindProjectToGroup(projectId, chatId, null);
   if (!binding.success) throw new Error(binding.error.message);
   if (machine) void remoteHostsStore.syncProjects(machine);
   return folder;
