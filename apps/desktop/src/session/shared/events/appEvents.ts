@@ -47,7 +47,7 @@ export const browserAppShortcutChannel = defineEvent<{
 export const notificationFocusSessionChannel = defineEvent<{
   projectId: string;
   sessionId: string;
-  /** On the screen view: beside what is there, the layout kept (a task card's click). */
+  /** On the screen view: beside what is there, the layout kept (an Agent card's click). */
   beside?: true;
   /** Receipt for one group participant click; ordinary task opens never carry it. */
   groupParticipantRequestId?: string;

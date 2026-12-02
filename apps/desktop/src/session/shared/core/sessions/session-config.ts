@@ -133,7 +133,7 @@ const ptyConfigV1 = z.object({
   startupOrigin: z.enum(['chat-page', 'session-page']).optional(),
   /** Stable id for a startup-delivered first user message. */
   initialMessageId: z.string().optional(),
-  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as a task card. */
+  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as an Agent card. */
   taskChatId: z.string().optional(),
   /** #2599 the group this agent was created in (it joined it at birth): where it lives, whatever groups it joins later. */
   birthChatId: z.string().optional(),
@@ -198,7 +198,7 @@ const acpConfigV1 = z.object({
   startupOrigin: z.enum(['chat-page', 'session-page']).optional(),
   /** Stable id for a startup-delivered first user message. */
   initialMessageId: z.string().optional(),
-  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as a task card. */
+  /** gugu-dev#181: the chat whose composer dispatched this task — its first turn lands there as an Agent card. */
   taskChatId: z.string().optional(),
   /** #2599 the group this agent was created in (it joined it at birth): where it lives, whatever groups it joins later. */
   birthChatId: z.string().optional(),

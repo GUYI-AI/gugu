@@ -9,7 +9,7 @@ import type { NativePublicationContext } from './native-publication-journal';
 
 /**
  * A new ACP session's creation turns are admitted at its launch, once per creation entry: the launch of a session made
- * elsewhere (another machine, the phone, a task card, an automation: launchCreatedSession), a spawn (startSpawnedSession),
+ * elsewhere (another machine, the phone, an Agent card, an automation: launchCreatedSession), a spawn (startSpawnedSession),
  * agent.create, and for the desktop task page its own provision request (admitFirstMessages). Mounting a workspace never
  * admits them. Their message ids are stable, so a turn reached again (a replayed launch, a page opening a child its
  * launch already admitted) is the same single row.

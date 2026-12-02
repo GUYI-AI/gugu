@@ -568,7 +568,6 @@ export default {
       "permissionLabel": "Permission mode",
       "lastUsedDropped": "The last used {{items}} is not available on this machine. The default is used.",
       "lastUsedJoiner": ", ",
-      "taskGroup": "The task card will be sent to \"{{name}}\" and the agent will join it",
       "modelDefault": "Default",
       "modelDefaultHint": "Not set: uses the harness default model",
       "modelLoading": "Reading the model list from the device…",
