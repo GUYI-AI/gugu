@@ -324,6 +324,16 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
       return receipt.purged
     },
     restore: (target, removedIdentity) => restoreSessionIdentity(deps, env, provisionDeps, target, removedIdentity),
+    async cloudRemovedIdentity(sessionId) {
+      const auth = await deps.getAuth()
+      if (!auth) return null
+      const agent = await localAgentForSession(sessionId, env, auth.userId)
+      if (!agent?.gugu_user_id) return null
+      const { data, error } = await makeIdentityClient(auth.accessToken)
+        .from('users').select('removed_at').eq('id', agent.gugu_user_id).maybeSingle()
+      if (error) throw new Error(`Reading whether this task's identity was removed failed: ${error.message}`)
+      return typeof data?.removed_at === 'string' ? { userId: agent.gugu_user_id, removedAt: data.removed_at } : null
+    },
     async defaultSessionName(providerId, taken) {
       return defaultTaskAgentName(providerId, taken, (await deps.getAuth())?.userId ?? null, env)
     },

@@ -10,7 +10,7 @@ import { projectManager } from '@main/core/projects/project-manager';
 import { cleanupDetachedSessions, sessionWorkspaceManager } from './session-workspace-manager';
 import { log } from '@main/lib/logger';
 import { setSessionArchival, sessionArchivalState, serializeSessionArchival } from './session-archival';
-import { sessionIdentityHost } from './session-identity-host';
+import { connectedSessionIdentityHost, sessionIdentityHost } from './session-identity-host';
 import { archiveTimestamp, type RemovedSessionIdentity } from '@gugu/core/shared/sessionArchival';
 import { archiveOnOtherMachine, familyOf } from './session-family';
 import { mapSessionRowToSession } from './utils';
@@ -149,7 +149,11 @@ async function restoreSessionLocked(projectId: string, sessionId: string): Promi
     .where(and(eq(sessions.id, sessionId), eq(sessions.projectId, projectId)))
     .limit(1);
   if (!row) throw new Error(`Session not found: ${sessionId}`);
-  const removedIdentity = sessionArchivalState(sessionId)?.removedIdentity;
+  // An archive that kept its identity may have outlived its retention: then the cloud removed it, and this restore
+  // takes a new identity like any restore of a removed one.
+  const removedIdentity = sessionArchivalState(sessionId)?.removedIdentity
+    ?? (row.archivedAt ? await connectedSessionIdentityHost()?.cloudRemovedIdentity?.(sessionId) : null)
+    ?? undefined;
   if (removedIdentity) await sessionIdentityHost().restore({ projectId, sessionId }, removedIdentity);
   // Hydrate/validate the lifecycle while the row is still archived. Commit its
   // receipts, archival interval and project visibility together before publishing.

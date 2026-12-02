@@ -100,6 +100,7 @@ const identityHost = {
   archive: vi.fn(async (_sessionId: string, confirmedRemoval?: RemovedSessionIdentity): Promise<RemovedSessionIdentity | null> => confirmedRemoval ?? null),
   release: vi.fn(async (_identity: RemovedSessionIdentity) => {}),
   restore: vi.fn(async (_target: { projectId: string; sessionId: string }, _identity: RemovedSessionIdentity) => {}),
+  cloudRemovedIdentity: vi.fn(async (_sessionId: string): Promise<RemovedSessionIdentity | null> => null),
 };
 
 beforeEach(async () => {
@@ -111,6 +112,7 @@ beforeEach(async () => {
   mocks.owner = null;
   identityHost.archive.mockReset(); identityHost.archive.mockImplementation(async (_id, receipt) => receipt ?? null);
   identityHost.release.mockReset(); identityHost.restore.mockReset();
+  identityHost.cloudRemovedIdentity.mockReset(); identityHost.cloudRemovedIdentity.mockResolvedValue(null);
   setSessionIdentityHost(identityHost);
 });
 /** Sessions session-life was asked to archive, in call order (every interrupt here must carry reason 'archive'). */
@@ -201,6 +203,21 @@ describe('archiveSession', () => {
     await expect(restoreSession('p1', 'offline')).resolves.toMatchObject({ id: 'offline', archivedAt: null });
     expect(identityHost.archive).not.toHaveBeenCalled();
     expect(identityHost.restore).not.toHaveBeenCalled();
+  });
+
+  it('restores a kept identity as is, and an identity the cloud removed past the retention with a new one', async () => {
+    insertSession('kept');
+    insertSession('outlived');
+    await archiveSession('p1', 'kept');
+    await archiveSession('p1', 'outlived');
+    expect(identityHost.archive).not.toHaveBeenCalled();
+    await restoreSession('p1', 'kept');
+    expect(identityHost.cloudRemovedIdentity).toHaveBeenCalledWith('kept');
+    expect(identityHost.restore).not.toHaveBeenCalled();
+    const receipt = { userId: 'reaped-identity', removedAt: '2026-12-02T00:00:00Z' };
+    identityHost.cloudRemovedIdentity.mockResolvedValueOnce(receipt);
+    await expect(restoreSession('p1', 'outlived')).resolves.toMatchObject({ id: 'outlived', archivedAt: null });
+    expect(identityHost.restore).toHaveBeenCalledExactlyOnceWith({ projectId: 'p1', sessionId: 'outlived' }, receipt);
   });
 
   it('restores the same session with history, files and config while replacing only its removed identity', async () => {
