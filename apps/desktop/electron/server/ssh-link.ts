@@ -1,23 +1,8 @@
 /**
- * #6264 远程 SSH 的机器:这台桌面与它之间的一切只走 SSH(product spec「两种连法，处处能用」)。
- *
- * 照 VS Code Remote-SSH(本机客户端 ↔ SSH ↔ server 的本机套接字):每台机器一条「设备连接」——
- * 一个常驻的 `ssh -T … exec gugu-server link --adopt-ssh` 子进程,骑在这台机器那条认证过的
- * 共享连接上(ControlMaster,见 ssh-machines.ts / ssh-install/logic.ts)。上面跑的是与咕咕云设备 RPC **逐字相同**的
- * 信封(请求、应答、推送),渲染层的设备 RPC 客户端(src/lib/deviceRpc.ts)只是把「频道」换成它 —— 于是设置、
- * 资源库、已安排、文件、审阅、会话列表与时间线、投递、导入全都走 SSH,❌ 一处一处分叉。
- *
- * 这里只搬字节,不懂业务:主进程 → 那台机器写 M 帧;那台机器 → 主进程的 M 帧原样交给渲染层。
- *
- * 连不上时 ❌ 退回咕咕云:把原因(连不上 / 要先登录 / 那边太旧 / 被拒绝 / 没在跑 / 没登这个账号)如实交回去。
- * 「那边太旧」(outdated,会触发替它升级)只认明确的版本信号(owner 2026-09-25:「升级只能是因为版本问题,
- * 而不是因为连不上」):老版本不认 link 这条命令、账号进程说协议对不上、它报的协议号低于这台桌面要求的。
- * 连不上 / 被拒绝 / 超时 / 说不清的一律照实报,❌ 归成太旧。
- * 后台自己开的连接一律 BatchMode(不弹问):要密码的机器由人点「登录」(signIn)那一下经提问卡片问一次,
- * 之后共享连接一直在,再开设备连接不用再问。
- *
- * 成本:每台用到的机器一个 ssh 子进程(复用共享连接,不另握手);存活靠 ssh 自己的心跳(ServerAliveInterval=5,
- * 连丢 3 次即断),这里 ❌ 轮询。断了不自己重连 —— 由渲染层按「还有没有人在听推送」决定(见 deviceRpc.ts)。
+ * One SSH process per remote machine relays the device RPC frames on its authenticated shared connection.
+ * BatchMode leaves interactive authentication to sign-in. Failures remain on this transport.
+ * An upgrade requires an explicit protocol mismatch or a server that lacks the link command.
+ * SSH keepalive detects closure. The renderer decides whether listeners still need a new connection.
  */
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { spawn } from '@gugu/core/local/childProcess'
@@ -100,7 +85,7 @@ export function linkProtocolFromPreamble(preamble: Buffer): number | null {
   const text = preamble.toString('utf8')
   const at = text.lastIndexOf(`${LINK_PROTOCOL_MARK} `)
   if (at < 0) return null
-  const line = (text.slice(at + LINK_PROTOCOL_MARK.length + 1).split('\n')[0] ?? '').trim()
+  const line = text.slice(at + LINK_PROTOCOL_MARK.length + 1).split('\n', 1)[0].trim()
   return /^\d{1,6}$/.test(line) ? Number(line) : null
 }
 
@@ -111,16 +96,18 @@ type SpawnLinkSsh = (args: string[]) => ChildProcessWithoutNullStreams
 
 const systemSpawn: SpawnLinkSsh = (args) => spawn('ssh', args, { stdio: ['pipe', 'pipe', 'pipe'] })
 
+type LinkReady = { ok: true } | { ok: false; reason: SshLinkFailure; detail: string; controlOnly?: true }
+
 type Link = {
   child: ChildProcessWithoutNullStreams
-  ready: Promise<{ ok: true } | { ok: false; reason: SshLinkFailure; detail: string; controlOnly?: true }>
+  ready: Promise<LinkReady>
   open: boolean
   protocol: number | null
 }
 
 export type SshLinkManager = {
   /** 开(或复用)这台机器的设备连接;接上了才回 ok。 */
-  open(deviceId: string): Promise<{ ok: true } | { ok: false; reason: SshLinkFailure; detail: string; controlOnly?: true }>
+  open(deviceId: string): Promise<LinkReady>
   /** 往这台机器写一条信封;连接没开着 = false(调用方按「断了」处理)。 */
   send(deviceId: string, message: unknown): boolean
   close(deviceId: string): void
@@ -151,7 +138,45 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
   /** 主动收掉的:断开时 ❌ 报「断了」。 */
   const closing = new WeakSet<Link>()
   const log = options.log ?? (() => undefined)
-  const state = { options, links, closing, log }
+  function start(deviceId: string, args: string[]): Link {
+    const child = (options.spawnSsh ?? systemSpawn)(args)
+    // Windows OpenSSH needs input before relaying the ready mark. The server ignores this empty link frame.
+    child.stdin.write(encodeFrame(FRAME.link))
+    let stderr = ''
+    const { promise: ready, resolve: settleReady } = Promise.withResolvers<LinkReady>()
+    const link: Link = { child, ready, open: false, protocol: null }
+    let readySettled = false
+    const finishReady = (value: LinkReady) => {
+      if (readySettled) return
+      readySettled = true
+      clearTimeout(timer)
+      link.open = value.ok || value.controlOnly === true
+      settleReady(value)
+    }
+    const timer = setTimeout(() => {
+      finishReady({ ok: false, reason: 'unreachable', detail: 'timeout' })
+      child.kill('SIGTERM')
+    }, options.openTimeoutMs ?? LINK_OPEN_TIMEOUT_MS)
+
+    child.stdout.on('data', readSshLinkOutput(deviceId, link, options, log, finishReady))
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      if (stderr.length < 16_384) stderr += chunk
+    })
+    child.stdin.on('error', () => undefined)
+    child.on('error', (error) => finishReady({ ok: false, reason: 'unreachable', detail: error.message }))
+    child.on('close', (code) => {
+      const wasOpen = link.open
+      link.open = false
+      if (links.get(deviceId) === link) links.delete(deviceId)
+      const failure = classifyLinkExit({ code, stderr })
+      if (!readySettled) return finishReady({ ok: false, ...failure })
+      if (wasOpen && !closing.has(link)) {
+        log('ssh link: closed', { deviceId, code, detail: failure.detail })
+        options.onClosed(deviceId, failure)
+      }
+    })
+    return link
+  }
 
   return {
     async open(deviceId) {
@@ -161,8 +186,17 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
       // 等 machineFor 的时候别处可能已经开了一条。
       const raced = links.get(deviceId)
       if (raced) return raced.ready
-      const link = startSshDeviceLink(deviceId, machine, state)
-      if (!link.child) return link.ready
+      let args: string[]
+      try {
+        args = sshLinkArgs(machine.target, {
+          controlPath: options.controlPath(),
+          accountUserId: machine.accountUserId,
+          adoptSsh: machine.via !== 'tunnel',
+        })
+      } catch (error) {
+        return { ok: false, reason: 'unreachable', detail: (error as Error).message }
+      }
+      const link = start(deviceId, args)
       links.set(deviceId, link)
       const result = await link.ready
       if (!result.ok) {
@@ -205,76 +239,12 @@ export function createSshLinkManager(options: SshLinkManagerOptions): SshLinkMan
   }
 }
 
-type SshLinkState = {
-  options: SshLinkManagerOptions
-  links: Map<string, Link>
-  closing: WeakSet<Link>
-  log: NonNullable<SshLinkManagerOptions['log']>
-}
-
-function startSshDeviceLink(deviceId: string, machine: SshLinkMachine, state: SshLinkState): Link {
-  const { options, links, closing, log } = state
-  let args: string[]
-  try {
-    args = sshLinkArgs(machine.target, {
-      controlPath: options.controlPath(),
-      accountUserId: machine.accountUserId,
-      adoptSsh: machine.via !== 'tunnel',
-    })
-  } catch (error) {
-    const failed = Promise.resolve({ ok: false as const, reason: 'unreachable' as const, detail: (error as Error).message })
-    return { child: null as unknown as ChildProcessWithoutNullStreams, ready: failed, open: false, protocol: null }
-  }
-  const child = (options.spawnSsh ?? systemSpawn)(args)
-  // @@@win32-ssh-wake - Windows' own OpenSSH (System32) relays nothing back until its stdin has carried something:
-  // with an idle stdin pipe the remote's ready mark never arrives and the link times out. An empty link frame goes
-  // first; the server's link drops every frame but messages, so it is a no-op there (every server version).
-  child.stdin.write(encodeFrame(FRAME.link))
-  let stderr = ''
-  let settleReady!: (value: Awaited<Link['ready']>) => void
-  const ready = new Promise<Awaited<Link['ready']>>((resolve) => {
-    settleReady = resolve
-  })
-  const link: Link = { child, ready, open: false, protocol: null }
-  let readySettled = false
-  const finishReady = (value: Awaited<Link['ready']>) => {
-    if (readySettled) return
-    readySettled = true
-    clearTimeout(timer)
-    link.open = value.ok || value.controlOnly === true
-    settleReady(value)
-  }
-  const timer = setTimeout(() => {
-    finishReady({ ok: false, reason: 'unreachable', detail: 'timeout' })
-    child.kill('SIGTERM')
-  }, options.openTimeoutMs ?? LINK_OPEN_TIMEOUT_MS)
-
-  child.stdout.on('data', readSshLinkOutput(deviceId, link, options, log, finishReady))
-  child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
-    if (stderr.length < 16_384) stderr += chunk
-  })
-  child.stdin.on('error', () => undefined)
-  child.on('error', (error) => finishReady({ ok: false, reason: 'unreachable', detail: error.message }))
-  child.on('close', (code) => {
-    const wasOpen = link.open
-    link.open = false
-    if (links.get(deviceId) === link) links.delete(deviceId)
-    const failure = classifyLinkExit({ code, stderr })
-    if (!readySettled) return finishReady({ ok: false, ...failure })
-    if (wasOpen && !closing.has(link)) {
-      log('ssh link: closed', { deviceId, code, detail: failure.detail })
-      options.onClosed(deviceId, failure)
-    }
-  })
-  return link
-}
-
 function readSshLinkOutput(
   deviceId: string,
   link: Link,
   options: Pick<SshLinkManagerOptions, 'onMessage' | 'onData'>,
-  log: SshLinkState['log'],
-  finishReady: (value: Awaited<Link['ready']>) => void,
+  log: NonNullable<SshLinkManagerOptions['log']>,
+  finishReady: (value: LinkReady) => void,
 ): (chunk: Buffer) => void {
   const { child } = link
   let preamble: Buffer | null = Buffer.alloc(0)
