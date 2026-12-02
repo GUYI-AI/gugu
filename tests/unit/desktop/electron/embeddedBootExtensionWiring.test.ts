@@ -4,10 +4,6 @@ import * as path from 'node:path'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
-import type {
-  emdashExtensionAgentContributions,
-  runEmdashExtensionAction,
-} from '../../../../apps/desktop/electron/session/main/embedded-boot'
 
 function setup(headless: boolean) {
   const manifests = ['refused', 'granted'].map(id => ({
@@ -31,7 +27,7 @@ function setup(headless: boolean) {
   const runHumanTool = vi.fn(async (_id: string, _tool: string, signal: AbortSignal | undefined, work: (signal?: AbortSignal) => Promise<unknown>) =>
     work(signal))
   const globals = {
-    path: path.posix, createHash, HEADLESS_SERVER: headless,
+    ...path.posix, createHash,
     process: { env: {} }, app: { getPath: () => '/profile' },
     appSourcesRoot: '/sources', extensionDataRoot: (id: string) => '/data/' + id, appKey: vi.fn(),
     extensionsService: () => service,
@@ -45,16 +41,13 @@ function setup(headless: boolean) {
     runExtensionAgentAction, askInstallInSession, requestExtensionInstallConsent,
     checkExtensionSurface: vi.fn(), runHumanTool, humanToolPending: vi.fn(),
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/embedded-boot.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('async function requesterOf(')
-  const end = source.indexOf('export { setSessionOpening }', start)
-  if (start < 0 || end < 0) throw new Error('Missing session host extension behavior')
-  const exports = {} as { emdashExtensionAgentContributions: typeof emdashExtensionAgentContributions; runEmdashExtensionAction: typeof runEmdashExtensionAction }
-  const { outputText } = ts.transpileModule(source.slice(start, end), {
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/core/extensions/host-extension-apps.ts', import.meta.url), 'utf8')
+  const exports = {} as typeof import('../../../../apps/desktop/electron/session/main/core/extensions/host-extension-apps')
+  const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, { ...globals, exports, require: () => globals })
-  return { ...globals, ...exports }
+  runInNewContext(outputText, { process: globals.process, exports, require: () => globals })
+  return { ...globals, ...exports, ...exports.createHostExtensionApps(headless) }
 }
 
 describe('embedded session host extension wiring', () => {

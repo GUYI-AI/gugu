@@ -27,22 +27,15 @@ import './core/sessions/spawn-model-selection' // load order only: used by ./age
 import './core/automations/actions/deliverToAgent' // load order only: used by ./boot-prepare
 import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
 import type { LinkOpenOutcome } from '@shared/extensions/open-link'
-import * as path from 'node:path'
-import { appSourcesRoot, extensionDataRoot, extensionsService } from './core/extensions/extensions-root'
-import { appKey } from '@shared/extensions/app-identity'
+import './core/extensions/extensions-root' // load order only: used by ./core/extensions/host-extension-apps
+import '@shared/extensions/app-identity' // load order only: used by ./core/extensions/host-extension-apps
 import './core/extensions/preinstalled-apps' // load order only: used by ./boot-services
 import './core/extensions/first-run-apps' // load order only: used by ./boot-prepare
 import './core/extensions/first-run-record' // load order only: used by ./boot-prepare
 import './core/agents/agent-homes' // load order only: used by ./boot-lifecycle
 import './core/extensions/auto-update-apps' // load order only: used by ./boot-services
-import { extensionPrograms, type ExtensionPrograms } from './core/extensions/extension-programs'
-import type { ExtensionManifest, ExtensionMcpServerContribution } from '@shared/extensions/manifest'
-import {
-  bundleContentDigest,
-  ensureSessionSnapshot,
-  pruneSessionSnapshots,
-  sessionSnapshotDir,
-} from './core/extensions/extension-session-snapshot'
+import './core/extensions/extension-programs' // load order only: used by ./core/extensions/host-extension-apps
+import './core/extensions/extension-session-snapshot' // load order only: used by ./core/extensions/host-extension-apps
 // 每次检测前重新读用户当前 PATH 的注入口 —— 实现(refreshUserPath)住宿主,理由见
 // utils/userEnv.ts 的 setUserPathRefresher 注释:那个模块有模块级状态,跨 bundle
 // import 只会拿到复制品。
@@ -63,7 +56,6 @@ export type { SessionHostCopy } from './core/host-copy'
 // 宿主的界面语言(App 名字等由会话页这侧拼给人看的字按它挑语言),同上由宿主注入。
 export { setSessionHostLocale } from './core/host-locale'
 export { startNativeConversationInboxHost } from './core/sessions/native-conversation-inbox'
-import { createHash } from 'node:crypto'
 import 'node:perf_hooks' // load order only: used by ./boot-shutdown
 import { app, BrowserWindow, MessageChannelMain, type IpcMain } from 'electron'
 import { installDevicePaneRelay } from './host-ws/device-pane-relay'
@@ -86,7 +78,6 @@ export { connectionLocal } from './core/app/connection-local'
 import '@main/app/webview-policy' // load order only: used by ./boot-prepare
 import '@main/core/files/preview-protocol' // load order only: used by ./boot-prepare
 import {
-  requestExtensionInstallConsent,
   setExtensionHostWindowChannel as bindExtensionHostWindowChannel,
   type ExtensionHostWindowChannel,
 } from '@main/core/extensions/extension-bridge-relay'
@@ -96,13 +87,12 @@ import {
   pushContextToAllSurfaces,
 } from '@main/core/extensions/extension-bridge'
 import './core/extensions/extension-program-surface' // load order only: used by ./boot-prepare
-import { runExtensionAgentAction } from '@main/core/extensions/extension-agent-actions'
+import '@main/core/extensions/extension-agent-actions' // load order only: used by ./core/extensions/host-extension-apps
 import { heardAgentEvent } from '@main/core/extensions/extension-agents'
-import { askInstallInSession } from '@main/core/extensions/consent-in-session'
-import { agentIdsBySession, localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent'
-import { checkExtensionSurface, closeCheckPages } from '@main/core/extensions/extension-check'
-import { lookGalleryPicture } from '@main/core/extensions/extension-look-picture'
-import type { ExtensionPicture } from '@shared/extensions/extension-check'
+import '@main/core/extensions/consent-in-session' // load order only: used by ./core/extensions/host-extension-apps
+import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./core/extensions/host-extension-apps
+import { closeCheckPages } from '@main/core/extensions/extension-check'
+import '@main/core/extensions/extension-look-picture' // load order only: used by ./core/extensions/host-extension-apps
 import '@main/core/extensions/extension-background' // load order only: used by ./boot-services and ./boot-shutdown
 import { rpcRouter } from '@main/rpc' // ← the complete router, every controller
 import '@main/db/initialize' // load order only: used by ./boot-database
@@ -382,6 +372,7 @@ import { initializeSessionHostDatabase } from './boot-database'
 import { prepareSessionHost, type SessionHostBootOptions } from './boot-prepare'
 import { connectSessionHostServices, initializeSessionHostSettings, prepareSessionHostApps } from './boot-services'
 import { createSessionHostShutdown } from './boot-shutdown'
+import { createHostExtensionApps, sweepExtensionSessionLeftovers } from './core/extensions/host-extension-apps'
 import { initializeSessionHostProxy, installSessionHostLifecycle, startSessionHostReconciliation } from './boot-lifecycle'
 
 // The full router, re-exported so the host's renderer IPC bridge can type the surface.
@@ -487,137 +478,9 @@ export { disposeEmdashModule }
  * `getAcpRuntimeClient().sendPrompt(...)` call sessionCreate.ts uses; throws (fail-loud) when the target is
  * not a live session so the delivery never silently degrades to a pty write or a durable requeue.
  */
-/**
- * @@@2374 — `gugu_session` app_* 的动作分派。宿主(main.ts)只会把它当成一个不透明的
- * 函数递给 MCP 层:扩展目录与其服务住在会话页这一侧,宿主不该为了装一个工具去
- * 深引会话页的模块图。
- */
-/** D-31 Who asks an install, for its sheet: the agent of that session, by its name here and its id (its face). */
-async function requesterOf(sessionId: string): Promise<{ name: string; agentUserId: string | null }> {
-  const agent = await localAgentForSession(sessionId, process.env).catch(() => null)
-  return { name: agent?.name ?? 'Agent', agentUserId: agent?.gugu_user_id ?? null }
-}
-
-export async function runEmdashExtensionAction(
-  action: unknown,
-  caller: { sessionId?: string; workspaceRoot?: () => Promise<string | null>; hasApp?: (extensionId: string) => Promise<boolean>; signal?: AbortSignal } = {},
-): Promise<unknown> {
-  const sessionId = caller.sessionId
-  const perform = (signal?: AbortSignal) => runExtensionAgentAction(action, {
-    // D-31: an agent's install is asked as an approval in its session — wherever the person follows it — and here too.
-    requestInstallConsent: sessionId
-      ? async (request) => askInstallInSession(sessionId, request, await requesterOf(sessionId), undefined, signal)
-      : requestExtensionInstallConsent,
-    headless: HEADLESS_SERVER,
-    // A Gugu server has no window to tell of an install (161 10-15: it installs Apps too): nothing to wait on there.
-    ...(HEADLESS_SERVER ? { notifyInstalledChanged: async () => undefined } : {}),
-    // 摩擦单 F5: the App run as a hidden page with the context a real open gives it, read back, closed.
-    checkSurface: checkExtensionSurface,
-    appSourcesRoot,
-    ...(caller.workspaceRoot ? { callerWorkspaceRoot: caller.workspaceRoot } : {}),
-    ...(caller.sessionId ? { callerSessionId: caller.sessionId } : {}),
-    // The same id `getContext().session.agentId` names that session's agent by.
-    ...(sessionId ? { callerAgent: async () => (await agentIdsBySession(process.env)).get(sessionId) ?? null } : {}),
-    ...(caller.hasApp ? { callerHasApp: caller.hasApp } : {}),
-  })
-  if (!sessionId) return perform(caller.signal)
-  const { runHumanTool, humanToolPending } = await import('./core/asks/human-tool-wait')
-  return runHumanTool<unknown>(sessionId, 'app_install', caller.signal, perform, humanToolPending)
-}
-
-/**
- * #6387 每个已装扩展带来的 MCP 程序与 skill 目录,不论它此刻能不能给 agent 用 —— 能不能只由
- * `extensionPrograms.agentToolsRefusal` 判:会话开场只取被允许的(#6615),catalog 要看得见被停用 / 撤权的才说得出原因。
- */
-export function emdashExtensionAgentContributions(): {
-  extensionId: string
-  name: string
-  apiVersion: number
-  networkHosts: string[]
-  instructions?: string
-  /** The manifest as installed: what an agent's app_search filters and shows (app-search.ts). */
-  manifest: ExtensionManifest
-  /** Switched on in 「App」: an agent's app_search says a switched-off one is there, and who switches it on. */
-  enabled: boolean
-  rootDir: string
-  dataDir: string
-  digest: string
-  settings: Record<string, string | boolean>
-  settingsInvalid?: true
-  disclosure: 'full' | 'progressive'
-  servers: ExtensionMcpServerContribution[]
-  skillsDir: string | null
-}[] {
-  const service = extensionsService()
-  return service
-    .list()
-    .extensions.map(({ manifest, rootDir: installedDir }) => {
-      // 程序从这一版的副本起、技能从这里读:装、升、卸都是 rename 安装目录,程序 ❌ 能以它为 cwd(Windows 上 EBUSY)。
-      // 不能给 agent 用的扩展既不起程序也不给技能,不冻结副本。副本与程序的版本都按包的内容认:同一版本号重装了
-      // 新代码,就是新副本、新程序(10-06)。
-      const bundleDigest = bundleContentDigest(installedDir)
-      let settings: Record<string, string | boolean> = {}
-      let settingsInvalid: true | undefined
-      try { settings = service.settings(manifest.id) }
-      catch (error) {
-        settingsInvalid = true
-        log.warn('App configuration is invalid; its programs are left out', { extensionId: manifest.id, error })
-      }
-      const rootDir = extensionPrograms.agentToolsRefusal(manifest.id)
-        ? installedDir
-        : ensureSessionSnapshot(installedDir, sessionSnapshotDir(app.getPath('userData'), manifest.id, bundleDigest))
-      return {
-      extensionId: manifest.id,
-      name: manifest.name,
-      apiVersion: manifest.apiVersion,
-      networkHosts: service.grantedHosts(manifest.id),
-      ...(manifest.contributes.instructions ? { instructions: manifest.contributes.instructions } : {}),
-      manifest,
-      enabled: service.isEnabled(manifest.id),
-      rootDir,
-      dataDir: extensionDataRoot(manifest.id),
-      digest: createHash('sha256').update(bundleDigest).update(JSON.stringify(settings)).digest('hex'),
-      settings,
-      ...(settingsInvalid ? { settingsInvalid } : {}),
-      disclosure: service.disclosure(manifest.id),
-      servers: (manifest.contributes.mcpServers ?? []).map((server) => ({ ...server })),
-      skillsDir: manifest.contributes.skills ? path.join(rootDir, manifest.contributes.skills) : null,
-      }
-    })
-}
-
-/** #6615 The programs the extension gateway calls: run by gugu, shared by every session. */
-export function emdashExtensionPrograms(): ExtensionPrograms {
-  return extensionPrograms
-}
-
-/**
- * D-30 「给哪些 agent」 for an App installed here, read live (an App installed mid-session is asked about too): the places on
- * this computer the person gave it at (null: never chose, so every agent), and its identity, which the chats' rows name it by
- * (null without one: it reaches agents only through this computer's places).
- */
-export function emdashAppGiven(extensionId: string): { app: string | null; here: string[] | null } {
-  const service = extensionsService()
-  const identity = service.identityOf(extensionId)
-  return { app: identity ? appKey(identity) : null, here: identity ? service.givenHere(identity) : null }
-}
-
-/** F14 (L7-b) Whether app_check can run here: its hidden page needs a window, and a Gugu server has none. */
-export function emdashExtensionCheckAvailable(): boolean {
-  return !HEADLESS_SERVER
-}
-
-/** The picture guide apps-ui shows: this build's look, drawn in a hidden page (only where app_check can run). */
-export function emdashLookPicture(): Promise<ExtensionPicture> {
-  return lookGalleryPicture()
-}
-
-/** #6387 Frozen bundle copies only; missing installed bundles never authorize deleting App data. */
-function sweepExtensionSessionLeftovers(): void {
-  const { extensions } = extensionsService().list()
-  const userData = app.getPath('userData')
-  pruneSessionSnapshots(userData, new Map(extensions.map(({ manifest, rootDir }) => [manifest.id, bundleContentDigest(rootDir)])))
-}
+const { runEmdashExtensionAction, emdashExtensionCheckAvailable } = createHostExtensionApps(HEADLESS_SERVER)
+export { runEmdashExtensionAction, emdashExtensionCheckAvailable }
+export { emdashExtensionAgentContributions, emdashExtensionPrograms, emdashAppGiven, emdashLookPicture } from './core/extensions/host-extension-apps'
 
 /**
  * #6387 系统交给咕咕的一条链接(gugu://ext/<扩展>/<tab>/…)。不是扩展链接的原样说「不是」,
