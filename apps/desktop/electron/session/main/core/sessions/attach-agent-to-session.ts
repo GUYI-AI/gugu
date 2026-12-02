@@ -101,14 +101,7 @@ type AttachAgentToSessionParams = {
   forkFromProviderSessionId?: string;
 };
 
-export async function attachAgentToSession(
-  params: AttachAgentToSessionParams,
-  database: SessionCreateDb = db,
-  relations?: InternalSessionRelations
-): Promise<Session> {
-  const id = params.id ?? randomUUID();
-  const sessionRuntime = params.runtime ?? 'pty';
-
+function validateSessionFork(params: AttachAgentToSessionParams, sessionRuntime: SessionRuntime): void {
   // spec session-fork-share:「任意会话可 fork」。两种 runtime 各有自己的分叉动作 ——
   // pty 走 `--resume <src> --fork-session --session-id <new>`(spawn 时当场用掉),
   // ACP 走 `session/fork`(懒启动,所以来源 id 要落进 config,见 buildSessionRow)。
@@ -122,7 +115,9 @@ export async function attachAgentToSession(
       throw new Error(`provider ${params.provider} does not support forking ${sessionRuntime} sessions`);
     }
   }
+}
 
+function persistSessionPlatformModel(id: string, params: AttachAgentToSessionParams) {
   // @@@2503 composer 平台模型 — 记在会话行**之前**落库:spawn 一发生,宿主的 pty 钩子就要按这条记录
   // 决定这次会话上不上平台中转,晚一步写等于第一次启动读不到选择。写失败就整单失败(此时还没有会话行,
   // 不会在界面上留下一个起不来的会话)。
@@ -141,8 +136,22 @@ export async function attachAgentToSession(
     params.origin.kind === 'fork'
       ? params.origin.forkedFrom.sessionId
       : params.inheritPlatformModelFrom;
-  if (composerChoice !== undefined) await recordSessionPlatformModel(id, composerChoice);
-  else if (derivedFromId) await inheritSessionPlatformModel(id, derivedFromId);
+  if (composerChoice !== undefined) return recordSessionPlatformModel(id, composerChoice);
+  if (derivedFromId) return inheritSessionPlatformModel(id, derivedFromId);
+  return undefined;
+}
+
+export async function attachAgentToSession(
+  params: AttachAgentToSessionParams,
+  database: SessionCreateDb = db,
+  relations?: InternalSessionRelations
+): Promise<Session> {
+  const id = params.id ?? randomUUID();
+  const sessionRuntime = params.runtime ?? 'pty';
+
+  validateSessionFork(params, sessionRuntime);
+  const platformModelWrite = persistSessionPlatformModel(id, params);
+  if (platformModelWrite) await platformModelWrite;
 
   const agentDisplayName = await sessionNameFor(params.provider, params.agentDisplayName);
   const [row] = await database
