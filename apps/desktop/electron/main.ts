@@ -46,11 +46,10 @@ import {
 import {
   app,
   session,
-  BrowserWindow,
+  type BrowserWindow,
   ipcMain,
   dialog,
   protocol,
-  powerMonitor,
 } from 'electron'
 import type { RuntimeAuthProvider } from '@gugu/core'
 import './device-free-credits' // load order only: used by ./device-free-credits-host
@@ -80,11 +79,7 @@ import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import './main-window-state' // load order only: used by ./main-window
-import {
-  invokeRendererAuth,
-  notifyRendererForeground,
-  setupRendererCommandIpcHandlers,
-} from './ipc-bridge'
+import { invokeRendererAuth } from './ipc-bridge'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import '@shared/extensions/chat-folder-text' // load order only: used by ./sessionpage/desktop-file-host
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
@@ -93,15 +88,15 @@ import './installer-failure-log' // load order only: used by ./update-host
 import './macDmgUpdater' // load order only: used by ./update-host
 import './macWebAuthn' // load order only: used by ./mac-webauthn-host
 import '../shared/team-account-claims' // load order only: used by ./cloud-computer-client-host
-import { installDeepLinkHost, registerDefaultDesktopProtocol } from './deep-link-host'
+import { installDeepLinkHost } from './deep-link-host'
 import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
-import { cleanupStaleRemoteFileDirectories } from './remoteFileOpen'
+import './remoteFileOpen' // load order only: used by ./desktop-ready-stages
 import '../shared/update-state' // load order only: used by ./update-host
-import { installBuiltRendererProtocol } from './renderer-protocol'
-import { installHostEgress } from './egress/install'
-import { ensureWindowsNpmGlobalBinInPath, hydrateLoginShellPath, loginShellEnvSnapshot } from './shellPath'
+import './renderer-protocol' // load order only: used by ./desktop-ready-stages
+import './egress/install' // load order only: used by ./desktop-ready-stages
+import './shellPath' // load order only: used by ./desktop-ready-stages
 import { bindElectronSupabaseAuth, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime } from './supabase'
-import { createAccountResumeHandler, createDesktopSleepRecorder, installNativeResumeSource, installNativeSleepActivity } from './server/account-resume-wiring'
+import { createAccountResumeHandler, createDesktopSleepRecorder } from './server/account-resume-wiring'
 import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
 import './scheduled-tasks-runner' // load order only: used by ./device-runtime-start
 import './wechat/handoff' // load order only: used by ./wechat/handoff-host
@@ -215,7 +210,7 @@ import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
 import './sessionpage/tmux-backend' // load order only: used by ./desktop-startup-maintenance
 import './sessionpage/sessionpage-platform-hooks' // load order only: used by ./sessionpage-platform-boot
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
-import { registerHostResumeTestSignal } from './sessionpage/host-resume-test-signal'
+import './sessionpage/host-resume-test-signal' // load order only: used by ./desktop-ready-stages
 import './sessionpage/sessionpage-platform-recovery' // load order only: used by ./sessionpage-platform-boot
 import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessionpage-platform-recovery'
 import { sessionpagePlatformGate } from './sessionpage/sessionpage-platform-catalog'
@@ -224,7 +219,7 @@ import { installSessionBackendRecovery } from './sessionpage/backend-outage-reco
 import { installSessionTitleNaming } from './sessionpage/session-title-naming'
 import { registerClipboardNotificationIpcHandlers, registerDialogIpcHandlers, registerSessionpagePlatformIpcHandlers } from './sessionpage-platform-ipc'
 import './sessionpage/sessionpage-platform-search' // load order only: used by ./device-runtime-start
-import { sweepStaleRendezvousSocksNow } from './sessionpage/claude-session-delivery'
+import './sessionpage/claude-session-delivery' // load order only: used by ./desktop-ready-stages
 import { installLocalSessionLiveHooks, subscribeToLocalSessionStatus } from './sessionpage/desktop-delivery-lifecycle'
 import './capability-bundle' // load order only: used by ./sessionpage-mcp-injector, ./sessionpage-boot-continuation
 import './sessionpage/host-api/app-market' // load order only: used by ./sessionpage-boot-continuation
@@ -290,7 +285,7 @@ import { createHumanAuthSessionIpc, createPushedRuntimeAuthProvider, type Pushed
 import { createAccountAuth } from './foundation/account'
 import './server/server-auth' // load order only: used by ./server/desktop-server-boot'
 import type { ServerAuthProvider } from './server/server-auth'
-import { ensureUtf8Locale } from './server/server-locale'
+import './server/server-locale' // load order only: used by ./desktop-ready-stages
 import { SESSION_FILE } from './server/server-layout'
 import { EXIT_RESTART, EXIT_SIGNED_OUT, isSingleServerRun } from './server/server-exit'
 import { singleServerUpdater } from './server/server-updater'
@@ -323,10 +318,7 @@ import './update-check' // load order only: used by ./update-host
 import { createSignalExit } from './signal-exit'
 import { createFatalExit, createNativeLegReap, createStartupFailureHandler } from './process-exit'
 import './server/activity-host' // load order only: used by ./server/desktop-server-boot
-import {
-  installDevtoolsLock,
-  isDevtoolsLocked,
-} from './devtools-lock'
+import { installDevtoolsLock } from './devtools-lock'
 import { installPageFullscreen } from './page-fullscreen'
 import { createMainWindowFocus, createMainWindowHost } from './main-window'
 import './app-menu' // load order only: used by ./desktop-menu-host
@@ -335,7 +327,7 @@ import { menuCloseHandlerChannel } from '@shared/events/appEvents'
 import { createMenuCloseRouting } from './menu-close-routing'
 import './linux-pointer-media' // load order only: used by ./desktop-startup-environment
 import './linux-notification-service' // load order only: used by ./app-notification-host
-import { HostLocaleStore, hostCopy, installHostLocaleStore } from './host-locale-store'
+import { hostCopy } from './host-locale-store'
 import { createDesktopTrayHost } from './desktop-tray-host'
 import '../shared/host-localization' // load order only: used by ./main-window-presentation
 import { registerDeviceFreeCreditsHost } from './device-free-credits-host'
@@ -344,7 +336,7 @@ import { createWechatHandoffHost } from './wechat/handoff-host'
 
 // ── Dual-instance support ────────────────────────────────────────────────────
 
-import { reapDesktopStartupEngines, removeRetiredDesktopCodexRuns, runLegacyDesktopMigrations, sweepDesktopStartupSettings } from './desktop-startup-maintenance'
+import { runLegacyDesktopMigrations } from './desktop-startup-maintenance'
 import './working-directory' // load order only: used by ./desktop-startup-environment
 import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
 import './sessionpage/session-surface' // load order only: used by ./extension-gateway-runtime-host
@@ -367,11 +359,11 @@ import { createRunSessionpageReap } from './sessionpage-platform-recovery-host'
 import { installSessionpagePlatformRecovery } from './sessionpage-platform-boot'
 import { createSessionAgentRosterHost } from './sessionpage/session-agent-roster-host'
 import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-wiring'
-import { createSessionMcpPersistence, startPersistedMcpHosts } from './mcp-startup-host'
+import { createSessionMcpPersistence } from './mcp-startup-host'
 import { configureDesktopLaunchSwitches, configureDesktopRuntimeEnvironment, configureDesktopUserData } from './desktop-startup-environment'
-import { enableMacTouchIdPasskeys } from './mac-webauthn-host'
+import './mac-webauthn-host' // load order only: used by ./desktop-ready-stages
 import { createMainWindowPresentation, WINDOW_TONE_BG } from './main-window-presentation'
-import { createDesktopServerAuth, serverDeviceRemovedHandler, startDesktopServerRuntime } from './server/desktop-server-boot'
+import { createDesktopServerAuth, serverDeviceRemovedHandler } from './server/desktop-server-boot'
 import { createExtensionGatewayRuntimeHost } from './extension-gateway-runtime-host'
 import { createDesktopMenuHost } from './desktop-menu-host'
 import { installDesktopSessionIdentity, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
@@ -383,6 +375,7 @@ import { createDesktopProjectionHost } from './desktop-projection-host'
 import { envelopeSenderIdentities, localSessionPeers } from './sessionpage/desktop-session-identities'
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
+import { createDesktopReadyStages } from './desktop-ready-stages'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。
@@ -1318,102 +1311,46 @@ function stopDesktopOwnedResources(): Promise<void> {
   })
 }
 
-app.whenReady().then(async () => {
-  // Before anything reaches the network: every host request and cloud socket goes through the egress from here on.
-  installHostEgress()
-  if (!hasSingleInstanceLock) return
-  startPersistedMcpHosts({
-    primaryGuguMcpHost: () => primaryGuguMcpHost,
-    setPrimaryGuguMcpHost: (host) => { primaryGuguMcpHost = host },
+const desktopReady = createDesktopReadyStages({
+  hasSingleInstanceLock, SERVER_MODE, IS_TEST_MODE, GUGU_LINK_SCHEME, mainEntryPath: __filename,
+  mcpHosts: {
+    get primaryGuguMcpHost() { return primaryGuguMcpHost },
+    setPrimaryGuguMcpHost: host => { primaryGuguMcpHost = host },
     stableMcpPersistence,
     ensureIntegrationMcpHost: () => integrationMcp.ensureHost(),
     getExtensionGatewayHost,
-  })
-  installNativeSleepActivity(powerMonitor, recordDeviceSleep)
-  installNativeResumeSource(powerMonitor, notifyRendererForeground, resumeAccountMessaging)
-  // @@@test-seam host-resume(GUGU_TEST_HOST_RESUME=1 才注册)—— 上面这条与 mainWindow 的 'focus'
-  // 都要求一个能切焦点的 GUI 会话,锁屏的无人测试机上两条都按不动。这个信号跑的是**同一个**
-  // reconcileSessionpagePlatformOnResume,不另立语义;env 没开时不注册,生产行为逐字不变。
-  registerHostResumeTestSignal({
-    env: process.env,
-    signals: process,
-    reconcile: () => reconcileSessionpagePlatformOnResume,
-    onTriggered: ({ hasReconcile }) => createLogger('sessionpage/platform')
-      .info({ hasReconcile, via: 'test-signal' }, '平台凭据恢复事件收到'),
-    onError: (error) => createLogger('sessionpage/platform').error({ err: error }, '平台凭据恢复对账失败'),
-  })
-  void cleanupStaleRemoteFileDirectories(remoteFileTempRoot)
-    .catch((error) => createLogger('remote-file-open').error({ err: error }, 'stale cleanup failed'))
-  await reapDesktopStartupEngines({
-    log: message => console.log(message),
-    error: message => console.error(message),
-  })
-  installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
-  try {
-    enableMacTouchIdPasskeys(loadEmdashBridge)
-  } catch (error) {
-    createLogger('webauthn').error({ err: error }, 'Touch ID 通行密钥没开成,内置浏览器照旧(网站会以为这台电脑没有指纹)')
-  }
+  },
+  recordDeviceSleep, resumeAccountMessaging,
+  reconcileSessionpagePlatformOnResume: () => reconcileSessionpagePlatformOnResume,
+  remoteFileTempRoot, loadEmdashBridge, fatalSessionpageBoot, refreshApplicationMenu, devtoolsLockLogger,
+  createWindow, focusMainWindow, applyDevicePreferences, keyboardChanged, loadMainWindowContents,
+  startDeviceRuntimeWhenRendererReady, resumeDeclaredUploads, purgeUpdaterCacheOnce, reportInstallerFailuresOnce,
+  updateChecks, trayHost,
+  server: {
+    get serverAuth() { return serverAuth },
+    localDeviceId,
+    stopping: signalExit.stopping,
+    reap: killEnginesOnCrash,
+    bindActivity: ({ stop, start }) => {
+      stopServerActivity = stop
+      startServerActivity = start
+    },
+  },
+})
 
-  await removeRetiredDesktopCodexRuns({
-    log: message => console.log(message),
-    error: (message, error) => console.error(message, error),
-  })
-  installBuiltRendererProtocol(protocol, { appPath: app.getAppPath(), mainEntryPath: __filename })
-  registerDefaultDesktopProtocol(GUGU_LINK_SCHEME, IS_TEST_MODE)
-  setupRendererCommandIpcHandlers()
-  // 应用菜单(app-menu.ts):mac「咕咕」那一栏多一项「设置…」;@@@devtools-lock 锁了的包「视图」里没有
-  // reload / forceReload / toggleDevTools。要在 ready 之后、窗口出现之前:菜单是原生资源,ready 前设不生效。
-  refreshApplicationMenu()
-  if (isDevtoolsLocked()) {
-    devtoolsLockLogger.info('已锁定:DevTools 与重载入口在本包中不可用')
-  }
-  // Create the hidden BrowserWindow first so main-side event wiring can target it, but defer
-  // renderer navigation until the session-page IPC router has registered. Otherwise the embedded renderer
-  // races boot and its first dot-RPC calls fail with "No handler registered".
-  if (!SERVER_MODE) {
-    createWindow(false)
-  }
-  // PATH 补救不再挑启动方式（曾经只在「mac 且已打包」时跑 → ssh/agent 起的验证流程、以及
-  // Linux 上的**所有**启动方式都缺 PATH，症状是每个 agent CLI 都报「未安装」）。
-  // Windows 没有登录 shell 的概念，走 ensureWindowsNpmGlobalBinInPath()；两条互斥，不重复起进程。
-  // @@@4865 会话页主进程图在**这里**才加载(❌ 文件顶部静态 import,也 ❌ whenReady 开头):
-  //  · 模块顶层会读 userData 等应用路径,必须晚于本文件顶层的 app.setPath('userData');
-  //  · 这是一块 18MB 的 chunk,求值要几百毫秒 —— 放在建窗口之前就是首屏迟几百毫秒(owner 实测感到
-  //    「首屏慢了」)。旧的 createRequire 就在下面这个位置(窗口已建、PATH 已补水),时点保持一致。
-  // 动态 import 在 CJS 产物里就是一次同步 require,rollup 把目标切成独立入口 chunk 并纳入 watch 与
-  // 构建图 —— 桥打坏了是构建红,不再是「App 起来才弹错」。
+app.whenReady().then(async () => {
+  if (!desktopReady.installHostServices()) return
+  await desktopReady.reapStartupEngines()
+  desktopReady.installLocaleAndPasskeys()
+  await desktopReady.removeRetiredRuns()
+  desktopReady.prepareRenderer()
   try {
-    emdashBridgeModule = await import('./sessionpage/emdash-main-bridge')
-  } catch (err) {
-    createLogger('sessionpage').error({ err }, 'FAILED to load session page module — session page backend disabled')
-    fatalSessionpageBoot(err)
+    emdashBridgeModule = await desktopReady.loadSessionModule()
+  } catch (error) {
+    desktopReady.reportSessionModuleFailure(error)
     return
   }
-  // @@@device-preferences — theme (mac native appearance), language and tray badge from this device's settings, before the
-  // window's contents load; then on every change (a settings write, or the first-frame move of the old keys).
-  applyDevicePreferences(emdashBridgeModule.devicePreferencesNow())
-  emdashBridgeModule.onDevicePreferencesChanged(applyDevicePreferences)
-  emdashBridgeModule.onKeyboardSettingsChanged(keyboardChanged)
-  hydrateLoginShellPath()
-  ensureWindowsNpmGlobalBinInPath()
-  if (SERVER_MODE) {
-    // #6264 最小化的服务器常常没设 locale:补一个 UTF-8 的,之后起的 agent、「编程」终端、tmux 都继承它(中文文件名不乱码)。
-    const locale = ensureUtf8Locale(loginShellEnvSnapshot())
-    if (locale.lang) createLogger('server/locale').info({ lang: locale.lang, source: locale.source, override: locale.override }, '补上 UTF-8 locale')
-  }
-  // 已死会话留在 tmp 里的 rendezvous 文件:启动时清一次(只清自己的、没人听的、一分钟以前的),不常驻扫。
-  void sweepStaleRendezvousSocksNow().then(
-    (removed) => { if (removed > 0) createLogger('sessionpage').info({ removed }, 'cleared stale rendezvous sockets') },
-    () => undefined,
-  )
-  // @@@sessionpage — boot the session-page backend MODULE (one entry, owner #43) AFTER the window exists (its
-  // main→renderer event broadcasts target BrowserWindow.getAllWindows()) and AFTER PATH hydration
-  // (ACP/pty spawns need a login PATH). Fire-and-forget: controllers begin serving as init completes.
-  // gugu's own hydrateLoginShellPath() is the single PATH source, so there is nothing left to race.
-  // The session backend and its session actions are required session-page
-  // components: either failing aborts app startup through fatalSessionpageBoot.
-  const emdash = loadEmdashBridge()
+  const emdash = desktopReady.configureSessionEnvironment(emdashBridgeModule)
   let sessionHostBoot: Promise<void> | undefined
   if (emdash) {
     const localDelivery = getSessionpageLocalDelivery()
@@ -1684,47 +1621,9 @@ app.whenReady().then(async () => {
       },
     )
   }
-  if (!SERVER_MODE) {
-    loadMainWindowContents()
-    void sessionHostBoot?.then(() => {
-      loadEmdashBridge()?.startSessionpageSearchBackfill(createLogger('search/backfill'))
-    }).catch((error: unknown) => createLogger('search/backfill').error({ error: String(error) }, 'Search backfill could not start after backend boot'))
-  }
-  startDeviceRuntimeWhenRendererReady()
-  resumeDeclaredUploads()
-  // server 的升级另有一套(后台下好、没有 agent 在跑时切换),❌ 走桌面这套弹界面的更新器。
-  if (!SERVER_MODE) {
-    purgeUpdaterCacheOnce()
-    reportInstallerFailuresOnce()
-    updateChecks.startAutomatic()
-  }
-
-  sweepDesktopStartupSettings((message, error) => console.error(message, error))
-
-  if (SERVER_MODE) {
-    await startDesktopServerRuntime({
-      sessionHostBoot,
-      get serverAuth() { return serverAuth },
-      localDeviceId,
-      loadEmdashBridge,
-      stopping: signalExit.stopping,
-      reap: killEnginesOnCrash,
-      bindActivity: ({ stop, start }) => {
-        stopServerActivity = stop
-        startServerActivity = start
-      },
-    })
-    return
-  }
-  trayHost.startTray()
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow()
-    } else {
-      focusMainWindow()
-    }
-  })
+  desktopReady.startHostRuntime(sessionHostBoot)
+  if (SERVER_MODE) await desktopReady.launchServer(sessionHostBoot)
+  else desktopReady.launchDesktop()
 }).catch(createStartupFailureHandler({
   contentsRequested,
   logger: () => createLogger('main'),

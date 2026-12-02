@@ -36,9 +36,9 @@ function setup() {
     startServerActivity: vi.fn(),
     stopServerActivity: vi.fn(),
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('    await startDesktopServerRuntime({')
-  const end = source.indexOf('    return\n  }\n  trayHost.startTray()', start)
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/desktop-ready-stages.ts', import.meta.url), 'utf8')
+  const start = source.indexOf('    return startDesktopServerRuntime({')
+  const end = source.indexOf('\n  }', start)
   if (start < 0 || end < 0) throw new Error('Missing server startup wiring')
   const { outputText } = ts.transpileModule(`(async () => {\n${source.slice(start, end)}\n})()`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
@@ -52,6 +52,7 @@ function setup() {
   })
   const run = (sessionHostBoot?: Promise<void>): Promise<void> => runInNewContext(outputText, {
     ...globals, sessionHostBoot, startDesktopServerRuntime,
+    server: { serverAuth, localDeviceId, stopping: globals.signalExit.stopping, reap: globals.killEnginesOnCrash, bindActivity: vi.fn() },
   })
   return { run, ...globals, logger, getAuth, stopUsage, startActivity, stopActivity, usageLocalDaily, markServerReady, ownsHomeLock, bridge }
 }

@@ -47,7 +47,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     powerMonitor: {}, protocol: {}, __filename: '/app/main.js', process: { env: {} },
     createLogger: () => ({ error: noop, info: noop }), console: { log: noop, error: noop, warn: noop },
     HostLocaleStore: class {},
-    isDevtoolsLocked: () => false,
+    isDevtoolsLocked: () => false, devtoolsLockLogger: {},
     hasSingleInstanceLock: options.ownsLock ?? true,
     SERVER_MODE: options.serverMode ?? false, IS_TEST_MODE: true,
     getExtensionGatewayHost: noop, GUGU_LINK_SCHEME: 'gugu', stableMcpPersistence: noop,
@@ -99,11 +99,17 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
   const start = source.indexOf(marker)
   const end = source.indexOf('}).catch(createStartupFailureHandler(', start)
   if (start < 0 || end < 0) throw new Error('Missing desktop ready callback')
-  const body = source.slice(start + marker.length, end).replace("import('./sessionpage/emdash-main-bridge')", 'loadFixtureBridge()')
-  const { outputText } = ts.transpileModule(`(async () => {${body}})\n`, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  const wiringStart = source.indexOf('const desktopReady = createDesktopReadyStages(')
+  if (wiringStart < 0) throw new Error('Missing desktop ready stage wiring')
+  const config = { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
+  const ready = readFileSync(new URL('../../../../apps/desktop/electron/desktop-ready-stages.ts', import.meta.url), 'utf8')
+  const readyJs = ts.transpileModule(ready, config).outputText
+  const createDesktopReadyStages = runInNewContext(`${readyJs}\nexports.createDesktopReadyStages`, {
+    ...context, exports: {}, require: (name: string) => name === './sessionpage/emdash-main-bridge' ? context.loadFixtureBridge() : context,
   })
-  const run = runInNewContext(outputText, context) as () => Promise<void>
+  const body = source.slice(start + marker.length, end)
+  const { outputText } = ts.transpileModule(`${source.slice(wiringStart, start)}\n;(async () => {${body}})\n`, config)
+  const run = runInNewContext(outputText, Object.assign(context, { createDesktopReadyStages })) as () => Promise<void>
   return { run, calls, context, handlers, windows, taskOwner, boot }
 }
 

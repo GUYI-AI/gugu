@@ -27,7 +27,7 @@ function setup() {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const maintenance = runInNewContext(`${helperJs}\nexports`, { exports: {}, require: () => globals, process })
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/desktop-ready-stages.ts', import.meta.url), 'utf8')
   function runSection(startMarker: string, endMarker: string): Promise<void> {
     const start = source.indexOf(startMarker)
     const end = source.indexOf(endMarker, start)
@@ -39,9 +39,9 @@ function setup() {
   }
   return {
     ...globals, reap, retired, stale, error, env,
-    runReap: () => runSection('  await reapDesktopStartupEngines(', '  installHostLocaleStore('),
-    runRetirement: () => runSection('  await removeRetiredDesktopCodexRuns(', '  installBuiltRendererProtocol('),
-    runStale: () => runSection('  sweepDesktopStartupSettings(', '  if (SERVER_MODE) {'),
+    runReap: () => runSection('    return reapDesktopStartupEngines(', '\n  }'),
+    runRetirement: () => runSection('    return removeRetiredDesktopCodexRuns(', '\n  }'),
+    runStale: () => runSection('    sweepDesktopStartupSettings(', '\n  }'),
   }
 }
 

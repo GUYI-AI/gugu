@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 function register({ testMode = false, defaultApp = false, argv = ['/electron', './main.js'] } = {}) {
   const app = { setAsDefaultProtocolClient: vi.fn(), getAppPath: vi.fn(() => '/actual/app') }
   const process = { defaultApp, argv, execPath: '/electron' }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/desktop-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('  registerDefaultDesktopProtocol(')
   const end = source.indexOf('  setupRendererCommandIpcHandlers()', start)
   if (start < 0 || end < 0) throw new Error('Missing default protocol registration')
