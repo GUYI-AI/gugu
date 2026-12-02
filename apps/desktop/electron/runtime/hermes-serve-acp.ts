@@ -346,11 +346,7 @@ function onTurnStart() {
   for (const steer of held) void steerNow(steer.text).then(steer.resolve);
 }
 
-async function onTurnComplete(payload: Json) {
-  const turn = current;
-  turnRunning = false;
-  current = null;
-  for (const steer of heldSteers.splice(0)) steer.resolve('promptRequired');
+function publishFinalTurnChunks(turn: PendingPrompt | null, payload: Json) {
   if (turn && !turn.streamedText && typeof payload.text === 'string' && payload.text) {
     sessionUpdate({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: payload.text } });
   }
@@ -359,6 +355,14 @@ async function onTurnComplete(payload: Json) {
   }
   const usage = usageUpdate(payload.usage);
   if (usage) sessionUpdate(usage);
+}
+
+async function onTurnComplete(payload: Json) {
+  const turn = current;
+  turnRunning = false;
+  current = null;
+  for (const steer of heldSteers.splice(0)) steer.resolve('promptRequired');
+  publishFinalTurnChunks(turn, payload);
   if (!turn) return;
   // The record (`state.db` messages) keeps this row under the same id: the prompt's answer names it (`userMessageId`).
   const userRowId = (payload.persisted_turn as Json | undefined)?.user_row_id;
@@ -422,44 +426,62 @@ async function handleSteering(params: Json): Promise<string> {
 
 // ── Hermes → ACP ────────────────────────────────────────────────────────────────
 
-function onEvent({ type, runtimeSessionId, payload }: GatewayEvent) {
-  if (type === 'request.cancel') {
-    serverRequestCancels.get(String(payload.id ?? ''))?.(String(payload.reason ?? 'cancelled'));
-    return;
-  }
-  if (!session || runtimeSessionId !== session.runtime) return;
+function forwardTurnEvent(type: string, payload: Json): boolean {
   switch (type) {
     case 'message.start':
       onTurnStart();
-      return;
+      return true;
     case 'message.delta':
       if (current) current.streamedText = true;
       sessionUpdate({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: String(payload.text ?? '') } });
-      return;
+      return true;
     case 'message.interim':
       if (!payload.already_streamed) {
         sessionUpdate({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: String(payload.text ?? '') } });
       }
-      return;
+      return true;
     case 'reasoning.delta':
     case 'thinking.delta':
       if (current) current.streamedReasoning = true;
       sessionUpdate({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: String(payload.text ?? '') } });
-      return;
+      return true;
     case 'message.complete':
       void onTurnComplete(payload);
-      return;
+      return true;
+    default:
+      return false;
+  }
+}
+
+function forwardToolEvent(type: string, payload: Json): boolean {
+  switch (type) {
     case 'tool.start':
       runningTools.set(String(payload.tool_id ?? ''), String(payload.name ?? ''));
       sessionUpdate(toolCallStart(payload));
-      return;
+      return true;
     case 'tool.complete':
       runningTools.delete(String(payload.tool_id ?? ''));
       sessionUpdate(toolCallComplete(payload));
-      return;
+      return true;
     case 'todo.updated':
       sessionUpdate(planUpdate(payload.todos));
-      return;
+      return true;
+    case 'subagent.start':
+    case 'subagent.progress':
+    case 'subagent.complete': {
+      const parent = [...runningTools].filter(([, name]) => name === 'delegate_task');
+      if (parent.length !== 1) return true;
+      const line = [payload.goal, payload.status, payload.summary ?? payload.text].filter(Boolean).join(', ');
+      sessionUpdate({ sessionUpdate: 'tool_call_update', toolCallId: parent[0]![0], content: [{ type: 'content', content: { type: 'text', text: String(line) } }] });
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+function forwardSessionEvent(type: string, payload: Json) {
+  switch (type) {
     case 'session.usage': {
       const usage = usageUpdate(payload.usage);
       if (usage) sessionUpdate(usage);
@@ -476,15 +498,6 @@ function onEvent({ type, runtimeSessionId, payload }: GatewayEvent) {
       if (JSON.stringify(after) !== before) sessionUpdate({ sessionUpdate: 'config_option_update', configOptions: after });
       return;
     }
-    case 'subagent.start':
-    case 'subagent.progress':
-    case 'subagent.complete': {
-      const parent = [...runningTools].filter(([, name]) => name === 'delegate_task');
-      if (parent.length !== 1) return;
-      const line = [payload.goal, payload.status, payload.summary ?? payload.text].filter(Boolean).join(', ');
-      sessionUpdate({ sessionUpdate: 'tool_call_update', toolCallId: parent[0]![0], content: [{ type: 'content', content: { type: 'text', text: String(line) } }] });
-      return;
-    }
     case 'error':
       announceAgentBuilt();
       process.stderr.write(`[hermes-serve-acp] hermes error: ${String(payload.message ?? '')}\n`);
@@ -497,6 +510,17 @@ function onEvent({ type, runtimeSessionId, payload }: GatewayEvent) {
     default:
       return; // desktop-only and informational events (skin, pet, voice, preview, status …)
   }
+}
+
+function onEvent({ type, runtimeSessionId, payload }: GatewayEvent) {
+  if (type === 'request.cancel') {
+    serverRequestCancels.get(String(payload.id ?? ''))?.(String(payload.reason ?? 'cancelled'));
+    return;
+  }
+  if (!session || runtimeSessionId !== session.runtime) return;
+  if (forwardTurnEvent(type, payload)) return;
+  if (forwardToolEvent(type, payload)) return;
+  forwardSessionEvent(type, payload);
 }
 
 /** Ask the person through ACP; a withdrawn request (`request.cancel`) settles as declined. */
@@ -566,6 +590,35 @@ async function openSession(created: Json, gw: Gateway) {
   await loadModels(gw);
 }
 
+async function createRequestedSession(id: unknown, params: Json) {
+  const gw = await ensureGateway(params.mcpServers as AcpMcpServer[] | undefined);
+  const seed = ((params._meta as Json | undefined)?.systemPrompt as Json | undefined)?.append;
+  const created = await gw.request('session.create', {
+    cwd: params.cwd,
+    source: 'acp',
+    // Gugu's system block as a hidden seed row — how Hermes Desktop seeds model-facing scaffolding. It is
+    // persisted with the session (a load does not re-seed) and never names the session (titles read only
+    // the turn's own text, `title_preview`).
+    ...(typeof seed === 'string' && seed.trim() ? { messages: [{ role: 'user', content: seed, display_kind: 'hidden' }] } : {}),
+    ...(platformModel ? { model: platformModel, provider: `custom:${PLATFORM_PROVIDER}` } : {}),
+  });
+  await openSession(created, gw);
+  respond(id, { sessionId: session!.stored, configOptions: currentOptions() });
+  void publishCommands(gw);
+}
+
+async function loadRequestedSession(id: unknown, params: Json) {
+  const gw = await ensureGateway(params.mcpServers as AcpMcpServer[] | undefined);
+  const resumed = await gw.request('session.resume', { session_id: String(params.sessionId ?? ''), source: 'acp' });
+  await openSession({ ...resumed, stored_session_id: resumed.stored_session_id ?? params.sessionId }, gw);
+  // Replay before answering: the host leaves its load window when it gets the response.
+  if (((params._meta as Json | undefined)?.history as Json | undefined)?.replay !== false) {
+    for (const update of replayUpdates(resumed.messages)) sessionUpdate(update);
+  }
+  respond(id, { configOptions: currentOptions() });
+  void publishCommands(gw);
+}
+
 async function handleRequest(id: unknown, method: string, params: Json) {
   if (method === 'initialize') {
     respond(id, {
@@ -581,32 +634,11 @@ async function handleRequest(id: unknown, method: string, params: Json) {
     return;
   }
   if (method === 'session/new') {
-    const gw = await ensureGateway(params.mcpServers as AcpMcpServer[] | undefined);
-    const seed = ((params._meta as Json | undefined)?.systemPrompt as Json | undefined)?.append;
-    const created = await gw.request('session.create', {
-      cwd: params.cwd,
-      source: 'acp',
-      // Gugu's system block as a hidden seed row — how Hermes Desktop seeds model-facing scaffolding. It is
-      // persisted with the session (a load does not re-seed) and never names the session (titles read only
-      // the turn's own text, `title_preview`).
-      ...(typeof seed === 'string' && seed.trim() ? { messages: [{ role: 'user', content: seed, display_kind: 'hidden' }] } : {}),
-      ...(platformModel ? { model: platformModel, provider: `custom:${PLATFORM_PROVIDER}` } : {}),
-    });
-    await openSession(created, gw);
-    respond(id, { sessionId: session!.stored, configOptions: currentOptions() });
-    void publishCommands(gw);
+    await createRequestedSession(id, params);
     return;
   }
   if (method === 'session/load') {
-    const gw = await ensureGateway(params.mcpServers as AcpMcpServer[] | undefined);
-    const resumed = await gw.request('session.resume', { session_id: String(params.sessionId ?? ''), source: 'acp' });
-    await openSession({ ...resumed, stored_session_id: resumed.stored_session_id ?? params.sessionId }, gw);
-    // Replay before answering: the host leaves its load window when it gets the response.
-    if (((params._meta as Json | undefined)?.history as Json | undefined)?.replay !== false) {
-      for (const update of replayUpdates(resumed.messages)) sessionUpdate(update);
-    }
-    respond(id, { configOptions: currentOptions() });
-    void publishCommands(gw);
+    await loadRequestedSession(id, params);
     return;
   }
   if (method === 'session/prompt') {
