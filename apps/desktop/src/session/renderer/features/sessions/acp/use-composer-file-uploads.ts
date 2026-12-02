@@ -159,6 +159,27 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
     uploads.delete(chipId);
   });
 
+  /**
+   * One send's files, each placed at most once into one chat: `placed` is that chat's record, by file. A file it has is
+   * not placed again; any other is placed now, into the destination asked anew (an earlier placement of its chip, done
+   * or not, may be another chat's); each that goes in is recorded in `placed`. All in → their files in the chips'
+   * order; else null.
+   */
+  const placeEach = (async (entries: readonly { chip: ComposerAttachment; file: File }[], placed: Map<File, TurnFile>): Promise<TurnFile[] | null> => {
+    target.current = null;
+    const placing = entries.filter(({ file }) => !placed.has(file));
+    for (const { chip, file } of placing) {
+      forget(chip.id);
+      void add(chip, file);
+    }
+    await waitForUploads();
+    for (const { chip, file } of placing) {
+      const turnFile = uploads.get(chip.id)?.placed;
+      if (turnFile) placed.set(file, turnFile);
+    }
+    return entries.every(({ file }) => placed.has(file)) ? entries.map(({ file }) => placed.get(file)!) : null;
+  });
+
   const replaceImage = (chipId: string, original: File, edited: File, hasLocalPreview?: boolean) => {
     if (uploads.get(chipId)?.file !== original) throw new Error(readArgs().translate('attachmentViewer.unavailable'));
     // Keep the editor's attachment ID at its inline position. The new bytes start a new placement.
@@ -176,7 +197,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
     target.current = null;
   });
 
-  return { add, replaceImage, retry, toggleQuality, keepOnly, waitForUploads, unsettled, files, has, forget, clear,
+  return { add, replaceImage, retry, toggleQuality, keepOnly, waitForUploads, placeEach, unsettled, files, has, forget, clear,
     draftFile: (chipId: string) => uploads.get(chipId)?.file };
 }
 

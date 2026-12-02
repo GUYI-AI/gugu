@@ -7,10 +7,15 @@ import { CreateSessionPage, CreateSessionSheet } from '../../../apps/desktop/src
 import { composerDrafts } from '../../../apps/desktop/src/session/renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '../../../apps/desktop/src/mobile/agent-watch/create-session-draft'
 import { clickElement, createNode, createReactHarness, deferred } from '../../support/testHarness'
+import { until } from '../../support/awaitCondition'
 import { readComposer, writeComposer } from '../../support/composerEditor'
 import { freshReplicaAccount } from '../../support/replicaAccount'
 
-const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn() }))
+const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn(), place: vi.fn() }))
+vi.mock('../../../apps/desktop/src/lib/attachmentsEndpoint', async (original) => ({
+  ...(await original<object>()),
+  placeTurnFile: (file: File, to: { chatId: string }) => rpc.place(file, to),
+}))
 vi.mock('@renderer/features/settings/subscriptions/ensure-agent-home', () => ({
   ensureAgentHomeImported: async () => undefined,
 }))
@@ -70,11 +75,15 @@ beforeEach(async () => {
   rpc.options.mockReset()
   rpc.models.mockReset().mockResolvedValue({ harness: 'pi', models: [], efforts: [], selected: null, selectedEffort: null })
   rpc.create.mockReset().mockResolvedValue({ conversationId: 'made', projectId: 'phone-project', title: 'Task', session: { conversationId: 'made', supported: true } })
+  rpc.place.mockReset().mockImplementation(async (file: File) => turnFile(file))
 })
 afterEach(() => {
   harness.cleanup()
   Element.prototype.scrollTo = scrollTo
 })
+function turnFile(file: File) {
+  return { itemId: file.name, name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` }
+}
 const form = () => document.querySelector('[data-testid="phone-group-agent-sheet"]') ?? harness.container
 const input = () => form().querySelector<HTMLElement>('[data-testid="prompt-editor"]')!
 const send = () => form().querySelector<HTMLButtonElement>('[data-slot="composer-actions-end"] > button')!
@@ -160,6 +169,71 @@ describe('phone first-send host readiness', () => {
     await write('Look at the build')
     await act(async () => { send().click() })
     expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ chatId: 'group-1', taskChatId: 'group-1' }))
+  })
+
+  describe('a group task card with files', () => {
+    const first = new File(['first bytes'], 'first.txt', { type: 'text/plain' })
+    const second = new File(['second bytes'], 'second.txt', { type: 'text/plain' })
+    const keyOf = (chatId: string) => mobileCreationDraftKey('create-gate-owner', chatId)
+    const chips = () => form().querySelectorAll('[data-slot="composer-attachment"]')
+    /** Opens the group's New task sheet with both files already in its draft, and the words written. */
+    async function openWithFiles(chatId: string) {
+      composerDrafts.forKey(keyOf(chatId)).setPending([
+        { chip: { id: 'first-chip', name: first.name, kind: 'file' }, file: first },
+        { chip: { id: 'second-chip', name: second.name, kind: 'file' }, file: second },
+      ])
+      await harness.render(createNode(CreateSessionSheet, { group: { chatId, name: chatId }, onClose: vi.fn(), onCreated: vi.fn() }))
+      await pickCodex()
+      await write('Look at these files')
+      await until('both files are in the composer', () => chips().length === 2)
+    }
+    /** The second file does not go in the first time it is placed; every other placement does. */
+    function failSecondOnce() {
+      let fail = true
+      rpc.place.mockImplementation(async (file: File) => {
+        if (file === second && fail) { fail = false; throw new Error('Upload disconnected') }
+        return turnFile(file)
+      })
+    }
+    const placedInto = () => rpc.place.mock.calls.map(([file, to]) => [(file as File).name, (to as { chatId: string }).chatId])
+    afterEach(() => {
+      composerDrafts.discard(keyOf('group-1'))
+      composerDrafts.discard(keyOf('group-2'))
+    })
+
+    it('the second file did not go into the chat: the next send places only that one, then makes the card with both', async () => {
+      prepareCodex()
+      store.devices = [remote]
+      failSecondOnce()
+      await openWithFiles('group-1')
+      await act(async () => { send().click() })
+      await until('the failure is said and the files are back', () => !!form().querySelector('[role="alert"]') && chips().length === 2)
+      expect(rpc.create).not.toHaveBeenCalled()
+      await act(async () => { send().click() })
+      await until('the card is made', () => rpc.create.mock.calls.length === 1)
+      expect(placedInto()).toEqual([['first.txt', 'group-1'], ['second.txt', 'group-1'], ['second.txt', 'group-1']])
+      expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
+        taskChatId: 'group-1', files: [turnFile(first), turnFile(second)],
+      }))
+    })
+
+    it('the same files sent as a card in another chat go into that chat, each of them', async () => {
+      prepareCodex()
+      store.devices = [remote]
+      failSecondOnce()
+      await openWithFiles('group-1')
+      await act(async () => { send().click() })
+      await until('the failure is said and the files are back', () => !!form().querySelector('[role="alert"]') && chips().length === 2)
+      await openWithFiles('group-2')
+      await act(async () => { send().click() })
+      await until('the card is made', () => rpc.create.mock.calls.length === 1)
+      expect(placedInto()).toEqual([
+        ['first.txt', 'group-1'], ['second.txt', 'group-1'], ['first.txt', 'group-2'], ['second.txt', 'group-2'],
+      ])
+      expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
+        taskChatId: 'group-2', files: [turnFile(first), turnFile(second)],
+      }))
+    })
   })
 
   it('does not replace an explicitly chosen own default when its catalogue returns', async () => {

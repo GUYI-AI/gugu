@@ -320,9 +320,10 @@ export type InitialSessionState = {
   enqueueAttachments: (files: File[]) => Promise<void>;
   /**
    * 把待发的那几件放进 `to` 那个会话的文件夹(进度在 chip 上,P3),交回这一轮要带的文件;有一件没放成 → null
-   * (那一件的 chip 上写着,能重试)。已放好的不再放第二遍。
+   * (那一件的 chip 上写着,能重试)。`placed` 是已经放进那个会话的(按文件本身,❌ 按 chip id:改过的图还是那枚
+   * chip,却是另一份文件):里面有的不再放第二遍,新放进去的一件一件记进去。
    */
-  placeAttachments: (to: () => Promise<TurnFileTarget>) => Promise<TurnFile[] | null>;
+  placeAttachments: (to: () => Promise<TurnFileTarget>, placed: Map<File, TurnFile>) => Promise<TurnFile[] | null>;
   pendingAttachmentFiles: () => Array<{ id: string; file: File }>;
   dropAttachment: (id: string) => void;
   /** 点了失败 chip 上的「重试」。 */
@@ -384,16 +385,13 @@ function useInitialDraftAttachmentPlacement(
 ) {
   const placeTarget = useRef<() => Promise<TurnFileTarget>>(() => Promise.reject(new Error('no task to attach to yet')));
   const placements = useComposerFileUploads({ to: () => placeTarget.current(), setAttachments: setAttachmentsState, translate });
-  const placeAttachments = useCallback(async (to: () => Promise<TurnFileTarget>) => {
+  const placeAttachments = useCallback(async (to: () => Promise<TurnFileTarget>, placed: Map<File, TurnFile>) => {
     placeTarget.current = to;
-    const sources = [...pendingAttachmentFilesRef.current].map(([id, file]) => ({ id, file }));
-    const ids = sources.map(({ id }) => id);
-    for (const { id, file } of sources) {
+    const entries = [...pendingAttachmentFilesRef.current].flatMap(([id, file]) => {
       const chip = attachmentsRef.current.find((attachment) => attachment.id === id);
-      if (chip && !placements.has(id)) void placements.add(chip, file);
-    }
-    if (!(await placements.waitForUploads())) return null;
-    return placements.files(ids);
+      return chip ? [{ chip, file }] : [];
+    });
+    return placements.placeEach(entries, placed);
   }, [placements]);
   return { placements, placeAttachments };
 }

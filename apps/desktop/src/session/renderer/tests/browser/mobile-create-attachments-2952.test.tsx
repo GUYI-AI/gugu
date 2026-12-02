@@ -185,6 +185,46 @@ it('a first turn with files: the session is made with none, its files go into it
   expect(fixture.created.mock.calls[0]![2]).toMatchObject({ id: 'first-input', text: '' })
 })
 
+async function chooseBoth(first: File, second: File) {
+  await choose(first); await choose(second)
+  await until('both files staged', () => host!.querySelectorAll('[data-slot="composer-attachment"]').length === 2)
+}
+it('two files, the second did not go into the DM: the retry places only that one and sends both once', async () => {
+  await mount('dark')
+  const first = new File(['first bytes'], 'first.txt', { type: 'text/plain' })
+  const second = new File(['second bytes'], 'second.txt', { type: 'text/plain' })
+  let failSecond = true
+  fixture.place.mockImplementation(async (file: File) => {
+    if (file === second && failSecond) { failSecond = false; throw new Error('Upload disconnected') }
+    return turnFile(file)
+  })
+  await chooseBoth(first, second); await send()
+  await until('failure and both files restored', () => !!host?.querySelector('[role="alert"]')
+    && host!.querySelectorAll('[data-slot="composer-attachment"]').length === 2)
+  expect(fixture.place.mock.calls.map(([file]) => file)).toEqual([first, second])
+  expect(fixture.enqueue).not.toHaveBeenCalled()
+  await send()
+  await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.create).toHaveBeenCalledTimes(1)
+  expect(fixture.place.mock.calls.map(([file]) => file)).toEqual([first, second, second])
+  expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: '', files: [turnFile(first), turnFile(second)] })
+})
+it('two files that both went into the DM are not placed again when the turn is resent', async () => {
+  await mount('dark')
+  const first = new File(['first bytes'], 'first.txt', { type: 'text/plain' })
+  const second = new File(['second bytes'], 'second.txt', { type: 'text/plain' })
+  fixture.enqueue.mockRejectedValueOnce(new Error('Outbox unavailable'))
+  await chooseBoth(first, second); await send()
+  await until('failure and both files restored', () => !!host?.querySelector('[role="alert"]')
+    && host!.querySelectorAll('[data-slot="composer-attachment"]').length === 2)
+  await send()
+  await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
+  expect(fixture.create).toHaveBeenCalledTimes(1)
+  expect(fixture.place.mock.calls.map(([file]) => file)).toEqual([first, second])
+  const turn = { deviceId: fixture.device.device_id, sessionId: created.conversationId, text: '', files: [turnFile(first), turnFile(second)] }
+  expect(fixture.enqueue.mock.calls).toEqual([[turn], [turn]])
+})
+
 // Observe the real Page catch -> rendererLogger -> console sink for a phone/web target.
 // No logging helper, Page, Thread, ModelChoices or creation coordinator is replaced.
 function creationLogCapture() {

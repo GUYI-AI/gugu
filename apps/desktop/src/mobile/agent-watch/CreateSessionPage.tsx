@@ -42,11 +42,12 @@ import { connectionStateOf } from '@/components/connection/connectionState'
 import { IconButton } from '@/components/ui/IconButton'
 import { RefreshCw } from '@/lib/icons'
 import { useCloudComputerWake } from '../../hooks/useWakeCloudComputer'
-import { guguReasonInText, remoteFailureKind } from '@gugu/session-core/session-record/contract'
+import { guguReasonInText, remoteFailureKind, type TurnFile } from '@gugu/session-core/session-record/contract'
 import { guguReasonText } from '@renderer/features/sessions/gugu-reason'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { SessionpageRpcError, createSession, createPhoneSession, ensureAgentChatOn } from '../../components/session-watch/sessionpage-rpc'
-import { placeTurnFile } from '@/lib/attachmentsEndpoint'
+import { placeTurnFile, type TurnFileTarget } from '@/lib/attachmentsEndpoint'
+import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
 import { enqueueSessionInput } from '@/lib/outbox/kinds/sessionInput'
 import { refreshFailure, useReplica } from '@/lib/replica'
 import { sessionCreateModels, sessionCreateOptions } from '@/lib/agentModelReplicas'
@@ -90,9 +91,26 @@ function describe(err: unknown): string {
 
 /**
  * A session made for a first turn with files whose turn is not sent yet (a file did not go into its DM): by draft, so
- * sending the same draft again places the files and sends the turn into that session instead of making another.
+ * sending the same draft again sends the turn into that session instead of making another. `placed` holds each file
+ * that went into the DM: that send places only the others, ❌ these again.
  */
-const createdAwaitingFiles = new Map<string, { deviceId: string; request: SessionpageSessionCreateRequest; result: SessionpageSessionCreateResult }>()
+const createdAwaitingFiles = new Map<string, {
+  deviceId: string; request: SessionpageSessionCreateRequest; result: SessionpageSessionCreateResult; placed: Map<File, TurnFile>
+}>()
+
+/**
+ * Puts a turn's files into a chat's folder, each at most once: `placed` is that chat's record, by file (❌ by
+ * attachment id: an edited picture keeps its id and is a new file); a file it has is not placed again. Every placement
+ * settles before a failure is said, so each that went in is recorded.
+ */
+async function placeTurnFiles(files: readonly File[], to: TurnFileTarget, placed: Map<File, TurnFile>): Promise<TurnFile[]> {
+  const placing = await Promise.allSettled(files.map(async (file) => {
+    if (!placed.has(file)) placed.set(file, await placeTurnFile(file, to))
+  }))
+  const failed = placing.find((outcome): outcome is PromiseRejectedResult => outcome.status === 'rejected')
+  if (failed) throw failed.reason
+  return files.map((file) => placed.get(file)!)
+}
 
 type CreatedHandler = (session: SessionpageSessionSummary, firstPrompt: FirstPrompt | undefined, result?: SessionpageSessionCreateResult) => void
 
@@ -383,6 +401,8 @@ function CreateOnMachine({
       const typedText = originalText.trim()
       const text = typedText
       const submittedDraft = draft.current
+      // Where this draft keeps what its card already put into a chat's folder, across a try that made no session.
+      const creationDraft = draftKey ? composerDrafts.forKey(draftKey) : null
       submittedDraft?.hold(originalText, files)
       // 还没读到选项 / 还有拦着的原因 → 如实报,❌ 不带着空 projectId 发过去让机器来拒。
       if (!online || !options || optionsError || blocker || readingModelDefault || modelNeedsSignIn || modelReadFailed || otherGroupAttempt) {
@@ -403,10 +423,13 @@ function CreateOnMachine({
           return entry.file
         })
         // A first turn that lands as a card in a chat (on a computer) takes its files into that chat's folder before the
-        // session exists. Any other first turn with files is sent once the session and its agent's DM exist: the
-        // session is created with none (`fileNames`), the files go into the DM, then the turn goes as any later one.
+        // session exists; one already there from a try that made no session is not placed again (the draft's record for
+        // that chat). Any other first turn with files is sent once the session and its agent's DM exist: the session is
+        // created with none (`fileNames`), the files go into the DM, then the turn goes as any later one.
         const card = !phone && taskGroup && text && originals.length ? taskGroup.chatId : null
-        const cardFiles = card ? await Promise.all(originals.map((file) => placeTurnFile(file, { chatId: card, owner: ownerId! }))) : []
+        const cardFiles = card
+          ? await placeTurnFiles(originals, { chatId: card, owner: ownerId! }, creationDraft ? creationDraft.cardFilesIn(card) : new Map())
+          : []
         const later = originals.length > 0 && !card
         // Created before, its first turn not sent yet (its files did not all go in): the same session, not another.
         const awaiting = draftKey ? createdAwaitingFiles.get(draftKey) : undefined
@@ -442,15 +465,17 @@ function CreateOnMachine({
         }
         let firstPrompt = request.initialMessageId ? { id: request.initialMessageId, text, sentAt } : undefined
         if (later) {
-          if (draftKey) createdAwaitingFiles.set(draftKey, { deviceId: device.device_id, request, result })
+          const placed = awaiting?.placed ?? new Map<File, TurnFile>()
+          if (draftKey) createdAwaitingFiles.set(draftKey, { deviceId: device.device_id, request, result, placed })
           const chatId = phone ? result.chatId : await ensureAgentChatOn(device.device_id, { projectId: result.projectId, sessionId: result.conversationId })
           if (!chatId) throw new Error('The agent chat of this session is not available')
-          const placed = await Promise.all(originals.map((file) => placeTurnFile(file, { chatId, owner: ownerId! })))
-          const sent = await enqueueSessionInput({ deviceId: device.device_id, sessionId: result.conversationId, text, files: placed })
+          const turnFiles = await placeTurnFiles(originals, { chatId, owner: ownerId! }, placed)
+          const sent = await enqueueSessionInput({ deviceId: device.device_id, sessionId: result.conversationId, text, files: turnFiles })
           if (draftKey) createdAwaitingFiles.delete(draftKey)
           firstPrompt = { id: sent.id, text, sentAt }
         }
         submittedDraft?.accepted(originalText, files)
+        creationDraft?.completeHandoff()
         if (page.active) onCreated(result.session ?? toSessionSummary(result, selection.harness!, new Date().toISOString()), firstPrompt, result)
       } catch (err) {
         const code = err instanceof SessionpageRpcError ? err.code : err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : null

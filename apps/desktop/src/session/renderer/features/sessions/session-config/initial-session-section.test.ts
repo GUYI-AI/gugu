@@ -658,7 +658,7 @@ const creationState = {
   sessionName: { effectiveSessionName: 'fixture-task' },
   workspaceConfig: { resolvedConfig: { version: '2' } },
 } as unknown as CreateSessionState;
-const CreationProbe = observer(function CreationProbe({ draftKey, local = false }: { draftKey: string; local?: boolean }) {
+const CreationProbe = observer(function CreationProbe({ draftKey, local = false, taskChatId = 'chat-1' }: { draftKey: string; local?: boolean; taskChatId?: string }) {
   const draft = React.useMemo(() => composerDrafts.forKey?.(draftKey), [draftKey]);
   const state = useInitialSessionState('project-1', undefined, false, {
     resetPromptOnProjectChange: false,
@@ -671,7 +671,7 @@ const CreationProbe = observer(function CreationProbe({ draftKey, local = false 
   latestState = state;
   latestCreation = useCreateSessionCallback({
     selectedProjectId: 'project-1', state: creationState, initialSession: state,
-    navigate: mocks.navigate, onClose: () => {}, onCreated: mocks.created, taskChatId: 'chat-1',
+    navigate: mocks.navigate, onClose: () => {}, onCreated: mocks.created, taskChatId,
   });
   return React.createElement(React.Fragment, null,
     React.createElement('textarea', { value: state.prompt, readOnly: true, 'data-draft-input': true }),
@@ -939,8 +939,8 @@ describe('useInitialSessionState', () => {
     });
   }
 
-  async function renderCreation(draftKey: string, local = false) {
-    await act(async () => root.render(React.createElement(CreationProbe, { draftKey, local })));
+  async function renderCreation(draftKey: string, local = false, taskChatId?: string) {
+    await act(async () => root.render(React.createElement(CreationProbe, { draftKey, local, taskChatId })));
   }
   async function remountCreation(draftKey: string, local = false) {
     await act(async () => root.render(null));
@@ -1099,6 +1099,121 @@ describe('useInitialSessionState', () => {
     expect(mocks.sendMessage.mock.calls[1]?.[0].sessionId).toBe(mocks.sendMessage.mock.calls[0]?.[0].sessionId);
     expect(mocks.sendMessage.mock.calls[1]?.[0].delivery.files).toHaveLength(1);
     expect(latestState?.prompt).toBe('retry this image');
+  });
+
+  /** placeTurnFile as the fixture has it, except that the named file fails the first time it is placed. */
+  function failFirstPlacementOf(name: string) {
+    const place = mocks.placeTurnFile.getMockImplementation()!;
+    let fail = true;
+    mocks.placeTurnFile.mockImplementation(async (file: File) => {
+      if (file.name === name && fail) { fail = false; throw new Error('fixture-place-failed'); }
+      return place(file);
+    });
+    return () => mocks.placeTurnFile.mockImplementation(place);
+  }
+  /** Each placement as [file name, chat id], in the order they were asked for. */
+  const placedInto = () => mocks.placeTurnFile.mock.calls.map((call) => {
+    const [file, to] = call as unknown as [File, { chatId: string }];
+    return [file.name, to.chatId];
+  });
+  const cardTurnFiles = () => mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession.initialQueue[0].files;
+
+  it('a first turn whose second file did not go in places only that one on retry and sends both once', async () => {
+    const key = 'partial-placement-retry';
+    composerDrafts.set(key, 'two files');
+    const pending = deferCreation();
+    const restore = failFirstPlacementOf('second.txt');
+    try {
+      await renderCreation(key, true);
+      const first = new File(['first'], 'first.txt');
+      const second = new File(['second'], 'second.txt');
+      await act(async () => latestState?.enqueueAttachments([first, second]));
+      await act(async () => latestCreation?.handleCreateSession());
+      await act(async () => pending.resolve());
+      expect(mocks.placeTurnFile.mock.calls.map(([file]) => file)).toEqual([first, second]);
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      expect(latestState?.attachments.map(({ name }) => name)).toEqual(['first.txt', 'second.txt']);
+      await act(async () => latestCreation?.handleCreateSession());
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      expect(mocks.placeTurnFile.mock.calls.map(([file]) => file)).toEqual([first, second, second]);
+      expect(mocks.sendMessage).toHaveBeenCalledOnce();
+      expect(mocks.sendMessage.mock.calls[0]?.[0].delivery.files).toEqual([
+        expect.objectContaining({ itemId: 'item-first.txt' }), expect.objectContaining({ itemId: 'item-second.txt' }),
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
+  it('a card whose second file did not go into the chat places only that one on the next send', async () => {
+    const key = 'card-partial-placement';
+    composerDrafts.set(key, 'two files on a card');
+    const pending = deferCreation();
+    const restore = failFirstPlacementOf('second.txt');
+    try {
+      await renderCreation(key);
+      await act(async () => latestState?.enqueueAttachments([new File(['first'], 'first.txt'), new File(['second'], 'second.txt')]));
+      await act(async () => latestCreation?.handleCreateSession());
+      expect(mocks.createSession).not.toHaveBeenCalled();
+      expect(latestState?.attachments.map(({ name }) => name)).toEqual(['first.txt', 'second.txt']);
+      await act(async () => latestCreation?.handleCreateSession());
+      await act(async () => pending.resolve());
+      expect(placedInto()).toEqual([['first.txt', 'chat-1'], ['second.txt', 'chat-1'], ['second.txt', 'chat-1']]);
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      expect(cardTurnFiles()).toEqual([
+        expect.objectContaining({ itemId: 'item-first.txt' }), expect.objectContaining({ itemId: 'item-second.txt' }),
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
+  it('a card sent to another chat after a failed try places every file into that chat', async () => {
+    const key = 'card-chat-changed';
+    composerDrafts.set(key, 'two files on a card');
+    const pending = deferCreation();
+    const restore = failFirstPlacementOf('second.txt');
+    try {
+      await renderCreation(key, false, 'chat-1');
+      await act(async () => latestState?.enqueueAttachments([new File(['first'], 'first.txt'), new File(['second'], 'second.txt')]));
+      await act(async () => latestCreation?.handleCreateSession());
+      expect(mocks.createSession).not.toHaveBeenCalled();
+      await renderCreation(key, false, 'chat-2');
+      await act(async () => latestCreation?.handleCreateSession());
+      await act(async () => pending.resolve());
+      expect(placedInto()).toEqual([
+        ['first.txt', 'chat-1'], ['second.txt', 'chat-1'], ['first.txt', 'chat-2'], ['second.txt', 'chat-2'],
+      ]);
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      expect(cardTurnFiles()).toEqual([
+        expect.objectContaining({ itemId: 'item-first.txt' }), expect.objectContaining({ itemId: 'item-second.txt' }),
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
+  it('a first turn whose files all went in is resent after a failed send without placing them again', async () => {
+    const key = 'placed-send-retry';
+    composerDrafts.set(key, 'two files');
+    const pending = deferCreation();
+    mocks.sendMessage.mockRejectedValueOnce(new Error('fixture-send-failed'));
+    await renderCreation(key, true);
+    const first = new File(['first'], 'first.txt');
+    const second = new File(['second'], 'second.txt');
+    await act(async () => latestState?.enqueueAttachments([first, second]));
+    await act(async () => latestCreation?.handleCreateSession());
+    await act(async () => pending.resolve());
+    expect(latestState?.attachments).toEqual([]);
+    await act(async () => latestCreation?.handleCreateSession());
+    expect(mocks.createSession).toHaveBeenCalledOnce();
+    expect(mocks.placeTurnFile.mock.calls.map(([file]) => file)).toEqual([first, second]);
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(2);
+    for (const [message] of mocks.sendMessage.mock.calls) {
+      expect(message.delivery.files).toEqual([
+        expect.objectContaining({ itemId: 'item-first.txt' }), expect.objectContaining({ itemId: 'item-second.txt' }),
+      ]);
+    }
   });
 
   it('discarding a failed task retry lets a reopened composer create a different task', async () => {
@@ -1430,7 +1545,7 @@ describe('useInitialSessionState', () => {
       expect(mocks.placeTurnFile).not.toHaveBeenCalled();
       let files: unknown;
       await act(async () => {
-        files = await latestState?.placeAttachments(async () => ({ chatId: 'dm-1', owner: 'owner-1' }));
+        files = await latestState?.placeAttachments(async () => ({ chatId: 'dm-1', owner: 'owner-1' }), new Map());
       });
       expect(mocks.placeTurnFile).toHaveBeenCalledExactlyOnceWith(expect.any(Object), { chatId: 'dm-1', owner: 'owner-1' },
         { signal: expect.any(AbortSignal), onProgress: expect.any(Function) });

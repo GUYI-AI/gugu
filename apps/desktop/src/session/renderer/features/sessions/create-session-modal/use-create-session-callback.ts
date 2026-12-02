@@ -104,14 +104,15 @@ async function turnFileTarget(chatId: () => Promise<string>) {
 /**
  * The first turn sent as the session's first input, once the session exists: its files go into the agent's DM folder
  * first (the same placement as the task page's), then the turn is sent with them. A file that did not go in says so on
- * its chip; the turn is not sent without it. Files that went in are the message's from then on (`placed`): their chips
- * leave the composer, and a send that fails is retried with them.
+ * its chip; the turn is not sent without it. Each file that went in is recorded (`files.byFile`): a retry places only
+ * the others. Once all are in they are the message's (`placed`): their chips leave the composer, and a
+ * send that fails is retried with them.
  */
 async function sendOrdinaryMessage(message: PendingMessage, input: InitialSessionState, placed: (files: TurnFile[]) => void): Promise<void> {
   let files = message.placed ?? [];
   if (message.files && !message.placed) {
     const placing = await input.placeAttachments(() => turnFileTarget(async () =>
-      (await shellPort().ensureAgentAddress({ projectId: message.projectId, sessionId: message.sessionId })).chatId));
+      (await shellPort().ensureAgentAddress({ projectId: message.projectId, sessionId: message.sessionId })).chatId), message.files.byFile);
     if (!placing) {
       toast({ title: translateSessionMessage('composer.attachmentUploadFailed'), tier: 'warning' });
       throw new Error('Not every attachment went into the agent\'s folder');
@@ -124,8 +125,8 @@ async function sendOrdinaryMessage(message: PendingMessage, input: InitialSessio
     projectId: message.projectId,
     sessionId: message.sessionId,
     clientMessageId: message.clientMessageId,
-    text: message.files === 'after-words' ? [message.text, ...files.map(file => file.promptText)].filter(Boolean).join('\n\n') : message.text,
-    ...(message.files === 'beside' && files.length ? { delivery: { queue: true as const, files } } : {}),
+    text: message.files?.as === 'after-words' ? [message.text, ...files.map(file => file.promptText)].filter(Boolean).join('\n\n') : message.text,
+    ...(message.files?.as === 'beside' && files.length ? { delivery: { queue: true as const, files } } : {}),
   });
   if (result.status === 'outcome-unknown') {
     throw new Error(`Message ${message.clientMessageId} has an outcome-unknown dispatch`);
@@ -164,10 +165,9 @@ function takeDraftSubmission(draft: SessionDraft, initialSession: InitialSession
       ...initialSession,
       prompt: taken.prompt,
       attachments: taken.pending.map(({ chip }) => chip),
-      placeAttachments: async (to) => {
+      placeAttachments: async (to, placed) => {
         target = to;
-        for (const { chip, file } of taken.pending) void uploads.add(chip, file);
-        return await uploads.waitForUploads() ? uploads.files(taken.pending.map(({ chip }) => chip.id)) : null;
+        return uploads.placeEach(taken.pending, placed);
       },
       pendingAttachmentFiles: () => [],
       dropAttachment: () => {},
@@ -293,7 +293,7 @@ function prepareNewSession(
         clientMessageId: crypto.randomUUID(),
         prompt: submittedPrompt,
         text,
-        ...(filesAfterCreation ? { files: baseSession.type === 'acp' ? 'beside' as const : 'after-words' as const } : {}),
+        ...(filesAfterCreation ? { files: { as: baseSession.type === 'acp' ? 'beside' as const : 'after-words' as const, byFile: new Map<File, TurnFile>() } } : {}),
       } satisfies PendingMessage
     : null;
   const resolvedWorkspaceConfig = state.workspaceConfig.resolvedConfig;
@@ -436,6 +436,13 @@ function useCreationState(initialSession: InitialSessionState, selectedProjectId
     else { creatingRef.current = value; setLocalIsCreating(value); }
   }, [draft]);
   const pendingMessage = useCallback(() => draft ? draft.pendingMessage : pendingMessageRef.current, [draft]);
+  const localCardFiles = useRef(new Map<string, Map<File, TurnFile>>());
+  const cardFilesIn = useCallback((chatId: string) => {
+    if (draft) return draft.cardFilesIn(chatId);
+    let files = localCardFiles.current.get(chatId);
+    if (!files) { files = new Map(); localCardFiles.current.set(chatId, files); }
+    return files;
+  }, [draft]);
   const setPendingMessage = useCallback((message: PendingMessage | null) => {
     if (draft) draft.setPendingMessage(message);
     else pendingMessageRef.current = message;
@@ -456,7 +463,7 @@ function useCreationState(initialSession: InitialSessionState, selectedProjectId
     else setLocalDeliveryError(failure);
   }, [draft, deliveryMachine, deliveryLeg]);
 
-  return { draft, isCreating, creating, setIsCreating, pendingMessage, setPendingMessage, deliveryError, setDeliveryError };
+  return { draft, isCreating, creating, setIsCreating, pendingMessage, setPendingMessage, deliveryError, setDeliveryError, cardFilesIn };
 }
 
 function retryOrCreateSession(
@@ -512,7 +519,7 @@ export function useCreateSessionCallback({
    */
   deliveryError: SessionFailure | null;
 } {
-  const { draft, isCreating, creating, setIsCreating, pendingMessage, setPendingMessage, deliveryError, setDeliveryError } =
+  const { draft, isCreating, creating, setIsCreating, pendingMessage, setPendingMessage, deliveryError, setDeliveryError, cardFilesIn } =
     useCreationState(initialSession, selectedProjectId);
 
   const submittedText = initialSession.prompt.trim();
@@ -580,9 +587,10 @@ export function useCreateSessionCallback({
     if (retry) { createSessionNow([], retry.files && !retry.placed ? takeDraftSubmission(draft, initialSession) : undefined); return; }
     const submission = takeDraftSubmission(draft, initialSession);
     const input = submission?.input ?? initialSession;
-    // A first turn that lands as a card in a chat (prepareFirstTurn) carries its files into that chat's folder first.
+    // A first turn that lands as a card in a chat (prepareFirstTurn) carries its files into that chat's folder first;
+    // a file already there from an earlier try that did not create the task is not placed again (`cardFilesIn`).
     const card = firstTurnTransport === 'startup' && taskChatId && input.prompt.trim() && input.attachments.length > 0 ? taskChatId : null;
-    void Promise.resolve().then(() => card ? input.placeAttachments(() => turnFileTarget(async () => card)) : []).then((cardFiles) => {
+    void Promise.resolve().then(() => card ? input.placeAttachments(() => turnFileTarget(async () => card), cardFilesIn(card)) : []).then((cardFiles) => {
       if (!cardFiles) throw new Error('Not every attachment went into the chat\'s folder');
       createSessionNow(cardFiles, submission);
     }).catch((error: unknown) => {
@@ -590,7 +598,7 @@ export function useCreateSessionCallback({
       setIsCreating(false);
       setDeliveryError(rawSessionFailure(error));
     });
-  }, [canCreate, creating, createSessionNow, draft, initialSession, firstTurnTransport, taskChatId, pendingMessage, setIsCreating, setDeliveryError, finishSubmission]);
+  }, [canCreate, creating, createSessionNow, draft, initialSession, firstTurnTransport, taskChatId, pendingMessage, setIsCreating, setDeliveryError, finishSubmission, cardFilesIn]);
 
   return { handleCreateSession, canCreate, deliveryError };
 }
