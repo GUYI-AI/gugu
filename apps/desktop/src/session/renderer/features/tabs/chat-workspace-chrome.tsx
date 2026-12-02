@@ -95,8 +95,8 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   const [chatRestNarrow, setChatRestNarrow] = useState<boolean>();
   const tools = panes?.tools;
   // The tools on their way off (hidden): their tabs leave with their page (@@@leaving-panes), ❌ before it.
-  const leaving = mode === 'hidden' && !!tools && layout.isPaneShown(tools.paneId);
-  const divided = (mode === 'split' || leaving) && !!tools;
+  const leaving = mode === 'hidden' && !!tools && !layout.narrow && layout.isPaneShown(tools.paneId);
+  const divided = (mode === 'split' || leaving) && !!tools && !layout.narrow;
   const toolsFirst = divided && layout.groups[0] === tools;
   // Side by side with the tools on the right, the conversation and the tools are the two halves of one card (index.css): the
   // conversation's slot ends in the divider's pixel, the line between them.

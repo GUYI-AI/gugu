@@ -372,7 +372,7 @@ it('dragging the divider reads the workspace\'s style once, ❌ on every move (e
   }
 });
 
-it('full view: one strip led by the conversation\'s own tab (avatar and name), one page at a time; narrow: still two cards side by side', async () => {
+it('full view and narrow: one strip led by the conversation\'s own tab, one page at a time, both pages alive', async () => {
   const { inside, workspace, chat, tool, mode, width } = await mountWorkspace(undefined, true);
   await userEvent.click(page.getByRole('button', { name: '打开测试工具' }));
   await mode('split');
@@ -391,14 +391,12 @@ it('full view: one strip led by the conversation\'s own tab (avatar and name), o
   await userEvent.click(page.getByText('工具页签', { exact: true }));
   await until('the tool is back', () => tool()?.closest('[inert]') === null);
   await act(() => workspace.setChatToolLayout('split'));
+  // Too narrow for both pages: one at a time again, the conversation the first tab of the one strip, however narrow.
   await act(() => { inside('[data-chat-workspace-test-main]')!.style.width = '380px'; });
-  // Narrow is no special case: the two cards stay side by side, both pages live, each just narrower.
-  await until('narrow, both cards side by side', () => {
-    const chatBox = chat()?.getBoundingClientRect(), toolBox = tool()?.getBoundingClientRect();
-    return !!chatBox && !!toolBox && !chat()!.closest('[inert]') && !tool()!.closest('[inert]') && toolBox.left >= chatBox.right - 1
-      && chatBox.width > 0 && toolBox.width > 0 && toolBox.right <= 381;
-  });
-  expect(workspace.narrow).toBe(false);
+  await until('narrow: the conversation leads the one strip', () => firstTab()?.hasAttribute('data-chat-workspace-conversation-tab') ?? false);
+  expect(workspace.narrow).toBe(true);
+  await userEvent.click(page.getByRole('button', { name: '聊天标题', exact: true }));
+  await until('narrow: the same conversation returns', () => chat()?.closest('[inert]') === null);
   expect(chat()).toBe(originalChat);
   expect(tool()).toBe(originalTool);
 });
