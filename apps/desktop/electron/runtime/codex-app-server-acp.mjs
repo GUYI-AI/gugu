@@ -1540,8 +1540,6 @@ function emitDeniedNativeReview(params) {
   sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: redactAll(`${subject}: ${params.review.rationale ?? 'Permission denied by the AI reviewer'}`) })
 }
 
-/** @typedef {{permissions?: PermissionProfile, permissionProfile?: PermissionProfile, activePermissionProfile?: PermissionProfile, approvalsReviewer?: string}} NativeSettings */
-/** @param {NativeSettings & {threadSettings?: NativeSettings}} params */
 function publishNativeSettings(params) {
   const settings = params.threadSettings ?? params
   const profile = permissionProfileId(
