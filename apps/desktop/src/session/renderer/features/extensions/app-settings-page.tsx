@@ -38,7 +38,6 @@ export function AppSettingsPage({ manifest, active }: { manifest: ExtensionManif
   const prefix = useId();
   const text = localizedManifestText(manifest, locale);
   const installed = useInstalledApps(LOCAL_HOST);
-  const main = installed.state === 'value' ? installed.value.mainTabOf(manifest.id) : null;
   const fields = manifest.settings ?? [];
   const tabs = [...(text.examples.length > 0 ? ['overview' as const] : []), ...(fields.length > 0 ? ['settings' as const] : [])];
   const [tab, setTab] = useState<Tab>(tabs[0] ?? 'overview');
@@ -56,19 +55,7 @@ export function AppSettingsPage({ manifest, active }: { manifest: ExtensionManif
 
   return <main className="tool-app-page" aria-label={text.name}>
     <div className="tool-app-content">
-      {installed.state !== 'value' ? <Unknown className="mk-back w-16" /> : main && !main.hostSettings ? <button type="button" className="mk-back" data-testid="app-settings-back" onClick={() => openApp(manifest.id)}>
-        <ChevronLeft className="size-3.5" />{t('common.back')}
-      </button> : null}
-      <header className="tool-app-header">
-        {installed.state !== 'value' ? <Unknown className="tool-app-icon" />
-          : installed.value.appIcons[manifest.id] ? <img className="tool-app-icon" src={installed.value.appIcons[manifest.id]} alt="" />
-          : <Monitor className="tool-app-icon text-foreground-muted" />}
-        <div className="tool-app-heading">
-          <div className="tool-app-title"><h1>{text.name}</h1><span>v{manifest.version}</span></div>
-          {text.subtitle ? <p>{text.subtitle}</p> : null}
-        </div>
-        <button type="button" className="mk-link" data-testid="app-settings-manage" onClick={() => void followLink({ kind: 'app-detail', extensionId: manifest.id })}>{t('extensions.allSettings')}</button>
-      </header>
+      <AppSettingsHeader manifest={manifest} installed={installed} text={text} t={t} />
       {manifest.contributes.hostLinks ? <div className="mk-asks tool-app-links" data-testid="app-settings-host-links">
         {manifest.contributes.hostLinks.map(link => {
           const target = hostLinkTarget(link);
@@ -81,17 +68,7 @@ export function AppSettingsPage({ manifest, active }: { manifest: ExtensionManif
           </button>;
         })}
       </div> : null}
-      {tabs.length > 1 ? <div className="tool-app-tabs" role="tablist" aria-label={text.name}>
-        {tabs.map(name => <button key={name} type="button" role="tab" id={`${prefix}-${name}-tab`} aria-selected={tab === name}
-          aria-controls={`${prefix}-${name}`} tabIndex={tab === name ? 0 : -1} onClick={() => setTab(name)}
-          onKeyDown={event => {
-            if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
-            event.preventDefault();
-            const next = tabs[(tabs.indexOf(name) + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
-            setTab(next);
-            document.getElementById(`${prefix}-${next}-tab`)?.focus();
-          }}>{t(`appSettings.${name}`)}</button>)}
-      </div> : null}
+      {tabs.length > 1 ? <AppSettingsTabs tabs={tabs} tab={tab} prefix={prefix} label={text.name} setTab={setTab} t={t} /> : null}
 
       {tabs.includes('overview') ? <section id={`${prefix}-overview`} role={tabs.length > 1 ? 'tabpanel' : undefined}
         aria-labelledby={tabs.length > 1 ? `${prefix}-overview-tab` : undefined} hidden={tab !== 'overview'}>
@@ -110,4 +87,55 @@ export function AppSettingsPage({ manifest, active }: { manifest: ExtensionManif
         save={(settings) => rpc.extensions.setSettings({ extensionId: manifest.id, settings })} /> : null}
     </div>
   </main>;
+}
+
+type Translate = ReturnType<typeof useSessionMessages>['translate'];
+
+function AppSettingsHeader({ manifest, installed, text, t }: {
+  manifest: ExtensionManifest;
+  installed: ReturnType<typeof useInstalledApps>;
+  text: ReturnType<typeof localizedManifestText>;
+  t: Translate;
+}) {
+  const main = installed.state === 'value' ? installed.value.mainTabOf(manifest.id) : null;
+  return (
+    <>
+      {installed.state !== 'value' ? <Unknown className="mk-back w-16" /> : main && !main.hostSettings ? <button type="button" className="mk-back" data-testid="app-settings-back" onClick={() => openApp(manifest.id)}>
+        <ChevronLeft className="size-3.5" />{t('common.back')}
+      </button> : null}
+      <header className="tool-app-header">
+        {installed.state !== 'value' ? <Unknown className="tool-app-icon" />
+          : installed.value.appIcons[manifest.id] ? <img className="tool-app-icon" src={installed.value.appIcons[manifest.id]} alt="" />
+          : <Monitor className="tool-app-icon text-foreground-muted" />}
+        <div className="tool-app-heading">
+          <div className="tool-app-title"><h1>{text.name}</h1><span>v{manifest.version}</span></div>
+          {text.subtitle ? <p>{text.subtitle}</p> : null}
+        </div>
+        <button type="button" className="mk-link" data-testid="app-settings-manage" onClick={() => void followLink({ kind: 'app-detail', extensionId: manifest.id })}>{t('extensions.allSettings')}</button>
+      </header>
+    </>
+  );
+}
+
+function AppSettingsTabs({ tabs, tab, prefix, label, setTab, t }: {
+  tabs: Tab[];
+  tab: Tab;
+  prefix: string;
+  label: string;
+  setTab: (tab: Tab) => void;
+  t: Translate;
+}) {
+  return (
+    <div className="tool-app-tabs" role="tablist" aria-label={label}>
+      {tabs.map(name => <button key={name} type="button" role="tab" id={`${prefix}-${name}-tab`} aria-selected={tab === name}
+        aria-controls={`${prefix}-${name}`} tabIndex={tab === name ? 0 : -1} onClick={() => setTab(name)}
+        onKeyDown={event => {
+          if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+          event.preventDefault();
+          const next = tabs[(tabs.indexOf(name) + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+          setTab(next);
+          document.getElementById(`${prefix}-${next}-tab`)?.focus();
+        }}>{t(`appSettings.${name}`)}</button>)}
+    </div>
+  );
 }
