@@ -61,6 +61,45 @@ export default {
       }
     },
     "turnFailure": {
+      "reply": {
+        "quota": {
+          "lead": "我的模型账号",
+          "cause": "额度用完",
+          "tail": "了，"
+        },
+        "rateLimited": {
+          "lead": "我的模型账号被",
+          "cause": "限流",
+          "tail": "了，"
+        },
+        "modelUnavailable": {
+          "lead": "我用的",
+          "cause": "模型不可用",
+          "tail": "，"
+        },
+        "network": {
+          "lead": "我和模型服务的",
+          "cause": "连接断开",
+          "tail": "了，"
+        },
+        "timeout": {
+          "lead": "模型",
+          "cause": "响应超时",
+          "tail": "，"
+        },
+        "authentication": {
+          "lead": "我的模型账号",
+          "cause": "没有授权",
+          "tail": "，"
+        },
+        "one": "这条没回上，",
+        "many": "刚才的消息没回上，",
+        "changeModel": "换个模型再发我一次。",
+        "afterRecovery": "恢复后再发我一次。",
+        "tryAgain": "再发我一次试试。",
+        "openSession": "打开会话",
+        "sessionUnavailable": "找不到这个 Agent 的会话。"
+      },
       "card": {
         "appUnavailable": "应用不可用",
         "deliveryRejected": "消息未送达",
