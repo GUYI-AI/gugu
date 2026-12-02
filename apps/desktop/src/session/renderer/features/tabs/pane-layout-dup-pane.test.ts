@@ -103,3 +103,68 @@ describe('a pane is in the tree once', () => {
     expect(restored.groups.flatMap(({ pane }) => pane.tabOrder)).toEqual([chat]);
   });
 });
+
+describe('pane layout operations', () => {
+  it('focuses an existing paired pane when its tab is explicitly selected', () => {
+    const layout = make();
+    const file = layout.open('file', { path: 'A.md' }, { from: null, intent: 'newTab' })!;
+    const folder = layout.open('folder', { path: 'docs' }, { from: null, intent: 'newTab' })!;
+    layout.pairWith(file, folder);
+    const side = layout.groups.find(({ pane }) => pane.entries.has(folder));
+    expect(side).toBeDefined();
+
+    layout.mainGroup.pane.setActiveTab(file);
+    expect(layout.focusedPane.resolvedActiveTabId).toBe(file);
+    side?.pane.setActiveTab(folder);
+
+    expect(layout.activePaneId).toBe(side?.paneId);
+    expect(layout.focusedPane.resolvedActiveTabId).toBe(folder);
+    expect(layout.pair).toEqual({ pinned: file, side: folder });
+    expectLegal(layout);
+  });
+
+  it('swaps the two active tabs when one is dropped on the other pane content', () => {
+    const layout = make();
+    const file = layout.open('file', { path: 'A.md' }, { from: null, intent: 'newTab' })!;
+    const folder = layout.open('folder', { path: 'docs' }, { from: null, intent: 'newTab' })!;
+    layout.pairWith(file, folder);
+    const target = layout.groups.find(({ pane }) => pane.entries.has(folder));
+    expect(target).toBeDefined();
+
+    layout.handleDragEnd(file, `pane-content-${target?.paneId}`);
+
+    expect(layout.pair).toEqual({ pinned: folder, side: file });
+    expect(layout.focusedPane.resolvedActiveTabId).toBe(file);
+    expectLegal(layout);
+  });
+
+  it('saves a detached tab in the main pane without bringing it back into the live strip', () => {
+    const layout = make();
+    const file = layout.open('file', { path: 'A.md' }, { from: null, intent: 'newTab' })!;
+    const folder = layout.open('folder', { path: 'docs' }, { from: null, intent: 'newTab' })!;
+    const windowPane = layout.detachToWindow(folder);
+
+    expect(windowPane).not.toBeNull();
+    expect(layout.mainGroup.pane.tabOrder).toEqual([file]);
+    const stored = layout.snapshot.groups.find(({ groupId }) => groupId === layout.mainGroup.paneId);
+    expect(stored?.tabManager.tabs.map(({ tabId }) => tabId)).toEqual([file, folder]);
+    expect(layout.mainGroup.pane.tabOrder).toEqual([file]);
+    expect(layout.windowPanes.size).toBe(1);
+  });
+
+  it('separates a visible pair at the user’s request and keeps the pinned page in front', () => {
+    const layout = make();
+    const file = layout.open('file', { path: 'A.md' }, { from: null, intent: 'newTab' })!;
+    const folder = layout.open('folder', { path: 'docs' }, { from: null, intent: 'newTab' })!;
+    layout.pairWith(file, folder);
+    expect(layout.pair).toEqual({ pinned: file, side: folder });
+
+    layout.unpair({ declined: true, fill: 'pinned' });
+
+    expect(layout.pair).toBeNull();
+    expect(layout.pairDeclined).toBe(true);
+    expect(layout.focusedPane.resolvedActiveTabId).toBe(file);
+    expect(layout.mainGroup.pane.tabOrder).toEqual([file, folder]);
+    expectLegal(layout);
+  });
+});
