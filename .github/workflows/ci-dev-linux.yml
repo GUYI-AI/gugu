@@ -14,7 +14,35 @@ env:
   # Match pnpm-lock.yaml; update the version and digest together when Playwright changes.
   PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.59.1-noble@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53
 jobs:
+  warm-eslint:
+    name: Seed candidate ESLint cache
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    cache-mode: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 67b3c145d7b961b73cfdca25a91f4c7d579a8847
+      - id: setup
+        uses: ./.github/actions/setup-community
+        with:
+          save-cache: 'false'
+          electron: 'false'
+      - id: eslint-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules/.cache/eslint
+          key: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-${{ steps.setup.outputs.source-tree }}
+          restore-keys: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-
+      - if: steps.eslint-cache.outputs.cache-hit != 'true'
+        run: pnpm lint:eslint
+      - if: steps.eslint-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: node_modules/.cache/eslint
+          key: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-${{ steps.setup.outputs.source-tree }}
   policy:
+    needs: warm-eslint
     name: Source checks (${{ matrix.variant }} ${{ matrix.sample }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
