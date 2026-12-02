@@ -272,6 +272,8 @@ async function fetchUnreadViaRpc(
     p_limit: input.limit ?? PULL_LIMIT,
     p_scan_after: input.scanAfter ? { chat_id: input.scanAfter.chatId, seq: input.scanAfter.seq } : null,
     p_scan_max_ingest_seq: input.scanFence ?? null,
+    // GUYI-AI/gugu-supabase#490 this host keeps a group-rules notice for the agent's next turn (`deferToAgentSession`).
+    p_group_rules_notices: true,
   }, accessToken)) as Array<Record<string, unknown>>
   return rows.map(unreadRowFromRpc)
 }
