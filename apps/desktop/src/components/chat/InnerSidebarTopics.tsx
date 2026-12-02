@@ -123,6 +123,12 @@ function TopicRows({ chatId, all, query, others = [] }: { chatId: string; all: b
     if (!sessionPage) throw new Error('sessionpage view request bridge is not installed')
     sessionPage.openChat(topic.id, beside)
   })
+  // 在新窗口打开 in the row's menu: the topic in a window of its own (a click opens it here, so no double-click; design 12-02).
+  const openInWindow = useStableHandler((topic: ChatItem) => {
+    const sessionPage = readSessionpageViewRequestBridge()
+    if (!sessionPage?.openChatInWindow) throw new Error('sessionpage view request bridge cannot open a conversation in a window')
+    sessionPage.openChatInWindow(topic.id)
+  })
   const pin = useStableHandler((topic: ChatItem) => {
     void pinChat(topic.id, !topic.is_pinned).catch((error: unknown) => {
       toast(t('chatArea.management.pinFailed', { reason: messageForUser(error) }), 'error')
@@ -143,7 +149,7 @@ function TopicRows({ chatId, all, query, others = [] }: { chatId: string; all: b
   return (
     <div ref={list} role="list" aria-label={t('history.tabs.topics')} data-inner-sidebar-topics={chatId}>
       {rows.map((topic) => (
-        <InnerTopicRow key={topic.id} topic={topic} active={topic.id === focusedChatId} onOpen={open} onPin={pin} onClose={canClose ? close : undefined} onSetLevel={setLevel} onRemove={remove} onLeaveSplit={split.includes(blockKey.chat(topic.id)) ? leaveSplit : undefined} />
+        <InnerTopicRow key={topic.id} topic={topic} active={topic.id === focusedChatId} onOpen={open} onOpenInWindow={openInWindow} onPin={pin} onClose={canClose ? close : undefined} onSetLevel={setLevel} onRemove={remove} onLeaveSplit={split.includes(blockKey.chat(topic.id)) ? leaveSplit : undefined} />
       ))}
       {unjoined.map((topic) => (
         <SidebarMenuRow key={topic.chat_id} role="listitem" className="gap-1 pr-1" onClick={(event) => open({ id: topic.chat_id }, event.metaKey || event.ctrlKey)}>
@@ -157,10 +163,11 @@ function TopicRows({ chatId, all, query, others = [] }: { chatId: string; all: b
   )
 }
 
-const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onPin, onClose, onSetLevel, onRemove, onLeaveSplit }: {
+const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpenInWindow, onPin, onClose, onSetLevel, onRemove, onLeaveSplit }: {
   topic: ChatItem
   active: boolean
   onOpen: (topic: ChatItem, beside: boolean) => void
+  onOpenInWindow: (topic: ChatItem) => void
   onPin: (topic: ChatItem) => void
   onClose?: (topic: ChatItem) => void
   onRemove: (topicId: string) => Promise<PersonalConversationHiding | undefined>
@@ -215,6 +222,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onPin
           onSetNotificationLevel={(level) => onSetLevel(topic.id, level)}
           onHide={() => onRemove(topic.id)}
           onLeaveSplit={onLeaveSplit ? () => onLeaveSplit(topic.id) : undefined}
+          onOpenInWindow={() => onOpenInWindow(topic)}
         />
       )}
     </>

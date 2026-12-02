@@ -19,6 +19,8 @@ type WindowTone = keyof typeof WINDOW_TONE_BG
 
 interface MainWindowPresentationDeps {
   readonly mainWindow: BrowserWindow | null
+  /** The active theme pack's colours as the renderer last reported them (`--em-background` = its `--bg`); none = default. */
+  hostThemeColors: () => Record<string, string> | undefined
   IS_TEST_MODE: boolean
   readAppState: () => Record<string, unknown>
   writeAppState: (state: Record<string, unknown>) => void
@@ -26,11 +28,21 @@ interface MainWindowPresentationDeps {
 }
 
 export function createMainWindowPresentation(deps: MainWindowPresentationDeps) {
-  const { IS_TEST_MODE, readAppState, writeAppState, tellHostPresentationChanged } = deps
+  const { IS_TEST_MODE, readAppState, writeAppState, tellHostPresentationChanged, hostThemeColors } = deps
 
   function readWindowTone(): WindowTone {
     const saved = readAppState().windowTone
     return saved === 'dark' ? 'dark' : 'light'
+  }
+
+  /**
+   * The colour a window shows where its page has not drawn: the theme's own `--bg` when a theme pack is active (its dark
+   * `--bg` is not WINDOW_TONE_BG's, e.g. #0d1117), else the default tone's. A value Electron cannot take (a theme may write
+   * `--bg` as any CSS) falls back to the tone's.
+   */
+  function windowBackground(): string {
+    const bg = hostThemeColors()?.['--em-background']
+    return bg && /^(#[0-9a-f]{3,8}|rgba?\([^)]*\))$/i.test(bg) ? bg : WINDOW_TONE_BG[readWindowTone()]
   }
 
   function syncWindowTone(value: unknown): void {
@@ -39,7 +51,7 @@ export function createMainWindowPresentation(deps: MainWindowPresentationDeps) {
       writeAppState({ ...readAppState(), windowTone: tone })
       tellHostPresentationChanged()
     }
-    for (const win of BrowserWindow.getAllWindows()) win.setBackgroundColor(WINDOW_TONE_BG[tone])
+    for (const win of BrowserWindow.getAllWindows()) win.setBackgroundColor(windowBackground())
   }
 
   // @@@6295 界面是否已开始加载 —— 启动链失败时「还有没有可挽救的界面」只看它:启动链开头就建了一个**隐藏、
@@ -88,6 +100,7 @@ export function createMainWindowPresentation(deps: MainWindowPresentationDeps) {
 
   return {
     readWindowTone,
+    windowBackground,
     syncWindowTone,
     loadMainWindowContents,
     askAfterRepeatedRendererCrashes,

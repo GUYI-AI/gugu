@@ -107,6 +107,23 @@ describe('the inner sidebar topics slot', () => {
     slot.remove()
   })
 
+  it('a topic opens in a window of its own from its row menu; a click still opens it here (design 12-02)', async () => {
+    const openChatInWindow = vi.fn()
+    installSessionViewRequestBridge(window, { openChat, returnToChat: vi.fn(), openChatInWindow })
+    await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics] }, contacts: {} })
+    const slot = document.body.appendChild(document.createElement('div'))
+    await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group', 'b'), slot))
+    const row = slot.querySelector('[data-topic-row="t1"]')!.closest('[role="listitem"]') as HTMLElement
+    await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 })) })
+    // Its 更多 holds this one row only, so MenuFold draws it in the menu itself.
+    await clickElement(document.querySelector('[data-testid="conversation-row-open-window"]') as HTMLElement)
+    expect(openChatInWindow).toHaveBeenCalledWith('t1')
+    expect(openChat, 'the menu item opens no copy here').not.toHaveBeenCalled()
+    await clickElement(slot.querySelector('[data-topic-row="t2"]') as HTMLElement)
+    expect(openChat).toHaveBeenCalledWith('t2', false)
+    slot.remove()
+  })
+
   it('pins a topic independently of whether the viewer can close it', async () => {
     const pinChat = vi.fn(async () => {})
     await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics], pinChat } })
