@@ -528,9 +528,7 @@ export async function handleAgentCreateDeviceCommand(
       timeoutMs,
     )
     options.onAgentCreateStage?.('starting-session')
-    const { initialText, initialMessageId, firstTask } = readAgentStartupInput(payload)
-    const initialChatPublicId = payload.initial_chat_public_id == null ? null : Number(payload.initial_chat_public_id)
-    const initialChatKind = text(payload.initial_chat_kind)
+    const { initialText, initialMessageId, firstTask, initialChatPublicId, initialChatKind } = readAgentStartupInput(payload)
     const initialPrompt = firstTask
       ? buildFirstTaskPrompt({ session: firstTask, chatId, ownerUserId: options.ownerUserId! })
       : initialText
@@ -599,7 +597,8 @@ function readAgentStartupInput(payload: AgentCreateDevicePayload) {
   if (firstTask && initialText) {
     throw new Error('agent.create first_task and initial_prompt are mutually exclusive: one agent.create carries one startup input')
   }
-  return { initialText, initialMessageId, firstTask }
+  return { initialText, initialMessageId, firstTask, initialChatKind: text(payload.initial_chat_kind),
+    initialChatPublicId: payload.initial_chat_public_id == null ? null : Number(payload.initial_chat_public_id) }
 }
 
 // 自命令创建起是否仍在「容许重试」窗口内(held 把命令 requeue 到 pending,created_at 不变 → now-created
