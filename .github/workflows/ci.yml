@@ -496,13 +496,6 @@ jobs:
           name: custom-model-effort-states-${{ matrix.shard }}
           path: test-results/custom-model-effort-*.png
           retention-days: 14
-      - name: Upload sign-in banner safe-area screenshots
-        if: ${{ always() && hashFiles('apps/desktop/src/session/renderer/tests/browser/__screenshots__/auth-banner-*-safe-44.png') != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: sign-in-banner-safe-area-${{ matrix.shard }}
-          path: apps/desktop/src/session/renderer/tests/browser/__screenshots__/auth-banner-*-safe-44.png
-          retention-days: 14
   web-smoke:
     name: Web E2E (local)
     needs: changes
