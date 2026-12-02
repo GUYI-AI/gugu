@@ -164,38 +164,13 @@ function decide(
 ): Result<DomainEvent[], AcpRuntimeError> {
   switch (cmd.type) {
     case 'Prompt':
-      // 「忙」只看 agent 在不在干活;只剩后台是 park,新来的一句直接发,不排到后台跑完。
-      if (isBusy(s) || (s.phase.kind === 'ready' && ctx.dispatchPending)) {
-        // spec session-injection(next-tool-call 档的 mid-turn 支):忙时把同一条标准 session/prompt
-        // **立即**发进当前 turn,❌ 不落 PromptQueued(那正是曾把 opencode 挡成 idle-only 的那道闸)。
-        // 单线程 decide 里判定 = 原子;只有会话上那家 harness 声明了 next-tool-call 的调用方才会带这个旗。
-        // ⚠️ 正在取消时没有活可折进去(#4708 review):这时 steer 只会把字节交给一条
-        // 正被打断的 RPC;改落队列,取消完成的 WorkEnded 会一次抽干 —— 模型仍然看得见,只是等取消落定。
-        if (cmd.steerIfBusy && s.phase.kind !== 'cancelling') {
-          return ok([{ type: 'PromptSteered', prompt: cmd.prompt }]);
-        }
-        return ok([{ type: 'PromptQueued', prompt: cmd.prompt }]);
-      }
-      if (s.phase.kind === 'starting') {
-        // A session cell exists before provider session/new completes. Hold manual prompts in the
-        // same runtime queue as every other queued prompt; SessionReady owns the first drain.
-        return ok([{ type: 'PromptQueued', prompt: cmd.prompt }]);
-      }
-      if (!isPromptReady(phaseToLifecycle(s.phase))) {
-        return acpErr.invalidState(`Cannot send a prompt while session is '${s.phase.kind}'`);
-      }
-      return ok([{ type: 'PromptStarted', prompt: cmd.prompt }]);
+      return decidePrompt(s, cmd, ctx);
 
     case 'QueuePrompt':
       return ok([{ type: 'PromptQueued', prompt: cmd.prompt, ...(cmd.retainIdentity ? { retainIdentity: true } : {}) }]);
 
-    case 'ReserveQueuedPrompt': {
-      const [head] = s.queuedPrompts;
-      if (s.phase.kind !== 'working' || head?.id !== cmd.id || head.queueEdit || head.queueDispatching) {
-        return acpErr.invalidState('The queue head is not available for steering');
-      }
-      return ok([{ type: 'QueuedPromptReserved', id: cmd.id }]);
-    }
+    case 'ReserveQueuedPrompt':
+      return decideQueueReservation(s, cmd);
 
     case 'ReleaseQueuedPrompt':
       return ok([{ type: 'QueuedPromptReleased', id: cmd.id, accepted: cmd.accepted }]);
@@ -206,42 +181,14 @@ function decide(
       }
       return ok([{ type: 'CancellationRequested' }]);
 
-    case 'EditQueuedPrompt': {
-      const prompt = s.queuedPrompts.find((entry) => entry.id === cmd.id);
-      if (prompt?.queueDispatching) return acpErr.invalidState('The queued message is awaiting native admission');
-      if (cmd.queueEdit && (s.phase.kind === 'closed' || s.phase.kind === 'lost' || s.phase.kind === 'replaying')) {
-        return acpErr.invalidState('The session cannot reserve a queued message for editing');
-      }
-      if (cmd.queueEdit && s.queuedPrompts.some((entry) => entry.id !== cmd.id && entry.queueEdit)) {
-        return acpErr.invalidState('Another queued message is already being edited');
-      }
-      if (!prompt) return cmd.queueEdit === undefined ? ok([])
-        : acpErr.invalidState('The queued message is no longer available for editing');
-      // Acquiring/updating an edit never replaces the committed prompt with a stale client echo.
-      const input = cmd.queueEdit ? { text: prompt.text, origin: prompt.origin,
-        hiddenContext: prompt.hiddenContext, attachments: prompt.attachments, files: prompt.files, annotations: prompt.annotations, coalesceKey: prompt.coalesceKey } : cmd.input;
-      const queueEdit = cmd.queueEdit && !prompt.queueEdit ? { ...cmd.queueEdit, draftText: prompt.text } : cmd.queueEdit;
-      return ok([{ type: 'QueuedPromptEdited', id: cmd.id, input, updatedAt: cmd.updatedAt,
-        ...(queueEdit !== undefined ? { queueEdit } : {}) }]);
-    }
+    case 'EditQueuedPrompt':
+      return decideQueueEdit(s, cmd);
 
     case 'RemoveQueuedPrompt':
-      if (s.queuedPrompts.some((prompt) => prompt.id === cmd.id && prompt.queueDispatching)) {
-        return acpErr.invalidState('The queued message is awaiting native admission');
-      }
-      if (!s.queuedPrompts.some((prompt) => prompt.id === cmd.id)) return ok([]);
-      return ok([{ type: 'QueuedPromptRemoved', id: cmd.id }]);
+      return decideQueueRemoval(s, cmd);
 
-    case 'ReorderQueue': {
-      if (s.queuedPrompts.some((prompt) => prompt.queueDispatching)) {
-        return acpErr.invalidState('A queued message is awaiting native admission');
-      }
-      const knownIds = new Set(s.queuedPrompts.map((prompt) => prompt.id));
-      if (cmd.ids.length !== knownIds.size || cmd.ids.some((id) => !knownIds.has(id))) {
-        return acpErr.invalidState('Queue reorder ids must match the queued prompts');
-      }
-      return ok([{ type: 'QueueReordered', ids: cmd.ids }]);
-    }
+    case 'ReorderQueue':
+      return decideQueueReorder(s, cmd);
 
     case 'ResolvePermission':
       if (!s.pendingPermissions.some((p) => p.requestId === cmd.requestId)) {
@@ -250,13 +197,7 @@ function decide(
       return ok([{ type: 'PermissionResolved', requestId: cmd.requestId }]);
 
     case 'SetMode':
-      if (!ctx.modeIds?.includes(cmd.modeId)) {
-        return acpErr.setModeFailed({
-          name: 'Error',
-          message: `Mode '${cmd.modeId}' is not in the available modes list`,
-        });
-      }
-      return ok([]);
+      return decideMode(s, cmd, ctx);
 
     case 'SetConfigOption':
       if (!ctx.configOptionIds?.includes(cmd.configId)) {
@@ -267,6 +208,106 @@ function decide(
       }
       return ok([]);
   }
+}
+
+function decidePrompt(
+  s: SessionMachineState,
+  cmd: Extract<Command, { type: 'Prompt' }>,
+  ctx: SessionMachineContext,
+): Result<DomainEvent[], AcpRuntimeError> {
+  // 「忙」只看 agent 在不在干活;只剩后台是 park,新来的一句直接发,不排到后台跑完。
+  if (isBusy(s) || (s.phase.kind === 'ready' && ctx.dispatchPending)) {
+    // spec session-injection(next-tool-call 档的 mid-turn 支):忙时把同一条标准 session/prompt
+    // **立即**发进当前 turn,❌ 不落 PromptQueued(那正是曾把 opencode 挡成 idle-only 的那道闸)。
+    // 单线程 decide 里判定 = 原子;只有会话上那家 harness 声明了 next-tool-call 的调用方才会带这个旗。
+    // ⚠️ 正在取消时没有活可折进去(#4708 review):这时 steer 只会把字节交给一条
+    // 正被打断的 RPC;改落队列,取消完成的 WorkEnded 会一次抽干 —— 模型仍然看得见,只是等取消落定。
+    if (cmd.steerIfBusy && s.phase.kind !== 'cancelling') {
+      return ok([{ type: 'PromptSteered', prompt: cmd.prompt }]);
+    }
+    return ok([{ type: 'PromptQueued', prompt: cmd.prompt }]);
+  }
+  if (s.phase.kind === 'starting') {
+    // A session cell exists before provider session/new completes. Hold manual prompts in the
+    // same runtime queue as every other queued prompt; SessionReady owns the first drain.
+    return ok([{ type: 'PromptQueued', prompt: cmd.prompt }]);
+  }
+  if (!isPromptReady(phaseToLifecycle(s.phase))) {
+    return acpErr.invalidState(`Cannot send a prompt while session is '${s.phase.kind}'`);
+  }
+  return ok([{ type: 'PromptStarted', prompt: cmd.prompt }]);
+}
+
+function decideQueueEdit(
+  s: SessionMachineState,
+  cmd: Extract<Command, { type: 'EditQueuedPrompt' }>,
+): Result<DomainEvent[], AcpRuntimeError> {
+  const prompt = s.queuedPrompts.find((entry) => entry.id === cmd.id);
+  if (prompt?.queueDispatching) return acpErr.invalidState('The queued message is awaiting native admission');
+  if (cmd.queueEdit && (s.phase.kind === 'closed' || s.phase.kind === 'lost' || s.phase.kind === 'replaying')) {
+    return acpErr.invalidState('The session cannot reserve a queued message for editing');
+  }
+  if (cmd.queueEdit && s.queuedPrompts.some((entry) => entry.id !== cmd.id && entry.queueEdit)) {
+    return acpErr.invalidState('Another queued message is already being edited');
+  }
+  if (!prompt) return cmd.queueEdit === undefined ? ok([])
+    : acpErr.invalidState('The queued message is no longer available for editing');
+  // Acquiring/updating an edit never replaces the committed prompt with a stale client echo.
+  const input = cmd.queueEdit ? { text: prompt.text, origin: prompt.origin,
+    hiddenContext: prompt.hiddenContext, attachments: prompt.attachments, files: prompt.files, annotations: prompt.annotations, coalesceKey: prompt.coalesceKey } : cmd.input;
+  const queueEdit = cmd.queueEdit && !prompt.queueEdit ? { ...cmd.queueEdit, draftText: prompt.text } : cmd.queueEdit;
+  return ok([{ type: 'QueuedPromptEdited', id: cmd.id, input, updatedAt: cmd.updatedAt,
+    ...(queueEdit !== undefined ? { queueEdit } : {}) }]);
+}
+
+function decideQueueReorder(
+  s: SessionMachineState,
+  cmd: Extract<Command, { type: 'ReorderQueue' }>,
+): Result<DomainEvent[], AcpRuntimeError> {
+  if (s.queuedPrompts.some((prompt) => prompt.queueDispatching)) {
+    return acpErr.invalidState('A queued message is awaiting native admission');
+  }
+  const knownIds = new Set(s.queuedPrompts.map((prompt) => prompt.id));
+  if (cmd.ids.length !== knownIds.size || cmd.ids.some((id) => !knownIds.has(id))) {
+    return acpErr.invalidState('Queue reorder ids must match the queued prompts');
+  }
+  return ok([{ type: 'QueueReordered', ids: cmd.ids }]);
+}
+
+function decideQueueReservation(
+  s: SessionMachineState,
+  cmd: Extract<Command, { type: 'ReserveQueuedPrompt' }>,
+): Result<DomainEvent[], AcpRuntimeError> {
+  const [head] = s.queuedPrompts;
+  if (s.phase.kind !== 'working' || head?.id !== cmd.id || head.queueEdit || head.queueDispatching) {
+    return acpErr.invalidState('The queue head is not available for steering');
+  }
+  return ok([{ type: 'QueuedPromptReserved', id: cmd.id }]);
+}
+
+function decideQueueRemoval(
+  s: SessionMachineState,
+  cmd: Extract<Command, { type: 'RemoveQueuedPrompt' }>,
+): Result<DomainEvent[], AcpRuntimeError> {
+  if (s.queuedPrompts.some((prompt) => prompt.id === cmd.id && prompt.queueDispatching)) {
+    return acpErr.invalidState('The queued message is awaiting native admission');
+  }
+  if (!s.queuedPrompts.some((prompt) => prompt.id === cmd.id)) return ok([]);
+  return ok([{ type: 'QueuedPromptRemoved', id: cmd.id }]);
+}
+
+function decideMode(
+  s: SessionMachineState,
+  cmd: Extract<Command, { type: 'SetMode' }>,
+  ctx: SessionMachineContext,
+): Result<DomainEvent[], AcpRuntimeError> {
+  if (!ctx.modeIds?.includes(cmd.modeId)) {
+    return acpErr.setModeFailed({
+      name: 'Error',
+      message: `Mode '${cmd.modeId}' is not in the available modes list`,
+    });
+  }
+  return ok([]);
 }
 
 function evolve(
