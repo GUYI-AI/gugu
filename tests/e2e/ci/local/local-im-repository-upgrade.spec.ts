@@ -687,7 +687,7 @@ function healthyRows() {
   }
 }
 
-// The shape the server's sync_snapshot returns; chat-1 and identity-1 are the ids the malformed seeds use.
+// The account snapshot includes the same seeded chat and identity on both supported backends.
 function accountSnapshot() {
   const at = '2026-10-23T00:00:00Z'
   const identity = (id: string) => ({
@@ -719,6 +719,11 @@ async function expectDroppedAloneThenRebuilt(
   page: Page,
   drop: { store: string; reason: string; kept?: Record<string, readonly string[]> },
 ): Promise<void> {
+  // One store exercises a released backend whose personal snapshot RPC is absent.
+  const legacy = drop.store === 'identity'
+  await page.route('**/rest/v1/rpc/sync_snapshot_v2', route => legacy
+    ? route.fulfill({ status: 404, json: { code: 'PGRST202', message: 'RPC is absent' } })
+    : route.fulfill({ json: accountSnapshot(), headers: { 'access-control-allow-origin': '*' } }))
   await page.route('**/rest/v1/rpc/sync_snapshot', (route) => route.fulfill({
     json: accountSnapshot(), headers: { 'access-control-allow-origin': '*' },
   }))
