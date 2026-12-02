@@ -20,10 +20,10 @@ export function InlineConnectionName({ name, busy, onRename }: { name: string; b
     finally { setSaving(false); }
   };
   if (editing) return <Input ref={input} value={draft} maxLength={80} disabled={busy || saving} className="h-8 w-40"
-    aria-label={translate('task.rename')} onChange={event => setDraft(event.target.value)} onKeyDown={event => {
+    aria-label={translate('session.rename')} onChange={event => setDraft(event.target.value)} onKeyDown={event => {
       if (event.key === 'Escape') { event.preventDefault(); setEditing(false); }
       else if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void save(); }
     }} />;
-  return <Button type="button" variant="ghost" className="gg-model-name" aria-label={`${translate('task.rename')} ${name}`} title={name} disabled={busy}
+  return <Button type="button" variant="ghost" className="gg-model-name" aria-label={`${translate('session.rename')} ${name}`} title={name} disabled={busy}
     onClick={() => { setDraft(name); setEditing(true); }}><span className="truncate">{name}</span><Pencil className="size-3.5" aria-hidden /></Button>;
 }

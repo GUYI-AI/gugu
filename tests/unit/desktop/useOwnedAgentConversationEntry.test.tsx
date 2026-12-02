@@ -9,7 +9,7 @@ import { APP_SHOW_SESSION_EVENT } from '../../../apps/desktop/src/session/shared
 const mocks = vi.hoisted(() => ({
   retiredId: null as string | null,
   readStore: vi.fn(),
-  findTask: vi.fn(),
+  findSession: vi.fn(),
   compose: vi.fn(),
   openTarget: vi.fn(),
   prepareGroup: vi.fn(),
@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/lib/ownedAgentConversation', async importOriginal => ({
   ...(await importOriginal<typeof import('../../../apps/desktop/src/lib/ownedAgentConversation')>()),
-  ownedAgentConversation: mocks.findTask,
+  ownedAgentConversation: mocks.findSession,
 }))
 vi.mock('@/lib/retiredAssistant', () => ({
   useRetiredAssistant: () => mocks.retiredId ? { state: 'value', value: { agentId: mocks.retiredId } } : { state: 'unknown' },
@@ -31,7 +31,7 @@ vi.mock('@/store/chatContext', async () => ({
   appendToDraft: (await import('../../../apps/desktop/src/store/chatDraftWrites')).appendToDraft,
   useChatStoreReader: () => mocks.readStore,
 }))
-vi.mock('@/lib/composeDraft', () => ({ composeTaskDraft: mocks.compose }))
+vi.mock('@/lib/composeDraft', () => ({ composeSessionDraft: mocks.compose }))
 vi.mock('@/lib/guguLinks', () => ({ openTarget: mocks.openTarget }))
 vi.mock('@/lib/sessionpageViewRequestBridge', () => ({ readSessionpageViewRequestBridge: () => ({ prepareGroupSession: mocks.prepareGroup }) }))
 vi.mock('@/lib/ownedAgentResources', () => ({
@@ -47,7 +47,7 @@ vi.mock('@/session/shared/remote-sessions/session-directory', () => ({
 type Open = ReturnType<typeof useOwnedAgentConversationEntry>
 type DraftFile = { id: string; file: File; kind: 'image' | 'file' }
 
-const localTask = { kind: 'local', projectId: 'project', sessionId: 'session' }
+const localSession = { kind: 'local', projectId: 'project', sessionId: 'session' }
 const owner = 'owner'
 const agent = { id: 'agent', type: 'agent' as const, owner_user_id: owner, display_name: 'Agent', avatar: null, bio: null }
 const chatId = 'agent-chat'
@@ -84,7 +84,7 @@ beforeEach(() => {
   mocks.retiredId = null
   store = fixtureStore()
   mocks.readStore.mockReturnValue(store)
-  mocks.findTask.mockResolvedValue(localTask)
+  mocks.findSession.mockResolvedValue(localSession)
   onOpen = vi.fn()
   container = document.createElement('div')
   document.body.append(container)
@@ -103,7 +103,7 @@ it('declines an unrelated or retired agent before looking up a private task', as
   mocks.retiredId = agent.id
   await render()
   expect(open(chatId, agent.id)).toBe(false)
-  expect(mocks.findTask).not.toHaveBeenCalled()
+  expect(mocks.findSession).not.toHaveBeenCalled()
   expect(store.setActiveChatId).not.toHaveBeenCalled()
 })
 
@@ -122,7 +122,7 @@ it('keeps edits made during a group draft send and removes only the sent attachm
   const receipt = { resolve: vi.fn(), reject: vi.fn() }
   expect(open(chatId, agent.id, { text: 'added text', append: true, files: [incoming] }, 'source-group', undefined, receipt)).toBe(true)
   await entered.promise
-  expect(mocks.prepareGroup).toHaveBeenCalledWith('source-group', localTask)
+  expect(mocks.prepareGroup).toHaveBeenCalledWith('source-group', localSession)
   expect(mocks.compose).toHaveBeenCalledWith(
     { session: { projectId: 'project', conversationId: 'session' } },
     'existing draft\nadded text', false, [existing, incoming], 'request-1',
@@ -141,14 +141,14 @@ it('keeps edits made during a group draft send and removes only the sent attachm
 })
 
 it('rejects a pending resource opening if the owner switches before the task is found', async () => {
-  const target = Promise.withResolvers<typeof localTask>()
-  mocks.findTask.mockReturnValue(target.promise)
+  const target = Promise.withResolvers<typeof localSession>()
+  mocks.findSession.mockReturnValue(target.promise)
   await render()
   const receipt = { resolve: vi.fn(), reject: vi.fn() }
   expect(open(chatId, agent.id, undefined, undefined, 'resource', receipt)).toBe(true)
   expect(mocks.suspend).toHaveBeenCalledWith(owner, chatId)
   await render('another-owner')
-  await act(async () => target.resolve(localTask))
+  await act(async () => target.resolve(localSession))
   expect(receipt.reject).toHaveBeenCalledWith(new Error('The conversation opening was superseded'))
   expect(receipt.resolve).not.toHaveBeenCalled()
   expect(mocks.openTarget).not.toHaveBeenCalled()
@@ -158,7 +158,7 @@ it('rejects a pending resource opening if the owner switches before the task is 
 
 it('pushes a remote task on mobile without changing the underlying chat', async () => {
   const session = { projectId: 'remote-project', conversationId: 'remote-session' }
-  mocks.findTask.mockResolvedValue({ kind: 'remote', deviceId: 'fixture-device', session })
+  mocks.findSession.mockResolvedValue({ kind: 'remote', deviceId: 'fixture-device', session })
   const shown = vi.fn()
   window.addEventListener(APP_SHOW_SESSION_EVENT, shown)
   try {

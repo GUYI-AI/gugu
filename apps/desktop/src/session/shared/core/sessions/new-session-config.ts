@@ -19,7 +19,7 @@ const v1Schema = z.object({
     .object({
       id: z.string(),
       provider: z.string(),
-      /** A name chosen by the caller (an automation's name); absent = the engine default (task-name.ts). */
+      /** A name chosen by the caller (an automation's name); absent = the engine default (session-name.ts). */
       title: z.string().optional(),
       /** 咕咕四档权限(规划/只读/编辑/完全访问);缺席按编辑档。 */
       permissionMode: z.enum(GUGU_PERMISSION_MODES).optional(),

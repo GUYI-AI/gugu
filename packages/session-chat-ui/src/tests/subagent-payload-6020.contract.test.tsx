@@ -16,7 +16,7 @@ const decodeClaudeSessionUpdate = createClaudeSessionDecoder();
 
 it('native Codex child reasoning and results expand inside the existing subagent disclosure', async () => {
   const parser = new AcpTranscriptParser({ sessionId: 'native-subagent' });
-  parser.pushEvent(decodeSessionUpdate({ sessionUpdate: 'subagent_spawned', subagentSessionId: 'child', name: 'Audit native', task: 'Audit native', background: true, request: 'NATIVE_REQUEST' }));
+  parser.pushEvent(decodeSessionUpdate({ sessionUpdate: 'subagent_spawned', subagentSessionId: 'child', name: 'Audit native', session: 'Audit native', background: true, request: 'NATIVE_REQUEST' }));
   for (const [sessionUpdate, text] of [['agent_thought_chunk', 'NATIVE_REASONING'], ['agent_message_chunk', 'NATIVE_RESULT']]) {
     parser.pushEvent(decodeSessionUpdate({ sessionUpdate: 'subagent_stream', subagentSessionId: 'child', update: { sessionUpdate, content: { type: 'text', text } } }));
   }

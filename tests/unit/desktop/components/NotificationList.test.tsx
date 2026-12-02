@@ -64,13 +64,13 @@ vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
 let shell: ReturnType<typeof createReactHarness>
 let workspace: ReturnType<typeof createReactHarness>
 const observations = new Set<{ callback: IntersectionObserverCallback; targets: Set<Element> }>()
-function task(id: string, status: 'error' | 'needs_user' = 'needs_user', unseen = true): SessionpageSessionSummary {
+function sessionRow(id: string, status: 'error' | 'needs_user' = 'needs_user', unseen = true): SessionpageSessionSummary {
   return { conversationId: id, projectId: 'project', title: id, harness: 'codex', runtime: 'acp', agentStatus: status,
     status: { status, detail: status === 'needs_user' ? 'approval' : null }, agent: { userId: id }, supported: true, unseen, lastInteractedAt: null }
 }
 beforeEach(() => {
   vi.clearAllMocks(); state.mobile = false; state.readError = null
-  state.sessions = [task('agent-a'), task('agent-b')]
+  state.sessions = [sessionRow('agent-a'), sessionRow('agent-b')]
   delete (window as unknown as Record<string, unknown>).__GUGU_SIDEBAR_NOTIFICATIONS_OPEN__
   installShellSlots(); observations.clear()
   vi.stubGlobal('IntersectionObserver', class {
@@ -157,8 +157,8 @@ it('the old composer has no floating Needs you entrance', async () => {
   expect(document.querySelector('[data-testid="needs-you-trigger"]')).toBeNull()
 })
 it.each([false, true])('opening the bell reads nothing; a read failure stays listed, unemphasized and uncounted (phone=%s)', async mobile => {
-  const failure = { ...task('error-a', 'error'), lastInteractedAt: '2026-11-05T01:00:00.000Z' }
-  const wait = { ...task('approval', 'needs_user', false), lastInteractedAt: '2026-11-05T00:00:00.000Z' }
+  const failure = { ...sessionRow('error-a', 'error'), lastInteractedAt: '2026-11-05T01:00:00.000Z' }
+  const wait = { ...sessionRow('approval', 'needs_user', false), lastInteractedAt: '2026-11-05T00:00:00.000Z' }
   state.sessions = [failure, wait]
   const marks = () => rows().map(row => ({ badge: row.querySelector('.gg-list-row-trailing [data-shape="count"]')?.textContent ?? null, muted: !!row.querySelector('.gg-list-row-title .text-\\[var\\(--muted-fg\\)\\]'), status: !!row.querySelector('.av-status') }))
   await mount(mobile); await open()
@@ -184,33 +184,33 @@ it.each([false, true])('opening the bell reads nothing; a read failure stays lis
   expect(rows().map(row => row.dataset.sessionLine)).toEqual(['approval'])
 })
 it('mark all reads global unexpanded errors across groups and leaves pending actions', async () => {
-  state.sessions = [task('agent-a', 'error'), task('agent-b', 'error'), task('approval', 'needs_user', false)]
+  state.sessions = [sessionRow('agent-a', 'error'), sessionRow('agent-b', 'error'), sessionRow('approval', 'needs_user', false)]
   await mount(); await open()
   await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="notification-mark-all-read"]')!.click())
   expect(markSeen.mock.calls.map(([id]) => id).sort()).toEqual(['agent-a', 'agent-b'])
 })
 it.each([false, true])('clicking an error acknowledges its host before opening the exact task (phone=%s)', async mobile => {
-  state.sessions = [task('failed', 'error')]
+  state.sessions = [sessionRow('failed', 'error')]
   await mount(mobile); await open()
   await act(async () => rows()[0].click())
   expect(markSeen).toHaveBeenCalledExactlyOnceWith('failed')
   expect(followLink).toHaveBeenCalledExactlyOnceWith({ kind: 'session', sessionId: 'failed', deviceId: 'server' })
   expect(opened(), 'the desktop popover closes as a menu does; the phone list stays').toBe(mobile ? 'true' : 'false')
-  state.sessions = [task('failed', 'error', false)]
+  state.sessions = [sessionRow('failed', 'error', false)]
   await mount(mobile)
   if (!mobile) await open()
   expect(rows().map(row => row.dataset.sessionLine), 'a read failure stays listed').toEqual(['failed'])
   expect(document.querySelector('[data-testid="notification-count"]')).toBeNull()
 })
 it('failed reads retain their item and display the original error', async () => {
-  state.sessions = [task('error-a', 'error')]; state.readError = new Error('host write failed')
+  state.sessions = [sessionRow('error-a', 'error')]; state.readError = new Error('host write failed')
   await mount(); await open()
   await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="notification-mark-all-read"]')!.click())
   expect(list()?.querySelector('[role="alert"]')?.textContent).toContain('host write failed')
   expect(rows()).toHaveLength(1)
 })
 it('a hidden phone list does not mount notification rows or acknowledge errors', async () => {
-  state.sessions = [task('error-a', 'error')]
+  state.sessions = [sessionRow('error-a', 'error')]
   await mount(true); await open(); await mount(true, true)
   expect(list()).toBeNull(); expect(markSeen).not.toHaveBeenCalled()
 })
@@ -254,10 +254,10 @@ it.each([false, true])('clicking the assistant\'s own row opens its chat and rea
 it('phone and desktop show the same notifications for the same tasks: old read failures listed but uncounted, no ⚡, nothing above Messages', async () => {
   const at = (day: number) => new Date(Date.UTC(2026, 9, day)).toISOString()
   state.sessions = [
-    ...Array.from({ length: 40 }, (_, i) => ({ ...task(`old-${i}`, 'error', false), lastInteractedAt: at(1 + (i % 28)) })),
-    { ...task('older-failure', 'error'), lastInteractedAt: at(3) },
-    { ...task('wait', 'needs_user'), lastInteractedAt: at(30) },
-    { ...task('newer-failure', 'error'), lastInteractedAt: at(20) },
+    ...Array.from({ length: 40 }, (_, i) => ({ ...sessionRow(`old-${i}`, 'error', false), lastInteractedAt: at(1 + (i % 28)) })),
+    { ...sessionRow('older-failure', 'error'), lastInteractedAt: at(3) },
+    { ...sessionRow('wait', 'needs_user'), lastInteractedAt: at(30) },
+    { ...sessionRow('newer-failure', 'error'), lastInteractedAt: at(20) },
   ]
   const shown: Array<{ count: string | undefined; rows: string[]; listed: number }> = []
   for (const mobile of [false, true]) {
@@ -277,12 +277,12 @@ it('phone and desktop show the same notifications for the same tasks: old read f
 })
 
 it.each([false, true])('an answered App install stays below the waits, muted, uncounted, saying its outcome and where (phone=%s)', async mobile => {
-  const installed = { ...task('installer'), agentStatus: 'working', status: { status: 'working', detail: 'running' }, unseen: false,
+  const installed = { ...sessionRow('installer'), agentStatus: 'working', status: { status: 'working', detail: 'running' }, unseen: false,
     lastAnswered: { itemId: 'ask-1', kind: 'permission' as const, source: 'app-install' as const, optionId: 'allow',
       option: { optionId: 'allow', name: 'Install', kind: 'allow_once' }, resolvedBy: 'mobile', resolvedAt: Date.UTC(2026, 10, 12) } }
   const declined = { ...installed, conversationId: 'decliner', agent: { userId: 'decliner' }, title: 'decliner',
     lastAnswered: { ...installed.lastAnswered, optionId: 'decline', option: { optionId: 'decline', name: 'Decline', kind: 'reject_once' }, resolvedBy: 'desktop', resolvedAt: Date.UTC(2026, 10, 11) } }
-  state.sessions = [installed, declined, task('approval')]
+  state.sessions = [installed, declined, sessionRow('approval')]
   await mount(mobile); await open()
   expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
   expect(rows().map(row => row.dataset.sessionLine)).toEqual(['approval', 'installer', 'decliner'])
@@ -307,7 +307,7 @@ it('opening and closing the phone bell does not re-render the conversation list'
 
 // A long list mounts the rows around its visible part (@@@growing-list), not every task at once.
 it.each([false, true])('a long notification list mounts only a window of its rows (phone=%s)', async mobile => {
-  state.sessions = Array.from({ length: 1000 }, (_, i) => task(`agent-${i}`))
+  state.sessions = Array.from({ length: 1000 }, (_, i) => sessionRow(`agent-${i}`))
   await mount(mobile); await open()
   // The frame that opens the list mounts the rows in view (and a few around them), from the top.
   const first = rows()

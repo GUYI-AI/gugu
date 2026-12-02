@@ -24,5 +24,24 @@ export function parseTokenLimit(text: string): number | undefined | null {
   return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
+/**
+ * The max context a model can take: at most its input limit, since a session longer than one request can carry is refused
+ * by the provider before it reaches the point it compacts at. No input limit (the provider default) caps nothing.
+ */
+export const capMaxContext = (value: number | undefined, input: number | undefined) => value && input && value > input ? input : value;
+
+/**
+ * Whether a limit field is left for Save. A value lowered then would be saved as the dialog closes, unseen; Save refuses it
+ * instead, naming the limit, so a changed value is always one the person has seen.
+ */
+export const leftForSave = ({ relatedTarget }: { relatedTarget: EventTarget | null }) =>
+  relatedTarget instanceof HTMLButtonElement && relatedTarget.type === 'submit';
+
+/** The max-context presets under an input limit: the tiers that fit, and the limit itself as the last one. */
+export function contextPresets(input: number | undefined): (readonly [string, number])[] {
+  if (!input) return [...CONTEXT_LIMITS];
+  return [...CONTEXT_LIMITS.filter(([, value]) => value < input), [formatTokenLimit(input), input] as const];
+}
+
 /** 「最大上下文」 of a saved model: the largest length its menu offers (owner 11-27 02:38). */
 export const maxContextOf = (entry: Pick<CustomModelEntry, 'contextLengths'> | undefined) => entry?.contextLengths?.length ? Math.max(...entry.contextLengths) : undefined;

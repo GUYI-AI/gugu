@@ -51,7 +51,7 @@ describe('Claude bundle materialization', () => {
       claudeCode: { options: {
         settings: settings?.path,
         disallowedTools: ['mcp__plugin_extension_tracker'],
-        perTaskStopAffordance: true,
+        perSessionStopAffordance: true,
         promptSuggestions: false,
         env: { CLAUDE_CODE_AUTO_MODE_MODEL: 'review-model', CLAUDE_CODE_AUTO_MODE_SERVER: '0' },
       } },

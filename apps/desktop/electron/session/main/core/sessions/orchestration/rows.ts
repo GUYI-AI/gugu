@@ -13,7 +13,7 @@ import { displayStatus } from '@shared/core/sessions/session-life';
 import { sessionPlatformModel } from '../platform-model-selection';
 import { sessionModelFromDecision, type SessionModel } from '../session-model-fact';
 import { sessionParentId, sessionSpawnerId } from '../utils';
-import { taskName } from '../task-name';
+import { sessionName } from '../session-name';
 import { transportOf } from '../session-row-readers';
 import type { SessionCallerContext, SessionPreview, SessionRow, SessionSnapshot } from './types';
 
@@ -98,7 +98,7 @@ export function sessionMetadata(row: SessionRow, outward: (localProjectId: strin
     ...(!row.spawnedBySessionId && remoteSpawner ? { spawned_by_device_id: remoteSpawner.deviceId } : {}),
     parent_session_id: sessionParentId(row),
     project_id: outward(row.projectId),
-    title: taskName(row),
+    title: sessionName(row),
     provider_id: row.provider ?? 'unknown',
     transport,
     status: sessionStatus(row),

@@ -1,6 +1,7 @@
 import { lstat, mkdir, readdir, readFile, readlink, stat, symlink, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { AcpSessionPrepareContext } from '@gugu/session-core/agents/plugins';
+import { directoryLinkType } from '@gugu/session-core/agents/plugins/helpers';
 
 /**
  * `config/skills.json` 另加的 skill 目录 → 咕咕托管的 `config/skills/` 里一条条软链接(#6335)。
@@ -46,7 +47,7 @@ export async function linkSkillsJsonRoots(ctx: AcpSessionPrepareContext): Promis
       if (!(await isFile(join(source, 'SKILL.md')))) continue;
       const link = join(skillsDir, name);
       if (await exists(link)) continue;
-      await symlink(source, link, process.platform === 'win32' ? 'junction' : 'dir');
+      await symlink(source, link, directoryLinkType(source));
       linked += 1;
     }
   }

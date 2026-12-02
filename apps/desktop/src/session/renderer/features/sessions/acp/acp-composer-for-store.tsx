@@ -181,7 +181,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       ? sessionStartupFailureCopy(diagnostic, translate)
       : typeof diagnostic === 'string' && diagnostic.trim()
         ? failureText(diagnostic, translate)
-        : translate('taskError.settingFailedRetry')), diagnostic });
+        : translate('sessionError.settingFailedRetry')), diagnostic });
   }, [translate]);
   const [sendHold, setSendHold] = useState<'waiting' | 'blocked' | null>(null);
   const sendingRef = useRef(false);
@@ -370,7 +370,7 @@ export const ComposerForStore = observer(function ComposerForStore({
         icon: <AgentIcon id={a.id} size={14} className="rounded-sm" />,
         groupLabel: agentGroupLabel(a.reading, translate),
       })) : null,
-    [agents]
+    [agents, translate]
   );
 
   const sessionRecord = sessionRegistry.get(store.sessionId)?.sessions.get(store.sessionId)?.data;

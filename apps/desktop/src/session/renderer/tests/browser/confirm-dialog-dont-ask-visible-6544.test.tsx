@@ -52,19 +52,19 @@ afterEach(async () => {
 });
 
 type Cell = {
-  confirmLabelKey: 'task.archiveTaskConfirm' | 'chat.cancelAndSend' | 'task.closeSessionOnly';
-  cancelLabelKey?: 'task.closeSessionAndTabs';
-  dontAskAgainKey?: 'task.archiveDontAskAgain' | 'chat.cancelAndSendDontAskAgain';
+  confirmLabelKey: 'session.archiveTaskConfirm' | 'chat.cancelAndSend' | 'session.closeSessionOnly';
+  cancelLabelKey?: 'session.closeSessionAndTabs';
+  dontAskAgainKey?: 'session.archiveDontAskAgain' | 'chat.cancelAndSendDontAskAgain';
   variant: 'default' | 'destructive';
-  scopeLabelKey?: 'task.archiveSessionWithChildrenOne';
+  scopeLabelKey?: 'session.archiveSessionWithChildrenOne';
 };
 
 const ARCHIVE: Cell = {
-  confirmLabelKey: 'task.archiveTaskConfirm',
-  dontAskAgainKey: 'task.archiveDontAskAgain',
+  confirmLabelKey: 'session.archiveTaskConfirm',
+  dontAskAgainKey: 'session.archiveDontAskAgain',
   variant: 'default',
 };
-const ARCHIVE_WITH_CHILD: Cell = { ...ARCHIVE, scopeLabelKey: 'task.archiveSessionWithChildrenOne' };
+const ARCHIVE_WITH_CHILD: Cell = { ...ARCHIVE, scopeLabelKey: 'session.archiveSessionWithChildrenOne' };
 const SEND_NOW: Cell = {
   confirmLabelKey: 'chat.cancelAndSend',
   dontAskAgainKey: 'chat.cancelAndSendDontAskAgain',
@@ -81,8 +81,8 @@ async function mountDialog(locale: 'en-US' | 'zh-CN', cell: Cell) {
       <Dialog open>
         <DialogContent className="sm:max-w-xs">
           <ConfirmActionDialog
-            title={translateSessionMessage('task.archiveTaskTitle')}
-            description={translateSessionMessage('task.archiveSessionDescription')}
+            title={translateSessionMessage('session.archiveTaskTitle')}
+            description={translateSessionMessage('session.archiveSessionDescription')}
             confirmLabel={translateSessionMessage(cell.confirmLabelKey)}
             cancelLabel={cell.cancelLabelKey ? translateSessionMessage(cell.cancelLabelKey) : undefined}
             variant={cell.variant}
@@ -144,9 +144,9 @@ it.each(CELLS)('%s: the whole "don\'t ask again" checkbox stays inside the dialo
 });
 
 it('keeps both close-session choices inside the narrow dialog, with only-session as the default', async () => {
-  const { dialog, footer, buttons } = await mountDialog('en-US', { confirmLabelKey: 'task.closeSessionOnly', cancelLabelKey: 'task.closeSessionAndTabs', variant: 'default' });
+  const { dialog, footer, buttons } = await mountDialog('en-US', { confirmLabelKey: 'session.closeSessionOnly', cancelLabelKey: 'session.closeSessionAndTabs', variant: 'default' });
   expect(buttons).toHaveLength(2);
   for (const button of buttons) expectInside(button, dialog!, button.textContent ?? 'close choice');
   expect(footer!.scrollWidth).toBeLessThanOrEqual(footer!.clientWidth + 1);
-  expect(buttons[1].textContent).toContain(translateSessionMessage('task.closeSessionOnly'));
+  expect(buttons[1].textContent).toContain(translateSessionMessage('session.closeSessionOnly'));
 });

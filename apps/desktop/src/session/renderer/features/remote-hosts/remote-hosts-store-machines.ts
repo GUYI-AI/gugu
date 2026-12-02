@@ -34,7 +34,7 @@ export type RemoteHostState = {
   link: MachineLinkState;
   /** 连上过、拿到过它的项目清单。 */
   synced: boolean;
-  lastTaskListAt?: number;
+  lastSessionListAt?: number;
 };
 
 /**

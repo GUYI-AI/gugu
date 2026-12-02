@@ -387,6 +387,12 @@ export type AgentInstallationStatus = {
    */
   versionSupported?: boolean | null;
   /**
+   * The legs that do not support the copy in use yet (`harnessVersionRefusedSurfaces`), each with the version their
+   * support stops at: OpenCode 2.x on `tui`. Session start refuses them; the composer locks to the other view and
+   * says why. Absent or empty = every leg takes this version (or it is unknown).
+   */
+  versionRefusedLegs?: Partial<Record<SessionpageLeg, string>>;
+  /**
    * 带伴随程序的家(#6335)才有:主程序在前,逐个程序的读数。此时顶层的 `reading` / `status` /
    * `updateAvailable` 是**合并**过的(任一条腿的程序没装 ⇒ 不算装好),`installations` / `used` /
    * `version` 仍只说主程序(来源列表是主程序那一份的)。

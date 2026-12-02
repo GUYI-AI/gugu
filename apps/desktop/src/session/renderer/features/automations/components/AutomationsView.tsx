@@ -50,7 +50,7 @@ export const AutomationsView = observer(function AutomationsView() {
   });
 
   const machines = orderMachines(deviceScopeTrayDevices(
-    translate('task.deviceLocal'),
+    translate('session.deviceLocal'),
     [...remoteHostsStore.hosts.values()].map(({ device }) => ({
       device,
       connection: remoteHostsStore.connectionState(device.id),

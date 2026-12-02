@@ -241,7 +241,9 @@ export async function createAcpAgentConnection(
       stderrTail: exit.stderrTail,
     });
     await connectionScope.dispose();
-    return acpErr.initializeFailed(withAdapterExit(cause, exit, stoppedByGugu));
+    const failed = withAdapterExit(cause, exit, stoppedByGugu);
+    const explanation = behavior.explainError?.(failed);
+    return acpErr.initializeFailed(explanation ? { ...failed, message: `${failed.message} ${explanation}` } : failed);
   }
 }
 

@@ -68,7 +68,7 @@ it('per-account memories: tab placement, participant panes, recent tasks, recent
   }, async () => {
     await import('../../../apps/desktop/src/session/renderer/features/tabs/tab-placement-memory')
     await import('../../../apps/desktop/src/session/renderer/features/chats/group-participant-panes')
-    await import('../../../apps/desktop/src/session/renderer/features/command-palette/recent-tasks')
+    await import('../../../apps/desktop/src/session/renderer/features/command-palette/recent-sessions')
     await import('../../../apps/desktop/src/session/renderer/features/global-search/search-session')
     await import('../../../apps/desktop/src/lib/groupMentionRecall')
     await import('../../../apps/desktop/src/components/referralPreview/ReferralPreview')

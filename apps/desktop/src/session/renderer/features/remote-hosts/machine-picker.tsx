@@ -265,7 +265,7 @@ function renderMachineChoices(
   metaOf: MachinePickerProps['metaOf'], translate: SessionTranslate,
 ) {
   return ordered.length === 0 ? (
-    <div className="px-3 py-2 text-xs text-foreground-muted">{translate('task.deviceEmpty')}</div>
+    <div className="px-3 py-2 text-xs text-foreground-muted">{translate('session.deviceEmpty')}</div>
   ) : (
     ordered.map((machine) => {
       const isSelected = machine.id === selected?.id;
@@ -341,7 +341,7 @@ function renderAddMachineChoice(
           ) : (
             <Plus className="size-3.5" />
           )}
-          <span className={cn(sidebar && 'text-foreground-muted')}>{translate('task.deviceAdd')}</span>
+          <span className={cn(sidebar && 'text-foreground-muted')}>{translate('session.deviceAdd')}</span>
         </DropdownMenuItem>
       </div>
     </>
@@ -388,8 +388,8 @@ export function MachinePicker({
   const label = selected
     ? selected.label
     : machines.length === 0
-      ? translate('task.deviceNone')
-      : translate('task.deviceSelect');
+      ? translate('session.deviceNone')
+      : translate('session.deviceSelect');
   const offlineLabel = selected?.sshAttention ? translate(`remoteHost.ssh.${selected.sshAttention}`) : translate('machinePicker.offline');
   const selectedOffline = selected !== null && !machineAcceptsWork(selected);
   // 与同类触发器同一个图标尺寸:托盘 12px(项目选择器),页标题旁 14px(项目顶栏的名字下拉)。
@@ -418,7 +418,7 @@ export function MachinePicker({
           <>
             <DropdownMenuSeparator className="mx-0 my-0" />
             <div className="px-3 py-2 text-xs text-foreground-muted" data-testid="machine-picker-empty">
-              {translate('task.deviceNoOtherMachines')}
+              {translate('session.deviceNoOtherMachines')}
             </div>
           </>
         ) : null}

@@ -22,7 +22,7 @@ import {
 import { makePtySessionId } from '@shared/core/pty/ptySessionId';
 import { sessionDescendantIds } from './session-descendants';
 import { getRendererSession } from '@/lib/sessionPublication';
-import { rememberTask } from '@renderer/features/command-palette/recent-tasks';
+import { rememberSession } from '@renderer/features/command-palette/recent-sessions';
 import { rendererLogger } from '@/lib/log';
 
 export class PageSessionsStore implements IDisposable {
@@ -306,7 +306,7 @@ export class PageSessionsStore implements IDisposable {
     try {
       // 主进程报回这一次真正收走的行(含别的机器上的子会话):归档提示的「撤销」按它放回。
       const outcome = await rpc.sessions.archiveSession(this.projectId, sessionId, scope);
-      for (const ref of outcome.archived) rememberTask(ref.sessionId, true, recentOwner);
+      for (const ref of outcome.archived) rememberSession(ref.sessionId, true, recentOwner);
       if (scope.removeSocialIdentity !== false) hide();
       for (const session of removedSessions.values()) session.destroy();
       return outcome;
