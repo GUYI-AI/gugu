@@ -79,7 +79,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
         },
         onSettled: input => clearFailure(input.id),
         send: async input => {
-          const { deviceId, sessionId, id, text, steerIfBusy, files, attachments, annotations } = input
+          const { deviceId, sessionId, id, text, steerIfBusy } = input
           if (steerIfBusy && !sessionInputSteeringAvailable(sessionId)) throw new SessionInputFailureError({ code: 'host-not-ready' })
           const device = hosts.current.find(row => row.device_id === deviceId)
           const remoteId = !deviceId || device?.is_current_device ? null : deviceId
@@ -89,9 +89,9 @@ export function OutboxHost({ accountId }: { accountId: string }) {
             const version = nativeInputVersion(remoteId, sessionId)
             if (version !== 1 && version !== 2) throw new SessionInputFailureError({ code: 'host-not-ready' })
           }
-          const request = { conversationId: sessionId, text, ...(steerIfBusy ? { steerIfBusy: true as const } : {}),
-            ...(files?.length ? { files } : {}), ...(attachments?.length ? { attachments } : {}),
-            ...(annotations?.length ? { annotations } : {}) }
+          const extras = (['files', 'attachments', 'annotations'] as const)
+            .filter(key => input[key]?.length).map(key => [key, input[key]])
+          const request = { conversationId: sessionId, text, ...(steerIfBusy ? { steerIfBusy: true as const } : {}), ...Object.fromEntries(extras) }
           if (phone) {
             const { invokePhoneHost } = await import('@/mobile/local-agent/phoneHostRpc')
             const result = await invokePhoneHost<{ accepted?: boolean }>(device.device_id, 'sessionTimeline.sessionSend', [{ ...request, clientRequestId: id }])
