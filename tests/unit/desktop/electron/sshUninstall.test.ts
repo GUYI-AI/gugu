@@ -4,6 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { createRequire } from 'node:module'
+import { Script } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 import {
   INSPECT_BEGIN,
@@ -17,6 +19,7 @@ import {
   toInspection,
   uninstallScript,
 } from '../../../../apps/desktop/electron/server/ssh-uninstall'
+import { verifiedUninstallProcessesScript } from '../../../../apps/desktop/electron/server/ssh-uninstall-processes'
 import { createSshMachineStore, registerSshMachinesIpc } from '../../../../apps/desktop/electron/server/ssh-machines'
 import { createServerUpdateStateWriter } from '../../../../apps/desktop/electron/server/server-updater'
 import type { SpawnSsh } from '../../../../apps/desktop/electron/server/ssh-install/runner'
@@ -120,21 +123,23 @@ function completeUninstall(home: string, env?: NodeJS.ProcessEnv): string {
 }
 
 describe('#6264 从这台机器上卸载咕咕 server:远端脚本', () => {
-  it.each(['keeper', 'supervisor'].flatMap(kind => ['', '\n \t', 'broken', '0', '1e3', '2147483648'].map(text => [kind, text] as const)))('无效的控制进程 PID 会中止卸载并保留目录: %s %j', (kind, text) => {
+  // Run the shipped verifier over the PID matrix without starting a shell and Node for every input.
+  const verifier = new Script(verifiedUninstallProcessesScript().split(/__GUGU_VERIFIED_PROCESS_STOP__'?\n/)[1])
+  it.each(['keeper', 'supervisor'].flatMap(kind => ['', '\n \t', 'broken', '0', '1e3', '2147483648'].map(text => [kind, text] as const)))('无效的控制进程 PID 会中止卸载并保留目录: %s %j', async (kind, text) => {
     const home = tmp()
     try {
-      const serverHome = fakeInstall(home)
-      useCurrentLayout(serverHome)
-      const nodeDir = path.join(serverHome, 'current/node/bin')
-      fs.mkdirSync(nodeDir, { recursive: true })
-      fs.symlinkSync(process.execPath, path.join(nodeDir, 'node'))
-      fs.mkdirSync(path.join(serverHome, 'data'))
-      const file = path.join(serverHome, 'data', kind === 'keeper' ? 'keeper.pid' : 'server.lock')
+      const data = path.join(home, 'data')
+      fs.mkdirSync(data)
+      const file = path.join(data, kind === 'keeper' ? 'keeper.pid' : 'server.lock')
       fs.writeFileSync(file, text)
-      expect(() => runSh(home, prepareUninstallScript(ME))).toThrow(`Cannot verify ${kind} PID: empty or invalid PID file ${file}`)
-      expect(fs.existsSync(serverHome)).toBe(true)
+      const child = { argv: [process.execPath, '-', home], platform: process.platform, kill: vi.fn(), exitCode: 0 }
+      const error = vi.fn()
+      await verifier.runInNewContext({ require: createRequire(import.meta.url), process: child, console: { error } })
+      expect(child.exitCode).toBe(1)
+      expect(error).toHaveBeenCalledWith(`Error: Cannot verify ${kind} PID: empty or invalid PID file ${file}`)
+      expect(child.kill).not.toHaveBeenCalled()
       expect(fs.readFileSync(file, 'utf8')).toBe(text)
-      expect(fs.existsSync(path.join(serverHome, 'data/stopped'))).toBe(false)
+      expect(fs.existsSync(path.join(data, 'stopped'))).toBe(false)
     } finally { fs.rmSync(home, { recursive: true, force: true }) }
   })
 
@@ -349,7 +354,7 @@ describe('sign-out before removing the program', () => {
     } finally { fs.rmSync(home, { recursive: true, force: true }) }
   })
 
-  it('keeps the confirmed archive after launchd unload if a process still cannot be verified', () => {
+  it.each([['keeper', 'keeper.pid'], ['supervisor', 'server.lock']])('keeps the confirmed archive after launchd unload if %s cannot be verified', (kind, lockName) => {
     const home = tmp()
     try {
       const root = fakeInstall(home)
@@ -362,10 +367,10 @@ describe('sign-out before removing the program', () => {
       fs.mkdirSync(node, { recursive: true })
       fs.symlinkSync(process.execPath, path.join(node, 'node'))
       fs.mkdirSync(path.join(root, 'data'))
-      const lock = path.join(root, 'data/server.lock')
+      const lock = path.join(root, 'data', lockName)
       fs.writeFileSync(lock, 'unverified')
 
-      expect(() => runSh(home, prepareUninstallScript(ME), commandPath)).toThrow('Cannot verify supervisor PID')
+      expect(() => runSh(home, prepareUninstallScript(ME), commandPath)).toThrow(`Cannot verify ${kind} PID`)
       expect(fs.existsSync(job)).toBe(false)
       expect(fs.readFileSync(path.join(root, UNINSTALL_ARCHIVE_RECEIPT), 'utf8')).toBe(`${ME}\n`)
       expect(toInspection(parseInspectOutput(runSh(home, inspectScript()))!, ME).archiveReady).toBe(true)
