@@ -1,10 +1,6 @@
 import { messageForUser } from '@/lib/userFacingError';
 import { useEffect, type ReactNode } from 'react';
-import { localMachineChoice } from '@renderer/features/remote-hosts/machine-choice';
-import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker';
-import { remoteChoice } from '@renderer/features/remote-hosts/use-new-session-machine';
 import { getProjectStore, projectDisplayName } from '@renderer/features/projects/stores/project-selectors';
-import { useMachineCreateContext } from '@renderer/features/sessions/use-machine-create-target';
 import { electronApi } from '@renderer/lib/electron-api';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc, rpcOn } from '@renderer/lib/ipc';
@@ -15,7 +11,7 @@ import { accountProjectsStore } from '@renderer/features/projects/stores/account
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useEnsureMounted } from '@renderer/features/projects/hooks/use-ensure-mounted';
-import { foldersInScope, machineOfKey, scopeKey, useProjectRunMachine } from './project-run-machine';
+import { scopeKey } from './project-run-machine';
 import { ProjectFolderCard, shortHome, type AttachMachine, type FolderCardMachine, type FolderCardHeader } from './project-folder-card';
 import { linkFolderOnMachine, planAttach } from '@shared/core/projects/project-attach-flow';
 import { projectLinkDeps } from '@renderer/features/projects/project-link-deps';
@@ -26,8 +22,10 @@ import { log } from '@renderer/utils/logger';
 type FolderStageOptions = {
   /** 浮在群聊上面(项目块里开新任务):卡一浮出来就摊开。 */
   floating?: boolean;
-  /** 在卡上点中了一张(浮着的卡据此让开)。 */
+  /** 在卡上点中了一张(浮着的卡据此让开;新任务的框据此换文件夹)。 */
   onChosen?: (folder: ShownFolder) => void;
+  /** 新任务的框此刻选着的文件夹(卡上高亮它,与托盘是同一个选择);null = 不用文件夹。缺省 = 卡自己记着的那张。 */
+  chosen?: string | null;
   header?: FolderCardHeader & { chatId: string; name: string };
 };
 
@@ -268,54 +266,15 @@ function folderAttachmentActions(input: FolderAttachmentInput) {
   };
 }
 
-function renderFolderMachinePicker({
-  folders, thisComputer, projectMachines, attachMachines, runMachine, translate, pickAndAttach,
-}: {
-  folders: ProjectFoldersState;
-  thisComputer: AttachMachine;
-  projectMachines: readonly AttachMachine[];
-  attachMachines: readonly AttachMachine[];
-  runMachine: ReturnType<typeof useProjectRunMachine>;
-  translate: FolderAttachmentInput['translate'];
-  pickAndAttach: (machine: string | null) => Promise<boolean>;
-}) {
-  // 托盘上的机器选择器:上面是有这个项目文件夹的机器(淡色字 = 那台上的文件夹),分隔线下是还没有的,点了先在那台上挑文件夹、挂上就选中它。
-  const choiceOf = (deviceId: string | null) => (deviceId ? remoteChoice(deviceId, translate) : localMachineChoice('local', thisComputer.label));
-  const realFolders = folders.folders?.filter((folder) => !folder.placeholder);
-  const folderOn = (key: string) => realFolders?.find((folder) => scopeKey(folder.deviceId) === key && folder.kind === 'root')
-    ?? realFolders?.find((folder) => scopeKey(folder.deviceId) === key);
-  const withFolder = new Set(projectMachines.map((machine) => scopeKey(machine.id)));
-  return (
-    <MachinePicker
-      size="compact"
-      testId="composer-device-picker"
-      wakeOnPick="retry"
-      machines={projectMachines.map((machine) => choiceOf(machine.id))}
-      selectedId={runMachine.selected[0] ?? null}
-      onSelect={(key) => runMachine.pick(machineOfKey(key))}
-      metaOf={(machine) => { const folder = folderOn(machine.id); return folder ? shortHome(folder.path) : null; }}
-      elsewhere={{
-        machines: attachMachines.filter((machine) => !withFolder.has(scopeKey(machine.id))).map((machine) => choiceOf(machine.id)),
-        onPick: (key) => {
-          const machine = machineOfKey(key);
-          void pickAndAttach(machine).then((picked) => { if (picked) runMachine.pick(machine); });
-        },
-      }}
-      onAddMachine={remoteHostsStore.canAddMachine ? () => remoteHostsStore.openAddMachine() : undefined}
-    />
-  );
-}
-
 function renderProjectFolderCard({
-  rowId, displayName, header, folders, scopedFolders, runMachine, onChosen,
+  rowId, displayName, header, folders, chosen, onChosen,
   memberIds, projectMachines, machineOf, attachMachines, pickAndAttach, dropFolder, floating,
 }: {
   rowId: string;
   displayName: string;
   header: FolderStageOptions['header'];
   folders: ProjectFoldersState;
-  scopedFolders: ProjectFoldersState;
-  runMachine: ReturnType<typeof useProjectRunMachine>;
+  chosen: FolderStageOptions['chosen'];
   onChosen: FolderStageOptions['onChosen'];
   memberIds: readonly string[];
   projectMachines: readonly AttachMachine[];
@@ -330,9 +289,8 @@ function renderProjectFolderCard({
       projectId={rowId}
       projectName={displayName}
       header={header}
-      folders={{ ...folders, folders: header && accountProjectsStore.status !== 'ready' ? null : folders.folders, loadError: folders.loadError || !!header && accountProjectsStore.status === 'error', chosen: scopedFolders.chosen, choose: (workspaceId) => {
+      folders={{ ...folders, folders: header && accountProjectsStore.status !== 'ready' ? null : folders.folders, loadError: folders.loadError || !!header && accountProjectsStore.status === 'error', chosen: chosen === undefined ? folders.chosen : folders.folders?.find((item) => item.workspaceId === chosen) ?? null, choose: (workspaceId) => {
         const folder = folders.folders?.find((item) => item.workspaceId === workspaceId);
-        if (folder) runMachine.pick(folder.deviceId);
         folders.choose(workspaceId);
         if (folder) onChosen?.(folder);
       } }}
@@ -353,7 +311,7 @@ function renderProjectFolderCard({
  * 新任务从哪个文件夹开工。项目首页摆着它;项目块里点「新任务」时它浮到群聊上面(gugu-dev#181)—— 两处是同一张卡、
  * 同一个选择,❌ 各写一份。
  */
-export function useProjectFolderStage(projectId: string, { floating = false, onChosen, header }: FolderStageOptions = {}) {
+export function useProjectFolderStage(projectId: string, { floating = false, onChosen, chosen, header }: FolderStageOptions = {}) {
   const { translate } = useSessionMessages();
   const { rowId, memberIds, displayName } = projectStageIdentity(projectId, header);
   const folders = useProjectFolders(rowId, memberIds);
@@ -362,46 +320,18 @@ export function useProjectFolderStage(projectId: string, { floating = false, onC
   // 「+」能挂到的机器:这台电脑 + 名下每台机器(此刻连不上的列着、灰掉)。
   const attachMachines: AttachMachine[] = [thisComputer, ...remoteHostsStore.pickableMachineIds().map(describeMachine)];
   const projectMachines = projectMachinesWithFolders(memberIds, folders, thisComputer);
-  // 在哪台跑:有这个项目文件夹的机器里选一台(默认规则见 defaultRunMachine);没有文件夹的机器在选择器分隔线下,点了先挂文件夹。
-  const runMachine = useProjectRunMachine(
-    rowId,
-    projectMachines.map((machine) => ({ key: scopeKey(machine.id), online: machine.online })),
-    accountProjectsStore.projectOfLocal(rowId)?.chatId,
-  );
-  const scopedFolders = foldersInScope(folders, runMachine.selected, (id) => machineRegistry.machineOf(id) ?? null, (deviceId) => {
-    const state = remoteHostsStore.connectionState(deviceId);
-    return state === 'asleep' || state === 'waking';
-  });
-  // 在哪台上开工 = 托盘上选着的那一台(runMachine,与选择器画的同一份);文件夹只在那台的里面挑。
-  // ❌ 文件夹还没读回来时按这一页的项目所在的那台 —— 那可能是一台离线的机器,新建框会对它报离线、问它要模型目录。
-  // 一台有这个项目文件夹的机器都没有时才回到这一页的项目所在的那台。
-  const executionDevice = runMachine.machine !== undefined ? runMachine.machine : machineRegistry.machineOf(projectId) ?? null;
-  // 新会话开在哪:选中的那个文件夹所属的本地项目;还没选到 = 这个项目在那台机器上的本地项目。
-  const targetProjectId = scopedFolders.chosen?.projectId
-    ?? memberIds.find((id) => (machineRegistry.machineOf(id) ?? null) === executionDevice)
-    ?? projectId;
-  // 这一页画的项目和新会话要建进去的项目(选了别的机器上的文件夹时是那台上的本地项目)都要挂上:
-  // 发送要它的会话列表,「在…中打开」要它的路径。
-  useEnsureMounted(header ? memberIds : [projectId, targetProjectId]);
+  useEnsureMounted(header ? memberIds : [projectId]);
   useEffect(() => remoteHostsStore.start(), []);
-  const machineContext = useMachineCreateContext(executionDevice ? { deviceId: executionDevice, projectId: targetProjectId } : null);
   const showConfirm = useShowModal('confirmActionModal');
   const { pickAndAttach, dropFolder } = folderAttachmentActions({
     projectId, rowId, displayName, memberIds, folders, thisComputer, translate, showConfirm, header,
   });
 
-  const runMachinePicker = renderFolderMachinePicker({
-    folders, thisComputer, projectMachines, attachMachines, runMachine, translate, pickAndAttach,
-  });
-
   const card = renderProjectFolderCard({
-    rowId, displayName, header, folders, scopedFolders, runMachine, onChosen,
+    rowId, displayName, header, folders, chosen, onChosen,
     memberIds, projectMachines, machineOf, attachMachines, pickAndAttach, dropFolder, floating,
   });
-  return {
-    rowId, displayName, folders, runMachine, runMachinePicker, scopedFolders, targetProjectId, executionDevice, machineContext, projectMachines,
-    machineOf, pickAndAttach, card,
-  };
+  return { rowId, displayName, folders, pickAndAttach, card };
 }
 
 export type ProjectFolderStage = ReturnType<typeof useProjectFolderStage>;

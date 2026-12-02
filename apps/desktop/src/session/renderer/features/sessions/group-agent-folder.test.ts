@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { openGroupFolder, selectGroupCreationFolder, takeGroupCreationFolder } from './group-agent-folder';
+import { groupFolderPreference, openGroupFolder, selectGroupCreationFolder, takeGroupCreationFolder } from './group-agent-folder';
 const mocks = vi.hoisted(() => ({ inspect: vi.fn(), list: vi.fn(), bind: vi.fn(), create: vi.fn(), sync: vi.fn(), account: 'owner-a' }));
 vi.mock('@/lib/ownSettings', () => ({ ownSettings: {}, updateOwnSettingsKey: vi.fn(), useOwnUserSetting: vi.fn() }));
 vi.mock('@/lib/replica', () => ({ onAccountChange: vi.fn(), replicaAccount: () => ({ id: mocks.account }) }));
@@ -45,5 +45,18 @@ describe('folder handoff into the existing group agent form', () => {
     mocks.account = 'owner-a';
     expect(takeGroupCreationFolder('selected-group')).toEqual(choice);
     expect(takeGroupCreationFolder('selected-group')).toBeUndefined();
+  });
+});
+
+describe('the remembered computer for a group', () => {
+  const read = (settings: Record<string, unknown>) => groupFolderPreference(settings, 'group');
+  it("falls back to the project group's computer remembered before groups had their own choice", () => {
+    expect(read({ agent_create: { machine_by_project: { group: 'laptop' } } })).toEqual({ deviceId: 'laptop' });
+    expect(read({ agent_create: { machine_by_project: { other: 'laptop' } } })).toBeUndefined();
+  });
+  it("prefers the group's own choice, including an explicit none", () => {
+    const legacy = { agent_create: { machine_by_project: { group: 'laptop' } } };
+    expect(read({ ...legacy, group_agent_folders: { group: { deviceId: 'desk', projectId: 'p', workspaceId: 'w' } } })).toEqual({ deviceId: 'desk', projectId: 'p', workspaceId: 'w' });
+    expect(read({ ...legacy, group_agent_folders: { group: null } })).toBeNull();
   });
 });

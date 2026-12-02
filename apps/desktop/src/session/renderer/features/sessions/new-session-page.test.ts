@@ -18,8 +18,7 @@ import { remoteInstallNote } from './remote-install-before-create';
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
-import { installRemoteHostsBridge, type RemoteHostsBridge } from '@shared/remote-hosts';
-import { ComposerProjectPicker } from './composer-context-tray';
+import type { RemoteHostsBridge } from '@shared/remote-hosts';
 import { getSessionWorkspaceActionOrder, sessionWorkspaceActionBlocked } from './pane-empty-state';
 import { registerWorkspaceBackend, type WorkspaceBackend } from './workspace-backend/workspace-backend';
 import { ShellTitlebar } from '@renderer/lib/components/titlebar/shell-titlebar';
@@ -450,9 +449,11 @@ describe('NewSessionPage', () => {
     });
   }
 
-  afterEach(() => {
+  afterEach(async () => {
     act(() => root.unmount());
     queryClient.clear();
+    // Reads started by the page settle on a timer: let them land before the window goes away.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     vi.unstubAllGlobals();
     dom.window.close();
   });
@@ -515,6 +516,7 @@ describe('NewSessionPage', () => {
     expect(card?.textContent).toContain('project-1');
     expect(container.querySelector('h1.gg-type-page-title')).toBeNull();
     // 这里没有宿主通道:读不到文件夹就照实说读不到,❌ 拿根目录冒充、❌ 整页崩掉。
+    await act(async () => { for (let i = 0; i < 20 && !card?.textContent?.includes('无法读取此项目的文件夹'); i++) await new Promise((resolve) => setTimeout(resolve, 5)); });
     expect(card?.textContent).toContain('无法读取此项目的文件夹');
     expect(mocks.createSessionStateOptions).toEqual({
       requireGeneratedName: true,
@@ -806,32 +808,6 @@ describe('NewSessionPage', () => {
 
 
   // #2412 review ①: picking a folder on a machine without one selects that machine only once the folder is attached.
-  it('keeps the current machine when attaching a folder on another machine fails', async () => {
-    const pickable = vi.spyOn(remoteHostsStore, 'pickableMachineIds').mockReturnValue(['device-9']);
-    const pickFolder = vi.spyOn(remoteHostsStore, 'pickFolder').mockResolvedValue('/srv/someone-elses-project');
-    const device = vi.spyOn(remoteHostsStore, 'device').mockImplementation((id) => (id === 'device-9' ? { id, label: 'd9', hostKind: 'server', isOnline: true, lastSeenAt: null } as never : null));
-    const connection = vi.spyOn(remoteHostsStore, 'connectionState').mockImplementation((id) => (id === 'device-9' ? 'connected' : 'offline') as never);
-    mocks.orderedProjects = [{ id: 'project-1', state: 'mounted' }];
-    try {
-      runMachineCloud.remember.mockClear();
-      await renderProjectHome();
-      const picker = () => container.querySelector('[data-testid="composer-device-picker"]');
-      expect(picker()?.getAttribute('data-selected-id')).toBe('local');
-      const elsewhere = container.querySelector('[data-testid="composer-device-picker-elsewhere"] [data-device-id="device-9"]') as HTMLButtonElement;
-      expect(elsewhere).not.toBeNull();
-      // That machine cannot say what the folder is (no connection here): the attach plan fails, nothing is attached.
-      await act(async () => { elsewhere.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
-      expect(pickFolder).toHaveBeenCalledWith('device-9', '~');
-      expect(picker()?.getAttribute('data-selected-id')).toBe('local');
-      expect(runMachineCloud.remember).not.toHaveBeenCalled();
-    } finally {
-      pickable.mockRestore();
-      pickFolder.mockRestore();
-      device.mockRestore();
-      connection.mockRestore();
-    }
-  });
-
   it('uses the agent and device chosen in Apps for the new task composer', async () => {
     remoteHostsStore.requestNewSession('a-previous-device');
     await act(async () => {
@@ -984,129 +960,13 @@ describe('NewSessionPage', () => {
   // 没有能用文件夹的给「在某台设备上选择文件夹」;绑在这一端没加载的设备上的,列成灰的「暂不可用」,而不是当成没有文件夹。
 
 
-  it('从项目页切回不使用项目,带上该项目首句', async () => {
-    mocks.prompt = '暂时脱离项目处理';
+  it('the project home tray is the group page\'s: a computer, then a folder, no project picker', async () => {
     await renderProjectHome();
-    const skip = Array.from(container.querySelectorAll('[role="menuitem"]')).find(
-      (item) => item.textContent?.trim() === '不使用项目'
-    ) as HTMLButtonElement;
-    expect(skip).toBeDefined();
-    await act(async () => skip.click());
-    expect(mocks.navigate).toHaveBeenCalledWith('new-session');
-    await act(async () => root.render(localized()));
-    mocks.prompt = null;
-    await renderPage();
-    expect(mocks.initialPrompt).toBe('暂时脱离项目处理');
-    expect(mocks.createSessionCallbackProjectId).toBe('implicit-task-home');
+    expect(container.querySelector('[data-testid="group-agent-device-trigger"]')?.textContent).toContain('本机');
+    expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="composer-device-picker"]')).toBeNull();
+    expect(container.textContent).not.toContain('不使用项目');
   });
-
-  // owner 2026-10-19:项目跨设备,设备选择圈定范围;具体执行设备跟随所选文件夹。
-  it('项目页共用新建托盘,机器是「在哪台跑」的单选,默认本机(有文件夹)', async () => {
-    mocks.orderedProjects = [
-      { id: 'project-1', state: 'mounted' },
-      { id: 'project-2', state: 'mounted' }
-    ];
-    await renderProjectHome();
-    expect(container.querySelector('[data-testid="composer-device-picker"]')?.getAttribute('data-selected-id')).toBe('local');
-    expect(container.querySelector('[data-testid="composer-device-picker"]')?.textContent).toContain('本机');
-    // 项目预选这一个;这一页就是它的,没有「未选择项目」。
-    expect(container.textContent).not.toContain('未选择项目');
-    expect(mocks.createSessionCallbackProjectId).toBe('project-1');
-    expect(container.querySelector('[data-testid="active-session-composer"]')).not.toBeNull();
-
-    // 换一个项目 = 去那个项目的页面。
-    const other = container.querySelector<HTMLButtonElement>('[data-workspace-id="ws-project-2"]')!;
-    await act(async () => other.click());
-    expect(mocks.navigate).toHaveBeenCalledWith('project', { projectId: 'project-2' });
-  });
-
-  it('项目页可切换只有远端文件夹的项目,在哪台跑如实标离线', async () => {
-    // 产品里别的机器的项目只经远程主机那座桥登记进来;桥在、那台机器连不上(开线一直不回)= 离线。
-    const removeBridge = installRemoteHostsBridge({
-      openSessionHost: () => () => new Promise(() => {}),
-      listDevices: () => [],
-      subscribeDevices: () => () => {},
-    } as unknown as RemoteHostsBridge);
-    machineRegistry.register('device-9', ['project-remote']);
-    mocks.projectId = 'project-remote';
-    mocks.orderedProjects = [{ id: 'project-remote', state: 'mounted' }, { id: 'project-1', state: 'mounted' }];
-    try {
-      await renderProjectHome();
-      // 项目与机器解耦:托盘上是「在哪台跑」的选择器,默认选有这个项目文件夹的那台(只有 device-9 有)。
-      expect(container.querySelector('[data-testid="composer-device-picker"]')?.getAttribute('data-selected-id')).toBe('device-9');
-      expect(container.textContent).toContain('离线');
-      // 那台机器用不了:输入框下面没有行内字(它一变输入框就动),原因在统一提示条里说,发送照样挡住。
-      expect(container.querySelector('[role="alert"]')).toBeNull();
-      expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ key: 'machine:device-9', tier: 'error', ongoing: true }));
-      expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
-      const projects = Array.from(container.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim());
-      expect(projects).toContain('project-remote');
-      expect(projects).toContain('project-1');
-    } finally {
-      machineRegistry.forgetMachine('device-9');
-      removeBridge();
-    }
-  });
-
-  it('本机的项目选择器保留已有项目，也可以不用项目', async () => {
-    mocks.orderedProjects = [{ id: 'project-1', state: 'mounted' }];
-    await act(async () => {
-      root.render(localized(React.createElement(ComposerProjectPicker, { selectedId: undefined, onSelect: vi.fn() })));
-    });
-    expect(container.querySelector('[data-testid="project-create-blank"]')).toBeNull();
-    expect(container.textContent).toContain('不使用项目');
-    expect(container.querySelector('[data-testid="project-picker-item"]')).not.toBeNull();
-    expect(mocks.showAddProjectModal).not.toHaveBeenCalled();
-  });
-
-  // 项目与机器解耦:选择器只列 accountProjectsStore 里的项目 —— 本机有文件夹的、哪台上都没有文件夹的、文件夹只在一台离线机器上的。
-  it('lists exactly the account projects: a folder here, no folder anywhere, a folder only on an offline machine', async () => {
-    const { accountProjectsStore } = await import('@renderer/features/projects/stores/account-projects-store');
-    const onSelect = vi.fn();
-    machineRegistry.register('device-off', ['project-offline']);
-    mocks.orderedProjects = [{ id: 'project-1', state: 'mounted' }, { id: 'project-offline', state: 'mounted' }];
-    (accountProjectsStore as unknown as { extra: AccountProject[] }).extra = [{ chatId: 'chat-empty', name: 'paper', archived: false, activeAt: '2026-01-01T00:00:00.000Z', bindings: [] }];
-    try {
-      await act(async () => {
-        root.render(localized(React.createElement(ComposerProjectPicker, { selectedId: undefined, onSelect })));
-      });
-      const listed = Array.from(container.querySelectorAll('[data-chat-id]'));
-      expect(listed.map((item) => [item.getAttribute('data-chat-id'), item.textContent?.trim()])).toEqual([
-        ['chat-project-1', 'project-1'],
-        ['chat-project-offline', 'project-offline'],
-        ['chat-empty', 'paper暂无文件夹'],
-      ]);
-      expect(listed.map((item) => item.getAttribute('data-testid'))).toEqual(['project-picker-item', 'project-picker-item', 'project-picker-item']);
-      // Picking a folder in › selects the project (the folder's device and path are what the row says).
-      const folder = container.querySelector<HTMLButtonElement>('[data-workspace-id="ws-project-offline"]')!;
-      expect(folder.getAttribute('data-device-id')).toBe('device-off');
-      await act(async () => folder.click());
-      expect(onSelect).toHaveBeenCalledWith('project-offline');
-    } finally {
-      act(() => {
-        machineRegistry.forgetMachine('device-off');
-        (accountProjectsStore as unknown as { extra: AccountProject[] }).extra = [];
-      });
-    }
-  });
-
-  it('shows the read error with a retry above the last list when the account projects cannot be read', async () => {
-    const { accountProjectsStore } = await import('@renderer/features/projects/stores/account-projects-store');
-    mocks.orderedProjects = [{ id: 'project-1', state: 'mounted' }];
-    const { runInAction } = await import('mobx');
-    runInAction(() => { accountProjectsStore.status = 'error'; });
-    try {
-      await act(async () => {
-        root.render(localized(React.createElement(ComposerProjectPicker, { selectedId: undefined, onSelect: vi.fn() })));
-      });
-      expect(container.querySelector('[data-testid="account-projects-error"]')).not.toBeNull();
-      // The list is the same source's last read (as in the sidebar), not a local stitch: it stays under the error line.
-      expect([...container.querySelectorAll('[data-chat-id]')].map((row) => row.getAttribute('data-chat-id'))).toEqual(['chat-project-1']);
-    } finally {
-      act(() => runInAction(() => { accountProjectsStore.status = 'ready'; }));
-    }
-  });
-
 
 });
 

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { AGENT_CREATE_DEFAULTS_KEY } from '@gugu/core/shared/ui/agentCreateDefaultsModels';
 import { ownSettings, updateOwnSettingsKey, useOwnUserSetting } from '@/lib/ownSettings';
 import { onAccountChange, replicaAccount } from '@/lib/replica';
 import { rpcOn } from '@renderer/lib/ipc';
@@ -19,16 +20,25 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
+/** The computer and folder last used to create an agent in this group, read from the user's settings row. */
+export function groupFolderPreference(settings: Record<string, unknown>, chatId: string): GroupFolderPreference | undefined {
+  const value = asRecord(settings[SETTINGS_KEY])[chatId];
+  if (value === null) return null;
+  // @@@legacy-run-machine - a project group's computer used to be remembered under agent_create.machine_by_project
+  // (key = the group's chatId); it stands in until this group's own choice is first saved.
+  if (value === undefined) {
+    const legacy = asRecord(asRecord(settings[AGENT_CREATE_DEFAULTS_KEY]).machine_by_project)[chatId];
+    return typeof legacy === 'string' && legacy ? { deviceId: legacy } : undefined;
+  }
+  const { deviceId, projectId, workspaceId } = asRecord(value);
+  if (typeof deviceId !== 'string') return undefined;
+  if (typeof projectId === 'string' && typeof workspaceId === 'string') return { deviceId, projectId, workspaceId };
+  return projectId === undefined && workspaceId === undefined ? { deviceId } : undefined;
+}
+
 export function useGroupFolderMemory(chatId: string) {
   const userId = useSyncExternalStore(onAccountChange, () => replicaAccount().id);
-  const memory = useOwnUserSetting(userId, (settings): GroupFolderPreference | undefined => {
-    const value = asRecord(settings[SETTINGS_KEY])[chatId];
-    if (value === null) return null;
-    const { deviceId, projectId, workspaceId } = asRecord(value);
-    if (typeof deviceId !== 'string') return undefined;
-    if (typeof projectId === 'string' && typeof workspaceId === 'string') return { deviceId, projectId, workspaceId };
-    return projectId === undefined && workspaceId === undefined ? { deviceId } : undefined;
-  });
+  const memory = useOwnUserSetting(userId, (settings) => groupFolderPreference(settings, chatId));
   return { userId, memory };
 }
 

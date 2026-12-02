@@ -49,16 +49,10 @@ vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({
     pickFolder: mocks.pick,
   },
 }));
-vi.mock('@renderer/features/remote-hosts/use-new-session-machine', () => ({
-  remoteChoice: (id: string) => ({ id, label: id, isLocal: false, isOnline: true }),
-}));
-vi.mock('@renderer/features/remote-hosts/machine-picker', () => ({ MachinePicker: () => null }));
 vi.mock('@renderer/features/projects/hooks/use-ensure-mounted', () => ({ useEnsureMounted: mocks.ensureMounted }));
-vi.mock('@renderer/features/sessions/use-machine-create-target', () => ({ useMachineCreateContext: () => null }));
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ useShowModal: () => () => {} }));
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { app: { openSelectDirectoryDialog: mocks.pickLocal } } }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: mocks.toast }));
-vi.mock('@/lib/agentCreateDefaults', () => ({ readAgentCreateDefaults: async () => ({ machineByProject: {} }) }));
 vi.mock('./project-folders', () => ({ MAX_PROJECT_FOLDERS: 20, useProjectFolders: mocks.folders }));
 vi.mock('./project-folder-card', () => ({
   ProjectFolderCard: ({ folders }: ComponentProps<typeof ProjectFolderCard>) =>
@@ -126,18 +120,14 @@ describe('project folder stage', () => {
     await act(async () => root.render(<Probe report={(value) => { stage = value; }} />));
   }
 
-  it('uses the chosen folder machine and that machine’s member project for new tasks', async () => {
+  it('a folder picked on the card is chosen and reported, and only this project is mounted', async () => {
     await render();
-    expect(stage.executionDevice).toBeNull();
-    expect(stage.targetProjectId).toBe('local-project');
 
     await act(async () => { host.querySelectorAll('button')[1]?.click(); });
 
     expect(folders.choose).toHaveBeenCalledExactlyOnceWith('folder-2');
     expect(onChosen).toHaveBeenCalledExactlyOnceWith(folder(2, 'remote'));
-    expect(stage.executionDevice).toBe('remote');
-    expect(stage.targetProjectId).toBe('remote-project');
-    expect(mocks.ensureMounted).toHaveBeenLastCalledWith(['local-project', 'remote-project']);
+    expect(mocks.ensureMounted).toHaveBeenLastCalledWith(['local-project']);
   });
 
   it('refuses a local attachment before opening the directory picker when the project is full', async () => {
@@ -170,6 +160,5 @@ describe('project folder stage', () => {
     expect(mocks.wake).toHaveBeenCalledExactlyOnceWith('remote');
     expect(mocks.pick).not.toHaveBeenCalled();
     expect(folders.attach).not.toHaveBeenCalled();
-    expect(stage.executionDevice).toBeNull();
   });
 });

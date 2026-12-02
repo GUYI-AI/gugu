@@ -8,7 +8,6 @@ import type { ProjectFolder } from '@shared/core/projects/project-folders';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { ProjectFolderCard, shortHome, FAN_MAX_ROWS, FAN_ROW_MAX, fanPlace, groupCardFanLayout } from './project-folder-card';
 import { UNANSWERED_AFTER_MS, useProjectFolders, type ProjectFoldersState } from './project-folders';
-import { foldersInScope } from './project-run-machine';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 import { notifyManager } from '@tanstack/react-query';
@@ -508,28 +507,6 @@ describe('useProjectFolders', () => {
       expect(latest?.folders?.map((item) => item.workspaceId)).toEqual(['ws-root']);
       await act(async () => reply.resolve({ success: true, data: [ROOT, WT] }));
       expect(latest?.folders?.map((item) => item.workspaceId)).toEqual(['ws-root', 'ws-wt']);
-    } finally {
-      mapping.mockRestore();
-    }
-  });
-
-  it('keeps a pending remote-only scope unknown when the same row already has local folders', async () => {
-    const mapping = vi.spyOn(machineRegistry, 'machineOf').mockImplementation((id) => id === 'p-cloud-mixed' ? 'cloud-device' : null);
-    try {
-      mocks.connections.set('cloud-device', 'asleep');
-      mocks.list.mockImplementation(async (id: string) => ({ success: true, data: id === 'p-local-mixed' ? [ROOT] : [] }));
-      const members = ['p-local-mixed', 'p-cloud-mixed'];
-      await mount('p-local-mixed', members);
-      expect(latest?.folders).toHaveLength(1);
-      const reply = Promise.withResolvers<unknown>();
-      mocks.connections.set('cloud-device', 'connected');
-      mocks.list.mockImplementation((id: string) => id === 'p-cloud-mixed' ? reply.promise : Promise.resolve({ success: true, data: [ROOT] }));
-      await mount('p-local-mixed', members);
-      expect(latest?.folders).toHaveLength(1);
-      expect(latest?.unanswered).toContain('p-cloud-mixed');
-      expect(foldersInScope(latest!, ['cloud-device'], (id) => id === 'p-cloud-mixed' ? 'cloud-device' : null).folders).toBeNull();
-      await act(async () => reply.resolve({ success: true, data: [] }));
-      expect(foldersInScope(latest!, ['cloud-device'], (id) => id === 'p-cloud-mixed' ? 'cloud-device' : null).folders).toEqual([]);
     } finally {
       mapping.mockRestore();
     }
