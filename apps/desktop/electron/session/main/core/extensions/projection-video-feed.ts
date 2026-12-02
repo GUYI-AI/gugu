@@ -44,8 +44,7 @@ export function projectionVideoFeed(resources: ExtensionProjections, authority: 
   authority.signal.addEventListener('abort', revoke, { once: true });
   if (authority.signal.aborted) revoke();
   const check = () => { lifetime.signal.throwIfAborted(); authority.assertCurrent(); };
-  let resolveFirst!: (frame: ProjectionFrame) => void;
-  const first = new Promise<ProjectionFrame>(resolve => { resolveFirst = resolve; });
+  const { promise: first, resolve: resolveFirst } = Promise.withResolvers<ProjectionFrame>();
 
   const pump = async () => {
     if (!ready || encoding || !latest || lifetime.signal.aborted) return;
@@ -87,12 +86,11 @@ export function projectionVideoFeed(resources: ExtensionProjections, authority: 
       if (ready && media) void media.sendControl(JSON.stringify(packet)).catch(stop);
       return;
     }
+    generation = packet.generation;
     if (packet.type === 'state') {
-      generation = packet.generation;
       if (packet.state === 'closed') stop(new Error(packet.reason ?? 'Projection source closed'));
       return;
     }
-    generation = packet.generation;
     latest = packet.frame;
     resolveFirst(packet.frame);
     void pump();
@@ -130,10 +128,10 @@ export function projectionVideoFeed(resources: ExtensionProjections, authority: 
       } catch (error) {
         signal.throwIfAborted(); check();
         if (packet.type !== 'input') throw error;
-        const outcome = error instanceof ProjectionInputFailure && error.outcome ? error.outcome
-          : error instanceof ProjectionInputFailure && error.uncertain
-            ? { status: 'unknown', reason: PROJECTION_UNCONFIRMED } : { status: 'rejected', reason: PROJECTION_NOT_SENT };
-        return JSON.stringify({ type: 'input-result', generation: packet.generation, sequence: packet.sequence, ...outcome });
+        const { outcome, uncertain } = error instanceof ProjectionInputFailure ? error : {};
+        const result = outcome || (uncertain
+          ? { status: 'unknown', reason: PROJECTION_UNCONFIRMED } : { status: 'rejected', reason: PROJECTION_NOT_SENT });
+        return JSON.stringify({ type: 'input-result', generation: packet.generation, sequence: packet.sequence, ...result });
       } finally { signal.removeEventListener('abort', cancelled); }
     },
     async disconnect() { stop(new Error('Projection video disconnected')); await connection!.disconnect(); },
