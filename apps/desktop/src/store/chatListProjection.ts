@@ -3,6 +3,7 @@ import { chatHasUnread, mergeFetchedChatsPreservingActiveLocal } from '@gugu/cor
 import { createChatNotificationPayload, shouldNotify, type MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { publishChatSnapshot, readDurableList } from '../lib/chatSnapshotPublication'
+import { renewListListener } from '../lib/personalListBackend'
 import { subscribePrivateTopic, unsubscribePrivateTopic, type PrivateTopicHandle } from '../lib/realtimeChannel'
 import { platform } from '../platform'
 import { i18n } from '@/i18n'
@@ -109,12 +110,12 @@ export async function notifyForArrival(
   if (!platform.capabilities.notifications) return
   if (!shouldNotify({ kind: 'message', accountId, chat, message },
     { enabled: context.notificationsEnabled, onScreen: context.onScreen(chat.id) })) return
-  // #2581 Files sent at once are one message: one notification, for the first of them that arrives.
-  if (message.send_group_id) {
-    if (notifiedSends.has(message.send_group_id)) return
-    notifiedSends.add(message.send_group_id)
-    if (notifiedSends.size > 256) notifiedSends.delete(notifiedSends.values().next().value!)
-  }
+  // A retried broadcast or the other transport during a rollout identifies the
+  // same send. Mark it before awaiting presentation so concurrent copies agree.
+  const sendKey = JSON.stringify([accountId, chat.id, message.send_group_id ?? message.id])
+  if (notifiedSends.has(sendKey)) return
+  notifiedSends.add(sendKey)
+  if (notifiedSends.size > 4096) notifiedSends.delete(notifiedSends.values().next().value!)
   const payload = { ...createChatNotificationPayload({ ...chat,
     last_message_preview: (sendGroupPreview(message.send_group_size) ?? chatPreviewText({ last_message_preview: message.preview, last_message_notice: parseSystemNotice(message) }))
       || i18n.t('chatList.newMessage', { ns: 'messaging' }) }, i18n.t('brand.name', { ns: 'main' }), context.peerName), silent: !context.soundEnabled }
@@ -429,7 +430,7 @@ export function useChatProjectionBinding(deps: ChatProjectionBindingDeps) {
         requestSeq: ++requestSeqRef.current, notify: true,
         preserveMissingActive: false, revokedMembership: owner.isMembershipRevoked,
       }),
-      topics: { subscribe: subscribePrivateTopic, unsubscribe: handle => unsubscribePrivateTopic(handle as PrivateTopicHandle) },
+      topics: { renewListListener, subscribe: subscribePrivateTopic, unsubscribe: handle => unsubscribePrivateTopic(handle as PrivateTopicHandle) },
     })
   }, [ownerFor, publish, repositoryRef, requestSeqRef])
 

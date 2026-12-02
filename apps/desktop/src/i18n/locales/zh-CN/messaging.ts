@@ -318,6 +318,7 @@ export default {
     "markAllReadPartial_other": "有 {{count}} 个会话未能标为已读，请重试",
     "muted": "消息免打扰",
     "newMessage": "收到一条新消息",
+    "openLatestCall": "打开最近一次点名（{{count}} 条未读提醒）",
     "newsNotCallingYou": "有新消息，未提及你",
     "sendPreview": "[{{count}} 个附件]",
     "noResults": "未找到对话",

@@ -5,7 +5,7 @@ import { lineValue, membershipValue } from '../chatProjection'
 import { displayIdentityFromRow } from '../displayIdentity'
 import { ACCOUNT_REVISION_CURSOR_KEY } from '../accountRevisionRuntime'
 import { imSelectors, writeChatRows, type AccountImRepository } from '../imRepository'
-import { chatDb } from '../supabase'
+import { readListSnapshot } from '../personalListBackend'
 import { currentAuthSessionSignal } from '../authSessionLoss'
 import { composerCardLine } from '../composerCardCopy'
 import { rendererLogger } from '../log'
@@ -70,10 +70,7 @@ export async function initializeAccountSync(repository: AccountImRepository): Pr
   const startedAt = performance.now()
   // Before the account has a cursor, this is the beat's pull, so it is the reading of backendReachability too.
   const signal = currentAuthSessionSignal()
-  // TRANSITIONAL — p_attention asks for `attention` instead of the old unread counts; the server keeps the old answer as
-  // the default for clients before the forced upgrade. Removed when the server flips that default (end of the delivery
-  // migration): then this call takes no argument.
-  const { data, error } = await chatDb.rpc('sync_snapshot', { p_attention: true }).abortSignal(signal)
+  const { data, error } = await readListSnapshot(signal)
     .then(answer => answer, (thrown: unknown) => ({ data: null, error: thrown }))
   if (!signal.aborted) noteBackendAnswer(!error)
   if (error) throw error

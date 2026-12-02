@@ -12,6 +12,8 @@
 // 会话列表的云端取数只有这一条路(I7):从前冷启另走 `chatListLoader` 的 8 波串行链,
 // 那就是第二个属主在原地 —— #3271 的病只治了增量那一半。
 
+import { readListRows } from '../personalListBackend'
+import { readCallPreview } from '../listCallPreview'
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import type { ChatItem, ChatMessagePosition, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { mergeConversationVisibility } from '@gugu/core/shared/ui/chatModels'
@@ -400,7 +402,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // @@@list-line — list_rows reads exactly these conversations' rows (delivery contract §4): preview, latest seq,
       // my unread, and the channel number they are as of. A conversation I am no longer in returns no row ⇒ tombstone.
       // Its preview row is the same as list_chat_previews' (security invoker: the messages RLS decides what I see).
-      const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_rows', { p_chat_ids: [...ids], p_limit: ids.length }).abortSignal(signal)
+      const { data, error }: PostgrestSingleResponse<unknown> = await readListRows(ids, signal)
       if (error) throw new Error(error.message)
       const found = (data ?? []) as Array<Record<string, unknown> & { chat?: { id?: unknown }; preview?: Record<string, unknown> | null }>
       const previews = await previewValues(found.map(row => row.preview ?? null), signal, onReferenceRead)
@@ -789,8 +791,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           // what the row shows (its preview is the newest visible message) or the last event it counted.
           const seen = Math.max(state.preview?.seq ?? (state.origin === 'event' ? 0 : state.latest_seq), state.origin === 'event' ? state.seen_seq : 0)
           if (event.last_read_seq < seen) { reread.add(event.chat_id); continue }
-          if (!state.first_unread && state.calls === 0) continue
-          write(event.chat_id, { ...state, first_unread: null, calls: 0, first_call: null,
+          if (!state.first_unread && state.calls === 0 && event.last_read_seq <= state.seen_seq) continue
+          write(event.chat_id, { ...state, first_unread: null, calls: 0, first_call: null, latest_call: null,
             seen_seq: Math.max(state.seen_seq, event.last_read_seq) })
           continue
         }
@@ -801,10 +803,20 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         const at = { message_id: event.message_id, seq: event.seq }
         // A direct conversation is ordered by its latest seq; a call in a group does not move the group's channel.
         const order = event.kind === 'news' ? event.order : direct ? event.seq : state.order
+        if (event.kind !== 'sent' && event.preview.send_group_id && event.seq > state.seen_seq &&
+          (event.kind === 'call' || event.calls_me)) {
+          // Separate files in one send share a badge unit, even across a partial read.
+          reread.add(event.chat_id)
+          continue
+        }
         let next = applyAttention(state, event.kind === 'call' ? { order, ...at, mine: false, call: event.explicit ? 'explicit' : 'peer' }
           : event.kind === 'sent' ? { order, ...at, mine: true, call: null }
             : { order, ...at, mine: event.mine, call: event.calls_me ? 'explicit' : null })
         // Group and topic previews come only from their head channel; a direct conversation's also from its calls.
+        const explicit = event.kind === 'call' ? event.explicit : event.kind === 'news' && event.calls_me && !event.mine
+        if (explicit && event.seq > state.seen_seq && event.preview) {
+          next = { ...next, latest_call: readCallPreview({ ...event.preview, message_id: event.message_id }, event.chat_id) }
+        }
         const preview = event.kind === 'news' || direct ? previews[index] : null
         if (preview && event.seq > next.latest_seq) next = { ...next, preview, latest_seq: event.seq }
         write(event.chat_id, next)
@@ -820,6 +832,17 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           if (!membersByChat.get(id)?.size) dirty.set(entityKey('membership', membershipId(id, viewerId)), cursor)
         }
         planner = { dirty, inflight: planner.inflight }
+      }
+      // Already trusted rows can publish independently of another conversation's repair.
+      if (reread.size === 0 && snapshotAt !== null && (planner.dirty.size || planner.inflight.size)
+        && events.every(event => event.kind === 'head_gap' || event.kind === 'news' || event.kind === 'call')) {
+        const changed = new Set(events.flatMap(event => event.kind === 'news' || event.kind === 'call' ? [event.chat_id] : []))
+        const pending = touchedChats([...planner.dirty.keys(), ...planner.inflight.keys()], user => chatsByUser.get(user) ?? [])
+        if (changed.size && [...changed].every(id => !pending.has(id) && rows.some(row => row.id === id))) {
+          setRows(reassemble(rows, changed, source, viewerId, id => !confirmedDeletions.has(id)))
+          for (const id of changed) unpublished.delete(entityKey('line', id))
+          return rows
+        }
       }
       return schedule({ head: cursor, from: cursor, trigger: ['channel'] }, snapshotAt === null, signal)
     },
@@ -916,7 +939,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           if (signal().aborted) return
           log.error({ events: events.map(event => event.kind), error: String(error) }, 'list channel events failed')
         })
-      }, () => rows.flatMap(row => row.kind === 'dm' ? [row.id] : []))
+      }, () => rows.flatMap(row => row.kind === 'dm' ? [row.id] : []), () => rows.map(row => row.id))
       followRows = next => channels.groups(groups(next))
       followRows(rows)
       // The same user: channel carries what only I see of a message's content (@@@my-copies): into the store.
@@ -1035,6 +1058,7 @@ export function lineValue(row: Record<string, unknown>, preview: PreviewValue | 
     first_unread: position(row.first_unread, 'first_unread'),
     calls,
     first_call: position(row.first_call, 'first_call'),
+    ...(row.latest_call === undefined ? {} : { latest_call: readCallPreview(row.latest_call, chatId) }),
     preview, latest_seq: latest, order: head ?? latest, seen_seq: latest, origin: 'read',
   }
 }

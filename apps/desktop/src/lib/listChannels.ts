@@ -1,7 +1,6 @@
 /**
- * @@@list-channels — the channels that keep my list rows current (delivery contract v0.9 §3): my own `user:<me>` and
- * the head channel `chat:<group>:head` of every group in my list. This module reads their payloads into list-line
- * events and keeps the subscriptions; the projection applies the events (chatProjection `applyChannel`).
+ * List updates arrive on the private user channel. A live router supplies group heads there.
+ * When the backend has no live router the client subscribes to each listed group's head channel.
  *
  * What each event means for a line:
  * - head channel `head`: a public message in the group or one of its topics (`topic_id`): news, with the preview,
@@ -46,12 +45,13 @@ export type LineEvent =
 
 export type TopicPort<Handle> = {
   subscribe: (topic: string, event: string, onEvent: (payload: unknown) => void, options: { onSubscribed: () => void }) => Handle
+  renewListListener?: (signal: AbortSignal) => Promise<string | null>
   unsubscribe: (handle: Handle) => void
 }
 
 const HEAD_EVENTS = ['head', 'row'] as const
 const CALL_REASONS = new Set(['named', 'reply', 'everyone', 'peer'])
-const USER_EVENTS = ['call', 'sent', 'head', 'self', 'list', 'row'] as const
+const USER_EVENTS = ['call', 'sent', 'head', 'self', 'list', 'row', 'group_head', 'group_row'] as const
 
 function record(payload: unknown, what: string): Record<string, unknown> {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error(`${what} payload is malformed`)
@@ -171,22 +171,21 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
 }
 
 export type ListChannels = {
-  /** Subscribe the head channels of exactly these groups. */
+  /** Set the groups covered by the legacy per-group transport. */
   groups: (groupIds: readonly string[]) => void
   stop: () => void
 }
 
 /**
- * Subscribe `user:<me>` now and the head channels `groups` names. `apply` gets each event's lines, and once a channel is
- * subscribed (first time and after every reconnect) one read of the rows it covers: the direct conversations for
- * `user:`, the group and its topics for a head (list_rows carries my seat in each). There is no read before: a read
- * then would miss what arrives until the subscription stands.
+ * Join the personal channel before negotiating delivery. On a successful lease or reconnect,
+ * refresh the affected rows so a gap between the previous session and this join is covered.
  */
 export function attachListChannels<Handle>(
   viewerId: string,
   topics: TopicPort<Handle>,
   apply: (events: LineEvent[], arrivals: MessageArrival[]) => void,
   directChats: () => readonly string[],
+  allChats: () => readonly string[] = directChats,
 ): ListChannels {
   const handles = new Map<string, Handle[]>()
   const deliver = (read: () => LineEvent[], arrival: () => MessageArrival | null, topic: string, event: string) => {
@@ -199,10 +198,10 @@ export function attachListChannels<Handle>(
     }
     if (events.length > 0 || arrived) apply(events, arrived ? [arrived] : [])
   }
-  const open = (topic: string, names: readonly string[], onEvent: (event: string, payload: unknown) => void, covered: () => LineEvent) => {
+  const open = (topic: string, names: readonly string[], onEvent: (event: string, payload: unknown) => void, onJoined: () => void) => {
     handles.set(topic, names.map((name, index) => topics.subscribe(topic, name, payload => onEvent(name, payload), {
       // One bus per topic: every listener hears the subscription; the first one re-reads.
-      onSubscribed: index === 0 ? () => apply([covered()], []) : () => undefined,
+      onSubscribed: index === 0 ? onJoined : () => undefined,
     })))
   }
   const close = (topic: string) => {
@@ -210,21 +209,63 @@ export function attachListChannels<Handle>(
     handles.delete(topic)
   }
   const userTopic = userChannel(viewerId)
-  open(userTopic, USER_EVENTS, (event, payload) => deliver(() => readUserChannelEvent(event, payload, viewerId),
-    () => readMessageArrival('user', event, payload, viewerId), userTopic, event),
-    () => ({ kind: 'reread', chat_ids: directChats() }))
+  const lifetime = new AbortController()
+  let groups: readonly string[] = []
+  let mode: 'pending' | 'personal' | 'groups' = topics.renewListListener ? 'pending' : 'groups'
+  let generation: string | null = null
+  let pendingRenewal = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const syncGroups = () => {
+    const wanted = new Set(mode === 'groups' ? groups.map(headChannel) : [])
+    for (const topic of [...handles.keys()]) if (topic !== userTopic && !wanted.has(topic)) close(topic)
+    if (mode !== 'groups') return
+    for (const groupId of groups) {
+      const topic = headChannel(groupId)
+      if (!handles.has(topic)) open(topic, HEAD_EVENTS, (event, payload) => deliver(
+        () => readHeadChannelEvent(groupId, event, payload, viewerId),
+        () => readMessageArrival('head', event, payload, viewerId), topic, event),
+      () => apply([{ kind: 'reread_group', group_id: groupId }], []))
+    }
+  }
+  const renew = async (joined: boolean) => {
+    if (!topics.renewListListener) {
+      if (joined) apply([{ kind: 'reread', chat_ids: directChats() }], [])
+      return
+    }
+    clearTimeout(timer)
+    const serial = ++pendingRenewal
+    const current = () => serial === pendingRenewal && !lifetime.signal.aborted
+    let next: string | null
+    try { next = await topics.renewListListener(lifetime.signal) } catch (error) {
+      if (!current()) return
+      log.error({ error: String(error) }, 'list listener renewal failed')
+      mode = 'groups'
+      syncGroups()
+      timer = setTimeout(() => { void renew(true) }, 5000)
+      return
+    }
+    if (!current()) return
+    const nextMode = next === null ? 'groups' : 'personal'
+    const recover = joined || next !== generation || mode !== nextMode
+    generation = next
+    mode = nextMode
+    syncGroups()
+    if (recover) apply([{ kind: 'reread', chat_ids: next === null ? directChats() : allChats() }], [])
+    timer = setTimeout(() => { void renew(false) }, 40000)
+  }
+  open(userTopic, USER_EVENTS, (event, payload) => {
+    if (event === 'group_head' || event === 'group_row') {
+      if (mode === 'groups') return
+      const name = event === 'group_head' ? 'head' : 'row'
+      deliver(() => {
+        const group = text(record(payload, event), 'chat_id', event)
+        return readHeadChannelEvent(group, name, payload, viewerId)
+      }, () => readMessageArrival('head', name, payload, viewerId), userTopic, event)
+    } else deliver(() => readUserChannelEvent(event, payload, viewerId),
+      () => readMessageArrival('user', event, payload, viewerId), userTopic, event)
+  }, () => { void renew(true) })
   return {
-    groups(groupIds) {
-      const wanted = new Set(groupIds.map(headChannel))
-      for (const topic of [...handles.keys()]) if (topic !== userTopic && !wanted.has(topic)) close(topic)
-      for (const groupId of groupIds) {
-        const topic = headChannel(groupId)
-        if (handles.has(topic)) continue
-        open(topic, HEAD_EVENTS, (event, payload) => deliver(() => readHeadChannelEvent(groupId, event, payload, viewerId),
-          () => readMessageArrival('head', event, payload, viewerId), topic, event),
-          () => ({ kind: 'reread_group', group_id: groupId }))
-      }
-    },
-    stop() { for (const topic of [...handles.keys()]) close(topic) },
+    groups(ids) { groups = ids; syncGroups() },
+    stop() { lifetime.abort(); clearTimeout(timer); for (const topic of [...handles.keys()]) close(topic) },
   }
 }
