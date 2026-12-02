@@ -17,55 +17,6 @@ const barStyle: CSSProperties = {
   pointerEvents: 'auto',
 }
 
-type HoverState = 'closed' | 'resting' | 'waiting' | 'open'
-type HoverClaim = {
-  id: symbol
-  elements: HoverElements
-  point: RefObject<{ x: number; y: number } | undefined>
-  setHovered: (state: HoverState) => void
-}
-
-function useMessageHoverOwner(enabled: boolean, forceOpen: boolean, hovered: HoverState, { id, elements, point, setHovered }: HoverClaim) {
-  // 只订「浮窗是不是我的」:订整个 owner 时,鼠标每换一行,列表里每一行都跟着重渲(连同整只气泡)。菜单开着要接手的那一行
-  // (forceOpen)和正穿过走廊的行例外,它们得看见上一位什么时候放开。
-  const owner = useSyncExternalStore(subscribeHoverOwner, () => {
-    const current = readHoverOwner()
-    return forceOpen || hovered === 'waiting' || current?.id === id ? current : null
-  })
-  // 菜单 / 表情面板开着 = 锁住这一行;关上就放开(鼠标还在这一行的话照样是它的)。
-  // 跟着 owner 重跑:另一行的菜单还锁着时这一行拿不到,等它放开再拿。
-  useEffect(() => {
-    if (enabled && forceOpen) claimHoverOwner(id, true, elements)
-    else if (owner?.id === id && (owner.locked || hovered === 'closed')) setHoverOwner(hovered !== 'closed' ? { ...owner, locked: false } : null)
-    else if (enabled && hovered === 'waiting' && claimHoverOwner(id, false, elements, point.current)) setHovered('open')
-  }, [enabled, forceOpen, hovered, id, owner, elements, point, setHovered])
-  return owner
-}
-
-function useWaitingHoverPointer(hovered: HoverState, { id, elements, point, setHovered }: HoverClaim) {
-  // Only a resting or waiting row listens to movement. Leaving the corridor takes over; leaving this row cancels its request.
-  useEffect(() => {
-    if (hovered !== 'waiting' && hovered !== 'resting') return
-    const trigger = elements.trigger
-    const document = trigger?.ownerDocument
-    const leave = () => setHovered('closed')
-    const move = (event: PointerEvent) => {
-      if (!elements.trigger?.contains(event.target as Node)) { setHovered('closed'); return }
-      if (event.buttons !== 0) return
-      point.current = { x: event.clientX, y: event.clientY }
-      setHovered(claimHoverOwner(id, false, elements, point.current) ? 'open' : 'waiting')
-    }
-    document?.addEventListener('pointermove', move)
-    document?.addEventListener('pointerup', move)
-    trigger?.addEventListener('pointerleave', leave)
-    return () => {
-      document?.removeEventListener('pointermove', move)
-      document?.removeEventListener('pointerup', move)
-      trigger?.removeEventListener('pointerleave', leave)
-    }
-  }, [hovered, id, elements, point, setHovered])
-}
-
 /** Base UI owns travel from the row into its portal (safe polygon + close delay), including button gaps. */
 export function MessageHoverRegion({ enabled, forceOpen, style, children, actions }: {
   enabled: boolean
@@ -76,12 +27,42 @@ export function MessageHoverRegion({ enabled, forceOpen, style, children, action
 }) {
   const [id] = useState(() => Symbol('message-hover'))
   // resting = the pointer is on the row but has not moved since it got there (the list scrolled under it); waiting = it moved, another row holds the bar.
-  const [hovered, setHovered] = useState<HoverState>('closed')
+  const [hovered, setHovered] = useState<'closed' | 'resting' | 'waiting' | 'open'>('closed')
   const elements = useRef<HoverElements>({ trigger: null, popup: null }).current
   const point = useRef<{ x: number; y: number } | undefined>(undefined)
-  const claim = { id, elements, point, setHovered }
-  const owner = useMessageHoverOwner(enabled, forceOpen, hovered, claim)
-  useWaitingHoverPointer(hovered, claim)
+  // 只订本行的浮窗归属；菜单已开或正等待接手的行也观察前一位放开。
+  const owner = useSyncExternalStore(subscribeHoverOwner, () => {
+    const current = readHoverOwner()
+    return forceOpen || hovered === 'waiting' || current?.id === id ? current : null
+  })
+  // 菜单 / 表情面板开着 = 锁住这一行;关上就放开(鼠标还在这一行的话照样是它的)。
+  // 跟着 owner 重跑:另一行的菜单还锁着时这一行拿不到,等它放开再拿。
+  useEffect(() => {
+    if (enabled && forceOpen) claimHoverOwner(id, true, elements)
+    else if (owner?.id === id && (owner.locked || hovered === 'closed')) setHoverOwner(hovered !== 'closed' ? { ...owner, locked: false } : null)
+    else if (enabled && hovered === 'waiting' && claimHoverOwner(id, false, elements, point.current)) setHovered('open')
+  }, [enabled, forceOpen, hovered, id, owner, elements])
+  // Only a resting or waiting row listens to movement. Leaving the corridor takes over; leaving this row cancels its request.
+  useEffect(() => {
+    if (hovered !== 'waiting' && hovered !== 'resting') return
+    const trigger = elements.trigger
+    if (!trigger) return
+    const { ownerDocument } = trigger
+    const leave = () => setHovered('closed')
+    const move = (event: PointerEvent) => {
+      if (!elements.trigger?.contains(event.target as Node)) { setHovered('closed'); return }
+      if (event.buttons !== 0) return
+      point.current = { x: event.clientX, y: event.clientY }
+      setHovered(claimHoverOwner(id, false, elements, point.current) ? 'open' : 'waiting')
+    }
+    const events = ['pointermove', 'pointerup'] as const
+    for (const event of events) ownerDocument.addEventListener(event, move)
+    trigger.addEventListener('pointerleave', leave)
+    return () => {
+      for (const event of events) ownerDocument.removeEventListener(event, move)
+      trigger.removeEventListener('pointerleave', leave)
+    }
+  }, [hovered, id, elements])
   useEffect(() => () => releaseHoverOwner(id), [id])
   const onOpenChange: NonNullable<ComponentProps<typeof PreviewCard.Root>['onOpenChange']> = (open, details) => {
     if (!enabled) return
