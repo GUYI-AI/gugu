@@ -129,6 +129,43 @@ function ImportRow({ label, job, children }: { label: ReactNode; job?: ImportJob
   )
 }
 
+type ImportSource = ReturnType<typeof useSources>[number]
+
+function summarizeLocalSources(rows: readonly ImportSource[]) {
+  if (rows.every(({ reading }) => reading?.state === 'value' && reading.value === null)) return null
+  const failed = rows.some(({ reading }) => reading?.state === 'error')
+  const settled = rows.every(({ reading }) => reading?.state === 'error'
+    || (reading?.state === 'value' && (reading.value === null || sourceCount(reading) !== undefined)))
+  const ready = rows.every(({ reading }) => sourceCount(reading) !== undefined)
+  const total = ready ? rows.reduce((sum, { reading }) => sum + sourceCount(reading)!, 0) : undefined
+  return { failed, settled, ready, total }
+}
+
+function renderLocalCategories(
+  first: ImportProvider,
+  rows: readonly ImportSource[],
+  jobs: readonly ImportJob[],
+  ownerId: string,
+  t: ReturnType<typeof useTranslation<'main'>>['t'],
+) {
+  return (first.historyOnly ? ['tasks'] as const : ENVIRONMENT_IMPORT_CATEGORIES).map(category => {
+    const source = rows.find(({ provider }) => (provider.category ?? 'tasks') === category)
+    const job = source ? findJob(jobs, source.provider.id, null) : undefined
+    const count = sourceCount(source?.reading)
+    return (
+      <ImportRow key={category} label={<>{t(first.historyOnly ? 'settings.dataImport.sessions' : categoryLabelKey(category))}<span className="gg-settings-row-value">{count === undefined ? '' : count}</span></>} job={job}>
+        {source ? source.reading?.state === 'error' ? (
+          <Button variant="secondary" size="sm" title={importFailureDescription(source.reading.error) ?? t('settings.dataImport.readFailed')} onClick={retryOf(source.reading)}>
+            {t('settings.dataImport.refresh')}
+          </Button>
+        ) : <SourceAction provider={source.provider} reading={source.reading} ownerId={ownerId} deviceId={null}
+          deviceName={t('settings.dataImport.thisComputer')} job={job} />
+          : <span className="gg-import-meta">{t('settings.dataImport.categoryUnavailable')}</span>}
+      </ImportRow>
+    )
+  })
+}
+
 export function LocalImportSources({ providers, ownerId, jobs }: RowsProps) {
   const { t } = useTranslation('main')
   const [open, setOpen] = useState<string | null>(null)
@@ -138,12 +175,9 @@ export function LocalImportSources({ providers, ownerId, jobs }: RowsProps) {
     <SettingsGroup title={t('settings.dataImport.appTab')}>
       {groups.map(group => {
         const rows = group.providers.map(provider => sources.find(source => source.provider.id === provider.id)!)
-        if (rows.every(({ reading }) => reading?.state === 'value' && reading.value === null)) return null
-        const failed = rows.some(({ reading }) => reading?.state === 'error')
-        const settled = rows.every(({ reading }) => reading?.state === 'error'
-          || (reading?.state === 'value' && (reading.value === null || sourceCount(reading) !== undefined)))
-        const ready = rows.every(({ reading }) => sourceCount(reading) !== undefined)
-        const total = ready ? rows.reduce((sum, { reading }) => sum + sourceCount(reading)!, 0) : undefined
+        const summary = summarizeLocalSources(rows)
+        if (!summary) return null
+        const { failed, settled, ready, total } = summary
         const active = jobs.some(job => isActiveImport(job) && group.providers.some(provider => provider.id === job.provider.id))
         const first = group.providers[0]!
         return (
@@ -158,22 +192,7 @@ export function LocalImportSources({ providers, ownerId, jobs }: RowsProps) {
                   const count = sourceCount(reading)
                   if (count) enqueueImport(ownerId, { devices: [{ deviceId: null, deviceName: t('settings.dataImport.thisComputer'), count }], provider }, t)
                 })}>{t('settings.dataImport.importAll')}</Button>}>
-            {(first.historyOnly ? ['tasks'] as const : ENVIRONMENT_IMPORT_CATEGORIES).map(category => {
-              const source = rows.find(({ provider }) => (provider.category ?? 'tasks') === category)
-              const job = source ? findJob(jobs, source.provider.id, null) : undefined
-              const count = sourceCount(source?.reading)
-              return (
-                <ImportRow key={category} label={<>{t(first.historyOnly ? 'settings.dataImport.sessions' : categoryLabelKey(category))}<span className="gg-settings-row-value">{count === undefined ? '' : count}</span></>} job={job}>
-                  {source ? source.reading?.state === 'error' ? (
-                    <Button variant="secondary" size="sm" title={importFailureDescription(source.reading.error) ?? t('settings.dataImport.readFailed')} onClick={retryOf(source.reading)}>
-                      {t('settings.dataImport.refresh')}
-                    </Button>
-                  ) : <SourceAction provider={source.provider} reading={source.reading} ownerId={ownerId} deviceId={null}
-                    deviceName={t('settings.dataImport.thisComputer')} job={job} />
-                    : <span className="gg-import-meta">{t('settings.dataImport.categoryUnavailable')}</span>}
-                </ImportRow>
-              )
-            })}
+            {renderLocalCategories(first, rows, jobs, ownerId, t)}
           </FoldingRow>
         )
       })}
@@ -181,10 +200,7 @@ export function LocalImportSources({ providers, ownerId, jobs }: RowsProps) {
   )
 }
 
-function RemoteImportDevice({ machine, providers, ownerId, jobs }: RowsProps & { machine: MachineChoice }) {
-  const { t } = useTranslation('main')
-  const online = machine.isOnline && !machine.cloudComputer
-  const sources = useSources(providers, machine.id, online)
+function summarizeRemoteSources(machine: MachineChoice, sources: readonly ImportSource[], jobs: readonly ImportJob[]) {
   const visible = sources.filter(({ reading }) => reading?.state !== 'value' || reading.value !== null)
   const targets = visible.flatMap(({ provider, reading }) => {
     const count = sourceCount(reading)
@@ -198,6 +214,14 @@ function RemoteImportDevice({ machine, providers, ownerId, jobs }: RowsProps & {
   }), { done: 0, total: 0 })
 
   const scanning = visible.some(({ reading }) => !reading || reading.state === 'unknown' || (reading.state === 'value' && reading.value?.pending))
+  return { visible, targets, active, total, activeProgress, scanning }
+}
+
+function RemoteImportDevice({ machine, providers, ownerId, jobs }: RowsProps & { machine: MachineChoice }) {
+  const { t } = useTranslation('main')
+  const online = machine.isOnline && !machine.cloudComputer
+  const sources = useSources(providers, machine.id, online)
+  const { visible, targets, active, total, activeProgress, scanning } = summarizeRemoteSources(machine, sources, jobs)
   if (!online) return <SettingsRow title={t('settings.dataImport.deviceUnavailable')} />
   return (
     <>
