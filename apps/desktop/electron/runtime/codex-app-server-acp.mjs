@@ -41,7 +41,6 @@ if (!codexBin) {
   process.stderr.write('[codex-app-server-acp] GUGU_CODEX_BIN is required\n')
   process.exit(2)
 }
-
 /**
  * Both peers carry payloads whose schemas depend on the RPC method.
  * @typedef {string | number | null} RpcId
@@ -53,11 +52,12 @@ if (!codexBin) {
  * @typedef {Record<string, unknown>} NativeThreadConfig
  * @typedef {import('node:stream').Readable} Readable
  * @typedef {import('node:child_process').ChildProcess & {stdout: Readable, stderr: Readable}} NativeChild
+ * @typedef {{turnId: string, completion: Promise<void>, resolveCompletion: () => void, compacted: boolean, keyRefusal?: NativeTurnError, retrying?: {since: number, message: string} | null}} NativeCycle
  */
 // On Windows the owned process tree may start at the cmd.exe wrapper.
 /** @type {import('../../../../packages/session-core/src/exec/owned-child.ts').OwnedChild<NativeChild> | null} */
 let appServer = null
-let app = null
+/** @type {NativeChild | null} */ let app = null
 /** @type {ReturnType<typeof createJsonlReader> | null} */
 let appReader = null
 let appNextId = 1
@@ -66,10 +66,10 @@ let appReady = false
 let nativeAuthRefresh = null
 /** @type {Awaited<ReturnType<typeof initializeNativeCodexSession>>} */
 let nativeAuthSession = null
-let sessionId = null
+/** @type {NativeThreadRow['id'] | null} */ let sessionId = null
 /** @type {NativeThreadConfig | null} */
 let appServerThreadConfig = null
-let activeCycle = null
+/** @type {NativeCycle | null} */ let activeCycle = null
 /** The ACP insertion waiting for its native compaction turn. @type {ReturnType<typeof expectPromptInsertion> | null} */
 let compactInsertion = null
 let established = false
@@ -264,12 +264,9 @@ function appWrite(message) {
  *   'turn/interrupt': [NativeThreadKey & {turnId: string}, unknown],
  * }} NativeRpc
  */
-/**
- * @template {keyof NativeRpc} Method
- * @overload
+/** @template {keyof NativeRpc} Method @overload
  * @param {Method} method @param {NativeRpc[Method][0]} params @param {number | null} [timeoutMs]
- * @returns {Promise<NativeRpc[Method][1]>}
- */
+ * @returns {Promise<NativeRpc[Method][1]>} */
 /** @template {string} Method @overload @param {Method} method @param {string extends Method ? unknown : never} params @param {number | null} [timeoutMs] @returns {Promise<unknown>} */
 /** @param {string} method @param {{clientUserMessageId?: string}} params @param {number | null} [timeoutMs] @returns {Promise<unknown>} */
 function appRequest(method, params, timeoutMs = 45_000) {
@@ -561,8 +558,8 @@ const EFFORT_LADDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max
  * ⚠️ 这条是真机打回来的:`gpt-5.6-sol` 选 `max`,切到只到 `xhigh` 的 `gpt-5.5`,
  * 取 `efforts[0]` 会落到 **`low`** —— 用户要的是最高推理强度,拿到的是最低,而且悄无声息。
  * 正确的落点是 `xhigh`。
- *
  * 同距时取**低**的那一档:替用户把推理强度往上抬 = 替他多花钱,那不是回落该做的事。
+ * @param {string} wanted @param {readonly string[]} supported
  */
 function nearestSupportedEffort(wanted, supported) {
   if (supported.includes(wanted)) return wanted
@@ -582,7 +579,6 @@ function nearestSupportedEffort(wanted, supported) {
   }
   return best ?? supported[0] ?? null
 }
-
 /** @param {string | null} selected @param {readonly CatalogModel[]} models */
 function modelConfigOptions(selected, models) {
   if (models.length === 0 || !selected) return []
@@ -1213,7 +1209,10 @@ function imageViewTool(item) {
     ...(image ? { content: [{ type: 'content', content: image }] } : {}),
   }
 }
-
+/** @typedef {HistoryItem & Parameters<typeof codexMcpCall>[0] & Parameters<typeof codexFilePatches>[0] & {
+ * command?: string, cwd?: string, clientId?: string, processId?: RpcId, aggregatedOutput?: string, exitCode?: number | null,
+ * durationMs?: number | null, result?: {content?: unknown, isError?: boolean} | null}} NativeItem */
+/** @param {NativeItem} item @param {RpcId | undefined} terminalId */
 function commandExecutionTool(item, terminalId) {
   const { type: _type, id: _id, status: _status, aggregatedOutput: _output, exitCode: _exit, durationMs, ...input } = item
   return {
@@ -1222,7 +1221,6 @@ function commandExecutionTool(item, terminalId) {
     ...(durationMs != null ? { _meta: { durationMs } } : {}),
   }
 }
-
 /** Share the rollout's MCP projection for live updates and replay. @param {Parameters<typeof codexMcpCall>[0]} item */
 function mcpToolRow(item) {
   const { name, rawInput, rawOutput, blocks } = codexMcpCall(item)
@@ -1482,8 +1480,15 @@ function warnUnusableTokenUsage(why, params) {
     `gugu codex-acp: thread/tokenUsage/updated ${why}; keys=[${keys}] —— 上下文占用圆环将不显示\n`
   )
 }
-
-/** @param {{method: string, params?: Record<string, unknown>}} message */
+/** @typedef {{itemId?: RpcId, delta?: string, summaryIndex?: number, contentIndex?: number, plan?: {step: string, status: string}[]}} NativeStreamNotice
+ * @typedef {{action?: {command?: string, toolName?: string, host?: string, reason?: string, type?: string},
+ * review?: {status?: string, rationale?: string}}} NativeReviewNotice
+ * @typedef {{turn?: NativeTurnRow & {error?: NativeTurnError | null}}} NativeTurnNotice
+ * @typedef {NativeStreamNotice & NativeReviewNotice & NativeTurnNotice & UsageNotice & NativeSettings & {
+ * threadId?: string, turnId?: RpcId, item?: NativeItem, error?: NativeTurnError, willRetry?: boolean,
+ * goal?: CodexGoal | null, threadSettings?: NativeSettings
+ * }} NativeNotice
+ * @param {{method: string, params?: NativeNotice}} message */
 function onAppNotification(message) {
   const method = String(message.method ?? '')
   const params = message.params ?? {}
@@ -1498,7 +1503,7 @@ function onAppNotification(message) {
   if (method === 'turn/started') return startNativeTurn(params)
   if (method === 'turn/completed') completeNativeTurn(params)
 }
-
+/** @param {string} method @param {NativeNotice} params */
 function dispatchNativeContext(method, params) {
   if (method === 'error' && params.willRetry === true && isCodexKeyRefusal(params.error)
     && activeCycle && (!params.turnId || String(params.turnId) === activeCycle.turnId)) {
@@ -1546,7 +1551,6 @@ function stopRefusedNativeTurn(params) {
     })
   }
 }
-
 /** @typedef {{message?: unknown, additionalDetails?: unknown, codexErrorInfo?: unknown}} NativeTurnError */
 /** @param {{error?: NativeTurnError, turnId?: RpcId}} params */
 function warnNativeRetry(params) {
@@ -1563,13 +1567,12 @@ function warnNativeRetry(params) {
     sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: message })
   }
 }
-
+/** @param {NativeReviewNotice} params */
 function emitDeniedNativeReview(params) {
   const action = params.action ?? {}
   const subject = action.command ?? action.toolName ?? action.host ?? action.reason ?? action.type ?? 'Action'
   sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: redactAll(`${subject}: ${params.review.rationale ?? 'Permission denied by the AI reviewer'}`) })
 }
-
 /** @typedef {{model?: string, effort?: string | null, permissions?: PermissionProfile, permissionProfile?: PermissionProfile, activePermissionProfile?: PermissionProfile, approvalsReviewer?: string}} NativeSettings */
 /** @param {NativeSettings & {threadSettings?: NativeSettings}} params */
 function publishNativeSettings(params) {
@@ -1604,7 +1607,7 @@ function publishNativeSettings(params) {
     )
   })
 }
-
+/** @param {string} method @param {Pick<NativeNotice, 'turnId' | 'delta' | 'item'>} params */
 function clearNativeRetryOnOutput(method, params) {
   // Only this foreground cycle's output clears its provider-reported retry. Input echoes,
   // settings, usage and a background/other turn are not evidence that its stream resumed.
@@ -1616,7 +1619,7 @@ function clearNativeRetryOnOutput(method, params) {
     sessionUpdate({ sessionUpdate: 'state_update', state: 'running', _meta: { guguRetrying: null } })
   }
 }
-
+/** @param {string} method @param {NativeStreamNotice} params */
 function dispatchNativeStream(method, params) {
   if (method === 'item/agentMessage/delta') {
     streamedItems.set(String(params.itemId ?? ''), 0)
@@ -1656,7 +1659,6 @@ function dispatchNativeStream(method, params) {
   }
   return false
 }
-
 /** @param {{itemId?: RpcId, summaryIndex?: number, contentIndex?: number, delta?: string}} params */
 function emitNativeReasoningDelta(params) {
   // Separate indexed reasoning sections just as the full reasoning projection does.
@@ -1670,7 +1672,7 @@ function emitNativeReasoningDelta(params) {
     content: { type: 'text', text: `${previous !== undefined && previous !== part ? '\n\n' : ''}${String(params.delta ?? '')}` },
   })
 }
-
+/** @param {Pick<NativeNotice, 'item' | 'turnId'>} params */
 function startNativeItem(params) {
   if (params.item?.type === 'userMessage') { insertedUserMessage(params.item); return }
   trackRunningCommand(params, 'started')
@@ -1690,7 +1692,7 @@ function startNativeItem(params) {
     })
   }
 }
-
+/** @param {Pick<NativeNotice, 'item' | 'turnId'>} params */
 function completeNativeItem(params) {
   trackRunningCommand(params, 'completed')
   const item = params.item ?? {}
@@ -1716,7 +1718,7 @@ function completeNativeItem(params) {
     })
   }
 }
-
+/** @param {NativeTurnNotice} params */
 function startNativeTurn(params) {
   beginCycle(String(params.turn.id))
   sessionUpdate({ sessionUpdate: 'state_update', state: 'running' })
@@ -1726,7 +1728,7 @@ function startNativeTurn(params) {
     if (!entry.cancelled) insertedUserMessage({ id: `compact:${params.turn.id}`, clientId: entry.clientId })
   }
 }
-
+/** @param {NativeTurnNotice} params */
 function completeNativeTurn(params) {
   publishBackgroundCommands(params)
   settleCompactedInsertions(params)
@@ -1735,7 +1737,7 @@ function completeNativeTurn(params) {
   }
   settleCycle(params.turn)
 }
-
+/** @param {NativeTurnNotice} params */
 function publishBackgroundCommands(params) {
   for (const [toolCallId, command] of runningCommands) {
     if (command.turnId !== params.turn?.id) continue
@@ -1746,7 +1748,7 @@ function publishBackgroundCommands(params) {
     })
   }
 }
-
+/** @param {NativeTurnNotice} params */
 function settleCompactedInsertions(params) {
   if (activeCycle?.turnId === String(params.turn?.id) && activeCycle.compacted) {
     const outcome = turnOutcome(params.turn)
@@ -1758,7 +1760,7 @@ function settleCompactedInsertions(params) {
     }
   }
 }
-
+/** @param {Pick<NativeNotice, 'item' | 'turnId'>} params @param {'started' | 'completed'} edge */
 function trackRunningCommand(params, edge) {
   const item = params.item ?? {}
   const turnId = String(params.turnId ?? '')
@@ -1775,7 +1777,6 @@ function trackRunningCommand(params, edge) {
     })
   }
 }
-
 /** @param {string} processId */
 async function terminateCommand(processId) {
   const result = await appRequest('thread/backgroundTerminals/terminate', { threadId: sessionId, processId })
@@ -1802,7 +1803,7 @@ function compactionUpdate(item, status) {
 function beginCycle(turnId) {
   if (activeCycle?.turnId === turnId) return
   let resolveCompletion
-  const completion = new Promise(resolve => { resolveCompletion = resolve })
+  /** @type {Promise<void>} */ const completion = new Promise(resolve => { resolveCompletion = resolve })
   activeCycle = { turnId, completion, resolveCompletion, compacted: false }
 }
 /** @param {{id?: RpcId} | null | undefined} turn */
@@ -1813,7 +1814,6 @@ function settleCycle(turn) {
   activeCycle = null
   cycle.resolveCompletion()
 }
-
 /** @typedef {{guguRevert: {before: string}}} TurnRevertMeta */
 /** @typedef {{stopReason: 'cancelled' | 'end_turn' | 'error', _meta?: TurnRevertMeta, error?: RpcError}} TurnOutcome */
 /** @param {NativeTurnError | null | undefined} keyRefusal @param {TurnRevertMeta | undefined} _meta @returns {TurnOutcome} */
@@ -1825,7 +1825,6 @@ function interruptedTurnOutcome(keyRefusal, _meta) {
   return { stopReason: 'error', ...(_meta ? { _meta } : {}), error: { code: -32603, message: said,
     data: withCodexHttpStatus({ message: said, codexErrorInfo: keyRefusal.codexErrorInfo }) } }
 }
-
 /** @param {{id: RpcId, status?: string, error?: NativeTurnError | null}} turn @returns {TurnOutcome} */
 function turnOutcome(turn) {
   const status = String(turn?.status ?? 'completed')
@@ -1841,13 +1840,11 @@ function turnOutcome(turn) {
       : `unexpected local Codex turn status: ${status}`,
     data: turn?.error ? withCodexHttpStatus(turn.error) : null } }
 }
-
-/** @param {{type?: string, server?: string, status?: string, error?: unknown, result?: {isError?: boolean}} | null | undefined} item */
+/** @param {{type?: string, server?: string, status?: string, error?: unknown, result?: {isError?: boolean} | null} | null | undefined} item */
 function guguToolFailed(item) {
   return item?.type === 'mcpToolCall' && item.server === GUGU_MCP_CONFIG_KEY
     && (item.status !== 'completed' || Boolean(item.error) || item.result?.isError === true)
 }
-
 /** @param {(ThreadOpened & Pick<NativeThread, 'turns'>) | null | undefined} value */
 function activeTurnIdFromThread(value) {
   const record = value?.thread && typeof value.thread === 'object' ? value.thread : value
@@ -1896,13 +1893,10 @@ async function askHuman(itemId, question) {
   const label = String(picked.value?.label ?? '').trim()
   return label ? [label] : []
 }
-
-/**
- * Match the host's selection to the original option without changing the provider's value.
+/** Match the host's selection to the original option without changing the provider's value.
  * @template {{optionId: string, name: string, kind: string, value: unknown}} T
  * @param {string} itemId @param {string} title @param {T[]} options
- * @param {string} [requestKey] @param {{requireSelection?: boolean, rawInput?: unknown, subjectToolCall?: object}} [settings]
- */
+ * @param {string} [requestKey] @param {{requireSelection?: boolean, rawInput?: unknown, subjectToolCall?: object}} [settings] */
 async function askHumanChoice(
   itemId,
   title,
@@ -1928,7 +1922,8 @@ async function askHumanChoice(
   if (!selected) throw new Error(`ACP host selected unknown permission option '${optionId}'`)
   return selected
 }
-
+/** @typedef {{action?: string} & Record<string, unknown>} NetworkAmendment */
+/** @typedef {(string | {acceptWithExecpolicyAmendment?: {execpolicy_amendment: unknown}}) & {applyNetworkPolicyAmendment?: {network_policy_amendment?: NetworkAmendment}}} NativeApprovalDecision */
 /** @param {unknown} decision */
 function approvalDecisionKey(decision) {
   if (typeof decision === 'string') return decision
@@ -1948,7 +1943,7 @@ function approvalDecisionKind(decision) {
   if (key === 'decline' || key === 'cancel') return 'reject_once'
   return 'other'
 }
-
+/** @param {NativeApprovalDecision} decision */
 function approvalDecisionName(decision) {
   const key = approvalDecisionKey(decision)
   switch (key) {
@@ -1970,12 +1965,17 @@ function approvalDecisionName(decision) {
       return key || 'Provider decision'
   }
 }
-
+/** @typedef {{network?: {enabled?: boolean} | null, fileSystem?: Record<string, readonly string[]> | null}} RequestedPermissions */
+/** @typedef {{itemId?: RpcId, command?: unknown, reason?: unknown, grantRoot?: unknown, permissions?: RequestedPermissions | null,
+ * networkApprovalContext?: {host?: string, protocol?: string} | null, additionalPermissions?: unknown,
+ * proposedNetworkPolicyAmendments?: readonly (NetworkAmendment | null)[] | null, proposedExecpolicyAmendment?: unknown,
+ * availableDecisions?: NativeApprovalDecision[] | null}} NativeApprovalParams */
+/** @param {NativeApprovalParams | null | undefined} params */
 function legacyCommandApprovalDecisions(params) {
   // Codex added availableDecisions after the original request shape. Keep this fallback aligned
   // with its source-level default set while using decline for the user-facing rejection path.
   if (params?.networkApprovalContext) {
-    const decisions = ['accept', 'acceptForSession']
+    /** @type {NativeApprovalDecision[]} */ const decisions = ['accept', 'acceptForSession']
     const amendment = params.proposedNetworkPolicyAmendments?.find(
       (item) => item?.action === 'allow',
     )
@@ -1984,14 +1984,14 @@ function legacyCommandApprovalDecisions(params) {
     return decisions
   }
   if (params?.additionalPermissions) return ['accept', 'decline']
-  const decisions = ['accept']
+  /** @type {NativeApprovalDecision[]} */ const decisions = ['accept']
   if (params?.proposedExecpolicyAmendment) {
     decisions.push({ acceptWithExecpolicyAmendment: { execpolicy_amendment: params.proposedExecpolicyAmendment } })
   }
   decisions.push('decline')
   return decisions
 }
-
+/** @param {string} method @param {NativeApprovalParams | null | undefined} params */
 function approvalChoices(method, params) {
   let decisions
   if (Array.isArray(params?.availableDecisions)) {
@@ -2008,7 +2008,7 @@ function approvalChoices(method, params) {
     value: decision,
   }))
 }
-
+/** @param {NativeApprovalParams | null | undefined} params */
 function commandApprovalTitle(params) {
   const command = String(params?.command ?? '').trim()
   if (command) return command
@@ -2016,13 +2016,13 @@ function commandApprovalTitle(params) {
   if (context?.host) return `${String(context.protocol ?? 'network').toUpperCase()} ${context.host}`
   return String(params?.reason ?? '').trim() || 'Command execution'
 }
-
+/** @param {NativeApprovalParams | null | undefined} params */
 function fileApprovalTitle(params) {
   const root = String(params?.grantRoot ?? '').trim()
   if (root) return `Write files under ${root}`
   return String(params?.reason ?? '').trim() || 'Apply file changes'
 }
-
+/** @param {RequestedPermissions | null | undefined} permissions */
 function permissionSummary(permissions) {
   const parts = []
   if (permissions?.network?.enabled === true) parts.push('network access')
@@ -2033,7 +2033,7 @@ function permissionSummary(permissions) {
   }
   return parts.join('; ') || 'the requested permissions'
 }
-
+/** @param {NativeApprovalParams | null | undefined} params */
 function permissionApprovalTitle(params) {
   const reason = String(params?.reason ?? '').trim()
   const summary = permissionSummary(params?.permissions)
@@ -2051,7 +2051,7 @@ function permissionChoices() {
 function deniedPermissionResult() {
   return { permissions: {}, scope: 'turn', strictAutoReview: false }
 }
-
+/** @param {string} method @param {string} itemId @param {unknown} params @param {unknown} error */
 function approvalRequestDiagnostic(method, itemId, params, error) {
   let paramsSummary
   try {
@@ -2063,7 +2063,7 @@ function approvalRequestDiagnostic(method, itemId, params, error) {
   const reason = String(error?.message ?? error ?? 'unknown approval failure')
   return `[Gugu] ${method} approval could not be delivered (item ${itemId}); params=${paramsSummary}; error=${reason}`
 }
-
+/** @param {Pick<RpcFrame, 'id'>} message @param {string} method @param {string} itemId @param {unknown} params @param {unknown} error */
 function failApprovalLoud(message, method, itemId, params, error) {
   const diagnostic = approvalRequestDiagnostic(method, itemId, params, error)
   let paramsSummary
@@ -2206,8 +2206,7 @@ function mcpElicitationChoices(params) {
     value: action,
   }))
 }
-
-/** @param {RpcFrame & {params?: McpElicitation}} message */
+/** @param {RpcFrame & {params?: McpElicitation | null}} message */
 async function answerMcpElicitation(message) {
   const params = message.params ?? {}
   if (guguMcpToolElicitationCanAutoAccept(params)) {
@@ -2244,7 +2243,7 @@ async function answerMcpElicitation(message) {
     )
   }
 }
-
+/** @param {RpcFrame & {params?: NativeApprovalParams | null}} message @param {string} method */
 async function answerApproval(message, method) {
   const params = message.params ?? {}
   const itemId = String(params.itemId ?? message.id)
@@ -2287,7 +2286,8 @@ async function answerApproval(message, method) {
     )
   }
 }
-
+/** @typedef {{itemId?: RpcId, isBlocking?: boolean, questions?: (UserInputQuestion | null)[] | null}} NativeUserInputParams */
+/** @param {RpcFrame & {params?: NativeUserInputParams | null}} message */
 async function answerUserInput(message) {
   const itemId = String(message.params?.itemId ?? '')
   // Codex defaults to blocking (protocol/src/request_user_input.rs).
@@ -2318,7 +2318,7 @@ async function answerUserInput(message) {
     )
   }
 }
-
+/** @param {RpcFrame & {params?: (McpElicitation & NativeApprovalParams & NativeUserInputParams & {previousAccountId?: string | null}) | null}} message */
 function handleAppRequest(message) {
   const method = String(message.method ?? '')
   if (method === 'account/chatgptAuthTokens/refresh' && nativeAuthRefresh) {
