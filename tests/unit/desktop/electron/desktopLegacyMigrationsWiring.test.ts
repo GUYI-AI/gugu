@@ -23,10 +23,10 @@ function start(ownsLock: boolean, SERVER_MODE = false) {
   const { outputText } = ts.transpileModule(helper, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const acquireDesktopInstance = runInNewContext(`${outputText}\nexports.acquireDesktopInstance`, {
+  const acquireDesktopInstance: typeof import('../../../../apps/desktop/electron/desktop-startup-maintenance').acquireDesktopInstance = runInNewContext(`${outputText}\nexports.acquireDesktopInstance`, {
     exports: {}, require: () => globals, process,
   })
-  const hasSingleInstanceLock = runInNewContext(`${source.slice(from, to)}\nhasSingleInstanceLock`, { ...globals, acquireDesktopInstance })
+  const hasSingleInstanceLock: boolean = runInNewContext(`${source.slice(from, to)}\nhasSingleInstanceLock`, { ...globals, acquireDesktopInstance })
   return { ...globals, browserLog, panelLog, hasSingleInstanceLock }
 }
 

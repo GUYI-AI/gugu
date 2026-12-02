@@ -164,7 +164,7 @@ export function successfulSessionSend(item: ToolCallItem): { text: string; id: s
   const recipients = sendReceipt(item.rawOutput || item.outputText)?.recipients;
   if (!Array.isArray(recipients)) return null;
   const messageIds: string[] = [];
-  for (const raw of recipients) {
+  for (const raw of recipients as readonly unknown[]) {
     const recipient = asRecord(raw);
     if (typeof recipient?.message_id !== 'string' || typeof recipient.status !== 'string'
       || !['queued', 'accepted', 'delivered'].includes(recipient.status)) return null;
@@ -235,7 +235,7 @@ export function sentMessageId(item: McpToolCall): string | null {
     if (!value || value.isError === true) return null;
     if (typeof value.message_id === 'string') return value.message_id;
     if (Array.isArray(value.content)) {
-      for (const entry of value.content) {
+      for (const entry of value.content as readonly unknown[]) {
         const block = asRecord(entry);
         if (block?.type === 'text') { const id = parse(block.text); if (id) return id; }
       }

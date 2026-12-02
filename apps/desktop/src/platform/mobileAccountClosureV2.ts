@@ -76,7 +76,7 @@ export function mobileAccountClosureV2(bridge: MobileAccountClosureV2Bridge,
       || typeof s.recoveryOnly !== 'boolean' || typeof s.agentsPaused !== 'boolean'
       || (hasBlocked && typeof s.confirmCancellationBlocked !== 'boolean')
       || !pendingEffects.has(s.pendingEffect)
-      || !Array.isArray(s.retainedUnattributed) || !s.retainedUnattributed.every(name => typeof name === 'string' && retained.has(name))
+      || !Array.isArray(s.retainedUnattributed) || !s.retainedUnattributed.every((name: unknown) => typeof name === 'string' && retained.has(name))
       || new Set(s.retainedUnattributed).size !== s.retainedUnattributed.length) throw invalid()
     const serverOperation = s.serverOperation === null ? null : serverOperationFrom(s.serverOperation)
     return { handle: handle(s.handle), ownerId: s.ownerId, phase: s.phase as AccountClosureV2Snapshot['phase'], serverOperation,

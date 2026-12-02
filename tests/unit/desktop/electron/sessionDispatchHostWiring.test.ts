@@ -79,8 +79,9 @@ describe('local session dispatch readiness', () => {
       action: 'device_call', name: 'photos.read', device: 'phone', args: input, timeout_ms: 7000,
     }, signal)).resolves.toBe(transfer)
     const request = { deviceId: 'phone', action: 'photos.read', timeoutMs: 7000, caller: { agent_user_id: 'agent', name: 'Caller' }, signal }
+    const askGrant: unknown = expect.any(Function)
     expect(call.mock.calls).toEqual([
-      [{ ...request, args: { ...input, _phone_file_transport: 1 }, askGrant: expect.any(Function) }],
+      [{ ...request, args: { ...input, _phone_file_transport: 1 }, askGrant }],
       [{ ...request, args: { ...input, offset: 4, _phone_file_transport: 1 } }],
     ])
     expect(receivePhoneDeviceFile).toHaveBeenCalledWith(expect.objectContaining({

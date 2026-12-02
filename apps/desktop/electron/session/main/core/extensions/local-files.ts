@@ -291,7 +291,7 @@ export function createLocalFileService(options: LocalFileServiceOptions) {
     maxDebounce: writeDebounceMs * 5,
     unloadImmediately: true,
 
-    async onAuthenticate({ documentName, context }) {
+    async onAuthenticate({ documentName, context }: { documentName: string; context: Record<string, unknown> }) {
       const parsed = parseLocalDocumentName(byKey, documentName);
       if (!parsed?.reg) throw refuse('not-found');
       if (parsed.reg.gen !== parsed.gen) throw refuse(`stale-epoch:${parsed.reg.gen}`);

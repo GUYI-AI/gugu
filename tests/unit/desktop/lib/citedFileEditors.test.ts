@@ -12,7 +12,7 @@ const citation = groupFileLink(fileId)
 beforeEach(() => {
   vi.resetAllMocks()
   single.mockResolvedValue({ data: { created_by: 'creator', updated_by: 'sender' }, error: null })
-  rpc.mockImplementation((method) => method === 'workspace_get_as'
+  rpc.mockImplementation((method: string) => method === 'workspace_get_as'
     ? { select: () => ({ single }) }
     : Promise.resolve({ data: [{ made_by: 'old-editor' }, { made_by: 'creator' }, { made_by: 'outside' }], error: null }))
 })

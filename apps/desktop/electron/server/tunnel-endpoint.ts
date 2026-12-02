@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { Server, utils, type AcceptConnection, type Connection, type RejectConnection, type ServerChannel, type TcpipRequestInfo } from 'ssh2'
+import { Server, utils, type AcceptConnection, type Connection, type ParsedKey, type RejectConnection, type ServerChannel, type TcpipRequestInfo } from 'ssh2'
 import {
   noteTunnelActivity,
   parseTunnelOpenRequest,
@@ -83,7 +83,7 @@ export function execEnv(base: NodeJS.ProcessEnv, user: { username: string; homed
 function hostPublicKey(privateKey: string): string | null {
   const parsed = utils.parseKey(privateKey)
   if (parsed instanceof Error) return null
-  const key = Array.isArray(parsed) ? parsed.at(0) : parsed
+  const key: ParsedKey | undefined = Array.isArray(parsed) ? parsed.at(0) : parsed
   return key ? `${key.type} ${key.getPublicSSH().toString('base64')}` : null
 }
 

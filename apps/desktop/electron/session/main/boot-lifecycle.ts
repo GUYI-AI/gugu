@@ -52,5 +52,5 @@ export function startSessionHostReconciliation(): void {
   // @@@3130 GitHub account reconciliation stays lazy to avoid a Keychain prompt at startup.
   void reconcileResourceSampler()
   void warmBundledMise()
-  void ensureAgentDependenciesProbed(localDependencyManager).catch(error => log.error('Failed to probe dependencies:', error))
+  void ensureAgentDependenciesProbed(localDependencyManager).catch((error: unknown) => log.error('Failed to probe dependencies:', error))
 }
