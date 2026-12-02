@@ -17,6 +17,7 @@ vi.mock('../../../../apps/desktop/src/session/renderer/features/projects/stores/
 vi.mock('../../../../apps/desktop/src/components/chat/GroupAgentFloodSettings', () => ({ GroupAgentFloodSettings: () => null }))
 
 const { contactsService } = await import('../../../../apps/desktop/src/lib/contacts')
+const { chatService } = await import('../../../../apps/desktop/src/lib/chat')
 const { GroupSettingsManagePage } = await import('../../../../apps/desktop/src/components/chat/GroupSettingsManagePage')
 const { AddGroupMembers } = await import('../../../../apps/desktop/src/components/chat/AddGroupMembers')
 
@@ -72,4 +73,35 @@ describe('mounted folders do not change group invitations', () => {
     await waitForCondition(() => document.querySelector('[data-picker-empty]') !== null, 'the empty picker never folded away')
     expect(document.querySelector('[data-testid="group-invite-link"]')?.getAttribute('data-layout')).toBe('main')
   })
+})
+
+it('keeps only the failed invite selected and retries it without closing on a pending invite', async () => {
+  const chatId = 'group-retry'
+  const users = ['review', 'retry'].map(id => ({ id, display_name: id, avatar: null, bio: null }))
+  const invites = vi.spyOn(chatService, 'inviteGroupMember')
+    .mockResolvedValueOnce({ status: 'pending_approval', chat_id: chatId })
+    .mockRejectedValueOnce(new Error('Invitation temporarily blocked'))
+    .mockResolvedValueOnce({ status: 'pending', chat_id: chatId })
+  const readRequests = vi.spyOn(chatService, 'listMyAgentJoinRequests').mockResolvedValue(new Map())
+  const onClose = vi.fn()
+  const onReload = vi.fn(async () => {})
+  await renderWithAppProviders(harness, createNode(AddGroupMembers, {
+    chatId, snapshot: { humans: [], agents: [], tasks: [], scheduler: {
+      chat_id: chatId, paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-01-01T00:00:00Z',
+    } }, settings: null, canInviteHumans: true, initialSelectedIds: ['review', 'retry'], onClose, onReload,
+  }), { contacts: { contacts: users } })
+
+  const confirm = (count: number) => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="member-picker"] button')]
+    .find(button => button.textContent === `添加 ${count} 位成员` && !button.disabled)
+  await act(async () => confirm(2)!.click())
+  expect(document.querySelector('[data-testid="member-picker"] [role="alert"]')?.textContent).toContain('1 人添加失败')
+  expect(invites.mock.calls).toEqual([[chatId, 'review'], [chatId, 'retry']])
+  expect(readRequests).toHaveBeenCalledWith(chatId)
+  expect(onClose).not.toHaveBeenCalled()
+
+  await act(async () => confirm(1)!.click())
+  expect(invites.mock.calls).toEqual([[chatId, 'review'], [chatId, 'retry'], [chatId, 'retry']])
+  expect(onReload).toHaveBeenCalledTimes(2)
+  expect(document.querySelector('[data-testid="member-picker"] [role="status"]')?.textContent).toContain('已发送 1 个邀请')
+  expect(onClose).not.toHaveBeenCalled()
 })
