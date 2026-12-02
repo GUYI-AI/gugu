@@ -10,17 +10,12 @@ import { modelProviderIcon } from './model-provider-icon';
 import { resolveModelProvider } from './model-provider';
 import { openCustomModelRouteRepair } from '@renderer/lib/open-shell-settings';
 
-/** Which vendor an address belongs to: its registrable domain without the public suffix (`api.deepseek.com` → `deepseek`). An IP or a local name has none. */
+/** Vendor tag from the registrable domain (`api.deepseek.com` → `deepseek`), absent for IPs and local names. */
 function vendorTag(baseUrl: string | undefined): string | undefined {
   return (baseUrl && getDomainWithoutSuffix(baseUrl)) || undefined;
 }
 
-/**
- * The tag on a row the person configured themselves (owner 11-19: Gugu's own models carry none; owner 11-24 draft,
- * 20:23 and 20:45 on 11-25). A coding plan says whose plan it is, the same word as its Settings group (智谱 / Kimi /
- * 火山方舟 / Z.ai): a key does not tell its tier. Pay-as-you-go — a preset or an address typed by hand — says the domain
- * it goes to, without the suffix (openai / deepseek / bigmodel).
- */
+/** Coding plans use the vendor's Settings label. Metered connections use the address's domain tag. */
 export function connectionTag(preset: ProviderPreset | undefined, baseUrl: string | undefined): string | undefined {
   return preset?.group === 'coding-plan' && preset.vendor ? vendorName(preset.vendor) : vendorTag(baseUrl);
 }
@@ -63,54 +58,58 @@ export function ownModelTag(agentId: string | null | undefined, signIn: OwnSignI
   return reading?.payer === 'subscription' && reading.plan ? vendorName(reading.plan) : vendorName(plan.vendor);
 }
 
+type Translate = ReturnType<typeof useSessionMessages>['translate'];
+type Availability = { harness: string; translate: Translate; repairMachine?: string | null;
+  protocols: readonly ModelProtocol[]; accepted: readonly ModelProtocol[] };
+
+function unavailableFields(connection: CustomModelConnection, model: CustomModelConnection['models'][number],
+  cause: ReturnType<typeof matchCustomModel>['reason'], { harness, translate, repairMachine, protocols, accepted }: Availability) {
+  const protocolName = (protocol: ModelProtocol) => translate(`customModels.${protocol}`);
+  const required = protocols.map(protocolName).join(' / ');
+  const actual = connection.endpoints.map(({ protocol }) => protocolName(protocol)).join(' / ');
+  const reason = cause === 'unsupported' ? translate('customModels.unsupported', { harness })
+    : cause === 'protocol' ? translate(connection.preset ? 'customModels.protocolPreset' : 'customModels.protocolCustom',
+      { harness, required, actual, provider: connection.name }) : undefined;
+  const disabled = reason ? { disabled: true, disabledReason: reason } : {};
+  const incoming = protocols[0];
+  if (cause !== 'protocol' || !incoming || repairMachine === undefined) return disabled;
+  const endpoint = connection.endpoints.find(({ protocol }) => accepted.includes(protocol));
+  const route = connection.routes?.find(({ outgoing, modelId, baseUrl }) =>
+    (!modelId || modelId === model.id) && accepted.includes(outgoing) &&
+    (baseUrl || connection.endpoints.some(({ protocol }) => protocol === outgoing)));
+  const disabledAction: ComposerModelOption['disabledAction'] = {
+    label: translate('customModels.addRouteForModel'),
+    open: (onClose) => openCustomModelRouteRepair({ machine: repairMachine, connection, onClose,
+      route: { incoming, outgoing: route?.outgoing ?? endpoint?.protocol ?? incoming, modelId: model.id, baseUrl: route?.baseUrl } }),
+  };
+  return { ...disabled, disabledAction };
+}
+
 export function customComposerOptions(
   connections: readonly CustomModelConnection[], agent: (Pick<AgentPayload, 'id' | 'name'> & { capabilities: Pick<AgentPayload['capabilities'], 'modelProtocols' | 'customModel'> }) | undefined,
-  translate: ReturnType<typeof useSessionMessages>['translate'], repairMachine?: string | null,
+  translate: Translate, repairMachine?: string | null,
 ): Record<string, ComposerModelOption> {
   const protocols = agent?.capabilities.modelProtocols ?? [];
-  const incoming = protocols[0];
   const convertFrom = agent?.capabilities.customModel?.convertFrom ?? [];
-  const accepted = [...protocols, ...convertFrom];
-  const protocolName = (protocol: ModelProtocol) => translate(`customModels.${protocol}`);
+  const availability = { harness: agent?.name ?? '', translate, repairMachine, protocols, accepted: [...protocols, ...convertFrom] };
   const presetOf = (connection: CustomModelConnection) => providerPresets.find(({ id }) => id === connection.preset);
   const tagOf = (connection: CustomModelConnection) => connectionTag(presetOf(connection), connection.endpoints[0]?.baseUrl);
-  // Numbered across every saved configuration in saved order, as Settings numbers them, not only those with a key here.
+  // Use Settings order and include connections whose keys are missing when numbering labels.
   const labels = numberSharedLabels(connections, connection => tagOf(connection) ?? connection.name);
   return Object.fromEntries(connections.filter(({ keySaved }) => keySaved).flatMap((connection) => {
     const preset = presetOf(connection);
-    const tag = tagOf(connection) && labels.get(connection);
+    const tag = connectionTag(preset, connection.endpoints[0]?.baseUrl);
+    const providerLabel = labels.get(connection)!;
     return connection.models.filter(chatModel).map((model) => {
-      const matched = matchCustomModel({ connection, modelId: model.id, harness: agent?.id, nativeProtocol: incoming, protocols, convertFrom });
-      const required = protocols.map(protocolName).join(' / ');
-      const actual = connection.endpoints.map(({ protocol }) => protocolName(protocol)).join(' / ');
-      const reason = matched.reason === 'unsupported' ? translate('customModels.unsupported', { harness: agent?.name ?? '' })
-        : matched.reason === 'protocol' ? translate(connection.preset ? 'customModels.protocolPreset' : 'customModels.protocolCustom', { harness: agent?.name ?? '', required, actual, provider: connection.name }) : undefined;
-      let disabledAction: ComposerModelOption['disabledAction'];
-      if (matched.reason === 'protocol' && incoming && repairMachine !== undefined) {
-        const endpoint = connection.endpoints.find(({ protocol }) => accepted.includes(protocol));
-        const matchingRoute = connection.routes?.find(({ outgoing, modelId, baseUrl }) =>
-          (!modelId || modelId === model.id) && accepted.includes(outgoing) && (baseUrl ||
-            connection.endpoints.some(({ protocol }) => protocol === outgoing)));
-        disabledAction = {
-          label: translate('customModels.addRouteForModel'),
-          open: (onClose) => openCustomModelRouteRepair({
-            machine: repairMachine, connection, onClose,
-            route: { incoming, outgoing: matchingRoute?.outgoing ?? endpoint?.protocol ?? incoming,
-              modelId: model.id, baseUrl: matchingRoute?.baseUrl },
-          }),
-        };
-      }
+      const { reason } = matchCustomModel({ connection, modelId: model.id, harness: agent?.id, nativeProtocol: protocols[0], protocols, convertFrom });
+      const unavailable = unavailableFields(connection, model, reason, availability);
       return [customModelOptionId({ connectionId: connection.id, modelId: model.id }), {
         name: model.label || model.id,
-        // No group heading: the vendor tag already says this one is the person's own (owner 11-19).
-        // Search matches it like the tag; a record whose address has no vendor keeps its own name.
-        providerLabel: labels.get(connection)!,
-        ...(tag ? { tag } : {}),
-        // A preset draws its own logo; an address of the person's own draws the maker of the model it serves
-        // (OpenRouter serving qwen/… → Qwen). Neither → the menu's generic icon (every row has one, owner 11-25).
+        providerLabel,
+        ...(tag ? { tag: providerLabel } : {}),
+        // Presets use their logo, others use the model vendor or the generic menu icon.
         icon: modelProviderIcon(preset ? { id: preset.id, name: preset.name, iconKey: preset.icon } : resolveModelProvider(model.id, model.label)),
-        ...(reason ? { disabled: true, disabledReason: reason } : {}),
-        ...(disabledAction ? { disabledAction } : {}),
+        ...unavailable,
         ...('contextWindow' in model ? { modelFeatures: {
           contextWindowSize: model.contextWindow,
           contextLengths: model.contextLengths,
