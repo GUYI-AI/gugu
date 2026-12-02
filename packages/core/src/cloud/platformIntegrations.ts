@@ -83,6 +83,7 @@ class PlatformProviderUnavailableError extends Error {
 
 /** 会话里那台转发的 MCP 每次调用现取的地址、请求头,和认得转发口那两句「不成」的 fetch。 */
 export type PlatformMcpEndpoint = { url: string; headers: Record<string, string>; fetch: typeof globalThis.fetch }
+type PlatformMcpHooks = { onNotConnected?: () => void; onCredentialRejected?: () => void }
 
 /** 转发口说这一家没存凭据(在哪台设备上断开过,或从没连过)。 */
 class PlatformIntegrationNotConnectedError extends Error {
@@ -162,7 +163,7 @@ export type PlatformIntegrationsClient = {
   disconnectOperation?(provider: string, operationId: string, expectedHeadRevision: string, signal?: AbortSignal): Promise<PlatformConnectionReceipt>
   mcpEndpoint(
     provider: string,
-    hooks?: { onNotConnected?: () => void; onCredentialRejected?: () => void },
+    hooks?: PlatformMcpHooks,
   ): Promise<PlatformMcpEndpoint>
 }
 
@@ -210,23 +211,13 @@ function parsePlatformIntegrations(value: unknown): PlatformIntegrationProvider[
  */
 const PLATFORM_REQUEST_TIMEOUT_MS = 45_000
 
-export function createPlatformIntegrationsClient(options: {
-  baseUrl: string
-  accessToken: () => Promise<string>
-  anonKey?: string | null
-  fetch?: typeof globalThis.fetch
-  requestTimeoutMs?: number
-}): PlatformIntegrationsClient {
-  // This client owns a total operation deadline, including the response body. Each answer also tunes this runtime's
-  // server clock (`@@@server-clock`); OAuth deadlines are read against it.
-  const doFetch = withServerClock(options.fetch ?? ((input: string | URL | Request, init?: RequestInit) => egress.fetch(input, { ...init, timeoutMs: 0 })))
-  const timeoutMs = options.requestTimeoutMs ?? PLATFORM_REQUEST_TIMEOUT_MS
-  const headers = async (): Promise<Record<string, string>> => ({
-    Authorization: `Bearer ${await options.accessToken()}`,
-    ...(options.anonKey ? { apikey: options.anonKey } : {}),
-  })
-  const providerPath = (provider: string) => `${options.baseUrl}/integrations/${encodeURIComponent(provider)}`
-  const request = async (
+function createPlatformIntegrationRequest(
+  options: { baseUrl: string },
+  doFetch: typeof globalThis.fetch,
+  timeoutMs: number,
+  headers: () => Promise<Record<string, string>>,
+) {
+  return async (
     method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     url: string,
     body?: unknown,
@@ -257,6 +248,56 @@ export function createPlatformIntegrationsClient(options: {
     if (!response.ok) throw cloudComputerErrorFromResponse(response.status, raw)
     return { raw }
   }
+}
+
+function rejectPlatformForwarderResponse(response: Response, code: string, provider: string, hooks: PlatformMcpHooks | undefined): void {
+  if (response.status === 400 && code === 'invalid_request') throw new PlatformForwarderRefusedError(provider, 'invalid_request')
+  if (response.status === 413) throw new PlatformForwarderRefusedError(provider, 'too_large')
+  if (response.status === 502 && code === 'upstream_unavailable') throw new PlatformProviderUnavailableError(provider)
+  if (response.status === 429 || response.status === 408) {
+    const reason = response.status === 408 ? 'request_timeout' : code === 'too_many_streams' ? 'too_many_streams' : 'rate_limited'
+    throw new PlatformForwarderBusyError(provider, reason, retryAfterSeconds(response.headers.get('retry-after')))
+  }
+  if (response.status === 404 && code === 'not_connected') {
+    hooks?.onNotConnected?.()
+    throw new PlatformIntegrationNotConnectedError(provider)
+  }
+  if (response.status === 409 && code === 'credential_rejected') {
+    hooks?.onCredentialRejected?.()
+    throw new PlatformCredentialRejectedError(provider)
+  }
+}
+
+function createPlatformMcpFetch(doFetch: typeof globalThis.fetch, provider: string, hooks: PlatformMcpHooks | undefined): typeof globalThis.fetch {
+  // 转发口的几句「不成」各说各的:没存 = 没连;存着的被对方拒了 = 要重连;太多 / 限流 / 超时 = 过会儿再试;
+  // 读不出 / 一批太多 = 照实说不收;对方这会儿用不了 = 稍后再试。
+  // 别的应答原样交给 MCP 客户端。任何一次转发都可能遇上,不只是 initialize。
+  return async (input, init) => {
+    const response = await doFetch(input, init)
+    if (![400, 404, 408, 409, 413, 429, 502].includes(response.status)) return response
+    const code = cloudComputerErrorFromResponse(response.status, await response.clone().text().catch(() => '')).code
+    rejectPlatformForwarderResponse(response, code, provider, hooks)
+    return response
+  }
+}
+
+export function createPlatformIntegrationsClient(options: {
+  baseUrl: string
+  accessToken: () => Promise<string>
+  anonKey?: string | null
+  fetch?: typeof globalThis.fetch
+  requestTimeoutMs?: number
+}): PlatformIntegrationsClient {
+  // This client owns a total operation deadline, including the response body. Each answer also tunes this runtime's
+  // server clock (`@@@server-clock`); OAuth deadlines are read against it.
+  const doFetch = withServerClock(options.fetch ?? ((input: string | URL | Request, init?: RequestInit) => egress.fetch(input, { ...init, timeoutMs: 0 })))
+  const timeoutMs = options.requestTimeoutMs ?? PLATFORM_REQUEST_TIMEOUT_MS
+  const headers = async (): Promise<Record<string, string>> => ({
+    Authorization: `Bearer ${await options.accessToken()}`,
+    ...(options.anonKey ? { apikey: options.anonKey } : {}),
+  })
+  const providerPath = (provider: string) => `${options.baseUrl}/integrations/${encodeURIComponent(provider)}`
+  const request = createPlatformIntegrationRequest(options, doFetch, timeoutMs, headers)
   const json = (raw: string, what: string): unknown => {
     try {
       return JSON.parse(raw)
@@ -295,30 +336,7 @@ export function createPlatformIntegrationsClient(options: {
     mcpEndpoint: async (provider, hooks) => ({
       url: `${providerPath(provider)}/mcp`,
       headers: await headers(),
-      // 转发口的几句「不成」各说各的:没存 = 没连;存着的被对方拒了 = 要重连;太多 / 限流 / 超时 = 过会儿再试;
-      // 读不出 / 一批太多 = 照实说不收;对方这会儿用不了 = 稍后再试。
-      // 别的应答原样交给 MCP 客户端。任何一次转发都可能遇上,不只是 initialize。
-      fetch: async (input, init) => {
-        const response = await doFetch(input, init)
-        if (![400, 404, 408, 409, 413, 429, 502].includes(response.status)) return response
-        const code = cloudComputerErrorFromResponse(response.status, await response.clone().text().catch(() => '')).code
-        if (response.status === 400 && code === 'invalid_request') throw new PlatformForwarderRefusedError(provider, 'invalid_request')
-        if (response.status === 413) throw new PlatformForwarderRefusedError(provider, 'too_large')
-        if (response.status === 502 && code === 'upstream_unavailable') throw new PlatformProviderUnavailableError(provider)
-        if (response.status === 429 || response.status === 408) {
-          const reason = response.status === 408 ? 'request_timeout' : code === 'too_many_streams' ? 'too_many_streams' : 'rate_limited'
-          throw new PlatformForwarderBusyError(provider, reason, retryAfterSeconds(response.headers.get('retry-after')))
-        }
-        if (response.status === 404 && code === 'not_connected') {
-          hooks?.onNotConnected?.()
-          throw new PlatformIntegrationNotConnectedError(provider)
-        }
-        if (response.status === 409 && code === 'credential_rejected') {
-          hooks?.onCredentialRejected?.()
-          throw new PlatformCredentialRejectedError(provider)
-        }
-        return response
-      },
+      fetch: createPlatformMcpFetch(doFetch, provider, hooks),
     }),
   }
 }
