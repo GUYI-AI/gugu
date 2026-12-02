@@ -2525,6 +2525,11 @@ async function localFileIntoFolder(label, args, deps, chatId) {
     throw new Error(`${label}: file_path as the next version of ${args.file} needs the link message_download_file gave (gugu-file://${folderFile.itemId}?stamp=…): it says which content you changed. Nothing was written.`)
   }
   const replacement = folderFile ? await replacementTarget(label, deps, chatId, folderFile) : null
+  // A live text file's edits move its stamp, never its version: a link naming only a version cannot say whether someone
+  // changed it since, so it would overwrite their edits unseen (gugu-dev#1865). Its stamp is one download away.
+  if (replacement?.kind === 'document' && folderFile.stamp === undefined) {
+    throw new Error(`${label}: ${args.file} names a version, and a live text file is replaced only from what you read of it now. Nothing was written. Download it again (message_download_file {file: "${groupFileLink(folderFile.itemId)}"}), make your change on that copy, and put it back with the file link that gives.`)
+  }
   // The next version of a live text file goes up as a document. A new file is kept on this device when it keeps what it
   // sends (publishHere, as a person's send from it is); only one it uploads may become a document (uploadedDocumentBytes).
   const documentBytes = replacement?.kind === 'document' ? await readUploadBytes(label, args, WORKSPACE_TEXT_MAX_BYTES) : null
@@ -2641,7 +2646,7 @@ async function downloadSourceOf(args, deps) {
     return { ref: { attachment_id: id }, reader: deps.context.agentId, item: null, echo: { attachment_id: id } }
   }
   const link = parseGroupFileLink(String(args.file ?? '').trim())
-  if (!link) throw new Error(`message_download_file: file is a gugu-file://<item_id>?v=<n> link — not ${JSON.stringify(args.file)}`)
+  if (!link) throw new Error(`message_download_file: file is a gugu-file://<item_id> link — not ${JSON.stringify(args.file)}`)
   return { ref: { item_id: link.itemId, ...(link.version ? { version: link.version } : {}) }, reader: deps.context.agentId, item: link.version ? { itemId: link.itemId, version: link.version } : null, echo: {} }
 }
 
@@ -2686,8 +2691,10 @@ function savedDownloadDetails(saved, item) {
   return {
     ...saved,
     ...(saved.read_only ? { note: SHARED_READ_ONLY_COPY } : {}),
+    // `link`: the file for people, as it is now. `file`: only for what was read as it is now, the stamp a next version names.
     ...(item ? {
-      file: groupFileLink(item.itemId, item.stamp ? { stamp: item.stamp } : { version: item.version }),
+      link: groupFileLink(item.itemId),
+      ...(item.stamp ? { file: groupFileLink(item.itemId, { stamp: item.stamp }) } : {}),
       next: attachmentFolderLine(item.itemId, item.version, item.stamp),
     } : {}),
   }
@@ -2752,12 +2759,12 @@ async function downloadFile(args, deps) {
   }
 }
 
-/** message_send 的 file:群文件夹里一个文件的 gugu-file 链接(?v= 是它的那一版),或者裸的 item_id。 */
+/** message_send / file_put 的 file:群文件夹里一个文件的 gugu-file 链接(?stamp= 是读到它时的那一刻;老会话手里的 ?v= 照收)。 */
 function folderFileArg(raw, label = 'message_send') {
   if (raw === undefined || raw === null || raw === '') return null
   const text = String(raw).trim()
   const link = parseGroupFileLink(text)
-  if (!link) throw new Error(`${label}: file is a gugu-file://<item_id>?v=<n> link, as workspace__list (link) and message_history (file) give it — not ${JSON.stringify(text)}`)
+  if (!link) throw new Error(`${label}: file is a gugu-file://<item_id> link, as workspace__list, message_history and message_download_file give it — not ${JSON.stringify(text)}`)
   return link
 }
 
@@ -2766,10 +2773,13 @@ function attachmentNameOf(message) {
   return parseAttachmentContent(String(message.content ?? ''), message)?.fileName ?? null
 }
 
-/** 历史 / 搜索的一行:附件指着的群文件夹文件写成一个 file 链接(那一版),替掉两列裸 id。 */
+/**
+ * 历史 / 搜索的一行:附件指着的群文件夹文件写成它的 link(给人看的,文件现在的样子),替掉两列裸 id。这条消息当时带的那一版
+ * 由 message_download_file {source_message_id} 读,agent 不需要版本号。
+ */
 function withFolderFile(row) {
-  const { file_item_id: itemId, file_version: version, ...rest } = row
-  return typeof itemId === 'string' && Number.isInteger(version) ? { ...rest, file: groupFileLink(itemId, { version }) } : rest
+  const { file_item_id: itemId, file_version: _version, ...rest } = row
+  return typeof itemId === 'string' ? { ...rest, link: groupFileLink(itemId) } : rest
 }
 
 /** message_send's file, for your owner: the folder file is saved here first, since an owner notification keeps a task-file snapshot. */
@@ -2846,9 +2856,7 @@ function publishAttachmentMessage(local, args, deps, refused, { chatId, messageI
 }
 
 function sentAttachmentFields(message) {
-  const pinned = typeof message.file_item_id === 'string' && Number.isInteger(message.file_version)
-    ? { file: groupFileLink(message.file_item_id, { version: message.file_version }), version: message.file_version }
-    : {}
+  const pinned = typeof message.file_item_id === 'string' ? { link: groupFileLink(message.file_item_id) } : {}
   // Size and type let the task timeline draw the same file card as the chat (sentMessageOf), without reading the row back.
   const sent = parseAttachmentContent(String(message.content ?? ''), message)
   const card = sent ? { size_bytes: sent.sizeBytes, mime_type: sent.mimeType, ...(typeof message.file_blob_id === 'string' ? { file_blob_id: message.file_blob_id } : {}) } : {}
@@ -3017,7 +3025,7 @@ export const TOOL_DEFS = [
       reply_to_message_id: z.string().min(1).optional().describe('The source message this replies to, in chat_id: its msg: id or #<seq>.'),
       whisper: z.boolean().optional().describe('Only you and one recipient see it; no threads. Whisper replies inherit privacy; false explicitly publishes.'),
       text: chatMessageTextSchema.optional().describe(CHAT_MESSAGE_TEXT_RULES),
-      file: z.string().optional().describe('A chat-folder file, gugu-file://<id>?v=<n>; with file_path: its next version.'),
+      file: z.string().optional().describe('A chat-folder file, its gugu-file:// link; with file_path: its next version (the file link message_download_file or file_put gave).'),
       file_path: uploadFilePathSchema.optional().describe('A file on this computer to send.'),
       file_name: uploadFileNameSchema,
       mime_type: uploadMimeTypeSchema,
@@ -3028,11 +3036,11 @@ export const TOOL_DEFS = [
   {
     name: 'file_put',
     writer: true,
-    description: 'Put a file from this computer in a chat\'s folder, without a message: a new file, or with file its next version. Its name is its format: for Markdown end it in .md (no text suffix: a plain file). To change a folder file: message_download_file, change your copy, then file_put it back with that file link; if someone changed it since, nothing is written.',
+    description: 'Put a file from this computer in a chat\'s folder, without a message: a new file, or with file its next version. Its name is its format: for Markdown end it in .md (no text suffix: a plain file). To change a folder file: message_download_file, change your copy, then file_put it back with its file link; if someone changed it since, nothing is written. Returns link (give it to people: it opens the file as it is now) and file (only for your next file_put).',
     schema: z.object({
       chat_id: chatIdSchema,
       file_path: uploadFilePathSchema.describe('A file on this computer.'),
-      file: z.string().optional().describe('gugu-file://<id>?v=<n>, as message_download_file gave it: file_path becomes its next version.'),
+      file: z.string().optional().describe('The file link message_download_file or file_put gave (gugu-file://<id>?stamp=…): file_path becomes its next version.'),
       file_name: uploadFileNameSchema,
       mime_type: uploadMimeTypeSchema,
       folder: z.string().optional().describe('A new file goes in this folder (合同/2026), made when missing; left out: the top.'),
@@ -3042,8 +3050,10 @@ export const TOOL_DEFS = [
       const chatId = await requireChat(args, deps)
       if (args.file && args.folder !== undefined) throw new Error('file_put: folder places a new file; a next version stays where its file is (move it with the Files App)')
       const item = await putFile(args, deps, { chatId, folder: args.folder ?? null })
-      return JSON.stringify({ status: 'put', file: groupFileLink(String(item.id), { version: Number(item.version) }), name: item.filename, path: item.path ?? item.filename,
-        version: item.version, type: item.kind === 'document' ? 'document' : 'file' })
+      // `link` is the one to give people (the file as it is now); `file` is what a next file_put names (its stamp).
+      return JSON.stringify({ status: 'put', link: groupFileLink(String(item.id)),
+        ...(typeof item.updated_at === 'string' ? { file: groupFileLink(String(item.id), { stamp: item.updated_at }) } : {}),
+        name: item.filename, path: item.path ?? item.filename, type: item.kind === 'document' ? 'document' : 'file' })
     },
   },
   {
@@ -3153,8 +3163,8 @@ export const TOOL_DEFS = [
   },
   {
     name: 'message_download_file',
-    description: 'Save one file on this computer, read-only; returns its file_path and sha256.',
-    schema: z.object({ source_message_id: z.string().optional(), source_attachment_id: z.string().uuid().optional(), file: z.string().optional().describe('gugu-file://<item_id>?v=<n>') })
+    description: 'Save one file on this computer, read-only; returns its file_path and sha256, its link (give it to people) and, read as it is now, its file link (for file_put).',
+    schema: z.object({ source_message_id: z.string().optional(), source_attachment_id: z.string().uuid().optional(), file: z.string().optional().describe('gugu-file://<item_id>') })
       .refine(args => [args.source_message_id, args.source_attachment_id, args.file].filter(Boolean).length === 1, 'Give exactly one of source_message_id, source_attachment_id, file'),
     handler: (args, deps) => downloadFile(args, deps),
   },

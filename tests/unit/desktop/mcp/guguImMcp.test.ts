@@ -41,6 +41,8 @@ const W_DOC = '0d000000-0000-4000-8000-000000000001'
 const W_FILE = '0d000000-0000-4000-8000-000000000002'
 const W_OTHER = '0d000000-0000-4000-8000-000000000003'
 const W_NEW = '0d000000-0000-4000-8000-000000000004'
+/** When a put file's content last changed, as the attachments service answers it: its next version's stamp. */
+const PUT_AT = '2026-12-02T08:00:00.000001+00:00'
 const TEST_CONTEXT = {
   supabaseUrl: 'https://db.example.test',
   anonKey: '',
@@ -210,6 +212,7 @@ function harness(members: string[] = [], groupPrompt: string | null = null) {
         id: args.item_id ?? W_NEW, chat_id: args.chat_id ?? '00000000-0000-4000-8000-000000000001', filename: name, path: name,
         kind: /\.(md|json|txt)$/i.test(name) ? 'document' : 'file', content_type: args.content_type,
         version: typeof args.expected_version === 'number' ? args.expected_version + 1 : 1, created_by: args.as_user_id,
+        updated_at: PUT_AT,
       } }))
     }
     return new Response(JSON.stringify({ error: 'invalid', message: `no fake for ${url}` }), { status: 404 })
@@ -2280,23 +2283,27 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
 
   // owner 11-26:agent 对群文件只有「拿下来」(message_download_file)和「按路径传上去」(file_put)。file_put 和 message_send 的
   // file_path 是同一条路(localFileIntoFolder),只是不发消息:落进文件夹走 attachments/place。
-  test('file_put: a new file from this computer goes in the folder by its own name, no message; with file, its next version from that version', async () => {
+  // owner 12-02 msg:abbd4088 / msg:ea27f6ee: an agent is handed `link` (the file as it is now, for people) and `file` (the
+  // stamp its next version names); never a version number.
+  test('file_put: a new file from this computer goes in the folder by its own name, no message; with file, its next version from that stamp', async () => {
     const h = harness()
     const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
     const plan = join(dir, '周报.md')
     writeFileSync(plan, '# 周报')
     const put = JSON.parse(await callTool('file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: plan, folder: '周报/2026' }, h.deps))
-    expect(put).toEqual({ status: 'put', file: `gugu-file://${W_NEW}?v=1`, name: '周报.md', path: '周报.md', version: 1, type: 'document' })
+    expect(put).toEqual({ status: 'put', link: `gugu-file://${W_NEW}`, file: `gugu-file://${W_NEW}?stamp=${encodeURIComponent(PUT_AT)}`, name: '周报.md', path: '周报.md', type: 'document' })
     expect(h.placeBodies.at(-1)).toMatchObject({ chat_id: '00000000-0000-4000-8000-000000000001', file_name: '周报.md', folder: '周报/2026', as_user_id: 'agent-1', content_type: 'text/markdown' })
     expect(Buffer.from(h.calls.uploads.at(-1)![3] as Buffer).toString()).toBe('# 周报')
     expect(h.commitBodies).toEqual([])
     expect(h.calls.inserts).toEqual([])
-    // Changed on this computer, put back as that file's next version — from the version it was downloaded at.
+    // Changed on this computer, put back as that file's next version — from the stamp it was read at.
     writeFileSync(plan, '# 周报\n\n加了一段')
-    const next = JSON.parse(await callTool('file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: plan, file: `gugu-file://${W_DOC}?v=1` }, h.deps))
-    expect(h.placeBodies.at(-1)).toEqual(expect.objectContaining({ item_id: W_DOC, expected_version: 1, as_user_id: 'agent-1' }))
+    const read = '2026-12-02T07:00:00.000001+00:00'
+    const next = JSON.parse(await callTool('file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: plan, file: `gugu-file://${W_DOC}?stamp=${encodeURIComponent(read)}` }, h.deps))
+    expect(h.placeBodies.at(-1)).toEqual(expect.objectContaining({ item_id: W_DOC, expected_updated_at: read, as_user_id: 'agent-1' }))
     expect(h.placeBodies.at(-1)).not.toHaveProperty('chat_id')
-    expect(next).toMatchObject({ file: `gugu-file://${W_DOC}?v=2`, version: 2 })
+    expect(next).toMatchObject({ link: `gugu-file://${W_DOC}`, file: `gugu-file://${W_DOC}?stamp=${encodeURIComponent(PUT_AT)}` })
+    expect(next).not.toHaveProperty('version')
     expect(h.commitBodies).toEqual([])
   })
 
@@ -2341,7 +2348,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const chat_id = '00000000-0000-4000-8000-000000000001'
     await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}` }, h.deps)).rejects.toThrow(/^file_put: file_path as the next version of .* needs the link message_download_file gave/)
     // A file is named by its link, the one form list and history give: a bare id is refused with that form.
-    await expect(callTool('file_put', { chat_id, file_path: plan, file: W_DOC }, h.deps)).rejects.toThrow(/file is a gugu-file:\/\/<item_id>\?v=<n> link/)
+    await expect(callTool('file_put', { chat_id, file_path: plan, file: W_DOC }, h.deps)).rejects.toThrow(/file is a gugu-file:\/\/<item_id> link/)
     await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}?v=1`, folder: 'x' }, h.deps)).rejects.toThrow(/^file_put: folder places a new file/)
     expect(h.placeBodies).toEqual([])
     // Someone changed it after the agent read it: the server says so at the write (the one check, gugu-dev#1865), with the
@@ -2354,6 +2361,26 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       .rejects.toThrow(/^file_put: .* changed after you read it, and nothing was written.*\(The server said: workspace item changed\)$/)
     expect(h.placeBodies).toEqual([expect.objectContaining({ item_id: W_DOC, expected_updated_at: stamp })])
     expect(h.placeBodies[0]).not.toHaveProperty('expected_version')
+  })
+
+  // An old session's link names a version. A live text file's edits move its stamp, never its version: such a link cannot say
+  // whether someone changed it since, so it is refused before anything is written (someone's live edit is never overwritten);
+  // a stored file still takes it (each change of one is a version).
+  test('file_put with a version link: refused for a live text file, nothing written; a stored file still takes it', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
+    const plan = join(dir, 'brief.md')
+    writeFileSync(plan, '# brief, from an old read')
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}?v=1` }, h.deps))
+      .rejects.toThrow(new RegExp(`^file_put: .* names a version, .*Nothing was written\\. Download it again \\(message_download_file \\{file: "gugu-file://${W_DOC}"\\}\\)`))
+    expect(h.placeBodies).toEqual([])
+    expect(h.calls.uploads).toEqual([])
+    const deck = join(dir, 'deck.pdf')
+    writeFileSync(deck, '%PDF-1.4')
+    const put = JSON.parse(await callTool('file_put', { chat_id, file_path: deck, file: `gugu-file://${W_FILE}?v=1` }, h.deps))
+    expect(h.placeBodies.at(-1)).toEqual(expect.objectContaining({ item_id: W_FILE, expected_version: 1 }))
+    expect(put.link).toBe(`gugu-file://${W_FILE}`)
   })
 
   // gugu-dev#1865: a link with no version is the file as it is now; a live text file's text comes from the file service with
@@ -2373,7 +2400,10 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const sent = JSON.parse(await callTool('message_download_file', { file: `gugu-file://${W_DOC}?v=1` }, h.deps))
     expect(resolved).toHaveBeenCalledWith({ item_id: W_DOC, version: 1 }, expect.anything(), expect.anything())
     expect(live).toHaveBeenCalledTimes(1)
-    expect(sent.file).toBe(`gugu-file://${W_DOC}?v=1`)
+    // That snapshot is the file's for people as it is now; only a read of it as it is now hands a file link to change it from.
+    expect(sent.link).toBe(`gugu-file://${W_DOC}`)
+    expect(sent).not.toHaveProperty('file')
+    expect(now.link).toBe(`gugu-file://${W_DOC}`)
     // A change to a snapshot starts from the file as it is now.
     expect(sent.next).toContain(`message_download_file {file: "gugu-file://${W_DOC}"}`)
   })
@@ -2646,7 +2676,8 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       item_id: W_FILE, version: 3, chat_id: chatId, message_id: sent.message_id.slice(4),
       sender_user_id: 'agent-1', to_user_ids: [], thread_root_id: null, caption: 'a caption',
     })
-    expect(sent).toMatchObject({ status: 'sent', file_name: 'deck.pdf', file: `gugu-file://${W_FILE}?v=3`, size_bytes: 123 })
+    expect(sent).toMatchObject({ status: 'sent', file_name: 'deck.pdf', link: `gugu-file://${W_FILE}`, size_bytes: 123 })
+    expect(sent).not.toHaveProperty('version')
   })
 
   test('message_send refuses a folder reference in a whisper before sharing', async () => {
@@ -2680,7 +2711,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(publishFile).toHaveBeenCalledWith(chatId, {
       name: 'held.pdf', path: realpathSync(path), size: 4, contentType: 'application/pdf',
     }, 'agent-1', expect.objectContaining({ message_id: sent.message_id.slice(4), file_name: 'held.pdf' }), undefined, null)
-    expect(sent).toMatchObject({ status: 'sent', file_name: 'held.pdf', file: `gugu-file://${W_FILE}?v=2` })
+    expect(sent).toMatchObject({ status: 'sent', file_name: 'held.pdf', link: `gugu-file://${W_FILE}` })
     expect(h.attachmentRequests).toEqual([])
   })
 

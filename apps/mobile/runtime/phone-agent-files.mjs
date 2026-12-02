@@ -198,7 +198,7 @@ function phoneDownloadFileTool({ agent, cloud, store, files, liveDocument }) {
         ref = { attachment_id: uuid(args.source_attachment_id) }
       } else {
         const link = parseGroupFileLink(String(args.file).trim())
-        if (!link) throw new Error(`file must be written as gugu-file://<item_id>?v=<n>, not ${JSON.stringify(args.file)}`)
+        if (!link) throw new Error(`file must be written as gugu-file://<item_id>, not ${JSON.stringify(args.file)}`)
         ref = { item_id: link.itemId, ...(link.version ? { version: link.version } : {}) }
       }
       // A link with no version is the file as it is now: a live text file's is its text from the file service, with the
