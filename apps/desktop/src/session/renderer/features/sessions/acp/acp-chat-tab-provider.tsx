@@ -13,7 +13,8 @@ import { sessionRegistry } from '../stores/session-registry';
 import { acpChatResources } from './acp-chat-resources';
 import { confirmCloseSessionTab } from '../close-session-tab-flow';
 import { AcpChatTabResource } from './acp-chat-tab-resource';
-import { LazySessionConversationCard } from '../session-conversation-card-lazy';
+import { TAB_ICON_PX } from '@/lib/session/tabIcon';
+import { LazySessionConversationCard, LazySessionTabAvatar } from '../session-conversation-card-lazy';
 import { useSessionTabCommands } from '../view/session-actions';
 
 interface AcpChatState {
@@ -69,6 +70,7 @@ const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
       renameOnDoubleClick={!!session && !store.isTransient}
       renameValue={rawTitle}
       renameMaxLength={MAX_SESSION_TITLE_LENGTH}
+      conversationMark={<LazySessionTabAvatar sessionId={store.sessionId} size={TAB_ICON_PX} />}
       card={sessionCommands.length > 0 ? (close) => <LazySessionConversationCard page={ctx as SessionTabContext} surface="acp" live={{ model: store.model, effort: store.effort }} sessionId={store.sessionId} commands={sessionCommands} onClose={close} /> : undefined}
     />
   );
