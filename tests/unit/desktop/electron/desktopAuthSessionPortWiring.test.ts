@@ -3,21 +3,18 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { expect, it, vi } from 'vitest'
 
-const entry = new URL('../../../../apps/desktop/electron/main.ts', import.meta.url)
-const source = ts.createSourceFile('main.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
-const declaration = source.statements.flatMap(statement =>
-  ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : [])
-  .find(node => ts.isIdentifier(node.name) && node.name.text === 'humanAuthSessionIpc')
-const call = declaration?.initializer
-const ports = call && ts.isCallExpression(call) && call.arguments[0]
-if (!ports || !ts.isObjectLiteralExpression(ports)) throw new Error('Missing auth session IPC port wiring')
-
-const callbacks = ports.properties.filter(property => property.name?.getText(source) === 'set' ||
-  property.name?.getText(source) === 'revoke')
-if (callbacks.length !== 2) throw new Error('Missing auth session mutation ports')
-const { outputText } = ts.transpileModule(`({${callbacks.map(node => node.getText(source)).join(',\n')}})`, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022 },
-})
+const directory = new URL('../../../../apps/desktop/electron/', import.meta.url)
+const entry = ts.createSourceFile('main.ts', readFileSync(new URL('main.ts', directory), 'utf8'), ts.ScriptTarget.ESNext, true)
+const binding = entry.statements.find(statement => ts.isVariableStatement(statement) &&
+  statement.declarationList.declarations.some(declaration => declaration.name.getText(entry) === 'humanAuthSessionPorts'))
+const source = ts.createSourceFile('desktop-auth-session-ports.ts',
+  readFileSync(new URL('desktop-auth-session-ports.ts', directory), 'utf8'), ts.ScriptTarget.ESNext, true)
+const factory = source.statements.find(statement =>
+  ts.isFunctionDeclaration(statement) && statement.name?.text === 'createDesktopAuthSessionPorts')
+if (!binding || !factory) throw new Error('Missing desktop auth session wiring')
+const { outputText } = ts.transpileModule([
+  factory.getText(source), binding.getText(entry), ';humanAuthSessionPorts',
+].join('\n'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
 
 type Auth = { userId: string }
 type PushedAuth = Auth | null | 'lost' | undefined
@@ -25,6 +22,7 @@ type PushedAuth = Auth | null | 'lost' | undefined
 function setup() {
   const trace: unknown[] = []
   const globals = {
+    exports: {},
     pushedHumanAuth: undefined as PushedAuth,
     humanAuthRevision: 7,
     errorSummaryConsent: { identityChanged: vi.fn(() => trace.push([globals.pushedHumanAuth, globals.humanAuthRevision])) },

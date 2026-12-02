@@ -269,7 +269,7 @@ import {
   createDesktopShutdownPhaseReporter,
   installDesktopQuitLifecycle,
 } from './desktop-exit-lifecycle'
-import { createDesktopIdentityPausePorts } from './desktop-auth-session-ports'
+import { createDesktopAuthSessionPorts, createDesktopHumanAuthChangeHandler, createDesktopIdentityPausePorts } from './desktop-auth-session-ports'
 import { createDesktopClosureHostPort } from './desktop-closure-host-port'
 import './projection-device-runtime' // load order only: used by ./desktop-projection-host
 import './projection-device-transport' // load order only: used by ./desktop-projection-host
@@ -813,28 +813,26 @@ const externalImport = SERVER_MODE ? null : registerExternalImportIpc({
   getOwner: accountId,
 })
 
-function onHumanAuthSessionChanged(): void {
-  if (pushedHumanAuth !== undefined) rendererAccountKnown.resolve()
-  resumeAccountClosureV2()
-  void questionCardSync.wake()
-  externalImport?.ownerChanged()
-  resumeDeclaredUploads()
-  projectionDeviceRuntime.invalidate()
-  void emdashBridgeModule?.setSessionNameOwner(accountId())
-    .then(() => adoptCloudSessionNames?.())
-    .catch(error => createLogger('sessionpage/names').error({ error: String(error) }, 'Task name owner change failed'))
-  void nativeFiles.ownerChanged(accountId()).catch(error => createLogger('files').warn({ error: String(error) }, 'File handle cleanup failed'))
-  void refreshElectronSupabaseAuth().catch((error: unknown) => {
-    createLogger('device-runtime/auth').warn({ error: String(error) }, 'Realtime account auth update failed')
-  })
-  deviceRuntimeHost?.notifyAuthChanged()
-  tunnelMachines?.accountChanged()
-  deviceProjectsPublisher?.notify()
-  // 登录一到就认本机(认出即通知窗口重读设备表);登出时答 null,下次登录认出来会再通知一次。
-  void localDeviceId()
-  void handOffWechatIfAny()
-  refreshPlatformCredentials()
-}
+const onHumanAuthSessionChanged = createDesktopHumanAuthChangeHandler({
+  readPushedAuth: () => pushedHumanAuth,
+  resolveRendererAccount: () => rendererAccountKnown.resolve(),
+  resumeAccountClosure: () => resumeAccountClosureV2(),
+  wakeQuestions: () => questionCardSync.wake(),
+  externalImport,
+  resumeDeclaredUploads,
+  projectionDeviceRuntime,
+  readSessionBridge: () => emdashBridgeModule,
+  accountId,
+  adoptCloudSessionNames: () => adoptCloudSessionNames?.(),
+  nativeFiles,
+  refreshElectronSupabaseAuth,
+  readDeviceRuntimeHost: () => deviceRuntimeHost,
+  readTunnelMachines: () => tunnelMachines,
+  readDeviceProjectsPublisher: () => deviceProjectsPublisher,
+  localDeviceId,
+  handOffWechatIfAny,
+  refreshPlatformCredentials: () => refreshPlatformCredentials(),
+})
 const { refresh: refreshPlatformCredentials, watchBoot: watchPlatformCredentialsBoot } = createPlatformCredentialRefresh()
 // F33 渲染进程的协调器每接受一次会话(登录、每次续期)都写这份镜像,登出 / 会话永久丢失时清掉 ——
 // 这就是它把令牌推给主进程的那一条路,主进程记下来,平时的 getAuth 就不再问渲染进程。
@@ -885,13 +883,19 @@ registerErrorSummaryReporting({
   eligible: !SERVER_MODE && __GUGU_TIER__ === 'beta' && __GUGU_BUILD_DISTRIBUTION__ === 'published',
   owner: () => pushedHumanAuth === undefined ? undefined : accountId(),
 })
+const humanAuthSessionPorts = createDesktopAuthSessionPorts({
+  readPushedAuth: () => pushedHumanAuth,
+  writePushedAuth: (auth) => { pushedHumanAuth = auth },
+  readRevision: () => humanAuthRevision,
+  writeRevision: (revision) => { humanAuthRevision = revision },
+  errorSummaryConsent,
+  projectionDeviceRuntime,
+  teamPaymentCheckout,
+})
 const humanAuthSessionIpc = createHumanAuthSessionIpc({
   toAuth: runtimeAuthFromSupabaseTokens,
-  set: (auth) => { pushedHumanAuth = auth; humanAuthRevision += 1; errorSummaryConsent.identityChanged() },
-  revoke: () => {
-    projectionDeviceRuntime.invalidate()
-    teamPaymentCheckout.identityChanged(pushedHumanAuth && typeof pushedHumanAuth === 'object' ? pushedHumanAuth : null)
-  },
+  set: humanAuthSessionPorts.set,
+  revoke: humanAuthSessionPorts.revoke,
   persist: (mirror: Parameters<typeof writeHumanAuthSession>[0]) => writeHumanAuthSession(mirror),
   erase: () => clearHumanAuthSession(),
   leaveIfChanging: sessionLifeLeaveIfChanging,
