@@ -1,4 +1,4 @@
-import { browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
+import { browserFrameFeedback, type BrowserPageFeedback } from './browser-page-feedback';
 import type { SessionAppPageScreenFrame } from './server-session-browser';
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
