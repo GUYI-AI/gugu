@@ -241,25 +241,6 @@ export class UninstallRun {
   }
 }
 
-function createUninstallSsh(args: string[], run: UninstallRun, deps: UninstallDeps) {
-  return async (stdin: string): Promise<SshRunResult> => {
-    if (deps.signal.aborted) throw new UninstallFailure('cancelled')
-    let result: SshRunResult
-    try {
-      result = await deps.spawnSsh(args, { stdin, signal: deps.signal })
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') throw new UninstallFailure('sshMissing')
-      throw new UninstallFailure('unknown', error instanceof Error ? error.message : String(error))
-    }
-    if (deps.signal.aborted) throw new UninstallFailure('cancelled')
-    if (result.code === 255) {
-      const reason = classifySshFailure(result.stderr)
-      throw new UninstallFailure(reason === 'unknown' && run.snapshot().phase === 'uninstalling' ? 'sshInterrupted' : reason, lastLines(result.stderr))
-    }
-    return result
-  }
-}
-
 function preparedUninstallSession(prepared: SshRunResult): string {
   checkUninstallStep(prepared)
   const prefix = SERVER_LOGIN_FOR_UNINSTALL + '='
@@ -281,7 +262,25 @@ function recordUninstallFailure(run: UninstallRun, error: unknown): void {
 
 export async function runSshUninstall(target: SshTarget, run: UninstallRun, deps: UninstallDeps): Promise<ServerUninstallState> {
   const args = buildSshArgs(target, { controlPath: deps.controlPath })
-  const ssh = createUninstallSsh(args, run, deps)
+  const checkCancellation = () => {
+    if (deps.signal.aborted) throw new UninstallFailure('cancelled')
+  }
+  const ssh = async (stdin: string): Promise<SshRunResult> => {
+    checkCancellation()
+    let result: SshRunResult
+    try {
+      result = await deps.spawnSsh(args, { stdin, signal: deps.signal })
+    } catch (error) {
+      if (error !== null && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') throw new UninstallFailure('sshMissing')
+      throw new UninstallFailure('unknown', error instanceof Error ? error.message : String(error))
+    }
+    checkCancellation()
+    if (result.code === 255) {
+      const reason = classifySshFailure(result.stderr)
+      throw new UninstallFailure(reason === 'unknown' && run.snapshot().phase === 'uninstalling' ? 'sshInterrupted' : reason, lastLines(result.stderr))
+    }
+    return result
+  }
 
   try {
     const inspected = await ssh(inspectScript())

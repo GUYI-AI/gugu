@@ -13,15 +13,13 @@ import { createServerUpdateStateWriter, readUpdateRecord } from './server-update
 export class AccountBootRejectedError extends Error {}
 export class ServerPackageDeferredError extends Error {}
 
-export const isServerPackageBad = (home: string, version: string): boolean => readBadVersions(home)[version] !== undefined
+export const isServerPackageBad = (home: string, version: string): boolean => version in readBadVersions(home)
 
 type VersionLayout = { home: string; versions: string; version: string }
 type VersionFlight = { promise: Promise<void>; ready: boolean }
 
 type ServerTransition = { from: string; to: string; fromDir: string; toDir: string; switchedAt: number; request?: number }
-const rolledBack = () => new ServerPackageDeferredError(
-  'Server package previously failed and was rolled back; waiting for another release',
-)
+const ROLLED_BACK_MESSAGE = 'Server package previously failed and was rolled back; waiting for another release'
 
 export function pointCurrent(home: string, versionDir: string): void {
   assertPackageEnvironment(home, versionDir)
@@ -64,7 +62,7 @@ export function createServerVersionLifecycle(options: {
     },
     switchSupervisor({ from, to, toDir, request }: ServerTransition, beforeSwitch: () => void): void {
       const { home } = layout
-      if (isServerPackageBad(home, to)) throw rolledBack()
+      if (isServerPackageBad(home, to)) throw new ServerPackageDeferredError(ROLLED_BACK_MESSAGE)
       if (!ready(to)) throw new Error('Target version has not passed account boot verification')
       assertPackageEnvironment(home, toDir)
       writePendingVerify(home, { from, to, attempts: 0, ...(request !== undefined ? { request } : {}) })
@@ -111,7 +109,7 @@ export async function activateServerPackage(home: string, directory: string, opt
   const target = fs.realpathSync(directory)
   if (path.dirname(target) !== versions) throw new Error('Candidate is outside the installation')
   const to = path.basename(target)
-  if (isServerPackageBad(home, to)) throw rolledBack()
+  if (isServerPackageBad(home, to)) throw new ServerPackageDeferredError(ROLLED_BACK_MESSAGE)
   const current = path.join(home, 'current')
   const previous = fs.existsSync(current) ? fs.realpathSync(current) : target
   if (options.migrateFrom && !/^[0-9][A-Za-z0-9.-]*$/.test(options.migrateFrom)) throw new Error('Invalid legacy migration version')
