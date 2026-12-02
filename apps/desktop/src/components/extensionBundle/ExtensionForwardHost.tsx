@@ -1,6 +1,7 @@
 import { messageForUser } from '@/lib/userFacingError';
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { messageFileRefOf, parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
+import type { MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import { Download } from '@/lib/icons'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { subscribeMessageArrivals } from '../../lib/messageArrivals'
@@ -21,6 +22,16 @@ import { isExtensionBundle } from './summarizeExtensionBundle'
 import { useExtensionWorkspaceRevisions } from './useExtensionWorkspaceRevisions'
 
 const log = rendererLogger('chat/extension-forward')
+
+function refreshArrivedExtensionPackage(arrival: MessageArrival, userId: string): void {
+  if (arrival.content_type !== 'attachment' || !isExtensionBundle({ fileName: arrival.preview, mimeType: '' })) return
+  void chatService.getMessageById(arrival.id, userId).then((message) => {
+    const meta = message?.content_type === 'attachment' && typeof message.content === 'string' ? parseAttachmentContent(message.content, messageFileRefOf(message)) : null
+    if (!message || !meta || !isExtensionBundle(meta)) return
+    void sharedAppPackages.refresh(message.chat_id)
+    if (meta.source.kind !== 'gone') void updateUnasked(installPackageOf({ source: meta.source, messageId: message.id }))
+  }).catch((error: unknown) => log.error({ messageId: arrival.id, error: String(error) }, 'reading a shared App package failed'))
+}
 
 interface ExtensionForwardRequest {
   extensionId: string
@@ -46,15 +57,7 @@ export function ExtensionForwardHost() {
     if (!appsHere || !userId) return undefined
     return subscribeMessageArrivals((accountId, arrivals) => {
       if (accountId !== userId) return
-      for (const arrival of arrivals) {
-        if (arrival.content_type !== 'attachment' || !isExtensionBundle({ fileName: arrival.preview, mimeType: '' })) continue
-        void chatService.getMessageById(arrival.id, userId).then((message) => {
-          const meta = message?.content_type === 'attachment' && typeof message.content === 'string' ? parseAttachmentContent(message.content, messageFileRefOf(message)) : null
-          if (!message || !meta || !isExtensionBundle(meta)) return
-          void sharedAppPackages.refresh(message.chat_id)
-          if (meta.source.kind !== 'gone') void updateUnasked(installPackageOf({ source: meta.source, messageId: message.id }))
-        }).catch((error: unknown) => log.error({ messageId: arrival.id, error: String(error) }, 'reading a shared App package failed'))
-      }
+      for (const arrival of arrivals) refreshArrivedExtensionPackage(arrival, userId)
     })
   }, [userId])
   const [request, setRequest] = useState<ExtensionForwardRequest | null>(null)
