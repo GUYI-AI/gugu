@@ -123,6 +123,31 @@ describe('App 的产品页 (#7059)', () => {
     });
   });
 
+  it('shows why a version was withdrawn and expands release notes only for available versions', async () => {
+    const entry = { publishedAt: '2026-10-24T00:00:00Z', releaseNotes: '\n## Headline\n\nDetails of this release', compat: null, yanked: null };
+    const api = { ...listingOf(null), marketHistory: async () => ({ success: true, data: [
+      { ...entry, version: '3.0.0', yanked: { reason: 'Withdrawn release' } },
+      { ...entry, version: '2.0.0' },
+    ] }) };
+    await render({ api }, async (document) => {
+      const click = async (element: Element) => {
+        await act(async () => void element.dispatchEvent(new document.defaultView!.MouseEvent('click', { bubbles: true })));
+      };
+      await click(document.querySelector('[data-testid="app-product-news"] button[aria-expanded]')!);
+      const withdrawn = document.querySelector('[data-testid="extension-history-pomodoro-log-3.0.0"]')!;
+      expect(withdrawn.querySelector('.xp-history-note')?.textContent).toBe('extensions.historyYanked(Withdrawn release)');
+      expect(withdrawn.querySelector('button')).toBeNull();
+
+      const available = document.querySelector('[data-testid="extension-history-pomodoro-log-2.0.0"]')!;
+      const note = available.querySelector('button.xp-history-note')!;
+      expect(note.textContent).toBe('Headline');
+      expect(note.getAttribute('aria-expanded')).toBe('false');
+      await click(note);
+      expect(note.getAttribute('aria-expanded')).toBe('true');
+      expect(available.querySelector('.xp-history-body')?.textContent).toContain('Details of this release');
+    });
+  });
+
   it('history read before, a refresh that fails is said with a retry, the versions read staying', async () => {
     let fail = false;
     const entry = { publishedAt: '2026-10-24T00:00:00Z', releaseNotes: 'A release', compat: null, yanked: null, version: '2.0.0' };
