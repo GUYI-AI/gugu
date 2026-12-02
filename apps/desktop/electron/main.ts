@@ -39,10 +39,8 @@ import '@gugu/core/local/agent/sessionFileHandoff' // load order only: used by .
 import './projectFilePublication' // load order only: used by ./sessionpage/desktop-file-host
 import './resource-monitor-window' // load order only: used by ./main-window
 import './sessionpage/host-api/projects' // load order only: used by ./local-session-actions, ./sessionpage-boot-continuation
-import {
-  killAllMiseProcessesSync,
-  writeSharedUserDataPointer,
-} from './sessionpage/host-api/resources'
+import { writeSharedUserDataPointer } from './foundation/shared-user-data'
+import { killAllMiseProcessesSync } from './sessionpage/host-api/resources'
 import {
   app,
   session,

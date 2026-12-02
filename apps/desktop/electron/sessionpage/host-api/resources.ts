@@ -3,4 +3,3 @@
 export { killAllMiseProcessesSync } from '../../session/main/core/dependencies/mise-process'
 export { resourceReadings } from '../../session/main/core/resource-monitor/reading'
 export { startResourceMonitor } from '../../session/main/core/resource-monitor/start'
-export { writeSharedUserDataPointer } from '../../session/headless/shared-user-data'
