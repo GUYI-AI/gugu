@@ -1,14 +1,13 @@
 import { reaction, when } from 'mobx';
 import { observer } from 'mobx-react-lite';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
 import { AUX_WINDOW_SHOW } from '@shared/aux-window';
 import { desktopIpc } from '@/platform/desktopIpc';
-import type { BrowserWebviewElement } from '@renderer/features/browser/browser-webview-types';
 import { TabKindMark } from '@renderer/features/extensions/extension-mark';
 import { extensionSurfaceStore } from '@renderer/features/extensions/extension-surface-store';
-import { ExtensionTabToolbar } from '@renderer/features/extensions/extension-tab-toolbar';
+import { ExtensionSharedSlot } from '@renderer/features/extensions/extension-shared-slot';
 import { extensionViewStore } from '@renderer/features/extensions/extension-view-store';
 import { peekInstalledAppsTracked } from '@renderer/features/extensions/installed-extensions';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
@@ -22,7 +21,6 @@ import { readChatSummary } from '@/lib/chatSummariesBridge';
 import { TabStripShell } from '@renderer/features/tabs/tab-bar';
 import { TabChip, TabSlot } from '@renderer/features/tabs/tab-bar/tab-chip';
 import { ShellTitlebarDragRegion } from '@renderer/lib/components/titlebar/shell-titlebar';
-import { rpc } from '@renderer/lib/ipc';
 import { WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
 import { log } from '@renderer/utils/logger';
 import { placeWindow, takeWindow, warmFirstSpare } from './aux-window-pool';
@@ -288,7 +286,10 @@ const AuxTabPage = observer(function AuxTabPage({ windowId, content }: { windowI
 
 /** 窗里的 App:顶上一条页签条(只有它一枚),下面是它的页。 */
 const AuxAppPage = observer(function AuxAppPage({ windowId, tabKind }: { windowId: string; tabKind: string }) {
-  const { contribution, label, tooltip, unknown, failed, retry } = useAppPageTab(extensionSurfaceStore.said(null, `window:${windowId}`), tabKind);
+  const tabId = `window:${windowId}`;
+  const { contribution, label, tooltip, unknown, failed, retry } = useAppPageTab(extensionSurfaceStore.said(null, tabId), tabKind);
+  // The window is this page's tab: closing it closes the page, as closing a tab does.
+  useEffect(() => () => extensionViewStore.closeSlot(null, tabId), [tabId]);
   useMarkDrawn(windowId);
   const focused = auxWindows.focusedWindowId === windowId;
   return (
@@ -309,92 +310,13 @@ const AuxAppPage = observer(function AuxAppPage({ windowId, tabKind }: { windowI
         </TabSlot>
       </TabStripShell>
       {contribution ? (
-        <>
-          <ExtensionTabToolbar tabKind={tabKind} sessionId={null} tabId={`window:${windowId}`} />
-          <AuxExtensionSurface windowId={windowId} tabKind={tabKind} extensionId={contribution.extensionId} />
-        </>
+        // A slot like any other: the App's page is drawn in this window's own layer (extension-view-layer @@@page-window).
+        <div className="flex min-h-0 flex-1 flex-col">
+          <ExtensionSharedSlot tabKind={tabKind} tabId={tabId} />
+        </div>
       ) : failed ? <ReadFailedLine className="p-3" message={messageForUser(failed)} onRetry={retry} />
         : contribution === null ? <Unknown className="block h-auto w-full min-h-0 flex-1 rounded-none" /> : null}
     </div>
   );
 });
 
-/**
- * App 在窗里的那张页。主窗那层的页摆不到另一扇窗里(它按主窗里一格的位置浮在上面),网页也不能挪窗不重载 ——
- * 所以窗里另开一张,主窗那张(此刻没有谁要它)收掉:同一时刻仍只有一张在跑。关窗时这张关掉,主窗那层再开一张。
- */
-function AuxExtensionSurface({ windowId, tabKind, extensionId }: { windowId: string; tabKind: string; extensionId: string }) {
-  const [surface, setSurface] = useState<{ partition: string; entryUrl: string } | null>(null);
-  const boxRef = useRef<HTMLDivElement | null>(null);
-  const sizeWatch = useRef<ResizeObserver | null>(null);
-  const tabId = `window:${windowId}`;
-
-  useEffect(() => {
-    // 主窗那层里它那张页此刻没人要了(它刚从一块 / 一条会话里拿过来):收掉,❌ 两张同时跑。
-    extensionViewStore.forgetIdle(tabKind);
-    let disposed = false;
-    void rpc.extensions
-      .activate({ extensionId, tabKind })
-      .then((result) => {
-        if (disposed) return;
-        if (result.success && result.data) setSurface(result.data);
-        else log.warn('[aux-window] App activation failed:', result.error);
-      })
-      .catch((error: unknown) => log.warn('[aux-window] App activation failed:', error));
-    return () => {
-      disposed = true;
-    };
-  }, [extensionId, tabKind]);
-
-  const attach = useCallback(
-    (element: BrowserWebviewElement | null) => {
-      if (!element) return;
-      element.addEventListener('dom-ready', () => {
-        const webContentsId = element.getWebContentsId();
-        void rpc.extensions.bindSurface({ webContentsId, extensionId, tabKind, tabId }).then((result) => {
-          if (!result.success) {
-            log.warn('[aux-window] App surface binding refused:', result.error);
-            return;
-          }
-          extensionSurfaceStore.setWebContentsId(null, tabId, webContentsId);
-          // 尺寸报给桥:它按真实宽度排版;窗口一改大小再报一次。
-          const box = boxRef.current;
-          if (!box) return;
-          const report = () =>
-            void rpc.extensions
-              .reportLayout({ webContentsId, visible: true, width: box.clientWidth, height: box.clientHeight })
-              .catch(() => {});
-          report();
-          // 页每载入一次(dom-ready)换一个盯尺寸的,旧的撤掉。
-          sizeWatch.current?.disconnect();
-          sizeWatch.current = new ResizeObserver(report);
-          sizeWatch.current.observe(box);
-        });
-      });
-    },
-    [extensionId, tabId, tabKind]
-  );
-
-  useEffect(
-    () => () => {
-      sizeWatch.current?.disconnect();
-      sizeWatch.current = null;
-      extensionSurfaceStore.setWebContentsId(null, tabId, null);
-    },
-    [tabId]
-  );
-
-  return (
-    <div ref={boxRef} className="min-h-0 flex-1 bg-background">
-      {surface ? (
-        <webview
-          key={`${extensionId}:${surface.partition}`}
-          ref={attach}
-          src={surface.entryUrl}
-          partition={surface.partition}
-          className="h-full w-full bg-background"
-        />
-      ) : null}
-    </div>
-  );
-}

@@ -151,6 +151,8 @@ export function ExtensionTabPane({
   const startLayoutReports = useCallback((webContentsId: number) => {
     const container = containerRef.current;
     if (!container) return;
+    // The window this pane is drawn in (a pop-out is another document of this renderer).
+    const doc = container.ownerDocument;
     const report = () => {
       const box = (webviewRef.current ?? container).getBoundingClientRect();
       const width = Math.round(box.width);
@@ -161,7 +163,7 @@ export function ExtensionTabPane({
           // Collapsed to nothing, or the window is not being shown at all: either
           // way the user is not looking at this surface.
           ...nativeAppSurfaceMetrics(webviewRef.current ?? container, container,
-            shownRef.current && document.visibilityState === 'visible' && width > 0 && height > 0, width, height),
+            shownRef.current && doc.visibilityState === 'visible' && width > 0 && height > 0, width, height),
         })
         .catch((error: unknown) => {
           log.warn('Failed to report extension surface layout:', error);
@@ -171,15 +173,15 @@ export function ExtensionTabPane({
     report();
     const observer = new ResizeObserver(report);
     observer.observe(container);
-    document.addEventListener('visibilitychange', report);
-    document.addEventListener('scroll', report, true);
-    const stopOcclusion = observeNativeSurfaceOcclusion(report);
+    doc.addEventListener('visibilitychange', report);
+    doc.addEventListener('scroll', report, true);
+    const stopOcclusion = observeNativeSurfaceOcclusion(report, doc);
     layoutTeardownRef.current = () => {
       reportLayoutRef.current = null;
       observer.disconnect();
       stopOcclusion();
-      document.removeEventListener('visibilitychange', report);
-      document.removeEventListener('scroll', report, true);
+      doc.removeEventListener('visibilitychange', report);
+      doc.removeEventListener('scroll', report, true);
     };
   }, []);
 

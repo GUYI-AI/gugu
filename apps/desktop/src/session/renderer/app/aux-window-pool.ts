@@ -46,18 +46,23 @@ function open(): PreparedWindow | null {
   const root = doc.createElement('div');
   root.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column';
   const layer = doc.createElement('div');
+  // App pages of this window's slots (extension-view-layer): over the shell, under its popups, as in the main window.
+  const pages = doc.createElement('div');
+  pages.dataset.slot = 'extension-view-layer';
+  pages.style.cssText = 'position:absolute;inset:0;pointer-events:none';
   const copySkin = () => {
     root.className = skinSource?.className ?? 'gugu-skin';
     layer.className = root.className;
+    pages.className = root.className;
   };
   copySkin();
   const skinObserver = new MutationObserver(copySkin);
   if (skinSource) skinObserver.observe(skinSource, { attributes: true, attributeFilter: ['class'] });
-  // 菜单、浮层、提示落在这扇窗里(不然会开在主窗上)。
-  doc.body.append(root, layer);
+  // 菜单、浮层、提示、App 页落在这扇窗里(不然会开在主窗上)。
+  doc.body.append(root, pages, layer);
   const stopHotkeys = bridgeHotkeys(doc);
   const stopGuestPress = installGuestPress(win);
-  const stopLayer = setAuxLayer(doc, layer);
+  const stopLayer = setAuxLayer(doc, layer, pages);
   return {
     win,
     name,
