@@ -2,7 +2,7 @@
 .ia-header { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
 .ia-header h2 { flex: 1; margin: 0; text-align: center; font-size: var(--font-body); font-weight: var(--font-weight-medium); }
 .ia-workspace { flex: 1; min-height: 0; display: flex; overflow: hidden; }
-.ia-stage { flex: 1; min-width: 0; position: relative; overflow: hidden; background: var(--image-bg); touch-action: none; cursor: crosshair; user-select: none; }
+.ia-stage { flex: 1; min-width: 0; position: relative; overflow: hidden; touch-action: none; cursor: crosshair; user-select: none; }
 .ia-plane { position: absolute; width: var(--ia-width); height: var(--ia-height); left: calc(50% + var(--ia-view-x)); top: calc(50% + var(--ia-view-y)); transform: translate(-50%, -50%) scale(var(--ia-scale)); transform-origin: center; }
 .ia-plane canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ia-toolbar { align-self: center; display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 12px 16px; padding: 4px 8px; border-radius: var(--radius-capsule); background: var(--card); box-shadow: var(--shadow-lift); }
