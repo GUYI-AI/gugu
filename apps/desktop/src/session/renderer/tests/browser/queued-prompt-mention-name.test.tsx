@@ -12,7 +12,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { until } from '../../../../../../../tests/support/awaitCondition'
-import { QueuedPromptsBand } from '@gugu/session-ui/react/components'
+import { QueuedPromptsBand, type QueuedPromptsBandProps } from '@gugu/session-ui/react/components'
 import {
   clearLocalSessionMentions,
   registerLocalSessionMentions,
@@ -46,7 +46,10 @@ afterEach(() => {
   clearLocalSessionMentions(URI)
 })
 
-function mount(text: string) {
+function mount(text: string, {
+  locked = false,
+  renderPromptText = (value) => queuedPromptView(value, URI),
+}: Pick<QueuedPromptsBandProps, 'renderPromptText'> & { locked?: boolean } = {}) {
   registerLocalSessionMentions(URI, [
     { id: 'd24d4986-40c5-479a-90be-cbc66cbd35e8', name: 'Claude 1' },
   ])
@@ -57,8 +60,8 @@ function mount(text: string) {
   root.render(
     <SessionLocalizationProvider>
       <QueuedPromptsBand
-        prompts={[{ id: 'q1', text, origin: 'typed' }]}
-        renderPromptText={(value) => queuedPromptView(value, URI)}
+        prompts={[{ id: 'q1', text, origin: 'typed', locked }]}
+        renderPromptText={renderPromptText}
         onEdit={(_id, value) => { editedText = value }}
         onDelete={() => {}}
         onReorder={() => {}}
@@ -90,6 +93,14 @@ test('点进去编辑,看到的仍是原文', async () => {
 
   await userEvent.click(page.getByText('@Claude 1', { exact: false }))
   expect(editedText).toBe(`@[Claude 1](${ADDRESS}) 你联系一下他`)
+})
+
+test.each([false, true])('uses the image-only label for whitespace with locked=%s', async (locked) => {
+  const renderPromptText = vi.fn(() => 'unexpected rendered text')
+  mount(' \t ', { locked, renderPromptText })
+  const imageOnly = page.getByText(/^(仅图片提示|Image-only prompt)$/)
+  await expect.element(imageOnly).toBeVisible()
+  expect(renderPromptText).not.toHaveBeenCalled()
 })
 
 test('改名之前发出去的老写法(裸 @user:<id>)照样显示成名字', async () => {
