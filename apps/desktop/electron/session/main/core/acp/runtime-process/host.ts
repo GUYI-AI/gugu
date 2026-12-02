@@ -436,6 +436,7 @@ export async function withEmdashMcpInjection<T extends { input: { sessionId: str
   extensionDelivery?: SessionExtensionDelivery;
   firstTurn?: EmdashSessionCapabilityInjection['firstTurn'];
   awaitToolsListed?: () => Promise<void>;
+  notices?: EmdashSessionCapabilityInjection['notices'];
 }> {
   const injector = getEmdashMcpInjector();
   // ⚠️ 档位必须在**调注入器之前**解析：会话包是在 spawn 那一刻物化的，晚一步递过去
@@ -517,6 +518,7 @@ export async function withEmdashMcpInjection<T extends { input: { sessionId: str
     platformAccessSessionId: injection.platformAccessSessionId,
     extensionDelivery: injection.extensionDelivery,
     awaitToolsListed: injection.awaitToolsListed,
+    notices: injection.notices,
   };
 }
 

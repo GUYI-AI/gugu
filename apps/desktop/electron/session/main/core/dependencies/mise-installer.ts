@@ -177,8 +177,17 @@ function environmentWithNode(env: NodeJS.ProcessEnv, nodeBin: string | undefined
   return nodeBin ? { ...env, PATH: nodeBin + path.delimiter + (env.PATH ?? '') } : env;
 }
 
+/**
+ * The first version number the installed executable prints for `--version`. A `v` prefix is part of how some print
+ * it: OpenCode 2.x prints `opencode v2.4.3`, and `\b` does not fall between `v` and `2`, so a bare `\b\d+` never
+ * matched it and every 2.x install was rejected as the wrong release.
+ */
+export function printedVersion(stdout: string): string | undefined {
+  return stdout.match(/(?:^|[^\w.])v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b/)?.[1];
+}
+
 function assertInstalledVersion(stdout: string, expected: string): void {
-  if (stdout.match(/\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\b/)?.[0] !== expected) {
+  if (printedVersion(stdout) !== expected) {
     throw new Error('Installed executable version does not match the selected release');
   }
 }

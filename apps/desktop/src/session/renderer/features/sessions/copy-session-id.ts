@@ -14,6 +14,6 @@ export async function copySessionId(sessionId: string): Promise<void> {
     toast({ title: translateSessionMessage('sidebar.sessionIdCopied') });
   } catch (error) {
     log.error({ error, sessionId }, 'copy session id failed');
-    toast({ title: translateSessionMessage('task.copyFailed'), description: safeFailureLine(String((error as Error)?.message ?? error)), variant: 'destructive' });
+    toast({ title: translateSessionMessage('session.copyFailed'), description: safeFailureLine(String((error as Error)?.message ?? error)), variant: 'destructive' });
   }
 }

@@ -29,7 +29,7 @@ const host = createAttachmentCreationHost({
       attachmentNames: request.attachments.map(file => file.name), beforeCommit });
     if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code });
   },
-  task: async (sessionId, ownerId) => {
+  session: async (sessionId, ownerId) => {
     const { readSessionRow } = await import('./service');
     const row = readSessionRow(sessionId);
     if (!row) return null;

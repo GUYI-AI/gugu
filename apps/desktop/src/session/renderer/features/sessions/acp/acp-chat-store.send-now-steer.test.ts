@@ -23,7 +23,7 @@ vi.mock('sonner', () => {
 vi.mock('@/lib/loading/LoadingIndicator', () => ({ LoadingIndicator: () => null }));
 vi.mock('@/lib/notices', async original => {
   const notices = await original<typeof import('@/lib/notices')>();
-  return { ...notices, notify: (notice: import('@/lib/notices').Notice) => { toasts.push(notice); return notices.notify(notice); } };
+  return { ...notices, notify: (notice: import('@/lib/notices').Notice) => { toasts.push({ ...notice, title: notices.noticeText(notice.title) }); return notices.notify(notice); } };
 });
 vi.mock('@renderer/lib/hooks/use-toast', async () => ({ toast: (await import('@/lib/notices')).notify }));
 

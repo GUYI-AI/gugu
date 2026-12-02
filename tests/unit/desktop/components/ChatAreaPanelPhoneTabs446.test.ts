@@ -39,7 +39,7 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
     getGroupCollab: vi.fn(async () => ({
       snapshot: {
         scheduler: { chat_id: 'g1', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-09-29T00:00:00.000Z' },
-        humans: [], agents: [], tasks: [],
+        humans: [], agents: [], sessions: [],
       },
       identities: [],
     })),

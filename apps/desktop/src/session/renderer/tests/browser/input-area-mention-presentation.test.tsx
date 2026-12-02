@@ -30,12 +30,12 @@ const members: GroupRosterCandidate[] = [
 
 let root: Root | null = null
 let host: HTMLDivElement | null = null
-const taskMentions = createLocalSessionMentionProvider()
+const sessionMentions = createLocalSessionMentionProvider()
 
-function TaskEditor() {
+function SessionEditor() {
   const { renderMentionIcon } = useSessionAgentCreationTools()
   return <MessageProvider locale="en-US" translate={translateSessionMessage}>
-    <ChatComposer editorOptions={{ inputTestId: 'task-mention-editor' }} mentionProvider={taskMentions}
+    <ChatComposer editorOptions={{ inputTestId: 'session-mention-editor' }} mentionProvider={sessionMentions}
       renderMentionIcon={renderMentionIcon} onSubmit={() => {}} onInputChange={() => {}} />
   </MessageProvider>
 }
@@ -95,8 +95,8 @@ describe('participant mention presentation', () => {
   })
 
   it('shows the task identity avatar in suggestions and only @name in its pill', async () => {
-    root!.render(<LocalizationProvider><TaskEditor /></LocalizationProvider>)
-    const input = page.getByTestId('task-mention-editor')
+    root!.render(<LocalizationProvider><SessionEditor /></LocalizationProvider>)
+    const input = page.getByTestId('session-mention-editor')
     await input.click()
     await userEvent.keyboard('@Claude')
     const option = page.getByRole('option', { name: /Claude/ })

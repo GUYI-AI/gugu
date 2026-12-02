@@ -59,7 +59,7 @@ const ring = () => harness.container.querySelector('[data-testid="message-read-r
 describe('task cards follow the current agent identity', () => {
   const at = '2026-11-02T08:00:00.000Z'
   const content = () => harness.container.querySelector<HTMLElement>('[data-testid="composer-card"]')!
-  const renderTask = async (card: TaskCard = CARD, createdAt = at, compactMobile = false, identityCreatedAt: string | null = at) => {
+  const renderSession = async (card: TaskCard = CARD, createdAt = at, compactMobile = false, identityCreatedAt: string | null = at) => {
     await act(async () => publishIdentityDirectory(identityCreatedAt ? { [card.agentUserId]: displayIdentity(card.agentUserId, {
       type: 'agent', display_name: card.agentName, owner_user_id: 'user-1', created_at: identityCreatedAt,
     }) } : {}, () => {}))
@@ -72,7 +72,7 @@ describe('task cards follow the current agent identity', () => {
 
   it.each(['zh-CN', 'en-US'] as const)('shows a bounded naming placeholder for a newly created identity (%s)', async (locale) => {
     setLocalePreference(locale)
-    await renderTask()
+    await renderSession()
     const placeholder = locale === 'zh-CN' ? '正在生成名称…' : 'Generating name…'
     expect(content().textContent).toContain(placeholder)
     expect(content().textContent).not.toContain('Codex 1')
@@ -84,7 +84,7 @@ describe('task cards follow the current agent identity', () => {
   })
 
   it.each([false, true])('updates an existing card from the identity directory without remounting (mobile=%s)', async (mobile) => {
-    await renderTask(CARD, at, mobile)
+    await renderSession(CARD, at, mobile)
     const card = content()
     await act(async () => publishIdentityDirectory({ [CARD.agentUserId]: displayIdentity(CARD.agentUserId, {
       type: 'agent', display_name: '研究助手', owner_user_id: 'user-1',
@@ -101,26 +101,26 @@ describe('task cards follow the current agent identity', () => {
   })
 
   it('uses identity age independently of the card message age', async () => {
-    await renderTask(CARD, '2026-11-02T07:00:00.000Z')
+    await renderSession(CARD, '2026-11-02T07:00:00.000Z')
     expect(content().textContent).toContain('正在生成名称…')
-    await renderTask(CARD, at, false, '2026-11-02T07:59:00.000Z')
+    await renderSession(CARD, at, false, '2026-11-02T07:59:00.000Z')
     expect(content().textContent).toContain('Codex 1')
     expect(content().textContent).not.toContain('正在生成名称…')
   })
 
   it('keeps explicit names and missing identities raw, and recognizes legacy engine defaults', async () => {
-    await renderTask({ ...CARD, agentName: 'Named at spawn' })
+    await renderSession({ ...CARD, agentName: 'Named at spawn' })
     expect(content().textContent).toContain('Named at spawn')
-    await renderTask(CARD, at, false, null)
+    await renderSession(CARD, at, false, null)
     expect(content().textContent).toContain('Codex 1')
     expect(content().textContent).not.toContain('正在生成名称…')
     const { agentType: _legacy, ...legacy } = CARD
-    await renderTask(legacy)
+    await renderSession(legacy)
     expect(content().textContent).toContain('正在生成名称…')
   })
 
   it('shows the placeholder on the first frame when identity creation is slightly ahead of the client clock', async () => {
-    await renderTask(CARD, at, false, '2026-11-02T08:00:00.150Z')
+    await renderSession(CARD, at, false, '2026-11-02T08:00:00.150Z')
     expect(content().textContent).toContain('正在生成名称…')
     expect(content().textContent).not.toContain('Codex 1')
   })

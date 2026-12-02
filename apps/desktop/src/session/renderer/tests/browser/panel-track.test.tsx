@@ -145,7 +145,7 @@ it('a sheet turned round part-way stays a sheet: its content on the moving edge,
   expect(slot.window.style.maskImage).toBe('');
 });
 
-it('on a track whose edges are lines (two cards), a fill going and turned round fades whole: no soft edge, still a sheet', async () => {
+it('on a track whose edges are lines (two cards), a fill going and turned round slides with its edge, opaque: no soft edge, no fade, still a sheet', async () => {
   const track = new PanelTrack([{ id: 'a', at: { size: 300 } }], 'x', 900);
   track.hardEdges = true;
   const { fill } = await mount(track);
@@ -153,12 +153,13 @@ it('on a track whose edges are lines (two cards), a fill going and turned round 
   let drawn = 600;
   while (drawn > 300) { await frame(); drawn = width(fill.place); }
   track.to({ a: { size: 300 } });
-  const read = await frames(track, () => ({ place: width(fill.place), content: width(fill.content), opacity: Number(getComputedStyle(fill.window).opacity), mask: fill.window.style.maskImage }));
+  const read = await frames(track, () => ({ place: width(fill.place), content: width(fill.content), opacity: Number(getComputedStyle(fill.window).opacity), mask: fill.window.style.maskImage, left: fill.content.getBoundingClientRect().left - fill.place.getBoundingClientRect().left }));
   expect(read.length).toBeGreaterThan(3);
   for (const at of read) {
     expect(at.mask).toBe('');
     expect(at.content).toBe(600);
-    expect(at.opacity).toBeCloseTo(at.place / 600, 1);
+    expect(at.opacity).toBe(1);
+    expect(Math.abs(at.left)).toBeLessThan(0.5);
   }
   expect(width(fill.place)).toBe(600);
 });

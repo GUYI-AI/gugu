@@ -276,7 +276,7 @@ function focusAndPinCommands(projectId: string, sessionPageStore: SessionPage, s
           ? rowPinOf(projectId, sessionData.id, { pinned: sessionData.isPinned === true, setPinned: (pinned) => void sessionPageStore?.setPinned(pinned) })
           : null;
         return {
-          label: translateSessionMessage(row?.pinned ? 'task.unpin' : 'task.pin'),
+          label: translateSessionMessage(row?.pinned ? 'session.unpin' : 'task.pin'),
           description: '',
           enabled: row != null,
           execute() {

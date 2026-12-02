@@ -6,8 +6,8 @@ const state = vi.hoisted(() => ({ row: { id: 'session', archivedAt: null as numb
 vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ get: () => state.row }) }) }) } }))
 vi.mock('@main/db/schema', () => ({ sessions: { id: 'id' } }))
 vi.mock('drizzle-orm', () => ({ eq: () => true }))
-vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/task-name', () => ({
-  boundTaskName: () => state.bound, knownTaskName: () => state.title,
+vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/session-name', () => ({
+  boundSessionName: () => state.bound, knownSessionName: () => state.title,
 }))
 import { passwordRequestPresentation } from '../../../../apps/desktop/electron/session/main/core/sessions/password-beta-presentation'
 

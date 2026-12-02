@@ -691,11 +691,11 @@ function failedCompactionEntries(record: Record<string, unknown>, uuid: string, 
 
 function subagentSpawn(id: string, toolUseId: string, launchName: string, input: Record<string, unknown> | null, result: Record<string, unknown>): NormalizedEvent {
   const title = [input?.name, input?.description, launchName].find((value): value is string => typeof value === 'string' && value !== '');
-  const task = [input?.description, input?.prompt].find((value): value is string => typeof value === 'string' && value !== '');
+  const session = [input?.description, input?.prompt].find((value): value is string => typeof value === 'string' && value !== '');
   return {
     kind: 'subagent', toolCallId: id, subagentSessionId: id,
     ...(title ? { title } : {}),
-    ...(task ? { inputSummary: task } : {}),
+    ...(session ? { inputSummary: session } : {}),
     status: result.isAsync === true ? 'completed' : 'in_progress',
     parentToolCallId: null, canCancel: false,
     ...(result.isAsync === true ? { background: true } : {}),

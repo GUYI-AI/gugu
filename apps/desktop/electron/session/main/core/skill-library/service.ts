@@ -6,17 +6,19 @@ import type { LibrarySkill, ProjectSkill } from '@shared/skill-library';
 import { listPlugins } from '../agents/plugin-registry';
 import { harnessSkillDirs, readHarnessSkills } from '../agents/skill-dirs';
 import type { SkillFolder } from '../agents/skill-folders';
-import { importedSkillsRoot } from './plan';
-import { planLibrarySkills } from './plan';
+import { importGroupOf, importedSkillsRoot, planLibrarySkills, sharedByDefault } from './plan';
 
 type Imported = { dir: string; from: string; path: string };
-const libraryKV = new KV<{ enabled: Record<string, boolean>; folders: string[]; imported: Imported[] }>('skill-library');
+/** `enabled`: the main list's switches, per skill. `shareAll`: each Imported source's switch (every agent, or only its own). */
+const libraryKV = new KV<{ enabled: Record<string, boolean>; folders: string[]; imported: Imported[]; shareAll: Record<string, boolean> }>('skill-library');
+const SKILL_FILE_LIMIT = 1024 * 1024;
 
 const real = (path: string) => fs.realpath(path).catch(() => path);
 
 
 /**
- * #1800 资源库 → 技能(见 `@shared/skill-library`)。存的只有三样:每个技能的开关、人加的文件夹、导入来的那几份的来处;
+ * #1800 资源库 → 技能(见 `@shared/skill-library`)。存的只有四样:主列表每个技能的开关、Imported 每个来源的开关、人加的文件夹、
+ * 导入来的那几份的来处;
  * 技能本身每次现读 —— 引用的就是原件,没有第二份状态会过期。
  */
 export class SkillLibraryService {
@@ -24,13 +26,15 @@ export class SkillLibraryService {
 
   /**
    * Every harness's own user-level folders, then folders the person added, then imports. One folder read by several
-   * harnesses (`~/.agents/skills`) is one row with all its readers. A shared home folder starts off: sharing it with the
-   * harnesses that do not read it themselves is the person's call (11-29 decision ②); a harness's own folder starts on.
+   * harnesses (`~/.agents/skills`) is one row with all its readers. Imported rows carry their source (`group`) and that
+   * source's switch; a source nobody switched keeps to itself when it is a harness (`sharedByDefault`).
    */
   async list(): Promise<LibrarySkill[]> {
     const enabled = (await libraryKV.get('enabled')) ?? {};
+    const shareAll = (await libraryKV.get('shareAll')) ?? {};
+    const harnesses = new Set(listPlugins().map((plugin) => plugin.metadata.id));
     const rows = new Map<string, LibrarySkill>();
-    const put = async (folder: SkillFolder, source: LibrarySkill['source'], on: boolean) => {
+    const put = async (folder: SkillFolder, source: LibrarySkill['source']) => {
       const id = await real(folder.dir);
       const known = rows.get(id);
       if (known) {
@@ -39,7 +43,7 @@ export class SkillLibraryService {
         }
         return;
       }
-      rows.set(id, { id, ...folder, source, enabled: enabled[id] ?? on });
+      rows.set(id, { id, ...folder, source, enabled: enabled[id] ?? true });
     };
     for (const plugin of listPlugins()) {
       const providerId = plugin.metadata.id;
@@ -48,26 +52,46 @@ export class SkillLibraryService {
       catch (error) { this.onProblem(`${providerId}: skill folders unavailable: ${(error as Error).message}`); continue; }
       for (const { dir, scope } of dirs.dirs) {
         for (const folder of readHarnessSkills(dir, dirs.builtIn, this.onProblem)) {
-          await put(folder, { kind: 'harness', readers: [providerId], root: dir, shared: scope === 'home' }, scope !== 'home');
+          await put(folder, { kind: 'harness', readers: [providerId], root: dir, shared: scope === 'home' });
         }
       }
     }
     for (const path of (await libraryKV.get('folders')) ?? []) {
       const parent = join(path, '..');
       const folder = readHarnessSkills(parent, [], this.onProblem).find((one) => one.dir === path);
-      if (folder) await put(folder, { kind: 'folder', path }, true);
+      if (folder) await put(folder, { kind: 'folder', path });
       else this.onProblem(`added skill folder is gone or has no valid SKILL.md: ${path}`);
     }
     const imported = (await libraryKV.get('imported')) ?? [];
     for (const folder of readHarnessSkills(importedSkillsRoot(), [], this.onProblem)) {
       const record = imported.find((row) => row.dir === folder.dir);
-      await put(folder, { kind: 'imported', from: record?.from ?? 'unknown', path: record?.path ?? folder.dir }, true);
+      await put(folder, { kind: 'imported', from: record?.from ?? 'unknown', path: record?.path ?? folder.dir });
     }
-    return [...rows.values()];
+    // The source is known once every reader of a folder is in (a shared home folder is found once per harness).
+    return [...rows.values()].map((row) => {
+      const group = importGroupOf(row.source);
+      return group === undefined ? row : { ...row, group, enabled: shareAll[group] ?? sharedByDefault(group, harnesses) };
+    });
   }
 
+  /** An Imported source's switch: its skills go to every agent, or only to its own. */
+  async setShared(group: string, value: boolean): Promise<void> {
+    if (!(await this.list()).some((skill) => skill.group === group)) throw new Error(`No Imported source: ${group}`);
+    await libraryKV.setOrThrow('shareAll', { ...((await libraryKV.get('shareAll')) ?? {}), [group]: value });
+  }
+
+  /** One SKILL.md, read only, from a folder the caller already proved is a skill it lists (`dirs`). */
+  async readSkill(dir: string, dirs: ReadonlySet<string>): Promise<string> {
+    if (!dirs.has(dir)) throw new Error(`Not a listed skill: ${dir}`);
+    const file = join(dir, 'SKILL.md');
+    const { size } = await fs.stat(file);
+    if (size > SKILL_FILE_LIMIT) throw new Error(`SKILL.md is larger than ${SKILL_FILE_LIMIT} bytes: ${file}`);
+    return fs.readFile(file, 'utf8');
+  }
+
+  /** A main-list skill's own switch (an Imported one follows its source: `setShared`). */
   async setEnabled(id: string, value: boolean): Promise<void> {
-    if (!(await this.list()).some((skill) => skill.id === id)) throw new Error(`Skill not in the library: ${id}`);
+    if (!(await this.list()).some((skill) => skill.id === id && skill.group === undefined)) throw new Error(`Not a main-list skill: ${id}`);
     await libraryKV.setOrThrow('enabled', { ...((await libraryKV.get('enabled')) ?? {}), [id]: value });
   }
 
@@ -111,14 +135,14 @@ export class SkillLibraryService {
   }
 
   /**
-   * What goes into one session of `providerId` working in `projectDir`: the enabled skills, minus every name this harness
-   * already reads itself there (its own copy wins, and the same folder is never mounted twice). One per name.
+   * What goes into one session of `providerId` working in `projectDir` (`planLibrarySkills`): the main list's enabled
+   * skills and the Imported sources it may have, minus every name this harness already reads itself there. One per name.
    */
   async forSession(providerId: string, projectDir?: string): Promise<{ skills: LibrarySkill[]; own: string[] }> {
     const dirs = await harnessSkillDirs(providerId, projectDir ? { projectDir } : {});
     const own = new Set<string>();
     for (const { dir } of dirs.dirs) for (const folder of readHarnessSkills(dir, dirs.builtIn)) own.add(folder.name);
-    const skills = planLibrarySkills(await this.list(), own);
+    const skills = planLibrarySkills(await this.list(), own, providerId);
     return { skills, own: [...own] };
   }
 

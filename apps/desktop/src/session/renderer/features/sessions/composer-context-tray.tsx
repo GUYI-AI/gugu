@@ -75,7 +75,7 @@ export const ComposerProjectPicker = observer(function ComposerProjectPicker({
   const selectedName = selectedId
     ? accountProjectsStore.projectOfLocal(selectedId)?.name || projectDisplayName(getProjectStore(selectedId))
     : null;
-  const displayName = selectedId ? (selectedName || translate('task.projectFallbackName')) : null;
+  const displayName = selectedId ? (selectedName || translate('session.projectFallbackName')) : null;
   const twins = nameTwinIds(projects.map((p) => ({ id: p.chatId, name: p.name })));
 
   return (
@@ -84,7 +84,7 @@ export const ComposerProjectPicker = observer(function ComposerProjectPicker({
         render={
           <button type="button" className={sessionComposerTrayTriggerClassName}>
             <Folder className="size-3 shrink-0" />
-            <span className="max-w-[240px] truncate">{selectedId ? displayName : translate('task.projectNone')}</span>
+            <span className="max-w-[240px] truncate">{selectedId ? displayName : translate('session.projectNone')}</span>
             <ChevronDown className="size-3 shrink-0" />
           </button>
         }
@@ -100,21 +100,21 @@ export const ComposerProjectPicker = observer(function ComposerProjectPicker({
             <MenuSearch
               value={projectQuery}
               onChange={setProjectQuery}
-              placeholder={translate('task.projectSearchPlaceholder')}
+              placeholder={translate('session.projectSearchPlaceholder')}
               className="top-0"
             />
             <div className="max-h-64 overflow-y-auto py-1">
               {allowNone ? (
                 <DropdownMenuItem onClick={() => onSelect(undefined)}>
                   <X className="size-3.5" />
-                  <span>{translate('task.projectSkip')}</span>
+                  <span>{translate('session.projectSkip')}</span>
                 </DropdownMenuItem>
               ) : null}
               {/* 读不到:一行读不到 + 重试,下面仍列上次读到的那份(与侧栏同一个样子)。 */}
               <AccountProjectsError className="px-3 py-2 text-xs" />
               {visibleProjects.length === 0 && projects.length > 0 ? (
                 <div className="px-3 py-2 text-xs text-foreground-muted">
-                  {translate('task.projectNoMatch')}
+                  {translate('session.projectNoMatch')}
                 </div>
               ) : null}
               {visibleProjects.map((p) => (
