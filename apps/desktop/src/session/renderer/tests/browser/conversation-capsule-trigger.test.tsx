@@ -114,6 +114,13 @@ it.each(['switch-alpha', '群详情入口提示验收：一个超过页签宽度
   const label = text.getBoundingClientRect();
   expect(dot.left - label.right).toBeCloseTo(2, 1);
   expect(dot.right).toBeLessThanOrEqual(title.parentElement!.getBoundingClientRect().right);
+  for (let ancestor = title.parentElement; ancestor; ancestor = ancestor.parentElement) {
+    if (['hidden', 'clip'].includes(getComputedStyle(ancestor).overflowY)) {
+      const clip = ancestor.getBoundingClientRect();
+      expect(dot.top).toBeGreaterThanOrEqual(clip.top);
+      expect(dot.bottom).toBeLessThanOrEqual(clip.bottom);
+    }
+  }
   if (name !== 'switch-alpha') expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
 });
 

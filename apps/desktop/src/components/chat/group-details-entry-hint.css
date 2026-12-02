@@ -19,6 +19,11 @@
   inset-inline-end: 0;
 }
 
+/* The name already owns its ellipsis; the outer title must not clip the circle above its line box. */
+[data-chat-workspace-conversation-tab] [data-tool-tab-title]:has(.group-details-entry-dot) {
+  overflow: visible;
+}
+
 .group-details-entry-row {
   position: relative;
   overflow: hidden;
