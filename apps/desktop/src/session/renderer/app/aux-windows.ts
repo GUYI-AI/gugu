@@ -15,8 +15,22 @@ export type AuxTabContent = { kind: 'tab'; projectId: string; sessionId: string;
 /** 单独成窗的一个对话里的一枚页签(群文件夹、App、文件、话题):装在那个对话页签存储(`home`)里哪一格。 */
 export type AuxChatTabContent = { kind: 'chat-tab'; chatId: string; paneId: string; home: PaneLayoutStore };
 
-/** 一扇窗装的:一整块(一个会话 / 一个 App / 一个对话),或一枚页签。 */
-export type AuxWindowContent = WindowableContent | AuxTabContent | AuxChatTabContent;
+/**
+ * 单独成窗的看图(像微信那样点开图片就是一扇小窗):窗里只有查看器本身。查看器归壳(ImagePreviewProvider),
+ * 它经桥要一扇窗、把自己画进去;`onClosed`:人关了这扇窗,查看器跟着收。全 app 只有一扇,再点一张图就在这扇里换。
+ */
+export type AuxImageContent = { kind: 'image'; title: string; onClosed: () => void };
+
+/** 一扇窗装的:一整块(一个会话 / 一个 App / 一个对话)、一枚页签,或一个看图的查看器。 */
+export type AuxWindowContent = WindowableContent | AuxTabContent | AuxChatTabContent | AuxImageContent;
+
+/** 一扇窗的大小与位置(屏幕坐标);没给 = 默认大小,系统摆位置。 */
+export type AuxWindowBounds = { width: number; height: number; left?: number; top?: number };
+
+/** 装的是屏上的一块(会话、App、对话)= 它在窗里就不在屏上;页签、看图不是。 */
+export function isBlockWindow(content: AuxWindowContent): content is WindowableContent {
+  return content.kind === 'session' || content.kind === 'app' || content.kind === 'chat';
+}
 
 export type AuxWindow = {
   id: string;
@@ -25,6 +39,10 @@ export type AuxWindow = {
   handle: Window | null;
   /** 拖到窗口外松手的那一点(屏幕坐标):窗开在那里。 */
   at?: { screenX: number; screenY: number };
+  /** 这扇窗要的大小与位置(看图按图的比例);没给 = 默认。 */
+  bounds?: AuxWindowBounds;
+  /** 窗里的东西画好了(各页自己报,markDrawn):窗是藏着建的,画好了才露出来。 */
+  drawn: boolean;
 };
 
 let nextWindow = 1;
@@ -47,13 +65,33 @@ class AuxWindowStore {
       remove: action,
       setHandle: action,
       setFocused: action,
+      markDrawn: action,
+      update: action,
     });
   }
 
-  add(content: AuxWindowContent, at?: AuxWindow['at']): string {
+  add(content: AuxWindowContent, at?: AuxWindow['at'], bounds?: AuxWindowBounds): string {
     const id = `w${nextWindow++}`;
-    this.windows.set(id, { id, content, handle: null, ...(at ? { at } : {}) });
+    this.windows.set(id, { id, content, handle: null, drawn: false, ...(at ? { at } : {}), ...(bounds ? { bounds } : {}) });
     return id;
+  }
+
+  /** 窗里的东西画好了:藏着的窗可以露出来了(aux-window-host)。 */
+  markDrawn(id: string): void {
+    const window = this.windows.get(id);
+    if (window && !window.drawn) this.windows.set(id, { ...window, drawn: true });
+  }
+
+  /** 同一扇窗换装的东西(看图在已开的那扇里换一张):内容与大小换掉,窗不重开。 */
+  update(id: string, content: AuxWindowContent, bounds?: AuxWindowBounds): void {
+    const window = this.windows.get(id);
+    if (window) this.windows.set(id, { ...window, content, ...(bounds ? { bounds } : {}) });
+  }
+
+  /** 看图那扇窗(全 app 只有一扇)。 */
+  imageWindow(): AuxWindow | undefined {
+    for (const window of this.windows.values()) if (window.content.kind === 'image') return window;
+    return undefined;
   }
 
   remove(id: string): AuxWindow | undefined {
@@ -112,7 +150,7 @@ class AuxWindowStore {
   windowOf(content: ScreenBlockContent): AuxWindow | undefined {
     const key = contentKey(content);
     for (const window of this.windows.values()) {
-      if (window.content.kind !== 'tab' && window.content.kind !== 'chat-tab' && contentKey(window.content) === key) return window;
+      if (isBlockWindow(window.content) && contentKey(window.content) === key) return window;
     }
     return undefined;
   }

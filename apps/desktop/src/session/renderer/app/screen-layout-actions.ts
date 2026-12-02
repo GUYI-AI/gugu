@@ -1,4 +1,4 @@
-import { comparer, observable, reaction, runInAction } from 'mobx';
+import { comparer, observable, reaction, runInAction, when } from 'mobx';
 import { onViewStateAccount, readViewState, takeLegacyLocalStorageForAccount, writeViewState, type ViewPanel } from '@/lib/viewStateTable';
 import { appPlacementStore } from '@renderer/features/extensions/app-placement-store';
 import type { PaneEdge } from '@renderer/features/tabs/pane-layout-tree';
@@ -11,7 +11,7 @@ import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-
 import { cancelComposerVerb, taskDispatchDraftKey } from '@renderer/features/sessions/composer-verb-tag';
 import { MIN_PANE_HEIGHT_PX, MIN_PANE_WIDTH_PX, type PaneLayoutStore } from '@renderer/features/tabs/pane-layout-store';
 import { minExtent, paneExtent, removePane } from '@renderer/features/tabs/pane-layout-tree';
-import { auxWindows, type TabWindowHome } from './aux-windows';
+import { auxWindows, type AuxImageContent, type AuxWindowBounds, type TabWindowHome } from './aux-windows';
 import { readChatSummaries } from '@/lib/chatSummariesBridge';
 import { subscribeChatRemovals } from '@/lib/chatRemovalBridge';
 import { isScreenView } from './screen-views';
@@ -541,9 +541,47 @@ export function windowClosed(windowId: string): void {
     window.content.home.returnFromWindow(window.content.paneId);
     return;
   }
+  // 看图的窗关了:查看器跟着收(它不在屏上,屏不动)。
+  if (window.content.kind === 'image') {
+    window.content.onClosed();
+    return;
+  }
   refillScreen();
   // 导航刚才指着窗里那条会话:跟回这屏(❌ 左边高亮、「当前会话」的命令对着一条哪儿都不在的会话)。
   followFocus();
+}
+
+/** 壳那边的看图查看器要的那扇窗(桥 openImageWindow):它画进 `win`,画好了报 `drawn`,自己收了就 `close`。 */
+export type ImageWindowHandle = { win: Window; drawn: () => void; close: () => void };
+
+/**
+ * 看图单独成窗(owner 12-02:像微信那样点开图片就是一扇小窗):和会话、对话同一套窗 —— 藏着建、画好了才露出来,
+ * 先用预热好的那扇(aux-window-pool)。全 app 只一扇:已经开着就在那扇里换(换大小、换标题、提到前面),不另开。
+ * `onClosed`:人关了这扇窗(红灯、关闭钮)时调,查看器据此收掉。
+ */
+export function openImageWindow(spec: { title: string; bounds: AuxWindowBounds; onClosed: () => void }): Promise<ImageWindowHandle> {
+  const content: AuxImageContent = { kind: 'image', title: spec.title, onClosed: spec.onClosed };
+  const existing = auxWindows.imageWindow();
+  const id = existing ? existing.id : auxWindows.add(content, undefined, spec.bounds);
+  if (existing) {
+    auxWindows.update(id, content, spec.bounds);
+    existing.handle?.focus();
+  }
+  return when(() => !auxWindows.windows.has(id) || auxWindows.windows.get(id)?.handle != null).then(() => {
+    const handle = auxWindows.windows.get(id)?.handle;
+    if (!handle) throw new Error('the image window could not be opened');
+    return {
+      win: handle,
+      drawn: () => auxWindows.markDrawn(id),
+      // Only the content still in it may close it (a newer picture reuses the same window).
+      close: () => { if (auxWindows.windows.get(id)?.content === content) windowClosedByContent(id); },
+    };
+  });
+}
+
+/** 窗里的东西自己收了(查看器关了):这扇窗关掉;❌ 再回头通知它自己(onClosed 是给人关窗那一下的)。 */
+function windowClosedByContent(windowId: string): void {
+  auxWindows.remove(windowId);
 }
 
 /** 系统焦点到了这扇子窗:快捷键只给它;导航指向窗里那条会话(左边列表高亮、「当前会话」的命令都对着它)。 */

@@ -152,3 +152,14 @@
   height: 100%;
   object-fit: cover;
 }
+
+/* @@@image-window - the viewer in a window of its own (ImagePreviewProvider): the window has no title bar of the app's
+   own, so the viewer's top bar is where the window is dragged; its buttons stay buttons. It starts clear of the Mac's
+   traffic lights (--aux-leading-reserve, set on a pop-out's body by aux-window-pool; 0 elsewhere). */
+.pswp[data-own-window] .gg-image-viewer__bar {
+  -webkit-app-region: drag;
+  padding-left: max(16px, var(--aux-leading-reserve, 0px));
+}
+.pswp[data-own-window] .gg-image-viewer__bar :is(button, a, [role='button']) {
+  -webkit-app-region: no-drag;
+}
