@@ -24,7 +24,7 @@ describe.skipIf(!electron)('shared local projection with real Electron', () => {
       '@main/lib/logger': 'export const log={warn(){}}',
       '../sessions/session-events': 'export const sessionEvents={on(){}}',
       '../projects/project-events': 'export const projectEvents={on(){}}',
-      './projection-session': 'export async function projectionTaskProject(){return "fixture-project"}',
+      './projection-session': 'export async function projectionSessionProject(){return "fixture-project"}',
       './app-programs-elsewhere': 'export function knownSessionMachine(){return undefined}',
     };
     await build({ entryPoints: [path.join(support, 'projection-electron.ts')], outfile: path.join(temporary, 'main.cjs'),
