@@ -1,3 +1,4 @@
+import type { PaneStore } from '@renderer/features/tabs/pane-store'
 import { createContext } from 'react'
 
 /**
@@ -12,3 +13,6 @@ import { createContext } from 'react'
 export const SentMessageSurface = createContext(false)
 
 export const widgetTabId = (widgetId: string, inTimeline: boolean) => inTimeline ? `widget:${widgetId}:timeline` : `widget:${widgetId}`
+
+/** The pane a mounted widget is drawn in, including a copy in a task timeline or another window. */
+export const widgetPanes = new WeakMap<Element, PaneStore>()
