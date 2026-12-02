@@ -57,7 +57,7 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
     }
     let row = await readProvision()
     if (row.provisioned_agent_user_id && !row.agent_user_id) throw new Error('The agent bound to this creation was removed; a retry cannot recreate its identity')
-    if (row.phase === 'queued' || row.phase === 'failed') {
+    if (['queued', 'failed'].includes(row.phase)) {
       // The DB grants retries only for an explicitly selected, truly failed member. Reuse
       // its operation, provision and immutable Agent/DM binding, as the desktop saga does.
       const retry = row.phase === 'failed'
@@ -70,7 +70,7 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
     await tick()
     const { data: command, error: commandError } = await cloud.identity.from('gugu_device_commands').select('status,error').eq('id', row.create_command_id).single()
     if (commandError) throw new Error(commandError.message)
-    if (command.status !== 'done' && command.status !== 'error') throw new Error('Phone agent creation has not finished; check session_children before retrying')
+    if (!['done', 'error'].includes(command.status)) throw new Error('Phone agent creation has not finished; check session_children before retrying')
     row = first(await cloud.rpc('identity', 'settle_agent_provision_terminal', { p_provision_id: row.id }))
     if (row.phase === 'failed') throw new Error(row.error || 'Phone agent creation failed')
     await cloud.rpc('identity', 'complete_agent_provision', { p_provision_id: row.id })
@@ -89,15 +89,11 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
       } catch (error) { agent.birthGroup = { chatId: request.birthGroupChatId, status: 'failed', error: error.message } }
     }
     await store.save()
-    if (request.deferredAttachmentInput) {
-      request.result = snapshot(agent)
-      await store.save(); publish()
-      return request.result
+    if (!request.deferredAttachmentInput) {
+      const id = stableId(request.operationId, 'initial-task')
+      if (caller) await admit({ id, agentUserId: agent.agentUserId, prompt: buildSessionDirectEnvelope({ senderSessionId: caller.sessionId, senderTitle: caller.name, messageId: id, content: request.prompt, at: formatDeliveryTimestamp(new Date().toISOString()) }), ...(request.inputDataProof ? { inputDataProof: request.inputDataProof } : {}), route: { kind: 'session-direct', caller, sourceMessageId: id } })
+      else await admit({ id, agentUserId: agent.agentUserId, prompt: request.prompt, route: { kind: 'task', senderUserId: ownerId, personalAdmission: 'owner-input' } })
     }
-    const id = stableId(request.operationId, 'initial-task')
-    const source = caller ?? { sessionId: agent.sessionId, name: '主人', deviceId, agentUserId: ownerId }
-    if (caller) await admit({ id, agentUserId: agent.agentUserId, prompt: buildSessionDirectEnvelope({ senderSessionId: source.sessionId, senderTitle: source.name, messageId: id, content: request.prompt, at: formatDeliveryTimestamp(new Date().toISOString()) }), ...(request.inputDataProof ? { inputDataProof: request.inputDataProof } : {}), route: { kind: 'session-direct', caller, sourceMessageId: id } })
-    else await admit({ id, agentUserId: agent.agentUserId, prompt: request.prompt, route: { kind: 'task', senderUserId: ownerId, personalAdmission: 'owner-input' } })
     request.result = snapshot(agent)
     await store.save(); publish()
     return request.result
