@@ -1,6 +1,8 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readStateFile, writeStateFile } from '../../../../apps/desktop/electron/app-state';
 
@@ -12,6 +14,38 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
+});
+
+describe('desktop app-state wiring', () => {
+  it('resolves userData when each read or write happens', () => {
+    const alternate = mkdtempSync(join(dir, 'alternate-'));
+    let userData = dir;
+    const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8');
+    const start = source.indexOf('function appStatePath(): string {');
+    const end = source.indexOf('let hostThemeColors:', start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const { outputText } = ts.transpileModule(source.slice(start, end) + '\n({ readAppState, writeAppState })', {
+      compilerOptions: { target: ts.ScriptTarget.ES2022 },
+    });
+    const state = runInNewContext(outputText, {
+      app: { getPath: (name: string) => {
+        expect(name).toBe('userData');
+        return userData;
+      } },
+      join,
+      readStateFile,
+      writeStateFile,
+    }) as { readAppState: () => unknown; writeAppState: (value: Record<string, unknown>) => void };
+
+    state.writeAppState({ windowTone: 'dark' });
+    userData = alternate;
+    expect(state.readAppState()).toEqual({});
+    state.writeAppState({ windowTone: 'light' });
+    expect(state.readAppState()).toEqual({ windowTone: 'light' });
+    userData = dir;
+    expect(state.readAppState()).toEqual({ windowTone: 'dark' });
+  });
 });
 
 describe('app-state file', () => {
