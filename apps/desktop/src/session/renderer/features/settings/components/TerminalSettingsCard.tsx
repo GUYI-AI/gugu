@@ -101,12 +101,13 @@ const isMac = isMacHost();
 const installedFonts = replica({
   name: 'installedFonts',
   scope: 'device',
-  read: async () => {
-    const result = await rpc.app.listInstalledFonts({ refresh: true });
-    if (!result?.success || !Array.isArray(result.fonts)) throw new Error('Could not list installed fonts');
-    return Array.from(new Set(result.fonts.map((font) => font.trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
-  },
+  read: async () => installedFontNames(await rpc.app.listInstalledFonts({ refresh: true })),
 });
+
+function installedFontNames(result: { success?: boolean; fonts?: string[] } | null | undefined): string[] {
+  if (!result?.success || !Array.isArray(result.fonts)) throw new Error('Could not list installed fonts');
+  return Array.from(new Set(result.fonts.map(font => font.trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+}
 
 const TerminalSettingsCard: React.FC = () => {
   const api = useAppSettingsKey('terminal');
