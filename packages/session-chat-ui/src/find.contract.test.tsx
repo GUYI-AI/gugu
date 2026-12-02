@@ -142,4 +142,22 @@ describe('ChatView find', () => {
       m.dispose();
     }
   });
+
+  it('steps relative to the current match after older history is prepended', async () => {
+    const current = { ...turn('current-turn', [msg('current-match', 'user', NEEDLE)]), seq: 2 };
+    const older = { ...turn('older-turn', [msg('older-match', 'user', NEEDLE)]), seq: 1 };
+    const m = await mount([current]);
+    try {
+      expect(m.view.find(NEEDLE)).toEqual({ currentIndex: 1, total: 1 });
+      await until('current match is highlighted', highlightedRow, (id) => id === 'current-match');
+      m.state.transcript.history.prepend([older]);
+
+      expect(m.view.findStep('prev')).toEqual({ currentIndex: 1, total: 2 });
+      await until('older match is highlighted', highlightedRow, (id) => id === 'older-match');
+      expect(m.view.findStep('next')).toEqual({ currentIndex: 2, total: 2 });
+      await until('original match is highlighted again', highlightedRow, (id) => id === 'current-match');
+    } finally {
+      m.dispose();
+    }
+  });
 });
