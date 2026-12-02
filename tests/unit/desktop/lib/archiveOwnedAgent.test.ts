@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
-  agent: { device_id: 'retired-host' } as { device_id: string | null },
+  agent: { device_id: 'retired-host', removed_at: null, session_archived_at: null, session_lifecycle_revision: 3 } as { device_id: string | null; removed_at: string | null; session_archived_at: string | null; session_lifecycle_revision: number },
   registered: true,
   directoryError: null as { message: string } | null,
   binding: [] as unknown,
@@ -47,7 +47,7 @@ const { archiveOwnedAgent, confirmOwnedAgentArchive } = await import('@/lib/agen
 
 beforeEach(() => {
   vi.resetAllMocks()
-  mocks.agent = { device_id: 'retired-host' }
+  mocks.agent = { device_id: 'retired-host', removed_at: null, session_archived_at: null, session_lifecycle_revision: 3 }
   mocks.registered = true
   mocks.directoryError = null
   mocks.binding = []
@@ -60,9 +60,10 @@ beforeEach(() => {
   mocks.machineRpc.mockReturnValue(host)
   mocks.sessionOfAgent.mockRejectedValue(new Error('temporarily unreachable'))
   mocks.archiveSession.mockResolvedValue({ archived: [{ projectId: 'project', sessionId: 'session' }], unreached: [] })
-  mocks.rpc.mockImplementation(async (name: string, args: { p_user_id: string; p_remove_social_identity: boolean }) => {
+  mocks.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
     if (name === 'my_app_agent') return { data: mocks.binding, error: mocks.bindingError }
     if (name === 'archive_user') return { data: { user_id: args.p_user_id, remove_social_identity: args.p_remove_social_identity, removed_at: args.p_remove_social_identity ? '2026-12-02T12:00:00Z' : null }, error: null }
+    if (name === 'set_agent_session_archival') return { data: { agent_user_id: args.p_agent_user_id, operation_id: args.p_operation_id, revision: args.p_revision, archived_at: '2026-12-02T12:00:00Z' }, error: null }
     throw new Error(`Unexpected RPC: ${name}`)
   })
 })
@@ -75,16 +76,18 @@ describe('owned agent archive host authority', () => {
   it('archives the retired assistant in the cloud while its permanently stopped host remains registered', async () => {
     retire()
     await archiveOwnedAgent('assistant')
-    expect(mocks.rpc).toHaveBeenCalledWith('archive_user', { p_user_id: 'assistant', p_remove_social_identity: true })
+    expect(mocks.rpc).toHaveBeenCalledWith('set_agent_session_archival', expect.objectContaining({ p_agent_user_id: 'assistant', p_device_id: 'retired-host', p_revision: 4,
+      p_intervals: [expect.objectContaining({ restored_at: null, db_time: 'archived_at' })] }))
+    expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
     expect(mocks.rpcOn).not.toHaveBeenCalled()
     expect(mocks.sessionOfAgent).not.toHaveBeenCalled()
   })
 
-  it('opens the orphan confirmation before any attempt to connect to a retired host', async () => {
+  it('opens a retained-identity confirmation before any attempt to connect to a retired host', async () => {
     retire()
-    mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, true))
+    mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, false))
     expect(await confirmOwnedAgentArchive('assistant', 'Former assistant', archiveOwnedAgent)).toBe(true)
-    expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ identity: 'only' }))
+    expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ identity: 'keep', description: 'confirmations.archiveRetiredAssistant' }))
     expect(mocks.rpcOn).not.toHaveBeenCalled()
   })
 
@@ -157,9 +160,61 @@ describe('owned agent archive host authority', () => {
     await expect(archiveOwnedAgent('assistant')).rejects.toThrow('archive denied')
   })
 
-  it('does not claim local task archival when only the retired cloud identity can be removed', async () => {
+  it('keeps the retired identity even when the caller explicitly requests retained archival', async () => {
     retire()
-    await expect(archiveOwnedAgent('assistant', { removeSocialIdentity: false })).rejects.toThrow('archiveAgentNoTask')
+    await archiveOwnedAgent('assistant', { removeSocialIdentity: false })
+    expect(mocks.rpc).toHaveBeenCalledWith('set_agent_session_archival', expect.anything())
+    expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
+  })
+
+  it('refuses removal of a retired identity through the archive action', async () => {
+    retire()
+    await expect(archiveOwnedAgent('assistant', { removeSocialIdentity: true })).rejects.toThrow('must keep its identity')
+    expect(mocks.rpc.mock.calls.some(([name]) => name !== 'my_app_agent')).toBe(false)
+  })
+
+  it('is idempotent when the retired identity is already archived', async () => {
+    retire()
+    mocks.agent.session_archived_at = '2026-12-02T12:00:00Z'
+    await archiveOwnedAgent('assistant')
+    expect(mocks.rpc.mock.calls.some(([name]) => name !== 'my_app_agent')).toBe(false)
+  })
+
+  it('does not try to restore an already removed identity', async () => {
+    retire()
+    mocks.agent.removed_at = '2026-12-02T12:00:00Z'
+    await expect(archiveOwnedAgent('assistant')).rejects.toThrow('already been removed')
+    expect(mocks.rpc.mock.calls.some(([name]) => name !== 'my_app_agent')).toBe(false)
+  })
+
+  it('fails when the cloud lifecycle revision cannot be verified', async () => {
+    retire()
+    mocks.agent.session_lifecycle_revision = NaN
+    await expect(archiveOwnedAgent('assistant')).rejects.toThrow('state could not be verified')
+    expect(mocks.rpc.mock.calls.some(([name]) => name !== 'my_app_agent')).toBe(false)
+  })
+
+  it('propagates a concurrent lifecycle revision conflict without removing identity', async () => {
+    retire()
+    mocks.rpc.mockImplementation(async (name: string) => name === 'my_app_agent'
+      ? { data: mocks.binding, error: null }
+      : { data: null, error: { message: 'Stale session archival revision', code: '40001' } })
+    await expect(archiveOwnedAgent('assistant')).rejects.toMatchObject({ code: '40001' })
+    expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
+  })
+
+  it('rejects a mismatched cloud receipt instead of claiming success', async () => {
+    retire()
+    mocks.rpc.mockImplementation(async (name: string) => name === 'my_app_agent'
+      ? { data: mocks.binding, error: null }
+      : { data: { agent_user_id: 'other', revision: 4, archived_at: '2026-12-02T12:00:00Z' }, error: null })
+    await expect(archiveOwnedAgent('assistant')).rejects.toThrow('receipt does not match')
+  })
+
+  it('does not fall back to removing a retired identity whose device binding is missing', async () => {
+    retire()
+    mocks.agent.device_id = null
+    await expect(archiveOwnedAgent('assistant')).rejects.toThrow('state could not be verified')
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
   })
 
