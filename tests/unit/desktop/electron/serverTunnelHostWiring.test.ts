@@ -19,7 +19,7 @@ function setup(SERVER_MODE: boolean) {
   const TUNNEL_OPEN_RPC_TYPE = 'tunnel.open'
   const forward = vi.fn<Rpc>(() => ({ opened: true }))
   const endpoint: Endpoint = { rpcHandlers: () => ({ [TUNNEL_OPEN_RPC_TYPE]: forward }) }
-  const startTunnelEndpoint = vi.fn(async () => endpoint)
+  const startTunnelEndpoint = vi.fn(async (_input: { deviceId(): Promise<string | null> }) => endpoint)
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() }
   const modules: Record<string, unknown> = {
     electron: { app: { isPackaged: false, getAppPath: () => '/app', getPath: () => '/account' } },
@@ -55,6 +55,7 @@ describe('server tunnel host wiring', () => {
     expect(f.tunnelRpcHandlers()).toEqual({})
     f.ensureServerTunnelEndpoint()
     expect(f.localDeviceId).not.toHaveBeenCalled()
+    expect(f.startTunnelEndpoint).not.toHaveBeenCalled()
   })
 
   it('reads the current failure and endpoint from a previously registered RPC', async () => {
@@ -74,9 +75,22 @@ describe('server tunnel host wiring', () => {
     f.localDeviceId.mockResolvedValueOnce('device')
     f.ensureServerTunnelEndpoint()
     await vi.waitFor(() => expect(f.currentEndpoint()).toBe(f.endpoint))
+    const [endpointInput] = f.startTunnelEndpoint.mock.calls[0]
+    await expect(endpointInput.deviceId()).resolves.toBe('device')
     f.ensureServerTunnelEndpoint()
     expect(f.localDeviceId).toHaveBeenCalledTimes(2)
     expect(start(payload, context)).toEqual({ opened: true })
     expect(f.forward).toHaveBeenCalledExactlyOnceWith(payload, context)
+  })
+
+  it('returns the eventual endpoint start error from the registered RPC', async () => {
+    const f = setup(true)
+    const open = f.tunnelRpcHandlers()[f.TUNNEL_OPEN_RPC_TYPE]
+    f.localDeviceId.mockResolvedValueOnce('device')
+    f.startTunnelEndpoint.mockRejectedValueOnce(new Error('late bridge problem'))
+    f.ensureServerTunnelEndpoint()
+    await vi.waitFor(() => expect(open({ target: 'request' }, { origin: 'peer' })).toEqual({
+      error: { code: 'tunnel_unavailable', message: '远程隧道起不来:late bridge problem' },
+    }))
   })
 })

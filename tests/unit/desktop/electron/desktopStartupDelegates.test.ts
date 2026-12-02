@@ -187,13 +187,17 @@ describe('desktop startup delegates', () => {
       getSupabaseAnonKey: () => 'anon',
       closureV2Auth: (auth: unknown) => auth,
     }
-    const createDesktopClosureV2Host = runInNewContext(outputText, { exports: {}, require: () => imports, process: { env: {} } })
+    const createFactory: typeof import('../../../../apps/desktop/electron/account-closure-host').createDesktopClosureV2Host =
+      runInNewContext(outputText, { exports: {}, require: () => imports, process: { env: {} } })
+    const createDesktopClosureV2Host = vi.fn(createFactory)
     const globals = {
       createDesktopClosureV2Host, desktopClosureReady: boot, loadEmdashBridge,
       desktopClosureHost: noop, localDeviceId: noop, bootedSessionLife: noop, accountId,
       pushedHumanAuth: pending,
     }
     const read = wiring<() => Promise<object>>('desktopClosureV2Host', globals)
+    const [readDeps] = createDesktopClosureV2Host.mock.calls[0]
+    expect(readDeps().humanAuthUserId).toBe(accountId)
     const first = read()
     const second = read()
     expect(loadEmdashBridge).not.toHaveBeenCalled()
