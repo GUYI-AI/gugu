@@ -1,7 +1,9 @@
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { commandRegistry } from '@renderer/lib/commands/registry';
-import { isScreenView, leaveSplit, openInWindow, showSessionBeside } from '@renderer/app/screen-layout-actions';
+import { isScreenView, leaveSplit, openInWindow, showInWindow, showSessionBeside } from '@renderer/app/screen-layout-actions';
+import { placeWindowId } from '@renderer/app/aux-windows';
+import { ColumnPlace } from './inner-sidebar-fold';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { blockKey } from '@/lib/sidebarJoinedGroups';
 import { AlertTriangle, LayoutGrid, PanelLeft, Sparkles } from '@/lib/icons'
@@ -10,7 +12,7 @@ import { LOCAL_HOST, useInstalledApps } from '@renderer/features/extensions/inst
 import { spawnedByExtensionLabel as spawnedByExtensionLabelFor } from '@renderer/features/extensions/spawned-by-extension-label';
 import { useShellIdentity } from '@/lib/shellIdentity';
 import { observer } from 'mobx-react-lite';
-import { useCallback, useRef } from 'react';
+import { useCallback, useContext, useRef } from 'react';
 import { requestArchiveSession } from '@renderer/features/sessions/archive-session-flow';
 import { moveSessionUnder } from '@renderer/features/sessions/set-session-parent-flow';
 import { startSessionFork } from '@renderer/features/sessions/fork-session';
@@ -199,8 +201,11 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   });
 
   // A row of the inner column (a group's agents) opens inside that group: the screen stays the group's (screen-layout `entry`).
+  // A row in a window's column opens its task in that window (screen-layout-actions @@@open-in-place).
+  const columnWindowId = placeWindowId(useContext(ColumnPlace) ?? undefined);
   const openSession = ({ beside = false }: { beside?: boolean } = {}) =>
-    rowVariant === 'section' ? screenLayout.withinEntry(() => openSidebarSession(projectId, sessionId, beside)) : openSidebarSession(projectId, sessionId, beside);
+    columnWindowId ? showInWindow(columnWindowId, { kind: 'session', projectId, sessionId })
+      : rowVariant === 'section' ? screenLayout.withinEntry(() => openSidebarSession(projectId, sessionId, beside)) : openSidebarSession(projectId, sessionId, beside);
 
   const cursor = sessionKeyboardNav.cursor;
   const isCursor = cursor?.kind === 'conversation' && cursor.sessionId === sessionId;

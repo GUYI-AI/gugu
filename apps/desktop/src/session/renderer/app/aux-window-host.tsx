@@ -207,9 +207,12 @@ const AuxSessionPage = observer(function AuxSessionPage({
       {/* A window of its own is its own screen: shown whatever the main window hides. */}
       <SurfaceShownContext.Provider value={true}>
         <ScreenBlockContext.Provider value={place}>
-          <sessionView.WrapView projectId={projectId} sessionId={sessionId}>
-            <WorkspaceContentLayout titlebarSlot={<ShellTitlebarDragRegion />} mainPanel={<sessionView.MainPanel />} />
-          </sessionView.WrapView>
+          {/* Its home's column (the group it lives in), as a task's block on the screen has it (home-column @@@window-home). */}
+          <BlockHomeColumn blockId={windowPlace(windowId)} content={{ kind: 'session', projectId, sessionId }}>
+            <sessionView.WrapView projectId={projectId} sessionId={sessionId}>
+              <WorkspaceContentLayout titlebarSlot={<ShellTitlebarDragRegion />} mainPanel={<sessionView.MainPanel />} />
+            </sessionView.WrapView>
+          </BlockHomeColumn>
         </ScreenBlockContext.Provider>
       </SurfaceShownContext.Provider>
     </div>

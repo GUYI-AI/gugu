@@ -160,6 +160,16 @@ describe('一个对话单独成窗(群、话题、私聊;刘威、yangchichi 12-
     expect(blocksOn().some((block) => block?.kind === 'chat' && block.chatId === 'x')).toBe(true);
   });
 
+  it('窗里的群侧栏点我的 Agent:这扇窗换上那条会话;它在屏上就从屏上拿走', () => {
+    screenLayout.show(s('b'));
+    screenLayout.showBeside(s('c'));
+    openInWindow(chat('g'));
+    const id = auxWindows.windowOf(chat('g'))!.id;
+    showInWindow(id, windowed('c'));
+    expect(auxWindows.windows.get(id)?.content).toEqual(windowed('c'));
+    expect(sessionsOn()).toEqual(['b']);
+  });
+
   it('拖到窗口外松手的那份带着标题:成窗的只认它是哪一样', () => {
     expect(windowableContent({ ...chat('g'), title: 'G' } as never)).toEqual(chat('g'));
     expect(windowableContent({ kind: 'project', projectId: 'p' })).toBeNull();

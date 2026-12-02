@@ -1,4 +1,4 @@
-import { AUX_WINDOW_NAME_PREFIX } from '@shared/aux-window';
+import { AUX_WINDOW_NAME_PREFIX, AUX_WINDOW_RAISE } from '@shared/aux-window';
 import { installGuestPress } from '@/lib/guest-press';
 import { desktopIpc } from '@/platform/desktopIpc';
 import { mirrorDocument, bridgeHotkeys } from '@renderer/lib/aux-document';
@@ -113,4 +113,18 @@ export function takeWindow(bounds: AuxWindowBounds | undefined, at: AuxWindow['a
 /** 会话页的根挂上时调一次:启动后稍等,备第一扇。 */
 export function warmFirstSpare(): void {
   warm(FIRST_SPARE_DELAY_MS);
+}
+
+/**
+ * 把一扇开着的窗提到最前、给它焦点(它装的东西又被要了一次)。桌面版请主进程做(页面的 `window.focus()` 会被 Linux 的
+ * 窗口管理器忽略);网页版的窗是浏览器的,照旧 `focus()`。
+ */
+export function raiseWindow(win: Window | null | undefined): void {
+  if (!win || win.closed) return;
+  const ipc = desktopIpc();
+  if (!ipc) {
+    win.focus();
+    return;
+  }
+  void ipc.invoke(AUX_WINDOW_RAISE, win.name).catch((error: unknown) => log.warn('[aux-window] the window could not be raised', { name: win.name, error }));
 }

@@ -17,6 +17,12 @@ export const AUX_WINDOW_SHOW = 'aux-window:show';
  */
 export const AUX_WINDOW_HIDE = 'aux-window:hide';
 
+/**
+ * 把一扇已经露着的咕咕子窗口提到最前、给它焦点(它装的东西又被要了一次:一条会话只在一处)。由主进程做:页面自己的
+ * `window.focus()` 在 Linux 的窗口管理器下会被当成抢焦点而忽略(12-02 gpu2 Openbox 实测窗没上来)。参数是那扇窗的名字。
+ */
+export const AUX_WINDOW_RAISE = 'aux-window:raise';
+
 /** 构建角标也要浮在原生网页视图之上,不参与宿主文档里的网页遮挡判定。 */
 export const BUILD_TAG_WINDOW_NAME = `${AUX_WINDOW_NAME_PREFIX}build-tag`;
 

@@ -65,3 +65,6 @@ export function forgetGoneBlockFolds(liveBlockIds: readonly string[]): void {
 
 /** The fold button in a column folds the block the column is drawn in (home-column BlockHomeColumn provides it). */
 export const FoldThisColumn = createContext<(() => void) | null>(null);
+
+/** The place of the column a row is drawn in: a block's id or a window's `window:<id>` (home-column @@@window-home). */
+export const ColumnPlace = createContext<string | null>(null);

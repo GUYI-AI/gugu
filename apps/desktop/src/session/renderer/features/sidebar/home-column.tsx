@@ -29,7 +29,7 @@ import { RESTORE_LANE_FOLLOWER, ShellRestoreLane } from '@renderer/lib/component
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { viewAnchor, innerSidebarChat, type InnerSidebarRoomAnchor } from './inner-sidebar-anchor';
 import { chatViewOf, homeRoomOfSession } from './inner-sidebar-scope';
-import { blockColumnFolded, FoldThisColumn, forgetGoneBlockFolds, setBlockColumnFolded, startBlockColumn, type BlockFoldShape } from './inner-sidebar-fold';
+import { blockColumnFolded, ColumnPlace, FoldThisColumn, forgetGoneBlockFolds, setBlockColumnFolded, startBlockColumn, type BlockFoldShape } from './inner-sidebar-fold';
 import { publishPanelToggle } from '@/lib/panelToggles';
 import { publishInnerSidebarPresent } from '@/lib/innerSidebarBridge';
 import { HomeColumnBody, innerSidebarShownFor } from './inner-sidebar';
@@ -254,7 +254,9 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
           />
         ) : null}>
           <FoldThisColumn.Provider value={fold}>
-            <HomeColumnBody home={home} place={blockId} active={home !== 'sample' && (content?.kind === 'project' || (content?.kind === 'chat' && content.chatId === home.chatId))} />
+            <ColumnPlace.Provider value={blockId}>
+              <HomeColumnBody home={home} place={blockId} active={home !== 'sample' && (content?.kind === 'project' || (content?.kind === 'chat' && content.chatId === home.chatId))} />
+            </ColumnPlace.Provider>
           </FoldThisColumn.Provider>
         </PanelSlot>
       ) : null}

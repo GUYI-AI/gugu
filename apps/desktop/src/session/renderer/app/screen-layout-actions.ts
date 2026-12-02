@@ -11,6 +11,7 @@ import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-
 import { cancelComposerVerb, sessionDispatchDraftKey } from '@renderer/features/sessions/composer-verb-tag';
 import { MIN_PANE_HEIGHT_PX, MIN_PANE_WIDTH_PX, type PaneLayoutStore } from '@renderer/features/tabs/pane-layout-store';
 import { minExtent, paneExtent, removePane } from '@renderer/features/tabs/pane-layout-tree';
+import { raiseWindow } from './aux-window-pool';
 import { auxWindows, type AuxImageContent, type AuxWindowBounds, type TabWindowHome } from './aux-windows';
 import { readChatSummaries } from '@/lib/chatSummariesBridge';
 import { readComposerVerb, setComposerVerb } from '@/lib/composerVerbBridge';
@@ -231,7 +232,7 @@ function showNavigationBlock(content: ScreenBlockContent | undefined): void {
 export function raiseWindowOf(content: ScreenBlockContent): boolean {
   const windowed = auxWindows.windowOf(content);
   if (!windowed) return false;
-  if (auxWindows.focusedWindowId !== windowed.id) windowed.handle?.focus();
+  if (auxWindows.focusedWindowId !== windowed.id) raiseWindow(windowed.handle);
   return true;
 }
 
@@ -562,22 +563,25 @@ function takeOffScreen(content: WindowableContent): void {
 }
 
 /**
- * @@@open-in-place — opened from inside a window (its home's column: a topic, home-column @@@window-home): that window shows it
+ * @@@open-in-place — opened from inside a window (its home's column: a topic or a task, home-column @@@window-home): that window shows it
  * now, as a block shows what is opened in it. Already in another window: that one comes up (one thing in one place); on the
  * screen: it leaves the screen for this window. The window is gone: it opens on the screen as usual.
  */
-export function showInWindow(windowId: string, content: WindowableContent & { kind: 'chat' }): void {
+export function showInWindow(windowId: string, content: WindowableContent & { kind: 'chat' | 'session' }): void {
   const window = auxWindows.windows.get(windowId);
   if (!window) return showOnScreen(content);
-  if (window.content.kind === 'chat' && window.content.chatId === content.chatId) {
-    window.handle?.focus();
+  const shown = window.content.kind === 'chat' || window.content.kind === 'session' ? contentKey(window.content) : null;
+  if (shown === contentKey(content)) {
+    raiseWindow(window.handle);
     return;
   }
   if (raiseWindowOf(content)) return;
   takeOffScreen(content);
   auxWindows.update(windowId, content);
   // The window has the focus: navigation follows what it shows now, as it does when it is focused (windowFocused).
-  if (auxWindows.focusedWindowId === windowId && screenLayout.layout) appState.navigation.navigate('chat', { chatId: content.chatId });
+  if (auxWindows.focusedWindowId !== windowId || !screenLayout.layout) return;
+  if (content.kind === 'session') appState.navigation.navigate('session', { projectId: content.projectId, sessionId: content.sessionId });
+  else appState.navigation.navigate('chat', { chatId: content.chatId });
 }
 
 /** 人把那扇窗关了(红灯、关闭钮):它不在任何地方了 —— 会话仍在左边列表,App 照常启用;这屏空了就摆回最近看过的会话。 */
@@ -613,7 +617,7 @@ export function openImageWindow(spec: { title: string; bounds: AuxWindowBounds; 
   const id = existing ? existing.id : auxWindows.add(content, undefined, spec.bounds);
   if (existing) {
     auxWindows.update(id, content, spec.bounds);
-    existing.handle?.focus();
+    raiseWindow(existing.handle);
   }
   return when(() => !auxWindows.windows.has(id) || auxWindows.windows.get(id)?.handle != null).then(() => {
     const handle = auxWindows.windows.get(id)?.handle;
@@ -709,7 +713,7 @@ export function openChatTabInWindow(
 
 /** 要打开的那枚在某扇窗里:把那扇窗提到前面。 */
 export function revealTabWindow(paneId: string): void {
-  auxWindows.windowOfTabPane(paneId)?.handle?.focus();
+  raiseWindow(auxWindows.windowOfTabPane(paneId)?.handle);
 }
 
 const blockOf = (content: ScreenBlockContent) => screenLayout.blockOf(content);

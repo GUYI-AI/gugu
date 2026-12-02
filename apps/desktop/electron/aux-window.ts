@@ -1,5 +1,5 @@
 import { BrowserWindow, shell, type BrowserWindowConstructorOptions, type IpcMain, type WebContents } from 'electron'
-import { AUX_WINDOW_HIDE, AUX_WINDOW_SHOW, BUILD_TAG_WINDOW_NAME, HOST_LAYER_WINDOW_NAME, isAuxWindowRequest, isBuildTagWindowName, isHostLayerWindowName } from '@shared/aux-window'
+import { AUX_WINDOW_HIDE, AUX_WINDOW_RAISE, AUX_WINDOW_SHOW, BUILD_TAG_WINDOW_NAME, HOST_LAYER_WINDOW_NAME, isAuxWindowRequest, isBuildTagWindowName, isHostLayerWindowName } from '@shared/aux-window'
 import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { hardenWebPreferences } from './devtools-lock'
 import { PAGE_FULLSCREEN_PREFERENCES } from './page-fullscreen'
@@ -77,6 +77,14 @@ export function registerAuxWindowShow(ipc: IpcMain): void {
     const child = plainChildren.get(event.sender)?.get(frameName)
     if (!child || child.isDestroyed() || child.isVisible()) return
     child.show()
+  })
+  ipc.handle(AUX_WINDOW_RAISE, (event, frameName: unknown) => {
+    if (typeof frameName !== 'string') throw new Error('aux-window:raise takes the window name')
+    const child = plainChildren.get(event.sender)?.get(frameName)
+    // Not shown yet: it comes up with its focus when it is (aux-window:show).
+    if (!child || child.isDestroyed() || !child.isVisible()) return
+    child.moveTop()
+    child.focus()
   })
   ipc.handle(AUX_WINDOW_HIDE, (event, frameName: unknown) => {
     if (typeof frameName !== 'string') throw new Error('aux-window:hide takes the window name')
