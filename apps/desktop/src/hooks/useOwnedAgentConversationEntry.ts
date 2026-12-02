@@ -33,13 +33,7 @@ async function openFileInTask(target: Awaited<ReturnType<typeof ownedAgentConver
   await makeFileLinkHandlers(projectId, sessionId, besideGroup ? { from: null } : { beside: true }).onOpenFile(file.path, file.at)
 }
 
-type OwnedAgentEntryInput = {
-  ownerId: string
-  chats: () => readonly ChatItem[]
-  contacts: () => readonly ContactUser[]
-  mobile: boolean
-  onOpen: () => void
-}
+type OwnedAgentEntryInput = Parameters<typeof useOwnedAgentConversationEntry>[0]
 type ReadChats = ReturnType<typeof useChatStoreReader>
 type TaskTarget = Awaited<ReturnType<typeof ownedAgentConversation>>
 
@@ -161,7 +155,9 @@ function failOpenAttempt({ state, chatId, purpose, receipt, cancelGroupRequest, 
 }
 
 /** Ownership is checked before looking up a private timeline. An async open cannot cross an account switch. */
-export function useOwnedAgentConversationEntry(input: OwnedAgentEntryInput): (chatId: string | undefined, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource', receipt?: OwnedAgentOpenReceipt, file?: SenderFile, place?: OwnedAgentPlace) => boolean {
+export function useOwnedAgentConversationEntry(input: {
+  ownerId: string; chats: () => readonly ChatItem[]; contacts: () => readonly ContactUser[]; mobile: boolean; onOpen: () => void
+}): (chatId: string | undefined, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource', receipt?: OwnedAgentOpenReceipt, file?: SenderFile, place?: OwnedAgentPlace) => boolean {
   // Read at open time: subscribing here re-rendered the whole shell on every draft write and identity update.
   const readChats = useChatStoreReader()
   // The account IM repository already retains canonical ownership. Cold offline
