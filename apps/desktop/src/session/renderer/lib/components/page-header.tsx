@@ -30,6 +30,31 @@ export function InSettingsPanelProvider({ children }: { children: ReactNode }) {
   return <InSettingsPanelContext.Provider value={true}>{children}</InSettingsPanelContext.Provider>;
 }
 
+function settingsPanelHeading(
+  scope: PageScope | null,
+  description: string | undefined,
+  children: ReactNode,
+  aside: ReactNode,
+  statusSlot: ReactNode,
+) {
+  if (!scope?.control && !description && !children && !aside) return null;
+  return (
+    <div className="flex flex-col gap-4">
+      {scope?.control || aside ? (
+        <div className="flex min-w-0 items-center justify-between gap-4">
+          {scope?.control ? <div className="flex min-w-0" data-slot="page-scope">
+            {scope.control}
+            {statusSlot ? <div className="ml-2 flex min-w-0 items-center">{statusSlot}</div> : null}
+          </div> : null}
+          {aside ? <div className="ml-auto flex shrink-0 [-webkit-app-region:no-drag]">{aside}</div> : null}
+        </div>
+      ) : null}
+      {description ? <SettingsNote>{description}</SettingsNote> : null}
+      {children}
+    </div>
+  );
+}
+
 export function PageHeader({
   title,
   description,
@@ -58,24 +83,7 @@ export function PageHeader({
       {status}
     </div>
   ) : null;
-  if (useContext(InSettingsPanelContext)) {
-    if (!scope?.control && !description && !children && !aside) return null;
-    return (
-      <div className="flex flex-col gap-4">
-        {scope?.control || aside ? (
-          <div className="flex min-w-0 items-center justify-between gap-4">
-            {scope?.control ? <div className="flex min-w-0" data-slot="page-scope">
-              {scope.control}
-              {statusSlot ? <div className="ml-2 flex min-w-0 items-center">{statusSlot}</div> : null}
-            </div> : null}
-            {aside ? <div className="ml-auto flex shrink-0 [-webkit-app-region:no-drag]">{aside}</div> : null}
-          </div>
-        ) : null}
-        {description ? <SettingsNote>{description}</SettingsNote> : null}
-        {children}
-      </div>
-    );
-  }
+  if (useContext(InSettingsPanelContext)) return settingsPanelHeading(scope, description, children, aside, statusSlot);
   const heading = (
       <div className="flex min-w-0 flex-col gap-1 [-webkit-app-region:drag]">
         {/* 标题与机器选择器同一行、居中对齐(标题 28px 行高、ghost 触发器 28px 高,中线重合)。
