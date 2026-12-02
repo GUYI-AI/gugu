@@ -11,7 +11,7 @@ function setup(browserFeatures: boolean) {
   const stopActivity = vi.fn()
   const globals = {
     process: { env: {} },
-    browserFeatures, presenceReconciliation: presence.promise, stopActivityCollector: undefined,
+    browserFeatures, presenceReconciliation: presence.promise, stopActivityCollector: undefined as (() => void) | undefined,
     log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     searchService: { initialize: action('search') },
     workspaceFileIndexService: { initialize: action('file-index') },
@@ -37,7 +37,7 @@ function setup(browserFeatures: boolean) {
     promptLibraryService: { initialize: wait('prompt-library') },
     setAgentNotificationOpener: action('notification-opener'), openLink: vi.fn(),
     agentStatusWriter: { initialize: action('status-writer'), on: action('status-listener') },
-    installSessionsGoneFeed: action('sessions-gone-feed'), onSessionsGone: vi.fn(), noteDatabaseActivity: vi.fn(),
+    installSessionsGoneFeed: action('sessions-gone-feed'), onSessionsGone: vi.fn(() => () => {}), noteDatabaseActivity: vi.fn(),
     agentHookService: { initialize: wait('agent-hooks') },
     initializeAcpRuntimeProcess: wait('acp-worker'),
     initializeAgentConfigRuntimeProcess: wait('agent-config-worker'),
@@ -47,21 +47,28 @@ function setup(browserFeatures: boolean) {
     sessionBootTasks: { runSync: (_stage: string, _key: string, work: () => void) => work() },
     installDeferredMessageDelivery: action('deferred'), installIdleReclaim: action('idle-reclaim'),
     installExtensionAgentChangeFeed: action('extension-feed'),
-    setSessionStatusFeed: action('session-status-feed'), onAgentStatus: vi.fn(),
+    setSessionStatusFeed: action('session-status-feed'), onAgentStatus: vi.fn(() => () => {}),
     setConnectionConfigRootResolver: action('connection-config'), connectionConfigRoot: vi.fn(),
     setSessionWake: action('session-wake'), ensureEmdashSession: vi.fn(),
     setSessionCancel: action('session-cancel'), cancelEmdashTurn: vi.fn(),
     setGuguToolsOffReader: action('mcp-tools'), mcpLibraryService: {},
     encryptedAppSecretsStore: { deleteSecret: wait('retired-secret') },
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/embedded-boot.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('  searchService.initialize()')
-  const end = source.indexOf('  // --- Surface #1:', start)
-  if (start < 0 || end < 0) throw new Error('Missing embedded startup services')
-  const { outputText } = ts.transpileModule(`(async () => {${source.slice(start, end)}})`, {
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/boot-services.ts', import.meta.url), 'utf8')
+  const exports = {} as typeof import('../../../../apps/desktop/electron/session/main/boot-services')
+  const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const run = runInNewContext(outputText, globals) as () => Promise<void>
+  runInNewContext(outputText, { exports, require: () => globals })
+  const run = async () => {
+    exports.prepareSessionHostApps(browserFeatures, globals.firstRun, globals.sweepExtensionSessionLeftovers)
+    await exports.initializeSessionHostSettings(stop => { globals.stopActivityCollector = stop })
+    exports.connectSessionHostServices({
+      ...globals,
+      ensureEmdashSession: vi.fn(),
+      cancelEmdashTurn: vi.fn(),
+    })
+  }
   return { globals, run, order, presence, stopActivity }
 }
 
