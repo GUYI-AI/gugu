@@ -133,7 +133,7 @@ const PanelTabItem = observer(function PanelTabItem({ tab, host, ctx }: TabBarIt
   const { label, hint, tooltip, unknown } = usePanelPresentation(chatId, tab.tabId, item);
   const surface = extensionSurfaceStore.said(null, groupPageSlot(chatId, tab.tabId));
   const { t } = useTranslation('messaging');
-  // A project chat's file kept on its machine: the machine mark after the name, as its folder row and its page header put it; its setting one ⋯ away (owner 10-27).
+  // A file kept on the machine that sent it: the machine mark after the name, as its folder row and its page header put it; its setting one ⋯ away (owner 10-27).
   const fileHost = useFileHost(item.itemId && !isFolderItem(item) ? item.itemId : null);
   // App 声明的菜单命令,同任务里的 App 页签(工具栏那一行去掉了,owner 10-26 选 A)。
   const kindCommands = item.kind

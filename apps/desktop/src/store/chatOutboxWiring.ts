@@ -215,7 +215,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   }
   // Bytes never enter persistence. An interrupted native publication requires a fresh selection.
   const attachmentTimings = new Map<string, AttachmentSendTiming>()
-  // A project chat's file is published from this device: its File lives only in this run (a restart reads back instead).
+  // A file this device keeps is published from it: its File lives only in this run (a restart reads back instead).
   const nativeFiles = new Map<string, File>()
   const topicResults = new Map<string, CreatedTopic | undefined>()
   // Failed uploads whose File this run still holds: retrying sends those bytes again. A reload forgets them (select the file again).
@@ -417,9 +417,9 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   }
 
   /**
-   * A project chat's file, published from this device with its message. Publishing again is refused once the message
-   * exists (its id is taken), so a replay whose first answer was lost reads the message back instead; after a restart the
-   * File is gone and only that read-back can confirm it.
+   * A file this device keeps (its own file storage setting), published from this device with its message. Publishing
+   * again is refused once the message exists (its id is taken), so a replay whose first answer was lost reads the message
+   * back instead; after a restart the File is gone and only that read-back can confirm it.
    */
   async function publishNativeAttachment(record: OutboxRecord, commit: Omit<CommitArgs, 'staging_key'>): Promise<MessageItem> {
     const file = nativeFiles.get(record.clientMessageId)

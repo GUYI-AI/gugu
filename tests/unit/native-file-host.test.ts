@@ -64,11 +64,18 @@ describe('native file capabilities are scoped and never expose incomplete origin
     const held = await f.host.read(1, context, { op: 'open', revision }) as { url: string }
     expect(held.url).toBe(`gugu-preview://served/${revision.sha256}`)
   })
-  it('plans a local publication without publishing a file or reading any bytes', async () => {
+  it('plans a send by this device\'s own setting, asked afresh each time, without publishing a file or reading any bytes', async () => {
     const f = await fixture()
     await expect(f.host.publish(1, { chatId: 'group' })).resolves.toBe(true)
-    expect(f.publication).toHaveBeenCalledWith('group', 'owner')
+    f.publication.mockResolvedValueOnce(false)
+    await expect(f.host.publish(1, { chatId: 'other-group' })).resolves.toBe(false)
+    expect(f.publication).toHaveBeenCalledTimes(2)
     expect(f.publish).not.toHaveBeenCalled(); expect(f.file.read).not.toHaveBeenCalled()
+  })
+  it('hands back a null publication: the device uploads what it sends, and the window sends it the ordinary way', async () => {
+    const f = await fixture(), request = { chatId: 'group', file: { name: 'file.bin', path: join(f.root, 'file.bin'), size: 3, contentType: 'application/octet-stream' } }
+    f.publish.mockResolvedValueOnce(null)
+    await expect(f.host.publish(1, request)).resolves.toBeNull()
   })
   it('keeps handles across a same-account token refresh and revokes them across an account ABA switch', async () => {
     const f = await fixture()

@@ -16,7 +16,7 @@ const log = rendererLogger('file-host')
 export type FileHost = { device: string; account: string }
 
 /**
- * A project chat's file kept on the machine that sent it (uploaded only when someone opens it): which machine
+ * A file kept on the machine that sent it (its file storage setting; uploaded only when someone opens it): which machine
  * and whose account.
  * Null for every other file, and while unknown: it only says where the file is, so a failed read draws nothing.
  */

@@ -4,6 +4,7 @@ import { resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gu
 import { accountAttachmentsEndpoint, drawImagePreviews } from '@gugu/core/cloud/attachmentsApi'
 import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
+import type { SettingsTableClient } from '@gugu/core/cloud/userSettings'
 import { nodeImagePreview } from '@gugu/core/local/files/nodeImagePreview'
 import { egress } from '@gugu/core/shared/egress'
 import { readDocumentNow } from '@shared/extensions/chat-folder-text'
@@ -16,7 +17,7 @@ import { createNativeFileHost, registerNativeFileIpc } from '../nativeFileHost'
 import { writeSessionCopy } from '../projectFilePublication'
 import { remoteFileStreams, type HeldFileSshLinks } from '../projectFileSsh'
 import { trackRemoteFileDirectory } from '../remoteFileOpen'
-import { makeChatClient } from '../supabase'
+import { makeChatClient, makeIdentityClient } from '../supabase'
 import { loadAppFiles, loadFileSync } from './host-api/app-host'
 import { loadPreviewProtocol, setMachineFileStreams } from './host-api/file-streams'
 import { sessionpageSurfaceKey } from './session-surface'
@@ -39,6 +40,7 @@ export function installDesktopFileHost({
     fetch: egress.fetch, links,
     root: async projectId => { const bridge = loadEmdashBridge(); if (!bridge) throw new Error('Project registry is unavailable'); return bridge.emdashProjectRoot(projectId) },
     deviceStore: join(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
+    settings: accessToken => makeIdentityClient(accessToken) as unknown as SettingsTableClient,
   })
   // A file on another of this account's machines streams over its device link (`@@@machine-file-stream`).
   setMachineFileStreams(remoteFileStreams(() => links() ?? null, async () => (await requireAuth()).userId, linkReaches))
@@ -70,8 +72,8 @@ export function installDesktopFileHost({
   const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments: attachmentUploads,
     owner: async () => (await readAuth())?.userId ?? null,
     alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),
-    local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message, session) => desktopFiles.publish(chat, file, null, actor, undefined, { message, ...(session ? { session: true, itemId: session.itemId } : {}) }),
-    sessionCopy: (name, bytes, mimeType) => writeSessionCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: async () => false,
+    local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message, session) => desktopFiles.publish(chat, file, null, actor, { message, ...(session ? { session: true, itemId: session.itemId } : {}) }),
+    sessionCopy: (name, bytes, mimeType) => writeSessionCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: desktopFiles.publish.local,
     openPath: path => shell.openPath(path), published: directory => trackRemoteFileDirectory(remoteFileOpenDirectories, directory),
     stored: sha256 => desktopFiles.here(sha256),
     records: { known: desktopFiles.knownFile, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
@@ -101,7 +103,7 @@ export function installDesktopFileHost({
         const { fileServiceUrl } = await loadFileSync()
         return readDocumentNow({ filesUrl: fileServiceUrl, fetch: (...args) => egress.fetch(...args) }, accessToken, itemId, actorId)
       },
-      publishFile: (chat, file, actor, message, next, parentId) => desktopFiles.publish(chat, file, parentId ?? null, actor, undefined, { message, next }),
+      publishFile: (chat, file, actor, message, next, parentId) => desktopFiles.publish(chat, file, parentId ?? null, actor, { message, next }),
       attachments: attachmentUploads,
       grantKey: sessionpageSurfaceKey(sessionId),
       nativeSessionId: sessionId,

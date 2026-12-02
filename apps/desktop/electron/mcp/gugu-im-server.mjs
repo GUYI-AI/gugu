@@ -2474,10 +2474,10 @@ async function uploadForSend(args, deps, requestId, send) {
 }
 
 /**
- * A file kept on this device (its own file storage setting): it stays here, through the one publisher the composer uses —
- * with `message`, the message carries it; without, it only goes in the folder. `next` (a folder file and the stamp it was
- * read at) makes it replace that file, kept here too, an image included. Null when this device uploads what it sends, or
- * for a new image (uploaded when sent): the ordinary upload then decides.
+ * A file kept on this device (its own file storage setting, read at each send): it stays here, through the one publisher
+ * the composer uses — with `message`, the message carries it; without, it only goes in the folder. `next` (a folder file
+ * and the stamp it was read at) makes it replace that file, kept here too. Null when this device uploads what it sends, or
+ * when no publisher is wired: the ordinary upload then sends it.
  */
 async function publishHere(local, deps, chatId, message, parentId = null) {
   const publish = deps.context.publishFile
@@ -2558,10 +2558,12 @@ async function localFileIntoFolder(label, args, deps, chatId) {
  */
 async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }) {
   const local = await localFileIntoFolder(label, args, deps, chatId)
+  // A read-only new file goes up through the attachments service, which marks it so when it makes it: a device
+  // publication with no message cannot (chat.file_device_publish takes read_only only from its message).
+  const publishable = !local.documentBytes && args.read_only !== true && !!deps.context.publishFile
   // A file kept on this device is published by the folder's id, made all the way down when it is not there; an upload names its path.
-  const parentId = folder && !local.documentBytes && deps.context.publishFile ? (await workspaceRpcItem(deps, 'workspace_mkdir_as', { p_chat_id: chatId, p_path: folder }, label)).id : null
-  // A read-only new file goes up through the attachments service, which marks it so when it makes it.
-  const published = local.documentBytes || args.read_only === true ? null : await publishHere(local, deps, chatId, null, parentId)
+  const parentId = folder && publishable ? (await workspaceRpcItem(deps, 'workspace_mkdir_as', { p_chat_id: chatId, p_path: folder }, label)).id : null
+  const published = publishable ? await publishHere(local, deps, chatId, null, parentId) : null
   if (published) return published
   const endpoint = await deps.attachmentsEndpoint()
   const documentBytes = await uploadedDocumentBytes(local, label, args)
@@ -2846,13 +2848,18 @@ function attachmentUploadFailure(error) {
         : { upload: 'unverified', note: 'The message was sent, but its attachment recovery could not be verified. Do not send the same message again.' }
 }
 
-function publishAttachmentMessage(local, args, deps, refused, { chatId, messageId, meta, isWhisper, folderFile }) {
+/**
+ * The file and its message in one device publication; null when this device uploads what it sends. Never a whisper: a
+ * whisper carries its bytes, as the composer's does (file_device_publish refuses one).
+ */
+function publishAttachmentMessage(local, args, deps, refused, { chatId, messageId, meta, folderFile }) {
   return publishHere(local, deps, chatId, {
     message_id: messageId,
     chat_id: chatId,
     sender_user_id: deps.context.agentId,
     ...meta,
-    ...(isWhisper ? { is_whisper: true } : {}),
+    // A read-only new file is marked so by its message (file_device_publish reads read_only from it).
+    ...(args.read_only === true ? { read_only: true } : {}),
   }).catch(async (error) => {
     const reason = String(error?.message ?? error)
     if (folderFile && /File revision conflict/.test(reason)) throw new Error(changedSinceRead('message_send', args.file))
@@ -2869,9 +2876,9 @@ function sentAttachmentFields(message) {
 }
 
 /**
- * One file message into a chat, its caption the message's text: a folder file by reference, a project chat's file
- * published from this machine, or uploaded bytes. Who it goes to, the thread, whisper and the gates (group rules,
- * membership, addressing) are the caller's: message_send decides them for text and file alike.
+ * One file message into a chat, its caption the message's text: a folder file by reference, a file kept on this machine
+ * (when it keeps what it sends) and published from it, or uploaded bytes. Who it goes to, the thread, whisper and the
+ * gates (group rules, membership, addressing) are the caller's: message_send decides them for text and file alike.
  */
 async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, replyToMessageId = null, isWhisper = false, threadRootId = null, caption = '' }) {
   const folderFile = folderFileArg(args.file)
@@ -2892,8 +2899,8 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
       sender_user_id: deps.context.agentId, ...meta, ...(args.read_only === true ? { read_only: true } : {}),
     }).catch(refused)
     fileName = attachmentNameOf(message)
-  } else if (!local.documentBytes && args.read_only !== true && (message = (await publishAttachmentMessage(local, args, deps, refused, {
-    chatId, messageId, meta, isWhisper, folderFile,
+  } else if (!local.documentBytes && !isWhisper && (message = (await publishAttachmentMessage(local, args, deps, refused, {
+    chatId, messageId, meta, folderFile,
   }))?.message)) {
     fileName = local.fileName
   } else {

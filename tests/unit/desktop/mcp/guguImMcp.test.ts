@@ -2374,6 +2374,22 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.placeBodies).toEqual([])
   })
 
+  test('file_put of a read-only new file goes up without asking the publisher or making its folder ahead', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
+    const contract = join(dir, 'contract.pdf')
+    writeFileSync(contract, '%PDF-1.4')
+    const restRpc = h.deps.restRpc
+    const mkdir = vi.fn()
+    h.deps.restRpc = (async (name: string, body: Record<string, unknown>) => { if (name === 'workspace_mkdir_as') mkdir(body); return restRpc(name, body) }) as typeof h.deps.restRpc
+    const publishFile = vi.fn(async () => null)
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'file_put', { chat_id, file_path: contract, folder: 'deals', read_only: true }, h.deps)
+    expect(publishFile).not.toHaveBeenCalled()
+    expect(mkdir).not.toHaveBeenCalled()
+    expect(h.placeBodies.at(-1)).toMatchObject({ chat_id, folder: 'deals', read_only: true })
+  })
+
   // A device that keeps what it sends keeps an agent's text file too (as a person's send from it): it is no document.
   test('file_put of a text file on a device that keeps its files publishes it here, never uploading a document', async () => {
     const h = harness()
@@ -2771,6 +2787,38 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     }, 'agent-1', expect.objectContaining({ message_id: sent.message_id.slice(4), file_name: 'held.pdf' }), undefined, null)
     expect(sent).toMatchObject({ status: 'sent', file_name: 'held.pdf', link: `gugu-file://${W_FILE}` })
     expect(h.attachmentRequests).toEqual([])
+  })
+
+  // One decision for every sender: the device's own setting, read by the host publisher at each send.
+  test('message_send from a device that keeps its files marks a read-only new file through its message', async () => {
+    const h = harness(['agent-1'])
+    const chatId = '00000000-0000-4000-8000-000000000001'
+    const publishFile = vi.fn(async (_chat: string, _file: object, _agent: string, message: { message_id: string }) => ({
+      message: { id: message.message_id, content: '[附件] held.pdf (application/pdf)\n[Size] 4\n[Kind] file', content_type: 'attachment', file_item_id: W_FILE },
+    }))
+    await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'message_send', { chat_id: chatId, file_path: fixtureFile('held.pdf', 'gugu'), read_only: true }, h.deps)
+    expect(publishFile.mock.calls[0]?.[3]).toMatchObject({ read_only: true, file_name: 'held.pdf' })
+    expect(h.commitBodies).toEqual([])
+  })
+
+  test('message_send uploads when the device uploads what it sends (the publisher answers null)', async () => {
+    const h = harness(['agent-1'])
+    const publishFile = vi.fn(async () => null)
+    await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'message_send', {
+      chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('up.pdf', 'gugu'),
+    }, h.deps)
+    expect(publishFile).toHaveBeenCalledOnce()
+    expect(h.commitBodies).toEqual([expect.objectContaining({ file_name: 'up.pdf' })])
+  })
+
+  test('message_send of a whispered file carries its bytes even from a device that keeps its files', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const publishFile = vi.fn(async () => { throw new Error('A local project publication cannot be a whisper') })
+    await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'message_send', {
+      chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('secret.pdf', 'gugu'), whisper: true, to_user_ids: ['user:peer-1'],
+    }, h.deps)
+    expect(publishFile).not.toHaveBeenCalled()
+    expect(h.commitBodies).toEqual([expect.objectContaining({ file_name: 'secret.pdf', is_whisper: true })])
   })
 
   test('message_send #1114: lost commit answers retain uncertain and one idempotent message', async () => {

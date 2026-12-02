@@ -106,7 +106,7 @@ const originalRpc = (name: string, args: RpcArgs): RpcOutcome => {
   }
 };
 
-function fixture(grants: ('files:read' | 'files:write')[] = ['files:read', 'files:write']) {
+function fixture(grants: ('files:read' | 'files:write')[] = ['files:read', 'files:write'], options: { publisher?: boolean } = {}) {
   const page: PageSync = {
     id: surface.pageId, extensionId: surface.extensionId, port: { post: vi.fn(), close: vi.fn() },
     grants: new Map(), keys: new Map(), wills: new Map(), waitingUp: false, returns: new Map(),
@@ -128,7 +128,7 @@ function fixture(grants: ('files:read' | 'files:write')[] = ['files:read', 'file
   const files = createAppFiles({
     account, hasCapability: (_extension, capability) => grants.includes(capability), sync,
     identities, faces: async () => ({}),
-    filesUrl: () => 'http://files.test', resolveFile, publishFile, warn: vi.fn(),
+    filesUrl: () => 'http://files.test', resolveFile, ...(options.publisher === false ? {} : { publishFile }), warn: vi.fn(),
   });
   return { files, account, sync, identities, resolveFile, publishFile };
 }
@@ -259,21 +259,44 @@ describe('App workspace file operations', () => {
       .toBeLessThan(backend.remove.mock.invocationCallOrder[0]!);
   });
 
-  it('places a stored upload, and a replacement of the content it read', async () => {
+  it('places a stored upload, and a replacement of the content it read, when this device uploads what it sends', async () => {
     const { files, publishFile } = fixture();
     expect(await files.upload(CHAT, [upload], { asAgent: ACTOR, keep: 'temporary' })).toMatchObject([{ id: IMAGE, clashWith: null }]);
     expect(backend.place).toHaveBeenCalledWith(expect.objectContaining({ chat_id: CHAT, keep: 'temporary', file_name: 'front.png' }));
-    expect(publishFile).toHaveBeenCalledOnce();
+    expect(publishFile).toHaveBeenCalledExactlyOnceWith(CHAT, { ...upload }, null, ACTOR);
 
     expect(await files.replace(writer, { ref: ref(IMAGE), file: upload, expectedUpdatedAt: AT })).toMatchObject({ id: IMAGE, updatedAt: LATER });
     expect(backend.place).toHaveBeenCalledWith(expect.objectContaining({ item_id: IMAGE, expected_updated_at: AT }));
     expect(backend.place.mock.calls.at(-1)![0]).not.toHaveProperty('expected_version');
   });
 
+  it('keeps a stored upload on a device that keeps what it sends: nothing goes up', async () => {
+    const { files, publishFile } = fixture();
+    publishFile.mockResolvedValueOnce({ ...image, kind: 'file' });
+    expect(await files.upload(CHAT, [upload], { asAgent: ACTOR })).toMatchObject([{ id: IMAGE }]);
+    expect(backend.place).not.toHaveBeenCalled();
+  });
+
+  it('sends a read-only new file up, whatever the device keeps: only the attachments service marks it so', async () => {
+    const { files, publishFile } = fixture();
+    await files.upload(CHAT, [upload], { asAgent: ACTOR, readOnly: true });
+    expect(publishFile).not.toHaveBeenCalled();
+    expect(backend.place).toHaveBeenCalledWith(expect.objectContaining({ chat_id: CHAT, read_only: true }));
+  });
+
+  it('a platform with no publisher (the phone, the web) uploads every file and replacement', async () => {
+    const { files } = fixture(undefined, { publisher: false });
+    await files.upload(CHAT, [upload], { asAgent: ACTOR });
+    await files.replace(writer, { ref: ref(IMAGE), file: upload, expectedUpdatedAt: AT });
+    expect(backend.place).toHaveBeenNthCalledWith(1, expect.objectContaining({ chat_id: CHAT, file_name: 'front.png' }));
+    expect(backend.place).toHaveBeenNthCalledWith(2, expect.objectContaining({ item_id: IMAGE, expected_updated_at: AT }));
+  });
+
   it('returns the directly published replacement and tells the next writer about a conflict', async () => {
     const { files, publishFile } = fixture();
     publishFile.mockResolvedValueOnce({ ...image, kind: 'file', updated_at: LATER });
     expect(await files.replace(writer, { ref: ref(IMAGE), file: upload, expectedUpdatedAt: AT })).toMatchObject({ updatedAt: LATER });
+    expect(publishFile).toHaveBeenCalledExactlyOnceWith(CHAT, { name: 'front.png', contentType: 'image/png', bytes: upload.bytes }, FOLDER, ACTOR, { next: { itemId: IMAGE, expectedAt: AT } });
     expect(backend.place).not.toHaveBeenCalled();
 
     publishFile.mockRejectedValueOnce(new Error('File revision conflict'));

@@ -385,7 +385,7 @@ export interface BuildSocialBridgeDeps {
   resolveFile?: (ref: FileRef, actor: FileActor, options?: { progress?: FileContext['progress'] }) => Promise<ResolvedFile>
   /** The file service's text of a live text file, read with the bound account's token as this agent. */
   readDocument?: (itemId: string, accessToken: string, actorId: string) => Promise<{ text: string; updatedAt: string | null }>
-  /** The host's project file publisher (the composer's): a file of a chat that keeps files on this machine, with its message. */
+  /** The host's file publisher (the composer's): keeps the file on this device when it keeps what it sends; else null. */
   publishFile?: ProjectFilePublish
   attachments: Pick<ReturnType<typeof createAttachmentUploadHost>, 'declare' | 'drop'>
   getSupabaseUrl?: () => string

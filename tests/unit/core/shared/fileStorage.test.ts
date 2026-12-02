@@ -9,13 +9,22 @@ describe('file storage settings', () => {
     expect(parseFileStorage({ file_storage: { retention: '1d', proactive_upload: true } })).toEqual({ ...DEFAULT_FILE_STORAGE, retention: '1d' })
   })
 
-  it('a device uploads by its own choice, else by how it is reached', () => {
+  // owner 11-28 D4: the cost is cloud download traffic, so a server reached over SSH keeps by default.
+  it('with no choice of its own, a desktop and a tunnel host upload, an SSH host keeps', () => {
+    for (const config of [{}, { device_file_upload: { other: false } }]) {
+      expect(deviceUploads(config, 'desk', undefined)).toBe(true)
+      expect(deviceUploads(config, 'tunnel', 'tunnel')).toBe(true)
+      expect(deviceUploads(config, 'ssh', 'ssh')).toBe(false)
+    }
+  })
+
+  it('a device\'s own choice wins either way, and is that device\'s alone', () => {
     const config = { device_file_upload: { ssh: true, desk: false } }
     expect(deviceUploads(config, 'ssh', 'ssh')).toBe(true)
     expect(deviceUploads(config, 'desk', undefined)).toBe(false)
     expect(deviceUploads(config, 'other', 'ssh')).toBe(false)
     expect(deviceUploads(config, 'other', 'tunnel')).toBe(true)
-    expect(deviceUploads({}, 'other', undefined)).toBe(true)
+    expect(deviceUploads(config, 'other', undefined)).toBe(true)
   })
 
   it('a malformed device choice reads as the default, so attachments from that device still go, and is logged once', () => {

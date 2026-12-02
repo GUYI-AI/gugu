@@ -25,10 +25,10 @@ export type SelectedProjectFile = { name: string; path: string; size: number; co
  */
 export type ProjectFileReplacement = { itemId: string; expectedAt?: string }
 /**
- * `task`: a task's input attachment (the agent's DM folder). It stays on this device whatever the chat and the device's
- * upload setting (owner 10-31: a desktop task's attachments are fetched on demand); the agent works on `path`, never on
- * the copy kept here. `itemId`: the id a new file takes, chosen by the sender beforehand (a new task's first turn
- * names its files before the agent's DM exists).
+ * `session`: a session's input attachment (the agent's DM folder). It stays on this device whatever the device's upload
+ * setting (owner 10-31: a desktop task's attachments are fetched on demand); the agent works on `path`, never on the copy
+ * kept here. `itemId`: the id a new file takes, chosen by the sender beforehand (a new task's first turn names its files
+ * before the agent's DM exists).
  */
 export type ProjectFilePublishOptions = { message?: ProjectFileMessage; next?: ProjectFileReplacement; session?: boolean; itemId?: string }
 type Publisher = NonNullable<FilesPlatform['publishFile']>
@@ -66,17 +66,23 @@ function devicePublishArgs({ chatId, file, parentId, identity, path, sha256, fir
     ...(message ? { p_message: message } : {}) }
 }
 
-/** Task input attachments may stay on their host. Every group file goes through the ordinary uploader. */
+/**
+ * What this device sends into a chat stays on this device when its own file storage setting says so (`uploads`, read at
+ * each send), as a copy in its device store found by device and path alone; any member's device may send new content
+ * for a file, which it then keeps. Otherwise the publication is null and the caller's ordinary uploader sends it.
+ */
 export function createProjectFilePublisher(deps: {
   identity(): Promise<{ accountId: string; deviceId: string }>
-  /** This device's store (DEVICE_STORE), where its task attachments are kept. */
+  /** This device's store (DEVICE_STORE), where every copy it keeps is. */
   store(): Promise<string>
   rpc: Rpc; env?: NodeJS.ProcessEnv
+  /** Files sent from this device go up to the cloud (its own file storage setting, deviceUploads). */
+  uploads(): Promise<boolean>
   /** Offer an image's preview for its bytes; the publication never waits for it. */
   preview?(original: Blob, contentType: string, sha256: string): Promise<void>
 }) {
   const publishFile = async (chatId: string, file: SelectedProjectFile, parentId: string | null, actor: string,
-    { message, next, itemId }: ProjectFilePublishOptions): Promise<Awaited<ReturnType<Publisher>> & { message?: Record<string, unknown>; path?: string } | null> => {
+    { message, next, session, itemId }: ProjectFilePublishOptions): Promise<Awaited<ReturnType<Publisher>> & { message?: Record<string, unknown>; path?: string } | null> => {
     const handed = file.path
     const identity = await deps.identity()
     // The store as its copies are named (links resolved), so a copy's path is relative to it even when the store's own path has a link.
@@ -101,7 +107,7 @@ export function createProjectFilePublisher(deps: {
         .catch((error: unknown) => createLogger('project-file').warn({ item: row.id, error: String(error) }, 'image preview offer failed'))
     }
     const published = sent ? { ...row, message: sent } : row
-    return { ...published, path: handed }
+    return session ? { ...published, path: handed } : published
   }
   /**
    * A pasted file, or an App's upload (its bytes, no path — an agent's new text, the new content it wrote), has no
@@ -109,8 +115,8 @@ export function createProjectFilePublisher(deps: {
    * as a project path named by its title.
    */
   const publish = async (chatId: string, upload: AppUpload | SelectedProjectFile, parentId: string | null, actor: string,
-    store?: Parameters<Publisher>[4], options: ProjectFilePublishOptions = {}) => {
-    if (!options.session) return null
+    options: ProjectFilePublishOptions = {}) => {
+    if (!options.session && await deps.uploads()) return null
     const file: SelectedProjectFile = 'bytes' in upload
       ? { name: upload.name, path: '', size: upload.bytes.byteLength, contentType: upload.contentType, data: upload.bytes }
       : upload
@@ -124,7 +130,8 @@ export function createProjectFilePublisher(deps: {
       return await publishFile(chatId, { ...selected, path }, parentId, actor, options)
     } finally { await rm(directory, { recursive: true, force: true }).catch(() => undefined) } // the message is already committed: a stuck temp file must not turn it into an error
   }
-  return publish
+  /** Before a file is chosen to go up (the composer plans its send): this device keeps what it sends. */
+  return Object.assign(publish, { async local() { return !await deps.uploads() } })
 }
 
 /**

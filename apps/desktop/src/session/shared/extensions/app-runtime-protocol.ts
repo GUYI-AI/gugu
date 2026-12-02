@@ -528,8 +528,8 @@ export interface AppFileEntry {
   appState: boolean;
   size: number | null;
   /**
-   * A project chat's file kept on the machine that sent its current content and uploaded only when someone opens it: that
-   * machine's name, whose file storage setting it follows, and whether it is on (`online` — the file opens once it is).
+   * A file kept on the machine that sent its current content and uploaded only when someone opens it: that machine's
+   * name, whose file storage setting it follows, and whether it is on (`online` — the file opens once it is).
    * Absent for every other file.
    */
   storedOn?: { machine: string | null; owner: string; mine: boolean; online?: boolean };

@@ -112,10 +112,12 @@ export interface FileSurface {
 
 export interface FilesPlatform {
   /**
-   * The shared project file publisher: kept on this device, `next` as the new content of the file whose stamp the edit
-   * started from (`expectedAt`). Null when the ordinary uploader should decide.
+   * The device's one file publisher (the composer's and agents'): the file kept on this device when its own file storage
+   * setting says so, `next` as the new content of the file whose stamp the edit started from (`expectedAt`). Null when
+   * this device uploads what it sends: the ordinary uploader then sends it. Absent on the phone and the web, which always
+   * upload.
    */
-  publishFile?(chatId: string, file: AppFileUpload, parentId: string | null, actor: string, store?: () => Promise<ItemRow>,
+  publishFile?(chatId: string, file: AppFileUpload, parentId: string | null, actor: string,
     options?: { next?: { itemId: string; expectedAt: string } }): Promise<ItemRow | null>;
   /** Delegates to the one file resolver; localOnly performs no cloud lookup or byte read. */
   resolveFile?(ref: ChatFileRef, actorId: string | null, options: { localOnly?: boolean; signal?: AbortSignal }): Promise<ResolvedFile | null>;
@@ -1544,12 +1546,12 @@ async function replaceAppFile(runtime: AppFileRuntime, surface: FileSurface, arg
   // Whether it changed since it was read is the server's to say, at the write: the one check (gugu-dev#1865).
   const contentType = file.contentType || row.content_type;
   const actor = surface.asAgent ?? userId;
-  // The shared publisher keeps a stored file's new content on this device. Null: the ordinary cloud path decides. A text
-  // document's new text goes to the server, which checks it against the live text (as message_send's does).
+  // A stored file's new content is kept on this device when it keeps what it sends; null: it goes up the cloud path. A
+  // text document's new text goes to the server, which checks it against the live text (as message_send's does).
   let published: ItemRow | null = null;
   try {
     if (row.kind === 'file') published = await platform.publishFile?.(row.chat_id, { name: row.filename, contentType, bytes: file.bytes }, row.parent_id, actor,
-      undefined, { next: { itemId: row.id, expectedAt } }) ?? null;
+      { next: { itemId: row.id, expectedAt } }) ?? null;
   } catch (error) {
     if (/File revision conflict/.test(error instanceof Error ? error.message : String(error))) throw replacedSinceError(row.filename);
     throw new AppFileError(refusalCode(error), `${row.filename} was not replaced: ${error instanceof Error ? error.message : String(error)}`);
@@ -1582,7 +1584,8 @@ async function replaceCloudAppFile(
 /**
  * Upload each file into a chat's workspace: the bytes to OSS, then the server puts the file in the folder
  * (attachments/place) — a text file (F19, `workspaceUploadKind`, the one rule, applied there) as a live document,
- * anything else as a file item; an upload it refused is nobody's and expires. A project's stored bytes stay on this device.
+ * anything else as a file item; an upload it refused is nobody's and expires. A stored file from a device that keeps what
+ * it sends stays on that device (`publishFile`).
  * Every size is checked before the first byte goes. Not a transaction across files: if one
  * fails, the ones before it stay, and the rejection names what did not get in.
  */
@@ -1610,20 +1613,18 @@ async function uploadAppFiles(runtime: AppFileRuntime, chatId: string, files: re
     const name = file.name.trim();
     const contentType = file.contentType || contentTypeOf(name);
     try {
-      const store = async () => {
-        const endpoint = configuredEndpoint(token);
-        return await withUploadedAttachment(endpoint, { bytes: new Uint8Array(file.bytes), name, contentType }, { chat_id: chatId, as: actor },
-          stagingKey => placeAttachment(endpoint, { staging_key: stagingKey, chat_id: chatId, file_name: name, folder: folder ?? null,
-            as_user_id: actor, source_message_ids: sourceMessageIds, content_type: contentType, ...(keep ? { keep } : {}), ...(readOnly ? { read_only: true } : {}) })) as unknown as ItemRow;
-      };
       // A text file goes to the server, which makes it a live document by the shared classifier — as message_send's and
-      // the composer's uploads do; only stored bytes are published from a project.
+      // the composer's uploads do; only stored bytes are kept on a device. A read-only new file goes up: a device
+      // publication with no message cannot mark it so (chat.file_device_publish takes read_only only from its message).
       const published = workspaceUploadKind(name, contentType, new Uint8Array(file.bytes)).kind === 'document' || readOnly
-        ? null : await platform.publishFile?.(chatId, { ...file, contentType }, parentId, actor, store);
+        ? null : await platform.publishFile?.(chatId, { ...file, contentType }, parentId, actor);
       if (published) { rows.push(published); continue; }
       // #7290 gugu-3: a stored file's bytes go to OSS (attachments/upload); the server puts it in the folder (attachments/place),
       // as the agent or the person — the folder made all the way down when it is not there, as folderIdFor does.
-      rows.push(await store());
+      const endpoint = configuredEndpoint(token);
+      rows.push(await withUploadedAttachment(endpoint, { bytes: new Uint8Array(file.bytes), name, contentType }, { chat_id: chatId, as: actor },
+        stagingKey => placeAttachment(endpoint, { staging_key: stagingKey, chat_id: chatId, file_name: name, folder: folder ?? null,
+          as_user_id: actor, source_message_ids: sourceMessageIds, content_type: contentType, ...(keep ? { keep } : {}), ...(readOnly ? { read_only: true } : {}) })) as unknown as ItemRow);
     } catch (error) {
       const notIn = files
         .slice(index)

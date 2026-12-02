@@ -22,7 +22,8 @@ type NativeFileHostDependencies = {
   publish?(chatId: string, file: SelectedProjectFile, owner: string, message?: ProjectFileMessage, session?: { itemId?: string }): Promise<unknown>
   /** A task attachment's own copy for the agent (`writeTaskCopy`): its path. */
   sessionCopy?(name: string, bytes: Uint8Array, mimeType?: string): Promise<{ path: string; name: string; size: number; mimeType?: string }>
-  publication?(chatId: string, owner: string): Promise<boolean>
+  /** This device keeps what it sends (its own file storage setting, read now): the composer plans a send by it. */
+  publication?(): Promise<boolean>
   /** This machine's bytes of a sha (`desktopFileAccess.here`), held until disposed: asked only for a read already authorized. */
   stored?(sha256: string): Promise<FileBytes | null>
   /** The files this account read or sent here (`desktopFileAccess`): as it opens offline, one it sent, one refused. */
@@ -147,7 +148,10 @@ class NativeFileCapabilities {
     return result
   }
 
-  /** `task`: a task's input attachment, kept on this device (`ProjectFilePublishOptions.task`). */
+  /**
+   * With `file`: publish it from this device, or null when this device uploads what it sends. Without: whether this device
+   * keeps what it sends (`publication`). `session`: a session's input attachment (`ProjectFilePublishOptions.session`).
+   */
   async publish(scope: number, request: { chatId: string; file?: SelectedProjectFile; message?: ProjectFileMessage; session?: boolean; itemId?: string }) {
     const { deps } = this
     const epoch = this.epochOf(scope)
@@ -156,7 +160,7 @@ class NativeFileCapabilities {
     await this.check(scope, owner, epoch)
     const row = request.file
       ? await deps.publish(request.chatId, request.file, owner, request.message, request.session === true ? { itemId: request.itemId } : undefined)
-      : await deps.publication!(request.chatId, owner)
+      : await deps.publication!()
     await this.check(scope, owner, epoch)
     return row
   }

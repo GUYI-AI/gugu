@@ -21,6 +21,7 @@ import { createProjectFileReader, localProjectFileProvider, openProjectFileSourc
 import { ownSshFileProvider } from '../../../../apps/desktop/electron/projectFileSsh'
 import { createDesktopFileAccess } from '../../../../apps/desktop/electron/desktopFileAccess'
 import { deviceFile, writeDeviceIdCache } from '@gugu/core/cloud/deviceRuntime'
+import type { SettingsTableClient } from '@gugu/core/cloud/userSettings'
 import { forgetProjectGroupId, readProjectFile, rememberProjectFile, rememberProjectGroupId } from '../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups'
 
 const { __actualRename: actualRename } = await import('node:fs/promises') as unknown as { __actualRename: (from: string, to: string) => Promise<void> }
@@ -34,6 +35,19 @@ const actor = { accountId: 'owner', actorId: 'owner' }
 const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 const identity = async () => ({ accountId, deviceId: 'host-device' })
 const reader = () => createProjectFileReader({ identity, root: async id => id === 'project' ? root : null, env, later: dbRecord })
+/** A desktop that never sends in this test: its settings are never read. */
+const noSettings = () => { throw new Error('Settings must remain unread') }
+/** The account's settings row as the identity schema answers it, read once per send (`reads`). */
+function settingsRow(config: () => Record<string, unknown> | null) {
+  const reads = vi.fn((_accessToken: string) => {})
+  const client = (accessToken: string) => {
+    reads(accessToken)
+    const row = config()
+    const read = { maybeSingle: async () => ({ data: row && { scope: 'user', config: row, updated_at: '2026-12-02T00:00:00Z' }, error: null }) }
+    return { from: () => ({ select: () => ({ eq: () => ({ eq: () => read }) }) }) } as unknown as SettingsTableClient
+  }
+  return { client, reads }
+}
 
 // A save reads through the chunk cache (so a save that dies resumes); a finished or refused save leaves no chunks behind.
 const chunksLeft = () => readdir(tempRoot).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error })
@@ -473,7 +487,7 @@ describe('the database\'s record decides what this device holds', () => {
   it('finds a held file by its sha, read in place, and not once the file no longer holds it', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const never = vi.fn(async () => { throw Error('Network must remain unused') })
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot, fetch: never as typeof fetch, rpc: never as never, env, home, deviceStore: join(home, 'project-files') })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot, fetch: never as typeof fetch, rpc: never as never, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
     expect(digest(new Uint8Array(await (await access.held(revision.sha256!))!.arrayBuffer()))).toBe(revision.sha256)
     expect(await access.held('f'.repeat(64))).toBeNull()
     await writeFile(join(root, 'file.bin'), Buffer.alloc(bytes.length, 9))
@@ -492,7 +506,7 @@ describe('the database\'s record decides what this device holds', () => {
     const mapping = JSON.parse(await readFile(path, 'utf8'))
     delete mapping.files
     await writeFile(path, JSON.stringify(mapping))
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot, fetch: network as typeof fetch, rpc: network as never, env, home, deviceStore: join(home, 'project-files') })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot, fetch: network as typeof fetch, rpc: network as never, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
     expect(await access.resolveAccount({ id: 'item' }, null, { localOnly: true }), 'a local probe never asks').toBeNull()
     const file = await access.resolveAccount({ id: 'item' }, null)
     expect(network).toHaveBeenCalledOnce()
@@ -542,7 +556,7 @@ describe('what the window reads over the network is kept in this machine\'s file
       return new Response(content.subarray(from, to + 1) as Uint8Array<ArrayBuffer>, { status: 206, headers: { 'content-range': `bytes ${from}-${to}/${content.length}` } })
     })
     const never = vi.fn(async () => { throw new Error('Unexpected request') })
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot, fetch: network as typeof fetch, rpc: never, env, home, deviceStore: join(home, 'project-files') })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot, fetch: network as typeof fetch, rpc: never, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
     const read = (id: string) => access.cloud.read(revisions[id]!, { ref: { item_id: id }, actor })
     return { access, revisions, reads, state, network, read }
   }
@@ -733,7 +747,7 @@ describe('local read fence and verified snapshot', () => {
     await rememberProjectFile({ ...revision, workspace: { path: 'file.bin', parent_id: null, created_at: '2026-10-24T00:00:00Z', updated_at: '2026-10-24T00:00:00Z', created_by: 'owner', source_message_ids: [] } }, 'owner', env)
     const network = vi.fn(async () => { throw new Error('Unexpected network request') })
     const links = vi.fn(() => null)
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: accountId, accessToken: 'memory-only-token' }), root: async () => root, links, tempRoot, fetch: network as typeof fetch, rpc: network, env, home, deviceStore: join(home, 'project-files') })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: accountId, accessToken: 'memory-only-token' }), root: async () => root, links, tempRoot, fetch: network as typeof fetch, rpc: network, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
     expect(access.handlers('realtime')).toEqual({})
     expect(Object.keys(access.handlers('ssh'))).toEqual(['file.read'])
     for (const named of [{ id: 'item' }, { chat: 'group', name: 'file.bin' }]) {
@@ -1056,5 +1070,55 @@ describe('the host’s on-demand client-encrypted transfer', () => {
     expect(f.declines).toEqual([{ transfer_id: 'transfer', reason: failure === 'quota' ? 'quota' : 'The file changed on that computer' }])
     if (failure !== 'source-sha') expect(f.read).not.toHaveBeenCalled()
     expect(await readdir(tempRoot).catch(() => [])).toEqual([])
+  })
+})
+
+describe('where this device keeps what it sends: its own setting, read at each send', () => {
+  const access = (settings: (accessToken: string) => SettingsTableClient, accountEnv: NodeJS.ProcessEnv = env) => createDesktopFileAccess({
+    auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot,
+    fetch: (() => { throw new Error('Network must remain unused') }) as typeof fetch, rpc: async () => { throw new Error('Nothing is published by planning') },
+    env: accountEnv, home, deviceStore: join(home, 'project-files'), settings })
+  beforeEach(async () => { await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device') })
+
+  it('a desktop uploads by default, keeps once its own choice says so, and reads the row afresh each time', async () => {
+    let config: Record<string, unknown> | null = null
+    const { client, reads } = settingsRow(() => config)
+    const files = access(client)
+    await expect(files.publish.local()).resolves.toBe(false)
+    config = { device_file_upload: { 'host-device': false, 'other-device': true } }
+    await expect(files.publish.local()).resolves.toBe(true)
+    config = { device_file_upload: { 'host-device': true } }
+    await expect(files.publish.local()).resolves.toBe(false)
+    expect(reads.mock.calls).toEqual([['memory-only-token'], ['memory-only-token'], ['memory-only-token']])
+  })
+
+  it('a server reached over SSH keeps by default; one reached by tunnel uploads; its own choice wins either way', async () => {
+    const accountData = join(home, 'server-account')
+    await mkdir(accountData)
+    const serverEnv = { ...env, GUGU_TASK_HOST_USER_DATA: accountData }
+    let config: Record<string, unknown> = {}
+    const files = access(settingsRow(() => config).client, serverEnv)
+    await writeFile(join(accountData, 'connect-via.json'), JSON.stringify({ via: 'ssh', at: '2026-12-02T00:00:00Z' }))
+    await expect(files.publish.local()).resolves.toBe(true)
+    config = { device_file_upload: { 'host-device': true } }
+    await expect(files.publish.local()).resolves.toBe(false)
+    config = {}
+    await writeFile(join(accountData, 'connect-via.json'), JSON.stringify({ via: 'tunnel', at: '2026-12-02T00:00:00Z' }))
+    await expect(files.publish.local()).resolves.toBe(false)
+    config = { device_file_upload: { 'host-device': false } }
+    await expect(files.publish.local()).resolves.toBe(true)
+  })
+
+  it('a malformed choice is no choice: the device default applies', async () => {
+    const files = access(settingsRow(() => ({ device_file_upload: { 'host-device': 'keep' } })).client)
+    await expect(files.publish.local()).resolves.toBe(false)
+  })
+
+  it('a row that cannot be read, or no account, stops the send loudly instead of guessing', async () => {
+    const unreachable = () => ({ from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: 'fetch failed' } }) }) }) }) }) }) as unknown as SettingsTableClient
+    await expect(access(unreachable).publish.local()).rejects.toThrow('fetch failed')
+    const signedOut = createDesktopFileAccess({ auth: async () => null, root: async () => root, links: () => null, tempRoot,
+      fetch: fetch, rpc: async () => null, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
+    await expect(signedOut.publish.local()).rejects.toThrow('not signed in')
   })
 })

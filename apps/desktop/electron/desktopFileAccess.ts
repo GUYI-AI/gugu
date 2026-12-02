@@ -10,6 +10,9 @@ import { createFileCache, createFileChunkCache, createFileSink, createFileSaver,
 import { DEVICE_STORE, createFileResolver, requireFileRevision, type FileActor, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileProviders, type FileRef, type FileRevision, type ResolvedFile } from '@gugu/core/shared/fileResolver'
 import type { ChatFileRef, FilesPlatform } from '@shared/extensions/app-files-core'
 import { coreLogger } from '@gugu/core/log'
+import { deviceUploads } from '@gugu/core/shared/fileStorage'
+import { readServerConnectVia } from '@gugu/core/cloud/serverConnectVia'
+import { readUserSettingsConfig, type SettingsTableClient } from '@gugu/core/cloud/userSettings'
 import { PROJECT_FILE_READ, createProjectFileReader, createProjectFileStreamer, heldFileBlob, localProjectFileProvider } from './projectFileHost'
 import { ownSshFileProvider, type HeldFileSshLinks } from './projectFileSsh'
 import { createProjectTransferHost } from './projectFileTransferHost'
@@ -179,6 +182,8 @@ type DesktopFileAccessDependencies = {
   deviceStore: string
   /** This device's Gugu home: its file cache (`fileCacheDirectory`) keeps what the window read over the network. */
   home: string
+  /** The account's own settings rows, as the signed-in account: where this device's file storage choice is. */
+  settings(accessToken: string): SettingsTableClient
 }
 
 function createDesktopFileSources(deps: DesktopFileAccessDependencies) {
@@ -275,6 +280,13 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
   const sshHandlers: DeviceRpcHandlers = { [PROJECT_FILE_READ]: async (payload, ctx) => ({ result: await read(payload as Parameters<typeof read>[0], ctx.request.user_id) }) }
   const publish = createProjectFilePublisher({ identity, store, rpc: deps.rpc, env: deps.env,
     preview: async (original, contentType, sha256) => offerImagePreviewOf(await endpoint(), original, contentType, sha256, (await identity()).accountId),
+    // Read at each send, never cached: a change in Settings applies to the next file. A server knows how it is reached
+    // (connect-via.json in its account directory); a desktop has none and uploads by default.
+    async uploads() {
+      const auth = await deps.auth(); if (!auth) throw new Error('File publisher is not signed in')
+      const [config, deviceId] = await Promise.all([readUserSettingsConfig(deps.settings(auth.accessToken), auth.userId, 'user'), readCachedDeviceId(deps.env, auth.userId)])
+      return deviceUploads(config, deviceId, readServerConnectVia((deps.env ?? process.env).GUGU_TASK_HOST_USER_DATA)?.via)
+    },
   })
   return { providers, resolve, resolveAccount, knownFile, recordSent, forgetFile, forgetAccount, read, stream, drain, publish, held, here, cloud: windowReads, download,
     handlers: (transport: 'ssh' | 'realtime'): DeviceRpcHandlers => transport === 'ssh' ? sshHandlers : {},

@@ -20,8 +20,9 @@ export { attachmentsEndpoint }
 
 /**
  * Preparing does not publish a file. A cloud file is declared, not uploaded: its sha256 and size go into the message's
- * commit and its bytes go up behind it (attachmentUploads). A project chat's file is published by the ordered commit
- * with the same publisher as group-file Apps; its bytes stay on this device.
+ * commit and its bytes go up behind it (attachmentUploads). On a desktop that keeps what it sends (its own file storage
+ * setting) the file is `local`: published by the ordered commit with the same publisher as Apps and agents; its bytes
+ * stay on this device. A whisper always carries its bytes.
  */
 export type PreparedChatAttachment = { staging_key: string; sha256: string; size_bytes: number } | { local: File }
 async function publishNative(args: Record<string, unknown>) {
@@ -64,7 +65,7 @@ export async function commitPreparedChatAttachment(endpoint: AttachmentsEndpoint
   // A pasted file is memory-backed and has no disk path: hand main its bytes instead.
   const path = pathOfFile(file), data = path ? undefined : await file.arrayBuffer()
   const row = await publishNative({ chatId: args.chat_id, file: { name: file.name, path, size: file.size, contentType: resolveFileMimeType(file), ...(data && { data }) }, message: args }) as { id: string; message?: Record<string, unknown> } | null
-  // This account's file storage setting changed after planning: the same cloud provider must authorize any upload afresh.
+  // This device's file storage setting changed to upload after planning: the same cloud provider must authorize any upload afresh.
   if (!row) return commitPreparedChatAttachment(endpoint, await cloudChatAttachment(endpoint, file, { chat_id: args.chat_id, as: args.sender_user_id, message_id: args.message_id }), args)
   const message = row.message
   if (!message || message.id !== args.message_id || message.sender_user_id !== args.sender_user_id || message.chat_id !== args.chat_id || message.file_item_id !== row.id) throw new Error('Project attachment was not committed')
