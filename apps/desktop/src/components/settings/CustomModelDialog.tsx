@@ -234,7 +234,7 @@ function useProviders(group: NonNullable<CustomModelDialogProps['group']>, conne
     return icon && <span className="gg-model-provider-icon" aria-hidden="true">{icon}</span>;
   };
   const providerLabel = (id: string) => <span className="gg-model-provider-option">{providerIcon(id)}<span>{labelOf(id)}</span></span>;
-  return { initialPreset, presetId, setPresetId, preset, account, accountAgent, agentsReading, providerIds, labelOf, providerLabel };
+  return { title: connection ? 'customModels.edit' : dialogTitles[group], initialPreset, presetId, setPresetId, preset, account, accountAgent, agentsReading, providerIds, labelOf, providerLabel };
 }
 
 function useModelKey(machine: string | null, connection: CustomModelConnection | undefined, setFailure: (message: string) => void) {
@@ -255,7 +255,7 @@ function useModelKey(machine: string | null, connection: CustomModelConnection |
     }
     setKeyShown(!keyShown);
   };
-  return { keyInput, keyRevealable, keyShown, apiKey, setApiKey, typedKey, toggleKey };
+  return { keyInput, keyRevealable, keyShown, apiKey, setApiKey, typedKey, toggleKey, initialFocus: connection && !connection.keySaved ? keyInput : undefined };
 }
 
 function useModelLimits(connection: CustomModelConnection | undefined, editedModel: CustomModelEntry | undefined) {
@@ -274,12 +274,12 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   initialAccount, initialRoute, manageCatalog = false, onClose }: CustomModelDialogProps) {
   const { translate, locale } = useSessionMessages();
   const catalog = manageCatalog || !connection;
-  const { initialPreset, presetId, setPresetId, preset, account, accountAgent, agentsReading,
+  const { title, initialPreset, presetId, setPresetId, preset, account, accountAgent, agentsReading,
     providerIds, labelOf, providerLabel } = useProviders(group, connection, initialAccount, translate);
   const editedModel = modelId === undefined ? connection?.models[0] : connection?.models.find(({ id }) => id === modelId);
   const [endpoints, setEndpoints] = useState<CustomModelMeta['endpoints']>(connection?.endpoints ?? initialPreset?.endpoints ?? defaultEndpoints());
   const [failure, setFailure] = useState('');
-  const { keyInput, keyRevealable, keyShown, apiKey, setApiKey, typedKey, toggleKey } = useModelKey(machine, connection, setFailure);
+  const { keyInput, keyRevealable, keyShown, apiKey, setApiKey, typedKey, toggleKey, initialFocus } = useModelKey(machine, connection, setFailure);
   const [modelName, setModelName] = useState(editedModel?.id ?? '');
   const [routes, setRoutes] = useState<CustomModelRoute[]>(() => {
     const existing = connection?.routes ?? [];
@@ -466,7 +466,6 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     const probe = await within(client.detectCustomModelProtocols({ ...key, baseUrl: address, modelId: checkedModel }), SAVE_CHECK_MS).catch(() => null);
     return checkedOnSave(probe && probe !== LATE && probe.success ? probe.data : null, address, checkedModel);
   }
-
   async function answerToSave<T>(work: Promise<T>, onLate?: () => void): Promise<T> {
     const answer = await within(work, SAVE_ANSWER_MS);
     if (answer !== LATE) return answer;
@@ -677,27 +676,28 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     </div>;
   }
 
+  function renderForm() {
+    return <form id="custom-model-form" className="gg-model-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      {!preset && <label className="gg-model-field"><span className="gg-model-field-label">{translate('customModels.address')}</span><Input data-testid="custom-model-address-0" type="url" required spellCheck={false} placeholder={translate('customModels.addressPlaceholder')} value={endpoints[0]?.baseUrl ?? ''} onChange={event => {
+        const baseUrl = event.target.value;
+        setTest({ kind: 'idle' });
+        setEndpoints(current => current.map((endpoint, i) => i === 0 ? { ...endpoint, baseUrl } : endpoint));
+      }} />{recognized && <span className="gg-model-hint" data-testid="custom-model-recognized">{recognized}</span>}</label>}
+      {renderModelKey()}
+      {renderModelSelection()}
+      <div className="gg-model-advanced" data-testid="custom-model-advanced">
+        <span className="gg-model-field-label">{translate('customModels.advancedConfig')}</span>
+        {catalog ? renderCatalogFields() : renderSingleModelFields()}
+      </div>
+    </form>;
+  }
   return <Dialog open onOpenChange={(open) => { if (!open && !busy && !accountCreating) onClose(); }}>
     <DialogContent className="gg-model-dialog sm:max-w-[640px]" data-testid="custom-model-dialog"
-      initialFocus={connection && !connection.keySaved ? keyInput : undefined}>
-      <DialogHeader>
-        <DialogTitle>{translate(connection ? 'customModels.edit' : dialogTitles[group])}</DialogTitle>
-      </DialogHeader>
+      initialFocus={initialFocus}>
+      <DialogHeader><DialogTitle>{translate(title)}</DialogTitle></DialogHeader>
       <DialogContentArea className="gg-model-dialog-body">
         {renderProviderPicker()}
-        {account ? renderModelAccount(account.agent) : <form id="custom-model-form" className="gg-model-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-          {!preset && <label className="gg-model-field"><span className="gg-model-field-label">{translate('customModels.address')}</span><Input data-testid="custom-model-address-0" type="url" required spellCheck={false} placeholder={translate('customModels.addressPlaceholder')} value={endpoints[0]?.baseUrl ?? ''} onChange={event => {
-            const baseUrl = event.target.value;
-            setTest({ kind: 'idle' });
-            setEndpoints(current => current.map((endpoint, i) => i === 0 ? { ...endpoint, baseUrl } : endpoint));
-          }} />{recognized && <span className="gg-model-hint" data-testid="custom-model-recognized">{recognized}</span>}</label>}
-          {renderModelKey()}
-          {renderModelSelection()}
-          <div className="gg-model-advanced" data-testid="custom-model-advanced">
-            <span className="gg-model-field-label">{translate('customModels.advancedConfig')}</span>
-            {catalog ? renderCatalogFields() : renderSingleModelFields()}
-          </div>
-        </form>}
+        {account ? renderModelAccount(account.agent) : renderForm()}
       </DialogContentArea>
       {renderDialogFooter()}
     </DialogContent>
