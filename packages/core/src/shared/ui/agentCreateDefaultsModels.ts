@@ -39,6 +39,30 @@ function readString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null
 }
 
+function readStringMap(value: unknown): Record<string, string> {
+  const entries: Record<string, string> = {}
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    for (const [key, rawId] of Object.entries(value as Record<string, unknown>)) {
+      const id = readString(rawId)
+      if (key && id) entries[key] = id
+    }
+  }
+  return entries
+}
+
+function readChatProjects(chats: unknown): AgentCreateDefaults['projectByChat'] {
+  const projectByChat: AgentCreateDefaults['projectByChat'] = {}
+  if (chats && typeof chats === 'object' && !Array.isArray(chats)) {
+    for (const [chatId, choice] of Object.entries(chats as Record<string, unknown>)) {
+      const entry = choice && typeof choice === 'object' ? (choice as Record<string, unknown>) : null
+      const deviceId = readString(entry?.device_id)
+      const projectId = readString(entry?.project_id)
+      if (chatId && deviceId && projectId) projectByChat[chatId] = { deviceId, projectId }
+    }
+  }
+  return projectByChat
+}
+
 /**
  * 解析 user_settings.config 里的本功能子对象。存储格式脏（旧版本/别的客户端写的）不是错误——
  * 这是一份 UI 偏好，读不懂的字段丢掉即可；❌ 但也不允许"猜"出一个用户没选过的设备来。
@@ -48,32 +72,9 @@ export function parseAgentCreateDefaults(config: unknown): AgentCreateDefaults {
   const raw = (config as Record<string, unknown>)[AGENT_CREATE_DEFAULTS_KEY]
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return EMPTY_AGENT_CREATE_DEFAULTS
   const row = raw as Record<string, unknown>
-  const projectByDevice: Record<string, string> = {}
-  const projects = row.project_by_device
-  if (projects && typeof projects === 'object' && !Array.isArray(projects)) {
-    for (const [deviceId, projectId] of Object.entries(projects as Record<string, unknown>)) {
-      const id = readString(projectId)
-      if (deviceId && id) projectByDevice[deviceId] = id
-    }
-  }
-  const projectByChat: AgentCreateDefaults['projectByChat'] = {}
-  const chats = row.project_by_chat
-  if (chats && typeof chats === 'object' && !Array.isArray(chats)) {
-    for (const [chatId, choice] of Object.entries(chats as Record<string, unknown>)) {
-      const entry = choice && typeof choice === 'object' ? (choice as Record<string, unknown>) : null
-      const deviceId = readString(entry?.device_id)
-      const projectId = readString(entry?.project_id)
-      if (chatId && deviceId && projectId) projectByChat[chatId] = { deviceId, projectId }
-    }
-  }
-  const machineByProject: Record<string, string> = {}
-  const machines = row.machine_by_project
-  if (machines && typeof machines === 'object' && !Array.isArray(machines)) {
-    for (const [projectKey, deviceId] of Object.entries(machines as Record<string, unknown>)) {
-      const id = readString(deviceId)
-      if (projectKey && id) machineByProject[projectKey] = id
-    }
-  }
+  const projectByDevice = readStringMap(row.project_by_device)
+  const projectByChat = readChatProjects(row.project_by_chat)
+  const machineByProject = readStringMap(row.machine_by_project)
   return { deviceId: readString(row.device_id), projectByDevice, projectByChat, machineByProject }
 }
 
