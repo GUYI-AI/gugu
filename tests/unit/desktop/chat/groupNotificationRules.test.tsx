@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createClient } from '@supabase/supabase-js'
 import { act } from 'react'
 import { expect, it, vi } from 'vitest'
 import { followRendererSession } from '@/lib/replica'
@@ -42,6 +43,32 @@ it.each([
     expect(read.mock.calls).toEqual([
       ['chat_members', kind], ['chats', kind], ...(kind === 'topic' ? [['chat_members', 'source']] : []),
     ])
+  } finally {
+    harness.cleanup()
+    followRendererSession('SIGNED_OUT', null)
+  }
+})
+
+it('keeps the topic rules when the source member query returns a null JSON body', async () => {
+  const fetchSource = vi.fn(async () => new Response('null', { headers: { 'Content-Type': 'application/json' } }))
+  const supabase = createClient('https://fixture.invalid', 'mock-public-key', {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: fetchSource },
+  })
+  read.mockReset().mockImplementation(async (table, id) => {
+    if (id === 'source') return await supabase.schema('chat').from('chat_members').select('user_id').eq('chat_id', id)
+    const data = table === 'chats' ? { creator_user_id: 'creator', kind: 'topic', source_chat_id: 'source' }
+      : [{ user_id: 'muted', notification_level: 'none' }]
+    return { error: null, data }
+  })
+  followRendererSession('SIGNED_IN', 'notification-owner')
+  const harness = createReactHarness()
+  try {
+    await harness.render(<Rules id="topic-null-source" />)
+    await act(async () => { await vi.waitFor(() => expect(harness.container.textContent).toBe(JSON.stringify({
+      creatorId: 'creator', levels: { muted: 'none' }, joinOnMention: [],
+    }))) })
+    expect(fetchSource).toHaveBeenCalledTimes(1)
   } finally {
     harness.cleanup()
     followRendererSession('SIGNED_OUT', null)
