@@ -3,8 +3,8 @@ import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-
 import { events, rpc } from '@renderer/lib/ipc';
 import { Switch } from '@/components/ui/Switch';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { LOCAL_HOST, useInstalledApps } from '@renderer/features/extensions/installed-extensions';
-import { appsApiOf, INSTALLED, unwrap } from '@renderer/features/extensions/extensions-api';
+import { LOCAL_HOST, useInstalledApps } from '@renderer/features/apps/installed-apps';
+import { appsApiOf, INSTALLED, unwrap } from '@renderer/features/apps/apps-api';
 import { appsInventoryChangedChannel } from '@shared/extensions/marketEvents';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { messageForUser } from '@/lib/userFacingError';

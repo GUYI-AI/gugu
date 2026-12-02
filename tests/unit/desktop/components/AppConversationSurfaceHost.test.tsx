@@ -42,7 +42,7 @@ vi.mock('@/session/renderer/lib/ipc', () => ({
   } },
 }));
 // What is installed here, as the replica reads it (a value): the test's inventory, switches and publishers.
-vi.mock('@/session/renderer/features/extensions/installed-extensions', () => {
+vi.mock('@/session/renderer/features/apps/installed-apps', () => {
   const installed = {
     get manifests() { return state.inventory; },
     get origins() { return {}; },

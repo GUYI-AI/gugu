@@ -1,5 +1,5 @@
 import { platform } from '../../platform'
-import { LOCAL_HOST, PHONE_HOST } from '../../session/renderer/features/extensions/extensions-api'
+import { LOCAL_HOST, PHONE_HOST } from '../../session/renderer/features/apps/apps-api'
 
 /** The host key of this device's Apps (own module: reading what is installed ❌ loads the install machinery). */
 export const HERE_HOST: string | null = platform.kind === 'electron' ? LOCAL_HOST : platform.capabilities?.mobileApps ? PHONE_HOST : null

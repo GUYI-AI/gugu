@@ -1,11 +1,11 @@
 import { rendererLogger } from '@/lib/log'
 import { replica, useReplica } from '../../lib/replica'
 import { isInstallRefused } from '../../session/shared/extensions/attachment-install'
-import { useInstalledApps, type RailApp } from '../../session/renderer/features/extensions/installed-extensions'
+import { useInstalledApps, type RailApp } from '../../session/renderer/features/apps/installed-apps'
 import { appsHere } from '../appSlot/appsHere'
 import { HERE_HOST } from '../appSlot/hereHost'
-import { sharedAppPackages } from '../extensionBundle/packageReplicas'
-import { installPackageOf, type PackageCard } from '../extensionBundle/sharedPackages'
+import { sharedAppPackages } from '../appBundle/packageReplicas'
+import { installPackageOf, type PackageCard } from '../appBundle/sharedPackages'
 
 const log = rendererLogger('chat/group-apps')
 

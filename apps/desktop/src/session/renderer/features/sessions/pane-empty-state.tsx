@@ -3,8 +3,8 @@ import { valueOf } from '@/lib/replica';
 import { GitFork, GitPullRequest } from '@/lib/icons'
 import { observer } from 'mobx-react-lite';
 import type { ReactNode } from 'react';
-import { TabKindMark } from '@renderer/features/extensions/extension-mark';
-import { LOCAL_HOST, useInstalledApps } from '@renderer/features/extensions/installed-extensions';
+import { TabKindMark } from '@renderer/features/apps/app-mark';
+import { LOCAL_HOST, useInstalledApps } from '@renderer/features/apps/installed-apps';
 import { messageForUser } from '@/lib/userFacingError';
 import { Unknown } from '@/components/ui/Unknown';
 import { Button } from '@renderer/lib/ui/button';

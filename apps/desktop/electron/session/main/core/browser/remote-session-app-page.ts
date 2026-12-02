@@ -3,8 +3,8 @@ import type { SessionAppPageControl, SessionAppPageControlResult } from '@shared
 import { PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, type ProjectionInputOutcome } from '@shared/extensions/projection-protocol';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
-import { ProjectionInputFailure } from '../extensions/extension-projections';
-import { watchRemoteProjection } from '../extensions/projection-remote-viewer';
+import { ProjectionInputFailure } from '../apps/app-projections';
+import { watchRemoteProjection } from '../apps/projection-remote-viewer';
 
 /**
  * #1607 node 5, this computer's side: a browser tab showing a task's page that lives on another of the person's

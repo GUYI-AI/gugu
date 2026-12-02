@@ -6,7 +6,7 @@ import { automationsController } from './core/automations/controller';
 import { browserController } from './core/browser/controller';
 import { sessionController } from './core/sessions/controller';
 import { editorBufferController } from './core/editor/controller';
-import { appsController } from './core/extensions/controller';
+import { appsController } from './core/apps/controller';
 import { machineFilesController } from './core/files/controller';
 import { machineController } from './core/machine/controller';
 import { workspaceFileSystemController } from './core/files/file-system/controller';

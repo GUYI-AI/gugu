@@ -12,7 +12,7 @@ import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-
 import { isScreenView, showSessionBeside } from './screen-layout-actions';
 import { appState } from '@renderer/lib/stores/app-state';
 import { answerMachinePreviewReads } from '@renderer/features/sessions/workspace-backend/machine-preview-reads';
-import { answerAppFileWatches } from '@renderer/features/extensions/app-file-watches-elsewhere';
+import { answerAppFileWatches } from '@renderer/features/apps/app-file-watches-elsewhere';
 import { notify } from '@/lib/notices';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { machineOfProject } from '@renderer/features/remote-hosts/workspace/machine-workspace-backend';
@@ -28,7 +28,7 @@ import {
   openHostRequestedBrowserInSessionWhenReady,
   openHostRequestedFileInSessionWhenReady,
 } from '@renderer/features/sessions/stores/open-file-in-file-editor';
-import { openHostRequestedAppInSessionWhenReady } from '@renderer/features/extensions/open-session-tab';
+import { openHostRequestedAppInSessionWhenReady } from '@renderer/features/apps/open-session-tab';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { events, rpc } from '@renderer/lib/ipc';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';

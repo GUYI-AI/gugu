@@ -7,7 +7,7 @@ import { createReactHarness, renderWithAppProviders } from '../../../../../../..
 import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
 import { ChatAppsPicker } from '@/components/chat/ChatAppsPicker';
 import { Popover } from '@/components/ui/Popover';
-import { installedApps, type InstalledAppsList } from '../../features/extensions/installed-extensions';
+import { installedApps, type InstalledAppsList } from '../../features/apps/installed-apps';
 import { EXTENSION_API_VERSION, parseExtensionManifest } from '../../../shared/extensions/manifest';
 import '@/i18n/registerMessagingCatalog';
 import '@/styles/tokens.css';

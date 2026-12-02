@@ -6,12 +6,12 @@ import { PhoneAppManage } from '@/components/settings/PhoneAppManage'
 import { SettingsNote } from '@/components/settings/SettingsPrimitives'
 import { Button } from '@/components/ui/Button'
 import { ReadingSlot } from '@/components/ui/ReadingSlot'
-import { AppMonogram } from '@renderer/features/extensions/panel/extension-monogram'
+import { AppMonogram } from '@renderer/features/apps/panel/app-monogram'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { localizedManifestText } from '@shared/extensions/catalog'
 import { PhoneMarketRow } from './PhoneMarketList'
 import { marketDeviceHost } from './marketDeviceHost'
-import { useInstalledApps } from '@renderer/features/extensions/installed-extensions'
+import { useInstalledApps } from '@renderer/features/apps/installed-apps'
 
 export function PhoneMarketRemoteApps({ device, devices }: {
   device: Device

@@ -6,8 +6,8 @@ import { screenLayout } from '@renderer/app/screen-layout';
 import { blockKey } from '@/lib/sidebarJoinedGroups';
 import { AlertTriangle, LayoutGrid, PanelLeft, Sparkles } from '@/lib/icons'
 import { GitFork } from '@/lib/icons'
-import { LOCAL_HOST, useInstalledApps } from '@renderer/features/extensions/installed-extensions';
-import { spawnedByAppLabel as getSpawnedByAppLabel } from '@renderer/features/extensions/spawned-by-extension-label';
+import { LOCAL_HOST, useInstalledApps } from '@renderer/features/apps/installed-apps';
+import { spawnedByAppLabel as getSpawnedByAppLabel } from '@renderer/features/apps/spawned-by-app-label';
 import { useShellIdentity } from '@/lib/shellIdentity';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useRef } from 'react';

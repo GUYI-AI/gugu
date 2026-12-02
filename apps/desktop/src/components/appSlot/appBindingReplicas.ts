@@ -1,6 +1,6 @@
 import { events, rpc } from '@/session/renderer/lib/ipc'
 import { replica } from '@/lib/replica'
-import { fetchInstalledApps, LOCAL_HOST, type InstalledApps } from '@/session/renderer/features/extensions/installed-extensions'
+import { fetchInstalledApps, LOCAL_HOST, type InstalledApps } from '@/session/renderer/features/apps/installed-apps'
 import type { ExtensionManifest } from '@/session/shared/extensions/manifest'
 import { appsInventoryChangedChannel } from '@/session/shared/extensions/marketEvents'
 import type { GrantedSurfaceBinding, StoredUnreadBinding } from '@/session/shared/extensions/unread-binding'

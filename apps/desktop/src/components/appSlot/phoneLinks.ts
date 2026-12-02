@@ -7,7 +7,7 @@ import { directoryRows, listedSession, liveDeviceSessions } from '../../session/
 import type { AppHostAction, AppHostActionResult } from '../../session/shared/extensions/host-actions'
 import { platform } from '../../platform'
 import { isWorkspace, workspaceSession } from '../../session/shared/extensions/app-runtime-protocol'
-import { fetchInstalledApps, PHONE_HOST } from '../../session/renderer/features/extensions/installed-extensions'
+import { fetchInstalledApps, PHONE_HOST } from '../../session/renderer/features/apps/installed-apps'
 import { frames, sendPlatform } from './phoneHostState'
 import { OPENING_LINK_TTL_MS, openingLinks, takeOpeningLinks } from './phoneChatFiles'
 

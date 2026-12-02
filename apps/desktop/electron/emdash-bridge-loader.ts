@@ -25,7 +25,7 @@ import {
 import { buildProbePlatformCredentials, buildNativeHistoryProbeCredentials } from './harness-catalog-probe-env'
 import { loginShellEnvSnapshot, refreshUserPath } from './shellPath'
 import { heldPlatformModelForSession } from './sessionpage/sessionpage-platform-model'
-import { setAppCheckAvailable } from './mcp/gugu-extension-tool'
+import { setAppCheckAvailable } from './mcp/gugu-app-tool'
 import { setGuideLookPicture } from './mcp/gugu-guide-tool'
 import type { CrossMachineSessions } from './cross-machine-sessions'
 import type { createProjectionDeviceRuntime } from './projection-device-runtime'

@@ -531,7 +531,7 @@ design.md:「**Shadows are zeroed globally. Only a floating surface may lift.**�
   ❌ 不再抄一排深浅 —— 深浅不是可选项:两个都能「浮起来」的浮层若投影一深一浅,
   读到的是「它们不是一类东西」,而它们是。
 - 非浮层一律**靠密度分层**(`bg-foreground/[0.025]`),❌ 不给阴影。
-  仓内的零阴影参照实现:`session/renderer/features/extensions/panel/extensions-panel.css`。
+  仓内的零阴影参照实现:`session/renderer/features/apps/panel/apps-panel.css`。
 - 原来那 13 个具名 shadow 里,`--shadow-dropdown` / `-modal` / `-popover` / `-popover-strong` /
   `-overlay-panel` / `-floating` / `-toast` / `-toast-card` / `-call-panel` / `-drawer` /
   `-drawer-strong` / `-menu` 与 `--modal-shadow` / `--modal-light-shadow` 全部变成 `--shadow-lift`
@@ -1050,7 +1050,7 @@ Tailwind utility。`--color-ring` 位于 `@theme inline`，是编译期映射而
    | 位置 | 写的是什么 |
    |---|---|
    | `apps/desktop/src/styles/tokens.css:819-820` | `*:focus, *:focus-visible { outline: none; }`,注释是维护者 2026-07-24 的「焦点环全废…❌ 任何组件私自加 outline/ring」 |
-   | `session/renderer/features/extensions/panel/extensions-panel.css:65 / :237` | `.xp-segment-btn:focus-visible` 与 `.xp-card-hit:focus-visible` 各自 `outline: 1px solid var(--border-primary)` |
+   | `session/renderer/features/apps/panel/apps-panel.css:65 / :237` | `.xp-segment-btn:focus-visible` 与 `.xp-card-hit:focus-visible` 各自 `outline: 1px solid var(--border-primary)` |
 
    **裁决:局部恢复是对的。** 键盘用户需要知道焦点在哪 —— 2026-07-24 那条裁决的原话是
    「输入框光标即焦点指示」,那对**输入框**成立,对分段按钮、卡片热区这类**没有光标的可聚焦元素**不成立。

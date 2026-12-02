@@ -17,7 +17,7 @@ import { getAssistantProjectCleanupReport, migrateAssistantProject, noteAssistan
 import { recordProjectRegistration } from './project-registration-origin';
 import { readProjects } from './getProjects';
 import { resolveAssistantSessionWorkspace } from './session-directory-workspace';
-import { sessionHere } from '../../extensions/extension-show-session';
+import { sessionHere } from '../../apps/app-show-session';
 import { viewStateService } from '../../view-state/view-state-service';
 
 const TASKS = '00000000-0000-4000-8000-000000000001';

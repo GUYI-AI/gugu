@@ -117,9 +117,9 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
       on: (_name: string, callback: (event: unknown) => void) => { statusHooks.push(callback); return () => {} },
     } },
     '@main/core/acp/emdash-platform-injector': { checkpointEmdashPlatformSession: checkpoint },
-    '@main/core/extensions/extension-check': { closeCheckPages },
-    '@main/core/extensions/extension-agents': { heardAgentEvent: noteAgentEvent },
-    '@main/core/extensions/extension-bridge': { notifyExtensionAgentsChanged: notifyAppAgentsChanged },
+    '@main/core/apps/app-check': { closeCheckPages },
+    '@main/core/apps/app-agents': { heardAgentEvent: noteAgentEvent },
+    '@main/core/apps/app-bridge': { notifyExtensionAgentsChanged: notifyAppAgentsChanged },
     '@main/core/agent-hooks/agent-hook-service': { agentHookService: new Proxy({
       on: (_name: string, callback: (event: { type: string; sessionId: string }) => void) => { agentHooks.push(callback); return () => {} },
     }, { get: (target, key) => key === 'on' ? target.on : stub[key as string] }) },

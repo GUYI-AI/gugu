@@ -10,7 +10,7 @@ import { IntegrationIcon } from '@renderer/features/integrations/integration-ico
 import { keptByPlatform } from '@renderer/features/integrations/integration-setup-model';
 import { useIntegrationsContext } from '@renderer/features/integrations/integrations-provider';
 import { NEW_SESSION_DRAFT_KEY, composerDrafts } from '@renderer/features/sessions/composer-drafts';
-import { MarketConnectorAuthorization, MarketConnectorDetail, type ConnectorTarget } from '@renderer/features/extensions/panel/market-detail-connector';
+import { MarketConnectorAuthorization, MarketConnectorDetail, type ConnectorTarget } from '@renderer/features/apps/panel/market-detail-connector';
 import type { LibraryHost } from '@renderer/features/library/library-host';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';

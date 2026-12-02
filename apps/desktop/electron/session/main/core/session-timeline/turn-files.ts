@@ -6,7 +6,7 @@ import { turnAttachmentText } from '@gugu/core/shared/attachmentFolderLine';
 import { attachmentFailureReason } from '@gugu/core/local/files/attachmentDiagnostics';
 import { saveToFileStore } from '@gugu/core/local/files/fileSnapshots';
 import { resolveGuguHome } from '@gugu/core/local/state/paths';
-import { resolveAccountFile } from '@main/core/extensions/account-token';
+import { resolveAccountFile } from '@main/core/apps/account-token';
 import { guguAgentUserIdForSession } from '@main/core/sessionpage/sessionpage-session-agent';
 import { readCachedDeviceId } from '@gugu/core/cloud/deviceRuntime';
 import { stat } from 'node:fs/promises';

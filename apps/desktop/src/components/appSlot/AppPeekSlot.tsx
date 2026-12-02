@@ -1,6 +1,6 @@
 import { observer } from 'mobx-react-lite'
 import { Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { peekStore } from '../../session/renderer/features/extensions/peek-store'
+import { peekStore } from '../../session/renderer/features/apps/peek-store'
 import { previewViews } from '../preview-view-ports'
 import { useBackLayer } from '../ui/sheetStack'
 import { PeekCovered } from './peekCovered'

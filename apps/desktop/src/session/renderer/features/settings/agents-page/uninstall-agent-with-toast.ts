@@ -1,7 +1,7 @@
 import { notify } from '@/lib/notices';
 import { rendererLogger } from '@/lib/log';
 import { messageForUser } from '@/lib/userFacingError';
-import type { SessionTranslate } from '@renderer/features/extensions/extension-consent';
+import type { SessionTranslate } from '@renderer/features/apps/app-consent';
 
 export function uninstallAgentWithToast(
   name: string,

@@ -22,7 +22,7 @@ vi.mock('../../../../apps/desktop/src/components/appSlot/appsHere', () => ({
   appsHere: { runs: () => host.runs, grantable: (manifest: unknown) => host.grantable(manifest), installAttachment: vi.fn(), groupFileOpener: vi.fn(), appInChat: vi.fn(async () => ({ success: true, data: { files: [] } })), setOpenWithDefault: vi.fn() },
 }))
 const card = vi.hoisted(() => ({ manifest: null as unknown }))
-vi.mock('../../../../apps/desktop/src/components/extensionBundle/sharedPackages', () => ({
+vi.mock('../../../../apps/desktop/src/components/appBundle/sharedPackages', () => ({
   readPackageSummary: async () => ({ ok: true, manifest: card.manifest }),
   packageKey: (card: { source: { kind: string; url?: string }; messageId: string }) => (card.source.kind === 'url' ? `url:${card.source.url}` : `msg:${card.messageId}`),
   installPackageOf: (card: { messageId: string }) => ({ messageId: card.messageId }),
@@ -32,12 +32,12 @@ vi.mock('../../../../apps/desktop/src/components/extensionBundle/sharedPackages'
 
 const { phoneRuns } = await import('../../../../apps/desktop/src/components/appSlot/phoneAppHost')
 const { useChatOpener } = await import('../../../../apps/desktop/src/components/appSlot/useChatOpener')
-const { AppBundleCard: ExtensionBundleCard } = await import('../../../../apps/desktop/src/components/extensionBundle/ExtensionBundleCard')
+const { AppBundleCard: ExtensionBundleCard } = await import('../../../../apps/desktop/src/components/appBundle/AppBundleCard')
 // remote-hosts-store reads the store through app-state-ref, which app-state binds when it loads; this import loaded
 // app-state only through remote-hosts-store, so load it here as before.
 await import('@renderer/lib/stores/app-state')
 const { ChatStoreProvider } = await import('../../../../apps/desktop/src/store/chatContext')
-const { installedApps: installedExtensions } = await import('../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions')
+const { installedApps: installedExtensions } = await import('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps')
 const { UI_EVENTS } = await import('../../../../apps/desktop/src/lib/uiEvents')
 const { folderItem } = await import('../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-panel-item')
 const { askChat, openPanelItem, panelTabsOf, chatPaneOf, shownPanelTab } = await import('../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-layouts')

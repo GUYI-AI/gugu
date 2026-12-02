@@ -17,7 +17,7 @@ const h = vi.hoisted(() => ({
   ],
 }));
 
-vi.mock('@renderer/features/extensions/installed-extensions', () => {
+vi.mock('@renderer/features/apps/installed-apps', () => {
   const apps = {
     get enabledTabContributions() { return h.tabs.filter((tab) => h.folderEnabled || tab.appId !== 'workspace'); },
     get allTabContributions() { return h.tabs; },
@@ -71,13 +71,13 @@ vi.mock('@renderer/lib/ui/dropdown-menu', async () => {
   };
 });
 vi.mock('@renderer/lib/ui/shortcut', () => ({ BoundShortcut: () => null }));
-vi.mock('@renderer/features/extensions/extension-commands', () => ({ declaredMenuCommands: () => [], runAppCommand: vi.fn() }));
-vi.mock('@renderer/features/extensions/extension-tab-pane', () => ({ AppTabPane: () => null }));
-vi.mock('@renderer/features/extensions/extension-shared-slot', () => ({ AppSharedSlot: () => null }));
+vi.mock('@renderer/features/apps/app-commands', () => ({ declaredMenuCommands: () => [], runAppCommand: vi.fn() }));
+vi.mock('@renderer/features/apps/app-tab-pane', () => ({ AppTabPane: () => null }));
+vi.mock('@renderer/features/apps/app-shared-slot', () => ({ AppSharedSlot: () => null }));
 vi.mock('@renderer/app/screen-layout-actions', () => ({ placeOnScreen: vi.fn(), takeAppOffScreen: vi.fn() }));
 vi.mock('@renderer/features/sessions/stores/open-file-in-file-editor', () => ({ openFileInBuiltInEditor: vi.fn() }));
-vi.mock('@renderer/features/extensions/extension-surface-store', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../extensions/extension-surface-store')>(),
+vi.mock('@renderer/features/apps/app-surface-store', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../apps/app-surface-store')>(),
   appSurfaceStore: { state: () => ({ error: null, badge: null }), sharedState: () => ({ title: null, error: null, badge: null }), said: () => ({ title: null, error: null, badge: null }) },
 }));
 vi.mock('@/lib/fileHost', () => ({ useFileHost: () => null, openFileStorageSettings: vi.fn() }));
@@ -87,7 +87,7 @@ vi.mock('@renderer/features/tabs/tab-bar/generic-tab-item', () => ({
 }));
 
 const { TabBarAddMenu } = await import('./tab-bar-actions');
-const { createAppTabProvider: createExtensionTabProvider, AppTabResource: ExtensionTabResource } = await import('../extensions/extension-tab-provider');
+const { createAppTabProvider: createExtensionTabProvider, AppTabResource: ExtensionTabResource } = await import('../apps/app-tab-provider');
 const { chatPanelTabProvider, ChatTabResource } = await import('../chats/chat-tabs/chat-tab-providers');
 
 let root: Root;

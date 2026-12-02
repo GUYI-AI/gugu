@@ -13,7 +13,7 @@ export async function composeSessionDraft(row: Pick<SessionDirectoryRow, 'sessio
   }
   const [{ openLink }, { getProjectManagerStore }, { composeWhenOpen }] = await Promise.all([
     import('@/lib/guguLinks'), import('@/session/renderer/features/projects/stores/project-selectors'),
-    import('@/session/renderer/features/extensions/compose-in-session'),
+    import('@/session/renderer/features/apps/compose-in-session'),
   ])
   // Opened the one way a session is opened, then the draft in its composer.
   const requestArgs: [] | [string] = groupParticipantRequestId ? [groupParticipantRequestId] : []

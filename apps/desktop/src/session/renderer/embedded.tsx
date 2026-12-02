@@ -43,15 +43,15 @@ import 'katex/dist/katex.min.css';
 // shadow root, so toasts render as a bare <ol>. Import it here so it lands in the build CSS
 // that the gugu host injects INTO the shadow root (the head copy is a harmless duplicate).
 import 'sonner/dist/styles.css';
-import { wireInstalledAppTabs } from '@renderer/features/extensions/register-extension-tabs';
-import { wireRemoteAppResync } from '@renderer/features/extensions/wire-remote-extension-resync';
-import { wireMarketRefresh } from '@renderer/features/extensions/wire-market-refresh';
-import { wireProgramNotifications } from '@renderer/features/extensions/wire-program-notifications';
-import { wireAppQuit } from '@renderer/features/extensions/app-dock';
+import { wireInstalledAppTabs } from '@renderer/features/apps/register-app-tabs';
+import { wireRemoteAppResync } from '@renderer/features/apps/wire-remote-app-resync';
+import { wireMarketRefresh } from '@renderer/features/apps/wire-market-refresh';
+import { wireProgramNotifications } from '@renderer/features/apps/wire-program-notifications';
+import { wireAppQuit } from '@renderer/features/apps/app-dock';
 import { wirePromptChanges } from '@renderer/features/library/prompts/prompt-changes';
-import { wireAppHostActions } from '@renderer/features/extensions/wire-extension-host-actions';
+import { wireAppHostActions } from '@renderer/features/apps/wire-app-host-actions';
 import { setupAppCommandProvider } from '@renderer/lib/commands/app-commands';
-import { setupInstalledAppCommandProvider } from '@renderer/features/extensions/extension-command-provider';
+import { setupInstalledAppCommandProvider } from '@renderer/features/apps/app-command-provider';
 import { setupViewCommandProvider } from '@renderer/lib/commands/view-command-provider';
 import { wireExternalLinkRequests } from '@renderer/lib/external-link-requests';
 import { wireSessionsOnScreenReport } from '@renderer/app/sessions-on-screen';

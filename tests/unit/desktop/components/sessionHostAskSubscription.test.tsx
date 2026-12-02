@@ -32,7 +32,7 @@ vi.mock('../../../../apps/desktop/src/session/renderer/lib/hooks/use-toast', () 
 vi.mock('../../../../apps/desktop/src/session/renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }))
 vi.mock('../../../../apps/desktop/src/session/renderer/utils/logger', () => ({ log: { warn: () => undefined, debug: () => undefined } }))
 
-import { useSessionHostAsk } from '../../../../apps/desktop/src/session/renderer/features/extensions/use-session-host-ask'
+import { useSessionHostAsk } from '../../../../apps/desktop/src/session/renderer/features/apps/use-session-host-ask'
 
 const APP_INSTALL = ['app-install'] as const
 const QUESTION = {

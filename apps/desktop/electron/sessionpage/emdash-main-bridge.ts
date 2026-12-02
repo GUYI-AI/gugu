@@ -22,7 +22,7 @@ import { bindHostPasswordVault } from '../session/main/core/password-vault/host-
 bindHostPasswordVault(passwordVaultForHost)
 export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
-export { serverSessionPrivateLogin } from '../session/main/core/extensions/session-app-page-host'
+export { serverSessionPrivateLogin } from '../session/main/core/apps/session-app-page-host'
 export { archiveSession } from '../session/main/core/sessions/archiveSession'
 // #3938 The bound session's model for the agent's card (presence `model_name`), and when to ask again.
 export { sessionModelName } from '../session/main/core/sessions/session-model-name'
@@ -35,9 +35,9 @@ export { createDesktopAccountClosureV2Host } from './desktop-account-closure-v2'
 export { listSessions as listLocalSessions } from '../session/main/core/session-timeline/service'
 // session_message's reply_to_message_id written short is matched against the deliveries the caller was given.
 export { receivedMessageIds } from '../session/main/core/sessions/session-orchestration'
-export { appInbox } from '../session/main/core/extensions/app-inbox'
+export { appInbox } from '../session/main/core/apps/app-inbox'
 // #1607 node 5: pushes from another computer for an App projection watched from here; the host's requester hands them over.
-export { projectionRemoteEvent } from '../session/main/core/extensions/projection-remote-viewer'
+export { projectionRemoteEvent } from '../session/main/core/apps/projection-remote-viewer'
 export {
   bootEmdashModule,
   startSessionpageSearchBackfill,
@@ -231,7 +231,7 @@ export {
 // 不必等 bootEmdashModule 成功(它可失败,失败后宿主继续跑)。注册幂等。
 export { registerWebviewAttachPolicy } from '@main/app/webview-policy'
 // #6615 问题 11 扩展网关给程序盖的调用方上下文(任务、工作副本),每次调用现读。
-export { callerSessionContext as emdashAgentSessionContext } from '@main/core/extensions/extension-programs'
+export { callerSessionContext as emdashAgentSessionContext } from '@main/core/apps/app-programs'
 // @@@touchid-passkey 网页要选通行密钥时,对话框挂在那张网页此刻所在、看得见的咕咕窗口上(停放着 / 窗口收起 ⇒ 无)。
 export { visibleHostOfPage as emdashVisibleHostOfPage } from '@main/core/browser/browser-page-views'
 // #6264「别的机器上的编程只给用 SSH 装上的机器」:
@@ -242,7 +242,7 @@ export { broadcastDeviceSessionHostEvent, setDeviceSessionHostShellHandlers } fr
 export { setDirectTerminalResolver, type DirectTerminalResolver } from '@main/core/pty/direct-terminal/controller'
 // #113 这台机器的项目记到账号上:那一份,与「它可能变了」的信号(订阅在 boot 之后,同 onEmdashSessionpageReapTrigger)。
 export { deviceProjectsPublished, listDeviceProjectRecords, onDeviceProjectsMaybeChanged } from '@main/core/projects/operations/device-project-records'
-export { projectFoldersPublished } from '@main/core/extensions/extension-bridge'
+export { projectFoldersPublished } from '@main/core/apps/app-bridge'
 export { sessionBootTasks } from '../session/main/core/boot-tasks'
 export { flushViewState, viewStateSnapshot } from '@main/core/view-state/view-state-service'
 // @@@device-preferences — the first-frame answer (with the one-time move of the old keys) and the host's followers.

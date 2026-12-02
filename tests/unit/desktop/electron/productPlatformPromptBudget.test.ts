@@ -9,7 +9,7 @@ import {
 import { GUGU_APPS_SEARCH_LINE, guguSessionSurfaceBlock } from '../../../../apps/desktop/electron/capability-bundle'
 import { z } from 'zod'
 import { listRowsSchema, agentStatusFilterSchema } from '../../../../apps/desktop/electron/mcp/list-window.mjs'
-import { APP_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
+import { APP_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
 import { TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'

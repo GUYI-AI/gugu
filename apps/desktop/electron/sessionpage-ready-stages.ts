@@ -38,7 +38,7 @@ import type { HostLocalSessionSource } from './sessionpage/local-session-source'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessionpage-platform-recovery'
 import type { installSessionIntegrationMcp } from './sessionpage/session-integration-mcp-host'
-import type { createAppGatewayRuntimeHost } from './extension-gateway-runtime-host'
+import type { createAppGatewayRuntimeHost } from './app-gateway-runtime-host'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type Account = ReturnType<typeof createAccountAuth>

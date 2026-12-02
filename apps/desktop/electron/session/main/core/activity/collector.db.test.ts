@@ -30,8 +30,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { runActivityAction, type ActivityAction } from './actions';
 import { projectEvents } from '../projects/project-events';
-import { scaffoldApp } from '../extensions/extension-authoring';
-import { AppsService } from '../extensions/extensions-service';
+import { scaffoldApp } from '../apps/app-authoring';
+import { AppsService } from '../apps/apps-service';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 

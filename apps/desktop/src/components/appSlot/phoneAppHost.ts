@@ -322,7 +322,7 @@ export function hostAppFrame(
       }
       case 'openLink': {
         // The page's own action, as its `openChatFile` is: what it opens shows where the page is (its chat, its tab).
-        const asker = (action: AppHostAction) => import('../../session/renderer/features/extensions/host-action-handlers')
+        const asker = (action: AppHostAction) => import('../../session/renderer/features/apps/host-action-handlers')
           .then(({ applyAppHostAction: applyExtensionHostAction }) => applyExtensionHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
         const result = await openPhoneLink(typeof args.url === 'string' ? args.url : '', undefined, asker)
         if (result.kind !== 'opened') refused(result.kind === 'failed' ? 'failed' : 'invalid', result.kind === 'failed' ? result.detail ?? result.reason : 'Only gugu resource links open here')

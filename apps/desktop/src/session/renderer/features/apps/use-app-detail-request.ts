@@ -1,10 +1,10 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { readCachedDevices } from '@/store/devicesCache';
 import { messageForUser } from '@/lib/userFacingError';
-import type { AppsHost } from '@renderer/features/extensions/extensions-host';
-import { useInstalledApps } from '@renderer/features/extensions/installed-extensions';
-import { marketEntry } from '@renderer/features/extensions/market-replicas';
-import type { MarketSubject } from '@renderer/features/settings/components/ExtensionsSettingsCard';
+import type { AppsHost } from '@renderer/features/apps/apps-host';
+import { useInstalledApps } from '@renderer/features/apps/installed-apps';
+import { marketEntry } from '@renderer/features/apps/market-replicas';
+import type { MarketSubject } from '@renderer/features/settings/components/AppsSettingsCard';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import type { AppsLocation } from './apps-location';
 

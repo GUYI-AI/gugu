@@ -19,7 +19,7 @@ import { rendererLogger } from '../../../../../lib/log';
 import { fileBaseName, isAbsolutePath, isPathInsideWorkspace, resolveWorkspacePath } from './workspace-path';
 import { workspaceRegistry } from './workspace-registry';
 import type { WorkspaceViewModel } from '@renderer/features/sessions/stores/workspace-view-model';
-import { pickSessionOpener } from '@renderer/features/extensions/open-with';
+import { pickSessionOpener } from '@renderer/features/apps/open-with';
 import { attachmentOpenTarget } from './attachment-open-target';
 import { fileTabTarget, hostFileTabTarget } from '../file-view/file-view-kinds';
 import { workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';

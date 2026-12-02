@@ -7,7 +7,7 @@ import { AgentFailureSlot } from '@/components/AgentFailureSlot'
 import { AgentTurnFailureBar } from '@/components/AgentTurnFailureBar'
 import { ConversationCreditNotice } from '@/components/chat/ConversationCreditNotice'
 import { SessionInputQueue } from '@/components/chat/SessionInputQueue'
-import { SessionHostQuestion } from '@renderer/features/extensions/session-host-question'
+import { SessionHostQuestion } from '@renderer/features/apps/session-host-question'
 import { publishSelfIdentity } from '@/lib/selfIdentityBridge'
 import { state, changed, EMPTY } from '@/lib/outbox/kinds/sessionInput'
 import { type FrameOptions } from '../../../../../../../tests/fixtures/composer-band-scroll/frame'
@@ -20,7 +20,7 @@ import '@renderer/lib/stores/app-state'
 
 // External data sources only: the band components, portals and CSS stay real.
 vi.mock('@/lib/billing', async original => ({ ...(await original<object>()), useSpendingPower: () => ({ power: { spendable: 0.5 } }) }))
-vi.mock('@renderer/features/extensions/use-session-host-ask', () => ({ useSessionHostAsk: () => ({
+vi.mock('@renderer/features/apps/use-session-host-ask', () => ({ useSessionHostAsk: () => ({
   itemId: 'controlled-question', kind: 'question', state: 'pending', optionId: null, resolvedBy: null, resolvedAt: null,
   origin: { source: 'agent-question' }, questions: [{ question: 'Controlled layout question?', multiSelect: false, options: [{ optionId: 'a', name: 'Choice A' }] }],
 }) }))

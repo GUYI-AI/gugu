@@ -33,8 +33,8 @@ import {
 import { decideBrowserReload } from './browser-navigation-controls';
 import { fitBrowserPageToPane } from './browser-page-fit';
 import { browserSessionStore } from './browser-session-store';
-import { peekInstalledAppsTracked } from '../extensions/installed-extensions';
-import { AppMark, TabKindMark } from '../extensions/extension-mark';
+import { peekInstalledAppsTracked } from '../apps/installed-apps';
+import { AppMark, TabKindMark } from '../apps/app-mark';
 import { openPanelItem } from '../chats/chat-tabs/chat-layouts';
 import { folderItem, WORKSPACE_APP_KIND } from '../chats/chat-tabs/chat-panel-item';
 import { openFileInSessionEditor } from '../sessions/stores/open-file-in-file-editor';

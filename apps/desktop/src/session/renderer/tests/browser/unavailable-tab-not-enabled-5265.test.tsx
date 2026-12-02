@@ -13,7 +13,7 @@ import {
   translateSessionMessage,
 } from '@renderer/localization/locale-store';
 import { UnavailableTabPlaceholder } from '@renderer/features/tabs/unavailable-tab';
-import { installedApps, peekInstalledApps } from '@renderer/features/extensions/installed-extensions';
+import { installedApps, peekInstalledApps } from '@renderer/features/apps/installed-apps';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 
 // owner (#5265):「如果扩展还在被其他 tab 页面上使用,但是我们把他移除了,这种情况你有考虑吗」
@@ -37,7 +37,7 @@ vi.mock('@renderer/lib/ipc', () => {
     ...mod,
   };
 });
-vi.mock('@renderer/features/extensions/register-extension-tabs', () => ({
+vi.mock('@renderer/features/apps/register-app-tabs', () => ({
   registerInstalledAppTabs: vi.fn(),
   registerAppTabs: mocks.register,
   unregisterAppTabs: vi.fn(),

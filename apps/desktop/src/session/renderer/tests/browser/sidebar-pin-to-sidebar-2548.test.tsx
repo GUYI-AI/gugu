@@ -77,7 +77,7 @@ import { SidebarSessionItem } from '@renderer/features/sidebar/sidebar-session-i
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
-import { installedApps } from '@renderer/features/extensions/installed-extensions'
+import { installedApps } from '@renderer/features/apps/installed-apps'
 
 // Nothing installed on this computer (the sidebar's rows name no App).
 installedApps.set(['local'], { extensions: [], invalid: [] } as never)

@@ -21,7 +21,7 @@ import {
 } from './sessionpage/sessionpage-platform-model'
 import type { createSessionpagePlatformHooks, SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessionpage-platform-recovery'
-import { forgetSessionAppScope } from './extension-gateway'
+import { forgetSessionAppScope } from './app-gateway'
 import type { DesktopGuguMcpHost } from './acp-engine-utils'
 import type { createAccountAuth } from './foundation/account'
 import { sessionpageSurfaceKey } from './sessionpage/session-surface'

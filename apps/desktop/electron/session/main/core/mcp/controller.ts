@@ -4,7 +4,7 @@ import { createRPCController } from '@shared/lib/ipc/rpc';
 import { getSessions } from '@main/core/sessions/getSessions';
 import { GUGU_MCP_SERVER_NAME } from '../../../../foundation/gugu-mcp-name.mjs';
 import { mcpService } from './services/McpService';
-import { appsService } from '../extensions/extensions-root';
+import { appsService } from '../apps/apps-root';
 import { sessionHostLocale } from '@main/core/host-locale';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { LIBRARY_SKILL_APP_ID } from '@shared/skill-library';

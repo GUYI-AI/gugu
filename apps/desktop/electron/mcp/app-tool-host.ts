@@ -12,13 +12,13 @@ import type { GuguMcpContext } from '../acp-engine-utils'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
 import { extensionAttachmentOf, extensionCheckScopeOf, widgetCheckScopeOf, groupDataFileOf, sendExtensionCardOf } from './gugu-im-server.mjs'
 import { appCheckTargetError } from '../../src/session/shared/extensions/app-tool-args'
-import { isAppCheckAvailable } from './gugu-extension-tool'
+import { isAppCheckAvailable } from './gugu-app-tool'
 import { FOLDER_PACKAGE_MAX_BYTES, INSTALLED_NOT_SHOWN_NOTE } from '../../src/session/shared/extensions/host-actions'
 import { typedFileName } from '../../src/session/shared/extensions/app-runtime-protocol'
 import { claimTakes } from '../../src/session/shared/extensions/file-openers'
 import { installAgreedOn, InstallRefusedError } from '../../src/session/shared/extensions/install-agreed-on'
 import { sessionpageSessionOfGrantKey } from '../stable-mcp-persistence'
-import { APP_TOOL_DEFS } from './gugu-extension-tool'
+import { APP_TOOL_DEFS } from './gugu-app-tool'
 import { runHumanToolAction } from '../sessionpage/host-api/app-tool-host'
 
 /**

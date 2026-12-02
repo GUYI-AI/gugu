@@ -5,7 +5,7 @@ import { AgentPermissionBand } from './AgentPermissionBand'
 import { SettlementCard } from '@/components/session-watch/TimelineView'
 import { latestAgentQuestion } from '@/lib/agentQuestion'
 import { passwordAskOf } from '@gugu/core/shared/passwordBetaProtocol'
-import { PasswordRequestDock } from '@/session/renderer/features/extensions/session-password-request'
+import { PasswordRequestDock } from '@/session/renderer/features/apps/session-password-request'
 
 /** Same question and permission controls as the project conversation, backed by the host's first-answer-wins result. */
 export function ConversationSettlements({ sessionId, settlements, runtime, mobile, machine, busyItemId, respond }: {

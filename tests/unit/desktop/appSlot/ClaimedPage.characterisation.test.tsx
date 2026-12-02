@@ -2,7 +2,7 @@
 import { act, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { appViewStore } from '@/session/renderer/features/extensions/extension-view-store'
+import type { appViewStore } from '@/session/renderer/features/apps/app-view-store'
 import { PeekCovered } from '@/components/appSlot/peekCovered'
 
 const fixtures = vi.hoisted(() => ({
@@ -11,10 +11,10 @@ const fixtures = vi.hoisted(() => ({
   listed: true,
 }))
 
-vi.mock('@/session/renderer/features/extensions/extension-view-store', () => ({
+vi.mock('@/session/renderer/features/apps/app-view-store', () => ({
   appViewStore: { claim: fixtures.claim, release: fixtures.release },
 }))
-vi.mock('@/session/renderer/features/extensions/installed-extensions', () => ({
+vi.mock('@/session/renderer/features/apps/installed-apps', () => ({
   useInstalledApps: () => ({
     state: 'value',
     value: { residentTabContributions: fixtures.listed ? [{ kind: 'notes' }] : [] },

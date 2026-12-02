@@ -13,7 +13,7 @@ import {
   LOCAL_APPS_HOST,
   type AppsHost,
   type RemoteLibraryTransport,
-} from '@renderer/features/extensions/extensions-host';
+} from '@renderer/features/apps/apps-host';
 import { agentInstallProgressChannel } from '@shared/events/appEvents';
 import type {
   AgentPayload,

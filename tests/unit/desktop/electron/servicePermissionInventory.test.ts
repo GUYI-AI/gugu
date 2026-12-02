@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createDesktopGuguMcpHost } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { isProjectMountAlias } from '../../../../apps/desktop/electron/mcp/gugu-project-tool'
-import { setAppCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
+import { setAppCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { createAllFamilies } from '../../../../apps/desktop/electron/device-actions/families'
 import { CORE_TOOL_RISKS, DEVICE_ACTION_RISKS } from '../../../../apps/desktop/electron/permissions/inventory'
 

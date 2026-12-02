@@ -1,4 +1,4 @@
-import type { InventoryView } from '@renderer/features/extensions/installed/InstalledItems';
+import type { InventoryView } from '@renderer/features/apps/installed/InstalledItems';
 import { appState } from '@renderer/lib/stores/app-state';
 
 export type AppsTab = 'agents' | 'market' | 'connectors' | 'skills';

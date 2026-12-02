@@ -8,9 +8,9 @@ import type { TabContentProps } from './core/tab-provider';
 import { PaneContent } from './pane-content';
 import { PaneContext } from './pane-context';
 import { PaneLayoutStore } from './pane-layout-store';
-import { AppSharedSlot } from '../extensions/extension-shared-slot';
-import { AppPage } from '../extensions/extension-view-layer';
-import { appViewStore } from '../extensions/extension-view-store';
+import { AppSharedSlot } from '../apps/app-shared-slot';
+import { AppPage } from '../apps/app-view-layer';
+import { appViewStore } from '../apps/app-view-store';
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import { rpc } from '@renderer/lib/ipc';
@@ -26,9 +26,9 @@ vi.mock('@renderer/lib/ipc', () => ({ rpc: {
 } }));
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({}) } });
 vi.mock('@tanstack/react-hotkeys', async (original) => ({ ...await original<typeof import('@tanstack/react-hotkeys')>(), detectPlatform: () => 'mac' }));
-vi.mock('../extensions/extension-surface-store', () => ({ appSurfaceStore: { setWebContentsId() {}, forgetShared() {} } }));
-vi.mock('../extensions/app-settings-page', () => ({ AppSettingsPage: () => null }));
-vi.mock('../extensions/extension-tab-toolbar', () => ({ AppTabToolbar: () => null }));
+vi.mock('../apps/app-surface-store', () => ({ appSurfaceStore: { setWebContentsId() {}, forgetShared() {} } }));
+vi.mock('../apps/app-settings-page', () => ({ AppSettingsPage: () => null }));
+vi.mock('../apps/app-tab-toolbar', () => ({ AppTabToolbar: () => null }));
 vi.mock('@/lib/sessionConversation', () => ({ useSessionConversation: () => null, useSessionProjectChat: () => null }));
 vi.mock('@/components/appSlot/AppPeekSlot', () => ({ AppPeekSlot: ({ children }: { children: React.ReactNode }) => children }));
 

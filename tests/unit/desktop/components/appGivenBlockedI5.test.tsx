@@ -7,7 +7,7 @@ import { createNode, createReactHarness } from '../../../support/testHarness'
 
 // The section reads its places through the host's API (`appPlaces(hostKey, id)`): another machine's key, answered here.
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { extensions: {} }, rpcOn: () => ({ extensions: api }), events: { on: () => () => {} }, onMachineEvent: () => () => {} }))
-const { AppGivenSection } = await import('../../../../apps/desktop/src/session/renderer/features/extensions/panel/app-given-section')
+const { AppGivenSection } = await import('../../../../apps/desktop/src/session/renderer/features/apps/panel/app-given-section')
 
 let harness: ReturnType<typeof createReactHarness>
 // Which agents an App is given to are the signed-in account's (account scope): read for a signed-in account, as in the product.
@@ -49,7 +49,7 @@ it('a refresh that fails over places read before says it failed with a retry; th
   const root = await section()
   expect(root.querySelector('[data-testid="extension-given-searcher"]')).not.toBeNull()
   answer.fail = true
-  const { appPlaces } = await import('../../../../apps/desktop/src/session/renderer/features/extensions/market-replicas')
+  const { appPlaces } = await import('../../../../apps/desktop/src/session/renderer/features/apps/market-replicas')
   await act(async () => { await appPlaces.refresh(`remote:given-${hosts}`, 'searcher').catch(() => undefined) })
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
   expect(root.querySelector('[role="alert"]')).not.toBeNull()

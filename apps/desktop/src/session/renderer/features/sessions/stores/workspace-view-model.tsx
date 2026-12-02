@@ -6,11 +6,11 @@ import { messageForUser } from '@/lib/userFacingError';
 import type { ILifecycle } from '@gugu/session-shared';
 import { makeAutoObservable, observable, reaction, runInAction, when } from 'mobx';
 import { DefaultSessionSeeder } from '@renderer/features/sessions/default-session-seeder';
-import { startAppPlacementSync } from '@renderer/features/extensions/app-placement-sync';
+import { startAppPlacementSync } from '@renderer/features/apps/app-placement-sync';
 import {
   clearInstalledAppStateSource,
   setInstalledAppStateSource,
-} from '@renderer/features/extensions/app-state-reporter';
+} from '@renderer/features/apps/app-state-reporter';
 import { browserControlsRegistry } from '@renderer/features/browser/browser-controls-registry';
 import type { BrowserTabResource } from '@renderer/features/browser/browser-tab-resource';
 import type { SessionTabContext } from '@renderer/features/tabs/core/session-tab-context';

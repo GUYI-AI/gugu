@@ -12,7 +12,7 @@ import { SearchInput } from '@renderer/lib/ui/search-input';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
 import { APP_PROMPT_ACTIONS } from '@shared/prompt-library';
-import type { InstalledApps } from '@renderer/features/extensions/installed-extensions';
+import type { InstalledApps } from '@renderer/features/apps/installed-apps';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { messageForUser } from '@/lib/userFacingError';
 import { usePromptLibraryActions, type AppPromptRow, type PromptLibraryActions } from './use-prompt-library-actions';

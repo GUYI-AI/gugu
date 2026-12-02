@@ -7,7 +7,7 @@ import { APP_CONVERSATION_SLOT_PREFIX, installAppConversationSurfaceBridge, note
 import { useAuth } from '../../store/auth'
 import { portalToPaneSlot } from './paneSlotPortal'
 import { useStoreValueBy } from '../../store/chatContext'
-import { LOCAL_HOST, useInstalledApps, type InstalledApps } from '@/session/renderer/features/extensions/installed-extensions'
+import { LOCAL_HOST, useInstalledApps, type InstalledApps } from '@/session/renderer/features/apps/installed-apps'
 import { useReplica } from '../../lib/replica'
 import { appSurfaceBindings, installedAs } from './appBindingReplicas'
 import type { ExtensionManifest } from '@/session/shared/extensions/manifest'

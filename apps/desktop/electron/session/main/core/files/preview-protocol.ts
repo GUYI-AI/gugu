@@ -98,7 +98,7 @@ interface PreviewRegistration {
  */
 export type PreviewFailureCopy = { unavailable: string; outside: string; offline?: string; palette?: ChatFolderPreviewCopy['palette'] };
 
-type BesideFile = Awaited<ReturnType<typeof import('@main/core/extensions/app-files').besideChatDocument>>;
+type BesideFile = Awaited<ReturnType<typeof import('@main/core/apps/app-files').besideChatDocument>>;
 
 /** 群正文没有文件系统根;类型和请求入口都禁止退回本地/远端文件读取。 */
 type DocumentPreviewRegistration = {
@@ -194,7 +194,7 @@ export async function createChatFolderPreview(
   documentHtml: string,
   failureCopy: PreviewFailureCopy
 ): Promise<{ url: string; previewId: string } | null> {
-  const { chatDocumentPlace } = await import('@main/core/extensions/app-files');
+  const { chatDocumentPlace } = await import('@main/core/apps/app-files');
   const place = await chatDocumentPlace(itemId);
   if (!place) return null;
   const segments = place.path.split('/').filter(Boolean);
@@ -622,7 +622,7 @@ async function serveBesideDocument(previewId: string, registration: PreviewRegis
   const beside = (registration.beside ??= new Map<string, Promise<BesideFile | null>>());
   let pending = beside.get(path);
   if (!pending) {
-    pending = import('@main/core/extensions/app-files').then(({ besideChatDocument }) => besideChatDocument(chatId, path));
+    pending = import('@main/core/apps/app-files').then(({ besideChatDocument }) => besideChatDocument(chatId, path));
     beside.set(path, pending);
   }
   let answer: PreviewAnswer;

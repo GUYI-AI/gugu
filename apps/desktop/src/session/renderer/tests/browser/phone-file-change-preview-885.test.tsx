@@ -26,8 +26,8 @@ vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({
   fetchBackgroundTasks: vi.fn(async () => []), readOpenedFileChunk: m.ledger,
 }));
 vi.mock('@/components/appSlot/phoneProgramCall', async original => ({ ...(await original<object>()), callOnComputer: m.call }));
-vi.mock('@renderer/features/extensions/installed-extensions', async original => {
-  const real = await original<typeof import('@renderer/features/extensions/installed-extensions')>();
+vi.mock('@renderer/features/apps/installed-apps', async original => {
+  const real = await original<typeof import('@renderer/features/apps/installed-apps')>();
   // The phone has the Files App installed (its working-copy reads go through it).
   const phone = { manifestFor: (id: string) => (id === 'workspace' ? { id: 'workspace', name: 'Files', version: '0.2.75' } : undefined) };
   return { ...real, fetchInstalledApps: async (host?: string) => (host === 'phone' ? phone : real.fetchInstalledApps(host)) };

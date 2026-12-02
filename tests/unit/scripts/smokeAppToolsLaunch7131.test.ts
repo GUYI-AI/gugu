@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { appAgentPrograms, type AppAgentContribution } from '../../../apps/desktop/electron/extension-session-mcp';
+import { appAgentPrograms, type AppAgentContribution } from '../../../apps/desktop/electron/app-session-mcp';
 import { launchOf } from '../../../scripts/gugu-server/smoke-app-tools.mts';
 
 /*

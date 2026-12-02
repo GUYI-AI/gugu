@@ -1,1 +1,1 @@
-export * from '@renderer/lib/extensions/app-card-state';
+export * from '@renderer/lib/apps/app-card-state';

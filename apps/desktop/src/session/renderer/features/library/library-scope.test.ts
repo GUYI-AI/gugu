@@ -61,7 +61,7 @@ vi.mock('@renderer/lib/ipc', () => ({
 }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn(), useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@renderer/lib/chat/chat-mention-provider', () => ({ registerIssueMentionIcons: vi.fn() }));
-vi.mock('@renderer/features/settings/components/ExtensionsSettingsCard', () => ({
+vi.mock('@renderer/features/settings/components/AppsSettingsCard', () => ({
   AppsSettingsCard: () => React.createElement('div', { 'data-testid': 'local-extensions' }),
 }));
 
@@ -72,7 +72,7 @@ const { IntegrationsProvider, useIntegrationsContext } = await import(
 const { useGitHubAccounts } = await import('@renderer/lib/hooks/useGithubAccounts');
 const { useManagementAgents } = await import('@renderer/lib/stores/use-agents');
 const { followRendererSession, queryClient: replicaClient } = await import('@/lib/replica');
-const { AppsLibraryPage: ExtensionsLibraryPage } = await import('./extensions-library-page');
+const { AppsLibraryPage: ExtensionsLibraryPage } = await import('./apps-library-page');
 
 type Seen = {
   integrations: ReturnType<typeof useIntegrationsContext>;

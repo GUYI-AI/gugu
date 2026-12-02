@@ -1,8 +1,8 @@
 import type { LibraryMcpProjectServer } from '@shared/mcp-library';
 import type { AppSkill, LibrarySkill, ProjectFolderReading, ProjectSkill } from '@shared/skill-library';
 import { join } from 'node:path';
-import { readAppSkills } from '../extensions/extension-skills';
-import { appsService } from '../extensions/extensions-root';
+import { readAppSkills } from '../apps/app-skills';
+import { appsService } from '../apps/apps-root';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { listPlugins } from '../agents/plugin-registry';
 import { mcpLibraryService } from '../mcp-library/service';

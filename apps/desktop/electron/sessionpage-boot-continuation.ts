@@ -26,11 +26,11 @@ import {
   setSessionContextThresholdReader,
 } from './capability-bundle'
 import { cloudAppMarket, toolsRuntimePath } from './sessionpage/host-api/app-market'
-import { buildAppGateway, createAppCatalog, setSessionAppScope, type AppGatewayHost } from './extension-gateway'
+import { buildAppGateway, createAppCatalog, setSessionAppScope, type AppGatewayHost } from './app-gateway'
 import { appScopeOf, inAppScope } from './app-scope'
 import { sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import { setSessionAppCatalog } from './acp-engine-utils'
-import { agentAppsOf, appAgentPrograms } from './extension-session-mcp'
+import { agentAppsOf, appAgentPrograms } from './app-session-mcp'
 import type { createAccountAuth } from './foundation/account'
 import { callServerUpdate } from './server/server-updater'
 import { guguKeyDir } from './server/ssh-key-install'

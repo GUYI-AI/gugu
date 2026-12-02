@@ -1,5 +1,5 @@
 import type { RpcRouter } from '@main/rpc'
-import type { RemoteLibraryTransport } from '@renderer/features/extensions/extensions-host'
+import type { RemoteLibraryTransport } from '@renderer/features/apps/apps-host'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { invokePhoneHost } from '../mobile/local-agent/phoneHostRpc'
 import { rendererLogger } from '@/lib/log'

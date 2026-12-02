@@ -1,6 +1,6 @@
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { AppPage } from '@renderer/features/extensions/extension-view-layer'
+import { AppPage } from '@renderer/features/apps/app-view-layer'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
@@ -12,7 +12,7 @@ vi.mock('@/lib/widgetSnapshots', async original => ({ ...(await original<object>
   widgetSnapshotWebP: async () => new Blob(['picture'], { type: 'image/webp' }),
 }))
 vi.mock('@/store/theme', async original => ({ ...(await original<object>()), useTheme: () => ({ theme: 'light' }) }))
-vi.mock('@renderer/features/extensions/installed-extensions', async original => {
+vi.mock('@renderer/features/apps/installed-apps', async original => {
   const installed = { manifestFor: () => undefined }
   return { ...(await original<object>()), useInstalledApps: () => ({ state: 'value', stale: false, error: null, value: installed }),
     peekInstalledApps: () => installed, peekInstalledAppsTracked: () => installed, fetchInstalledApps: async () => installed }

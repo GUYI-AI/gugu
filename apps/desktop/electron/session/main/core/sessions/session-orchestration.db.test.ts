@@ -165,7 +165,7 @@ vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
 // 点名项目 → 项目根工作区那一步(登记 / 打开项目)由 create-session 自己的测试判;这里只看编排把谁交给它、落在哪。
 vi.mock('../session-timeline/create-session', () => ({ resolveProjectWorkspace: mocks.resolveProjectWorkspace, resolveCreateEffort: mocks.resolveCreateEffort, createModels: mocks.createModels }));
 vi.mock('@main/core/session-timeline/preview-rpc', () => ({ readSessionPreview: mocks.readSessionPreview }));
-vi.mock('../extensions/extensions-root', () => ({
+vi.mock('../apps/apps-root', () => ({
   appsService: () => ({
     list: () => ({ extensions: mocks.installedExtensions, invalid: [] }),
   }),

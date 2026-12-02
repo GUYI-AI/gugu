@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: mocks.warn } }));
 vi.mock('node:fs/promises', () => ({ stat: mocks.stat }));
-vi.mock('@main/core/extensions/account-token', () => ({ resolveAccountFile: mocks.resolveAccountFile }));
+vi.mock('@main/core/apps/account-token', () => ({ resolveAccountFile: mocks.resolveAccountFile }));
 vi.mock('@gugu/core/local/files/fileSnapshots', () => ({ saveToFileStore: mocks.saveFileHandle }));
 vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({ guguAgentUserIdForSession: mocks.agentOf }));
 vi.mock('@gugu/core/cloud/deviceRuntime', () => ({ readCachedDeviceId: mocks.deviceId }));

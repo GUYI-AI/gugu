@@ -2,7 +2,7 @@
 import { rpcQuery } from '../../../support/rpcQuery'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hostAppFrame } from '../../../../apps/desktop/src/components/appSlot/phoneAppHost'
-import { installedApps } from '../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions'
+import { installedApps } from '../../../../apps/desktop/src/session/renderer/features/apps/installed-apps'
 import { APP_FRAME_MARKER, SYNC_PORT_WINDOW_MESSAGE } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 
 /**

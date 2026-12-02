@@ -217,7 +217,7 @@ import './sessionpage/claude-session-delivery' // load order only: used by ./des
 import './sessionpage/desktop-delivery-lifecycle' // load order only: used by ./sessionpage-ready-stages
 import './capability-bundle' // load order only: used by ./sessionpage-mcp-injector, ./sessionpage-boot-continuation
 import './sessionpage/host-api/app-market' // load order only: used by ./sessionpage-boot-continuation
-import './extension-gateway' // load order only: used by ./extension-gateway-runtime-host
+import './app-gateway' // load order only: used by ./app-gateway-runtime-host
 import './app-scope' // load order only: used by ./sessionpage-boot-continuation
 import { installSessionIntegrationMcp } from './sessionpage/session-integration-mcp-host'
 import './sessionpage/connection-runtime' // load order only: used by ./sessionpage/desktop-owner-connections
@@ -333,7 +333,7 @@ import { createWechatHandoffHost } from './wechat/handoff-host'
 import { runLegacyDesktopMigrations } from './desktop-startup-maintenance'
 import './working-directory' // load order only: used by ./desktop-startup-environment
 import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
-import './sessionpage/session-surface' // load order only: used by ./extension-gateway-runtime-host
+import './sessionpage/session-surface' // load order only: used by ./app-gateway-runtime-host
 import { installDesktopFileHost } from './sessionpage/desktop-file-host'
 import { createPrimaryDeviceRpcHost } from './sessionpage/primary-device-rpc-host'
 import { registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
@@ -358,7 +358,7 @@ import { configureDesktopLaunchSwitches, configureDesktopRuntimeEnvironment, con
 import './mac-webauthn-host' // load order only: used by ./desktop-ready-stages
 import { createMainWindowPresentation, WINDOW_TONE_BG } from './main-window-presentation'
 import { createDesktopServerAuth, serverDeviceRemovedHandler } from './server/desktop-server-boot'
-import { createAppGatewayRuntimeHost } from './extension-gateway-runtime-host'
+import { createAppGatewayRuntimeHost } from './app-gateway-runtime-host'
 import { createDesktopMenuHost } from './desktop-menu-host'
 import './sessionpage/desktop-identity-boot' // load order only: used by ./sessionpage-ready-stages
 import { createDesktopHostPresentation } from './desktop-host-presentation'

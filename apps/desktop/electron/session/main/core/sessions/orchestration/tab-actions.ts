@@ -19,7 +19,7 @@ import {
   sessionOpenFileInPaneChannel,
   sessionOpenFileInPaneResultChannel,
 } from '@shared/events/appEvents';
-import { appsService } from '../../extensions/extensions-root';
+import { appsService } from '../../apps/apps-root';
 import { recordSessionOutput } from '../session-outputs';
 import {
   REMOTE_PANE_PAGE_NOT_FILE,

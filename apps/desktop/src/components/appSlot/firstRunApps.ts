@@ -1,6 +1,6 @@
 import { rendererLogger } from '../../lib/log'
 import { platform } from '../../platform'
-import { fetchInstalledApps, PHONE_HOST } from '../../session/renderer/features/extensions/installed-extensions'
+import { fetchInstalledApps, PHONE_HOST } from '../../session/renderer/features/apps/installed-apps'
 import { firstRunRunner, type FirstRunDeps } from '../../session/shared/extensions/first-run'
 import type { ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { appsHere } from './appsHere'

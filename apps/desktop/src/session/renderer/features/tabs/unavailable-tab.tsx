@@ -1,7 +1,7 @@
 import { messageForUser } from '@/lib/userFacingError';
 import { Unplug, X } from '@/lib/icons'
 import { useState } from 'react';
-import { LOCAL_HOST, useInstalledApps } from '@renderer/features/extensions/installed-extensions';
+import { LOCAL_HOST, useInstalledApps } from '@renderer/features/apps/installed-apps';
 import { Unknown } from '@/components/ui/Unknown';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { Button } from '@renderer/lib/ui/button';
@@ -107,7 +107,7 @@ export function UnavailableTabPlaceholder({
       // every surface that can show a placeholder — CI saw it as unhandled IPC
       // errors in an unrelated titlebar test.
       const { setAppEnabled: setExtensionEnabled } = await import(
-        '@renderer/features/extensions/set-extension-enabled'
+        '@renderer/features/apps/set-app-enabled'
       );
       // The provider registers again and PaneStore promotes this very tab in place.
       await setExtensionEnabled(manifest, true);

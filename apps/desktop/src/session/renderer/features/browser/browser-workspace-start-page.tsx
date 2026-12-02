@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Globe, Plus, X } from '@/lib/icons';
 import { FileMark } from '@gugu/session-ui/file-mark';
-import { TabKindMark } from '../extensions/extension-mark';
+import { TabKindMark } from '../apps/app-mark';
 import { WORKSPACE_APP_KIND } from '../chats/chat-tabs/chat-panel-item';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';

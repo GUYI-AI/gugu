@@ -1,6 +1,6 @@
 import { metadataSeparator } from '@/i18n/format'
 import type { CommandItem } from '@gugu/session-ui/react/components';
-import { peekInstalledApps } from '@renderer/features/extensions/installed-extensions';
+import { peekInstalledApps } from '@renderer/features/apps/installed-apps';
 import { filterSlashCommands } from '@renderer/features/sessions/acp/slash-command-matching';
 import { withOverrides, type PromptLibrary, type PromptLibraryPrompt } from '@shared/prompt-library';
 

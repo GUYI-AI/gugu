@@ -32,14 +32,14 @@ import {
   type AcpEngineRuntimeContext,
   type BuildSocialBridgeDeps,
 } from './acp-engine-utils'
-import type { AgentAppContribution, AppSessionMcp } from './extension-session-mcp'
+import type { AgentAppContribution, AppSessionMcp } from './app-session-mcp'
 import { sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import type { McpServer as CanonicalMcpServer } from '@gugu/session-core/mcp'
 import type { GuguPermissionMode } from '@gugu/session-core/acp'
 import { GUGU_PLATFORM_BLOCK, estimatePromptTokens } from './product-platform-prompt'
 import { mcpEnvSuffix } from '../src/session/shared/mcp-library'
 import { createLogger } from './lib/logger'
-import { appLine, skillLine } from './sessionpage/extension-agent-lines'
+import { appLine, skillLine } from './sessionpage/app-agent-lines'
 
 export { PRODUCT_CAPABILITY_PACKAGES } from '@gugu/session-plugins/agents'
 

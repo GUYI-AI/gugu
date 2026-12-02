@@ -1,7 +1,7 @@
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
-import { AppViewLayer } from '@renderer/features/extensions/extension-view-layer'
+import { AppViewLayer } from '@renderer/features/apps/app-view-layer'
 import { publishSelfIdentity } from '@/lib/selfIdentityBridge'
 
 const accounts = vi.hoisted(() => ({ set: vi.fn(async () => {}) }))

@@ -1,6 +1,6 @@
 import { createChatContext, DEFAULT_CONFIG, type ChatConfig, type ChatContext } from '@gugu/session-chat-ui';
 import { subscribeLocale } from '@/i18n';
-import { installedApps, LOCAL_HOST, peekInstalledApps } from '@renderer/features/extensions/installed-extensions';
+import { installedApps, LOCAL_HOST, peekInstalledApps } from '@renderer/features/apps/installed-apps';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
 import { integrationsCatalog } from '@/components/connections/connection-replicas';
 import { LOCAL_HOST_KEY } from '@renderer/features/library/library-host';

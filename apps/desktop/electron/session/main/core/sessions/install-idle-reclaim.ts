@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { SessionSummary } from '@gugu/session-core/acp';
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge';
-import { currentOrLastSession } from '@main/core/extensions/extension-bridge';
+import { currentOrLastSession } from '@main/core/apps/app-bridge';
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
 import { ptySessionRegistry } from '@main/core/pty/pty-session-registry';
 import { decodeTmuxSessionName, getConfiguredTmuxSocketLabel, listTmuxSessionNames } from '@main/core/pty/tmux-session-name';

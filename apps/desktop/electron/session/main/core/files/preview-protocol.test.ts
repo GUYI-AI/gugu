@@ -22,7 +22,7 @@ const folder = vi.hoisted(() => ({
   files: new Map<string, { kind: 'file'; bytes: Uint8Array; type: string } | { kind: 'text'; text: string; type: string } | { kind: 'offline'; machine: string }>(),
   read: [] as string[],
 }));
-vi.mock('@main/core/extensions/app-files', () => ({
+vi.mock('@main/core/apps/app-files', () => ({
   chatDocumentPlace: async (itemId: string) => (itemId === 'doc-1' ? { chatId: 'chat-1', path: '设计/证据/page.html' } : null),
   besideChatDocument: async (chatId: string, path: string) => {
     folder.read.push(`${chatId}:${path}`);

@@ -24,7 +24,7 @@ vi.mock('../../../../apps/desktop/electron/session/main/core/context-menu/conten
   },
 }))
 
-const { showAppContextMenu } = await import('../../../../apps/desktop/electron/session/main/core/extensions/app-context-menu')
+const { showAppContextMenu } = await import('../../../../apps/desktop/electron/session/main/core/apps/app-context-menu')
 const items = { x: 4, y: 8, items: [{ id: 'copy-link', label: 'Copy link' }] }
 
 describe("a pick in an App's host menu is the person's gesture on the page", () => {

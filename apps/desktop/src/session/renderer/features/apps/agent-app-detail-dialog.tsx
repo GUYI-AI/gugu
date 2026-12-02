@@ -1,12 +1,12 @@
 import { useId, useState } from 'react';
 import { observer } from 'mobx-react-lite';
-import { useInstalledMachines } from '@renderer/features/extensions/installed/use-installed-machines';
+import { useInstalledMachines } from '@renderer/features/apps/installed/use-installed-machines';
 import { useLibraryHost } from '@renderer/features/library/library-host';
 import { MachinePicker } from '@renderer/features/remote-hosts/machine-picker';
 import { LOCAL_IMPORT_DEVICE } from '@renderer/features/session-import/import-source';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { MarketDetailDialog } from '../extensions/panel/market-detail-dialog';
-import { MarketAgentDetail } from '../extensions/panel/market-detail-agent';
+import { MarketDetailDialog } from './panel/market-detail-dialog';
+import { MarketAgentDetail } from './panel/market-detail-agent';
 
 const AgentSettingsDevice = observer(function AgentSettingsDevice({ onSelect }: { onSelect: (deviceId?: string) => void }) {
   const { translate } = useSessionMessages();

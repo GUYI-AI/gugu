@@ -27,9 +27,9 @@ vi.mock('@renderer/lib/ipc', () => {
     routeMachine: () => {},
   };
 });
-vi.mock('@renderer/features/extensions/panel/app-given-section', () => ({ AppGivenSection: () => null }));
+vi.mock('@renderer/features/apps/panel/app-given-section', () => ({ AppGivenSection: () => null }));
 
-const { AppManagePage } = await import('@renderer/features/extensions/panel/app-manage-page');
+const { AppManagePage } = await import('@renderer/features/apps/panel/app-manage-page');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
 await import('@renderer/lib/stores/app-state');
 const { InfoTooltip } = await import('@renderer/lib/ui/info-tooltip');

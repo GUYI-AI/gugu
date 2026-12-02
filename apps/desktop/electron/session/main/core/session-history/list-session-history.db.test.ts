@@ -61,7 +61,7 @@ vi.mock('./repo-root', () => ({
 }));
 
 const { listSessionHistory, listSessionHistoryDirectories, toEpochMs } = await import('./list-session-history');
-const { indexSessionsForApp } = await import('../extensions/app-sessions');
+const { indexSessionsForApp } = await import('../apps/app-sessions');
 
 const T = (iso: string) => Date.parse(iso);
 

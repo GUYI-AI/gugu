@@ -1,7 +1,7 @@
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { AppPage } from '@renderer/features/extensions/extension-view-layer'
-import { appViewStore, residentPageKey, residentPlace } from '@renderer/features/extensions/extension-view-store'
+import { AppPage } from '@renderer/features/apps/app-view-layer'
+import { appViewStore, residentPageKey, residentPlace } from '@renderer/features/apps/app-view-store'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 

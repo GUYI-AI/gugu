@@ -13,7 +13,7 @@ import { chatLayoutOf, closeChatTab, panelTabsOf } from '@renderer/features/chat
 import { installSessionTabViews } from '@renderer/features/sessions/session-tab-views';
 import { BrowserWorkspaceStartContent } from '@renderer/features/browser/browser-workspace-start-page';
 import { recentToolPanel, type RecentTool } from '@renderer/features/browser/workspace-recent-tools';
-import { TabKindMark } from '@renderer/features/extensions/extension-mark';
+import { TabKindMark } from '@renderer/features/apps/app-mark';
 import { WORKSPACE_APP_KIND } from '@renderer/features/chats/chat-tabs/chat-panel-item';
 import { commandRegistry } from '@renderer/lib/commands/registry';
 import { appState } from '@renderer/lib/stores/app-state';

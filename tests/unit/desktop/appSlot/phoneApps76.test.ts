@@ -141,12 +141,12 @@ vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({
   readDisplayIdentities: async (ids: string[]) =>
     ids.map((id) => ({ id, type: 'human', owner_user_id: null, display_name: id.startsWith('1111') ? 'Alice' : 'Mallory' })),
 }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions', () => ({
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/installed-apps', () => ({
   PHONE_HOST: 'phone',
   installedApps: { set: (_args: [string], list: (typeof shell.lists)[number]) => shell.lists.push(list) },
   marketUpdates: { refresh: async (host: string) => { shell.marketAsked.push(host) } },
 }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/install-consent', () => ({
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/install-consent', () => ({
   installConsentPrompt: (request: (typeof shell.asked)[number]) => request,
   askInShell: async (prompt: (typeof shell.asked)[number]) => {
     shell.asked.push(prompt)

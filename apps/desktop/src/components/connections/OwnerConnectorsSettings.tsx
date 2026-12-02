@@ -9,7 +9,7 @@ import { connectedApps, type ConnectedApp } from '@/components/connections/conne
 import { ChannelBrandIcon } from '@/components/settings/channels/ChannelBrandIcon'
 import { useReplica } from '@/lib/replica'
 import { SettingsNote, SettingsPage } from '@/components/settings/SettingsPrimitives'
-import { ConnectorMarketCatalog } from '@/session/renderer/features/extensions/panel/connector-market-catalog'
+import { ConnectorMarketCatalog } from '@/session/renderer/features/apps/panel/connector-market-catalog'
 import { PageLoading } from '@/session/renderer/lib/components/page-layout'
 import { useSessionMessages } from '@/session/renderer/localization/use-session-messages'
 import { IntegrationIcon } from '@/session/renderer/features/integrations/integration-icon'
