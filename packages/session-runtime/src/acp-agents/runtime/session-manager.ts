@@ -2085,8 +2085,15 @@ export class SessionManager implements InboundRouter {
 
   private async beginSessionMetadata(record: SessionRecord, behavior: IAcpBehavior): Promise<(response: unknown) => Promise<void>> {
     const { input } = record;
-    const ignore = async () => {};
-    if (!behavior.observeSessionMetadata || input.runContext.cli.kind !== 'resolved') return ignore;
+    const observeRecord = async (response: unknown) => {
+      const reported = (response as { _meta?: { guguTranscript?: { providerSessionId?: unknown; path?: unknown } } })?._meta?.guguTranscript;
+      if (!reported) return;
+      if (reported.providerSessionId !== record.cell.acpSessionId || typeof reported.path !== 'string') {
+        throw new Error('Reported transcript does not belong to the opened native session');
+      }
+      record.cell.push({ kind: 'transcript_path', path: reported.path });
+    };
+    if (!behavior.observeSessionMetadata || input.runContext.cli.kind !== 'resolved') return observeRecord;
     const warn = (error: unknown) => this.deps.logger.warn('SessionManager: provider metadata cache update failed', {
       providerId: input.providerId, error: toSerializedError(error),
     });
@@ -2094,10 +2101,10 @@ export class SessionManager implements InboundRouter {
       const observe = await behavior.observeSessionMetadata({
         env: providerEnv(input), cli: input.runContext.cli.path, sessionProgram: record.sessionProgram,
       });
-      return async (response) => { try { await observe(response); } catch (error) { warn(error); } };
+      return async (response) => { await observeRecord(response); try { await observe(response); } catch (error) { warn(error); } };
     } catch (error) {
       warn(error);
-      return ignore;
+      return observeRecord;
     }
   }
 
@@ -2304,7 +2311,7 @@ export class SessionManager implements InboundRouter {
       modelId: cell?.config.modelOptions?.selected ?? null,
       rateLimit: cell?.usage?.rateLimit ?? null,
       title: cell?.transcript.title ?? null,
-      ...(cell?.transcriptPath ? { transcriptPath: cell.transcriptPath } : {}),
+      ...(cell?.transcriptPath ? { transcriptPath: cell.transcriptPath, providerSessionId: cell.acpSessionId } : {}),
     };
   }
 

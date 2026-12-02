@@ -4,6 +4,7 @@ import { applySnapshot, applyTimelineResult, emptyAgentWatchTimeline, prependOld
 import { sessionpageRecordStatusChannel, sessionpageSessionTimelineChannel } from '@shared/core/session-timeline/sessionTimelineEvents';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 import { loadRetryDelay, recordWaitDelay } from '@/components/session-watch/record-wait';
+import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 
 export async function value<T>(result: Promise<{ ok: true; value: T } | { ok: false; error: { code: string; message: string } }>): Promise<T> {
   const next = await result;
@@ -47,6 +48,7 @@ export class AcpTimelineFeed implements TimelineFeed {
   private generation = 0;
   private subscription: { id: string; stop: () => void } | null = null;
   private abandon: (() => void) | null = null;
+  private stopLocationWatch: (() => void) | null = null;
   /** Pages of this computer are whole: nothing is held back, nothing to read again. */
   readonly fillHeld = (): void => undefined;
 
@@ -111,7 +113,11 @@ export class AcpTimelineFeed implements TimelineFeed {
       await value(this.host.sessionSubscribe({ conversationId, subscriptionId: id, cursor: null, terminalPatch: true, recordEvents: true }));
       if (generation === this.generation) await firstPush;
     } catch (error) {
-      if (generation === this.generation) { this.restart(); throw error; }
+      if (generation === this.generation) {
+        this.restart();
+        if ((error as { code?: string }).code === 'record_location_unavailable') this.watchReportedLocation();
+        throw error;
+      }
     } finally { if (generation === this.generation) this.abandon = null; }
   }
 
@@ -163,6 +169,8 @@ export class AcpTimelineFeed implements TimelineFeed {
   }
 
   private restart(): number {
+    this.stopLocationWatch?.();
+    this.stopLocationWatch = null;
     const generation = ++this.generation;
     this.abandon?.();
     this.abandon = null;
@@ -174,6 +182,13 @@ export class AcpTimelineFeed implements TimelineFeed {
       void this.host.sessionUnsubscribe({ subscriptionId: previous.id }).catch(() => undefined);
     }
     return generation;
+  }
+
+  /** An old session learns its location on resume; one native observation wakes the existing reader. */
+  private watchReportedLocation(): void {
+    this.stopLocationWatch = onMachineEvent<{ sessionId: string; changes?: { nativeRecordPath?: true } }>(null, sessionChangedChannel, event => {
+      if (event.sessionId === this.sessionId && event.changes?.nativeRecordPath) void this.follow(true).catch(this.failed);
+    });
   }
 
   private apply(next: AgentWatchTimeline): void {

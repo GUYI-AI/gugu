@@ -23,6 +23,23 @@ function pushGap(subscriptionId: string) {
   } });
 }
 describe('local session history', () => {
+  it('recovers an old unknown location on the resume observation, without a retry clock', async () => {
+    host.subscribe.mockResolvedValueOnce({ ok: false, error: { code: 'record_location_unavailable', message: 'native location unknown' } });
+    const changed = vi.fn();
+    const feed = new AcpTimelineFeed('S', changed, vi.fn(), () => true);
+    await expect(feed.open()).rejects.toMatchObject({ code: 'record_location_unavailable' });
+    expect(vi.getTimerCount()).toBe(0);
+    host.subscribe.mockImplementationOnce(async input => {
+      push({ subscriptionId: input.subscriptionId, result: { ok: false, reset: 'epoch_changed', snapshot } });
+      return { ok: true, value: { subscriptionId: input.subscriptionId } };
+    });
+    host.listeners.get('session:changed')?.({ sessionId: 'S', changes: { nativeRecordPath: true } });
+    await vi.waitFor(() => expect(feed.opened).toBe(true));
+    expect(host.subscribe).toHaveBeenCalledTimes(2);
+    expect(host.snapshot).not.toHaveBeenCalled();
+    feed.close();
+    expect(host.listeners.size).toBe(0);
+  });
   beforeEach(() => {
     vi.useFakeTimers();
     host.listeners.clear();

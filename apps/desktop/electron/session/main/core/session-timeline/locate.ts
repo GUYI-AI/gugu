@@ -4,6 +4,7 @@ import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import type { SessionRecordHarness, SessionRecordLocator } from '@gugu/session-core/session-record';
 import { piAgentDir } from '@gugu/session-plugins/agents/pi-agent-dir';
 import { requireNativeHome } from '@gugu/session-plugins/agents';
+import { codexRolloutPath, codexRolloutRoot } from '@gugu/core/local/codex-rollout-path';
 
 /**
  * 会话行 → 「这份记录在哪」。**纯路径拼接**：不碰磁盘、不判存在 —— 存不存在归记录源，
@@ -98,6 +99,8 @@ export type SessionRecordLocation =
   | { supported: false; reason: string };
 
 export type LocateSessionRecordInput = {
+  /** Native thread/start or resume location, persisted with that thread. */
+  recordPath?: string;
   /** `sessions.provider`。 */
   provider: string | null | undefined;
   /** `sessions.provider_session_id` —— provider 自己的会话 id（codex 那边就是 thread id）。 */
@@ -154,6 +157,11 @@ export function locateSessionRecord(input: LocateSessionRecordInput): SessionRec
     };
   }
 
+  if (row.format === 'codex') {
+    const recordPath = input.recordPath ?? '';
+    const roots = recordPath ? [codexRolloutRoot(codexRolloutPath(providerSessionId, recordPath))] : [];
+    return { supported: true, locator: { harness: 'codex', providerSessionId, recordPath, roots } };
+  }
   const env = input.env ?? process.env;
   const where: Where = { env, home: input.homeDir ?? homedir(), guguHome: resolveGuguHome(env) };
   const managed = input.managedConfigRoot?.trim() || null;

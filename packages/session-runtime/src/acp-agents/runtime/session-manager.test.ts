@@ -12,7 +12,24 @@ import {
   untilSessionSummary,
 } from '../acp-test-support';
 import { AcpRuntime } from './runtime';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AcpStartInput } from './types';
+
+it('keeps the native record identity with session metadata for the central reader (#2075)', async () => {
+  const h = makeAcpHarness();
+  const providerSessionId = '01a23857-43de-7223-8104-0d01219f9cb4';
+  const path = join(tmpdir(), `rollout-2026-12-03T00-00-00-${providerSessionId}.jsonl`);
+  h.agent.newSession.mockResolvedValueOnce({ sessionId: providerSessionId,
+    _meta: { guguTranscript: { providerSessionId, path } } });
+  const rt = new AcpRuntime(h.deps);
+  try {
+    await expect(rt.startSession(makeStartInput({ sessionId: 'native-location' }))).resolves.toMatchObject({ success: true });
+    expect(rt.sessionsListLiveModel().states.list.snapshot().data['native-location']).toMatchObject({
+      providerSessionId, transcriptPath: path,
+    });
+  } finally { await rt.dispose(); }
+});
 
 function modeConfigOptions(selected: 'agent' | 'agent-full-access') {
   return [

@@ -1,6 +1,7 @@
 import type { Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { codexRolloutPath } from '@gugu/core/local/codex-rollout-path';
 
 import { codexFilePatches } from '../../acp/transport/codex-file-patches';
 import { codexMcpCall } from '../../acp/transport/codex-mcp-call';
@@ -70,7 +71,8 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     // 11: a fork reads its parent's prefix (history_base in a plainly named rollout); state saved before that never did.
     // 12: outputs are held until Codex completes them as items (`@@@codex-output-items`).
     // 13: messages carry Codex's own item ids (`@@@codex-user-item`).
-    resumeVersion: 13,
+    // 14: a native reported record location replaces the desktop process's guessed directory.
+    resumeVersion: 14,
     resolve: () => options?.readMode === 'snapshot' || nativeChild ? resolveRolloutFile(locator, options?.readMode === 'snapshot') : resolveLiveRollout(locator),
     watch: (failed) => new CodexRecordEvents(locator, failed),
     continuesElsewhere: true,
@@ -87,7 +89,7 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
   return withSubagentSources(
     root,
     // A child's pictures are in its own file: a place kept for them would point into the root record.
-    (id) => createCodexJsonlSource({ ...locator, providerSessionId: id }, options && { ...options, fill: undefined }, true, lineage),
+    (id) => createCodexJsonlSource({ ...locator, recordPath: undefined, providerSessionId: id }, options && { ...options, fill: undefined }, true, lineage),
     () => createCodexJsonlSource(locator, options, nativeChild, ancestors),
     options,
   );
@@ -300,6 +302,7 @@ function decode(record: CodexRecord, key: string): RecordEntry | null {
  * 串行递归光 readdir 就要几秒，那是"打开会话"这件事最大的一块墙钟。
  */
 export async function resolveRolloutFile(locator: SessionRecordLocator, snapshot: boolean): Promise<string> {
+  if (locator.recordPath !== undefined) return codexRolloutPath(locator.providerSessionId, locator.recordPath);
   const suffix = `-${locator.providerSessionId}.jsonl`;
   // Prefer the live file across all roots. Only a historical read may open an archive.
   for (const extension of snapshot ? ['.jsonl', '.jsonl.zst'] : ['.jsonl']) {

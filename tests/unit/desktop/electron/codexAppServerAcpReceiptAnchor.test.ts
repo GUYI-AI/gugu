@@ -24,9 +24,9 @@ let turnSeq = 0
 rl.on('line', (line) => {
   const m = JSON.parse(line)
   if (m.id === undefined || !m.method) return
-  if (m.method === 'thread/start') {
+  if (['thread/start', 'thread/resume', 'thread/fork'].includes(m.method)) {
     const mode = process.env.HISTORY_MODE
-    return out({ id: m.id, result: { thread: { id: 'th-anchor', ...(mode ? { historyMode: mode } : {}) }, model: 'm' } })
+    return out({ id: m.id, result: { thread: { id: 'th-anchor', path: process.env.NATIVE_RECORD_PATH, ...(mode ? { historyMode: mode } : {}) }, model: 'm' } })
   }
   if (m.method === 'turn/start') {
     const turnId = 'turn-' + (++turnSeq)
@@ -75,7 +75,7 @@ afterEach(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true })
 })
 
-function start(historyMode: string | undefined) {
+function start(historyMode: string | undefined, recordPath?: string) {
   const raw = join(tmpdir(), `codex-receipt-anchor-${process.pid}-${Date.now()}`)
   mkdirSync(raw, { recursive: true })
   dir = realpathSync(raw)
@@ -87,6 +87,7 @@ function start(historyMode: string | undefined) {
       GUGU_HOME: join(dir, 'gugu-home'),
       GUGU_USER_DATA_DIR: join(dir, 'user-data'),
       GUGU_CODEX_BIN: fake,
+      ...(recordPath ? { NATIVE_RECORD_PATH: recordPath } : {}),
       ...(historyMode ? { HISTORY_MODE: historyMode } : {}),
     },
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -120,6 +121,15 @@ async function openSession(rig: ReturnType<typeof start>) {
 const prompt = (text: string) => [{ type: 'text', text }]
 
 describe('Codex ACP prompt receipt carries the turn it opened', () => {
+  it.each(['new', 'resume', 'fork'])('reports the actual rollout returned by native session/%s', async operation => {
+    const path = join(tmpdir(), 'rollout-2026-12-03T00-00-00-th-anchor.jsonl');
+    const rig = start('paginated', path);
+    await rig.reply(rig.send('initialize', { protocolVersion: 2, capabilities: {} }), 'initialize');
+    const result = await rig.reply(rig.send(`session/${operation}`, {
+      cwd: dir, mcpServers: [], sessionId: 'th-anchor', _meta: { history: { replay: false } },
+    }), 'native location');
+    expect(result).toMatchObject({ _meta: { guguTranscript: { providerSessionId: 'th-anchor', path } } });
+  });
   it('puts the turn id on the receipt while the turn is still running', async () => {
     const rig = start('paginated')
     const sessionId = await openSession(rig)

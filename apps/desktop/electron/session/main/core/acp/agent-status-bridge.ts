@@ -9,6 +9,7 @@ import { log } from '@main/lib/logger';
 import { applyHarnessTitle } from '../sessions/renameSession';
 import { announceSessionModelChanged } from '../sessions/session-model-events';
 import { recordReportedSessionModel } from '../sessions/session-reported-model';
+import { recordSessionRecordLocation } from '../sessions/session-record-location';
 import { SessionActivityObserver } from '../activity/session-observation';
 import {
   applyContextUsageChange,
@@ -150,6 +151,7 @@ class AcpAgentStatusBridge {
       if (summary.title && summary.title !== previous?.title) this.applyTitle(summary);
       // harness 报来的会话记录路径:与终端腿的 hook 走同一个入口,认出它实际用的配置目录(见 harness-config-roots)。
       if (summary.transcriptPath && summary.transcriptPath !== previous?.transcriptPath) {
+        this.recordLocation(summary);
         learnHarnessConfigRoot({ sessionId: summary.sessionId, providerId: summary.providerId, report: { transcript_path: summary.transcriptPath } });
       }
       this.applyContextUsage(summary);
@@ -173,6 +175,15 @@ class AcpAgentStatusBridge {
       this.activity.forget(sessionId);
       this.recordedUsage.delete(sessionId);
       this.notify(sessionId, undefined);
+    }
+  }
+
+  private recordLocation(summary: SessionSummary): void {
+    if (!summary.providerSessionId || !summary.transcriptPath) return;
+    try {
+      recordSessionRecordLocation(summary.sessionId, summary.providerId, summary.providerSessionId, summary.transcriptPath);
+    } catch (error) {
+      log.error('ACP reported an invalid session record location', { sessionId: summary.sessionId, error: String(error) });
     }
   }
 

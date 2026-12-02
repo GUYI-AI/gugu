@@ -97,7 +97,8 @@ export async function acquire(conversationId: string): Promise<SessionTimelineRe
   // @@@record-moved - a model switch across billing routes forks the agent session onto a new record
   // (reloadEmdashSession); the cached timeline still reads the old one and would never show the next turn.
   const providerSessionId = row.providerSessionId?.trim();
-  if (cached?.providerSessionId && providerSessionId && cached.providerSessionId !== providerSessionId) {
+  const recordPath = row.config?.nativeRecord?.providerSessionId === providerSessionId ? row.config?.nativeRecord?.path : undefined;
+  if (cached && ((cached.providerSessionId && providerSessionId && cached.providerSessionId !== providerSessionId) || cached.recordPath !== recordPath)) {
     evict(cached);
     cached = undefined;
   }
@@ -181,6 +182,7 @@ function registerOpenedTimeline(
     runtimeRequests: [],
     disposed: false,
     providerSessionId: location.supported ? location.locator.providerSessionId : null,
+    ...(location.supported && location.locator.recordPath ? { recordPath: location.locator.recordPath } : {}),
   };
   entries.set(conversationId, entry);
   try {
@@ -257,7 +259,8 @@ function openFailure<T>(error: unknown): SessionTimelineResult<T> {
   // 「记录不在这台机器上」与「记录在但读不动」是两件事：前者用户能自己判断（会话是在别处跑的），
   // 后者是本机故障。合成一个 code 就把这条判断从用户手里拿走了。
   const code =
-    (error as Error)?.name === 'SessionRecordNotFoundError' ? 'record_not_found' : 'record_unreadable';
+    (error as Error)?.name === 'CodexRecordLocationUnavailableError' ? 'record_location_unavailable'
+      : (error as Error)?.name === 'SessionRecordNotFoundError' ? 'record_not_found' : 'record_unreadable';
   return fail(code, (error as Error)?.message ?? String(error));
 }
 
