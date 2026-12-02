@@ -144,7 +144,7 @@ export interface FileProviders {
   expiredPreview?(preview: FilePreview, context: FileContext): Promise<Blob>
 }
 
-type FileMetadataRow = FileRevision & { status: string; code?: string; bucket_id?: string; object_name?: string; message_id?: string; upload?: string }
+type FileMetadataRow = FileRevision & { status: string; code?: string; bucket_id?: string; object_name?: string; message_id?: string; upload?: string; live_document?: boolean }
 
 function unavailableFileMetadata(row: FileMetadataRow): Exclude<FileMetadata, { status: 'ready' }> | undefined {
   // A declared file whose bytes have not arrived reads, for released clients, as an object not found; `upload` says which.
@@ -156,7 +156,10 @@ function unavailableFileMetadata(row: FileMetadataRow): Exclude<FileMetadata, { 
 }
 
 function readyFileMetadata(row: FileMetadataRow, ref?: FileRef): FileMetadata {
-  const { source, item_id, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_root, host_label, host_online, relative_path, updated_at, read_only } = row
+  // A text document: the attachments function names it `live-document`; the resolver (and so a message's file_metadata)
+  // names it `managed-object` with `live_document: true`, so that clients released before `live-document` still open it.
+  const source = row.live_document === true ? 'live-document' : row.source
+  const { item_id, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_root, host_label, host_online, relative_path, updated_at, read_only } = row
   const revision = { source, item_id, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_root, host_label, host_online, relative_path,
     ...(typeof updated_at === 'string' && ref && 'item_id' in ref ? { updated_at } : {}), ...(typeof read_only === 'boolean' ? { read_only } : {}) }
   if (source === 'managed-object' && sha256 === null && row.bucket_id === 'chat-media' && typeof row.object_name === 'string' && row.object_name &&
@@ -209,7 +212,7 @@ async function uploadedRevision(providers: FileProviders, revision: FileRevision
     const refused = refusedNow(now, revision)
     if (refused) throw refused
     const current = (now as Extract<FileMetadata, { status: 'ready' }>).revision
-    if (current.source === 'managed-object') return current
+    if (current.source !== 'local') return current
     if (current.host_online === false) throw hostOfflineError(current.host_label)
     return null
   }
@@ -238,7 +241,8 @@ async function uploadedRevision(providers: FileProviders, revision: FileRevision
 
 /**
  * Authorization is already resolved; this is the sole byte selection: this machine, then (a file kept by a device of this
- * account) that device here or over its SSH link, then the object store — a kept file is uploaded by its device first.
+ * account) that device here or over its SSH link, then the cloud — a kept file is uploaded by its device first, and a
+ * text document's bytes are its text, which the cloud answers inline.
  */
 export async function openFileBytes(providers: FileProviders, revision: FileRevision, context: FileContext,
   local?: Awaited<ReturnType<FileProviders['local']>>, destination?: FileSink): Promise<FileBytes> {
@@ -252,7 +256,7 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
   // Bytes this machine already has are read here: nothing is signed or fetched for them.
   const kept = revision.sha256 ? await providers.here?.(revision.sha256, context) : null
   if (kept) return consume(kept)
-  if (revision.source !== 'managed-object' && context.actor.accountId === revision.host_account_id) {
+  if (revision.source === 'local' && context.actor.accountId === revision.host_account_id) {
     // The file's own id, however it was asked for (a message, an attachment): this device keeps files by item. Without it
     // an agent's read of a file on this very disk would miss, and have its own device upload it.
     const ref = revision.item_id ? Object.freeze({ item_id: revision.item_id }) : context.ref

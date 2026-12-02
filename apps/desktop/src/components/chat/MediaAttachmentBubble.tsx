@@ -44,16 +44,17 @@ const INLINE_MAX = 280
 // 字节一律经 lib/attachmentBytes(签名链接 + Cache Storage);临时故障由共享读取层静默重试,
 // 条目删了说「文件已删除」。
 export function MediaAttachmentBubble({ meta: sent, messageId, isMine, onOpenFile, senderName, chatId, onDownload }: { meta: ParsedAttachment; messageId: string; isMine: boolean; onOpenFile?: (meta: ParsedAttachment) => void; senderName?: string; chatId?: string; onDownload?: () => void }) {
-  // A message is about its file as it is now: once the file is read, its name, size and type are the file's, not the ones
-  // its text was sent with (the file may have been renamed or changed since).
-  const meta = asItIsNow(sent)
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
   const box = useRef<HTMLDivElement>(null)
-  const managedFile = isManagedAttachmentFile(meta)
+  const managedFile = isManagedAttachmentFile(asItIsNow(sent))
   const near = useNearViewport(box, managedFile)
-  const reading = useReplica(attachmentState, user && managedFile ? [sourceKeyOf(meta.source), meta.source] : null, { read: near })
+  const reading = useReplica(attachmentState, user && managedFile ? [sourceKeyOf(sent.source), sent.source] : null, { read: near })
   const metadata = { data: reading.state === 'value' ? reading.value : undefined, isError: reading.state === 'error' }
+  // A message is about its file as it is now: once the file is read, its name, size and type are the file's, not the ones
+  // its text was sent with (the file may have been renamed or changed since). The card's own read is the latest (it is
+  // read again when the file changes: refreshFolderFiles); until it lands, what the message's row says.
+  const meta = asItIsNow(sent, metadata.data)
   const sourceKey = sourceKeyOf(meta.source)
   // Its sender's bytes arrived or were refused (pushed, never polled): its row comes again with the file's new state, or
   // this device's own copy became readable. The file is read again.
@@ -83,9 +84,10 @@ export function MediaAttachmentBubble({ meta: sent, messageId, isMine, onOpenFil
   return <div ref={box} className={FIT_BUBBLE}><FileAttachmentCard file={meta} isMine={isMine} readOnly={readOnly} onOpen={() => onOpenFile?.(meta)} onDownload={onDownload} downloadLabel={t('chatArea.filePreview.download')} />{caption}</div>
 }
 
-function asItIsNow(meta: ParsedAttachment): ParsedAttachment {
-  if (meta.source.kind !== 'item' || meta.fileMetadata?.status !== 'ready') return meta
-  const { file_name: fileName, size_bytes: sizeBytes, content_type: mimeType } = meta.fileMetadata.revision
+function asItIsNow(meta: ParsedAttachment, read?: FileMetadata): ParsedAttachment {
+  const now = read?.status === 'ready' ? read : meta.fileMetadata
+  if (meta.source.kind !== 'item' || now?.status !== 'ready') return meta
+  const { file_name: fileName, size_bytes: sizeBytes, content_type: mimeType } = now.revision
   return { ...meta, fileName, sizeBytes, mimeType }
 }
 

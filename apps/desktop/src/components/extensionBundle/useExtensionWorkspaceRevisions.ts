@@ -3,6 +3,7 @@ import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels'
 import { fetchInChunks } from '@gugu/core/shared/inChunks'
 import { readMemberRosterRevision, readRenamedMembers, readWorkspaceChanges } from '../../lib/accountRevisionCoordinator'
 import { rendererLogger } from '../../lib/log'
+import { refreshFolderFiles } from '../../lib/attachmentState'
 import { chatDb } from '../../lib/supabase'
 import { platform } from '../../platform'
 import { useChatStore } from '../../store/chatContext'
@@ -18,7 +19,8 @@ const log = rendererLogger('chat/extension-workspace-revisions')
  * App pages drawn for a group hear that the group's files changed (`gugu.files.onChanged`,
  * 真源 §2.4 评审). The account revision bus already carries `workspace_changed` into this
  * window; this passes on WHICH files of which groups it named (#7257), and main reads them and
- * tells the pages bound to them how those files are now.
+ * tells the pages bound to them how those files are now. The chat's cards and links showing
+ * those files read them again (`refreshFolderFiles`): a card names its file as it is now.
  *
  * A listener on the bus that is already open — ❌ a channel of its own: App traffic stays off
  * the chat realtime quota (原则 9). Main merges App reads independently. Only names of already-open
@@ -30,6 +32,7 @@ export function useExtensionWorkspaceRevisions(): void {
     const workspace = subscribeAccountRevision('workspace_changed', async (operations) => {
       const changes = readWorkspaceChanges(operations.map((operation) => operation.payload))
       if (changes.length === 0) return
+      void refreshFolderFiles(changes.flatMap((change) => change.itemIds))
       if (platform.capabilities.agentRuntime) void rpc.extensions.groupWorkspaceChanged({ changes }).catch((error: unknown) => {
         log.warn({ error: error instanceof Error ? error.message : String(error) }, 'telling App pages their group workspace changed failed')
       })

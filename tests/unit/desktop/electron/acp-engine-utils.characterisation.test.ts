@@ -81,19 +81,16 @@ describe('desktop social MCP bridge', () => {
 
   it('binds optional callbacks to the current token and keeps extension dispatch unchanged', async () => {
     const fixture = bridgeFixture()
-    const readDocument = vi.fn(async () => ({ text: 'fixture', updatedAt: null }))
     const runHostAction = vi.fn(async () => ({ host: true }))
     const runSessionAction = vi.fn(async () => ({ session: true }))
     const runExtensionAction = vi.fn(async () => ({ extension: true }))
-    await fixture.build({ readDocument, runHostAction, runSessionAction, runExtensionAction })
+    await fixture.build({ runHostAction, runSessionAction, runExtensionAction })
     const { signal } = new AbortController()
     const refreshed = { ...ownerAuth, accessToken: 'refreshed-token' }
     fixture.getAuth.mockResolvedValue(refreshed)
     const granted = fixture.socialContext()
 
     await expect(granted.getAccessToken(signal)).resolves.toBe('refreshed-token')
-    await expect(granted.readDocument?.('doc', 'actor')).resolves.toEqual({ text: 'fixture', updatedAt: null })
-    expect(readDocument).toHaveBeenCalledWith('doc', 'refreshed-token', 'actor')
     await expect(granted.runHostAction?.({ action: 'read' }, signal)).resolves.toEqual({ host: true })
     expect(runHostAction).toHaveBeenCalledWith({ action: 'read' }, refreshed, signal)
     await expect(granted.runSessionAction?.({ action: 'list' }, signal)).resolves.toEqual({ session: true })

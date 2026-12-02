@@ -180,6 +180,36 @@ test('download_file reads the folder file as the agent, an old ?v= link as that 
   } finally { await fx.close() }
 })
 
+// A text document holds no object: it is read through the same resolver as any file, its text inline in the attachments
+// function's answer (nothing signed, no storage, no file service call here), and the stamp is that answer's.
+test('download_file reads a text document through the resolver: its inline text, with the answer\'s stamp', async () => {
+  const fx = await fixture()
+  const id = '9b0f3c1e-5d2a-4c7b-8e61-2f4a6d8c0b13', stamp = '2026-12-03T10:00:00.123456+00:00'
+  const text = '# brief, as it is now\n'
+  const answer = { status: 'ready', source: 'live-document', item_id: id, chat_id: chatId, file_name: 'brief.md', content_type: 'text/markdown',
+    size_bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex'), updated_at: stamp }
+  try {
+    fx.cloud.rpc = async (_schema, name, args) => {
+      assert.deepEqual([name, args], ['workspace_get_as', { p_item_id: id, p_as_user_id: agent.agentUserId }])
+      return [{ id, chat_id: chatId, kind: 'document', filename: 'brief.md', read_only: false }]
+    }
+    const endpoint = await fx.cloud.attachmentEndpoint()
+    const routes = []
+    fx.cloud.attachmentEndpoint = async () => ({ ...endpoint, fetch: async (url, init) => {
+      routes.push(String(url).split('/').at(-1))
+      if (String(url).endsWith('/file-resolve')) { assert.deepEqual(JSON.parse(init.body), { ref: { item_id: id }, as: agent.agentUserId }); return json(answer) }
+      if (String(url).endsWith('/file-download')) { assert.equal(JSON.parse(init.body).as, agent.agentUserId); return json({ ...answer, text }) }
+      throw new Error(`a text document is read from its answer, not ${url}`)
+    } })
+    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => undefined, emit: () => undefined }).find(item => item.name === 'download_file')
+    const saved = (await tool.execute('document', { file: `gugu-file://${id}` })).details
+    assert.equal(await readFile(saved.file_path, 'utf8'), text)
+    assert.deepEqual(routes, ['file-resolve', 'file-download'])
+    assert.equal(saved.link, `gugu-file://${id}`)
+    assert.equal(saved.file, `gugu-file://${id}?stamp=${encodeURIComponent(stamp)}`)
+  } finally { await fx.close() }
+})
+
 test('task text reads only its registered intact artifact, with explicit Unicode pagination and permission proof', async () => {
   const fx = await fixture()
   try {

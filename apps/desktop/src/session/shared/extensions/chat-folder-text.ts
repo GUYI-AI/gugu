@@ -51,15 +51,6 @@ export async function readChatFolderTextWith(platform: ChatFolderReadPlatform, r
 
 /** The file service's current text: the same read used by App download, previews and folder reads. */
 export async function readDocumentText(platform: Pick<ChatFolderReadPlatform, 'filesUrl' | 'fetch'>, token: string, itemId: string, asAgent?: string | null): Promise<string> {
-  return (await readDocumentNow(platform, token, itemId, asAgent)).text;
-}
-
-/**
- * The same read with the moment that text last changed (`updatedAt`, the stamp a writer names to replace it; gugu-dev#1865):
- * the file service stores pending edits first and answers both from one row. `updatedAt` is null from a file service
- * released before it.
- */
-export async function readDocumentNow(platform: Pick<ChatFolderReadPlatform, 'filesUrl' | 'fetch'>, token: string, itemId: string, asAgent?: string | null): Promise<{ text: string; updatedAt: string | null }> {
   // Called on its own: a browser's fetch called as a method of another object throws "Illegal invocation" (the phone).
   const send = platform.fetch
   const res = await send(`${platform.filesUrl()}/${encodeURIComponent(itemId)}`, {
@@ -68,9 +59,9 @@ export async function readDocumentNow(platform: Pick<ChatFolderReadPlatform, 'fi
     throw new ChatFolderReadError('file-service', cause instanceof Error ? cause.message : String(cause));
   });
   if (!res.ok) throw new ChatFolderReadError('file-service', `HTTP ${res.status}`, res.status);
-  const body = (await res.json()) as { text?: unknown; updatedAt?: unknown };
+  const body = (await res.json()) as { text?: unknown };
   if (typeof body.text !== 'string') throw new ChatFolderReadError('file-service', 'no text in the answer');
-  return { text: body.text, updatedAt: typeof body.updatedAt === 'string' ? body.updatedAt : null };
+  return body.text;
 }
 
 /** 问库那一句(两处都用 chat schema 的 workspace_items)。 */

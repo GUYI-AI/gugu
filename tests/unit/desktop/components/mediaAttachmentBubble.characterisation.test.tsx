@@ -112,6 +112,17 @@ it('shows the file as it is now: its current name and size, not the ones it was 
   expect(openButton().textContent).not.toContain('minutes.pdf')
 })
 
+it('shows a text document as its own read last found it, over what its message\'s row says', async () => {
+  const notes: ParsedAttachment = { ...file, fileName: 'notes.md', mimeType: 'text/markdown', sizeBytes: 12, source: { kind: 'item', itemId: 'notes' },
+    fileMetadata: { status: 'ready', revision: { source: 'live-document', item_id: 'notes', file_name: 'notes.md', content_type: 'text/markdown', size_bytes: 12, sha256: 'a'.repeat(64) } } }
+  state.reading.mockReturnValue({ state: 'value', value: { status: 'ready', revision: { source: 'live-document', item_id: 'notes', file_name: 'notes.md', content_type: 'text/markdown', size_bytes: 2048, sha256: 'b'.repeat(64) } } })
+  await renderWithAppProviders(view, <MediaAttachmentBubble meta={notes} messageId="edited" isMine={false} onOpenFile={vi.fn()} />)
+  expect(view.container.querySelector('[data-attachment-unavailable]')).toBeNull()
+  expect(openButton().disabled).toBe(false)
+  expect(openButton().textContent).toContain('2.0 KB')
+  expect(openButton().textContent).not.toContain('12 B')
+})
+
 it('passes the file to open and keeps download separate', async () => {
   const onOpenFile = vi.fn()
   const onDownload = vi.fn()

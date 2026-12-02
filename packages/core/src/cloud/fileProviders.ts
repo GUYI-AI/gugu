@@ -303,7 +303,23 @@ function releaseFileReadCache(deps: CloudFileDependencies, source: ReturnType<ty
   return deps.cache.rest?.(key)
 }
 
+const textBytes = (bytes: Uint8Array): FileBytes => ({ size: bytes.byteLength, read: async (offset, length) => bytes.slice(offset, offset + length), dispose: async () => {} })
+
+/**
+ * A text document holds no object: file-download answers its text as it is now, inline (no link, nothing signed). Its
+ * UTF-8 bytes are the file's bytes, checked against the sha the reader resolved and written to the reader's sink as any
+ * download's are, so they are kept and found by that sha like any bytes. Text that moved on since is the file moving on.
+ */
+async function readLiveDocument(deps: CloudFileDependencies, transport: CloudFileTransport, revision: FileRevision, context: FileContext, destination?: FileSink): Promise<FileBytes> {
+  const now = await transport.request(context, 'file-download', { ref: context.ref, as: context.actor.actorId, request_id: crypto.randomUUID() }) as Download & { text?: unknown }
+  validateFinalRevision(revision, now)
+  if (now.source !== 'live-document' || typeof now.text !== 'string') throw new Error('File download commitment changed')
+  const bytes = new TextEncoder().encode(now.text)
+  return copyVerifiedFile(revision, textBytes(bytes), destination ?? await deps.sink(bytes.byteLength, context), context.signal)
+}
+
 async function readCloudFile(deps: CloudFileDependencies, transport: CloudFileTransport, revision: FileRevision, context: FileContext, destination?: FileSink): Promise<FileBytes> {
+  if (revision.source === 'live-document') return readLiveDocument(deps, transport, revision, context, destination)
   const input = { context, revision, ref: context.ref }
   const authorization: FileReadLease = { direct: false }
   const accept = (row: Download) => {

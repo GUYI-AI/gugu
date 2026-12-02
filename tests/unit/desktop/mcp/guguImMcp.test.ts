@@ -2446,24 +2446,28 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.calls.rpcs.filter(([name]) => name === 'workspace_get_as')).toEqual([])
   })
 
-  // gugu-dev#1865: a link is the file as it is now — an old link's ?v= too; a live text file's text comes from the file service
-  // with the stamp file_put hands back. A read-only file hands no stamp: its next line says how to work on a copy.
+  // gugu-dev#1865: a link is the file as it is now — an old link's ?v= too; a live text file is read through the resolver
+  // like any file (its text, inline in the answer), with the answer's stamp, which file_put hands back. A read-only file
+  // hands no stamp: its next line says how to work on a copy.
   test('download_file: the file as it is now carries its stamp; an old ?v= link is the same file; a read-only file has no stamp', async () => {
     const h = harness()
     const chat_id = '00000000-0000-4000-8000-000000000001', stamp = '2026-11-30T14:11:20.503016+00:00'
     let readOnly = false
     h.deps.restRpc = (async (name: string, body: Record<string, unknown>) => name === 'workspace_get_as'
       ? [{ id: body.p_item_id, chat_id, kind: 'document', filename: 'brief.md', content_type: 'text/markdown', read_only: readOnly }] : []) as typeof h.deps.restRpc
-    const live = vi.fn(async () => ({ text: '# brief, as it is now', updatedAt: stamp }))
-    const resolved = vi.fn(async () => verifiedFileHandle(new TextEncoder().encode('# brief, stored')))
-    Object.assign(h.deps, { readDocument: live, resolveFile: resolved })
+    const text = '# brief, as it is now'
+    const resolved = vi.fn(async () => verifiedFileHandle(new TextEncoder().encode(text),
+      { source: 'live-document', item_id: W_DOC, chat_id, file_name: 'brief.md', content_type: 'text/markdown', updated_at: stamp }))
+    Object.assign(h.deps, { resolveFile: resolved })
     const now = JSON.parse(await callTool('download_file', { file: `gugu-file://${W_DOC}` }, h.deps))
+    expect(readFileSync(now.file_path, 'utf8')).toBe(text)
     expect(now.link).toBe(`gugu-file://${W_DOC}`)
     expect(now.file).toBe(`gugu-file://${W_DOC}?stamp=${encodeURIComponent(stamp)}`)
     expect(now.next).toContain(`file_put {file: "gugu-file://${W_DOC}?stamp=`)
     const old = JSON.parse(await callTool('download_file', { file: `gugu-file://${W_DOC}?v=1` }, h.deps))
     expect(old).toMatchObject({ link: now.link, file: now.file })
-    expect(live).toHaveBeenCalledTimes(2); expect(resolved).not.toHaveBeenCalled()
+    expect(resolved).toHaveBeenCalledTimes(2)
+    expect(resolved).toHaveBeenNthCalledWith(2, { item_id: W_DOC }, 'agent-1', expect.anything())
     readOnly = true
     const frozen = JSON.parse(await callTool('download_file', { file: `gugu-file://${W_DOC}` }, h.deps))
     expect(frozen.link).toBe(`gugu-file://${W_DOC}`)

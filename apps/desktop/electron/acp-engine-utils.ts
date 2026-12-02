@@ -183,8 +183,6 @@ export type GuguMcpContext = GuguMcpContextBase & (
       guguHome: string
       getAccessToken: (signal?: AbortSignal) => Promise<string>
       resolveFile?: (ref: FileRef, actorId: string, options?: { progress?: FileContext['progress'] }) => Promise<ResolvedFile>
-      /** A live text file of a chat's folder, its text now as this agent reads it (the file service's). */
-      readDocument?: (itemId: string, actorId: string) => Promise<{ text: string; updatedAt: string | null }>
       publishFile?: ProjectFilePublish
       attachments?: Pick<ReturnType<typeof createAttachmentUploadHost>, 'declare' | 'drop'>
       runHostAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
@@ -383,8 +381,6 @@ type ProjectFilePublish = (chatId: string, file: SelectedProjectFile, actor: str
 export interface BuildSocialBridgeDeps {
   webSearch?: SessionWebSearch
   resolveFile?: (ref: FileRef, actor: FileActor, options?: { progress?: FileContext['progress'] }) => Promise<ResolvedFile>
-  /** The file service's text of a live text file, read with the bound account's token as this agent. */
-  readDocument?: (itemId: string, accessToken: string, actorId: string) => Promise<{ text: string; updatedAt: string | null }>
   /** The host's file publisher (the composer's): keeps the file on this device when it keeps what it sends; else null. */
   publishFile?: ProjectFilePublish
   attachments: Pick<ReturnType<typeof createAttachmentUploadHost>, 'declare' | 'drop'>
@@ -447,7 +443,6 @@ export async function buildSocialBridge(
       } } : {}),
       getAccessToken: async (signal?: AbortSignal) => (await getBoundAuth(signal)).accessToken,
       ...(deps.resolveFile ? { resolveFile: (ref: FileRef, actorId: string, options?: { progress?: FileContext['progress'] }) => deps.resolveFile!(ref, { accountId: expectedOwnerUserId, actorId }, options) } : {}),
-      ...(deps.readDocument ? { readDocument: async (itemId: string, actorId: string) => deps.readDocument!(itemId, (await getBoundAuth()).accessToken, actorId) } : {}),
       ...(deps.publishFile ? { publishFile: async (...args: Parameters<ProjectFilePublish>) => {
         await getBoundAuth()
         return deps.publishFile!(...args)

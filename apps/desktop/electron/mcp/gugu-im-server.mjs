@@ -8,7 +8,7 @@ import { markdownLiteral } from '@gugu/core/shared/markdownLiteral'
 import { readSendReceipt } from './message-delivery-blocks.mjs'
 
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
 import { readFile } from 'node:fs/promises'
 import { openAsBlob } from 'node:fs'
@@ -595,10 +595,6 @@ function createDeps(context, injected = {}, state = createSessionState()) {
     resolveFile: (ref, actor = context.agentId, options) => {
       if (!context.resolveFile) throw new Error('Verified file resolver is not installed')
       return context.resolveFile(ref, actor, options)
-    },
-    readDocument: (itemId) => {
-      if (!context.readDocument) throw new Error('The file service reader is not installed')
-      return context.readDocument(itemId, context.agentId)
     },
     ...injected,
     context,
@@ -2663,26 +2659,6 @@ async function downloadSourceOf(args, deps) {
   throw new Error(`download_file: there is no file ${groupFileLink(link.itemId)} you can read`)
 }
 
-/**
- * A folder file that is a live text file: its text now, from the file service (what the Files App's own download reads),
- * with the stamp of that text (`updated_at`, which file_put hands back to replace it). Null for a stored file, which the
- * resolver reads.
- */
-async function liveTextOf({ item, reader }, deps) {
-  if (item?.kind !== 'document') return null
-  const now = await deps.readDocument(item.id)
-  const bytes = new TextEncoder().encode(now.text)
-  return {
-    status: 'ready', purpose: 'file', reader,
-    revision: { source: 'managed-object', item_id: item.id, chat_id: item.chat_id, file_name: item.filename,
-      content_type: item.content_type || resolveAttachmentMimeType(item.filename, undefined), size_bytes: bytes.byteLength,
-      sha256: createHash('sha256').update(bytes).digest('hex'), ...(now.updatedAt ? { updated_at: now.updatedAt } : {}) },
-    read: async (offset, length) => bytes.slice(offset, offset + length),
-    async *stream() { yield bytes },
-    dispose: async () => {},
-  }
-}
-
 // @@@downloading - 同一个读者对同一个文件的第二次调用接在第一次后面等结果:一次调用最多等 DOWNLOAD_CALL_BUDGET_MS,
 // 到了就正常返回「还在传」,下载照跑;再调一次就接上。没人等着时失败了,失败留给下一次调用报一次,再下一次重新读。
 const downloading = new Map()
@@ -2721,8 +2697,7 @@ async function downloadFile(args, deps) {
       // A message is delivered with its file's index; the bytes follow it from the sender's device: wait a little for them.
       const until = Date.now() + ATTACHMENT_PENDING_WAIT_MS
       const progress = () => { read.state = 'transferring' }
-      const live = await liveTextOf(source, deps)
-      let file = live ?? await deps.resolveFile(source.ref, source.reader, { progress })
+      let file = await deps.resolveFile(source.ref, source.reader, { progress })
       while (file.status === 'pending' && Date.now() < until) {
         await new Promise((resolve) => setTimeout(resolve, Math.min(1000, until - Date.now())))
         file = await deps.resolveFile(source.ref, source.reader, { progress })
@@ -2794,10 +2769,8 @@ async function ownerNotificationFile(args, deps) {
   const folder = folderFileArg(args.file)
   if (folder && filePath) throw new Error('An owner notification keeps a task-file snapshot; replacing a conversation-folder revision needs that folder\'s file operation')
   if (folder) {
-    // The file as it is now: a live text file's text, as download_file reads it.
-    const ref = { item_id: folder.itemId }
-    const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: folder.itemId }, 'message_send')
-    const resolved = await liveTextOf({ item, reader: deps.context.agentId }, deps) ?? await deps.resolveFile(ref)
+    // The file as it is now, as download_file reads it (a live text file: its text now).
+    const resolved = await deps.resolveFile({ item_id: folder.itemId })
     if (resolved.status !== 'ready') throw new Error('The file for this owner notification is not readable')
     const home = String(deps.context.guguHome ?? '').trim()
     if (!home) { await resolved.dispose(); throw new Error('The native session file cache is unavailable') }

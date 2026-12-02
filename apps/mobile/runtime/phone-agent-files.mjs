@@ -4,7 +4,6 @@ import { basename, join } from 'node:path'
 import { receivePhoneDeviceFile } from '../../desktop/shared/phone-device-file.ts'
 import { commitAttachment, declareAttachment, finishDeclaredAttachment } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 import { groupFileLink, parseConversationLink, parseGroupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
-import { readDocumentNow } from '../../desktop/src/session/shared/extensions/chat-folder-text.ts'
 import { attachmentFolderLine } from '../../../packages/core/src/shared/attachmentFolderLine.ts'
 import { createNodeFileResolver, saveFileHandle } from '../../../packages/core/src/local/files/fileSnapshots.ts'
 import { resolveAttachmentMimeType } from '../../../packages/core/src/shared/imageMime.mjs'
@@ -102,7 +101,7 @@ function phoneSendFileTool({ access, agent, job, cloud, store, authorize, emit }
   }
 }
 
-function phoneDownloadFileTool({ agent, store, files, folderItem, liveDocument }) {
+function phoneDownloadFileTool({ agent, store, files, folderItem }) {
   return {
     name: 'download_file', label: 'Read chat file', description: 'Save one chat file, as it is now, to the private App directory on this phone; returns file_path and sha256, its link (give it to people) and, unless the file is read-only, its file link with the stamp it was read at. The bytes do not enter the text context.',
     parameters: { type: 'object', required: ['file'], properties: { file: { type: 'string', description: 'gugu-file://<item_id> (a folder file), or gugu-chat://<chat_id>/<message_id> (an attachment kept outside the folder, as a whisper\'s)' } } },
@@ -121,9 +120,8 @@ function phoneDownloadFileTool({ agent, store, files, folderItem, liveDocument }
       if (!link) throw new Error(`file must be a gugu-file://<item_id> or gugu-chat://<chat_id>/<message_id> link, not ${JSON.stringify(args.file)}`)
       const item = await folderItem(link.itemId)
       if (!item) throw new Error('This file is deleted or not visible')
-      // A live text file is its text from the file service, with the stamp file_put hands back (gugu-dev#1865).
-      const now = item.kind === 'document' ? await liveDocument(item) : null
-      const full = now ?? await files({ item_id: link.itemId }, { accountId: store.state.ownerId, actorId: agent.agentUserId }, { signal })
+      // The file as it is now (a live text file: its text now), with the stamp file_put hands back (gugu-dev#1865).
+      const full = await files({ item_id: link.itemId }, { accountId: store.state.ownerId, actorId: agent.agentUserId }, { signal })
       if (full.status !== 'ready') throw new Error('This file is deleted or not visible')
       const file = await saveFileHandle(full, join(store.directory, 'downloads', agent.sessionId))
       const saved = await registerArtifact({ store, agent, groups: [], file: { file_path: file.file_path, name: file.file_name, size: file.size_bytes, sha256: file.sha256, mime_type: file.content_type } })
@@ -139,27 +137,11 @@ export function phoneFileTools({ agent, job, cloud, store, authorize, emit }) {
   const files = createNodeFileResolver(join(store.directory, 'file-cache'), () => cloud.attachmentEndpoint())
   /** A folder file as this agent reads it: its row, or null when the agent may not read it. */
   const folderItem = async (itemId) => (await cloud.rpc('chat', 'workspace_get_as', { p_item_id: itemId, p_as_user_id: agent.agentUserId }) ?? [])[0] ?? null
-  /** A folder file that is a live text file, as it is now: its text from the file service with its stamp. */
-  const liveDocument = async (item) => {
-    const endpoint = await cloud.attachmentEndpoint()
-    const token = endpoint.getAccessToken ? await endpoint.getAccessToken() : endpoint.token
-    const now = await readDocumentNow({ filesUrl: () => `${endpoint.supabaseUrl.replace(/\/+$/, '')}/files`, fetch: (...args) => fetch(...args) }, token, item.id, agent.agentUserId)
-    const bytes = new TextEncoder().encode(now.text)
-    return {
-      status: 'ready', purpose: 'file', reader: { accountId: store.state.ownerId, actorId: agent.agentUserId },
-      revision: { source: 'managed-object', item_id: item.id, chat_id: item.chat_id, file_name: item.filename,
-        content_type: item.content_type || resolveAttachmentMimeType(item.filename, undefined), size_bytes: bytes.byteLength,
-        sha256: createHash('sha256').update(bytes).digest('hex'), ...(now.updatedAt ? { updated_at: now.updatedAt } : {}) },
-      read: async (offset, length) => bytes.slice(offset, offset + length),
-      async *stream() { yield bytes },
-      dispose: async () => {},
-    }
-  }
   return [
     phoneArtifactListTool({ agent, job, store, authorize }),
     phoneTextFileTool({ agent, job, store, authorize }),
     phoneTextWriteTool({ agent, job, store, authorize, registerArtifact }),
     phoneSendFileTool({ access, agent, job, cloud, store, authorize, emit }),
-    phoneDownloadFileTool({ agent, store, files, folderItem, liveDocument }),
+    phoneDownloadFileTool({ agent, store, files, folderItem }),
   ]
 }

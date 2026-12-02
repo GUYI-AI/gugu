@@ -7,7 +7,6 @@ import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import type { SettingsTableClient } from '@gugu/core/cloud/userSettings'
 import { nodeImagePreview } from '@gugu/core/local/files/nodeImagePreview'
 import { egress } from '@gugu/core/shared/egress'
-import { readDocumentNow } from '@shared/extensions/chat-folder-text'
 import type { BuildSocialBridgeDeps, DesktopGuguMcpHost } from '../acp-engine-utils'
 import { createAttachmentUploadHost } from '../attachmentUploadHost'
 import { createDesktopFileAccess, signedInFileRpc } from '../desktopFileAccess'
@@ -17,7 +16,7 @@ import { createNativeFileHost, registerNativeFileIpc } from '../nativeFileHost'
 import { remoteFileStreams, type HeldFileSshLinks } from '../projectFileSsh'
 import { trackRemoteFileDirectory } from '../remoteFileOpen'
 import { makeChatClient, makeIdentityClient } from '../supabase'
-import { loadAppFiles, loadFileSync } from './host-api/app-host'
+import { loadAppFiles } from './host-api/app-host'
 import { loadPreviewProtocol, setMachineFileStreams } from './host-api/file-streams'
 import { sessionpageSurfaceKey } from './session-surface'
 
@@ -96,11 +95,6 @@ export function installDesktopFileHost({
       host,
       ...(ownerReads ? { ownerReads } : {}),
       resolveFile: desktopFiles.resolve,
-      // A live text file has no stored bytes: its text is the file service's, read as the Files App reads it.
-      readDocument: async (itemId, accessToken, actorId) => {
-        const { fileServiceUrl } = await loadFileSync()
-        return readDocumentNow({ filesUrl: fileServiceUrl, fetch: (...args) => egress.fetch(...args) }, accessToken, itemId, actorId)
-      },
       publishFile: (chat, file, actor, message, next, parentId) => desktopFiles.publish(chat, file, parentId ?? null, actor, { message, next }),
       attachments: attachmentUploads,
       grantKey: sessionpageSurfaceKey(sessionId),

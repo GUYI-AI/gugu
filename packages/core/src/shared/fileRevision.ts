@@ -5,7 +5,11 @@ export const FILE_CHUNK_BYTES = 512 * 1024
 export const DEVICE_STORE = 'device-store'
 
 export interface FileRevision {
-  source: 'local' | 'managed-object'
+  /**
+   * `local`: kept on a device (`host_*`); `managed-object`: a stored object; `live-document`: a folder's text document,
+   * which holds no object: its bytes are its live text, which file-download answers inline.
+   */
+  source: 'local' | 'managed-object' | 'live-document'
   item_id?: string
   chat_id?: string
   file_name: string
@@ -86,6 +90,6 @@ export function requireFileRevision(revision: FileRevision): void {
   requireFileRange(revision.size_bytes, 0, 0)
   const legacy = hasLegacyFileReference(revision)
   if (!(typeof revision.sha256 === 'string' && /^[0-9a-f]{64}$/.test(revision.sha256) || legacy) || revision.legacy_object && !legacy || typeof revision.file_name !== 'string' || !revision.file_name || typeof revision.content_type !== 'string' || !revision.content_type ||
-    !['local', 'managed-object'].includes(revision.source)) throw new Error('Invalid file revision')
+    !['local', 'managed-object', 'live-document'].includes(revision.source) || revision.source === 'live-document' && !revision.item_id) throw new Error('Invalid file revision')
   if (revision.source === 'local') requireLocalFileRevision(revision)
 }
