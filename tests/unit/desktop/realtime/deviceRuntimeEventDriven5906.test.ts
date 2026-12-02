@@ -130,6 +130,51 @@ const warned = (warn: ReturnType<typeof vi.fn>, needle: string) =>
   warn.mock.calls.filter(([message]) => String(message).includes(needle)).length
 
 describe('#5906 device runtime is event-driven: no shared metronome', () => {
+  test('drains a pending unauthenticated read before stopping', async () => {
+    const env = await isolatedGuguEnv('gugu-runtime-stop-auth-')
+    const client = newClient()
+    const entered = Promise.withResolvers<void>()
+    const auth = Promise.withResolvers<null>()
+    const getAuth = vi.fn(() => { entered.resolve(); return auth.promise })
+    const { host } = startedHost(env, client, { authProvider: { getAuth } })
+
+    await host.notifyHostInfoChanged()
+    expect(getAuth).not.toHaveBeenCalled()
+    host.start()
+    await entered.promise
+    const stopping = host.stop()
+    auth.resolve(null)
+    await stopping
+
+    expect(host.getDebugSnapshot()).toMatchObject({ status: 'stopped', ticking: false })
+    expect(host.getRuntimeLease()).toBeNull()
+    expect(client.count(LEASE)).toBe(0)
+    expect(client.count(FETCH)).toBe(0)
+    await expect(host.tickOnce()).resolves.toEqual({ skipped: true })
+  })
+
+  test('quiesces only after owner admission is paused and keeps that owner from renewing', async () => {
+    const env = await isolatedGuguEnv('gugu-runtime-owner-quiesce-')
+    const client = newClient()
+    let permitted = true
+    const { host } = startedHost(env, client, { ownerWorkAllowed: async () => permitted })
+    try {
+      expect(await host.tickOnce()).toMatchObject({ skipped: false })
+      expect(host.getRuntimeLease()).toEqual({ ownerId: USER_ID, deviceId: DEVICE_ID, runtimeInstanceId: host.instanceId })
+      await expect(host.quiesceOwnerForClosure?.(USER_ID)).rejects.toThrow('Account closure work admission is not paused')
+
+      permitted = false
+      await host.quiesceOwnerForClosure?.(USER_ID)
+      expect(host.getRuntimeLease()).toBeNull()
+      expect(host.getDebugSnapshot()).toMatchObject({ hasAuth: false, commandWakeSubscribed: false })
+      const leases = client.count(LEASE)
+      await expect(host.tickOnce()).resolves.toMatchObject({ skipped: true })
+      expect(client.count(LEASE)).toBe(leases)
+    } finally {
+      await host.stop()
+    }
+  })
+
   test('队列取空之后,取命令只发生在对账节拍上 —— 不再按排空间隔扫', async () => {
     const env = await isolatedGuguEnv('gugu-5906-idle-')
     const client = newClient()
