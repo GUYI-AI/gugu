@@ -22,7 +22,7 @@
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/i18n/locales/en-US/settings.ts",
-    "count": 9
+    "count": 8
   },
   {
     "rule": "copy-leaks-internal-detail",
@@ -42,7 +42,7 @@
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/i18n/locales/zh-CN/settings.ts",
-    "count": 9
+    "count": 8
   },
   {
     "rule": "copy-leaks-internal-detail",
