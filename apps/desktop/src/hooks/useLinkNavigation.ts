@@ -23,6 +23,8 @@ export function useLinkNavigation(input: {
   ownerId: string
   /** Read when a link opens: the shell does not subscribe to the chat list or contacts for this. */
   chats: () => readonly ChatItem[]
+  /** A conversation the list does not hold yet (just made, just joined): its row, read now. */
+  readChat: (chatId: string) => Promise<ChatItem | undefined>
   contacts: () => readonly ContactUser[]
   /** `beside`: a Ctrl/Cmd-click, beside what the screen view shows. */
   openChat: (chatId: string, beside?: boolean) => string | void
@@ -150,7 +152,7 @@ export function useLinkNavigation(input: {
       }
       if (target.kind !== 'chat') throw new Error('This target is not available in the chat shell')
       const chatId = resolveChatId(target.chatId) ?? target.chatId
-      const chat = state.chats().find((row) => row.id === chatId) ?? await readableTopic.reread(chatId)
+      const chat = state.chats().find((row) => row.id === chatId) ?? await state.readChat(chatId) ?? await readableTopic.reread(chatId)
       if (!chat) throw new Error('Conversation reference is unavailable')
       if (target.messageId) {
         const message = await chatService.getMessageById(target.messageId, state.ownerId)

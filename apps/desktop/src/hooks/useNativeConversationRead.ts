@@ -24,7 +24,7 @@ export function useNativeConversationRead(deviceId: string | null, sessionId: st
   const peerUserId = summary?.agent?.userId
   const imFirst = useChatSummariesSelect((chats) => {
     if (!peerUserId) return undefined
-    for (const chat of chats.values()) if (chat.peerUserId === peerUserId) return chat.firstUnreadMessageId
+    for (const chat of chats.values()) if (chat.peerUserId === peerUserId) return chat.firstUnread?.message_id ?? null
     return undefined
   })
   const current = useRef({ shown, sessionId, deviceId, view: null as ChatView | null, visible: new Set<NativeItemId>(), entering: true, atTail: false })

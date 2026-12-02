@@ -278,7 +278,7 @@ it('lists the parent group app in a Topic and opens it in the Topic sidebar', as
   installSessionTabViews();
   const layout = chatLayoutOf(chatId);
   // As in the app: the shell publishes the topic's summary; the session page's own chat store holds no chats.
-  publishChatSummaries([{ id: chatId, kind: 'topic', source_chat_id: sourceChatId, unread_count: 0 }]);
+  publishChatSummaries([{ id: chatId, kind: 'topic', source_chat_id: sourceChatId, first_unread: null, calls: 0 }]);
   try {
     await renderWithAppProviders(view, <ChatPanes chatId={chatId} actionsSlot={null} body={<div>话题正文</div>}
       chip={({ tab, host }) => <ChatTabChip tab={tab} host={host} label="示例话题" menu={null} focused />} />);

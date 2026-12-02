@@ -6,6 +6,7 @@ import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation';
 import { observable, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { InitialResizeObserver } from '../../../../../../../tests/support/initialResizeObserver';
+import { unread } from '../../../../../../../tests/support/testHarness';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -231,9 +232,9 @@ beforeEach(() => {
   state.agents = new Map([['mine-in-group', 'agent-a'], ['mine-elsewhere', 'agent-b'], ['member-only', 'agent-m'], ['shop-chat-agent', 'agent-c']]);
   state.projectChats = new Map([['p-shop', 'shop-chat']]);
   publishChatSummaries([
-    { id: 'group', kind: 'group', name: 'Planning', unread_count: 0, member_user_ids: ['agent-a', 'agent-m', 'human', 'someone-elses-agent'] },
-    { id: 'shop-chat', kind: 'group', name: 'Shop', unread_count: 0, member_user_ids: ['agent-a', 'agent-m'] },
-    { id: 'dm', kind: 'dm', unread_count: 0 },
+    { id: 'group', kind: 'group', name: 'Planning', ...unread(0), member_user_ids: ['agent-a', 'agent-m', 'human', 'someone-elses-agent'] },
+    { id: 'shop-chat', kind: 'group', name: 'Shop', ...unread(0), member_user_ids: ['agent-a', 'agent-m'] },
+    { id: 'dm', kind: 'dm', ...unread(0) },
   ]);
   topicsView('group', { total: 2 });
   host = document.body.appendChild(document.createElement('div'));
@@ -335,7 +336,7 @@ describe('inner sidebar', () => {
   });
 
   it('opens the group root and keeps group creation separate; no ⋯ on the head', async () => {
-    publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', unread_count: 5, member_user_ids: ['agent-a'] }, { id: 'shop-chat', kind: 'group', name: 'Shop', unread_count: 0, member_user_ids: ['agent-a'] }]);
+    publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(5), member_user_ids: ['agent-a'] }, { id: 'shop-chat', kind: 'group', name: 'Shop', ...unread(0), member_user_ids: ['agent-a'] }]);
     openChat('group');
     await render();
     const head = () => host.querySelector<HTMLElement>('[data-inner-head="group"] [data-slot="button"]')!;
@@ -379,7 +380,7 @@ describe('inner sidebar', () => {
   });
 
   it.each(['metaKey', 'ctrlKey'])('opens the parent beside a topic when its name is clicked with %s', async modifier => {
-    publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', unread_count: 0 }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', unread_count: 0 }]);
+    publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(0) }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', ...unread(0) }]);
     openChat('topic');
     await render();
     const head = host.querySelector<HTMLElement>('[data-inner-head="group"] [data-inner-head-open]')!;
@@ -605,7 +606,7 @@ describe('inner sidebar', () => {
 });
 
 describe('each block folds its own column (@@@block-fold)', () => {
-  const TOPICS = [{ id: 'group', kind: 'group', name: 'Planning', unread_count: 0 }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', unread_count: 0 }] as const;
+  const TOPICS = [{ id: 'group', kind: 'group', name: 'Planning', first_unread: null, calls: 0 }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', first_unread: null, calls: 0 }] as const;
   const Blocks = ({ blocks }: { blocks: ReadonlyArray<[string, string]> }) => (
     <>{blocks.map(([id, chatId]) => <div key={id} data-test-block={id}><BlockHomeColumn blockId={id} content={{ kind: 'chat', chatId }}>{null}</BlockHomeColumn></div>)}</>
   );
@@ -663,7 +664,7 @@ describe('each block folds its own column (@@@block-fold)', () => {
   });
 
   it('a new group block starts as the last group block was left; blocks already there keep theirs', async () => {
-    publishChatSummaries([...TOPICS, { id: 'shop-chat', kind: 'group', name: 'Shop', unread_count: 0 }]);
+    publishChatSummaries([...TOPICS, { id: 'shop-chat', kind: 'group', name: 'Shop', first_unread: null, calls: 0 }]);
     await drawBlocks([['b-group', 'group']]);
     await press('b-group', '[data-inner-head-fold]');
     await drawBlocks([['b-group', 'group'], ['b-shop', 'shop-chat'], ['b-topic', 'topic']]);
@@ -703,13 +704,13 @@ describe('a standalone agent with sub-agents', () => {
       state.agents.set(session!, agent!);
     }
     publishChatSummaries([
-      { id: 'group', kind: 'group', name: 'Planning', unread_count: 0, member_user_ids: ['agent-a', 'human'] },
-      { id: 'shop-chat', kind: 'group', name: 'Shop', unread_count: 0, member_user_ids: ['agent-a'] },
-      { id: 'dm-solo', kind: 'dm', name: 'Solo', peer_user_id: 'agent-solo', unread_count: 0 },
+      { id: 'group', kind: 'group', name: 'Planning', ...unread(0), member_user_ids: ['agent-a', 'human'] },
+      { id: 'shop-chat', kind: 'group', name: 'Shop', ...unread(0), member_user_ids: ['agent-a'] },
+      { id: 'dm-solo', kind: 'dm', name: 'Solo', peer_user_id: 'agent-solo', ...unread(0) },
       // A sub-agent can have a DM with me too (it wrote to me); that does not make it a row of the list.
-      { id: 'dm-s1', kind: 'dm', name: 'Sub one', peer_user_id: 'agent-s1', unread_count: 0 },
-      { id: 'dm-b', kind: 'dm', name: 'Bee', peer_user_id: 'agent-b', unread_count: 0 },
-      { id: 'dm-a', kind: 'ai', name: 'Ace', peer_user_id: 'agent-a', unread_count: 0 },
+      { id: 'dm-s1', kind: 'dm', name: 'Sub one', peer_user_id: 'agent-s1', ...unread(0) },
+      { id: 'dm-b', kind: 'dm', name: 'Bee', peer_user_id: 'agent-b', ...unread(0) },
+      { id: 'dm-a', kind: 'dm', name: 'Ace', peer_user_id: 'agent-a', ...unread(0) },
     ]);
   });
 

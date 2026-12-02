@@ -18,7 +18,7 @@ export function useNameMatches(query: string, limit: number, enabled = true) {
   const named = new Map<string, { id: string; name: string }>(contacts.map(contact => [contact.id, contact]));
   for (const chat of summaries.values()) {
     const name = chat.alias || chat.name;
-    if ((chat.kind === 'dm' || chat.kind === 'ai') && chat.peerUserId && name && !named.has(chat.peerUserId)) {
+    if (chat.kind === 'dm' && chat.peerUserId && name && !named.has(chat.peerUserId)) {
       named.set(chat.peerUserId, { id: chat.peerUserId, name });
     }
   }

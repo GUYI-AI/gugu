@@ -4,7 +4,7 @@ import { sessionMenu, type SessionMenuAction } from './session-menu';
 
 // 取消并排: an inner-column row's menu offers it only while the row's content is one of the blocks side by side.
 describe('取消并排 in the row menus', () => {
-  const handled = new Set<SessionMenuAction>(['pin', 'rename', 'archive', 'copy-id', 'leave-split', 'mark-unread', 'notifications', 'reload']);
+  const handled = new Set<SessionMenuAction>(['pin', 'rename', 'archive', 'copy-id', 'leave-split', 'notifications', 'reload']);
 
   it('an agent row: first, only while its task is a block of the split screen', () => {
     expect(sessionMenu('sidebar-row', { pinned: false, sidebarPin: null, inSplit: true }, handled)[0]).toMatchObject({ id: 'leave-split', label: { ns: 'session', key: 'screen.leaveSplit' } });

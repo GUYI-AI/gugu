@@ -41,6 +41,6 @@ it('says the group is archived once the group admin confirmed it, and not when i
 });
 it('does not mutate after a failed kind read or for an unsupported conversation kind', async () => {
   state.readError={message:'permission denied'}; await expect(deleteListedConversation('dm')).rejects.toThrow('permission denied');
-  state.readError=null; state.kind='ai'; await expect(deleteListedConversation('dm')).rejects.toThrow('conversation_dm_identity_unverified');
+  state.readError=null; state.kind='topic'; await expect(deleteListedConversation('dm')).rejects.toThrow('conversation_dm_identity_unverified');
   expect(state.rpc).not.toHaveBeenCalled(); expect(state.archive).not.toHaveBeenCalled();
 });

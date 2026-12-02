@@ -55,7 +55,7 @@ function ranked<T>(hits: ContactSearchHit<T>[], title: (item: T) => string, rece
 export function recentChatActivity(chats: readonly Pick<ChatItem, 'id' | 'kind' | 'peer_user_id' | 'last_message_at'>[]): Map<string, number> {
   const at = new Map<string, number>()
   for (const chat of chats) {
-    const key = chat.kind === 'dm' || chat.kind === 'ai' ? chat.peer_user_id : chat.id
+    const key = chat.kind === 'dm' ? chat.peer_user_id : chat.id
     const time = chat.last_message_at ? Date.parse(chat.last_message_at) : NaN
     if (key && Number.isFinite(time)) at.set(key, Math.max(time, at.get(key) ?? 0))
   }

@@ -50,7 +50,7 @@ export function sendAddressesOf(item: TranscriptItem, turn?: TranscriptTurn): Se
     if (target.kind === 'chat' && args.to_user_ids === undefined) {
       if (typeof args.chat_id === 'string' && args.chat_id.startsWith('user:')) recipients = [args.chat_id];
       else if (replyTo?.fromId) recipients = [replyTo.fromId];
-      else if (here && (source.chatKind === 'dm' || source.chatKind === 'ai') && source.fromId) recipients = [source.fromId];
+      else if (here && source.chatKind === 'dm' && source.fromId) recipients = [source.fromId];
       // Only a known group without explicit recipients is a broadcast.
       else if (here && (source.chatKind === 'group' || source.chatKind === 'topic')) recipients = [];
     }
