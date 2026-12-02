@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
@@ -15,8 +16,8 @@ import { writeInterface } from '@/lib/viewStateTable'
 
 /**
  * GUYI-AI/gugu#2548 ⑤ the inner column folded: its expand button floats at its block's content top-left, in the restore
- * lane (on the sidebar toggle's baseline), and the block's leftmost tab strip leaves it that lane — the
- * button sits left of the chat's own tab, centred in the strip, overlapping nothing (proposal v1 state1).
+ * lane, and the block's leftmost tab strip leaves it that lane — the button sits left of the chat's own tab, centred on
+ * the block's head band (@@@block-head-band: the strip the block's head draws), overlapping nothing (proposal v1 state1).
  */
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
@@ -46,9 +47,12 @@ it('the expand button sits in the restore lane, left of the first tab and centre
           mainContent={
             // A block's content cell with its column folded away (home-column): its first strip, then the expand button.
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-block-content="">
-              <TabStripShell reserveShellRestoreLane>
-                <TabSlot data-first-tab=""><TabChip isActive isFocusedPane label="产品讨论群" /></TabSlot>
-              </TabStripShell>
+              {/* The block's head strip is the head band's height (a chat block's strips: index.css @@@block-head-band). */}
+              <div style={{ '--tab-strip-height': 'var(--block-head-band)' } as CSSProperties}>
+                <TabStripShell reserveShellRestoreLane>
+                  <TabSlot data-first-tab=""><TabChip isActive isFocusedPane label="产品讨论群" /></TabSlot>
+                </TabStripShell>
+              </div>
               <ShellRestoreLane><InnerSidebarFoldButton open={false} onClick={toggle} /></ShellRestoreLane>
             </div>
           }
@@ -66,6 +70,7 @@ it('the expand button sits in the restore lane, left of the first tab and centre
   expect(button.textContent, 'no number on it').toBe('');
   expect(box.left - surface.left).toBeCloseTo(8);
   expect(box.width).toBeCloseTo(28);
+  expect(strip.height, 'the strip is the head band').toBe(46);
   expect(box.top + box.height / 2).toBeCloseTo(strip.top + strip.height / 2);
   expect(tab.left, 'the strip leaves the button its lane').toBeGreaterThanOrEqual(box.right);
   // Real hit testing: the button, not the strip under it, takes the click.

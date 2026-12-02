@@ -114,9 +114,8 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   /** Hosts that draw one pane, such as the phone, declare that independently of their size. */
   setSinglePaneHost(singlePane: boolean): void { this._singlePaneHost = singlePane; }
 
-  /** One pane at a time. A chat's two cards never are: narrower, they shrink alike (pane-track-cut.tsx minsNow). */
   get narrow(): boolean {
-    return this._singlePaneHost || !this.chatWorkspaceMode && !!this.dimensions && this.dimensions.width < minExtent(this.layout, 'width', this.paneMinWidth);
+    return this._singlePaneHost || !!this.dimensions && this.dimensions.width < minExtent(this.layout, 'width', this.paneMinWidth);
   }
 
   /** The narrowest this pane is drawn: what the page in front of it asks for (`minWidth`), else MIN_PANE_WIDTH_PX. */
@@ -362,7 +361,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   get chatToolCardPaneId(): string | undefined {
     const mode = this.chatWorkspaceMode;
     const tools = this.chatWorkspacePanes?.tools;
-    if (!tools || this.groups[0] === tools) return undefined;
+    if (!tools || this.narrow || this.groups[0] === tools) return undefined;
     // Hidden but still on the track, the tools are on their way off (@@@leaving-panes): the two cards stay until they are.
     return mode === 'split' || (mode === 'hidden' && this.isPaneShown(tools.paneId)) ? tools.paneId : undefined;
   }
@@ -445,7 +444,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
       () => this.chatWorkspaceSinglePaneId,
       (single, was) => {
         this._leavingPaneIds.clear();
-        if (single && !was) for (const { paneId } of this.groups) if (paneId !== single) this._leavingPaneIds.add(paneId);
+        if (single && !was && !this.narrow) for (const { paneId } of this.groups) if (paneId !== single) this._leavingPaneIds.add(paneId);
       }
     );
     this._focusChatWorkspacePage();
@@ -1507,7 +1506,10 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
           const tools = this.chatWorkspacePanes?.tools;
           return tools?.paneId === paneId ? tools.pane.tabOrder : this.stripTabIds;
         },
-        isOnScreen: (tabId) => this._isTabOnScreen(tabId),
+        // One page at a time with the tools shown (their full view, or narrow): the conversation is the shared strip's first
+        // tab (ChatWorkspaceChrome), so it is in reach.
+        inReach: (tabId) => this._isTabOnScreen(tabId) || (tabId === this.primaryChatTabId
+          && (this.chatWorkspaceMode === 'full' || this.chatWorkspaceMode === 'split' && this.narrow)),
         revealTab: (tabId) => {
           const group = this._groupOf(tabId);
           if (!group) return false;
