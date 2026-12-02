@@ -11,7 +11,7 @@ import { FilesRuntime, type FileChangeUpdate } from '@gugu/session-core/files';
 import type { WatchEvent } from '@gugu/session-core/services/fs-watch/api';
 import type { WatchSink } from '../../../../../../../packages/session-core/src/services/fs-watch/impl/backend';
 import { createWatchService } from '../../../../../../../packages/session-core/src/services/fs-watch/impl/watch-service';
-import { awaitFact } from '../../../../../../../tests/support/awaitFact';
+import { awaitFact, awaitPending } from '../../../../../../../tests/support/awaitFact';
 import { createLocalAppFiles, createLocalFileService, workingCopyEntry, type LocalSurface } from './local-files';
 import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 import { canonicalPath } from '@gugu/session-core/files';
@@ -220,6 +220,17 @@ class Page {
     this.socketProvider?.destroy();
     relay.pageGone(this.id);
   }
+}
+
+async function removeAndWaitForRevocation(page: Page, remove: () => void) {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  remove();
+  const revoked = async () => {
+    while (!page.told.some((message) => message.t === 'revoked' && message.reason === 'deleted')) {
+      await vi.advanceTimersByTimeAsync(50);
+    }
+  };
+  await awaitPending('page receives the deleted revocation', revoked());
 }
 
 beforeEach(async () => {
@@ -650,25 +661,21 @@ describe('gugu.files on a working copy', () => {
   });
 
   it('deleted on the disk: the pages hear `deleted` and the grant goes', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     write('bye.md', 'x');
     const a = new Page(nextId++, 'bye.md');
     const fa = await a.open();
-    rm('bye.md');
-    await vi.waitFor(() => expect(a.told).toContainEqual(expect.objectContaining({ t: 'revoked', reason: 'deleted' })));
+    await removeAndWaitForRevocation(a, () => rm('bye.md'));
     expect(fa.closed).toContain('deleted');
     expect(relay.page(a.id)?.grants.size).toBe(0);
   });
 
   // 摩擦单 F92 (S23): after `rm TODO.md` and `git checkout -- TODO.md` the built-in editor was back, the App page gone for good.
   it('deleted and put back on the disk (git checkout -- f): the page hears `back`, reopens it under the next generation, and it is live', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     write('todo.md', '- a\n- b\n');
     const a = new Page(nextId++, 'todo.md');
     const fa = await a.open();
     const went = fa.opened.docName;
-    rm('todo.md');
-    await vi.waitFor(() => expect(a.told).toContainEqual(expect.objectContaining({ t: 'revoked', reason: 'deleted' })));
+    await removeAndWaitForRevocation(a, () => rm('todo.md'));
     // Put back as git does it: a new file at that path, with what the branch holds.
     write('todo.md', '- a\n- b\n- c\n');
     // Control (a888c82a6): nothing more is ever said to the page.
@@ -683,13 +690,11 @@ describe('gugu.files on a working copy', () => {
   });
 
   it('its folder taken too and brought back (a branch switch): still heard, from the nearest folder that is there', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     mkdirs('docs/plans');
     write('docs/plans/q4.md', 'v1');
     const a = new Page(nextId++, 'docs/plans/q4.md');
     const fa = await a.open();
-    rm('docs');
-    await vi.waitFor(() => expect(a.told).toContainEqual(expect.objectContaining({ t: 'revoked', reason: 'deleted' })));
+    await removeAndWaitForRevocation(a, () => rm('docs'));
     mkdirs('docs/plans');
     write('docs/plans/q4.md', 'v2');
     await until(() => a.told.some((m) => m.t === 'back' && m.docName === fa.opened.docName));
@@ -697,7 +702,6 @@ describe('gugu.files on a working copy', () => {
   });
 
   it('its folder taken, as Linux reports it (the one name its watched parent saw, nothing for the file): still heard', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     // Only the working copy's own folder is watched: inotify there says one name, `rename docs`, for the folder made
     // with what is in it and again for it taken (read on Linux, 10-17); nothing ever names the file.
     const docs = path.join(root, 'docs');
@@ -706,9 +710,10 @@ describe('gugu.files on a working copy', () => {
     reported([{ kind: 'create', path: docs }]);
     const a = new Page(nextId++, 'docs/plans/q4.md');
     await a.open();
-    fs.rmSync(docs, { recursive: true });
-    reported([{ kind: 'delete', path: docs }]);
-    await vi.waitFor(() => expect(a.told).toContainEqual(expect.objectContaining({ t: 'revoked', reason: 'deleted' })));
+    await removeAndWaitForRevocation(a, () => {
+      fs.rmSync(docs, { recursive: true });
+      reported([{ kind: 'delete', path: docs }]);
+    });
   });
 
   it('the service’s own write, echoed back by the OS, changes nothing: the document and the disk stay as they are', async () => {
