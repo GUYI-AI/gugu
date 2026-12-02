@@ -28,6 +28,15 @@ interface ExtensionForwardRequest {
   version: string
 }
 
+function refreshExtensionPackageFromMessage(payload: unknown) {
+  const { chatId, message } = readMessageCreatedRevision(payload)
+  const meta = message?.content_type === 'attachment' && typeof message.content === 'string' ? parseAttachmentContent(message.content, messageFileRefOf(message)) : null
+  if (!meta || !isExtensionBundle(meta)) return
+  void sharedAppPackages.refresh(chatId)
+  if (meta.source.kind === 'gone' || !message?.id) return
+  void updateUnasked(installPackageOf({ source: meta.source, messageId: String(message.id) }))
+}
+
 /**
  * #6646 「转发」 an installed extension: the chat's own forward page. Picking chats packs it and sends it to each like
  * any attachment — one upload per message, as the composer does; exporting to a file is a row on the same page.
@@ -44,14 +53,7 @@ export function ExtensionForwardHost() {
   useEffect(() => {
     if (!appsHere) return undefined
     const sent = subscribeAccountRevision('message_created', (operations) => {
-      for (const operation of operations) {
-        const { chatId, message } = readMessageCreatedRevision(operation.payload)
-        const meta = message?.content_type === 'attachment' && typeof message.content === 'string' ? parseAttachmentContent(message.content, messageFileRefOf(message)) : null
-        if (!meta || !isExtensionBundle(meta)) continue
-        void sharedAppPackages.refresh(chatId)
-        if (meta.source.kind === 'gone' || !message?.id) continue
-        void updateUnasked(installPackageOf({ source: meta.source, messageId: String(message.id) }))
-      }
+      for (const operation of operations) refreshExtensionPackageFromMessage(operation.payload)
     })
     return sent
   }, [subscribeAccountRevision])
