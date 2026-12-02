@@ -517,7 +517,7 @@ function DeviceRow({
     if (!multiple && (configurationCount !== 1 || model.kind === 'this')) return null
     return <>
       <MenuSeparator />
-      <MenuItem danger icon={<Unplug size={16} />}
+      <MenuItem key={multiple ? "versions" : "device"} danger icon={<Unplug size={16} />}
         data-testid={multiple ? 'settings-device-remove-versions' : AUTOMATION_TEST_IDS.settingsDeviceRemoveButton}
         onClick={multiple ? onRemoveVersions : onRemove}>
         {t(multiple ? 'devices.menu.removeVersions' : 'devices.menu.remove')}
