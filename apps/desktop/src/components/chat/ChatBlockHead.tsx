@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
@@ -30,9 +30,24 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
   // Focus goes back to the name only when the card is closed with Escape. Its rows close it on their way somewhere else
   // (search's input takes focus in the same render): handing focus back to the name there stole it from the search prompt.
   const escaped = useRef(false)
+  // The card on the conversation's tab: a right click anywhere on the tab (its icon, its name, the blank after it), ❌ only on
+  // the name — the tab is where the hand goes. The tab moves with the head's host (full view ⇄ split), so this follows it.
+  useEffect(() => {
+    const tab = tabbed(trigger.current) ? trigger.current?.closest<HTMLElement>('[data-chat-workspace-conversation-tab]') : null
+    if (!tab) return
+    const card = (event: MouseEvent) => { event.preventDefault(); setOpen(true) }
+    tab.addEventListener('contextmenu', card)
+    return () => tab.removeEventListener('contextmenu', card)
+  }, [host.title])
   return host.title ? createPortal(
-    <><Popover.Root open={open} modal={false} onOpenChange={(next, details) => { escaped.current = details.reason === 'escape-key'; setOpen(next) }}>
-      <Popover.Trigger ref={trigger} nativeButton={false} data-testid="conversation-capsule" render={<span className="flex h-full min-w-0 items-center" data-chat-block-title="" />}>
+    <><Popover.Root open={open} modal={false} onOpenChange={(next, details) => {
+      // On the conversation's tab a press is the tab's (back to the conversation) and the card is its right click: one
+      // gesture, one meaning (owner 12-02). ❌ the first press switching and a second opening the card.
+      if (next && details.reason === 'trigger-press' && tabbed(trigger.current)) return
+      escaped.current = details.reason === 'escape-key'; setOpen(next)
+    }}>
+      <Popover.Trigger ref={trigger} nativeButton={false} data-testid="conversation-capsule"
+        render={<span className="flex h-full min-w-0 items-center" data-chat-block-title="" />}>
         <span className="min-w-0 truncate">{name}</span>
       </Popover.Trigger>
       {/* Under the capsule, centred; under the conversation's tab (one shared strip), from the tab's left edge like any tab's
