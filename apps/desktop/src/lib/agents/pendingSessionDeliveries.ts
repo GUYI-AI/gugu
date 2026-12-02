@@ -20,8 +20,8 @@ function deliveryReceipt(row: LifeView['pending']['items'][number] | undefined, 
   if (row?.state === 'unknown') return { state: 'unknown', retryable: row.resendable === true,
     error: row.failure ? messageForUser(row.failure) : undefined }
   const failedStart = lifeHoldIsFailure(view.hold) && (row?.state === 'queued' || row?.state === 'dispatching')
-  if (row?.state === 'failed' || failedStart) return { state: 'failed', retryable: failedStart || row?.resendable === true,
-    error: messageForUser(row?.failure ?? view.failure?.message ?? '') }
+  if (row?.state === 'failed' || failedStart) return { state: 'failed', retryable: failedStart || row.resendable === true,
+    error: messageForUser(row.failure ?? view.failure?.message ?? '') }
   if (!row || row.state === 'accepted') return { state: 'receiving' }
   return stopped ? { state: 'accepted' } : prior?.delivery?.state === 'accepted' ? prior.delivery : { state: 'receiving' }
 }
