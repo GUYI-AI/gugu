@@ -49,6 +49,7 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
     let cancelled = false
     setGenerating(true)
     setGenError(null)
+    // The effect depends on this primitive key, not on a new members array on every render.
     const members = JSON.parse(memberKey) as Array<string | null>
     createSharePosterCanvas({
       title,

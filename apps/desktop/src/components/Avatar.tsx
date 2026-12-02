@@ -122,6 +122,7 @@ export function Avatar({
     }
     if (groupFace) return <span data-group-face style={{ width: px, height: px, flexShrink: 0, display: 'block' }}
       dangerouslySetInnerHTML={groupFaceMarkup} />
+    // 外层悬停卡已说名字，再加原生 title 会叠出两个浮层。头像把读屏名字放在 alt。
     // 没设头像是正常空态，只有已设头像加载失败或无效才进错误态。
     const avatarError = imgFailed || (face.kind === 'unavailable' && face.reason === 'invalid')
     const emptyStyle: React.CSSProperties = {

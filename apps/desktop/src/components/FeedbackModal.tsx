@@ -113,6 +113,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
     }
   }
 
+  // 草稿截图从没上传。删除只改本地状态，云端没有孤儿要清。
   const removeShot = (id: string) => setShots((prev) => prev.filter((shot) => shot.id !== id))
 
   // 关闭暂存草稿，取消明确弃稿。
@@ -127,6 +128,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
     onClose()
   }
 
+  // Cancel bypasses Sheet.onClose so the close handler cannot put a deliberately discarded draft back.
   const handleCancel = () => {
     if (user) void clearFeedbackDraft(user.id)
     onClose()
@@ -144,6 +146,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
       await submitFeedbackWithScreenshots({
         userId: user.id,
         content,
+        // 打开反馈的轮次已标明问题模块，无须再请用户选择。
         module: context.turn ? 'turn' : 'app',
         screenshots: [
           ...shots.map((shot) => dataUrlToFile(shot.dataUrl, shot.name)),

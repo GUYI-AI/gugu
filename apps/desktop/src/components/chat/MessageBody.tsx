@@ -79,6 +79,7 @@ function MessageBodyContent({
     const partial = partialQuotedContent(msg)
     const raw = partial?.replyText ?? msg.content ?? ''
     const quoted = partial ? null : parseQuotedContent(raw)
+    // Size the quote and reply separately so a long quote cannot stretch the reply's bubble.
     if (quoted && quoted.replyText) {
       return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>

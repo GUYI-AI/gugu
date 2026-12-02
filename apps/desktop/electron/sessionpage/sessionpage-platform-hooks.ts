@@ -434,6 +434,8 @@ function codexAcpLaunch(
 
 async function resolvePtyPlatform(context: PlatformHooksContext, info: EmdashPtySessionpageStartInfo) {
   const { deps, env, provisionDeps, authProvider } = context
+  // Startup wake can precede tmux lease recovery. Reuse follows the engine contract: Codex binds the
+  // lease to the app-server, while Claude TUI binds it to the visible process.
   // Restore tmux credentials before checking the engine contract's process-lifetime rule.
   await platformRelaySessionsRestored()
   const held = heldPlatformModelForSession(info.sessionId)

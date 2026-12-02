@@ -92,6 +92,7 @@ export function createAccountRevisionRuntime(
     retryTimer = null
   }
 
+  // A wake says new data arrived; it does not retry a failed read. Without this retry, new messages could stay hidden indefinitely.
   // An unsuccessful drain restarts at the last committed cursor after backoff.
   const scheduleRetry = (error: unknown) => {
     const delay = DRAIN_RETRY_DELAYS_MS[Math.min(retryAttempt, DRAIN_RETRY_DELAYS_MS.length - 1)]!
