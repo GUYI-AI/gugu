@@ -4,7 +4,7 @@ import type { SessionCreateAttachmentDraftRequest, SessionAdmitCreatedAttachment
 import { privateCreationAttachmentDirectory } from '@gugu/core/local/state/protectedPrivateStorage';
 import { resolveGuguHome } from '@gugu/core/local/state/paths';
 import { saveToFileStore } from '@gugu/core/local/files/fileSnapshots';
-import { resolveAccountFile } from '@main/core/extensions/account-token';
+import { resolveAccountFile } from '@main/core/apps/account-token';
 import { sessionIdentityHost } from '../sessions/session-identity-host';
 import { sessionService } from '../sessions/session-service';
 import { agentOwnerUserId } from '@gugu/core/local/state/agentOwner';

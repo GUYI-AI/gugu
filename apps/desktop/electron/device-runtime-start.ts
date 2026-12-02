@@ -109,7 +109,7 @@ export function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     installed: () => {
       const emdash = loadEmdashBridge()
       if (!emdash) throw new Error('the session page is unavailable, so the installed Apps cannot be read')
-      return browserUseAppInstalled(emdash.emdashExtensionPrograms())
+      return browserUseAppInstalled(emdash.emdashAppPrograms())
     },
   })
   if (deviceRuntimeHost() == null) setDeviceRuntimeHost(createDeviceRuntimeHostLoop({

@@ -2,7 +2,7 @@ import type { AnnotationConversation } from '@shared/browser-annotation';
 import type { SelectionCite } from '@/components/preview/quote-preview-file';
 import { composeChatDraft } from '@/lib/composeDraft';
 import { findSessionAnywhere } from '@renderer/features/sessions/stores/session-selectors';
-import { composeInSession } from '@renderer/features/extensions/compose-in-session';
+import { composeInSession } from '@renderer/features/apps/compose-in-session';
 import { sessionConversationTabId } from '@renderer/features/sessions/view/session-pane-policy';
 
 /**

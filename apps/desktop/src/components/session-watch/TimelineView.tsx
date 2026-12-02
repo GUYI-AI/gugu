@@ -15,8 +15,8 @@ import { useToast } from '@/components/toastContext'
 import { responderName } from './responder'
 import { appInstallAskOf } from '@/session/shared/extensions/host-actions'
 import { deviceCapabilityAskOf } from '@/session/shared/device-capability-ask'
-import { answerAppInstall, appInstallWords } from '@/session/renderer/features/extensions/app-install-approval'
-import { deviceCapabilityWords } from '@/session/renderer/features/extensions/device-capability-approval'
+import { answerAppInstall, appInstallWords } from '@/session/renderer/features/apps/app-install-approval'
+import { deviceCapabilityWords } from '@/session/renderer/features/apps/device-capability-approval'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 
 /** Settlement controls shared by the conversation adapters and Needs you. The host owns every answer. */

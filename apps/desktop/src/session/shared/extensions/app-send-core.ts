@@ -226,7 +226,7 @@ async function composePlace(
  */
 async function sendToMember(
   platform: AppSendPlatform,
-  extensionId: string,
+  appId: string,
   args: { member: string; chat: string; text: string; refs: unknown },
   options: { as?: string; visible?: boolean },
 ): Promise<{ id: string }> {
@@ -248,7 +248,7 @@ async function sendToMember(
     p_thread_root_id: null,
     p_is_thread_root: false,
     p_is_whisper: options.visible !== true,
-    p_via_app: extensionId,
+    p_via_app: appId,
   });
   if (error) {
     if (error.code === 'PT429' || /rate-limited/.test(error.message)) throw new AppSendError('rate-limited', error.message);
@@ -335,7 +335,7 @@ async function draftIntoChat(platform: AppDispatchPlatform, call: DispatchCall, 
 /** Deliver to the named or person-selected target using the final text from the sheet. */
 export async function dispatchFromApp(
   platform: AppDispatchPlatform,
-  extensionId: string,
+  appId: string,
   args: Record<string, unknown>,
   here: DispatchHere,
 ): Promise<{ to: DispatchTarget; id?: string; deferred?: true } | { cancelled: true }> {
@@ -366,7 +366,7 @@ export async function dispatchFromApp(
   }
   if (!to) throw new AppSendError('invalid', 'Say whom: to { chat, member }, { agent } or { new: true }');
   if ('member' in to) {
-    const sent = await sendToMember(platform, extensionId, { member: to.member, chat: to.chat, text, refs: call.refs }, { as: here.as, visible });
+    const sent = await sendToMember(platform, appId, { member: to.member, chat: to.chat, text, refs: call.refs }, { as: here.as, visible });
     return { to: { chat: to.chat, member: to.member }, id: sent.id };
   }
   const { content: words } = await withPills((await platform.account()).token, text, call.refs);

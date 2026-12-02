@@ -27,9 +27,9 @@ vi.mock('@renderer/lib/ipc', () => {
     routeMachine: () => {},
   };
 });
-vi.mock('@renderer/features/extensions/panel/app-given-section', () => ({ AppGivenSection: () => null }));
+vi.mock('@renderer/features/apps/panel/app-given-section', () => ({ AppGivenSection: () => null }));
 
-const { AppManagePage } = await import('@renderer/features/extensions/panel/app-manage-page');
+const { AppManagePage } = await import('@renderer/features/apps/panel/app-manage-page');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
 await import('@renderer/lib/stores/app-state');
 const { InfoTooltip } = await import('@renderer/lib/ui/info-tooltip');
@@ -39,9 +39,9 @@ await import('@renderer/index.css');
 // Keys stay readable on the page: the switch's words, the ⓘ's words, the ⓘ's own name.
 const translate = ((key: string, params?: Record<string, string>) =>
   params ? `${key}(${Object.values(params).join('|')})` : key) as never;
-const WORDS = 'extensions.fullDisclosureToggle';
-const INFO = 'extensions.fullDisclosureInfo';
-const INFO_LABEL = 'extensions.fullDisclosureInfoLabel';
+const WORDS = 'apps.fullDisclosureToggle';
+const INFO = 'apps.fullDisclosureInfo';
+const INFO_LABEL = 'apps.fullDisclosureInfoLabel';
 
 const app = {
   id: 'pomodoro-log',
@@ -207,7 +207,7 @@ it('keeps the app instructions disclosure slots, keyboard toggle, and focus', as
   const instructions = 'Read the instructions before starting the timer.';
   root.render(<Page instructions={instructions} />);
   const row = page.getByTestId('app-product-instructions');
-  const trigger = row.getByRole('button', { name: 'extensions.addsInstructions' });
+  const trigger = row.getByRole('button', { name: 'apps.addsInstructions' });
   const panelText = row.getByText(instructions, { exact: true });
 
   await expect.element(row).toHaveAttribute('data-slot', 'collapsible');

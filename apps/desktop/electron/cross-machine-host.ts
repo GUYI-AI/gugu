@@ -200,7 +200,7 @@ export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps
           ? emdash.runEmdashExtensionAction(appInstallFrom(caller.deviceId, action))
           : emdash.runRemoteSessionAction(caller, action as never, signal),
       app: (caller, action) => emdash.answerAppMessage(caller, action),
-      appSpawn: (caller, action) => emdash.spawnAgentForExtension({ extensionId: caller.extensionId, extensionName: caller.extensionName, prompt: action.prompt, ...action.spawn }),
+      appSpawn: (caller, action) => emdash.spawnAgentForApp({ extensionId: caller.extensionId, extensionName: caller.extensionName, prompt: action.prompt, ...action.spawn }),
       appCall: (caller, action) => emdash.answerAppCall(caller, action),
     })
   })

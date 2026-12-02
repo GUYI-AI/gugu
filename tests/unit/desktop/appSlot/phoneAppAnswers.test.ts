@@ -5,7 +5,7 @@ import { hostAppFrame } from '../../../../apps/desktop/src/components/appSlot/ph
 import { phoneApps } from '../../../../apps/desktop/src/components/appSlot/phoneApps'
 import { files } from '../../../../apps/desktop/src/components/appSlot/phoneHostState'
 import { platform } from '../../../../apps/desktop/src/platform'
-import { installedExtensions } from '../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions'
+import { installedApps } from '../../../../apps/desktop/src/session/renderer/features/apps/installed-apps'
 import { APP_FRAME_MARKER } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 
 /**
@@ -18,8 +18,8 @@ const ORIGIN = 'https://notes.acct.apps.gugu.invalid'
 const CHAT = '0b000000-0000-4000-8000-0000000000aa'
 const REF = { chat: CHAT, id: '0c000000-0000-4000-8000-0000000000aa' }
 const applyHostAction = vi.hoisted(() => vi.fn())
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/host-action-handlers', () => ({
-  applyExtensionHostAction: applyHostAction,
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/host-action-handlers', () => ({
+  applyAppHostAction: applyHostAction,
 }))
 const auth = vi.hoisted(() => ({ token: `h.${Buffer.from(JSON.stringify({ sub: '0a000000-0000-4000-8000-0000000000aa' })).toString('base64url')}.s` }))
 vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ observeRendererSession: () => () => {}, getRendererAccessToken: () => auth.token }))
@@ -40,7 +40,7 @@ beforeEach(() => {
   applyHostAction.mockReset()
   openWith.mockReset()
   peek.mockReset()
-  installedExtensions.set(['phone'], { extensions: [], invalid: [] } as never)
+  installedApps.set(['phone'], { extensions: [], invalid: [] } as never)
   frame = document.createElement('iframe')
   frame.src = `${ORIGIN}/index.html`
   document.body.appendChild(frame)

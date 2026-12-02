@@ -1,1 +1,1 @@
-export * from '@renderer/lib/extensions/unread-projection';
+export * from '@renderer/lib/apps/unread-projection';

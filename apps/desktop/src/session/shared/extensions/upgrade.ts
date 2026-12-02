@@ -5,8 +5,8 @@ import { newlyReachableHosts, type ExtensionCapability, type ExtensionManifest }
  * `preinstalled` (L3): shipped inside gugu and installed by gugu at every start (preinstalled-apps.ts) — no
  * consent asked, since what it can do was reviewed with gugu itself; never uninstalled or switched off.
  */
-export const EXTENSION_ORIGINS = ['market', 'folder', 'attachment', 'preinstalled', 'fork'] as const;
-export type ExtensionOrigin = (typeof EXTENSION_ORIGINS)[number];
+export const APP_ORIGINS = ['market', 'folder', 'attachment', 'preinstalled', 'fork'] as const;
+export type AppOrigin = (typeof APP_ORIGINS)[number];
 
 /**
  * What `candidate` declares that the installed version did not; everything it declares on a first install.
@@ -39,13 +39,13 @@ export function addedPermissions(
  */
 export function replacesWithoutAsking(args: {
   installed: Pick<ExtensionManifest, 'permissions'> | undefined;
-  installedOrigin: ExtensionOrigin | undefined;
+  installedOrigin: AppOrigin | undefined;
   /** A chat package's publisher — the installed one's as recorded, and this one's — compared: the same person's update. */
   installedPublisher?: string | null;
   publisher?: string | null;
   revokedPermissions: readonly string[];
   candidate: ExtensionManifest;
-  origin: ExtensionOrigin;
+  origin: AppOrigin;
 }): boolean {
   if (!args.installed || args.installedOrigin !== args.origin || args.origin === 'preinstalled') return false;
   if (args.origin === 'attachment' && (!args.publisher || args.installedPublisher !== args.publisher)) return false;
@@ -61,7 +61,7 @@ export function replacesWithoutAsking(args: {
  */
 export function installAsks(args: {
   installed: Pick<ExtensionManifest, 'permissions'> | undefined;
-  installedOrigin: ExtensionOrigin | undefined;
+  installedOrigin: AppOrigin | undefined;
   revokedPermissions: readonly string[];
   candidate: ExtensionManifest;
   origin: 'folder' | 'market' | 'fork';

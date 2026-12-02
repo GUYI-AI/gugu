@@ -14,7 +14,7 @@ describe.skipIf(!electron)('shared local projection with real Electron', () => {
   beforeAll(async () => {
     temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-projection-'));
     const repo = process.cwd();
-    const support = path.join(repo, 'apps/desktop/electron/session/main/core/extensions/test-support');
+    const support = path.join(repo, 'apps/desktop/electron/session/main/core/apps/test-support');
     const shared = { name: 'projection-shared', setup(builder: import('esbuild').PluginBuild) {
       builder.onResolve({ filter: /^@shared\// }, ({ path: imported }) => ({ path: path.join(repo, 'apps/desktop/src/session/shared', `${imported.slice(8)}.ts`) }));
     } };

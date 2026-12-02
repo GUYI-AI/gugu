@@ -80,7 +80,7 @@ export function isRemotePageTarget(target: SessionpagePaneTarget): boolean {
 }
 
 /** #1607 An App's own tab for this task opens on the desktop showing it; a file of this machine handed to an App's tab does not yet. */
-export const REMOTE_PANE_NO_EXTENSIONS =
+export const REMOTE_PANE_NO_APPS =
   'cannot open this file in an App tab here: this session runs on a Gugu server, and a file of this machine opens only in the file tab of the desktop showing it. Open it with path alone.';
 
 export type RemotePaneOutcome = ({ opened: true } & SessionPaneTabsResult) | { queued: true; unconfirmed?: true };

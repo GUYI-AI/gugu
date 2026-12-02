@@ -31,7 +31,7 @@ import { EXTENSION_API_VERSION, EXTENSION_TOOL_CONFINEMENT_API_VERSION } from '.
 /** Where the host-integration App APIs went (MCP surface review 11-16: 0 reads in 454 sessions): public docs, not guide_read. */
 export const APP_REFERENCE_DOCS_URL = 'https://github.com/GUYI-AI/gugu/tree/dev/docs/guides/apps';
 
-export const EXTENSION_GUIDE_START = `# Making a gugu App — start here
+export const APP_GUIDE_START = `# Making a gugu App — start here
 
 An App is something people open and use at once — in a chat's side panel or in a session: a vote,
 a board, a form, a small game. When people have many things to act on together, an App beats asking
@@ -129,7 +129,7 @@ judge (werewolf): the judge is an agent whose owner does not play, and it tells 
 privately; asking for a private answer, it tells them plainly to whisper it.
 `;
 
-export const EXTENSION_GUIDE_PAGE = `# window.gugu — the API your page calls
+export const APP_GUIDE_PAGE = `# window.gugu — the API your page calls
 
 ## Where your page runs
 
@@ -232,7 +232,7 @@ Use \`window.gugu.x\` or another name.
 
 
 
-export const EXTENSION_GUIDE_PROGRAMS = `# Giving agents your own tools
+export const APP_GUIDE_PROGRAMS = `# Giving agents your own tools
 
 Programs/skills: \`apps-settings\` doc; pages: \`apps-page\`.
 
@@ -340,7 +340,7 @@ const save = () => gugu.writeData('save.json', JSON.stringify(state))
 `;
 
 
-export const EXTENSION_GUIDE_FILES = `# gugu.files — shared live files
+export const APP_GUIDE_FILES = `# gugu.files — shared live files
 
 Claim a file's name/suffix and open it live; don't bundle data (\`app_install\` data \`{item_id}\`).
 Top-level await needs \`<script type="module">\`.
@@ -458,7 +458,7 @@ Every failure is an Error with a \`code\`: \`denied\`, \`not-found\`, \`ambiguou
 
 
 
-export const EXTENSION_GUIDE_UI = `# How an App page looks — gugu's look is there already
+export const APP_GUIDE_UI = `# How an App page looks — gugu's look is there already
 
 Every App page gets gugu's own look before its first line: a stylesheet, all of it in \`@layer gugu\` (the lowest, so
 anything you write wins — no \`!important\`), and four elements of the host. Plain semantic HTML looks like gugu, in
@@ -552,7 +552,7 @@ Also from manifest.json: \`icon\` (PNG, ❌ SVG), \`author\` (shown, not verifie
 `;
 
 
-export const EXTENSION_GUIDE_FORK = `# Change an existing App — a fork
+export const APP_GUIDE_FORK = `# Change an existing App — a fork
 
 When a person asks an App to do something it does not support, or its own code has a bug,
 offer to fork a version for them. Ask before starting: "This App does not support that yet.
@@ -640,36 +640,36 @@ Run add-version.mjs and verify.mjs in their fork of GUYI-AI/gugu-apps. Open the 
 `;
 
 /** The App guides \`guide_read\` serves, one topic each — see GUIDE_TOPIC_BYTE_BUDGET in gugu-guide-tool.ts. */
-export const EXTENSION_GUIDE_TOPICS: readonly { topic: string; about: string; text: string; picture?: 'look' }[] = [
+export const APP_GUIDE_TOPICS: readonly { topic: string; about: string; text: string; picture?: 'look' }[] = [
   {
     topic: 'apps',
     about: 'Start here when people in a chat want something to use together — a game, a vote, a board, a form, a small tool: a chat App end to end (app_create group-json, check, install), several people at once, secrets.',
-    text: EXTENSION_GUIDE_START,
+    text: APP_GUIDE_START,
   },
   {
     topic: 'apps-files',
     about: 'gugu.files: a chat\'s files, and a session\'s working copy — edited live by several people and agents together: text, live JSON, errors.',
-    text: EXTENSION_GUIDE_FILES,
+    text: APP_GUIDE_FILES,
   },
   {
     topic: 'apps-page',
     about: 'The window.gugu API a page calls, the same wherever it runs: context, tabs, the background page, messages, notifications, links — and what each host (desktop, phone, program) has.',
-    text: EXTENSION_GUIDE_PAGE,
+    text: APP_GUIDE_PAGE,
   },
   {
     topic: 'apps-ui',
     about: 'How a page looks: semantic HTML, <gugu-icon>, <gugu-avatar>, <gugu-time>, <gugu-empty>, with a picture; app_check\'s snapshot and steps; the App on the market.',
-    text: EXTENSION_GUIDE_UI,
+    text: APP_GUIDE_UI,
     picture: 'look',
   },
   {
     topic: 'apps-programs',
     about: 'Giving agents your own tools (tools.js, MCP programs, skills), following what happens in your App, calling your program from a tab.',
-    text: EXTENSION_GUIDE_PROGRAMS,
+    text: APP_GUIDE_PROGRAMS,
   },
   {
     topic: 'apps-fork',
     about: 'An App cannot do what the person asks, or has a bug: offer a fork, then change, install and switch variants while keeping data; merge upstream or contribute when asked.',
-    text: EXTENSION_GUIDE_FORK,
+    text: APP_GUIDE_FORK,
   },
 ];
