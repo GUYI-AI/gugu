@@ -532,29 +532,31 @@ export class SessionpageLocalDeliveryRouter {
 
 }
 
+type SessionpageDeliveryBridgeOptions = {
+  stopAgent?: (agentUserId: string) => Promise<void>
+  // #7199 设备命令 agent.retire 的宿主实现(个人助理搬去了别的设备:拆运行时,❌ 删文件)。
+  retireAgent?: NonNullable<AgentRuntimeBridge['retireAgent']>
+  // #5276 —— 设备命令 agent.set_model 的宿主实现（校验 → 落本地 → 应用到活会话）。
+  applyAgentModelSelection?: NonNullable<AgentRuntimeBridge['applyAgentModelSelection']>
+  startAgentSession?: NonNullable<AgentRuntimeBridge['startAgentSession']>
+  ensureAgentInstalled?: NonNullable<AgentRuntimeBridge['ensureAgentInstalled']>
+  ensureSessionReady?: (
+    sessionId: string,
+    trigger: string,
+  ) => Promise<{ status: 'ready' } | { status: 'failed'; error: string }>
+  // spec agent-status-writer —— 这个 agent 的状态 = 宿主按 agent 的流里的读数(默认单例;注入只为单测)。
+  agentStatus?: Pick<AgentStatusFeed, 'get' | 'subscribe'>
+  /** #3641 会话此刻的 provider 原生 session id(换新上下文时它变);群规据此判断要不要重达。 */
+  providerSessionIdForSession?: (sessionId: string) => Promise<string | null>
+  /** The session queue's frozen inbox sources (session-life's session_pending_source). */
+  claimedSessionSources?: (sessionId: string, messageIds: readonly string[]) => ReadonlyMap<string, boolean>
+  /** gugu-dev#1708 An agent whose runtime is not started here (the retired personal assistant): its unread stays unread. */
+  runtimeRetired?: (agentUserId: string) => Promise<boolean>
+}
+
 export function createSessionpageDeliveryBridge(
   localDelivery: SessionpageLocalDeliveryRouter,
-  options: {
-    stopAgent?: (agentUserId: string) => Promise<void>
-    // #7199 设备命令 agent.retire 的宿主实现(个人助理搬去了别的设备:拆运行时,❌ 删文件)。
-    retireAgent?: NonNullable<AgentRuntimeBridge['retireAgent']>
-    // #5276 —— 设备命令 agent.set_model 的宿主实现（校验 → 落本地 → 应用到活会话）。
-    applyAgentModelSelection?: NonNullable<AgentRuntimeBridge['applyAgentModelSelection']>
-    startAgentSession?: NonNullable<AgentRuntimeBridge['startAgentSession']>
-    ensureAgentInstalled?: NonNullable<AgentRuntimeBridge['ensureAgentInstalled']>
-    ensureSessionReady?: (
-      sessionId: string,
-      trigger: string,
-    ) => Promise<{ status: 'ready' } | { status: 'failed'; error: string }>
-    // spec agent-status-writer —— 这个 agent 的状态 = 宿主按 agent 的流里的读数(默认单例;注入只为单测)。
-    agentStatus?: Pick<AgentStatusFeed, 'get' | 'subscribe'>
-    /** #3641 会话此刻的 provider 原生 session id(换新上下文时它变);群规据此判断要不要重达。 */
-    providerSessionIdForSession?: (sessionId: string) => Promise<string | null>
-    /** The session queue's frozen inbox sources (session-life's session_pending_source). */
-    claimedSessionSources?: (sessionId: string, messageIds: readonly string[]) => ReadonlyMap<string, boolean>
-    /** gugu-dev#1708 An agent whose runtime is not started here (the retired personal assistant): its unread stays unread. */
-    runtimeRetired?: (agentUserId: string) => Promise<boolean>
-  } = {},
+  options: SessionpageDeliveryBridgeOptions = {},
 ): AgentRuntimeBridge {
   const statusFeed = options.agentStatus ?? agentStatusFeed
   const ownerOf = (agentUserId: string): SessionpageDeliveryTarget | null =>
@@ -573,47 +575,9 @@ export function createSessionpageDeliveryBridge(
     deliveryTiming: (agentUserId) => localDelivery.deliveryTimingForAgent(agentUserId),
     sessionArchival: (agentUserId) => localDelivery.sessionArchivalForAgent(agentUserId),
     sessionMessageRefused: (agentUserId, messageId, createdAt, cloudRevision) => localDelivery.sessionMessageRefusedForAgent(agentUserId, messageId, createdAt, cloudRevision),
-    // #3641 上下文标识 = 会话 id + provider 原生 session id。provider 换了一条新 session(上下文清空)
-    // ⇒ 标识变 ⇒ 群规重达;同一条 session 的 resume 保留上下文,标识不变。
-    ...(options.providerSessionIdForSession
-      ? {
-          deliveryContextKey: async (agentUserId: string): Promise<string | null> => {
-            const sessionId = localDelivery.sessionIdForAgent(agentUserId)
-            if (!sessionId) return null
-            const providerSessionId = await options.providerSessionIdForSession!(sessionId)
-            return `${sessionId}:${providerSessionId ?? ''}`
-          },
-        }
-      : {}),
-    // 读者的注入口:等 persisted owner 恢复完成再解析映射,启动窗口不会把「还没重注册」误判成 not-live
-    // 后又立即唤醒一个其实活着的会话。
-    ...(options.claimedSessionSources ? {
-      claimedInboxSources: (agentUserId: string, messageIds: readonly string[]): ReadonlyMap<string, boolean> => {
-        const sessionId = localDelivery.sessionIdForAgent(agentUserId)
-        return sessionId ? options.claimedSessionSources!(sessionId, messageIds) : new Map()
-      },
-    } : {}),
+    ...sessionpageDeliverySourceFields(localDelivery, options),
     queuesAgentInbox: (agentUserId: string) => localDelivery.queuesInbox(agentUserId),
-    injectAgentInbox: async (input: AgentInboxInjectionInput): Promise<AgentInboxInjectionResult> => {
-      await localDelivery.waitUntilReady()
-      if (await options.runtimeRetired?.(input.agentUserId)) return { verdict: 'not-now' }
-      const sessionId = localDelivery.sessionIdForAgent(input.agentUserId)
-      if (sessionId && options.ensureSessionReady) {
-        const ready = await options.ensureSessionReady(sessionId, 'chat-inbox')
-        if (ready.status === 'failed') {
-          deliveryLogger().error(
-            { agentUserId: input.agentUserId, sessionId, error: ready.error },
-            'platform credential recovery failed; inbox message remains unread',
-          )
-          return { verdict: 'not-now' }
-        }
-      }
-      return localDelivery.injectForAgentWithCompletion(input.agentUserId, {
-        id: randomUUID(),
-        text: input.text,
-        ...(input.sources ? { sources: input.sources } : {}),
-      })
-    },
+    injectAgentInbox: sessionpageInboxInjector(localDelivery, options),
     // #4320 —— 唤醒是**踢一脚**,不是站在门口等对方开机:收信方开机的代价记在收信方身上。
     // 唤醒失败 loud log;未读仍躺在云端游标后,下一个触发(nudge/回合末/开机扫)重拉重踢。
     // Resolve the same conversation owner and share one host wake across all inbox triggers.
@@ -639,20 +603,80 @@ export function createSessionpageDeliveryBridge(
     },
     // 读数变了就宣告一次,宿主据此立刻发布 presence。
     onAgentStatusChanged: (listener: (agentUserId: string) => void) => statusFeed.subscribe((agentUserId) => listener(agentUserId)),
-    stop: async (input) => {
-      // Device-runtime cleanup is idempotent: an unmapped id is already stopped locally.
-      // A mapped conversation must stop through the session-page owner; never report success
-      // while leaving its ACP/PTY process alive.
-      if (!ownerOf(input.agentUserId)) return
-      if (!options.stopAgent) {
-        throw new Error(`Session-page stop handler is unavailable for Agent ${input.agentUserId}`)
-      }
-      await options.stopAgent(input.agentUserId)
-    },
+    stop: (input) => stopSessionpageAgent(input.agentUserId, localDelivery, options),
     ...(options.retireAgent ? { retireAgent: options.retireAgent } : {}),
     // #5276 不像 stop 那样「没映射就当成功」：模型选择要落成事实，宿主没接这一格就是没人能落，响亮。
     ...(options.applyAgentModelSelection
       ? { applyAgentModelSelection: options.applyAgentModelSelection }
       : {}),
+  }
+}
+
+async function stopSessionpageAgent(
+  agentUserId: string,
+  localDelivery: SessionpageLocalDeliveryRouter,
+  options: Pick<SessionpageDeliveryBridgeOptions, 'stopAgent'>,
+): Promise<void> {
+  // Device-runtime cleanup is idempotent: an unmapped id is already stopped locally.
+  // A mapped conversation must stop through the session-page owner; never report success
+  // while leaving its ACP/PTY process alive.
+  if (!localDelivery.deliveryTargetFor(agentUserId)) return
+  if (!options.stopAgent) {
+    throw new Error(`Session-page stop handler is unavailable for Agent ${agentUserId}`)
+  }
+  await options.stopAgent(agentUserId)
+}
+
+function sessionpageDeliverySourceFields(
+  localDelivery: SessionpageLocalDeliveryRouter,
+  options: Pick<SessionpageDeliveryBridgeOptions, 'providerSessionIdForSession' | 'claimedSessionSources'>,
+): Pick<AgentRuntimeBridge, 'deliveryContextKey' | 'claimedInboxSources'> {
+  return {
+    // #3641 上下文标识 = 会话 id + provider 原生 session id。provider 换了一条新 session(上下文清空)
+    // ⇒ 标识变 ⇒ 群规重达;同一条 session 的 resume 保留上下文,标识不变。
+    ...(options.providerSessionIdForSession
+      ? {
+          deliveryContextKey: async (agentUserId: string): Promise<string | null> => {
+            const sessionId = localDelivery.sessionIdForAgent(agentUserId)
+            if (!sessionId) return null
+            const providerSessionId = await options.providerSessionIdForSession!(sessionId)
+            return `${sessionId}:${providerSessionId ?? ''}`
+          },
+        }
+      : {}),
+    // 读者的注入口:等 persisted owner 恢复完成再解析映射,启动窗口不会把「还没重注册」误判成 not-live
+    // 后又立即唤醒一个其实活着的会话。
+    ...(options.claimedSessionSources ? {
+      claimedInboxSources: (agentUserId: string, messageIds: readonly string[]): ReadonlyMap<string, boolean> => {
+        const sessionId = localDelivery.sessionIdForAgent(agentUserId)
+        return sessionId ? options.claimedSessionSources!(sessionId, messageIds) : new Map()
+      },
+    } : {}),
+  }
+}
+
+function sessionpageInboxInjector(
+  localDelivery: SessionpageLocalDeliveryRouter,
+  options: Pick<SessionpageDeliveryBridgeOptions, 'runtimeRetired' | 'ensureSessionReady'>,
+) {
+  return async (input: AgentInboxInjectionInput): Promise<AgentInboxInjectionResult> => {
+    await localDelivery.waitUntilReady()
+    if (await options.runtimeRetired?.(input.agentUserId)) return { verdict: 'not-now' }
+    const sessionId = localDelivery.sessionIdForAgent(input.agentUserId)
+    if (sessionId && options.ensureSessionReady) {
+      const ready = await options.ensureSessionReady(sessionId, 'chat-inbox')
+      if (ready.status === 'failed') {
+        deliveryLogger().error(
+          { agentUserId: input.agentUserId, sessionId, error: ready.error },
+          'platform credential recovery failed; inbox message remains unread',
+        )
+        return { verdict: 'not-now' }
+      }
+    }
+    return localDelivery.injectForAgentWithCompletion(input.agentUserId, {
+      id: randomUUID(),
+      text: input.text,
+      ...(input.sources ? { sources: input.sources } : {}),
+    })
   }
 }
