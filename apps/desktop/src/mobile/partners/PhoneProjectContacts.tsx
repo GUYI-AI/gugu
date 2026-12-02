@@ -55,15 +55,7 @@ export function PhoneProjectContacts({
 
   const groupLabel = t('partners.groupChat')
   const showGroup = matchesQuery(groupLabel, query) || matchesQuery(project.name, query)
-  // 它在这里还没有会话(只在群里):进项目群。
-  const openAgent = (agent: ProjectAgent) => {
-    const target = projectAgentTarget(agent)
-    if (target.kind === 'group') {
-      onOpenGroup()
-      return
-    }
-    followLink({ kind: 'session', sessionId: target.session.conversationId, deviceId: target.deviceId })
-  }
+  const openAgent = (agent: ProjectAgent) => openProjectAgent(agent, onOpenGroup)
   const shownAgents = agents.filter((agent) => matchesQuery(agentName(agent), query) || matchesQuery(agent.work ?? '', query))
 
   return (
@@ -97,7 +89,7 @@ export function PhoneProjectContacts({
                 tabIndex={0}
                 leading={<Avatar name={name} avatarUrl={agent.contact?.avatar} seed={agent.id} size="md" isAgent />}
                 title={name}
-                subtitle={assistant.state === 'unknown' ? <Unknown className="w-20" /> : assistant.state === 'value' && assistant.value.agentId === agent.id ? t('partners.assistant') : agent.work ?? undefined}
+                subtitle={projectAgentSubtitle(agent, assistant, () => t('partners.assistant'))}
                 onClick={() => openAgent(agent)}
                 onKeyDown={rowKeyActivate(() => openAgent(agent))}
               />
@@ -108,4 +100,24 @@ export function PhoneProjectContacts({
       </div>
     </Pane>
   )
+}
+
+function openProjectAgent(agent: ProjectAgent, onOpenGroup: () => void): void {
+  // An agent that belongs only to the group opens the group.
+  const target = projectAgentTarget(agent)
+  if (target.kind === 'group') {
+    onOpenGroup()
+    return
+  }
+  followLink({ kind: 'session', sessionId: target.session.conversationId, deviceId: target.deviceId })
+}
+
+function projectAgentSubtitle(
+  agent: ProjectAgent,
+  assistant: ReturnType<typeof useRetiredAssistant>,
+  assistantLabel: () => string,
+) {
+  if (assistant.state === 'unknown') return <Unknown className="w-20" />
+  if (assistant.state === 'value' && assistant.value.agentId === agent.id) return assistantLabel()
+  return agent.work ?? undefined
 }
