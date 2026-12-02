@@ -173,7 +173,6 @@ import {
 import './sessionpage/codex-app-server-transport' // load order only: used by ./desktop-startup-maintenance
 import './sessionpage/agent-local-footprint' // load order only: used by ./sessionpage/session-agent-roster-host
 import './sessionpage/emdash-agent-provisioning' // load order only: used by ./sessionpage-ready-stages
-import './sessionpage/sessionpage-rename-announcement' // load order only: used by ./sessionpage/session-identity-events
 import './sessionpage/agent-rename-notice' // load order only: used by ./sessionpage/session-identity-events
 import './sessionpage/sessionpage-delivery-owner-registry' // load order only: used by ./sessionpage/desktop-local-delivery-host
 import './sessionpage/codex-pty-provisioning' // load order only: used by ./sessionpage-platform-recovery-host
@@ -1266,7 +1265,6 @@ installSessionTitleNaming(desktopAuthProvider)
 const { tellRenamedAgentsSession } = installSessionIdentityEvents({
   sendToWindow: (channel, payload) => mainWindow?.webContents.send(channel, payload),
   emdashBridge: () => emdashBridge,
-  loadEmdashBridge,
   getSessionpageLocalDelivery,
   onSessionpageSessionLive,
 })

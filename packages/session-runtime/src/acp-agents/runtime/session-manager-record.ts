@@ -31,7 +31,6 @@ export type StartupNotice = {
   code: SessionNoticeCode;
   detail: string;
   effectiveValue?: string;
-  previousValue?: string;
 };
 
 export type StartupSettingDimension = 'model' | 'effort' | 'fast';
@@ -61,7 +60,7 @@ export interface SessionRecordBase {
    */
   replaying: boolean;
   /**
-   * #6396 会话还在起的时候宿主送来的通知(见 `announce`)。cell 在 ready 之前不收事件,所以先存在这里,
+   * 会话还在起的时候宿主送来的通知(见 `announce`)。cell 在 ready 之前不收事件,所以先存在这里,
    * 在启动期降级通知的**同一个落点**画出来 —— ❌ 不另找一个时机。
    */
   announcedNotices: StartupNotice[];

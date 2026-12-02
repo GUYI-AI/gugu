@@ -107,6 +107,16 @@ const WORKFLOW_ENV = {
   "PLAYWRIGHT_IMAGE": "mcr.microsoft.com/playwright:v1.59.1-noble@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53"
 }
 
+const CLASSIFY_STEP = {
+  "id": "classify",
+  "env": {
+    "EVENT_NAME": "${{ github.event_name }}",
+    "PR_HEAD_REPOSITORY": "${{ github.event.pull_request.head.repo.full_name }}",
+    "PR_HEAD_REF": "${{ github.event.pull_request.head.ref }}"
+  },
+  "run": DOCS_CLASSIFIER_RUN
+}
+
 const CHANGES_JOB = {
   "name": "Detect changed areas",
   "runs-on": "ubuntu-24.04",
@@ -129,15 +139,7 @@ const CHANGES_JOB = {
         "sparse-checkout": ".github"
       }
     },
-    {
-      "id": "classify",
-      "env": {
-        "EVENT_NAME": "${{ github.event_name }}",
-        "PR_HEAD_REPOSITORY": "${{ github.event.pull_request.head.repo.full_name }}",
-        "PR_HEAD_REF": "${{ github.event.pull_request.head.ref }}"
-      },
-      "run": DOCS_CLASSIFIER_RUN
-    }
+    CLASSIFY_STEP
   ]
 }
 
@@ -145,6 +147,21 @@ export function hasVerifiedDocsClassifier(workflow: Parsed): boolean {
   return workflow?.defaults === undefined
     && isDeepStrictEqual(workflow.env, WORKFLOW_ENV)
     && isDeepStrictEqual(workflow.jobs?.changes, CHANGES_JOB)
+}
+
+// A job that runs the verified classifier itself instead of waiting for `changes`: its first step checks out the
+// merge commit with its first parent, its second step is the exact classify step, and nothing at the job level can
+// change what that step sees (no condition, container, services, shell defaults, or job env beyond GUGU_* scalars).
+const SELF_CLASSIFY_CHECKOUT = { "uses": "actions/checkout@v4", "with": { "fetch-depth": 2 } }
+
+export function selfClassifies(workflow: Parsed, job: Parsed): boolean {
+  const env = job?.env ?? {}
+  return hasVerifiedDocsClassifier(workflow)
+    && job.if === undefined && job.container === undefined && job.services === undefined && job.defaults === undefined
+    && env !== null && typeof env === 'object' && !Array.isArray(env)
+    && Object.entries(env).every(([name, value]) => /^GUGU_[A-Z0-9_]+$/.test(name) && typeof value === 'string')
+    && isDeepStrictEqual(job.steps?.[0], SELF_CLASSIFY_CHECKOUT)
+    && isDeepStrictEqual(job.steps?.[1], CLASSIFY_STEP)
 }
 
 // Shell `case` globbing: `*` also matches `/`.
