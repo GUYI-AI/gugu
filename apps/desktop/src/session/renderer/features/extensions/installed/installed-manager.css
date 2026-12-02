@@ -155,3 +155,37 @@
   white-space: nowrap;
 }
 .gg-installed-group:first-child { margin-top: 0; }
+/* #1800 An Imported source (owner msg:2eed1d6f): one flat heading row over a thin rule, never a box (owner msg:7a8551fa). */
+.gg-installed-fold {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  min-height: 40px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.gg-installed-fold-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.gg-installed-fold-arrow { flex-shrink: 0; color: var(--text-secondary); transition: transform 120ms; }
+.gg-installed-fold-toggle[aria-expanded='true'] .gg-installed-fold-arrow { transform: rotate(90deg); }
+.gg-installed-fold-title { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.gg-installed-fold-count { flex-shrink: 0; color: var(--text-secondary); font-size: var(--font-caption); }
+/* A skill opened in place: its SKILL.md in the attachment preview panel, the panel's header the only frame. */
+.gg-installed-skill-file {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: min(72vh, 760px);
+}
+.gg-installed-skill-meta { display: inline-flex; align-items: center; gap: var(--spacing-xs); }
