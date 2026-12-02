@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { CanonicalPath } from '@gugu/session-shared/canonical-path'
+import { i18n } from '@/i18n/runtime'
 import { archiveUnavailableProjects, projectRecoveryMessage } from '../../../../apps/desktop/src/lib/session/projectRecovery'
 import type { UnavailableProject } from '../../../../apps/desktop/src/session/shared/projects'
 
@@ -8,10 +9,10 @@ const { reread, refresh, archive, archived, noteArchived } = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/replica', () => ({ replica: () => ({ reread, refresh }), useReplica: vi.fn() }))
 vi.mock('@/lib/groupAdmin', () => ({ currentGroupAdmin: async () => ({ archive }) }))
+vi.mock('@/session/renderer/lib/ipc', () => ({ rpcOn: vi.fn() }))
 vi.mock('@/lib/archivedGroupsRead', () => ({
   readArchivedGroups: () => archived, subscribeArchivedGroups: vi.fn(), noteGroupArchived: noteArchived,
 }))
-vi.mock('@/i18n/runtime', () => ({ i18n: { t: (key: string) => key } }))
 
 const project = (id: string, chatId: string): UnavailableProject => ({ id, chatId, name: id, path: `/missing/${id}` as CanonicalPath })
 beforeEach(() => { vi.resetAllMocks(); archived.clear() })
@@ -21,9 +22,9 @@ it('rejects a changed folder before archiving and keeps its specific recovery me
   reread.mockResolvedValueOnce([{ ...confirmed, path: '/moved' }])
   const result = archiveUnavailableProjects([confirmed])
   await expect(result).rejects.toThrow('unavailable projects changed after confirmation')
-  await expect(result.catch(projectRecoveryMessage)).resolves.toBe('projectRecovery.stateChanged')
+  await expect(result.catch(projectRecoveryMessage)).resolves.toBe(i18n.t('projectRecovery.stateChanged', { ns: 'messaging' }))
   expect(archive).not.toHaveBeenCalled()
-  expect(projectRecoveryMessage(new Error('group_recovery_requires_topic_evidence'))).toBe('projectRecovery.incompleteHistory')
+  expect(projectRecoveryMessage(new Error('group_recovery_requires_topic_evidence'))).toBe(i18n.t('projectRecovery.incompleteHistory', { ns: 'messaging' }))
 })
 
 it('archives each group once and skips groups already archived', async () => {
