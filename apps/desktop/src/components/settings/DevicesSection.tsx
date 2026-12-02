@@ -351,7 +351,7 @@ function useNameWhenAppears(devices: readonly Device[], rename: (deviceId: strin
     rename(pending.deviceId, pending.name).then(
       () => setPending(null),
       (err: unknown) => {
-        log.error({ err: String((err as Error)?.message ?? err), deviceId: pending.deviceId }, 'name new server failed')
+        log.error({ err: String((err as { message?: unknown } | null | undefined)?.message ?? err), deviceId: pending.deviceId }, 'name new server failed')
         setPending(null)
       },
     )
