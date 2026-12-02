@@ -5,6 +5,18 @@ const owner = { id: 'example', contributes: { tabs: [{ name: 'board' }] } }
 const file = '11111111-1111-4111-8111-111111111111'
 
 describe('Gugu links', () => {
+  it('opens a named App tab under either build-link host while keeping the single-segment detail', () => {
+    for (const scheme of ['gugu', 'gugu-beta', 'gugu-dev']) {
+      const tail = '/kanban/board/card%201?view=team&gugu.chat=' + file
+      expect(parseGuguLink(scheme + '://app' + tail)).toEqual(parseGuguLink(scheme + '://ext' + tail))
+      expect(parseGuguLink(scheme + '://app/kanban')).toEqual({ kind: 'app-detail', extensionId: 'kanban' })
+    }
+    for (const raw of ['gugu-app://app/kanban/board', 'gugu-ext://app/kanban/board', 'gugu-ext://kanban/index.html',
+      'gugu-app://app/index.html', 'gugu-file://app/kanban/board', 'gugu://user@app/kanban/board', 'gugu://app:443/kanban/board']) {
+      expect(parseGuguLink(raw)?.kind).not.toBe('app')
+    }
+  })
+
   it('keeps the last extension query value and uses the session as its place', () => {
     const parsed = parseGuguLink('gugu-test://ext/example/board/one%20two?view=mine&view=team&gugu.chat=c&gugu.session=s')
     expect(parsed).toEqual({
