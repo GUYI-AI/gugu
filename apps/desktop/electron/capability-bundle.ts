@@ -1,4 +1,4 @@
-import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_ENV, type ContextThresholdPreference } from '@gugu/session-core/models/context-threshold'
+import { CONTEXT_THRESHOLD_ENV, CONTEXT_WINDOW_ENV, type SessionContextLimit } from '@gugu/session-core/models/context-threshold'
 import { platformModelAccessEnv, resolveGuguHome } from '@gugu/core'
 import type {
   CapabilityPackage,
@@ -331,10 +331,16 @@ function buildSessionBootstrapBundle(
   }
 }
 
-let readSessionContextThreshold: ((id: string) => Promise<ContextThresholdPreference | undefined>) | undefined
+let readSessionContextThreshold: ((id: string) => Promise<SessionContextLimit | undefined>) | undefined
 
 export function setSessionContextThresholdReader(reader: typeof readSessionContextThreshold): void {
   readSessionContextThreshold = reader
+}
+
+/** The window a session's model runs with: the context tier chosen in the composer, never above the model's own. */
+export async function sessionContextWindow(sessionKey: string, modelWindow: number | null | undefined): Promise<number | null | undefined> {
+  const window = (await readSessionContextThreshold?.(sessionKey))?.window
+  return window && (!modelWindow || window < modelWindow) ? window : modelWindow
 }
 
 async function withSessionContextThreshold<T extends BuildSessionBootstrapBundleDeps>(deps: T): Promise<T> {
@@ -346,7 +352,7 @@ async function withSessionContextThreshold<T extends BuildSessionBootstrapBundle
     ...deps,
     additionalEnv: {
       ...deps.additionalEnv,
-      [CONTEXT_THRESHOLD_ENV]: String(threshold.tokens),
+      ...(threshold.tokens ? { [CONTEXT_THRESHOLD_ENV]: String(threshold.tokens) } : {}),
       [CONTEXT_WINDOW_ENV]: String(threshold.maximum),
     },
   }
