@@ -1,6 +1,6 @@
 import React from 'react';
 import { Unknown } from '@/components/ui/Unknown';
-import { replica, useReplica } from '@/lib/replica';
+import { replica, useReplica, type Reading } from '@/lib/replica';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { invokeOnMachine } from '@renderer/lib/ipc';
 import { Input } from '@renderer/lib/ui/input';
@@ -47,6 +47,35 @@ const sessionTitleModels = replica({
   persist: { maxBytes: 4096, maxEntries: 1 },
 });
 
+function presentTitleModelCatalog(
+  catalog: Reading<ReturnType<typeof parseSessionTitleModelOptions>>,
+  translate: ReturnType<typeof useSessionMessages>['translate'],
+) {
+  // Selectable models come first; each group keeps its catalog order.
+  const ordered = catalog.state === 'value'
+    ? [...catalog.value.filter((option) => !option.requiresMembership), ...catalog.value.filter((option) => option.requiresMembership)]
+    : null;
+
+  function labelOf(value: string): React.ReactNode {
+    if (value === TITLE_MODEL_OFF) return translate('taskDefaults.titleModelOff');
+    if (ordered !== null) return ordered.find((option) => option.id === value)?.displayName ?? value;
+    return catalog.state === 'unknown' ? <Unknown className="w-24" /> : value;
+  }
+
+  function optionsFor(current: string | null | undefined) {
+    const own = current ? [{ id: current, requiresMembership: false }] : [];
+    if (ordered === null) return own;
+    if (current && !ordered.some((option) => option.id === current)) return [...own, ...ordered];
+    return ordered;
+  }
+
+  const defaultModel = SESSION_TITLE_DEFAULT_MODEL;
+  const defaultLabel = ordered !== null
+    ? ordered.find((option) => option.id === defaultModel)?.displayName ?? defaultModel
+    : catalog.state === 'error' ? defaultModel : undefined;
+  return { labelOf, optionsFor, defaultLabel };
+}
+
 /**
  * #7337 用哪个平台模型给新会话起名(按积分计费);「不起名」= 标题留在 harness 起的名或第一句话上。
  * 档位不够的列出来但不能选。
@@ -55,18 +84,7 @@ export const SessionTitleModelRow: React.FC<{ auxiliary?: boolean }> = ({ auxili
   const sessions = useAppSettingsKey('sessions');
   const catalog = useReplica(sessionTitleModels, []);
   const { translate } = useSessionMessages();
-  // 能选的排前面,要会员的排后面(各自保持目录里的顺序):免费档一打开就看得到自己能用的那几个。目录没读到 = null。
-  const ordered = catalog.state === 'value'
-    ? [...catalog.value.filter((option) => !option.requiresMembership), ...catalog.value.filter((option) => option.requiresMembership)]
-    : null;
-  // 目录还没读到时,模型的名字画占位,❌ 画原始 id;读失败才只剩 id 可写。
-  const labelOf = (value: string): React.ReactNode =>
-    value === TITLE_MODEL_OFF
-      ? translate('taskDefaults.titleModelOff')
-      : ordered !== null
-        ? ordered.find((option) => option.id === value)?.displayName ?? value
-        : catalog.state === 'unknown' ? <Unknown className="w-24" /> : value;
-  const defaultLabel = SESSION_TITLE_DEFAULT_MODEL;
+  const { labelOf, optionsFor, defaultLabel } = presentTitleModelCatalog(catalog, translate);
 
   return (
     <SettingsRow
@@ -76,27 +94,23 @@ export const SessionTitleModelRow: React.FC<{ auxiliary?: boolean }> = ({ auxili
         <SettingValue reading={sessions.settings} placeholder="h-8 w-[252px]">
           {({ value }) => {
             const current = value.titleModel;
-            // Options: the catalog's, and the current choice when the catalog does not list it; catalog not read (or failed):
-            // the current choice alone, with the catalog's state said below it.
-            const own = current ? [{ id: current, requiresMembership: false }] : [];
-            const listed: { id: string; requiresMembership: boolean }[] = ordered === null
-              ? own
-              : current && !ordered.some((option) => option.id === current) ? [...own, ...ordered] : ordered;
+            const listed = optionsFor(current);
+            const isRecommended = auxiliary && current === SESSION_TITLE_DEFAULT_MODEL;
             return (
               <>
                 {!auxiliary && <ResetToDefaultButton
                   visible={sessions.isFieldOverridden('titleModel')}
-                  defaultLabel={ordered !== null ? ordered.find((option) => option.id === defaultLabel)?.displayName ?? defaultLabel : catalog.state === 'error' ? defaultLabel : undefined}
+                  defaultLabel={defaultLabel}
                   onReset={() => sessions.resetField('titleModel')}
                   disabled={sessions.isSaving}
                 />}
                 <Select
-                  value={auxiliary && current === SESSION_TITLE_DEFAULT_MODEL ? '__recommended__' : current ?? TITLE_MODEL_OFF}
+                  value={isRecommended ? '__recommended__' : current ?? TITLE_MODEL_OFF}
                   onValueChange={next => { if (next === '__recommended__') sessions.resetField('titleModel'); else sessions.update({ titleModel: next === TITLE_MODEL_OFF ? null : String(next) }) }}
                   disabled={sessions.isSaving}
                 >
                   <SelectTrigger className={auxiliary ? "gg-auxiliary-model-select" : "w-[220px] shrink-0 gap-2"}>
-                    <SelectValue>{auxiliary && current === SESSION_TITLE_DEFAULT_MODEL ? translate('customModels.defaultRecommended') : labelOf(current ?? TITLE_MODEL_OFF)}</SelectValue>
+                    <SelectValue>{isRecommended ? translate('customModels.defaultRecommended') : labelOf(current ?? TITLE_MODEL_OFF)}</SelectValue>
                   </SelectTrigger>
                   <SelectContent align="end" className="min-w-max">
                     {auxiliary && <SelectItem value="__recommended__">{translate('customModels.defaultRecommended')}</SelectItem>}
