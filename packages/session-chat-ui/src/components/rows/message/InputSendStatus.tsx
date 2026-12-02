@@ -12,7 +12,7 @@ function hasSendFailure(item: ChatMessage): boolean {
   return item.sendStatus?.state === 'failed' || item.sendStatus?.state === 'unknown';
 }
 
-function createInputFailureMount(item: Accessor<ChatMessage>) {
+function useInputFailureMount(item: Accessor<ChatMessage>) {
   const commands = useCommands();
   const [failureRoot, setFailureRoot] = createSignal<HTMLElement>();
   const canRetry = () => {
@@ -36,7 +36,7 @@ function createInputFailureMount(item: Accessor<ChatMessage>) {
 /** Sending is an overlay beside the unchanged bubble; waiting or failure adds one measured status line. */
 export function InputSendStatus(props: { item: ChatMessage; right: number; top: number }) {
   const t = useChatTranslator();
-  const failure = createInputFailureMount(() => props.item);
+  const failure = useInputFailureMount(() => props.item);
   return <>
     <Show when={props.item.sendStatus?.state === 'sending'}>
       <svg width="15" height="15" viewBox="0 0 15 15" fill="none" class="gg-ring-march" role="img"
@@ -61,7 +61,7 @@ export function InputSendStatus(props: { item: ChatMessage; right: number; top: 
   </>;
 }
 
-function InputSendFailure(props: { item: ChatMessage; controls: ReturnType<typeof createInputFailureMount> }) {
+function InputSendFailure(props: { item: ChatMessage; controls: ReturnType<typeof useInputFailureMount> }) {
   const t = useChatTranslator();
   const { canRetry, manual, retry, setFailureRoot } = props.controls;
   return <div data-send-state={props.item.sendStatus?.state} role="alert" title={props.item.sendStatus?.error}
