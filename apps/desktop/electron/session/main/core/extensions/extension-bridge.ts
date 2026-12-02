@@ -17,7 +17,7 @@ import { extensionProjections } from './extension-projection-bridge';
 import { closeAppPageResources, layoutAppPageResources } from './app-page-resources';
 import { sendTaskMessage } from './task-message';
 import { rendererDrawingId } from '../../../../foundation/window-drawer';
-import { agentRoster, events, log, notificationFocus, remoteMachines, sessionActions } from '../session-extension-services';
+import { agentRoster, events, listAppProjects, log, notificationFocus, outwardProjectIds, remoteMachines, sessionActions } from '../session-extension-services';
 import { extensionProgramNotifiedChannel } from '@shared/extensions/marketEvents';
 import { knownSessionMachine, type SessionMachine } from './app-programs-elsewhere';
 import {
@@ -1201,15 +1201,13 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
 }
 
 /**
- * A session's (or a local folder's) project as an App is told it: the project's id (its project group's chat id,
- * project-public-id.ts), the same `project:<id>` an agent says; none in no project group. The folder tasks with no
- * project share is `taskHome`. `localId` is what the machine it is on (`deviceId`, null = this computer) records.
+ * Translate a device's local project id to its group chat id. Ungrouped folder tasks report `taskHome`.
+ * `deviceId` is null on this computer.
  */
 async function projectFactsOf(localId: string | null | undefined, deviceId: string | null): Promise<Pick<ExtensionWorkspace, 'projectId' | 'taskHome'>> {
   if (!localId) return {};
   if (isImplicitSessionHomeProjectId(localId)) return { taskHome: true };
-  const { outwardProjectIdsOnMachines } = await import('@main/core/projects/project-public-id');
-  const projectId = await (await outwardProjectIdsOnMachines())(localId, deviceId);
+  const projectId = await (await outwardProjectIds())(localId, deviceId);
   return projectId ? { projectId } : {};
 }
 
@@ -1984,10 +1982,8 @@ const appDispatchHandlers = {
     return { chats: await files.chatsOf({ asAgent: caller.callingAgent ?? caller.filePage({}).asAgent ?? null }) };
   },
   async projectsList() {
-    // The projects this computer has a folder of, as an agent's `project_list` lists them: one per project, by its id
-    // (its project group's chat id, project-public-id.ts) — the `project:<id>` an agent hands an App.
-    const { runProjectAgentAction } = await import('@main/core/projects/project-agent-actions');
-    const rows = await runProjectAgentAction({}, { action: 'project_list' }) as Array<{ project_id: string; name: string }>;
+    // Use the same project group chat ids as `project_list`.
+    const rows = await listAppProjects() as Array<{ project_id: string; name: string }>;
     return { projects: rows.map(({ project_id: id, name }) => ({ id, name, workspace: projectWorkspace(id) })) };
   },
   promptsList(caller, args) { return dispatchPrompts(caller, 'promptsList', args); },

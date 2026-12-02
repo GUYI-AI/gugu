@@ -6,7 +6,6 @@ import * as sessionServices from '../session-extension-services';
 import { getLocalSessionSource } from '@main/core/session-import/host-source';
 import { createLocalGroupOf } from '@main/core/session-history/local-session-group';
 import { findRepoRoot } from '@main/core/session-history/repo-root';
-import { projectRootFolder } from '@main/core/projects/operations/project-folders';
 import { parseRepositoryRef } from '@shared/repository-ref';
 import { sessionPageNumber, type AppSessionGroup, type AppSessionIndex } from '@shared/extensions/app-sessions';
 
@@ -31,8 +30,8 @@ export async function indexSessionsForApp(args: Record<string, unknown>): Promis
     if (typeof args.project !== 'string' || !args.project) return invalid('project is a project id or an absolute directory');
     if (isAbsolute(args.project)) cwd = canonicalPath(args.project);
     else {
-      // A project's id, as `gugu.projects.list()` and agents give it (its project group's chat id): this computer's row of it.
-      const { machineLocalProjectOf } = await import('@main/core/projects/project-public-id');
+      // Resolve the project's group chat id to its local row before reading the root.
+      const [machineLocalProjectOf, projectRootFolder] = await Promise.all([sessionServices.machineLocalProject(), sessionServices.projectRootFolder()]);
       const local = await machineLocalProjectOf(args.project).catch((error: unknown) => {
         throw Object.assign(new Error(error instanceof Error ? error.message : String(error)), { code: 'not-found' });
       });

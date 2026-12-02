@@ -732,8 +732,7 @@ async function localPathOf(page: DesktopFilePage, ref: WorkspaceFileRef, what: s
 
 /** The programs a working copy's file can be opened in on this computer. */
 export async function appOpenInApps(): Promise<Array<{ id: string; label: string }>> {
-  const { appService } = await import('@main/core/app/service');
-  return appService.openInMenu();
+  return (await sessionServices.desktopOpenIn()).openInMenu();
 }
 
 /** 「用 VS Code 打开」: a working copy's file or folder in a program of this computer, as the project's tab menu opens the project. */
@@ -742,7 +741,7 @@ export async function openAppFileIn(page: DesktopFilePage, args: { ref?: unknown
   if (isChat(ref)) throw new AppFileError('invalid', "A chat's file is on no folder of this computer");
   if (!isValidOpenInAppId(args.app)) throw new AppFileError('invalid', 'Say which program, as files.openInApps lists it');
   const target = await localPathOf(page, ref, 'opening', true);
-  const { appService } = await import('@main/core/app/service');
+  const appService = await sessionServices.desktopOpenIn();
   await appService.openIn({ app: args.app, path: target }).catch((error: unknown) => {
     throw new AppFileError('failed', error instanceof Error ? error.message : String(error));
   });

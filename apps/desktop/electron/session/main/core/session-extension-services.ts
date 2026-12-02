@@ -6,12 +6,20 @@ import { sessionHostLocale } from './host-locale';
 const loadDatabase = () => Promise.all([import('../db/client'), import('../db/schema')]);
 
 export { events, log, tapMainEvents, sessionHostLocale as locale };
+export { projectEvents } from './projects/project-events';
+export { sessionEvents } from './sessions/session-events';
 export { changedOnItsMachine, MACHINE_FILE_STREAM, machineFileStreams, openStreamVersion, streamedRange, streamGoesOn } from './files/machine-file-streams';
 export { createWorkspaceUploads, inWorkspace, readWorkspaceChunk, streamFileRange, WorkspaceTransferError, type WorkspaceWriteChunk } from './files/workspace-transfer';
 
 export const fileRuntime = () => import('./extension-file-runtime');
 export const remoteMachines = async () => (await import('./sessions/session-family')).otherMachines;
 export const notificationFocus = async () => (await import('./agent-hooks/notification')).focusAppFromNotification;
+export const machineLocalProject = async () => (await import('./projects/project-public-id')).machineLocalProjectOf;
+export const outwardProjectIds = async () => (await import('./projects/project-public-id')).outwardProjectIdsOnMachines();
+export const projectRootFolder = async () => (await import('./projects/operations/project-folders')).projectRootFolder;
+export const projectFolderOfWorkspace = async (workspaceId: string) => (await import('./projects/operations/project-folders')).projectFolderOfWorkspace(workspaceId);
+export const listAppProjects = async () => (await import('./projects/project-agent-actions')).runProjectAgentAction({}, { action: 'project_list' });
+export const desktopOpenIn = async (): Promise<Pick<typeof import('./app/service').appService, 'openIn' | 'openInMenu'>> => (await import('./app/service')).appService;
 
 export async function sessionActions() {
   const actions = await import('./sessions/session-orchestration');

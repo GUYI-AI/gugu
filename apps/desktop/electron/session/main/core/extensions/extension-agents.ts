@@ -115,8 +115,7 @@ export async function listAgentsForExtension(
     const custom = customModelRefFromOption(model);
     return [id, { model, modelLabel: custom ? custom.modelId ?? 'CLI default model' : await sessionModelLabel(id, decision, harness, runtime) }] as const;
   })));
-  const { outwardProjectIdsOnMachines } = await import('@main/core/projects/project-public-id');
-  const outward = await outwardProjectIdsOnMachines();
+  const outward = await sessionServices.outwardProjectIds();
   const projectIds = await Promise.all(rows.map((row) => (row.session.projectId ? outward(row.session.projectId, row.deviceId) : null)));
   const agents = rows.flatMap((row, index) => {
     const id = row.session.conversationId;
