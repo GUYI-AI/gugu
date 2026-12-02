@@ -98,20 +98,6 @@ type DeviceRpcRequesterOptions = {
   newRequestId?: () => string
 }
 
-function deliverDeviceRpcReply(options: DeviceRpcRequesterOptions, entries: ReadonlyMap<string, Entry>,
-  entry: Entry, deviceId: string, payload: unknown): void {
-  if (entries.get(deviceId) !== entry) return
-  const reply = parseDeviceRpcReply(payload)
-  if (!reply) {
-    options.onEvent?.(deviceId, payload)
-    return
-  }
-  const pending = entry.pending.get(reply.requestId)
-  // 同一条频道上还有别人(手机、别的桌面)的请求与应答:只认自己发出去的那一条。
-  if (!pending || pending.expectedType !== reply.type) return
-  pending.resolve({ result: reply.result, error: reply.error })
-}
-
 export function createDeviceRpcRequester(options: DeviceRpcRequesterOptions): DeviceRpcRequester {
   const entries = new Map<string, Entry>()
   const newRequestId = options.newRequestId ?? (() => globalThis.crypto.randomUUID())
@@ -133,7 +119,14 @@ export function createDeviceRpcRequester(options: DeviceRpcRequesterOptions): De
     if (existing) return existing
     const entry: Entry = { pipe: undefined as unknown as Promise<DeviceRpcPipe>, live: null, pending: new Map() }
     entry.pipe = options.openPipe(deviceId, {
-      onMessage: (payload) => deliverDeviceRpcReply(options, entries, entry, deviceId, payload),
+      onMessage(payload) {
+        if (entries.get(deviceId) !== entry) return
+        const reply = parseDeviceRpcReply(payload)
+        if (!reply) return void options.onEvent?.(deviceId, payload)
+        // Shared channels also carry other callers' replies.
+        const pending = entry.pending.get(reply.requestId)
+        if (pending?.expectedType === reply.type) pending.resolve({ result: reply.result, error: reply.error })
+      },
       onClosed: (error) => drop(deviceId, entry, error),
     })
     entry.pipe.then((pipe) => { entry.live = pipe }, (error: unknown) => drop(deviceId, entry, error))
