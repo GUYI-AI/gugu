@@ -239,7 +239,7 @@ import './stable-mcp-persistence' // load order only: used by ./mcp-startup-host
 import {
   type DesktopGuguMcpHost,
 } from './acp-engine-utils'
-import { startDeviceRuntime } from './device-runtime-start'
+import { createDeviceRuntimeStarter } from './device-runtime-start'
 import './sessionpage/sessionpage-session-agent' // load order only: used by ./session-message-routing
 // 零依赖常量模块:与会话页模块共用同一个 scheme 字面量,不把它抄成两份(见 @@@2374-ext-scheme)。
 import { EXTENSION_SCHEME } from '../src/session/shared/extensions/scheme'
@@ -705,38 +705,36 @@ function deviceActionsRuntime(): DeviceActionsRuntime {
 
 const claimFreeCreditsForOwner = registerDeviceFreeCreditsHost(() => authProvider)
 
-function startDeviceRuntimeWhenRendererReady(): void {
-  startDeviceRuntime({
-    SERVER_MODE,
-    mainWindow: () => mainWindow,
-    desktopAuthProvider,
-    primaryGuguMcpHost: () => primaryGuguMcpHost,
-    setPrimaryGuguMcpHost: (host) => { primaryGuguMcpHost = host },
-    stableMcpPersistence,
-    integrationMcpServersFor: integrationMcp.serversFor,
-    integrationMcpLogger,
-    loadEmdashBridge,
-    deviceRuntimeHost: () => deviceRuntimeHost,
-    setDeviceRuntimeHost: (host) => { deviceRuntimeHost = host },
-    ensureServerTunnelEndpoint,
-    watchOwnerConnections: () => watchOwnerConnections,
-    desktopClosureBootReady: () => desktopClosureBootReady,
-    desktopClosureHost,
-    adoptCloudTaskNames: () => adoptCloudTaskNames,
-    createPrimaryDeviceRpcHandlers,
-    drainProjectFiles,
-    heartbeatRowSources: () => heartbeatRowSources,
-    deviceLabelOption,
-    localCapabilitiesOnce,
-    createDeviceSessionpageBridge,
-    onLocalAgentRosterRemoved,
-    claimFreeCreditsForOwner,
-    emdashBridge: () => emdashBridge,
-    showAuthExpiredNotification,
-    serverAuth: () => serverAuth,
-    serverDeviceRemovedHandler,
-  })
-}
+const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
+  SERVER_MODE,
+  mainWindow: () => mainWindow,
+  desktopAuthProvider,
+  primaryGuguMcpHost: () => primaryGuguMcpHost,
+  setPrimaryGuguMcpHost: (host) => { primaryGuguMcpHost = host },
+  stableMcpPersistence,
+  integrationMcpServersFor: integrationMcp.serversFor,
+  integrationMcpLogger,
+  loadEmdashBridge,
+  deviceRuntimeHost: () => deviceRuntimeHost,
+  setDeviceRuntimeHost: (host) => { deviceRuntimeHost = host },
+  ensureServerTunnelEndpoint,
+  watchOwnerConnections: () => watchOwnerConnections,
+  desktopClosureBootReady: () => desktopClosureBootReady,
+  desktopClosureHost,
+  adoptCloudTaskNames: () => adoptCloudTaskNames,
+  createPrimaryDeviceRpcHandlers,
+  drainProjectFiles,
+  heartbeatRowSources: () => heartbeatRowSources,
+  deviceLabelOption,
+  localCapabilitiesOnce,
+  createDeviceSessionpageBridge,
+  onLocalAgentRosterRemoved,
+  claimFreeCreditsForOwner,
+  emdashBridge: () => emdashBridge,
+  showAuthExpiredNotification,
+  serverAuth: () => serverAuth,
+  serverDeviceRemovedHandler,
+}))
 
 const { localCapabilitiesOnce, getLocalDeviceSelfSnapshot } = createDeviceSelfHost({
   runtimeReady: () => !!deviceRuntimeHost,
