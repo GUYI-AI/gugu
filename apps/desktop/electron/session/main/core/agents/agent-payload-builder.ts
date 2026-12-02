@@ -98,18 +98,41 @@ async function buildOne(
   const hostDep =
     rawHostDep && enrichHostDep ? enrichHostDep(id as DependencyId, rawHostDep) : rawHostDep;
 
-  // Derive top-level fields from resolveActiveInstallation so the row badge always
-  // matches the detail card (both read the used per-installation value).
-  const used = hostDep?.used ?? { kind: 'auto' as const };
-  const usedInst = hostDep ? resolveActiveInstallation(hostDep.installations, used) : undefined;
-  const latestVersion = usedInst?.latestVersion ?? null;
-  const updateAvailable = usedInst?.updateAvailable ?? false;
+  const selected = selectedInstallation(hostDep);
   // 伴随程序(#6335):读数按腿合并。只有一个程序的家这里是 undefined,下面照旧。
   const programs = dependencyManager
     ? foldedCompanionFields(id, dependencyManager, enrichHostDep)
     : undefined;
 
   const reading = hostDep ? readHostDependency(hostDep) : readingFromStatus(state?.status ?? 'missing');
+  return projectAgentPayload(id, provider, { settingsMeta, state, hostDep, descriptor, platform, selected, programs, reading });
+}
+
+function selectedInstallation(hostDep: HostDependency | undefined) {
+  // Derive top-level fields from resolveActiveInstallation so the row badge always
+  // matches the detail card (both read the used per-installation value).
+  const used = hostDep?.used ?? { kind: 'auto' as const };
+  const usedInst = hostDep ? resolveActiveInstallation(hostDep.installations, used) : undefined;
+  const latestVersion = usedInst?.latestVersion ?? null;
+  const updateAvailable = usedInst?.updateAvailable ?? false;
+  return { used, usedInst, latestVersion, updateAvailable };
+}
+
+function projectAgentPayload(
+  id: AgentProviderId,
+  provider: CLIAgentPluginProvider,
+  { settingsMeta, state, hostDep, descriptor, platform, selected, programs, reading }: {
+    settingsMeta: Awaited<ReturnType<typeof providerOverrideSettings.getItemWithMeta>>;
+    state: DependencyState | undefined;
+    hostDep: HostDependency | undefined;
+    descriptor: ReturnType<typeof getDependencyDescriptor>;
+    platform: Platform;
+    selected: ReturnType<typeof selectedInstallation>;
+    programs: ReturnType<typeof foldedCompanionFields>;
+    reading: InstallationReading;
+  },
+): AgentPayload {
+  const { used, usedInst, latestVersion, updateAvailable } = selected;
   return {
     ...buildMetadata(provider),
     status: hostDep ? deriveHostDependencyStatus(hostDep) : (state?.status ?? 'missing'),

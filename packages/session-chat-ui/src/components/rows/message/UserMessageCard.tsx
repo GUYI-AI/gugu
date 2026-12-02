@@ -48,9 +48,20 @@ import {
   userMessageExpandRow,
 } from './user-message.css';
 
-export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars; conversation?: boolean; sender?: () => string | null; bubbleReference?: () => JSX.Element }) {
-  const translate = useChatTranslator();
-  const commands = useCommands();
+type UserMessageCardProps = {
+  data: ChatMessage;
+  ctx: RenderCtx;
+  vars: MessageVars;
+  conversation?: boolean;
+  sender?: () => string | null;
+  bubbleReference?: () => JSX.Element;
+};
+
+function useUserMessageTextMount(
+  props: UserMessageCardProps,
+  commands: ReturnType<typeof useCommands>,
+  hasBubble: () => boolean,
+) {
   const [textRoot, setTextRoot] = createSignal<HTMLDivElement>();
   const [menuRoot, setMenuRoot] = createSignal<HTMLDivElement>();
   // A message of files alone draws no bubble: its file strip carries the message menu (quote, copy, forward) instead.
@@ -64,9 +75,10 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
     const cleanup = mount({ root, menuRoot: bubble, itemId, message: () => props.data, sender: () => props.sender?.() ?? null, commands });
     if (cleanup) onCleanup(cleanup);
   });
-  const turn = useTurnState();
-  const destination = () => props.conversation && props.ctx.measureCtx ? conversationDestinationLayout(props.data, props.ctx.measureCtx(), innerWidth()) : null;
+  return { setTextRoot, setMenuRoot, setStripRoot };
+}
 
+function useUserMessageGeometry(props: UserMessageCardProps) {
   const mCtx = () => props.ctx.measureCtx?.();
   // Layout-resolved geometry (#4874): `base` narrows padding, drops the border
   // and reserves a left gutter. Same helper as measureMessage so the painted
@@ -77,10 +89,13 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
     const c = mCtx();
     return c ? userAvailableWidth(c.width, layout()) : 0;
   };
+  const innerWidth = () => (mCtx() ? userInnerWidth(availableWidth(), vars()) : 0);
+  return { mCtx, layout, vars, availableWidth, innerWidth };
+}
 
+function useUserMessageTurn(props: UserMessageCardProps, commands: ReturnType<typeof useCommands>) {
+  const turn = useTurnState();
   const isCurrent = () => turn.currentMessageId() === props.data.id;
-  /** Whether the bubble is drawn: not for a message of files alone (`stack`/`sent` are declared below; read lazily). */
-  const hasBubble = () => Boolean(!mCtx() || stack() || sent() || props.data.streaming);
   /** 这一条就是正在跑的那一轮 —— 卡片高亮用它，与宿主接没接停止回调无关。 */
   const isGenerating = () => !commands().canDiscardSend?.(props.data.id) && isCurrent() && turn.turnStatus() === 'generating';
   /**
@@ -94,15 +109,30 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
    * ⇒ 现在「没接回调」在结构上等于「不渲染控件」，而不是靠人记得去接。
    */
   const showStop = () => !props.data.guguDelivery && isGenerating() && Boolean(commands().onStop);
+  return { isGenerating, showStop };
+}
 
-  const styleVars = () => ({
-    userCardPadX: vars().userCardPadX,
-    userCardPadY: vars().userCardPadY,
-    cardBorder: vars().cardBorder,
-    attachGap: attachmentGap(),
-  });
+function useUserMessageEditor(
+  props: UserMessageCardProps,
+  commands: ReturnType<typeof useCommands>,
+  { mCtx }: ReturnType<typeof useUserMessageGeometry>,
+) {
+  const edit = () => {
+    if (props.data.guguDelivery) return undefined;
+    const current = commands().editingMessage;
+    return current?.itemId === props.data.id ? current : undefined;
+  };
+  const editorMetrics = () => {
+    const ctx = mCtx();
+    return ctx ? messageEditorMetrics(edit()?.text ?? '', ctx) : { height: 120, textHeight: 48 };
+  };
+  return { edit, editorMetrics };
+}
 
-  const innerWidth = () => (mCtx() ? userInnerWidth(availableWidth(), vars()) : 0);
+function useUserMessageContent(
+  props: UserMessageCardProps,
+  { mCtx, vars, availableWidth, innerWidth }: ReturnType<typeof useUserMessageGeometry>,
+) {
   // One parse path for layout and copy text: a full parse drops the streaming record, so every
   // chunk would re-parse the reply and remount its settled blocks (and lose a selection in them).
   const parse = (ctx: MeasureCtx) => (props.data.streaming ? ctx.caches.parseBlocksStreaming : ctx.caches.parseBlocks)(props.data.id, props.data.text);
@@ -145,12 +175,21 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
     const s = layoutBlockStack(blocks, innerCtx, { isCollapsed: ctx.isCollapsed });
     return s.height + extra + 2 * v.userCardPadY + 2 * v.cardBorder;
   });
-
-  const edit = () => {
-    if (props.data.guguDelivery) return undefined;
-    const current = commands().editingMessage;
-    return current?.itemId === props.data.id ? current : undefined;
+  const plainText = () => {
+    const ctx = mCtx();
+    if (!ctx) return props.data.text;
+    return parse(ctx).map(blockPlainText).join('\n\n');
   };
+  return { streamAnimation, sent, stack, fullContentH, plainText };
+}
+
+function useUserMessageDimensions(
+  props: UserMessageCardProps,
+  { mCtx, layout, vars, availableWidth, innerWidth }: ReturnType<typeof useUserMessageGeometry>,
+  { stack, sent, fullContentH }: ReturnType<typeof useUserMessageContent>,
+  { edit }: ReturnType<typeof useUserMessageEditor>,
+) {
+  const destination = () => props.conversation && props.ctx.measureCtx ? conversationDestinationLayout(props.data, props.ctx.measureCtx(), innerWidth()) : null;
   const attachmentGap = () => messageAttachmentGap(vars(), layout(), fullContentH() > 0 || !!edit());
 
   /**
@@ -185,16 +224,37 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
   // Track the animated clip edge during expand/collapse tween so the bottom
   // border and rounded corners are never hidden by the UnitRow overflow clip.
   const cardH = clipTrackedHeight(props.ctx, clampedH);
+  const styleVars = () => ({
+    userCardPadX: vars().userCardPadX,
+    userCardPadY: vars().userCardPadY,
+    cardBorder: vars().cardBorder,
+    attachGap: attachmentGap(),
+  });
+  return { destination, attachStripH, paintedWidth, isExpanded, isOverflowing, canCollapse, cardH, styleVars };
+}
 
-  const plainText = () => {
-    const ctx = mCtx();
-    if (!ctx) return props.data.text;
-    return parse(ctx).map(blockPlainText).join('\n\n');
-  };
-  const editorMetrics = () => {
-    const ctx = mCtx();
-    return ctx ? messageEditorMetrics(edit()?.text ?? '', ctx) : { height: 120, textHeight: 48 };
-  };
+function useUserMessageCard(props: UserMessageCardProps) {
+  const translate = useChatTranslator();
+  const commands = useCommands();
+  const refs = useUserMessageTextMount(props, commands, () => hasBubble());
+  const turn = useUserMessageTurn(props, commands);
+  const geometry = useUserMessageGeometry(props);
+  /** Whether the bubble is drawn, including while the row waits for its first measurement. */
+  const hasBubble = () => Boolean(!geometry.mCtx() || content.stack() || content.sent() || props.data.streaming);
+  const content = useUserMessageContent(props, geometry);
+  const editor = useUserMessageEditor(props, commands, geometry);
+  const dimensions = useUserMessageDimensions(props, geometry, content, editor);
+  return { ...refs, ...turn, ...geometry, ...content, ...editor, ...dimensions, commands, translate, hasBubble };
+}
+
+type UserMessageViewProps = {
+  message: UserMessageCardProps;
+  state: ReturnType<typeof useUserMessageCard>;
+};
+
+export function UserMessageCard(props: UserMessageCardProps) {
+  const state = useUserMessageCard(props);
+  const { layout, availableWidth, styleVars, attachStripH, paintedWidth, cardH, edit, editorMetrics } = state;
 
   return (
     <div
@@ -209,49 +269,89 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
           : {}),
       }}
     >
-      <Show when={props.data.attachments?.length}>
-        {/* 附件**贴在消息上面**,不在气泡里(#5269,owner 2026-09-10 给的参考是 Kimi 那个形状:
-            附件卡浮在气泡外、上方,气泡只包文字)——从前它长在卡片里,于是卡片被撑成一大块灰。 */}
-        <div
-          ref={setStripRoot}
-          class={`${attachmentStrip} gg-file-rows`}
-          style={{
-            ...fileRowStyle(),
-            height: `${attachStripH()}px`,
-            // `base`:整条右对齐到与气泡同一条边。
-            ...(isDoubleColumnLayout(layout()) ? { 'justify-content': props.conversation && props.data.role === 'assistant' ? 'flex-start' : 'flex-end' } : {}),
-          }}
-        >
-          <For each={props.data.attachments}>
-            {(att) => att.kind === 'annotation' ? <AnnotationChip attachment={att} /> : <AttachmentChip attachment={att} itemId={props.data.id} available={availableWidth()} />}
-          </For>
-        </div>
+      <UserMessageAttachments message={props} state={state} />
+      <Show when={edit()} fallback={<UserMessageReadView message={props} state={state} />}>
+        {(editing) => <UserMessageEditor edit={editing()} height={editorMetrics().height} textHeight={editorMetrics().textHeight} />}
       </Show>
-    <Show when={edit()} fallback={<>
-    {/* 只有附件、没有正文(长文本自动转成的 pasted-text.txt 就是这样):不画气泡 —— 空气泡是一条整行宽的色带。 */}
-    <Show when={hasBubble()}>
+      <InputSendStatus item={props.data} right={isDoubleColumnLayout(layout()) ? paintedWidth() + 6 : 0}
+        top={attachStripH() + (isDoubleColumnLayout(layout()) ? Math.max(0, cardH() - 15) : cardH() + 2)} />
+    </div>
+  );
+}
+
+function UserMessageAttachments(view: UserMessageViewProps) {
+  const props = view.message;
+  const { setStripRoot, attachStripH, layout, availableWidth } = view.state;
+  return (
+    <Show when={props.data.attachments?.length}>
+      {/* 附件**贴在消息上面**,不在气泡里(#5269,owner 2026-09-10 给的参考是 Kimi 那个形状:
+          附件卡浮在气泡外、上方,气泡只包文字)——从前它长在卡片里,于是卡片被撑成一大块灰。 */}
+      <div
+        ref={setStripRoot}
+        class={`${attachmentStrip} gg-file-rows`}
+        style={{
+          ...fileRowStyle(),
+          height: `${attachStripH()}px`,
+          // `base`:整条右对齐到与气泡同一条边。
+          ...(isDoubleColumnLayout(layout()) ? { 'justify-content': props.conversation && props.data.role === 'assistant' ? 'flex-start' : 'flex-end' } : {}),
+        }}
+      >
+        <For each={props.data.attachments}>
+          {(att) => att.kind === 'annotation' ? <AnnotationChip attachment={att} /> : <AttachmentChip attachment={att} itemId={props.data.id} available={availableWidth()} />}
+        </For>
+      </div>
+    </Show>
+  );
+}
+
+function UserMessageReadView(props: UserMessageViewProps) {
+  const state = props.state;
+  return (
+    <>
+      {/* A message with only attachments has no empty text bubble. */}
+      <Show when={state.hasBubble()}>
+        <UserMessageBubble message={props.message} state={state} />
+      </Show>
+      <UserMessageTail message={props.message} state={state} />
+    </>
+  );
+}
+
+function userBubbleStyle(view: UserMessageViewProps): JSX.CSSProperties {
+  const props = view.message;
+  const { styleVars, cardH, destination, layout, paintedWidth, isExpanded, isOverflowing } = view.state;
+  return {
+    ...assignInlineVars(cardVars, pxTokens(styleVars())),
+    height: `${cardH() + (destination()?.height ?? 0)}px`,
+    // 对话布局里人那一侧的字色由 conversation-message.css 给(跟着气泡底色反色),这里只管 agent 那一侧。
+    ...(props.conversation && props.data.role !== 'assistant' ? {} : assignInlineVars({ [themeVars.fgBody]: props.conversation ? themeVars.fg : themeVars.bubbleUserFg, [themeVars.link]: props.conversation ? themeVars.fg : themeVars.bubbleUserFg })),
+    // `base` pill: explicit hug width + right alignment. Left as-is in
+    // classic so the card keeps spanning the column (no inline width).
+    ...(isDoubleColumnLayout(layout())
+      ? { width: `${paintedWidth()}px`, 'margin-left': props.conversation && props.data.role === 'assistant' ? '0' : 'auto' }
+      : {}),
+    // Force overflow:hidden while the UnitRow tween is in flight to avoid
+    // a transient scrollbar mid-animation; restore auto only when expanded
+    // at rest (so the user can scroll long messages).
+    'overflow-y': isCardAnimating(props.ctx) || !isExpanded() ? 'hidden' : 'auto',
+    cursor: !isExpanded() && isOverflowing() ? 'pointer' : 'default',
+  };
+}
+
+function UserMessageBubble(cardProps: UserMessageViewProps) {
+  const props = cardProps.message;
+  const {
+    setMenuRoot, setTextRoot, isExpanded, isOverflowing, isGenerating, plainText, destination, cardH,
+    vars, streamAnimation, stack, sent, mCtx, innerWidth, showStop, commands, translate,
+  } = cardProps.state;
+  return (
     <div
       ref={setMenuRoot}
       data-user-card={props.data.id}
       data-conversation-bubble-key={props.conversation ? conversationBubbleKey(props.data) : undefined}
       data-user-card-expandable={props.conversation && !isExpanded() && isOverflowing() ? 'true' : undefined}
       class={`${card({ state: isOverflowing() && !isExpanded() ? 'overflowing' : 'static', current: isGenerating() })} ${userCardGroup}`}
-      style={{
-        ...assignInlineVars(cardVars, pxTokens(styleVars())),
-        height: `${cardH() + (destination()?.height ?? 0)}px`,
-        // 对话布局里人那一侧的字色由 conversation-message.css 给(跟着气泡底色反色),这里只管 agent 那一侧。
-        ...(props.conversation && props.data.role !== 'assistant' ? {} : assignInlineVars({ [themeVars.fgBody]: props.conversation ? themeVars.fg : themeVars.bubbleUserFg, [themeVars.link]: props.conversation ? themeVars.fg : themeVars.bubbleUserFg })),
-        // `base` pill: explicit hug width + right alignment. Left as-is in
-        // classic so the card keeps spanning the column (no inline width).
-        ...(isDoubleColumnLayout(layout())
-          ? { width: `${paintedWidth()}px`, 'margin-left': props.conversation && props.data.role === 'assistant' ? '0' : 'auto' }
-          : {}),
-        // Force overflow:hidden while the UnitRow tween is in flight to avoid
-        // a transient scrollbar mid-animation; restore auto only when expanded
-        // at rest (so the user can scroll long messages).
-        'overflow-y': isCardAnimating(props.ctx) || !isExpanded() ? 'hidden' : 'auto',
-        cursor: !isExpanded() && isOverflowing() ? 'pointer' : 'default',
-      }}
+      style={userBubbleStyle(cardProps)}
     >
       <div class={srOnly} role="note" aria-label={plainText()} />
       <div ref={setTextRoot} data-conversation-text={props.conversation ? props.data.id : undefined}
@@ -286,34 +386,35 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
         </button>
       </Show>
     </div>
-    </Show>
-    <Show when={!stack() && !props.data.streaming && Boolean(props.data.attachments?.length) && destination()}>{target =>
-      <div data-attachment-destination style={{ display: 'flex', 'justify-content': props.data.role === 'assistant' ? 'flex-start' : 'flex-end' }}>
-        <ConversationDestination text={target().text} width={target().width} />
-      </div>
-    }</Show>
-    {/* 对话布局里气泡折着:气泡下面单起一行「展开全文」,再下面才是时间那一行(owner 定稿 0 号图)。点了和点气泡一样展开(ChatRoot 认 `data-expand-user-card`)。 */}
-    <Show when={props.conversation && isOverflowing() && !isExpanded()}>
-      <div class={userMessageExpandRow} style={{ height: `${CONVERSATION_EXPAND_H}px` }}>
-        <button type="button" class={userMessageExpand} data-expand-user-card={props.data.id}
-          data-conversation-bubble-key={conversationBubbleKey(props.data)}>{translate('transcript.showFullText')}</button>
-      </div>
-    </Show>
-    <Show when={!props.conversation || conversationTailLane(props.data, canCollapse()) !== 'none'}>
-    <UserMessageActions itemId={props.data.id} text={props.data.text} at={props.data.at}
-      gap={actionGap(layout())}
-      collapse={canCollapse() ? { bubbleKey: conversationBubbleKey(props.data), anchorId: props.data.id } : undefined}
-      generating={isGenerating()} readOnly={Boolean(props.data.guguDelivery) || (props.conversation && props.data.role === 'assistant')} vars={props.vars} />
-    </Show>
-    </>}>
-      {(editing) => <UserMessageEditor edit={editing()} height={editorMetrics().height} textHeight={editorMetrics().textHeight} />}
-    </Show>
-    <InputSendStatus item={props.data} right={isDoubleColumnLayout(layout()) ? paintedWidth() + 6 : 0}
-      top={attachStripH() + (isDoubleColumnLayout(layout()) ? Math.max(0, cardH() - 15) : cardH() + 2)} />
-    </div>
   );
 }
 
+function UserMessageTail(view: UserMessageViewProps) {
+  const props = view.message;
+  const { stack, destination, isOverflowing, isExpanded, canCollapse, layout, isGenerating, translate } = view.state;
+  return (
+    <>
+      <Show when={!stack() && !props.data.streaming && Boolean(props.data.attachments?.length) && destination()}>{target =>
+        <div data-attachment-destination style={{ display: 'flex', 'justify-content': props.data.role === 'assistant' ? 'flex-start' : 'flex-end' }}>
+          <ConversationDestination text={target().text} width={target().width} />
+        </div>
+      }</Show>
+      {/* 对话布局里气泡折着:气泡下面单起一行「展开全文」,再下面才是时间那一行(owner 定稿 0 号图)。点了和点气泡一样展开(ChatRoot 认 `data-expand-user-card`)。 */}
+      <Show when={props.conversation && isOverflowing() && !isExpanded()}>
+        <div class={userMessageExpandRow} style={{ height: `${CONVERSATION_EXPAND_H}px` }}>
+          <button type="button" class={userMessageExpand} data-expand-user-card={props.data.id}
+            data-conversation-bubble-key={conversationBubbleKey(props.data)}>{translate('transcript.showFullText')}</button>
+        </div>
+      </Show>
+      <Show when={!props.conversation || conversationTailLane(props.data, canCollapse()) !== 'none'}>
+        <UserMessageActions itemId={props.data.id} text={props.data.text} at={props.data.at}
+          gap={actionGap(layout())}
+          collapse={canCollapse() ? { bubbleKey: conversationBubbleKey(props.data), anchorId: props.data.id } : undefined}
+          generating={isGenerating()} readOnly={Boolean(props.data.guguDelivery) || (props.conversation && props.data.role === 'assistant')} vars={props.vars} />
+      </Show>
+    </>
+  );
+}
 
 /** A comment sent with the words: a file row naming what it points at, the comment on its second line. Nothing to open. */
 function AnnotationChip(props: { attachment: ChatAttachment }) {
@@ -329,12 +430,35 @@ function AnnotationChip(props: { attachment: ChatAttachment }) {
   );
 }
 
+type AttachmentChipProps = { attachment: ChatAttachment; itemId: string; available: number };
+
+function openAttachment(
+  props: AttachmentChipProps,
+  commands: ReturnType<typeof useCommands>,
+  isImage: () => boolean,
+  dataUrl: () => string | undefined,
+  e: MouseEvent & { currentTarget: HTMLButtonElement },
+) {
+  e.stopPropagation();
+  // A file opens where its link says; a picture opens in the viewer at once, out of the thumbnail drawn here.
+  if (props.attachment.href && !isImage()) {
+    commands().onOpenLink?.(props.attachment.href);
+    return;
+  }
+  commands().onViewAttachment?.({
+    attachment: { ...props.attachment, ...(dataUrl() ? { dataUrl: dataUrl() } : {}) },
+    itemId: props.itemId,
+    source: 'user-message',
+    thumb: e.currentTarget.querySelector('img') ?? undefined,
+  });
+}
+
 /**
  * 一枚附件 = 一条文件行(`@gugu/session-shared/file-row`):文件是图标 + 名字 + 扩展名;图片是一张图,
  * 像群聊气泡那样按原图比例画(框是 `fileRowBox`,量高读的同一个),不知道宽高的图完整放进定高的框。
  * 点开是同一个回调,宿主按 kind 分岔(图 → 看图、文件 → 用它该用的方式打开)。
  */
-function AttachmentChip(props: { attachment: ChatAttachment; itemId: string; available: number }) {
+function AttachmentChip(props: AttachmentChipProps) {
   const commands = useCommands();
   const translate = useChatTranslator();
   const isImage = () => props.attachment.kind !== 'file';
@@ -362,20 +486,7 @@ function AttachmentChip(props: { attachment: ChatAttachment; itemId: string; ava
         isImage() ? 'transcript.viewImage' : 'transcript.viewAttachment',
         { name: props.attachment.name }
       )}
-      onClick={(e) => {
-        e.stopPropagation();
-        // A file opens where its link says; a picture opens in the viewer at once, out of the thumbnail drawn here.
-        if (props.attachment.href && !isImage()) {
-          commands().onOpenLink?.(props.attachment.href);
-          return;
-        }
-        commands().onViewAttachment?.({
-          attachment: { ...props.attachment, ...(dataUrl() ? { dataUrl: dataUrl() } : {}) },
-          itemId: props.itemId,
-          source: 'user-message',
-          thumb: e.currentTarget.querySelector('img') ?? undefined,
-        });
-      }}
+      onClick={(e) => openAttachment(props, commands, isImage, dataUrl, e)}
     >
       <Show
         when={isImage() && dataUrl()}

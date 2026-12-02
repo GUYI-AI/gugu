@@ -590,6 +590,56 @@ describe('ProjectManagerStore project creation', () => {
     expect(projectStore?.error).toBe(project.path);
   });
 
+  it.each([
+    { error: { type: 'path-not-found', path: '/gone' }, message: '/gone', code: 'path-not-found' },
+    { error: { type: 'error', message: 'Open failed' }, message: 'Open failed', code: undefined },
+  ])('keeps the open failure details for $error.type', async ({ error, message, code }) => {
+    const project = localProject();
+    mocks.openProject.mockResolvedValueOnce({ success: false, error });
+    const store = new ProjectManagerStore(() => appState.navigation);
+    store.projects.set(project.id, createUnmountedProject(project, 'idle'));
+
+    await store.mountProject(project.id);
+
+    expect(store.projects.get(project.id)).toMatchObject({ phase: 'error', error: message, errorCode: code });
+  });
+
+  it('shares an opening promise and clears its error and in-flight entry on retry', async () => {
+    const project = localProject();
+    const store = new ProjectManagerStore(() => appState.navigation);
+    store.projects.set(project.id, createUnmountedProject(project, 'idle'));
+    const rejected = new Error('Mount disconnected');
+    mocks.openProject
+      .mockRejectedValueOnce(rejected)
+      .mockResolvedValueOnce({ success: false, error: { type: 'path-not-found', path: '/retry' } });
+
+    const first = store.mountProject(project.id);
+    expect(store.mountProject(project.id)).toBe(first);
+    expect(mocks.openProject).toHaveBeenCalledTimes(1);
+    await expect(first).rejects.toBe(rejected);
+    expect(store.projects.get(project.id)).toMatchObject({ phase: 'error', error: rejected.message, errorCode: undefined });
+
+    const retry = store.mountProject(project.id);
+    expect(retry).not.toBe(first);
+    expect(store.projects.get(project.id)).toMatchObject({ phase: 'opening', error: undefined, errorCode: undefined });
+    await retry;
+    expect(mocks.openProject).toHaveBeenCalledTimes(2);
+    expect(store.projects.get(project.id)).toMatchObject({ phase: 'error', error: '/retry', errorCode: 'path-not-found' });
+  });
+
+  it('does not put a mount result back after the project was removed', async () => {
+    const project = localProject();
+    const store = new ProjectManagerStore(() => appState.navigation);
+    store.projects.set(project.id, createUnmountedProject(project, 'idle'));
+    mocks.openProject.mockResolvedValueOnce(okProject(project));
+
+    const mount = store.mountProject(project.id);
+    store.projects.delete(project.id);
+    await mount;
+
+    expect(store.projects.has(project.id)).toBe(false);
+  });
+
   it('marks project creation as failed when the project RPC returns a typed error', async () => {
     mocks.createProject.mockResolvedValueOnce({
       success: false,

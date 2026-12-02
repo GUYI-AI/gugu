@@ -69,21 +69,7 @@ export function OneLineInstall({
 
   const command = info ? (useWget ? info.installCommandWget : info.installCommand) : null
 
-  // 命令一到就把焦点放到「复制」上 —— 这一块的第一件事就是复制它。只在焦点还停在这块本身(展开时放在那儿的)
-  // 或掉到了 body 上时才挪,❌ 抢走人已经放到别处的焦点;只挪第一次,切 wget 不再挪。
-  const rootRef = useRef<HTMLDivElement>(null)
-  const copyRef = useRef<HTMLButtonElement>(null)
-  const focusedCopy = useRef(false)
-  useEffect(() => {
-    const root = rootRef.current
-    const button = copyRef.current
-    if (!command || !root || !button || focusedCopy.current) return
-    focusedCopy.current = true
-    const doc = root.ownerDocument
-    const active = doc.activeElement
-    const panel = root.closest('[data-testid="settings-add-server-panel"]')
-    if (!active || active === doc.body || active === panel) button.focus()
-  }, [command])
+  const { rootRef, copyRef } = useInstallCommandFocus(command)
 
   return (
     <div ref={rootRef} className="flex flex-col gap-3" data-testid="add-server-one-line">
@@ -129,4 +115,23 @@ export function OneLineInstall({
       </div>
     </div>
   )
+}
+
+function useInstallCommandFocus(command: string | null) {
+  // 命令一到就把焦点放到「复制」上 —— 这一块的第一件事就是复制它。只在焦点还停在这块本身(展开时放在那儿的)
+  // 或掉到了 body 上时才挪,❌ 抢走人已经放到别处的焦点;只挪第一次,切 wget 不再挪。
+  const rootRef = useRef<HTMLDivElement>(null)
+  const copyRef = useRef<HTMLButtonElement>(null)
+  const focusedCopy = useRef(false)
+  useEffect(() => {
+    const root = rootRef.current
+    const button = copyRef.current
+    if (!command || !root || !button || focusedCopy.current) return
+    focusedCopy.current = true
+    const doc = root.ownerDocument
+    const active = doc.activeElement
+    const panel = root.closest('[data-testid="settings-add-server-panel"]')
+    if (!active || active === doc.body || active === panel) button.focus()
+  }, [command])
+  return { rootRef, copyRef }
 }

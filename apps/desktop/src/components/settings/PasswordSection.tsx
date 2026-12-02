@@ -93,6 +93,18 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
   if (view.kind === 'request') return <><RequestedForm key={view.requestId} requestId={view.requestId} {...props} />{offer}</>
   if (view.kind === 'detail' && item) return <><CredentialDetail key={item.reference.id} item={item} {...props} />{offer}</>
   if (view.kind === 'grants' && item && snapshot) return <><GrantsPage {...props} item={item} snapshot={snapshot} />{offer}</>
+  return <PasswordList t={t} vault={vault} snapshot={snapshot} busy={busy} error={error} go={go}
+    query={query} setQuery={setQuery} actionsHost={actionsHost} offer={offer} />
+}
+
+function PasswordList({ t, vault, snapshot, busy, error, go, query, setQuery, actionsHost, offer }: Pick<ScreenProps, 'snapshot' | 'busy' | 'error' | 'go'> & {
+  t: TFunction<'settings'>
+  vault: Reading<PasswordSnapshot>
+  query: string
+  setQuery(value: string): void
+  actionsHost?: () => HTMLElement | null
+  offer: ReactNode
+}) {
   const add = <Button variant="primary" disabled={busy} onClick={() => go({ kind: 'form' })}>{t('passwords.add')}</Button>
   const slot = actionsHost?.()
   const listed = snapshot?.items.filter(value => !query.trim() || matches(value, query))
@@ -155,30 +167,8 @@ function CredentialForm({ item, request, busy, run, go, error }: ScreenProps & {
   const back = () => go(item ? { kind: 'detail', id: item.reference.id } : { kind: 'list' })
   useSettingsDetail(editing ? `password-edit:${item.reference.id}` : 'password-add', editing ? title(item) : t('passwords.addTitle'), back)
   const draft = request?.draft
-  const [origin, setOrigin] = useState(item?.origin ?? draft?.origin ?? '')
-  const [name, setName] = useState(draft?.name ?? item?.name ?? '')
-  // A non-secret account is not secret from the person either: editing starts from it.
-  const [account, setAccount] = useState(draft?.account || item?.account || '')
-  const [accountSecret, setAccountSecret] = useState(draft?.accountSecret ?? item?.accountSecret ?? false)
-  const [password, setPassword] = useState(draft?.password ?? '')
-  // Other websites it may be filled into: added when the person allows one on a request card, removed here.
-  const [sites, setSites] = useState<string[]>(item?.sites ?? [])
-  const [shown, setShown] = useState(false)
-  // A credential without a login (an API key) does not carry two empty rows; they come back on request.
-  const [login, setLogin] = useState(!item || !!item.maskedAccount || !!item.account || item.hasPassword || !!draft?.account || !!draft?.password)
-  // Editing pre-fills names and non-secret values; secret values stay blank, and blank keeps the stored value. An
-  // Agent's proposal fills in what it sent, with the secret marks it proposed (the person decides).
-  const [fields, setFields] = useState<PasswordField[]>(() => {
-    const stored = (item?.fields ?? []).map(field => {
-      const proposed = draft?.fields.find(value => value.id === field.id)
-      return { id: field.id, name: field.name, value: proposed?.value || field.value || '', secret: proposed?.secret ?? field.secret }
-    })
-    return [...stored, ...(draft?.fields ?? []).filter(field => !stored.some(value => value.id === field.id)).map(field => ({ ...field, secret: field.secret ?? true }))]
-  })
-  // New values the Agent left for the person to fill in.
-  const missing = (field: PasswordField) => !!draft && !field.value && !item?.fields.some(value => value.id === field.id)
-  useEffect(() => () => { setPassword(''); setAccount(''); setFields([]) }, [])
-  const keep = editing ? '••••••••' : undefined
+  const values = useCredentialInputs(item, draft)
+  const { origin, name, account, accountSecret, password, sites, fields, setPassword } = values
   const submit = async () => {
     const result = await run({ type: 'save', origin: origin.trim(), name: name.trim(), account, accountSecret, password,
       fields: fields.filter(field => field.name.trim()).map(field => ({ ...field, name: field.name.trim(), secret: field.secret ?? true })), sites, reference: item?.reference, requestId: request?.id })
@@ -191,34 +181,12 @@ function CredentialForm({ item, request, busy, run, go, error }: ScreenProps & {
   return <SettingsPage data-testid="password-form">
     {draft && <SettingsNote>{t(editing ? 'passwords.requestEdit' : 'passwords.requestSave', { agent: draft.agentName })}</SettingsNote>}
     <form className="contents" onSubmit={event => { event.preventDefault(); void submit() }}>
+      <CredentialIdentityRows t={t} values={values} originLocked={!!draft} />
       <SettingsGroup>
-        <SettingsRow className={ROW} title={t('passwords.name')} control={control(<Field.Input variant="bare" className={INLINE} aria-label={t('passwords.name')} value={name} placeholder={t('passwords.namePlaceholder')} onChange={event => setName(event.target.value)} />)} />
-        <SettingsRow className={ROW} title={t('passwords.website')} control={control(<Field.Input variant="bare" className={INLINE} required type="url" aria-label={t('passwords.website')} value={origin} readOnly={!!draft} placeholder="https://example.com" onChange={event => setOrigin(event.target.value)} />)} />
-        {!!sites.length && <SettingsRow title={t('passwords.alsoFills')} control={<div className="flex w-[400px] flex-wrap gap-1 pl-2">
-          {sites.map(site => <span key={site} className="group/site flex h-6 items-center rounded-full bg-[var(--hover)] pl-2 pr-1 text-[length:var(--font-caption)]">{host(site)}
-            <IconButton size="sm" aria-label={t('passwords.stopFilling', { site: host(site) })} className="!size-4 text-[var(--text-secondary)] opacity-0 hover:text-[var(--fg)] focus-visible:opacity-100 group-hover/site:opacity-100 [@media(hover:none)]:opacity-100"
-              onClick={() => setSites(list => list.filter(value => value !== site))}><X size={11} aria-hidden="true" /></IconButton></span>)}
-        </div>} />}
-      </SettingsGroup>
-      <SettingsGroup>
-        {login && <SettingsRow className={ROW} title={t('passwords.account')} control={control(<Field.Input variant="bare" className={INLINE} aria-label={t('passwords.account')} autoComplete="off" type={accountSecret ? 'password' : 'text'} value={account}
-          placeholder={editing && accountSecret && item.maskedAccount ? keep : t('passwords.accountPlaceholder')} onChange={event => setAccount(event.target.value)} />,
-          secretMark(t, t('passwords.account'), accountSecret, setAccountSecret))} />}
-        {login && <SettingsRow className={ROW} title={t('passwords.password')} control={control(
-          <Field.Input variant="bare" className={INLINE} aria-label={t('passwords.password')} type={shown ? 'text' : 'password'} autoComplete="new-password" value={password} placeholder={editing && item.hasPassword ? keep : t('passwords.password')} onChange={event => setPassword(event.target.value)} />,
-          !!password && <IconButton key="show" size="sm" aria-label={t(shown ? 'passwords.hidePassword' : 'passwords.showPassword')} onClick={() => setShown(value => !value)}>{shown ? <EyeOff /> : <Eye />}</IconButton>)} />}
-        {fields.map((field, index) => <SettingsRow key={field.id} className={ROW}
-          title={<div className="-ml-2 w-[180px]"><Field.Input variant="bare" className={INLINE} aria-label={t('passwords.fieldName')} value={field.name} placeholder={t('passwords.fieldNamePlaceholder')} onChange={event => setFields(list => list.map((value, at) => at === index ? { ...value, name: event.target.value } : value))} /></div>}
-          control={control(
-            <Field.Input variant="bare" className={INLINE} aria-label={t('passwords.fieldValue', { name: field.name || t('passwords.thisField') })} type={field.secret === false ? 'text' : 'password'} autoComplete="off" value={field.value} required={missing(field)}
-              placeholder={missing(field) ? t('passwords.toFill') : field.secret !== false ? (item?.fields.some(value => value.id === field.id) ? keep : t('passwords.secretValue')) : t('passwords.value')}
-              onChange={event => setFields(list => list.map((value, at) => at === index ? { ...value, value: event.target.value } : value))} />,
-            secretMark(t, field.name || t('passwords.thisField'), field.secret !== false, value => setFields(list => list.map((entry, at) => at === index ? { ...entry, secret: value } : entry))),
-            <IconButton key="remove" size="sm" aria-label={t('passwords.removeField', { name: field.name || t('passwords.thisField') })} onClick={() => setFields(list => list.filter((_, at) => at !== index))}><Trash /></IconButton>)} />)}
-        <SettingsRow title={<div className="-ml-2 flex gap-1">
-          <Button variant="ghost" size="sm" onClick={() => setFields(list => [...list, { id: crypto.randomUUID(), name: '', value: '', secret: true }])}><Plus size={14} aria-hidden="true" />{t('passwords.addField')}</Button>
-          {!login && <Button variant="ghost" size="sm" onClick={() => setLogin(true)}><Plus size={14} aria-hidden="true" />{t('passwords.addLogin')}</Button>}
-        </div>} />
+        <CredentialLoginRows t={t} values={values} item={item} />
+        {fields.map((field, index) => <CredentialFieldRow key={field.id} t={t}
+          item={item} draft={draft} field={field} index={index} setFields={values.setFields} />)}
+        <CredentialAddRow t={t} values={values} />
       </SettingsGroup>
       {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
       <div className="flex justify-end gap-2">
@@ -227,6 +195,117 @@ function CredentialForm({ item, request, busy, run, go, error }: ScreenProps & {
       </div>
     </form>
   </SettingsPage>
+}
+
+function useCredentialInputs(item: PasswordItem | undefined, draft: PasswordSaveDraft | undefined) {
+  const [origin, setOrigin] = useState(item?.origin ?? draft?.origin ?? '')
+  const [name, setName] = useState(draft?.name ?? item?.name ?? '')
+  const loginValues = useCredentialLoginValues(item, draft)
+  const { setAccount, setPassword } = loginValues
+  // Other websites it may be filled into: added when the person allows one on a request card, removed here.
+  const [sites, setSites] = useState<string[]>(item?.sites ?? [])
+  const [shown, setShown] = useState(false)
+  // A credential without a login (an API key) does not carry two empty rows; they come back on request.
+  const [login, setLogin] = useState(hasCredentialLogin(item, draft))
+  // Editing pre-fills names and non-secret values; secret values stay blank, and blank keeps the stored value. An
+  // Agent's proposal fills in what it sent, with the secret marks it proposed (the person decides).
+  const [fields, setFields] = useState<PasswordField[]>(() => initialCredentialFields(item, draft))
+  useEffect(() => () => { setPassword(''); setAccount(''); setFields([]) }, [setPassword, setAccount])
+  return {
+    origin, setOrigin, name, setName, ...loginValues,
+    sites, setSites, shown, setShown, login, setLogin, fields, setFields,
+  }
+}
+
+function useCredentialLoginValues(item: PasswordItem | undefined, draft: PasswordSaveDraft | undefined) {
+  // A non-secret account is not secret from the person either: editing starts from it.
+  const [account, setAccount] = useState(draft?.account || item?.account || '')
+  const [accountSecret, setAccountSecret] = useState(draft?.accountSecret ?? item?.accountSecret ?? false)
+  const [password, setPassword] = useState(draft?.password ?? '')
+  return { account, setAccount, accountSecret, setAccountSecret, password, setPassword }
+}
+
+function hasCredentialLogin(item: PasswordItem | undefined, draft: PasswordSaveDraft | undefined): boolean {
+  return !item || !!item.maskedAccount || !!item.account || item.hasPassword || !!draft?.account || !!draft?.password
+}
+
+function initialCredentialFields(item: PasswordItem | undefined, draft: PasswordSaveDraft | undefined): PasswordField[] {
+  const stored = (item?.fields ?? []).map(field => {
+    const proposed = draft?.fields.find(value => value.id === field.id)
+    return { id: field.id, name: field.name, value: proposed?.value || field.value || '', secret: proposed?.secret ?? field.secret }
+  })
+  return [...stored, ...(draft?.fields ?? []).filter(field => !stored.some(value => value.id === field.id)).map(field => ({ ...field, secret: field.secret ?? true }))]
+}
+
+type CredentialInputs = ReturnType<typeof useCredentialInputs>
+
+function CredentialIdentityRows({ t, values, originLocked }: {
+  t: TFunction<'settings'>
+  values: Pick<CredentialInputs, 'origin' | 'setOrigin' | 'name' | 'setName' | 'sites' | 'setSites'>
+  originLocked: boolean
+}) {
+  const { name, setName, origin, setOrigin, sites, setSites } = values
+  return (
+    <SettingsGroup>
+      <SettingsRow className={ROW} title={t('passwords.name')} control={control(<Field.Input variant="bare" className={INLINE} aria-label={t('passwords.name')} value={name} placeholder={t('passwords.namePlaceholder')} onChange={event => setName(event.target.value)} />)} />
+      <SettingsRow className={ROW} title={t('passwords.website')} control={control(<Field.Input variant="bare" className={INLINE} required type="url" aria-label={t('passwords.website')} value={origin} readOnly={originLocked} placeholder="https://example.com" onChange={event => setOrigin(event.target.value)} />)} />
+      {!!sites.length && <SettingsRow title={t('passwords.alsoFills')} control={<div className="flex w-[400px] flex-wrap gap-1 pl-2">
+        {sites.map(site => <span key={site} className="group/site flex h-6 items-center rounded-full bg-[var(--hover)] pl-2 pr-1 text-[length:var(--font-caption)]">{host(site)}
+          <IconButton size="sm" aria-label={t('passwords.stopFilling', { site: host(site) })} className="!size-4 text-[var(--text-secondary)] opacity-0 hover:text-[var(--fg)] focus-visible:opacity-100 group-hover/site:opacity-100 [@media(hover:none)]:opacity-100"
+            onClick={() => setSites(list => list.filter(value => value !== site))}><X size={11} aria-hidden="true" /></IconButton></span>)}
+      </div>} />}
+    </SettingsGroup>
+  )
+}
+
+function CredentialLoginRows({ t, values, item }: {
+  t: TFunction<'settings'>
+  values: Pick<CredentialInputs, 'login' | 'account' | 'setAccount' | 'accountSecret' | 'setAccountSecret' | 'password' | 'setPassword' | 'shown' | 'setShown'>
+  item?: PasswordItem
+}) {
+  const { login, account, setAccount, accountSecret, setAccountSecret, password, setPassword, shown, setShown } = values
+  const editing = !!item
+  const keep = editing ? '••••••••' : undefined
+  return <>
+    {login && <SettingsRow className={ROW} title={t('passwords.account')} control={control(<Field.Input variant="bare" className={INLINE} aria-label={t('passwords.account')} autoComplete="off" type={accountSecret ? 'password' : 'text'} value={account}
+      placeholder={editing && accountSecret && item.maskedAccount ? keep : t('passwords.accountPlaceholder')} onChange={event => setAccount(event.target.value)} />,
+      secretMark(t, t('passwords.account'), accountSecret, setAccountSecret))} />}
+    {login && <SettingsRow className={ROW} title={t('passwords.password')} control={control(
+      <Field.Input variant="bare" className={INLINE} aria-label={t('passwords.password')} type={shown ? 'text' : 'password'} autoComplete="new-password" value={password} placeholder={editing && item.hasPassword ? keep : t('passwords.password')} onChange={event => setPassword(event.target.value)} />,
+      !!password && <IconButton key="show" size="sm" aria-label={t(shown ? 'passwords.hidePassword' : 'passwords.showPassword')} onClick={() => setShown(value => !value)}>{shown ? <EyeOff /> : <Eye />}</IconButton>)} />}
+  </>
+}
+
+function CredentialFieldRow({ t, item, draft, field, index, setFields }: {
+  t: TFunction<'settings'>
+  item?: PasswordItem
+  draft?: PasswordSaveDraft
+  field: PasswordField
+  index: number
+  setFields: CredentialInputs['setFields']
+}) {
+  // New values the Agent left for the person to fill in.
+  const missing = !!draft && !field.value && !item?.fields.some(value => value.id === field.id)
+  const keep = item ? '••••••••' : undefined
+  return <SettingsRow className={ROW}
+    title={<div className="-ml-2 w-[180px]"><Field.Input variant="bare" className={INLINE} aria-label={t('passwords.fieldName')} value={field.name} placeholder={t('passwords.fieldNamePlaceholder')} onChange={event => setFields(list => list.map((value, at) => at === index ? { ...value, name: event.target.value } : value))} /></div>}
+    control={control(
+      <Field.Input variant="bare" className={INLINE} aria-label={t('passwords.fieldValue', { name: field.name || t('passwords.thisField') })} type={field.secret === false ? 'text' : 'password'} autoComplete="off" value={field.value} required={missing}
+        placeholder={missing ? t('passwords.toFill') : field.secret !== false ? (item?.fields.some(value => value.id === field.id) ? keep : t('passwords.secretValue')) : t('passwords.value')}
+        onChange={event => setFields(list => list.map((value, at) => at === index ? { ...value, value: event.target.value } : value))} />,
+      secretMark(t, field.name || t('passwords.thisField'), field.secret !== false, value => setFields(list => list.map((entry, at) => at === index ? { ...entry, secret: value } : entry))),
+      <IconButton key="remove" size="sm" aria-label={t('passwords.removeField', { name: field.name || t('passwords.thisField') })} onClick={() => setFields(list => list.filter((_, at) => at !== index))}><Trash /></IconButton>)} />
+}
+
+function CredentialAddRow({ t, values }: {
+  t: TFunction<'settings'>
+  values: Pick<CredentialInputs, 'login' | 'setLogin' | 'setFields'>
+}) {
+  const { login, setLogin, setFields } = values
+  return <SettingsRow title={<div className="-ml-2 flex gap-1">
+    <Button variant="ghost" size="sm" onClick={() => setFields(list => [...list, { id: crypto.randomUUID(), name: '', value: '', secret: true }])}><Plus size={14} aria-hidden="true" />{t('passwords.addField')}</Button>
+    {!login && <Button variant="ghost" size="sm" onClick={() => setLogin(true)}><Plus size={14} aria-hidden="true" />{t('passwords.addLogin')}</Button>}
+  </div>} />
 }
 
 function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: PasswordItem }) {
@@ -241,15 +320,6 @@ function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: 
     const reply = await run({ type: 'reveal', reference: item.reference })
     if (reply?.secrets) setSecrets(reply.secrets)
   }
-  const eye = <IconButton size="sm" aria-label={t(secrets ? 'passwords.hide' : 'passwords.showVerified')} disabled={busy} onClick={() => { void reveal() }}>{secrets ? <EyeOff /> : <Eye />}</IconButton>
-  const hidden = <span className="tracking-widest text-[var(--text-secondary)]">••••••••</span>
-  // The eye shows when you point at the row; a value on screen keeps its eye so it can be hidden again.
-  const value = (text: string | undefined, secret?: boolean) => <div className="flex items-center gap-1">
-    {secret && <span className={secrets ? 'flex' : 'flex opacity-0 transition-opacity duration-[var(--dur-fast)] group-focus-within/row:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'}>{eye}</span>}
-    <span className="select-text">{text ?? hidden}</span></div>
-  /** A secret value's name carries a lock; what the lock means is said where it is set (the edit form). */
-  const named = (name: string, secret: boolean) => secret
-    ? <span className="flex items-center gap-1">{name}<Lock size={13} aria-label={t('passwords.secret')} className="text-[var(--text-secondary)]" /></span> : name
   const authorized = item.grants.length
   return <SettingsPage data-testid="password-detail">
     <SettingsGroup>
@@ -257,12 +327,7 @@ function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: 
         description={[...(item.name ? [host(item.origin)] : []), ...item.sites.map(host)].join(metadataSeparator()) || undefined}
         control={<Button variant="ghost" size="sm" onClick={() => go({ kind: 'form', id: item.reference.id })}>{t('passwords.edit')}</Button>} />
     </SettingsGroup>
-    <SettingsGroup>
-      {(item.account || item.maskedAccount) && <SettingsRow className={ROW} title={named(t('passwords.account'), item.accountSecret)} control={value(item.account ?? secrets?.account ?? item.maskedAccount, item.accountSecret)} />}
-      {item.hasPassword && <SettingsRow className={ROW} title={named(t('passwords.password'), true)} control={value(secrets?.password, true)} />}
-      {item.fields.map(field => <SettingsRow key={field.id} className={ROW} title={named(field.name, field.secret)}
-        control={value(field.value ?? secrets?.fields.find(entry => entry.id === field.id)?.value, field.secret)} />)}
-    </SettingsGroup>
+    <CredentialSecretRows t={t} item={item} secrets={secrets} busy={busy} reveal={reveal} />
     <SettingsGroup presentation="navigation">
       <SettingsRow title={t('passwords.authorizedAgents')} description={t('passwords.othersAsk')}
         control={<span className="flex items-center gap-1 text-[var(--text-secondary)]">{authorized ? t('passwords.authorizedCount', { count: authorized }) : t('passwords.none')}<ChevronRight size={16} aria-hidden="true" className="gg-settings-row-chevron" /></span>}
@@ -284,6 +349,32 @@ function CredentialDetail({ item, busy, run, go, error }: ScreenProps & { item: 
       </div>
     </Sheet>}
   </SettingsPage>
+}
+
+function CredentialSecretRows({ t, item, secrets, busy, reveal }: {
+  t: TFunction<'settings'>
+  item: PasswordItem
+  secrets?: PasswordSecrets
+  busy: boolean
+  reveal(): Promise<void>
+}) {
+  const eye = <IconButton size="sm" aria-label={t(secrets ? 'passwords.hide' : 'passwords.showVerified')} disabled={busy} onClick={() => { void reveal() }}>{secrets ? <EyeOff /> : <Eye />}</IconButton>
+  const hidden = <span className="tracking-widest text-[var(--text-secondary)]">••••••••</span>
+  // The eye shows when you point at the row; a value on screen keeps its eye so it can be hidden again.
+  const value = (text: string | undefined, secret?: boolean) => <div className="flex items-center gap-1">
+    {secret && <span className={secrets ? 'flex' : 'flex opacity-0 transition-opacity duration-[var(--dur-fast)] group-focus-within/row:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'}>{eye}</span>}
+    <span className="select-text">{text ?? hidden}</span></div>
+  /** A secret value's name carries a lock; what the lock means is said where it is set (the edit form). */
+  const named = (name: string, secret: boolean) => secret
+    ? <span className="flex items-center gap-1">{name}<Lock size={13} aria-label={t('passwords.secret')} className="text-[var(--text-secondary)]" /></span> : name
+  return (
+    <SettingsGroup>
+      {(item.account || item.maskedAccount) && <SettingsRow className={ROW} title={named(t('passwords.account'), item.accountSecret)} control={value(item.account ?? secrets?.account ?? item.maskedAccount, item.accountSecret)} />}
+      {item.hasPassword && <SettingsRow className={ROW} title={named(t('passwords.password'), true)} control={value(secrets?.password, true)} />}
+      {item.fields.map(field => <SettingsRow key={field.id} className={ROW} title={named(field.name, field.secret)}
+        control={value(field.value ?? secrets?.fields.find(entry => entry.id === field.id)?.value, field.secret)} />)}
+    </SettingsGroup>
+  )
 }
 
 function GrantsPage({ item, snapshot, busy, run, go, error }: ScreenProps & { item: PasswordItem; snapshot: PasswordSnapshot }) {

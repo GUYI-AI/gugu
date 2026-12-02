@@ -77,6 +77,59 @@ describe('server self-upgrade resolves its target at the moment it switches', ()
     expect(shutdown).toHaveBeenCalledOnce()
     stop()
   })
+  it('leaves the current package alone if disposed during the restart announcement', async () => {
+    published = '0.2.53-beta.62.1'
+    stage(published)
+    const { control, shutdown, stop } = updater(() => true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    let finishAnnouncement!: () => void
+    const announce = vi.fn(() => new Promise<void>(resolve => { finishAnnouncement = resolve }))
+    const beforeSwitch = vi.fn()
+    control.bindRuntime({ isBusy: () => true, shutdown, announce, beforeSwitch })
+    expect(control.restartConfirmed(published, true)).toEqual(expect.any(Number))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(announce).toHaveBeenCalledOnce()
+
+    stop()
+    finishAnnouncement()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(beforeSwitch).not.toHaveBeenCalled()
+    expect(shutdown).not.toHaveBeenCalled()
+    expect(readPendingVerify(home)).toBeNull()
+    expect(fs.readlinkSync(path.join(home, 'current'))).toBe('versions/0.2.53-beta.59.1')
+  })
+
+  it('runs a confirmation queued during an older feed request exactly once', async () => {
+    const confirmed = '0.2.53-beta.62.1'
+    const newest = '0.2.53-beta.63.1'
+    stage(confirmed)
+    stage(newest)
+    published = confirmed
+    const { control, shutdown, stop } = updater(() => true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    let finishFetch!: (response: Response) => void
+    const laterFetch = vi.fn(() => new Promise<Response>(resolve => { finishFetch = resolve }))
+    vi.stubGlobal('fetch', laterFetch)
+    try {
+      await vi.advanceTimersByTimeAsync(29 * 60_000)
+      expect(laterFetch).toHaveBeenCalledOnce()
+      expect(control.restartConfirmed(confirmed, true)).toEqual(expect.any(Number))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(shutdown).not.toHaveBeenCalled()
+
+      finishFetch(new Response(`${newest} ${SHA} https://example.invalid/newest.tar.gz\n`))
+      await vi.advanceTimersByTimeAsync(1)
+
+      expect(shutdown).toHaveBeenCalledOnce()
+      expect(readPendingVerify(home)).toMatchObject({ to: confirmed })
+      expect(fs.readlinkSync(path.join(home, 'current'))).toBe(`versions/${confirmed}`)
+      expect(laterFetch).toHaveBeenCalledOnce()
+    } finally {
+      stop()
+    }
+  })
+
   it('keeps a prepared target and confirmation after a regular feed refresh fails', async () => {
     published = '0.2.53-beta.62.1'; stage(published)
     const { control, shutdown, stop } = updater(() => true)

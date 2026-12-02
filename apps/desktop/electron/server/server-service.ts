@@ -508,12 +508,10 @@ export async function installServiceWith(out: Out, deps: InstallServiceDeps): Pr
   const { mode, targetVersion } = deps
   const deadline = deps.now() + CONFIRM_TIMEOUT_MS
   const before = deps.running()
-  const label = (version: string | null) => (version ? `咕咕 server ${version}` : '咕咕 server')
   const accountsReady = (running: RunningServer): boolean => !running.managedCloud || !targetVersion || deps.accountsMatchPackage?.(targetVersion) === true
-  const alreadyRunning = !!(before && targetVersion && before.version === targetVersion &&
-    (before.supervisedBy === 'unknown' || before.supervisedBy === expectedSupervisor(mode)))
+  const alreadyRunning = matchesServiceTarget(before, targetVersion, mode)
   if (before && alreadyRunning && accountsReady(before)) {
-    out(`${label(targetVersion)} 已在运行(进程 ${before.pid})。`)
+    out(`${serviceVersionLabel(targetVersion)} 已在运行(进程 ${before.pid})。`)
     return true
   }
   if (before && !alreadyRunning && deps.requireIdle && deps.isBusy()) {
@@ -522,79 +520,131 @@ export async function installServiceWith(out: Out, deps: InstallServiceDeps): Pr
   }
   if (!alreadyRunning) {
     if (before) {
-      out(`正在把 ${label(before.version)}(进程 ${before.pid})换成 ${targetVersion ?? '这一版'}。`)
-      if (deps.isBusy()) {
-        out('⚠ 有 agent 正在运行,正在进行的回复会被中断。')
+      prepareServiceReplacement(out, deps, before, targetVersion, mode)
+      // A same-owner restart already waits for its old process. A takeover has no such
+      // ordering: release the old lock before the manager makes its first start attempt.
+      if ((mode === 'systemd' || mode === 'launchd') && before.supervisedBy !== expectedSupervisor(mode)) {
+        if (!await waitForSupervisorTakeover(out, deps, before, deadline)) return false
       }
     }
+    if (mode === 'launchd') await deps.registerLaunchd(out)
+    else if (!registerServiceForMode(out, deps, mode, before)) return false
+  }
+  return confirmInstalledService(out, deps, { before, targetVersion, alreadyRunning, deadline, accountsReady })
+}
 
-    if (before && targetVersion && before.version && before.version !== targetVersion && mode !== 'systemdUnreachable') {
-      deps.beforeReplace?.(before)
+function serviceVersionLabel(version: string | null): string {
+  return version ? `咕咕 server ${version}` : '咕咕 server'
+}
+
+function matchesServiceTarget(before: RunningServer | null, targetVersion: string | null, mode: ServiceMode): boolean {
+  return !!(before && targetVersion && before.version === targetVersion &&
+    (before.supervisedBy === 'unknown' || before.supervisedBy === expectedSupervisor(mode)))
+}
+
+function prepareServiceReplacement(
+  out: Out,
+  deps: InstallServiceDeps,
+  before: RunningServer,
+  targetVersion: string | null,
+  mode: ServiceMode,
+): void {
+  out(`正在把 ${serviceVersionLabel(before.version)}(进程 ${before.pid})换成 ${targetVersion ?? '这一版'}。`)
+  if (deps.isBusy()) {
+    out('⚠ 有 agent 正在运行,正在进行的回复会被中断。')
+  }
+
+  if (targetVersion && before.version && before.version !== targetVersion && mode !== 'systemdUnreachable') {
+    deps.beforeReplace?.(before)
+  }
+}
+
+async function waitForSupervisorTakeover(out: Out, deps: InstallServiceDeps, before: RunningServer, deadline: number): Promise<boolean> {
+  deps.stop(before.pid)
+  while (deps.isAlive(before.pid) || deps.running() !== null) {
+    if (deps.now() >= deadline) {
+      out(`⚠ 旧的 ${serviceVersionLabel(before.version)}(进程 ${before.pid})没有退出或释放锁。请执行 gugu-server stop,再执行 gugu-server service install。`)
+      return false
     }
-    // A same-owner restart already waits for its old process. A takeover has no such
-    // ordering: release the old lock before the manager makes its first start attempt.
-    if (before && (mode === 'systemd' || mode === 'launchd') && before.supervisedBy !== expectedSupervisor(mode)) {
-      deps.stop(before.pid)
-      while (deps.isAlive(before.pid) || deps.running() !== null) {
-        if (deps.now() >= deadline) {
-          out(`⚠ 旧的 ${label(before.version)}(进程 ${before.pid})没有退出或释放锁。请执行 gugu-server stop,再执行 gugu-server service install。`)
-          return false
-        }
-        await deps.sleep(CONFIRM_POLL_MS)
-      }
+    await deps.sleep(CONFIRM_POLL_MS)
+  }
+  return true
+}
+
+function registerServiceForMode(
+  out: Out,
+  deps: InstallServiceDeps,
+  mode: Exclude<ServiceMode, 'launchd'>,
+  before: RunningServer | null,
+): boolean {
+  switch (mode) {
+    case 'systemd':
+      deps.registerSystemd(out)
+      break
+    case 'fallback': {
+      const cronOk = deps.registerCron()
+      deps.startDetached(before?.pid)
+      if (before) deps.stop(before.pid)
+      out('没有 systemd 用户会话,改用后台进程常驻。')
+      if (cronOk) out('已加入 crontab @reboot,重启后自动启动。')
+      else out('⚠ 没有可用的 crontab,重启后需再执行:gugu-server service install')
+      break
     }
-    switch (mode) {
-      case 'systemd':
-        deps.registerSystemd(out)
-        break
-      case 'launchd':
-        await deps.registerLaunchd(out)
-        break
-      case 'fallback': {
-        const cronOk = deps.registerCron()
-        deps.startDetached(before?.pid)
-        if (before) deps.stop(before.pid)
-        out('没有 systemd 用户会话,改用后台进程常驻。')
-        if (cronOk) out('已加入 crontab @reboot,重启后自动启动。')
-        else out('⚠ 没有可用的 crontab,重启后需再执行:gugu-server service install')
-        break
+    case 'systemdUnreachable': {
+      if (!before) {
+        out('⚠ 当前 shell 无法连接 systemd 用户会话(su、docker exec 时常见)。请任选其一:')
+        out(`  · 以 ${deps.user} 直接 SSH 登录后执行:gugu-server service install`)
+        out(`  · 请管理员执行 sudo loginctl enable-linger ${deps.user},再重新安装`)
+        return false
       }
-      case 'systemdUnreachable': {
-        if (!before) {
-          out('⚠ 当前 shell 无法连接 systemd 用户会话(su、docker exec 时常见)。请任选其一:')
-          out(`  · 以 ${deps.user} 直接 SSH 登录后执行:gugu-server service install`)
-          out(`  · 请管理员执行 sudo loginctl enable-linger ${deps.user},再重新安装`)
-          return false
-        }
-        out('当前 shell 无法连接 systemd 用户会话,改由 systemd 以新版本重启。')
-        // 旧的那个不归 systemd 管(以前兜底起的):照兜底的办法自己接上。
-        if (before.supervisedBy === 'none') deps.startDetached(before.pid)
-        deps.restart(before.pid)
-        break
-      }
+      out('当前 shell 无法连接 systemd 用户会话,改由 systemd 以新版本重启。')
+      // 旧的那个不归 systemd 管(以前兜底起的):照兜底的办法自己接上。
+      if (before.supervisedBy === 'none') deps.startDetached(before.pid)
+      deps.restart(before.pid)
+      break
     }
   }
+  return true
+}
+
+async function confirmInstalledService(out: Out, deps: InstallServiceDeps, check: {
+  before: RunningServer | null
+  targetVersion: string | null
+  alreadyRunning: boolean
+  deadline: number
+  accountsReady: (running: RunningServer) => boolean
+}): Promise<boolean> {
+  const { before, targetVersion, alreadyRunning, deadline, accountsReady } = check
   let now: RunningServer | null = null
   for (;;) {
     now = deps.running()
     const replaced = alreadyRunning || !before || now?.pid !== before.pid
     if (now && replaced && (!targetVersion || !now.version || now.version === targetVersion) && accountsReady(now)) {
-      out(`${label(now.version ?? targetVersion)} 已在运行(进程 ${now.pid})。`)
+      out(`${serviceVersionLabel(now.version ?? targetVersion)} 已在运行(进程 ${now.pid})。`)
       return true
     }
     if (deps.now() >= deadline) break
     await deps.sleep(CONFIRM_POLL_MS)
   }
+  reportServiceConfirmationFailure(out, deps, now, check)
+  return false
+}
+
+function reportServiceConfirmationFailure(out: Out, deps: InstallServiceDeps, now: RunningServer | null, check: {
+  before: RunningServer | null
+  targetVersion: string | null
+  accountsReady: (running: RunningServer) => boolean
+}): void {
+  const { before, targetVersion, accountsReady } = check
   if (now && now.managedCloud && now.version === targetVersion && !accountsReady(now)) {
     out(`⚠ 守护进程已运行 ${targetVersion},账号尚未运行目标包。日志:${deps.logHint}`)
   } else if (now && before && now.pid === before.pid) {
-    out(`⚠ 旧的 ${label(before.version)}(进程 ${before.pid})没有退出。请执行 gugu-server stop,再执行 gugu-server service install。`)
+    out(`⚠ 旧的 ${serviceVersionLabel(before.version)}(进程 ${before.pid})没有退出。请执行 gugu-server stop,再执行 gugu-server service install。`)
   } else if (now) {
-    out(`⚠ 在运行的是 ${label(now.version)}(进程 ${now.pid}),不是 ${targetVersion}。请执行 gugu-server stop,再执行 gugu-server service install。`)
+    out(`⚠ 在运行的是 ${serviceVersionLabel(now.version)}(进程 ${now.pid}),不是 ${targetVersion}。请执行 gugu-server stop,再执行 gugu-server service install。`)
   } else {
     out(`⚠ server 没有启动。日志:${deps.logHint}`)
   }
-  return false
 }
 
 export async function installService(out: Out): Promise<boolean> {

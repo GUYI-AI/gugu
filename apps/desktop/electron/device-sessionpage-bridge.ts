@@ -236,3 +236,7 @@ export function buildDeviceSessionpageBridge(deps: DeviceSessionpageBridgeDeps) 
     },
   }
 }
+
+export function createDeviceSessionpageBridgeFactory(readDeps: () => DeviceSessionpageBridgeDeps) {
+  return () => buildDeviceSessionpageBridge(readDeps())
+}

@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { assertPackageEnvironment, assertRuntimeBackend, controllerOwnsUpdates, packageBackend, prepareInstallation, readInstallation, SERVER_INSTALLATION } from '../../../../apps/desktop/electron/server/server-package-environment.mts'
 import { activateServerPackage, createServerVersionLifecycle, pointCurrent } from '../../../../apps/desktop/electron/server/server-version-lifecycle'
-import { readPendingVerify } from '../../../../apps/desktop/electron/server/server-startup'
+import { readPendingVerify, writePendingVerify } from '../../../../apps/desktop/electron/server/server-startup'
 import { guardReplacement, installServiceWith } from '../../../../apps/desktop/electron/server/server-service'
 import { startServerUpdater } from '../../../../apps/desktop/electron/server/server-updater'
 
@@ -255,6 +255,44 @@ describe('installation backend and package ownership', () => {
     expect(beforeSwitch).not.toHaveBeenCalled()
     expect(fs.existsSync(path.join(home, 'data', 'upgrade-pending.json'))).toBe(false)
     expect(() => pointCurrent(home, previous)).not.toThrow()
+  })
+
+  it('reclaims only versions without a rollback, activity, pending verification or publication lease', () => {
+    const versions = Array.from({ length: 10 }, (_, index) => `${index + 1}.0.0`)
+    const paths = versions.map(version => candidate(version))
+    fs.symlinkSync(paths[1]!, path.join(home, 'current'))
+    fs.mkdirSync(path.join(home, 'data'))
+    fs.writeFileSync(path.join(home, 'data/server-version.json'), JSON.stringify({ version: '3.0.0', previous: '4.0.0' }))
+    writePendingVerify(home, { from: '7.0.0', to: '8.0.0', attempts: 0 })
+    fs.mkdirSync(path.join(home, 'versions/.prepared'), { recursive: true })
+    fs.writeFileSync(path.join(home, 'versions/.prepared/9.0.0'), '')
+    const lifecycle = createServerVersionLifecycle({
+      layout: { home, versions: path.join(home, 'versions'), version: '1.0.0' },
+      running: () => ['6.0.0'],
+    })
+    lifecycle.hold('test-owner', '5.0.0')
+    expect(lifecycle.reclaim()).toEqual(['10.0.0'])
+    expect(paths.filter(directory => fs.existsSync(directory))).toEqual(paths.slice(0, 9))
+  })
+
+  it('clears a pending verification marker when the pre-switch callback fails', async () => {
+    const fromDir = candidate('1.0.0'), toDir = candidate('2.0.0')
+    fs.symlinkSync(fromDir, path.join(home, 'current'))
+    prepareInstallation(home, identity())
+    const lifecycle = createServerVersionLifecycle({
+      layout: { home, versions: path.join(home, 'versions'), version: '1.0.0' },
+      verifyBoot: async () => {},
+    })
+    await lifecycle.stage('2.0.0', async () => {})
+    const beforeSwitch = () => {
+      expect(readPendingVerify(home)).toMatchObject({ from: '1.0.0', to: '2.0.0', attempts: 0 })
+      throw new Error('controlled pre-switch failure')
+    }
+    expect(() => lifecycle.switchSupervisor({
+      from: '1.0.0', to: '2.0.0', fromDir, toDir, switchedAt: Date.now(),
+    }, beforeSwitch)).toThrow('controlled pre-switch failure')
+    expect(readPendingVerify(home)).toBeNull()
+    expect(fs.realpathSync(path.join(home, 'current'))).toBe(fromDir)
   })
 
   it('uses the old updater source when current already points to the wrong candidate', () => {

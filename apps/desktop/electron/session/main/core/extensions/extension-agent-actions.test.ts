@@ -910,6 +910,23 @@ describe('agent 给的相对文件夹按它自己的工作副本解析 (#6634 �
     expect(inspectDirectory).toHaveBeenCalledTimes(1);
   });
 
+  it('writes an explicitly named package while retaining the generated card filename', async () => {
+    const sourceDir = path.join(workDir, 'todo-panel');
+    const output = path.join(workDir, 'exports', 'chosen.guguext');
+    await runExtensionAgentAction({ ...minimal, target_dir: sourceDir });
+    const manifest = parseExtensionManifest(JSON.parse(readFileSync(path.join(sourceDir, 'manifest.json'), 'utf8')));
+    inspectDirectory.mockReturnValue({ manifest, manifestDigest: 'fixture-digest', rootDir: sourceDir });
+
+    const result = await runExtensionAgentAction({ action: 'pack', source_dir: sourceDir, output_path: output });
+    expect(result).toMatchObject({
+      file_path: output,
+      file_name: `${manifest.id}-${manifest.version}.guguext`,
+      id: manifest.id,
+      version: manifest.version,
+    });
+    expect(readFileSync(output).subarray(0, 2).toString()).toBe('PK');
+  });
+
   // S1: app_create takes the manifest's own fields, so the manifest's names are the ones to say.
   it('声明 agents:tools 却没给程序:报错点名 manifest 字段 —— 也就是 app_create 的 manifest 里要写的', async () => {
     await expect(
@@ -1548,6 +1565,23 @@ describe('app_install { market }', () => {
     const market = marketWith({ reader: offered(reader) });
     expect(await runExtensionAgentAction({ action: 'manage', operation: 'read', url: 'gugu://app/reader?device=00000000-0000-4000-8000-000000000001' }, { market })).toMatchObject({ manifest: reader });
     expect(market.entry).toHaveBeenCalledWith('reader');
+  });
+
+  it('reports a missing market entry at an unscoped App URL', async () => {
+    const market = marketWith({});
+    await expect(runExtensionAgentAction({
+      action: 'manage', operation: 'read', url: 'gugu://app/reader',
+    }, { market })).rejects.toThrow('App reader is not in the market.');
+    expect(market.entry).toHaveBeenCalledWith('reader');
+  });
+
+  it('requires a variant on a device-scoped switch before doing market work', async () => {
+    const market = marketWith({ reader: offered(reader) });
+    await expect(runExtensionAgentAction({
+      action: 'manage', operation: 'switch', url: 'gugu://app/reader?device=00000000-0000-4000-8000-000000000001',
+    }, { market })).rejects.toThrow('Use the variant URL with both device and variant to switch or remove a fork.');
+    expect(market.entry).not.toHaveBeenCalled();
+    expect(installFromDirectory).not.toHaveBeenCalled();
   });
 
   it("fetches this machine's version, asks with where its code is, and installs it as the market's — not the agent's folder", async () => {

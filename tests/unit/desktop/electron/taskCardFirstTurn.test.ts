@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseComposerCard } from '../../../../packages/core/src/shared/ui/taskCardModels'
 import { renderFirstTurn } from '../../../../packages/core/src/local/agent/firstTurnRender'
 import { groupRulesVersion, memoryGroupRulesLedger, type GroupRulesLedger } from '../../../../packages/core/src/local/agent/groupRulesDelivery'
+import type { TurnFileRef } from '@gugu/session-core/session-record/contract'
 
 const roster = [{ name: 'Claude 7', gugu_user_id: 'agent-7', agent_type: 'claude-code', path: '', prompt: '', created_at: 0 }]
 const LOOK = 'https://storage.test/avatars/agent-look/v1/agent-7.json'
@@ -17,6 +18,7 @@ const factReads: Array<Record<string, unknown>> = []
 const pendingRequests = new Set<string>()
 const factsHidden = new Set<string>()
 let ledger: GroupRulesLedger = memoryGroupRulesLedger()
+let writeFailure: { message: string } | null = null
 
 vi.mock('@gugu/core', () => ({ listAgents: vi.fn(async () => roster) }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning', () => ({
@@ -57,7 +59,7 @@ vi.mock('../../../../apps/desktop/electron/supabase', () => ({
     rpc: async (name: string, args: Record<string, unknown>) => {
       if (name === 'send_message_idempotent') {
         writes.push(args)
-        return { error: null }
+        return { error: writeFailure }
       }
       if (name === 'chat_facts') {
         // As the RPC does: the room as its agent sees it, no row for a room the agent cannot see.
@@ -75,7 +77,7 @@ vi.mock('../../../../apps/desktop/electron/supabase', () => ({
 const { landTaskCardFirstTurn, TASK_CARD_DISPATCH, TASK_CARD_NOT_MEMBER_HINT } = await import('../../../../apps/desktop/electron/sessionpage/task-card-first-turn')
 const CARD = 'msg:00000000-0000-4000-8000-000000000004'
 
-function land(chatId: string, text = '  登录页闪一下，看看为什么  ') {
+function land(chatId: string, text = '  登录页闪一下，看看为什么  ', files?: TurnFileRef[]) {
   return landTaskCardFirstTurn({
     auth: { accessToken: 'token', userId: 'owner-1' },
     sessionId: 'session-1',
@@ -84,6 +86,7 @@ function land(chatId: string, text = '  登录页闪一下，看看为什么  ')
     chatId,
     messageId: '00000000-0000-4000-8000-000000000004',
     text,
+    files,
     deviceId: 'device-1',
     machineLabel: 'Mac Studio',
     senderIdentities: new Map([['owner-1', { guguNumber: 1001, displayName: '主人' }]]),
@@ -101,6 +104,7 @@ beforeEach(() => {
   factReads.length = 0
   pendingRequests.clear()
   factsHidden.clear()
+  writeFailure = null
   ledger = memoryGroupRulesLedger()
 })
 
@@ -194,5 +198,33 @@ describe('task card first turn (gugu-dev#181)', () => {
   it('fails loud when the chat is not visible to the owner, before writing anything', async () => {
     await expect(land('missing')).rejects.toThrow(/not visible/)
     expect(writes).toHaveLength(0)
+  })
+
+  it('publishes attached file metadata in order and leaves host placement out of the card', async () => {
+    const chatId = '00000000-0000-4000-8000-000000000003'
+    chats.set(chatId, { kind: 'dm', public_id: null, name: null, members: ['owner-1', 'friend-1'] })
+    const image = {
+      itemId: 'image-1', version: 2, name: 'preview.png', mimeType: 'image/png', sizeBytes: 16,
+      imageDimensions: { width: 4, height: 4 },
+    }
+    const notes = { itemId: 'notes-1', version: 1, name: 'notes.txt', mimeType: 'text/plain', sizeBytes: 9 }
+    await land(chatId, 'Read the attached files', [
+      { ...image, path: '/fixture/preview.png', workspacePath: '.gugu/attachments/preview.png', requiredPlacement: { chatId, sha256: 'a'.repeat(64) } },
+      notes,
+    ])
+    expect(parseComposerCard(writes[0]?.p_content as string)).toMatchObject({ files: [image, notes] })
+    expect(writes[0]?.p_content).not.toContain('/fixture/')
+    expect(writes[0]?.p_content).not.toContain('workspacePath')
+    expect(writes[0]?.p_content).not.toContain('requiredPlacement')
+  })
+
+  it('surfaces a rejected card write before reading or recording group rules', async () => {
+    const chatId = '00000000-0000-4000-8000-000000000006'
+    chats.set(chatId, { kind: 'group', public_id: 9, name: 'Rules', members: ['owner-1', 'agent-7'], rules: 'Stay on topic.' })
+    writeFailure = { message: 'write rejected' }
+    await expect(land(chatId)).rejects.toThrow('task card for session-1: write failed: write rejected')
+    expect(writes).toHaveLength(1)
+    expect(factReads).toEqual([])
+    expect(await ledger.read('agent-7', chatId)).toBeNull()
   })
 })

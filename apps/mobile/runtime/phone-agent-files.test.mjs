@@ -63,6 +63,31 @@ test('turn prefetch registers the canonical artifact path and sends the same ver
   }
 })
 
+test('a strict first input rejects a missing digest before file access; ordinary input retains the versioned link', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gugu-phone-turn-'))
+  try {
+    const store = { directory: root, state: { ownerId, artifacts: {} }, save: async () => {} }
+    const ref = { itemId: 'f8928aa1-88d0-4709-a62b-111c8f93090a', version: 2, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 1 }
+    const warnings = []
+    let endpointReads = 0
+    const cloud = { attachmentEndpoint: async () => {
+      endpointReads++
+      return { supabaseUrl: 'https://files.invalid', anonKey: 'public', token: 'test', fetch: async () => json({ status: 'gone', sha256: null }) }
+    } }
+    const turn = phoneTurnFiles({ store, cloud, warn: message => warnings.push(message) })
+    await assert.rejects(turn(agent, [ref], undefined, { requireComplete: true }), /original first-input file digest is missing/)
+    assert.equal(endpointReads, 0)
+    assert.deepEqual(warnings, [])
+    const ordinary = await turn(agent, [ref])
+    assert.match(ordinary.text, /Not on this computer/)
+    assert.ok(ordinary.text.includes(`gugu-file://${ref.itemId}?v=2`))
+    assert.equal(endpointReads, 1)
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0], /Task attachment could not be saved/)
+    assert.deepEqual(store.state.artifacts, {})
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'gugu-phone-file-'))
   const store = await openPhoneAgentStore(root, ownerId)
@@ -121,6 +146,46 @@ test('file sending declares the file in its commit (agent sender, stable message
     assert.equal(sent.details.message_id, `msg:${commit.message_id}`)
     assert.equal(checked.length >= 2, true)
     assert.deepEqual(checked[0][1], [proof])
+  } finally { await fx.close() }
+})
+
+test('retry finishes a committed attachment after a finish refusal without a second commit or event', async () => {
+  const fx = await fixture()
+  try {
+    const endpoint = await fx.cloud.attachmentEndpoint()
+    let refused = 0
+    fx.cloud.attachmentEndpoint = async () => ({ ...endpoint, fetch: async (url, options) => {
+      if (String(url).endsWith('/attachments/finish') && refused === 0) {
+        refused++
+        return new Response(JSON.stringify({ error: 'fixture finish refusal' }), { status: 403, headers: { 'Content-Type': 'application/json' } })
+      }
+      return endpoint.fetch(url, options)
+    } })
+    const events = []
+    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, env: { GUGU_HOME: fx.root }, authorize: async () => undefined, emit: event => events.push(event) })
+      .find(item => item.name === 'message_send_file')
+    const args = { chat_id: chatId, file_path: fx.artifact.data.file_path }
+    await assert.rejects(tool.execute('first', args), /fixture finish refusal|403/)
+    const [entry] = Object.values(fx.store.state.fileOutbox)
+    assert.equal(entry.status, 'committed')
+    const sent = await tool.execute('retry', args)
+    assert.equal(sent.details.message_id, `msg:${entry.id}`)
+    assert.equal(entry.status, 'sent')
+    assert.equal(fx.requests.filter(([url]) => url.endsWith('/commit')).length, 1)
+    assert.equal(events.length, 1)
+    assert.equal(events[0].messageId, entry.id)
+    assert.deepEqual(fx.job.sent, [entry.id])
+  } finally { await fx.close() }
+})
+
+test('missing or ambiguous download selectors do not query the attachment service', async () => {
+  const fx = await fixture()
+  try {
+    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, env: {}, authorize: async () => undefined, emit: () => undefined })
+      .find(item => item.name === 'message_download_file')
+    await assert.rejects(tool.execute('empty', {}), /Provide exactly one/)
+    await assert.rejects(tool.execute('ambiguous', { source_message_id: 'message', source_attachment_id: 'attachment' }), /Provide exactly one/)
+    assert.deepEqual(fx.requests, [])
   } finally { await fx.close() }
 })
 

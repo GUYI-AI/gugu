@@ -98,6 +98,26 @@ const readStaged = async (staged: StagedChunks, index: number): Promise<Uint8Arr
   return bytes
 }
 
+async function writeStagedChunk(staged: StagedChunks, index: number, bytes: Uint8Array): Promise<void> {
+  // One writer per chunk: whoever comes second waits, then brings the same bytes or is refused.
+  await staged.writing.get(index)?.catch(() => undefined)
+  if (staged.lengths.has(index)) {
+    const kept = await readStaged(staged, index)
+    if (kept.length !== bytes.length || Buffer.compare(kept, bytes)) throw new FileIntegrityError('Cached file chunk')
+    return
+  }
+  const written = (async () => {
+    const at = index * FILE_CHUNK_BYTES
+    for (let wrote = 0; wrote < bytes.length;) {
+      wrote += (await staged.data.write(bytes, wrote, bytes.length - wrote, at + wrote)).bytesWritten
+    }
+    await staged.done.appendFile(`${index} ${bytes.length}\n`)
+    staged.lengths.set(index, bytes.length)
+  })()
+  staged.writing.set(index, written)
+  try { await written } finally { staged.writing.delete(index) }
+}
+
 /** Raw resumable chunks share the existing private open-file cache and its stale-directory cleanup. */
 export function createFileChunkCache(tempRoot: string): FileChunkCache {
   // Normalize the stable parent, not the removable child: aliases of one cache share the file.
@@ -125,25 +145,7 @@ export function createFileChunkCache(tempRoot: string): FileChunkCache {
       const { name, directory } = await place(key, index)
       for (;;) {
         const staged = (await stagedIn(name, directory, true))!
-        const put = await withStaged(staged, async () => {
-          // One writer per chunk: whoever comes second waits, then brings the same bytes or is refused.
-          await staged.writing.get(index)?.catch(() => undefined)
-          if (staged.lengths.has(index)) {
-            const kept = await readStaged(staged, index)
-            if (kept.length !== bytes.length || Buffer.compare(kept, bytes)) throw new FileIntegrityError('Cached file chunk')
-            return
-          }
-          const written = (async () => {
-            const at = index * FILE_CHUNK_BYTES
-            for (let wrote = 0; wrote < bytes.length;) {
-              wrote += (await staged.data.write(bytes, wrote, bytes.length - wrote, at + wrote)).bytesWritten
-            }
-            await staged.done.appendFile(`${index} ${bytes.length}\n`)
-            staged.lengths.set(index, bytes.length)
-          })()
-          staged.writing.set(index, written)
-          try { await written } finally { staged.writing.delete(index) }
-        })
+        const put = await withStaged(staged, () => writeStagedChunk(staged, index, bytes))
         if (put !== GONE) return
       }
     },
@@ -469,31 +471,26 @@ async function storedCopy(guguHome: string, sha256: string): Promise<Blob | null
  */
 export const fileCacheDirectory = (guguHome: string) => join(guguHome, 'file-cache')
 const FILE_CACHE_BYTES = 10 * 1024 ** 3
-export function createFileCache(directory: string, maxBytes = FILE_CACHE_BYTES) {
-  const held = new Map<string, number>(), filling = new Map<string, Promise<unknown>>()
-  const hold = (sha256: string) => { held.set(sha256, (held.get(sha256) ?? 0) + 1) }
-  const release = (sha256: string) => {
-    const left = held.get(sha256)! - 1
-    if (left) held.set(sha256, left); else held.delete(sha256)
+/**
+ * Where the cache holds `sha256`. Not hashed again: a copy is verified as it is written, comes into place only whole,
+ * is read-only, and nothing but this cache writes here (the store, which hands out paths, checks on every hand-out).
+ */
+async function cachedFilePath(directory: string, sha256: string): Promise<string | null> {
+  if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('Invalid stored file SHA-256')
+  const copy = await requireAgentFileAccess(join(directory, sha256))
+  for (const name of await readdir(copy).catch(error => { if (error.code === 'ENOENT') return [] as string[]; throw error })) {
+    if (!name.endsWith('.part') && (await stat(join(copy, name))).isFile()) return join(copy, name)
   }
+  return null
+}
+
+function fileCacheBudget(directory: string, maxBytes: number, held: ReadonlyMap<string, number>) {
   /** One sha's copy: its size once (its names are links to the same bytes), and when it was last read. */
   const copyOf = async (name: string) => {
     const names = (await readdir(join(directory, name)).catch(() => [] as string[])).filter(file => !file.endsWith('.part'))
     const files = await Promise.all(names.map(file => stat(join(directory, name, file)).catch(() => null)))
     const file = files.find(info => info?.isFile())
     return file ? { size: file.size, readAt: Math.max(...files.map(info => info?.atimeMs ?? 0)) } : null
-  }
-  /**
-   * Where the cache holds `sha256`. Not hashed again: a copy is verified as it is written, comes into place only whole,
-   * is read-only, and nothing but this cache writes here (the store, which hands out paths, checks on every hand-out).
-   */
-  const cachedPath = async (sha256: string) => {
-    if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('Invalid stored file SHA-256')
-    const copy = await requireAgentFileAccess(join(directory, sha256))
-    for (const name of await readdir(copy).catch(error => { if (error.code === 'ENOENT') return [] as string[]; throw error })) {
-      if (!name.endsWith('.part') && (await stat(join(copy, name))).isFile()) return join(copy, name)
-    }
-    return null
   }
   const trim = async () => {
     await requireAgentFileTreeAccess(directory)
@@ -510,7 +507,17 @@ export function createFileCache(directory: string, maxBytes = FILE_CACHE_BYTES) 
       async ({ name, copy }) => ({ role: roleOf(name, !!copy), size: () => copy!.size }),
       ({ name }) => rm(join(directory, name), { recursive: true, force: true }))
   }
-  const budget = byteBudget(maxBytes, trim, error => storeLog.warn({ error }, 'file cache trim failed'))
+  return byteBudget(maxBytes, trim, error => storeLog.warn({ error }, 'file cache trim failed'))
+}
+
+export function createFileCache(directory: string, maxBytes = FILE_CACHE_BYTES) {
+  const held = new Map<string, number>(), filling = new Map<string, Promise<unknown>>()
+  const hold = (sha256: string) => { held.set(sha256, (held.get(sha256) ?? 0) + 1) }
+  const release = (sha256: string) => {
+    const left = held.get(sha256)! - 1
+    if (left) held.set(sha256, left); else held.delete(sha256)
+  }
+  const budget = fileCacheBudget(directory, maxBytes, held)
   return { directory, idle: budget.idle,
     /**
      * A file already read and verified as `sha256` (a network read's own private file) made the cache's copy, linked where
@@ -530,17 +537,17 @@ export function createFileCache(directory: string, maxBytes = FILE_CACHE_BYTES) 
     async read(sha256: string, fill?: () => Promise<unknown>): Promise<FileBytes & { path: string } | null> {
       hold(sha256)
       try {
-        let path = await cachedPath(sha256)
+        let path = await cachedFilePath(directory, sha256)
         // One read of a copy over the network at a time: whoever else wants it waits and takes what that read wrote.
         if (!path && fill && filling.has(sha256)) {
           await filling.get(sha256)!.catch(() => undefined)
-          path = await cachedPath(sha256)
+          path = await cachedFilePath(directory, sha256)
         }
         if (!path && fill) {
           const mine = fill()
           filling.set(sha256, mine)
           try { await mine } finally { if (filling.get(sha256) === mine) filling.delete(sha256) }
-          path = await cachedPath(sha256)
+          path = await cachedFilePath(directory, sha256)
           if (path) budget.wrote((await stat(path)).size)
         }
         if (!path) { release(sha256); return null }
