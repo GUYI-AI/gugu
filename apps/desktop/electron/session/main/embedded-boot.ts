@@ -1,4 +1,4 @@
-import { sessionBootTasks } from './core/boot-tasks'
+import './core/boot-tasks' // load order only: used by ./core/projects/host-project-operations
 // @@@sessionpage — the session backend's EMBEDDED-MODULE entry. The session backend is a cohesive
 // submodule (owner #43), NOT a set of gugu subsystems: it exposes exactly ONE boot entry here, and gugu
 // (the host) invokes it + bridges IPC — the host never reaches into the session backend's DB / pty /
@@ -21,12 +21,11 @@ import './core/mcp-library/gugu-tools-off' // load order only: used by ./boot-se
 import { resumeHostUpdate } from './core/agent-status/resume-host-update'
 export { readCurrentActivityInput } from './core/sessions/session-activity-source'
 import '@main/core/activity/collector' // load order only: used by ./boot-services
-import { integrationConnectionService } from './core/integrations/integration-connection-service'
-import { openLink } from './core/extensions/gugu-links'
+import './core/integrations/integration-connection-service' // load order only: used by ./core/integrations/host-authorization-activity
+import './core/extensions/gugu-links' // load order only: used by ./core/extensions/host-window-ports
 import './core/sessions/spawn-model-selection' // load order only: used by ./agent-session-start
 import './core/automations/actions/deliverToAgent' // load order only: used by ./boot-prepare
-import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
-import type { LinkOpenOutcome } from '@shared/extensions/open-link'
+import './core/sessions/session-transport-stop' // load order only: used by ./core/sessions/host-session-operations
 import './core/extensions/extensions-root' // load order only: used by ./core/extensions/host-extension-apps
 import '@shared/extensions/app-identity' // load order only: used by ./core/extensions/host-extension-apps
 import './core/extensions/preinstalled-apps' // load order only: used by ./boot-services
@@ -63,10 +62,8 @@ import { installDeviceSessionHost } from './host-ws/device-session-host'
 import {
   composeHostIpc,
   createElectronHostIpc,
-  type HostIpc,
 } from '@main/lib/host-ipc'
-import type { SessionSummary } from '@gugu/session-core/acp'
-import { sessionViewOfRuntime, type SessionView } from '@shared/core/sessions/sessions'
+import '@shared/core/sessions/sessions' // load order only: used by ./core/sessions/host-session-operations
 
 import { registerRPCRouter } from '@shared/lib/ipc/rpc'
 // The host owns the recovery coordinator, but the session-page RPC router lives in
@@ -77,14 +74,8 @@ export { setSessionAdmissionPreparation } from './core/sessions/session-admissio
 export { connectionLocal } from './core/app/connection-local'
 import '@main/app/webview-policy' // load order only: used by ./boot-prepare
 import '@main/core/files/preview-protocol' // load order only: used by ./boot-prepare
-import {
-  setExtensionHostWindowChannel as bindExtensionHostWindowChannel,
-  type ExtensionHostWindowChannel,
-} from '@main/core/extensions/extension-bridge-relay'
-import {
-  pushAppStateToAllSurfaces,
-  pushContextToAllSurfaces,
-} from '@main/core/extensions/extension-bridge'
+import '@main/core/extensions/extension-bridge-relay' // load order only: used by ./core/extensions/host-window-ports
+import '@main/core/extensions/extension-bridge' // load order only: used by ./core/extensions/host-window-ports
 import './core/extensions/extension-program-surface' // load order only: used by ./boot-prepare
 import '@main/core/extensions/extension-agent-actions' // load order only: used by ./core/extensions/host-extension-apps
 import '@main/core/extensions/extension-agents' // load order only: used by ./core/sessions/host-session-feeds
@@ -98,7 +89,7 @@ import '@main/db/initialize' // load order only: used by ./boot-database
 import { installDatabaseMaintenance } from '@main/core/install-database-maintenance'
 import '@main/db/maintenance-activity' // load order only: used by ./boot-services
 import '@main/core/search/session-turn-search' // load order only: used by ./boot-shutdown
-import { indexSessionsInBackground, type SessionIndexLogger } from '@main/core/session-index/background'
+import '@main/core/session-index/background' // load order only: used by ./boot-optional-work
 import '@main/core/session-index/session-index' // load order only: used by ./boot-shutdown
 import '@main/core/projects/operations/migrate-project-kind' // load order only: used by ./boot-database
 import '@main/core/projects/operations/migrate-canonical-paths' // load order only: used by ./boot-database
@@ -127,8 +118,8 @@ import '@main/core/search/search-service' // load order only: used by ./boot-ser
 import '@main/core/search/workspace-file-index-service' // load order only: used by ./boot-services
 import '@main/core/browser/browser-partition-cleanup' // load order only: used by ./boot-services
 import '@main/core/projects/settings/project-settings-service' // load order only: used by ./boot-services
-import { getProjectById, getProjects } from '@main/core/projects/operations/getProjects'
-import { machineLocalProjectsOf } from '@main/core/projects/project-public-id'
+import '@main/core/projects/operations/getProjects' // load order only: used by ./core/projects/host-project-operations
+import '@main/core/projects/project-public-id' // load order only: used by ./core/projects/host-project-operations
 import '@main/core/projects/operations/resolve-agent-session-project' // load order only: used by ./agent-session-start
 import '@main/core/projects/operations/session-directory-workspace' // load order only: used by ./agent-session-start
 import '@main/core/projects/operations/assistant-project-cleanup' // load order only: used by ./boot-database
@@ -136,7 +127,7 @@ export { setAssistantProjectCleanupOwner, runPendingAssistantProjectCleanup } fr
 import '@main/core/projects/utils' // load order only: used by ./agent-session-start
 import './core/workspaces/workspace-bootstrap-service' // load order only: used by ./boot-prepare
 import '@main/core/workspaces/resolve-workspace-kind' // load order only: used by ./agent-session-start
-import { archiveSession } from '@main/core/sessions/archiveSession'
+import '@main/core/sessions/archiveSession' // load order only: used by ./core/sessions/host-session-operations
 import { getSessions } from '@main/core/sessions/getSessions'
 export { acpStartInputFor } from '@main/core/acp/acp-start-input'
 export { sessionArchivalState as emdashSessionArchivalState, sessionMessageRefused as emdashSessionMessageRefused } from '@main/core/sessions/session-archival'
@@ -155,7 +146,7 @@ import '@main/core/sessions/build-session-row' // load order only: used by ./age
 import '@gugu/session-core/acp' // load order only: used by ./agent-session-start
 import '@shared/core/agents/agent-payload' // load order only: used by ./agent-session-start
 import '@main/core/sessions/unattended-session-autonomy' // load order only: used by ./agent-session-start
-import { toAgentProviderId } from '@main/core/agents/plugin-registry'
+import '@main/core/agents/plugin-registry' // load order only: used by ./core/agents/host-agent-install
 import '@main/core/sessions/child-harness-default' // load order only: used by ./agent-session-start
 import '@gugu/session-core/agents/plugins' // load order only: used by ./agent-session-start
 import '@gugu/session-plugins/agents' // load order only: used by ./core/sessions/host-session-capabilities
@@ -186,7 +177,7 @@ import '@main/core/sessions/sidebar-pin-upgrade' // load order only: used by ./b
 import '@main/core/settings/keyboard-settings' // load order only: used by ./boot-services
 import '@main/core/browser/browser-profile-session' // load order only: used by ./boot-services
 import '@main/core/prompt-library/service' // load order only: used by ./boot-services
-import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
+import '@main/core/agent-hooks/agent-hook-service' // load order only: used by ./core/agent-hooks/host-event-forwarders
 import {
   getAcpRuntimeClient,
   peekAcpRuntimeClient,
@@ -208,8 +199,8 @@ import { answerAppMessage } from '@main/core/extensions/extension-send'
 import { answerAppCall } from '@main/core/extensions/app-call-from-machine'
 export { spawnAgentForExtension } from '@main/core/extensions/extension-agents'
 export { answerAppMessage, answerAppCall, setAgentSessionHost }
-import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
-import { setLogFileOwner } from '@main/lib/file-logger'
+import '@main/core/acp/session-summary-reader' // load order only: used by ./core/acp/host-session-reads
+import '@main/lib/file-logger' // load order only: used by ./lib/host-log-owner
 import '@main/core/sessions/session-message-router' // load order only: used by ./boot-database
 import { sessionProcess } from '@main/core/sessions/session-process'
 export { sessionProcess }
@@ -323,23 +314,16 @@ export {
 // @@@2374 — 扩展的宿主动作(改标题/角标、开浏览器 tab、报错、投进对话)最后一步必须回到宿主
 // 那个渲染器。宿主的 renderer 通道住在 main.js 里,会话页这一侧 import 不到它——相对 import
 // 只会把那个模块**再打一份**进本 bundle,而那一份的窗口永远是 null。所以走注入。
-export type { ExtensionHostWindowChannel }
-export function setExtensionHostWindowChannel(channel: ExtensionHostWindowChannel | null): void {
-  bindExtensionHostWindowChannel(channel, {
-    pushAppState: pushAppStateToAllSurfaces,
-    pushContext: pushContextToAllSurfaces,
-  })
-}
+export { setExtensionHostWindowChannel, type ExtensionHostWindowChannel } from './core/extensions/host-window-ports'
 import '@main/core/resource-monitor/resource-sampler' // load order only: used by ./boot-lifecycle
 import '@main/core/dependencies/dependency-managers' // load order only: used by ./boot-lifecycle
 import '@main/core/dependencies/mise-installer' // load order only: used by ./boot-lifecycle
-import { ensureAgentInstalled } from '@main/core/agents/ensure-agent-installed'
+import '@main/core/agents/ensure-agent-installed' // load order only: used by ./core/agents/host-agent-install
 import '@main/core/projects/project-manager' // load order only: used by ./agent-session-start
 import '@main/core/runtime/runtime-manager' // load order only: used by ./boot-shutdown
 import '@main/app/app-scope' // load order only: used by ./boot-shutdown
 import '@main/core/sessions/session-events' // load order only: used by ./core/sessions/host-session-feeds
-import { type AgentEvent } from '@shared/core/agents/agentEvents'
-import { log } from '@main/lib/logger'
+import '@main/lib/logger' // load order only: used by ./boot-optional-work
 import '@main/lib/events' // load order only: used by ./boot-lifecycle
 import { sessionLife } from '@main/core/sessions/session-life'
 import '@main/core/sessions/session-life-creation' // load order only: used by ./agent-session-start
@@ -354,9 +338,9 @@ import '@shared/core/sessions/sessionEvents' // load order only: used by ./boot-
 import './core/pty/gugu-node' // load order only: used by ./boot-prepare
 import { createStageLedger } from '@main/lib/stage-ledger'
 import { createHostSessionControls } from './core/sessions/host-session-controls'
-import { openProject } from '@main/core/projects/operations/openProject'
+import '@main/core/projects/operations/openProject' // load order only: used by ./core/projects/host-project-operations
 import { withRpcLogging } from '@main/lib/rpc-logging'
-import { pluginIdForAgentType } from '@gugu/core/agentTypes'
+import '@gugu/core/agentTypes' // load order only: used by ./core/agents/host-agent-install
 import { reloadEmdashSession, type ReloadNativeSession } from './core/sessions/session-reload'
 import { recoverInterruptedSessionHostWork } from './boot-recovery'
 import { initializeSessionHostDatabase } from './boot-database'
@@ -410,23 +394,8 @@ export async function bootEmdashModule(ipcMain: IpcMain): Promise<void> {
 }
 
 /** Host service readiness, rather than module initialization, starts the optional index work. */
-export function startSessionpageSearchBackfill(logger: SessionIndexLogger): void {
-  void indexSessionsInBackground(logger).catch((error: unknown) => logger.error({ error: String(error) }, 'Session index failed'))
-}
-
-async function maybeStartDevWsHost(): Promise<HostIpc | null> {
-  if (app.isPackaged || process.env.GUGU_TASK_HOST_WS !== '1') return null
-  const { startSessionHostWsServer } = await import('./host-ws/server')
-  const server = await startSessionHostWsServer({
-    host: process.env.GUGU_TASK_HOST_BIND,
-    port: process.env.GUGU_TASK_HOST_PORT ? Number(process.env.GUGU_TASK_HOST_PORT) : undefined,
-    token: process.env.GUGU_TASK_HOST_TOKEN,
-  })
-  log.warn('[task-web-host] dev-only WebSocket host is OPEN (GUGU_TASK_HOST_WS=1)', {
-    url: server.url,
-  })
-  return server.hostIpc
-}
+import { maybeStartDevWsHost } from './boot-optional-work'
+export { startSessionpageSearchBackfill } from './boot-optional-work'
 
 export type { SessionHostBootOptions } from './boot-prepare'
 
@@ -489,9 +458,7 @@ export { emdashExtensionAgentContributions, emdashExtensionPrograms, emdashAppGi
  */
 export { setSessionOpening } from '@main/core/extensions/gugu-links'
 
-export async function openEmdashLink(url: string): Promise<LinkOpenOutcome> {
-  return await openLink(url)
-}
+export { openEmdashLink } from './core/extensions/host-window-ports'
 
 const { cancelEmdashTurn, ensureEmdashSession, announceEmdashSession } = createHostSessionControls({
   getSessions, getAcpRuntimeClient, peekAcpRuntimeClient, interruptTuiTurn, createStageLedger, sessionService, hydrateSession,
@@ -510,77 +477,17 @@ export {
   type SessionpageAgentSessionProvisioner,
 } from './agent-session-start'
 
-/**
- * 把登记过的项目全部打开 —— 渲染层启动时做的那件事(project-manager.ts 的 `_doLoad` → 每个项目 mountProject)。
- * 主进程里二十多处「取项目」都假定项目已被打开;桌面上渲染层一启动就替它们打开了,
- * 没有渲染层的咕咕 server(#6264)没人开,重启后第一条消息就报 `Project … not found`。
- * 各项目各自兜错(打不开的只记日志),与渲染层 allSettled 同一语义。
- */
-export async function openAllEmdashProjects(): Promise<void> {
-  const projects = await getProjects()
-  const results = await Promise.allSettled(projects.map((project) => openProject(project.id)))
-  results.forEach((result, index) => {
-    const project = projects[index]!
-    if (result.status === 'rejected') {
-      sessionBootTasks.record('project-open', project.id, result.reason)
-    } else if (!result.value.success) {
-      sessionBootTasks.record('project-open', project.id, result.value.error)
-    }
-  })
-}
+export { openAllEmdashProjects } from './core/projects/host-project-operations'
 
-/**
- * 云端 agent.create 落到这台机器、而这台机器还没装这个 agent 时,先装上(#6264)。
- * 与设备 RPC 建会话(session-timeline/create-session.ts)同一个 ensureAgentInstalled ——
- * 那里面走的是设置页「安装」按钮那同一个入口,❌ 不另写一条装法。已装好就立即返回。
- */
-export async function ensureSessionpageAgentInstalled(agentType: string, signal?: AbortSignal): Promise<void> {
-  await ensureAgentInstalled(toAgentProviderId(pluginIdForAgentType(agentType)), signal)
-}
+export { ensureSessionpageAgentInstalled } from './core/agents/host-agent-install'
 
-export async function disposeSessionpageAgentSession(input: {
-  projectId: string
-  sessionId: string
-}): Promise<void> {
-  await stopExactSessionpageSession(input).catch(() => false)
-  await archiveSession(input.projectId, input.sessionId, { skipTransportStop: true, removeSocialIdentity: false })
-    .catch(() => undefined)
-}
+export { disposeSessionpageAgentSession } from './core/sessions/host-session-operations'
 
-/**
- * #7199 个人助理搬走:它在这条会话上排的已安排(schedule_create)一并撤掉 —— 目标那边按搬家前读到的清单重建。
- * 返回撤了几条;一条都没有 = 0。
- */
-export async function removeSessionSchedules(sessionId: string): Promise<number> {
-  const { listAgentSchedules } = await import('@main/core/automations/repo')
-  const { automationsService } = await import('@main/core/automations/automations-service')
-  const schedules = await listAgentSchedules(sessionId)
-  for (const schedule of schedules) await automationsService.deleteAutomation(schedule.id)
-  return schedules.length
-}
+export { removeSessionSchedules } from './core/automations/host-session-schedules'
 
-export async function exportEmdashRawAcpLog(sessionId: string): Promise<string> {
-  const client = await getAcpRuntimeClient()
-  const result = await client.exportRawAcpLog({ sessionId })
-  if (!result.success) {
-    throw new Error(`session-page raw ACP export failed: ${result.error.type}`)
-  }
-  return result.data
-}
+export { exportEmdashRawAcpLog } from './core/acp/host-session-reads'
 
-/**
- * @@@sessionpage TASKPAGE-FUSION — a project's display name, for the gugu host to name the chat group it
- * mirrors that project onto (session-page spec ⑨「项目 = 群」). Read-only projection at the module boundary so
- * the host never deep-imports the session backend's projects/DB layer (owner #43). Returns null for an unknown id; the
- * host falls back to an id-derived name rather than failing a session start over a cosmetic lookup.
- */
-export async function emdashProjectName(projectId: string): Promise<string | null> {
-  const project = await getProjectById(projectId)
-  return project?.name ?? null
-}
-export async function emdashProjectRoot(projectId: string): Promise<string | null> { return (await getProjectById(projectId))?.path ?? null }
-/** This device's project for a chat, as the account records it (device_projects): the same pick an agent's project:<chat> gets. */
-export async function emdashProjectOfGroup(chatId: string): Promise<string | undefined> { return (await machineLocalProjectsOf(chatId))[0] }
+export { emdashProjectName, emdashProjectRoot, emdashProjectOfGroup } from './core/projects/host-project-operations'
 export { sessionBirthGroup as emdashBirthGroup } from '@main/core/sessions/session-birth-group';
 
 export {
@@ -592,84 +499,18 @@ export {
   type EmdashLibraryMcpForSession,
 } from './core/sessions/host-session-capabilities'
 
-/**
- * Exact session-page conversation lookup for the gugu DM projection/open action: does the mapped conversation still
- * exist. Its status, review gate and blocker are NOT read here — they ride the host's per-agent feed
- * (spec agent-status-writer), one channel for one fact.
- */
-export async function emdashSessionExists(target: {
-  projectId: string
-  sessionId: string
-}): Promise<boolean> {
-  const rows = await getSessions()
-  return rows.some((row) => row.id === target.sessionId && row.projectId === target.projectId)
-}
-
-/**
- * 这条映射会话现在以哪种展示开(编程 / 通用);null = 会话已不在。私聊头部的模式按钮(#7167)据此把「使用中」
- * 那种排在前面、写出来 —— 在聊天页上看不见任务页,不说的话两行长得一模一样,而点哪一行的代价差一次重启。
- */
-export async function emdashSessionView(target: {
-  projectId: string
-  sessionId: string
-}): Promise<SessionView | null> {
-  const row = (await getSessions()).find((candidate) => candidate.id === target.sessionId && candidate.projectId === target.projectId)
-  return row ? sessionViewOfRuntime(row.runtime ?? 'pty') : null
-}
-
-/** Stop the exact session-page conversation through its owning ACP or PTY runtime. */
-export async function emdashStopSession(target: {
-  projectId: string
-  sessionId: string
-}): Promise<void> {
-  const stopped = await stopExactSessionpageSession(target)
-  if (!stopped) throw new Error('mapped session-page session no longer exists')
-}
-
-/** Open a mapped DM file through the same validated task action used by task-session tools. */
-export async function emdashOpenSessionFile(
-  target: { projectId: string; sessionId: string },
-  path: string,
-): Promise<unknown> {
-  const session = (await getSessions()).find((candidate) => candidate.id === target.sessionId)
-  if (!session?.workspaceId || session.archivedAt) throw new Error('映射的会话工作区尚未就绪')
-
-  return runSessionAction(
-    { ...target, workspaceId: session.workspaceId },
-    { action: 'open_in_tab', path, intent: 'preview' },
-  )
-}
+export {
+  emdashSessionExists, emdashSessionView, emdashStopSession, emdashOpenSessionFile,
+} from './core/sessions/host-session-operations'
 
 export { emdashSessionpageInventory, onEmdashSessionpageReapTrigger } from './core/sessions/host-inventory'
 
 // app_check 给这条会话留着接着用的页面(owner 10-13):会话走了(含随项目一起走),页面跟着关。
 onSessionsGone((scope) => closeCheckPages(scope))
 
-/**
- * TEST-ONLY (host exposes it env-gated behind GUGU_SESSION_TEST_HOOKS). Feed a REAL AgentEvent into the
- * REAL agentHookService pipeline for a REAL conversation — the exact call the ACP status bridge and the
- * codex CLI hooks make. Used by the otty e2e to deliver the `stop`/`permission_prompt` event that
- * represents a genuinely-finished/blocked agent's state when the ci environment's own hook plumbing
- * (missing bubblewrap sandbox, codex trust gates) fails to fire it — the derive → persist → emit → render
- * (badge + sidebar dot) is 100% the shipped pipeline; only the trigger is delivered by the test.
- */
-export function emitSessionpageAgentEventForTest(event: AgentEvent): void {
-  agentHookService.emitAgentEvent(event)
-}
+export { emitSessionpageAgentEventForTest, emitSessionpageAgentEvent } from './core/agent-hooks/host-event-forwarders'
 
-/** Host bridge for provider lifecycle sources that do not pass through the CLI hook server. */
-export function emitSessionpageAgentEvent(event: AgentEvent): void {
-  agentHookService.emitProviderLifecycleEvent(event)
-}
-
-/**
- * Snapshot of the session runtime's live ACP sessions (conversationId + lifecycle + isGenerating, etc.).
- * Used by the host's delivery target for a liveness pre-check before injecting. Reads the same live-state
- * list the ACP agent-status bridge follows (agent-status-bridge.ts), taking a one-shot snapshot.
- */
-export async function emdashSessionSummaries(): Promise<SessionSummary[]> {
-  return Object.values(await readAcpSessionSummaries())
-}
+export { emdashSessionSummaries } from './core/acp/host-session-reads'
 
 export { emdashSessionpageSessionFacts, sessionpageSessionDigest } from './core/sessions/session-bridge-facts'
 
@@ -693,17 +534,7 @@ export { captureSessionpageProjectionViewer } from './core/extensions/extension-
 
 export { sessionpageBootFailures, sessionpageVersionSwitchActivity } from './core/sessions/host-activity'
 
-/** Refresh the account heartbeat at authorization boundaries, without waiting
- * for the periodic report. The connection service belongs to this bundle. */
-export function onSessionpageAuthorizationActivityChange(listener: () => void): () => void {
-  return integrationConnectionService.onAuthorizationActivityChange(listener)
-}
+export { onSessionpageAuthorizationActivityChange } from './core/integrations/host-authorization-activity'
 
-/**
- * #4277 日志按账号分文件:宿主在 owner 边界处调用,会话页那份 gugu-task.log 跟着切。返回切换后的路径
- * (失败时是原路径,宿主据此打 warn)。❌ 写成 `export { x as y } from`:打包后成了未定义绑定(CI 守卫判红)。
- */
-export function setSessionpageLogFileOwner(ownerUserId: string | null): string | undefined {
-  return setLogFileOwner(ownerUserId)
-}
+export { setSessionpageLogFileOwner } from './lib/host-log-owner'
 

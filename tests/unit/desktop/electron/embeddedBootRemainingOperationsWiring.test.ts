@@ -15,12 +15,21 @@ const names: Array<keyof Operations> = [
   'emdashSessionExists', 'emdashSessionView', 'emdashStopSession', 'emdashOpenSessionFile',
   'exportEmdashRawAcpLog', 'emdashSessionSummaries',
 ]
-const entry = new URL('../../../../apps/desktop/electron/session/main/embedded-boot.ts', import.meta.url)
-const source = ts.createSourceFile('embedded-boot.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
-const declarations = source.statements.filter(statement =>
-  ts.isFunctionDeclaration(statement) && names.some(name => name === statement.name?.text))
+const directory = new URL('../../../../apps/desktop/electron/session/main/', import.meta.url)
+const declarations = [
+  'core/projects/host-project-operations.ts',
+  'core/agents/host-agent-install.ts',
+  'core/sessions/host-session-operations.ts',
+  'core/automations/host-session-schedules.ts',
+  'core/acp/host-session-reads.ts',
+].flatMap(file => {
+  const source = ts.createSourceFile(file, readFileSync(new URL(file, directory), 'utf8'), ts.ScriptTarget.ESNext, true)
+  return source.statements.filter(statement =>
+    ts.isFunctionDeclaration(statement) && names.some(name => name === statement.name?.text))
+    .map(statement => statement.getText(source))
+})
 if (declarations.length !== names.length) throw new Error('Missing session host operation declarations')
-const { outputText } = ts.transpileModule(declarations.map(statement => statement.getText(source)).join('\n'), {
+const { outputText } = ts.transpileModule(declarations.join('\n'), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 })
 

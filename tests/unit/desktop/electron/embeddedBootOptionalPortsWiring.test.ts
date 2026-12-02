@@ -16,13 +16,22 @@ const names: Array<keyof Ports> = [
   'emitSessionpageAgentEvent', 'onSessionpageAuthorizationActivityChange', 'setSessionpageLogFileOwner',
   'startSessionpageSearchBackfill', 'maybeStartDevWsHost',
 ]
-const entry = new URL('../../../../apps/desktop/electron/session/main/embedded-boot.ts', import.meta.url)
-const source = ts.createSourceFile('embedded-boot.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
-const declarations = source.statements.filter(statement =>
-  ts.isFunctionDeclaration(statement) && names.some(name => name === statement.name?.text))
+const directory = new URL('../../../../apps/desktop/electron/session/main/', import.meta.url)
+const declarations = [
+  'core/extensions/host-window-ports.ts',
+  'core/agent-hooks/host-event-forwarders.ts',
+  'core/integrations/host-authorization-activity.ts',
+  'lib/host-log-owner.ts',
+  'boot-optional-work.ts',
+].flatMap(file => {
+  const source = ts.createSourceFile(file, readFileSync(new URL(file, directory), 'utf8'), ts.ScriptTarget.ESNext, true)
+  return source.statements.filter(statement =>
+    ts.isFunctionDeclaration(statement) && names.some(name => name === statement.name?.text))
+    .map(statement => statement.getText(source))
+})
 if (declarations.length !== names.length) throw new Error('Missing embedded host port declarations')
 const { outputText } = ts.transpileModule(
-  declarations.map(statement => statement.getText(source)).join('\n') + '\nexport { maybeStartDevWsHost }',
+  declarations.join('\n'),
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } },
 )
 

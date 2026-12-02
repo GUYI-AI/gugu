@@ -160,7 +160,19 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   overrides['./session-pending'] = overrides['@main/core/sessions/session-pending']
   overrides['./session-events'] = overrides['@main/core/sessions/session-events']
   overrides['./session-life'] = overrides['@main/core/sessions/session-life']
-  const bootModules = new Set(['./core/sessions/host-activity', './core/sessions/session-bridge-facts', './boot-recovery', './boot-database', './boot-prepare', './boot-services', './boot-shutdown', './boot-lifecycle', './agent-session-start', './core/extensions/host-extension-apps', './core/sessions/host-session-feeds'])
+  const bootModules = new Set([
+    './boot-optional-work',
+    './core/acp/host-session-reads',
+    './core/agent-hooks/host-event-forwarders',
+    './core/agents/host-agent-install',
+    './core/automations/host-session-schedules',
+    './core/extensions/host-window-ports',
+    './core/integrations/host-authorization-activity',
+    './core/projects/host-project-operations',
+    './core/sessions/host-session-operations',
+    './lib/host-log-owner',
+    './core/sessions/host-activity', './core/sessions/session-bridge-facts', './boot-recovery', './boot-database', './boot-prepare', './boot-services', './boot-shutdown', './boot-lifecycle', './agent-session-start', './core/extensions/host-extension-apps', './core/sessions/host-session-feeds',
+  ])
   const evaluatedModules = new Map<string, object>()
   const load = (id: string): unknown => {
     if (id.startsWith('node:')) return requireBuiltin(id)
