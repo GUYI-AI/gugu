@@ -329,7 +329,7 @@ import {
   isDevtoolsLocked,
 } from './devtools-lock'
 import { installPageFullscreen } from './page-fullscreen'
-import { createMainWindow } from './main-window'
+import { createMainWindowFocus, createMainWindowHost } from './main-window'
 import './app-menu' // load order only: used by ./desktop-menu-host
 import { createMainRendererGoneHandler, createMainRendererResponsivenessLog } from './renderer-crash-recovery'
 import { menuCloseHandlerChannel } from '@shared/events/appEvents'
@@ -467,6 +467,7 @@ if (hasSingleInstanceLock) {
 }
 
 let mainWindow: BrowserWindow | null = null
+const focusMainWindow = createMainWindowFocus({ get window() { return mainWindow } })
 const trayHost = createDesktopTrayHost({
   mainWindow: () => mainWindow,
   focusMainWindow,
@@ -585,13 +586,6 @@ const applyAgentModelSelectionOnDevice = createAgentModelSelectionHost({
   loadEmdashBridge,
 })
 
-function focusMainWindow(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) return
-  if (mainWindow.isMinimized()) mainWindow.restore()
-  if (!mainWindow.isVisible()) mainWindow.show()
-  mainWindow.focus()
-}
-
 // ⌘W 交给主窗渲染层的前提是它认领了「关闭」(menu-close-routing.ts);认领随那一页的文档与进程走。
 const menuCloseRouting = createMenuCloseRouting()
 ipcMain.on(menuCloseHandlerChannel.name, (event, handles: unknown) => menuCloseRouting.claim(event.sender.id, handles === true))
@@ -670,27 +664,25 @@ const mainRendererResponsiveness = createMainRendererResponsivenessLog({
   log: processGoneLogger,
 })
 
-function createWindow(loadContents = true): void {
-  createMainWindow(loadContents, {
-    mainWindow: () => mainWindow,
-    assignMainWindow: (win) => { mainWindow = win },
-    WINDOW_TONE_BG,
-    readWindowTone,
-    IS_TEST_MODE,
-    isQuitting: () => isQuitting,
-    tray: trayHost.currentTray,
-    updateQuit: () => updateQuit,
-    updaterLogger: () => updaterLogger,
-    maybeShowCloseToTrayHint,
-    mainRendererDocument: () => mainRendererDocument,
-    setMainRendererDocument: (value) => { mainRendererDocument = value },
-    menuCloseRouting,
-    handleMainRendererGone,
-    mainRendererResponsiveness,
-    reconcileSessionpagePlatformOnResume: () => reconcileSessionpagePlatformOnResume,
-    loadMainWindowContents,
-  })
-}
+const createWindow = createMainWindowHost(() => ({
+  mainWindow: () => mainWindow,
+  assignMainWindow: (win) => { mainWindow = win },
+  WINDOW_TONE_BG,
+  readWindowTone,
+  IS_TEST_MODE,
+  isQuitting: () => isQuitting,
+  tray: trayHost.currentTray,
+  updateQuit: () => updateQuit,
+  updaterLogger: () => updaterLogger,
+  maybeShowCloseToTrayHint,
+  mainRendererDocument: () => mainRendererDocument,
+  setMainRendererDocument: (value) => { mainRendererDocument = value },
+  menuCloseRouting,
+  handleMainRendererGone,
+  mainRendererResponsiveness,
+  reconcileSessionpagePlatformOnResume: () => reconcileSessionpagePlatformOnResume,
+  loadMainWindowContents,
+}))
 
 const serverTunnelHost = createServerTunnelHost({
   SERVER_MODE, localDeviceId: () => localDeviceId(), deviceRuntimeHost: () => deviceRuntimeHost,

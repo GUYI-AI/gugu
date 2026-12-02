@@ -6,11 +6,34 @@ import { describe, expect, it, vi } from 'vitest'
 const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
 const compilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
 
+function statementOf(sourceText: string, name: string): string {
+  const file = ts.createSourceFile('desktop.ts', sourceText, ts.ScriptTarget.ES2022)
+  for (const statement of file.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) return statement.getText(file)
+    if (ts.isVariableStatement(statement) && statement.declarationList.declarations.some(declaration =>
+      ts.isIdentifier(declaration.name) && declaration.name.text === name)) return statement.getText(file)
+  }
+  throw new Error(`Missing desktop startup binding ${name}`)
+}
+
+const factories: Record<string, readonly [name: string, path: string]> = {
+  createWindow: ['createMainWindowHost', 'main-window.ts'],
+  focusMainWindow: ['createMainWindowFocus', 'main-window.ts'],
+  createDeviceSessionpageBridge: ['createDeviceSessionpageBridgeFactory', 'device-sessionpage-bridge.ts'],
+  startDeviceRuntimeWhenRendererReady: ['createDeviceRuntimeStarter', 'device-runtime-start.ts'],
+  desktopClosureV2Host: ['createDesktopClosureV2Host', 'account-closure-host.ts'],
+}
+
 function wiring<T extends (...args: never[]) => unknown>(name: string, globals: object): T {
-  const start = source.indexOf(`function ${name}(`)
-  const end = source.indexOf('\n}\n', start)
-  if (start < 0 || end < 0) throw new Error(`Missing desktop startup binding ${name}`)
-  const { outputText } = ts.transpileModule(`${source.slice(start, end + 2)}\n${name}`, { compilerOptions })
+  const statement = statementOf(source, name)
+  if (statement.startsWith('const ')) {
+    const [factory, path] = factories[name]
+    const helper = readFileSync(new URL(`../../../../apps/desktop/electron/${path}`, import.meta.url), 'utf8')
+    const { outputText } = ts.transpileModule(`${statementOf(helper, factory)}\nexports.${factory}`, { compilerOptions })
+    const factoryValue = runInNewContext(outputText, Object.assign(globals, { exports: {} }))
+    Object.assign(globals, { [factory]: factoryValue })
+  }
+  const { outputText } = ts.transpileModule(`${statement}\n${name}`, { compilerOptions })
   return runInNewContext(outputText, globals) as T
 }
 
