@@ -131,7 +131,7 @@ function fakeCloud() {
   return { cloud, commands, calls, messages, notices, inboxRows, history, devices, users }
 }
 
-async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cancelTurn = () => true, actionFactory = async () => ({ tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }), prepare = async () => undefined, onRpcStart = () => undefined, onSessionReply = () => undefined, onEvent = () => undefined, preparationOptions = {} } = {}) {
+async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cancelTurn = () => true, actionFactory = async () => ({ tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }), prepare = async () => undefined, onRpcStart = () => undefined, onSessionReply = () => undefined, preparationOptions = {} } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'gugu-phone-host-'))
   const previousHome = process.env.GUGU_AGENT_HOME
   process.env.GUGU_AGENT_HOME = root
@@ -143,7 +143,7 @@ async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cance
   const config = { ownerId, deviceId, installId, supabaseUrl: 'https://test.invalid', supabaseAnonKey: 'public', accessToken: 'private', refreshToken: 'private', grants: { calendar: true, photos: true }, deviceRow: { device_id: deviceId, user_id: ownerId, label: '测试手机', hostname: 'test-phone', platform: 'android', capabilities: { actions: { v: 1, actions: [] } } } }
   await prepare({ root, ...fake, events })
   const host = await startPhoneAgentHost(config, {
-    runTurn, cancelTurn, emit: (event) => { events.push(event); onEvent(event) }, nativeCall, preparationOptions,
+    runTurn, cancelTurn, emit: (event) => events.push(event), nativeCall, preparationOptions,
     cloudFactory: (_config, onSession) => { authChanged = onSession; return fake.cloud },
     actionFactory,
     resolveIdentities: async () => new Map([[ownerId, { displayName: '主人', guguNumber: 1, isAgent: false }], [agentId, { displayName: '手机 Agent', guguNumber: 2, isAgent: true }]]),
@@ -559,7 +559,7 @@ async function recordTurn(command, hooks, text) {
   hooks.emit({ type: 'pi_live', kind: 'committed', id: `phone-input:${command.jobId}`, recordId: userId })
 }
 
-test('the real host journals every personal reply before publication and transcript reads do not publish again', async () => {
+test('the real host journals every personal reply before publication and transcript reads do not publish again', async (t) => {
   const durable = []
   const revisions = ['9007199254740991', '9007199254740992', '9007199254740993']
   const settled = Promise.withResolvers()
@@ -571,9 +571,12 @@ test('the real host journals every personal reply before publication and transcr
       hooks.emit({ type: 'pi_live', kind: 'committed', id: event.id, recordId: `provider-${id}` })
     }
     return { status: 'done', text: '任务最终回复' }
-  }, { onEvent: ({ accountRevision, sessions }) => {
-    if (accountRevision === revisions.at(-1) && sessions[0].lastJobStatus === 'done') settled.resolve()
-  }, prepare: async ({ root, cloud }) => {
+  }, { prepare: async ({ root, cloud, events }) => {
+    const append = events.push.bind(events)
+    t.mock.method(events, 'push', (event) => {
+      if (event.accountRevision === revisions.at(-1) && event.sessions[0].lastJobStatus === 'done') settled.resolve()
+      return append(event)
+    })
     const rpc = cloud.rpc
     cloud.rpc = async (schema, name, args) => {
       if (name === 'publish_native_conversation_message') {
