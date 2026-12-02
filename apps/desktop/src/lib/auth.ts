@@ -32,17 +32,28 @@ interface AuthResult {
 }
 
 type LoginOtpResult = AuthResult & { status?: number; code?: string; retryAfterSeconds?: number; reason?: 'signup_consent_required' }
+type LoginOtpErrorDetail = { status?: number; code?: string; message?: string }
+
+function loginOtpRetry(detail: LoginOtpErrorDetail | undefined, status: number | undefined, retryAfterSeconds: number | undefined) {
+  const limited = status === 429 || detail?.code === 'over_email_send_rate_limit'
+  const bodyWait = detail?.message?.match(/(?:after|in)\s+(\d+)\s+seconds?/i)?.[1]
+  return limited ? { retryAfterSeconds: Math.max(1, retryAfterSeconds ?? (bodyWait ? Number(bodyWait) : 30)) } : {}
+}
+
+function loginOtpFailureCause(error: unknown, detail: LoginOtpErrorDetail | undefined, status: number | undefined, networkError: unknown) {
+  return networkError ?? (status !== undefined && status !== detail?.status
+    ? { status, code: detail?.code, message: detail?.message ?? String(error) } : error)
+}
+
 function loginOtpFailure(error: unknown, metadata: LoginOtpMetadata, intent?: LoginOtpIntent): LoginOtpResult {
-  const detail = error as { status?: number; code?: string; message?: string } | undefined
+  const detail = error as LoginOtpErrorDetail | undefined
   const status = metadata.status ?? detail?.status
   // An explicit sign-in never creates an account, so GoTrue refuses an unregistered address with
   // otp_disabled ("Signups not allowed for otp"). Say that in the person's language instead of the raw server text.
   const notRegistered = intent?.kind === 'login'
     && (detail?.code === 'otp_disabled' || /signups not allowed for otp/i.test(detail?.message ?? ''))
-  const limited = status === 429 || detail?.code === 'over_email_send_rate_limit'
-  const bodyWait = detail?.message?.match(/(?:after|in)\s+(\d+)\s+seconds?/i)?.[1]
-  const cause = metadata.networkError ?? (status !== undefined && status !== detail?.status
-    ? { status, code: detail?.code, message: detail?.message ?? String(error) } : error)
+  const retry = loginOtpRetry(detail, status, metadata.retryAfterSeconds)
+  const cause = loginOtpFailureCause(error, detail, status, metadata.networkError)
   return {
     success: false,
     error: signupConsentRequired(error, status) ? i18n.t('auth.signup.consentRequired', { ns: 'main' })
@@ -51,7 +62,7 @@ function loginOtpFailure(error: unknown, metadata: LoginOtpMetadata, intent?: Lo
     ...(signupConsentRequired(error, status) ? { reason: 'signup_consent_required' as const } : {}),
     ...(status === undefined ? {} : { status }),
     ...(detail?.code ? { code: detail.code } : {}),
-    ...(limited ? { retryAfterSeconds: Math.max(1, metadata.retryAfterSeconds ?? (bodyWait ? Number(bodyWait) : 30)) } : {}),
+    ...retry,
   }
 }
 
