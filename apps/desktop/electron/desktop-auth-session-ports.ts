@@ -25,3 +25,21 @@ export function createDesktopAuthSessionPorts(deps: DesktopAuthSessionPortsDeps)
     },
   }
 }
+
+interface IdentityMigrationLifecycle {
+  pauseForIdentityMigration(owner: string): Promise<void>
+  resumeAfterIdentityMigration(owner: string): Promise<void>
+}
+
+export function createDesktopIdentityPausePorts(readLifecycle: () => IdentityMigrationLifecycle | null) {
+  return {
+    async pause(owner: string): Promise<void> {
+      const lifecycle = readLifecycle()
+      if (lifecycle) await lifecycle.pauseForIdentityMigration(owner)
+    },
+    async resume(owner: string): Promise<void> {
+      const lifecycle = readLifecycle()
+      if (lifecycle) await lifecycle.resumeAfterIdentityMigration(owner)
+    },
+  }
+}
