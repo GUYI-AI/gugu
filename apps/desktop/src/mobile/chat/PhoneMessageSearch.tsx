@@ -8,7 +8,6 @@ import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { GlobalSearch } from '@/session/renderer/features/global-search/global-search'
 import '@/session/renderer/index.css'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { platform } from '@/platform'
 import './phone-message-search.css'
 
 /**
@@ -18,18 +17,17 @@ import './phone-message-search.css'
  */
 export function PhoneMessageSearch() {
   const mobile = useMobileShell()
-  const active = mobile || !platform.capabilities.sessionHost
   const { t } = useTranslation('messaging')
   const { theme } = useTheme()
   const [open, setOpen] = useState(false)
-  useCommandProvider({ scopeId: 'app', surface: 'shell', getCommands: () => active ? [{ id: 'app.globalSearch', execute: () => setOpen(true) }] : [] })
+  useCommandProvider({ scopeId: 'app', surface: 'shell', getCommands: () => [{ id: 'app.globalSearch', execute: () => setOpen(true) }] })
   const close = () => setOpen(false)
   const shellTab = useShellTabStore()
   // A result opens its conversation over this panel: back from there reopens it as it was left (@@@phone-chat-trail).
   const leave = () => { shellTab.searchLeft(); close() }
-  return active ? (
+  return (
     <Sheet open={open} onClose={close} fullScreenMobile testId="phone-message-search" ariaLabel={t('chatList.searchMessagesTitle')}>
       {open ? <div className={`${sessionSkinClassName(theme)} h-full`} data-phone-message-search={mobile ? '' : undefined}><GlobalSearch sessions={false} onClose={close} onOpen={leave} /></div> : null}
     </Sheet>
-  ) : null
+  )
 }
