@@ -1,7 +1,5 @@
-name: Dev Linux checks
+name: Source checks timing
 on:
-  # Manual only. Every dev push already runs these three unit shards: ci-cache.yml seeds the Vitest module cache by
-  # running the same command (Seed Vitest). A push trigger here would run them twice on the same hosted runner pool.
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,46 +11,88 @@ env:
   VITE_SUPABASE_URL: http://127.0.0.1:54321
   GUGU_SUPABASE_ANON_KEY: community-build-placeholder
   VITE_SUPABASE_ANON_KEY: community-build-placeholder
+  # Match pnpm-lock.yaml; update the version and digest together when Playwright changes.
   PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.59.1-noble@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53
 jobs:
-  linux-checks:
-    name: Dev Linux checks (${{ matrix.shard }}/3)
+  policy:
+    name: Source checks (${{ matrix.variant }} ${{ matrix.sample }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: read
-    env:
-      GUGU_VITEST_MODULE_CACHE: '1'
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
-        shard: [1, 2, 3]
+        include:
+          - variant: dev
+            sample: 1
+            sha: f01b75ec12e71b01a6119437b11eea5e6ef7683c
+          - variant: ratchet
+            sample: 1
+            sha: 67b3c145d7b961b73cfdca25a91f4c7d579a8847
+          - variant: ratchet
+            sample: 2
+            sha: 67b3c145d7b961b73cfdca25a91f4c7d579a8847
+          - variant: dev
+            sample: 2
+            sha: f01b75ec12e71b01a6119437b11eea5e6ef7683c
+          - variant: dev
+            sample: 3
+            sha: f01b75ec12e71b01a6119437b11eea5e6ef7683c
+          - variant: ratchet
+            sample: 3
+            sha: 67b3c145d7b961b73cfdca25a91f4c7d579a8847
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          fetch-depth: 2
+      # PRs restore only; ci-cache.yml seeds dependencies from dev pushes.
       - id: setup
         uses: ./.github/actions/setup-community
-      - name: Set up real ripgrep for native file-boundary regressions
-        uses: ./.github/actions/setup-linux-tools
-        with:
-          profile: unit
-      # Each shard restores its compatible dev module snapshot without writing a PR cache.
-      - uses: actions/cache/restore@v4
-        with:
-          path: node_modules/.experimental-vitest-cache
-          key: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-3-${{ matrix.shard }}-${{ steps.setup.outputs.source-tree }}
-          restore-keys: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-3-${{ matrix.shard }}-
-      - run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard=${{ matrix.shard }}/3
-  typecheck:
-    name: Dev typecheck
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-community
         with:
           save-cache: 'true'
+          electron: 'false'
+      # Restore the latest compatible dev snapshot; ESLint validates file content.
+      - uses: actions/cache/restore@v4
+        with:
+          path: node_modules/.cache/eslint
+          key: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-${{ steps.setup.outputs.source-tree }}
+          restore-keys: eslint-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', '.eslintrc*', 'scripts/checks/eslint-cached.mts', 'scripts/checks/eslint-ast-rules.mjs', 'scripts/checks/eslint-ratchet.mjs', 'scripts/checks/button-style-debt-baseline.json') }}-
+      - name: Check permanent removal call sites
+        run: node scripts/checks/check-permanent-removal.mts
+      - name: Check frozen source file growth
+        # Counted in statements and JSX elements against scripts/checks/frozen-file-statements-baseline.json,
+        # so squeezing lines cannot hide growth and splitting a line for readability is not growth. On a pull
+        # request the baseline is also compared with the one on the base this merge commit was built on (its
+        # first parent), so a PR cannot raise its own limit.
+        run: |
+          args=()
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+            if git show "HEAD^1:scripts/checks/frozen-file-statements-baseline.json" > "$RUNNER_TEMP/frozen-base.json" 2>/dev/null; then
+              args=(--base-baseline "$RUNNER_TEMP/frozen-base.json")
+            fi
+          fi
+          node scripts/checks/frozen-file-statements.mts "${args[@]}"
+      - run: node scripts/checks/ui-state-debt-check.mjs --root apps/desktop/src
       - run: pnpm typecheck
+      # The phone agents bundle shared packages: iOS for JavaScriptCore (platform browser, no Node built-ins), Android for
+      # the phone's Node. Their Xcode and Gradle builds do not run on every change, so a shared-package import that breaks
+      # a phone bundle was caught by nothing (40e10ff broke the iOS bundle for a week). esbuild only, seconds.
+      - name: Bundle the phone agent runtimes
+        run: |
+          node scripts/build/build-ios-agent.mjs
+          node scripts/build/build-mobile-agent.mjs
+      - run: pnpm lint:source
+        env:
+          GUGU_ESLINT_BASE_REF: ${{ matrix.variant == 'ratchet' && 'HEAD^1' || '' }}
+      - name: Verify e2e and integration spec execution coverage
+        run: |
+          # Read exact callee objects without moving the original PR base.
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 8ca558c1a92b5e7dc9d0713844df4e1fbd53d030
+          args=()
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+            args+=(--base FETCH_HEAD --head HEAD --base-ref "${{ github.base_ref }}" --event-action "${{ github.event.action }}")
+          fi
+          node scripts/ci/ci-spec-coverage.mts "${args[@]}"
