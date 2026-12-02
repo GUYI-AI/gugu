@@ -1,6 +1,5 @@
-import { cloudSnapshotOf, useCloudComputer } from '@/lib/cloudComputer'
 import type { FirstPrompt } from '../../components/session-watch/use-timeline-session'
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AgentCardGroupHint } from '@/components/chat/AgentCardGroupHint'
 import { rendererLogger } from '@/lib/log'
@@ -26,15 +25,13 @@ import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
-import { rememberRunMachine, useProjectRunMachine } from '@renderer/features/projects/components/main-panel/project-run-machine'
 import { forgetPhoneSessionCreate, readPhoneSessionCreate, rememberPhoneSessionCreate } from '../local-agent/phoneSessionCreate'
 import { AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
 import { LiveGlyph } from '../../components/session-watch/StatusGlyph'
 import { creationSkillInput } from '../../components/session-watch/create-skill-draft'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { visibleMachines } from '../../components/session-watch/machine-list'
-import { accountProjects, createMachines, runCandidates } from '../../components/session-watch/create-target'
-import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
+import { createMachines, defaultCreateMachine } from '../../components/session-watch/create-target'
 import { CreateTarget, type CreationConfiguration } from '../../components/session-watch/CreateTarget'
 import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSetupEntry'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
@@ -56,7 +53,7 @@ import { createAttachmentDraftAdapter } from './create-attachment-adapter'
 import { creationThinking } from '../../components/session-watch/creation-thinking'
 import { creationFailureDiagnostic } from './create-failure-diagnostic'
 import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
-import { usePhoneProjectSessionFolder } from '../chat/usePhoneProjectSessionFolder'
+import { usePhoneGroupTaskFolder } from '../chat/usePhoneGroupTaskFolder'
 import '../../components/session-watch/session-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
 import {
@@ -165,36 +162,29 @@ function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateS
   const { t } = useTranslation('main')
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones } = useDevicesStore()
-  const cloudComputer = useCloudComputer()
   const { isHome, label: machineLabel } = useMachineLabel()
   const devices = useMemo(() => [...new Map([...hosts, ...(phones ?? [])].map((one) => [one.device_id, one])).values()], [hosts, phones])
   const machines = useMemo(() => visibleMachines(devices, isHome), [devices, isHome])
-  // 账号上的项目(accountProjectsStore,桌面项目选择器同一份)。
-  const accountList = useSyncExternalStore(accountProjectsStore.subscribe, () => accountProjectsStore.projects)
-  const projects = useMemo(() => accountProjects(accountList, devices, cloudSnapshotOf(cloudComputer)?.deviceId ?? null), [accountList, devices, cloudComputer])
-  // 默认不选项目(桌面 New task 同:`No project · 默认机器`)。
-  const [projectKey, setProjectKey] = useState<string | null>(null)
-  const project = projects.find((one) => one.chatId === projectKey) ?? null
-  const rows = useMemo(() => createMachines(project, machines), [project, machines])
-  const { machine: machineId, pick } = useProjectRunMachine(project?.chatId ?? '', runCandidates(rows, project), project?.chatId)
+  const rows = useMemo(() => createMachines(machines), [machines])
+  const [pickedId, pick] = useState<string | null>(null)
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null
   const submittedDeviceId = awaitingDeviceId(draftKey)
-  const projectSession = usePhoneProjectSessionFolder(agentCardGroup?.chatId)
-  const machine = projectSession ? projectSession.machine : rows.find(row => row.device.device_id === (submittedDeviceId ?? machineId))
+  // In a group: one of my folders mounted there may be where the task starts (and so its device).
+  const folder = usePhoneGroupTaskFolder(agentCardGroup?.chatId ?? null)
+  const machine = folder?.machine ?? rows.find(row => row.device.device_id === (submittedDeviceId ?? pickedId ?? defaultCreateMachine(rows)))
   const previous = useRef<{ ownerId: typeof ownerId; machine?: typeof machine }>({ ownerId })
   if (previous.current.ownerId !== ownerId) previous.current = { ownerId }
   if (machine) previous.current.machine = machine
   const editingMachine = machine ?? (submittedDeviceId && previous.current.machine?.device.device_id !== submittedDeviceId ? undefined : previous.current.machine)
   const target = (busy: boolean, configuration?: CreationConfiguration) => (
-    <CreateTarget projects={projects} project={project} onProject={setProjectKey}
-      machines={projectSession ? (machine ? [machine] : []) : rows} machine={machine} onMachine={pick} machineLabel={machineLabel}
+    <CreateTarget machines={rows} machine={machine} onMachine={pick} machineLabel={machineLabel}
       conversationKey={`create:${ownerId ?? 'signed-out'}:${agentCardGroup?.chatId ?? ''}`}
-      busy={busy} configuration={configuration} projectSession={projectSession?.control} scopeChatId={agentCardGroup?.chatId ?? project?.chatId ?? null} />
+      busy={busy} configuration={configuration} groupFolder={folder?.control} scopeChatId={agentCardGroup?.chatId ?? null} />
   )
 
   if (!editingMachine) {
     if (agentCardGroup) return <div className="gg-aw gg-phone-group-agent-form">
-      {target(false)}{projectSession ? projectSession.overlay : <PhoneHostSetupEntry />}
+      {target(false)}{folder?.overlay}<PhoneHostSetupEntry />
     </div>
     return (
       <AgentWatchScreen title={t('agentWatch.create.title')} onBack={onBack} testId="agent-watch-create-page">
@@ -206,18 +196,14 @@ function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateS
     <CreateOnMachine
       key={ownerId ?? 'signed-out'}
       device={editingMachine.device}
-      projectId={machine?.localProjectId ?? null}
-      targetAvailable={projectSession?.machine?.available ?? Boolean(machine)}
-      cwd={projectSession?.machine?.path ?? undefined}
+      targetAvailable={!!machine && (!folder?.machine || machine.available)}
+      cwd={folder?.machine?.path ?? undefined}
       draftKey={draftKey}
-      overlay={projectSession?.overlay}
+      overlay={folder?.overlay}
       target={target}
       agentCardGroup={agentCardGroup}
       onBack={onBack}
-      onCreated={(...created) => {
-        rememberRunMachine(projectSession ? agentCardGroup?.chatId : project?.chatId, editingMachine.device.device_id)
-        onCreated(editingMachine.device, ...created)
-      }}
+      onCreated={(...created) => onCreated(editingMachine.device, ...created)}
     />
   )
 }
@@ -225,7 +211,6 @@ function CreateSessionForm({ agentCardGroup = null, onBack, onCreated }: CreateS
 /** Device choices change catalogs while retaining the existing composer and native composition. */
 function CreateOnMachine({
   device,
-  projectId,
   cwd,
   draftKey,
   overlay,
@@ -236,11 +221,10 @@ function CreateOnMachine({
   onCreated,
 }: {
   device: Device
-  /** 选了项目时那台机器上的本地项目;null = 不选项目(那台的任务工作区)。手机任务宿主用它自己报的那个项目。 */
-  projectId: string | null
   /** The shared control row is locked while a creation is in flight or unconfirmed. */
   target: (busy: boolean, configuration?: CreationConfiguration) => ReactNode
   targetAvailable: boolean
+  /** The folder this task starts in (one of my folders mounted on the group); none = the machine's task workspace. */
   cwd?: string
   draftKey: string | null
   overlay?: ReactNode
@@ -387,8 +371,8 @@ function CreateOnMachine({
         const awaiting = draftKey ? createdAwaitingFiles.get(draftKey) : undefined
         const request: SessionpageSessionCreateRequest = awaiting?.request ?? phoneAttempt ?? {
           ...(phone ? { clientRequestId: crypto.randomUUID() } : {}),
-          // 手机任务宿主跑它自己报的那个项目;电脑上不带 = 那台的任务工作区。
-          ...(phone ? (options.projects[0] ? { projectId: options.projects[0].id } : {}) : projectId ? { projectId } : {}),
+          // 手机任务宿主跑它自己报的那个工作区;电脑上不带 = 那台的任务工作区(或 cwd 那个文件夹)。
+          ...(phone && options.projects[0] ? { projectId: options.projects[0].id } : {}),
           ...(cwd ? { cwd } : {}),
           harness: selection.harness!,
           prompt: text,
