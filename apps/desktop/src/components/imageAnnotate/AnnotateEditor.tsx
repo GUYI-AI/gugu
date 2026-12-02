@@ -33,28 +33,16 @@ function AnnotationCanvas({ item, image, imageBounds, mobile, onCancel, onDone }
 }) {
   const { t } = useTranslation('main', { keyPrefix: 'imageAnnotate' })
   const editor = useAnnotateCanvas(newDocument(image.naturalWidth, image.naturalHeight), imageBounds)
-  const root = useRef<HTMLDivElement>(null), background = useRef<HTMLCanvasElement>(null)
-  const [colors, setColors] = useState<AnnotateColors | null>(null), [renderError, setRenderError] = useState<string | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const [colors, setColors] = useState<AnnotateColors | null>(null)
   useLayoutEffect(() => { if (root.current) { setColors(annotationColors(root.current)); root.current.focus() } }, [])
   const output = async () => {
     if (!colors) throw new Error(t('loading'))
     return exportAnnotation(image, editor.doc, colors)
   }
   const actions = useAnnotateActions(item, editor.doc, output, onDone)
+  const { background, renderError } = useAnnotationLayers(image, editor, colors)
   const { crop } = editor.doc
-  const rasterKey = JSON.stringify([crop, editor.doc.shapes.filter(shape => shape.kind === 'mosaic')])
-  useLayoutEffect(() => {
-    if (!background.current) return
-    try { renderBackground(background.current, image, editor.doc) }
-    catch (failure) { setRenderError(messageForUser(failure)) }
-    // Only raster operations invalidate the original bitmap; vector drags redraw the upper canvas.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [image, rasterKey])
-  useLayoutEffect(() => {
-    if (!editor.vectors.current || !colors) return
-    try { renderVectors(editor.vectors.current, editor.doc, colors, editor.hovered ?? editor.selected, editor.scale, editor.cropDraft) }
-    catch (failure) { setRenderError(messageForUser(failure)) }
-  }, [editor.doc, editor.selected, editor.hovered, editor.scale, editor.cropDraft, colors, editor.vectors])
   const textShape = editor.doc.shapes.find(shape => shape.id === editor.editingText && shape.kind === 'text')
   const planeVars = {
     '--ia-width': `${crop.width}px`, '--ia-height': `${crop.height}px`,
@@ -92,4 +80,24 @@ function AnnotationCanvas({ item, image, imageBounds, mobile, onCancel, onDone }
     <AnnotateToolbar editor={editor} />
     <p className="ia-hint">{mobile ? t('touchHint') : t('keyboardHint').split(';').map(hint => <span key={hint} className="ia-shortcut">{hint}</span>)}<span className="ia-sr-only">{annotateCaption(editor.doc, '', true)}</span></p>
   </div>
+}
+
+function useAnnotationLayers(image: HTMLImageElement, editor: ReturnType<typeof useAnnotateCanvas>, colors: AnnotateColors | null) {
+  const background = useRef<HTMLCanvasElement>(null)
+  const [renderError, setRenderError] = useState<string | null>(null)
+  const { crop } = editor.doc
+  const rasterKey = JSON.stringify([crop, editor.doc.shapes.filter(shape => shape.kind === 'mosaic')])
+  useLayoutEffect(() => {
+    if (!background.current) return
+    try { renderBackground(background.current, image, editor.doc) }
+    catch (failure) { setRenderError(messageForUser(failure)) }
+    // Only raster operations invalidate the original bitmap; vector drags redraw the upper canvas.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [image, rasterKey])
+  useLayoutEffect(() => {
+    if (!editor.vectors.current || !colors) return
+    try { renderVectors(editor.vectors.current, editor.doc, colors, editor.hovered ?? editor.selected, editor.scale, editor.cropDraft) }
+    catch (failure) { setRenderError(messageForUser(failure)) }
+  }, [editor.doc, editor.selected, editor.hovered, editor.scale, editor.cropDraft, colors, editor.vectors])
+  return { background, renderError }
 }
