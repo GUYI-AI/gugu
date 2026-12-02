@@ -431,39 +431,19 @@ function resolvePosixSpawn(intent: PtySpawnIntent, env: NodeJS.ProcessEnv): Reso
   const interactiveArgs = getInteractiveArgs(intent);
   const commandArgs = getCommandArgs(intent);
   const setupWrapperArgs = getSetupWrapperArgs(intent);
+  const spawn = (args: string[]): ResolvedLocalPtySpawn => ({ command: shell, args, cwd: intent.cwd, warnings: [] });
+  const wrapTmux = (commandLine: string) => intent.tmuxSessionName
+    ? buildTmuxShellLine(intent.tmuxSessionName, commandLine, {
+        binary: getConfiguredTmuxBinary(),
+        socketLabel: getConfiguredTmuxSocketLabel(),
+      })
+    : commandLine;
+  const withSetup = (commandLine: string) => intent.shellSetup ? `${intent.shellSetup} && ${commandLine}` : commandLine;
 
   if (intent.kind === 'interactive-shell') {
-    if (intent.tmuxSessionName) {
-      const commandLine = intent.shellSetup
-        ? `${intent.shellSetup} && exec ${quotePosixArg(shell)} ${interactiveArgs.join(' ')}`
-        : `exec ${quotePosixArg(shell)} ${interactiveArgs.join(' ')}`;
-      return {
-        command: shell,
-        args: [
-          ...(intent.shellSetup ? setupWrapperArgs : commandArgs),
-          buildTmuxShellLine(intent.tmuxSessionName, commandLine, {
-            binary: getConfiguredTmuxBinary(),
-            socketLabel: getConfiguredTmuxSocketLabel(),
-          }),
-        ],
-        cwd: intent.cwd,
-        warnings: [],
-      };
-    }
-
-    if (intent.shellSetup) {
-      return {
-        command: shell,
-        args: [
-          ...setupWrapperArgs,
-          `${intent.shellSetup} && exec ${quotePosixArg(shell)} ${interactiveArgs.join(' ')}`,
-        ],
-        cwd: intent.cwd,
-        warnings: [],
-      };
-    }
-
-    return { command: shell, args: interactiveArgs, cwd: intent.cwd, warnings: [] };
+    if (!intent.tmuxSessionName && !intent.shellSetup) return spawn(interactiveArgs);
+    const execLine = `exec ${quotePosixArg(shell)} ${interactiveArgs.join(' ')}`;
+    return spawn([...(intent.shellSetup ? setupWrapperArgs : commandArgs), wrapTmux(withSetup(execLine))]);
   }
 
   if (
@@ -480,31 +460,7 @@ function resolvePosixSpawn(intent: PtySpawnIntent, env: NodeJS.ProcessEnv): Reso
     intent.command.kind === 'shell-line'
       ? intent.command.commandLine
       : argvToPosixShellLine(intent, intent.command.command, intent.command.args);
-  const fullCommandLine = intent.shellSetup
-    ? `${intent.shellSetup} && ${commandLine}`
-    : commandLine;
-
-  if (intent.tmuxSessionName) {
-    return {
-      command: shell,
-      args: [
-        ...commandArgs,
-        buildTmuxShellLine(intent.tmuxSessionName, fullCommandLine, {
-          binary: getConfiguredTmuxBinary(),
-          socketLabel: getConfiguredTmuxSocketLabel(),
-        }),
-      ],
-      cwd: intent.cwd,
-      warnings: [],
-    };
-  }
-
-  return {
-    command: shell,
-    args: [...commandArgs, fullCommandLine],
-    cwd: intent.cwd,
-    warnings: [],
-  };
+  return spawn([...commandArgs, wrapTmux(withSetup(commandLine))]);
 }
 
 export function resolveLocalPtySpawn({
