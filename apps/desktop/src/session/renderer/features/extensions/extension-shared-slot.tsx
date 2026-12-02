@@ -3,41 +3,15 @@ import { PaneContext } from '@renderer/features/tabs/pane-context';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { AppPeekSlot } from '@/components/appSlot/AppPeekSlot';
 import { ExtensionTabToolbar } from './extension-tab-toolbar';
-import { extensionViewStore, type ExtensionViewClaim } from './extension-view-store';
+import { extensionViewStore } from './extension-view-store';
 import { useSessionConversation, useSessionProjectChat } from '@/lib/sessionConversation';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
 import { WORKSPACE_APP_ID } from '@shared/extensions/app-runtime-protocol';
 
-type ExtensionSlotLocation = Pick<ExtensionViewClaim, 'sessionId' | 'chatId' | 'conversation' | 'resourceChat' | 'itemId' | 'perSession'>;
-
-function extensionSlotLocation({ sessionId, chatId, conversation, resourceChat, itemId, perSession }: ExtensionSlotLocation): ExtensionSlotLocation {
-  const slotConversation = conversation ?? resourceChat;
-  return {
-    ...(sessionId ? { sessionId } : {}),
-    ...(chatId ? { chatId } : {}),
-    ...(slotConversation ? { conversation: slotConversation } : {}),
-    ...(resourceChat ? { resourceChat } : {}),
-    ...(itemId ? { itemId } : {}),
-    ...(perSession ? { perSession } : {}),
-  };
-}
-
-/**
- * 常驻扩展在一条会话页里的那一格:**只是一个位置**,页不在这里。
- *
- * 页在根层(extension-view-layer),整个 app 一张;这里挂上时把自己登记成它的落点,
- * 卸下时释放。切会话 = 旧会话的格卸下、新会话的格挂上,页跟着挪过去,不重建、不闪。
- * 工具栏仍由宿主在这里画 —— 它是这一格的家具,按下去的命令经登记表找到那张页。
- */
+/** The App page stays in the root layer. This slot claims its visible placement and renders its toolbar. */
 export function ExtensionSharedSlot({
-  tabKind,
-  sessionId,
-  chatId,
-  itemId,
-  tabId,
-  perSession = false,
-  viewState,
-  navigation,
+  tabKind, tabId, sessionId, chatId, itemId,
+  perSession = false, viewState, navigation,
 }: {
   tabKind: string;
   /** Absent: the slot is in no session (the rail's App page before any session is looked at). */
@@ -54,21 +28,23 @@ export function ExtensionSharedSlot({
 }) {
   const slotRef = useRef<HTMLDivElement | null>(null);
   const pane = useContext(PaneContext)?.pane;
-  // A retained session page that is hidden keeps this slot mounted, but must not hold the App page: the
-  // root layer only re-places it on a claim change, so a hidden claim would leave it drawn over the
-  // session now shown. Claim while shown, release when hidden — the page itself stays in the root layer.
+  // A retained but hidden slot releases its claim so the visible session can take the page.
   const shown = useContext(SurfaceShownContext);
   // A session's slot is in the person's private chat with its agent (`AppWhere`); a chat's slot is in its chat.
   const conversation = useSessionConversation(chatId ? null : sessionId) ?? undefined;
   const resourceChat = useSessionProjectChat(!chatId && parseExtensionTabKind(tabKind)?.extensionId === WORKSPACE_APP_ID ? sessionId : null) ?? undefined;
 
-  // Where it is, and nothing else: the session's own facts (its agent, project, working copy) are main's to read
-  // (真源原则 13), and what is on screen is `getAppState()`'s.
   useLayoutEffect(() => {
     const element = slotRef.current;
     if (!element || !shown) return;
+    const boundChat = conversation ?? resourceChat;
     const token = extensionViewStore.claim(tabKind, {
-      ...extensionSlotLocation({ sessionId, chatId, conversation, resourceChat, itemId, perSession }),
+      ...(sessionId ? { sessionId } : {}),
+      ...(chatId ? { chatId } : {}),
+      ...(boundChat ? { conversation: boundChat } : {}),
+      ...(resourceChat ? { resourceChat } : {}),
+      ...(itemId ? { itemId } : {}),
+      ...(perSession ? { perSession } : {}),
       tabId,
       viewState,
       navigation,
