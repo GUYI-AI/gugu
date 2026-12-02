@@ -23,6 +23,7 @@ import { validSignupConsent, type SignupConsent } from '@/lib/signupConsent'
 import './login/login.css'
 import { TeamAuthPane } from '@/features/team/TeamAuthPane'
 import { teamInvitation } from '@/features/team/invitation'
+import { useMobileShell } from '@/hooks/useMobileShell'
 
 const APP_LOGO_URL = publicAssetPath('/assets/app/gugu-icon-512.png')
 function stepMotion(reduceMotion: boolean, enterFrom: number) {
@@ -35,6 +36,7 @@ function PrimaryButton({ disabled, loading, label }: { disabled: boolean; loadin
   </Button>
 }
 export function LoginPage() {
+  const mobile = useMobileShell()
   const { t, i18n } = useTranslation('main')
   const { t: tTeam } = useTranslation('team')
   const invitation = useSyncExternalStore(teamInvitation.subscribe, teamInvitation.getSnapshot)
@@ -181,7 +183,7 @@ export function LoginPage() {
         onBack={() => { setRegistering(false); setConsent(undefined); setEmail(''); setError(''); resetCode() }} /> : loginCard()}</div>
   }
   const waitingForMethods = !showTeam && googleEnabled === null
-  return <main className="gugu-auth-page">
+  return <main className="gugu-auth-page" data-mobile={mobile || undefined}>
     <section className="gugu-auth-shell" aria-labelledby={waitingForMethods ? undefined : showConsent ? 'gugu-signup-consent-title' : 'gugu-auth-title'} aria-busy={waitingForMethods}>
       <aside className="gugu-auth-brand" aria-label={t('brand.name')}>
         <AuthBrandMotion />
