@@ -763,7 +763,9 @@ export default {
     "backToMy": "返回我的",
     "close": "关闭设置",
     "general": {
-      "composerHints": "输入框辅助提示",
+      "composerHints": "辅助提示",
+      "groupDetailsEntryHint": "群详情入口提示",
+      "groupDetailsEntryHintDescription": "在群名和详情入口显示群公告、群成员提示",
       "composerListeningHint": "主动收听提示",
       "composerListeningHintDescription": "发消息前显示会通知的主动收听 agent",
       "composerMentionHint": "@ 提示",

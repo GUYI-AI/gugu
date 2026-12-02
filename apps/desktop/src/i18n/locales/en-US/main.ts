@@ -781,7 +781,9 @@ export default {
     "backToMy": "Back to Me",
     "close": "Close settings",
     "general": {
-      "composerHints": "Composer hints",
+      "composerHints": "Hints",
+      "groupDetailsEntryHint": "Group details entry hints",
+      "groupDetailsEntryHintDescription": "Highlight where to find group announcements and members",
       "composerListeningHint": "Active-listening hints",
       "composerListeningHintDescription": "Show actively listening agents who will be notified",
       "composerMentionHint": "Mention hints",
