@@ -81,16 +81,18 @@ class AnsiDecoder {
     return [];
   }
 
+  private decodeCsiCodepoint(payload: string): InputAction[] {
+    const codepoint = Number.parseInt(payload.split(';', 1)[0] ?? '', 10);
+    if (codepoint === 8 || codepoint === 127) return [{ type: 'backspace' }];
+    if (codepoint === 13) return [{ type: 'submit' }];
+    if (codepoint === 21) return [{ type: 'kill-line' }];
+    if (codepoint === 1) return [{ type: 'move-home' }];
+    if (codepoint === 5) return [{ type: 'move-end' }];
+    return [];
+  }
+
   private decodeCsi(payload: string, finalByte: string): InputAction[] {
-    if (finalByte === 'u') {
-      const codepoint = Number.parseInt(payload.split(';', 1)[0] ?? '', 10);
-      if (codepoint === 8 || codepoint === 127) return [{ type: 'backspace' }];
-      if (codepoint === 13) return [{ type: 'submit' }];
-      if (codepoint === 21) return [{ type: 'kill-line' }];
-      if (codepoint === 1) return [{ type: 'move-home' }];
-      if (codepoint === 5) return [{ type: 'move-end' }];
-      return [];
-    }
+    if (finalByte === 'u') return this.decodeCsiCodepoint(payload);
 
     if (finalByte === 'D') return [{ type: 'move-left', count: this.readCount(payload) }];
     if (finalByte === 'C') return [{ type: 'move-right', count: this.readCount(payload) }];
@@ -113,6 +115,19 @@ class AnsiDecoder {
     if (finalByte === 'C') return [{ type: 'move-right', count: 1 }];
     if (finalByte === 'H') return [{ type: 'move-home' }];
     if (finalByte === 'F') return [{ type: 'move-end' }];
+    return [];
+  }
+
+  private feedCsi(ch: string): InputAction[] {
+    if (isCsiFinalByte(ch)) {
+      const actions = this.decodeCsi(this.csiBuffer, ch);
+      this.mode = 'normal';
+      this.csiBuffer = '';
+      return actions;
+    }
+    if (this.csiBuffer.length < MAX_CSI_PAYLOAD_LENGTH) {
+      this.csiBuffer += ch;
+    }
     return [];
   }
 
@@ -154,15 +169,7 @@ class AnsiDecoder {
           actions.push(...this.decodePlainChar(ch));
           continue;
         case 'csi':
-          if (isCsiFinalByte(ch)) {
-            actions.push(...this.decodeCsi(this.csiBuffer, ch));
-            this.mode = 'normal';
-            this.csiBuffer = '';
-            continue;
-          }
-          if (this.csiBuffer.length < MAX_CSI_PAYLOAD_LENGTH) {
-            this.csiBuffer += ch;
-          }
+          actions.push(...this.feedCsi(ch));
           continue;
         case 'osc':
           if (ch === '\x07') {
