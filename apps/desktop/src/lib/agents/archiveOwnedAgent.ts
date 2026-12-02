@@ -1,7 +1,10 @@
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { archiveIdentity } from '@gugu/core/cloud/agentIdentityRemoval'
+import { agentSessionArchivalRpcArgs } from '@gugu/core/cloud/sessionArchival'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
+import { ASSISTANT_BINDING_ARGS, ASSISTANT_BINDING_RPC, isRetiredAssistantAgent, pickAssistant } from '@gugu/core/shared/retiredAssistant'
 import type { Device } from '@gugu/core/shared/types/chat'
+import { archiveTimestamp } from '@gugu/core/shared/sessionArchival'
 import type { ArchiveOutcome } from '@shared/core/sessions/sessions'
 import { rpcOn } from '@renderer/lib/ipc'
 import { confirmArchive } from '@renderer/features/sessions/archive-session-flow'
@@ -13,7 +16,7 @@ import { getCurrentAuthUserId, identityDb } from '../supabase'
 import { i18n } from '../../i18n'
 
 type SessionTarget = { projectId: string; sessionId: string }
-type ArchiveTarget = { device: Device; session: SessionTarget } | null
+type ArchiveTarget = { kind: 'session'; device: Device; session: SessionTarget } | { kind: 'retired' } | null
 export type AgentArchiveOptions = { removeSocialIdentity?: boolean }
 
 function host(device: Device) {
@@ -40,18 +43,63 @@ async function sessionOnDevice(device: Device, agentUserId: string): Promise<Ses
     : await host(device).sessionTimeline.sessionOfAgent(agentUserId)
 }
 
-/** Only an authoritative absent device/binding is "no task". Transport and directory failures propagate. */
+/** Only cloud-confirmed absence or retirement is "no runnable task". Offline hosts and failed readings still fail. */
 async function resolveAgentArchiveTarget(agentUserId: string): Promise<ArchiveTarget> {
+  // Retirement leaves the assistant's device registration and App binding as history. Its runtime will never answer;
+  // recognise that identity from the authoritative binding, never from its name, device label or an RPC timeout.
+  const { data, error } = await identityDb.rpc(ASSISTANT_BINDING_RPC, ASSISTANT_BINDING_ARGS)
+  if (error) throw error
+  if (isRetiredAssistantAgent(agentUserId, pickAssistant(data)?.agentId)) return { kind: 'retired' }
   const device = await agentHostDevice(agentUserId)
   if (!device) return null
   const session = await sessionOnDevice(device, agentUserId)
-  return session ? { device, session } : null
+  return session ? { kind: 'session', device, session } : null
+}
+
+/** The retired runtime cannot publish its archive. Use the same revisioned cloud lifecycle, retaining its identity. */
+async function archiveRetiredAssistantInCloud(agentUserId: string): Promise<void> {
+  const owner = await getCurrentAuthUserId()
+  const { data: agent, error }: PostgrestSingleResponse<{ device_id: string | null; removed_at: string | null; session_archived_at: string | null; session_lifecycle_revision: number }> = await identityDb.from('users')
+    .select('device_id,removed_at,session_archived_at,session_lifecycle_revision')
+    .eq('id', agentUserId).eq('owner_user_id', owner).eq('type', 'agent').single()
+  if (error) throw error
+  if (agent.removed_at !== null) throw new Error('This identity has already been removed; it cannot be archived with its identity retained.')
+  if (agent.session_archived_at !== null) {
+    archiveTimestamp(agent.session_archived_at)
+    return
+  }
+  if (!agent.device_id || !Number.isSafeInteger(agent.session_lifecycle_revision)
+    || agent.session_lifecycle_revision < 0 || agent.session_lifecycle_revision >= Number.MAX_SAFE_INTEGER) {
+    throw new Error('The retired assistant archival state could not be verified.')
+  }
+  const intervalId = crypto.randomUUID()
+  const archivedAt = new Date().toISOString()
+  // The RPC appends this live interval; historical intervals remain in the cloud unchanged.
+  const operation = { operationId: crypto.randomUUID(), revision: agent.session_lifecycle_revision + 1, archivedAt,
+    intervals: [{ id: intervalId, archivedAt, restoredAt: null }] }
+  const args = agentSessionArchivalRpcArgs(agentUserId, agent.device_id, operation, { id: intervalId, edge: 'archived_at' })
+  // Literal keys keep this caller visible to the release backend-contract reader.
+  const { data: receipt, error: archiveError } = await identityDb.rpc('set_agent_session_archival', {
+    p_agent_user_id: args.p_agent_user_id, p_device_id: args.p_device_id, p_operation_id: args.p_operation_id,
+    p_revision: args.p_revision, p_archived_at: args.p_archived_at, p_intervals: args.p_intervals,
+  })
+  if (archiveError) throw archiveError
+  if (receipt?.agent_user_id !== agentUserId || receipt.operation_id !== operation.operationId
+    || receipt.revision !== operation.revision || typeof receipt.archived_at !== 'string') {
+    throw new Error('The retired assistant archival receipt does not match the requested operation.')
+  }
+  archiveTimestamp(receipt.archived_at)
 }
 
 export async function archiveOwnedAgent(agentUserId: string, options: AgentArchiveOptions = {}): Promise<void> {
   if (options.removeSocialIdentity !== undefined && typeof options.removeSocialIdentity !== 'boolean') throw new Error('removeSocialIdentity must be a boolean')
-  const removeSocialIdentity = options.removeSocialIdentity ?? true
   const target = await resolveAgentArchiveTarget(agentUserId)
+  if (target?.kind === 'retired') {
+    if (options.removeSocialIdentity === true) throw new Error('Archiving the retired assistant must keep its identity.')
+    await archiveRetiredAssistantInCloud(agentUserId)
+    return
+  }
+  const removeSocialIdentity = options.removeSocialIdentity ?? true
   if (!target) {
     if (!removeSocialIdentity) throw new Error(i18n.t('confirmations.archiveAgentNoTask', { ns: 'contacts' }))
     await archiveIdentity(identityDb, agentUserId)
@@ -67,14 +115,14 @@ export async function archiveOwnedAgent(agentUserId: string, options: AgentArchi
 
 /**
  * The chat list, contacts and agent settings archive an agent through the one archive confirmation (archive-session-flow
- * `confirmArchive`); an orphan identity (no task left) can only be archived by removing it, so its option stays ticked.
+ * `confirmArchive`). A retired assistant keeps its identity; an orphan identity with no task uses the explicit removal path.
  */
 export async function confirmOwnedAgentArchive(agentUserId: string, name: string, archive: (id: string, options: AgentArchiveOptions) => Promise<void>): Promise<boolean> {
   const target = await resolveAgentArchiveTarget(agentUserId)
   const choice = await new Promise<boolean | null>((resolve) => confirmArchive({
     childCount: 0,
-    description: i18n.t(target ? 'confirmations.archiveAgent' : 'confirmations.archiveAgentNoTask', { ns: 'contacts', name }),
-    identity: target ? 'choice' : 'only',
+    description: i18n.t(target?.kind === 'retired' ? 'confirmations.archiveRetiredAssistant' : target ? 'confirmations.archiveAgent' : 'confirmations.archiveAgentNoTask', { ns: 'contacts', name }),
+    identity: target?.kind === 'retired' ? 'keep' : target ? 'choice' : 'only',
     proceed: (_withChildren, removeSocialIdentity) => resolve(removeSocialIdentity),
     onCancel: () => resolve(null),
   }))
