@@ -7,6 +7,38 @@ import { Select, SelectContent, SelectTrigger, SelectValue } from '@renderer/lib
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import './connection-settings.css'
 
+function renderAddConnectionRow({ agentId, onAdd, addHint, busy, form, translate }: {
+  agentId: string
+  onAdd: () => void
+  addHint: string
+  busy: boolean
+  form: ReactNode
+  translate: ReturnType<typeof useSessionMessages>['translate']
+}) {
+  return (
+    // 表单就地展开在这一行里(照「来源」那一行的「自定义路径」):展开期间「添加」收起,收回去靠表单里的「取消」。
+    <SettingsRow
+      title={translate('subscriptions.connections.add')}
+      description={addHint}
+      control={
+        form ? undefined : (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={onAdd}
+            data-testid={`subscription-add-${agentId}`}
+          >
+            {translate('agentsPage.addConnectionAction')}
+          </Button>
+        )
+      }
+    >
+      {form && <div className="agent-connection-form pt-1">{form}</div>}
+    </SettingsRow>
+  )
+}
+
 /**
  * 一家的「连接」:当前连接(带这一家的状态那一行)与添加连接。订阅页那一行与资源库详情画的都是这一块,
  * 同一份读数、同一组按钮(owner 2026-11-12:「你非得每个都不一样干嘛」)。
@@ -105,28 +137,7 @@ export function ConnectionSettingsRows({
       >
         {notice}
       </SettingsRow>
-      {onAdd && (
-        // 表单就地展开在这一行里(照「来源」那一行的「自定义路径」):展开期间「添加」收起,收回去靠表单里的「取消」。
-        <SettingsRow
-          title={translate('subscriptions.connections.add')}
-          description={addHint}
-          control={
-            form ? undefined : (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={onAdd}
-                data-testid={`subscription-add-${agentId}`}
-              >
-                {translate('agentsPage.addConnectionAction')}
-              </Button>
-            )
-          }
-        >
-          {form && <div className="agent-connection-form pt-1">{form}</div>}
-        </SettingsRow>
-      )}
+      {onAdd && renderAddConnectionRow({ agentId, onAdd, addHint, busy, form, translate })}
       {localConfiguration}
     </>
   )
