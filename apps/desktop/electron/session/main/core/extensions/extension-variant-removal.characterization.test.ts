@@ -58,7 +58,7 @@ describe('removing an installed App fork', () => {
       outcome: 'ask', asks: true, ask: { manifest: { name: 'Original' }, removeVariant: { name: 'edited', active: true } },
     });
     expect(service.variants('demo').active).toBe('edited');
-    if (!('ask' in review)) throw new Error('Expected a consent request');
+    if (!('ask' in review) || !review.ask) throw new Error('Expected a consent request');
     const result = await removeExtensionVariant('demo', 'edited', { kind: 'given', digest: review.ask.manifestDigest }, { afterInstall });
     expect(result).toEqual({ removed: true, active: 'upstream', announced: 'shown' });
     expect(service.variants('demo').variants.map(entry => entry.name)).toEqual(['upstream']);
