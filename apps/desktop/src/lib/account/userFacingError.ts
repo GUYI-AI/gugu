@@ -2,6 +2,7 @@ import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reaso
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
 import { sessionStartupFailureCopy } from '@/session/renderer/features/sessions/session-input-failure-copy'
+import { authSessionFailureCopy } from './authSessionFailureCopy'
 
 const CONVERSATION_FAILURES = {
   dm_friendship_required: 'humanDm.friendshipRequired',
@@ -34,6 +35,8 @@ export function serverDenial(error: unknown): ServerDenial | null {
 
 /** The existing UI error boundary preserves the cause and removes sensitive text. */
 export function messageForUser(error: unknown): string {
+  const auth = authSessionFailureCopy(error)
+  if (auth) return auth
   const kind = codexStartupKind(error)
   if (isCodexProviderStartupKind(kind)) return sessionStartupFailureCopy({ startupReason: kind }, translateSessionMessage)
   const denial = serverDenial(error)
