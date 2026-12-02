@@ -34,6 +34,7 @@ vi.mock('@/components/appSlot/appsHere', () => ({
   },
 }));
 
+const { readableTopic } = await import('@/lib/readableTopic');
 const { useLinkNavigation } = await import('@/hooks/useLinkNavigation');
 const { chatShowingFile, openLinkTarget, openWithPlace, OPEN_LINK_TARGET, OpenSuperseded } = await import('@/lib/guguLinks');
 const { APP_OPEN_WITH_EVENT } = await import('@/session/shared/extensions/app-runtime-protocol');
@@ -82,6 +83,7 @@ describe('opening links in the chat shell', () => {
   let root: Root;
   const opened = vi.fn();
   const openChat = vi.fn();
+  const readChat = vi.fn<(id: string) => Promise<ChatItem | undefined>>();
   const openSender = vi.fn();
   const openApp = vi.fn();
   const openProject = vi.fn();
@@ -90,10 +92,10 @@ describe('opening links in the chat shell', () => {
   beforeEach(async () => {
     state.fileChat = GROUP;
     state.fileLookupPending = null;
-    for (const mock of [state.fileLookup, opened, openChat, openSender, openApp, openProject, openOwnApp]) mock.mockReset();
+    for (const mock of [state.fileLookup, opened, readChat, openChat, openSender, openApp, openProject, openOwnApp]) mock.mockReset();
     function Shell() {
       useLinkNavigation({
-        ownerId: 'owner', chats: () => chats, contacts: () => [sender], readChat: async () => undefined,
+        ownerId: 'owner', chats: () => chats, contacts: () => [sender], readChat,
         openChat, openSender, openFile: (chatId) => { opened(chatId); }, openApp, openProject, openOwnApp,
       });
       return null;
@@ -102,6 +104,34 @@ describe('opening links in the chat shell', () => {
     await act(async () => { root.render(<Shell />); });
   });
   afterEach(() => act(() => root.unmount()));
+
+
+  it('opens a readable topic missing from the inbox without waiting for its list row', async () => {
+    const id = '50000000-0000-4000-8000-000000000005';
+    const lookup = vi.spyOn(readableTopic, 'reread').mockResolvedValue({ ...chats[1]!, id });
+    readChat.mockRejectedValue(new Error('list read timed out'));
+    try {
+      await openLinkTarget({ kind: 'chat', chatId: id });
+      expect(lookup).toHaveBeenCalledWith(id);
+      expect(readChat).not.toHaveBeenCalled();
+      expect(openChat).toHaveBeenCalledWith(id, false);
+    } finally { lookup.mockRestore(); }
+  });
+
+  it('keeps a missing reference distinct from a failed identity read', async () => {
+    const id = '50000000-0000-4000-8000-000000000005';
+    const failure = new Error('read failed');
+    const lookup = vi.spyOn(readableTopic, 'reread').mockResolvedValueOnce(null).mockRejectedValueOnce(failure);
+    try {
+      const open = () => openLinkTarget({ kind: 'chat', chatId: id });
+      const missing = await open().catch((error: Error) => error);
+      const failed = await open().catch((error: Error) => error);
+      expect(missing).toBeInstanceOf(Error);
+      expect(failed).toMatchObject({ cause: failure });
+      expect((failed as Error).message).not.toBe((missing as Error).message);
+      expect(openChat).not.toHaveBeenCalled();
+    } finally { lookup.mockRestore(); }
+  });
 
   it('stays in the topic when an App page drawn there asks (its origin names the topic)', async () => {
     await act(async () => {
