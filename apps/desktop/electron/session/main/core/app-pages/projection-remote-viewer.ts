@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import type { DeviceRpcResponse } from '@gugu/core/cloud/deviceRpcProtocol';
 import { unwrapPayload } from '@gugu/core/cloud/payload';
 import type { ProjectionHostPacket, ProjectionInputOutcome } from '@shared/extensions/projection-protocol';
-import { ProjectionInputFailure } from './app-projections';
+import { ProjectionInputFailure } from './projection-input';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
-import { PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE, PROJECTION_REMOTE_RPC, type ProjectionRemotePacketEvent, type ProjectionRemotePageStateEvent } from './projection-remote-host';
+import type { ProjectionRemotePacketEvent, ProjectionRemotePageStateEvent } from './projection-remote-host';
+import { PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE, PROJECTION_REMOTE_RPC } from '@shared/extensions/projection-remote-rpc';
 
 /**
  * #1607 node 5, the person's side: a page here watches its App's projection on the machine its session is on, over this

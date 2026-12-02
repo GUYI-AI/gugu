@@ -14,7 +14,6 @@ import { log } from '../session-extension-services';
  * asker only. The projection's own one-picture-in-flight acknowledgement paces them: a slow link lowers the frame rate,
  * it never builds a backlog. Nothing here knows what the picture shows or how the App made it.
  */
-export { PROJECTION_REMOTE_RPC, PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE } from '@shared/extensions/projection-remote-rpc';
 import { PROJECTION_REMOTE_RPC, PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE } from '@shared/extensions/projection-remote-rpc';
 /** Viewers held for other computers at once (each is one page watching one projection). */
 export const PROJECTION_REMOTE_VIEWERS = 32;

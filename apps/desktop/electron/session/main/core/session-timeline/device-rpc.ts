@@ -3,8 +3,8 @@ import { SUBSCRIPTION_IDLE_MS } from '@gugu/session-core/session-record';
 import { createSessionHostDeviceRpcHandlers } from '../../host-ws/device-session-host';
 import { createMessagePreviewHost, type MessagePreviewHostDeps } from './preview-rpc';
 import { createSessionpageProjectionDeviceHost, type ProjectionDeviceFactoryOptions } from '../apps/projection-device-factory';
-import { observeLiveWindowSources } from '../apps/live-window-source-changes';
-import { createProjectionRemoteHost } from '../apps/projection-remote-host';
+import { observeLiveWindowSources } from '../app-pages/live-window-source-changes';
+import { createProjectionRemoteHost } from '../app-pages/projection-remote-host';
 
 /**
  * 这台机器在设备 RPC 上应答的会话页动词。

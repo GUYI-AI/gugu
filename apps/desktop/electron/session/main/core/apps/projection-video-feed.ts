@@ -1,10 +1,11 @@
 import {
-  projectionViewerPacket, PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED,
+  projectionViewerPacket,
   type ProjectionFrame, type ProjectionHostPacket,
 } from '@shared/extensions/projection-protocol';
 import type { MediaProcess } from '../../../../../native/projection-media/node/host.mjs';
 import type { ProjectionSignalContext, ProjectionSignalLease } from '../../../../../native/projection-media/node/signaling.mjs';
-import { ProjectionInputFailure, type AppProjections } from './app-projections';
+import type { AppProjections } from './app-projections';
+import { failedProjectionInput } from '../app-pages/projection-input';
 import type { ProjectionMediaAccess } from './projection-media-access';
 import type { ProjectionPixelLease } from './projection-image';
 import { ProjectionFrameAcks } from './projection-frame-acks';
@@ -128,10 +129,7 @@ export function projectionVideoFeed(resources: AppProjections, authority: Author
       } catch (error) {
         signal.throwIfAborted(); check();
         if (packet.type !== 'input') throw error;
-        const { outcome, uncertain } = error instanceof ProjectionInputFailure ? error : {};
-        const result = outcome || (uncertain
-          ? { status: 'unknown', reason: PROJECTION_UNCONFIRMED } : { status: 'rejected', reason: PROJECTION_NOT_SENT });
-        return JSON.stringify({ type: 'input-result', generation: packet.generation, sequence: packet.sequence, ...result });
+        return JSON.stringify({ type: 'input-result', generation: packet.generation, sequence: packet.sequence, ...failedProjectionInput(error) });
       } finally { signal.removeEventListener('abort', cancelled); }
     },
     async disconnect() { stop(new Error('Projection video disconnected')); await connection!.disconnect(); },

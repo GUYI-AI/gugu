@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { liveWindowSourcesChanged } from './live-window-source-changes';
+import { ProjectionInputFailure } from '../app-pages/projection-input';
+import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
 import {
   projectionFrame, projectionViewerPacket, isProjectionRelease,
   type ProjectionFrame, type ProjectionInput, type ProjectionInputOutcome,
@@ -19,10 +20,6 @@ export interface ProjectionSource {
   refresh(): void;
   /** Tear down capture/input immediately; called once, including App-wide revocation. */
   close(): void | Promise<void>;
-}
-
-export class ProjectionInputFailure extends Error {
-  constructor(message: string, readonly uncertain: boolean, readonly outcome?: ProjectionInputOutcome) { super(message); }
 }
 
 type Resource = {

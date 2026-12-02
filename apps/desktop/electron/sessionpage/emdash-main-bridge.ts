@@ -37,7 +37,7 @@ export { listSessions as listLocalSessions } from '../session/main/core/session-
 export { receivedMessageIds } from '../session/main/core/sessions/session-orchestration'
 export { appInbox } from '../session/main/core/apps/app-inbox'
 // #1607 node 5: pushes from another computer for an App projection watched from here; the host's requester hands them over.
-export { projectionRemoteEvent } from '../session/main/core/apps/projection-remote-viewer'
+export { projectionRemoteEvent } from '../session/main/core/app-pages/projection-remote-viewer'
 export {
   bootEmdashModule,
   startSessionpageSearchBackfill,

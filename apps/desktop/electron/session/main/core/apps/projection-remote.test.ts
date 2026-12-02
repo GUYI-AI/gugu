@@ -3,8 +3,8 @@ import type { ProjectionHostPacket } from '@shared/extensions/projection-protoco
 import type { SessionAppPageState } from '@shared/browser-session-app-page';
 import { AppProjections, type ProjectionSource } from './app-projections';
 import { revokeAppProgramAccess } from './app-program-access';
-import { createProjectionRemoteHost, PROJECTION_REMOTE_VIEWERS, type ProjectionRemoteSources } from './projection-remote-host';
-import { projectionRemoteEvent, setProjectionRemoteCaller, watchRemoteProjection } from './projection-remote-viewer';
+import { createProjectionRemoteHost, PROJECTION_REMOTE_VIEWERS, type ProjectionRemoteSources } from '../app-pages/projection-remote-host';
+import { projectionRemoteEvent, setProjectionRemoteCaller, watchRemoteProjection } from '../app-pages/projection-remote-viewer';
 
 const owner = { extensionId: 'browser-use', sessionId: 'task-on-d22' };
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));

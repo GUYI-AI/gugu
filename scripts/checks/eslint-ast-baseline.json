@@ -326,17 +326,17 @@
   },
   {
     "rule": "complexity",
+    "file": "apps/desktop/electron/session/main/core/app-pages/projection-remote-host.ts",
+    "count": 1
+  },
+  {
+    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/apps/app-market-install.ts",
     "count": 1
   },
   {
     "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/apps/app-session-app-pages.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/apps/projection-remote-host.ts",
     "count": 1
   },
   {

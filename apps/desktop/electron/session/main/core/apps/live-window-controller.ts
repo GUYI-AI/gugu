@@ -1,12 +1,12 @@
 import { events, log, nativeSessionScreen } from '../session-extension-services';
 import { liveWindowPacketChannel, liveWindowPageStateChannel, liveWindowSourcesChannel } from '@shared/events/liveWindowEvents';
-import { PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, type ProjectionHostPacket, type ProjectionInputOutcome } from '@shared/extensions/projection-protocol';
+import { type ProjectionHostPacket, type ProjectionInputOutcome } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageState } from '@shared/browser-session-app-page';
 import { readLiveWindowSources } from './live-window-sources';
-import { observeLiveWindowSources } from './live-window-source-changes';
+import { observeLiveWindowSources } from '../app-pages/live-window-source-changes';
 import { admitRemoteProjection } from './projection-remote-admit';
 import { appSessionAppPages, sessionAppPageForScreen } from './session-app-page-host';
-import { ProjectionInputFailure } from './app-projections';
+import { failedProjectionInput } from '../app-pages/projection-input';
 
 type Viewer = { receive(packet: unknown): Promise<void>; close(): void };
 type Watch = { pending: Promise<Viewer>; closed: boolean; off(): void };
@@ -72,10 +72,7 @@ export const liveWindowController = {
     try { await (await entry.pending).receive(args.packet); return { status: 'applied' }; }
     catch (error) {
       if ((args.packet as { type?: unknown } | null)?.type !== 'input') throw error;
-      if (error instanceof ProjectionInputFailure && error.outcome) return error.outcome;
-      log.warn('Live picture input failed', { error: String(error) });
-      return error instanceof ProjectionInputFailure && error.uncertain
-        ? { status: 'unknown', reason: PROJECTION_UNCONFIRMED } : { status: 'rejected', reason: PROJECTION_NOT_SENT };
+      return failedProjectionInput(error, () => log.warn('Live picture input failed', { error: String(error) }));
     }
   },
   unwatchLiveWindow: unwatch,

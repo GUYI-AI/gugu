@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { liveWindowSourcesChanged } from './live-window-source-changes';
+import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
 import { isSupportedBrowserNavigationUrl, log, pageProtocolMaintenance, type PageProtocol } from '../session-extension-services';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import type { SessionAppPageEvent, SessionAppPagePresentation } from '@shared/extensions/session-app-page-protocol';

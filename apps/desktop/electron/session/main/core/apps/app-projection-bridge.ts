@@ -1,8 +1,9 @@
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import { log, projectEvents, sessionEvents } from '../session-extension-services';
 import { randomUUID } from 'node:crypto';
-import { PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, projectionInputOutcome, type ProjectionInputOutcome, type ProjectionHostPacket, type ProjectionSourceEvent } from '@shared/extensions/projection-protocol';
-import { AppProjections, ProjectionInputFailure } from './app-projections';
+import { projectionInputOutcome, type ProjectionInputOutcome, type ProjectionHostPacket, type ProjectionSourceEvent } from '@shared/extensions/projection-protocol';
+import { AppProjections } from './app-projections';
+import { failedProjectionInput } from '../app-pages/projection-input';
 import { ProjectionMediaAccess, type ProjectionRemoteMediaBinding } from './projection-media-access';
 import { projectionVideoFeed } from './projection-video-feed';
 import { appsService } from './apps-root';
@@ -264,17 +265,14 @@ export class AppProjectionBridge {
       return { status: 'applied' };
     } catch (error) {
       if ((args.packet as { type?: unknown })?.type !== 'input') throw error;
-      if (error instanceof ProjectionInputFailure && error.outcome) return error.outcome;
-      log.warn('Projection input failed', { error });
-      return error instanceof ProjectionInputFailure && error.uncertain
-        ? { status: 'unknown', reason: PROJECTION_UNCONFIRMED } : { status: 'rejected', reason: PROJECTION_NOT_SENT };
+      return failedProjectionInput(error, () => log.warn('Projection input failed', { error }));
     }
   }
 
   /** The session is on another of the person's computers: its program publishes there, so watch it there. */
   private async watchElsewhere(appId: string, deviceId: string, sessionId: string, source: string,
     deliver: (packet: ProjectionHostPacket) => void, presentation: boolean) {
-    const [{ appsService }, { watchRemoteProjection }] = await Promise.all([import('./apps-root'), import('./projection-remote-viewer')]);
+    const [{ appsService }, { watchRemoteProjection }] = await Promise.all([import('./apps-root'), import('../app-pages/projection-remote-viewer')]);
     const version = appsService().get(appId).manifest.version;
     return watchRemoteProjection(deviceId, { app: appId, version, session: sessionId, source,
       ...(presentation ? { presentation: 1 as const } : {}) }, deliver);
