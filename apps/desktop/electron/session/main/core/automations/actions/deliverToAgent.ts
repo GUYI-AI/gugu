@@ -143,9 +143,18 @@ export async function executeAgentDelivery(
     if (delivery.status !== 'delivered') throw new Error(`Scheduled input was ${delivery.status}, not admitted`);
   } catch (error) {
     if ((error as { code?: unknown } | null)?.code === 'SESSION_DIRECT_NOT_LIVE') {
+      // The session was woken and still not admitted: that is a failed start, so it spends the same startup budget
+      // as an ACP recovery. Without it a session that can never come back is restarted on every scheduler tick.
+      const message = error instanceof Error ? error.message : String(error);
+      const attempts = recoveries + 1;
+      if (attempts > MAX_SCHEDULE_DELIVERY_RECOVERIES) {
+        const failed = await markRunFailed(run.id, { step: 'deliver', code: 'delivery_recovery_exhausted',
+          message: `${message}; automatic startup recovery stopped (${recoveries} reservations)`, deliveryRecoveryAttempts: recoveries });
+        onStepCompleted(failed);
+        return err(message);
+      }
       const queued = await updateRunOrThrow(run.id, { status: 'queued', finishedAt: null,
-        error: { step: 'deliver', code: 'delivery_not_admitted', message: error instanceof Error ? error.message : String(error),
-          deliveryRecoveryAttempts: recoveries } });
+        error: { step: 'deliver', code: 'delivery_not_admitted', message, deliveryRecoveryAttempts: attempts } });
       onStepCompleted(queued);
       return err('delivery_not_admitted');
     }
