@@ -190,17 +190,6 @@ export class RemoteHostsStore {
       isCloudComputer: (deviceId) => this.device(deviceId)?.cloudComputerHost === true,
       connected: (deviceId) => this.connectionState(deviceId) === 'connected',
     };
-    this._startProjectGroupProjection();
-    subscribeDeviceSessions(() => runInAction(() => (this.directory = liveDeviceSessions())));
-    onRemoteHostsBridgeChange(() => this.attach(findRemoteHostsBridge()));
-    this.attach(findRemoteHostsBridge());
-    // 接上名册之前恢复的上次视图(「还不知道」放行的那一页):名下没有别的机器时此刻就知道了;有的,各台的清单并进项目表时
-    // 重判(projectManager.syncMachineProjects)。
-    appState.navigation.revalidate();
-    this._observeViewedCloudComputer();
-  }
-
-  private _startProjectGroupProjection(): void {
     // 各台机器上的本地项目绑的项目群(群操作、Agent 卡 用;❌ 用它定侧栏有哪些项目)。
     projectGroupsStore.start(
       () => syncedMachineIds(this.hosts.entries()),
@@ -216,20 +205,19 @@ export class RemoteHostsStore {
       ],
       () => sidebarStore.sidebarProjects.map(({ id }) => id)
     );
-  }
-
-  private _observeViewedCloudComputer(): void {
-    // #7199 打开云电脑上的会话 = 叫醒它的三件事之一(规定草稿 cloud-computer「休眠与唤醒」):打开 / 切到一条在睡着的云电脑上的
-    // 会话就叫醒它,切回窗口时也算一次「打开」。看着的时候它又睡着了 ❌ 再叫(那样它永远睡不着、一直扣积分)。
-    // 侧栏列出、点开项目这些只读的看 ❌ 叫醒(那会让每次打开咕咕都把它叫起来)。
+    subscribeDeviceSessions(() => runInAction(() => (this.directory = liveDeviceSessions())));
+    onRemoteHostsBridgeChange(() => this.attach(findRemoteHostsBridge()));
+    this.attach(findRemoteHostsBridge());
+    // 名册接好后重判恢复的视图，后续并入别机项目时由 projectManager.syncMachineProjects 重判。
+    appState.navigation.revalidate();
+    // #7199 只在打开云会话或切回窗口时唤醒，防止后台列表或持续查看让机器一直扣积分。
     const viewedMachine = (): string | null => {
       const nav = appState.navigation;
       if (nav.currentViewId !== 'session') return null;
       const projectId = (nav.viewParamsStore.session as { projectId?: unknown } | undefined)?.projectId;
       return typeof projectId === 'string' ? machineRegistry.machineOf(projectId) : null;
     };
-    // 设备表里的「醒着」可能还是睡下之前的(库里那一行要等心跳超时才翻,宿主每 30 秒才问一次管家):醒着也走叫醒那一格 ——
-    // 它先现问管家,真醒着就只是问一下(❌ 发 /wake),其实睡着了就叫醒。正在醒 ❌ 再叫。
+    // 设备表的「醒着」可能过时。wakeCloudComputer 先问管家，睡着才发起唤醒。
     const wakeIfAsleep = (deviceId: string | null) => {
       const presence = deviceId ? this.device(deviceId)?.cloudComputer : null;
       if (deviceId && (presence === 'asleep' || presence === 'awake')) void this.wakeCloudComputer(deviceId);
@@ -333,7 +321,8 @@ export class RemoteHostsStore {
 
   /** 那台机器的主目录:心跳报的(离线、从没连上过也知道),老宿主不报就用连着时问到的。 */
   homeDir(deviceId: string): string | null {
-    return this.device(deviceId)?.homeDir ?? this.homeDirs[deviceId] ?? null;
+    const known: Partial<Record<string, string>> = this.homeDirs;
+    return this.device(deviceId)?.homeDir ?? known[deviceId] ?? null;
   }
 
   /**
@@ -363,7 +352,8 @@ export class RemoteHostsStore {
   }
 
   private listedOn(deviceId: string): { listed: MachineSessions | undefined; live: boolean } {
-    const entry = this.directory[deviceId];
+    const directory: Partial<Record<string, DeviceSessions>> = this.directory;
+    const entry = directory[deviceId];
     if (entry && !entry.cached) return { listed: this.directorySessions[deviceId], live: this.hosts.get(deviceId)?.link === 'open' };
     return { listed: this.digestSessions.get(deviceId), live: false };
   }
@@ -621,14 +611,11 @@ export class RemoteHostsStore {
     if (!bridge) return;
     const devices = bridge.listDevices();
     setCloudHostProjects(devices);
-    const seen = new Set<string>();
+    const seen = new Set(devices.map(({ id }) => id));
     // #3433 登记到一半时(第一台并进项目表就会重判守卫,后面的机器还没登记)别判「已删」;这一轮走完再重判一次。
     let changed = !this.rosterRead && bridge.devicesRead?.() !== false;
     this.reconciling = true;
-    for (const device of devices) {
-      seen.add(device.id);
-      if (this.reconcileDevice(device)) changed = true;
-    }
+    for (const device of devices) if (this.reconcileDevice(device)) changed = true;
     for (const deviceId of [...this.hosts.keys()]) if (!seen.has(deviceId)) this.forget(deviceId);
     this.reconciling = false;
     if (changed) {

@@ -112,6 +112,10 @@ export { syncAsked } from './asked-sync';
 export { sessionHasRecordedTurn } from './recorded-turn';
 export type { SessionTimelineFailure, SessionTimelineResult } from './timeline-entries';
 
+function caughtMessage(error: unknown): string {
+  return (error as { message?: string } | null | undefined)?.message ?? String(error);
+}
+
 /**
  * 会话行上的读数过网:新字段 `status` 带基础态 + 附属态,老字段 `agentStatus` 写老版本手机认得的词
  * (spec agent-status-vocabulary)。与 `mapSessionRowToSession` 读的是同一对列、同一个解析。
@@ -332,7 +336,7 @@ export async function setSessionOptionValue(
     if (row.runtime === 'acp' && !(await neverStarted(row))) await ensureAcpSessionLive(row.id);
   } catch (error) {
     if (error instanceof SessionWriteError) return fail(error.code, error.message);
-    return fail('session_wake_failed', (error as Error)?.message ?? String(error));
+    return fail('session_wake_failed', caughtMessage(error));
   }
   try {
     return { ok: true, value: await withModelMenu(row, await setSessionOption(input)) };
@@ -359,7 +363,7 @@ export async function reloadSessionModel(
       modelSource: input.modelSource,
     });
   } catch (error) {
-    return fail('reload_failed', (error as Error)?.message ?? String(error));
+    return fail('reload_failed', caughtMessage(error));
   }
   return sessionOptions({ conversationId: row.id });
 }
@@ -400,7 +404,7 @@ async function withModelMenu(
 function declaredModeMap(provider: string) {
   try {
     const autoApprove = getPlugin(provider).capabilities.autoApprove;
-    return autoApprove?.kind === 'supported' ? autoApprove.modes : undefined;
+    return autoApprove.kind === 'supported' ? autoApprove.modes : undefined;
   } catch {
     return undefined;
   }
@@ -408,23 +412,18 @@ function declaredModeMap(provider: string) {
 
 function optionsFailure(error: unknown): SessionTimelineResult<never> {
   if (error instanceof SessionOptionsError) return fail(error.code, error.message);
-  return fail('options_failed', (error as Error)?.message ?? String(error));
+  return fail('options_failed', caughtMessage(error));
 }
 
 /** 往前翻更早的轮（懒加载）。 */
-export function older(input: {
+export function older({ conversationId, beforeTurnId, limit }: {
   conversationId: string;
   beforeTurnId?: string;
   limit?: number;
 }): Promise<SessionTimelineResult<TimelineOlderResult>> {
-  const beforeTurnId = input.beforeTurnId;
   if (!beforeTurnId) return Promise.resolve(fail('invalid_cursor', '历史分页游标无效'));
-  return withTimeline(input.conversationId, (timeline) =>
-    timeline.getOlder(
-      input.limit === undefined
-        ? { beforeTurnId }
-        : { beforeTurnId, limit: input.limit }
-    )
+  return withTimeline(conversationId, (timeline) =>
+    timeline.getOlder(limit === undefined ? { beforeTurnId } : { beforeTurnId, limit })
   );
 }
 
@@ -459,7 +458,7 @@ export async function recordHistoryPage(input: {
       : timeline.getSnapshot({ limit: input.limit });
     return { ok: true, value: clearedHistoryResult({ turns, hasOlder }, floor) };
   } catch (error) {
-    return fail('timeline_failed', (error as Error)?.message ?? String(error));
+    return fail('timeline_failed', caughtMessage(error));
   } finally {
     release(acquired.value);
   }
@@ -570,7 +569,7 @@ export async function readOpenedFile(
     return { ok: true, value: await readOpenedFileChunk(input.path, input.offset, input.length) };
   } catch (error) {
     if (error instanceof OpenedFileError) return fail(error.code, error.message);
-    return fail('read_failed', (error as Error)?.message ?? String(error));
+    return fail('read_failed', caughtMessage(error));
   }
 }
 
@@ -594,7 +593,7 @@ export async function backgroundTasks(input: {
     const state = await readAcpSessionState(row.id);
     return { ok: true, value: { runningCommandTaskIds: state ? (state.backgroundCommandTaskIds ? [...state.backgroundCommandTaskIds] : null) : [] } };
   } catch (error) {
-    return fail('read_failed', (error as Error)?.message ?? String(error));
+    return fail('read_failed', caughtMessage(error));
   }
 }
 
@@ -615,7 +614,7 @@ export async function stopBackgroundTask(input: {
     if (!result.success) return fail('stop_failed', String((result.error as { message?: string })?.message ?? result.error));
     return { ok: true, value: { stopped: true } };
   } catch (error) {
-    return fail('stop_failed', (error as Error)?.message ?? String(error));
+    return fail('stop_failed', caughtMessage(error));
   }
 }
 
@@ -703,7 +702,7 @@ export async function subscribeSessions(
     }
     if (stopped || timer) return;
     timer = setTimeout(push, SESSIONS_PUSH_DEBOUNCE_MS);
-    timer.unref?.();
+    timer.unref();
   };
   // 先挂上变化来源再算底:算的那一会儿里的变化不会漏(记成 dirty,底推出去后补一次)。
   const stops = [
@@ -790,7 +789,7 @@ function checkSendAdmission(input: InputAdmissionPayload, rejection?: InputReque
     if (rejection) return { ok: false, error: { ...rejection, admission: prior ?? 'rejected' } };
     if (prior === 'uncertain') return { ok: false, error: { code: 'input_conflict', message: '原消息的接管记录尚无法确认', admission: 'uncertain' } };
   } catch (error) {
-    return { ok: false, error: { code: 'send_failed', message: (error as Error)?.message ?? String(error), admission: 'uncertain' } };
+    return { ok: false, error: { code: 'send_failed', message: caughtMessage(error), admission: 'uncertain' } };
   }
 }
 
@@ -806,7 +805,7 @@ function sendToRuntimeFork(
     return { ok: true, value: { accepted: 'queued', admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
   } catch (error) {
     return { ok: false, error: { code: error instanceof SessionInputAdmissionError ? error.code ?? 'send_failed' : 'send_failed',
-      message: (error as Error)?.message ?? String(error), admission: sessionInputAdmission(error) } };
+      message: caughtMessage(error), admission: sessionInputAdmission(error) } };
   }
 }
 
@@ -832,7 +831,7 @@ async function sendOnce(input: InputAdmissionPayload, admissionFence?: () => voi
     return { ok: true, value: { ...accepted, admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };
   } catch (error) {
     const admission = sessionInputAdmission(error);
-    const detail = { code: sendDeliveryErrorCode(error), message: (error as Error)?.message ?? String(error) };
+    const detail = { code: sendDeliveryErrorCode(error), message: caughtMessage(error) };
     return admission === 'rejected' ? checkSendAdmission(input, detail) : { ok: false, error: { ...detail, admission } };
   }
 }
@@ -848,7 +847,7 @@ export async function cancel(
     return { ok: true, value: await deliverSessionCancel(mapSessionRowToSession(row)) };
   } catch (error) {
     if (error instanceof SessionWriteError) return fail(error.code, error.message);
-    return fail('cancel_failed', (error as Error)?.message ?? String(error));
+    return fail('cancel_failed', caughtMessage(error));
   }
 }
 
@@ -885,7 +884,7 @@ export async function updateSession(
       },
     };
   } catch (error) {
-    return fail('update_failed', (error as Error)?.message ?? String(error));
+    return fail('update_failed', caughtMessage(error));
   }
 }
 
@@ -972,7 +971,7 @@ async function respondOn(
     } catch (error) {
       timeline.releaseSettlement(input.itemId);
       if (error instanceof SessionWriteError) return fail(error.code, error.message);
-      return fail('respond_failed', (error as Error)?.message ?? String(error));
+      return fail('respond_failed', caughtMessage(error));
     }
     return { ok: true, value: { accepted: true, settlement: settled.settlement } };
   } finally {

@@ -1450,8 +1450,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
 
   /** `groups` in the layout's walk order (top-left to bottom-right): what lists and 'left' / 'right' read. */
   private _syncGroupOrder(): void {
-    const order = paneOrder(this.layout);
-    const rank = new Map(order.map((id, index) => [id, index]));
+    const rank = new Map(paneOrder(this.layout).map((id, index) => [id, index]));
     const sorted = [...this.groups].sort(
       (a, b) => (rank.get(a.paneId) ?? Number.MAX_SAFE_INTEGER) - (rank.get(b.paneId) ?? Number.MAX_SAFE_INTEGER)
     );
