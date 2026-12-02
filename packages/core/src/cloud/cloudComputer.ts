@@ -150,7 +150,7 @@ export type CloudVersionMatchState = { status: 'idle' } | { status: 'updating' |
  */
 const CLOUD_COMPUTER_REQUEST_TIMEOUT_MS = 20_000
 
-export function createCloudComputerClient(options: {
+type CloudComputerClientOptions = {
   baseUrl: string
   /** 此刻登着的用户的 JWT;没登录就抛。 */
   accessToken: () => Promise<string>
@@ -158,11 +158,13 @@ export function createCloudComputerClient(options: {
   anonKey?: string | null
   fetch?: typeof globalThis.fetch
   requestTimeoutMs?: number
-}): CloudComputerClient {
+}
+
+function createCloudComputerRequest(options: CloudComputerClientOptions) {
   // This client owns a total operation deadline, including the response body.
   const doFetch = options.fetch ?? ((input: string | URL | Request, init?: RequestInit) => egress.fetch(input, { ...init, timeoutMs: 0 }))
   const timeoutMs = options.requestTimeoutMs ?? CLOUD_COMPUTER_REQUEST_TIMEOUT_MS
-  const request = async (method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<string> => {
+  return async function request(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<string> {
     const headers: Record<string, string> = { Authorization: `Bearer ${await options.accessToken()}` }
     if (options.anonKey) headers.apikey = options.anonKey
     if (body !== undefined) headers['Content-Type'] = 'application/json'
@@ -185,6 +187,10 @@ export function createCloudComputerClient(options: {
     if (!response.ok) throw cloudComputerErrorFromResponse(response.status, raw)
     return raw
   }
+}
+
+export function createCloudComputerClient(options: CloudComputerClientOptions): CloudComputerClient {
+  const request = createCloudComputerRequest(options)
   return {
     async matchVersion(deviceId, start, signal) {
       const raw = await request(start ? 'POST' : 'GET', start ? '/version-match' : `/version-match?${new URLSearchParams({ deviceId })}`,
@@ -287,12 +293,7 @@ export function cloudComputerOverdue(snapshot: Pick<CloudComputerSnapshot, 'sinc
   return Number.isFinite(since) && now - since > limitMs
 }
 
-/**
- * 在它上面开会话 / 打开它上面的会话这类要一条活连接的动作之前:这台是云电脑就叫醒它,等到它真的在线。
- * 不是这个账号的云电脑 = 'not-cloud'(调用方照它本来的离线处理);醒了 = 'online'。
- * 管家拒绝(积分用完)、报错、不在了、等满了还没上线,都以 CloudComputerWakeError 带着原因失败 —— ❌ 一直「正在唤醒」。
- */
-export async function wakeCloudComputerUntilOnline(input: {
+type CloudComputerWakeOptions = {
   client: Pick<CloudComputerClient, 'state' | 'wake'>
   deviceId: string
   /** 那一行此刻在库里在不在线(心跳翻了才算醒好)。 */
@@ -305,12 +306,10 @@ export async function wakeCloudComputerUntilOnline(input: {
   signal?: AbortSignal
   /** 搬回本机那一次的叫醒:管家有家就放行,会员到期 / 积分用完也醒得来(不计费)。 */
   purpose?: CloudComputerWakeInput['purpose']
-}): Promise<'not-cloud' | 'online'> {
-  const sleep = input.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
-  const now = input.now ?? Date.now
-  const timeoutMs = input.timeoutMs ?? CLOUD_COMPUTER_WAKE_TIMEOUT_MS
-  const deadline = now() + timeoutMs
-  const read = async (): Promise<CloudComputerSnapshot> => {
+}
+
+function createCloudComputerWakeReader(input: Pick<CloudComputerWakeOptions, 'client' | 'signal' | 'onSnapshot'>) {
+  return async function read(): Promise<CloudComputerSnapshot> {
     try {
       input.signal?.throwIfAborted()
       const snapshot = await input.client.state(input.signal)
@@ -326,9 +325,28 @@ export async function wakeCloudComputerUntilOnline(input: {
       )
     }
   }
+}
+
+function checkCloudComputerWakeState(snapshot: CloudComputerSnapshot): void {
+  if (snapshot.state === 'error') {
+    throw new CloudComputerWakeError('failed', snapshot.error ?? 'cloud computer reported an error', snapshot.reason ?? null)
+  }
+}
+
+/**
+ * 在它上面开会话 / 打开它上面的会话这类要一条活连接的动作之前:这台是云电脑就叫醒它,等到它真的在线。
+ * 不是这个账号的云电脑 = 'not-cloud'(调用方照它本来的离线处理);醒了 = 'online'。
+ * 管家拒绝(积分用完)、报错、不在了、等满了还没上线,都以 CloudComputerWakeError 带着原因失败 —— ❌ 一直「正在唤醒」。
+ */
+export async function wakeCloudComputerUntilOnline(input: CloudComputerWakeOptions): Promise<'not-cloud' | 'online'> {
+  const sleep = input.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+  const now = input.now ?? Date.now
+  const timeoutMs = input.timeoutMs ?? CLOUD_COMPUTER_WAKE_TIMEOUT_MS
+  const deadline = now() + timeoutMs
+  const read = createCloudComputerWakeReader(input)
   const first = await read()
   if (first.deviceId !== input.deviceId) return 'not-cloud'
-  if (first.state === 'error') throw new CloudComputerWakeError('failed', first.error ?? 'cloud computer reported an error', first.reason ?? null)
+  checkCloudComputerWakeState(first)
   if (first.state === 'asleep' || first.state === 'waking') {
     try {
       input.signal?.throwIfAborted()
@@ -340,7 +358,7 @@ export async function wakeCloudComputerUntilOnline(input: {
   }
   for (let snapshot = first; ; snapshot = await read()) {
     input.signal?.throwIfAborted()
-    if (snapshot.state === 'error') throw new CloudComputerWakeError('failed', snapshot.error ?? 'cloud computer reported an error', snapshot.reason ?? null)
+    checkCloudComputerWakeState(snapshot)
     if (snapshot.state === 'none') throw new CloudComputerWakeError('failed', 'cloud computer no longer exists', 'not_found')
     if (snapshot.state === 'awake' && (await input.isOnline(input.deviceId))) return 'online'
     if (now() >= deadline) {
