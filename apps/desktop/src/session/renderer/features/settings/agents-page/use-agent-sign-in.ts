@@ -6,8 +6,39 @@ import { useAgentAuthStatuses } from '@renderer/lib/stores/use-agent-auth-status
 import { forceRefreshHarnessModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog';
 import { harnessModelCredential, refreshAgentReadings } from '@renderer/lib/stores/agent-replicas';
 import { useSurfaceModal } from '@renderer/lib/modal/modal-surface';
+import type { UserArgs } from '@renderer/lib/modal/modal-provider';
 import { agentAccountForm, type AgentPayload } from '@shared/core/agents/agent-payload';
 import { accountRowOf, mergeAccountRows, resolveAccountTargets, type MergedAccountRow } from './agent-account';
+
+type SignInArgs = UserArgs<'agentSignInModal'>;
+
+function remoteSignInDetails(
+  agent: Pick<AgentPayload, 'id' | 'command'>,
+  remote: Pick<LibraryRemoteDevice, 'deviceId' | 'deviceLabel'>,
+  steps: MergedAccountRow['steps'] | undefined,
+): Pick<SignInArgs, 'steps' | 'remote'> {
+  const main = steps?.find((step) => step.program === undefined) ?? steps?.[0];
+  const method = main?.method;
+  const cliArgs = method?.kind === 'cli-login' ? method.args : [];
+  return {
+    steps: method ? [{ methodId: method.id }] : [],
+    remote: {
+      deviceId: remote.deviceId,
+      deviceLabel: remote.deviceLabel,
+      headless: method?.kind === 'cli-login' && !!method.headlessArgs,
+      // 只能自己登时,在那台机器终端里要敲的命令:CLI 名取这家的可执行文件名(与那台机器同一个名字)。
+      command: [agent.command?.split(/[\\/]/).filter(Boolean).pop() || agent.id, ...cliArgs].join(' '),
+    },
+  };
+}
+
+function localSignInSteps(steps: MergedAccountRow['steps'] | undefined): SignInArgs['steps'] {
+  return (steps ?? []).map((step) => ({
+    methodId: step.method.id,
+    ...(step.program === undefined ? {} : { program: step.program }),
+    transport: step.method.kind === 'acp-authenticate' ? 'acp-authenticate' : 'terminal',
+  }));
+}
 
 /**
  * 「登录这个智能体」的那一个动作 —— 资源库详情的账号行与设置「订阅」页的「未登录」共用(#2507)。
@@ -70,21 +101,11 @@ export function useAgentSignIn(
         void refreshAgentReadings(machine);
         refreshTag(SUBSCRIPTIONS, machine, agent.id);
       };
-      const main = row?.steps.find((step) => step.program === undefined) ?? row?.steps[0];
-      const method = main?.method;
-      const cliArgs = method?.kind === 'cli-login' ? method.args : [];
       showSignIn({
         providerId: agent.id,
         providerName: agent.name,
         ...(loginConnectionId ? { connectionId: loginConnectionId } : {}),
-        steps: method ? [{ methodId: method.id }] : [],
-        remote: {
-          deviceId: remote.deviceId,
-          deviceLabel: remote.deviceLabel,
-          headless: method?.kind === 'cli-login' && !!method.headlessArgs,
-          // 只能自己登时,在那台机器终端里要敲的命令:CLI 名取这家的可执行文件名(与那台机器同一个名字)。
-          command: [agent.command?.split(/[\\/]/).filter(Boolean).pop() || agent.id, ...cliArgs].join(' '),
-        },
+        ...remoteSignInDetails({ id: agent.id, command: agent.command }, remote, row?.steps),
         onSuccess: refresh,
         onClose: refresh,
       });
@@ -113,11 +134,7 @@ export function useAgentSignIn(
       providerId: agent.id,
       providerName: agent.name,
       ...(loginConnectionId ? { connectionId: loginConnectionId } : {}),
-      steps: (row?.steps ?? []).map((step) => ({
-        methodId: step.method.id,
-        ...(step.program === undefined ? {} : { program: step.program }),
-        transport: step.method.kind === 'acp-authenticate' ? 'acp-authenticate' : 'terminal',
-      })),
+      steps: localSignInSteps(row?.steps),
       onSuccess: refreshAfterLogin,
       onClose: refreshAfterLogin,
     });
