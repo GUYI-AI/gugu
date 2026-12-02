@@ -96,7 +96,7 @@ jobs:
         run: |
           node scripts/build/node-version-preflight.mts
           test "$(pnpm --version)" = 10.28.2
-          lock=$(shasum -a 256 pnpm-lock.yaml)
+          lock=$(shasum -a 256 pnpm-lock.yaml apps/desktop/session-tooling/node-deps/package-lock.json | shasum -a 256)
           locksha=${lock%% *}
           root=/opt/gugu-pr-ci/cache
           cache="$root/$locksha"
@@ -105,6 +105,7 @@ jobs:
           if [ ! -e "$cache" ]; then
             printf 'cache miss %s\n' "$locksha"
             electron_config_cache="$local_cache/electron-downloads" \
+              npm_config_cache="$local_cache/npm" \
               pnpm install --frozen-lockfile --store-dir "$local_cache/pnpm"
             exit 0
           fi
@@ -117,8 +118,10 @@ jobs:
           }
           clone_cache pnpm "$local_cache/pnpm"
           clone_cache electron "$local_cache/electron"
+          clone_cache npm "$local_cache/npm"
           test -x "$local_cache/electron/Electron.app/Contents/MacOS/Electron"
           ELECTRON_OVERRIDE_DIST_PATH="$local_cache/electron" ELECTRON_SKIP_BINARY_DOWNLOAD=1 \
+            npm_config_cache="$local_cache/npm" \
             pnpm install --offline --frozen-lockfile --store-dir "$local_cache/pnpm"
           printf '%s\n' "ELECTRON_OVERRIDE_DIST_PATH=$local_cache/electron" >> "$GITHUB_ENV"
           if [ -d "$cache/vitest" ]; then
