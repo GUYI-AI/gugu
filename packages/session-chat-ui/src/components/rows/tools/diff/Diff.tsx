@@ -18,23 +18,38 @@ import { diffBodyVisible } from './diff-visibility';
 import * as css from './diff.css';
 
 type DiffHeaderProps = { item: ChatDiff; section?: PatchLayout; headerH: number; hasBody: boolean };
-export function DiffHeader(props: DiffHeaderProps) {
+
+function DiffFileButton(props: {
+  change: PatchLayout['patch']['changes'][number];
+  itemId: ChatDiff['id'];
+  running: boolean;
+}) {
   const commands = useCommands();
+  const path = () => changedFilePath(props.change);
+  const label = () => ('oldPath' in props.change && typeof props.change.oldPath === 'string' ? `${basename(props.change.oldPath)} → ` : '') + (path() ? basename(path()!) : props.change.operation);
+  return <button type="button" data-pane-opener="" class={css.diffFileName} title={path()} data-patch-path={path()} disabled={!path() || !commands().onOpenFile} onClick={() => {
+    const target = path();
+    if (target) commands().onOpenFile?.({ path: target, itemId: props.itemId, source: 'diff' });
+  }}><span classList={{ [runningText]: props.running }}>{label()}</span></button>;
+}
+
+function hasDiffStats(props: DiffHeaderProps) {
+  return props.hasBody && !props.item.awaitingPermission
+    && props.section?.adds !== null && props.section?.dels !== null
+    && ((props.section?.adds ?? 0) > 0 || (props.section?.dels ?? 0) > 0);
+}
+
+export function DiffHeader(props: DiffHeaderProps) {
   const translate = useChatTranslator();
   const running = () => props.item.status === 'running' && !props.item.awaitingPermission;
   // A one-file patch shows that file's family; a patch over several files has no one family.
   const markName = () => { const changes = props.section?.patch.changes ?? []; return changes.length === 1 ? changedFilePath(changes[0]) ?? '' : ''; };
-  const stats = () => props.hasBody && !props.item.awaitingPermission && props.section?.adds !== null && props.section?.dels !== null && ((props.section?.adds ?? 0) > 0 || (props.section?.dels ?? 0) > 0);
   return <div class={css.diffHeader({ hasBody: props.hasBody })} style={{ height: `${props.headerH}px` }} data-patch-scope={props.section?.patch.scope}>
     <FileMark name={markName()} size={12} class={genericFileIcon} />
-    <For each={props.section?.patch.changes ?? []}>{change => {
-      const path = () => changedFilePath(change);
-      const label = () => ('oldPath' in change && typeof change.oldPath === 'string' ? `${basename(change.oldPath)} → ` : '') + (path() ? basename(path()!) : change.operation);
-      return <button type="button" data-pane-opener="" class={css.diffFileName} title={path()} data-patch-path={path()} disabled={!path() || !commands().onOpenFile} onClick={() => {
-        const target = path(); if (target) commands().onOpenFile?.({ path: target, itemId: props.item.id, source: 'diff' });
-      }}><span classList={{ [runningText]: running() }}>{label()}</span></button>;
-    }}</For>
-    <Show when={stats()}><span class={css.diffAddsCount}>+{props.section?.adds}</span><span class={css.diffDelsCount}>−{props.section?.dels}</span></Show>
+    <For each={props.section?.patch.changes ?? []}>{change =>
+      <DiffFileButton change={change} itemId={props.item.id} running={running()} />
+    }</For>
+    <Show when={hasDiffStats(props)}><span class={css.diffAddsCount}>+{props.section?.adds}</span><span class={css.diffDelsCount}>−{props.section?.dels}</span></Show>
     <Show when={props.item.awaitingPermission} fallback={<Show when={props.item.status === 'error'}>
       <Show when={props.item.error}>{reason => <span class={`${summaryChip} ${css.diffPushRight}`} data-slot="tool-call-error" title={reason()}>{reason()}</span>}</Show>
       <span class={css.diffErrorIcon} classList={{ [css.diffPushRight]: !props.item.error }} title={props.item.error ?? translate('transcript.failed')} aria-label={translate('transcript.error')}><IconError /></span>
@@ -52,9 +67,8 @@ type DiffLinesProps = {
   wrapLines?: boolean;
   annotationSlots?: (row: DiffRow, index: number, control: HTMLElement, editor: HTMLElement) => void;
 };
-export function DiffLines(props: DiffLinesProps) {
+function createDiffLineHighlights(props: DiffLinesProps, elements: Map<number, HTMLElement>) {
   const contextCaches = useCaches();
-  const elements = new Map<number, HTMLElement>();
   createEffect(() => {
     if (props.running || !props.layout.lang) return;
     const caches = props.caches ?? contextCaches;
@@ -68,6 +82,11 @@ export function DiffLines(props: DiffLinesProps) {
     }
     onCleanup(() => { cancelled = true; });
   });
+}
+
+export function DiffLines(props: DiffLinesProps) {
+  const elements = new Map<number, HTMLElement>();
+  createDiffLineHighlights(props, elements);
   return <div class={css.diffBodyCard} classList={{ [css.wrappedDiffBody]: props.wrapLines }}><div class={css.pdiffBody}>
     <For each={props.layout.previewRows}>{(row, index) => {
       let control: HTMLElement | undefined;
