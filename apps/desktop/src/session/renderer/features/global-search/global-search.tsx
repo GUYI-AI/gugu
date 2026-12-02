@@ -252,7 +252,7 @@ function renderScopeCandidates(token: ScopeToken | null, candidates: ScopeCandid
         const chat = candidate.chatId ? summaries.get(candidate.chatId) : undefined
         const id = candidate.chatId ?? candidate.userId
         return <ResultRow key={candidate.id} id={id} testId="global-search-name"
-          face={candidate.chatId && chat?.kind !== 'dm' && chat?.kind !== 'ai' ? <ChatFace chatId={candidate.chatId} name={candidate.name} topic={chat?.kind === 'topic'} size={CANDIDATE_FACE_PX} /> : <PersonFace userId={candidate.userId} name={candidate.name} size={CANDIDATE_FACE_PX} />}
+          face={candidate.chatId && chat?.kind !== 'dm' ? <ChatFace chatId={candidate.chatId} name={candidate.name} topic={chat?.kind === 'topic'} size={CANDIDATE_FACE_PX} /> : <PersonFace userId={candidate.userId} name={candidate.name} size={CANDIDATE_FACE_PX} />}
           title={<Highlighted text={candidate.name} query={token.partial} />} selected={index === Math.min(candidateAt, candidates.length - 1)}
           onSelect={() => setCandidateAt(index)} onOpen={() => pickScope(candidate)} />
       }) : <div className="px-3 py-6 text-center text-sm text-foreground/45">{translate('globalSearch.unresolved', { text: `${token.key}:${token.partial}` })}</div>}

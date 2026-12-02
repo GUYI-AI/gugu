@@ -15,7 +15,7 @@ export function OwnedAgentChatBoundary({ chatId, children }: { chatId: string; c
   const ready = useOwnedAgentEntries();
   const chat = useChatSummaries().get(chatId);
   const topic = useReplica(readableTopic, chat ? null : [chatId]);
-  const privateChat = chat?.kind === 'dm' || chat?.kind === 'ai';
+  const privateChat = chat?.kind === 'dm';
   useAvatarIdentity(privateChat ? chat.peerUserId ?? '' : '');
   const owned = privateChat && isOwnedAgentPeer(chat.peerUserId);
   useEffect(() => { if (owned && openOwnedAgentEntry(chatId)) screenLayout.forgetContent({ kind: 'chat', chatId }); }, [chatId, owned]);

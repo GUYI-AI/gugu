@@ -46,7 +46,7 @@ export async function presentChatMessage(
   input: {
     accountId: string
     chat: ChatItem
-    message: MessageItem
+    message: Pick<MessageItem, 'id' | 'created_at' | 'sender_user_id'>
     title: string
     /** What the chat calls a member it cannot name (memberFallbackName.ts); never the conversation's own name. */
     unknownAuthorName: string
