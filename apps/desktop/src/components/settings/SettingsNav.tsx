@@ -1,6 +1,5 @@
 import { settingsSectionsForAccount } from './sectionsForAccount'
-import type { JSX, KeyboardEvent } from 'react'
-import type { TFunction } from 'i18next'
+import type { JSX } from 'react'
 import { SETTINGS_GROUPS, type ActiveSection, type SettingsGroupId } from '@gugu/core/shared/enums/settingsSectionModels'
 import type { AuthUser } from '../../store/auth'
 import { Avatar } from '../Avatar'
@@ -167,58 +166,30 @@ function warmSettingsSection(key: string): void {
   if (key === 'model' && platformModels.peek().state === 'unknown') void platformModels.prefetch()
 }
 
-function validateDesktopSections(sections: readonly ActiveSection[]): void {
-  const missing = sections.filter((section) => !DESKTOP_NAV_GROUPS.some((group) => group.sections.includes(section)))
-  if (missing.length > 0) throw new Error(`SettingsNav: desktop sections missing a group: ${missing.join(', ')}`)
-}
-
-// 手机沿用 core 的分组;只在桌面呈现层重排。宿主不显示的格连同空组一起不画。
-function navigationGroups(sections: readonly ActiveSection[], mobile: boolean) {
-  return (mobile ? SETTINGS_GROUPS : DESKTOP_NAV_GROUPS)
-    .map((group) => ({
-      id: group.id,
-      items: group.sections.flatMap((key) => (
-        sections.includes(key) ? NAV_ITEMS.filter((item) => item.key === key) : []
-      )),
-    }))
-    .filter((group) => group.items.length > 0)
-}
-
-// 组名:「关于」组只有一格、名字与那一格同名,不画;其余都画。
-function groupCaption(id: NavGroupId, mobile: boolean, t: TFunction<'main'>): string | null {
-  if (id === 'about') return null
-  if (id === 'account' && !mobile) return t('settings.nav.account')
-  return t(`settings.group.${id}`)
-}
-
-function selectFromKeyboard(
-  event: KeyboardEvent<HTMLDivElement>,
-  key: ActiveSection,
-  onSelect: SettingsNavProps['onSelect'],
-): void {
-  if (event.target !== event.currentTarget || event.defaultPrevented) return
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault()
-    onSelect(key)
-  }
-}
-
 export function SettingsNav({ activeSection, sections: availableSections, mobile = false, user, onSelect, onBack }: SettingsNavProps) {
   const { t } = useTranslation('main')
   const sections = settingsSectionsForAccount(availableSections, user)
-  if (!mobile && import.meta.env.DEV) validateDesktopSections(sections)
-  const navGroups = navigationGroups(sections, mobile)
+  const navTitle = t(mobile ? 'settings.my' : 'settings.title')
+  if (!mobile && import.meta.env.DEV) {
+    const missing = sections.filter((section) => !DESKTOP_NAV_GROUPS.some((group) => group.sections.includes(section)))
+    if (missing.length > 0) throw new Error(`SettingsNav: desktop sections missing a group: ${missing.join(', ')}`)
+  }
+  // 手机沿用 core 的分组;只在桌面呈现层重排。宿主不显示的格连同空组一起不画。
+  const navGroups = (mobile ? SETTINGS_GROUPS : DESKTOP_NAV_GROUPS)
+    .map((group) => ({ id: group.id, items: group.sections.flatMap((key) => (sections.includes(key) ? NAV_ITEMS.filter((item) => item.key === key) : [])) }))
+    .filter((group) => group.items.length > 0)
+  // 组名:「关于」组只有一格、名字与那一格同名,不画;其余都画。
+  const captionFor = (id: NavGroupId): string | null => {
+    if (id === 'about') return null
+    return t(id === 'account' && !mobile ? 'settings.nav.account' : `settings.group.${id}`)
+  }
 
   return (
     // @@@ui-ruler 设置导航比会话列表窄是合理的(216 vs 240 --nav-col-w,#7333 视觉规范),但仍是同一把尺子的产物 —— 用
     // calc() 从 token 派生而不是裸写,窄多少一目了然,--nav-col-w 变了这里跟着变。
-    <Pane
-      paneRole="nav"
-      mobile={mobile}
-      className="gg-settings-nav-pane"
-    >
+    <Pane paneRole="nav" mobile={mobile} className="gg-settings-nav-pane">
       <PaneHeader
-        title={mobile ? t('settings.my') : t('settings.title')}
+        title={navTitle}
         mobile={mobile}
         className="gg-settings-nav-header"
         leading={mobile && onBack ? (
@@ -250,9 +221,9 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
           </div>
         )}
 
-        <div className="gg-settings-nav-scroll" role="navigation" aria-label={mobile ? t('settings.my') : t('settings.title')}>
+        <div className="gg-settings-nav-scroll" role="navigation" aria-label={navTitle}>
           {navGroups.map((group) => {
-            const caption = groupCaption(group.id, mobile, t)
+            const caption = captionFor(group.id)
             return (
               // 组与组之间靠留白 + 一行小标题分开(settings.css 的 gg-settings-nav-group)。
               <div key={group.id} role="group" aria-label={caption ?? undefined} className="gg-settings-nav-group" data-group={group.id}>
@@ -282,7 +253,13 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
                       meta={mobile ? <ChevronRight size={16} aria-hidden="true" className="text-[var(--faint-fg)]" /> : undefined}
                       onClick={() => onSelect(key)}
                       onPointerEnter={() => warmSettingsSection(key)}
-                      onKeyDown={(event) => selectFromKeyboard(event, key, onSelect)}
+                      onKeyDown={(event) => {
+                        if (event.target !== event.currentTarget || event.defaultPrevented) return
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          onSelect(key)
+                        }
+                      }}
                     />
                   )
                 })}
