@@ -2,12 +2,13 @@
 // 不报到直接问的(协议 9 以前的咕咕)当场回 client_outdated;库里中转来的 MessagePreview 照常收;每 60 s 一条 alive。
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
+import { SESSION_HOST_READY_EVENT } from '@shared/lib/ipc/session-host-device-frames'
 
-const subs = vi.hoisted(() => ({ list: [] as { topic: string; onStatus: (status: string) => void }[] }))
+const subs = vi.hoisted(() => ({ list: [] as { topic: string; onStatus: (status: string) => void; createChannel?: () => unknown }[] }))
 vi.mock('../../../../apps/desktop/electron/realtime-channel', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../../apps/desktop/electron/realtime-channel')>()),
-  subscribeAuthenticatedElectronRealtimeChannel: async (_client: unknown, channel: { topic: string }, options: { onStatus: (status: string) => void }) => {
-    subs.list.push({ topic: channel.topic, onStatus: options.onStatus })
+  subscribeAuthenticatedElectronRealtimeChannel: async (_client: unknown, channel: { topic: string }, options: { onStatus: (status: string) => void; createChannel?: () => unknown }) => {
+    subs.list.push({ topic: channel.topic, onStatus: options.onStatus, createChannel: options.createChannel })
     return () => undefined
   },
 }))
@@ -49,6 +50,32 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 afterEach(() => vi.useRealTimers())
 
 describe('共用 topic', () => {
+  it('announces the host once and keeps the same handlers on channel reconnection', async () => {
+    const { supabase, channels } = fakeSupabase()
+    const dispose = vi.fn()
+    const createHandlers = vi.fn(() => ({ handlers: {}, dispose }))
+    const onSubscribed = vi.fn()
+    const stop = await createDesktopDeviceRpcSubscription({
+      supabase, createHandlers, onSubscribed, warn: () => undefined,
+    })({ deviceId: 'dev-1' })
+    try {
+      const subscription = subs.list[0]!
+      subscription.onStatus('SUBSCRIBED')
+      subscription.onStatus('CLOSED')
+      subscription.createChannel!()
+      subscription.onStatus('SUBSCRIBED')
+      await settle()
+
+      expect(createHandlers).toHaveBeenCalledTimes(1)
+      expect(onSubscribed.mock.calls).toEqual([['dev-1'], ['dev-1']])
+      expect(channels.get(SHARED)!.sent).toEqual([{ type: SESSION_HOST_READY_EVENT }])
+      expect(dispose).not.toHaveBeenCalled()
+    } finally {
+      stop()
+    }
+    expect(dispose).toHaveBeenCalledTimes(1)
+  })
+
   it('receives control hints and reconnect reconciliation on the one existing channel, even without a renderer', async () => {
     const { supabase, channels, emit } = fakeSupabase()
     const receive = vi.fn(), reconcile = vi.fn()
