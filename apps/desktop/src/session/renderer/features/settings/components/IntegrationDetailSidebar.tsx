@@ -20,7 +20,7 @@ import {
 } from '@renderer/features/library/library-host';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { Button } from '@renderer/lib/ui/button';
-import { SHEET_SAFE_INSET_RIGHT } from '@renderer/lib/ui/sheet';
+import { DRAWER_SAFE_INSET_RIGHT } from '@renderer/lib/ui/drawer';
 import { MicroLabel } from '@renderer/lib/ui/label';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -57,8 +57,8 @@ export function IntegrationDetailSidebar({
         size="sm"
         onClick={onClose}
         className="absolute top-4 p-0"
-        // 这颗 ✕ 是 `absolute` 钉在抽屉右上角的,不在 header 行里 ⇒ 写 `right` 而不是 padding,数是 sheet.tsx 那一个。
-        style={{ right: SHEET_SAFE_INSET_RIGHT }}
+        // 这颗 ✕ 是 `absolute` 钉在抽屉右上角的,不在 header 行里 ⇒ 写 `right` 而不是 padding,数是 drawer.tsx 的右内距。
+        style={{ right: DRAWER_SAFE_INSET_RIGHT }}
         aria-label={translate('common.close')}
       >
         <X className="size-4" />

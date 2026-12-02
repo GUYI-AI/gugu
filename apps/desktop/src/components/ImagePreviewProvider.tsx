@@ -29,7 +29,8 @@ import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives'
 import { commandRegistry } from '@renderer/lib/commands/registry'
 import { requestDocument } from '@renderer/app/aux-layers'
 import { useMobileShell } from '../hooks/useMobileShell'
-import { readRendererPlatform, windowTitlebarHeight } from '../lib/window-chrome'
+import { readRendererPlatform } from '../lib/window-chrome'
+import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { bindFileZoom, showZoomRatio, zoomForCommand } from './preview/file-content-zoom'
 import { pinchZoom } from '@/session/shared/preview/pinch-zoom'
 import { usesPhoneFlight, wirePhoneFlight } from './preview/image-viewer-phone-flight'
@@ -54,9 +55,10 @@ const VIEWER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])
 const PRELOADER_DELAY_MS = 300
 /**
  * 查看器的根铺在 Windows 标题栏行下面(tokens.css @@@window-layer),而 PhotoSwipe 默认把整个窗口当视口、
- * 指针与缩略图都按窗口坐标算。它的三处几何都要换成「根的盒子」:视口高度、指针偏移、起落位置。其余平台是 0。
+ * 指针与缩略图都按窗口坐标算。它的三处几何都要换成「根的盒子」:视口高度、指针偏移、起落位置。
+ * 行高读查看器所在那个文档的 --window-titlebar-height(主窗:main.tsx 按平台写;单独成窗的窗没有这一行,是 0)。
  */
-const viewerTop = () => windowTitlebarHeight(readRendererPlatform())
+const viewerTop = (view: ViewerWindow) => parseFloat(view.getComputedStyle(view.document.body).getPropertyValue('--window-titlebar-height')) || 0
 
 async function fetchImageAsPngBlob(url: string): Promise<Blob> {
   const blob = await fetchBlob(url)
@@ -127,7 +129,7 @@ function zoomOption(pick: 'initial' | 'secondary' | 'max'): PhotoSwipeOptions['i
   }
 }
 
-function viewerOptions(request: ImageViewerRequest, view: ViewerWindow, mobile: boolean, errorMsg: string): PhotoSwipeOptions {
+function viewerOptions(request: ImageViewerRequest, view: ViewerWindow, mobile: boolean, errorMsg: string, ownWindow: boolean): PhotoSwipeOptions {
   const safeArea = mobile ? readSafeAreaInsets() : null
   return {
     dataSource: request.items.map(item => slideFor(item, view)),
@@ -136,7 +138,8 @@ function viewerOptions(request: ImageViewerRequest, view: ViewerWindow, mobile: 
     index: request.index,
     mainClass: 'gg-image-viewer',
     // 手机上开、关、下拉由 image-viewer-phone-flight 画(#3311),PhotoSwipe 自己瞬开瞬关
-    showHideAnimationType: usesPhoneFlight(mobile, request.items[request.index]) ? 'none' : 'zoom',
+    // 在自己那扇窗里:窗就是查看器,露出来时已经画好(aux-window-host),缩略图在另一扇窗里 —— 不从缩略图飞出来
+    showHideAnimationType: ownWindow || usesPhoneFlight(mobile, request.items[request.index]) ? 'none' : 'zoom',
     showAnimationDuration: DUR_SLOW_MS,
     hideAnimationDuration: DUR_SLOW_MS,
     zoomAnimationDuration: DUR_SLOW_MS,
@@ -157,7 +160,7 @@ function viewerOptions(request: ImageViewerRequest, view: ViewerWindow, mobile: 
     arrowNext: false,
     preloaderDelay: PRELOADER_DELAY_MS,
     padding: safeArea ? { top: safeArea.top, bottom: safeArea.bottom, left: 0, right: 0 } : { top: 64, bottom: 48, left: 16, right: 16 },
-    getViewportSizeFn: () => ({ x: view.document.documentElement.clientWidth, y: view.innerHeight - viewerTop() }),
+    getViewportSizeFn: () => ({ x: view.document.documentElement.clientWidth, y: view.innerHeight - viewerTop(view) }),
     initialZoomLevel: zoomOption('initial'),
     secondaryZoomLevel: zoomOption('secondary'),
     maxZoomLevel: zoomOption('max'),
@@ -298,14 +301,14 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, dialogLabel: string, r
     if ((!img && !box) || !data.sizeKnown) return undefined as unknown as Bounds
     const size = { width: data.width ?? 0, height: data.height ?? 0 }
     const rect = img ? img.getBoundingClientRect() : new DOMRect(box!.x, box!.y, box!.width, box!.height)
-    const top = viewerTop()
+    const top = viewerTop(view)
     const inViewer = new DOMRect(rect.x, rect.y - top, rect.width, rect.height)
     return thumbBoundsFor(inViewer, img ? view.getComputedStyle(img).objectFit : 'cover', size, { width: view.innerWidth, height: view.innerHeight - top }) as Bounds
   })
 
   // 指针点 = pageY - offset.y:根下移了,offset 也跟着下移。PhotoSwipe 的 init 在派发 updateScrollOffset 之后
   // 又直写了一次 offset.y(不派发),所以在紧跟着的 initialLayout 里再对齐一次。
-  const alignPointerOffset = () => { pswp.offset.y = view.pageYOffset + viewerTop() }
+  const alignPointerOffset = () => { pswp.offset.y = view.pageYOffset + viewerTop(view) }
   pswp.on('updateScrollOffset', alignPointerOffset)
   pswp.on('initialLayout', alignPointerOffset)
 
@@ -381,6 +384,31 @@ function windowOf(element: Element): ViewerWindow {
  * A pop-out window (aux-window-host) is drawn by this same renderer; a viewer in the main window's body is behind it, and
  * nothing happens where the person clicked. The thumbnail says which window; without one, the window last used.
  */
+/** The image window's title: the picture's name, else the viewer's. */
+function imageWindowTitle(request: ImageViewerRequest, fallback: string): string {
+  const item = request.items[request.index]
+  return item?.file?.name || item?.alt || fallback
+}
+
+/** Below this, the window is a box around a small picture; above this share of the screen, it covers the work. */
+const IMAGE_WINDOW_MIN = { width: 480, height: 360 }
+const IMAGE_WINDOW_SCREEN_SHARE = 0.85
+
+/**
+ * The image window's size: the picture at its own proportions (its size when known, else the thumbnail's), as large as
+ * fits 85% of the screen, never below 480×360; centred on the window the picture was clicked in.
+ */
+function imageWindowBounds(request: ImageViewerRequest, origin: ViewerWindow): { width: number; height: number; left: number; top: number } {
+  const item = request.items[request.index]
+  const size = item?.size ?? (item ? decodedSizeOf(item.thumb) : null) ?? { width: 1040, height: 760 }
+  const maxW = origin.screen.availWidth * IMAGE_WINDOW_SCREEN_SHARE
+  const maxH = origin.screen.availHeight * IMAGE_WINDOW_SCREEN_SHARE
+  const scale = Math.min(1, maxW / size.width, maxH / size.height)
+  const width = Math.max(IMAGE_WINDOW_MIN.width, Math.round(size.width * scale))
+  const height = Math.max(IMAGE_WINDOW_MIN.height, Math.round(size.height * scale))
+  return { width, height, left: Math.round(origin.screenX + (origin.outerWidth - width) / 2), top: Math.round(origin.screenY + (origin.outerHeight - height) / 2) }
+}
+
 function viewerWindow(request: ImageViewerRequest): ViewerWindow {
   const thumb = request.items[request.index]?.thumb
   return thumb ? windowOf(thumb) : windowOf(requestDocument().documentElement)
@@ -532,18 +560,49 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
     // click (rapid clicks during the import / opening animation, where PhotoSwipe ignores destroy()) and is dropped.
     let holding = false
     let disposed = false
+    // @@@image-window - on the desktop the viewer is a window of its own (owner 12-02, like WeChat's): the same pop-out
+    // windows as a conversation's (screen-layout-actions openImageWindow, through the session page's bridge). One window
+    // for the app: a picture opened while it is open replaces the one in it. Elsewhere (phone, web) it is the overlay.
+    let windowed: { close: () => Promise<void> } | null = null
+    let replacing = false
     const unregister = registerImageViewerHost((request) => {
-      if (holding) return request.items.forEach(item => item.release?.())
+      const openWindow = latest.current.mobile ? undefined : readSessionpageViewRequestBridge()?.openImageWindow
+      if (holding && !(openWindow && active)) return request.items.forEach(item => item.release?.())
       holding = true
-      const view = viewerWindow(request)
       // What had the keys before (an App page's <webview>, a list): it has them again once the viewer is closed.
-      const { activeElement, body } = view.document
-      const focused = activeElement instanceof view.HTMLElement && activeElement !== body ? activeElement : null
-      import('photoswipe')
-        .then(({ default: PhotoSwipeCtor }) => {
-          if (disposed) return
+      const origin = viewerWindow(request)
+      const { activeElement, body } = origin.document
+      const focused = activeElement instanceof origin.HTMLElement && activeElement !== body ? activeElement : null
+      const ownWindow = openWindow ? openWindow({
+        title: imageWindowTitle(request, latest.current.t('shell.imagePreview.dialog')),
+        bounds: imageWindowBounds(request, origin),
+        onClosed: () => active?.destroy(),
+      }) : null
+      Promise.all([import('photoswipe'), ownWindow])
+        .then(([{ default: PhotoSwipeCtor }, handle]) => {
+          if (disposed) return void handle?.close()
+          const view = handle ? (handle.win as ViewerWindow) : origin
+          // The window already showed a picture: that viewer goes, the window stays (it is this one's now).
+          if (active) {
+            replacing = true
+            active.destroy()
+            replacing = false
+          }
+          windowed = handle
           const { t: translate, mobile: isMobile } = latest.current
-          const pswp = new PhotoSwipeCtor(viewerOptions(request, view, isMobile, translate('shell.imagePreview.loadFailed')))
+          const pswp = new PhotoSwipeCtor(viewerOptions(request, view, isMobile, translate('shell.imagePreview.loadFailed'), handle !== null))
+          if (handle) {
+            // Closed in its window (Esc, ×, a click on the backdrop): the window leaves the screen first, then the viewer is
+            // taken down in it (aux-windows @@@aux-window-closing) — ❌ a window left showing the page with the viewer gone.
+            const closeViewer = pswp.close.bind(pswp)
+            pswp.close = () => {
+              if (windowed !== handle) return closeViewer()
+              windowed = null
+              void handle.close().finally(closeViewer)
+            }
+            // Drawn once the current picture has its pixels: the hidden window shows then.
+            pswp.on('loadComplete', (event) => { if (event.slide === pswp.currSlide) handle.drawn() })
+          }
           if (usesPhoneFlight(isMobile, request.items[request.index])) wirePhoneFlight(pswp, request.items, request.index)
           wireViewer(pswp, view, translate('shell.imagePreview.dialog'), () => {
             setViewer(open => open?.pswp === pswp ? { ...open } : open)
@@ -583,13 +642,21 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
             request.items.forEach(item => item.release?.())
             active = null
             holding = false
+            // Closed in its window (Esc, ×, a click on the backdrop): the window goes too; replaced: the window stays.
+            if (handle && windowed === handle && !replacing) {
+              windowed = null
+              void handle.close()
+            }
             setViewer((open) => (open?.pswp === pswp ? null : open))
             setEditing(null)
             if (focused?.isConnected) focused.focus({ preventScroll: true })
           })
           active = pswp
+          holding = true
           pswp.init()
           if (!pswp.element) throw new Error('PhotoSwipe did not create its root element')
+          // In its own window the viewer is the window: its top bar is where the window is dragged (imagePreview.css).
+          if (handle) pswp.element.dataset.ownWindow = ''
           releaseSystemChrome = holdIOSImageViewerChrome()
           bindMenu()
           setViewer({ pswp, root: pswp.element, items: request.items, index: pswp.currIndex })
@@ -604,6 +671,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
       disposed = true
       unregister()
       active?.destroy()
+      void windowed?.close()
     }
   }, [])
 

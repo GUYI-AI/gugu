@@ -5,12 +5,12 @@ import { useMemo, useState } from 'react';
 import { useToast } from '@renderer/lib/hooks/use-toast';
 import { takeLegacyLocalStorage, useInterface, writeInterface } from '@/lib/viewStateTable';
 import { Button } from '@renderer/lib/ui/button';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@renderer/lib/ui/collapsible';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/Collapsible';
 import { ConfirmButton } from '@renderer/lib/ui/confirm-button';
 import { EditableNameField } from '@renderer/lib/ui/editable-name-field';
 import { Field } from '@renderer/lib/ui/field';
 import { Label } from '@renderer/lib/ui/label';
-import { SheetFooter } from '@renderer/lib/ui/sheet';
+import { DrawerFooter } from '@renderer/lib/ui/drawer';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { Automation } from '@shared/core/automations/automation';
 import { assertValidCronTrigger } from '@shared/core/automations/validation';
@@ -21,7 +21,7 @@ import { useAutomations } from '../use-automations';
 import { useAutomationFormState } from '../useAutomationFormState';
 import { AutomationSettingsFields } from './AutomationSettingsFields';
 import { AutomationTemplateRail } from './AutomationTemplateRail';
-import { SheetHeader } from './sheet-header';
+import { AutomationDrawerHeader } from './automation-drawer-header';
 
 const TEMPLATE_SECTION_COLLAPSED_KEY = 'gugu-automation-template-section-collapsed';
 // The fold is view state of the device; kept in localStorage before (under this name or, older, an emdash- one).
@@ -111,7 +111,7 @@ export const CreateAutomationView = observer(function CreateAutomationView({
 
   return (
     <div className="flex h-full flex-col">
-      <SheetHeader title={translate('automations.createTitle')} onClose={onClose} />
+      <AutomationDrawerHeader title={translate('automations.createTitle')} onClose={onClose} />
       {devicePicker && (
         <div className="flex items-center gap-2 px-4 pb-3 text-sm text-foreground-muted">
           <span>{translate('automations.executionDevice')}</span>
@@ -141,6 +141,7 @@ export const CreateAutomationView = observer(function CreateAutomationView({
           </div>
         </div>
         <Collapsible
+          data-slot="collapsible"
           open={!templatesCollapsed}
           onOpenChange={(open) => setTemplatesCollapsed(!open)}
           className="group border-t border-border bg-background"
@@ -149,6 +150,7 @@ export const CreateAutomationView = observer(function CreateAutomationView({
             <Label>{translate('automations.useATemplate')}</Label>
 
             <CollapsibleTrigger
+              data-slot="collapsible-trigger"
               render={
                 <Button variant="ghost" size="icon-xs">
                   <ChevronDown className="size-3.5 shrink-0 text-foreground-passive transition-transform duration-[var(--dur-fast,120ms)] group-data-open:rotate-180" />
@@ -156,12 +158,12 @@ export const CreateAutomationView = observer(function CreateAutomationView({
               }
             ></CollapsibleTrigger>
           </div>
-          <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-[var(--dur-slow,260ms)] ease-out">
+          <CollapsibleContent data-slot="collapsible-content" className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-[var(--dur-slow,260ms)] ease-out">
             <AutomationTemplateRail templates={templates} onSelect={handleTemplateSelect} compact />
           </CollapsibleContent>
         </Collapsible>
       </fieldset>
-      <SheetFooter className="flex flex-row items-center justify-end gap-2">
+      <DrawerFooter className="flex flex-row items-center justify-end gap-2">
         <Button variant="outline" size="sm" onClick={onClose}>
           {translate('automations.cancel')}
         </Button>
@@ -174,7 +176,7 @@ export const CreateAutomationView = observer(function CreateAutomationView({
         >
           {isPending ? translate('automations.saving') : translate('automations.create')}
         </ConfirmButton>
-      </SheetFooter>
+      </DrawerFooter>
     </div>
   );
 });

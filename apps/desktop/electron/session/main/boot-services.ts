@@ -12,6 +12,7 @@ import { setAgentNotificationOpener } from './core/agent-hooks/notification'
 import { installRunIntervalRecorder } from '@main/core/usage/run-interval-recorder'
 import { installIdleReclaim } from '@main/core/sessions/install-idle-reclaim'
 import { installDeferredMessageDelivery } from '@main/core/sessions/session-deferred-messages'
+import { sessionLife } from '@main/core/sessions/session-life'
 import { searchService } from '@main/core/search/search-service'
 import { workspaceFileIndexService } from '@main/core/search/workspace-file-index-service'
 import { migrateLegacyBrowserPartitionDirs } from '@main/core/browser/browser-partition-cleanup'
@@ -155,7 +156,9 @@ export function connectSessionHostServices({
   // RPC and the first usable host path do not wait for presence I/O. Only deferred delivery
   // must read the corrected snapshot (or the retained stored reading after the scan's deadline).
   void presenceReconciliation.then(() => {
-    sessionBootTasks.runSync('deferred-install', '', () => installDeferredMessageDelivery(agentStatusWriter))
+    sessionBootTasks.runSync('deferred-install', '', () => installDeferredMessageDelivery(agentStatusWriter, {
+      enqueue: ({ sessionId, messageId, text }) => sessionLife().enqueue({ sessionId, messageId, text, kind: 'session-direct' }).state,
+    }))
   })
   // spec idle-reclaim:同一条输出的第三个订阅者 —— 空闲满 10 分钟、不在屏上的会话停掉进程,任务放回重启后的样子。
   installIdleReclaim({ agentStatus: agentStatusWriter })

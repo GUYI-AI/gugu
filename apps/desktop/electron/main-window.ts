@@ -17,7 +17,6 @@ import type { createMainRendererGoneHandler, createMainRendererResponsivenessLog
 import type { createMenuCloseRouting } from './menu-close-routing'
 import type { configureAutoUpdater, createUpdateHost } from './update-host'
 
-type WindowTone = 'light' | 'dark'
 
 /** What the body reads and writes in main.ts. The lets stay declared there, so every other reader sees them as before. */
 export interface MainWindowDeps {
@@ -25,9 +24,8 @@ export interface MainWindowDeps {
   mainWindow: () => BrowserWindow | null
   /** Stores the new window in main.ts `let mainWindow` the moment it is built, as the assignment did. */
   assignMainWindow: (win: BrowserWindow) => void
-  /** main.ts `const WINDOW_TONE_BG`, under its @@@window-tone note (the one the body's "见上面那段" points to). */
-  WINDOW_TONE_BG: Readonly<Record<WindowTone, string>>
-  readWindowTone: () => WindowTone
+  /** The colour a window shows where its page has not drawn (main-window-presentation @@@window-tone): the theme's --bg. */
+  windowBackground: () => string
   /** main.ts `const IS_TEST_MODE`. */
   IS_TEST_MODE: boolean
   /** main.ts `let isQuitting`: read when the window is asked to close. */
@@ -55,7 +53,7 @@ export interface MainWindowDeps {
 
 export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): void {
   const {
-    mainWindow, assignMainWindow, WINDOW_TONE_BG, readWindowTone, IS_TEST_MODE, isQuitting, tray, updateQuit,
+    mainWindow, assignMainWindow, windowBackground, IS_TEST_MODE, isQuitting, tray, updateQuit,
     updaterLogger, maybeShowCloseToTrayHint, mainRendererDocument, setMainRendererDocument, menuCloseRouting,
     handleMainRendererGone, mainRendererResponsiveness, reconcileSessionpagePlatformOnResume, loadMainWindowContents,
   } = deps
@@ -79,7 +77,7 @@ export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): v
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: TRAFFIC_LIGHT_POSITION }
       : { frame: false }),
     // @@@window-tone — 见上面那段:默认浅色,渲染层落 data-theme 后同步改写。
-    backgroundColor: WINDOW_TONE_BG[readWindowTone()],
+    backgroundColor: windowBackground(),
     // @@@devtools-lock — 锁定态下把 devTools 关到 Electron 层(openDevTools 直接不生效)。
     webPreferences: hardenWebPreferences({
       preload: join(__dirname, 'preload.js'),
@@ -169,7 +167,7 @@ export function createMainWindow(loadContents: boolean, deps: MainWindowDeps): v
   // macOS 实测遮挡不触发 windowSeen，最小化才触发；不能拿 show / hide 当遮挡检测。
 
   // window.open:咕咕子窗口(一块会话 / 一个 App 单独成窗)放行,其余交给系统浏览器。
-  attachAuxWindows(mainWindow()!, () => WINDOW_TONE_BG[readWindowTone()], [resourceMonitorWindow])
+  attachAuxWindows(mainWindow()!, windowBackground, [resourceMonitorWindow])
 
   setMainWindow(mainWindow()!)
   // A real sleep emits powerMonitor.resume, while a stopped process resumed by the OS/test

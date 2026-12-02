@@ -16,7 +16,7 @@ interface DesktopSessionIdentityDeps {
   localDeviceId: () => Promise<string | null>
   getDeviceRuntimeHost: () => Pick<DeviceRuntimeHost, 'beginAgentRemoval'> | null
   tellRenamedAgentsSession: RenameNotice
-  notifyAgentRenamed: RenameNotice
+  notifyAgentRenamed: (renamed: { agentUserId: string; displayName: string }) => void
 }
 
 export function installDesktopSessionIdentity(deps: DesktopSessionIdentityDeps): IdentityHost {
@@ -43,7 +43,7 @@ export function installDesktopSessionIdentity(deps: DesktopSessionIdentityDeps):
     renameBound: async (sessionId, agentUserId, name, source) => {
       await sessionpageIdentityHost.renameBound(sessionId, agentUserId, name)
       // A person renamed the task: its agent learns its new name (an automatic first name is not news to it).
-      if (source === 'manual') tellRenamedAgentsSession({ agentUserId, displayName: name })
+      if (source === 'manual') tellRenamedAgentsSession({ sessionId, agentUserId, displayName: name })
       notifyAgentRenamed({ agentUserId, displayName: name })
     },
   })

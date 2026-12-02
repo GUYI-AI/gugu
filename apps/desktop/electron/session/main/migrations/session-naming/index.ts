@@ -137,7 +137,8 @@ function migrateViewState(value: Json, key: string): boolean {
     const view = replaceValue(value, 'currentViewId', 'new-task', 'new-session')
     return renameKey(value.viewParams, 'new-task', 'new-session') || view
   }
-  if (key.startsWith('view-state:project:')) return renameKey(value, 'taskViewTab', 'sessionViewTab')
+  // drizzle 0063 runs first (initializeDatabase) and moves these rows to `projectRoot:`.
+  if (key.startsWith('view-state:projectRoot:')) return renameKey(value, 'taskViewTab', 'sessionViewTab')
   if (key.startsWith('view-state:session:')) return migrateTabsIn(value)
   return false
 }
