@@ -60,6 +60,7 @@ describe('embedded session host preparation', () => {
     expect(f.run()).toEqual({ ipcMain: f.hostIpc.ipcMain, firstRun: f.firstRun, migrateAgentHomes: true, priorProfile: 'old-profile', browserFeatures: true })
     expect(f.withDatabaseActivity).toHaveBeenCalledExactlyOnceWith(f.originalIpc)
     expect(f.setHostIpc).toHaveBeenCalledExactlyOnceWith(f.hostIpc)
+    expect(f.setAgentScheduleDelivery).toHaveBeenCalledExactlyOnceWith(f.messageSessionDeliveryFrom)
     expect(f.hostIpc.onConnectionClosed.mock.calls).toEqual([[f.releaseSubscriptionsOf], [f.releasePlacementsOf]])
     expect(f.order).toEqual([
       'host-ipc', 'capture-profile', 'first-run-profile', 'app-directory', 'clear-data-shim', 'webview-admission',
@@ -71,6 +72,7 @@ describe('embedded session host preparation', () => {
     const f = setup({ browserFeatures: false, server: true })
     f.installGuguNode.mockImplementationOnce(() => { throw new Error('node unavailable') })
     expect(f.run().migrateAgentHomes).toBe(true)
+    expect(f.setAgentScheduleDelivery).toHaveBeenCalledExactlyOnceWith(f.messageSessionDeliveryFrom)
     expect(f.firstRunAtBoot).toHaveBeenCalledExactlyOnceWith(false)
     expect(f.warn).toHaveBeenCalledOnce()
     expect(f.order).toEqual(['host-ipc', 'capture-profile', 'first-run-profile', 'app-directory'])
