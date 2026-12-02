@@ -121,14 +121,18 @@ export function createAttachmentCreationHost(deps: AttachmentCreationHostDeps) {
         || claiming.placementKey !== key || claiming.placementKey !== prepared.placementKey)) {
         throw unverified('The original first-input claim cannot be verified');
       }
-      if (prepared) {
-        const prior = deps.prior(result.conversationId, intent.request.prompt, input.initialMessageId, prepared.files);
+      const recordAdmission = async () => {
+        await current(context);
+        await journal.append('admitted', { initialMessageId: input.initialMessageId });
+        return receipt(result, true);
+      };
+      const priorAcknowledged = (files: TurnFileRef[]) => {
+        const prior = deps.prior(result.conversationId, intent.request.prompt, input.initialMessageId, files);
         if (prior === 'uncertain') throw unverified('The original first-input receipt conflicts');
-        if (prior === 'accepted' || confirmed(await journal.read('admitted'), input.initialMessageId)) {
-          await current(context);
-          await journal.append('admitted', { initialMessageId: input.initialMessageId });
-          return receipt(result, true);
-        }
+        return prior === 'accepted';
+      };
+      if (prepared) {
+        if (priorAcknowledged(prepared.files) || confirmed(await journal.read('admitted'), input.initialMessageId)) return recordAdmission();
         // Legacy prepared facts may already have crossed the native boundary.
         // A missing local receipt does not prove that those bytes were not sent.
         if (claiming !== null || protocol === null) {
@@ -151,20 +155,12 @@ export function createAttachmentCreationHost(deps: AttachmentCreationHostDeps) {
       // Only the exclusive durable-claim winner may cross the native boundary.
       // Never erase a claim after an exception: bytes may already be consumed.
       if (!await journal.append('admitting', { initialMessageId: input.initialMessageId, placementKey: key })) {
-        const prior = deps.prior(result.conversationId, intent.request.prompt, input.initialMessageId, prepared.files);
-        if (prior === 'uncertain') throw unverified('The original first-input receipt conflicts');
-        if (prior === 'accepted' || confirmed(await journal.read('admitted'), input.initialMessageId)) {
-          await current(context);
-          await journal.append('admitted', { initialMessageId: input.initialMessageId });
-          return receipt(result, true);
-        }
+        if (priorAcknowledged(prepared.files) || confirmed(await journal.read('admitted'), input.initialMessageId)) return recordAdmission();
         throw unverified('The original first-input outcome is unknown; it cannot be sent again');
       }
       await current(context);
       await deps.send(result.conversationId, intent.request.prompt, input.initialMessageId, prepared.files, context);
-      await current(context);
-      await journal.append('admitted', { initialMessageId: input.initialMessageId });
-      return receipt(result, true);
+      return recordAdmission();
     });
   }
   return { create, admit };
