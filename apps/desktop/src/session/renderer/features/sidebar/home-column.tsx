@@ -1,6 +1,6 @@
 import { comparer, observable, reaction, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
-import { useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { readableTopic } from '@/lib/readableTopic';
 import { useReplica } from '@/lib/replica';
 import { useChatSummaries, type ChatSummary } from '@/lib/chatSummariesBridge';
@@ -251,7 +251,8 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
           </FoldThisColumn.Provider>
         </PanelSlot>
       ) : null}
-      <div ref={contentCell} className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-block-content="">
+      {/* The restore lane centres on a strip of this block only (anchor-scope): ❌ another block's. */}
+      <div ref={contentCell} className="relative flex min-h-0 min-w-0 flex-1 flex-col" style={{ anchorScope: '--shell-restore-strip' } as CSSProperties} data-block-content="">
         {children}
         {away ? <ShellRestoreLane><InnerSidebarFoldButton open={false} onClick={expand} /></ShellRestoreLane> : null}
       </div>

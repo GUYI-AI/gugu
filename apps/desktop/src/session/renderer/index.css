@@ -1182,9 +1182,11 @@
     box-shadow: inset 0 -1px 0 var(--border), -0.5px 0 0 var(--chat-card-ring), 0.5px 0 0 var(--chat-card-ring), 0 -0.5px 0 var(--chat-card-ring);
   }
 
-  /* 合成一条(窄窗、完整视图)也是稿子的 .strip:46 高。 */
+  /* 合成一条(窄窗、完整视图)也是稿子的 .strip:46 高。它左端让出的那条车道里的「展开内层栏」钮按这一条的中线居中
+     (shell-restore-lane.tsx 读这个锚点),和页签、「退出完整视图」同一条中线。 */
   [data-chat-workspace-header][data-chat-tool-shared] {
     --tab-strip-height: 46px;
+    anchor-name: --shell-restore-strip;
   }
 
   :is([data-chat-tool-strip], [data-chat-workspace-header][data-chat-tool-shared]) [data-tab-label] {
