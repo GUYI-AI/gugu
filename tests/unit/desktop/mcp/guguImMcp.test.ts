@@ -663,8 +663,9 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     await client.close()
   })
   test('session_peers groups UUID and display aliases under one identity in registry order', async () => {
+    const model = { source: 'harness', id: 'gpt-6.2-sol', spawn_model_id: 'gpt-6.2-sol' }
     const hostPeers = [
-      { identity: { users: { id: '11111111-1111-4111-8111-111111111111', gugu_number: 1001, display_name: 'Codex 1' } }, sessionId: 'conversation-a', title: 'Review delivery routing' },
+      { identity: { users: { id: '11111111-1111-4111-8111-111111111111', gugu_number: 1001, display_name: 'Codex 1' } }, sessionId: 'conversation-a', title: 'Review delivery routing', model },
       { identity: { users: { id: '22222222-2222-4222-8222-222222222222', gugu_number: 1002, display_name: 'Claude 1' } }, sessionId: 'conversation-b', title: 'Update docs' },
     ]
     const memberIds = hostPeers.map((row) => row.identity.users.id)
@@ -681,6 +682,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     // 同一批身份、同一种 user: 写法;顺序各按各的(名录按最近活动,成员按名字)。
     expect(rows.map((row) => String(row.aid).replace(/^aid:/, 'user:')).sort()).toEqual(members.map((member) => member.user_id).sort())
     expect(rows[0]).toMatchObject({ name: 'Codex 1', title: 'Review delivery routing', session: 'session:conversation-a', gugu: 'gugu:1001' })
+    expect(rows[0].model).toEqual(model)
     expect(rows[0].identity).toBeUndefined()
     expect(rows[0].sessionId).toBeUndefined()
     expect(rows[0].user_id).toBeUndefined()

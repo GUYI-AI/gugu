@@ -79,6 +79,7 @@ import type { Session, SessionMessage } from '@shared/core/sessions/sessions';
 import { sessionDeliveryFailedChannel, sessionStartStageChannel } from '@shared/core/sessions/sessionEvents';
 import { makePtySessionId, parsePtySessionId } from '@shared/core/pty/ptySessionId';
 import { sessionPlatformModel } from '../platform-model-selection';
+import { recordReportedSessionModel } from '../session-reported-model';
 import {
   closeRuntimeForkOwnershipForRuntimeSession,
   recordRuntimeForkOwnership,
@@ -874,6 +875,11 @@ export class LocalSessionProvider implements SessionProvider {
               sessionId: session.id,
               error: String(error),
             });
+          });
+        },
+        onProviderModel: (modelId, source) => {
+          void recordReportedSessionModel(session.id, modelId, source).catch((error: unknown) => {
+            log.error('LocalSession: failed to record the native session model', { sessionId: session.id, error: String(error) });
           });
         },
         onProviderSessionId: async (providerSessionId) => {
