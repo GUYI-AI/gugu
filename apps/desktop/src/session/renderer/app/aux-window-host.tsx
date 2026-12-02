@@ -25,11 +25,12 @@ import { WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
 import { log } from '@renderer/utils/logger';
 import { placeWindow, takeWindow, warmFirstSpare } from './aux-window-pool';
 import { auxLeadingReserve } from './aux-window-chrome';
-import { auxWindows, type AuxChatTabContent, type AuxTabContent, type AuxWindow } from './aux-windows';
+import { auxWindows, windowPlace, type AuxChatTabContent, type AuxTabContent, type AuxWindow } from './aux-windows';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { ScreenBlockContext, type ScreenBlockPlace } from './screen-block-context';
 import { windowClosed, windowFocused } from './screen-layout-actions';
 import { ChatBlock } from './screen-frame';
+import { BlockHomeColumn } from '@renderer/features/sidebar/home-column';
 
 /**
  * 单独成窗的那几扇窗(spec session-page「一屏几块」,照 VS Code 的浮动编辑器窗口):同一个渲染进程开一扇同源空白窗,
@@ -249,7 +250,10 @@ const AuxChatPage = observer(function AuxChatPage({ windowId, chatId }: { window
       {/* A window of its own is its own screen: shown whatever the main window hides. */}
       <SurfaceShownContext.Provider value={true}>
         <ScreenBlockContext.Provider value={place}>
-          <ChatBlock chatId={chatId} />
+          {/* Its home's column, as a block on the screen has it (home-column @@@window-home). */}
+          <BlockHomeColumn blockId={windowPlace(windowId)} content={{ kind: 'chat', chatId }}>
+            <ChatBlock chatId={chatId} />
+          </BlockHomeColumn>
         </ScreenBlockContext.Provider>
       </SurfaceShownContext.Provider>
     </div>

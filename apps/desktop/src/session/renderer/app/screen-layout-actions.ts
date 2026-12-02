@@ -536,8 +536,14 @@ export function takeAppOffScreen(tabKind: string): void {
  */
 export function openInWindow(content: WindowableContent, at?: { screenX: number; screenY: number }): void {
   if (raiseWindowOf(content)) return;
+  takeOffScreen(content);
+  auxWindows.add(content, at);
+}
+
+/** 它要去一扇窗里了:从这屏(或收起来的组)拿走 —— 一条会话只在一处;这屏空了就摆回之前看的。 */
+function takeOffScreen(content: WindowableContent): void {
   const blockId = blockOf(content);
-  // 它在收起来的组里(左边那行右键「在新窗口打开」):从那组拿出来 —— 一条会话只在一处。
+  // 它在收起来的组里(左边那行右键「在新窗口打开」):从那组拿出来。
   if (!blockId) screenLayout.release(content);
   if (content.kind === 'app') {
     appPlacementStore.take(content.tabKind);
@@ -553,7 +559,25 @@ export function openInWindow(content: WindowableContent, at?: { screenX: number;
       } else appState.navigation.navigate('home');
     }
   }
-  auxWindows.add(content, at);
+}
+
+/**
+ * @@@open-in-place — opened from inside a window (its home's column: a topic, home-column @@@window-home): that window shows it
+ * now, as a block shows what is opened in it. Already in another window: that one comes up (one thing in one place); on the
+ * screen: it leaves the screen for this window. The window is gone: it opens on the screen as usual.
+ */
+export function showInWindow(windowId: string, content: WindowableContent & { kind: 'chat' }): void {
+  const window = auxWindows.windows.get(windowId);
+  if (!window) return showOnScreen(content);
+  if (window.content.kind === 'chat' && window.content.chatId === content.chatId) {
+    window.handle?.focus();
+    return;
+  }
+  if (raiseWindowOf(content)) return;
+  takeOffScreen(content);
+  auxWindows.update(windowId, content);
+  // The window has the focus: navigation follows what it shows now, as it does when it is focused (windowFocused).
+  if (auxWindows.focusedWindowId === windowId && screenLayout.layout) appState.navigation.navigate('chat', { chatId: content.chatId });
 }
 
 /** 人把那扇窗关了(红灯、关闭钮):它不在任何地方了 —— 会话仍在左边列表,App 照常启用;这屏空了就摆回最近看过的会话。 */

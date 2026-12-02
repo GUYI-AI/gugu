@@ -42,6 +42,7 @@ import { GroupAgentChatBody } from '@renderer/features/sessions/group-agent-crea
 import { ProjectBlock } from './project-block';
 import { SampleProjectBlock } from '@renderer/features/sample-project/sample-project-block';
 import { screenLayout, type ScreenBlockContent } from './screen-layout';
+import { windowPlace } from './aux-windows';
 import { useScreenBlock } from './screen-block-context';
 import { getDraggedScreenContent, hasDraggedScreenContent } from '@renderer/lib/drag-screen-content';
 
@@ -171,7 +172,8 @@ export const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { bloc
     <ChatPanes
       chatId={chatId}
       blockId={blockId}
-      reserveShellRestoreLane={homeColumnAway(blockId)}
+      // A conversation in its own window: its column is that window's (home-column @@@window-home).
+      reserveShellRestoreLane={homeColumnAway(blockId ?? (place.windowId ? windowPlace(place.windowId) : undefined))}
       actionsSlot={<BlockEdgeActions>{actions}</BlockEdgeActions>}
       chip={({ tab, host }) => (
         <ChatTabChip

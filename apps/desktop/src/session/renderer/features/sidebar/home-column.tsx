@@ -8,6 +8,7 @@ import { accountProjectsStore } from '@renderer/features/projects/stores/account
 import { useSampleProject } from '@renderer/features/sample-project/use-sample-project';
 import type { ScreenBlockContent } from '@renderer/app/screen-layout';
 import { screenLayout } from '@renderer/app/screen-layout';
+import { auxWindows, placeWindowId, windowPlace } from '@renderer/app/aux-windows';
 import { isScreenView } from '@renderer/app/screen-views';
 import { appState } from '@renderer/lib/stores/app-state';
 import { readPaneWidth, writePaneWidth } from '@/lib/paneWidth';
@@ -112,6 +113,7 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
   content,
   children,
 }: {
+  /** The block's id, or a window's place (@@@window-home). */
   blockId: string;
   content: ScreenBlockContent | undefined;
   children: ReactNode;
@@ -169,7 +171,8 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
     track.attachFill(element);
   }, [track]);
   const followers = () => {
-    const page = [...document.querySelectorAll<HTMLElement>('[data-screen-page]')].find((element) => element.dataset.screenPage === blockId);
+    const doc = hostRef.current?.ownerDocument ?? document;
+    const page = [...doc.querySelectorAll<HTMLElement>('[data-screen-page]')].find((element) => element.dataset.screenPage === blockId);
     return [contentRef.current, page].flatMap((root) => all(root, RESTORE_LANE_FOLLOWER));
   };
   // @@@inner-fold-motion (owner 11-26) — what goes with the column's move, as animations riding it on these elements only
@@ -210,8 +213,12 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
     return track.onLanded(rest);
   }, [track, shown, width, hostWidth, homeKey, blockId]);
   const edges = `--edge-${useId().replace(/[^\w-]/g, '')}`;
-  // The list's highlight and its search scope follow the focused block's home (colour only, @@@block-home).
-  const focused = screenLayout.focusedBlockId === blockId && isScreenView(appState.navigation.pageViewId);
+  // The list's highlight and its search scope follow the focused block's home (colour only, @@@block-home): the focused
+  // window's, while one of them has the focus.
+  const windowId = placeWindowId(blockId);
+  const focused = windowId
+    ? auxWindows.focusedWindowId === windowId
+    : auxWindows.focusedWindowId === null && screenLayout.focusedBlockId === blockId && isScreenView(appState.navigation.pageViewId);
   const room = home === 'sample' ? null : home;
   useEffect(() => {
     if (focused) runInAction(() => innerSidebarChat.set(room));
@@ -282,7 +289,11 @@ export function useHomeColumnSwitch(onScreen: boolean): void {
   }, []);
   // A block that leaves every screen takes its folds with it: a restart reuses `block-N` for a new block.
   useEffect(() => reaction(
-    () => [...screenLayout.blocks.keys(), ...screenLayout.parked.flatMap((group) => Object.keys(group.blocks))].sort(),
+    () => [
+      ...screenLayout.blocks.keys(),
+      ...screenLayout.parked.flatMap((group) => Object.keys(group.blocks)),
+      ...[...auxWindows.windows.keys()].map(windowPlace),
+    ].sort(),
     forgetGoneBlockFolds,
     { equals: comparer.structural },
   ), []);

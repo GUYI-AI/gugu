@@ -15,6 +15,8 @@ export const INNER_SIDEBAR_TOPICS_SLOT_PREFIX = 'inner-topics:'
 export const innerSidebarTopicsSlotKey = (chatId: string, place: string) => `${INNER_SIDEBAR_TOPICS_SLOT_PREFIX}${chatId}#${place}`
 /** The chat a topics slot key is for. */
 export const innerSidebarTopicsSlotChat = (key: string) => key.slice(INNER_SIDEBAR_TOPICS_SLOT_PREFIX.length).split('#')[0]
+/** The place a topics slot key is for: a block's id, or a window's `window:<id>` (what is opened from it opens there). */
+export const innerSidebarTopicsSlotPlace = (key: string) => key.slice(INNER_SIDEBAR_TOPICS_SLOT_PREFIX.length).split('#')[1] ?? ''
 
 export type InnerSidebarTopicsView = {
   readonly chatId: string

@@ -42,13 +42,14 @@ const topicColumnPreviewCard = new RowHoverCardController('topic-column', undefi
  * 点搜索图标 = 这一格原地摊开(yangchichi 11-24 msg:a5090525):顶上一个搜索框筛名字,下面是全部话题;主区照旧是当前会话。
  * 全部 = 我加入的那些，再接上这个群其余所有进行中的话题(与手机话题面板同一份 useTopicsOfChat,不另筛):同群成员点进去只读，不算加入(#1792)。
  */
-export function InnerSidebarTopics({ chatId }: { chatId: string }) {
+/** `place`: the column it is drawn in (a block, or a window's `window:<id>`): a topic opened from it opens there. */
+export function InnerSidebarTopics({ chatId, place }: { chatId: string; place: string }) {
   const all = useInnerSidebarTopicsAll() === chatId
   // 搜索词只活在摊开的这一段里:‹ 返回 再打开 = 空框。
-  return all ? <AllTopics chatId={chatId} /> : <TopicRows chatId={chatId} all={false} query="" />
+  return all ? <AllTopics chatId={chatId} place={place} /> : <TopicRows chatId={chatId} place={place} all={false} query="" />
 }
 
-function AllTopics({ chatId }: { chatId: string }) {
+function AllTopics({ chatId, place }: { chatId: string; place: string }) {
   const { t } = useTranslation('messaging')
   const [query, setQuery] = useState('')
   const others = useTopicsOfChat(chatId).topics ?? []
@@ -65,7 +66,7 @@ function AllTopics({ chatId }: { chatId: string }) {
           autoFocus
         />
       </div>
-      <TopicRows chatId={chatId} all query={query} others={others} />
+      <TopicRows chatId={chatId} place={place} all query={query} others={others} />
     </>
   )
 }
@@ -95,7 +96,7 @@ function useActiveTopicViewport(active: string | null, all: boolean) {
   return list
 }
 
-function TopicRows({ chatId, all, query, others = [] }: { chatId: string; all: boolean; query: string; others?: readonly TopicSummary[] }) {
+function TopicRows({ chatId, place, all, query, others = [] }: { chatId: string; place: string; all: boolean; query: string; others?: readonly TopicSummary[] }) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const closeTopic = useCloseTopic()
@@ -121,7 +122,7 @@ function TopicRows({ chatId, all, query, others = [] }: { chatId: string; all: b
   const open = useStableHandler((topic: Pick<ChatItem, 'id'>, beside: boolean) => {
     const sessionPage = readSessionpageViewRequestBridge()
     if (!sessionPage) throw new Error('sessionpage view request bridge is not installed')
-    sessionPage.openChat(topic.id, beside)
+    sessionPage.openChat(topic.id, beside, undefined, false, place)
   })
   // 在新窗口打开 in the row's menu: the topic in a window of its own (a click opens it here, so no double-click; design 12-02).
   const openInWindow = useStableHandler((topic: ChatItem) => {

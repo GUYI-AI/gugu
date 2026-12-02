@@ -48,6 +48,14 @@ export type AuxWindow = {
 let nextWindow = 1;
 
 /**
+ * @@@window-home — a conversation in a window of its own has its home's column too, left of it in that window. Its place is
+ * `window:<id>` where a block's is its block id (home-column BlockHomeColumn): folds, the away lane and the column's width
+ * work the same; what is opened from that column opens in that window (screen-layout-actions @@@open-in-place).
+ */
+export const windowPlace = (windowId: string): string => `window:${windowId}`;
+export const placeWindowId = (place: string | undefined): string | null => place?.startsWith('window:') ? place.slice('window:'.length) : null;
+
+/**
  * 单独成窗的那几样(spec session-page「一屏几块」:一枚页签、一整块、一个 App 都能单独成窗;窗口怎么叠交给系统)。
  *
  * 一样东西只在一处:在窗里 = 不在这屏的任何一块里,也不在别的窗里。窗里那块的界面由 AuxWindowHost 画进那扇窗,
