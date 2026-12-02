@@ -1507,7 +1507,8 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
           const tools = this.chatWorkspacePanes?.tools;
           return tools?.paneId === paneId ? tools.pane.tabOrder : this.stripTabIds;
         },
-        isOnScreen: (tabId) => this._isTabOnScreen(tabId),
+        // The tools' full view: the conversation is the strip's first tab (ChatWorkspaceChrome), so it is in reach.
+        inReach: (tabId) => this._isTabOnScreen(tabId) || (this.chatWorkspaceMode === 'full' && tabId === this.primaryChatTabId),
         revealTab: (tabId) => {
           const group = this._groupOf(tabId);
           if (!group) return false;
