@@ -16,6 +16,7 @@ function setup(serverMode = false) {
     runtimeAuthFromSupabaseTokens: vi.fn(), sessionLifeLeaveIfChanging: vi.fn(),
     sessionLifeEnter: vi.fn(), onHumanAuthSessionChanged: vi.fn(),
     createClosureAuthChange: vi.fn(),
+    humanAuthSessionPorts: { set: vi.fn(), revoke: vi.fn() },
     createHumanAuthSessionIpc: (hooks: { mutate: Mutation }) => hooks.mutate,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')

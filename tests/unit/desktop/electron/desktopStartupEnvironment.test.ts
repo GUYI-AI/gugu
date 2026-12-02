@@ -35,13 +35,14 @@ function setup(options: {
     tierSuffix: (tier: string) => tier === 'production' ? '' : `-${tier}`,
     console: { log: vi.fn() },
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const dataStart = source.indexOf('const userDataDir = configureDesktopUserData')
-  const dataEnd = source.indexOf('// @@@logging (#2382) - 日志要尽早起来', dataStart)
-  const envStart = source.indexOf('configureDesktopRuntimeEnvironment(userDataDir,', dataEnd)
-  const envEnd = source.indexOf('const hasSingleInstanceLock', envStart)
-  if ([dataStart, dataEnd, envStart, envEnd].some(pos => pos < 0)) throw new Error('Missing desktop data and environment startup wiring')
-  const { outputText } = ts.transpileModule(source.slice(dataStart, dataEnd) + source.slice(envStart, envEnd), {
+  const entry = new URL('../../../../apps/desktop/electron/main.ts', import.meta.url)
+  const source = ts.createSourceFile('main.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
+  const userData = source.statements.find(statement => ts.isVariableStatement(statement) &&
+    statement.declarationList.declarations.some(declaration => declaration.name.getText(source) === 'userDataDir'))
+  const runtimeEnvironment = source.statements.find(statement => ts.isExpressionStatement(statement) &&
+    ts.isCallExpression(statement.expression) && statement.expression.expression.getText(source) === 'configureDesktopRuntimeEnvironment')
+  if (!userData || !runtimeEnvironment) throw new Error('Missing desktop data and environment startup wiring')
+  const { outputText } = ts.transpileModule([userData, runtimeEnvironment].map(statement => statement.getText(source)).join('\n'), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/desktop-startup-environment.ts', import.meta.url), 'utf8')

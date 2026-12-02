@@ -367,6 +367,13 @@ const notificationLogger = createLogger('notification')
 const windowMenuLogger = createLogger('window-menu')
 
 const notificationGate = createDesktopNotificationGate(notificationLogger)
+const { showAppNotification } = createDesktopNotificationPorts({
+  getMainWindow: () => mainWindow,
+  notificationGate,
+  isTestMode: IS_TEST_MODE,
+  notificationLogger,
+  sendUiEvent,
+})
 const deviceHeartbeatLogger = createLogger('device/heartbeat')
 const assistantRetireLogger = createLogger('assistant/retire')
 // ❌ 这里**不再**注册 uncaughtException / unhandledRejection:main.ts:1115/1120 早就有一对(@@@2125① 崩溃时
@@ -790,13 +797,6 @@ installSessionBackendRecovery(() => sessionLifeBooted ? bootedSessionLife() : nu
 
 handleShellChannel(SESSIONPAGE_SESSION_RELOAD_CHANNEL, createSessionReloadHandler(loadEmdashBridge))
 
-const { showAppNotification } = createDesktopNotificationPorts({
-  getMainWindow: () => mainWindow,
-  notificationGate,
-  isTestMode: IS_TEST_MODE,
-  notificationLogger,
-  sendUiEvent,
-})
 registerClipboardNotificationIpcHandlers({ showAppNotification })
 // #5906 —— 登录态的变化是**事件**,设备 runtime 靠它当场重新确立 owner 边界 / 订上命令 wake / 登出时撤订阅。
 // 宿主不再有 2 秒一轮的 tick 去「碰巧发现」登录了;不通知的话,要等一个对账周期(30 s)设备才跟上。
