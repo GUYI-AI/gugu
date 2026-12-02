@@ -42,11 +42,12 @@ export function projectSessionPendingInput(previous: PendingPrompt | null, sende
   if (!input && (!earlier || earlier.state === 'failed' && earlier.retryable === true && !host.some(row => row.messageId === previous?.id))) return null
   const prompt: PendingPrompt = input ? senderFields(input) : { ...previous!, held: true }
   const receipt = host.find(row => row.messageId === prompt.id)
+  const receiptState = receipt?.state
   const failure = input?.failure
-  if (receipt?.state === 'failed' || receipt?.state === 'unknown') {
-    prompt.delivery = { state: receipt.state, retryable: receipt.resendable === true,
+  if (receiptState === 'failed' || receiptState === 'unknown') {
+    prompt.delivery = { state: receiptState, retryable: receipt.resendable === true,
       error: receipt.failure ? messageForUser(receipt.failure) : i18n.t('message.sendStatus.unknownNotResent', { ns: 'messaging' }) }
-  } else if (!input || receipt?.state === 'accepted' || receipt && !failure) prompt.delivery = { state: 'receiving' }
+  } else if (!input || receiptState === 'accepted' || receipt && !failure) prompt.delivery = { state: 'receiving' }
   else if (!failure) prompt.delivery = { state: 'sending' }
   else if (input.undelivered) prompt.delivery = { state: 'failed', retryable: true,
     reason: i18n.t('message.sendStatus.notSentWillResend', { ns: 'messaging' }), error: sessionInputFailureText(failure) }
