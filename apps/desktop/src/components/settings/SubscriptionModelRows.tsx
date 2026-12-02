@@ -40,27 +40,65 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   const { auth } = useAgentAuthStatus(agent.id, undefined, { machine, probe: false });
   const status = connection.current && auth?.status.kind === 'unauthenticated' && auth.status.reason === 'expired' ? auth.status : details?.status;
   const expired = status?.kind === 'unauthenticated' && status.reason === 'expired';
-  const source = agent.id === 'antigravity' ? agent.name : translate(agent.id === 'claude' ? 'customModels.claudeAccount' : 'customModels.codexAccount');
-  const plan = details?.plan?.plan;
-  const brand = agent.id === 'antigravity' ? 'Antigravity' : agent.id === 'claude' ? 'Claude' : 'ChatGPT';
-  const name = connection.name || (agent.id === 'antigravity' ? status?.kind === 'authenticated' && status.account || plan || source : connection.kind === 'native' ? translate('subscriptions.connections.existing') : plan ? plan.toLowerCase().includes(brand.toLowerCase()) ? plan : `${brand} ${plan}` : source);
+  const { name, plan, provider } = describeSubscriptionModel(agent, connection, status, details, translate);
   const subscription = status?.kind === 'authenticated' && details?.plan?.payer !== 'api-key' && details?.plan?.payer !== 'custom-endpoint';
-  const provider = agent.id === 'antigravity' ? 'antigravity' : agent.id === 'claude' ? 'claude' : 'codex';
   // The quota column shows the quota; without one it shows the account's state and its sign-in instead.
   const quota = useQuotaWindows(machine, provider, connection.id, subscription).windows.length > 0;
-  const state = status?.kind === 'unauthenticated'
-    ? <span className={expired ? 'gg-model-expired' : 'text-xs text-foreground-muted'}>{translate(expired ? 'subscriptions.connections.expired' : 'subscriptions.connections.signedOut')}</span>
-    : connection.kind === 'native' && status?.kind === 'authenticated' ? <span className="text-xs text-foreground-muted">{translate('subscriptions.connections.signedIn')}</span> : null;
-  const signIn = !(status?.kind === 'authenticated' && status.credentialKind === 'api-key') &&
-    <Button size="sm" variant="outline" disabled={busy} data-testid={`model-sign-in-${connection.id}`} onClick={() => onSignIn(connection.id)}>
-      {translate('subscriptions.connections.signInAgain')}
-    </Button>;
+  const state = renderSubscriptionModelStatus(status, connection, expired, translate);
+  const signIn = renderSubscriptionSignIn(status, connection.id, busy, onSignIn, translate);
   return <SubscriptionModelQuota machine={machine} provider={provider} connectionId={connection.id}
     account={status?.kind === 'authenticated' ? status.account : undefined} plan={plan} enabled={subscription}>
   <SettingsRow data-subscription-model={`${agent.id}:${connection.id}`}
     title={<InlineConnectionName name={name} busy={busy} onRename={name => onRename(connection.id, name)} />}
     description={failed ? <span role="alert" className="subscription-error block">{translate('customModels.statusReadFailed')}</span> : quota && state ? state : undefined}
-    control={<div className="gg-model-subscription-controls">
+    control={renderSubscriptionModelControls({ machine, provider, connection, quota, subscription, state, signIn,
+      agentId: agent.id, multiple, busy, onSelect, onRemove, translate,
+    })} /></SubscriptionModelQuota>;
+}
+
+type SubscriptionDetails = Extract<ReturnType<typeof useConnectionDetails>, { state: 'value' }>['value'];
+type SubscriptionStatus = SubscriptionDetails['status'] | undefined;
+type SubscriptionTranslate = ReturnType<typeof useSessionMessages>['translate'];
+type SubscriptionProvider = 'antigravity' | 'claude' | 'codex';
+
+function describeSubscriptionModel(agent: AgentPayload, connection: HarnessConnection, status: SubscriptionStatus, details: SubscriptionDetails | undefined, translate: SubscriptionTranslate) {
+  const source = agent.id === 'antigravity' ? agent.name : translate(agent.id === 'claude' ? 'customModels.claudeAccount' : 'customModels.codexAccount');
+  const plan = details?.plan?.plan;
+  const brand = agent.id === 'antigravity' ? 'Antigravity' : agent.id === 'claude' ? 'Claude' : 'ChatGPT';
+  const name = connection.name || (agent.id === 'antigravity' ? status?.kind === 'authenticated' && status.account || plan || source : connection.kind === 'native' ? translate('subscriptions.connections.existing') : plan ? plan.toLowerCase().includes(brand.toLowerCase()) ? plan : `${brand} ${plan}` : source);
+  const provider: SubscriptionProvider = agent.id === 'antigravity' ? 'antigravity' : agent.id === 'claude' ? 'claude' : 'codex';
+  return { name, plan, provider };
+}
+
+function renderSubscriptionModelStatus(status: SubscriptionStatus, connection: HarnessConnection, expired: boolean, translate: SubscriptionTranslate) {
+  return status?.kind === 'unauthenticated'
+    ? <span className={expired ? 'gg-model-expired' : 'text-xs text-foreground-muted'}>{translate(expired ? 'subscriptions.connections.expired' : 'subscriptions.connections.signedOut')}</span>
+    : connection.kind === 'native' && status?.kind === 'authenticated' ? <span className="text-xs text-foreground-muted">{translate('subscriptions.connections.signedIn')}</span> : null;
+}
+
+function renderSubscriptionSignIn(status: SubscriptionStatus, connectionId: string, busy: boolean, onSignIn: (id: string) => void, translate: SubscriptionTranslate) {
+  return !(status?.kind === 'authenticated' && status.credentialKind === 'api-key') &&
+    <Button size="sm" variant="outline" disabled={busy} data-testid={`model-sign-in-${connectionId}`} onClick={() => onSignIn(connectionId)}>
+      {translate('subscriptions.connections.signInAgain')}
+    </Button>;
+}
+
+function renderSubscriptionModelControls({ machine, provider, connection, quota, subscription, state, signIn, agentId, multiple, busy, onSelect, onRemove, translate }: {
+  machine: string | null;
+  provider: SubscriptionProvider;
+  connection: HarnessConnection;
+  quota: boolean;
+  subscription: boolean;
+  state: ReactNode;
+  signIn: ReactNode;
+  agentId: string;
+  multiple: boolean;
+  busy: boolean;
+  onSelect: (id: string) => void;
+  onRemove: (id: string) => void;
+  translate: SubscriptionTranslate;
+}) {
+  return <div className="gg-model-subscription-controls">
       <div className="gg-model-subscription-usage">
       {quota ? <SubscriptionModelQuota machine={machine} provider={provider} connectionId={connection.id} account={connection.name} enabled={subscription} inlineOnly />
         : <div className="gg-model-subscription-usage-state">{state}{signIn}</div>}
@@ -69,7 +107,7 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
       {quota && signIn}
       <div className="gg-model-subscription-state">
       <div className="gg-model-subscription-status">
-        {(multiple || connection.kind === 'native' || agent.id === 'antigravity') && (connection.current
+        {(multiple || connection.kind === 'native' || agentId === 'antigravity') && (connection.current
           ? <span className="text-xs text-foreground-muted" data-testid={`model-current-${connection.id}`}>{translate('subscriptions.connections.current')}</span>
           : <Button size="sm" variant="outline" disabled={busy} data-testid={`model-switch-${connection.id}`} onClick={() => onSelect(connection.id)}>{translate('subscriptions.connections.switchAction')}</Button>)}
       </div>
@@ -78,7 +116,7 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
       </div>
       </div>
       </div>
-    </div>} /></SubscriptionModelQuota>;
+    </div>;
 }
 
 /** This view is rendered by the existing account ConnectionForm and its existing create/login operation. */
