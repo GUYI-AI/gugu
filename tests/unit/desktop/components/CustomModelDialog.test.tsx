@@ -412,6 +412,29 @@ describe('Save refuses', () => {
 })
 
 describe('Save sends', () => {
+  it.each([
+    { reason: 'timeout' as const, endpoints: [RESPONSES, CHAT] },
+    { reason: 'refused' as const, endpoints: [RESPONSES] },
+  ])('saves the confirmed protocol and handles the old protocol’s $reason', async ({ reason, endpoints }) => {
+    const onClose = await open({ connection: saved(), modelId: 'm1' })
+    h.detect = () => answer(probe({
+      endpoints: [RESPONSES], models: ['m1'], failures: [{ step: 'openai-chat-completions', reason }],
+    }))
+    await advance(400)
+    expect(h.calls).toStrictEqual([['efforts', ['m1']], ['detect', named]])
+
+    const from = h.calls.length
+    await submit()
+    expect(since(from)).toStrictEqual([
+      ['save', {
+        id: ID, name: 'Relay', preset: null, endpoints, routes: [], harnessProtocols: undefined,
+        unverified: false, models: [formEntry('m1')],
+      }],
+      ['refresh', null],
+    ])
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
   it('one model’s form as set, with what the background check found the address takes', async () => {
     const onClose = await open({
       machine: 'device-1', modelId: 'm1', connection: saved({
