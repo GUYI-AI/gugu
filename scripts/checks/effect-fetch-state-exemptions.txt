@@ -40,7 +40,6 @@ lib/devices/sshLinkChannel.ts: reading-default(route) - routing decision of this
 mobile/AndroidChatBackgroundWatch.tsx: effect-flow(event) - follows whether the app is in the foreground (a local flag) and hears the permission request event; the permission itself is the replica `systemPermission`
 mobile/agent-watch/CreateSessionPage.tsx: effect-flow(lifecycle) - acquire this editor's account-bound draft and settle its hydration/cleanup barrier.
 mobile/market/phoneMarketTargets.ts: reading-default(paired) - a device not read yet is not among the ones it is installed on; its row says so by `status` ('checking')
-session/renderer/app/aux-window-host.tsx: effect-flow(lifecycle) - activates the App surface in this window (a command: starts it; the handle lives as long as this window holds it)
 session/renderer/features/browser/browser-annotations.tsx: effect-flow(input) - a held Space arms native focus before exposing the page; the state is that interaction's flag, no stored data.
 session/renderer/features/browser/browser-pane.tsx: effect-flow(lifecycle) - registers this pane's browser session with main for its lifetime (a command, not a read)
 session/renderer/features/browser/task-page-tab-view.tsx: effect-flow(lifecycle) - opens a live projection watch of the remote task page while the tab is visible (its state is the watch's connection)
