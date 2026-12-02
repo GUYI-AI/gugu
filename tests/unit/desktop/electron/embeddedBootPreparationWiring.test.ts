@@ -45,7 +45,7 @@ function setup({ browserFeatures = true, server = false } = {}) {
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/embedded-boot.ts', import.meta.url), 'utf8')
   const start = source.indexOf('  options = { ...options, hostIpc: withDatabaseActivity(')
-  const end = source.indexOf('  // --- DB first', start)
+  const end = source.indexOf('  await initializeSessionHostDatabase()', start)
   if (start < 0 || end < 0) throw new Error('Missing embedded host preparation')
   const { outputText } = ts.transpileModule(`(() => {
     ${source.slice(start, end)}
