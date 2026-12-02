@@ -100,3 +100,16 @@ it('tracks non Latin terminal task descriptions', () => {
   expect(isRealSessionInput('😀😀')).toBe(false)
   expect(isRealSessionInput('/帮助')).toBe(false)
 })
+
+it('interprets split CSI-u controls as editing and submitting input', () => {
+  const input = new SubmittedInputBuffer()
+  expect(input.feed('old\x1b[21uabc\x1b[12')).toEqual([])
+  expect(input.feed('7u\x1b[1uZ\x1b[5u!\x1b[13u')).toEqual(['Zab!'])
+})
+
+it('keeps split bracketed paste as one insertion and discards unrelated OSC content', () => {
+  const input = new SubmittedInputBuffer()
+  expect(input.feed('fix \x1b]0;terminal title\x1b')).toEqual([])
+  expect(input.feed('\\\x1b[200~first\r\nsecond\x1b[20')).toEqual([])
+  expect(input.feed('1~\r')).toEqual(['fix first\nsecond'])
+})
