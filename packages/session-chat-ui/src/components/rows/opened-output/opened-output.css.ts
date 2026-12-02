@@ -82,13 +82,6 @@ const oneLine = {
 } as const;
 
 // #7333 文字两行(名字 14/20 + 说明 12/18 = 38)落在 72 的行里;名字是紧凑界面档,说明是标注档。
-export const name = style({
-  ...oneLine,
-  fontSize: vars.typeChromeFontSize,
-  lineHeight: '20px',
-  fontWeight: 500,
-  color: vars.fg,
-});
 
 /** 「文档 · HTML」是标记不是正文:字阶的 caption 一档。 */
 export const detail = style({
@@ -111,12 +104,6 @@ export const nameRow = style({
   lineHeight: '20px',
   fontWeight: 500,
   color: vars.fg,
-});
-
-export const nameStem = style({
-  ...oneLine,
-  minWidth: 0,
-  flex: '0 1 auto',
 });
 
 /**

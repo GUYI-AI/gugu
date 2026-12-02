@@ -2,10 +2,6 @@ import type { GitBranchRef, GitObjectRef, GitRemote, MergeBaseRange } from '@gug
 import type { ProjectSettings } from '../project-settings/project-settings';
 import { DEFAULT_REMOTE_NAME, type ConfiguredRemotes, type GitRef } from './types';
 
-export function toRangeString(range: MergeBaseRange): string {
-  return `${toRefString(range.base)}...${toRefString(range.head)}`;
-}
-
 export function mergeBaseRange(base: GitObjectRef, head: GitObjectRef): MergeBaseRange {
   return { base, head };
 }
@@ -49,11 +45,6 @@ export function refsEqual(a: GitRef, b: GitRef): boolean {
     case 'tag':
       return a.name === (b as typeof a).name;
   }
-}
-
-export function remoteRef(remote: GitRemote | string, branch: string): GitObjectRef {
-  const value: GitRemote = typeof remote === 'string' ? { name: remote, url: '' } : remote;
-  return { kind: 'branch', branch: { type: 'remote', branch, remote: value } };
 }
 
 export function commitRef(sha: string): GitObjectRef {

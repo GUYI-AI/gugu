@@ -370,28 +370,3 @@ export function getAgentUpdateErrorPresentation(
     }))
     .exhaustive();
 }
-
-export function getAgentUpdateActionState({
-  updateAvailable,
-  updateStrategyKind,
-  version,
-  latestVersion,
-  isUpdating,
-}: {
-  updateAvailable: boolean;
-  updateStrategyKind: string;
-  version: string | null;
-  latestVersion: string | null;
-  isUpdating: boolean;
-}): AgentUpdateActionState {
-  const canUpdate = updateAvailable && updateStrategyKind !== 'none';
-  const versionLabel = version && latestVersion ? `v${version} → v${latestVersion}` : null;
-
-  return {
-    render: canUpdate,
-    disabled: isUpdating,
-    updating: isUpdating,
-    label: isUpdating ? 'Updating...' : 'Update',
-    versionLabel,
-  };
-}

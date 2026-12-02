@@ -47,11 +47,6 @@ const AGENT_META_W = 104;
 const AGENT_META_FONT_SIZE = 12;
 const AGENT_META_LINE_H = 20;
 
-export function backgroundTasksListHeight(count: number): number {
-  if (count === 0) return 0;
-  return LIST_TOP + LIST_PAD * 2 + count * BACKGROUND_TASK_ROW_H + (count - 1) * ROW_GAP;
-}
-
 /** 名字那一格的宽:list padding 8、row padding 16、icon 20,其余每一项前面一个 8px 的空。 */
 function nameWidth(ctx: MeasureCtx, controls: number): number {
   return Math.min(600, ctx.width) - 52 - controls;
