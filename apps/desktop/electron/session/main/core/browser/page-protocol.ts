@@ -48,6 +48,175 @@ export interface PageProtocol {
   close(reason?: string): void;
 }
 
+type ChildPageSessions = Map<string, string | undefined>;
+type PageCommandParams = Record<string, unknown> & { files?: unknown[] };
+type BoundPageOperation = <T>(operation: Promise<T>, signal?: AbortSignal) => Promise<T>;
+
+function boundPageOperation<T>(lifetime: AbortSignal, operation: Promise<T>, signal?: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const signals = [lifetime, ...(signal ? [signal] : [])];
+    const done = () => { signals.forEach(value => value.removeEventListener('abort', abort)); };
+    const abort = () => { done(); reject(signals.find(value => value.aborted)?.reason); };
+    // Always observe the native result, including cancellation after dispatch. It is never replayed.
+    operation.then(value => { done(); resolve(value); }, (error: unknown) => { done(); reject(error); });
+    if (signals.some(value => value.aborted)) abort();
+    else signals.forEach(value => value.addEventListener('abort', abort, { once: true }));
+  });
+}
+
+async function attachPageDebugger(
+  debuggerApi: WebContents['debugger'],
+  navigation: ReturnType<typeof pageNavigationAccess>,
+  lifetime: AbortSignal,
+  assertLive: () => void,
+  setAttached: (attached: boolean) => void,
+): Promise<void> {
+  assertLive();
+  if (debuggerApi.isAttached()) throw new Error('the page debugger is already in use');
+  await navigation.waitForIdle(lifetime);
+  assertLive();
+  if (debuggerApi.isAttached()) throw new Error('the page debugger is already in use');
+  navigation.prepare();
+  // Native attach can emit synchronously, before the first command is sent.
+  setAttached(true);
+  try { debuggerApi.attach('1.3'); }
+  catch (error) { setAttached(false); throw error; }
+}
+
+function removePageChild(children: ChildPageSessions, id: string): void {
+  for (const [child, parent] of children) if (parent === id) removePageChild(children, child);
+  children.delete(id);
+}
+
+function publishPageMessage(
+  method: string,
+  params: Record<string, unknown>,
+  sessionId: string | undefined,
+  active: boolean,
+  children: ChildPageSessions,
+  messages: Set<PageEvent>,
+  assertLive: () => void,
+  close: (reason: string) => void,
+): void {
+  if (!active || (sessionId && !children.has(sessionId))) return;
+  if (method === 'Page.frameStartedNavigating' && typeof params.url === 'string' && !isSupportedBrowserNavigationUrl(params.url)) return;
+  try { assertLive(); }
+  catch (error) { close(error instanceof Error ? error.message : String(error)); return; }
+  if (method === 'Target.attachedToTarget') {
+    const target = params.targetInfo as { type?: unknown } | undefined;
+    // Related service/shared workers can serve OTHER pages in this partition and see
+    // their request bodies. Never make such a session addressable by this page lease.
+    // The native filter below prevents attachment; this is a fail-closed backstop.
+    if (target?.type !== 'iframe' || typeof params.sessionId !== 'string') {
+      close('page protocol: unexpected related target');
+      return;
+    }
+    children.set(params.sessionId, sessionId);
+  }
+  if (method === 'Target.detachedFromTarget' && typeof params.sessionId === 'string') {
+    removePageChild(children, params.sessionId);
+  }
+  const visible = pageNetworkEvent(method, params);
+  for (const listener of messages) listener(method, visible, sessionId);
+}
+
+function detachPageDebugger(contents: WebContents, debuggerApi: WebContents['debugger'], attached: boolean): void {
+  if (attached && !contents.isDestroyed() && debuggerApi.isAttached()) {
+    try { debuggerApi.detach(); } catch { /* Native destruction may have won the race. */ }
+  }
+}
+
+function assertPageSession(children: ChildPageSessions, sessionId: string | undefined): void {
+  if (sessionId && !children.has(sessionId)) throw new Error('unknown page session');
+}
+
+function assertPageCommand(method: string, params: PageCommandParams, children: ChildPageSessions): void {
+  const targetCommand = method === 'Target.getTargetInfo' && !Object.hasOwn(params, 'targetId')
+    || method === 'Target.setAutoAttach' && params.flatten === true && typeof params.autoAttach === 'boolean'
+    || method === 'Target.detachFromTarget' && typeof params.sessionId === 'string' && children.has(params.sessionId);
+  if ((!PAGE_METHODS.has(method) && !targetCommand) || method.startsWith('Target.') && Object.hasOwn(params, 'targetId')) {
+    throw new Error(`page protocol: ${method} is not available (this connection drives one tab)`);
+  }
+  if (method === 'Page.navigate' && (typeof params.url !== 'string' || !isSupportedBrowserNavigationUrl(params.url))) {
+    throw new Error('page protocol: unsupported navigation URL');
+  }
+  if (method === 'Input.dispatchDragEvent' && [params.files, (params.data as { files?: unknown } | undefined)?.files].some(files => Array.isArray(files) && files.length > 0)) {
+    throw new Error('page protocol: dragging local files is not available');
+  }
+}
+
+function assertHistoryDestination(entries: Array<{ id: number; url: string }>, params: PageCommandParams): void {
+  const entry = entries.find(value => value.id === params.entryId);
+  if (!entry || !isSupportedBrowserNavigationUrl(entry.url)) throw new Error('page protocol: unsupported navigation history URL');
+}
+
+function dispatchPageCommand(
+  debuggerApi: WebContents['debugger'],
+  method: string,
+  params: PageCommandParams,
+  sessionId: string | undefined,
+  options: PageProtocolOptions,
+): Promise<unknown> {
+  // Filter BEFORE native dispatch, including recursively attached OOPIF sessions.
+  // Dropping worker events afterwards would leave an actual debugger on the worker.
+  const nativeParams = method === 'Target.setAutoAttach' ? {
+    autoAttach: params.autoAttach, flatten: true,
+    waitForDebuggerOnStart: params.waitForDebuggerOnStart === true,
+    filter: [{ type: 'iframe', exclude: false }, { exclude: true }],
+  } : params;
+  return method === 'Page.captureScreenshot' && !sessionId && options.capture
+    ? options.capture(params)
+    : debuggerApi.sendCommand(method, nativeParams, sessionId);
+}
+
+type PageCommandContext = {
+  options: PageProtocolOptions;
+  debuggerApi: WebContents['debugger'];
+  children: ChildPageSessions;
+  ready: Promise<void>;
+  assertLive: () => void;
+  ensureAttached: () => Promise<void>;
+  bounded: BoundPageOperation;
+};
+
+async function sendPageCommand(
+  { options, debuggerApi, children, ready, assertLive, ensureAttached, bounded }: PageCommandContext,
+  method: string,
+  params: PageCommandParams = {},
+  sessionId?: string,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  signal?.throwIfAborted();
+  assertLive();
+  assertPageSession(children, sessionId);
+  assertPageCommand(method, params, children);
+  if (method === 'DOM.setFileInputFiles' && Array.isArray(params.files)) {
+    for (const file of params.files) {
+      if (typeof file !== 'string' || !isAbsolute(file)) throw new Error('page protocol: invalid upload path');
+      await requireAgentFileTreeAccess(file, { followLinks: true });
+    }
+  }
+  await bounded(ready, signal);
+  assertLive();
+  signal?.throwIfAborted();
+  assertPageSession(children, sessionId);
+  await bounded(ensureAttached(), signal);
+  assertLive();
+  signal?.throwIfAborted();
+  if (method === 'Page.navigateToHistoryEntry') {
+    const history = await bounded(debuggerApi.sendCommand('Page.getNavigationHistory', {}, sessionId), signal) as {
+      entries: Array<{ id: number; url: string }>;
+    };
+    assertHistoryDestination(history.entries, params);
+    assertLive();
+    signal?.throwIfAborted();
+    assertPageSession(children, sessionId);
+  }
+  const native = dispatchPageCommand(debuggerApi, method, params, sessionId, options);
+  options.sent?.(method, params, sessionId, native, signal);
+  return bounded(native, signal);
+}
+
 /**
  * Raw page protocol for App control. The host selects the contents before calling this function;
  * there is no contents-id lookup, target enumeration, Playwright adapter or browser tool here.
@@ -59,7 +228,7 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
   const lifetime = new AbortController();
   const messages = new Set<PageEvent>();
   const closures = new Set<(reason: string) => void>();
-  const children = new Map<string, string | undefined>();
+  const children: ChildPageSessions = new Map();
   let attached = false;
   let closed: string | undefined;
   let attaching: Promise<void> | undefined;
@@ -71,59 +240,19 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
     options.signal?.throwIfAborted();
     navigation.assertCurrent();
   };
-  const bounded = <T>(operation: Promise<T>, signal?: AbortSignal): Promise<T> => new Promise((resolve, reject) => {
-    const signals = [lifetime.signal, ...(signal ? [signal] : [])];
-    const done = () => { signals.forEach(value => value.removeEventListener('abort', abort)); };
-    const abort = () => { done(); reject(signals.find(value => value.aborted)?.reason); };
-    // Always observe the native result, including cancellation after dispatch. It is never replayed.
-    operation.then(value => { done(); resolve(value); }, (error: unknown) => { done(); reject(error); });
-    if (signals.some(value => value.aborted)) abort();
-    else signals.forEach(value => value.addEventListener('abort', abort, { once: true }));
-  });
+  const bounded: BoundPageOperation = (operation, signal) => boundPageOperation(lifetime.signal, operation, signal);
   const ready = options.ready ?? Promise.resolve();
   void ready.catch(() => {});
 
   function ensureAttached(): Promise<void> {
-    attaching ??= bounded(ready).then(async () => {
-      assertLive();
-      if (debuggerApi.isAttached()) throw new Error('the page debugger is already in use');
-      await navigation.waitForIdle(lifetime.signal);
-      assertLive();
-      if (debuggerApi.isAttached()) throw new Error('the page debugger is already in use');
-      navigation.prepare();
-      // Native attach can emit synchronously, before the first command is sent.
-      attached = true;
-      try { debuggerApi.attach('1.3'); }
-      catch (error) { attached = false; throw error; }
-    });
+    attaching ??= bounded(ready).then(() =>
+      attachPageDebugger(debuggerApi, navigation, lifetime.signal, assertLive, (value) => { attached = value; }),
+    );
     return attaching;
   }
 
   function onMessage(_event: unknown, method: string, params: Record<string, unknown>, sessionId?: string) {
-    if (closed || !attached || (sessionId && !children.has(sessionId))) return;
-    if (method === 'Page.frameStartedNavigating' && typeof params.url === 'string' && !isSupportedBrowserNavigationUrl(params.url)) return;
-    try { assertLive(); }
-    catch (error) { close(error instanceof Error ? error.message : String(error)); return; }
-    if (method === 'Target.attachedToTarget') {
-      const target = params.targetInfo as { type?: unknown } | undefined;
-      // Related service/shared workers can serve OTHER pages in this partition and see
-      // their request bodies. Never make such a session addressable by this page lease.
-      // The native filter below prevents attachment; this is a fail-closed backstop.
-      if (target?.type !== 'iframe' || typeof params.sessionId !== 'string') {
-        close('page protocol: unexpected related target');
-        return;
-      }
-      children.set(params.sessionId, sessionId);
-    }
-    if (method === 'Target.detachedFromTarget' && typeof params.sessionId === 'string') {
-      const remove = (id: string) => {
-        for (const [child, parent] of children) if (parent === id) remove(child);
-        children.delete(id);
-      };
-      remove(params.sessionId);
-    }
-    const visible = pageNetworkEvent(method, params);
-    for (const listener of messages) listener(method, visible, sessionId);
+    publishPageMessage(method, params, sessionId, !closed && attached, children, messages, assertLive, close);
   }
   const onDetach = (_event: unknown, reason: string) => close(`debugger detached: ${reason}`);
   const onDestroyed = () => close('the browser tab was closed');
@@ -138,9 +267,7 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
     debuggerApi.removeListener('message', onMessage);
     debuggerApi.removeListener('detach', onDetach);
     contents.removeListener('destroyed', onDestroyed);
-    if (attached && !contents.isDestroyed() && debuggerApi.isAttached()) {
-      try { debuggerApi.detach(); } catch { /* Native destruction may have won the race. */ }
-    }
+    detachPageDebugger(contents, debuggerApi, attached);
     attached = false;
     children.clear();
     messages.clear();
@@ -154,6 +281,7 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
   if (options.signal?.aborted) onAbort();
   else options.signal?.addEventListener('abort', onAbort, { once: true });
 
+  const commandContext: PageCommandContext = { options, debuggerApi, children, ready, assertLive, ensureAttached, bounded };
   const protocol: PageProtocol = {
     get attached() { return attached; },
     async maintain(method, params = {}, sessionId, signal) {
@@ -164,58 +292,7 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
       }
       return protocol.send(method, params, sessionId, signal);
     },
-    async send(method, params: Record<string, unknown> & { files?: unknown[] } = {}, sessionId, signal) {
-      signal?.throwIfAborted();
-      assertLive();
-      if (sessionId && !children.has(sessionId)) throw new Error('unknown page session');
-      const targetCommand = method === 'Target.getTargetInfo' && !Object.hasOwn(params, 'targetId')
-        || method === 'Target.setAutoAttach' && params.flatten === true && typeof params.autoAttach === 'boolean'
-        || method === 'Target.detachFromTarget' && typeof params.sessionId === 'string' && children.has(params.sessionId);
-      if ((!PAGE_METHODS.has(method) && !targetCommand) || method.startsWith('Target.') && Object.hasOwn(params, 'targetId')) {
-        throw new Error(`page protocol: ${method} is not available (this connection drives one tab)`);
-      }
-      if (method === 'Page.navigate' && (typeof params.url !== 'string' || !isSupportedBrowserNavigationUrl(params.url))) {
-        throw new Error('page protocol: unsupported navigation URL');
-      }
-      if (method === 'Input.dispatchDragEvent' && [params.files, (params.data as { files?: unknown } | undefined)?.files].some(files => Array.isArray(files) && files.length > 0)) {
-        throw new Error('page protocol: dragging local files is not available');
-      }
-      if (method === 'DOM.setFileInputFiles' && Array.isArray(params.files)) {
-        for (const file of params.files) {
-          if (typeof file !== 'string' || !isAbsolute(file)) throw new Error('page protocol: invalid upload path');
-          await requireAgentFileTreeAccess(file, { followLinks: true });
-        }
-      }
-      await bounded(ready, signal);
-      assertLive();
-      signal?.throwIfAborted();
-      if (sessionId && !children.has(sessionId)) throw new Error('unknown page session');
-      await bounded(ensureAttached(), signal);
-      assertLive();
-      signal?.throwIfAborted();
-      if (method === 'Page.navigateToHistoryEntry') {
-        const history = await bounded(debuggerApi.sendCommand('Page.getNavigationHistory', {}, sessionId), signal) as {
-          entries: Array<{ id: number; url: string }>;
-        };
-        const entry = history.entries.find(value => value.id === params.entryId);
-        if (!entry || !isSupportedBrowserNavigationUrl(entry.url)) throw new Error('page protocol: unsupported navigation history URL');
-        assertLive();
-        signal?.throwIfAborted();
-        if (sessionId && !children.has(sessionId)) throw new Error('unknown page session');
-      }
-      // Filter BEFORE native dispatch, including recursively attached OOPIF sessions.
-      // Dropping worker events afterwards would leave an actual debugger on the worker.
-      const nativeParams = method === 'Target.setAutoAttach' ? {
-        autoAttach: params.autoAttach, flatten: true,
-        waitForDebuggerOnStart: params.waitForDebuggerOnStart === true,
-        filter: [{ type: 'iframe', exclude: false }, { exclude: true }],
-      } : params;
-      const native = method === 'Page.captureScreenshot' && !sessionId && options.capture
-        ? options.capture(params)
-        : debuggerApi.sendCommand(method, nativeParams, sessionId);
-      options.sent?.(method, params, sessionId, native, signal);
-      return bounded(native, signal);
-    },
+    send: (method, params, sessionId, signal) => sendPageCommand(commandContext, method, params, sessionId, signal),
     onMessage(listener) {
       if (!closed) {
         messages.add(listener);
