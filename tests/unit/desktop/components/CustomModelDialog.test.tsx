@@ -2,7 +2,7 @@
 // The custom model dialog as it is: the forms it opens, what Test connection asks and says, what Save refuses and what it
 // sends, request by request and in order. Every request is compared whole, so building them elsewhere must send the same.
 import { act } from 'react'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CustomModelConnection } from '@gugu/session-core/models/custom-model'
 import type { CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config'
 import { providerPresets } from '@gugu/session-core/models/provider-presets'
@@ -78,9 +78,9 @@ const MAX_OVER_INPUT = 'Max context cannot be larger than the input limit 128K.'
 const NO_ANSWER = 'The settings service did not answer.'
 
 let harness: ReturnType<typeof createReactHarness>
-beforeAll(() => setLocalePreference('en-US'))
 beforeEach(() => {
   vi.useFakeTimers()
+  setLocalePreference('en-US')
   h.calls.length = 0
   h.machines.length = 0
   Object.assign(h, h.defaults())
