@@ -66,3 +66,13 @@ export function createDesktopOwnedResourceStopper(readDeps: () => DesktopOwnedSh
     return runDesktopOwnedShutdown(readDeps())
   }
 }
+
+export function createDesktopRemoteTunnelReaper(
+  readCloseTunnelMachines: () => (() => void) | null,
+  readEndpoint: () => { stop(): void } | null,
+): () => void {
+  return () => {
+    readCloseTunnelMachines()?.()
+    readEndpoint()?.stop()
+  }
+}
