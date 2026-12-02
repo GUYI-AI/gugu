@@ -3,7 +3,7 @@ import { platform } from '@/platform'
 import { getRendererSession } from '@/lib/sessionPublication'
 import { machineSessionListClient } from '@/session/renderer/features/remote-hosts/machine-session-list'
 import { startSessionListSync } from '@renderer/lib/remote-sessions/session-list-sync'
-import { removeDeviceSessions, updateDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { removeDeviceSessions, updateDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 
 /** The remote-hosts store owns remote computers; the signed-in shell owns its local directory. */
 export function useLocalSessionDirectory(accountId: string, deviceId: string | undefined): void {

@@ -14,8 +14,8 @@ vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [d
   projects: [{ localProjectId: 'project', chatId: 'project-chat', name: 'Test project', rootPath: '/project', createdAt: '2026-11-08T00:00:00Z', folders: [] }],
 })] }) }))
 vi.mock('@/hooks/useAgentDisplayStatus', () => ({ useAgentDisplayStatuses: () => ({}) }))
-vi.mock('@/session/shared/remote-sessions/session-directory', async original => ({
-  ...await original<typeof import('@/session/shared/remote-sessions/session-directory')>(),
+vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async original => ({
+  ...await original<typeof import('@/session/renderer/lib/remote-sessions/session-directory')>(),
   useLiveDeviceSessions: () => ({ host: { projects: [], cached: false, loading: false, error: null, sessions: [
     { conversationId: 'waiting', projectId: 'project', title: 'Test agent', status: { status: 'needs_user', detail: 'approval' }, runtime: 'acp', supported: true, unseen: true },
   ] } }),

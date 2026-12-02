@@ -11,7 +11,7 @@ import { ProjectsPage } from '../../../apps/desktop/src/mobile/agent-watch/Proje
 import {
   retainDeviceSessions,
   updateDeviceSessions,
-} from '../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
+} from '../../../apps/desktop/src/session/renderer/lib/remote-sessions/session-directory'
 import { createReactHarness } from '../../support/testHarness'
 import { viewStateCache } from '../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
 import { readInterface, writeInterface } from '../../../apps/desktop/src/lib/viewStateTable'

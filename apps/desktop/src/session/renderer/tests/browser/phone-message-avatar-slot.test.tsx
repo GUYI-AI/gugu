@@ -17,8 +17,8 @@ vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [d
 vi.mock('@/hooks/useAgentDisplayStatus', () => ({ useAgentDisplayStatuses: () => ({ codex: 'error' }) }))
 // The project group's badge reads the project's tasks (the desktop project dot's count): one waits for approval.
 // #2600 the row keeps the group's own avatar (here the group default) — no folder cover in its place.
-vi.mock('@/session/shared/remote-sessions/session-directory', async original => ({
-  ...await original<typeof import('@/session/shared/remote-sessions/session-directory')>(),
+vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async original => ({
+  ...await original<typeof import('@/session/renderer/lib/remote-sessions/session-directory')>(),
   useLiveDeviceSessions: () => ({ host: { projects: [], cached: false, loading: false, error: null, sessions: [
     { conversationId: 'waiting', projectId: 'project', title: 'Codex 1', status: { status: 'needs_user', detail: 'approval' }, runtime: 'acp', supported: true, unseen: true },
   ] } }),

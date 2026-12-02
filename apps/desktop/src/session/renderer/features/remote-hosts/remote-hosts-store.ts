@@ -50,7 +50,7 @@ import {
   subscribeDeviceSessions,
   updateDeviceSessions,
   type DeviceSessions,
-} from '@/session/shared/remote-sessions/session-directory';
+} from '@/session/renderer/lib/remote-sessions/session-directory';
 import type { SessionShellPeer } from '@shared/lib/ipc/shell-port';
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
 import { sessionListFromDigest, startSessionListSync, type SessionListSync } from '@renderer/lib/remote-sessions/session-list-sync';

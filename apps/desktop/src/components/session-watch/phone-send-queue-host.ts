@@ -3,7 +3,7 @@ import { releaseQueuedSessionInput, state, subscribeSessionInputs } from '@/lib/
 import { rendererLogger } from '@/lib/log'
 import { devicesModel } from '@/store/devicesCache'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
-import { directoryDevices, liveDeviceSessions, requestPhoneSessionDirectory, subscribeDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { directoryDevices, liveDeviceSessions, requestPhoneSessionDirectory, subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { sessionLifeViewChannel, sessionTurnSettledChannel } from '@/session/shared/core/sessions/sessionEvents'
 import { phoneTimelineClient } from '../../mobile/local-agent/phoneTimelineClient'
 import * as remote from './sessionpage-rpc'

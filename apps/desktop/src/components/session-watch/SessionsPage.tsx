@@ -24,7 +24,7 @@ import { ScheduleMetaPart } from './schedule-meta'
 import { useShownAgentStatus } from '@/components/chat/useAgentsOnCloudComputer'
 import { sessionPresentation } from '@/lib/agent-wait/watch-status'
 import { cancelPhoneSessionTurn, updateSession } from './sessionpage-rpc'
-import { rowOpens } from '@/session/shared/remote-sessions/session-directory'
+import { rowOpens } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { useLongPress } from '@/hooks/useLongPress'
 import './session-flow-catalog'
 

@@ -3,7 +3,7 @@ import type { AnsweredAsk, SessionpageSessionsListResult, SessionpageSessionSumm
 import { platform } from '@/platform'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
-import { useLiveDeviceSessions, type DeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { useLiveDeviceSessions, type DeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { startSessionListSync } from '@renderer/lib/remote-sessions/session-list-sync'
 import { machineSessionListClient } from '@/session/renderer/features/remote-hosts/machine-session-list'
 import { sessionPresentation } from '@/lib/agent-wait/watch-status'

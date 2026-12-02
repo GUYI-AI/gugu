@@ -7,7 +7,7 @@ import { chatsInReadScope } from '@renderer/lib/conversation-row-menu'
 import { messageForUser } from '../lib/userFacingError'
 import { rendererLogger } from '../lib/log'
 import { nativeUnreadTargets } from '../lib/nativeUnreadTargets'
-import { directoryDevices, directoryRows, liveDeviceSessions } from '../session/shared/remote-sessions/session-directory'
+import { directoryDevices, directoryRows, liveDeviceSessions } from '../session/renderer/lib/remote-sessions/session-directory'
 import { platform } from '../platform'
 import { confirmDanger } from '../lib/confirmDanger'
 

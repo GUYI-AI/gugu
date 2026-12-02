@@ -16,7 +16,7 @@ vi.mock('@/lib/outbox/kinds/sessionInput', () => ({
   subscribeSessionInputs: () => () => {},
 }))
 vi.mock('@/store/devicesCache', () => ({ devicesModel: { subscribe: () => () => {} } }))
-vi.mock('@/session/shared/remote-sessions/session-directory', () => ({
+vi.mock('@/session/renderer/lib/remote-sessions/session-directory', () => ({
   directoryDevices: () => fixture.devices,
   liveDeviceSessions: () => fixture.directory,
   subscribeDeviceSessions: fixture.subscribeDirectory,
