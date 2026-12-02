@@ -504,6 +504,35 @@ export class AgentPluginHost {
     return provider.behavior?.subscription;
   }
 
+  /** The version the session-start gate reads for this CLI on the chat leg (its cache is shared), or null. */
+  private async gateVersion(
+    providerId: string,
+    executable: string,
+    env: Record<string, string>,
+    runContext: AgentRunContext,
+  ): Promise<string | null> {
+    const plugin = this.registry.get(providerId);
+    if (!plugin?.capabilities.sessionBundle.runtimeCompatibility?.['acp']) return null;
+    try {
+      const runtime = await resolveSessionRuntimeCompatible({
+        providerId,
+        surface: 'acp',
+        descriptor: plugin.capabilities.sessionBundle,
+        executable,
+        versionLine: plugin.capabilities.hostDependency.versionLine,
+        executionContext: this.deps.exec,
+        env,
+        runtimeExecutable: runContext.runtimeExecutable,
+        windowsShimReader: this.deps.windowsShimReader,
+      });
+      return runtime.harnessVersion;
+    } catch (error) {
+      // A version the chat leg refuses is still a version; the refusal names it.
+      if (error instanceof SessionRuntimeCompatibilityError) return error.installedVersion ?? null;
+      throw error;
+    }
+  }
+
   private async credentialContext(
     providerId: string,
     runContext: AgentRunContext
@@ -519,6 +548,7 @@ export class AgentPluginHost {
     }
     return ok({
       cli: cli.data,
+      cliVersion: await this.gateVersion(providerId, cli.data, env, runContext),
       exec: (command, args, opts) => this.deps.exec.exec(command, args, { ...opts, env: { ...env, ...opts?.env } }),
       fs: runContext.credentialHome
         ? this.deps.agentHome!.createFs(runContext.credentialHome)

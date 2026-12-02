@@ -289,6 +289,28 @@ export function harnessVersionSupported(
       || runtimeSatisfied(version, requirement.kind === 'semver-supported-floor' ? { ...requirement, unsupportedFrom: undefined } : requirement));
 }
 
+/**
+ * The surfaces that do not support this harness version yet (`unsupportedFrom`, e.g. OpenCode 2.x on the terminal
+ * leg), each with the version its support stops at. Session start refuses them; this lets a picker say so before
+ * anyone starts one. Empty when the version is not readable semver or every surface takes it.
+ */
+export function harnessVersionRefusedSurfaces(
+  descriptor: Pick<SessionBundleDescriptor, 'runtimeCompatibility'> | undefined,
+  version: string | null,
+): Partial<Record<HarnessSessionSurface, string>> {
+  if (!version || !semver.valid(version)) return {};
+  const refused: Partial<Record<HarnessSessionSurface, string>> = {};
+  for (const [surface, requirements] of Object.entries(descriptor?.runtimeCompatibility ?? {})) {
+    for (const requirement of [requirements].flat()) {
+      if (requirement.kind === 'semver-supported-floor' && requirement.runtime !== 'node'
+        && requirement.unsupportedFrom && semver.gte(version, requirement.unsupportedFrom)) {
+        refused[surface as HarnessSessionSurface] = requirement.unsupportedFrom;
+      }
+    }
+  }
+  return refused;
+}
+
 /** 装新版 / 改了选择 ⇒ 之前判定兼容的版本全部作废(WeakMap 没有 clear,换一张新的)。 */
 export function clearRuntimeVersionProbeCache(): void {
   runtimeVersionReadings = new WeakMap();

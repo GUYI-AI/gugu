@@ -364,6 +364,11 @@ export interface IAcpBehavior {
    * filed under the new one. Failure must not prevent the conversation opening.
    */
   observeSessionMetadata?(ctx: Pick<AcpSpawnContext, 'env' | 'cli' | 'sessionProgram'>): Promise<(response: unknown) => Promise<void>>;
+  /**
+   * What a failure means for the person, appended to its message; undefined = nothing to add. Asked when a model
+   * cannot be applied at start, and when the agent exits before answering `initialize` (then `cause.data` carries
+   * its exit and `stderrTail`, its last lines).
+   */
   explainError?(cause: SerializedError): string | undefined;
   /** Provider-owned record/replay contract; the runtime does not infer it from the provider id. */
   historyRecovery?: {
