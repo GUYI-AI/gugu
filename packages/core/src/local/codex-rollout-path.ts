@@ -1,15 +1,7 @@
 import { basename, dirname, isAbsolute, sep } from 'node:path';
 
-export class CodexRecordLocationUnavailableError extends Error {
-  constructor(threadId: string) {
-    super(`Codex has not reported a readable record location for thread ${threadId}; resume the session to locate its record`);
-    this.name = 'CodexRecordLocationUnavailableError';
-  }
-}
-
 /** A native record location is authority for one thread, never for another thread's file. */
 export function codexRolloutPath(threadId: string, value: unknown): string {
-  if (value === '' || value === undefined || value === null) throw new CodexRecordLocationUnavailableError(threadId);
   if (typeof value !== 'string' || !isAbsolute(value) || !threadId
     || !basename(value).startsWith('rollout-')
     || !rolloutNamesThread(basename(value), threadId)) {

@@ -9,7 +9,7 @@ import { log } from '@main/lib/logger';
 import { applyHarnessTitle } from '../sessions/renameSession';
 import { announceSessionModelChanged } from '../sessions/session-model-events';
 import { recordReportedSessionModel } from '../sessions/session-reported-model';
-import { recordSessionRecordLocation } from '../sessions/session-record-location';
+import { observeSessionRecordLocation } from '../sessions/session-record-location';
 import { SessionActivityObserver } from '../activity/session-observation';
 import {
   applyContextUsageChange,
@@ -180,11 +180,7 @@ class AcpAgentStatusBridge {
 
   private recordLocation(summary: SessionSummary): void {
     if (!summary.providerSessionId || !summary.transcriptPath) return;
-    try {
-      recordSessionRecordLocation(summary.sessionId, summary.providerId, summary.providerSessionId, summary.transcriptPath);
-    } catch (error) {
-      log.error('ACP reported an invalid session record location', { sessionId: summary.sessionId, error: String(error) });
-    }
+    observeSessionRecordLocation(summary.sessionId, summary.providerId, summary.providerSessionId, summary.transcriptPath);
   }
 
   /**

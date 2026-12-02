@@ -509,7 +509,7 @@ describe('#980 打开一条没在跑的会话', () => {
 
   it('#2075 resumes drawing an old history and attaches the live runtime when its native location arrives', async () => {
     const { store } = storeFor({ providerId: 'codex', providerSessionId: 'native-old' });
-    host.storedFailure = Object.assign(new Error('native location unknown'), { code: 'record_location_unavailable' });
+    host.storedFailure = Object.assign(new Error('native record not found'), { code: 'record_not_found' });
     store.bootstrap();
     await vi.waitFor(() => expect(store.loadError?.kind).toBe('history_unavailable'));
     expect(nativeRecordChanged).toBeTypeOf('function');

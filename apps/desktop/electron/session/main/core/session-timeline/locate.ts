@@ -138,9 +138,11 @@ function candidates(paths: Array<string | null | undefined>): string[] {
   return out;
 }
 
-function reportedCodexLocation(providerSessionId: string, path: string | undefined): SessionRecordLocation {
-  const recordPath = path ?? '';
-  const roots = recordPath ? [codexRolloutRoot(codexRolloutPath(providerSessionId, recordPath))] : [];
+function codexLocation(providerSessionId: string, path: string | undefined, legacyRoots: string[]): SessionRecordLocation {
+  if (path === undefined) return { supported: true, locator: { harness: 'codex', providerSessionId, roots: legacyRoots } };
+  const recordPath = codexRolloutPath(providerSessionId, path);
+  // The tail is authoritative. Its referenced parent/child records may still live in an existing native store.
+  const roots = candidates([codexRolloutRoot(recordPath), ...legacyRoots]);
   return { supported: true, locator: { harness: 'codex', providerSessionId, recordPath, roots } };
 }
 
@@ -163,13 +165,11 @@ export function locateSessionRecord(input: LocateSessionRecordInput): SessionRec
     };
   }
 
-  if (row.format === 'codex') {
-    return reportedCodexLocation(providerSessionId, input.recordPath);
-  }
   const env = input.env ?? process.env;
   const where: Where = { env, home: input.homeDir ?? homedir(), guguHome: resolveGuguHome(env) };
   const managed = input.managedConfigRoot?.trim() || null;
   const dirs = input.managedOnly ? candidates([managed]) : candidates([...homesOf(row, where, managed), ...(input.fallbackConfigRoots ?? [])]);
+  if (row.format === 'codex') return codexLocation(providerSessionId, input.recordPath, dirs.map(dir => join(dir, row.sub)));
   if (!row.opencode) {
     return { supported: true, locator: { harness: row.format, providerSessionId, roots: dirs.map((dir) => join(dir, row.sub)) } };
   }

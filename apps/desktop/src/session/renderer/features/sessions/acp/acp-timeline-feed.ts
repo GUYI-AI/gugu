@@ -116,7 +116,7 @@ export class AcpTimelineFeed implements TimelineFeed {
     } catch (error) {
       if (generation === this.generation) {
         this.restart();
-        if ((error as { code?: string }).code === 'record_location_unavailable') this.watchReportedLocation();
+        this.watchReportedLocation();
         throw error;
       }
     } finally { if (generation === this.generation) this.abandon = null; }

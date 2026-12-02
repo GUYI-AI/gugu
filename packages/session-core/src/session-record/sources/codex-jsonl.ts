@@ -71,8 +71,7 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     // 11: a fork reads its parent's prefix (history_base in a plainly named rollout); state saved before that never did.
     // 12: outputs are held until Codex completes them as items (`@@@codex-output-items`).
     // 13: messages carry Codex's own item ids (`@@@codex-user-item`).
-    // 14: a native reported record location replaces the desktop process's guessed directory.
-    resumeVersion: 14,
+    resumeVersion: 13,
     resolve: () => options?.readMode === 'snapshot' || nativeChild ? resolveRolloutFile(locator, options?.readMode === 'snapshot') : resolveLiveRollout(locator),
     watch: (failed) => new CodexRecordEvents(locator, failed),
     continuesElsewhere: true,

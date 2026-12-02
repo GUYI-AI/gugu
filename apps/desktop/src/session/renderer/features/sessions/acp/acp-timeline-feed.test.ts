@@ -24,11 +24,11 @@ function pushGap(subscriptionId: string) {
 }
 describe('local session history', () => {
   it('recovers an old unknown location on the resume observation, without a retry clock', async () => {
-    host.subscribe.mockResolvedValueOnce({ ok: false, error: { code: 'record_location_unavailable', message: 'native location unknown' } });
+    host.subscribe.mockResolvedValueOnce({ ok: false, error: { code: 'record_not_found', message: 'native record not found' } });
     const changed = vi.fn();
     const locationReady = vi.fn();
     const feed = new AcpTimelineFeed('S', changed, vi.fn(), () => true, locationReady);
-    await expect(feed.open()).rejects.toMatchObject({ code: 'record_location_unavailable' });
+    await expect(feed.open()).rejects.toMatchObject({ code: 'record_not_found' });
     expect(vi.getTimerCount()).toBe(0);
     host.subscribe.mockImplementationOnce(async input => {
       push({ subscriptionId: input.subscriptionId, result: { ok: false, reset: 'epoch_changed', snapshot } });
