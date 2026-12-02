@@ -94,7 +94,7 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
       commandsFor(sessionId, rename, legacyHistory) {
         const session = sessionRegistry.get(pageSessionId)?.sessions.get(sessionId);
         if (!session) return [];
-        const pin = rowPinOf(projectId, sessionId, {
+        const pin = rowPinOf(sessionId, {
           pinned: session.data.isPinned === true,
           setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
         });

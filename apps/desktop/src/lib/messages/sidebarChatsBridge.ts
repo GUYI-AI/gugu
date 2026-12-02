@@ -1,26 +1,20 @@
 // gugu-dev#181 会话页侧栏里的「对话」:列表本身由壳画进 `chat-list` 那一格(components/ChatListSlotHost.tsx),
 // 这里是两棵树之间剩下的两样东西,各一个 window 对象 + 一个 window 事件(谁先起来都接得上,形制同 chatSummariesBridge):
-//   · 壳 → 会话页:未读数。「对话」页签挂对话那边的未读总数,项目行与「项目」页签挂项目群叫到你的未读(话题只算叫到你的)。
-//     只读未读数,❌ 在这里清:数只在真读了才减,切页签不算读。
+//   · 壳 → 会话页:列表里有哪些群。
 //   · 会话页 → 壳:侧栏此刻在看什么 —— 搜索框里的字(一个框搜两边)、正看着的那块对话(那一行高亮)、拼在一屏的几组
 //     (同一组的几行并在一处,同「项目」那边,lib/sidebarJoinedGroups)。
 // 两边都只 import 这一个文件,❌ 各写一份键名。
 import { useSyncExternalStore } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import { chatAttention } from '@gugu/core/shared/ui/chatModels'
 import type { JoinedGroup } from '../sidebarJoinedGroups'
 
 /** 会话页侧栏「对话」那一格在 lib/shellSlots 里的键:会话页登记,壳的 components/ChatListSlotHost.tsx 往里画。 */
 export const CHAT_LIST_SLOT_KEY = 'chat-list'
 
 type SidebarChatSignals = {
-  /** 项目群从哪个话题叫到了你:点项目行直接开它。没有叫到你的话题的群不在里面;免打扰的不算。 */
-  readonly groupCallingTopic: ReadonlyMap<string, SidebarCallingTopic>
-  /** #2569 the group chats the chat list has (project groups included); null = the list has not loaded yet. */
+  /** #2569 the group chats the chat list has; null = the list has not loaded yet. */
   readonly listedGroups: ReadonlySet<string> | null
 }
-
-type SidebarCallingTopic = { readonly chatId: string; readonly name: string }
 
 type SidebarChatView = {
   readonly focusedChatId: string | null
@@ -36,16 +30,16 @@ type SidebarChatView = {
 }
 
 /**
- * #2548 固定到左侧栏: an agent of mine that lives in a group or a project, pinned to the top of the one list.
+ * #2548 固定到左侧栏: an agent of mine that lives in a group, pinned to the top of the one list.
  * 会话页 → 壳: the task page knows my sessions and where their agents live; the shell draws the agent's DM row.
  */
 export type SidebarPinnedAgent = {
   readonly agentUserId: string
   /** The pinned session: 取消固定到左侧栏 writes it. */
   readonly sessionId: string
-  /** Where the agent lives (the group, or the project's project group): its row says so, and clicking it opens that. */
+  /** Where the agent lives (the group): its row says so, and clicking it opens that. */
   readonly projectId: string
-  readonly home: { readonly kind: 'group' | 'project'; readonly name: string; readonly chatId: string } | null
+  readonly home: { readonly kind: 'group'; readonly name: string; readonly chatId: string } | null
 }
 
 const SIGNALS_KEY = '__GUGU_SIDEBAR_CHAT_SIGNALS__'
@@ -59,16 +53,9 @@ const PINNED_AGENTS_EVENT = 'gugu:sidebar-pinned-agents'
 const TOUR_KEY = '__GUGU_PRODUCT_TOUR_ON_SCREEN__'
 const TOUR_EVENT = 'gugu:product-tour-on-screen'
 
-/** 壳:从聊天列表那一份算出项目行要的:哪个项目群的哪个话题叫到了你(owner 10-28:话题只算叫到你的)、列表里有哪些群。 */
-export function sidebarChatSignals(chats: readonly ChatItem[], projectGroupChats: ReadonlySet<string>, loaded = true): SidebarChatSignals {
-  const listedGroups = loaded ? new Set(chats.flatMap((chat) => (chat.kind === 'group' ? [chat.id] : []))) : null
-  const groupCallingTopic = new Map<string, SidebarCallingTopic>()
-  for (const chat of chats) {
-    if (chat.kind !== 'topic' || chat.is_muted) continue
-    const line = chat.source_chat_id ?? chat.id
-    if (projectGroupChats.has(line) && chatAttention(chat).callsYou > 0 && !groupCallingTopic.has(line)) groupCallingTopic.set(line, { chatId: chat.id, name: chat.name ?? '' })
-  }
-  return { groupCallingTopic, listedGroups }
+/** 壳:从聊天列表那一份算出列表里有哪些群。 */
+export function sidebarChatSignals(chats: readonly ChatItem[], loaded = true): SidebarChatSignals {
+  return { listedGroups: loaded ? new Set(chats.flatMap((chat) => (chat.kind === 'group' ? [chat.id] : []))) : null }
 }
 
 const NO_VIEW: SidebarChatView = { focusedChatId: null, groups: [] }
@@ -131,8 +118,6 @@ export function publishSidebarChatSignals(next: SidebarChatSignals): void {
   const current = read<SidebarChatSignals>(SIGNALS_KEY)
   if (
     current &&
-    current.groupCallingTopic.size === next.groupCallingTopic.size &&
-    [...next.groupCallingTopic].every(([chatId, topic]) => current.groupCallingTopic.get(chatId)?.chatId === topic.chatId && current.groupCallingTopic.get(chatId)?.name === topic.name) &&
     sameIds(current.listedGroups, next.listedGroups)
   ) return
   write(SIGNALS_KEY, SIGNALS_EVENT, next)
@@ -182,15 +167,6 @@ export function publishSidebarPinnedAgents(next: readonly SidebarPinnedAgent[]):
 export function useSidebarPinnedAgents(): readonly SidebarPinnedAgent[] {
   return useSyncExternalStore(subscribePinnedAgents, () => read<readonly SidebarPinnedAgent[]>(PINNED_AGENTS_KEY) ?? NO_PINNED_AGENTS, () => NO_PINNED_AGENTS)
 }
-
-/**
- * #2548 壳 → 会话页: an account project with no conversation row yet stands among the conversation rows at its time
- * (lib/sidebarOneList, OneListProjectLine). Where is the chat list's to say, the row is the task page's to draw (it needs
- * the task page's own context): the chat list leaves an empty element there, a shell slot (lib/shellSlots) under this key
- * with the project's group chat id, and the task page draws the project's row into it.
- */
-export const ONE_LIST_PROJECT_SLOT_PREFIX = 'one-list-project:'
-export const oneListProjectSlotKey = (chatId: string) => `${ONE_LIST_PROJECT_SLOT_PREFIX}${chatId}`
 
 const ONE_LIST_NEIGHBOUR_KEY = '__GUGU_SIDEBAR_ONE_LIST_NEIGHBOUR__'
 

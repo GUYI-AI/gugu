@@ -39,6 +39,7 @@ import {
   type WorkspaceFileRef,
   type WorkspacePlace,
   type ChatPeekFile,
+  type MountedFilePeek,
   type PeekTarget,
   type PreparedChatFile,
   FORWARD_MAX_BYTES,
@@ -890,7 +891,7 @@ export async function openWithTarget(
 ): Promise<
   | { kind: 'chat'; target: { chatId: string; itemId: string; name: string; typedName: string; file: ChatPeekFile; opening?: PreparedChatFile } }
   | { kind: 'session'; target: { sessionId: string; projectId: string | null; deviceId: string | null; path: string; ask: boolean } }
-  | { kind: 'peek'; target: Extract<PeekTarget, { kind: 'folder' }> }
+  | { kind: 'peek'; target: Extract<PeekTarget, { kind: 'folder' }> | MountedFilePeek }
 > {
   const ref = fileRefOf(args.ref);
   if (isChat(ref)) return { kind: 'chat', target: await files.openTarget(chatSurface(page), { ref }) };
@@ -902,12 +903,16 @@ export async function openWithTarget(
     mayTouch(page, ref, ['files:read', 'files:write'], 'opening');
     return { kind: 'session', target: { sessionId: elsewhere.sessionId, projectId: elsewhere.projectId, deviceId: elsewhere.deviceId, path: name, ask } };
   }
-  // @@@group-folder-elsewhere - a group folder on another machine names only its path there; the window opens a folder file
-  // by that machine's own project row, which this computer does not know. Refused, never guessed.
-  if (await folderElsewhere(ref)) {
+  // @@@group-folder-elsewhere - a group folder on another machine names only its path there: the window opens that folder
+  // on that machine (MountedFilePeek) and shows the file beside the page as it shows one of this computer's.
+  const there = await folderElsewhere(ref);
+  if (there) {
     mayTouch(page, ref, ['files:read', 'files:write'], 'opening');
     await elsewhereGated(page, ref);
-    throw new AppFileError('unavailable', 'A file in a group folder on another computer cannot be opened from here yet');
+    const folder = workspaceFolder(ref)!.path;
+    // That machine's own path: a Windows root keeps its separator.
+    const join = /^[A-Za-z]:\\/.test(folder) ? path.win32.join : path.posix.join;
+    return { kind: 'peek', target: { kind: 'mounted', place: { workspace: ref.workspace }, deviceId: there.deviceId, folder, path: name, absolutePath: join(folder, name), name: path.posix.basename(name), ask } };
   }
   await outsideOnlyAsOpened(page, ref);
   const copy = await localFolder(page, ref);

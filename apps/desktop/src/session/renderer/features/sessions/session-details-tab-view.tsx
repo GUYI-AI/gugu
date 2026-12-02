@@ -61,7 +61,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   const [appsOpen, setAppsOpen] = useState(false);
   if (!store) return null;
   const command = (id: string) => commands.find((candidate) => candidate.id === `session:${id}` && (candidate.isAvailable?.() ?? true));
-  const pin = rowPinOf(projectId, sessionId, {
+  const pin = rowPinOf(sessionId, {
     pinned: store.data.isPinned === true,
     setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
   });

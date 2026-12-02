@@ -444,20 +444,6 @@ export interface ExtensionAppState {
    */
   activeSessionId: string | null;
   /**
-   * The project that session belongs to, or `null` when no session view is on screen.
-   *
-   * Sits beside `activeSessionId` rather than being derivable: without it the only
-   * way to answer「我在哪个项目」was to take a pane's `agentId`, look it up in
-   * `listAgents()`, and read that agent's `projectId` — which needs
-   * `agents:read`, needs that pane to be showing an agent at all (a file tab has
-   * none), and costs a second call. 「我在哪个项目」and「我在哪条会话」are the
-   * same kind of fact and belong at the same level.
-   *
-   * Ungated, exactly like `activeSessionId`: both are opaque ids naming where the
-   * user is, and gating one while handing over the other would be incoherent.
-   */
-  activeProjectId: string | null;
-  /**
    * The panes of that session view, in on-screen order.
    *
    * A list, not a single field: the workspace panel splits, and each pane keeps

@@ -211,7 +211,7 @@ export const ScreenHomeColumn = observer(function ScreenHomeColumn({ children }:
           />
         ) : null}>
           <FoldThisColumn.Provider value={fold}>
-            <HomeColumnBody home={home} place="screen" active={home !== 'sample' && (focusedContent?.kind === 'project' || (focusedContent?.kind === 'chat' && focusedContent.chatId === home.chatId))} />
+            <HomeColumnBody home={home} place="screen" active={home !== 'sample' && focusedContent?.kind === 'chat' && focusedContent.chatId === home.chatId} />
           </FoldThisColumn.Provider>
         </PanelSlot>
       ) : null}

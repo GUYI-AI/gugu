@@ -67,14 +67,9 @@ export function pickableMachineIdsOf(hosts: Iterable<Pick<RemoteHostState, 'devi
     .map(machine => machine.device.id);
 }
 
-/** 连上读过清单的机器(RemoteHostsStore.start 交给 projectGroupsStore 的那一份)。 */
-export function syncedMachineIds(hosts: Iterable<[string, Pick<RemoteHostState, 'synced'>]>): string[] {
-  return [...hosts].filter(([, state]) => state.synced).map(([deviceId]) => deviceId);
-}
-
-/** #113 有一台机器既没连上读过、账号上也还没有它的那份(RemoteHostsStore.awaitsMachineLists 的最后一问)。 */
-export function machineListMissing(hosts: Iterable<Pick<RemoteHostState, 'synced' | 'device'>>): boolean {
-  return [...hosts].some((state) => !state.synced && !state.device.projects);
+/** 有一台机器还没连上读过它的项目清单(RemoteHostsStore.awaitsMachineLists 的最后一问)。 */
+export function machineListMissing(hosts: Iterable<Pick<RemoteHostState, 'synced'>>): boolean {
+  return [...hosts].some((state) => !state.synced);
 }
 
 /** 会话目录里一条有咕咕身份的会话 → 名册(session_peers)那一行(RemoteHostsStore.directoryPeers)。 */

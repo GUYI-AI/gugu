@@ -4,7 +4,7 @@ import { agentTaskHomes, pinsWithoutChat, sidebarPinnedRows } from '@/lib/sideba
 const session = (conversationId: string, agentId: string, parentConversationId?: string) =>
   ({ conversationId, projectId: 'p', agent: { userId: agentId }, parentConversationId }) as never
 const rows = (sessions: never[]) =>
-  agentTaskHomes([{ deviceId: 'd', projects: [], sessions }], { firstRead: false, accountProject: () => false })
+  agentTaskHomes([{ sessions }])
 
 describe('agent rows', () => {
   it('places a fork under its listed parent or on its own row if the parent is missing', () => {

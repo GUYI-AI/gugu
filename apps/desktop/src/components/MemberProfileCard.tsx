@@ -28,7 +28,7 @@ import { peopleContacts } from './contacts/contactSelectors'
 import { useContactsStore } from '../store/contactsContext'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAgentSessionEntry } from '@/components/session-watch/useAgentSessionRow'
-import type { AgentSession } from '@/session/renderer/features/projects/stores/project-group-chats-bridge'
+import type { AgentSession } from '@/session/renderer/features/sessions/stores/agent-sessions-bridge'
 import { isImeComposing } from '@/lib/ime'
 
 // @@@float-one-edge (Refs #6104) — 名片是浮层:圆角 xl(12) + 一层 lift,❌ 不再叠描边。

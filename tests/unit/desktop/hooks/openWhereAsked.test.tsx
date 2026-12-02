@@ -86,17 +86,16 @@ describe('opening links in the chat shell', () => {
   const readChat = vi.fn<(id: string) => Promise<ChatItem | undefined>>();
   const openSender = vi.fn();
   const openApp = vi.fn();
-  const openProject = vi.fn();
   const openOwnApp = vi.fn();
   const sender = { id: 'fixture-sender', display_name: 'Fixture sender', avatar: null, bio: null };
   beforeEach(async () => {
     state.fileChat = GROUP;
     state.fileLookupPending = null;
-    for (const mock of [state.fileLookup, opened, readChat, openChat, openSender, openApp, openProject, openOwnApp]) mock.mockReset();
+    for (const mock of [state.fileLookup, opened, readChat, openChat, openSender, openApp, openOwnApp]) mock.mockReset();
     function Shell() {
       useLinkNavigation({
         ownerId: 'owner', chats: () => chats, contacts: () => [sender], readChat,
-        openChat, openSender, openFile: (chatId) => { opened(chatId); }, openApp, openProject, openOwnApp,
+        openChat, openSender, openFile: (chatId) => { opened(chatId); }, openApp, openOwnApp,
       });
       return null;
     }
@@ -181,18 +180,18 @@ describe('opening links in the chat shell', () => {
     expect(opened.mock.calls).toEqual([[TOPIC]]);
   });
 
-  it('does not open an older file when a project navigation overtakes its reply', async () => {
+  it('does not open an older file when a chat navigation overtakes its reply', async () => {
     const pending = Promise.withResolvers<void>();
     state.fileLookupPending = pending.promise;
     await act(async () => {
       const first = openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } });
       const superseded = expect(first).rejects.toBeInstanceOf(OpenSuperseded);
       await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledTimes(1));
-      await openLinkTarget({ kind: 'project', projectId: 'fixture-project' });
+      await openLinkTarget({ kind: 'chat', chatId: TOPIC });
       pending.resolve();
       await superseded;
     });
-    expect(openProject).toHaveBeenCalledWith('fixture-project');
+    expect(openChat).toHaveBeenCalledWith(TOPIC, false);
     expect(opened).not.toHaveBeenCalled();
   });
 

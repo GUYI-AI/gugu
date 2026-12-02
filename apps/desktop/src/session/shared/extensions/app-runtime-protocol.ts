@@ -703,6 +703,13 @@ export type PeekTarget =
   | { kind: 'folder'; place: WorkspacePlace; deviceId?: string; projectId: string; workspaceId: string; path: string; absolutePath: string; name: string; ask: boolean }
   | { kind: 'session'; sessionId: string; projectId: string; deviceId?: string };
 
+/**
+ * A file of a group folder on another of the person's machines, as main can name it: the folder's path there and the
+ * file's path in it. The window makes it a `folder` peek by opening that folder on that machine (the engine's workspace
+ * for that path there, as agent creation opens a folder), then draws it like any folder file.
+ */
+export type MountedFilePeek = { kind: 'mounted'; place: WorkspacePlace; deviceId: string; folder: string; path: string; absolutePath: string; name: string; ask: boolean };
+
 export const GROUP_FILE_NOT_OPENED = 'Not opened: the person at this computer is not in the chat this file belongs to';
 
 /** `gugu.compose` from an App in a chat's slot, desktop (main's host action) and phone alike: `useSlotMakesWay` takes it. */

@@ -5,7 +5,6 @@ import { hasOneToOneOfMine, openMessageSender } from '@/lib/openMessageSender';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { conversationLink } from '@gugu/core/shared/ui/guguLink';
-import { projectGroupsStore } from '@renderer/features/projects/stores/project-groups-store';
 import { rankPaletteMatches } from './palette-rank';
 
 /** Conversations and people named by `query` in both search panels. `enabled` false: none, without ranking anything. */
@@ -14,7 +13,7 @@ export function useNameMatches(query: string, limit: number, enabled = true) {
   const contacts = useContactSummaries();
   if (!enabled) return { chats: [], people: [] };
   const chats = rankPaletteMatches([...summaries].filter(([id, chat]) => !!chat.name
-    && (chat.kind === 'topic' || (chat.kind === 'group' && !projectGroupsStore.rowProjectOfChat(id)))), query, ([, chat]) => [chat.name, chat.alias]).slice(0, limit);
+    && (chat.kind === 'topic' || chat.kind === 'group')), query, ([, chat]) => [chat.name, chat.alias]).slice(0, limit);
   const named = new Map<string, { id: string; name: string }>(contacts.map(contact => [contact.id, contact]));
   for (const chat of summaries.values()) {
     const name = chat.alias || chat.name;

@@ -70,7 +70,7 @@ function openSessionId(): string | null {
 
 // 它住在 inner-sidebar-anchor(轻,列表顶上的搜索也读它);从这里照旧拿得到。
 export { innerSidebarChat };
-export { chatScope, hasOwnMountedFolders, mySidebarAgents } from './inner-sidebar-scope';
+export { chatScope, mySidebarAgents } from './inner-sidebar-scope';
 
 /**
  * What the inner sidebar is drawn for: a chat's id, `'sample'` for the sample project, null while it is not drawn (none, or
@@ -80,7 +80,7 @@ export { chatScope, hasOwnMountedFolders, mySidebarAgents } from './inner-sideba
 export const innerSidebarShownFor = observable.box<string | null>(null);
 
 /**
- * The screen's shared column (@@@screen-home, home-column.tsx): its home group's or project's, or the sample's. The head row is lit
+ * The screen's shared column (@@@screen-home, home-column.tsx): its home group's, or the sample's. The head row is lit
  * while the block shows that group itself (`active`), ❌ a topic or a task of it.
  */
 export const HomeColumnBody = observer(function HomeColumnBody({ home, active, place }: { home: InnerSidebarRoomAnchor | 'sample'; active: boolean; place: string }) {
@@ -127,7 +127,7 @@ const InnerSidebarColumn = observer(function InnerSidebarColumn({
   return (
     <InnerSidebarFrame kind={anchor.kind} chatId={anchor.chatId}>
       <InnerHeadRow anchor={anchor} summary={summary} active={headActive} />
-      {/* 群、项目同一个次序(第 16 版稿):「话题」在上、「智能体」在下。搜索图标在这一列里原地摊开全部话题(带搜索),
+      {/* 第 16 版稿的次序:「话题」在上、「智能体」在下。搜索图标在这一列里原地摊开全部话题(带搜索),
           收走下面的「智能体」,「搜索 / ‹ 返回」因此永远在同一个位置;主区照旧是当前会话。 */}
       <InnerModuleStack open={levelTwo ? 'topics' : null} modules={[
         { id: 'topics', node: <InnerTopicsSection chatId={anchor.chatId} place={place} levelTwo={levelTwo} view={topicsView} /> },
@@ -138,7 +138,7 @@ const InnerSidebarColumn = observer(function InnerSidebarColumn({
 });
 
 /**
- * 这一列本身(群 / 项目 / 示例都是它):一块里正文左边那一列(home-column);里面是头一行(这一列顶上那条带)与分区。
+ * 这一列本身(群 / 示例都是它):一块里正文左边那一列(home-column);里面是头一行(这一列顶上那条带)与分区。
  * 宽度由那一块的那一格给(拖它右边缘调 #2642),这一列只铺满它;收起时它照旧挂着,那一格收到 0 宽。
  */
 const InnerSidebarFrame = observer(function InnerSidebarFrame({
@@ -152,7 +152,7 @@ const InnerSidebarFrame = observer(function InnerSidebarFrame({
 }) {
   return (
     // isolate:分区头、行里那几层 z 序关在这一列里,❌ 压过左边列表那根拖动分隔条。
-    // 这一列是这个群 / 项目那张卡片的左半边(owner 11-26 方向 A,GUYI-AI/gugu-dev#1515,desktop-shell.css @@@inner-on-card):卡片的底、左缘圆角与细线,
+    // 这一列是这个群那张卡片的左半边(owner 11-26 方向 A,GUYI-AI/gugu-dev#1515,desktop-shell.css @@@inner-on-card):卡片的底、左缘圆角与细线,
     // 和消息之间不画线;和零级栏之间的分界就是卡片边。收起时(那一块摘掉正文上的 data-inner-column)卡片收回自己的左角。
     // 屏上一块的 ⋮⋮ 拖回这一列 = 那块从这屏拿走(取消并排,block-grip)。
     <div
@@ -306,7 +306,6 @@ const InnerAgentsSection = observer(function InnerAgentsSection({ anchor, agents
               sessionId={row.sessionId}
               rowVariant="section"
               depth={row.depth}
-              parentProjectId={row.parentProjectId}
               hasChildren={row.hasChildren}
               expanded={sidebarStore.expandedSessionIds.has(row.sessionId)}
               treeSummary={row.summary}

@@ -209,29 +209,22 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
   // (不在仓库里时 = 就是 cwd 本身)。❌ 纯前缀匹配 —— 一个路径是 /Users 的项目会把它底下几千条原件全吞掉
   // (mac1 2026-09-24 读数:一节 3424 条)。
   const localGroupOf = createLocalGroupOf(localProjects);
-  // 项目路径在本机唯一(idx_projects_path):原件归到的那个项目路径就认得出是哪个项目。
-  const projectAtPath = new Map<string, string>(localProjects.map((project) => [project.projectPath, project.projectId]));
-  // 一个目录一节。
-  const projectGroup = (_projectId: string, path: string, name: string | null) => ({ key: path, projectName: name });
   const sessionHomeGroup = { key: SESSION_HOME_SECTION_KEY, projectName: null };
-  // 咕咕行直接认它自己的项目(工作区 worktree 常常不在项目路径之下,按前缀猜会猜丢);独立任务与任务工作区
-  // (#609 workspace:咕咕为自己的需要记的目录,不是项目)进任务那一节。本机行按仓库归,落在项目文件夹里的认那个项目。
+  // 咕咕行直接认它自己的项目目录(工作区 worktree 常常不在项目路径之下,按前缀猜会猜丢);独立任务与任务工作区
+  // (#609 workspace:咕咕为自己的需要记的目录,不是项目)进任务那一节。本机行按仓库 / 目录归。一个目录一节。
   const guguGroupOf = new Map(
     guguJoined.map((j) => [
       `gugu:${j.session.id}`,
       isImplicitSessionHomeProjectId(j.session.projectId) || j.projectKind === 'workspace'
         ? sessionHomeGroup
-        : projectGroup(j.session.projectId, j.projectPath, j.projectName),
+        : { key: j.projectPath, projectName: j.projectName },
     ])
   );
   const groupOf = (row: SessionHistoryRow): { key: string | null; projectName: string | null } => {
     const gugu = guguGroupOf.get(row.key);
     if (gugu) return gugu;
     const local = localGroupOf(row.directory);
-    const projectId = local.key === null ? undefined : projectAtPath.get(local.key);
-    return projectId && local.key !== null
-      ? projectGroup(projectId, local.key, local.label)
-      : { key: local.key, projectName: local.label };
+    return { key: local.key, projectName: local.label };
   };
 
   const countsBySource = emptyCounts(SESSION_HISTORY_SOURCES);

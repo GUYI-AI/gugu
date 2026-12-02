@@ -29,7 +29,7 @@ vi.mock('@tanstack/react-hotkeys', async (original) => ({ ...await original<type
 vi.mock('../apps/app-surface-store', () => ({ appSurfaceStore: { setWebContentsId() {}, forgetShared() {} } }));
 vi.mock('../apps/app-settings-page', () => ({ AppSettingsPage: () => null }));
 vi.mock('../apps/app-tab-toolbar', () => ({ AppTabToolbar: () => null }));
-vi.mock('@/lib/sessionConversation', () => ({ useSessionConversation: () => null, useSessionProjectChat: () => null }));
+vi.mock('@/lib/sessionConversation', () => ({ useSessionConversation: () => null, useSessionBirthChat: () => null }));
 vi.mock('@/components/appSlot/AppPeekSlot', () => ({ AppPeekSlot: ({ children }: { children: React.ReactNode }) => children }));
 
 const kind = 'workspace.main';

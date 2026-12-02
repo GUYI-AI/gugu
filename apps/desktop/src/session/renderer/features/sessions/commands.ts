@@ -205,7 +205,7 @@ function archiveCommand(projectId: string, sessionData: SessionData, archiveTarg
 
 function focusAndPinCommands(projectId: string, sessionPageStore: SessionPage, sessionData: SessionData): AppCommand[] {
   const row = sessionData
-    ? rowPinOf(projectId, sessionData.id, { pinned: sessionData.isPinned === true, setPinned: (pinned) => void sessionPageStore.setPinned(pinned) })
+    ? rowPinOf(sessionData.id, { pinned: sessionData.isPinned === true, setPinned: (pinned) => void sessionPageStore.setPinned(pinned) })
     : null;
   return [
     // ── Focus & accessibility ─────────────────────────────────────────

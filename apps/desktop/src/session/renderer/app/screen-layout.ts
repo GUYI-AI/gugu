@@ -22,20 +22,18 @@ export const MAX_SCREEN_BLOCKS = 4;
 export type ScreenSession = { projectId: string; sessionId: string };
 
 /**
- * 一块装的东西:一个会话(连同它分好的格子和页签)、一个 App、一个项目(第一枚页签是项目群,gugu-dev#181)
- * 或一个对话(人和用户群)。
+ * 一块装的东西:一个会话(连同它分好的格子和页签)、一个 App 或一个对话(人和群)。
  */
 export type ScreenBlockContent =
   | ({ kind: 'session' } & ScreenSession)
   | { kind: 'app'; tabKind: string }
-  | { kind: 'project'; projectId: string }
   | { kind: 'chat'; chatId: string }
   /** 一个对话里的一张 App 页(那个对话的那张,或为它的一个文件开的),从那个对话的页签条上拿出来单独占一块。 */
   | { kind: 'chat-app'; chatId: string; tabKind: string; itemId?: string; title: string }
   /** 示例项目(#709):打包在 app 里的一个项目的样子,只有一份。 */
   | { kind: 'sample-project' };
 
-/** 能单独开成一扇窗的:会话、App、一个对话(群、话题、私聊;项目只在主窗里)。 */
+/** 能单独开成一扇窗的:会话、App、一个对话(群、话题、私聊)。 */
 export type WindowableContent = Extract<ScreenBlockContent, { kind: 'session' | 'app' | 'chat' }>;
 
 /** 它能不能单独成窗:能 = 只留它这一样(拖起来的那份带着标题等多余的字段),不能 = null。 */
@@ -53,8 +51,8 @@ export function windowableContent(content: ScreenBlockContent): WindowableConten
 }
 
 /**
- * 一块装的是哪一样(同一样东西只在一组的一块里):会话认会话 id,App 认页签类型,项目认项目 id,对话认对话 id。
- * 左边列表(项目、对话)按同一个键认出一行是组里的哪一块。
+ * 一块装的是哪一样(同一样东西只在一组的一块里):会话认会话 id,App 认页签类型,对话认对话 id。
+ * 左边列表按同一个键认出一行是组里的哪一块。
  */
 export function contentKey(content: ScreenBlockContent): string {
   switch (content.kind) {
@@ -62,8 +60,6 @@ export function contentKey(content: ScreenBlockContent): string {
       return blockKey.session(content.sessionId);
     case 'app':
       return blockKey.app(content.tabKind);
-    case 'project':
-      return blockKey.project(content.projectId);
     case 'chat':
       return blockKey.chat(content.chatId);
     case 'chat-app':
@@ -618,8 +614,6 @@ function isBlockContent(value: unknown): value is ScreenBlockContent {
       return typeof block.projectId === 'string' && typeof block.sessionId === 'string';
     case 'app':
       return typeof block.tabKind === 'string';
-    case 'project':
-      return typeof block.projectId === 'string';
     case 'chat':
       return typeof block.chatId === 'string';
     case 'chat-app':

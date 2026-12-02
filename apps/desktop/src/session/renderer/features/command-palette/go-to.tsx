@@ -11,15 +11,11 @@ import type { SearchItem } from '@shared/core/search';
 import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant';
 import { openGlobalSearch } from '@renderer/features/global-search/search-session';
 import { ChatFace, FIELD_INPUT_CLASS, Highlighted, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, SessionFace } from '@renderer/features/global-search/search-panel-parts';
-import { asMounted, getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
-import { isWorkspaceProject } from '@renderer/features/sessions/session-home-project-constants';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import { useDebounce } from '@renderer/lib/hooks/useDebounce';
 import { rpc } from '@renderer/lib/ipc';
-import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { sidebarStore } from '@renderer/lib/stores/app-state';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
@@ -27,7 +23,6 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { openConversation, openIdentity, useNameMatches } from './palette-chats';
 import { paletteSessions } from './palette-sessions';
 import { recentSessionIds } from './recent-sessions';
-import { rankPaletteMatches } from './palette-rank';
 
 const goToSearch = replica({
   name: 'commandPaletteSearch',
@@ -46,7 +41,6 @@ type Row = { id: string; section: string; face: ReactNode; title: string; subtit
  */
 export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: string; onDone: () => void; onCommands: (text: string) => void }) {
   const { translate } = useSessionMessages();
-  const { navigate } = useNavigate();
   const [text, setText] = useState(initialText);
   const [composition, setComposition] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -73,12 +67,6 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
     const remote = remoteHostsStore.allListedSessions().map(item => ({ ...item, deviceLabel: remoteHostsStore.device(item.deviceId)!.label }));
     return paletteSessions(local, remote, search, assistantId, recent);
   });
-  // Projects: those the search found, or with no words the first ones on this device (as the switcher listed them).
-  const localProjects = useObserver(() => [...getProjectManagerStore().projects].flatMap(([id, store]) =>
-    !isWorkspaceProject(store) && asMounted(store) ? [{ id, title: store.name ?? id }] : []));
-  const projects = search
-    ? (results ? rankPaletteMatches(results, search, (item) => [item.title], { recallOnly: true }).filter((item) => item.kind === 'project') : [])
-    : localProjects.slice(0, 5);
   const named = useNameMatches(search, search ? 20 : 5);
 
   const rows: Row[] = [
@@ -86,11 +74,6 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
       id: `task:${item.id}`, section: translate(search ? 'palette.tasks' : 'palette.recentTasks'), face: <SessionFace sessionId={item.id} />,
       title: item.title, subtitle: item.deviceLabel, read: true,
       open: (beside) => { if (item.projectId) followLink({ kind: 'session', sessionId: item.id, projectId: item.projectId, ...(beside ? { beside: true as const } : {}) }); },
-    })),
-    ...projects.map((item): Row => ({
-      id: `project:${item.id}`, section: translate('palette.projects'),
-      face: <ChatFace chatId={accountProjectsStore.projectOfLocal(item.id)?.chatId ?? item.id} name={item.title} />,
-      title: item.title, read: !!search, open: () => navigate('project', { projectId: item.id }),
     })),
     ...named.chats.map(([id, chat]): Row => {
       const title = chat.alias || chat.name || '';
