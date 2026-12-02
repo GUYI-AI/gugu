@@ -522,29 +522,7 @@ export async function updateAutomationSettings(
         .all();
       return row ? mapAutomationRow(row) : null;
     }
-    const finalTriggerConfig = patch.triggerConfig ?? existing.triggerConfig;
-    const finalSessionConfig = patch.agentConfig ?? existing.agentConfig;
-    const finalProjectId = patch.projectId !== undefined ? patch.projectId : existing.projectId;
-
-    if (finalTriggerConfig && finalSessionConfig) {
-      assertValidAutomationInput({
-        triggerConfig: finalTriggerConfig,
-        agentConfig: finalSessionConfig,
-      });
-    }
-    if (existing.enabled && finalProjectId == null) throw new Error('no_project_attached');
-
-    const values: Partial<typeof automations.$inferInsert> = { updatedAt: Date.now() };
-    if (patch.projectId !== undefined) values.projectId = patch.projectId;
-    if (patch.triggerConfig !== undefined) {
-      values.triggerConfig = patch.triggerConfig;
-    }
-    if (patch.agentConfig !== undefined) {
-      values.agentConfig = patch.agentConfig;
-    }
-    if (patch.sessionConfig !== undefined) {
-      values.sessionConfig = patch.sessionConfig ?? null;
-    }
+    const values = automationSettingsValues(existing, patch);
 
     const [row] = tx
       .update(automations)
@@ -554,6 +532,33 @@ export async function updateAutomationSettings(
       .all();
     return row ? mapAutomationRow(row) : null;
   });
+}
+
+function automationSettingsValues(existing: Automation, patch: UpdateAutomationSettingsPatch) {
+  const finalTriggerConfig = patch.triggerConfig ?? existing.triggerConfig;
+  const finalSessionConfig = patch.agentConfig ?? existing.agentConfig;
+  const finalProjectId = patch.projectId !== undefined ? patch.projectId : existing.projectId;
+
+  if (finalTriggerConfig && finalSessionConfig) {
+    assertValidAutomationInput({
+      triggerConfig: finalTriggerConfig,
+      agentConfig: finalSessionConfig,
+    });
+  }
+  if (existing.enabled && finalProjectId == null) throw new Error('no_project_attached');
+
+  const values: Partial<typeof automations.$inferInsert> = { updatedAt: Date.now() };
+  if (patch.projectId !== undefined) values.projectId = patch.projectId;
+  if (patch.triggerConfig !== undefined) {
+    values.triggerConfig = patch.triggerConfig;
+  }
+  if (patch.agentConfig !== undefined) {
+    values.agentConfig = patch.agentConfig;
+  }
+  if (patch.sessionConfig !== undefined) {
+    values.sessionConfig = patch.sessionConfig ?? null;
+  }
+  return values;
 }
 
 export async function renameAutomation(id: string, name: string): Promise<Automation | null> {

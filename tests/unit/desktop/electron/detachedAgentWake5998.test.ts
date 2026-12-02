@@ -138,6 +138,39 @@ describe('#5998 detached inbox wake', () => {
   })
 })
 
+describe('session-page inbox admission', () => {
+  it('waits for owner restoration and leaves retired or unready delivery unread until the next attempt', async () => {
+    const boot = deferred()
+    const inject = vi.fn(async () => true)
+    const router = new SessionpageLocalDeliveryRouter([{
+      liveSessionIdByAgent: (agentId) => agentId === AGENT ? SESSION : null,
+      deliveryKeyForSession: (sessionId) => sessionId === SESSION ? SESSION : null,
+      sessionProviderSurface: () => ({ providerId: 'codex', surface: 'tui' }),
+      tryInjectSessionMessage: inject,
+    }], { waitUntilReady: () => boot.promise })
+    const runtimeRetired = vi.fn(async () => false).mockResolvedValueOnce(true)
+    const ensureSessionReady = vi.fn<() => Promise<{ status: 'ready' } | { status: 'failed'; error: string }>>()
+      .mockResolvedValueOnce({ status: 'failed', error: 'recovery pending' })
+      .mockResolvedValueOnce({ status: 'ready' })
+    const bridge = createSessionpageDeliveryBridge(router, { runtimeRetired, ensureSessionReady })
+    const input = { agentUserId: AGENT, sourceMessageId: 'incoming', text: 'fixture message' }
+    const first = bridge.injectAgentInbox!(input)
+    expect(runtimeRetired).not.toHaveBeenCalled()
+
+    boot.resolve()
+    await expect(first).resolves.toEqual({ verdict: 'not-now' })
+    expect(ensureSessionReady).not.toHaveBeenCalled()
+    await expect(bridge.injectAgentInbox!(input)).resolves.toEqual({ verdict: 'not-now' })
+    expect(ensureSessionReady).toHaveBeenCalledExactlyOnceWith(SESSION, 'chat-inbox')
+    expect(inject).not.toHaveBeenCalled()
+
+    await expect(bridge.injectAgentInbox!(input)).resolves.toBe('accepted')
+    expect(inject).toHaveBeenCalledExactlyOnceWith(SESSION, expect.objectContaining({
+      id: expect.any(String), text: input.text,
+    }))
+  })
+})
+
 it('does not inject after a caller aborts while the shared session wake is pending', async () => {
   const gate=deferred();const controller=new AbortController();const attempt=vi.fn(async()=> 'not-live' as const)
   const wakeSession=vi.fn(()=>gate.promise)

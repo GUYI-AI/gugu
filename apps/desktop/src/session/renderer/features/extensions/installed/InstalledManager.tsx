@@ -12,7 +12,7 @@ import { InstalledAgents } from './InstalledAgents'
 import { InstalledConnectors } from './InstalledConnectors'
 import { ProjectNav, ProjectReadOnly } from './InstalledProjects'
 import { InstalledSkills } from './InstalledSkills'
-import { InstalledItems, pageScroller, type InventoryView } from './InstalledItems'
+import { InstalledItems, pageScroller, type InstalledGroupHead, type InventoryView } from './InstalledItems'
 import type { InstalledItem, InstalledSection } from './installed-item'
 import type { AppsLocation } from '@renderer/features/apps/apps-location'
 import './installed-manager.css'
@@ -55,11 +55,12 @@ export const InstalledManager = observer(function InstalledManager({
     hostKind: device?.hostKind,
   } : null)
   const visibleChoices = selectedChoice ? choices : [...choices, machine]
-  const renderItems = (items: readonly InstalledItem[], state?: { loading?: boolean; error?: boolean }) => (
+  const renderItems = (items: readonly InstalledItem[], state?: { loading?: boolean; error?: boolean; groupHeads?: ReadonlyMap<string, InstalledGroupHead> }) => (
     <InstalledItems key={`${machine.id}:${section}`} items={items} {...state} offline={host.remote?.online === false}
       section={section} layout={layout} setLayout={setLayout}
       remoteLabel={deviceId ? machine.label : undefined} itemsRef={itemsRef} scroll={place.scroll} focusId={place.focusId}
-      query={place.query ?? ''} setQuery={(query) => onPlace({ ...place, query, focusId: undefined })} />
+      query={place.query ?? ''} setQuery={(query) => onPlace({ ...place, query, focusId: undefined })}
+      searchLabel={section === 'skills' ? t('installedManager.searchSkills') : undefined} />
   )
   // Opening one is a step away from this page: it keeps how far down the list was, for coming back.
   const leave = (focusId: string) => onPlace({ ...place, focusId, scroll: pageScroller(itemsRef.current)?.scrollTop ?? 0 })

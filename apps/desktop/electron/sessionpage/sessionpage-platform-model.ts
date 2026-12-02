@@ -958,38 +958,18 @@ export async function credentialForRuntimeRequest(sessionId: string): Promise<st
   // must never turn into a stale token: a lease about to expire and an observed renewal failure both
   // rotate it before the token is returned to the harness; the 401 replay is left for a lease the
   // gateway voided early.
-  if (!held.token || platformModelIsExpired(held.launch, serverNow() + CREDENTIAL_EXPIRY_MARGIN_MS)
-    || held.renewalFailedAt !== undefined) {
-    const usable = () => Boolean(held.token) && !platformModelIsExpired(held.launch)
+  if (requestCredentialNeedsRotation(held)) {
     const backoff = activeIssueBackoff(sessionId, held.agentUserId, held.modelId ?? null)
     if (backoff) {
       // 退避窗口内:还有没过期的令牌就先用着,没有就当场给出同一个原因 —— ❌ 不打控制面。
-      if (!usable() || held.teamTask) throw backoff.error
+      if (!hasUsableRuntimeCredential(held) || held.teamTask) throw backoff.error
     } else {
       try {
         if (!await rotatePlatformLease(sessionId)) {
           throw new Error('platform runtime credential session cannot rotate in place')
         }
       } catch (error) {
-        if (activeAccessSessions.get(sessionId) !== held) throw error
-        const { error: unavailable, attempts, retryAt } = recordIssueFailure(sessionId, held.agentUserId, held.modelId ?? null, error)
-        held.observationSink?.({
-          generation: held.accessSessionId,
-          source: 'lease',
-          observedAt: new Date().toISOString(),
-          leaseExpiresAt: held.launch.expiresAt,
-          operation: 'issue',
-          outcome: 'failure',
-          classification: unavailable.kind,
-        })
-        // A failed renewal does not necessarily mean the current token has expired. Keep that
-        // still-valid token usable while surfacing the replacement failure. Once wall-clock
-        // expiry is reached, fail loud — fast, with a reason the harness shows the user.
-        log.error(
-          { sessionId, kind: unavailable.kind, attempts, retryAt: new Date(retryAt).toISOString(), err: error },
-          usable() ? '平台运行时令牌重新签发失败，暂继续使用当前未过期令牌' : '平台运行时令牌重新签发失败，退避后再试',
-        )
-        if (!usable() || held.teamTask) throw unavailable
+        handleRequestCredentialRotationFailure(sessionId, held, error)
       }
     }
   }
@@ -1001,6 +981,39 @@ export async function credentialForRuntimeRequest(sessionId: string): Promise<st
     catch (cause) { throw new PlatformCredentialUnavailableError(modelAccessFailureReason(cause), cause) }
   }
   return token
+}
+
+type ActiveRuntimeAccess = NonNullable<ReturnType<typeof activeAccessSessions.get>>
+
+function requestCredentialNeedsRotation(held: ActiveRuntimeAccess): boolean {
+  return !held.token || platformModelIsExpired(held.launch, serverNow() + CREDENTIAL_EXPIRY_MARGIN_MS)
+    || held.renewalFailedAt !== undefined
+}
+
+function hasUsableRuntimeCredential(held: ActiveRuntimeAccess): boolean {
+  return Boolean(held.token) && !platformModelIsExpired(held.launch)
+}
+
+function handleRequestCredentialRotationFailure(sessionId: string, held: ActiveRuntimeAccess, error: unknown): void {
+  if (activeAccessSessions.get(sessionId) !== held) throw error
+  const { error: unavailable, attempts, retryAt } = recordIssueFailure(sessionId, held.agentUserId, held.modelId ?? null, error)
+  held.observationSink?.({
+    generation: held.accessSessionId,
+    source: 'lease',
+    observedAt: new Date().toISOString(),
+    leaseExpiresAt: held.launch.expiresAt,
+    operation: 'issue',
+    outcome: 'failure',
+    classification: unavailable.kind,
+  })
+  // A failed renewal does not necessarily mean the current token has expired. Keep that
+  // still-valid token usable while surfacing the replacement failure. Once wall-clock
+  // expiry is reached, fail loud — fast, with a reason the harness shows the user.
+  log.error(
+    { sessionId, kind: unavailable.kind, attempts, retryAt: new Date(retryAt).toISOString(), err: error },
+    hasUsableRuntimeCredential(held) ? '平台运行时令牌重新签发失败，暂继续使用当前未过期令牌' : '平台运行时令牌重新签发失败，退避后再试',
+  )
+  if (!hasUsableRuntimeCredential(held) || held.teamTask) throw unavailable
 }
 
 /** Check a plugin-declared user model allowlist before minting platform quota. */

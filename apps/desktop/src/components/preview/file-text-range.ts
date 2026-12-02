@@ -21,9 +21,7 @@ function texOf(math: Element): string {
   return math.closest('.katex-display') ? `$$${tex}$$` : `$${tex}$`
 }
 
-/** Read DOM endpoints, never search for a quote (identical paragraphs can occur on different source lines). */
-export function fileTextRange(root: HTMLElement, range: Range, content: string, kind: 'text' | 'markdown'): FileTextRange | null {
-  if (range.collapsed || !root.contains(range.startContainer) || !root.contains(range.endContainer)) return null
+function selectedPreviewText(root: HTMLElement, range: Range): string {
   const scope = range.commonAncestorContainer
   const walker = root.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
   let selectedText = '', previousRow: Element | null = null, previousMath: Element | null | undefined = null
@@ -42,6 +40,13 @@ export function fileTextRange(root: HTMLElement, range: Range, content: string, 
     previousMath = math
     previousRow = row
   }
+  return selectedText
+}
+
+/** Read DOM endpoints, never search for a quote (identical paragraphs can occur on different source lines). */
+export function fileTextRange(root: HTMLElement, range: Range, content: string, kind: 'text' | 'markdown'): FileTextRange | null {
+  if (range.collapsed || !root.contains(range.startContainer) || !root.contains(range.endContainer)) return null
+  const selectedText = selectedPreviewText(root, range)
   const span = previewSelectionLines(range)
   if (!span) return null
   const [first, last] = span

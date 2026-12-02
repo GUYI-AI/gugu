@@ -48,3 +48,15 @@ export async function resolveBootOwner(ask: BootOwnerAsk, budgetMs: number): Pro
   const budget = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), budgetMs) })
   return Promise.race([poll(), budget]).finally(() => { if (timer !== undefined) clearTimeout(timer) })
 }
+
+export function createBootOwnerReader(
+  readServerAuth: () => { signedInUserId(): string | null } | null,
+  invokeRendererAuth: (method: string, params: unknown) => Promise<unknown>,
+): (budgetMs: number) => Promise<string | null> {
+  return budgetMs => resolveBootOwner(waitMs => {
+    const serverAuth = readServerAuth()
+    return serverAuth
+      ? Promise.resolve<BootOwnerAnswer>({ decided: true, userId: serverAuth.signedInUserId() })
+      : (invokeRendererAuth('getSessionOwner', { waitMs }) as Promise<BootOwnerAnswer>)
+  }, budgetMs)
+}

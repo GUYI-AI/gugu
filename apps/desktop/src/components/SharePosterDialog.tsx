@@ -1,8 +1,9 @@
 import { messageForUser } from '@/lib/userFacingError';
-import { useEffect, useRef, useState, useCallback, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useCallback, type ReactNode, type RefObject } from 'react'
 import { createSharePosterCanvas, copyPosterToClipboard, downloadPoster } from './sharePosterCanvas'
 import { Sheet } from './ui/Sheet'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { rendererLogger } from '@/lib/log'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { useQrCode } from '../lib/qrCode'
@@ -34,15 +35,18 @@ export interface SharePosterDialogProps {
   onClose: () => void
 }
 
-export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, totalMemberCount, qrCaption, ctaText, posterVariant, heading, headerContent, previewContent, onClose }: SharePosterDialogProps) {
-  const { t } = useTranslation('contacts')
+type SharePosterInput = Pick<SharePosterDialogProps,
+  'title' | 'subtitle' | 'qrValue' | 'memberAvatarUrls' | 'totalMemberCount' | 'qrCaption' | 'ctaText' | 'posterVariant'>
+
+function useSharePosterCanvas(
+  { title, subtitle, qrValue, memberAvatarUrls, totalMemberCount, qrCaption, ctaText, posterVariant }: SharePosterInput,
+  t: TFunction<'contacts'>,
+) {
   const qr = useQrCode(qrValue || null, 280)
   const qrDataUrl = qr.state === 'value' ? qr.value : null
   const [posterDataUrl, setPosterDataUrl] = useState<string | null>(null)
   const [generating, setGenerating] = useState(false)
   const [genError, setGenError] = useState<string | null>(null)
-  const [copyState, setCopyState] = useState<string | null>(null)
-  const [downloadDone, setDownloadDone] = useState(false)
   const posterCanvasRef = useRef<HTMLCanvasElement | null>(null)
 
   // @@@445 数组 prop 转稳定 key 当 effect 依赖,避免每次渲染新引用触发重画。
@@ -81,6 +85,13 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
     return () => { cancelled = true }
   }, [qrDataUrl, title, subtitle, memberKey, totalMemberCount, qrCaption, ctaText, posterVariant, t])
 
+  return { qr, posterDataUrl, generating, genError, posterCanvasRef }
+}
+
+function useSharePosterActions(posterCanvasRef: RefObject<HTMLCanvasElement | null>, posterDataUrl: string | null, t: TFunction<'contacts'>) {
+  const [copyState, setCopyState] = useState<string | null>(null)
+  const [downloadDone, setDownloadDone] = useState(false)
+
   const handleCopy = useCallback(async () => {
     const canvas = posterCanvasRef.current
     if (!canvas) return
@@ -94,7 +105,7 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
       rendererLogger('clipboard').error({ error: reason }, 'copy poster failed')
       setCopyState(safeFailureLine(reason))
     }
-  }, [])
+  }, [posterCanvasRef])
 
   const handleDownload = useCallback(() => {
     const canvas = posterCanvasRef.current
@@ -102,11 +113,22 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
     downloadPoster(canvas, 'gugu-share.png')
     setDownloadDone(true)
     setTimeout(() => setDownloadDone(false), 2000)
-  }, [])
+  }, [posterCanvasRef])
 
   const copyLabel = copyState === 'copying' ? t('sharing.copying')
     : copyState === 'copied' ? t('sharing.copied')
     : copyState ?? t('sharing.copyImage')
+  const copyDisabled = !posterDataUrl || copyState === 'copying'
+
+  return { copyState, downloadDone, handleCopy, handleDownload, copyLabel, copyDisabled }
+}
+
+export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, totalMemberCount, qrCaption, ctaText, posterVariant, heading, headerContent, previewContent, onClose }: SharePosterDialogProps) {
+  const { t } = useTranslation('contacts')
+  const { qr, posterDataUrl, generating, genError, posterCanvasRef } = useSharePosterCanvas({
+    title, subtitle, qrValue, memberAvatarUrls, totalMemberCount, qrCaption, ctaText, posterVariant,
+  }, t)
+  const { copyState, downloadDone, handleCopy, handleDownload, copyLabel, copyDisabled } = useSharePosterActions(posterCanvasRef, posterDataUrl, t)
 
   return (
     <Sheet
@@ -215,7 +237,7 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
         >
           <button
             onClick={handleCopy}
-            disabled={!posterDataUrl || copyState === 'copying'}
+            disabled={copyDisabled}
             style={{
               flex: 1,
               height: 36,
@@ -225,7 +247,7 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
               color: copyState === 'copied' ? 'var(--accent)' : 'var(--text-primary)',
               fontSize: 'var(--font-body)',
               fontWeight: 500,
-              cursor: posterDataUrl && copyState !== 'copying' ? 'pointer' : 'default',
+              cursor: copyDisabled ? 'default' : 'pointer',
               transition: 'background var(--transition-fast)',
             }}
           >

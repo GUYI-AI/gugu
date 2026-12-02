@@ -584,6 +584,42 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect(digest(await readFile(again))).toBe(sha)
     expect(network.mock.calls.length).toBe(asks)
   })
+  it('releases known bytes when saving is cancelled or the picker rejects without asking the cloud', async () => {
+    const { access, network } = cloud({})
+    const known = { size: 3, read: vi.fn(async () => new Uint8Array([1, 2, 3])), dispose: vi.fn(async () => {}) }
+    const pickFailure = new Error('Save picker unavailable')
+
+    await expect(access.download(ref, actor, async () => null, known)).resolves.toEqual({ saved: false })
+    expect(known.dispose).toHaveBeenCalledOnce()
+    known.dispose.mockClear()
+    await expect(access.download(ref, actor, async () => { throw pickFailure }, known)).rejects.toBe(pickFailure)
+    expect(known.dispose).toHaveBeenCalledOnce()
+    expect(known.read).not.toHaveBeenCalled()
+    expect(network).not.toHaveBeenCalled()
+  })
+
+  it('writes a pathless known file from its bytes and releases the copy', async () => {
+    const { access, network } = cloud({})
+    const content = new Uint8Array([1, 2, 3])
+    const known = { size: content.length, read: vi.fn(async (offset: number, length: number) => content.subarray(offset, offset + length)), dispose: vi.fn(async () => {}) }
+    const target = join(home, 'known.bin')
+
+    await expect(access.download(ref, actor, async () => target, known)).resolves.toEqual({ saved: true })
+    expect(await readFile(target)).toEqual(Buffer.from(content))
+    expect(known.dispose).toHaveBeenCalledOnce()
+    expect(network).not.toHaveBeenCalled()
+  })
+
+  it('returns no local named file but requires an item id when network resolution would be needed', async () => {
+    await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
+    const { access, network } = cloud({})
+    const named = { chat: 'missing-group', name: 'missing.bin' }
+
+    await expect(access.resolveAccount(named, null, { localOnly: true })).resolves.toBeNull()
+    await expect(access.resolveAccount(named, null)).rejects.toThrow('File must first be resolved to its item id')
+    expect(network).not.toHaveBeenCalled()
+  })
+
   it('past its byte budget drops the copy used longest ago, never one being read, and a dropped one is written again when it is wanted', async () => {
     const files = { a: Buffer.alloc(400_000, 1), b: Buffer.alloc(400_000, 2), c: Buffer.alloc(400_000, 3), d: Buffer.alloc(400_000, 4), e: Buffer.alloc(400_000, 5) }
     const sha = (id: keyof typeof files) => digest(files[id]), writes: Record<string, number> = {}

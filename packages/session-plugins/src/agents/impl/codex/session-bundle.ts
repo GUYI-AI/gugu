@@ -808,32 +808,15 @@ function codexSecretEnvVars(
   return names;
 }
 
-export function materializeCodexSessionBundle(
-  ctx: SessionMaterializationContext,
-  bundle: SessionCapabilityBundle
-): SessionMaterialization {
-  if (ctx.surface === 'tui') {
-    throw new Error(`Codex session adapter does not support surface '${ctx.surface}'`);
-  }
-  const credentialLifecycle = codexCredentialLifecycle(ctx.surface);
-  if (
-    credentialLifecycle.delivery !== 'credential-proxy'
-    || credentialLifecycle.recovery !== 'reopen'
-  ) {
-    throw new Error(`Codex credential lifecycle for '${ctx.surface}' does not match its native consumers`);
-  }
-  //
-  // 包仍然是权威:下面两行都是 fail-loud 闸 —— 会话里没带咕咕这一包、或想路由一个包里没声明的
-  // MCP server,直接抛。❌ 但不再把包的文件铺到磁盘上:市场没人注册,铺出来就是一堆没人读的文件。
-  packageEntry(bundle);
-  assertPackageDeclaresMcpServers(bundle);
-
+function codexSessionEnvironment(
+  surface: SessionMaterializationContext['surface'], bundle: SessionCapabilityBundle,
+): Record<string, string> {
   const authorizationSourceKeys = new Set(
     bundle.mcpServers.flatMap((server) =>
       server.transport !== 'stdio' && server.authorizationEnv ? [server.authorizationEnv] : [])
   );
   const userCodexHome = bundle.env.CODEX_HOME?.trim();
-  const env = ctx.surface === 'acp'
+  const env: Record<string, string> = surface === 'acp'
     ? (userCodexHome ? { CODEX_HOME: userCodexHome } : {})
     : Object.fromEntries(
         Object.entries(bundle.env).filter(
@@ -855,13 +838,17 @@ export function materializeCodexSessionBundle(
     const bearer = authorization(server, bundle.env);
     if (bearer) env[`GUGU_SESSION_MCP_BEARER_${suffix}`] = bearer;
   }
+  return env;
+}
+
+function codexSessionMcpToggle(bundle: SessionCapabilityBundle) {
   // spec `mcp-session-toggle`:用户在 `/mcp` 里关掉的那几台。
   //
   // ACP 的薄桥仍需在 spawn env 里接收这份片段，再把它并进同一次 thread-open；
   // app-server session-TUI 则直接从 `threadConfig` 读取它。两条 surface 都不再把 MCP
   // 配置拼进 argv。归属现算(`bundle.mcpServers` = 咕咕这条会话自己那几台),❌ 不比名字常量。
   const guguOwned = new Set(bundle.mcpServers.map((server) => server.name));
-  const toggleDirective = mcpToggleDirective(
+  return mcpToggleDirective(
     'config-content-enabled',
     (bundle.mcpDisabled ?? []).map((name) => ({
       name,
@@ -869,6 +856,24 @@ export function materializeCodexSessionBundle(
       owner: guguOwned.has(name) ? ('gugu' as const) : ('user' as const),
     }))
   );
+}
+
+type CodexSessionMcpToggle = ReturnType<typeof codexSessionMcpToggle>;
+
+function codexStdioFragment(server: Extract<SessionMcpServer, { transport: 'stdio' }>, bundle: SessionCapabilityBundle) {
+  assertSessionMcpStdioEnv(server, bundle, 'Codex');
+  return {
+    command: server.command,
+    args: [...(server.args ?? [])],
+    ...(server.cwd ? { cwd: server.cwd } : {}),
+    ...(server.env ? { env: codexStdioEnv(server, bundle) } : {}),
+  };
+}
+
+function configureCodexMcpFragment(
+  surface: SessionMaterializationContext['surface'], bundle: SessionCapabilityBundle,
+  env: Record<string, string>, toggleDirective: CodexSessionMcpToggle,
+) {
   /**
    * #6387 acp: a stdio program (an extension's MCP program) does not go over ACP `session/new`.
    * gugu's Codex bridge turns that list into Codex's own config and only takes streamable HTTP there
@@ -880,22 +885,13 @@ export function materializeCodexSessionBundle(
   const stdioServers = bundle.mcpServers.filter(
     (server): server is Extract<SessionMcpServer, { transport: 'stdio' }> => server.transport === 'stdio'
   );
-  const stdioFragment = (server: Extract<SessionMcpServer, { transport: 'stdio' }>) => {
-    assertSessionMcpStdioEnv(server, bundle, 'Codex');
-    return {
-      command: server.command,
-      args: [...(server.args ?? [])],
-      ...(server.cwd ? { cwd: server.cwd } : {}),
-      ...(server.env ? { env: codexStdioEnv(server, bundle) } : {}),
-    };
-  };
-  if (toggleDirective.kind === 'config-content' || (ctx.surface === 'acp' && stdioServers.length > 0)) {
+  if (toggleDirective.kind === 'config-content' || (surface === 'acp' && stdioServers.length > 0)) {
     // Include Gugu-owned servers so ACP deduplication cannot discard enabled=false.
     const fragment: Record<string, Record<string, unknown>> = {};
     for (const server of bundle.mcpServers) {
       const key = mcpConfigKey(server.name);
       if (server.transport === 'stdio') {
-        fragment[key] = stdioFragment(server);
+        fragment[key] = codexStdioFragment(server, bundle);
         continue;
       }
       // Only the toggle needs the HTTP servers restated here; without it they ride session/new alone.
@@ -913,78 +909,86 @@ export function materializeCodexSessionBundle(
         fragment[mcpConfigKey(name)] = { ...(fragment[mcpConfigKey(name)] ?? {}), enabled: false };
       }
     }
-    if (ctx.surface === 'acp') env[GUGU_CODEX_MCP_CONFIG_ENV] = JSON.stringify(fragment);
+    if (surface === 'acp') env[GUGU_CODEX_MCP_CONFIG_ENV] = JSON.stringify(fragment);
   }
-  // Every start registers them again (open and resume alike): extra roots live in the app-server process.
-  const skillRoot = extensionSkillRoot(bundle);
-  if (skillRoot && ctx.surface === 'acp') env[GUGU_CODEX_SKILL_ROOTS_ENV] = JSON.stringify([skillRoot.root]);
-  if (ctx.surface === 'acp') {
-    env[GUGU_CODEX_REASONING_SUMMARY_ENV] = 'auto';
-    env[GUGU_CODEX_REASONING_SUMMARIES_SUPPORTED_ENV] = 'true';
-    const direct = codexDirectNamespaces(bundle);
-    if (bundle.mcpServers.some((server) => server.alwaysLoad)) env[GUGU_CODEX_DIRECT_TOOL_NAMESPACES_ENV] = JSON.stringify(direct);
+}
+
+function configureCodexAcpDefaults(
+  bundle: SessionCapabilityBundle, env: Record<string, string>, skillRoot: ReturnType<typeof extensionSkillRoot>,
+) {
+  if (skillRoot) env[GUGU_CODEX_SKILL_ROOTS_ENV] = JSON.stringify([skillRoot.root]);
+  env[GUGU_CODEX_REASONING_SUMMARY_ENV] = 'auto';
+  env[GUGU_CODEX_REASONING_SUMMARIES_SUPPORTED_ENV] = 'true';
+  const direct = codexDirectNamespaces(bundle);
+  if (bundle.mcpServers.some((server) => server.alwaysLoad)) env[GUGU_CODEX_DIRECT_TOOL_NAMESPACES_ENV] = JSON.stringify(direct);
+}
+
+type CodexThreadConfigEntry = readonly [string, unknown];
+
+function appendCodexAppServerMcpEntries(
+  entries: CodexThreadConfigEntry[], bundle: SessionCapabilityBundle, env: Record<string, string>,
+) {
+  for (const server of bundle.mcpServers) {
+    const key = mcpConfigKey(server.name);
+    // 问题 9:咕咕发的 server 不逐次问(Codex 缺省按注解判,没注解就问)。
+    entries.push([`mcp_servers.${key}.default_tools_approval_mode`, 'approve']);
+    if (server.owner === 'gugu') entries.push([`mcp_servers.${key}.omit_tools_from`, ['deferred']]);
+    if (server.transport === 'stdio') {
+      assertSessionMcpStdioEnv(server, bundle, 'Codex');
+      entries.push(
+        [`mcp_servers.${key}.command`, server.command],
+        [`mcp_servers.${key}.args`, [...(server.args ?? [])]],
+      );
+      // 扩展程序的参数是相对扩展目录写的(`node mcp/server.mjs`),不带 cwd 就找不到自己。
+      if (server.cwd) entries.push([`mcp_servers.${key}.cwd`, server.cwd]);
+      if (server.env) {
+        entries.push([`mcp_servers.${key}.env_vars`, codexSecretEnvVars(server, bundle, env)]);
+        continue;
+      }
+      for (const [name, value] of Object.entries(codexStdioEnv(server, bundle))) {
+        entries.push([`mcp_servers.${key}.env.${name}`, value]);
+      }
+      continue;
+    }
+    const suffix = mcpSuffix(server.name);
+    entries.push([`mcp_servers.${key}.url`, server.url]);
+    if (env[`GUGU_SESSION_MCP_BEARER_${suffix}`] !== undefined) {
+      entries.push([
+        `mcp_servers.${key}.bearer_token_env_var`,
+        `GUGU_SESSION_MCP_BEARER_${suffix}`,
+      ]);
+    }
   }
-  // gugu server 的 endpoint 走 Codex 原生 thread `config` map。
+}
+
+function codexAppServerThreadConfig(
+  bundle: SessionCapabilityBundle, env: Record<string, string>,
+  threshold: ReturnType<typeof contextCompactionSettings>, toggleDirective: CodexSessionMcpToggle,
+) {
+  const entries: CodexThreadConfigEntry[] = [['tools.update_plan.enabled', true]];
+  if (threshold) entries.push(['model_auto_compact_token_limit', threshold.tokens]);
+  appendCodexAppServerMcpEntries(entries, bundle, env);
+  if (toggleDirective.kind === 'config-content') {
+    for (const name of toggleDirective.disabled) {
+      entries.push([`mcp_servers.${mcpConfigKey(name)}.enabled`, false]);
+    }
+  }
+  // @@@5380 agent 事件 hook 的回调走**这张 map**,不再走 argv `-c notify=…`。
   //
-  // app-server uses this map; acp uses ACP session/new.
-  const usesAcpChannel = ctx.surface === 'acp';
-  const threshold = contextCompactionSettings(bundle.env, bundle.model?.contextWindow);
-  if (usesAcpChannel && threshold) env[CONTEXT_THRESHOLD_ENV] = String(threshold.tokens);
-  const threadConfig = ctx.surface === 'app-server'
-    ? (() => {
-        const entries: Array<readonly [string, unknown]> = [['tools.update_plan.enabled', true]];
-        if (threshold) entries.push(['model_auto_compact_token_limit', threshold.tokens]);
-        for (const server of bundle.mcpServers) {
-          const key = mcpConfigKey(server.name);
-          // 问题 9:咕咕发的 server 不逐次问(Codex 缺省按注解判,没注解就问)。
-          entries.push([`mcp_servers.${key}.default_tools_approval_mode`, 'approve']);
-          if (server.owner === 'gugu') entries.push([`mcp_servers.${key}.omit_tools_from`, ['deferred']]);
-          if (server.transport === 'stdio') {
-            assertSessionMcpStdioEnv(server, bundle, 'Codex');
-            entries.push(
-              [`mcp_servers.${key}.command`, server.command],
-              [`mcp_servers.${key}.args`, [...(server.args ?? [])]],
-            );
-            // 扩展程序的参数是相对扩展目录写的(`node mcp/server.mjs`),不带 cwd 就找不到自己。
-            if (server.cwd) entries.push([`mcp_servers.${key}.cwd`, server.cwd]);
-            if (server.env) {
-              entries.push([`mcp_servers.${key}.env_vars`, codexSecretEnvVars(server, bundle, env)]);
-              continue;
-            }
-            for (const [name, value] of Object.entries(codexStdioEnv(server, bundle))) {
-              entries.push([`mcp_servers.${key}.env.${name}`, value]);
-            }
-            continue;
-          }
-          const suffix = mcpSuffix(server.name);
-          entries.push([`mcp_servers.${key}.url`, server.url]);
-          if (env[`GUGU_SESSION_MCP_BEARER_${suffix}`] !== undefined) {
-            entries.push([
-              `mcp_servers.${key}.bearer_token_env_var`,
-              `GUGU_SESSION_MCP_BEARER_${suffix}`,
-            ]);
-          }
-        }
-        if (toggleDirective.kind === 'config-content') {
-          for (const name of toggleDirective.disabled) {
-            entries.push([`mcp_servers.${mcpConfigKey(name)}.enabled`, false]);
-          }
-        }
-        // @@@5380 agent 事件 hook 的回调走**这张 map**,不再走 argv `-c notify=…`。
-        //
-        // 少了它,这条腿一条 hook 事件都发不出来 ⇒ 没有 `stop` ⇒ maybeShowNotification 不被调到
-        // ⇒ **跑完没有系统横幅**(#5301,owner 2026-09-09 实机撞到)。WS 的 turn/completed 只驱动
-        // lifecycle,不产出通知事件,所以那条路顶不了这一份。
-        // ⚠️ 配置文件那条后路指望不上:codex 只有**一个** `notify` 槽,而咕咕刻意不覆盖用户自己
-        // 写的那份(`isLegacyCodexNotify` 只认咕咕的标记)—— owner 机器上它被 Codex Computer Use
-        // 占着。thread-open 的 config 覆盖优先级高于配置文件,且**不动用户的 config.toml**。
-        entries.push(['notify', codexNotifyConfigValue()]);
-        // Process-level, so every thread of this app-server has it, the one the TUI creates too.
-        const direct = codexDirectNamespaces(bundle);
-        if (bundle.mcpServers.some((server) => server.alwaysLoad)) entries.push(['features.code_mode.direct_only_tool_namespaces', direct]);
-        return Object.fromEntries(entries);
-      })()
-    : undefined;
+  // 少了它,这条腿一条 hook 事件都发不出来 ⇒ 没有 `stop` ⇒ maybeShowNotification 不被调到
+  // ⇒ **跑完没有系统横幅**(#5301,owner 2026-09-09 实机撞到)。WS 的 turn/completed 只驱动
+  // lifecycle,不产出通知事件,所以那条路顶不了这一份。
+  // ⚠️ 配置文件那条后路指望不上:codex 只有**一个** `notify` 槽,而咕咕刻意不覆盖用户自己
+  // 写的那份(`isLegacyCodexNotify` 只认咕咕的标记)—— owner 机器上它被 Codex Computer Use
+  // 占着。thread-open 的 config 覆盖优先级高于配置文件,且**不动用户的 config.toml**。
+  entries.push(['notify', codexNotifyConfigValue()]);
+  // Process-level, so every thread of this app-server has it, the one the TUI creates too.
+  const direct = codexDirectNamespaces(bundle);
+  if (bundle.mcpServers.some((server) => server.alwaysLoad)) entries.push(['features.code_mode.direct_only_tool_namespaces', direct]);
+  return Object.fromEntries(entries);
+}
+
+function codexSessionPrompt(ctx: SessionMaterializationContext, bundle: SessionCapabilityBundle) {
   /**
    * @@@app-server 的系统位是 thread 创建期属性 —— 只有恒定的块能进（#3703）。
    *
@@ -1002,11 +1006,27 @@ export function materializeCodexSessionBundle(
   const promptValue = renderPromptBlocks(channelBlocks);
   const deliversPrompt =
     ctx.surface === 'acp' || (ctx.surface === 'app-server' && ctx.lifecycle !== 'resume');
-  const prompt = promptValue && deliversPrompt
+  return promptValue && deliversPrompt
     ? { value: promptValue, delivered: deliveredPromptBlocks(channelBlocks) }
     : undefined;
-  const threadPermission = codexThreadPermission(bundle);
-  const acpMeta = usesAcpChannel && threadPermission
+}
+
+function codexAcpServers(bundle: SessionCapabilityBundle) {
+  return bundle.mcpServers.flatMap((server) => {
+    if (server.transport === 'stdio') return [];
+    return [{
+      type: 'http' as const,
+      name: server.name,
+      url: server.url,
+      // 空的:凭据的值按设计不进 materialization(它会落盘、会进取证报告)。
+      // 宿主按名字把自己手里那份带 Authorization 的真 server 对回去,对不上就 fail loud。
+      headers: [],
+    }];
+  });
+}
+
+function codexAcpThreadMeta(usesAcpChannel: boolean, threadPermission: ReturnType<typeof codexThreadPermission>) {
+  return usesAcpChannel && threadPermission
     ? {
         guguCodex: {
           permissionProfile: threadPermission.profile,
@@ -1014,6 +1034,46 @@ export function materializeCodexSessionBundle(
         },
       }
     : undefined;
+}
+
+export function materializeCodexSessionBundle(
+  ctx: SessionMaterializationContext,
+  bundle: SessionCapabilityBundle
+): SessionMaterialization {
+  if (ctx.surface === 'tui') {
+    throw new Error(`Codex session adapter does not support surface '${ctx.surface}'`);
+  }
+  const credentialLifecycle = codexCredentialLifecycle(ctx.surface);
+  if (
+    credentialLifecycle.delivery !== 'credential-proxy'
+    || credentialLifecycle.recovery !== 'reopen'
+  ) {
+    throw new Error(`Codex credential lifecycle for '${ctx.surface}' does not match its native consumers`);
+  }
+  //
+  // 包仍然是权威:下面两行都是 fail-loud 闸 —— 会话里没带咕咕这一包、或想路由一个包里没声明的
+  // MCP server,直接抛。❌ 但不再把包的文件铺到磁盘上:市场没人注册,铺出来就是一堆没人读的文件。
+  packageEntry(bundle);
+  assertPackageDeclaresMcpServers(bundle);
+
+  const env = codexSessionEnvironment(ctx.surface, bundle);
+  const toggleDirective = codexSessionMcpToggle(bundle);
+  configureCodexMcpFragment(ctx.surface, bundle, env, toggleDirective);
+  // Every start registers them again (open and resume alike): extra roots live in the app-server process.
+  const skillRoot = extensionSkillRoot(bundle);
+  if (ctx.surface === 'acp') configureCodexAcpDefaults(bundle, env, skillRoot);
+  // gugu server 的 endpoint 走 Codex 原生 thread `config` map。
+  //
+  // app-server uses this map; acp uses ACP session/new.
+  const usesAcpChannel = ctx.surface === 'acp';
+  const threshold = contextCompactionSettings(bundle.env, bundle.model?.contextWindow);
+  if (usesAcpChannel && threshold) env[CONTEXT_THRESHOLD_ENV] = String(threshold.tokens);
+  const threadConfig = ctx.surface === 'app-server'
+    ? codexAppServerThreadConfig(bundle, env, threshold, toggleDirective)
+    : undefined;
+  const prompt = codexSessionPrompt(ctx, bundle);
+  const threadPermission = codexThreadPermission(bundle);
+  const acpMeta = codexAcpThreadMeta(usesAcpChannel, threadPermission);
 
   return {
     ...(threadConfig ? { threadConfig } : {}),
@@ -1030,19 +1090,7 @@ export function materializeCodexSessionBundle(
     // 由宿主侧按名字取回它手里那份带 header 的真 server(见 capability-bundle 的 resolve)。
     acp: {
       // stdio programs ride the private config fragment above, not session/new (#6387).
-      mcpServers: usesAcpChannel
-        ? bundle.mcpServers.flatMap((server) => {
-            if (server.transport === 'stdio') return [];
-            return [{
-              type: 'http' as const,
-              name: server.name,
-              url: server.url,
-              // 空的:凭据的值按设计不进 materialization(它会落盘、会进取证报告)。
-              // 宿主按名字把自己手里那份带 Authorization 的真 server 对回去,对不上就 fail loud。
-              headers: [],
-            }];
-          })
-        : [],
+      mcpServers: usesAcpChannel ? codexAcpServers(bundle) : [],
       ...(acpMeta ? { meta: acpMeta } : {}),
     },
     ...(prompt ? { prompt } : {}),

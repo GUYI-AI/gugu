@@ -76,21 +76,34 @@ export function describeOsName(input: { platform: string; release: string; osRel
   return undefined
 }
 
+type StoredUpdateFields = {
+  state?: unknown
+  version?: unknown
+  at?: unknown
+  reason?: unknown
+  cause?: unknown
+}
+
+function isStoredUpdateRecord(data: StoredUpdateFields | null): data is StoredUpdateFields & Pick<DeviceServerUpdate, 'state' | 'version'> & { at: number } {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false
+  if (data.state !== 'downloading' && data.state !== 'ready' && data.state !== 'switching' && data.state !== 'failed') return false
+  if (typeof data.version !== 'string' || !data.version) return false
+  if (typeof data.at !== 'number' || !Number.isFinite(data.at)) return false
+  return true
+}
+
 /**
  * 读守护进程写下的升级状态。认不出、过期、字段不全 ⇒ null(= 此刻没有在升级),
  * ❌ 不因为一个坏文件让心跳失败 —— 那会把整台机器显示成离线,拿主要的换次要的。
  */
 export function parseServerUpdateState(text: string, nowMs: number, activityText?: string | null): DeviceServerUpdate | null {
-  let data: { state?: unknown; version?: unknown; at?: unknown; reason?: unknown; cause?: unknown; lastOutcome?: unknown }
+  let data: StoredUpdateFields | null
   try {
     data = JSON.parse(text) as typeof data
   } catch {
     return null
   }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
-  if (data.state !== 'downloading' && data.state !== 'ready' && data.state !== 'switching' && data.state !== 'failed') return null
-  if (typeof data.version !== 'string' || !data.version) return null
-  if (typeof data.at !== 'number' || !Number.isFinite(data.at)) return null
+  if (!isStoredUpdateRecord(data)) return null
   const age = nowMs - data.at
   const limit =
     data.state === 'downloading' ? SERVER_UPDATE_DOWNLOADING_STALE_MS : data.state === 'failed' ? SERVER_UPDATE_FAILED_STALE_MS : SERVER_UPDATE_READY_STALE_MS
@@ -98,15 +111,21 @@ export function parseServerUpdateState(text: string, nowMs: number, activityText
   const update: DeviceServerUpdate = { state: data.state, version: data.version }
   if (data.state === 'failed' && (data.cause === 'boot' || data.reason === 'boot-failed')) update.reason = 'boot-failed'
   if (data.state === 'ready' && activityText) {
-    try {
-      const activity = JSON.parse(activityText) as { at?: unknown; busyAgents?: unknown }
-      if (typeof activity.at === 'number' && Number.isFinite(activity.at) && nowMs - activity.at >= 0 && nowMs - activity.at < SERVER_ACTIVITY_STALE_MS
-        && typeof activity.busyAgents === 'number' && Number.isSafeInteger(activity.busyAgents) && activity.busyAgents >= 0) {
-        update.busy_agents = activity.busyAgents
-      }
-    } catch { /* An unavailable activity count does not hide the update state. */ }
+    const busyAgents = readReadyBusyAgents(activityText, nowMs)
+    if (busyAgents !== undefined) update.busy_agents = busyAgents
   }
   return update
+}
+
+function readReadyBusyAgents(activityText: string, nowMs: number): number | undefined {
+  try {
+    const activity = JSON.parse(activityText) as { at?: unknown; busyAgents?: unknown }
+    if (typeof activity.at === 'number' && Number.isFinite(activity.at) && nowMs - activity.at >= 0 && nowMs - activity.at < SERVER_ACTIVITY_STALE_MS
+      && typeof activity.busyAgents === 'number' && Number.isSafeInteger(activity.busyAgents) && activity.busyAgents >= 0) {
+      return activity.busyAgents
+    }
+  } catch { /* An unavailable activity count does not hide the update state. */ }
+  return undefined
 }
 
 /**
@@ -182,6 +201,59 @@ function osNameOnce(platform: string, release: string, readText: (path: string) 
   return value
 }
 
+function reportServerIdentity(info: DeviceHostInfo, env: NodeJS.ProcessEnv, platform: string, deps: DeviceHostInfoDeps): void {
+  // #6264 咕咕 server 以 root 跑 = 上面的智能体都以管理员身份跑、能改整台机器:设备列表如实标出来。
+  if ((deps.uid ?? (() => process.getuid?.()))() === 0) info.runs_as_root = true
+  // #7199 个人助理住的那台自己报一声:各端设备行一出现就认得它(❌ 等问到管家才知道,那之前会把机器名露给人)。
+  if (assistantHomeKind(env) === 'cloud') info.assistant_home = true
+  if (assistantHomeKind(env) === 'computer' && platform === 'linux' && (info.arch === 'x64' || info.arch === 'arm64')) info.assistant_home_setup = 1
+}
+
+function reportUpdate(info: DeviceHostInfo, env: NodeJS.ProcessEnv, text: string | null, activityText: string | null, nowMs: number): void {
+  const update = text ? parseServerUpdateState(text, nowMs, activityText) : null
+  if (update && !(update.state === 'ready' && update.version === env.GUGU_APP_VERSION)) info.server_update = update
+  try {
+    const outcome = parseVersionRequestOutcome(JSON.parse(text ?? '{}').lastOutcome)
+    if (outcome) info.server_update_outcome = outcome
+  } catch { /* An unavailable outcome is not an active update or a failed heartbeat. */ }
+}
+
+function reportBootDiagnostics(info: DeviceHostInfo, home: string, readText: (path: string) => string | null, activityText: string | null, nowMs: number): void {
+  try {
+    const health = JSON.parse(readText(join(home, 'data', SUPERVISOR_HEALTH_FILE)) ?? '{}') as { confirmedRestart?: unknown; at?: unknown }
+    if (health.confirmedRestart === true && typeof health.at === 'number' && nowMs - health.at >= 0 && nowMs - health.at < SERVER_ACTIVITY_STALE_MS) {
+      info.server_confirmed_restart = true
+    }
+    const activity = JSON.parse(activityText ?? '{}') as { bootFailures?: unknown }
+    const failures = parseSessionBootFailures(activity.bootFailures)
+    if (failures.length) info.server_boot_failures = failures
+  } catch { /* Optional diagnostics do not gate device liveness. */ }
+}
+
+function reportServerInstallation(info: DeviceHostInfo, env: NodeJS.ProcessEnv, home: string, readText: (path: string) => string | null, deps: DeviceHostInfoDeps): void {
+  const nowMs = (deps.nowMs ?? Date.now)()
+  // The account directory holds session diagnostics, never an independent update state.
+  const accountDir = env.GUGU_TASK_HOST_USER_DATA?.trim()
+  const text = readText(join(home, 'data', SERVER_UPDATE_STATE_FILE))
+  const activityText = accountDir ? readText(join(accountDir, 'activity.json')) : null
+  reportUpdate(info, env, text, activityText, nowMs)
+  reportBootDiagnostics(info, home, readText, activityText, nowMs)
+  // #6264 磁盘余量:一次 statfs 系统调用,随 30 秒一次的心跳报。满了之后升级、保存、登录态续期都会失败,
+  // 以前界面上什么都看不到(机器照样「在线」)。
+  const disk = readDiskSpace(home, deps.statfs ?? statfsSync)
+  if (disk) info.server_disk = disk
+  const rollback = text ? parseServerRollback(text, nowMs, env.GUGU_APP_VERSION ?? env.GUGU_TASK_HOST_VERSION) : null
+  if (rollback) info.server_rollback = rollback
+  // #6264 远程 SSH / 远程隧道:设备列表据此标连法,机器上限据此数远程隧道那一档。
+  // 一次小文件读,随 30 秒一次的心跳;没记 = 不报(= 远程隧道)。
+  const via = readServerConnectVia(env.GUGU_TASK_HOST_USER_DATA, readText)
+  if (via) info.connect_via = via.via
+  if ((deps.tunnelRelayUp ?? tunnelRelayUp)()) info.tunnel_relay = 'frp'
+  // #7199 云电脑的管家据此判「在用」(最近 10 分钟有真流量)。
+  const activeAt = (deps.tunnelActiveAt ?? tunnelActiveAt)()
+  if (activeAt) info.tunnel_active_at = activeAt
+}
+
 /**
  * 这台机器随心跳报的「我是谁」。
  *  · host_kind:咕咕 server 由它的入口置 GUGU_SERVER_MODE=1(apps/desktop/electron/server-entry.ts),其余都是桌面。
@@ -202,47 +274,8 @@ export function resolveDeviceHostInfo(env: NodeJS.ProcessEnv = process.env, deps
   if (osName) info.os_name = osName
   const homeDir = (deps.homedir ?? osHomedir)()
   if (homeDir) info.home_dir = homeDir
-  // #6264 咕咕 server 以 root 跑 = 上面的智能体都以管理员身份跑、能改整台机器:设备列表如实标出来。
-  if (isServer && (deps.uid ?? (() => process.getuid?.()))() === 0) info.runs_as_root = true
-  // #7199 个人助理住的那台自己报一声:各端设备行一出现就认得它(❌ 等问到管家才知道,那之前会把机器名露给人)。
-  if (isServer && assistantHomeKind(env) === 'cloud') info.assistant_home = true
-  if (isServer && assistantHomeKind(env) === 'computer' && platform === 'linux' && (info.arch === 'x64' || info.arch === 'arm64')) info.assistant_home_setup = 1
+  if (isServer) reportServerIdentity(info, env, platform, deps)
   const home = env.GUGU_SERVER_HOME?.trim()
-  if (isServer && home) {
-    const nowMs = (deps.nowMs ?? Date.now)()
-    // The account directory holds session diagnostics, never an independent update state.
-    const accountDir = env.GUGU_TASK_HOST_USER_DATA?.trim()
-    const text = readText(join(home, 'data', SERVER_UPDATE_STATE_FILE))
-    const activityText = accountDir ? readText(join(accountDir, 'activity.json')) : null
-    const update = text ? parseServerUpdateState(text, nowMs, activityText) : null
-    if (update && !(update.state === 'ready' && update.version === env.GUGU_APP_VERSION)) info.server_update = update
-    try {
-      const outcome = parseVersionRequestOutcome(JSON.parse(text ?? '{}').lastOutcome)
-      if (outcome) info.server_update_outcome = outcome
-    } catch { /* An unavailable outcome is not an active update or a failed heartbeat. */ }
-    try {
-      const health = JSON.parse(readText(join(home, 'data', SUPERVISOR_HEALTH_FILE)) ?? '{}') as { confirmedRestart?: unknown; at?: unknown }
-      if (health.confirmedRestart === true && typeof health.at === 'number' && nowMs - health.at >= 0 && nowMs - health.at < SERVER_ACTIVITY_STALE_MS) {
-        info.server_confirmed_restart = true
-      }
-      const activity = JSON.parse(activityText ?? '{}') as { bootFailures?: unknown }
-      const failures = parseSessionBootFailures(activity.bootFailures)
-      if (failures.length) info.server_boot_failures = failures
-    } catch { /* Optional diagnostics do not gate device liveness. */ }
-    // #6264 磁盘余量:一次 statfs 系统调用,随 30 秒一次的心跳报。满了之后升级、保存、登录态续期都会失败,
-    // 以前界面上什么都看不到(机器照样「在线」)。
-    const disk = readDiskSpace(home, deps.statfs ?? statfsSync)
-    if (disk) info.server_disk = disk
-    const rollback = text ? parseServerRollback(text, nowMs, env.GUGU_APP_VERSION ?? env.GUGU_TASK_HOST_VERSION) : null
-    if (rollback) info.server_rollback = rollback
-    // #6264 远程 SSH / 远程隧道:设备列表据此标连法,机器上限据此数远程隧道那一档。
-    // 一次小文件读,随 30 秒一次的心跳;没记 = 不报(= 远程隧道)。
-    const via = readServerConnectVia(env.GUGU_TASK_HOST_USER_DATA, readText)
-    if (via) info.connect_via = via.via
-    if ((deps.tunnelRelayUp ?? tunnelRelayUp)()) info.tunnel_relay = 'frp'
-    // #7199 云电脑的管家据此判「在用」(最近 10 分钟有真流量)。
-    const activeAt = (deps.tunnelActiveAt ?? tunnelActiveAt)()
-    if (activeAt) info.tunnel_active_at = activeAt
-  }
+  if (isServer && home) reportServerInstallation(info, env, home, readText, deps)
   return info
 }

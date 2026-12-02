@@ -105,7 +105,7 @@ export function FileTextContent({ content, kind, style, selectable }: {
         if (!(event.target instanceof Element) || !event.target.closest('.gg-file-line-number')) selectedLines.current = null
         if (event.button === 0) { selecting.current = true; setSelection(null) }
       }}>
-      {kind === 'markdown' ? <Markdown trust="chat" density="comfortable" content={content} hardBreaks sourceLines={!!selectable} onOpenLink={openWebLink} />
+      {kind === 'markdown' ? <Markdown trust="chat" density="comfortable" content={content} hardBreaks frontmatter sourceLines={!!selectable} onOpenLink={openWebLink} />
         : selectable ? <div className="gg-file-source">
           {lines.map((line, index) => <div className="gg-file-source-row" key={index}>
             <Button variant="ghost" size="sm" className="gg-file-line-number" data-line={index + 1}

@@ -24,6 +24,11 @@ export type AppsLocation = {
     projectId?: string;
   };
   /**
+   * The Skills tab's own place (device, project, layout, scroll): Skills have no market, so this is not the Installed page
+   * above and the tab never reads or writes it — leaving Skills leaves every other tab where it was (owner msg:db0830c3).
+   */
+  skills?: Omit<NonNullable<AppsLocation['installed']>, 'direct'>;
+  /**
    * An App's page: its settings (`manage`) or its market page. Without `page` (a link) the page decides by whether it
    * is installed. `fromApp`: opened from that App's own tab, so its back button is named after the App.
    */

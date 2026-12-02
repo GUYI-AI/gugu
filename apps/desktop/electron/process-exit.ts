@@ -94,3 +94,24 @@ export function stopOnLostLock(deps: {
     deps.exit(deps.exitCode)
   }
 }
+
+export function createStartupFailureHandler(deps: {
+  contentsRequested: () => boolean
+  logger: () => Pick<ExitLogger, 'error'>
+  reap: (label: string) => void
+  exit: (code: number) => void
+}): (error: unknown) => void {
+  // @@@3890⑦ 启动链的终结兜底。少了它,这段两百多步的 async 启动里**任何**一次 throw 都只换来
+  // 全局 unhandledRejection 的一行日志,进程却继续活着:窗口没建、托盘没建、activate 没挂,
+  // 单实例锁还占着 —— 用户看到「双击图标没反应」,连重开都没用。
+  // 分两种:界面还没开始加载 = 没有可挽救的东西,收掉引擎组、非零退出,把单实例锁交出去,下一次启动才可能
+  // 自然可用;界面已经在了 = 别把用户正在用的界面炸掉,只响亮记账。
+  // ❌ 不按「有没有窗口」判:那个隐藏的空主窗口也算一个窗口,按它判就留下看不见的活死人(#6295)。
+  return (error) => {
+    deps.logger().error({ err: error }, '启动链失败')
+    if (!deps.contentsRequested()) {
+      deps.reap('startup-failure')
+      deps.exit(1) // fail loud:非零退出 + 释放单实例锁,❌ 不留活死人进程
+    }
+  }
+}

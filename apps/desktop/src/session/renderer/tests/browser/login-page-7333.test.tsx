@@ -13,7 +13,7 @@ import { i18n } from '@/i18n';
 import '@/i18n/registerMainCatalog';
 import '@/styles/tokens.css';
 
-type AuthResult = { success: boolean; error?: string; session?: unknown };
+type AuthResult = { success: boolean; error?: string; session?: unknown; otpRejected?: boolean };
 const auth = vi.hoisted(() => ({
   requestLoginOtp: vi.fn<(email: string) => Promise<AuthResult>>(),
   verifyLoginOtp: vi.fn<(email: string, token: string) => Promise<AuthResult>>(),
@@ -250,6 +250,29 @@ describe('the login page keeps its real flow (母版补页 05: eight states)', (
     await userEvent.click(submit());
     await until('the session reaches the coordinator', () => coordinator.acceptInteractiveSession.mock.calls.length === 1);
     expect(coordinator.acceptInteractiveSession).toHaveBeenCalledWith(7, session);
+  });
+
+  it('guides a rejected code while resending is locked, then shows the server error after expiry', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    await toCodeStep();
+    const waiting = buttonNamed(t('auth.resendCountdown', { seconds: 60 }))!;
+    expect(waiting.disabled).toBe(true);
+    await userEvent.fill(otp(), '123456');
+    const rejection = { success: false, error: 'Controlled code rejection', otpRejected: true };
+    auth.verifyLoginOtp.mockResolvedValueOnce(rejection);
+    await userEvent.click(submit());
+    await until('the error helps check the code while resending is unavailable', () => alertText() === t('auth.otpCheckDigits'));
+    expect(otp().value).toBe('123456');
+    expect(auth.requestLoginOtp).toHaveBeenCalledTimes(1);
+
+    await until('the wait has scheduled a tick', () => vi.getTimerCount() > 0);
+    vi.advanceTimersByTime(60_000);
+    await until('the resend button is available', () => buttonNamed(t('auth.resend'))?.disabled === false);
+    auth.verifyLoginOtp.mockResolvedValueOnce(rejection);
+    await userEvent.click(submit());
+    await until('the form shows the server error when a new code can be requested', () => alertText() === rejection.error);
+    expect(auth.verifyLoginOtp).toHaveBeenCalledTimes(2);
+    expect(coordinator.acceptInteractiveSession).not.toHaveBeenCalled();
   });
 
   it('重发等待: 60 seconds after a successful send, no resend while waiting; a failed resend starts no countdown', async () => {

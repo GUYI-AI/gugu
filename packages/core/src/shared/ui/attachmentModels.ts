@@ -117,24 +117,41 @@ export function parseAttachmentContent(content: string | null, ref?: MessageFile
 
   const header = parseHeader(headerLine)
   if (!header) return null
-  const { fileName, mimeType } = header
 
-  let source: AttachmentSource
-  if (legacy) {
-    const url = urlLine.slice(URL_PREFIX.length).trim()
-    if (!url) return null
-    // A row this device has not delivered yet (sending, or failed with its file still here) reads its own preview.
-    source = ref?.id && !((ref.local_send_state === 'sending' || ref.local_send_state === 'failed') && url.startsWith('blob:')) ? { kind: 'message', messageId: ref.id } : { kind: 'url', url }
-  } else if (ref?.file_item_id && Number.isInteger(ref.file_version) && (ref.file_version as number) >= 1) {
-    source = { kind: 'item', itemId: ref.file_item_id, version: ref.file_version as number }
-  } else if (ref?.file_blob_id && ref.id) {
-    source = { kind: 'message', messageId: ref.id }
-  } else if (ref?.session_file) {
-    source = { kind: 'session-file', sessionId: ref.session_file.session_id ?? null, path: ref.session_file.path, sha256: ref.session_file.sha256 }
-  } else {
-    source = { kind: 'gone' }
+  const source = legacy ? legacyAttachmentSource(urlLine, ref) : messageAttachmentSource(ref)
+  if (!source) return null
+  return parseAttachmentDetails(body, header, source, ref)
+}
+
+function legacyAttachmentSource(urlLine: string, ref: MessageFileRef | null | undefined): AttachmentSource | null {
+  const url = urlLine.slice(URL_PREFIX.length).trim()
+  if (!url) return null
+  // A row this device has not delivered yet (sending, or failed with its file still here) reads its own preview.
+  return ref?.id && !((ref.local_send_state === 'sending' || ref.local_send_state === 'failed') && url.startsWith('blob:'))
+    ? { kind: 'message', messageId: ref.id }
+    : { kind: 'url', url }
+}
+
+function messageAttachmentSource(ref: MessageFileRef | null | undefined): AttachmentSource {
+  if (ref?.file_item_id && typeof ref.file_version === 'number' && Number.isInteger(ref.file_version) && ref.file_version >= 1) {
+    return { kind: 'item', itemId: ref.file_item_id, version: ref.file_version }
   }
+  if (ref?.file_blob_id && ref.id) {
+    return { kind: 'message', messageId: ref.id }
+  }
+  if (ref?.session_file) {
+    return { kind: 'session-file', sessionId: ref.session_file.session_id ?? null, path: ref.session_file.path, sha256: ref.session_file.sha256 }
+  }
+  return { kind: 'gone' }
+}
 
+function parseAttachmentDetails(
+  body: readonly string[],
+  { fileName, mimeType }: NonNullable<ReturnType<typeof parseHeader>>,
+  source: AttachmentSource,
+  ref: MessageFileRef | null | undefined,
+): ParsedAttachment | null {
+  const [, , sizeLine, kindLine] = body
   const sizeBytes = Number(sizeLine.slice(SIZE_PREFIX.length).trim())
   if (!Number.isFinite(sizeBytes) || sizeBytes < 0) return null
 

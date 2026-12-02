@@ -16,39 +16,32 @@ import { sessionBootTasks } from './core/boot-tasks'
 // gugu-bundle-emdash-taskpage esbuild plugin bundles the pair → dist-electron/taskpage/
 // emdash-main-bridge.cjs with electron + native addons (better-sqlite3, node-pty, @parcel/watcher)
 // externalized (required at runtime).
-import { takeLastExit } from '../../foundation/lib/exit-reason'
-import { setGuguToolsOffReader } from './core/mcp-library/gugu-tools-off'
+import '../../foundation/lib/exit-reason' // load order only: used by ./boot-recovery
+import './core/mcp-library/gugu-tools-off' // load order only: used by ./boot-services
 import { resumeHostUpdate } from './core/agent-status/resume-host-update'
 export { readCurrentActivityInput } from './core/sessions/session-activity-source'
-import { installActivityCollector } from '@main/core/activity/collector'
+import '@main/core/activity/collector' // load order only: used by ./boot-services
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
 import { openLink } from './core/extensions/gugu-links'
-import { resolveCreateModelChoice } from './core/sessions/spawn-model-selection'
-import { setAgentScheduleDelivery } from './core/automations/actions/deliverToAgent'
+import './core/sessions/spawn-model-selection' // load order only: used by ./agent-session-start
+import './core/automations/actions/deliverToAgent' // load order only: used by ./boot-prepare
 import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
 import type { LinkOpenOutcome } from '@shared/extensions/open-link'
-import * as path from 'node:path'
-import { appSourcesRoot, extensionDataRoot, extensionsService } from './core/extensions/extensions-root'
-import { appKey } from '@shared/extensions/app-identity'
-import { ensurePreinstalledApps } from './core/extensions/preinstalled-apps'
-import { firstRunAtBoot } from './core/extensions/first-run-apps'
-import { captureAgentHomeUpgradeProfile } from './core/extensions/first-run-record'
-import { initializeAgentHomeUpgrade } from './core/agents/agent-homes'
-import { autoUpdateAtBoot } from './core/extensions/auto-update-apps'
-import { extensionPrograms, stopAllExtensionPrograms, type ExtensionPrograms } from './core/extensions/extension-programs'
-import type { ExtensionManifest, ExtensionMcpServerContribution } from '@shared/extensions/manifest'
-import {
-  bundleContentDigest,
-  ensureSessionSnapshot,
-  pruneSessionSnapshots,
-  sessionSnapshotDir,
-} from './core/extensions/extension-session-snapshot'
+import './core/extensions/extensions-root' // load order only: used by ./core/extensions/host-extension-apps
+import '@shared/extensions/app-identity' // load order only: used by ./core/extensions/host-extension-apps
+import './core/extensions/preinstalled-apps' // load order only: used by ./boot-services
+import './core/extensions/first-run-apps' // load order only: used by ./boot-prepare
+import './core/extensions/first-run-record' // load order only: used by ./boot-prepare
+import './core/agents/agent-homes' // load order only: used by ./boot-lifecycle
+import './core/extensions/auto-update-apps' // load order only: used by ./boot-services
+import './core/extensions/extension-programs' // load order only: used by ./core/extensions/host-extension-apps
+import './core/extensions/extension-session-snapshot' // load order only: used by ./core/extensions/host-extension-apps
 // 每次检测前重新读用户当前 PATH 的注入口 —— 实现(refreshUserPath)住宿主,理由见
 // utils/userEnv.ts 的 setUserPathRefresher 注释:那个模块有模块级状态,跨 bundle
 // import 只会拿到复制品。
-import { encryptedAppSecretsStore } from '@main/core/secrets/encrypted-app-secrets-store'
+import '@main/core/secrets/encrypted-app-secrets-store' // load order only: used by ./boot-services
 import { interruptTuiTurn } from '@main/core/sessions/interrupt-tui-turn'
-import { resolveSystemProxy } from '../../foundation/egress/harness-proxy'
+import '../../foundation/egress/harness-proxy' // load order only: used by ./boot-lifecycle
 export { setUserPathRefresher } from './utils/userEnv'
 // #5873 同一个属主的另一半:整份登录 shell 环境的快照。PATH 早就在补,而 key / 代理
 // 一直没人送 —— 终端腿靠 `-il` 自己 source 到,TUI 腿(`zsh -c`)与聊天腿(裸 spawn)读不到。
@@ -63,15 +56,13 @@ export type { SessionHostCopy } from './core/host-copy'
 // 宿主的界面语言(App 名字等由会话页这侧拼给人看的字按它挑语言),同上由宿主注入。
 export { setSessionHostLocale } from './core/host-locale'
 export { startNativeConversationInboxHost } from './core/sessions/native-conversation-inbox'
-import { createHash, randomUUID } from 'node:crypto'
-import { performance } from 'node:perf_hooks'
-import { app, BrowserWindow, MessageChannelMain, session as electronSession, type IpcMain } from 'electron'
+import 'node:perf_hooks' // load order only: used by ./boot-shutdown
+import { app, BrowserWindow, MessageChannelMain, type IpcMain } from 'electron'
 import { installDevicePaneRelay } from './host-ws/device-pane-relay'
 import { installDeviceSessionHost } from './host-ws/device-session-host'
 import {
   composeHostIpc,
   createElectronHostIpc,
-  setHostIpc,
   type HostIpc,
 } from '@main/lib/host-ipc'
 import type { SessionSummary } from '@gugu/session-core/acp'
@@ -84,119 +75,93 @@ import { registerRPCRouter } from '@shared/lib/ipc/rpc'
 export { setPlatformRecoveryReadyGate } from './core/sessions/platform-recovery-gate'
 export { setSessionAdmissionPreparation } from './core/sessions/session-admission-preparation'
 export { connectionLocal } from './core/app/connection-local'
-import { registerWebviewAttachPolicy } from '@main/app/webview-policy'
-import { setupPreviewProtocol } from '@main/core/files/preview-protocol'
+import '@main/app/webview-policy' // load order only: used by ./boot-prepare
+import '@main/core/files/preview-protocol' // load order only: used by ./boot-prepare
 import {
-  installExtensionBridgeRelay,
-  requestExtensionInstallConsent,
   setExtensionHostWindowChannel as bindExtensionHostWindowChannel,
   type ExtensionHostWindowChannel,
 } from '@main/core/extensions/extension-bridge-relay'
 import {
-  answerCall,
-  notifyExtensionAgentsChanged,
   pushAppStateToAllSurfaces,
   pushContextToAllSurfaces,
-  registerExtensionBridge,
-  stopPageWatches,
 } from '@main/core/extensions/extension-bridge'
-import { setProgramSurfaceBridge } from './core/extensions/extension-program-surface'
-import { runExtensionAgentAction } from '@main/core/extensions/extension-agent-actions'
-import { heardAgentEvent } from '@main/core/extensions/extension-agents'
-import { askInstallInSession } from '@main/core/extensions/consent-in-session'
-import { agentIdsBySession, localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent'
-import { checkExtensionSurface, closeCheckPages } from '@main/core/extensions/extension-check'
-import { lookGalleryPicture } from '@main/core/extensions/extension-look-picture'
-import type { ExtensionPicture } from '@shared/extensions/extension-check'
-import {
-  stopAllExtensionBackgrounds,
-  syncExtensionBackgrounds,
-} from '@main/core/extensions/extension-background'
+import './core/extensions/extension-program-surface' // load order only: used by ./boot-prepare
+import '@main/core/extensions/extension-agent-actions' // load order only: used by ./core/extensions/host-extension-apps
+import '@main/core/extensions/extension-agents' // load order only: used by ./core/sessions/host-session-feeds
+import '@main/core/extensions/consent-in-session' // load order only: used by ./core/extensions/host-extension-apps
+import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./core/extensions/host-extension-apps
+import { closeCheckPages } from '@main/core/extensions/extension-check'
+import '@main/core/extensions/extension-look-picture' // load order only: used by ./core/extensions/host-extension-apps
+import '@main/core/extensions/extension-background' // load order only: used by ./boot-services and ./boot-shutdown
 import { rpcRouter } from '@main/rpc' // ← the complete router, every controller
-import { initializeDatabase } from '@main/db/initialize'
+import '@main/db/initialize' // load order only: used by ./boot-database
 import { installDatabaseMaintenance } from '@main/core/install-database-maintenance'
-import { noteDatabaseActivity, withDatabaseActivity } from '@main/db/maintenance-activity'
-import { stopTaskTurnSearch } from '@main/core/search/task-turn-search'
-import { indexSessionsInBackground, stopSessionIndexBackfill, type SessionIndexLogger } from '@main/core/session-index/background'
-import { stopSessionIndex } from '@main/core/session-index/session-index'
-import { migrateProjectKind } from '@main/core/projects/operations/migrate-project-kind'
-import { copyClaudeHistoryForMovedFolders, migrateCanonicalPaths, migrateSessionOutputPaths } from '@main/core/projects/operations/migrate-canonical-paths'
-import { loadHarnessConfigRoots } from '@main/core/agent-hooks/harness-config-roots'
-import { closeDatabase, db, sqlite } from '@main/db/client'
-import { flushViewState } from '@main/core/view-state/view-state-service'
-import { resolveDatabasePath } from '@main/db/path'
-import { backupBeforeTaskToSession, runTaskToSessionOnce } from './migrations/task-to-session'
-import { backupBeforeSessionNaming, runSessionNamingOnce } from './migrations/session-naming'
-import { tmuxBackendStartupSweepSettled } from './core/pty/tmux-backend-startup-sweep'
-import { sessions, workspaces as workspacesTable } from '@main/db/schema'
-import { eq } from 'drizzle-orm'
-import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer'
-import { setAgentNotificationOpener } from './core/agent-hooks/notification'
-import { reconcileSurvivorsWithPresence } from '@main/core/agent-hooks/presence-interrupt'
-import {
-  closeInterruptedRunIntervals,
-  installRunIntervalRecorder,
-} from '@main/core/usage/run-interval-recorder'
-import { installIdleReclaim } from '@main/core/sessions/install-idle-reclaim'
-import {
-  claimDataDir,
-  dataDirHeldByAnotherHost,
-  releaseDataDir,
-} from '@main/core/data-dir-occupancy'
-import {
-  claimInterruptedDispatches,
-} from '@main/core/sessions/sendMessage'
-import { claimInterruptedDeferredMessages, installDeferredMessageDelivery } from '@main/core/sessions/session-deferred-messages'
+import '@main/db/maintenance-activity' // load order only: used by ./boot-services
+import '@main/core/search/task-turn-search' // load order only: used by ./boot-shutdown
+import { indexSessionsInBackground, type SessionIndexLogger } from '@main/core/session-index/background'
+import '@main/core/session-index/session-index' // load order only: used by ./boot-shutdown
+import '@main/core/projects/operations/migrate-project-kind' // load order only: used by ./boot-database
+import '@main/core/projects/operations/migrate-canonical-paths' // load order only: used by ./boot-database
+import '@main/core/agent-hooks/harness-config-roots' // load order only: used by ./boot-database
+import '@main/db/client' // load order only: used by ./core/sessions/host-session-capabilities
+import '@main/core/view-state/view-state-service' // load order only: used by ./boot-shutdown
+import '@main/db/path' // load order only: used by ./boot-database
+import './migrations/task-to-session' // load order only: used by ./boot-database
+import './migrations/session-naming' // load order only: used by ./boot-database
+import './core/pty/tmux-backend-startup-sweep' // load order only: used by ./boot-database
+import '@main/db/schema' // load order only: used by ./core/sessions/host-session-capabilities
+import 'drizzle-orm' // load order only: used by ./core/sessions/host-session-capabilities
+import '@main/core/agent-status/agent-status-writer' // load order only: used by ./core/sessions/host-session-feeds
+import './core/agent-hooks/notification' // load order only: used by ./boot-services
+import '@main/core/agent-hooks/presence-interrupt' // load order only: used by ./boot-recovery
+import '@main/core/usage/run-interval-recorder' // load order only: used by ./boot-services
+import '@main/core/sessions/install-idle-reclaim' // load order only: used by ./boot-services
+import '@main/core/data-dir-occupancy' // load order only: used by ./boot-shutdown
+import '@main/core/sessions/sendMessage' // load order only: used by ./boot-recovery
+import '@main/core/sessions/session-deferred-messages' // load order only: used by ./boot-services
 import { hydrateSession } from '@main/core/sessions/hydrateSession'
-import { commitLeftRunningTurns } from '@main/core/sessions/session-journal'
+import '@main/core/sessions/session-journal' // load order only: used by ./boot-recovery
 import '@main/core/sessions/live-model-switch' // load order only: used by the host model and reload paths
 import '@main/core/session-timeline/live-options' // load order only: used by the host model and reload paths
-import { searchService } from '@main/core/search/search-service'
-import { workspaceFileIndexService } from '@main/core/search/workspace-file-index-service'
-import { migrateLegacyBrowserPartitionDirs } from '@main/core/browser/browser-partition-cleanup'
-import { projectSettingsService } from '@main/core/projects/settings/project-settings-service'
+import '@main/core/search/search-service' // load order only: used by ./boot-services
+import '@main/core/search/workspace-file-index-service' // load order only: used by ./boot-services
+import '@main/core/browser/browser-partition-cleanup' // load order only: used by ./boot-services
+import '@main/core/projects/settings/project-settings-service' // load order only: used by ./boot-services
 import { getProjectById, getProjects } from '@main/core/projects/operations/getProjects'
 import { machineLocalProjectsOf } from '@main/core/projects/project-public-id'
-import { resolveAgentSessionProject } from '@main/core/projects/operations/resolve-agent-session-project'
-import { resolveAssistantSessionWorkspace } from '@main/core/projects/operations/task-directory-workspace'
-import { runPendingAssistantProjectCleanup } from '@main/core/projects/operations/assistant-project-cleanup'
+import '@main/core/projects/operations/resolve-agent-session-project' // load order only: used by ./agent-session-start
+import '@main/core/projects/operations/task-directory-workspace' // load order only: used by ./agent-session-start
+import '@main/core/projects/operations/assistant-project-cleanup' // load order only: used by ./boot-database
 export { setAssistantProjectCleanupOwner, runPendingAssistantProjectCleanup } from '@main/core/projects/operations/assistant-project-cleanup'
-import { persistedWorkspacePath, resolveSession, setWorkspaceRestorer } from '@main/core/projects/utils'
-import { workspaceBootstrapService } from './core/workspaces/workspace-bootstrap-service'
-import { RETIRED_REMOTE_WORKSPACE_MESSAGE } from '@main/core/workspaces/resolve-workspace-kind'
+import '@main/core/projects/utils' // load order only: used by ./agent-session-start
+import './core/workspaces/workspace-bootstrap-service' // load order only: used by ./boot-prepare
+import '@main/core/workspaces/resolve-workspace-kind' // load order only: used by ./agent-session-start
 import { archiveSession } from '@main/core/sessions/archiveSession'
 import { getSessions } from '@main/core/sessions/getSessions'
 export { acpStartInputFor } from '@main/core/acp/acp-start-input'
 export { sessionArchivalState as emdashSessionArchivalState, sessionMessageRefused as emdashSessionMessageRefused } from '@main/core/sessions/session-archival'
-import { mcpLibraryService, planLibraryMcpDelivery } from '@main/core/mcp-library/service'
-import { skillLibraryService } from '@main/core/skill-library/service'
-import { LIBRARY_SKILL_EXTENSION_ID } from '@shared/skill-library'
-import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
-import { mcpService } from '@main/core/mcp/services/McpService'
-import type { LibraryMcpServer } from '@shared/mcp-library'
-import type { SessionLibraryMcpFact } from '@shared/core/sessions/session-config'
-import { setSessionLibraryMcp } from '@main/core/sessions/set-session-mcp-servers'
-import { sessionMcpDeliveryOn } from '@gugu/session-core/agents/plugins'
-import { projectEvents } from '@main/core/projects/project-events'
-import { installClearDataPolyfill } from '@main/app/session-clear-data-polyfill'
+import '@main/core/mcp-library/service' // load order only: used by ./core/sessions/host-session-capabilities
+import '@main/core/skill-library/service' // load order only: used by ./core/sessions/host-session-capabilities
+import '@shared/skill-library' // load order only: used by ./core/sessions/host-session-capabilities
+import '@main/core/mcp/services/McpService' // load order only: used by ./core/sessions/host-session-capabilities
+import '@main/core/sessions/set-session-mcp-servers' // load order only: used by ./core/sessions/host-session-capabilities
+import '@gugu/session-core/agents/plugins' // load order only: used by ./core/sessions/host-session-capabilities
+import '@main/core/projects/project-events' // load order only: used by ./core/sessions/host-session-feeds
+import '@main/app/session-clear-data-polyfill' // load order only: used by ./boot-prepare
 import { sessionService } from '@main/core/sessions/session-service'
-import { attachAgentToSession } from '@main/core/sessions/attach-agent-to-session'
-import { rollbackAgentSessionStartup } from '@main/core/sessions/agent-session-startup'
-import { assertNoDeliveryEnvelopeInPersistedText } from '@main/core/sessions/build-session-row'
-import {
-  isGuguPermissionMode,
-  type GuguPermissionMode,
-} from '@gugu/session-core/acp'
-import { agentSupportsPermissionMode } from '@shared/core/agents/agent-payload'
-import { UNATTENDED_SESSION_PERMISSION_MODE } from '@main/core/sessions/unattended-session-autonomy'
-import { getPlugin, listPlugins, toAgentProviderId } from '@main/core/agents/plugin-registry'
-import { recordChildHarnessDefault } from '@main/core/sessions/child-harness-default'
-import { providerConsumesStartupPrompt } from '@gugu/session-core/agents/plugins'
-import { pluginRegistry, type AgentProviderId } from '@gugu/session-plugins/agents'
+import '@main/core/sessions/attach-agent-to-session' // load order only: used by ./agent-session-start
+import '@main/core/sessions/agent-session-startup' // load order only: used by ./agent-session-start
+import '@main/core/sessions/build-session-row' // load order only: used by ./agent-session-start
+import '@gugu/session-core/acp' // load order only: used by ./agent-session-start
+import '@shared/core/agents/agent-payload' // load order only: used by ./agent-session-start
+import '@main/core/sessions/unattended-session-autonomy' // load order only: used by ./agent-session-start
+import { toAgentProviderId } from '@main/core/agents/plugin-registry'
+import '@main/core/sessions/child-harness-default' // load order only: used by ./agent-session-start
+import '@gugu/session-core/agents/plugins' // load order only: used by ./agent-session-start
+import '@gugu/session-plugins/agents' // load order only: used by ./core/sessions/host-session-capabilities
 import {
   localSessionIds,
   assertOutboundProjectIds,
-  messageSessionDeliveryFrom,
   runRemoteSessionAction,
   runSessionAction,
   sessionCallerFacts,
@@ -206,44 +171,34 @@ import {
   type SessionCallerContext,
 } from '@main/core/sessions/session-orchestration'
 import { sharedRemotePaneRoute } from '@main/core/session-timeline/remote-pane'
-import { releaseSubscriptionsOf } from '@main/core/session-timeline/controller'
-import { releasePlacementsOf } from '@main/core/sessions/first-turn-placement'
-import { setSessionAcpSessionStopper } from '@main/core/sessions/session-workspace-manager'
-import { prSyncScheduler } from '@main/core/pull-requests/pr-sync-scheduler'
-import { disposeLocalPtySessions } from '@main/core/pty/local-pty'
-import { listTmuxSessionNames } from '@main/core/pty/tmux-session-name'
-import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context'
-import { automationsService } from '@main/core/automations/automations-service'
-import { appService } from '@main/core/app/service'
-import { appSettingsService } from '@main/core/settings/settings-service'
-import { settleTerminalEnabled } from '@main/core/settings/terminal-visibility'
-import { upgradeProjectPinsToSidebarOnce } from '@main/core/sessions/sidebar-pin-upgrade'
-import { applyKeyboardSettings } from '@main/core/settings/keyboard-settings'
-import { setBrowserCorsRelaxationSettings } from '@main/core/browser/browser-profile-session'
-import { promptLibraryService } from '@main/core/prompt-library/service'
+import '@main/core/session-timeline/controller' // load order only: used by ./boot-prepare
+import '@main/core/sessions/first-turn-placement' // load order only: used by ./boot-prepare
+import '@main/core/sessions/session-workspace-manager' // load order only: used by ./boot-prepare
+import '@main/core/pull-requests/pr-sync-scheduler' // load order only: used by ./boot-shutdown
+import '@main/core/pty/local-pty' // load order only: used by ./boot-shutdown
+import '@main/core/pty/tmux-session-name' // load order only: used by ./boot-recovery
+import '@main/core/execution-context/local-execution-context' // load order only: used by ./boot-recovery
+import '@main/core/automations/automations-service' // load order only: used by ./boot-shutdown
+import '@main/core/app/service' // load order only: used by ./boot-services
+import '@main/core/settings/settings-service' // load order only: used by ./boot-services
+import '@main/core/settings/terminal-visibility' // load order only: used by ./boot-services
+import '@main/core/sessions/sidebar-pin-upgrade' // load order only: used by ./boot-services
+import '@main/core/settings/keyboard-settings' // load order only: used by ./boot-services
+import '@main/core/browser/browser-profile-session' // load order only: used by ./boot-services
+import '@main/core/prompt-library/service' // load order only: used by ./boot-services
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
 import {
-  disposeAcpRuntimeProcess,
   getAcpRuntimeClient,
-  initializeAcpRuntimeProcess,
   peekAcpRuntimeClient,
 } from '@main/core/acp/controller'
-import {
-  disposeAgentConfigRuntimeProcess,
-  initializeAgentConfigRuntimeProcess,
-} from '@main/core/agent-config/controller'
-import { clearAgentAuthExpired, markAgentAuthExpired } from '@main/core/agent-config/runtime-process/host'
-import { setAcpRuntimePorts } from '@main/core/acp/runtime-process/host'
-import type { AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns'
-import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge'
-import {
-  revertPointStartedAt,
-  setConnectionConfigRootResolver,
-  setSessionStatusFeed,
-} from '@main/core/session-timeline/service'
-import { connectionConfigRoot, managedConfigRoot, setSubscriptionMigrationPreparation } from '@main/core/agents/harness-connections'
-import { prepareSubscriptionMigration } from './core/sessions/subscription-migration'
-import { setSessionCancel, setSessionWake } from '@main/core/session-timeline/write-bridge'
+import '@main/core/agent-config/controller' // load order only: used by ./boot-services and ./boot-shutdown
+import '@main/core/agent-config/runtime-process/host' // load order only: used by ./boot-prepare
+import '@main/core/acp/runtime-process/host' // load order only: used by ./boot-prepare
+import '@main/core/acp/agent-status-bridge' // load order only: used by ./boot-shutdown
+import '@main/core/session-timeline/service' // load order only: used by ./boot-prepare and ./boot-services
+import '@main/core/agents/harness-connections' // load order only: used by ./boot-services
+import './core/sessions/subscription-migration' // load order only: used by ./boot-prepare
+import '@main/core/session-timeline/write-bridge' // load order only: used by ./boot-services
 import { setOtherMachines } from '@main/core/sessions/session-family'
 import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
 import { hasPendingTaskNames, loadTaskNames, setTaskNamer, setTaskNameOwner } from '@main/core/sessions/task-name'
@@ -254,8 +209,8 @@ import { answerAppCall } from '@main/core/extensions/app-call-from-machine'
 export { spawnAgentForExtension } from '@main/core/extensions/extension-agents'
 export { answerAppMessage, answerAppCall, setAgentSessionHost }
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
-import { flushLogWrites, setLogFileOwner } from '@main/lib/file-logger'
-import { setSessionMessageOutboxReady } from '@main/core/sessions/session-message-router'
+import { setLogFileOwner } from '@main/lib/file-logger'
+import '@main/core/sessions/session-message-router' // load order only: used by ./boot-database
 import { sessionProcess } from '@main/core/sessions/session-process'
 export { sessionProcess }
 // #7341 第二步 项目跨设备:`projects.*` 的项目群四件事由宿主接上实现(对照 / 登录态 / 云端都在宿主那边);
@@ -280,7 +235,7 @@ export {
   type SessionAction,
   type SessionCallerContext,
 }
-import { checkpointEmdashPlatformSession } from '@main/core/acp/emdash-platform-injector'
+import '@main/core/acp/emdash-platform-injector' // load order only: used by ./core/sessions/host-session-feeds
 // 模型目录第二遍探测的占位中转凭据 —— 实现住在宿主 bundle(要用 engine-injection-contract 与
 // capability-bundle),会话页这边只留注入口。不注册 = 第二遍与第一遍完全一样,目录退回「未登录」。
 export {
@@ -375,65 +330,55 @@ export function setExtensionHostWindowChannel(channel: ExtensionHostWindowChanne
     pushContext: pushContextToAllSurfaces,
   })
 }
-import { reconcileResourceSampler, stopResourceSampler } from '@main/core/resource-monitor/resource-sampler'
-import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/core/dependencies/dependency-managers'
-import { warmBundledMise } from '@main/core/dependencies/mise-installer'
+import '@main/core/resource-monitor/resource-sampler' // load order only: used by ./boot-lifecycle
+import '@main/core/dependencies/dependency-managers' // load order only: used by ./boot-lifecycle
+import '@main/core/dependencies/mise-installer' // load order only: used by ./boot-lifecycle
 import { ensureAgentInstalled } from '@main/core/agents/ensure-agent-installed'
-import { projectManager } from '@main/core/projects/project-manager'
-import { runtimeManager } from '@main/core/runtime/runtime-manager'
-import { appScope } from '@main/app/app-scope'
-import { sessionEvents } from '@main/core/sessions/session-events'
+import '@main/core/projects/project-manager' // load order only: used by ./agent-session-start
+import '@main/core/runtime/runtime-manager' // load order only: used by ./boot-shutdown
+import '@main/app/app-scope' // load order only: used by ./boot-shutdown
+import '@main/core/sessions/session-events' // load order only: used by ./core/sessions/host-session-feeds
 import { type AgentEvent } from '@shared/core/agents/agentEvents'
-import {
-  type AgentStatusChange,
-  type SessionScope,
-} from '@shared/core/sessions/sessionEvents'
 import { log } from '@main/lib/logger'
-import { events } from '@main/lib/events'
-import { beginSessionLifeHostQuit, installSessionLife, sessionLife } from '@main/core/sessions/session-life'
-import { admitCreationTurns, bindIdentityThenCreate, claimIdentityCreation } from '@main/core/sessions/session-life-creation'
-import { unbindSessionAgent } from '@main/core/sessionpage/sessionpage-session-agent'
-import { isLifeSession, lifeSessions, lifeStore } from '@main/core/sessions/session-pending'
-import { sessionLifeSources } from '@main/core/sessions/session-life-host'
-import { nativePendingInputLookup } from '@main/core/sessions/session-pending-history'
-import { createAcpLegAdapter } from '@main/core/acp/session-life-acp'
-import { forkStore, runtimeFork, runtimeForks, runtimeForksOf } from '@main/core/sessions/session-life-forks'
-import { sessionOwnedBy } from '@main/core/sessionpage/sessionpage-session-agent'
-import { sessionLifeViewChannel } from '@shared/core/sessions/sessionEvents'
-import type { LifeStatus, LifeView } from '@shared/core/sessions/session-life'
-import { guguNodeTarget, installGuguNode } from './core/pty/gugu-node'
+import '@main/lib/events' // load order only: used by ./boot-lifecycle
+import { sessionLife } from '@main/core/sessions/session-life'
+import '@main/core/sessions/session-life-creation' // load order only: used by ./agent-session-start
+import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./agent-session-start
+import '@main/core/sessions/session-pending' // load order only: used by ./core/sessions/host-session-feeds
+import '@main/core/sessions/session-life-host' // load order only: used by ./boot-lifecycle
+import '@main/core/sessions/session-pending-history' // load order only: used by ./boot-lifecycle
+import '@main/core/acp/session-life-acp' // load order only: used by ./boot-lifecycle
+import '@main/core/sessions/session-life-forks' // load order only: used by ./boot-lifecycle
+import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./boot-lifecycle
+import '@shared/core/sessions/sessionEvents' // load order only: used by ./boot-lifecycle
+import './core/pty/gugu-node' // load order only: used by ./boot-prepare
 import { createStageLedger } from '@main/lib/stage-ledger'
 import { createHostSessionControls } from './core/sessions/host-session-controls'
 import { openProject } from '@main/core/projects/operations/openProject'
 import { withRpcLogging } from '@main/lib/rpc-logging'
 import { pluginIdForAgentType } from '@gugu/core/agentTypes'
 import { reloadEmdashSession, type ReloadNativeSession } from './core/sessions/session-reload'
+import { recoverInterruptedSessionHostWork } from './boot-recovery'
+import { initializeSessionHostDatabase } from './boot-database'
+import { prepareSessionHost, type SessionHostBootOptions } from './boot-prepare'
+import { connectSessionHostServices, initializeSessionHostSettings, prepareSessionHostApps } from './boot-services'
+import { createSessionHostShutdown } from './boot-shutdown'
+import { createHostExtensionApps, sweepExtensionSessionLeftovers } from './core/extensions/host-extension-apps'
+import {
+  installExtensionAgentChangeFeed,
+  installPlatformCheckpointFeed,
+  installSessionsGoneFeed,
+  onAgentStatus,
+  onSessionsGone,
+  publishSessionLifeView,
+} from './core/sessions/host-session-feeds'
+export { agentStatusSnapshot, onSessionLifeView, sessionLifeStatusOf } from './core/sessions/host-session-feeds'
+export { onAgentStatus, onSessionsGone }
+import { initializeSessionHostProxy, installSessionHostLifecycle, startSessionHostReconciliation } from './boot-lifecycle'
 
 // The full router, re-exported so the host's renderer IPC bridge can type the surface.
 export const emdashRpcRouter = rpcRouter
 export type EmdashRpcRouter = typeof rpcRouter
-
-/**
- * ELECTRON-28 API GAP SHIM. The session backend's browser-webcontents-registry calls `Session.clearData(...)` — an
- * API added in Electron 37. On the host's Electron 28 it is `undefined`, so the in-app browser's "clear
- * browsing data" path would throw at runtime. We feature-detect it once and, if absent, install a
- * best-effort polyfill on the Session PROTOTYPE mapping `clearData` onto the Electron-28 primitives
- * `clearStorageData` + `clearCache`.
- *
- * ADDITIVE + app-global-safe: Electron 28 genuinely lacks `clearData`, and the host never calls it, so
- * adding the method to the shared prototype can only enable the session backend's path — it cannot change host
- * behavior. Shims RUNTIME behavior WITHOUT editing the calling site (the typecheck side is handled by
- * emdash-ambient.d.ts). The one accepted degradation is LOUD.
- */
-function installSessionClearDataShim(): void {
-  if (installClearDataPolyfill(electronSession.defaultSession)) {
-    log.warn(
-      '[sessionpage] Session.clearData absent (Electron < 37) — installed best-effort polyfill ' +
-        '(clearStorageData + clearCache). The in-app browser data-clear degrades gracefully; some ' +
-        'site-data types may be over/under-cleared until the host upgrades Electron.',
-    )
-  }
-}
 
 /**
  * Boots the session backend MODULE inside the host's already-ready main process — its ordered
@@ -483,448 +428,43 @@ async function maybeStartDevWsHost(): Promise<HostIpc | null> {
   return server.hostIpc
 }
 
-export type SessionHostBootOptions = {
-  hostIpc: HostIpc
-  /** 只有 Electron 窗口宿主为 true:<webview> 准入、扩展桥、内置浏览器分区。无头宿主 false。 */
-  browserFeatures: boolean
-}
+export type { SessionHostBootOptions } from './boot-prepare'
 
 /**
  * 宿主无关的 boot 核心:Electron 桌面 app 与无头宿主共用同一序列,只在 browserFeatures 上分叉。
  */
 export async function bootSessionHostCore(options: SessionHostBootOptions): Promise<void> {
-  options = { ...options, hostIpc: withDatabaseActivity(options.hostIpc) }
-  setHostIpc(options.hostIpc)
-  setWorkspaceRestorer((projectId, workspaceId) =>
-    workspaceBootstrapService.ensureWorkspaceSetupForWorkspace(projectId, workspaceId)
-  )
-  const authExpiryWriter: AuthExpiryWriter = {
-    mark: markAgentAuthExpired,
-    clear: clearAgentAuthExpired,
-    log: (message, detail) => log.warn(message, detail),
-  }
-  agentHookService.setAuthExpiryWriter(authExpiryWriter)
-  setAcpRuntimePorts({ authExpiryWriter, revertBoundary: revertPointStartedAt })
-  setSubscriptionMigrationPreparation(prepareSubscriptionMigration)
-  setAgentScheduleDelivery(messageSessionDeliveryFrom)
-  setProgramSurfaceBridge({ answerCall, stopPageWatches })
-  // 经网络连进来的线(别的电脑、手机)开的时间线 / 会话列表订阅,线断了一并拆:寿命跟着连接走,❌ 另设保活。
-  options.hostIpc.onConnectionClosed?.(releaseSubscriptionsOf)
-  // #2558 一条线断了,它正在放的首轮附件不会再放完:那几句照已放好的发出,❌ 一直等。
-  options.hostIpc.onConnectionClosed?.(releasePlacementsOf)
-  const { ipcMain } = options.hostIpc
-  const { browserFeatures } = options
-  const migrateAgentHomes = browserFeatures || HEADLESS_SERVER
-  const priorProfile = migrateAgentHomes && captureAgentHomeUpgradeProfile(app.getPath('userData'))
-  // 首启默认组(161 10-15):这个 profile 是不是第一次启动,只有在任何东西建出 App 的记录目录之前才看得出来 —— 所以最先。
-  // 只归桌面和咕咕 server(first-run-apps.ts `firstRunAtBoot`):网页版的无头宿主不记、不装。
-  const firstRun = firstRunAtBoot(browserFeatures)
-  firstRun.noteProfile(app.getPath('userData'))
-  // --- Electron-28 API gap shim FIRST — before any code path can touch a Session (index.ts:0). ---
-  if (browserFeatures) installSessionClearDataShim()
+  const { ipcMain, firstRun, migrateAgentHomes, priorProfile, browserFeatures } = prepareSessionHost(options, HEADLESS_SERVER)
 
-  // --- Webview admission control (#2374). Idempotent: the host installs it as soon as it loads
-  // this module (main.ts), because a policy that only exists once an optional boot succeeds would
-  // turn deny-by-default into allow-by-default exactly when something has already gone wrong.
-  // Repeated here so any caller of this entry gets it regardless of how it was reached.
-  if (browserFeatures) registerWebviewAttachPolicy()
-
-  // --- 网页预览的文件供给(#6156)。scheme 在宿主 main.ts 里早于 app ready 注册,handler 装在
-  // 这儿,因为只有到这一步才拿得到工作区。无头宿主没有 protocol,所以跟着 browserFeatures 走。
-  if (browserFeatures) setupPreviewProtocol()
-
-  // --- The half of the bridge that ANSWERS (#2374). Every `window.gugu.*` call is an
-  // `ipcRenderer.invoke` on this channel, so without this line the handler does not exist and
-  // EVERY call fails with「No handler registered for 'gugu-ext:call'」—— which is exactly what
-  // shipped: the function was defined and never called, so no extension could read a file, set
-  // its title, or learn its own context. It went unnoticed because a surface that can draw its
-  // own HTML still LOOKS fine, and the examples' empty states ("这个工作副本里没有 .sql 文件")
-  // are the same words they print when every call fails. ❌ 别把「面画出来了」当成「桥通了」。
-  if (browserFeatures) registerExtensionBridge()
-
-  // @@@4467 任务结束的**第二条腿**:PTY 会话归 SessionMount 自己 destroyAll,ACP 会话活在 ACP worker 里,
-  // 只认它自己的 stopSession —— 而平台令牌的结清正挂在那个 stop 上(runtime 停记录 → 通知宿主 release →
-  // 删 0600 settings 文档 + 清续期定时器)。少这条腿,归档在用户眼里结束了,凭证还留在盘上。
-  // 由组合根接线(与 setEmdashPlatform* 那批同形):session-main 的中心件不该静态引 ACP host 的模块级 scope。
-  // ⚠️ worker 没起就什么都不做:那意味着一条 ACP 会话都不存在,把它叫醒等于收尾自己制造出要收的东西。
-  setSessionAcpSessionStopper(async ({ sessionId }, mode) => {
-    const [row] = await db
-      .select({ runtime: sessions.runtime })
-      .from(sessions)
-      .where(eq(sessions.id, sessionId))
-      .limit(1)
-    // Archive already went through session-life (archiveOneLocked) before the workspace is torn down.
-    if (row?.runtime !== 'acp' || mode === 'archive') return
-    await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'user-stop' })
-  })
-
-  // --- The half of the bridge that acts (#2374). Installed here rather than beside the attach
-  // policy because it is not a gate: with it missing, an allowed action throws「host is not
-  // installed」and the extension is told it failed. ❌ 别把它挪到能静默缺席的地方。
-  if (browserFeatures) installExtensionBridgeRelay()
-
-  // --- 咕咕自带的 Node 摆上 agent 的 PATH(gugu-node.ts):早于任何会话起来。装不上只少了这一样,响亮记一笔、不挡启动。
-  try {
-    const target = guguNodeTarget(process.env, process.execPath)
-    installGuguNode(target)
-    log.info('gugu-node installed', target)
-  } catch (error) {
-    log.warn('gugu-node could not be installed: agents here get no gugu-node to run scripts with', { error: String(error) })
-  }
-
-  // --- DB first (index.ts:112-122). Migrations run here; controllers assume a migrated DB. ---
-  // task → session(DESIGN §4.2):迁移前整库备份 → 段 1(0032,在 initializeDatabase 里)→ 段 2(库外:tmux 名、
-  // 名册、浏览器分区、无主附件)。段 2 必须赶在任何会话恢复、tmux 重连、名册加载、浏览器会话之前,并且等启动时
-  // 那次 tmux 后台清扫落定(改名改到一半被它看见会收掉后台)。段 2 失败不拦启动:不写 .done、下次重试,失败项响亮记下。
-  await backupBeforeTaskToSession(sqlite, resolveDatabasePath())
-  await backupBeforeSessionNaming(sqlite, resolveDatabasePath())
-  // The turns only the old turn table holds go into the session journals before a migration drops that table. A
-  // failure stops the start here, loudly, before the drop: the next start tries again.
-  try {
-    const { exportStoredTurnsToJournals } = await import('./core/sessions/session-journal-export')
-    await exportStoredTurnsToJournals(sqlite, app.getPath('userData'))
-  } catch (error) {
-    log.error('sessionJournal: export failed; the database is not migrated until it succeeds', { error: String(error) })
-    throw error
-  }
-  await initializeDatabase()
-  const { migrateCustomModelConnections, dropRemovedConnectionKeys } = await import('./core/agents/custom-models')
-  migrateCustomModelConnections()
-  // #3428:先前删掉的连接只打了「已删除」,key 还留在加密存储里。幂等,失败不拦启动。
-  try {
-    await dropRemovedConnectionKeys()
-  } catch (e: unknown) {
-    log.warn('failed to drop the keys of removed connections', e)
-  }
-  await runPendingAssistantProjectCleanup(true)
-  // #609 已有的、登记在 ~ / task-home / GUGU_HOME 底下的项目改成 workspace(会话随之列进「任务」);幂等,失败不拦启动。
-  try {
-    const demoted = migrateProjectKind(path.join(app.getPath('userData'), 'project-kind-migration.json'))
-    if (demoted.length > 0) log.info('project-kind: app-kept directories are workspaces now', { demoted })
-  } catch (error) {
-    log.error('project-kind: migration failed; retrying next start', { error: String(error) })
-  }
-  // @@@canonical-path 记录里的路径只留一种写法(别名 `accounts/<id>` → `account` 等);幂等,失败不拦启动、下次重试。
-  try {
-    const { moved, conflicts } = migrateCanonicalPaths(path.join(app.getPath('userData'), 'canonical-path-migration.json'))
-    if (moved.length > 0 || conflicts.length > 0) {
-      const outputs = await migrateSessionOutputPaths(moved)
-      await loadHarnessConfigRoots()
-      const claude = await copyClaudeHistoryForMovedFolders([managedConfigRoot('claude')], moved)
-      log.info('canonical paths: records now in their one spelling', { moved: moved.length, conflicts: conflicts.length, outputs, claude })
-    }
-  } catch (error) {
-    log.error('canonical paths: migration failed; retrying next start', { error: String(error) })
-  }
-  await tmuxBackendStartupSweepSettled()
-  await runTaskToSessionOnce({ db: sqlite, userData: app.getPath('userData') }).then(
-    (summary) => { if (summary) log.info('task-to-session: segment 2 done', { summary }) },
-    (error: unknown) => log.error('task-to-session: segment 2 failed; retrying next start', { error: String(error) })
-  )
-  // 名字层(0033 之后):存着的 JSON 与库外文件里的旧键名改成新的。新代码只认新名字,所以同样赶在一切读者之前。
-  await runSessionNamingOnce({ db: sqlite, userData: app.getPath('userData') }).then(
-    (summary) => { if (summary) log.info('session-naming: segment 2 done', { summary }) },
-    (error: unknown) => log.error('session-naming: segment 2 failed; retrying next start', { error: String(error) })
-  )
-  // 开门即已迁完(退役的 lifecycle 条目在门里先迁走);同上面两段一样不等占用判定。
-  await setSessionMessageOutboxReady()
-  // session-life: the single owner of ACP session lifecycle. Installed before any entry can deliver; the host signs
-  // it in once its account is known.
-  installSessionLife({
-    sessions: lifeSessions,
-    store: sessionId => runtimeFork(sessionId) ? forkStore : lifeStore,
-    adapter: sessionId => createAcpLegAdapter(sessionId, runtimeFork(sessionId)),
-    forks: runtimeForksOf,
-    allForks: runtimeForks,
-    parentOf: sessionId => runtimeFork(sessionId)?.parentId ?? null,
-    ownedBy: (sessionId, userId) => sessionOwnedBy(sessionId, process.env, userId),
-    markRead: row => sessionLifeSources.markRead(row),
-    reportFailure: (rows, cause) => sessionLifeSources.reportFailure(rows, cause),
-    nativeInputs: sessionId => nativePendingInputLookup(sessionId),
-    publish: view => {
-      events.emit(sessionLifeViewChannel, view)
-      for (const cb of lifeViewSubscribers) cb(view)
-    },
-    removed: sessionId => log.info('session-life: session removed', { sessionId }),
-    failed: (sessionId, error) => log.error('session-life: failure', { sessionId, error: String(error) }),
-    logger: log,
-    now: Date.now,
-  })
-  if (migrateAgentHomes) initializeAgentHomeUpgrade(priorProfile)
+  await initializeSessionHostDatabase()
+  installSessionHostLifecycle(publishSessionLifeView, migrateAgentHomes, priorProfile)
   // Task names: a bound task is named by its roster identity (task-name.ts). The roster keys were just
   // renamed above, and every reader of a name below (search backfill first) needs the projection.
   await loadTaskNames()
   await loadAcpForkHandshakes()
-  // #6892 起任何 agent / worker 之前问一次系统代理,只补给 agent 与安装器(egress/harness-proxy.ts)。
-  log.info('[session-host] system proxy for agent processes', await resolveSystemProxy((url) => electronSession.defaultSession.resolveProxy(url)))
+  await initializeSessionHostProxy()
 
-  // @@@5080 收残之前先问一句:这份数据目录现在还有别的活宿主在用吗?
-  //
-  // 下面这几段做的是「上一个进程死了,收干净它的残留」,判据是「我刚启动」—— 那句话只在
-  // **一台机器一个宿主**时等于「库里标着正在跑的都是残留」。owner 定的用法(不同时开两个;
-  // 真要开两个就各用各的位置)让这个前提成立,但那是纪律不是闸:不小心开了两个时,
-  // 后果是**静默且不可撤的** —— 另一个宿主正在干活的 agent 被判停、正在发的消息被判失败。
-  //
-  // 两边的代价不对称:收不了残 = 几行状态过时,下次独占启动会收掉;误收别人的 = 数据损坏。
-  // ⇒ 有人占着就**跳过并喊一声**,❌ 不硬收。
-  const dataDir = app.getPath('userData')
-  const occupancy = dataDirHeldByAnotherHost(dataDir)
-  // Terminal records to read once at boot; the persisted facts are read here, before the sweep settles their status.
-  let updateInterrupted: string[] = []
-  let lastExit: ReturnType<typeof takeLastExit> = { reason: 'unclean', at: null }
-  let presenceReconciliation = Promise.resolve()
-  // 先宣告再收残:占用判定明确排除本进程的 pid,所以宣告不会让自己跳过自己的收残;
-  // 而先宣告能把「两个宿主几乎同时开机、都读到『没人占』」的窗口收窄到写文件那一瞬。
-  // (❌ 不为此上文件级互斥锁:那一瞬撞上的后果 = 退回今天的行为,不是新的损坏。)
-  claimDataDir(dataDir)
-  if (occupancy.held) {
-    log.warn(
-      `[session-host] 这份数据目录正被另一个活着的宿主(pid ${occupancy.byPid})使用 —— `
-        + '跳过开机收残,以免把它正在跑的会话判成停止、正在发的消息判成失败。'
-        + '两个宿主要同时跑就各配各的 GUGU_TASK_HOST_USER_DATA。'
-    )
-  } else {
-    // 用量页的运行区间:上一个进程没来得及收口的,按它最后一次心跳收 —— 与下面的状态收残同一道闸
-    // (别的活宿主占着这份数据目录时,它那几段区间还开着是对的)。
-    sessionBootTasks.runSync('run-interval-sweep', '', closeInterruptedRunIntervals)
-    // 收残只收引擎随上一个进程没了的会话;在 tmux 里活下来的照旧在跑。tmux 只问这一次,所有会话按同一份列表判。
-    // 没有服务器由下层明确返回空集;读取失败不授权把未知的存活状态写成已停止。
-    const tmuxSessionNames = await listTmuxSessionNames(new LocalExecutionContext()).catch((error: unknown) => {
-      log.error('[session-host] 无法读取 tmux 会话清单，保留原会话状态', { error: String(error) })
-      return null
-    })
-    if (tmuxSessionNames !== null) {
-      lastExit = takeLastExit(dataDir)
-      updateInterrupted = await sessionBootTasks.run('status-sweep', '', () => agentStatusWriter.settleAfterRestart(tmuxSessionNames, lastExit.reason)) ?? []
-      // The turns the last host died in: what they had streamed goes to the journal, as stopped, before any session runs.
-      await sessionBootTasks.run('running-turn-sweep', '', commitLeftRunningTurns)
-      presenceReconciliation = reconcileSurvivorsWithPresence(tmuxSessionNames)
-    }
-    // 上一个进程投到一半就没了的消息：现在认领为「结果未知」终态（不能重投，只能如实说）。
-    // 必须在任何人看见会话之前做完 —— 正常在途不经过这里，所以新建会话不会闪这条提示。
-    sessionBootTasks.runSync('dispatch-sweep', '', claimInterruptedDispatches)
-    sessionBootTasks.runSync('deferred-sweep', '', claimInterruptedDeferredMessages)
-  }
-  searchService.initialize()
-  workspaceFileIndexService.initialize()
-  // 分区改名后的目录搬迁:必须赶在任何浏览器会话打开之前(下面注册 RPC 之前)同步做完,见函数注释。
-  if (browserFeatures) migrateLegacyBrowserPartitionDirs()
-
-  // #6387 上一次运行的会话都已随进程结束:只清它们冻结的扩展副本。App 数据只随明确卸载清除。
-  // 放在任何会话启动之前,才保证清的都是没人在用的。
-  try {
-    sweepExtensionSessionLeftovers()
-  } catch (e: unknown) {
-    log.warn('extensions: failed to sweep session leftovers', { error: e })
-  }
-
-  // 预装 App(工作区等)随包带来,每次启动按这一版装一遍(preinstalled-apps.ts)。放在后台拉起之前:
-  // 预装 App 若声明了 background,也要在下面那一步被拉起来。
-  try {
-    ensurePreinstalledApps()
-  } catch (e: unknown) {
-    log.warn('extensions: failed to install preinstalled Apps', { error: e })
-  }
-
-  // 已启用且声明了 background 的扩展,在这里就把后台拉起来 —— ❌ 不能等第一个 tab 打开。
-  // 「跨会话共享的活实例」的意思正是它不依赖任何 tab:番茄钟要在你还没打开它那一格的时候
-  // 就已经在走。放在这里而不是更早,是因为它要读扩展目录与启用名单,那两样属于已 boot 的服务。
-  try {
-    syncExtensionBackgrounds()
-  } catch (e: unknown) {
-    // 说出来而不是让 app 起不来:一个扩展的后台起不来,不该连累整个会话页。
-    log.warn('extensions: failed to start backgrounds', { error: e })
-  }
-
-  // 首启默认组(owner 10-16「为什么会有安装这一步,而不是一启动就装好了」):新 profile 的那几个 gugu 自己的 App,main 一起来
-  // 就在后台从下载站装,和登录并行 —— ❌ 等(boot 不等它),❌ 弹任何东西;没装完的下次启动接着装(first-run-apps.ts)。
-  firstRun.start()
-  // 市场 App 自动更新(owner 10-19,照 VS Code):起来就去下载站取一次目录,之后每次取回来变了都更新一遍(auto-update-apps.ts)。
-  autoUpdateAtBoot(browserFeatures)
-
-  // 这里不做遥测初始化:原有的 PostHog 埋点(56 个事件)2026-09-10 整套拆除 ——
-  // owner:「他是个美国人的服务吗?感觉我很多软件用户是国内的,这种数据外流可能不安全」。
-  // 那条管子默认是开的,只差构建时传一个 key 就会往美国发;所以是拆,不是藏开关。
-
-  // --- Eager service .initialize()/.start() block (index.ts:146-156). ---
-  projectSettingsService.initialize()
-  prSyncScheduler.initialize()
-  stopActivityCollector = installActivityCollector()
-  automationsService.start()
-  appService.initialize()
-  await appSettingsService.initialize()
-  // 「终端」开关还没定值(升级上来的第一次启动)就按老用户迁移规则算一次写回,渲染层与新会话都读这一份。
-  await settleTerminalEnabled().catch((e: unknown) => log.warn('terminal setting: migration failed; it stays off until set', { error: e }))
-  // #2548 一张表侧栏的第一次启动:项目里置顶的会话一并固定到左侧栏(标记守着,只一次)。失败不拦启动:标记没写,下次启动重来。
-  try {
-    upgradeProjectPinsToSidebarOnce()
-  } catch (e) {
-    log.error('sidebar pin upgrade failed; it runs again on the next start', { error: e })
-  }
-  applyKeyboardSettings(await appSettingsService.get('keyboard'))
-  setBrowserCorsRelaxationSettings(await appSettingsService.get('browser'))
-  await promptLibraryService.initialize()
-  // 写入者先于任何事件来源就位:它订 hook 总线,births / 收残 / 回收都经它(spec agent-status-writer)。
-  setAgentNotificationOpener(openLink)
-  agentStatusWriter.initialize(agentHookService)
-  installSessionsGoneFeed()
-  onSessionsGone((scope) => {
-    agentStatusWriter.forget(scope)
-    sessionBootTasks.clearTask('sessionId' in scope ? scope.sessionId : scope.projectId)
-  })
-  agentStatusWriter.on('agent:status', ({ sessionId, reading }) => {
-    noteDatabaseActivity()
-    if (reading.status === 'idle' && reading.detail === 'done') sessionBootTasks.clearTask(sessionId)
-  })
-  agentHookService.initialize().catch((e: unknown) => {
-    log.error('Failed to start agent event service:', e)
-  })
-
-  // --- Wire surface #2: ACP + agent-config runtime workers (index.ts:159-165). ---
-  initializeAcpRuntimeProcess().catch((e: unknown) => {
-    log.error('Failed to start ACP runtime process:', e)
-  })
-  initializeAgentConfigRuntimeProcess().catch((e: unknown) => {
-    log.error('Failed to start agent-config runtime process:', e)
-  })
-  acpAgentStatusBridge.initialize()
-  installPlatformCheckpointFeed()
-  // #6334 用量页的运行时长底账:同一条 'agent:status' 输出的第二个订阅者,外加每分钟一次与
-  // agent_status 列的对账(补上不经过那条事件的状态写入:出生即 working、restart)。
-  installRunIntervalRecorder({ agentStatus: agentStatusWriter, sessionEvents })
-  // 附带(defer:推迟到对方下次进入运行中时再送):同一条输出的又一个订阅者 —— 会话进入运行中那一刻,把挂着的附带按普通发送投出去。
-  // RPC and the first usable host path do not wait for presence I/O. Only deferred delivery
-  // must read the corrected snapshot (or the retained stored reading after the scan's deadline).
-  void presenceReconciliation.then(() => {
-    sessionBootTasks.runSync('deferred-install', '', () => installDeferredMessageDelivery(agentStatusWriter, {
-      enqueue: ({ sessionId, messageId, text }) => sessionLife().enqueue({ sessionId, messageId, text, kind: 'session-direct' }).state,
-    }))
-  })
-  // spec idle-reclaim:同一条输出的第三个订阅者 —— 空闲满 10 分钟、不在屏上的会话停掉进程,任务放回重启后的样子。
-  installIdleReclaim({ agentStatus: agentStatusWriter })
-  // @@@4068 — same funnel, second consumer: tell extension surfaces that an agent moved.
-  // Subscribed here rather than inside the bridge because a static import of agentHookService
-  // there would drag the conversation/DB stack into the bridge's module graph — the reason
-  // `listAgents` imports its reader lazily. Must run AFTER the same two initializers above.
-  if (browserFeatures) installExtensionAgentChangeFeed()
-  // 手机端「跨页提醒」与会话列表的实时状态,读的是同一条 tap ——
-  // ❌ 不再自造第二份「事件 → 状态」的推导(#3961 的教训:同形拷贝各改各的,
-  // 于是有一份永远是旧的)。注入而不是 import:session-timeline 那条链被本模块 import,
-  // 反向直接引会成环。必须在上面两个初始化之后,否则订到的是一条还没活的频道。
-  // ⚠️ 不跟着 browserFeatures 走:那道开关管的是浏览器 tab 扩展面,
-  // 而手机看管页的状态与它无关 —— 挂上去等于「没开扩展就看不到 agent 在跑」。
-  setSessionStatusFeed(onAgentStatus)
-  // 跑在非原生订阅连接上的 Claude 会话,记录在连接自己的配置根里:交给时间线服务去那里找(同样是注入,免得成环)。
-  setConnectionConfigRootResolver(connectionConfigRoot)
-  // 手机端往一条**已经不活**的 ACP 会话里回话时,先按桌面端同一条「唤醒」把引擎拉起来。
-  // 同样是注入(write-bridge 被本模块经 session-timeline 引着,反向 import 成环)。
-  setSessionWake(ensureEmdashSession)
-  // 手机端的「停止」= 桌面端删忙 agent 用的同一条取消口(ACP cancel / 终端腿中断键),❌ 不另写一份。
-  setSessionCancel(cancelEmdashTurn)
-  // 资源库 → MCP 关掉的内置工具组:咕咕那台 server 每次有客户端连上都现读这一份。
-  setGuguToolsOffReader(() => mcpLibraryService.guguToolsOff())
-
-  // 这里原先是旧账号体系的会话恢复 + 「OAuth 拿到的 GitHub token 落库」那条登记。
-  // 整条链只有那套账号自己的登录服务能触发,咕咕里进不去 —— 2026-09-10 连同子系统一起拆。
-  // 咕咕现在接 GitHub 只有两条路:gh CLI 导入、设备码流程,都不经过这里。
-  // ⚠️ 库里可能存着 credentialSource='emdash_oauth' 的老账号行,**读的那一侧照旧认它**。
-  //
-  // 拆子系统要把它留下的东西一起收干净:那套账号把会话令牌加密存在 app_secrets 的
-  // `emdash-account-token` 下。代码没了,那一行还在 —— 一份谁也不会再用、也没人会去清的凭据。
-  // 一条按主键的 DELETE,没有就是空操作。
-  void encryptedAppSecretsStore.deleteSecret('emdash-account-token').catch((e: unknown) => {
-    log.warn('failed to drop the retired account token', e)
+  const { updateInterrupted, lastExit, presenceReconciliation } = await recoverInterruptedSessionHostWork()
+  prepareSessionHostApps(browserFeatures, firstRun, sweepExtensionSessionLeftovers)
+  await initializeSessionHostSettings(setStopActivityCollector)
+  connectSessionHostServices({
+    browserFeatures, presenceReconciliation, installSessionsGoneFeed, onSessionsGone,
+    installPlatformCheckpointFeed, installExtensionAgentChangeFeed, onAgentStatus,
+    ensureEmdashSession, cancelEmdashTurn,
   })
 
   // --- Surface #1: the RPC router registration (index.ts:183). ---
   registerRPCRouter(rpcRouter, app.isPackaged ? ipcMain : withRpcLogging(ipcMain))
 
-  // --- Post-registration reconcilers (index.ts:185-215). Fire-and-forget. ---
-  void reconcileResourceSampler()
-  const discover = () => {
-    // Optional startup work, like the inventory: the first agent install should not pay mise's first launch.
-    void warmBundledMise()
-    return ensureAgentDependenciesProbed(localDependencyManager)
-  }
-  discover().catch((e: unknown) => {
-    log.error('Failed to probe dependencies:', e)
-  })
-  // @@@3130 GitHub 账号对账**不在这里跑**。它三步里任何一步碰到已有数据都会写加密存储 →
-  // safeStorage → macOS 钥匙串,而开机时用户可能连登录都还没做,系统会弹窗要开机密码(全新
-  // profile 上那把钥匙其实没有任何东西要解)。改由 githubController.getAccountState 惰性触发
-  // 且只跑一次 —— renderer 的 GithubContext 在 mount 时就查这个 RPC,功能没有损失。
-  // ❌ 别把 reconcile 挪回开机。
+  startSessionHostReconciliation()
 
   await resumeHostUpdate(updateInterrupted, lastExit, app.getVersion())
   // Only arms a timer after boot: no maintenance SQL, connection or worker here.
-  stopDatabaseMaintenance = installDatabaseMaintenance(options.browserFeatures)
-
+  setStopDatabaseMaintenance(installDatabaseMaintenance(browserFeatures))
 }
 
-let stopActivityCollector: (() => void) | null = null
-
-/**
- * Tears down the runtime worker processes the module spawned. The host folds this into its own
- * `before-quit` rather than letting the session backend register its own preventDefault quit handler.
- */
-let disposeEmdashModulePromise: Promise<void> | null = null
-let stopDatabaseMaintenance: (() => Promise<void>) | undefined
-
-async function disposeEmdashModuleOnce(): Promise<void> {
-  // #3884 Before anything below takes away what an engine needs (the headless host has no earlier quit intent).
-  beginSessionLifeHostQuit()
-  stopTaskTurnSearch()
-  stopSessionIndexBackfill()
-  const failures: unknown[] = []
-  const runPhase = async (phase: string, action: () => void | Promise<void>): Promise<void> => {
-    const startedAt = performance.now()
-    log.info(`[shutdown] phase=session-main.${phase} state=started elapsedMs=0`)
-    try {
-      await action()
-      log.info(`[shutdown] phase=session-main.${phase} state=completed elapsedMs=${Math.round(performance.now() - startedAt)}`)
-    } catch (error) {
-      log.error(`[shutdown] phase=session-main.${phase} state=failed elapsedMs=${Math.round(performance.now() - startedAt)} error=${JSON.stringify(String((error as Error)?.message ?? error))}`, error)
-      failures.push(error)
-    }
-  }
-
-  // @@@5080 先撤掉数据目录的占用宣告:留着它,下一个宿主会看到一个 pid 已死的锁 —— 那种锁不会
-  // 误判占用(判据查的是 pid 存活,不是文件在不在),但把自己的东西收干净还是更干净。
-  await runPhase('data-dir-release', () => releaseDataDir(app.getPath('userData')))
-  await runPhase('database-maintenance', async () => {
-    await stopDatabaseMaintenance?.()
-    stopDatabaseMaintenance = undefined
-  })
-  await runPhase('automations', () => automationsService.stop())
-  await runPhase('extension-programs', stopAllExtensionPrograms)
-  await runPhase('agent-hooks', () => agentHookService.dispose())
-  await runPhase('agent-status', () => agentStatusWriter.dispose())
-  await runPhase('resource-sampler', stopResourceSampler)
-  await runPhase('pr-sync', () => prSyncScheduler.dispose())
-  await runPhase('acp-agent-status', () => acpAgentStatusBridge.dispose())
-  await runPhase('project-release', () => projectManager.release())
-  await runPhase('project-dispose', () => projectManager.dispose())
-  await runPhase('runtime-manager', () => runtimeManager.dispose())
-  await runPhase('acp-runtime', disposeAcpRuntimeProcess)
-  await runPhase('agent-config-runtime', disposeAgentConfigRuntimeProcess)
-  await runPhase('module-scope', () => appScope.dispose())
-  await runPhase('local-pty', disposeLocalPtySessions)
-  await runPhase('activity', () => { stopActivityCollector?.(); stopActivityCollector = null })
-  await runPhase('view-state', flushViewState)
-  await runPhase('session-index', stopSessionIndex)
-  await runPhase('database', closeDatabase)
-  await runPhase('logging', flushLogWrites)
-  await flushLogWrites()
-
-  if (failures.length === 1) throw failures[0]
-  if (failures.length > 1) throw new AggregateError(failures, 'session main cleanup failed')
-}
-
-export function disposeEmdashModule(): Promise<void> {
-  // 后台是进程级常驻的,不挂在任何窗口下 —— 拆模块时不收,它就活过了整个会话页。
-  stopAllExtensionBackgrounds()
-  return (disposeEmdashModulePromise ??= disposeEmdashModuleOnce())
-}
+const { disposeEmdashModule, setStopActivityCollector, setStopDatabaseMaintenance } = createSessionHostShutdown()
+export { disposeEmdashModule }
 
 // @@@sessionpage TASKPAGE-FUSION — module-boundary CONTROL-CHANNEL entries (owner #43: the host reaches
 // the session backend ONLY through exported entries, never a deep-import of the ACP runtime internals).
@@ -939,137 +479,9 @@ export function disposeEmdashModule(): Promise<void> {
  * `getAcpRuntimeClient().sendPrompt(...)` call sessionCreate.ts uses; throws (fail-loud) when the target is
  * not a live session so the delivery never silently degrades to a pty write or a durable requeue.
  */
-/**
- * @@@2374 — `gugu_session` app_* 的动作分派。宿主(main.ts)只会把它当成一个不透明的
- * 函数递给 MCP 层:扩展目录与其服务住在会话页这一侧,宿主不该为了装一个工具去
- * 深引会话页的模块图。
- */
-/** D-31 Who asks an install, for its sheet: the agent of that session, by its name here and its id (its face). */
-async function requesterOf(sessionId: string): Promise<{ name: string; agentUserId: string | null }> {
-  const agent = await localAgentForSession(sessionId, process.env).catch(() => null)
-  return { name: agent?.name ?? 'Agent', agentUserId: agent?.gugu_user_id ?? null }
-}
-
-export async function runEmdashExtensionAction(
-  action: unknown,
-  caller: { sessionId?: string; workspaceRoot?: () => Promise<string | null>; hasApp?: (extensionId: string) => Promise<boolean>; signal?: AbortSignal } = {},
-): Promise<unknown> {
-  const sessionId = caller.sessionId
-  const perform = (signal?: AbortSignal) => runExtensionAgentAction(action, {
-    // D-31: an agent's install is asked as an approval in its session — wherever the person follows it — and here too.
-    requestInstallConsent: sessionId
-      ? async (request) => askInstallInSession(sessionId, request, await requesterOf(sessionId), undefined, signal)
-      : requestExtensionInstallConsent,
-    headless: HEADLESS_SERVER,
-    // A Gugu server has no window to tell of an install (161 10-15: it installs Apps too): nothing to wait on there.
-    ...(HEADLESS_SERVER ? { notifyInstalledChanged: async () => undefined } : {}),
-    // 摩擦单 F5: the App run as a hidden page with the context a real open gives it, read back, closed.
-    checkSurface: checkExtensionSurface,
-    appSourcesRoot,
-    ...(caller.workspaceRoot ? { callerWorkspaceRoot: caller.workspaceRoot } : {}),
-    ...(caller.sessionId ? { callerSessionId: caller.sessionId } : {}),
-    // The same id `getContext().session.agentId` names that session's agent by.
-    ...(sessionId ? { callerAgent: async () => (await agentIdsBySession(process.env)).get(sessionId) ?? null } : {}),
-    ...(caller.hasApp ? { callerHasApp: caller.hasApp } : {}),
-  })
-  if (!sessionId) return perform(caller.signal)
-  const { runHumanTool, humanToolPending } = await import('./core/asks/human-tool-wait')
-  return runHumanTool<unknown>(sessionId, 'app_install', caller.signal, perform, humanToolPending)
-}
-
-/**
- * #6387 每个已装扩展带来的 MCP 程序与 skill 目录,不论它此刻能不能给 agent 用 —— 能不能只由
- * `extensionPrograms.agentToolsRefusal` 判:会话开场只取被允许的(#6615),catalog 要看得见被停用 / 撤权的才说得出原因。
- */
-export function emdashExtensionAgentContributions(): {
-  extensionId: string
-  name: string
-  apiVersion: number
-  networkHosts: string[]
-  instructions?: string
-  /** The manifest as installed: what an agent's app_search filters and shows (app-search.ts). */
-  manifest: ExtensionManifest
-  /** Switched on in 「App」: an agent's app_search says a switched-off one is there, and who switches it on. */
-  enabled: boolean
-  rootDir: string
-  dataDir: string
-  digest: string
-  settings: Record<string, string | boolean>
-  settingsInvalid?: true
-  disclosure: 'full' | 'progressive'
-  servers: ExtensionMcpServerContribution[]
-  skillsDir: string | null
-}[] {
-  const service = extensionsService()
-  return service
-    .list()
-    .extensions.map(({ manifest, rootDir: installedDir }) => {
-      // 程序从这一版的副本起、技能从这里读:装、升、卸都是 rename 安装目录,程序 ❌ 能以它为 cwd(Windows 上 EBUSY)。
-      // 不能给 agent 用的扩展既不起程序也不给技能,不冻结副本。副本与程序的版本都按包的内容认:同一版本号重装了
-      // 新代码,就是新副本、新程序(10-06)。
-      const bundleDigest = bundleContentDigest(installedDir)
-      let settings: Record<string, string | boolean> = {}
-      let settingsInvalid: true | undefined
-      try { settings = service.settings(manifest.id) }
-      catch (error) {
-        settingsInvalid = true
-        log.warn('App configuration is invalid; its programs are left out', { extensionId: manifest.id, error })
-      }
-      const rootDir = extensionPrograms.agentToolsRefusal(manifest.id)
-        ? installedDir
-        : ensureSessionSnapshot(installedDir, sessionSnapshotDir(app.getPath('userData'), manifest.id, bundleDigest))
-      return {
-      extensionId: manifest.id,
-      name: manifest.name,
-      apiVersion: manifest.apiVersion,
-      networkHosts: service.grantedHosts(manifest.id),
-      ...(manifest.contributes.instructions ? { instructions: manifest.contributes.instructions } : {}),
-      manifest,
-      enabled: service.isEnabled(manifest.id),
-      rootDir,
-      dataDir: extensionDataRoot(manifest.id),
-      digest: createHash('sha256').update(bundleDigest).update(JSON.stringify(settings)).digest('hex'),
-      settings,
-      ...(settingsInvalid ? { settingsInvalid } : {}),
-      disclosure: service.disclosure(manifest.id),
-      servers: (manifest.contributes.mcpServers ?? []).map((server) => ({ ...server })),
-      skillsDir: manifest.contributes.skills ? path.join(rootDir, manifest.contributes.skills) : null,
-      }
-    })
-}
-
-/** #6615 The programs the extension gateway calls: run by gugu, shared by every session. */
-export function emdashExtensionPrograms(): ExtensionPrograms {
-  return extensionPrograms
-}
-
-/**
- * D-30 「给哪些 agent」 for an App installed here, read live (an App installed mid-session is asked about too): the places on
- * this computer the person gave it at (null: never chose, so every agent), and its identity, which the chats' rows name it by
- * (null without one: it reaches agents only through this computer's places).
- */
-export function emdashAppGiven(extensionId: string): { app: string | null; here: string[] | null } {
-  const service = extensionsService()
-  const identity = service.identityOf(extensionId)
-  return { app: identity ? appKey(identity) : null, here: identity ? service.givenHere(identity) : null }
-}
-
-/** F14 (L7-b) Whether app_check can run here: its hidden page needs a window, and a Gugu server has none. */
-export function emdashExtensionCheckAvailable(): boolean {
-  return !HEADLESS_SERVER
-}
-
-/** The picture guide apps-ui shows: this build's look, drawn in a hidden page (only where app_check can run). */
-export function emdashLookPicture(): Promise<ExtensionPicture> {
-  return lookGalleryPicture()
-}
-
-/** #6387 Frozen bundle copies only; missing installed bundles never authorize deleting App data. */
-function sweepExtensionSessionLeftovers(): void {
-  const { extensions } = extensionsService().list()
-  const userData = app.getPath('userData')
-  pruneSessionSnapshots(userData, new Map(extensions.map(({ manifest, rootDir }) => [manifest.id, bundleContentDigest(rootDir)])))
-}
+const { runEmdashExtensionAction, emdashExtensionCheckAvailable } = createHostExtensionApps(HEADLESS_SERVER)
+export { runEmdashExtensionAction, emdashExtensionCheckAvailable }
+export { emdashExtensionAgentContributions, emdashExtensionPrograms, emdashAppGiven, emdashLookPicture } from './core/extensions/host-extension-apps'
 
 /**
  * #6387 系统交给咕咕的一条链接(gugu://ext/<扩展>/<tab>/…)。不是扩展链接的原样说「不是」,
@@ -1091,74 +503,12 @@ export { reloadEmdashSession, type ReloadNativeSession }
 
 export { applyEmdashSessionModelSelection } from './core/sessions/host-model-selection'
 
-export interface SessionpageAgentSessionStartInput {
-  agentUserId: string
-  /** Existing owner-checked roster binding when replaying an interrupted create. */
-  existingSessionId?: string
-  displayName: string
-  agentType: string
-  projectPath: string
-  /** Set by the authenticated host after checking the provision's assistant role. */
-  assistant?: { deviceId: string; ownerId: string }
-  chatId: string
-  initialText?: string
-  initialPrompt?: string
-  initialMessageId?: string
-  initialChatPublicId?: number | null
-  initialChatKind?: string | null
-  specialFocus?: string | null
-  avatar?: string | null
-  /**
-   * 建的人在创建框里选的模型(#6264),与手机「新建会话」同一套取值:`platform:` 前缀 = 咕咕平台模型,
-   * 其它 = 这家 agent 自家的模型。缺席 = 没选,回落 agent 级选择。
-   */
-  model?: string | null
-  /** 创建框里选的思考强度档位 id(#6264,如 high)。缺席 = 没选,用这家 agent 的默认。 */
-  effort?: string | null
-  /**
-   * 创建框里选的权限模式(#6264,GuguPermissionMode)。缺席 = 没选,按无人值守默认档;
-   * 选了这家 agent 没有的档当场拒,❌ 不静默换档。
-   */
-  permissionMode?: string | null
-  /**
-   * #7199 这个 agent 开子 agent 不指定 harness 时用哪个(child-harness-default.ts)。缺席 = 没配,子 agent 继承它自己的。
-   * 这台机器不认得这个 harness 就当场拒建,❌ 记下一个以后 spawn 才炸的设置。
-   */
-  childHarness?: string | null
-  signal: AbortSignal
-}
-
-export interface SessionpageAgentSessionProvisioned {
-  guguAgentUserId: string
-  chatId: string
-  created: boolean
-  sessionId: string
-  projectId: string
-}
-
-export interface SessionpageAgentSessionProvisioner {
-  (input: {
-    agentUserId: string
-    displayName: string
-    /** The normalized provider used by attachAgentToSession and ACP startSession. */
-    providerId: AgentProviderId
-    projectPath: string
-    chatId: string
-    sessionId: string
-    projectId: string
-  }): Promise<{ guguAgentUserId: string; chatId: string; created: boolean }>
-}
-
-/**
- * Create one durable session and start it through the same ACP runtime used by session-page sessions.
- * The host callback performs the gugu identity/cache/owner projection via provisionSessionpageAgentForSession
- * before the provider session is started, so a successful return always has a live delivery owner.
- */
-// #4182 —— 用任务 bundle 自己的 logger（host-boundary：会话页 bundle 不 import 宿主模块）。
-const agentSessionLog = {
-  info: (fields: Record<string, unknown>, msg: string) => log.info({ scope: 'sessionpage/agent-session', ...fields }, msg),
-  error: (fields: Record<string, unknown>, msg: string) => log.error({ scope: 'sessionpage/agent-session', ...fields }, msg),
-}
+export {
+  startSessionpageAgentSession,
+  type SessionpageAgentSessionStartInput,
+  type SessionpageAgentSessionProvisioned,
+  type SessionpageAgentSessionProvisioner,
+} from './agent-session-start'
 
 /**
  * 把登记过的项目全部打开 —— 渲染层启动时做的那件事(project-manager.ts 的 `_doLoad` → 每个项目 mountProject)。
@@ -1186,159 +536,6 @@ export async function openAllEmdashProjects(): Promise<void> {
  */
 export async function ensureSessionpageAgentInstalled(agentType: string, signal?: AbortSignal): Promise<void> {
   await ensureAgentInstalled(toAgentProviderId(pluginIdForAgentType(agentType)), signal)
-}
-
-export async function startSessionpageAgentSession(
-  input: SessionpageAgentSessionStartInput,
-  provision: SessionpageAgentSessionProvisioner,
-): Promise<SessionpageAgentSessionProvisioned> {
-  const release = claimIdentityCreation(input.agentUserId)
-  try {
-    return await startSessionpageAgentSessionClaimed(input, provision)
-  } finally {
-    release()
-  }
-}
-
-async function startSessionpageAgentSessionClaimed(
-  input: SessionpageAgentSessionStartInput,
-  provision: SessionpageAgentSessionProvisioner,
-): Promise<SessionpageAgentSessionProvisioned> {
-  // #4181 —— 这条链路曾静默挂死 30 分钟以上且零日志。每个阶段落一行，挂点自己报名；
-  // #4184 —— host-owned abort：每个阶段边界检查取消（150s 有界启动预算）。两套互补：测点管可见，abort 管有界。
-  const signal = input.signal
-  const throwIfAborted = () => signal.throwIfAborted()
-  throwIfAborted()
-  const startedAt = Date.now()
-  const mark = (stage: string) =>
-    agentSessionLog.info({ agentUserId: input.agentUserId, stage, elapsedMs: Date.now() - startedAt }, 'agent session start stage — #4181')
-  agentSessionLog.info({ agentUserId: input.agentUserId, agentType: input.agentType, displayName: input.displayName }, 'agent session start begin — #4181')
-  // 目录还没登记 / 隐式任务工作区还没建(没有渲染层的咕咕 server)时当场补齐,见 resolve-agent-session-project.ts。
-  const assistantWorkspace = input.assistant ? await resolveAssistantSessionWorkspace(input.projectPath, {
-    sessionId: input.existingSessionId, assistantId: input.agentUserId, deviceId: input.assistant.deviceId, ownerId: input.assistant.ownerId,
-  }) : null
-  const project = assistantWorkspace?.project ?? await resolveAgentSessionProject(input.projectPath)
-  throwIfAborted()
-  mark('projects-loaded')
-  const opened = projectManager.getProject(project.id)
-    ? { repositoryWorkspaceId: project.repositoryWorkspaceId }
-    : await openProject(project.id).then((result) => {
-      if (!result.success) throw new Error(`session-page project ${project.id} failed to open: ${result.error.type}`)
-      return result.data
-    })
-  mark('project-opened')
-  const repositoryWorkspaceId = assistantWorkspace?.workspaceId ?? opened.repositoryWorkspaceId ?? project.repositoryWorkspaceId
-  if (!repositoryWorkspaceId)
-    throw new Error(`session-page project ${project.id} has no repository workspace to run in`)
-  const provider = toAgentProviderId(pluginIdForAgentType(input.agentType))
-  const existing = input.existingSessionId
-    ? (await getSessions()).find((session) => session.id === input.existingSessionId)
-    : undefined
-  if (input.existingSessionId && (!existing || existing.projectId !== project.id || existing.providerId !== provider || existing.runtime !== 'acp')) {
-    throw new Error(`agent.create cannot resume its bound task ${input.existingSessionId}`)
-  }
-  const sessionId = existing?.id ?? randomUUID()
-  // 在建会话之前解释模型:选了一个这台机器给不了的模型就当场拒,❌ 不静默落成自家模型(那会去烧用户自己的 Key,
-  // 在一台没登录过这家 agent 的服务器上就是 401)。
-  const modelChoice = await resolveCreateModelChoice(provider, 'acp', input.model)
-  throwIfAborted()
-  // 权限模式同理:这家 agent 没声明这一档就当场拒;没选按无人值守默认档。
-  const requestedPermissionMode = input.permissionMode?.trim() || null
-  let permissionMode: GuguPermissionMode = UNATTENDED_SESSION_PERMISSION_MODE
-  if (requestedPermissionMode) {
-    if (!isGuguPermissionMode(requestedPermissionMode)) {
-      throw new Error(`agent.create 权限模式「${requestedPermissionMode}」不是咕咕的权限档`)
-    }
-    if (!agentSupportsPermissionMode(getPlugin(provider).capabilities, requestedPermissionMode)) {
-      throw new Error(`agent.create ${provider} 没有「${requestedPermissionMode}」这一档权限`)
-    }
-    permissionMode = requestedPermissionMode
-  }
-  const effort = input.effort?.trim() || null
-  const childHarness = input.childHarness?.trim() || null
-  if (childHarness && !listPlugins().some((plugin) => plugin.metadata.id === childHarness)) {
-    throw new Error(`agent.create 子 agent 默认 harness「${childHarness}」这台机器不认得`)
-  }
-  assertNoDeliveryEnvelopeInPersistedText(input.initialText, 'origin.firstUtterance')
-  const promptCapability = getPlugin(provider).capabilities.prompt
-  const acceptsDeliveryBridgeStartup = promptCapability.startupDelivery === 'delivery-bridge'
-  if (input.initialPrompt && !providerConsumesStartupPrompt(promptCapability, 'pty') && !acceptsDeliveryBridgeStartup) {
-    throw new Error(
-      `agent.create ${provider} received an initial prompt but does not declare an argv/stdin startup channel`,
-    )
-  }
-  const cleanup = () => rollbackAgentSessionStartup({
-    projectId: project.id, sessionId, created: !existing, started: false,
-  })
-  try {
-    throwIfAborted()
-    // 落行并挂载(挂不上就撤掉这一行再抛,见 attachAgentToSession);ACP 会话的引擎在下面显式起。
-    // The identity this command was given is bound first (identity is its own persistent fact; the identity stage
-    // reads it as bound). A new session row that cannot be written takes its binding back with it.
-    let provisioned!: Awaited<ReturnType<typeof provision>>
-    const bindIdentity = async (projectPath: string) => {
-      provisioned = await provision({
-        agentUserId: input.agentUserId,
-        displayName: input.displayName,
-        providerId: provider,
-        projectPath,
-        chatId: input.chatId,
-        sessionId,
-        projectId: project.id,
-      })
-    }
-    let session: Awaited<ReturnType<typeof attachAgentToSession>>
-    if (existing) {
-      session = existing
-      await sessionService.ensureSessionMounted(session.id)
-      const mounted = resolveSession(project.id, session.id)
-      if (!mounted) throw new Error(`session-page agent session ${session.id} is not mounted`)
-      await bindIdentity(mounted.sessionPath)
-    } else {
-      // From the workspace's persisted record (the path mounting it uses): nothing has mounted a new session yet, and
-      // the in-memory registry holds a workspace only once something mounts or leases it (a new account has neither).
-      const projectPath = persistedWorkspacePath(repositoryWorkspaceId)
-      if (!projectPath) throw new Error(RETIRED_REMOTE_WORKSPACE_MESSAGE)
-      session = await bindIdentityThenCreate(() => bindIdentity(projectPath), () => attachAgentToSession({
-      id: sessionId,
-      projectId: project.id,
-      workspaceId: repositoryWorkspaceId,
-      provider,
-      // 这条会话就是这个 agent 的运行时:它的名字就是这个 agent 在通讯录里的名字。
-      agentDisplayName: input.displayName,
-      permissionMode,
-      ...(effort ? { effort } : {}),
-      // 不带首句 = 常驻,等主人的第一条消息:出生 idle(#7199;从前记一句占位当首轮,一出生就「在干活」,云电脑永远不闲)。
-      origin: input.initialText?.trim() ? { kind: 'create', firstUtterance: input.initialText.trim() } : { kind: 'resident' },
-      runtime: 'acp',
-      ...(modelChoice
-        ? { ...(modelChoice.model ? { model: modelChoice.model } : {}), platformModel: modelChoice.platformModel }
-        : {}),
-    }),
-      () => unbindSessionAgent(sessionId, process.env))
-    }
-    throwIfAborted()
-    mark('identity-provisioned')
-    // 在首轮跑起来之前记下:首轮里就可能开子 agent。
-    if (childHarness) await recordChildHarnessDefault(provisioned.guguAgentUserId, childHarness)
-    // The identity is bound above as part of creation; session-life starts the session from here and its LifeView
-    // tells whether the start succeeded. The command answers now with the identity it was given.
-    // Its creation turn (the first task / first message) is admitted here once, under the session's stable
-    // `<id>:creation:0`: a replayed create of the same bound session finds it queued and admits nothing twice.
-    if (session.providerSessionId) sessionLife().start(session.id, 'user-open')
-    else await admitCreationTurns({ ...session, initialQueue: input.initialPrompt ? [{ text: input.initialPrompt, origin: 'communication' }] : undefined })
-    mark('life-admitted')
-    return { ...provisioned, sessionId: session.id, projectId: project.id }
-  } catch (error) {
-    agentSessionLog.error(
-      { agentUserId: input.agentUserId, elapsedMs: Date.now() - startedAt, error: error instanceof Error ? error.message : String(error) },
-      'agent session start failed — #4181',
-    )
-    // ACP's existing start owner cancels an in-flight handshake when stopped. A late
-    // session-id-only stop here could instead kill a successful retry of this task.
-    await cleanup()
-    throw error
-  }
 }
 
 export async function disposeSessionpageAgentSession(input: {
@@ -1386,94 +583,14 @@ export async function emdashProjectRoot(projectId: string): Promise<string | nul
 export async function emdashProjectOfGroup(chatId: string): Promise<string | undefined> { return (await machineLocalProjectsOf(chatId))[0] }
 export { sessionBirthGroup as emdashBirthGroup } from '@main/core/sessions/session-birth-group';
 
-export type EmdashSessionProvisionInput = {
-  sessionId: string
-  providerId: string
-  surface: 'acp' | 'tui'
-  cwd: string
-  projectId: string
-  /**
-   * spec session-graph:起这条会话的一方**显式**给的名字(`gugu_session spawn` 的 title)。
-   *
-   * ⚠️ 它必须**和 provider/surface/cwd 一样**跟着这份投影走,不是可选的锦上添花:开户不止 session start
-   * 一条路 —— 派活那条消息进路由时,路由也会 provision(`sessionpage:ensure-agent-address`),而它跑得比
-   * session start 快。少了这一格,那条路就用「<引擎 label> <序号>」把号先开了,后面的幂等复用再也改不回来。
-   * ⚠️ 这一格是**按路径穷举**补上的,不是由一次读数指认的:真机上那次「config 里是「小弟」、联系人却叫
-   * `Codex 2`」后来查明是判据被共享账号里上一条用例的残留满足(判据已收紧)。但这条路径确实会开户、
-   * 确实跑在 session start 之前,少了它就是一个真实存在的抢跑口子 —— 按「同一事实要走遍每条开户路径」补齐。
-   */
-  displayName?: string
-}
-
-/** Resolve the generic session facts needed to provision its optional Gugu address before runtime start. */
-export async function emdashSessionProvisionInput(target: {
-  projectId: string
-  sessionId: string
-}, options: { includeArchived?: boolean } = {}): Promise<EmdashSessionProvisionInput | null> {
-  const rows = await getSessions(options)
-  const session = rows.find((row) => row.id === target.sessionId && row.projectId === target.projectId)
-  if (!session) return null
-  if (!session.workspaceId) throw new Error('Session workspace is not ready')
-  const [workspace] = await db
-    .select({ path: workspacesTable.path })
-    .from(workspacesTable)
-    .where(eq(workspacesTable.id, session.workspaceId))
-    .limit(1)
-  if (!workspace?.path) throw new Error('Session workspace path is not ready')
-  return {
-    sessionId: session.id,
-    providerId: session.providerId,
-    surface: session.runtime === 'acp' ? 'acp' : 'tui',
-    cwd: workspace.path,
-    projectId: session.projectId,
-    displayName: session.agentDisplayName,
-  }
-}
-
-export type EmdashLibraryMcpForSession = {
-  /** 送进这条任务的那几台(包建好时还要再按咕咕自己的那几台去一次撞名,见 capability-bundle)。 */
-  servers: LibraryMcpServer[]
-  /** 该带、在这里却留在外面的那几台和原因。 */
-  leftOut: SessionLibraryMcpFact['leftOut']
-}
-
-/**
- * 资源库 → MCP:这条任务新建时带上的那几台,按名字现取这台机器的列表(会话能力包的桥每次开 / 续开都问一次)。
- * 留在外面的,按顺序判:资源库里已经没有 / 这一家这条腿收不到(descriptor 的 `units.mcp` 不是 native)/
- * 这条腿只收 http / 这一家这条任务自己就有同名的(用户级、本地级、项目级都算,按任务目录读;以它自己的为准)。
- */
-export async function emdashLibraryMcpForSession(sessionId: string): Promise<EmdashLibraryMcpForSession> {
-  const session = (await getSessions()).find((row) => row.id === sessionId)
-  const names = session?.libraryMcp ?? []
-  if (!session || names.length === 0) return { servers: [], leftOut: [] }
-  const { servers, missing } = await mcpLibraryService.selected(names)
-  const delivery = sessionMcpDeliveryOn(
-    pluginRegistry.get(session.providerId)?.capabilities.sessionBundle,
-    session.runtime === 'acp' ? 'acp' : 'tui',
-  )
-  const provision = delivery.channel ? await emdashSessionProvisionInput({ projectId: session.projectId, sessionId }) : null
-  const own = delivery.channel
-    ? new Set((await mcpService.listForAgent(session.providerId, provision?.cwd)).map((server) => server.name))
-    : new Set<string>()
-  return planLibraryMcpDelivery({ servers, missing, delivery, own })
-}
-
-/**
- * #1800 资源库 → 技能:这条会话那一家会多拿到的用户技能 —— 开着的、它自己(用户级或这个项目里)还没有同名的。
- * 与 App 的技能同一条路进会话(`extensionSkills`),挂在哪由各家原样决定。
- */
-export async function emdashLibrarySkillsForSession(sessionId: string): Promise<ExtensionSkill[]> {
-  const session = (await getSessions()).find((row) => row.id === sessionId)
-  if (!session) return []
-  const provision = await emdashSessionProvisionInput({ projectId: session.projectId, sessionId })
-  const { skills } = await skillLibraryService.forSession(session.providerId, provision?.cwd)
-  return skills.map((skill) => ({ extensionId: LIBRARY_SKILL_EXTENSION_ID, name: skill.name, description: skill.description, dir: skill.dir }))
-}
-
-/** 包建好以后记下这一次的送达事实(`/mcp` 面板读它)。 */
-export async function emdashRecordLibraryMcp(sessionId: string, fact: SessionLibraryMcpFact): Promise<void> {
-  await setSessionLibraryMcp(sessionId, fact)
-}
+export {
+  emdashSessionProvisionInput,
+  emdashLibraryMcpForSession,
+  emdashLibrarySkillsForSession,
+  emdashRecordLibraryMcp,
+  type EmdashSessionProvisionInput,
+  type EmdashLibraryMcpForSession,
+} from './core/sessions/host-session-capabilities'
 
 /**
  * Exact session-page conversation lookup for the gugu DM projection/open action: does the mapped conversation still
@@ -1525,115 +642,8 @@ export async function emdashOpenSessionFile(
 
 export { emdashSessionpageInventory, onEmdashSessionpageReapTrigger } from './core/sessions/host-inventory'
 
-let extensionAgentFeedInstalled = false
-/**
- * Feeds「这个 agent 动了」to open extension surfaces.
- *
- * Every event type is forwarded:
- * an extension asked to be told when agents change state, and「开始生成」is a
- * change even though nobody is blocked on a human. The bridge coalesces the
- * burst and filters by each surface's declared scope, so forwarding freely here
- * is cheap and is the only place that cannot wrongly narrow the answer.
- *
- * Channel warning: ❌ events.on(...) —— 那条是
- * main→renderer 单向发的,main 侧监听器永不触发。
- */
-function installExtensionAgentChangeFeed(): void {
-  if (extensionAgentFeedInstalled) return
-  extensionAgentFeedInstalled = true
-  agentHookService.on('agent:event', (event) => {
-    // 先记下它停下时 hook 给的那句(readAgentHistory 补记录还没追上的回答),再告诉 App:App 一听到就会去读。
-    heardAgentEvent(event)
-    notifyExtensionAgentsChanged(event.sessionId)
-  })
-  // 状态也会不经事件总线就变(打断、退出、provider 门、出生、重开):写入者的每一次输出同样算「动了」。
-  agentStatusWriter.on('agent:status', ({ sessionId }) => {
-    notifyExtensionAgentsChanged(sessionId)
-  })
-
-}
-
-let platformCheckpointFeedInstalled = false
-function installPlatformCheckpointFeed(): void {
-  if (platformCheckpointFeedInstalled) return
-  platformCheckpointFeedInstalled = true
-  agentHookService.on('agent:event', (event) => {
-    if (event.type === 'stop' || event.type === 'error') {
-      void checkpointEmdashPlatformSession(event.sessionId)
-    }
-  })
-}
-
-/**
- * spec agent-status-writer —— 宿主读会话页 agent 状态只经这一个口:状态写入者写下之后的那份输出(按 agent 的流、
- * 手机列表推送都订它)。❌ 另起一条「事件 → 状态」的推导:两份推导迟早会给出两个答案。返回退订函数。
- */
-export function onAgentStatus(cb: (change: AgentStatusChange) => void): () => void {
-  return agentStatusWriter.on('agent:status', cb)
-}
-
-/** 启动 / 重连时的对账:每条会话此刻的读数(与写入者第一次触及它时得到的同一个)。 */
-export function agentStatusSnapshot(): Promise<AgentStatusChange[]> {
-  return agentStatusWriter.snapshot()
-}
-
-const lifeViewSubscribers = new Set<(view: LifeView) => void>()
-
-/** Host-side readers of every session-life transition (`events` only reaches renderers). Returns the unsubscribe. */
-export function onSessionLifeView(cb: (view: LifeView) => void): () => void {
-  lifeViewSubscribers.add(cb)
-  return () => {
-    lifeViewSubscribers.delete(cb)
-  }
-}
-
-/** A session's current LifeView; null = session-life does not own it (terminal legs). */
-export function sessionLifeStatusOf(sessionId: string): LifeStatus | null {
-  return isLifeSession(sessionId) ? sessionLife().status(sessionId) : null
-}
-
-const sessionsGoneSubscribers = new Set<(scope: SessionScope) => void>()
-
-/** 会话不在了(删除、归档、随任务 / 项目一起走)。写入者与宿主按 agent 的流都据此回收。 */
-export function onSessionsGone(cb: (scope: SessionScope) => void): () => void {
-  sessionsGoneSubscribers.add(cb)
-  return () => {
-    sessionsGoneSubscribers.delete(cb)
-  }
-}
-
-function announceSessionsGone(scope: SessionScope): void {
-  for (const cb of sessionsGoneSubscribers) {
-    try {
-      cb(scope)
-    } catch (err) {
-      log.warn('sessions-gone subscriber threw', { error: String(err) })
-    }
-  }
-}
-
 // app_check 给这条会话留着接着用的页面(owner 10-13):会话走了(含随项目一起走),页面跟着关。
 onSessionsGone((scope) => closeCheckPages(scope))
-
-let sessionsGoneFeedInstalled = false
-function installSessionsGoneFeed(): void {
-  if (sessionsGoneFeedInstalled) return
-  sessionsGoneFeedInstalled = true
-  // 与 onEmdashSessionpageReapTrigger 同一个防护:打包产物里 lazy 段的单例可能还没求值,一条订阅失败不能带崩后端。
-  const sub = (label: string, attach: () => void): void => {
-    try {
-      attach()
-    } catch (error) {
-      log.error(`[sessionpage] 订阅 ${label} 失败 —— 这一类会话消失的回收会缺失`, error)
-    }
-  }
-  sub('session:archived', () =>
-    sessionEvents.on('session:archived', (sessionId) => announceSessionsGone({ sessionId }))
-  )
-  sub('project:deleted', () =>
-    projectEvents.on('project:deleted', (projectId) => announceSessionsGone({ projectId }))
-  )
-}
 
 /**
  * TEST-ONLY (host exposes it env-gated behind GUGU_SESSION_TEST_HOOKS). Feed a REAL AgentEvent into the

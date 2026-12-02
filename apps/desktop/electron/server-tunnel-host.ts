@@ -1,10 +1,9 @@
-// The server's end of the remote tunnel, split out of main.ts: starting it once the account process is up, and again
-// when the device id becomes known. main.ts keeps ensureServerTunnelEndpoint and startServerTunnelEndpoint as function
-// declarations that build the deps at call time and call these, so every caller gets what it got before.
+// The account process owns the server endpoint and serves its current readiness through the open RPC.
 import { app } from 'electron'
 import type { DeviceRuntimeHost } from '@gugu/core'
+import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import { createLogger } from './lib/logger'
-import { onTunnelRelayChange, REMOTE_TUNNEL_OPEN, resolveRelayEndpoint } from '@gugu/core/cloud/remoteTunnel'
+import { onTunnelRelayChange, REMOTE_TUNNEL_OPEN, resolveRelayEndpoint, TUNNEL_OPEN_RPC_TYPE } from '@gugu/core/cloud/remoteTunnel'
 import { startTunnelEndpoint, type TunnelEndpoint } from './server/tunnel-endpoint'
 import { findFrpc, frpcCandidates } from './server/frpc-runner'
 
@@ -12,37 +11,20 @@ import { findFrpc, frpcCandidates } from './server/frpc-runner'
 let tunnelEndpointStart: Promise<void> | null = null
 let tunnelEndpointSettled = false
 
-/** What ensureServerTunnelEndpoint reads in main.ts. */
-export interface EnsureServerTunnelEndpointDeps {
-  /** main.ts `const SERVER_MODE`. */
-  SERVER_MODE: boolean
-  /** main.ts's startServerTunnelEndpoint (a function declaration), called here where the old body called it. */
-  startServerTunnelEndpoint: () => Promise<void>
-}
-
-export function ensureServerTunnelEndpointStarted(deps: EnsureServerTunnelEndpointDeps): void {
-  const { SERVER_MODE, startServerTunnelEndpoint } = deps
+function ensureServerTunnelEndpointStarted(SERVER_MODE: boolean, startServerTunnelEndpoint: () => Promise<void>): void {
   if (!SERVER_MODE || tunnelEndpointSettled || tunnelEndpointStart) return
   tunnelEndpointStart = startServerTunnelEndpoint().finally(() => { tunnelEndpointStart = null })
 }
 
-/**
- * What startServerTunnelEndpoint reads and writes in main.ts. The two lets it writes stay declared there, because
- * tunnelRpcHandlers and the shutdown path read them.
- */
-export interface StartServerTunnelEndpointDeps {
-  /** main.ts `const localDeviceId`, declared after this function: a thunk, read when the body gets there. */
+interface StartServerTunnelEndpointDeps {
   localDeviceId: () => Promise<string | null>
-  /** main.ts `let deviceRuntimeHost`: read each time the relay changes. */
   deviceRuntimeHost: () => DeviceRuntimeHost | null
-  /** main.ts `let tunnelEndpoint`: set once the endpoint is up. */
   setTunnelEndpoint: (endpoint: TunnelEndpoint) => void
-  /** main.ts `let tunnelEndpointProblem`: written, then read back for the log line. */
   tunnelEndpointProblem: () => string
   setTunnelEndpointProblem: (problem: string) => void
 }
 
-export async function runServerTunnelEndpointStart(deps: StartServerTunnelEndpointDeps): Promise<void> {
+async function runServerTunnelEndpointStart(deps: StartServerTunnelEndpointDeps): Promise<void> {
   const { localDeviceId, deviceRuntimeHost, setTunnelEndpoint, tunnelEndpointProblem, setTunnelEndpointProblem } = deps
   const log = createLogger('server/tunnel')
   // 认出设备 id 之前什么都不开(❌ 先开 ssh 监听、再发现没有 id 而丢下一个开着的端口)。
@@ -95,5 +77,44 @@ export async function runServerTunnelEndpointStart(deps: StartServerTunnelEndpoi
   } catch (error) {
     setTunnelEndpointProblem(`远程隧道起不来:${(error as Error).message}`)
     log.error({ err: error }, tunnelEndpointProblem())
+  }
+}
+
+/**
+ * 账号进程起来后起一次。起不成就把原因留着，别的电脑来要 tunnel.open 时如实答。
+ * 开机认不出本机设备 id 时，设备运行时续上租约后可以再起。
+ */
+export function createServerTunnelHost({ SERVER_MODE, localDeviceId, deviceRuntimeHost }: {
+  SERVER_MODE: boolean
+  localDeviceId: () => Promise<string | null>
+  deviceRuntimeHost: () => DeviceRuntimeHost | null
+}) {
+  let tunnelEndpoint: TunnelEndpoint | null = null
+  let tunnelEndpointProblem = '远程隧道还在启动'
+
+  function startServerTunnelEndpoint(): Promise<void> {
+    return runServerTunnelEndpointStart({
+      localDeviceId,
+      deviceRuntimeHost,
+      setTunnelEndpoint: (endpoint) => { tunnelEndpoint = endpoint },
+      tunnelEndpointProblem: () => tunnelEndpointProblem,
+      setTunnelEndpointProblem: (problem) => { tunnelEndpointProblem = problem },
+    })
+  }
+
+  function tunnelRpcHandlers(): DeviceRpcHandlers {
+    if (!SERVER_MODE) return {}
+    return {
+      [TUNNEL_OPEN_RPC_TYPE]: (payload, ctx) => {
+        const handler = tunnelEndpoint?.rpcHandlers()[TUNNEL_OPEN_RPC_TYPE]
+        return handler ? handler(payload, ctx) : { error: { code: 'tunnel_unavailable', message: tunnelEndpointProblem } }
+      },
+    }
+  }
+
+  return {
+    ensureServerTunnelEndpoint: () => ensureServerTunnelEndpointStarted(SERVER_MODE, startServerTunnelEndpoint),
+    tunnelRpcHandlers,
+    currentEndpoint: () => tunnelEndpoint,
   }
 }

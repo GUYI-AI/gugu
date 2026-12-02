@@ -132,21 +132,29 @@ function openRequested(session: ViewedMachineSession, request: SessionpagePaneOp
       { url: request.target.url, requestId: request.requestId, browser }
     );
   }
+  return openViewedPane(session, request.target, browser);
+}
+
+function openViewedPane(
+  session: ViewedMachineSession,
+  target: Extract<SessionpagePaneOpenRequest['target'], { kind: 'file' | 'browser' }>,
+  browser: boolean,
+): PaneOpenResult | Promise<PaneOpenResult> {
   // A group's file (摩擦单 F10) is no page for the browser cell: opened in its group, as a chat link is (not in that
   // chat: the person is told, the machine hears it failed).
-  const groupFileOpened = request.target.kind === 'browser' ? openLink(request.target.linkTarget ?? request.target.url) : null;
+  const groupFileOpened = target.kind === 'browser' ? openLink(target.linkTarget ?? target.url) : null;
   if (groupFileOpened !== null) return groupFileOpened.then((opened): PaneOpenResult => (opened ? { ok: true } : { ok: false, failure: 'open_failed' }));
-  if (request.target.kind === 'browser' && !browser) return { ok: false, failure: 'no_browser' };
+  if (target.kind === 'browser' && !browser) return { ok: false, failure: 'no_browser' };
   const view = sessionView(session.projectId, session.sessionId);
   if (!view) return { ok: false, failure: 'open_failed' };
   const from = sessionConversationTabId(view.paneLayout, session.sessionId);
   // 和本机 agent 打开同一个位置:对话右边并排(spec session-page「并排」)。
-  if (request.target.kind === 'file') {
+  if (target.kind === 'file') {
     // The tab a person's click opens it in: that machine checked it is in the session's working directory.
-    const tab = fileTabTarget(request.target.path);
+    const tab = fileTabTarget(target.path);
     view.paneLayout.open(tab.kind, tab.args, { from, intent: 'navigate', activate: false });
   }
-  else view.showPage(request.target.url, { reload: true, beside: true, activate: false });
+  else view.showPage(target.url, { reload: true, beside: true, activate: false });
   return { ok: true, tabs: sessionPaneTabs(view.paneLayout) };
 }
 
