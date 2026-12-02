@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { appState } from '@renderer/lib/stores/app-state';
 import { auxWindows } from './aux-windows';
-import { focusScreenBlock, openInWindow, returnToScreen, showBesideOnScreen, showOnScreen, windowFocused } from './screen-layout-actions';
+import { focusScreenBlock, openInWindow, returnToScreen, showBesideOnScreen, showOnScreen, windowFocused, showInWindow } from './screen-layout-actions';
 import { screenLayout, windowableContent } from './screen-layout';
 
 // jsdom has no CSS.escape (block lookups escape their ids).
@@ -133,6 +133,31 @@ describe('一个对话单独成窗(群、话题、私聊;刘威、yangchichi 12-
     openInWindow(chat('h'));
     windowFocused(auxWindows.windowOf(chat('h'))!.id);
     expect(appState.navigation.currentViewId).toBe('home');
+  });
+
+  it('窗里的群侧栏点话题:这扇窗换上它;它在屏上就从屏上拿走;已在别的窗里就提那扇窗;窗没了就开在屏上(@@@open-in-place)', () => {
+    screenLayout.show(s('b'));
+    openInWindow(chat('g'));
+    const id = auxWindows.windowOf(chat('g'))!.id;
+    showInWindow(id, chat('t'));
+    expect(auxWindows.windows.get(id)?.content).toEqual(chat('t'));
+    expect(auxWindows.windows.size).toBe(1);
+
+    screenLayout.showBeside(chat('u'));
+    showInWindow(id, chat('u'));
+    expect(auxWindows.windows.get(id)?.content).toEqual(chat('u'));
+    expect(blocksOn()).toEqual([{ kind: 'session', ...s('b') }]);
+
+    openInWindow(chat('v'));
+    const other = auxWindows.windowOf(chat('v'))!;
+    let raised = 0;
+    auxWindows.setHandle(other.id, { focus: () => { raised += 1; }, closed: false } as unknown as Window);
+    showInWindow(id, chat('v'));
+    expect(raised).toBe(1);
+    expect(auxWindows.windows.get(id)?.content, 'one conversation in one place').toEqual(chat('u'));
+
+    showInWindow('gone', chat('x'));
+    expect(blocksOn().some((block) => block?.kind === 'chat' && block.chatId === 'x')).toBe(true);
   });
 
   it('拖到窗口外松手的那份带着标题:成窗的只认它是哪一样', () => {

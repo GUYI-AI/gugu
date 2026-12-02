@@ -103,7 +103,7 @@ describe('the inner sidebar topics slot', () => {
     expect(slot.querySelector('[data-slot="search-field"]')).toBeNull()
 
     await clickElement(slot.querySelector('[data-topic-row="t1"]') as HTMLElement)
-    expect(openChat).toHaveBeenCalledWith('t1', false)
+    expect(openChat).toHaveBeenCalledWith('t1', false, undefined, false, 'b')
     slot.remove()
   })
 
@@ -120,7 +120,17 @@ describe('the inner sidebar topics slot', () => {
     expect(openChatInWindow).toHaveBeenCalledWith('t1')
     expect(openChat, 'the menu item opens no copy here').not.toHaveBeenCalled()
     await clickElement(slot.querySelector('[data-topic-row="t2"]') as HTMLElement)
-    expect(openChat).toHaveBeenCalledWith('t2', false)
+    expect(openChat).toHaveBeenCalledWith('t2', false, undefined, false, 'b')
+    slot.remove()
+  })
+
+  it("a topic clicked in a window's column asks for it with that window's place (home-column @@@window-home)", async () => {
+    await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics] }, contacts: {} })
+    const slot = document.body.appendChild(document.createElement('div'))
+    await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group', 'window:w3'), slot))
+    await clickElement(slot.querySelector('[data-topic-row="t2"]') as HTMLElement)
+    expect(openChat).toHaveBeenCalledExactlyOnceWith('t2', false, undefined, false, 'window:w3')
+    act(() => readShellSlots()?.setSlot(innerSidebarTopicsSlotKey('group', 'window:w3'), null))
     slot.remove()
   })
 
@@ -159,7 +169,7 @@ describe('the inner sidebar topics slot', () => {
       await act(async () => {
         slot.querySelector('[data-topic-row="t10"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))
       })
-      expect(openChat).toHaveBeenCalledExactlyOnceWith('t10', true)
+      expect(openChat).toHaveBeenCalledExactlyOnceWith('t10', true, undefined, false, 'b')
 
       await typeInto(search, 'missing topic')
       expect(rows()).toEqual([])
