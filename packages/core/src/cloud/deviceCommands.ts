@@ -753,29 +753,13 @@ async function holdingGate(
   return null
 }
 
-async function processPendingDeviceCommand(
+function createClaimedCommandSettlement(
   client: DeviceCommandTableClient,
   command: PendingDeviceCommand,
-  handlers: DeviceCommandHandlers,
+  claimToken: string,
   dispatch: DispatchContext,
-): Promise<ProcessDeviceCommandResult> {
-  const { nowIso, instanceId, onCommandFailed, createClaimToken, operationTimeouts, signal, resolveHolding } = dispatch
-  signal?.throwIfAborted()
-  if (resolveHolding) {
-    const gated = await holdingGate(command, resolveHolding, nowIso())
-    if (gated) return gated
-  }
-  const claimToken = await claimDeviceCommand(
-    client,
-    command.id,
-    instanceId,
-    nowIso(),
-    createClaimToken,
-    operationTimeouts,
-  )
-  if (!claimToken) {
-    return { commandId: command.id, type: command.type, claimed: false, status: 'skipped' }
-  }
+) {
+  const { operationTimeouts } = dispatch
   // 认领之后的一切终态写都走它:handler 可能跑了很久,tick 的 client 带的令牌未必还有效。
   const settle = terminalWriter(client, command.id, dispatch)
   const settleOnce = terminalWriter(client, command.id, { ...dispatch, settleRetryDelaysMs: [] })
@@ -808,6 +792,33 @@ async function processPendingDeviceCommand(
     (await write('hold', (c) => holdDeviceCommand(c, command.id, claimToken, operationTimeouts)))
       ? { commandId: command.id, type: command.type, claimed: true, status: 'held', ...(result === undefined ? {} : { result }) }
       : skipped)
+  return { settle, lostSettlement, offTick, skipped, hold }
+}
+
+async function processPendingDeviceCommand(
+  client: DeviceCommandTableClient,
+  command: PendingDeviceCommand,
+  handlers: DeviceCommandHandlers,
+  dispatch: DispatchContext,
+): Promise<ProcessDeviceCommandResult> {
+  const { nowIso, instanceId, onCommandFailed, createClaimToken, operationTimeouts, signal, resolveHolding } = dispatch
+  signal?.throwIfAborted()
+  if (resolveHolding) {
+    const gated = await holdingGate(command, resolveHolding, nowIso())
+    if (gated) return gated
+  }
+  const claimToken = await claimDeviceCommand(
+    client,
+    command.id,
+    instanceId,
+    nowIso(),
+    createClaimToken,
+    operationTimeouts,
+  )
+  if (!claimToken) {
+    return { commandId: command.id, type: command.type, claimed: false, status: 'skipped' }
+  }
+  const { settle, lostSettlement, offTick, skipped, hold } = createClaimedCommandSettlement(client, command, claimToken, dispatch)
 
   // @@@recheck-unknown - the lease recheck is this queue's own bookkeeping, not the command: its error (a network flap
   // between claim and recheck) says nothing about the command, which has not run. Only a refusal (`false` or a RAISE) stops
