@@ -23,10 +23,12 @@ function setup(getuid?: () => number | undefined) {
     NOTIFICATION_BUS_NAME: 'org.freedesktop.Notifications', PROBE_TIMEOUT_MS: 123,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('const notificationGate = createDesktopNotificationGate(')
-  const end = source.indexOf('const deviceHeartbeatLogger', start)
-  if (start < 0 || end < 0) throw new Error('Missing desktop notification availability wiring')
-  const { outputText } = ts.transpileModule(source.slice(start, end), {
+  const entry = ts.createSourceFile('main.ts', source, ts.ScriptTarget.ESNext, true)
+  const gateStatement = entry.statements.find(statement => ts.isVariableStatement(statement) &&
+    statement.declarationList.declarations.some(declaration => ts.isIdentifier(declaration.name) &&
+      declaration.name.text === 'notificationGate'))
+  if (!gateStatement) throw new Error('Missing desktop notification availability wiring')
+  const { outputText } = ts.transpileModule(gateStatement.getText(entry), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/app-notification-host.ts', import.meta.url), 'utf8')
