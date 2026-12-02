@@ -30,7 +30,7 @@ import {
   desktopMainEntries,
   webHostEntries,
   desktopPreloadEntry,
-  appPreloadEntry,
+  extensionPreloadEntry,
 } from './scripts/build/product-build-entries.mts'
 import {
   EMDASH_EXTERNAL,
@@ -393,7 +393,7 @@ export const electronBuildEntries: ElectronOptions[] = [
     // an extension must never see. Two files is what keeps「凡经安装
     // 通路进来的一律隔离」from depending on anyone remembering to
     // branch inside one. Refs #2374.
-    entry: appPreloadEntry,
+    entry: extensionPreloadEntry,
     vite: {
       resolve: {
         alias: workspaceAliases,
