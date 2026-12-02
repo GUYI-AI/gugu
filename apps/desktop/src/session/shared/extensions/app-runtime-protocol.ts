@@ -177,7 +177,8 @@ export type AppPlace = { chat: string } | WorkspacePlace;
 
 /**
  * A working copy, by its one id: `session:<id>` (the folder a session works in, on the machine it is on) or `project:<id>`
- * (a project's root folder on this computer). Its files are named by their path there.
+ * (a project's root folder on this computer; `<id>` is the project's id everywhere, its project group's chat id — the one
+ * agents say). Its files are named by their path there.
  */
 export type WorkspacePlace = { workspace: string };
 
@@ -238,6 +239,7 @@ export const sessionWorkspace = (sessionId: string): string => `session:${sessio
  * the chat's own folder, not something one installs or removes, so the App lists leave it out (owner 10-10).
  */
 export const WORKSPACE_APP_ID = 'workspace';
+/** A project's root folder on this computer, by the project's id (its project group's chat id, project-public-id.ts). */
 export const projectWorkspace = (projectId: string): string => `project:${projectId}`;
 /** One folder of a project, on the machine that has it (`ctx.chat.folders`): a project may hold several, on several machines. */
 export const folderWorkspace = (deviceId: string, workspaceId: string): string => `folder:${deviceId}/${workspaceId}`;
@@ -499,7 +501,10 @@ export interface AppFileEntry {
   parentId: string | null;
   /** A working copy's: its absolute path on the machine it is on. */
   absolutePath?: string;
-  /** A working copy's: the project and workspace a host's own drags of it name. */
+  /**
+   * A working copy's: the folder record a host's own drags of it name — this computer's row ids, opaque to an App and not
+   * a project's id (that is `project:<chat id>`, `gugu.projects.list()`).
+   */
   projectId?: string;
   workspaceId?: string;
   /** A working copy's: what git says of it, when it has changed. */

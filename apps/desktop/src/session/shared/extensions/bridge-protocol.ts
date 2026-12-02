@@ -193,7 +193,11 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // after it (@@@file-content-menu). An older host draws the App's rows alone.
 // 69 (extension-programs.ts): an agent's tool call to a program carries `_meta['gugu/agentFace']`, that agent's face at a public
 // address (the backend's `face` function). An older host sends no such key.
-export const EXTENSION_API_VERSION = 69;
+// 70 (project-public-id.ts): a project's id is its project group's chat id in the App API too, the `project:<id>` agents say:
+// `gugu.projects.list()`'s `id` and `workspace`, `{ workspace: 'project:<id>' }` in `gugu.files`, `getContext().workspace.projectId`,
+// `listAgents()[].projectId` (null: in no project), `appState.activeProjectId`, `sessions.index({ project })`. This computer's
+// own row id is refused, naming the id to use. An older host lists and takes the computer's row id.
+export const EXTENSION_API_VERSION = 70;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -271,13 +275,16 @@ export interface ExtensionMember {
  * machine it is on) or a project's root folder. `id` is what `gugu.files` names it by (`{ workspace: id }`).
  */
 export interface ExtensionWorkspace {
-  /** `session:<id>`, `project:<id>` or `folder:<device>/<workspace>`: the place `gugu.files.list({ workspace: id })` lists. */
+  /**
+   * `session:<id>`, `project:<id>` (the project's id, its project group's chat id) or `folder:<device>/<workspace>`: the place
+   * `gugu.files.list({ workspace: id })` lists.
+   */
   id: string;
   /** The session it is the working copy of; absent for a project's root folder. */
   sessionId?: string;
   /** Its agent, `user:<uuid>` — the one id an App names an agent by (F35), `listAgents`' `agentId`. Absent: none yet. */
   agentId?: string;
-  /** The project it is in; absent for a session in none — a real answer, ❌ "". */
+  /** The project it is in, by its id (its project group's chat id, as agents say `project:<id>`); absent in none — ❌ "". */
   projectId?: string;
   /** The folder every task with no project works in, shared by them all: no project's, and not this task's alone. */
   taskHome?: true;
@@ -521,7 +528,8 @@ export interface ExtensionAgentView {
   /** Which of the person's machines it runs on (`null` = this one; others only with `agents:read:all-machines`, their live fields `null`). */
   deviceId: string | null;
   deviceLabel: string | null;
-  projectId: string;
+  /** Its project's id — the project group's chat id, the `project:<id>` agents say (API 70); `null`: in no project. */
+  projectId: string | null;
   title: string;
   /** Which engine is behind it, or `null` when the host never recorded one. */
   providerId: string | null;
@@ -957,8 +965,9 @@ export const BRIDGE_VERBS = {
   chatsList: { needs: 'chat:read' },
   chatsMembers: { needs: 'chat:read' },
   /**
-   * This computer's projects, `[{ id, name }]`: each one's root folder is a place for `gugu.files` (`{ project: id }`), read
-   * and written as a session's working copy is. The hidden home folder sessions start in when no project is chosen is not one.
+   * The projects this computer has a folder of, `[{ id, name, workspace }]`: `id` is the project's id everywhere (its project
+   * group's chat id — the `project:<id>` an agent says, API 70), `workspace` = `project:<id>`, its root folder here, a place for
+   * `gugu.files` read and written as a session's working copy is. The folder tasks with no project share is not one.
    */
   projectsList: { needs: 'files:read' },
   /**

@@ -90,7 +90,8 @@ const hooks = vi.hoisted(() => ({
   cloudWrite: vi.fn(),
   cloudWatch: vi.fn(),
   prompts: vi.fn(),
-  projects: vi.fn(),
+  projectList: vi.fn(),
+  outward: vi.fn<(localId: string, deviceId: string | null) => Promise<string | null>>(),
   projection: { acquire: vi.fn(), answer: vi.fn(), sign: vi.fn(), release: vi.fn() },
   screens: vi.fn(),
   surfaces: { open: vi.fn(), update: vi.fn(), release: vi.fn(), post: vi.fn() },
@@ -190,7 +191,8 @@ vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
 }));
 vi.mock('./extension-agent-context', () => ({ agentSessionContext: hooks.agentSessionContext }));
 vi.mock('./app-prompts', () => ({ promptsForApp: hooks.prompts }));
-vi.mock('@main/core/projects/operations/getProjects', () => ({ getProjects: hooks.projects }));
+vi.mock('@main/core/projects/project-agent-actions', () => ({ runProjectAgentAction: hooks.projectList }));
+vi.mock('@main/core/projects/project-public-id', () => ({ outwardProjectIdsOnMachines: async () => hooks.outward }));
 vi.mock('./projection-viewer-host', async (load) => ({
   ...await load<typeof import('./projection-viewer-host')>(),
   extensionProjectionViewers: hooks.projection,
@@ -253,6 +255,7 @@ beforeEach(() => {
   hooks.resourceChatOf.mockResolvedValue(CHAT);
   hooks.agentSessionContext.mockResolvedValue(null);
   hooks.sessionMachine.mockResolvedValue(null);
+  hooks.outward.mockResolvedValue(null);
   hooks.link.mockResolvedValue({ kind: 'opened', target: { kind: 'session', sessionId: SESSION } });
   contents.set(PAGE, makeContents(PAGE, APP, WINDOW));
   contents.set(CHECK_PAGE, makeContents(CHECK_PAGE, APP));
@@ -510,24 +513,37 @@ describe('workspace details in App context', () => {
       workspaceId: 'notebook-copy', workspaceRoot, model: null, modelLabel: null,
     });
     await bind(PAGE, { workspace });
-    const facts = { id: workspace, sessionId: SESSION, agentId: `user:${AGENT}`, projectId: IMPLICIT_SESSION_HOME_PROJECT_ID, taskHome: true };
+    const facts = { id: workspace, sessionId: SESSION, agentId: `user:${AGENT}`, taskHome: true };
     const beforeGrant = await call(PAGE, 'getContext');
     if (!beforeGrant.ok) throw new Error(beforeGrant.message);
     expect(beforeGrant.value).toMatchObject({ workspace: facts });
+    // The folder tasks with no project share is in no project: no project id, and never this computer's row id.
+    expect(beforeGrant.value).not.toHaveProperty('workspace.projectId');
     expect(beforeGrant.value).not.toHaveProperty('workspace.root');
 
     hooks.capabilities.add('files:read');
     expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { workspace: { ...facts, root: workspaceRoot } } });
   });
 
-  it('gives a remote task the machine roster facts', async () => {
+  it('names a local task\'s project by its project group, the id agents say', async () => {
     const workspace = sessionWorkspace(SESSION);
-    const remote = { agentId: 'user:remote-agent', projectId: 'remote-project', deviceId: 'remote-device', deviceLabel: 'Notebook server' };
+    hooks.agentSessionContext.mockResolvedValue({
+      sessionId: SESSION, projectId: 'local-row', workspaceId: 'w', workspaceRoot: canonicalPath('/workspace/w'), model: null, modelLabel: null,
+    });
+    hooks.outward.mockImplementation(async (localId, deviceId) => (localId === 'local-row' && deviceId === null ? 'project-chat' : null));
+    await bind(PAGE, { workspace });
+    expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { workspace: { id: workspace, projectId: 'project-chat' } } });
+  });
+
+  it('gives a remote task the machine roster facts, its project by its project group', async () => {
+    const workspace = sessionWorkspace(SESSION);
+    const remote = { agentId: 'user:remote-agent', projectId: 'remote-row', deviceId: 'remote-device', deviceLabel: 'Notebook server' };
     hooks.sessionMachine.mockResolvedValue(remote);
+    hooks.outward.mockImplementation(async (localId, deviceId) => (localId === 'remote-row' && deviceId === 'remote-device' ? 'project-chat' : null));
     await bind(PAGE, { workspace });
 
     expect(await call(PAGE, 'getContext')).toMatchObject({
-      ok: true, value: { workspace: { id: workspace, sessionId: SESSION, ...remote } },
+      ok: true, value: { workspace: { id: workspace, sessionId: SESSION, ...remote, projectId: 'project-chat' } },
     });
     expect(hooks.agentSessionContext).not.toHaveBeenCalled();
   });
@@ -535,7 +551,8 @@ describe('workspace details in App context', () => {
   it('uses a project root for a project file once the page can read that workspace', async () => {
     const workspace = 'project:notebook-project';
     const workspaceRoot = canonicalPath('/workspace/project-files');
-    hooks.localRootOf.mockResolvedValue({ workspaceRoot, projectId: 'notebook-project', workspaceId: null });
+    // The id in `project:` is the project's (its group's); the root found for it names this computer's row, which stays here.
+    hooks.localRootOf.mockResolvedValue({ workspaceRoot, projectId: 'local-row', workspaceId: null });
     await bind(PAGE, { workspace, filePath: 'notes.md' });
 
     expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { workspace: { id: workspace, projectId: 'notebook-project' } } });
@@ -1028,15 +1045,13 @@ describe('App host verbs with shared handlers', () => {
     expect(hooks.localMachine.sessionsIndex).not.toHaveBeenCalled();
   });
 
-  it('keeps the implicit task home out of the App’s project list', async () => {
+  it('lists the App the projects an agent\'s project_list does, by project group id and no path', async () => {
     hooks.capabilities.add('files:read');
-    hooks.projects.mockResolvedValueOnce([
-      { id: IMPLICIT_SESSION_HOME_PROJECT_ID, name: 'Task home' },
-      { id: 'project-a', name: 'Notebook project', extra: 'private' },
-    ]);
+    hooks.projectList.mockResolvedValueOnce([{ project_id: 'project-chat', name: 'Notebook project', path: '/private/path' }]);
     expect(await answerCall(program, 'projectsList', {})).toEqual(ok({
-      projects: [{ id: 'project-a', name: 'Notebook project', workspace: 'project:project-a' }],
+      projects: [{ id: 'project-chat', name: 'Notebook project', workspace: 'project:project-chat' }],
     }));
+    expect(hooks.projectList).toHaveBeenCalledWith({}, { action: 'project_list' });
   });
 
   it('dispatches cloud reads and both write callers with the host’s App identity', async () => {
