@@ -1,4 +1,5 @@
 import { liveWindowController } from './live-window-controller';
+import { getMainWindow } from '@main/app/window';
 import type { ChatFileRef, MemberChange } from '@shared/extensions/app-files-core';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -57,7 +58,8 @@ import { installExtensionFromAttachment, type AttachmentInstall } from '@main/co
 import { installExtensionFromMarket, type MarketInstall } from '@main/core/extensions/extension-market-install';
 import { autoUpdateApps } from '@main/core/extensions/auto-update-apps';
 import { cloudExtensionMarket } from '@main/core/extensions/market-catalog-root';
-import { events, getMainWindow, log } from '../session-extension-services';
+import { events } from '@main/lib/events';
+import { log } from '@main/lib/logger';
 import { renderExtensionIcon } from '@main/core/extensions/extension-icon';
 import { APP_ICON_PIXELS, fileIconKey } from '@shared/extensions/app-icon';
 import { extensionPartition, extensionResourceUrl } from '@shared/extensions/partition';

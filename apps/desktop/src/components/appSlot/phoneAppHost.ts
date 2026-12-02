@@ -5,8 +5,6 @@ import { appContextMenuOf, appFileMenuItems, appMenuEntries, type AppFileMenu } 
 import { findContentMenuItem } from '../../session/shared/content-context-menu'
 import { hostCatalog } from '../../../shared/host-localization'
 import { FALLBACK_LOCALE, matchSupportedLocale } from '../../../shared/locale'
-import { fileBlob } from '@gugu/core/shared/fileResolver'
-import { readCachedDevices } from '../../store/devicesCache'
 import { guguLink, linkTargetOf } from '@gugu/core/shared/ui/guguLink'
 import type { ExtensionHostAction } from '../../session/shared/extensions/host-actions'
 import { platform } from '../../platform'
@@ -18,8 +16,6 @@ import { chatOf } from '../../session/shared/extensions/app-messages-core'
 import {
   APP_FRAME_MARKER,
   SYNC_PORT_WINDOW_MESSAGE,
-  boxOnWindow, fileRefOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink,
-  openWithIntentOf, openWithTabOf, placeOf, workspaceSession,
   fileSearchOf,
   sessionWorkspace,
   workspaceFolder,
@@ -46,18 +42,17 @@ import {
   type ExtensionMember,
 } from '../../session/shared/extensions/bridge-protocol'
 import { coalescedReads } from '../../session/shared/extensions/coalesced-reads'
-import { openerChoice, placeFor, requireOwnTabChoice } from '../../session/shared/extensions/file-openers'
 import { localizedManifestText } from '../../session/shared/extensions/catalog'
 import { opensInChats, withCoveredCapabilities, type ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { appFrameChannel } from './appOrigin'
 import { PHONE_CAPABILITIES, phoneApps } from './phoneApps'
 import { cachedPhoneAgents, phoneDispatch } from './phoneDispatch'
 import { onPhoneAppState, phoneAppState } from './phoneAppState'
-import { listedSession, liveDeviceSessions, subscribeDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
+import { subscribeDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
 import { callOnComputer } from './phoneProgramCall'
 import { isImplicitSessionHomeProjectId } from '../../session/shared/core/projects/session-home-project'
 import { accountProjectsStore } from '../../session/renderer/features/projects/stores/account-projects-store'
-import { openPhoneWorkingCopyFile, type ReadWorkingCopyChunk } from './phone-working-copy-file'
+import type { ReadWorkingCopyChunk } from './phone-working-copy-file'
 import { appDeviceId, folderElsewhereRefusal, followsSessionMachine, notOnSessionMachine } from '../../session/shared/extensions/machine-call'
 import { type AppModalFocus } from '../../session/shared/extensions/app-modal'
 import { focusAppModalClose, showAppModal } from '../appModal/appModal'
@@ -65,14 +60,28 @@ import { APP_FORWARD_FILES_EVENT, APP_SESSION_FRAME_NAME } from '../../session/s
 import { appToast } from '../../session/shared/extensions/app-toast'
 import { parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference } from '../../session/shared/extensions/file-selection'
 import { toast } from '../../session/renderer/lib/hooks/use-toast'
-import { log, frames, phoneModals, relay, installedNow, appsHereNow, sendPlatform, messagesForApp, cloudForApp, files, type HostedFrame, type PhoneAppBinding } from './phoneHostState'
+import { log, frames, phoneModals, relay, installedNow, sendPlatform, messagesForApp, cloudForApp, files, type HostedFrame, type PhoneAppBinding } from './phoneHostState'
 export type { PhoneAppBinding } from './phoneHostState'
-import { holdPlaceForOpeningPage, pickFiles, takeOpeningLinks } from './phoneChatFiles'
+import { pickFiles, takeOpeningLinks } from './phoneChatFiles'
 export { chatDocumentPlace, besideChatDocument, saveFilesToChatFolder, groupFileOpener, appInChat } from './phoneChatFiles'
 import { phoneLinkScheme, openPhoneLink } from './phoneLinks'
 export { phoneLinkScheme, openPhoneLink } from './phoneLinks'
+import {
+  answerPhoneAppData, answerPhoneAppDownload, answerPhoneAppFileWatch, answerPhoneAppOpenWith,
+  chatPlace, chatRef, folderMachine, refused, type PhoneFileWatches,
+} from './phoneAppAnswers'
 
-// Like the desktop host, this page checks capabilities and keeps credentials outside the App iframe.
+
+/**
+ * The host of an App on the phone (真源 §2.2): the outer gugu page, around the App's sandboxed
+ * iframe. What main does on the desktop happens here — the credential, the one connection to the
+ * file service, what the page may enter, the files it may touch — with the very same code
+ * (`file-sync-core`, `app-files-core`). The iframe gets bytes and answers, never the token.
+ *
+ * Only what the phone has is answered: the rest is `invalid` (an App feature-detects, and the
+ * runtime in the frame only offers what `framed-host.ts` lists).
+ */
+
 /** Each frame's chat files named for a press on its selection menu (`filesSelectionAction`), read once per file. */
 const selectionNames = new WeakMap<object, Map<string, FileReference | null>>()
 
@@ -89,7 +98,11 @@ let nextPageId = 1
 /** How long the browser keeps a transient activation (Chromium's `kActivationLifespan`): a command's gesture, the same. */
 const ACTIVATION_LIFETIME_MS = 5000
 
-/** Map the session machine's local project to its account project or task home. */
+/** A frame's binding as kept here: its granted words with the narrower ones they cover, so a check for those finds them. */
+/**
+ * A session's project as an App is told it: its project's id (the project group's chat id, the `project:<id>` agents say),
+ * from the account's projects by the session machine's own row id; none in no project. Tasks with no project: `taskHome`.
+ */
 function phoneSessionProjectFacts(localId: string | null | undefined, deviceId: string): { projectId?: string; taskHome?: true } {
   if (!localId) return {}
   if (isImplicitSessionHomeProjectId(localId)) return { taskHome: true }
@@ -99,49 +112,19 @@ function phoneSessionProjectFacts(localId: string | null | undefined, deviceId: 
 
 const granted = (binding: PhoneAppBinding): PhoneAppBinding => ({ ...binding, capabilities: withCoveredCapabilities(binding.capabilities) })
 
-function refused(code: string, message: string): never {
-  throw Object.assign(new Error(message), { code })
-}
-
-type PhoneAppDataMethod = 'callProgram' | 'readData' | 'listData' | 'writeData'
-
-/** In a chat, the App's data folder is the phone's own. Session calls are routed by the frame host. */
-function answerPhoneAppData(method: PhoneAppDataMethod, extensionId: string, args: Record<string, unknown>) {
-  const path = typeof args.path === 'string' ? args.path : undefined
-  switch (method) {
-    case 'callProgram':
-      return refused('invalid', 'Not available on the phone: callProgram (a phone runs no program; a page in a session calls its computer\'s)')
-    case 'readData':
-      return phoneApps.data.read(extensionId, path ?? '')
-    case 'listData':
-      return phoneApps.data.list(extensionId, path ?? '.')
-    case 'writeData':
-      if (typeof args.content !== 'string') refused('invalid', 'content must be a string')
-      return phoneApps.data.write(extensionId, path ?? '', args.content)
-  }
-}
-
-function chatOnly<T extends object>(place: T): Exclude<T, { workspace: string }> {
-  if (isWorkspace(place)) refused('not-found', 'A phone has no folders of a computer (session working copies, projects): only chat files')
-  return place as Exclude<T, { workspace: string }>
-}
-
-const chatRef = (value: unknown): ChatFileRef => chatOnly(fileRefOf(value)) as ChatFileRef
-const chatPlace = (value: unknown) => chatOnly(placeOf(value)).chat
-
-/** A project folder's machine as the phone knows it: its name for what a refusal says, and whether it is there. */
-function folderMachine(deviceId: string) {
-  const device = readCachedDevices().find((known) => known.device_id === deviceId)
-  return { deviceId, deviceLabel: device?.label || device?.hostname || null, online: device?.is_online }
-}
-
-/** Hosts a sandboxed phone App and exposes the frame's binding and lifetime to its slot. */
+/**
+ * Put `frame` (an App's sandboxed iframe) under this page's hosting. Returns what the slot drives:
+ * a new binding (another group, another file), a workspace change to pass on, and the end.
+ */
 export function hostAppFrame(
   frame: HTMLIFrameElement,
   initial: PhoneAppBinding,
   hooks: {
     showMessage(detail: AppShowMessageDetail): void | Promise<void>
-    /** Open the session or report which devices have no directory reading. */
+    /**
+     * `showSession`: the task tab opens the session's row, as a tap on it does — or, listed nowhere, the machines whose
+     * lists were not read (`listedSession`).
+     */
     showSession(sessionId: string, peek: boolean): { shown: true } | { unread: string[] }
     /** 「用 X 打开」 resolved: the slot opens that App on the file, or asks when several claim it. */
     openWith(detail: AppOpenWithDetail): void
@@ -236,7 +219,8 @@ export function hostAppFrame(
     chat = await files.chat(chatId)
   }
   /** The chats this page asked to hear about (`files.onChanged({ chat }, fn)`): a phone has no working copies. */
-  let watched = new Map<string, { named: string; source: string }>()
+  let watched: PhoneFileWatches = new Map()
+  const currentWatches = () => watched
   /** A chat's files read for the page (#7257), one read at a time per chat; a failed one's ids go with the next. */
   const readFiles = coalescedReads((chatId, error) =>
     log.error({ error: error instanceof Error ? error.message : String(error), chatId }, 'reading the files a revision named failed twice; they go with its next read'),
@@ -281,103 +265,6 @@ export function hostAppFrame(
     layout: { visible: true, fullscreen: Boolean(hosted.binding.modal), width: frame.clientWidth, height: frame.clientHeight },
   })
 
-  function installedApp(message = 'This App is not installed') {
-    const manifest = installedNow().manifestFor(hosted.binding.extensionId)
-    if (!manifest) refused('not-installed', message)
-    return manifest
-  }
-  const applyPageAction = (action: ExtensionHostAction) => import('../../session/renderer/features/extensions/host-action-handlers')
-    .then(({ applyExtensionHostAction }) => applyExtensionHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
-
-  function openPhoneChatFile(ref: ChatFileRef, args: Record<string, unknown>, tab: string | undefined, intent: ReturnType<typeof openWithIntentOf>) {
-    // A plain open uses the waiting tab and the clicked image's box in window coordinates.
-    if (opensAsLink(ref, { ask: args.ask === true, peek: args.peek === true, tab })) {
-      files.mayName(surface(), ref.id, 'opening')
-      const named = openingNameOf(args)
-      const { among, origin } = openingViewOf(ref, args)
-      const onWindow = origin ? boxOnWindow(origin, hosted.frame.getBoundingClientRect()) : undefined
-      const action = { kind: 'openChatFile' as const, ...(among ? { among } : {}), ...(onWindow ? { origin: onWindow } : {}), itemId: ref.id, ...(ref.chat ? { chatId: ref.chat } : {}), intent, ...(named ? { fileName: named } : {}),
-        ...(args.at && typeof args.at === 'object' ? { at: args.at as Record<string, string> } : {}),
-        ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: args.viewState as Record<string, unknown> } : {}) }
-      return applyPageAction(action).then(() => undefined)
-    }
-    return files.openTarget(surface(), { ref: chatRef(args.ref) }).then((target) => {
-      const choice = tab === undefined
-        ? openerChoice(target.typedName, appsHereNow(), 'chat', phoneApps.remembered, args.ask === true)
-        : requireOwnTabChoice(target.typedName, appsHereNow(), 'chat', hosted.binding.extensionId, tab)
-      const place = placeFor(choice, args.at)
-      if (place) holdPlaceForOpeningPage(target.chatId, target.itemId, place.candidate, place.at)
-      if (args.peek === true) return peek({ kind: 'chat', detail: { ...target, choice, intent } })
-      hooks.openWith({ ...target, choice, intent, ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: args.viewState as Record<string, unknown> } : {}) })
-    })
-  }
-
-  function openWith(args: Record<string, unknown>) {
-    const tab = openWithTabOf(args)
-    const intent = openWithIntentOf(args)
-    const ref = fileRefOf(args.ref)
-    if (isWorkspace(ref)) {
-      if (tab !== undefined) refused('invalid', 'openWith tab is only available for chat files')
-      if (!hooks.openWorkingCopy) refused('invalid', 'No file preview in this surface')
-      const folder = workspaceFolder(ref)
-      if (folder) {
-        // Read in pieces on its machine (`filesRead`, gated above) into the phone's own file preview.
-        const refusal = folderElsewhereRefusal('filesRead', (capability) => hosted.binding.capabilities.includes(capability))
-        if (refusal) throw refusal
-        const manifest = installedApp()
-        return openPhoneWorkingCopyFile({ extensionId: manifest.id, extensionName: manifest.name, version: manifest.version }, folderMachine(folder.deviceId), ref, hooks.openWorkingCopy)
-      }
-      const id = workspaceSession(ref)
-      const listed = id ? listedSession(readCachedDevices(), liveDeviceSessions(), id) : null
-      if (!listed || !('row' in listed)) refused('not-found', 'This session is not in your task list')
-      const manifest = installedApp()
-      const device = readCachedDevices().find((device) => device.device_id === listed.row.deviceId)
-      // The phone has no host for an App's session-file tab yet: its existing file preview is the available opener.
-      return openPhoneWorkingCopyFile(
-        { extensionId: manifest.id, extensionName: manifest.name, version: manifest.version },
-        { id: id!, deviceId: listed.row.deviceId, deviceLabel: device?.label ?? null, online: device?.is_online },
-        ref, hooks.openWorkingCopy,
-      )
-    }
-    return openPhoneChatFile(ref, args, tab, intent)
-  }
-
-  async function download(args: Record<string, unknown>) {
-    // One file uses save; several share together through the OS.
-    if (Array.isArray(args.refs)) {
-      if (args.refs.length === 0) refused('invalid', 'files.download(files): give one file or more')
-      if (!platform.capabilities.shareToApps) refused('invalid', 'Not available on this phone: sharing several files')
-      const sources = await Promise.all(args.refs.map((ref) => files.downloadSource(surface(), { ref: chatRef(ref) })))
-      await platform.shareToApps({
-        files: sources.flatMap((source) => (source.kind === 'file' ? [{ file: source.file, name: source.name }] : [])),
-        blobs: sources.flatMap((source) => (source.kind === 'text' ? [{ blob: new Blob([source.text], { type: 'text/plain;charset=utf-8' }), name: source.name }] : [])),
-      })
-      return sources.length
-    }
-    return files.downloadSource(surface(), { ref: chatRef(args.ref) }).then(async (source) => {
-      // The system picker receives the file's displayed name.
-      const blob = source.kind === 'file' ? await fileBlob(source.file) : new Blob([source.text], { type: 'text/plain;charset=utf-8' })
-      return (await platform.saveFile(blob, source.name)).saved
-    })
-  }
-
-  async function watch(args: Record<string, unknown>): Promise<void> {
-    if (typeof args.watchId !== 'string' || !args.watchId) refused('invalid', 'A file watch needs its subscription id')
-    const named = chatPlace(args.place)
-    const documentWatches = watched
-    if (args.on === false) {
-      const existing = documentWatches.get(args.watchId)
-      documentWatches.delete(args.watchId)
-      if (existing && ![...documentWatches.values()].some(({ source }) => source === existing.source)) readFiles.forget(existing.source)
-    } else {
-      const source = await files.resourceChat(named)
-      if (watched !== documentWatches) return
-      if (documentWatches.has(args.watchId)) refused('invalid', 'This file watch is already registered')
-      documentWatches.set(args.watchId, { named, source })
-    }
-    return Promise.resolve(undefined)
-  }
-
   /** `gesture`: whether the person's input landed in this App (its gate's reading, or its command just tapped). */
   const answer = async (method: string, args: Record<string, unknown>, gesture: boolean): Promise<unknown> => {
     // Once, from the verb's row (BRIDGE_VERBS), in the words every host says it — a phone frame is a page.
@@ -388,7 +275,8 @@ export function hostAppFrame(
     const computerReply = (value: unknown) => method === 'filesRead'
       ? workspaceAppFileChunk(value as { size: number; offset: number; data: string }) : value
     if ((session || args.device !== undefined) && verbFacts(method)?.machine) {
-      const manifest = installedApp(`${hosted.binding.extensionId} is not installed on this phone`)
+      const manifest = installedNow().manifestFor(hosted.binding.extensionId)
+      if (!manifest) refused('not-installed', `${hosted.binding.extensionId} is not installed on this phone`)
       if (args.device !== undefined) {
         const invalid = notOnSessionMachine(method, args)
         if (invalid) throw invalid
@@ -404,7 +292,8 @@ export function hostAppFrame(
     if (folder) {
       const refusal = folderElsewhereRefusal(method, (capability) => hosted.binding.capabilities.includes(capability))
       if (refusal) throw refusal
-      const manifest = installedApp(`${hosted.binding.extensionId} is not installed on this phone`)
+      const manifest = installedNow().manifestFor(hosted.binding.extensionId)
+      if (!manifest) refused('not-installed', `${hosted.binding.extensionId} is not installed on this phone`)
       return callOnComputer({ extensionId: manifest.id, extensionName: manifest.name, version: manifest.version }, folderMachine(folder.deviceId), method, args).then(computerReply)
     }
     // The conversation binding is the desktop's: a phone binds no App to a conversation (app-platforms.ts).
@@ -419,7 +308,7 @@ export function hostAppFrame(
       selectionNames.set(hosted, named)
       const key = JSON.stringify([ref, version ?? null])
       if (!named.has(key)) {
-        const pill = (await chatSelectionPills(sendPlatform, filesChat, [{ file: ref, ...(version === undefined ? {} : { version }) }])).at(0)
+        const [pill] = await chatSelectionPills(sendPlatform, filesChat, [{ file: ref, ...(version === undefined ? {} : { version }) }])
         named.set(key, pill ? { name: pill.label, target: pill.target } : null)
       }
       return named.get(key) ?? null
@@ -438,19 +327,24 @@ export function hostAppFrame(
           focused: () => document.visibilityState === 'visible' && document.hasFocus(),
         }, args, async (action) => { if (action.kind === 'toast') toast({ title: action.text }) })
       case 'linkTo': {
-        const manifest = installedApp()
+        const manifest = installedNow().manifestFor(hosted.binding.extensionId)
+        if (!manifest) refused('not-installed', 'This App is not installed')
         const target = linkTargetOf(args, manifest)
         return guguLink(target, args.external === true || (target.kind !== 'chat' && target.kind !== 'file') ? phoneLinkScheme() : undefined)
       }
       case 'openLink': {
-        const result = await openPhoneLink(typeof args.url === 'string' ? args.url : '', undefined, applyPageAction)
+        // The page's own action, as its `openChatFile` is: what it opens shows where the page is (its chat, its tab).
+        const asker = (action: ExtensionHostAction) => import('../../session/renderer/features/extensions/host-action-handlers')
+          .then(({ applyExtensionHostAction }) => applyExtensionHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
+        const result = await openPhoneLink(typeof args.url === 'string' ? args.url : '', undefined, asker)
         if (result.kind !== 'opened') refused(result.kind === 'failed' ? 'failed' : 'invalid', result.kind === 'failed' ? result.detail ?? result.reason : 'Only gugu resource links open here')
         return undefined
       }
       case 'modalOpen': {
         const modal = phoneModals.open(pageId, { ...hosted.binding }, args)
         try {
-          const manifest = installedApp('This App is no longer installed')
+          const manifest = installedNow().manifestFor(hosted.binding.extensionId)
+          if (!manifest) refused('not-installed', 'This App is no longer installed')
           const focus = (edge: AppModalFocus) => {
             const child = modal.child === null ? undefined : frames.get(modal.child)
             child?.frame.focus()
@@ -548,12 +442,14 @@ export function hostAppFrame(
         return undefined
       }
       case 'listAgents': {
-        const manifest = installedApp()
+        const manifest = installedNow().manifestFor(hosted.binding.extensionId)
+        if (!manifest) refused('not-installed', 'This App is not installed')
         const dispatch = phoneDispatch({ extensionId: manifest.id, extensionName: manifest.name }, hosted.binding.capabilities, {})
         return args.report === true ? dispatch.listAgents(true) : dispatch.listAgents()
       }
       case 'dispatch': {
-        const manifest = installedApp()
+        const manifest = installedNow().manifestFor(hosted.binding.extensionId)
+        if (!manifest) refused('not-installed', 'This App is not installed')
         const { agents, local, spawnOn } = phoneDispatch({ extensionId: manifest.id, extensionName: manifest.name }, hosted.binding.capabilities,
           { deviceId: hosted.binding.session?.deviceId, chatId: chat?.id ?? null, agents: members?.filter((member) => member.kind === 'agent').map((member) => member.id) })
         return dispatchFromApp(
@@ -615,7 +511,7 @@ export function hostAppFrame(
         return Promise.resolve(undefined)
       }
       case 'filesOpenWith':
-        return openWith(args)
+        return answerPhoneAppOpenWith(args, { hosted, surface, hooks, peek })
       case 'filesOpen':
         return files.open(surface(), { ref: chatRef(args.ref), ...(args.readOnly === true ? { readOnly: true } : {}), deferDetails: args.deferDetails === true }).then(withSelectionMenu)
       case 'filesReopen': {
@@ -626,7 +522,7 @@ export function hostAppFrame(
       case 'filesClose':
         return Promise.resolve(files.close(surface(), args as never))
       case 'filesRead':
-        return files.read(surface(), { ref: { ...chatRef(args.ref), version: (args.ref as { version?: number }).version }, offset: Number(args.offset), length: Number(args.length) })
+        return files.read(surface(), { ref: { ...chatRef(args.ref), version: (args.ref as { version?: number })?.version }, offset: Number(args.offset), length: Number(args.length) })
       case 'filesList':
         return files.groupFiles(chatPlace(args.place), chatListOptionsOf(args, true))
       case 'filesSearch':
@@ -639,8 +535,8 @@ export function hostAppFrame(
       case 'showContextMenu': {
         const menu = appContextMenuOf(args)
         const rect = frame.getBoundingClientRect()
-        const selected: { id: string | null } = { id: null }
-        const appItems = appMenuEntries(menu.items, (id) => { selected.id = id })
+        let answer: string | null = null
+        const appItems = appMenuEntries(menu.items, (id) => { answer = id })
         // API 68 (@@@file-content-menu): the host's file menu for the frame's file, the App's rows after it, as on a computer.
         const conversation = selectionConversationOf({ session: session?.id, chat: hosted.binding.chatId })
         const items = menu.file ? appFileMenuItems(menu.file, { conversation: conversation?.kind === 'chat' ? conversation : null, file: await chatFileName(menu.file.ref, menu.file.version) },
@@ -652,8 +548,8 @@ export function hostAppFrame(
         const item = picked === null ? undefined : findContentMenuItem(items, picked)
         if (item?.enabled !== false) await item?.click?.()
         // A pick is the person's input in this App, as a tap on one of its commands is (@@@command-gesture).
-        if (selected.id !== null) commandGestureUntil = performance.now() + ACTIVATION_LIFETIME_MS
-        return selected.id
+        if (answer !== null) commandGestureUntil = performance.now() + ACTIVATION_LIFETIME_MS
+        return answer
       }
       case 'filesViewPreferences':
         return files.viewPreferences(chatPlace(args.place), args.showAppData as boolean | undefined)
@@ -679,7 +575,7 @@ export function hostAppFrame(
       case 'filesReadVersion':
         return files.readVersion(surface(), { ref: chatRef(args.ref), n: Number(args.n) })
       case 'filesWatch':
-        return watch(args)
+        return answerPhoneAppFileWatch(args, currentWatches, readFiles)
       case 'filesUpload': {
         const chatId = chatPlace(args.place)
         if (args.pick === true) {
@@ -696,7 +592,7 @@ export function hostAppFrame(
           window.dispatchEvent(new CustomEvent(APP_FORWARD_FILES_EVENT, { detail }))
         })
       case 'filesDownload':
-        return download(args)
+        return answerPhoneAppDownload(args, surface)
       // The App's own data folder and program: in a session they are its computer's (owner 10-16「程序跟着数据」), done
       // THERE; in a chat the data folder is the phone's own, and a phone runs no program.
       case 'callProgram':
@@ -709,16 +605,23 @@ export function hostAppFrame(
     }
   }
 
-  // A slot command confers a browser-length gesture on its own frame.
+  // @@@command-gesture - The App's commands are drawn by this page (the slot's header), on the App's behalf: a tap on one is
+  // the person's input in this App, as main gives the page a gesture for it on the desktop (invokeExtensionCommand). Held
+  // as long as the browser holds an activation (Chromium: 5 s), for this App's frame only.
   let commandGestureUntil = 0
   let documentStarted = false
   const onMessage = (messageEvent: MessageEvent<unknown>) => {
     if (!channel.accepts(messageEvent)) return
-    const envelope = messageEvent.data as { m?: unknown } | null | undefined
-    if (envelope?.m !== APP_FRAME_MARKER) return
-    const message = envelope as FrameToHost
-    // The new runtime's hello arrives before its first call. Retire the previous document's port,
-    // file grants, modal pages and chrome here, before load would fire.
+    const message = messageEvent.data as FrameToHost | null
+    if (!message || message.m !== APP_FRAME_MARKER) return
+    // A new document in the frame (a reload, or the App moving to another of its pages): the old one's open files end as
+    // if it had closed, and its port with it — the new one asks for its own. Told by the new document's runtime, ahead of
+    // its first call (main's `did-navigate` on the desktop).
+    // @@@hello-not-load - not the frame's `load`: it fires after the new document's scripts, which have already opened a
+    // file on the old page by then (and the first one can come before this host listens). A page without the runtime
+    // leaves the old grants until the next document's hello or `dispose`: nothing reaches them, the port's far end is gone.
+    // What the old document said about itself (title, badge, error) goes with it: the new one starts from the manifest's
+    // title, as main's `newDocument` on the desktop (extension-bridge.ts `sayAboutPage`).
     if (message.t === 'hello') {
       if (documentStarted) void phoneModals.pageGone(pageId)
       documentStarted = true

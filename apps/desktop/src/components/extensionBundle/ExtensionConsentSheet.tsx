@@ -1,5 +1,6 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useState, type Dispatch, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import {
   EXTENSION_CONSENT_ANSWER_EVENT,
   EXTENSION_CONSENT_EVENT,
@@ -63,11 +64,44 @@ export function ExtensionConsentSheet() {
   )
 }
 
+/** One computer's row in InstallConsentSheet's device list: the one asked for (no id, always ticked) or another to tick. */
+function consentDeviceRow(id: string, choice: MachineChoice, disabledReason: string | undefined, alsoOn: string[], setAlsoOn: Dispatch<SetStateAction<string[]>>) {
+  const blocked = !id || disabledReason !== undefined || !machineTakesInstall(choice)
+  const ticked = !id || alsoOn.includes(id)
+  return (
+    <label
+      key={id}
+      data-device-id={id}
+      title={disabledReason}
+      className={`flex min-h-8 items-center gap-2 rounded-sm px-2 py-1 text-sm text-foreground ${blocked ? (id ? 'opacity-50' : '') : 'cursor-pointer hover:bg-row-hover'}`}
+    >
+      <input
+        type="checkbox"
+        className="sr-only"
+        data-testid={id ? `extension-consent-also-on-${id}` : 'extension-consent-device-target'}
+        disabled={blocked}
+        checked={ticked}
+        onChange={(event) => setAlsoOn((ids) => (event.target.checked ? [...ids, id] : ids.filter((one) => one !== id)))}
+      />
+      <MachineRow
+        machine={choice}
+        meta={disabledReason ?? machineMeta(choice, translateSessionMessage)}
+        trailing={<Check aria-hidden="true" className={`size-3.5 ${ticked ? '' : 'invisible'}`} />}
+      />
+    </label>
+  )
+}
+
+/** InstallConsentSheet's grant line under the list: what installing gives (first install, or the chat it adds). */
+function consentGrantNote(ask: Ask, t: TFunction<'messaging'>) {
+  return ask.given ? <div data-testid="extension-consent-grant" className={`!mt-2 ${ask.alsoOn?.length ? 'px-2' : ''} text-[length:var(--font-caption)] leading-normal text-[var(--text-tertiary)]`}>{ask.given.first ? t('chatArea.appEnable.devicesHint') : t('chatArea.appEnable.addsChat', { name: ask.given.chat.name })}</div> : null
+}
+
 function InstallConsentSheet() {
   const { t } = useTranslation('messaging')
   /** Every ask not yet answered, oldest first: a second one waits its turn, ❌ drawn over the first and leaving it unanswered. */
   const [asks, setAsks] = useState<Ask[]>([])
-  const ask = asks.length ? asks[0] : undefined
+  const ask = asks[0] ?? null
   /** owner 10-16: the other computers ticked to install on too — none until the person ticks one. */
   const [alsoOn, setAlsoOn] = useState<string[]>([])
   const titleId = useId()
@@ -76,15 +110,13 @@ function InstallConsentSheet() {
 
   useEffect(() => {
     const onEvent = (event: Event) => {
-      const detail = (event as CustomEvent<ExtensionConsentEventDetail | null>).detail
+      const detail = (event as CustomEvent<ExtensionConsentEventDetail>).detail
       if (!detail) return
-      switch (detail.type) {
-        case 'ask':
-          detail.shown = true
-          setAsks(now => now.some(one => one.requestId === detail.requestId) ? now : [...now, detail])
-          break
-        case 'close':
-          setAsks(now => now.filter(one => one.requestId !== detail.requestId))
+      if (detail.type === 'ask') {
+        detail.shown = true
+        setAsks((now) => (now.some((one) => one.requestId === detail.requestId) ? now : [...now, detail]))
+      } else if (detail.type === 'close') {
+        setAsks((now) => now.filter((one) => one.requestId !== detail.requestId))
       }
     }
     window.addEventListener(EXTENSION_CONSENT_EVENT, onEvent)
@@ -100,27 +132,6 @@ function InstallConsentSheet() {
       ...(ask.alsoOn ? { alsoOn } : {}),
     }
     window.dispatchEvent(new CustomEvent(EXTENSION_CONSENT_ANSWER_EVENT, { detail }))
-  }
-  const deviceRow = (id: string, choice: MachineChoice, disabledReason?: string) => {
-    const blocked = !id || disabledReason !== undefined || !machineTakesInstall(choice)
-    const ticked = !id || alsoOn.includes(id)
-    return <label key={id} data-device-id={id} title={disabledReason}
-        className={`flex min-h-8 items-center gap-2 rounded-sm px-2 py-1 text-sm text-foreground ${blocked ? (id ? 'opacity-50' : '') : 'cursor-pointer hover:bg-row-hover'}`}
-      >
-        <input
-          type="checkbox"
-          className="sr-only"
-          data-testid={id ? `extension-consent-also-on-${id}` : 'extension-consent-device-target'}
-          disabled={blocked}
-          checked={ticked}
-          onChange={(event) => setAlsoOn((ids) => (event.target.checked ? [...ids, id] : ids.filter((one) => one !== id)))}
-        />
-        <MachineRow
-          machine={choice}
-          meta={disabledReason ?? machineMeta(choice, translateSessionMessage)}
-          trailing={<Check aria-hidden="true" className={`size-3.5 ${ticked ? '' : 'invisible'}`} />}
-        />
-    </label>
   }
   return (
     // The visible title names the sheet (`titleId`): without it the sheet adds a hidden copy, and the title is read twice.
@@ -141,13 +152,11 @@ function InstallConsentSheet() {
             // computer there is nothing to choose: no list (the title and the band say which computer).
             <fieldset className="!mt-3 flex flex-col" data-testid="extension-consent-devices">
               <legend className="pb-1 text-[length:var(--font-body)] font-semibold text-[var(--text-primary)]">{t('chatArea.appEnable.devices')}</legend>
-              {deviceRow('', targetChoice(ask.machine, t('chatArea.appEnable.machine')))}
-              {ask.alsoOn.map(({ id, label, disabledReason }) => deviceRow(id, hostChoice(id, label), disabledReason))}
+              {[{ id: '', choice: targetChoice(ask.machine, t('chatArea.appEnable.machine')), disabledReason: undefined as string | undefined },
+                ...ask.alsoOn.map((machine) => ({ id: machine.id, choice: hostChoice(machine.id, machine.label), disabledReason: machine.disabledReason }))].map(({ id, choice, disabledReason }) => consentDeviceRow(id, choice, disabledReason, alsoOn, setAlsoOn))}
             </fieldset>
           ) : null}
-          {ask.given && <div data-testid="extension-consent-grant" className={`!mt-2 ${ask.alsoOn?.length ? 'px-2' : ''} text-[length:var(--font-caption)] leading-normal text-[var(--text-tertiary)]`}>
-            {ask.given.first ? t('chatArea.appEnable.devicesHint') : t('chatArea.appEnable.addsChat', { name: ask.given.chat.name })}
-          </div>}
+          {consentGrantNote(ask, t)}
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" data-testid="extension-consent-cancel" onClick={() => answer('declined')}>

@@ -9,7 +9,9 @@ import { variantNameSchema, type ExtensionVariant } from '@shared/extensions/var
 import { compareExtensionVersions } from '@shared/extensions/manifest';
 import { bundleEntryRejection, isOfficialMarketSource, type MarketCodeSource } from '@shared/extensions/market';
 import type { GitHubAccountSummary } from '@shared/github';
-import { appForkAccess, getGitExecutable, loginShellEnv, reviewGitEnv } from '../session-extension-services';
+import { getGitExecutable } from '../utils/exec';
+import { reviewGitEnv } from '../runtime/review-git-env';
+import { loginShellEnv } from '@main/utils/userEnv';
 import { appSourcesRoot, extensionsService } from './extensions-root';
 import { cloudExtensionMarket } from './market-catalog-root';
 import { packExtensionArchive } from './extension-archive';
@@ -77,7 +79,13 @@ export async function createAppFork(id: string, requestedName?: string) {
   await requireAgentFileTreeAccess(root);
   await requireAgentFileAccess(path.join(root, '.git', 'gugu-fork.json'));
   const { marketSources, branch } = forkCheckoutBranch(source, id, name);
-  const { account, getOctokit, token } = await appForkAccess();
+  const [{ githubAccountService }, { githubApiAuthService }, { getOctokit }] = await Promise.all([
+    import('../github/accounts/github-account-service-instance'), import('../github/services/github-api-auth-service-instance'), import('../github/services/octokit-provider'),
+  ]);
+  const account = (await githubAccountService.listAccounts()).find((entry) => entry.isDefault && entry.host === 'github.com');
+  const auth = account ? await githubApiAuthService.getToken('github.com', { accountId: account.accountId }) : null;
+  if (auth && !auth.success) throw new Error(`Reconnect GitHub in Settings before forking: ${auth.error.message}`);
+  const token = auth?.success ? auth.data : undefined;
   fs.mkdirSync(appSourcesRoot(), { recursive: true });
   const existing = fs.existsSync(root) ? await forkOfDirectory(sourceDir) : null;
   if (fs.existsSync(root) && (!existing || existing.id !== id || existing.name !== name)) {
@@ -147,7 +155,7 @@ async function publishForkBranch({
   account, getOctokit, root, sourceDir, source, branch, token,
 }: {
   account: Pick<GitHubAccountSummary, 'accountId' | 'login'>;
-  getOctokit: Awaited<ReturnType<typeof appForkAccess>>['getOctokit'];
+  getOctokit: typeof import('../github/services/octokit-provider').getOctokit;
   root: string;
   sourceDir: string;
   source: MarketCodeSource;

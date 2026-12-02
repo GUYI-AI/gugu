@@ -10,7 +10,7 @@ import { decideExtensionRequest, applyExtensionCorsGrant, extensionCorsRequest }
 import { backgroundWire, BACKGROUND_HOST_EVENT } from '../../../../../src/session/shared/extensions/background-wire';
 import { APP_FRAME_MARKER, type FrameToHost, type HostToFrame } from '../../../../../src/session/shared/extensions/app-runtime-protocol';
 import type { ExtensionHostEvent } from '../../../../../src/session/shared/extensions/bridge-protocol';
-import { log } from '../session-extension-services';
+import { log } from '../../lib/logger';
 import { extensionsService } from './extensions-root';
 
 let nextId = 1;

@@ -78,6 +78,7 @@ const hooks = vi.hoisted(() => ({
   credentials: { request: vi.fn(), choose: vi.fn() },
   bindings: {
     get: vi.fn(), list: vi.fn(), read: vi.fn(), surface: vi.fn(), panel: vi.fn(),
+    schedules: vi.fn(), control: vi.fn(), watch: vi.fn(),
   },
   agents: { visible: vi.fn(), list: vi.fn(), readHistory: vi.fn(), stop: vi.fn() },
   notify: vi.fn(),
@@ -171,6 +172,11 @@ vi.mock('./app-unread-bindings', () => ({
   appBindingRead: hooks.bindings.read,
   appBindingSurface: hooks.bindings.surface,
   setBindingSurfacePanel: hooks.bindings.panel,
+}));
+vi.mock('./app-bound-schedules', () => ({
+  appBoundSchedules: hooks.bindings.schedules,
+  appBoundScheduleControl: hooks.bindings.control,
+  watchBoundSchedules: hooks.bindings.watch,
 }));
 vi.mock('./extension-agents', () => ({
   visibleAgentsForExtension: hooks.agents.visible,
@@ -756,6 +762,8 @@ describe('extension host method routing', () => {
     ['bindingsGet', 'chat:unread', hooks.bindings.get],
     ['bindingsList', 'chat:files', hooks.bindings.list],
     ['bindingsRead', 'chat:files', hooks.bindings.read],
+    ['bindingsSchedules', 'chat:schedules', hooks.bindings.schedules],
+    ['bindingsScheduleControl', 'chat:schedules:control', hooks.bindings.control],
   ] as const)('%s forwards the App identity and arguments', async (method, capability, handler) => {
     hooks.capabilities.add(capability);
     await bind();
@@ -781,6 +789,23 @@ describe('extension host method routing', () => {
     expect(deliver).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ embedderId: WINDOW }), {
       kind: 'conversationPanel', collapsed: true,
     });
+  });
+
+  it('delivers schedule changes only through the calling page’s active watch', async () => {
+    hooks.capabilities.add('chat:schedules');
+    await bind();
+    const stop = vi.fn();
+    hooks.bindings.watch.mockImplementationOnce(async (_extension, _binding, hear) => {
+      hear();
+      return stop;
+    });
+    const args = { name: 'notes' };
+    expect(await call(PAGE, 'bindingsSchedulesWatch', args)).toEqual(ok());
+    expect(await call(PAGE, 'bindingsSchedulesWatch', args)).toEqual(ok());
+    expect(hooks.bindings.watch).toHaveBeenCalledExactlyOnceWith(APP, args, expect.any(Function), expect.any(Function));
+    expect(contents.get(PAGE)!.send).toHaveBeenCalledWith(expect.any(String), { type: 'schedulesChanged', binding: 'notes' });
+    expect(await call(PAGE, 'bindingsSchedulesWatch', { ...args, on: false })).toEqual(ok());
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 
   it('passes credential requests to the vault with the page’s App identity', async () => {

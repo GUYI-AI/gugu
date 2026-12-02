@@ -1,4 +1,4 @@
-import { log } from '../session-extension-services';
+import { log } from '@main/lib/logger';
 import { ExtensionProjectionViewers } from './extension-projection-viewers';
 import { openProjectionViewer } from './projection-viewer-provider';
 import { extensionsService } from './extensions-root';

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { powerMonitor } from 'electron';
 import type { SessionpageSessionRespondRequest } from '@gugu/session-core/session-record/contract';
-import { consentTimeline as timeline, log } from '../session-extension-services';
+import { log } from '@main/lib/logger';
 import {
   APP_INSTALL_DECLINE_OPTION,
   APP_INSTALL_OPTION,
@@ -21,9 +21,11 @@ import { closeExtensionInstallConsent, requestExtensionInstallConsent } from './
  */
 export const IN_USE_IDLE_SECONDS = 60;
 
+type SessionTimelineService = Pick<typeof import('@main/core/asks'), 'ask'> & Pick<typeof import('@main/core/session-timeline/service'), 'respond'>;
+
 interface ConsentInSessionDependencies {
   /** The session timeline's `ask` and `respond`: the one place the ask is kept and every surface's answer settles it. */
-  timeline: typeof timeline;
+  timeline: () => Promise<SessionTimelineService>;
   /** Seconds since the last keyboard or mouse input on this computer. */
   idleSeconds: () => number;
   /** This computer's window; null on a Gugu server (no window — the session's approval is the only ask). */
@@ -44,7 +46,10 @@ function inUseTestHook(): InUseTestHook | null {
 }
 
 const defaults: ConsentInSessionDependencies = {
-  timeline,
+  timeline: async () => {
+    const [a, s] = await Promise.all([import('@main/core/asks'), import('@main/core/session-timeline/service')]);
+    return { ask: a.ask, respond: s.respond };
+  },
   idleSeconds: () => inUseTestHook()?.idleSeconds ?? powerMonitor.getSystemIdleTime(),
   // A Gugu server (GUGU_SERVER_MODE, embedded-boot's HEADLESS_SERVER) has no window to draw it in.
   window: process.env.GUGU_SERVER_MODE === '1'
@@ -56,6 +61,25 @@ const defaults: ConsentInSessionDependencies = {
       },
   closeWindow: closeExtensionInstallConsent,
 };
+
+function sessionInstallItem(
+  requestId: string,
+  request: ExtensionInstallConsentRequest,
+  requester: ExtensionConsentRequester,
+  ask: ExtensionInstallConsentRequest,
+): Parameters<SessionTimelineService['ask']>[1] {
+  return {
+    itemId: requestId,
+    kind: 'permission',
+    // What a surface that does not know this kind shows; those that do draw the App, the agent and their own sheet.
+    title: request.removeVariant ? `${requester.name}: remove fork ${request.removeVariant.name} from ${request.manifest.name}` : `${requester.name}: install ${request.manifest.name}`,
+    options: [
+      { optionId: APP_INSTALL_OPTION, name: request.removeVariant ? 'Remove fork' : 'Install', kind: 'allow_once' },
+      { optionId: APP_INSTALL_DECLINE_OPTION, name: request.removeVariant ? 'Keep fork' : 'Do not install', kind: 'reject_once' },
+    ],
+    origin: { source: 'app-install', payload: { request: ask } satisfies AppInstallAsk },
+  };
+}
 
 /**
  * D-31 (owner 10-06「怎么符合用户思维和操作路径怎么来」): an agent's App install is asked of the person as an approval in that
@@ -81,19 +105,7 @@ export async function askInstallInSession(
   try {
     const answered = timeline.ask(
       sessionId,
-      {
-        itemId: requestId,
-        kind: 'permission',
-        // A surface without an App install sheet shows this title.
-        title: request.removeVariant
-          ? `${requester.name}: remove fork ${request.removeVariant.name} from ${request.manifest.name}`
-          : `${requester.name}: install ${request.manifest.name}`,
-        options: [
-          { optionId: APP_INSTALL_OPTION, name: request.removeVariant ? 'Remove fork' : 'Install', kind: 'allow_once' },
-          { optionId: APP_INSTALL_DECLINE_OPTION, name: request.removeVariant ? 'Keep fork' : 'Do not install', kind: 'reject_once' },
-        ],
-        origin: { source: 'app-install', payload: { request: ask } satisfies AppInstallAsk },
-      },
+      sessionInstallItem(requestId, request, requester, ask),
       {
         signal: callSignal,
         refuse: (answer) =>

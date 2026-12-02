@@ -488,15 +488,10 @@ async function iconOf(path: string, bytes: Uint8Array | undefined, size = ICON_P
   }
 }
 
-function recordFor(id: string): InstalledRecord | undefined {
-  const records: Partial<Index['installed']> = index.installed
-  return records[id]
-}
-
 function installedHere(id: string): InstalledApp | undefined {
   const shippedApp = shipped.find((manifest) => manifest.id === id)
   if (shippedApp) return { manifest: shippedApp, origin: 'preinstalled', publisher: null, revokedPermissions: [] }
-  const record = recordFor(id)
+  const record = index.installed[id]
   return record ? { manifest: record.manifest, origin: record.origin ?? 'attachment', publisher: record.publisher, revokedPermissions: [] } : undefined
 }
 
@@ -651,21 +646,58 @@ const market = phoneMarket(
   (relativePath) => new URL(relativePath, __GUGU_MARKET_URL__).href,
 )
 
-type MarketPackage = ReadPackage & { source: MarketCodeSource; releaseNotes: string; signed: boolean }
+type MarketPackage = ReadPackage & { source: MarketCodeSource; releaseNotes: string }
 
-// A returned consent request keeps exactly the package it described until consent arrives.
+/** Packages read for an ask handed back (`return`), kept until the person's yes installs them (`given`): never fetched twice. */
 const held = new Map<string, MarketPackage>()
-async function fetchMarketPackage(extensionId: string, version?: string): Promise<MarketPackage> {
-  const fetched = await market.fetch(extensionId, version)
-  const read = await readPackage(fetched.bytes)
-  const { id, version: manifestVersion } = read.manifest
-  if (id !== extensionId || manifestVersion !== fetched.version) {
-    throw new Error(`The package holds ${id}@${manifestVersion}, not ${extensionId}@${fetched.version}`)
+
+function requireMarketPackageIdentity(manifest: MarketPackage['manifest'], extensionId: string, version: string) {
+  // What is in the package is what the market said it was: else the permissions read are not the ones on its card.
+  if (manifest.id !== extensionId || manifest.version !== version) {
+    throw new Error(`The package holds ${manifest.id}@${manifest.version}, not ${extensionId}@${version}`)
   }
-  return { ...read, source: fetched.source, releaseNotes: fetched.releaseNotes, signed: fetched.release !== undefined }
 }
 
-/** Install the verified market package with the agreed grants; unattended installs have their own source and upgrade guard. */
+function marketInstallConsent(pkg: MarketPackage, installed: ReturnType<typeof installedHere>) {
+  const grantable = grantableBy(pkg.manifest, PHONE_CAPABILITIES)
+  const before = installed && grantableBy(installed.manifest, PHONE_CAPABILITIES)
+  const { asks } = installAsks({ installed: before, installedOrigin: installed?.origin, revokedPermissions: [], candidate: grantable, origin: 'market' })
+  const ask: InstallConsentAsk = {
+    manifest: grantable,
+    manifestDigest: pkg.manifestDigest,
+    installed: before,
+    revokedPermissions: [],
+    market: { source: pkg.source, releaseNotes: pkg.releaseNotes },
+  }
+  return { grantable, ask, asks }
+}
+
+function requireUnattendedMarketInstall(
+  pkg: MarketPackage,
+  installed: ReturnType<typeof installedHere>,
+  over: { version: string; manifestDigest: string } | undefined,
+  signed: boolean,
+) {
+  const { manifest } = pkg
+  // Nobody asked: so only gugu's own (its code in gugu's repository, the bytes checked against what the market published
+  // from there), and never over an App here — its update asks as any update does — but its signed release over gugu's
+  // own market copy named by `over` (the #1931 ensure step); never over the person's (from a chat, switched off).
+  if (!isOfficialMarketSource(pkg.source)) throw new Error(`${manifest.id} is not gugu's own App (its code is at ${pkg.source.repo}); only gugu's own go in without asking`)
+  if (installed) {
+    const refused = notOverGugusCopy(manifest.id, over)
+    if (refused) throw new Error(`${manifest.id} is installed here already; ${refused}`)
+    if (!signed) throw new Error(`${manifest.id}@${manifest.version} is not a signed release; it does not go over the copy here`)
+  }
+}
+
+/**
+ * An App from the market, installed on this phone — the phone's side of main's installExtensionFromMarket, with its ways
+ * to ask: here (none), handed back (`return`, always, `asks` false when there is nothing to agree to), agreed to already
+ * (`given`: these bytes only, by their manifest digest), or nobody (`gugu`: gugu's own App put in by gugu itself, the
+ * first-run set — only one whose code is in gugu's own repository, and only as a first install). Fetched through the shell and checked against the size
+ * and sha256 the market recorded (phoneMarket.ts), read with the desktop's checks, asked about only what a phone can grant,
+ * stored as the market's App (gugu's).
+ */
 async function installFromMarket(args: {
   ref: { extensionId: string; version?: string }
   /** `gugu` with `over`: its signed release over gugu's own market copy here the phone does not trust, named as it was looked at. */
@@ -673,37 +705,30 @@ async function installFromMarket(args: {
 }): Promise<Result<PhoneMarketOutcome>> {
   try {
     await writable()
-    const { ref: { extensionId, version }, consent } = args
-    const key = (release: string) => `${extensionId}@${release}`
-    const previous = consent?.kind === 'given' && version ? held.get(key(version)) : undefined
-    const pkg = previous ?? await fetchMarketPackage(extensionId, version)
-    const { manifest, files, sha256, manifestDigest, source, releaseNotes, signed } = pkg
+    const { extensionId } = args.ref
+    const key = (version: string) => `${extensionId}@${version}`
+    let pkg = args.consent?.kind === 'given' && args.ref.version ? held.get(key(args.ref.version)) : undefined
+    let signed = false
+    if (!pkg) {
+      const fetched = await market.fetch(extensionId, args.ref.version)
+      signed = fetched.release !== undefined
+      pkg = { ...(await readPackage(fetched.bytes)), source: fetched.source, releaseNotes: fetched.releaseNotes }
+      requireMarketPackageIdentity(pkg.manifest, extensionId, fetched.version)
+    }
+    const { manifest } = pkg
     const installed = installedHere(manifest.id)
+    // E-05: what ships with gugu is gugu's; no package takes its id.
     if (installed?.origin === 'preinstalled') throw new Error(`"${manifest.id}" ships with gugu and cannot be replaced`)
-    const install = () => store(manifest, files, {
-      publisher: { id: GUGU_PUBLISHER }, sha256, manifestDigest, origin: 'market', marketSource: source,
-    })
-    const applyUnattended = (over: { version: string; manifestDigest: string } | undefined) => {
-      if (!isOfficialMarketSource(source)) throw new Error(`${manifest.id} is not gugu's own App (its code is at ${source.repo}); only gugu's own go in without asking`)
-      if (installed) {
-        const refused = notOverGugusCopy(manifest.id, over)
-        if (refused) throw new Error(`${manifest.id} is installed here already; ${refused}`)
-        if (!signed) throw new Error(`${manifest.id}@${manifest.version} is not a signed release; it does not go over the copy here`)
-      }
-      return install()
-    }
-    const grantable = grantableBy(manifest, PHONE_CAPABILITIES)
-    const before = installed && grantableBy(installed.manifest, PHONE_CAPABILITIES)
-    const { asks } = installAsks({ installed: before, installedOrigin: installed?.origin, revokedPermissions: [], candidate: grantable, origin: 'market' })
-    const request: InstallConsentAsk = {
-      manifest: grantable, manifestDigest, installed: before, revokedPermissions: [], market: { source, releaseNotes },
-    }
+    const { grantable, ask: request, asks } = marketInstallConsent(pkg, installed)
     const summary = { id: manifest.id, name: manifest.name, version: manifest.version }
-    if (consent?.kind === 'gugu') {
-      await applyUnattended(consent.over)
+    if (args.consent?.kind === 'gugu') {
+      requireUnattendedMarketInstall(pkg, installed, args.consent.over, signed)
+      await store(manifest, pkg.files, { publisher: { id: GUGU_PUBLISHER }, sha256: pkg.sha256, manifestDigest: pkg.manifestDigest, origin: 'market', marketSource: pkg.source })
       return { success: true, data: { installed: true, outcome: 'confirmed', ...summary } }
     }
-    const done = await agreeThenInstall(request, asks, consent ?? { kind: 'here' }, () => askHere(request, grantable), install)
+    const got = pkg
+    const done = await agreeThenInstall(request, asks, args.consent ?? { kind: 'here' }, () => askHere(request, grantable), () =>
+      store(manifest, got.files, { publisher: { id: GUGU_PUBLISHER }, sha256: got.sha256, manifestDigest: got.manifestDigest, origin: 'market', marketSource: got.source }))
     if (done.outcome === 'ask') {
       held.set(key(manifest.version), pkg)
       return { success: true, data: { installed: false, outcome: 'ask', ...summary, ask: request, asks } }
@@ -724,7 +749,7 @@ async function installFromMarket(args: {
 /** Why gugu does not put its release over the copy here unasked, or null when `over` names gugu's own market copy, switched on. */
 function notOverGugusCopy(id: string, over: { manifestDigest: string } | undefined): string | null {
   if (!over) return 'it is not put in again without asking'
-  const record = recordFor(id)
+  const record = index.installed[id]
   if (record?.origin !== 'market') return 'it is not the market\'s copy'
   if ((index.disabled ?? []).includes(id)) return 'it is switched off'
   if (record.manifestDigest !== over.manifestDigest) return 'it changed since it was looked at'
@@ -842,22 +867,23 @@ function onAutoUpdated(listener: (pass: AppsAutoUpdated) => void): () => void {
 }
 
 let autoUpdating: Promise<void> | null = null
-let latestAutoUpdate: symbol
+let autoUpdateAgain = false
 
 /** A pass, never two at once: asked while one runs, one more runs after it. */
 function autoUpdate(): Promise<void> {
-  latestAutoUpdate = Symbol()
-  if (autoUpdating) return autoUpdating
+  if (autoUpdating) {
+    autoUpdateAgain = true
+    return autoUpdating
+  }
   autoUpdating = (async () => {
-    let requested: symbol
     do {
-      requested = latestAutoUpdate
+      autoUpdateAgain = false
       const pass = await autoUpdateOnce().catch((error: unknown) => {
         log.warn({ error: error instanceof Error ? error.message : String(error) }, 'auto-update: the pass stopped')
         return null
       })
       if (pass && (pass.updated.length > 0 || pass.asks.length > 0)) for (const listener of autoUpdatedListeners) listener(pass)
-    } while (requested !== latestAutoUpdate)
+    } while (autoUpdateAgain)
   })().finally(() => {
     autoUpdating = null
   })
@@ -877,7 +903,7 @@ async function writeAutoUpdate(id: string, on: boolean): Promise<void> {
 async function setAutoUpdate(id: string, on: boolean): Promise<Result<null>> {
   try {
     await writable()
-    if (recordFor(id)?.origin !== 'market') throw new Error(`"${id}" is not an App from the market installed here`)
+    if (index.installed[id]?.origin !== 'market') throw new Error(`"${id}" is not an App from the market installed here`)
     await writeAutoUpdate(id, on)
     if (on) void autoUpdate()
     return { success: true, data: null }
@@ -924,7 +950,7 @@ async function uninstall(id: string): Promise<Result<null>> {
   try {
     await writable()
     if (shipped.some((manifest) => manifest.id === id)) throw new Error(`"${id}" is a preinstalled App and cannot be uninstalled.`)
-    const record = recordFor(id)
+    const record = index.installed[id]
     if (!record) throw new Error(`"${id}" is not installed`)
     // What it kept for itself goes with it — its origin's storage and its data folder — as on the desktop
     // (摩擦单 F67: the sheet says so): a reinstall starts empty.
@@ -952,7 +978,7 @@ async function setEnabled(id: string, enabled: boolean): Promise<Result<null>> {
   try {
     await writable()
     if (shipped.some((manifest) => manifest.id === id)) throw new Error(`"${id}" is a preinstalled App and cannot be switched off.`)
-    if (!recordFor(id)) throw new Error(`"${id}" is not installed`)
+    if (!index.installed[id]) throw new Error(`"${id}" is not installed`)
     const disabled = new Set(index.disabled ?? [])
     if (enabled) disabled.delete(id)
     else disabled.add(id)
@@ -1041,7 +1067,7 @@ export const phoneApps = {
    * was, and the digest of its manifest.
    */
   installRecord: (id: string): PhoneInstallRecord | null => {
-    const record = recordFor(id)
+    const record = index.installed[id]
     return record ? {
       origin: record.origin ?? 'attachment', marketSource: record.marketSource ?? null, manifestDigest: record.manifestDigest,
       version: record.manifest.version, enabled: !(index.disabled ?? []).includes(id),
@@ -1049,7 +1075,7 @@ export const phoneApps = {
   },
   /** Where an App installed here came from: from the market, or from a chat (null: not installed here). */
   originOf: (id: string): 'attachment' | 'market' | null => {
-    const record = recordFor(id)
+    const record = index.installed[id]
     return record ? (record.origin ?? 'attachment') : null
   },
   uninstall,

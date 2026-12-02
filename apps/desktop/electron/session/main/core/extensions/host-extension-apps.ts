@@ -4,7 +4,8 @@ import { app } from 'electron'
 import { appKey } from '@shared/extensions/app-identity'
 import type { ExtensionManifest, ExtensionMcpServerContribution } from '@shared/extensions/manifest'
 import type { ExtensionPicture } from '@shared/extensions/extension-check'
-import * as services from '../session-extension-services'
+import { agentIdsBySession, localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent'
+import { log } from '@main/lib/logger'
 import { appSourcesRoot, extensionDataRoot, extensionsService } from './extensions-root'
 import { extensionPrograms, type ExtensionPrograms } from './extension-programs'
 import { bundleContentDigest, ensureSessionSnapshot, pruneSessionSnapshots, sessionSnapshotDir } from './extension-session-snapshot'
@@ -14,7 +15,17 @@ import { askInstallInSession } from './consent-in-session'
 import { checkExtensionSurface } from './extension-check'
 import { lookGalleryPicture } from './extension-look-picture'
 
-/** @@@2374 — Session 组装 `gugu_session` 的 App 动作，由 main.ts 把入口传给 MCP。 */
+/**
+ * @@@2374 — `gugu_session` app_* 的动作分派。宿主(main.ts)只会把它当成一个不透明的
+ * 函数递给 MCP 层:扩展目录与其服务住在会话页这一侧,宿主不该为了装一个工具去
+ * 深引会话页的模块图。
+ */
+/** D-31 Who asks an install, for its sheet: the agent of that session, by its name here and its id (its face). */
+async function requesterOf(sessionId: string): Promise<{ name: string; agentUserId: string | null }> {
+  const agent = await localAgentForSession(sessionId, process.env).catch(() => null)
+  return { name: agent?.name ?? 'Agent', agentUserId: agent?.gugu_user_id ?? null }
+}
+
 export function createHostExtensionApps(headlessServer: boolean) {
   async function runEmdashExtensionAction(
     action: unknown,
@@ -24,7 +35,7 @@ export function createHostExtensionApps(headlessServer: boolean) {
     const perform = (signal?: AbortSignal) => runExtensionAgentAction(action, {
       // D-31: an agent's install is asked as an approval in its session — wherever the person follows it — and here too.
       requestInstallConsent: sessionId
-        ? async (request) => askInstallInSession(sessionId, request, await services.installRequester(sessionId), undefined, signal)
+        ? async (request) => askInstallInSession(sessionId, request, await requesterOf(sessionId), undefined, signal)
         : requestExtensionInstallConsent,
       headless: headlessServer,
       // A Gugu server has no window to tell of an install (161 10-15: it installs Apps too): nothing to wait on there.
@@ -35,11 +46,12 @@ export function createHostExtensionApps(headlessServer: boolean) {
       ...(caller.workspaceRoot ? { callerWorkspaceRoot: caller.workspaceRoot } : {}),
       ...(caller.sessionId ? { callerSessionId: caller.sessionId } : {}),
       // The same id `getContext().session.agentId` names that session's agent by.
-      ...(sessionId ? { callerAgent: async () => (await (await services.agentRoster())(process.env)).get(sessionId) ?? null } : {}),
+      ...(sessionId ? { callerAgent: async () => (await agentIdsBySession(process.env)).get(sessionId) ?? null } : {}),
       ...(caller.hasApp ? { callerHasApp: caller.hasApp } : {}),
     })
     if (!sessionId) return perform(caller.signal)
-    return services.appInstallationWait(sessionId, caller.signal, perform)
+    const { runHumanTool, humanToolPending } = await import('../asks/human-tool-wait')
+    return runHumanTool<unknown>(sessionId, 'app_install', caller.signal, perform, humanToolPending)
   }
 
   /** F14 (L7-b) Whether app_check can run here: its hidden page needs a window, and a Gugu server has none. */
@@ -86,7 +98,7 @@ export function emdashExtensionAgentContributions(): {
       try { settings = service.settings(manifest.id) }
       catch (error) {
         settingsInvalid = true
-        services.log.warn('App configuration is invalid; its programs are left out', { extensionId: manifest.id, error })
+        log.warn('App configuration is invalid; its programs are left out', { extensionId: manifest.id, error })
       }
       const rootDir = extensionPrograms.agentToolsRefusal(manifest.id)
         ? installedDir

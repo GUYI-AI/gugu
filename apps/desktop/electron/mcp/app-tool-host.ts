@@ -12,12 +12,13 @@ import type { GuguMcpContext } from '../acp-engine-utils'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
 import { extensionAttachmentOf, extensionCheckScopeOf, widgetCheckScopeOf, groupDataFileOf, sendExtensionCardOf } from './gugu-im-server.mjs'
 import { appCheckTargetError } from '../../src/session/shared/extensions/app-tool-args'
-import { EXTENSION_TOOL_DEFS, isExtensionCheckAvailable } from './gugu-extension-tool'
+import { isExtensionCheckAvailable } from './gugu-extension-tool'
 import { FOLDER_PACKAGE_MAX_BYTES, INSTALLED_NOT_SHOWN_NOTE } from '../../src/session/shared/extensions/host-actions'
 import { typedFileName } from '../../src/session/shared/extensions/app-runtime-protocol'
 import { claimTakes } from '../../src/session/shared/extensions/file-openers'
 import { installAgreedOn, InstallRefusedError } from '../../src/session/shared/extensions/install-agreed-on'
 import { sessionpageSessionOfGrantKey } from '../stable-mcp-persistence'
+import { EXTENSION_TOOL_DEFS } from './gugu-extension-tool'
 import { runHumanToolAction } from '../sessionpage/host-api/app-tool-host'
 
 /**
@@ -43,8 +44,8 @@ export async function runAppAction(
 async function dispatchAppAction(
   action: unknown,
   context: GuguMcpContext,
-  run: RunAppTool,
-  runSession: RunAppTool | undefined,
+  run: (action: unknown) => Promise<unknown>,
+  runSession: ((action: unknown) => Promise<unknown>) | undefined,
 ): Promise<unknown> {
   if ((action as { action?: string }).action === 'manage') return manageResource(action as Record<string, unknown>, context, run, runSession)
   const elsewhere = await installedElsewhere(action, context, run, runSession)
@@ -54,7 +55,7 @@ async function dispatchAppAction(
 }
 
 /** Existing-device operations carry no archive; confirmation returns to the initiating session. */
-async function manageResource(action: Record<string, unknown>, context: GuguMcpContext, run: RunAppTool, runSession: RunAppTool | undefined) {
+async function manageResource(action: Record<string, unknown>, context: GuguMcpContext, run: (action: unknown) => Promise<unknown>, runSession: ((action: unknown) => Promise<unknown>) | undefined) {
   const target = typeof action.url === 'string' ? parseGuguLink(action.url) : null
   if (target?.kind !== 'app-detail') throw new Error('app_manage: pass an App resource URL, not a folder or an App content link')
   if (!target.deviceId) return run(action)
@@ -69,7 +70,11 @@ async function manageResource(action: Record<string, unknown>, context: GuguMcpC
   return done && 'declined' in done ? { installed: false, removed: false, outcome: done.declined, device_id: target.deviceId } : { ...done, device_id: target.deviceId }
 }
 
-/** Resolve an install attachment or scope an App check as the calling agent. */
+/**
+ * What the host reads as this agent before main sees an app_* action:
+ * - #6646 `app_install { source_message_id }` becomes an install of that message's attachment;
+ * - F5 `app_check { chat_id?, item_id? }` runs only in a chat this agent is in, on a file it may read.
+ */
 async function withMessageAttachment(action: unknown, context: GuguMcpContext): Promise<unknown> {
   const { action: name, source_message_id: messageId, chat_id: chatId, item_id: itemId } = action as {
     action?: unknown; source_message_id?: unknown; chat_id?: unknown; item_id?: unknown
@@ -80,14 +85,13 @@ async function withMessageAttachment(action: unknown, context: GuguMcpContext): 
     if (error) throw new Error(error)
     const target = args.message_id ?? args.widget_id
     if (target !== undefined) return widgetCheckAction(action, args, target, context)
-    if (chatId !== undefined || itemId !== undefined) {
-      if (context.kind !== 'social' || context.forkOf !== undefined) {
-        throw new Error('app_check: chat_id and item_id need a session with a Gugu identity; leave them out to check the tab on its own')
-      }
-      const scope = await extensionCheckScopeOf(context, { chatId, itemId })
-      return { ...(action as object), chat_id: scope.chatId, ...(scope.itemId ? { item_id: scope.itemId } : {}) }
+  }
+  if (name === 'check' && (chatId !== undefined || itemId !== undefined)) {
+    if (context.kind !== 'social' || context.forkOf !== undefined) {
+      throw new Error('app_check: chat_id and item_id need a session with a Gugu identity; leave them out to check the tab on its own')
     }
-    return action
+    const scope = await extensionCheckScopeOf(context, { chatId, itemId })
+    return { ...(action as object), chat_id: scope.chatId, ...(scope.itemId ? { item_id: scope.itemId } : {}) }
   }
   if (name !== 'install' || messageId === undefined) return action
   if (context.kind !== 'social' || context.forkOf !== undefined) {
@@ -108,14 +112,17 @@ async function widgetCheckAction(
 }
 
 /**
- * Read an attachment as this agent and stream a local package to another device. That device checks the
- * package and installs the approved bytes. A local target continues through the local installer.
+ * `app_install { device }` (L4 10-02): installed on that machine of the owner's, which takes the package the way it takes
+ * a card's — checked there (#6646). A card's message is read here as this agent; a folder only this machine has goes
+ * there as the package app_pack makes, over the device channel itself, part by part (#7290: no storage in between). D-31: the person is asked here, as this agent's approval in its session (wherever they follow it) —
+ * that machine hands back what it would ask, and installs only the bytes they agreed to, given where they ticked. Null:
+ * no device, or this very machine — the usual install.
  */
 async function installedElsewhere(
   action: unknown,
   context: GuguMcpContext,
-  run: RunAppTool,
-  runSession: RunAppTool | undefined,
+  run: (action: unknown) => Promise<unknown>,
+  runSession: ((action: unknown) => Promise<unknown>) | undefined,
 ): Promise<unknown> {
   const { device, ...rest } = action as { device?: unknown } & Record<string, unknown>
   if (typeof device !== 'string') return null
@@ -149,7 +156,7 @@ async function installedElsewhere(
 
 type Handed = { outcome?: string; ask?: { manifestDigest: string } & Record<string, unknown>; asks?: boolean }
 
-function agreeOnMachine(invoke: (consent: unknown) => Promise<unknown>, run: RunAppTool, machine: string) {
+function agreeOnMachine(invoke: (consent: unknown) => Promise<unknown>, run: (action: unknown) => Promise<unknown>, machine: string) {
   return installAgreedOn(async (consent) => ({ success: true, data: await invoke(consent) as Handed }), async (handed) => {
     const digest = handed.ask!.manifestDigest
     if (handed.asks === false) return { digest }
@@ -174,11 +181,14 @@ async function sendPackage(packed: Packed, send: (part: Record<string, unknown>)
   return uploadId
 }
 
-/** F15 Packing for a chat sends an App card and returns its message id. */
+/**
+ * F15 `app_pack { chat_id }`: main packs, then the file goes into that chat as an App card, sent as this
+ * agent — one call, and the answer carries the message id. Without chat_id the answer is main's, untouched.
+ */
 async function withPackedCardSent(
   action: unknown,
   context: GuguMcpContext,
-  run: RunAppTool,
+  run: (action: unknown) => Promise<unknown>,
 ): Promise<unknown> {
   const { action: name, chat_id: chatId, source_dir: sourceDir, market, app } = action as { action?: unknown; chat_id?: unknown; source_dir?: unknown; market?: unknown; app?: unknown }
   if ((name !== 'pack' && name !== 'install') || chatId === undefined) return run(action)
@@ -186,6 +196,7 @@ async function withPackedCardSent(
   if (context.kind !== 'social' || context.forkOf !== undefined) {
     throw new Error(`${tool}: chat_id needs a session with a Gugu identity; leave it out, then app_pack and send the file with message_send (file_path)`)
   }
+  const share = createCardSharer(context, chatId, sourceDir, run)
   // L7-d: told the others need the card, an agent asked its own owner to install it too — on the computer it was built on.
   const ownerHasIt = 'Your owner does not need the card: app_install already put it on their computer, the one you run on.'
   if (name === 'pack') {
@@ -196,17 +207,29 @@ async function withPackedCardSent(
       next: note ?? `It is in the chat as an App card: the others there install it from the card, or when they open one of its files. ${ownerHasIt}`,
     }
   }
-  return shareInstalledApp()
+  return shareInstalledApp(action, { chatId, sourceDir, market, app }, context, run, share)
+}
 
-  // F31 Send the bare message id. F107 Repack a colliding version only when we own its source.
-  // If packing or installation has succeeded, report a later card failure in the answer.
-  async function share(packed: Packed, again: (() => Promise<Packed>) | null): Promise<CardShareResult> {
+type CardShareResult = { packed: Packed; message_id: string | undefined; note: string | null }
+type RunAppTool = (action: unknown) => Promise<unknown>
+
+function createCardSharer(context: GuguMcpContext, chatId: unknown, sourceDir: unknown, run: RunAppTool) {
+  // F31: message_id goes out bare — the tool layer types it (a typed one here was refused as a double encoding, after
+  // the card had gone out). A card of this version already in the chat is answered, not sent again.
+  // 摩擦单 F107: one with other bytes means the App changed and its version did not — the version goes up one patch
+  // (`bump`, written back into manifest.json), `again` makes that version's archive, and its card is sent.
+  // ❗ A side effect that already happened never comes back as an error: an error says "nothing happened", and the
+  // agent does it again (L6 S8: four identical cards). Once installed or packed, a card that could not be sent is a
+  // sentence in the answer, not a failed call.
+  // `again` makes the bumped version's archive; null for an App from the market, whose versions are the market's own.
+  return async (packed: Packed, again: (() => Promise<Packed>) | null): Promise<CardShareResult> => {
     const send = (archive: Packed) => sendExtensionCardOf(context, {
       chatId, filePath: archive.file_path, fileName: archive.file_name, sha256: archive.sha256,
     }) as Promise<{ messageId: string; alreadyThere: boolean; differs: boolean | null }>
     let card: Awaited<ReturnType<typeof send>>
     let archive = packed
     let raised: string | null = null
+    // What the version did comes first, whatever the second card did (L3's review).
     const up = () => raised
       ? `The chat had a card of ${packed.file_name} with other contents, so the version went up to ${raised} (manifest.json says so now). `
       : ''
@@ -221,50 +244,59 @@ async function withPackedCardSent(
       const why = error instanceof Error ? error.message : String(error)
       return { packed: archive, message_id: undefined, note: `${up()}The card was not sent (${why}); nothing went into the chat.` }
     }
-    const outcome = !card.alreadyThere
-      ? (raised ? "That version's card was sent." : null)
+    const note = !card.alreadyThere
+      ? (raised ? `${up()}That version's card was sent.` : null)
       : card.differs === null
-        ? `Already in the chat: it has a card of ${archive.file_name} (message_id); its contents could not be compared, so nothing new was sent.`
+        ? `${up()}Already in the chat: it has a card of ${archive.file_name} (message_id); its contents could not be compared, so nothing new was sent.`
         : card.differs
-          ? `The chat has a card of ${archive.file_name} (message_id) with other contents too, so nothing new was sent.`
-          : `Already in the chat: it has this version's card (message_id), so nothing new was sent.`
-    return { packed: archive, message_id: card.messageId, note: outcome === null ? null : `${up()}${outcome}` }
-  }
-
-  async function shareInstalledApp() {
-    const installed = await run(action) as InstallAnswer
-    if (installed.installed !== true) return installed
-    // F40 Check the installed App on its chat data before sending a card.
-    const { data } = action as { data?: InstallData }
-    const prepared = data ? await groupDataFile(installed, data, chatId, context, run) : null
-    const lead = installed.window === 'not-confirmed' ? `${INSTALLED_NOT_SHOWN_NOTE} ` : ''
-    if (prepared?.refused) {
-      return { ...installed, ...prepared.answer, next: `${lead}Installed on your owner's computer, but ${prepared.refused} So the card was not sent.` }
-    }
-    if (prepared?.check && prepared.check.ok !== true) {
-      return {
-        ...installed,
-        ...prepared.answer,
-        next: `${lead}Installed on your owner's computer and the data file is ${prepared.answer.data_file?.link}, but the check ` +
-          'found problems (check) — so the card was not sent, and the chat does not get an App that fails. Fix them, ' +
-          'then app_install again with the same chat_id and data: the data file is kept.',
-      }
-    }
-    // Marketplace and already-installed Apps pack from the installed copy.
-    const installedCopy = market !== undefined || app !== undefined
-    const pack = async () => await run(installedCopy ? { action: 'pack_installed', id: installed.id } : { action: 'pack', source_dir: sourceDir }) as Packed
-    // F107 The bumped version is installed here too, as quietly as any reinstall asking nothing new.
-    let current = installed
-    const card = await share(await pack(), installedCopy ? null : async () => {
-      current = await run({ action: 'install', source_dir: sourceDir, chat_id: chatId }) as InstallAnswer
-      return pack()
-    })
-    return installedCardAnswer(current, prepared, lead, card)
+          ? `${up()}The chat has a card of ${archive.file_name} (message_id) with other contents too, so nothing new was sent.`
+          : `${up()}Already in the chat: it has this version's card (message_id), so nothing new was sent.`
+    return { packed: archive, message_id: card.messageId, note }
   }
 }
 
-type CardShareResult = { packed: Packed; message_id: string | undefined; note: string | null }
-type RunAppTool = (action: unknown) => Promise<unknown>
+async function shareInstalledApp(
+  action: unknown,
+  { chatId, sourceDir, market, app }: { chatId: unknown; sourceDir: unknown; market: unknown; app: unknown },
+  context: GuguMcpContext,
+  run: RunAppTool,
+  share: ReturnType<typeof createCardSharer>,
+) {
+  // S1 rerun: install and share are one step for a chat App — installed here, then packed and sent by the same code
+  // app_pack { chat_id } runs. Declined or dismissed: nothing is packed or sent.
+  const installed = await run(action) as InstallAnswer
+  if (installed.installed !== true) return installed
+  // A private chat is a chat like a group (主人 10-05「私聊也是得有面板的」): its data file and card go there the same way.
+  // F40 (S2: 8 calls, the time all model round trips) With data, the chat's part is this same call: its data file, the
+  // App checked on it, then the card — only when the check is ok, so a chat never gets an App that does not work.
+  const { data } = action as { data?: InstallData }
+  const prepared = data ? await groupDataFile(installed, data, chatId, context, run) : null
+  // F52 main's sentence about a window that has not taken the install in yet stays first, whatever `next` becomes here.
+  const lead = installed.window === 'not-confirmed' ? `${INSTALLED_NOT_SHOWN_NOTE} ` : ''
+  if (prepared?.refused) {
+    return { ...installed, ...prepared.answer, next: `${lead}Installed on your owner's computer, but ${prepared.refused} So the card was not sent.` }
+  }
+  if (prepared?.check && prepared.check.ok !== true) {
+    return {
+      ...installed,
+      ...prepared.answer,
+      next: `${lead}Installed on your owner's computer and the data file is ${prepared.answer.data_file?.link}, but the check ` +
+        'found problems (check) — so the card was not sent, and the chat does not get an App that fails. Fix them, ' +
+        'then app_install again with the same chat_id and data: the data file is kept.',
+    }
+  }
+  // An App from the market, or one named as installed (app), is in no folder of the agent's: the installed copy is packed
+  // for the card (App 市场方案 10-07).
+  const installedCopy = market !== undefined || app !== undefined
+  const pack = async () => await run(installedCopy ? { action: 'pack_installed', id: installed.id } : { action: 'pack', source_dir: sourceDir }) as Packed
+  // F107 The bumped version is installed here too, as quietly as any reinstall asking nothing new.
+  let current = installed
+  const card = await share(await pack(), installedCopy ? null : async () => {
+    current = await run({ action: 'install', source_dir: sourceDir, chat_id: chatId }) as InstallAnswer
+    return pack()
+  })
+  return installedCardAnswer(current, prepared, lead, card)
+}
 
 function installedCardAnswer(
   current: InstallAnswer,
@@ -306,7 +338,7 @@ async function groupDataFile(
   data: InstallData,
   chatId: unknown,
   context: GuguMcpContext,
-  run: RunAppTool,
+  run: (action: unknown) => Promise<unknown>,
 ): Promise<{
   answer: { data_file?: { item_id: string; link: string; reused: boolean }; check?: unknown; pictures?: unknown }
   check?: { ok?: boolean }

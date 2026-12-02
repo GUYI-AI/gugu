@@ -340,6 +340,8 @@ const enUSCoreMessages = {
   // #1927 (42): your personal assistant, when that conversation is your private one with it. {kinds}: only what this App
   // lists (`extensions.resourceKind.*`).
   // #1928: only when that conversation is your private one with an agent of yours.
+  'extensions.permissionsChatSchedules': 'See only the schedules of your agent in the conversation you select, without changing them',
+  'extensions.permissionsChatSchedulesControl': 'Add, change, pause or remove the schedules of your agent in the conversation you select',
   // #1925: that conversation's assistant, only when it is the person's own.
   // #1925 (46): only when that conversation is the person's chat with their own assistant; a task's conversation is drawn by gugu.
   // #1927 (47): the host records; the App starts and stops it and draws the bar.
@@ -1751,6 +1753,8 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'extensions.permissionsChatFiles': '仅读取你选定的会话中的文件，不做修改',
   'extensions.permissionsChatDraft': '仅在你选定的会话输入框中放入草稿，是否发送由你决定',
   'extensions.permissionsChatSurface': '在你选定的会话旁显示它的页面，应用无法查看该会话',
+  'extensions.permissionsChatSchedules': '仅查看你选定的会话中你的 agent 的已安排，不做修改',
+  'extensions.permissionsChatSchedulesControl': '添加、修改、暂停或删除你选定的会话中你的 agent 的已安排',
   'extensions.unreadBindingChoose': '选择会话',
   'extensions.unreadBindingSearch': '搜索会话',
   'extensions.unreadBindingEmpty': '暂无可选会话',

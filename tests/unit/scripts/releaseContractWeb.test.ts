@@ -12,10 +12,9 @@ import { NODE_CRYPTO_IMPORT, RELEASE_CONTRACT_FILE, RELEASE_CONTRACT_WEB_FILE, W
 // imports `node:crypto`; in the desktop renderer that import became a shim calling `require`, and the window never started.
 // So the page runs the contract's web copy, which differs from the mirror in that one import only.
 const root = fileURLToPath(new URL('../../../', import.meta.url))
-const mirrorEntry = relative(root, RELEASE_CONTRACT_FILE)
-const releaseDir = 'apps/desktop/src/session/renderer/lib/extensions/release'
+const RELEASE_DIR = 'apps/desktop/src/session/shared/extensions/release'
 const PAGE_ENTRIES = [
-  `${releaseDir}/release-trust-web.ts`,
+  `${RELEASE_DIR}/release-trust-web.ts`,
   'apps/desktop/src/components/appSlot/phoneMarket.ts',
   'apps/desktop/src/components/appSlot/phoneApps.ts',
 ]
@@ -79,7 +78,7 @@ describe('the page\'s copy of the release contract', () => {
     expect(importers).toEqual([])
     // The check sees a value import of the mirror where there is one (main's binding).
     const main = 'apps/desktop/electron/session/main/core/extensions/release/market-release.ts'
-    expect(readFileSync(join(root, main), 'utf8')).toMatch(/^import \{ verifyReleaseSignature \} from '\.\/release-contract\.mjs'/m)
+    expect(readFileSync(join(root, main), 'utf8')).toMatch(/^import \{ verifyReleaseSignature \} from '@shared\/extensions\/release\/release-contract\.mjs'/m)
   })
 })
 
@@ -89,6 +88,6 @@ describe('what the page loads for the release check', () => {
   }, 30_000)
 
   it('the detector sees the mirror\'s own import (the path that took the desktop window down)', async () => {
-    expect(await builtinsReached(mirrorEntry)).toEqual([`node:crypto <- ${mirrorEntry} (import-statement)`])
+    expect(await builtinsReached(`${RELEASE_DIR}/release-contract.mjs`)).toEqual([`node:crypto <- ${RELEASE_DIR}/release-contract.mjs (import-statement)`])
   })
 })

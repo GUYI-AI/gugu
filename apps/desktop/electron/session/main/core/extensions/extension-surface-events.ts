@@ -4,7 +4,6 @@ import { placeKey, sessionWorkspace, type AppPlace } from '@shared/extensions/ap
 import { extensionBackgroundWebContentsId, postExtensionBackground } from './extension-background-registry';
 import { bindings } from './extension-surface-bindings';
 import type { SurfaceBinding } from './extension-bridge-types';
-import { events } from '../session-extension-services';
 
 export function sendEvent(contents: WebContents, event: ExtensionHostEvent): void {
   contents.send(EXTENSION_BRIDGE_EVENT_CHANNEL, event);
@@ -151,6 +150,6 @@ export function deliverToChatFilePage(extensionId: string, event: ExtensionHostE
  * banner brings its session up (notificationFocusSessionChannel): `showSession`, and a session's `compose`.
  */
 export async function bringSessionUp(session: { sessionId: string; projectId: string; beside?: true; groupParticipantRequestId?: string }): Promise<void> {
-  const { notificationFocusSessionChannel } = await import('@shared/events/appEvents');
+  const [{ events }, { notificationFocusSessionChannel }] = await Promise.all([import('@main/lib/events'), import('@shared/events/appEvents')]);
   events.emit(notificationFocusSessionChannel, session);
 }

@@ -3,7 +3,7 @@ import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { APP_FRAME_MARKER, fileRefOf, isWorkspace, placeOf, type FrameToHost, type HostToFrame } from '@shared/extensions/app-runtime-protocol';
 import { currentAccountAccessToken } from '@main/core/extensions/account-token';
-import { log } from '../session-extension-services';
+import { log } from '@main/lib/logger';
 import type { BridgeCaller } from './extension-bridge-types';
 import type { answerCall, stopPageWatches } from './extension-bridge';
 import type { DesktopFilePage } from './app-files';

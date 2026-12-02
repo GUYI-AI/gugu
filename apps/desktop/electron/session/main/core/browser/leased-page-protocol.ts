@@ -2,7 +2,7 @@ import type { WebContents } from 'electron';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { createPageProtocol, type PageProtocol } from './page-protocol';
 import { LeasedPageInput } from './leased-page-input';
-import { browserPageFeedback } from './browser-page-feedback';
+import { browserPageFeedback } from '@shared/browser-page-feedback';
 import { extensionPresentation } from '../extensions/extension-bridge-host';
 
 /** Fence undispatched commands, release dispatched controls, then let the owner detach the protocol. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cardOffer, groupUpdateFor, newestPackageOf } from './app-card-state';
-import { compareExtensionVersions } from '@shared/extensions/manifest';
+import { compareExtensionVersions } from './manifest';
 
 /**
  * 摩擦单 F66 (L6 S17): B had 0.1.0; a 0.2.0 card came into the group and said «Install», B's open 0.1.0 page said nothing;

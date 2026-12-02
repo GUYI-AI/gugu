@@ -42,6 +42,8 @@ const CAPABILITY_MESSAGE = {
   'chat:files': 'extensions.permissionsChatFiles',
   'chat:draft': 'extensions.permissionsChatDraft',
   'chat:surface': 'extensions.permissionsChatSurface',
+  'chat:schedules': 'extensions.permissionsChatSchedules',
+  'chat:schedules:control': 'extensions.permissionsChatSchedulesControl',
   'agents:read': 'extensions.permissionsAgentsRead',
   'agents:read:all': 'extensions.permissionsAgentsReadAll',
   'agents:read:all-machines': 'extensions.permissionsAgentsReadAllMachines',

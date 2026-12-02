@@ -1,11 +1,9 @@
 import { Notification } from 'electron';
 import { fileRefOf, isWorkspace, workspaceSession, type AppFileRef, type AppPlace } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
-import * as sessionServices from '../session-extension-services';
+import { sessionHostLocale } from '@main/core/host-locale';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { extensionTabKind, type ExtensionManifest } from '@shared/extensions/manifest';
-
-type NotificationLog = Awaited<ReturnType<typeof sessionServices.notifications>>['log'];
 
 interface ExtensionNotifierDeps {
   manifestOf(extensionId: string): ExtensionManifest;
@@ -59,11 +57,14 @@ function admitBanner(source: string, now: number): void {
 
 /** The main-process device action and its user-pressed probe share the task preferences. */
 export async function showDeviceNotification(title: string, body: string, options?: { probe: boolean }): Promise<{ shown: boolean }> {
-  const { settings, log, systemUsable } = await sessionServices.notifications();
-  const { enabled, sound } = await settings();
-  if (!enabled || !(await systemUsable())) return { shown: false };
+  const [{ appSettingsService }, { log }, { systemNotificationsUsable }] = await Promise.all([
+    import('@main/core/settings/settings-service'), import('@main/lib/logger'),
+    import('../agent-hooks/system-notifications'),
+  ]);
+  const { enabled, sound } = await appSettingsService.get('notifications');
+  if (!enabled || !(await systemNotificationsUsable())) return { shown: false };
   if (!options?.probe) admitBanner('device-action', Date.now());
-  await showSystemBanner(log, 'device', { title, body, silent: !sound }).shown;
+  await showSystemBanner(Notification, log, 'device', { title, body, silent: !sound }).shown;
   return { shown: true };
 }
 const MAX_TITLE = 120;
@@ -204,7 +205,8 @@ function refusalReason(systemError: string): string {
 const live = new Set<import('electron').Notification>();
 
 function showSystemBanner(
-  log: Pick<NotificationLog, 'info' | 'warn'>,
+  Notification: typeof import('electron').Notification,
+  log: Pick<typeof import('@main/lib/logger').log, 'info' | 'warn'>,
   source: 'extension' | 'device',
   { title, body, silent, onClick }: { title: string; body: string; silent: boolean; onClick?: () => void },
 ): ReturnType<ExtensionNotifierDeps['show']> {
@@ -239,15 +241,17 @@ export async function showExtensionNotification(
   deliver: ExtensionNotifierDeps['deliver'],
 ): Promise<{ shown: true }> {
   if (!notifier) {
-    const [{ extensionsService }, { settings, log, systemUsable }, focusApp, actions, { agentSessionContext }, { actInWindow }, files] =
+    const [{ extensionsService }, { appSettingsService }, { focusAppFromNotification }, orchestration, { log }, { agentSessionContext }, { actInWindow }, files, { systemNotificationsUsable }] =
       await Promise.all([
         import('./extensions-root'),
-        sessionServices.notifications(),
-        sessionServices.notificationFocus(),
-        sessionServices.sessionActions(),
+        import('@main/core/settings/settings-service'),
+        import('@main/core/agent-hooks/notification'),
+        import('@main/core/sessions/session-orchestration'),
+        import('@main/lib/logger'),
         import('./extension-agent-context'),
         import('./extension-bridge-relay'),
         import('./app-files'),
+        import('../agent-hooks/system-notifications'),
       ]);
     const projectOf = async (sessionId: string) => {
       const projectId = (await agentSessionContext(sessionId))?.projectId;
@@ -256,21 +260,26 @@ export async function showExtensionNotification(
     };
     notifier = createExtensionNotifier({
       manifestOf: (id) => extensionsService().get(id).manifest,
-      locale: sessionServices.locale,
-      notificationSettings: settings,
-      systemUsable,
-      show: (banner) => showSystemBanner(log, 'extension', banner),
-      focusApp,
+      locale: sessionHostLocale,
+      notificationSettings: async () => {
+        const { enabled, sound } = await appSettingsService.get('notifications');
+        return { enabled, sound };
+      },
+      systemUsable: systemNotificationsUsable,
+      show: (banner) => showSystemBanner(Notification, log, 'extension', banner),
+      focusApp: () => {
+        focusAppFromNotification();
+      },
       open: async (target) => {
         if ('session' in target) {
-          await actions.revealExtensionTabInSession({ projectId: await projectOf(target.session), sessionId: target.session, tabKind: target.tabKind });
+          await orchestration.revealExtensionTabInSession({ projectId: await projectOf(target.session), sessionId: target.session, tabKind: target.tabKind });
         } else if ('chat' in target) {
           await actInWindow({ kind: 'openApp', extensionId: target.extensionId, chatId: target.chat });
         } else if ('own' in target) {
           await actInWindow({ kind: 'openApp', extensionId: target.own });
         } else if (isWorkspace(target.file)) {
           const sessionId = workspaceSession(target.file)!;
-          await actions.openSessionFileForApp({ projectId: await projectOf(sessionId), sessionId, path: target.file.id, ask: false });
+          await orchestration.openSessionFileForApp({ projectId: await projectOf(sessionId), sessionId, path: target.file.id, ask: false });
         } else {
           await actInWindow({ kind: 'openChatFile', chatId: target.file.chat ?? (await files.chatOfItem(target.file.id)), itemId: target.file.id });
         }

@@ -113,8 +113,16 @@ export function groupFileLink(
 
 const EXPLICIT_URL_SCHEME = /^[a-z][a-z\d+.-]*:/i
 
-// Decode before classifying Windows drive paths, including URL-style /C:/... paths (#5902).
+// 一个 ASCII 字母 + 冒号 + 路径分隔符是 Windows 盘符(`C:\…`/`C:/…`),不是 URL scheme ——
+// 现实里的 scheme 都 ≥2 个字母。不先放行它,EXPLICIT_URL_SCHEME 会把 `C:` 当 scheme 吞掉,
+// 于是 Windows 上最常见的绝对路径形态被分类成 external,默认导航又被 Electron 拦下,链接静默死掉。
 const WINDOWS_DRIVE_PATH = /^[a-z]:[\\/]/i
+
+// `/C:/x/a.svg` —— 盘符路径的 **URL 拼法**(`file:///C:/…` 去掉 scheme 后剩下的那截)。agent 写
+// Windows 路径时常这么写,因为 CommonMark 的 `<…>` 目的地里它比反斜杠省事。前导斜杠不是路径的
+// 一部分:带着它去问文件系统,Windows 上没有任何一层能把它解释回 `C:\…`,于是链接点了没反应
+// (#5902 实测:点一次只发出 statExternalFile,面板什么都不开、也不报错)。
+// ⇒ 在这里还原成盘符路径 —— 这是 href 变成「一条本机路径」的**唯一**出口,下游全都按盘符路径工作。
 const URL_STYLE_DRIVE_PATH = /^\/[a-z]:[\\/]/i
 
 // A working-copy link's `#…` is a place when it reads as one — `k=v&k=v` (what an App's reference writes, as a group
@@ -133,7 +141,9 @@ function workspacePlace(href: string): { path: string; at?: FilePlace } {
 /** Classify rendered hrefs before an external-link fallback handles them. */
 export function classifyFileLink(href: string): FileLinkClassification {
   const candidate = href.trim()
-  if (!candidate || candidate.startsWith('#')) return { kind: 'external' }
+  if (!candidate || candidate.startsWith('#')) {
+    return { kind: 'external' }
+  }
   const groupFile = parseGroupFileLink(candidate)
   if (groupFile) return { kind: 'group-file', ...groupFile }
 
@@ -146,9 +156,18 @@ export function classifyFileLink(href: string): FileLinkClassification {
   } catch {
     // A literal '%' is valid in a filesystem name; preserve malformed URI text as a path.
   }
-  const urlStyleDrive = URL_STYLE_DRIVE_PATH.test(path)
-  if (!urlStyleDrive && !WINDOWS_DRIVE_PATH.test(path) && EXPLICIT_URL_SCHEME.test(candidate)) return { kind: 'external' }
-  return { kind: 'workspace-file', path: urlStyleDrive ? path.slice(1) : path, ...placed }
+  // 用解码后的 path 判盘符:产出端把反斜杠百分号编码成 `C:%5CUsers%5C…` 时,raw 形态里
+  // 分隔符还不是 `\`/`/`,拿 raw 去判会把单字母 scheme 正则又放进来吞掉它。
+  if (URL_STYLE_DRIVE_PATH.test(path)) {
+    return { kind: 'workspace-file', path: path.slice(1), ...placed }
+  }
+  if (WINDOWS_DRIVE_PATH.test(path)) {
+    return { kind: 'workspace-file', path, ...placed }
+  }
+  if (EXPLICIT_URL_SCHEME.test(candidate)) {
+    return { kind: 'external' }
+  }
+  return { kind: 'workspace-file', path, ...placed }
 }
 
 /** A conversation, optionally one message in it. The reader still checks access when opening it. */
@@ -179,7 +198,12 @@ export function parseConversationLink(href: string): ConversationLink | null {
   return { chatId: match[1]!.toLowerCase(), ...(match[2] ? { messageId: match[2].toLowerCase() } : {}) }
 }
 
-/** A whole message or session ID, or its first 8+ characters. Resolve against the reader's visible records. */
+/**
+ * A message or a session written short: `msg:<id>` / `session:<id>`, the whole id or its first 8+ characters (owner
+ * 2026-11-16, 2026-11-27: a reference is either a whole link the product wrote, or this — nothing in between). The
+ * reader resolves it as it can see them (idPrefix.ts): a message in the chat the text is a message of, a session among
+ * the reader's own.
+ */
 type ShortRef = { kind: 'msg' | 'session'; id: string }
 
 const SHORT_REF = /^(msg|session):([0-9a-f]{8}[0-9a-f-]{0,28})$/i
@@ -260,12 +284,18 @@ export type ExtensionAppDetailLink = { kind: 'app-detail'; extensionId: string; 
 export type AgentAppDetailLink = { kind: 'agent-app-detail'; agentId: string; deviceId?: string }
 export type AppDetailLink = ExtensionAppDetailLink | AgentAppDetailLink
 
-function validAppDetail(target: AppDetailLink): boolean {
-  const id = target.kind === 'agent-app-detail' ? target.agentId : target.extensionId
-  const { deviceId } = target
-  return /^[a-z0-9][a-z0-9-]{1,63}$/.test(id) && (deviceId === undefined || (!!deviceId && !/\s/.test(deviceId)))
-    && (target.kind === 'agent-app-detail' || target.variant === undefined
-      || (deviceId !== undefined && APP_VARIANT_NAME_PATTERN.test(target.variant)))
+function validAgentAppDetail(target: AgentAppDetailLink): boolean {
+  return /^[a-z0-9][a-z0-9-]{1,63}$/.test(target.agentId) && validDevice(target.deviceId)
+}
+
+function validDevice(deviceId: string | undefined): boolean {
+  return deviceId === undefined || (!!deviceId && !/\s/.test(deviceId))
+}
+
+function validAppDetail(target: ExtensionAppDetailLink): boolean {
+  return /^[a-z0-9][a-z0-9-]{1,63}$/.test(target.extensionId)
+    && validDevice(target.deviceId)
+    && (target.variant === undefined || (target.deviceId !== undefined && APP_VARIANT_NAME_PATTERN.test(target.variant)))
 }
 export type GuguLinkTarget =
   /** A chat. `beside`, never in the URL: a Ctrl/Cmd-click opens it beside what the screen view shows, as on its row. */
@@ -288,8 +318,10 @@ type AgentSessionTarget = { kind: 'session'; agentId: string; deviceId?: string 
 export type OpenTarget = GuguLinkTarget | AgentSessionTarget
 
 /**
- * Extract custom-scheme hosts even before Chromium 130. Preserve authority case, explicit ports, and path
- * backslashes when using HTTPS to parse the rest.
+ * A gugu URL read the same in every browser. Before Chromium 130 a custom scheme's URL has no host (`hostname` is empty and the
+ * authority stays in `pathname`), so every gugu://ext link read as no link at all on those phones. The authority is taken from
+ * the text, as a current browser reads it: case kept, an explicit port kept. The rest is read as https, with a backslash kept
+ * as written (https would turn it into a slash). No authority, or an invalid one, is no gugu URL.
  */
 export function readGuguUrl(raw: string): { url: URL; host: string; port: string } | null {
   let href: string
@@ -308,29 +340,34 @@ export function readGuguUrl(raw: string): { url: URL; host: string; port: string
   } catch { return null }
 }
 
-function serverLoginLink(url: URL, supabaseUrl?: string): GuguLinkTarget | null {
-  if (!supabaseUrl) return null
-  try {
-    const base = new URL(supabaseUrl)
-    if (url.origin === base.origin && url.pathname.replace(/\/+$/, '') === `${base.pathname.replace(/\/+$/, '')}/functions/v1/server-login`) {
-      return { kind: 'server-login', code: url.searchParams.get('code')?.trim() ?? '' }
-    }
-  } catch { /* An invalid database URL cannot name a login approval. */ }
+
+function serverLoginLink(url: URL, options: { supabaseUrl?: string }): GuguLinkTarget | null {
+  if (options.supabaseUrl) {
+    try {
+      const base = new URL(options.supabaseUrl)
+      if (url.origin === base.origin && url.pathname.replace(/\/+$/, '') === `${base.pathname.replace(/\/+$/, '')}/functions/v1/server-login`) {
+        return { kind: 'server-login', code: url.searchParams.get('code')?.trim() ?? '' }
+      }
+    } catch { /* An invalid database URL cannot name a login approval. */ }
+  }
   return null
 }
 
-function readAppDetail(url: URL, port: string, host: 'app' | 'agent-app'): AppDetailLink | null {
-  const params = url.searchParams
-  const allowed = host === 'app' ? ['device', 'variant'] : ['device']
+function readAppDetail(url: URL, port: string): GuguLinkTarget | null {
   if (url.username || url.password || port || url.hash || !/^\/[^/]+$/.test(url.pathname)
-    || [...params.keys()].some((key) => !allowed.includes(key) || params.getAll(key).length !== 1)) return null
-  const id = url.pathname.slice(1)
-  const deviceId = params.get('device')
-  const variant = params.get('variant')
-  const device = deviceId === null ? {} : { deviceId }
-  const target: AppDetailLink = host === 'agent-app' ? { kind: 'agent-app-detail', agentId: id, ...device }
-    : { kind: 'app-detail', extensionId: id, ...device, ...(variant === null ? {} : { variant }) }
+    || [...url.searchParams.keys()].some((key) => !['device', 'variant'].includes(key) || url.searchParams.getAll(key).length !== 1)) return null
+  const target: ExtensionAppDetailLink = { kind: 'app-detail', extensionId: url.pathname.slice(1),
+    ...(url.searchParams.has('device') ? { deviceId: url.searchParams.get('device')! } : {}),
+    ...(url.searchParams.has('variant') ? { variant: url.searchParams.get('variant')! } : {}) }
   return validAppDetail(target) ? target : null
+}
+
+function readAgentAppDetail(url: URL, port: string): GuguLinkTarget | null {
+  if (url.username || url.password || port || url.hash || !/^\/[^/]+$/.test(url.pathname)
+    || [...url.searchParams.keys()].some((key) => key !== 'device' || url.searchParams.getAll(key).length !== 1)) return null
+  const target: AgentAppDetailLink = { kind: 'agent-app-detail', agentId: url.pathname.slice(1),
+    ...(url.searchParams.has('device') ? { deviceId: url.searchParams.get('device')! } : {}) }
+  return validAgentAppDetail(target) ? target : null
 }
 
 function readExtensionLink(raw: string, url: URL): GuguLinkTarget | null {
@@ -347,13 +384,13 @@ function readExtensionLink(raw: string, url: URL): GuguLinkTarget | null {
 }
 
 function readResourceLink(url: URL, host: string): GuguLinkTarget | null {
-  if (host !== 'session' && host !== 'project') return null
   const id = url.pathname.slice(1)
   if (!id || id.includes('/') || url.search || url.hash) return null
   try {
-    const decodedId = decodeURIComponent(id)
-    return host === 'session' ? { kind: host, sessionId: decodedId } : { kind: host, projectId: decodedId }
+    if (host === 'session') return { kind: 'session', sessionId: decodeURIComponent(id) }
+    if (host === 'project') return { kind: 'project', projectId: decodeURIComponent(id) }
   } catch { return null }
+  return null
 }
 
 function readExternalChatLink(url: URL): GuguLinkTarget | null {
@@ -371,13 +408,14 @@ export function parseGuguLink(raw: string, options: { supabaseUrl?: string } = {
   if (file) return { kind: 'file', ...file }
   let url: URL
   try { url = new URL(raw) } catch { return null }
-  const login = serverLoginLink(url, options.supabaseUrl)
+  const login = serverLoginLink(url, options)
   if (login) return login
   const read = readGuguUrl(raw)
   if (!read) return null
   const { host, port } = read
   url = read.url
-  if (host === 'app' || host === 'agent-app') return readAppDetail(url, port, host)
+  if (host === 'app') return readAppDetail(url, port)
+  if (host === 'agent-app') return readAgentAppDetail(url, port)
   if (host === 'ext') return readExtensionLink(raw, url)
   if (host === 'chat') return readExternalChatLink(url)
   if (host === 'file') {
@@ -387,16 +425,16 @@ export function parseGuguLink(raw: string, options: { supabaseUrl?: string } = {
   return readResourceLink(url, host)
 }
 
-function serializeAppDetail(target: AppDetailLink, scheme?: string): string {
-  const agent = target.kind === 'agent-app-detail'
-  if (!scheme || !validAppDetail(target)) throw new Error(agent
-    ? 'An agent detail link needs an agent id and the build scheme'
-    : 'An App detail link needs an App id, the build scheme, and a device for its variant')
-  const query = new URLSearchParams()
-  if (target.deviceId) query.set('device', target.deviceId)
-  if (!agent && target.variant) query.set('variant', target.variant)
-  const path = agent ? `agent-app/${target.agentId}` : `app/${target.extensionId}`
-  return `${scheme}://${path}${query.size ? `?${query}` : ''}`
+function serializeAppDetail(target: ExtensionAppDetailLink, scheme?: string): string {
+  if (!scheme || !validAppDetail(target)) throw new Error('An App detail link needs an App id, the build scheme, and a device for its variant')
+  const query = new URLSearchParams({ ...(target.deviceId ? { device: target.deviceId } : {}), ...(target.variant ? { variant: target.variant } : {}) })
+  return `${scheme}://app/${target.extensionId}${query.size ? `?${query}` : ''}`
+}
+
+function serializeAgentAppDetail(target: AgentAppDetailLink, scheme?: string): string {
+  if (!scheme || !validAgentAppDetail(target)) throw new Error('An agent detail link needs an agent id and the build scheme')
+  const query = new URLSearchParams(target.deviceId ? { device: target.deviceId } : {})
+  return `${scheme}://agent-app/${target.agentId}${query.size ? `?${query}` : ''}`
 }
 
 /** A stored reference by default; `scheme` asks for a link that invokes that installed build from outside. */
@@ -414,8 +452,8 @@ export function guguLink(target: Exclude<GuguLinkTarget, { kind: 'server-login' 
     case 'app':
       if (!scheme) throw new Error('An App link needs the build scheme')
       return buildAppLink(target, scheme)
-    case 'app-detail':
-    case 'agent-app-detail': return serializeAppDetail(target, scheme)
+    case 'app-detail': return serializeAppDetail(target, scheme)
+    case 'agent-app-detail': return serializeAgentAppDetail(target, scheme)
     case 'session':
     case 'project':
       if (!scheme) throw new Error('An external resource link needs the build scheme')
