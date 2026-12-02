@@ -30,13 +30,13 @@ export function AppConversationSurfaceHost({ visible, ...handlers }: {
   const installed = installedReading.state === 'value' ? installedReading.value : null
   const inventory = installed?.manifests
   // Unknown: no column is placed yet (it comes with the list), and `lapsed` below keeps what was verified meanwhile.
-  const placing = installed?.manifests.filter(manifest => manifest.contributes.conversationSurface && installed.isEnabled(manifest.id)) ?? []
+  const placing = installed?.manifests.filter(manifest => manifest.contributes.conversationSurface && installed.isEnabled(manifest.id))
   // main's verified bindings (`appSurfaceBindings`), followed for the account even while no App places a column, so an App
   // reinstalled is drawn only after a new read; asked of main only while one does.
-  const reading = useReplica(appSurfaceBindings, ownerId ? [] : null, { read: placing.length > 0 })
+  const reading = useReplica(appSurfaceBindings, ownerId ? [] : null, { read: Boolean(placing?.length) })
   // Not read yet, or unreadable: no column (an authority not verified draws nothing).
   const current = reading.state === 'value' ? reading.value : null
-  const lapsed = current && installed
+  const lapsed = current && installed && placing
     ? Object.keys(current.bindings).filter(id => !placing.some(manifest => manifest.id === id && current.installed[id] === installedAs(installed, manifest)))
     : []
   // What is installed changed and a column lapsed for it: read again, once per list.
@@ -46,12 +46,12 @@ export function AppConversationSurfaceHost({ visible, ...handlers }: {
     lapsedOn.current = inventory
     void appSurfaceBindings.refresh()
   }, [lapsed.length, inventory])
-  const candidates = placing.flatMap(manifest => {
+  const candidates = placing ? placing.flatMap(manifest => {
     const binding = current?.bindings[manifest.id]
     if (!binding || lapsed.includes(manifest.id)) return []
     return binding.ownerId === ownerId && binding.name === manifest.contributes.conversationSurface?.binding
       ? [[manifest.id, binding.chatId, binding.authority] as const] : []
-  })
+  }) : []
   // Still in it: the chat list is the account's own membership, as the rail's unread source reads it.
   const wantedChats = new Set(candidates.map(([, chatId]) => chatId))
   const presentChats = (store: { chats: readonly { id: string }[] }) => store.chats.filter(chat => wantedChats.has(chat.id)).map(chat => chat.id)
