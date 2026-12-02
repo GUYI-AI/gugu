@@ -270,6 +270,18 @@ export const provider = registerPluginBehavior(plugin, {
   acp: {
     sessionTitleFromList: opencodeFamilyListedTitle,
     catalogProbeOverlay: opencodeCatalogProbeOverlay,
+    // OpenCode 1.x refuses a session database that OpenCode 2.x created (2.x on a 1.x database upgrades it in place
+    // and 1.x still opens it). Gugu installs 2.x, so this is a person running their own 1.x afterwards. Measured:
+    // opencode-ai 1.19.6 after @opencode/cli 2.4.3 on a fresh home, gpu2 2026-12-01. Nothing is moved or deleted.
+    explainError: (cause) => {
+      const data = cause.data;
+      const stderrTail = data && typeof data === 'object' && !Array.isArray(data) ? (data as { stderrTail?: unknown }).stderrTail : undefined;
+      return typeof stderrTail === 'string' && /Database is not empty and has no session table/.test(stderrTail)
+        ? 'This OpenCode 1.x cannot open the session database, because OpenCode 2.x created it'
+          + ' (~/.local/share/opencode/opencode.db). Use OpenCode 2.x (Gugu installs it), or move that file'
+          + ' (with its -wal and -shm files) aside before using 1.x; 1.x will then not see the 2.x history.'
+        : undefined;
+    },
     async resolveForkSource({ sourceProviderSessionId, sourceSession, sourceConnection, host }) {
       const endpoint = sourceSession.providerSessionEndpoint?.replace(/\/$/, '')
       if (endpoint) {
