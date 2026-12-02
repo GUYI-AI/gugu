@@ -88,9 +88,9 @@ interface SessionpageSessionStartFacts {
 interface SessionpageIdentityHost extends SessionIdentityHost {
   readonly provisionDeps: SessionpageProvisionDeps
   readonly nativePublication: ReturnType<typeof createNativePublicationTransport>
-  /** The default name a new task is created with on this host (task-name.ts `TaskNamer`). */
-  defaultTaskName(providerId: string, taken: readonly string[]): Promise<string>
-  /** Rename a bound session's identity locally first, then publish it (task-name.ts `TaskNamer`). */
+  /** The default name a new task is created with on this host (session-name.ts `TaskNamer`). */
+  defaultSessionName(providerId: string, taken: readonly string[]): Promise<string>
+  /** Rename a bound session's identity locally first, then publish it (session-name.ts `TaskNamer`). */
   renameBound(sessionId: string, agentUserId: string, name: string): Promise<void>
   /** Publish every pending local name of the signed-in owner's agents. */
   publishPendingNames(): Promise<void>
@@ -132,7 +132,7 @@ async function probeAgentOwnership(deps: SessionpageIdentityHostDeps, agentUserI
  * pending (publishPendingNames retries when the backend answers again). A refusal (not owned, not
  * authorized, invalid) cannot change by retrying: the local name is dropped for the cloud's, loudly.
  */
-async function publishTaskName(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv, agentUserId: string): Promise<void> {
+async function publishSessionName(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv, agentUserId: string): Promise<void> {
   const auth = await deps.getAuth()
   if (!auth) return
   const agent = (await listAgents(env, { includeGuests: true })).find((row) => row.gugu_user_id === agentUserId)
@@ -160,7 +160,7 @@ async function publishTaskName(deps: SessionpageIdentityHostDeps, env: NodeJS.Pr
   if (data.display_name !== agent.name) await writeAgentName(agentUserId, data.display_name, 'cloud', env)
 }
 
-async function archiveTaskIdentity(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv, sessionId: string, confirmedRemoval?: RemovedSessionIdentity): Promise<RemovedSessionIdentity | null> {
+async function archiveSessionIdentity(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv, sessionId: string, confirmedRemoval?: RemovedSessionIdentity): Promise<RemovedSessionIdentity | null> {
   const auth = await deps.getAuth()
   if (!auth) {
     const bound = await localAgentForSession(sessionId, env)
@@ -188,7 +188,7 @@ async function archiveTaskIdentity(deps: SessionpageIdentityHostDeps, env: NodeJ
   }
 }
 
-async function restoreTaskIdentity(
+async function restoreSessionIdentity(
   deps: SessionpageIdentityHostDeps,
   env: NodeJS.ProcessEnv,
   provisionDeps: SessionpageProvisionDeps,
@@ -206,7 +206,7 @@ async function restoreTaskIdentity(
   }
 }
 
-async function adoptOwnerTaskNames(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv): Promise<void> {
+async function adoptOwnerSessionNames(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv): Promise<void> {
   const auth = await deps.getAuth()
   if (!auth) return
   const bound = agentsForOwner(await listAgents(env, { includeGuests: true }), auth.userId)
@@ -215,15 +215,15 @@ async function adoptOwnerTaskNames(deps: SessionpageIdentityHostDeps, env: NodeJ
   for (const identity of cloud) await writeAgentName(identity.id, identity.display_name, 'cloud', env)
 }
 
-async function publishPendingTaskNames(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv): Promise<void> {
+async function publishPendingSessionNames(deps: SessionpageIdentityHostDeps, env: NodeJS.ProcessEnv): Promise<void> {
   const auth = await deps.getAuth()
   if (!auth) return
   const pending = agentsForOwner(await listAgents(env, { includeGuests: true }), auth.userId)
     .filter((agent) => agent.gugu_user_id && agent.cache?.name_pending === true)
-  for (const agent of pending) await publishTaskName(deps, env, agent.gugu_user_id)
+  for (const agent of pending) await publishSessionName(deps, env, agent.gugu_user_id)
 }
 
-async function resolveTaskAddress(
+async function resolveSessionAddress(
   deps: SessionpageIdentityHostDeps,
   env: NodeJS.ProcessEnv,
   provisionDeps: SessionpageProvisionDeps,
@@ -287,7 +287,7 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
     const others = agentsForOwner(roster, owner).filter((row) => row.gugu_user_id !== agentUserId)
     const name = uniqueAgentDisplayName(others.map((row) => ({ display_name: row.name })), requested)
     await writeAgentName(agentUserId, name, 'local', env)
-    await publishTaskName(deps, env, agentUserId)
+    await publishSessionName(deps, env, agentUserId)
   }
 
   return {
@@ -302,7 +302,7 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
       if (!deviceId) throw new Error('Attachment creation requires the actual host device')
       return { ownerId: auth.userId, deviceId }
     },
-    archive: (sessionId, confirmedRemoval) => archiveTaskIdentity(deps, env, sessionId, confirmedRemoval),
+    archive: (sessionId, confirmedRemoval) => archiveSessionIdentity(deps, env, sessionId, confirmedRemoval),
     async release(identity) {
       await releaseAgentLocalFootprint({ agentUserId: identity.userId, identityRemoved: true, env })
     },
@@ -323,8 +323,8 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
         'Purged the private history of removed agent identities')
       return receipt.purged
     },
-    restore: (target, removedIdentity) => restoreTaskIdentity(deps, env, provisionDeps, target, removedIdentity),
-    async defaultTaskName(providerId, taken) {
+    restore: (target, removedIdentity) => restoreSessionIdentity(deps, env, provisionDeps, target, removedIdentity),
+    async defaultSessionName(providerId, taken) {
       return defaultTaskAgentName(providerId, taken, (await deps.getAuth())?.userId ?? null, env)
     },
     async agentCard(sessionId) {
@@ -350,9 +350,9 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
       return peersForAuth(auth, sessionId)
     },
     renameBound: (_sessionId, agentUserId, name) => renameBound(agentUserId, name),
-    adoptCloudNames: () => adoptOwnerTaskNames(deps, env),
-    publishPendingNames: () => publishPendingTaskNames(deps, env),
-    ensureAgentAddress: (input) => resolveTaskAddress(deps, env, provisionDeps, input),
+    adoptCloudNames: () => adoptOwnerSessionNames(deps, env),
+    publishPendingNames: () => publishPendingSessionNames(deps, env),
+    ensureAgentAddress: (input) => resolveSessionAddress(deps, env, provisionDeps, input),
     provisionSessionStart(facts) {
       const info: SessionpageSessionInfo = {
         sessionId: facts.sessionId,

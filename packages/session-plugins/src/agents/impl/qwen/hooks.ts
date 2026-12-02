@@ -28,12 +28,12 @@ function parseQwenPermissionRequest(body: Record<string, unknown>): CanonicalHoo
  * `crons` 是定时唤醒。字段缺席(旧版 qwen)= 不报,不当 0。
  */
 function readStopSelfDrivenWork(body: Record<string, unknown>): { backgroundTasks?: number; scheduledTasks?: number } {
-  const tasks = body.background_tasks;
+  const sessions = body.background_tasks;
   const crons = body.crons;
-  if (tasks !== undefined && !Array.isArray(tasks)) throw new Error('qwen Stop hook background_tasks is not an array');
+  if (sessions !== undefined && !Array.isArray(sessions)) throw new Error('qwen Stop hook background_tasks is not an array');
   if (crons !== undefined && !Array.isArray(crons)) throw new Error('qwen Stop hook crons is not an array');
-  const running = tasks?.filter((task) => {
-    const status = (task as { status?: unknown } | null)?.status;
+  const running = sessions?.filter((session) => {
+    const status = (session as { status?: unknown } | null)?.status;
     if (typeof status !== 'string') throw new Error('qwen Stop hook background task carries no status');
     return status === 'running';
   });

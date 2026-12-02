@@ -338,7 +338,11 @@ export class AgentPluginHost {
       // ❌ 别退回「有 configRoot 就算托管」的隐式推导(#4834):走哪一侧由这家自己声明。
       if (bundle.injectionMode !== 'managed-config-root') return null;
       return provisioner.provision(providerId, bundle.injectionMode, bundle.configRoot);
-    })().catch((error: unknown) => {
+    })().then((home) => {
+      // No managed home yet (its import has not settled): ask again next time instead of pinning the user's root.
+      if (!home && this.agentHomeOnce.get(providerId) === task) this.agentHomeOnce.delete(providerId);
+      return home;
+    }, (error: unknown) => {
       if (this.agentHomeOnce.get(providerId) === task) this.agentHomeOnce.delete(providerId);
       throw error;
     });

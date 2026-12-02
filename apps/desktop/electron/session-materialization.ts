@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { chmod, lstat, mkdir, readFile, readdir, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, readFile, readdir, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type {
@@ -12,7 +12,8 @@ import type {
   TomlOverlay,
 } from '@gugu/session-core/agents/plugins'
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml'
-import { parseJsoncObject } from '@gugu/session-core/agents/plugins/helpers'
+import { createLogger } from './lib/logger'
+import { directoryLinkType, parseJsoncObject } from '@gugu/session-core/agents/plugins/helpers'
 
 interface ApplicableSessionMaterialization {
   artifacts?: readonly GeneratedArtifact[]
@@ -207,35 +208,45 @@ async function pathKind(file: string): Promise<'missing' | 'file' | 'directory' 
   }
 }
 
+/**
+ * What a link source resolves to. A source that is itself a link (a Windows junction, a symlinked skill folder) counts
+ * as what it points at: judged by the link itself, a directory behind a junction looked like a file and got a file
+ * symlink, which a normal Windows account may not create (EPERM).
+ */
+async function sourcePathKind(file: string): Promise<'missing' | 'file' | 'directory'> {
+  try {
+    return (await stat(file)).isDirectory() ? 'directory' : 'file'
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'missing'
+    throw error
+  }
+}
+
 async function applySymlink(guguHome: string, link: GeneratedSymlink): Promise<void> {
   if (link.ensureSourceDirectory && link.optionalSource) {
     throw new Error(
       `Session symlink '${link.path}' declares both ensureSourceDirectory and optionalSource`,
     )
   }
-  let sourceKind = await pathKind(link.sourcePath)
+  let sourceKind = await sourcePathKind(link.sourcePath)
   if (sourceKind === 'missing' && link.ensureSourceDirectory) {
     await mkdir(link.sourcePath, { recursive: true })
     sourceKind = 'directory'
   }
   if (sourceKind === 'missing') {
     if (link.optionalSource) return
-    throw new Error(`Session symlink source does not exist: ${link.sourcePath}`)
+    throw Object.assign(new Error(`Session symlink source does not exist: ${link.sourcePath}`), { code: 'ENOENT' })
   }
   const target = within(guguHome, link.path, 'Session symlink')
   const targetKind = await pathKind(target)
   if (targetKind === 'symlink') {
     const current = resolve(dirname(target), await readlink(target))
     if (current === resolve(link.sourcePath)) return
-    throw new Error(`Session symlink conflict at '${target}'`)
+    throw Object.assign(new Error(`Session symlink conflict at '${target}'`), { code: 'EEXIST' })
   }
-  if (targetKind !== 'missing') throw new Error(`Session symlink conflict at '${target}'`)
+  if (targetKind !== 'missing') throw Object.assign(new Error(`Session symlink conflict at '${target}'`), { code: 'EEXIST' })
   await mkdir(dirname(target), { recursive: true })
-  // Windows junction 不要求 Developer Mode / SeCreateSymbolicLinkPrivilege，普通安装也能挂载扩展 skill。
-  const linkType = sourceKind === 'directory'
-    ? (process.platform === 'win32' ? 'junction' : 'dir')
-    : 'file'
-  await symlink(link.sourcePath, target, linkType)
+  await symlink(link.sourcePath, target, sourceKind === 'directory' ? directoryLinkType(link.sourcePath) : 'file')
 }
 
 async function applyDirectorySymlinkOverlay(
@@ -245,7 +256,7 @@ async function applyDirectorySymlinkOverlay(
   if (overlay.conflict !== 'fail') {
     throw new Error(`Unsupported directory overlay conflict policy for '${overlay.path}'`)
   }
-  const sourceKind = await pathKind(overlay.sourcePath)
+  const sourceKind = await sourcePathKind(overlay.sourcePath)
   if (sourceKind === 'missing') {
     if (overlay.optionalSource) return
     throw new Error(`Directory overlay source does not exist: ${overlay.sourcePath}`)
@@ -298,11 +309,34 @@ async function retireArtifacts(
   }
 }
 
+/** A skill link that could not be made: the session starts without that one skill. */
+export interface UnmountedSkill {
+  skill: string
+  path: string
+  /** The error's code (EPERM, EEXIST…): what the transcript says. Its message stays in the log. */
+  code: string
+}
+
+/** The transcript row for the skills a start could not mount: one row naming them all, the reasons on hover. */
+export function skillUnmountedNotice(unmounted: readonly UnmountedSkill[]): {
+  code: 'skill-unmounted'
+  detail: string
+  effectiveValue: string
+} | null {
+  if (unmounted.length === 0) return null
+  return {
+    code: 'skill-unmounted',
+    detail: unmounted.map((entry) => `${entry.skill}: ${entry.code}`).join('\n'),
+    effectiveValue: unmounted.map((entry) => entry.skill).join(', '),
+  }
+}
+
 export async function applySessionMaterialization(input: {
   cwd: string
   guguHome: string
   materialization: ApplicableSessionMaterialization
-}): Promise<void> {
+}): Promise<{ unmountedSkills: UnmountedSkill[] }> {
+  const unmountedSkills: UnmountedSkill[] = []
   const cwd = resolve(input.cwd)
   if (!input.guguHome.trim()) throw new Error('Session materialization requires an explicit GUGU_HOME')
   const guguHome = resolve(input.guguHome)
@@ -313,7 +347,17 @@ export async function applySessionMaterialization(input: {
     await oneWriterAtATime(resolve(overlay.path), () => applyJsonOverlay(guguHome, overlay))
   }
   for (const link of input.materialization.symlinks ?? []) {
-    await applySymlink(guguHome, link)
+    if (link.skill === undefined) {
+      await applySymlink(guguHome, link)
+      continue
+    }
+    try {
+      await applySymlink(guguHome, link)
+    } catch (error) {
+      const code = String((error as NodeJS.ErrnoException).code ?? 'unknown')
+      createLogger('skill-mount').error({ skill: link.skill, path: link.path, code, err: error }, `skipped skill '${link.skill}' (${code})`)
+      unmountedSkills.push({ skill: link.skill, path: link.path, code })
+    }
   }
   for (const overlay of input.materialization.directorySymlinkOverlays ?? []) {
     await applyDirectorySymlinkOverlay(guguHome, overlay)
@@ -332,4 +376,5 @@ export async function applySessionMaterialization(input: {
   for (const merge of input.materialization.configMerges ?? []) {
     await applyJsonMerge(cwd, merge)
   }
+  return { unmountedSkills }
 }

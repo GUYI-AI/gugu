@@ -73,7 +73,7 @@ export async function openPathWithFailureToast(
   const result = await rpc.app.openPath(filePath, workspace);
   if (!result.success) {
     sessionLog.error({ err: result.error, filePath }, 'openPath failed');
-    notify({ title: translateSessionMessage('taskError.openFileFailed', { path: '[path]' }), description: messageForUser(result.error), tier: 'error' });
+    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: '[path]' }), description: messageForUser(result.error), tier: 'error' });
   }
 }
 
@@ -85,7 +85,7 @@ async function openDirectoryInFileManager(dirPath: string): Promise<void> {
   const result = await rpc.app.openIn({ app: 'finder', path: dirPath });
   if (!result?.success) {
     sessionLog.error({ err: result?.error, dirPath }, 'openIn(finder) failed');
-    notify({ title: translateSessionMessage('taskError.openFileFailed', { path: '[path]' }), description: messageForUser(result?.error), tier: 'error' });
+    notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: '[path]' }), description: messageForUser(result?.error), tier: 'error' });
   }
 }
 
@@ -234,7 +234,7 @@ async function openSessionFile(
   // (subdirectory-relative, deleted, etc.) — precheck so we can toast a
   // useful error instead of opening an empty tab.
   if (!exists.success || !exists.data.exists) {
-    throw new Error(translateSessionMessage('taskError.fileNotFound', { path: filePath }));
+    throw new Error(translateSessionMessage('sessionError.fileNotFound', { path: filePath }));
   }
   // A machine from before it said the spelling answers without it: the path as named, as that machine always took it.
   const resolvedPath = exists.data.path ?? namedInside ?? filePath;
@@ -318,7 +318,7 @@ export async function openExternalFilePath(
       .catch(() => null);
     if (stat?.success) {
       if (!stat.data.exists) {
-        notify({ title: translateSessionMessage('taskError.fileNotFound', { path: filePath }), tier: 'error' });
+        notify({ title: translateSessionMessage('sessionError.fileNotFound', { path: filePath }), tier: 'error' });
         return;
       }
       if (stat.data.isDirectory) {
@@ -369,7 +369,7 @@ export function makeFileLinkHandlers(
       // A click on a link: what fails is said with the same toast an open that fails says, not left in the console.
       await openFileInSessionEditor(projectId, sessionId, filePath, { ...opts, ...(at ? { at } : {}) }).catch((error: unknown) => {
         sessionLog.error({ err: String(error), filePath }, 'opening a linked file failed');
-        notify({ title: translateSessionMessage('taskError.openFileFailed', { path: '[path]' }), description: messageForUser(error), tier: 'error' });
+        notify({ title: translateSessionMessage('sessionError.openFileFailed', { path: '[path]' }), description: messageForUser(error), tier: 'error' });
       });
     },
     onOpenExternal: (filePath) => {

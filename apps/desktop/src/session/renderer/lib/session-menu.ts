@@ -1,5 +1,5 @@
 /**
- * One action table for a session — and for my agent, whose name and task are that session (task-name.ts). Every menu
+ * One action table for a session — and for my agent, whose name and task are that session (session-name.ts). Every menu
  * that shows it — its tab, its sidebar row, its contacts row, the phone's session menu — draws from this table:
  * the same actions, the same names, the same order, the same fold. An entry only says which actions do not apply
  * where it is, and why ({@link SESSION_MENU_EXCLUDES}); it never adds, renames or reorders one.
@@ -115,27 +115,27 @@ function allItems(state: SessionMenuState): SessionMenuItem[] {
     // Mark read, while something is unread. Several times a day, triaging.
     ...(state.hasUnread ? [{ id: 'mark-read', label: messaging('chatList.markRead'), icon: 'read' } as const] : []),
     // Pin: a few times a week, keeping the tasks in hand at the top.
-    { id: 'pin', label: session(state.pinned ? 'task.unpin' : 'task.pin'), icon: state.pinned ? 'unpin' : 'pin' },
+    { id: 'pin', label: session(state.pinned ? 'session.unpin' : 'task.pin'), icon: state.pinned ? 'unpin' : 'pin' },
     // Rename: once for many tasks, soon after they start.
-    { id: 'rename', label: session('task.rename'), icon: 'rename' },
+    { id: 'rename', label: session('session.rename'), icon: 'rename' },
   ]
   // Leave the split: only while the task is one of the blocks side by side, the reason to open this menu then.
   if (state.inSplit) items.unshift({ id: 'leave-split', label: session('screen.leaveSplit'), icon: 'leave' })
   // Archive: how every finished task ends, so as frequent as tasks are started. Undone from its toast or history, so
   // not destructive: the last top-level row.
-  if (!state.archived) items.push({ id: 'archive', label: session('task.archiveTaskTitle'), icon: 'archive' })
+  if (!state.archived) items.push({ id: 'archive', label: session('session.archiveTaskTitle'), icon: 'archive' })
   // 更多 — pin to the sidebar: set once for an agent that lives in a group or project.
   if (state.sidebarPin) {
     items.push(state.sidebarPin === 'unpin'
-      ? { id: 'sidebar-pin', label: session('task.unpinFromSidebar'), icon: 'sidebar-off', fold: true }
-      : { id: 'sidebar-pin', label: session('task.pinToSidebar'), icon: 'sidebar', fold: true })
+      ? { id: 'sidebar-pin', label: session('session.unpinFromSidebar'), icon: 'sidebar-off', fold: true }
+      : { id: 'sidebar-pin', label: session('session.pinToSidebar'), icon: 'sidebar', fold: true })
   }
   // 更多 — notifications: set once per agent, if ever; one's own agents are rarely muted.
   items.push({ id: 'notifications', label: messaging(state.notificationsMuted ? 'chatList.enableNotifications' : 'chatList.disableNotifications'), icon: 'bell', fold: true })
   // 更多 — fork: a few times a week at most, to try another direction.
   if (state.canFork) items.push({ id: 'fork', label: session('sidebar.forkSession'), icon: 'fork', fold: true })
   // 更多 — restart: only when a task is stuck.
-  if (!state.reloading) items.push({ id: 'reload', label: session('task.manualReload'), icon: 'reload', fold: true })
+  if (!state.reloading) items.push({ id: 'reload', label: session('session.manualReload'), icon: 'reload', fold: true })
   // 更多 — copy the session id: a tool for reporting a problem.
   items.push({ id: 'copy-id', label: session('sidebar.copySessionId'), icon: 'copy', fold: true })
   // 更多 — the legacy history: read once, after the move to tasks.

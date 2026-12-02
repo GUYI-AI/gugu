@@ -58,10 +58,10 @@ describe('单独成窗:主窗不留占位,摆回之前看的(刘威、yangchichi
 
   it('keeps the app focused while navigation follows the most recent task on its screen', () => {
     screenLayout.show(s('task'));
-    const taskBlock = screenLayout.blockOfSession('task')!;
-    screenLayout.placeAt({ kind: 'app', tabKind: 'fixture.files' }, taskBlock, 'right');
+    const sessionBlock = screenLayout.blockOfSession('task')!;
+    screenLayout.placeAt({ kind: 'app', tabKind: 'fixture.files' }, sessionBlock, 'right');
     const appBlock = screenLayout.blockOfApp('fixture.files')!;
-    screenLayout.focus(taskBlock);
+    screenLayout.focus(sessionBlock);
     appState.navigation.navigate('home');
 
     focusScreenBlock(appBlock);

@@ -38,8 +38,8 @@ export const SessionMachineStatus = observer(function SessionMachineStatus() {
     const reason = device.sshLink ?? (connection === 'connected' ? 'connected' : connection === 'connecting' ? 'checking'
       : connection === 'reconnecting' ? 'unreachable' : connection === 'sign-in' || device.signInExpiredAt !== undefined ? 'notSignedIn'
       : connection === 'update-failed' ? 'updateFailed' : connection === 'outdated' || connection === 'updating' ? connection : 'offline');
-    const lastSync = connection === 'connected' ? undefined : remoteHostsStore.hosts.get(deviceId)?.lastTaskListAt;
-    return <TaskDeviceRecovery key={deviceId} sessionId={sessionId} deviceId={deviceId} name={device.label} state={reason}
+    const lastSync = connection === 'connected' ? undefined : remoteHostsStore.hosts.get(deviceId)?.lastSessionListAt;
+    return <SessionDeviceRecovery key={deviceId} sessionId={sessionId} deviceId={deviceId} name={device.label} state={reason}
       lastSync={lastSync ?? undefined} version={device.version} />;
   }
   const word = connection === 'updating' ? translate('machinePicker.updating') : undefined;
@@ -48,7 +48,7 @@ export const SessionMachineStatus = observer(function SessionMachineStatus() {
 
 const STATE_WORD_KEY = { online: 'connection.online', connecting: 'connection.connecting', device_offline: 'connection.deviceOffline' } as const;
 
-function TaskDeviceRecovery({ sessionId, ...props }: Omit<DeviceRecoveryProps, 'onDone'> & { sessionId: string }) {
+function SessionDeviceRecovery({ sessionId, ...props }: Omit<DeviceRecoveryProps, 'onDone'> & { sessionId: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const [portal, setPortal] = useState<HTMLElement | null>(null);
@@ -67,7 +67,7 @@ function TaskDeviceRecovery({ sessionId, ...props }: Omit<DeviceRecoveryProps, '
         <Popover.Popup className="gg-recovery-popover" finalFocus={recovery.finalFocus}>
           <header><Popover.Title>{props.name}</Popover.Title><Popover.Close render={<IconButton size="sm" aria-label={t('devices.recovery.dismiss')}><X size={14} /></IconButton>} /></header>
           <Suspense fallback={<span role="status">{t('devices.recovery.busy')}</span>}>
-            <DeviceRecoveryPanel key={props.state} {...props} inTask onDone={recovery.onDone} />
+            <DeviceRecoveryPanel key={props.state} {...props} inSession onDone={recovery.onDone} />
           </Suspense>
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal>
@@ -79,7 +79,7 @@ function useRecoveryPopoverFocus(ref: RefObject<HTMLSpanElement | null>, session
   setPortal: (container: HTMLElement) => void) {
   const returnToDraft = useRef(false);
   const caret = useRef<Range | null>(null);
-  const composer = () => findTaskComposer(ref, sessionId);
+  const composer = () => findSessionComposer(ref, sessionId);
   const onOpenChange: NonNullable<ComponentProps<typeof Popover.Root>['onOpenChange']> = (next, details) => {
     if (next) {
       const doc = ref.current?.ownerDocument;
@@ -97,7 +97,7 @@ function useRecoveryPopoverFocus(ref: RefObject<HTMLSpanElement | null>, session
   };
   function finalFocus() {
     if (!returnToDraft.current) return true;
-    return restoreTaskComposerSelection(composer(), caret.current);
+    return restoreSessionComposerSelection(composer(), caret.current);
   }
   function onDone() {
     returnToDraft.current = true;
@@ -106,16 +106,16 @@ function useRecoveryPopoverFocus(ref: RefObject<HTMLSpanElement | null>, session
   return { onOpenChange, finalFocus, onDone };
 }
 
-function findTaskComposer(ref: RefObject<HTMLSpanElement | null>, sessionId: string): HTMLElement | null {
+function findSessionComposer(ref: RefObject<HTMLSpanElement | null>, sessionId: string): HTMLElement | null {
   const element = ref.current;
   if (!element) return null;
   const block = element.closest('[data-screen-block]');
-  const sameTask = `[data-session-chat-session-id="${CSS.escape(sessionId)}"] [data-testid="prompt-editor"]`;
-  return (block ?? element.ownerDocument).querySelector<HTMLElement>(sameTask)
+  const sameSession = `[data-session-chat-session-id="${CSS.escape(sessionId)}"] [data-testid="prompt-editor"]`;
+  return (block ?? element.ownerDocument).querySelector<HTMLElement>(sameSession)
     ?? block?.querySelector<HTMLElement>('[data-region="composer"] [data-testid="prompt-editor"]') ?? null;
 }
 
-function restoreTaskComposerSelection(editor: HTMLElement | null, range: Range | null): HTMLElement | true {
+function restoreSessionComposerSelection(editor: HTMLElement | null, range: Range | null): HTMLElement | true {
   if (editor && range && editor.contains(range.commonAncestorContainer)) {
     const selection = editor.ownerDocument.getSelection();
     selection?.removeAllRanges();

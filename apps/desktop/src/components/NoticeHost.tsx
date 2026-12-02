@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { readEffectiveHostTheme, subscribeToHostTheme } from '@renderer/lib/theme/host-theme'
 import { readAuxLayers, subscribeAuxLayers } from '@renderer/app/aux-layers'
-import { isInboxNotice, persistentNotices, type PersistentNotice } from '@/lib/notices'
+import { isInboxNotice, noticeText, persistentNotices, type PersistentNotice } from '@/lib/notices'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { AlertTriangle, ChevronLeft, ChevronRight, CheckCircle2, Info, X } from '@/lib/icons'
 import { Button } from './ui/Button'
@@ -145,7 +145,7 @@ function noticeCardActions(notice: PersistentNotice, pager: React.ReactNode, onL
       {pager}
       <span className="gugu-notice-card-spacer" />
       {onLater && !onClear && notice.action && <Button size="sm" variant="ghost" onClick={onLater}>{t('notice.later')}</Button>}
-      {notice.action && <Button size="sm" variant="primary" onClick={notice.action.onClick}>{notice.action.label}</Button>}
+      {notice.action && <Button size="sm" variant="primary" onClick={notice.action.onClick}>{noticeText(notice.action.label)}</Button>}
     </div>
   )
 }
@@ -164,8 +164,8 @@ export function NoticeCard({ notice, pager, onLater, onClear }: {
       role={notice.tier === 'error' || notice.tier === 'warning' ? 'alert' : 'status'}>
       {icon && <div className="gugu-notice-card-icon">{icon}</div>}
       <div className="gugu-notice-card-body">
-        {notice.title && <div className="gugu-notice-card-title">{notice.title}</div>}
-        {notice.description && <div className="gugu-notice-card-description">{notice.description}</div>}
+        {notice.title && <div className="gugu-notice-card-title">{noticeText(notice.title)}</div>}
+        {notice.description && <div className="gugu-notice-card-description">{noticeText(notice.description)}</div>}
         {noticeCardActions(notice, pager, onLater, onClear, t)}
       </div>
       {close && (
