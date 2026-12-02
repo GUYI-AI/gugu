@@ -125,7 +125,7 @@ jobs:
               if info.st_uid != 0 or not kind(info.st_mode) or os.access(path, os.W_OK):
                   raise ValueError(f"Expected a root-owned, read-only cache entry: {path}")
 
-          for directory in (*reversed(modules.parents[:3]), modules, modules / "tree"):
+          for directory in (modules.parents[2], modules.parents[1], modules.parent, modules, modules / "tree"):
               require_shared(directory, stat.S_ISDIR)
           manifest_path = modules / "MANIFEST.json"
           require_shared(manifest_path, stat.S_ISREG)
@@ -182,4 +182,7 @@ jobs:
           printf 'cold install %ss\n' "$((SECONDS - cold_started))"
       - name: Run the unit shard
         shell: bash
-        run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard=${{ matrix.shard }}/${{ inputs.shards }}
+        env:
+          UNIT_SHARD: ${{ matrix.shard }}
+          UNIT_SHARD_COUNT: ${{ inputs.shards }}
+        run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard="$UNIT_SHARD/$UNIT_SHARD_COUNT"
