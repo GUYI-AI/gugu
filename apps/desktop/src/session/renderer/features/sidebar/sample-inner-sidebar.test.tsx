@@ -53,10 +53,13 @@ vi.mock('@renderer/lib/stores/app-state-ref', async () => {
   const actual = await import('@renderer/lib/stores/app-state');
   return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} };
 });
-vi.mock('@renderer/app/screen-layout', () => ({
+vi.mock('@renderer/app/screen-layout', async (original) => ({
+  ...(await original<object>()),
   screenLayout: {
     get focusedBlockId() { return state.live.screen.focusedBlockId; },
     get blocks() { return state.live.screen.blocks; },
+    get order() { return [...state.live.screen.blocks.keys()]; },
+    get currentEntry() { return null; },
   },
 }));
 vi.mock('@renderer/app/screen-layout-actions', () => ({ forgetSampleProjectOnScreen: vi.fn() }));
@@ -96,7 +99,7 @@ state.live = observable(
 );
 const { publishChatSummaries } = await import('@/lib/chatSummariesBridge');
 const { innerSidebarChat, innerSidebarShownFor } = await import('./inner-sidebar');
-const { BlockHomeColumn, homeColumnAway } = await import('./home-column');
+const { ScreenHomeColumn, screenColumnRestoreLane } = await import('./home-column');
 const { sidebarFolds } = await import('./sidebar-folds');
 const { SampleProjectBlock } = await import('@renderer/features/sample-project/sample-project-block');
 const { openSamplePane } = await import('@renderer/features/sample-project/sample-project-view');
@@ -124,21 +127,18 @@ const look = (blocks: [string, { kind: string; chatId?: string }][], focused: st
     state.live.navigation.viewParamsStore = viewParamsStore;
   }));
 const lookAtSample = () => look([['sample-block', { kind: 'sample-project' }]], 'sample-block', 'screen');
-// The screen: each block with its home's column (@@@block-home); the sample's block draws the sample.
+// The sample also belongs to the screen, outside its message blocks.
 const Blocks = observer(function Blocks() {
-  return <>{[...state.live.screen.blocks].map(([id, content]) => (
+  return <ScreenHomeColumn>{[...state.live.screen.blocks].map(([id, content]) => (
     <div key={id} data-test-block={id}>
-      <BlockHomeColumn blockId={id} content={content as never}>
-        {content.kind === 'sample-project' ? <SampleProjectBlock blockId={id} /> : null}
-      </BlockHomeColumn>
+      {content.kind === 'sample-project' ? <SampleProjectBlock blockId={id} /> : null}
     </div>
-  ))}</>;
+  ))}</ScreenHomeColumn>;
 });
 const render = async () => {
   await act(async () => root.render(<Blocks />));
   await until(() => column() !== null, 'the account key was read and the sample column drawn');
 };
-const columnIn = (block: string) => host.querySelector<HTMLElement>(`[data-test-block="${block}"] [data-region="inner-sidebar"]`);
 
 // jsdom has no Web Animations: a block's column track moving on the spring would call Element.animate. These tests are
 // about where each fold lands, so they ask for reduced motion, which the track honours by placing at once.
@@ -233,18 +233,13 @@ describe('the inner column for the sample project', () => {
     expect(agentRows()[0].dataset.active).toBeUndefined();
   });
 
-  it('its own block keeps it whatever is focused (@@@block-home): a group beside it has the group\'s column', async () => {
+  it('keeps one sample column when the focused message block changes', async () => {
     await render();
+    const original = column();
     await look([['sample-block', { kind: 'sample-project' }], ['chat-block', { kind: 'chat', chatId: 'group' }]], 'chat-block', 'chat', { chat: { chatId: 'group' } });
-    expect(columnIn('sample-block')!.dataset.innerSidebarKind).toBe('sample');
-    expect(columnIn('chat-block')!.dataset.innerSidebarChat).toBe('group');
-    expect(innerSidebarChat.get(), 'the list lights the focused block\'s home').toEqual({ kind: 'group', chatId: 'group' });
-
-    await look([['sample-block', { kind: 'sample-project' }], ['chat-block', { kind: 'chat', chatId: 'group' }]], 'sample-block', 'screen');
-    expect(columnIn('sample-block')!.dataset.innerSidebarKind).toBe('sample');
-    expect(columnIn('chat-block')!.dataset.innerSidebarChat).toBe('group');
+    expect(column()).toBe(original);
+    expect(host.querySelectorAll('[data-region="inner-sidebar"]')).toHaveLength(1);
     expect(innerSidebarChat.get()).toBeNull();
-
     await look([], null, 'home');
     expect(column()).toBeNull();
   });
@@ -254,11 +249,11 @@ describe('the inner column for the sample project', () => {
     const fold = host.querySelector<HTMLElement>('[data-inner-head="sample-project"] [data-inner-head-fold]')!;
     expect([...fold.parentElement!.children].at(-1)).toBe(fold);
     await act(async () => fold.click());
-    expect(homeColumnAway('sample-block')).toBe(true);
+    expect(screenColumnRestoreLane('sample-block')).toBe(true);
     expect(innerSidebarShownFor.get()).toBeNull();
     const expand = host.querySelector<HTMLElement>('[data-shell-restore-lane] button[aria-label="sidebar.expandInner"]')!;
     await act(async () => expand.click());
-    expect(homeColumnAway('sample-block')).toBe(false);
+    expect(screenColumnRestoreLane('sample-block')).toBe(false);
     expect(column()!.dataset.innerSidebarKind).toBe('sample');
     expect(host.querySelector('[data-shell-restore-lane]')).toBeNull();
   });
