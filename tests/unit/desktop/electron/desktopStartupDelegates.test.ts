@@ -52,16 +52,14 @@ describe('desktop startup delegates', () => {
     const installUpdate = vi.fn(() => pending)
     type UpdateCallbacks = { downloadUpdate: () => void; installUpdate: () => Promise<void> }
     const registerAppServicesIpcHandlers = vi.fn((_deps: UpdateCallbacks) => {})
-    let updateHost: UpdateCallbacks | undefined
+    const readUpdater = vi.fn<() => UpdateCallbacks>(() => { throw new Error('Updater was read before initialization') })
     runInNewContext(outputText, {
       registerAppServicesIpcHandlers, collectFeedbackAttachments: vi.fn(), forwardRendererLog: vi.fn(),
-      get updateHost() {
-        if (!updateHost) throw new Error('Updater was read before initialization')
-        return updateHost
-      },
+      get updateHost() { return readUpdater() },
     })
     expect(registerAppServicesIpcHandlers).toHaveBeenCalledTimes(1)
-    updateHost = { downloadUpdate, installUpdate }
+    expect(readUpdater).not.toHaveBeenCalled()
+    readUpdater.mockReturnValue({ downloadUpdate, installUpdate })
     const [registered] = registerAppServicesIpcHandlers.mock.calls[0]
     registered.downloadUpdate()
     expect(registered.installUpdate()).toBe(pending)
