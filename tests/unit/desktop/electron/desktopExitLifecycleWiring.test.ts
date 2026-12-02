@@ -17,6 +17,7 @@ installDesktopQuitLifecycle({
   app, getHost: () => deviceRuntimeHost, setQuitting: (value) => { isQuitting = value },
   noteQuitIntent, invalidateProjection: () => projectionDeviceRuntime.invalidate(),
   updateQuit, killEnginesOnCrash, squirrelHandoff,
+  warn: (message) => console.warn(message),
   reportPhase: createDesktopShutdownPhaseReporter(shutdownLogger),
   stopOwnedResources: stopDesktopOwnedResources,
   flushDurableStorage: () => session.defaultSession.flushStorageData(),

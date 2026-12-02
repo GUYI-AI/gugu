@@ -25,7 +25,7 @@ export function createDesktopShutdownPhaseReporter(shutdownLogger: Pick<ReturnTy
 }
 
 interface DesktopQuitLifecycleDeps extends Pick<RuntimeQuitOptions,
-  'getHost' | 'setQuitting' | 'reportPhase' | 'stopOwnedResources' | 'flushDurableStorage'> {
+  'getHost' | 'setQuitting' | 'reportPhase' | 'stopOwnedResources' | 'flushDurableStorage' | 'warn'> {
   app: Pick<App, 'on' | 'getPath'>
   noteQuitIntent: () => void
   invalidateProjection: () => void
@@ -54,7 +54,7 @@ export function installDesktopQuitLifecycle(deps: DesktopQuitLifecycleDeps): voi
         (process as NodeJS.Process & { reallyExit: (exitCode: number) => never }).reallyExit(code)
       deps.squirrelHandoff.exit(deps.updateQuit.forUpdate, hardExit)
     },
-    warn: (message) => console.warn(message),
+    warn: deps.warn,
     reportPhase: deps.reportPhase,
     stopOwnedResources: deps.stopOwnedResources,
     flushDurableStorage: deps.flushDurableStorage,

@@ -1014,6 +1014,7 @@ installDesktopQuitLifecycle({
   updateQuit,
   killEnginesOnCrash: (label) => killEnginesOnCrash(label),
   squirrelHandoff,
+  warn: (message) => console.warn(message),
   reportPhase: reportShutdownPhase,
   stopOwnedResources: stopDesktopOwnedResources,
   flushDurableStorage: () => session.defaultSession.flushStorageData(),
