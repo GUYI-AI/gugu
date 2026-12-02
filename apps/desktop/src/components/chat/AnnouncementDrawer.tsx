@@ -1,5 +1,6 @@
 import { useCallback, useState, type CSSProperties, type JSX, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import type { GroupAnnouncement } from '@gugu/core/shared/types/chat'
 import { chatService } from '../../lib/chat'
 import { groupAnnouncements } from '../../lib/groupAnnouncements'
@@ -34,34 +35,59 @@ export function AnnouncementDrawer({
   const reading = useReplica(groupAnnouncements, [chatId])
   const announcements = reading.state === 'value' ? reading.value : null
   const loading = reading.state === 'unknown'
-  const [actionError, setError] = useState<string | null>(null)
+  const fetchAnnouncements = useCallback(() => groupAnnouncements.refresh(chatId), [chatId])
+  const { actionError, handleDelete, handleToggleLike, handleTogglePin, handleEdit } = useAnnouncementActions(chatId, t, fetchAnnouncements)
   const readError = reading.state === 'error' ? reading.error : reading.state === 'value' ? reading.error : null
   const error = actionError ?? (readError ? String(readError.message ?? readError) : null)
 
-  // Composer state
-  const [composerOpen, setComposerOpen] = useState(false)
-  const [draft, setDraft] = useState('')
-  const [posting, setPosting] = useState(false)
-  const [postError, setPostError] = useState<string | null>(null)
+  return (
+    <div data-testid={AUTOMATION_TEST_IDS.groupAnnouncementDrawer} style={panelStyle}>
+      {head(
+        <>
+          {t('announcement.title')}
+          {announcements && announcements.length > 0 ? (
+            <span style={countStyle}> {announcements.length}</span>
+          ) : null}
+        </>,
+      )}
 
-  const fetchAnnouncements = useCallback(() => groupAnnouncements.refresh(chatId), [chatId])
+      {/* Body (.d-body) */}
+      <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--spacing-lg) var(--spacing-lg) var(--spacing-2xl)' }}>
 
-  const handlePost = useCallback(async () => {
-    const text = draft.trim()
-    if (!text || posting) return
-    setPosting(true)
-    setPostError(null)
-    try {
-      await chatService.postAnnouncement(chatId, text)
-      setDraft('')
-      setComposerOpen(false)
-      await fetchAnnouncements()
-    } catch (err) {
-      setPostError(String((err as Error)?.message ?? err))
-    } finally {
-      setPosting(false)
-    }
-  }, [chatId, draft, fetchAnnouncements, posting])
+        <AnnouncementComposer chatId={chatId} isAdmin={isAdmin} t={t} fetchAnnouncements={fetchAnnouncements} />
+
+        {/* Loading / error / empty states */}
+        {loading && <div style={styleStateCenter}>{t('announcement.loading')}</div>}
+        {!loading && error && <div style={styleInlineError}>{error}</div>}
+        {announcements && !error && announcements.length === 0 && <div style={styleStateCenter}>{t('announcement.empty')}</div>}
+        {/* Announcement cards (.ann-card) */}
+        {announcements && !error && announcements.length > 0 && announcements.map((ann) => {
+          return (
+            <AnnouncementCard
+              key={ann.id}
+              announcement={ann}
+              displayName={resolveOrLoud(identitiesById[ann.authorId]?.display_name, `announcement author ${ann.authorId}`)}
+              displayAvatar={identitiesById[ann.authorId]?.avatar ?? null}
+              authorId={ann.authorId}
+              isAdmin={isAdmin}
+              onDelete={() => void handleDelete(ann.id)}
+              onToggleLike={() => void handleToggleLike(ann)}
+              onTogglePin={() => void handleTogglePin(ann.id, !ann.pinned)}
+              onEdit={(content) => handleEdit(ann.id, content)}
+            />
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function useAnnouncementActions(
+  chatId: string,
+  t: TFunction<'messaging'>,
+  fetchAnnouncements: () => Promise<unknown>,
+) {
+  const [actionError, setError] = useState<string | null>(null)
 
   const handleDelete = useCallback(async (announcementId: string) => {
     const ok = window.confirm(t('announcement.deleteConfirm'))
@@ -115,142 +141,144 @@ export function AnnouncementDrawer({
     }
   }, [fetchAnnouncements])
 
+  return { actionError, handleDelete, handleToggleLike, handleTogglePin, handleEdit }
+}
+
+function AnnouncementComposer({
+  chatId,
+  isAdmin,
+  t,
+  fetchAnnouncements,
+}: {
+  chatId: string
+  isAdmin: boolean
+  t: TFunction<'messaging'>
+  fetchAnnouncements: () => Promise<unknown>
+}) {
+  // Composer state
+  const [composerOpen, setComposerOpen] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [posting, setPosting] = useState(false)
+  const [postError, setPostError] = useState<string | null>(null)
+
+  const handlePost = useCallback(async () => {
+    const text = draft.trim()
+    if (!text || posting) return
+    setPosting(true)
+    setPostError(null)
+    try {
+      await chatService.postAnnouncement(chatId, text)
+      setDraft('')
+      setComposerOpen(false)
+      await fetchAnnouncements()
+    } catch (err) {
+      setPostError(String((err as Error)?.message ?? err))
+    } finally {
+      setPosting(false)
+    }
+  }, [chatId, draft, fetchAnnouncements, posting])
+
+  if (!isAdmin) return null
+  const postDisabled = posting || !draft.trim()
   return (
-    <div data-testid={AUTOMATION_TEST_IDS.groupAnnouncementDrawer} style={panelStyle}>
-      {head(
-        <>
-          {t('announcement.title')}
-          {announcements && announcements.length > 0 ? (
-            <span style={countStyle}> {announcements.length}</span>
-          ) : null}
-        </>,
-      )}
+    <>
+      {/* 发布公告 button — admin only */}
+      <button
+        type="button"
+        data-testid={AUTOMATION_TEST_IDS.groupAnnouncementPostButton}
+        onClick={() => { setComposerOpen(true); setDraft(''); setPostError(null) }}
+        style={{
+          width: '100%',
+          background: 'var(--primary)',
+          color: 'var(--primary-fg)',
+          border: 'none',
+          borderRadius: 'var(--radius-surface)',
+          padding: 11,
+          fontSize: 'var(--font-body)',
+          fontWeight: 600,
+          cursor: 'pointer',
+          marginBottom: 16,
+        }}
+        // @@@state-ladder-mix 反馈交给 CSS(.gg-fill 就是实色填充钮的那份配方:
+        // hover .88 / 按下 .78 / 禁用 .4)。以前用 onMouseEnter 直接改 DOM 的 style.opacity ——
+        // 那样既没有按下态,也绕开了统一的时长与曲线,而且触屏上根本不触发。
+        className="gg-fill"
+      >
+        {t('announcement.post')}
+      </button>
 
-      {/* Body (.d-body) */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: 'var(--spacing-lg) var(--spacing-lg) var(--spacing-2xl)' }}>
-
-        {/* 发布公告 button — admin only */}
-        {isAdmin ? (
-          <button
-            type="button"
-            data-testid={AUTOMATION_TEST_IDS.groupAnnouncementPostButton}
-            onClick={() => { setComposerOpen(true); setDraft(''); setPostError(null) }}
+      {/* Inline composer */}
+      {composerOpen ? (
+        <div
+          style={{
+            border: '1px solid var(--border-subtle)',
+            borderRadius: 'var(--radius-surface)',
+            padding: 13,
+            marginBottom: 16,
+            background: 'var(--bg-elevated)',
+          }}
+        >
+          <textarea
+            autoFocus
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={t('announcement.contentPlaceholder')}
+            rows={4}
             style={{
               width: '100%',
-              background: 'var(--primary)',
-              color: 'var(--primary-fg)',
+              boxSizing: 'border-box',
+              resize: 'vertical',
               border: 'none',
-              borderRadius: 'var(--radius-surface)',
-              padding: 11,
+              outline: 'none',
+              background: 'transparent',
               fontSize: 'var(--font-body)',
-              fontWeight: 600,
-              cursor: 'pointer',
-              marginBottom: 16,
+              color: 'var(--text-primary)',
+              lineHeight: 1.65,
+              fontFamily: 'inherit',
             }}
-            // @@@state-ladder-mix 反馈交给 CSS(.gg-fill 就是实色填充钮的那份配方:
-            // hover .88 / 按下 .78 / 禁用 .4)。以前用 onMouseEnter 直接改 DOM 的 style.opacity ——
-            // 那样既没有按下态,也绕开了统一的时长与曲线,而且触屏上根本不触发。
-            className="gg-fill"
-          >
-            {t('announcement.post')}
-          </button>
-        ) : null}
-
-        {/* Inline composer */}
-        {composerOpen && isAdmin ? (
-          <div
-            style={{
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-surface)',
-              padding: 13,
-              marginBottom: 16,
-              background: 'var(--bg-elevated)',
-            }}
-          >
-            <textarea
-              autoFocus
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={t('announcement.contentPlaceholder')}
-              rows={4}
+          />
+          {postError ? (
+            <div style={{ ...styleInlineError, marginTop: 4 }}>{postError}</div>
+          ) : null}
+          <div style={{ display: 'flex', gap: 8, marginTop: 10, justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              onClick={() => { setComposerOpen(false); setDraft(''); setPostError(null) }}
               style={{
-                width: '100%',
-                boxSizing: 'border-box',
-                resize: 'vertical',
-                border: 'none',
-                outline: 'none',
-                background: 'transparent',
+                height: 30,
+                padding: '0 12px',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 'var(--radius-document)',
+                background: 'var(--bg-primary)',
+                color: 'var(--text-secondary)',
                 fontSize: 'var(--font-body)',
-                color: 'var(--text-primary)',
-                lineHeight: 1.65,
-                fontFamily: 'inherit',
+                cursor: 'pointer',
               }}
-            />
-            {postError ? (
-              <div style={{ ...styleInlineError, marginTop: 4 }}>{postError}</div>
-            ) : null}
-            <div style={{ display: 'flex', gap: 8, marginTop: 10, justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                onClick={() => { setComposerOpen(false); setDraft(''); setPostError(null) }}
-                style={{
-                  height: 30,
-                  padding: '0 12px',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: 'var(--radius-document)',
-                  background: 'var(--bg-primary)',
-                  color: 'var(--text-secondary)',
-                  fontSize: 'var(--font-body)',
-                  cursor: 'pointer',
-                }}
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={posting || !draft.trim()}
-                onClick={() => void handlePost()}
-                style={{
-                  height: 30,
-                  padding: '0 14px',
-                  border: 'none',
-                  borderRadius: 'var(--radius-document)',
-                  background: posting || !draft.trim() ? 'var(--bg-elevated)' : 'var(--primary)',
-                  color: posting || !draft.trim() ? 'var(--text-tertiary)' : 'var(--primary-fg)',
-                  fontSize: 'var(--font-body)',
-                  fontWeight: 600,
-                  cursor: posting || !draft.trim() ? 'default' : 'pointer',
-                }}
-              >
-                {posting ? t('announcement.posting') : t('announcement.post')}
-              </button>
-            </div>
+            >
+              {t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={postDisabled}
+              onClick={() => void handlePost()}
+              style={{
+                height: 30,
+                padding: '0 14px',
+                border: 'none',
+                borderRadius: 'var(--radius-document)',
+                background: postDisabled ? 'var(--bg-elevated)' : 'var(--primary)',
+                color: postDisabled ? 'var(--text-tertiary)' : 'var(--primary-fg)',
+                fontSize: 'var(--font-body)',
+                fontWeight: 600,
+                cursor: postDisabled ? 'default' : 'pointer',
+              }}
+            >
+              {posting ? t('announcement.posting') : t('announcement.post')}
+            </button>
           </div>
-        ) : null}
-
-        {/* Loading / error / empty states */}
-        {loading && <div style={styleStateCenter}>{t('announcement.loading')}</div>}
-        {!loading && error && <div style={styleInlineError}>{error}</div>}
-        {announcements && !error && announcements.length === 0 && <div style={styleStateCenter}>{t('announcement.empty')}</div>}
-        {/* Announcement cards (.ann-card) */}
-        {announcements && !error && announcements.length > 0 && announcements.map((ann) => {
-          return (
-            <AnnouncementCard
-              key={ann.id}
-              announcement={ann}
-              displayName={resolveOrLoud(identitiesById[ann.authorId]?.display_name, `announcement author ${ann.authorId}`)}
-              displayAvatar={identitiesById[ann.authorId]?.avatar ?? null}
-              authorId={ann.authorId}
-              isAdmin={isAdmin}
-              onDelete={() => void handleDelete(ann.id)}
-              onToggleLike={() => void handleToggleLike(ann)}
-              onTogglePin={() => void handleTogglePin(ann.id, !ann.pinned)}
-              onEdit={(content) => handleEdit(ann.id, content)}
-            />
-          )
-        })}
-      </div>
-    </div>
+        </div>
+      ) : null}
+    </>
   )
 }
 
@@ -355,51 +383,15 @@ function AnnouncementCard({
 
       {/* Content (.ac-body) — inline editor when admin is editing (#1115) */}
       {editing ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <textarea
-            data-testid="announcement-edit-input"
-            value={editDraft}
-            onChange={(e) => setEditDraft(e.target.value)}
-            disabled={savingEdit}
-            rows={3}
-            style={{
-              width: '100%',
-              boxSizing: 'border-box',
-              resize: 'vertical',
-              fontSize: 'var(--font-body)',
-              lineHeight: 1.65,
-              fontFamily: 'inherit',
-              color: 'var(--text-primary)',
-              background: 'var(--bg-elevated)',
-              border: '1px solid var(--border-subtle)',
-              borderRadius: 'var(--radius-document)',
-              padding: '7px 9px',
-              outline: 'none',
-            }}
-          />
-          {editError ? (
-            <div style={styleInlineError}>{editError}</div>
-          ) : null}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
-            <button
-              type="button"
-              onClick={() => { setEditing(false) }}
-              disabled={savingEdit}
-              style={{ height: 26, padding: '0 12px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-document)', background: 'transparent', color: 'var(--text-secondary)', fontSize: 'var(--font-body)', cursor: 'pointer' }}
-            >
-              {t('common.cancel')}
-            </button>
-            <button
-              type="button"
-              data-testid="announcement-edit-save"
-              onClick={() => void saveEdit()}
-              disabled={savingEdit || !editDraft.trim()}
-              style={{ height: 26, padding: '0 12px', border: 'none', borderRadius: 'var(--radius-document)', background: savingEdit || !editDraft.trim() ? 'var(--bg-elevated)' : 'var(--primary)', color: savingEdit || !editDraft.trim() ? 'var(--text-tertiary)' : 'var(--primary-fg)', fontSize: 'var(--font-body)', fontWeight: 600, cursor: savingEdit || !editDraft.trim() ? 'default' : 'pointer' }}
-            >
-              {savingEdit ? t('common.saving') : t('common.save')}
-            </button>
-          </div>
-        </div>
+        <AnnouncementEditor
+          t={t}
+          editDraft={editDraft}
+          editError={editError}
+          savingEdit={savingEdit}
+          onChange={setEditDraft}
+          onCancel={() => { setEditing(false) }}
+          onSave={saveEdit}
+        />
       ) : (
         <div
           style={{
@@ -508,6 +500,73 @@ function AnnouncementCard({
             </ActionIcon>
           ) : null}
         </div>
+      </div>
+    </div>
+  )
+}
+
+function AnnouncementEditor({
+  t,
+  editDraft,
+  editError,
+  savingEdit,
+  onChange,
+  onCancel,
+  onSave,
+}: {
+  t: TFunction<'messaging'>
+  editDraft: string
+  editError: string | null
+  savingEdit: boolean
+  onChange: (text: string) => void
+  onCancel: () => void
+  onSave: () => Promise<void>
+}) {
+  const saveDisabled = savingEdit || !editDraft.trim()
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <textarea
+        data-testid="announcement-edit-input"
+        value={editDraft}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={savingEdit}
+        rows={3}
+        style={{
+          width: '100%',
+          boxSizing: 'border-box',
+          resize: 'vertical',
+          fontSize: 'var(--font-body)',
+          lineHeight: 1.65,
+          fontFamily: 'inherit',
+          color: 'var(--text-primary)',
+          background: 'var(--bg-elevated)',
+          border: '1px solid var(--border-subtle)',
+          borderRadius: 'var(--radius-document)',
+          padding: '7px 9px',
+          outline: 'none',
+        }}
+      />
+      {editError ? (
+        <div style={styleInlineError}>{editError}</div>
+      ) : null}
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={savingEdit}
+          style={{ height: 26, padding: '0 12px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-document)', background: 'transparent', color: 'var(--text-secondary)', fontSize: 'var(--font-body)', cursor: 'pointer' }}
+        >
+          {t('common.cancel')}
+        </button>
+        <button
+          type="button"
+          data-testid="announcement-edit-save"
+          onClick={() => void onSave()}
+          disabled={saveDisabled}
+          style={{ height: 26, padding: '0 12px', border: 'none', borderRadius: 'var(--radius-document)', background: saveDisabled ? 'var(--bg-elevated)' : 'var(--primary)', color: saveDisabled ? 'var(--text-tertiary)' : 'var(--primary-fg)', fontSize: 'var(--font-body)', fontWeight: 600, cursor: saveDisabled ? 'default' : 'pointer' }}
+        >
+          {savingEdit ? t('common.saving') : t('common.save')}
+        </button>
       </div>
     </div>
   )
