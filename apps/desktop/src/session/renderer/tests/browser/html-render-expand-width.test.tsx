@@ -14,10 +14,14 @@ const cleanups: (() => void)[] = [];
 afterEach(() => cleanups.splice(0).reverse().forEach(cleanup => cleanup()));
 
 function chart(width: number, html: string) {
+  return message(width, `Chart\n\n\`\`\`html-render\n${html}\n\`\`\``);
+}
+
+function message(width: number, content: string) {
   const column = document.body.appendChild(document.createElement('div'));
   column.style.cssText = `position:fixed;inset:0;width:${width}px;container-type:inline-size;color:var(--foreground)`;
   const root = createRoot(column);
-  root.render(<div style={buildBubbleStyle(false, false, false)}><Markdown trust="chat" content={`Chart\n\n\`\`\`html-render\n${html}\n\`\`\``} /></div>);
+  root.render(<div style={buildBubbleStyle(false, false, false)}><Markdown trust="chat" content={content} /></div>);
   cleanups.push(() => { root.unmount(); column.remove(); });
   return column;
 }
@@ -37,6 +41,27 @@ it('opens a visible large modal by a real pointer click, then closes by Escape',
   await userEvent.keyboard('{Escape}');
   await until('the dialog closes', () => !document.querySelector('[role="dialog"]'));
   expect(document.activeElement).toBe(button);
+});
+
+it.each([
+  ['empty source', '```html-render\n\n```', 'html-render'],
+  ['plain prose', '```html-render\nThis is plain English.\n```', 'This is plain English.'],
+  ['unknown header words', '```html-render for a chart\n<div>chart</div>\n```', 'for a chart'],
+  ['invalid height', '```html-render height=abc\n<div>chart</div>\n```', 'height=abc'],
+])('shows %s as ordinary code with its original text', async (_name, content, expected) => {
+  const column = message(600, content);
+  await until('the source code is visible', () => !!column.querySelector('pre'));
+  expect(column.querySelector('pre')!.textContent).toContain(expected);
+  expect(column.querySelector('iframe')).toBeNull();
+  expect(column.querySelector('.gg-md-html-render__expand')).toBeNull();
+});
+
+it('keeps both quoted info lines visible when prose follows html-render without a body', async () => {
+  const column = message(600, '**Before**\n> ```html-render for a chart or page\n\n**After**\n> ```html-render for a chart, a status table');
+  await until('both quoted sources are drawn', () => column.querySelectorAll('pre').length === 2);
+  const sources = [...column.querySelectorAll('pre')].map(pre => pre.textContent);
+  expect(sources).toEqual(expect.arrayContaining([expect.stringContaining('for a chart or page'), expect.stringContaining('for a chart, a status table')]));
+  expect(column.querySelector('iframe')).toBeNull();
 });
 
 it.each([260, 600])('uses the preview width inside a %spx column and makes wide content reachable', async width => {
