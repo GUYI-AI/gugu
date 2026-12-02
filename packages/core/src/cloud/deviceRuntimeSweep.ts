@@ -26,6 +26,67 @@ export function recentActionsPublication(
 
 type PublishedRuntimeState = PublishedAgentStatus & Pick<AgentRuntimeStateWrite, 'runtimeKind' | 'runtimeLabel'>
 
+type RuntimeStateWithdrawal = { holders: number; removed: boolean }
+type RuntimeStatePublicationCache = {
+  published: Map<string, PublishedRuntimeState>
+  recent: Map<string, PublishedAgentActions>
+  withdrawing: Map<string, RuntimeStateWithdrawal>
+}
+type WriteRuntimeState = (state: AgentRuntimeStateWrite) => Promise<void>
+
+function runtimePublicationEdge(state: AgentRuntimeStateWrite, previous: PublishedRuntimeState | undefined) {
+  const next = { activityStatus: state.activityStatus,
+    reading: state.agentStatus ? { status: state.agentStatus, detail: state.agentStatusDetail ?? null } : null,
+    lastInteractedAt: state.lastInteractedAt ?? null,
+    // null says nothing and the cloud keeps its value, so what was published stays what the cloud holds.
+    modelName: state.modelName ?? previous?.modelName ?? null,
+    runtimeKind: state.runtimeKind ?? null, runtimeLabel: state.runtimeLabel ?? null }
+  const edge = !samePublishedStatus(previous, next)
+    || previous?.runtimeKind !== next.runtimeKind || previous?.runtimeLabel !== next.runtimeLabel
+  return { next, edge }
+}
+
+function writeRuntimePublication(
+  { published, recent, withdrawing }: RuntimeStatePublicationCache,
+  id: string,
+  state: AgentRuntimeStateWrite,
+  next: PublishedRuntimeState,
+  snapshot: Parameters<typeof recentActionsKey>[0],
+  publication: PublishedAgentActions | null,
+  report: WriteRuntimeState,
+): Promise<boolean> {
+  return Promise.resolve().then(async () => {
+    if (withdrawing.has(id)) return false
+    await report({ ...state, recentActions: publication ? snapshot?.actions ?? null : null,
+      lastActionAt: publication ? snapshot?.lastActionAt ?? null : null })
+    if (!withdrawing.has(id)) {
+      published.set(id, next)
+      if (publication) recent.set(id, publication)
+    }
+    return true
+  })
+}
+
+/** Withdraw before the identity RPC and drain the writes already admitted under its old authority. */
+function createRuntimeStateRemoval(
+  { published, recent, withdrawing }: RuntimeStatePublicationCache,
+  writing: Map<string, Promise<boolean>>,
+) {
+  return async function beginRemoval(id: string): Promise<(removed: boolean) => void> {
+    const withdrawal = withdrawing.get(id) ?? { holders: 0, removed: false }
+    withdrawal.holders += 1
+    withdrawing.set(id, withdrawal)
+    const pending = writing.get(id)
+    if (pending) await Promise.allSettled([pending])
+    return (removed) => {
+      withdrawal.removed ||= removed
+      withdrawal.holders -= 1
+      if (removed) { published.delete(id); recent.delete(id) }
+      if (!withdrawal.removed && withdrawal.holders === 0) withdrawing.delete(id)
+    }
+  }
+}
+
 /** One publication state machine for desktop and phone: edges, trailing actions and failed writes. */
 export function createAgentRuntimeStatePublisher(options: {
   published?: Map<string, PublishedRuntimeState>
@@ -35,8 +96,9 @@ export function createAgentRuntimeStatePublisher(options: {
   const published = options.published ?? new Map<string, PublishedRuntimeState>()
   const recent = options.recent ?? new Map<string, PublishedAgentActions>()
   const writing = new Map<string, Promise<boolean>>()
-  const withdrawing = new Map<string, { holders: number; removed: boolean }>()
-  const publish = async (read: () => AgentRuntimeStateWrite | null | Promise<AgentRuntimeStateWrite | null>, report: (state: AgentRuntimeStateWrite) => Promise<void>): Promise<boolean> => {
+  const withdrawing = new Map<string, RuntimeStateWithdrawal>()
+  const cache = { published, recent, withdrawing }
+  const publish = async (read: () => AgentRuntimeStateWrite | null | Promise<AgentRuntimeStateWrite | null>, report: WriteRuntimeState): Promise<boolean> => {
     const state = await read()
     if (!state) return false
     const id = state.agentUserId
@@ -44,28 +106,12 @@ export function createAgentRuntimeStatePublisher(options: {
     const pending = writing.get(id)
     if (pending) { await pending; return publish(read, report) }
     const previous = published.get(id)
-    const next = { activityStatus: state.activityStatus,
-      reading: state.agentStatus ? { status: state.agentStatus, detail: state.agentStatusDetail ?? null } : null,
-      lastInteractedAt: state.lastInteractedAt ?? null,
-      // null says nothing and the cloud keeps its value, so what was published stays what the cloud holds.
-      modelName: state.modelName ?? previous?.modelName ?? null,
-      runtimeKind: state.runtimeKind ?? null, runtimeLabel: state.runtimeLabel ?? null }
-    const edge = !samePublishedStatus(previous, next)
-      || previous?.runtimeKind !== next.runtimeKind || previous?.runtimeLabel !== next.runtimeLabel
+    const { next, edge } = runtimePublicationEdge(state, previous)
     const snapshot = state.recentActions == null ? null : { actions: [...state.recentActions], lastActionAt: state.lastActionAt ?? null }
     const before = recent.get(id)
     const publication = recentActionsPublication(before, snapshot, (options.nowMs ?? Date.now)(), edge)
     if (!edge && !publication) return false
-    const work = Promise.resolve().then(async () => {
-      if (withdrawing.has(id)) return false
-      await report({ ...state, recentActions: publication ? snapshot?.actions ?? null : null,
-        lastActionAt: publication ? snapshot?.lastActionAt ?? null : null })
-      if (!withdrawing.has(id)) {
-        published.set(id, next)
-        if (publication) recent.set(id, publication)
-      }
-      return true
-    })
+    const work = writeRuntimePublication(cache, id, state, next, snapshot, publication, report)
     writing.set(id, work)
     try { return await work } finally {
       if (writing.get(id) === work) writing.delete(id)
@@ -73,20 +119,7 @@ export function createAgentRuntimeStatePublisher(options: {
   }
   return Object.assign(publish, {
     canPublish: (id: string) => !withdrawing.has(id),
-    /** Withdraw before the identity RPC; drain writes already admitted under its old authority. */
-    async beginRemoval(id: string): Promise<(removed: boolean) => void> {
-      const withdrawal = withdrawing.get(id) ?? { holders: 0, removed: false }
-      withdrawal.holders += 1
-      withdrawing.set(id, withdrawal)
-      const pending = writing.get(id)
-      if (pending) await Promise.allSettled([pending])
-      return (removed) => {
-        withdrawal.removed ||= removed
-        withdrawal.holders -= 1
-        if (removed) { published.delete(id); recent.delete(id) }
-        if (!withdrawal.removed && withdrawal.holders === 0) withdrawing.delete(id)
-      }
-    },
+    beginRemoval: createRuntimeStateRemoval(cache, writing),
   })
 }
 
@@ -170,6 +203,18 @@ interface AgentStatusTransitionDeps {
   warn?: (message: string) => void
 }
 
+function statusTransitionCandidate(
+  agentUserId: string,
+  published: Map<string, PublishedAgentStatus>,
+  statusOf: AgentStatusTransitionDeps['statusOf'],
+  deps: AgentStatusTransitionDeps,
+): PublishedAgentStatus | null {
+  const next = publishedStatusOf(statusOf?.(agentUserId) ?? null, deps.lastInteractedAtOf?.(agentUserId) ?? null,
+    deps.modelNameOf?.(agentUserId) ?? null)
+  if (samePublishedStatus(published.get(agentUserId), next) && !deps.shouldPublish?.(agentUserId)) return null
+  return next
+}
+
 export async function publishAgentStatusTransitions(deps: AgentStatusTransitionDeps): Promise<void> {
   const { agentUserIds, published, statusOf, report, shouldBail, warn } = deps
   // 已不在候选里的 agent(删号/登出)不该继续占着记忆,否则它再出现时首次变化会被误判成「没变」。
@@ -179,9 +224,8 @@ export async function publishAgentStatusTransitions(deps: AgentStatusTransitionD
   }
   for (const agentUserId of agentUserIds) {
     if (shouldBail()) return
-    const next = publishedStatusOf(statusOf?.(agentUserId) ?? null, deps.lastInteractedAtOf?.(agentUserId) ?? null,
-      deps.modelNameOf?.(agentUserId) ?? null)
-    if (samePublishedStatus(published.get(agentUserId), next) && !deps.shouldPublish?.(agentUserId)) continue
+    const next = statusTransitionCandidate(agentUserId, published, statusOf, deps)
+    if (!next) continue
     try {
       const previous = published.get(agentUserId)
       const written = await report(agentUserId, next)
