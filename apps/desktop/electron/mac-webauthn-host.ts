@@ -5,10 +5,7 @@ import { hostCopy } from './host-locale-store'
 import { createLogger } from './lib/logger'
 import { createSelectAccountHandler, webAuthnKeychainGroup } from './macWebAuthn'
 
-/**
- * @@@touchid-passkey 内置浏览器的 Touch ID 通行密钥(前提与边界见 macWebAuthn.ts 头注释)。只在包里嵌着描述文件时打开;
- * 要在界面语言定下之后调用 —— 系统指纹框里那句「正在尝试…」用的是它。
- */
+// @@@touchid-passkey 使用内嵌描述文件；系统提示固定为启动时的界面语言。
 export function enableMacTouchIdPasskeys(
   loadEmdashBridge: () => Pick<typeof import('./sessionpage/emdash-main-bridge'), 'emdashVisibleHostOfPage'> | null,
 ): void {
@@ -21,18 +18,15 @@ export function enableMacTouchIdPasskeys(
     logger.info('包里没有嵌描述文件(开发版 / 验收包 / ad-hoc 包),不开 Touch ID 通行密钥')
     return
   }
-  // 指纹框里那句交给系统后就定了,改界面语言要下次启动才跟上;选账号的对话框每次弹时现取(见下)。
   app.configureWebAuthn({ touchID: { keychainAccessGroup, promptReason: hostCopy().webAuthn.touchIdReason } })
   logger.info({ keychainAccessGroup }, 'Touch ID 通行密钥已开')
 
-  // 同一网站存着多把:不接这个事件,请求就被当成取消(恰好回调一次、看不见就不问,见 createSelectAccountHandler)。
-  // 事件挂在 session 上,而内置浏览器每个档案一个 session、用到才建 ⇒ 默认那个现在挂,之后建的在 session-created 里挂。
+  // 默认和后建的浏览器档案都要接选账号事件，否则请求会取消。
   const handle = createSelectAccountHandler<BrowserWindow, Electron.WebFrameMain>({
     parentFor: (frame) => {
       const contents = frame ? webContents.fromFrame(frame) : undefined
       if (!contents || contents.isDestroyed()) return null
-      // 内置浏览器的网页是摆在咕咕窗口上(或停在看不见的停放窗里)的 view ⇒ 由会话页说它此刻露在哪扇窗上;
-      // 其余网页(咕咕自己的窗口)就是拥有它的那扇窗。
+      // 会话页决定内置网页的可见窗口；旧页面用 webContents 的原生窗口。
       const page = loadEmdashBridge()?.emdashVisibleHostOfPage(contents)
       if (page !== undefined) return page
       const owner = BrowserWindow.fromWebContents(contents)
@@ -47,6 +41,7 @@ export function enableMacTouchIdPasskeys(
     details: Electron.SelectWebauthnAccountDetails,
     callback: (credentialId?: string | null) => void,
   ): void => handle(details, callback)
-  session.defaultSession.on('select-webauthn-account', onSelectAccount)
-  app.on('session-created', (created) => created.on('select-webauthn-account', onSelectAccount))
+  const register = (target: Electron.Session) => target.on('select-webauthn-account', onSelectAccount)
+  register(session.defaultSession)
+  app.on('session-created', register)
 }
