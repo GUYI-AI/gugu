@@ -1,0 +1,146 @@
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
+import { describe, expect, it, vi } from 'vitest'
+
+const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+const compilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+
+function wiring<T extends (...args: never[]) => unknown>(name: string, globals: object): T {
+  const start = source.indexOf(`function ${name}(`)
+  const end = source.indexOf('\n}\n', start)
+  if (start < 0 || end < 0) throw new Error(`Missing desktop startup binding ${name}`)
+  const { outputText } = ts.transpileModule(`${source.slice(start, end + 2)}\n${name}`, { compilerOptions })
+  return runInNewContext(outputText, globals) as T
+}
+
+describe('desktop startup delegates', () => {
+  it('restores a minimized window, shows it if needed, and then focuses it', () => {
+    const order: string[] = []
+    const window = {
+      isDestroyed: vi.fn(() => false),
+      isMinimized: vi.fn(() => true),
+      restore: () => order.push('restore'),
+      isVisible: vi.fn(() => false),
+      show: () => order.push('show'),
+      focus: () => order.push('focus'),
+    }
+    const globals = { mainWindow: null as typeof window | null }
+    const focus = wiring<() => void>('focusMainWindow', globals)
+    focus()
+    globals.mainWindow = window
+    window.isDestroyed.mockReturnValueOnce(true)
+    focus()
+    expect(order).toEqual([])
+    focus()
+    window.isMinimized.mockReturnValue(false)
+    window.isVisible.mockReturnValue(true)
+    focus()
+    expect(order).toEqual(['restore', 'show', 'focus', 'focus'])
+  })
+
+  it('creates a hidden initial window and loads an activation window by default', () => {
+    const createMainWindow = vi.fn<(load: boolean, deps: {
+      mainWindow(): object | null
+      assignMainWindow(window: object): void
+      mainRendererDocument(): number
+      setMainRendererDocument(value: number): void
+    }) => void>()
+    const noop = () => undefined
+    const globals = {
+      createMainWindow, mainWindow: null as object | null, WINDOW_TONE_BG: {}, readWindowTone: noop,
+      IS_TEST_MODE: true, isQuitting: false, trayHost: { currentTray: noop },
+      maybeShowCloseToTrayHint: noop, mainRendererDocument: 0, menuCloseRouting: {},
+      handleMainRendererGone: noop, mainRendererResponsiveness: {}, loadMainWindowContents: noop,
+    }
+    const create = wiring<(load?: boolean) => void>('createWindow', globals)
+    create(false)
+    create()
+    expect(createMainWindow.mock.calls.map(([load]) => load)).toEqual([false, true])
+    const deps = createMainWindow.mock.calls[0][1]
+    const newWindow = {}
+    deps.assignMainWindow(newWindow)
+    deps.setMainRendererDocument(3)
+    expect(deps.mainWindow()).toBe(newWindow)
+    expect(deps.mainRendererDocument()).toBe(3)
+  })
+
+  it('starts the device runtime with live host, owner and window ports', () => {
+    const startDeviceRuntime = vi.fn<(deps: {
+      mainWindow(): object | null
+      deviceRuntimeHost(): object | null
+      setDeviceRuntimeHost(host: object): void
+      desktopAuthProvider(): unknown
+    }) => void>()
+    const noop = () => undefined
+    const desktopAuthProvider = vi.fn(noop)
+    const globals = {
+      startDeviceRuntime, mainWindow: null as object | null, deviceRuntimeHost: null as object | null, desktopAuthProvider,
+      SERVER_MODE: false, stableMcpPersistence: noop, integrationMcp: { serversFor: noop }, integrationMcpLogger: {},
+      loadEmdashBridge: noop, ensureServerTunnelEndpoint: noop, desktopClosureHost: noop,
+      createPrimaryDeviceRpcHandlers: noop, drainProjectFiles: noop, deviceLabelOption: noop, localCapabilitiesOnce: noop,
+      createDeviceSessionpageBridge: noop, onLocalAgentRosterRemoved: noop, claimFreeCreditsForOwner: noop,
+      showAuthExpiredNotification: noop, serverDeviceRemovedHandler: noop,
+    }
+    const start = wiring<() => void>('startDeviceRuntimeWhenRendererReady', globals)
+    expect(startDeviceRuntime).not.toHaveBeenCalled()
+    start()
+    const deps = startDeviceRuntime.mock.calls[0][0]
+    const host = {}, window = {}
+    deps.setDeviceRuntimeHost(host)
+    globals.mainWindow = window
+    expect(deps.deviceRuntimeHost()).toBe(host)
+    expect(deps.mainWindow()).toBe(window)
+    expect(deps.desktopAuthProvider).toBe(desktopAuthProvider)
+    expect(desktopAuthProvider).not.toHaveBeenCalled()
+  })
+
+  it('builds the device bridge only on demand and passes the live auth and device sources', async () => {
+    const buildDeviceSessionpageBridge = vi.fn((deps: { authProvider(): object | null; localDeviceId(): Promise<string> }) => deps)
+    const noop = () => undefined
+    const localDeviceId = vi.fn(async () => 'local')
+    const globals = {
+      buildDeviceSessionpageBridge, localDeviceId, authProvider: null as object | null,
+      getSessionpageLocalDelivery: noop, stopSessionpageAgent: noop, retireSessionpageAgent: noop,
+      ensureSessionpageSessionReady: noop, applyAgentModelSelectionOnDevice: noop, desktopAuthProvider: noop, loadEmdashBridge: noop,
+    }
+    const create = wiring<() => ReturnType<typeof buildDeviceSessionpageBridge>>('createDeviceSessionpageBridge', globals)
+    expect(buildDeviceSessionpageBridge).not.toHaveBeenCalled()
+    const bridge = create()
+    const auth = {}
+    globals.authProvider = auth
+    expect(bridge.authProvider()).toBe(auth)
+    expect(localDeviceId).not.toHaveBeenCalled()
+    await expect(bridge.localDeviceId()).resolves.toBe('local')
+    create()
+    expect(buildDeviceSessionpageBridge).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps one closure host cache, a pending readiness gate and a live account reader', async () => {
+    const boot = Promise.withResolvers<void>()
+    const host = {}
+    const getDesktopClosureV2Host = vi.fn(async (deps: {
+      desktopClosureReady: { promise: Promise<void> }
+      desktopClosureV2Service(): object | undefined
+      setDesktopClosureV2Service(value: object): object
+      humanAuthUserId(): string | null
+    }) => {
+      await deps.desktopClosureReady.promise
+      return deps.desktopClosureV2Service() ?? deps.setDesktopClosureV2Service(host)
+    })
+    const noop = () => undefined
+    const accountId = vi.fn(() => 'account')
+    const globals = {
+      getDesktopClosureV2Host, desktopClosureReady: boot, desktopClosureV2Service: undefined as object | undefined,
+      loadEmdashBridge: noop, desktopClosureHost: noop, localDeviceId: noop, bootedSessionLife: noop, accountId,
+    }
+    const read = wiring<() => Promise<object>>('desktopClosureV2Host', globals)
+    const first = read()
+    expect(getDesktopClosureV2Host.mock.calls[0][0].desktopClosureV2Service()).toBeUndefined()
+    expect(getDesktopClosureV2Host.mock.calls[0][0].humanAuthUserId).toBe(accountId)
+    boot.resolve()
+    await expect(first).resolves.toBe(host)
+    await expect(read()).resolves.toBe(host)
+    expect(accountId).not.toHaveBeenCalled()
+  })
+})
