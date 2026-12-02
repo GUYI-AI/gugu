@@ -559,7 +559,7 @@ async function recordTurn(command, hooks, text) {
   hooks.emit({ type: 'pi_live', kind: 'committed', id: `phone-input:${command.jobId}`, recordId: userId })
 }
 
-test('the real host journals every personal reply before publication and transcript reads do not publish again', async (t) => {
+test('the real host journals every personal reply before publication and transcript reads do not publish again', async () => {
   const durable = []
   const revisions = ['9007199254740991', '9007199254740992', '9007199254740993']
   const settled = Promise.withResolvers()
@@ -573,10 +573,11 @@ test('the real host journals every personal reply before publication and transcr
     return { status: 'done', text: '任务最终回复' }
   }, { prepare: async ({ root, cloud, events }) => {
     const append = events.push.bind(events)
-    t.mock.method(events, 'push', (event) => {
+    events.push = (event) => {
+      const length = append(event)
       if (event.accountRevision === revisions.at(-1) && event.sessions[0].lastJobStatus === 'done') settled.resolve()
-      return append(event)
-    })
+      return length
+    }
     const rpc = cloud.rpc
     cloud.rpc = async (schema, name, args) => {
       if (name === 'publish_native_conversation_message') {
