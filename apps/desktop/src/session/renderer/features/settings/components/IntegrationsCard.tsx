@@ -170,6 +170,8 @@ const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean;
   const readOnly = !!notice?.readOnly;
   const integrations = integrationMetadata.map((integration): IntegrationItem => {
     const { id: provider, name, description, icon, features, agentUse, disconnectCredentialLabel: credential } = integration;
+    // An older machine can still list the provider without the newer capabilities.
+    const extras: { abilities?: IntegrationItem['abilities'] | null; playbooks?: IntegrationItem['playbooks'] | null; multiAccount?: boolean | null } = integration;
     const status = connectionStatus?.[provider];
     const isConfigured = configuredConnections?.[provider] === true;
     const common = {
@@ -177,7 +179,7 @@ const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean;
       isConfigurationKnown: configuredConnections !== null && (provider in configuredConnections || !isCheckingConfiguredConnections),
       connectionError: isConfigured && status ? integrationErrorText(translate, name, status) : undefined,
       connectionErrorDetail: isConfigured ? status?.error : undefined,
-      displayDetail: status?.displayDetail, abilities: integration.abilities ?? [], playbooks: integration.playbooks ?? [],
+      displayDetail: status?.displayDetail, abilities: extras.abilities ?? [], playbooks: extras.playbooks ?? [],
       onTryPlaybook: tryPlaybook,
     };
     if (provider === 'github') return {
@@ -188,7 +190,7 @@ const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean;
     const hasForm = integration.auth.methods.some(method => method.kind === 'form');
     const platform = keptByPlatform(integration);
     return {
-      ...common, isMutating: isIntegrationMutating(provider), multiAccount: integration.multiAccount ?? false,
+      ...common, isMutating: isIntegrationMutating(provider), multiAccount: extras.multiAccount ?? false,
       displayName: status?.displayName,
       onConnect: () => showIntegrationSetup({ integration: provider, host: modalHost }),
       onDisconnect: readOnly ? undefined : () => confirmDisconnect({
