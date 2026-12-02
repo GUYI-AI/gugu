@@ -7,6 +7,14 @@ export type PlaceChat = Pick<ChatItem, 'id' | 'kind' | 'status' | 'name' | 'avat
 /** Who a member is, as the identity directory says; `agentOf`: the person an agent belongs to. */
 export type PlaceIdentity = { display_name: string; avatar?: string | null; agentOf?: string | null };
 
+function topicNamesByChat(chats: readonly PlaceChat[]): Map<string, string[]> {
+  const topics = new Map<string, string[]>();
+  for (const chat of chats) {
+    if (chat.kind === 'topic' && chat.source_chat_id) topics.set(chat.source_chat_id, [...(topics.get(chat.source_chat_id) ?? []), chat.name]);
+  }
+  return topics;
+}
+
 /**
  * D-30 (主人 10-02 方案 A, 125 10-06 the fifth): the places an App's agent tools can be given at, drawn as the chat list
  * draws them — the one answer for main (the desktop) and the phone (its chat list):
@@ -20,10 +28,7 @@ export function placesOfChats(
   identities: Readonly<Record<string, PlaceIdentity | undefined>>,
   options: { me: string; enabled: ReadonlySet<string>; projects?: ReadonlySet<string>; here?: boolean },
 ): EnablePlace[] {
-  const topics = new Map<string, string[]>();
-  for (const chat of chats) {
-    if (chat.kind === 'topic' && chat.source_chat_id) topics.set(chat.source_chat_id, [...(topics.get(chat.source_chat_id) ?? []), chat.name]);
-  }
+  const topics = topicNamesByChat(chats);
   const here: EnablePlace[] = options.here
     ? [{ id: HERE_ALL, kind: 'here' as const, enabled: options.enabled.has(HERE_ALL) }]
     : [];
