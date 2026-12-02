@@ -331,6 +331,10 @@ async function admitAcpChannel(attempt: AcpAttempt, have: Have<'channel'>, signa
         ...(result.error.type === 'provider_session_missing' ? { awaitsPerson: true } : {}) });
   }
   const { injection, facts: f } = read<Capabilities>(have.capabilities);
+  for (const notice of injection.notices ?? []) {
+    void worker.client.announceSession({ sessionId, notice })
+      .catch((error: unknown) => log.error('Session notice could not be announced', { sessionId, code: notice?.code, error: String(error) }));
+  }
   void import('../asks/human-tool-wait').then(({ restoreHumanToolResults }) =>
     restoreHumanToolResults(sessionId, command.input.projectId, true))
     .catch((error: unknown) => log.error('Human tool results could not resume', { sessionId, error: String(error) }));

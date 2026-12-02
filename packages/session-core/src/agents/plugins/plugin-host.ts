@@ -330,7 +330,7 @@ export class AgentPluginHost {
   private provisionAgentHome(providerId: string): Promise<ResolvedAgentHome | null> {
     const cached = this.agentHomeOnce.get(providerId);
     if (cached) return cached;
-    const session = (async (): Promise<ResolvedAgentHome | null> => {
+    const task = (async (): Promise<ResolvedAgentHome | null> => {
       const provisioner = this.deps.agentHome;
       if (!provisioner) return null;
       const bundle = this.registry.get(providerId)?.capabilities.sessionBundle;
@@ -338,12 +338,16 @@ export class AgentPluginHost {
       // ❌ 别退回「有 configRoot 就算托管」的隐式推导(#4834):走哪一侧由这家自己声明。
       if (bundle.injectionMode !== 'managed-config-root') return null;
       return provisioner.provision(providerId, bundle.injectionMode, bundle.configRoot);
-    })().catch((error: unknown) => {
-      if (this.agentHomeOnce.get(providerId) === session) this.agentHomeOnce.delete(providerId);
+    })().then((home) => {
+      // No managed home yet (its import has not settled): ask again next time instead of pinning the user's root.
+      if (!home && this.agentHomeOnce.get(providerId) === task) this.agentHomeOnce.delete(providerId);
+      return home;
+    }, (error: unknown) => {
+      if (this.agentHomeOnce.get(providerId) === task) this.agentHomeOnce.delete(providerId);
       throw error;
     });
-    this.agentHomeOnce.set(providerId, session);
-    return session;
+    this.agentHomeOnce.set(providerId, task);
+    return task;
   }
 
   get(providerId: string): CLIAgentPluginProvider | undefined {
