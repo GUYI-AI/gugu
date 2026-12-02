@@ -1,4 +1,5 @@
 import { and, eq } from 'drizzle-orm';
+import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { events, tapMainEvents } from '../lib/events';
 import { log } from '../lib/logger';
 import { sessionHostLocale } from './host-locale';
@@ -8,6 +9,9 @@ const loadDatabase = () => Promise.all([import('../db/client'), import('../db/sc
 export { events, log, tapMainEvents, sessionHostLocale as locale };
 export { projectEvents } from './projects/project-events';
 export { sessionEvents } from './sessions/session-events';
+export { getLocalSessionSource } from './session-import/host-source';
+export { createLocalGroupOf } from './session-history/local-session-group';
+export { findRepoRoot } from './session-history/repo-root';
 export { changedOnItsMachine, MACHINE_FILE_STREAM, machineFileStreams, openStreamVersion, streamedRange, streamGoesOn } from './files/machine-file-streams';
 export { createWorkspaceUploads, inWorkspace, readWorkspaceChunk, streamFileRange, WorkspaceTransferError, type WorkspaceWriteChunk } from './files/workspace-transfer';
 
@@ -20,6 +24,11 @@ export const projectRootFolder = async () => (await import('./projects/operation
 export const projectFolderOfWorkspace = async (workspaceId: string) => (await import('./projects/operations/project-folders')).projectFolderOfWorkspace(workspaceId);
 export const listAppProjects = async () => (await import('./projects/project-agent-actions')).runProjectAgentAction({}, { action: 'project_list' });
 export const desktopOpenIn = async (): Promise<Pick<typeof import('./app/service').appService, 'openIn' | 'openInMenu'>> => (await import('./app/service')).appService;
+export const revealAppTab = async () => (await import('./sessions/session-pane-open')).revealExtensionTabInSession;
+export const agentSummaries = async () => (await import('./acp/session-summary-reader')).readAcpSessionSummaries();
+export const persistedWorkspacePath = async (workspaceId: string) => (await import('./projects/utils')).persistedWorkspacePath(workspaceId);
+export const resolveWorkspace = async (projectId: string, workspaceId: string) => (await import('./projects/utils')).resolveWorkspace(projectId, workspaceId);
+export const refuseAgentSelfStop = async (sessionId: string, caller?: string) => (await import('./sessions/utils')).refuseItself('stop', sessionId, caller);
 
 export async function sessionActions() {
   const actions = await import('./sessions/session-orchestration');
@@ -52,6 +61,31 @@ export async function agentRecord(sessionId: string) {
   const [session] = await db.select({ id, workspaceId, projectId, config, provider, runtime })
     .from(sessions).where(eq(id, sessionId)).limit(1);
   return session;
+}
+
+type AgentRecord = NonNullable<Awaited<ReturnType<typeof agentRecord>>>;
+export const agentName = async (id: string, config: AgentRecord['config']) => (await import('./sessions/session-name')).knownSessionName({ id, config });
+
+export async function agentModel(id: string, fallback: string | null, provider: string | null, runtime: string | null) {
+  const [{ sessionPlatformModel, sessionModelLabel }, { sessionModelFromDecision }] = await Promise.all([
+    import('./sessions/platform-model-selection'), import('./sessions/session-model-fact'),
+  ]);
+  const decision = await sessionPlatformModel(id);
+  const model = sessionModelFromDecision(decision, fallback).spawn_model_id ?? null;
+  const custom = customModelRefFromOption(model);
+  return { model, modelLabel: custom ? custom.modelId ?? 'CLI default model' : await sessionModelLabel(id, decision, provider, runtime) };
+}
+
+export async function stopAgentSession({ id, projectId, runtime }: AgentRecord) {
+  if (runtime === 'acp') {
+    const { sessionLife } = await import('./sessions/session-life');
+    await sessionLife().interrupt(id, { k: 'interrupt', reason: 'user-stop' });
+    return;
+  }
+  const { resolveSession } = await import('./projects/utils');
+  const session = resolveSession(projectId, id);
+  if (!session) throw new Error('that agent\'s session workspace is not mounted');
+  await session.sessions.stopSession(id);
 }
 
 export async function agentModels() {
@@ -91,6 +125,11 @@ export async function localAgentSessions() {
 export async function agentHistory(conversationId: string, limit: number, beforeSeq?: number) {
   const { recordHistoryPage } = await import('./session-timeline/service');
   return recordHistoryPage({ conversationId, limit, ...(beforeSeq === undefined ? {} : { beforeSeq }) });
+}
+
+export async function acpAgentHistory(sessionId: string, limit: number, before?: number) {
+  const { getAcpRuntimeClient } = await import('./acp/controller');
+  return (await getAcpRuntimeClient()).getHistory({ sessionId, limit, ...(before === undefined ? {} : { before }) });
 }
 
 export type SessionExtensionServices = typeof import('./session-extension-services');

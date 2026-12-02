@@ -6,7 +6,7 @@ import { AppFileError } from '@shared/extensions/app-files-core';
 import { placeKey, workspaceSession, type AppFileEntry, type WorkspacePlace } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import {
-  createWorkspaceUploads, fileRuntime, inWorkspace, log, MACHINE_FILE_STREAM, readWorkspaceChunk,
+  createWorkspaceUploads, fileRuntime, inWorkspace, log, MACHINE_FILE_STREAM, readWorkspaceChunk, resolveWorkspace,
   streamFileRange, WorkspaceTransferError, type WorkspaceWriteChunk,
 } from '../session-extension-services';
 import { workingCopyEntry, workingCopyFolder } from './local-files';
@@ -218,7 +218,6 @@ export function createWorkingCopyStreamer(owner: () => Promise<string>, workspac
 export function workingCopyStreams(owner: () => Promise<string>) {
   return {
     [MACHINE_FILE_STREAM]: createWorkingCopyStreamer(owner, async (projectId, workspaceId) => {
-      const { resolveWorkspace } = await import('@main/core/projects/utils');
       const workspace = await resolveWorkspace(projectId, workspaceId);
       if (!workspace) throw new Error(`No workspace ${workspaceId} in project ${projectId}`);
       return workspace.path;

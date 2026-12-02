@@ -3,9 +3,6 @@ import { canonicalPath } from '@gugu/session-core/files';
 import { gitErrorMessage, isNotRepositoryInspectionError } from '@gugu/session-core/git';
 import { TRANSCRIPT_SOURCE_IDS, type TranscriptSource } from '@gugu/core/shared/types/transcripts';
 import * as sessionServices from '../session-extension-services';
-import { getLocalSessionSource } from '@main/core/session-import/host-source';
-import { createLocalGroupOf } from '@main/core/session-history/local-session-group';
-import { findRepoRoot } from '@main/core/session-history/repo-root';
 import { parseRepositoryRef } from '@shared/repository-ref';
 import { sessionPageNumber, type AppSessionGroup, type AppSessionIndex } from '@shared/extensions/app-sessions';
 
@@ -41,17 +38,17 @@ export async function indexSessionsForApp(args: Record<string, unknown>): Promis
     }
   }
   const [page, [sessionProjects, registeredRemotes]] = await Promise.all([
-    getLocalSessionSource().list({ engine: source, cwd, offset, limit }),
+    sessionServices.getLocalSessionSource().list({ engine: source, cwd, offset, limit }),
     sessionServices.sessionIndexFacts(),
   ]);
-  const localGroupOf = createLocalGroupOf(sessionProjects);
+  const localGroupOf = sessionServices.createLocalGroupOf(sessionProjects);
   const remotes = new Map<string, string | null>(registeredRemotes.map(({ path, url }) => [path, url]));
   const repositories = new Map<string | null, Promise<Pick<AppSessionGroup, 'repositoryUrl' | 'repositoryError'>>>();
   // @@@group-repository - `findRepoRoot` only reads the disk (a `.git` there), so git has the last word: a folder git calls
   // "not a repository" (an empty `.git`) is a plain folder; any other failure is this group's, said on it, never the index's.
   const repositoryOf = async (key: string): Promise<Pick<AppSessionGroup, 'repositoryUrl' | 'repositoryError'>> => {
     if (remotes.has(key)) return { repositoryUrl: parseRepositoryRef(remotes.get(key))?.repositoryUrl };
-    if (!isAbsolute(key) || findRepoRoot(key) !== key) return {};
+    if (!isAbsolute(key) || sessionServices.findRepoRoot(key) !== key) return {};
     try {
       return { repositoryUrl: await (await sessionServices.fileRuntime()).repositoryOrigin(key) };
     } catch (error) {
@@ -78,5 +75,5 @@ export async function readSessionForApp(args: Record<string, unknown>) {
   const source = sourceOf(args.source);
   if (!source || typeof args.filePath !== 'string' || !args.filePath) return invalid('read names a source and an indexed filePath');
   if (args.view !== undefined && args.view !== 'conversation' && args.view !== 'context') return invalid('view is conversation or context');
-  return getLocalSessionSource().read({ filePath: args.filePath, source, view: args.view, offset: sessionPageNumber(args.offset, 'offset', 0), limit: sessionPageNumber(args.limit, 'limit', 50) });
+  return sessionServices.getLocalSessionSource().read({ filePath: args.filePath, source, view: args.view, offset: sessionPageNumber(args.offset, 'offset', 0), limit: sessionPageNumber(args.limit, 'limit', 50) });
 }

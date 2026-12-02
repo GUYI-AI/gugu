@@ -47,7 +47,7 @@ export async function openLink(raw: string | OpenTarget, groupParticipantRequest
       agentSession: async (agentId, deviceId) => (opening ? opening.agentSession(agentId, deviceId) : null),
       // App 面上那一格仍叫 sessionId(App 层那一刀改名);它的值就是那条会话的 id。
       reveal: async ({ sessionId, ...target }) =>
-        (await import('@main/core/sessions/session-pane-open')).revealExtensionTabInSession({ ...target, sessionId: sessionId }),
+        (await sessionServices.revealAppTab())({ ...target, sessionId }),
       openApp: async (extensionId, tab, chatId) => {
         const opened = await actInWindow({ kind: 'openApp', extensionId, tab, ...(chatId ? { chatId } : {}) });
         if (!opened || (typeof opened === 'object' && 'navigated' in opened)) throw new Error('The window did not return where the App opened');
