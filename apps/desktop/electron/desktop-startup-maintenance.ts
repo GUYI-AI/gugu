@@ -8,7 +8,7 @@ import { removeRetiredCodexCapabilityRuns } from './sessionpage/codex-app-server
 import { sweepStalePlatformSettingsFiles } from './sessionpage/sessionpage-platform-model'
 import { startTmuxBackendStartupSweep } from './sessionpage/tmux-backend'
 
-type StartupMaintenanceLog = Pick<Console, 'log'> & { error(message: string, ...details: unknown[]): void }
+type StartupMaintenanceLog = { log: (message: string) => void; error(message: string, ...details: unknown[]): void }
 
 export async function reapDesktopStartupEngines(log: StartupMaintenanceLog): Promise<void> {
   // Reap before spawn. Ownership and endpoint checks protect live groups; cleanup failures leave startup running.

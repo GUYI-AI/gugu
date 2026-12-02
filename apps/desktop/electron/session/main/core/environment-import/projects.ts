@@ -204,7 +204,7 @@ export async function importCodexProjects(
       if (!project) {
         checkCanceled();
         // Subdirectories keep their exact cwd; only a repository's root has its own .git marker.
-        const isRepositoryRoot = await access(join(item.directory, '.git')).then(() => true, error => {
+        const isRepositoryRoot = await access(join(item.directory, '.git')).then(() => true, (error: unknown) => {
           if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return false;
           throw error;
         });

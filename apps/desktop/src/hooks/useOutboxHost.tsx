@@ -90,7 +90,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
             if (![1, 2].some(supported => supported === version)) throw new SessionInputFailureError({ code: 'host-not-ready' })
           }
           const extras = (['files', 'attachments', 'annotations'] as const)
-            .filter(key => input[key]?.length).map(key => [key, input[key]])
+            .filter(key => input[key]?.length).map(key => [key, input[key]] as const)
           const request = { conversationId: sessionId, text, ...(steerIfBusy ? { steerIfBusy: true as const } : {}), ...Object.fromEntries(extras) }
           if (phone) {
             const { invokePhoneHost } = await import('@/mobile/local-agent/phoneHostRpc')

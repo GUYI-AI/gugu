@@ -86,7 +86,7 @@ export async function readWorkspaceChunk(
   const file = await inWorkspace(root, request.path, true);
   const offset = Math.max(0, Math.floor(request.offset));
   const length = Math.max(0, Math.min(Math.floor(request.length), REMOTE_WORKSPACE_CHUNK_BYTES));
-  const handle = await open(file, 'r').catch(error => { throw fsError(error, file); });
+  const handle = await open(file, 'r').catch((error: unknown) => { throw fsError(error, file); });
   try {
     const info = await handle.stat({ bigint: true });
     if (!info.isFile()) throw new WorkspaceTransferError('not_a_file', `not a file: ${file}`);

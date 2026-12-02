@@ -33,12 +33,12 @@ function cloneObject(value: object, seen: Map<object, object>): object {
   }
   if (value instanceof Map) {
     const copy = remember(new Map<unknown, unknown>())
-    for (const [k, v] of value) copy.set(cloneInto(k, seen), cloneInto(v, seen))
+    for (const [k, v] of (value as ReadonlyMap<unknown, unknown>)) copy.set(cloneInto(k, seen), cloneInto(v, seen))
     return copy
   }
   if (value instanceof Set) {
     const copy = remember(new Set<unknown>())
-    for (const v of value) copy.add(cloneInto(v, seen))
+    for (const v of (value as ReadonlySet<unknown>)) copy.add(cloneInto(v, seen))
     return copy
   }
   if (value instanceof Error) {

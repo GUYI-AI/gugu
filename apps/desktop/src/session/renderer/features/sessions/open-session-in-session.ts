@@ -82,7 +82,7 @@ export function openSessionInSessionWhenReady({
     },
     {
       timeout,
-      onError: (error) => {
+      onError: (error: unknown) => {
         console.error('[gugu] Timed out while opening a session-page session', {
           projectId,
           sessionId,
