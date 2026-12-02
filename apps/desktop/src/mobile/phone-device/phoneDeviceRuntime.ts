@@ -329,8 +329,7 @@ export function startPhoneDevice(options: {
 
   const beat = (): Promise<void> => {
     // 一次只跑一拍:上一拍还在路上(弱网)时,这一拍并进去,❌ 两个 upsert 赛跑。
-    beating ??= heartbeat().finally(() => { beating = null })
-    return beating
+    return beating ??= heartbeat().finally(() => { beating = null })
   }
 
   const subscribe = () => {
@@ -430,15 +429,13 @@ export function startPhoneDevice(options: {
     // Boot owns the initial info/OS read and first heartbeat. A foreground refresh must
     // not supersede that read before the device identity and capability can be built.
     await booting
-    if (!alive || !await readCurrentOs()) return
-    if (!rebuildCapability()) return
-    const pending = beating
-    if (pending) await pending.catch(() => undefined)
+    if (!alive || !await readCurrentOs() || !rebuildCapability()) return
+    if (beating) await beating.catch(() => undefined)
     await beat()
   }
   const unsubscribeActive = platform.subscribeAppActive?.((active) => {
     if (active) void refreshOs().catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone os state refresh failed'))
-  }) ?? (() => undefined)
+  })
 
   updateNotice()
   syncCollecting()
@@ -454,7 +451,7 @@ export function startPhoneDevice(options: {
       if (hostTimer) clearInterval(hostTimer)
       unsubscribeSettings()
       unsubscribeAuth()
-      unsubscribeActive()
+      unsubscribeActive?.()
       rpcHost?.dispose()
       if (channel) {
         try {
@@ -542,12 +539,12 @@ async function retainPhoneAgentDevice(userId: string, deviceId: string): Promise
   if (host.ownerId !== userId || host.deviceId !== deviceId || thisPhoneDeviceId(userId) !== deviceId || getRendererSession()?.user.id !== userId) {
     throw new Error(mobileWorkspaceText('phoneDevice.sessionMismatch'))
   }
-  const { data, error }: PostgrestSingleResponse<{ capabilities: Record<string, unknown> | null } | null> =
+  const { data, error }: PostgrestSingleResponse<{ capabilities: unknown } | null> =
     await identityDb.from('gugu_devices').select('capabilities').eq('user_id', userId).eq('device_id', deviceId).maybeSingle()
   if (error) throw new Error(error.message)
   if (!data) return false
   const capabilities = data.capabilities
-  if (!capabilities || typeof capabilities !== 'object' || Array.isArray(capabilities) || capabilities.host_kind !== 'phone') throw new Error(mobileWorkspaceText('phoneDevice.registrationMismatch'))
+  if (!capabilities || typeof capabilities !== 'object' || Array.isArray(capabilities) || !('host_kind' in capabilities) || capabilities.host_kind !== 'phone') throw new Error(mobileWorkspaceText('phoneDevice.registrationMismatch'))
   // A newer user action may already have enabled either endpoint again.
   const settings = readPhoneDeviceSettings(userId)
   if (settings.enabled || settings.hostEnabled) return true

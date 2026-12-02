@@ -95,8 +95,6 @@ type AgentProfileRow = {
 
 type ContactUserRow = ContactUser & { local_path?: string | null }
 
-type ContactGroupInsert = ContactGroupRow
-
 type ContactGroupPatch = {
   name: string
   updated_at: string
@@ -154,7 +152,7 @@ type DiscoverableGroupRpcRow = {
 }
 
 async function normalizeAcceptFriendRequestResult(data: AcceptFriendRequestRow | AcceptFriendRequestRow[] | null): Promise<AcceptFriendRequestResult> {
-  const row = Array.isArray(data) ? data[0] : data
+  const row = firstRpcRow(data)
   const chatId = row?.chat_id ?? null
   const memberCount = chatId ? requireChatMemberCount(await loadChatMemberIds([chatId]), chatId) : null
   return {
@@ -430,15 +428,11 @@ export const contactsService = {
 
     if (friendshipError) throw new Error(messageForUser(friendshipError), { cause: friendshipError })
 
-    const friendIds = [
-      ...new Set(
-        ((friendships ?? []) as { user_a_id: string; user_b_id: string }[])
-          .map((f) => (f.user_a_id === userId ? f.user_b_id : f.user_a_id)),
-      ),
-    ]
+    const friendIds = new Set(((friendships ?? []) as { user_a_id: string; user_b_id: string }[])
+      .map(f => f.user_a_id === userId ? f.user_b_id : f.user_a_id))
 
     const [friendUsers, agentUsers] = await Promise.all([
-      readDisplayIdentities(friendIds),
+      readDisplayIdentities([...friendIds]),
       readOwnedDisplayIdentities(userId),
     ])
 
@@ -447,9 +441,7 @@ export const contactsService = {
     for (const row of friendUsers as ContactUser[]) if (row.type === 'human') usersById.set(row.id, row)
     for (const row of agentUsers as ContactUser[]) usersById.set(row.id, row)
 
-    const contactIds = [...usersById.keys()]
-    if (!contactIds.length) return []
-    const contactIdSet = new Set(contactIds)
+    if (!usersById.size) return []
 
     // @@@owner-scoped fetch - moves large contact lists out of PostgREST URLs; RLS still bounds this to the current user's aliases.
     const { data: overrides, error: overridesError } = await identity()
@@ -461,7 +453,7 @@ export const contactsService = {
 
     const aliasById = new Map(
       ((overrides ?? []) as ContactOverrideRow[])
-        .filter((row) => contactIdSet.has(row.target_id))
+        .filter((row) => usersById.has(row.target_id))
         .map((row) => [row.target_id, row.alias]),
     )
 
@@ -640,7 +632,7 @@ export const contactsService = {
     const now = new Date().toISOString()
     const { data, error } = await identity()
       .from('contact_groups')
-      .insert(dbPayload<ContactGroupInsert>({
+      .insert(dbPayload<ContactGroupRow>({
         id,
         owner_user_id: userId,
         name: name.trim(),
