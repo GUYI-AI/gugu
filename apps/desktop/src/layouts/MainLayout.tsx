@@ -21,6 +21,7 @@ import { useMobileShellDiagnostics } from '@/mobile/useMobileListDiagnostics'
 import { PhoneTabBar as MobileTabBar } from '@/mobile/PhoneTabBar'
 import { MeHost } from '../components/me/MeMenu'
 import { installPhoneScreen, phoneChatUnder, returnToScreen, showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
+import { SessionExpiredNotice } from '../components/SessionExpiredNotice'
 import { UpdateBanner } from '../components/UpdateBanner'
 import { WindowControls } from '../components/WindowControls'
 import { MOBILE_TABS, SIDEBAR_TABS, type SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
@@ -1090,6 +1091,7 @@ function renderMainShell(view: ShellView) {
       style={{
         display: 'flex',
         width: '100vw',
+        flexDirection: mobile ? 'column' : 'row',
         height,
         position,
         left,
@@ -1102,6 +1104,7 @@ function renderMainShell(view: ShellView) {
       }}
     >
       {mobile && <UpdateBanner />}
+      <SessionExpiredNotice mobile={mobile} />
       {!mobile && (
         // 界面减法: no far-left rail; its places are in my menu, at the foot of the session page's sidebar.
         <MeHost onTabChange={selectTab} pendingContactsCount={pendingRequestCount} />
