@@ -11,7 +11,7 @@ const A: RuntimeAuth = { accessToken: 'access-a', refreshToken: 'refresh-a', use
 const B: RuntimeAuth = { accessToken: 'access-b', refreshToken: 'refresh-b', userId: 'user-b' }
 const NOT_SIGNED_IN = 'this machine is not signed in to 咕咕'
 
-function harness(initialSlot: RuntimeAuthProvider | null = null) {
+function harness(initialSlot: RuntimeAuthProvider | null = null, serverAccountId?: () => string | null) {
   let slot = initialSlot
   let pushed: Pushed = undefined
   const createProvider = vi.fn((): RuntimeAuthProvider => ({
@@ -21,7 +21,7 @@ function harness(initialSlot: RuntimeAuthProvider | null = null) {
     },
   }))
   const adopt = vi.fn((created: RuntimeAuthProvider) => { slot = created })
-  const account = createAccountAuth({ provider: () => slot, adopt, createProvider })
+  const account = createAccountAuth({ provider: () => slot, adopt, createProvider, pushedAuth: () => pushed, serverAccountId })
   return {
     account, createProvider, adopt,
     slot: () => slot,
@@ -41,7 +41,7 @@ async function expectNobody(account: ReturnType<typeof harness>['account'], owne
   expect(plain).not.toBeInstanceOf(RuntimeAuthError)
   expect((plain as Error).message).toBe(NOT_SIGNED_IN)
   await expect(account.sessionpageAuth()).resolves.toBeNull()
-  const runtime = await failure(account.requireRuntimeAuth(owner))
+  const runtime = await failure(requireRuntimeAuth(account.provider(), owner))
   expect(runtime).toBeInstanceOf(RuntimeAuthError)
   expect(runtime).not.toBeInstanceOf(RuntimeAuthExpiredError)
   expect((runtime as Error).message).toBe(`${owner} requires authenticated Supabase runtime auth`)
@@ -68,6 +68,26 @@ describe('foundation account: who is signed in', () => {
     expect(createProvider).toHaveBeenCalledTimes(1)
   })
 
+  it('reads the desktop account synchronously without creating a provider', () => {
+    const { account, createProvider, push } = harness()
+    for (const [session, owner] of [[undefined, null], [A, 'user-a'], ['lost', null], [B, 'user-b'], [null, null]] as const) {
+      push(session)
+      expect(account.accountId()).toBe(owner)
+    }
+    expect(createProvider).not.toHaveBeenCalled()
+  })
+
+  it('keeps the stored server owner visible while a token refresh fails', async () => {
+    const refreshError = new Error('refresh unavailable')
+    const getAuth = vi.fn<RuntimeAuthProvider['getAuth']>().mockRejectedValue(refreshError)
+    const { account, push } = harness({ getAuth }, () => 'server-owner')
+    push(B)
+    expect(account.accountId()).toBe('server-owner')
+    expect(getAuth).not.toHaveBeenCalled()
+    await expect(account.auth({ forceRefresh: true })).rejects.toBe(refreshError)
+    expect(getAuth).toHaveBeenCalledWith({ forceRefresh: true })
+  })
+
   it('a provider main already holds (server mode sets it at boot) is the answer, and none is made', async () => {
     const server: RuntimeAuthProvider = { getAuth: async () => A }
     const { account, createProvider, adopt } = harness(server)
@@ -75,7 +95,7 @@ describe('foundation account: who is signed in', () => {
     await expect(account.auth()).resolves.toBe(A)
     await expect(account.requireAuth()).resolves.toBe(A)
     await expect(account.sessionpageAuth()).resolves.toEqual({ accessToken: 'access-a', refreshToken: 'refresh-a', userId: 'user-a' })
-    await expect(account.requireRuntimeAuth('server boot')).resolves.toBe(A)
+    await expect(requireRuntimeAuth(account.provider(), 'server boot')).resolves.toBe(A)
     expect(createProvider).not.toHaveBeenCalled()
     expect(adopt).not.toHaveBeenCalled()
   })
@@ -113,7 +133,7 @@ describe('foundation account: who is signed in', () => {
     await expect(account.auth()).resolves.toBe(A)
     await expect(account.requireAuth()).resolves.toBe(A)
     await expect(account.sessionpageAuth()).resolves.toEqual({ accessToken: 'access-a', refreshToken: 'refresh-a', userId: 'user-a' })
-    await expect(account.requireRuntimeAuth('App scope')).resolves.toBe(A)
+    await expect(requireRuntimeAuth(account.provider(), 'App scope')).resolves.toBe(A)
   })
 
   it('a missing refresh token: the session page reads \'\', the others hand the auth over untouched', async () => {
@@ -122,7 +142,7 @@ describe('foundation account: who is signed in', () => {
       const { account, push } = harness()
       push(auth)
       await expect(account.requireAuth()).resolves.toBe(auth)
-      await expect(account.requireRuntimeAuth('App scope')).resolves.toBe(auth)
+      await expect(requireRuntimeAuth(account.provider(), 'App scope')).resolves.toBe(auth)
       await expect(account.sessionpageAuth()).resolves.toEqual({ accessToken: 'access-a', refreshToken: '', userId: 'user-a' })
     }
   })
@@ -147,7 +167,7 @@ describe('foundation account: who is signed in', () => {
       account.auth,
       account.requireAuth,
       account.sessionpageAuth,
-      () => account.requireRuntimeAuth('owner notification commit'),
+      () => requireRuntimeAuth(account.provider(), 'owner notification commit'),
     ]
     for (const read of reads) {
       const error = await failure(read())
@@ -162,7 +182,7 @@ describe('foundation account: who is signed in', () => {
     await expect(account.requireAuth()).resolves.toBe(A)
     push(B)
     const answers = await Promise.all([
-      account.provider().getAuth(), account.auth(), account.requireAuth(), account.sessionpageAuth(), account.requireRuntimeAuth('App scope'),
+      account.provider().getAuth(), account.auth(), account.requireAuth(), account.sessionpageAuth(), requireRuntimeAuth(account.provider(), 'App scope'),
     ])
     expect(answers.map(answer => answer?.userId)).toEqual(['user-b', 'user-b', 'user-b', 'user-b', 'user-b'])
   })
@@ -194,8 +214,6 @@ describe('foundation account: who is signed in', () => {
       push(pushed)
       expect(await microtasks(account.requireAuth)).toBe(await microtasks(legacyRequireAuth))
       expect(await microtasks(account.sessionpageAuth)).toBe(await microtasks(legacySessionpageAuth))
-      expect(await microtasks(() => account.requireRuntimeAuth('App scope')))
-        .toBe(await microtasks(() => requireRuntimeAuth(account.provider(), 'App scope')))
     }
   })
 })

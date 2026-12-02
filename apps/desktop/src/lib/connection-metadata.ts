@@ -1,22 +1,29 @@
-import type { ConnectionApplication } from '@gugu/core/cloud/connections'
-import type { AssistantPanelItem, AssistantPanelReceipt, AssistantPanelSnapshot } from '@gugu/core/cloud/assistantPanel'
+import type { ConnectionApplication, ConnectionOperation, ConnectionReceipt } from '@gugu/core/cloud/connections'
 
-/** Public integration metadata shared by the owner service and legacy panel
- * readers. An assistant identity is never required by a connection consumer. */
-export type ConnectionMetadataItem = Omit<AssistantPanelItem, 'assistant_user_id'> & {
+/** Public integration metadata of the owner's connection service, as the renderer reads it. */
+export type ConnectionMetadataItem = {
+  owner_user_id: string; domain: 'integrations'; resource_key: string
+  device_id: string | null; revision: string; data: Record<string, unknown>
+  body_item_id: string | null; body_sha256: string | null; deleted_at: string | null
+  observed_at: string | null; updated_at: string; stale_at?: string | null
   source?: { scopeKey: string; resourceKey: string }
 }
-export type ConnectionMetadataSnapshot = Omit<AssistantPanelSnapshot, 'items' | 'application'> & {
-  items: ConnectionMetadataItem[]
-  application: (AssistantPanelSnapshot['application'][number] & Partial<Omit<ConnectionApplication,'status' | 'resourceKey'>> & { wireStatus?: ConnectionApplication['status'] })[]
+export type ConnectionMetadataSnapshot = {
+  version: 1; revision: string; items: ConnectionMetadataItem[]
+  application: ({ operationId: string; revision: string; domain: string; resourceKey: string; status: 'pending' | 'failed'; errorCode: string | null; terminal?: boolean }
+    & Partial<Omit<ConnectionApplication,'status' | 'resourceKey'>> & { wireStatus?: ConnectionApplication['status'] })[]
 }
+/** One change to a metadata row, keyed by its renderer resource key (owner-connection-store maps it to the service's scope/key). */
+export type ConnectionMetadataChange = {
+  operationId: string; domain: 'integrations'; key: string; expectedRevision: string
+  operation: ConnectionOperation; data?: Record<string, unknown>; deviceId?: string | null
+}
+export type ConnectionMetadataReceipt = Pick<ConnectionReceipt, 'operationId' | 'revision' | 'status'> & { terminal?: boolean }
 
 export interface ConnectionMetadataStore {
   ownerId: string
   deviceId?: string
   authorityEpoch?: string
-  /** Legacy readers keep their own cache namespace while they still exist. */
-  assistantId?: string
   snapshot(): Promise<ConnectionMetadataSnapshot>
   peekSnapshot?(): ConnectionMetadataSnapshot | undefined
   collection(domain: 'integrations'): Promise<ConnectionMetadataItem[]>
@@ -24,13 +31,12 @@ export interface ConnectionMetadataStore {
   peekBody?(item: ConnectionMetadataItem): Uint8Array | undefined
   assertCurrent(): void | Promise<void>
   invalidate(): void
-  change(item: ConnectionMetadataItem, operation: 'remove' | 'enable' | 'disable'): Promise<AssistantPanelReceipt>
-  save(item: ConnectionMetadataItem, data: Record<string, unknown>): Promise<AssistantPanelReceipt>
+  change(item: ConnectionMetadataItem, operation: 'remove' | 'enable' | 'disable'): Promise<ConnectionMetadataReceipt>
+  save(item: ConnectionMetadataItem, data: Record<string, unknown>): Promise<ConnectionMetadataReceipt>
 }
 
 export const connectionMetadataKey = (store: ConnectionMetadataStore) =>
-  JSON.stringify(store.assistantId ? [store.ownerId,store.assistantId,store.deviceId ?? null,...(store.authorityEpoch ? [store.authorityEpoch] : [])]
-    : [store.ownerId,'owner-connections',store.authorityEpoch ?? null,store.deviceId ?? null])
+  JSON.stringify([store.ownerId,'owner-connections',store.authorityEpoch ?? null,store.deviceId ?? null])
 
 export function connectionMetadataCollection(snapshot: ConnectionMetadataSnapshot, deviceId?: string) {
   return snapshot.items.filter(row => row.domain === 'integrations' && !row.deleted_at

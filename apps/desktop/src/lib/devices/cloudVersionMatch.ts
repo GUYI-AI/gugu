@@ -46,7 +46,7 @@ export async function requestCloudVersionMatch(deviceId: string, retry = false):
       const until = Date.now() + 10 * 60_000
       let state = initial
       while (state.status === 'updating') {
-        if (Date.now() >= until) throw new CloudComputerError(0, 'version_match_failed', i18n.t('cloud.upgradeIncomplete', { ns: 'assistant' }))
+        if (Date.now() >= until) throw new CloudComputerError(0, 'version_match_failed', i18n.t('devices.cloud.upgradeIncomplete', { ns: 'settings' }))
         await new Promise(resolve => setTimeout(resolve, 2_000))
         assertCurrent()
         state = await client.matchVersion!(deviceId, false, controller.signal)
@@ -60,7 +60,7 @@ export async function requestCloudVersionMatch(deviceId: string, retry = false):
       if (initial.status === 'ready') window.dispatchEvent(new CustomEvent('gugu:cloud-version-matched', { detail: { deviceId } }))
       return initial.status !== 'failed'
     }
-    void monitor().catch(error => {
+    void monitor().catch((error: unknown) => {
       if (!controller.signal.aborted) publish(key, { status: 'failed', error: error instanceof Error ? error.message : String(error) })
     }).finally(() => { if (running.get(key) === controller) running.delete(key) })
     return true

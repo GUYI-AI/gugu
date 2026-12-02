@@ -605,6 +605,7 @@ export default {
       }
     },
     "cloud": {
+      "upgradeIncomplete": "Upgrading Gugu in the cloud did not finish. Try again.",
       "open": "Set up your Gugu",
       "opening": "Opening…",
       "assistant": "Gugu",
@@ -871,22 +872,9 @@ export default {
     "cascadeConfirm_other": "I understand these {{count}} agents will be permanently deleted",
     "checkingAgents": "Checking agents…",
     "copied": "Address copied",
-    "assistantPage": {
-      "title": "Devices",
-      "presence": {
-        "awake": "Online"
-      },
-      "allDay": "Available 24 hours",
-      "allDayHint": "Receives messages all day and can be called at any time",
-      "notAllDay": "Not always available",
-      "notAllDayHint": "Callable only while Gugu is running on the phone (including in the background); not after it is closed",
-      "granted": "Authorized: {{list}}",
+    "actionsPage": {
       "noneGranted": "Nothing authorized yet",
-      "readFailed": "Failed to read tool list",
-      "notCallable": "Cannot be called yet",
-      "reading": "Reading…",
-      "phoneTitle": "This phone",
-      "empty": "No devices yet."
+      "reading": "Reading…"
     },
     "connectors": {
       "back": "Connectors",

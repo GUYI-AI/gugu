@@ -14,7 +14,7 @@ import {
 const fetchAgentHarnessModels = vi.fn()
 const location = vi.hoisted(() => ({ cloud: false }))
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: 'owner-model-test' } }) }))
-vi.mock('../../../../apps/desktop/src/lib/myAssistant', () => ({ useMyAssistant: () => ({ state: 'value', value: { agentId: location.cloud ? 'agent-model-test' : null, provisionDeviceId: null }, stale: false, error: null }) }))
+vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (importOriginal) => ({ ...(await importOriginal<object>()), useRetiredAssistant: () => ({ state: 'value', value: { agentId: location.cloud ? 'agent-model-test' : null, provisionDeviceId: null }, stale: false, error: null }) }))
 vi.mock('../../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [{ device_id: 'device-1', is_current_device: !location.cloud }] }) }))
 vi.mock('../../../../apps/desktop/src/lib/cloudComputer', () => ({
   useCloudComputer: () => (location.cloud ? { state: 'value', value: { available: true, snapshot: { deviceId: 'device-1' } }, stale: false, error: null } : { state: 'value', value: { available: false }, stale: false, error: null }),

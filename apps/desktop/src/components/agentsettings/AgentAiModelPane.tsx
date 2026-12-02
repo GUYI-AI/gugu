@@ -31,7 +31,7 @@ import { assembleComposerModelOptions, composerModelSelection } from '@/session/
 import { platformOptionId } from '@/session/shared/platform-model-id'
 import type { ComposerModelOption } from '@gugu/session-ui/react/components'
 import { offeredInModelPicker } from '@/session/shared/core/agents/platform-model'
-import { useMyAssistant } from '@/lib/myAssistant'
+import { useRetiredAssistant } from '@/lib/retiredAssistant'
 import { useAuth } from '@/store/auth'
 import { cloudSnapshotOf, useCloudComputer } from '@/lib/cloudComputer'
 
@@ -72,7 +72,7 @@ export function AgentAiModelPane({ agent }: AgentSettingsPaneProps) {
   const cloudComputer = useCloudComputer()
   // The assistant of the account signed in only (another owner's agent is never it); not read yet = treated as it, the safe side.
   const ownerId = useAuth().user?.id ?? null
-  const mine = useMyAssistant()
+  const mine = useRetiredAssistant()
   const maybeAssistant = agent.owner_user_id === ownerId && (mine.state === 'unknown' || (mine.state === 'value' && mine.value.agentId === agent.id))
   const cloudOnly = maybeAssistant && Boolean(agent.device_id
     && (devices.some(device => device.device_id === agent.device_id && device.cloud_computer !== undefined)

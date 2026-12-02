@@ -59,7 +59,7 @@ function queuedPromptModels(store: QueueHost): QueuedPrompt[] {
 
 export async function editQueuedPrompt(store: QueueHost, id: string, text: string, queueEdit?: QueuedPromptEdit | null): Promise<boolean> {
   if (store._senderInputs.some(input => input.id === id && input.sendQueue)) {
-    return editQueuedSessionInput(id, text, queueEdit).catch(error => { store._toastError('acpFailure.editQueued', error); return false; });
+    return editQueuedSessionInput(id, text, queueEdit).catch((error: unknown) => { store._toastError('acpFailure.editQueued', error); return false; });
   }
   const session = store._requireSession('acpFailure.editQueued');
   if (!session) return false;
@@ -125,7 +125,7 @@ export async function finishQueuedPromptEdit(store: QueueHost, text: string | nu
 
 export function deleteQueuedPrompt(store: QueueHost, id: string): void {
   if (store._senderInputs.some(input => input.id === id && input.sendQueue)) {
-    void deleteQueuedSessionInput(id).catch(error => store._toastError('acpFailure.editQueued', error));
+    void deleteQueuedSessionInput(id).catch((error: unknown) => store._toastError('acpFailure.editQueued', error));
     return;
   }
   const session = store._requireSession('acpFailure.editQueued');
@@ -149,7 +149,7 @@ export function reorderQueuedPrompts(store: QueueHost, ids: string[]): void {
   const order = sessionSendQueueOrder(store.queuedPrompts.map(prompt => prompt.id), new Set(local), ids);
   if (!order) return;
   if (!isDeepEqual(local, order.local)) {
-    void reorderQueuedSessionInputs(store.runtimeSessionId, order.local).catch(error => store._toastError('acpFailure.editQueued', error));
+    void reorderQueuedSessionInputs(store.runtimeSessionId, order.local).catch((error: unknown) => store._toastError('acpFailure.editQueued', error));
   }
   ids = order.host;
   if (isDeepEqual(ids, store.session?.sessionState.current().queuedPrompts.filter(isVisibleQueuedPrompt).map(prompt => prompt.id) ?? [])) return;

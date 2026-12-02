@@ -154,7 +154,7 @@ export function handedIds(tool: Tool | undefined, args: Record<string, unknown> 
   for (const [key, schema] of Object.entries(properties)) {
     const value = args?.[key];
     const given = schema?.format === format ? [value] : schema?.items?.format === format && Array.isArray(value) ? value : [];
-    for (const text of given.map((one) => handedText(one, format))) if (text !== undefined) ids.push(text);
+    for (const text of given.map((one: unknown) => handedText(one, format))) if (text !== undefined) ids.push(text);
   }
   return [...new Set(ids)];
 }
@@ -164,7 +164,7 @@ function handedFileVersions(tool: Tool | undefined, args: Record<string, unknown
   const versions = new Map<string, number[]>();
   for (const [key, schema] of Object.entries((tool?.inputSchema.properties ?? {}) as FormatSchema)) {
     const value = args?.[key];
-    const files = schema?.format === HANDED_FILE_FORMAT ? [value]
+    const files: unknown[] = schema?.format === HANDED_FILE_FORMAT ? [value]
       : schema?.items?.format === HANDED_FILE_FORMAT && Array.isArray(value) ? value : [];
     for (const file of files) {
       const link = typeof file === 'string' ? parseGroupFileLink(file) : null;
@@ -504,9 +504,7 @@ async function start(program: ExtensionProgram): Promise<Instance> {
     instances.delete(instance);
     exited();
     // A program still running without an answer timed out; one that exited or never ran failed, in its own words when it said any.
-    const why = error instanceof McpError && error.code === ErrorCode.RequestTimeout
-      ? `timed out: it was running but did not answer within ${DEFAULT_REQUEST_TIMEOUT_MSEC / 1000} s${said ? `; it last said: ${said}` : ''}`
-      : said ? `${said} (${message})` : message;
+    const why = programStartFailure(error, message, said);
     throw new Error(`extension ${program.extensionId}: program ${program.server} did not start: ${why}`);
   }
   // A new process says its own tool list: one started on a changed config (an App's settings page) may give other tools
@@ -517,6 +515,12 @@ async function start(program: ExtensionProgram): Promise<Instance> {
   live.set(key, instance);
   lastWorked.set(program.extensionId, startedAt);
   return instance;
+}
+
+function programStartFailure(error: unknown, message: string, said: ReturnType<typeof lastStderrLine>): string {
+  return error instanceof McpError && error.code === ErrorCode.RequestTimeout
+    ? `timed out: it was running but did not answer within ${DEFAULT_REQUEST_TIMEOUT_MSEC / 1000} s${said ? `; it last said: ${said}` : ''}`
+    : said ? `${said} (${message})` : message;
 }
 
 /** Out of the pool: no new calls reach it; it stops now if idle, else when its last call finishes. */

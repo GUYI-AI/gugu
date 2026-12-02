@@ -57,19 +57,53 @@ async function callUpdate(account: ServerAccount, type: string, payload: unknown
   return JSON.parse(answer.reply.toString('utf8')) as DeviceRpcResponse<unknown>
 }
 
+/** The installed version `current` points to; null when it does not resolve to one of the installed versions. */
+function installedCurrent(home: string): string | null {
+  let current: string | null = null
+  try {
+    const directory = fs.realpathSync(path.join(home, 'current'))
+    if (path.dirname(directory) === fs.realpathSync(path.join(home, 'versions')) && isServerVersion(path.basename(directory))) current = path.basename(directory)
+  } catch { /* An unresolved current is not an installed version. */ }
+  return current
+}
+
+/** The version the update record names ready, only while its binary is on disk. */
+function readyUpdate(home: string): string | null {
+  const record = readUpdateRecord(home)
+  return record?.state === 'ready' && fs.existsSync(versionBinary(path.join(home, 'versions'), record.version)) ? record.version : null
+}
+
+/** After the restart request stamped `request` was acknowledged: 0 once it switched to `ready`, 6 on any other conclusion, 4 when none came in time. */
+async function awaitRestartOutcome(ready: string, request: number, out: (line: string) => void, err: (line: string) => void, deps: MatchDeps): Promise<number> {
+  const now = deps.now ?? Date.now
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)))
+  const waitMs = deps.waitMs ?? 10 * 60_000
+  const deadline = now() + waitMs
+  while (now() < deadline) {
+    const outcome = readUpdateRecord(deps.home)?.lastOutcome
+    if (outcome?.request === request && outcome.kind !== 'waiting') {
+      if (outcome.kind === 'switched' && outcome.target === ready) {
+        out(formatMatchLine({ switched: ready }))
+        return 0
+      }
+      err(outcome.kind === 'rolledBack' ? `${outcome.bad} 启动失败，已回滚到 ${outcome.back ?? 'previous version'}`
+        : `换版请求 ${ready} 未完成: ${outcome.kind}`)
+      return 6
+    }
+    await sleep(500)
+  }
+  err(`等了 ${Math.round(waitMs / 1000)} 秒，未收到这次安装级换版请求的结论。`)
+  return 4
+}
+
 export async function runMatchVersion(args: readonly string[], out: (line: string) => void, err: (line: string) => void, deps: MatchDeps): Promise<number> {
   const parsed = parseMatchArgs(args)
   if ('error' in parsed) { err(parsed.error); return 2 }
   const account = (deps.account ?? readServerAccount)()
   const accountError = accountRequestError(account, parsed.account)
   if (accountError || !account) { err(accountError ?? 'No current account'); return 5 }
-  let current: string | null = null
-  try {
-    const directory = fs.realpathSync(path.join(deps.home, 'current'))
-    if (path.dirname(directory) === fs.realpathSync(path.join(deps.home, 'versions')) && isServerVersion(path.basename(directory))) current = path.basename(directory)
-  } catch { /* An unresolved current is not an installed version. */ }
-  const record = readUpdateRecord(deps.home)
-  const ready = record?.state === 'ready' && fs.existsSync(versionBinary(path.join(deps.home, 'versions'), record.version)) ? record.version : null
+  const current = installedCurrent(deps.home)
+  const ready = readyUpdate(deps.home)
   if (parsed.mode === 'report') {
     const target = ready ?? current
     out(formatMatchLine({ target, running: deps.runningVersion(account), installed: target !== null, supervisor: deps.supervisorRunning() }))
@@ -86,23 +120,5 @@ export async function runMatchVersion(args: readonly string[], out: (line: strin
     err(answer.error?.message ?? 'Server did not acknowledge this restart request')
     return 6
   }
-  const now = deps.now ?? Date.now
-  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)))
-  const waitMs = deps.waitMs ?? 10 * 60_000
-  const deadline = now() + waitMs
-  while (now() < deadline) {
-    const outcome = readUpdateRecord(deps.home)?.lastOutcome
-    if (outcome?.request === receipt.at && outcome.kind !== 'waiting') {
-      if (outcome.kind === 'switched' && outcome.target === ready) {
-        out(formatMatchLine({ switched: ready }))
-        return 0
-      }
-      err(outcome.kind === 'rolledBack' ? `${outcome.bad} 启动失败，已回滚到 ${outcome.back ?? 'previous version'}`
-        : `换版请求 ${ready} 未完成: ${outcome.kind}`)
-      return 6
-    }
-    await sleep(500)
-  }
-  err(`等了 ${Math.round(waitMs / 1000)} 秒，未收到这次安装级换版请求的结论。`)
-  return 4
+  return await awaitRestartOutcome(ready, receipt.at, out, err, deps)
 }

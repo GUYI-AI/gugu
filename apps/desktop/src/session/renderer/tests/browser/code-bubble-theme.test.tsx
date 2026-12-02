@@ -7,8 +7,7 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
 import '@/mobile/phone-look.css';
-import '@renderer/features/assistant/assistant-today.css';
-import '@/components/assistant/assistant-task-chat.css';
+import '@/session/renderer/features/apps/app-conversation.css';
 
 const SQL = "begin;\n-- Read-only transaction\nselect 'readable' as message;\ncommit;";
 const TEXT = `Inline \`24495eb5…\`\n\n\`\`\`sql\n${SQL}\n\`\`\`\n\n\`\`\`\n${SQL}\n\`\`\`\n\n- Nested code\n\n  \`\`\`sql\n  ${SQL.replaceAll('\n', '\n  ')}\n  \`\`\``;
@@ -29,7 +28,6 @@ async function mount(theme: 'light' | 'dark', role: 'user' | 'assistant', surfac
   surfaceHost.style.cssText = 'height:100%;display:flex';
   if (surface === 'phone') surfaceHost.setAttribute('data-phone-shell', '');
   if (surface === 'today') surfaceHost.className = 'ta-chat';
-  if (surface === 'task') surfaceHost.className = 'assistant-task-chat-window';
   const context = createChatContext({ locale: () => 'en-US', layout: { preset: 'double', agentConversation: true, userGutter: 0 } });
   const state = createChatState(context);
   state.transcript.history.seed([{ id: 'turn', seq: 1, initiator: 'user', outcome: { kind: 'done' }, items: [
@@ -104,7 +102,7 @@ it.each(['light', 'dark'] as const)('pairs code text and tokens with both bubble
 });
 
 it.each(['light', 'dark'] as const)('keeps non-inverted phone and assistant surfaces on the ambient %s palette', async theme => {
-  for (const surface of ['phone', 'today', 'task']) {
+  for (const surface of ['phone', 'today']) {
     const host = await mount(theme, 'user', surface);
     for (const token of host.querySelectorAll<HTMLElement>('span[style*="--shiki-light"]')) {
       expect(rgb(getComputedStyle(token).color), surface).toEqual(rgb(token.style.getPropertyValue(`--shiki-${theme}`)));

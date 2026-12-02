@@ -879,10 +879,6 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     if (displayed || !pair || opts.fill) this._collapseDisplay(opts.fill ?? (opts.declined && this.activePaneId !== this.sidePaneId ? 'pinned' : 'side'));
     if (!opts.declined) return;
     this.pairDeclined = true;
-    this._rememberSeparatedPair(pair);
-  }
-
-  private _rememberSeparatedPair(pair: PaneLayoutStore<R>['pair']): void {
     for (const id of [pair?.pinned, pair?.side]) if (id) this._displaced.delete(id);
     for (const id of [pair?.pinned, pair?.side]) {
       const entry = id ? this._groupOf(id)?.pane.entries.get(id) : undefined;
@@ -983,7 +979,18 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     const dropPane = overId.startsWith('pane-content-') ? overId.slice('pane-content-'.length) : undefined;
     if (dropPane !== undefined) {
       if (isTool) return;
-      this._dropOnPaneContent(fromGroup, draggedTabId, dropPane);
+      const target = this.groups.find((group) => group.paneId === dropPane);
+      if (!target || target.pane.resolvedActiveTabId === draggedTabId) return;
+      const replaced = target.pane.resolvedActiveTabId;
+      if (fromGroup !== target && fromGroup.pane.resolvedActiveTabId === draggedTabId && replaced) {
+        this._move(replaced, fromGroup);
+        fromGroup.pane.activeTabId = replaced;
+      }
+      this._move(draggedTabId, target);
+      target.pane.activeTabId = draggedTabId;
+      const other = this.groups.find((group) => group !== target)?.pane.resolvedActiveTabId;
+      if (other) this.pairWith(other, draggedTabId, { by: 'user' });
+      this.activePaneId = target.paneId;
       return;
     }
     if (isTool) {
@@ -992,25 +999,6 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
       if (to >= 0) tools.pane.reorderTabs(tools.pane.tabOrder.indexOf(draggedTabId), to);
       return;
     }
-    this._orderDroppedTab(fromGroup, draggedTabId, overId);
-  }
-
-  private _dropOnPaneContent(fromGroup: Pane<R>, draggedTabId: string, dropPane: string): void {
-    const target = this.groups.find((group) => group.paneId === dropPane);
-    if (!target || target.pane.resolvedActiveTabId === draggedTabId) return;
-    const replaced = target.pane.resolvedActiveTabId;
-    if (fromGroup !== target && fromGroup.pane.resolvedActiveTabId === draggedTabId && replaced) {
-      this._move(replaced, fromGroup);
-      fromGroup.pane.activeTabId = replaced;
-    }
-    this._move(draggedTabId, target);
-    target.pane.activeTabId = draggedTabId;
-    const other = this.groups.find((group) => group !== target)?.pane.resolvedActiveTabId;
-    if (other) this.pairWith(other, draggedTabId, { by: 'user' });
-    this.activePaneId = target.paneId;
-  }
-
-  private _orderDroppedTab(fromGroup: Pane<R>, draggedTabId: string, overId: string): void {
     const pair = this.pair;
     if (pair && draggedTabId === pair.side) {
       this.unpair();
@@ -1286,7 +1274,22 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   }
 
   get snapshot(): TabGroupsSnapshot {
-    const retained = this._retainedPaneSnapshots();
+    const projected = this.groups.map((group, index) => ({
+      group,
+      index,
+      tabManager: this._projectPaneSnapshot(group),
+    }));
+    // 单独成窗的页签记回原来那一格(那一格没了就记在第一格):窗随主窗重载而关,读回来它在原处。
+    for (const windowPane of this.windowPanes.values()) {
+      const tabs = windowPane.pane.snapshot.tabs;
+      if (tabs.length === 0 || projected.length === 0) continue;
+      const home = projected.find(({ group }) => group === this.mainGroup) ?? projected[0];
+      home.tabManager = { ...home.tabManager, tabs: [...home.tabManager.tabs, ...tabs] };
+    }
+    let retained = projected.filter(
+      ({ group, tabManager }) => tabManager.tabs.length > 0 || group.pane.tabOrder.length === 0
+    );
+    if (retained.length === 0 && projected[0]) retained = [projected[0]];
 
     const activeGroupId = retained.some(
       ({ group }) => group.paneId === this._lastPersistentActivePaneId
@@ -1319,26 +1322,6 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
       ...(this._displaced.size > 0 ? { displaced: Object.fromEntries(this._displaced) } : {}),
       ...(this._sideShares.size > 0 ? { sideShares: Object.fromEntries([...this._sideShares].filter(([tabId]) => retainedTabs.has(tabId))) } : {}),
     };
-  }
-
-  private _retainedPaneSnapshots() {
-    const projected = this.groups.map((group, index) => ({
-      group,
-      index,
-      tabManager: this._projectPaneSnapshot(group),
-    }));
-    // 单独成窗的页签记回原来那一格(那一格没了就记在第一格):窗随主窗重载而关,读回来它在原处。
-    for (const windowPane of this.windowPanes.values()) {
-      const tabs = windowPane.pane.snapshot.tabs;
-      if (tabs.length === 0 || projected.length === 0) continue;
-      const home = projected.find(({ group }) => group === this.mainGroup) ?? projected[0];
-      home.tabManager = { ...home.tabManager, tabs: [...home.tabManager.tabs, ...tabs] };
-    }
-    let retained = projected.filter(
-      ({ group, tabManager }) => tabManager.tabs.length > 0 || group.pane.tabOrder.length === 0
-    );
-    if (retained.length === 0 && projected[0]) retained = [projected[0]];
-    return retained;
   }
 
   restoreSnapshot(input: TabGroupsSnapshot): void {
@@ -1498,7 +1481,26 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
         tabRemoved: (tabId, wasActive, after) => this._tabRemoved(paneId, tabId, wasActive, after),
         kindChanged: action((tabId: string) => this._kindChanged(tabId)),
         // Selecting a tab is explicit focus movement; opening a page uses _openFrom instead.
-        activating: (tabId) => this._activateInPane(paneId, tabId),
+        activating: (tabId) => {
+          if (this._selectChatWorkspaceTab(tabId)) return true;
+          const pair = this.pair;
+          if (pair && (tabId === pair.pinned || tabId === pair.side)) {
+            const current = this.focusedPane.resolvedActiveTabId;
+            if (!this.isPairVisible && current && current !== tabId) this.pairWith(current, tabId);
+            else this.pairWith(pair.pinned, pair.side, { by: 'restore' });
+            this.activePaneId = this._groupOf(tabId)!.paneId;
+            return true;
+          }
+          if (this.sidePaneId !== null) {
+            const current = this.focusedPane.resolvedActiveTabId;
+            if (current && current !== tabId) {
+              this.pairWith(current, tabId, { focus: true });
+              return true;
+            }
+          }
+          this.activePaneId = paneId;
+          return false;
+        },
         windowOpener: (tabId) => this.windowOpener?.(tabId) ?? null,
         split: (tabId) => { this.splitPane(paneId, 'right', tabId); },
         splitBlocked: (tabId) => this.splitBlocked(paneId, tabId, 'right'),
@@ -1507,7 +1509,11 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
           const tools = this.chatWorkspacePanes?.tools;
           return tools?.paneId === paneId ? tools.pane.tabOrder : this.stripTabIds;
         },
-        isOnScreen: (tabId) => this._isTabOnScreen(tabId),
+        isOnScreen: (tabId) => {
+          if (!this.chatWorkspaceMode) return !this.narrow && (this._shownPair?.pinned === tabId || this._shownPair?.side === tabId);
+          const group = this._groupOf(tabId);
+          return !!group && this.isPaneShown(group.paneId) && group.pane.resolvedActiveTabId === tabId;
+        },
         revealTab: (tabId) => {
           const group = this._groupOf(tabId);
           if (!group) return false;
@@ -1529,33 +1535,6 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
         separatePair: () => this.unpair({ declined: true }),
       },
     });
-  }
-
-  private _activateInPane(paneId: string, tabId: string): boolean {
-    if (this._selectChatWorkspaceTab(tabId)) return true;
-    const pair = this.pair;
-    if (pair && (tabId === pair.pinned || tabId === pair.side)) {
-      const current = this.focusedPane.resolvedActiveTabId;
-      if (!this.isPairVisible && current && current !== tabId) this.pairWith(current, tabId);
-      else this.pairWith(pair.pinned, pair.side, { by: 'restore' });
-      this.activePaneId = this._groupOf(tabId)!.paneId;
-      return true;
-    }
-    if (this.sidePaneId !== null) {
-      const current = this.focusedPane.resolvedActiveTabId;
-      if (current && current !== tabId) {
-        this.pairWith(current, tabId, { focus: true });
-        return true;
-      }
-    }
-    this.activePaneId = paneId;
-    return false;
-  }
-
-  private _isTabOnScreen(tabId: string): boolean {
-    if (!this.chatWorkspaceMode) return !this.narrow && (this._shownPair?.pinned === tabId || this._shownPair?.side === tabId);
-    const group = this._groupOf(tabId);
-    return !!group && this.isPaneShown(group.paneId) && group.pane.resolvedActiveTabId === tabId;
   }
 
   private _isPersistentTab(pane: PaneStore<R>, tabId: string | undefined): boolean {

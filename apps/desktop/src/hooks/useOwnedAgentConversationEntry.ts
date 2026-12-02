@@ -1,5 +1,5 @@
 import { hostOwnedAgentResources, resumeOwnedAgentResources, suspendOwnedAgentResources } from '@/lib/ownedAgentResources'
-import { useMyAssistant } from '@/lib/myAssistant'
+import { useRetiredAssistant } from '@/lib/retiredAssistant'
 import type { NativeComposerDraft } from '@/lib/nativeComposerHandoff'
 import { appendToDraft, useChatStoreReader } from '@/store/chatContext'
 import { composeTaskDraft } from '@/lib/composeDraft'
@@ -40,7 +40,7 @@ export function useOwnedAgentConversationEntry(input: {
   const readChats = useChatStoreReader()
   // The account IM repository already retains canonical ownership. Cold offline
   // entry must not depend on the network-only contact relationship refresh.
-  const mine = useMyAssistant()
+  const mine = useRetiredAssistant()
   const assistantId = mine.state === 'value' ? mine.value.agentId : null
   const current = useRef({ ...input, readChats, assistantId })
   current.current = { ...input, readChats, assistantId }
@@ -54,7 +54,7 @@ export function useOwnedAgentConversationEntry(input: {
     const asked = ++generation.current
     cancelGroupRequest.current?.()
     const store = state.readChats()
-    const peer = state.chats().find(chat => chat.id === chatId && (chat.kind === 'dm' || chat.kind === 'ai'))?.peer_user_id ?? peerId
+    const peer = state.chats().find(chat => chat.id === chatId && chat.kind === 'dm')?.peer_user_id ?? peerId
     const contact = state.contacts().find(one => one.id === peer) ?? (peer ? store.identitiesById[peer] : undefined)
     // A retired assistant's DM is an archive read as a chat (its conversation and files stay), not a 1:1 with an agent.
     if (!contact || !isOwnedAgent(contact, state.ownerId) || contact.id === state.assistantId) return false

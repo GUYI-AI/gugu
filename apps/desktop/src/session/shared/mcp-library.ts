@@ -172,7 +172,7 @@ class ParseProblem extends Error {
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => !!value && typeof value === 'object' && !Array.isArray(value);
 const strings = (value: unknown): string[] | undefined =>
-  Array.isArray(value) && value.every((item) => typeof item === 'string') ? (value as string[]) : undefined;
+  Array.isArray(value) && value.every((item: unknown) => typeof item === 'string') ? (value as string[]) : undefined;
 const stringRecord = (value: unknown): Record<string, string> | undefined =>
   isObject(value) && Object.values(value).every((item) => typeof item === 'string')
     ? (value as Record<string, string>)
@@ -216,7 +216,7 @@ export function parseLibraryMcpJson(text: string): LibraryMcpParseResult {
     return { servers: [], problems: [{ name: '', code: 'invalid-json' }] };
   }
   const entries: [string, unknown][] = Array.isArray(parsed)
-    ? parsed.map((item, index): [string, unknown] => [isObject(item) && typeof item.name === 'string' ? item.name : `#${index + 1}`, item])
+    ? parsed.map((item: unknown, index): [string, unknown] => [isObject(item) && typeof item.name === 'string' ? item.name : `#${index + 1}`, item])
     : isObject(parsed)
       ? Object.entries(isObject(parsed.mcpServers) ? parsed.mcpServers : parsed)
       : [];

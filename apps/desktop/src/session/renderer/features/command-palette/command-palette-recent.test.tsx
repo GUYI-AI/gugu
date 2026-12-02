@@ -21,10 +21,7 @@ const fixture = vi.hoisted(() => ({
   projects: null as ProjectManager | null,
   sidebar: null as SidebarStore | null,
   results: [] as SearchItem[],
-  opened: vi.fn<(kind: string, state: unknown, options: unknown) => void>(),
-  openedIn: vi.fn<(id: string) => void>(),
-  focusGroup: vi.fn<(id: string) => void>(),
-  focusTab: vi.fn<(id: string) => void>(),
+  opened: vi.fn(),
   markOpened: vi.fn(),
   search: vi.fn(),
 }));
@@ -93,7 +90,6 @@ let root: Root;
 let queryClient: QueryClient;
 let pages: Map<string, SessionPageStore>;
 let generation: number;
-const paneEntries = new Map<string, Map<string, { tabId: string; kind: string; state: object }>>();
 
 function signIn(id: string) {
   // Synthetic identity only: no token, network, real account or profile.
@@ -107,10 +103,6 @@ beforeEach(() => {
   for (const account of ['recent-account-a', 'recent-account-b']) clearViewState({ conversation: '', panel: 'recent-tasks', account });
   replicaQueries.removeQueries({ queryKey: ['commandPaletteSearch'] });
   fixture.opened.mockClear();
-  fixture.openedIn.mockClear();
-  fixture.focusGroup.mockClear();
-  fixture.focusTab.mockClear();
-  paneEntries.clear();
   fixture.markOpened.mockClear();
   fixture.search.mockReset().mockImplementation(async () => fixture.results);
   generation = 0;
@@ -120,20 +112,11 @@ beforeEach(() => {
     const session = { id, projectId: PROJECT, title: id, runtime: 'acp', providerId: 'codex',
       createdAt: at, lastInteractedAt: at, isPinned: false, agentStatus: null } as Session;
     const manager = sessionRegistry.acquire(id, PROJECT, [session]);
-    const entries = new Map([['existing-tab', { tabId: 'existing-tab', kind: 'file', state: {} }]]);
-    paneEntries.set(id, entries);
     pages.set(id, {
       id, state: 'provisioned', workspaceId: `workspace-${id}`,
       get data() { return manager.sessions.get(id)!.data; },
       get displayName() { return manager.sessions.get(id)!.data.title; },
-      viewModel: { paneLayout: {
-        groups: [{ paneId: `pane-${id}`, pane: { tabOrder: ['existing-tab'], entries, setActiveTab: fixture.focusTab } }],
-        setActiveGroup: fixture.focusGroup,
-        open(kind: string, state: unknown, options: unknown) {
-          fixture.openedIn(id);
-          return fixture.opened(kind, state, options);
-        },
-      } },
+      viewModel: { paneLayout: { groups: [{ pane: { tabOrder: ['existing-tab'], entries: new Map([['existing-tab', { tabId: 'existing-tab', kind: 'file', state: {} }]]) } }], open: fixture.opened } },
     } as unknown as SessionPageStore);
   }
   fixture.projects = {
@@ -210,42 +193,6 @@ describe('renderer task opening and empty Recent', () => {
     signIn('recent-account-a');
     await emptyPalette();
     expect(taskRows()).toEqual([OLD, ...freshIds.slice(0, 9)]);
-  });
-
-  it('adds the requested conversation to the host session before committing navigation', () => {
-    const hostId = 'fresh-0';
-    const onReady = vi.fn();
-    const dispose = openSessionInSessionWhenReady({
-      projectId: PROJECT, sessionId: OLD, host: { projectId: PROJECT, sessionId: hostId }, onReady,
-    });
-    try {
-      expect(fixture.openedIn).toHaveBeenCalledExactlyOnceWith(hostId);
-      expect(fixture.opened).toHaveBeenCalledExactlyOnceWith(
-        'acp-chat', { sessionId: OLD, projectId: PROJECT, ownerSessionId: OLD }, { from: null, intent: 'newTab' },
-      );
-      expect(fixture.opened).toHaveBeenCalledBefore(onReady);
-      expect(onReady).toHaveBeenCalledOnce();
-    } finally {
-      dispose();
-    }
-  });
-
-  it('focuses the already-open conversation in the host pane without adding a second tab', () => {
-    const hostId = 'fresh-0';
-    paneEntries.get(hostId)?.set('existing-tab', { tabId: 'existing-tab', kind: 'acp-chat', state: { sessionId: OLD } });
-    const onReady = vi.fn();
-    const dispose = openSessionInSessionWhenReady({
-      projectId: PROJECT, sessionId: OLD, host: { projectId: PROJECT, sessionId: hostId }, onReady,
-    });
-    try {
-      expect(fixture.focusGroup).toHaveBeenCalledExactlyOnceWith(`pane-${hostId}`);
-      expect(fixture.focusTab).toHaveBeenCalledExactlyOnceWith('existing-tab');
-      expect(fixture.focusTab).toHaveBeenCalledBefore(onReady);
-      expect(onReady).toHaveBeenCalledOnce();
-      expect(fixture.opened).not.toHaveBeenCalled();
-    } finally {
-      dispose();
-    }
   });
 
   it('keeps the real sidebar ordering and shared interaction timestamps unchanged', async () => {

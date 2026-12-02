@@ -51,7 +51,6 @@ import {
   type ChangeEvent,
   type Dispatch,
   type ReactNode,
-  type RefObject,
   type SetStateAction,
 } from 'react';
 import { useEffectiveProvider } from '@renderer/features/sessions/use-effective-provider';
@@ -111,7 +110,6 @@ import {
   agentSupportsAcp,
   agentSupportsAutoApprove,
   type AgentCapabilities,
-  type AgentPayload,
 } from '@shared/core/agents/agent-payload';
 import type { PlatformModelOption } from '@shared/core/agents/platform-model';
 import {
@@ -363,7 +361,88 @@ import { useContextThresholds } from './use-context-thresholds';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 export { resolveInitialEffort } from '@shared/core/agents/create-efforts';
 
-function useInitialDraftAttachmentSelection(draft: InitialSessionStateOptions['draft']) {
+export function useInitialSessionState(
+  projectId?: string,
+  initialProvider?: AgentProviderId,
+  autoApproveByDefault = DEFAULT_SESSION_AUTO_APPROVE,
+  options: InitialSessionStateOptions = {}
+): InitialSessionState {
+  const {
+    resetPromptOnProjectChange = true,
+    unattended = false,
+    initialPrompt = '',
+    draft,
+    dispatchesToChat = false,
+  } = options;
+  const { translate } = useSessionMessages();
+  // 新建会话的记忆 —— 应用设置 `newSessionMemory`,这台设备一份;主进程的 spawnAgent 读的是同一份(L11 复核 58)。
+  const { settings: memorySettings, update: updateMemory, updateAsync: updateMemoryAsync } = useAppSettingsKey('newSessionMemory');
+  const memory = memorySettings.state === 'value' ? memorySettings.value.value : undefined;
+  const lastStartedConfiguration = memory?.lastStarted ?? null;
+  /** 正在编辑一条已存记录(自动化)—— 它的 agent 是那条记录的属性,❌ 不写进全局的「我上次选的」。 */
+  const editingStoredRecord = initialProvider !== undefined;
+  // 新会话默认通用。设置里开着「允许以终端（TUI）模式启动 agent」时,框里给「终端 | 通用」由人选(owner 10-30);
+  // 编辑一条已存的自动化时,先由那条记录自己的展示播种。两者都只覆盖这一个框(`setSessionView`,❌ 写回任何全局设置)。
+  const terminalEnabled = terminalShown(useTerminalEnabled());
+  // #2569 a draft handed over from another box (the sample project's first message) opens with what was picked there.
+  const handed = draft?.handoff?.picked;
+  const [localContextSelection, setLocalContextSelection] = useState<DraftContextSelection>();
+  const contextSelection = draft ? draft.contextSelection : localContextSelection;
+  const [sessionViewOverride, setSessionViewOverride] = useState<SessionView | null>(() => handed?.sessionView ?? null);
+  const sessionViewPreference = sessionViewOverride ?? DEFAULT_SESSION_VIEW;
+  // #6264 远端创建框:只经云端连着的机器只有聊天界面那条腿(终端画面走不了云端消息通道),
+  // 所以钉在它上面 —— 显示「编程」却建出「通用」就是界面说假话。
+  // 在这台桌面上用 SSH 装上的机器和本机一样两种都给(behavior「别的机器上的编程只给用 SSH 装上的机器」)。
+  const remoteHost = useLibraryHost().remote;
+  const machine = remoteHost?.deviceId ?? null;
+  const machineDevice = machine ? remoteHostsStore.device(machine) : null;
+  const remoteGeneralOnly = machine !== null && machineDevice?.directTerminal !== true;
+  const preferredSessionpageLeg = remoteGeneralOnly ? 'acp' : sessionpageLegOfView(sessionViewPreference);
+  const {
+    providerId,
+    setProviderOverride,
+    error: providerError,
+    chosenByUser: providerChosenByUser,
+    known: providerKnown,
+  } = useEffectiveProvider(
+    initialProvider ?? options.preferredProvider,
+    preferredSessionpageLeg,
+    // 记忆单独一格传进去 —— 并进上面那个初值,换项目时的重置会连它一起抹掉(#5973)。
+    // 亲手点过的那一家 > 上次真启动过的那家;出厂偏好猜出来的那家不算记忆,否则它排到「设置里的默认 Agent」
+    // 前面,用户后来在设置里选的那家永远不生效。一个函数,主进程同用(`rememberedProviderOf`)。
+    memorySettings.state === 'value' ? rememberedProviderOf(memory) : undefined
+  );
+  const agentsReading = useAgents();
+  const agents = agentsReading.state === 'value' ? agentsReading.value : undefined;
+  const [localPrompt, setLocalPrompt] = useState(initialPrompt);
+  const prompt = draft ? draft.prompt : localPrompt;
+  const setPrompt: Dispatch<SetStateAction<string>> = useCallback((next) => {
+    if (draft) draft.setPrompt(typeof next === 'function' ? next(draft.prompt) : next);
+    else setLocalPrompt(next);
+  }, [draft]);
+  const [mentionContext, setMentionContext] = useState<string | undefined>();
+  const [issueContext, setIssueContext] = useState<string | null>(null);
+  const [permissionModeOverride, setPermissionModeOverride] = useState<GuguPermissionMode | null>(
+    () => handed?.permissionMode ?? null
+  );
+  const [issueContextEditorOpen, setIssueContextEditorOpen] = useState(false);
+  const [modelOverrides, setModelOverrides] = useState<Record<string, string>>(
+    () => (handed?.model ? { [handed.provider]: handed.model } : {})
+  );
+  const [fastModeDraft, setFastModeDraft] = useState(false);
+  // 每个 provider 一格三态:平台模型 id / null(明确选了 harness)/ 缺席(还没表过态)。
+  // 缺席与 null 必须分得开 —— 前者才轮得到 agent 级默认值说话。
+  const [platformModelOverrides, setPlatformModelOverrides] = useState<
+    Record<string, string | null>
+  >(() => (handed ? { [handed.provider]: handed.platformModel } : {}));
+  // Keyed by `${provider}:${model}` — see resolveInitialEffort for why effort is per-model.
+  const [effortOverrides, setEffortOverrides] = useState<Record<string, string | null>>(() => {
+    const key = handed ? effortKeyOf(handed.provider, handed.model, handed.platformModel) : null;
+    return key ? { [key]: handed!.effort } : {};
+  });
+  // gugu-dev#1579 The level picked by hand on this box: undefined = not touched here (the start memory speaks), null = reset.
+  const [pickedEffortOverride, setPickedEffortOverride] = useState<string | null | undefined>(undefined);
+  const [issueMentionContexts, setIssueMentionContexts] = useState<Record<string, string>>({});
   // #4325 —— 待发队列(两条通道共用)。composer 是这些文件的唯一保管者:一件真的送达了才
   // 把它移走,所以「屏幕上还剩什么」逐字等于「重试还要发什么」,不需要第二份快照。
   const [localAttachments, setLocalAttachments] = useState<ComposerAttachment[]>([]);
@@ -377,15 +456,12 @@ function useInitialDraftAttachmentSelection(draft: InitialSessionStateOptions['d
       return source ? [{ chip, file: source.file }] : [];
     }));
   }, [draft]);
-  return { attachments, fileSelection, setAttachmentsState };
-}
-
-function useInitialDraftAttachmentPlacement(
-  pendingAttachmentFilesRef: RefObject<Map<string, File>>,
-  attachmentsRef: RefObject<ComposerAttachment[]>,
-  setAttachmentsState: Dispatch<SetStateAction<ComposerAttachment[]>>,
-  translate: InitialSessionTranslate,
-) {
+  // 用户**自己**动过附件多少次(见 use-create-session-callback 的 deliveryErrorSubject)。
+  const [attachmentEditSeq, setAttachmentEditSeq] = useState(0);
+  // path-mention 通道:同一个队列,只是送达在任务建好之后 —— 放进这个 agent 私聊的文件夹(P3),进度在 chip 上,
+  // 与任务内输入框同一套(use-composer-file-uploads.ts)。
+  const pendingAttachmentFilesRef = useRef(new Map<string, File>());
+  const attachmentsRef = useRef<ComposerAttachment[]>([]);
   const placeTarget = useRef<() => Promise<TaskAttachmentTarget>>(() => Promise.reject(new Error('no task to attach to yet')));
   const placements = useComposerFileUploads({ to: () => placeTarget.current(), setAttachments: setAttachmentsState, translate });
   const placeAttachments = useCallback(async (to: () => Promise<TaskAttachmentTarget>) => {
@@ -403,16 +479,6 @@ function useInitialDraftAttachmentPlacement(
     () => placements.prepare([...pendingAttachmentFilesRef.current].map(([id, file]) => ({ id, file }))),
     [placements]
   );
-  return { placements, placeAttachments, prepareAttachments };
-}
-
-function useEnqueueInitialDraftAttachments(
-  draft: InitialSessionStateOptions['draft'],
-  fileSelection: ReturnType<typeof useAttachmentFileSelection>,
-  pendingAttachmentFilesRef: RefObject<Map<string, File>>,
-  setAttachmentsState: Dispatch<SetStateAction<ComposerAttachment[]>>,
-  setAttachmentEditSeq: Dispatch<SetStateAction<number>>,
-) {
   const enqueueAttachments = useCallback(async (files: File[]) => {
     const selected = fileSelection.choose(files);
     if (!selected.length) return;
@@ -443,16 +509,6 @@ function useEnqueueInitialDraftAttachments(
       throw error;
     }
   }, [draft, fileSelection, setAttachmentsState]);
-  return enqueueAttachments;
-}
-
-function useInitialDraftAttachmentRemoval(
-  draft: InitialSessionStateOptions['draft'],
-  pendingAttachmentFilesRef: RefObject<Map<string, File>>,
-  placements: ReturnType<typeof useComposerFileUploads>,
-  setAttachmentsState: Dispatch<SetStateAction<ComposerAttachment[]>>,
-  setAttachmentEditSeq: Dispatch<SetStateAction<number>>,
-) {
   const setAttachments = useCallback((next: ComposerAttachment[]) => {
     // ChatComposer 是从它手上那份(可能已经过期的)props 算出 next 的。发送中途点掉某个 chip 时,
     // 那份快照里可能还留着刚刚送达、已被 dropAttachment 移走的那一件 —— 原样写回去会把它**复活**成
@@ -481,29 +537,6 @@ function useInitialDraftAttachmentRemoval(
       return current.filter((attachment) => attachment.id !== id);
     });
   }, [placements, setAttachmentsState]);
-  return { setAttachments, dropAttachment };
-}
-
-function useInitialDraftAttachments(
-  draft: InitialSessionStateOptions['draft'],
-  translate: InitialSessionTranslate,
-) {
-  const { attachments, fileSelection, setAttachmentsState } = useInitialDraftAttachmentSelection(draft);
-  // 用户**自己**动过附件多少次(见 use-create-session-callback 的 deliveryErrorSubject)。
-  const [attachmentEditSeq, setAttachmentEditSeq] = useState(0);
-  // path-mention 通道:同一个队列,只是送达在任务建好之后 —— 放进这个 agent 私聊的文件夹(P3),进度在 chip 上,
-  // 与任务内输入框同一套(use-composer-file-uploads.ts)。
-  const pendingAttachmentFilesRef = useRef(new Map<string, File>());
-  const attachmentsRef = useRef<ComposerAttachment[]>([]);
-  const { placements, placeAttachments, prepareAttachments } = useInitialDraftAttachmentPlacement(
-    pendingAttachmentFilesRef, attachmentsRef, setAttachmentsState, translate,
-  );
-  const enqueueAttachments = useEnqueueInitialDraftAttachments(
-    draft, fileSelection, pendingAttachmentFilesRef, setAttachmentsState, setAttachmentEditSeq,
-  );
-  const { setAttachments, dropAttachment } = useInitialDraftAttachmentRemoval(
-    draft, pendingAttachmentFilesRef, placements, setAttachmentsState, setAttachmentEditSeq,
-  );
   const pendingAttachmentFiles = useCallback(
     () => draft ? draft.pending.map(({ chip, file }) => ({ id: chip.id, file })) : [...pendingAttachmentFilesRef.current].map(([id, file]) => ({ id, file })),
     [draft]
@@ -526,34 +559,33 @@ function useInitialDraftAttachments(
     attachmentsRef.current = [];
     return submitted;
   }, [draft]);
-  return {
-    attachments,
-    attachmentEditSeq,
-    enqueueAttachments,
-    pendingAttachmentFiles,
-    dropAttachment,
-    placeAttachments,
-    prepareAttachments,
-    retryAttachment: placements.retry,
-    setAttachments,
-    takeDraft,
-  };
-}
-
-function useInitialSessionProjectReset(projectId: string | undefined, reset: () => void): void {
   const [prevProjectId, setPrevProjectId] = useState(projectId);
-  if (projectId === prevProjectId) return;
-  setPrevProjectId(projectId);
-  reset();
-}
+  const projectChanged = projectId !== prevProjectId;
 
-function initialSessionView(
-  capabilities: AgentCapabilities | null | undefined,
-  preferredSessionpageLeg: Parameters<typeof sessionpageLegForCreation>[0]['preferred'],
-  dispatchesToChat: boolean,
-  remoteGeneralOnly: boolean,
-  terminalEnabled: boolean,
-) {
+  if (projectChanged) {
+    setPrevProjectId(projectId);
+    if (resetPromptOnProjectChange) {
+      // ❌ 不清 providerOverride:agent 选的是「谁来干」,不是项目的属性。从前这里连它一起清,
+      // 于是「点了 Claude、还没发送、换个项目」就退回出厂偏好(#5973 报票人踩的正是这一类)。
+      setPrompt('');
+      setModelOverrides({});
+      setPlatformModelOverrides({});
+      setEffortOverrides({});
+      setPickedEffortOverride(undefined);
+    }
+    setIssueContext(null);
+    setPermissionModeOverride(null);
+    setIssueContextEditorOpen(false);
+    setIssueMentionContexts({});
+  }
+
+  const resolvedCapabilities = agents?.find((agent) => agent.id === providerId)?.capabilities;
+  // An unavailable provider can be retained for its diagnostic, but its payload may be partial.
+  // Treat capabilities as absent so model/permission controls fail closed and the error can render.
+  const capabilities = providerError ? null : resolvedCapabilities;
+  const modelOverride = providerId ? modelOverrides[providerId] : undefined;
+  // 「去登录」要跳资源库的智能体抽屉(#6100),所以这条状态 hook 也需要导航。
+  const { navigate } = useNavigate();
   /**
    * **只有聊天腿的引擎** —— 聊天不是偏好，是这一家唯一的形态，所以锁死在聊天。
    *
@@ -589,33 +621,6 @@ function initialSessionView(
     preferred: resolvablePreferredSurface,
     terminalUnstartable,
   });
-  // 从这里建终端起不来 ⇒ 不管偏好是哪头都锁在通用(❌ 等人点了终端才变灰);只在通用那条腿真能落时锁,
-  // 锁显示的才等于这条会话真实的展示。
-  const generalForcedHere = terminalUnstartable && sessionpageSurface === 'acp';
-  const sessionView = sessionViewOfLeg(sessionpageSurface);
-  // 展示控件的锁:三种「选不了」各有各的含义,控件显示的必须等于这条会话真实的展示(上面那个
-  // `sessionView`),❌ 不是偏好。owner 2026-08-28 实测过反例:「这里写死了,没法切换,没法测」。
-  const sessionViewLock = sessionViewLockOf({
-    sessionViewOffered,
-    remoteGeneralOnly,
-    generalOnlyAgent,
-    generalForcedHere,
-    generalWired,
-  });
-  return {
-    sessionViewOffered: sessionViewOffered && terminalEnabled,
-    sessionpageSurface,
-    sessionView,
-    sessionViewLock,
-  };
-}
-
-function useInitialSessionHarnessCatalog(
-  providerId: AgentProviderId | null,
-  sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>,
-  capabilities: AgentCapabilities | null | undefined,
-  lastStartedConfiguration: Parameters<typeof resolveInitialModel>[2],
-) {
   // 目录按这条会话会落的那条腿取(#6246):两条腿的配置根可能不同(pi:终端腿读用户自己的根,
   // ACP 腿读咕咕自有的根),拿另一条腿的清单当菜单,就会列出这条腿跑不了的、或漏掉跑得了的。
   const harnessCatalog = useHarnessModelCatalog(providerId, sessionpageSurface);
@@ -644,22 +649,6 @@ function useInitialSessionHarnessCatalog(
     harnessCatalogState,
     staticModelsCapability?.modelOptions
   );
-  return { harnessCatalog, harnessCatalogState, modelOptions, staticModelsCapability, resolvedDefaultModel };
-}
-
-function useInitialSessionCustomSelection({
-  machine,
-  providerId,
-  lastStartedConfiguration,
-  modelOverride,
-  platformModelOverrides,
-}: {
-  machine: InitialSessionState['machine'];
-  providerId: AgentProviderId | null;
-  lastStartedConfiguration: Parameters<typeof resolveInitialModel>[2];
-  modelOverride: string | undefined;
-  platformModelOverrides: Record<string, string | null>;
-}) {
   const customReading = useReplica(customModels, [machine]);
   const rememberedModel = lastStartedConfiguration?.provider === providerId ? lastStartedConfiguration?.model : undefined;
   const rememberedCustom = customModelRefFromOption(rememberedModel);
@@ -669,24 +658,20 @@ function useInitialSessionCustomSelection({
   const requestedModel = modelOverride ?? availableRememberedModel;
   const customSelection = !(providerId && platformModelOverrides[providerId]) && customModelRefFromOption(requestedModel)
     ? requestedModel : undefined;
-  return { customReading, customSelection };
-}
-
-function useInitialSessionHarnessLogin({
-  providerId,
-  sessionpageSurface,
-  capabilities,
-  agents,
-  harnessCatalogState,
-  resolvedDefaultModel,
-}: {
-  providerId: AgentProviderId | null;
-  sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>;
-  capabilities: AgentCapabilities | null | undefined;
-  agents: AgentPayload[] | undefined;
-  harnessCatalogState: ReturnType<typeof useHarnessModelCatalog>['state'];
-  resolvedDefaultModel: string | null;
-}) {
+  // 从这里建终端起不来 ⇒ 不管偏好是哪头都锁在通用(❌ 等人点了终端才变灰);只在通用那条腿真能落时锁,
+  // 锁显示的才等于这条会话真实的展示。
+  const generalForcedHere = terminalUnstartable && sessionpageSurface === 'acp';
+  const sessionView = sessionViewOfLeg(sessionpageSurface);
+  // 展示控件的锁:三种「选不了」各有各的含义,控件显示的必须等于这条会话真实的展示(上面那个
+  // `sessionView`),❌ 不是偏好。owner 2026-08-28 实测过反例:「这里写死了,没法切换,没法测」。
+  const sessionViewLock = sessionViewLockOf({
+    sessionViewOffered,
+    remoteGeneralOnly,
+    generalOnlyAgent,
+    generalForcedHere,
+    generalWired,
+  });
+  const platformCatalog = usePlatformModelCatalog(providerId, sessionpageSurface);
   // #4956 —— 凭据读数问的是**将要预选的那个自家模型**(`resolvedDefaultModel`:上次记录里
   // 恢复的,或 harness 自家现行默认),❌ 不是裸的 catalog.selected:上次记录可能指向另一个
   // provider 的模型(如带 OPENAI key 的用户选过 openai/…),只判 selected 会把一条明明有凭据
@@ -729,28 +714,6 @@ function useInitialSessionHarnessLogin({
     programStatus: legProgramAuth?.status,
   });
   const needsVendorLogin = legLoginGate.prompt;
-  return { harnessDefaultCredential, signInTarget, legLoginGate, needsVendorLogin };
-}
-
-function initialSessionPlatformSelection({
-  needsVendorLogin,
-  harnessCatalogState,
-  harnessDefaultCredential,
-  customSelection,
-  platformCatalog,
-  providerId,
-  platformModelOverrides,
-  lastStartedConfiguration,
-}: {
-  needsVendorLogin: boolean;
-  harnessCatalogState: ReturnType<typeof useHarnessModelCatalog>['state'];
-  harnessDefaultCredential: ReturnType<typeof useHarnessModelCredential>;
-  customSelection: string | undefined;
-  platformCatalog: ReturnType<typeof usePlatformModelCatalog>;
-  providerId: AgentProviderId | null;
-  platformModelOverrides: Record<string, string | null>;
-  lastStartedConfiguration: Parameters<typeof resolveInitialModel>[2];
-}) {
   /**
    * **将要预选的自家模型**这条路判得出没有可用凭据(product spec 默认预选规则):
    *  · `auth-required` —— harness 自己拒了会话(这位用户此刻没登录),自家模型清单本来就是空的;
@@ -782,34 +745,8 @@ function initialSessionPlatformSelection({
     lastStartedConfiguration,
     harnessDefaultUncredentialed
   );
-  return platformModel;
-}
-
-function initialSessionCatalogStatus({
-  providerKnown,
-  providerId,
-  providerError,
-  platformCatalog,
-  remoteHost,
-  needsVendorLogin,
-  platformModel,
-  harnessCatalogState,
-  harnessDefaultCredential,
-  agentDisplayName,
-  translate,
-}: {
-  providerKnown: boolean;
-  providerId: AgentProviderId | null;
-  providerError: ReturnType<typeof useEffectiveProvider>['error'];
-  platformCatalog: ReturnType<typeof usePlatformModelCatalog>;
-  remoteHost: ReturnType<typeof useLibraryHost>['remote'];
-  needsVendorLogin: boolean;
-  platformModel: string | null;
-  harnessCatalogState: ReturnType<typeof useHarnessModelCatalog>['state'];
-  harnessDefaultCredential: ReturnType<typeof useHarnessModelCredential>;
-  agentDisplayName: string;
-  translate: InitialSessionTranslate;
-}) {
+  // Named once the list is read (the provider is chosen only then, `providerKnown`); a retired agent keeps its id.
+  const agentDisplayName = composerOwnTierAgentName(agents ?? null, providerId);
   /**
    * 这家没登录,但**咕咕自己的模型现在就能用**。
    *
@@ -858,15 +795,11 @@ function initialSessionCatalogStatus({
   const harnessNoticeMessage = !providerId || providerError || platformModel || byokLoginOptional || machineUnreachable || guguRouteUnknown
     ? null
     : harnessCatalogNotice(harnessCatalogState, agentDisplayName, translate);
-  return { machineUnreachable, modelKnown, guguRouteUnknown, harnessNoticeMessage };
-}
 
-function useInitialSessionAccountPanel(
-  signInTarget: ReturnType<typeof resolveSignInTarget>,
-  providerId: AgentProviderId | null,
-  agents: AgentPayload[] | undefined,
-  machine: InitialSessionState['machine'],
-) {
+  // 切到一家**强制登录**的 harness 时,给一次提示并留一条退路(spec: harness-vendor-account)。
+  // 判据本体在上面 `needsVendorLogin`。
+  const vendorLoginMethods = legLoginGate.methodNames;
+  const showHarnessLoginRequired = useShowModal('harnessLoginRequiredModal');
   /**
    * 这家的**命令行登录**方式 —— 「把用户带到能登录的地方」的那个「地方」就靠它。
    *
@@ -893,30 +826,6 @@ function useInitialSessionAccountPanel(
     if (agentSignsInOnly(selectedAgent)) connections.signIn(selectedAgent!, machine);
     else if (selectedAgent && agentOffersConnections(selectedAgent)) connections.show(selectedAgent, machine, anchor);
   }, [providerId, cliLoginMethod, connections.show, connections.signIn, agents, machine]);
-  return { cliLoginMethod, connections, openAgentAccount };
-}
-
-function useInitialSessionVendorLoginNotice({
-  providerId,
-  needsVendorLogin,
-  agentDisplayName,
-  agents,
-  setProviderOverride,
-  showHarnessLoginRequired,
-  cliLoginMethod,
-  openAgentAccount,
-  vendorLoginMethods,
-}: {
-  providerId: AgentProviderId | null;
-  needsVendorLogin: boolean;
-  agentDisplayName: string;
-  agents: AgentPayload[] | undefined;
-  setProviderOverride: ReturnType<typeof useEffectiveProvider>['setProviderOverride'];
-  showHarnessLoginRequired: ReturnType<typeof useShowModal<'harnessLoginRequiredModal'>>;
-  cliLoginMethod: ReturnType<typeof useInitialSessionAccountPanel>['cliLoginMethod'];
-  openAgentAccount: ReturnType<typeof useInitialSessionAccountPanel>['openAgentAccount'];
-  vendorLoginMethods: ReturnType<typeof resolveLegLoginGate>['methodNames'];
-}): void {
   // 上一家 —— 取消时回到它。用 ref 而不是 state:它只在切换发生时被读,不该驱动重渲染。
   const previousProviderRef = useRef<AgentProviderId | null>(null);
   // 同一家只提示一次,别在 catalog 每次刷新时重弹。
@@ -969,729 +878,6 @@ function useInitialSessionVendorLoginNotice({
     // 数组每次渲染都是新对象，进依赖表会每渲染都重跑；join 成一个字符串比的才是内容。
     vendorLoginMethods.join('\u0000'),
   ]);
-}
-
-function initialSessionPlatformNotice(
-  platformCatalog: ReturnType<typeof usePlatformModelCatalog>,
-  harnessCatalogState: ReturnType<typeof useHarnessModelCatalog>['state'],
-  machineUnreachable: boolean,
-  translate: InitialSessionTranslate,
-) {
-  // 一行说明,不是弹窗也不是阻断:分组为什么不在,用户有权知道 —— 主进程给原因码,这里翻成人话。
-  // ❌ 不再原样转达主进程的原话:mac1 实测它可以是 `net::ERR_PROXY_CONNECTION_FAILED`(#6473 后续)。
-  //
-  // owner 2026-08-21:平台分组**没给这个引擎**时原先直接返回 null —— 一句解释都没有。可模型本
-  // 就分「本地配的」和「咕咕提供的」两类(product spec「模型来源与 UI」),两类都拿
-  // 不出来却一声不吭,用户看到的只是「模型选择器不见了」,读上去像界面坏了。所以分组不在时一定有
-  // 一句定性 ——「没给这个引擎」也是宿主报的一个原因码(`not-routable`)。
-  // ❌ 别再在这里自己编一句「咕咕模型尚未对 X 开通」:原来「已安排」那一面关掉分组时就这么写,
-  //    而那时咕咕的模型明明对 X 开着,是界面自己没去读。
-  // 宿主报的是原因码,这里按界面语言说成人话;认不出的原文(老版本宿主)❌ 上屏。
-  // 机器没连上时同理:咕咕模型的目录也是问那台机器要的,问不到是机器离线的结果,❌ 说成「模型列表尚未就绪」再给个「重试」。
-  // The sentence explains an empty picker. A harness with its own models and no Gugu group (Kiro, Antigravity) is not one.
-  const ownModelsOnly = guguReasonInText(platformCatalog.catalogError ?? '') === 'not-routable'
-    && harnessCatalogState.kind === 'ready' && harnessCatalogState.models.length > 0;
-  const platformCatalogNotice = machineUnreachable || ownModelsOnly ? null : guguCatalogNotice(platformCatalog.catalogError, translate);
-  const platformNotice = platformCatalogNotice?.text ?? null;
-  return { platformCatalogNotice, platformNotice };
-}
-
-function initialSessionHarnessNoticeAction({
-  navigate,
-  providerId,
-  machine,
-  upgradeCodex,
-  harnessNoticeMessage,
-  harnessSignIn,
-  agentDisplayName,
-  sessionpageSurface,
-  translate,
-}: {
-  navigate: ReturnType<typeof useNavigate>['navigate'];
-  providerId: AgentProviderId | null;
-  machine: InitialSessionState['machine'];
-  upgradeCodex: boolean;
-  harnessNoticeMessage: ReturnType<typeof harnessCatalogNotice>;
-  harnessSignIn: InitialSessionState['harnessSignIn'];
-  agentDisplayName: string;
-  sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>;
-  translate: InitialSessionTranslate;
-}) {
-  const openInstaller = () => {
-    if (!providerId) return;
-    openAgentAppDetail(navigate, providerId);
-  };
-  const harnessAction = upgradeCodex || harnessNoticeMessage?.action === 'install'
-    ? (!machine && providerId ? { label: translate('taskError.runtimeUpgradeOpenInstaller', { harnessName: agentDisplayName }), onClick: openInstaller } : undefined)
-    : harnessNoticeMessage?.action === 'login'
-      ? (harnessSignIn ? { label: translate('harnessLogin.signIn'), onClick: () => harnessSignIn() } : undefined)
-      : harnessNoticeMessage?.action === 'retry' && providerId
-        ? { label: translate('harnessCatalog.retry'), onClick: () => { void forceRefreshHarnessModelCatalog(providerId, sessionpageSurface, machine).catch((error: unknown) => log.error('Model catalog retry failed', { error })); } }
-        : undefined;
-  return harnessAction;
-}
-
-function useInitialSessionHarnessNotice({
-  harnessCatalogState,
-  harnessNoticeMessage,
-  harnessNotice,
-  guguRouteUnknown,
-  navigate,
-  providerId,
-  machine,
-  harnessSignIn,
-  agentDisplayName,
-  sessionpageSurface,
-  translate,
-}: {
-  harnessCatalogState: ReturnType<typeof useHarnessModelCatalog>['state'];
-  harnessNoticeMessage: ReturnType<typeof harnessCatalogNotice>;
-  harnessNotice: InitialSessionState['harnessNotice'];
-  guguRouteUnknown: boolean;
-  navigate: ReturnType<typeof useNavigate>['navigate'];
-  providerId: AgentProviderId | null;
-  machine: InitialSessionState['machine'];
-  harnessSignIn: InitialSessionState['harnessSignIn'];
-  agentDisplayName: string;
-  sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>;
-  translate: InitialSessionTranslate;
-}) {
-  const harnessNoticeDetail = harnessCatalogState.kind === 'unavailable' ? harnessCatalogState.reason : null;
-  // The catalog carries the verified failure fact; provider identity cannot diagnose its cause.
-  const catalogStartupFailure = harnessCatalogState.kind === 'unavailable' && isCodexStartupFailure(harnessCatalogState);
-  const upgradeCodex = catalogStartupFailure && codexNeedsUpgrade(harnessCatalogState);
-  const harnessAction = initialSessionHarnessNoticeAction({
-    navigate, providerId, machine, upgradeCodex, harnessNoticeMessage, harnessSignIn,
-    agentDisplayName, sessionpageSurface, translate,
-  });
-  useSessionInputNotice(`session-catalog:${machine ?? 'local'}:${providerId ?? 'none'}:${sessionpageSurface}`, guguRouteUnknown
-    ? undefined
-    : !harnessNoticeMessage ? null
-    : harnessCatalogState.kind === 'unknown' ? undefined : {
-      title: catalogStartupFailure ? sessionStartupFailureCopy(harnessCatalogState, translate) : harnessNotice ?? undefined,
-      ...(harnessNoticeMessage.cause ? { description: harnessNoticeMessage.cause } : {}),
-      ...(harnessNoticeDetail ? { detail: { label: translate('harnessCatalog.causeDetail'), text: harnessNoticeDetail } } : {}),
-      tier: 'error', action: harnessAction,
-      diagnostic: harnessNoticeDetail ?? undefined,
-    });
-  return harnessNoticeDetail;
-}
-
-function useInitialSessionReadNotices({
-  machine,
-  providerId,
-  sessionpageSurface,
-  platformCatalog,
-  platformCatalogNotice,
-  platformNotice,
-  providerError,
-  agentsReading,
-  harnessCatalog,
-  translate,
-}: {
-  machine: InitialSessionState['machine'];
-  providerId: AgentProviderId | null;
-  sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>;
-  platformCatalog: ReturnType<typeof usePlatformModelCatalog>;
-  platformCatalogNotice: ReturnType<typeof guguCatalogNotice>;
-  platformNotice: InitialSessionState['platformNotice'];
-  providerError: ReturnType<typeof useEffectiveProvider>['error'];
-  agentsReading: ReturnType<typeof useAgents>;
-  harnessCatalog: ReturnType<typeof useHarnessModelCatalog>;
-  translate: InitialSessionTranslate;
-}): void {
-  useSessionInputNotice(`session-platform-catalog:${machine ?? 'local'}:${providerId ?? 'none'}:${sessionpageSurface}`,
-    platformCatalogNotice?.retryable ? {
-      title: platformNotice ?? undefined, diagnostic: platformCatalog.catalogError,
-      action: { label: translate('harnessCatalog.retry'), onClick: () => platformCatalog.retry() },
-    } : null);
-  useSessionInputNotice(`session-provider:${machine ?? 'local'}:${providerId ?? 'none'}`, providerError ? {
-    title: providerError,
-  } : null);
-  // The agents offered and this agent's model list stay what was read before when their re-read fails: said with a retry
-  // (❌ the old list as current). Not read at all is the provider / catalog notices above.
-  const { t: common } = useTranslation('common');
-  // A harness re-read failure already raised the Gugu-models retry notice above (its catalog counts the harness): said once.
-  const keptReadFailure = (agentsReading.state === 'value' ? agentsReading.error : null)
-    ?? (platformCatalogNotice?.retryable ? null : harnessCatalog.refreshFailed);
-  useSessionInputNotice(`session-kept-reads:${machine ?? 'local'}:${providerId ?? 'none'}:${sessionpageSurface}`, keptReadFailure ? {
-    title: common('staleRead.failed'), tier: 'warning', diagnostic: keptReadFailure.message,
-    action: { label: common('staleRead.retry'), onClick: () => {
-      void agentsMetadata.refresh(machine);
-      if (providerId) void harnessModelCatalog.refresh(machine, providerId, sessionpageSurface);
-    } },
-  } : null);
-}
-
-function useInitialSessionOrigin(
-  initialProvider: AgentProviderId | undefined,
-  options: InitialSessionStateOptions,
-  draft: InitialSessionStateOptions['draft'],
-) {
-  // 新建会话的记忆 —— 应用设置 `newSessionMemory`,这台设备一份;主进程的 spawnAgent 读的是同一份(L11 复核 58)。
-  const { settings: memorySettings, update: updateMemory, updateAsync: updateMemoryAsync } = useAppSettingsKey('newSessionMemory');
-  const memory = memorySettings.state === 'value' ? memorySettings.value.value : undefined;
-  const lastStartedConfiguration = memory?.lastStarted ?? null;
-  /** 正在编辑一条已存记录(自动化)—— 它的 agent 是那条记录的属性,❌ 不写进全局的「我上次选的」。 */
-  const editingStoredRecord = initialProvider !== undefined;
-  // 新会话默认通用。设置里开着「允许以终端（TUI）模式启动 agent」时,框里给「终端 | 通用」由人选(owner 10-30);
-  // 编辑一条已存的自动化时,先由那条记录自己的展示播种。两者都只覆盖这一个框(`setSessionView`,❌ 写回任何全局设置)。
-  const terminalEnabled = terminalShown(useTerminalEnabled());
-  // #2569 a draft handed over from another box (the sample project's first message) opens with what was picked there.
-  const handed = draft?.handoff?.picked;
-  const [localContextSelection, setLocalContextSelection] = useState<DraftContextSelection>();
-  const contextSelection = draft ? draft.contextSelection : localContextSelection;
-  const [sessionViewOverride, setSessionViewOverride] = useState<SessionView | null>(() => handed?.sessionView ?? null);
-  const sessionViewPreference = sessionViewOverride ?? DEFAULT_SESSION_VIEW;
-  // #6264 远端创建框:只经云端连着的机器只有聊天界面那条腿(终端画面走不了云端消息通道),
-  // 所以钉在它上面 —— 显示「编程」却建出「通用」就是界面说假话。
-  // 在这台桌面上用 SSH 装上的机器和本机一样两种都给(behavior「别的机器上的编程只给用 SSH 装上的机器」)。
-  const remoteHost = useLibraryHost().remote;
-  const machine = remoteHost?.deviceId ?? null;
-  const machineDevice = machine ? remoteHostsStore.device(machine) : null;
-  const remoteGeneralOnly = machine !== null && machineDevice?.directTerminal !== true;
-  const preferredSessionpageLeg = remoteGeneralOnly ? 'acp' : sessionpageLegOfView(sessionViewPreference);
-  const {
-    providerId,
-    setProviderOverride,
-    error: providerError,
-    chosenByUser: providerChosenByUser,
-    known: providerKnown,
-  } = useEffectiveProvider(
-    initialProvider ?? options.preferredProvider,
-    preferredSessionpageLeg,
-    // 记忆单独一格传进去 —— 并进上面那个初值,换项目时的重置会连它一起抹掉(#5973)。
-    // 亲手点过的那一家 > 上次真启动过的那家;出厂偏好猜出来的那家不算记忆,否则它排到「设置里的默认 Agent」
-    // 前面,用户后来在设置里选的那家永远不生效。一个函数,主进程同用(`rememberedProviderOf`)。
-    memorySettings.state === 'value' ? rememberedProviderOf(memory) : undefined
-  );
-  const agentsReading = useAgents();
-  const agents = agentsReading.state === 'value' ? agentsReading.value : undefined;
-  return {
-    memory, updateMemory, updateMemoryAsync, lastStartedConfiguration, editingStoredRecord,
-    terminalEnabled, handed, setLocalContextSelection, contextSelection, setSessionViewOverride,
-    remoteHost, machine, remoteGeneralOnly, preferredSessionpageLeg, providerId, setProviderOverride,
-    providerError, providerChosenByUser, providerKnown, agentsReading, agents,
-  };
-}
-
-function useInitialSessionDraftSettings(
-  draft: InitialSessionStateOptions['draft'],
-  initialPrompt: string,
-  handed: ReturnType<typeof useInitialSessionOrigin>['handed'],
-) {
-  const [localPrompt, setLocalPrompt] = useState(initialPrompt);
-  const prompt = draft ? draft.prompt : localPrompt;
-  const setPrompt: Dispatch<SetStateAction<string>> = useCallback((next) => {
-    if (draft) draft.setPrompt(typeof next === 'function' ? next(draft.prompt) : next);
-    else setLocalPrompt(next);
-  }, [draft]);
-  const [mentionContext, setMentionContext] = useState<string | undefined>();
-  const [issueContext, setIssueContext] = useState<string | null>(null);
-  const [permissionModeOverride, setPermissionModeOverride] = useState<GuguPermissionMode | null>(
-    () => handed?.permissionMode ?? null
-  );
-  const [issueContextEditorOpen, setIssueContextEditorOpen] = useState(false);
-  const [modelOverrides, setModelOverrides] = useState<Record<string, string>>(
-    () => (handed?.model ? { [handed.provider]: handed.model } : {})
-  );
-  const [fastModeDraft, setFastModeDraft] = useState(false);
-  // 每个 provider 一格三态:平台模型 id / null(明确选了 harness)/ 缺席(还没表过态)。
-  // 缺席与 null 必须分得开 —— 前者才轮得到 agent 级默认值说话。
-  const [platformModelOverrides, setPlatformModelOverrides] = useState<
-    Record<string, string | null>
-  >(() => (handed ? { [handed.provider]: handed.platformModel } : {}));
-  // Keyed by `${provider}:${model}` — see resolveInitialEffort for why effort is per-model.
-  const [effortOverrides, setEffortOverrides] = useState<Record<string, string | null>>(() => {
-    const key = handed ? effortKeyOf(handed.provider, handed.model, handed.platformModel) : null;
-    return key ? { [key]: handed!.effort } : {};
-  });
-  // gugu-dev#1579 The level picked by hand on this box: undefined = not touched here (the start memory speaks), null = reset.
-  const [pickedEffortOverride, setPickedEffortOverride] = useState<string | null | undefined>(undefined);
-  const [issueMentionContexts, setIssueMentionContexts] = useState<Record<string, string>>({});
-  const setIssueMentionContext: InitialSessionState['setIssueMentionContext'] = (token, context) =>
-    setIssueMentionContexts((current) => {
-      if (context === null) {
-        const next = { ...current };
-        delete next[token];
-        return next;
-      }
-      return { ...current, [token]: context };
-    });
-  return {
-    prompt, setPrompt, mentionContext, setMentionContext, issueContext, setIssueContext,
-    permissionModeOverride, setPermissionModeOverride, issueContextEditorOpen, setIssueContextEditorOpen,
-    modelOverrides, setModelOverrides, fastModeDraft, setFastModeDraft, platformModelOverrides, setPlatformModelOverrides,
-    effortOverrides, setEffortOverrides, pickedEffortOverride, setPickedEffortOverride,
-    issueMentionContexts, setIssueMentionContexts, setIssueMentionContext,
-  };
-}
-
-function initialSessionModelSelection({
-  platformModel,
-  customSelection,
-  modelOverride,
-  modelOptions,
-  resolvedDefaultModel,
-  customReading,
-  agents,
-  providerId,
-}: {
-  platformModel: string | null;
-  customSelection: string | undefined;
-  modelOverride: string | undefined;
-  modelOptions: ReturnType<typeof useInitialSessionHarnessCatalog>['modelOptions'];
-  resolvedDefaultModel: string | null;
-  customReading: ReturnType<typeof useInitialSessionCustomSelection>['customReading'];
-  agents: AgentPayload[] | undefined;
-  providerId: AgentProviderId | null;
-}) {
-  // 选了平台模型就没有 harness 模型可言:模型由网关签发的 token 钉死,这里再报一个只会打架。
-  const model = platformModel
-    ? null
-    : customSelection ? customSelection
-    : modelOverride && modelOptions?.[modelOverride]
-      ? modelOverride
-      : resolvedDefaultModel;
-  const selectedCustom = customModelRefFromOption(customSelection);
-  const customConnection = selectedCustom && customReading.state === 'value' ? customReading.value.find(record => record.id === selectedCustom.connectionId) : undefined;
-  const customFeatures = customConnection?.models.find(({ id }) => id === selectedCustom?.modelId);
-  const customFastSupported = selectedCustom
-    ? customModelFastSupported(customConnection, selectedCustom.modelId ?? undefined, agents?.find((agent) => agent.id === providerId)) : undefined;
-  const runtimeModel = runtimeModelId(model) ?? null;
-  return { model, selectedCustom, customFeatures, customFastSupported, runtimeModel };
-}
-
-function useInitialSessionFastMode({
-  selectedCustom,
-  unattended,
-  platformModel,
-  capabilities,
-  providerId,
-  sessionpageSurface,
-  harnessCatalogState,
-  runtimeModel,
-  model,
-  fastModeDraft,
-  customFastSupported,
-}: {
-  selectedCustom: ReturnType<typeof customModelRefFromOption>;
-  unattended: boolean;
-  platformModel: string | null;
-  capabilities: AgentCapabilities | null | undefined;
-  providerId: AgentProviderId | null;
-  sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>;
-  harnessCatalogState: ReturnType<typeof useHarnessModelCatalog>['state'];
-  runtimeModel: string | null;
-  model: string | null;
-  fastModeDraft: boolean;
-  customFastSupported: ReturnType<typeof initialSessionModelSelection>['customFastSupported'];
-}) {
-  const targetFastCatalog = useTargetModelCatalog(
-    !selectedCustom && !unattended && !platformModel && agentOffersFastMode(capabilities) ? providerId : null,
-    sessionpageSurface,
-    harnessCatalogState.kind === 'ready' && harnessCatalogState.selected !== runtimeModel ? runtimeModel : null,
-  );
-  return {
-    fastMode: unattended ? undefined : draftFastMode({ enabled: fastModeDraft, capabilities, modelId: model, platformModel, customSupported: customFastSupported, catalog: targetFastCatalog ?? harnessCatalogState }),
-    tokenMultiplier: fastTokenMultiplier(capabilities, customFastSupported !== undefined),
-  };
-}
-
-function initialSessionEffortOptions({
-  harnessCatalogState,
-  capabilities,
-  staticModelsCapability,
-  platformCatalog,
-  customReading,
-  sessionpageSurface,
-  model,
-  platformModel,
-  providerId,
-  setEffortOverrides,
-}: {
-  harnessCatalogState: ReturnType<typeof useHarnessModelCatalog>['state'];
-  capabilities: AgentCapabilities | null | undefined;
-  staticModelsCapability: ReturnType<typeof useInitialSessionHarnessCatalog>['staticModelsCapability'];
-  platformCatalog: ReturnType<typeof usePlatformModelCatalog>;
-  customReading: ReturnType<typeof useInitialSessionCustomSelection>['customReading'];
-  sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>;
-  model: string | null;
-  platformModel: string | null;
-  providerId: AgentProviderId | null;
-  setEffortOverrides: Dispatch<SetStateAction<Record<string, string | null>>>;
-}) {
-  // 活目录 → 插件声明 → 静态表三级合成,与手机新建页共用同一个 resolveCreateEfforts(shared),
-  // ❌ 别在这里再展开一遍那三步 —— 两处各写一份就会漂。
-  const effortsFor = (targetModel: string | null, targetPlatform: string | null) => resolveComposerTargetEfforts({
-    state: harnessCatalogState,
-    effortCapability: capabilities?.effort,
-    staticModelsCapability,
-    model: targetModel,
-    platformModel: targetPlatform,
-    platformModels: platformCatalog.models,
-    customModels: customReading.state === 'value' ? customReading.value : undefined,
-    leg: sessionpageSurface,
-  });
-  const modelEfforts = effortsFor(model, platformModel);
-  const writeEffort = (targetModel: string | null, targetPlatform: string | null, nextEffort: string | null) => {
-    const key = effortKeyOf(providerId, targetModel, targetPlatform);
-    if (!key) return;
-    // null is an explicit reset; absence alone may inherit a remembered choice.
-    setEffortOverrides(current => ({ ...current, [key]: nextEffort || null }));
-  };
-  const effortKey = effortKeyOf(providerId, model, platformModel);
-  return { effortsFor, modelEfforts, writeEffort, effortKey };
-}
-
-function initialSessionRememberedEffort(
-  lastStartedConfiguration: Parameters<typeof resolveInitialModel>[2],
-  providerId: AgentProviderId | null,
-  model: string | null,
-  platformModel: string | null,
-  customDefaultEffort: string | null | undefined,
-) {
-  // 上次启动的档位只在**同一个模型**上继承。平台模型时 harness `model` 两边都空,只比它
-  // 会让所有付费模型共用一格(换个平台模型就继承了另一个的档),所以另比平台模型 id。
-  // `?? null` 不能省:记录里缺省是 `undefined`,而这里的 model/platformModel 是 `null`,
-  // 不归一的话 `undefined === null` 恒 false —— 平台模型那一支永远不命中,上次选的档记不住。
-  return lastStartedConfiguration?.provider === providerId &&
-    (lastStartedConfiguration.model ?? null) === model &&
-    (lastStartedConfiguration.platformModel ?? null) === platformModel
-    ? lastStartedConfiguration.effort
-    : customDefaultEffort;
-}
-
-function initialSessionEffortSelection({
-  selectedCustom,
-  customFeatures,
-  capabilities,
-  platformModel,
-  runtimeModel,
-  modelEfforts,
-  effortKey,
-  effortOverrides,
-  lastStartedConfiguration,
-  providerId,
-  model,
-  pickedEffortOverride,
-}: {
-  selectedCustom: ReturnType<typeof customModelRefFromOption>;
-  customFeatures: ReturnType<typeof initialSessionModelSelection>['customFeatures'];
-  capabilities: AgentCapabilities | null | undefined;
-  platformModel: string | null;
-  runtimeModel: string | null;
-  modelEfforts: ReturnType<typeof initialSessionEffortOptions>['modelEfforts'];
-  effortKey: ReturnType<typeof effortKeyOf>;
-  effortOverrides: Record<string, string | null>;
-  lastStartedConfiguration: Parameters<typeof resolveInitialModel>[2];
-  providerId: AgentProviderId | null;
-  model: string | null;
-  pickedEffortOverride: string | null | undefined;
-}) {
-  const customEfforts = selectedCustom ? customModelEfforts(customFeatures, capabilities?.effort) : null;
-  // A custom model whose levels the person set starts on the default they chose; "Automatic" starts on none.
-  const customDefaultEffort = selectedCustom && customFeatures?.efforts
-    ? customModelDefaultEffort(customFeatures, customEfforts) ?? null : undefined;
-  const effort = resolveInitialEffort(
-    selectedCustom || platformModel || runtimeModel ? modelEfforts : null,
-    effortKey
-      ? (effortOverrides[effortKey] !== undefined ? effortOverrides[effortKey] :
-        initialSessionRememberedEffort(lastStartedConfiguration, providerId, model, platformModel, customDefaultEffort))
-      : customDefaultEffort,
-    platformModel ? modelEfforts?.defaultId : undefined,
-  );
-  // gugu-dev#1579 (owner 2026-11-27 「B」) Only a level the person picked follows a model switch; the start memory keeps it
-  // across restarts, as `providerChosenByUser` keeps whether the engine was theirs.
-  const pickedEffort = pickedEffortOverride !== undefined
-    ? pickedEffortOverride ?? undefined
-    : lastStartedConfiguration?.provider === providerId ? lastStartedConfiguration.pickedEffort : undefined;
-  return { effort, pickedEffort };
-}
-
-function useInitialSessionPermissions({
-  platformModel,
-  selectedCustom,
-  providerId,
-  machine,
-  capabilities,
-  sessionpageSurface,
-  model,
-  unattended,
-  autoApproveByDefault,
-  lastStartedConfiguration,
-  permissionModeOverride,
-}: {
-  platformModel: string | null;
-  selectedCustom: ReturnType<typeof customModelRefFromOption>;
-  providerId: AgentProviderId | null;
-  machine: InitialSessionState['machine'];
-  capabilities: AgentCapabilities | null | undefined;
-  sessionpageSurface: ReturnType<typeof sessionpageLegForCreation>;
-  model: string | null;
-  unattended: boolean;
-  autoApproveByDefault: boolean;
-  lastStartedConfiguration: Parameters<typeof resolveInitialModel>[2];
-  permissionModeOverride: GuguPermissionMode | null;
-}) {
-  const { auth: reviewAuth } = useAgentAuthStatus(!platformModel && !selectedCustom ? providerId : null, undefined, { machine });
-  const autoReviewCostSource: ReviewCostSource = platformModel ? 'platform' : selectedCustom ? 'api-key'
-    : reviewAuth?.status.kind === 'authenticated' ? reviewAuth.status.credentialKind ?? 'unknown' : 'unknown';
-  const permissionModeMap = capabilities?.autoApprove.modes;
-  const permissionOptions = usePermissionMenu({ provider: providerId, leg: sessionpageSurface, modeMap: permissionModeMap, machine,
-    model: platformModel ? (platformModel.startsWith('platform:') ? platformModel : 'platform:' + platformModel) : model });
-  const { permissionMode, autoApprove } = draftPermissionMode({
-    capabilities,
-    providerId,
-    unattended,
-    autoApproveByDefault,
-    lastStartedConfiguration,
-    permissionModeOverride,
-    sessionpageSurface,
-  });
-  return { permissionOptions, permissionModeMap, autoReviewCostSource, permissionMode, autoApprove };
-}
-
-function initialSessionProviderActions({
-  setFastModeDraft,
-  setProviderOverride,
-  updateMemory,
-  updateMemoryAsync,
-  editingStoredRecord,
-  providerId,
-  providerChosenByUser,
-  memory,
-  model,
-  effort,
-  pickedEffort,
-  platformModel,
-  permissionMode,
-}: {
-  setFastModeDraft: Dispatch<SetStateAction<boolean>>;
-  setProviderOverride: ReturnType<typeof useEffectiveProvider>['setProviderOverride'];
-  updateMemory: ReturnType<typeof useInitialSessionOrigin>['updateMemory'];
-  updateMemoryAsync: ReturnType<typeof useInitialSessionOrigin>['updateMemoryAsync'];
-  editingStoredRecord: boolean;
-  providerId: AgentProviderId | null;
-  providerChosenByUser: boolean;
-  memory: ReturnType<typeof useInitialSessionOrigin>['memory'];
-  model: string | null;
-  effort: string | null;
-  pickedEffort: string | undefined;
-  platformModel: string | null;
-  permissionMode: GuguPermissionMode;
-}): Pick<InitialSessionState, 'setProvider' | 'rememberStartedConfiguration'> {
-  return {
-    setProvider: (next) => {
-      setFastModeDraft(false);
-      setProviderOverride(next);
-      // 点一下就记住 —— ❌ 不等到「发送成功」:用户点完换个页面是常态,而那时还没有会话可记。
-      if (next && !editingStoredRecord) updateMemory({ lastPicked: next });
-    },
-    rememberStartedConfiguration: async (sessionId) => {
-      if (sessionId && pickedEffort) rememberPickedEffort(sessionId, pickedEffort);
-      if (!providerId) return;
-      // 真启动过的那一家同样算「用户选的」(除非它是出厂偏好猜出来的),同步进上面那一格,
-      // 两份记忆就不会一新一旧地分叉。
-      await updateMemoryAsync({
-        lastPicked: providerChosenByUser && !editingStoredRecord ? providerId : memory?.lastPicked ?? null,
-        lastStarted: {
-          provider: providerId,
-          ...(model && { model }),
-          ...(effort && { effort }),
-          ...(pickedEffort && { pickedEffort }),
-          ...(platformModel && { platformModel }),
-          providerChosenByUser,
-          permissionMode,
-        },
-      });
-    },
-  };
-}
-
-function initialSessionModelActions({
-  setFastModeDraft,
-  providerId,
-  setPlatformModelOverrides,
-  writeEffort,
-  setPickedEffortOverride,
-  setModelOverrides,
-  modelEfforts,
-  effortsFor,
-  model,
-  platformModel,
-  translate,
-}: {
-  setFastModeDraft: Dispatch<SetStateAction<boolean>>;
-  providerId: AgentProviderId | null;
-  setPlatformModelOverrides: Dispatch<SetStateAction<Record<string, string | null>>>;
-  writeEffort: ReturnType<typeof initialSessionEffortOptions>['writeEffort'];
-  setPickedEffortOverride: Dispatch<SetStateAction<string | null | undefined>>;
-  setModelOverrides: Dispatch<SetStateAction<Record<string, string>>>;
-  modelEfforts: ReturnType<typeof initialSessionEffortOptions>['modelEfforts'];
-  effortsFor: ReturnType<typeof initialSessionEffortOptions>['effortsFor'];
-  model: string | null;
-  platformModel: string | null;
-  translate: InitialSessionTranslate;
-}): Pick<InitialSessionState, 'setModel' | 'setPlatformModel' | 'effortOptions' | 'effortOptionsForModel' | 'setEffort'> {
-  return {
-    setModel: (nextModel, nextEffort, effortPicked) => {
-      setFastModeDraft(false);
-      if (!providerId) return;
-      // 选 harness 模型同时就是「这条会话不上平台」的表态,agent 级默认值不再回来顶掉它。
-      setPlatformModelOverrides((current) => ({ ...current, [providerId]: null }));
-      if (nextEffort !== undefined) writeEffort(nextModel, null, nextEffort);
-      if (effortPicked && nextEffort) setPickedEffortOverride(nextEffort);
-      setModelOverrides((current) => {
-        if (!nextModel) {
-          const next = { ...current };
-          delete next[providerId];
-          return next;
-        }
-        return { ...current, [providerId]: nextModel };
-      });
-    },
-    setPlatformModel: (nextModel, nextEffort, effortPicked) => {
-      setFastModeDraft(false);
-      if (!providerId) return;
-      setPlatformModelOverrides((current) => ({ ...current, [providerId]: nextModel }));
-      if (nextEffort !== undefined) writeEffort(null, nextModel, nextEffort);
-      if (effortPicked && nextEffort) setPickedEffortOverride(nextEffort);
-    },
-    // 档名走词表 —— 插件那份是硬编码中文,原样摆出来英文壳里就漏中文(见 effort-options.ts)。
-    effortOptions: localizeEffortOptions(modelEfforts?.options ?? null, translate),
-    effortOptionsForModel: (optionId) => {
-      const selection = composerModelSelection(optionId);
-      const resolved = selection.source === 'platform'
-        ? effortsFor(null, selection.modelId)
-        : effortsFor(selection.modelId, null);
-      return localizeEffortOptions(resolved?.options ?? null, translate);
-    },
-    setEffort: nextEffort => {
-      setPickedEffortOverride(nextEffort || null);
-      writeEffort(model, platformModel, nextEffort);
-    },
-  };
-}
-
-function initialSessionContextActions({
-  contextSelection,
-  providerId,
-  platformModel,
-  model,
-  draft,
-  setLocalContextSelection,
-}: {
-  contextSelection: ReturnType<typeof useInitialSessionOrigin>['contextSelection'];
-  providerId: AgentProviderId | null;
-  platformModel: string | null;
-  model: string | null;
-  draft: InitialSessionStateOptions['draft'];
-  setLocalContextSelection: ReturnType<typeof useInitialSessionOrigin>['setLocalContextSelection'];
-}): Pick<InitialSessionState, 'contextChoice' | 'setContextChoice' | 'clearSubmittedContextChoice'> {
-  return {
-    contextChoice: contextSelection?.provider === providerId
-      && contextSelection.choice.model === composerSelectedOptionId({ platformModel, model })
-      ? contextSelection.choice : undefined,
-    setContextChoice: (choice) => {
-      const selection = { provider: providerId, choice };
-      if (draft) draft.setContextSelection(selection);
-      else setLocalContextSelection(selection);
-    },
-    clearSubmittedContextChoice: contextSelection && (() => {
-      if (draft) draft.clearSubmittedContextSelection(contextSelection);
-      else setLocalContextSelection(current => current === contextSelection ? undefined : current);
-    }),
-  };
-}
-
-export function useInitialSessionState(
-  projectId?: string,
-  initialProvider?: AgentProviderId,
-  autoApproveByDefault = DEFAULT_SESSION_AUTO_APPROVE,
-  options: InitialSessionStateOptions = {}
-): InitialSessionState {
-  const {
-    resetPromptOnProjectChange = true,
-    unattended = false,
-    initialPrompt = '',
-    draft,
-    dispatchesToChat = false,
-  } = options;
-  const { translate } = useSessionMessages();
-  const {
-    memory, updateMemory, updateMemoryAsync, lastStartedConfiguration, editingStoredRecord,
-    terminalEnabled, handed, setLocalContextSelection, contextSelection, setSessionViewOverride,
-    remoteHost, machine, remoteGeneralOnly, preferredSessionpageLeg, providerId, setProviderOverride,
-    providerError, providerChosenByUser, providerKnown, agentsReading, agents,
-  } = useInitialSessionOrigin(initialProvider, options, draft);
-  const {
-    prompt, setPrompt, mentionContext, setMentionContext, issueContext, setIssueContext,
-    permissionModeOverride, setPermissionModeOverride, issueContextEditorOpen, setIssueContextEditorOpen,
-    modelOverrides, setModelOverrides, fastModeDraft, setFastModeDraft, platformModelOverrides, setPlatformModelOverrides,
-    effortOverrides, setEffortOverrides, pickedEffortOverride, setPickedEffortOverride,
-    issueMentionContexts, setIssueMentionContexts, setIssueMentionContext,
-  } = useInitialSessionDraftSettings(draft, initialPrompt, handed);
-  const {
-    attachments, attachmentEditSeq, enqueueAttachments, pendingAttachmentFiles, dropAttachment,
-    placeAttachments, prepareAttachments, retryAttachment, setAttachments, takeDraft,
-  } = useInitialDraftAttachments(draft, translate);
-  useInitialSessionProjectReset(projectId, () => {
-    if (resetPromptOnProjectChange) {
-      // ❌ 不清 providerOverride:agent 选的是「谁来干」,不是项目的属性。从前这里连它一起清,
-      // 于是「点了 Claude、还没发送、换个项目」就退回出厂偏好(#5973 报票人踩的正是这一类)。
-      setPrompt('');
-      setModelOverrides({});
-      setPlatformModelOverrides({});
-      setEffortOverrides({});
-      setPickedEffortOverride(undefined);
-    }
-    setIssueContext(null);
-    setPermissionModeOverride(null);
-    setIssueContextEditorOpen(false);
-    setIssueMentionContexts({});
-  });
-
-  const resolvedCapabilities = agents?.find((agent) => agent.id === providerId)?.capabilities;
-  // An unavailable provider can be retained for its diagnostic, but its payload may be partial.
-  // Treat capabilities as absent so model/permission controls fail closed and the error can render.
-  const capabilities = providerError ? null : resolvedCapabilities;
-  const modelOverride = providerId ? modelOverrides[providerId] : undefined;
-  // 「去登录」要跳资源库的智能体抽屉(#6100),所以这条状态 hook 也需要导航。
-  const { navigate } = useNavigate();
-  const { sessionViewOffered, sessionpageSurface, sessionView, sessionViewLock } = initialSessionView(
-    capabilities, preferredSessionpageLeg, dispatchesToChat, remoteGeneralOnly, terminalEnabled,
-  );
-  const { harnessCatalog, harnessCatalogState, modelOptions, staticModelsCapability, resolvedDefaultModel } =
-    useInitialSessionHarnessCatalog(providerId, sessionpageSurface, capabilities, lastStartedConfiguration);
-  const { customReading, customSelection } = useInitialSessionCustomSelection({
-    machine, providerId, lastStartedConfiguration, modelOverride, platformModelOverrides,
-  });
-  const platformCatalog = usePlatformModelCatalog(providerId, sessionpageSurface);
-  const { harnessDefaultCredential, signInTarget, legLoginGate, needsVendorLogin } = useInitialSessionHarnessLogin({
-    providerId, sessionpageSurface, capabilities, agents, harnessCatalogState, resolvedDefaultModel,
-  });
-  const platformModel = initialSessionPlatformSelection({
-    needsVendorLogin, harnessCatalogState, harnessDefaultCredential, customSelection,
-    platformCatalog, providerId, platformModelOverrides, lastStartedConfiguration,
-  });
-  // Named once the list is read (the provider is chosen only then, `providerKnown`); a retired agent keeps its id.
-  const agentDisplayName = composerOwnTierAgentName(agents ?? null, providerId);
-  const { machineUnreachable, modelKnown, guguRouteUnknown, harnessNoticeMessage } = initialSessionCatalogStatus({
-    providerKnown, providerId, providerError, platformCatalog, remoteHost, needsVendorLogin,
-    platformModel, harnessCatalogState, harnessDefaultCredential, agentDisplayName, translate,
-  });
-
-  // 切到一家**强制登录**的 harness 时,给一次提示并留一条退路(spec: harness-vendor-account)。
-  // 判据本体在上面 `needsVendorLogin`。
-  const vendorLoginMethods = legLoginGate.methodNames;
-  const showHarnessLoginRequired = useShowModal('harnessLoginRequiredModal');
-  const { cliLoginMethod, connections, openAgentAccount } =
-    useInitialSessionAccountPanel(signInTarget, providerId, agents, machine);
-  useInitialSessionVendorLoginNotice({
-    providerId, needsVendorLogin, agentDisplayName, agents, setProviderOverride,
-    showHarnessLoginRequired, cliLoginMethod, openAgentAccount, vendorLoginMethods,
-  });
   const harnessNotice = harnessNoticeMessage
     ? translate(harnessNoticeMessage.key, harnessNoticeMessage.values)
     : null;
@@ -1718,16 +904,68 @@ export function useInitialSessionState(
     harnessCatalogState,
     translate,
   });
-  const { platformCatalogNotice, platformNotice } =
-    initialSessionPlatformNotice(platformCatalog, harnessCatalogState, machineUnreachable, translate);
-  const harnessNoticeDetail = useInitialSessionHarnessNotice({
-    harnessCatalogState, harnessNoticeMessage, harnessNotice, guguRouteUnknown,
-    navigate, providerId, machine, harnessSignIn, agentDisplayName, sessionpageSurface, translate,
-  });
-  useInitialSessionReadNotices({
-    machine, providerId, sessionpageSurface, platformCatalog, platformCatalogNotice,
-    platformNotice, providerError, agentsReading, harnessCatalog, translate,
-  });
+  // 一行说明,不是弹窗也不是阻断:分组为什么不在,用户有权知道 —— 主进程给原因码,这里翻成人话。
+  // ❌ 不再原样转达主进程的原话:mac1 实测它可以是 `net::ERR_PROXY_CONNECTION_FAILED`(#6473 后续)。
+  //
+  // owner 2026-08-21:平台分组**没给这个引擎**时原先直接返回 null —— 一句解释都没有。可模型本
+  // 就分「本地配的」和「咕咕提供的」两类(product spec「模型来源与 UI」),两类都拿
+  // 不出来却一声不吭,用户看到的只是「模型选择器不见了」,读上去像界面坏了。所以分组不在时一定有
+  // 一句定性 ——「没给这个引擎」也是宿主报的一个原因码(`not-routable`)。
+  // ❌ 别再在这里自己编一句「咕咕模型尚未对 X 开通」:原来「已安排」那一面关掉分组时就这么写,
+  //    而那时咕咕的模型明明对 X 开着,是界面自己没去读。
+  // 宿主报的是原因码,这里按界面语言说成人话;认不出的原文(老版本宿主)❌ 上屏。
+  // 机器没连上时同理:咕咕模型的目录也是问那台机器要的,问不到是机器离线的结果,❌ 说成「模型列表尚未就绪」再给个「重试」。
+  // The sentence explains an empty picker. A harness with its own models and no Gugu group (Kiro, Antigravity) is not one.
+  const ownModelsOnly = guguReasonInText(platformCatalog.catalogError ?? '') === 'not-routable'
+    && harnessCatalogState.kind === 'ready' && harnessCatalogState.models.length > 0;
+  const platformCatalogNotice = machineUnreachable || ownModelsOnly ? null : guguCatalogNotice(platformCatalog.catalogError, translate);
+  const platformNotice = platformCatalogNotice?.text ?? null;
+  const harnessNoticeDetail = harnessCatalogState.kind === 'unavailable' ? harnessCatalogState.reason : null;
+  // The catalog carries the verified failure fact; provider identity cannot diagnose its cause.
+  const catalogStartupFailure = harnessCatalogState.kind === 'unavailable' && isCodexStartupFailure(harnessCatalogState);
+  const upgradeCodex = catalogStartupFailure && codexNeedsUpgrade(harnessCatalogState);
+  const openInstaller = () => {
+    if (!providerId) return;
+    openAgentAppDetail(navigate, providerId);
+  };
+  const harnessAction = upgradeCodex || harnessNoticeMessage?.action === 'install'
+    ? (!machine && providerId ? { label: translate('taskError.runtimeUpgradeOpenInstaller', { harnessName: agentDisplayName }), onClick: openInstaller } : undefined)
+    : harnessNoticeMessage?.action === 'login'
+      ? (harnessSignIn ? { label: translate('harnessLogin.signIn'), onClick: () => harnessSignIn() } : undefined)
+      : harnessNoticeMessage?.action === 'retry' && providerId
+        ? { label: translate('harnessCatalog.retry'), onClick: () => { void forceRefreshHarnessModelCatalog(providerId, sessionpageSurface, machine).catch((error: unknown) => log.error('Model catalog retry failed', { error })); } }
+        : undefined;
+  useSessionInputNotice(`session-catalog:${machine ?? 'local'}:${providerId ?? 'none'}:${sessionpageSurface}`, guguRouteUnknown
+    ? undefined
+    : !harnessNoticeMessage ? null
+    : harnessCatalogState.kind === 'unknown' ? undefined : {
+      title: catalogStartupFailure ? sessionStartupFailureCopy(harnessCatalogState, translate) : harnessNotice ?? undefined,
+      ...(harnessNoticeMessage.cause ? { description: harnessNoticeMessage.cause } : {}),
+      ...(harnessNoticeDetail ? { detail: { label: translate('harnessCatalog.causeDetail'), text: harnessNoticeDetail } } : {}),
+      tier: 'error', action: harnessAction,
+      diagnostic: harnessNoticeDetail ?? undefined,
+    });
+  useSessionInputNotice(`session-platform-catalog:${machine ?? 'local'}:${providerId ?? 'none'}:${sessionpageSurface}`,
+    platformCatalogNotice?.retryable ? {
+      title: platformNotice ?? undefined, diagnostic: platformCatalog.catalogError,
+      action: { label: translate('harnessCatalog.retry'), onClick: () => platformCatalog.retry() },
+    } : null);
+  useSessionInputNotice(`session-provider:${machine ?? 'local'}:${providerId ?? 'none'}`, providerError ? {
+    title: providerError,
+  } : null);
+  // The agents offered and this agent's model list stay what was read before when their re-read fails: said with a retry
+  // (❌ the old list as current). Not read at all is the provider / catalog notices above.
+  const { t: common } = useTranslation('common');
+  // A harness re-read failure already raised the Gugu-models retry notice above (its catalog counts the harness): said once.
+  const keptReadFailure = (agentsReading.state === 'value' ? agentsReading.error : null)
+    ?? (platformCatalogNotice?.retryable ? null : harnessCatalog.refreshFailed);
+  useSessionInputNotice(`session-kept-reads:${machine ?? 'local'}:${providerId ?? 'none'}:${sessionpageSurface}`, keptReadFailure ? {
+    title: common('staleRead.failed'), tier: 'warning', diagnostic: keptReadFailure.message,
+    action: { label: common('staleRead.retry'), onClick: () => {
+      void agentsMetadata.refresh(machine);
+      if (providerId) void harnessModelCatalog.refresh(machine, providerId, sessionpageSurface);
+    } },
+  } : null);
 
   /**
    * ⚠️ **这里原来有一条右下角 toast:「{name} 未登录」。2026-08-28 去掉了(owner 定)。**
@@ -1743,45 +981,97 @@ export function useInitialSessionState(
    * ❌ 别把它加回来:`byokLoginOptional` 这个判据还留着,但它现在只用来**闭掉**那句
    * 「尚未安装/未登录」的行内说明(见上面 `harnessNoticeMessage`),不再驱动任何弹出物。
    */
-  const { model, selectedCustom, customFeatures, customFastSupported, runtimeModel } = initialSessionModelSelection({
-    platformModel, customSelection, modelOverride, modelOptions, resolvedDefaultModel, customReading, agents, providerId,
+  // 选了平台模型就没有 harness 模型可言:模型由网关签发的 token 钉死,这里再报一个只会打架。
+  const model = platformModel
+    ? null
+    : customSelection ? customSelection
+    : modelOverride && modelOptions?.[modelOverride]
+      ? modelOverride
+      : resolvedDefaultModel;
+  const selectedCustom = customModelRefFromOption(customSelection);
+  const customConnection = selectedCustom && customReading.state === 'value' ? customReading.value.find(record => record.id === selectedCustom.connectionId) : undefined;
+  const customFeatures = customConnection?.models.find(({ id }) => id === selectedCustom?.modelId);
+  const customFastSupported = selectedCustom
+    ? customModelFastSupported(customConnection, selectedCustom.modelId ?? undefined, agents?.find((agent) => agent.id === providerId)) : undefined;
+  const runtimeModel = runtimeModelId(model) ?? null;
+  const targetFastCatalog = useTargetModelCatalog(
+    !selectedCustom && !unattended && !platformModel && agentOffersFastMode(capabilities) ? providerId : null,
+    sessionpageSurface,
+    harnessCatalogState.kind === 'ready' && harnessCatalogState.selected !== runtimeModel ? runtimeModel : null,
+  );
+  // 活目录 → 插件声明 → 静态表三级合成,与手机新建页共用同一个 resolveCreateEfforts(shared),
+  // ❌ 别在这里再展开一遍那三步 —— 两处各写一份就会漂。
+  const effortsFor = (targetModel: string | null, targetPlatform: string | null) => resolveComposerTargetEfforts({
+    state: harnessCatalogState,
+    effortCapability: capabilities?.effort,
+    staticModelsCapability,
+    model: targetModel,
+    platformModel: targetPlatform,
+    platformModels: platformCatalog.models,
+    customModels: customReading.state === 'value' ? customReading.value : undefined,
+    leg: sessionpageSurface,
   });
-  const { fastMode, tokenMultiplier } = useInitialSessionFastMode({
-    selectedCustom, unattended, platformModel, capabilities, providerId, sessionpageSurface,
-    harnessCatalogState, runtimeModel, model, fastModeDraft, customFastSupported,
+  const modelEfforts = effortsFor(model, platformModel);
+  const customEfforts = selectedCustom ? customModelEfforts(customFeatures, capabilities?.effort) : null;
+  const writeEffort = (targetModel: string | null, targetPlatform: string | null, nextEffort: string | null) => {
+    const key = effortKeyOf(providerId, targetModel, targetPlatform);
+    if (!key) return;
+    // null is an explicit reset; absence alone may inherit a remembered choice.
+    setEffortOverrides(current => ({ ...current, [key]: nextEffort || null }));
+  };
+  const effortKey = effortKeyOf(providerId, model, platformModel);
+  // A custom model whose levels the person set starts on the default they chose; "Automatic" starts on none.
+  const customDefaultEffort = selectedCustom && customFeatures?.efforts
+    ? customModelDefaultEffort(customFeatures, customEfforts) ?? null : undefined;
+  const effort = resolveInitialEffort(
+    selectedCustom || platformModel || runtimeModel ? modelEfforts : null,
+    effortKey
+      ? (effortOverrides[effortKey] !== undefined ? effortOverrides[effortKey] :
+        // 上次启动的档位只在**同一个模型**上继承。平台模型时 harness `model` 两边都空,只比它
+        // 会让所有付费模型共用一格(换个平台模型就继承了另一个的档),所以另比平台模型 id。
+        // `?? null` 不能省:记录里缺省是 `undefined`,而这里的 model/platformModel 是 `null`,
+        // 不归一的话 `undefined === null` 恒 false —— 平台模型那一支永远不命中,上次选的档记不住。
+        (lastStartedConfiguration?.provider === providerId &&
+        (lastStartedConfiguration.model ?? null) === model &&
+        (lastStartedConfiguration.platformModel ?? null) === platformModel
+          ? lastStartedConfiguration.effort
+          : customDefaultEffort))
+      : customDefaultEffort,
+    platformModel ? modelEfforts?.defaultId : undefined,
+  );
+  // gugu-dev#1579 (owner 2026-11-27 「B」) Only a level the person picked follows a model switch; the start memory keeps it
+  // across restarts, as `providerChosenByUser` keeps whether the engine was theirs.
+  const pickedEffort = pickedEffortOverride !== undefined
+    ? pickedEffortOverride ?? undefined
+    : lastStartedConfiguration?.provider === providerId ? lastStartedConfiguration.pickedEffort : undefined;
+  const { auth: reviewAuth } = useAgentAuthStatus(!platformModel && !selectedCustom ? providerId : null, undefined, { machine });
+  const autoReviewCostSource: ReviewCostSource = platformModel ? 'platform' : selectedCustom ? 'api-key'
+    : reviewAuth?.status.kind === 'authenticated' ? reviewAuth.status.credentialKind ?? 'unknown' : 'unknown';
+  const permissionModeMap = capabilities?.autoApprove.modes;
+  const permissionOptions = usePermissionMenu({ provider: providerId, leg: sessionpageSurface, modeMap: permissionModeMap, machine,
+    model: platformModel ? (platformModel.startsWith('platform:') ? platformModel : 'platform:' + platformModel) : model });
+  const { permissionMode, autoApprove } = draftPermissionMode({
+    capabilities,
+    providerId,
+    unattended,
+    autoApproveByDefault,
+    lastStartedConfiguration,
+    permissionModeOverride,
+    sessionpageSurface,
   });
-  const { effortsFor, modelEfforts, writeEffort, effortKey } = initialSessionEffortOptions({
-    harnessCatalogState, capabilities, staticModelsCapability, platformCatalog, customReading,
-    sessionpageSurface, model, platformModel, providerId, setEffortOverrides,
-  });
-  const { effort, pickedEffort } = initialSessionEffortSelection({
-    selectedCustom, customFeatures, capabilities, platformModel, runtimeModel, modelEfforts, effortKey,
-    effortOverrides, lastStartedConfiguration, providerId, model, pickedEffortOverride,
-  });
-  const { permissionOptions, permissionModeMap, autoReviewCostSource, permissionMode, autoApprove } =
-    useInitialSessionPermissions({
-      platformModel, selectedCustom, providerId, machine, capabilities, sessionpageSurface, model,
-      unattended, autoApproveByDefault, lastStartedConfiguration, permissionModeOverride,
-    });
 
-  const { setProvider, rememberStartedConfiguration } = initialSessionProviderActions({
-    setFastModeDraft, setProviderOverride, updateMemory, updateMemoryAsync, editingStoredRecord,
-    providerId, providerChosenByUser, memory, model, effort, pickedEffort, platformModel, permissionMode,
-  });
-  const { setModel, setPlatformModel, effortOptions, effortOptionsForModel, setEffort } = initialSessionModelActions({
-    setFastModeDraft, providerId, setPlatformModelOverrides, writeEffort, setPickedEffortOverride, setModelOverrides,
-    modelEfforts, effortsFor, model, platformModel, translate,
-  });
-  const { contextChoice, setContextChoice, clearSubmittedContextChoice } = initialSessionContextActions({
-    contextSelection, providerId, platformModel, model, draft, setLocalContextSelection,
-  });
 
   return {
     providerKnown,
     modelKnown,
     acceptsImageAttachments: !selectedCustom || customModelAcceptsImages(customFeatures),
     provider: providerId,
-    setProvider,
+    setProvider: (next) => {
+      setFastModeDraft(false);
+      setProviderOverride(next);
+      // 点一下就记住 —— ❌ 不等到「发送成功」:用户点完换个页面是常态,而那时还没有会话可记。
+      if (next && !editingStoredRecord) updateMemory({ lastPicked: next });
+    },
     projectId,
     prompt,
     setPrompt,
@@ -1795,12 +1085,36 @@ export function useInitialSessionState(
     issueContextEditorOpen,
     setIssueContextEditorOpen,
     model,
-    setModel,
+    setModel: (nextModel, nextEffort, effortPicked) => {
+      setFastModeDraft(false);
+      if (!providerId) return;
+      // 选 harness 模型同时就是「这条会话不上平台」的表态,agent 级默认值不再回来顶掉它。
+      setPlatformModelOverrides((current) => ({ ...current, [providerId]: null }));
+      if (nextEffort !== undefined) writeEffort(nextModel, null, nextEffort);
+      if (effortPicked && nextEffort) setPickedEffortOverride(nextEffort);
+      setModelOverrides((current) => {
+        if (!nextModel) {
+          const next = { ...current };
+          delete next[providerId];
+          return next;
+        }
+        return { ...current, [providerId]: nextModel };
+      });
+    },
     platformModels: platformCatalog.models,
     platformModel,
-    contextChoice,
-    setContextChoice,
-    clearSubmittedContextChoice,
+    contextChoice: contextSelection?.provider === providerId
+      && contextSelection.choice.model === composerSelectedOptionId({ platformModel, model })
+      ? contextSelection.choice : undefined,
+    setContextChoice: (choice) => {
+      const selection = { provider: providerId, choice };
+      if (draft) draft.setContextSelection(selection);
+      else setLocalContextSelection(selection);
+    },
+    clearSubmittedContextChoice: contextSelection && (() => {
+      if (draft) draft.clearSubmittedContextSelection(contextSelection);
+      else setLocalContextSelection(current => current === contextSelection ? undefined : current);
+    }),
     platformNotice,
     // 只有过一会儿可能自己好的原因值得重试;其余原因是配置事实,重试也不会变。
     retryPlatformCatalog: platformCatalogNotice?.retryable ? platformCatalog.retry : undefined,
@@ -1812,23 +1126,56 @@ export function useInitialSessionState(
     harnessSignIn,
     connectionPanel: connections.panel,
     harnessModelUnlock,
-    setPlatformModel,
-    effortOptions,
-    effortOptionsForModel,
+    setPlatformModel: (nextModel, nextEffort, effortPicked) => {
+      setFastModeDraft(false);
+      if (!providerId) return;
+      setPlatformModelOverrides((current) => ({ ...current, [providerId]: nextModel }));
+      if (nextEffort !== undefined) writeEffort(null, nextModel, nextEffort);
+      if (effortPicked && nextEffort) setPickedEffortOverride(nextEffort);
+    },
+    // 档名走词表 —— 插件那份是硬编码中文,原样摆出来英文壳里就漏中文(见 effort-options.ts)。
+    effortOptions: localizeEffortOptions(modelEfforts?.options ?? null, translate),
+    effortOptionsForModel: (optionId) => {
+      const selection = composerModelSelection(optionId);
+      const resolved = selection.source === 'platform'
+        ? effortsFor(null, selection.modelId)
+        : effortsFor(selection.modelId, null);
+      return localizeEffortOptions(resolved?.options ?? null, translate);
+    },
     effort,
     permissionOptions,
     permissionModeMap,
     autoReviewCostSource,
-    fastMode,
+    fastMode: unattended ? undefined : draftFastMode({ enabled: fastModeDraft, capabilities, modelId: model, platformModel, customSupported: customFastSupported, catalog: targetFastCatalog ?? harnessCatalogState }),
     setFastMode: setFastModeDraft,
-    fastTokenMultiplier: tokenMultiplier,
+    fastTokenMultiplier: fastTokenMultiplier(capabilities, customFastSupported !== undefined),
     defaultEffort: modelEfforts?.defaultId ?? null,
     pickedEffort,
-    setEffort,
-    rememberStartedConfiguration,
+    setEffort: nextEffort => {
+      setPickedEffortOverride(nextEffort || null);
+      writeEffort(model, platformModel, nextEffort);
+    },
+    rememberStartedConfiguration: async (sessionId) => {
+      if (sessionId && pickedEffort) rememberPickedEffort(sessionId, pickedEffort);
+      if (!providerId) return;
+      // 真启动过的那一家同样算「用户选的」(除非它是出厂偏好猜出来的),同步进上面那一格,
+      // 两份记忆就不会一新一旧地分叉。
+      await updateMemoryAsync({
+        lastPicked: providerChosenByUser && !editingStoredRecord ? providerId : memory?.lastPicked ?? null,
+        lastStarted: {
+          provider: providerId,
+          ...(model && { model }),
+          ...(effort && { effort }),
+          ...(pickedEffort && { pickedEffort }),
+          ...(platformModel && { platformModel }),
+          providerChosenByUser,
+          permissionMode,
+        },
+      });
+    },
     sessionView,
     setSessionView: setSessionViewOverride,
-    sessionViewOffered,
+    sessionViewOffered: sessionViewOffered && terminalEnabled,
     sessionViewLock,
     providerSelectionSurface: sessionpageSurface,
     machine,
@@ -1839,12 +1186,20 @@ export function useInitialSessionState(
     dropAttachment,
     placeAttachments,
     prepareAttachments,
-    retryAttachment,
+    retryAttachment: placements.retry,
     setAttachments,
     draft,
     takeDraft: draft ? takeDraft : undefined,
     issueMentionContexts,
-    setIssueMentionContext,
+    setIssueMentionContext: (token, context) =>
+      setIssueMentionContexts((current) => {
+        if (context === null) {
+          const next = { ...current };
+          delete next[token];
+          return next;
+        }
+        return { ...current, [token]: context };
+      }),
   };
 }
 
@@ -1899,14 +1254,49 @@ interface InitialSessionFieldProps {
   canSubmit?: boolean;
 }
 
-type InitialSessionTranslate = ReturnType<typeof useSessionMessages>['translate'];
-
-function useInitialSessionAgentOptions(
-  agents: AgentPayload[] | null,
-  state: Pick<InitialSessionState, 'providerSelectionSurface'>,
-  remoteCreateForActions: boolean,
-  translate: InitialSessionTranslate,
-) {
+export function InitialSessionField({
+  state,
+  linkedIssue,
+  includeIssueContextByDefault,
+  enableMentions = true,
+  onPromptBlur,
+  placeholder,
+  verb,
+  textareaClassName,
+  showAutoApproveToggle = true,
+  enableAttachments = true,
+  onSubmit,
+  canSubmit = false,
+}: InitialSessionFieldProps) {
+  const { translate } = useSessionMessages();
+  const { navigate } = useNavigate();
+  const editorApiRef = useRef<PromptEditorRef | null>(null);
+  const syncingEditorTextRef = useRef(false);
+  const localMentionItemsRef = useRef<MentionItem[]>([]);
+  const { value: promptLibrary, overrides } = usePromptLibrary();
+  const { options: harnessModelOptions, refresh: refreshHarnessModels, preparation, state: harnessCatalogState } = useHarnessModelOptions(state.provider, sessionpageLegOfView(state.sessionView));
+  const modelPreparationNotice = useCodexPreparationNotice(preparation);
+  const agentsReading = useAgents();
+  const agents = agentsReading.state === 'value' ? agentsReading.value : null;
+  const remoteHost = useLibraryHost().remote;
+  const remoteCreateForActions = remoteHost !== null;
+  // Whether the agent list will answer here (a place is held for it). #6264 a machine not connected is not asked: nothing
+  // is held for it (why it is unreachable is the machine's notice).
+  const agentOptionsLoading = !state.providerKnown && agentsReading.state !== 'error' && remoteHost?.online !== false;
+  const { byEngine: agentCreationToolsByEngine, renderMentionIcon: renderAgentMentionIcon } = useSessionAgentCreationTools();
+  const selectedAgentName = composerOwnTierAgentName(agents, state.provider);
+  // owner:平台额度这件事在 UI 上的核心标志,就是 composer 的模型下拉里多出咕咕提供的模型。
+  // 它们与用户自己那档并列在同一个下拉里(不是另开一个选择器),每条自带积分标注。
+  //
+  // 一张平的清单(owner 11-25):咕咕的模型不带标签,用户自己配的行带标签(Coding Plan 写家名、按量 key 写域名)。
+  // 翻译与图标由装配那边给成品 —— `platform-model-options` 自己不碰 i18n(它同时被黑盒 e2e 引用),
+  // 也够不到 React。
+  // 装配在 `useComposerModelOptions` 里(@@@composer-model-assembly),两个入口共用一份。
+  const modelOptions = useComposerModelOptions(
+    harnessModelOptions,
+    state.platformModels,
+    state.provider
+  );
   const installingAgents = useInstallingAgents();
   // spec 项目首页 (owner): provider selector lives in the composer toolbar (下方小按钮), next to
   // Model / 询问 — not as a big full-width row above the input.
@@ -1942,16 +1332,23 @@ function useInitialSessionAgentOptions(
         })),
     [agents, installingAgents, state.providerSelectionSurface, remoteCreateForActions]
   );
-  return agentOptions;
-}
+  const defaultIssueContext = useMemo(
+    () => (linkedIssue ? buildIssueContextText(linkedIssue) : null),
+    [linkedIssue]
+  );
 
-function useInitialSessionIssueEditor(
-  state: InitialSessionState,
-  linkedIssue: LinkedIssue | undefined,
-  editorApiRef: RefObject<PromptEditorRef | null>,
-  syncingEditorTextRef: RefObject<boolean>,
-  localMentionItemsRef: RefObject<MentionItem[]>,
-) {
+  // Auto-inject issue context whenever the linked issue changes.
+  useEffect(() => {
+    state.setIssueContext(includeIssueContextByDefault ? defaultIssueContext : null);
+  }, [defaultIssueContext, includeIssueContextByDefault]);
+
+  const resolvedCapabilities = useAgentCapabilities(state.provider);
+  // An unavailable provider stays in state so the error can name it, but its payload may contain
+  // incomplete capability fields (for example autoApprove: null). Capability-driven controls must
+  // treat that state as absent instead of dereferencing a partial payload before the error renders.
+  const capabilities = state.providerError ? null : resolvedCapabilities;
+  const canToggleAutoApprove = agentSupportsAutoApprove(capabilities);
+
   useEffect(() => {
     const editor = editorApiRef.current;
     if (!editor || editor.getText() === state.prompt) return;
@@ -1981,40 +1378,7 @@ function useInitialSessionIssueEditor(
       editor.prependMention(linkedIssueMention);
     }
   }, [linkedIssueMention, state.issueContext, state.prompt]);
-  const handleComposerInputChange = useCallback(
-    (text: string) => {
-      state.setPrompt(text);
-      state.setMentionContext(localSessionMentionHiddenContext(text, localMentionItemsRef.current));
-      if (syncingEditorTextRef.current || !linkedIssueMention || !state.issueContext) return;
 
-      if (!promptHasIssueMention(text, linkedIssueMention.id)) {
-        state.setIssueContext(null);
-      }
-    },
-    [linkedIssueMention, state]
-  );
-  return handleComposerInputChange;
-}
-
-function useInitialSessionMentionActions({
-  renderAgentMentionIcon,
-  agentCreationToolsByEngine,
-  enableMentions,
-  editorApiRef,
-  localMentionItemsRef,
-  remoteMachine,
-  translate,
-  attachFiles,
-}: {
-  renderAgentMentionIcon: RenderMentionIcon;
-  agentCreationToolsByEngine: ReturnType<typeof useSessionAgentCreationTools>['byEngine'];
-  enableMentions: boolean;
-  editorApiRef: RefObject<PromptEditorRef | null>;
-  localMentionItemsRef: RefObject<MentionItem[]>;
-  remoteMachine: InitialSessionState['machine'];
-  translate: InitialSessionTranslate;
-  attachFiles?: (files: File[]) => void;
-}) {
   const renderMentionIcon = useCallback<RenderMentionIcon>((attrs) => {
     const { id, kind } = attrs;
     if (kind === 'custom') return renderAgentMentionIcon(attrs);
@@ -2041,7 +1405,8 @@ function useInitialSessionMentionActions({
   const { dataDropTypes, onDataDropped } = useSessionMentionDrop({
     provider: localSessionMentionProvider,
     editorApiRef,
-    attachFiles,
+    // Defined below with the composer's other drop paths; called only when something is dropped.
+    attachFiles: enableAttachments ? (files) => handleFiles(files) : undefined,
     dropFolder: (path) => {
       if (remoteMachine) toast({ title: translate('chat.folderDropUnsupportedTitle'), variant: 'destructive' });
       else editorApiRef.current?.insertMention(pathMention(path));
@@ -2075,13 +1440,48 @@ function useInitialSessionMentionActions({
       },
     };
   }, [localSessionMentionProvider]);
-  return { renderMentionIcon, mentionProvider, dataDropTypes, onDataDropped };
-}
 
-function useInitialSessionContextThresholds(
-  state: InitialSessionState,
-  remoteMachine: InitialSessionState['machine'],
-) {
+  // gugu-dev#1644: the selected harness's own commands (its probed catalog, the same list a running session of it reports),
+  // ahead of the prompts as in a session. The new agent takes them from its first message on.
+  const querySlashItems = useCallback(
+    async (query: string): Promise<CommandItem[]> => {
+      const normalized = query.trim().toLowerCase();
+      const commands = filterSlashCommands(catalogCommandItems(harnessCatalogState), normalized)
+        .map((command) => ({ ...command, section: translate('chat.commands') }));
+      return [...commands, ...promptSlashItems(promptLibrary, overrides, translate('chat.prompts'), normalized)];
+    },
+    [harnessCatalogState, promptLibrary, overrides, translate]
+  );
+
+  const permissionModeOptions = composerPermissionModeOptions({
+    state,
+    translate,
+    selectedAgentName,
+    showAutoApproveToggle,
+    canToggleAutoApprove,
+  });
+
+  const handleComposerInputChange = useCallback(
+    (text: string) => {
+      state.setPrompt(text);
+      state.setMentionContext(localSessionMentionHiddenContext(text, localMentionItemsRef.current));
+      if (syncingEditorTextRef.current || !linkedIssueMention || !state.issueContext) return;
+
+      if (!promptHasIssueMention(text, linkedIssueMention.id)) {
+        state.setIssueContext(null);
+      }
+    },
+    [linkedIssueMention, state]
+  );
+
+  /** Task attachment chips. */
+  const attachInputRef = useRef<HTMLInputElement | null>(null);
+  const handleAttach = useCallback(() => {
+    attachInputRef.current?.click();
+  }, []);
+  // 掉进 composer 的文件都变成**附件 chip**(#5269,owner 2026-09-08:「你应该把他当作附件处理」)。
+  // ❌ 不往正文里插一条路径 pill —— 那是把传输方式摆到用户脸上。
+  const remoteMachine = state.machine;
   const contextThresholds = useContextThresholds(state.provider, remoteMachine, state.contextChoice, state.setContextChoice && (async (choice, effort) => {
     const selection = composerModelSelection(choice.model);
     if (choice.model !== composerSelectedOptionId(state)) {
@@ -2090,13 +1490,6 @@ function useInitialSessionContextThresholds(
     }
     state.setContextChoice?.(choice);
   }));
-  return contextThresholds;
-}
-
-function useInitialSessionFileActions(
-  state: Pick<InitialSessionState, 'acceptsImageAttachments' | 'enqueueAttachments'>,
-  translate: InitialSessionTranslate,
-) {
   const handleFiles = useCallback((files: File[]) => {
     const accepted = state.acceptsImageAttachments === false ? files.filter((file) => !file.type.startsWith('image/')) : files;
     if (accepted.length < files.length) toast({ title: translate('customModels.imagesUnsupported'), variant: 'destructive' });
@@ -2112,15 +1505,6 @@ function useInitialSessionFileActions(
     // 允许连续挑同一个文件:不清空的话第二次 change 不触发。
     e.target.value = '';
   }, [handleFiles]);
-  return { handleFiles, handleAttachPicked };
-}
-
-function useInitialSessionDirectoryDrop(
-  state: Pick<InitialSessionState, 'projectId'>,
-  remoteMachine: InitialSessionState['machine'],
-  editorApiRef: RefObject<PromptEditorRef | null>,
-  translate: InitialSessionTranslate,
-) {
   /**
    * 拖进来的是**文件夹**:不进附件通道(它没有可上传的字节,进去只能静默消失),
    * 落成正文里一条路径引用 —— 与终端/文本框拖文件夹写路径同一个意图,只是这里有 pill 可用。
@@ -2168,14 +1552,7 @@ function useInitialSessionDirectoryDrop(
     },
     [remoteMachine, state.projectId, translate]
   );
-  return handleDirectoriesDropped;
-}
 
-function initialSessionToolbar(
-  state: InitialSessionState,
-  selectedAgentName: string,
-  translate: InitialSessionTranslate,
-) {
   const grokPermissionNotice = state.provider === 'grok' ? (
     <span
       role="status"
@@ -2185,6 +1562,11 @@ function initialSessionToolbar(
       {translate('taskConfig.grokPermissionWarning')}
     </span>
   ) : undefined;
+
+  // 点开一枚 chip 看里面是什么(#5269,owner 2026-09-09:「点击怎么没法展开预览啊,文件也是」)。
+  // ⚠️ 这一格从前**根本没接**这个回调 —— 于是新建会话页的 chip 一枚都点不开,而那正是他每天
+  // 打开就看见的那一面。
+  const [attachmentViewer, setAttachmentViewer] = useState<ComposerAttachment | null>(null);
 
   // 「终端 | 通用」经 toolbarExtra 进底排(给不给见 `sessionViewOffered`)。选不了的那一头留在原地、
   // 灰掉并说明原因(`sessionViewLock`),❌ 凭空消失(owner 2026-08-21)。
@@ -2198,225 +1580,13 @@ function initialSessionToolbar(
     />
   ) : undefined;
 
-  return sessionViewControl || grokPermissionNotice ? (
-    <>
-      {sessionViewControl}
-      {grokPermissionNotice}
-    </>
-  ) : undefined;
-}
-
-function useInitialSessionAttachments(
-  state: InitialSessionState,
-  remoteMachine: InitialSessionState['machine'],
-  editorApiRef: RefObject<PromptEditorRef | null>,
-  translate: InitialSessionTranslate,
-  enableAttachments: boolean,
-) {
-  /** Task attachment chips. */
-  const attachInputRef = useRef<HTMLInputElement | null>(null);
-  const handleAttach = useCallback(() => {
-    attachInputRef.current?.click();
-  }, []);
-  // 掉进 composer 的文件都变成**附件 chip**(#5269,owner 2026-09-08:「你应该把他当作附件处理」)。
-  // ❌ 不往正文里插一条路径 pill —— 那是把传输方式摆到用户脸上。
-  const { handleFiles, handleAttachPicked } = useInitialSessionFileActions(state, translate);
-  const handleDirectoriesDropped = useInitialSessionDirectoryDrop(state, remoteMachine, editorApiRef, translate);
-
-  // 点开一枚 chip 看里面是什么(#5269,owner 2026-09-09:「点击怎么没法展开预览啊,文件也是」)。
-  // ⚠️ 这一格从前**根本没接**这个回调 —— 于是新建会话页的 chip 一枚都点不开,而那正是他每天
-  // 打开就看见的那一面。
-  const [attachmentViewer, setAttachmentViewer] = useState<ComposerAttachment | null>(null);
-
-  return {
-    attachInputRef,
-    handleAttachPicked,
-    handleFiles,
-    attachmentProps: {
-      onAttach: enableAttachments ? handleAttach : undefined,
-      onImageFilesDropped: enableAttachments ? handleFiles : undefined,
-      onFilesDropped: enableAttachments ? handleFiles : undefined,
-      onDirectoriesDropped: enableAttachments ? handleDirectoriesDropped : undefined,
-      onRetryAttachment: state.retryAttachment,
-      attachments: state.attachments,
-      onAttachmentsChange: enableAttachments ? state.setAttachments : undefined,
-      onViewAttachment: (att: ComposerAttachment, cell: HTMLElement) => {
-        if (!openComposerImage(att, cell)) setAttachmentViewer(att);
-      },
-    },
-    viewerProps: {
-      open: !!attachmentViewer,
-      onOpenChange: (open: boolean) => {
-        if (!open) setAttachmentViewer(null);
-      },
-      name: attachmentViewer?.name,
-      text: attachmentViewer?.previewText,
-      truncated: attachmentViewer?.previewTruncated,
-    },
-  };
-}
-
-function initialSessionModelControls(
-  state: InitialSessionState,
-  modelOptions: ReturnType<typeof useComposerModelOptions>,
-  refreshHarnessModels: ReturnType<typeof useHarnessModelOptions>['refresh'],
-  modelPreparationNotice: ReturnType<typeof useCodexPreparationNotice>,
-  contextThresholds: ReturnType<typeof useContextThresholds>,
-) {
-  return {
-    modelOptions: modelOptions === undefined ? null : modelOptions,
-    modelUnknown: modelOptions === undefined || !state.modelKnown,
-    registerModelMenuCommand: registerComposerModelCommand,
-    onModelMenuOpen: refreshHarnessModels,
-    modelMenuNotice: modelPreparationNotice,
-    // 编解码都在装配那份里(@@@composer-model-assembly)—— 这里只把分好的两路写回
-    // **本页自己的**两套 state。❌ 别把 state 也合过去:那两套决定 spawn 走哪条路,
-    // 会话页只有一个活会话,合起来只能靠 surface flag 在里面分叉。
-    selectedModel: composerSelectedOptionId(state),
-    onModelChange: (optionId: string, effortId?: string, effortPicked?: boolean) => {
-      const selection = composerModelSelection(optionId);
-      if (selection.source === 'platform') state.setPlatformModel(selection.modelId, effortId, effortPicked);
-      else state.setModel(selection.modelId || null, effortId, effortPicked);
-    },
-    effortOptionsForModel: state.effortOptionsForModel,
-    // 一个模型都拿不到时,「模型」那一行改放一枚「登录解锁 X」的标签,点了开登录终端。
-    // ❌ 不靠左边工具栏那句「需要先登录」代劳:它离模型控件隔了半个底排,
-    //    人在模型那里找不到任何交代(owner 2026-08-26 实测)。
-    modelUnlock: state.harnessModelUnlock,
-    onModelUnlock: state.harnessSignIn ?? undefined,
-    // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
-    ...composerModelFooter(state.platformModels),
-    contextThresholds,
-    effortOptions: state.effortOptions,
-    selectedEffort: state.effort ?? undefined,
-    onEffortChange: (effortId: string) => state.setEffort(effortId || null),
-    fastMode: state.fastMode,
-    onFastModeChange: state.setFastMode,
-    renderFastModeHint: fastModeHint(state.fastTokenMultiplier),
-    defaultEffort: state.defaultEffort ?? undefined,
-    pickedEffort: state.pickedEffort,
-  };
-}
-
-function initialSessionComposerHeading(
-  state: InitialSessionState,
-  placeholder: InitialSessionFieldProps['placeholder'],
-  verb: InitialSessionFieldProps['verb'],
-  selectedAgentName: string,
-) {
-  // Keep the unavailable id in state for the diagnostic below, but do not hand it to
-  // ChatComposer as a selected option: its selected agents must have a capabilities payload.
-  return {
-    placeholder: (typeof placeholder === 'function' ? placeholder(selectedAgentName) : placeholder) ??
-      'Describe what the agent should do, or use / to select a prompt...',
-    tone: verb?.tone,
-    leading: verb?.tag(state.providerError ? undefined : (state.provider ?? undefined)),
-    selectedAgent: state.providerError ? undefined : (state.provider ?? undefined),
-  };
-}
-
-export function InitialSessionField({
-  state,
-  linkedIssue,
-  includeIssueContextByDefault,
-  enableMentions = true,
-  onPromptBlur,
-  placeholder,
-  verb,
-  textareaClassName,
-  showAutoApproveToggle = true,
-  enableAttachments = true,
-  onSubmit,
-  canSubmit = false,
-}: InitialSessionFieldProps) {
-  const { translate } = useSessionMessages();
-  const { navigate } = useNavigate();
-  const editorApiRef = useRef<PromptEditorRef | null>(null);
-  const syncingEditorTextRef = useRef(false);
-  const localMentionItemsRef = useRef<MentionItem[]>([]);
-  const { value: promptLibrary, overrides } = usePromptLibrary();
-  const { options: harnessModelOptions, refresh: refreshHarnessModels, preparation, state: harnessCatalogState } = useHarnessModelOptions(state.provider, sessionpageLegOfView(state.sessionView));
-  const modelPreparationNotice = useCodexPreparationNotice(preparation);
-  const agentsReading = useAgents();
-  const agents = agentsReading.state === 'value' ? agentsReading.value : null;
-  const remoteHost = useLibraryHost().remote;
-  const remoteCreateForActions = remoteHost !== null;
-  // Whether the agent list will answer here (a place is held for it). #6264 a machine not connected is not asked: nothing
-  // is held for it (why it is unreachable is the machine's notice).
-  const agentOptionsLoading = !state.providerKnown && agentsReading.state !== 'error' && remoteHost?.online !== false;
-  const { byEngine: agentCreationToolsByEngine, renderMentionIcon: renderAgentMentionIcon } = useSessionAgentCreationTools();
-  const selectedAgentName = composerOwnTierAgentName(agents, state.provider);
-  // owner:平台额度这件事在 UI 上的核心标志,就是 composer 的模型下拉里多出咕咕提供的模型。
-  // 它们与用户自己那档并列在同一个下拉里(不是另开一个选择器),每条自带积分标注。
-  //
-  // 一张平的清单(owner 11-25):咕咕的模型不带标签,用户自己配的行带标签(Coding Plan 写家名、按量 key 写域名)。
-  // 翻译与图标由装配那边给成品 —— `platform-model-options` 自己不碰 i18n(它同时被黑盒 e2e 引用),
-  // 也够不到 React。
-  // 装配在 `useComposerModelOptions` 里(@@@composer-model-assembly),两个入口共用一份。
-  const modelOptions = useComposerModelOptions(
-    harnessModelOptions,
-    state.platformModels,
-    state.provider
-  );
-  const agentOptions = useInitialSessionAgentOptions(agents, state, remoteCreateForActions, translate);
-  const defaultIssueContext = useMemo(
-    () => (linkedIssue ? buildIssueContextText(linkedIssue) : null),
-    [linkedIssue]
-  );
-
-  // Auto-inject issue context whenever the linked issue changes.
-  useEffect(() => {
-    state.setIssueContext(includeIssueContextByDefault ? defaultIssueContext : null);
-  }, [defaultIssueContext, includeIssueContextByDefault]);
-
-  const resolvedCapabilities = useAgentCapabilities(state.provider);
-  // An unavailable provider stays in state so the error can name it, but its payload may contain
-  // incomplete capability fields (for example autoApprove: null). Capability-driven controls must
-  // treat that state as absent instead of dereferencing a partial payload before the error renders.
-  const capabilities = state.providerError ? null : resolvedCapabilities;
-  const canToggleAutoApprove = agentSupportsAutoApprove(capabilities);
-
-  const handleComposerInputChange = useInitialSessionIssueEditor(
-    state, linkedIssue, editorApiRef, syncingEditorTextRef, localMentionItemsRef,
-  );
-
-  const remoteMachine = state.machine;
-  const { renderMentionIcon, mentionProvider, dataDropTypes, onDataDropped } = useInitialSessionMentionActions({
-    renderAgentMentionIcon,
-    agentCreationToolsByEngine,
-    enableMentions,
-    editorApiRef,
-    localMentionItemsRef,
-    remoteMachine,
-    translate,
-    attachFiles: enableAttachments ? (files) => handleFiles(files) : undefined,
-  });
-
-  // gugu-dev#1644: the selected harness's own commands (its probed catalog, the same list a running session of it reports),
-  // ahead of the prompts as in a session. The new agent takes them from its first message on.
-  const querySlashItems = useCallback(
-    async (query: string): Promise<CommandItem[]> => {
-      const normalized = query.trim().toLowerCase();
-      const commands = filterSlashCommands(catalogCommandItems(harnessCatalogState), normalized)
-        .map((command) => ({ ...command, section: translate('chat.commands') }));
-      return [...commands, ...promptSlashItems(promptLibrary, overrides, translate('chat.prompts'), normalized)];
-    },
-    [harnessCatalogState, promptLibrary, overrides, translate]
-  );
-
-  const permissionModeOptions = composerPermissionModeOptions({
-    state,
-    translate,
-    selectedAgentName,
-    showAutoApproveToggle,
-    canToggleAutoApprove,
-  });
-
-  const contextThresholds = useInitialSessionContextThresholds(state, remoteMachine);
-  const { attachInputRef, handleAttachPicked, handleFiles, attachmentProps, viewerProps } = useInitialSessionAttachments(
-    state, remoteMachine, editorApiRef, translate, enableAttachments,
-  );
-  const toolbarExtra = initialSessionToolbar(state, selectedAgentName, translate);
+  const toolbarExtra =
+    sessionViewControl || grokPermissionNotice ? (
+      <>
+        {sessionViewControl}
+        {grokPermissionNotice}
+      </>
+    ) : undefined;
 
   return (
     <Field>
@@ -2440,7 +1610,12 @@ export function InitialSessionField({
           editorOptions={{ clearOnSubmit: false }}
           canSubmit={canSubmit}
           showSubmitButton={!!onSubmit}
-          {...initialSessionComposerHeading(state, placeholder, verb, selectedAgentName)}
+          placeholder={
+            (typeof placeholder === 'function' ? placeholder(selectedAgentName) : placeholder) ??
+            'Describe what the agent should do, or use / to select a prompt...'
+          }
+          tone={verb?.tone}
+          leading={verb?.tag(state.providerError ? undefined : (state.provider ?? undefined))}
           onSubmit={() => onSubmit?.()}
           onInputChange={handleComposerInputChange}
           editorApiRef={editorApiRef}
@@ -2449,21 +1624,72 @@ export function InitialSessionField({
           queryCommands={querySlashItems}
           agentOptions={agentOptions}
           agentOptionsLoading={agentOptionsLoading}
+          // Keep the unavailable id in state for the diagnostic below, but do not hand it to
+          // ChatComposer as a selected option: the composer expects selected agents to have a
+          // capabilities payload and would otherwise crash before rendering the repair message.
+          selectedAgent={state.providerError ? undefined : (state.provider ?? undefined)}
           onAgentChange={(id) => state.setProvider(id as AgentProviderId)}
           onAgentAction={remoteCreateForActions ? undefined : (id) => openAgentAppDetail(navigate, id)}
-          {...initialSessionModelControls(state, modelOptions, refreshHarnessModels, modelPreparationNotice, contextThresholds)}
+          modelOptions={modelOptions === undefined ? null : modelOptions}
+          modelUnknown={modelOptions === undefined || !state.modelKnown}
+          registerModelMenuCommand={registerComposerModelCommand}
+          onModelMenuOpen={refreshHarnessModels}
+          modelMenuNotice={modelPreparationNotice}
+          // 编解码都在装配那份里(@@@composer-model-assembly)—— 这里只把分好的两路写回
+          // **本页自己的**两套 state。❌ 别把 state 也合过去:那两套决定 spawn 走哪条路,
+          // 会话页只有一个活会话,合起来只能靠 surface flag 在里面分叉。
+          selectedModel={composerSelectedOptionId(state)}
+          onModelChange={(optionId, effortId, effortPicked) => {
+            const selection = composerModelSelection(optionId);
+            if (selection.source === 'platform') state.setPlatformModel(selection.modelId, effortId, effortPicked);
+            else state.setModel(selection.modelId || null, effortId, effortPicked);
+          }}
+          effortOptionsForModel={state.effortOptionsForModel}
+          // 一个模型都拿不到时,「模型」那一行改放一枚「登录解锁 X」的标签,点了开登录终端。
+          // ❌ 不靠左边工具栏那句「需要先登录」代劳:它离模型控件隔了半个底排,
+          //    人在模型那里找不到任何交代(owner 2026-08-26 实测)。
+          modelUnlock={state.harnessModelUnlock}
+          onModelUnlock={state.harnessSignIn ?? undefined}
+          // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
+          {...composerModelFooter(state.platformModels)}
+          contextThresholds={contextThresholds}
+          effortOptions={state.effortOptions}
+          selectedEffort={state.effort ?? undefined}
+          onEffortChange={(effortId) => state.setEffort(effortId || null)}
+          fastMode={state.fastMode}
+          onFastModeChange={state.setFastMode}
+          renderFastModeHint={fastModeHint(state.fastTokenMultiplier)}
+          defaultEffort={state.defaultEffort ?? undefined}
+          pickedEffort={state.pickedEffort}
           permissionModeOptions={withAutoReviewHint(permissionModeOptions, state.provider, state.autoReviewCostSource ?? 'unknown')}
           selectedPermissionMode={permissionModeOptions ? state.permissionMode : undefined}
           onPermissionModeChange={(modeId) => {
             if (isGuguPermissionMode(modeId)) state.setPermissionMode(modeId);
           }}
-          {...attachmentProps}
+          onAttach={enableAttachments ? handleAttach : undefined}
+          onImageFilesDropped={enableAttachments ? handleFiles : undefined}
+          onFilesDropped={enableAttachments ? handleFiles : undefined}
+          onDirectoriesDropped={enableAttachments ? handleDirectoriesDropped : undefined}
+          onRetryAttachment={state.retryAttachment}
           dataDropTypes={dataDropTypes}
           onDataDropped={onDataDropped}
+          attachments={state.attachments}
+          onAttachmentsChange={enableAttachments ? state.setAttachments : undefined}
+          onViewAttachment={(att, cell) => {
+            if (!openComposerImage(att, cell)) setAttachmentViewer(att);
+          }}
           toolbarExtra={toolbarExtra}
           className={textareaClassName}
         />
-        <AttachmentViewerDialog {...viewerProps} />
+        <AttachmentViewerDialog
+          open={!!attachmentViewer}
+          onOpenChange={(open) => {
+            if (!open) setAttachmentViewer(null);
+          }}
+          name={attachmentViewer?.name}
+          text={attachmentViewer?.previewText}
+          truncated={attachmentViewer?.previewTruncated}
+        />
 
       </div>
     </Field>

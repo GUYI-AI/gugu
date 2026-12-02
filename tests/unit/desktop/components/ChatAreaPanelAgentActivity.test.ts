@@ -135,7 +135,7 @@ describe('ChatAreaPanel agent activity placement', () => {
   // Owned agents open their task page before reaching here; an agent DM that still arrives (another owner's
   // agent from before #509) is an ordinary IM conversation.
   it('shows an agent DM that reaches the chat surface as an ordinary IM list', async () => {
-    await renderChatArea({ activeChat: chat({ id: 'chat-1', kind: 'ai', name: 'Agent', peer_user_id: 'agent-1' }), messages: [mineMessage({})] })
+    await renderChatArea({ activeChat: chat({ id: 'chat-1', kind: 'dm', name: 'Agent', peer_user_id: 'agent-1' }), peerType: 'agent', messages: [mineMessage({})] })
     expect(harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.chatMessageList}"]`)).not.toBeNull()
   })
 
@@ -360,11 +360,12 @@ async function renderChatArea(chatState: {
   activeChatId?: string
   setActiveChatId?: ChatContextValue['setActiveChatId']
   mobile?: boolean
+  peerType?: 'agent' | 'human'
 }, devices: Device[] = [testDevice('device-1', [], { is_current_device: true })], contacts?: ContactUser[]) {
   const peerId = chatState.activeChat.peer_user_id
   const identitiesById = Object.fromEntries([
     ['user-1', displayIdentity('user-1', { display_name: 'User' })],
-    ...(peerId ? [[peerId, displayIdentity(peerId, { type: chatState.activeChat.kind === 'ai' ? 'agent' : 'human', display_name: chatState.activeChat.name, avatar: chatState.activeChat.avatar ?? null })] as const] : []),
+    ...(peerId ? [[peerId, displayIdentity(peerId, { type: chatState.peerType ?? 'human', display_name: chatState.activeChat.name, avatar: chatState.activeChat.avatar ?? null })] as const] : []),
     ...(groupMock.agents as Array<{ id: string; display_name: string; avatar?: string | null; owner_user_id?: string | null }>).map((agent) => [agent.id, displayIdentity(agent.id, { type: 'agent', display_name: agent.display_name, avatar: agent.avatar ?? null, owner_user_id: agent.owner_user_id === undefined ? 'user-1' : agent.owner_user_id })] as const),
   ])
   await renderWithAppProviders(
@@ -444,7 +445,7 @@ describe('#1318 群聊去 thread', () => {
 
   it('私聊(agent DM)不渲染 generic thread subtab「新建话题」入口', async () => {
     await renderChatArea({
-      activeChat: chat({ id: 'chat-1', kind: 'ai', name: 'Agent' }),
+      activeChat: chat({ id: 'chat-1', kind: 'dm', name: 'Agent' }),
       messages: [mineMessage({})],
     })
     expect(harness.container.querySelector('[aria-label="新建话题"]')).toBeNull()

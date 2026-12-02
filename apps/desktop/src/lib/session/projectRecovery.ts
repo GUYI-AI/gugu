@@ -1,3 +1,4 @@
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { useSyncExternalStore } from 'react'
 import { rpcOn } from '@/session/renderer/lib/ipc'
 import type { ProjectRecoveryError, UnavailableProject } from '@/session/shared/projects'
@@ -52,7 +53,7 @@ export function projectRecoveryMessage(error: unknown): string {
 
 async function groupIsArchived(chatId: string): Promise<boolean> {
   const { chatDb } = await import('../supabase')
-  const { data, error } = await chatDb.from('chats').select('status').eq('id', chatId).maybeSingle()
+  const { data, error }: PostgrestSingleResponse<{ status?: unknown } | null> = await chatDb.from('chats').select('status').eq('id', chatId).maybeSingle()
   if (error || !data) throw new Error(`project group ${chatId} could not be read`)
   if (data.status !== 'active' && data.status !== 'archived') throw new Error(`project group ${chatId} is ${data.status}`)
   return data.status === 'archived'

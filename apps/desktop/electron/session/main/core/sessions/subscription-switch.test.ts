@@ -52,7 +52,7 @@ vi.mock('@main/core/agents/harness-connections', () => ({
     mocks.calls.push(`select:${provider}:${connectionId}`);
   }),
 }));
-vi.mock('./session-orchestration', () => ({
+vi.mock('./session-transport-stop', () => ({
   stopExactSessionpageSession: vi.fn(async (target: { sessionId: string }) => {
     mocks.calls.push(`stop:${target.sessionId}`);
     return true;
@@ -156,7 +156,7 @@ const terminal = (id: string) => mocks.ptys.push({ ptySessionId: `project:${id}:
 
 it('waits out a terminal process that is still exiting instead of failing the switch', async () => {
   terminal('slow');
-  const { stopExactSessionpageSession } = await import('./session-orchestration');
+  const { stopExactSessionpageSession } = await import('./session-transport-stop');
   vi.mocked(stopExactSessionpageSession).mockClear();
   const pending = () => Object.assign(new Error('stop_pending'), { code: 'stop_pending' });
   vi.mocked(stopExactSessionpageSession).mockRejectedValueOnce(pending()).mockRejectedValueOnce(pending());
@@ -167,7 +167,7 @@ it('waits out a terminal process that is still exiting instead of failing the sw
 
 it('gives up and keeps the old subscription when a terminal process never exits', async () => {
   terminal('stuck');
-  const { stopExactSessionpageSession } = await import('./session-orchestration');
+  const { stopExactSessionpageSession } = await import('./session-transport-stop');
   vi.mocked(stopExactSessionpageSession).mockClear();
   const pending = Object.assign(new Error('stop_pending'), { code: 'stop_pending' });
   vi.mocked(stopExactSessionpageSession).mockRejectedValueOnce(pending).mockRejectedValueOnce(pending).mockRejectedValueOnce(pending);

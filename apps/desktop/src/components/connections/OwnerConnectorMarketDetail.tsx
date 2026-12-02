@@ -1,4 +1,4 @@
-import type { AssistantConnectedApp } from '@/components/assistant/assistant-app-connections';
+import type { ConnectedApp } from '@/components/connections/connected-apps';
 import { ChannelBrandIcon } from '@/components/settings/channels/ChannelBrandIcon';
 import { chatChannels } from './connection-replicas';
 import { WechatConnectDialog } from '@/components/settings/channels/WechatConnectDialog';
@@ -17,7 +17,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { useOwnerLibraryHost } from './useOwnerLibraryHost';
 
 export function OwnerConnectorMarketDetail({ app, host, route, deviceId, readOnly, onClose }: {
-  app: AssistantConnectedApp;
+  app: ConnectedApp;
   host: LibraryHost;
   route?: ConnectionRoute;
   deviceId: string | null;

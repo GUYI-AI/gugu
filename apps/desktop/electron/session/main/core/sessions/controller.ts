@@ -20,7 +20,7 @@ import { switchSessionRuntime } from './switch-session-runtime';
 import { sendMessage } from './sendMessage';
 import { sessionLife } from './session-life';
 import { nativePendingInputLookup } from './session-pending-history';
-import { stopSessionByPerson } from './session-orchestration';
+import { stopSessionByPerson } from './session-transport-stop';
 import { ensurePlatformSessionReady } from './platform-recovery-gate';
 import { recordLiveSessionSetting } from './record-live-session-setting';
 import { recordLiveModelSwitch } from './live-model-switch';

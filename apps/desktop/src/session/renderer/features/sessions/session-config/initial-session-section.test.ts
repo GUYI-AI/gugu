@@ -1336,48 +1336,6 @@ describe('useInitialSessionState', () => {
   });
 
   // 终端开关默认关:新会话走通用视角。
-  it('clears project-specific issue and permission choices while preserving the draft prompt', async () => {
-    const options = { resetPromptOnProjectChange: false };
-    await renderProbe('project-1', options);
-    const defaultPermission = latestState?.permissionMode;
-
-    await act(async () => {
-      latestState?.setPrompt('Preserve this draft');
-      latestState?.setIssueContext('Issue context for project one');
-      latestState?.setIssueContextEditorOpen(true);
-      latestState?.setIssueMentionContext('ENG-42', 'Details for ENG-42');
-      latestState?.setPermissionMode('full-access');
-    });
-    expect(latestState?.permissionMode).toBe('full-access');
-    expect(latestState?.issueContextEditorOpen).toBe(true);
-    expect(latestState?.issueMentionContexts).toEqual({ 'ENG-42': 'Details for ENG-42' });
-
-    await renderProbe('project-2', options);
-
-    expect(latestState?.prompt).toBe('Preserve this draft');
-    expect(latestState?.issueContext).toBeNull();
-    expect(latestState?.issueContextEditorOpen).toBe(false);
-    expect(latestState?.issueMentionContexts).toEqual({});
-    expect(latestState?.permissionMode).toBe(defaultPermission);
-  });
-
-  it('removes one issue mention context without removing other issues', async () => {
-    await renderProbe('project-1');
-
-    await act(async () => {
-      latestState?.setIssueMentionContext('ENG-42', 'Details for ENG-42');
-      latestState?.setIssueMentionContext('ENG-43', 'Details for ENG-43');
-    });
-    expect(latestState?.issueMentionContexts).toEqual({
-      'ENG-42': 'Details for ENG-42',
-      'ENG-43': 'Details for ENG-43',
-    });
-
-    await act(async () => latestState?.setIssueMentionContext('ENG-42', null));
-
-    expect(latestState?.issueMentionContexts).toEqual({ 'ENG-43': 'Details for ENG-43' });
-  });
-
   it('defaults to the general view when the provider supports ACP', async () => {
     await renderProbe('project-1');
 
@@ -3095,36 +3053,6 @@ describe('InitialSessionField', () => {
       const props = chatComposerProps();
       expect([props.onAttach, props.onImageFilesDropped, props.onFilesDropped, props.onDirectoriesDropped, props.onAttachmentsChange])
         .toEqual([undefined, undefined, undefined, undefined, undefined]);
-    });
-
-    it('keeps a dropped file out of the chips if the attachment queue rejects it', async () => {
-      const enqueueAttachments = vi.fn<InitialSessionState['enqueueAttachments']>();
-      enqueueAttachments.mockRejectedValueOnce(new Error('queue unavailable'));
-      await renderField({ stateOverrides: { enqueueAttachments } });
-      const note = new File(['notes'], 'notes.txt', { type: 'text/plain' });
-
-      await act(async () => chatComposerProps().onFilesDropped?.([note]));
-      await flush();
-
-      expect(enqueueAttachments).toHaveBeenCalledExactlyOnceWith([note]);
-      expect(chatComposerProps().attachments).toEqual([]);
-    });
-
-    it('reports an image-only drop without enqueueing when the selected model cannot read images', async () => {
-      const enqueueAttachments = vi.fn<InitialSessionState['enqueueAttachments']>();
-      await renderField({ stateOverrides: { acceptsImageAttachments: false, enqueueAttachments } });
-      mocks.toast.mockClear();
-
-      await act(async () => chatComposerProps().onImageFilesDropped?.([
-        new File(['image'], 'shot.png', { type: 'image/png' }),
-      ]));
-
-      expect(enqueueAttachments).not.toHaveBeenCalled();
-      expect(mocks.toast).toHaveBeenCalledExactlyOnceWith({
-        title: 'customModels.imagesUnsupported',
-        variant: 'destructive',
-      });
-      expect(chatComposerProps().attachments).toEqual([]);
     });
 
     it('a folder dropped becomes a path pill on this computer; a machine reached without SSH refuses it out loud', async () => {
