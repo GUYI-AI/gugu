@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { IExecutionContext } from '@gugu/session-core/exec';
 import { log } from '@main/lib/logger';
-import { quoteShellArg } from '@main/utils/shellEscape';
+import { quoteShellArg } from '../../../../foundation/shell-escape';
 
 export const TMUX_SESSION_PREFIX = 'gugu-';
 const TMUX_HISTORY_LIMIT = 100_000;

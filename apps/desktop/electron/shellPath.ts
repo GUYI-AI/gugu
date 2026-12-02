@@ -5,7 +5,7 @@ import { promisify } from 'node:util'
 import {
   buildExternalToolEnv,
   SHELL_ENV_CAPTURE_GUARD,
-} from './sessionpage/host-api/shell-env'
+} from './foundation/external-tool-env'
 import {
   getWindowsEnvValue,
   getWindowsPathEnvKey,
