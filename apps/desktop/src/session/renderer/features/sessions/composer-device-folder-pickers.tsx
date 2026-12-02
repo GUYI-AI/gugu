@@ -42,6 +42,8 @@ export const ComposerDevicePicker = observer(function ComposerDevicePicker({ dev
   const labelOf = useComposerDeviceLabel();
   const localDeviceId = accountProjectsStore.localDeviceId;
   const ids = composerDeviceIds();
+  // Every device on the account is listed; one that is not online right now reads dimmed and says so.
+  const offline = (id: string | null) => Boolean(id && id !== localDeviceId && remoteHostsStore.device(id)?.isOnline === false);
   // 「添加新设备…」 from this menu: the computers listed when it was pressed. The first one that appears after that is the
   // one just added, and it is picked. A computer added anywhere else leaves the person's choice alone.
   const addingFrom = useRef<ReadonlySet<string | null> | null>(null);
@@ -70,9 +72,9 @@ export const ComposerDevicePicker = observer(function ComposerDevicePicker({ dev
         {ids.map((id) => (
           <MenuItem
             key={id ?? 'local'}
-            className={selectedMenuRow}
+            className={`${selectedMenuRow}${offline(id) ? ' text-(--em-foreground-muted)' : ''}`}
             icon={<Monitor size={14} />}
-            shortcut={id === localDeviceId ? translate('groupAgent.thisComputer') : undefined}
+            shortcut={id === localDeviceId ? translate('groupAgent.thisComputer') : offline(id) ? translate('task.deviceOffline') : undefined}
             checked={id === deviceId}
             onClick={() => { if (id !== deviceId) onPick(id); }}
           >
@@ -91,13 +93,14 @@ export const ComposerDevicePicker = observer(function ComposerDevicePicker({ dev
   );
 });
 
-export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, onPick, onBrowse, canBrowse, disabled }: {
+export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, lastUsedLabel, onPick, onBrowse, canBrowse, disabled }: {
   deviceId: string | null;
   /** The folders on the chosen computer. */
   folders: readonly ComposerFolder[];
   choice: ComposerFolder | null | undefined;
-  /** Listed first and marked「上次在这个群用的」. */
+  /** The remembered folder, marked with `lastUsedLabel` (the caller puts it first). */
   lastUsed?: ComposerFolder;
+  lastUsedLabel?: string;
   onPick: (folder: ComposerFolder | null) => void;
   onBrowse: () => void;
   canBrowse: boolean;
@@ -108,9 +111,7 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, onPi
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   const remote = deviceId && deviceId !== accountProjectsStore.localDeviceId;
-  const visible = folders
-    .filter((folder) => !query || folder.path.toLowerCase().includes(query))
-    .sort((left, right) => Number(right === lastUsed) - Number(left === lastUsed));
+  const visible = folders.filter((folder) => !query || folder.path.toLowerCase().includes(query));
   return (
     <DropdownMenu.Root onOpenChange={(open) => { if (!open) setSearch(''); }}>
       <DropdownMenu.Trigger
@@ -145,8 +146,8 @@ export function ComposerFolderPicker({ deviceId, folders, choice, lastUsed, onPi
           >
             <span className="flex min-w-0 items-center gap-2">
               <span className="min-w-0 truncate">{folderName(folder.path)}</span>
-              {lastUsed === folder
-                ? <span className="ms-auto shrink-0 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{translate('groupAgent.lastUsed')}</span> : null}
+              {lastUsed === folder && lastUsedLabel
+                ? <span className="ms-auto shrink-0 text-[length:var(--font-caption)] text-(--em-foreground-muted)">{lastUsedLabel}</span> : null}
             </span>
           </MenuItem>
         ))}

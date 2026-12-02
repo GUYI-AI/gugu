@@ -3,7 +3,6 @@ import type { ViewDefinition } from '@renderer/app/view-registry';
 import { ShellTitlebar } from '@renderer/lib/components/titlebar/shell-titlebar';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
-import { useReplica } from '@/lib/replica';
 import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
 import { useCreateSessionCallback } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
 import { useCreateSessionState } from '@renderer/features/sessions/create-session-modal/use-create-session-state';
@@ -16,24 +15,12 @@ import type { ComposerVerbLook, InitialSessionState } from '@renderer/features/s
 import { useInitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section';
 import { SessionStateProvider } from '@renderer/features/sessions/session-config/session-state-context';
 import { useNavigate, useParams } from '@renderer/lib/layout/navigation-provider';
-import { accountProjects } from './composer-context-tray';
-import { ComposerDevicePicker, ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolder } from './composer-device-folder-pickers';
 import { openFolderProject } from './open-folder-project';
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
-import { useProjectFolders } from '@renderer/features/projects/components/main-panel/project-folders';
-import { useEnsureMounted } from '@renderer/features/projects/hooks/use-ensure-mounted';
-import { describeImplicitProjectFailure, machineComposerProps } from './use-machine-create-target';
-import { useNewSessionMachine } from '@renderer/features/remote-hosts/use-new-session-machine';
+import { AgentCreationBlock } from './agent-creation-block';
+import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useWakeCloudOnInput } from '@renderer/features/remote-hosts/use-wake-cloud-once';
-import { machineLibraryHost } from '@renderer/features/library/library-host';
-import { ComposerTray } from './composer-tray';
 import { useRemoteInstallBeforeCreate } from './remote-install-before-create';
-import { implicitSessionHome } from './implicit-session-home-project';
-import {
-  sessionComposerFrameClassName,
-  sessionComposerDockBandClassName,
-  sessionComposerDockedWidthClassName
-} from './session-composer-styles';
+import { sessionComposerFrameClassName } from './session-composer-styles';
 import { CreateDeliveryError } from './create-session-modal/create-delivery-error';
 import { NEW_SESSION_DRAFT_KEY, composerDrafts } from './composer-drafts';
 import { Illustration } from '@/components/ui/Illustration';
@@ -238,82 +225,34 @@ export const NewSessionPage = observer(function NewSessionPage({
   agentSelection,
 }: NewSessionPageProps) {
   const { translate } = useSessionMessages();
-  // 电脑在前、文件夹在后,与群里建 Agent 同一对选择器(composer-device-folder-pickers)。文件夹列的是账号下各项目
-  // 在所选电脑上的文件夹;不选 = 那台电脑的任务工作区(#609)。选了文件夹,agent 就建在那个项目、从那个文件夹开工。
-  const [folder, setFolder] = useState<ComposerFolder | null>(null);
-  const { remote, pick, machineContext } = useNewSessionMachine(agentSelection ? agentSelection.deviceId ?? null : undefined, folder?.projectId);
-  const localDeviceId = accountProjectsStore.localDeviceId;
-  const deviceId = remote?.deviceId ?? localDeviceId;
-  const ownedIds = new Set(composerDeviceIds());
-  const projectIds = accountProjects().flatMap((project) => project.bindings.flatMap((binding) => ownedIds.has(binding.deviceId) ? [binding.localProjectId] : []));
-  const rows = useProjectFolders(NEW_SESSION_DRAFT_KEY, projectIds);
-  const folders: ComposerFolder[] = rows.folders?.flatMap((row) => {
-    const device = row.deviceId ?? localDeviceId;
-    return !row.placeholder && device && device === deviceId ? [{ deviceId: device, projectId: row.projectId, workspaceId: row.workspaceId, path: row.path }] : [];
-  }) ?? [];
-  // The folder belongs to the computer it was picked on: a stale pick (the machine changed underneath) reads as none.
-  const choice = folder && folder.deviceId === deviceId ? folder : null;
-  const { browsing, failed: browseFailed, clearFailed, browse, canBrowse } = useComposerFolderBrowse(async (machine, path) => (await openFolderProject(machine, path)).folder, (picked) => {
-    setFolder(picked);
-    rows.reload();
+  useEffect(() => remoteHostsStore.start(), []);
+  // A computer asked for from elsewhere (Apps' agent and device, Settings' "new agent on this machine") opens the page
+  // on it. One that arrives while the page is open starts it over on that computer; the words stay (drafts are keyed).
+  const [asked, setAsked] = useState(() => {
+    const pending = remoteHostsStore.takeNewSessionTarget();
+    return agentSelection?.deviceId ?? pending?.deviceId;
   });
-  useEnsureMounted(choice ? [choice.projectId] : []);
-  // An unselected folder is a real first-class state, not an alias for the first folder.
-  const implicitProject = useReplica(implicitSessionHome, []);
-  const implicitProjectId = implicitProject.state === 'value' ? implicitProject.value : undefined;
-  const implicitProjectError = implicitProject.state === 'error'
-    ? describeImplicitProjectFailure(implicitProject.error, translate)
-    : null;
-  const effectiveProjectId = choice?.projectId ?? implicitProjectId;
-  const remoteId = remote ? remote.deviceId : null;
-
+  const pendingTarget = remoteHostsStore.newSessionTarget;
+  useEffect(() => {
+    if (!pendingTarget) return;
+    const target = remoteHostsStore.takeNewSessionTarget();
+    if (target) setAsked(target.deviceId);
+  }, [pendingTarget]);
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex min-h-0 flex-1 items-center justify-center px-4">
-        {/* 去掉入场滑入(不解释状态变化,只是每次开页都要看的表演)与 `text-xl font-semibold`
-            (`.gg-type-page-title` 现在真有定义 20/28/600,别写两遍)。规格 §2 */}
-        <NewTaskHero />
-      </div>
-      <div className={sessionComposerDockBandClassName}>
-        <div className={sessionComposerDockedWidthClassName}>
-          <ComposerTray
-            projectPicker={null}
-            devicePicker={<ComposerDevicePicker deviceId={deviceId} onPick={(id) => { pick(id === localDeviceId ? null : id); setFolder(null); clearFailed(); }} disabled={browsing} />}
-            folderPicker={
-              <ComposerFolderPicker
-                deviceId={deviceId}
-                folders={folders}
-                choice={choice}
-                onPick={(picked) => { setFolder(picked); clearFailed(); }}
-                onBrowse={() => void browse(remoteId)}
-                canBrowse={canBrowse(remoteId)}
-                disabled={browsing}
-              />
-            }
-            host={machineContext?.host ?? machineLibraryHost(null)}
-          >
-            <NewSessionComposer
-              // 换机器 = 换一个创建目标:整棵重挂,上一台机器的选择(agent、模型)不带到下一台;
-              // 写好的话经 draftKey 那一格跟着走。
-              key={remote?.deviceId ?? 'local'}
-              preferredProvider={agentSelection && remote?.deviceId === agentSelection.deviceId ? agentSelection.agentId : undefined}
-              draftKey={NEW_SESSION_DRAFT_KEY}
-              workspaceId={choice?.workspaceId ?? null}
-              {...machineComposerProps(machineContext, {
-                projectId: effectiveProjectId,
-                blockReason: browseFailed ? translate('groupAgent.folderFailed') : null,
-                isContextPending: browsing,
-              })}
-              onSessionCreated={onSessionCreated}
-            />
-          </ComposerTray>
-          {implicitProjectError && !choice ? (
-            <p className="mt-3 text-center text-xs text-foreground-destructive">
-              {implicitProjectError}
-            </p>
-          ) : null}
-        </div>
-      </div>
+      <AgentCreationBlock
+        key={asked ?? 'default'}
+        testId="new-agent-creation"
+        memoryKey={NEW_SESSION_DRAFT_KEY}
+        draftKey={NEW_SESSION_DRAFT_KEY}
+        title={translate('task.newTask')}
+        hint={translate('task.newTaskHint')}
+        lastUsedLabel={translate('task.lastUsed')}
+        initial={asked ? { deviceId: asked, folder: null } : undefined}
+        openFolder={async (machine, path) => (await openFolderProject(machine, path)).folder}
+        composer={agentSelection ? { preferredProvider: agentSelection.agentId } : undefined}
+        onCreated={onSessionCreated}
+      />
     </div>
   );
 });
@@ -335,29 +274,6 @@ export const newSessionView = {
   MainPanel: NewSessionMainPanel,
   transientParams: ['agentId', 'deviceId'],
 } satisfies ViewDefinition<NewSessionViewParams>;
-
-// 新任务页的大空白:一张墨线插画 + 一句说明 + 三个起手句(owner 11-22 定:就这三条,前提是产品确实能做到 ——
-// 三条都是本机 Codex / Claude 在任意项目或任务工作区里就能做的事)。点一下 = 把那句话放进下面的输入框(与 App 页
-// 「对 agent 说」同一条路:composerDrafts),不直接发;输入框里有字了起手句就收起,不和用户自己写的话抢位置。
-const STARTERS = [
-  ['task.starterExplain', 'task.starterExplainPrompt'],
-  ['task.starterFixTest', 'task.starterFixTestPrompt'],
-  ['task.starterSummarize', 'task.starterSummarizePrompt'],
-] as const;
-
-const NewTaskHero = observer(function NewTaskHero() {
-  const { translate } = useSessionMessages();
-  return (
-    <ComposerEmptyHero
-      testId="new-task-hero"
-      starterTestId="new-task-starter"
-      title={translate('task.newTask')}
-      hint={translate('task.newTaskHint')}
-      starters={STARTERS.map(([label, prompt]) => ({ label: translate(label), prompt: translate(prompt) }))}
-      draftKey={NEW_SESSION_DRAFT_KEY}
-    />
-  );
-});
 
 /**
  * The empty state above a create composer: one ink illustration, a page title, one line of hint, and starters that

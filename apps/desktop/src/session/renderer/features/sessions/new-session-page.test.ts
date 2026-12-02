@@ -252,7 +252,7 @@ vi.mock('@renderer/features/projects/components/main-panel/project-folders', asy
     ...actual,
     useProjectFolders: (rowId: string, memberIds?: readonly string[]) => rowId === NEW_SESSION_DRAFT_KEY
       ? {
-        folders: (memberIds ?? []).map((id) => ({ workspaceId: `ws-${id}`, projectId: id, kind: 'root', path: `/work/${id}`, branch: null, sessionIds: [], attachedAt: null, offline: false, deviceId: machineRegistry.machineOf(id) ?? null })),
+        folders: [...new Set(memberIds ?? [])].map((id) => ({ workspaceId: `ws-${id}`, projectId: id, kind: 'root', path: `/work/${id}`, branch: null, sessionIds: [], attachedAt: null, offline: false, deviceId: machineRegistry.machineOf(id) ?? null })),
         loadError: null, unanswered: [], chosen: undefined, fresh: undefined, choose: () => {}, reload: () => {}, attach: async () => ({ ok: false }), detach: async () => false,
       }
       : actual.useProjectFolders(rowId, memberIds),
@@ -279,6 +279,16 @@ vi.mock('@/components/ui/Menu', async (importOriginal) => {
     MenuSeparator: () => null,
   };
 });
+
+// The creation block remembers the last computer and folder in the account's own settings (no backend here).
+const folderMemory = vi.hoisted(() => ({ remember: vi.fn(async () => ({})), value: undefined as undefined | { deviceId: string; projectId?: string; workspaceId?: string } }));
+vi.mock('./group-agent-folder', () => ({
+  useGroupFolderMemory: () => ({ userId: 'tester', memory: { state: 'value', value: folderMemory.value, error: null } }),
+  rememberGroupFolder: folderMemory.remember,
+  retryGroupFolderMemory: vi.fn(),
+  takeGroupCreationFolder: () => undefined,
+  openGroupFolder: vi.fn(),
+}));
 
 const runMachineCloud = vi.hoisted(() => ({ remember: vi.fn(async () => ({})) }));
 vi.mock('@/lib/agentCreateDefaults', () => ({
@@ -862,6 +872,52 @@ describe('NewSessionPage', () => {
     } finally {
       pickable.mockRestore();
     }
+  });
+
+  it('with no folder the starters need no file; a picked folder brings the folder ones (11-30 design)', async () => {
+    mocks.orderedProjects = [{ id: 'project-1', state: 'mounted' }];
+    await renderPage();
+    expect(container.textContent).toContain('查个资料');
+    expect(container.textContent).not.toContain('讲讲这个文件夹');
+    await act(async () => container.querySelector<HTMLButtonElement>('[role="menuitem"][title="/work/project-1"]')!.click());
+    expect(container.textContent).toContain('讲讲这个文件夹');
+    expect(container.textContent).not.toContain('查个资料');
+  });
+
+  it('the folder used last comes first and says so; a send remembers the one picked', async () => {
+    mocks.orderedProjects = [{ id: 'project-1', state: 'mounted' }, { id: 'project-2', state: 'mounted' }];
+    folderMemory.value = { deviceId: 'this-computer', projectId: 'project-2', workspaceId: 'ws-project-2' };
+    folderMemory.remember.mockClear();
+    try {
+      await renderPage();
+      const rows = Array.from(container.querySelectorAll('[role="menuitem"][title]'));
+      expect(rows.map((row) => row.getAttribute('title'))).toEqual(['/work/project-2', '/work/project-1']);
+      expect(rows[0]?.textContent).toBe('project-2上次用的');
+      expect(container.querySelector('[data-testid="group-agent-folder-trigger"]')?.textContent).toBe('project-2');
+      await act(async () => mocks.onCreated?.({ projectId: 'project-2', sessionId: 's-1' }));
+      expect(folderMemory.remember).toHaveBeenCalledWith('tester', NEW_SESSION_DRAFT_KEY, { deviceId: 'this-computer', projectId: 'project-2', workspaceId: 'ws-project-2' });
+    } finally {
+      folderMemory.value = undefined;
+    }
+  });
+
+  it('every device on the account is listed; one offline reads dimmed and says 离线', async () => {
+    const pickable = vi.spyOn(remoteHostsStore, 'pickableMachineIds').mockReturnValue(['device-9']);
+    const device = vi.spyOn(remoteHostsStore, 'device').mockImplementation((id) => (id === 'device-9' ? { id, label: 'd9', isOnline: false } as never : null));
+    try {
+      await renderPage();
+      const row = Array.from(container.querySelectorAll('[role="menuitem"]')).find((item) => item.textContent?.startsWith('d9'));
+      expect(row?.textContent).toBe('d9离线');
+    } finally {
+      pickable.mockRestore();
+      device.mockRestore();
+    }
+  });
+
+  it('the pickers sit on the page with no strip behind them', async () => {
+    await renderPage();
+    const tray = container.querySelector('[data-testid="group-agent-device-trigger"]')!.parentElement as HTMLElement;
+    expect(tray.style.backgroundColor).toBe('');
   });
 
   it('lists only the folders on the chosen computer', async () => {
