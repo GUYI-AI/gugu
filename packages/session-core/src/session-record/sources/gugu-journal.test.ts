@@ -2,9 +2,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { awaitFact } from '../../../../../tests/support/awaitFact';
 import { transcriptTurnSchema } from '../../acp/models/turns/turn';
-import { createSessionTimeline } from '../timeline';
+import type { RecordEntry } from '../contract';
 import { createGuguJournalSource } from './gugu-journal';
 
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -27,11 +26,13 @@ it('a stored journal with a retired notice reads, without that notice', async ()
   await writeFile(join(root, 'S.jsonl'),
     line('t1~notices', 1_000, [renamed('t1')])
     + line('t2~notices', 2_000, [renamed('t2'), modelUnavailable('t2')]));
-  const timeline = await createSessionTimeline(createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [root] }), { sessionId: 'S' });
-  cleanups.push(() => timeline.dispose());
-  await awaitFact('the journal read', () => timeline.getSnapshot().turns.length > 0 ? true : undefined);
-  const turns = timeline.getSnapshot().turns;
+  const source = createGuguJournalSource({ harness: 'gugu', providerSessionId: 'S', roots: [root] });
+  cleanups.push(() => source.stop());
+  const entries: RecordEntry[] = [];
+  // `start` returns once the first whole read has been handed to onEntries.
+  await source.start({ onEntries: (batch) => entries.push(...batch), onReset: () => {} });
+  const turns = entries.flatMap((entry) => entry.committed ? [entry.committed] : []);
   // The turn that held only the retired notice is gone; the other keeps its live notice.
-  expect(turns.map(turn => turn.items.map(item => item.kind === 'session-notice' ? item.code : item.kind))).toEqual([['model-unavailable']]);
+  expect(turns.map((turn) => turn.items.map((item) => item.kind === 'session-notice' ? item.code : item.kind))).toEqual([['model-unavailable']]);
   for (const turn of turns) expect(transcriptTurnSchema.safeParse(turn).success).toBe(true);
 });
