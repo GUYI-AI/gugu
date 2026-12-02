@@ -91,17 +91,24 @@ jobs:
           mkdir -p "$profile/home" "$profile/user-data"
           chmod 700 "$profile" "$profile/home" "$profile/user-data"
           printf '%s\n' "GUGU_HOME=$profile/home" "GUGU_USER_DATA_DIR=$profile/user-data" >> "$GITHUB_ENV"
-      - name: Restore dependencies from the read-only runner cache
+      - name: Install dependencies in the runner's private store
         shell: bash
         run: |
           node scripts/build/node-version-preflight.mts
           test "$(pnpm --version)" = 10.28.2
           lock=$(shasum -a 256 pnpm-lock.yaml)
+          locksha=${lock%% *}
           root=/opt/gugu-pr-ci/cache
-          cache="$root/${lock%% *}"
+          cache="$root/$locksha"
           test ! -w "$root"
-          test ! -w "$cache"
           local_cache=$(mktemp -d "$HOME/gugu-unit-cache.XXXXXX")
+          if [ ! -e "$cache" ]; then
+            printf 'cache miss %s\n' "$locksha"
+            electron_config_cache="$local_cache/electron-downloads" \
+              pnpm install --frozen-lockfile --store-dir "$local_cache/pnpm"
+            exit 0
+          fi
+          test ! -w "$cache"
           clone_cache() {
             test -d "$cache/$1"
             test ! -w "$cache/$1"
@@ -119,7 +126,4 @@ jobs:
           fi
       - name: Run the unit shard
         shell: bash
-        env:
-          SHARD: ${{ matrix.shard }}
-          SHARDS: ${{ inputs.shards }}
-        run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard="$SHARD/$SHARDS"
+        run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard=${{ matrix.shard }}/${{ inputs.shards }}
