@@ -28,10 +28,12 @@ function wiring<T extends (...args: never[]) => unknown>(name: string, globals: 
   const statement = statementOf(source, name)
   if (statement.startsWith('const ')) {
     const [factory, path] = factories[name]
-    const helper = readFileSync(new URL(`../../../../apps/desktop/electron/${path}`, import.meta.url), 'utf8')
-    const { outputText } = ts.transpileModule(`${statementOf(helper, factory)}\nexports.${factory}`, { compilerOptions })
-    const factoryValue = runInNewContext(outputText, Object.assign(globals, { exports: {} }))
-    Object.assign(globals, { [factory]: factoryValue })
+    if (!(factory in globals)) {
+      const helper = readFileSync(new URL(`../../../../apps/desktop/electron/${path}`, import.meta.url), 'utf8')
+      const { outputText } = ts.transpileModule(`${statementOf(helper, factory)}\nexports.${factory}`, { compilerOptions })
+      const factoryValue = runInNewContext(outputText, Object.assign(globals, { exports: {} }))
+      Object.assign(globals, { [factory]: factoryValue })
+    }
   }
   const { outputText } = ts.transpileModule(`${statement}\n${name}`, { compilerOptions })
   return runInNewContext(outputText, globals) as T
@@ -171,28 +173,40 @@ describe('desktop startup delegates', () => {
   it('keeps one closure host cache, a pending readiness gate and a live account reader', async () => {
     const boot = Promise.withResolvers<void>()
     const host = {}
-    const getDesktopClosureV2Host = vi.fn(async (deps: {
-      desktopClosureReady: { promise: Promise<void> }
-      desktopClosureV2Service(): object | undefined
-      setDesktopClosureV2Service(value: object): object
-      humanAuthUserId(): string | null
-    }) => {
-      await deps.desktopClosureReady.promise
-      return deps.desktopClosureV2Service() ?? deps.setDesktopClosureV2Service(host)
-    })
+    const createHost = vi.fn((_deps: { auth(): Promise<unknown> }) => host)
+    const loadEmdashBridge = vi.fn(() => ({ createDesktopAccountClosureV2Host: createHost }))
     const noop = () => undefined
-    const accountId = vi.fn(() => 'account')
+    const pending = { userId: 'account' }
+    const accountId = vi.fn(() => pending.userId)
+    const helper = readFileSync(new URL('../../../../apps/desktop/electron/account-closure-host.ts', import.meta.url), 'utf8')
+    const { outputText } = ts.transpileModule(`${helper}\nexports.createDesktopClosureV2Host`, { compilerOptions })
+    const imports = {
+      app: { getPath: () => '/profile' },
+      resolveGuguHome: () => '/home',
+      getSupabaseUrl: () => 'https://fixture.invalid',
+      getSupabaseAnonKey: () => 'anon',
+      closureV2Auth: (auth: unknown) => auth,
+    }
+    const createDesktopClosureV2Host = runInNewContext(outputText, { exports: {}, require: () => imports, process: { env: {} } })
     const globals = {
-      getDesktopClosureV2Host, desktopClosureReady: boot, desktopClosureV2Service: undefined as object | undefined,
-      loadEmdashBridge: noop, desktopClosureHost: noop, localDeviceId: noop, bootedSessionLife: noop, accountId,
+      createDesktopClosureV2Host, desktopClosureReady: boot, loadEmdashBridge,
+      desktopClosureHost: noop, localDeviceId: noop, bootedSessionLife: noop, accountId,
+      pushedHumanAuth: pending,
     }
     const read = wiring<() => Promise<object>>('desktopClosureV2Host', globals)
     const first = read()
-    expect(getDesktopClosureV2Host.mock.calls[0][0].desktopClosureV2Service()).toBeUndefined()
-    expect(getDesktopClosureV2Host.mock.calls[0][0].humanAuthUserId).toBe(accountId)
+    const second = read()
+    expect(loadEmdashBridge).not.toHaveBeenCalled()
     boot.resolve()
     await expect(first).resolves.toBe(host)
+    await expect(second).resolves.toBe(host)
     await expect(read()).resolves.toBe(host)
+    expect(createHost).toHaveBeenCalledTimes(1)
     expect(accountId).not.toHaveBeenCalled()
+
+    const { auth } = createHost.mock.calls[0][0]
+    await expect(auth()).resolves.toBe(pending)
+    globals.pushedHumanAuth = { userId: 'next-account' }
+    await expect(auth()).resolves.toBe(globals.pushedHumanAuth)
   })
 })
