@@ -26,15 +26,13 @@ function setup(held = false) {
     claimInterruptedDispatches: vi.fn(),
     claimInterruptedDeferredMessages: vi.fn(),
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/embedded-boot.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('  const dataDir = app.getPath(\'userData\')')
-  const end = source.indexOf('  searchService.initialize()', start)
-  if (start < 0 || end < 0) throw new Error('Missing embedded boot recovery stage')
-  const { outputText } = ts.transpileModule(`(async () => {
-    ${source.slice(start, end)}
-    return { updateInterrupted, lastExit, presenceReconciliation }
-  })\n`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
-  const run = runInNewContext(outputText, globals) as () => Promise<{
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/boot-recovery.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const run = runInNewContext(`${outputText}\nexports.recoverInterruptedSessionHostWork`, {
+    exports: {}, require: () => globals,
+  }) as () => Promise<{
     updateInterrupted: string[]; lastExit: { reason: string; at: number | null }; presenceReconciliation: Promise<void>
   }>
   return { ...globals, order, presence, run }

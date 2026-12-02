@@ -124,9 +124,10 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   overrides['@main/core/boot-tasks'] = overrides['./core/boot-tasks']
   overrides['@main/core/integrations/integration-connection-service'] = overrides['./core/integrations/integration-connection-service']
   overrides['./session-pending'] = overrides['@main/core/sessions/session-pending']
+  const bootModules = new Set(['./core/sessions/host-activity', './core/sessions/session-bridge-facts', './boot-recovery'])
   const load = (id: string): unknown => {
     if (id.startsWith('node:')) return requireBuiltin(id)
-    if (id === './core/sessions/host-activity' || id === './core/sessions/session-bridge-facts') {
+    if (bootModules.has(id)) {
       const exports = {}
       evaluateSource(path.resolve(path.dirname(entry), `${id}.ts`), exports)
       return exports
