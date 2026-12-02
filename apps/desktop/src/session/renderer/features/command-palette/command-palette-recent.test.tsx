@@ -271,6 +271,18 @@ describe('palette search reading', () => {
     });
   }
 
+  it('opens command mode on an engine without native Map.groupBy', async () => {
+    const groupBy = Object.getOwnPropertyDescriptor(Map, 'groupBy')!;
+    Reflect.deleteProperty(Map, 'groupBy');
+    try {
+      await import('@/lib/engine-polyfills');
+      await typed('>');
+      expect(host.querySelector('input')?.value).toBe('>');
+    } finally {
+      Object.defineProperty(Map, 'groupBy', groupBy);
+    }
+  });
+
   it('holds the result rows while the words are being searched, never "no results" first', async () => {
     let answer!: (items: SearchItem[]) => void;
     fixture.search.mockReset().mockImplementation(() => new Promise<SearchItem[]>((resolve) => { answer = resolve; }));
