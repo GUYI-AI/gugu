@@ -58,7 +58,7 @@ beforeAll(async () => {
 
 describe('a named version of a file', () => {
   test('reads as that version: read only, its number in the tab title, the pencil struck through', async () => {
-    await until('the tab is titled', () => gugu.setTabTitle.mock.calls.some(([title]) => title === 'plan.md · version 3'))
+    await until('the tab is titled', () => gugu.setTabTitle.mock.calls.some(([title]) => title === 'version 3'))
     expect(document.body.dataset.mode).toBe('preview')
     expect($('mode-edit').hidden).toBe(false)
     expect($('mode-edit').classList.contains('struck')).toBe(true)

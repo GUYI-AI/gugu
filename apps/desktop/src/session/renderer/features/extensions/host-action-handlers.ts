@@ -114,7 +114,8 @@ function presentOpenChatFile(action: Extract<OpenChatFileAction, { onlyIfOpen: s
     const tabs = panelTabsOf(action.chatId);
     if (!tabs.some((entry) => entry.shown && !entry.inWindow && groupPageSlot(action.chatId, entry.tabId) === fromTab)) return;
     if (action.intent && action.intent !== 'navigate') return;
-    const tab = tabs.find((entry) => !entry.inWindow && groupPageSlot(action.chatId, entry.tabId) === fromTab && entry.item.itemId === action.itemId && entry.item.kind === action.onlyIfOpen);
+    // The file as it is now: a tab of one of its versions (`snapshot`, read only) is never it, though one App page may hold both.
+    const tab = tabs.find((entry) => !entry.inWindow && groupPageSlot(action.chatId, entry.tabId) === fromTab && entry.item.itemId === action.itemId && entry.item.kind === action.onlyIfOpen && entry.item.snapshot === undefined);
     if (!tab) return;
     showChatTab(action.chatId, tab.tabId);
     // The body is already there. The original metadata validation starts after presenting it.

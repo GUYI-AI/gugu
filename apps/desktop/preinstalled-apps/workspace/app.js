@@ -109,7 +109,7 @@ const STRINGS = {
     offline: '离线：改动会在回线后补上',
     gone: '这个文件不在了：被删掉了，或者你已经不在这个对话里。',
     readOnly: '只读',
-    versionTitle: '{name} · 第 {n} 版',
+    versionTitle: '第 {n} 版',
     versionEdit: '第 {n} 版只读，去最新版编辑',
     versionAsk: '这是第 {n} 版（只读）。要跳转到最新版来编辑吗？',
     openLatest: '跳转到最新版',
@@ -364,7 +364,7 @@ const STRINGS = {
     offline: 'Offline: changes catch up when back online',
     gone: 'This file is gone: it was deleted, or you are no longer in this chat.',
     readOnly: 'Read-only',
-    versionTitle: '{name} · version {n}',
+    versionTitle: 'version {n}',
     versionEdit: 'Version {n} is read-only: edit the latest',
     versionAsk: 'This is version {n} (read-only). Go to the latest version to edit it?',
     openLatest: 'Go to the latest version',
@@ -800,7 +800,8 @@ function renderChrome() {
   const t = state.t
   const version = shownVersion()
   const title = state.ctx?.file?.id && state.ctx.file.id === state.shown?.id
-    ? version === undefined ? state.shown.name : fmt(t.versionTitle, { name: state.shown.name, n: version })
+    // The host's tab names the file; a version is said beside it (extensionTabTitle: a title not the file's name is its hint).
+    ? version === undefined ? state.shown.name : fmt(t.versionTitle, { n: version })
     : t.title
   document.title = title
   // The slot's header says this App's name in the person's language (it would show the manifest's 文件夹 otherwise).
