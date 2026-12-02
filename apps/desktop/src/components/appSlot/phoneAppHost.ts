@@ -51,6 +51,7 @@ import { onPhoneAppState, phoneAppState } from './phoneAppState'
 import { subscribeDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
 import { callOnComputer } from './phoneProgramCall'
 import { isImplicitSessionHomeProjectId } from '../../session/shared/core/projects/session-home-project'
+import { accountProjectsStore } from '../../session/renderer/features/projects/stores/account-projects-store'
 import type { ReadWorkingCopyChunk } from './phone-working-copy-file'
 import { appDeviceId, folderElsewhereRefusal, followsSessionMachine, notOnSessionMachine } from '../../session/shared/extensions/machine-call'
 import { type AppModalFocus } from '../../session/shared/extensions/app-modal'
@@ -98,6 +99,17 @@ let nextPageId = 1
 const ACTIVATION_LIFETIME_MS = 5000
 
 /** A frame's binding as kept here: its granted words with the narrower ones they cover, so a check for those finds them. */
+/**
+ * A session's project as an App is told it: its project's id (the project group's chat id, the `project:<id>` agents say),
+ * from the account's projects by the session machine's own row id; none in no project. Tasks with no project: `taskHome`.
+ */
+function phoneSessionProjectFacts(localId: string | null | undefined, deviceId: string): { projectId?: string; taskHome?: true } {
+  if (!localId) return {}
+  if (isImplicitSessionHomeProjectId(localId)) return { taskHome: true }
+  const projectId = accountProjectsStore.projectOfLocal(localId, deviceId)?.chatId
+  return projectId ? { projectId } : {}
+}
+
 const granted = (binding: PhoneAppBinding): PhoneAppBinding => ({ ...binding, capabilities: withCoveredCapabilities(binding.capabilities) })
 
 /**
@@ -241,7 +253,7 @@ export function hostAppFrame(
             sessionId: hosted.binding.session.id,
             deviceId: hosted.binding.session.deviceId,
             ...(hosted.binding.session.deviceLabel ? { deviceLabel: hosted.binding.session.deviceLabel } : {}),
-            ...(hosted.binding.session.projectId ? { projectId: hosted.binding.session.projectId, ...(isImplicitSessionHomeProjectId(hosted.binding.session.projectId) ? { taskHome: true as const } : {}) } : {}),
+            ...phoneSessionProjectFacts(hosted.binding.session.projectId, hosted.binding.session.deviceId),
           },
         }
       : {}),

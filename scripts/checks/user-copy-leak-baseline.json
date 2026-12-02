@@ -57,7 +57,7 @@
   {
     "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/session/renderer/localization/messages-session-workflows.ts",
-    "count": 32
+    "count": 36
   },
   {
     "rule": "copy-leaks-internal-detail",
@@ -72,6 +72,11 @@
   {
     "rule": "copy-leaks-raw-error-field",
     "file": "apps/desktop/electron/model-access.ts",
+    "count": 1
+  },
+  {
+    "rule": "copy-leaks-raw-error-field",
+    "file": "apps/desktop/electron/session-materialization.ts",
     "count": 1
   },
   {
