@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { parseAttachmentContent, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
+import { PreparedImage } from '@gugu/session-ui/react/components'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { registerAttachmentImage, sourceKeyOf, useAttachmentObjectUrl } from '../../lib/attachmentBytes'
 import { openImageFromThumb } from '../../lib/imageViewer'
@@ -83,8 +84,9 @@ function AlbumTile({ part: { member, meta }, chatId, style }: { part: Part; chat
   const onMount = useContext(SentMessageSurface)
   const near = useNearViewport(box, !onMount) || onMount
   const view = useAttachmentObjectUrl(meta.source, 'thumb', near, meta.fileMetadata, member.id)
-  const img = useRef<HTMLImageElement>(null)
+  const img = useRef<HTMLImageElement | HTMLCanvasElement>(null)
   const ready = view.status === 'ready'
+  const pixels = ready ? view.picture?.pixels : undefined
   const sourceKey = sourceKeyOf(meta.source)
   const size = originalSize(meta)
   // The viewer opens on the thumbnail and swaps in the original when it reaches this image (same as one image).
@@ -93,13 +95,12 @@ function AlbumTile({ part: { member, meta }, chatId, style }: { part: Part; chat
     return registerAttachmentImage(img.current, meta.source, { name: meta.fileName, contentType: meta.mimeType },
       { chatId, messageId: member.id }, size)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sourceKey 就是 meta.source 的身份
-  }, [ready, sourceKey, meta.fileName, meta.mimeType, chatId, member.id, size?.width, size?.height])
+  }, [ready, pixels, sourceKey, meta.fileName, meta.mimeType, chatId, member.id, size?.width, size?.height])
   const failed = member.local_send_state === 'failed'
   return <div ref={box as RefObject<HTMLDivElement>} data-album-failed={failed || undefined} className="absolute overflow-hidden bg-[var(--muted)]" style={style}>
     <Button variant="ghost" size="icon" aria-label={meta.fileName} disabled={!ready} onClick={() => img.current && openImageFromThumb(img.current)}
       className={`relative block size-full min-h-0 rounded-none border-0 p-0 max-[719px]:min-h-0 max-[719px]:w-full ${ready ? 'cursor-zoom-in' : 'cursor-default'}${ready && view.arrived ? ' bg-[var(--muted)]' : ''}`}>
-      {ready && <img ref={img} src={view.objectUrl} data-image-viewer-src={view.objectUrl} alt={meta.fileName}
-        data-testid={AUTOMATION_TEST_IDS.messageAttachmentImage} draggable={false}
+      {ready && <PreparedImage data-testid={AUTOMATION_TEST_IDS.messageAttachmentImage} data-image-viewer-src={view.objectUrl} imageRef={img} picture={view.picture} src={view.objectUrl} alt={meta.fileName} draggable={false}
         decoding={view.link ? 'async' : 'sync'} className={`block size-full object-cover${view.arrived ? ' chat-inline-image--arrived' : ''}`} />}
       {view.status === 'pending' && <span data-attachment-pending className="chat-inline-image--awaiting absolute inset-0" title={t('attachmentView.senderUploading')} />}
       {view.status === 'unsent' && <span className="absolute inset-0 grid place-items-center text-center text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('attachmentView.senderUploadFailed')}</span>}

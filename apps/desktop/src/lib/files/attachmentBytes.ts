@@ -8,8 +8,9 @@ import { unreadableHolder, type UnreadableHolder } from '../fileHost'
 import { platform } from '../../platform'
 import { openImageViewer, registerFullImage, type ImageViewerItem, type Size } from '../imageViewer'
 import type { ViewBox, ViewedImage } from '@/session/shared/extensions/app-runtime-protocol'
+import type { LocalPicture } from './imagePreview'
 import { rendererLogger } from '../log'
-import { sentFileCopy, sentFileOf } from '../sentFileCopies'
+import { retainSentPreview, sentFileCopy, sentFileOf, sentFilePreview, THUMB_GC_MS } from '../sentFileCopies'
 import { resumingCopy } from '../attachmentUploads'
 import { useAttachmentChange } from '../attachmentChanges'
 import { sessionFileReader } from '../sessionFileReaders'
@@ -132,14 +133,15 @@ function readAttachmentBytes(source: AttachmentSource, variant: AttachmentVarian
 
 async function readAttachmentThumbnail(source: AttachmentSource, metadata?: FileMetadata, onLink?: (link: FileRevision) => void): Promise<ReadBytes> {
   // A full copy already on this device (sent from here, or opened before) is the thumbnail: no signing, no download.
-  const local = metadata?.status === 'ready' ? await localAttachmentCopy(metadata.revision.sha256, metadata.revision.content_type) : null
+  const sent = sentFilePreview(source)
+  const local = metadata?.status === 'ready' ? sent?.file ?? await localAttachmentCopy(metadata.revision.sha256, metadata.revision.content_type) : null
   if (local && metadata?.status === 'ready') return { status: 'ready', blob: local, link: metadata.revision }
   const preview = await attachmentPreview(source, metadata)
   if (preview.status === 'expired') return preview.content ? { status: 'expired', thumb: await preview.content() } : { status: 'expired' }
   if (preview.status !== 'ready') return preview
   try {
     onLink?.(preview.revision)
-    const blob = await preview.content()
+    const blob = sent?.file ?? await preview.content()
     if (!(blob instanceof Blob)) throw new Error('Expected an image preview')
     return { status: 'ready', blob, link: preview.revision }
   } finally { await preview.dispose() }
@@ -266,7 +268,7 @@ export type AttachmentView =
   | { status: 'loading'; link?: FileRevision }
   /** No link: the sending row's own local preview. */
   /** arrived: the bytes came while the bubble was waiting for its sender's upload (it fades them in). */
-  | { status: 'ready'; objectUrl: string; link?: FileRevision; arrived?: true }
+  | { status: 'ready'; objectUrl: string; link?: FileRevision; arrived?: true; picture?: LocalPicture }
   | { status: 'gone' }
   /** objectUrl: its preview, which outlived the original. */
   | { status: 'expired'; objectUrl?: string }
@@ -276,8 +278,6 @@ export type AttachmentView =
   | { status: 'pending' }
   | { status: 'unsent' }
 
-/** 缩略图在内存里只是一个 blob:记在本次运行里,超过这么久没人再取就丢。 */
-const THUMB_GC_MS = 30 * 60_000
 /** 内容不会变的来源:一条消息 / 一个附件 / 群文件的某一版。 */
 const immutableSource = (source: AttachmentSource) => source.kind === 'message' || source.kind === 'attachment' || source.kind === 'item' || source.kind === 'session-file'
 
@@ -286,10 +286,15 @@ const immutableSource = (source: AttachmentSource) => source.kind === 'message' 
  * 不记的话,每次重新挂载(切会话回来、120 行窗口换回来)都先等一个网络来回(实测 0.9–1.4 s 空占位)才画得出本地已有的图。
  * 不可变来源在本次运行里不再重问:被删 / 过期的文件这次运行内仍显示旧缩略图,打开原图照旧完整校验(attachmentBytes 'full')。
  */
-export async function sessionThumb(source: AttachmentSource, metadata?: FileMetadata): Promise<AttachmentBytes> {
+function thumbnailEntry(source: AttachmentSource, metadata?: FileMetadata) {
   const sourceKey = sourceKeyOf(source)
   const model = immutableSource(source) ? immutableThumb : liveThumb
   const args = [sourceKey, metadata?.status === 'ready' ? metadata.revision.sha256 : metadata?.status ?? null, source, metadata ?? null] as const
+  return { model, args }
+}
+
+export async function sessionThumb(source: AttachmentSource, metadata?: FileMetadata): Promise<AttachmentBytes> {
+  const { model, args } = thumbnailEntry(source, metadata)
   const bytes = await model.fetch(...args)
   // Bytes still on their way from the sender (or refused) are read again next time, not remembered for the run.
   if (bytes.status === 'pending' || bytes.status === 'unsent') await model.reset(...args)
@@ -324,6 +329,31 @@ const readThumb = (_accountId: string, sourceKey: string, _metadataKey: string |
 const immutableThumb = replica({ name: 'attachment-thumb', scope: 'account', read: readThumb, fresh: Infinity, keep: THUMB_GC_MS })
 const liveThumb = replica({ name: 'attachment-thumb-live', scope: 'account', read: readThumb, keep: THUMB_GC_MS })
 
+/** The receipt names bytes already held by the sender. The normal thumbnail read still decides their availability. */
+function filePresentation(source: AttachmentSource, variant: AttachmentVariant, metadata: FileMetadata | undefined, messageId?: string) {
+  const optimistic = source.kind === 'url' && source.url.startsWith('blob:') ? source.url : null
+  const sent = variant === 'thumb' ? sentFilePreview(source, messageId) : undefined
+  const cached = sent && !metadata && !optimistic ? thumbnailEntry(source, metadata) : undefined
+  const reading = cached?.model.peek(...cached.args)
+  const status = metadata?.status ?? (reading?.state === 'value' ? reading.value.status : undefined)
+  const refused = status && status !== 'pending' && status !== 'ready'
+  // This account staged these bytes and the receipt named their version. With no row metadata, join the
+  // usual thumbnail read while displaying them. Its result (including refusal) is authoritative.
+  const local = !refused && reading?.state !== 'error' ? sent : undefined
+  const preview = optimistic ?? local?.previewUrl
+  const direct = optimistic ?? (metadata?.status === 'ready' || metadata?.status === 'pending' ? sent?.previewUrl : undefined)
+  function presentation(view: AttachmentView): AttachmentView {
+    if (reading?.state === 'error') return { status: 'failed', holder: view.status === 'failed' ? view.holder : null }
+    if (variant === 'thumb' && refused) {
+      if (status === 'expired' && view.status === 'expired') return view
+      return { status: status === 'failed' ? 'unsent' : status }
+    }
+    if (preview) return { status: 'ready', objectUrl: preview, picture: local?.picture }
+    return view
+  }
+  return { sent, local, direct, presentation }
+}
+
 /**
  * 气泡 / 预览用:给一个 object URL;failed 时 retry() 丢掉记着的链接重新签、重新下。
  * enabled = false 时什么都不取(气泡还没滚到眼前:lazy 要推迟的是这次请求,blob URL 上的 loading="lazy" 不管用)。
@@ -332,14 +362,14 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
   const [view, setView] = useState<AttachmentView>({ status: 'loading' })
   // Its sender's bytes arrived or were refused after the message said 'pending': what the message said no longer holds.
   const changed = useAttachmentChange(messageId)
-  const metadata = changed ? undefined : given
+  const metadata = changed && given?.status === 'pending' ? undefined : given
   const [attempt, setAttempt] = useState(0)
   const owned = useRef<string | null>(null), shown = useRef(false), awaited = useRef(false)
   const previousSource = useRef<{ key: string; messageId?: string } | null>(null)
   const sourceKey = sourceKeyOf(source)
   const metadataKey = metadata?.status === 'ready' ? metadata.revision.sha256 : metadata?.status
-  // A sending row's local preview is ready from its first render; the sender owns that URL.
-  const preview = source.kind === 'url' && source.url.startsWith('blob:') ? source.url : null
+  const { sent, local, direct, presentation } = filePresentation(source, variant, metadata, messageId)
+  useEffect(() => local && retainSentPreview(local), [local])
   useEffect(() => () => { if (owned.current) URL.revokeObjectURL(owned.current) }, [])
   useEffect(() => {
     const show = (next: AttachmentView, objectUrl: string | null = null) => {
@@ -355,20 +385,19 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
       awaited.current = false
       show({ status: 'loading' })
     }
-    if (preview) { show({ status: 'ready', objectUrl: preview }); return }
+    if (direct) { show({ status: 'ready', objectUrl: direct, picture: sent?.picture }); return }
     if (!enabled) return
     const showLoading = (next: LoadingAttachmentView) => setView(current =>
       current.status === 'ready' || current.status === 'pending' ? current : next,
     )
     return watchAttachmentBytes({ source, sourceKey, messageId, variant, metadata }, shown, awaited, show, showLoading)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sourceKey 就是 source 的身份
-  }, [sourceKey, metadataKey, messageId, variant, attempt, enabled, changed])
+  }, [sourceKey, metadataKey, messageId, variant, attempt, enabled, changed, direct, sent])
   const retry = useCallback(() => {
     setAttempt((n) => n + 1)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceKey])
-  if (preview) return { status: 'ready', objectUrl: preview, retry }
-  return { ...view, retry }
+  return { ...presentation(view), retry }
 }
 
 type AttachmentViewRead = {
@@ -428,6 +457,8 @@ async function presentAttachmentBytes(
   if (!isAlive()) return
   if (bytes.status === 'pending') {
     // The sender draws its own copy under the ring; everyone else waits for the message's file to change (pushed).
+    const sent = sentFilePreview(source, messageId)
+    if (sent) return show({ status: 'ready', objectUrl: sent.previewUrl, picture: sent.picture })
     const own = ownPendingCopy(source, messageId)
     if (own) { const objectUrl = URL.createObjectURL(own); return show({ status: 'ready', objectUrl }, objectUrl) }
     awaited.current = true
@@ -435,6 +466,8 @@ async function presentAttachmentBytes(
   }
   if (bytes.status === 'expired' && bytes.thumb) { const objectUrl = URL.createObjectURL(bytes.thumb); return show({ status: 'expired', objectUrl }, objectUrl) }
   if (bytes.status !== 'ready') return show({ status: bytes.status })
+  const sent = sentFilePreview(source, messageId)
+  if (sent && sent.file === bytes.blob) return show({ status: 'ready', objectUrl: sent.previewUrl, link: bytes.link, picture: sent.picture })
   const objectUrl = URL.createObjectURL(bytes.blob)
   // Pixels already on screen are swapped only once the new ones are decoded: the <img> never paints empty between them.
   if (replacing || awaited.current) await decodedImage(objectUrl)
@@ -497,7 +530,7 @@ function recordedSizeOf(item: ImageViewerItem): Promise<Size | null> {
 }
 
 /** A mounted bubble lends a retryable original reader and owns the URLs until it unmounts. */
-export function registerAttachmentImage(thumb: HTMLImageElement, source: AttachmentSource, file: NonNullable<ImageViewerItem['file']>,
+export function registerAttachmentImage(thumb: HTMLElement, source: AttachmentSource, file: NonNullable<ImageViewerItem['file']>,
   origin?: ImageViewerItem['source'], size?: Size): () => void {
   const reader = createImageRead(async (progress) => {
     const bytes = await attachmentBytes(source, 'full', undefined, undefined, progress)

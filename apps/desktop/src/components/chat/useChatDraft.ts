@@ -2,7 +2,8 @@
 // Mentions and queued files also retain their existing store synchronization and runtime previews.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject, type SetStateAction } from 'react'
 import { useChatStore, type DraftAttachment, type DraftMention } from '../../store/chatContext'
-import { inferAttachmentKind, type AttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
+import { acquireFilePreview } from '../../lib/imagePreview'
+import { inferAttachmentKind, resolveFileMimeType, type AttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 
 export interface MentionTarget {
@@ -12,6 +13,7 @@ export interface MentionTarget {
 
 export interface PendingAttachment extends DraftAttachment {
   previewUrl: string | null
+  preview?: ReturnType<typeof acquireFilePreview>
 }
 
 // Stable empty singletons — the sync effect skips a dimension by reference-equality, so an empty store slot
@@ -20,28 +22,26 @@ const EMPTY_MENTIONS: DraftMention[] = []
 const EMPTY_ATTACHMENTS: DraftAttachment[] = []
 const PERSIST_DEBOUNCE_MS = 300
 
-export function revokeAttachmentPreviewUrls(attachments: Pick<PendingAttachment, 'previewUrl'>[]): void {
+export function revokeAttachmentPreviewUrls(attachments: Pick<PendingAttachment, 'preview'>[]): void {
   attachments.forEach((attachment) => {
-    if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
+    attachment.preview?.release()
   })
 }
 
-// Mint a fresh image preview URL for an attachment (null for non-images). Single source of truth for the
-// "image ⇒ blob URL" rule, shared by the file-picker queue, the draft-restore path, and the send-failure
-// rollback — the caller owns revoking the URL it gets back.
-export function withPreviewUrl<T extends { file: File; kind: AttachmentKind }>(attachment: T): T & { previewUrl: string | null } {
+// Picking, restoring and rolling back a draft all acquire a holder of the selected file's preview.
+export function withPreviewUrl<T extends { file: File; kind: AttachmentKind }>(attachment: T) {
   // heic/tiff 也是图,但 Chromium 画不出来:只给画得出的图铸预览,其余显示文件图标而不是一张坏图。
   const renderable = attachment.kind === 'image' && isRenderableImage(attachment.file.name, attachment.file.type)
-  return { ...attachment, previewUrl: renderable ? URL.createObjectURL(attachment.file) : null }
+  const preview = renderable ? acquireFilePreview(attachment.file, resolveFileMimeType(attachment.file)) : undefined
+  return { ...attachment, preview, previewUrl: preview?.source.url ?? null }
 }
 
-// Strip the transient blob previewUrl before persisting to the per-chat draft store; the preview URL is
-// regenerated on restore.
+// A stored draft owns the selected File. Only its mounted presentations hold display resources.
 function toDraftAttachments(attachments: PendingAttachment[]): DraftAttachment[] {
-  return attachments.map(({ previewUrl: _previewUrl, ...draft }) => draft)
+  return attachments.map(({ previewUrl: _previewUrl, preview: _preview, ...draft }) => draft)
 }
 
-// Rehydrate stored draft attachments into live composer attachments, regenerating each image's preview URL.
+// Restoring the draft reacquires its files for this composer.
 function fromDraftAttachments(drafts: DraftAttachment[]): PendingAttachment[] {
   return drafts.map(withPreviewUrl)
 }

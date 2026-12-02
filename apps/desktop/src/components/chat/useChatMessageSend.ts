@@ -195,7 +195,7 @@ function restoreUnsentDraft({
   // `?? null` so a composer with no chat context (chatId undefined) still matches the null-initialized
   // ref and restores locally — the "switched away" branch only applies to a real chatId change.
   if (activeChatIdRef.current === (chatId ?? null)) {
-    // Reuse the same File objects but mint fresh preview URLs (the old ones may already be revoked).
+    // Restore the same files and reacquire their previews for the composer.
     // 合并而非覆盖:多件逐一上传的空档里用户可能又加了附件、又打了字,整体替换会把它们吞掉。
     writeDraft(chatId, { at: 'start', text: typed })
     draft.setMentionTargets((current) => [...restoredMentions, ...current.filter((m) => !restoredMentions.some((r) => r.userId === m.userId))])
@@ -203,7 +203,7 @@ function restoreUnsentDraft({
   } else if (chatId) {
     draft.persistTo(chatId, { text: typed, mentions: restoredMentions, attachments: unsentAttachments })
   }
-  // Drop the now-stale snapshot URLs (replaced by fresh ones above, or unused when persisting to store).
+  // The restored draft now owns its preview. Release the submission’s holder.
   revokeAttachmentPreviewUrls(snapshotAttachments)
   if (unchanged) submission.revision = draft.revisionOf(chatId ?? null)
   attempt.failed(chatSendFailureNotice(unsentAttachments.map((attachment) => attachment.file), err, t))
@@ -272,7 +272,7 @@ async function dispatchChatSend({
     }
     annotationDraft?.submitted(annotated)
     if (attempt.succeeded() && submissions.get(scope) === submission) submissions.delete(scope)
-    // Successful send → object URLs are no longer needed
+    // The outbox now holds the sent files and their previews.
     revokeAttachmentPreviewUrls(snapshotAttachments)
     rememberSentRecipient({ mobile, isGroupChat, currentUserId, chatId, whisperTarget, onExitWhisper, typed, explicitRecipientIds, members })
   } catch (err) {

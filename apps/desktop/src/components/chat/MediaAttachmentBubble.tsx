@@ -5,6 +5,7 @@ import { ORIGINAL_CHANGED } from '@gugu/core/cloud/declaredUploads'
 import type { FileMetadata } from '@gugu/core/shared/fileResolver'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
+import { PreparedImage } from '@gugu/session-ui/react/components'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { holderText, useHolderBack } from '../../lib/fileHost'
 import { registerAttachmentImage, sourceKeyOf, useAttachmentObjectUrl, type AttachmentView } from '../../lib/attachmentBytes'
@@ -143,13 +144,14 @@ function InlineImage({ meta, messageId, chatId, isMine }: InlineImageProps) {
   const onMount = useContext(SentMessageSurface)
   const near = useNearViewport(box, !onMount) || onMount
   const view = useAttachmentObjectUrl(meta.source, 'thumb', near, meta.fileMetadata, messageId)
-  const img = useRef<HTMLImageElement>(null)
+  const img = useRef<HTMLImageElement | HTMLCanvasElement>(null)
   const upload = useAttachmentUploadProgress(messageId)
   const holder = view.status === 'failed' ? view.holder : null
   useHolderBack(holder, view.retry)
   const size = originalSize(meta) ?? validSize('link' in view ? view.link : undefined)
   const imageStyle = inlineImageStyle(size)
   const ready = view.status === 'ready'
+  const pixels = ready ? view.picture?.pixels : undefined
   const sourceKey = sourceKeyOf(meta.source)
   // 查看器:先拿缩略图打开,翻到这一张再取原图(同一份缓存);卸载时收回 object URL。
   useEffect(() => {
@@ -157,13 +159,12 @@ function InlineImage({ meta, messageId, chatId, isMine }: InlineImageProps) {
     return registerAttachmentImage(img.current, meta.source, { name: meta.fileName, contentType: meta.mimeType },
       chatId ? { chatId, messageId } : undefined, size)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sourceKey 就是 meta.source 的身份
-  }, [ready, sourceKey, meta.fileName, meta.mimeType, chatId, messageId, size?.width, size?.height])
+  }, [ready, pixels, sourceKey, meta.fileName, meta.mimeType, chatId, messageId, size?.width, size?.height])
 
-  const picture = (objectUrl: string, arrived: boolean, onClick: (image: HTMLImageElement) => void, children?: ReactNode) =>
-    <Button ref={box as RefObject<HTMLButtonElement>} variant="ghost" size="icon" onClick={(e) => onClick(e.currentTarget.querySelector('img') as HTMLImageElement)} style={{ display: 'block', width: 'auto', minHeight: 0, padding: 0, border: 'none', background: arrived ? 'var(--muted)' : 'none', cursor: 'zoom-in', position: 'relative', ...imageStyle }}>
-      <img
-        ref={img}
-        data-testid={AUTOMATION_TEST_IDS.messageAttachmentImage} data-image-viewer-src={objectUrl}
+  const picture = (objectUrl: string, arrived: boolean, onClick: (image: HTMLElement) => void, children?: ReactNode) =>
+    <Button ref={box as RefObject<HTMLButtonElement>} variant="ghost" size="icon" onClick={() => img.current && onClick(img.current)} style={{ display: 'block', width: 'auto', minHeight: 0, padding: 0, border: 'none', background: arrived ? 'var(--muted)' : 'none', cursor: 'zoom-in', position: 'relative', ...imageStyle }}>
+      <PreparedImage data-testid={AUTOMATION_TEST_IDS.messageAttachmentImage} data-image-viewer-src={objectUrl}
+        imageRef={img} picture={view.status === 'ready' ? view.picture : undefined}
         src={objectUrl}
         alt={meta.fileName}
         className={arrived ? 'chat-inline-image chat-inline-image--arrived' : 'chat-inline-image'}
@@ -191,7 +192,7 @@ function inlineImageDecoding(view: AttachmentView) {
 function unavailableInlineImage({ meta, messageId, isMine, view, holder, picture, t, notifyExpired }: Pick<InlineImageProps, 'meta' | 'messageId' | 'isMine'> & {
   view: AttachmentView
   holder: Extract<AttachmentView, { status: 'failed' }>['holder']
-  picture: (objectUrl: string, arrived: boolean, onClick: (image: HTMLImageElement) => void, children?: ReactNode) => ReactNode
+  picture: (objectUrl: string, arrived: boolean, onClick: (image: HTMLElement) => void, children?: ReactNode) => ReactNode
   t: TFunction<'messaging'>
   notifyExpired: () => void
 }) {

@@ -14,6 +14,7 @@ import { useState, type HTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { useUiPopupZIndex, useUiPortalContainerOrBody } from '@session-ui/react/lib/portal-container';
 import { useMessages } from '../../localization/message-provider';
+import { PreparedImage, useLocalPicture } from '../prepared-image';
 import { ImageIcon } from '../../../icons';
 import type { InlineImageAttrs } from './serialize';
 import * as styles from './inline-image-pill.css';
@@ -28,9 +29,11 @@ type InlineImageOptions = { onView?: (id: string, cell: HTMLElement) => void };
  */
 export function InlineImageChip({ src, className, ...props }: { src?: string | null } & HTMLAttributes<HTMLSpanElement>) {
   const { translate } = useMessages();
+  const picture = useLocalPicture(src);
+  if (picture === 'preparing') return null;
   return (
     <span contentEditable={false} data-label={translate('composer.inlineImage')} {...props} className={cx(styles.pill, className)}>
-      {src ? <img src={src} alt="" draggable={false} className={styles.thumb} /> : <ImageIcon className={styles.thumbIcon} aria-hidden />}
+      {src ? <PreparedImage picture={picture} src={src} alt="" draggable={false} className={styles.thumb} /> : <ImageIcon className={styles.thumbIcon} aria-hidden />}
     </span>
   );
 }

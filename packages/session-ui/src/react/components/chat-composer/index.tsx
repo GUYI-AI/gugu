@@ -606,7 +606,8 @@ function useComposerAttachments(
   const {
     onAttachmentsChange, onViewAttachment,
   } = props;
-  const attachmentsRef = useRevocableComposerAttachments(attachments);
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
   // ── Inline images ───────────────────────────────────────────────────────────
   // The host's attachment list stays the one ledger; the editor shows each image at its place. A new image goes where
   // the caret is (or where it was dropped); one the host no longer holds leaves the text.
@@ -614,10 +615,8 @@ function useComposerAttachments(
   const inlineImageItems = () => attachmentsRef.current.filter((att) => att.kind === 'image').map((att) => ({ id: att.id, src: att.previewUrl ?? null, name: att.name }));
   useSyncComposerInlineImages(editorRef, attachments, inlineImages, queueEdit, inlineImageItems, dropPointRef);
   const removeInlineImages = (ids: string[]) => {
-    const removed = attachments.filter((att) => ids.includes(att.id));
-    if (removed.length === 0) return;
-    for (const att of removed) if (att.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(att.previewUrl);
-    onAttachmentsChange?.(attachments.filter((att) => !ids.includes(att.id)));
+    const kept = attachments.filter((attachment) => !ids.includes(attachment.id));
+    if (kept.length !== attachments.length) onAttachmentsChange?.(kept);
   };
   const viewInlineImage = (id: string, cell: HTMLElement) => {
     const att = attachments.find((item) => item.id === id);
@@ -625,33 +624,9 @@ function useComposerAttachments(
   };
   // A failed upload keeps its chip on the strip too: that is where its reason and Retry are.
   const stripAttachments = inlineImages ? attachments.filter((att) => att.kind !== 'image' || att.state === 'error') : attachments;
-  const removeAttachment = (id: string) => {
-    const att = attachments.find((a) => a.id === id);
-    if (att?.kind === 'image' && att.previewUrl?.startsWith('blob:')) {
-      URL.revokeObjectURL(att.previewUrl);
-    }
-    onAttachmentsChange?.(attachments.filter((a) => a.id !== id));
-  };
+  const removeAttachment = (id: string) => removeInlineImages([id]);
 
   return { dropPointRef, inlineImageItems, removeInlineImages, viewInlineImage, stripAttachments, removeAttachment };
-}
-
-function useRevocableComposerAttachments(attachments: ComposerAttachment[]) {
-  // Revoke object URLs for image attachments on unmount to avoid leaks.
-  // Track the latest attachments in a ref so the unmount cleanup revokes the
-  // current set rather than a stale, mount-time snapshot.
-  const attachmentsRef = useRef(attachments);
-  attachmentsRef.current = attachments;
-  useEffect(() => {
-    return () => {
-      attachmentsRef.current.forEach((att) => {
-        if (att.kind === 'image' && att.previewUrl?.startsWith('blob:')) {
-          URL.revokeObjectURL(att.previewUrl);
-        }
-      });
-    };
-  }, []);
-  return attachmentsRef;
 }
 
 function useSyncComposerInlineImages(
