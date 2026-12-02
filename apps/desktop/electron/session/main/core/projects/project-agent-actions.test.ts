@@ -36,6 +36,28 @@ describe('agent project operations', () => {
     expect(await runProjectAgentAction({}, { action: 'project_list' }, api)).toEqual([{ project_id: 'chat1', name: 'App', path: '/work/app' }]);
   });
 
+  it('includes a mounted group when only its joined project has a folder', async () => {
+    const api = ops({
+      list: async () => [project('p1'), project('joined', '/work/legacy'), project('empty', '/work/empty')],
+      get: async (id) => project(id),
+      folders: async (id) => ok(id === 'joined' ? [folder('/work/legacy', 'root')] : []),
+      bindings: async () => ok([
+        { projectId: 'p1', chatId: 'chat1' },
+        { projectId: 'joined', chatId: 'chat1' },
+        { projectId: 'empty', chatId: 'chat-empty' },
+      ]),
+    });
+    expect(await runProjectAgentAction({}, { action: 'project_list', onlyMounted: true }, api))
+      .toEqual([expect.objectContaining({ project_id: 'chat1' })]);
+  });
+
+  it('prepares the calling project and returns the group id for released device hosts', async () => {
+    const api = ops({ bindings: async () => ok([]) });
+    expect(await runProjectAgentAction({ projectId: 'p1' }, { action: 'project_prepare_device' }, api))
+      .toMatchObject({ project_id: 'chat1', chat_id: 'chat1', path: '/work/app' });
+    expect(api.ensureGroup).toHaveBeenCalledExactlyOnceWith('p1');
+  });
+
   it('resolves a project id to every folder this device has in it', async () => {
     const api = ops({
       bindings: async () => ok([{ projectId: 'p1', chatId: 'chat1' }, { projectId: 'joined', chatId: 'chat1' }]),
