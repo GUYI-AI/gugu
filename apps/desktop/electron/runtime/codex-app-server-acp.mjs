@@ -68,7 +68,7 @@ let sessionId = null
 /** @type {NativeThreadConfig | null} */
 let appServerThreadConfig = null
 let activeCycle = null
-/** `/compact` 已交给 codex、压缩那一轮还没报 `turn/started` 时,在等它的那条 ACP 请求 id。 */
+/** The ACP insertion waiting for its native compaction turn. @type {ReturnType<typeof expectPromptInsertion> | null} */
 let compactInsertion = null
 let established = false
 let revertingHistory = false
@@ -1188,9 +1188,8 @@ function commandsFromSkills(response) {
 const VIEWED_IMAGE_MAX_BYTES = 2 * 1024 * 1024
 
 /**
- * The picture codex looked at, as an ACP image block. Its `imageView` item names only the file (`file://` URL in
- * 0.167), so the bytes come from disk here, where codex read them; a file gone by the time history replays, too big,
- * or one Chromium cannot draw leaves the row without a picture.
+ * Read the native image path for ACP. Missing, oversized or unsupported files retain their tool row.
+ * @param {string} path
  */
 function viewedImage(path) {
   const mimeType = mimeTypeFromName(path)
@@ -1203,9 +1202,8 @@ function viewedImage(path) {
   }
 }
 
+/** Native `view_image` emits a separate read row. @param {{path?: unknown}} item */
 function imageViewTool(item) {
-  // Code mode's `tools.view_image(…)` inside `exec` reaches the app-server only as this item: the `exec` call itself
-  // has none. The same row Claude's Read of a picture makes — a read of that file, with the picture as its content.
   const raw = String(item.path ?? '')
   const path = raw.startsWith('file:') ? fileURLToPath(raw) : raw
   const image = viewedImage(path)
