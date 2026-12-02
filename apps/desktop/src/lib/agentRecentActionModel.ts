@@ -6,10 +6,8 @@ import { serverNow } from '@gugu/core/shared/serverClock'
 // last-activity time so a stale burst isn't shown under that label. (#437)
 const RECENT_ACTIVITY_WINDOW_MS = 5 * 60 * 1000
 
-function isRecentActivity(
-  iso: string | null | undefined,
-  nowMs: number = serverNow()
-): boolean {
+function isRecentActivity(iso: string | null | undefined): boolean {
+  const nowMs = serverNow()
   if (!iso) return false
   const t = Date.parse(iso)
   if (!Number.isFinite(t)) return false
@@ -22,10 +20,9 @@ function isRecentActivity(
 // fresh to show → the tag falls back to the bare status label.
 export function latestRecentAction(
   actions: readonly string[],
-  lastActiveAt: string | null | undefined,
-  nowMs: number = serverNow()
+  lastActiveAt: string | null | undefined
 ): string | null {
-  if (!isRecentActivity(lastActiveAt, nowMs)) return null
+  if (!isRecentActivity(lastActiveAt)) return null
   for (let i = actions.length - 1; i >= 0; i--) {
     if (actions[i]) return actions[i]
   }
