@@ -202,6 +202,37 @@ describe('first run gate (#7348)', () => {
     }
   })
 
+  it('keeps a failed avatar upload on the profile and accepts a retry of the same file', async () => {
+    io.readFirstRunProgress.mockResolvedValue({ stage: 'profile', occupation: { key: 'research' } })
+    const upload = Promise.withResolvers<{ success: false; error: string }>()
+    auth.updateAvatar.mockReturnValueOnce(upload.promise)
+      .mockResolvedValueOnce({ success: true, avatarUrl: 'https://example.test/fixture-avatar.png' })
+    const harness = await renderGate()
+    try {
+      await waitForCondition(() => !!byTestId(harness.container, 'first-run-profile'), 'profile screen')
+      const file = new File(['fixture image bytes'], 'avatar.png', { type: 'image/png' })
+      const input = harness.container.querySelector<HTMLInputElement>('input[type="file"]')!
+      const avatarButton = harness.container.querySelector<HTMLButtonElement>('[data-testid="first-run-avatar"]')!
+      const continueButton = harness.container.querySelector<HTMLButtonElement>('[data-testid="first-run-profile-continue"]')!
+      Object.defineProperty(input, 'files', { value: [file] })
+
+      await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+      expect(avatarButton.disabled).toBe(true)
+      expect(continueButton.disabled).toBe(true)
+      await act(async () => { upload.resolve({ success: false, error: 'Fixture upload failed' }) })
+      expect(harness.container.querySelector('.ta-onb-error[role="alert"]')?.textContent).toBe('Fixture upload failed')
+      expect(continueButton.disabled).toBe(false)
+      expect(io.finishFirstRun).not.toHaveBeenCalled()
+
+      await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+      expect(auth.updateAvatar.mock.calls).toEqual([['u1', file], ['u1', file]])
+      expect(harness.container.querySelector('.ta-onb-error[role="alert"]')).toBeNull()
+      expect(avatarButton.disabled).toBe(false)
+    } finally {
+      harness.cleanup()
+    }
+  })
+
   it('profile: name prefilled, occupation required ("other" needs its sentence); its 「continue」 finishes the first run', async () => {
     io.readFirstRunProgress.mockResolvedValue({ stage: 'profile', occupation: null })
     const harness = await renderGate()
