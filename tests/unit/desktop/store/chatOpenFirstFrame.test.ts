@@ -525,10 +525,12 @@ describe('打开会话的第一帧', () => {
     const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
     try {
       await vi.waitFor(() => expect(channelListeners.get('chat:chatA|message')?.size).toBe(1), WAIT)
+      expect(scopedLines.get('chatA')?.messageWindowReady).toBe(false)
       // An event that comes while the open is still on the network waits for its answer, then lands after it.
       await act(async () => { await arrive(message({ id: 'live-2', chat_id: 'chatA', seq: 2, sender_user_id: 'peer', content: 'arrival' })) })
       await act(async () => { network.resolve() })
       await vi.waitFor(() => expect(sharedAccess.read('chatA').messageWindow.messages.map((row) => row.id)).toEqual(['msgA1', 'live-2']), WAIT)
+      await vi.waitFor(() => expect(scopedLines.get('chatA')?.messageWindowReady).toBe(true), WAIT)
     } finally { network.resolve(); harness.cleanup() }
   })
 

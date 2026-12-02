@@ -254,6 +254,7 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     chatsLoadFailed: false,
     chatsRead: true,
     loadingMessages: false,
+    messageWindowReady: true,
     messagesError: null,
     hasMoreOlder: false,
     loadingOlder: false,
