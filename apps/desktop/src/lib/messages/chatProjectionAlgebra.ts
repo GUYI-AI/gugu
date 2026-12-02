@@ -514,33 +514,22 @@ function assembleChat(source: AssembleSource, viewerId: string, chatId: string):
   const peerUserId = isPeerChat ? (source.members(chat.id).find(member => member.user_id !== viewerId)?.user_id ?? null) : null
   // 身份引用只存稳定 id;peer 身份缺行时不把 name='' 当成功投影 ⇒ 该行不发布。
   if (isPeerChat && (!peerUserId || !source.value('identity', peerUserId))) return null
+  return assembleChatRow(source, viewerId, chat, own, peerUserId)
+}
+
+function assembleChatRow(source: AssembleSource, viewerId: string, chat: ChatValue, own: MembershipValue, peerUserId: string | null): ChatItem {
   const preview = source.value<PreviewValue>('preview', chat.id)
   const locator = source.value<UnreadValue>('unread', chat.id) ?? null
   const notificationLevel = own.notification_level
-  const messageAt = preview ? preview.created_at : chat.last_message_at
-  const nativeAt = own.native_personal_activity_at
-  const messageVisible = messageAt && historyMessageVisible(messageAt, own.conversation_cleared_at)
-  const nativeVisible = nativeAt && historyMessageVisible(nativeAt, own.conversation_cleared_at)
-  const nativeNewer = nativeVisible && (!messageVisible || historyTime(nativeAt) > historyTime(messageAt))
+  const activity = readChatListActivity(chat, own, preview)
   return {
     id: chat.id,
     public_id: chat.public_id,
     kind: chat.kind,
     status: chat.status,
-    peer_user_id: peerUserId,
-    peer_alias: peerUserId ? (source.value<OverrideValue>('override', peerUserId)?.alias ?? null) : null,
-    alias: chat.kind === 'group' ? (source.value<OverrideValue>('override', `group/${chat.id}`)?.alias ?? null) : null,
-    avatar: isRoomChat(chat.kind) ? (chat.avatar_url ?? null) : null,
-    // 群成员引用与对端同一条规则:身份缺行的成员不进这一行(下一条 agent_changed 一到就补上)。从前原样带上
-    // 全部成员 id,读侧 readCompleteCachedChats 发现一个没身份就把整份冷启动缓存作废 —— 会话列表每次冷启都空白。
-    member_user_ids: isRoomChat(chat.kind)
-      ? source.members(chat.id).filter(member => source.value('identity', member.user_id)).map(member => member.user_id)
-      : undefined,
-    name: isRoomChat(chat.kind) ? (chat.name ?? fallbackChatName(chat.kind)) : '',
+    ...chatRowPeople(source, chat, peerUserId),
     created_at: chat.created_at,
-    last_message_at: nativeNewer ? nativeAt : messageVisible ? messageAt : null,
-    last_message_preview: nativeNewer || !messageVisible ? null : preview ? preview.preview : chat.last_message_preview,
-    last_message_notice: messageVisible && !nativeNewer ? preview?.notice ?? null : null,
+    ...chatRowMessageFields(chat, preview, activity),
     unread_count: locator?.unread_count ?? 0,
     unread_locator: locator,
     pinned_message_id: chat.pinned_message_id,
@@ -557,13 +546,46 @@ function assembleChat(source: AssembleSource, viewerId: string, chatId: string):
     source_message_id: chat.source_message_id,
     conversation_hidden_at: own.conversation_hidden_at ?? null,
     conversation_cleared_at: own.conversation_cleared_at ?? null,
-    native_personal_activity_at: nativeAt ?? null,
+    native_personal_activity_at: activity.nativeAt ?? null,
     native_personal_activity_revision: own.native_personal_activity_revision,
     personal_state_observed_revision: own.personal_state_observed_revision,
     conversation_visibility_revision: source.stamp('membership', membershipId(chat.id, viewerId)),
     source_conversation_visibility_revision: chat.source_chat_id ? source.stamp('membership', membershipId(chat.source_chat_id, viewerId)) : undefined,
     source_conversation_hidden_at: chat.source_chat_id
       ? source.value<MembershipValue>('membership', membershipId(chat.source_chat_id, viewerId))?.conversation_hidden_at ?? null : null,
+  }
+}
+
+function chatRowPeople(source: AssembleSource, chat: ChatValue, peerUserId: string | null) {
+  return {
+    peer_user_id: peerUserId,
+    peer_alias: peerUserId ? (source.value<OverrideValue>('override', peerUserId)?.alias ?? null) : null,
+    alias: chat.kind === 'group' ? (source.value<OverrideValue>('override', `group/${chat.id}`)?.alias ?? null) : null,
+    avatar: isRoomChat(chat.kind) ? (chat.avatar_url ?? null) : null,
+    // 群成员引用与对端同一条规则:身份缺行的成员不进这一行(下一条 agent_changed 一到就补上)。从前原样带上
+    // 全部成员 id,读侧 readCompleteCachedChats 发现一个没身份就把整份冷启动缓存作废 —— 会话列表每次冷启都空白。
+    member_user_ids: isRoomChat(chat.kind)
+      ? source.members(chat.id).filter(member => source.value('identity', member.user_id)).map(member => member.user_id)
+      : undefined,
+    name: isRoomChat(chat.kind) ? (chat.name ?? fallbackChatName(chat.kind)) : '',
+  }
+}
+
+function readChatListActivity(chat: ChatValue, own: MembershipValue, preview: PreviewValue | undefined) {
+  const messageAt = preview ? preview.created_at : chat.last_message_at
+  const nativeAt = own.native_personal_activity_at
+  const messageVisible = messageAt && historyMessageVisible(messageAt, own.conversation_cleared_at)
+  const nativeVisible = nativeAt && historyMessageVisible(nativeAt, own.conversation_cleared_at)
+  const nativeNewer = nativeVisible && (!messageVisible || historyTime(nativeAt) > historyTime(messageAt))
+  return { messageVisible, nativeNewer, nativeAt, lastMessageAt: nativeNewer ? nativeAt : messageVisible ? messageAt : null }
+}
+
+function chatRowMessageFields(chat: ChatValue, preview: PreviewValue | undefined, activity: ReturnType<typeof readChatListActivity>) {
+  const { messageVisible, nativeNewer } = activity
+  return {
+    last_message_at: activity.lastMessageAt,
+    last_message_preview: nativeNewer || !messageVisible ? null : preview ? preview.preview : chat.last_message_preview,
+    last_message_notice: messageVisible && !nativeNewer ? preview?.notice ?? null : null,
   }
 }
 
