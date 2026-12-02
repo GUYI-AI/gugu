@@ -4,18 +4,15 @@ import ts from 'typescript'
 import { expect, it, vi } from 'vitest'
 import type { createFatalExit } from '../../../../apps/desktop/electron/process-exit'
 
-const entry = new URL('../../../../apps/desktop/electron/main.ts', import.meta.url)
-const source = ts.createSourceFile('main.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
-const bindings = [
-  "process.on('SIGCONT'",
-  "process.on('uncaughtException'",
-  "process.on('unhandledRejection'",
-  "app.on('will-quit'",
-]
-const statements = source.statements.map(statement => statement.getText(source))
-  .filter(text => bindings.some(binding => text.startsWith(binding)))
-if (statements.length !== bindings.length) throw new Error('Missing desktop process failure registrations')
-const { outputText } = ts.transpileModule(statements.join('\n'), {
+const entry = new URL('../../../../apps/desktop/electron/desktop-process-failure-stage.ts', import.meta.url)
+const source = ts.createSourceFile('desktop-process-failure-stage.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
+const handler = source.statements.find(statement =>
+  ts.isFunctionDeclaration(statement) && statement.name?.text === 'installDesktopProcessFailureHandlers')
+if (!handler) throw new Error('Missing desktop process failure stage')
+const { outputText } = ts.transpileModule(handler.getText(source) + `
+installDesktopProcessFailureHandlers({
+  logDir, killEnginesOnCrash, flushStorage: () => emdashBridgeModule?.flushViewState(),
+})`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 })
 

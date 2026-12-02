@@ -73,7 +73,7 @@ import { createBetaTypingDiagnosticsHandler } from './beta-typing-diagnostics'
 import { BETA_TYPING_DIAGNOSTICS_BUILD, typingDiagnosticsEnabled } from '../shared/beta-typing-diagnostics'
 import { registerErrorSummaryReporting } from './error-summary-reporting-host'
 import { registerErrorSummaryConsent } from './error-summary-consent-host'
-import { classifyFatal, recordFatalSync } from './lib/fatal-triage'
+import './lib/fatal-triage' // load order only: used by ./desktop-process-failure-stage
 import { existsSync } from 'fs'
 import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
@@ -168,7 +168,6 @@ import './sessionpage/agent-status-feed' // load order only: used by ./sessionpa
 // 该模块的加载副作用把 app-server 认领者注册进投递注册表(spec session-injection「认领者是注册表」)。
 import {
   killAllCodexAppServerProcessGroupsSync,
-  resumeAllCodexAppServerTurnWaiters,
 } from './sessionpage/codex-app-server-delivery'
 import './sessionpage/codex-app-server-transport' // load order only: used by ./desktop-startup-maintenance
 import './sessionpage/agent-local-footprint' // load order only: used by ./sessionpage/session-agent-roster-host
@@ -310,7 +309,8 @@ import './update-quit' // load order only: used by ./update-host
 import './update-flow' // load order only: used by ./update-host
 import './update-check' // load order only: used by ./update-host
 import { createSignalExit } from './signal-exit'
-import { createFatalExit, createNativeLegReap, createStartupFailureHandler } from './process-exit'
+import { createNativeLegReap, createStartupFailureHandler } from './process-exit'
+import { installDesktopProcessFailureHandlers } from './desktop-process-failure-stage'
 import './server/activity-host' // load order only: used by ./server/desktop-server-boot
 import { installDevtoolsLock } from './devtools-lock'
 import { installPageFullscreen } from './page-fullscreen'
@@ -1132,29 +1132,10 @@ if (isSingleServerRun()) singleServerUpdater()?.bindRuntime({
     exitOnSignal('SIGTERM', EXIT_RESTART)
   },
 })
-process.on('SIGCONT', () => {
-  // Node timers resume with wall-clock debt after SIGSTOP. Provider turn
-  // completion waiters must not consume that debt as a lost turn.
-  resumeAllCodexAppServerTurnWaiters()
-})
-// @@@logging(#2382)- 就地升级成结构化,❌ 不另起一对处理器(那会让每次崩溃出现两行两套措辞)。
-process.on('uncaughtException', createFatalExit({
-  classify: classifyFatal,
-  record: (entry) => recordFatalSync({ dir: logDir, ...entry }),
-  logger: createLogger('process'),
-  reap: killEnginesOnCrash,
+installDesktopProcessFailureHandlers({
+  logDir,
+  killEnginesOnCrash,
   flushStorage: () => emdashBridgeModule?.flushViewState(),
-  exit: (code) => process.exit(code),
-}))
-process.on('unhandledRejection', (reason) => {
-  // 不退出(未必致命),仅让原本静默的 rejection 可见(fail loud);引擎清扫留给真正的致命/信号路径。
-  // 落盘同样走 crash 文件:进程重启后主日志会被下次启动轮转掉,而这些拒绝是排障的第一现场。
-  recordFatalSync({ dir: logDir, verdict: classifyFatal(reason), source: 'unhandledRejection', err: reason })
-  createLogger('process').error({ reason }, '未处理的 Promise 拒绝')
-})
-// will-quit:before-quit 之后、真退出前的最后兜底(优雅路径已 stopAll → sessions 空 → no-op)。
-app.on('will-quit', () => {
-  killEnginesOnCrash('will-quit')
 })
 
 // #6387 Registers second-instance and open-url, so it stays before app ready (macOS hands a cold-start link to open-url).
