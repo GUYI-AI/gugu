@@ -1,6 +1,6 @@
-import { Fragment, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlignJustify, ArrowUp, Check, LayoutGrid, X } from '@/lib/icons'
+import { AlignJustify, ArrowUp, Check, ChevronRight, LayoutGrid, X } from '@/lib/icons'
 import { messageForUser } from '@/lib/userFacingError'
 import { notify } from '@/lib/notices'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
@@ -76,6 +76,13 @@ function ItemTile({ item, layout, selected, managing, onSelect }: {
   )
 }
 
+/**
+ * A group drawn as a foldable heading (the Skills page's Imported sources, owner msg:2eed1d6f): one flat row — fold arrow,
+ * `title`, how many rows, `aside` on the right; folded until opened or a search matches in it. `lead`:
+ * a caption once above it (the first of a run of such groups). ❌ A box per group (owner msg:7a8551fa).
+ */
+export type InstalledGroupHead = { title: string; lead?: string; aside?: ReactNode }
+
 /** Rows under their `group` headings, in first-seen order; rows without one form a single headless run. */
 function groupsOf(items: readonly InstalledItem[]): [string | undefined, InstalledItem[]][] {
   const groups = new Map<string | undefined, InstalledItem[]>()
@@ -83,8 +90,10 @@ function groupsOf(items: readonly InstalledItem[]): [string | undefined, Install
   return [...groups]
 }
 
-export function InstalledItems({ items, loading, error, offline, section, layout, setLayout, remoteLabel, itemsRef, scroll, focusId, query, setQuery, searchLabel: searchLabelOverride, readOnly = false }: {
+export function InstalledItems({ items, groupHeads, loading, error, offline, section, layout, setLayout, remoteLabel, itemsRef, scroll, focusId, query, setQuery, searchLabel: searchLabelOverride, readOnly = false }: {
   items: readonly InstalledItem[]
+  /** Groups drawn as foldable headings, by `group`; any other group keeps its plain heading. */
+  groupHeads?: ReadonlyMap<string, InstalledGroupHead>
   loading?: boolean
   error?: boolean
   offline?: boolean
@@ -108,6 +117,7 @@ export function InstalledItems({ items, loading, error, offline, section, layout
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
   const busyRef = useRef(false)
   const shown = items.filter(({ name }) => name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   const restored = useRef(false)
@@ -189,13 +199,31 @@ export function InstalledItems({ items, loading, error, offline, section, layout
           : offline ? <p className="gg-installed-empty">{t('installedManager.offline')}</p>
           : error ? <p className="gg-installed-empty">{t('installedManager.readFailed')}</p>
           : shown.length === 0 ? <p className="gg-installed-empty">{t(query.trim() ? 'installedManager.noResults' : 'installedManager.empty', { section: phrase })}</p>
-          : groupsOf(shown).map(([group, rows]) => <Fragment key={group ?? ''}>
-            {group && <h4 className="gg-installed-group">{group}</h4>}
-            <div className={layout === 'grid' ? 'gg-installed-grid' : 'gg-installed-list'}>
-              {rows.map((item) => <ItemTile key={item.id} item={item} layout={layout} managing={managing}
-                selected={selected.has(item.id)} onSelect={() => toggle(item.id)} />)}
-            </div>
-          </Fragment>)}
+          : groupsOf(shown).map(([group, rows]) => {
+            const head = group === undefined ? undefined : groupHeads?.get(group)
+            const open = !head || !!query.trim() || unfolded.has(group!)
+            return <Fragment key={group ?? ''}>
+              {head ? (<>
+                {head.lead && <h4 className="gg-installed-group">{head.lead}</h4>}
+                <div className="gg-installed-fold">
+                  <button type="button" className="gg-installed-fold-toggle" aria-expanded={open} onClick={() => setUnfolded((current) => {
+                    const next = new Set(current)
+                    if (!next.delete(group!)) next.add(group!)
+                    return next
+                  })}>
+                    <ChevronRight size={14} className="gg-installed-fold-arrow" aria-hidden />
+                    <span className="gg-installed-fold-title">{head.title}</span>
+                    <span className="gg-installed-fold-count">{t('installedManager.groupCount', { count: rows.length })}</span>
+                  </button>
+                  {head.aside}
+                </div>
+              </>) : group && <h4 className="gg-installed-group">{group}</h4>}
+              {open && <div className={layout === 'grid' ? 'gg-installed-grid' : 'gg-installed-list'}>
+                {rows.map((item) => <ItemTile key={item.id} item={item} layout={layout} managing={managing}
+                  selected={selected.has(item.id)} onSelect={() => toggle(item.id)} />)}
+              </div>}
+            </Fragment>
+          })}
       </div>
       {confirming && <Sheet ariaLabel={t('installedManager.removeTitle', { section: phrase })}
         dimNested zIndex="var(--z-settings-modal)" onClose={() => setConfirming(false)}>

@@ -3,7 +3,7 @@ import { coded, guguError, type GuguHost } from './host';
 import { createModalApi } from './modal';
 import { projectionSources } from './projection-source';
 import { mountProjection } from './projection-view';
-import { taskPagesApi, mountTaskPage } from './task-pages';
+import { taskPagesApi, mountTaskPage } from './session-app-pages';
 import { appSurfacesApi } from './app-surfaces';
 
 /*

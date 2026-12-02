@@ -2,7 +2,7 @@ import { anySignal } from '@gugu/core/shared/anySignal';
 
 /** App revocation and a task's current calls are independent authorization scopes. */
 const active = new Map<string, Set<AbortController>>();
-const taskCalls = new Map<string, Set<AbortController>>();
+const sessionCalls = new Map<string, Set<AbortController>>();
 
 function registerAccess(extensionId: string, parent?: AbortSignal, sessionId?: string) {
   const controller = new AbortController();
@@ -11,20 +11,20 @@ function registerAccess(extensionId: string, parent?: AbortSignal, sessionId?: s
   active.set(extensionId, own);
   // The session comes from the host's caller binding, never a tool argument. Register
   // synchronously, before tool discovery, caller lookup or program startup can await.
-  const task = sessionId ? taskCalls.get(sessionId) ?? new Set<AbortController>() : undefined;
-  const taskController = task ? new AbortController() : undefined;
-  if (task && taskController && sessionId) {
-    task.add(taskController);
-    taskCalls.set(sessionId, task);
+  const session = sessionId ? sessionCalls.get(sessionId) ?? new Set<AbortController>() : undefined;
+  const sessionCreateController = session ? new AbortController() : undefined;
+  if (session && sessionCreateController && sessionId) {
+    session.add(sessionCreateController);
+    sessionCalls.set(sessionId, session);
   }
   return {
-    signal: anySignal([parent, controller.signal, taskController?.signal]),
+    signal: anySignal([parent, controller.signal, sessionCreateController?.signal]),
     revoked: controller.signal,
     release() {
       own.delete(controller);
       if (own.size === 0 && active.get(extensionId) === own) active.delete(extensionId);
-      if (taskController) task?.delete(taskController);
-      if (task && sessionId && task.size === 0 && taskCalls.get(sessionId) === task) taskCalls.delete(sessionId);
+      if (sessionCreateController) session?.delete(sessionCreateController);
+      if (session && sessionId && session.size === 0 && sessionCalls.get(sessionId) === session) sessionCalls.delete(sessionId);
     },
   };
 }
@@ -45,8 +45,8 @@ export function openExtensionProgramAccess(extensionId: string, parent?: AbortSi
  * This does not revoke the App, terminate its shared process, or cancel a person's UI.
  */
 export function cancelExtensionSessionCalls(sessionId: string): void {
-  const calls = taskCalls.get(sessionId);
-  taskCalls.delete(sessionId);
+  const calls = sessionCalls.get(sessionId);
+  sessionCalls.delete(sessionId);
   for (const controller of calls ?? []) {
     controller.abort(new DOMException('The calling task was stopped', 'AbortError'));
   }

@@ -137,6 +137,28 @@ it('isolates Antigravity sign-ins while preserving managed history and native cr
   expect(await listHarnessConnections('antigravity')).toEqual([]);
 });
 
+it('can select signed-out Antigravity native again while a removed named account remains unavailable', async () => {
+  const account = await createHarnessConnection({ providerId: 'antigravity', kind: 'account', name: 'Google A' });
+  await removeHarnessConnection('antigravity', account.id);
+  await removeHarnessConnection('antigravity', 'native');
+  await expect(assertHarnessConnectionSelectable('antigravity', account.id)).rejects.toThrow('Connection no longer exists');
+  await expect(assertHarnessConnectionSelectable('antigravity', 'native')).resolves.toBeUndefined();
+  await expect(resolveHarnessConnection('antigravity')).resolves.toMatchObject({ connectionId: 'native' });
+  await expect(resolveHarnessConnection('antigravity', { connectionId: 'native', forLogin: true }))
+    .rejects.toThrow('The Antigravity account is unavailable');
+});
+
+it('distinguishes a missing vendor account from a stored account whose key is unavailable', async () => {
+  await expect(resolveHarnessConnection('pi')).resolves.toEqual({});
+  await expect(resolveHarnessConnection('kilocode')).resolves.toEqual({});
+  await expect(resolveHarnessConnection('kilocode', { connectionId: 'missing' }))
+    .rejects.toThrow('The vendor account is unavailable');
+  const stored = await createHarnessConnection({ providerId: 'kilocode', kind: 'account', apiKey: 'fixture-key' });
+  state.fixture!.secretStore.secrets.clear();
+  await expect(resolveHarnessConnection('kilocode', { connectionId: stored.id }))
+    .rejects.toThrow('The vendor account’s key is unavailable');
+});
+
 it('references the terminal account and keeps the former native vault as an independent account without writing the terminal', async () => {
   const work = await createHarnessConnection({ providerId: 'codex', kind: 'account' });
   const stateDir = join(state.home, 'harness-connections', 'codex');
@@ -195,6 +217,16 @@ it('asks for Codex sign-in when the existing account uses a keyring, without rea
   await mkdir(terminal, { recursive: true });
   await writeFile(join(terminal, 'config.toml'), 'cli_auth_credentials_store = "keyring"');
   await expect(migrateOwnedHarnessAccounts('codex', process.env, true)).resolves.toMatchObject({ upgradeSignIn: 'relogin' });
+  await expect(stat(join(state.codexRoot, 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('returns the credential storage error from a manual Codex migration', async () => {
+  const terminal = process.env.CODEX_HOME!;
+  const auth = chatgptAuth('terminal');
+  await writeAuthAt(terminal, auth);
+  await writeFile(join(terminal, 'config.toml'), 'cli_auth_credentials_store = "keyring"');
+  await expect(migrateOwnedHarnessAccounts('codex', process.env)).rejects.toThrow('keyring');
+  expect(await readFile(join(terminal, 'auth.json'), 'utf8')).toBe(auth);
   await expect(stat(join(state.codexRoot, 'auth.json'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 

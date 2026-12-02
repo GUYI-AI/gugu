@@ -1,3 +1,19 @@
+import type { RuntimeAuthProvider } from '@gugu/core'
+import type { resolveGuguIds } from '@gugu/core/local/agent/deviceCommandRuntime'
+
+/** App contexts read the same account identity row used by delivery envelopes. */
+export async function lookupOwnGuguNumber(
+  userId: string,
+  readAuth: RuntimeAuthProvider['getAuth'],
+  resolveIdentity: typeof resolveGuguIds,
+): Promise<number | null> {
+  const auth = await readAuth()
+  if (auth?.userId !== userId) throw new Error('the account changed while its 咕咕号 was looked up')
+  const identity = (await resolveIdentity([userId], auth.accessToken)).get(userId)
+  if (!identity) throw new Error(`no identity row for ${userId}`)
+  return identity.guguNumber
+}
+
 /**
  * The signed-in account's own 咕咕号, read synchronously by App contexts (`operator.guguNumber`).
  *

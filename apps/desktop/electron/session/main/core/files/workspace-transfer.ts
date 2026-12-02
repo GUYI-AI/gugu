@@ -131,6 +131,47 @@ type PendingUpload = {
   expiry: object;
 };
 
+function decodeUploadPart(request: WorkspaceWriteChunk, maxBytes: number): Buffer {
+  if (!Number.isInteger(request.total) || request.total < 0 || request.total > maxBytes) {
+    throw new WorkspaceTransferError('too_large', `file too large to save: ${request.total} bytes`);
+  }
+  const bytes = Buffer.from(request.data, 'base64');
+  if (bytes.length > REMOTE_WORKSPACE_CHUNK_BYTES) throw new WorkspaceTransferError('invalid_payload', 'chunk too large');
+  return bytes;
+}
+
+function beginUpload(file: string, request: WorkspaceWriteChunk): PendingUpload {
+  // 第一段丢了 / 这台机器中途重启过:这次保存接不上,从头再存一遍。
+  if (request.offset !== 0) throw new WorkspaceTransferError('upload_lost', 'this save lost its earlier parts; save again');
+  return {
+    path: file,
+    total: request.total,
+    expectedEtag: request.expectedEtag,
+    received: 0,
+    temp: path.join(path.dirname(file), `.${path.basename(file)}.${randomBytes(4).toString('hex')}.gugu-tmp`),
+    timer: setTimeout(() => undefined, 0),
+    expiry: {},
+  };
+}
+
+function requireNextUploadPart(upload: PendingUpload, file: string, request: WorkspaceWriteChunk, byteCount: number): void {
+  if (upload.path !== file || upload.total !== request.total) {
+    throw new WorkspaceTransferError('invalid_payload', 'save parts disagree about the file');
+  }
+  if (request.offset !== upload.received) {
+    throw new WorkspaceTransferError('upload_lost', `expected part at ${upload.received}, got ${request.offset}`);
+  }
+  if (upload.received + byteCount > upload.total) {
+    throw new WorkspaceTransferError('invalid_payload', 'more bytes than announced');
+  }
+}
+
+function requireUploadVersion(expected: string | null, current: string | null): void {
+  if (expected !== WORKSPACE_WRITE_FORCE && current !== expected) {
+    throw new WorkspaceTransferError(WORKSPACE_CONFLICT_CODE, current ?? '');
+  }
+}
+
 /**
  * 按块收一次上传;半截的保存留两分钟等下一段(一次保存的各段带同一个 uploadId)。`maxBytes` 是一份文件的上限(默认工作副本的;
  * 另一台机器发来的 App 包用它自己的,received-packages.ts)。
@@ -170,35 +211,13 @@ export function createWorkspaceUploads(options: { idleMs?: number; maxBytes?: nu
     }); },
     write(root: string, request: WorkspaceWriteChunk, validate?: (file: string) => Promise<void>): Promise<WorkspaceWriteResult> { return locked(request.uploadId, async () => {
       const file = await inWorkspace(root, request.path, true);
-      if (!Number.isInteger(request.total) || request.total < 0 || request.total > maxBytes) {
-        throw new WorkspaceTransferError('too_large', `file too large to save: ${request.total} bytes`);
-      }
-      const bytes = Buffer.from(request.data, 'base64');
-      if (bytes.length > REMOTE_WORKSPACE_CHUNK_BYTES) throw new WorkspaceTransferError('invalid_payload', 'chunk too large');
+      const bytes = decodeUploadPart(request, maxBytes);
       let upload = uploads.get(request.uploadId);
       if (!upload) {
-        // 第一段丢了 / 这台机器中途重启过:这次保存接不上,从头再存一遍。
-        if (request.offset !== 0) throw new WorkspaceTransferError('upload_lost', 'this save lost its earlier parts; save again');
-        upload = {
-          path: file,
-          total: request.total,
-          expectedEtag: request.expectedEtag,
-          received: 0,
-          temp: path.join(path.dirname(file), `.${path.basename(file)}.${randomBytes(4).toString('hex')}.gugu-tmp`),
-          timer: setTimeout(() => undefined, 0),
-          expiry: {},
-        };
+        upload = beginUpload(file, request);
         uploads.set(request.uploadId, upload);
       }
-      if (upload.path !== file || upload.total !== request.total) {
-        throw new WorkspaceTransferError('invalid_payload', 'save parts disagree about the file');
-      }
-      if (request.offset !== upload.received) {
-        throw new WorkspaceTransferError('upload_lost', `expected part at ${upload.received}, got ${request.offset}`);
-      }
-      if (upload.received + bytes.length > upload.total) {
-        throw new WorkspaceTransferError('invalid_payload', 'more bytes than announced');
-      }
+      requireNextUploadPart(upload, file, request, bytes.length);
       touch(request.uploadId, upload);
       try {
         await appendFile(upload.temp, bytes, { mode: options.createMode });
@@ -216,9 +235,7 @@ export function createWorkspaceUploads(options: { idleMs?: number; maxBytes?: nu
         if ((await stat(upload.temp)).size !== upload.total) throw new WorkspaceTransferError('upload_lost', 'Staged file length does not match this save');
         if (validate) await validate(file);
         const now = await currentEtag(file);
-        if (upload.expectedEtag !== WORKSPACE_WRITE_FORCE && now !== upload.expectedEtag) {
-          throw new WorkspaceTransferError(WORKSPACE_CONFLICT_CODE, now ?? '');
-        }
+        requireUploadVersion(upload.expectedEtag, now);
         // 已有的文件就地写(跟随符号链接、保留权限与属主),与 VS Code 默认的保存方式一致;新文件搬过去就是。
         if (now === null) await rename(upload.temp, file);
         else await pipeline(createReadStream(upload.temp), createWriteStream(file));

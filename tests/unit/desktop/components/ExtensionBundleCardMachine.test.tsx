@@ -402,10 +402,10 @@ describe('an App card follows the app\'s language', () => {
       await card()
       const local = () => document.querySelector('[data-testid="menu"] [data-device-id="local"]')?.textContent
       const before = local()
-      expect(before).toContain('en-US:task.deviceLocal')
+      expect(before).toContain('en-US:session.deviceLocal')
       act(() => setLocalePreference('zh-CN'))
       await act(async () => { await vi.waitFor(() => expect(local()).not.toBe(before)) })
-      expect(local()).toContain('zh-CN:task.deviceLocal')
+      expect(local()).toContain('zh-CN:session.deviceLocal')
     } finally {
       language.marked = false
       act(() => setLocalePreference(prior))

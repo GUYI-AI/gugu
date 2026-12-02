@@ -14,7 +14,7 @@ export type AppCommand = ({ id: CommandId; label?: string } | { id: `extension:$
    * handled by dedicated UI controls and would be redundant in the palette.
    */
   hideFromPalette?: boolean;
-  execute: (task?: { projectId: string; sessionId: string }) => void | boolean;
+  execute: (session?: { projectId: string; sessionId: string }) => void | boolean;
 }
 
 export interface CommandProvider {

@@ -110,8 +110,8 @@ it('a phone\'s background roster names an unnamed subagent (the roster is memoiz
   // Stable inputs, as the timeline hands them: only the language changes.
   const steps: never[] = []
   function Roster() {
-    const tasks = usePhoneBackgroundTasks('device', 'session', turns, 0, true, steps)
-    return <span data-roster>{tasks.subagents.map((entry) => entry.name).join('|')}</span>
+    const sessions = usePhoneBackgroundTasks('device', 'session', turns, 0, true, steps)
+    return <span data-roster>{sessions.subagents.map((entry) => entry.name).join('|')}</span>
   }
   await renderWithAppProviders(harness, <Roster />)
   await followsTheLanguage(() => harness!.container.querySelector('[data-roster]')?.textContent,

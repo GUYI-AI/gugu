@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../store/auth'
 import { useToast } from './toastContext'
@@ -8,7 +8,7 @@ import { Illustration } from './ui/Illustration'
 import { Switch } from './ui/Switch'
 import { platform } from '../platform'
 import { appVersion } from '../lib/appVersion'
-import { useReplica } from '../lib/replica'
+import { useReplica, type Reading } from '../lib/replica'
 import { Unknown } from './ui/Unknown'
 import { formatBytes } from '../session/renderer/utils/formatBytes'
 import { openImageFromThumb } from '../lib/imageViewer'
@@ -51,8 +51,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
 
   const [content, setContent] = useState('')
   const gathered = attachments === 'failed' ? null : attachments
-  const [shots, setShots] = useState<FeedbackDraftImage[]>(() =>
-    gathered?.screenshot ? [{ id: WINDOW_SHOT, dataUrl: gathered.screenshot, name: 'window.jpg' }] : [])
+  const [shots, setShots] = useState(() => initialFeedbackScreenshots(gathered))
   const [submitting, setSubmitting] = useState(false)
   const [withoutDiagnostics, setWithoutDiagnostics] = useState(false)
   // 提交成功后停在致谢态(而不是立刻关窗):感谢发生在用户已经付出之后,这一刻本来是空的。
@@ -84,7 +83,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
     void loadFeedbackDraft(user.id).then((draft) => {
       if (!alive || !draft) return
       const cur = draftRef.current
-      if (cur.content !== '' || cur.shots.some((s) => s.id !== WINDOW_SHOT)) return // 用户在编辑 → 别覆盖
+      if (!isUntouchedFeedbackDraft(cur)) return // 用户在编辑 → 别覆盖
       setContent(draft.content)
       setShots([...cur.shots, ...draft.images])
     })
@@ -92,31 +91,15 @@ export function FeedbackModal({ context, attachments, onClose }: {
   }, [user])
 
   // 校验 + 追加图(粘贴 / 选文件共用)。fail loud:非图 / 超大 / 超 4 张 明确提示。
-  const addImages = async (files: File[]) => {
-    if (files.length === 0) return
-    let count = draftRef.current.shots.length
-    for (const file of files) {
-      const invalid = validateFeedbackScreenshot(file, count)
-      if (invalid) {
-        toast(validationMessage(invalid), 'error')
-        continue
-      }
-      try {
-        const dataUrl = await fileToDataUrl(file)
-        count += 1
-        setShots((prev) => [...prev, { id: crypto.randomUUID(), dataUrl, name: file.name || 'screenshot.png' }])
-      } catch (err) {
-        toast(t('feedback.screenshotReadFailed', { error: (err as Error).message }), 'error')
-      }
-    }
-  }
+  const addImages = (files: File[]) =>
+    appendFeedbackImages(files, draftRef, setShots, {
+      invalid: (code) => toast(validationMessage(code), 'error'),
+      unreadable: (error) => toast(t('feedback.screenshotReadFailed', { error }), 'error'),
+    })
 
   // Ctrl/Cmd+V 粘贴:从 clipboardData 提图片文件(同 InputArea 范式);有图才拦截,纯文本粘贴照常落输入框。
   const handlePaste = (e: React.ClipboardEvent) => {
-    const imgs = Array.from(e.clipboardData.items)
-      .filter((it) => it.kind === 'file' && it.type.startsWith('image/'))
-      .map((it) => it.getAsFile())
-      .filter((f): f is File => f !== null)
+    const imgs = clipboardImages(e.clipboardData.items)
     if (imgs.length > 0) {
       e.preventDefault()
       void addImages(imgs)
@@ -133,10 +116,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
   //  owner 评论区若要取消也保留,把 handleCancel 换成 handleClose 即可。)
   const handleClose = () => {
     if (user && !submittedRef.current) {
-      const d = draftRef.current
-      const draft = { content: d.content, images: d.shots.filter((s) => s.id !== WINDOW_SHOT) }
-      if (isFeedbackDraftEmpty(draft)) void clearFeedbackDraft(user.id)
-      else void saveFeedbackDraft(user.id, draft)
+      saveUnsubmittedFeedbackDraft(user.id, draftRef.current)
     }
     onClose()
   }
@@ -162,10 +142,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
         content,
         // 不再让人选「问题模块」:从哪一轮打开的已经说明了是哪一块。
         module: context.turn ? 'turn' : 'app',
-        screenshots: [
-          ...shots.map((shot) => dataUrlToFile(shot.dataUrl, shot.name)),
-          ...(withoutDiagnostics || !gathered?.bundle ? [] : [new File([gathered.bundle], 'diagnostics.json.gz', { type: 'application/gzip' })]),
-        ],
+        screenshots: feedbackFiles(shots, withoutDiagnostics, gathered),
         appVersion: await appVersion.fetch(),
         platform: platform.kind,
         diagnostics: withoutDiagnostics ? {} : collectFeedbackDiagnostics(context),
@@ -211,8 +188,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
           </div>
         ) : (
         <>
-        <h3 style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--text-primary)', marginBottom: context.summary ? 4 : 16 }}>{t('feedback.title')}</h3>
-        {context.summary && <div data-testid="feedback-summary" className="mb-3 text-xs text-[var(--faint-fg)]">{context.summary}</div>}
+        <FeedbackFormHeading t={t} summary={context.summary} />
 
         <div style={{ overflowY: 'auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {/* 问题描述(必填,限长计数) */}
@@ -231,72 +207,22 @@ export function FeedbackModal({ context, attachments, onClose }: {
             </span>
           </div>
 
-          {/* 截图(可选,多张;粘贴或选文件;提交才上传) */}
-          <div style={fieldLabel}>
-            {t('feedback.screenshots')}
-            <span style={{ fontWeight: 400, color: 'var(--faint-fg)' }}>
-              {shots.length > 0
-                ? t('feedback.screenshotsAdded', { count: shots.length })
-                : t('feedback.screenshotsOptional')}
-            </span>
-          </div>
-          <div data-image-gallery="" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-            {shots.map((s) => (
-              <div key={s.id} style={{ position: 'relative', width: 64, height: 64 }}>
-                <img src={s.dataUrl} alt={s.name} data-image-viewer-src={s.dataUrl} onClick={(e) => openImageFromThumb(e.currentTarget)} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'var(--radius-control)', border: '1px solid var(--border-strong)', cursor: 'zoom-in' }} />
-                <button
-                  type="button"
-                  onClick={() => removeShot(s.id)}
-                  title={t('feedback.removeScreenshot')}
-                  aria-label={t('feedback.removeScreenshotLabel', { name: s.name })}
-                  style={{ position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: 'var(--radius-capsule)', border: 'none', background: 'var(--text-primary)', color: 'var(--bg)', fontSize: 'var(--font-caption)', lineHeight: 1, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-            {shots.length < FEEDBACK_SCREENSHOT_MAX_COUNT && (
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                title={t('feedback.addScreenshot')}
-                aria-label={t('feedback.addScreenshot')}
-                style={{ width: 64, height: 64, borderRadius: 'var(--radius-control)', border: '1.5px dashed var(--border-strong)', background: 'transparent', color: 'var(--faint-fg)', fontSize: 22, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
-              >
-                +
-              </button>
-            )}
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              onChange={(e) => { void addImages(Array.from(e.target.files ?? [])); if (fileInputRef.current) fileInputRef.current.value = '' }}
-              style={{ display: 'none' }}
-            />
-          </div>
-
-          {/* 会一起发送的东西:每一项和大小,一个总开关。只在点「提交」时上传。 */}
-          <div data-testid="feedback-attachments" className="mb-4 rounded-[var(--radius-control)] bg-[var(--muted)] px-2 py-2 text-xs text-[var(--faint-fg)]">
-            <div className="mb-1 font-semibold text-[var(--text-primary)]">{t('feedback.attachments.title')}</div>
-            {attachments === 'failed' && <div className="text-[var(--badge-red)]">{t('feedback.attachments.failed')}</div>}
-            {/* 开关关掉的就是这几行(诊断包里的各项 + 设备与窗口信息);关掉时划掉并写「不发送」,版本照发。 */}
-            {[...(gathered?.items ?? []), { kind: 'device' as const, bytes: null }].map((item) => (
-              <div key={item.kind} data-sent={!withoutDiagnostics} className="flex justify-between gap-2">
-                <span className={withoutDiagnostics ? 'line-through' : undefined}>{t(`feedback.attachments.${item.kind}`)}</span>
-                <span className="shrink-0">{withoutDiagnostics ? t('feedback.attachments.notSent') : item.bytes === null ? null : formatBytes(item.bytes)}</span>
-              </div>
-            ))}
-            <div className="flex justify-between gap-2">
-              {versionReading.state === 'value'
-                ? <span>{t('feedback.attachments.environment', { version: versionReading.value })}</span>
-                : <Unknown className="w-48" />}
-            </div>
-            <label className="mt-2 flex items-center gap-2">
-              <Switch checked={withoutDiagnostics} onCheckedChange={setWithoutDiagnostics} aria-label={t('feedback.attachments.off')} />
-              <span className="text-[var(--text-primary)]">{t('feedback.attachments.off')}</span>
-            </label>
-          </div>
+          <FeedbackScreenshots
+            t={t}
+            fieldLabel={fieldLabel}
+            shots={shots}
+            fileInputRef={fileInputRef}
+            addImages={addImages}
+            removeShot={removeShot}
+          />
+          <FeedbackDiagnostics
+            t={t}
+            items={gathered?.items}
+            gatheringFailed={attachments === 'failed'}
+            withoutDiagnostics={withoutDiagnostics}
+            setWithoutDiagnostics={setWithoutDiagnostics}
+            versionReading={versionReading}
+          />
         </div>
 
         {/* 底部:取消 / 提交 */}
@@ -329,5 +255,165 @@ export function FeedbackModal({ context, attachments, onClose }: {
         )}
       </div>
     </Sheet>
+  )
+}
+
+type TranslateFeedback = ReturnType<typeof useTranslation<'settings'>>['t']
+type FeedbackDraftSnapshot = { content: string; shots: FeedbackDraftImage[] }
+
+function initialFeedbackScreenshots(gathered: FeedbackAttachments | null): FeedbackDraftImage[] {
+  return gathered?.screenshot ? [{ id: WINDOW_SHOT, dataUrl: gathered.screenshot, name: 'window.jpg' }] : []
+}
+
+function isUntouchedFeedbackDraft({ content, shots }: FeedbackDraftSnapshot): boolean {
+  return content === '' && !shots.some((shot) => shot.id !== WINDOW_SHOT)
+}
+
+async function appendFeedbackImages(
+  files: File[],
+  draftRef: RefObject<FeedbackDraftSnapshot>,
+  setShots: Dispatch<SetStateAction<FeedbackDraftImage[]>>,
+  report: { invalid: (code: FeedbackValidationCode) => void; unreadable: (error: string) => void },
+): Promise<void> {
+  if (files.length === 0) return
+  let count = draftRef.current.shots.length
+  for (const file of files) {
+    const invalid = validateFeedbackScreenshot(file, count)
+    if (invalid) {
+      report.invalid(invalid)
+      continue
+    }
+    try {
+      const dataUrl = await fileToDataUrl(file)
+      count += 1
+      setShots((prev) => [...prev, { id: crypto.randomUUID(), dataUrl, name: file.name || 'screenshot.png' }])
+    } catch (err) {
+      report.unreadable((err as Error).message)
+    }
+  }
+}
+
+function saveUnsubmittedFeedbackDraft(userId: string, { content, shots }: FeedbackDraftSnapshot): void {
+  const draft = { content, images: shots.filter((shot) => shot.id !== WINDOW_SHOT) }
+  if (isFeedbackDraftEmpty(draft)) void clearFeedbackDraft(userId)
+  else void saveFeedbackDraft(userId, draft)
+}
+
+function feedbackFiles(
+  shots: FeedbackDraftImage[],
+  withoutDiagnostics: boolean,
+  gathered: FeedbackAttachments | null,
+): File[] {
+  return [
+    ...shots.map((shot) => dataUrlToFile(shot.dataUrl, shot.name)),
+    ...(withoutDiagnostics || !gathered?.bundle ? [] : [new File([gathered.bundle], 'diagnostics.json.gz', { type: 'application/gzip' })]),
+  ]
+}
+
+function clipboardImages(items: DataTransferItemList): File[] {
+  return Array.from(items)
+    .filter((it) => it.kind === 'file' && it.type.startsWith('image/'))
+    .map((it) => it.getAsFile())
+    .filter((f): f is File => f !== null)
+}
+
+function FeedbackFormHeading({ t, summary }: { t: TranslateFeedback; summary?: string }) {
+  return (
+    <>
+      <h3 style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--text-primary)', marginBottom: summary ? 4 : 16 }}>{t('feedback.title')}</h3>
+      {summary && <div data-testid="feedback-summary" className="mb-3 text-xs text-[var(--faint-fg)]">{summary}</div>}
+    </>
+  )
+}
+
+function FeedbackScreenshots({ t, fieldLabel, shots, fileInputRef, addImages, removeShot }: {
+  t: TranslateFeedback
+  fieldLabel: React.CSSProperties
+  shots: FeedbackDraftImage[]
+  fileInputRef: RefObject<HTMLInputElement | null>
+  addImages: (files: File[]) => Promise<void>
+  removeShot: (id: string) => void
+}) {
+  return (
+    <>
+      {/* 截图(可选,多张;粘贴或选文件;提交才上传) */}
+      <div style={fieldLabel}>
+        {t('feedback.screenshots')}
+        <span style={{ fontWeight: 400, color: 'var(--faint-fg)' }}>
+          {shots.length > 0
+            ? t('feedback.screenshotsAdded', { count: shots.length })
+            : t('feedback.screenshotsOptional')}
+        </span>
+      </div>
+      <div data-image-gallery="" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+        {shots.map((s) => (
+          <div key={s.id} style={{ position: 'relative', width: 64, height: 64 }}>
+            <img src={s.dataUrl} alt={s.name} data-image-viewer-src={s.dataUrl} onClick={(e) => openImageFromThumb(e.currentTarget)} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'var(--radius-control)', border: '1px solid var(--border-strong)', cursor: 'zoom-in' }} />
+            <button
+              type="button"
+              onClick={() => removeShot(s.id)}
+              title={t('feedback.removeScreenshot')}
+              aria-label={t('feedback.removeScreenshotLabel', { name: s.name })}
+              style={{ position: 'absolute', top: -6, right: -6, width: 18, height: 18, borderRadius: 'var(--radius-capsule)', border: 'none', background: 'var(--text-primary)', color: 'var(--bg)', fontSize: 'var(--font-caption)', lineHeight: 1, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        {shots.length < FEEDBACK_SCREENSHOT_MAX_COUNT && (
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            title={t('feedback.addScreenshot')}
+            aria-label={t('feedback.addScreenshot')}
+            style={{ width: 64, height: 64, borderRadius: 'var(--radius-control)', border: '1.5px dashed var(--border-strong)', background: 'transparent', color: 'var(--faint-fg)', fontSize: 22, cursor: 'pointer', display: 'grid', placeItems: 'center' }}
+          >
+            +
+          </button>
+        )}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          onChange={(e) => { void addImages(Array.from(e.target.files ?? [])); if (fileInputRef.current) fileInputRef.current.value = '' }}
+          style={{ display: 'none' }}
+        />
+      </div>
+    </>
+  )
+}
+
+function FeedbackDiagnostics({
+  t, items, gatheringFailed, withoutDiagnostics, setWithoutDiagnostics, versionReading,
+}: {
+  t: TranslateFeedback
+  items: FeedbackAttachments['items'] | undefined
+  gatheringFailed: boolean
+  withoutDiagnostics: boolean
+  setWithoutDiagnostics: (checked: boolean) => void
+  versionReading: Reading<string>
+}) {
+  return (
+    <div data-testid="feedback-attachments" className="mb-4 rounded-[var(--radius-control)] bg-[var(--muted)] px-2 py-2 text-xs text-[var(--faint-fg)]">
+      <div className="mb-1 font-semibold text-[var(--text-primary)]">{t('feedback.attachments.title')}</div>
+      {gatheringFailed && <div className="text-[var(--badge-red)]">{t('feedback.attachments.failed')}</div>}
+      {/* 开关关掉的就是这几行(诊断包里的各项 + 设备与窗口信息);关掉时划掉并写「不发送」,版本照发。 */}
+      {[...(items ?? []), { kind: 'device' as const, bytes: null }].map((item) => (
+        <div key={item.kind} data-sent={!withoutDiagnostics} className="flex justify-between gap-2">
+          <span className={withoutDiagnostics ? 'line-through' : undefined}>{t(`feedback.attachments.${item.kind}`)}</span>
+          <span className="shrink-0">{withoutDiagnostics ? t('feedback.attachments.notSent') : item.bytes === null ? null : formatBytes(item.bytes)}</span>
+        </div>
+      ))}
+      <div className="flex justify-between gap-2">
+        {versionReading.state === 'value'
+          ? <span>{t('feedback.attachments.environment', { version: versionReading.value })}</span>
+          : <Unknown className="w-48" />}
+      </div>
+      <label className="mt-2 flex items-center gap-2">
+        <Switch checked={withoutDiagnostics} onCheckedChange={setWithoutDiagnostics} aria-label={t('feedback.attachments.off')} />
+        <span className="text-[var(--text-primary)]">{t('feedback.attachments.off')}</span>
+      </label>
+    </div>
   )
 }

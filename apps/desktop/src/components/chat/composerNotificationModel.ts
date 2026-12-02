@@ -13,8 +13,7 @@ export type ComposerNotification = {
   agents: NotificationMember[]
 }
 
-/** Display projection only. Sending keeps its existing explicit → opening call → cited-author precedence. */
-export function composerNotification(input: {
+type ComposerNotificationInput = {
   text: string
   members: readonly GroupRosterCandidate[]
   agents: readonly GroupAgentItem[] | null | undefined
@@ -23,14 +22,12 @@ export function composerNotification(input: {
   mentionsOnly: boolean
   rules?: GroupNotificationRules | null
   currentUserId?: string | null
-}): ComposerNotification | null {
+}
+
+/** Display projection only. Sending keeps its existing explicit → opening call → cited-author precedence. */
+export function composerNotification(input: ComposerNotificationInput): ComposerNotification | null {
   if (!input.text.trim() || !input.agents || !input.rules) return null
-  const roster = new Map(input.agents.filter(agent => agent.account_status !== 'removed').map(agent => [agent.id, agent]))
-  const removed = new Set(input.agents.filter(agent => agent.account_status === 'removed').map(agent => agent.id))
-  const members = input.members.filter(member => member.id !== input.currentUserId)
-    .filter(member => !removed.has(member.id) && (member.type !== 'agent' || roster.has(member.id) || input.recipientIds.includes(member.id)))
-    .map(member => ({ ...member, role: roster.get(member.id)?.role ?? 'member' as GroupMemberRole }))
-  const agents = members.filter(member => member.type === 'agent' && roster.has(member.id))
+  const { roster, members, agents } = notificationRoster(input.agents, input)
   if (!agents.length && !members.some(member => member.type === 'agent' && input.recipientIds.includes(member.id))) return null
   const all = input.recipientIds.includes('*')
   const relevant = input.directed ? members.filter(member => all || input.recipientIds.includes(member.id)) : agents
@@ -52,7 +49,25 @@ export function composerNotification(input: {
   if (input.directed) {
     const ids = new Set(input.recipientIds)
     const recipients = members.filter(member => ids.has(member.id) && accepts(member, true))
-    return { ...common, kind: recipients.length ? input.mentionsOnly ? 'mentions' : 'directed' : 'passive', recipients }
+    return { ...common, kind: directedNotificationKind(recipients.length, input.mentionsOnly), recipients }
   }
   return { ...common, kind: active.length ? 'listening' : 'passive', recipients: active }
+}
+
+function notificationRoster(
+  knownAgents: readonly GroupAgentItem[],
+  input: Pick<ComposerNotificationInput, 'members' | 'currentUserId' | 'recipientIds'>,
+) {
+  const roster = new Map(knownAgents.filter(agent => agent.account_status !== 'removed').map(agent => [agent.id, agent]))
+  const removed = new Set(knownAgents.filter(agent => agent.account_status === 'removed').map(agent => agent.id))
+  const members = input.members.filter(member => member.id !== input.currentUserId)
+    .filter(member => !removed.has(member.id) && (member.type !== 'agent' || roster.has(member.id) || input.recipientIds.includes(member.id)))
+    .map<NotificationMember>(member => ({ ...member, role: roster.get(member.id)?.role ?? 'member' }))
+  const agents = members.filter(member => member.type === 'agent' && roster.has(member.id))
+  return { roster, members, agents }
+}
+
+function directedNotificationKind(recipientCount: number, mentionsOnly: boolean): ComposerNotification['kind'] {
+  if (!recipientCount) return 'passive'
+  return mentionsOnly ? 'mentions' : 'directed'
 }

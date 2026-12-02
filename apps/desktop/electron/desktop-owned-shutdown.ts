@@ -138,3 +138,18 @@ export async function runDesktopOwnedShutdown(deps: DesktopOwnedShutdownDeps): P
   if (failures.length === 1) throw failures[0]
   if (failures.length > 1) throw new AggregateError(failures, 'desktop cleanup failed')
 }
+
+/**
+ * #3884 退出意图一立(按下安装更新、退出),会话就不再起新引擎:停机随后就关咕咕 MCP 端口和运行时,这时起的引擎握手撞上
+ * 关掉的端口,重启后那条会话显示「无法启动」(11-26 升级时两条定时任务的会话就是这样)。正在起的转成等下一个宿主登录再起,
+ * 排着的输入原样留给它。
+ */
+export function holdSessionStartsForDesktopQuit(
+  readSessionBridge: () => Pick<EmdashBridgeModule, 'beginSessionLifeHostQuit'> | null,
+): void {
+  try {
+    readSessionBridge()?.beginSessionLifeHostQuit()
+  } catch (error) {
+    createLogger('shutdown').warn({ err: error }, 'session starts could not be held for the quit')
+  }
+}

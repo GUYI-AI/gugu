@@ -61,9 +61,10 @@ function showCodexReloginNotice(codex: AgentHomeScan): void {
     try { dismissed = !!localStorage.getItem(key) } catch { /* Use the window-local guard. */ }
     if (!dismissed) {
       const t = i18n.getFixedT(null, 'main')
-      notify({ key, title: t('agentHome.codexUpgradeReloginTitle', { name: codex.name }), tier: 'info', ongoing: true,
-        description: t('agentHome.codexUpgradeRelogin'),
-        action: { label: t('agentHome.signInSettings'), onClick: () => openShellSettings('model') },
+      // The card stays up: its words are read when it is drawn (NoticeText), so a language switch redraws them.
+      notify({ key, title: () => t('agentHome.codexUpgradeReloginTitle', { name: codex.name }), tier: 'info', ongoing: true,
+        description: () => t('agentHome.codexUpgradeRelogin'),
+        action: { label: () => t('agentHome.signInSettings'), onClick: () => openShellSettings('model') },
         onDismiss: () => { try { localStorage.setItem(key, '1') } catch { /* The in-memory guard remains. */ } },
       })
     }

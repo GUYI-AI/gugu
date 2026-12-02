@@ -11,15 +11,20 @@ const EXTRACTED: Record<string, string> = {
   registerAccountSessionIpcHandlers: './account-session-ipc.ts',
   registerSessionpageShellIpcHandlers: './sessionpage-shell-ipc.ts',
   registerSessionpageAgentIpcHandlers: './sessionpage-shell-ipc.ts',
+  registerHtmlPreviewAnnotationIpc: './sessionpage/html-preview-annotation-ipc.ts',
   registerAppServicesIpcHandlers: './app-services-ipc.ts',
   registerDeviceFreeCreditsHost: './device-free-credits-host.ts',
   installDesktopFileHost: './sessionpage/desktop-file-host.ts',
   registerTeamPaymentHost: './team-payment-host.ts',
   registerAuthLinkIpcHandlers: './app-services-ipc.ts',
+  registerAgentCreationToolsIpc: './sessionpage/agent-creation-tools-ipc.ts',
   registerSessionpagePlatformIpcHandlers: './sessionpage-platform-ipc.ts',
   registerClipboardNotificationIpcHandlers: './sessionpage-platform-ipc.ts',
   registerDialogIpcHandlers: './sessionpage-platform-ipc.ts',
   installSshMachines: './ssh-machines-host.ts',
+  'desktopReady.prepareRenderer': './desktop-ready-stages.ts',
+  'sessionpageReady.installSessionActions': './sessionpage-ready-stages.ts',
+  'sessionpageReady.bootSessionHost': './sessionpage-ready-stages.ts',
 }
 
 describe('main.ts IPC registration sites', () => {

@@ -631,8 +631,8 @@ function installShellSessionpageMessages(
   const host: SessionpageMessageHost = {
     // Through the outbox like any message: durable, retried, idempotent on its id.
     async sendCardToChat(chatId, content) { await sendMessageToChat(chatId, content, { contentType: 'card' }) },
-    rememberedTaskProject: async (chatId, localDeviceId) => rememberedChatProject(await readAgentCreateDefaults(), chatId, localDeviceId),
-    rememberTaskProject: async (chatId, deviceId, projectId) => { await rememberAgentCreateProject(deviceId, projectId, chatId) },
+    rememberedSessionProject: async (chatId, localDeviceId) => rememberedChatProject(await readAgentCreateDefaults(), chatId, localDeviceId),
+    rememberSessionProject: async (chatId, deviceId, projectId) => { await rememberAgentCreateProject(deviceId, projectId, chatId) },
   }
   w.__GUGU_SESSIONPAGE_MESSAGES__ = host
   return () => {

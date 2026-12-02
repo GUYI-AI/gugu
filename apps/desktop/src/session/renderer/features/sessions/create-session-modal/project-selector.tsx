@@ -82,12 +82,12 @@ export const ProjectSelector = observer(function ProjectSelector({
       {trigger ?? (
         <ComboboxTrigger className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-transparent px-2.5 py-2 text-sm outline-none hover:bg-row-hover data-popup-open:bg-row-selected">
           {selectedOption && <ProjectIcon />}
-          <ComboboxValue placeholder={translate('createTask.selectProject')} />
+          <ComboboxValue placeholder={translate('createSession.selectProject')} />
           <ChevronDown className="ml-auto size-4 shrink-0 text-foreground-passive" />
         </ComboboxTrigger>
       )}
       <ComboboxContent className="w-auto min-w-(--anchor-width)">
-        <ComboboxInput showTrigger={false} placeholder={translate('createTask.searchProjects')} />
+        <ComboboxInput showTrigger={false} placeholder={translate('createSession.searchProjects')} />
         <ComboboxList className="pb-0">
           {(group: { value: string; items: ProjectOption[] }) => (
             <ComboboxGroup key={group.value} items={group.items} className="py-1">

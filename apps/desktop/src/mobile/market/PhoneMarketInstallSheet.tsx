@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
 import { PhoneSheetHandle } from '../PhoneSheetHandle'
@@ -79,25 +80,7 @@ export function PhoneMarketInstallSheet({ rows, onClose }: {
       <PhoneSheetHandle onDismiss={close} disabled={!!running} />
       <h2 id={titleId}>{t('phoneMarket.chooseComputers')}</h2>
       <div className="phone-market-install-devices" role="group" aria-labelledby={titleId}>
-        {ordered.map(row => {
-          const result = results[row.id]
-          const installed = row.status === 'installed' || result?.state === 'installed'
-          const checked = installed || selected.has(row.id)
-          const state = running === row.id ? 'installing' : result?.state ?? row.status
-          return <div key={row.id}>
-            <Button role="checkbox" aria-checked={checked} variant="ghost"
-              className="phone-market-install-device" disabled={!!running || !row.install || installed}
-              data-testid={`phone-market-install-device-${row.id}`} onClick={() => toggle(row.id)}>
-              <span className="phone-market-check" data-checked={checked || undefined} aria-hidden>
-                {checked && <Check size={14} />}
-              </span>
-              <span className="phone-market-install-name">{row.name}</span>
-              {state && <span className="phone-market-status">{t(`phoneMarket.deviceState.${state}`)}</span>}
-            </Button>
-            {state === 'failed' && result?.state === 'failed' && result.reason &&
-              <p className="phone-market-install-error" role="alert">{result.reason}</p>}
-          </div>
-        })}
+        {ordered.map(row => renderInstallDevice(row, { result: results[row.id], selected, running, toggle, t }))}
         {!rows.length && <p className="phone-market-status">{t('phoneMarket.noComputers')}</p>}
       </div>
       <Button variant="primary" className="phone-market-install-submit" onClick={() => void install()}
@@ -106,4 +89,31 @@ export function PhoneMarketInstallSheet({ rows, onClose }: {
       </Button>
     </div>
   </Sheet>
+}
+
+function renderInstallDevice(row: PhoneMarketInstallRow, {
+  result, selected, running, toggle, t,
+}: {
+  result: InstallResult | undefined
+  selected: ReadonlySet<string>
+  running: string | null
+  toggle: (id: string) => void
+  t: TFunction<'main'>
+}) {
+  const installed = row.status === 'installed' || result?.state === 'installed'
+  const checked = installed || selected.has(row.id)
+  const state = running === row.id ? 'installing' : result?.state ?? row.status
+  return <div key={row.id}>
+    <Button role="checkbox" aria-checked={checked} variant="ghost"
+      className="phone-market-install-device" disabled={!!running || !row.install || installed}
+      data-testid={`phone-market-install-device-${row.id}`} onClick={() => toggle(row.id)}>
+      <span className="phone-market-check" data-checked={checked || undefined} aria-hidden>
+        {checked && <Check size={14} />}
+      </span>
+      <span className="phone-market-install-name">{row.name}</span>
+      {state && <span className="phone-market-status">{t(`phoneMarket.deviceState.${state}`)}</span>}
+    </Button>
+    {state === 'failed' && result?.state === 'failed' && result.reason &&
+      <p className="phone-market-install-error" role="alert">{result.reason}</p>}
+  </div>
 }

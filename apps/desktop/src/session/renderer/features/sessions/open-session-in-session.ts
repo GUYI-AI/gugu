@@ -6,7 +6,7 @@ import { drawnWithoutWorkspace, machineUnavailableLabel } from './machine-unavai
 import { sessionRegistry } from './stores/session-registry';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { rememberTask } from '@renderer/features/command-palette/recent-tasks';
+import { rememberSession } from '@renderer/features/command-palette/recent-sessions';
 
 interface OpenSessionInSessionOptions {
   projectId: string;
@@ -49,7 +49,7 @@ export function openSessionInSessionWhenReady({
   onReady,
 }: OpenSessionInSessionOptions): () => void {
   const kind = sessionViewKind(getSessionPageStore(projectId, sessionId), projectId);
-  if (!onlyIfNoTabs && kind !== 'archived' && kind !== 'missing') rememberTask(sessionId);
+  if (!onlyIfNoTabs && kind !== 'archived' && kind !== 'missing') rememberSession(sessionId);
   // A session whose machine does not answer opens now (SessionContentGate): its usual page and conversation without a
   // workspace when it is listed here. Preparing would only fail until that machine is back, when view.tsx prepares it.
   const withoutWorkspace = () => drawnWithoutWorkspace(getSessionPageStore(projectId, sessionId));
@@ -66,47 +66,53 @@ export function openSessionInSessionWhenReady({
         ?.sessions.get(sessionId);
       return Boolean((paneReady() || withoutWorkspace()) && getSessionView(host?.projectId ?? projectId, host?.sessionId ?? sessionId) && session);
     },
-    () => {
-      const session = sessionRegistry
-        .get(sessionId)
-        ?.sessions.get(sessionId);
-      if (!session) return;
-      const paneLayout = getSessionView(host?.projectId ?? projectId, host?.sessionId ?? sessionId)?.paneLayout;
-      if (!onlyIfNoTabs || !paneLayout?.groups.some((g) => g.pane.tabOrder.length > 0)) {
-        const existing = paneLayout?.groups.flatMap((group) => [...group.pane.entries.values()]
-          .filter((entry) => entry.kind === sessionTabKind(session.data.runtime) && (entry.state as { sessionId?: string } | null)?.sessionId === sessionId)
-          .map((entry) => ({ group, entry })))[0];
-        if (existing) {
-          paneLayout!.setActiveGroup(existing.group.paneId);
-          existing.group.pane.setActiveTab(existing.entry.tabId);
-          onReady?.();
-          return;
-        }
-        paneLayout?.open(
-          sessionTabKind(session.data.runtime),
-          { sessionId, ...(host ? { projectId, ownerSessionId: sessionId } : {}) },
-          { from: null, intent: 'newTab' }
-        );
-      }
-      onReady?.();
-    },
+    () => showReadyConversation({ projectId, sessionId, host, onlyIfNoTabs, onReady }),
     {
       timeout,
-      onError: (error) => {
-        console.error('[gugu] Timed out while opening a session-page session', {
-          projectId,
-          sessionId,
-          error,
-        });
-        // Already on screen (no onReady): SessionContentGate says loading, offline or the failure in place (❌ a toast over
-        // a page still saying it is loading). Placement held back until ready: nothing is on screen, this is the answer.
-        if (!onReady) return;
-        toast({
-          title: translateSessionMessage('sidebar.conversationNotOpenable'),
-          description: machineUnavailableLabel(projectId) ?? translateSessionMessage('sidebar.workspaceNotReady'),
-          variant: 'destructive',
-        });
-      },
+      onError: (error) => reportOpenFailure(error, projectId, sessionId, onReady),
     }
   );
+}
+
+function showReadyConversation({
+  projectId, sessionId, host, onlyIfNoTabs, onReady,
+}: Pick<OpenSessionInSessionOptions, 'projectId' | 'sessionId' | 'host' | 'onlyIfNoTabs' | 'onReady'>): void {
+  const session = sessionRegistry
+    .get(sessionId)
+    ?.sessions.get(sessionId);
+  if (!session) return;
+  const paneLayout = getSessionView(host?.projectId ?? projectId, host?.sessionId ?? sessionId)?.paneLayout;
+  if (!onlyIfNoTabs || !paneLayout?.groups.some((g) => g.pane.tabOrder.length > 0)) {
+    const existing = paneLayout?.groups.flatMap((group) => [...group.pane.entries.values()]
+      .filter((entry) => entry.kind === sessionTabKind(session.data.runtime) && (entry.state as { sessionId?: string } | null)?.sessionId === sessionId)
+      .map((entry) => ({ group, entry })))[0];
+    if (existing) {
+      paneLayout!.setActiveGroup(existing.group.paneId);
+      existing.group.pane.setActiveTab(existing.entry.tabId);
+      onReady?.();
+      return;
+    }
+    paneLayout?.open(
+      sessionTabKind(session.data.runtime),
+      { sessionId, ...(host ? { projectId, ownerSessionId: sessionId } : {}) },
+      { from: null, intent: 'newTab' }
+    );
+  }
+  onReady?.();
+}
+
+function reportOpenFailure(error: unknown, projectId: string, sessionId: string, onReady?: () => void): void {
+  console.error('[gugu] Timed out while opening a session-page session', {
+    projectId,
+    sessionId,
+    error,
+  });
+  // Already on screen (no onReady): SessionContentGate says loading, offline or the failure in place (❌ a toast over
+  // a page still saying it is loading). Placement held back until ready: nothing is on screen, this is the answer.
+  if (!onReady) return;
+  toast({
+    title: translateSessionMessage('sidebar.conversationNotOpenable'),
+    description: machineUnavailableLabel(projectId) ?? translateSessionMessage('sidebar.workspaceNotReady'),
+    variant: 'destructive',
+  });
 }

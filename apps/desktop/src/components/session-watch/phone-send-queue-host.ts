@@ -3,7 +3,7 @@ import { releaseQueuedSessionInput, state, subscribeSessionInputs } from '@/lib/
 import { rendererLogger } from '@/lib/log'
 import { devicesModel } from '@/store/devicesCache'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
-import { directoryDevices, liveDeviceSessions, requestPhoneTaskDirectory, subscribeDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { directoryDevices, liveDeviceSessions, requestPhoneSessionDirectory, subscribeDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
 import { sessionLifeViewChannel, sessionTurnSettledChannel } from '@/session/shared/core/sessions/sessionEvents'
 import { phoneTimelineClient } from '../../mobile/local-agent/phoneTimelineClient'
 import * as remote from './sessionpage-rpc'
@@ -98,7 +98,7 @@ export function watchPhoneSessionSendQueues(accountId: string, options?: { phone
     }
   }
   return startPhoneSendQueueObserver(accountId, {
-    current, inputs: () => state().rows, retainDirectory: requestPhoneTaskDirectory, available, observe, report,
+    current, inputs: () => state().rows, retainDirectory: requestPhoneSessionDirectory, available, observe, report,
     subscribe: listener => {
       let signature = ''
       const stopInputs = subscribeSessionInputs(listener)

@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { Chip } from '../ui/Chip'
 import { Button } from '../ui/Button'
 import { useAuth } from '../../store/auth'
@@ -43,22 +44,27 @@ function ownerLabelOverflows(row: HTMLElement): boolean {
   return available < parseFloat(getComputedStyle(owner).fontSize) + 2 * gap
 }
 
-/** 群里收到的消息、组首那一条:名字 + 归属小标签(「我的 agent」「Alice 的 agent」),标签悬停在这条消息上才浮出(设计稿 #67)。
- *  已移除的身份:名字本身一直带「（已移除）」(#4028),不靠悬停标签说。
- *  桌面上点名字和点头像一样,打开这个人的名片(名片里写着主人);手机上点名字仍是原来的跳转。
- *  色相是这个身份的颜色(默认脸的那一个);亮度/彩度随主题(tokens.css)。 */
-export function BubbleSender({ member, displayName, senderId, replyMark, profile, webhook }: { member: MemberProfileCardModel | null; displayName?: string; senderId: string | null; replyMark?: ReactNode; profile?: { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null; webhook?: { chatId: string; id: string } | null }) {
-  const { t } = useTranslation('messaging')
-  const { user } = useAuth()
-  const target = useMessageSenderTarget()
-  const rowRef = useRef<HTMLDivElement>(null)
-  const hasReply = Boolean(replyMark)
-  const name = shownMemberName(displayName ?? member?.displayName ?? '', member?.removedAt)
-  const hue = webhook ? WEBHOOK_NAME_HUE : memberNameHue(senderId)
-  const tag = webhook || member?.removedAt || member?.type !== 'agent' ? null
-    : member.ownerUserId && member.ownerUserId === user?.id ? t('message.myAgentTag')
-    : member.ownerDisplayName ? t('message.agentOwnerTag', { owner: member.ownerDisplayName })
+type BubbleSenderProps = {
+  member: MemberProfileCardModel | null
+  displayName?: string
+  senderId: string | null
+  replyMark?: ReactNode
+  profile?: { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null
+  webhook?: { chatId: string; id: string } | null
+}
+
+type SenderTarget = ReturnType<typeof useMessageSenderTarget>
+
+function senderOwnerTag(member: MemberProfileCardModel | null, currentUserId: string | undefined, t: TFunction<'messaging'>) {
+  if (member?.removedAt || member?.type !== 'agent') return null
+  if (member.ownerUserId && member.ownerUserId === currentUserId) return t('message.myAgentTag')
+  return member.ownerDisplayName
+    ? t('message.agentOwnerTag', { owner: member.ownerDisplayName })
     : t('message.agentOwnerUnavailableTag')
+}
+
+function useOwnerLabelFit(tag: string | null, name: string, hasReply: boolean, target: SenderTarget) {
+  const rowRef = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const row = rowRef.current
     const name = row?.querySelector<HTMLElement>('.msg-sender-name')
@@ -67,12 +73,31 @@ export function BubbleSender({ member, displayName, senderId, replyMark, profile
     observer.observe(row); observer.observe(name)
     return () => { observer.unobserve(row); observer.unobserve(name) }
   }, [tag, name, hasReply, target])
+  return rowRef
+}
+
+function renderSenderName(name: string, webhook: BubbleSenderProps['webhook'], profile: BubbleSenderProps['profile'], target: SenderTarget) {
+  if (webhook) return <WebhookSenderName chatId={webhook.chatId} webhookId={webhook.id} name={name} />
+  if (profile) return <Popover.Trigger handle={profile.handle} payload={profile.payload} className="msg-sender-name msg-sender-link" onClick={event => event.stopPropagation()}><span className="msg-sender-name">{name}</span></Popover.Trigger>
+  if (target) return <Button variant="ghost" size="sm" className="msg-sender-name msg-sender-link" onClick={event => { event.stopPropagation(); openMessageSender(target) }}><span className="msg-sender-name">{name}</span></Button>
+  return <span className="msg-sender-name">{name}</span>
+}
+
+/** 群里收到的消息、组首那一条:名字 + 归属小标签(「我的 agent」「Alice 的 agent」),标签悬停在这条消息上才浮出(设计稿 #67)。
+ *  已移除的身份:名字本身一直带「（已移除）」(#4028),不靠悬停标签说。
+ *  桌面上点名字和点头像一样,打开这个人的名片(名片里写着主人);手机上点名字仍是原来的跳转。
+ *  色相是这个身份的颜色(默认脸的那一个);亮度/彩度随主题(tokens.css)。 */
+export function BubbleSender({ member, displayName, senderId, replyMark, profile, webhook }: BubbleSenderProps) {
+  const { t } = useTranslation('messaging')
+  const { user } = useAuth()
+  const target = useMessageSenderTarget()
+  const name = shownMemberName(displayName ?? member?.displayName ?? '', member?.removedAt)
+  const hue = webhook ? WEBHOOK_NAME_HUE : memberNameHue(senderId)
+  const tag = webhook ? null : senderOwnerTag(member, user?.id, t)
+  const rowRef = useOwnerLabelFit(tag, name, Boolean(replyMark), target)
   return (
     <div ref={rowRef} data-message-who="true" data-message-sender-name="true" className="msg-sender" style={{ '--member-hue': hue } as React.CSSProperties}>
-      {webhook ? <WebhookSenderName chatId={webhook.chatId} webhookId={webhook.id} name={name} />
-        : profile ? <Popover.Trigger handle={profile.handle} payload={profile.payload} className="msg-sender-name msg-sender-link" onClick={event => event.stopPropagation()}><span className="msg-sender-name">{name}</span></Popover.Trigger>
-        : target ? <Button variant="ghost" size="sm" className="msg-sender-name msg-sender-link" onClick={event => { event.stopPropagation(); openMessageSender(target) }}><span className="msg-sender-name">{name}</span></Button>
-        : <span className="msg-sender-name">{name}</span>}
+      {renderSenderName(name, webhook, profile, target)}
       {replyMark}
       {webhook ? <Chip appearance="filled" data-message-webhook-tag="true">{t('message.webhookTag')}</Chip> : null}
       {tag && <Chip appearance="filled" data-message-agent-owner="true">{tag}</Chip>}

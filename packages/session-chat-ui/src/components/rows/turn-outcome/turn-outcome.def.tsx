@@ -231,38 +231,63 @@ function hasRestorablePrompt(data: TurnOutcomeItem): boolean {
     && !(data.outcome.kind === 'error' && data.outcome.reason === 'send_failed');
 }
 
-function outcomeLaneLayout(data: TurnOutcomeItem, ctx: MeasureCtx) {
-  const t = rowTranslator(ctx), outcome = data.outcome, commands = ctx.commands;
-  const refused = outcome.kind === 'error' && outcome.guguReason ? commands?.describeRefusal?.(outcome.guguReason) : null;
-  const parts = badgeParts(outcome, t);
-  const reason = refused?.text ?? parts.reason;
+function canRetryPhoneOutcome(outcome: TranscriptTurnOutcome, commands: ChatCommands | undefined) {
+  return outcome.kind === 'error' && outcome.phoneInterruption?.retryable && commands?.onRetryPhoneSession
+    && commands.canRetryPhoneSession?.(outcome.phoneInterruption.jobId) !== false;
+}
+
+function measureOutcomeActions(
+  data: TurnOutcomeItem,
+  ctx: MeasureCtx,
+  outcome: TranscriptTurnOutcome,
+  t: ChatTranslator,
+  commands: ChatCommands | undefined,
+  refused: ReturnType<NonNullable<ChatCommands['describeRefusal']>> | null | undefined,
+) {
   const actions: number[] = [];
   const actionWidth = (text: string, icon = false) => readableLabel(text, ctx, ctx.width, 14, 20, 500).width + 20 + (icon ? 18 : 0);
   if (refused?.action) actions.push(actionWidth(refused.action.label));
-  if (outcome.kind === 'error' && outcome.phoneInterruption?.retryable && commands?.onRetryPhoneTask
-    && commands.canRetryPhoneTask?.(outcome.phoneInterruption.jobId) !== false) actions.push(actionWidth(t('transcript.retryPhoneTask')));
+  if (canRetryPhoneOutcome(outcome, commands)) actions.push(actionWidth(t('transcript.retryPhoneTask')));
   if (outcome.kind === 'cancelled' && outcome.reason !== 'interrupted_for_message') {
     if (commands?.onContinueTurn) actions.push(actionWidth(t('transcript.continueTurn'), true));
     actions.push(actionWidth(t('transcript.discardTurn')));
   } else if (rewindItemId(data, commands)) actions.push(actionWidth(t('transcript.rewindTurn')));
   else if (hasRestorablePrompt(data) && !refused?.action && commands?.onRestorePrompt) actions.push(actionWidth(t('transcript.restorePrompt'), true));
   if (outcome.kind === 'error' && commands?.onReportTurn) actions.push(actionWidth(t('transcript.reportTurn')));
-  if (isStuckOutcome(outcome)) {
-    const available = Math.max(1, ctx.width - FAILURE_INSET);
-    const actionSpace = actions.reduce((sum, width) => sum + Math.ceil(width) + 8, 0);
-    const wrapActions = actionSpace > 0 && available - actionSpace < readableLabel(parts.label, ctx, available, 14, 20).width;
-    const badgeWidth = wrapActions ? available : Math.max(1, available - actionSpace);
-    const preview = reason ? parts.label + FAILURE_SEPARATOR + reason : parts.label;
-    const measured = readableLabel(preview, ctx, badgeWidth, 14, 20);
-    const detail = outcomeDetail(outcome) ?? (measured.height > 40 ? reason ?? parts.label : null);
-    const badgeHeight = detail && ctx.expanded(turnOutcomeDetailId(data.turnId))
-      ? detailBandHeight(detail, badgeWidth, ctx)
-      : Math.min(40, measured.height);
-    const height = wrappedRowHeight([{ width: badgeWidth, height: badgeHeight }, ...actions.map(width => ({ width: Math.ceil(width), height: 28 }))], available, 8, 4);
-    return { label: parts.label, reason, badgeWidth, badgeHeight, wrapped: wrapActions, height: Math.max(ROW_H, height + 4), detail };
-  }
+  return actions;
+}
+
+function layoutStuckOutcome(
+  data: TurnOutcomeItem,
+  ctx: MeasureCtx,
+  outcome: TranscriptTurnOutcome,
+  label: string,
+  reason: string | null,
+  actions: readonly number[],
+) {
+  const available = Math.max(1, ctx.width - FAILURE_INSET);
+  const actionSpace = actions.reduce((sum, width) => sum + Math.ceil(width) + 8, 0);
+  const wrapActions = actionSpace > 0 && available - actionSpace < readableLabel(label, ctx, available, 14, 20).width;
+  const badgeWidth = wrapActions ? available : Math.max(1, available - actionSpace);
+  const preview = reason ? label + FAILURE_SEPARATOR + reason : label;
+  const measured = readableLabel(preview, ctx, badgeWidth, 14, 20);
+  const detail = outcomeDetail(outcome) ?? (measured.height > 40 ? reason ?? label : null);
+  const badgeHeight = detail && ctx.expanded(turnOutcomeDetailId(data.turnId))
+    ? detailBandHeight(detail, badgeWidth, ctx)
+    : Math.min(40, measured.height);
+  const height = wrappedRowHeight([{ width: badgeWidth, height: badgeHeight }, ...actions.map(width => ({ width: Math.ceil(width), height: 28 }))], available, 8, 4);
+  return { label, reason, badgeWidth, badgeHeight, wrapped: wrapActions, height: Math.max(ROW_H, height + 4), detail };
+}
+
+function layoutCompactOutcome(
+  outcome: TranscriptTurnOutcome,
+  ctx: MeasureCtx,
+  labelText: string,
+  reason: string | null,
+  actions: readonly number[],
+) {
   const glyph = outcome.kind === 'cancelled' ? 16 : 0;
-  const label = readableLabel(parts.label, ctx, ctx.width - 20 - glyph, 12, 18);
+  const label = readableLabel(labelText, ctx, ctx.width - 20 - glyph, 12, 18);
   const separator = reason ? 2 * OUTCOME_BADGE_GAP_PX : 0;
   const natural = label.width + (reason ? readableLabel(reason, ctx).width + separator : 0) + 20 + glyph;
   const badgeWidth = Math.min(ctx.width, natural);
@@ -272,6 +297,17 @@ function outcomeLaneLayout(data: TurnOutcomeItem, ctx: MeasureCtx) {
   const wrapped = badgeWidth + actions.reduce((sum, value) => sum + value + 8, 0) + (rule.length ? 16 : 0) > ctx.width;
   const height = wrappedRowHeight([{ width: badgeWidth, height: badgeHeight }, ...rule, ...actions.map(width => ({ width, height: 28 }))], ctx.width, 8, 4);
   return { label: label.text, reason: description?.text, detail: null, badgeWidth, badgeHeight, wrapped, height: Math.max(32, height + 4) };
+}
+
+function outcomeLaneLayout(data: TurnOutcomeItem, ctx: MeasureCtx) {
+  const t = rowTranslator(ctx), outcome = data.outcome, commands = ctx.commands;
+  const refused = outcome.kind === 'error' && outcome.guguReason ? commands?.describeRefusal?.(outcome.guguReason) : null;
+  const parts = badgeParts(outcome, t);
+  const reason = refused?.text ?? parts.reason;
+  const actions = measureOutcomeActions(data, ctx, outcome, t, commands, refused);
+  return isStuckOutcome(outcome)
+    ? layoutStuckOutcome(data, ctx, outcome, parts.label, reason, actions)
+    : layoutCompactOutcome(outcome, ctx, parts.label, reason, actions);
 }
 
 export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>({
@@ -307,9 +343,9 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
     const detail = () => lane().detail;
     const [retryingJob, setRetryingJob] = createSignal<string | null>(null);
     const retryablePhone = () => {
-      const outcome = props.data.outcome, go = commands().onRetryPhoneTask;
+      const outcome = props.data.outcome, go = commands().onRetryPhoneSession;
       const target = outcome.kind === 'error' ? outcome.phoneInterruption : null;
-      return target?.retryable && go && commands().canRetryPhoneTask?.(target.jobId) !== false ? { jobId: target.jobId, go } : null;
+      return target?.retryable && go && commands().canRetryPhoneSession?.(target.jobId) !== false ? { jobId: target.jobId, go } : null;
     };
 
     /**

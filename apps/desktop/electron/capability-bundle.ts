@@ -828,48 +828,58 @@ function mcpAuthorizationEnv(name: string): string {
   return `GUGU_SESSION_MCP_AUTH_${name.replace(/[^A-Za-z0-9_]/g, '_').toUpperCase()}`
 }
 
+function toCoreStdioServer(
+  server: Extract<AcpMcpServer, { transport: 'stdio' }>,
+): CoreSessionCapabilityBundle['mcpServers'][number] {
+  return {
+    name: server.name,
+    transport: 'stdio' as const,
+    command: server.command,
+    ...(server.args ? { args: [...server.args] } : {}),
+    ...(server.env ? { env: { ...server.env } } : {}),
+    ...(server.cwd ? { cwd: server.cwd } : {}),
+    ...(server.alwaysLoad ? { alwaysLoad: true } : {}),
+    ...(server.owner ? { owner: server.owner } : {}),
+    ...(server.library ? { library: true as const } : {}),
+  }
+}
+
+function toCoreHttpServer(
+  server: Exclude<AcpMcpServer, { transport: 'stdio' }>,
+  env: Record<string, string | undefined>,
+): CoreSessionCapabilityBundle['mcpServers'][number] {
+  const unsupportedHeaders = server.headers.filter(
+    (header) => header.name.toLowerCase() !== 'authorization',
+  )
+  if (unsupportedHeaders.length > 0) {
+    throw new Error(
+      `Session MCP '${server.name}' has unsupported headers: ${unsupportedHeaders.map((header) => header.name).join(', ')}`,
+    )
+  }
+  const authorization = server.headers.find(
+    (header) => header.name.toLowerCase() === 'authorization',
+  )
+  const reference = authorization?.value.match(/^\$\{([A-Za-z0-9_]+)\}$/)?.[1]
+  const authorizationEnv = authorization
+    ? (reference ?? mcpAuthorizationEnv(server.name))
+    : undefined
+  if (authorization && !reference && authorizationEnv) env[authorizationEnv] = authorization.value
+  return {
+    name: server.name,
+    transport: 'http' as const,
+    url: server.url,
+    ...(authorizationEnv ? { authorizationEnv } : {}),
+    ...(server.alwaysLoad ? { alwaysLoad: true } : {}),
+    ...(server.owner ? { owner: server.owner } : {}),
+    ...(server.library ? { library: true as const } : {}),
+  }
+}
+
 function toCoreSessionBundle(bundle: SessionCapabilityBundle): CoreSessionCapabilityBundle {
   const env: Record<string, string | undefined> = { ...bundle.env }
-  const mcpServers = bundle.mcpServers.map((server) => {
-    if (server.transport === 'stdio') {
-      return {
-        name: server.name,
-        transport: 'stdio' as const,
-        command: server.command,
-        ...(server.args ? { args: [...server.args] } : {}),
-        ...(server.env ? { env: { ...server.env } } : {}),
-        ...(server.cwd ? { cwd: server.cwd } : {}),
-        ...(server.alwaysLoad ? { alwaysLoad: true } : {}),
-        ...(server.owner ? { owner: server.owner } : {}),
-        ...(server.library ? { library: true as const } : {}),
-      }
-    }
-    const unsupportedHeaders = server.headers.filter(
-      (header) => header.name.toLowerCase() !== 'authorization',
-    )
-    if (unsupportedHeaders.length > 0) {
-      throw new Error(
-        `Session MCP '${server.name}' has unsupported headers: ${unsupportedHeaders.map((header) => header.name).join(', ')}`,
-      )
-    }
-    const authorization = server.headers.find(
-      (header) => header.name.toLowerCase() === 'authorization',
-    )
-    const reference = authorization?.value.match(/^\$\{([A-Za-z0-9_]+)\}$/)?.[1]
-    const authorizationEnv = authorization
-      ? (reference ?? mcpAuthorizationEnv(server.name))
-      : undefined
-    if (authorization && !reference && authorizationEnv) env[authorizationEnv] = authorization.value
-    return {
-      name: server.name,
-      transport: 'http' as const,
-      url: server.url,
-      ...(authorizationEnv ? { authorizationEnv } : {}),
-      ...(server.alwaysLoad ? { alwaysLoad: true } : {}),
-      ...(server.owner ? { owner: server.owner } : {}),
-      ...(server.library ? { library: true as const } : {}),
-    }
-  })
+  const mcpServers = bundle.mcpServers.map((server) => server.transport === 'stdio'
+    ? toCoreStdioServer(server)
+    : toCoreHttpServer(server, env))
   return {
     ...(bundle.sessionKey ? { sessionKey: bundle.sessionKey } : {}),
     mcpServers,

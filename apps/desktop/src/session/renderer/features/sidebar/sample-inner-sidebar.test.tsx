@@ -67,7 +67,7 @@ vi.mock('@renderer/features/projects/stores/account-projects-store', () => ({
 }));
 vi.mock('@renderer/features/chats/open-chat', () => ({ openChatOnScreen: vi.fn() }));
 vi.mock('@renderer/features/chats/chat-tabs/chat-layouts', () => ({ openInfoTab: vi.fn() }));
-vi.mock('@renderer/features/projects/project-task-entry', () => ({ prepareProjectTask: vi.fn() }));
+vi.mock('@renderer/features/projects/project-session-entry', () => ({ prepareProjectSession: vi.fn() }));
 vi.mock('./sidebar-session-title', () => ({ SidebarSessionTitle: ({ title }: { title: string }) => <span data-row-title="">{title}</span> }));
 // The sample block around the pane, without its tab strip, transcript and file preview (unchanged, drawn elsewhere).
 vi.mock('@renderer/features/tabs/tab-bar', () => ({ TabStripShell: () => null }));
@@ -80,10 +80,10 @@ vi.mock('@renderer/features/sample-project/sample-composer', () => ({
 }));
 vi.mock('@renderer/features/sample-project/sample-project-transcript', async (original) => ({
   ...(await original<object>()),
-  SampleProjectTranscript: ({ onOpenTask }: { onOpenTask: () => void }) => <button type="button" data-task-card="" onClick={onOpenTask} />,
+  SampleProjectTranscript: ({ onOpenSession }: { onOpenSession: () => void }) => <button type="button" data-task-card="" onClick={onOpenSession} />,
 }));
-vi.mock('@renderer/features/sample-project/sample-task-pane', () => ({
-  SampleTaskPane: ({ onClose }: { onClose: () => void }) => <aside data-sample-task-pane=""><button type="button" data-close-pane="" onClick={onClose} /></aside>,
+vi.mock('@renderer/features/sample-project/sample-session-pane', () => ({
+  SampleSessionPane: ({ onClose }: { onClose: () => void }) => <aside data-sample-task-pane=""><button type="button" data-close-pane="" onClick={onClose} /></aside>,
 }));
 
 state.live = observable(
@@ -109,7 +109,7 @@ const column = () => host.querySelector<HTMLElement>('[data-region="inner-sideba
 const sections = () => [...host.querySelectorAll<HTMLElement>('[data-inner-sidebar-section]')].map((section) => section.dataset.innerSidebarSection);
 const agentRows = () => [...host.querySelectorAll<HTMLElement>('[data-inner-sidebar-section="agents"] [role="treeitem"]')];
 const head = () => host.querySelector<HTMLElement>('[data-inner-head="sample-project"] [data-slot="button"]')!;
-const taskPane = () => host.querySelector('[data-sample-task-pane]');
+const sessionPane = () => host.querySelector('[data-sample-task-pane]');
 const flush = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
 const until = async (condition: () => boolean, what: string) => {
   for (let i = 0; i < 100 && !condition(); i++) await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
@@ -206,11 +206,11 @@ describe('the inner column for the sample project', () => {
 
   it('clicking the agent opens the task pane the task card opens; the head row goes back to the conversation', async () => {
     await render();
-    expect(taskPane()).toBeNull();
+    expect(sessionPane()).toBeNull();
     const conversation = host.querySelector<HTMLElement>('[data-sample-conversation]')!;
     expect(conversation.style.contentVisibility).toBe('');
     await act(async () => agentRows()[0].click());
-    expect(taskPane()).not.toBeNull();
+    expect(sessionPane()).not.toBeNull();
     // The task takes the whole block, as an agent opened from a project's column takes the main area (mock v33), ❌ a side
     // pane that leaves the conversation a sliver beside the inner column. The conversation is kept, only hidden.
     expect(conversation.style.contentVisibility).toBe('hidden');
@@ -218,7 +218,7 @@ describe('the inner column for the sample project', () => {
     expect(head().getAttribute('aria-current')).toBeNull();
 
     await act(async () => head().click());
-    expect(taskPane()).toBeNull();
+    expect(sessionPane()).toBeNull();
     expect(host.querySelector('[data-sample-conversation]'), 'the same conversation, not a rebuilt one').toBe(conversation);
     expect(conversation.style.contentVisibility).toBe('');
     expect(head().getAttribute('aria-current')).toBe('page');
@@ -229,7 +229,7 @@ describe('the inner column for the sample project', () => {
     await act(async () => host.querySelector<HTMLElement>('[data-task-card]')!.click());
     expect(agentRows()[0].dataset.active).toBe('true');
     await act(async () => host.querySelector<HTMLElement>('[data-close-pane]')!.click());
-    expect(taskPane()).toBeNull();
+    expect(sessionPane()).toBeNull();
     expect(agentRows()[0].dataset.active).toBeUndefined();
   });
 

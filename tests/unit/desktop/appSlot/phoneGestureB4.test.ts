@@ -64,7 +64,7 @@ const activation = { isActive: false }
 /** This page's own activation: any tap anywhere on the phone's screen — the host's sign before the gate (11-02). */
 const pageActivation = { isActive: false }
 /** The task tab's list, as the slot reads it for `showSession`: what it answers, and which sessions were asked for. */
-const taskList = { answer: { shown: true } as { shown: true } | { unread: string[] }, asked: [] as string[] }
+const sessionList = { answer: { shown: true } as { shown: true } | { unread: string[] }, asked: [] as string[] }
 Object.defineProperty(navigator, 'userActivation', { value: pageActivation, configurable: true })
 
 let frame: HTMLIFrameElement
@@ -78,8 +78,8 @@ function start(capabilities: PhoneAppBinding['capabilities'], widget?: PhoneAppB
     {
       showMessage: vi.fn(),
       showSession: (sessionId: string) => {
-        taskList.asked.push(sessionId)
-        return taskList.answer
+        sessionList.asked.push(sessionId)
+        return sessionList.answer
       },
       openWith: vi.fn(),
       chrome: vi.fn(),
@@ -289,27 +289,27 @@ it('answers getAppState and pushes actual view changes once, independent of the 
 
 describe("showSession on the phone: the task tab opens the session's row, on whichever of the person's computers", () => {
   beforeEach(() => {
-    taskList.answer = { shown: true }
-    taskList.asked = []
+    sessionList.answer = { shown: true }
+    sessionList.asked = []
     activation.isActive = true
   })
 
   it('listed: the row is opened, and the page is told nothing more', async () => {
     expect(await call('showSession', { id: 's-1' })).toMatchObject({ ok: true })
-    expect(taskList.asked).toEqual(['s-1'])
+    expect(sessionList.asked).toEqual(['s-1'])
   })
 
   it('listed nowhere: not-found when every computer was read; failed, naming them, when one was not', async () => {
-    taskList.answer = { unread: [] }
+    sessionList.answer = { unread: [] }
     expect(await call('showSession', { id: 's-1' })).toMatchObject({ ok: false, code: 'not-found', message: 'Session s-1 is not in your task list' })
-    taskList.answer = { unread: ['Mac Studio'] }
+    sessionList.answer = { unread: ['Mac Studio'] }
     expect(await call('showSession', { id: 's-1' })).toMatchObject({ ok: false, code: 'failed', message: 'Session s-1 is not in your task list (not read: Mac Studio)' })
   })
 
   it('one spelling, as on the desktop: an address is invalid and the list is not even asked', async () => {
     expect(await call('showSession', { id: 'user:0a000000-0000-4000-8000-0000000000b4' })).toMatchObject({ ok: false, code: 'invalid' })
     expect(await call('showSession', {})).toMatchObject({ ok: false, code: 'invalid' })
-    expect(taskList.asked).toEqual([])
+    expect(sessionList.asked).toEqual([])
   })
 })
 

@@ -70,6 +70,19 @@ const PILL_GAP_PX = 8
 export function RunningBarSlot({ children }: { children: ReactNode }) {
   return <div data-running-bar-slot="" className="flex h-[42px] shrink-0 items-center"><div data-running-bar-content="" className="w-full">{children}</div></div>
 }
+function useRunningTokenSessionAction(
+  token: RunningToken,
+  displayName: string,
+  dismiss: () => void,
+  onTokenOpen: RunningTokenBarProps['onTokenOpen'],
+) {
+  const session = useAgentSessionEntry(onTokenOpen && token.mine ? token.id : null)
+  return onTokenOpen && session ? () => {
+    dismiss()
+    onTokenOpen({ id: token.id, displayName, avatar: token.avatarUrl, email: null, bio: null, type: 'agent', session })
+  } : undefined
+}
+
 // 每条运行条一张悬停卡(产品统一的行悬浮卡,components/ui/RowHoverCard.tsx):停够才开、换 pill 即换、离开即收、移进卡不收。
 // 溢出列表里的 pill 是另一枚触发点(key 带 more: 前缀):同一个 agent 在运行条里还留着一枚折叠起来量宽度的,两枚 ❌ 同时认领一张卡。
 function RunningTokenItem({
@@ -99,11 +112,7 @@ function RunningTokenItem({
   const { dismiss, ...hover } = useRowHoverCardTrigger(card, key, !mobile && previewChatId !== null)
   const open = useRowHoverCardOpen(card, key) && previewChatId !== null
   const longPress = useLongPress(() => card.open(key))
-  const session = useAgentSessionEntry(onTokenOpen && token.mine ? token.id : null)
-  const openSession = onTokenOpen && session ? () => {
-    dismiss()
-    onTokenOpen({ id: token.id, displayName, avatar: token.avatarUrl, email: null, bio: null, type: 'agent', session })
-  } : undefined
+  const openSession = useRunningTokenSessionAction(token, displayName, dismiss, onTokenOpen)
   // 单击仍然是 @;卡只由悬停、键盘焦点或手机长按打开。
   const pressHandlers = mobile
     ? { ...longPress, onContextMenu: (event: MouseEvent) => event.preventDefault() }

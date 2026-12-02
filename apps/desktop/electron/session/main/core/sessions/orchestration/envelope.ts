@@ -1,4 +1,4 @@
-import { taskName } from '../task-name';
+import { sessionName } from '../session-name';
 import type { RemoteSessionCaller } from '@gugu/session-core/session-record/contract';
 import {
   buildSessionDirectEnvelope,
@@ -8,7 +8,7 @@ import { getPlugin } from '../../agents/plugin-registry';
 import type { DeliveryEnvelope, EnvelopeSender, SessionAction, SessionRow } from './types';
 
 export async function localEnvelopeSender(caller: SessionRow): Promise<EnvelopeSender> {
-  return { sessionId: caller.id, title: taskName(caller) };
+  return { sessionId: caller.id, title: sessionName(caller) };
 }
 
 /** 别的机器上的发信人:名字后面带上机器名 —— 收信的 agent 与看转录的人都要知道这句话从哪台机器来。 */

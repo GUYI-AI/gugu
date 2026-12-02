@@ -41,15 +41,7 @@ export function MobileTabPager({ mobile, tabs, activeTab, covered = false, swipe
   pages: Partial<Record<SidebarTab, ReactNode>>
 }) {
   const pagerRef = useRef<HTMLDivElement>(null)
-  // 点击 tab 即时落位;只有手势横滑才走原生跟手、惯性和吸附。
-  useLayoutEffect(() => {
-    const pager = pagerRef.current
-    if (!mobile || !pager) return
-    const index = tabs.indexOf(activeTab)
-    const left = index * pager.getBoundingClientRect().width
-    pager.scrollTo({ left, behavior: 'instant' })
-    tabBarRef.current?.style.setProperty(TAB_POSITION_VAR, String(index))
-  }, [mobile, tabs, activeTab, tabBarRef])
+  useSnapToMobileTab(mobile, tabs, activeTab, pagerRef, tabBarRef)
 
   // 选中态在页面吸附到位时才切:activeTab 连着 inert、已读门控、返回键路由,拖到一半来回晃时它不该跟着翻。
   // 「到位」按整页对齐判,❌ scrollend:安卓 WebView 114 之前没有这个事件。
@@ -88,4 +80,22 @@ export function MobileTabPager({ mobile, tabs, activeTab, covered = false, swipe
       ))}
     </div>
   )
+}
+
+function useSnapToMobileTab(
+  mobile: boolean,
+  tabs: readonly SidebarTab[],
+  activeTab: SidebarTab,
+  pagerRef: RefObject<HTMLDivElement | null>,
+  tabBarRef: RefObject<HTMLElement | null>,
+) {
+  // 点击 tab 即时落位;只有手势横滑才走原生跟手、惯性和吸附。
+  useLayoutEffect(() => {
+    const pager = pagerRef.current
+    if (!mobile || !pager) return
+    const index = tabs.indexOf(activeTab)
+    const left = index * pager.getBoundingClientRect().width
+    pager.scrollTo({ left, behavior: 'instant' })
+    tabBarRef.current?.style.setProperty(TAB_POSITION_VAR, String(index))
+  }, [mobile, tabs, activeTab, pagerRef, tabBarRef])
 }

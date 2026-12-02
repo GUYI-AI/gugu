@@ -30,7 +30,7 @@ import {
 } from '../../host-dependencies/runtime';
 import type { PluginFs } from '../runtime/fs';
 import type { ResolvedAgentHome } from './capabilities/config-root';
-import type { AcpSpawnResult, IAcpBehavior } from './capabilities/acp';
+import type { AcpSpawnContext, AcpSpawnResult, IAcpBehavior } from './capabilities/acp';
 import type {
   AgentAuthContext,
   AgentAuthDescriptor,
@@ -173,6 +173,65 @@ export type AgentHostAcpSpawn = AcpSpawnResult & {
   cwd: string;
 };
 
+type AgentHostAcpSpawnOptions = {
+  cwd: string;
+  /**
+   * 宿主替这次会话定好的 CLI(#5681)。必填:worker 侧已经没有自己探测的那一路(#5702),看不见用户在
+   * 设置里选的那份拷贝,❌ 缺席时退回它 —— 那正是「终端跑 A、Chat UI 跑 B」的由来。
+   */
+  runContext: AgentRunContext;
+  sessionProgram?: string | null;
+  authProgram?: string | null;
+  platform?: AcpPlatformInjection;
+  capabilitySpawnEnv?: Readonly<Record<string, string>>;
+  capabilitySpawnArgs?: readonly string[];
+  /** 这次会话启动的寿命:启动被放弃时收掉仍在跑的版本探针。 */
+  signal?: AbortSignal;
+};
+
+function resolveHeadlessLoginCommand(
+  providerId: string,
+  methodId: string,
+  auth: ResolvedProgramAuth,
+  method: Extract<AgentAuthMethod, { kind: 'cli-login' }>,
+  cli: string,
+  env: Record<string, string>,
+): Result<AgentHostLoginCommand, AgentHostError> {
+  if (!method.headlessArgs) {
+    return err({
+      type: 'invalid-state',
+      message: `Auth method '${methodId}' of provider '${providerId}' has no headless sign-in`,
+    });
+  }
+  const override = auth.behavior?.buildHeadlessLoginCommand?.({ cli, env }, methodId);
+  return ok({ command: override?.command ?? cli, args: override?.args ?? method.headlessArgs, env });
+}
+
+function acpSpawnContext(
+  ctx: AgentHostAcpSpawnOptions,
+  program: string | null,
+  cli: string,
+): AcpSpawnContext {
+  return {
+    cwd: ctx.cwd,
+    sessionProgram: program,
+    authProgram: ctx.authProgram,
+    programs: ctx.runContext.programs,
+    env: composeAgentSpawnEnv(ctx.runContext),
+    cli,
+    platform: ctx.platform,
+    // 见 `AcpSpawnContext.capabilityEnv`:递进去是为了让 buildSpawn 能**读**物化器决定的事实,
+    // 而不是让物化器去复制一份 buildSpawn 的输出。下面那行 `...ctx.capabilitySpawnEnv`
+    // 仍然叠在最上面,顺序没变。
+    ...(ctx.capabilitySpawnEnv ? { capabilityEnv: ctx.capabilitySpawnEnv } : {}),
+    ...(ctx.capabilitySpawnArgs ? { capabilityArgs: ctx.capabilitySpawnArgs } : {}),
+    // #2507 选中连接的启动参数:终端腿并在 extraArgs 里,这条腿从前一个都没递 —— Codex 的 API Key 连接
+    // 于是只剩 OPENAI_API_KEY,codex 内置的 openai provider 不读它,每一轮都是「Missing bearer」。
+    ...(ctx.runContext.connectionArgs?.length ? { connectionArgs: ctx.runContext.connectionArgs } : {}),
+    ...(ctx.runContext.acpAdapterEntry ? { adapterEntry: ctx.runContext.acpAdapterEntry } : {}),
+  };
+}
+
 export class AgentPluginHost {
   readonly dependencies: HostDependencyManager;
 
@@ -279,7 +338,11 @@ export class AgentPluginHost {
       // ❌ 别退回「有 configRoot 就算托管」的隐式推导(#4834):走哪一侧由这家自己声明。
       if (bundle.injectionMode !== 'managed-config-root') return null;
       return provisioner.provision(providerId, bundle.injectionMode, bundle.configRoot);
-    })().catch((error: unknown) => {
+    })().then((home) => {
+      // No managed home yet (its import has not settled): ask again next time instead of pinning the user's root.
+      if (!home && this.agentHomeOnce.get(providerId) === task) this.agentHomeOnce.delete(providerId);
+      return home;
+    }, (error: unknown) => {
       if (this.agentHomeOnce.get(providerId) === task) this.agentHomeOnce.delete(providerId);
       throw error;
     });
@@ -445,6 +508,35 @@ export class AgentPluginHost {
     return provider.behavior?.subscription;
   }
 
+  /** The version the session-start gate reads for this CLI on the chat leg (its cache is shared), or null. */
+  private async gateVersion(
+    providerId: string,
+    executable: string,
+    env: Record<string, string>,
+    runContext: AgentRunContext,
+  ): Promise<string | null> {
+    const plugin = this.registry.get(providerId);
+    if (!plugin?.capabilities.sessionBundle.runtimeCompatibility?.['acp']) return null;
+    try {
+      const runtime = await resolveSessionRuntimeCompatible({
+        providerId,
+        surface: 'acp',
+        descriptor: plugin.capabilities.sessionBundle,
+        executable,
+        versionLine: plugin.capabilities.hostDependency.versionLine,
+        executionContext: this.deps.exec,
+        env,
+        runtimeExecutable: runContext.runtimeExecutable,
+        windowsShimReader: this.deps.windowsShimReader,
+      });
+      return runtime.harnessVersion;
+    } catch (error) {
+      // A version the chat leg refuses is still a version; the refusal names it.
+      if (error instanceof SessionRuntimeCompatibilityError) return error.installedVersion ?? null;
+      throw error;
+    }
+  }
+
   private async credentialContext(
     providerId: string,
     runContext: AgentRunContext
@@ -460,6 +552,7 @@ export class AgentPluginHost {
     }
     return ok({
       cli: cli.data,
+      cliVersion: await this.gateVersion(providerId, cli.data, env, runContext),
       exec: (command, args, opts) => this.deps.exec.exec(command, args, { ...opts, env: { ...env, ...opts?.env } }),
       fs: runContext.credentialHome
         ? this.deps.agentHome!.createFs(runContext.credentialHome)
@@ -538,14 +631,7 @@ export class AgentPluginHost {
 
     Object.assign(env, method.env);
     if (options.headless) {
-      if (!method.headlessArgs) {
-        return err({
-          type: 'invalid-state',
-          message: `Auth method '${methodId}' of provider '${providerId}' has no headless sign-in`,
-        });
-      }
-      const override = programAuth.data.behavior?.buildHeadlessLoginCommand?.({ cli: cli.data, env }, methodId);
-      return ok({ command: override?.command ?? cli.data, args: override?.args ?? method.headlessArgs, env });
+      return resolveHeadlessLoginCommand(providerId, methodId, programAuth.data, method, cli.data, env);
     }
     const override = programAuth.data.behavior?.buildLoginCommand?.({ cli: cli.data, env }, methodId);
     return ok({
@@ -672,21 +758,7 @@ export class AgentPluginHost {
 
   async buildAcpSpawn(
     providerId: string,
-    ctx: {
-      cwd: string;
-      /**
-       * 宿主替这次会话定好的 CLI(#5681)。必填:worker 侧已经没有自己探测的那一路(#5702),看不见用户在
-       * 设置里选的那份拷贝,❌ 缺席时退回它 —— 那正是「终端跑 A、Chat UI 跑 B」的由来。
-       */
-      runContext: AgentRunContext;
-      sessionProgram?: string | null;
-      authProgram?: string | null;
-      platform?: AcpPlatformInjection;
-      capabilitySpawnEnv?: Readonly<Record<string, string>>;
-      capabilitySpawnArgs?: readonly string[];
-      /** 这次会话启动的寿命:启动被放弃时收掉仍在跑的版本探针。 */
-      signal?: AbortSignal;
-    }
+    ctx: AgentHostAcpSpawnOptions
   ): Promise<Result<AgentHostAcpSpawn, AgentHostError>> {
     const provider = this.resolveAcp(providerId);
     if (!provider) return err({ type: 'capability-unsupported', providerId, capability: 'acp' });
@@ -719,24 +791,7 @@ export class AgentPluginHost {
       if (error instanceof SessionRuntimeCompatibilityError) return err(error);
       throw error;
     }
-    const spawn = provider.behavior.buildSpawn({
-      cwd: ctx.cwd,
-      sessionProgram: program,
-      authProgram: ctx.authProgram,
-      programs: ctx.runContext.programs,
-      env: composeAgentSpawnEnv(ctx.runContext),
-      cli,
-      platform: ctx.platform,
-      // 见 `AcpSpawnContext.capabilityEnv`:递进去是为了让 buildSpawn 能**读**物化器决定的事实,
-      // 而不是让物化器去复制一份 buildSpawn 的输出。下面那行 `...ctx.capabilitySpawnEnv`
-      // 仍然叠在最上面,顺序没变。
-      ...(ctx.capabilitySpawnEnv ? { capabilityEnv: ctx.capabilitySpawnEnv } : {}),
-      ...(ctx.capabilitySpawnArgs ? { capabilityArgs: ctx.capabilitySpawnArgs } : {}),
-      // #2507 选中连接的启动参数:终端腿并在 extraArgs 里,这条腿从前一个都没递 —— Codex 的 API Key 连接
-      // 于是只剩 OPENAI_API_KEY,codex 内置的 openai provider 不读它,每一轮都是「Missing bearer」。
-      ...(ctx.runContext.connectionArgs?.length ? { connectionArgs: ctx.runContext.connectionArgs } : {}),
-      ...(ctx.runContext.acpAdapterEntry ? { adapterEntry: ctx.runContext.acpAdapterEntry } : {}),
-    });
+    const spawn = provider.behavior.buildSpawn(acpSpawnContext(ctx, program, cli));
     return ok({
       ...spawn,
       ...(ctx.runContext.cliVersion ? { cliVersion: ctx.runContext.cliVersion } : {}),

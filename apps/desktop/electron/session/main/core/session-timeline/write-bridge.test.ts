@@ -312,3 +312,42 @@ it('ACP custody retains the original caption and unresolved file references unti
     expect.objectContaining({ text: 'following text' }),
   ]);
 });
+
+describe('session text admission fencing', () => {
+  it('passes terminal folder files, original input and the fence through the default runtime', async () => {
+    const files = [{ itemId: 'folder-item', version: 2, name: 'a.png', mimeType: 'image/png', sizeBytes: 10 }];
+    const fence = vi.fn(() => { state.calls.push('fence'); });
+    state.sendStatus = 'queued';
+    // Rows from before the explicit runtime field can still reach this bridge with null.
+    const legacyTarget = { ...ptyTarget, runtime: null } as unknown as SessionWriteTarget;
+    const result = await bridge.deliverSessionText(
+      legacyTarget,
+      { text: '  Caption stays.  ', clientMessageId: 'terminal-file', files },
+      fence,
+    );
+    expect(result).toEqual({ accepted: 'queued' });
+    expect(state.calls).toEqual(['fence', 'send']);
+    expect(state.sentParams).toEqual([{
+      projectId: 'p', sessionId: 'conv-1', clientMessageId: 'terminal-file',
+      text: 'Caption stays.\n\n[Image attached: a.png]',
+      sourceInput: { text: 'Caption stays.', files },
+      kind: 'session-direct', beforeAdmission: fence,
+    }]);
+  });
+
+  it.each([target, ptyTarget])('stops $runtime delivery if admission closes before handoff', async runtimeTarget => {
+    const fence = vi.fn(() => { throw new Error('fixture admission closed'); });
+    await expect(bridge.deliverSessionText(runtimeTarget, { text: 'Do not hand off' }, fence))
+      .rejects.toThrow('fixture admission closed');
+    expect(fence).toHaveBeenCalledOnce();
+    expect(state.enqueued).toEqual([]);
+    expect(state.sentParams).toEqual([]);
+  });
+
+  it('preserves uncertainty when a terminal delivery has no receipt', async () => {
+    state.sendStatus = 'outcome-unknown';
+    await expect(bridge.deliverSessionText(ptyTarget, { text: 'One input', clientMessageId: 'unknown' }))
+      .rejects.toMatchObject({ code: 'session_not_live', admission: 'uncertain' });
+    expect(state.calls).toEqual(['send']);
+  });
+});

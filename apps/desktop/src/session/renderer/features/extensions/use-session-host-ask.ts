@@ -141,28 +141,42 @@ export function useHostAskBand(
           if (answeredTooLate(result)) toast({ title: translate('extensions.consentNoLongerWaiting') });
         })
         .catch((error: unknown) => {
-          const title = error instanceof Error && 'code' in error && error.code === 'session_not_found'
-            ? translate('remoteHost.condition.sessionGone', { device: machine ?? translate('task.deviceLocal') })
-            : error instanceof Error ? error.message : String(error);
+          const title = hostAskResponseErrorTitle(error, translate, machine);
           toast({ title, variant: 'destructive' });
         });
     },
     [sessionId, itemId, install, capability, machine, translate]
   );
+  const request = hostAskRequest(ask, install, capability, translate, machine);
+  return request ? { request, resolve } : null;
+}
+
+type HostAskTranslate = ReturnType<typeof useSessionMessages>['translate'];
+
+function hostAskResponseErrorTitle(error: unknown, translate: HostAskTranslate, machine: string | undefined): string {
+  return error instanceof Error && 'code' in error && error.code === 'session_not_found'
+    ? translate('remoteHost.condition.sessionGone', { device: machine ?? translate('session.deviceLocal') })
+    : error instanceof Error ? error.message : String(error);
+}
+
+function hostAskRequest(
+  ask: Settlement | null,
+  install: ReturnType<typeof appInstallAskOf>,
+  capability: ReturnType<typeof deviceCapabilityAskOf>,
+  translate: HostAskTranslate,
+  machine: string | undefined,
+): ComposerPermissionRequest | null {
   if (!ask || (!install && !capability)) return null;
   const words = install ? appInstallWords(install, translate, machine) : deviceCapabilityWords(capability!, translate, machine);
   return {
-    request: {
-      requestId: ask.itemId,
-      title: words.title,
-      statusLabel: translate('composer.awaitingApproval'),
-      options: (ask.options ?? []).map((option) => ({
-        optionId: option.optionId,
-        name: option.name,
-        kind: option.kind ?? '',
-        label: words.label(option.optionId),
-      })),
-    },
-    resolve,
+    requestId: ask.itemId,
+    title: words.title,
+    statusLabel: translate('composer.awaitingApproval'),
+    options: (ask.options ?? []).map((option) => ({
+      optionId: option.optionId,
+      name: option.name,
+      kind: option.kind ?? '',
+      label: words.label(option.optionId),
+    })),
   };
 }

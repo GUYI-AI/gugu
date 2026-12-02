@@ -88,8 +88,8 @@ const mocks = vi.hoisted(() => ({
   /** 访达拖进来的那条真路径;粘贴进来的是空串(Chromium 给不出路径)。 */
   droppedPath: '',
   /** 放进私聊文件夹那一步(P3):只在任务建好之后由 placeAttachments 发起。 */
-  prepareTaskAttachment: vi.fn(async (file: File) => ({ itemId: `item-${file.name}`, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size, path: `/local/${file.name}` })),
-  placeTaskAttachment: vi.fn(async (_file: File, prepared: unknown) => prepared),
+  prepareSessionAttachment: vi.fn(async (file: File) => ({ itemId: `item-${file.name}`, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size, path: `/local/${file.name}` })),
+  placeSessionAttachment: vi.fn(async (_file: File, prepared: unknown) => prepared),
   editorText: '',
   editorApi: {
     focus: vi.fn(),
@@ -549,7 +549,7 @@ vi.mock('@renderer/lib/ipc', () => {
   };
 });
 
-vi.mock('@/lib/attachmentsEndpoint', () => ({ placeTaskAttachment: mocks.placeTaskAttachment, prepareTaskAttachment: mocks.prepareTaskAttachment }));
+vi.mock('@/lib/attachmentsEndpoint', () => ({ placeSessionAttachment: mocks.placeSessionAttachment, prepareSessionAttachment: mocks.prepareSessionAttachment }));
 
 vi.mock('@renderer/utils/logger', () => ({
   log: { warn: vi.fn(), error: vi.fn() },
@@ -1336,6 +1336,48 @@ describe('useInitialSessionState', () => {
   });
 
   // 终端开关默认关:新会话走通用视角。
+  it('clears project-specific issue and permission choices while preserving the draft prompt', async () => {
+    const options = { resetPromptOnProjectChange: false };
+    await renderProbe('project-1', options);
+    const defaultPermission = latestState?.permissionMode;
+
+    await act(async () => {
+      latestState?.setPrompt('Preserve this draft');
+      latestState?.setIssueContext('Issue context for project one');
+      latestState?.setIssueContextEditorOpen(true);
+      latestState?.setIssueMentionContext('ENG-42', 'Details for ENG-42');
+      latestState?.setPermissionMode('full-access');
+    });
+    expect(latestState?.permissionMode).toBe('full-access');
+    expect(latestState?.issueContextEditorOpen).toBe(true);
+    expect(latestState?.issueMentionContexts).toEqual({ 'ENG-42': 'Details for ENG-42' });
+
+    await renderProbe('project-2', options);
+
+    expect(latestState?.prompt).toBe('Preserve this draft');
+    expect(latestState?.issueContext).toBeNull();
+    expect(latestState?.issueContextEditorOpen).toBe(false);
+    expect(latestState?.issueMentionContexts).toEqual({});
+    expect(latestState?.permissionMode).toBe(defaultPermission);
+  });
+
+  it('removes one issue mention context without removing other issues', async () => {
+    await renderProbe('project-1');
+
+    await act(async () => {
+      latestState?.setIssueMentionContext('ENG-42', 'Details for ENG-42');
+      latestState?.setIssueMentionContext('ENG-43', 'Details for ENG-43');
+    });
+    expect(latestState?.issueMentionContexts).toEqual({
+      'ENG-42': 'Details for ENG-42',
+      'ENG-43': 'Details for ENG-43',
+    });
+
+    await act(async () => latestState?.setIssueMentionContext('ENG-42', null));
+
+    expect(latestState?.issueMentionContexts).toEqual({ 'ENG-43': 'Details for ENG-43' });
+  });
+
   it('defaults to the general view when the provider supports ACP', async () => {
     await renderProbe('project-1');
 
@@ -1382,23 +1424,23 @@ describe('useInitialSessionState', () => {
 
     it('附件在建任务之前只是 chip:先定名(首轮正文要写),建好之后才按那个名放进私聊文件夹(P3)', async () => {
       await renderRemote(true);
-      mocks.placeTaskAttachment.mockClear();
-      mocks.prepareTaskAttachment.mockClear();
+      mocks.placeSessionAttachment.mockClear();
+      mocks.prepareSessionAttachment.mockClear();
       await act(async () => {
         await latestState?.enqueueAttachments([new File(['x'], 'notes.txt', { type: 'text/plain' })]);
       });
       expect(latestState?.attachments.map((chip) => chip.name)).toEqual(['notes.txt']);
-      expect(mocks.placeTaskAttachment).not.toHaveBeenCalled();
+      expect(mocks.placeSessionAttachment).not.toHaveBeenCalled();
       let named: unknown;
       await act(async () => { named = await latestState?.prepareAttachments(); });
       expect(named).toEqual([expect.objectContaining({ itemId: 'item-notes.txt', version: 1, path: '/local/notes.txt' })]);
-      expect(mocks.placeTaskAttachment).not.toHaveBeenCalled();
+      expect(mocks.placeSessionAttachment).not.toHaveBeenCalled();
       let files: unknown;
       await act(async () => {
         files = await latestState?.placeAttachments(async () => ({ chatId: 'dm-1', owner: 'owner-1' }));
       });
-      expect(mocks.prepareTaskAttachment).toHaveBeenCalledTimes(1);
-      expect(mocks.placeTaskAttachment).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({ itemId: 'item-notes.txt' }),
+      expect(mocks.prepareSessionAttachment).toHaveBeenCalledTimes(1);
+      expect(mocks.placeSessionAttachment).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({ itemId: 'item-notes.txt' }),
         { chatId: 'dm-1', owner: 'owner-1' }, expect.any(Function), { signal: expect.any(AbortSignal), placement: {} });
       expect(files).toEqual([expect.objectContaining({ itemId: 'item-notes.txt', version: 1 })]);
     });
@@ -2805,8 +2847,8 @@ describe('InitialSessionField', () => {
       // Claude's own ids (default / acceptEdits / bypassPermissions) are keyed by the level each stands for.
       expect(Object.keys(options)).toEqual(['read-only', 'edit', 'full-access']);
       expect(options['read-only']).toMatchObject({
-        name: 'taskConfig.permissionReadOnly',
-        description: 'taskConfig.permissionReadOnlyHint|Claude Code',
+        name: 'sessionSettings.permissionReadOnly',
+        description: 'sessionSettings.permissionReadOnlyHint|Claude Code',
       });
       expect(chatComposerProps().selectedPermissionMode).toBe('full-access');
 
@@ -2830,7 +2872,7 @@ describe('InitialSessionField', () => {
       await addAgents(acpAgent('grok', 'Grok', { autoApprove: { kind: 'supported' } }));
       await renderField({ provider: 'grok' });
 
-      expect(toolbarText()).toContain('taskConfig.grokPermissionWarning');
+      expect(toolbarText()).toContain('sessionSettings.grokPermissionWarning');
       expect(latestState?.permissionMode).toBe('full-access');
       expect(chatComposerProps().selectedPermissionMode).toBe('full-access');
       await act(async () => chatComposerProps().onPermissionModeChange?.('read-only'));
@@ -3053,6 +3095,36 @@ describe('InitialSessionField', () => {
       const props = chatComposerProps();
       expect([props.onAttach, props.onImageFilesDropped, props.onFilesDropped, props.onDirectoriesDropped, props.onAttachmentsChange])
         .toEqual([undefined, undefined, undefined, undefined, undefined]);
+    });
+
+    it('keeps a dropped file out of the chips if the attachment queue rejects it', async () => {
+      const enqueueAttachments = vi.fn<InitialSessionState['enqueueAttachments']>();
+      enqueueAttachments.mockRejectedValueOnce(new Error('queue unavailable'));
+      await renderField({ stateOverrides: { enqueueAttachments } });
+      const note = new File(['notes'], 'notes.txt', { type: 'text/plain' });
+
+      await act(async () => chatComposerProps().onFilesDropped?.([note]));
+      await flush();
+
+      expect(enqueueAttachments).toHaveBeenCalledExactlyOnceWith([note]);
+      expect(chatComposerProps().attachments).toEqual([]);
+    });
+
+    it('reports an image-only drop without enqueueing when the selected model cannot read images', async () => {
+      const enqueueAttachments = vi.fn<InitialSessionState['enqueueAttachments']>();
+      await renderField({ stateOverrides: { acceptsImageAttachments: false, enqueueAttachments } });
+      mocks.toast.mockClear();
+
+      await act(async () => chatComposerProps().onImageFilesDropped?.([
+        new File(['image'], 'shot.png', { type: 'image/png' }),
+      ]));
+
+      expect(enqueueAttachments).not.toHaveBeenCalled();
+      expect(mocks.toast).toHaveBeenCalledExactlyOnceWith({
+        title: 'customModels.imagesUnsupported',
+        variant: 'destructive',
+      });
+      expect(chatComposerProps().attachments).toEqual([]);
     });
 
     it('a folder dropped becomes a path pill on this computer; a machine reached without SSH refuses it out loud', async () => {

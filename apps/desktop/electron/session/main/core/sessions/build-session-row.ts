@@ -59,7 +59,7 @@ type BuildSessionRowInput = {
   taskChatId?: string;
   /** #2599 the group it was created in and joins at its identity's first mint: where it lives. */
   birthGroup?: BirthGroup;
-  /** Required: the task's one name until it is bound to an identity (task-name.ts). ❌ Never derived from the first prompt. */
+  /** Required: the task's one name until it is bound to an identity (session-name.ts). ❌ Never derived from the first prompt. */
   agentDisplayName: string;
   parentSessionId?: string | null;
   /** 父会话在别的机器上(config `parentRemote`);与 parentConversationId 一起由 `storedParent` 给出。 */
@@ -129,55 +129,9 @@ export function buildSessionRow(input: BuildSessionRowInput): SessionInsert {
     );
   }
 
-  const config: SessionConfig =
-    input.runtime === 'acp'
-      ? {
-          version: '1',
-          type: 'acp',
-          permissionMode: input.permissionMode,
-          ...(input.model && { model: input.model }),
-          ...(input.effort && { effort: input.effort }),
-          ...(input.fastMode !== undefined && { fastMode: input.fastMode }),
-          ...(input.contextChoice && { contextChoice: input.contextChoice }),
-          ...(input.libraryMcp?.length && { libraryMcp: [...input.libraryMcp] }),
-          ...(initialQueue?.length && { initialQueue }),
-          ...(firstUtterance && { firstUtterance }),
-          ...(input.startupOrigin && { startupOrigin: input.startupOrigin }),
-          ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
-          ...(input.taskChatId && { taskChatId: input.taskChatId }),
-          ...birthGroupConfig(input.birthGroup),
-          agentDisplayName,
-          ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
-          ...(input.parentRemote && { parentRemote: input.parentRemote }),
-          // spec session-fork-share:ACP 分叉把「分叉自谁」和「要分叉哪条 provider 会话」
-          // 一起落进 config —— 后者是首启时走 `session/fork` 的输入,拿回独立新 id 才算分叉成功。
-          ...(input.origin?.kind === 'fork' && {
-            forkedFrom: input.origin.forkedFrom,
-            ...(input.forkFromProviderSessionId && {
-              forkFromProviderSessionId: input.forkFromProviderSessionId,
-            }),
-          }),
-        }
-      : {
-          version: '1',
-          type: 'pty',
-          permissionMode: input.permissionMode,
-          ...(input.model && { model: input.model }),
-          ...(input.effort && { effort: input.effort }),
-          ...(input.fastMode !== undefined && { fastMode: input.fastMode }),
-          ...(input.contextChoice && { contextChoice: input.contextChoice }),
-          ...(input.libraryMcp?.length && { libraryMcp: [...input.libraryMcp] }),
-          ...(initialPrompt && { initialPrompt }),
-          ...(firstUtterance && { firstUtterance }),
-          ...(input.startupOrigin && { startupOrigin: input.startupOrigin }),
-          ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
-          ...(input.taskChatId && { taskChatId: input.taskChatId }),
-          ...birthGroupConfig(input.birthGroup),
-          agentDisplayName,
-          ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
-          ...(input.parentRemote && { parentRemote: input.parentRemote }),
-          ...(input.origin?.kind === 'fork' && { forkedFrom: input.origin.forkedFrom }),
-        };
+  const config = input.runtime === 'acp'
+    ? acpConfigAtBirth(input, initialQueue, firstUtterance, agentDisplayName)
+    : ptyConfigAtBirth(input, initialPrompt, firstUtterance, agentDisplayName);
 
   return {
     id: input.id,
@@ -196,6 +150,69 @@ export function buildSessionRow(input: BuildSessionRowInput): SessionInsert {
     spawnedBySessionId: input.spawnedBySessionId ?? null,
     spawnedByExtensionId: input.spawnedByExtensionId ?? null,
     lastInteractedAt: new Date().toISOString(),
+  };
+}
+
+function acpConfigAtBirth(
+  input: BuildSessionRowInput,
+  initialQueue: InitialQueuePrompt[] | undefined,
+  firstUtterance: string | undefined,
+  agentDisplayName: string,
+): SessionConfig {
+  return {
+    version: '1',
+    type: 'acp',
+    permissionMode: input.permissionMode,
+    ...(input.model && { model: input.model }),
+    ...(input.effort && { effort: input.effort }),
+    ...(input.fastMode !== undefined && { fastMode: input.fastMode }),
+    ...(input.contextChoice && { contextChoice: input.contextChoice }),
+    ...(input.libraryMcp?.length && { libraryMcp: [...input.libraryMcp] }),
+    ...(initialQueue?.length && { initialQueue }),
+    ...(firstUtterance && { firstUtterance }),
+    ...(input.startupOrigin && { startupOrigin: input.startupOrigin }),
+    ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
+    ...(input.taskChatId && { taskChatId: input.taskChatId }),
+    ...birthGroupConfig(input.birthGroup),
+    agentDisplayName,
+    ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
+    ...(input.parentRemote && { parentRemote: input.parentRemote }),
+    // spec session-fork-share:ACP 分叉把「分叉自谁」和「要分叉哪条 provider 会话」
+    // 一起落进 config —— 后者是首启时走 `session/fork` 的输入,拿回独立新 id 才算分叉成功。
+    ...(input.origin?.kind === 'fork' && {
+      forkedFrom: input.origin.forkedFrom,
+      ...(input.forkFromProviderSessionId && {
+        forkFromProviderSessionId: input.forkFromProviderSessionId,
+      }),
+    }),
+  };
+}
+
+function ptyConfigAtBirth(
+  input: BuildSessionRowInput,
+  initialPrompt: string | undefined,
+  firstUtterance: string | undefined,
+  agentDisplayName: string,
+): SessionConfig {
+  return {
+    version: '1',
+    type: 'pty',
+    permissionMode: input.permissionMode,
+    ...(input.model && { model: input.model }),
+    ...(input.effort && { effort: input.effort }),
+    ...(input.fastMode !== undefined && { fastMode: input.fastMode }),
+    ...(input.contextChoice && { contextChoice: input.contextChoice }),
+    ...(input.libraryMcp?.length && { libraryMcp: [...input.libraryMcp] }),
+    ...(initialPrompt && { initialPrompt }),
+    ...(firstUtterance && { firstUtterance }),
+    ...(input.startupOrigin && { startupOrigin: input.startupOrigin }),
+    ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
+    ...(input.taskChatId && { taskChatId: input.taskChatId }),
+    ...birthGroupConfig(input.birthGroup),
+    agentDisplayName,
+    ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
+    ...(input.parentRemote && { parentRemote: input.parentRemote }),
+    ...(input.origin?.kind === 'fork' && { forkedFrom: input.origin.forkedFrom }),
   };
 }
 
