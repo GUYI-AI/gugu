@@ -127,6 +127,12 @@ function FwdPanel({
   )
 }
 
+function externalAgentShareUrl(number: ContactUser['gugu_number']): string | null {
+  return typeof number === 'number' && Number.isInteger(number) && number > 0
+    ? createGuguQrUrl(createContactQrPayload(number))
+    : null
+}
+
 /** 对外分享 tab content — 设计稿 lines 1084-1088。
  *  开启时 setAgentPublic(公开 = 铸咕咕号);号到了就是个人短码链接 + QR。咕咕号每次渲染从通讯录读
  *  (开启后由 putIdentities 更新),与 AgentShareHost 的名片同一份数据。 */
@@ -134,9 +140,7 @@ export function ExtPanel({ agent }: { agent: ContactUser }) {
   const { t } = useTranslation('agents')
   const { contacts, setAgentPublic } = useContactsStore()
   const number = contacts.find((c) => c.id === agent.id)?.gugu_number ?? agent.gugu_number
-  const shareUrl = typeof number === 'number' && Number.isInteger(number) && number > 0
-    ? createGuguQrUrl(createContactQrPayload(number))
-    : null
+  const shareUrl = externalAgentShareUrl(number)
   const [isPublic, setIsPublic] = useState(agent.agent_public === true)
   const [enabling, setEnabling] = useState(false)
   const [error, setError] = useState<string | null>(null)
