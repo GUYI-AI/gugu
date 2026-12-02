@@ -209,6 +209,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     const turnHits = (turnsApply ? valueOf(turns)?.hits : undefined) ?? []
     const messageHits = rows.filter(shownRow).map(row => toMessageHit(row, query))
     const sessionHits = turnHits.filter(shownTurn).map(hit => toSessionHit(hit, me))
+    // Parse each timestamp once. Calling instant in the sort comparator would parse O(n log n) timestamps.
     const all = [...messageHits, ...sessionHits].map(hit => ({ hit, at: instant(hit.at) })).sort((a, b) => b.at - a.at).map(entry => entry.hit)
     // Hold only nonempty previous results while these words are unanswered.
     // Keep only results that have rows. Reusing an empty result would say nothing found for a query that has not run yet.

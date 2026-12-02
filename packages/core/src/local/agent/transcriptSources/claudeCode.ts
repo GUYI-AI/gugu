@@ -240,6 +240,7 @@ function readClaudeAssistantMessage(record: ClaudeRecord, entry: Record<string, 
   record.messageId = nonEmptyString(message.id) ?? null
   record.items = readItems(message.content, 'assistant', false)
   // Anthropic 的 `tool_use` / `pause_turn` 会继续同一轮。
+  // Treating tool_use or pause_turn as terminal splits one Anthropic turn into several.
   const reason = message.stop_reason
   record.end = typeof reason !== 'string' || reason === 'tool_use' || reason === 'pause_turn' ? null
     : reason === 'max_tokens' || reason === 'refusal' ? reason : 'end_turn'

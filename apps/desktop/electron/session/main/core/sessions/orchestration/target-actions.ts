@@ -139,6 +139,7 @@ export async function runTargetAction(
       return {
         session_id: target.id, archived: true, with_children: withChildren,
         children_archived: archived.length - 1,
+        // Children on unreachable machines stay untouched, and must be reported.
         ...(unreached.length > 0 ? { not_reached: unreached.map((machine) => machine.detail) } : {}),
       };
     }

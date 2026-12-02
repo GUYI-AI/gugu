@@ -417,6 +417,7 @@ async function matchServerVersion(args: string[]): Promise<void> {
 }
 
 const printUsage = () => printAndExit(USAGE)
+// This prints the invoked binary's version. Status reports the live one, which may wait for idle before changing.
 const printServerVersion = () => printAndExit(process.env.GUGU_TASK_HOST_VERSION ?? '(开发构建)')
 
 const commands = new Map<string, (args: string[]) => void | Promise<void>>([
@@ -441,6 +442,7 @@ const commands = new Map<string, (args: string[]) => void | Promise<void>>([
   ['help', printUsage],
   ['--help', printUsage],
   ['-h', printUsage],
+  // SSH installation probes this desktop/server protocol. A server without this command is too old to pair.
   ['protocol', () => printAndExit(String(REMOTE_PROTOCOL_VERSION))],
   ['version', printServerVersion],
   ['--version', printServerVersion],

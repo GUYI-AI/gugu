@@ -249,6 +249,7 @@ function insertExternalFork(
       provider,
       runtime: 'pty',
       origin: { kind: 'fork', forkedFrom: { sessionId: parent.id } },
+      // A fork inherits its parent's mode. Using the fresh-session default turns a read-only parent into an editing child.
       permissionMode: resolveSessionPermissionMode(config ?? {}),
       model: config?.model,
       ...(provider === 'codex' ? { effort: config?.effort } : {}),
@@ -517,6 +518,7 @@ export async function captureExternalForks(projectId: string, ...sessionIds: str
   let projectRows: SessionRow[] | undefined;
   const readProjectRows = () => (projectRows ??= db.select().from(sessions).where(eq(sessions.projectId, projectId)).all());
   // A foreign transcript can trigger this query each sweep. Read only live lineage columns.
+  // A single foreign transcript would otherwise make every 5 s sweep read every session's full config.
   let lineageRows: LineageRow[] | undefined;
   const readLineageRows = () => (lineageRows ??= db
     .select({ id: sessions.id, provider: sessions.provider, providerSessionId: sessions.providerSessionId, lastInteractedAt: sessions.lastInteractedAt })
