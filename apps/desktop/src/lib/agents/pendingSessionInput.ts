@@ -37,9 +37,9 @@ export function projectSessionPendingInput(previous: PendingPrompt | null, sende
   if (sender.some(row => row.id === previous?.id && row.admission === 'rejected')) previous = null
   const ordinary = sender.filter(row => row.admission !== 'rejected' && row.queued === false && !row.sendQueue)
   const earlier = previous?.delivery
-  const canReplace = earlier && ['failed', 'unknown'].includes(earlier.state)
-  const input = ordinary.find(row => !earlier || row.id === previous?.id) ?? (canReplace ? ordinary[0] : undefined)
-  if (!input && (!earlier || earlier.state === 'failed' && earlier.retryable === true && !host.some(row => row.messageId === previous?.id))) return null
+  const retain = () => earlier && (earlier.state !== 'failed' || earlier.retryable !== true || host.some(row => row.messageId === previous?.id))
+  const input = ordinary.find(row => !earlier || row.id === previous?.id) ?? (earlier && ['failed', 'unknown'].includes(earlier.state) ? ordinary[0] : undefined)
+  if (!input && !retain()) return null
   const prompt: PendingPrompt = input ? senderFields(input) : { ...previous!, held: true }
   const receipt = host.find(row => row.messageId === prompt.id)
   const receiptState = receipt?.state
