@@ -55,6 +55,63 @@ export function Marked({ text, hits }: { text: string; hits: number[] }) {
   return <>{runs.map((run) => <span key={run.at} className={run.hit ? 'text-[var(--fg)]' : 'text-[var(--muted-fg)]'}>{run.text}</span>)}</>
 }
 
+function handleContactSearchKey(
+  event: KeyboardEvent<HTMLInputElement>,
+  rows: readonly Row[],
+  current: number,
+  open: (row: Row) => void,
+  select: (index: number) => void,
+) {
+  if (rows.length === 0 || event.nativeEvent.isComposing) return
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    const next = Math.max(0, Math.min(rows.length - 1, current + (event.key === 'ArrowDown' ? 1 : -1)))
+    select(next)
+  } else if (event.key === 'Enter') {
+    event.preventDefault()
+    open(rows[current])
+  }
+}
+
+function renderContactSearchRow(row: Row, index: number, { mobile, current, open, setActive, t }: {
+  mobile: boolean
+  current: number
+  open: (row: Row) => void
+  setActive: (index: number) => void
+  t: ReturnType<typeof useTranslation<'contacts'>>['t']
+}) {
+  const common = {
+    role: 'button', tabIndex: 0, mobile, 'data-search-row': index,
+    selected: !mobile && index === current,
+    onClick: () => { setActive(index); open(row) },
+    onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => { if (event.key === 'Enter') { event.preventDefault(); open(row) } },
+  } as const
+  const avatarSize = mobile ? 'md' : 'sm'
+  if (row.kind === 'lookup') {
+    return (
+      <ListRow key="lookup" {...common}
+        leading={<div className={cn('grid shrink-0 place-items-center text-[var(--muted-fg)]', mobile ? 'size-[var(--avatar-md)]' : 'size-[var(--avatar-sm)]')}><Search size={16} /></div>}
+        title={t('panel.lookupGuguNumber', { number: row.number })} />
+    )
+  }
+  const { hit } = row
+  const why = hit.field === 'title' ? undefined : (
+    <span>{hit.field === 'original' ? t('profile.originalName') : row.kind === 'group' ? t('groupDetail.number') : t('common.guguNumber')} <Marked text={hit.text} hits={hit.hits} /></span>
+  )
+  if (row.kind === 'group') {
+    const group = row.hit.item
+    return <ListRow key={group.id} {...common} data-group-id={group.id} leading={<ContactGroupAvatar group={group} size={avatarSize} />} title={<Marked text={groupDisplayName(group)} hits={hit.field === 'title' ? hit.hits : []} />} subtitle={why} />
+  }
+  const contact = row.hit.item
+  return (
+    <ListRow key={contact.id} {...common}
+      data-contact-id={contact.id}
+      leading={<Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={avatarSize} isAgent={contact.type === 'agent'} />}
+      title={<Marked text={displayName(contact)} hits={hit.field === 'title' ? hit.hits : []} />}
+      subtitle={why} />
+  )
+}
+
 export function ContactSearch({ query, onQuery, mobile = false, head, people, agents, groups, onOpenContact, onOpenGroup, onSearchEveryone, children }: {
   query: string
   onQuery: (query: string) => void
@@ -96,50 +153,13 @@ export function ContactSearch({ query, onQuery, mobile = false, head, people, ag
   }
   const changeQuery = (value: string) => { onQuery(value); setActive(0) }
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (rows.length === 0 || event.nativeEvent.isComposing) return
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault()
-      const next = Math.max(0, Math.min(rows.length - 1, current + (event.key === 'ArrowDown' ? 1 : -1)))
+    handleContactSearchKey(event, rows, current, open, (next) => {
       setActive(next)
       listRef.current?.querySelector(`[data-search-row="${next}"]`)?.scrollIntoView({ block: 'nearest' })
-    } else if (event.key === 'Enter') {
-      event.preventDefault()
-      open(rows[current])
-    }
+    })
   }
 
-  const renderRow = (row: Row, index: number) => {
-    const common = {
-      role: 'button', tabIndex: 0, mobile, 'data-search-row': index,
-      selected: !mobile && index === current,
-      onClick: () => { setActive(index); open(row) },
-      onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => { if (event.key === 'Enter') { event.preventDefault(); open(row) } },
-    } as const
-    const avatarSize = mobile ? 'md' : 'sm'
-    if (row.kind === 'lookup') {
-      return (
-        <ListRow key="lookup" {...common}
-          leading={<div className={cn('grid shrink-0 place-items-center text-[var(--muted-fg)]', mobile ? 'size-[var(--avatar-md)]' : 'size-[var(--avatar-sm)]')}><Search size={16} /></div>}
-          title={t('panel.lookupGuguNumber', { number: row.number })} />
-      )
-    }
-    const { hit } = row
-    const why = hit.field === 'title' ? undefined : (
-      <span>{hit.field === 'original' ? t('profile.originalName') : row.kind === 'group' ? t('groupDetail.number') : t('common.guguNumber')} <Marked text={hit.text} hits={hit.hits} /></span>
-    )
-    if (row.kind === 'group') {
-      const group = row.hit.item
-      return <ListRow key={group.id} {...common} data-group-id={group.id} leading={<ContactGroupAvatar group={group} size={avatarSize} />} title={<Marked text={groupDisplayName(group)} hits={hit.field === 'title' ? hit.hits : []} />} subtitle={why} />
-    }
-    const contact = row.hit.item
-    return (
-      <ListRow key={contact.id} {...common}
-        data-contact-id={contact.id}
-        leading={<Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size={avatarSize} isAgent={contact.type === 'agent'} />}
-        title={<Marked text={displayName(contact)} hits={hit.field === 'title' ? hit.hits : []} />}
-        subtitle={why} />
-    )
-  }
+  const renderRow = (row: Row, index: number) => renderContactSearchRow(row, index, { mobile, current, open, setActive, t })
 
   let index = 0
   return (
