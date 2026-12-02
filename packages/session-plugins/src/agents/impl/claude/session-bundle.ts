@@ -799,7 +799,7 @@ function claudeAcpOptions(paths: ClaudePluginPaths, reviewerSettings: GeneratedA
     // #5117 咕咕在子智能体卡上有「停止」按钮(适配器 `_session/async_task/stop` → SDK `stop_task`)。
     // 向 SDK 声明这一点(0.3.257 起认):按「停止」中断这一轮时**放过**还在跑的后台子智能体,
     // 由用户一个个停;不声明的话 SDK 会在中断时把后台任务全杀掉(它的 fail-closed 默认)。
-    perTaskStopAffordance: true,
+    perSessionStopAffordance: true,
     // The adapter turns this on by default: after every turn the CLI sends one more full request to predict
     // the next prompt. Gugu never shows that prediction, and a reply arriving before its first byte cancels it.
     promptSuggestions: false,

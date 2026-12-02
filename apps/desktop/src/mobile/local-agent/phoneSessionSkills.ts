@@ -6,13 +6,13 @@ import { invokePhoneHost } from './phoneHostRpc'
 const skillError = (key: string, values: Record<string, string | number> = {}) =>
   new Error(i18n.t(`phoneSkills.errors.${key}`, { ns: 'mobileCreateControls', ...values }))
 
-export interface PhoneTaskSkill { id: string; name: string; description: string; instructions: string; enabled: boolean }
+export interface PhoneSessionSkill { id: string; name: string; description: string; instructions: string; enabled: boolean }
 export interface PhoneSkillLimits { maxSkills: number; maxNameChars: number; maxDescriptionChars: number; maxInstructionChars: number; maxTotalBytes: number }
-export interface PhoneTaskSkillsSnapshot {
+export interface PhoneSessionSkillsSnapshot {
   conversationId: string
   revision: number
   updatedAt: string | null
-  skills: PhoneTaskSkill[]
+  skills: PhoneSessionSkill[]
   editable: boolean
   busy: boolean
   limits: PhoneSkillLimits
@@ -21,7 +21,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 export const phoneSkillCharacterCount = (value: string): number => Array.from(value).length
 
 /** Validation shared by manual editing and document import; never truncates user instructions. */
-export function validatePhoneTaskSkills(skills: PhoneTaskSkill[], limits: PhoneSkillLimits): void {
+export function validatePhoneSessionSkills(skills: PhoneSessionSkill[], limits: PhoneSkillLimits): void {
   if (skills.length > limits.maxSkills) throw skillError('tooMany', { max: limits.maxSkills })
   const ids = new Set<string>()
   for (const skill of skills) {
@@ -34,35 +34,35 @@ export function validatePhoneTaskSkills(skills: PhoneTaskSkill[], limits: PhoneS
   if (new TextEncoder().encode(JSON.stringify(skills)).byteLength > limits.maxTotalBytes) throw skillError('totalSize')
 }
 
-function snapshot(value: PhoneTaskSkillsSnapshot, sessionId: string): PhoneTaskSkillsSnapshot {
+function snapshot(value: PhoneSessionSkillsSnapshot, sessionId: string): PhoneSessionSkillsSnapshot {
   if (!value || value.conversationId !== sessionId || !Number.isSafeInteger(value.revision) || value.revision < 0 || !Array.isArray(value.skills)
     || typeof value.editable !== 'boolean' || typeof value.busy !== 'boolean'
     || !value.limits || (['maxSkills', 'maxNameChars', 'maxDescriptionChars', 'maxInstructionChars', 'maxTotalBytes'] as const).some((key) => !Number.isSafeInteger(value.limits[key]) || value.limits[key] <= 0)
     || value.skills.some((skill) => !skill || typeof skill.id !== 'string' || typeof skill.name !== 'string' || typeof skill.description !== 'string' || typeof skill.instructions !== 'string' || typeof skill.enabled !== 'boolean')) {
     throw skillError('unreadable')
   }
-  validatePhoneTaskSkills(value.skills, value.limits)
+  validatePhoneSessionSkills(value.skills, value.limits)
   return value
 }
 
-async function readPhoneTaskSkills(deviceId: string, sessionId: string): Promise<PhoneTaskSkillsSnapshot> {
-  return snapshot(await invokePhoneHost<PhoneTaskSkillsSnapshot>(deviceId, 'sessionTimeline.phoneSkillsGet', [{ conversationId: sessionId }]), sessionId)
+async function readPhoneSessionSkills(deviceId: string, sessionId: string): Promise<PhoneSessionSkillsSnapshot> {
+  return snapshot(await invokePhoneHost<PhoneSessionSkillsSnapshot>(deviceId, 'sessionTimeline.phoneSkillsGet', [{ conversationId: sessionId }]), sessionId)
 }
 
 /** A phone task's Skills, as its phone answers them. No push: read when the dialog opens (`fresh: 0`); a save puts what the phone kept. */
-export const phoneTaskSkills = replica({
+export const phoneSessionSkills = replica({
   name: 'phoneTaskSkills',
   scope: 'account',
-  read: (_owner: string, deviceId: string, sessionId: string) => readPhoneTaskSkills(deviceId, sessionId),
+  read: (_owner: string, deviceId: string, sessionId: string) => readPhoneSessionSkills(deviceId, sessionId),
   fresh: 0,
 })
 
-export async function savePhoneTaskSkills(deviceId: string, sessionId: string, expectedRevision: number, skills: PhoneTaskSkill[]): Promise<PhoneTaskSkillsSnapshot> {
-  return snapshot(await invokePhoneHost<PhoneTaskSkillsSnapshot>(deviceId, 'sessionTimeline.phoneSkillsSet', [{ conversationId: sessionId, expectedRevision, skills }]), sessionId)
+export async function savePhoneSessionSkills(deviceId: string, sessionId: string, expectedRevision: number, skills: PhoneSessionSkill[]): Promise<PhoneSessionSkillsSnapshot> {
+  return snapshot(await invokePhoneHost<PhoneSessionSkillsSnapshot>(deviceId, 'sessionTimeline.phoneSkillsSet', [{ conversationId: sessionId, expectedRevision, skills }]), sessionId)
 }
 
 /** Import one document as text. Frontmatter only supplies labels; it never registers tools or loads files. */
-export async function importPhoneTaskSkill(file: File, limits: PhoneSkillLimits): Promise<PhoneTaskSkill> {
+export async function importPhoneSessionSkill(file: File, limits: PhoneSkillLimits): Promise<PhoneSessionSkill> {
   if (file.size > limits.maxTotalBytes) throw skillError('fileTooLarge')
   const text = (await file.text()).replace(/^\uFEFF/, '')
   let name = file.name.replace(/\.(md|markdown)$/i, '')
@@ -80,6 +80,6 @@ export async function importPhoneTaskSkill(file: File, limits: PhoneSkillLimits)
     description = typeof metadata?.description === 'string' ? metadata.description : ''
   }
   const skill = { id: crypto.randomUUID(), name, description, instructions: text, enabled: true }
-  validatePhoneTaskSkills([skill], limits)
+  validatePhoneSessionSkills([skill], limits)
   return skill
 }

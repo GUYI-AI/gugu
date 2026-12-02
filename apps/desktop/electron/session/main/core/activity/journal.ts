@@ -103,7 +103,7 @@ export class ActivityJournal {
       const event = activityEventSchema.parse(JSON.parse(row.data));
       return event.session_id ? [event.session_id] : [];
     }))];
-    // A session's one name (task-name.ts): its pending-bind record is the only stored copy.
+    // A session's one name (session-name.ts): its pending-bind record is the only stored copy.
     const named = sessionIds.length === 0 ? [] : this.sql.prepare(
       `SELECT id, json_extract(config, '$.agentDisplayName') AS agentDisplayName FROM sessions WHERE id IN (${sessionIds.map(() => '?').join(',')})`
     ).all(...sessionIds) as Array<{ id: string; agentDisplayName: string | null }>;

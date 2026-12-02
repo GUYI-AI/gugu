@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BrowserPageFeedback } from '@shared/browser-page-feedback';
-import { TaskPageCapture } from '../../../../apps/desktop/electron/session/main/core/browser/server-task-page-capture';
-import type { TaskPageScreenFrame } from '../../../../apps/desktop/electron/session/main/core/browser/server-task-browser';
+import { SessionAppPageCapture } from '../../../../apps/desktop/electron/session/main/core/browser/server-session-app-page-capture';
+import type { SessionAppPageScreenFrame } from '../../../../apps/desktop/electron/session/main/core/browser/server-session-browser';
 
 afterEach(() => vi.useRealTimers());
 
 function fixture() {
-  const model = new BrowserPageFeedback(() => 'zh-CN'), frames: TaskPageScreenFrame[] = [];
+  const model = new BrowserPageFeedback(() => 'zh-CN'), frames: SessionAppPageScreenFrame[] = [];
   const state = { loader: 'one', width: 800, height: 600, scale: 1, live: true };
   let duringCapture: () => Promise<void> = async () => {};
   const send = vi.fn(async (method: string) => {
@@ -19,8 +19,8 @@ function fixture() {
     return { data: '/9g=' };
   });
   const failed = vi.fn();
-  const capture = new TaskPageCapture(send, model, () => state.live, failed);
-  return { model, state, frames, send, failed, capture, publish: (frame: TaskPageScreenFrame) => frames.push(frame),
+  const capture = new SessionAppPageCapture(send, model, () => state.live, failed);
+  return { model, state, frames, send, failed, capture, publish: (frame: SessionAppPageScreenFrame) => frames.push(frame),
     during(work: () => Promise<void>) { duringCapture = work; } };
 }
 

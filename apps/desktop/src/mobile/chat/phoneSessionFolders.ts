@@ -7,9 +7,9 @@ import type { ShownFolder } from '@renderer/features/projects/components/main-pa
 import { phoneAccountProjects } from '../phoneAccountProjects'
 
 /** 一张文件夹从哪台机器、哪个本地项目开工(手机派新任务时带给那台机器)。 */
-export type TaskFolderHome = { deviceId: string; localProjectId: string; machine: FolderCardMachine }
+export type SessionFolderHome = { deviceId: string; localProjectId: string; machine: FolderCardMachine }
 
-export type ChatTaskFolders = {
+export type ChatSessionFolders = {
   chatId?: string
   /** 代表这个项目的那一个本地项目(卡片的 projectId,封面颜色按它定)。 */
   rowId: string
@@ -17,7 +17,7 @@ export type ChatTaskFolders = {
   /** 这个项目在各台机器上的本地项目(都绑着这个群)。 */
   memberIds: string[]
   folders: ShownFolder[]
-  homeOf: (localProjectId: string) => TaskFolderHome | undefined
+  homeOf: (localProjectId: string) => SessionFolderHome | undefined
 }
 
 /** 卡上一台机器的样子:名字走 useMachineLabel(手机上说到一台机器只有这一个叫法)。 */
@@ -31,15 +31,15 @@ export function folderCardMachine(device: Device, label: (device: Device) => str
  * 那台离线,纸照列、标离线;那台的项目这一端没读到(projects_error),纸标「上次的」。
  * 不是账号上的项目 / 一台机器都没有 = null。
  */
-export function taskFoldersOfChat(
+export function sessionFoldersOfChat(
   project: AccountProject | undefined,
   devices: readonly Device[],
   machines: { label: (device: Device) => string; isHome: (device: CloudComputerRow) => boolean },
-): ChatTaskFolders | null {
+): ChatSessionFolders | null {
   const [entry] = project ? phoneAccountProjects([project], devices, machines.isHome) : []
   const [row] = entry?.members ?? []
   if (!entry || !row) return null
-  const homes = new Map<string, TaskFolderHome>()
+  const homes = new Map<string, SessionFolderHome>()
   const folders: ShownFolder[] = []
   for (const { device, localProjectId, record } of entry.members) {
     homes.set(localProjectId, { deviceId: device.device_id, localProjectId, machine: folderCardMachine(device, machines.label) })

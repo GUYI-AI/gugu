@@ -10,7 +10,7 @@ import type { CreateMachine } from '../../components/session-watch/create-target
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
 import { projectRpcOn } from '../partners/projectRpc'
-import { taskFoldersOfChat, type ChatTaskFolders } from './phoneTaskFolders'
+import { sessionFoldersOfChat, type ChatSessionFolders } from './phoneSessionFolders'
 import { usePhoneFolderAttach } from './usePhoneFolderAttach'
 
 type PhoneProjectFolderOptions = {
@@ -22,7 +22,7 @@ type PhoneProjectFolderOptions = {
 const subscribeAccountStatus = (listener: () => void) => reaction(() => accountProjectsStore.status, listener)
 
 /** The project group's selected folder determines the existing creation form's execution target. */
-export function usePhoneProjectTaskFolder(chatId: string | undefined, options: PhoneProjectFolderOptions = {}) {
+export function usePhoneProjectSessionFolder(chatId: string | undefined, options: PhoneProjectFolderOptions = {}) {
   const { t } = useTranslation('mobileCreateControls')
   const { devices, refresh, loading: devicesLoading, error: devicesError } = useDevicesStore()
   const accountStatus = useSyncExternalStore(subscribeAccountStatus, () => accountProjectsStore.status)
@@ -32,7 +32,7 @@ export function usePhoneProjectTaskFolder(chatId: string | undefined, options: P
   const accountList = useSyncExternalStore(accountProjectsStore.subscribe, () => accountProjectsStore.projects)
   const headerName = options.header?.name
   const accountProject = useMemo(
-    () => phoneProjectTaskFolders(chatId, accountList, devices, { label: machineLabel, isHome }, headerName),
+    () => phoneProjectSessionFolders(chatId, accountList, devices, { label: machineLabel, isHome }, headerName),
     [chatId, accountList, devices, machineLabel, isHome, headerName],
   )
   const attach = usePhoneFolderAttach(accountProject, devices, refresh)
@@ -61,22 +61,22 @@ export function usePhoneProjectTaskFolder(chatId: string | undefined, options: P
   } : null
 }
 
-function phoneProjectTaskFolders(
+function phoneProjectSessionFolders(
   chatId: string | undefined,
   accountList: typeof accountProjectsStore.projects,
   devices: DevicesContextValue['devices'],
-  machineLabels: Parameters<typeof taskFoldersOfChat>[2],
+  machineLabels: Parameters<typeof sessionFoldersOfChat>[2],
   headerName: string | undefined,
-): ChatTaskFolders | null {
+): ChatSessionFolders | null {
   if (!chatId) return null
-  return taskFoldersOfChat(accountList.find((one) => one.chatId === chatId), devices, machineLabels)
+  return sessionFoldersOfChat(accountList.find((one) => one.chatId === chatId), devices, machineLabels)
     ?? (headerName ? { chatId, rowId: chatId, name: headerName, memberIds: [], folders: [], homeOf: () => undefined } : null)
 }
 
 function withAttachedPhoneFolders(
-  accountProject: ChatTaskFolders | null,
+  accountProject: ChatSessionFolders | null,
   added: ReturnType<typeof usePhoneFolderAttach>['added'],
-): ChatTaskFolders | null {
+): ChatSessionFolders | null {
   return accountProject ? {
     ...accountProject,
     memberIds: [...new Set([...accountProject.memberIds, ...added.map((item) => item.folder.projectId)])],
@@ -86,7 +86,7 @@ function withAttachedPhoneFolders(
 }
 
 function chosenProjectMachine(
-  project: ChatTaskFolders | null,
+  project: ChatSessionFolders | null,
   chosen: ProjectFoldersState['chosen'],
   devices: DevicesContextValue['devices'],
 ): CreateMachine | undefined {
@@ -97,7 +97,7 @@ function chosenProjectMachine(
     : undefined
 }
 
-function phoneProjectFolderState(project: ChatTaskFolders | null, {
+function phoneProjectFolderState(project: ChatSessionFolders | null, {
   devices, ready, loadError, chosen, attach, setChosenId, closePicker, onChosen, refresh,
 }: {
   devices: DevicesContextValue['devices']
@@ -142,7 +142,7 @@ function phoneProjectFolderState(project: ChatTaskFolders | null, {
   } : null
 }
 
-function renderPhoneProjectFolderCard(project: ChatTaskFolders | null, folderState: ProjectFoldersState | null, {
+function renderPhoneProjectFolderCard(project: ChatSessionFolders | null, folderState: ProjectFoldersState | null, {
   attach, options, floating, ready,
 }: {
   attach: ReturnType<typeof usePhoneFolderAttach>

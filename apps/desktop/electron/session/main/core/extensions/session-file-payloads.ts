@@ -1,12 +1,12 @@
 import { APP_FILE_MAX_BYTES, type AppFileVersionContent } from '@shared/extensions/app-runtime-protocol';
-import { taskPageFileRefs, type TaskPageFilePayload } from '@shared/extensions/task-page-files';
+import { sessionAppPageFileRefs, type SessionAppPageFilePayload } from '@shared/extensions/session-app-page-files';
 import type { BridgeCaller } from './extension-bridge';
 import type { DesktopFilePage } from './app-files';
 
 /** `live`: a live text file, whose content now is its text (no version holds it; gugu-dev#1865). */
-type TaskFileMetadata = { id: string; chat: string; name: string; contentType: string; version: number; size: number | null; live?: boolean };
-type TaskFileSource = {
-  metadata(page: DesktopFilePage, ref: { id: string; chat: string }): Promise<TaskFileMetadata>;
+type SessionFileMetadata = { id: string; chat: string; name: string; contentType: string; version: number; size: number | null; live?: boolean };
+type SessionFileSource = {
+  metadata(page: DesktopFilePage, ref: { id: string; chat: string }): Promise<SessionFileMetadata>;
   version(page: DesktopFilePage, ref: { id: string; chat: string }, version: number): Promise<AppFileVersionContent>;
   /** A live text file's text now (`live` in its metadata). */
   text(page: DesktopFilePage, ref: { id: string; chat: string }): Promise<string>;
@@ -25,13 +25,13 @@ function cancellable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /** Reads only files the host handed this exact live call. Broader App file grants never substitute for that proof. */
-export async function readTaskFilePayloads(caller: BridgeCaller, refs: unknown, signal: AbortSignal,
-  source: TaskFileSource): Promise<TaskPageFilePayload[]> {
+export async function readSessionFilePayloads(caller: BridgeCaller, refs: unknown, signal: AbortSignal,
+  source: SessionFileSource): Promise<SessionAppPageFilePayload[]> {
   signal.throwIfAborted();
   if (caller.kind !== 'program' || !caller.callingSession || !caller.callingAgent || !caller.signal) {
     throw refuse('denied', 'File payloads need a current agent task call and its handed file cards');
   }
-  const given = taskPageFileRefs(refs);
+  const given = sessionAppPageFileRefs(refs);
   const authorized: { page: DesktopFilePage; ref: { id: string; chat: string }; expectedVersion?: number }[] = [];
   for (const file of given) {
     signal.throwIfAborted();
@@ -49,7 +49,7 @@ export async function readTaskFilePayloads(caller: BridgeCaller, refs: unknown, 
     authorized.push({ page: { ...page, signal }, ref: { id: handed.id, chat: handed.chat }, expectedVersion: file.expectedVersion ?? versions?.[0] });
   }
   // All per-call grants pass before the first metadata/content request. All sizes pass before any content read.
-  const ready: { page: DesktopFilePage; ref: { id: string; chat: string }; expectedVersion?: number; metadata: TaskFileMetadata }[] = [];
+  const ready: { page: DesktopFilePage; ref: { id: string; chat: string }; expectedVersion?: number; metadata: SessionFileMetadata }[] = [];
   let total = 0;
   for (const file of authorized) {
     signal.throwIfAborted();
@@ -62,7 +62,7 @@ export async function readTaskFilePayloads(caller: BridgeCaller, refs: unknown, 
     if (total > APP_FILE_MAX_BYTES) throw refuse('too-large', 'File payloads exceed the 25 MiB combined limit');
     ready.push({ ...file, metadata });
   }
-  const payloads: TaskPageFilePayload[] = [];
+  const payloads: SessionAppPageFilePayload[] = [];
   let actual = 0;
   for (const file of ready) {
     signal.throwIfAborted();
@@ -91,7 +91,7 @@ export async function readTaskFilePayloads(caller: BridgeCaller, refs: unknown, 
 }
 
 /** Existing file authority and verified snapshot transport; no filesystem path or driver in this adapter. */
-export async function taskFilePayloadSource(): Promise<TaskFileSource> {
+export async function sessionFilePayloadSource(): Promise<SessionFileSource> {
   const files = await import('./app-files');
   return {
     metadata: (page, ref) => files.appFilePayloadMetadata(page, { ref }),

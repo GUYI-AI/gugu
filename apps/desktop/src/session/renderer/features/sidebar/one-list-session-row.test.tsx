@@ -66,7 +66,7 @@ it('a click opens the task; a ⌘ click opens it the same way (the one list does
 });
 
 it('a double-click opens the task in a window of its own (its menu\'s 在新窗口打开); the two clicks before it opened it as usual', async () => {
-  await act(async () => root.render(<OneListTaskRow projectId="workspace" sessionId="pty-1" />));
+  await act(async () => root.render(<OneListSessionRow projectId="workspace" sessionId="pty-1" />));
   const row = host.querySelector<HTMLElement>('[data-slot="list-row"]')!;
   await act(async () => {
     row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));

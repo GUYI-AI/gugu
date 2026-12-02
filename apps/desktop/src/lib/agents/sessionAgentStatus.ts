@@ -8,18 +8,18 @@ import { observedAgentPresence } from '../agentPresenceMobx'
  * 未读是看的人这一轴:presence 不带它(聊天侧不加粗),任务面把任务自己的 unseen 叠上去 —— 可达与读数仍是 presence 的,
  * 同一个 presentAgentStatus,做完未读才加粗(NOTIFY-N15)。
  */
-export function taskPresentation(task: {
+export function sessionStatusLook(session: {
   agentUserId: string | null | undefined
   reading: AgentStatusView | null
   unseen: boolean
   hostOnline: boolean
 }): AgentStatusPresentation | null {
-  if (task.agentUserId) {
-    const { presentation, reading } = observedAgentPresence(task.agentUserId)
+  if (session.agentUserId) {
+    const { presentation, reading } = observedAgentPresence(session.agentUserId)
     // 只有静止的「在线 / 空闲」那一格会因为未读变成「做完」;别的格(在跑、需要你、不在线…)与未读无关。
     const settled = presentation.tone === 'online' || presentation.tone === 'idle'
-    if (!task.unseen || !settled || !reading) return presentation
+    if (!session.unseen || !settled || !reading) return presentation
     return presentAgentStatus({ reading, unseen: true, reachability: presentation.tone === 'online' ? 'online' : undefined })
   }
-  return presentAgentStatus({ reading: task.reading, unseen: task.unseen, hostOnline: task.hostOnline })
+  return presentAgentStatus({ reading: session.reading, unseen: session.unseen, hostOnline: session.hostOnline })
 }

@@ -3,7 +3,7 @@ import { birthGroupOfConfig } from '@shared/core/sessions/create-session';
 import { createSession } from './createSession';
 import { setSessionNamer } from '../session-name';
 
-// Sessions are named at creation by the host's namer (task-name.ts); number defaults per provider.
+// Sessions are named at creation by the host's namer (session-name.ts); number defaults per provider.
 beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
 afterEach(() => setSessionNamer(null));
 

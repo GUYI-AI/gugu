@@ -1129,7 +1129,7 @@ async function provisionFreshLocalFirst(
   mark('identity-inputs-loaded', { rosterSize: roster.length, minting: true, localFirst: true })
   // #6396 序号只增不减:起点 = max(服务端账本记的这个前缀用到几号, 本机名册里归这个账号的最大号) + 1。
   const rosterNames = agentsForOwner(roster, ownerAuth.userId).map((a) => ({ display_name: a.name }))
-  // The session was named at creation (task-name.ts); binding only makes that name unique.
+  // The session was named at creation (session-name.ts); binding only makes that name unique.
   const requested = info.displayName?.trim()
   if (!requested) throw new Error(`session ${info.sessionId} reached provisioning without a name`)
   const label = getAgentTypeLabel(agentType)

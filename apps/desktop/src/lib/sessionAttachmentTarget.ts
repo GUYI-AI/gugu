@@ -1,1 +1,1 @@
-export * from './files/taskAttachmentTarget'
+export * from './files/sessionAttachmentTarget'

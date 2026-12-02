@@ -9,13 +9,8 @@ import { promisify } from 'node:util';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import { runPrivateLogin, type PrivateLoginInput, type PrivateLoginStatus } from './server-private-login';
 import { browserPageFeedback } from '@shared/browser-page-feedback';
-<<<<<<<< HEAD:apps/desktop/electron/server/server-session-browser.ts
-import { FALLBACK_LOCALE } from '../../shared/locale';
-import { SessionAppPageCapture } from './server-session-app-page-capture';
-========
 import { FALLBACK_LOCALE } from '../../../../../shared/locale';
-import { TaskPageCapture } from './server-task-page-capture';
->>>>>>>> 3643d95163:apps/desktop/electron/session/main/core/browser/server-task-browser.ts
+import { SessionAppPageCapture } from './server-session-app-page-capture';
 
 /**
  * #1607 node 4b — a Gugu server's task pages (owner decision 11-08): one headless Chromium ("new" headless) per
@@ -35,11 +30,7 @@ export type SessionAppPageScreenFrame = { data: string; width: number; height: n
   feedback?: ReturnType<typeof import('@shared/browser-page-feedback').browserFrameFeedback> };
 
 /** The subset of Electron's `WebContents` / `Debugger` that `createPageProtocol` uses. */
-<<<<<<<< HEAD:apps/desktop/electron/server/server-session-browser.ts
-export interface SessionAppPageContents {
-========
-interface TaskPageContents {
->>>>>>>> 3643d95163:apps/desktop/electron/session/main/core/browser/server-task-browser.ts
+interface SessionAppPageContents {
   readonly debugger: {
     attach(protocolVersion?: string): void;
     detach(): void;

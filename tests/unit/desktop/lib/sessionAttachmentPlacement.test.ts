@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { placeTaskAttachment, type TaskAttachmentPlacement } from '@/lib/files/attachmentsEndpoint'
+import { placeSessionAttachment, type SessionAttachmentPlacement } from '@/lib/files/attachmentsEndpoint'
 import type { TurnFileRef } from '@gugu/session-core/session-record/contract'
 
 const io = vi.hoisted(() => ({
@@ -22,12 +22,12 @@ vi.mock('@/lib/attachmentServer', () => ({ attachmentsEndpoint: io.endpoint }))
 vi.mock('@/lib/attachmentUploads', () => ({ beginAttachmentUpload: vi.fn() }))
 vi.mock('@/lib/imagePreview', () => ({ imagePreview: vi.fn(), imageSize: vi.fn() }))
 vi.mock('@/i18n', () => ({ i18n: { t: (key: string) => key } }))
-vi.mock('@/lib/taskAttachmentTarget', () => ({
-  prefetchTaskFiles: io.prefetch,
-  pushTaskFiles: io.pushFiles,
-  pushTaskAttachment: io.push,
-  taskAttachmentUsesSsh: io.usesSsh,
-  taskAttachmentWorkspacePath: (id: string, name: string) => `.gugu/attachments/${id}/${name}`,
+vi.mock('@/lib/sessionAttachmentTarget', () => ({
+  prefetchSessionFiles: io.prefetch,
+  pushSessionFiles: io.pushFiles,
+  pushSessionAttachment: io.push,
+  sessionAttachmentUsesSsh: io.usesSsh,
+  sessionAttachmentWorkspacePath: (id: string, name: string) => `.gugu/attachments/${id}/${name}`,
 }))
 
 const to = { chatId: 'task-chat', sessionId: 'task', owner: 'owner' }
@@ -47,14 +47,14 @@ afterEach(() => { vi.unstubAllGlobals() })
 
 describe('task attachment placement', () => {
   it('publishes a prepared local item once and reports its completed size', async () => {
-    const placement: TaskAttachmentPlacement = {}
+    const placement: SessionAttachmentPlacement = {}
     const onProgress = vi.fn()
     const options = { placement }
-    await expect(placeTaskAttachment(bytes, prepared, to, onProgress, options)).resolves.toBe(prepared)
-    await expect(placeTaskAttachment(bytes, prepared, to, onProgress, options)).resolves.toBe(prepared)
+    await expect(placeSessionAttachment(bytes, prepared, to, onProgress, options)).resolves.toBe(prepared)
+    await expect(placeSessionAttachment(bytes, prepared, to, onProgress, options)).resolves.toBe(prepared)
     expect(placement.published).toBe(prepared)
     expect(io.publish).toHaveBeenCalledExactlyOnceWith('files:publish', {
-      chatId: to.chatId, task: true, itemId: prepared.itemId,
+      chatId: to.chatId, session: true, itemId: prepared.itemId,
       file: { name: prepared.name, path: prepared.path, size: prepared.sizeBytes, contentType: prepared.mimeType },
     })
     expect(io.prefetch).not.toHaveBeenCalled()
@@ -64,8 +64,8 @@ describe('task attachment placement', () => {
 
   it('rejects a native receipt that does not match the already named item', async () => {
     io.publish.mockResolvedValueOnce({ id: prepared.itemId, version: 2 })
-    const placement: TaskAttachmentPlacement = {}
-    await expect(placeTaskAttachment(bytes, prepared, to, undefined, { placement })).rejects.toThrow('not published as named')
+    const placement: SessionAttachmentPlacement = {}
+    await expect(placeSessionAttachment(bytes, prepared, to, undefined, { placement })).rejects.toThrow('not published as named')
     expect(placement.published).toBeUndefined()
     expect(io.prefetch).not.toHaveBeenCalled()
   })
@@ -74,13 +74,13 @@ describe('task attachment placement', () => {
     io.usesSsh.mockReturnValue(true)
     io.push.mockRejectedValueOnce(new Error('transfer interrupted')).mockResolvedValueOnce('remote path')
     const target = { ...to, deviceId: 'ssh-host' }
-    const placement: TaskAttachmentPlacement = {}
+    const placement: SessionAttachmentPlacement = {}
     const options = { placement, resumable: true, onPhase: vi.fn() }
     const onProgress = vi.fn()
-    await expect(placeTaskAttachment(bytes, prepared, target, onProgress, options)).rejects.toThrow('transfer interrupted')
+    await expect(placeSessionAttachment(bytes, prepared, target, onProgress, options)).rejects.toThrow('transfer interrupted')
     const context = placement.upload
     expect(context).toBeDefined()
-    await expect(placeTaskAttachment(bytes, prepared, target, onProgress, options)).resolves.toEqual({
+    await expect(placeSessionAttachment(bytes, prepared, target, onProgress, options)).resolves.toEqual({
       ...prepared, path: undefined, workspacePath: '.gugu/attachments/named-item/notes.txt',
     })
     expect(io.publish).toHaveBeenCalledTimes(1)
@@ -99,11 +99,11 @@ describe('task attachment placement', () => {
     io.place.mockResolvedValue({ id: 'uploaded-item', version: 3 })
     io.upload.mockImplementationOnce(async (_endpoint, _file, _scope, place) => place('staging-key'))
     io.prefetch.mockRejectedValueOnce(new Error('prefetch failed')).mockResolvedValueOnce(undefined)
-    const placement: TaskAttachmentPlacement = {}
-    await expect(placeTaskAttachment(bytes, null, to, undefined, { placement })).rejects.toThrow('prefetch failed')
+    const placement: SessionAttachmentPlacement = {}
+    await expect(placeSessionAttachment(bytes, null, to, undefined, { placement })).rejects.toThrow('prefetch failed')
     const uploaded = placement.published
     expect(uploaded).toEqual({ itemId: 'uploaded-item', version: 3, name: bytes.name, mimeType: bytes.type, sizeBytes: bytes.size })
-    await expect(placeTaskAttachment(bytes, null, to, undefined, { placement })).resolves.toBe(uploaded)
+    await expect(placeSessionAttachment(bytes, null, to, undefined, { placement })).resolves.toBe(uploaded)
     expect(io.place).toHaveBeenCalledExactlyOnceWith(endpoint, {
       staging_key: 'staging-key', chat_id: to.chatId, file_name: bytes.name, as_user_id: to.owner, content_type: bytes.type,
     })
@@ -116,7 +116,7 @@ describe('task attachment placement', () => {
     const controller = new AbortController()
     const reason = new Error('cancelled')
     controller.abort(reason)
-    await expect(placeTaskAttachment(bytes, prepared, to, undefined, { signal: controller.signal })).rejects.toBe(reason)
+    await expect(placeSessionAttachment(bytes, prepared, to, undefined, { signal: controller.signal })).rejects.toBe(reason)
     expect(io.publish).not.toHaveBeenCalled()
     expect(io.upload).not.toHaveBeenCalled()
     expect(io.prefetch).not.toHaveBeenCalled()

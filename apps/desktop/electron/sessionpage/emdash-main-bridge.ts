@@ -104,7 +104,7 @@ export {
   // 宿主的唤醒入口要读它:引擎进程在不在跑、归宿主还是 tmux(漏在这里只会在唤醒时才发现)。
   sessionProcess,
   setOtherMachines,
-  // A session is named at creation; the identity host numbers default names (task-name.ts).
+  // A session is named at creation; the identity host numbers default names (session-name.ts).
   setSessionNamer,
   setSessionNameOwner,
   hasPendingSessionNames,

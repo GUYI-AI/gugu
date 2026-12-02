@@ -18,7 +18,7 @@ describe('task-turn search thread boundary', () => {
     const first = searchSessionTurnMatches('li', 100), second = searchSessionTurnMatches('lin');
     expect(mocks.workers).toHaveLength(1);
     const worker = mocks.workers[0]!;
-    expect(worker.file).toBe('/build/task-turn-search.js');
+    expect(worker.file).toBe('/build/session-turn-search.js');
     expect(worker.options).toMatchObject({ workerData: { database: '/isolated/history.db' } });
     expect(worker.postMessage.mock.calls.map(([asked]: [{ query: string; limit?: number }]) => [asked.query, asked.limit])).toEqual([['li', 100], ['lin', undefined]]);
     const [li, lin] = worker.postMessage.mock.calls.map(([asked]: [{ id: number }]) => asked.id);

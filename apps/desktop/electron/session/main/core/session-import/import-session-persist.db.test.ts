@@ -30,7 +30,7 @@ vi.mock('@main/core/sessions/impl/harness-availability', () => ({
 import { createSession } from '@main/core/sessions/operations/createSession';
 import { setSessionNamer } from '../sessions/session-name';
 
-// Sessions are named at creation by the host's namer (task-name.ts); number defaults per provider.
+// Sessions are named at creation by the host's namer (session-name.ts); number defaults per provider.
 beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
 afterEach(() => setSessionNamer(null));
 

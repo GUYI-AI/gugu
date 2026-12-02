@@ -8,11 +8,11 @@ vi.mock('@/lib/agentPresenceMobx', () => ({
   observedAgentPresence: () => ({ reading: presence.reading, presentation: presentAgentStatus({ reading: presence.reading, reachability: presence.reachability }) }),
 }))
 
-const { taskPresentation } = await import('@/lib/taskAgentStatus')
-const row = (unseen: boolean) => taskPresentation({ agentUserId: 'agent-1', reading: null, unseen, hostOnline: true })
+const { sessionStatusLook: sessionStatusLook } = await import('@/lib/sessionAgentStatus')
+const row = (unseen: boolean) => sessionStatusLook({ agentUserId: 'agent-1', reading: null, unseen, hostOnline: true })
 
 /** NOTIFY-N15: a task row of an identified agent is bold when its turn is done and the task is unseen. */
-describe('taskPresentation for an agent row', () => {
+describe('sessionStatusLook for an agent row', () => {
   it('done and unseen: the presence reading, emphasised', () => {
     presence.reading = { status: 'idle', detail: 'done' }
     expect(row(true)).toMatchObject({ tone: 'done', emphasis: true })

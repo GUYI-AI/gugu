@@ -181,7 +181,7 @@ export const ComposerForStore = observer(function ComposerForStore({
       ? sessionStartupFailureCopy(diagnostic, translate)
       : typeof diagnostic === 'string' && diagnostic.trim()
         ? failureText(diagnostic, translate)
-        : translate('taskError.settingFailedRetry')), diagnostic });
+        : translate('sessionError.settingFailedRetry')), diagnostic });
   }, [translate]);
   const [sendHold, setSendHold] = useState<'waiting' | 'blocked' | null>(null);
   const sendingRef = useRef(false);

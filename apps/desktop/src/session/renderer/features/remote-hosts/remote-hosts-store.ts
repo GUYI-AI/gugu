@@ -541,7 +541,7 @@ export class RemoteHostsStore {
    * id 是固定 id 在那台机器上的别名(machine-routing),发过去时换回固定 id,那台机器认它是任务工作区。
    * 同一台机器同时只建一次(新建页与对话页创建框可能同时要)。
    */
-  ensureTaskWorkspace(deviceId: string, required = false): Promise<string> {
+  ensureSessionWorkspace(deviceId: string, required = false): Promise<string> {
     return this.once(`tasks:${deviceId}:${required}`, async () => {
       const id = aliasFixedId(IMPLICIT_SESSION_HOME_PROJECT_ID, deviceId);
       if (!appState.projects.projects.has(id)) {
@@ -725,7 +725,7 @@ export class RemoteHostsStore {
         onList: (result) => {
           runInAction(() => {
             const host = this.hosts.get(deviceId);
-            if (host) host.lastTaskListAt = Date.now();
+            if (host) host.lastSessionListAt = Date.now();
           });
           updateDeviceSessions(deviceId, { projects: result.projects, sessions: result.sessions, cached: false });
           this.bannerWaits(deviceId, result.sessions);

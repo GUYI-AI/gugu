@@ -2,15 +2,15 @@ import { log } from '@main/lib/logger';
 import { EventEmitter } from 'node:events';
 import type { WebContents } from 'electron';
 import { browserAnnotationScript, type BrowserAnnotationTarget } from '@shared/browser-annotation';
-import type { TaskPageControl, TaskPageControlResult, TaskPageState } from '@shared/browser-task-page';
-import type { TaskPageScreenTarget, TaskPageScreenFrame } from './server-task-browser';
+import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
+import type { SessionAppPageScreenTarget, SessionAppPageScreenFrame } from './server-session-browser';
 import { acquireBrowserPage, type BrowserPageLease } from './browser-page-runtime';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
 import { browserPageFeedback, browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
 import { extensionPresentation } from '../extensions/extension-bridge-host';
 
 /** A person's existing desktop tab watched from their phone; its native layout and owner stay in place. */
-class NativeTaskPageScreen extends EventEmitter implements TaskPageScreenTarget {
+class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageScreenTarget {
   readonly feedback: BrowserPageFeedback;
   private lease: BrowserPageLease | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -20,7 +20,7 @@ class NativeTaskPageScreen extends EventEmitter implements TaskPageScreenTarget 
 
   constructor(private readonly page: WebContents) { super(); this.feedback = browserPageFeedback(page, () => extensionPresentation().locale); }
 
-  async startScreen(publish: (frame: TaskPageScreenFrame) => void): Promise<void> {
+  async startScreen(publish: (frame: SessionAppPageScreenFrame) => void): Promise<void> {
     await this.stopScreen();
     const generation = ++this.generation;
     const lease = acquireBrowserPage(this.page);
@@ -69,7 +69,7 @@ class NativeTaskPageScreen extends EventEmitter implements TaskPageScreenTarget 
   }
 
   isDestroyed(): boolean { return this.page.isDestroyed(); }
-  state(): TaskPageState {
+  state(): SessionAppPageState {
     return { url: this.page.getURL(), title: this.page.getTitle(), isLoading: this.page.isLoading(),
       canGoBack: this.page.navigationHistory.canGoBack(), canGoForward: this.page.navigationHistory.canGoForward() };
   }
@@ -97,7 +97,7 @@ class NativeTaskPageScreen extends EventEmitter implements TaskPageScreenTarget 
     throw new Error('Unsupported page input');
   }
 
-  async control(control: TaskPageControl): Promise<TaskPageControlResult> {
+  async control(control: SessionAppPageControl): Promise<SessionAppPageControlResult> {
     switch (control.action) {
       case 'annotate': {
         const target = await this.page.executeJavaScript(browserAnnotationScript(control.query)) as BrowserAnnotationTarget;
@@ -120,7 +120,7 @@ class NativeTaskPageScreen extends EventEmitter implements TaskPageScreenTarget 
   }
 }
 
-export function nativeTaskPageForScreen(sessionId: string): TaskPageScreenTarget | null {
+export function nativeSessionAppPageForScreen(sessionId: string): SessionAppPageScreenTarget | null {
   const selected = browserWebContentsRegistry.browsersOfSession(sessionId)[0];
-  return selected ? new NativeTaskPageScreen(selected.webContents) : null;
+  return selected ? new NativeSessionAppPageScreen(selected.webContents) : null;
 }

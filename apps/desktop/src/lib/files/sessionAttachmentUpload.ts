@@ -20,7 +20,7 @@ async function attachmentSha256(bytes: ArrayBuffer): Promise<string> {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-type ResumeTaskAttachmentInput = {
+type ResumeSessionAttachmentInput = {
   source: Blob; itemId: string; name: string; scope: string; context: AttachmentUploadContext;
   transport: AttachmentUploadTransport; signal?: AbortSignal;
   onProgress?: (received: number, total: number) => void;
@@ -29,7 +29,7 @@ type ResumeTaskAttachmentInput = {
 
 type AttachmentChunkResult = PromiseFulfilledResult<void> | RejectedAttachmentChunk;
 
-function prepareAttachmentContext(context: AttachmentUploadContext, input: ResumeTaskAttachmentInput): void {
+function prepareAttachmentContext(context: AttachmentUploadContext, input: ResumeSessionAttachmentInput): void {
   if (context.scope && context.scope !== input.scope) throw new Error('The upload belongs to a different task workspace');
   if (context.restartRequired) { context.spec = undefined; context.started = false; context.restartRequired = false; }
 }
@@ -63,7 +63,7 @@ function checkAttachmentUploadActive(signal: AbortSignal | undefined): void {
   signal?.throwIfAborted();
 }
 
-function noteAttachmentUploadProgress(input: ResumeTaskAttachmentInput, signal: AbortSignal | undefined,
+function noteAttachmentUploadProgress(input: ResumeSessionAttachmentInput, signal: AbortSignal | undefined,
   received: number, spec: AttachmentUploadSpec): void {
   if (!signal?.aborted) input.onProgress?.(received, spec.size);
 }
@@ -77,16 +77,16 @@ function noteLostAttachmentUpload(context: AttachmentUploadContext, error: unkno
   if (['upload_lost', 'upload_expired'].includes((error as { code?: string })?.code ?? '')) context.restartRequired = true;
 }
 
-function requireSameAttachmentRepresentation(spec: AttachmentUploadSpec, input: ResumeTaskAttachmentInput): void {
+function requireSameAttachmentRepresentation(spec: AttachmentUploadSpec, input: ResumeSessionAttachmentInput): void {
   if (spec.itemId !== input.itemId || spec.name !== input.name) throw new Error('The upload representation changed');
 }
 
-function noteAttachmentTransferPhase(input: ResumeTaskAttachmentInput, wasStarted: boolean | undefined, confirmed: number): void {
+function noteAttachmentTransferPhase(input: ResumeSessionAttachmentInput, wasStarted: boolean | undefined, confirmed: number): void {
   input.onPhase?.(wasStarted && confirmed > 0 ? 'resuming' : 'uploading');
 }
 
 /** The context belongs to one selected representation and survives ordinary retries. */
-export async function resumeTaskAttachment(input: ResumeTaskAttachmentInput): Promise<string> {
+export async function resumeSessionAttachment(input: ResumeSessionAttachmentInput): Promise<string> {
   const { context, transport, signal } = input;
   checkAttachmentUploadActive(signal);
   prepareAttachmentContext(context, input);

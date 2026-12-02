@@ -1,8 +1,8 @@
 import type { ProjectionFrame, ProjectionHostPacket, ProjectionInput } from '@shared/extensions/projection-protocol';
 import { PROJECTION_FRAME_BYTES } from '@shared/extensions/projection-protocol';
-import type { TaskPageControl, TaskPageControlResult, TaskPageState } from '@shared/browser-task-page';
+import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import { ExtensionProjections } from '../extensions/extension-projections';
-import type { TaskPageScreenTarget } from './server-task-browser';
+import type { SessionAppPageScreenTarget } from './server-session-browser';
 
 /**
  * #1607 node 5 — a task's page, seen and taken over from another of the person's computers.
@@ -15,9 +15,9 @@ import type { TaskPageScreenTarget } from './server-task-browser';
  */
 const screens = new ExtensionProjections(() => {});
 /** The projection principal of a task's page: gugu's own, not an App's. */
-const TASK_PAGE = 'gugu:task-page';
+const SESSION_APP_PAGE = 'gugu:task-page';
 
-type Open = { id: string; viewers: number; page: TaskPageScreenTarget; close(): Promise<void> };
+type Open = { id: string; viewers: number; page: SessionAppPageScreenTarget; close(): Promise<void> };
 const open = new Map<string, Promise<Open>>();
 
 type CdpInput = { method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText'; params: Record<string, unknown> };
@@ -33,7 +33,7 @@ const KEY_CODES: Record<string, number> = {
 export type HeldInput = { buttons: Set<'left' | 'middle' | 'right'>; keys: Set<string> };
 
 /** One person's input, as Chromium input on the page's CSS pixels (the frame's input space). */
-export function taskPageInput(input: ProjectionInput, frame: Pick<ProjectionFrame, 'width' | 'height'>, held: HeldInput): CdpInput[] {
+export function sessionAppPageInput(input: ProjectionInput, frame: Pick<ProjectionFrame, 'width' | 'height'>, held: HeldInput): CdpInput[] {
   const modifiers = ('modifiers' in input ? input.modifiers ?? [] : []).reduce((bits, name) => bits | MODIFIER_BITS[name], 0);
   const at = (x: number, y: number) => ({ x: Math.round(x * frame.width * 100) / 100, y: Math.round(y * frame.height * 100) / 100 });
   const buttons = () => [...held.buttons].reduce((bits, name) => bits | BUTTON_BITS[name], 0);
@@ -48,13 +48,13 @@ export function taskPageInput(input: ProjectionInput, frame: Pick<ProjectionFram
     case 'wheel':
       return [{ method: 'Input.dispatchMouseEvent', params: { type: 'mouseWheel', ...at(input.x, input.y), modifiers, deltaX: input.deltaX, deltaY: input.deltaY } }];
     case 'key':
-      return taskPageKeyInput(input, modifiers, held);
+      return sessionAppPageKeyInput(input, modifiers, held);
     case 'text':
       return [{ method: 'Input.insertText', params: { text: input.text } }];
   }
 }
 
-function taskPageKeyInput(input: Extract<ProjectionInput, { kind: 'key' }>, modifiers: number, held: HeldInput): CdpInput[] {
+function sessionAppPageKeyInput(input: Extract<ProjectionInput, { kind: 'key' }>, modifiers: number, held: HeldInput): CdpInput[] {
   if (input.action === 'down') held.keys.add(input.key); else held.keys.delete(input.key);
   const code = KEY_CODES[input.key] ?? (input.key.length === 1 ? input.key.toUpperCase().charCodeAt(0) : undefined);
   // Enter acts (submits a form, adds a line) through the character it types: a key-down without it does nothing.
@@ -73,7 +73,7 @@ export function releaseHeld(held: HeldInput): CdpInput[] {
   return out;
 }
 
-async function openScreen(sessionId: string, page: TaskPageScreenTarget): Promise<Open> {
+async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): Promise<Open> {
   const held = new Map<string, HeldInput>();
   let sequence = 0;
   let starting: Promise<void> | null = null;
@@ -93,11 +93,11 @@ async function openScreen(sessionId: string, page: TaskPageScreenTarget): Promis
     });
     void starting.catch(() => { void handle.close(); });
   };
-  const handle = screens.open({ extensionId: TASK_PAGE, sessionId }, {
+  const handle = screens.open({ extensionId: SESSION_APP_PAGE, sessionId }, {
     async input(input, { frame, viewer }) {
       const own = held.get(viewer) ?? { buttons: new Set(), keys: new Set() };
       held.set(viewer, own);
-      for (const command of taskPageInput(input, frame, own)) await page.input(command.method, command.params);
+      for (const command of sessionAppPageInput(input, frame, own)) await page.input(command.method, command.params);
     },
     async disconnect(viewer) {
       const own = held.get(viewer);
@@ -125,9 +125,9 @@ async function openScreen(sessionId: string, page: TaskPageScreenTarget): Promis
  * Watch a task's page for another computer. `page` finds the task's existing page; watching never opens one. The last
  * viewer leaving stops the screencast.
  */
-export async function connectTaskPageScreen(sessionId: string, page: () => Promise<TaskPageScreenTarget | null>,
-  send: (packet: ProjectionHostPacket) => void, state: (state: TaskPageState) => void = () => {}, presentation = false,
-): Promise<{ receive(packet: unknown): Promise<void>; control(control: TaskPageControl): Promise<TaskPageControlResult>; close(): void }> {
+export async function connectSessionAppPageScreen(sessionId: string, page: () => Promise<SessionAppPageScreenTarget | null>,
+  send: (packet: ProjectionHostPacket) => void, state: (state: SessionAppPageState) => void = () => {}, presentation = false,
+): Promise<{ receive(packet: unknown): Promise<void>; control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>; close(): void }> {
   let entry = open.get(sessionId);
   if (!entry) {
     const target = await page();
@@ -139,7 +139,7 @@ export async function connectTaskPageScreen(sessionId: string, page: () => Promi
   const screen = await entry;
   let viewer: ReturnType<ExtensionProjections['connect']>;
   try {
-    viewer = screens.connect({ extensionId: TASK_PAGE, sessionId }, screen.id, { transport: 'device', presentation, send, onClose: () => () => {} });
+    viewer = screens.connect({ extensionId: SESSION_APP_PAGE, sessionId }, screen.id, { transport: 'device', presentation, send, onClose: () => () => {} });
   } catch (error) {
     // The page went away since: the next watch opens it afresh.
     if (open.get(sessionId) === entry) open.delete(sessionId);

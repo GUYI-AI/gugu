@@ -73,8 +73,8 @@ const hooks = vi.hoisted(() => ({
   linkTo: vi.fn(),
   enabled: true,
   reach: 'own' as AgentReach,
-  taskProject: vi.fn(),
-  openTaskPages: vi.fn(),
+  sessionProject: vi.fn(),
+  openSessionAppPages: vi.fn(),
   credentials: { request: vi.fn(), choose: vi.fn() },
   bindings: {
     get: vi.fn(), list: vi.fn(), read: vi.fn(), surface: vi.fn(), panel: vi.fn(),
@@ -94,7 +94,7 @@ const hooks = vi.hoisted(() => ({
   projection: { acquire: vi.fn(), answer: vi.fn(), sign: vi.fn(), release: vi.fn() },
   screens: vi.fn(),
   surfaces: { open: vi.fn(), update: vi.fn(), release: vi.fn(), post: vi.fn() },
-  taskPages: {
+  sessionAppPages: {
     acquire: vi.fn(), send: vi.fn(), maintain: vi.fn(), presentation: vi.fn(),
     filePayloads: vi.fn(), release: vi.fn(), mount: vi.fn(), unmount: vi.fn(),
   },
@@ -162,8 +162,8 @@ vi.mock('./extension-bridge-relay', async (load) => ({
   pickDispatchTarget: hooks.pick,
 }));
 vi.mock('./gugu-links', () => ({ openLink: hooks.link, linkTo: hooks.linkTo }));
-vi.mock('./projection-task', () => ({ projectionTaskProject: hooks.taskProject }));
-vi.mock('../sessions/session-orchestration', () => ({ openTaskPagesOfApp: hooks.openTaskPages }));
+vi.mock('./projection-session', () => ({ projectionSessionProject: hooks.sessionProject }));
+vi.mock('../sessions/session-orchestration', () => ({ openSessionAppPagesOfApp: hooks.openSessionAppPages }));
 vi.mock('./app-credentials-instance', () => ({ appCredentials: hooks.credentials }));
 vi.mock('./app-unread-bindings', () => ({
   appUnreadBinding: hooks.bindings.get,
@@ -200,9 +200,9 @@ vi.mock('./app-surface-host', async (load) => ({
   appSurfaceScreen: hooks.screens,
   createExtensionAppSurfaces: () => hooks.surfaces,
 }));
-vi.mock('./task-page-host', async (load) => ({
-  ...await load<typeof import('./task-page-host')>(),
-  extensionTaskPages: hooks.taskPages,
+vi.mock('./session-app-page-host', async (load) => ({
+  ...await load<typeof import('./session-app-page-host')>(),
+  extensionSessionAppPages: hooks.sessionAppPages,
 }));
 vi.mock('./machine-verbs', () => ({ machineVerbs: hooks.localMachine }));
 vi.mock('./app-programs-elsewhere', async (load) => ({
@@ -510,7 +510,7 @@ describe('workspace details in App context', () => {
       workspaceId: 'notebook-copy', workspaceRoot, model: null, modelLabel: null,
     });
     await bind(PAGE, { workspace });
-    const facts = { id: workspace, sessionId: SESSION, agentId: `user:${AGENT}`, projectId: IMPLICIT_SESSION_HOME_PROJECT_ID, taskHome: true };
+    const facts = { id: workspace, sessionId: SESSION, agentId: `user:${AGENT}`, projectId: IMPLICIT_SESSION_HOME_PROJECT_ID, sessionHome: true };
     const beforeGrant = await call(PAGE, 'getContext');
     if (!beforeGrant.ok) throw new Error(beforeGrant.message);
     expect(beforeGrant.value).toMatchObject({ workspace: facts });
@@ -707,18 +707,18 @@ describe('extension host method routing', () => {
     hooks.capabilities.add('agents:tools');
     const signal = new AbortController().signal;
     const caller = { ...program, callingSession: SESSION, signal };
-    hooks.taskProject.mockResolvedValueOnce('notes-project');
-    hooks.openTaskPages.mockResolvedValueOnce(['notes']);
+    hooks.sessionProject.mockResolvedValueOnce('notes-project');
+    hooks.openSessionAppPages.mockResolvedValueOnce(['notes']);
     expect(await answerCall(caller, 'showTaskPages', {})).toEqual(ok(['notes']));
-    expect(hooks.taskProject).toHaveBeenCalledExactlyOnceWith(SESSION);
-    expect(hooks.openTaskPages).toHaveBeenCalledExactlyOnceWith({ projectId: 'notes-project', sessionId: SESSION }, APP, signal);
+    expect(hooks.sessionProject).toHaveBeenCalledExactlyOnceWith(SESSION);
+    expect(hooks.openSessionAppPages).toHaveBeenCalledExactlyOnceWith({ projectId: 'notes-project', sessionId: SESSION }, APP, signal);
 
-    hooks.taskProject.mockImplementationOnce(async () => {
+    hooks.sessionProject.mockImplementationOnce(async () => {
       hooks.enabled = false;
       return 'notes-project';
     });
     expect(await answerCall(caller, 'showTaskPages', {})).toMatchObject({ ok: false });
-    expect(hooks.openTaskPages).toHaveBeenCalledTimes(1);
+    expect(hooks.openSessionAppPages).toHaveBeenCalledTimes(1);
   });
 
   it('updates the bound window’s tab state and only displays errors there', async () => {
@@ -887,8 +887,8 @@ describe('extension host method routing', () => {
     ['projectionMediaSign', { id: 'projection', frame: 5 }, hooks.projection.sign, [{ id: 'projection', frame: 5 }]],
     ['projectionMediaClose', { id: 'projection' }, hooks.projection.release, ['projection']],
     ['appSurfacePost', { message: { selected: 3 } }, hooks.surfaces.post, [{ selected: 3 }]],
-    ['taskPageMount', { id: 'task-page' }, hooks.taskPages.mount, [{ id: 'task-page' }]],
-    ['taskPageUnmount', { id: 'task-page' }, hooks.taskPages.unmount, ['task-page']],
+    ['taskPageMount', { id: 'task-page' }, hooks.sessionAppPages.mount, [{ id: 'task-page' }]],
+    ['taskPageUnmount', { id: 'task-page' }, hooks.sessionAppPages.unmount, ['task-page']],
   ] as const)('%s passes the bound page and the corresponding arguments', async (method, args, handler, forwarded) => {
     hooks.capabilities.add('agents:tools');
     await bind();
@@ -902,12 +902,12 @@ describe('extension host method routing', () => {
     ['appSurfaceOpen', { screen: 'primary' }, hooks.surfaces.open, [{ screen: 'primary' }]],
     ['appSurfaceUpdate', { id: 'surface', update: { width: 200 } }, hooks.surfaces.update, ['surface', { width: 200 }]],
     ['appSurfaceClose', { id: 'surface' }, hooks.surfaces.release, ['surface']],
-    ['taskPageAcquire', { task: 'notes' }, hooks.taskPages.acquire, [{ task: 'notes' }]],
-    ['taskPageSend', { id: 'task-page', text: 'Notes' }, hooks.taskPages.send, [{ id: 'task-page', text: 'Notes' }]],
-    ['taskPageMaintain', { id: 'task-page' }, hooks.taskPages.maintain, [{ id: 'task-page' }]],
-    ['taskPagePresentation', { id: 'task-page' }, hooks.taskPages.presentation, [{ id: 'task-page' }]],
-    ['taskPageFilePayloads', { id: 'task-page' }, hooks.taskPages.filePayloads, [{ id: 'task-page' }]],
-    ['taskPageRelease', { id: 'task-page' }, hooks.taskPages.release, ['task-page']],
+    ['taskPageAcquire', { session: 'notes' }, hooks.sessionAppPages.acquire, [{ session: 'notes' }]],
+    ['taskPageSend', { id: 'task-page', text: 'Notes' }, hooks.sessionAppPages.send, [{ id: 'task-page', text: 'Notes' }]],
+    ['taskPageMaintain', { id: 'task-page' }, hooks.sessionAppPages.maintain, [{ id: 'task-page' }]],
+    ['taskPagePresentation', { id: 'task-page' }, hooks.sessionAppPages.presentation, [{ id: 'task-page' }]],
+    ['taskPageFilePayloads', { id: 'task-page' }, hooks.sessionAppPages.filePayloads, [{ id: 'task-page' }]],
+    ['taskPageRelease', { id: 'task-page' }, hooks.sessionAppPages.release, ['task-page']],
   ] as const)('%s forwards the exact program caller and action arguments', async (method, args, handler, forwarded) => {
     hooks.capabilities.add('agents:tools');
     const receipt = { method };
@@ -1184,25 +1184,25 @@ describe('extension file verb routing', () => {
   it('uses the chosen opener for a chat file and the task action for a working-copy file', async () => {
     await bind(PAGE, { conversation: TOPIC, resourceChat: CHAT, workspace: sessionWorkspace(SESSION) });
     const chatRef = { chat: CHAT, id: 'notes-file' };
-    const taskRef = { workspace: sessionWorkspace(SESSION), name: 'notes.txt' };
+    const sessionRef = { workspace: sessionWorkspace(SESSION), name: 'notes.txt' };
     const chatFile = { chatId: CHAT, itemId: chatRef.id, typedName: 'notes.txt' };
-    const taskFile = { sessionId: SESSION, path: '/notes/notes.txt' };
+    const sessionFile = { sessionId: SESSION, path: '/notes/notes.txt' };
     const choice = { candidates: [] };
     hooks.files.openWithTarget
       .mockResolvedValueOnce({ kind: 'chat', target: chatFile })
-      .mockResolvedValueOnce({ kind: 'session', target: taskFile })
-      .mockResolvedValueOnce({ kind: 'peek', target: taskFile })
-      .mockResolvedValueOnce({ kind: 'session', target: taskFile });
+      .mockResolvedValueOnce({ kind: 'session', target: sessionFile })
+      .mockResolvedValueOnce({ kind: 'peek', target: sessionFile })
+      .mockResolvedValueOnce({ kind: 'session', target: sessionFile });
     hooks.files.openerChoice.mockReturnValueOnce(choice);
     expect(await call(PAGE, 'filesOpenWith', { ref: chatRef, ask: true }, true)).toEqual(ok());
     expect(hooks.files.openerChoice).toHaveBeenCalledExactlyOnceWith('notes.txt', true);
-    expect(await call(PAGE, 'filesOpenWith', { ref: taskRef }, true)).toEqual(ok());
-    expect(await call(PAGE, 'filesOpenWith', { ref: taskRef, peek: true }, true)).toEqual(ok());
-    expect(await call(PAGE, 'filesOpenWith', { ref: taskRef, tab: 'notes' }, true)).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await call(PAGE, 'filesOpenWith', { ref: sessionRef }, true)).toEqual(ok());
+    expect(await call(PAGE, 'filesOpenWith', { ref: sessionRef, peek: true }, true)).toEqual(ok());
+    expect(await call(PAGE, 'filesOpenWith', { ref: sessionRef, tab: 'notes' }, true)).toMatchObject({ ok: false, code: 'invalid' });
     expect(deliver.mock.calls.map(([, action]) => action)).toEqual([
       { kind: 'openWith', detail: { ...chatFile, choice, intent: 'navigate' } },
-      { kind: 'openSessionFile', ...taskFile, intent: 'navigate' },
-      { kind: 'peek', target: taskFile },
+      { kind: 'openSessionFile', ...sessionFile, intent: 'navigate' },
+      { kind: 'peek', target: sessionFile },
     ]);
   });
 

@@ -2847,8 +2847,8 @@ describe('InitialSessionField', () => {
       // Claude's own ids (default / acceptEdits / bypassPermissions) are keyed by the level each stands for.
       expect(Object.keys(options)).toEqual(['read-only', 'edit', 'full-access']);
       expect(options['read-only']).toMatchObject({
-        name: 'taskConfig.permissionReadOnly',
-        description: 'taskConfig.permissionReadOnlyHint|Claude Code',
+        name: 'sessionSettings.permissionReadOnly',
+        description: 'sessionSettings.permissionReadOnlyHint|Claude Code',
       });
       expect(chatComposerProps().selectedPermissionMode).toBe('full-access');
 
@@ -2872,7 +2872,7 @@ describe('InitialSessionField', () => {
       await addAgents(acpAgent('grok', 'Grok', { autoApprove: { kind: 'supported' } }));
       await renderField({ provider: 'grok' });
 
-      expect(toolbarText()).toContain('taskConfig.grokPermissionWarning');
+      expect(toolbarText()).toContain('sessionSettings.grokPermissionWarning');
       expect(latestState?.permissionMode).toBe('full-access');
       expect(chatComposerProps().selectedPermissionMode).toBe('full-access');
       await act(async () => chatComposerProps().onPermissionModeChange?.('read-only'));

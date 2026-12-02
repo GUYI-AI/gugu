@@ -3,7 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DevicesContextValue } from '../../../../apps/desktop/src/store/devicesContext'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
-import { useNeedsYouTasks } from '../../../../apps/desktop/src/components/needsYou/useNeedsYouTasks'
+import { useNeedsYouSessions } from '../../../../apps/desktop/src/components/needsYou/useNeedsYouSessions'
 import { DevicesContext } from '../../../../apps/desktop/src/store/devicesContext'
 import {
   removeDeviceSessions,
@@ -24,7 +24,7 @@ const devices: DevicesContextValue = {
   listBoundAgents: async () => [],
 }
 
-function task(id: string, overrides: Partial<SessionpageSessionSummary> = {}): SessionpageSessionSummary {
+function session(id: string, overrides: Partial<SessionpageSessionSummary> = {}): SessionpageSessionSummary {
   return {
     conversationId: id, projectId: 'project', title: id, harness: 'codex', runtime: 'acp',
     agentStatus: 'needs_user', status: { status: 'needs_user', detail: 'approval' },
@@ -34,10 +34,10 @@ function task(id: string, overrides: Partial<SessionpageSessionSummary> = {}): S
 }
 
 let harness: ReturnType<typeof createReactHarness>
-let result: ReturnType<typeof useNeedsYouTasks>
+let result: ReturnType<typeof useNeedsYouSessions>
 
 function Probe() {
-  result = useNeedsYouTasks()
+  result = useNeedsYouSessions()
   return null
 }
 
@@ -51,29 +51,29 @@ it('ignores cached, offline and failed host snapshots while still reporting an a
   updateDeviceSessions('test-live', {
     cached: false, loading: false,
     sessions: [
-      task('handled', {
+      session('handled', {
         status: { status: 'idle', detail: null },
         lastAnswered: {
           itemId: 'ask', kind: 'permission', optionId: 'allow', option: null,
           resolvedBy: 'reader', resolvedAt: Date.UTC(2026, 10, 3),
         },
       }),
-      task('unread-error', { status: { status: 'error', detail: null }, unseen: true }),
-      task('approval', { lastInteractedAt: '2026-11-02T10:00:00Z' }),
+      session('unread-error', { status: { status: 'error', detail: null }, unseen: true }),
+      session('approval', { lastInteractedAt: '2026-11-02T10:00:00Z' }),
     ],
   })
-  updateDeviceSessions('test-cached', { cached: true, loading: false, sessions: [task('cached')] })
-  updateDeviceSessions('test-offline', { cached: false, loading: true, sessions: [task('offline')] })
-  updateDeviceSessions('test-failed', { cached: false, loading: false, error: 'unreachable', sessions: [task('failed-host')] })
+  updateDeviceSessions('test-cached', { cached: true, loading: false, sessions: [session('cached')] })
+  updateDeviceSessions('test-offline', { cached: false, loading: true, sessions: [session('offline')] })
+  updateDeviceSessions('test-failed', { cached: false, loading: false, error: 'unreachable', sessions: [session('failed-host')] })
   updateDeviceSessions('test-loading', { cached: true, loading: true, sessions: [] })
 
   await renderWithAppProviders(harness, <DevicesContext.Provider value={devices}><Probe /></DevicesContext.Provider>)
-  expect(result.tasks.map(row => row.session.conversationId)).toEqual(['approval', 'unread-error', 'handled'])
-  expect(result.tasks.at(-1)?.handled?.itemId).toBe('ask')
+  expect(result.rows.map(row => row.session.conversationId)).toEqual(['approval', 'unread-error', 'handled'])
+  expect(result.rows.at(-1)?.handled?.itemId).toBe('ask')
   expect(result.count).toBe(2)
   expect(result.loading).toBe(true)
 
   await act(async () => updateDeviceSessions('test-loading', { cached: false, loading: false }))
   expect(result.loading).toBe(false)
-  expect(result.tasks.every(row => row.deviceId === 'test-live')).toBe(true)
+  expect(result.rows.every(row => row.deviceId === 'test-live')).toBe(true)
 })
