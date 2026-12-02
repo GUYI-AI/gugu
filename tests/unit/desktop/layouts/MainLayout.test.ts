@@ -354,9 +354,22 @@ vi.mock('../../../../apps/desktop/src/lib/devicePreferences', async (importOrigi
 vi.mock('../../../../apps/desktop/src/platform', () => ({
   platform: platformMock
 }))
+const signInState = vi.hoisted(() => ({ blocked: false, shellInset: undefined as string | number | undefined }))
+vi.mock('../../../../apps/desktop/src/hooks/useSessionWriteBlocked', () => ({ useSessionWriteBlocked: () => signInState.blocked }))
+// jsdom drops env() declarations; observe the real shell's incoming style, while still rendering that shell.
+vi.mock('../../../../apps/desktop/src/mobile/PhoneViewportShell', async original => {
+  const actual = await original<typeof import('../../../../apps/desktop/src/mobile/PhoneViewportShell')>()
+  const { createElement } = await import('react')
+  return { ...actual, PhoneViewportShell: (props: Parameters<typeof actual.PhoneViewportShell>[0]) => {
+    if ('data-phone-shell' in props) signInState.shellInset = props.style?.paddingTop
+    return createElement(actual.PhoneViewportShell, props)
+  } }
+})
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   harness = createReactHarness()
+  signInState.blocked = false
+  signInState.shellInset = undefined
   sessionRoute.remote = false
   connectionAuthority.mode = 'legacy'; connectionAuthority.failed = false
   // Routing assertions commit synchronously in reduced-motion mode; real spring frames are covered in phone-chat-motion.browser.
@@ -441,6 +454,24 @@ async function nativeBack() {
   })
 }
 describe('MainLayout', () => {
+  it('reserves one phone header row for persistent sign-in state and releases it after recovery', async () => {
+    platformMock.kind = 'capacitor'
+    platformMock.capabilities.sessionHost = false
+    signInState.blocked = true
+    await renderMainLayoutWithToast()
+    const shell = harness.container.querySelector<HTMLElement>('[data-phone-shell]')!
+    const banner = shell.querySelector<HTMLElement>('[role="alert"]')!
+    expect(shell.style.flexDirection).toBe('column')
+    expect(signInState.shellInset).toBe('env(safe-area-inset-top)')
+    expect(banner.style.position).toBe('relative')
+    expect(banner.style.flexShrink).toBe('0')
+    expect(document.querySelectorAll('[data-testid="session-expired-notice"]')).toHaveLength(1)
+    signInState.blocked = false
+    await renderMainLayoutWithToast()
+    expect(shell.querySelector('[role="alert"]')).toBeNull()
+    expect(signInState.shellInset).toBe('env(safe-area-inset-top)')
+  })
+
   it('wires every data owner and the shell marker to the real activation prop', async () => {
     const user = { id: 'account-a', email: 'a@example.com', nickname: 'A' }
     const onShellCommitted = vi.fn()
