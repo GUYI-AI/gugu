@@ -9,13 +9,13 @@ const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); });
 
 // Sanitized real two-turn rollouts: retain native item IDs and boundaries; remove instructions and local paths.
-it.each(['0172', '0173'])('reads the reported rollout after a live prefix is withdrawn (Codex %s)', async version => {
+it.each([['0172', ''], ['0173', ''], ['0172', '_continuation'], ['0173', '_continuation']])('reads the reported rollout after a live prefix is withdrawn (Codex %s%s)', async (version, segment) => {
   const root = await mkdtemp(join(tmpdir(), 'codex-location-'));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const bytes = await readFile(new URL(`./__fixtures__/codex-${version}-directory-mismatch.jsonl`, import.meta.url), 'utf8');
   const records = bytes.trim().split('\n').map(line => JSON.parse(line));
   const providerSessionId = records[0].payload.id;
-  const path = join(root, `rollout-2026-12-03T00-00-00-${providerSessionId}.jsonl`);
+  const path = join(root, `rollout-2026-12-03T00-00-00-${providerSessionId}${segment}.jsonl`);
   await writeFile(path, bytes.split('\n')[0] + '\n');
   const location = locateSessionRecord({ provider: 'codex', providerSessionId,
     recordPath: path, env: { CODEX_HOME: join(root, 'unrelated-main-process-home') }, homeDir: root });
