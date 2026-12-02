@@ -46,9 +46,9 @@ function install(serverMode: boolean, closureReady = true) {
     makeIdentityClient: vi.fn(() => ({ rpc })),
     app: { getPath: () => 'user-data' },
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    installDesktopPasswordVaultHost({')
-  const end = source.indexOf('    sessionpageArchival =', start)
+  const end = source.indexOf('    const sessionpageArchival =', start)
   if (start < 0 || end < 0) throw new Error('Missing password vault host wiring')
   const { outputText } = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
@@ -60,7 +60,7 @@ function install(serverMode: boolean, closureReady = true) {
   const installDesktopPasswordVaultHost = runInNewContext(`${helperJs}\nexports.installDesktopPasswordVaultHost`, {
     process: globals.process, exports: {}, require: () => globals,
   })
-  runInNewContext(outputText, { ...globals, installDesktopPasswordVaultHost })
+  runInNewContext(outputText, { ...globals, state: globals, installDesktopPasswordVaultHost })
   return { ...globals, rpc, call, isSealed, unsubscribePresence }
 }
 

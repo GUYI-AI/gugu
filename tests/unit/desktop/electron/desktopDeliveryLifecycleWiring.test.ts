@@ -28,7 +28,7 @@ function setup() {
     claudeSessionDelivery, agentStatusFeed, get mainWindow() { return mainWindow },
     onSessionpageSessionLive, kickInboxForAgent, createLogger,
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const liveStart = source.indexOf('installLocalSessionLiveHooks(emdash,')
   const liveEnd = source.indexOf('const bootOwnerWithin =', liveStart)
   const statusStart = source.indexOf('subscribeToLocalSessionStatus(', liveEnd)
@@ -42,7 +42,7 @@ function setup() {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const hooks = runInNewContext(`${helperJs}\nexports`, { exports: {}, require: () => globals })
-  runInNewContext(outputText, Object.assign(globals, hooks))
+  runInNewContext(outputText, Object.assign(globals, hooks, { state: globals }))
   return {
     ...globals, error, send, closeWindow: () => { mainWindow = undefined },
     localLive: withSessionLiveInboxKick.mock.calls[0][1],

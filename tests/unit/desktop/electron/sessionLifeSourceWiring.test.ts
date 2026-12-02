@@ -30,7 +30,7 @@ function install() {
   const globals = {
     emdash, emdashAgentRegistry, markInboxRowsRead, discloseInboxRowsFailed, settleSessionLifeSources, DisclosedFailure,
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    installSessionLifeSourceHost(emdash,')
   const end = source.indexOf('    // @@@sessionpage TASKPAGE-FUSION — re-map', start)
   if (start < 0 || end < 0) throw new Error('Missing session-life source wiring')

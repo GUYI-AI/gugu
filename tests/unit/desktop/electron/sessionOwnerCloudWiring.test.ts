@@ -36,7 +36,7 @@ function setup() {
     revokeAgentCards: vi.fn(),
     process: { env: {} },
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    const ownerConnections =')
   const end = source.indexOf('    emdash.setSessionAdmissionPreparation', start)
   const projectStart = source.indexOf('    // 项目的跨设备身份', end)
@@ -59,7 +59,7 @@ function setup() {
   const installDesktopProjectHost = runInNewContext(`${projectJs}\nexports.installDesktopProjectHost`, {
     process: scope.process, exports: {}, require: () => scope,
   })
-  runInNewContext(outputText, Object.assign(scope, { createDesktopOwnerConnectionRuntime, installDesktopProjectHost }))
+  runInNewContext(outputText, Object.assign(scope, { createDesktopOwnerConnectionRuntime, installDesktopProjectHost, state: scope }))
   return { scope, connection, auth }
 }
 

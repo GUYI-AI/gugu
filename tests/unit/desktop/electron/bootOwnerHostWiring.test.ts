@@ -11,7 +11,7 @@ function setup() {
   const resolveBootOwner = vi.fn(async (ask: (ms: number) => Promise<OwnerAnswer>, _budget: number) => ask(700))
   let server = false
   const globals = { resolveBootOwner, invokeRendererAuth, get serverAuth() { return server ? { signedInUserId } : null } }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    const bootOwnerWithin =')
   const end = source.indexOf('    const sessionMessageRouter =', start)
   if (start < 0 || end < 0) throw new Error('Missing boot owner wiring')
@@ -24,7 +24,7 @@ function setup() {
   const factoryJs = ts.transpileModule(helper.slice(factoryStart), config).outputText
   const createBootOwnerReader = runInNewContext(`${factoryJs}\nexports.createBootOwnerReader`, { exports: {}, resolveBootOwner })
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}\nbootOwnerWithin`, config)
-  const read = runInNewContext(outputText, Object.assign(globals, { createBootOwnerReader })) as (budget: number) => Promise<OwnerAnswer>
+  const read = runInNewContext(outputText, Object.assign(globals, { createBootOwnerReader, state: globals })) as (budget: number) => Promise<OwnerAnswer>
   return { ...globals, read, signedInUserId, startServer: () => { server = true } }
 }
 

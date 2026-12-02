@@ -46,7 +46,7 @@ function setup() {
     SessionpagePlatformRecoveryCoordinator,
     createReconcileSessionpagePlatformOnResume,
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    const { sessionpagePlatformHooks, reconcile } = installSessionpagePlatformRecovery')
   const end = source.indexOf('    const landChatPageFirstTurn =', start)
   if (start < 0 || end < 0) throw new Error('Missing platform recovery startup wiring')
@@ -60,7 +60,7 @@ function setup() {
   const installSessionpagePlatformRecovery = runInNewContext(`${helperJs}\nexports.installSessionpagePlatformRecovery`, {
     exports: {}, require: () => globals,
   })
-  runInNewContext(outputText, Object.assign(globals, { installSessionpagePlatformRecovery }))
+  runInNewContext(outputText, Object.assign(globals, { installSessionpagePlatformRecovery, state: globals }))
   return { globals, ensureReady, hooks, resume }
 }
 

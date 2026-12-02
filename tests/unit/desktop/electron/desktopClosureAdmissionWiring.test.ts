@@ -28,11 +28,11 @@ function setup(serverMode = false) {
   const createDesktopSessionAdmission = runInNewContext(`${helperJs}\nexports.createDesktopSessionAdmission`, {
     exports: {}, ClosureFailure,
   })
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    emdash.setSessionAdmissionPreparation(')
   const end = source.indexOf('\n    // 项目的跨设备身份', start)
   if (start < 0 || end < 0) throw new Error('Missing desktop closure admission wiring')
-  runInNewContext(source.slice(start, end), Object.assign(globals, { createDesktopSessionAdmission }))
+  runInNewContext(source.slice(start, end), Object.assign(globals, { createDesktopSessionAdmission, state: globals }))
   const prepare = setSessionAdmissionPreparation.mock.calls[0]?.[0]
   if (!prepare) throw new Error('Missing desktop closure admission hook')
   return { globals, prepare, accountId, isPaused }

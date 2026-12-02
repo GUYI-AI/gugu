@@ -27,10 +27,11 @@ function setup(serverMode = false) {
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const {\n  bootedSessionLife, sessionLifeLeaveIfChanging,')
   const end = source.indexOf('\n})', start)
-  const watchStart = source.indexOf('    watchSessionLifeBoot(emdashBoot)')
-  const watchEnd = source.indexOf('\n', watchStart)
+  const ready = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
+  const watchStart = ready.indexOf('    watchSessionLifeBoot(emdashBoot)')
+  const watchEnd = ready.indexOf('\n', watchStart)
   if (start < 0 || end < 0 || watchStart < 0 || watchEnd < 0) throw new Error('Missing desktop session-life auth wiring')
-  const { outputText } = ts.transpileModule(`${source.slice(start, end + 3)}\n${source.slice(watchStart, watchEnd)}\n;({ sessionLifeLeaveIfChanging, sessionLifeEnter })`, config)
+  const { outputText } = ts.transpileModule(`${source.slice(start, end + 3)}\n${ready.slice(watchStart, watchEnd)}\n;({ sessionLifeLeaveIfChanging, sessionLifeEnter })`, config)
   const sessionLife = runInNewContext(outputText, Object.assign(globals, { createDesktopSessionLifeHost })) as {
     sessionLifeLeaveIfChanging(nextUserId: string | null): Promise<void>
     sessionLifeEnter(): Promise<void>

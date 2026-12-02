@@ -9,7 +9,7 @@ function setup() {
   const integrationMcp = { currentHost: vi.fn(() => 'integration') }
   const currentExtensionGatewayHost = vi.fn(() => 'extension')
   const globals = { hostedMcpToolsListedGate, primaryGuguMcpHost: 'primary', integrationMcp, currentExtensionGatewayHost }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    const { openedProviderSession, sessionToolsListed } =')
   const end = source.indexOf('    emdash.setEmdashMcpInjector(', start)
   if (start < 0 || end < 0) throw new Error('Missing session MCP startup wiring')
@@ -25,7 +25,7 @@ function setup() {
   const createSessionMcpStartupHooks = runInNewContext(`${helperJs}\nexports.createSessionMcpStartupHooks`, {
     exports: {}, hostedMcpToolsListedGate,
   })
-  const hooks = runInNewContext(outputText, { ...globals, createSessionMcpStartupHooks }) as {
+  const hooks = runInNewContext(outputText, { ...globals, createSessionMcpStartupHooks, state: globals }) as {
     openedProviderSession: (info: { forkFromProviderSessionId?: string; providerSessionId?: string | null }) => string | undefined
     sessionToolsListed: (servers: unknown[], sessionId: string) => () => Promise<void>
   }

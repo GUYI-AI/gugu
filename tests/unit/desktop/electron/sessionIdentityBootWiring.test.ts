@@ -36,12 +36,21 @@ function setup(ownerReady: Promise<void> = Promise.resolve()) {
     createCloudTaskNameAdopter: ({ adopt }: { adopt: () => Promise<void> }) => adopt,
     createLogger: () => ({ warn: vi.fn(), error: vi.fn() }),
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    const sessionpageIdentityHost = installDesktopSessionIdentity')
-  const end = source.indexOf('    const ownerConnections =', start)
-  if (start < 0 || end < 0) throw new Error('Missing session identity startup wiring')
+  const end = source.indexOf('    return { bootOwnerWithin, sessionpageIdentityHost', start)
+  const ownerStart = source.indexOf('    return emdash.setTaskNameOwner(', end)
+  const ownerEnd = source.indexOf('\n  }', ownerStart)
+  const publicationStart = source.indexOf('    const { adoptTaskNames, nativeInbox } =', ownerEnd)
+  const publicationEnd = source.indexOf('    const ownerConnections =', publicationStart)
+  if ([start, end, ownerStart, ownerEnd, publicationStart, publicationEnd].some(offset => offset < 0)) {
+    throw new Error('Missing session identity startup wiring')
+  }
+  const publishOwner = source.slice(ownerStart, ownerEnd).replace('return emdash.', 'await emdash.')
   const { outputText } = ts.transpileModule(`(async () => {
     ${source.slice(start, end)}
+    ${publishOwner}
+    ${source.slice(publicationStart, publicationEnd)}
     return { sessionpageIdentityDeps, adoptTaskNames, nativeInbox }
   })()`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-identity-boot.ts', import.meta.url), 'utf8')
@@ -49,7 +58,10 @@ function setup(ownerReady: Promise<void> = Promise.resolve()) {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const factory = runInNewContext(`${helperJs}\nexports`, { exports: {}, require: () => globals })
-  const installed = runInNewContext(outputText, { ...globals, ...factory }) as Promise<{
+  const installed = runInNewContext(outputText, {
+    ...globals, ...factory, state: globals,
+    notifyAgentRenamed: (value: unknown) => globals.sendUiEvent(globals.MAIN_UI_EVENTS.ownedAgentRenamed, value),
+  }) as Promise<{
     sessionpageIdentityDeps: object; adoptTaskNames: () => Promise<void>; nativeInbox: object
   }>
   return { ...globals, installed, identityHost, nativeInbox }

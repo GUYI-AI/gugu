@@ -33,7 +33,7 @@ function install() {
     readAuth: getAuth, emdash, crossMachine, localSessionPeers, appInstallFrom, readSessionpageOpenTarget,
     ensureSessionpageSessionReady, createLogger: () => ({ error }), CrossMachineError, AbortController,
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    installCrossMachineSessionHost({')
   const end = source.indexOf('    subscribeToLocalSessionStatus(', start)
   if (start < 0 || end < 0) throw new Error('Missing cross-machine session host wiring')

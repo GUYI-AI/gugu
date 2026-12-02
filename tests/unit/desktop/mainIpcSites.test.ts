@@ -22,6 +22,9 @@ const EXTRACTED: Record<string, string> = {
   registerClipboardNotificationIpcHandlers: './sessionpage-platform-ipc.ts',
   registerDialogIpcHandlers: './sessionpage-platform-ipc.ts',
   installSshMachines: './ssh-machines-host.ts',
+  'desktopReady.prepareRenderer': './desktop-ready-stages.ts',
+  'sessionpageReady.installSessionActions': './sessionpage-ready-stages.ts',
+  'sessionpageReady.bootSessionHost': './sessionpage-ready-stages.ts',
 }
 
 describe('main.ts IPC registration sites', () => {

@@ -78,11 +78,11 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     createLandChatPageFirstTurn: noop, getLocalDeviceSelfSnapshot: noop, envelopeSenderIdentities: noop,
     SESSION_SHELL_CHANNELS: { ensureAgentAddress: 'ensure' }, ipcMain: { removeHandler: noop }, handleShellChannel: noop,
     createRunSessionpageReap: noop, isQuitting: false, createHostLocalSessionSource: noop,
-    createSessionMcpStartupHooks: () => ({}), createSessionpageMcpInjector: noop, extensionActionsFor: noop,
+    createSessionMcpStartupHooks: () => ({}), createSessionpageMcpInjector: noop, extensionActionsFor: noop, currentExtensionGatewayHost: noop,
     runLocalSessionAction: noop, sessionSocialBridge: {}, createDesktopSessionTuiHostContext: () => ({ provisionDeps: {} }),
     createSessionpagePtyHook: noop, createEmdashPtySessionpageHook: noop, autonomyDebugLogger: {},
     createEmdashPtyChatStartupEnvelope: noop, createEmdashPtySessionpageTeardown: noop,
-    desktopClosureReady: { resolve: noop, reject: noop }, deviceRuntimeHost: null, resumeAccountClosureV2: noop,
+    desktopClosureReady: { resolve: noop, reject: noop }, createDeviceSessionpageBridge: noop, startSessionpageAgentRehydration: noop, deviceRuntimeHost: null, resumeAccountClosureV2: noop,
     watchPlatformCredentialsBoot: noop, refreshPlatformCredentials: noop, syncResourceMonitorPermission: noop,
     watchSessionLifeBoot: noop, restorePlatformRelaySessions: noop, desktopAuthProvider: noop, liveTmuxSessionIds: noop,
     startSessionBootRoster: () => record('register-roster'), createSessionpageBootContinuation: () => () => record('session-continuation'),
@@ -103,13 +103,18 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
   if (wiringStart < 0) throw new Error('Missing desktop ready stage wiring')
   const config = { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
   const ready = readFileSync(new URL('../../../../apps/desktop/electron/desktop-ready-stages.ts', import.meta.url), 'utf8')
-  const readyJs = ts.transpileModule(ready, config).outputText
+  const readyJs = ts.transpileModule(ready.replace("import('./sessionpage/emdash-main-bridge')", 'loadFixtureBridge()'), config).outputText
   const createDesktopReadyStages = runInNewContext(`${readyJs}\nexports.createDesktopReadyStages`, {
-    ...context, exports: {}, require: (name: string) => name === './sessionpage/emdash-main-bridge' ? context.loadFixtureBridge() : context,
+    ...context, exports: {}, require: () => context, loadFixtureBridge: () => context.loadFixtureBridge(),
+  })
+  const session = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
+  const sessionJs = ts.transpileModule(session, config).outputText
+  const createSessionpageReadyStages = runInNewContext(`${sessionJs}\nexports.createSessionpageReadyStages`, {
+    ...context, exports: {}, require: () => context,
   })
   const body = source.slice(start + marker.length, end)
   const { outputText } = ts.transpileModule(`${source.slice(wiringStart, start)}\n;(async () => {${body}})\n`, config)
-  const run = runInNewContext(outputText, Object.assign(context, { createDesktopReadyStages })) as () => Promise<void>
+  const run = runInNewContext(outputText, Object.assign(context, { createDesktopReadyStages, createSessionpageReadyStages })) as () => Promise<void>
   return { run, calls, context, handlers, windows, taskOwner, boot }
 }
 

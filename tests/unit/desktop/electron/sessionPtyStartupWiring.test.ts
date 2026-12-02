@@ -37,7 +37,7 @@ function install() {
     runLocalSessionAction, sessionSocialBridge, autonomyDebugLogger, console, process,
     loadEmdashBridge: () => current.bridge,
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    const sessionTuiHostContext = createDesktopSessionTuiHostContext')
   const end = source.indexOf('    // TEST-ONLY, env-gated', start)
   if (start < 0 || end < 0) throw new Error('Missing terminal startup wiring')
@@ -58,7 +58,7 @@ function install() {
     `${helperJs}\nexports.createDesktopSessionTuiHostContext`,
     { ...scope, exports: {}, require: () => globals },
   )
-  const wiring = runInNewContext(outputText, Object.assign(scope, { createDesktopSessionTuiHostContext })) as {
+  const wiring = runInNewContext(outputText, Object.assign(scope, { createDesktopSessionTuiHostContext, state: scope })) as {
     sessionpageProvisionDeps: { onTurnLifecycle: (info: { sessionId: string; providerId: string; projectId?: string }, edge: string) => void }
     sessionTuiHostContext: {
       runtime: (what: string) => unknown

@@ -79,7 +79,7 @@ import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import './main-window-state' // load order only: used by ./main-window
-import { invokeRendererAuth } from './ipc-bridge'
+import './ipc-bridge' // load order only: used by ./sessionpage-ready-stages
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import '@shared/extensions/chat-folder-text' // load order only: used by ./sessionpage/desktop-file-host
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
@@ -107,7 +107,7 @@ import './sessionpage/cloud-task-names' // load order only: used by ./sessionpag
 import './device-rpc-responder' // load order only: used by ./device-runtime-start
 import { registerAgentCreationToolsIpc } from './sessionpage/agent-creation-tools-ipc'
 import { createPlatformCredentialRefresh } from './sessionpage/desktop-platform-credentials'
-import { installResourceMonitorHost, syncResourceMonitorPermission } from './sessionpage/resource-monitor-host'
+import { installResourceMonitorHost } from './sessionpage/resource-monitor-host'
 import '@gugu/session-core/session-record/message-preview' // load order only: used by ./sessionpage/primary-device-rpc-host
 import './server/device-link-host' // load order only: used by ./sessionpage-boot-continuation
 import './server/server-names' // load order only: used by ./ssh-machines-host
@@ -156,7 +156,7 @@ import './sessionpage/question-card-sync' // load order only: used by ./sessionp
 import { startDesktopQuestionCardSync } from './question-card-host'
 import './sessionpage/emdash-agent-registry' // load order only: used by ./sessionpage/life-source-host
 import './sessionpage/session-addressing' // load order only: used by ./sessionpage/desktop-session-identities
-import { installSessionLifeSourceHost } from './sessionpage/life-source-host'
+import './sessionpage/life-source-host' // load order only: used by ./sessionpage-ready-stages
 import { createDesktopSessionLifeHost } from './sessionpage/desktop-session-life-host'
 import { createSessionInboxHost } from './sessionpage/inbox-host'
 import { droidDaemonSessionDelivery } from './sessionpage/droid-daemon-session-delivery'
@@ -172,25 +172,20 @@ import {
 } from './sessionpage/codex-app-server-delivery'
 import './sessionpage/codex-app-server-transport' // load order only: used by ./desktop-startup-maintenance
 import './sessionpage/agent-local-footprint' // load order only: used by ./sessionpage/session-agent-roster-host
-import {
-  provisionSessionpageAgentForSession,
-  setSessionpageAgentCardRevoker,
-} from './sessionpage/emdash-agent-provisioning'
+import './sessionpage/emdash-agent-provisioning' // load order only: used by ./sessionpage-ready-stages
 import './sessionpage/sessionpage-rename-announcement' // load order only: used by ./sessionpage/session-identity-events
 import './sessionpage/agent-rename-notice' // load order only: used by ./sessionpage/session-identity-events
 import './sessionpage/sessionpage-delivery-owner-registry' // load order only: used by ./sessionpage/desktop-local-delivery-host
 import './sessionpage/codex-pty-provisioning' // load order only: used by ./sessionpage-platform-recovery-host
 import './sessionpage/session-tui-host-start' // load order only: used by ./sessionpage-pty-start
-import { createSessionMcpStartupHooks } from './sessionpage/mcp-ready-gate'
-import { createBootOwnerReader } from './sessionpage/boot-owner'
+import './sessionpage/mcp-ready-gate' // load order only: used by ./sessionpage-ready-stages
+import './sessionpage/boot-owner' // load order only: used by ./sessionpage-ready-stages
 import './sessionpage/sessionpage-agent-reaper' // load order only: used by ./sessionpage-platform-recovery-host
-import { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
-import {
-  createHostLocalSessionSource,
-  type HostLocalSessionSource,
-} from './sessionpage/local-session-source'
+import './sessionpage/sessionpage-agent-archival' // load order only: used by ./sessionpage-ready-stages
+import './sessionpage/local-session-source' // load order only: used by ./sessionpage-ready-stages
+import type { HostLocalSessionSource } from './sessionpage/local-session-source'
 import './sessionpage/sessionpage-agent-identity' // load order only: used by ./sessionpage/desktop-session-identities
-import { SESSION_SHELL_CHANNELS } from '../src/session/shared/lib/ipc/shell-port'
+import '../src/session/shared/lib/ipc/shell-port' // load order only: used by ./sessionpage-ready-stages
 import '../src/session/shared/lib/ipc/sessionpage-identity-contract' // load order only: used by ./sessionpage/session-identity-events
 import './sessionpage/sessionpage-birth-group-join' // load order only: used by ./sessionpage/session-identity-events
 import { installSessionIdentityEvents } from './sessionpage/session-identity-events'
@@ -202,10 +197,8 @@ import './sessionpage/project-agent-notice' // load order only: used by ./local-
 import './sessionpage/sessionpage-project-groups' // load order only: used by ./sessionpage/desktop-project-host
 import './sessionpage/sessionpage-agent-mapping' // load order only: used by ./cross-machine-host
 import './sessionpage/local-session-delivery' // load order only: used by ./sessionpage/desktop-delivery-lifecycle
-import { listCustomModelEffortFacts, settleResidualPlatformModelAccess } from './model-access'
-import {
-  restorePlatformRelaySessions,
-} from './sessionpage/sessionpage-platform-model'
+import { settleResidualPlatformModelAccess } from './model-access'
+import './sessionpage/sessionpage-platform-model' // load order only: used by ./sessionpage-ready-stages
 import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
 import './sessionpage/tmux-backend' // load order only: used by ./desktop-startup-maintenance
 import './sessionpage/sessionpage-platform-hooks' // load order only: used by ./sessionpage-platform-boot
@@ -213,14 +206,14 @@ import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platfor
 import './sessionpage/host-resume-test-signal' // load order only: used by ./desktop-ready-stages
 import './sessionpage/sessionpage-platform-recovery' // load order only: used by ./sessionpage-platform-boot
 import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessionpage-platform-recovery'
-import { sessionpagePlatformGate } from './sessionpage/sessionpage-platform-catalog'
+import './sessionpage/sessionpage-platform-catalog' // load order only: used by ./sessionpage-ready-stages
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/agents/session-reload'
 import { installSessionBackendRecovery } from './sessionpage/backend-outage-recovery-host'
 import { installSessionTitleNaming } from './sessionpage/session-title-naming'
 import { registerClipboardNotificationIpcHandlers, registerDialogIpcHandlers, registerSessionpagePlatformIpcHandlers } from './sessionpage-platform-ipc'
 import './sessionpage/sessionpage-platform-search' // load order only: used by ./device-runtime-start
 import './sessionpage/claude-session-delivery' // load order only: used by ./desktop-ready-stages
-import { installLocalSessionLiveHooks, subscribeToLocalSessionStatus } from './sessionpage/desktop-delivery-lifecycle'
+import './sessionpage/desktop-delivery-lifecycle' // load order only: used by ./sessionpage-ready-stages
 import './capability-bundle' // load order only: used by ./sessionpage-mcp-injector, ./sessionpage-boot-continuation
 import './sessionpage/host-api/app-market' // load order only: used by ./sessionpage-boot-continuation
 import './extension-gateway' // load order only: used by ./extension-gateway-runtime-host
@@ -298,7 +291,7 @@ import './device-rpc-requester' // load order only: used by ./cross-machine-host
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import './cross-machine-sessions' // load order only: used by ./cross-machine-host
 import type { CrossMachineSessions } from './cross-machine-sessions'
-import { installCrossMachineSessionHost, linkReachesDevice, sharedCrossMachineSessions, sharedDeviceActionCaller } from './cross-machine-host'
+import { linkReachesDevice, sharedCrossMachineSessions, sharedDeviceActionCaller } from './cross-machine-host'
 import './activity-summary-query' // load order only: used by ./local-session-actions
 import {
   createSshMachineStore,
@@ -345,20 +338,20 @@ import { createPrimaryDeviceRpcHost } from './sessionpage/primary-device-rpc-hos
 import { registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
 import { configureAutoUpdater, createUpdateHost } from './update-host'
 import { installSshMachines } from './ssh-machines-host'
-import { createLocalSessionActionDispatcher, createLocalSessionActionPort } from './local-session-actions'
-import { createDesktopSessionTuiHostContext, createEmdashPtyChatStartupEnvelope, createEmdashPtySessionpageHook, createEmdashPtySessionpageTeardown, createLandChatPageFirstTurn, createSessionpagePtyHook } from './sessionpage-pty-start'
-import { createSessionpageMcpInjector } from './sessionpage-mcp-injector'
-import { startSessionBootRoster } from './sessionpage/boot-roster'
-import { createSessionpageBootContinuation } from './sessionpage-boot-continuation'
-import { installSessionTestHooks } from './session-test-hooks'
-import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
+import { createLocalSessionActionPort } from './local-session-actions'
+import './sessionpage-pty-start' // load order only: used by ./sessionpage-ready-stages
+import './sessionpage-mcp-injector' // load order only: used by ./sessionpage-ready-stages
+import './sessionpage/boot-roster' // load order only: used by ./sessionpage-ready-stages
+import './sessionpage-boot-continuation' // load order only: used by ./sessionpage-ready-stages
+import './session-test-hooks' // load order only: used by ./sessionpage-ready-stages
+import './session-message-routing' // load order only: used by ./sessionpage-ready-stages
 import { buildDeviceActionsRuntime } from './device-actions-runtime-host'
-import { getDesktopClosureHost, createDesktopClosureV2Host, createAccountClosureV2Recovery, createDesktopClosureAuthMutation, createDesktopSessionAdmission } from './account-closure-host'
+import { getDesktopClosureHost, createDesktopClosureV2Host, createAccountClosureV2Recovery, createDesktopClosureAuthMutation } from './account-closure-host'
 import { createDesktopNotificationGate, createNativeAppNotifications, showAppNotification as showAppNotificationWith, type AppNotification, type ShowAppNotificationResult } from './app-notification-host'
-import { createRunSessionpageReap } from './sessionpage-platform-recovery-host'
-import { installSessionpagePlatformRecovery } from './sessionpage-platform-boot'
+import './sessionpage-platform-recovery-host' // load order only: used by ./sessionpage-ready-stages
+import './sessionpage-platform-boot' // load order only: used by ./sessionpage-ready-stages
 import { createSessionAgentRosterHost } from './sessionpage/session-agent-roster-host'
-import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-wiring'
+import './password-vault/desktop-host-wiring' // load order only: used by ./sessionpage-ready-stages
 import { createSessionMcpPersistence } from './mcp-startup-host'
 import { configureDesktopLaunchSwitches, configureDesktopRuntimeEnvironment, configureDesktopUserData } from './desktop-startup-environment'
 import './mac-webauthn-host' // load order only: used by ./desktop-ready-stages
@@ -366,16 +359,17 @@ import { createMainWindowPresentation, WINDOW_TONE_BG } from './main-window-pres
 import { createDesktopServerAuth, serverDeviceRemovedHandler } from './server/desktop-server-boot'
 import { createExtensionGatewayRuntimeHost } from './extension-gateway-runtime-host'
 import { createDesktopMenuHost } from './desktop-menu-host'
-import { installDesktopSessionIdentity, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
+import './sessionpage/desktop-identity-boot' // load order only: used by ./sessionpage-ready-stages
 import { createDesktopHostPresentation } from './desktop-host-presentation'
 import { createDesktopLocalDeliveryHost } from './sessionpage/desktop-local-delivery-host'
-import { createDesktopOwnerConnectionRuntime } from './sessionpage/desktop-owner-connections'
-import { installDesktopProjectHost } from './sessionpage/desktop-project-host'
+import './sessionpage/desktop-owner-connections' // load order only: used by ./sessionpage-ready-stages
+import './sessionpage/desktop-project-host' // load order only: used by ./sessionpage-ready-stages
 import { createDesktopProjectionHost } from './desktop-projection-host'
 import { envelopeSenderIdentities, localSessionPeers } from './sessionpage/desktop-session-identities'
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 import { createDesktopReadyStages } from './desktop-ready-stages'
+import { createSessionpageReadyStages } from './sessionpage-ready-stages'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。
@@ -1338,6 +1332,50 @@ const desktopReady = createDesktopReadyStages({
   },
 })
 
+const sessionpageReady = createSessionpageReadyStages({
+  SERVER_MODE, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId,
+  getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
+  deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
+  settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,
+  notifyAgentRenamed: value => sendUiEvent(MAIN_UI_EVENTS.ownedAgentRenamed, value),
+  revokeAgentCards, getLocalDeviceSelfSnapshot, envelopeSenderIdentities, handleShellChannel,
+  integrationMcp, currentExtensionGatewayHost, extensionActionsFor, runLocalSessionAction, sessionSocialBridge,
+  loadEmdashBridge, autonomyDebugLogger, createDeviceSessionpageBridge, desktopClosureReady, resumeAccountClosureV2,
+  watchPlatformCredentialsBoot, refreshPlatformCredentials, watchSessionLifeBoot, liveTmuxSessionIds,
+  startSessionpageAgentRehydration, fatalSessionpageBoot,
+  state: {
+    get authProvider() { return authProvider },
+    get serverAuth() { return serverAuth },
+    get mainWindow() { return mainWindow },
+    get deviceRuntimeHost() { return deviceRuntimeHost },
+    get primaryGuguMcpHost() { return primaryGuguMcpHost },
+    get crossMachineRequester() { return crossMachineRequester },
+    get emdashBridge() { return emdashBridge },
+    get isQuitting() { return isQuitting },
+    get desktopClosureBootReady() { return desktopClosureBootReady },
+    set desktopClosureBootReady(ready) { desktopClosureBootReady = ready },
+    get sessionpagePlatformRecovery() { return sessionpagePlatformRecovery },
+    set sessionpagePlatformRecovery(recovery) { sessionpagePlatformRecovery = recovery },
+    get sessionpagePlatformRecoveryHooks() { return sessionpagePlatformRecoveryHooks },
+    set sessionpagePlatformRecoveryHooks(hooks) { sessionpagePlatformRecoveryHooks = hooks },
+    set watchOwnerConnections(watch) { watchOwnerConnections = watch },
+    set adoptCloudTaskNames(adopt) { adoptCloudTaskNames = adopt },
+    set reconcileSessionpagePlatformOnResume(reconcile) { reconcileSessionpagePlatformOnResume = reconcile },
+    set sessionpageArchival(archival) { sessionpageArchival = archival },
+    set sessionpageLocalSessionSource(source) { sessionpageLocalSessionSource = source },
+    set sessionpageAgentRehydration(rehydration) { sessionpageAgentRehydration = rehydration },
+  },
+  continuation: {
+    sessionpageAgentRehydration: () => sessionpageAgentRehydration,
+    remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers, resumeAccountMessaging, recordDeviceSleep,
+    ensureServerTunnelEndpoint, sshMachineStore, tunnelMachines: () => tunnelMachines, flushPendingGuguLinks,
+    GUGU_LINK_SCHEME, extensionCallerSessionContext, getExtensionGatewayHost,
+    deviceProjectsPublisher: () => deviceProjectsPublisher,
+    setDeviceProjectsPublisher: publisher => { deviceProjectsPublisher = publisher },
+    sessionpageActivityLogger,
+  },
+})
+
 app.whenReady().then(async () => {
   if (!desktopReady.installHostServices()) return
   await desktopReady.reapStartupEngines()
@@ -1353,273 +1391,12 @@ app.whenReady().then(async () => {
   const emdash = desktopReady.configureSessionEnvironment(emdashBridgeModule)
   let sessionHostBoot: Promise<void> | undefined
   if (emdash) {
-    const localDelivery = getSessionpageLocalDelivery()
-    installLocalSessionLiveHooks(emdash, onSessionpageSessionLive)
-    const bootOwnerWithin = createBootOwnerReader(() => serverAuth, invokeRendererAuth)
-    const sessionMessageRouter = createSessionMessageRouter({
-      sessionpagePlatformRecovery: () => sessionpagePlatformRecovery,
-      localDelivery,
-    })
-    emdash.setSessionMessageRouter(sessionMessageRouter)
-    const senderBinding = createSenderBinding()
-    const localSessionsOfAgents = createLocalSessionsOfAgents({ localDelivery })
-    const remoteCaller = createRemoteCaller({ emdash, crossMachine, senderBinding })
-    const resolvePrefixes = createResolvePrefixes({ crossMachine, emdash })
-    const unifiedSessionMessage = createUnifiedSessionMessage({
-      emdash, crossMachine, localSessionPeers, senderBinding, remoteCaller, localSessionsOfAgents, resolvePrefixes,
-    })
-    setLocalSessionActionDispatcher(createLocalSessionActionDispatcher({
-      emdash, authProvider: () => authProvider, senderBinding, remoteCaller, resolvePrefixes, unifiedSessionMessage,
-      crossMachine, deviceActionCaller, deviceActionsRuntime, getSessionpageLocalDelivery, localSessionPeers,
-    }))
-    installCrossMachineSessionHost({
-      emdash,
-      readAuth,
-      crossMachine,
-      localSessionPeers,
-      ensureSessionpageSessionReady,
-    })
-    subscribeToLocalSessionStatus(() => mainWindow, kickInboxForAgent)
-    installSessionLifeSourceHost(emdash, settleSessionLifeSources)
-    // @@@sessionpage TASKPAGE-FUSION — re-map every persisted session-page agent binding at boot so it stays
-    // addressable BEFORE its session-page session reopens: a deliver to a mapped-but-not-live agent becomes
-    // ordered local debt instead of silently passing through to a gugu-native engine spawn.
-    // @@@sessionpage TASKPAGE-FUSION — deletion sync (spec ⑨「删除必同步」): reconcile the social-side
-    // projection against the session page, reaping agents whose conversation was deleted and
-    // archiving groups whose project is gone. Runs at boot (so removals made while gugu was closed still
-    // converge) and on every session-page removal trigger. The reap itself is fail-loud/aggregated; here we only
-    // log, because a failed reconcile must not take down the app — the next trigger retries it.
-    installDesktopPasswordVaultHost({
-      emdash,
-      getSessionpageAuth,
-      localDeviceId,
-      crossMachine,
-      crossMachineRequester: () => crossMachineRequester,
-      mainWindow: () => mainWindow,
-      SERVER_MODE,
-      desktopClosureBootReady: () => desktopClosureBootReady,
-      isAccountSealed: (owner) => desktopClosureHost().isSealed(owner),
-      deviceActionsRuntime,
-      appPresence,
-      notify: notifyPasswordVault,
-    })
-    sessionpageArchival = startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
-      liveState: id => emdash.emdashSessionArchivalState(id),
-      inventory: () => emdash.emdashSessionpageInventory(), subscribe: listener => emdash.onEmdashSessionpageReapTrigger(listener) })
-    app.once('will-quit', sessionpageArchival.stop)
-    const sessionpageIdentityHost = installDesktopSessionIdentity({
-      emdash,
-      getSessionpageAuth,
-      localDeviceId,
-      getDeviceRuntimeHost: () => deviceRuntimeHost,
-      tellRenamedAgentsSession,
-      notifyAgentRenamed: value => sendUiEvent(MAIN_UI_EVENTS.ownedAgentRenamed, value),
-    })
-    const sessionpageIdentityDeps = sessionpageIdentityHost.provisionDeps
-    await emdash.setTaskNameOwner(accountId())
-    const { adoptTaskNames, nativeInbox } = startSessionIdentityPublication(emdash, sessionpageIdentityHost)
-    const ownerConnections = createDesktopOwnerConnectionRuntime({
-      emdash, getSessionpageAuth, getDeviceRuntimeHost: () => deviceRuntimeHost, localDeviceId,
-    })
-    watchOwnerConnections = ownerConnections.watch
-    emdash.connectionLocal.setOwnerConnectionControl(ownerConnections)
-    app.once('will-quit', () => { nativeInbox.dispose(); ownerConnections.dispose() })
-    emdash.setSessionAdmissionPreparation(createDesktopSessionAdmission({
-      serverMode: SERVER_MODE,
-      accountId,
-      bootReady: () => desktopClosureBootReady,
-      desktopClosureHost,
-    }))
-    // 项目的跨设备身份由宿主的群对照维护。
-    installDesktopProjectHost({ emdash, getSessionpageAuth, localDeviceId })
-    setSessionpageAgentCardRevoker(revokeAgentCards)
-    const { sessionpagePlatformHooks, reconcile } = installSessionpagePlatformRecovery({
-      emdash,
-      // Both the runtime auth and PTY provisioning arrive later.
-      authProvider: () => authProvider,
-      provisionDeps: sessionpageIdentityDeps,
-      ptyProvisionDeps: () => sessionpageProvisionDeps,
-      sessionpagePlatformRecovery: () => sessionpagePlatformRecovery,
-      sessionpagePlatformRecoveryHooks: () => sessionpagePlatformRecoveryHooks,
-      setHooks: (hooks) => { sessionpagePlatformRecoveryHooks = hooks },
-      setRecovery: (recovery) => { sessionpagePlatformRecovery = recovery },
-      mainWindow: () => mainWindow,
-      loadEmdashBridge,
-      getSessionpageLocalDelivery,
-    })
-    reconcileSessionpagePlatformOnResume = reconcile
-    const landChatPageFirstTurn = createLandChatPageFirstTurn({
-      getSessionpageAuth,
-      localDeviceId,
-      getLocalDeviceSelfSnapshot,
-      envelopeSenderIdentities,
-    })
-    ipcMain.removeHandler(SESSION_SHELL_CHANNELS.ensureAgentAddress)
-    handleShellChannel(SESSION_SHELL_CHANNELS.ensureAgentAddress, (_event, input: unknown) =>
-      sessionpageIdentityHost.ensureAgentAddress(input as Parameters<typeof sessionpageIdentityHost.ensureAgentAddress>[0]),
-    )
-    const runSessionpageReap = createRunSessionpageReap({
-      emdash,
-      getSessionpageAuth,
-      localDeviceId,
-      primaryGuguMcpHost: () => primaryGuguMcpHost,
-    })
-    // The boot pass is kicked off only after bootEmdashModule resolves (see below) — it READS the session
-    // backend's database, which bootEmdashModule is what initializes.
-    if (!isQuitting) {
-      sessionpageLocalSessionSource = createHostLocalSessionSource(app.getPath('userData'))
-      emdash.setEmdashLocalSessionSource(sessionpageLocalSessionSource)
-    }
-    // 运行时分叉(侧边聊天)递自己的 view id + 来源会话:它没有会话页身份,provisioning 据此
-    // 返回 null,归属与绑定一格都不动(见 SessionpageSessionInfo.sourceConversationId)。
-    // spec agent-provisioning:显式命名过的会话用那个名字开户;缺席才落到「<引擎 label> <序号>」。
-    emdash.setEmdashIdentityProvisioner(request =>
-      provisionSessionpageAgentForSession({ ...request, surface: 'acp' }, sessionpageIdentityDeps))
-    const { openedProviderSession, sessionToolsListed } = createSessionMcpStartupHooks(() => [
-      primaryGuguMcpHost, integrationMcp.currentHost(), currentExtensionGatewayHost(),
-    ])
-    emdash.setEmdashMcpInjector(createSessionpageMcpInjector({
-      authProvider: () => authProvider,
-      primaryGuguMcpHost: () => primaryGuguMcpHost,
-      emdashBridge: () => emdashBridge,
-      extensionActionsFor,
-      runLocalSessionAction,
-      sessionSocialBridge,
-      sessionpagePlatformHooks,
-      landChatPageFirstTurn,
-      openedProviderSession,
-      sessionToolsListed,
-    }))
-    // @@@4972 会话发现工具的「咕咕提供的模型」—— 装进去的**就是** composer 那条 IPC(上面
-    // SESSIONPAGE_PLATFORM_CATALOG_CHANNEL 的 handler)调的同一个函数。一个函数两个调用方,
-    // 于是「agent 用 session_list_models 查到的」与「用户在下拉里看到的」不可能分岔。
-    // ❌ 别在这里另加过滤或另算一份可用性:那就是第二份判据,它一定会漂。
-    emdash.setPlatformModelCatalogResolver((query) => sessionpagePlatformHooks.listModels(query))
-    emdash.setCustomModelEffortResolver((ids) => listCustomModelEffortFacts(desktopAuthProvider(), ids))
-    // 同一道门的答案随 `agents.modelCatalog` 回给 composer;账号口与上面那条 IPC 同一个(现取,❌ 早到的一问落成 null)。
-    emdash.setPlatformModelGate((query) => sessionpagePlatformGate({ ...query, authProvider: desktopAuthProvider() }))
-
-    // @@@2503 平台额度注入器(Chat UI / ACP 侧)—— pty 钩子的孪生。结构刻意与它一致:先按契约判这一格
-    // 能不能注入,再决定复用还是重签。Claude 走会话 `_meta`;Codex/OpenCode 走会话私有适配器的 spawn env。
-    emdash.setEmdashPlatformInjector((info) => sessionpagePlatformHooks.acpInjector(info),
-      async (info) => (await sessionpagePlatformHooks.acpPlatformModel(info)).accessSessionId)
-    // @@@2503 会话结束 / ACP 运行时消失 → 结清令牌并删掉那份带令牌的 0600 settings 文档。
-    // conversationId 为 null = 运行时整个没了,把 Chat UI 这一批全结清(终端会话那批的进程还活着,
-    // 一起撤会把它们打成每轮 401)。
-    emdash.setEmdashPlatformRelease((sessionId, expectedAccessSessionId, intent) =>
-      sessionpagePlatformHooks.release(sessionId, expectedAccessSessionId, intent),
-      (sessionId, generation) => sessionpagePlatformHooks.releaseForClosure?.(sessionId, generation)
-        ?? Promise.reject(new Error('Platform closure release unavailable')))
-    emdash.setEmdashPlatformCheckpoint((sessionId) => sessionpagePlatformHooks.checkpoint(sessionId))
-    const sessionTuiHostContext = createDesktopSessionTuiHostContext({
-      emdash,
-      provisionDeps: sessionpageIdentityDeps,
-      readAuthProvider: () => authProvider,
-      getMcpHost: () => primaryGuguMcpHost,
-      sessionSocialBridge,
-      runLocalSessionAction,
-      getPlatformRecovery: () => sessionpagePlatformRecovery,
-      loadEmdashBridge,
-      reportMissingProject: message => console.error(message),
-    })
-    const sessionpageProvisionDeps = sessionTuiHostContext.provisionDeps
-    if (process.env.GUGU_DEBUG_AUTONOMY === '1') {
-      autonomyDebugLogger.warn({}, 'main PTY hook installed')
-    }
-    // 宿主的 hook 返回 CodexPtyOverride(env: NodeJS.ProcessEnv);会话页那侧要 Record<string, string>。
-    // 在注册这一层规整一次(definedEnv),❌ 不去改会话页的类型迁就宿主。
-    const sessionpagePtyHook = createSessionpagePtyHook({
-      autonomyDebugLogger,
-      sessionpagePlatformHooks,
-      sessionTuiHostContext,
-    })
-    emdash.setEmdashPtySessionpageHook(createEmdashPtySessionpageHook({ sessionpagePtyHook }))
-    // #4653 —— PTY 腿上的注入器边界:对话页「新建 Agent」的首句在 pty 起来**之前**先落成一条真的
-    // 咕咕消息,再把同一份 route=chat 信封交回去塞进这一家自己的启动槽(argv/stdin)。
-    //
-    // 与 ACP 腿共用 `landChatPageFirstTurn`,所以「首句怎么变成一条消息」两条腿只有一条链。
-    // 这里多出来的只有身份供给:ACP 腿的注入器本来就拿着 `provisioned`,PTY 腿的 sessionpage hook 要
-    // 等到 buildCommand 之后才跑,而信封必须在 buildCommand **之前**就位 —— 所以在这里自己解析一次。
-    // `provisionSessionpageAgentForSession` 幂等,稍后 hook 里那次会拿到同一个身份;私聊 id 也已由
-    // `openOwnerDirectChatForAgent` 写回 roster 缓存,于是那次物化能力包时读到的就是这条 DM。
-    emdash.setEmdashPtyChatStartupEnvelope(createEmdashPtyChatStartupEnvelope({
-      sessionpageProvisionDeps,
-      landChatPageFirstTurn,
-    }))
-    // Dispose host-owned native inference transports whenever stopSession tears down the PTY.
-    // A controlled platform restart uses this same boundary: the replacement must not reuse an
-    // OpenCode serve that still carries the retiring process-config/token. detachSession does not
-    // call this hook, so ordinary detach/hydrate keeps the existing serve/session reuse contract.
-    emdash.setEmdashPtySessionpageTeardown(createEmdashPtySessionpageTeardown({ sessionpagePlatformHooks }))
-    // TEST-ONLY, env-gated (GUGU_SESSION_TEST_HOOKS=1) — expose the session backend's control-channel entries + the
-    // registry binding on the MAIN-process globalThis so a session-page fusion e2e can drive a
-    // one-way inject and seed the addressing map through Playwright's app.evaluate (which runs in main).
-    // Unset in production → NOT assigned → no product surface / no runtime probe. Exercises the REAL
-    // injectEmdashPromptDetached + registry (only the caller is the test, not gugu's own agent.deliver).
-    if (process.env.GUGU_SESSION_TEST_HOOKS === '1') {
-      installSessionTestHooks({ emdash, createDeviceSessionpageBridge })
-    }
-    const emdashBoot = emdash.bootEmdashModule(ipcMain)
-    sessionHostBoot = emdashBoot
-    void emdashBoot.then(() => { desktopClosureBootReady = true; desktopClosureReady.resolve(); deviceRuntimeHost?.notifyAuthChanged(); resumeAccountClosureV2() }, error => desktopClosureReady.reject(error))
-    watchPlatformCredentialsBoot(emdashBoot)
-    // Task names are projected during boot; adopting names (cloud, then the one-time legacy ones) follows it.
-    void emdashBoot
-      .then(() => { adoptCloudTaskNames = adoptTaskNames; return adoptTaskNames() })
-      .catch((error: unknown) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Adopting task names failed'))
-    refreshPlatformCredentials()
-    syncResourceMonitorPermission(emdashBoot, deviceActionsRuntime)
-    watchSessionLifeBoot(emdashBoot)
-    // 认回重启前留在 tmux 里的平台会话(#7120):它读 tmux 名与平台票账本,两样都是 boot 里段 2 迁移改的
-    // (task-to-session 改 tmux 名、session-naming 改账本键)—— 先读就把旧名下活着的会话判死、删掉它的取票文件。
-    // 所以与下面的开机重注册一样排在 boot 之后。只读本机、不等登录;boot 失败也照样跑,终端腿与启动结清都在等它落定。
-    void emdashBoot.catch(() => undefined)
-      .then(() => restorePlatformRelaySessions({ authProvider: desktopAuthProvider(), liveSessions: liveTmuxSessionIds, bootTasks: emdash.sessionBootTasks }))
-      .catch((error: unknown) => createLogger('stable-endpoint').error({ err: error }, '认回重启前的平台会话失败'))
-    startSessionBootRoster({
-      emdash,
-      emdashBoot,
-      bootOwnerWithin,
-      publish: (rehydration) => {
-        sessionpageAgentRehydration = rehydration
-        startSessionpageAgentRehydration(rehydration)
-      },
-      kickInboxForAgent,
-      log: { log: message => console.log(message), warn: message => console.warn(message) },
-    })
-    // The boot OK line the boot smoke test greps for (@@@2302) is in ./sessionpage-boot-continuation.
-    await emdashBoot.then(
-      createSessionpageBootContinuation({
-        sessionpageAgentRehydration: () => sessionpageAgentRehydration,
-        SERVER_MODE,
-        emdash,
-        remoteShellHandlers,
-        desktopFiles,
-        createPrimaryDeviceRpcHandlers,
-        resumeAccountMessaging,
-        recordDeviceSleep,
-        ensureServerTunnelEndpoint,
-        sshMachineStore,
-        desktopAuthProvider,
-        tunnelMachines: () => tunnelMachines,
-        flushPendingGuguLinks,
-        GUGU_LINK_SCHEME,
-        extensionCallerSessionContext,
-        authProvider: () => authProvider,
-        getExtensionGatewayHost,
-        runSessionpageReap,
-        deviceProjectsPublisher: () => deviceProjectsPublisher,
-        setDeviceProjectsPublisher: (publisher) => { deviceProjectsPublisher = publisher },
-        localDeviceId,
-        sessionpageActivityLogger,
-        bootOwnerWithin,
-        getSessionpageAuth,
-      }),
-      (err) => {
-        console.error('[sessionpage] boot failed — session page backend unavailable:', err)
-        fatalSessionpageBoot(err)
-      },
-    )
+    const identity = sessionpageReady.installDeliveryAndIdentity(emdash)
+    await sessionpageReady.publishTaskOwner(emdash)
+    const actions = sessionpageReady.installSessionActions(emdash, identity)
+    const boot = sessionpageReady.bootSessionHost(emdash, actions)
+    sessionHostBoot = boot.boot
+    await boot.ready
   }
   desktopReady.startHostRuntime(sessionHostBoot)
   if (SERVER_MODE) await desktopReady.launchServer(sessionHostBoot)
