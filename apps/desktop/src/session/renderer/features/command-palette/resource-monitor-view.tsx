@@ -376,7 +376,7 @@ function CopyReportButton({
       toast({ title: translate('task.copyFailed'), description: messageForUser(error), tier: 'error' });
       setCopied(false);
     }
-  }, [snapshot, groups]);
+  }, [snapshot, groups, translate]);
 
   return (
     <Tooltip>

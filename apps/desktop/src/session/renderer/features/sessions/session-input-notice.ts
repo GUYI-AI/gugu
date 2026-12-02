@@ -1,8 +1,10 @@
-import { createElement, Fragment, useEffect, useRef } from 'react';
+import { createElement, Fragment, useEffect, useRef, type ReactNode } from 'react';
 import { dismissNotice, notify, type Notice } from '@/lib/notices';
 import { log } from '@renderer/utils/logger';
 
-export type SessionInputNotice = Pick<Notice, 'title' | 'description' | 'tier' | 'action'> & {
+export type SessionInputNotice = Pick<Notice, 'title' | 'tier' | 'action'> & {
+  /** Drawn inside the folded detail below, so it is the words themselves (the composer re-sends on every render). */
+  description?: ReactNode;
   /** Diagnostic only: never forwarded to NoticeHost. */
   diagnostic?: unknown;
   /** The raw reason, shown folded under `description` for a person who wants it (gugu-dev#1822). */
