@@ -114,6 +114,10 @@ async function runOpencodeVersion(
 
 type OpencodeEvent = { type: string; properties?: Record<string, unknown> }
 
+function opencodeSseData(frame: string): string | undefined {
+  return frame.split('\n').find((line) => line.startsWith('data:'))?.slice('data:'.length).trim()
+}
+
 function eventProviderSessionId(ev: OpencodeEvent): string | null {
   const props = ev.properties
   if (props && typeof props === 'object' && typeof (props as { sessionID?: unknown }).sessionID === 'string') {
@@ -730,9 +734,7 @@ export class OpencodeServeSession {
 
   private consumeFrame(frame: string): void {
     // SSE frame: one or more `data: <json>` lines. First event on connect is `server.connected`.
-    const dataLine = frame.split('\n').find((line) => line.startsWith('data:'))
-    if (!dataLine) return
-    const payload = dataLine.slice('data:'.length).trim()
+    const payload = opencodeSseData(frame)
     if (!payload) return
     let ev: OpencodeEvent
     try { ev = JSON.parse(payload) as OpencodeEvent } catch { return }
@@ -750,15 +752,9 @@ export class OpencodeServeSession {
       case 'session.idle':
         this.markIdle()
         break
-      case 'session.updated': {
-        const info = ev.properties?.['info'] as { id?: unknown } | undefined
-        if (!this.providerSessionId || info?.id !== this.providerSessionId) break
-        const title = opencodeFamilyUpdatedTitle(info)
-        if (!title || title === this.lastSessionTitle) break
-        this.lastSessionTitle = title
-        this.onSessionTitle?.(title)
+      case 'session.updated':
+        this.publishSessionTitle(ev)
         break
-      }
       case 'session.error':
         this.markError(new Error(eventErrorMessage(ev)), opencodeSessionErrorEdge(ev))
         break
@@ -772,6 +768,15 @@ export class OpencodeServeSession {
       default:
         break
     }
+  }
+
+  private publishSessionTitle(ev: OpencodeEvent): void {
+    const info = ev.properties?.['info'] as { id?: unknown } | undefined
+    if (!this.providerSessionId || info?.id !== this.providerSessionId) return
+    const title = opencodeFamilyUpdatedTitle(info)
+    if (!title || title === this.lastSessionTitle) return
+    this.lastSessionTitle = title
+    this.onSessionTitle?.(title)
   }
 
   /** 等待不是回合边界:收据、在飞事实、看门狗都不动,只多一条对外的边。 */
