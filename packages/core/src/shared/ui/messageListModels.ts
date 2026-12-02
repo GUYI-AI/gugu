@@ -14,11 +14,8 @@ export function sameReactions(a: ReactionGroup[] = [], b: ReactionGroup[] = []):
 
 function sameRecipientIds(a: MessageItem['to_user_ids'], b: MessageItem['to_user_ids']): boolean {
   if (a === b) return true
-  if (a === null || b === null) return a === b
-  if (a.length !== b.length) return false
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false
-  }
+  if (a === null || b === null || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
   return true
 }
 
@@ -45,28 +42,24 @@ function sameWorkspace(a: FileRevision['workspace'], b: FileRevision['workspace'
 
 function sameLegacyObject(a: FileRevision['legacy_object'], b: FileRevision['legacy_object']): boolean {
   if (a === b) return true
-  return !!a && !!b && a.bucket_id === b.bucket_id && a.object_name === b.object_name && a.message_id === b.message_id
+  return !!a && !!b && a.object_name === b.object_name && a.message_id === b.message_id
 }
 
-function sameRevisionContent(a: FileRevision, b: FileRevision): boolean {
-  return a.file_name === b.file_name && a.content_type === b.content_type && a.size_bytes === b.size_bytes
-    && a.sha256 === b.sha256 && a.width === b.width && a.height === b.height
-}
+const revisionFields = [
+  'source', 'item_id', 'version', 'chat_id', 'file_name', 'content_type', 'size_bytes', 'sha256', 'width', 'height',
+  'host_device_id', 'host_project_id', 'host_account_id', 'host_label', 'host_online', 'relative_path', 'temporary_transfer',
+] as const satisfies readonly (keyof FileRevision)[]
 
 function sameFileRevision(a: FileRevision, b: FileRevision): boolean {
-  if (a === b) return true
-  return a.source === b.source && a.item_id === b.item_id && a.version === b.version && a.chat_id === b.chat_id
-    && sameRevisionContent(a, b) && a.host_device_id === b.host_device_id && a.host_project_id === b.host_project_id
-    && a.host_account_id === b.host_account_id && a.host_label === b.host_label && a.host_online === b.host_online
-    && a.relative_path === b.relative_path && a.temporary_transfer === b.temporary_transfer
+  return a === b || revisionFields.every((field) => a[field] === b[field])
     && sameWorkspace(a.workspace, b.workspace) && sameLegacyObject(a.legacy_object, b.legacy_object)
 }
 
 function sameFileMetadata(a: FileMetadata | null | undefined, b: FileMetadata | null | undefined): boolean {
   if (a === b) return true
-  if (!a || !b || a.status !== b.status) return false
+  if (!a || !b) return false
   if (a.status === 'ready') return b.status === 'ready' && sameFileRevision(a.revision, b.revision)
-  return b.status !== 'ready' && a.sha256 === b.sha256
+  return a.status === b.status && a.sha256 === b.sha256
 }
 
 // @@@2051 注销用户:气泡分组以「同一发送者」为条件,但注销者 sender_user_id 全是 null → 裸 `===` 让
@@ -168,12 +161,13 @@ export function optimisticReplyFields(
 
 export function upsertMessageById(list: MessageItem[], msg: MessageItem): MessageItem[] {
   let replaced = false
-  const next = list.map((existing) => {
-    if (existing.id !== msg.id) return existing
+  const next: MessageItem[] = []
+  for (const existing of list) {
+    if (existing.id !== msg.id) { next.push(existing); continue }
     replaced = true
     const merged = mergeMessageState(existing, msg)
-    return shallowEqualMessage(existing, merged) ? existing : merged
-  })
-  const result = replaced ? next : [...next, msg]
-  return orderMessages(result)
+    next.push(shallowEqualMessage(existing, merged) ? existing : merged)
+  }
+  if (!replaced) next.push(msg)
+  return orderMessages(next)
 }
