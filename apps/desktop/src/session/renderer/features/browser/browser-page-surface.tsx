@@ -86,6 +86,21 @@ function readPageLayout(element: HTMLElement, win: Window, visible: boolean, cov
   return { mode, rect, key, riding };
 }
 
+function requestOcclusionPicture(
+  report: () => Promise<unknown>,
+  snapshots: ReturnType<typeof createPageSnapshot>,
+  isCurrent: () => boolean,
+  wasShown: boolean,
+): void {
+  if (wasShown) {
+    // 先截一张、换上,再让网页收起 —— 收起在前,浮层压着的那块会白一下。
+    void snapshots.show(() => { if (isCurrent()) void report(); });
+  } else {
+    // 从没露过面的网页还没有尺寸:先摆好停放视图,再截图,否则主进程只能返回空图。
+    void report().then(() => { if (isCurrent()) void snapshots.show(null); });
+  }
+}
+
 function createPageLayoutReporter({
   element, win, browserId, windowName, takenAt, snapshots, isMounted, isVisible, isCovered,
 }: {
@@ -126,13 +141,7 @@ function createPageLayoutReporter({
       const wasShown = lastSent.startsWith('shown:');
       lastSent = key;
       if (enteringOcclusion && !(riding && element.style.backgroundImage)) {
-        if (wasShown) {
-          // 先截一张、换上,再让网页收起 —— 收起在前,浮层压着的那块会白一下。
-          void snapshots.show(() => { if (lastSent === key) void report(mode, rect); });
-        } else {
-          // 从没露过面的网页还没有尺寸:先摆好停放视图,再截图,否则主进程只能返回空图。
-          void report(mode, rect).then(() => { if (lastSent === key) void snapshots.show(null); });
-        }
+        requestOcclusionPicture(() => report(mode, rect), snapshots, () => lastSent === key, wasShown);
       } else {
         if (mode !== 'occluded') snapshots.invalidate();
         void report(mode, rect);
@@ -148,6 +157,30 @@ function createPageLayoutReporter({
     tick();
   };
   return { tick, takePicture, recheck };
+}
+
+function useVisibleBrowserPage(
+  visible: boolean,
+  ref: MutableRefObject<HTMLDivElement | null>,
+  visibleRef: MutableRefObject<boolean>,
+  tickRef: MutableRefObject<(() => void) | null>,
+  takenAt: MutableRefObject<string>,
+): void {
+  // 切走这个页签:画之前就报,原生视图和换上来的那一帧一起撤(❌ 多留一帧)。
+  // 切到:等这一帧画完再报 —— 原生视图先于新布局上屏会盖住旁边还没让开的格子,这一帧占位上是它的画面。
+  // 只在屏上时跟着占位、按 SAMPLE_MS 量,后台页签什么都不跑。
+  useLayoutEffect(() => {
+    const win = ref.current?.ownerDocument.defaultView;
+    if (!visible || !win) return void tickRef.current?.();
+    // its pane was resized while it was away: that picture is not this page
+    if (takenAt.current !== sizeOf(ref.current!)) ref.current!.style.backgroundImage = '';
+    let frame = win.requestAnimationFrame(() => {
+      frame = win.requestAnimationFrame(() => { visibleRef.current = true; tickRef.current?.(); });
+    });
+    const timer = win.setInterval(() => tickRef.current?.(), SAMPLE_MS);
+    const stopFollowing = followBox(ref.current!, () => tickRef.current?.());
+    return () => { win.cancelAnimationFrame(frame); win.clearInterval(timer); stopFollowing(); };
+  }, [visible, ref, visibleRef, tickRef, takenAt]);
 }
 
 /**
@@ -246,21 +279,7 @@ export function BrowserPageSurface({
     };
   }, [browserId, partition]);
 
-  // 切走这个页签:画之前就报,原生视图和换上来的那一帧一起撤(❌ 多留一帧)。
-  // 切到:等这一帧画完再报 —— 原生视图先于新布局上屏会盖住旁边还没让开的格子,这一帧占位上是它的画面。
-  // 只在屏上时跟着占位、按 SAMPLE_MS 量,后台页签什么都不跑。
-  useLayoutEffect(() => {
-    const win = ref.current?.ownerDocument.defaultView;
-    if (!visible || !win) return void tickRef.current?.();
-    // its pane was resized while it was away: that picture is not this page
-    if (takenAt.current !== sizeOf(ref.current!)) ref.current!.style.backgroundImage = '';
-    let frame = win.requestAnimationFrame(() => {
-      frame = win.requestAnimationFrame(() => { visibleRef.current = true; tickRef.current?.(); });
-    });
-    const timer = win.setInterval(() => tickRef.current?.(), SAMPLE_MS);
-    const stopFollowing = followBox(ref.current!, () => tickRef.current?.());
-    return () => { win.cancelAnimationFrame(frame); win.clearInterval(timer); stopFollowing(); };
-  }, [visible]);
+  useVisibleBrowserPage(visible, ref, visibleRef, tickRef, takenAt);
 
   return (
     <div
