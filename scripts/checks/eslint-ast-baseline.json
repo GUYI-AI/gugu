@@ -276,11 +276,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/acp/agent-status-transition.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/agent-hooks/presence-interrupt.ts",
     "count": 2
   },
@@ -1581,11 +1576,6 @@
   },
   {
     "rule": "complexity",
-    "file": "packages/session-chat-ui/src/components/rows/tools/tool/tool.def.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "packages/session-chat-ui/src/components/rows/turn-outcome/turn-outcome.def.tsx",
     "count": 1
   },
@@ -2102,11 +2092,6 @@
   {
     "rule": "test-tmp-path",
     "file": "apps/desktop/src/session/renderer/localization/locale-store.test.ts",
-    "count": 2
-  },
-  {
-    "rule": "test-tmp-path",
-    "file": "apps/mobile/runtime/phone-agent-chat.test.mjs",
     "count": 2
   },
   {
