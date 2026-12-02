@@ -302,12 +302,12 @@ export class PageSessionsStore implements IDisposable {
       }
     });
 
-    if (scope.removeSocialIdentity === false) hide();
+    if (!scope.removeSocialIdentity) hide();
     try {
       // 主进程报回这一次真正收走的行(含别的机器上的子会话):归档提示的「撤销」按它放回。
       const outcome = await rpc.sessions.archiveSession(this.projectId, sessionId, scope);
       for (const ref of outcome.archived) rememberSession(ref.sessionId, true, recentOwner);
-      if (scope.removeSocialIdentity !== false) hide();
+      if (scope.removeSocialIdentity) hide();
       for (const session of removedSessions.values()) session.destroy();
       return outcome;
     } catch (err) {

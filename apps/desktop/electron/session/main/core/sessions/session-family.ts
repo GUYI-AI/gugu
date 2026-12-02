@@ -108,7 +108,7 @@ export async function archiveOnOtherMachine(
   deviceId: string,
   member: FamilyMember,
   unreached: UnreachedMachine[],
-  removeSocialIdentity = true
+  removeSocialIdentity = false
 ): Promise<boolean> {
   try {
     if (!others) throw new Error('other machines are not connected here');

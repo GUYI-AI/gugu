@@ -1029,7 +1029,7 @@ describe('会话历史(按目录分节)核心合同', () => {
 
   it('归档:沿用现有归档确认框(带范围标题),确认后在行所在的机器上逐条归档', async () => {
     seedBigSection();
-    mocks.confirmArchive.mockImplementation(({ proceed }: { proceed: (withChildren: boolean, removeSocialIdentity: boolean) => void }) => proceed(false, true));
+    mocks.confirmArchive.mockImplementation(({ proceed }: { proceed: (withChildren: boolean) => void }) => proceed(false));
     mocks.archiveSession.mockResolvedValue({ archived: [], unreached: [] });
     render();
     await expect.element(screen.getByTestId('session-history-filter')).toBeVisible();
@@ -1040,7 +1040,8 @@ describe('会话历史(按目录分节)核心合同', () => {
     click('session-history-bulk-archive');
     await vi.waitFor(() => expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ title: '归档 webapp 项目里的 2 个 Agent' })));
     await vi.waitFor(() => expect(mocks.archiveSession).toHaveBeenCalledTimes(2));
-    expect(mocks.archiveSession).toHaveBeenCalledWith(null, 'p1', 'live-1', expect.objectContaining({ removeSocialIdentity: true }));
+    // Archiving keeps the identity: the batch sends no removal (owner 2026-12-02).
+    expect(mocks.archiveSession).toHaveBeenCalledWith(null, 'p1', 'live-1', { withChildren: false });
   });
 
   it('时间筛选:最后更新在那之前,交给主进程(与来源 / 状态叠加);触发钮写着那一档', async () => {

@@ -59,7 +59,9 @@ export async function archiveSession(
     .where(and(eq(sessions.id, sessionId), eq(sessions.projectId, projectId)))
     .limit(1);
   if (!row) throw new Error(`Session not found: ${sessionId}`);
-  if (row.archivedAt && options.removeSocialIdentity === false) return { archived: [], unreached: [] };
+  // Archiving keeps the identity unless removal is asked for, or the cloud already removed it (a confirmed receipt).
+  const removeIdentity = options.removeSocialIdentity ?? Boolean(confirmedRemoval);
+  if (row.archivedAt && !removeIdentity) return { archived: [], unreached: [] };
 
   const { members, unreached } = options.withChildren
     ? await familyOf(sessionId)
@@ -72,19 +74,19 @@ export async function archiveSession(
       archived.push({ projectId: member.projectId, sessionId: member.id });
     }
   }
-  archived.push(...(await archiveOne(projectId, sessionId, options.skipTransportStop, options.removeSocialIdentity, confirmedRemoval)));
+  archived.push(...(await archiveOne(projectId, sessionId, options.skipTransportStop, removeIdentity, confirmedRemoval)));
   return { archived, unreached };
 }
 
 /**
  * 本机的一条:状态和拒投区间一起落库,再停运行时。工作区保留;身份按显式选项处理。
  */
-async function archiveOne(projectId: string, sessionId: string, skipTransportStop = false, removeSocialIdentity = true, confirmedRemoval?: RemovedSessionIdentity): Promise<ArchivedSessionRef[]> {
+async function archiveOne(projectId: string, sessionId: string, skipTransportStop = false, removeSocialIdentity = false, confirmedRemoval?: RemovedSessionIdentity): Promise<ArchivedSessionRef[]> {
   return serializeSessionArchival(sessionId, () => archiveOneLocked(projectId, sessionId, skipTransportStop, removeSocialIdentity, confirmedRemoval));
 }
 
 /** Caller holds serializeSessionArchival. */
-export async function archiveOneLocked(projectId: string, sessionId: string, skipTransportStop: boolean, removeSocialIdentity = true, confirmedRemoval?: RemovedSessionIdentity): Promise<ArchivedSessionRef[]> {
+export async function archiveOneLocked(projectId: string, sessionId: string, skipTransportStop: boolean, removeSocialIdentity = false, confirmedRemoval?: RemovedSessionIdentity): Promise<ArchivedSessionRef[]> {
   const [row] = await db
     .select({ runtime: sessions.runtime, archivedAt: sessions.archivedAt })
     .from(sessions)

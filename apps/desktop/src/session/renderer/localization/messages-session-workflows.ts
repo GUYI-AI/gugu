@@ -285,7 +285,6 @@ export const enUSSessionWorkflowMessages = {
   // 显式分支而非 i18next 复数后缀 —— 与本文件 archiveTaskDescription* 同一个理由(见 messages.ts 头部:
   // 中文没有 `_one` 形态,写了也永远选不中)。英文这一条真的会读到「the 1 child sessions」,所以单复数
   // 各写一句。
-  'session.archiveRemoveSocialIdentity': 'Also remove from all groups and contacts; restoring creates a new identity',
   'session.archiveSessionWithChildrenOne': 'Also archive the child agent under it',
   'session.archiveSessionWithChildren': 'Also archive the {count} child agents under it',
   'session.archiveDontAskAgain': 'Do not ask again',
@@ -1026,7 +1025,6 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'session.archiveTaskTitle': '归档 Agent',
   'session.archiveTaskConfirm': '归档 Agent',
   'session.archiveSessionDescription': 'Agent 将从列表中隐藏并停止运行。不会删除任何内容。',
-  'session.archiveRemoveSocialIdentity': '同时移出所有群和联系人；恢复将创建新身份',
   'session.archiveSessionWithChildrenOne': '同时归档其下的子 Agent',
   'session.archiveSessionWithChildren': '同时归档其下的 {count} 个子 Agent',
   'session.archiveDontAskAgain': '不再询问',
