@@ -76,7 +76,7 @@ vi.mock('@main/lib/logger', () => ({
   },
 }));
 
-vi.mock('@main/utils/childProcessEnv', () => ({
+vi.mock('../../../../foundation/external-tool-env', () => ({
   buildExternalToolEnv: () => ({}),
 }));
 

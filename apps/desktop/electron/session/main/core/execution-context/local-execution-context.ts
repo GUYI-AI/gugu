@@ -9,7 +9,7 @@ import {
 } from '@main/core/utils/exec';
 import { execInProcessGroup, findWindowsCommandPaths, planDirectSpawn, spawnOwnedChild } from '@gugu/session-core/exec';
 import { NON_INTERACTIVE_GIT_ENV } from './non-interactive-git-env';
-import { buildExternalToolEnv } from '@main/utils/childProcessEnv';
+import { buildExternalToolEnv } from '../../../../foundation/external-tool-env';
 import { refreshUserPath } from '@main/utils/userEnv';
 import type { ExecContextOptions, ExecResult, IExecutionContext } from '@gugu/session-core/exec';
 import { anySignal } from '@gugu/core/shared/anySignal';

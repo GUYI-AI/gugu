@@ -6,7 +6,7 @@ import { buildUserShellBaseEnv } from '@main/utils/childProcessEnv';
 import { detectSshAuthSock } from '@main/utils/shellEnv';
 import { systemProxyFill } from '../../../../foundation/egress/harness-proxy';
 import { loginShellEnv } from '@main/utils/userEnv';
-import { getWindowsEnvValue } from '@main/utils/windows-env';
+import { getWindowsEnvValue } from '../../../../foundation/windows-env';
 import { guguNodeEnv } from './gugu-node';
 import { cliIntegrationPathEnv } from '../integrations/cli/cli-paths';
 

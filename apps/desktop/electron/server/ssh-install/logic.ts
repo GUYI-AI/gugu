@@ -21,7 +21,7 @@ import type { DirectTerminalReason } from '../../../src/session/shared/direct-te
 import { MACHINE_LIMIT_ERROR, parseMachineLimitRefusal, type MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 import { serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
 import { isIpLikeLabel } from '@gugu/core/shared/ipLikeLabel'
-import { quoteShellArg } from '../../sessionpage/host-api/server'
+import { quoteShellArg } from '../../foundation/shell-escape'
 import { parseStatusJson } from '../server-status'
 import { desktopServerChannel, remoteServerPaths } from '../server-names'
 import { LOGIN_ERROR_MARK, LOGIN_RESULT_MARK } from '../server-login-marks'
