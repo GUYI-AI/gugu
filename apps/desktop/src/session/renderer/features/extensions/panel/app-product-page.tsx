@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   ArrowUp,
   Bell,
@@ -72,37 +72,7 @@ export interface ExtensionDetailSubject {
 
 export type ProductPageApi = Pick<typeof rpc.extensions, 'marketListing' | 'marketHistory'> & Partial<Pick<ExtensionsApi, 'marketRead'>>;
 
-/**
- * 一个 App 的市场页(#7059):在「App」那一栏里整页铺开,左上「‹ App」回到清单。只回答「要不要装」,所以页上没有开关;管装着的那一份在
- * App 设置页(app-manage-page.tsx)。版面照 Google Play 的应用页(owner 10-10「这个是我想要的」):左边大图标,旁边大字名字、副标题、
- * 发布方(后面跟「查看源码」和主页、仓库链接),下面一排要点、大按钮;再下面只有一栏:截图轮播 → 关于 → 新功能和版本历史 → 它带来了
- * 什么 → 权限(它能看 / 它能做)→ 信息。名字、副标题、关于、示例句跟界面语言走;它还写了别的语言,「关于」旁边给一个切换。
- */
-export function AppProductPage({
-  subject,
-  iconDataUrl,
-  lifecycle,
-  pending,
-  pendingPercent,
-  locale,
-  translate,
-  machine,
-  hostKey = LOCAL_HOST,
-  readOnly = false,
-  justInstalled = false,
-  backLabel,
-  onBack,
-  onLifecycle,
-  onInstallVersion,
-  targetSummary,
-  onManage,
-  onForward,
-  onAsk,
-  onOpenExternal = (url) => { openWebLink(url, 'app'); },
-  backgroundSupported = true,
-  phoneAgentCapabilities = [],
-  resource,
-}: {
+type ProductPageProps = {
   subject: ExtensionDetailSubject;
   /** The installed copy's icon as main re-encoded it, drawn when the market has none. */
   iconDataUrl?: string;
@@ -138,62 +108,49 @@ export function AppProductPage({
   /** Agent capabilities declared by the App, before the phone removes them from its permission list. */
   phoneAgentCapabilities?: readonly ExtensionCapability[];
   resource?: ResourceContext;
-}) {
-  const { manifest, cloud, installedVersion } = subject;
-  // 没点过切换就跟界面语言(界面语言换了也跟着换);点过的那一格还在就用它。
-  const languages = manifestLanguages(manifest, locale);
-  const [picked, setPicked] = useState<string | null>(null);
-  const textLocale = languages.find((option) => option.locale === picked)?.locale ?? languages[0]!.locale;
-  const text = localizedManifestText(manifest, textLocale);
-  const { compat, deprecated } = cloud;
-  const history = useReplica(marketVersionHistory, [hostKey, manifest.id]);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [aboutOpen, setAboutOpen] = useState(false);
-  const [aboutClamped, setAboutClamped] = useState(false);
-  const aboutRef = useRef<HTMLDivElement | null>(null);
+};
 
-  // 只有市场上的版本有产品页内容(`store/` 不进安装包);读不到就照实说,❌ 改读别处。
-  const listedVersion = cloud.version;
-  const listingReading = useReplica(marketListing, [hostKey, manifest.id, listedVersion]);
+type ProductText = ReturnType<typeof localizedManifestText>;
+type ProductHistory = Parameters<typeof VersionHistorySection>[0]['reading'];
+
+function useProductListing(hostKey: string, extensionId: string, listedVersion: string) {
+  const listingReading = useReplica(marketListing, [hostKey, extensionId, listedVersion]);
   const listing = listingReading.state === 'value' && !('outdated' in listingReading.value) ? listingReading.value.listing : null;
+  return { listingReading, listing };
+}
 
-  const publishedAt = cloud.publishedAt;
-  const permissions = declaredPermissions(manifest);
-  const shots = listing ? listing.screenshots : [];
-  const aboutText = listing ? listing.about[textLocale] : undefined;
-  // 折叠到四行放不下才给「展开」:量的是画出来的高度,换语言、换 App 都重量。
-  useLayoutEffect(() => {
-    const box = aboutRef.current;
-    setAboutClamped(Boolean(box && box.scrollHeight > box.clientHeight + 1));
-  }, [aboutText]);
-  const publisher = translate('extensions.official');
-  const category = marketCategoryOf(manifest);
-  const programs = (manifest.contributes.mcpServers ?? []).map((server) => ('name' in server ? server.name : server.tools));
+type ProductListingReading = ReturnType<typeof useProductListing>['listingReading'];
 
+function renderProductScreenshots(
+  manifest: ExtensionManifest, shots: readonly string[], locale: string, name: string, translate: SessionTranslate,
+) {
   // ── 截图轮播(照 Google Play:产品页头下面一排图,放不下就横着翻;不写图注)。截图是 defaultLocale 那种语言的界面:
   // 界面语言是别的,就照实说一句是哪种语言的,❌ 当成这种语言的 ──
   const shotsLanguage = screenshotsLanguage(manifest, locale);
-  const screenshots =
-    shots.length > 0 ? (
+  return shots.length > 0 ? (
       <section className="mk-dsec is-shots" key="shots" data-testid="app-product-preview" data-image-gallery="">
         {shotsLanguage ? <p className="mk-note" data-testid="app-product-shots-language">{translate('extensions.screenshotsIn', { language: shotsLanguage })}</p> : null}
         <AppShelfRow label={translate('extensions.preview')} prevLabel={translate('extensions.shelfPrev')} nextLabel={translate('extensions.shelfNext')}>
           {shots.map((src, index) => (
             <figure className="mk-shot" role="listitem" key={src}>
               {/* 截图是发布时传到下载站的公开地址(sync.mjs);会话页主渲染进程没对 img-src 设 CSP。 */}
-              <ExpandableImage src={src} alt={translate('extensions.screenshotOf', { name: text.name, index: index + 1 })} loading="lazy" decoding="async" />
+              <ExpandableImage src={src} alt={translate('extensions.screenshotOf', { name, index: index + 1 })} loading="lazy" decoding="async" />
             </figure>
           ))}
         </AppShelfRow>
       </section>
     ) : null;
 
+}
+
+function renderProductExamples(
+  examples: ProductText['examples'], onAsk: ProductPageProps['onAsk'], translate: SessionTranslate,
+) {
   // ── 对 agent 说:点一句 = 新建任务、这句已填好(放在「它带来了什么」里)──
-  const ask =
-    text.examples.length > 0 ? (
+  return examples.length > 0 ? (
       <AddsEntry key="ask" icon={<MessageCircle className="size-4" />} label={translate('extensions.askAgent')} testId="app-product-ask">
         <div className="mk-asks">
-          {text.examples.map((example) => (
+          {examples.map((example) => (
             <button
               type="button"
               className="mk-ask"
@@ -210,8 +167,25 @@ export function AppProductPage({
       </AddsEntry>
     ) : null;
 
+}
+
+function renderProductAbout({
+  languages, textLocale, setPicked, aboutText, aboutOpen, aboutRef, aboutClamped, setAboutOpen, listingReading, translate, onOpenExternal,
+}: {
+  languages: ReturnType<typeof manifestLanguages>;
+  textLocale: string;
+  setPicked: (locale: string) => void;
+  aboutText: string | undefined;
+  aboutOpen: boolean;
+  aboutRef: RefObject<HTMLDivElement | null>;
+  aboutClamped: boolean;
+  setAboutOpen: (update: (open: boolean) => boolean) => void;
+  listingReading: ProductListingReading;
+  translate: SessionTranslate;
+  onOpenExternal: (url: string) => void;
+}) {
   // ── 关于:市场上这一版的 store/about*.md,页内直接画,默认折叠到四行(照 App Store 产品页的「more」)──
-  const about = (
+  return (
     <section className="mk-dsec" key="about" data-testid="app-product-about">
       <div className="mk-sec-h">
         <h3>{translate('extensions.aboutApp')}</h3>
@@ -258,14 +232,30 @@ export function AppProductPage({
     </section>
   );
 
+}
+
+function renderProductNews({
+  cloud, extensionId, history, historyOpen, setHistoryOpen, installedVersion, locale, translate, readOnly, onOpenExternal, onInstallVersion,
+}: {
+  cloud: CloudMarketEntryMeta;
+  extensionId: string;
+  history: ProductHistory;
+  historyOpen: boolean;
+  setHistoryOpen: (update: (open: boolean) => boolean) => void;
+  installedVersion: string | undefined;
+  locale: string;
+  translate: SessionTranslate;
+  readOnly: boolean;
+  onOpenExternal: (url: string) => void;
+  onInstallVersion: ProductPageProps['onInstallVersion'];
+}): ReactNode {
   // ── 新功能 + 版本历史 ──
-  let news: ReactNode = null;
   if (cloud.releaseNotes || (history.state === 'value' && history.value.length > 0)) {
     const latest = history.state === 'value' ? history.value[0] : undefined;
     const notes = cloud.releaseNotes || latest?.releaseNotes || '';
     const notesVersion = cloud.version;
     const notesDate = cloud.publishedAt;
-    news = (
+    return (
       <section className="mk-dsec" key="news" data-testid="app-product-news">
         <div className="mk-sec-h">
           <h3>{translate('extensions.whatsNew')}</h3>
@@ -287,13 +277,13 @@ export function AppProductPage({
             <div className="mk-vers">
               <VersionHistorySection
                 reading={history}
-                extensionId={manifest.id}
+                extensionId={extensionId}
                 installedVersion={installedVersion}
                 offeredVersion={null}
                 locale={locale}
                 translate={translate}
                 onOpenExternal={onOpenExternal}
-                onInstallVersion={!installedVersion && onInstallVersion ? (version) => onInstallVersion({ extensionId: manifest.id, version }) : undefined}
+                onInstallVersion={!installedVersion && onInstallVersion ? (version) => onInstallVersion({ extensionId: extensionId, version }) : undefined}
               />
             </div>
           </fieldset>
@@ -301,7 +291,12 @@ export function AppProductPage({
       </section>
     );
   }
+  return null;
+}
 
+function renderProductContributions(
+  manifest: ExtensionManifest, locale: string, translate: SessionTranslate, programs: string[], ask: ReactNode, backgroundSupported: boolean,
+) {
   // ── 装上后多了什么 ──
   // 同名的几个页签(会话页一个、群里一个)是用的人眼里的同一个页签:一行,各说各的。
   // 宿主自己画的页(hostPage)不是 App 加的,不列 —— 和管理页「页面」同一个判断。
@@ -354,7 +349,7 @@ export function AppProductPage({
       </AddsEntry>
     );
   }
-  const addsSection = (
+  return (
     <section className="mk-dsec" key="adds" data-testid="app-product-adds">
       <h3>{translate('extensions.whatItAdds')}</h3>
       {/* 一项一行,左边图标,右边名目和一句话;不套框 —— 整页唯一的框留给权限。 */}
@@ -362,6 +357,12 @@ export function AppProductPage({
     </section>
   );
 
+}
+
+function renderProductPermissions(
+  manifest: ExtensionManifest, permissions: DeclaredPermission[], phoneAgentCapabilities: readonly ExtensionCapability[],
+  machine: string | undefined, translate: SessionTranslate,
+) {
   // ── 权限:它能看 / 它能做 ──
   const see = permissions.filter((permission) => permissionSide(permission) === 'see');
   const act = permissions.filter((permission) => permissionSide(permission) === 'do');
@@ -386,7 +387,7 @@ export function AppProductPage({
       </div>
     );
   // 照 Google Play「数据安全」:先一句话,再一张带框的卡片(它这一节本来就画框,是整页唯一一张)。
-  const permissionsSection = (
+  return (
     <section className="mk-dsec" key="permissions" data-testid="app-product-permissions">
       <h3 className="flex items-center gap-1">
         {translate('extensions.detailPermissions')}
@@ -414,6 +415,12 @@ export function AppProductPage({
     </section>
   );
 
+}
+
+function productMetadata(
+  manifest: ExtensionManifest, cloud: CloudMarketEntryMeta, publishedAt: CloudMarketEntryMeta['publishedAt'], permissions: DeclaredPermission[],
+  category: ReturnType<typeof marketCategoryOf>, publisher: string, locale: string, translate: SessionTranslate,
+) {
   // ── 发布方后面的链接:出包的那份代码、主页、仓库 ──
   const links = [
     // 市场记下的出包来源(仓 @ 提交 @ 目录,App 市场方案 10-07):打出这份字节的那份代码。早于这条记录的版本没有。
@@ -450,6 +457,157 @@ export function AppProductPage({
     [translate('extensions.infoCategory'), translate(`extensions.category.${category}`)],
     ...(manifest.license ? ([[translate('extensions.infoLicense'), manifest.license]] as [string, ReactNode][]) : []),
   ];
+  return { links, facts, info };
+}
+
+function renderProductActions({
+  lifecycle, pending, pendingPercent, readOnly, translate, onLifecycle, onManage, targetSummary, onForward,
+}: Pick<ProductPageProps, 'lifecycle' | 'pending' | 'pendingPercent' | 'readOnly' | 'translate' | 'onLifecycle' | 'onManage' | 'targetSummary' | 'onForward'>) {
+  return (
+    <fieldset disabled={readOnly} className="contents" data-testid="extension-detail-actions">
+      <div className="mk-acts" aria-busy={pending ? 'true' : undefined}>
+        <AppLifecycleButton
+          state={lifecycle}
+          pending={pending}
+          percent={pendingPercent}
+          primary
+          disabled={readOnly}
+          translate={translate}
+          onClick={onLifecycle}
+          testId="app-product-action"
+        />
+        {onManage ? (
+          <Button type="button" variant="outline" size="lg" onClick={onManage} data-testid="app-product-manage">
+            {translate('extensions.appSettings')}
+          </Button>
+        ) : null}
+        {targetSummary}
+        {onForward ? (
+          <Button type="button" variant="ghost" size="lg" onClick={onForward} data-testid="app-product-forward">
+            <Share2 className="size-4" />
+            {translate('extensions.forward')}
+          </Button>
+        ) : null}
+      </div>
+    </fieldset>
+  );
+}
+
+function renderProductVersionNote(justInstalled: boolean, installedVersion: string | undefined, cloud: CloudMarketEntryMeta, translate: SessionTranslate) {
+  return justInstalled ? (
+    <div className="mk-banner" role="status" data-testid="app-product-installed">
+      <Check className="size-3.5" />
+      {translate('extensions.justInstalled')}
+    </div>
+  ) : installedVersion && installedVersion !== cloud.version ? (
+    // 这一页说的是市场上这一版;装着的是别的版本时说一句,❌ 把两边的东西混在一页上。
+    <div className="mk-banner" data-testid="app-product-installed-version">
+      {translate('extensions.installedVersionNote', { version: installedVersion })}
+    </div>
+  ) : null;
+}
+
+function renderProductCompatibility(compat: CloudMarketEntryMeta['compat'], cloud: CloudMarketEntryMeta, translate: SessionTranslate) {
+  return compat ? (
+    <div className="mk-banner is-warn">
+      {marketCompatText(compat, translate)}
+    </div>
+  ) : cloud.newerNeedsApp ? (
+    // 给出的这一版装得了,只是还有更新的一版这台咕咕装不了:说出那一版,❌ 藏起来(market.ts `newerNeedsApp`)。
+    <div className="mk-banner" data-testid="app-product-newer-needs-app">
+      {translate('extensions.newerNeedsApp', { version: cloud.newerNeedsApp })}
+    </div>
+  ) : null;
+}
+
+function renderProductDeprecation(deprecated: CloudMarketEntryMeta['deprecated'], translate: SessionTranslate) {
+  return deprecated ? (
+    <div className="mk-banner is-warn">
+      {deprecated.replacedBy
+        ? translate('extensions.deprecatedRow', { name: deprecated.replacedBy })
+        : (deprecated.note ?? translate('extensions.deprecated'))}
+    </div>
+  ) : null;
+}
+
+/**
+ * 一个 App 的市场页(#7059):在「App」那一栏里整页铺开,左上「‹ App」回到清单。只回答「要不要装」,所以页上没有开关;管装着的那一份在
+ * App 设置页(app-manage-page.tsx)。版面照 Google Play 的应用页(owner 10-10「这个是我想要的」):左边大图标,旁边大字名字、副标题、
+ * 发布方(后面跟「查看源码」和主页、仓库链接),下面一排要点、大按钮;再下面只有一栏:截图轮播 → 关于 → 新功能和版本历史 → 它带来了
+ * 什么 → 权限(它能看 / 它能做)→ 信息。名字、副标题、关于、示例句跟界面语言走;它还写了别的语言,「关于」旁边给一个切换。
+ */
+export function AppProductPage({
+  subject,
+  iconDataUrl,
+  lifecycle,
+  pending,
+  pendingPercent,
+  locale,
+  translate,
+  machine,
+  hostKey = LOCAL_HOST,
+  readOnly = false,
+  justInstalled = false,
+  backLabel,
+  onBack,
+  onLifecycle,
+  onInstallVersion,
+  targetSummary,
+  onManage,
+  onForward,
+  onAsk,
+  onOpenExternal = (url) => { openWebLink(url, 'app'); },
+  backgroundSupported = true,
+  phoneAgentCapabilities = [],
+  resource,
+}: ProductPageProps) {
+  const { manifest, cloud, installedVersion } = subject;
+  // 没点过切换就跟界面语言(界面语言换了也跟着换);点过的那一格还在就用它。
+  const languages = manifestLanguages(manifest, locale);
+  const [picked, setPicked] = useState<string | null>(null);
+  const textLocale = languages.find((option) => option.locale === picked)?.locale ?? languages[0]!.locale;
+  const text = localizedManifestText(manifest, textLocale);
+  const { compat, deprecated } = cloud;
+  const history = useReplica(marketVersionHistory, [hostKey, manifest.id]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [aboutClamped, setAboutClamped] = useState(false);
+  const aboutRef = useRef<HTMLDivElement | null>(null);
+
+  // 只有市场上的版本有产品页内容(`store/` 不进安装包);读不到就照实说,❌ 改读别处。
+  const listedVersion = cloud.version;
+  const { listingReading, listing } = useProductListing(hostKey, manifest.id, listedVersion);
+
+  const publishedAt = cloud.publishedAt;
+  const permissions = declaredPermissions(manifest);
+  const shots = listing ? listing.screenshots : [];
+  const aboutText = listing ? listing.about[textLocale] : undefined;
+  // 折叠到四行放不下才给「展开」:量的是画出来的高度,换语言、换 App 都重量。
+  useLayoutEffect(() => {
+    const box = aboutRef.current;
+    setAboutClamped(Boolean(box && box.scrollHeight > box.clientHeight + 1));
+  }, [aboutText]);
+  const publisher = translate('extensions.official');
+  const category = marketCategoryOf(manifest);
+  const programs = (manifest.contributes.mcpServers ?? []).map((server) => ('name' in server ? server.name : server.tools));
+
+  const screenshots = renderProductScreenshots(manifest, shots, locale, text.name, translate);
+
+  const ask = renderProductExamples(text.examples, onAsk, translate);
+
+  const about = renderProductAbout({
+    languages, textLocale, setPicked, aboutText, aboutOpen, aboutRef, aboutClamped, setAboutOpen, listingReading, translate, onOpenExternal,
+  });
+
+  const news = renderProductNews({
+    cloud, extensionId: manifest.id, history, historyOpen, setHistoryOpen, installedVersion, locale, translate, readOnly, onOpenExternal, onInstallVersion,
+  });
+
+  const addsSection = renderProductContributions(manifest, locale, translate, programs, ask, backgroundSupported);
+
+  const permissionsSection = renderProductPermissions(manifest, permissions, phoneAgentCapabilities, machine, translate);
+
+  const { links, facts, info } = productMetadata(manifest, cloud, publishedAt, permissions, category, publisher, locale, translate);
 
   return (
     <div className="mk" data-testid="app-product-page" data-extension-id={manifest.id}>
@@ -472,65 +630,15 @@ export function AppProductPage({
             factsTestId="app-product-strip"
             icon={<span className="mk-icon is-hero"><ExtensionMonogram name={text.name} iconDataUrl={cloud.iconUrl ?? iconDataUrl} /></span>}
           >
-            <fieldset disabled={readOnly} className="contents" data-testid="extension-detail-actions">
-              <div className="mk-acts" aria-busy={pending ? 'true' : undefined}>
-                <AppLifecycleButton
-                  state={lifecycle}
-                  pending={pending}
-                  percent={pendingPercent}
-                  primary
-                  disabled={readOnly}
-                  translate={translate}
-                  onClick={onLifecycle}
-                  testId="app-product-action"
-                />
-                {onManage ? (
-                  <Button type="button" variant="outline" size="lg" onClick={onManage} data-testid="app-product-manage">
-                    {translate('extensions.appSettings')}
-                  </Button>
-                ) : null}
-                {targetSummary}
-                {onForward ? (
-                  <Button type="button" variant="ghost" size="lg" onClick={onForward} data-testid="app-product-forward">
-                    <Share2 className="size-4" />
-                    {translate('extensions.forward')}
-                  </Button>
-                ) : null}
-              </div>
-            </fieldset>
+            {renderProductActions({ lifecycle, pending, pendingPercent, readOnly, translate, onLifecycle, onManage, targetSummary, onForward })}
           </AppProductHeader>
         </header>
       </ResourceMenu>
 
-      {justInstalled ? (
-        <div className="mk-banner" role="status" data-testid="app-product-installed">
-          <Check className="size-3.5" />
-          {translate('extensions.justInstalled')}
-        </div>
-      ) : installedVersion && installedVersion !== cloud.version ? (
-        // 这一页说的是市场上这一版;装着的是别的版本时说一句,❌ 把两边的东西混在一页上。
-        <div className="mk-banner" data-testid="app-product-installed-version">
-          {translate('extensions.installedVersionNote', { version: installedVersion })}
-        </div>
-      ) : null}
+      {renderProductVersionNote(justInstalled, installedVersion, cloud, translate)}
       {/* 装不上 / 停止维护:一句话,带它的下一步。 */}
-      {compat ? (
-        <div className="mk-banner is-warn">
-          {marketCompatText(compat, translate)}
-        </div>
-      ) : cloud.newerNeedsApp ? (
-        // 给出的这一版装得了,只是还有更新的一版这台咕咕装不了:说出那一版,❌ 藏起来(market.ts `newerNeedsApp`)。
-        <div className="mk-banner" data-testid="app-product-newer-needs-app">
-          {translate('extensions.newerNeedsApp', { version: cloud.newerNeedsApp })}
-        </div>
-      ) : null}
-      {deprecated ? (
-        <div className="mk-banner is-warn">
-          {deprecated.replacedBy
-            ? translate('extensions.deprecatedRow', { name: deprecated.replacedBy })
-            : (deprecated.note ?? translate('extensions.deprecated'))}
-        </div>
-      ) : null}
+      {renderProductCompatibility(compat, cloud, translate)}
+      {renderProductDeprecation(deprecated, translate)}
 
       <div className="mk-dbody">
         {screenshots}

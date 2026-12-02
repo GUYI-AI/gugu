@@ -15,7 +15,7 @@ import { readOnlyRowProps } from './chat/readOnlyRowProps'
 import { useMessageListViewport } from './chat/useMessageListViewport'
 import { useToast } from './toastContext'
 import { RowHoverCard } from './ui/RowHoverCard'
-import type { RowHoverCardController } from './ui/rowHoverCardController'
+import type { ChatPreviewCardProps } from './preview-view-ports'
 
 const NO_STATUSES: Record<string, AgentDisplayStatus> = {}
 const none = () => undefined
@@ -25,13 +25,7 @@ const none = () => undefined
  * The line is observed passively: it shows what this device holds and reads like an opening only when it holds nothing.
  * The row or link it opens from already names the chat. The surface and its timing are the row hover card's.
  */
-export function ChatPreviewCard({ card, rowKey, anchor, chat, side }: {
-  card: RowHoverCardController
-  rowKey: string
-  anchor: () => Element | null
-  chat: ChatItem
-  side?: 'top' | 'right' | 'bottom' | 'left'
-}) {
+export function ChatPreviewCard({ card, rowKey, anchor, chat, side }: ChatPreviewCardProps) {
   const { t } = useTranslation('messaging')
   return (
     <RowHoverCard card={card} rowKey={rowKey} anchor={anchor} side={side} label={t('chatPreview.dialog', { name: chat.name })}

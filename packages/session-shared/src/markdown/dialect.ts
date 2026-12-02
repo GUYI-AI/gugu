@@ -208,17 +208,26 @@ export function messageReferenceBlocks(source: string): { content: string; block
     if (start == null || end == null) continue;
     const raw = content.slice(start, end).trim();
     const only = node.children[0];
-    const href = only?.type === 'text' && only.value === raw ? raw
-      : only?.type === 'link' && (raw === `<${only.url}>` || raw === only.url) ? only.url : null;
+    const href = referenceHref(only, raw);
     if (!href || (!href.toLowerCase().startsWith('gugu-chat://') && !href.toLowerCase().startsWith('gugu-widget://'))) continue;
-    const parsed = parseGuguLink(href);
-    const target: MessageReferenceTarget | null = parsed?.kind === 'widget' ? parsed
-      : parsed?.kind === 'chat' && parsed.messageId ? { kind: 'message', chatId: parsed.chatId, messageId: parsed.messageId } : null;
+    const target: MessageReferenceTarget | null = referenceTarget(href);
     if (!target) continue;
     blocks.push({ start, end, href, target });
     if (blocks.length === 4) break;
   }
   return { content, blocks };
+}
+
+/** The paragraph's one child as a reference href: the bare text itself, or a link written as its own URL. */
+function referenceHref(only: Extract<RootContent, { type: 'paragraph' }>['children'][number] | undefined, raw: string): string | null {
+  return only?.type === 'text' && only.value === raw ? raw
+    : only?.type === 'link' && (raw === `<${only.url}>` || raw === only.url) ? only.url : null;
+}
+
+function referenceTarget(href: string): MessageReferenceTarget | null {
+  const parsed = parseGuguLink(href);
+  return parsed?.kind === 'widget' ? parsed
+    : parsed?.kind === 'chat' && parsed.messageId ? { kind: 'message', chatId: parsed.chatId, messageId: parsed.messageId } : null;
 }
 
 /** Preview only the same parsed blocks. Labels never include a quoted message's body; `words` are the reader's language. */

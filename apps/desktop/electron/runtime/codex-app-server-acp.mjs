@@ -258,7 +258,7 @@ function rejectAppPending(error) {
 /** Allows a human to complete an MCP approval without the transport timing out first. */
 const GUGU_MCP_TOOL_TIMEOUT_SEC = 900
 
-function mcpConfig(servers) {
+function mcpServerOptions(servers) {
   const config = {}
   const env = {}
   const keys = new Set()
@@ -287,6 +287,10 @@ function mcpConfig(servers) {
       config[`mcp_servers.${key}.bearer_token_env_var`] = envName
     }
   }
+  return { config, env }
+}
+
+function applyMcpConfigFragment(config) {
   // The materializer supplies disabled servers and the session-owned bearer env
   // names through this private child env. Flatten it into the same dotted map so
   // the app-server sees one native override layer and no MCP argv assignments.
@@ -310,6 +314,9 @@ function mcpConfig(servers) {
       }
     }
   }
+}
+
+function applyNotifyConfig(config) {
   // @@@5380 agent 事件 hook 的 `notify` 回调走**同一张 map**。
   //
   // 它原本(#5301)是拼在 argv 上的 `-c notify=…`,靠桥把 argv 原样转发给 `codex app-server`;
@@ -329,7 +336,13 @@ function mcpConfig(servers) {
     }
     config.notify = notify
   }
-  return { config, env }
+}
+
+function mcpConfig(servers) {
+  const options = mcpServerOptions(servers)
+  applyMcpConfigFragment(options.config)
+  applyNotifyConfig(options.config)
+  return options
 }
 
 function hasGuguServer(servers) {
@@ -429,6 +442,28 @@ function warnModelCatalogShape(what, response) {
   process.stderr.write(`gugu codex-acp: ${what}; keys=[${keys}]\n`)
 }
 
+function visibleCatalogModel(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const id = String(raw.id ?? raw.model ?? '').trim()
+  if (!isUserFacingModelId(id)) return null
+  if (!id) return null
+  // `hidden` 的条目 codex 自己不给用户挑,我们也不放进下拉。
+  if (raw.hidden === true) return null
+  const efforts = Array.isArray(raw.supportedReasoningEfforts)
+    ? raw.supportedReasoningEfforts
+        .map((e) => String(e?.reasoningEffort ?? e ?? '').trim())
+        .filter(Boolean)
+    : []
+  return {
+    id,
+    name: String(raw.displayName ?? id).trim() || id,
+    ...(raw.description ? { description: String(raw.description) } : {}),
+    efforts,
+    defaultEffort: String(raw.defaultReasoningEffort ?? '').trim() || null,
+    serviceTiers: Array.isArray(raw.serviceTiers) ? raw.serviceTiers : [],
+  }
+}
+
 /**
  * 读这台 codex 真正能用的模型目录。
  *
@@ -447,25 +482,8 @@ async function loadModelCatalog(timeoutMs = 45_000) {
       timeoutMs
     )
     for (const raw of modelsFromResponse(response)) {
-      if (!raw || typeof raw !== 'object') continue
-      const id = String(raw.id ?? raw.model ?? '').trim()
-      if (!isUserFacingModelId(id)) continue
-      if (!id) continue
-      // `hidden` 的条目 codex 自己不给用户挑,我们也不放进下拉。
-      if (raw.hidden === true) continue
-      const efforts = Array.isArray(raw.supportedReasoningEfforts)
-        ? raw.supportedReasoningEfforts
-            .map((e) => String(e?.reasoningEffort ?? e ?? '').trim())
-            .filter(Boolean)
-        : []
-      models.push({
-        id,
-        name: String(raw.displayName ?? id).trim() || id,
-        ...(raw.description ? { description: String(raw.description) } : {}),
-        efforts,
-        defaultEffort: String(raw.defaultReasoningEffort ?? '').trim() || null,
-        serviceTiers: Array.isArray(raw.serviceTiers) ? raw.serviceTiers : [],
-      })
+      const model = visibleCatalogModel(raw)
+      if (model) models.push(model)
     }
     cursor = String(response?.nextCursor ?? response?.next_cursor ?? '').trim() || null
     safety += 1
@@ -814,13 +832,11 @@ async function startAppOnce(servers) {
   })
 }
 
-async function startAppAttempt(servers) {
-  const mcp = mcpConfig(servers)
-  appServerThreadConfig = mcp.config
-  appServerThreadConfig['tools.update_plan.enabled'] = true
+function configureCodexThread(config, servers) {
+  config['tools.update_plan.enabled'] = true
   const threshold = Number(process.env[CONTEXT_THRESHOLD_ENV])
   if (Number.isSafeInteger(threshold) && threshold > 0) {
-    appServerThreadConfig.model_auto_compact_token_limit = threshold
+    config.model_auto_compact_token_limit = threshold
   }
   const reasoningSummary = process.env.GUGU_CODEX_REASONING_SUMMARY?.trim()
   if (reasoningSummary) {
@@ -830,19 +846,19 @@ async function startAppAttempt(servers) {
     if (!['auto', 'concise', 'detailed', 'none'].includes(reasoningSummary)) {
       throw new Error(`invalid GUGU_CODEX_REASONING_SUMMARY: ${reasoningSummary}`)
     }
-    appServerThreadConfig.model_reasoning_summary = reasoningSummary
+    config.model_reasoning_summary = reasoningSummary
   }
   if (process.env.GUGU_CODEX_REASONING_SUMMARIES_SUPPORTED === 'true') {
     // Codex documents this as the explicit override for models whose catalog
     // does not advertise reasoning metadata support.
-    appServerThreadConfig.model_supports_reasoning_summaries = true
+    config.model_supports_reasoning_summaries = true
   }
   if (hasGuguServer(servers)) {
     // 咕咕工具只走 MCP 这一份。首轮一定带上咕咕工具:
     // 可选 server 首次取工具只等 1 秒(codex 的 mcp_optional_startup_grace_ms),慢一步就不在那一轮里。
     // 标 required:开场等它起好,起不来就让开场响亮地失败。
-    appServerThreadConfig[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.required`] = true
-    appServerThreadConfig[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.omit_tools_from`] = ['deferred']
+    config[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.required`] = true
+    config[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.omit_tools_from`] = ['deferred']
   }
   // Library services and full-disclosure Apps keep the materializer's direct-only namespaces.
   // Gugu's own catalog follows Codex's native execution surface without deferred loading.
@@ -852,8 +868,32 @@ async function startAppAttempt(servers) {
     if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== 'string')) {
       throw new Error('GUGU_CODEX_DIRECT_TOOL_NAMESPACES must be an array of strings')
     }
-    appServerThreadConfig['features.code_mode.direct_only_tool_namespaces'] = parsed
+    config['features.code_mode.direct_only_tool_namespaces'] = parsed
   }
+}
+
+function watchNativeAppStartup() {
+  let startupStderr = ''
+  app.stderr.on('data', (chunk) => { startupStderr = (startupStderr + chunk.toString()).slice(-8192); process.stderr.write(chunk) })
+  app.on('exit', (code, signal) => {
+    const error = tagCodexStartupFailure(new Error(`local Codex app-server exited (code=${code} signal=${signal})`), 'exited')
+    rejectAppPending(error)
+    appReady = false
+    if (established && !shuttingDown) process.exit(code && code !== 0 ? code : 1)
+  })
+  appReader = createJsonlReader({ input: app.stdout, onLine: onAppLine, onError: failProtocol })
+  return () => startupStderr
+}
+
+function supportsCodexAutoReview(userAgent) {
+  const version = String(userAgent ?? '').match(/^[^/]+\/(\d+)\.(\d+)\.(\d+)(?:[\s(/]|$)/)
+  return !!version && (Number(version[1]) > 0 || Number(version[2]) > 156 || (Number(version[2]) === 156 && Number(version[3]) >= 1))
+}
+
+async function startAppAttempt(servers) {
+  const mcp = mcpConfig(servers)
+  appServerThreadConfig = mcp.config
+  configureCodexThread(appServerThreadConfig, servers)
   const inheritedArgs = process.argv.slice(2)
   const childEnv = { ...process.env, ...mcp.env }
   delete childEnv.GUGU_CODEX_BIN
@@ -882,15 +922,7 @@ async function startAppAttempt(servers) {
     onError: (error) => rejectAppPending(error),
   })
   app = appServer.child
-  let startupStderr = ''
-  app.stderr.on('data', (chunk) => { startupStderr = (startupStderr + chunk.toString()).slice(-8192); process.stderr.write(chunk) })
-  app.on('exit', (code, signal) => {
-    const error = tagCodexStartupFailure(new Error(`local Codex app-server exited (code=${code} signal=${signal})`), 'exited')
-    rejectAppPending(error)
-    appReady = false
-    if (established && !shuttingDown) process.exit(code && code !== 0 ? code : 1)
-  })
-  appReader = createJsonlReader({ input: app.stdout, onLine: onAppLine, onError: failProtocol })
+  const startupStderr = watchNativeAppStartup()
   try {
     const initialized = await appRequest('initialize', {
       clientInfo: { name: 'gugu', title: 'Gugu', version: '0' },
@@ -900,11 +932,10 @@ async function startAppAttempt(servers) {
       executable: codexBin, nativeVersion: codexVersionFromUserAgent(initialized?.userAgent),
       appVersion: process.env.GUGU_APP_VERSION, mode: 'acp-stdio', phase: 'initialized', versionSource: 'initialize',
     })) + '\n')
-    const version = String(initialized?.userAgent ?? '').match(/^[^/]+\/(\d+)\.(\d+)\.(\d+)(?:[\s(/]|$)/)
-    autoReviewSupported = !!version && (Number(version[1]) > 0 || Number(version[2]) > 156 || (Number(version[2]) === 156 && Number(version[3]) >= 1))
+    autoReviewSupported = supportsCodexAutoReview(initialized?.userAgent)
   } catch (error) {
     if (app && (app.exitCode !== null || app.signalCode !== null) && !(app.stdout.readableEnded && app.stderr.readableEnded)) await new Promise(resolve => app.once('close', resolve))
-    error.stderrTail = startupStderr
+    error.stderrTail = startupStderr()
     if (codexBackfillWaiting(error)) throw error
     throw tagCodexStartupFailure(error, error.code === -32601 ? 'protocol' : undefined)
   }
@@ -1104,6 +1135,10 @@ async function publishAvailableCommandsInner(cwd, extraRoots) {
     }
     return
   }
+  sessionUpdate({ sessionUpdate: 'available_commands_update', availableCommands: commandsFromSkills(response) })
+}
+
+function commandsFromSkills(response) {
   const seen = new Set()
   const availableCommands = [...CODEX_OWN_COMMANDS]
   for (const entry of Array.isArray(response?.data) ? response.data : []) {
@@ -1119,7 +1154,7 @@ async function publishAvailableCommandsInner(cwd, extraRoots) {
       })
     }
   }
-  sessionUpdate({ sessionUpdate: 'available_commands_update', availableCommands })
+  return availableCommands
 }
 
 /**
@@ -1144,44 +1179,50 @@ function viewedImage(path) {
   }
 }
 
+function imageViewTool(item) {
+  // Code mode's `tools.view_image(…)` inside `exec` reaches the app-server only as this item: the `exec` call itself
+  // has none. The same row Claude's Read of a picture makes — a read of that file, with the picture as its content.
+  const raw = String(item.path ?? '')
+  const path = raw.startsWith('file:') ? fileURLToPath(raw) : raw
+  const image = viewedImage(path)
+  return {
+    title: 'View image', kind: 'read', rawInput: { path }, locations: [{ path }],
+    ...(image ? { content: [{ type: 'content', content: image }] } : {}),
+  }
+}
+
+function commandExecutionTool(item, terminalId) {
+  const { type: _type, id: _id, status: _status, aggregatedOutput: _output, exitCode: _exit, durationMs, ...input } = item
+  return {
+    title: item.command || 'Command', kind: 'execute', rawInput: input,
+    content: [{ type: 'terminal', terminalId: String(terminalId) }],
+    ...(durationMs != null ? { _meta: { durationMs } } : {}),
+  }
+}
+
+function mcpToolRow(item) {
+  // The shared tool row only offers disclosure when it receives a payload. The same mapping serves live updates, history
+  // replay and the rollout record (codexMcpCall).
+  const { name, rawInput, rawOutput, blocks } = codexMcpCall(item)
+  return {
+    name,
+    title: name,
+    kind: 'other',
+    rawInput,
+    rawOutput,
+    ...(blocks.length ? { content: blocks.map((block) => ({ type: 'content', content: block })) } : {}),
+  }
+}
+
 function itemTool(item, terminalId = item?.id) {
   const type = String(item?.type ?? '')
-  if (type === 'imageView') {
-    // Code mode's `tools.view_image(…)` inside `exec` reaches the app-server only as this item: the `exec` call itself
-    // has none. The same row Claude's Read of a picture makes — a read of that file, with the picture as its content.
-    const raw = String(item.path ?? '')
-    const path = raw.startsWith('file:') ? fileURLToPath(raw) : raw
-    const image = viewedImage(path)
-    return {
-      title: 'View image', kind: 'read', rawInput: { path }, locations: [{ path }],
-      ...(image ? { content: [{ type: 'content', content: image }] } : {}),
-    }
-  }
-  if (type === 'commandExecution') {
-    const { type: _type, id: _id, status: _status, aggregatedOutput: _output, exitCode: _exit, durationMs, ...input } = item
-    return {
-      title: item.command || 'Command', kind: 'execute', rawInput: input,
-      content: [{ type: 'terminal', terminalId: String(terminalId) }],
-      ...(durationMs != null ? { _meta: { durationMs } } : {}),
-    }
-  }
+  if (type === 'imageView') return imageViewTool(item)
+  if (type === 'commandExecution') return commandExecutionTool(item, terminalId)
   if (type === 'fileChange') {
     const content = codexFilePatches(item)
     return { title: 'Edit files', kind: 'edit', ...(content.length ? { content } : {}) }
   }
-  if (type === 'mcpToolCall') {
-    // The shared tool row only offers disclosure when it receives a payload. The same mapping serves live updates, history
-    // replay and the rollout record (codexMcpCall).
-    const { name, rawInput, rawOutput, blocks } = codexMcpCall(item)
-    return {
-      name,
-      title: name,
-      kind: 'other',
-      rawInput,
-      rawOutput,
-      ...(blocks.length ? { content: blocks.map((block) => ({ type: 'content', content: block })) } : {}),
-    }
-  }
+  if (type === 'mcpToolCall') return mcpToolRow(item)
   if (type === 'dynamicToolCall') {
     return {
       title: item.tool || 'Tool',
@@ -1487,87 +1528,117 @@ function onAppNotification(message) {
   // app-server also publishes spawned agents' events. Only this thread owns the ACP session;
   // mixing child deltas here fragments messages/thinking and can overwrite the parent's state.
   if (params.threadId && params.threadId !== sessionId) return
+  if (dispatchNativeContext(method, params)) return
+  clearNativeRetryOnOutput(method, params)
+  if (dispatchNativeStream(method, params)) return
+  if (method === 'item/started') return startNativeItem(params)
+  if (method === 'item/completed') return completeNativeItem(params)
+  if (method === 'turn/started') return startNativeTurn(params)
+  if (method === 'turn/completed') completeNativeTurn(params)
+}
+
+function dispatchNativeContext(method, params) {
   if (method === 'error' && params.willRetry === true && isCodexKeyRefusal(params.error)
     && activeCycle && (!params.turnId || String(params.turnId) === activeCycle.turnId)) {
-    // #3939 The address refused the key: another attempt sends the same key there again. End the turn on the first refusal;
-    // it settles as this refusal, not as a stop (see turnOutcome).
-    if (!activeCycle.keyRefusal) {
-      activeCycle.keyRefusal = params.error
-      const turnId = activeCycle.turnId
-      void cancelTurn(turnId).catch((error) => {
-        process.stderr.write(`gugu codex-acp: could not stop turn ${turnId} after its key was refused: ${redactAll(String(error?.message ?? error))}\n`)
-      })
-    }
-    return
+    stopRefusedNativeTurn(params)
+    return true
   }
   if (method === 'error' && params.willRetry === true) {
-    // Codex owns both the retry count and cause. Preserve its warning through the existing
-    // ACP notice path; final errors still settle the prompt via turn/completed below.
-    const title = [params.error?.message, params.error?.additionalDetails]
-      .filter((value) => typeof value === 'string' && value.trim())
-      .join(': ')
-    if (title) {
-      const message = redactAll(title)
-      if (activeCycle && (!params.turnId || String(params.turnId) === activeCycle.turnId)) {
-        activeCycle.retrying = { since: activeCycle.retrying?.since ?? Date.now(), message }
-        sessionUpdate({ sessionUpdate: 'state_update', state: 'running', _meta: { guguRetrying: activeCycle.retrying } })
-      }
-      sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: message })
-    }
-    return
+    warnNativeRetry(params)
+    return true
   }
   if (method === 'item/autoApprovalReview/completed' && params.review?.status === 'denied') {
-    const action = params.action ?? {}
-    const subject = action.command ?? action.toolName ?? action.host ?? action.reason ?? action.type ?? 'Action'
-    sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: redactAll(`${subject}: ${params.review.rationale ?? 'Permission denied by the AI reviewer'}`) })
-    return
+    emitDeniedNativeReview(params)
+    return true
   }
   if (method === 'thread/goal/updated') {
     goalNotices += 1
     latestGoal = params.goal ?? null
     noticeGoalStatus(params.goal)
-    return
+    return true
   }
   if (method === 'thread/goal/cleared') {
     goalNotices += 1
     latestGoal = null
     lastGoalLine = null
-    return
+    return true
   }
   if (method === 'thread/tokenUsage/updated') {
     emitUsageUpdate(params)
-    return
+    return true
   }
   if (method === 'thread/settings/updated') {
-    const settings = params.threadSettings ?? params
-    const profile = permissionProfileId(
-      settings.permissions ?? settings.permissionProfile ?? settings.activePermissionProfile,
-    )
-    if (!profile) {
-      process.stderr.write(
-        `[codex-app-server-acp] thread/settings/updated carried no permission profile; keys=[${Object.keys(params).join(', ')}]\n`,
-      )
-      return
-    }
-    selectedPermissionProfile = settings.approvalsReviewer === 'auto_review' && profile === ':workspace' ? 'auto-review' : profile
-    void (async () => {
-      const modes = await probePermissionModes(null, selectedPermissionProfile)
-      sessionUpdate({
-        sessionUpdate: 'config_option_update',
-        configOptions: withModelConfigOptions(
-          withPermissionModeConfigOptions(null, modes),
-          selectedModel,
-          selectedEffort,
-          await modelCatalogOnce(),
-        ),
-      })
-    })().catch((error) => {
-      process.stderr.write(
-        `[codex-app-server-acp] failed to publish thread/settings/updated: ${error?.message ?? error}\n`,
-      )
+    publishNativeSettings(params)
+    return true
+  }
+  return false
+}
+
+function stopRefusedNativeTurn(params) {
+  // #3939 The address refused the key: another attempt sends the same key there again. End the turn on the first refusal;
+  // it settles as this refusal, not as a stop (see turnOutcome).
+  if (!activeCycle.keyRefusal) {
+    activeCycle.keyRefusal = params.error
+    const turnId = activeCycle.turnId
+    void cancelTurn(turnId).catch((error) => {
+      process.stderr.write(`gugu codex-acp: could not stop turn ${turnId} after its key was refused: ${redactAll(String(error?.message ?? error))}\n`)
     })
+  }
+}
+
+function warnNativeRetry(params) {
+  // Codex owns both the retry count and cause. Preserve its warning through the existing
+  // ACP notice path; final errors still settle the prompt via turn/completed below.
+  const title = [params.error?.message, params.error?.additionalDetails]
+    .filter((value) => typeof value === 'string' && value.trim())
+    .join(': ')
+  if (title) {
+    const message = redactAll(title)
+    if (activeCycle && (!params.turnId || String(params.turnId) === activeCycle.turnId)) {
+      activeCycle.retrying = { since: activeCycle.retrying?.since ?? Date.now(), message }
+      sessionUpdate({ sessionUpdate: 'state_update', state: 'running', _meta: { guguRetrying: activeCycle.retrying } })
+    }
+    sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: message })
+  }
+}
+
+function emitDeniedNativeReview(params) {
+  const action = params.action ?? {}
+  const subject = action.command ?? action.toolName ?? action.host ?? action.reason ?? action.type ?? 'Action'
+  sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: redactAll(`${subject}: ${params.review.rationale ?? 'Permission denied by the AI reviewer'}`) })
+}
+
+function publishNativeSettings(params) {
+  const settings = params.threadSettings ?? params
+  const profile = permissionProfileId(
+    settings.permissions ?? settings.permissionProfile ?? settings.activePermissionProfile,
+  )
+  if (!profile) {
+    process.stderr.write(
+      `[codex-app-server-acp] thread/settings/updated carried no permission profile; keys=[${Object.keys(params).join(', ')}]\n`,
+    )
     return
   }
+  selectedPermissionProfile = settings.approvalsReviewer === 'auto_review' && profile === ':workspace' ? 'auto-review' : profile
+  void (async () => {
+    const modes = await probePermissionModes(null, selectedPermissionProfile)
+    sessionUpdate({
+      sessionUpdate: 'config_option_update',
+      configOptions: withModelConfigOptions(
+        withPermissionModeConfigOptions(null, modes),
+        selectedModel,
+        selectedEffort,
+        await modelCatalogOnce(),
+      ),
+    })
+  })().catch((error) => {
+    process.stderr.write(
+      `[codex-app-server-acp] failed to publish thread/settings/updated: ${error?.message ?? error}\n`,
+    )
+  })
+}
+
+function clearNativeRetryOnOutput(method, params) {
   // Only this foreground cycle's output clears its provider-reported retry. Input echoes,
   // settings, usage and a background/other turn are not evidence that its stream resumed.
   if (activeCycle?.retrying && String(params.turnId ?? '') === activeCycle.turnId
@@ -1577,6 +1648,9 @@ function onAppNotification(message) {
     activeCycle.retrying = null
     sessionUpdate({ sessionUpdate: 'state_update', state: 'running', _meta: { guguRetrying: null } })
   }
+}
+
+function dispatchNativeStream(method, params) {
   if (method === 'item/agentMessage/delta') {
     streamedItems.set(String(params.itemId ?? ''), 0)
     sessionUpdate({
@@ -1584,24 +1658,15 @@ function onAppNotification(message) {
       messageId: String(params.itemId),
       content: { type: 'text', text: String(params.delta ?? '') },
     })
-    return
+    return true
   }
   if (method === 'item/reasoning/textDelta' || method === 'item/reasoning/summaryTextDelta') {
-    // 一段思考分几节(摘要每节以加粗小标题开头),增量各带节号;换节时空一行,与整条补发同一个拼法(codexReasoningText)。
-    const itemId = String(params.itemId ?? '')
-    const part = params.summaryIndex ?? params.contentIndex ?? 0
-    const previous = streamedItems.get(itemId)
-    streamedItems.set(itemId, part)
-    sessionUpdate({
-      sessionUpdate: 'agent_thought_chunk',
-      messageId: String(params.itemId),
-      content: { type: 'text', text: `${previous !== undefined && previous !== part ? '\n\n' : ''}${String(params.delta ?? '')}` },
-    })
-    return
+    emitNativeReasoningDelta(params)
+    return true
   }
   if (method === 'item/commandExecution/outputDelta') {
     sessionUpdate({ sessionUpdate: 'terminal_output_chunk', terminalId: String(params.itemId), data: Buffer.from(String(params.delta ?? ''), 'utf8').toString('base64') })
-    return
+    return true
   }
   if (method === 'turn/plan/updated') {
     sessionUpdate({
@@ -1612,7 +1677,7 @@ function onAppNotification(message) {
         priority: 'medium',
       })),
     })
-    return
+    return true
   }
   if (method === 'item/plan/delta') {
     sessionUpdate({
@@ -1620,87 +1685,109 @@ function onAppNotification(message) {
       messageId: String(params.itemId),
       content: { type: 'text', text: String(params.delta ?? '') },
     })
-    return
+    return true
   }
-  if (method === 'item/started') {
-    if (params.item?.type === 'userMessage') { insertedUserMessage(params.item); return }
-    trackRunningCommand(params, 'started')
-    if (params.item?.type === 'contextCompaction') {
-      if (activeCycle?.turnId === String(params.turnId)) activeCycle.compacted = true
-      return compactionUpdate(params.item, 'in_progress')
-    }
-    const terminal = codexTerminalUpdate(params.item ?? {})
-    if (terminal) sessionUpdate(terminal)
-    const tool = itemTool(params.item)
-    if (tool) {
-      sessionUpdate({
-        sessionUpdate: 'tool_call_update',
-        toolCallId: String(params.item?.id ?? ''),
-        status: acpToolStatus(params.item?.status, 'in_progress'),
-        ...tool,
-      })
-    }
-    return
-  }
-  if (method === 'item/completed') {
-    trackRunningCommand(params, 'completed')
-    const item = params.item ?? {}
-    if (item.type === 'contextCompaction') return compactionUpdate(item, 'completed')
-    const streamed = streamedItems.has(String(item.id ?? ''))
-    if (item.type === 'agentMessage' && item.text && !streamed) {
-      sessionUpdate({
-        sessionUpdate: 'agent_message_chunk',
-        messageId: String(item.id),
-        content: { type: 'text', text: String(item.text) },
-      })
-    }
-    if (item.type === 'reasoning' && !streamed) sendWholeReasoning(item, String(item.id ?? ''))
-    const terminal = codexTerminalUpdate(item, item.id, true)
-    if (terminal) sessionUpdate(terminal)
-    const tool = itemTool(item)
-    if (tool) {
-      sessionUpdate({
-        sessionUpdate: 'tool_call_update',
-        toolCallId: String(item.id ?? ''),
-        status: guguToolFailed(item) ? 'failed' : acpToolStatus(item.status, 'completed'),
-        ...tool,
-      })
-    }
-    return
-  }
-  if (method === 'turn/started') {
-    beginCycle(String(params.turn.id))
-    sessionUpdate({ sessionUpdate: 'state_update', state: 'running' })
-    if (compactInsertion !== null) {
-      const entry = compactInsertion
-      compactInsertion = null
-      if (!entry.cancelled) insertedUserMessage({ id: `compact:${params.turn.id}`, clientId: entry.clientId })
-    }
-    return
-  }
-  if (method === 'turn/completed') {
-    for (const [toolCallId, command] of runningCommands) {
-      if (command.turnId !== params.turn?.id) continue
-      command.turnId = null
-      sessionUpdate({
-        sessionUpdate: '_async_task_spawned', asyncTaskId: command.processId, toolCallId,
-        name: command.name, description: command.name, taskType: 'Bash', showInTranscript: true, canStop: true,
-      })
-    }
-    if (activeCycle?.turnId === String(params.turn?.id) && activeCycle.compacted) {
-      const outcome = turnOutcome(params.turn)
-      for (const [clientId, insertion] of promptInsertions) {
-        if (insertion.turnId !== activeCycle.turnId || insertion.messageId !== null) continue
-        promptInsertions.delete(clientId)
-        insertion.resolve({ error: outcome.error?.message ?? `Native turn ended before input insertion (${outcome.stopReason})`,
-          code: outcome.error?.code ?? (outcome.stopReason === 'cancelled' ? -32800 : -32603) })
-      }
-    }
-    if (!activeCycle || activeCycle.turnId === String(params.turn?.id)) {
-      sessionUpdate({ sessionUpdate: 'state_update', state: 'idle', ...turnOutcome(params.turn) })
-    }
-    settleCycle(params.turn)
+  return false
+}
 
+function emitNativeReasoningDelta(params) {
+  // 一段思考分几节(摘要每节以加粗小标题开头),增量各带节号;换节时空一行,与整条补发同一个拼法(codexReasoningText)。
+  const itemId = String(params.itemId ?? '')
+  const part = params.summaryIndex ?? params.contentIndex ?? 0
+  const previous = streamedItems.get(itemId)
+  streamedItems.set(itemId, part)
+  sessionUpdate({
+    sessionUpdate: 'agent_thought_chunk',
+    messageId: String(params.itemId),
+    content: { type: 'text', text: `${previous !== undefined && previous !== part ? '\n\n' : ''}${String(params.delta ?? '')}` },
+  })
+}
+
+function startNativeItem(params) {
+  if (params.item?.type === 'userMessage') { insertedUserMessage(params.item); return }
+  trackRunningCommand(params, 'started')
+  if (params.item?.type === 'contextCompaction') {
+    if (activeCycle?.turnId === String(params.turnId)) activeCycle.compacted = true
+    return compactionUpdate(params.item, 'in_progress')
+  }
+  const terminal = codexTerminalUpdate(params.item ?? {})
+  if (terminal) sessionUpdate(terminal)
+  const tool = itemTool(params.item)
+  if (tool) {
+    sessionUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: String(params.item?.id ?? ''),
+      status: acpToolStatus(params.item?.status, 'in_progress'),
+      ...tool,
+    })
+  }
+}
+
+function completeNativeItem(params) {
+  trackRunningCommand(params, 'completed')
+  const item = params.item ?? {}
+  if (item.type === 'contextCompaction') return compactionUpdate(item, 'completed')
+  const streamed = streamedItems.has(String(item.id ?? ''))
+  if (item.type === 'agentMessage' && item.text && !streamed) {
+    sessionUpdate({
+      sessionUpdate: 'agent_message_chunk',
+      messageId: String(item.id),
+      content: { type: 'text', text: String(item.text) },
+    })
+  }
+  if (item.type === 'reasoning' && !streamed) sendWholeReasoning(item, String(item.id ?? ''))
+  const terminal = codexTerminalUpdate(item, item.id, true)
+  if (terminal) sessionUpdate(terminal)
+  const tool = itemTool(item)
+  if (tool) {
+    sessionUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: String(item.id ?? ''),
+      status: guguToolFailed(item) ? 'failed' : acpToolStatus(item.status, 'completed'),
+      ...tool,
+    })
+  }
+}
+
+function startNativeTurn(params) {
+  beginCycle(String(params.turn.id))
+  sessionUpdate({ sessionUpdate: 'state_update', state: 'running' })
+  if (compactInsertion !== null) {
+    const entry = compactInsertion
+    compactInsertion = null
+    if (!entry.cancelled) insertedUserMessage({ id: `compact:${params.turn.id}`, clientId: entry.clientId })
+  }
+}
+
+function completeNativeTurn(params) {
+  publishBackgroundCommands(params)
+  settleCompactedInsertions(params)
+  if (!activeCycle || activeCycle.turnId === String(params.turn?.id)) {
+    sessionUpdate({ sessionUpdate: 'state_update', state: 'idle', ...turnOutcome(params.turn) })
+  }
+  settleCycle(params.turn)
+}
+
+function publishBackgroundCommands(params) {
+  for (const [toolCallId, command] of runningCommands) {
+    if (command.turnId !== params.turn?.id) continue
+    command.turnId = null
+    sessionUpdate({
+      sessionUpdate: '_async_task_spawned', asyncTaskId: command.processId, toolCallId,
+      name: command.name, description: command.name, taskType: 'Bash', showInTranscript: true, canStop: true,
+    })
+  }
+}
+
+function settleCompactedInsertions(params) {
+  if (activeCycle?.turnId === String(params.turn?.id) && activeCycle.compacted) {
+    const outcome = turnOutcome(params.turn)
+    for (const [clientId, insertion] of promptInsertions) {
+      if (insertion.turnId !== activeCycle.turnId || insertion.messageId !== null) continue
+      promptInsertions.delete(clientId)
+      insertion.resolve({ error: outcome.error?.message ?? `Native turn ended before input insertion (${outcome.stopReason})`,
+        code: outcome.error?.code ?? (outcome.stopReason === 'cancelled' ? -32800 : -32603) })
+    }
   }
 }
 
@@ -1757,19 +1844,21 @@ function settleCycle(turn) {
   cycle.resolveCompletion()
 }
 
+function interruptedTurnOutcome(keyRefusal, _meta) {
+  if (!keyRefusal) return { stopReason: 'cancelled', ...(_meta ? { _meta } : {}) }
+  // A retry notice's `message` is Codex's own "Reconnecting... 1/5"; the refusal itself is in `additionalDetails`.
+  const said = typeof keyRefusal.additionalDetails === 'string' && keyRefusal.additionalDetails.trim()
+    ? keyRefusal.additionalDetails : String(keyRefusal.message ?? 'local Codex turn failed')
+  return { stopReason: 'error', ...(_meta ? { _meta } : {}), error: { code: -32603, message: said,
+    data: withCodexHttpStatus({ message: said, codexErrorInfo: keyRefusal.codexErrorInfo }) } }
+}
+
 function turnOutcome(turn) {
   const status = String(turn?.status ?? 'completed')
   const _meta = historyCanRevert ? { guguRevert: { before: String(turn.id) } } : undefined
   // The bridge stopped this turn because the address refused the key (#3939): it failed, nobody cancelled it.
   const keyRefusal = activeCycle?.turnId === String(turn?.id ?? '') ? activeCycle.keyRefusal : undefined
-  if (status === 'interrupted' && keyRefusal) {
-    // A retry notice's `message` is Codex's own "Reconnecting... 1/5"; the refusal itself is in `additionalDetails`.
-    const said = typeof keyRefusal.additionalDetails === 'string' && keyRefusal.additionalDetails.trim()
-      ? keyRefusal.additionalDetails : String(keyRefusal.message ?? 'local Codex turn failed')
-    return { stopReason: 'error', ...(_meta ? { _meta } : {}), error: { code: -32603, message: said,
-      data: withCodexHttpStatus({ message: said, codexErrorInfo: keyRefusal.codexErrorInfo }) } }
-  }
-  if (status === 'interrupted') return { stopReason: 'cancelled', ...(_meta ? { _meta } : {}) }
+  if (status === 'interrupted') return interruptedTurnOutcome(keyRefusal, _meta)
   // A turn ends as Codex says it did. Whether its reply was delivered is the delivery's fact (the message_send row
   // shows its own failure), never the turn's outcome (turn-identity contract C6).
   if (status === 'completed') return { stopReason: 'end_turn', ...(_meta ? { _meta } : {}) }
@@ -2342,475 +2431,491 @@ async function handleAcpRequest(message) {
     })
     return
   }
-  if (method === '_session/revert') {
-    if (!established || params.sessionId !== sessionId || typeof params.before !== 'string' || !params.before) {
-      throw new Error('Invalid conversation revert target')
-    }
-    if (!historyCanRevert) throw new Error('Conversation revert requires persisted paginated Codex history')
-    // `thread/revert` "does not revert local file changes": its points never offer files, so a restore is a client bug.
-    if (params.restoreFiles) throw new Error('Codex cannot restore files on revert')
-    if (revertingHistory || activeCycle || runningCommands.size) {
-      throw new Error('Wait for current work to finish before reverting')
-    }
-    revertingHistory = true
-    try {
-      const result = await appRequest('thread/revert', { threadId: sessionId, beforeTurnId: params.before })
-      if (result?.thread?.id !== sessionId) throw new Error('Codex revert changed the thread ID')
-      loadGeneration += 1
-      respond(id, { sessionId })
-    } finally { revertingHistory = false }
-    return
+  if (method === '_session/revert') return revertAcpSession(id, params)
+  if (method === 'session/fork') return forkAcpSession(id, params)
+  if (method === '_session/async_task/stop') return stopAcpBackgroundTask(id, params)
+  if (method === 'session/list') return listAcpSessions(id, params)
+  if (method === 'session/close') return closeAcpSession(id, params)
+  if (method === 'session/new') return newAcpSession(id, params)
+  if (method === 'session/resume') return resumeAcpSession(id, params)
+  if (method === '_session/steering') return steerAcpSession(id, params)
+  if (method === 'session/prompt') return promptAcpSession(id, params)
+  if (method === 'session/set_config_option') return setAcpConfigOption(id, params)
+  respond(id, null, { code: -32601, message: `unsupported ACP method: ${method}` })
+}
+
+async function revertAcpSession(id, params) {
+  if (!established || params.sessionId !== sessionId || typeof params.before !== 'string' || !params.before) {
+    throw new Error('Invalid conversation revert target')
   }
-  if (method === 'session/fork') {
-    await startApp(params.mcpServers)
-    await requireCodexAccount()
-    const requestedPermission = codexThreadPermissionFrom(params)
-    // 运行时分叉(侧边聊天)不许在 codex 的线程台账里留痕 ⇒ `ephemeral: true`(缺省)。
-    // 持久分叉(spec session-fork-share 的「Fork 会话」)正好相反:它就是要落成一条能重开的
-    // 线程 ⇒ 宿主在 `_meta.gugu.ephemeralFork` 上显式给 `false`。
-    // ❌ 不许把缺省当成「一定是运行时分叉」:那样持久分叉会开出一条重开即消失的会话,
-    //    而症状要到用户下次打开它时才出现。
-    const ephemeralFork = params?._meta?.gugu?.ephemeralFork !== false
-    // 换计费路的分叉(`forkKeepsAgent`):同一个 agent 接着干,只是换了计费路。❌ `thread/fork` —— 它把旧路的加密推理
-    // 原样带过来,另一个账号的上游解不开(见 @@@route-switch-history);在这条路上开新线程,注入去掉封存内容的历史。
-    const keepsAgent = params?._meta?.gugu?.forkKeepsAgent === true
-    let forked
-    if (keepsAgent) {
-      const history = await routeSwitchHistory(appRequest, params.sessionId)
-      forked = await startThread({
-        cwd: params.cwd,
-        ...(appServerThreadConfig ? { config: appServerThreadConfig } : {}),
-        ...(requestedPermission ? requestedPermission.threadStart : {}),
-        ...developerInstructionsFrom(params),
-      })
-      sessionId = String(forked?.thread?.id ?? '')
-      if (!sessionId) throw new Error('local Codex thread/start returned no thread id')
-      if (history.items.length) await appRequest('thread/inject_items', { threadId: sessionId, items: history.items })
-      // 压缩摘要带不过去时,人也要知道:等宿主接回这条新线程(session/resume)之后在会话里报一行。
-      routeSwitchNoticeFor = history.sealedSummaryDropped ? sessionId : null
-    } else {
-      forked = await appRequest('thread/fork', {
-        serviceTier: 'default',
-        threadId: params.sessionId,
-        ephemeral: ephemeralFork,
-        excludeTurns: true,
-        cwd: params.cwd,
-        ...(appServerThreadConfig ? { config: appServerThreadConfig } : {}),
-        ...developerInstructionsFrom(params),
-      })
-      sessionId = String(forked?.thread?.id ?? '')
-      if (!sessionId) throw new Error('local Codex thread/fork returned no thread id')
-      // @@@fork-identity 持久分叉 = 新 agent。codex 不认 thread/fork 带的新指令(openai/codex#19045),
-      // 模型仍读到源会话的身份 ⇒ 在历史末尾补一条只含身份差异与交接说明的开发者消息(见 codex-fork-handoff)。
-      // 运行时分叉(侧边聊天)是同一个 agent,身份没变,❌ 不注入。
-      if (!ephemeralFork) {
-        await appRequest('thread/inject_items', {
-          threadId: sessionId,
-          items: codexForkHandoffItems(developerInstructionsFrom(params).developerInstructions),
-        })
-      }
-    }
-    if (requestedPermission) {
-      await appRequest('thread/settings/update', {
-        threadId: sessionId,
-        permissions: requestedPermission.profile,
-        approvalsReviewer: requestedPermission.threadStart.approvalsReviewer,
-        approvalPolicy: requestedPermission.threadStart.approvalPolicy,
-      })
-    }
-    historyCanRevert = forked?.thread?.historyMode === 'paginated' && !forked?.thread?.ephemeral
-    established = true
-    const activePermissionProfile = forked?.activePermissionProfile
-      ?? forked?.thread?.activePermissionProfile
-    const modes = await probePermissionModes(params.cwd, activePermissionProfile)
-    selectedPermissionProfile = requestedPermission?.mode
-      ?? modes?.selected
-      ?? permissionProfileId(activePermissionProfile)
-    const responseModes = permissionModesWithRequestedProfile(modes, requestedPermission?.mode)
-    // 顶层的 `model` / `reasoningEffort` 才是这条线程当前生效的那一对(实测:`result.thread`
-    // 那层没有这两项)。⚠️ 读出来叫 `reasoningEffort`,写回去只认 `effort` —— 名字不对称。
-    selectedModel = String(forked?.model ?? '').trim() || null
-    selectedEffort = String(forked?.reasoningEffort ?? '').trim() || null
-    const models = await modelCatalogOnce()
-    respond(id, {
-      sessionId,
-            configOptions: withModelConfigOptions(
-        withPermissionModeConfigOptions(forked?.configOptions, responseModes),
-        selectedModel,
-        selectedEffort,
-        models
-      ),
-    })
-    // fork 是侧聊那条路 —— 它同样是一条用户会在里面打 `/` 的会话。漏了它,侧聊的面板就是空的
-    // (与「只在 new 里推、重开会话就空」是同一个形状,别只堵一半)。
-    void publishAvailableCommands(params.cwd, params.additionalDirectories)
-    return
+  if (!historyCanRevert) throw new Error('Conversation revert requires persisted paginated Codex history')
+  // `thread/revert` "does not revert local file changes": its points never offer files, so a restore is a client bug.
+  if (params.restoreFiles) throw new Error('Codex cannot restore files on revert')
+  if (revertingHistory || activeCycle || runningCommands.size) {
+    throw new Error('Wait for current work to finish before reverting')
   }
-  if (method === '_session/async_task/stop') {
-    const command = params.sessionId === sessionId && [...runningCommands.values()]
-      .find((entry) => entry.turnId === null && entry.processId === params.asyncTaskId)
-    respond(id, command ? await terminateCommand(command.processId) : { stopped: false })
-    return
-  }
-  if (method === 'session/list') {
-    const page = await readSessionList({ cursor: params.cursor ?? null })
-    respond(id, { sessions: (page.data ?? []).map(thread => ({ sessionId: thread.id, cwd: thread.cwd,
-      ...(thread.name || thread.preview ? { title: thread.name || thread.preview } : {}),
-      ...(thread.updatedAt ? { updatedAt: new Date(thread.updatedAt * 1000).toISOString() } : {}) })),
-      ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) })
-    return
-  }
-  if (method === 'session/close') {
-    const requestedSessionId = String(params.sessionId ?? '')
-    if (!sessionId || requestedSessionId !== sessionId) {
-      respond(id, null, {
-        code: -32602,
-        message: `cannot close Codex session ${requestedSessionId || '(missing)'}; adapter owns ${sessionId || '(none)'}`,
-      })
-      return
-    }
-    // The ACP runtime releases this adapter's exclusive process lease after this response.
-    // Process teardown closes the app-server; do not resume/rejoin/unsubscribe another thread here.
-    respond(id, {})
-    return
-  }
-  if (method === 'session/new') {
-    await startApp(params.mcpServers)
-    await requireCodexAccount()
-    const requestedPermission = codexThreadPermissionFrom(params)
-    const started = await startThread({
-      cwd: params.cwd,
-      ...(appServerThreadConfig ? { config: appServerThreadConfig } : {}),
-      ...(requestedPermission ? requestedPermission.threadStart : {}),
-      ...developerInstructionsFrom(params),
-    })
-    sessionId = String(started?.thread?.id ?? '')
-    if (!sessionId) throw new Error('local Codex thread/start returned no thread id')
-    historyCanRevert = started?.thread?.historyMode === 'paginated' && !started?.thread?.ephemeral
-    established = true
-    const activePermissionProfile = started?.activePermissionProfile
-      ?? started?.thread?.activePermissionProfile
-    const modes = await probePermissionModes(params.cwd, activePermissionProfile)
-    selectedPermissionProfile = requestedPermission?.mode
-      ?? modes?.selected
-      ?? permissionProfileId(activePermissionProfile)
-    const responseModes = permissionModesWithRequestedProfile(modes, requestedPermission?.mode)
-    // 顶层的 `model` / `reasoningEffort` 才是这条线程当前生效的那一对(实测:`result.thread`
-    // 那层没有这两项)。⚠️ 读出来叫 `reasoningEffort`,写回去只认 `effort` —— 名字不对称。
-    selectedModel = String(started?.model ?? '').trim() || null
-    selectedEffort = String(started?.reasoningEffort ?? '').trim() || null
-    const models = await modelCatalogOnce()
-    respond(id, {
-      sessionId,
-      availableCommands: CODEX_OWN_COMMANDS,
-            configOptions: withModelConfigOptions(
-        withPermissionModeConfigOptions(started?.configOptions, responseModes),
-        selectedModel,
-        selectedEffort,
-        models
-      ),
-    })
-    // 命令表在**回完 sessionId 之后**推:`session/update` 认 sessionId,先推客户端对不上号。
-    void publishAvailableCommands(params.cwd, params.additionalDirectories)
-    return
-  }
-  if (method === 'session/resume') {
-    // #980 先认请求要不要历史(ACP v2:不带 replayFrom = 不重放),认不了的游标当场拒,❌ 接回之后才报。
-    const replayRequest = resumeReplayRequest(params)
-    if (replayRequest.error) {
-      respond(id, undefined, replayRequest.error)
-      return
-    }
-    const generation = ++loadGeneration
-    const loadStartedAt = Date.now()
-    await startApp(params.mcpServers)
-    await requireCodexAccount()
-    const requestedPermission = codexThreadPermissionFrom(params)
-    // Codex resumes with the provider key saved in the rollout. Managed routes configure
-    // the shared key (and the old custom key) with the active endpoint and credentials.
-    // The host sends a history-preserving fork for switches that cannot resume safely.
-    const resumed = await appRequest('thread/resume', {
-      excludeTurns: true,
+  revertingHistory = true
+  try {
+    const result = await appRequest('thread/revert', { threadId: sessionId, beforeTurnId: params.before })
+    if (result?.thread?.id !== sessionId) throw new Error('Codex revert changed the thread ID')
+    loadGeneration += 1
+    respond(id, { sessionId })
+  } finally { revertingHistory = false }
+}
+
+async function forkAcpSession(id, params) {
+  await startApp(params.mcpServers)
+  await requireCodexAccount()
+  const requestedPermission = codexThreadPermissionFrom(params)
+  // 运行时分叉(侧边聊天)不许在 codex 的线程台账里留痕 ⇒ `ephemeral: true`(缺省)。
+  // 持久分叉(spec session-fork-share 的「Fork 会话」)正好相反:它就是要落成一条能重开的
+  // 线程 ⇒ 宿主在 `_meta.gugu.ephemeralFork` 上显式给 `false`。
+  // ❌ 不许把缺省当成「一定是运行时分叉」:那样持久分叉会开出一条重开即消失的会话,
+  //    而症状要到用户下次打开它时才出现。
+  const ephemeralFork = params?._meta?.gugu?.ephemeralFork !== false
+  // 换计费路的分叉(`forkKeepsAgent`):同一个 agent 接着干,只是换了计费路。❌ `thread/fork` —— 它把旧路的加密推理
+  // 原样带过来,另一个账号的上游解不开(见 @@@route-switch-history);在这条路上开新线程,注入去掉封存内容的历史。
+  const keepsAgent = params?._meta?.gugu?.forkKeepsAgent === true
+  let forked
+  if (keepsAgent) {
+    const history = await routeSwitchHistory(appRequest, params.sessionId)
+    forked = await startThread(nativeThreadStartOptions(params, requestedPermission))
+    recordOpenedSession(forked, 'start')
+    if (history.items.length) await appRequest('thread/inject_items', { threadId: sessionId, items: history.items })
+    // 压缩摘要带不过去时,人也要知道:等宿主接回这条新线程(session/resume)之后在会话里报一行。
+    routeSwitchNoticeFor = history.sealedSummaryDropped ? sessionId : null
+  } else {
+    forked = await appRequest('thread/fork', {
       serviceTier: 'default',
       threadId: params.sessionId,
+      ephemeral: ephemeralFork,
+      excludeTurns: true,
       cwd: params.cwd,
       ...(appServerThreadConfig ? { config: appServerThreadConfig } : {}),
-      // 同 session/new:档位由 argv 单一决定。重开一个会话不该把它悄悄提到全权。
       ...developerInstructionsFrom(params),
-    }, null) // A live resume stays restoring; EOF, protocol failure or host cancellation ends it.
-    sessionId = String(resumed?.thread?.id ?? params.sessionId ?? '')
-    if (!sessionId) throw new Error('local Codex thread/resume returned no thread id')
-    if (requestedPermission) {
-      await appRequest('thread/settings/update', {
+    })
+    recordOpenedSession(forked, 'fork')
+    // @@@fork-identity 持久分叉 = 新 agent。codex 不认 thread/fork 带的新指令(openai/codex#19045),
+    // 模型仍读到源会话的身份 ⇒ 在历史末尾补一条只含身份差异与交接说明的开发者消息(见 codex-fork-handoff)。
+    // 运行时分叉(侧边聊天)是同一个 agent,身份没变,❌ 不注入。
+    if (!ephemeralFork) {
+      await appRequest('thread/inject_items', {
         threadId: sessionId,
-        permissions: requestedPermission.profile,
-        approvalsReviewer: requestedPermission.threadStart.approvalsReviewer,
-        approvalPolicy: requestedPermission.threadStart.approvalPolicy,
+        items: codexForkHandoffItems(developerInstructionsFrom(params).developerInstructions),
       })
     }
-    historyCanRevert = resumed?.thread?.historyMode === 'paginated' && !resumed?.thread?.ephemeral
-    established = true
-    // 宿主可以明说不要历史:会话页的历史由宿主直接读记录文件补齐(#980),给它拉历史是纯粹的浪费,
-    // 还占着这次 load 的预算。说法有两种,都认 —— ACP v2 的「不带 replayFrom」,以及老宿主的
-    // `_meta.history.replay === false`。
-    const wantsReplay = replayRequest.replay
-    // 必须赶在 respond 之前:宿主拿到 load 的回包就退出 replaying 相位,之后到的历史不再算历史。
-    // 截止时刻从 load 起点算 —— thread/resume 花掉的时间已经在里面了,不能当它免费。
-    const replayDeadline = Math.min(
-      Date.now() + REPLAY_BUDGET_MS,
-      loadStartedAt + SESSION_LOAD_SOFT_BUDGET_MS,
-    )
-    let historyStatus = { status: 'omitted' }
-    if (!wantsReplay) {
-      // 不出声:这是宿主主动选的,不是出了岔子。
-    } else {
-      historyStatus = await replayHistoryWithinBudget(replayDeadline, () => replayHistory(sessionId, generation, replayDeadline))
-      if (historyStatus.status === 'unknown') {
-        process.stderr.write(`[codex-app-server-acp] History unknown: ${historyStatus.reason}\n`)
-      }
-    }
-    const activePermissionProfile = resumed?.activePermissionProfile
-      ?? resumed?.thread?.activePermissionProfile
-    const modes = await probePermissionModes(params.cwd, activePermissionProfile)
-    // 顶层的 `model` / `reasoningEffort` 才是这条线程当前生效的那一对(实测:`result.thread`
-    // 那层没有这两项)。⚠️ 读出来叫 `reasoningEffort`,写回去只认 `effort` —— 名字不对称。
-    const resumedModel = String(resumed?.model ?? '').trim() || null
-    const resumedEffort = String(resumed?.reasoningEffort ?? '').trim() || null
-    // 这两个赋值排在 replayHistory 之后 —— 中间隔着一整段历史重放。宿主 load 超时会重发,
-    // 于是**过期的那一次**可能在新的一次已经写好之后才走到这里,用更旧的读数把它盖掉。
-    // 回包照旧要发(宿主还等着这个 id),但共享状态只让当前那一代写。
-    if (generation === loadGeneration) {
-      selectedModel = resumedModel
-      selectedEffort = resumedEffort
-      // 只记 provider 确实回报的档；目录探测失败时保留 thread/resume 给出的已知值。
-      // active profile 本身缺席则保持 null，模型与会话生命周期不依赖这项可选观测。
-      selectedPermissionProfile = requestedPermission?.mode
-        ?? modes?.selected
-        ?? permissionProfileId(activePermissionProfile)
-    }
-    const responseModes = permissionModesWithRequestedProfile(modes, requestedPermission?.mode)
-    const models = await modelCatalogOnce()
-    const resumedTurnId = activeTurnIdFromThread(resumed)
-    if (resumedTurnId) beginCycle(resumedTurnId)
-    sessionUpdate({ sessionUpdate: 'state_update', state: resumedTurnId ? 'running' : 'idle' })
-    const setup = {
-      configOptions: withModelConfigOptions(
-        withPermissionModeConfigOptions(resumed?.configOptions, responseModes),
-        resumedModel,
-        resumedEffort,
-        models
-      ),
-    }
-    // The thread and settings did recover. Keep those facts while refusing to claim known history.
+  }
+  if (requestedPermission) await applyRequestedPermission(requestedPermission)
+  markThreadEstablished(forked)
+  const activePermissionProfile = currentThreadProfile(forked)
+  const modes = await probePermissionModes(params.cwd, activePermissionProfile)
+  const responseModes = selectOpenedThread(forked, requestedPermission, modes, activePermissionProfile)
+  const models = await modelCatalogOnce()
+  respond(id, {
+    sessionId,
+    configOptions: withModelConfigOptions(
+      withPermissionModeConfigOptions(forked?.configOptions, responseModes),
+      selectedModel,
+      selectedEffort,
+      models
+    ),
+  })
+  // fork 是侧聊那条路 —— 它同样是一条用户会在里面打 `/` 的会话。漏了它,侧聊的面板就是空的
+  // (与「只在 new 里推、重开会话就空」是同一个形状,别只堵一半)。
+  void publishAvailableCommands(params.cwd, params.additionalDirectories)
+}
+
+function nativeThreadStartOptions(params, requestedPermission) {
+  return {
+    cwd: params.cwd,
+    ...(appServerThreadConfig ? { config: appServerThreadConfig } : {}),
+    ...(requestedPermission ? requestedPermission.threadStart : {}),
+    ...developerInstructionsFrom(params),
+  }
+}
+
+function recordOpenedSession(opened, operation, requested) {
+  sessionId = String(opened?.thread?.id ?? requested?.sessionId ?? '')
+  if (!sessionId) throw new Error(`local Codex thread/${operation} returned no thread id`)
+}
+
+function applyRequestedPermission(permission) {
+  return appRequest('thread/settings/update', {
+    threadId: sessionId,
+    permissions: permission.profile,
+    approvalsReviewer: permission.threadStart.approvalsReviewer,
+    approvalPolicy: permission.threadStart.approvalPolicy,
+  })
+}
+
+function markThreadEstablished(opened) {
+  historyCanRevert = opened?.thread?.historyMode === 'paginated' && !opened?.thread?.ephemeral
+  established = true
+}
+
+function currentThreadProfile(opened) {
+  return opened?.activePermissionProfile ?? opened?.thread?.activePermissionProfile
+}
+
+function threadSelectedProfile(requestedPermission, modes, activePermissionProfile) {
+  return requestedPermission?.mode ?? modes?.selected ?? permissionProfileId(activePermissionProfile)
+}
+
+function selectOpenedThread(opened, requestedPermission, modes, activePermissionProfile) {
+  selectedPermissionProfile = threadSelectedProfile(requestedPermission, modes, activePermissionProfile)
+  const responseModes = permissionModesWithRequestedProfile(modes, requestedPermission?.mode)
+  // 顶层的 `model` / `reasoningEffort` 才是这条线程当前生效的那一对(实测:`result.thread`
+  // 那层没有这两项)。⚠️ 读出来叫 `reasoningEffort`,写回去只认 `effort` —— 名字不对称。
+  selectedModel = String(opened?.model ?? '').trim() || null
+  selectedEffort = String(opened?.reasoningEffort ?? '').trim() || null
+  return responseModes
+}
+
+async function stopAcpBackgroundTask(id, params) {
+  const command = params.sessionId === sessionId && [...runningCommands.values()]
+    .find((entry) => entry.turnId === null && entry.processId === params.asyncTaskId)
+  respond(id, command ? await terminateCommand(command.processId) : { stopped: false })
+}
+
+async function listAcpSessions(id, params) {
+  const page = await readSessionList({ cursor: params.cursor ?? null })
+  respond(id, { sessions: (page.data ?? []).map(thread => ({ sessionId: thread.id, cwd: thread.cwd,
+    ...(thread.name || thread.preview ? { title: thread.name || thread.preview } : {}),
+    ...(thread.updatedAt ? { updatedAt: new Date(thread.updatedAt * 1000).toISOString() } : {}) })),
+    ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) })
+}
+
+function closeAcpSession(id, params) {
+  const requestedSessionId = String(params.sessionId ?? '')
+  if (!sessionId || requestedSessionId !== sessionId) {
+    respond(id, null, {
+      code: -32602,
+      message: `cannot close Codex session ${requestedSessionId || '(missing)'}; adapter owns ${sessionId || '(none)'}`,
+    })
+    return
+  }
+  // The ACP runtime releases this adapter's exclusive process lease after this response.
+  // Process teardown closes the app-server; do not resume/rejoin/unsubscribe another thread here.
+  respond(id, {})
+}
+
+async function newAcpSession(id, params) {
+  await startApp(params.mcpServers)
+  await requireCodexAccount()
+  const requestedPermission = codexThreadPermissionFrom(params)
+  const started = await startThread(nativeThreadStartOptions(params, requestedPermission))
+  recordOpenedSession(started, 'start')
+  markThreadEstablished(started)
+  const activePermissionProfile = currentThreadProfile(started)
+  const modes = await probePermissionModes(params.cwd, activePermissionProfile)
+  const responseModes = selectOpenedThread(started, requestedPermission, modes, activePermissionProfile)
+  const models = await modelCatalogOnce()
+  respond(id, {
+    sessionId,
+    availableCommands: CODEX_OWN_COMMANDS,
+    configOptions: withModelConfigOptions(
+      withPermissionModeConfigOptions(started?.configOptions, responseModes),
+      selectedModel,
+      selectedEffort,
+      models
+    ),
+  })
+  // 命令表在**回完 sessionId 之后**推:`session/update` 认 sessionId,先推客户端对不上号。
+  void publishAvailableCommands(params.cwd, params.additionalDirectories)
+}
+
+async function resumeAcpSession(id, params) {
+  // #980 先认请求要不要历史(ACP v2:不带 replayFrom = 不重放),认不了的游标当场拒,❌ 接回之后才报。
+  const replayRequest = resumeReplayRequest(params)
+  if (replayRequest.error) {
+    respond(id, undefined, replayRequest.error)
+    return
+  }
+  const generation = ++loadGeneration
+  const loadStartedAt = Date.now()
+  await startApp(params.mcpServers)
+  await requireCodexAccount()
+  const requestedPermission = codexThreadPermissionFrom(params)
+  // Codex resumes with the provider key saved in the rollout. Managed routes configure
+  // the shared key (and the old custom key) with the active endpoint and credentials.
+  // The host sends a history-preserving fork for switches that cannot resume safely.
+  const resumed = await appRequest('thread/resume', {
+    excludeTurns: true,
+    serviceTier: 'default',
+    threadId: params.sessionId,
+    cwd: params.cwd,
+    ...(appServerThreadConfig ? { config: appServerThreadConfig } : {}),
+    // 同 session/new:档位由 argv 单一决定。重开一个会话不该把它悄悄提到全权。
+    ...developerInstructionsFrom(params),
+  }, null) // A live resume stays restoring; EOF, protocol failure or host cancellation ends it.
+  recordOpenedSession(resumed, 'resume', params)
+  if (requestedPermission) await applyRequestedPermission(requestedPermission)
+  markThreadEstablished(resumed)
+  // 宿主可以明说不要历史:会话页的历史由宿主直接读记录文件补齐(#980),给它拉历史是纯粹的浪费,
+  // 还占着这次 load 的预算。说法有两种,都认 —— ACP v2 的「不带 replayFrom」,以及老宿主的
+  // `_meta.history.replay === false`。
+  const wantsReplay = replayRequest.replay
+  // 必须赶在 respond 之前:宿主拿到 load 的回包就退出 replaying 相位,之后到的历史不再算历史。
+  // 截止时刻从 load 起点算 —— thread/resume 花掉的时间已经在里面了,不能当它免费。
+  const replayDeadline = Math.min(
+    Date.now() + REPLAY_BUDGET_MS,
+    loadStartedAt + SESSION_LOAD_SOFT_BUDGET_MS,
+  )
+  let historyStatus = { status: 'omitted' }
+  if (!wantsReplay) {
+    // 不出声:这是宿主主动选的,不是出了岔子。
+  } else {
+    historyStatus = await replayHistoryWithinBudget(replayDeadline, () => replayHistory(sessionId, generation, replayDeadline))
     if (historyStatus.status === 'unknown') {
-      notify('session/update', { sessionId, update: { sessionUpdate: 'config_option_update', configOptions: setup.configOptions } })
+      process.stderr.write(`[codex-app-server-acp] History unknown: ${historyStatus.reason}\n`)
     }
-    respond(id, setup, historyStatus.status === 'unknown' ? historyUnknownError(sessionId, historyStatus.reason) : undefined)
-    if (routeSwitchNoticeFor === sessionId) {
-      routeSwitchNoticeFor = null
-      sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: ROUTE_SWITCH_SUMMARY_NOTICE })
+  }
+  const activePermissionProfile = currentThreadProfile(resumed)
+  const modes = await probePermissionModes(params.cwd, activePermissionProfile)
+  // 顶层的 `model` / `reasoningEffort` 才是这条线程当前生效的那一对(实测:`result.thread`
+  // 那层没有这两项)。⚠️ 读出来叫 `reasoningEffort`,写回去只认 `effort` —— 名字不对称。
+  const resumedModel = String(resumed?.model ?? '').trim() || null
+  const resumedEffort = String(resumed?.reasoningEffort ?? '').trim() || null
+  // 这两个赋值排在 replayHistory 之后 —— 中间隔着一整段历史重放。宿主 load 超时会重发,
+  // 于是**过期的那一次**可能在新的一次已经写好之后才走到这里,用更旧的读数把它盖掉。
+  // 回包照旧要发(宿主还等着这个 id),但共享状态只让当前那一代写。
+  if (generation === loadGeneration) {
+    selectedModel = resumedModel
+    selectedEffort = resumedEffort
+    // 只记 provider 确实回报的档；目录探测失败时保留 thread/resume 给出的已知值。
+    // active profile 本身缺席则保持 null，模型与会话生命周期不依赖这项可选观测。
+    selectedPermissionProfile = threadSelectedProfile(requestedPermission, modes, activePermissionProfile)
+  }
+  const responseModes = permissionModesWithRequestedProfile(modes, requestedPermission?.mode)
+  const models = await modelCatalogOnce()
+  const resumedTurnId = activeTurnIdFromThread(resumed)
+  if (resumedTurnId) beginCycle(resumedTurnId)
+  sessionUpdate({ sessionUpdate: 'state_update', state: resumedTurnId ? 'running' : 'idle' })
+  const setup = {
+    configOptions: withModelConfigOptions(
+      withPermissionModeConfigOptions(resumed?.configOptions, responseModes),
+      resumedModel,
+      resumedEffort,
+      models
+    ),
+  }
+  replyWithResumedHistory(id, setup, historyStatus)
+  if (routeSwitchNoticeFor === sessionId) {
+    routeSwitchNoticeFor = null
+    sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: ROUTE_SWITCH_SUMMARY_NOTICE })
+  }
+  // 重开的会话同样要报 —— 只在 new 里推的话,回到旧会话面板就是空的
+  // (opencode 的 anomalyco#18819 正是这个形状,❌ 别自己再造一个)。
+  void publishAvailableCommands(params.cwd, params.additionalDirectories)
+}
+
+function replyWithResumedHistory(id, setup, historyStatus) {
+  // The thread and settings did recover. Keep those facts while refusing to claim known history.
+  if (historyStatus.status === 'unknown') {
+    notify('session/update', { sessionId, update: { sessionUpdate: 'config_option_update', configOptions: setup.configOptions } })
+  }
+  respond(id, setup, historyStatus.status === 'unknown' ? historyUnknownError(sessionId, historyStatus.reason) : undefined)
+}
+
+async function steerAcpSession(id, params) {
+  let outcome = 'promptRequired'
+  const turnId = activeCycle?.turnId
+  if (turnId) {
+    try {
+      await appRequest('turn/steer', { threadId: sessionId, input: promptInputItems(params.prompt),
+        expectedTurnId: turnId, clientUserMessageId: `gugu-steer:${randomUUID()}` })
+      outcome = 'injected'
+    } catch (error) {
+      if (error.code !== -32600) throw error
     }
-    // 重开的会话同样要报 —— 只在 new 里推的话,回到旧会话面板就是空的
-    // (opencode 的 anomalyco#18819 正是这个形状,❌ 别自己再造一个)。
-    void publishAvailableCommands(params.cwd, params.additionalDirectories)
+  }
+  respond(id, { outcome })
+}
+
+function goalCommandOfPrompt(prompt) {
+  const lead = prompt?.[0]
+  return lead?.type === 'text' ? parseGoalCommand(String(lead.text ?? '')) : null
+}
+
+async function promptAcpSession(id, params) {
+  if (revertingHistory) throw new Error('Conversation revert is in progress')
+  if (!sessionId) throw new Error('no local Codex session')
+  const input = promptInputItems(params.prompt)
+  // Register before the first await: a `session/cancel` that lands while native auth is being confirmed
+  // (an HTTP round trip) must find this request, or the cancel is lost and the prompt still starts a turn.
+  const insertion = expectPromptInsertion(id, params.prompt)
+  await nativeAuthSession?.ensure()
+  throwIfInsertionCancelled(insertion)
+  // The host puts a command in the first block and any context after it (cell `leadsWithCommand`): the goal is that block.
+  const goalCommand = goalCommandOfPrompt(params.prompt)
+  if (goalCommand) {
+    const goal = await runGoalCommand(goalCommand, insertion)
+    // Codex keeps the goal, not the line the person typed: the host journals that line (`UNRECORDED_PROMPT`).
+    await receipt(id, insertion, '', { [UNRECORDED_PROMPT]: true })
+    // @@@goal-command-ends - a goal command is not a turn. The host holds this input's work open until the agent
+    // reports idle; Codex opens a turn of its own only for a goal left active (set, resume), and a running turn reports
+    // its own idle. Anything else (show, clear, pause) ends here as a finished turn does, or the session stays working
+    // with nothing for Stop to cancel and every later message waits behind it.
+    if (!activeCycle && goal?.status !== 'active') sessionUpdate({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' })
     return
   }
-  if (method === '_session/steering') {
-    let outcome = 'promptRequired'
-    const turnId = activeCycle?.turnId
-    if (turnId) {
-      try {
-        await appRequest('turn/steer', { threadId: sessionId, input: promptInputItems(params.prompt),
-          expectedTurnId: turnId, clientUserMessageId: `gugu-steer:${randomUUID()}` })
-        outcome = 'injected'
-      } catch (error) {
-        if (error.code !== -32600) throw error
-      }
-    }
-    respond(id, { outcome })
-    return
-  }
-  if (method === 'session/prompt') {
-    if (revertingHistory) throw new Error('Conversation revert is in progress')
-    if (!sessionId) throw new Error('no local Codex session')
-    const input = promptInputItems(params.prompt)
-    // Register before the first await: a `session/cancel` that lands while native auth is being confirmed
-    // (an HTTP round trip) must find this request, or the cancel is lost and the prompt still starts a turn.
-    const insertion = expectPromptInsertion(id, params.prompt)
-    await nativeAuthSession?.ensure()
-    throwIfInsertionCancelled(insertion)
-    // The host puts a command in the first block and any context after it (cell `leadsWithCommand`): the goal is that block.
-    const lead = params.prompt?.[0]
-    const goalCommand = lead?.type === 'text' ? parseGoalCommand(String(lead.text ?? '')) : null
-    if (goalCommand) {
-      const goal = await runGoalCommand(goalCommand, insertion)
-      // Codex keeps the goal, not the line the person typed: the host journals that line (`UNRECORDED_PROMPT`).
+  if (joinPromptText(params.prompt).trim() === '/compact') {
+    if (activeCycle || compactInsertion) throw new Error('local Codex cannot compact while foreground work is active')
+    compactInsertion = insertion
+    try {
+      await appRequest('thread/compact/start', { threadId: sessionId })
+      // Codex records the compaction, not the line the person typed: the host journals that line, as for `/goal`.
       await receipt(id, insertion, '', { [UNRECORDED_PROMPT]: true })
-      // @@@goal-command-ends - a goal command is not a turn. The host holds this input's work open until the agent
-      // reports idle; Codex opens a turn of its own only for a goal left active (set, resume), and a running turn reports
-      // its own idle. Anything else (show, clear, pause) ends here as a finished turn does, or the session stays working
-      // with nothing for Stop to cancel and every later message waits behind it.
-      if (!activeCycle && goal?.status !== 'active') sessionUpdate({ sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' })
-      return
+    } finally {
+      if (compactInsertion === insertion) compactInsertion = null
     }
-    if (joinPromptText(params.prompt).trim() === '/compact') {
-      if (activeCycle || compactInsertion) throw new Error('local Codex cannot compact while foreground work is active')
-      compactInsertion = insertion
-      try {
-        await appRequest('thread/compact/start', { threadId: sessionId })
-        // Codex records the compaction, not the line the person typed: the host journals that line, as for `/goal`.
-        await receipt(id, insertion, '', { [UNRECORDED_PROMPT]: true })
-      } finally {
-        if (compactInsertion === insertion) compactInsertion = null
-      }
-      return
-    }
-    throwIfInsertionCancelled(insertion)
-    const tier = codexTierForTurn((await modelCatalogOnce()).find((model) => model.id === selectedModel), selectedFastMode)
-    const started = await appRequest('turn/start', { threadId: sessionId, input,
-      serviceTierForTurn: tier, clientUserMessageId: insertion.clientId })
-    const turnId = String(started?.turn?.id ?? '')
-    if (!turnId) throw new Error('local Codex turn/start returned no turn id')
-    if (insertion.cancelled && activeCycle?.turnId === turnId) await cancelTurn(turnId)
-    throwIfInsertionCancelled(insertion)
-    await receipt(id, insertion, turnId)
     return
   }
-  if (method === 'session/set_config_option') {
-    // @@@codex-mode-switch — 会话中途切权限档。此前**根本没有这个分支**,于是用户在下拉里
-    // 选一档就掉到下面那条 -32601,界面上显示 "Failed to change session mode":
-    // 档位列得出来、切不动。
-    if (!established) throw new Error('no local Codex session')
-    if (params.type !== 'id') throw new Error('Codex config options require an id value')
-    const configId = String(params.configId ?? '')
+  throwIfInsertionCancelled(insertion)
+  const tier = codexTierForTurn((await modelCatalogOnce()).find((model) => model.id === selectedModel), selectedFastMode)
+  const started = await appRequest('turn/start', { threadId: sessionId, input,
+    serviceTierForTurn: tier, clientUserMessageId: insertion.clientId })
+  const turnId = String(started?.turn?.id ?? '')
+  if (!turnId) throw new Error('local Codex turn/start returned no turn id')
+  if (insertion.cancelled && activeCycle?.turnId === turnId) await cancelTurn(turnId)
+  throwIfInsertionCancelled(insertion)
+  await receipt(id, insertion, turnId)
+}
 
-    if (configId === 'fast') {
-      const value = String(params.value ?? '')
-      const models = await modelCatalogOnce()
-      if (!['on', 'off'].includes(value) || !codexFastTier(models.find((model) => model.id === selectedModel))) {
-        respond(id, null, { code: -32602, message: 'Fast is not available for the current Codex model' })
-        return
-      }
-      selectedFastMode = value === 'on'
-      const modes = await probePermissionModes(null, selectedPermissionProfile)
-      respond(id, { configOptions: withModelConfigOptions(withPermissionModeConfigOptions(null, modes), selectedModel, selectedEffort, models) })
-      return
-    }
+async function setAcpConfigOption(id, params) {
+  // @@@codex-mode-switch — 会话中途切权限档。此前**根本没有这个分支**,于是用户在下拉里
+  // 选一档就掉到下面那条 -32601,界面上显示 "Failed to change session mode":
+  // 档位列得出来、切不动。
+  if (!established) throw new Error('no local Codex session')
+  if (params.type !== 'id') throw new Error('Codex config options require an id value')
+  const configId = String(params.configId ?? '')
 
-    // ── model / effort ────────────────────────────────────────────────────────
-    //
-    // ⚠️ `thread/settings/update` 对**不认识的键**和**不认识的值**一律沉默:实测传
-    //    `{model:'__definitely-not-a-model__'}` 回 `{}`,传 `{reasoningEffort:'high'}`
-    //    也回 `{}` 但那一轮照旧跑 low(正确的键是 `effort`)。⇒ 「回包没报错」在这里
-    //    完全不是判据,校验只能由这一侧做,不认识的当场 -32602 fail loud。
-    if (configId === 'model' || configId === 'effort') {
-      const wantedValue = String(params.value ?? '').trim()
-      const models = await modelCatalogOnce()
-      if (models.length === 0) {
-        respond(id, null, {
-          code: -32603,
-          message: 'local Codex model/list is unavailable; cannot apply a model or reasoning effort',
-        })
-        return
-      }
-      if (configId === 'model') {
-        if (!models.some((model) => model.id === wantedValue)) {
-          respond(id, null, {
-            code: -32602,
-            message: `unknown model: ${wantedValue}; local Codex offers ${models
-              .map((model) => model.id)
-              .join(', ')}`,
-            data: {
-              kind: 'model-unavailable',
-              requestedValue: wantedValue,
-            },
-          })
-          return
-        }
-        await appRequest('thread/settings/update', { threadId: sessionId, model: wantedValue })
-        selectedModel = wantedValue
-        // 换模型可能把当前档带出新模型的支持范围(真机实测:sol/terra 到 `ultra`,luna 到 `max`,
-        // 5.5/5.2 只到 `xhigh` —— 三种不同的档位表)。带不动就落到**最近**的一档,
-        // ❌ 不留一个这台 codex 在这个模型上并不接受的档在界面上。
-        const nextEfforts = models.find((model) => model.id === wantedValue)?.efforts ?? []
-        if (selectedEffort && !nextEfforts.includes(selectedEffort)) {
-          selectedEffort = nearestSupportedEffort(selectedEffort, nextEfforts)
-          if (selectedEffort) {
-            await appRequest('thread/settings/update', { threadId: sessionId, effort: selectedEffort })
-          }
-        }
-      } else {
-        const efforts = models.find((model) => model.id === selectedModel)?.efforts ?? []
-        if (!efforts.includes(wantedValue)) {
-          respond(id, null, {
-            code: -32602,
-            message: `unknown reasoning effort: ${wantedValue}; model ${selectedModel} offers ${efforts.join(', ')}`,
-          })
-          return
-        }
-        // ⚠️ 键名是 `effort`。`reasoningEffort` / `reasoning_effort` 都被静默忽略
-        //    —— 只有真机 rollout 对照才看得出来,别照 thread/start 报出来的那个名字写。
-        await appRequest('thread/settings/update', { threadId: sessionId, effort: wantedValue })
-        selectedEffort = wantedValue
-      }
-      const modes = await probePermissionModes(null, selectedPermissionProfile)
-      respond(id, {
-        configOptions: withModelConfigOptions(
-          withPermissionModeConfigOptions(null, modes),
-          selectedModel,
-          selectedEffort,
-          models
-        ),
-      })
-      return
-    }
+  if (configId === 'fast') return setAcpFastOption(id, params)
 
-    if (configId !== 'mode') {
-      respond(id, null, { code: -32602, message: `unsupported configId: ${configId}` })
-      return
-    }
-    const wanted = String(params.value ?? '').trim()
-    // ⚠️ 用**当前档**去列表,❌ 不能用 wanted:loadPermissionModes() 会把传进去的「当前档」
-    //    兜底追加进 available(codex 没列出来时也保证界面能显示它所处的档)。当前档未知时传 null,
-    //    让 permissionProfile/list 本身做白名单；拿 wanted 冒充当前档会让校验永远通过。
-    const modes = await loadPermissionModes(null, selectedPermissionProfile)
-    // ❌ 不接受一个这台 codex 并不认识的档。thread/settings/update 是 partial update,
-    //    省略即不改;传个它不认识的值,失败会浮到一个跟"切档"毫无关系的地方。这里当场 fail loud。
-    if (wanted && !modes.available.some((mode) => mode.id === wanted)) {
+  // ── model / effort ────────────────────────────────────────────────────────
+  //
+  // ⚠️ `thread/settings/update` 对**不认识的键**和**不认识的值**一律沉默:实测传
+  //    `{model:'__definitely-not-a-model__'}` 回 `{}`,传 `{reasoningEffort:'high'}`
+  //    也回 `{}` 但那一轮照旧跑 low(正确的键是 `effort`)。⇒ 「回包没报错」在这里
+  //    完全不是判据,校验只能由这一侧做,不认识的当场 -32602 fail loud。
+  if (configId === 'model' || configId === 'effort') return setAcpModelOption(id, params, configId)
+
+  if (configId !== 'mode') {
+    respond(id, null, { code: -32602, message: `unsupported configId: ${configId}` })
+    return
+  }
+  const wanted = String(params.value ?? '').trim()
+  // ⚠️ 用**当前档**去列表,❌ 不能用 wanted:loadPermissionModes() 会把传进去的「当前档」
+  //    兜底追加进 available(codex 没列出来时也保证界面能显示它所处的档)。当前档未知时传 null,
+  //    让 permissionProfile/list 本身做白名单；拿 wanted 冒充当前档会让校验永远通过。
+  const modes = await loadPermissionModes(null, selectedPermissionProfile)
+  // ❌ 不接受一个这台 codex 并不认识的档。thread/settings/update 是 partial update,
+  //    省略即不改;传个它不认识的值,失败会浮到一个跟"切档"毫无关系的地方。这里当场 fail loud。
+  if (wanted && !modes.available.some((mode) => mode.id === wanted)) {
+    respond(id, null, {
+      code: -32602,
+      message: `unknown permission profile: ${wanted}; local Codex offers ${modes.available
+        .map((mode) => mode.id)
+        .join(', ')}`,
+    })
+    return
+  }
+  // codex app-server 的 `thread/settings/update`:给**已加载**线程排队一次 next-turn
+  // 设置的部分更新,不起轮次、不加 transcript 条目(app-server README)。
+  // `permissions` selects the sandbox profile; approvalPolicy must change with it.
+  // ⚠️ 它只认内存里的线程(load_thread → get_thread 只查内存表),所以必须在
+  //    thread/start / thread/resume 之后调用,established 那个前置判断不能去掉。
+  const mode = Object.entries(CODEX_PERMISSION_MODES).find(([, profile]) => profile.id === wanted)?.[0]
+  const autonomy = CODEX_AUTONOMY_BY_MODE[mode]
+  await appRequest('thread/settings/update', {
+    threadId: sessionId,
+    permissions: mode === 'ai-review' ? ':workspace' : wanted,
+    ...(autonomy ? { approvalPolicy: autonomy.approvalPolicy, approvalsReviewer: autonomy.approvalsReviewer } : {}),
+  })
+  selectedPermissionProfile = wanted || null
+  // 切权限档的回包也要带上 model / thought_level 两组 —— 只回 mode 一组,
+  // 宿主的 deriveConfigGroups 会把没报的那两组读成 null,界面上模型与推理档当场消失。
+  respond(id, {
+    configOptions: withModelConfigOptions(
+      ensurePermissionModeConfigOptions(null, selectedPermissionProfile, modes.available),
+      selectedModel,
+      selectedEffort,
+      await modelCatalogOnce()
+    ),
+  })
+}
+
+async function setAcpFastOption(id, params) {
+  const value = String(params.value ?? '')
+  const models = await modelCatalogOnce()
+  if (!['on', 'off'].includes(value) || !codexFastTier(models.find((model) => model.id === selectedModel))) {
+    respond(id, null, { code: -32602, message: 'Fast is not available for the current Codex model' })
+    return
+  }
+  selectedFastMode = value === 'on'
+  const modes = await probePermissionModes(null, selectedPermissionProfile)
+  respond(id, { configOptions: withModelConfigOptions(withPermissionModeConfigOptions(null, modes), selectedModel, selectedEffort, models) })
+}
+
+async function setAcpModelOption(id, params, configId) {
+  const wantedValue = String(params.value ?? '').trim()
+  const models = await modelCatalogOnce()
+  if (models.length === 0) {
+    respond(id, null, {
+      code: -32603,
+      message: 'local Codex model/list is unavailable; cannot apply a model or reasoning effort',
+    })
+    return
+  }
+  if (configId === 'model') {
+    if (!models.some((model) => model.id === wantedValue)) {
       respond(id, null, {
         code: -32602,
-        message: `unknown permission profile: ${wanted}; local Codex offers ${modes.available
-          .map((mode) => mode.id)
+        message: `unknown model: ${wantedValue}; local Codex offers ${models
+          .map((model) => model.id)
           .join(', ')}`,
+        data: {
+          kind: 'model-unavailable',
+          requestedValue: wantedValue,
+        },
       })
       return
     }
-    // codex app-server 的 `thread/settings/update`:给**已加载**线程排队一次 next-turn
-    // 设置的部分更新,不起轮次、不加 transcript 条目(app-server README)。
-    // `permissions` selects the sandbox profile; approvalPolicy must change with it.
-    // ⚠️ 它只认内存里的线程(load_thread → get_thread 只查内存表),所以必须在
-    //    thread/start / thread/resume 之后调用,established 那个前置判断不能去掉。
-    const mode = Object.entries(CODEX_PERMISSION_MODES).find(([, profile]) => profile.id === wanted)?.[0]
-    const autonomy = CODEX_AUTONOMY_BY_MODE[mode]
-    await appRequest('thread/settings/update', {
-      threadId: sessionId,
-      permissions: mode === 'ai-review' ? ':workspace' : wanted,
-      ...(autonomy ? { approvalPolicy: autonomy.approvalPolicy, approvalsReviewer: autonomy.approvalsReviewer } : {}),
-    })
-    selectedPermissionProfile = wanted || null
-    // 切权限档的回包也要带上 model / thought_level 两组 —— 只回 mode 一组,
-    // 宿主的 deriveConfigGroups 会把没报的那两组读成 null,界面上模型与推理档当场消失。
-    respond(id, {
-      configOptions: withModelConfigOptions(
-        ensurePermissionModeConfigOptions(null, selectedPermissionProfile, modes.available),
-        selectedModel,
-        selectedEffort,
-        await modelCatalogOnce()
-      ),
-    })
-    return
+    await appRequest('thread/settings/update', { threadId: sessionId, model: wantedValue })
+    selectedModel = wantedValue
+    // 换模型可能把当前档带出新模型的支持范围(真机实测:sol/terra 到 `ultra`,luna 到 `max`,
+    // 5.5/5.2 只到 `xhigh` —— 三种不同的档位表)。带不动就落到**最近**的一档,
+    // ❌ 不留一个这台 codex 在这个模型上并不接受的档在界面上。
+    const nextEfforts = models.find((model) => model.id === wantedValue)?.efforts ?? []
+    if (selectedEffort && !nextEfforts.includes(selectedEffort)) {
+      selectedEffort = nearestSupportedEffort(selectedEffort, nextEfforts)
+      if (selectedEffort) {
+        await appRequest('thread/settings/update', { threadId: sessionId, effort: selectedEffort })
+      }
+    }
+  } else {
+    const efforts = models.find((model) => model.id === selectedModel)?.efforts ?? []
+    if (!efforts.includes(wantedValue)) {
+      respond(id, null, {
+        code: -32602,
+        message: `unknown reasoning effort: ${wantedValue}; model ${selectedModel} offers ${efforts.join(', ')}`,
+      })
+      return
+    }
+    // ⚠️ 键名是 `effort`。`reasoningEffort` / `reasoning_effort` 都被静默忽略
+    //    —— 只有真机 rollout 对照才看得出来,别照 thread/start 报出来的那个名字写。
+    await appRequest('thread/settings/update', { threadId: sessionId, effort: wantedValue })
+    selectedEffort = wantedValue
   }
-  respond(id, null, { code: -32601, message: `unsupported ACP method: ${method}` })
+  const modes = await probePermissionModes(null, selectedPermissionProfile)
+  respond(id, {
+    configOptions: withModelConfigOptions(
+      withPermissionModeConfigOptions(null, modes),
+      selectedModel,
+      selectedEffort,
+      models
+    ),
+  })
 }
 
 function handleAcpNotification(message) {

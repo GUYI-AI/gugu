@@ -19,22 +19,14 @@ interface MentionRankingContext {
 
 const DAY = 86_400_000
 
-/**
- * Rank only the supplied addressable roster, using known local history, never fetching older messages. Where none of
- * that tells two apart, the agent order decides (`activityMs`, compareByRecentActivity: last interaction, else when
- * made); people and agents it does not know (0) keep the roster's order.
- */
-export function rankMentionCandidates<T extends MentionCandidate>(
-  candidates: readonly T[], query: string, context: MentionRankingContext,
-): T[] {
-  const { chatId, currentUserId, participantIds, projectMemberIds, replyToMessageId, activityMs, now } = context
-  const messages = context.messages.filter((message) => message.chat_id === chatId && message.seq >= 0
+function availableMentionHistory(messages: readonly HistoryMessage[], chatId: MentionRankingContext['chatId']): HistoryMessage[] {
+  return messages.filter((message) => message.chat_id === chatId && message.seq >= 0
     && !message.local_send_state && !message.retracted_at && message.content_type !== 'system'
     && Number.isFinite(Date.parse(message.created_at)))
-  const byId = new Map(messages.map((message) => [message.id, message]))
-  const replyTargetId = replyToMessageId ? byId.get(replyToMessageId)?.sender_user_id : null
-  const participants = new Set(participantIds)
-  const projectMembers = new Set(projectMemberIds)
+}
+
+function collectMentionTimes(messages: readonly HistoryMessage[], byId: ReadonlyMap<string, HistoryMessage>,
+  currentUserId: MentionRankingContext['currentUserId']): { lastSpoke: Map<string, number>; lastAddressed: Map<string, number> } {
   const lastSpoke = new Map<string, number>()
   const lastAddressed = new Map<string, number>()
   const remember = (times: Map<string, number>, id: string | null | undefined, at: number) => {
@@ -49,6 +41,24 @@ export function rankMentionCandidates<T extends MentionCandidate>(
       ?? (message.reply_to_message_id ? byId.get(message.reply_to_message_id)?.sender_user_id : null)
     remember(lastAddressed, repliedTo, at)
   }
+  return { lastSpoke, lastAddressed }
+}
+
+/**
+ * Rank only the supplied addressable roster, using known local history, never fetching older messages. Where none of
+ * that tells two apart, the agent order decides (`activityMs`, compareByRecentActivity: last interaction, else when
+ * made); people and agents it does not know (0) keep the roster's order.
+ */
+export function rankMentionCandidates<T extends MentionCandidate>(
+  candidates: readonly T[], query: string, context: MentionRankingContext,
+): T[] {
+  const { chatId, currentUserId, participantIds, projectMemberIds, replyToMessageId, activityMs, now } = context
+  const messages = availableMentionHistory(context.messages, chatId)
+  const byId = new Map(messages.map((message) => [message.id, message]))
+  const replyTargetId = replyToMessageId ? byId.get(replyToMessageId)?.sender_user_id : null
+  const participants = new Set(participantIds)
+  const projectMembers = new Set(projectMemberIds)
+  const { lastSpoke, lastAddressed } = collectMentionTimes(messages, byId, currentUserId)
   const decay = (at: number | undefined, halfLife: number) => at === undefined ? 0 : 2 ** (-Math.max(0, now - at) / halfLife)
   return candidates
     .map((candidate, index) => ({

@@ -1,3 +1,4 @@
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { archiveIdentity } from '@gugu/core/cloud/agentIdentityRemoval'
 import { getLocaleSnapshot } from '@/i18n'
 import { identityDb, getCurrentAuthUserId } from '../supabase'
@@ -53,7 +54,7 @@ export async function startProvisionOperation(
   memoryContent?: Record<string, AgentMemoryContentInput>,
   choice?: AgentCreateChoice,
 ): Promise<AgentProvisionOperation> {
-  const { data, error } = await identityDb.rpc('start_agent_provision_operation', {
+  const { data, error }: PostgrestSingleResponse<unknown> = await identityDb.rpc('start_agent_provision_operation', {
     p_operation_id: operationId,
     p_device_id: deviceId,
     p_blueprint: blueprint,
@@ -81,7 +82,7 @@ async function importAgentProvisionHistory(
   provisionId: string,
   payload: AgentHistoryImportInput,
 ): Promise<string> {
-  const { data, error } = await identityDb.rpc('import_agent_provision_history', {
+  const { data, error }: PostgrestSingleResponse<unknown> = await identityDb.rpc('import_agent_provision_history', {
     p_provision_id: provisionId,
     p_payload: {
       title: payload.title ?? null,
@@ -102,7 +103,7 @@ async function importAgentProvisionHistory(
 // failed retries (retryProvisionIds), under the DB operation-row lock + concurrency budget. prepare rejects a
 // direct 'queued'/'failed' row — so a failed-member retry MUST route through here, never straight to prepare.
 export async function claimProvisionSlots(operationId: string, limit?: number, retryProvisionIds?: string[]): Promise<AgentProvision[]> {
-  const { data, error } = await identityDb.rpc('claim_provision_slots', {
+  const { data, error }: PostgrestSingleResponse<unknown> = await identityDb.rpc('claim_provision_slots', {
     p_operation_id: operationId,
     p_limit: limit ?? null,
     p_retry_provision_ids: retryProvisionIds && retryProvisionIds.length > 0 ? retryProvisionIds : null,
@@ -114,7 +115,7 @@ export async function claimProvisionSlots(operationId: string, limit?: number, r
 // prepare only ADVANCES a pre-existing member row (start_agent_provision_operation created every member).
 // The params come straight off the claimed row, so the server-derived hash always matches the stored one.
 async function prepareClaimedMember(row: AgentProvision): Promise<AgentProvision> {
-  const { data, error } = await identityDb.rpc('prepare_agent_provision', {
+  const { data, error }: PostgrestSingleResponse<unknown> = await identityDb.rpc('prepare_agent_provision', {
     p_provision_id: row.id,
     p_operation_id: row.operation_id,
     p_member_key: row.member_key,
@@ -134,7 +135,7 @@ async function prepareClaimedMember(row: AgentProvision): Promise<AgentProvision
 }
 
 async function settleProvisionTerminal(provisionId: string): Promise<AgentProvision> {
-  const { data, error } = await identityDb.rpc('settle_agent_provision_terminal', {
+  const { data, error }: PostgrestSingleResponse<unknown> = await identityDb.rpc('settle_agent_provision_terminal', {
     p_provision_id: provisionId,
   })
   if (error) throw new Error(error.message)
@@ -144,7 +145,7 @@ async function settleProvisionTerminal(provisionId: string): Promise<AgentProvis
 }
 
 async function completeProvision(provisionId: string): Promise<CompleteAgentProvisionResult> {
-  const { data, error } = await identityDb.rpc('complete_agent_provision', {
+  const { data, error }: PostgrestSingleResponse<unknown> = await identityDb.rpc('complete_agent_provision', {
     p_provision_id: provisionId,
   })
   if (error) throw new Error(error.message)
@@ -155,7 +156,7 @@ async function completeProvision(provisionId: string): Promise<CompleteAgentProv
 
 // finalize_agent_team RETURNS chat.chats — the one group row for the whole team.
 export async function finalizeAgentTeam(operationId: string): Promise<{ id: string } & Record<string, unknown>> {
-  const { data, error } = await identityDb.rpc('finalize_agent_team', { p_operation_id: operationId })
+  const { data, error }: PostgrestSingleResponse<unknown> = await identityDb.rpc('finalize_agent_team', { p_operation_id: operationId })
   if (error) throw new Error(error.message)
   const group = firstRow<{ id: string } & Record<string, unknown>>(data)
   if (!group?.id) throw new Error('finalize_agent_team returned no group')
@@ -171,7 +172,7 @@ export async function cancelProvisionOperation(operationId: string): Promise<voi
 // postconditions (identity removed AND no runtime AND no live command — see team-provision).
 // It is the authority on convergence; the renderer never asserts "cancelled" on its own.
 export async function settleProvisionCancellation(operationId: string): Promise<AgentProvisionOperation> {
-  const { data, error } = await identityDb.rpc('settle_provision_cancellation', { p_operation_id: operationId })
+  const { data, error }: PostgrestSingleResponse<unknown> = await identityDb.rpc('settle_provision_cancellation', { p_operation_id: operationId })
   if (error) throw new Error(error.message)
   const op = firstRow<AgentProvisionOperation>(data)
   if (!op) throw new Error(`settle_provision_cancellation returned no operation for ${operationId}`)
@@ -196,7 +197,7 @@ export async function defaultRemoveOwnedAgent(agentUserId: string): Promise<void
 // ── read / rediscovery helpers (owner-scoped by RLS SELECT) ─────────────────────────────────────────────
 
 export async function getProvisionOperation(operationId: string): Promise<AgentProvisionOperation | null> {
-  const { data, error } = await identityDb
+  const { data, error }: PostgrestSingleResponse<unknown> = await identityDb
     .from('agent_provision_operations')
     .select('*')
     .eq('id', operationId)
@@ -206,7 +207,7 @@ export async function getProvisionOperation(operationId: string): Promise<AgentP
 }
 
 export async function getProvision(provisionId: string): Promise<AgentProvision | null> {
-  const { data, error } = await identityDb
+  const { data, error }: PostgrestSingleResponse<unknown> = await identityDb
     .from('agent_provisions')
     .select('*')
     .eq('id', provisionId)
@@ -423,7 +424,7 @@ const hasOnlyKeys = (r: Record<string, unknown>, allowed: Set<string>): boolean 
 
 const isProviderSet = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length > 0
-  && v.every((s) => MEMORY_PROVIDERS.includes(s as string))
+  && v.every((s: unknown) => MEMORY_PROVIDERS.includes(s as string))
   && new Set(v as string[]).size === v.length   // a repeated provider is corrupt, not a harmless duplicate
 
 function isMemorySourceRefWellFormed(x: unknown): boolean {
@@ -496,7 +497,7 @@ function isBlueprintWellFormed(x: unknown): boolean {
   if (!Array.isArray(b.members) || b.members.length === 0) return false
   if (b.kind === 'single' && b.members.length !== 1) return false
   if (b.kind === 'team' && !(isNonEmptyStr(b.group_chat_id) && isStr(b.team_name) && isStr(b.group_prompt))) return false
-  return b.members.every((mem) => isBlueprintMemberWellFormed(mem, b.kind as 'single' | 'team'))
+  return b.members.every((mem: unknown) => isBlueprintMemberWellFormed(mem, b.kind as 'single' | 'team'))
 }
 function isAgentCreateChoice(value: unknown): value is AgentCreateChoice {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
@@ -518,7 +519,7 @@ function isProvisionResumeRecord(x: unknown): x is ProvisionResumeRecord {
     Array.isArray(r.members) &&
     r.members.length > 0 &&
     // each ref is validated against ITS blueprint member (matched by member_key) so intent correspondence holds
-    r.members.every((ref) => {
+    r.members.every((ref: unknown) => {
       const key = (ref as Record<string, unknown> | null)?.memberKey
       const bpm = ((r.blueprint as Record<string, unknown>).members as Record<string, unknown>[])
         .find((m) => m.member_key === key)
@@ -578,7 +579,7 @@ function createResumeStore(prefix: string): ProvisionResumeStore {
       if (!Array.isArray(arr)) {
         throw new Error(`resume store for ${ownerUserId} is corrupt (not an array) — refusing to read/overwrite (preserve + explicit repair required)`)
       }
-      const malformed = arr.filter((r) => !isProvisionResumeRecord(r)).length
+      const malformed = arr.filter((r: unknown) => !isProvisionResumeRecord(r)).length
       if (malformed > 0) {
         throw new Error(`resume store for ${ownerUserId} has ${malformed} malformed record(s) — refusing to silently drop (preserve + explicit repair required)`)
       }

@@ -1,3 +1,4 @@
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { dataClient, getCurrentAuthUserId } from '../supabase'
 
 export interface ReferralSummary {
@@ -39,7 +40,7 @@ function readReferralSummary(value: unknown): ReferralSummary {
 
 export async function getMyReferral(expectedUserId: string): Promise<ReferralSummary> {
   if (await getCurrentAuthUserId() !== expectedUserId) throw new Error('Referral account changed')
-  const { data, error } = await dataClient.schema('billing').rpc('referral_me')
+  const { data, error }: PostgrestSingleResponse<unknown> = await dataClient.schema('billing').rpc('referral_me')
   if (error) throw error
   if (await getCurrentAuthUserId() !== expectedUserId) throw new Error('Referral account changed')
   return readReferralSummary(data)
@@ -47,7 +48,7 @@ export async function getMyReferral(expectedUserId: string): Promise<ReferralSum
 
 export async function claimMyReferral(expectedUserId: string, code: string): Promise<string> {
   if (await getCurrentAuthUserId() !== expectedUserId) throw new Error('Referral account changed')
-  const { data, error } = await dataClient.schema('billing').rpc('referral_claim', { p_code: code })
+  const { data, error }: PostgrestSingleResponse<unknown> = await dataClient.schema('billing').rpc('referral_claim', { p_code: code })
   if (error) throw error
   if (await getCurrentAuthUserId() !== expectedUserId) throw new Error('Referral account changed')
   const status = (data as { status?: unknown } | null)?.status
@@ -69,7 +70,7 @@ export interface ReferralActivityItem {
 interface ReferralActivityPage { status: 'ok'; items: ReferralActivityItem[]; next_cursor: string | null }
 export async function getMyReferralActivity(expectedUserId: string, cursor: string | null): Promise<ReferralActivityPage> {
   if (await getCurrentAuthUserId() !== expectedUserId) throw new Error('Referral account changed')
-  const { data, error } = await dataClient.schema('billing').rpc('referral_activity', { p_cursor: cursor, p_limit: 30 })
+  const { data, error }: PostgrestSingleResponse<unknown> = await dataClient.schema('billing').rpc('referral_activity', { p_cursor: cursor, p_limit: 30 })
   if (error) throw error
   if (await getCurrentAuthUserId() !== expectedUserId) throw new Error('Referral account changed')
   const page = data as ReferralActivityPage | null

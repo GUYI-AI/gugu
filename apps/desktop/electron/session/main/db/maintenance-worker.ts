@@ -32,6 +32,6 @@ if (parentPort) {
   const port = parentPort;
   void maintainDatabases(workerData as MaintenanceJob).then(
     readings => { port.postMessage(readings); port.close(); },
-    error => { port.postMessage([{ path: '', error: String(error) }]); port.close(); },
+    (error: unknown) => { port.postMessage([{ path: '', error: String(error) }]); port.close(); },
   );
 }

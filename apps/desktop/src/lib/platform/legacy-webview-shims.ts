@@ -19,40 +19,48 @@ function cloneInto(value: unknown, seen: Map<object, unknown>): unknown {
   if (value instanceof Date) return new Date(value.getTime())
   if (value instanceof RegExp) return new RegExp(value.source, value.flags)
   if (value instanceof ArrayBuffer) { const copy = value.slice(0); seen.set(value, copy); return copy }
-  if (ArrayBuffer.isView(value)) {
-    const buffer = cloneInto(value.buffer, seen) as ArrayBuffer
-    const copy = value instanceof DataView
-      ? new DataView(buffer, value.byteOffset, value.byteLength)
-      : new (value.constructor as new (b: ArrayBuffer, o: number, l: number) => ArrayBufferView)(
-        buffer, value.byteOffset, (value as unknown as { length: number }).length)
-    seen.set(value, copy)
-    return copy
-  }
-  if (value instanceof Map) {
-    const copy = new Map()
-    seen.set(value, copy)
-    for (const [k, v] of value) copy.set(cloneInto(k, seen), cloneInto(v, seen))
-    return copy
-  }
-  if (value instanceof Set) {
-    const copy = new Set()
-    seen.set(value, copy)
-    for (const v of value) copy.add(cloneInto(v, seen))
-    return copy
-  }
-  if (value instanceof Error) {
-    // Like native structured clone: only the standard error types survive by name; anything else, a subclass
-    // included, comes back as a plain Error. No foreign constructor is ever called.
-    const copy = new (STANDARD_ERRORS[value.name] ?? Error)(value.message)
-    seen.set(value, copy)
-    if (value.stack !== undefined) copy.stack = value.stack
-    return copy
-  }
+  if (ArrayBuffer.isView(value)) return cloneView(value, seen)
+  if (value instanceof Map) return cloneMap(value, seen)
+  if (value instanceof Set) return cloneSet(value, seen)
+  if (value instanceof Error) return cloneError(value, seen)
   if (typeof Node !== 'undefined' && value instanceof Node) throw dataCloneError(value)
   // 数组与普通对象:只拷自有可枚举字符串键,原型一律变成普通对象 —— 与原生结构化克隆一致。
   const copy: Record<string, unknown> = Array.isArray(value) ? new Array(value.length) as never : {}
   seen.set(value, copy)
   for (const key of Object.keys(value)) copy[key] = cloneInto((value as Record<string, unknown>)[key], seen)
+  return copy
+}
+
+function cloneView(value: ArrayBufferView, seen: Map<object, unknown>): ArrayBufferView {
+  const buffer = cloneInto(value.buffer, seen) as ArrayBuffer
+  const copy = value instanceof DataView
+    ? new DataView(buffer, value.byteOffset, value.byteLength)
+    : new (value.constructor as new (b: ArrayBuffer, o: number, l: number) => ArrayBufferView)(
+      buffer, value.byteOffset, (value as unknown as { length: number }).length)
+  seen.set(value, copy)
+  return copy
+}
+
+function cloneMap(value: Map<unknown, unknown>, seen: Map<object, unknown>): Map<unknown, unknown> {
+  const copy = new Map<unknown, unknown>()
+  seen.set(value, copy)
+  for (const [key, entry] of value) copy.set(cloneInto(key, seen), cloneInto(entry, seen))
+  return copy
+}
+
+function cloneSet(value: Set<unknown>, seen: Map<object, unknown>): Set<unknown> {
+  const copy = new Set<unknown>()
+  seen.set(value, copy)
+  for (const entry of value) copy.add(cloneInto(entry, seen))
+  return copy
+}
+
+function cloneError(value: Error, seen: Map<object, unknown>): Error {
+  // Like native structured clone: only the standard error types survive by name; anything else, a subclass
+  // included, comes back as a plain Error. No foreign constructor is ever called.
+  const copy = new (STANDARD_ERRORS[value.name] ?? Error)(value.message)
+  seen.set(value, copy)
+  if (value.stack !== undefined) copy.stack = value.stack
   return copy
 }
 

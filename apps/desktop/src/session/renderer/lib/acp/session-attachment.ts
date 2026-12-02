@@ -40,7 +40,7 @@ function attachWhileReady<T extends Disposable>(ports: AttachmentPorts<T>, signa
         if (!valid()) { session.dispose(); return; }
         finished = true;
         resolve(session);
-      }, error => { if (valid()) fail(error); });
+      }, (error: unknown) => { if (valid()) fail(error); });
     };
     off = ports.onLife(accept);
     abort = () => fail(signal.reason);

@@ -3,11 +3,11 @@ import { useEffect, useState, type KeyboardEvent } from 'react'
 import { messageFileRefOf, parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { Download } from '@/lib/icons'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
-import { readMessageCreatedRevision } from '../../lib/accountRevisionCoordinator'
+import { subscribeMessageArrivals } from '../../lib/messageArrivals'
+import { chatService } from '../../lib/chat'
 import { rendererLogger } from '../../lib/log'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { useAuth } from '../../store/auth'
-import { useChatStore } from '../../store/chatContext'
 import { rpc } from '../../session/renderer/lib/ipc'
 import { appsHere } from '../appSlot/appsHere'
 import { updateUnasked } from '../appSlot/updateUnasked'
@@ -35,26 +35,28 @@ interface ExtensionForwardRequest {
 export function ExtensionForwardHost() {
   // The shell's other always-mounted duty for App pages: group workspace changes (hook's own note).
   useExtensionWorkspaceRevisions()
-  const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
   const forwardTo = useForwardToChats()
   const { user } = useAuth()
   const { toast } = useToast()
-  // 摩擦单 F66: an App package sent in any chat here (the account revision bus, whatever is on screen) — that chat's list
-  // of packages is behind (`sharedAppPackages`), and an App on this device may update itself from it.
+  // 摩擦单 F66: an App package sent in any chat here (@@@message-arrivals, whatever is on screen) — that chat's list of
+  // packages is behind (`sharedAppPackages`), and an App on this device may update itself from it. An announcement
+  // names the file only; the message is read whole, by id, only when that name is an App package's.
+  const userId = user?.id
   useEffect(() => {
-    if (!appsHere) return undefined
-    const sent = subscribeAccountRevision('message_created', (operations) => {
-      for (const operation of operations) {
-        const { chatId, message } = readMessageCreatedRevision(operation.payload)
-        const meta = message?.content_type === 'attachment' && typeof message.content === 'string' ? parseAttachmentContent(message.content, messageFileRefOf(message)) : null
-        if (!meta || !isExtensionBundle(meta)) continue
-        void sharedAppPackages.refresh(chatId)
-        if (meta.source.kind === 'gone' || !message?.id) continue
-        void updateUnasked(installPackageOf({ source: meta.source, messageId: String(message.id) }))
+    if (!appsHere || !userId) return undefined
+    return subscribeMessageArrivals((accountId, arrivals) => {
+      if (accountId !== userId) return
+      for (const arrival of arrivals) {
+        if (arrival.content_type !== 'attachment' || !isExtensionBundle({ fileName: arrival.preview, mimeType: '' })) continue
+        void chatService.getMessageById(arrival.id, userId).then((message) => {
+          const meta = message?.content_type === 'attachment' && typeof message.content === 'string' ? parseAttachmentContent(message.content, messageFileRefOf(message)) : null
+          if (!message || !meta || !isExtensionBundle(meta)) return
+          void sharedAppPackages.refresh(message.chat_id)
+          if (meta.source.kind !== 'gone') void updateUnasked(installPackageOf({ source: meta.source, messageId: message.id }))
+        }).catch((error: unknown) => log.error({ messageId: arrival.id, error: String(error) }, 'reading a shared App package failed'))
       }
     })
-    return sent
-  }, [subscribeAccountRevision])
+  }, [userId])
   const [request, setRequest] = useState<ExtensionForwardRequest | null>(null)
   useEffect(() => {
     const open = (event: Event) => setRequest((event as CustomEvent<ExtensionForwardRequest>).detail)

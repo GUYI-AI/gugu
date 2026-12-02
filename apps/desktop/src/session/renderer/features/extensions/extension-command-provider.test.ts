@@ -5,7 +5,7 @@ import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 const invokeCommand = vi.hoisted(() => vi.fn(async () => ({ success: true })));
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { extensions: { invokeCommand } }, events: { on: () => () => {} } }));
 vi.mock('@renderer/utils/logger', () => ({ log: { warn: vi.fn(), error: vi.fn() } }));
-vi.mock('@renderer/features/sessions/stores/open-file-in-file-editor', () => ({ openHostRequestedExtensionInSessionWhenReady: vi.fn() }));
+vi.mock('./open-session-tab', () => ({ openHostRequestedExtensionInSessionWhenReady: vi.fn() }));
 
 const { createExtensionCommandProvider } = await import('./extension-command-provider');
 const { installedExtensions } = await import('./installed-extensions');

@@ -48,6 +48,83 @@ const choiceOf = (item: SavedCredential): CredentialChoice => ({
   id: item.id, label: [item.name, item.account ?? item.maskedAccount].filter(Boolean).join(' · '), detail: new URL(item.origin).hostname,
 });
 
+type CredentialDeclaration = (extensionId: string, site: unknown) => AppCredentialDeclaration;
+type ReadCredentialState = (extensionId: string, site: string) => Promise<AppCredentialState>;
+
+async function chooseCredential(deps: AppCredentialDeps, state: ReadCredentialState, declaration: CredentialDeclaration,
+  extensionId: string, appName: string, args: Record<string, unknown>, page: { embedderId: number | null }): Promise<{ chosen: boolean }> {
+  const { site } = declaration(extensionId, args.site);
+  const hint = typeof args.hint === 'string' ? args.hint.trim() : '', help = typeof args.help === 'string' ? args.help : '';
+  if (hint.length > APP_CREDENTIAL_HINT_MAX) throw fail('invalid', `gugu.credentials.choose: hint is at most ${APP_CREDENTIAL_HINT_MAX} characters`);
+  if (help && !/^https:\/\/[^\s]+$/.test(help)) throw fail('invalid', 'gugu.credentials.choose: help is an https URL');
+  await deps.ask(page, { extensionId, appName, site, ...(hint ? { hint } : {}), ...(help ? { help } : {}) });
+  return { chosen: !!(await state(extensionId, site)).chosen };
+}
+
+function credentialRequestUrl(deps: AppCredentialDeps, extensionId: string, site: string, args: Record<string, unknown>) {
+  let url: URL;
+  try { url = new URL(String(args.url)); } catch { throw fail('invalid', 'gugu.credentials takes the full https URL of the request'); }
+  const host = url.hostname;
+  if (url.protocol !== 'https:' || url.port || url.username || url.password || !(host === site || host.endsWith(`.${site}`))
+    || !networkHostAllowed(deps.grantedHosts(extensionId), host)) {
+    throw fail('invalid', `The request goes over https to a host of ${site} in this App's permissions.network`);
+  }
+  return { url, host };
+}
+
+function plainCredentialHeaders(args: Record<string, unknown>): Record<string, string> {
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries((args.headers ?? {}) as Record<string, unknown>)) {
+    if (!PLAIN_HEADERS.test(name) || typeof value !== 'string' || /[\r\n]/.test(value)) throw fail('invalid', `gugu.credentials does not send the header ${name}`);
+    headers[name] = value;
+  }
+  return headers;
+}
+
+function credentialRequestBody(args: Record<string, unknown>, write: boolean, headers: Record<string, string>): string | undefined {
+  const body = write && args.body !== undefined ? (typeof args.body === 'string' ? args.body : JSON.stringify(args.body)) : undefined;
+  if (body !== undefined && typeof args.body !== 'string') headers['Content-Type'] ??= 'application/json';
+  return body;
+}
+
+function credentialAnswer(response: Response, text: string): CredentialAnswer {
+  let data: unknown = text;
+  if ((response.headers.get('content-type') ?? '').includes('json') && text) {
+    try { data = JSON.parse(text); } catch { data = text; }
+  }
+  const answer: Record<string, string> = {};
+  for (const name of ANSWER_HEADERS) { const entry = response.headers.get(name); if (entry !== null) answer[name] = entry; }
+  return { status: response.status, data, headers: answer };
+}
+
+async function requestWithCredential(deps: AppCredentialDeps, state: ReadCredentialState, declaration: CredentialDeclaration,
+  extensionId: string, args: Record<string, unknown>, write: boolean): Promise<CredentialAnswer> {
+  const { site, header, format } = declaration(extensionId, args.site);
+  const method = write ? String(args.method ?? '').toUpperCase() : 'GET';
+  if (write && !METHODS.includes(method)) throw fail('invalid', 'gugu.credentials.write(site, method, url, body?): method is POST, PUT, PATCH or DELETE');
+  const { url, host } = credentialRequestUrl(deps, extensionId, site, args);
+  const headers = plainCredentialHeaders(args);
+  const chosen = (await state(extensionId, site)).chosen;
+  if (!chosen) throw fail('unavailable', `No saved credential is chosen for ${site}: choose one in this App's permissions`);
+  const value = await fromVault(() => deps.secret(chosen.id));
+  if (value === null) throw fail('unavailable', `The saved credential for ${site} is gone: choose another in this App's permissions`);
+  if (!value) throw fail('unavailable', `The saved credential for ${site} holds no password or single secret field: choose another in this App's permissions`);
+  // A value that could end the header line would write more headers: refused, never trimmed.
+  if (/[\r\n\0]/.test(value)) throw fail('unavailable', `The saved credential for ${site} cannot go into a header`);
+  headers[header] = format.replace('{value}', value);
+  const body = credentialRequestBody(args, write, headers);
+  let response: Response;
+  try {
+    // `manual`: a redirect comes back as the answer, so the header never follows it elsewhere.
+    response = await deps.fetch(url.toString(), { method, headers, redirect: 'manual', ...(body === undefined ? {} : { body }) });
+  } catch (error) {
+    log.warn('App credentials: the request did not go through', { host, error: error instanceof Error ? error.message : String(error) });
+    throw fail('unavailable', `The request to ${host} did not go through: try again`);
+  }
+  const text = await response.text();
+  return credentialAnswer(response, text);
+}
+
 export function createAppCredentials(deps: AppCredentialDeps) {
   const declaration = (extensionId: string, site: unknown) => {
     const found = deps.declarations(extensionId).find((entry) => entry.site === site);
@@ -83,58 +160,11 @@ export function createAppCredentials(deps: AppCredentialDeps) {
     },
 
     /** `gugu.credentials.choose(site)`: the host's dialog (pick a saved one, or save a new one); `{ chosen }` once it closes. */
-    async choose(extensionId: string, appName: string, args: Record<string, unknown>, page: { embedderId: number | null }): Promise<{ chosen: boolean }> {
-      const { site } = declaration(extensionId, args.site);
-      const hint = typeof args.hint === 'string' ? args.hint.trim() : '', help = typeof args.help === 'string' ? args.help : '';
-      if (hint.length > APP_CREDENTIAL_HINT_MAX) throw fail('invalid', `gugu.credentials.choose: hint is at most ${APP_CREDENTIAL_HINT_MAX} characters`);
-      if (help && !/^https:\/\/[^\s]+$/.test(help)) throw fail('invalid', 'gugu.credentials.choose: help is an https URL');
-      await deps.ask(page, { extensionId, appName, site, ...(hint ? { hint } : {}), ...(help ? { help } : {}) });
-      return { chosen: !!(await state(extensionId, site)).chosen };
-    },
+    choose: (extensionId: string, appName: string, args: Record<string, unknown>, page: { embedderId: number | null }) =>
+      chooseCredential(deps, state, declaration, extensionId, appName, args, page),
 
     /** `gugu.credentials.read/write`: one request with the credential the App uses on that website. */
-    async request(extensionId: string, args: Record<string, unknown>, write: boolean): Promise<CredentialAnswer> {
-      const { site, header, format } = declaration(extensionId, args.site);
-      const method = write ? String(args.method ?? '').toUpperCase() : 'GET';
-      if (write && !METHODS.includes(method)) throw fail('invalid', 'gugu.credentials.write(site, method, url, body?): method is POST, PUT, PATCH or DELETE');
-      let url: URL;
-      try { url = new URL(String(args.url)); } catch { throw fail('invalid', 'gugu.credentials takes the full https URL of the request'); }
-      const host = url.hostname;
-      if (url.protocol !== 'https:' || url.port || url.username || url.password || !(host === site || host.endsWith(`.${site}`))
-        || !networkHostAllowed(deps.grantedHosts(extensionId), host)) {
-        throw fail('invalid', `The request goes over https to a host of ${site} in this App's permissions.network`);
-      }
-      const headers: Record<string, string> = {};
-      for (const [name, value] of Object.entries((args.headers ?? {}) as Record<string, unknown>)) {
-        if (!PLAIN_HEADERS.test(name) || typeof value !== 'string' || /[\r\n]/.test(value)) throw fail('invalid', `gugu.credentials does not send the header ${name}`);
-        headers[name] = value;
-      }
-      const chosen = (await state(extensionId, site)).chosen;
-      if (!chosen) throw fail('unavailable', `No saved credential is chosen for ${site}: choose one in this App's permissions`);
-      const value = await fromVault(() => deps.secret(chosen.id));
-      if (value === null) throw fail('unavailable', `The saved credential for ${site} is gone: choose another in this App's permissions`);
-      if (!value) throw fail('unavailable', `The saved credential for ${site} holds no password or single secret field: choose another in this App's permissions`);
-      // A value that could end the header line would write more headers: refused, never trimmed.
-      if (/[\r\n\0]/.test(value)) throw fail('unavailable', `The saved credential for ${site} cannot go into a header`);
-      headers[header] = format.replace('{value}', value);
-      const body = write && args.body !== undefined ? (typeof args.body === 'string' ? args.body : JSON.stringify(args.body)) : undefined;
-      if (body !== undefined && typeof args.body !== 'string') headers['Content-Type'] ??= 'application/json';
-      let response: Response;
-      try {
-        // `manual`: a redirect comes back as the answer, so the header never follows it elsewhere.
-        response = await deps.fetch(url.toString(), { method, headers, redirect: 'manual', ...(body === undefined ? {} : { body }) });
-      } catch (error) {
-        log.warn('App credentials: the request did not go through', { host, error: error instanceof Error ? error.message : String(error) });
-        throw fail('unavailable', `The request to ${host} did not go through: try again`);
-      }
-      const text = await response.text();
-      let data: unknown = text;
-      if ((response.headers.get('content-type') ?? '').includes('json') && text) {
-        try { data = JSON.parse(text); } catch { data = text; }
-      }
-      const answer: Record<string, string> = {};
-      for (const name of ANSWER_HEADERS) { const entry = response.headers.get(name); if (entry !== null) answer[name] = entry; }
-      return { status: response.status, data, headers: answer };
-    },
+    request: (extensionId: string, args: Record<string, unknown>, write: boolean) =>
+      requestWithCredential(deps, state, declaration, extensionId, args, write),
   };
 }

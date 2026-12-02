@@ -668,6 +668,34 @@ describe('a page\'s openChatFile, openApp and openLinkTarget', () => {
     expect(frames).toBe(2);
   });
 
+  it('onlyIfOpen shows the local tab immediately and replies after the second frame', async () => {
+    const slot = 'group-app-slot:C1#PT';
+    fn.panelTabsOf.mockReturnValue([
+      { tabId: 'PT', shown: true, inWindow: false, item: { itemId: 'I1', kind: 'image' } },
+      { tabId: 'PT', shown: false, inWindow: true, item: { itemId: 'I1', kind: 'doc' } },
+      { tabId: 'PT', shown: false, inWindow: false, item: { itemId: 'I1', kind: 'doc' } },
+    ]);
+    const callbacks: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => callbacks.push(callback));
+
+    const result = run({ kind: 'openChatFile', chatId: 'C1', itemId: 'I1', onlyIfOpen: 'doc', intent: 'navigate' }, page({ tabId: slot }));
+    const completed = vi.fn();
+    void Promise.resolve(result).then(completed, completed);
+    await vi.waitFor(() => expect(callbacks).toHaveLength(1));
+    expect(fn.showChatTab).toHaveBeenCalledExactlyOnceWith('C1', 'PT');
+    expect(fn.openLinkTarget).not.toHaveBeenCalled();
+    expect(completed).not.toHaveBeenCalled();
+
+    const first = callbacks.shift()!;
+    first(0);
+    await Promise.resolve();
+    expect(callbacks).toHaveLength(1);
+    expect(completed).not.toHaveBeenCalled();
+    const second = callbacks.shift()!;
+    second(16);
+    await expect(result).resolves.toEqual({ chat: 'C1' });
+  });
+
   it('onlyIfOpen: nothing when the slot is not shown, the intent is not navigate, or no tab holds the file', async () => {
     const slot = 'group-app-slot:C1#PT';
     const banner = { kind: 'openChatFile', chatId: 'C1', itemId: 'I1', onlyIfOpen: 'doc' };
@@ -693,6 +721,14 @@ describe('a page\'s openChatFile, openApp and openLinkTarget', () => {
     await run({ kind: 'openLinkTarget', target, source: { message: { id: 'm' } } }, page({ tabId: 'slot' }));
     expect(fn.openLinkTarget).toHaveBeenLastCalledWith(target, { message: { id: 'm' }, from: { chatId: 'C1', tabId: 'CT' } });
   });
+
+  it('keeps the link source when a task page has no enclosing chat', async () => {
+    const target = { kind: 'chat', chatId: 'C3' };
+    const source = { message: { id: 'm' } };
+    await expect(run({ kind: 'openLinkTarget', target, source })).resolves.toBe('opened');
+    expect(fn.chatPageOrigin).toHaveBeenCalledExactlyOnceWith('T1');
+    expect(fn.openLinkTarget).toHaveBeenCalledExactlyOnceWith(target, source);
+  });
 });
 
 describe('a click no page made (openForClick)', () => {
@@ -714,6 +750,16 @@ describe('a click no page made (openForClick)', () => {
     await expect(click({ kind: 'openApp', extensionId: 'calc', chatId: 'C1' })).resolves.toBe('opened');
     expect(fn.fetchInstalledApps).toHaveBeenCalledTimes(1);
     expect(fn.openLinkTarget).toHaveBeenCalledWith({ kind: 'app', extensionId: 'calc', tab: 'home', path: '', query: {}, place: { chat: 'C1' } });
+  });
+
+  it('a tab named by a page wins over the installed default when its App opens in a chat', async () => {
+    const mainTabOf = vi.fn(apps.mainTabOf);
+    fn.peekInstalledApps.mockReturnValue({ mainTabOf });
+
+    await expect(run({ kind: 'openApp', extensionId: 'calc', chatId: 'C1', tab: '' })).resolves.toBe('opened');
+    expect(fn.openLinkTarget).toHaveBeenCalledExactlyOnceWith({ kind: 'app', extensionId: 'calc', tab: '', path: '', query: {}, place: { chat: 'C1' } });
+    expect(mainTabOf).not.toHaveBeenCalled();
+    expect(fn.revealSessionpage).not.toHaveBeenCalled();
   });
 
   it('openApp naming no chat opens its own page and brings the session page up', () => {

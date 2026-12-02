@@ -88,15 +88,7 @@ function paragraphContinuesBefore(markdown, lineStart, quoteDepth) {
 
 function parseContainerPrefix(markdown, lineStart, prefixEnd, options = {}, allowTrailingContent = false) {
   const prefix = markdown.slice(lineStart, prefixEnd).replace(/\r$/, '')
-  let offset = 0
-
-  let column = 0
-  while (offset < prefix.length && (prefix[offset] === ' ' || prefix[offset] === '\t')) {
-    const nextColumn = advanceMarkdownColumn(column, prefix[offset])
-    if (nextColumn > 3) break
-    column = nextColumn
-    offset += 1
-  }
+  let { offset, column } = leadingIndent(prefix)
   const steps = []
   let leadingQuoteDepth = 0
   let sawList = false
@@ -117,13 +109,7 @@ function parseContainerPrefix(markdown, lineStart, prefixEnd, options = {}, allo
     const listMatch = prefix.slice(offset).match(/^([-+*]|(\d{1,9})[.)])(?:([ \t]{1,4})|$)/)
     if (!listMatch) break
     const orderedStart = listMatch[2] === undefined ? null : Number(listMatch[2])
-    if (
-      !options.ignoreParagraphInterruption
-      && !sawList
-      && orderedStart !== null
-      && orderedStart !== 1
-      && paragraphContinuesBefore(markdown, lineStart, leadingQuoteDepth)
-    ) {
+    if (interruptsParagraph(markdown, lineStart, options, sawList, orderedStart, leadingQuoteDepth)) {
       return null
     }
     const markerStartColumn = steps.length === 0 ? 0 : column
@@ -140,6 +126,28 @@ function parseContainerPrefix(markdown, lineStart, prefixEnd, options = {}, allo
   if (!allowTrailingContent && offset !== prefix.length) return null
   if (steps.length === 0 && (allowTrailingContent || offset !== prefix.length)) return null
   return { steps, consumed: offset }
+}
+
+/** Up to three columns of leading spaces or tabs: the offset after them and the column they reach. */
+function leadingIndent(prefix) {
+  let offset = 0
+  let column = 0
+  while (offset < prefix.length && (prefix[offset] === ' ' || prefix[offset] === '\t')) {
+    const nextColumn = advanceMarkdownColumn(column, prefix[offset])
+    if (nextColumn > 3) break
+    column = nextColumn
+    offset += 1
+  }
+  return { offset, column }
+}
+
+/** The first list marker of a prefix is an ordered one not starting at 1 and the paragraph above continues into it. */
+function interruptsParagraph(markdown, lineStart, options, sawList, orderedStart, leadingQuoteDepth) {
+  return !options.ignoreParagraphInterruption
+    && !sawList
+    && orderedStart !== null
+    && orderedStart !== 1
+    && paragraphContinuesBefore(markdown, lineStart, leadingQuoteDepth)
 }
 
 function lineEndAfter(markdown, lineStart) {

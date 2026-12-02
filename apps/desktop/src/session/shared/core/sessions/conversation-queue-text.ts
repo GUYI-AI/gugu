@@ -10,7 +10,7 @@ export function editedConversationQueueText(original: string, text: string): str
   const parts = readDeliveryEnvelope(original)!.segments;
   if (parts.length !== 1 || !parts[0].facts) throw new Error('A batched delivery cannot be edited as one message');
   const facts = parts[0].facts;
-  if (!facts.fromId || !facts.messageId || !facts.at || (facts.chatKind !== 'ai' && facts.chatKind !== 'dm')) throw new Error('Delivery provenance is incomplete');
+  if (!facts.fromId || !facts.messageId || !facts.at || facts.chatKind !== 'dm') throw new Error('Delivery provenance is incomplete');
   if (facts.listenMode !== null && facts.listenMode !== 'active' && facts.listenMode !== 'passive') throw new Error('Delivery listen mode is invalid');
   return renderDeliveryEnvelope({
     route: 'chat', from: facts.from, fromId: facts.fromId, fromType: 'human',

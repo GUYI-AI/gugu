@@ -405,23 +405,28 @@ export function normalizeSelection(raw: unknown): InstallOverride | null {
       return { kind: 'auto', registry: obj['registry'] };
     }
 
-    // Legacy format: { usedId?, path?, cli? }
-    const usedId = typeof obj['usedId'] === 'string' ? obj['usedId'] : undefined;
-    const legacyPath = typeof obj['path'] === 'string' ? obj['path'] : undefined;
-    const legacyCli = typeof obj['cli'] === 'string' ? obj['cli'] : undefined;
-
-    if (usedId === 'path' && legacyPath) return { kind: 'path', path: legacyPath };
-    if (usedId === 'cli' && legacyCli) return { kind: 'cli', command: legacyCli };
-    if (usedId?.startsWith('method:')) {
-      const [method, registry] = usedId.slice('method:'.length).split('@', 2);
-      return {
-        kind: 'method',
-        method: method as InstallMethod,
-        ...(registry ? { registry } : {}),
-      };
-    }
+    return normalizeLegacySelection(obj);
   }
 
+  return null;
+}
+
+function normalizeLegacySelection(obj: Record<string, unknown>): InstallOverride | null {
+  // Legacy format: { usedId?, path?, cli? }
+  const usedId = typeof obj['usedId'] === 'string' ? obj['usedId'] : undefined;
+  const legacyPath = typeof obj['path'] === 'string' ? obj['path'] : undefined;
+  const legacyCli = typeof obj['cli'] === 'string' ? obj['cli'] : undefined;
+
+  if (usedId === 'path' && legacyPath) return { kind: 'path', path: legacyPath };
+  if (usedId === 'cli' && legacyCli) return { kind: 'cli', command: legacyCli };
+  if (usedId?.startsWith('method:')) {
+    const [method, registry] = usedId.slice('method:'.length).split('@', 2);
+    return {
+      kind: 'method',
+      method: method as InstallMethod,
+      ...(registry ? { registry } : {}),
+    };
+  }
   return null;
 }
 
