@@ -50,30 +50,29 @@ import { closeAppModal, focusAppModalClose } from '@/components/appModal/appModa
 import { groupPageSlot } from '@renderer/features/chats/chat-tabs/chat-panel-item';
 
 /**
- * Main authorizes the call and supplies page identity. The renderer owns tab and conversation actions.
- * A thrown error reaches the App through the bridge (#2374).
+ * Performs the actions main has already decided an extension is allowed to take.
+ *
+ * Nothing here re-checks permission, and nothing here can be reached without
+ * having passed main first: identity comes from the surface's session, which
+ * only main can read. The renderer's job is the half main cannot do — it owns
+ * the tab strip and the conversation. Refs #2374.
+ *
+ * Every handler throws on failure rather than returning quietly. The bridge
+ * turns a throw into a failed call the extension can see, and 「做没做成」是扩展
+ * 唯一能据以重试或提示用户的信息。
  */
 
 export function applyExtensionHostAction(command: ExtensionHostActionCommand): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
   const { origin, action } = command;
   // A link's or a banner's click has no page behind it: only what names its own target is done for it.
   if (!origin) return runInAction(() => openForClick(action));
-  return runInAction(() => perform(origin, action));
+  return runInAction(() => perform(origin.sessionId, origin.tabId, action, origin.extensionId, origin.pageId, origin.chatId));
 }
 
 function openForClick(action: ExtensionHostAction, fromTab?: string, fromChat?: string | null): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
   switch (action.kind) {
-    case 'openApp': {
-      if (action.chatId) {
-        const chatId = action.chatId;
-        const open = (apps: InstalledApps) => openLinkTarget({ kind: 'app', extensionId: action.extensionId, tab: action.tab ?? apps.mainTabOf(action.extensionId)?.kind.slice(action.extensionId.length + 1) ?? '', path: '', query: {}, place: { chat: chatId } });
-        const known = peekInstalledApps();
-        return known ? open(known) : fetchInstalledApps().then((apps) => runInAction(() => open(apps)));
-      }
-      const opened = openApp(action.extensionId, action.tab);
-      revealSessionpage();
-      return opened;
-    }
+    case 'openApp':
+      return openAppForClick(action);
     case 'openChatFile':
       return openChatFileForClick(action, fromTab, fromChat);
     case 'openLinkTarget':
@@ -96,21 +95,35 @@ function openForClick(action: ExtensionHostAction, fromTab?: string, fromChat?: 
   }
 }
 
+function openAppForClick(action: Extract<ExtensionHostAction, { kind: 'openApp' }>) {
+  if (action.chatId) {
+    const chatId = action.chatId;
+    const open = (apps: InstalledApps) => openLinkTarget({ kind: 'app', extensionId: action.extensionId, tab: action.tab ?? apps.mainTabOf(action.extensionId)?.kind.slice(action.extensionId.length + 1) ?? '', path: '', query: {}, place: { chat: chatId } });
+    const known = peekInstalledApps();
+    return known ? open(known) : fetchInstalledApps().then((apps) => runInAction(() => open(apps)));
+  }
+  const opened = openApp(action.extensionId, action.tab);
+  revealSessionpage();
+  return opened;
+}
+
 type OpenChatFileAction = Extract<ExtensionHostAction, { kind: 'openChatFile' }>;
 
+function presentOpenChatFile(action: Extract<OpenChatFileAction, { onlyIfOpen: string }>, fromTab?: string) {
+  return import('@renderer/features/chats/chat-tabs/chat-layouts').then(({ panelTabsOf, showChatTab }) => {
+    const tabs = panelTabsOf(action.chatId);
+    if (!tabs.some((entry) => entry.shown && !entry.inWindow && groupPageSlot(action.chatId, entry.tabId) === fromTab)) return;
+    if (action.intent && action.intent !== 'navigate') return;
+    const tab = tabs.find((entry) => !entry.inWindow && groupPageSlot(action.chatId, entry.tabId) === fromTab && entry.item.itemId === action.itemId && entry.item.kind === action.onlyIfOpen);
+    if (!tab) return;
+    showChatTab(action.chatId, tab.tabId);
+    // The body is already there. The original metadata validation starts after presenting it.
+    return new Promise<{ chat: string }>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve({ chat: action.chatId }))));
+  });
+}
+
 function openChatFileForClick(action: OpenChatFileAction, fromTab?: string, fromChat?: string | null) {
-  if ('onlyIfOpen' in action) {
-    return import('@renderer/features/chats/chat-tabs/chat-layouts').then(({ panelTabsOf, showChatTab }) => {
-      const tabs = panelTabsOf(action.chatId);
-      if (!tabs.some((entry) => entry.shown && !entry.inWindow && groupPageSlot(action.chatId, entry.tabId) === fromTab)) return;
-      if (action.intent && action.intent !== 'navigate') return;
-      const tab = tabs.find((entry) => !entry.inWindow && groupPageSlot(action.chatId, entry.tabId) === fromTab && entry.item.itemId === action.itemId && entry.item.kind === action.onlyIfOpen);
-      if (!tab) return;
-      showChatTab(action.chatId, tab.tabId);
-      // The body is already there. The original metadata validation starts after presenting it.
-      return new Promise<{ chat: string }>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve({ chat: action.chatId }))));
-    });
-  }
+  if ('onlyIfOpen' in action) return presentOpenChatFile(action, fromTab);
   // A page's own open: shown where the page is; a chat panel's page has its tab wait beside it, the page's state kept on it for the way back.
   return askedFrom(fromTab, fromChat).then(({ origin, from }) => {
     if (origin && action.viewState) origin.pane.setPageViewState(origin.tabId, action.viewState);
@@ -123,13 +136,15 @@ function openChatFileForClick(action: OpenChatFileAction, fromTab?: string, from
   });
 }
 
-function perform(origin: NonNullable<ExtensionHostActionCommand['origin']>, action: ExtensionHostAction): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
-  const { sessionId, tabId, extensionId, pageId, chatId } = origin;
+function perform(sessionId: string | null, tabId: string, action: ExtensionHostAction, extensionId: string, pageId: number | null, chatId: string | null): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
   // What a page says about itself: a task's tab or a group's slot (sessionId null), kept by page (extensionSurfaceStore.say).
   switch (action.kind) {
-    case 'taskMessage': return performTaskMessage(sessionId, action);
-    case 'navigateTab': return performNavigateTab(sessionId, tabId, action, extensionId);
-    case 'openAppModal': return performOpenAppModal(action, pageId);
+    case 'taskMessage':
+      return performTaskMessage(sessionId, action);
+    case 'navigateTab':
+      return performNavigateTab(sessionId, tabId, action, extensionId);
+    case 'openAppModal':
+      return performOpenAppModal(action, pageId);
     case 'closeAppModal':
       closeAppModal(action.id);
       return;
@@ -152,40 +167,49 @@ function perform(origin: NonNullable<ExtensionHostActionCommand['origin']>, acti
       extensionSurfaceStore.say(sessionId, tabId, { title: null, badge: null, error: null });
       extensionSurfaceStore.clearDirtyOfPage(sessionId);
       return;
-    case 'openBrowserTab': return performOpenBrowserTab(sessionId, tabId, action);
-    case 'compose': return performCompose(action);
-    default: return performPageContentAction();
+    case 'openBrowserTab':
+      return performOpenBrowserTab(sessionId, tabId, action);
+    case 'compose':
+      return performCompose(action);
+    default:
+      return performPageContentAction(sessionId, tabId, action, extensionId, pageId, chatId);
   }
+}
 
-  function performPageContentAction(): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
-    switch (action.kind) {
-      // #1925 main checked the page is drawn beside its bound conversation: its own panel there, collapsed or expanded.
-      case 'conversationPanel':
-        return import('@renderer/features/apps/app-conversation-panel').then(({ setAppConversationPanelCollapsed }) => {
-          setAppConversationPanelCollapsed(extensionId, action.collapsed);
-        });
-      // The chat shell takes them (MainLayout: another chat comes up first), as the phone's page gives them.
-      case 'showMessage':
-        return openLinkTarget({ kind: 'chat', chatId: action.detail.chatId, messageId: action.detail.messageId });
-      case 'openWith': return performOpenWith(tabId, action, chatId);
-      // The session's pane and file resolver handle both local and remote working copies.
-      case 'openSessionFile': return performOpenSessionFile(sessionId, tabId, action, pageId);
-      case 'openSessionFolder': return performOpenSessionFolder(sessionId, tabId, action);
-      case 'forwardFiles':
-        window.dispatchEvent(new CustomEvent(APP_FORWARD_FILES_EVENT, { detail: action.detail }));
-        return;
-      // Draw the peek beside its App, or focus the session's existing block.
-      case 'peek': return performPeek(sessionId, tabId, action);
-      case 'openChatFile':
-        return openForClick('origin' in action && action.origin ? { ...action, origin: boxOnPage(action.origin, pageId) } : action, tabId, chatId);
-      case 'openApp':
-      case 'openLinkTarget':
-        return openForClick(action, tabId, chatId);
-      case 'toast':
-        // The host's own toast, as the built-in 「更改已保存」: the text alone.
-        toast({ title: action.text });
-        return;
-    }
+function performPageContentAction(sessionId: string | null, tabId: string, action: ExtensionHostAction, extensionId: string, pageId: number | null, chatId: string | null): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
+  switch (action.kind) {
+    // #1925 main checked the page is drawn beside its bound conversation: its own panel there, collapsed or expanded.
+    case 'conversationPanel':
+      return import('@renderer/features/apps/app-conversation-panel').then(({ setAppConversationPanelCollapsed }) => {
+        setAppConversationPanelCollapsed(extensionId, action.collapsed);
+      });
+    // The chat shell takes them (MainLayout: another chat comes up first), as the phone's page gives them.
+    case 'showMessage':
+      return openLinkTarget({ kind: 'chat', chatId: action.detail.chatId, messageId: action.detail.messageId });
+    case 'openWith':
+      return performOpenWith(tabId, action, chatId);
+    // An App's 「用 X 打开」 on a session's working-copy file: in that session's pane, by the resolver a click there goes
+    // through (`openFileInSessionEditor`) — the same for a session on this computer and one on another.
+    case 'openSessionFile':
+      return performOpenSessionFile(sessionId, tabId, action, pageId);
+    case 'openSessionFolder':
+      return performOpenSessionFolder(sessionId, tabId, action);
+    case 'forwardFiles':
+      window.dispatchEvent(new CustomEvent(APP_FORWARD_FILES_EVENT, { detail: action.detail }));
+      return;
+    // Beside the page that asked, in the slot it is drawn in: that slot draws it (AppPeekSlot). A session already in a
+    // block on screen is not drawn twice: that block is looked at instead (one session, one place — ScreenArea).
+    case 'peek':
+      return performPeek(sessionId, tabId, action);
+    case 'openChatFile':
+      return openForClick('origin' in action && action.origin ? { ...action, origin: boxOnPage(action.origin, pageId) } : action, tabId, chatId);
+    case 'openApp':
+    case 'openLinkTarget':
+      return openForClick(action, tabId, chatId);
+    case 'toast':
+      // The host's own toast, as the built-in 「更改已保存」: the text alone.
+      toast({ title: action.text });
+      return;
   }
 }
 

@@ -393,6 +393,28 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
   };
 }
 
+function syncConnectedTurn(
+  state: ChatState,
+  previousTurnId: string | null,
+  turn: TranscriptTurn | null,
+  options: ConnectSessionOptions,
+): void {
+  const pending = state.session.state.pendingPrompt;
+  if (turn && pending && (!pending.delivery || pendingPromptLanded(pending, [turn]))) state.session.setPendingPrompt(null);
+  if (previousTurnId !== null && previousTurnId !== (turn?.id ?? null)) {
+    // ❌ 别在这里就把刚讲完的那一轮抹掉。调用方收到这个回调后要去后端对账（实测一次往返 ~100ms），
+    // 而已提交列表只由对账结果 seed 填充 —— 先抹掉就等于让画面整段空掉一百毫秒：transcript 消失、
+    // 输入框退回空会话的占位文案再弹回来。用户看到的是「答完了反而闪一下」。
+    // 保留最后这一帧，由对账落地时的 seed 覆盖它（失败也会清，见 acp-chat-store._refreshHistory）。
+    options.onTurnCommitted();
+    // 连续排队时,显示节拍可能直接从 A 发到 B,中间没有空帧。同样要对账 A,但立即画 B;
+    // 先通知再换帧,让宿主保留 A 的身份,历史请求回来时才不会把仍在流式的 B 清掉。
+    if (turn) state.transcript.activeTurn.set(turn);
+  } else {
+    state.transcript.activeTurn.set(turn);
+  }
+}
+
 export function connectSession(
   state: ChatState,
   source: ConnectSessionSource,
@@ -415,14 +437,8 @@ export function connectSession(
   // the input's row is unmounted and mounted again with new DOM nodes.
   const syncActiveTurn = (): void => batch(() => {
     const turn = source.activeTurn.getSnapshot() ?? null;
-    const turnId = turn?.id ?? null;
-    const pending = state.session.state.pendingPrompt;
-    if (turn && pending && (!pending.delivery || pendingPromptLanded(pending, [turn]))) state.session.setPendingPrompt(null);
-    const committed = activeTurnId !== null && activeTurnId !== turnId;
-    // Keep a finished frame until history lands. For a queued successor, notify with the old ID before drawing the new turn.
-    if (committed) options.onTurnCommitted();
-    if (turn || !committed) state.transcript.activeTurn.set(turn);
-    activeTurnId = turnId;
+    syncConnectedTurn(state, activeTurnId, turn, options);
+    activeTurnId = turn?.id ?? null;
   });
   const syncTerminals = (): void => {
     if (!source.terminals) return;
