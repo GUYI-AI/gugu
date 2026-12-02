@@ -33,13 +33,17 @@
 .composer-notification-intro-title { margin: 0; font-size: var(--font-body); font-weight: 500; line-height: var(--lh-body); }
 .composer-notification-description { margin: 0; font-size: var(--font-caption); line-height: var(--lh-body); color: var(--text-secondary); }
 .composer-notification-intro-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
-.composer-notification-diagram { position: relative; height: 96px; margin: 10px 0 8px; border-radius: var(--radius-control); background: var(--muted); font-size: var(--font-caption); }
-.composer-notification-diagram svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--text-secondary); stroke-width: 1.5px; }
+/* @@@diagram-grid - the connector column stretches between the message and the two equal-height target rows, so its
+   path ends (25% / 75%) stay on the row centres whatever length each locale's labels have. */
+.composer-notification-diagram { display: grid; grid-template-columns: fit-content(46%) 24px minmax(0, 1fr); grid-template-rows: 1fr 1fr; padding: 4px 8px; margin: 10px 0 8px; border-radius: var(--radius-control); background: var(--muted); font-size: var(--font-caption); line-height: var(--lh-caption); }
+.composer-notification-diagram svg { grid-column: 2; grid-row: 1 / 3; width: 100%; height: 100%; overflow: visible; fill: none; stroke: var(--text-secondary); stroke-width: 1.5px; }
+.composer-notification-diagram path { vector-effect: non-scaling-stroke; }
 .composer-notification-diagram-dashed { stroke-dasharray: 3 3; }
-.composer-notification-diagram-message { position: absolute; left: 8px; top: 36px; padding: 2px 6px; background: var(--bg); border-radius: var(--radius-control); }
-.composer-notification-diagram-active, .composer-notification-diagram-other { position: absolute; left: 124px; top: 8px; display: flex; flex-direction: column; gap: 3px; }
+.composer-notification-diagram-message { grid-column: 1; grid-row: 1 / 3; align-self: center; min-width: 0; overflow-wrap: anywhere; padding: 2px 6px; background: var(--bg); border-radius: var(--radius-control); }
+.composer-notification-diagram-active, .composer-notification-diagram-other { grid-column: 3; align-self: center; min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 3px; padding: 4px 0; }
 .composer-notification-diagram-active > div, .composer-notification-diagram-other > div { display: flex; }
-.composer-notification-diagram-other { top: 54px; color: var(--text-secondary); }
+.composer-notification-diagram-active { grid-row: 1; }
+.composer-notification-diagram-other { grid-row: 2; color: var(--text-secondary); }
 .composer-notification-diagram-other > div { opacity: 0.4; }
 @container (max-width: 600px) {
   .composer-notification-avatar[data-order="3"], .composer-notification-avatar[data-order="4"], .composer-notification-more[data-limit="5"] { display: none; }

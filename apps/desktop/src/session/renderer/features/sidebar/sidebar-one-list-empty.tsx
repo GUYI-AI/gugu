@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { deviceSessionsOf, useDirectoryDevices, useLiveDeviceSessions } from '@/session/shared/remote-sessions/session-directory';
-import { useAssistantShell } from '@renderer/features/assistant/assistant-shell';
+import { useShellIdentity } from '@/lib/shellIdentity';
+import { retiredAssistantIdOf } from '@gugu/core/shared/retiredAssistant';
 import { SESSION_HISTORY_IMPORT_PART } from '@renderer/features/session-history/session-history-import-part';
 import { useSessionHistoryDirectories } from '@renderer/features/session-history/use-session-history';
 import { LOCAL_IMPORT_DEVICE } from '@renderer/features/session-import/import-source';
@@ -10,7 +11,7 @@ import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import { LOCAL_SESSION_ENGINE_LABEL } from '@shared/core/session-import/session-import';
-import { assistantOf, importOfferShown, listHasNoTasks } from './sidebar-one-list-empty-rule';
+import { importOfferShown, listHasNoTasks } from './sidebar-one-list-empty-rule';
 
 /** 会话历史导入那一部分的读法,只问有没有:一节就够(有几节在 matched 里)。 */
 const IMPORT_PART_QUERY = { status: SESSION_HISTORY_IMPORT_PART.status, limit: 1 };
@@ -31,10 +32,10 @@ export function SidebarOneListEmpty() {
   const { translate } = useSessionMessages();
   const { navigate } = useNavigate();
   const { isLeftOpen } = useWorkspaceLayoutContext();
-  const shell = useAssistantShell();
+  const shell = useShellIdentity();
   const devices = useDirectoryDevices();
   const directory = useLiveDeviceSessions();
-  const assistantId = assistantOf(shell);
+  const assistantId = retiredAssistantIdOf(shell);
   const noTasks = useMemo(
     () => listHasNoTasks(devices.map((device) => deviceSessionsOf(device, directory)), assistantId),
     [devices, directory, assistantId]

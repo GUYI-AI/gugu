@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { constants } from 'node:fs';
+import { constants, type Stats } from 'node:fs';
 import { copyFile, lstat, mkdtemp, open, realpath, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -34,7 +34,7 @@ async function sessionMeta(file: Awaited<ReturnType<typeof transcript>>) {
   if (opened.ino !== file.before.ino || opened.dev !== file.before.dev) { await input.close(); throw new Error('Rollout changed'); }
   const source = input.createReadStream({ autoClose: false, highWaterMark: 64 * 1024 });
   const decoder = file.path.endsWith('.zst') ? createZstdDecompress() : undefined;
-  const stream = decoder ? source.pipe(decoder) : source;
+  const stream: AsyncIterable<Buffer> = decoder ? source.pipe(decoder) : source;
   if (decoder) source.on('error', error => decoder.destroy(error));
   const chunks: Buffer[] = [];
   let length = 0;
@@ -67,7 +67,7 @@ async function sessionMeta(file: Awaited<ReturnType<typeof transcript>>) {
 export async function indexCodexRollouts(root: string): Promise<Map<string, string[]>> {
   const index = new Map<string, string[]>();
   const visit = async (path: string): Promise<void> => {
-    let stat;
+    let stat: Stats;
     try { stat = await lstat(join(root, path)); } catch (error) { if (missing(error)) return; throw error; }
     if (stat.isSymbolicLink()) return;
     if (!stat.isDirectory()) return;
@@ -144,7 +144,7 @@ export async function scanCodexTasks(sourceRoot: string): Promise<CodexTaskScan>
   for (const row of rows) {
     if (!uuid.test(row.id) || typeof row.rollout_path !== 'string') { result.invalid++; result.blocked.push({ id: String(row.id), reason: 'invalid-history' }); continue; }
     try {
-      let file;
+      let file: Awaited<ReturnType<typeof transcript>>;
       try { file = await transcript(root, row.rollout_path, false, sourceRoot); }
       catch (error) {
         if (!missing(error) || row.rollout_path.endsWith('.zst')) throw error;

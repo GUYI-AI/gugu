@@ -1,5 +1,6 @@
 import type { AgentStatusView } from '@gugu/core/shared/agentStatus';
 import { shouldNotify } from '@gugu/core/shared/ui/notificationModels';
+import type { OpenTarget } from '@gugu/core/shared/ui/guguLink';
 import { eq } from 'drizzle-orm';
 import { app, BrowserWindow, Notification } from 'electron';
 import { getMainWindow } from '@main/app/window';
@@ -13,6 +14,12 @@ import { systemNotificationsUsable } from './system-notifications';
 import { taskName } from '@main/core/sessions/task-name';
 
 const activeNotifications = new Set<Notification>();
+type NotificationTarget = Extract<OpenTarget, { kind: 'session' }>;
+let openNotificationLink: ((target: NotificationTarget) => Promise<unknown>) | undefined;
+
+export function setAgentNotificationOpener(opener: typeof openNotificationLink): void {
+  openNotificationLink = opener;
+}
 
 export function focusAppFromNotification(): BrowserWindow | null {
   const win = getMainWindow();
@@ -99,7 +106,7 @@ export async function maybeShowNotification(
 
       releaseNotification();
       // The window first (a banner's click comes from outside it), then the one way a session is opened.
-      void import('../extensions/gugu-links').then(({ openLink }) => openLink({ kind: 'session', sessionId: session.sessionId, projectId: session.projectId }));
+      void openNotificationLink?.({ kind: 'session', sessionId: session.sessionId, projectId: session.projectId });
     });
 
     notification.show();

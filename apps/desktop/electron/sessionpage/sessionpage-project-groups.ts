@@ -295,6 +295,12 @@ export async function findProjectFileByName(chat: string, name: string, ownerId:
 /** The database's record of one version of a file (its current one when no version is named). */
 export type ProjectFileVersionLookup = (ref: { item_id: string; version?: number }) => Promise<FileRevision | null>
 
+/** The account's cached version record of an item, if the cache has one. */
+function cachedRecord(mapping: Mapping, ownerId: string, itemId: string): FileRevision | undefined {
+  const mine = mapping.files?.[ownerId]
+  return mine && Object.hasOwn(mine, itemId) ? mine[itemId] : undefined
+}
+
 /**
  * Does this device hold this version of a file: the database's version record says so (this account, this device, a
  * project of this device's that is still bound to the file's chat, or its device store). A named version the cache has is
@@ -306,8 +312,7 @@ export async function readProjectFile(ref: FileRef, ownerId: string, deviceId: s
   fileRefKey(ref)
   if (!('item_id' in ref) || !ownerId || !deviceId) return null
   const mapping = await readMapping(env)
-  const mine = mapping.files?.[ownerId]
-  const cached = mine && Object.hasOwn(mine, ref.item_id) ? mine[ref.item_id] : undefined
+  const cached = cachedRecord(mapping, ownerId, ref.item_id)
   const answer = (ref.version === undefined ? !lookup : cached?.version === ref.version) ? cached
     : await lookup?.(ref.version === undefined ? { item_id: ref.item_id } : { item_id: ref.item_id, version: ref.version })
   if (!answer || answer.item_id !== ref.item_id || ref.version !== undefined && answer.version !== ref.version) return null

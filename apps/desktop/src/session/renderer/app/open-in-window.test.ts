@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { appState } from '@renderer/lib/stores/app-state';
 import { auxWindows } from './aux-windows';
-import { openInWindow, showBesideOnScreen, showOnScreen, windowFocused } from './screen-layout-actions';
+import { focusScreenBlock, openInWindow, returnToScreen, showBesideOnScreen, showOnScreen, windowFocused } from './screen-layout-actions';
 import { screenLayout, windowableContent } from './screen-layout';
 
 // jsdom has no CSS.escape (block lookups escape their ids).
@@ -54,6 +54,31 @@ describe('单独成窗:主窗不留占位,摆回之前看的(刘威、yangchichi
     screenLayout.showBeside(s('a'));
     openInWindow(windowed('a'));
     expect(sessionsOn()).toEqual(['b']);
+  });
+
+  it('keeps the app focused while navigation follows the most recent task on its screen', () => {
+    screenLayout.show(s('task'));
+    const taskBlock = screenLayout.blockOfSession('task')!;
+    screenLayout.placeAt({ kind: 'app', tabKind: 'fixture.files' }, taskBlock, 'right');
+    const appBlock = screenLayout.blockOfApp('fixture.files')!;
+    screenLayout.focus(taskBlock);
+    appState.navigation.navigate('home');
+
+    focusScreenBlock(appBlock);
+
+    expect(screenLayout.focusedBlockId).toBe(appBlock);
+    expect(appState.navigation.currentViewId).toBe('session');
+    expect(appState.navigation.viewParamsStore.session).toMatchObject(s('task'));
+  });
+
+  it('returns to an app-only screen from outside the workspace', () => {
+    screenLayout.show({ kind: 'app', tabKind: 'fixture.files' });
+    appState.navigation.navigate('home');
+
+    returnToScreen();
+
+    expect(appState.navigation.currentViewId).toBe('screen');
+    expect(screenLayout.focusedBlockId).toBe(screenLayout.blockOfApp('fixture.files'));
   });
 });
 

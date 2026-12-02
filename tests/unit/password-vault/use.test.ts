@@ -8,7 +8,7 @@ import { VaultDisk } from '../../../apps/desktop/electron/password-vault/disk'
 import { seal, unseal } from '../../../apps/desktop/electron/password-vault/crypto'
 import { VaultError, type VaultDependencies, type VaultUseBinding, type VaultUseCapability, type VaultUseControl, type VaultSinkControl } from '../../../apps/desktop/electron/password-vault/contracts'
 import { totpCode } from '../../../apps/desktop/electron/password-vault/totp'
-import type { CredentialUseSettlement } from '../../../apps/desktop/electron/session/main/core/browser/credential-settlement-contract'
+import type { CredentialUseSettlement } from '../../../apps/desktop/electron/password-vault/credential/credential-settlement-contract'
 const LOGIN = { values: [{ kind: 'account' }, { kind: 'password' }], elsewhere: false } as const
 
 

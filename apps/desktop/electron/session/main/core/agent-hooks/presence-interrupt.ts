@@ -266,7 +266,7 @@ export async function reconcileSurvivorsWithPresence(tmuxSessionNames: ReadonlyS
         provider: sessions.provider, providerSessionId: sessions.providerSessionId }).from(sessions);
       const fs = options.fs ?? nodeFs, isAlive = options.isAlive ?? isProcessAlive;
       const spawnEnv = options.spawnEnv ?? (async (providerId: string) =>
-        (await import('@main/core/agents/agent-run-context')).resolveLocalAgentSpawnEnv(providerId));
+        (await import('@main/core/agents/agent-spawn-env')).resolveLocalAgentSpawnEnv(providerId));
       const readings: Array<{ sessionId: string; status: HarnessPresenceStatus; writeVersion: symbol }> = [];
       for (const row of rows) {
         if (controller.signal.aborted) return;

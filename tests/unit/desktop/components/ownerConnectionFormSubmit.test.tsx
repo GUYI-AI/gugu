@@ -20,7 +20,7 @@ vi.mock('@/lib/openAuthorizationLink',() => ({ openAuthorizationLink: vi.fn() })
 
 import type { LibraryHost } from '@/session/renderer/features/library/library-host'
 import { LOCAL_LIBRARY_HOST,LibraryHostProvider } from '@/session/renderer/features/library/library-host'
-import type { ConnectionMetadataItem,ConnectionMetadataStore } from '@/components/connections/connection-metadata'
+import type { ConnectionMetadataItem,ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { connectionLibraryHost } from '@/components/connections/connection-library-host'
 import { ownerConnectionActions } from '@/components/connections/owner-connection-actions'
 import { IntegrationSetupModal } from '@/session/renderer/features/integrations/integration-setup-modal'

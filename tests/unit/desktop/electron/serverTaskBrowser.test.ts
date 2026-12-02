@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { WebContents } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
-import { createServerTaskBrowser, taskBrowserArguments, taskBrowserUserAgent } from '../../../../apps/desktop/electron/server/server-task-browser'
+import { createServerTaskBrowser, taskBrowserArguments, taskBrowserUserAgent } from '../../../../apps/desktop/electron/session/main/core/browser/server-task-browser'
 
 vi.mock('@gugu/core/local/state/agentFileBoundary', () => ({ requireAgentFileTreeAccess: async () => {} }))
 
@@ -142,7 +142,7 @@ it.skipIf(!process.env.GUGU_TEST_CHROME)('real static-page capture feedback belo
     const call = new AbortController()
     const feedback = browserPageFeedback(page, () => 'zh-CN')
     screen = (await browser.existingPage('feedback-task'))!
-    const frames: import('../../../../apps/desktop/electron/server/server-task-browser').TaskPageScreenFrame[] = []
+    const frames: import('../../../../apps/desktop/electron/session/main/core/browser/server-task-browser').TaskPageScreenFrame[] = []
     await screen.startScreen(frame => frames.push(frame))
     await lease.protocol.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 24, y: 36 }, undefined, call.signal)
     await vi.waitFor(() => expect(feedback.snapshot()).toMatchObject({ cursor: { x: 24, y: 36 }, action: { phase: 'running' } }))

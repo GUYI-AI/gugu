@@ -561,7 +561,7 @@ export class AgentAuthManager {
     // 凭据就在这一刻换了:登录进行中探到的读数(多半是「没登录」)❌ 再复用。
     this.forgetRecentReadings(providerId);
     await this.probeStatus({ providerId, program, connectionId, runContext: context.runContext }).catch(
-      (error) => {
+      (error: unknown) => {
         this.deps.logger.warn('AgentAuthManager: failed to refresh auth after ACP login', {
           providerId,
           error: errorMessage(error),
@@ -589,7 +589,7 @@ export class AgentAuthManager {
       this.deps.logger.info('AgentAuthManager: signed in again, expiry cleared', { providerId });
     }
     await this.probeStatus({ providerId, program, connectionId, runContext: context.runContext }).catch(
-      (error) => {
+      (error: unknown) => {
         this.deps.logger.warn('AgentAuthManager: failed to refresh auth after login exit', {
           providerId,
           error: error instanceof Error ? error.message : String(error),

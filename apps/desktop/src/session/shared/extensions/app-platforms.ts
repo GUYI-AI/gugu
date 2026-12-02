@@ -65,7 +65,7 @@ export function appPlatformDeclarationProblems(raw: unknown, target?: AppPlatfor
 export function appPlatformProblems(raw: unknown, target?: AppPlatform): string[] {
   const problems = appPlatformDeclarationProblems(raw, target);
   if (!raw || typeof raw !== 'object') return problems;
-  const manifest = raw as { platforms?: unknown; permissions?: { capabilities?: unknown } };
+  const manifest = raw as { platforms?: unknown; permissions?: { capabilities?: unknown[] } };
   if (Array.isArray(manifest.platforms) && manifest.platforms.includes('phone') && Array.isArray(manifest.permissions?.capabilities)) {
     for (const capability of manifest.permissions.capabilities) {
       if (typeof capability !== 'string' || !Object.hasOwn(PHONE_CAPABILITY_SUPPORT, capability)) {

@@ -41,6 +41,7 @@ import {
 } from '@shared/core/automations/session-schedule';
 import { assertValidCronTrigger } from '@shared/core/automations/validation';
 import { assertTimeZone, MIN_ONE_TIME_LEAD_MS } from './schedule-time';
+import { parseRunError } from './utils';
 import { taskName } from '@main/core/sessions/task-name';
 
 /**
@@ -163,26 +164,6 @@ function mapAutomationRows(rows: AutomationRow[]): Automation[] {
     const automation = mapAutomationRowSafely(row);
     return automation ? [automation] : [];
   });
-}
-
-function parseRunError(raw: string | null | undefined): RunError | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (
-      parsed !== null &&
-      typeof parsed === 'object' &&
-      'step' in parsed &&
-      'code' in parsed &&
-      typeof (parsed as RunError).step === 'string' &&
-      typeof (parsed as RunError).code === 'string'
-    ) {
-      return parsed as RunError;
-    }
-  } catch {
-    // fall through
-  }
-  return null;
 }
 
 function parseSnapshotTriggerConfig(raw: string, runId: string): TriggerConfig {

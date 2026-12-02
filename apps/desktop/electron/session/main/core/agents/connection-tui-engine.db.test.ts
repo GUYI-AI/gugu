@@ -46,6 +46,7 @@ vi.mock('@main/core/agents/agent-home', () => ({
   resolveAgentHomeEnv: async () => ({ CODEX_HOME: join(process.env.GUGU_HOME!, 'agent-homes', 'codex', '.codex') }),
 }));
 vi.mock('@main/core/acp/transport/local-acp-process-host', () => ({ resolveLocalAgentCli: async () => state.codexCli }));
+vi.mock('@main/core/acp/transport/local-agent-cli', () => ({ resolveLocalAgentCli: async () => state.codexCli }));
 vi.mock('@main/core/agents/acp-bridge', () => ({ resolveHostAcpAdapterEntry: async () => undefined }));
 vi.mock('@main/core/settings/provider-settings-service', () => ({ providerOverrideSettings: { getItem: () => state.settings } }));
 vi.mock('@gugu/core/cloud/agentIdentityReconcile', () => ({}));

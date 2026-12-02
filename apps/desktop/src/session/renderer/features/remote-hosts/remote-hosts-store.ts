@@ -1,4 +1,4 @@
-import { setAssistantProjectHosts } from '@renderer/features/projects/assistant-project-presentation';
+import { setCloudHostProjects } from '@renderer/features/projects/cloud-host-project-presentation';
 // #6264「会话页里的别的机器」(按 Zed):别的机器上的项目与本机项目混排在同一个侧栏里,机器是项目的属性,
 // ❌ 没有「当前机器」。这里只管「名下有哪些别的机器、和它们连没连上」;项目、任务、会话本身与本机的
 // 是同一张表、同一套界面(behavior gugu-server.md 第 8 条,一套工作台):连上一台就把它的项目清单
@@ -8,9 +8,7 @@ import { setAssistantProjectHosts } from '@renderer/features/projects/assistant-
 // 连上之后原地换成此刻的。
 // 项目只在用到时挂(projectManager.ensureMounted),列出 ❌ 挂。
 import { comparer, computed, makeAutoObservable, observable, reaction, runInAction } from 'mobx';
-import { deviceMachines } from '@gugu/core/shared/deviceMachines';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
-import type { SessionHostClient } from '@shared/lib/ipc/session-host-client';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 import type { EventDefinition } from '@shared/lib/ipc/events';
 import {
@@ -34,7 +32,7 @@ import { sessionAgentBindings } from '@renderer/features/sessions/stores/session
 import { attachRemoteHosts } from '@renderer/features/sessions/stores/remote-directory-peers';
 import { pageSessions } from '@renderer/features/sessions/stores/session-selectors';
 import { log } from '@renderer/utils/logger';
-import { hostConnectionState, type HostConnectionState } from './connection-status';
+import type { HostConnectionState } from './connection-status';
 import { findHomeProject } from './machine-home';
 import {
   accountBindingsOf,
@@ -54,7 +52,6 @@ import {
   type DeviceSessions,
 } from '@/session/shared/remote-sessions/session-directory';
 import type { SessionShellPeer } from '@shared/lib/ipc/shell-port';
-import { normalizeAgentType } from '@gugu/core/agentTypes';
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
 import { sessionListFromDigest, startSessionListSync, type SessionListSync } from '@/session/shared/remote-sessions/session-list-sync';
 import {
@@ -79,52 +76,33 @@ import { diffAlerts, statusMapOf, type AgentWatchStatusMap } from '@/lib/agent-w
 import { announceAgentWait } from '@/lib/agent-wait/agent-wait-banner';
 import { fetchAppSettingValue } from '@renderer/features/settings/app-settings-client';
 import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
+import {
+  cameBackOnline,
+  dialsAfter,
+  directoryPeerOf,
+  homeDirsWithout,
+  linkNeedsReopen,
+  machineConnectionState,
+  machineListMissing,
+  pickableMachineIdsOf,
+  projectNameOf,
+  syncedMachineIds,
+  wakeFailureOf,
+  type CloudWake,
+  type RemoteHostState,
+} from './remote-hosts-store-machines';
 
-const REMOTE_PREFIX = 'remote:';
-
-/** 缓存 / 机器选择器里区分机器的键:`remote:<deviceId>`。 */
-export function remoteSessionKey(deviceId: string): string {
-  return `${REMOTE_PREFIX}${deviceId}`;
-}
-
-export function isRemoteKey(key: string | null | undefined): boolean {
-  return typeof key === 'string' && key.startsWith(REMOTE_PREFIX);
-}
-
-/** `remote:<deviceId>` → deviceId。 */
-export function deviceIdFromRemoteKey(key: string): string | null {
-  if (!isRemoteKey(key)) return null;
-  const rest = key.slice(REMOTE_PREFIX.length);
-  const colon = rest.indexOf(':');
-  return colon === -1 ? rest : rest.slice(0, colon);
-}
-
-type RemoteHostState = {
-  device: RemoteHostDevice;
-  /** 到那台机器会话页宿主的线此刻怎样(tooOld = 那台机器上的咕咕 server 太旧)。 */
-  link: MachineLinkState;
-  /** 连上过、拿到过它的项目清单。 */
-  synced: boolean;
-  lastTaskListAt?: number;
-};
-
-/**
- * 名册行上的 engine 是 agent 类型(`claude-code`),目录行上是 harness id(`claude`):按开户时同一个换法换过去,
- * 图标才对得上。这台桌面还不认得的 harness(那台机器更新)原样留着 —— 只是取不到图标、显示首字母,❌ 让整个 @ 落空。
- */
-function engineOf(harness: string): string {
-  try {
-    return normalizeAgentType(harness);
-  } catch {
-    return harness;
-  }
-}
+export {
+  deviceIdFromRemoteKey,
+  dialsAfter,
+  isRemoteKey,
+  linkNeedsReopen,
+  machineConnectionState,
+  remoteSessionKey,
+} from './remote-hosts-store-machines';
 
 /** #7199 分机器模块里一台没醒着的云电脑:状态 + 叫醒没成的原因(见 RemoteHostsStore.cloudScope)。 */
 type CloudScope = { state: 'asleep' | 'waking' | 'wake-failed'; failure: CloudComputerWakeFailure | null };
-
-/** #7199 这一端叫醒云电脑这件事走到哪了:在叫 / 没叫醒(带原因)。叫醒了就不再记。 */
-type CloudWake = { status: 'waking' } | { status: 'failed'; failure: CloudComputerWakeFailure };
 
 /** 一台机器上的会话,已经换成本机认得的 id(machine-routing 的边界换名),并按会话 id 索引。 */
 type MachineSessions = { sessions: readonly SessionpageSessionSummary[]; byId: ReadonlyMap<string, SessionpageSessionSummary> };
@@ -209,12 +187,12 @@ export class RemoteHostsStore {
       homeDir: (deviceId) => this.homeDir(deviceId),
       sessionsOf: (deviceId) => this.sessionsOf(deviceId),
       session: (deviceId, conversationId) => this.session(deviceId, conversationId),
-      isAssistantHome: (deviceId) => this.device(deviceId)?.assistantHome === true,
+      isCloudComputer: (deviceId) => this.device(deviceId)?.cloudComputerHost === true,
       connected: (deviceId) => this.connectionState(deviceId) === 'connected',
     };
     // 各台机器上的本地项目绑的项目群(群操作、任务卡用;❌ 用它定侧栏有哪些项目)。
     projectGroupsStore.start(
-      () => [...this.hosts.entries()].filter(([, state]) => state.synced).map(([deviceId]) => deviceId),
+      () => syncedMachineIds(this.hosts.entries()),
       () => [
         ...[...appState.projects.projects.values()].flatMap((project) => {
           if (machineRegistry.machineOf(project.id)) return [];
@@ -311,8 +289,7 @@ export class RemoteHostsStore {
 
   /** 叫醒那台云电脑没成的原因;没在叫 / 叫醒了 = null。 */
   wakeFailure(deviceId: string): CloudComputerWakeFailure | null {
-    const wake = this.wakes.get(deviceId);
-    return wake?.status === 'failed' ? wake.failure : null;
+    return wakeFailureOf(this.wakes.get(deviceId));
   }
 
   device(deviceId: string): RemoteHostDevice | null {
@@ -321,12 +298,7 @@ export class RemoteHostsStore {
 
   /** 人能选来开任务或挂文件夹的机器;每台只列一个版本,不列本机和个人助理宿主。路由仍保留全部版本。 */
   pickableMachineIds(): string[] {
-    return deviceMachines([...this.hosts.values()].map(({ device }) => ({
-      ...device, device_id: device.id, machine_id: device.machineId,
-      is_online: device.isOnline, last_seen_at: device.lastSeenAt, is_current_device: device.isCurrentMachine,
-    })))
-      .filter(machine => !machine.current && !machine.device.assistantHome)
-      .map(machine => machine.device.id);
+    return pickableMachineIdsOf(this.hosts.values());
   }
 
   /**
@@ -337,7 +309,7 @@ export class RemoteHostsStore {
     if (!this.started) return true;
     // #3433 名册还没接上 / 接上了设备列表还没读 / 正在一台台登记:空的名册(或登记到一半的)不等于「名下没有别的机器」。
     if (this.reconciling || !this.bridge || this.bridge.devicesRead?.() === false) return true;
-    return [...this.hosts.values()].some((state) => !state.synced && !state.device.projects);
+    return machineListMissing(this.hosts.values());
   }
 
   /** 那台机器自己的项目清单这一端读到过了(连上读的,不是账号上记着的那份)。 */
@@ -443,14 +415,7 @@ export class RemoteHostsStore {
         missing.add(id);
         return [];
       }
-      return [{
-        sessionId: session.conversationId,
-        title: session.title,
-        identity: { users: { id, display_name: identity.display_name, gugu_number: identity.gugu_number,
-          ...(identity.session_archived_at != null ? { session_archived_at: identity.session_archived_at } : {}) } },
-        engine: engineOf(session.harness),
-        last_active_at: session.lastInteractedAt,
-      }];
+      return [directoryPeerOf(session, id, identity)];
     }));
     if (missing.size) identities?.ensure([...missing]);
     const notRead = [...this.hosts.values()].flatMap(({ device }) => {
@@ -553,7 +518,7 @@ export class RemoteHostsStore {
    * `automatic` = 替人登记的(主目录、助理的目录,#609),❌ 人在新建框里亲手选的文件夹。
    */
   async ensureProject(deviceId: string, path: string, automatic = false): Promise<string> {
-    const name = path.replace(/\/+$/, '').split('/').pop() || path;
+    const name = projectNameOf(path);
     const projectId = await appState.projects.createProject(
       { type: 'local', machine: deviceId },
       { mode: 'pick', path, name, initGitRepository: false, createDirectory: false, allowNonGit: true, automatic }
@@ -591,7 +556,7 @@ export class RemoteHostsStore {
   }
 
   /**
-   * 那台机器的主目录项目(云上个人助理的家,assistant-machine.ts):那台机器上已有同路径项目就复用,没有就建一个。
+   * 那台机器的主目录项目(云电脑上的家目录):那台机器上已有同路径项目就复用,没有就建一个。
    * 返回项目 id。同一台机器同时只建一次。
    */
   ensureHomeProject(deviceId: string): Promise<string> {
@@ -624,7 +589,7 @@ export class RemoteHostsStore {
     });
     this.rosterRead = false;
     if (!bridge) {
-      setAssistantProjectHosts([]);
+      setCloudHostProjects([]);
       for (const deviceId of [...this.hosts.keys()]) this.forget(deviceId);
       return;
     }
@@ -647,31 +612,14 @@ export class RemoteHostsStore {
     const bridge = this.bridge;
     if (!bridge) return;
     const devices = bridge.listDevices();
-    setAssistantProjectHosts(devices);
+    setCloudHostProjects(devices);
     const seen = new Set<string>();
     // #3433 登记到一半时(第一台并进项目表就会重判守卫,后面的机器还没登记)别判「已删」;这一轮走完再重判一次。
     let changed = !this.rosterRead && bridge.devicesRead?.() !== false;
     this.reconciling = true;
     for (const device of devices) {
       seen.add(device.id);
-      const current = this.hosts.get(device.id);
-      if (!current) changed = true;
-      const cameBack = current !== undefined && !remoteHostReachable(current.device) && remoteHostReachable(device);
-      runInAction(() => {
-        if (current) current.device = device;
-        else this.hosts.set(device.id, { device, link: machineLinkState(device.id), synced: false });
-        // 读成离线了:这一轮重连到此为止(提示换成「离线」,不带第几次);回来之后从第一次数起。
-        if (!remoteHostReachable(device)) this.dials.delete(device.id);
-        // Only confirmed awake state clears a terminal failure; repeated waking snapshots do not restart a timed-out wait.
-        if (device.cloudComputer === 'awake' && this.wakes.get(device.id)?.status === 'failed') this.wakes.delete(device.id);
-      });
-      if (!current) this.watch(device.id);
-      else this.applyAccountProjects(device.id);
-      // 心跳说它在(远程 SSH:设备连接没报问题)就连;刚从离线回来的不等退避。
-      if (remoteHostReachable(device)) {
-        const client = machineClient(device.id);
-        if (client && linkNeedsReopen(device, machineLinkState(device.id), client, cameBack)) reconnectMachine(device.id, { automatic: true });
-      }
+      if (this.reconcileDevice(device)) changed = true;
     }
     for (const deviceId of [...this.hosts.keys()]) if (!seen.has(deviceId)) this.forget(deviceId);
     this.reconciling = false;
@@ -679,6 +627,27 @@ export class RemoteHostsStore {
       if (bridge.devicesRead?.() !== false) this.rosterRead = true;
       appState.navigation.revalidate();
     }
+  }
+
+  private reconcileDevice(device: RemoteHostDevice): boolean {
+    const current = this.hosts.get(device.id);
+    const cameBack = cameBackOnline(current, device);
+    runInAction(() => {
+      if (current) current.device = device;
+      else this.hosts.set(device.id, { device, link: machineLinkState(device.id), synced: false });
+      // 读成离线了:这一轮重连到此为止(提示换成「离线」,不带第几次);回来之后从第一次数起。
+      if (!remoteHostReachable(device)) this.dials.delete(device.id);
+      // Only confirmed awake state clears a terminal failure; repeated waking snapshots do not restart a timed-out wait.
+      if (device.cloudComputer === 'awake' && this.wakes.get(device.id)?.status === 'failed') this.wakes.delete(device.id);
+    });
+    if (!current) this.watch(device.id);
+    else this.applyAccountProjects(device.id);
+    // 心跳说它在(远程 SSH:设备连接没报问题)就连;刚从离线回来的不等退避。
+    if (remoteHostReachable(device)) {
+      const client = machineClient(device.id);
+      if (client && linkNeedsReopen(device, machineLinkState(device.id), client, cameBack)) reconnectMachine(device.id, { automatic: true });
+    }
+    return !current;
   }
 
   private watch(deviceId: string): void {
@@ -800,7 +769,7 @@ export class RemoteHostsStore {
       this.dials.delete(deviceId);
     });
     if (this.homeDirs[deviceId]) {
-      const { [deviceId]: _home, ...rest } = this.homeDirs;
+      const rest = homeDirsWithout(this.homeDirs, deviceId);
       runInAction(() => (this.homeDirs = rest));
     }
   }
@@ -846,59 +815,6 @@ export class RemoteHostsStore {
     const records = this.device(deviceId)?.projects;
     return records ? accountFoldersOf(deviceId, records, projectId) : null;
   }
-}
-
-/**
- * 心跳说那台机器在时,到它的线要不要现在重开(纯函数,单测钉):断着的要;开着、但 hello 说对面太旧,而设备行
- * 报的版本已经不是 hello 时那一版的,也要 —— 咕咕 server 换版时旧线什么也不说就死了,要等下一拍心跳(20 s)
- * 才知道;设备行在新版起来后第一拍心跳就换了版本。版本没变(一直不升级的旧机器)或有一边不报版本,照旧不动。
- * 刚从离线回来的(`cameBack`):正在开的那一次是离线时发出去的,对面没人接,要等满超时 —— 作废它,立刻重开。
- */
-export function linkNeedsReopen(
-  device: Pick<RemoteHostDevice, 'version' | 'notices'>,
-  link: MachineLinkState,
-  client: Pick<SessionHostClient, 'state' | 'hello'>,
-  cameBack = false
-): boolean {
-  if (device.notices?.some(notice => notice.kind === 'desktop-too-old')) return false;
-  if (client.state() === 'closed') return true;
-  if (client.state() === 'connecting') return cameBack;
-  const helloVersion = client.hello()?.appVersion;
-  return link === 'tooOld' && client.state() === 'open' && !!device.version && !!helloVersion && device.version !== helloVersion;
-}
-
-/**
- * 这一轮重连拨了几次(纯函数,单测钉):每次从「没在拨」进到「在拨」算一次,连通了清零。
- * 同一次拨里线状态的重复通知(connecting → connecting)不算。那台机器读成离线时线照样隔一会儿拨一次,那不算
- * 这一轮的 —— ❌ 机器回来那一下亮出「第 125 次尝试」(owner 试用实例实测)。
- */
-export function dialsAfter(dials: number, previous: MachineLinkState | null, link: MachineLinkState, reachable = true): number {
-  if (link === 'open' || !reachable) return 0;
-  return link === 'connecting' && previous !== 'connecting' ? dials + 1 : dials;
-}
-
-/** 侧栏那颗点的判据(纯函数,单测钉):设备状况 + 到它会话页宿主的线。 */
-export function machineConnectionState(
-  state: Pick<RemoteHostState, 'device' | 'link' | 'synced'>,
-  /** #7199 这一端正在叫醒它 / 叫醒没成(只对云电脑有)。 */
-  wake: CloudWake['status'] | null = null
-): HostConnectionState {
-  // 远程 SSH 的机器太旧:设备连接那一格说得更具体(正在替它升级 / 没升成),先看它。
-  const ssh = state.device.sshLink;
-  const versionMismatch = state.device.notices?.some(notice => notice.kind === 'desktop-too-old' || notice.kind === 'server-too-old');
-  if ((state.link === 'tooOld' || versionMismatch) && !ssh) return 'outdated';
-  // 线没通就是在连:不管这一刻是在拨(connecting)还是在等下一次退避(closed)。只看 closed 的话,连上过的机器断了之后,
-  // 每一次重连在飞的那几秒会读成「已连接」,再一失败又翻回「重连中」,直到心跳租约过期才停(#137)。
-  const attempting = state.link === 'connecting' || state.link === 'closed';
-  return hostConnectionState({
-    online: state.device.isOnline,
-    loading: attempting && !state.synced,
-    unreachable: state.device.isOnline && attempting && state.synced,
-    sshLink: state.device.sshLink ?? null,
-    cloudComputer: state.device.cloudComputer ?? null,
-    wake: state.device.cloudComputer ? wake : null,
-    linkUnknown: state.device.linkUnknown === true,
-  });
 }
 
 export const remoteHostsStore = new RemoteHostsStore();

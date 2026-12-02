@@ -118,29 +118,3 @@ export function updateUserSettingsKey(
 ): Promise<GuguSettingsRow> {
   return updateUserSettingsConfig(client, userId, scope, (config) => ({ ...config, [key]: edit(config[key]) }))
 }
-
-/** Legacy whole-config replacement. Preference edits must use updateUserSettingsKey instead. */
-export async function writeUserSettingsConfig(
-  client: SettingsTableClient,
-  userId: string,
-  scope: GuguSettingsScope,
-  config: Record<string, unknown>
-): Promise<GuguSettingsRow> {
-  const { data, error } = await client
-    .from('user_settings')
-    .upsert(
-      dbPayload({
-        user_id: userId,
-        scope,
-        config,
-        updated_at: new Date().toISOString()
-      }),
-      { onConflict: 'user_id,scope' }
-    )
-    .select(SETTINGS_COLUMNS)
-    .single()
-  if (error) throw new Error(error.message)
-  const row = normalizeSettingsRow(data)
-  if (!row) throw new Error('user_settings upsert returned no row')
-  return row
-}

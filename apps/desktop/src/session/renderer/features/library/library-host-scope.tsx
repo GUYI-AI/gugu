@@ -25,7 +25,7 @@ export const LibraryHostScope = observer(function LibraryHostScope({
   if (!host) return <>{children}</>;
   if (!host.remote) return <LibraryHostProvider value={host}><IntegrationsProvider>{children}</IntegrationsProvider></LibraryHostProvider>;
   const online = remoteHostsStore.device(host.remote.deviceId)?.isOnline ?? host.remote.online;
-  const unavailable = !online && !host.prepareAssistantAction;
+  const unavailable = !online && !host.prepareConnectionAction;
   return (
     <LibraryHostProvider value={host}>
       <IntegrationsProvider>

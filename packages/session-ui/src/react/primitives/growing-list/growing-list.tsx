@@ -73,6 +73,69 @@ export function growSpan(grown: Span | null, view: Span, count: number, lines: n
   return kept && next.start === kept.start && next.end === kept.end ? null : next
 }
 
+function growingRange(range: Range, { isSticky, grown, stuck, view, lastIndexes }: {
+  isSticky: GrowingListOptions['isSticky']
+  grown: Span | null
+  stuck: RefObject<number>
+  view: RefObject<Span | null>
+  lastIndexes: RefObject<number[]>
+}): number[] {
+  const indexes = new Set<number>()
+  stuck.current = -1
+  if (isSticky) {
+    for (let i = range.startIndex; i >= 0; i--) if (isSticky(i)) { stuck.current = i; break }
+    if (stuck.current >= 0) indexes.add(stuck.current)
+  }
+  const from = Math.max(0, range.startIndex - range.overscan), to = Math.min(range.count - 1, range.endIndex + range.overscan)
+  view.current = { start: from, end: to }
+  if (grown) for (let i = grown.start; i <= Math.min(grown.end, range.count - 1); i++) indexes.add(i)
+  for (let i = from; i <= to; i++) indexes.add(i)
+  const next = [...indexes].sort((a, b) => a - b)
+  // A scroll inside the grown span keeps the same lines: the same array keeps the same items, and the lines skip.
+  const same = next.length === lastIndexes.current.length && next.every((index, i) => index === lastIndexes.current[i])
+  return same ? lastIndexes.current : (lastIndexes.current = next)
+}
+
+function useListGrowth({ live, grown, count, wakeCount, lineWindow, view, grownNow, setGrown }: {
+  live: boolean
+  grown: Span | null
+  count: number
+  wakeCount: number
+  lineWindow: Virtualizer<HTMLElement, Element>
+  view: RefObject<Span | null>
+  grownNow: RefObject<Span | null>
+  setGrown: (span: Span) => void
+}) {
+  // Idle growth: one slice per idle period (or per timeout), none while scrolling or while input waits; the slice renders
+  // as a transition, so input that arrives during it still goes first. The next slice is scheduled once this one is committed.
+  const sliceLines = useRef(8)
+  const sliceStarted = useRef(0)
+  useLayoutEffect(() => {
+    if (!sliceStarted.current) return
+    const spent = performance.now() - sliceStarted.current
+    sliceStarted.current = 0
+    sliceLines.current = Math.max(8, Math.min(64, Math.round(spent > GROW_SLICE_MS * 1.6 ? sliceLines.current / 2 : spent < GROW_SLICE_MS * 0.8 ? sliceLines.current * 1.5 : sliceLines.current)))
+  }, [grown])
+  useEffect(() => {
+    if (!live || typeof requestIdleCallback !== 'function') return
+    let id = 0
+    const slice = (deadline: IdleDeadline) => {
+      const inputWaits = (navigator as Navigator & { scheduling?: { isInputPending?: () => boolean } }).scheduling?.isInputPending?.()
+      if (lineWindow.isScrolling || inputWaits || (!deadline.didTimeout && deadline.timeRemaining() < GROW_SLICE_MS)) {
+        id = requestIdleCallback(slice, { timeout: GROW_TIMEOUT_MS })
+        return
+      }
+      const v = view.current
+      const next = v && growSpan(grownNow.current, v, count, sliceLines.current)
+      if (!next) return
+      sliceStarted.current = performance.now()
+      startTransition(() => setGrown(next))
+    }
+    id = requestIdleCallback(slice, { timeout: GROW_TIMEOUT_MS })
+    return () => cancelIdleCallback(id)
+  }, [live, grown, count, wakeCount, lineWindow, view, grownNow, setGrown])
+}
+
 export function useGrowingList({ count, getKey, estimateSize, scroller, isSticky, scrollMargin = 0, overscan = 8, gap, padding = 0, enabled = true }: GrowingListOptions): GrowingListWindow {
   const stuck = useRef(-1)
   const [, redraw] = useReducer((n: number) => n + 1, 0)
@@ -110,53 +173,10 @@ export function useGrowingList({ count, getKey, estimateSize, scroller, isSticky
     scrollPaddingEnd: padding,
     scrollMargin,
     enabled: enabled && scroller !== null,
-    rangeExtractor: (range: Range) => {
-      const indexes = new Set<number>()
-      stuck.current = -1
-      if (isSticky) {
-        for (let i = range.startIndex; i >= 0; i--) if (isSticky(i)) { stuck.current = i; break }
-        if (stuck.current >= 0) indexes.add(stuck.current)
-      }
-      const from = Math.max(0, range.startIndex - range.overscan), to = Math.min(range.count - 1, range.endIndex + range.overscan)
-      view.current = { start: from, end: to }
-      if (grown) for (let i = grown.start; i <= Math.min(grown.end, range.count - 1); i++) indexes.add(i)
-      for (let i = from; i <= to; i++) indexes.add(i)
-      const next = [...indexes].sort((a, b) => a - b)
-      // A scroll inside the grown span keeps the same lines: the same array keeps the same items, and the lines skip.
-      const same = next.length === lastIndexes.current.length && next.every((index, i) => index === lastIndexes.current[i])
-      return same ? lastIndexes.current : (lastIndexes.current = next)
-    },
+    rangeExtractor: (range) => growingRange(range, { isSticky, grown, stuck, view, lastIndexes }),
   })
 
-  // Idle growth: one slice per idle period (or per timeout), none while scrolling or while input waits; the slice renders
-  // as a transition, so input that arrives during it still goes first. The next slice is scheduled once this one is committed.
-  const sliceLines = useRef(8)
-  const sliceStarted = useRef(0)
-  useLayoutEffect(() => {
-    if (!sliceStarted.current) return
-    const spent = performance.now() - sliceStarted.current
-    sliceStarted.current = 0
-    sliceLines.current = Math.max(8, Math.min(64, Math.round(spent > GROW_SLICE_MS * 1.6 ? sliceLines.current / 2 : spent < GROW_SLICE_MS * 0.8 ? sliceLines.current * 1.5 : sliceLines.current)))
-  }, [grown])
-  const live = enabled && scroller !== null
-  useEffect(() => {
-    if (!live || typeof requestIdleCallback !== 'function') return
-    let id = 0
-    const slice = (deadline: IdleDeadline) => {
-      const inputWaits = (navigator as Navigator & { scheduling?: { isInputPending?: () => boolean } }).scheduling?.isInputPending?.()
-      if (lineWindow.isScrolling || inputWaits || (!deadline.didTimeout && deadline.timeRemaining() < GROW_SLICE_MS)) {
-        id = requestIdleCallback(slice, { timeout: GROW_TIMEOUT_MS })
-        return
-      }
-      const v = view.current
-      const next = v && growSpan(grownNow.current, v, count, sliceLines.current)
-      if (!next) return
-      sliceStarted.current = performance.now()
-      startTransition(() => setGrown(next))
-    }
-    id = requestIdleCallback(slice, { timeout: GROW_TIMEOUT_MS })
-    return () => cancelIdleCallback(id)
-  }, [live, grown, count, wakeCount, lineWindow])
+  useListGrowth({ live: enabled && scroller !== null, grown, count, wakeCount, lineWindow, view, grownNow, setGrown })
 
   const jumpTo = useRef(lineWindow.scrollToIndex)
   return Object.assign(lineWindow, {

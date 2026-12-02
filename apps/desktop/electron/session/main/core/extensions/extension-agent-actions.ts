@@ -36,7 +36,7 @@ import { extensionVariants, removeExtensionVariant, prepareVariant, switchExtens
 import { installPrepared, notGivenNoteOf } from './install-prepared';
 import { resolvesInside } from './path-containment';
 import { readExtensionSkills } from './extension-skills';
-import { appLine, skillLine, skillUseLine } from '../../../../extension-agent-lines';
+import { appLine, skillLine, skillUseLine } from './extension-agent-lines';
 import { EXTENSION_ARCHIVE_MIME, EXTENSION_ARCHIVE_SUFFIX, packExtensionArchive, packInstalledExtension, unpackExtensionArchive } from './extension-archive';
 import type { CloudExtensionMarket, CloudMarketListing } from './market-catalog';
 import { APP_CHECK_ARGS, APP_CREATE_ARGS, APP_INSTALL_ARGS, APP_PACK_ARGS, APP_MANAGE_ARGS, manifestFragmentSchema, appCheckTargetError } from '@shared/extensions/app-tool-args';
@@ -256,18 +256,7 @@ function overlay(base: unknown, over: unknown, key?: string): unknown {
   return over;
 }
 
-/**
- * S1 What `create` writes: one manifest.json and the files, pages among them. F72 A template and the agent's own
- * `manifest` (tabs included) are one manifest: the template's is the base and the agent's lies over it. F93 A folder
- * that already holds this App is the base instead: the same call updates it in place. A tab's page is `<name>.html`
- * unless its entry names another, so each tab has its own (a manifest would fall back to the first tab's page).
- */
-function bundleOf(
-  action: CreateAction,
-  existing: Json | null
-): { manifest: Json; files: Record<string, string>; templateFiles: Record<string, string> } {
-  if (!action.id || !action.name) throw new Error('app_create: give id and name for a new App, or fork_of to fork an installed App');
-  const own = action.manifest ?? {};
+function validateBundleInputs(action: CreateAction, own: NonNullable<CreateAction['manifest']>, existing: Json | null): void {
   for (const key of ['id', 'name', 'version'] as const) {
     if (own[key] !== undefined) throw new Error(`app_create: ${key} is its own parameter, not a field of manifest`);
   }
@@ -283,7 +272,11 @@ function bundleOf(
         `says ${JSON.stringify(firstClaims)} — say it once`
     );
   }
-  const template = action.template ? extensionTemplate(action.template, { id: action.id, name: action.name }) : null;
+}
+
+type ExtensionTemplate = ReturnType<typeof extensionTemplate>;
+
+function validateTemplateFiles(action: CreateAction, template: ExtensionTemplate | null): void {
   // A template's page given again in files (125 10-06, R's A/B: main.html + main.js of its own laid over the template's,
   // its app.js left loaded by nothing — then 7 approvals of Read / Write / rm to tidy up). Refused, saying where the code
   // goes: never two Apps in one folder, and never one quietly thrown away.
@@ -291,8 +284,9 @@ function bundleOf(
   if (taken.length > 0) {
     throw new Error(`app_create: template "${action.template}" writes ${taken.join(', ')}; put your code in files["app.js"], or leave out template`);
   }
-  let manifest = overlay(existing ?? {}, template ? { platforms: template.platforms, contributes: { tabs: template.tabs } } : {}) as Json;
-  manifest = overlay(manifest, own) as Json;
+}
+
+function mergeTemplateCapabilities(manifest: Json, template: ExtensionTemplate | null): void {
   const permissions = manifest.permissions;
   if (template && (permissions === undefined || isObject(permissions))) {
     const capabilities = permissions?.capabilities;
@@ -300,10 +294,35 @@ function bundleOf(
       manifest.permissions = { ...permissions, capabilities: [...new Set([...template.capabilities, ...(capabilities ?? [])])] };
     }
   }
-  const contributes = (manifest.contributes ?? {}) as Json;
+}
+
+function bundleTabs(contributes: Json, action: CreateAction): Json[] {
   const tabs = ((contributes.tabs ?? []) as Json[]).map((tab) => tab.hostPage ? tab : ({ entry: `${String(tab.name)}.html`, ...tab }));
   // 摩擦单 F114 (S23: {"session":["TODO.md"]} on group-json also kept the template's group claim) It is the claim, whole.
   if (action.opens_files && tabs[0]) tabs[0] = overlay(tabs[0], { opensFiles: action.opens_files }) as Json & { entry: string };
+  return tabs;
+}
+
+/**
+ * S1 What `create` writes: one manifest.json and the files, pages among them. F72 A template and the agent's own
+ * `manifest` (tabs included) are one manifest: the template's is the base and the agent's lies over it. F93 A folder
+ * that already holds this App is the base instead: the same call updates it in place. A tab's page is `<name>.html`
+ * unless its entry names another, so each tab has its own (a manifest would fall back to the first tab's page).
+ */
+function bundleOf(
+  action: CreateAction,
+  existing: Json | null
+): { manifest: Json; files: Record<string, string>; templateFiles: Record<string, string> } {
+  if (!action.id || !action.name) throw new Error('app_create: give id and name for a new App, or fork_of to fork an installed App');
+  const own = action.manifest ?? {};
+  validateBundleInputs(action, own, existing);
+  const template = action.template ? extensionTemplate(action.template, { id: action.id, name: action.name }) : null;
+  validateTemplateFiles(action, template);
+  let manifest = overlay(existing ?? {}, template ? { platforms: template.platforms, contributes: { tabs: template.tabs } } : {}) as Json;
+  manifest = overlay(manifest, own) as Json;
+  mergeTemplateCapabilities(manifest, template);
+  const contributes = (manifest.contributes ?? {}) as Json;
+  const tabs = bundleTabs(contributes, action);
   return {
     manifest: {
       // A new App's; one being changed keeps its own, and an older one is refused with what to change.
@@ -381,14 +400,13 @@ const HEADLESS_EXTENSION_CHECK_REFUSAL =
 const kept = (report: ExtensionCheckReport) =>
   report.page ? `The page stays as it is now: app_check again with page "${report.page}" and more steps goes on from here (it closes ${EXTENSION_CHECK_PAGE_IDLE_MS / 60_000} min after, or when you app_install again). ` : '';
 
-export function checkResult(report: ExtensionCheckReport, now = Date.now()) {
-  const widget = report.widget ? { rendered: report.rendered, widget: report.widget, text: report.text, locale: report.locale, themeMode: report.themeMode, note: report.note } : {};
+function checkErrors(report: ExtensionCheckReport, now: number) {
   // What the page threw also comes through the runtime's reportError (摩擦单 F63), as "<message> (<file>:<line>)": said
   // once, by the console's copy, which carries the line of source (F75).
   const thrown = new Set(report.errors.filter((error) => error.kind !== 'reportError' && error.source).map((error) => `${error.message} (${error.source})`));
   const own = report.errors.filter((error) => !(error.kind === 'reportError' && thrown.has(error.message)));
   // F68 The check's own page and the App's real pages in one list, each saying where it came from and how long ago.
-  const errors = [
+  return [
     ...own.map((error) => ({ ...error, page: error.kind === 'static' || error.kind === 'skill' ? 'the bundle' : 'this check' })),
     ...report.pages.map((record) => ({
       kind: 'reportError' as const,
@@ -398,15 +416,10 @@ export function checkResult(report: ExtensionCheckReport, now = Date.now()) {
       ago: agoOf(record.at, now),
     })),
   ];
-  const consoleErrors = report.console.filter((line) => line.level === 'error');
-  // A hint (`level: 'hint'`, 摩擦单 F62) is for the author to read, not a failure; a real page's error is one.
-  const failures = errors.filter((error) => error.level !== 'hint');
-  const hints = errors.length - failures.length;
-  // What it shows is not judged here: `text` goes back for the agent to read (摩擦单 F103 — a "blank" guess failed a page
-  // that painted late under load). ok is what the page reported: loaded, settled, nothing thrown.
-  // Owner 10-12 Steps the agent asked for: the check is ok only if each did what it said.
-  const failedStep = report.steps?.find((step) => step.ok !== true);
-  const ok = report.loaded && !report.stuck && failures.length === 0 && consoleErrors.length === 0 && failedStep === undefined;
+}
+
+function checkWording(report: ExtensionCheckReport, ok: boolean, hints: number,
+  failedStep: NonNullable<ExtensionCheckReport['steps']>[number] | undefined) {
   const why = report.stuck ? `It did not settle: at ${Math.round(report.elapsedMs / 1000)} s it was still waiting for ${STUCK_WORDS[report.stuck]}. ` : '';
   const stepWords = !report.steps
     ? ''
@@ -423,6 +436,29 @@ export function checkResult(report: ExtensionCheckReport, now = Date.now()) {
   const host = report.host?.length
     ? `gugu itself had trouble starting this page (host_errors, from Electron's own scripts): that is gugu's problem, not your App's — change nothing in your App for it.${ok ? '' : ' If the failures above may come from it, run app_check again before you change anything.'} `
     : '';
+  return { why, stepWords, busy, heard, look, host };
+}
+
+function checkNextStep(report: ExtensionCheckReport, ok: boolean, words: ReturnType<typeof checkWording>): string {
+  const { why, stepWords, busy, heard, look, host } = words;
+  return report.rendered === false ? report.text! : ok
+      ? `It loaded without errors.${heard} ${stepWords}${host}${busy}${report.tools?.length ? `Its tools for agents: ${report.tools.join(', ')}. ` : ''}Read snapshot too: it is what the person sees — if it says something is missing (no file bound, nothing to show), that is still a bug. ${look}${kept(report)}Tell the person it is done only when it works and looks right.`
+      : `It does not work yet: ${why}${stepWords}fix what load_error, errors and console say, app_install again, and app_check again.${heard} ${host}${busy}${look}${kept(report)}Do not tell the person it is done until a check comes back ok.`;
+}
+
+export function checkResult(report: ExtensionCheckReport, now = Date.now()) {
+  const widget = report.widget ? { rendered: report.rendered, widget: report.widget, text: report.text, locale: report.locale, themeMode: report.themeMode, note: report.note } : {};
+  const errors = checkErrors(report, now);
+  const consoleErrors = report.console.filter((line) => line.level === 'error');
+  // A hint (`level: 'hint'`, 摩擦单 F62) is for the author to read, not a failure; a real page's error is one.
+  const failures = errors.filter((error) => error.level !== 'hint');
+  const hints = errors.length - failures.length;
+  // What it shows is not judged here: `text` goes back for the agent to read (摩擦单 F103 — a "blank" guess failed a page
+  // that painted late under load). ok is what the page reported: loaded, settled, nothing thrown.
+  // Owner 10-12 Steps the agent asked for: the check is ok only if each did what it said.
+  const failedStep = report.steps?.find((step) => step.ok !== true);
+  const ok = report.loaded && !report.stuck && failures.length === 0 && consoleErrors.length === 0 && failedStep === undefined;
+  const words = checkWording(report, ok, hints, failedStep);
   return {
     ok,
     ...widget,
@@ -440,9 +476,7 @@ export function checkResult(report: ExtensionCheckReport, now = Date.now()) {
     ...(report.pictures?.length ? { pictures: report.pictures } : {}),
     ...(report.page ? { page: report.page } : {}),
     elapsed_ms: report.elapsedMs,
-    next: report.rendered === false ? report.text! : ok
-      ? `It loaded without errors.${heard} ${stepWords}${host}${busy}${report.tools?.length ? `Its tools for agents: ${report.tools.join(', ')}. ` : ''}Read snapshot too: it is what the person sees — if it says something is missing (no file bound, nothing to show), that is still a bug. ${look}${kept(report)}Tell the person it is done only when it works and looks right.`
-      : `It does not work yet: ${why}${stepWords}fix what load_error, errors and console say, app_install again, and app_check again.${heard} ${host}${busy}${look}${kept(report)}Do not tell the person it is done until a check comes back ok.`,
+    next: checkNextStep(report, ok, words),
   };
 }
 

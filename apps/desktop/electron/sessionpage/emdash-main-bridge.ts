@@ -5,12 +5,21 @@
 // `gugu-bundle-emdash-taskpage` esbuild plugin (vite.config.mts) has a stable entry point to bundle
 // → dist-electron/taskpage/emdash-main-bridge.cjs. The host (gugu main.ts) requires that .cjs and calls
 // the ONE entry + bridges IPC — it never reaches into the session backend's DB / pty / services individually.
+import { wireProvidedTools } from './provided-tools-wiring'
+import { wireAppCloudRealtime } from './app-cloud-realtime'
+// 资源库 → MCP: the host's gugu / connected-apps tool listers, handed in when this module loads, before any boot.
+wireProvidedTools()
+wireAppCloudRealtime()
 export { injectEmdashPromptDetached } from '../session/main/core/acp/inject-prompt'
 export { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 export { recordConfirmedDeviceSleep } from '../session/main/core/activity/collector'
 export { commitOwnerNotification } from '../session/main/core/sessions/owner-notifications'
 export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from './password-beta-delivery'
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers } from '../password-vault/beta-host'
+import { passwordVaultForHost } from '../password-vault/beta-host'
+import { bindHostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
+// The session backend reaches the host's vault through this port; bound when this module loads, before installPasswordBetaHost.
+bindHostPasswordVault(passwordVaultForHost)
 export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
 export { serverTaskPrivateLogin } from '../session/main/core/extensions/task-page-host'
@@ -34,7 +43,7 @@ export {
   startSessionpageSearchBackfill,
   startNativeConversationInboxHost,
   setSessionAdmissionPreparation,
-  assistantPanelLocal,
+  connectionLocal,
   readCurrentActivityInput,
   disposeEmdashModule,
   emdashRpcRouter,

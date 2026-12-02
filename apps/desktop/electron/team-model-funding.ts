@@ -48,10 +48,12 @@ export function assertSameTeamFunding(actual: TeamTaskFunding, expected: TeamTas
 export function assertTeamTaskActor(auth: RuntimeAuth, expected?: TeamTaskIdentity) {
   if (expected && (auth.userId !== expected.actorUserId || teamAccountTokenHint(auth.accessToken) !== 'team')) throw new TeamFundingError('team_identity_required')
 }
+/** The access token claims as decoded: each one is checked before use. */
+interface AccessTokenClaims { sub?: unknown; session_id?: unknown }
 /** A local binding hint from already verified runtime Auth. The server independently verifies the live Auth session. */
 export function teamAuthSessionId(auth: RuntimeAuth): string {
   try {
-    const claims = JSON.parse(Buffer.from(auth.accessToken.split('.')[1], 'base64url').toString('utf8'))
+    const claims: AccessTokenClaims = JSON.parse(Buffer.from(auth.accessToken.split('.')[1], 'base64url').toString('utf8'))
     if (claims.sub === auth.userId && typeof claims.session_id === 'string' && claims.session_id
       && ![...claims.session_id].some(value => /\s/.test(value) || value.charCodeAt(0) < 32 || value.charCodeAt(0) === 127)) return claims.session_id
   } catch { /* Missing session binding is refused below, including old local tickets. */ }

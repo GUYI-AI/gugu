@@ -9,6 +9,7 @@
  */
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { useSyncExternalStore } from 'react'
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import {
   deviceRpcChannelName,
   isSubscribeFailure,
@@ -541,7 +542,8 @@ async function retainPhoneAgentDevice(userId: string, deviceId: string): Promise
   if (host.ownerId !== userId || host.deviceId !== deviceId || thisPhoneDeviceId(userId) !== deviceId || getRendererSession()?.user.id !== userId) {
     throw new Error(mobileWorkspaceText('phoneDevice.sessionMismatch'))
   }
-  const { data, error } = await identityDb.from('gugu_devices').select('capabilities').eq('user_id', userId).eq('device_id', deviceId).maybeSingle()
+  const { data, error }: PostgrestSingleResponse<{ capabilities: Record<string, unknown> | null } | null> =
+    await identityDb.from('gugu_devices').select('capabilities').eq('user_id', userId).eq('device_id', deviceId).maybeSingle()
   if (error) throw new Error(error.message)
   if (!data) return false
   const capabilities = data.capabilities

@@ -1,6 +1,6 @@
-import { isAssistantActionRefusal } from '@/lib/assistantActionRefusal';
+import { isConnectionActionRefusal } from '@/lib/connectionActionRefusal';
 import { CLOUD_COMPUTER_WAKE_TIMEOUT_MS } from '@gugu/core/cloud/cloudComputer';
-import { ASSISTANT_CONTROL_READY_TIMEOUT_MS } from '@/lib/assistantControlReady';
+import { CONNECTION_CONTROL_READY_TIMEOUT_MS } from '@/lib/connectionControlReady';
 
 /**
  * 起命令行登录之前先把工具装好,一问一答、不绑在一次调用上。
@@ -22,7 +22,7 @@ type CliToolPrepareApi<Start> = {
 const CLI_PREPARE_LINK_BUDGET_MS = 90_000;
 // A first question can include a cold wake, control handshake and 20-second
 // install-status read. The link retry budget must not cut that operation short.
-const CLI_PREPARE_REQUEST_TIMEOUT_MS = CLOUD_COMPUTER_WAKE_TIMEOUT_MS + ASSISTANT_CONTROL_READY_TIMEOUT_MS + CLI_PREPARE_LINK_BUDGET_MS;
+const CLI_PREPARE_REQUEST_TIMEOUT_MS = CLOUD_COMPUTER_WAKE_TIMEOUT_MS + CONNECTION_CONTROL_READY_TIMEOUT_MS + CLI_PREPARE_LINK_BUDGET_MS;
 const RETRY_DELAY_MS = 2_000;
 
 export async function prepareThenStartCliLogin<Start>(
@@ -75,7 +75,7 @@ export async function prepareThenStartCliLogin<Start>(
         if (cancelled()) return null;
         // 旧版本的那台不认这一问:照旧直接起登录(装和起登录还在同一次调用里)。
         if (doesNotKnowPrepare(error)) break;
-        if (isAssistantActionRefusal(error)) throw error;
+        if (isConnectionActionRefusal(error)) throw error;
         if (now() - lastAnswer >= CLI_PREPARE_LINK_BUDGET_MS) throw error;
         await sleep(RETRY_DELAY_MS);
         continue;

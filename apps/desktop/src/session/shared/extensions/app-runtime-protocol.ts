@@ -341,6 +341,14 @@ export const OPEN_AMONG_MAX = 500;
 /** A box in a page, in its own CSS px; or, once the host has placed the page, on the window. */
 export interface ViewBox { x: number; y: number; width: number; height: number }
 
+function openingOriginOf(value: unknown): ViewBox | undefined {
+  const box = (value ?? {}) as Partial<Record<keyof ViewBox, unknown>>;
+  const numbers = [box.x, box.y, box.width, box.height];
+  return numbers.every((n) => typeof n === 'number' && Number.isFinite(n)) && (box.width as number) > 0 && (box.height as number) > 0
+    ? { x: box.x as number, y: box.y as number, width: box.width as number, height: box.height as number }
+    : undefined;
+}
+
 /**
  * API 57 `files.openWith(file, { among, origin })`, for the host's image viewer only (an older host shows the one image):
  * `among`, the files shown with it in the page's view in the page's order, the clicked one among them — kept only as ids
@@ -361,11 +369,7 @@ export function openingViewOf(ref: AppFileRef, args: { among?: unknown; origin?:
     const start = Math.max(0, Math.min(at - Math.floor(OPEN_AMONG_MAX / 2), among.length - OPEN_AMONG_MAX));
     among = among.slice(start, start + OPEN_AMONG_MAX);
   }
-  const box = (args.origin ?? {}) as Partial<Record<keyof ViewBox, unknown>>;
-  const numbers = [box.x, box.y, box.width, box.height];
-  const origin = numbers.every((n) => typeof n === 'number' && Number.isFinite(n)) && (box.width as number) > 0 && (box.height as number) > 0
-    ? { x: box.x as number, y: box.y as number, width: box.width as number, height: box.height as number }
-    : undefined;
+  const origin = openingOriginOf(args.origin);
   return { ...(at >= 0 && among.length > 1 ? { among } : {}), ...(origin ? { origin } : {}) };
 }
 

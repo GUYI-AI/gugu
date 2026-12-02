@@ -56,12 +56,14 @@ describe('late-bound entries before and after registration', () => {
 
 describe('registration lines stay in the modules the entries load statically', () => {
   it.each([
-    ['apps/desktop/src/main.tsx', "setPhoneHostLoader(() => import('./components/appSlot/phoneAppHost'))"],
+    ['apps/desktop/src/main.tsx', "import { wireMainRendererViews } from './components/wire-shared-preview-views'"],
+    ['apps/desktop/src/main.tsx', 'wireMainRendererViews()'],
+    ['apps/desktop/src/components/wire-shared-preview-views.ts', "setPhoneHostLoader(() => import('./appSlot/phoneAppHost'))"],
     ['apps/desktop/src/mobile/ios-runtime/startIOSOwnerPublication.ts', 'iosOwnerSnapshotEntry.register('],
     ['apps/desktop/src/mobile/android-push/startAndroidPush.ts', 'androidPushSignOutEntry.register('],
     ['apps/desktop/src/mobile/phone-device/phoneDeviceRuntime.ts', 'phoneClosureQuiesceEntry.register('],
     ['apps/desktop/src/mobile/phone-device/phoneDeviceRuntime.ts', 'closedPhoneOwnerQuiesceEntry.register('],
-    ['apps/desktop/src/components/session-watch/sessionpage-rpc.ts', 'registerRemoteQuestionResponder('],
+    ['apps/desktop/src/lib/sessionpageRpc.ts', 'registerRemoteQuestionResponder('],
     ['apps/desktop/src/components/session-watch/SessionTimelinePage.tsx', 'registerSessionTimelinePage('],
   ])('%s contains %s', (path, line) => {
     expect(source(path), `${path} must contain ${line}: ${STATIC}`).toContain(line)

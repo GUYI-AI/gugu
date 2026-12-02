@@ -49,7 +49,7 @@ export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink }: { on
     setInvitationLoading(true)
     let current = true
     void readRegionalInvitation(api, invitationLink).then(info => { if (current) { verifiedLink.current = invitationLink; setInvitation(info) } })
-      .catch(cause => { if (current) setError(teamErrorCopy(cause, t)) })
+      .catch((cause: unknown) => { if (current) setError(teamErrorCopy(cause, t)) })
       .finally(() => { if (current) setInvitationLoading(false) })
     return () => { current = false }
   }, [api, invitationLink, t])
