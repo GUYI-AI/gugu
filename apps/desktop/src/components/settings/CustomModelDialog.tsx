@@ -234,7 +234,7 @@ function useProviders(group: NonNullable<CustomModelDialogProps['group']>, conne
     return icon && <span className="gg-model-provider-icon" aria-hidden="true">{icon}</span>;
   };
   const providerLabel = (id: string) => <span className="gg-model-provider-option">{providerIcon(id)}<span>{labelOf(id)}</span></span>;
-  return { title: connection ? 'customModels.edit' : dialogTitles[group], initialPreset, presetId, setPresetId, preset, account, accountAgent, agentsReading, providerIds, labelOf, providerLabel };
+  return { title: translate(connection ? 'customModels.edit' : dialogTitles[group]), initialPreset, presetId, setPresetId, preset, account, accountAgent, agentsReading, providerIds, labelOf, providerLabel };
 }
 
 function useModelKey(machine: string | null, connection: CustomModelConnection | undefined, setFailure: (message: string) => void) {
@@ -694,7 +694,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   return <Dialog open onOpenChange={(open) => { if (!open && !busy && !accountCreating) onClose(); }}>
     <DialogContent className="gg-model-dialog sm:max-w-[640px]" data-testid="custom-model-dialog"
       initialFocus={initialFocus}>
-      <DialogHeader><DialogTitle>{translate(title)}</DialogTitle></DialogHeader>
+      <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
       <DialogContentArea className="gg-model-dialog-body">
         {renderProviderPicker()}
         {account ? renderModelAccount(account.agent) : renderForm()}
