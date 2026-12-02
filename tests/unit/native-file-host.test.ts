@@ -114,6 +114,25 @@ describe('native file capabilities are scoped and never expose incomplete origin
     await expect(f.host.stage(1, { op: 'commit', id })).rejects.toThrow('unavailable')
   })
 
+  it('forwards known, refused and sent versions with the original item and actor', async () => {
+    const known = vi.fn(async () => revision)
+    const refused = vi.fn(async () => {})
+    const sent = vi.fn(async () => {})
+    const files = createNativeFileHost({
+      root: tmpdir(), owner: async () => 'owner', alive: () => true, local: vi.fn(), ssh: vi.fn(),
+      openPath: vi.fn(), published: vi.fn(), serve, versions: { known, refused, sent },
+    })
+    const versioned = { ...context, ref: { item_id: 'item', version: 2 } }
+    expect(await files.read(1, versioned, { op: 'known' })).toBe(revision)
+    expect(known).toHaveBeenCalledWith('item', 2)
+    expect(await files.read(1, versioned, { op: 'refused' })).toBeNull()
+    expect(refused).toHaveBeenCalledWith('item', 2)
+    expect(await files.read(1, versioned, { op: 'sent', revision })).toBeNull()
+    expect(sent).toHaveBeenCalledWith(revision, versioned.actor)
+    await files.read(1, { ...context, ref: { attachment_id: 'fixture-attachment' } }, { op: 'refused' })
+    expect(refused).toHaveBeenCalledTimes(1)
+  })
+
   it('refuses another renderer, account or actor without consuming the rightful file capability', async () => {
     const f = await fixture()
     const opened = await f.host.read(1, context, { op: 'ssh', revision }) as { id: string }
@@ -179,6 +198,23 @@ describe('the desktop renderer\'s cloud reads run in main', () => {
     await files.read(1, context, { op: 'dispose', id: opened.id })
     expect(file.dispose).toHaveBeenCalledOnce()
   })
+  it('returns cloud preview URLs and bytes in their original forms', async () => {
+    const signed = { url: 'https://fixture.invalid/preview', expiresAt: 2_000 }
+    const preview = vi.fn(async (): Promise<Uint8Array | typeof signed> => signed)
+    preview.mockResolvedValueOnce(bytes)
+    const expiredPreview = vi.fn(async () => bytes)
+    const files = host({ read: vi.fn(), preview, expiredPreview, download: vi.fn() })
+    expect(await files.read(1, context, { op: 'cloud-preview', read: 'preview-bytes', revision: cloudRevision }))
+      .toEqual({ bytes })
+    expect(await files.read(1, context, { op: 'cloud-preview', read: 'preview-url', revision: cloudRevision }))
+      .toBe(signed)
+    expect(await files.read(1, context, { op: 'cloud-expired-preview', read: 'preview-expired', preview: commitment }))
+      .toEqual({ bytes })
+    expect(expiredPreview).toHaveBeenCalledWith(commitment, expect.objectContaining({
+      ref: context.ref, actor: context.actor, signal: expect.any(AbortSignal),
+    }))
+  })
+
   it('lets go of this machine\'s bytes when their address cannot be made', async () => {
     const dispose = vi.fn(async () => {})
     const stored = async (): Promise<FileBytes> => ({ size: bytes.length, read: async (offset, length) => bytes.slice(offset, offset + length), dispose })
