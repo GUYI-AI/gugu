@@ -27,17 +27,16 @@ function setup() {
     runSessionNamingOnce: phase('naming-second-segment'),
     setSessionMessageOutboxReady: phase('outbox-ready'),
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/embedded-boot.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('  await backupBeforeTaskToSession(')
-  const end = source.indexOf('  // session-life: the single owner', start)
-  if (start < 0 || end < 0) throw new Error('Missing session database startup')
-  const migrations = source.slice(start, end)
-    .replace("import('./core/sessions/session-journal-export')", 'loadJournalExporter()')
-    .replace("import('./core/agents/custom-models')", 'loadCustomModels()')
-  const { outputText } = ts.transpileModule(`(async () => {${migrations}})`, {
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/boot-database.ts', import.meta.url), 'utf8')
+  const migrations = source
+    .replace("await import('./core/sessions/session-journal-export')", 'await loadJournalExporter()')
+    .replace("await import('./core/agents/custom-models')", 'await loadCustomModels()')
+  const { outputText } = ts.transpileModule(migrations, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const run = runInNewContext(outputText, globals) as () => Promise<void>
+  const run = runInNewContext(`${outputText}\nexports.initializeSessionHostDatabase`, {
+    ...globals, exports: {}, require: (name: string) => name === 'node:path' ? posix : globals,
+  }) as () => Promise<void>
   return { ...globals, calls, run, exportStoredTurnsToJournals, dropRemovedConnectionKeys, logger }
 }
 
