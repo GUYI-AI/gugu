@@ -1,6 +1,7 @@
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { archiveIdentity } from '@gugu/core/cloud/agentIdentityRemoval'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
+import { ASSISTANT_BINDING_ARGS, ASSISTANT_BINDING_RPC, isRetiredAssistantAgent, pickAssistant } from '@gugu/core/shared/retiredAssistant'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { ArchiveOutcome } from '@shared/core/sessions/sessions'
 import { rpcOn } from '@renderer/lib/ipc'
@@ -40,10 +41,15 @@ async function sessionOnDevice(device: Device, agentUserId: string): Promise<Ses
     : await host(device).sessionTimeline.sessionOfAgent(agentUserId)
 }
 
-/** Only an authoritative absent device/binding is "no task". Transport and directory failures propagate. */
+/** Only cloud-confirmed absence or retirement is "no runnable task". Offline hosts and failed readings still fail. */
 async function resolveAgentArchiveTarget(agentUserId: string): Promise<ArchiveTarget> {
   const device = await agentHostDevice(agentUserId)
   if (!device) return null
+  // Retirement leaves the assistant's device registration and App binding as history. Its runtime will never answer;
+  // recognise that identity from the authoritative binding, never from its name, device label or an RPC timeout.
+  const { data, error } = await identityDb.rpc(ASSISTANT_BINDING_RPC, ASSISTANT_BINDING_ARGS)
+  if (error) throw error
+  if (isRetiredAssistantAgent(agentUserId, pickAssistant(data)?.agentId)) return null
   const session = await sessionOnDevice(device, agentUserId)
   return session ? { device, session } : null
 }
