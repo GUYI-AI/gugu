@@ -376,10 +376,8 @@ A call names a file (an entry, \`ctx.file\`, \`{ chat | workspace, name }\`) or 
   \`gugu.files.move(entry, { folder, name })\`; remove takes a whole folder. A name the folder has (any case):
   a new file gets \` (2)\`, a rename or move is \`name-taken\`. 「附件」 (\`systemRole\`) stays put.
   \`files.create(place, content, { ifExists: 'use' })\` (API 39): the file already there instead (two at once: both get one).
-- A chat file is one file: no versions. \`entry.readOnly\` (API 71): fixed when it was made (a file sent in a message, or
-  \`files.create(place, content, { readOnly: true })\` / \`files.upload(place, file, { readOnly: true })\`), never changed;
-  it opens read-only and every change is \`read-only\`. \`gugu.files.copy(entry, { name?, folder? })\` (\`files:write\`)
-  → the entry of a writable copy, beside it unless \`folder\` says (a name the folder has gets \` (2)\`): the way to change it.
+- \`entry.readOnly\` (API 71), fixed when made (sent; create/upload \`{ readOnly: true }\`): changes
+  throw \`read-only\`. \`gugu.files.copy(entry, { name?, folder? })\` (\`files:write\`) → a writable copy.
 - Listing and changing a session's working copy, on its machine: \`apps-working-copy\` doc.
 - \`gugu.files.onChanged(place, fn)\` → unsubscribe. Chat: \`{ kind: 'entries', entries, gone }\`.
 - \`gugu.files.openWith(entry)\`: claim or "always use"; \`{ ask: true }\`: pick among all.
@@ -392,8 +390,8 @@ A call names a file (an entry, \`ctx.file\`, \`{ chat | workspace, name }\`) or 
 - \`gugu.files.upload(place)\` (\`files:write\`, a click or key) opens the picker → the new entries (\`[]\`);
   a File: uploaded (≤ 25 MB, else \`too-large\`). \`gugu.files.download(entry)\` (a click or key) asks where
   to save → \`true\` saved; \`gugu.files.forward(entry|[…])\`: the forward page (working copy ≤ 512 MiB, else \`too-large\`).
-- Media opens read-only: \`URL.createObjectURL(await f.blob())\`; \`files.replace(entry,
-  blob, { expectedUpdatedAt: entry.updatedAt })\` gives it new content (needed; else \`content-changed\`).
+- Media opens read-only: \`URL.createObjectURL(await f.blob())\`; new content:
+  \`files.replace(entry, blob, { expectedUpdatedAt: entry.updatedAt })\` (stale: \`content-changed\`).
 - Entry: \`{id,chat|workspace,name,savedName,contentType,type,parentId,path,systemRole,size,readOnly,
   createdAt,updatedAt,createdBy,updatedBy,sourceMessageIds,metadata}\`. \`gugu.files.canDelete(entry|[…])\` → [bool]: as its menu opens, or before a program deletes several.
   23: \`savedName\`: save name. Authors: \`{id,name,kind:human|agent|system}\` or null.
@@ -408,10 +406,9 @@ Document bytes are current UTF-8; JSON uses \`JSON.stringify(root, null, 2)\`. O
 branch on \`type\` or use \`f.bytes()\`, never poll for text.
 
 Stored binary or text >1 MiB shares working-copy \`f.read(offset,length)\`: host packets ≤512 KiB;
-\`f.bytes()\`/\`f.blob()\` read all. Chat ranges read the content opened (\`entry.updatedAt\`); once the file
-changed they throw \`content-changed\` (reopen for current), never mix contents. \`await f.close()\`, page removal or
-five idle minutes release the read. Remote working-copy size stays null until a range answers. Small stored text
-reads whole; beside-document/download/forward stay unchanged. Cross-machine workspace replies retain base64.
+\`f.bytes()\`/\`f.blob()\` read all. Chat ranges read the content opened; once changed: \`content-changed\` (reopen).
+\`f.close()\`, page removal or five idle minutes release the read. Remote working-copy size stays null until a range
+answers. Small stored text reads whole. Cross-machine workspace replies retain base64.
 
 ## A text file (markdown)
 

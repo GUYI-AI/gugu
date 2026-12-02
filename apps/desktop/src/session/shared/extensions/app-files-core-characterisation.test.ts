@@ -206,7 +206,7 @@ describe('App workspace file operations', () => {
     expect(await files.besideDocument(CHAT, 'notes.md')).toEqual({ kind: 'text', text: 'note', contentType: 'text/markdown' });
     expect(await files.readAtPath(CHAT, 'front.png', 20)).toEqual({ state: 'unavailable' });
     const kept = () => verifiedFileHandle(new Uint8Array([1, 2, 3]), {
-      item_id: IMAGE, chat_id: CHAT, version: 3, file_name: 'front.png', content_type: 'image/png',
+      item_id: IMAGE, chat_id: CHAT, file_name: 'front.png', content_type: 'image/png',
     });
     const bytes = await kept();
     resolveFile.mockResolvedValueOnce(bytes).mockImplementation(kept);

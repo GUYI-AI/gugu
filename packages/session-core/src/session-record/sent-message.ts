@@ -62,9 +62,9 @@ export function sentMessageOf(item: TranscriptItem): MessageItem | null {
   }
   const name = receipt.file_name, size = receipt.size_bytes, mime = receipt.mime_type;
   if (typeof name !== 'string' || typeof size !== 'number' || typeof mime !== 'string') return null;
-  const item = typeof receipt.file === 'string' ? parseGroupFileLink(receipt.file) : null;
+  const fileLink = typeof receipt.file === 'string' ? parseGroupFileLink(receipt.file) : null;
   const caption = carriesFile && typeof args.text === 'string' ? args.text : undefined;
   return sentChatMessage({ id, chat_id: linked, content: attachmentEnvelope(name, size, mime, caption), content_type: 'attachment', at,
-    ...(item ? { file_item_id: item.itemId } : {}),
+    ...(fileLink ? { file_item_id: fileLink.itemId } : {}),
     ...(typeof receipt.file_blob_id === 'string' ? { file_blob_id: receipt.file_blob_id } : {}) });
 }

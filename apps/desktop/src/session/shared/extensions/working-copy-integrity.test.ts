@@ -6,7 +6,7 @@ const chunk = (text: string, size = 4, etag: string | null = 'v1') => ({ size, e
 function publishedEntry(size: number): AppFileEntry {
   return { id: 'a', workspace: 'session:test', name: 'a', savedName: 'a', contentType: 'text/plain', type: 'text',
     parentId: null, path: 'a', systemRole: null, suffix: '', displayName: 'a', claimedBy: null, appState: false,
-    size, version: null, createdAt: null, updatedAt: null, createdBy: null, updatedBy: null, sourceMessageIds: [] };
+    size, readOnly: false, createdAt: null, updatedAt: null, createdBy: null, updatedBy: null, sourceMessageIds: [] };
 }
 function reader() {
   return { begin: vi.fn(() => true), piece: vi.fn(), stopped: () => new Error('stopped'), changing: () => new Error('changing') };

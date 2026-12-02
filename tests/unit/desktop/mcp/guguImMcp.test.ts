@@ -656,7 +656,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(sendDescription).not.toContain('message_send_local')
     // One send for text and files (MCP surface review 11-16): its file field says it shows a chat-folder file by reference.
     const sendSchema = tools.find((tool) => tool.name === 'message_send')?.inputSchema as { properties: Record<string, { description?: string }> }
-    expect(sendSchema.properties.file.description).toContain('A chat-folder file, gugu-file://')
+    expect(sendSchema.properties.file.description).toContain('A chat-folder file, its gugu-file:// link')
     expect(sendSchema.properties.file_path).toBeDefined()
     await client.close()
   })
@@ -1840,7 +1840,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       name === 'message_history_as' || name === 'message_search_as' ? [row] : restRpc(name, body, profile)
     for (const [tool, args] of [['message_history', { chat_id: chat }], ['message_search', { chat_id: chat, query: 'deck' }]] as const) {
       const [read] = JSON.parse(await callTool(tool, args, h.deps)) as Record<string, unknown>[]
-      expect(read, tool).toMatchObject({ id: 'm-file', link: `gugu-file://${W_FILE}` })
+      expect(read, tool).toMatchObject({ id: 'msg:m-file', link: `gugu-file://${W_FILE}` })
       expect(read, tool).not.toHaveProperty('file_version')
       expect(read, tool).not.toHaveProperty('file_item_id')
     }

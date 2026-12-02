@@ -20,7 +20,7 @@ vi.mock('node:fs/promises', async original => {
 let home: string, root: string, store: string, env: NodeJS.ProcessEnv
 const data = new Uint8Array([0, 255, 3]), file = { name: 'file.bin', bytes: data.buffer, contentType: 'application/octet-stream' }
 const row = { id: 'item', chat_id: 'group', filename: 'file.bin', content_type: file.contentType, size_bytes: 3, path: 'file.bin', parent_id: null,
-  created_at: '2026-10-24T00:00:00Z', updated_at: '2026-10-24T00:00:00Z', created_by: 'owner', source_message_ids: [], kind: 'file', pointer: null, epoch: 0, system_role: null }
+  created_at: '2026-10-24T00:00:00Z', updated_at: '2026-10-24T00:00:00Z', created_by: 'owner', source_message_ids: [], kind: 'file', pointer: null, epoch: 0, read_only: false, system_role: null }
 beforeEach(async () => {
   copyFault.mode = ''
   home = await mkdtemp(join(tmpdir(), 'gugu-file-publication-153-')); root = join(home, 'project'); store = join(home, 'project-files'); env = { GUGU_HOME: home }

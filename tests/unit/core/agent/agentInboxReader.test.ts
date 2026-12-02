@@ -1114,9 +1114,9 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     }
   })
 
-  // A folder file is fetched by its link (download_file's one argument); a deleted item says there is nothing to fetch. A
-  // whisper's blob and an old URL attachment are no folder file: no link to fetch them by, so no fetch line.
-  it('a folder file row names download_file by its link; a deleted item says so; whisper blob and legacy URL rows have no fetch line', async () => {
+  // A folder file is fetched by its link (download_file's one argument), a whisper's blob (kept outside the folder) by its
+  // message's link; a deleted item says there is nothing to fetch. An old URL attachment's body carries its own link.
+  it('a folder file row names download_file by its link, a whisper blob by its message link; a deleted item says so; a legacy URL row has no fetch line', async () => {
     const cloud = new FakeCloud()
     cloud.addChat('00000000-0000-4000-8000-000000000008', 'group')
     cloud.join('00000000-0000-4000-8000-000000000008', AGENT, { listenMode: 'active' })
@@ -1133,8 +1133,9 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
     expect(byId.get('10000000-0000-4000-8000-000000000005')).toContain('[Not on this computer. To read or change it: download_file {file: "gugu-file://item-7"}]')
     for (const id of ['10000000-0000-4000-8000-000000000006', '10000000-0000-4000-8000-00000000000c']) {
       expect(byId.get(id), 'not a folder file').not.toContain('[Folder file')
-      expect(byId.get(id)).not.toContain('download_file')
     }
+    expect(byId.get('10000000-0000-4000-8000-000000000006')).not.toContain('download_file')
+    expect(byId.get('10000000-0000-4000-8000-00000000000c')).toContain('[Not on this computer. To read or change it: download_file {file: "gugu-chat://00000000-0000-4000-8000-000000000008/10000000-0000-4000-8000-00000000000c"}]')
     expect(byId.get('10000000-0000-4000-8000-000000000004')).toContain('[Deleted: there are no bytes to fetch]')
     expect(byId.get('10000000-0000-4000-8000-000000000004')).not.toContain('download_file')
   })

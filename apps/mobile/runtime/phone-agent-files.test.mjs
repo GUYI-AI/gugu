@@ -188,15 +188,15 @@ test('retry finishes a committed attachment after a finish refusal without a sec
   } finally { await fx.close() }
 })
 
-test('download_file takes one gugu-file link; anything else queries nothing', async () => {
+test('download_file takes one file or message link; anything else queries nothing', async () => {
   const fx = await fixture()
   try {
     const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, env: {}, authorize: async () => undefined, emit: () => undefined })
       .find(item => item.name === 'download_file')
     assert.deepEqual(tool.parameters.required, ['file'])
     assert.deepEqual(Object.keys(tool.parameters.properties), ['file'])
-    await assert.rejects(tool.execute('empty', {}), /file must be written as gugu-file:\/\/<item_id>/)
-    await assert.rejects(tool.execute('bare id', { file: '4f6dac4f-a3f2-48da-9876-d3a4567d8b64' }), /file must be written as gugu-file:\/\/<item_id>/)
+    await assert.rejects(tool.execute('empty', {}), /file must be a gugu-file:\/\/<item_id> or gugu-chat:\/\/<chat_id>\/<message_id> link/)
+    await assert.rejects(tool.execute('bare id', { file: '4f6dac4f-a3f2-48da-9876-d3a4567d8b64' }), /file must be a gugu-file:\/\/<item_id> or gugu-chat:\/\/<chat_id>\/<message_id> link/)
     assert.deepEqual(fx.requests, [])
   } finally { await fx.close() }
 })

@@ -261,7 +261,7 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
     }
     const fileRef: FileRef = 'id' in ref ? { item_id: ref.id } : ref
     const reader = { accountId, actorId: actor ?? accountId }
-    return resolve(fileRef, reader, { ...(options?.localOnly ? { localOnly: true } : {}), ...(options?.signal ? { signal: options.signal } : {}), ...(options?.lastKnown ? { lastKnown: options.lastKnown } : {}) })
+    return resolve(fileRef, reader, { ...(options?.localOnly ? { localOnly: true } : {}), ...(options?.signal ? { signal: options.signal } : {}) })
   }
   /** A file this account sent (`sent`): it opens offline from the bytes this machine sent it from. */
   const recordSent = async (revision: FileRevision, actor: FileActor) => { requireFileRevision(revision); await record(revision, actor) }

@@ -148,7 +148,7 @@ describe('an App program as a caller of its App (F16)', () => {
       identities: async () => [], faces: async () => ({}), filesUrl: () => '', warn: vi.fn(),
       sync: { ensureFor: () => {}, pageFor: () => relay.page(program.pageId)!, grant: () => {}, ungrant: () => {},
         revoke: (id, reason, predicate) => { void relay.revoke(id, reason, predicate); }, onPageRelease: listener => relay.onPageRelease(listener) },
-      resolveFile: async (ref, actor, options) => {
+      resolveFile: async (ref, actor) => {
         if (!('id' in ref)) throw new Error('The fixture expects a file id');
         return {
           status: 'ready', purpose: 'file', reader: { accountId: 'person', actorId: actor ?? 'person' },

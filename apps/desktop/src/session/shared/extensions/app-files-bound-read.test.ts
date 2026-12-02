@@ -48,7 +48,7 @@ const platform: FilesPlatform = {
 const files = createAppFiles(platform);
 const MAX = 1024;
 const stored = (bytes: Uint8Array, fields: Record<string, unknown> = {}) => async () =>
-  verifiedFileHandle(bytes, { item_id: ITEM, chat_id: CHAT, version: 2, file_name: 'today.json', content_type: 'application/json', ...fields });
+  verifiedFileHandle(bytes, { item_id: ITEM, chat_id: CHAT, file_name: 'today.json', content_type: 'application/json', ...fields });
 
 beforeEach(() => {
   state.found = [row()];
@@ -120,7 +120,7 @@ describe('a bound conversation\'s file by its path (#1927)', () => {
     const big = new Uint8Array(MAX + 5).fill(0x61);
     // Called when the first byte is read.
     const acquire = vi.fn(async () => big.slice());
-    state.resolved = async () => verifiedFileHandle(big, { item_id: ITEM, chat_id: CHAT, version: 2, file_name: 'today.json', content_type: 'application/json' }, acquire);
+    state.resolved = async () => verifiedFileHandle(big, { item_id: ITEM, chat_id: CHAT, file_name: 'today.json', content_type: 'application/json' }, acquire);
     expect(await files.readAtPath(CHAT, 'today.json', MAX)).toMatchObject({ state: 'ready', content: '', truncated: true, totalSize: MAX + 5 });
     expect(acquire).not.toHaveBeenCalled();
   });
@@ -145,7 +145,7 @@ describe('a bound conversation\'s file by its path (#1927)', () => {
 
   it('bytes that are not their pinned sha (a forged upload claim) fail integrity_failed, nothing of them read', async () => {
     state.found = [row({ kind: 'file', size_bytes: 2 })];
-    const server = forgedFileServer(new TextEncoder().encode('{}'), new TextEncoder().encode('[]'), { item_id: ITEM, chat_id: CHAT, version: 2, file_name: 'today.json', content_type: 'application/json' });
+    const server = forgedFileServer(new TextEncoder().encode('{}'), new TextEncoder().encode('[]'), { item_id: ITEM, chat_id: CHAT, file_name: 'today.json', content_type: 'application/json' });
     state.resolved = () => server.handle();
     await expect(files.readAtPath(CHAT, 'today.json', MAX)).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('integrity_failed') });
     expect(server.delivered).toEqual([]);
