@@ -40,7 +40,7 @@ const inside = (root: string, path: string) => {
   return !isAbsolute(part) && part !== '..' && !part.startsWith(`..${sep}`);
 };
 
-type Source = { scan: CodexConnectorScan; entries: Record<string, unknown>; root: string };
+type Source = { scan: CodexConnectorScan; entries: Record<string, unknown> };
 class ConnectorReadError extends Error {
   constructor(readonly status: Exclude<CodexConnectorScan['status'], 'ok'>) { super(`CODEX_CONNECTORS_${status.toUpperCase()}`); }
 }
@@ -57,8 +57,7 @@ async function canonicalLocation(path: string): Promise<string> {
 async function readSource({ home, signal }: CodexConnectorOptions): Promise<Source> {
   signal?.throwIfAborted();
   const root = await disk.realpath(home.userConfigRoot).catch((error: unknown) => {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new ConnectorReadError('missing');
-    throw new ConnectorReadError('unreadable');
+    throw new ConnectorReadError((error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable');
   });
   let input = join(root, 'config.toml');
   let handle;
@@ -71,7 +70,7 @@ async function readSource({ home, signal }: CodexConnectorOptions): Promise<Sour
       input = link.resolved;
     }
     const expected = await disk.lstat(input);
-    handle = await disk.open(input, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    handle = await disk.open(input, constants.O_RDONLY | constants.O_NOFOLLOW);
     const before = await handle.stat();
     if (before.ino !== expected.ino || before.dev !== expected.dev) throw new ConnectorReadError('source-changed');
     if (!before.isFile() || before.size > CONFIG_LIMIT) throw new ConnectorReadError('invalid');
@@ -111,7 +110,7 @@ async function readSource({ home, signal }: CodexConnectorOptions): Promise<Sour
       };
     });
     signal?.throwIfAborted();
-    return { root, entries, scan: { count: items.length, items, status: 'ok', sourceFingerprint: digest(bytes) } };
+    return { entries, scan: { count: items.length, items, status: 'ok', sourceFingerprint: digest(bytes) } };
   } catch (error) {
     signal?.throwIfAborted();
     if (error instanceof ConnectorReadError) throw error;
@@ -130,9 +129,10 @@ async function targetFs({ home, signal }: CodexConnectorOptions): Promise<{ fs: 
   if (inside(source, actual) || inside(actual, source)) throw new Error('CODEX_CONNECTOR_UNSAFE_TARGET');
   const path = join(relative(shadow, config), 'config.toml');
   const base = createLocalPluginFs(shadow, { mcpWriteScope: 'owned' });
-  const safe = async () => {
+  const assertSafe = async (file: string) => {
+    if (file !== path) throw new Error('CODEX_CONNECTOR_UNSAFE_TARGET');
     let current = shadow;
-    for (const part of ['', ...relative(shadow, join(config, 'config.toml')).split(sep)]) {
+    for (const part of ['', ...path.split(sep)]) {
       if (part) current = join(current, part);
       const stat = await disk.lstat(current).catch((error: unknown) => {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
@@ -141,27 +141,25 @@ async function targetFs({ home, signal }: CodexConnectorOptions): Promise<{ fs: 
       if (stat?.isSymbolicLink()) throw new Error('CODEX_CONNECTOR_UNSAFE_TARGET');
     }
   };
-  await safe();
+  await assertSafe(path);
   let lastRead: string | null | undefined;
   return { path, fs: {
     ...base,
     async read(file) {
       signal?.throwIfAborted();
-      if (file !== path) throw new Error('CODEX_CONNECTOR_UNSAFE_TARGET');
-      await safe();
+      await assertSafe(file);
       lastRead = await base.read(file);
       return lastRead;
     },
     async write(file, content) {
       signal?.throwIfAborted();
-      if (file !== path) throw new Error('CODEX_CONNECTOR_UNSAFE_TARGET');
-      await safe();
+      await assertSafe(file);
       await initializeManagedAgentHome(home);
       signal?.throwIfAborted();
       const temporary = join(config, `.config.toml.${randomUUID()}.tmp`);
       try {
         await disk.writeFile(temporary, content, { mode: 0o600, flag: 'wx' });
-        await safe();
+        await assertSafe(path);
         if (lastRead === undefined || await base.read(file) !== lastRead) throw new Error('CODEX_CONNECTOR_TARGET_CHANGED');
         signal?.throwIfAborted();
         await disk.rename(temporary, join(config, 'config.toml'));
@@ -174,9 +172,9 @@ async function readTarget(options: CodexConnectorOptions): Promise<Record<string
   const target = await targetFs(options);
   const text = await target.fs.read(target.path);
   if (text === null) return {};
-  const parsed = parse(text);
-  if (parsed.mcp_servers !== undefined && !object(parsed.mcp_servers)) throw new Error('CODEX_CONNECTOR_INVALID_TARGET');
-  return (parsed.mcp_servers ?? {}) as Record<string, unknown>;
+  const { mcp_servers: servers }: Record<string, unknown> = parse(text);
+  if (servers !== undefined && !object(servers)) throw new Error('CODEX_CONNECTOR_INVALID_TARGET');
+  return servers ?? {};
 }
 function targetStatus(item: CodexConnectorItem, target: Record<string, unknown>): CodexConnectorItem {
   if (item.status !== 'ready' || !Object.hasOwn(target, item.name)) return item;
@@ -214,13 +212,6 @@ function unreadSourceItems(error: unknown, options: CodexConnectorOptions & { se
   })) };
 }
 
-function connectorWriteFailure(item: CodexConnectorItem, error: unknown): CodexConnectorItem {
-  // Adapter/parser error strings can include source data. Only enumerated metadata crosses this boundary.
-  const message = (error as Error).message;
-  const reason = message === 'CODEX_CONNECTOR_UNSAFE_TARGET' ? 'unsafe-target' : message === 'CODEX_CONNECTOR_TARGET_CHANGED' ? 'target-changed' : 'write-failed';
-  return { ...item, status: reason === 'target-changed' ? 'conflict' : 'failed', reason };
-}
-
 export async function importCodexConnectors(options: CodexConnectorOptions & { selection: readonly CodexConnectorSelection[] }): Promise<{ items: CodexConnectorItem[] }> {
   const release = await writes.acquire(resolve(options.home.configRoot), options.signal);
   try {
@@ -243,8 +234,7 @@ export async function importCodexConnectors(options: CodexConnectorOptions & { s
         const current = targetStatus(item, await readTarget(options));
         if (current.status !== 'ready') { items.push(current); continue; }
         const target = await targetFs(options);
-        // Reuse the native adapter's owned-only writes and whole-document merge/conflict protection.
-        // Keep the entire native entry, including env_vars, timeouts, auth and future legal fields.
+        // Keep whole native entries and the adapter's owned-only conflict checks.
         const adapter = createMcpAdapter({ configPath: target.path, format: 'toml', serversKey: 'mcp_servers',
           toNative: (entry) => entry.codexNative as Record<string, unknown>,
           fromNative: (name, codexNative) => ({ name, codexNative }),
@@ -254,7 +244,10 @@ export async function importCodexConnectors(options: CodexConnectorOptions & { s
         items.push({ ...item, status: 'imported' });
       } catch (error) {
         options.signal?.throwIfAborted();
-        items.push(connectorWriteFailure(item, error));
+        // Only enumerated metadata can leave this boundary. Parser messages may include source data.
+        const message = (error as Error).message;
+        const reason = message === 'CODEX_CONNECTOR_UNSAFE_TARGET' ? 'unsafe-target' : message === 'CODEX_CONNECTOR_TARGET_CHANGED' ? 'target-changed' : 'write-failed';
+        items.push({ ...item, status: reason === 'target-changed' ? 'conflict' : 'failed', reason });
       }
     }
     return { items };
