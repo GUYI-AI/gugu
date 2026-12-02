@@ -72,14 +72,6 @@ export const COMMANDS = defineCommands({
     iconKey: 'library',
     category: 'Apps',
   },
-  'app.newProject': {
-    whenSessionPageHidden: 'reveal',
-    label: 'New Project',
-    labelKey: 'sidebar.addProject',
-    description: 'Add a new local or SSH project',
-    iconKey: 'folder-plus',
-    category: 'Create',
-  },
   'app.newSession': {
     whenSessionPageHidden: 'reveal',
     label: 'New Agent',

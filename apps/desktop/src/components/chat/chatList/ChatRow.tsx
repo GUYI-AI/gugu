@@ -19,8 +19,6 @@ import { AgentHostStaleBadge } from '../../AgentHostStaleBadge'
 import { chatActivityAt, chatDisplayName, isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import type { AgentDisplayStatus, ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
-import { useUnavailableProjects } from '@/lib/projectRecovery'
-import { ProjectRecoverySubtitle } from '../../projects/ProjectRecoverySubtitle'
 import { chatIsAgent } from './chatListRowModel'
 
 // ── Chat row ───────────────────────────────────────────────────────────────────
@@ -83,14 +81,12 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = fals
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
   const preview = chatPreviewText(chat)
   const newsDot = chatLineNews(chat, unreadCount)
-  const unavailable = useUnavailableProjects(!mobile)?.find(project => project.chatId === chat.id)
 
   return (
     <>
       <ListRow
         data-chat-id={chat.id}
         data-chat-row={chat.id}
-        data-unavailable-project={unavailable?.id}
         data-join={joinPos}
         data-join-on={joinOnScreen || undefined}
         data-unread-message-id={chat.first_unread?.message_id ?? undefined}
@@ -129,7 +125,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = fals
         // 界面减法 #66: the one list shows no time; a row pinned to it keeps the menu item's sidebar glyph.
         meta={pinnedSessionId !== undefined ? <PanelLeft size={13} strokeWidth={1.8} aria-hidden="true" /> : oneList ? undefined : formatCalendarDay(chatActivityAt(chat))}
         subtitle={
-          unavailable ? <ProjectRecoverySubtitle project={unavailable} /> : draft ? (
+          draft ? (
             <>
               {pinnedHome !== undefined && `${pinnedHome} · `}
               <span style={{ color: 'var(--color-draft)' }}>{t('chatList.draft')}</span>
