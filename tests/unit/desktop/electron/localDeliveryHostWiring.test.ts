@@ -35,13 +35,13 @@ function setup() {
     }) {}
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('function getSessionpageLocalDelivery()')
-  const end = source.indexOf('\n}', source.indexOf('function getSessionpageLocalDelivery()', start)) + 2
-  if (start < 0 || end < 0) throw new Error('Missing local session delivery host wiring')
-  const init = source.indexOf('const localDeliveryHost = createDesktopLocalDeliveryHost')
-  const initEnd = source.indexOf('// 开机重注册那一份 promise', init)
+  const init = source.indexOf('const getSessionpageLocalDelivery = createDesktopLocalDeliveryHost(')
+  const initEnd = source.indexOf('\n})', init)
   if (init < 0 || initEnd < 0) throw new Error('Missing local delivery host construction')
-  const { outputText } = ts.transpileModule(`${source.slice(init, initEnd)}\n${source.slice(start, end)}\ngetSessionpageLocalDelivery`, {
+  const inbox = source.indexOf('const { kickInboxForAgent, settleSessionLifeSources, onSessionpageSessionLive } = createSessionInboxHost(')
+  const inboxEnd = source.indexOf('\n})', inbox)
+  if (inbox < 0 || inboxEnd < 0) throw new Error('Missing inbox construction')
+  const { outputText } = ts.transpileModule(`${source.slice(inbox, inboxEnd + '\n})'.length)}\n${source.slice(init, initEnd + '\n})'.length)}\ngetSessionpageLocalDelivery`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const scope = { ...globals, SessionpageLocalDeliveryRouter }
@@ -52,8 +52,12 @@ function setup() {
   const createDesktopLocalDeliveryHost = runInNewContext(`${helperJs}\nexports.createDesktopLocalDeliveryHost`, {
     exports: {}, require: () => scope,
   })
-  const getSessionpageLocalDelivery = runInNewContext(outputText, Object.assign(scope, { createDesktopLocalDeliveryHost })) as () => SessionpageLocalDeliveryRouter
-  return { scope, getSessionpageLocalDelivery, emdash, targets, rehydration }
+  const createSessionInboxHost = vi.fn((_deps: { getSessionpageLocalDelivery: () => SessionpageLocalDeliveryRouter }) => ({ kickInboxForAgent }))
+  const getSessionpageLocalDelivery = runInNewContext(outputText, Object.assign(scope, {
+    createDesktopLocalDeliveryHost, createSessionInboxHost, createDeviceSessionpageBridge: vi.fn(),
+  })) as () => SessionpageLocalDeliveryRouter
+  const [inboxDeps] = createSessionInboxHost.mock.calls[0]
+  return { scope, getSessionpageLocalDelivery, inboxDeps, emdash, targets, rehydration }
 }
 
 describe('local session delivery host wiring', () => {
@@ -62,6 +66,8 @@ describe('local session delivery host wiring', () => {
     expect(f.scope.sessionpageDeliveryTargets).not.toHaveBeenCalled()
     const router = f.getSessionpageLocalDelivery()
     expect(f.getSessionpageLocalDelivery()).toBe(router)
+    expect(f.inboxDeps.getSessionpageLocalDelivery()).toBe(router)
+    expect(f.scope.sessionpageDeliveryTargets).toHaveBeenCalledTimes(1)
     expect(router.targets).toBe(f.targets)
     expect(router.options.waitUntilReady()).toBe(f.rehydration)
     const next = Promise.resolve()

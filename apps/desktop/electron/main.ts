@@ -138,7 +138,6 @@ import './phone-device-file' // load order only: used by ./local-session-actions
 import '@gugu/session-plugins/agents' // load order only: used by ./session-test-hooks, ./sessionpage-platform-recovery-host
 // Session-page delivery is the only local agent runtime bridge. Unmapped agents fail loud.
 import './sessionpage/session-injection' // load order only: used by ./sessionpage/desktop-local-delivery-host
-import type { SessionpageLocalDeliveryRouter } from './sessionpage/session-injection'
 import {
   resolveGuguIds as resolveGuguIdsForInbox,
 } from '@gugu/core/local/agent/deviceCommandRuntime'
@@ -476,7 +475,7 @@ const createDeviceSessionpageBridge = createDeviceSessionpageBridgeFactory(() =>
 const { kickInboxForAgent, settleSessionLifeSources, onSessionpageSessionLive } = createSessionInboxHost({
   getAuth: () => authProvider?.getAuth(),
   loadEmdashBridge,
-  getSessionpageLocalDelivery,
+  getSessionpageLocalDelivery: () => getSessionpageLocalDelivery(),
   createDeviceSessionpageBridge,
 })
 const mainAccount = createAccountAuth({
@@ -532,7 +531,7 @@ const {
   emdashBridge: () => emdashBridge,
 })
 let sessionpageArchival: ReturnType<typeof startSessionpageAgentArchivalSync> | undefined
-const localDeliveryHost = createDesktopLocalDeliveryHost({
+const getSessionpageLocalDelivery = createDesktopLocalDeliveryHost({
   sessionpageAgentRehydration: () => sessionpageAgentRehydration,
   sessionpageArchival: () => sessionpageArchival,
   isQuitting: () => isQuitting,
@@ -550,10 +549,6 @@ let isQuitting = false
 function noteQuitIntent(): void {
   isQuitting = true
   holdSessionStartsForDesktopQuit(() => emdashBridge)
-}
-
-function getSessionpageLocalDelivery(): SessionpageLocalDeliveryRouter {
-  return localDeliveryHost()
 }
 
 const { revokeAgentCards, onLocalAgentRosterRemoved, retireSessionpageAgent, stopSessionpageAgent } = createSessionAgentRosterHost({
