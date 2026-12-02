@@ -20,7 +20,13 @@ function deferred(): Deferred {
 }
 const flush = () => new Promise((resolve) => setImmediate(resolve))
 
-function rig(options: { busyAgents?: () => number | null; confirmInterrupt?: (count: number | null) => Promise<boolean> } = {}) {
+function rig(options: {
+  busyAgents?: () => number | null
+  confirmInterrupt?: (count: number | null) => Promise<boolean>
+  enabled?: boolean
+  dmg?: boolean
+  rejectTarget?: (info: UpdateInfoLike) => boolean
+} = {}) {
   const listeners = new Map<string, Array<(arg?: unknown) => void>>()
   const on = (event: string) => (listener: (arg: never) => void) => {
     listeners.set(event, [...(listeners.get(event) ?? []), listener as (arg?: unknown) => void])
@@ -30,6 +36,7 @@ function rig(options: { busyAgents?: () => number | null; confirmInterrupt?: (co
   let feed: string | null = null // feed 上的最新版;null = 查不到(离线)
   let pendingDownload: Deferred | null = null
   const downloads: string[] = []
+  const dmgStarts: Array<string | undefined> = []
   const handOffs: string[] = []
   let status: UpdateStatus = 'idle'
   let state: UpdateStatusPayload = { success: true, status, updateInfo: null }
@@ -68,7 +75,7 @@ function rig(options: { busyAgents?: () => number | null; confirmInterrupt?: (co
         return pendingDownload.promise
       },
     },
-    enabled: true,
+    enabled: options.enabled ?? true,
     getState: () => state,
     emit: (payload: UpdateStatusPayload) => {
       if (!updateStateAdvances(status, payload.status)) return
@@ -78,8 +85,8 @@ function rig(options: { busyAgents?: () => number | null; confirmInterrupt?: (co
       if (payload.status === 'downloaded') stagedVersion = (payload.updateInfo as { version: string }).version
     },
     onReady: () => {},
-    rejectTarget: () => false,
-    dmg: { applies: () => false, start: () => {} },
+    rejectTarget: options.rejectTarget ?? (() => false),
+    dmg: { applies: () => options.dmg === true, start: () => { dmgStarts.push(flow.lastUpdateInfo?.version) } },
     updateQuit,
     busyAgents: options.busyAgents ?? (() => 0),
     confirmInterrupt: options.confirmInterrupt ?? (async () => true),
@@ -90,10 +97,13 @@ function rig(options: { busyAgents?: () => number | null; confirmInterrupt?: (co
   return {
     flow,
     get status() { return status },
+    get state() { return state },
     get stagedVersion() { return stagedVersion },
     statuses,
     handOffs,
     downloads,
+    dmgStarts,
+    progress: (percent: number) => fire('download-progress', { percent }),
     setFeed: (version: string | null) => { feed = version },
     /** 周期检查(main.ts 的 checkForUpdates 包了一层 try/catch,失败只告警)。 */
     periodicCheck: async () => { await checkForUpdates().catch(() => {}); await flush() },
@@ -279,5 +289,53 @@ describe('没按过「重启更新」', () => {
     await r.periodicCheck()
     expect(r.downloads).toEqual(['0.2.90-beta.2.1'])
     expect(r.status).toBe('downloaded')
+  })
+})
+
+describe('update target and progress handling', () => {
+  it('leaves a drag-install update available until explicitly downloaded', async () => {
+    const r = rig({ dmg: true })
+    r.setFeed('1.2.3')
+    await r.periodicCheck()
+
+    expect(r.status).toBe('available')
+    expect(r.downloads).toEqual([])
+    expect(r.dmgStarts).toEqual([])
+    r.flow.download()
+    expect(r.status).toBe('downloading')
+    expect(r.dmgStarts).toEqual(['1.2.3'])
+    expect(r.downloads).toEqual([])
+    expect(r.handOffs).toEqual([])
+  })
+
+  it('does not start a background download when disabled and clears a refused feed target', async () => {
+    const r = rig({ enabled: false, rejectTarget: (info) => info.version === 'refused' })
+    r.setFeed('1.2.3')
+    await r.periodicCheck()
+    expect(r.status).toBe('available')
+    expect(r.flow.lastUpdateInfo).toEqual({ version: '1.2.3' })
+
+    r.setFeed('refused')
+    await r.periodicCheck()
+    expect(r.status).toBe('not-available')
+    expect(r.flow.lastUpdateInfo).toBeNull()
+    expect(r.downloads).toEqual([])
+    expect(r.dmgStarts).toEqual([])
+  })
+
+  it('bounds progress and retains the selected update version', async () => {
+    const r = rig()
+    r.setFeed('1.2.3')
+    await r.periodicCheck()
+
+    r.progress(Infinity)
+    expect(r.state).toMatchObject({ status: 'downloading', percent: 0, updateInfo: { version: '1.2.3' } })
+    r.progress(150)
+    expect(r.state).toMatchObject({ status: 'downloading', percent: 100 })
+    r.progress(43)
+    expect(r.state).toMatchObject({ status: 'downloading', percent: 43 })
+    await r.finishDownload()
+    expect(r.stagedVersion).toBe('1.2.3')
+    expect(r.handOffs).toEqual([])
   })
 })
