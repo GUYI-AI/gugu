@@ -217,14 +217,14 @@ export async function getProvision(provisionId: string): Promise<AgentProvision 
 }
 
 export async function listOperationMembers(operationId: string): Promise<AgentProvision[]> {
-  const { data, error } = await identityDb
+  const { data, error }: PostgrestSingleResponse<AgentProvision[] | null> = await identityDb
     .from('agent_provisions')
     .select('*')
     .eq('operation_id', operationId)
     .order('created_at', { ascending: true })
     .order('id', { ascending: true })
   if (error) throw new Error(error.message)
-  return (data ?? []) as AgentProvision[]
+  return data ?? []
 }
 
 function isTerminalOperationPhase(phase: AgentProvisionOperationPhase): boolean {
@@ -361,7 +361,7 @@ export async function runClaimedMember(
 // memory/transcript source that changed locally before the first start/import is detected. Canonical (object
 // keys sorted; array order preserved — transcript turn order is significant).
 function canonicalJson(v: unknown): string {
-  if (v === null || typeof v !== 'object') return JSON.stringify(v) ?? 'null'
+  if (v === null || typeof v !== 'object') return (JSON.stringify(v) as string | undefined) ?? 'null'
   if (Array.isArray(v)) return `[${v.map(canonicalJson).join(',')}]`
   const o = v as Record<string, unknown>
   return `{${Object.keys(o)
@@ -603,7 +603,7 @@ export const defaultResumeStore: ProvisionResumeStore = createResumeStore(RESUME
 function withNormalizedListenModes(record: ProvisionResumeRecord): ProvisionResumeRecord {
   // single 的 blueprint 根本不许带 listen_mode（上面的校验器就是这么写的），所以只有 team 需要归一。
   const blueprint = record.blueprint
-  if (blueprint?.kind !== 'team') return record
+  if (blueprint.kind !== 'team') return record
   // 类型上 listen_mode 已经只剩两档 —— 而磁盘上躺着的那份是**旧版本写的**，类型管不到它，所以这里按 string 比。
   const isLegacy = (member: { listen_mode?: string }) => member.listen_mode === LEGACY_LISTEN_MODE
   if (!blueprint.members.some(isLegacy)) return record
@@ -633,7 +633,7 @@ export async function assertResumeRecordOwner(
   if (record.createChoice !== undefined && !isAgentCreateChoice(record.createChoice)) {
     throw new Error('resume: record creation choice is invalid')
   }
-  const bp = record.blueprint
+  const bp = record.blueprint as { kind?: unknown; members?: AgentProvisionBlueprintMember[] } | null | undefined
   if (!bp || (bp.kind !== 'single' && bp.kind !== 'team')) {
     throw new Error('resume: record blueprint kind is invalid')
   }
@@ -838,7 +838,7 @@ export async function resumeSingleAgent(
   await assertResumeRecordOwner(record, deps.getOwnerUserId ?? getCurrentAuthUserId, 'single')
   const store = deps.resumeStore ?? defaultResumeStore
   const digest = deps.computeSourceDigest ?? clientSourceDigest
-  const ref = record.members[0]
+  const ref = record.members.at(0)
   if (!ref) throw new Error('resume record has no member ref')
 
   // Rehydrate memory: re-read the local source + verify the client fingerprint. Missing/changed ⇒ fail loud and
@@ -897,24 +897,18 @@ async function driveSingleProvision(
   // A missing row after a successful/replayed start is FAIL-LOUD — never a reason to claim blindly.
   if (!snapshot) throw new Error(`single provision ${provisionId} not found after start (durable row missing — refusing to claim blindly)`)
   assertMemberNotCancelOnly(snapshot)   // governed-removed → zero claim, zero prepare/run
-  let row: AgentProvision
-  if (snapshot.phase === 'queued') {
-    const claimed = await claimProvisionSlots(record.operationId)
-    const granted = claimed.find((c) => c.id === provisionId) ?? (await getProvision(provisionId))
+  // Preparing / awaiting_terminal / ready / completed rows were already granted a slot.
+  let row = snapshot
+  if (snapshot.phase === 'queued' || snapshot.phase === 'failed') {
+    const retry = snapshot.phase === 'failed'
+    const claimed = retry
+      ? await claimProvisionSlots(record.operationId, undefined, [provisionId])
+      : await claimProvisionSlots(record.operationId)
+    const granted = claimed.find((candidate) => candidate.id === provisionId) ?? (await getProvision(provisionId))
     if (!granted || granted.phase !== 'preparing') {
-      throw new Error(`single provision ${provisionId} was not granted a slot by claim_provision_slots (phase=${granted?.phase ?? 'missing'})`)
+      throw new Error(`single provision ${provisionId}${retry ? ' retry' : ''} was not granted a slot by claim_provision_slots (phase=${granted?.phase ?? 'missing'})`)
     }
     row = granted
-  } else if (snapshot.phase === 'failed') {
-    const regranted = await claimProvisionSlots(record.operationId, undefined, [provisionId])
-    const granted = regranted.find((c) => c.id === provisionId) ?? (await getProvision(provisionId))
-    if (!granted || granted.phase !== 'preparing') {
-      throw new Error(`single provision ${provisionId} retry was not granted a slot by claim_provision_slots (phase=${granted?.phase ?? 'missing'})`)
-    }
-    row = granted
-  } else {
-    // preparing / awaiting_terminal / ready / completed — already claimed/in-flight: NO claim, drive idempotently.
-    row = snapshot
   }
 
   const outcome = await runClaimedMember(row, deps, runtime.historyPayload)

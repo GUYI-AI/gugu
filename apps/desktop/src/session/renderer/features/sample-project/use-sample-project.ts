@@ -113,21 +113,6 @@ function givenWay(userId: string, keyBecame: string | null, listedGroups: Readon
   return keyBecame !== null && groupRowShown(keyBecame, listedGroups);
 }
 
-function readSampleFor(userId: string | null): (() => void) | undefined {
-  if (!userId) return;
-  readers++;
-  if (readers === 1 || reading?.userId !== userId) load(userId);
-  return () => {
-    if (--readers !== 0) return;
-    // Sign-out unmounts the account tree. The same account signing back in
-    // must read its persisted choice, and old in-flight responses lose ownership.
-    generation++;
-    if (retry) clearTimeout(retry);
-    retry = null;
-    publish(null);
-  };
-}
-
 /**
  * `shown` = 键在、没删,也还没让给它变成的项目(#2569);`settled` = 这个账号的键读完了(读完是 hidden 的,屏上留着的那一块收掉)。
  * 主人(对话里「你」那一方)用他自己的名字和头像,壳经 shellIdentity 那条桥交过来(这棵树里没有登录态)。
@@ -136,7 +121,19 @@ function readSampleFor(userId: string | null): (() => void) | undefined {
 export function useSampleProject(): { shown: boolean; settled: boolean; owner: SampleProjectOwner | null } {
   const shell = useShellIdentity();
   const userId = shell?.ownerId ?? null;
-  useEffect(() => readSampleFor(userId), [userId]);
+  useEffect(() => {
+    if (!userId) return;
+    readers++;
+    if (readers === 1 || reading?.userId !== userId) load(userId);
+    return () => {
+      if (--readers !== 0) return;
+      // On sign-out, invalidate pending reads so signing in again reads the persisted choice.
+      generation++;
+      if (retry) clearTimeout(retry);
+      retry = null;
+      publish(null);
+    };
+  }, [userId]);
   const current = useSyncExternalStore(subscribe, () => reading);
   const listedGroups = useSidebarChatSignals()?.listedGroups ?? null;
   const mine = !!userId && current?.userId === userId;
