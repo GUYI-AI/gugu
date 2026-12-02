@@ -59,14 +59,14 @@ describe('leaving the group ends the creation started in it', () => {
   it('switching to another conversation and back shows the chat; the words wait in the draft for the next 「创建 Agent」', () => {
     const stop = leaveCreationWithGroup();
     showGroupOnScreen('g1');
-    setComposerVerb('g1', 'task', '', creating);
+    setComposerVerb('g1', 'task', '');
     composerDrafts.set(sessionDispatchDraftKey('g1'), 'look at the failing test');
     showGroupOnScreen('g2');
     showGroupOnScreen('g1');
     expect(readComposerVerb('g1')).toBeNull();
     expect(composerDrafts.get(sessionDispatchDraftKey('g1'))).toBe('look at the failing test');
     // 「创建 Agent」 again: the creation is back, with the words.
-    setComposerVerb('g1', 'task', '', creating);
+    setComposerVerb('g1', 'task', '');
     expect(readComposerVerb('g1')).toBe('task');
     expect(composerDrafts.get(sessionDispatchDraftKey('g1'))).toBe('look at the failing test');
     stop();
@@ -92,9 +92,9 @@ describe('leaving the group ends the creation started in it', () => {
     const stop = leaveCreationWithGroup();
     try {
       showGroupOnScreen('g1');
-      setComposerVerb('g1', 'task', '', creating);
+      setComposerVerb('g1', 'task', '');
       expect(screenLayout.showBeside({ kind: 'chat', chatId: 'g2' })).toBe(true);
-      setComposerVerb('g2', 'task', '', creating);
+      setComposerVerb('g2', 'task', '');
       expect(readComposerVerb('g1')).toBe('task');
 
       const first = screenLayout.blockOf({ kind: 'chat', chatId: 'g1' })!;
