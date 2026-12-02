@@ -84,31 +84,7 @@ export function isConnectionLostError(error: unknown): boolean {
   return (name === 'WireError' && code === 'DISCONNECTED') || code === 'unreachable' || code === 'server_outdated';
 }
 
-/** @param machine 这条会话所在的那台别的机器;本机会话 = null(线断了照旧按原话说)。 */
-export function toLoadError(error: unknown, machine: string | null = null): AcpLoadError {
-  const message = errorText(error);
-  if (machine && isConnectionLostError(error)) {
-    return { kind: 'connection_lost', message, deviceId: machine };
-  }
-  if (error instanceof AcpStartError && error.errorType === 'auth_required') {
-    const cause = error.runtimeError.cause;
-    return { kind: 'auth_required', message,
-      ...(cause && isCodexRefreshTokenRevoked(cause) ? { signInReason: 'revoked' as const } : {}) };
-  }
-  if (error instanceof AcpStartError && error.errorType === 'provider_session_missing') {
-    return { kind: 'provider_session_missing', message };
-  }
-  const providerReason = codexStartupKind(error);
-  if (isCodexProviderStartupKind(providerReason)) {
-    return { kind: 'generic', message, startupReason: providerReason };
-  }
-  if (error instanceof AcpStartError && error.errorType === 'set_config_failed') {
-    return { kind: 'model_unavailable', message };
-  }
-  const cause = error instanceof AcpStartError ? error.runtimeError.cause : undefined;
-  if (cause && typeof cause === 'object' && 'code' in cause && isAgentHomeImportCode(cause.code)) {
-    return { kind: 'agent_home_import', message };
-  }
+function runtimeUpgradeError(error: unknown, cause: unknown, message: string): AcpLoadError | undefined {
   const upgrade = cause && typeof cause === 'object' && (cause as { code?: unknown }).code === 'runtime-version-unsupported'
     ? (cause as { data?: { installedVersion?: unknown; supportedFloor?: unknown; unsupportedFrom?: unknown; unsupportedHint?: unknown } }).data
     : undefined;
@@ -124,6 +100,10 @@ export function toLoadError(error: unknown, machine: string | null = null): AcpL
       ...(typeof upgrade.unsupportedHint === 'string' ? { unsupportedHint: upgrade.unsupportedHint } : {}),
     };
   }
+  return undefined;
+}
+
+function harnessAvailabilityError(error: unknown, cause: unknown, message: string): AcpLoadError | undefined {
   if (
     error instanceof AcpStartError
     && error.errorType === 'spawn_failed'
@@ -150,5 +130,37 @@ export function toLoadError(error: unknown, machine: string | null = null): AcpL
   ) {
     return { kind: 'harness_not_installed', message };
   }
+  return undefined;
+}
+
+/** @param machine 这条会话所在的那台别的机器;本机会话 = null(线断了照旧按原话说)。 */
+export function toLoadError(error: unknown, machine: string | null = null): AcpLoadError {
+  const message = errorText(error);
+  if (machine && isConnectionLostError(error)) {
+    return { kind: 'connection_lost', message, deviceId: machine };
+  }
+  if (error instanceof AcpStartError && error.errorType === 'auth_required') {
+    const cause = error.runtimeError.cause;
+    return { kind: 'auth_required', message,
+      ...(cause && isCodexRefreshTokenRevoked(cause) ? { signInReason: 'revoked' as const } : {}) };
+  }
+  if (error instanceof AcpStartError && error.errorType === 'provider_session_missing') {
+    return { kind: 'provider_session_missing', message };
+  }
+  const providerReason = codexStartupKind(error);
+  if (isCodexProviderStartupKind(providerReason)) {
+    return { kind: 'generic', message, startupReason: providerReason };
+  }
+  if (error instanceof AcpStartError && error.errorType === 'set_config_failed') {
+    return { kind: 'model_unavailable', message };
+  }
+  const cause = error instanceof AcpStartError ? error.runtimeError.cause : undefined;
+  if (cause && typeof cause === 'object' && 'code' in cause && isAgentHomeImportCode(cause.code)) {
+    return { kind: 'agent_home_import', message };
+  }
+  const upgrade = runtimeUpgradeError(error, cause, message);
+  if (upgrade) return upgrade;
+  const harness = harnessAvailabilityError(error, cause, message);
+  if (harness) return harness;
   return { kind: 'generic', message, ...(codexStartupKind(error) ? { startupReason: codexStartupKind(error)! } : {}) };
 }
