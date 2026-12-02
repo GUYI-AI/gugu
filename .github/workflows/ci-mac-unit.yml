@@ -7,10 +7,6 @@ on:
         description: Original changes decision; never grants runner access.
         required: true
         type: string
-      shards:
-        description: Number of duration-balanced unit shards.
-        default: 8
-        type: number
 permissions:
   contents: read
 env:
@@ -28,14 +24,10 @@ jobs:
     name: Route
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    outputs:
-      shards: ${{ steps.select.outputs.shards }}
     steps:
-      - id: select
-        name: Verify the original event and select shards
+      - name: Verify the original event
         shell: bash
         env:
-          SHARDS: ${{ inputs.shards }}
           CALLER_EVENT_NAME: ${{ github.event_name }}
           CALLER_REPOSITORY: ${{ github.repository }}
           CALLER_REPOSITORY_ID: ${{ github.repository_id }}
@@ -63,23 +55,16 @@ jobs:
             && process.env.CALLER_REF === mergeRef
             && process.env.CALLER_WORKFLOW_REF === canonical + '/.github/workflows/ci.yml@' + mergeRef;
           if (!trusted) throw new Error('macOS unit checks require a canonical same-repository pull request');
-          const count = Number(process.env.SHARDS);
-          if (!Number.isSafeInteger(count) || count < 1 || count > 16) throw new Error('Expected 1 to 16 unit shards');
-          const shards = Array.from({ length: count }, (_, index) => index + 1);
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'shards=' + JSON.stringify(shards) + '\n');
           NODE
   unit:
     if: ${{ inputs.tests-required == 'true' }}
-    name: Unit shard (${{ matrix.shard }})
+    name: Unit tests
     needs: route
     runs-on: [self-hosted, macOS, ARM64, gugu-pr]
     timeout-minutes: 25
     env:
       GUGU_VITEST_MODULE_CACHE: '1'
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.route.outputs.shards) }}
+      GUGU_CI_WORKER_BUDGET: '16'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -214,9 +199,6 @@ jobs:
             npm_config_cache="$local_cache/npm" \
             pnpm install --frozen-lockfile --store-dir "$local_cache/pnpm"
           printf 'cold install %ss\n' "$((SECONDS - cold_started))"
-      - name: Run the unit shard
+      - name: Run all unit tests
         shell: bash
-        env:
-          UNIT_SHARD: ${{ matrix.shard }}
-          UNIT_SHARD_COUNT: ${{ inputs.shards }}
-        run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard="$UNIT_SHARD/$UNIT_SHARD_COUNT"
+        run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui
