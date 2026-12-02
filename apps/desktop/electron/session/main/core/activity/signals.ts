@@ -1,4 +1,4 @@
-import type { ActivityObservation } from '@shared/core/activity';
+import type { ActivityObservation } from '../../../../foundation/activity-contract';
 
 /** A producer's report: typed metadata only, never a project (the journal derives it from the subject). */
 type ActivitySignal = Omit<ActivityObservation, 'observed_at'>;

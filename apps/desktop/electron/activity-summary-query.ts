@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Cron } from 'croner'
 import { z } from 'zod'
-import { activityQuerySchema } from '@shared/core/activity'
+import { activityQuerySchema } from './foundation/activity-contract'
 import { getLocalTimeZone, getOwnerTimeZoneContext, type OwnerTimeZoneContext } from '@shared/core/automations/timezone'
 import { createActivityDeviceQuery, type ActivityQueryDeps } from './activity-device-query'
 
