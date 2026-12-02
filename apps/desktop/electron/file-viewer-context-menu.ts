@@ -49,18 +49,7 @@ export function registerFileViewerMenus(app: App, labels: () => FileViewerMenuLa
   });
 }
 
-async function showFileViewerMenu(contents: WebContents, params: ContextMenuParams, labels: FileViewerMenuLabels, report: (error: unknown) => void): Promise<void> {
-  const frame = params.frame;
-  if (!frame || contents.isDestroyed()) return;
-  const host = contents.hostWebContents ?? contents;
-  const window = BrowserWindow.fromWebContents(host);
-  // Native browser child views have their own placement origin and use the same editable presenter there.
-  if (!window || window.webContents !== host) return;
-  const position = { window, x: params.x, y: params.y };
-  const offset = contents.hostWebContents
-    ? await contents.hostWebContents.mainFrame.executeJavaScript(`(() => { const view=[...document.querySelectorAll('webview')].find(view=>view.getWebContentsId()===${contents.id});return view?.getBoundingClientRect().toJSON(); })()`) as { x: number; y: number } | undefined
-    : { x: 0, y: 0 };
-  if (!offset) return;
+function createFileViewerLinkMenu(contents: WebContents, params: ContextMenuParams, offset: { x: number; y: number }, report: (error: unknown) => void) {
   const link = isWebLink(params.linkURL) ? params.linkURL : null;
   const linkItems = link ? linkMenuEntries(hostCopy().sessionHost.linkMenu, (action) => {
     if (contents.isDestroyed()) return;
@@ -69,22 +58,21 @@ async function showFileViewerMenu(contents: WebContents, params: ContextMenuPara
     // Gugu's browser: the link's own click, which opens it where that page opens its links.
     return contents.mainFrame.executeJavaScript(viewerLinkScript(params, offset, 'click')).then(() => undefined, report);
   }) : [];
-  // Only the host window's own previews answer the snapshot: an App page draws its file menu through showContextMenu.
-  const context = contents.hostWebContents ? null : await contents.mainFrame.executeJavaScript(viewerContextScript(params, randomUUID(), { text: params.selectionText }, Boolean(frame.parent))) as Context | null;
   // @@@link-menu: a right-clicked link in a file or an App page is selected first, so the menu reads as being about it.
-  const selectLink = async () => {
+  const selectLink = async (context: Context | null) => {
     const text = link && !params.selectionText ? await contents.mainFrame.executeJavaScript(viewerLinkScript(params, offset, 'select')) as string | null : null;
     if (text && context) context.selection = { text };
   };
-  if (!context) {
-    if (params.isEditable) await showEditableContextMenu(contents, params, position, report, labels);
-    else if (linkItems.length && contents.hostWebContents) { await selectLink(); showContentContextMenu(linkItems, position); }
-    return;
-  }
-  await selectLink();
-  const editing = params.isEditable ? await captureEditableContext(contents, frame, report) : null;
-  if (params.isEditable && !editing) throw new Error('The editable file target is unavailable');
-  const run = (action: FileViewerMenuAction | 'copy') => {
+  return { linkItems, selectLink };
+}
+
+function createFileViewerActionRunner(
+  contents: WebContents,
+  context: Context,
+  editing: Awaited<ReturnType<typeof captureEditableContext>>,
+  report: (error: unknown) => void,
+) {
+  return (action: FileViewerMenuAction | 'copy') => {
     if (contents.isDestroyed()) return;
     const perform = async () => {
       if (action === 'copy') { await clipboard.writeText(context.selection.text); return; }
@@ -98,5 +86,31 @@ async function showFileViewerMenu(contents: WebContents, params: ContextMenuPara
     };
     return perform().catch(report);
   };
+}
+
+async function showFileViewerMenu(contents: WebContents, params: ContextMenuParams, labels: FileViewerMenuLabels, report: (error: unknown) => void): Promise<void> {
+  const frame = params.frame;
+  if (!frame || contents.isDestroyed()) return;
+  const host = contents.hostWebContents ?? contents;
+  const window = BrowserWindow.fromWebContents(host);
+  // Native browser child views have their own placement origin and use the same editable presenter there.
+  if (!window || window.webContents !== host) return;
+  const position = { window, x: params.x, y: params.y };
+  const offset = contents.hostWebContents
+    ? await contents.hostWebContents.mainFrame.executeJavaScript(`(() => { const view=[...document.querySelectorAll('webview')].find(view=>view.getWebContentsId()===${contents.id});return view?.getBoundingClientRect().toJSON(); })()`) as { x: number; y: number } | undefined
+    : { x: 0, y: 0 };
+  if (!offset) return;
+  const { linkItems, selectLink } = createFileViewerLinkMenu(contents, params, offset, report);
+  // Only the host window's own previews answer the snapshot: an App page draws its file menu through showContextMenu.
+  const context = contents.hostWebContents ? null : await contents.mainFrame.executeJavaScript(viewerContextScript(params, randomUUID(), { text: params.selectionText }, Boolean(frame.parent))) as Context | null;
+  if (!context) {
+    if (params.isEditable) await showEditableContextMenu(contents, params, position, report, labels);
+    else if (linkItems.length && contents.hostWebContents) { await selectLink(null); showContentContextMenu(linkItems, position); }
+    return;
+  }
+  await selectLink(context);
+  const editing = params.isEditable ? await captureEditableContext(contents, frame, report) : null;
+  if (params.isEditable && !editing) throw new Error('The editable file target is unavailable');
+  const run = createFileViewerActionRunner(contents, context, editing, report);
   showContentContextMenu([...linkItems, ...(linkItems.length ? [{ type: 'separator' as const }] : []), ...fileViewerMenuItems(context, labels, run, editing?.editorHistory)], position, editing?.close);
 }
