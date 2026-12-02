@@ -1,7 +1,7 @@
 import { useCallback, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import type { PasswordSyncRequest } from '@gugu/core/shared/passwordBetaProtocol'
+import type { PasswordSyncRequest, PasswordSyncView } from '@gugu/core/shared/passwordBetaProtocol'
 import { usePasswordVault, useOpenPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
 import { useNotice } from '@/lib/notices'
 import { Button } from '../ui/Button'
@@ -43,6 +43,28 @@ function renderPasswordDevicePrompt({ request, putAside, stale, busy, error, run
   </Sheet>
 }
 
+function renderPasswordJoinNotice({ joining, stale, busy, error, onAskAgain, onRecover, t }: {
+  joining: Extract<PasswordSyncView, { state: 'joining' | 'blocked' | 'refused' }>
+  stale: ReactNode
+  busy: boolean
+  error: ReturnType<typeof usePasswordCommand>['error']
+  onAskAgain: () => void
+  onRecover: () => void
+  t: TFunction<'settings'>
+}) {
+  return <div data-testid="password-join-card" className="flex flex-col items-start gap-2">
+    {joining.state === 'refused'
+      ? <><div>{t('passwords.refusedHint')}</div>
+        {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
+        <Button size="sm" disabled={busy} data-testid="password-join-again" onClick={onAskAgain}>{t('passwords.askAgain')}</Button></>
+      : joining.state === 'joining' && joining.code
+        ? <><Code value={joining.code} /><div>{t('passwords.joinCompare')}</div></>
+        : <div>{t('passwords.joinOpenOther')}</div>}
+    {stale}
+    {joining.recovery && <Button variant="ghost" size="sm" onClick={onRecover}>{t('passwords.useRecoveryInstead')}</Button>}
+  </div>
+}
+
 /**
  * The key to the passwords travels when a device joins the account, not from a settings page. On a device that already
  * has the passwords, a newly signed-in one asks here; on the new one, the same digits show in a notice that blocks
@@ -67,17 +89,11 @@ export function PasswordDeviceHost() {
   // One persistent notice (the deck; 「以后再说」 puts it in the bell, clearing it there closes it).
   useNotice('password-join', joining && !cardClosed ? {
     title: t(joining.state === 'refused' ? 'passwords.joinRefused' : 'passwords.joinAsk'), ongoing: true, onDismiss: () => setCardClosed(true),
-    description: <div data-testid="password-join-card" className="flex flex-col items-start gap-2">
-      {joining.state === 'refused'
-        ? <><div>{t('passwords.refusedHint')}</div>
-          {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
-          <Button size="sm" disabled={busy} data-testid="password-join-again" onClick={() => { void run({ type: 'sync-ask-again' }) }}>{t('passwords.askAgain')}</Button></>
-        : joining.state === 'joining' && joining.code
-          ? <><Code value={joining.code} /><div>{t('passwords.joinCompare')}</div></>
-          : <div>{t('passwords.joinOpenOther')}</div>}
-      {stale}
-      {joining.recovery && <Button variant="ghost" size="sm" onClick={() => { clear(); setRecovering(true) }}>{t('passwords.useRecoveryInstead')}</Button>}
-    </div>,
+    description: renderPasswordJoinNotice({
+      joining, stale, busy, error, t,
+      onAskAgain: () => { void run({ type: 'sync-ask-again' }) },
+      onRecover: () => { clear(); setRecovering(true) },
+    }),
   } : null)
   return <>
     {request && renderPasswordDevicePrompt({ request, putAside, stale, busy, error, run, t })}
