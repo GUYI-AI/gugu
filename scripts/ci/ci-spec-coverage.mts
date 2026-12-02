@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util'
 import picomatch from 'picomatch'
 import ts from 'typescript'
 import { pinnedWorkflow } from './check-verdict.mts'
-import { fullRunDue, hasVerifiedDocsClassifier } from './docs-filter-contract.mts'
+import { fullRunDue, hasVerifiedDocsClassifier, selfClassifies } from './docs-filter-contract.mts'
 
 /** Parsed workflow YAML / manifest / reporter JSON: untyped input, validated where each field is read. */
 type Parsed = ReturnType<typeof JSON.parse>
@@ -434,11 +434,16 @@ function resolvedEnvironment(assignment: Record<string, unknown>, label: string,
 // `tests` (false only for documentation-only PRs; a changed test file is never docs-only) and `full`
 // (true on workflow_dispatch and on PRs whose paths match FULL_RUN_PATTERNS, which include tests/e2e/).
 // Arbitrary job/step conditions remain rejected so a new spec cannot silently disappear from the
-// required test graph.
+// required test graph. A job that runs the same classifier as its own second step (selfClassifies) may guard
+// its later steps on that step's outputs instead of waiting for `changes`.
 type ClassifierGuard = 'tests' | 'full'
 
 function classifierGuard(workflow: Parsed, job: Parsed, condition = job.if): ClassifierGuard | undefined {
   const needs = typeof job.needs === 'string' ? [job.needs] : (job.needs ?? [])
+  if (selfClassifies(workflow, job)) {
+    if (condition === "steps.classify.outputs.tests == 'true'") return 'tests'
+    if (condition === "steps.classify.outputs.full == 'true'") return 'full'
+  }
   if (!needs.includes('changes') || !hasVerifiedDocsClassifier(workflow)) return undefined
   if (condition === "needs.changes.outputs.tests == 'true'") return 'tests'
   if (condition === "needs.changes.outputs.full == 'true'") return 'full'

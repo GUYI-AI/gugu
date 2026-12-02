@@ -75,6 +75,8 @@ const CATEGORY_ORDER: readonly ToolRunCategory[] = [
 /** 这一行属于哪一类；`null` = 它不进段（文本），并把前面的段切断。 */
 export function toolRunCategory(item: ChatItem, conversation = false): ToolRunCategory | null {
   if (conversation && processHookNotice(item)) return 'hook';
+  const specialCategory = contextualToolRunCategory(item, conversation);
+  if (specialCategory !== undefined) return specialCategory;
   switch (item.kind) {
     case 'thinking':
       return 'thinking';
@@ -95,12 +97,22 @@ export function toolRunCategory(item: ChatItem, conversation = false): ToolRunCa
       return 'execute';
     case 'web-fetch-tool-call':
       return 'fetch';
+    case 'spawn-subagent-tool-call':
+      return 'subagentLaunch';
+    case 'tool-group':
+      return 'tool';
+    default:
+      // message(agent 在说话)以及宿主自己的旧式 chat 行(execute / subagent)
+      return null;
+  }
+}
+
+function contextualToolRunCategory(item: ChatItem, conversation: boolean): ToolRunCategory | null | undefined {
+  switch (item.kind) {
     case 'mcp-tool-call':
       return !conversation && agentSendOf(item as TranscriptItem) ? null : 'mcp';
     case 'tool':
       return conversation ? 'tool' : null;
-    case 'spawn-subagent-tool-call':
-      return 'subagentLaunch';
     case 'subagent-done-tool-call':
       // 被叫停的(卡上的「停止」,#5117)单独成一格 —— 「跑完了」是它没有的结局。
       // 失败的同理(#2587 起它收进过程行,原来那行单独的「后台命令失败」没了 ⇒ 这一句里 ❌ 写成「跑完了」)。
@@ -110,11 +122,8 @@ export function toolRunCategory(item: ChatItem, conversation = false): ToolRunCa
     case 'unknown-tool-call':
       // 提问 / 计划批准是读者自己的一步，不并进「用了 N 个工具」（同 turn-fold 的 isQuestionCall）。
       return isQuestionOrPlanToolName(toolCallName(item)) ? null : 'tool';
-    case 'tool-group':
-      return 'tool';
     default:
-      // message(agent 在说话)以及宿主自己的旧式 chat 行(tool / execute / subagent)
-      return null;
+      return undefined;
   }
 }
 

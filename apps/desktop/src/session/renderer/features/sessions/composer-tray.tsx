@@ -19,6 +19,7 @@ export function ComposerTray({
   projectPicker,
   devicePicker,
   folderPicker = null,
+  bare = false,
   host,
   children,
 }: {
@@ -26,13 +27,15 @@ export function ComposerTray({
   devicePicker: ReactNode;
   /** 项目页:这个项目里从哪个文件夹开工(#7341)。新建任务页没有。 */
   folderPicker?: ReactNode;
+  /** Agent creation (11-30 design): the pickers sit on the page as plain text, no strip behind them. */
+  bare?: boolean;
   /** 新建框的数据(agent、模型)问哪台机器。 */
   host: LibraryHost;
   children: ReactNode;
 }) {
   return (
     <>
-      <div className={sessionComposerTrayClassName} style={sessionComposerTrayStyle}>
+      <div className={sessionComposerTrayClassName} style={bare ? undefined : sessionComposerTrayStyle}>
         {projectPicker}
         {devicePicker}
         {folderPicker}
