@@ -33,7 +33,7 @@ import { messageReferenceBlocks } from '@gugu/session-shared/markdown/dialect'
 import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { attachmentFolderLine, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
 import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
-import { fileSha256 } from '../../../../packages/core/src/local/agent/sessionFileHandoff'
+import { blobSha256 } from '../../../../packages/core/src/shared/fileCipher'
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
 import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
@@ -2467,7 +2467,7 @@ async function uploadForSend(args, deps, requestId, send) {
   const bytes = await uploadBlob('message_send_as_owner', args, contentType)
   const endpoint = await deps.attachmentsEndpoint()
   // Bind the permit to this send and its bytes. A separate send of the same file has its own message request ID.
-  const sha = await fileSha256(String(args.file_path))
+  const sha = await blobSha256(bytes)
   const request_id = await contentRequestId('send', requestId, deps.context.agentId, String(args.friend_user_id), sha, String(bytes.size))
   return withUploadedAttachment(endpoint, { bytes, name: fileName, contentType, sha256: sha },
     { chat_id: null, as: deps.context.agentId, request_id }, (stagingKey) => send({ endpoint, fileName, contentType, stagingKey }))
@@ -2627,7 +2627,7 @@ async function attachmentReaderOf(deps, messageId) {
   return message && await ownerFriendOfDm(deps, message.chat_id) ? ownerUserId : null
 }
 
-/** message_download_file 的三种来源,各自变成 resolver 的一个 FileRef 和读者:消息、session 附件、群文件夹的那一版。 */
+/** message_download_file 的两种来源,各自变成 resolver 的一个 FileRef 和读者:消息、群文件夹的那一版。 */
 async function downloadSourceOf(args, deps) {
   if (args.source_message_id) {
     const messageId = String(args.source_message_id)
@@ -2635,10 +2635,6 @@ async function downloadSourceOf(args, deps) {
     if (!reader) throw new Error(`message_download_file: there is no message ${messageId} you can read`)
     // What the message holds — a folder version, a whisper's own bytes, an old object, or nothing — the resolver reads as this reader.
     return { ref: { message_id: messageId }, reader, item: null, label: `the file of message ${messageId}`, gone: `message_download_file: message ${messageId} has no attachment, or its file was deleted`, echo: { source_message_id: `msg:${messageId}` } }
-  }
-  if (args.source_attachment_id) {
-    const id = String(args.source_attachment_id)
-    return { ref: { attachment_id: id }, reader: deps.context.agentId, item: null, echo: { attachment_id: id } }
   }
   const link = parseGroupFileLink(String(args.file ?? '').trim())
   if (!link) throw new Error(`message_download_file: file is a gugu-file://<item_id>?v=<n> link — not ${JSON.stringify(args.file)}`)
@@ -3154,8 +3150,10 @@ export const TOOL_DEFS = [
   {
     name: 'message_download_file',
     description: 'Save one file on this computer, read-only; returns its file_path and sha256.',
-    schema: z.object({ source_message_id: z.string().optional(), source_attachment_id: z.string().uuid().optional(), file: z.string().optional().describe('gugu-file://<item_id>?v=<n>') })
-      .refine(args => [args.source_message_id, args.source_attachment_id, args.file].filter(Boolean).length === 1, 'Give exactly one of source_message_id, source_attachment_id, file'),
+    // source_attachment_id 随会话附件退役(gugu-dev#2033):读者工具的多余参数被剥掉,落到这句话上。
+    schema: z.object({ source_message_id: z.string().optional(), file: z.string().optional().describe('gugu-file://<item_id>?v=<n>') })
+      .refine(args => [args.source_message_id, args.file].filter(Boolean).length === 1,
+        'Give exactly one of source_message_id, file. Session attachments (source_attachment_id) were retired: ask the sender for its local path, or for a gugu-file:// link in a group you share'),
     handler: (args, deps) => downloadFile(args, deps),
   },
   // ── topic_ ── 话题:从一条已有消息长出来的独立工作线。它本身就是一条 chat,所以收发/读历史仍走

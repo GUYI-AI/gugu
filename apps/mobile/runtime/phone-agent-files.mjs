@@ -183,9 +183,10 @@ function phoneSendFileTool({ access, agent, job, cloud, store, authorize, emit }
 function phoneDownloadFileTool({ agent, cloud, store, files, liveDocument }) {
   return {
     name: 'message_download_file', label: 'Read chat attachment', description: 'Save one file to the private App directory on this phone; returns file_path and sha256. The bytes do not enter the text context.',
-    parameters: { type: 'object', properties: { source_message_id: { type: 'string' }, source_attachment_id: { type: 'string' }, file: { type: 'string', description: 'gugu-file://<item_id> (the file now) or gugu-file://<item_id>?v=<n> (that version)' } } },
+    parameters: { type: 'object', properties: { source_message_id: { type: 'string' }, file: { type: 'string', description: 'gugu-file://<item_id> (the file now) or gugu-file://<item_id>?v=<n> (that version)' } } },
     execute: async (_callId, args, signal) => {
-      if ([args.source_message_id, args.source_attachment_id, args.file].filter(Boolean).length !== 1) throw new Error('Provide exactly one of source_message_id, source_attachment_id, file')
+      if (args.source_attachment_id) throw new Error('Session attachments (source_attachment_id) were retired: ask the sender for a gugu-file:// link in a group you share')
+      if ([args.source_message_id, args.file].filter(Boolean).length !== 1) throw new Error('Provide exactly one of source_message_id, file')
       let ref, name
       if (args.source_message_id) {
         const id = uuid(String(args.source_message_id).replace(/^msg:/, ''), 'source_message_id')
@@ -194,8 +195,6 @@ function phoneDownloadFileTool({ agent, cloud, store, files, liveDocument }) {
         const attachment = message.content_type === 'attachment' ? parseAttachmentContent(message.content, message) : null
         if (!attachment) throw new Error('This message has no attachment')
         ref = { message_id: id }; name = attachment.fileName
-      } else if (args.source_attachment_id) {
-        ref = { attachment_id: uuid(args.source_attachment_id) }
       } else {
         const link = parseGroupFileLink(String(args.file).trim())
         if (!link) throw new Error(`file must be written as gugu-file://<item_id>?v=<n>, not ${JSON.stringify(args.file)}`)

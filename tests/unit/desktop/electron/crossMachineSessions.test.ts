@@ -99,18 +99,6 @@ describe('reaching another machine', () => {
     expect(call).not.toHaveBeenCalled()
   })
 
-  it('refuses file handoff to an older or unknown receiver before any message RPC, without blocking text', async () => {
-    for (const protocol of [undefined, 10, 11]) {
-      const target = device('dev-b', 'receiver', true)
-      target.capabilities.remote_protocol = protocol
-      const { xm, call } = makeCrossMachine(undefined, { listDevices: async () => [device('dev-a', 'sender', true), target] })
-      if (protocol === 11) await xm.assertFileHandoffSupported(['dev-b'])
-      else await expect(xm.assertFileHandoffSupported(['dev-b'])).rejects.toMatchObject({ code: 'SESSION_DEVICE_OUTDATED' })
-      expect(call).not.toHaveBeenCalled()
-      await xm.runOnDevice('dev-b', CALLER, { action: 'message', session_ids: ['receiver'], text: 'plain text' })
-      expect(call).toHaveBeenCalledOnce()
-    }
-  })
   // The one exit: every action leaving this machine passes the outbound check (a local project id never leaves it).
   it('refuses an action the outbound check refuses, before anything is sent', async () => {
     const outbound = vi.fn(async (action: object) => { if ((action as { project_id?: unknown }).project_id === 'local-1') throw new Error('use project:group-1') })

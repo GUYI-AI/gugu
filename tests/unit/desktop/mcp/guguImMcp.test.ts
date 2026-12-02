@@ -3305,10 +3305,18 @@ describe('topic receipts reflect the authenticated agent and the database result
   })
 })
 
+test('message_download_file refuses a retired session attachment reference and says what to ask for', async () => {
+  const h = harness()
+  const resolveFile = vi.fn()
+  await expect(callToolImpl(TEST_CONTEXT, 'message_download_file', { source_attachment_id: '00000000-0000-4000-8000-000000000008' }, { ...h.deps, resolveFile }))
+    .rejects.toThrow(/source_attachment_id\) were retired/)
+  expect(resolveFile).not.toHaveBeenCalled()
+})
+
 test('message_download_file reports a late failure once and then starts a fresh read', async () => {
   const h = harness()
   const home = mkdtempSync(join(fixtureRoot, 'download-store-'))
-  const source = { source_attachment_id: '00000000-0000-4000-8000-000000000008' }
+  const source = { file: 'gugu-file://00000000-0000-4000-8000-000000000008?v=1' }
   const lateRead = Promise.withResolvers<never>()
   const failure = new Error('connection closed after the call returned')
   const bytes = Buffer.from([11, 12, 13])
@@ -3330,7 +3338,7 @@ test('message_download_file reports a late failure once and then starts a fresh 
       await vi.advanceTimersByTimeAsync(callBudgetMs)
       const transfer = JSON.parse(await waiting)
       expect(transfer).toMatchObject({
-        attachment_id: source.source_attachment_id, status: 'transferring',
+        status: 'transferring',
         state: 'waiting_sender', waited_ms: callBudgetMs,
       })
       lateRead.reject(failure)
@@ -3343,7 +3351,6 @@ test('message_download_file reports a late failure once and then starts a fresh 
 
     // The retry can await real filesystem I/O.
     const saved = JSON.parse(await download())
-    expect(saved.attachment_id).toBe(source.source_attachment_id)
     expect(readFileSync(saved.file_path)).toEqual(bytes)
     expect(resolveFile).toHaveBeenCalledTimes(2)
   } finally {

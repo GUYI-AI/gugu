@@ -184,7 +184,8 @@ test('missing or ambiguous download selectors do not query the attachment servic
     const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, env: {}, authorize: async () => undefined, emit: () => undefined })
       .find(item => item.name === 'message_download_file')
     await assert.rejects(tool.execute('empty', {}), /Provide exactly one/)
-    await assert.rejects(tool.execute('ambiguous', { source_message_id: 'message', source_attachment_id: 'attachment' }), /Provide exactly one/)
+    await assert.rejects(tool.execute('ambiguous', { source_message_id: 'message', file: 'gugu-file://x' }), /Provide exactly one/)
+    await assert.rejects(tool.execute('retired', { source_attachment_id: '00000000-0000-4000-8000-000000000008' }), /source_attachment_id\) were retired/)
     assert.deepEqual(fx.requests, [])
   } finally { await fx.close() }
 })

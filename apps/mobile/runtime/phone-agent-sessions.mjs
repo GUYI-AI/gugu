@@ -1,6 +1,3 @@
-import { uploadSessionFile } from '../../../packages/core/src/local/agent/sessionFileHandoff.ts'
-import { revokeSessionAttachment } from '../../../packages/core/src/cloud/sessionAttachments.ts'
-import { authorizedPhoneArtifact } from './phone-agent-files.mjs'
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js'
 import { SESSION_TOOL_DEFS } from '../../desktop/shared/mcp/gugu-session-tool.ts'
 import { registerSessionpageTools, withResolvedChatId } from '../../desktop/shared/mcp/sessionpage-tool-registrar.ts'
@@ -34,57 +31,10 @@ export function createPhoneSessionTools({ agent, job, cloud, store, deviceId, re
   const resolvePrefixes = (input, signal) => cross.resolveIdPrefixes(input, async () => local().map((row) => ({ sessionId: row.sessionId, agentUserId: row.agentUserId, title: row.displayName })), signal)
   // This source is supplied by the host-owned tool closure, never by model arguments or RPC.
   const here = (action, callId) => invoke(`agentSession.${action.action}`, [caller(), action], stableId('phone-session-tool', job.id, callId, action), { kind: 'phone-agent', agentUserId: agent.agentUserId, jobId: job.id })
-  const prepareFiles = async (files, targets, callId, signal) => {
-        await cross.assertFileHandoffSupported(targets.flatMap(target => target.deviceId && !target.agentId ? [target.deviceId] : []))
-        const recipientIds = []
-        const peers = new Map()
-        for (const target of targets) {
-          let recipient = target.agentId ?? local().find(row => row.sessionId === target.sessionId)?.agentUserId
-          if (target.deviceId && !target.agentId) {
-            if (!peers.has(target.deviceId)) peers.set(target.deviceId, await cross.runOnDevice(target.deviceId, caller(), { action: 'peers' }, signal))
-            const row = peers.get(target.deviceId).find(row => row.sessionId === target.sessionId || row.session_id === target.sessionId)
-            recipient = row?.agentUserId ?? row?.agent_user_id?.replace(/^user:/, '') ?? row?.identity?.users?.id
-          }
-          if (!recipient) throw new Error('The attachment recipient session has no Agent identity')
-          recipientIds.push(recipient)
-        }
-        const artifacts = await Promise.all(files.map(descriptor => authorizedPhoneArtifact({ agent, job, store, authorize }, descriptor.file_path)))
-        const refs = []; const created = []
-        try {
-        for (const [index, descriptor] of files.entries()) {
-          const { file } = artifacts[index]
-          const id = stableId('session-file', job.id, callId, index)
-          store.state.sessionFileOutbox ??= {}
-          const fingerprint = JSON.stringify({ file: descriptor, recipients: recipientIds, sha256: file.sha256 })
-          const entry = store.state.sessionFileOutbox[id] ??= { fingerprint }
-          if (entry.fingerprint !== fingerprint) throw new Error('This attachment request id is already bound to another file or recipient')
-          if (entry.reference) { refs.push(entry.reference); continue }
-          const reference = await uploadSessionFile(await cloud.attachmentEndpoint(), descriptor, {
-            agentId: agent.agentUserId, sessionId: agent.sessionId, recipients: recipientIds, expectedSha256: file.sha256,
-            attachmentId: id, stagingKey: entry.stagingKey,
-            onStaged: async key => { entry.stagingKey = key; await store.save() },
-            beforeCommit: async () => { await authorizedPhoneArtifact({ agent, job, store, authorize }, descriptor.file_path) },
-          })
-          entry.reference = reference; created.push({ id, reference }); await store.save(); refs.push(reference)
-        }
-        return refs
-        } catch (error) {
-          // Preparation has not delivered anything. Never revoke cached references from an earlier delivery attempt.
-          const endpoint = await cloud.attachmentEndpoint()
-          const failures = []
-          for (const { id, reference } of created) {
-            try { await revokeSessionAttachment(endpoint, reference.attachment_id, agent.agentUserId); delete store.state.sessionFileOutbox[id] } catch (failure) { failures.push(failure) }
-          }
-          await store.save()
-          if (failures.length) throw new AggregateError([error, ...failures], 'File preparation failed and revocation could not be confirmed')
-          throw error
-        }
-      }
   const send = async (action, callId, signal) => {
     await authorize(job.usedGroups ?? [])
     const sent = await handleUnifiedSessionMessage(action, {
       caller: { sessionId: agent.sessionId, runtimeFork: false },
-      prepareFiles: (files,targets) => prepareFiles(files,targets,callId,signal),
       graphMessage: (ids, text, said) => here({ action: 'message', session_ids: ids, text, ...said }, callId),
       localSessionsOfAgents: async (ids) => ({ sessions: new Map(local().filter((row) => ids.includes(row.agentUserId)).map((row) => [row.agentUserId, row.sessionId])), deletedRecipients: [] }),
       resolveLocalGuguNumbers: async (numbers) => new Map(local().filter((row) => numbers.includes(row.guguNumber)).map((row) => [row.guguNumber, row.agentUserId])),
