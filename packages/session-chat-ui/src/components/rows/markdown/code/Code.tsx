@@ -7,8 +7,10 @@
  *
  * Layout: BlockFrame positions the block (absolute, full-width, height from
  * layout). Inside it:
- *   - CopyButton: absolute top-right, stays pinned because it is a sibling of
- *     the scroll container (not inside it).
+ *   - Header row (layout.ts CODE_BLOCK_HEADER_H): the language label at the
+ *     top-left and the CopyButton at the top-right, both pinned because they
+ *     are siblings of the scroll container (not inside it). The lines start
+ *     below the row, so the button never covers code.
  *   - inner div: absolute inset-0, is the actual scroll+card element. It has
  *     no .pblock class, so overflow-x-auto wins without a specificity fight
  *     against block-frame's `overflow: visible` base rule.
@@ -29,7 +31,8 @@ import { applyTokenLines } from '@session-chat/core/highlight/apply-tokens';
 import type { CodeLaidOut } from '@session-chat/core/layout/layout-types';
 import type { CodeBlock } from '@session-chat/core/markdown/document';
 import { For, createEffect, createMemo, onCleanup } from 'solid-js';
-import { codeLine, codeWrapper } from './code.css';
+import { codeHeaderLabel, codeLine, codeWrapper } from './code.css';
+import { UNLABELED_CODE_LANGUAGE } from '@gugu/session-shared/markdown';
 import { codeGroup } from '@session-chat/components/primitives/copy-button.css';
 
 type CodeProps = {
@@ -120,6 +123,8 @@ export function Code(props: CodeProps) {
        * fixed at top-right regardless of horizontal scroll position.
        */}
       <CopyButton text={props.rawBlock.code} variant="overlay" labelKey="transcript.copyCode" />
+      {/* The header row's other end: the fence's language, `text` when it names none. */}
+      <span class={codeHeaderLabel} data-code-language>{props.block.lang || UNLABELED_CODE_LANGUAGE}</span>
 
       {/*
        * Scroll + card container. absolute inset:0 makes its border-box equal

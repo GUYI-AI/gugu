@@ -36,6 +36,24 @@ globalStyle(`[data-chat-root] .gg-md--transcript pre code span[style*="--shiki-l
   color: 'light-dark(var(--shiki-light), var(--shiki-dark))',
 });
 
+/** The header row's language label, pinned at the top-left like the copy button at the top-right (both are siblings
+ * of the scroll container, so a sideways scroll moves neither). Height is layout.ts CODE_BLOCK_HEADER_H. */
+export const codeHeaderLabel = style({
+  position: 'absolute',
+  top: 0,
+  left: '9px',
+  height: '28px',
+  display: 'flex',
+  alignItems: 'center',
+  zIndex: 1,
+  pointerEvents: 'none',
+  fontFamily: vars.typeCodeFontFamily,
+  fontSize: '12px',
+  lineHeight: '16px',
+  textTransform: 'lowercase',
+  color: vars.fgPassive,
+});
+
 /** Each code line div — font metrics come from --chat-type-code-* variables. */
 export const codeLine = style({
   position: 'absolute',

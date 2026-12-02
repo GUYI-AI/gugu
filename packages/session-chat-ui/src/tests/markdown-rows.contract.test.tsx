@@ -1037,3 +1037,31 @@ describe('code coloured by paintHighlight', () => {
     }
   })
 })
+
+/**
+ * A transcript code block has the same header row as every Markdown code block (markdown.css): the fence's language
+ * at the top-left, `text` when it names none, and the copy button at the top-right. Both sit above the first line,
+ * so the button never covers code; the reserved height includes the row.
+ */
+describe('code block header row', () => {
+  it.each([
+    [codePlain, 'text'],
+    [codeHighlighted, 'typescript'],
+  ] as const)('$0.label is labelled %s, with label and copy button above the first line', async (fixture, label) => {
+    const reading = await read(fixture, WIDE, (host) => {
+      const tag = host.querySelector<HTMLElement>('[data-code-language]')
+      const button = host.querySelector<HTMLElement>('button[aria-label]')
+      const line = host.querySelector<HTMLElement>(`.${codeLine}`)
+      const firstLineTop = line?.getBoundingClientRect().top ?? 0
+      return {
+        labelled: tag?.textContent === label ? 1 : 0,
+        tagAbove: tag && tag.getBoundingClientRect().bottom <= firstLineTop ? 1 : 0,
+        buttonAbove: button && button.getBoundingClientRect().bottom <= firstLineTop ? 1 : 0,
+      }
+    })
+    expectHeightMatch(`${fixture.label} with its header row`, reading)
+    expect(reading.inspected.labelled).toBe(1)
+    expect(reading.inspected.tagAbove).toBe(1)
+    expect(reading.inspected.buttonAbove).toBe(1)
+  })
+})
