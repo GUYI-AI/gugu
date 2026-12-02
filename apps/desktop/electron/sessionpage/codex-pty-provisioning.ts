@@ -501,6 +501,8 @@ async function launchCodexPty(
     // after attaching to that thread and restores the offline delivery owner if startup delivery fails.
     // @@@6112 Avoid the old startup deadlock: the TUI must create its thread before first-turn delivery can attach. ❌ Do not await it in the spawn descriptor path.
     const firstTurnDelivered = isFresh ? deliverFirstCodexPtyTurn(info, session) : Promise.resolve()
+    // The spawn descriptor has already returned. Without the same cleanup here, the registered but offline
+    // session silently queues messages forever and shows an empty terminal.
     firstTurnDelivered.catch(error => recoverCodexPtyFirstTurn(info, session, deliveryBlocker, error))
     sessions.set(info.sessionId, {
       session,

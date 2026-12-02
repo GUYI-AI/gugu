@@ -41,7 +41,9 @@ export async function resolveSpawnModelSelection(
 
   // #4366 Read receipts expose a bare platform id. Reusing it at spawn could spend the user's key without validation.
   // Probe the harness only for a bare id that collides with a platform option.
+  // Only a name collision justifies probing the harness; other own-model aliases must not pay for a cold start on spawn.
   const asPlatformOption = platform.models.find((model) => platformModelIdFromOption(model.id) === requestedModel);
+  // session_list_models exports this as source: harness. Its bare spelling must be accepted back when both lists contain it.
   if (asPlatformOption) {
     const catalog = await listLocalModels(provider, { transport });
     if (!isHarnessModelChoice(catalog, requestedModel)) {

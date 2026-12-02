@@ -33,6 +33,7 @@ type CreateLocalProjectParams = {
   // Import often starts in a directory already registered as a project; reuse it instead of inserting a duplicate.
   reuseExisting?: boolean;
   /** Keep the original cwd so Claude can find imported sessions by directory. */
+  // Normalizing to the repository root breaks Claude --resume: Claude stores sessions under the escaped original cwd.
   exactPath?: boolean;
   /** Automatically registered app-owned directories are workspaces. Manually added directories are projects. */
   automatic?: boolean;

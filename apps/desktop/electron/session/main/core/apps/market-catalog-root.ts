@@ -13,6 +13,7 @@ import { CloudAppMarket } from './market-catalog';
 declare const __GUGU_MARKET_URL__: string;
 
 // 市场从公开下载站的 market/ 读取。userData 中的快照先写临时文件再换名，启动可先用上次目录。
+// This is the Electron wiring; keeping market-catalog.ts independent allows download, verification and unpacking against a temporary directory.
 function snapshotFileStore(file: string): MarketSnapshotStore {
   return {
     read: async () => {
@@ -23,6 +24,7 @@ function snapshotFileStore(file: string): MarketSnapshotStore {
         return null;
       }
     },
+    // Rename only complete snapshots; a failed disk read or write loses only the fast initial catalogue, not access to the market.
     write: async (text) => {
       try {
         await fs.promises.mkdir(path.dirname(file), { recursive: true });

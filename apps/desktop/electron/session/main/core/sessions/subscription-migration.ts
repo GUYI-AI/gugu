@@ -32,6 +32,7 @@ export function liveSessions(providerId: SubscriptionProvider): LiveSession[] {
   // Session life tracks running sessions, including side chats. Summaries report whether each run is busy.
   const summaries = acpAgentStatusBridge.current();
   for (const { sessionId, parentId } of sessionLife().running()) {
+    // A side chat uses its parent's harness and configuration root, so it stops during the same account switch.
     const recordId = parentId ?? sessionId;
     const row = db.select({ projectId: sessions.projectId, provider: sessions.provider, config: sessions.config }).from(sessions).where(eq(sessions.id, recordId)).get();
     if (!row) throw new Error(`subscription switch: running session ${recordId} has no row`);
@@ -50,6 +51,7 @@ export function liveSessions(providerId: SubscriptionProvider): LiveSession[] {
   return [...live.values()];
 }
 
+// stop_pending means signalled, still exiting. Wait again for that case; other failures still surface.
 export async function stopForSwitch(session: LiveSession): Promise<boolean> {
   for (let attempt = 1; ; attempt++) {
     try {

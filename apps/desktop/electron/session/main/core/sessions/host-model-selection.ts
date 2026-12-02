@@ -58,6 +58,7 @@ export async function applyEmdashSessionModelSelection(input: {
         })
       : null
     // Only applied is confirmed; a successful provider response can also request a restart or defer.
+    // Recording a pending change as applied would say the model switched while the next turn may still use the old one.
     if (hot?.success && hot.data.status === 'applied') {
       await recordLiveModelSwitch({ sessionId, modelId: selection.modelId, source: target })
       return { applied: 'hot' }

@@ -48,6 +48,7 @@ export async function startDesktopServerRuntime(deps: DesktopServerBootDeps): Pr
       : usageLog.info({ result }, 'Usage sync completed'),
   }))
   loadEmdashBridge()?.startSessionpageSearchBackfill(createLogger('search/backfill'))
+  // Older status readers still use this projection. The updater reads live activity; tmux survives account restart and does not block version switches.
   const activityFile = join(app.getPath('userData'), 'activity.json')
   const { markServerReady, ownsHomeLock } = await import('./server-startup')
   const activity = createServerActivityHost({ activityFile, stopping, loadEmdashBridge, reap, markServerReady, ownsHomeLock })
@@ -72,6 +73,7 @@ export function createDesktopServerAuth(invalidateProjection: () => void): Serve
     onAuthExpired: (message) => {
       invalidateProjection()
       createLogger('server/auth').error({ message }, `登录已失效,需要重新登录:${SERVER_LOGIN_ACTION}`)
+      // Once this account's auth is gone, the supervisor leaves it stopped until the user signs in again.
       setTimeout(() => process.kill(process.pid, 'SIGTERM'), 1_000)
     },
   })
