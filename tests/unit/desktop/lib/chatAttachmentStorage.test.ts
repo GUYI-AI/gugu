@@ -41,7 +41,8 @@ beforeEach(() => {
     return io.keeps.value ? { id: 'item', message: { id: args.message!.message_id, sender_user_id: args.message!.sender_user_id, chat_id: args.message!.chat_id, file_item_id: 'item' } } : null
   })
   io.commit.mockResolvedValue({ id: 'message', file_item_id: 'cloud-item' })
-  vi.stubGlobal('window', { electronAPI: { invoke: io.invoke } })
+  // A file made in memory (a paste): Electron knows no path for it, so its bytes are handed over.
+  vi.stubGlobal('window', { electronAPI: { invoke: io.invoke, getPathForFile: () => '' } })
 })
 afterEach(() => { vi.unstubAllGlobals() })
 

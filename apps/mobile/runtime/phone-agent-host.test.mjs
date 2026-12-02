@@ -2101,26 +2101,23 @@ test('the conversation queue reserves edits across entry points and resumes the 
   } finally { releaseFirst(); await fx.close() }
 })
 
-test('resolves files at run time, warns without blocking later text, and persists the public input projection beyond jobs', async () => {
+test('sends each file\'s lines after the words, without blocking later text, and persists the public input projection beyond jobs', async () => {
   const prompts = [];
-  const ref = { itemId: randomUUID(), name: 'missing.txt', mimeType: 'text/plain', sizeBytes: 3 };
+  const ref = { itemId: randomUUID(), name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 };
+  const promptText = `[附件] brief.txt (text/plain)\n[Not on this computer. To read or change it: download_file {file: "gugu-file://${ref.itemId}"}]`;
   const fx = await fixture(async (command, hooks) => {
     prompts.push(command.prompt);
-    await recordTurn(command, hooks, '文件没能读取，请重新发送');
-    return { status: 'done', text: '文件没能读取，请重新发送' };
-  }, { prepare: ({ cloud }) => {
-    cloud.attachmentEndpoint = async () => ({ supabaseUrl: 'https://files.invalid', anonKey: 'public', token: 'test', fetch: async () => new Response(JSON.stringify({ status: 'gone', sha256: null }), { status: 200, headers: { 'Content-Type': 'application/json' } }) });
-  } });
+    await recordTurn(command, hooks, 'read it');
+    return { status: 'done', text: 'read it' };
+  });
   try {
     const created = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', prompt: 'initial plain input' }], randomUUID());
     await until(() => prompts.length === 1 && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events);
     let journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'));
     assert.equal(Object.values(journal.agents)[0].fileInputs, undefined);
-    await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'original caption', files: [ref], clientRequestId: randomUUID() }], randomUUID());
+    await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'original caption', files: [{ ...ref, promptText }], clientRequestId: randomUUID() }], randomUUID());
     await until(() => prompts.length === 2 && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events);
-    assert.match(prompts[1], /^original caption\n\n/);
-    assert.ok(prompts[1].includes(`[Not on this computer. To read or change it: download_file {file: "gugu-file://${ref.itemId}"}]`), prompts[1]);
-    assert.ok(fx.events.some(event => event.type === 'host_log' && event.level === 'warn' && event.message.includes(ref.itemId) && event.message.includes(created.conversationId)));
+    assert.equal(prompts[1], `original caption\n\n${promptText}`);
     await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'following text', clientRequestId: randomUUID() }], randomUUID());
     await until(() => prompts.length === 3 && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events);
     assert.equal(prompts[2], 'following text');

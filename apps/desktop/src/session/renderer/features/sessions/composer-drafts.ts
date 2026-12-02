@@ -3,6 +3,7 @@
 // 已开会话的草稿不在这里 —— 那一份跟着会话走(AcpChatStore → runtime 会话格)。
 import type { ComposerAttachmentDraft } from './composer-attachment-draft';
 import { action, makeAutoObservable, observable } from 'mobx';
+import type { TurnFile } from '@gugu/session-core/session-record/contract';
 import type { SessionFailure } from './stores/session-failure';
 import type { GuguPermissionMode } from '@gugu/session-core/acp/client';
 import type { SessionView } from '@shared/core/sessions/sessions';
@@ -20,6 +21,8 @@ export interface PendingCreationMessage {
    * beside the words (an ACP session), or their lines after the words (a terminal reads one text).
    */
   files?: 'beside' | 'after-words';
+  /** Those files once they are in the agent's DM folder: a retry sends these, ❌ places them again. */
+  placed?: TurnFile[];
 }
 
 export type SubmittedComposerDraft = ComposerAttachmentDraft & { prompt: string };

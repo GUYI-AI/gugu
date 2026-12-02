@@ -67,7 +67,7 @@ describe('task input custody from the real write receipts', () => {
       publish: async () => { throw Error('offline'); }, failed: () => {},
     });
     setSessionMessageRouter(async () => ({ status: 'not-ready', preserve: true, reason: 'provider unavailable' }));
-    const files = [{ itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4 }];
+    const files = [{ itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4, promptText: '[附件] a.txt (text/plain)' }];
     const target = { id: 's', projectId: 'p', runtime: 'pty', providerId: 'codex' } as SessionWriteTarget;
     await expect(deliverSessionText(target, { text: 'caption', clientMessageId: 'input', files })).rejects.toThrow('kept');
     const publication = nativeInputPublication('s', 'input');
@@ -87,7 +87,7 @@ describe('task input custody from the real write receipts', () => {
   ] as const)('recognizes the original %s input after a lost ACK (files=%s)', async (runtime, withFiles) => {
     fixture.sqlite.prepare('UPDATE sessions SET runtime=? WHERE id=?').run(runtime, 's');
     const target = { id: 's', projectId: 'p', runtime, providerId: 'codex' } as SessionWriteTarget;
-    const files = withFiles ? [{ itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4 }] : undefined;
+    const files = withFiles ? [{ itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4, promptText: '[附件] a.txt (text/plain)' }] : undefined;
     await deliverSessionText(target, { text: '  original caption  ', clientMessageId: 'input', files });
     const receipt = readAcceptedMessage('input');
     expect(receipt).toBeTruthy();

@@ -3702,14 +3702,14 @@ describe('task file context stays separate from the person words', () => {
     cell.push({ kind: 'commands', commands: [{ name: 'review', description: '' }] });
     const ref = { itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 };
     try {
-      await cell.prompt({ text: '/review', origin: 'manual', hiddenContext: 'issue context', files: [{ ...ref, path: '/private/brief.txt', promptText: '[File saved at local path: /private/brief.txt]' }] });
+      await cell.prompt({ text: '/review', origin: 'manual', hiddenContext: 'issue context', files: [{ ...ref, promptText: '[附件] brief.txt (text/plain)\n[Not on this computer]' }] });
       expect(agent.prompt.mock.calls[0][0].prompt).toEqual([
         { type: 'text', text: '/review' }, { type: 'text', text: 'issue context' },
-        { type: 'text', text: '[File saved at local path: /private/brief.txt]' },
+        { type: 'text', text: '[附件] brief.txt (text/plain)\n[Not on this computer]' },
       ]);
       const item = cell.history().committed[0].items[0];
       expect(item).toMatchObject({ kind: 'message', role: 'user', text: '/review', files: [ref] });
-      expect(JSON.stringify(item)).not.toContain('/private');
+      expect(JSON.stringify(item)).not.toContain('Not on this computer');
       expect(JSON.stringify(item)).not.toContain('promptText');
     } finally { cell.dispose(); }
   });

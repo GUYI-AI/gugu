@@ -499,10 +499,8 @@ function creationInstallFailure(provider: AgentProviderId, error: unknown): Crea
   return fail('harness_install_failed', message);
 }
 
-async function createSessionSteps(
-  request: SessionpageSessionCreateRequest,
-  deps: CreateSessionDeps
-): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
+/** The first turn the request names: its words, and what titles the session (the words, else its files' names). */
+function requestedFirstTurn(request: SessionpageSessionCreateRequest): CreateSessionResult<{ prompt: string; titleSource: string }> {
   const prompt = request.prompt.trim();
   if (request.files !== undefined && (!request.taskChatId?.trim() || !turnFileSchema.array().safeParse(request.files).success)) {
     return fail('invalid_request', 'First-turn files go with a card in a chat, each a file of its folder');
@@ -511,7 +509,16 @@ async function createSessionSteps(
     || request.fileNames.some(name => typeof name !== 'string' || !name.trim()))) return fail('invalid_request', 'Invalid first-turn file names');
   const fileNames = request.fileNames ?? request.files?.map(file => file.name) ?? [];
   if (!prompt && !fileNames.length) return fail('prompt_empty', '要开一条会话,总得先有一句话');
-  const titleSource = prompt || fileNames.join(' ');
+  return { ok: true, value: { prompt, titleSource: prompt || fileNames.join(' ') } };
+}
+
+async function createSessionSteps(
+  request: SessionpageSessionCreateRequest,
+  deps: CreateSessionDeps
+): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
+  const firstTurn = requestedFirstTurn(request);
+  if (!firstTurn.ok) return firstTurn;
+  const { prompt, titleSource } = firstTurn.value;
 
   const resolved = await resolveProjectWorkspace({ projectId: request.projectId, projectPath: request.projectPath });
   if (!resolved.ok) return resolved;

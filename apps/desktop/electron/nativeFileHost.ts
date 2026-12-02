@@ -20,7 +20,6 @@ type NativeFileHostDependencies = {
   published(directory: string): void
   maxBytes?: number
   publish?(chatId: string, file: SelectedProjectFile, owner: string, message?: ProjectFileMessage): Promise<unknown>
-  /** A task attachment's own copy for the agent (`writeTaskCopy`): its path. */
   /** This device keeps what it sends (its own file storage setting, read now): the composer plans a send by it. */
   publication?(): Promise<boolean>
   /** This machine's bytes of a sha (`desktopFileAccess.here`), held until disposed: asked only for a read already authorized. */

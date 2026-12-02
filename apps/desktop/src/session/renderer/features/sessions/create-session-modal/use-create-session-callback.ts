@@ -104,14 +104,21 @@ async function turnFileTarget(chatId: () => Promise<string>) {
 /**
  * The first turn sent as the session's first input, once the session exists: its files go into the agent's DM folder
  * first (the same placement as the task page's), then the turn is sent with them. A file that did not go in says so on
- * its chip; the turn is not sent without it.
+ * its chip; the turn is not sent without it. Files that went in are the message's from then on (`placed`): their chips
+ * leave the composer, and a send that fails is retried with them.
  */
-async function sendOrdinaryMessage(message: PendingMessage, input: InitialSessionState): Promise<void> {
-  const files = message.files ? await input.placeAttachments(() => turnFileTarget(async () =>
-    (await shellPort().ensureAgentAddress({ projectId: message.projectId, sessionId: message.sessionId })).chatId)) : [];
-  if (!files) {
-    toast({ title: translateSessionMessage('composer.attachmentUploadFailed'), tier: 'warning' });
-    throw new Error('Not every attachment went into the agent\'s folder');
+async function sendOrdinaryMessage(message: PendingMessage, input: InitialSessionState, placed: (files: TurnFile[]) => void): Promise<void> {
+  let files = message.placed ?? [];
+  if (message.files && !message.placed) {
+    const placing = await input.placeAttachments(() => turnFileTarget(async () =>
+      (await shellPort().ensureAgentAddress({ projectId: message.projectId, sessionId: message.sessionId })).chatId));
+    if (!placing) {
+      toast({ title: translateSessionMessage('composer.attachmentUploadFailed'), tier: 'warning' });
+      throw new Error('Not every attachment went into the agent\'s folder');
+    }
+    files = placing;
+    placed(files);
+    for (const { id } of input.pendingAttachmentFiles()) input.dropAttachment(id);
   }
   const result = await rpc.sessions.sendMessage({
     projectId: message.projectId,
@@ -120,10 +127,17 @@ async function sendOrdinaryMessage(message: PendingMessage, input: InitialSessio
     text: message.files === 'after-words' ? [message.text, ...files.map(file => file.promptText)].filter(Boolean).join('\n\n') : message.text,
     ...(message.files === 'beside' && files.length ? { delivery: { queue: true as const, files } } : {}),
   });
-  for (const { id } of input.pendingAttachmentFiles()) input.dropAttachment(id);
   if (result.status === 'outcome-unknown') {
     throw new Error(`Message ${message.clientMessageId} has an outcome-unknown dispatch`);
   }
+}
+
+/** The pending message's files went into the agent's folder: it keeps them for a retry; the composer does not get them back. */
+function keepPlacedFiles(message: PendingMessage, submission: Submission | undefined, setPendingMessage: (message: PendingMessage) => void) {
+  return (placed: TurnFile[]) => {
+    setPendingMessage({ ...message, placed });
+    if (submission) submission.filesUnsent = false;
+  };
 }
 
 function finishDraftSubmission(draft: SessionDraft, submission: Submission | undefined, failed: boolean): void {
@@ -168,10 +182,9 @@ function retryCreatedSession(
   submission: Submission | undefined,
   { draft, navigate, onClose, onCreated, setPendingMessage, setIsCreating, setDeliveryError, finishSubmission }: SessionCreationActions,
 ): void {
-  if (submission) { submission.created = true; submission.filesUnsent = !!retry.files; }
-  void sendOrdinaryMessage(retry, input).then(
+  if (submission) { submission.created = true; submission.filesUnsent = !!retry.files && !retry.placed; }
+  void sendOrdinaryMessage(retry, input, keepPlacedFiles(retry, submission, setPendingMessage)).then(
     () => {
-      if (submission) submission.filesUnsent = false;
       finishSubmission(submission);
       setPendingMessage(null);
       input.setPrompt((current) => retainNewerInput(retry.prompt, current));
@@ -327,8 +340,7 @@ async function finishCreatedMessage(
     // Held as pending first: a failure (a file that did not go in, a send that failed) is retried as this message,
     // ❌ by creating another task.
     setPendingMessage(message);
-    await sendOrdinaryMessage(message, input);
-    if (submission) submission.filesUnsent = false;
+    await sendOrdinaryMessage(message, input, keepPlacedFiles(message, submission, setPendingMessage));
     setPendingMessage(null);
   } else for (const { id } of input.pendingAttachmentFiles()) input.dropAttachment(id);
 }
@@ -565,7 +577,7 @@ export function useCreateSessionCallback({
     // A retry is not recovery: retain this failure episode until the send succeeds. A retry whose files have not gone
     // in takes them again; otherwise keep the live draft for retainNewerInput on success.
     const retry = pendingMessage();
-    if (retry) { createSessionNow([], retry.files ? takeDraftSubmission(draft, initialSession) : undefined); return; }
+    if (retry) { createSessionNow([], retry.files && !retry.placed ? takeDraftSubmission(draft, initialSession) : undefined); return; }
     const submission = takeDraftSubmission(draft, initialSession);
     const input = submission?.input ?? initialSession;
     // A first turn that lands as a card in a chat (prepareFirstTurn) carries its files into that chat's folder first.

@@ -224,8 +224,8 @@ describe('a device that keeps what it sends publishes it from its device store',
     const f = fixture(), original = f.rpc.getMockImplementation()!
     f.rpc.mockImplementation(async (name, args) => { if (name === 'workspace_get_as') f.account('other'); return original(name, args) })
     await expect(f.publish('group', file, null, 'owner')).rejects.toThrow('account changed')
-    const mapping = await readFile(join(home, 'taskpage-project-groups.json'), 'utf8')
-    expect(mapping).not.toContain('"sha256"')
+    // This device keeps no record of a file it published as another account.
+    await expect(readFile(join(home, 'held-files.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
   })
 })
 

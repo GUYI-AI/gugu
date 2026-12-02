@@ -181,7 +181,8 @@ it('a first turn with files: the session is made with none, its files go into it
   await until('the same session gets its first turn', () => fixture.created.mock.calls.length === 1)
   expect(fixture.create).toHaveBeenCalledTimes(1)
   expect(fixture.enqueue).toHaveBeenCalledExactlyOnceWith({ deviceId: fixture.device.device_id, sessionId: created.conversationId, text: '', files: [turnFile(file)] })
-  expect(fixture.created.mock.calls[0]![1]).toMatchObject({ id: 'first-input', text: '' })
+  // onCreated(device, session, firstPrompt, result): the first turn is the one the outbox took.
+  expect(fixture.created.mock.calls[0]![2]).toMatchObject({ id: 'first-input', text: '' })
 })
 
 // Observe the real Page catch -> rendererLogger -> console sink for a phone/web target.

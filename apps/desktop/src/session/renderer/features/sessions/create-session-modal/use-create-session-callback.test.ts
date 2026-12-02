@@ -8,6 +8,7 @@ import type { NavigateFnTyped } from '@renderer/lib/layout/navigation-provider';
 import type { CreateSessionState } from './use-create-session-state';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { ComposerDraft } from '../composer-drafts';
+import { translateSessionMessage } from '@renderer/localization/locale-store';
 
 const mocks = vi.hoisted(() => ({
   createSession: vi.fn(),
@@ -283,7 +284,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     await act(async () => latest?.handleCreateSession());
     expect(mocks.createSession).toHaveBeenCalledOnce();
     expect(mocks.localSendMessage).not.toHaveBeenCalled();
-    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'composer.attachmentUploadFailed' }));
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: translateSessionMessage('composer.attachmentUploadFailed') }));
     expect(latest?.deliveryError).toMatchObject({ kind: 'raw' });
     await act(async () => root.render(React.createElement(Probe)));
     await act(async () => latest?.handleCreateSession());

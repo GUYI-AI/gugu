@@ -168,7 +168,7 @@ describe('native input shell lifecycle', () => {
     scope.devices = [{ device_id: 'host-a', is_online: true, capabilities: { remote_protocol: protocol } }]
     updateDeviceSessions('host-a', { cached: false, sessions: [{ conversationId: 'attachment-session', nativeInputVersion: version } as never] })
     await harness.render(<><SessionInputOutboxHost accountId={scope.owner} /><SessionInputQueue sessionId="attachment-session" waitingForConnection={false} /></>)
-    await act(async () => { await expect(enqueueSessionInput({ deviceId: 'host-a', sessionId: 'attachment-session', text: 'read the file', files: [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }] })).rejects.toThrow('Update the task host to send attachments') })
+    await act(async () => { await expect(enqueueSessionInput({ deviceId: 'host-a', sessionId: 'attachment-session', text: 'read the file', files: [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt' }] })).rejects.toThrow('Update the task host to send attachments') })
     expect(rows()).toEqual([])
     expect(scope.send).not.toHaveBeenCalled()
   })
@@ -180,7 +180,7 @@ describe('native input shell lifecycle', () => {
     scope.send.mockImplementation(async (request: { clientMessageId: string }) => ({ ok: true, value: { accepted: 'started', clientMessageId: request.clientMessageId } }))
     updateDeviceSessions('host-a', { cached: false, sessions: [{ conversationId: 'desktop-files', nativeInputVersion: 2 } as never] })
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    const files = [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }]
+    const files = [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt' }]
     await act(async () => {
       await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'desktop-files', text: 'caption', files })
       await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'desktop-files', text: 'following text' })
@@ -201,7 +201,7 @@ describe('native input shell lifecycle', () => {
     scope.send.mockImplementation(async (request: { clientMessageId: string }) => ({ ok: true, value: { accepted: 'started', clientMessageId: request.clientMessageId } }))
     updateDeviceSessions('host-a', { cached: false, sessions: [] })
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
-    const files = [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }]
+    const files = [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt' }]
     await act(async () => {
       await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'unknown-input', text: 'caption', files })
       await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'unknown-input', text: 'following text' })
@@ -222,7 +222,7 @@ describe('native input shell lifecycle', () => {
     scope.send.mockResolvedValue(undefined)
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
     await act(async () => {
-      await enqueueSessionInput({ deviceId: 'phone', sessionId: 'phone-task', text: 'phone caption', files: [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }] })
+      await enqueueSessionInput({ deviceId: 'phone', sessionId: 'phone-task', text: 'phone caption', files: [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt' }] })
       await enqueueSessionInput({ deviceId: 'phone', sessionId: 'phone-task', text: 'following text' })
     })
     scope.phones = [{ device_id: 'phone', is_online: true, capabilities: { host_kind: 'phone', ...(protocol !== undefined ? { remote_protocol: protocol } : {}) } }]
@@ -239,7 +239,7 @@ describe('native input shell lifecycle', () => {
     scope.devices = [{ device_id: 'phone-16', is_online: true, capabilities: { host_kind: 'phone', remote_protocol: SESSION_ATTACHMENT_PROTOCOL } }];
     scope.phones = scope.devices as typeof scope.phones;
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />);
-    const files = [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }];
+    const files = [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt' }];
     await act(async () => { scope.send.mockResolvedValue({ accepted: true }); await enqueueSessionInput({ deviceId: 'phone-16', sessionId: 'phone-task', text: 'phone caption', files }); await kick(); });
     expect(scope.send.mock.calls[0][0]).toMatchObject({ text: 'phone caption', files });
   });
@@ -250,7 +250,7 @@ describe('native input shell lifecycle', () => {
     scope.send.mockImplementation(async (request: { clientMessageId: string; text: string; files?: unknown[] }) => ({ ok: true, value: { accepted: 'started', clientMessageId: request.clientMessageId } }))
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
     await act(async () => {
-      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'expired-task', text: 'original caption', files: [{ itemId: 'gone', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }] })
+      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'expired-task', text: 'original caption', files: [{ itemId: 'gone', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt' }] })
       await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'expired-task', text: 'following text' })
     })
     scope.devices = [{ device_id: 'host-a', is_online: true, capabilities: { remote_protocol: REMOTE_PROTOCOL_VERSION } }]
@@ -267,7 +267,7 @@ describe('native input shell lifecycle', () => {
     scope.send.mockImplementation(async (request: { clientMessageId: string; text: string }) => ({ ok: true, value: { accepted: 'started', clientMessageId: request.clientMessageId } }))
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />)
     await act(async () => {
-      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'reconnected-task', text: 'read the file', files: [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }] })
+      await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'reconnected-task', text: 'read the file', files: [{ itemId: 'file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt' }] })
       await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'reconnected-task', text: 'following text' })
     })
     expect(scope.send).not.toHaveBeenCalled()
@@ -288,7 +288,7 @@ describe('native input shell lifecycle', () => {
     updateDeviceSessions('host-a', { cached: false, sessions: [{ conversationId: 'attachment-failure', nativeInputVersion: 2 } as never] })
     scope.send.mockResolvedValue({ ok: false, error: { message: '2 件附件没取到，请重试' } })
     await harness.render(<><SessionInputOutboxHost accountId={scope.owner} /><SessionInputQueue sessionId="attachment-failure" waitingForConnection={false} /></>)
-    const files = ['a', 'b'].map(itemId => ({ itemId, name: `${itemId}.txt`, mimeType: 'text/plain', sizeBytes: 3 }))
+    const files = ['a', 'b'].map(itemId => ({ itemId, name: `${itemId}.txt`, mimeType: 'text/plain', sizeBytes: 3, promptText: `[附件] ${itemId}.txt` }))
     await act(async () => { await enqueueSessionInput({ deviceId: 'host-a', sessionId: 'attachment-failure', text: 'read the files', files }) })
     await vi.waitFor(async () => expect(rows()[0]).toMatchObject({ files, failure: { code: 'send-failed', message: '2 件附件没取到，请重试' } }))
     expect(scope.send).toHaveBeenCalledWith(expect.objectContaining({ files }))

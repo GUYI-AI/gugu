@@ -1090,7 +1090,7 @@ describe('useInitialSessionState', () => {
     await act(async () => pending.resolve());
     expect(latestState?.prompt).toBe('');
     expect(latestState?.attachments).toEqual([]);
-    expect(composerDrafts.forKey(key).pendingMessage?.files).toHaveLength(1);
+    expect(composerDrafts.forKey(key).pendingMessage?.placed).toHaveLength(1);
     await remountCreation(key, true);
     await act(async () => latestState?.setPrompt('retry this image'));
     await act(async () => latestCreation?.handleCreateSession());

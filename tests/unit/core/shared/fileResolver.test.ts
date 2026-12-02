@@ -167,7 +167,7 @@ describe('a file kept on a device: here, then over its SSH link, then asked of i
 
   it('another account\'s device is never read here or over SSH: it is asked for at once', async () => {
     const theirs = { ...kept, host_account_id: 'someone-else' }
-    const metadata = vi.fn(async () => ({ status: 'ready' as const, revision: { ...theirs, source: 'managed-object' as const } }))
+    const metadata = vi.fn<FileProviders['metadata']>(async () => ({ status: 'ready', revision: { ...theirs, source: 'managed-object' } }))
       .mockResolvedValueOnce({ status: 'ready', revision: theirs })
     const source = providers({ metadata, requestUpload: vi.fn(async () => ({ status: 'requested' as const })), managed: vi.fn(async () => bytes()) })
     expect(await read(source)).toEqual(content)
@@ -182,7 +182,7 @@ describe('a file kept on a device: here, then over its SSH link, then asked of i
   })
 
   it('stops waiting, saying so, when the device goes offline before it uploaded the file', async () => {
-    const metadata = vi.fn(async () => ({ status: 'ready' as const, revision: { ...kept, host_online: false } }))
+    const metadata = vi.fn<FileProviders['metadata']>(async () => ({ status: 'ready', revision: { ...kept, host_online: false } }))
       .mockResolvedValueOnce({ status: 'ready', revision: kept })
     const source = providers({ metadata, requestUpload: vi.fn(async () => ({ status: 'requested' as const })) })
     await expect(read(source)).rejects.toThrow('The file is on Studio, which is offline.')
@@ -229,7 +229,7 @@ describe('a file kept on a device: here, then over its SSH link, then asked of i
   })
 
   it('a file that changed or went while its device was asked is refused, not read', async () => {
-    const metadata = vi.fn(async () => ({ status: 'ready' as const, revision: { ...stored, sha256: 'c'.repeat(64) } }))
+    const metadata = vi.fn<FileProviders['metadata']>(async () => ({ status: 'ready', revision: { ...stored, sha256: 'c'.repeat(64) } }))
       .mockResolvedValueOnce({ status: 'ready', revision: kept })
     const source = providers({ metadata, requestUpload: vi.fn(async () => ({ status: 'requested' as const })) })
     await expect(read(source)).rejects.toMatchObject({ reason: 'revision' })
