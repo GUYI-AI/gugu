@@ -39,7 +39,7 @@ import { encodeTypedId } from '../../shared/typedId.mjs'
 import type { AppInboxFailure } from './appInbox'
 import { coreLogger } from '../../log'
 import { agentFailureReason, type AgentFailureReason } from '../../shared/agentQuotaReason'
-import { isReplyFailure } from '../../shared/replyFailure'
+import { isReplyFailure, REPLY_FAILURE_REASONS } from '../../shared/replyFailure'
 import { parseSystemNotice, turnFailureMarker, turnFailureReason } from '../../shared/ui/systemNotice'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
 import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
@@ -444,7 +444,7 @@ export async function postDeliveryDisclosureRow(input: DisclosureRow, accessToke
       chat_id: `eq.${input.chatId}`, sender_user_id: `eq.${input.agentUserId}`,
       thread_root_id: input.threadRootId ? `eq.${input.threadRootId}` : 'is.null',
       deleted_at: 'is.null', retracted_at: 'is.null', is_whisper: 'eq.false',
-      or: '(content_type.neq.system,client_message_id.like.turn-failure:*)', order: 'seq.desc', limit: '1',
+      or: `(content_type.neq.system,${REPLY_FAILURE_REASONS.map(reason => `client_message_id.like.turn-failure:*:${reason}`).join(',')})`, order: 'seq.desc', limit: '1',
     })
     const previous = await egress.fetch(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/messages?${query}`, {
       headers: { apikey: getSupabaseAnonKey(), Authorization: `Bearer ${accessToken}`, 'Accept-Profile': 'chat' },

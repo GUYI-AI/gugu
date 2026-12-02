@@ -8,7 +8,6 @@ import { Popover } from '../ui/Popover'
 import { useTranslation } from 'react-i18next'
 import { useToast } from '../toastContext'
 import { downloadAttachment } from '../../lib/attachmentBytes'
-import { motion, AnimatePresence } from 'framer-motion'
 import { GroupAvatarSlot } from './StickyGroupAvatar'
 import { MessageSenderAvatar } from './MessageSenderAvatar'
 import { platform } from '../../platform'
@@ -20,13 +19,11 @@ import { MessageMetaRow } from './MessageMetaRow'
 import { useMentionRender } from './useMentionRender'
 import { parseVoiceAttachmentContent } from '@gugu/core/shared/ui/voiceAttachmentModels'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
-import { reactionLabel } from '@gugu/core/shared/ui/reactionCatalog'
-import { i18n } from '../../i18n/runtime'
-import type { MessageItem, MessageSendState, ReactionGroup } from '@gugu/core/shared/types/chat'
+import type { MessageItem, MessageSendState } from '@gugu/core/shared/types/chat'
 import { MemberProfileAvatarButton } from '../MemberProfileAvatarButton'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { MemberProfileOpener } from '../memberProfileModels'
-import { COLOR_MUTED, readReceiptLabel } from './chatPresentation'
+import { readReceiptLabel } from './chatPresentation'
 import { MessageSendStatus } from './MessageSendStatus'
 import { useMessageAlbum } from './MessageAlbumContext'
 import { downloadSendFiles } from './messageAlbumDownload'
@@ -49,6 +46,7 @@ import { canSourceTopic } from './topicAnchorModels' // @@@5856 与顶栏那颗�
 import { SystemMessageNotice } from './SystemMessageNotice'
 import { BubbleSender, BubbleTime, ReadReceiptRing } from './MessageBubbleChrome'
 import { fmtMsgTime } from './messageRowTime'
+import { ReactionBar } from './ReactionBar'
 import { AgentReplyFailureBody, ReplyFailureRecovery } from './AgentReplyFailure'
 import { replyFailureReason } from '@gugu/core/shared/replyFailure'
 import { messageLinkActions, selectLinkForMenu } from './messageLink'
@@ -237,6 +235,7 @@ export const MessageBubble = memo(function MessageBubble({
   const senderIdentity = useAvatarIdentity(avatarIsAgent ? msg.sender_user_id ?? '' : '')
   const avatarName = useShownAgentName({ name: memberProfile?.displayName ?? msg.via_webhook_name ?? '', createdAt: avatarIsAgent ? senderIdentity?.created_at ?? undefined : undefined })
   const avatarUrl = memberProfile?.avatar ?? null
+  // Sender avatars use the canonical sender URL and existing status badge.
   const avatar = <MessageSenderAvatar senderUserId={msg.sender_user_id} webhook={!!msg.via_webhook} name={avatarName} avatarUrl={avatarUrl} seed={msg.is_mine ? user?.id : (msg.sender_user_id ?? undefined)} size="sm" isAgent={avatarIsAgent} agentStatus={avatarIsAgent ? memberProfile?.agentStatus : undefined} />
   const profile = memberProfile && memberProfileOpener ? { handle: memberProfileOpener.handle, payload: { member: memberProfile, preferredSide: msg.is_mine ? 'left' as const : 'right' as const } } : null
 
@@ -406,39 +405,3 @@ export const MessageBubble = memo(function MessageBubble({
     </MessageHoverRegion></ReplyFailureRecovery>
   )
 })
-
-function ReactionBar({ reactions, isMine, onToggle }: {
-  reactions: ReactionGroup[]
-  isMine: boolean
-  onToggle: (emoji: string) => void
-}) {
-  return (
-    <div data-message-reactions="true" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', justifyContent: isMine ? 'flex-end' : 'flex-start' }}>
-      <AnimatePresence>
-        {reactions.map((r) => (
-          <motion.button
-            key={r.emoji} title={reactionLabel(r.emoji, i18n.language) ?? undefined}
-            onClick={() => onToggle(r.emoji)}
-            whileTap={{ scale: 0.9 }}
-            animate={r.my_reaction ? { scale: [1, 1.2, 1] } : { scale: 1 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
-            style={{
-              background: r.my_reaction ? 'var(--live-soft)' : 'var(--input-bg)', // @@@live-accent (Refs #6105) 「我点过」是 selected 态
-              border: r.my_reaction ? '1px solid var(--live)' : '1px solid transparent',
-              borderRadius: 'var(--radius-surface)',
-              padding: '1px 6px',
-              fontSize: 'var(--font-caption)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '2px',
-            }}
-          >
-            <span>{r.emoji}</span>
-            <span style={{ fontSize: 'var(--font-caption)', color: COLOR_MUTED }}>{r.count}</span>
-          </motion.button>
-        ))}
-      </AnimatePresence>
-    </div>
-  )
-}
