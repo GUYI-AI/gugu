@@ -540,7 +540,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     return { requests, keys: [...unpublished] }
   }
 
-
   /** Settled cells remain pending across superseded/failed batches until a successful publication. */
   const republish = (snapshot = false): ChatItem[] => {
     const next = snapshot
@@ -974,14 +973,13 @@ function projectionWaveCells(
 
 function settleCarriedReads(planner: PlannerState, carried: readonly CarriedRead[], cursor: string): PlannerState {
   if (carried.length === 0) return planner
-// A carried value read at this cursor covers its key's dirty mark as a read of its own would.
+  // A carried value read at this cursor covers its key's dirty mark as a read of its own would.
   const dirty = new Map(planner.dirty)
   for (const [family, id] of carried) {
     const key = entityKey(family, id), needed = dirty.get(key)
     if (needed && compareStamp(needed, cursor) <= 0) dirty.delete(key)
   }
   return { dirty, inflight: planner.inflight }
-
 }
 
 export function membershipValue(row: Record<string, unknown>): Record<string, unknown> {
