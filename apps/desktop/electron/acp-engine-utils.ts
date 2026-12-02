@@ -4,10 +4,7 @@ import { registerGuguActivityTools } from './mcp/gugu-activity-tool'
 import type { ProjectFileMessage, ProjectFileNextVersion, SelectedProjectFile } from './projectFilePublication'
 import type { createAttachmentUploadHost } from './attachmentUploadHost'
 import { registerGuguWebSearchTool, type SessionWebSearch } from './mcp/gugu-web-search-tool'
-// ACP 引擎运行时工具 —— 从已删除的 JSON-RPC automation 层(原 rpc/methods/acpEngine.ts)抽出的
-// 纯生产函数：引擎配置加载 / provider 凭据 allowlist / 注入式社交桥。
-// 由 session-page 会话路径调用。原文件的 registerAcpEngineMethods()(HTTP RPC 端点)随对外
-// automation 面一起删除；这些函数只依赖保留的 ipc-bridge + supabase 工厂。
+// ACP engine configuration and the session-page MCP bridge.
 
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { requireRuntimeAuth, resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
@@ -68,23 +65,12 @@ export interface AcpEngineRuntimeContext {
   signal?: AbortSignal
 }
 
-async function getAuthenticatedIdentityClient(context: AcpEngineRuntimeContext) {
-  const { accessToken } = await requireRuntimeAuth(context.authProvider, 'ACP identity client')
-  return makeIdentityClient(accessToken)
-}
-
-// 身份 bootstrap — 新 ACP 会话(session/new,非 resume)的 session system block:agent 是谁 + 它的
-// persona(special_focus)。消息 delivery 只携带 message-local facts/body，不再前置身份。
-// 与 greeting 的身份块同形(participant_id/special_focus),但不带 DM 专属的行为文案
-// (回复契约已由每封投递信封自带,@@@self-describing-deliver)。显示名不进这个块(#6490):它会变,agent 要知道就调 profile_whoami。
+// New ACP sessions get the identity and persona block. Delivery envelopes carry the reply contract (@@@self-describing-deliver).
+// The display name can change and is read through profile_whoami (#6490).
 export async function buildAgentIdentityBootstrap(
   context: AcpEngineRuntimeContext,
   agentUserId: string,
-  /**
-   * #5323 调用方已经知道 persona 时直接给 —— 铸身份的那一步知道 persona 为空,
-   * 再去 `identity.users` 读一趟纯属重复劳动(真机实测 416 ms,挡在用户面前)。
-   * 不给就照旧查库(复用既有身份时 persona 可能被别处改过)。
-   */
+  /** #5323 Reuse a known persona at creation. Existing identities need a fresh read. */
   known?: { specialFocus: string | null },
 ): Promise<string> {
   if (known) {
@@ -93,7 +79,8 @@ export async function buildAgentIdentityBootstrap(
       specialFocus: known.specialFocus,
     }) + '\n'
   }
-  const client = await getAuthenticatedIdentityClient(context)
+  const { accessToken } = await requireRuntimeAuth(context.authProvider, 'ACP identity client')
+  const client = makeIdentityClient(accessToken)
   const { data, error } = await client
     .from('users')
     .select('special_focus')
@@ -402,6 +389,27 @@ export interface BuildSocialBridgeDeps {
   forkOf?: string
 }
 
+function bindMcpOwner(context: AcpEngineRuntimeContext, ownerId: string, action: string, ownerChanged: string) {
+  return async (signal?: AbortSignal): Promise<RuntimeAuth> => {
+    signal?.throwIfAborted()
+    const auth = await requireRuntimeAuth(context.authProvider, action)
+    signal?.throwIfAborted()
+    if (auth.userId !== ownerId) throw new Error(ownerChanged)
+    return auth
+  }
+}
+
+function guguMcpEntry({ url, capability }: { url: string; capability: string }): AcpMcpServer {
+  return {
+    name: GUGU_MCP_SERVER_NAME,
+    transport: 'http',
+    url,
+    headers: [{ name: 'Authorization', value: `Bearer ${capability}` }],
+    alwaysLoad: true,
+    owner: 'gugu',
+  }
+}
+
 export async function buildSocialBridge(
   context: AcpEngineRuntimeContext,
   agentUserId: string,
@@ -416,15 +424,7 @@ export async function buildSocialBridge(
     )
     if (!deps.attachments) throw new Error('Device attachment upload host is required')
     await deps.host.start()
-    const getBoundAuth = async (signal?: AbortSignal): Promise<RuntimeAuth> => {
-      signal?.throwIfAborted()
-      const auth = await requireRuntimeAuth(context.authProvider, 'gugu MCP tool call')
-      signal?.throwIfAborted()
-      if (auth.userId !== expectedOwnerUserId) {
-        throw new Error('gugu MCP owner changed; revoke the old session grant')
-      }
-      return auth
-    }
+    const getBoundAuth = bindMcpOwner(context, expectedOwnerUserId, 'gugu MCP tool call', 'gugu MCP owner changed; revoke the old session grant')
     const grantContext = {
       kind: 'social' as const,
       expectedOwnerUserId,
@@ -476,15 +476,7 @@ export async function buildSocialBridge(
           } }
         : {}),
     }
-    const grant = await deps.host.grant(deps.grantKey, grantContext)
-    return [{
-      name: GUGU_MCP_SERVER_NAME,
-      transport: 'http',
-      url: grant.url,
-      headers: [{ name: 'Authorization', value: `Bearer ${grant.capability}` }],
-      alwaysLoad: true,
-      owner: 'gugu',
-    }]
+    return [guguMcpEntry(await deps.host.grant(deps.grantKey, grantContext))]
   } catch (err) {
     throw new Error(`gugu MCP bridge unavailable: ${(err as Error).message}`)
   }
@@ -501,15 +493,7 @@ export async function buildSessionOnlyBridge(
     'gugu session MCP bridge',
   )
   await deps.host.start()
-  const getBoundAuth = async (signal?: AbortSignal): Promise<RuntimeAuth> => {
-    signal?.throwIfAborted()
-    const auth = await requireRuntimeAuth(context.authProvider, 'session_* MCP tool call')
-    signal?.throwIfAborted()
-    if (auth.userId !== expectedOwnerUserId) {
-      throw new Error('gugu session MCP owner changed; revoke the old session grant')
-    }
-    return auth
-  }
+  const getBoundAuth = bindMcpOwner(context, expectedOwnerUserId, 'session_* MCP tool call', 'gugu session MCP owner changed; revoke the old session grant')
   const grant = await deps.host.grant(deps.grantKey, {
     kind: 'session-only',
     nativeSessionId: deps.nativeSessionId,
@@ -520,16 +504,8 @@ export async function buildSessionOnlyBridge(
       signal?.throwIfAborted()
       return result
     },
-    // #6387 调用方传了扩展分派器就接上 —— 从前这里只挑了 session 那半,于是侧边聊天里的
-    // app_* 全部报「unavailable」,哪怕调用方明明给了分派器。
+    // #6387 Side chats can receive their own App dispatcher.
     ...(deps.runAppAction ? { runAppAction: deps.runAppAction } : {}),
   })
-  return [{
-    name: GUGU_MCP_SERVER_NAME,
-    transport: 'http',
-    url: grant.url,
-    headers: [{ name: 'Authorization', value: `Bearer ${grant.capability}` }],
-    alwaysLoad: true,
-    owner: 'gugu',
-  }]
+  return [guguMcpEntry(grant)]
 }

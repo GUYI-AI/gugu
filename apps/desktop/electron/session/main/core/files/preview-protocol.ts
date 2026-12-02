@@ -1,17 +1,5 @@
-/**
- * `gugu-preview://` —— 网页预览的文件供给。
- *
- * 以前预览走 `srcdoc`:文档没有自己的地址,于是相对资源得由渲染层手工内联(300 行),
- * 页内锚点会被当成跨文档导航把 iframe 整个导走(#6156 的白屏)。现在预览有了真地址,
- * 相对路径、锚点、`srcset`、CSS 里的 `url(...)`、音视频、`@import` 全部回到浏览器手里 ——
- * 这一条的价值不在于少写代码,在于**我们不再需要把浏览器已经实现好的 URL 解析重写一遍,
- * 也就不会每次只重写我们碰巧遇到过的那几种**。
- *
- * 形状照 `extensions/extension-protocol.ts`:一个 scheme、一个 handler、一道路径围栏。
- * 那一套已经在扩展上跑着,预览这一处此前是同一个仓里唯一还在手工内联的那种做法。
- *
- * 围栏本身是纯函数,住在 `@shared/preview/preview-url`,主进程与渲染层读同一份、单测直接打它。
- */
+// `gugu-preview://` gives each preview an origin so the browser resolves relative resources and anchors (#6156).
+// Main and renderer share the path boundary in `@shared/preview/preview-url`.
 
 import { protocol, session, type Session } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
@@ -241,19 +229,13 @@ export async function createPreview(
   return { url, previewId };
 }
 
-/**
- * #6264 别的机器上一条会话的工作目录登记一次预览。
- *
- * 根(会话工作目录)由渲染层给 —— 本机那条「围栏不由被围的一侧给」在这里由**那台机器**守:
- * 每一块字节都经读文件动词取,它按会话目录核路径与符号链接,根给错了也只会取不到,❌ 取到目录外的东西。
- * 这里的根只决定 URL 怎么排。
- *
- *  · `pane`:「文件」页签的 HTML 预览,带 `documentPath`(+ 编辑器正文),返回那份文档的地址;
- *  · `browser`:「浏览器」页签,不带文档 —— 页签按 `remote-page-url.ts` 自己把 `file:` 地址排进来。
- */
 /** The machine a remote preview's files are on, and its workspace as that machine names it (`@@@machine-file-stream`). */
 type StreamMachine = { deviceId: string; projectId: string; workspaceId: string };
 
+/**
+ * #6264 The renderer's root determines URL layout; the remote machine checks each read against its workspace and symlinks.
+ * The pane serves a document and its editor buffer. The browser tab maps its own file URLs via `remote-page-url.ts`.
+ */
 export function createRemotePreview(input: {
   /** 那台机器上的项目与工作区(渲染层按项目所在机器把读块请求路由过去)。 */
   projectId: string;

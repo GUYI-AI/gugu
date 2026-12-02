@@ -1,10 +1,5 @@
-// @@@sessionpage — gugu-side esbuild ENTRY for the session-page backend bundle. The session backend is a
-// cohesive submodule (owner #43), not a set of gugu subsystems: its boot orchestration lives on its OWN
-// side (apps/desktop/electron/session/main/embedded-boot.ts), which exposes exactly ONE entry
-// `bootEmdashModule` (+ `disposeEmdashModule`). This file merely re-exports that module entry so the
-// `gugu-bundle-emdash-taskpage` esbuild plugin (vite.config.mts) has a stable entry point to bundle
-// → dist-electron/taskpage/emdash-main-bridge.cjs. The host (gugu main.ts) requires that .cjs and calls
-// the ONE entry + bridges IPC — it never reaches into the session backend's DB / pty / services individually.
+// @@@sessionpage esbuild entry for dist-electron/taskpage/emdash-main-bridge.cjs.
+// The host boots through `bootEmdashModule`; the session backend owns its DB, PTY and services.
 import { wireProvidedTools } from './provided-tools-wiring'
 import { wireAppCloudRealtime } from './app-cloud-realtime'
 // 资源库 → MCP: the host's gugu / connected-apps tool listers, handed in when this module loads, before any boot.
@@ -123,11 +118,7 @@ export {
   answerAppMessage,
   spawnAgentForApp,
   answerAppCall,
-  // @@@2374 —— `gugu_session` 的 app_* 动作分派。宿主(main.ts)按 `EmdashBridgeModule`
-  // 调它,而那只是个 TS 类型:漏在这张清单外**不会**有任何编译期或加载期报错,直到 agent 真
-  // 去建/装扩展,才在回合中间收到一句被压缩过的 `Jt.runEmdashExtensionAction is not a
-  // function`。#3873 把动作接进 main.ts 时没同步这里,于是打包版的 app_* 从那天起就
-  // 全是坏的(dev 上实证)。
+  // @@@2374 The host loads this export at runtime. A missing export breaks App actions only when called (#3873).
   runEmdashExtensionAction,
   // #6387 系统交给咕咕的 gugu://ext/… 链接。同上一条教训:漏在这里只会在有人点链接时才发现。
   openEmdashLink,

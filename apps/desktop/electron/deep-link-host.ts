@@ -7,14 +7,11 @@ import { hostCopy } from './host-locale-store'
 import { hostText } from '../shared/host-localization'
 import { createLogger } from './lib/logger'
 
-/** The bridge's own export, so its link outcome is the one the compiler checks (see EmdashBridgeModule in main.ts). */
 type EmdashLinkOpener = Pick<typeof import('./sessionpage/emdash-main-bridge'), 'openEmdashLink'>
 
-/** What the deep-link handling reads from main.ts, each at the moment it read it there. */
+/** Read the window and bridge on demand; both can be replaced by the host. */
 export interface DeepLinkHostDeps {
-  /** main.ts's `mainWindow` (a reassigned let). */
   mainWindow: () => BrowserWindow | null
-  /** main.ts's `emdashBridge` (a let declared after the call, set once the session-page module loads). */
   emdashBridge: () => EmdashLinkOpener | null
   focusMainWindow: () => void
 }
@@ -25,36 +22,26 @@ export interface DeepLinkHost {
   flushPendingGuguLinks: () => void
 }
 
-/**
- * #6387 Links the OS hands this app: the second-instance and open-url listeners, the opened-links mailbox of the main
- * renderer, and the queue held until the session-page host is up. main.ts calls this once at module load, before app
- * ready, where this code stood.
- */
+/** #6387 Install OS link handlers before `ready` and queue links until the session host starts. */
 export function installDeepLinkHost(deps: DeepLinkHostDeps): DeepLinkHost {
   const { focusMainWindow } = deps
 
   app.on('second-instance', (_event, argv) => {
-    // A re-launch while running (e.g. `open -a 咕咕`, double-click) hits this instead of starting a new
-    // process — bring the hidden-to-tray window back.
     focusMainWindow()
-    // #6387 Windows / Linux 上点一条咕咕链接 = 系统用链接当参数再启动一次咕咕,链接就在 argv 里。
+    // Windows and Linux pass OS links in argv.
     const link = argv.find((arg) => arg.startsWith(`${GUGU_LINK_SCHEME}://`))
     if (link) handleGuguLink(link)
   })
 
-  // #6387 macOS 把链接交给 open-url(冷启动时也是,所以要在 ready 之前就挂上)。
+  // macOS also emits open-url on cold start.
   app.on('open-url', (event, url) => {
     event.preventDefault()
     handleGuguLink(url)
   })
 
-  /**
-   * #6387 这个版本认的链接前缀:正式版 gugu://,Beta gugu-beta://,源码起的开发版 gugu-dev://。
-   * 与 electron-builder.cjs 的 protocols、扩展侧 linkTo 用的是同一条规则(core 的 linkScheme.mjs)。
-   */
+  // Use the same version-specific scheme as the packaged protocol and App links.
   const GUGU_LINK_SCHEME = guguLinkScheme({ tier: process.env.GUGU_TIER, devLaunch: Boolean(process.defaultApp) })
-  // Every link the OS hands this app is also shown to the main renderer (its opened-links stream: login takes the OAuth
-  // callbacks, the product watches every link). Opening a link stays here (handleGuguLink).
+  // The renderer's opened-links stream carries OS links, including OAuth callbacks.
   const openedLinks = new OpenedLinkMailbox(() => {
     const mainWindow = deps.mainWindow()
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('opened-links:available')
@@ -62,7 +49,6 @@ export function installDeepLinkHost(deps: DeepLinkHostDeps): DeepLinkHost {
   // A cold Windows/Linux link must reach the renderer even if the session-page host cannot boot.
   const coldOpenedLink = process.argv.find((arg) => arg.startsWith(`${GUGU_LINK_SCHEME}://`))
   if (coldOpenedLink) openedLinks.push(coldOpenedLink)
-  /** 会话页后端还没起来时到的链接,起来后按到达顺序处理。 */
   const pendingGuguLinks: string[] = []
   let guguLinksReady = false
 
@@ -115,16 +101,14 @@ export function installDeepLinkHost(deps: DeepLinkHostDeps): DeepLinkHost {
 }
 
 export function registerDefaultDesktopProtocol(scheme: string, isTestMode: boolean): void {
-  // @@@deeplink-register - Packaged builds declare gugu:// via electron-builder `protocols`
-  // #6387 前缀按版本区分(见 scheme):同机的正式版、Beta、开发版各认各的链接。
-  if (!isTestMode) {
-    if (process.defaultApp) {
-      if (process.argv.length >= 2) {
-        // The app path, not `resolve(argv[1])`: the working directory is userData by now (@@@app-cwd).
-        app.setAsDefaultProtocolClient(scheme, process.execPath, [app.getAppPath()])
-      }
-    } else {
-      app.setAsDefaultProtocolClient(scheme)
+  // @@@deeplink-register Packaged builds also declare their version-specific scheme in electron-builder.
+  if (isTestMode) return
+  if (process.defaultApp) {
+    if (process.argv.length >= 2) {
+      // The working directory is already userData (@@@app-cwd).
+      app.setAsDefaultProtocolClient(scheme, process.execPath, [app.getAppPath()])
     }
+  } else {
+    app.setAsDefaultProtocolClient(scheme)
   }
 }
