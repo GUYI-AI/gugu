@@ -1,8 +1,8 @@
 // #3938 The model an agent runs travels on its presence write (`p_model_name`): the host publishes it with the
 // reading, a write that says nothing about it (null) changes nothing the cloud holds, and '' clears it.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { AgentStatusReading } from '@gugu/core/shared/agentStatus'
-import { createAgentRuntimeStateReporter } from '@gugu/core/cloud/agentRuntimeStateReporter'
+import { createAgentRuntimeStateReporter, type AgentRuntimeStateWrite } from '@gugu/core/cloud/agentRuntimeStateReporter'
 import {
   createAgentRuntimeStatePublisher,
   publishAgentStatusTransitions,
@@ -87,5 +87,95 @@ describe('#3938 publishing compares the model with what the cloud holds', () => 
     expect(await publish(() => ({ agentUserId: 'a', activityStatus: 'idle', runtimeKind: 'gugu', runtimeLabel: 'h' }), report)).toBe(false)
     expect(writes).toEqual(['Opus 5.5'])
     expect(published.get('a')?.modelName).toBe('Opus 5.5')
+  })
+})
+
+describe('agent runtime publication ordering', () => {
+  const initial = { agentUserId: 'a', activityStatus: 'idle', runtimeLabel: 'first' } satisfies AgentRuntimeStateWrite
+
+  it('re-reads the latest state when a same-agent write was already in flight', async () => {
+    const publish = createAgentRuntimeStatePublisher()
+    const gate = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<void>()
+    let state: AgentRuntimeStateWrite = initial
+    const read = vi.fn(() => state)
+    const report = vi.fn(async (_state: AgentRuntimeStateWrite) => {})
+      .mockImplementationOnce(async () => { started.resolve(); await gate.promise })
+    const first = publish(read, report)
+    await started.promise
+
+    state = { ...initial, runtimeLabel: 'queued' }
+    const second = publish(read, report)
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+    expect(report).toHaveBeenCalledOnce()
+    state = { ...initial, runtimeLabel: 'latest' }
+    gate.resolve()
+
+    await expect(Promise.all([first, second])).resolves.toEqual([true, true])
+    expect(report.mock.calls.map(([entry]) => entry.runtimeLabel)).toEqual(['first', 'latest'])
+  })
+
+  it('withdrawal waits for a prior write, blocks new ones and can recover after a failed removal', async () => {
+    const publish = createAgentRuntimeStatePublisher()
+    const gate = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<void>()
+    const report = vi.fn(async (_state: AgentRuntimeStateWrite) => {})
+      .mockImplementationOnce(async () => { started.resolve(); await gate.promise })
+    const first = publish(() => initial, report)
+    await started.promise
+
+    const withdrawn = vi.fn()
+    const removing = publish.beginRemoval('a')
+    void removing.then(withdrawn)
+    expect(publish.canPublish('a')).toBe(false)
+    await expect(publish(() => ({ ...initial, runtimeLabel: 'blocked' }), report)).resolves.toBe(false)
+    expect(withdrawn).not.toHaveBeenCalled()
+    gate.resolve()
+    await first
+    const release = await removing
+    release(false)
+
+    expect(publish.canPublish('a')).toBe(true)
+    await expect(publish(() => initial, report)).resolves.toBe(true)
+    const removed = await publish.beginRemoval('a')
+    removed(true)
+    expect(publish.canPublish('a')).toBe(false)
+    await expect(publish(() => initial, report)).resolves.toBe(false)
+    expect(report).toHaveBeenCalledTimes(2)
+  })
+
+  it('prunes absent agents and leaves failed or declined transitions eligible for the next pass', async () => {
+    const published = new Map([['gone', publishedStatusOf(idle, null, null)]])
+    const report = vi.fn(async (_id: string, _next: PublishedAgentStatus): Promise<boolean> => true)
+      .mockRejectedValueOnce(new Error('write failed')).mockResolvedValueOnce(false)
+    const warn = vi.fn()
+    const run = () => publishAgentStatusTransitions({
+      agentUserIds: ['a', 'b'], published, statusOf: () => idle, report, warn, shouldBail: () => false,
+    })
+
+    await run()
+    expect([...published.keys()]).toEqual([])
+    expect(warn).toHaveBeenCalledExactlyOnceWith('[device-runtime] activity publish failed for a: write failed')
+    await run()
+    expect([...published.keys()]).toEqual(['a', 'b'])
+    await run()
+    expect(report.mock.calls.map(([id]) => id)).toEqual(['a', 'b', 'a', 'b'])
+  })
+
+  it('does not let a transition overwrite a newer published reading during an awaited report', async () => {
+    const published = new Map<string, PublishedAgentStatus>()
+    const staged = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<void>()
+    const pending = publishAgentStatusTransitions({
+      agentUserIds: ['a'], published, statusOf: () => idle, shouldBail: () => false,
+      report: async () => { started.resolve(); await staged.promise },
+    })
+    await started.promise
+    const newer = publishedStatusOf({ ...idle, status: 'working', detail: 'running', running: true }, null, 'new model')
+    published.set('a', newer)
+    staged.resolve()
+    await pending
+
+    expect(published.get('a')).toBe(newer)
   })
 })
