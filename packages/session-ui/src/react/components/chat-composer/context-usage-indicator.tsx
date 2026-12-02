@@ -45,6 +45,15 @@ function formatCost(cost: { amount: number; currency: string }, locale: string):
   }
 }
 
+function contextUsageDisplay(usage: ContextUsage | null | undefined, threshold: ContextThreshold | undefined) {
+  const autoCompact = threshold && formatAutoCompactThreshold(effectiveAutoCompactThreshold(threshold, usage?.autoCompact));
+  const size = threshold?.maximum ?? usage?.size ?? 0;
+  const fraction = usage && size > 0 ? Math.min(1, Math.max(0, usage.used / size)) : 0;
+  const pct = Math.round(fraction * 1000) / 10;
+  const providerCost = usage && providerCostForRoute(usage);
+  return { autoCompact, size, fraction, pct, providerCost };
+}
+
 export function ContextUsageIndicator({
   usage,
   threshold,
@@ -56,12 +65,8 @@ export function ContextUsageIndicator({
   harness?: { name: string; icon?: ReactNode };
   disabled?: boolean;
 }) {
-  const autoCompact = threshold && formatAutoCompactThreshold(effectiveAutoCompactThreshold(threshold, usage?.autoCompact));
+  const { autoCompact, size, fraction, pct, providerCost } = contextUsageDisplay(usage, threshold);
   const { locale, translate } = useMessages();
-  const size = threshold?.maximum ?? usage?.size ?? 0;
-  const fraction = usage && size > 0 ? Math.min(1, Math.max(0, usage.used / size)) : 0;
-  const pct = Math.round(fraction * 1000) / 10;
-  const providerCost = usage && providerCostForRoute(usage);
   const title = usage ? translate('composer.contextWindowUsed', { percent: pct }) : translate('composer.contextUsage');
   const triggerLabel = harness ? `${harness.name} · ${title}` : title;
 
