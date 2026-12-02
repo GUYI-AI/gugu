@@ -56,19 +56,16 @@ const applyStatus = (detail: UpdateStatusDetail | null | undefined) => {
 }
 window.addEventListener(UI_EVENTS.updateStatus, (event) => applyStatus((event as CustomEvent<UpdateStatusDetail>).detail))
 
-
 export function AboutSection() {
   const { t } = useTranslation('settings')
-  const reading = useReplica(appUpdateState, platform.capabilities.appUpdates ? [] : null)
+  const { appVersion: showVersion, appUpdates: showUpdates } = platform.capabilities
+  const reading = useReplica(appUpdateState, showUpdates ? [] : null)
   const updateStatus = reading.state === 'value' ? reading.value : null
   const [queryFailed, setQueryFailed] = useState(false)
   const [checking, setChecking] = useState(false)
   const live = useReplica(appVersion, [])
   const version = live.state === 'value' ? live.value : null
-  const showAppCard = platform.capabilities.appVersion || platform.capabilities.appUpdates
-  const updateReady = updateStatus?.status === 'downloaded'
-  const updateMessage = updateStatusMessage(t, updateStatus) || ''
-
+  const updateMessage = updateStatusMessage(t, updateStatus)
 
   async function handleCheckForUpdates() {
     setChecking(true)
@@ -87,9 +84,9 @@ export function AboutSection() {
 
   return (
     <SettingsPage>
-      {showAppCard && (
+      {(showVersion || showUpdates) && (
         <SettingsGroup>
-          {platform.capabilities.appVersion && (
+          {showVersion && (
             <SettingsRow
               title={t('about.currentVersion')}
               control={<span className="gg-settings-row-value">{version ?? <Unknown className="w-12" />}</span>}
@@ -104,11 +101,11 @@ export function AboutSection() {
             control={<ChevronRight size={16} aria-hidden="true" className="gg-settings-row-chevron" />}
             onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openReleaseNotes))}
           />
-          {platform.capabilities.appUpdates && (
+          {showUpdates && (
             <SettingsRow>
               {reading.state === 'unknown' ? (
                 <Unknown className="h-9 w-full" />
-              ) : updateReady ? (
+              ) : updateStatus?.status === 'downloaded' ? (
                 <Button variant="primary" size="md" onClick={() => { void platform.installUpdate() }} style={{ width: '100%' }}>
                   {t('about.restartToInstall')}
                 </Button>
