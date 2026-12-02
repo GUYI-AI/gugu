@@ -80,7 +80,7 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
     })
   }, [])
 
-  // @@@5856 转发目标的名字:场所(群 + 话题)用自己的名字,dm/ai 用对端。
+  // @@@5856 转发目标的名字:场所(群 + 话题)用自己的名字,dm 用对端。
   // 写死 kind === 'group' 的后果有两层:话题在列表里是**一行空白**,而且 forwardableChats 用同一个
   // 函数做搜索匹配 ⇒ 按名字**永远搜不到话题**。spec「跨线引用留痕」的出处那一半做了,目的地这一半选不中。
   const forwardTargetName = useCallback(

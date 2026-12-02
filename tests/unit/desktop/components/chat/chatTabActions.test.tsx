@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clickElement, createNode, createReactHarness } from '../../../../support/testHarness'
+import { clickElement, createNode, createReactHarness, unread } from '../../../../support/testHarness'
 import { publishChatSummaries } from '@/lib/chatSummariesBridge'
 import { ChatTabMenuItems, chatTabHasActions } from '@/session/renderer/features/chats/chat-tab-menu-items'
 import { openInfoTab } from '@/session/renderer/features/chats/chat-tabs/chat-layouts'
@@ -12,8 +12,8 @@ let ui: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   ui = createReactHarness(); vi.clearAllMocks()
   publishChatSummaries([
-    { id: 'group', kind: 'group', unread_count: 0, name: 'Group' },
-    { id: 'dm', kind: 'dm', unread_count: 0, name: 'Person' },
+    { id: 'group', kind: 'group', ...unread(0), name: 'Group' },
+    { id: 'dm', kind: 'dm', ...unread(0), name: 'Person' },
   ])
 })
 afterEach(() => ui.cleanup())

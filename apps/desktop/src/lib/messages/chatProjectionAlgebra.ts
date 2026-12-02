@@ -12,12 +12,12 @@ import { replaceEqualDeep } from '@tanstack/react-query'
 import { historyMessageVisible, historyTime } from '@gugu/core/shared/conversationHistoryTime'
 import { IN_FILTER_CHUNK } from '@gugu/core/shared/inChunks'
 import type { SystemNotice } from '@gugu/core/shared/ui/systemNotice'
-import type { ChatItem, ChatKind, ChatStatus, ChatUnreadLocator, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
+import type { ChatItem, ChatKind, ChatMessagePosition, ChatStatus, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { compareChatsByActivityDesc, fallbackChatName, isRoomChat, mergeConversationVisibility } from '@gugu/core/shared/ui/chatModels'
 
 /** 实体族 = 批量取数的单位:一个族一波,该族这一轮要的键按**有界批**放进 `in()`(见 FAMILY_BATCH_KEYS)。 */
 export const ENTITY_FAMILIES = [
-  'chat', 'membership', 'identity', 'unread', 'presence', 'preview', 'override',
+  'chat', 'membership', 'identity', 'line', 'presence', 'override',
 ] as const
 export type EntityFamily = typeof ENTITY_FAMILIES[number]
 
@@ -41,8 +41,8 @@ const FAMILY_BATCH_KEYS: Readonly<Record<EntityFamily, number>> = {
   chat: IN_FILTER_CHUNK,
   membership: IN_FILTER_CHUNK,
   identity: IN_FILTER_CHUNK,
-  preview: IN_FILTER_CHUNK,
-  unread: Number.POSITIVE_INFINITY,
+  // list_rows reads at most 200 conversations at once.
+  line: 200,
   override: Number.POSITIVE_INFINITY,
   presence: Number.POSITIVE_INFINITY,
 }
@@ -97,8 +97,6 @@ export type ChatValue = {
   name: string | null
   avatar_url: string | null
   created_at: string
-  last_message_at: string | null
-  last_message_preview: string | null
   next_message_seq: number
   pinned_message_id: string | null
   // @@@5856 话题的溯源指针(仅 kind==='topic' 非空)。
@@ -110,7 +108,6 @@ export type MembershipValue = {
   chat_id: string
   user_id: string
   last_read_seq: number
-  is_marked_unread: boolean
   version: number
   notification_level: NotificationLevel
   is_pinned: boolean
@@ -128,14 +125,27 @@ export type MembershipValue = {
 
 /** 完整的 display identity 行(装配只用它的**存在性**,消费者要整行)。 */
 export type IdentityValue = { id: string } & Record<string, unknown>
-export type UnreadValue = ChatUnreadLocator & { chat_id: string }
+/**
+ * @@@list-line — what a conversation's list row shows that changes with its messages, read whole by list_rows and
+ * kept current by its channels: the last visible message (preview), the latest seq, and my unread (delivery contract
+ * §2: the first unread, how many call on me, the first explicit call). `order` is the channel number the value is as
+ * of (@@@list-order): its group's head_seq for a group or topic, its latest_seq for a direct chat. `seen_seq` is the
+ * replayable-attention mark (listRowAttention.ts). `origin`: a read or a channel event (joinCell).
+ */
+export type LineValue = {
+  chat_id: string; preview: PreviewValue | null; latest_seq: number
+  first_unread: ChatMessagePosition | null; calls: number; first_call: ChatMessagePosition | null
+  order: number; seen_seq: number; origin: 'read' | 'event'
+}
 export type PresenceValue = { id: string; online: boolean }
 /** viewer-scoped 最后一条可见消息:gated 成员看到的活动可能与 chat 行不同。 */
-export type PreviewValue = { chat_id: string; created_at: string | null; preview: string | null; notice: SystemNotice | null }
+export type PreviewValue = { chat_id: string; created_at: string | null; preview: string | null; notice: SystemNotice | null
+  /** The message it shows (null: a row read before previews named it). */
+  seq?: number | null }
 export type OverrideValue = { alias: string | null }
 
 export type EntityValue =
-  | ChatValue | MembershipValue | IdentityValue | UnreadValue | PresenceValue | PreviewValue | OverrideValue
+  | ChatValue | MembershipValue | IdentityValue | LineValue | PresenceValue | OverrideValue
 
 /**
  * 一格缓存。`value === null` 表示**权威读没有返回该行** —— 那本身就是 tombstone,
@@ -168,7 +178,24 @@ export function compareStamp(left: string, right: string): number {
  */
 export function joinCell(current: Cell | undefined, incoming: Cell): Cell {
   if (!current) return incoming
+  // @@@list-order — a read is the server's value at that moment, and reads of one key are serial: a newer read replaces
+  // an older one. The channel number only decides between an event and a read: a value from events as of a number the
+  // read has not reached stays; one the read has reached is replaced by it.
+  const left = channelOrdered(current.value), right = channelOrdered(incoming.value)
+  if (left && right) {
+    if (right.origin === 'read') return left.origin === 'read' || right.order >= left.order ? incoming : current
+    return right.order > left.order ? incoming : current
+  }
+  // A list_rows read that found no row (no longer in my list) is newer than the line it finds, and a line read after it
+  // is newer than that nothing.
+  if ((left && incoming.value === null) || (right?.origin === 'read' && current.value === null && !channelOrdered(current.value))) return incoming
   return compareStamp(incoming.stamp, current.stamp) > 0 ? incoming : current
+}
+
+function channelOrdered(value: EntityValue | null): { order: number; origin: 'read' | 'event' } | null {
+  if (!value || typeof value !== 'object') return null
+  const { order, origin } = value as { order?: unknown; origin?: unknown }
+  return typeof order === 'number' && (origin === 'read' || origin === 'event') ? { order, origin } : null
 }
 
 /** 该键是否已新鲜到足以覆盖 revision r —— 已新鲜就**一发都不打**(spec I3 的「重放免费」)。 */
@@ -184,10 +211,8 @@ export type ProjectionOperation = {
   event: string
   chatId: string | null
   entityId: string | null
-  /** chat_members_changed kind 'own':我自己那一席的私有状态(读位、手动标未读)变了。 */
+  /** chat_members_changed kind 'own':我自己那一席的私有状态(读位等)变了。 */
   own?: boolean
-  /** delivery_changed 是某台设备的 delivered/read 回执:不改「等 agent 接走」,列表不显示它。 */
-  receipt?: boolean
 }
 
 /**
@@ -197,40 +222,22 @@ export type ProjectionOperation = {
  */
 function operationKeys(operation: ProjectionOperation): EntityKey[] {
   const { event, chatId, entityId } = operation
-  const chatKeys = (): EntityKey[] => {
-    if (!chatId) throw new Error(`${event} revision requires chat_id`)
-    return [entityKey('chat', chatId), entityKey('preview', chatId), entityKey('unread', chatId)]
-  }
   switch (event) {
+    // A rename or a new avatar reaches the row as a row event on the group's head channel; this keeps only my own
+    // name for the group.
     case 'chat_meta_changed':
-      return [entityKey('chat', chatId ?? ''), entityKey('preview', chatId ?? ''), entityKey('override', `group/${chatId ?? ''}`)]
-    case 'chat_changed':
-      return [entityKey('chat', chatId ?? ''), entityKey('preview', chatId ?? '')]
-    case 'message_created':
-    case 'message_deleted':
-    case 'reaction_changed':
-      return chatKeys()
-    case 'delivery_changed':
-      // 投递只改这条消息还算不算「等 agent 接走」⇒ 预览与未读可能变,会话行(最后一条、序号)不变。
-      if (!chatId) throw new Error(`${event} revision requires chat_id`)
-      return [entityKey('preview', chatId), entityKey('unread', chatId)]
+      return [entityKey('override', `group/${chatId ?? ''}`)]
     case 'chat_members_changed':
       if (!chatId) throw new Error(`${event} revision requires chat_id`)
       // 成员行变化不改 chat 行 ⇒ 不顺带重读它。「已存在的会话刚被发布进我的收件箱」那一路
       // (open_dm 只写成员/publication、不发 chat_changed)由闭包补:我的成员行**蕴含**它的会话。
       // entityId 缺失时不知道是谁变了,退回读该会话的成员集合所依赖的 chat 行。
-      // 自己那一席的私有状态喂着 list_unread_locators:清掉尾部的手动未读不动读位,服务端就只发这一条
-      // (没有 member_read_changed)⇒ 未读要跟着重读,否则红点一直在。
-      if (operation.own && entityId) return [entityKey('membership', membershipId(chatId, entityId)), entityKey('unread', chatId)]
+      // My own seat's private state reaches me on user: (self read / pin / mute / hidden / activity, list, row), its
+      // line on the channels: nothing to read here.
+      if (operation.own) return []
       return entityId
         ? [entityKey('membership', membershipId(chatId, entityId))]
         : [entityKey('chat', chatId)]
-    case 'member_read_changed':
-    case 'member_stream_read_changed':
-      if (!chatId) throw new Error(`${event} revision requires chat_id`)
-      return entityId
-        ? [entityKey('membership', membershipId(chatId, entityId)), entityKey('unread', chatId)]
-        : [entityKey('unread', chatId)]
     case 'presence_changed':
       if (!entityId) throw new Error(`${event} revision requires entity_id`)
       return [entityKey('presence', entityId)]
@@ -411,11 +418,10 @@ export function missingDependencies(
     if (!cell?.value) continue
     const { family, id } = splitKey(key)
     if (family === 'chat') {
-      // 会话要它的预览与未读;群还要群备注。
-      need(entityKey('preview', id))
-      need(entityKey('unread', id))
+      // 会话要它的列表行(预览与未读);群还要群备注。
+      need(entityKey('line', id))
       if ((cell.value as ChatValue).kind === 'group') need(entityKey('override', `group/${id}`))
-      if ((cell.value as ChatValue).kind === 'dm' || (cell.value as ChatValue).kind === 'ai') {
+      if ((cell.value as ChatValue).kind === 'dm') {
         for (const member of membersOf(id)) if (member.user_id !== viewerId) {
           need(entityKey('identity', member.user_id))
           need(entityKey('override', member.user_id))
@@ -426,10 +432,10 @@ export function missingDependencies(
       // 我的成员行**蕴含**它的会话:成员行在、chat 行不在,就是那条会话刚被发布进收件箱。
       if (userId === viewerId) { need(entityKey('chat', chatId)); continue }
       need(entityKey('identity', userId))
-      // 对端会话(dm/ai)的对端:装配要它的 identity **与** override(备注名)。
+      // 对端会话(dm)的对端:装配要它的 identity **与** override(备注名)。
       // ⚠️ override 也必须在闭包里 —— 装配消费它,不问就等于冷启静默丢掉所有联系人备注。
       const kind = (cache.get(entityKey('chat', chatId))?.value as ChatValue | null | undefined)?.kind
-      if (kind === 'dm' || kind === 'ai') need(entityKey('override', userId))
+      if (kind === 'dm') need(entityKey('override', userId))
     }
   }
   return [...missing].sort()
@@ -489,14 +495,20 @@ function assembleChat(source: AssembleSource, viewerId: string, chatId: string):
   // inbox publication 是独立事实,不是 membership 副作用(conversation-data):
   // 没发布的会话不进列表。
   if (!own || !own.inbox_published || own.conversation_deleted_at) return null
-  const isPeerChat = chat.kind === 'dm' || chat.kind === 'ai'
+  const isPeerChat = chat.kind === 'dm'
   const peerUserId = isPeerChat ? (source.members(chat.id).find(member => member.user_id !== viewerId)?.user_id ?? null) : null
   // 身份引用只存稳定 id;peer 身份缺行时不把 name='' 当成功投影 ⇒ 该行不发布。
   if (isPeerChat && (!peerUserId || !source.value('identity', peerUserId))) return null
-  const preview = source.value<PreviewValue>('preview', chat.id)
-  const locator = source.value<UnreadValue>('unread', chat.id) ?? null
+  const line = source.value<LineValue>('line', chat.id) ?? null
+  // list_rows read this conversation and listed no row (@@@list-line): it is not in my list now — my agent archived, my
+  // seat hidden. Read, not unread: a line never read yet stays undecided.
+  if (!line && source.stamp('line', chat.id) !== undefined) return null
+  const preview = line?.preview ?? null
+  const locator = line
   const notificationLevel = own.notification_level
-  const messageAt = preview ? preview.created_at : chat.last_message_at
+  // The line is read with the conversation; no preview there means none for me (cleared, all whispers to others), not
+  // "fall back to the conversation's shared last message" — that showed a cleared message again.
+  const messageAt = preview?.created_at ?? null
   const nativeAt = own.native_personal_activity_at
   const messageVisible = messageAt && historyMessageVisible(messageAt, own.conversation_cleared_at)
   const nativeVisible = nativeAt && historyMessageVisible(nativeAt, own.conversation_cleared_at)
@@ -518,16 +530,17 @@ function assembleChat(source: AssembleSource, viewerId: string, chatId: string):
     name: isRoomChat(chat.kind) ? (chat.name ?? fallbackChatName(chat.kind)) : '',
     created_at: chat.created_at,
     last_message_at: nativeNewer ? nativeAt : messageVisible ? messageAt : null,
-    last_message_preview: nativeNewer || !messageVisible ? null : preview ? preview.preview : chat.last_message_preview,
+    last_message_preview: nativeNewer || !messageVisible ? null : preview!.preview,
     last_message_notice: messageVisible && !nativeNewer ? preview?.notice ?? null : null,
-    unread_count: locator?.unread_count ?? 0,
-    unread_locator: locator,
+    first_unread: locator?.first_unread ?? null,
+    calls: locator?.calls ?? 0,
+    first_call: locator?.first_call ?? null,
     pinned_message_id: chat.pinned_message_id,
     last_read_seq: own.last_read_seq,
-    is_marked_unread: own.is_marked_unread,
     read_state_version: own.version,
     member_updated_at: own.updated_at,
-    next_message_seq: chat.next_message_seq,
+    // A channel event moves the line past what the chat row was read at.
+    next_message_seq: Math.max(chat.next_message_seq, (line?.latest_seq ?? 0) + 1),
     is_pinned: own.is_pinned,
     notification_level: notificationLevel,
     is_muted: notificationLevel === 'none',
@@ -621,7 +634,7 @@ export function touchedChats(keys: Iterable<EntityKey>, chatsOf: (userId: string
   const touched = new Set<string>()
   for (const key of keys) {
     const { family, id } = splitKey(key)
-    if (family === 'chat' || family === 'preview' || family === 'unread') touched.add(id)
+    if (family === 'chat' || family === 'line') touched.add(id)
     else if (family === 'membership') touched.add(splitMembershipId(id).chatId)
     else if (family === 'override' && id.startsWith('group/')) touched.add(id.slice('group/'.length))
     else if (family === 'override' || family === 'identity') for (const chatId of chatsOf(id)) touched.add(chatId)

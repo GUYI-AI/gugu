@@ -71,7 +71,7 @@ type Membership = { lastReadSeq: number; listenMode: string; notificationLevel: 
 class FakeCloud {
   rows: CloudRow[] = []
   members = new Map<string, Membership>()
-  chatMeta = new Map<string, { kind: 'dm' | 'ai' | 'group'; creatorUserId: string }>()
+  chatMeta = new Map<string, { kind: 'dm' | 'group'; creatorUserId: string }>()
   readRows = new Set<string>()
   /** 假的服务端时钟:join 与 post 都从它取时刻,与真库同一个 now()。 */
   now = '2026-08-29T00:00:00.000Z'
@@ -81,7 +81,7 @@ class FakeCloud {
   /** identity.users as the pull reads it for `named_identities`. */
   identities = new Map<string, { guguNumber: number | null; displayName: string | null; isAgent: boolean }>()
 
-  addChat(chatId: string, kind: 'dm' | 'ai' | 'group', creatorUserId = HUMAN): void {
+  addChat(chatId: string, kind: 'dm' | 'group', creatorUserId = HUMAN): void {
     this.chatMeta.set(chatId, { kind, creatorUserId })
   }
 
@@ -821,7 +821,6 @@ describe('P-E4 离线追赶:未读行逐条受理,由队列 drain 合批', () =>
   // The owner's own DM: the envelope states only that fact; <gugu_transport> says how to answer it (agent vs assistant).
   it.each([
     ['the owner in its own DM', 'dm', HUMAN, true],
-    ['the owner in an ai DM', 'ai', HUMAN, true],
     ['someone else in a DM', 'dm', OTHER_AGENT, false],
     ['the owner in a group', 'group', HUMAN, false],
   ] as const)('marks only %s as the owner\'s private chat', async (_case, kind, sender, ownDm) => {

@@ -81,7 +81,7 @@ it('offers a later chat package without reloading the widget', async () => {
   await until('the chat\'s packages were read: none yet', () => sharedAppPackages.peek('chat').state === 'value');
   expect(button()).toBeUndefined();
   state.shared = new Map([['vote', pkg()]]);
-  // A package sent in the chat (the account revision's log push, ExtensionForwardHost): the chat is read again.
+  // A package sent in the chat (its arrival on the list's channels, ExtensionForwardHost): the chat is read again.
   void sharedAppPackages.refresh('chat');
   await until('the newly shared App is offered', () => !!button());
 });

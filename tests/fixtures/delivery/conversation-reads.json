@@ -1,0 +1,225 @@
+{
+ "note": "Backend channel samples at aa5b596 (fake ids): one open_chat answer and two events_since answers. view_v (10065de) added by hand: 0, no private change.",
+ "open_chat": {
+  "ev": 5,
+  "room": {
+   "tasks": {
+    "v": 1
+   },
+   "roster": {
+    "v": 3
+   },
+   "topics": {
+    "v": 1
+   },
+   "settings": {
+    "v": 1
+   },
+   "announcements": {
+    "v": 0
+   }
+  },
+  "reads": [
+   {
+    "user_id": "aaaaaaaa-0000-4000-8000-000000000001",
+    "last_read_seq": 0
+   },
+   {
+    "user_id": "bbbbbbbb-0000-4000-8000-000000000002",
+    "last_read_seq": 2
+   }
+  ],
+  "latest": [
+   {
+    "ev": 4,
+    "id": "99999999-0000-4000-8000-00000000f003",
+    "seq": 3,
+    "chat_id": "99999999-0000-4000-8000-0000000000a1",
+    "content": "just between us",
+    "via_app": null,
+    "edited_at": null,
+    "reactions": [],
+    "created_at": "2026-11-29T10:27:54.319203+00:00",
+    "deleted_at": null,
+    "deliveries": [],
+    "is_whisper": true,
+    "annotations": null,
+    "to_user_ids": [
+     "bbbbbbbb-0000-4000-8000-000000000002"
+    ],
+    "via_webhook": null,
+    "agent_sender": null,
+    "content_type": "text",
+    "file_blob_id": null,
+    "file_item_id": null,
+    "file_version": null,
+    "retracted_at": null,
+    "file_metadata": null,
+    "send_group_id": null,
+    "sent_by_agent": false,
+    "is_thread_root": false,
+    "sender_user_id": "aaaaaaaa-0000-4000-8000-000000000001",
+    "thread_root_id": null,
+    "delivery_blocks": [],
+    "send_group_size": null,
+    "reply_to_content": null,
+    "via_webhook_name": null,
+    "client_message_id": null,
+    "reply_to_message_id": null,
+    "reply_to_sender_user_id": null,
+    "forwarded_from_message_id": null
+   }
+  ],
+  "changed": [
+   {
+    "ev": 5,
+    "id": "99999999-0000-4000-8000-00000000f002",
+    "seq": 2,
+    "chat_id": "99999999-0000-4000-8000-0000000000a1",
+    "content": null,
+    "via_app": null,
+    "edited_at": null,
+    "reactions": [],
+    "created_at": "2026-11-29T10:27:54.299705+00:00",
+    "deleted_at": "2026-11-29T10:27:54.377989+00:00",
+    "deliveries": [],
+    "is_whisper": false,
+    "annotations": null,
+    "to_user_ids": [
+     "*"
+    ],
+    "via_webhook": null,
+    "agent_sender": null,
+    "content_type": "text",
+    "file_blob_id": null,
+    "file_item_id": null,
+    "file_version": null,
+    "retracted_at": null,
+    "file_metadata": null,
+    "send_group_id": null,
+    "sent_by_agent": false,
+    "is_thread_root": false,
+    "sender_user_id": "aaaaaaaa-0000-4000-8000-000000000001",
+    "thread_root_id": null,
+    "delivery_blocks": [],
+    "send_group_size": null,
+    "reply_to_content": null,
+    "via_webhook_name": null,
+    "client_message_id": null,
+    "reply_to_message_id": null,
+    "reply_to_sender_user_id": null,
+    "forwarded_from_message_id": null
+   }
+  ],
+  "latest_seq": 3,
+  "view_v": 0
+ },
+ "events_since": [
+  {
+   "events": [
+    {
+     "ev": 3,
+     "seq": 1,
+     "event": "hidden"
+    },
+    {
+     "ev": 4,
+     "row": {
+      "ev": 4,
+      "id": "99999999-0000-4000-8000-00000000f003",
+      "seq": 3,
+      "chat_id": "99999999-0000-4000-8000-0000000000a1",
+      "content": "just between us",
+      "via_app": null,
+      "edited_at": null,
+      "reactions": [],
+      "created_at": "2026-11-29T10:27:54.319203+00:00",
+      "deleted_at": null,
+      "deliveries": [],
+      "is_whisper": true,
+      "annotations": null,
+      "to_user_ids": [
+       "bbbbbbbb-0000-4000-8000-000000000002"
+      ],
+      "via_webhook": null,
+      "agent_sender": null,
+      "content_type": "text",
+      "file_blob_id": null,
+      "file_item_id": null,
+      "file_version": null,
+      "retracted_at": null,
+      "file_metadata": null,
+      "send_group_id": null,
+      "sent_by_agent": false,
+      "is_thread_root": false,
+      "sender_user_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "thread_root_id": null,
+      "delivery_blocks": [],
+      "send_group_size": null,
+      "reply_to_content": null,
+      "via_webhook_name": null,
+      "client_message_id": null,
+      "reply_to_message_id": null,
+      "reply_to_sender_user_id": null,
+      "forwarded_from_message_id": null
+     },
+     "event": "message"
+    },
+    {
+     "ev": 5,
+     "row": {
+      "ev": 5,
+      "id": "99999999-0000-4000-8000-00000000f002",
+      "seq": 2,
+      "chat_id": "99999999-0000-4000-8000-0000000000a1",
+      "content": null,
+      "via_app": null,
+      "edited_at": null,
+      "reactions": [],
+      "created_at": "2026-11-29T10:27:54.299705+00:00",
+      "deleted_at": "2026-11-29T10:27:54.377989+00:00",
+      "deliveries": [],
+      "is_whisper": false,
+      "annotations": null,
+      "to_user_ids": [
+       "*"
+      ],
+      "via_webhook": null,
+      "agent_sender": null,
+      "content_type": "text",
+      "file_blob_id": null,
+      "file_item_id": null,
+      "file_version": null,
+      "retracted_at": null,
+      "file_metadata": null,
+      "send_group_id": null,
+      "sent_by_agent": false,
+      "is_thread_root": false,
+      "sender_user_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "thread_root_id": null,
+      "delivery_blocks": [],
+      "send_group_size": null,
+      "reply_to_content": null,
+      "via_webhook_name": null,
+      "client_message_id": null,
+      "reply_to_message_id": null,
+      "reply_to_sender_user_id": null,
+      "forwarded_from_message_id": null
+     },
+     "event": "message"
+    }
+   ],
+   "truncated": false
+  },
+  {
+   "events": [
+    {
+     "ev": 3,
+     "seq": 1,
+     "event": "hidden"
+    }
+   ],
+   "truncated": true
+  }
+ ]
+}
