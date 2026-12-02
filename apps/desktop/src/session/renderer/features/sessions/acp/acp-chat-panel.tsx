@@ -522,11 +522,12 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           const reason = failureReason(error.message);
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
           const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, store.startFailure, translate);
-          // The harness said what this failure means (explainError): that sentence, in the UI's language, is the detail.
+          // The harness said what this failure means (explainError): that sentence, in the UI's language, is what the
+          // failure row says (its label); the generic line moves to the detail.
           const explanation = 'explanation' in error && error.explanation
             ? translate(declaredMessageKey(error.explanation.key, 'ACP error explanation')!, error.explanation.params ?? {})
             : null;
-          if (!reason) return { code: 'start-failed', label: text, detail: explanation ?? text, actions: isCodexProviderStartupKind(codexStartupKind(error))
+          if (!reason) return { code: 'start-failed', label: explanation ?? text, detail: text, actions: isCodexProviderStartupKind(codexStartupKind(error))
             ? [{ label: translate('sessionError.codexChooseModel'), run: () => setModelMenuRequest((value) => value + 1) }]
             : [retry] };
           return {
