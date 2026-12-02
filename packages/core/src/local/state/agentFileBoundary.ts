@@ -42,8 +42,7 @@ async function canonicalTarget(file: string): Promise<string> {
   let current = parse(absolute).root
   const pending = components(absolute.slice(current.length)).reverse()
   let links = 0
-  while (pending.length) {
-    const component = pending.pop()!
+  for (let component = pending.pop(); component !== undefined; component = pending.pop()) {
     if (component === '.') continue
     if (component === '..') { current = dirname(current); continue }
     const candidate = join(current, component)
@@ -58,10 +57,9 @@ async function canonicalTarget(file: string): Promise<string> {
     if (entry.isSymbolicLink()) {
       if (++links > 40) throw new Error('Too many symbolic links in Agent file path')
       const target = await readlink(candidate)
-      if (isAbsolute(target)) {
-        current = parse(target).root
-        pending.push(...components(target.slice(current.length)).reverse())
-      } else pending.push(...components(target).reverse())
+      const targetRoot = isAbsolute(target) ? parse(target).root : ''
+      if (targetRoot) current = targetRoot
+      pending.push(...components(target.slice(targetRoot.length)).reverse())
     } else {
       // Canonical casing/platform aliases; a race that invalidates an existing entry fails closed.
       current = await realpath(candidate)
