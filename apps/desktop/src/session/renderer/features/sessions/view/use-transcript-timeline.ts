@@ -13,6 +13,80 @@ import { timelineTurnsFromOutline, timelineTurnsFromTranscript, type TimelineOut
 /** How long name updates are gathered before the rail is reprojected once for all of them. */
 const IDENTITY_REFRESH_MS = 50;
 
+function createTimelineIdentity(selfIdentity: () => SelfIdentity | null) {
+  const directory = readIdentityDirectoryBridge();
+  const [identityRevision, setIdentityRevision] = createSignal(0);
+  // Names arrive in bursts while older pages load (each page asks for the identities it meets). One reprojection
+  // answers all of a burst.
+  let identityRefresh: ReturnType<typeof setTimeout> | undefined;
+  const refreshIdentity = () => {
+    identityRefresh ??= setTimeout(() => { identityRefresh = undefined; setIdentityRevision((revision) => revision + 1); }, IDENTITY_REFRESH_MS);
+  };
+  const offDirectory = directory?.subscribe(refreshIdentity);
+  const offChatNames = subscribeChatNames(refreshIdentity);
+  const offSelf = readSelfIdentityBridge()?.subscribe(refreshIdentity);
+  const options: TimelineRailOptions = {
+    resolveSenderType: (fromId) => {
+      if (!fromId.startsWith('user:')) return null;
+      const id = fromId.slice(5);
+      const identity = directory?.getSnapshot()?.[id];
+      if (!identity) directory?.ensure([id]);
+      return identity?.type;
+    },
+  };
+  const activityContext = { get viewerId() { return selfIdentity()?.userId; }, actor: chatActor, chatName: chatDisplayName, translate: translateSessionMessage,
+    chatKind: (id: string) => readChatSummary(resolveChatId(id) ?? id)?.kind ?? null };
+  const releaseIdentity = () => {
+    offDirectory?.();
+    offChatNames();
+    offSelf?.();
+    clearTimeout(identityRefresh);
+  };
+  return { identityRevision, options, activityContext, releaseIdentity };
+}
+
+function createCommittedTimeline(
+  transcript: TranscriptApi,
+  selfIdentity: () => SelfIdentity | null,
+  { identityRevision, options, activityContext }: ReturnType<typeof createTimelineIdentity>,
+) {
+  // The same lookups, noting when one came back empty: only a turn that met an unknown name can read differently
+  // after a name update.
+  let unknown = false;
+  const noting = <A extends unknown[], R>(lookup: (...args: A) => R) => (...args: A): R => {
+    const found = lookup(...args);
+    if (found === undefined || found === null) unknown = true;
+    return found;
+  };
+  const notingOptions: TimelineRailOptions = {
+    resolveSenderType: (fromId) => {
+      const type = options.resolveSenderType!(fromId);
+      if (type === undefined) unknown = true;
+      return type;
+    },
+  };
+  const notingContext = { get viewerId() { return activityContext.viewerId; }, actor: noting(activityContext.actor), chatName: noting(activityContext.chatName),
+    translate: activityContext.translate, chatKind: noting(activityContext.chatKind) };
+  // Streaming only reprojects the active turn, not the entire history.
+  // A committed turn is replaced, never edited, and the projection reads one turn at a time: keep each turn's
+  // result. A landed page then costs its own turns, and a name update costs the turns that were waiting for a
+  // name, not every loaded one.
+  let projected = new WeakMap<TranscriptTurn, { turns: TimelineTurn[]; waitingAt: number | null }>();
+  let projectedSelf: SelfIdentity | null | undefined;
+  return createMemo(() => {
+    const revision = identityRevision(), self = selfIdentity();
+    if (projectedSelf !== self) { projected = new WeakMap(); projectedSelf = self; }
+    return transcript.state.committedTurns.flatMap((turn) => {
+      const kept = projected.get(turn);
+      if (kept && (kept.waitingAt === null || kept.waitingAt === revision)) return kept.turns;
+      unknown = false;
+      const turns = timelineTurnsFromTranscript([turn], self, notingOptions, notingContext);
+      projected.set(turn, { turns, waitingAt: unknown ? revision : null });
+      return turns;
+    });
+  });
+}
+
 /** Bridge the existing Solid transcript into React, including text-only updates. */
 export function useTranscriptTimeline<T>(
   transcript: TranscriptApi | undefined,
@@ -34,63 +108,9 @@ export function useTranscriptTimeline<T>(
   useLayoutEffect(() => {
     if (!transcript) return;
     return createRoot((dispose) => {
-      const directory = readIdentityDirectoryBridge();
-      const [identityRevision, setIdentityRevision] = createSignal(0);
-      // Names arrive in bursts while older pages load (each page asks for the identities it meets). One reprojection
-      // answers all of a burst.
-      let identityRefresh: ReturnType<typeof setTimeout> | undefined;
-      const refreshIdentity = () => {
-        identityRefresh ??= setTimeout(() => { identityRefresh = undefined; setIdentityRevision((revision) => revision + 1); }, IDENTITY_REFRESH_MS);
-      };
-      const offDirectory = directory?.subscribe(refreshIdentity);
-      const offChatNames = subscribeChatNames(refreshIdentity);
-      const offSelf = readSelfIdentityBridge()?.subscribe(refreshIdentity);
-      const options: TimelineRailOptions = {
-        resolveSenderType: (fromId) => {
-          if (!fromId.startsWith('user:')) return null;
-          const id = fromId.slice(5);
-          const identity = directory?.getSnapshot()?.[id];
-          if (!identity) directory?.ensure([id]);
-          return identity?.type;
-        },
-      };
-      const activityContext = { get viewerId() { return selfIdentity()?.userId; }, actor: chatActor, chatName: chatDisplayName, translate: translateSessionMessage,
-        chatKind: (id: string) => readChatSummary(resolveChatId(id) ?? id)?.kind ?? null };
-      // The same lookups, noting when one came back empty: only a turn that met an unknown name can read differently
-      // after a name update.
-      let unknown = false;
-      const noting = <A extends unknown[], R>(lookup: (...args: A) => R) => (...args: A): R => {
-        const found = lookup(...args);
-        if (found === undefined || found === null) unknown = true;
-        return found;
-      };
-      const notingOptions: TimelineRailOptions = {
-        resolveSenderType: (fromId) => {
-          const type = options.resolveSenderType!(fromId);
-          if (type === undefined) unknown = true;
-          return type;
-        },
-      };
-      const notingContext = { get viewerId() { return activityContext.viewerId; }, actor: noting(activityContext.actor), chatName: noting(activityContext.chatName),
-        translate: activityContext.translate, chatKind: noting(activityContext.chatKind) };
-      // Streaming only reprojects the active turn, not the entire history.
-      // A committed turn is replaced, never edited, and the projection reads one turn at a time: keep each turn's
-      // result. A landed page then costs its own turns, and a name update costs the turns that were waiting for a
-      // name, not every loaded one.
-      let projected = new WeakMap<TranscriptTurn, { turns: TimelineTurn[]; waitingAt: number | null }>();
-      let projectedSelf: SelfIdentity | null | undefined;
-      const committed = createMemo(() => {
-        const revision = identityRevision(), self = selfIdentity();
-        if (projectedSelf !== self) { projected = new WeakMap(); projectedSelf = self; }
-        return transcript.state.committedTurns.flatMap((turn) => {
-          const kept = projected.get(turn);
-          if (kept && (kept.waitingAt === null || kept.waitingAt === revision)) return kept.turns;
-          unknown = false;
-          const turns = timelineTurnsFromTranscript([turn], self, notingOptions, notingContext);
-          projected.set(turn, { turns, waitingAt: unknown ? revision : null });
-          return turns;
-        });
-      });
+      const identity = createTimelineIdentity(selfIdentity);
+      const { identityRevision, options, activityContext, releaseIdentity } = identity;
+      const committed = createCommittedTimeline(transcript, selfIdentity, identity);
       const active = createMemo(() => {
         identityRevision();
         const pending = session?.state.pendingPrompt;
@@ -110,7 +130,7 @@ export function useTranscriptTimeline<T>(
       });
       const selected = createMemo(() => select([...unloaded(), ...committed(), ...active()]));
       createComputed(() => setSnapshot({ transcript, value: selected() }));
-      return () => { setOutline.current = null; offDirectory?.(); offChatNames(); offSelf?.(); clearTimeout(identityRefresh); dispose(); };
+      return () => { setOutline.current = null; releaseIdentity(); dispose(); };
     });
   }, [transcript, selfIdentity, select, session]);
   useLayoutEffect(() => { setOutline.current?.(outline ?? []); }, [outline]);
