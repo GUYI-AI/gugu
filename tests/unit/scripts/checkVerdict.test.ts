@@ -917,6 +917,28 @@ if (args[0] === 'pr') {
       })
     })
 
+    it.each([
+      ['unit-hosted', 'Unit tests (${{ matrix.shard }}/3)', 'Unit tests (1/3)'],
+      ['unit-mac', 'macOS unit tests / Unit shard (${{ matrix.shard }})', 'macOS unit tests / Unit shard (1)'],
+      ['full', 'Session browser project (${{ matrix.shard }}/4)', 'Session browser project (1/4)'],
+    ])('requires a verified %s decision to accept a skipped matrix template', (output, template, first) => {
+      const profiles = realCiProfiles()
+      const matrixNames = profiles[0].skippedMatrixNames ?? {}
+      const verdict = (due: string, conclusion = 'skipped', expandedFailure = false) => {
+        const runs = snapshot(profiles, { [DECIDER]: { outputs: { ...typicalSourcePr, [output]: due } } })
+          .filter(run => matrixNames[run.name] !== template)
+        runs.push({ ...completed(1001, 'pull_request', template), conclusion })
+        if (expandedFailure) runs.push({ ...completed(1002, 'pull_request', first), conclusion: 'failure' })
+        return evaluateCheckSnapshots(profiles, [runs, runs])
+      }
+      expect(verdict('false')).toMatchObject({
+        verdict: 'GREEN', skippedNotDue: expect.arrayContaining([`pull_request/${first}`])
+      })
+      expect(verdict('true').verdict).toBe('RED')
+      expect(verdict('false', 'success').verdict).toBe('INCOMPLETE')
+      expect(verdict('false', 'skipped', true).verdict).toBe('RED')
+    })
+
     it('stays RED on a skip the changes job did not decide', () => {
       const profiles = realCiProfiles()
       const verdict = (overrides: Parameters<typeof snapshot>[1]) => {
