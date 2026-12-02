@@ -134,4 +134,36 @@ describe('session quote navigation', () => {
       expect(missing).not.toHaveBeenCalled();
     } finally { host.remove(); }
   });
+
+  it('leaves the view alone when history restarts during a page read', async () => {
+    const pending = Promise.withResolvers<TranscriptTurn[]>();
+    const store = {
+      sessionId: 'task-a',
+      chatState: { transcript: { state: { committedTurns: [turn('latest', 3)], activeTurnSnapshot: null } } },
+      canLoadOlderHistory: true,
+      historyEpoch: 1,
+      loadOlderHistory: vi.fn(() => pending.promise),
+    };
+    const loadOlder = vi.fn();
+    const view = { loadOlder } as unknown as ChatView;
+    let actions: ReturnType<typeof useSessionSourceMessage> | undefined;
+    function Harness() {
+      actions = useSessionSourceMessage(store, useRef(view), vi.fn());
+      return null;
+    }
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+      root.render(<Harness />);
+      await until('history reader is mounted', () => !!actions);
+      if (!actions) throw new Error('Missing history reader');
+      const page = actions.loadOlder();
+      expect(store.loadOlderHistory).toHaveBeenCalledOnce();
+      store.historyEpoch = 2;
+      pending.resolve([turn('previous history', 1)]);
+      await page;
+      expect(loadOlder).not.toHaveBeenCalled();
+    } finally { root.unmount(); host.remove(); }
+  });
 });
