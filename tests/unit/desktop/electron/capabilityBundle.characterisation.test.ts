@@ -65,7 +65,7 @@ describe('desktop MCP bundle materialization', () => {
 
   it('keeps the first authorization value from case variants in user configuration', async () => {
     const result = await sessionBundleUserMcpFor('droid', async () => [{
-      name: 'fixture', transport: 'http', url: fixtureUrl,
+      name: 'fixture', transport: 'http', url: fixtureUrl, providers: ['droid'],
       headers: { Authorization: 'Bearer first-fixture', authorization: 'Bearer second-fixture' },
     }])
     const ref = '${GUGU_SESSION_MCP_ENV_FIXTURE_AUTH}'
