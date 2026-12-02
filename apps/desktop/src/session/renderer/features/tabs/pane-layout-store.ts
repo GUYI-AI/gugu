@@ -1,6 +1,6 @@
 import { action, computed, makeObservable, observable, reaction } from 'mobx';
 import { MIN_PANE_HEIGHT_PX, MIN_PANE_WIDTH_PX, PaneStore } from '@renderer/features/tabs/pane-store';
-import type { ChatToolLayoutMode, DisplacedTab, TabGroupsSnapshot, TabManagerSnapshot } from '@shared/view-state';
+import type { ChatToolLayoutMode, DisplacedTab, TabGroupsSnapshot } from '@shared/view-state';
 import type { TabEntry, TabViewContext } from './core/tab-provider';
 import type {
   AnyTabProvider,
@@ -508,15 +508,13 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
 
   private _restoreChatToolLayout(saved: TabGroupsSnapshot['chatToolLayout']): void {
     const primary = this.primaryChatTabId;
-    if (!primary || !this._hasToolTabs()) {
-      this._chatToolLayout.set(undefined);
-    } else if (saved === 'split' || saved === 'full' || saved === 'hidden') {
-      this._chatToolLayout.set(saved);
-    } else if (this.sidePaneId !== null) {
-      this._chatToolLayout.set('split');
-    } else {
-      this._chatToolLayout.set(this.focusedPane.resolvedActiveTabId === primary ? 'hidden' : 'full');
+    let mode: PopulatedChatToolLayout | undefined;
+    if (primary && this._hasToolTabs()) {
+      if (saved === 'split' || saved === 'full' || saved === 'hidden') mode = saved;
+      else if (this.sidePaneId !== null) mode = 'split';
+      else mode = this.focusedPane.resolvedActiveTabId === primary ? 'hidden' : 'full';
     }
+    this._chatToolLayout.set(mode);
   }
 
   setViewActive(active: boolean): void {
@@ -1111,7 +1109,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   open(kind: string, args: Record<string, unknown>, config: TabOpenOptions): string | undefined;
   open(kind: string, args: Record<string, unknown>, config: TabOpenOptions): string | undefined {
     if (!this._registry.has(kind)) return;
-    if (config.from !== null && ![...this.groups, ...this.windowPanes.values()].some(({ pane }) => pane.entries.has(config.from!))) return;
+    if (config.from !== null && !this._sourcePaneForOpen(config.from)) return;
     const def = this._registry.get(kind) as AnyTabProvider;
     const state: unknown = def.onBeforeOpen ? def.onBeforeOpen(args as never, this._ctx) : args;
     if (state !== null) return this._openFrom(kind, state, config);
@@ -1158,18 +1156,38 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     const from = source && config.from ? source.pane.entries.get(config.from) : undefined;
     const intent = config.intent ?? 'navigate';
     const activate = config.activate ?? true;
-    const { conversation, remembered, open, own, pageRemembered, inLayout, chatWorkspace } =
-      this._resolveOpenPlacement(kind, state, from, source, intent, config.inPlace);
-    if (from && this._canNavigateFromSource(intent, from, conversation, own, pageRemembered, inLayout, open)) {
+    const conversation = from && this._registry.has(from.kind) && this._registry.get(from.kind).conversation === true;
+    const prior = intent !== 'newTab' ? this._placementMemory.read(this._placementId(kind, state)) : undefined;
+    // A link into this tab's own place must not move the conversation out of its pair.
+    const remembered = config.inPlace && prior === 'beside' ? undefined : prior;
+    const key = this._registry.get(kind).resourceKey(state as never);
+    const matches = (entry: { kind: string; state: unknown }) => entry.kind === kind && this._registry.get(kind).resourceKey(entry.state as never) === key;
+    // A new navigation context can open another copy. Otherwise this resource already has its tab.
+    const open = intent === 'newTab' ? undefined : this.groups.flatMap(({ pane }) => [...pane.entries.values()]).find(matches);
+    const own = from && source!.pane.navigationOf(from.tabId)!.pages.some(matches);
+    const pageRemembered = this._registry.get(kind).placementKey ? undefined : remembered;
+    const inLayout = !source || this.groups.includes(source as Pane<R>);
+    const chatWorkspace = inLayout ? this.chatWorkspacePanes : undefined;
+    if (from && intent === 'navigate' && !conversation
+      && (own || !pageRemembered || !inLayout) && (!open || open === from)) {
       return this._navigateFromSource(source!, from, kind, state, config, activate);
     }
-
-    const beside = this._opensBesideSource(inLayout, intent, conversation, remembered);
-    this._updateOpenEntry(open, from, conversation, state);
+    const beside = inLayout && !this.pairDeclined && remembered !== 'separate'
+      && (intent === 'beside' || (intent === 'navigate' && (conversation || remembered === 'beside')));
+    if (open && open !== from) {
+      if (from && !conversation) open.openerTabId = from.tabId;
+      // The latest ask wins, for example a newer message carrying the same file (#7257).
+      open.state = state;
+    }
     // Background results only record their source pair. Revealing one later uses the pane current at that moment.
     const focused = this.focusedPane.resolvedActiveTabId;
     const current = !activate && from ? from.tabId : focused;
-    const tabId = open?.tabId || this._openTabForPlacement(kind, state, from, chatWorkspace);
+    let tabId = open?.tabId;
+    if (!tabId) {
+      const pane = (chatWorkspace?.tools ?? this.mainGroup).pane;
+      const after = from && pane.entries.has(from.tabId) ? from.tabId : undefined;
+      tabId = pane.openWithState(kind, state, { activate: false, after, openerTabId: from?.tabId });
+    }
     if (!tabId) return;
     this._showOpenedTab(tabId, current, focused, chatWorkspace, from, activate, beside);
     if (config.viewState) this._groupOf(tabId)?.pane.setPageViewState(tabId, config.viewState);
@@ -1184,31 +1202,6 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
       : undefined;
   }
 
-  private _resolveOpenPlacement(
-    kind: string, state: unknown, from: TabEntry | undefined,
-    source: Pane<R> | WindowPane | undefined,
-    intent: NonNullable<TabOpenOptions['intent']>, inPlace: TabOpenOptions['inPlace'],
-  ) {
-    const conversation = from && this._registry.has(from.kind) && this._registry.get(from.kind).conversation === true;
-    // How this page was last shown (owner 11-03: separate stays separate, beside stays beside). `inPlace`: a way into this
-    // tab's own place, which beside would take the conversation out of the pair for.
-    const shownBefore = intent !== 'newTab' ? this._placementMemory.read(this._placementId(kind, state)) : undefined;
-    const remembered = inPlace && shownBefore === 'beside' ? undefined : shownBefore;
-    // Already open = that tab is shown (spec 「同一页已经开着」, owner 10-24: one resource, one tab); an explicit new tab
-    // is a context of its own.
-    const key = this._registry.get(kind).resourceKey(state as never);
-    const open = intent === 'newTab' ? undefined : this.groups.flatMap(({ pane }) => [...pane.entries.values()])
-      .find((entry) => entry.kind === kind && this._registry.get(kind).resourceKey(entry.state as never) === key);
-
-    // A page this tab already went through is the tab's own (a file's 阅读 and 编辑): where it was last shown does not move it.
-    const own = from && source!.pane.navigationOf(from.tabId)!.pages.some((page) => page.kind === kind && this._registry.get(kind).resourceKey(page.state as never) === key);
-    // A placement shared by the kind says where a new tab lands, not where this page was: a link inside a page still goes in place.
-    const pageRemembered = this._registry.get(kind).placementKey ? undefined : remembered;
-    const inLayout = !source || this.groups.includes(source as Pane<R>);
-    const chatWorkspace = inLayout ? this.chatWorkspacePanes : undefined;
-    return { conversation, remembered, open, own, pageRemembered, inLayout, chatWorkspace };
-  }
-
   private _navigateFromSource(source: Pane<R> | WindowPane, from: TabEntry, kind: string, state: unknown, config: TabOpenOptions, activate: boolean): string {
     source.pane.navigate(from.tabId, kind, state, config.viewState);
     if (activate) {
@@ -1219,36 +1212,6 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
       if (source.pane.entries.get(from.tabId) !== from) source.pane.focusActiveContent();
     }
     return from.tabId;
-  }
-
-  private _canNavigateFromSource(
-    intent: NonNullable<TabOpenOptions['intent']>, from: TabEntry, conversation: boolean | undefined,
-    own: boolean | undefined, pageRemembered: 'separate' | 'beside' | undefined,
-    inLayout: boolean, open: TabEntry | undefined,
-  ): boolean {
-    return intent === 'navigate' && !conversation && (own || !pageRemembered || !inLayout) && (!open || open === from);
-  }
-
-  private _opensBesideSource(
-    inLayout: boolean, intent: NonNullable<TabOpenOptions['intent']>,
-    conversation: boolean | undefined, remembered: 'separate' | 'beside' | undefined,
-  ): boolean | undefined {
-    const separate = this.pairDeclined || remembered === 'separate';
-    return inLayout && !separate && (intent === 'beside' || (intent === 'navigate' && (conversation || remembered === 'beside')));
-  }
-
-  private _updateOpenEntry(open: TabEntry | undefined, from: TabEntry | undefined, conversation: boolean | undefined, state: unknown): void {
-    // Shown again from another page: that page is now its 上一页 (owner 10-24: how it was opened only gives it a Back).
-    if (open && from && !conversation && open !== from) open.openerTabId = from.tabId;
-    // The same page asked again: the latest ask wins (#7257) — e.g. a newer message carrying the same file.
-    if (open && open !== from) open.state = state;
-  }
-
-  private _openTabForPlacement(
-    kind: string, state: unknown, from: TabEntry | undefined, chatWorkspace: PaneLayoutStore<R>['chatWorkspacePanes'],
-  ): string | undefined {
-    const main = (chatWorkspace?.tools ?? this.mainGroup).pane;
-    return main.openWithState(kind, state, { activate: false, after: from && main.entries.has(from.tabId) ? from.tabId : undefined, openerTabId: from?.tabId });
   }
 
   private _showOpenedTab(
@@ -1286,7 +1249,24 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   }
 
   get snapshot(): TabGroupsSnapshot {
-    const retained = this._retainedPaneSnapshots();
+    const projected = this.groups.map((group) => {
+      const { pane } = group;
+      const snapshot = pane.snapshot;
+      const prior = this._lastPersistentActiveTabIds.get(group.paneId);
+      const usePrior = !this._isPersistentTab(pane, pane.resolvedActiveTabId) && snapshot.tabs.some((tab) => tab.tabId === prior);
+      return { group, tabManager: usePrior ? { ...snapshot, activeTabId: prior } : snapshot };
+    });
+    // Detached windows do not survive reload. Save their tabs in the main pane.
+    for (const windowPane of this.windowPanes.values()) {
+      const tabs = windowPane.pane.snapshot.tabs;
+      if (tabs.length === 0 || projected.length === 0) continue;
+      const home = projected.find(({ group }) => group === this.mainGroup) ?? projected[0];
+      home.tabManager = { ...home.tabManager, tabs: [...home.tabManager.tabs, ...tabs] };
+    }
+    let retained = projected.filter(
+      ({ group, tabManager }) => tabManager.tabs.length > 0 || group.pane.tabOrder.length === 0
+    );
+    if (retained.length === 0 && projected[0]) retained = [projected[0]];
 
     const activeGroupId = retained.some(
       ({ group }) => group.paneId === this._lastPersistentActivePaneId
@@ -1321,28 +1301,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     };
   }
 
-  private _retainedPaneSnapshots() {
-    const projected = this.groups.map((group, index) => ({
-      group,
-      index,
-      tabManager: this._projectPaneSnapshot(group),
-    }));
-    // 单独成窗的页签记回原来那一格(那一格没了就记在第一格):窗随主窗重载而关,读回来它在原处。
-    for (const windowPane of this.windowPanes.values()) {
-      const tabs = windowPane.pane.snapshot.tabs;
-      if (tabs.length === 0 || projected.length === 0) continue;
-      const home = projected.find(({ group }) => group === this.mainGroup) ?? projected[0];
-      home.tabManager = { ...home.tabManager, tabs: [...home.tabManager.tabs, ...tabs] };
-    }
-    let retained = projected.filter(
-      ({ group, tabManager }) => tabManager.tabs.length > 0 || group.pane.tabOrder.length === 0
-    );
-    if (retained.length === 0 && projected[0]) retained = [projected[0]];
-    return retained;
-  }
-
-  restoreSnapshot(input: TabGroupsSnapshot): void {
-    const snapshot = input;
+  restoreSnapshot(snapshot: TabGroupsSnapshot): void {
     for (let i = 1; i < this.groups.length; i++) {
       this.groups[i].pane.dispose();
     }
@@ -1563,15 +1522,6 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     const entry = pane.entries.get(tabId);
     if (!entry || !pane.registry.has(entry.kind)) return true;
     return pane.registry.get(entry.kind).isPersistent?.(entry.state as never) !== false;
-  }
-
-  private _projectPaneSnapshot(group: Pane<R>): TabManagerSnapshot {
-    const snapshot = group.pane.snapshot;
-    if (this._isPersistentTab(group.pane, group.pane.resolvedActiveTabId)) return snapshot;
-
-    const lastPersistentTabId = this._lastPersistentActiveTabIds.get(group.paneId);
-    if (!snapshot.tabs.some((tab) => tab.tabId === lastPersistentTabId)) return snapshot;
-    return { ...snapshot, activeTabId: lastPersistentTabId };
   }
 
   private _registerAutoClose(paneId: string, pane: PaneStore<R>): void {
