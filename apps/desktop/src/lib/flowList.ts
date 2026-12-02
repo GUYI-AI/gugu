@@ -76,7 +76,7 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
     const content = contentRef.current
     const view = scroller.getBoundingClientRect()
     const visible = content ? Array.from(content.children).filter((child) => { const r = child.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom }) : []
-    const row = visible.find((child) => child.getAttribute('aria-posinset') !== '1' && child.getBoundingClientRect().top >= view.top) ?? visible[0]
+    const row = visible.find((child) => child.getAttribute('aria-posinset') !== '1' && child.getBoundingClientRect().top >= view.top) ?? visible.at(0)
     anchorRef.current = row ? { row, top: row.getBoundingClientRect().top - view.top } : null
   }, [contentRef])
 
@@ -90,7 +90,7 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
   const report = useCallback((scroller: HTMLElement) => {
     // 藏着不排版(保留页 content-visibility:hidden)时读到的几何是冻住的 / 全 0,❌ 记成基准:
     // 重新显示、补排这段时间进来的行时,按藏起来之前那份读数判「在底部就贴住」
-    if (scroller.checkVisibility && !scroller.checkVisibility()) return
+    if (typeof scroller.checkVisibility === 'function' && !scroller.checkVisibility()) return
     const range = rangeRef.current
     const gap = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop
     const atBottom = range.end === range.rowIds.length && gap <= atBottomThreshold
@@ -242,7 +242,7 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
         const key = event as KeyboardEvent
         if (!(key.metaKey || key.ctrlKey) || key.altKey || key.shiftKey || key.key.toLowerCase() !== 'a') return
       }
-      if ((event.target as Element | null)?.closest?.('input,textarea,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')) return
+      if (event.target instanceof Element && event.target.closest('input,textarea,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')) return
       const range = rangeRef.current
       if (range.start === 0 && range.end === range.rowIds.length) return
       flushSync(() => setSlice(s => ({ ...s, fromId: range.rowIds[0], toId: undefined })))
