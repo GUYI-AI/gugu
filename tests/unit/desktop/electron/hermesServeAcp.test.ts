@@ -1,6 +1,6 @@
 // @@@vitest-environment node
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, rmSync, existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { awaitFact } from '../../../support/awaitFact'
+import { cachedFixtureExecutable } from '../../../support/cachedFixtureExecutable'
 import { readDeliveryEnvelope, recoverDeliveryEnvelopes, renderDeliveryEnvelope } from '../../../../packages/core/src/local/agent/deliveryEnvelope'
 import { nativePromptMeta, indexNativePrompts, originalNativePrompt } from '../../../../packages/session-core/src/acp/native-prompt'
 
@@ -18,11 +19,11 @@ const ADAPTER = resolve(__dirname, '../../../../apps/desktop/electron/runtime/he
 const WS_MODULE = createRequire(__filename).resolve('ws')
 
 const FAKE_HERMES = String.raw`#!/usr/bin/env node
+if (process.argv[2] !== 'serve') process.exit(3)
 const fs = require('node:fs')
 const path = require('node:path')
 const { WebSocketServer } = require(process.env.FAKE_WS_MODULE)
 const record = (entry) => fs.appendFileSync(process.env.FAKE_RECORD, JSON.stringify(entry) + '\n')
-if (process.argv[2] !== 'serve') process.exit(3)
 record({
   kind: 'spawn',
   argv: process.argv.slice(2),
@@ -152,9 +153,7 @@ function startBridge(env: Record<string, string>, permissionAnswer: (params: Rec
   const raw = join(tmpdir(), `hermes-serve-acp-${process.pid}-${Date.now()}`)
   mkdirSync(raw, { recursive: true })
   dir = realpathSync(raw)
-  const fake = join(dir, 'hermes')
-  writeFileSync(fake, FAKE_HERMES)
-  chmodSync(fake, 0o755)
+  const fake = cachedFixtureExecutable('hermes', FAKE_HERMES)
   const recordPath = join(dir, 'record.jsonl')
   const child = spawn(process.execPath, [ADAPTER], {
     cwd: dir,
