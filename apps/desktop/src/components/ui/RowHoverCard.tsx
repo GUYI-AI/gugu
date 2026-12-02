@@ -1,7 +1,5 @@
-import { PreviewCard as PreviewCardPrimitive } from '@base-ui/react/preview-card'
 import type { ReactNode } from 'react'
-import { cn } from '@/lib/cn'
-import { useUiPopupZIndex, useUiPortalContainer } from '@gugu/session-ui/react/primitives'
+import { HoverCard } from './HoverCard'
 import type { RowHoverCardController } from './rowHoverCardController'
 
 type Side = 'top' | 'right' | 'bottom' | 'left'
@@ -33,37 +31,31 @@ export function RowHoverCard({
   className?: string
   children: ReactNode
 }) {
-  const zIndex = useUiPopupZIndex()
   return (
-    <PreviewCardPrimitive.Root
+    <HoverCard.Root
       open
       onOpenChange={(open) => {
         if (!open) card.close(rowKey)
       }}
     >
-      <PreviewCardPrimitive.Portal container={useUiPortalContainer()}>
-        <PreviewCardPrimitive.Positioner anchor={anchor} side={side} align={align} collisionPadding={8} className="isolate z-[var(--z-popover)]" style={zIndex ? { zIndex } : undefined}>
+      <HoverCard.Portal>
+        <HoverCard.Positioner anchor={anchor} side={side} align={align} collisionPadding={8}>
           {/* Flush against the row (no sideOffset): the visible 8px gap is the popup's transparent padding on the row's side.
               It is the card's, so the pointer walks from row to card without a pixel that is neither. */}
-          <PreviewCardPrimitive.Popup
+          <HoverCard.Popup
             data-row-hover-card={card.list}
             data-row-hover-key={rowKey}
             data-occludes-browser-page=""
             role="dialog"
             aria-label={label}
             onPointerLeave={(event) => card.leave(rowKey, event.relatedTarget)}
-            className={cn(
-              'origin-(--transform-origin) outline-hidden',
-              'data-[side=right]:pl-2 data-[side=left]:pr-2 data-[side=top]:pb-2 data-[side=bottom]:pt-2',
-              'duration-[var(--dur-fast)] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95',
-              'data-[side=right]:slide-in-from-left-2 data-[side=left]:slide-in-from-right-2 data-[side=top]:slide-in-from-bottom-2 data-[side=bottom]:slide-in-from-top-2',
-              'motion-reduce:animate-none'
-            )}
+            className="data-[side=right]:pl-2 data-[side=left]:pr-2 data-[side=top]:pb-2 data-[side=bottom]:pt-2"
+            surfaceClassName={className}
           >
-            <div className={cn('overflow-hidden rounded-[var(--radius-surface)] bg-[var(--popover)] text-sm text-[var(--text-primary)] shadow-[var(--shadow-lift)]', className)}>{children}</div>
-          </PreviewCardPrimitive.Popup>
-        </PreviewCardPrimitive.Positioner>
-      </PreviewCardPrimitive.Portal>
-    </PreviewCardPrimitive.Root>
+            {children}
+          </HoverCard.Popup>
+        </HoverCard.Positioner>
+      </HoverCard.Portal>
+    </HoverCard.Root>
   )
 }
