@@ -374,13 +374,13 @@ function loadTerminalSettings(
   void fetchAppSettingValue('terminal').then(
     (terminalSettings) => {
       if (isDisposed()) return;
-      const family = (terminalSettings?.fontFamily || '').trim();
+      const family = (terminalSettings.fontFamily || '').trim();
       if (family) terminal.options.fontFamily = buildTerminalFontFamily(family);
-      terminal.options.fontSize = terminalSettings?.fontSize ?? TERMINAL_FONT_SIZE_DEFAULT;
+      terminal.options.fontSize = terminalSettings.fontSize ?? TERMINAL_FONT_SIZE_DEFAULT;
       measureAndResize();
       scheduleLayoutMeasure();
-      autoCopyOnSelectionRef.current = terminalSettings?.autoCopyOnSelection ?? false;
-      terminal.options.macOptionIsMeta = terminalSettings?.macOptionIsMeta ?? false;
+      autoCopyOnSelectionRef.current = terminalSettings.autoCopyOnSelection;
+      terminal.options.macOptionIsMeta = terminalSettings.macOptionIsMeta;
     }
   );
 }
@@ -401,7 +401,7 @@ function registerTerminalModeQueries(
       const ansiDisp = parser.registerCsiHandler(
         { intermediates: '$', final: 'p' },
         (params: (number | number[])[]) => {
-          const mode = (params[0] as number) ?? 0;
+          const mode = params.at(0) ?? 0;
           sendInput(`\x1b[${mode};0$y`, { track: false });
           return true;
         }
@@ -409,7 +409,7 @@ function registerTerminalModeQueries(
       const decDisp = parser.registerCsiHandler(
         { prefix: '?', intermediates: '$', final: 'p' },
         (params: (number | number[])[]) => {
-          const mode = (params[0] as number) ?? 0;
+          const mode = params.at(0) ?? 0;
           sendInput(`\x1b[?${mode};0$y`, { track: false });
           return true;
         }
@@ -583,7 +583,7 @@ function attachTerminalContextMenu(
         frontendPty.clear();
         return;
       }
-      if (payload.action === 'open-link' && contextMenuLink) openWebLink(contextMenuLink, 'app');
+      if (contextMenuLink) openWebLink(contextMenuLink, 'app');
     }
   );
   frontendPty.ownedContainer.addEventListener('mousedown', handleContextMenuMouseDown, true);
@@ -605,16 +605,16 @@ function watchTerminalSettings(
 ): void {
   const handleFontChange = (e: Event) => {
     const detail = (e as CustomEvent<{ fontFamily?: string; fontSize?: number }>).detail;
-    if (detail?.fontFamily !== undefined) {
+    if (detail.fontFamily !== undefined) {
       const customFontFamily = detail.fontFamily.trim();
       terminal.options.fontFamily = buildTerminalFontFamily(customFontFamily);
-    } else if (detail?.fontSize === undefined) {
+    } else if (detail.fontSize === undefined) {
       // 字体族与字号都没变 —— 这是 watchTerminalFontReady 在说「随包的字体下载完了」。
       // 光重量格子不够:xterm 那份按回退字体量出来的字宽缓存还在,必须扔掉重量,
       // 否则每个汉字会一直带着那条按旧字宽算出来的 letter-spacing。
       flushTerminalWidthCache(terminal);
     }
-    if (detail?.fontSize !== undefined) {
+    if (detail.fontSize !== undefined) {
       terminal.options.fontSize = detail.fontSize;
     }
     measureAndResize();
@@ -622,11 +622,11 @@ function watchTerminalSettings(
   };
   const handleAutoCopyChange = (e: Event) => {
     const detail = (e as CustomEvent<{ autoCopyOnSelection?: boolean }>).detail;
-    autoCopyOnSelectionRef.current = detail?.autoCopyOnSelection ?? false;
+    autoCopyOnSelectionRef.current = detail.autoCopyOnSelection ?? false;
   };
   const handleMacOptionIsMetaChange = (e: Event) => {
     const detail = (e as CustomEvent<{ macOptionIsMeta?: boolean }>).detail;
-    terminal.options.macOptionIsMeta = detail?.macOptionIsMeta ?? false;
+    terminal.options.macOptionIsMeta = detail.macOptionIsMeta ?? false;
   };
   window.addEventListener('terminal-font-changed', handleFontChange);
   window.addEventListener('terminal-auto-copy-changed', handleAutoCopyChange);
