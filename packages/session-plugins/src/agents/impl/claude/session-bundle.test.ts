@@ -60,6 +60,15 @@ describe('Claude bundle materialization', () => {
     expect(result.prompt?.delivered).toEqual(['platform']);
   });
 
+  it('holds Claude to a chosen window through its auto-compact window, and to a saved point over it', () => {
+    const run = (env: Record<string, string>) =>
+      materializeClaudeSessionBundle({ surface: 'tui', lifecycle: 'fresh', cwd: home }, bundle({ env: { GUGU_HOME: home, ...env } })).env;
+
+    expect(run({ GUGU_MODEL_CONTEXT_WINDOW: '300000' }).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('300000');
+    expect(run({ GUGU_MODEL_CONTEXT_WINDOW: '300000', GUGU_MODEL_CONTEXT_THRESHOLD: '200000' }).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe('200000');
+    expect(run({}).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined();
+  });
+
   it('rejects a reviewer without a host settings directory and an unsupported surface', () => {
     const source = bundle({ env: { CLAUDE_CODE_AUTO_MODE_MODEL: 'review-model' } });
     expect(() => materializeClaudeSessionBundle({ surface: 'acp', lifecycle: 'fresh', cwd: home }, source))

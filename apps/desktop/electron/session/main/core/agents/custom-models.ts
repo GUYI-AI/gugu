@@ -653,7 +653,10 @@ export async function resolveCustomModel(providerId: string, sessionId: string, 
   const { meta, name, endpoint: upstream, routeId } = selected;
   const { protocol } = upstream;
   const supportsToolSearch = routeSupportsToolSearch(meta, upstream);
-  const entries = await routedCustomModelEntries(providerId, ref.modelId, selected);
+  const window = config?.contextChoice?.model === config?.model ? config?.contextChoice?.window : undefined;
+  // The context tier chosen in the composer is the window this model runs with, everywhere its window is read.
+  const entries = (await routedCustomModelEntries(providerId, ref.modelId, selected)).map((entry) =>
+    entry.id === ref.modelId && window && (!entry.contextWindow || window < entry.contextWindow) ? { ...entry, contextWindow: window } : entry);
   const selectedEntry = entries.find(({ id }) => id === ref.modelId);
   const models = ref.modelId ? [ref.modelId, ...entries.map(({ id }) => id).filter((id) => id !== ref.modelId)] : [];
   const local = await customModelForwarder(resolveCustomRoute);
