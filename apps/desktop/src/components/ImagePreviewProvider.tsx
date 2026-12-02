@@ -388,6 +388,11 @@ function ViewerButton({ className, ...props }: ComponentProps<typeof IconButton>
   return <IconButton {...props} className={`gg-image-viewer__btn ${className ?? ''}`} size="lg" />
 }
 
+function imageFailureLine(error: unknown): string {
+  const message = (error as { message?: unknown } | null | undefined)?.message
+  return safeFailureLine(String(message ?? error))
+}
+
 function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mobile: boolean; onEdit: () => void }) {
   const { t } = useTranslation('main')
   const { t: fileText } = useTranslation('messaging')
@@ -403,7 +408,7 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
       await downloadBlob(blob, downloadNameFor(current, blob.type))
     } catch (error) {
       rendererLogger('chat/file-open').error({ error }, 'image download failed')
-      toast(t('shell.imagePreview.downloadFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error)))
+      toast(t('shell.imagePreview.downloadFailed'), 'error', imageFailureLine(error))
     }
   }, [current, t, toast])
 
@@ -420,7 +425,7 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
       if (mobile) confirm()
       else toast(t('shell.imagePreview.copied'), 'success')
     } catch (error) {
-      toast(t('shell.imagePreview.copyFailed'), 'error', safeFailureLine(String((error as Error)?.message ?? error)))
+      toast(t('shell.imagePreview.copyFailed'), 'error', imageFailureLine(error))
     } finally {
       setCopying(false)
     }
@@ -493,7 +498,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
       if (holding && !(openWindow && active)) return request.items.forEach(item => item.release?.())
       holding = true
       // Return focus to the opener, in the thumbnail's window or the current request window.
-      const item = request.items[request.index]
+      const item = Number.isInteger(request.index) ? request.items.at(request.index) : undefined
       const origin = windowOf(item?.thumb ?? requestDocument().documentElement)
       const { activeElement, body } = origin.document
       const focused = activeElement instanceof origin.HTMLElement && activeElement !== body ? activeElement : null

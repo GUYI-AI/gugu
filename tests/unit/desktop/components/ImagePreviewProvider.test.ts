@@ -720,7 +720,8 @@ describe('ImagePreviewProvider', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: async () => jpeg }))
     await openViewer({ toast })
     const drawImage = vi.fn()
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as CanvasRenderingContext2D)
+    const context: Pick<CanvasRenderingContext2D, 'drawImage'> = { drawImage }
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as CanvasRenderingContext2D)
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(receive => receive(encoded ? png : null))
     const revokeObjectURL = vi.fn()
     Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:clipboard-jpeg'), revokeObjectURL })
