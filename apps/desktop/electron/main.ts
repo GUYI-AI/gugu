@@ -49,7 +49,6 @@ import {
   type BrowserWindow,
   ipcMain,
   dialog,
-  protocol,
 } from 'electron'
 import type { RuntimeAuthProvider } from '@gugu/core'
 import './device-free-credits' // load order only: used by ./device-free-credits-host
@@ -63,8 +62,6 @@ import type { DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
 import {
   createLogger,
   currentLogFile,
-  initLogging,
-  installConsoleBridge,
 } from './lib/logger'
 import { registerAccountSessionIpcHandlers } from './account-session-ipc'
 import { createRendererLogForwarder } from './local-renderer-diagnostics'
@@ -126,7 +123,6 @@ import {
   clearHumanAuthSession,
   writeHumanAuthSession,
   type DeviceRuntimeHost,
-  setCoreLoggerFactory
 } from '@gugu/core'
 import '@gugu/core/cloud/config' // load order only: used by ./server/desktop-server-boot
 import { createDeviceSelfHost } from './device-self-host'
@@ -229,50 +225,13 @@ import {
 import { createDeviceRuntimeStarter } from './device-runtime-start'
 import './sessionpage/sessionpage-session-agent' // load order only: used by ./session-message-routing
 // 零依赖常量模块:与会话页模块共用同一个 scheme 字面量,不把它抄成两份(见 @@@2374-ext-scheme)。
-import { EXTENSION_SCHEME } from '../src/session/shared/extensions/scheme'
+import '../src/session/shared/extensions/scheme' // load order only: used by ./desktop-early-startup
 // 同上:零依赖常量模块。❌ 别从 files/preview-protocol 里取 —— 那条会把会话页主进程图提上来。
-import { previewSchemePrivilege } from '../src/session/shared/preview/preview-url'
+import '../src/session/shared/preview/preview-url' // load order only: used by ./desktop-early-startup
 import { adoptEmdashBridge } from './emdash-bridge-loader'
 import '@gugu/core/shared/ui/guguLink' // load order only: used by ./desktop-startup-environment
 
-// @@@gugu-app-scheme — 生产渲染层走自定义协议而非 file://。file:// 下动态插入的
-// <script type=module> 被 Chromium 静默拒载(会话页子应用白屏根因),且 file://
-// 无 V8 code cache。standard+secure 让 module/fetch/localStorage 都按正常 https 语义工作。
-// 注册必须在 app ready 之前;'gugu' scheme 已被 deeplink 占用,故渲染层用 'gugu-app'。
-// @@@2374-ext-scheme — 扩展包走 gugu-ext://<extensionId>/,与渲染层同理由(file:// 拒载 module
-// script),另加一条:每个扩展拿到**各自独立的 secure origin**,存储彼此隔离、CSP 可按扩展钉死。
-// 与 gugu-app 一起在此注册,因为 registerSchemesAsPrivileged 必须早于 app ready;协议的 handler
-// 在会话页模块 boot 时装(extension-protocol.ts),那里才知道扩展装在哪。
-// ❌ corsEnabled:扩展跨源取数由主进程按 manifest 白名单逐条授权(extension-network-policy.ts),
-// 不给这个 scheme 开全局 CORS 通行。
-protocol.registerSchemesAsPrivileged([
-  {
-    scheme: 'gugu-app',
-    privileges: {
-      standard: true,
-      secure: true,
-      supportFetchAPI: true,
-      corsEnabled: true,
-      stream: true,
-      codeCache: true
-    }
-  },
-  {
-    scheme: EXTENSION_SCHEME,
-    privileges: {
-      standard: true,
-      secure: true,
-      supportFetchAPI: true,
-      stream: true
-    }
-  },
-  // @@@6156-preview-scheme — 网页预览的文件供给。与上面两个同理由在此注册(必须早于 app
-  // ready);handler 在会话页模块 boot 时装(files/preview-protocol.ts),那里才拿得到工作区。
-  // 每次打开预览发一个新 id 当 host,于是两份预览各自一个 secure origin、存储互不相见。
-  // The scheme is CORS-enabled, and each kind of response decides whom it lets read it: a sha address (this machine's
-  // bytes) only the renderer's own origin; a previewed page's files, the page itself (preview-protocol.ts).
-  previewSchemePrivilege()
-])
+installDesktopSchemePrivileges()
 import './enginePidReap' // load order only: used by ./desktop-startup-maintenance
 import { createHumanAuthSessionIpc, createPushedRuntimeAuthProvider, type PushedRuntimeAuth } from './runtime-auth-provider'
 import { createAccountAuth } from './foundation/account'
@@ -331,7 +290,13 @@ import { createWechatHandoffHost } from './wechat/handoff-host'
 
 // ── Dual-instance support ────────────────────────────────────────────────────
 
-import { runLegacyDesktopMigrations } from './desktop-startup-maintenance'
+import './desktop-startup-maintenance' // load order only: used by ./desktop-early-startup
+import {
+  initializeDesktopLogging,
+  installDesktopChildProcessLogging,
+  installDesktopSchemePrivileges,
+  requestDesktopStartupLock,
+} from './desktop-early-startup'
 import './working-directory' // load order only: used by ./desktop-startup-environment
 import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
 import './sessionpage/session-surface' // load order only: used by ./extension-gateway-runtime-host
@@ -380,20 +345,7 @@ const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 const SERVER_MODE = process.env.GUGU_SERVER_MODE === '1'
 
 const userDataDir = configureDesktopUserData(SERVER_MODE, writeSharedUserDataPointer)
-// @@@logging (#2382) - 日志要尽早起来,但必须在 userData 定好之后(日志文件就落在 userData/logs 里)。
-// installConsoleBridge:存量 console.* 立刻进文件(逐个改成结构化调用是增量的事)。
-// 未捕获异常/未处理拒绝在这之前是彻底静默的 —— 打包后连崩在哪都不知道。
-const logDir = join(app.getPath('userData'), 'logs')
-initLogging({
-  dir: logDir,
-  // 生产/开发由 app.isPackaged 判(打包后 NODE_ENV 是 undefined,靠它会把生产当成 dev)
-  level: app.isPackaged ? 'info' : 'debug',
-  stdout: !app.isPackaged || process.env.GUGU_LOG_STDOUT === '1',
-})
-installConsoleBridge()
-// core 是 transport-agnostic 的(同一份代码也跑在 cloud worker / 脚本里),所以它只认接口;
-// 主进程在这里把 pino 塞进去,core 的日志就和主进程同流、同脱敏、同落盘。
-setCoreLoggerFactory((scope) => createLogger(`core/${scope}`))
+const logDir = initializeDesktopLogging()
 const autonomyDebugLogger = createLogger('autonomy-debug')
 // #4008 会话页会话状态 → 咕咕运行事实这条路上的告警(身份解析不到、快照读失败)。
 const sessionpageActivityLogger = createLogger('sessionpage/activity')
@@ -415,15 +367,7 @@ const assistantRetireLogger = createLogger('assistant/retire')
 createLogger('process').info({ logFile: currentLogFile() }, '日志已就绪')
 autonomyDebugLogger.info({ enabled: process.env.GUGU_DEBUG_AUTONOMY === '1' }, 'boot')
 const processGoneLogger = createLogger('process-gone')
-// GPU / 网络 / 工具进程异常退出:Chromium 自己会重启它们,但不记下来就没有证据 ——
-// 2026-10-14 小鸟变成「坏画布」白块时,无从判断 GPU 那一侧当时出过什么事。正常收掉的、退出途中被收掉的不记。
-app.on('child-process-gone', (_event, details) => {
-  if (details.reason === 'clean-exit' || isQuitting) return
-  processGoneLogger.warn(
-    { type: details.type, reason: details.reason, exitCode: details.exitCode, name: details.name, serviceName: details.serviceName },
-    '子进程异常退出',
-  )
-})
+installDesktopChildProcessLogging(processGoneLogger, () => isQuitting)
 configureDesktopLaunchSwitches(devtoolsLockLogger)
 forwardWindowSeen()
 // @@@devtools-lock — 必须在任何窗口创建之前注册 'web-contents-created',否则主窗口漏在守卫外面。
@@ -444,16 +388,7 @@ declare const __GUGU_BUILD_DISTRIBUTION__: string
 configureDesktopRuntimeEnvironment(userDataDir, __GUGU_TIER__, __GUGU_BUILD_DISTRIBUTION__, message => console.log(message))
 // ────────────────────────────────────────────────────────────────────────────
 
-const hasSingleInstanceLock = app.requestSingleInstanceLock()
-if (!hasSingleInstanceLock) {
-  if (SERVER_MODE) {
-    process.stderr.write(`[server] 这个数据目录上已经有一个咕咕 server 在跑(${app.getPath('userData')})\n`)
-  }
-  app.quit()
-}
-if (hasSingleInstanceLock) {
-  runLegacyDesktopMigrations()
-}
+const hasSingleInstanceLock = requestDesktopStartupLock(SERVER_MODE)
 
 let mainWindow: BrowserWindow | null = null
 const focusMainWindow = createMainWindowFocus({ get window() { return mainWindow } })

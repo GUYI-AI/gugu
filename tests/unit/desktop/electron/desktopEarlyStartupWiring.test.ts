@@ -4,29 +4,29 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { expect, it, vi } from 'vitest'
 
-const entry = new URL('../../../../apps/desktop/electron/main.ts', import.meta.url)
-const source = ts.createSourceFile('main.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
-const statements = source.statements.map(statement => statement.getText(source))
+const entry = new URL('../../../../apps/desktop/electron/desktop-early-startup.ts', import.meta.url)
+const source = ts.createSourceFile('desktop-early-startup.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
 
-function originalBlock(first: string, count: number, result = 'undefined') {
-  const start = statements.findIndex(statement => statement.startsWith(first))
-  if (start < 0) throw new Error(`Missing desktop startup block: ${first}`)
-  const body = statements.slice(start, start + count).join('\n')
-  return ts.transpileModule(`${body}\n${result}`, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+function stageCall(name: string, args = '') {
+  const declaration = source.statements.find(statement =>
+    ts.isFunctionDeclaration(statement) && statement.name?.text === name)
+  if (!declaration) throw new Error(`Missing desktop startup stage: ${name}`)
+  return ts.transpileModule(`${declaration.getText(source)}
+${name}(${args})`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText
 }
 
-const schemes = originalBlock('protocol.registerSchemesAsPrivileged(', 1)
-const logging = originalBlock('const logDir =', 4, 'logDir')
-const lock = originalBlock('const hasSingleInstanceLock =', 3, 'hasSingleInstanceLock')
-const childProcess = originalBlock("app.on('child-process-gone'", 1)
+const schemes = stageCall('installDesktopSchemePrivileges')
+const logging = stageCall('initializeDesktopLogging')
+const lock = stageCall('requestDesktopStartupLock', 'SERVER_MODE')
+const childProcess = stageCall('installDesktopChildProcessLogging', 'processGoneLogger, () => isQuitting')
 
 it('registers all three schemes in one call and keeps extension CORS opt-in out of scheme privileges', () => {
   const protocol = { registerSchemesAsPrivileged: vi.fn() }
   const preview = { scheme: 'fixture-preview' }
   runInNewContext(schemes, {
-    protocol, EXTENSION_SCHEME: 'fixture-extension', previewSchemePrivilege: () => preview,
+    exports: {}, protocol, EXTENSION_SCHEME: 'fixture-extension', previewSchemePrivilege: () => preview,
   })
 
   expect(protocol.registerSchemesAsPrivileged).toHaveBeenCalledExactlyOnceWith([
@@ -56,7 +56,7 @@ it.each([
   const setCoreLoggerFactory = vi.fn((_factory: (scope: string) => unknown) => trace.push('core'))
   const createLogger = vi.fn()
   const logDir = runInNewContext(logging, {
-    app, join, initLogging, installConsoleBridge, setCoreLoggerFactory, createLogger,
+    exports: {}, app, join, initLogging, installConsoleBridge, setCoreLoggerFactory, createLogger,
     process: { env: { GUGU_LOG_STDOUT: stdoutSetting } },
   })
 
@@ -85,7 +85,7 @@ it.each([
   const runLegacyDesktopMigrations = vi.fn(() => trace.push('migrate'))
 
   expect(runInNewContext(lock, {
-    app, SERVER_MODE: serverMode, process: { stderr: { write } }, runLegacyDesktopMigrations,
+    exports: {}, app, SERVER_MODE: serverMode, process: { stderr: { write } }, runLegacyDesktopMigrations,
   })).toBe(acquired)
   expect(trace).toEqual(acquired ? ['migrate'] : serverMode ? ['stderr', 'quit'] : ['quit'])
   if (!acquired && serverMode) expect(write).toHaveBeenCalledExactlyOnceWith(
@@ -96,7 +96,7 @@ it.each([
 it('reports only abnormal child exits while running and keeps the detail fields', () => {
   const app = { on: vi.fn<(event: string, cb: (event: object, details: object) => void) => void>() }
   const processGoneLogger = { warn: vi.fn() }
-  const globals = { app, processGoneLogger, isQuitting: false }
+  const globals = { exports: {}, app, processGoneLogger, isQuitting: false }
   runInNewContext(childProcess, globals)
   const [[event, gone]] = app.on.mock.calls
   const crash = { type: 'GPU', reason: 'crashed', exitCode: 1, name: 'fixture', serviceName: 'svc' }

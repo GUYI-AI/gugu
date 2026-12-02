@@ -8,17 +8,13 @@ type MigrationLog = { info: (message: string, fields?: object) => void; warn: (m
 function start(hasSingleInstanceLock: boolean) {
   const removeLegacyBrowserLogins = vi.fn((_dir: string, _log: MigrationLog) => {})
   const removeLegacyAssistantPanelState = vi.fn((_dir: string, _log: MigrationLog) => {})
-  const app = { getPath: vi.fn(() => '/user/data') }
+  const app = { getPath: vi.fn(() => '/user/data'), requestSingleInstanceLock: () => hasSingleInstanceLock, quit: vi.fn() }
   const resolveGuguHome = vi.fn(() => '/gugu/home')
   const process = { env: { GUGU_HOME: '/gugu/home' } }
   const browserLog = { info: vi.fn(), warn: vi.fn() }
   const panelLog = { info: vi.fn(), warn: vi.fn() }
   const createLogger = vi.fn((scope: string) => scope === 'browser/saved-login-migration' ? browserLog : panelLog)
   const globals = { app, createLogger, removeLegacyBrowserLogins, removeLegacyAssistantPanelState, resolveGuguHome, process, hasSingleInstanceLock }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const from = source.indexOf('if (hasSingleInstanceLock) {')
-  const to = source.indexOf('let mainWindow:', from)
-  if (from < 0 || to < 0) throw new Error('Missing startup migration wiring')
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/desktop-startup-maintenance.ts', import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(helper, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
@@ -26,7 +22,14 @@ function start(hasSingleInstanceLock: boolean) {
   const runLegacyDesktopMigrations = runInNewContext(`${outputText}\nexports.runLegacyDesktopMigrations`, {
     exports: {}, require: () => globals, process,
   })
-  runInNewContext(source.slice(from, to), { hasSingleInstanceLock, runLegacyDesktopMigrations })
+  const stage = readFileSync(new URL('../../../../apps/desktop/electron/desktop-early-startup.ts', import.meta.url), 'utf8')
+  const startup = ts.transpileModule(stage, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  runInNewContext(`${startup.outputText}\nexports.requestDesktopStartupLock(false)`, {
+    exports: {},
+    require: (id: string) => id === './desktop-startup-maintenance' ? { runLegacyDesktopMigrations } : globals,
+  })
   return { ...globals, browserLog, panelLog }
 }
 
