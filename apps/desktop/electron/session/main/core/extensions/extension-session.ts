@@ -2,7 +2,7 @@ import * as path from 'node:path';
 import { folderBytes } from '@main/core/extensions/extension-data';
 import { claimBeforeRequest, releaseBeforeRequest } from '@main/core/shared/before-request';
 import { session, webContents, type Session } from 'electron';
-import { log } from '@main/lib/logger';
+import { log } from '../session-extension-services';
 import { applyEmbeddedPagePermissions } from '@main/core/shared/embedded-page-permissions';
 import { extensionPartition } from '@shared/extensions/partition';
 import {

@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
+import type { PromptLibraryPrompt } from '@shared/prompt-library';
 import { events, tapMainEvents } from '../lib/events';
 import { log } from '../lib/logger';
 import { sessionHostLocale } from './host-locale';
@@ -12,6 +13,14 @@ export { sessionEvents } from './sessions/session-events';
 export { getLocalSessionSource } from './session-import/host-source';
 export { createLocalGroupOf } from './session-history/local-session-group';
 export { findRepoRoot } from './session-history/repo-root';
+export { getMainWindow } from '../app/window';
+export { loginShellEnv } from '../utils/userEnv';
+export { activitySignal } from './activity/signals';
+export { OwnedStdioTransport, lastStderrLine } from './mcp/owned-stdio-transport';
+export { hostPasswordVault as appCredentialVault } from './password-vault/host-password-vault';
+export { reviewGitEnv } from './runtime/review-git-env';
+export { getGitExecutable } from './utils/exec';
+export { removeTreeSync } from './utils/remove-tree';
 export { changedOnItsMachine, MACHINE_FILE_STREAM, machineFileStreams, openStreamVersion, streamedRange, streamGoesOn } from './files/machine-file-streams';
 export { createWorkspaceUploads, inWorkspace, readWorkspaceChunk, streamFileRange, WorkspaceTransferError, type WorkspaceWriteChunk } from './files/workspace-transfer';
 
@@ -29,18 +38,44 @@ export const agentSummaries = async () => (await import('./acp/session-summary-r
 export const persistedWorkspacePath = async (workspaceId: string) => (await import('./projects/utils')).persistedWorkspacePath(workspaceId);
 export const resolveWorkspace = async (projectId: string, workspaceId: string) => (await import('./projects/utils')).resolveWorkspace(projectId, workspaceId);
 export const refuseAgentSelfStop = async (sessionId: string, caller?: string) => (await import('./sessions/utils')).refuseItself('stop', sessionId, caller);
+export const appVersion = async () => (await import('./app/utils')).resolveAppVersion();
+export const projectGroupBindings = async () => (await import('./projects/operations/device-project-records')).recordedProjectGroupBindings();
+export const appPrompts = async () => (await import('./prompt-library/service')).promptLibraryService.getPrompts();
+export const editAppPrompts = async (edit: (prompts: PromptLibraryPrompt[]) => PromptLibraryPrompt[]) => (await import('./prompt-library/service')).promptLibraryService.editPrompts(edit);
+export const githubDefaultCredential = async (site: string) => (await import('./github/accounts/github-token-vault-instance')).githubDefaultCredential(site);
+
+export async function appForkAccess() {
+  const [{ githubAccountService }, { githubApiAuthService }, { getOctokit }] = await Promise.all([
+    import('./github/accounts/github-account-service-instance'), import('./github/services/github-api-auth-service-instance'), import('./github/services/octokit-provider'),
+  ]);
+  const account = (await githubAccountService.listAccounts()).find((entry) => entry.isDefault && entry.host === 'github.com');
+  const auth = account ? await githubApiAuthService.getToken('github.com', { accountId: account.accountId }) : null;
+  if (auth && !auth.success) throw new Error(`Reconnect GitHub in Settings before forking: ${auth.error.message}`);
+  return { account, token: auth?.success ? auth.data : undefined, getOctokit };
+}
+
+export async function appInstallationWait(sessionId: string, signal: AbortSignal | undefined, perform: (signal?: AbortSignal) => Promise<unknown>) {
+  const { runHumanTool, humanToolPending } = await import('./asks/human-tool-wait');
+  return runHumanTool(sessionId, 'app_install', signal, perform, humanToolPending);
+}
 
 export async function sessionActions() {
   const actions = await import('./sessions/session-orchestration');
   return {
     get messageSessionFrom() { return actions.messageSessionFrom; },
+    get openSessionBrowserPane() { return actions.openSessionBrowserPane; },
     get openSessionAppPagesOfApp() { return actions.openSessionAppPagesOfApp; },
     get openSessionFileForApp() { return actions.openSessionFileForApp; },
     get revealExtensionTabInSession() { return actions.revealExtensionTabInSession; },
+    get showSessionAppPageOnDesktop() { return actions.showSessionAppPageOnDesktop; },
     get spawnSessionForApp() { return actions.spawnSessionForApp; },
   };
 }
 export const agentRoster = async () => (await import('./sessionpage/sessionpage-session-agent')).agentIdsBySession;
+export async function agentConversation(sessionId: string) {
+  const { sessionAgents } = await import('./sessionpage/sessionpage-session-agent');
+  return (await sessionAgents(process.env)).get(sessionId)?.chatId ?? null;
+}
 
 export async function installRequester(sessionId: string) {
   const { localAgentForSession } = await import('./sessionpage/sessionpage-session-agent');

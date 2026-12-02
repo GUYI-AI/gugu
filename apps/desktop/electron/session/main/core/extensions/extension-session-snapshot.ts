@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { removeTreeSync } from '@main/core/utils/remove-tree';
+import { removeTreeSync } from '../session-extension-services';
 
 /**
  * What a running agent session holds on to from an extension, kept apart from the installed

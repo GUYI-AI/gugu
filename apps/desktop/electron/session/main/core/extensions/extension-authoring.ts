@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { activitySignal } from '../activity/signals';
+import { activitySignal } from '../session-extension-services';
 import * as path from 'node:path';
 import { extensionManifestSchema, type ExtensionManifest } from '@shared/extensions/manifest';
 
