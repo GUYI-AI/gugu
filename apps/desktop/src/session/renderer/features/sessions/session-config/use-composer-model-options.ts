@@ -5,11 +5,12 @@ import { customComposerOptions, ownModelTag } from './custom-model-options';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { subscriptionPlan } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { subscriptionPlans } from '@gugu/session-core/models/provider-presets';
-import { customModelOptionId, type CustomModelRef } from '@gugu/session-core/models/custom-model';
+import { customModelOptionId, type CustomModelConnection, type CustomModelRef } from '@gugu/session-core/models/custom-model';
 import { useMemo } from 'react';
 import { vendorName } from '@/i18n/vendorName';
 import type { ComposerModelOption } from '@gugu/session-ui/react/components';
 import type { PlatformModelOption } from '@shared/core/agents/platform-model';
+import type { AgentPayload } from '@shared/core/agents/agent-payload';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { translateSessionMessage, type SessionMessageValues } from '@renderer/localization/locale-store';
@@ -64,6 +65,22 @@ export function useComposerModelOptions(
   const records = custom.state === 'value' ? custom.value : undefined;
   const error = custom.state === 'unknown' ? null : custom.error;
   const agent = agentList?.find((entry) => entry.id === providerId);
+  const ownTag = useComposerPlanTag(providerId, machine);
+
+  return useMemo(
+    () => {
+      if (agentName === null) return undefined;
+      const base = assembleComposerModelOptions(harnessOptions, platformModels, agentName, translate, currentPlatformModelId, ownTag);
+      if (!providerId) return base;
+      return mergeCustomComposerOptions(base, { records, error, agent, translate, machine });
+    },
+    [harnessOptions, platformModels, translate, agentName, currentPlatformModelId, ownTag, records, error, agent, providerId, machine]
+  );
+}
+
+type Translate = (key: SessionMessageLookupKey, values?: SessionMessageValues) => string;
+
+function useComposerPlanTag(providerId: string | null | undefined, machine: string | null) {
   // Read only (`probe: false`): the tag follows the sign-in the agent list already reports, ❌ a probe per menu.
   const { auth } = useAgentAuthStatus(providerId, undefined, { machine, probe: false });
   const credentialKind = auth?.status.kind === 'authenticated' ? auth.status.credentialKind : undefined;
@@ -71,28 +88,29 @@ export function useComposerModelOptions(
   // for a harness sold as a plan sign-in (ChatGPT / Claude) while it is signed in.
   const readsPlan = !!providerId && !!subscriptionPlans[providerId] && auth?.status.kind === 'authenticated';
   const plan = useReplica(subscriptionPlan, readsPlan && providerId ? [machine, providerId] : null);
-  const ownTag = ownModelTag(providerId, { credentialKind, plan: plan.state === 'value' ? plan.value : undefined });
-
-  return useMemo(
-    () => {
-      if (agentName === null) return undefined;
-      const base = assembleComposerModelOptions(harnessOptions, platformModels, agentName, translate, currentPlatformModelId, ownTag);
-      if (!providerId) return base;
-      const options = records && customComposerOptions(records, agent, translate, platform.capabilities.modelSettings ? machine : undefined);
-      if (!records || error) {
-        return { ...base, ...options, 'custom-models-status': {
-          name: translate(error ? 'customModels.listFailed' : 'customModels.loading'),
-          disabled: true,
-          disabledReason: error ? translate('customModels.retryInSettings') : undefined,
-        } };
-      }
-      return base || Object.keys(options ?? {}).length ? { ...base, ...options } : null;
-    },
-    [harnessOptions, platformModels, translate, agentName, currentPlatformModelId, ownTag, records, error, agent, providerId, machine]
-  );
+  return ownModelTag(providerId, { credentialKind, plan: plan.state === 'value' ? plan.value : undefined });
 }
 
-type Translate = (key: SessionMessageLookupKey, values?: SessionMessageValues) => string;
+function mergeCustomComposerOptions(
+  base: Record<string, ComposerModelOption> | null,
+  { records, error, agent, translate, machine }: {
+    records: readonly CustomModelConnection[] | undefined;
+    error: Error | null;
+    agent: AgentPayload | undefined;
+    translate: Translate;
+    machine: string | null;
+  },
+): Record<string, ComposerModelOption> | null {
+  const options = records && customComposerOptions(records, agent, translate, platform.capabilities.modelSettings ? machine : undefined);
+  if (!records || error) {
+    return { ...base, ...options, 'custom-models-status': {
+      name: translate(error ? 'customModels.listFailed' : 'customModels.loading'),
+      disabled: true,
+      disabledReason: error ? translate('customModels.retryInSettings') : undefined,
+    } };
+  }
+  return base || Object.keys(options ?? {}).length ? { ...base, ...options } : null;
+}
 
 /**
  * 装配本身(不碰 React)。手机与无任务宿主的 web 拿不到这里的 agents store,由调用方递 agent 名,
