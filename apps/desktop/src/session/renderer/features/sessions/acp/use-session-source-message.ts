@@ -20,33 +20,44 @@ type SourceStore = {
 /** How many turns a reveal reading back to a far message lets pile up before it prepends them. */
 const REVEAL_BATCH_TURNS = 300;
 
-/** The chat reveal controller, with the session's history loader and virtual list. */
-export function useSessionSourceMessage(store: SourceStore | null | undefined, view: MutableRefObject<ChatView | null>, onMissing: () => void) {
-  const latest = useRef(store);
-  latest.current = store;
-  const missing = useRef(onMissing);
-  missing.current = onMissing;
-  const request = useRef(0);
-  const mounted = useRef(true);
-  const loading = useRef<{ store: SourceStore; promise: Promise<TranscriptTurn[]> } | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [flashMessageId, setFlashMessageId] = useState<string | null>(null);
-  useEffect(() => {
-    mounted.current = true;
-    setFlashMessageId(null);
-    return () => {
-      mounted.current = false;
-      request.current++;
-      if (timer.current) clearTimeout(timer.current);
-    };
-  }, [store]);
+async function readOlderSessionPages(
+  current: SourceStore,
+  shown: () => boolean,
+  land: (turns: TranscriptTurn[]) => Promise<void>,
+  over: () => void,
+  until?: (turns: readonly TranscriptTurn[]) => boolean,
+): Promise<TranscriptTurn[]> {
+  let held = await current.loadOlderHistory();
+  if (until) {
+    let found = until(held);
+    while (!found && held.length && current.canLoadOlderHistory && shown()) {
+      const older = await current.loadOlderHistory();
+      if (!older.length) break;
+      found = until(older);
+      if (!found && held.length + older.length > REVEAL_BATCH_TURNS) {
+        await land(held);
+        held = older;
+      } else held = [...older, ...held];
+    }
+    if (!shown()) held = [];
+  }
+  over();
+  await land(held);
+  return held;
+}
 
+function useOlderSessionHistory(
+  latest: MutableRefObject<SourceStore | null | undefined>,
+  mounted: MutableRefObject<boolean>,
+  view: MutableRefObject<ChatView | null>,
+) {
+  const loading = useRef<{ store: SourceStore; promise: Promise<TranscriptTurn[]> } | null>(null);
   // Top-edge pagination and quote navigation share this request, so one page is prepended once.
   // `until` (a reveal reading back to a far message): keep reading pages until one of them satisfies it, prepending
   // them a batch at a time. Each prepend rebuilds the list, so thirty pages landed one by one are thirty rebuilds on
   // the way to a place the reader has not seen yet, while all of them landed at once is one rebuild that holds the
   // window for seconds. The list's own asks meanwhile join this request.
-  const loadOlder = useCallback(async (until?: (turns: readonly TranscriptTurn[]) => boolean) => {
+  return useCallback(async (until?: (turns: readonly TranscriptTurn[]) => boolean) => {
     const current = latest.current;
     if (!current) return [];
     if (loading.current?.store === current) return loading.current.promise;
@@ -64,29 +75,34 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
     // The pages are in hand, so this request is over: prepending them re-arms the list, and what the list asks for
     // next is the page above. Kept as "in flight" through the frame a prepend waits, that ask got this finished request back.
     const over = () => { if (loading.current?.promise === request) loading.current = null; };
-    const request: Promise<TranscriptTurn[]> = (async () => {
-      let held = await current.loadOlderHistory();
-      if (until) {
-        let found = until(held);
-        while (!found && held.length && current.canLoadOlderHistory && shown()) {
-          const older = await current.loadOlderHistory();
-          if (!older.length) break;
-          found = until(older);
-          if (!found && held.length + older.length > REVEAL_BATCH_TURNS) {
-            await land(held);
-            held = older;
-          } else held = [...older, ...held];
-        }
-        if (!shown()) held = [];
-      }
-      over();
-      await land(held);
-      return held;
-    })();
+    const request = readOlderSessionPages(current, shown, land, over, until);
     loading.current = { store: current, promise: request };
     try { return await request; }
     finally { over(); }
-  }, [view]);
+  }, [latest, mounted, view]);
+}
+
+/** The chat reveal controller, with the session's history loader and virtual list. */
+export function useSessionSourceMessage(store: SourceStore | null | undefined, view: MutableRefObject<ChatView | null>, onMissing: () => void) {
+  const latest = useRef(store);
+  latest.current = store;
+  const missing = useRef(onMissing);
+  missing.current = onMissing;
+  const request = useRef(0);
+  const mounted = useRef(true);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [flashMessageId, setFlashMessageId] = useState<string | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    setFlashMessageId(null);
+    return () => {
+      mounted.current = false;
+      request.current++;
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [store]);
+
+  const loadOlder = useOlderSessionHistory(latest, mounted, view);
 
   const reveal = useCallback((reference: string) => {
     const current = latest.current;
