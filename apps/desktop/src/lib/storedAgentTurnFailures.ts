@@ -17,14 +17,18 @@ function storedAgentTurnFailures(rows: unknown[], agentIds: readonly string[]): 
     seen.add(id)
     if (row.status !== 'error' || typeof row.id !== 'string') continue
     const result = row.result && typeof row.result === 'object' ? row.result as Record<string, unknown> : null
-    // 宿主在聊天里说过的（in-chat）由聊天说；只认它留给 composer 的（context），原因是宿主落的码。
-    const recorded = AGENT_FAILURE_REASONS.find((known) => known === result?.reason)
-    const reason = recorded ? (result?.reply_notice === 'context' ? recorded : null) : olderHostReason(row, result)
+    const reason = recordedAgentFailureReason(row, result)
     if (!reason) continue
     const revision = typeof row.completed_at === 'string' ? row.completed_at : String(row.created_at ?? '')
     failures.push({ agentUserId: id, commandId: row.id, reason, at: Date.parse(revision), revision })
   }
   return failures
+}
+
+function recordedAgentFailureReason(row: Record<string, unknown>, result: Record<string, unknown> | null): AgentFailureReason | null {
+  // 宿主在聊天里说过的（in-chat）由聊天说；只认它留给 composer 的（context），原因是宿主落的码。
+  const recorded = AGENT_FAILURE_REASONS.find((known) => known === result?.reason)
+  return recorded ? (result?.reply_notice === 'context' ? recorded : null) : olderHostReason(row, result)
 }
 
 /**
