@@ -4,7 +4,7 @@ import type { TFunction } from 'i18next'
 import type { GroupAnnouncement } from '@gugu/core/shared/types/chat'
 import { chatService } from '../../lib/chat'
 import { groupAnnouncements } from '../../lib/groupAnnouncements'
-import { useReplica } from '../../lib/replica'
+import { refreshFailure, useReplica, type Reading } from '../../lib/replica'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { formatCalendarDay } from '@/i18n/format'
@@ -37,8 +37,7 @@ export function AnnouncementDrawer({
   const loading = reading.state === 'unknown'
   const fetchAnnouncements = useCallback(() => groupAnnouncements.refresh(chatId), [chatId])
   const { actionError, handleDelete, handleToggleLike, handleTogglePin, handleEdit } = useAnnouncementActions(chatId, t, fetchAnnouncements)
-  const readError = reading.state === 'error' ? reading.error : reading.state === 'value' ? reading.error : null
-  const error = actionError ?? (readError ? String(readError.message ?? readError) : null)
+  const error = actionError ?? announcementReadError(reading)
 
   return (
     <div data-testid={AUTOMATION_TEST_IDS.groupAnnouncementDrawer} style={panelStyle}>
@@ -80,6 +79,11 @@ export function AnnouncementDrawer({
       </div>
     </div>
   )
+}
+
+function announcementReadError(reading: Reading<GroupAnnouncement[]>): string | null {
+  const readError = refreshFailure(reading)
+  return readError ? String(readError.message ?? readError) : null
 }
 
 function useAnnouncementActions(
@@ -305,31 +309,7 @@ function AnnouncementCard({
 }) {
   const { t } = useTranslation('messaging')
   const [hovered, setHovered] = useState(false)
-  const [editing, setEditing] = useState(false)
-  const [editDraft, setEditDraft] = useState(announcement.content)
-  const [savingEdit, setSavingEdit] = useState(false)
-  const [editError, setEditError] = useState<string | null>(null)
-
-  const beginEdit = () => {
-    setEditDraft(announcement.content)
-    setEditError(null)
-    setEditing(true)
-  }
-
-  const saveEdit = async () => {
-    const text = editDraft.trim()
-    if (!text || savingEdit) return
-    setSavingEdit(true)
-    setEditError(null)
-    try {
-      await onEdit(text)
-      setEditing(false)
-    } catch (err) {
-      setEditError(String((err as Error)?.message ?? err))
-    } finally {
-      setSavingEdit(false)
-    }
-  }
+  const { editing, editDraft, setEditDraft, savingEdit, editError, beginEdit, saveEdit, cancelEdit } = useAnnouncementEdit(announcement.content, onEdit)
 
   return (
     <div
@@ -389,7 +369,7 @@ function AnnouncementCard({
           editError={editError}
           savingEdit={savingEdit}
           onChange={setEditDraft}
-          onCancel={() => { setEditing(false) }}
+          onCancel={cancelEdit}
           onSave={saveEdit}
         />
       ) : (
@@ -503,6 +483,38 @@ function AnnouncementCard({
       </div>
     </div>
   )
+}
+
+function useAnnouncementEdit(content: string, onEdit: (content: string) => Promise<void>) {
+  const [editing, setEditing] = useState(false)
+  const [editDraft, setEditDraft] = useState(content)
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [editError, setEditError] = useState<string | null>(null)
+
+  const beginEdit = () => {
+    setEditDraft(content)
+    setEditError(null)
+    setEditing(true)
+  }
+
+  const saveEdit = async () => {
+    const text = editDraft.trim()
+    if (!text || savingEdit) return
+    setSavingEdit(true)
+    setEditError(null)
+    try {
+      await onEdit(text)
+      setEditing(false)
+    } catch (err) {
+      setEditError(String((err as Error)?.message ?? err))
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
+  const cancelEdit = () => { setEditing(false) }
+
+  return { editing, editDraft, setEditDraft, savingEdit, editError, beginEdit, saveEdit, cancelEdit }
 }
 
 function AnnouncementEditor({
