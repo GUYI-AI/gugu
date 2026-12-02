@@ -122,45 +122,16 @@ export function resolvePlatformModel(
     modelId && usable.some((model) => model.id === modelId) ? modelId : null;
 
   if (override !== undefined) return listed(override);
-  if (provider && lastStarted?.provider === provider && lastStarted.platformModel) {
-    const remembered = listed(lastStarted.platformModel);
-    // 记住的平台模型已从目录下架时**继续往下走**,❌ 不在这里定格成 null:那会跳过下面的
-    // 凭据兜底档,把用户重新送回一条判得出无凭据的自家默认 —— 恰是本档要救的那类人。
-    if (remembered) return remembered;
-  }
-  // 用户上次选了自家模型,有凭据或尚不能判定时沿用；无凭据仍走原来的可用性规则。
-  if (keepsRememberedHarness(provider, lastStarted, harnessDefaultUncredentialed)) return null;
-  const agentDefault = listed(catalog.agentDefault?.modelId);
-  if (agentDefault) return agentDefault;
-  const providerDefault = listedProviderDefault(provider, listed);
-  if (providerDefault) return providerDefault;
-  // ⚠️ 这一档刻意**不**给「上次记录里有自家模型」让路:记录写在**会话创建成功**那一刻,
-  //    而 #4956 的死法发生在创建之后的第一次模型调用 —— 踩过一次坑的用户记录里躺着的
-  //    正是那个死模型,给它让路等于把受害者永远钉在死路上。真正该让路的情形
-  //    (恢复的模型有凭据/判不出)由入参本身表达:凭据判读作用于将要预选的那个模型。
-  if (harnessDefaultUncredentialed) return usable[0]?.id ?? null;
-  return null;
-}
+  const last = provider && lastStarted?.provider === provider ? lastStarted : null;
+  const remembered = listed(last?.platformModel);
+  if (remembered) return remembered;
+  // Keep a remembered harness choice while it can run. A retired platform model falls through.
+  if (last?.model && !last.platformModel && !harnessDefaultUncredentialed) return null;
 
-function keepsRememberedHarness(
-  provider: AgentProviderId | null,
-  lastStarted: LastStartedSessionConfiguration | null,
-  harnessDefaultUncredentialed: boolean,
-): boolean {
-  return !!(provider && lastStarted?.provider === provider && lastStarted.model && !lastStarted.platformModel && !harnessDefaultUncredentialed);
-}
-
-function listedProviderDefault(
-  provider: AgentProviderId | null,
-  listed: (modelId: string | null | undefined) => string | null,
-): string | null {
-  const factoryDefault = listed(provider ? DEFAULT_PLATFORM_MODEL_BY_PROVIDER[provider] : null);
-  if (factoryDefault) return factoryDefault;
-  if (provider && DEFAULT_PLATFORM_MODEL_BY_PROVIDER[provider]) {
-    const freeDefault = listed(DEFAULT_FREE_PLATFORM_MODEL);
-    if (freeDefault) return freeDefault;
-  }
-  return null;
+  const factory = provider ? DEFAULT_PLATFORM_MODEL_BY_PROVIDER[provider] : undefined;
+  return listed(catalog.agentDefault?.modelId) ?? listed(factory)
+    ?? (factory ? listed(DEFAULT_FREE_PLATFORM_MODEL) : null)
+    ?? (harnessDefaultUncredentialed ? usable.at(0)?.id ?? null : null);
 }
 
 /**
@@ -365,7 +336,7 @@ export function composerPermissionModeOptions({
   const canonicalPermissions = state.permissionOptions ? Object.fromEntries(state.permissionOptions.available.map(({ id, ...choice }) => [id, choice])) : null;
   const localizedPermissions = localizePermissionModeOptions(canonicalPermissions, translate, selectedAgentName, state.permissionModeMap);
   const permissionModeOptions = showAutoApproveToggle && canToggleAutoApprove
-    ? Object.fromEntries(Object.entries(localizedPermissions ?? {}).map(([id, choice]) => [classifyProviderPermissionMode(id, state.permissionModeMap) ?? id, choice]))
+    ? Object.fromEntries(Object.entries(localizedPermissions ?? {}).map(([id, choice]) => [classifyProviderPermissionMode(id, state.permissionModeMap), choice]))
     : null;
   return permissionModeOptions;
 }
