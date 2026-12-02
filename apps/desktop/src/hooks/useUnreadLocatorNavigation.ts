@@ -26,16 +26,7 @@ function findVisibleUnreadMessageRow(
   return row && isVisibleWithinSurface(row, surface) ? row : null
 }
 
-type UnreadLocatorNavigationInput = {
-  activeChatId: string | null
-  navigationTarget?: boolean
-  enabled?: boolean
-  onNavigate?: () => void
-  scrollerRef: RefObject<HTMLElement | null>
-  revealMessage: (messageId: string, commit?: UnreadLocatorCommit) => Promise<void>
-  setFlashMessageId: (id: string | null) => void
-  flashTimerRef: MutableRefObject<ReturnType<typeof setTimeout> | null>
-}
+type UnreadLocatorNavigationInput = Parameters<typeof useUnreadLocatorNavigation>[0]
 
 function matchUnreadReveal(event: Event, activeChatId: string | null, navigationTarget: boolean, scrollerRef: UnreadLocatorNavigationInput['scrollerRef']): UnreadMessageRevealRequest | undefined {
   const detail = (event as CustomEvent<Partial<UnreadMessageRevealRequest>>).detail
@@ -71,7 +62,16 @@ function completeUnreadReveal(pending: UnreadMessageRevealRequest, { currentChat
 }
 
 /** Unread navigation uses the same pre-paint anchor landing as source-message navigation. */
-export function useUnreadLocatorNavigation(input: UnreadLocatorNavigationInput): boolean {
+export function useUnreadLocatorNavigation(input: {
+  activeChatId: string | null
+  navigationTarget?: boolean
+  enabled?: boolean
+  onNavigate?: () => void
+  scrollerRef: RefObject<HTMLElement | null>
+  revealMessage: (messageId: string, commit?: UnreadLocatorCommit) => Promise<void>
+  setFlashMessageId: (id: string | null) => void
+  flashTimerRef: MutableRefObject<ReturnType<typeof setTimeout> | null>
+}): boolean {
   const { activeChatId, navigationTarget = false, enabled = true, onNavigate, scrollerRef,
     revealMessage, setFlashMessageId, flashTimerRef } = input
   const [pending, setPending] = useState<UnreadMessageRevealRequest | null>(null)
