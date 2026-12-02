@@ -19,7 +19,9 @@ type VersionLayout = { home: string; versions: string; version: string }
 type VersionFlight = { promise: Promise<void>; ready: boolean }
 
 type ServerTransition = { from: string; to: string; fromDir: string; toDir: string; switchedAt: number; request?: number }
-const dataDir = (home: string) => path.join(home, 'data')
+const rolledBack = () => new ServerPackageDeferredError(
+  'Server package previously failed and was rolled back; waiting for another release',
+)
 
 export function pointCurrent(home: string, versionDir: string): void {
   assertPackageEnvironment(home, versionDir)
@@ -36,82 +38,66 @@ export function createServerVersionLifecycle(options: {
   const { layout } = options
   const flights = new Map<string, VersionFlight>()
   const held = new Map<string, string>()
-  const ready = (version: string): boolean => flights.get(version)?.ready === true
-    && fs.existsSync(path.join(layout.versions, version, 'bin', 'gugu-server'))
-  const requireBoot = (version: string): void => {
-    if (!ready(version)) throw new Error('Target version has not passed account boot verification')
-  }
-  const reclaim = () => reclaimServerVersions(layout, flights, held, () => options.running?.() ?? [])
+  const binaryFor = (version: string) => path.join(layout.versions, version, 'bin', 'gugu-server')
+  const ready = (version: string): boolean => flights.get(version)?.ready === true && fs.existsSync(binaryFor(version))
   return {
     ready,
     hold(owner: string, version: string | null): void { if (version) held.set(owner, version); else held.delete(owner) },
     async stage(version: string, work: () => Promise<unknown>): Promise<void> {
       const existing = flights.get(version)
-      if (existing && (!existing.ready || fs.existsSync(path.join(layout.versions, version, 'bin', 'gugu-server')))) return existing.promise
+      if (existing && (!existing.ready || ready(version))) return existing.promise
       // The lease is installed before any await. Both consumers share this exact in-flight operation.
-      let resolve!: () => void
-      let reject!: (error: unknown) => void
-      const flight = new Promise<void>((ok, fail) => { resolve = ok; reject = fail })
-      const stage = { promise: flight, ready: false }
+      const { promise, resolve, reject } = Promise.withResolvers<void>()
+      const stage = { promise, ready: false }
       flights.set(version, stage)
       try {
         Promise.resolve(work())
           .then(() => assertPackageEnvironment(layout.home, path.join(layout.versions, version)))
-          .then(() => Promise.resolve((options.verifyBoot ?? checkAccountBoot)(path.join(layout.versions, version, 'bin', 'gugu-server')))
+          .then(() => Promise.resolve((options.verifyBoot ?? checkAccountBoot)(binaryFor(version)))
             .catch((error: unknown) => { throw new AccountBootRejectedError(error instanceof Error ? error.message : String(error)) }))
           .then(() => { stage.ready = true; resolve() }, reject)
       } catch (error) { reject(error) }
-      try { await flight } catch (error) {
+      try { await promise } catch (error) {
         if (flights.get(version) === stage) flights.delete(version)
         throw error
       }
     },
-    switchSupervisor(marker: ServerTransition, beforeSwitch: () => void): void {
-      if (isServerPackageBad(layout.home, marker.to)) throw new ServerPackageDeferredError('Server package previously failed and was rolled back; waiting for another release')
-      requireBoot(marker.to)
-      switchVerifiedServerPackage(layout, marker, beforeSwitch)
+    switchSupervisor({ from, to, toDir, request }: ServerTransition, beforeSwitch: () => void): void {
+      const { home } = layout
+      if (isServerPackageBad(home, to)) throw rolledBack()
+      if (!ready(to)) throw new Error('Target version has not passed account boot verification')
+      assertPackageEnvironment(home, toDir)
+      writePendingVerify(home, { from, to, attempts: 0, ...(request !== undefined ? { request } : {}) })
+      try {
+        createServerUpdateStateWriter(home).set('switching', to)
+        beforeSwitch()
+        pointCurrent(home, toDir)
+      } catch (error) {
+        fs.rmSync(path.join(home, 'data/pending-verify.json'), { force: true })
+        throw error
+      }
+      // The new run releases its own publication lease after taking the home lock.
     },
-    reclaim,
+    reclaim(): string[] {
+      const { home, versions, version } = layout
+      const previous = readUpdateRecord(home)?.previous
+      // Legacy pins are used only during the transition.
+      const legacy = previous ? null : readVersionPin(path.join(home, 'data'))
+      if (!previous && !legacy) return []
+      const keep = new Set([version,
+        ...[...flights].filter(([, stage]) => !stage.ready).map(([stagedVersion]) => stagedVersion),
+        ...held.values(), ...(options.running?.() ?? [])])
+      if (previous) keep.add(previous)
+      if (legacy) { keep.add(legacy.version); if (legacy.previous) keep.add(legacy.previous) }
+      try { keep.add(path.basename(fs.realpathSync(path.join(home, 'current')))) } catch { return [] }
+      const pending = readPendingVerify(home)
+      if (pending) { keep.add(pending.from); keep.add(pending.to) }
+      // install.sh publishes its lease before the target appears. Recheck at deletion.
+      const removed = pruneVersions(versions, keep, candidate => fs.existsSync(path.join(versions, '.prepared', candidate)))
+      for (const candidate of removed) flights.delete(candidate)
+      return removed
+    },
   }
-}
-
-function reclaimServerVersions(
-  layout: VersionLayout,
-  flights: Map<string, VersionFlight>,
-  held: ReadonlyMap<string, string>,
-  running: () => Iterable<string>,
-): string[] {
-  const previous = readUpdateRecord(layout.home)?.previous
-  // A legacy verified pin is read only for reclamation during the transition.
-  const legacy = previous ? null : readVersionPin(dataDir(layout.home))
-  if (!previous && !legacy) return []
-  const keep = new Set([layout.version,
-    ...[...flights].filter(([, stage]) => !stage.ready).map(([version]) => version),
-    ...held.values(), ...running()])
-  if (previous) keep.add(previous)
-  if (legacy) { keep.add(legacy.version); if (legacy.previous) keep.add(legacy.previous) }
-  try { keep.add(path.basename(fs.realpathSync(path.join(layout.home, 'current')))) } catch { return [] }
-  const pending = readPendingVerify(layout.home)
-  if (pending) { keep.add(pending.from); keep.add(pending.to) }
-  // install.sh publishes this lease BEFORE its target directory becomes visible. Recheck at deletion.
-  const removed = pruneVersions(layout.versions, keep, version => fs.existsSync(path.join(layout.versions, '.prepared', version)))
-  for (const version of removed) flights.delete(version)
-  return removed
-}
-
-function switchVerifiedServerPackage(layout: VersionLayout, marker: ServerTransition, beforeSwitch: () => void): void {
-  assertPackageEnvironment(layout.home, marker.toDir)
-  writePendingVerify(layout.home, { from: marker.from, to: marker.to, attempts: 0,
-    ...(marker.request !== undefined ? { request: marker.request } : {}) })
-  try {
-    createServerUpdateStateWriter(layout.home).set('switching', marker.to)
-    beforeSwitch()
-    pointCurrent(layout.home, marker.toDir)
-  } catch (error) {
-    fs.rmSync(path.join(layout.home, 'data/pending-verify.json'), { force: true })
-    throw error
-  }
-  // The new run releases its own publication lease after taking the home lock.
 }
 
 /** Controller handoff shares verification, pending attempts and the installation update record. */
@@ -124,9 +110,8 @@ export async function activateServerPackage(home: string, directory: string, opt
   const versions = fs.realpathSync(path.join(home, 'versions'))
   const target = fs.realpathSync(directory)
   if (path.dirname(target) !== versions) throw new Error('Candidate is outside the installation')
-  if (isServerPackageBad(home, path.basename(target))) {
-    throw new ServerPackageDeferredError('Server package previously failed and was rolled back; waiting for another release')
-  }
+  const to = path.basename(target)
+  if (isServerPackageBad(home, to)) throw rolledBack()
   const current = path.join(home, 'current')
   const previous = fs.existsSync(current) ? fs.realpathSync(current) : target
   if (options.migrateFrom && !/^[0-9][A-Za-z0-9.-]*$/.test(options.migrateFrom)) throw new Error('Invalid legacy migration version')
@@ -135,12 +120,12 @@ export async function activateServerPackage(home: string, directory: string, opt
   assertPackageEnvironment(home, from)
   const layout = { home, versions, version: path.basename(from) }
   const lifecycle = createServerVersionLifecycle({ layout, verifyBoot: options.verifyBoot })
-  await lifecycle.stage(path.basename(target), async () => {})
+  await lifecycle.stage(to, async () => {})
   if (target === previous) return
-  createServerUpdateStateWriter(home).set('ready', path.basename(target))
+  createServerUpdateStateWriter(home).set('ready', to)
   const busy = options.isBusy ?? (() => { const account = readServerAccount(); return Boolean(account?.signedIn && activityProof(account.dataDir) !== 'idle') })
   if (legacyGuardActive(home)) throw new ServerPackageDeferredError('The legacy upgrade guard still owns the current transition')
   if (busy()) throw new ServerPackageDeferredError('Accounts are no longer idle; package activation was deferred')
-  lifecycle.switchSupervisor({ from: path.basename(from), to: path.basename(target), fromDir: from,
+  lifecycle.switchSupervisor({ from: layout.version, to, fromDir: from,
     toDir: target, switchedAt: Date.now() }, options.beforeSwitch ?? (() => {}))
 }
