@@ -34,7 +34,7 @@ import {
   buildIssueMentionHiddenContext,
   issueMentionToken,
 } from '@shared/core/issues/issue-context';
-import type { CreateSessionParams } from '@shared/core/sessions/create-session';
+import type { CreateSessionError, CreateSessionParams } from '@shared/core/sessions/create-session';
 import { assertValidAutomationInput } from '../repo';
 import {
   markRunStartingAgent,
@@ -136,6 +136,85 @@ export function automationInitialSession(
   };
 }
 
+function preparationRunFailure(error: CreateSessionError): Parameters<typeof markRunFailed>[1] {
+  switch (error.type) {
+    case 'project-not-found':
+      return { step: 'create_session', code: 'project_not_found' };
+    case 'provision-failed':
+      return { step: 'create_session', code: 'provision_failed', message: error.message };
+    // @@@5173 引擎起不来 ⇒ 会话根本没建。自动化跑到这里要记下是哪一种:
+    // 正在被替换的下次触发多半就好了,真没装的每次都会失败 —— 落进 unknown 就把这个区别丢了。
+    case 'harness-unavailable':
+      return { step: 'create_session', code: `harness_${error.reason}`, message: error.detail };
+    case 'provision-timeout':
+      return {
+        step: 'create_session',
+        code: 'provision_timeout',
+        message: String(error.timeoutMs),
+      };
+    default:
+      return { step: 'create_session', code: 'unknown' };
+  }
+}
+
+async function launchAutomationSession({
+  sessionId,
+  projectId,
+  sessionRuntime,
+  initialSession,
+  run,
+  onStepCompleted,
+}: {
+  sessionId: string;
+  projectId: string;
+  sessionRuntime: Parameters<typeof launchCreatedSession>[0]['runtime'];
+  initialSession: InitialSessionDocument;
+  run: AutomationRun;
+  onStepCompleted: OnStepCompleted;
+}): Promise<Result<{ sessionId: string }, string>> {
+  const launching = await markRunLaunchingSession(run.id, Date.now());
+  onStepCompleted(launching);
+
+  // 挂工作区、起 agent:与别的机器 / 手机建会话同一份(`launchCreatedSession`)。
+  // 工作区挂好的那一刻就是运行记录里「在建会话」这一步的起点。
+  let setupFailure: string | undefined;
+  const launched = await launchCreatedSession({
+    sessionId,
+    projectId,
+    runtime: sessionRuntime,
+    launchWorkspace: async () => {
+      const provision = await sessionService.provisionWorkspace(sessionId);
+      if (!provision.success) {
+        if (provision.error.type === 'setup-failed') setupFailure = provision.error.message;
+        return provision;
+      }
+      const creatingConv = await markRunStartingAgent(run.id, Date.now());
+      onStepCompleted(creatingConv);
+      return provision;
+    },
+  });
+  if (!launched.ok) {
+    // 会话行已经写下了:它照样打得开(spec session-always-openable),没起来的原因记在会话上,
+    // 打开时转录末尾那一行说清、可以再试一次 —— 与别的机器建会话同一个原因码表。
+    recordStartFailure(
+      sessionId,
+      classifyCreateFailure(launched.code, launched.detail, {
+        platformModel: !!initialSession.platformModel,
+      })
+    );
+    const failed = await markRunFailed(
+      run.id,
+      launched.code === 'provision_failed'
+        ? { step: 'launch_session', code: 'provision_failed', message: setupFailure }
+        : { step: 'start_agent', code: isAgentHomeImportCode(launched.code) ? launched.code : 'failed', message: launched.detail }
+    );
+    onStepCompleted(failed);
+    return err(launched.code === 'provision_failed' ? 'provision_failed' : launched.detail);
+  }
+
+  return ok({ sessionId });
+}
+
 export async function executeSessionCreate(
   automation: Automation,
   run: AutomationRun,
@@ -208,34 +287,7 @@ export async function executeSessionCreate(
     const prepared = await prepareCreateSession(createSessionParams);
     if (!prepared.success) {
       const error = prepared.error;
-      let runError: Parameters<typeof markRunFailed>[1];
-      switch (error.type) {
-        case 'project-not-found':
-          runError = { step: 'create_session', code: 'project_not_found' };
-          break;
-        case 'provision-failed':
-          runError = { step: 'create_session', code: 'provision_failed', message: error.message };
-          break;
-        // @@@5173 引擎起不来 ⇒ 会话根本没建。自动化跑到这里要记下是哪一种:
-        // 正在被替换的下次触发多半就好了,真没装的每次都会失败 —— 落进 unknown 就把这个区别丢了。
-        case 'harness-unavailable':
-          runError = {
-            step: 'create_session',
-            code: `harness_${error.reason}`,
-            message: error.detail,
-          };
-          break;
-        case 'provision-timeout':
-          runError = {
-            step: 'create_session',
-            code: 'provision_timeout',
-            message: String(error.timeoutMs),
-          };
-          break;
-        default:
-          runError = { step: 'create_session', code: 'unknown' };
-      }
-      const failed = await markRunFailed(run.id, runError);
+      const failed = await markRunFailed(run.id, preparationRunFailure(error));
       onStepCompleted(failed);
       return err(error.type);
     }
@@ -246,47 +298,14 @@ export async function executeSessionCreate(
     });
     finalizeCreateSession(prepared.data, convRow);
 
-    const launching = await markRunLaunchingSession(run.id, Date.now());
-    onStepCompleted(launching);
-
-    // 挂工作区、起 agent:与别的机器 / 手机建会话同一份(`launchCreatedSession`)。
-    // 工作区挂好的那一刻就是运行记录里「在建会话」这一步的起点。
-    let setupFailure: string | undefined;
-    const launched = await launchCreatedSession({
+    return await launchAutomationSession({
       sessionId,
       projectId,
-      runtime: sessionRuntime,
-      launchWorkspace: async () => {
-        const provision = await sessionService.provisionWorkspace(sessionId);
-        if (!provision.success) {
-          if (provision.error.type === 'setup-failed') setupFailure = provision.error.message;
-          return provision;
-        }
-        const creatingConv = await markRunStartingAgent(run.id, Date.now());
-        onStepCompleted(creatingConv);
-        return provision;
-      },
+      sessionRuntime,
+      initialSession,
+      run,
+      onStepCompleted,
     });
-    if (!launched.ok) {
-      // 会话行已经写下了:它照样打得开(spec session-always-openable),没起来的原因记在会话上,
-      // 打开时转录末尾那一行说清、可以再试一次 —— 与别的机器建会话同一个原因码表。
-      recordStartFailure(
-        sessionId,
-        classifyCreateFailure(launched.code, launched.detail, {
-          platformModel: !!initialSession.platformModel,
-        })
-      );
-      const failed = await markRunFailed(
-        run.id,
-        launched.code === 'provision_failed'
-          ? { step: 'launch_session', code: 'provision_failed', message: setupFailure }
-          : { step: 'start_agent', code: isAgentHomeImportCode(launched.code) ? launched.code : 'failed', message: launched.detail }
-      );
-      onStepCompleted(failed);
-      return err(launched.code === 'provision_failed' ? 'provision_failed' : launched.detail);
-    }
-
-    return ok({ sessionId });
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     const code = error instanceof Error && 'code' in error && isAgentHomeImportCode(error.code) ? error.code : 'unknown';
