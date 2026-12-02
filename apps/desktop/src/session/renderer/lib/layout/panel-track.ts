@@ -97,8 +97,9 @@ export class PanelTrack {
   private starts = new Map<string, number>(); private progress = 0;
   private readonly landings = new Set<() => void>();
   /**
-   * The edges between its slots are lines (TrackCut's two cards meet at the divider): a page coming or going fades whole,
-   * ❌ at that edge (a soft edge there shows what is under the cards as a band beside the line).
+   * The edges between its slots are lines (TrackCut's two cards meet at the divider): a page coming or going slides in
+   * and out with its edge, opaque. ❌ a soft edge (what is under the cards shows as a band beside the line), ❌ a fade of
+   * the whole page (the card is see-through while it comes, the window's surface tints it).
    */
   hardEdges = false;
   // the windows that are sheets in the move under way: one turned round part-way is still a sheet
@@ -292,7 +293,7 @@ export class PanelTrack {
     // focus as it does (a page's address bar).
     if (role === 'held' && start < PANEL_LANDED_PX) appearing.push(nodes.window);
     else { nodes.window.style.transform = ''; nodes.window.inert = false; }
-    if (faded && held && role !== 'held') {
+    if (faded && held && role !== 'held' && !this.hardEdges) {
       move.push(nodes.window.animate({ opacity: [clamp01(start / held), clamp01(end / held)] }, MOVE));
     }
   }
