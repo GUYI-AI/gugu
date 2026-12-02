@@ -3,6 +3,7 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { InSettingsPanelProvider, PageHeader, PageScopeProvider } from '@renderer/lib/components/page-header'
+import '@renderer/index.css'
 
 let host: HTMLDivElement
 let root: Root
@@ -35,4 +36,20 @@ it('retains the device scope and status next to header actions inside settings',
   expect(host.querySelectorAll('h2')).toHaveLength(0)
   expect(host.querySelector('[data-slot="page-scope"]')?.textContent).toContain('This device')
   expect(host.querySelector('[data-slot="page-status"]')?.textContent).toBe('Online')
+})
+
+it('honors independent scope and status overrides on a sticky page heading', async () => {
+  const scope = { control: <button>This device</button>, status: <span>Online</span> }
+  root.render(<PageScopeProvider value={scope}>
+    <PageHeader title="Subscriptions" scope={null} status={<span>Refreshing</span>} sticky />
+  </PageScopeProvider>)
+  await until('the overridden status is displayed', () => host.querySelector('[data-slot="page-status"]')?.textContent === 'Refreshing')
+  expect(host.querySelector('[data-slot="page-scope"]')).toBeNull()
+  expect(getComputedStyle(host.querySelector('h2')!.closest('.sticky')!).position).toBe('sticky')
+
+  root.render(<PageScopeProvider value={scope}>
+    <PageHeader title="Subscriptions" status={null} sticky />
+  </PageScopeProvider>)
+  await until('the inherited scope returns', () => host.querySelector('[data-slot="page-scope"]')?.textContent === 'This device')
+  expect(host.querySelector('[data-slot="page-status"]')).toBeNull()
 })
