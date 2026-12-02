@@ -1079,6 +1079,7 @@ function renderMainShell(view: ShellView) {
     handleOpenSessionpageAgentFile,
   } = view
   const { height, position, left, background, paddingTop } = shellViewportGeometry(mobile)
+  const desktopSessionHost = !mobile && sessionHostAvailable
   return (
     <PhoneViewportShell mobile={mobile}
       ref={shellRootRef}
@@ -1101,6 +1102,7 @@ function renderMainShell(view: ShellView) {
         paddingTop,
       }}
     >
+      {(mobile || !sessionHostAvailable) && <PhoneMessageSearch />}
       {mobile && <UpdateBanner />}
       {!mobile && (
         // 界面减法: no far-left rail; its places are in my menu, at the foot of the session page's sidebar.
@@ -1141,19 +1143,19 @@ function renderMainShell(view: ShellView) {
       {renderShellWindowControls(view)}
       {/* 把登录的人(及已下线的个人助理)发布给会话页(lib/shellIdentity.ts)。 */}
       <FeedbackHost />
-      {!mobile && sessionHostAvailable && (
+      {desktopSessionHost && (
         <ShellIdentityHost />
       )}
       {/* gugu-dev#181 项目块、对话块里的对话:会话页留格子(lib/shellSlots.ts 的 chat:<id>),这里画进去。 */}
       {(mobile || sessionHostAvailable) && <OwnedAgentResourcesHost ownerId={user.id} mobile={mobile} />}
-      {!mobile && sessionHostAvailable && (
+      {desktopSessionHost && (
         <ChatSlotHost
           onOpenUserChat={slotOpenProfileChat}
           onOpenSessionpageAgentFile={handleOpenSessionpageAgentFile}
         />
       )}
       {/* #1925 An App's main page beside its bound conversation: the session page leaves the column, the native conversation is drawn here. */}
-      {!mobile && sessionHostAvailable && (
+      {desktopSessionHost && (
         <AppConversationSurfaceHost visible={screenTab === 'tasks'} onOpenUserChat={slotOpenProfileChat} onOpenSessionpageAgentFile={handleOpenSessionpageAgentFile} />
       )}
       {!sessionHostAvailable && <SessionModalHost />}
@@ -1511,8 +1513,6 @@ export function MainLayout({
     <ShellTabContext.Provider value={shellTab}>
     <ContactsProvider active={effectsActive}>
       <DevicesProvider active={effectsActive}>
-        {/* The search panel's host where the task workspace's modal is not on screen: the phone shell, or no workspace at all. */}
-        {(mobile || !platform.capabilities.sessionHost) && <PhoneMessageSearch />}
         <InnerLayout
           user={user}
           effectsActive={effectsActive}
