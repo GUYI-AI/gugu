@@ -53,7 +53,7 @@ function astResults(results) {
 }
 
 const increased = entry => `${entry.file}: ${entry.rule} ${entry.baselineCount} -> ${entry.count}`
-const decreased = entry => `${entry.file}: ${entry.rule} ${entry.count} -> ${entry.actualCount}; run node scripts/checks/eslint-cached.mts prune`
+const decreased = entry => `Warning: ${entry.file}: ${entry.rule} ${entry.count} -> ${entry.actualCount}; run node scripts/checks/eslint-cached.mts prune`
 
 function baselineFromRef(ref) {
   const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
@@ -122,9 +122,8 @@ async function main(argv) {
 
   const { entries, blocked, files, lintFailed } = await lintFiles(targets, values)
   const { added, stale } = compareCountBaseline(entries, full ? baseline : baseline.filter(entry => files.has(entry.file)), ruleCountKey)
-  const failures = [...blocked]
-  if (mode !== 'init') failures.push(...added.map(increased))
-  if (mode === 'check') failures.push(...stale.map(decreased))
+  const failures = mode === 'init' ? blocked : [...blocked, ...added.map(increased)]
+  if (mode === 'check' && stale.length) console.warn(stale.map(decreased).join('\n'))
   if (failures.length) console.error(failures.join('\n'))
   if (lintFailed || failures.length) {
     process.exitCode = 1

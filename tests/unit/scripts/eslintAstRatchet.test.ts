@@ -66,22 +66,48 @@ describe('ESLint syntax ratchets', () => {
       { rule: 'renderer-main-import', file: testFile, count: 1 },
       { rule: 'test-tmp-path', file: testFile, count: 2 },
     ])
-    expect(lint()).toMatchObject({ status: 0 })
-    expect(lint()).toMatchObject({ status: 0 })
-    write(testFile, 'type Remaining = any')
+    expect(lint()).toEqual({ status: 0, output: '' })
+    expect(lint()).toEqual({ status: 0, output: '' })
+  }, 20_000)
+
+  test('warns when a count decreases and lets prune record the reduction', () => {
+    write(testFile, 'type First = any; type Second = any')
+    expect(lint('init').status).toBe(0)
+    write(testFile, 'type First = any')
+
     const stale = lint()
-    expect(stale.status).toBe(1)
-    expect(stale.output).toContain(`${testFile}: cast-any 2 -> 0`)
-    expect(lint('prune')).toMatchObject({ status: 0 })
-    expect(lint()).toMatchObject({ status: 0 })
+    expect(stale.status).toBe(0)
+    expect(stale.output).toContain(`Warning: ${testFile}: explicit-any 2 -> 1; run node scripts/checks/eslint-cached.mts prune`)
+    expect(JSON.parse(readFileSync(join(root, baseline), 'utf8'))).toEqual([
+      { rule: 'explicit-any', file: testFile, count: 2 },
+    ])
+    expect(lint('prune').status).toBe(0)
+    expect(JSON.parse(readFileSync(join(root, baseline), 'utf8'))).toEqual([
+      { rule: 'explicit-any', file: testFile, count: 1 },
+    ])
+    expect(lint()).toEqual({ status: 0, output: '' })
+  }, 20_000)
+
+  test('accepts an unchanged count silently', () => {
+    write(testFile, 'type First = any')
+    expect(lint('init').status).toBe(0)
+    write(testFile, 'type Renamed = any')
+    expect(lint()).toEqual({ status: 0, output: '' })
+  })
+
+  test('rejects an increased count even with an inline disable', () => {
+    write(testFile, 'type First = any')
+    expect(lint('init').status).toBe(0)
     write(testFile, `
-      type Remaining = any
+      type First = any
       // eslint-disable-next-line gugu-ast/syntax
       type Added = any
     `)
-    const added = lint('prune')
-    expect(added.status).toBe(1)
-    expect(added.output).toContain(`${testFile}: explicit-any 1 -> 2`)
+    for (const mode of ['check', 'prune']) {
+      const added = lint(mode)
+      expect(added.status).toBe(1)
+      expect(added.output).toContain(`${testFile}: explicit-any 1 -> 2`)
+    }
   }, 20_000)
 
   test('blocks renderer value imports and feed config directly', () => {
