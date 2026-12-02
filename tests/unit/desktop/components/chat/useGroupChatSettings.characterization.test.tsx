@@ -18,7 +18,7 @@ function settingsRow(name: string): GroupChatSettings {
     my_role: 'owner', can_manage: true, can_dissolve: true, can_archive_topic: false,
     group_prompt: null, default_agent_type: null, join_token: null, description: null,
     max_members: 100, allow_member_invite: false, invite_link_enabled: false, agent_join_approval: false,
-    join_mode: 'approval', hide_history: false, avatar_url: null, is_discoverable: false,
+    join_mode: 'approval', avatar_url: null, is_discoverable: false,
     agent_flood_threshold: null, agent_flood_threshold_effective: 5,
   }
 }

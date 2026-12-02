@@ -6,7 +6,7 @@ import type { SessionpageSessionOptionsWithMenu } from '@main/core/session-timel
 import type { ModelSwitchPlan } from '@renderer/features/sessions/session-config/model-switch-plan'
 import type { SessionReloadConfirm } from '@renderer/features/sessions/session-reload-confirm'
 import type { Reading } from '@/lib/replica'
-import type { conversationOptionClient } from '@/components/assistant/assistantTimelineClient'
+import type { conversationOptionClient } from '@/components/session-watch/sessionTimelineClient'
 import { useConversationOptions } from '@/components/chat/useConversationOptions'
 
 type Options = SessionpageSessionOptionsWithMenu
@@ -28,7 +28,7 @@ const io = vi.hoisted(() => {
   }
 })
 
-vi.mock('@/components/assistant/assistantTimelineClient', () => ({
+vi.mock('@/components/session-watch/sessionTimelineClient', () => ({
   conversationOptionClient: () => ({ read: io.read, set: io.set, reload: io.reload }),
 }))
 vi.mock('@/lib/replica', async (importOriginal) => ({

@@ -88,7 +88,7 @@ it('keeps the cloud preview when native text predates clearing or lacks activity
     session('legacy', { nativeLastMessage: { text: 'unclassified text', at: cleared } }),
   ])
   const ownedChat = chat({
-    kind: 'ai', peer_user_id: 'owned-agent', conversation_cleared_at: latest,
+    kind: 'dm', peer_user_id: 'owned-agent', conversation_cleared_at: latest,
     last_message_preview: 'current cloud reply', calls: 1,
   })
   await harness.render(<Probe chats={[ownedChat]} />)

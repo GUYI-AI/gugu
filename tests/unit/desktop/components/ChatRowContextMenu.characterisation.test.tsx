@@ -58,7 +58,7 @@ const { ChatRowContextMenu } = await import('@/components/chat/ChatRowContextMen
 function chat(overrides: Partial<ChatItem> = {}): ChatItem {
   return {
     id: 'chat', kind: 'group', status: 'active', name: 'Fixture Group', created_at: '2026-01-01',
-    last_message_at: null, last_message_preview: null, unread_count: 0, pinned_message_id: null,
+    last_message_at: null, last_message_preview: null, first_unread: null, first_call: null, calls: 0, pinned_message_id: null,
     last_read_seq: 0, next_message_seq: 1, ...overrides,
   }
 }
@@ -95,7 +95,7 @@ function button(action: string) {
 
 it('offers mark read for an unread descendant of the selected conversation', async () => {
   const row = chat()
-  mocks.chats = [row, chat({ id: 'child', kind: 'topic', source_chat_id: row.id, unread_count: 1 })]
+  mocks.chats = [row, chat({ id: 'child', kind: 'topic', source_chat_id: row.id, first_unread: { message_id: 'message', seq: 1 } })]
   await render(row)
   expect(button('mark-read')?.disabled).toBe(false)
   await act(async () => button('mark-read')!.click())
