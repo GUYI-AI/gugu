@@ -6,7 +6,7 @@ enum GuguIOSClosureComposition {
                      installation: @escaping () throws -> String,
                      prepare: @escaping (String) throws -> Bool,
                      hasUnattributedPush: @escaping () -> Bool) -> GuguIOSAccountClosure {
-        let bundle = Bundle.main.bundleIdentifier ?? "app.gugu.chat"
+        let bundle = Bundle.main.bundleIdentifier ?? "unidentified-ios-app"
         let slot = GuguIOSClosureAuthSlot(bundleIdentifier: bundle)
         let files = GuguIOSClosureFiles(root: root)
         let retirement = GuguIOSOwnerRetirementStore(directory: root.appendingPathComponent("retirement", isDirectory: true))
