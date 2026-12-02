@@ -555,15 +555,7 @@ function openPage(request: ExtensionCheckRequest): CheckPage {
     networkHosts: service.grantedHosts(installed.manifest.id),
     declaredHosts: installed.manifest.permissions?.network ?? [],
   });
-  // Where it opens (owner 10-13): a group's panel, a phone, or a tab of the session as wide as it is shown there now.
-  const widgetHeight = installed.manifest.contributes.tabs.find((tab) => tab.name === request.tabName)?.widget?.height;
-  const size: PictureSize = request.widget
-    ? { width: request.phone ? phoneWidgetWidth() : 420, height: request.widget.height ?? widgetHeight!, touch: request.phone === true, says: 'the widget slot, in the current theme' }
-    : request.phone
-    ? PHONE
-    : request.chatId
-      ? GROUP_PANEL
-      : taskPane(request.sessionId ? shownTabWidth(installed.manifest.id, request.tabName, request.sessionId) : null);
+  const size = checkPageSize(request, installed);
 
   const win = new BrowserWindow({
     show: false,
@@ -627,29 +619,7 @@ function openPage(request: ExtensionCheckRequest): CheckPage {
     reportBlockedNavigation(contents.id, url);
   });
   contents.on('console-message', (event) => {
-    const { level, message, sourceId, lineNumber } = event;
-    // Electron's own scripts (its sandbox bootstrap, its preload runner): what they say is the host failing to start the
-    // page, not the App — said to the agent apart, and to gugu's log (#7126).
-    if (sourceId.startsWith(ELECTRON_SCRIPT_PREFIX)) {
-      if (level !== 'error' && level !== 'warning') return;
-      (page.report.host ??= []).push({ level, message: `${message} (${sourceId}:${lineNumber})` });
-      log.warn('app_check: Electron failed while it started the page', { extensionId: request.extensionId, level, message, sourceId });
-      return;
-    }
-    const where = sourceLine(installed.manifest.id, installed.rootDir, sourceId, lineNumber);
-    const source = where?.source ?? (sourceId ? `${sourceId}:${lineNumber}` : undefined);
-    const at = { ...(source ? { source } : {}), ...(where?.line !== undefined ? { line: where.line } : {}) };
-    // Chromium prints what the page threw as a console error: "Uncaught …" / "Uncaught (in promise) …".
-    if (level === 'error' && message.startsWith('Uncaught (in promise)')) {
-      page.report.errors.push({ kind: 'unhandledrejection', level: 'error', message, ...at });
-    } else if (level === 'error' && message.startsWith('Uncaught')) {
-      page.report.errors.push({ kind: 'uncaught', level: 'error', message, ...at });
-    } else if (level === 'error' || level === 'warning') {
-      page.report.console.push({ level, message: source ? `${message} (${source})` : message });
-    } else {
-      return;
-    }
-    changed();
+    recordCheckConsole(page, request.extensionId, installed, event, changed);
   });
   contents.on('render-process-gone', (_event, details) => {
     page.crash = `the page crashed (${details.reason})`;
@@ -660,6 +630,50 @@ function openPage(request: ExtensionCheckRequest): CheckPage {
   });
   contents.once('destroyed', stopWatching);
   return page;
+}
+
+function checkPageSize(request: ExtensionCheckRequest, installed: InstalledExtension): PictureSize {
+  // Where it opens (owner 10-13): a group's panel, a phone, or a tab of the session as wide as it is shown there now.
+  const widgetHeight = installed.manifest.contributes.tabs.find((tab) => tab.name === request.tabName)?.widget?.height;
+  return request.widget
+    ? { width: request.phone ? phoneWidgetWidth() : 420, height: request.widget.height ?? widgetHeight!, touch: request.phone === true, says: 'the widget slot, in the current theme' }
+    : request.phone
+    ? PHONE
+    : request.chatId
+      ? GROUP_PANEL
+      : taskPane(request.sessionId ? shownTabWidth(installed.manifest.id, request.tabName, request.sessionId) : null);
+}
+
+function recordCheckConsole(
+  page: CheckPage,
+  extensionId: string,
+  installed: InstalledExtension,
+  event: { level: string; message: string; sourceId: string; lineNumber: number },
+  changed: () => void,
+): void {
+  const { level, message, sourceId, lineNumber } = event;
+  // Electron's own scripts (its sandbox bootstrap, its preload runner): what they say is the host failing to start the
+  // page, not the App — said to the agent apart, and to gugu's log (#7126).
+  if (sourceId.startsWith(ELECTRON_SCRIPT_PREFIX)) {
+    if (level !== 'error' && level !== 'warning') return;
+    (page.report.host ??= []).push({ level, message: `${message} (${sourceId}:${lineNumber})` });
+    log.warn('app_check: Electron failed while it started the page', { extensionId: extensionId, level, message, sourceId });
+    return;
+  }
+  const where = sourceLine(installed.manifest.id, installed.rootDir, sourceId, lineNumber);
+  const source = where?.source ?? (sourceId ? `${sourceId}:${lineNumber}` : undefined);
+  const at = { ...(source ? { source } : {}), ...(where?.line !== undefined ? { line: where.line } : {}) };
+  // Chromium prints what the page threw as a console error: "Uncaught …" / "Uncaught (in promise) …".
+  if (level === 'error' && message.startsWith('Uncaught (in promise)')) {
+    page.report.errors.push({ kind: 'unhandledrejection', level: 'error', message, ...at });
+  } else if (level === 'error' && message.startsWith('Uncaught')) {
+    page.report.errors.push({ kind: 'uncaught', level: 'error', message, ...at });
+  } else if (level === 'error' || level === 'warning') {
+    page.report.console.push({ level, message: source ? `${message} (${source})` : message });
+  } else {
+    return;
+  }
+  changed();
 }
 
 function emptyReport(): ExtensionCheckReport {
