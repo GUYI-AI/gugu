@@ -39,12 +39,92 @@ import {
 import { platformCredentialGenerationForSession } from './sessionpage/sessionpage-platform-model'
 import { claudeSessionDelivery } from './sessionpage/claude-session-delivery'
 
+import type { RuntimeAuthProvider } from '@gugu/core'
+import { ptySessionCallerContext } from './sessionpage/session-surface'
+import { relayTurnLifecycleEvent, type TurnLifecycleEdge } from './sessionpage/turn-lifecycle-relay'
+import type { SessionpageMcpInjectorDeps } from './sessionpage-mcp-injector'
+
 // ❌ No value import of ./sessionpage/emdash-main-bridge: main.ts loads it by dynamic import; this file only names its type.
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 /** What each setter registers: its parameter without the `null` that clears it. */
 type EmdashPtySessionpageHook = NonNullable<Parameters<EmdashBridgeModule['setEmdashPtySessionpageHook']>[0]>
 type EmdashPtyChatStartupEnvelope = NonNullable<Parameters<EmdashBridgeModule['setEmdashPtyChatStartupEnvelope']>[0]>
 type EmdashPtySessionpageTeardown = NonNullable<Parameters<EmdashBridgeModule['setEmdashPtySessionpageTeardown']>[0]>
+
+interface DesktopSessionTuiContextDeps {
+  emdash: Pick<EmdashBridgeModule, 'emitSessionpageAgentEvent'>
+  provisionDeps: SessionpageProvisionDeps
+  readAuthProvider: () => RuntimeAuthProvider | null
+  getMcpHost: SessionpageMcpInjectorDeps['primaryGuguMcpHost']
+  sessionSocialBridge: SessionpageMcpInjectorDeps['sessionSocialBridge']
+  runLocalSessionAction: SessionpageMcpInjectorDeps['runLocalSessionAction']
+  getPlatformRecovery: SessionTuiHostContext['platformRecovery']
+  loadEmdashBridge: () => Pick<EmdashBridgeModule, 'recordFailedSessionDirectMessage'> | null
+  reportMissingProject: (message: string) => void
+}
+
+export function createDesktopSessionTuiHostContext(deps: DesktopSessionTuiContextDeps): SessionTuiHostContext {
+  const {
+    emdash, provisionDeps, readAuthProvider, getMcpHost, sessionSocialBridge, runLocalSessionAction,
+    getPlatformRecovery, loadEmdashBridge, reportMissingProject,
+  } = deps
+  // Sidecar-backed session-TUI legs (codex app-server, opencode serve) deliver over their own socket and
+  // publish turn boundaries back through this one relay; the host never writes to the PTY for them.
+  // 被打断的 stop 与等待边也走这一条;翻法只有 `relayTurnLifecycleEvent` 一处。
+  const sessionpageProvisionDeps = {
+    ...provisionDeps,
+    onTurnLifecycle: (
+      info: {
+        sessionId: string
+        providerId: string
+        projectId?: string | null
+      },
+      edge: TurnLifecycleEdge,
+    ) => {
+      if (!info.projectId) {
+        reportMissingProject(
+          `[sessionpage] cannot relay ${info.providerId} turn lifecycle without a project id: ${info.sessionId}`,
+        )
+        return
+      }
+      emdash.emitSessionpageAgentEvent(relayTurnLifecycleEvent(
+        edge,
+        {
+          sessionId: info.sessionId,
+          providerId: info.providerId,
+          projectId: info.projectId,
+        },
+        Date.now(),
+      ))
+    },
+  }
+  // Platform model quota applies to whatever session-page agent is starting, so it wraps the
+  // provider-specific hook rather than being repeated inside each branch. A provider that
+  // needs no divert still gets its argv back unchanged, plus the relay environment.
+  return {
+    provisionDeps: sessionpageProvisionDeps,
+    runtime(what) {
+      const authProvider = readAuthProvider()
+      if (!authProvider) throw new Error(`${what}:runtime auth provider 未就绪`)
+      return { authProvider, env: process.env }
+    },
+    mcpHost(what) {
+      const primaryGuguMcpHost = getMcpHost()
+      if (!primaryGuguMcpHost) throw new Error(`${what}:Gugu MCP host 未就绪`)
+      return primaryGuguMcpHost
+    },
+    socialBridge(info, host) {
+      const sessionContext = ptySessionCallerContext(info)
+      return sessionSocialBridge(host, info.sessionId, (action, auth, signal) => runLocalSessionAction(auth, sessionContext, action, signal), 'terminal')
+    },
+    platformRecovery: getPlatformRecovery,
+    recordFailedSessionDirectMessage(params, message, error) {
+      const emdash = loadEmdashBridge()
+      if (!emdash) throw new Error('opencode serve/attach: session-page bridge unavailable while surfacing first-turn failure')
+      emdash.recordFailedSessionDirectMessage(params, message, error)
+    },
+  }
+}
 
 export interface LandChatPageFirstTurnDeps {
   /** main.ts's `getSessionpageAuth` (`mainAccount.sessionpageAuth`), a const declared before landChatPageFirstTurn. */

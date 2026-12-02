@@ -35,7 +35,7 @@ import type {
   ChatViewOptions,
   TranscriptTurn,
 } from '@gugu/session-chat-ui';
-import { createElement, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createElement, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Hint } from '@/components/ui/Tooltip';
 import { FailedSendStatus } from '@/components/chat/FailedSendStatus';
@@ -120,13 +120,13 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   shownRef.current = shown;
 
   const viewRef = useRef<ChatView | null>(null);
-  const [tooltips, setTooltips] = useState<Parameters<NonNullable<ChatCommands['onTooltipMount']>>[0][]>([]);
+  const [tooltips, setTooltips] = useState<TranscriptTooltip[]>([]);
   const onTooltipMount = useCallback<NonNullable<ChatCommands['onTooltipMount']>>(target => {
     setTooltips(current => [...current, target]);
     return () => setTooltips(current => current.filter(entry => entry !== target));
   }, []);
 
-  const [inputFailures, setInputFailures] = useState<Parameters<NonNullable<ChatCommands['onInputSendFailureMount']>>[0][]>([]);
+  const [inputFailures, setInputFailures] = useState<TranscriptInputFailure[]>([]);
   const onInputSendFailureMount = useCallback<NonNullable<ChatCommands['onInputSendFailureMount']>>(target => {
     setInputFailures(current => [...current, target]);
     return () => setInputFailures(current => current.filter(entry => entry !== target));
@@ -138,13 +138,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
     root, message, commands: () => propsRef.current.commands,
     onSize: size => propsRef.current.state.session.setBodySize(message.id, size),
   }), []);
-  // A file the agent handed its owner is read where its session keeps it, by the session's own file read.
-  useEffect(() => {
-    const sessionId = props.commands?.conversationAgentSession?.(), read = props.commands?.readConversationFile;
-    if (!sessionId || !read) return;
-    return lendSessionFileReader(sessionId, async path =>
-      new Blob([await readWholeOpenedFile({ read, conversationId: sessionId, path })], { type: mimeTypeFromName(path) ?? '' }));
-  }, [props.commands]);
+  useTranscriptFileReader(props.commands);
 
   // 模块已经加载过(`loadChatUi`)就在 layout effect 里同步建视图:**第一次绘制之前**就有正文。❌ passive effect / 每次 import():
   // 先画一帧空容器、过几百 ms 才长出正文 —— 手机把它嵌在思考行里,一进页那一行先 0 高再撑开,
@@ -168,33 +162,9 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
       // 真机 A/B(chole/Windows,用 CDP Fetch 把那个 chunk 压 5s 模拟慢盘,切换间隔 ~120ms):
       // dev 上正文渲染的是 ALPHA、而选中的是 BRAVO;读最新 props 后两者都是 BRAVO。
       // 对照:同样压 5s、但等 7s 之后再切,dev 也是对的 —— 坏的是那段窗口,不是压测本身。
-      const p = propsRef.current;
-      const view = createChatView({
-        context: p.context,
-        state: p.state,
-        parent: ref.current,
-        shown: shownRef.current,
-        composer: p.composer,
-        composerPlacement: p.composerPlacement,
-        contentOverlay: p.contentOverlay,
-        stickToBottom: p.stickToBottom,
-        // The message stream's top edge fades like the chat column's (tokens.css .gg-scroll-top-fade).
-        class: p.class ? `gg-scroll-top-fade ${p.class}` : 'gg-scroll-top-fade',
-        contentClass: p.contentClass,
-        commands: { onCopyError, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, ...p.commands,
-          onRechargeCredits: billingLinksAvailable() ? p.commands?.onRechargeCredits ?? openCreditSettings : undefined, writeClipboardText },
-        padTop: p.padTop,
-        embedded: p.embedded,
-        // Thread stable wrappers that read from propsRef at call time — never stale.
-        onReachStart: p.onReachStart ? () => propsRef.current.onReachStart?.() : undefined,
-        onAtBottomChange: p.onAtBottomChange
-          ? (b: boolean) => propsRef.current.onAtBottomChange?.(b)
-          : undefined,
-        onActiveUserMessageVisibilityChange: p.onActiveUserMessageVisibilityChange
-          ? (v: boolean) => propsRef.current.onActiveUserMessageVisibilityChange?.(v)
-          : undefined,
-        onViewMounted: (v) => propsRef.current.onReady?.(v),
-      });
+      const view = createChatView(transcriptViewOptions(ref.current, shownRef.current, propsRef, {
+        onTooltipMount, onInputSendFailureMount, onMessageBodyMount,
+      }));
       createdView = view;
       viewRef.current = view;
     };
@@ -208,8 +178,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
       viewRef.current = null;
       if (hadView) propsRef.current.onDisposed?.();
     };
-     
-  }, []);
+  }, [onTooltipMount, onInputSendFailureMount, onMessageBodyMount]);
 
   useLayoutEffect(() => {
     viewRef.current?.setShown(shown);
@@ -230,9 +199,8 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
 
   // Push command callbacks reactively so inline functions are never stale.
   useEffect(() => {
-    viewRef.current?.setCommands({ onCopyError, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, ...props.commands,
-      onRechargeCredits: billingLinksAvailable() ? props.commands?.onRechargeCredits ?? openCreditSettings : undefined, writeClipboardText });
-  }, [props.commands]);
+    viewRef.current?.setCommands(transcriptCommands({ onTooltipMount, onInputSendFailureMount, onMessageBodyMount }, props.commands));
+  }, [onTooltipMount, onInputSendFailureMount, onMessageBodyMount, props.commands]);
 
   // Layout lives on the process-long context (measurement-coupled), not on the
   // view: applying it here rather than at createChatView keeps the preference
@@ -247,16 +215,77 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
     ref,
     style: { height: '100%', ...props.style },
     className: props.className,
-  }), tooltips.map((entry, index) => createPortal(entry.onOpenOriginal ? createElement(ConversationSourcePopover,
+  }), tooltips.map(renderTranscriptTooltip), inputFailures.map(entry => renderTranscriptInputFailure(entry, propsRef)));
+}
+
+type TranscriptTooltip = Parameters<NonNullable<ChatCommands['onTooltipMount']>>[0];
+type TranscriptInputFailure = Parameters<NonNullable<ChatCommands['onInputSendFailureMount']>>[0];
+type TranscriptMountCommands = Pick<ChatCommands, 'onTooltipMount' | 'onInputSendFailureMount' | 'onMessageBodyMount'>;
+
+function useTranscriptFileReader(commands: ChatCommands | undefined): void {
+  // A file the agent handed its owner is read where its session keeps it, by the session's own file read.
+  useEffect(() => {
+    const sessionId = commands?.conversationAgentSession?.(), read = commands?.readConversationFile;
+    if (!sessionId || !read) return;
+    return lendSessionFileReader(sessionId, async path =>
+      new Blob([await readWholeOpenedFile({ read, conversationId: sessionId, path })], { type: mimeTypeFromName(path) ?? '' }));
+  }, [commands]);
+}
+
+function transcriptViewOptions(parent: HTMLElement, shown: boolean, propsRef: RefObject<ChatTranscriptProps>,
+  mountCommands: TranscriptMountCommands): ChatViewOptions {
+  const p = propsRef.current;
+  return {
+    context: p.context,
+    state: p.state,
+    parent,
+    shown,
+    composer: p.composer,
+    composerPlacement: p.composerPlacement,
+    contentOverlay: p.contentOverlay,
+    stickToBottom: p.stickToBottom,
+    // The message stream's top edge fades like the chat column's (tokens.css .gg-scroll-top-fade).
+    class: p.class ? `gg-scroll-top-fade ${p.class}` : 'gg-scroll-top-fade',
+    contentClass: p.contentClass,
+    commands: transcriptCommands(mountCommands, p.commands),
+    padTop: p.padTop,
+    embedded: p.embedded,
+    // Thread stable wrappers that read from propsRef at call time — never stale.
+    onReachStart: p.onReachStart ? () => propsRef.current.onReachStart?.() : undefined,
+    onAtBottomChange: p.onAtBottomChange
+      ? (b: boolean) => propsRef.current.onAtBottomChange?.(b)
+      : undefined,
+    onActiveUserMessageVisibilityChange: p.onActiveUserMessageVisibilityChange
+      ? (v: boolean) => propsRef.current.onActiveUserMessageVisibilityChange?.(v)
+      : undefined,
+    onViewMounted: (v) => propsRef.current.onReady?.(v),
+  };
+}
+
+function transcriptCommands(mountCommands: TranscriptMountCommands, commands: ChatCommands | undefined): ChatCommands {
+  return {
+    onCopyError,
+    ...mountCommands,
+    ...commands,
+    onRechargeCredits: billingLinksAvailable() ? commands?.onRechargeCredits ?? openCreditSettings : undefined,
+    writeClipboardText,
+  };
+}
+
+function renderTranscriptTooltip(entry: TranscriptTooltip, index: number) {
+  return createPortal(entry.onOpenOriginal ? createElement(ConversationSourcePopover,
     { text: entry.text, head: entry.head, label: entry.originalLabel ?? entry.text, onOpenOriginal: entry.onOpenOriginal }) : createElement(Hint, { label: entry.text, side: 'top', children:
     createElement('span', { style: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' } }, entry.text),
-  }), entry.root, String(index))), inputFailures.map(entry => createPortal(createElement(FailedSendStatus, {
+  }), entry.root, String(index));
+}
+
+function renderTranscriptInputFailure(entry: TranscriptInputFailure, propsRef: RefObject<ChatTranscriptProps>) {
+  return createPortal(createElement(FailedSendStatus, {
     reason: entry.error,
     label: [translateSessionMessage(entry.unknown ? 'transcript.sendUnknown' : 'transcript.sendFailed'), safeFailureLine(entry.reason ?? entry.error ?? '').slice(0, 64)].filter(Boolean).join(metadataSeparator()),
     onRetry: entry.retryable ? () => propsRef.current.commands?.onRetrySend?.(entry.itemId) : undefined,
     onDiscard: () => propsRef.current.commands?.onDiscardSend?.(entry.itemId),
-  }), entry.root, entry.itemId)));
-
+  }), entry.root, entry.itemId);
 }
 
 // Re-export imperative types so consumers don't need to import from @gugu/session-chat-ui directly.

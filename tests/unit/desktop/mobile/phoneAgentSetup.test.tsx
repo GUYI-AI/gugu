@@ -154,6 +154,33 @@ describe('phone permission actions and real Android state', () => {
     expect(mocks.runtimeRequest).toHaveBeenCalledExactlyOnceWith({ permissions: ['calendar'] })
     expect(readPhoneDeviceSettings(mocks.owner)).toMatchObject({ enabled: true, hostEnabled: false, groups: { calendar: true, contacts: false } })
   })
+  it('turns off an already selected alarm group without opening Android settings', async () => {
+    setPhoneDeviceEnabled(mocks.owner, true)
+    setPhoneActionGroup(mocks.owner, 'alarm', true)
+    setPhoneActionGroup(mocks.owner, 'contacts', true)
+    await render()
+    const alarm = byId('phone-device-group-alarm')!
+    expect(alarm.textContent).toContain('已开启')
+    await clickElement(alarm)
+    expect(readPhoneDeviceSettings(mocks.owner)).toMatchObject({ enabled: true, groups: { alarm: false, contacts: true } })
+    expect(alarm.textContent).toContain('未开启')
+    expect(mocks.nativeSettings).not.toHaveBeenCalled()
+    expect(mocks.runtimeRequest).not.toHaveBeenCalled()
+  })
+  it('opens the system location switch without asking again for an existing grant', async () => {
+    mocks.os!.runtime.location = 'granted'
+    mocks.os!.special.location_enabled = false
+    setPhoneDeviceEnabled(mocks.owner, true)
+    setPhoneActionGroup(mocks.owner, 'location', true)
+    await render()
+    const location = byId('phone-device-group-location')!
+    expect(location.textContent).toContain('未开启')
+    await clickElement(location)
+    expect(mocks.nativeSettings).toHaveBeenCalledExactlyOnceWith({ target: 'location' })
+    expect(mocks.runtimeRequest).not.toHaveBeenCalled()
+    expect(readPhoneDeviceSettings(mocks.owner).groups.location).toBe(true)
+    expect(location.textContent).toContain('未开启')
+  })
   it('opens notification reading and DND separately from their own rows', async () => {
     await render(); await clickElement(byId('phone-device-group-notifications')!)
     expect(mocks.nativeSettings).toHaveBeenLastCalledWith({ target: 'notification_listener' })

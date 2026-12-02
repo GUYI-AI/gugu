@@ -11,7 +11,7 @@ import ts from 'typescript'
  * - a call to a helper that registers a whole family of channels itself (`register…Ipc(…)` and the few others
  *   below), kept as one opaque entry named after the helper.
  *
- * A call to a function listed in `extracted` (name → module that exports it) is expanded in place: its own
+ * A call listed in `extracted` (function or method name → module containing its declaration) is expanded in place: its own
  * registrations are listed at the call site, with the call site's context. Moving a block of registrations out
  * of main.ts into such a function therefore leaves the list unchanged, while dropping, renaming or reordering a
  * channel, or calling the function from a different place, changes it.
@@ -45,17 +45,18 @@ function sitesIn(
     if (ts.isCallExpression(node)) {
       const callee = node.expression
       const channel = node.arguments[0] ? text(node.arguments[0]) : ''
+      const targetModule = extracted[text(callee)]
       if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression)
         && callee.expression.text === 'ipcMain' && IPC_MAIN_METHODS.has(callee.name.text)) {
         sites.push({ style: callee.name.text, channel, context: context.join(' > ') })
       } else if (ts.isIdentifier(callee) && callee.text === 'handleShellChannel') {
         sites.push({ style: 'shell', channel, context: context.join(' > ') })
-      } else if (ts.isIdentifier(callee) && extracted[callee.text]) {
-        const target = resolve(dirname(file), extracted[callee.text]!)
+      } else if (targetModule) {
+        const target = resolve(dirname(file), targetModule)
         const moduleFile = parse(target)
-        const declaration = moduleFile.statements.find((statement): statement is ts.FunctionDeclaration =>
-          ts.isFunctionDeclaration(statement) && statement.name?.text === callee.text)
-        if (!declaration?.body) throw new Error(`${callee.text} is not a function declaration in ${target}`)
+        const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : text(callee)
+        const declaration = findDeclaration(moduleFile, name)
+        if (!declaration?.body) throw new Error(`${name} is not a function declaration in ${target}`)
         sites.push(...sitesIn(moduleFile, declaration.body, target, extracted, context))
       } else {
         const name = ts.isIdentifier(callee) ? callee.text
@@ -71,6 +72,11 @@ function sitesIn(
   if (root) ts.forEachChild(root, (child) => visit(child, outer))
   else ts.forEachChild(sourceFile, (child) => visit(child, outer))
   return sites
+}
+
+function findDeclaration(node: ts.Node, name: string): ts.FunctionDeclaration | undefined {
+  if (ts.isFunctionDeclaration(node) && node.name?.text === name) return node
+  return ts.forEachChild(node, child => findDeclaration(child, name))
 }
 
 function scopeName(node: ts.Node, sourceFile: ts.SourceFile): string | undefined {

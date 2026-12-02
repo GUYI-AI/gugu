@@ -1,6 +1,4 @@
 import { app, ipcMain, shell, type BrowserWindow } from 'electron'
-import type { inspectHtmlPreviewAnnotation } from './sessionpage/host-api/browser'
-import { HTML_PREVIEW_ANNOTATION_CHANNEL, type HtmlPreviewAnnotationRequest } from '../src/session/shared/preview/html-preview-annotation'
 import { egress } from '@gugu/core/shared/egress'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { RENDERER_LOG_CHANNEL, type createLogger } from './lib/logger'
@@ -16,12 +14,10 @@ import { changelogUrl } from './updateFeeds'
 /**
  * What the app-services channels read from main.ts. Each getter is read when a channel is invoked, never at
  * registration: `mainWindow` is reassigned, and the updater objects are declared further down main.ts.
- * `inspectHtmlPreviewAnnotation` and `collectFeedbackAttachments` come from main.ts's own imports, so main.ts keeps
- * loading their modules at the same point as before.
+ * The feedback collector comes from main.ts's import to preserve its load order.
  */
 interface AppServicesIpcDeps {
   mainWindow: () => BrowserWindow | null
-  inspectHtmlPreviewAnnotation: typeof inspectHtmlPreviewAnnotation
   collectFeedbackAttachments: typeof collectFeedbackAttachments
   forwardRendererLog: ReturnType<typeof createRendererLogForwarder>
   updateChecks: () => Pick<UpdateChecks<unknown>, 'check'>
@@ -31,12 +27,8 @@ interface AppServicesIpcDeps {
   updaterLogger: () => ReturnType<typeof createLogger>
 }
 
-/** HTML preview annotation, renderer log, feedback bundle and update channels of the main window. */
+/** Renderer log, feedback bundle and update channels of the main window. */
 export function registerAppServicesIpcHandlers(deps: AppServicesIpcDeps): void {
-  ipcMain.handle(HTML_PREVIEW_ANNOTATION_CHANNEL, (event, args: HtmlPreviewAnnotationRequest) => {
-    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) throw new Error('HTML preview requires the host window')
-    return deps.inspectHtmlPreviewAnnotation(args, event.sender.id)
-  })
   ipcMain.handle(RENDERER_LOG_CHANNEL, (event, payload: unknown) => deps.forwardRendererLog(event.sender, payload, Boolean(event.senderFrame) && event.senderFrame === event.sender.mainFrame))
 
   // What a feedback report carries, gathered before its form draws (lib/feedback-bundle.ts). Uploaded only on submit.

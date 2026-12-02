@@ -120,16 +120,64 @@ export async function ensureAcpSessionLive(sessionId: string): Promise<void> {
   }
 }
 
+type SessionTextInput = Omit<InputAdmissionPayload, 'conversationId'>;
+type SessionTextReceipt = { accepted: 'started' | 'queued' };
+
+async function queueAcpSessionText(
+  target: SessionWriteTarget,
+  { text, clientMessageId, files, attachments, annotations, steerIfBusy }: SessionTextInput,
+  admissionFence: (() => void) | undefined,
+): Promise<SessionTextReceipt> {
+  const personalPublication = await nativePersonalInputContext({ sessionId: target.id, text, kind: 'session-direct', delivery: { origin: 'manual' } });
+  admissionFence?.();
+  sessionLife().enqueue({
+    sessionId: target.id, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'session-direct',
+    delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(files?.length ? { files } : {}), ...(attachments?.length ? { attachments } : {}),
+      ...(annotations?.length ? { annotations } : {}) },
+    ...(personalPublication ? { personalPublication } : {}),
+  });
+  return { accepted: 'queued' };
+}
+
+async function sendTerminalSessionText(
+  target: SessionWriteTarget,
+  { text, clientMessageId, files, attachments, annotations, steerIfBusy }: SessionTextInput,
+  admissionFence: (() => void) | undefined,
+): Promise<SessionTextReceipt> {
+  if (steerIfBusy) throw new SessionWriteError('unsupported_runtime', '终端任务不支持立即插话', 'rejected');
+  if (attachments?.length) throw new SessionWriteError('unsupported_runtime', '终端任务不能回放图片附件', 'rejected');
+  const turn = files?.length ? await turnFileText(target.id, files, false) : null;
+  // A terminal agent reads one text: the comments go ahead of the person's words, as an ACP agent gets them.
+  const body = [annotationPromptText(annotations), text.trim(), turn?.text].filter(Boolean).join('\n\n');
+  admissionFence?.();
+  const params = {
+    projectId: target.projectId,
+    sessionId: target.id,
+    clientMessageId: clientMessageId ?? crypto.randomUUID(),
+    text: body,
+    sourceInput: { text: text.trim(), ...(files?.length ? { files } : {}), ...(annotations?.length ? { annotations } : {}) },
+    kind: 'session-direct' as const,
+    ...(admissionFence ? { beforeAdmission: admissionFence } : {}),
+  };
+  // 冷着的终端腿(app 重启后没起、被停过)由 session-direct 的路由自己唤醒再投(#6546),
+  // 这里 ❌ 再拉一遍 —— owner 2026-09-06 真机撞的那格(codex 终端腿)现在走的是同一条恢复。
+  const result = await sendMessage(params);
+  if (result.status === 'outcome-unknown') {
+    throw new SessionWriteError('session_not_live', '这条会话没有接住这条消息(投递结果未知)');
+  }
+  return { accepted: result.status === 'queued' ? 'queued' : 'started' };
+}
+
 /**
  * 一条用户消息进这条会话。返回即「provider 受理了」，❌ 不等整轮跑完（手机那头等不起）。
  */
 export async function deliverSessionText(
   target: SessionWriteTarget,
-  { text, clientMessageId, files, attachments, annotations, steerIfBusy }: Omit<InputAdmissionPayload, 'conversationId'>,
+  input: SessionTextInput,
   admissionFence?: () => void
-): Promise<{ accepted: 'started' | 'queued' }> {
+): Promise<SessionTextReceipt> {
+  const { text, files, attachments, annotations } = input;
   if (!text.trim() && !files?.length && !attachments?.length && !annotations?.length) throw new SessionWriteError('empty_text', '消息是空的', 'rejected');
-
 
   // `runtime === null` 就是 pty:终端腿是默认形态,建会话时那一列常常没写。
   // 直接判 `=== 'pty'` 会把活着的终端会话漏到下面的 unsupported_runtime。
@@ -143,41 +191,8 @@ export async function deliverSessionText(
   //    桌面上正在跑的会话也被判成死的,手机端给 TUI 腿发消息从来没成功过。
   // ACP: custody chain. The host's session_pending now owns this message id; whatever its receipt says (a
   // refetch after a lost reply finds the existing row), the sender's outbox copy ends here.
-  if (target.runtime === 'acp') {
-    const personalPublication = await nativePersonalInputContext({ sessionId: target.id, text, kind: 'session-direct', delivery: { origin: 'manual' } });
-    admissionFence?.();
-    sessionLife().enqueue({
-      sessionId: target.id, messageId: clientMessageId ?? crypto.randomUUID(), text: text.trim(), kind: 'session-direct',
-      delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}), ...(files?.length ? { files } : {}), ...(attachments?.length ? { attachments } : {}),
-        ...(annotations?.length ? { annotations } : {}) },
-      ...(personalPublication ? { personalPublication } : {}),
-    });
-    return { accepted: 'queued' };
-  }
-  if (target.runtime === 'pty' || target.runtime === null) {
-    if (steerIfBusy) throw new SessionWriteError('unsupported_runtime', '终端任务不支持立即插话', 'rejected');
-    if (attachments?.length) throw new SessionWriteError('unsupported_runtime', '终端任务不能回放图片附件', 'rejected');
-    const turn = files?.length ? await turnFileText(target.id, files, false) : null;
-    // A terminal agent reads one text: the comments go ahead of the person's words, as an ACP agent gets them.
-    const body = [annotationPromptText(annotations), text.trim(), turn?.text].filter(Boolean).join('\n\n');
-    admissionFence?.();
-    const params = {
-      projectId: target.projectId,
-      sessionId: target.id,
-      clientMessageId: clientMessageId ?? crypto.randomUUID(),
-      text: body,
-      sourceInput: { text: text.trim(), ...(files?.length ? { files } : {}), ...(annotations?.length ? { annotations } : {}) },
-      kind: 'session-direct' as const,
-      ...(admissionFence ? { beforeAdmission: admissionFence } : {}),
-    };
-    // 冷着的终端腿(app 重启后没起、被停过)由 session-direct 的路由自己唤醒再投(#6546),
-    // 这里 ❌ 再拉一遍 —— owner 2026-09-06 真机撞的那格(codex 终端腿)现在走的是同一条恢复。
-    const result = await sendMessage(params);
-    if (result.status === 'outcome-unknown') {
-      throw new SessionWriteError('session_not_live', '这条会话没有接住这条消息(投递结果未知)');
-    }
-    return { accepted: result.status === 'queued' ? 'queued' : 'started' };
-  }
+  if (target.runtime === 'acp') return queueAcpSessionText(target, input, admissionFence);
+  if (target.runtime === 'pty' || target.runtime === null) return sendTerminalSessionText(target, input, admissionFence);
 
   throw new SessionWriteError(
     'unsupported_runtime',

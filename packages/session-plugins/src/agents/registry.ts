@@ -200,48 +200,8 @@ export function createAgentPluginRegistry(entries: readonly CLIAgentPluginProvid
         `Agent plugin '${id}' declares session bundle surfaces without a materializer`
       );
     }
-    const sessionTuiHostAdapter = provider.behavior.sessionBundle?.sessionTuiHostAdapter;
-    if (sessionTuiHostAdapter && !descriptor.sessionpage['tui']) {
-      throw new Error(
-        `Agent plugin '${id}' declares a TUI host adapter without sessionpage.tui`
-      );
-    }
-    if (
-      descriptor.sessionpage['tui']
-      && !descriptor.surfaces.includes('tui')
-      && !sessionTuiHostAdapter
-    ) {
-      throw new Error(
-        `Agent plugin '${id}' maps session-TUI through another surface without a host adapter`
-      );
-    }
-    const requiredSurface = sessionTuiHostAdapter
-      ? ADAPTER_REQUIRED_SURFACE[sessionTuiHostAdapter]
-      : undefined;
-    if (requiredSurface && !descriptor.surfaces.includes(requiredSurface)) {
-      throw new Error(
-        `Agent plugin '${id}' selects ${sessionTuiHostAdapter} without the ${requiredSurface} surface`
-      );
-    }
-    for (const surface of ['acp', 'tui'] as const) {
-      const declaresSurface = descriptor.surfaces.includes(surface);
-      const mapsAppServerSurface =
-        surface === 'tui' && descriptor.surfaces.includes('app-server');
-      const integration = descriptor.sessionpage[surface];
-      // A harness session surface is lower-level capability, while sessionpage is an
-      // opt-in product integration.  A provider may expose ACP to another host
-      // without claiming that the session page can address or message it.
-      if (declaresSurface && !integration) {
-        throw new Error(
-          `Agent plugin '${id}' declares the ${surface} session surface without sessionpage.${surface}`
-        );
-      }
-      if (integration && !declaresSurface && !mapsAppServerSurface) {
-        throw new Error(
-          `Agent plugin '${id}' declares a ${surface} sessionpage integration without that session surface`
-        );
-      }
-    }
+    validateTuiAdapterSurface(id, descriptor, provider.behavior.sessionBundle);
+    validateSessionpageSurfaces(id, descriptor);
 
     // 声明了平台模型,就得说得出怎么写(宿主按方言找到这一家后只调它的 declare / load)。
     const supportsPlatform = descriptor.platform.kind === 'supported';
@@ -256,6 +216,61 @@ export function createAgentPluginRegistry(entries: readonly CLIAgentPluginProvid
   }
 
   return registry;
+}
+
+function validateTuiAdapterSurface(
+  id: string,
+  descriptor: CLIAgentPluginProvider['capabilities']['sessionBundle'],
+  bundleBehavior: CLIAgentPluginProvider['behavior']['sessionBundle'],
+): void {
+  const sessionTuiHostAdapter = bundleBehavior?.sessionTuiHostAdapter;
+  if (sessionTuiHostAdapter && !descriptor.sessionpage['tui']) {
+    throw new Error(
+      `Agent plugin '${id}' declares a TUI host adapter without sessionpage.tui`
+    );
+  }
+  if (
+    descriptor.sessionpage['tui']
+    && !descriptor.surfaces.includes('tui')
+    && !sessionTuiHostAdapter
+  ) {
+    throw new Error(
+      `Agent plugin '${id}' maps session-TUI through another surface without a host adapter`
+    );
+  }
+  const requiredSurface = sessionTuiHostAdapter
+    ? ADAPTER_REQUIRED_SURFACE[sessionTuiHostAdapter]
+    : undefined;
+  if (requiredSurface && !descriptor.surfaces.includes(requiredSurface)) {
+    throw new Error(
+      `Agent plugin '${id}' selects ${sessionTuiHostAdapter} without the ${requiredSurface} surface`
+    );
+  }
+}
+
+function validateSessionpageSurfaces(
+  id: string,
+  descriptor: CLIAgentPluginProvider['capabilities']['sessionBundle'],
+): void {
+  for (const surface of ['acp', 'tui'] as const) {
+    const declaresSurface = descriptor.surfaces.includes(surface);
+    const mapsAppServerSurface =
+      surface === 'tui' && descriptor.surfaces.includes('app-server');
+    const integration = descriptor.sessionpage[surface];
+    // A harness session surface is lower-level capability, while sessionpage is an
+    // opt-in product integration.  A provider may expose ACP to another host
+    // without claiming that the session page can address or message it.
+    if (declaresSurface && !integration) {
+      throw new Error(
+        `Agent plugin '${id}' declares the ${surface} session surface without sessionpage.${surface}`
+      );
+    }
+    if (integration && !declaresSurface && !mapsAppServerSurface) {
+      throw new Error(
+        `Agent plugin '${id}' declares a ${surface} sessionpage integration without that session surface`
+      );
+    }
+  }
 }
 
 export const pluginRegistry = createAgentPluginRegistry();

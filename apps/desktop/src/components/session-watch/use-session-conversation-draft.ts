@@ -40,7 +40,7 @@ export function useSessionConversationDraft(deviceId: string, sessionId: string,
     const own = sessionInputs()
     if (!account || own.accountId !== account || !own.valid()) return
     if (nativeOffline && account) {
-      if (readNativeOfflineDraft(deviceId, sessionId) === submitted) writeNativeOfflineDraft(deviceId, sessionId, '')
+      clearNativeDraftIfUnchanged(deviceId, sessionId, submitted)
     } else writeDraft(chatId, { clearIf: submitted })
   }, [nativeOffline, account, deviceId, sessionId, chatId, writeDraft])
   return nativeOffline && account ? {
@@ -48,4 +48,8 @@ export function useSessionConversationDraft(deviceId: string, sessionId: string,
     // Native text is persisted synchronously by the existing nativeOfflineDraft writer.
     flush: flushed,
   } : { ...chat, committed }
+}
+
+function clearNativeDraftIfUnchanged(deviceId: string, sessionId: string, submitted: string) {
+  if (readNativeOfflineDraft(deviceId, sessionId) === submitted) writeNativeOfflineDraft(deviceId, sessionId, '')
 }

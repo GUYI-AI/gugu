@@ -476,6 +476,26 @@ describe('#6264 卸载的状态机', () => {
     expect(scripts).toHaveLength(1)
   })
 
+  it('stops after confirmation when the server lacks the required revocation support', async () => {
+    const unsupported = { ...inspected, stdout: inspectOut.replace('supported=1\n', '') }
+    const { done, scripts, states, changeRegistration } = harness([unsupported], true)
+
+    expect(await done).toMatchObject({ phase: 'failed', failure: { reason: 'updateRequired' } })
+    expect(states.map(state => state.phase)).toEqual(['confirm', 'failed'])
+    expect(scripts).toHaveLength(1)
+    expect(changeRegistration).not.toHaveBeenCalled()
+  })
+
+  it('requires a single prepared session before revoking the registration', async () => {
+    const ambiguous = { ...prepared, stdout: `${prepared.stdout}${prepared.stdout}` }
+    const { done, scripts, states, changeRegistration } = harness([inspected, ambiguous], true)
+
+    expect(await done).toMatchObject({ phase: 'failed', failure: { reason: 'revokeFailed' } })
+    expect(states.map(state => state.phase)).toEqual(['confirm', 'uninstalling', 'failed'])
+    expect(scripts).toHaveLength(2)
+    expect(changeRegistration).not.toHaveBeenCalled()
+  })
+
   it('SSH 连不上 ⇒ failed,原因按 ssh 的报错归类;删不掉 ⇒ uninstallFailed', async () => {
     const refused = harness([{ code: 255, stderr: 'ssh: connect to host box port 22: Connection refused' }], true)
     expect((await refused.done).failure?.reason).toBe('connectionRefused')

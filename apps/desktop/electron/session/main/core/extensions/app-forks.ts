@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { variantNameSchema, type ExtensionVariant } from '@shared/extensions/variants';
 import { compareExtensionVersions } from '@shared/extensions/manifest';
 import { bundleEntryRejection, isOfficialMarketSource, type MarketCodeSource } from '@shared/extensions/market';
+import type { GitHubAccountSummary } from '@shared/github';
 import { getGitExecutable } from '../utils/exec';
 import { reviewGitEnv } from '../runtime/review-git-env';
 import { loginShellEnv } from '@main/utils/userEnv';
@@ -68,15 +69,7 @@ async function forkOfDirectory(sourceDir: string): Promise<(ForkRecord & { root:
 /** Fetch precisely the installed release's source, then give the agent its editable bundle directory. */
 export async function createAppFork(id: string, requestedName?: string) {
   const service = extensionsService();
-  if (!service.isInstalled(id)) throw new Error(`App ${id} is not installed; use app_install {market:${JSON.stringify(id)}} first.`);
-  const installed = service.get(id);
-  const origin = service.origins()[id];
-  if (origin !== 'market' && origin !== 'fork') throw new Error(`App ${id} is not installed from the market. Install it with app_install {market:${JSON.stringify(id)}} before forking.`);
-  const name = variantNameSchema.parse(requestedName ?? 'my-fork');
-  if (name === 'upstream') throw new Error('upstream is the original variant; choose another fork name.');
-  const state = service.variants(id);
-  const current = state.variants.find((entry) => entry.name === state.active);
-  const version = current?.base ?? installed.manifest.version;
+  const { name, version } = forkTarget(service, id, requestedName);
   const row = await cloudExtensionMarket().sourceVersion(id, version);
   if (!row) throw new Error(`The market no longer has the exact source of ${id}@${version}; ask its publisher to restore that version's source record.`);
   const source = row.source;
@@ -85,10 +78,7 @@ export async function createAppFork(id: string, requestedName?: string) {
   const sourceDir = path.join(root, source.path);
   await requireAgentFileTreeAccess(root);
   await requireAgentFileAccess(path.join(root, '.git', 'gugu-fork.json'));
-  // An App built from the market repository's own `sources/<id>`: a sparse clone of that folder, on a branch named for the App.
-  // A compiled release there (`releases/<id>/<version>`) is cloned whole, like any other repository.
-  const marketSources = isOfficialMarketSource(source) && (source.path === `sources/${id}` || source.path.startsWith(`sources/${id}/`));
-  const branch = marketSources ? `fork/${id}/${name}` : `gugu-fork/${name}`;
+  const { marketSources, branch } = forkCheckoutBranch(source, id, name);
   const [{ githubAccountService }, { githubApiAuthService }, { getOctokit }] = await Promise.all([
     import('../github/accounts/github-account-service-instance'), import('../github/services/github-api-auth-service-instance'), import('../github/services/octokit-provider'),
   ]);
@@ -102,57 +92,107 @@ export async function createAppFork(id: string, requestedName?: string) {
     throw new Error(`The fork folder ${root} already exists; choose another name in app_create {fork_of, name}.`);
   }
   if (!existing) {
-    try {
-      await git(appSourcesRoot(), ['clone', '--no-checkout', '--origin', 'upstream',
-        ...(marketSources ? ['--filter=blob:none', '--sparse'] : []), `https://github.com/${source.repo}.git`, root], token);
-      if (marketSources) await git(root, ['sparse-checkout', 'set', '--', `sources/${id}`], token);
-      await git(root, ['fetch', 'upstream', source.commit], token);
-      await git(root, ['checkout', '-b', branch, source.commit], token);
-      await requireAgentFileAccess(path.join(sourceDir, 'manifest.json'));
-      const manifest = service.inspectDirectory(sourceDir).manifest;
-      if (manifest.id !== id || manifest.version !== version) throw new Error(`The indexed source does not contain ${id}@${version}; ask the publisher to correct its source record.`);
-      const record: ForkRecord = { id, name, base: version, source };
-      fs.writeFileSync(path.join(root, '.git', 'gugu-fork.json'), `${JSON.stringify(record)}\n`);
-    } catch (error) {
-      fs.rmSync(root, { recursive: true, force: true });
-      throw new Error(`The exact installed source could not be prepared. Retry app_create with the same fork_of and name after fixing: ${error instanceof Error ? error.message : String(error)}`);
-    }
+    await prepareLocalFork(service, { id, name, version, root, sourceDir, source, marketSources, branch, token });
   }
   service.retainUpstream(id, { name: 'upstream', base: version, commit: source.commit, repo: source.repo, path: source.path, dir: null, sha256: row.sha256, bytes: row.bytes });
-  let repo: string | null = null;
-  if (account) {
-    try {
-      const client = await getOctokit('github.com', { accountId: account.accountId });
-      if (!client.success) throw new Error(client.error.message);
-      const [owner, repository] = source.repo.split('/') as [string, string];
-      repo = `${account.login}/${repository}`;
-      if (repo !== source.repo) {
-        try {
-          const own = await client.data.repos.get({ owner: account.login, repo: repository });
-          if (own.data.parent?.full_name !== source.repo && own.data.source?.full_name !== source.repo) throw new Error(`${repo} already exists and is not a fork of ${source.repo}; rename that repository before retrying app_create.`);
-        } catch (error) {
-          if ((error as { status?: number }).status !== 404) throw error;
-          await client.data.repos.createFork({ owner, repo: repository });
-          // GitHub forks asynchronously; wait for the exact Git object before pushing (GitHub documents up to 5 min).
-          for (let attempt = 0; ; attempt++) {
-            try {
-              await client.data.git.getCommit({ owner: account.login, repo: repository, commit_sha: source.commit });
-              break;
-            } catch (error) {
-              if (![404, 409].includes((error as { status?: number }).status ?? 0) || attempt >= 60) throw error;
-              await delay(5_000);
-            }
+  const repo = account ? await publishForkBranch({ account, getOctokit, root, sourceDir, source, branch, token }) : null;
+  return { id, name, source_dir: sourceDir, git_dir: root, branch, repo, base: existing?.base ?? version, commit: await git(root, ['rev-parse', 'HEAD']), next: `Edit source_dir, keep the App id and data format, then app_install {source_dir:${JSON.stringify(sourceDir)}} to activate this variant. Read guide apps-fork.` };
+}
+
+function forkCheckoutBranch(source: MarketCodeSource, id: string, name: string) {
+  // An App built from the market repository's own `sources/<id>`: a sparse clone of that folder, on a branch named for the App.
+  // A compiled release there (`releases/<id>/<version>`) is cloned whole, like any other repository.
+  const marketSources = isOfficialMarketSource(source) && (source.path === `sources/${id}` || source.path.startsWith(`sources/${id}/`));
+  const branch = marketSources ? `fork/${id}/${name}` : `gugu-fork/${name}`;
+  return { marketSources, branch };
+}
+
+function forkTarget(service: ReturnType<typeof extensionsService>, id: string, requestedName?: string) {
+  if (!service.isInstalled(id)) throw new Error(`App ${id} is not installed; use app_install {market:${JSON.stringify(id)}} first.`);
+  const installed = service.get(id);
+  const origin = service.origins()[id];
+  if (origin !== 'market' && origin !== 'fork') throw new Error(`App ${id} is not installed from the market. Install it with app_install {market:${JSON.stringify(id)}} before forking.`);
+  const name = variantNameSchema.parse(requestedName ?? 'my-fork');
+  if (name === 'upstream') throw new Error('upstream is the original variant; choose another fork name.');
+  const state = service.variants(id);
+  const current = state.variants.find((entry) => entry.name === state.active);
+  const version = current?.base ?? installed.manifest.version;
+  return { name, version };
+}
+
+async function prepareLocalFork(
+  service: ReturnType<typeof extensionsService>,
+  { id, name, version, root, sourceDir, source, marketSources, branch, token }: {
+    id: string;
+    name: string;
+    version: string;
+    root: string;
+    sourceDir: string;
+    source: MarketCodeSource;
+    marketSources: boolean;
+    branch: string;
+    token: string | undefined;
+  },
+): Promise<void> {
+  try {
+    await git(appSourcesRoot(), ['clone', '--no-checkout', '--origin', 'upstream',
+      ...(marketSources ? ['--filter=blob:none', '--sparse'] : []), `https://github.com/${source.repo}.git`, root], token);
+    if (marketSources) await git(root, ['sparse-checkout', 'set', '--', `sources/${id}`], token);
+    await git(root, ['fetch', 'upstream', source.commit], token);
+    await git(root, ['checkout', '-b', branch, source.commit], token);
+    await requireAgentFileAccess(path.join(sourceDir, 'manifest.json'));
+    const manifest = service.inspectDirectory(sourceDir).manifest;
+    if (manifest.id !== id || manifest.version !== version) throw new Error(`The indexed source does not contain ${id}@${version}; ask the publisher to correct its source record.`);
+    const record: ForkRecord = { id, name, base: version, source };
+    fs.writeFileSync(path.join(root, '.git', 'gugu-fork.json'), `${JSON.stringify(record)}\n`);
+  } catch (error) {
+    fs.rmSync(root, { recursive: true, force: true });
+    throw new Error(`The exact installed source could not be prepared. Retry app_create with the same fork_of and name after fixing: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+async function publishForkBranch({
+  account, getOctokit, root, sourceDir, source, branch, token,
+}: {
+  account: Pick<GitHubAccountSummary, 'accountId' | 'login'>;
+  getOctokit: typeof import('../github/services/octokit-provider').getOctokit;
+  root: string;
+  sourceDir: string;
+  source: MarketCodeSource;
+  branch: string;
+  token: string | undefined;
+}): Promise<string> {
+  try {
+    const client = await getOctokit('github.com', { accountId: account.accountId });
+    if (!client.success) throw new Error(client.error.message);
+    const [owner, repository] = source.repo.split('/') as [string, string];
+    const repo = `${account.login}/${repository}`;
+    if (repo !== source.repo) {
+      try {
+        const own = await client.data.repos.get({ owner: account.login, repo: repository });
+        if (own.data.parent?.full_name !== source.repo && own.data.source?.full_name !== source.repo) throw new Error(`${repo} already exists and is not a fork of ${source.repo}; rename that repository before retrying app_create.`);
+      } catch (error) {
+        if ((error as { status?: number }).status !== 404) throw error;
+        await client.data.repos.createFork({ owner, repo: repository });
+        // GitHub forks asynchronously; wait for the exact Git object before pushing (GitHub documents up to 5 min).
+        for (let attempt = 0; ; attempt++) {
+          try {
+            await client.data.git.getCommit({ owner: account.login, repo: repository, commit_sha: source.commit });
+            break;
+          } catch (error) {
+            if (![404, 409].includes((error as { status?: number }).status ?? 0) || attempt >= 60) throw error;
+            await delay(5_000);
           }
         }
       }
-      const remotes = (await git(root, ['remote'])).split('\n');
-      await git(root, ['remote', remotes.includes('origin') ? 'set-url' : 'add', 'origin', `https://github.com/${repo}.git`]);
-      await git(root, ['push', '-u', 'origin', branch], token);
-    } catch (error) {
-      throw new Error(`The local fork is ready at ${sourceDir}, but GitHub setup did not finish. Fix the GitHub error and retry app_create with the same fork_of and name: ${error instanceof Error ? error.message : String(error)}`);
     }
+    const remotes = (await git(root, ['remote'])).split('\n');
+    await git(root, ['remote', remotes.includes('origin') ? 'set-url' : 'add', 'origin', `https://github.com/${repo}.git`]);
+    await git(root, ['push', '-u', 'origin', branch], token);
+    return repo;
+  } catch (error) {
+    throw new Error(`The local fork is ready at ${sourceDir}, but GitHub setup did not finish. Fix the GitHub error and retry app_create with the same fork_of and name: ${error instanceof Error ? error.message : String(error)}`);
   }
-  return { id, name, source_dir: sourceDir, git_dir: root, branch, repo, base: existing?.base ?? version, commit: await git(root, ['rev-parse', 'HEAD']), next: `Edit source_dir, keep the App id and data format, then app_install {source_dir:${JSON.stringify(sourceDir)}} to activate this variant. Read guide apps-fork.` };
 }
 
 export async function prepareForkVariant(sourceDir: string): Promise<ExtensionVariant | undefined> {

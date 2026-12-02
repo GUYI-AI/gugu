@@ -194,3 +194,7 @@ export function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     deviceRuntimeHost()?.start()
   })
 }
+
+export function createDeviceRuntimeStarter(readDeps: () => DeviceRuntimeStartDeps): () => void {
+  return () => startDeviceRuntime(readDeps())
+}

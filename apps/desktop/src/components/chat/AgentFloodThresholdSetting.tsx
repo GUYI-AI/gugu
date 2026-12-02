@@ -39,6 +39,10 @@ const INPUT_STYLE: CSSProperties = {
   background: 'var(--bg-elevated)', outline: 'none', fontFamily: 'inherit', flexShrink: 0,
 }
 
+function floodThresholdInputValue(draft: string | null, value: number | null): string {
+  return draft ?? (value === null ? '' : String(value))
+}
+
 export function AgentFloodThresholdSetting({
   chatId,
   inherits,
@@ -73,7 +77,7 @@ export function AgentFloodThresholdSetting({
 
   const commit = useCallback(() => {
     if (!editable || saving.current) return
-    const next = parseAgentFloodThresholdDraft(draft ?? (value === null ? '' : String(value)))
+    const next = parseAgentFloodThresholdDraft(floodThresholdInputValue(draft, value))
     // 收不下的输入就还原成上一个有效值 —— ❌ 不弹错、也 ❌ 不把半截输入存进去。
     if (next === undefined || next === value) { setDraft(null); return }
     saving.current = true
@@ -115,7 +119,7 @@ export function AgentFloodThresholdSetting({
           aria-label={t('group.settings.agentFloodThresholdAria')}
           data-testid="agent-flood-threshold-input"
           placeholder={String(effective)}
-          value={draft ?? (value === null ? '' : String(value))}
+          value={floodThresholdInputValue(draft, value)}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}
           onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }}

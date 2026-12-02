@@ -37,7 +37,7 @@ const rowKeyActivate = (activate: () => void) => (event: KeyboardEvent<HTMLDivEl
   activate()
 }
 
-function ContactRow({ contact, currentUserId, selected, multiSelected, selectionMode, onSelect, onToggleSelection, onRemove, onStartChat, onPin, onToggleNotif, isPinned, notifMuted, removeLabel, mobile }: {
+interface ContactRowProps {
   contact: ContactUser
   currentUserId?: string | null
   selected: boolean
@@ -53,7 +53,9 @@ function ContactRow({ contact, currentUserId, selected, multiSelected, selection
   notifMuted: boolean
   removeLabel: string
   mobile: boolean
-}) {
+}
+
+function ContactRow({ contact, currentUserId, selected, multiSelected, selectionMode, onSelect, onToggleSelection, onRemove, onStartChat, onPin, onToggleNotif, isPinned, notifMuted, removeLabel, mobile }: ContactRowProps) {
   const { menuPos, onContextMenu, closeMenu } = useRowContextMenu()
   const { status } = useAgentDisplayStatus(contact.type === 'agent' ? contact.id : null)
   const { allowsLiveActions } = agentContactPresentation(status)
@@ -61,7 +63,7 @@ function ContactRow({ contact, currentUserId, selected, multiSelected, selection
   const isAnotherUsersAgent = contact.type === 'agent' && Boolean(contact.owner_user_id) && contact.owner_user_id !== currentUserId
   const canSelect = selectionMode && !isAnotherUsersAgent
   const shownName = useShownAgentName({ name: displayName(contact), agentType: contact.agent_type, createdAt: !selectionMode && contact.type === 'agent' ? contact.created_at ?? undefined : undefined })
-  const hasRowMenu = !selectionMode && !isAnotherUsersAgent && allowsLiveActions && Boolean(onStartChat || onPin || onToggleNotif || onRemove)
+  const hasRowMenu = contactRowHasMenu({ selectionMode, isAnotherUsersAgent, allowsLiveActions, onStartChat, onPin, onToggleNotif, onRemove })
   return (
     <>
       <ListRow
@@ -86,9 +88,27 @@ function ContactRow({ contact, currentUserId, selected, multiSelected, selection
         onKeyDown={rowKeyActivate(canSelect ? onToggleSelection : onSelect)}
         onContextMenu={hasRowMenu ? onContextMenu : undefined}
       />
-      {hasRowMenu && menuPos ? <ContactRowContextMenu x={menuPos.x} y={menuPos.y} removeLabel={removeLabel} contact={contact} onClose={closeMenu} onRemove={() => onRemove?.(contact)} onStartChat={onStartChat ? () => onStartChat(contact) : undefined} isPinned={isPinned} notifMuted={notifMuted} onPin={() => onPin?.(contact)} onToggleNotif={() => onToggleNotif?.(contact)} /> : null}
+      {renderContactRowMenu({ hasRowMenu, menuPos, removeLabel, contact, closeMenu, onRemove, onStartChat, isPinned, notifMuted, onPin, onToggleNotif })}
     </>
   )
+}
+
+type ContactRowActions = Pick<ContactRowProps, 'onStartChat' | 'onPin' | 'onToggleNotif' | 'onRemove'>
+
+function contactRowHasMenu({
+  selectionMode, isAnotherUsersAgent, allowsLiveActions, onStartChat, onPin, onToggleNotif, onRemove,
+}: ContactRowActions & { selectionMode: boolean; isAnotherUsersAgent: boolean; allowsLiveActions: boolean }) {
+  return !selectionMode && !isAnotherUsersAgent && allowsLiveActions && Boolean(onStartChat || onPin || onToggleNotif || onRemove)
+}
+
+function renderContactRowMenu({
+  hasRowMenu, menuPos, removeLabel, contact, closeMenu, onRemove, onStartChat, isPinned, notifMuted, onPin, onToggleNotif,
+}: ContactRowActions & Pick<ContactRowProps, 'removeLabel' | 'contact' | 'isPinned' | 'notifMuted'> & {
+  hasRowMenu: boolean
+  menuPos: ReturnType<typeof useRowContextMenu>['menuPos']
+  closeMenu: () => void
+}) {
+  return hasRowMenu && menuPos ? <ContactRowContextMenu x={menuPos.x} y={menuPos.y} removeLabel={removeLabel} contact={contact} onClose={closeMenu} onRemove={() => onRemove?.(contact)} onStartChat={onStartChat ? () => onStartChat(contact) : undefined} isPinned={isPinned} notifMuted={notifMuted} onPin={() => onPin?.(contact)} onToggleNotif={() => onToggleNotif?.(contact)} /> : null
 }
 
 export function ContactsIndex({ title, subtitle, summaryLabel, headerActions, mobile = false, contacts, currentUserId, loading, selectedContactId, selectionMode, selectedContactIds, onEnterSelectionMode, onFinishSelectionMode, onToggleContact, onCreateGroupFromSelection, onBack, onAddContact, onCreateAgent, onSelect, onRemoveContact, onStartChat, onPin, onToggleNotif, contactPinned, contactNotifMuted, getContactRemoveLabel, sectionBy }: {
