@@ -2,11 +2,11 @@
 //
 // 话题是一条真的 chat,点它就把主会话换成它(和点群、点私聊同一条路:openLinkTarget → openChatTarget)。
 // ❌ 不另开分栏/右栏 —— 纠正清单 #62「点话题 = 换主会话,不开在右侧栏」。
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react'
 import type { ChatItem, MessageItem, TopicSummary } from '@gugu/core/shared/types/chat'
 import { parseComposerCard } from '@gugu/core/shared/ui/taskCardModels'
 import { topicService } from '@/lib/topics'
-import { useChatStore } from '@/store/chatContext'
+import { useChatStore, type ChatContextValue } from '@/store/chatContext'
 import { topicsSourceChatId, useTopicsOfChat } from './useTopics'
 import { rendererLogger } from '@/lib/log'
 import { topicNameFromMessage } from '@/components/chat/topicAnchorModels'
@@ -45,6 +45,50 @@ type TopicSurface = {
   openTopicFromMessage: (sourceMessageId: string) => Promise<void>
 }
 
+function useTopicCatchUp(
+  topicChatId: string | null, topics: TopicSummary[], messages: UseTopicSurfaceArgs['messages'],
+  lineSettled: boolean, refreshLine: UseTopicSurfaceArgs['refreshLine'],
+): void {
+  // The topic list follows the group's head channel for every member of the group (@@@topic-lines).
+  // The open topic catches up whenever its summary is newer than the line's tail, for every reader.
+  const summaryAt = Date.parse(topics.find((summary) => summary.chat_id === topicChatId)?.last_message_at ?? '')
+  // Unsent rows sit at their send-time slot or last (orderMessages), so the last confirmed row is the line's server tail.
+  const tail = messages.findLast((row) => row.seq > 0)
+  const lineAt = tail ? Date.parse(tail.created_at) : -Infinity
+  useEffect(() => {
+    if (!topicChatId || !lineSettled || !(summaryAt > lineAt)) return
+    refreshLine(topicChatId).catch((error: unknown) => topicSurfaceLog.error({ error, topicChatId }, 'topic catch-up failed'))
+  }, [topicChatId, summaryAt, lineAt, lineSettled, refreshLine])
+}
+
+async function openTopicForMessage(
+  chatId: string | null, sourceMessageId: string, sourceMessages: RefObject<UseTopicSurfaceArgs['messages']>,
+  createTopic: ChatContextValue['createTopic'], onCreateFailedRef: RefObject<UseTopicSurfaceArgs['onCreateFailed']>,
+): Promise<void> {
+  if (!chatId) return
+  try {
+    const source = sourceMessages.current.find((message) => message.id === sourceMessageId)
+    if (!source) throw new Error('Topic source message is not in the current message window')
+    if (source.content_type === 'card' && parseComposerCard(source.content)?.type === 'task') {
+      const existing = (await topicService.listTopicsOfChat(chatId)).find((topic) => topic.source_message_id === sourceMessageId)
+      if (existing) { openTopicChat(existing.chat_id); return }
+    }
+    const created = await createTopic({
+      sourceChatId: chatId,
+      sourceMessageId,
+      // 任务卡上开的话题(手机点卡、老卡还没有话题时)叫任务那句话,❌ 落成服务端的默认名。
+      name: source.content_type === 'text' ? topicNameFromMessage(source.content)
+        : source.content_type === 'card' ? topicNameFromMessage(parseComposerCard(source.content)?.text) : null,
+    })
+    if (!created) return // retained outbox failure already exposes retry/discard
+    openTopicChat(created.chat_id)
+  } catch (error) {
+    // fail loud:开不出来必须当场告诉用户。原因进日志,文案只留他能照做的下一步。
+    topicSurfaceLog.error({ error, chatId, sourceMessageId }, 'open topic failed')
+    onCreateFailedRef.current(error)
+  }
+}
+
 export function useTopicSurface({ chat, messages, lineSettled, refreshLine, onCreateFailed }: UseTopicSurfaceArgs): TopicSurface {
   const { createTopic } = useChatStore('createTopic')
   const chatId = chat?.id ?? null
@@ -58,43 +102,10 @@ export function useTopicSurface({ chat, messages, lineSettled, refreshLine, onCr
     topicChatId ? chat?.source_chat_id ?? null : topicsSourceChatId(chat),
   )
   const topics = useMemo(() => read ?? [], [read])
-
-  // The topic list follows the group's head channel for every member of the group (@@@topic-lines), so the open topic
-  // catches up to its own summary whenever the summary is newer than the line's tail -- one rule for whoever is reading.
-  const summaryAt = Date.parse(topics.find((summary) => summary.chat_id === topicChatId)?.last_message_at ?? '')
-  // Unsent rows sit at their send-time slot or last (orderMessages), so the last confirmed row is the line's server tail.
-  const tail = messages.findLast((row) => row.seq > 0)
-  const lineAt = tail ? Date.parse(tail.created_at) : -Infinity
-  useEffect(() => {
-    if (!topicChatId || !lineSettled || !(summaryAt > lineAt)) return
-    refreshLine(topicChatId).catch((error: unknown) => topicSurfaceLog.error({ error, topicChatId }, 'topic catch-up failed'))
-  }, [topicChatId, summaryAt, lineAt, lineSettled, refreshLine])
+  useTopicCatchUp(topicChatId, topics, messages, lineSettled, refreshLine)
 
   const openTopicFromMessage = useCallback(
-    async (sourceMessageId: string) => {
-      if (!chatId) return
-      try {
-        const source = sourceMessages.current.find((message) => message.id === sourceMessageId)
-        if (!source) throw new Error('Topic source message is not in the current message window')
-        if (source.content_type === 'card' && parseComposerCard(source.content)?.type === 'task') {
-          const existing = (await topicService.listTopicsOfChat(chatId)).find((topic) => topic.source_message_id === sourceMessageId)
-          if (existing) { openTopicChat(existing.chat_id); return }
-        }
-        const created = await createTopic({
-          sourceChatId: chatId,
-          sourceMessageId,
-          // 任务卡上开的话题(手机点卡、老卡还没有话题时)叫任务那句话,❌ 落成服务端的默认名。
-          name: source.content_type === 'text' ? topicNameFromMessage(source.content)
-            : source.content_type === 'card' ? topicNameFromMessage(parseComposerCard(source.content)?.text) : null,
-        })
-        if (!created) return // retained outbox failure already exposes retry/discard
-        openTopicChat(created.chat_id)
-      } catch (error) {
-        // fail loud:开不出来必须当场告诉用户。原因进日志,文案只留他能照做的下一步。
-        topicSurfaceLog.error({ error, chatId, sourceMessageId }, 'open topic failed')
-        onCreateFailedRef.current(error)
-      }
-    },
+    (sourceMessageId: string) => openTopicForMessage(chatId, sourceMessageId, sourceMessages, createTopic, onCreateFailedRef),
     [chatId, createTopic],
   )
 

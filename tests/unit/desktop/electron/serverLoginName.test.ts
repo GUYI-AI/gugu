@@ -64,14 +64,20 @@ afterEach(async () => {
 
 const jwt = `x.${Buffer.from(JSON.stringify({ sub: 'u1', email: 'me@x.y' })).toString('base64url')}.y`
 
-async function login(args: string[], lines: string[] = [], rest?: (request: Request) => Promise<Response>) {
+async function login(
+  args: string[], lines: string[] = [],
+  rest?: (request: Request) => Promise<Response>,
+  poll?: (request: Request) => Promise<Response>,
+) {
   process.env.GUGU_SUPABASE_URL = 'https://db.example.test'
   process.env.GUGU_SUPABASE_ANON_KEY = 'anon'
   Object.defineProperty(process, 'stdin', { value: Readable.from([`${'d'.repeat(43)}\n`]), configurable: true })
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init)
     const path = new URL(request.url).pathname
-    if (path === '/functions/v1/server-login/poll') return Response.json({ token_hash: 'th', type: 'magiclink' })
+    if (path === '/functions/v1/server-login/poll') {
+      return poll ? poll(request) : Response.json({ token_hash: 'th', type: 'magiclink' })
+    }
     if (path === '/functions/v1/server-login/start') return Response.json({ device_code: 'dc', user_code: 'ABCD', expires_in: 600, interval: 0 })
     if (path === '/auth/v1/verify') return Response.json({ access_token: jwt, refresh_token: 'r' })
     if (path.startsWith('/rest/v1/') && rest) return rest(request)
@@ -227,5 +233,38 @@ describe('gugu-server login --name(链接 + 短码那条路)', () => {
   ])('passes a $kind name through to the rename RPC without truncation', async ({ name }) => {
     expect(await login(['--name', name])).toBe(0)
     expect(devices.renameDevice).toHaveBeenCalledWith(expect.anything(), 'dev-1', name)
+  })
+})
+
+describe('server login poll refusals', () => {
+  it('keeps the structured machine-limit refusal in the desktop grant result', async () => {
+    const refusal = { limit: 'total', used: 4, max: 4 }
+    const poll = vi.fn(async (request: Request) => {
+      expect(await request.json()).toMatchObject({ machine_id: 'machine-1' })
+      return Response.json({ error: 'machine_limit', ...refusal }, { status: 409 })
+    })
+    const lines: string[] = []
+    expect(await login(['--grant-stdin'], lines, undefined, poll)).toBe(1)
+    expect(lines[0]).toBe(`__GUGU_LOGIN_ERROR__machine_limit ${JSON.stringify(refusal)}`)
+    expect(lines[1]).toContain('没有登上:')
+    expect(poll).toHaveBeenCalledOnce()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(writeStoredServerSession).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { body: { error: 'access_denied' }, status: 403, marker: 'access_denied', message: '登录被拒绝。' },
+    { body: { error: 'expired_token' }, status: 410, marker: 'expired_token', message: '短码已过期' },
+    { body: {}, status: 503, marker: 'http_503', message: '登录出错(503)' },
+  ])('terminates a desktop grant on $marker before exchanging any token', async ({ body, status, marker, message }) => {
+    const lines: string[] = []
+    const poll = vi.fn(async () => Response.json(body, { status }))
+    expect(await login(['--grant-stdin'], lines, undefined, poll)).toBe(1)
+    expect(lines[0]).toBe(`__GUGU_LOGIN_ERROR__${marker}`)
+    expect(lines.at(-1)).toContain(message)
+    expect(poll).toHaveBeenCalledOnce()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(writeStoredServerSession).not.toHaveBeenCalled()
+    expect(devices.restartServerAfterLogin).not.toHaveBeenCalled()
   })
 })

@@ -1,7 +1,7 @@
 import { ExtensionGuestBinding, type ExtensionGuestTarget } from './extension-guest-binding';
 import { sessionWorkspace, WORKSPACE_APP_ID } from '@shared/extensions/app-runtime-protocol';
 import { useTaskConversation, useTaskProjectChat } from '@/lib/taskConversation';
-import { useCallback, useMemo, useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useMemo, useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { rpc } from '@renderer/lib/ipc';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -81,19 +81,76 @@ export function ExtensionTabPane({
   conversationRef.current = chatId ?? taskConversation ?? taskProjectChat;
   const resourceChatRef = useRef(resourceChat);
   resourceChatRef.current = resourceChat ?? taskProjectChat ?? undefined;
-  const workspace = sessionId ? sessionWorkspace(sessionId) : fileWorkspace && filePath ? fileWorkspace : null;
-  const [surface, setSurface] = useState<ExtensionSurface | null>(null);
-  const [failure, setFailure] = useState<SurfaceFailure | null>(null);
+  const workspace = extensionTabWorkspace(sessionId, fileWorkspace, filePath);
+  const { surface, failure } = useExtensionActivation(extensionId, tabKind);
   const containerRef = useRef<HTMLDivElement | null>(null);
   // Not looked at while its retained session page is hidden (@@@retained-session-pages).
   const shown = useContext(SurfaceShownContext);
-  const shownRef = useRef(shown);
-  shownRef.current = shown;
-  const reportLayoutRef = useRef<(() => void) | null>(null);
   const webviewRef = useRef<BrowserWebviewElement | null>(null);
-  const zoomTeardownRef = useRef<(() => void) | null>(null);
-  /** Stops the size/visibility reports when the surface goes away. */
-  const layoutTeardownRef = useRef<(() => void) | null>(null);
+
+  useEffect(
+    () => () => {
+      extensionSurfaceStore.setWebContentsId(sessionId, tabId, null);
+    },
+    [sessionId, tabId]
+  );
+
+  const { startLayoutReports, layoutTeardownRef } = useExtensionLayoutReports(containerRef, webviewRef, shown);
+
+  const guestBinding = useMemo(() => new ExtensionGuestBinding({
+    bind: (webContentsId, target) => rpc.extensions.bindSurface({ webContentsId, extensionId, tabKind, ...target }),
+    retarget: (webContentsId, target) => rpc.extensions.retargetSurface({ webContentsId, ...target }),
+  }), [extensionId, tabKind]);
+  const targetRef = useRef<ExtensionGuestTarget>({ tabId, workspace, conversation: conversationRef.current });
+  targetRef.current = { workspace, conversation: conversationRef.current, resourceChat: resourceChatRef.current, tabId, itemId, filePath, ...(byHost ? { byHost } : {}), viewState, navigation };
+  // @@@one-guest-many-tabs - Tabs of one kind share this pane and its webview, so another tab is a retarget of the live
+  // guest. Nothing the webview's ref depends on may change with the tab: a new ref forgets the guest, and dom-ready, the
+  // only thing that hands it back, does not fire again on a page already loaded.
+  const slotRef = useRef({ sessionId, tabId });
+  slotRef.current = { sessionId, tabId };
+  const { aim, attachWebview } = useExtensionGuestCallbacks(
+    extensionId, guestBinding, startLayoutReports, { webviewRef, layoutTeardownRef, slotRef, targetRef },
+  );
+  useEffect(() => { void aim().catch((error: unknown) => log.warn('Extension surface binding failed:', error)); }, [aim, sessionId, tabId, chatId, taskConversation, resourceChat, taskProjectChat, filePath, itemId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation]);
+
+  const failureText =
+    failure?.kind === 'reported' ? failure.message
+    : failure ? translate('extensions.activationFailed')
+    : null;
+
+  return (
+    <div ref={containerRef} className="h-full w-full">
+      {failureText ? (
+        <div className="flex h-full items-center justify-center px-6 text-center text-sm text-foreground-muted">
+          {failureText}
+        </div>
+      ) : !surface ? (
+        <div className="flex h-full items-center justify-center text-sm text-foreground-muted">
+          {translate('extensions.preparing')}
+        </div>
+      ) : (
+        <div className="flex h-full w-full flex-col">
+          <ExtensionTabToolbar tabKind={tabKind} sessionId={sessionId} tabId={tabId} />
+          <webview
+            key={`${extensionId}:${surface.partition}`}
+            ref={attachWebview}
+            src={surface.entryUrl}
+            partition={surface.partition}
+            className="min-h-0 flex-1 bg-background"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function extensionTabWorkspace(sessionId: string | null, fileWorkspace: string | undefined, filePath: string | undefined) {
+  return sessionId ? sessionWorkspace(sessionId) : fileWorkspace && filePath ? fileWorkspace : null;
+}
+
+function useExtensionActivation(extensionId: string, tabKind: string) {
+  const [surface, setSurface] = useState<ExtensionSurface | null>(null);
+  const [failure, setFailure] = useState<SurfaceFailure | null>(null);
 
   // Activation depends on the extension, not on the current language: keeping
   // `translate` out of the dependencies is what stops a fresh translator
@@ -125,12 +182,19 @@ export function ExtensionTabPane({
     };
   }, [extensionId, tabKind]);
 
-  useEffect(
-    () => () => {
-      extensionSurfaceStore.setWebContentsId(sessionId, tabId, null);
-    },
-    [sessionId, tabId]
-  );
+  return { surface, failure };
+}
+
+function useExtensionLayoutReports(
+  containerRef: RefObject<HTMLDivElement | null>,
+  webviewRef: RefObject<BrowserWebviewElement | null>,
+  shown: boolean,
+) {
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  const reportLayoutRef = useRef<(() => void) | null>(null);
+  /** Stops the size/visibility reports when the surface goes away. */
+  const layoutTeardownRef = useRef<(() => void) | null>(null);
 
   useEffect(
     () => () => {
@@ -183,31 +247,34 @@ export function ExtensionTabPane({
       doc.removeEventListener('visibilitychange', report);
       doc.removeEventListener('scroll', report, true);
     };
-  }, []);
+  }, [containerRef, webviewRef]);
 
   // Same box when its page is hidden or shown again, so the observer stays quiet: report the change.
   useEffect(() => {
     reportLayoutRef.current?.();
   }, [shown]);
 
-  const guestBinding = useMemo(() => new ExtensionGuestBinding({
-    bind: (webContentsId, target) => rpc.extensions.bindSurface({ webContentsId, extensionId, tabKind, ...target }),
-    retarget: (webContentsId, target) => rpc.extensions.retargetSurface({ webContentsId, ...target }),
-  }), [extensionId, tabKind]);
-  const targetRef = useRef<ExtensionGuestTarget>({ tabId, workspace, conversation: conversationRef.current });
-  targetRef.current = { workspace, conversation: conversationRef.current, resourceChat: resourceChatRef.current, tabId, itemId, filePath, ...(byHost ? { byHost } : {}), viewState, navigation };
-  // @@@one-guest-many-tabs - Tabs of one kind share this pane and its webview, so another tab is a retarget of the live
-  // guest. Nothing the webview's ref depends on may change with the tab: a new ref forgets the guest, and dom-ready, the
-  // only thing that hands it back, does not fire again on a page already loaded.
-  const slotRef = useRef({ sessionId, tabId });
-  slotRef.current = { sessionId, tabId };
+  return { startLayoutReports, layoutTeardownRef };
+}
+
+function useExtensionGuestCallbacks(
+  extensionId: string,
+  guestBinding: ExtensionGuestBinding,
+  startLayoutReports: (webContentsId: number) => void,
+  { webviewRef, layoutTeardownRef, slotRef, targetRef }: {
+    webviewRef: RefObject<BrowserWebviewElement | null>;
+    layoutTeardownRef: RefObject<(() => void) | null>;
+    slotRef: RefObject<{ sessionId: string | null; tabId: string }>;
+    targetRef: RefObject<ExtensionGuestTarget>;
+  },
+) {
+  const zoomTeardownRef = useRef<(() => void) | null>(null);
   const aim = useCallback(async () => {
     const result = await guestBinding.aim(targetRef.current);
     if (result && !result.success) log.warn('Extension surface binding refused:', result.error);
     if (result?.success) extensionSurfaceStore.setWebContentsId(slotRef.current.sessionId, slotRef.current.tabId, result.webContentsId);
     return result;
-  }, [guestBinding]);
-  useEffect(() => { void aim().catch((error: unknown) => log.warn('Extension surface binding failed:', error)); }, [aim, sessionId, tabId, chatId, taskConversation, resourceChat, taskProjectChat, filePath, itemId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation]);
+  }, [guestBinding, slotRef, targetRef]);
 
   const attachWebview = useCallback(
     (element: BrowserWebviewElement | null) => {
@@ -236,36 +303,8 @@ export function ExtensionTabPane({
         });
       });
     },
-    [guestBinding, aim, startLayoutReports, extensionId]
+    [guestBinding, aim, startLayoutReports, extensionId, layoutTeardownRef, slotRef, webviewRef]
   );
 
-  const failureText =
-    failure?.kind === 'reported' ? failure.message
-    : failure ? translate('extensions.activationFailed')
-    : null;
-
-  return (
-    <div ref={containerRef} className="h-full w-full">
-      {failureText ? (
-        <div className="flex h-full items-center justify-center px-6 text-center text-sm text-foreground-muted">
-          {failureText}
-        </div>
-      ) : !surface ? (
-        <div className="flex h-full items-center justify-center text-sm text-foreground-muted">
-          {translate('extensions.preparing')}
-        </div>
-      ) : (
-        <div className="flex h-full w-full flex-col">
-          <ExtensionTabToolbar tabKind={tabKind} sessionId={sessionId} tabId={tabId} />
-          <webview
-            key={`${extensionId}:${surface.partition}`}
-            ref={attachWebview}
-            src={surface.entryUrl}
-            partition={surface.partition}
-            className="min-h-0 flex-1 bg-background"
-          />
-        </div>
-      )}
-    </div>
-  );
+  return { aim, attachWebview };
 }

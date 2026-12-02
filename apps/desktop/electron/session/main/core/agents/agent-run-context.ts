@@ -9,6 +9,27 @@ import { resolveAgentHomeEnv } from '@main/core/agents/agent-home';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
 import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 
+type ResolveLocalAgentRunOptions = {
+  /**
+   * 跑的是哪条腿的程序(#6335)—— **必填**,忘了带编译不过。一家的两条腿可以是两个程序
+   * (Antigravity:聊天面板 `agy_acp_server`、终端 `agy`);`primary` = 主程序,给登录这类
+   * 「这一家」层面的动作。env / 设置 / agent home 仍按插件算:两条腿是同一家。
+   */
+  role: AgentProgramRole;
+  shellProfile?: ResolvedShellProfile;
+  connectionId?: string;
+  sessionId?: string;
+  sourceSessionId?: string;
+  /** The session's folder (a session start passes it): a Claude connection session's reviewer reads the project and local settings there. */
+  cwd?: string;
+  forLogin?: boolean;
+  /**
+   * 只有真会话启动传(#6394):经回调把「等配对的 ACP 桥接下载」这一步报进启动进度。
+   * 不传也照样等那次下载(模型目录探针不能拿另一版桥去探,#3174),只是不报进度。
+   */
+  bridgeWait?: BridgeWait;
+};
+
 /**
  * 「这一家跑起来是什么样」—— 本机的**唯一**算法(#5702)。
  *
@@ -29,26 +50,7 @@ import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
  */
 export async function resolveLocalAgentRunContext(
   providerId: string,
-  options: {
-    /**
-     * 跑的是哪条腿的程序(#6335)—— **必填**,忘了带编译不过。一家的两条腿可以是两个程序
-     * (Antigravity:聊天面板 `agy_acp_server`、终端 `agy`);`primary` = 主程序,给登录这类
-     * 「这一家」层面的动作。env / 设置 / agent home 仍按插件算:两条腿是同一家。
-     */
-    role: AgentProgramRole;
-    shellProfile?: ResolvedShellProfile;
-    connectionId?: string;
-    sessionId?: string;
-    sourceSessionId?: string;
-    /** The session's folder (a session start passes it): a Claude connection session's reviewer reads the project and local settings there. */
-    cwd?: string;
-    forLogin?: boolean;
-    /**
-     * 只有真会话启动传(#6394):经回调把「等配对的 ACP 桥接下载」这一步报进启动进度。
-     * 不传也照样等那次下载(模型目录探针不能拿另一版桥去探,#3174),只是不报进度。
-     */
-    bridgeWait?: BridgeWait;
-  }
+  options: ResolveLocalAgentRunOptions
 ): Promise<AgentRunContext> {
   const [cli, settings, configRootEnv] = await Promise.all([
     resolveCli(providerId, options.role),
@@ -82,38 +84,8 @@ export async function resolveLocalAgentRunContext(
   const cliVersion = await import('@main/core/agents/acp-bridge').then(({ resolveHostAcpCliVersion }) =>
     resolveHostAcpCliVersion(providerId, cli, { ...env, ...configRootEnv, ...pinned })).catch(() => undefined);
 
-  // Account credentials and the session's chosen model have separate owners.
-  const connection: Partial<AgentRunContext> = await import('./harness-connections').then(({ resolveHarnessConnection }) =>
-        resolveHarnessConnection(providerId, {
-          connectionId: options.connectionId,
-          sessionId: options.sessionId,
-          sourceSessionId: options.sourceSessionId,
-          forLogin: options.forLogin,
-          // 用户在 shell 里导出的 CLAUDE_CONFIG_DIR / CODEX_HOME 就在这份 env 里:「用户自己的配置根」按它算。
-          nativeEnv: env,
-        }));
-  if (options.sessionId) {
-    const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
-    const custom = await resolveCustomModelRunContext(providerId, options.sessionId, options.sourceSessionId, options.role === 'acp',
-      { env: { ...env, ...configRootEnv }, ...(options.cwd ? { cwd: options.cwd } : {}) });
-    Object.assign(connection, custom, { unsetEnv: [...(connection.unsetEnv ?? []), ...(custom.unsetEnv ?? [])] });
-  }
-  if (providerId === 'claude' && options.sessionId && !connection.customModel) {
-    // A Gugu-model session: the host resolves its reviewer (the launch arms the same one on the session ticket).
-    const { sessionPlatformModel } = await import('@main/core/sessions/platform-model-selection');
-    const own = await sessionPlatformModel(options.sessionId);
-    const decided = own === undefined && options.sourceSessionId ? await sessionPlatformModel(options.sourceSessionId) : own;
-    if (decided?.modelId) {
-      const { platformClaudeReviewContext } = await import('./claude-reviewer');
-      Object.assign(connection, await platformClaudeReviewContext(decided.modelId, options.role === 'acp' ? 'acp' : 'pty', { ...env, ...configRootEnv }));
-    }
-  }
-  if (providerId === 'claude' && !connection.customModel) {
-    const credentialFacts = { ...env };
-    for (const key of connection.unsetEnv ?? []) delete credentialFacts[key];
-    const reviewerEnv = nativeClaudeReviewEnv({ ...credentialFacts, ...connection.credentialEnv });
-    if (Object.keys(reviewerEnv).length) connection.credentialEnv = { ...connection.credentialEnv, ...reviewerEnv };
-  }
+  const connection = await resolveRunConnection(providerId, options, env, configRootEnv);
+
   return {
     cli,
     ...(primary?.kind === 'resolved' ? { programs: { [providerId]: primary.path } } : {}),
@@ -132,6 +104,56 @@ export async function resolveLocalAgentRunContext(
     ...(connection.extraArgs?.length ? { connectionArgs: [...connection.extraArgs] } : {}),
     configRootEnv: { ...configRootEnv, ...connection.configRootEnv },
   };
+}
+
+async function resolveRunConnection(
+  providerId: string,
+  options: ResolveLocalAgentRunOptions,
+  env: Record<string, string>,
+  configRootEnv: Record<string, string>,
+): Promise<Partial<AgentRunContext>> {
+  // Account credentials and the session's chosen model have separate owners.
+  const connection: Partial<AgentRunContext> = await import('./harness-connections').then(({ resolveHarnessConnection }) =>
+    resolveHarnessConnection(providerId, {
+      connectionId: options.connectionId,
+      sessionId: options.sessionId,
+      sourceSessionId: options.sourceSessionId,
+      forLogin: options.forLogin,
+      // 用户在 shell 里导出的 CLAUDE_CONFIG_DIR / CODEX_HOME 就在这份 env 里:「用户自己的配置根」按它算。
+      nativeEnv: env,
+    }));
+  if (options.sessionId) {
+    const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
+    const custom = await resolveCustomModelRunContext(providerId, options.sessionId, options.sourceSessionId, options.role === 'acp',
+      { env: { ...env, ...configRootEnv }, ...(options.cwd ? { cwd: options.cwd } : {}) });
+    Object.assign(connection, custom, { unsetEnv: [...(connection.unsetEnv ?? []), ...(custom.unsetEnv ?? [])] });
+  }
+  if (providerId === 'claude') await applyClaudeReviewContext(options, env, configRootEnv, connection);
+  return connection;
+}
+
+async function applyClaudeReviewContext(
+  options: ResolveLocalAgentRunOptions,
+  env: Record<string, string>,
+  configRootEnv: Record<string, string>,
+  connection: Partial<AgentRunContext>,
+): Promise<void> {
+  if (options.sessionId && !connection.customModel) {
+    // A Gugu-model session: the host resolves its reviewer (the launch arms the same one on the session ticket).
+    const { sessionPlatformModel } = await import('@main/core/sessions/platform-model-selection');
+    const own = await sessionPlatformModel(options.sessionId);
+    const decided = own === undefined && options.sourceSessionId ? await sessionPlatformModel(options.sourceSessionId) : own;
+    if (decided?.modelId) {
+      const { platformClaudeReviewContext } = await import('./claude-reviewer');
+      Object.assign(connection, await platformClaudeReviewContext(decided.modelId, options.role === 'acp' ? 'acp' : 'pty', { ...env, ...configRootEnv }));
+    }
+  }
+  if (!connection.customModel) {
+    const credentialFacts = { ...env };
+    for (const key of connection.unsetEnv ?? []) delete credentialFacts[key];
+    const reviewerEnv = nativeClaudeReviewEnv({ ...credentialFacts, ...connection.credentialEnv });
+    if (Object.keys(reviewerEnv).length) connection.credentialEnv = { ...connection.credentialEnv, ...reviewerEnv };
+  }
 }
 
 /**

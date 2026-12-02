@@ -1,6 +1,5 @@
 // The local session action dispatcher, split out of main.ts: the one host entry for an agent's session_* /
-// device_* / project_* / ask_user / activity_list actions on this machine. main.ts keeps its
-// `let localSessionActionDispatcher` and assigns it from here at the same point inside app.whenReady's `if (emdash)`.
+// device_* / project_* / ask_user / activity_list actions on this machine.
 import { join } from 'path'
 import { requireRuntimeAuth, resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import type { DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
@@ -25,16 +24,30 @@ import { createActivitySummaryQuery } from './activity-summary-query'
 import { hoistDevicePictures } from './device-action-results'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
-// main.ts's LocalSessionBridgeContext: the same alias of the real start info, without `lifecycle`.
+// The PTY caller has the start info's addresses before it has a lifecycle.
 type LocalSessionBridgeContext = Omit<EmdashStartInfo, 'lifecycle'>
 
-/** The type of main.ts `let localSessionActionDispatcher`, without its `| null`. */
 export type LocalSessionActionDispatcher = (
   auth: RuntimeAuth,
   context: LocalSessionBridgeContext,
   action: unknown,
   signal: AbortSignal,
 ) => Promise<unknown>
+
+export function createLocalSessionActionPort() {
+  let dispatch: LocalSessionActionDispatcher | null = null
+
+  function set(value: LocalSessionActionDispatcher | null): void {
+    dispatch = value
+  }
+
+  const run: LocalSessionActionDispatcher = (auth, context, action, signal) => {
+    if (!dispatch) throw new Error('local session actions are unavailable')
+    return dispatch(auth, context, action, signal)
+  }
+
+  return { run, set }
+}
 
 /** What the dispatcher reads from main.ts and from app.whenReady's `if (emdash)` block. */
 export interface LocalSessionActionDispatcherDeps {

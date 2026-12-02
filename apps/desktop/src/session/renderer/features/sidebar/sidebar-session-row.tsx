@@ -135,17 +135,7 @@ export function SessionRowShell({
   // 这一行的状态画成什么:与聊天、手机同一个 presentAgentStatus(#6448 owner 定表)。
   // 行尾那一格画的是定时那枚钟吗(owner 10-19 C:空闲时盖掉时间,别的状态的标志优先)。与下面那条状态链同一个次序。
   // 只剩没送到的(不会再响)不画:那是那条定时自己的事,在输入框上方的芯片里。
-  const scheduleAtRest =
-    schedule?.nextAt != null &&
-    presentationAttention(presentation) === null &&
-    !statusUnavailable &&
-    presentation?.tone !== 'running' && presentation?.tone !== 'parked';
-  const leadingClass = cn('flex shrink-0 items-center', disabled && 'opacity-60');
-  const leadingAvatar = agent ? (
-    <span className={leadingClass} data-row-agent-avatar={agent.userId}>
-      <Avatar name={agent.name} avatarUrl={agent.avatarUrl} seed={agent.userId} size={14} isAgent />
-    </span>
-  ) : null;
+  const scheduleAtRest = showScheduleAtRest(schedule, presentation, statusUnavailable);
   const titleClass = cn(
     'text-left',
     disabled ? 'text-foreground-passive' : 'text-foreground',
@@ -195,20 +185,7 @@ export function SessionRowShell({
             className="gap-1.5 overflow-hidden"
             allowNativeDrag
           >
-            {harness ? (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    leadingAvatar ?? (
-                      <span className={leadingClass}>
-                        <AgentIcon id={harness.id} size={14} />
-                      </span>
-                    )
-                  }
-                />
-                <TooltipContent className="whitespace-nowrap">{harness.name}</TooltipContent>
-              </Tooltip>
-            ) : leadingAvatar}
+            {renderLeadingIdentity(agent, harness, disabled)}
             {badges}
             <SidebarSessionTitle title={title} className={titleClass} />
           </SidebarMenuAction>
@@ -228,59 +205,123 @@ export function SessionRowShell({
                 这段时间点下去落在图标最终位置右边 4px,手感就是「点不到」。位移改为 hover 即到位。
               · 目标 20px → 24px(size-6),与项目行/任务区的同类按钮(SidebarItemMiniButton w-6 h-6)一致;
                 两个目标之间 2px → 4px,别让「置顶」和「归档」贴在一起互相抢点击。 */}
-            {quickActions ? (
-              <span className={sidebarRowHoverActionsClass}>
-                {/* 静止时那枚钟在下面那一格(pointer-events-none、一 hover 就淡出),悬停读不到;所以 hover 层里把它接过来,
-                    排在置顶 / 归档左边,是它自己的目标:指针停在它上面出 tooltip(下次时间、标题、条数),不和两枚钮抢。 */}
-                {scheduleAtRest && schedule ? <SidebarScheduleHoverMark digest={schedule} /> : null}
-                <SidebarRowQuickAction
-                  label={translate(quickActions.isPinned ? 'task.unpinTask' : 'task.pinTask')}
-                  tooltip={translate(quickActions.isPinned ? 'task.unpin' : 'task.pinTask')}
-                  onClick={() => quickActions.onSetPinned(!quickActions.isPinned)}
-                >
-                  {quickActions.isPinned ? <PinOff /> : <Pin />}
-                </SidebarRowQuickAction>
-                <SidebarRowQuickAction label={quickActions.archiveLabel} onClick={quickActions.onArchive}>
-                  <Archive />
-                </SidebarRowQuickAction>
-              </span>
-            ) : null}
-            <span className={sidebarRowRestActionsClass}>
-              {presentation && presentationAttention(presentation) ? (
-                <span className="flex size-5 items-center justify-center">
-                  <AgentStatusGlyph presentation={presentation} label={translate(`agentStatus.${presentation.label}`)} />
-                </span>
-              ) : statusUnavailable ? (
-                <span className="flex size-5 items-center justify-center">
-                  <span
-                    className="size-2 rounded-full border border-foreground-passive"
-                    aria-label={translate('sidebar.statusUnavailable')}
-                    title={translate('sidebar.statusUnavailable')}
-                    data-status-unavailable
-                  />
-                </span>
-              ) : presentation && (presentation.tone === 'running' || presentation.tone === 'parked') ? (
-                <span className="flex size-5 items-center justify-center">
-                  <AgentStatusGlyph presentation={presentation} label={translate(`agentStatus.${presentation.label}`)} />
-                </span>
-              ) : scheduleAtRest && schedule ? (
-                <SidebarScheduleMark digest={schedule} emphasized={doneUnread} />
-              ) : lastInteractedAt ? (
-                <RelativeTime
-                  value={lastInteractedAt}
-                  className={cn(
-                    'font-sans text-xs tabular-nums',
-                    doneUnread ? 'text-foreground-muted' : 'text-foreground-passive',
-                  )}
-                  compact
-                />
-              ) : null}
-            </span>
+            {renderQuickActions(quickActions, schedule, scheduleAtRest, translate)}
+            {renderRestActions({ presentation, statusUnavailable, scheduleAtRest, schedule, lastInteractedAt, doneUnread, translate })}
           </span>
         </SidebarMenuRow>
         {after}
       </ContextMenu.Trigger>
       {menu ? <ContextMenu.Content>{menu}</ContextMenu.Content> : null}
     </ContextMenu.Root>
+  );
+}
+
+type SessionRowTranslate = ReturnType<typeof useSessionMessages>['translate'];
+
+function renderLeadingIdentity(
+  agent: SessionRowShellProps['agent'],
+  harness: SessionRowShellProps['harness'],
+  disabled: boolean,
+) {
+  const leadingClass = cn('flex shrink-0 items-center', disabled && 'opacity-60');
+  const leadingAvatar = agent ? (
+    <span className={leadingClass} data-row-agent-avatar={agent.userId}>
+      <Avatar name={agent.name} avatarUrl={agent.avatarUrl} seed={agent.userId} size={14} isAgent />
+    </span>
+  ) : null;
+  return harness ? (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          leadingAvatar ?? (
+            <span className={leadingClass}>
+              <AgentIcon id={harness.id} size={14} />
+            </span>
+          )
+        }
+      />
+      <TooltipContent className="whitespace-nowrap">{harness.name}</TooltipContent>
+    </Tooltip>
+  ) : leadingAvatar;
+}
+
+function showScheduleAtRest(
+  schedule: SessionpageScheduleDigest | null,
+  presentation: AgentStatusPresentation | null,
+  statusUnavailable: boolean,
+): boolean {
+  return (
+    schedule?.nextAt != null &&
+    presentationAttention(presentation) === null &&
+    !statusUnavailable &&
+    presentation?.tone !== 'running' && presentation?.tone !== 'parked'
+  );
+}
+
+function renderQuickActions(
+  quickActions: SessionRowQuickActions | null,
+  schedule: SessionpageScheduleDigest | null,
+  scheduleAtRest: boolean,
+  translate: SessionRowTranslate,
+) {
+  return quickActions ? (
+    <span className={sidebarRowHoverActionsClass}>
+      {/* 静止时那枚钟在下面那一格(pointer-events-none、一 hover 就淡出),悬停读不到;所以 hover 层里把它接过来,
+          排在置顶 / 归档左边,是它自己的目标:指针停在它上面出 tooltip(下次时间、标题、条数),不和两枚钮抢。 */}
+      {scheduleAtRest && schedule ? <SidebarScheduleHoverMark digest={schedule} /> : null}
+      <SidebarRowQuickAction
+        label={translate(quickActions.isPinned ? 'task.unpinTask' : 'task.pinTask')}
+        tooltip={translate(quickActions.isPinned ? 'task.unpin' : 'task.pinTask')}
+        onClick={() => quickActions.onSetPinned(!quickActions.isPinned)}
+      >
+        {quickActions.isPinned ? <PinOff /> : <Pin />}
+      </SidebarRowQuickAction>
+      <SidebarRowQuickAction label={quickActions.archiveLabel} onClick={quickActions.onArchive}>
+        <Archive />
+      </SidebarRowQuickAction>
+    </span>
+  ) : null;
+}
+
+function renderRestActions({
+  presentation, statusUnavailable, scheduleAtRest, schedule, lastInteractedAt, doneUnread, translate,
+}: Pick<SessionRowShellProps, 'presentation' | 'lastInteractedAt' | 'doneUnread'> & {
+  statusUnavailable: boolean;
+  scheduleAtRest: boolean;
+  schedule: SessionpageScheduleDigest | null;
+  translate: SessionRowTranslate;
+}) {
+  return (
+    <span className={sidebarRowRestActionsClass}>
+      {presentation && presentationAttention(presentation) ? (
+        <span className="flex size-5 items-center justify-center">
+          <AgentStatusGlyph presentation={presentation} label={translate(`agentStatus.${presentation.label}`)} />
+        </span>
+      ) : statusUnavailable ? (
+        <span className="flex size-5 items-center justify-center">
+          <span
+            className="size-2 rounded-full border border-foreground-passive"
+            aria-label={translate('sidebar.statusUnavailable')}
+            title={translate('sidebar.statusUnavailable')}
+            data-status-unavailable
+          />
+        </span>
+      ) : presentation && (presentation.tone === 'running' || presentation.tone === 'parked') ? (
+        <span className="flex size-5 items-center justify-center">
+          <AgentStatusGlyph presentation={presentation} label={translate(`agentStatus.${presentation.label}`)} />
+        </span>
+      ) : scheduleAtRest && schedule ? (
+        <SidebarScheduleMark digest={schedule} emphasized={doneUnread} />
+      ) : lastInteractedAt ? (
+        <RelativeTime
+          value={lastInteractedAt}
+          className={cn(
+            'font-sans text-xs tabular-nums',
+            doneUnread ? 'text-foreground-muted' : 'text-foreground-passive',
+          )}
+          compact
+        />
+      ) : null}
+    </span>
   );
 }

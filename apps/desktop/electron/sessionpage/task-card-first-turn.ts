@@ -62,19 +62,11 @@ export const TASK_CARD_DISPATCH =
 export const TASK_CARD_NOT_MEMBER_HINT =
   '你现在还不是这个群的成员：交结果之前先用 message_members 看你是不是这个群的成员 —— 是，就照常在群里回、引用这张卡；还不是，就把结果直接回在你自己的会话里，不往群里发。'
 
-export async function landTaskCardFirstTurn(input: TaskCardFirstTurnInput): Promise<TaskCardFirstTurn> {
-  const text = input.text.trim()
-  if (!text) throw new Error(`task card for ${input.sessionId} has no text`)
-  await awaitSessionpageCloudIdentity(input.agentUserId)
-  const agent = (await listAgents(input.env, { includeGuests: true })).find((row) => row.gugu_user_id === input.agentUserId)
-  if (!agent) throw new Error(`task card for ${input.sessionId}: no roster row for agent ${input.agentUserId}`)
+type TaskCardChatClient = ReturnType<typeof makeChatClient>
+type TaskCardAgent = Awaited<ReturnType<typeof listAgents>>[number]
+type TaskCardRoom = { kind?: string | null; public_id?: number | null; name?: string | null }
 
-  const chat = makeChatClient(input.auth.accessToken)
-  const { data: room, error: roomError } = await chat.from('chats')
-    .select('id, kind, public_id, name').eq('id', input.chatId).maybeSingle()
-  if (roomError) throw new Error(`task card for ${input.sessionId}: read chat ${input.chatId}: ${roomError.message}`)
-  if (!room) throw new Error(`task card for ${input.sessionId}: chat ${input.chatId} is not visible to its owner`)
-  const kind = (room as { kind?: string | null }).kind ?? null
+async function writeTaskCard(input: TaskCardFirstTurnInput, chat: TaskCardChatClient, agent: TaskCardAgent, text: string): Promise<void> {
   const { data: face, error: faceError } = await makeIdentityClient(input.auth.accessToken).from('users')
     .select('avatar').eq('id', input.agentUserId).maybeSingle()
   if (faceError) throw new Error(`task card for ${input.sessionId}: read the agent's avatar: ${faceError.message}`)
@@ -105,9 +97,9 @@ export async function landTaskCardFirstTurn(input: TaskCardFirstTurnInput): Prom
     p_is_whisper: false,
   })
   if (writeError) throw new Error(`task card for ${input.sessionId}: write failed: ${writeError.message}`)
+}
 
-  if (kind !== 'group') return { chatId: input.chatId, render: { kind: 'plain' } }
-
+async function renderGroupTaskCard(input: TaskCardFirstTurnInput, chat: TaskCardChatClient, room: TaskCardRoom): Promise<TaskCardFirstTurn> {
   const { data: seat, error: seatError } = await chat.from('active_members')
     .select('user_id').eq('chat_id', input.chatId).eq('user_id', input.agentUserId).maybeSingle()
   if (seatError) throw new Error(`task card for ${input.sessionId}: read the agent's seat: ${seatError.message}`)
@@ -150,8 +142,8 @@ export async function landTaskCardFirstTurn(input: TaskCardFirstTurnInput): Prom
       envelope: { guguUserId: input.agentUserId, chatId: input.chatId, messageId: input.messageId, senderUserId: input.auth.userId, replyTo: null, threadRootId: null },
       identities: input.senderIdentities,
       chat: {
-        publicId: (room as { public_id?: number | null }).public_id ?? null,
-        name: (room as { name?: string | null }).name ?? null,
+        publicId: room.public_id ?? null,
+        name: room.name ?? null,
         kind: 'group',
       },
       timestamp: input.timestamp,
@@ -159,4 +151,23 @@ export async function landTaskCardFirstTurn(input: TaskCardFirstTurnInput): Prom
       ...(groupRules ? { groupRules } : {}),
     },
   }
+}
+
+export async function landTaskCardFirstTurn(input: TaskCardFirstTurnInput): Promise<TaskCardFirstTurn> {
+  const text = input.text.trim()
+  if (!text) throw new Error(`task card for ${input.sessionId} has no text`)
+  await awaitSessionpageCloudIdentity(input.agentUserId)
+  const agent = (await listAgents(input.env, { includeGuests: true })).find((row) => row.gugu_user_id === input.agentUserId)
+  if (!agent) throw new Error(`task card for ${input.sessionId}: no roster row for agent ${input.agentUserId}`)
+
+  const chat = makeChatClient(input.auth.accessToken)
+  const { data: room, error: roomError } = await chat.from('chats')
+    .select('id, kind, public_id, name').eq('id', input.chatId).maybeSingle()
+  if (roomError) throw new Error(`task card for ${input.sessionId}: read chat ${input.chatId}: ${roomError.message}`)
+  if (!room) throw new Error(`task card for ${input.sessionId}: chat ${input.chatId} is not visible to its owner`)
+  const roomFields: TaskCardRoom = room
+  const kind = roomFields.kind ?? null
+  await writeTaskCard(input, chat, agent, text)
+  if (kind !== 'group') return { chatId: input.chatId, render: { kind: 'plain' } }
+  return renderGroupTaskCard(input, chat, roomFields)
 }

@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settlement } from '@gugu/session-core/session-record/contract';
+import type { DeviceCapabilityAsk } from '@shared/device-capability-ask';
 import { i18n } from '@/i18n';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { useHostAskBand, useSessionHostAsk } from './use-session-host-ask';
@@ -40,8 +41,8 @@ const ask: Settlement = {
 let root: Root;
 let container: HTMLDivElement;
 let band: ReturnType<typeof useHostAskBand>;
-function Probe() {
-  band = useHostAskBand('session-1', { status: 'needs_user', detail: 'approval' });
+function Probe({ held }: { held?: Readonly<Record<string, Settlement>> }) {
+  band = useHostAskBand('session-1', { status: 'needs_user', detail: 'approval' }, held);
   return null;
 }
 
@@ -157,5 +158,57 @@ describe('an ask the page already follows', () => {
     expect(mocks.snapshot).not.toHaveBeenCalled();
     expect(mocks.subscribe).not.toHaveBeenCalled();
     act(() => heldRoot.unmount());
+  });
+});
+
+describe('device capabilities held by the session', () => {
+  it('answers a valid capability directly without an install sheet or another timeline read', async () => {
+    const capability = {
+      group: 'clipboard',
+      groupTitle: { 'en-US': 'Clipboard' },
+      action: 'read',
+      requester: { name: 'Example Agent', agentUserId: null },
+    } satisfies DeviceCapabilityAsk;
+    const permission: Settlement = {
+      ...ask,
+      itemId: 'capability-1',
+      origin: { source: 'device-capability', payload: capability },
+      options: [{ optionId: 'allow', name: 'Allow' }, { optionId: 'decline', name: 'Decline' }],
+    };
+    mocks.machineId = 'remote-machine';
+    mocks.snapshot.mockClear();
+    mocks.subscribe.mockClear();
+    await act(async () => root.render(<Probe held={{ [permission.itemId]: permission }} />));
+
+    expect(band?.request.title).toContain('Clipboard');
+    expect(band?.request.title).toContain('Example Agent');
+    expect(band?.request.title).toContain('Build desktop');
+    expect(band?.request.options.map(option => option.optionId)).toEqual(['allow', 'decline']);
+    await act(async () => band?.resolve(null));
+    expect(mocks.respond).not.toHaveBeenCalled();
+
+    mocks.respond.mockResolvedValue({ ok: true, value: { accepted: true, settlement: { ...permission, state: 'resolved' } } });
+    await act(async () => band?.resolve('allow'));
+
+    expect(mocks.respond).toHaveBeenCalledExactlyOnceWith({
+      conversationId: 'session-1', itemId: 'capability-1', kind: 'permission', by: 'desktop', optionId: 'allow',
+    });
+    expect(mocks.sheet).not.toHaveBeenCalled();
+    expect(mocks.snapshot).not.toHaveBeenCalled();
+    expect(mocks.subscribe).not.toHaveBeenCalled();
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it('does not present an approval when the capability payload lacks its identity', async () => {
+    const incomplete: Settlement = {
+      ...ask,
+      origin: { source: 'device-capability', payload: { group: 'clipboard' } },
+    };
+
+    await act(async () => root.render(<Probe held={{ [incomplete.itemId]: incomplete }} />));
+
+    expect(band).toBeNull();
+    expect(mocks.respond).not.toHaveBeenCalled();
+    expect(mocks.sheet).not.toHaveBeenCalled();
   });
 });

@@ -585,6 +585,45 @@ it('verifies the negotiated SSH version without starting an installer or replaci
   expect(upgrader.request).not.toHaveBeenCalled()
 })
 
+it('keeps a paused device link open until its last in-flight read releases it', async () => {
+  const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
+  const box = { deviceId: 'box', ownerUserId: ACCOUNT, destination: 'fixture', display: 'fixture', addedAt: '' }
+  const remember = vi.fn()
+  const links = registerSshLinkIpc({
+    ipcMain: { handle: (name: string, fn: (event: unknown, ...args: unknown[]) => unknown) => handlers.set(name, fn) } as never,
+    getWindow: () => null,
+    currentUserId: async () => ACCOUNT,
+    store: { list: () => [box], remember, forget: () => false, onChange: () => () => undefined },
+  })
+  const onClosed = vi.fn()
+  links.tap('box', { onMessage: () => undefined, onClosed })
+  const releaseFirst = links.hold('box')
+  const releaseLast = links.hold('box')
+  expect(await handlers.get(SSH_LINK_CHANNELS.setPaused)!({}, 'box', true)).toBe(true)
+  expect(remember).toHaveBeenCalledExactlyOnceWith({ ...box, deviceLinkPaused: true })
+  releaseFirst()
+  releaseFirst()
+  expect(onClosed).not.toHaveBeenCalled()
+  releaseLast()
+  expect(onClosed).toHaveBeenCalledExactlyOnceWith('closed')
+})
+
+it('reports an in-progress update without opening a disconnected SSH link', async () => {
+  const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()
+  const request = vi.fn()
+  const links = registerSshLinkIpc({
+    ipcMain: { handle: (name: string, fn: (event: unknown, ...args: unknown[]) => unknown) => handlers.set(name, fn) } as never,
+    getWindow: () => null,
+    currentUserId: async () => ACCOUNT,
+    store: { list: () => [], remember: vi.fn(), forget: () => false, onChange: () => () => undefined },
+    upgrader: { request, upgrading: () => true },
+  })
+  const open = vi.spyOn(links, 'open')
+  expect(await handlers.get(SSH_LINK_CHANNELS.open)!({}, 'box')).toEqual({ ok: false, reason: 'updating' })
+  expect(open).not.toHaveBeenCalled()
+  expect(request).not.toHaveBeenCalled()
+})
+
 describe('a device link over a remote tunnel', () => {
   it('a tunnel link the machine’s server refuses steps the tunnel aside; only a failed SSH path rebuilds it', async () => {
     const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>()

@@ -66,7 +66,8 @@ describe('retained account resume', () => {
     const agentsWithInbox = vi.fn(async () => ['a3'])
     const kickInbox = vi.fn()
     const listeners = new Map<string, () => void>()
-    const resume = createAccountResumeHandler({ kickInbox, agentsWithInbox, reconnect: async () => undefined,
+    const resume = createAccountResumeHandler({ kickInbox, agentsWithInbox, readRosterAuth: async () => ({ accessToken: 'account-token' }),
+      reconnect: async () => undefined,
       reconcile: async () => undefined, notifyCommands: vi.fn() })
     installNativeResumeSource({ on: (event, callback) => listeners.set(event, callback) }, vi.fn(), resume)
     vi.setSystemTime(Date.now() + 30_000)
@@ -75,7 +76,7 @@ describe('retained account resume', () => {
     expect(kickInbox).not.toHaveBeenCalled()
     listeners.get('resume')!()
     await vi.advanceTimersByTimeAsync(0)
-    expect(agentsWithInbox).toHaveBeenCalledExactlyOnceWith(['a1', 'a2', 'a3'])
+    expect(agentsWithInbox).toHaveBeenCalledExactlyOnceWith(['a1', 'a2', 'a3'], 'account-token')
     expect(kickInbox).toHaveBeenCalledExactlyOnceWith('a3', 'host-resume')
   })
 

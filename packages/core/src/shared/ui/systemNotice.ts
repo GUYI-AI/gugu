@@ -70,18 +70,24 @@ type WaitLine = Pick<MessageItem, 'id' | 'seq' | 'is_mine' | 'retracted_at' | 't
 type DeliveryWait = 'undelivered'
 export type HeldMessage = { wait: DeliveryWait; undeliveredTo: readonly string[] }
 type Waiting = { message: WaitLine; agentId: string; rowSeq: number; wait: DeliveryWait }
+type DeliveryRow = { seq: number; wait: DeliveryWait | null }
 
-/** My messages an agent with a pending-delivery row in their line has not read yet (its precise read row or watermark). */
-function waitingOn(messages: readonly WaitLine[], memberReadSeqs: Readonly<Record<string, number>>): Waiting[] {
-  const rowsByThread = new Map<string | null, Map<string, { seq: number; wait: DeliveryWait | null }>>()
+function latestDeliveryRows(messages: readonly WaitLine[]) {
+  const rowsByThread = new Map<string | null, Map<string, DeliveryRow>>()
   for (const msg of messages) {
     const reason = turnFailureReason(msg)
     if (!msg.sender_user_id || !reason) continue
-    const rows = rowsByThread.get(msg.thread_root_id ?? null) ?? new Map<string, { seq: number; wait: DeliveryWait | null }>()
+    const rows = rowsByThread.get(msg.thread_root_id ?? null) ?? new Map<string, DeliveryRow>()
     // The agent's newest row is what is true of it now.
     if ((rows.get(msg.sender_user_id)?.seq ?? 0) < msg.seq) rows.set(msg.sender_user_id, { seq: msg.seq, wait: reason === 'undelivered' ? 'undelivered' : null })
     rowsByThread.set(msg.thread_root_id ?? null, rows)
   }
+  return rowsByThread
+}
+
+/** My messages an agent with a pending-delivery row in their line has not read yet (its precise read row or watermark). */
+function waitingOn(messages: readonly WaitLine[], memberReadSeqs: Readonly<Record<string, number>>): Waiting[] {
+  const rowsByThread = latestDeliveryRows(messages)
   const waiting: Waiting[] = []
   for (const message of messages) {
     if (!message.is_mine || message.seq <= 0 || message.retracted_at || message.content_type === 'system') continue

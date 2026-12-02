@@ -14,7 +14,7 @@ import { SessionLocalizationProvider } from '@/session/renderer/localization/loc
 import { ProjectFolderCard } from '@/session/renderer/features/projects/components/main-panel/project-folder-card'
 import { DevicesContext, type DevicesContextValue } from '@/store/devicesContext'
 import type { Device } from '@gugu/core/shared/types/chat'
-import type { ServerUninstallState } from '../../../../apps/desktop/shared/server-ssh-machines'
+import { SERVER_SSH_MACHINES_CHANNELS, type ServerUninstallStartResponse, type ServerUninstallState } from '../../../../apps/desktop/shared/server-ssh-machines'
 const retryMatch = vi.hoisted(() => vi.fn(async (_deviceId: string) => true))
 const restartNow = vi.hoisted(() => vi.fn(async (_deviceId: string, _version: string, _confirmedRpc: boolean) => ({ requested: true })))
 vi.mock('@/lib/serverVersionRetry', () => ({ retryServerVersionMatch: retryMatch, restartServerVersionNow: restartNow, readServerVersionSwitchBusyAgents: async () => undefined }))
@@ -657,6 +657,61 @@ describe('DevicesSection interaction', () => {
     })
     const ids = Array.from(container.querySelectorAll<HTMLElement>('[data-testid="settings-device-row"]')).map((row) => row.dataset.deviceId)
     expect(ids).toEqual(['gpu'])
+  })
+
+  it('keeps an early uninstall inspection and blocks confirmation while another account is signed in', async () => {
+    const channels = SERVER_SSH_MACHINES_CHANNELS
+    const inspecting: ServerUninstallState = {
+      runId: 'uninstall-early', deviceId: 'srv', target: 'owner@fixture', phase: 'inspecting',
+      inspection: null, prompt: null, failure: null,
+    }
+    const start = Promise.withResolvers<ServerUninstallStartResponse>()
+    let pushState: ((state: ServerUninstallState) => void) | undefined
+    const invoke = vi.fn(async (channel: string, _arg?: unknown) => {
+      if (channel === channels.describe) return [{ deviceId: 'srv', display: inspecting.target }]
+      if (channel === channels.uninstallStart) return start.promise
+      return null
+    })
+    const windowWithIpc = window as unknown as { electronAPI?: unknown }
+    windowWithIpc.electronAPI = {
+      invoke,
+      eventOn: (channel: string, listener: (state: ServerUninstallState) => void) => {
+        if (channel === channels.uninstallState) pushState = listener
+        return () => undefined
+      },
+    }
+    try {
+      const value = store({
+        devices: [device({ device_id: 'srv', capabilities: { terminals: [], runtimes: [], host_kind: 'server' } })],
+      })
+      await act(async () => {
+        root.render(createElement(DevicesContext.Provider, { value }, createElement(DevicesSection)))
+      })
+      await flush()
+      await openMenuItem('settings-device-uninstall-button')
+      const inspection = {
+        installed: true, supported: true, archiveReady: false, home: null, version: null,
+        accounts: [{ email: 'owner@example.test', signedIn: true, you: true }],
+      }
+      await act(async () => {
+        pushState!({
+          ...inspecting, phase: 'confirm',
+          inspection: { ...inspection, accounts: [...inspection.accounts, { email: 'other@example.test', signedIn: true, you: false }] },
+        })
+        start.resolve({ runId: inspecting.runId, state: inspecting })
+      })
+      const dialog = document.body.querySelector<HTMLElement>('[data-testid="settings-device-uninstall-dialog"]')!
+      const confirm = buttonByText(dialog, '卸载')
+      expect(confirm.disabled).toBe(true)
+      await act(async () => { confirm.click() })
+      expect(invoke).not.toHaveBeenCalledWith(channels.uninstallConfirm, inspecting.runId)
+      await act(async () => { pushState!({ ...inspecting, phase: 'confirm', inspection }) })
+      expect(buttonByText(dialog, '卸载').disabled).toBe(false)
+      await act(async () => { buttonByText(dialog, '取消').click() })
+      expect(invoke).toHaveBeenCalledWith(channels.uninstallCancel, inspecting.runId)
+    } finally {
+      delete windowWithIpc.electronAPI
+    }
   })
 
   it('archives agents and remaining tasks with bounded concurrency before confirming uninstall', async () => {

@@ -290,6 +290,37 @@ describe('divert 真的把选择接进了 app-server 的启动 argv', () => {
     waitForFirstDelivery = null
     provisionCalls = 0
   })
+  it.each([
+    { label: 'missing executable', options: { baseCommand: ' ' }, error: /did not send baseCommand|没传 baseCommand/ },
+    { label: 'fork and resume together', options: { forkFromProviderSessionId: 'fork-thread', resumeProviderSessionId: 'resume-thread' }, error: /both fork and resume thread ids/ },
+    { label: 'route switch without a thread', options: { forkKeepsAgent: true }, error: /no thread to fork/ },
+  ])('rejects $label before provisioning the agent', async ({ label, options, error }) => {
+    const sessionId = `invalid-pty-${label}`
+    await expect(provisionAndOverride({
+      sessionId, providerId: 'codex', permissionMode: 'edit', cwd: '/tmp/w', baseCommand: '/x/codex', ...options,
+    }, deps)).rejects.toThrow(error)
+    expect(provisionCalls).toBe(0)
+    expect(started).toEqual([])
+    expect(registeredAgents).toEqual([])
+    expect(emittedProvisionEvents).toEqual([])
+  })
+
+  it('restores the offline delivery owner when capabilities fail before promotion', async () => {
+    const sessionId = 'pty-capabilities-failure'
+    const failure = new Error('Unable to build session capabilities')
+    const loadCapabilities = vi.fn().mockRejectedValue(failure)
+    await expect(provisionAndOverride({
+      sessionId, providerId: 'codex', permissionMode: 'edit', cwd: '/tmp/w', baseCommand: '/x/codex',
+    }, { ...deps, loadCapabilities })).rejects.toBe(failure)
+    expect(provisionCalls).toBe(1)
+    expect(loadCapabilities).toHaveBeenCalledOnce()
+    expect(started).toEqual([])
+    expect(disposedAgents).toEqual(['agent-1'])
+    expect(restoredBlockers).toEqual(['agent-1'])
+    expect(registeredAgents).toEqual([])
+    expect(emittedProvisionEvents).toEqual([])
+  })
+
   it.each(['priority', 'default'] as const)('passes validated speed %s into the inference app-server', async (serviceTier) => {
     const sessionId = `fast-tier-${serviceTier}`
     try {

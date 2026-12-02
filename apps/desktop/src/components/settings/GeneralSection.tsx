@@ -86,26 +86,6 @@ export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () =>
   const { preference, setPreference } = useLocale()
   const devicePreferences = useDevicePreferences()
   const confirmSendLabel = translateSessionMessage('settings.confirmBeforeCancelAndSend')
-  // product spec:手机上「通用 → 通知」同时如实显示系统权限;读不到真值的宿主上恒为空、不渲染。
-  const {
-    states: systemNotificationStates,
-    refresh: refreshSystemNotificationState,
-  } = useSystemPermissionStates(NOTIFICATION_PERMISSION)
-  const [notificationTest, setNotificationTest] = useState<{
-    kind: keyof typeof NOTIFICATION_HINT_KEYS
-    silent?: boolean
-  } | null>(null)
-  const [bannerSeen, setBannerSeen] = useState<boolean | null>(null)
-  const foreground = useAppActive()
-  const testSilent = notificationTest?.silent
-  const reading = useReplica(androidNotificationProblem, testSilent === undefined ? null : [testSilent], { read: foreground })
-  const androidProblem = reading.state === 'value' ? reading.value.problem : undefined
-  useEffect(() => {
-    if (testSilent !== undefined && foreground) void androidNotificationProblem.refresh(testSilent)
-  }, [foreground, testSilent])
-  const notificationBlocked = systemNotificationStates.notifications === 'prompt'
-    || systemNotificationStates.notifications === 'blocked'
-  const notificationHint = notificationTest?.kind
 
   return (
     <SettingsPage>
@@ -164,76 +144,7 @@ export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () =>
 
       {/* @@@5301 通知。这一节**只管咕咕主界面这条链**(聊天新消息 + IM 侧 agent 会话的运行事件);
           会话页 agent 的通知是另一条独立的链、归任务设置面板。两个面板是既定结构,❌ 不要合并。 */}
-      {(platform.kind !== 'capacitor' || platform.capabilities.notifications) && <SettingsGroup
-        title={t('settings.general.notifications')}
-        note={t('settings.general.notificationsScope')}
-        footer={notificationHint && (testSilent === undefined ? <SettingsNote role="status">
-          {t((platform.kind === 'capacitor' ? MOBILE_NOTIFICATION_HINT_KEYS : NOTIFICATION_HINT_KEYS)[notificationHint])}
-        </SettingsNote> : <AndroidNotificationTestFeedback
-          problem={androidProblem}
-          kind={notificationHint}
-          silent={testSilent}
-          bannerSeen={bannerSeen}
-          onBannerSeen={setBannerSeen}
-        />)}
-      >
-        {/* 系统权限的**状态与开关入口只在「权限」页**(product spec)。owner 2026-09-15:
-            「手机端通用这有通知,怎么权限这还有通知,这是我困糊的点」—— 同一个事实只显示一处。
-            只有系统确实拦着时才出这一行指路;读不到系统状态的宿主上不出现 —— 不知道就不说。 */}
-        {notificationBlocked && androidProblem !== 'app-disabled' && (
-          <SettingsRow
-            data-testid="settings-notifications-blocked"
-            stack
-            description={t('settings.general.notificationsBlocked')}
-            control={(
-              <Button variant="secondary" size="sm" onClick={onOpenPermissions}>
-                {t('settings.general.notificationsBlockedAction')}
-              </Button>
-            )}
-          />
-        )}
-        {NOTIFICATION_ROWS.map((row) => (
-          <SettingsRow
-            key={row.key}
-            title={t(row.labelKey)}
-            description={row.descriptionKey ? t(row.descriptionKey) : undefined}
-            control={(
-              <Toggle
-                checked={devicePreferences[row.key]}
-                onChange={(on) => writeDevicePreferences({ [row.key]: on })}
-                ariaLabel={t(row.ariaKey)}
-              />
-            )}
-          />
-        ))}
-        {devicePreferences.chatMessages && platform.systemPermissions.includes('batteryOptimization')
-          ? <AndroidChatBatteryGuidance /> : null}
-        {/* @@@5301 自验出口。开关只表达「用户想不想收」,能不能真的弹出来由系统权限说了算。
-            Electron 读不到 macOS 的通知授权状态,所以给一个能自己动手验的出口:点一下,看横幅出不出来 ——
-            出来了 = 整条链通;没出来 = 卡在系统设置那一层,而不是这几个开关。 */}
-        <SettingsRow
-          stack
-          title={t('settings.general.notificationsTest')}
-          control={(
-            <Button
-              variant="secondary"
-              size="sm"
-              aria-label={t('settings.general.notificationsTestAria')}
-              onClick={() => {
-                const silent = platform.androidNotificationSettings ? !devicePreferences.chatSound : undefined
-                void sendTestNotification(silent).then(async result => {
-                  if (silent !== undefined) await androidNotificationProblem.fetch(silent)
-                  setBannerSeen(null)
-                  setNotificationTest({ kind: result.kind, silent })
-                  void refreshSystemNotificationState()
-                })
-              }}
-            >
-              {t('settings.general.notificationsTestAction')}
-            </Button>
-          )}
-        />
-      </SettingsGroup>}
+      <NotificationSettingsGroup devicePreferences={devicePreferences} onOpenPermissions={onOpenPermissions} />
 
       {/* 终端开关:默认关,普通用户不需要知道终端是什么。开着 = 终端的入口与界面全部回来、新任务走编程;
           它取代了原来的「通用 / 编程」手动切换。只管人看不看得到,❌ 管 agent 自己跑 pty。
@@ -264,13 +175,120 @@ export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () =>
   )
 }
 
-function AndroidNotificationTestFeedback({ problem, kind, silent, bannerSeen, onBannerSeen }: {
+function NotificationSettingsGroup({ devicePreferences, onOpenPermissions }: {
+  devicePreferences: Pick<ReturnType<typeof useDevicePreferences>, 'chatMessages' | 'chatSound'>
+  onOpenPermissions: () => void
+}) {
+  const { t } = useTranslation('main')
+  // product spec:手机上「通用 → 通知」同时如实显示系统权限;读不到真值的宿主上恒为空、不渲染。
+  const {
+    states: systemNotificationStates,
+    refresh: refreshSystemNotificationState,
+  } = useSystemPermissionStates(NOTIFICATION_PERMISSION)
+  const [notificationTest, setNotificationTest] = useState<{
+    kind: keyof typeof NOTIFICATION_HINT_KEYS
+    silent?: boolean
+  } | null>(null)
+  const [bannerSeen, setBannerSeen] = useState<boolean | null>(null)
+  const foreground = useAppActive()
+  const testSilent = notificationTest?.silent
+  const reading = useReplica(androidNotificationProblem, testSilent === undefined ? null : [testSilent], { read: foreground })
+  const androidProblem = reading.state === 'value' ? reading.value.problem : undefined
+  useEffect(() => {
+    if (testSilent !== undefined && foreground) void androidNotificationProblem.refresh(testSilent)
+  }, [foreground, testSilent])
+  const notificationBlocked = systemNotificationStates.notifications === 'prompt'
+    || systemNotificationStates.notifications === 'blocked'
+  const notificationHint = notificationTest?.kind
+
+  if (platform.kind === 'capacitor' && !platform.capabilities.notifications) return null
+  return (
+    <SettingsGroup
+      title={t('settings.general.notifications')}
+      note={t('settings.general.notificationsScope')}
+      footer={notificationHint && <NotificationTestFeedback
+        problem={androidProblem}
+        kind={notificationHint}
+        silent={testSilent}
+        bannerSeen={bannerSeen}
+        onBannerSeen={setBannerSeen}
+      />}
+    >
+      {/* 系统权限的**状态与开关入口只在「权限」页**(product spec)。owner 2026-09-15:
+          「手机端通用这有通知,怎么权限这还有通知,这是我困糊的点」—— 同一个事实只显示一处。
+          只有系统确实拦着时才出这一行指路;读不到系统状态的宿主上不出现 —— 不知道就不说。 */}
+      {notificationBlocked && androidProblem !== 'app-disabled' && (
+        <SettingsRow
+          data-testid="settings-notifications-blocked"
+          stack
+          description={t('settings.general.notificationsBlocked')}
+          control={(
+            <Button variant="secondary" size="sm" onClick={onOpenPermissions}>
+              {t('settings.general.notificationsBlockedAction')}
+            </Button>
+          )}
+        />
+      )}
+      {NOTIFICATION_ROWS.map((row) => (
+        <SettingsRow
+          key={row.key}
+          title={t(row.labelKey)}
+          description={row.descriptionKey ? t(row.descriptionKey) : undefined}
+          control={(
+            <Toggle
+              checked={devicePreferences[row.key]}
+              onChange={(on) => writeDevicePreferences({ [row.key]: on })}
+              ariaLabel={t(row.ariaKey)}
+            />
+          )}
+        />
+      ))}
+      {devicePreferences.chatMessages && platform.systemPermissions.includes('batteryOptimization')
+        ? <AndroidChatBatteryGuidance /> : null}
+      {/* @@@5301 自验出口。开关只表达「用户想不想收」,能不能真的弹出来由系统权限说了算。
+          Electron 读不到 macOS 的通知授权状态,所以给一个能自己动手验的出口:点一下,看横幅出不出来 ——
+          出来了 = 整条链通;没出来 = 卡在系统设置那一层,而不是这几个开关。 */}
+      <SettingsRow
+        stack
+        title={t('settings.general.notificationsTest')}
+        control={(
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={t('settings.general.notificationsTestAria')}
+            onClick={() => {
+              const silent = platform.androidNotificationSettings ? !devicePreferences.chatSound : undefined
+              void sendTestNotification(silent).then(async result => {
+                if (silent !== undefined) await androidNotificationProblem.fetch(silent)
+                setBannerSeen(null)
+                setNotificationTest({ kind: result.kind, silent })
+                void refreshSystemNotificationState()
+              })
+            }}
+          >
+            {t('settings.general.notificationsTestAction')}
+          </Button>
+        )}
+      />
+    </SettingsGroup>
+  )
+}
+
+interface NotificationTestFeedbackProps {
   problem: AndroidNotificationProblem | null | undefined
   kind: keyof typeof NOTIFICATION_HINT_KEYS
-  silent: boolean
   bannerSeen: boolean | null
   onBannerSeen: (seen: boolean) => void
-}) {
+}
+
+function NotificationTestFeedback({ silent, ...feedback }: NotificationTestFeedbackProps & { silent: boolean | undefined }) {
+  const { t } = useTranslation('main')
+  if (silent !== undefined) return <AndroidNotificationTestFeedback {...feedback} silent={silent} />
+  const hints = platform.kind === 'capacitor' ? MOBILE_NOTIFICATION_HINT_KEYS : NOTIFICATION_HINT_KEYS
+  return <SettingsNote role="status">{t(hints[feedback.kind])}</SettingsNote>
+}
+
+function AndroidNotificationTestFeedback({ problem, kind, silent, bannerSeen, onBannerSeen }: NotificationTestFeedbackProps & { silent: boolean }) {
   const { t } = useTranslation('main')
   const open = () => { void openAndroidNotificationSettings(silent, problem) }
   if (!problem && kind === 'accepted' && bannerSeen === null) return <div>

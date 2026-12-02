@@ -4,8 +4,10 @@ import { showConversationHideNotice } from '../../lib/conversationHideNotice'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { useTranslation } from 'react-i18next'
-import { useChatStore } from '../../store/chatContext'
-import { useContactsStore } from '../../store/contactsContext'
+import type { TFunction } from 'i18next'
+import type { DisplayIdentity } from '../../lib/displayIdentity'
+import { useChatStore, type ChatContextValue } from '../../store/chatContext'
+import { useContactsStore, type ContactsContextValue } from '../../store/contactsContext'
 import { useAuth } from '../../store/auth'
 import { useToast } from '../toastContext'
 import { useMarkChatsRead } from '../../hooks/useMarkChatsRead'
@@ -23,8 +25,7 @@ import { showModal } from '@renderer/lib/modal/modal-provider'
 
 const log = rendererLogger('chat/row-menu')
 
-/** A chat-list row's menu (desktop right-click, phone long-press). Explicit hide callback prevents a personal menu from accidentally invoking group archival. */
-export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSplit, onOpenInWindow, onSetNotificationLevel, onHide, ...menu }: {
+type ChatRowContextMenuProps = {
   x: number
   y: number
   chat: ChatItem
@@ -38,7 +39,10 @@ export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSpl
   onOpenInWindow?: () => void
   onSetNotificationLevel: (level: NotificationLevel) => void
   onHide: () => Promise<PersonalConversationHiding | undefined>
-}) {
+}
+
+/** A chat-list row's menu (desktop right-click, phone long-press). Explicit hide callback prevents a personal menu from accidentally invoking group archival. */
+export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSplit, onOpenInWindow, onSetNotificationLevel, onHide, ...menu }: ChatRowContextMenuProps) {
   const { chats, identitiesById, clearConversation, undoConversationHide } = useChatStore('chats', 'identitiesById', 'clearConversation', 'undoConversationHide')
   const nativeRows = directoryRows(useDirectoryDevices(), useLiveDeviceSessions())
   const { user } = useAuth()
@@ -52,45 +56,66 @@ export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSpl
   const archivable = ownedAgent && !ownedAgent.session_archived_at ? ownedAgent : undefined
   const name = chatDisplayName(chat, peer?.display_name)
   const scope = chatsInReadScope(chats, chat.id)
+  const onAction = chatRowActionHandler({
+    chat, name, user, ownedAgent, archivable, markRead, t, toast, onPin, onUnpinFromSidebar, onLeaveSplit, onOpenInWindow,
+    onSetNotificationLevel, onHide, undoConversationHide, updateAgentProfile, removeOwnedAgent, clearConversation,
+  })
   return <PersonalConversationContextMenu {...menu} state={{
     canDelete: conversationCanHide(chat.kind), pinned: chat.is_pinned, pinnedToSidebar: onUnpinFromSidebar !== undefined,
     notificationsMuted: chat.notification_level === 'none', agent, canRenameAgent: ownedAgent !== undefined, canArchive: archivable !== undefined,
     hasUnread: hasUnreadInRows(scope) || nativeUnreadTargets(nativeRows, scope, false).length > 0, inSplit: onLeaveSplit !== undefined, canOpenWindow: onOpenInWindow !== undefined }}
-    onAction={(action) => {
-      if (action === 'mark-read') markRead(chat.id)
-      else if (action === 'pin') onPin()
-      else if (action === 'unpin-from-sidebar') onUnpinFromSidebar!()
-      else if (action === 'leave-split') onLeaveSplit!()
-      else if (action === 'open-window') onOpenInWindow!()
-      else if (action === 'notifications') onSetNotificationLevel(chat.notification_level === 'none' ? 'all' : 'none')
-      else if (action === 'hide-chat') {
-        const boundary = currentAuthSessionSignal()
-        void onHide().then(receipt => {
-          if (receipt && user) showConversationHideNotice({ accountId: user.id, name, receipt, boundary,
-            undo: () => undoConversationHide(chat.id, receipt.operation_id) })
-        }).catch((error: unknown) => toast(t('chatList.hideFailed'), 'error', messageForUser(error)))
-      }
-      else if (action === 'rename-agent' && ownedAgent) showModal('renameSessionModal', {
-        sessionId: '',
-        currentTitle: ownedAgent.display_name,
-        rename: (name) => updateAgentProfile(ownedAgent.id, { name }),
-        labels: {
-          title: t('agentName.editAction', { ns: 'contacts' }),
-          field: t('agentName.label', { ns: 'contacts' }),
-        },
+    onAction={onAction} />
+}
+
+function chatRowActionHandler({
+  chat, name, user, ownedAgent, archivable, markRead, t, toast, onPin, onUnpinFromSidebar, onLeaveSplit, onOpenInWindow,
+  onSetNotificationLevel, onHide, undoConversationHide, updateAgentProfile, removeOwnedAgent, clearConversation,
+}: Pick<ChatRowContextMenuProps, 'chat' | 'onPin' | 'onUnpinFromSidebar' | 'onLeaveSplit' | 'onOpenInWindow' | 'onSetNotificationLevel' | 'onHide'> &
+  Pick<ChatContextValue, 'undoConversationHide' | 'clearConversation'> &
+  Pick<ContactsContextValue, 'updateAgentProfile' | 'removeOwnedAgent'> & {
+    name: string
+    user: ReturnType<typeof useAuth>['user']
+    ownedAgent: DisplayIdentity | undefined
+    archivable: DisplayIdentity | undefined
+    markRead: ReturnType<typeof useMarkChatsRead>
+    t: TFunction<'messaging'>
+    toast: ReturnType<typeof useToast>['toast']
+  }) {
+  return (action: PersonalConversationAction) => {
+    if (action === 'mark-read') markRead(chat.id)
+    else if (action === 'pin') onPin()
+    else if (action === 'unpin-from-sidebar') onUnpinFromSidebar!()
+    else if (action === 'leave-split') onLeaveSplit!()
+    else if (action === 'open-window') onOpenInWindow!()
+    else if (action === 'notifications') onSetNotificationLevel(chat.notification_level === 'none' ? 'all' : 'none')
+    else if (action === 'hide-chat') {
+      const boundary = currentAuthSessionSignal()
+      void onHide().then(receipt => {
+        if (receipt && user) showConversationHideNotice({ accountId: user.id, name, receipt, boundary,
+          undo: () => undoConversationHide(chat.id, receipt.operation_id) })
+      }).catch((error: unknown) => toast(t('chatList.hideFailed'), 'error', messageForUser(error)))
+    }
+    else if (action === 'rename-agent' && ownedAgent) showModal('renameSessionModal', {
+      sessionId: '',
+      currentTitle: ownedAgent.display_name,
+      rename: (name) => updateAgentProfile(ownedAgent.id, { name }),
+      labels: {
+        title: t('agentName.editAction', { ns: 'contacts' }),
+        field: t('agentName.label', { ns: 'contacts' }),
+      },
+    })
+    // My agent's archive, through the one agent archive confirmation (lib/archiveOwnedAgent), as contacts and its settings.
+    else if (action === 'archive') {
+      void confirmOwnedAgentArchive(archivable!.id, name, removeOwnedAgent).then((archived) => {
+        if (archived) toast(t('toast.deletedAgent', { ns: 'contacts' }), 'success')
+      }, (error: unknown) => {
+        log.error({ error: String(error), chatId: chat.id }, 'archive agent failed')
+        toast(t('toast.deleteAgentFailed', { ns: 'contacts' }), 'error', messageForUser(error))
       })
-      // My agent's archive, through the one agent archive confirmation (lib/archiveOwnedAgent), as contacts and its settings.
-      else if (action === 'archive') {
-        void confirmOwnedAgentArchive(archivable!.id, name, removeOwnedAgent).then((archived) => {
-          if (archived) toast(t('toast.deletedAgent', { ns: 'contacts' }), 'success')
-        }, (error: unknown) => {
-          log.error({ error: String(error), chatId: chat.id }, 'archive agent failed')
-          toast(t('toast.deleteAgentFailed', { ns: 'contacts' }), 'error', messageForUser(error))
-        })
-      }
-      else if (action === 'delete-chat') void confirmDeleteConversation({ name, clear: () => clearConversation(chat.id) })
-        .catch((error: unknown) => toast(t('chatList.deleteFailed'), 'error', messageForUser(error)))
-    }} />
+    }
+    else if (action === 'delete-chat') void confirmDeleteConversation({ name, clear: () => clearConversation(chat.id) })
+      .catch((error: unknown) => toast(t('chatList.deleteFailed'), 'error', messageForUser(error)))
+  }
 }
 
 function PersonalConversationContextMenu({ x, y, state, onClose, onAction }: {

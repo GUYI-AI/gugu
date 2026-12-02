@@ -792,269 +792,331 @@ async function installFolder(
   });
 }
 
-async function actOn(action: z.infer<typeof agentActionSchema>, dependencies: ExtensionAgentActionDependencies): Promise<unknown> {
+type ExtensionAgentAction = z.infer<typeof agentActionSchema>;
+type ExtensionAgentActionOf<K extends ExtensionAgentAction['action']> = Extract<ExtensionAgentAction, { action: K }>;
+
+function actOn(action: ExtensionAgentAction, dependencies: ExtensionAgentActionDependencies): Promise<unknown> {
   switch (action.action) {
-    case 'create': {
-      if (action.fork_of) return createAppFork(action.fork_of, action.name);
-      if (!action.id || !action.name) throw new Error('app_create: give id and name for a new App, or fork_of to fork an installed App');
-      // F40 (S2: 8 calls, most of the time model round trips) The agent's own files go in with the bundle, over the
-      // template's: an App written in this call needs no Read + Edit of the skeleton afterwards.
-      const ownAppJs = action.files?.['app.js'] !== undefined;
-      // F81 (S23: the App's source landed in the person's repository) No folder named: outside every working copy.
-      const ownFolder = action.target_dir === undefined;
-      if (ownFolder && !dependencies.appSourcesRoot) throw new Error('app_create: give target_dir — this host has no App folder of its own');
-      const targetDir = ownFolder
-        ? path.join(dependencies.appSourcesRoot!(), action.id)
-        : path.resolve(await agentFolder('target_dir', action.target_dir!, dependencies.callerWorkspaceRoot));
-      await requireAgentFileTreeAccess(targetDir);
-      await requireAgentFileAccess(path.join(targetDir, 'manifest.json'));
-      const existing = bundleThere(targetDir, action.id);
-      const bundle = bundleOf(action, existing);
-      // Updating in place: a template's files fill only what the folder lacks — the agent's edits of them stay.
-      const templateFiles = Object.fromEntries(
-        Object.entries(bundle.templateFiles).filter(([name]) => !existing || !fs.existsSync(path.join(targetDir, name)))
-      );
-      // Retained template files can also be read back below, so check them even when not rewritten.
-      for (const name of Object.keys({ ...bundle.templateFiles, ...bundle.files })) await requireAgentFileAccess(path.resolve(targetDir, name));
-      const { sourceDir, manifest } = scaffoldExtension({
-        targetDir,
-        manifest: bundle.manifest,
-        files: { ...templateFiles, ...bundle.files },
-        update: existing !== null,
-      });
-      // Said here rather than discovered at install: the agent is holding the pen right now.
-      const templateNote =
-        action.template === 'group-json'
-          ? groupJsonNote(chatSuffixOf(manifest.contributes.tabs[0]?.opensFiles) ?? templateFileSuffix(manifest.id), sourceDir, ownAppJs)
-          : '';
-      const toWrite = programFilesNote(manifest.contributes.mcpServers, sourceDir) + skillsNote(manifest.contributes.skills) + templateNote;
-      const plan = installPlan(extensionsService(), manifest);
-      const updated =
-        (ownFolder ? `Written to ${sourceDir}, this computer's App folder — outside your working copy. ` : '') +
-        (existing
-          ? 'Updated in place (the same App): what this call gave was laid over the manifest there, its files written, the rest of the folder kept. '
-          : '');
-      return {
-        source_dir: sourceDir,
-        id: manifest.id,
-        ...(existing ? { updated: true } : {}),
-        tabs: manifest.contributes.tabs.map((tab) => tab.name),
-        // The skeleton comes back only when the agent has not written its own app.js yet.
-        ...(action.template && !ownAppJs ? { app_js: fs.readFileSync(await requireAgentFileAccess(path.join(sourceDir, 'app.js')), 'utf8') } : {}),
-        // Said here rather than discovered at install: the agent is holding the pen
-        // right now, and the person should know whether the next install call will
-        // ask for consent rather than silently granting anything.
-        // The template's note already names the install call; only a consent it will ask for is added.
-        next: `${updated}${toWrite}${templateNote && !plan.asks ? '' : createNext(plan)}`,
-      };
-    }
-    case 'pack': {
-      const sourceDir = await agentFolder('source_dir', action.source_dir, dependencies.callerWorkspaceRoot);
-      const { bytes, sha256, manifest } = await packExtensionArchive(extensionsService(), sourceDir);
-      const fileName = `${manifest.id}-${manifest.version}${EXTENSION_ARCHIVE_SUFFIX}`;
-      // F12 (L6 S6) output_path is optional: by default next to the bundle folder, a short path the agent copies into
-      // message_send (not macOS's /var/folders/…/T, full of look-alike zeros models miscopy). Given, a path
-      // ending in .guguext is the file, anything else a folder; missing folders are made rather than refused.
-      const out =
-        action.output_path === undefined ? null : await agentFolder('output_path', action.output_path, dependencies.callerWorkspaceRoot);
-      const filePath = out === null
-        ? path.join(path.dirname(sourceDir), fileName)
-        : out.endsWith(EXTENSION_ARCHIVE_SUFFIX) ? out : path.join(out, fileName);
-      await requireAgentFileAccess(filePath);
-      fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      fs.writeFileSync(filePath, bytes);
-      return {
-        file_path: filePath,
-        file_name: fileName,
-        mime_type: EXTENSION_ARCHIVE_MIME,
-        size: bytes.byteLength,
-        sha256,
-        id: manifest.id,
-        version: manifest.version,
-        next: 'Send file_path with message_send; the chat shows it as an App card the people there can install.',
-      };
-    }
-    case 'bump': {
-      // 摩擦单 F107: the version goes up one patch, written back into the bundle's manifest.json, so the card the group
-      // gets is a version of its own — people who installed the earlier one are offered it.
-      const sourceDir = await agentFolder('source_dir', action.source_dir, dependencies.callerWorkspaceRoot);
-      const file = await requireAgentFileAccess(path.join(sourceDir, 'manifest.json'));
-      const manifest = JSON.parse(fs.readFileSync(file, 'utf8')) as { version: string };
-      const [major, minor, patch] = manifest.version.split('.').map(Number);
-      const version = `${major}.${minor}.${patch! + 1}`;
-      fs.writeFileSync(file, `${JSON.stringify({ ...manifest, version }, null, 2)}\n`);
-      return { version };
-    }
-    case 'manage': {
-      const target = parseGuguLink(action.url);
-      if (target?.kind !== 'app-detail') throw new Error('app_manage requires an App resource URL.');
-      const id = target.extensionId;
-      const service = extensionsService();
-      if (!target.deviceId || (action.operation === 'read' && !target.variant && !service.isInstalled(id))) {
-        if (action.operation !== 'read') throw new Error('Use an installed App URL with device and variant for switch or remove.');
-        const market = dependencies.market ?? (await import('./market-catalog-root')).cloudExtensionMarket();
-        const entry = await market.entry(id);
-        if (!entry) throw new Error(`App ${id} is not in the market.`);
-        return entry;
-      }
-      if (action.operation === 'read') {
-        const installed = service.get(id);
-        const variants = await extensionVariants(id, target.variant);
-        const selected = target.variant ? variants.variants.find((variant) => variant.name === target.variant) : undefined;
-        if (target.variant && !selected) throw new Error(`App ${id} has no variant ${target.variant}; read its installed App URL without variant to list them.`);
-        return { id, device_id: target.deviceId, manifest: installed.manifest, origin: service.origins()[id], ...variants, ...(selected ? { selected } : {}) };
-      }
-      if (!target.variant) throw new Error('Use the variant URL with both device and variant to switch or remove a fork.');
-      return action.operation === 'switch'
-        ? switchExtensionVariant(id, target.variant, action.consent, dependencies)
-        : removeExtensionVariant(id, target.variant, action.consent, dependencies);
-    }
-    case 'install': {
-      if ([action.source_dir, action.market, action.app].filter((given) => given !== undefined).length !== 1) {
-        throw new Error('app_install takes exactly one of source_dir, source_message_id, market or app');
-      }
-      // A Gugu server has no window to run a page in: app_check is not offered as the next step there.
-      const following = { checkAvailable: dependencies.checkSurface !== undefined && !dependencies.headless, sentToGroup: action.chat_id !== undefined };
-      // App 市场方案 10-07: an App from the market installs the one way every place installs one (installExtensionFromMarket,
-      // 161 10-15) — the agent names which App, never where its bytes come from; the person is asked in its session.
-      if (action.variant !== undefined) {
-        if (!action.market || action.chat_id || action.device || action.source_dir) throw new Error('Switch a variant with app_install {market: <App id>, variant: <name>} only.');
-        const result = await switchExtensionVariant(action.market, action.variant, undefined, dependencies);
-        return result.installed ? { ...result, tabs: tabKinds(result.manifest), next: `Variant ${action.variant} is active; the App data and where it is enabled are kept.` } : result;
-      }
-      if (action.market !== undefined) return installFromMarketForAgent(action.market, action.chat_id, following, dependencies);
-      if (action.app !== undefined) {
-        // Installed here already: nothing is installed; the host sends its installed copy into the chat (`pack_installed`).
-        const service = extensionsService();
-        if (!service.isInstalled(action.app)) throw new Error(`app_install: App ${action.app} is not installed on this computer — app_search finds what is`);
-        const { manifest } = service.get(action.app);
-        return { installed: true, id: manifest.id, name: manifest.name, version: manifest.version, tabs: tabKinds(manifest), ...installNext(manifest, { app: manifest.id }, following, []) };
-      }
-      const sourceDir = await agentFolder('source_dir', action.source_dir!, dependencies.callerWorkspaceRoot);
-      return installFolder(sourceDir, { chatId: action.chat_id, from: { source_dir: sourceDir }, following }, dependencies);
-    }
-    case 'receive_package_part': {
-      const { from_device: fromDevice, action: _receive, ...part } = action;
-      return receivePackagePart(fromDevice, part);
-    }
-    case 'install_folder_package': {
-      // The owner's folder from their other machine (app_install { device }): installed as a folder is, from these bytes only.
-      // Kept for the install of what the person agreed to after an ask (`consent: return`); otherwise gone once answered.
-      let asked = false;
-      try {
-        const bytes = readReceivedPackage(action.from_device, action.upload_id);
-        const sha256 = createHash('sha256').update(bytes).digest('hex');
-        if (sha256 !== action.digest) {
-          throw new Error(`the App package received is not the one the other machine packed (sha256 ${sha256}, expected ${action.digest}): not installed`);
-        }
-        const { dir } = await unpackExtensionArchive(extensionsService(), bytes, path.join(os.tmpdir(), 'gugu-folder-packages'));
-        try {
-          const following = { checkAvailable: false, sentToGroup: false };
-          const result = await installFolder(dir, { chatId: action.chat_id, consent: action.consent, from: null, following }, dependencies);
-          asked = (result as { outcome?: unknown }).outcome === 'ask';
-          return result;
-        } finally {
-          fs.rmSync(dir, { recursive: true, force: true });
-        }
-      } finally {
-        if (!asked) dropReceivedPackage(action.from_device, action.upload_id);
-      }
-    }
-    case 'pack_installed': {
-      const { bytes, sha256, fileName, manifest } = await packInstalledExtension(extensionsService(), action.id);
-      // The host's own folder, outside every working copy: the card is sent from it, and the next card of this version
-      // overwrites it.
-      const dir = path.join(os.tmpdir(), 'gugu-app-cards');
-      fs.mkdirSync(dir, { recursive: true });
-      const filePath = await requireAgentFileAccess(path.join(dir, fileName));
-      fs.writeFileSync(filePath, bytes);
-      return {
-        file_path: filePath,
-        file_name: fileName,
-        mime_type: EXTENSION_ARCHIVE_MIME,
-        size: bytes.byteLength,
-        sha256,
-        id: manifest.id,
-        version: manifest.version,
-      };
-    }
-    case 'ask_install':
-      // A Gugu server asks too: as this agent's approval in its session, followed from a phone or a desktop (D-31 ③).
-      return (dependencies.requestInstallConsent ?? requestExtensionInstallConsent)(action.request);
-    case 'install_attachment': {
-      const result = await installExtensionFromAttachment({ messageId: action.message_id, ...(action.reader ? { reader: action.reader } : {}), ...(action.consent ? { consent: action.consent } : {}) }, dependencies);
-      // E-05 for an agent is what it always was: an error with the install's own reason (the card says it to a person).
-      if (result.outcome === 'refused') throw new Error(result.reason);
-      if (!result.installed) return saidIfUnanswered(result);
-      const installed = extensionsService().get(result.id);
-      const { manifest } = installed;
-      return {
-        ...result,
-        tabs: manifest.contributes.tabs.map((tab) => ({ name: tab.name, tab_kind: extensionTabKind(manifest.id, tab.name) })),
-        ...forAgentsNote(installed, extensionsService().disclosure(result.id) === 'full', await callerHasApp(dependencies, result.id)),
-      };
-    }
-    case 'check': {
-      if (dependencies.headless) throw new Error(HEADLESS_EXTENSION_CHECK_REFUSAL);
-      if (!action.widget) {
-        const error = appCheckTargetError(action);
-        if (error) throw new Error(error);
-        if (action.message_id !== undefined || action.widget_id !== undefined) throw new Error('app_check: the host must resolve the widget message first');
-      }
-      const kind = parseExtensionTabKind(action.tab_kind ?? '');
-      if (!kind) {
-        throw new Error(`app_check: "${action.tab_kind}" is not a tab_kind (<App id>.<tab name>) — take it from app_install or app_search`);
-      }
-      const service = extensionsService();
-      const entry = service.list().extensions.find((candidate) => candidate.manifest.id === kind.extensionId);
-      if (!entry && !action.widget) {
-        throw new Error(`app_check: ${kind.extensionId} is not installed — app_install it first (app_search shows what is)`);
-      }
-      if (!action.widget && !service.isEnabled(kind.extensionId)) {
-        throw new Error(`app_check: ${kind.extensionId} is switched off; the person switches it back on in Apps`);
-      }
-      const tabs = entry?.manifest.contributes.tabs ?? [];
-      const tab = tabs.find((candidate) => candidate.name === kind.tabName);
-      if (!tab && !action.widget) {
-        throw new Error(`app_check: ${kind.extensionId} has no tab "${kind.tabName}"; its tab_kinds: ${tabs.map((candidate) => extensionTabKind(kind.extensionId, candidate.name)).join(', ')}`);
-      }
-      // The tool is listed only where it works (F14); a host without it answering anyway is a build that got here by accident.
-      if (!dependencies.checkSurface) throw new Error('app_check is not available in this build of gugu');
-      if (action.page !== undefined && [action.widget ? undefined : action.chat_id, action.item_id, action.file_path, action.phone].some((given) => given !== undefined)) {
-        throw new Error('app_check: a page goes on where it opened, at its size — give page with tab_kind and steps alone');
-      }
-      if (action.phone !== undefined && !action.steps && !action.widget) throw new Error('app_check: phone is the size steps run at — give it with steps');
-      const badKey = action.steps?.findIndex((step) => 'press' in step && !isExtensionStepKey(step.press)) ?? -1;
-      if (badKey >= 0) {
-        const { press } = action.steps![badKey] as { press: string };
-        throw Object.assign(new Error(`app_check: step ${badKey + 1} presses "${press}" — press takes ${EXTENSION_STEP_KEYS.join(', ')}`), { code: 'invalid' });
-      }
-      const caller = dependencies.callerSessionId;
-      // Where it opens (owner 10-13): a file of the session's working copy; a group's file; a tab that claims no file is the
-      // App's own page, a tab of the caller's session as it opens there.
-      const session = action.file_path !== undefined
-        ? await sessionFileOf(action.file_path, action, dependencies.callerWorkspaceRoot, caller)
-        : !action.chat_id && caller && tab && declaredContexts(tab).length === 0 ? { sessionId: caller } : null;
-      // Owner 10-14: the page is worked by the agent that asks — what it does there is done in that agent's name; with no
-      // agent asking, nobody works it (the person never sees it), so there is no check.
-      const agent = caller ? await dependencies.callerAgent?.() : undefined;
-      if (!caller || !agent) throw new Error('app_check: the page is worked by the agent that asks, and none asks here');
-      const report = await dependencies.checkSurface({
-        extensionId: kind.extensionId,
-        tabName: kind.tabName,
-        ...(action.chat_id ? { chatId: action.chat_id } : {}),
-        ...(action.item_id ? { itemId: action.item_id } : {}),
-        ...(session ?? {}),
-        timeoutMs: EXTENSION_CHECK_TIMEOUT_MS,
-        ...(action.steps ? { steps: action.steps } : {}),
-        ...(action.phone ? { phone: true } : {}),
-        ...(action.look === undefined ? {} : { look: action.look }),
-        ...(action.widget ? { widget: action.widget } : {}),
-        caller,
-        operator: { kind: 'agent', id: agent },
-        ...(action.page ? { page: action.page } : {}),
-      });
-      return checkResult(report);
-    }
+    case 'create': return createExtensionForAgent(action, dependencies);
+    case 'pack': return packExtensionForAgent(action, dependencies);
+    case 'bump': return bumpExtensionVersionForAgent(action, dependencies);
+    case 'manage': return manageExtensionForAgent(action, dependencies);
+    case 'install': return installExtensionForAgent(action, dependencies);
+    case 'receive_package_part': return receiveExtensionPackagePartForAgent(action);
+    case 'install_folder_package': return installExtensionFolderPackageForAgent(action, dependencies);
+    case 'pack_installed': return packInstalledExtensionForAgent(action);
+    case 'ask_install': return askExtensionInstallConsentForAgent(action, dependencies);
+    case 'install_attachment': return installExtensionAttachmentForAgent(action, dependencies);
+    case 'check': return checkExtensionForAgent(action, dependencies);
   }
+}
+
+async function createExtensionForAgent(action: ExtensionAgentActionOf<'create'>, dependencies: ExtensionAgentActionDependencies): Promise<unknown> {
+  if (action.fork_of) return createAppFork(action.fork_of, action.name);
+  if (!action.id || !action.name) throw new Error('app_create: give id and name for a new App, or fork_of to fork an installed App');
+  // F40 (S2: 8 calls, most of the time model round trips) The agent's own files go in with the bundle, over the
+  // template's: an App written in this call needs no Read + Edit of the skeleton afterwards.
+  const ownAppJs = action.files?.['app.js'] !== undefined;
+  // F81 (S23: the App's source landed in the person's repository) No folder named: outside every working copy.
+  const ownFolder = action.target_dir === undefined;
+  if (ownFolder && !dependencies.appSourcesRoot) throw new Error('app_create: give target_dir — this host has no App folder of its own');
+  const targetDir = ownFolder
+    ? path.join(dependencies.appSourcesRoot!(), action.id)
+    : path.resolve(await agentFolder('target_dir', action.target_dir!, dependencies.callerWorkspaceRoot));
+  await requireAgentFileTreeAccess(targetDir);
+  await requireAgentFileAccess(path.join(targetDir, 'manifest.json'));
+  const existing = bundleThere(targetDir, action.id);
+  const bundle = bundleOf(action, existing);
+  // Updating in place: a template's files fill only what the folder lacks — the agent's edits of them stay.
+  const templateFiles = Object.fromEntries(
+    Object.entries(bundle.templateFiles).filter(([name]) => !existing || !fs.existsSync(path.join(targetDir, name)))
+  );
+  // Retained template files can also be read back below, so check them even when not rewritten.
+  for (const name of Object.keys({ ...bundle.templateFiles, ...bundle.files })) await requireAgentFileAccess(path.resolve(targetDir, name));
+  const { sourceDir, manifest } = scaffoldExtension({
+    targetDir,
+    manifest: bundle.manifest,
+    files: { ...templateFiles, ...bundle.files },
+    update: existing !== null,
+  });
+  const { templateNote, toWrite, plan, updated } = describeExtensionCreation(
+    action, manifest, sourceDir, ownAppJs, ownFolder, existing,
+  );
+  return {
+    source_dir: sourceDir,
+    id: manifest.id,
+    ...(existing ? { updated: true } : {}),
+    tabs: manifest.contributes.tabs.map((tab) => tab.name),
+    // The skeleton comes back only when the agent has not written its own app.js yet.
+    ...(action.template && !ownAppJs ? { app_js: fs.readFileSync(await requireAgentFileAccess(path.join(sourceDir, 'app.js')), 'utf8') } : {}),
+    // Said here rather than discovered at install: the agent is holding the pen
+    // right now, and the person should know whether the next install call will
+    // ask for consent rather than silently granting anything.
+    // The template's note already names the install call; only a consent it will ask for is added.
+    next: `${updated}${toWrite}${templateNote && !plan.asks ? '' : createNext(plan)}`,
+  };
+}
+
+function describeExtensionCreation(
+  action: ExtensionAgentActionOf<'create'>,
+  manifest: ExtensionManifest,
+  sourceDir: string,
+  ownAppJs: boolean,
+  ownFolder: boolean,
+  existing: ReturnType<typeof bundleThere>,
+) {
+  // Said here rather than discovered at install: the agent is holding the pen right now.
+  const templateNote =
+    action.template === 'group-json'
+      ? groupJsonNote(chatSuffixOf(manifest.contributes.tabs[0]?.opensFiles) ?? templateFileSuffix(manifest.id), sourceDir, ownAppJs)
+      : '';
+  const toWrite = programFilesNote(manifest.contributes.mcpServers, sourceDir) + skillsNote(manifest.contributes.skills) + templateNote;
+  const plan = installPlan(extensionsService(), manifest);
+  const updated =
+    (ownFolder ? `Written to ${sourceDir}, this computer's App folder — outside your working copy. ` : '') +
+    (existing
+      ? 'Updated in place (the same App): what this call gave was laid over the manifest there, its files written, the rest of the folder kept. '
+      : '');
+  return { templateNote, toWrite, plan, updated };
+}
+
+async function packExtensionForAgent(action: ExtensionAgentActionOf<'pack'>, dependencies: ExtensionAgentActionDependencies): Promise<unknown> {
+  const sourceDir = await agentFolder('source_dir', action.source_dir, dependencies.callerWorkspaceRoot);
+  const { bytes, sha256, manifest } = await packExtensionArchive(extensionsService(), sourceDir);
+  const fileName = `${manifest.id}-${manifest.version}${EXTENSION_ARCHIVE_SUFFIX}`;
+  // F12 (L6 S6) output_path is optional: by default next to the bundle folder, a short path the agent copies into
+  // message_send (not macOS's /var/folders/…/T, full of look-alike zeros models miscopy). Given, a path
+  // ending in .guguext is the file, anything else a folder; missing folders are made rather than refused.
+  const out =
+    action.output_path === undefined ? null : await agentFolder('output_path', action.output_path, dependencies.callerWorkspaceRoot);
+  const filePath = out === null
+    ? path.join(path.dirname(sourceDir), fileName)
+    : out.endsWith(EXTENSION_ARCHIVE_SUFFIX) ? out : path.join(out, fileName);
+  await requireAgentFileAccess(filePath);
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, bytes);
+  return {
+    file_path: filePath,
+    file_name: fileName,
+    mime_type: EXTENSION_ARCHIVE_MIME,
+    size: bytes.byteLength,
+    sha256,
+    id: manifest.id,
+    version: manifest.version,
+    next: 'Send file_path with message_send; the chat shows it as an App card the people there can install.',
+  };
+}
+
+async function bumpExtensionVersionForAgent(action: ExtensionAgentActionOf<'bump'>, dependencies: ExtensionAgentActionDependencies): Promise<unknown> {
+  // 摩擦单 F107: the version goes up one patch, written back into the bundle's manifest.json, so the card the group
+  // gets is a version of its own — people who installed the earlier one are offered it.
+  const sourceDir = await agentFolder('source_dir', action.source_dir, dependencies.callerWorkspaceRoot);
+  const file = await requireAgentFileAccess(path.join(sourceDir, 'manifest.json'));
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8')) as { version: string };
+  const [major, minor, patch] = manifest.version.split('.').map(Number);
+  const version = `${major}.${minor}.${patch! + 1}`;
+  fs.writeFileSync(file, `${JSON.stringify({ ...manifest, version }, null, 2)}\n`);
+  return { version };
+}
+
+async function manageExtensionForAgent(action: ExtensionAgentActionOf<'manage'>, dependencies: ExtensionAgentActionDependencies): Promise<unknown> {
+  const target = parseGuguLink(action.url);
+  if (target?.kind !== 'app-detail') throw new Error('app_manage requires an App resource URL.');
+  const id = target.extensionId;
+  const service = extensionsService();
+  if (!target.deviceId || (action.operation === 'read' && !target.variant && !service.isInstalled(id))) {
+    if (action.operation !== 'read') throw new Error('Use an installed App URL with device and variant for switch or remove.');
+    const market = dependencies.market ?? (await import('./market-catalog-root')).cloudExtensionMarket();
+    const entry = await market.entry(id);
+    if (!entry) throw new Error(`App ${id} is not in the market.`);
+    return entry;
+  }
+  if (action.operation === 'read') {
+    const installed = service.get(id);
+    const variants = await extensionVariants(id, target.variant);
+    const selected = target.variant ? variants.variants.find((variant) => variant.name === target.variant) : undefined;
+    if (target.variant && !selected) throw new Error(`App ${id} has no variant ${target.variant}; read its installed App URL without variant to list them.`);
+    return { id, device_id: target.deviceId, manifest: installed.manifest, origin: service.origins()[id], ...variants, ...(selected ? { selected } : {}) };
+  }
+  if (!target.variant) throw new Error('Use the variant URL with both device and variant to switch or remove a fork.');
+  return action.operation === 'switch'
+    ? switchExtensionVariant(id, target.variant, action.consent, dependencies)
+    : removeExtensionVariant(id, target.variant, action.consent, dependencies);
+}
+
+async function installExtensionForAgent(action: ExtensionAgentActionOf<'install'>, dependencies: ExtensionAgentActionDependencies): Promise<unknown> {
+  if ([action.source_dir, action.market, action.app].filter((given) => given !== undefined).length !== 1) {
+    throw new Error('app_install takes exactly one of source_dir, source_message_id, market or app');
+  }
+  // A Gugu server has no window to run a page in: app_check is not offered as the next step there.
+  const following = { checkAvailable: dependencies.checkSurface !== undefined && !dependencies.headless, sentToGroup: action.chat_id !== undefined };
+  // App 市场方案 10-07: an App from the market installs the one way every place installs one (installExtensionFromMarket,
+  // 161 10-15) — the agent names which App, never where its bytes come from; the person is asked in its session.
+  if (action.variant !== undefined) {
+    if (!action.market || action.chat_id || action.device || action.source_dir) throw new Error('Switch a variant with app_install {market: <App id>, variant: <name>} only.');
+    const result = await switchExtensionVariant(action.market, action.variant, undefined, dependencies);
+    return result.installed ? { ...result, tabs: tabKinds(result.manifest), next: `Variant ${action.variant} is active; the App data and where it is enabled are kept.` } : result;
+  }
+  if (action.market !== undefined) return installFromMarketForAgent(action.market, action.chat_id, following, dependencies);
+  if (action.app !== undefined) {
+    // Installed here already: nothing is installed; the host sends its installed copy into the chat (`pack_installed`).
+    const service = extensionsService();
+    if (!service.isInstalled(action.app)) throw new Error(`app_install: App ${action.app} is not installed on this computer — app_search finds what is`);
+    const { manifest } = service.get(action.app);
+    return { installed: true, id: manifest.id, name: manifest.name, version: manifest.version, tabs: tabKinds(manifest), ...installNext(manifest, { app: manifest.id }, following, []) };
+  }
+  const sourceDir = await agentFolder('source_dir', action.source_dir!, dependencies.callerWorkspaceRoot);
+  return installFolder(sourceDir, { chatId: action.chat_id, from: { source_dir: sourceDir }, following }, dependencies);
+}
+
+async function receiveExtensionPackagePartForAgent(action: ExtensionAgentActionOf<'receive_package_part'>): Promise<unknown> {
+  const { from_device: fromDevice, action: _receive, ...part } = action;
+  return receivePackagePart(fromDevice, part);
+}
+
+async function installExtensionFolderPackageForAgent(action: ExtensionAgentActionOf<'install_folder_package'>, dependencies: ExtensionAgentActionDependencies): Promise<unknown> {
+  // The owner's folder from their other machine (app_install { device }): installed as a folder is, from these bytes only.
+  // Kept for the install of what the person agreed to after an ask (`consent: return`); otherwise gone once answered.
+  let asked = false;
+  try {
+    const bytes = readReceivedPackage(action.from_device, action.upload_id);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    if (sha256 !== action.digest) {
+      throw new Error(`the App package received is not the one the other machine packed (sha256 ${sha256}, expected ${action.digest}): not installed`);
+    }
+    const { dir } = await unpackExtensionArchive(extensionsService(), bytes, path.join(os.tmpdir(), 'gugu-folder-packages'));
+    try {
+      const following = { checkAvailable: false, sentToGroup: false };
+      const result = await installFolder(dir, { chatId: action.chat_id, consent: action.consent, from: null, following }, dependencies);
+      asked = (result as { outcome?: unknown }).outcome === 'ask';
+      return result;
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  } finally {
+    if (!asked) dropReceivedPackage(action.from_device, action.upload_id);
+  }
+}
+
+async function packInstalledExtensionForAgent(action: ExtensionAgentActionOf<'pack_installed'>): Promise<unknown> {
+  const { bytes, sha256, fileName, manifest } = await packInstalledExtension(extensionsService(), action.id);
+  // The host's own folder, outside every working copy: the card is sent from it, and the next card of this version
+  // overwrites it.
+  const dir = path.join(os.tmpdir(), 'gugu-app-cards');
+  fs.mkdirSync(dir, { recursive: true });
+  const filePath = await requireAgentFileAccess(path.join(dir, fileName));
+  fs.writeFileSync(filePath, bytes);
+  return {
+    file_path: filePath,
+    file_name: fileName,
+    mime_type: EXTENSION_ARCHIVE_MIME,
+    size: bytes.byteLength,
+    sha256,
+    id: manifest.id,
+    version: manifest.version,
+  };
+}
+
+async function askExtensionInstallConsentForAgent(action: ExtensionAgentActionOf<'ask_install'>, dependencies: ExtensionAgentActionDependencies): Promise<unknown> {
+  // A Gugu server asks too: as this agent's approval in its session, followed from a phone or a desktop (D-31 ③).
+  return (dependencies.requestInstallConsent ?? requestExtensionInstallConsent)(action.request);
+}
+
+async function installExtensionAttachmentForAgent(action: ExtensionAgentActionOf<'install_attachment'>, dependencies: ExtensionAgentActionDependencies): Promise<unknown> {
+  const result = await installExtensionFromAttachment({ messageId: action.message_id, ...(action.reader ? { reader: action.reader } : {}), ...(action.consent ? { consent: action.consent } : {}) }, dependencies);
+  // E-05 for an agent is what it always was: an error with the install's own reason (the card says it to a person).
+  if (result.outcome === 'refused') throw new Error(result.reason);
+  if (!result.installed) return saidIfUnanswered(result);
+  const installed = extensionsService().get(result.id);
+  const { manifest } = installed;
+  return {
+    ...result,
+    tabs: manifest.contributes.tabs.map((tab) => ({ name: tab.name, tab_kind: extensionTabKind(manifest.id, tab.name) })),
+    ...forAgentsNote(installed, extensionsService().disclosure(result.id) === 'full', await callerHasApp(dependencies, result.id)),
+  };
+}
+
+async function checkExtensionForAgent(action: ExtensionAgentActionOf<'check'>, dependencies: ExtensionAgentActionDependencies): Promise<unknown> {
+  const { kind, tab } = resolveExtensionCheckTarget(action, dependencies);
+  // The tool is listed only where it works (F14); a host without it answering anyway is a build that got here by accident.
+  if (!dependencies.checkSurface) throw new Error('app_check is not available in this build of gugu');
+  validateExtensionCheckSteps(action);
+  const caller = dependencies.callerSessionId;
+  // Where it opens (owner 10-13): a file of the session's working copy; a group's file; a tab that claims no file is the
+  // App's own page, a tab of the caller's session as it opens there.
+  const session = action.file_path !== undefined
+    ? await sessionFileOf(action.file_path, action, dependencies.callerWorkspaceRoot, caller)
+    : !action.chat_id && caller && tab && declaredContexts(tab).length === 0 ? { sessionId: caller } : null;
+  // Owner 10-14: the page is worked by the agent that asks — what it does there is done in that agent's name; with no
+  // agent asking, nobody works it (the person never sees it), so there is no check.
+  const agent = caller ? await dependencies.callerAgent?.() : undefined;
+  if (!caller || !agent) throw new Error('app_check: the page is worked by the agent that asks, and none asks here');
+  const report = await dependencies.checkSurface(extensionCheckRequest(action, kind, session, caller, agent));
+  return checkResult(report);
+}
+
+function resolveExtensionCheckTarget(
+  action: ExtensionAgentActionOf<'check'>,
+  dependencies: ExtensionAgentActionDependencies,
+) {
+  if (dependencies.headless) throw new Error(HEADLESS_EXTENSION_CHECK_REFUSAL);
+  if (!action.widget) {
+    const error = appCheckTargetError(action);
+    if (error) throw new Error(error);
+    if (action.message_id !== undefined || action.widget_id !== undefined) throw new Error('app_check: the host must resolve the widget message first');
+  }
+  const kind = parseExtensionTabKind(action.tab_kind ?? '');
+  if (!kind) {
+    throw new Error(`app_check: "${action.tab_kind}" is not a tab_kind (<App id>.<tab name>) — take it from app_install or app_search`);
+  }
+  const service = extensionsService();
+  const entry = service.list().extensions.find((candidate) => candidate.manifest.id === kind.extensionId);
+  if (!entry && !action.widget) {
+    throw new Error(`app_check: ${kind.extensionId} is not installed — app_install it first (app_search shows what is)`);
+  }
+  if (!action.widget && !service.isEnabled(kind.extensionId)) {
+    throw new Error(`app_check: ${kind.extensionId} is switched off; the person switches it back on in Apps`);
+  }
+  const tabs = entry?.manifest.contributes.tabs ?? [];
+  const tab = tabs.find((candidate) => candidate.name === kind.tabName);
+  if (!tab && !action.widget) {
+    throw new Error(`app_check: ${kind.extensionId} has no tab "${kind.tabName}"; its tab_kinds: ${tabs.map((candidate) => extensionTabKind(kind.extensionId, candidate.name)).join(', ')}`);
+  }
+  return { kind, tab };
+}
+
+function validateExtensionCheckSteps(action: ExtensionAgentActionOf<'check'>): void {
+  if (action.page !== undefined && [action.widget ? undefined : action.chat_id, action.item_id, action.file_path, action.phone].some((given) => given !== undefined)) {
+    throw new Error('app_check: a page goes on where it opened, at its size — give page with tab_kind and steps alone');
+  }
+  if (action.phone !== undefined && !action.steps && !action.widget) throw new Error('app_check: phone is the size steps run at — give it with steps');
+  const badKey = action.steps?.findIndex((step) => 'press' in step && !isExtensionStepKey(step.press)) ?? -1;
+  if (badKey >= 0) {
+    const { press } = action.steps![badKey] as { press: string };
+    throw Object.assign(new Error(`app_check: step ${badKey + 1} presses "${press}" — press takes ${EXTENSION_STEP_KEYS.join(', ')}`), { code: 'invalid' });
+  }
+}
+
+function extensionCheckRequest(
+  action: ExtensionAgentActionOf<'check'>,
+  kind: NonNullable<ReturnType<typeof parseExtensionTabKind>>,
+  session: { sessionId: string; filePath?: string } | null,
+  caller: string,
+  agent: string,
+): Parameters<NonNullable<ExtensionAgentActionDependencies['checkSurface']>>[0] {
+  return {
+    extensionId: kind.extensionId,
+    tabName: kind.tabName,
+    ...(action.chat_id ? { chatId: action.chat_id } : {}),
+    ...(action.item_id ? { itemId: action.item_id } : {}),
+    ...(session ?? {}),
+    timeoutMs: EXTENSION_CHECK_TIMEOUT_MS,
+    ...(action.steps ? { steps: action.steps } : {}),
+    ...(action.phone ? { phone: true } : {}),
+    ...(action.look === undefined ? {} : { look: action.look }),
+    ...(action.widget ? { widget: action.widget } : {}),
+    caller,
+    operator: { kind: 'agent', id: agent },
+    ...(action.page ? { page: action.page } : {}),
+  };
 }

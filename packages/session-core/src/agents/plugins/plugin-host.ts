@@ -30,7 +30,7 @@ import {
 } from '../../host-dependencies/runtime';
 import type { PluginFs } from '../runtime/fs';
 import type { ResolvedAgentHome } from './capabilities/config-root';
-import type { AcpSpawnResult, IAcpBehavior } from './capabilities/acp';
+import type { AcpSpawnContext, AcpSpawnResult, IAcpBehavior } from './capabilities/acp';
 import type {
   AgentAuthContext,
   AgentAuthDescriptor,
@@ -172,6 +172,65 @@ export type AgentHostAcpSpawn = AcpSpawnResult & {
   env: Record<string, string>;
   cwd: string;
 };
+
+type AgentHostAcpSpawnOptions = {
+  cwd: string;
+  /**
+   * 宿主替这次会话定好的 CLI(#5681)。必填:worker 侧已经没有自己探测的那一路(#5702),看不见用户在
+   * 设置里选的那份拷贝,❌ 缺席时退回它 —— 那正是「终端跑 A、Chat UI 跑 B」的由来。
+   */
+  runContext: AgentRunContext;
+  sessionProgram?: string | null;
+  authProgram?: string | null;
+  platform?: AcpPlatformInjection;
+  capabilitySpawnEnv?: Readonly<Record<string, string>>;
+  capabilitySpawnArgs?: readonly string[];
+  /** 这次会话启动的寿命:启动被放弃时收掉仍在跑的版本探针。 */
+  signal?: AbortSignal;
+};
+
+function resolveHeadlessLoginCommand(
+  providerId: string,
+  methodId: string,
+  auth: ResolvedProgramAuth,
+  method: Extract<AgentAuthMethod, { kind: 'cli-login' }>,
+  cli: string,
+  env: Record<string, string>,
+): Result<AgentHostLoginCommand, AgentHostError> {
+  if (!method.headlessArgs) {
+    return err({
+      type: 'invalid-state',
+      message: `Auth method '${methodId}' of provider '${providerId}' has no headless sign-in`,
+    });
+  }
+  const override = auth.behavior?.buildHeadlessLoginCommand?.({ cli, env }, methodId);
+  return ok({ command: override?.command ?? cli, args: override?.args ?? method.headlessArgs, env });
+}
+
+function acpSpawnContext(
+  ctx: AgentHostAcpSpawnOptions,
+  program: string | null,
+  cli: string,
+): AcpSpawnContext {
+  return {
+    cwd: ctx.cwd,
+    sessionProgram: program,
+    authProgram: ctx.authProgram,
+    programs: ctx.runContext.programs,
+    env: composeAgentSpawnEnv(ctx.runContext),
+    cli,
+    platform: ctx.platform,
+    // 见 `AcpSpawnContext.capabilityEnv`:递进去是为了让 buildSpawn 能**读**物化器决定的事实,
+    // 而不是让物化器去复制一份 buildSpawn 的输出。下面那行 `...ctx.capabilitySpawnEnv`
+    // 仍然叠在最上面,顺序没变。
+    ...(ctx.capabilitySpawnEnv ? { capabilityEnv: ctx.capabilitySpawnEnv } : {}),
+    ...(ctx.capabilitySpawnArgs ? { capabilityArgs: ctx.capabilitySpawnArgs } : {}),
+    // #2507 选中连接的启动参数:终端腿并在 extraArgs 里,这条腿从前一个都没递 —— Codex 的 API Key 连接
+    // 于是只剩 OPENAI_API_KEY,codex 内置的 openai provider 不读它,每一轮都是「Missing bearer」。
+    ...(ctx.runContext.connectionArgs?.length ? { connectionArgs: ctx.runContext.connectionArgs } : {}),
+    ...(ctx.runContext.acpAdapterEntry ? { adapterEntry: ctx.runContext.acpAdapterEntry } : {}),
+  };
+}
 
 export class AgentPluginHost {
   readonly dependencies: HostDependencyManager;
@@ -538,14 +597,7 @@ export class AgentPluginHost {
 
     Object.assign(env, method.env);
     if (options.headless) {
-      if (!method.headlessArgs) {
-        return err({
-          type: 'invalid-state',
-          message: `Auth method '${methodId}' of provider '${providerId}' has no headless sign-in`,
-        });
-      }
-      const override = programAuth.data.behavior?.buildHeadlessLoginCommand?.({ cli: cli.data, env }, methodId);
-      return ok({ command: override?.command ?? cli.data, args: override?.args ?? method.headlessArgs, env });
+      return resolveHeadlessLoginCommand(providerId, methodId, programAuth.data, method, cli.data, env);
     }
     const override = programAuth.data.behavior?.buildLoginCommand?.({ cli: cli.data, env }, methodId);
     return ok({
@@ -672,21 +724,7 @@ export class AgentPluginHost {
 
   async buildAcpSpawn(
     providerId: string,
-    ctx: {
-      cwd: string;
-      /**
-       * 宿主替这次会话定好的 CLI(#5681)。必填:worker 侧已经没有自己探测的那一路(#5702),看不见用户在
-       * 设置里选的那份拷贝,❌ 缺席时退回它 —— 那正是「终端跑 A、Chat UI 跑 B」的由来。
-       */
-      runContext: AgentRunContext;
-      sessionProgram?: string | null;
-      authProgram?: string | null;
-      platform?: AcpPlatformInjection;
-      capabilitySpawnEnv?: Readonly<Record<string, string>>;
-      capabilitySpawnArgs?: readonly string[];
-      /** 这次会话启动的寿命:启动被放弃时收掉仍在跑的版本探针。 */
-      signal?: AbortSignal;
-    }
+    ctx: AgentHostAcpSpawnOptions
   ): Promise<Result<AgentHostAcpSpawn, AgentHostError>> {
     const provider = this.resolveAcp(providerId);
     if (!provider) return err({ type: 'capability-unsupported', providerId, capability: 'acp' });
@@ -719,24 +757,7 @@ export class AgentPluginHost {
       if (error instanceof SessionRuntimeCompatibilityError) return err(error);
       throw error;
     }
-    const spawn = provider.behavior.buildSpawn({
-      cwd: ctx.cwd,
-      sessionProgram: program,
-      authProgram: ctx.authProgram,
-      programs: ctx.runContext.programs,
-      env: composeAgentSpawnEnv(ctx.runContext),
-      cli,
-      platform: ctx.platform,
-      // 见 `AcpSpawnContext.capabilityEnv`:递进去是为了让 buildSpawn 能**读**物化器决定的事实,
-      // 而不是让物化器去复制一份 buildSpawn 的输出。下面那行 `...ctx.capabilitySpawnEnv`
-      // 仍然叠在最上面,顺序没变。
-      ...(ctx.capabilitySpawnEnv ? { capabilityEnv: ctx.capabilitySpawnEnv } : {}),
-      ...(ctx.capabilitySpawnArgs ? { capabilityArgs: ctx.capabilitySpawnArgs } : {}),
-      // #2507 选中连接的启动参数:终端腿并在 extraArgs 里,这条腿从前一个都没递 —— Codex 的 API Key 连接
-      // 于是只剩 OPENAI_API_KEY,codex 内置的 openai provider 不读它,每一轮都是「Missing bearer」。
-      ...(ctx.runContext.connectionArgs?.length ? { connectionArgs: ctx.runContext.connectionArgs } : {}),
-      ...(ctx.runContext.acpAdapterEntry ? { adapterEntry: ctx.runContext.acpAdapterEntry } : {}),
-    });
+    const spawn = provider.behavior.buildSpawn(acpSpawnContext(ctx, program, cli));
     return ok({
       ...spawn,
       ...(ctx.runContext.cliVersion ? { cliVersion: ctx.runContext.cliVersion } : {}),

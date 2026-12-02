@@ -12,7 +12,7 @@ import { innerSidebarTopicsSlotKey, setInnerSidebarTopicsAll } from '../../../..
 import { readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { installSessionViewRequestBridge } from '../../../../apps/desktop/src/session/renderer/features/sessions/stores/session-view-requests'
 import { SCREEN_CONTENT_DRAG_TYPE } from '../../../../apps/desktop/src/session/renderer/lib/drag-screen-content'
-import { chat, clickElement, createNode, createReactHarness, renderWithAppProviders, waitForCondition, unread } from '../../../support/testHarness'
+import { chat, clickElement, createNode, createReactHarness, renderWithAppProviders, typeInto, unread, waitForCondition } from '../../../support/testHarness'
 
 vi.mock('../../../../apps/desktop/src/platform', () => import('../../../support/capacitorPlatformTestDouble'))
 vi.mock('../../../../apps/desktop/src/lib/confirmDanger', async (original) => ({
@@ -141,6 +141,31 @@ describe('the inner sidebar topics slot', () => {
       expect(openChat).not.toHaveBeenCalled()
       expect(confirm).not.toHaveBeenCalled()
     } finally {
+      slot.remove()
+    }
+  })
+
+  it('filters the expanded slot by its trimmed query and opens its matching topic beside the current one', async () => {
+    await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics] } })
+    const slot = document.body.appendChild(document.createElement('div'))
+    try {
+      await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group', 'b'), slot))
+      await act(async () => setInnerSidebarTopicsAll('group'))
+      const search = slot.querySelector<HTMLInputElement>('input')
+      if (!search) throw new Error('Expanded topic search did not render')
+
+      await typeInto(search, '  T10  ')
+      expect(rows()).toEqual(['t10'])
+      await act(async () => {
+        slot.querySelector('[data-topic-row="t10"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))
+      })
+      expect(openChat).toHaveBeenCalledExactlyOnceWith('t10', true)
+
+      await typeInto(search, 'missing topic')
+      expect(rows()).toEqual([])
+      expect(slot.textContent).toContain(i18n.t('history.empty.searchTopics', { ns: 'messaging' }))
+    } finally {
+      await act(async () => setInnerSidebarTopicsAll(null))
       slot.remove()
     }
   })
