@@ -651,7 +651,7 @@ export const ContactsPanel = memo(function ContactsPanel({
   // (confirmConversationAction),与聊天列表同一个确认框。#1694-followup:成功/失败都 toast,别静默吞(fail-loud)。
   const handleGroupLeave = useCallback(
     async (g: ContactGroupChat) => {
-      if (!(await confirmConversationAction('leave-group', 'group', g.name ?? ''))) return
+      if (!(await confirmConversationAction('leave-group', 'group', g.name))) return
       try {
         await leaveGroup(g.id)
         toast(ct('toast.leftGroup'), 'success')
@@ -678,10 +678,7 @@ export const ContactsPanel = memo(function ContactsPanel({
   }, [agentContacts, contacts, humanContacts, selectedGroup, selectedNav])
 
   const selectedContact = useMemo(
-    () =>
-      scopedContacts.find((contact) => contact.id === selectedContactId) ??
-      scopedContacts[0] ??
-      null,
+    () => scopedContacts.find((contact) => contact.id === selectedContactId) ?? scopedContacts.at(0) ?? null,
     [selectedContactId, scopedContacts]
   )
 
@@ -702,7 +699,7 @@ export const ContactsPanel = memo(function ContactsPanel({
     if (!mobile || selectedNav === 'group_chats') return
     if (selectedContactId && scopedContacts.some((contact) => contact.id === selectedContactId))
       return
-    setSelectedContactId(scopedContacts[0]?.id ?? null)
+    setSelectedContactId(scopedContacts.at(0)?.id ?? null)
   }, [mobile, selectedContactId, selectedNav, scopedContacts])
 
   useEffect(() => {
