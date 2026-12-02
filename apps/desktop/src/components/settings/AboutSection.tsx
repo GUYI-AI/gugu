@@ -57,18 +57,9 @@ const applyStatus = (detail: UpdateStatusDetail | null | undefined) => {
 window.addEventListener(UI_EVENTS.updateStatus, (event) => applyStatus((event as CustomEvent<UpdateStatusDetail>).detail))
 
 
-export function AboutSection() {
-  const { t } = useTranslation('settings')
-  const reading = useReplica(appUpdateState, platform.capabilities.appUpdates ? [] : null)
-  const updateStatus = reading.state === 'value' ? reading.value : null
+function useUpdateCheck() {
   const [queryFailed, setQueryFailed] = useState(false)
   const [checking, setChecking] = useState(false)
-  const live = useReplica(appVersion, [])
-  const version = live.state === 'value' ? live.value : null
-  const showAppCard = platform.capabilities.appVersion || platform.capabilities.appUpdates
-  const updateReady = updateStatus?.status === 'downloaded'
-  const updateMessage = updateStatusMessage(t, updateStatus) || ''
-
 
   async function handleCheckForUpdates() {
     setChecking(true)
@@ -84,6 +75,20 @@ export function AboutSection() {
       setChecking(false)
     }
   }
+
+  return { queryFailed, checking, handleCheckForUpdates }
+}
+
+export function AboutSection() {
+  const { t } = useTranslation('settings')
+  const reading = useReplica(appUpdateState, platform.capabilities.appUpdates ? [] : null)
+  const updateStatus = reading.state === 'value' ? reading.value : null
+  const { queryFailed, checking, handleCheckForUpdates } = useUpdateCheck()
+  const live = useReplica(appVersion, [])
+  const version = live.state === 'value' ? live.value : null
+  const showAppCard = platform.capabilities.appVersion || platform.capabilities.appUpdates
+  const updateReady = updateStatus?.status === 'downloaded'
+  const updateMessage = updateStatusMessage(t, updateStatus) || ''
 
   return (
     <SettingsPage>
