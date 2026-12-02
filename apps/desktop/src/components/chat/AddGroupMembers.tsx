@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import type { GroupChatSettings, GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
 import { chatService } from '../../lib/chat'
 import { groupJoinError } from '../../lib/groupAgentJoinService'
@@ -13,27 +14,24 @@ import { groupInviteLinkFor } from '../../lib/groupInviteShareUrl'
 
 const reasonOf = (error: unknown) => String((error as Error)?.message ?? error)
 
-// 群里「添加成员」= 与新建群聊同一个选择器;已在群里的勾着、不能取消。人与 Agent 走同一个 inviteGroupMember:
-// 关系内的直接加入,其余发邀请,需审批的群里 Agent 落一条待审请求。成功的从候选里变成「已在群里」,失败的留在已选里重试。
-export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, humanDeniedHint, initialSelectedIds, onClose, onReload }: {
-  chatId: string
-  snapshot: GroupCollabSnapshot
-  /** 有了才画群的邀请链接 / 二维码(groupInviteLinkFor 判定)。 */
-  settings: GroupChatSettings | null
-  canInviteHumans: boolean
-  /** 不能邀请人类时那一页说的话;不给 = 权限不够那一句(项目群有自己的原因)。 */
-  humanDeniedHint?: string
-  initialSelectedIds?: readonly string[]
-  onClose: () => void
-  onReload: () => Promise<void>
-}) {
-  const { t } = useTranslation('messaging')
-  const members = useMemo(() => new Set([...snapshot.humans.map((h) => h.id), ...snapshot.agents.map((a) => a.id)]), [snapshot.agents, snapshot.humans])
-  const requests = useReplica(myAgentJoinRequests, [chatId])
+type InvitationResult = PromiseSettledResult<Awaited<ReturnType<typeof chatService.inviteGroupMember>>>
+
+function summarizeInvitations(ids: string[], results: InvitationResult[]) {
+  const failed = ids.filter((_, index) => results[index].status === 'rejected')
+  const pendingApproval = results.filter((result) => result.status === 'fulfilled' && result.value.status === 'pending_approval').length
+  const invited = results.filter((result) => result.status === 'fulfilled' && result.value.status === 'pending').length
+  return { failed, pendingApproval, invited }
+}
+
+function useGroupInvitationSubmission(
+  chatId: string,
+  onReload: () => Promise<void>,
+  onClose: () => void,
+  t: TFunction<'messaging'>,
+) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const inviteLink = useMemo(() => groupInviteLinkFor(settings), [settings])
   const reloadRequests = () => myAgentJoinRequests.refresh(chatId)
 
   const add = async (ids: string[]): Promise<string[] | void> => {
@@ -43,9 +41,7 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
     try {
       const results = await Promise.allSettled(ids.map((id) => chatService.inviteGroupMember(chatId, id)))
       await onReload()
-      const failed = ids.filter((_, i) => results[i].status === 'rejected')
-      const pendingApproval = results.filter((r) => r.status === 'fulfilled' && r.value.status === 'pending_approval').length
-      const invited = results.filter((r) => r.status === 'fulfilled' && r.value.status === 'pending').length
+      const { failed, pendingApproval, invited } = summarizeInvitations(ids, results)
       if (pendingApproval > 0) await reloadRequests().catch(() => undefined)
       setNotice([
         pendingApproval > 0 ? t('group.picker.pendingApproval', { count: pendingApproval }) : '',
@@ -67,6 +63,29 @@ export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, h
       setBusy(false)
     }
   }
+
+  return { busy, error, notice, add }
+}
+
+// 群里「添加成员」= 与新建群聊同一个选择器;已在群里的勾着、不能取消。人与 Agent 走同一个 inviteGroupMember:
+// 关系内的直接加入,其余发邀请,需审批的群里 Agent 落一条待审请求。成功的从候选里变成「已在群里」,失败的留在已选里重试。
+export function AddGroupMembers({ chatId, snapshot, settings, canInviteHumans, humanDeniedHint, initialSelectedIds, onClose, onReload }: {
+  chatId: string
+  snapshot: GroupCollabSnapshot
+  /** 有了才画群的邀请链接 / 二维码(groupInviteLinkFor 判定)。 */
+  settings: GroupChatSettings | null
+  canInviteHumans: boolean
+  /** 不能邀请人类时那一页说的话;不给 = 权限不够那一句(项目群有自己的原因)。 */
+  humanDeniedHint?: string
+  initialSelectedIds?: readonly string[]
+  onClose: () => void
+  onReload: () => Promise<void>
+}) {
+  const { t } = useTranslation('messaging')
+  const members = useMemo(() => new Set([...snapshot.humans.map((h) => h.id), ...snapshot.agents.map((a) => a.id)]), [snapshot.agents, snapshot.humans])
+  const requests = useReplica(myAgentJoinRequests, [chatId])
+  const { busy, error, notice, add } = useGroupInvitationSubmission(chatId, onReload, onClose, t)
+  const inviteLink = useMemo(() => groupInviteLinkFor(settings), [settings])
 
   // Not read yet: an agent's line is a placeholder, ❌ its usual line that then turns into「审批中」.
   const agentNote = (id: string) => requests.state === 'unknown' ? <Unknown className="w-16" />
