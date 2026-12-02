@@ -13,7 +13,7 @@ import {
 } from '@renderer/features/sessions/session-config/platform-model-catalog';
 import {
   failureReason,
-  failureText,
+  startFailureText,
   guguReasonCopy,
   guguReasonText,
   reasonActions,
@@ -113,7 +113,7 @@ export function SessionStartFailedView({
         <RuntimeUpgradeNotice requirement={failure.runtimeUpgrade} disabled={failure.retrying} onPanelClosed={onRetry} />
       ) : (
         <p data-testid="session-start-failure-detail" className="max-w-[64ch] text-center text-sm">
-          {failureText(failure.message, translate)}
+          {startFailureText(failure.message, translate)}
         </p>
       )}
       <FailureButtons buttons={buttons} retrying={failure.retrying} />

@@ -55,7 +55,7 @@ import { setupExtensionCommandProvider } from '@renderer/features/extensions/ext
 import { setupViewCommandProvider } from '@renderer/lib/commands/view-command-provider';
 import { wireExternalLinkRequests } from '@renderer/lib/external-link-requests';
 import { wireSessionsOnScreenReport } from '@renderer/app/sessions-on-screen';
-import { leaveSplit } from '@renderer/app/screen-layout-actions';
+import { leaveSplit, openImageWindow, openInWindow } from '@renderer/app/screen-layout-actions';
 import { rpc, rpcOn } from '@renderer/lib/ipc';
 import { wireModelRegistryInvalidation } from '@renderer/lib/text-model/invalidation-bridges';
 import { modelRegistry } from '@renderer/lib/text-model/model-registry';
@@ -171,6 +171,8 @@ function wireProcess(): void {
     openChat: openChatOnScreen,
     returnToChat: returnToChatOnScreen,
     openChatResource,
+    openChatInWindow: (chatId) => openInWindow({ kind: 'chat', chatId }),
+    openImageWindow,
     openGroupChat: (sourceChatId, chatId) => showGroupParticipant(sourceChatId, { kind: 'chat', chatId }),
     prepareGroupSession: (sourceChatId, target) => groupParticipantRequests.prepare(sourceChatId, target),
     unpinFromSidebar: unpinSessionFromSidebar,
