@@ -13,8 +13,12 @@ vi.mock('electron', () => ({ app: { on: () => undefined }, webContents: { getAll
 vi.mock(import('../core/extension-pages/webview'), async (importOriginal) => ({
   ...await importOriginal(), extensionBridgePreloadCandidates: () => [], resolveExtensionBridgePreload: () => null,
 }));
-vi.mock('@main/core/extensions/extension-session', () => ({ extensionIdForSession: () => 'board', configuredExtensionIds: () => new Set(['board']) }));
-vi.mock('@main/core/extensions/extension-bridge', () => ({ reportBlockedNavigation: (...args: unknown[]) => void reported.push(args), forwardSurfaceNavigation: nativeNavigation }));
+vi.mock('../core/extension-pages/bridge-host', () => ({
+  extensionIdForSession: () => 'board',
+  configuredExtensionIds: () => new Set(['board']),
+  reportBlockedNavigation: (...args: unknown[]) => void reported.push(args),
+  forwardSurfaceNavigation: nativeNavigation,
+}));
 vi.mock('@main/lib/logger', () => ({ log: { warn: () => undefined, error: () => undefined, info: () => undefined } }));
 vi.mock('@main/core/browser/browser-webcontents-registry', () => ({ browserWebContentsRegistry: {
   bindAppShortcuts: (page: EventEmitter, onCommand: (id: string) => boolean) => page.on('before-input-event', (event, input) => {

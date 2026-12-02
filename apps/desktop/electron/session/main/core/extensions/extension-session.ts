@@ -5,6 +5,7 @@ import { session, webContents, type Session } from 'electron';
 import { log } from '@main/lib/logger';
 import { applyEmbeddedPagePermissions } from '@main/core/shared/embedded-page-permissions';
 import { extensionPartition } from '@shared/extensions/partition';
+import { configuredExtensionSessions as configured } from '../extension-pages/bridge-host';
 import {
   applyExtensionCorsGrant,
   decideExtensionRequest,
@@ -25,19 +26,6 @@ import {
  * Refs #2374.
  */
 
-type ConfiguredExtension = {
-  session: Session;
-  /**
-   * Replaced whenever the extension is reinstalled, upgraded, or its grants
-   * change. Everything below reads it live rather than capturing it, so a
-   * session that outlives one version does not keep enforcing that version's
-   * rules or serving its files.
-   */
-  bundle: ExtensionBundle;
-};
-
-const configured = new Map<string, ConfiguredExtension>();
-
 /**
  * Returns the session for an extension, hardening it exactly once per
  * partition. Call again after its granted hosts change: the new list replaces
@@ -53,7 +41,7 @@ export function configureExtensionSession(bundle: ExtensionBundle): Session {
 
   const partition = extensionPartition(extensionId);
   const ses = session.fromPartition(partition);
-  const entry: ConfiguredExtension = { session: ses, bundle };
+  const entry = { session: ses, bundle };
   configured.set(extensionId, entry);
 
   // Serving the bundle is per-session: a handler on the default session would
@@ -101,23 +89,6 @@ export function configureExtensionSession(bundle: ExtensionBundle): Session {
   );
 
   return ses;
-}
-
-/** Partitions hardened in this run — the attach gate admits no others. */
-export function configuredExtensionIds(): ReadonlySet<string> {
-  return new Set(configured.keys());
-}
-
-/**
- * The extension a webContents belongs to, by session identity rather than by
- * URL: a webContents reports its session the moment it attaches, while its URL
- * may still be empty that early.
- */
-export function extensionIdForSession(candidate: Session): string | null {
-  for (const [extensionId, entry] of configured) {
-    if (entry.session === candidate) return extensionId;
-  }
-  return null;
 }
 
 /**

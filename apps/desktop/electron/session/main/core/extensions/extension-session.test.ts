@@ -106,9 +106,8 @@ import {
   clearExtensionStorage,
   configureExtensionSession,
   extensionSessionBytes,
-  configuredExtensionIds,
-  extensionIdForSession,
 } from './extension-session';
+import { configuredExtensionIds, extensionIdForSession } from '../extension-pages/bridge-host';
 
 const EXTENSION_ID = 'arxiv-search';
 

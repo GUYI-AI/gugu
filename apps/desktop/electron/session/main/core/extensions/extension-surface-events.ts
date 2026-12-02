@@ -2,8 +2,7 @@ import { webContents, type WebContents } from 'electron';
 import { EXTENSION_BRIDGE_EVENT_CHANNEL, type ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
 import { placeKey, sessionWorkspace, type AppPlace } from '@shared/extensions/app-runtime-protocol';
 import { extensionBackgroundWebContentsId, postExtensionBackground } from './extension-background-registry';
-import { bindings } from './extension-surface-bindings';
-import type { SurfaceBinding } from './extension-bridge-types';
+import { bindings, type SurfaceBinding } from '../extension-pages/bridge-host';
 
 export function sendEvent(contents: WebContents, event: ExtensionHostEvent): void {
   contents.send(EXTENSION_BRIDGE_EVENT_CHANNEL, event);

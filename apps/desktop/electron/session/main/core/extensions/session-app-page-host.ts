@@ -9,7 +9,7 @@ import path from 'node:path';
 import { app, BrowserWindow, type WebContents } from 'electron';
 import type { ServerSessionBrowser, SessionAppPageScreenTarget } from '../browser/server-session-browser';
 import { leaseBrowserPagePresentation, browserPagePresentation, onBrowserPagePresentation } from '../browser/browser-page-views';
-import { extensionPagePresentation } from './extension-surface-bindings';
+import { extensionPagePresentation } from '../extension-pages/bridge-host';
 import { log } from '@main/lib/logger';
 import type { SessionAppPageNative, SessionAppPageRect } from './extension-session-app-pages';
 import { sessionAppPageViewport } from '@shared/extensions/session-app-page-viewport';
