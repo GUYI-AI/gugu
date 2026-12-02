@@ -313,6 +313,26 @@ function watchTheme(): void {
   themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-gugu-theme'] });
 }
 
+function handleRenderedClick(root: HTMLElement, gugu: LinkVerbs, made: Rendered, event: MouseEvent): void {
+  const copy = (event.target as Element | null)?.closest?.('[data-gg-copy]');
+  const clipboard = gugu.clipboard;
+  if (copy && clipboard && root.contains(copy)) {
+    const code = copy.closest('.gg-md-code')?.querySelector('pre')?.textContent ?? '';
+    void clipboard.writeText(code).then(
+      () => {
+        copy.setAttribute('data-copied', '');
+        setTimeout(() => copy.removeAttribute('data-copied'), 1500);
+      },
+      (error: unknown) => gugu.reportError(error instanceof Error ? error.message : String(error))
+    );
+    return;
+  }
+  const link = (event.target as Element | null)?.closest?.('a[href]');
+  if (!link || !root.contains(link)) return;
+  event.preventDefault();
+  followLink(root, gugu, made.options.file, link.getAttribute('href') ?? '', event);
+}
+
 /** `render(element, text, options)`: exported for the runtime's own tests; a page reaches it only through `gugu.markdown()`. */
 export function renderer(gugu: LinkVerbs) {
   return function render(target: unknown, text: unknown, options?: unknown): void {
@@ -324,25 +344,7 @@ export function renderer(gugu: LinkVerbs) {
       const root = document.createElement('div');
       root.setAttribute(ROOT_MARK, '');
       const made: Rendered = { target, root, text, options: given, gugu };
-      root.addEventListener('click', (event) => {
-        const copy = (event.target as Element | null)?.closest?.('[data-gg-copy]');
-        const clipboard = gugu.clipboard;
-        if (copy && clipboard && root.contains(copy)) {
-          const code = copy.closest('.gg-md-code')?.querySelector('pre')?.textContent ?? '';
-          void clipboard.writeText(code).then(
-            () => {
-              copy.setAttribute('data-copied', '');
-              setTimeout(() => copy.removeAttribute('data-copied'), 1500);
-            },
-            (error: unknown) => gugu.reportError(error instanceof Error ? error.message : String(error))
-          );
-          return;
-        }
-        const link = (event.target as Element | null)?.closest?.('a[href]');
-        if (!link || !root.contains(link)) return;
-        event.preventDefault();
-        followLink(root, gugu, made.options.file, link.getAttribute('href') ?? '', event);
-      });
+      root.addEventListener('click', (event) => handleRenderedClick(root, gugu, made, event));
       byTarget.set(target, made);
       byRoot.set(root, made);
       entry = made;

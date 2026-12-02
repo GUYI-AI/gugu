@@ -10,7 +10,7 @@
 import { Node } from '@tiptap/core';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { InlineImagePill } from '../inline-image-pill';
-import { inlineImageMarker } from '../serialize';
+import { inlineImageMarker, type InlineImageAttrs } from '../serialize';
 
 export const INLINE_IMAGE_NODE = 'inlineImage';
 
@@ -26,10 +26,10 @@ export const InlineImage = Node.create({
   parseHTML() {
     return [{ tag: 'span[data-inline-image]' }];
   },
-  renderHTML({ node }) {
+  renderHTML({ node }: { node: { attrs: Partial<InlineImageAttrs> } }) {
     return ['span', { 'data-inline-image': node.attrs.id as string }, inlineImageMarker(node.attrs.id as string)];
   },
-  renderText({ node }) {
+  renderText({ node }: { node: { attrs: Partial<InlineImageAttrs> } }) {
     return inlineImageMarker(node.attrs.id as string);
   },
   addNodeView() {

@@ -22,6 +22,7 @@ export const DOCS_CLASSIFIER_RUN = [
   "android=true",
   "tests=true",
   "full=true",
+  "native=true",
   "# Preserve the approved exact same-repository integration full-validation window.",
   "if [ \"$EVENT_NAME\" = pull_request ] && {",
   "  [ \"$GITHUB_REPOSITORY\" != GUYI-AI/gugu ] ||",
@@ -34,6 +35,7 @@ export const DOCS_CLASSIFIER_RUN = [
   "  android=false",
   "  tests=false",
   "  full=false",
+  "  native=false",
   "  changed=$(git diff --name-only HEAD^1 HEAD)",
   "  # An empty/unavailable change list must never silently exempt a source PR.",
   "  test -n \"$changed\"",
@@ -64,7 +66,12 @@ export const DOCS_CLASSIFIER_RUN = [
   "        android=true",
   "        ;;",
   "    esac",
+  "    # The Swift mac helper and the script that compiles it also compile the helper in the Mac build.",
   "    case \"$file\" in",
+  "      apps/desktop/native/mac-helper/*|scripts/build/build-mac-native.mjs)",
+  "        desktop_mac=true",
+  "        native=true",
+  "        ;;",
   "      apps/desktop/native/*|apps/desktop/session-tooling/node-deps/*)",
   "        desktop_mac=true",
   "        ;;",
@@ -85,8 +92,9 @@ export const DOCS_CLASSIFIER_RUN = [
   "  echo \"android=$android\"",
   "  echo \"tests=$tests\"",
   "  echo \"full=$full\"",
+  "  echo \"native=$native\"",
   "} >> \"$GITHUB_OUTPUT\"",
-  "echo \"::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full\"",
+  "echo \"::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full native=$native\"",
   "",
 ].join('\n')
 
@@ -109,7 +117,8 @@ const CHANGES_JOB = {
     "desktop-linux": "${{ steps.classify.outputs.desktop-linux }}",
     "tests": "${{ steps.classify.outputs.tests }}",
     "android": "${{ steps.classify.outputs.android }}",
-    "full": "${{ steps.classify.outputs.full }}"
+    "full": "${{ steps.classify.outputs.full }}",
+    "native": "${{ steps.classify.outputs.native }}"
   },
   "steps": [
     {

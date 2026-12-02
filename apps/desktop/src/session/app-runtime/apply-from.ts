@@ -55,6 +55,12 @@ function myers<T>(a: readonly T[], b: readonly T[], maxD: number): { aFrom: numb
     }
   }
   if (found < 0) return null;
+  const edits = walkBack(trace, found, offset, n, m);
+  return hunksOf(edits);
+}
+
+/** `myers`' walk back from (n, m) along `trace`: the single-token edits, in order. */
+function walkBack(trace: Int32Array[], found: number, offset: number, n: number, m: number): { a: number; b: number; kind: 'del' | 'ins' }[] {
   // Walk back: every step is one deletion (a) or insertion (b), between runs of equal tokens.
   const edits: { a: number; b: number; kind: 'del' | 'ins' }[] = [];
   let x = n;
@@ -72,6 +78,11 @@ function myers<T>(a: readonly T[], b: readonly T[], maxD: number): { aFrom: numb
     y = prevY;
   }
   edits.reverse();
+  return edits;
+}
+
+/** `myers`' single-token edits, in order, as its hunks. */
+function hunksOf(edits: readonly { a: number; b: number; kind: 'del' | 'ins' }[]): { aFrom: number; aTo: number; bFrom: number; bTo: number }[] {
   // Consecutive edits (no equal token between) make one hunk.
   const hunks: { aFrom: number; aTo: number; bFrom: number; bTo: number }[] = [];
   for (const edit of edits) {
@@ -211,6 +222,31 @@ function visibleIn(item: Y.Item, snapshot: Y.Snapshot): boolean {
   return (snapshot.sv.get(item.id.client) ?? 0) > item.id.clock && !Y.isDeleted(snapshot.ds, item.id);
 }
 
+function positionsFromSnapshot(text: Y.Text, snapshot: Y.Snapshot, base: string) {
+  // For each letter of the base: where it is now (-1: someone deleted it since), and where the text now is just
+  // before it (`before[base.length]`: the end).
+  const now = new Int32Array(base.length).fill(-1);
+  const before = new Int32Array(base.length + 1);
+  let at = 0;
+  let current = 0;
+  for (let item = text._start; item !== null; item = item.right) {
+    if (!item.countable) continue;
+    const wasThere = visibleIn(item, snapshot);
+    const isThere = !item.deleted;
+    if (wasThere) {
+      for (let i = 0; i < item.length; i += 1) {
+        before[at + i] = current + (isThere ? i : 0);
+        if (isThere) now[at + i] = current + i;
+      }
+      at += item.length;
+    }
+    if (isThere) current += item.length;
+  }
+  before[base.length] = current;
+  if (at !== base.length) throw new Error(`applyFrom: the snapshot spells ${at} letters, its text ${base.length}`);
+  return { now, before };
+}
+
 /**
  * Applies `base → next` (base = the text when `snapshot` was taken) to `text` as it is now. The caller checked that
  * the snapshot is of this very replica.
@@ -231,27 +267,7 @@ export function applyFromSnapshot(text: Y.Text, snapshot: Y.Snapshot, base: stri
     });
     Y.iterateDeletedStructs(transaction, snapshot.ds, () => {});
 
-    // For each letter of the base: where it is now (-1: someone deleted it since), and where the text now is just
-    // before it (`before[base.length]`: the end).
-    const now = new Int32Array(base.length).fill(-1);
-    const before = new Int32Array(base.length + 1);
-    let at = 0;
-    let current = 0;
-    for (let item = text._start; item !== null; item = item.right) {
-      if (!item.countable) continue;
-      const wasThere = visibleIn(item, snapshot);
-      const isThere = !item.deleted;
-      if (wasThere) {
-        for (let i = 0; i < item.length; i += 1) {
-          before[at + i] = current + (isThere ? i : 0);
-          if (isThere) now[at + i] = current + i;
-        }
-        at += item.length;
-      }
-      if (isThere) current += item.length;
-    }
-    before[base.length] = current;
-    if (at !== base.length) throw new Error(`applyFrom: the snapshot spells ${at} letters, its text ${base.length}`);
+    const { now, before } = positionsFromSnapshot(text, snapshot, base);
 
     // From the last hunk back: what an earlier hunk touches sits before what a later one does, so positions hold.
     const removed = new Map<Hunk, number>();

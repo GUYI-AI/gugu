@@ -3,8 +3,8 @@ import { observer } from 'mobx-react-lite';
 import React from 'react';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
-import { useAssistantShell } from '@renderer/features/assistant/assistant-shell';
-import { isAssistantAgent } from '@renderer/features/assistant/assistant-lineage';
+import { useShellIdentity } from '@/lib/shellIdentity';
+import { isRetiredAssistantAgent } from '@gugu/core/shared/retiredAssistant';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { sidebarRailTextOpacity, useLeftRailLayout, useSidebarProgressFollow, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { useNavigate, useWorkspaceSlots } from '@renderer/lib/layout/navigation-provider';
@@ -96,14 +96,13 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
 
   // #5818 「悬浮时这一行变成它是谁」的开关,设置镜像进 store —— 读在设置里,用在每一行上。
   // #7199 个人助理不住在任务区:它是谁(壳按库里的标记认出来,经助理那座桥发过来),交给 store 去藏它自己的会话。
-  const assistantShell = useAssistantShell();
-  const assistantAgentId = assistantShell?.assistant?.id ?? null;
+  const assistantAgentId = useShellIdentity()?.retiredAssistant?.id ?? null;
   const activeSessionId = currentView === 'session' ? appState.navigation.viewParamsStore.session?.sessionId : undefined;
   const activeAgentId = activeSessionId ? sessionAgentBindings.bindingFor(activeSessionId)?.agentUserId : undefined;
   React.useEffect(() => {
-    sidebarStore.setAssistantAgentId(assistantAgentId);
+    sidebarStore.setRetiredAssistantId(assistantAgentId);
     // Identity may arrive after restoring an old task URL. Re-run the same route guard when it does.
-    if (isAssistantAgent(activeAgentId, assistantAgentId)) appState.navigation.revalidate();
+    if (isRetiredAssistantAgent(activeAgentId, assistantAgentId)) appState.navigation.revalidate();
   }, [assistantAgentId, activeAgentId]);
   const agentNameOnHoverEnabled = interfaceSettings?.showLeftSidebarAgentNameOnHover ?? true;
   React.useEffect(() => {

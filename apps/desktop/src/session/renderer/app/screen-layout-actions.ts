@@ -278,31 +278,40 @@ function livesInEntryRoom(sessionId: string): boolean {
   return !!room && roomListsSession(room, sessionId, summaries);
 }
 
+function followFocusedLocation(navigation: typeof appState.navigation, focusedBlock: ScreenBlockContent | undefined): boolean {
+  // 正看着项目块:导航到那个项目(左边那一行高亮、新建会话预选它)。
+  if (focusedBlock?.kind === 'project') {
+    const current = navigation.viewParamsStore.project as { projectId?: string } | undefined;
+    const here = navigation.currentViewId === 'project' && !!current?.projectId && sidebarStore.rowProjectIdOf(current.projectId) === focusedBlock.projectId;
+    if (!here) navigation.navigate('project', { projectId: focusedBlock.projectId });
+    return true;
+  }
+  // 正看着示例项目(#709):它不是导航里的哪一样,看的就是这一屏;❌ 跟回最近看过的会话(那会把它换下去)。
+  if (focusedBlock?.kind === 'sample-project') {
+    if (navigation.currentViewId !== 'screen') navigation.navigate('screen');
+    return true;
+  }
+  // 正看着对话块:导航到那条对话(左边那一行高亮)。
+  if (focusedBlock?.kind === 'chat') {
+    const current = navigation.viewParamsStore.chat as { chatId?: string } | undefined;
+    if (navigation.currentViewId !== 'chat' || current?.chatId !== focusedBlock.chatId) navigation.navigate('chat', { chatId: focusedBlock.chatId });
+    return true;
+  }
+  return false;
+}
+
+function restoreBlockFocus(focusedId: string | null): void {
+  if (focusedId && screenLayout.focusedBlockId !== focusedId && screenLayout.blocks.has(focusedId)) screenLayout.focus(focusedId);
+}
+
 /**
  * 导航跟到正看着的那块(会话块)。正看着 App 那块时导航指着最近看过的会话:它还在这屏上就不动;
  * 不在了(开在窗里、窗刚关掉)就跟到这屏上最近看过的那块会话 —— 导航那一下会把会话块当成正看着的,还给 App。
  */
 function followFocus(): void {
   const navigation = appState.navigation;
-  // 正看着项目块:导航到那个项目(左边那一行高亮、新建会话预选它)。
   const focusedBlock = screenLayout.focusedBlockId ? screenLayout.blocks.get(screenLayout.focusedBlockId) : undefined;
-  if (focusedBlock?.kind === 'project') {
-    const current = navigation.viewParamsStore.project as { projectId?: string } | undefined;
-    const here = navigation.currentViewId === 'project' && !!current?.projectId && sidebarStore.rowProjectIdOf(current.projectId) === focusedBlock.projectId;
-    if (!here) navigation.navigate('project', { projectId: focusedBlock.projectId });
-    return;
-  }
-  // 正看着示例项目(#709):它不是导航里的哪一样,看的就是这一屏;❌ 跟回最近看过的会话(那会把它换下去)。
-  if (focusedBlock?.kind === 'sample-project') {
-    if (navigation.currentViewId !== 'screen') navigation.navigate('screen');
-    return;
-  }
-  // 正看着对话块:导航到那条对话(左边那一行高亮)。
-  if (focusedBlock?.kind === 'chat') {
-    const current = navigation.viewParamsStore.chat as { chatId?: string } | undefined;
-    if (navigation.currentViewId !== 'chat' || current?.chatId !== focusedBlock.chatId) navigation.navigate('chat', { chatId: focusedBlock.chatId });
-    return;
-  }
+  if (followFocusedLocation(navigation, focusedBlock)) return;
   const current = navigation.viewParamsStore.session as Partial<ScreenSession> | undefined;
   const onScreen = navigation.currentViewId === 'session' && !!current?.sessionId && !!screenLayout.blockOfSession(current.sessionId);
   const focusedId = screenLayout.focusedBlockId;
@@ -313,7 +322,7 @@ function followFocus(): void {
   }
   if (navigation.currentViewId === 'session' && current?.sessionId === session.sessionId) return;
   navigation.navigate('session', session);
-  if (focusedId && screenLayout.focusedBlockId !== focusedId && screenLayout.blocks.has(focusedId)) screenLayout.focus(focusedId);
+  restoreBlockFocus(focusedId);
 }
 
 /** 回到消息工作区:导航跟回这屏的焦点,不从某一类视图的旧参数重开另一屏。空工作区才去首页。 */
@@ -651,18 +660,26 @@ export function setBlockDropPreview(drop: BlockDrop | MentionDrop | null): void 
  */
 function blockDropShape(drop: BlockDrop | MentionDrop): DropShape | null {
   const page = `[data-screen-page="${CSS.escape(drop.blockId)}"]`;
-  if ('mention' in drop) {
-    const surface = document.querySelector<HTMLElement>(`${page} [data-session-chat-surface][data-session-chat-session-id="${CSS.escape(drop.mention.sessionId)}"]`);
-    const target = surface?.querySelector<HTMLElement>('[data-slot="composer-bar"]') ?? surface;
-    return target ? dropShapeOf(target) : null;
-  }
-  if ('paneId' in drop) {
-    const cell = document.querySelector<HTMLElement>(`${page} [data-pane-cell="${CSS.escape(drop.paneId)}"]`);
-    if (!cell || !drop.strip) return cell ? dropShapeOf(cell, '8px') : null;
-    const before = drop.strip.before ? cell.querySelector<HTMLElement>(`[data-tabid="${CSS.escape(drop.strip.before)}"]`)?.closest<HTMLElement>('.session-tab-slot') : null;
-    const box = (before ?? [...cell.querySelectorAll<HTMLElement>('.session-tab-bar .session-tab-slot')].at(-1))?.getBoundingClientRect();
-    return box ? { left: (before ? box.left : box.right) - 1, top: box.top + 4, width: 2, height: box.height - 8, radius: '1px' } : null;
-  }
+  if ('mention' in drop) return mentionDropShape(page, drop.mention.sessionId);
+  if ('paneId' in drop) return paneDropShape(page, drop);
+  return edgeDropShape(drop);
+}
+
+function mentionDropShape(page: string, sessionId: string): DropShape | null {
+  const surface = document.querySelector<HTMLElement>(`${page} [data-session-chat-surface][data-session-chat-session-id="${CSS.escape(sessionId)}"]`);
+  const target = surface?.querySelector<HTMLElement>('[data-slot="composer-bar"]') ?? surface;
+  return target ? dropShapeOf(target) : null;
+}
+
+function paneDropShape(page: string, drop: Extract<BlockDrop, { paneId: string }>): DropShape | null {
+  const cell = document.querySelector<HTMLElement>(`${page} [data-pane-cell="${CSS.escape(drop.paneId)}"]`);
+  if (!cell || !drop.strip) return cell ? dropShapeOf(cell, '8px') : null;
+  const before = drop.strip.before ? cell.querySelector<HTMLElement>(`[data-tabid="${CSS.escape(drop.strip.before)}"]`)?.closest<HTMLElement>('.session-tab-slot') : null;
+  const box = (before ?? [...cell.querySelectorAll<HTMLElement>('.session-tab-bar .session-tab-slot')].at(-1))?.getBoundingClientRect();
+  return box ? { left: (before ? box.left : box.right) - 1, top: box.top + 4, width: 2, height: box.height - 8, radius: '1px' } : null;
+}
+
+function edgeDropShape(drop: Extract<BlockDrop, { edge: PaneEdge }>): DropShape | null {
   const block = screenBlockElement(drop.blockId)?.getBoundingClientRect();
   if (!block) return null;
   const { left, top, width, height } = block;
@@ -721,27 +738,34 @@ export function resolveBlockDrop(x: number, y: number, content: ScreenBlockConte
     if (content.kind === 'app' && document.elementsFromPoint(x, y).some((el) => el.closest('[data-screen-page] .session-tab-bar'))) {
       return paneDropAt(x, y, blockId, content.tabKind);
     }
-    if (screenLayout.canPlaceAt(content, blockId)) {
-      const distance: Record<PaneEdge, number> = {
-        left: (x - rect.left) / rect.width,
-        right: (rect.right - x) / rect.width,
-        top: (y - rect.top) / rect.height,
-        bottom: (rect.bottom - y) / rect.height,
-      };
-      const edge = (Object.keys(distance) as PaneEdge[]).reduce((a, b) => (distance[a] <= distance[b] ? a : b));
-      const axis = edge === 'left' || edge === 'right' ? 'width' : 'height';
-      // placeAt removes the old block first. Test the target's resulting extent, not its smaller pre-move box.
-      const frame = element.closest('[data-screen-frame]')?.getBoundingClientRect();
-      const available = from && screenLayout.layout
-        ? (frame ? paneExtent(removePane(screenLayout.layout, from), blockId, axis, frame[axis]) ?? 0 : 0)
-        : rect[axis];
-      const splittable = available >= blockMinExtent(blockId, axis) + contentMinExtent(content, axis) + 1;
-      const taskInChat = content.kind === 'session' && screenLayout.blocks.get(blockId)?.kind === 'chat';
-      if ((distance[edge] <= EDGE_SHARE || taskInChat) && splittable) return { blockId, edge };
-    }
+    const split = splitBlockDrop(x, y, content, from, blockId, element, rect);
+    if (split) return split;
     return content.kind === 'app' ? paneDropAt(x, y, blockId, content.tabKind) : null;
   }
   return null;
+}
+
+function splitBlockDrop(
+  x: number, y: number, content: ScreenBlockContent, from: string | undefined,
+  blockId: string, element: HTMLElement, rect: DOMRect,
+): BlockDrop | null {
+  if (!screenLayout.canPlaceAt(content, blockId)) return null;
+  const distance: Record<PaneEdge, number> = {
+    left: (x - rect.left) / rect.width,
+    right: (rect.right - x) / rect.width,
+    top: (y - rect.top) / rect.height,
+    bottom: (rect.bottom - y) / rect.height,
+  };
+  const edge = (Object.keys(distance) as PaneEdge[]).reduce((a, b) => (distance[a] <= distance[b] ? a : b));
+  const axis = edge === 'left' || edge === 'right' ? 'width' : 'height';
+  // placeAt removes the old block first. Test the target's resulting extent, not its smaller pre-move box.
+  const frame = element.closest('[data-screen-frame]')?.getBoundingClientRect();
+  const available = from && screenLayout.layout
+    ? (frame ? paneExtent(removePane(screenLayout.layout, from), blockId, axis, frame[axis]) ?? 0 : 0)
+    : rect[axis];
+  const splittable = available >= blockMinExtent(blockId, axis) + contentMinExtent(content, axis) + 1;
+  const taskInChat = content.kind === 'session' && screenLayout.blocks.get(blockId)?.kind === 'chat';
+  return (distance[edge] <= EDGE_SHARE || taskInChat) && splittable ? { blockId, edge } : null;
 }
 
 /** 指针下是会话那块的哪一格(App 往里放);它已经在那一格里 = null。 */

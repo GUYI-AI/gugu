@@ -42,29 +42,33 @@ export type LinkOpenOutcome =
       detail?: string;
     };
 
+async function openResourceLink(deps: LinkOpenDeps, named: Exclude<OpenTarget, { kind: 'app' }>): Promise<LinkOpenOutcome> {
+  try {
+    // An agent named instead of its session: found here, once, for every opener (its machine's mapping or session list).
+    let link: Exclude<GuguLinkTarget, { kind: 'app' }>;
+    if (named.kind === 'session' && 'agentId' in named) {
+      const found = await deps.agentSession(named.agentId, named.deviceId);
+      if (!found) return { kind: 'failed', reason: 'no-session', name: named.kind };
+      link = { kind: 'session', sessionId: found.sessionId, ...(found.deviceId ? { deviceId: found.deviceId } : {}) };
+    } else link = named;
+    // One way for every host: the window first (the assistant's task opens in its chat), then the host's own task list.
+    if (!(await deps.openResource(link)) && link.kind === 'session') {
+      const projectId = await deps.sessionProject(link.sessionId, { deviceId: link.deviceId, projectId: link.projectId });
+      if (!projectId) return { kind: 'failed', reason: 'no-session', name: link.kind };
+      await deps.bringUp({ projectId, sessionId: link.sessionId, ...(link.beside ? { beside: true } : {}) });
+    }
+    return { kind: 'opened', target: link };
+  } catch (error) {
+    return { kind: 'failed', reason: 'open-failed', name: named.kind, detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 /** Open one resolved resource, whether a click inside gugu or a URL handed to us by the OS. */
 export async function openLinkWith(deps: LinkOpenDeps, raw: string | OpenTarget): Promise<LinkOpenOutcome> {
   const named = typeof raw === 'string' ? parseGuguLink(raw, { supabaseUrl: deps.supabaseUrl }) : raw;
   if (!named) return { kind: 'not-gugu-link' };
   if (named.kind !== 'app') {
-    try {
-      // An agent named instead of its session: found here, once, for every opener (its machine's mapping or session list).
-      let link: Exclude<GuguLinkTarget, { kind: 'app' }>;
-      if (named.kind === 'session' && 'agentId' in named) {
-        const found = await deps.agentSession(named.agentId, named.deviceId);
-        if (!found) return { kind: 'failed', reason: 'no-session', name: named.kind };
-        link = { kind: 'session', sessionId: found.sessionId, ...(found.deviceId ? { deviceId: found.deviceId } : {}) };
-      } else link = named;
-      // One way for every host: the window first (the assistant's task opens in its chat), then the host's own task list.
-      if (!(await deps.openResource(link)) && link.kind === 'session') {
-        const projectId = await deps.sessionProject(link.sessionId, { deviceId: link.deviceId, projectId: link.projectId });
-        if (!projectId) return { kind: 'failed', reason: 'no-session', name: link.kind };
-        await deps.bringUp({ projectId, sessionId: link.sessionId, ...(link.beside ? { beside: true } : {}) });
-      }
-      return { kind: 'opened', target: link };
-    } catch (error) {
-      return { kind: 'failed', reason: 'open-failed', name: named.kind, detail: error instanceof Error ? error.message : String(error) };
-    }
+    return openResourceLink(deps, named);
   }
   const link = named;
   const installed = deps.installed().find((entry) => entry.manifest.id === link.extensionId);

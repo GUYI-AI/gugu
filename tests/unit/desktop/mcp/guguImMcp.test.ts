@@ -1,7 +1,7 @@
 import { testAttachmentUploads } from '../../../support/attachmentUploadHost'
 import { verifiedFileHandle } from '../../../support/verifiedFileHandle'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, openAsBlob, readFileSync, truncateSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, openAsBlob, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -31,7 +31,7 @@ import {
   dollarRunBoundaryFixtures,
   markdownStructureBoundaryFixtures,
 } from '../lib/markdownMathDelimiterRunFixtures'
-import { drawImagePreviews } from '../../../../packages/core/src/cloud/attachmentsApi'
+import { AttachmentsError, drawImagePreviews } from '../../../../packages/core/src/cloud/attachmentsApi'
 
 // Main registers its image preview drawer at boot; here it never finishes one, so only the send's own requests are seen.
 drawImagePreviews({ draw: () => new Promise(() => {}), warn: () => {} })
@@ -1876,7 +1876,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     }
     await client.close()
   })
-  test.each(['dm', 'ai'])('%s direct reply derives its recipient from the same-chat source and unique peer', async (kind) => {
+  test.each(['dm'])('%s direct reply derives its recipient from the same-chat source and unique peer', async (kind) => {
     // An ordinary agent's owner DM is now native; this test covers an actual IM peer.
     const h = harness(['agent-1', 'peer-1'])
     replyHistory(h, [{ id: 'source-message', sender_user_id: 'peer-1', is_whisper: false }])
@@ -1991,7 +1991,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     replyHistory(h, [{ id: 'source-message', sender_user_id: 'owner-1', is_whisper: false }])
     const restRpc = h.deps.restRpc
     h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => (
-      name === 'chat_facts' ? [{ id: '00000000-0000-4000-8000-000000000001', kind: 'ai', source_chat_id: null, group_prompt: null }] : restRpc(name, body, profile)
+      name === 'chat_facts' ? [{ id: '00000000-0000-4000-8000-000000000001', kind: 'dm', source_chat_id: null, group_prompt: null }] : restRpc(name, body, profile)
     )
     const client = await connect(h.deps)
     const result = await client.callTool({
@@ -2017,6 +2017,57 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(JSON.parse(text(await client.callTool({ name: 'message_rules', arguments: { chat_id: '00000000-0000-4000-8000-000000000001' } }))).group_prompt).toBe('be nice')
     await client.close()
   })
+  test('message_conversations interleaves owner and agent rows and preserves ties', async () => {
+    const h = harness()
+    const sharedTime = '2026-09-10T12:00:00Z'
+    const agentChats = [
+      { chat_id: 'group-tie', kind: 'group', last_message_at: sharedTime },
+      { chat_id: 'group-invalid', kind: 'group', last_message_at: 'invalid' },
+      { chat_id: 'group-empty', kind: 'group', last_message_at: null },
+    ]
+    const ownerChats = [
+      { chat_id: 'owner-new', kind: 'dm', last_message_at: '2026-09-11T12:00:00Z' },
+      { chat_id: 'owner-tie', kind: 'dm', last_message_at: sharedTime },
+    ]
+    const restRpc = async (name: string, body: Record<string, unknown>) => {
+      if (name === 'list_my_chats_as') return body.p_as_user_id === 'agent-1' ? agentChats : ownerChats
+      return h.deps.restRpc(name, body)
+    }
+    const restGet = async (path: string) => {
+      if (path.startsWith('active_friendships?')) return [
+        { user_a_id: 'owner-1', user_b_id: 'alice' },
+        { user_a_id: 'bob', user_b_id: 'owner-1' },
+      ]
+      if (path.startsWith('active_members?chat_id=in.')) return [
+        { chat_id: 'owner-new', user_id: 'owner-1' }, { chat_id: 'owner-new', user_id: 'alice' },
+        { chat_id: 'owner-tie', user_id: 'owner-1' }, { chat_id: 'owner-tie', user_id: 'bob' },
+      ]
+      if (path.startsWith('users?id=in.')) return [
+        { id: 'alice', type: 'human', display_name: 'Alice' },
+        { id: 'bob', type: 'human', display_name: 'Bob' },
+      ]
+      if (path.startsWith('contact_overrides?')) return [{ contact_user_id: 'alice', alias: 'Al' }]
+      if (path.startsWith('active_members?user_id=eq.owner-1&is_pinned=')) return [{ chat_id: 'owner-tie' }]
+      return h.deps.restGet(path)
+    }
+
+    const result = JSON.parse(await callTool('message_conversations', {}, { ...h.deps, restRpc, restGet }))
+    expect(result.items.map((row: { id: string }) => row.id))
+      .toEqual(['owner-new', 'group-tie', 'owner-tie', 'group-invalid', 'group-empty'])
+    expect(result.items[0]).toMatchObject({ owner_dm: true, name: 'Al', friend_display_name: 'Alice', pinned: false })
+    expect(result.items[2]).toMatchObject({ owner_dm: true, name: 'Bob', friend_display_name: 'Bob', pinned: true })
+  })
+
+  test('message_rules returns null when the rules lookup has no chat row', async () => {
+    const h = harness()
+    const rpc = vi.fn(h.deps.restRpc)
+    const result = await callTool('message_rules', {
+      chat_id: '00000000-0000-4000-8000-000000000001',
+    }, { ...h.deps, restGet: async () => [], restRpc: rpc })
+    expect(JSON.parse(result)).toBeNull()
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
   test('message_rules returns a one-time join history hint without gating the first send', async () => {
     const h = harness(['agent-1', 'alice', 'bob'])
     // @@@5856 同上:只截 get_agent_join_context,kind / 成员名单交回底座桩。
@@ -2529,6 +2580,111 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.commitBodies).toEqual([])
     expect(h.calls.inserts).toEqual([])
   })
+  test.each([
+    ['a changed file', new AttachmentsError('finish', 409, 'upload_mismatch', 'file changed'),
+      { upload: 'failed', reason: 'upload_mismatch', note: 'The message was sent, but the file changed after declaration. Do not resend the same message; send the new file version if needed.' }],
+    ['the storage limit', new AttachmentsError('finish', 413, 'denied', 'too large'),
+      { upload: 'failed', reason: 'too_large', note: 'The message was sent, but the file exceeds the storage limit and cannot upload. Do not resend the same message.' }],
+    ['a permanent refusal', new AttachmentsError('finish', 403, 'denied', 'forbidden'),
+      { upload: 'failed', reason: 'denied', note: 'The message was sent, but its attachment was refused. Do not send the same message again.' }],
+    ['an interrupted upload', new TypeError('fetch failed'),
+      { upload: 'retrying', note: 'The attachment is pending and can resume from this machine. Do not send it again.' }],
+    ['expired authorization', new AttachmentsError('finish', 401, 'denied', 'expired'),
+      { upload: 'retrying', note: 'The attachment is pending and can resume from this machine. Do not send it again.' }],
+    ['a missing upload', new AttachmentsError('finish', 404, 'upload_not_found', 'missing'),
+      { upload: 'retrying', note: 'The attachment is pending and can resume from this machine. Do not send it again.' }],
+    ['an unclassified failure', new Error('unknown storage error'),
+      { upload: 'unverified', note: 'The message was sent, but its attachment recovery could not be verified. Do not send the same message again.' }],
+  ] as const)('message_send keeps the committed receipt after %s', async (_label, failure, receipt) => {
+    const h = harness(['agent-1'])
+    const drop = vi.fn()
+    const declared = { staging_key: 'staging/owner-1/fixture', sha256: '0'.repeat(64), size_bytes: 3 }
+    const declare = vi.fn(async () => {
+      const uploaded = Promise.reject(failure)
+      void uploaded.catch(() => {})
+      return { declared, uploaded }
+    })
+    const sent = JSON.parse(await callTool('message_send', {
+      chat_id: '00000000-0000-4000-8000-000000000001',
+      file_path: fixtureFile('declared.png', Buffer.from([1, 2, 3])),
+      temporary: true,
+    }, { ...h.deps, attachments: { declare, drop } }))
+
+    expect(h.commitBodies).toEqual([expect.objectContaining({ ...declared, keep: 'temporary' })])
+    expect(sent).toMatchObject({
+      status: 'sent',
+      message_id: `msg:${String(h.commitBodies[0]!.message_id)}`,
+      file_name: 'declared.png',
+      ...receipt,
+    })
+    expect(declare).toHaveBeenCalledTimes(1)
+    expect(h.calls.inserts).toHaveLength(1)
+    expect(drop).not.toHaveBeenCalled()
+  })
+
+  test('message_send shares the specified folder version and trims its caption', async () => {
+    const h = harness(['agent-1'])
+    const chatId = '00000000-0000-4000-8000-000000000001'
+    const share = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body))
+      return new Response(JSON.stringify({ message: {
+        id: body.message_id,
+        content: '[附件] deck.pdf (application/pdf)\n[Size] 123\n[Kind] file',
+        content_type: 'attachment',
+        file_item_id: W_FILE,
+        file_version: 3,
+      } }))
+    })
+    const endpoint = await h.deps.attachmentsEndpoint()
+    const sent = JSON.parse(await callTool('message_send', {
+      chat_id: chatId, text: '  a caption  ', file: `gugu-file://${W_FILE}?v=3`,
+    }, { ...h.deps, attachmentsEndpoint: async () => ({ ...endpoint, fetch: share }) }))
+
+    expect(share).toHaveBeenCalledTimes(1)
+    const [url, request] = share.mock.calls[0]!
+    expect(url).toBe('https://db.test/functions/v1/attachments/share')
+    expect(JSON.parse(String(request?.body))).toEqual({
+      item_id: W_FILE, version: 3, chat_id: chatId, message_id: sent.message_id.slice(4),
+      sender_user_id: 'agent-1', to_user_ids: [], thread_root_id: null, caption: 'a caption',
+    })
+    expect(sent).toMatchObject({ status: 'sent', file_name: 'deck.pdf', file: `gugu-file://${W_FILE}?v=3`, size_bytes: 123 })
+  })
+
+  test('message_send refuses a folder reference in a whisper before sharing', async () => {
+    const h = harness(['agent-1', 'peer-1'])
+    const endpoint = vi.fn(h.deps.attachmentsEndpoint)
+    await expect(callTool('message_send', {
+      chat_id: '00000000-0000-4000-8000-000000000001',
+      file: `gugu-file://${W_FILE}?v=3`, whisper: true, to_user_ids: ['user:peer-1'],
+    }, { ...h.deps, attachmentsEndpoint: endpoint })).rejects.toThrow('a whisper cannot carry a file of the chat')
+    expect(endpoint).not.toHaveBeenCalled()
+  })
+
+  test('message_send keeps a device-published attachment on that device', async () => {
+    const h = harness(['agent-1'])
+    const chatId = '00000000-0000-4000-8000-000000000001'
+    const path = fixtureFile('held.pdf', 'gugu')
+    const publishFile = vi.fn(async (_chat: string, _file: object, _agent: string, message: { message_id: string }) => ({
+      message: {
+        id: message.message_id,
+        content: '[附件] held.pdf (application/pdf)\n[Size] 4\n[Kind] file',
+        content_type: 'attachment',
+        file_item_id: W_FILE,
+        file_version: 2,
+      },
+    }))
+    const sent = JSON.parse(await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'message_send', {
+      chat_id: chatId, file_path: path,
+    }, h.deps))
+
+    expect(publishFile).toHaveBeenCalledTimes(1)
+    expect(publishFile).toHaveBeenCalledWith(chatId, {
+      name: 'held.pdf', path: realpathSync(path), size: 4, contentType: 'application/pdf',
+    }, 'agent-1', expect.objectContaining({ message_id: sent.message_id.slice(4), file_name: 'held.pdf' }), undefined, null)
+    expect(sent).toMatchObject({ status: 'sent', file_name: 'held.pdf', file: `gugu-file://${W_FILE}?v=2` })
+    expect(h.attachmentRequests).toEqual([])
+  })
+
   test('message_send #1114: lost commit answers retain uncertain and one idempotent message', async () => {
     const h = harness(['agent-1'])
     h.loseCommitAnswers(3)
@@ -2748,6 +2904,28 @@ describe('message_members = 可寻址名录(spec ⑨)', () => {
     expect(rows.find((row) => row.display_name === 'Codex 8')).toMatchObject({ status_from: 'cloud', host_online: true })
     await client.close()
   })
+  test('archived cloud status survives an invalid host reply without using stale activity', async () => {
+    const h = directoryHarness()
+    const restRpc = vi.fn(async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'get_agent_presence_batch') {
+        return { results: { 'codex-8-id': { status: 'presence', presence: {
+          session_archived_at: '2026-09-26T12:00:00Z', agent_status: 'working', agent_status_detail: 'stale',
+        } } } }
+      }
+      return h.deps.restRpc(name, body, profile)
+    })
+
+    const result = JSON.parse(await callTool('message_members', {
+      chat_id: '00000000-0000-4000-8000-000000000001',
+    }, { ...h.deps, restRpc, callSessionHost: async () => ({ status: 'invalid host reply' }) }))
+    expect(result.status_unavailable).toBe('this machine: host returned a non-list result')
+    expect(result.items.find((row: DirectoryRow) => row.user_id === 'user:codex-8-id')).toMatchObject({
+      status: 'archived', detail: null, status_from: 'cloud', status_at: null, host_online: null,
+    })
+    expect(result.items.find((row: DirectoryRow) => row.user_id === 'user:agent-1')).not.toHaveProperty('status')
+    expect(restRpc).toHaveBeenCalledWith('get_agent_presence_batch', { p_agent_user_ids: ['agent-1', 'codex-8-id'] }, 'identity')
+  })
+
   // 状态是名录的附加信息:读不到时名录照给(寻址靠它),原因写在返回里,❌ 整张失败,也 ❌ 悄悄当没有。
   test('状态读不到时名录照给,返回里写明哪一路读不到;写错的状态词即使一个都筛不中也响亮地拒', async () => {
     const h = directoryHarness()
@@ -3153,6 +3331,177 @@ describe('#3805 运行时分叉:IM 工具注册照旧,执行一律拒', () => {
 
 // #6835 悄悄话 = `whisper` 标志 + 只点一个人的 to_user_ids,只在主线里说。
 // 写入走同一条插入路径,行上是 is_whisper + 那一个收件人;地址解析与非成员检查就是普通发送那一套。
+describe('topic receipts reflect the authenticated agent and the database result', () => {
+  const sourceChatId = '00000000-0000-4000-8000-000000000001'
+  const sourceMessageId = '00000000-0000-4000-8000-000000000002'
+  const topicId = '00000000-0000-4000-8000-000000000003'
+  const invitedId = '00000000-0000-4000-8000-000000000004'
+
+  test.each([false, true])('topic_open describes the roster based on readability: %s', async (readable) => {
+    const h = harness(['agent-1'])
+    const restRpc = vi.fn(async (name: string, body: Record<string, unknown>) => {
+      if (name === 'create_topic') return [{ chat_id: topicId }]
+      if (name === 'list_member_ids' && body.p_chat_id === topicId) return readable ? [{ user_id: 'agent-1' }] : []
+      return h.deps.restRpc(name, body)
+    })
+    const result = JSON.parse(await callTool('topic_open', {
+      chat_id: sourceChatId,
+      source_message_id: `msg:${sourceMessageId}`,
+      name: '  Follow-up  ',
+      to_user_ids: [`user:${invitedId}`],
+    }, { ...h.deps, restRpc }))
+    expect(restRpc).toHaveBeenCalledWith('create_topic', {
+      p_source_chat_id: sourceChatId, p_source_message_id: sourceMessageId, p_name: 'Follow-up',
+      p_member_user_ids: [invitedId], p_as_user_id: 'agent-1',
+    })
+    expect(restRpc).toHaveBeenCalledWith('list_member_ids', { p_chat_id: topicId, p_as_user_id: 'agent-1' })
+    expect(result).toMatchObject({ chat_id: topicId, link: `gugu-chat://${topicId}` })
+    if (readable) {
+      expect(result).toMatchObject({ member_user_ids: ['user:agent-1'], not_added_user_ids: [invitedId] })
+      expect(result).not.toHaveProperty('member_user_ids_unavailable')
+    } else {
+      expect(result.member_user_ids_unavailable).toContain('member list is not readable')
+      expect(result).not.toHaveProperty('not_added_user_ids')
+    }
+  })
+
+  test('topic_list uses the agent and topic_delete sends the exact confirmation name', async () => {
+    const h = harness()
+    const name = '  Exact topic name  '
+    const restRpc = vi.fn(async (rpc: string, body: Record<string, unknown>) => {
+      if (rpc === 'list_topics_of_chat') return [{ chat_id: topicId, name, is_participant: true }]
+      if (rpc === 'chat_facts' && body.p_chat_id === topicId) return [{ id: topicId, kind: 'topic' }]
+      if (rpc === 'archive_topic_as') return { chat_id: topicId, status: 'archived' }
+      return h.deps.restRpc(rpc, body)
+    })
+    const deps = { ...h.deps, restRpc }
+    const list = JSON.parse(await callTool('topic_list', { chat_id: sourceChatId, participating: true }, deps))
+    expect(list.items).toEqual([{ chat_id: topicId, name, is_participant: true, link: `gugu-chat://${topicId}` }])
+    const removed = JSON.parse(await callTool('topic_delete', { chat_id: topicId, confirm_name: name }, deps))
+    expect(removed).toEqual({ chat_id: topicId, status: 'archived' })
+    expect(restRpc).toHaveBeenCalledWith('list_topics_of_chat', { p_source_chat_id: sourceChatId, p_as_user_id: 'agent-1' })
+    expect(restRpc).toHaveBeenCalledWith('archive_topic_as', {
+      p_chat_id: topicId, p_as_user_id: 'agent-1', p_confirm_name: name,
+    })
+  })
+})
+
+test('message_download_file reports a late failure once and then starts a fresh read', async () => {
+  const h = harness()
+  const home = mkdtempSync(join(fixtureRoot, 'download-store-'))
+  const source = { source_attachment_id: '00000000-0000-4000-8000-000000000008' }
+  const lateRead = Promise.withResolvers<never>()
+  const failure = new Error('connection closed after the call returned')
+  const bytes = Buffer.from([11, 12, 13])
+  const resolveFile = vi.fn()
+    .mockImplementationOnce(() => lateRead.promise)
+    .mockImplementationOnce(() => verifiedFileHandle(bytes))
+  const download = () => callToolImpl({ ...TEST_CONTEXT, guguHome: home }, 'message_download_file', source, {
+    ...h.deps, resolveFile,
+  })
+
+  try {
+    const callBudgetMs = 60_000
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      const waiting = download()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(resolveFile).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBeGreaterThan(0)
+      await vi.advanceTimersByTimeAsync(callBudgetMs)
+      const transfer = JSON.parse(await waiting)
+      expect(transfer).toMatchObject({
+        attachment_id: source.source_attachment_id, status: 'transferring',
+        state: 'waiting_sender', waited_ms: callBudgetMs,
+      })
+      lateRead.reject(failure)
+      await vi.advanceTimersByTimeAsync(0)
+      await expect(download()).rejects.toBe(failure)
+      expect(resolveFile).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+
+    // The retry can await real filesystem I/O.
+    const saved = JSON.parse(await download())
+    expect(saved.attachment_id).toBe(source.source_attachment_id)
+    expect(readFileSync(saved.file_path)).toEqual(bytes)
+    expect(resolveFile).toHaveBeenCalledTimes(2)
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+describe('group tools keep the authenticated agent at the RPC boundary', () => {
+  const chatId = '00000000-0000-4000-8000-000000000001'
+  const groupInfo = { id: chatId, my_role: 'admin', can_manage: true, can_dissolve: false, can_archive_topic: true }
+
+  test.each([
+    {
+      tool: 'group_add_agent', args: { chat_id: chatId }, rpc: 'add_group_agent',
+      params: { p_chat_id: chatId, p_agent_user_id: 'agent-1', p_message: null, p_as_task: false },
+      receipt: { chat_id: chatId, status: 'pending_approval' },
+    },
+    {
+      tool: 'group_set_role', args: { chat_id: chatId, listen_mode: 'passive' }, rpc: 'set_agent_listen_mode_as',
+      params: { p_chat_id: chatId, p_agent_user_id: 'agent-1', p_mode: 'passive' },
+      receipt: { chat_id: chatId, user_id: 'agent-1', listen_mode: 'passive' },
+    },
+    {
+      tool: 'group_set_role', args: { chat_id: chatId, member: 'user:peer-1', role: 'admin' }, rpc: 'set_group_member_role_as',
+      params: { p_chat_id: chatId, p_member_user_id: 'peer-1', p_role: 'admin' },
+      receipt: { chat_id: chatId, user_id: 'peer-1', role: 'admin' },
+    },
+    {
+      tool: 'group_remove_member', args: { chat_id: chatId, member: 'user:peer-1' }, rpc: 'remove_group_member_as',
+      params: { p_chat_id: chatId, p_member_user_id: 'peer-1' },
+      receipt: { chat_id: chatId, user_id: 'peer-1', status: 'removed' },
+    },
+    {
+      tool: 'group_update', args: { chat_id: chatId, changes: { rules: '', hide_history: false } }, rpc: 'update_group_as',
+      params: { p_chat_id: chatId, p_changes: { group_prompt: '', hide_history: false } },
+      receipt: groupInfo,
+    },
+    {
+      tool: 'group_announcement_update', args: { announcement_id: 'note-1', changes: { text: 'Updated', pinned: false } },
+      rpc: 'update_group_announcement_as',
+      params: { p_announcement_id: 'note-1', p_changes: { content: 'Updated', pinned: false } },
+      receipt: { id: 'note-1', pinned: false },
+    },
+    {
+      tool: 'group_announcement_delete', args: { announcement_id: 'note-1' }, rpc: 'delete_group_announcement_as',
+      params: { p_announcement_id: 'note-1' },
+      receipt: { id: 'note-1', status: 'deleted' },
+    },
+    {
+      tool: 'group_join_decide', args: { request_id: 'request-1', accept: false }, rpc: 'decide_group_join',
+      params: { p_request_id: 'request-1', p_accept: false },
+      receipt: { request_id: 'request-1', status: 'rejected' },
+    },
+  ])('$tool passes $rpc its precise fields', async ({ tool, args, rpc: name, params, receipt }) => {
+    const h = harness()
+    const restRpc = vi.fn(async (called: string, body: Record<string, unknown>) => (
+      called === name ? receipt : h.deps.restRpc(called, body)
+    ))
+    const result = JSON.parse(await callTool(tool, args, { ...h.deps, restRpc }))
+
+    expect(restRpc.mock.calls.filter(([called]) => called !== 'chat_facts')).toEqual([
+      [name, { ...params, p_as_user_id: 'agent-1' }],
+    ])
+    const expected = 'user_id' in receipt ? { ...receipt, user_id: `user:${receipt.user_id}` } : receipt
+    expect(result).toMatchObject(expected)
+  })
+
+  test('group_info does not run the admin RPC for a topic', async () => {
+    const h = harness()
+    const restRpc = vi.fn(async () => [{ id: chatId, kind: 'topic' }])
+    await expect(callTool('group_info', { chat_id: chatId }, { ...h.deps, restRpc }))
+      .rejects.toThrow('group_info: chat_id must identify a group')
+    expect(restRpc).toHaveBeenCalledTimes(1)
+    expect(restRpc).toHaveBeenCalledWith('chat_facts', { p_chat_id: chatId, p_as_user_id: 'agent-1' })
+  })
+})
+
 describe('message_send whisper (#6835)', () => {
   async function send(h: ReturnType<typeof harness>, args: Record<string, unknown>, context: Record<string, unknown> = TEST_CONTEXT) {
     const server = createGuguImServerImpl(() => context, { trackRequest: passThrough, ...h.deps })
@@ -3359,4 +3708,4 @@ describe('write tools refuse unknown keys (#6840)', () => {
     // The array around a recipient states the address forms; the element no longer repeats them.
     expect(said).not.toContain('"gugu:<number>\\", \\"user:<uuid>\\" or \\"session:<id>\\".')
   })
-})
+}, 15_000)

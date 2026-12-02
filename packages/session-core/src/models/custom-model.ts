@@ -296,11 +296,29 @@ export function matchCustomModel(input: {
   if (!input.nativeProtocol) return { reason: 'unsupported' };
   const direct = [input.nativeProtocol, ...(input.protocols ?? [])];
   const convertible = [...(input.convertFrom ?? [])].sort((a, b) => CONVERSION_PREFERENCE.indexOf(a) - CONVERSION_PREFERENCE.indexOf(b));
-  const find = (protocols: readonly HarnessWireProtocol[]) =>
-    protocols.map((protocol) => input.connection.endpoints.find((item) => item.protocol === protocol)).find(Boolean);
   const routes = input.connection.routes;
   const route = routes?.find(({ incoming, modelId }) =>
     (incoming === 'any' || incoming === input.nativeProtocol) && (modelId === undefined || modelId === input.modelId));
+  const endpoint = selectCustomEndpoint(input, routes, route, direct, convertible);
+  if (!endpoint) return { reason: 'protocol' };
+  if (!input.connection.keySaved) return { reason: 'missing-key' };
+  if (input.hasModel === false && !input.allowDefaultModel) return { reason: 'no-model' };
+  return {
+    endpoint,
+    ...(route ? { routeId: route.id } : {}),
+    ...(direct.includes(endpoint.protocol) ? {} : { converted: true }),
+  };
+}
+
+function selectCustomEndpoint(
+  input: Parameters<typeof matchCustomModel>[0],
+  routes: CustomModelRoute[] | undefined,
+  route: CustomModelRoute | undefined,
+  direct: HarnessWireProtocol[],
+  convertible: HarnessWireProtocol[]
+): CustomModelMeta['endpoints'][number] | undefined {
+  const find = (protocols: readonly HarnessWireProtocol[]) =>
+    protocols.map((protocol) => input.connection.endpoints.find((item) => item.protocol === protocol)).find(Boolean);
   let endpoint: CustomModelMeta['endpoints'][number] | undefined;
   if (routes?.length) {
     if (route && [...direct, ...convertible].includes(route.outgoing)) {
@@ -311,14 +329,7 @@ export function matchCustomModel(input: {
     endpoint = (chosen && [...direct, ...convertible].includes(chosen) ? find([chosen]) : undefined)
       ?? find(direct) ?? find(convertible);
   }
-  if (!endpoint) return { reason: 'protocol' };
-  if (!input.connection.keySaved) return { reason: 'missing-key' };
-  if (input.hasModel === false && !input.allowDefaultModel) return { reason: 'no-model' };
-  return {
-    endpoint,
-    ...(route ? { routeId: route.id } : {}),
-    ...(direct.includes(endpoint.protocol) ? {} : { converted: true }),
-  };
+  return endpoint;
 }
 
 /** Resolve only within the provider addressing reported by this running custom session. */

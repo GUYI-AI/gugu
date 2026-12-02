@@ -10,9 +10,7 @@ import { vi } from 'vitest'
 
 /** 投影认领的那组 event(替身里写一份:被 mock 的模块拿不到真常量)。 */
 export const PROJECTED_EVENTS_STUB = [
-  'chat_changed', 'chat_meta_changed', 'chat_members_changed',
-  'member_read_changed', 'member_stream_read_changed',
-  'message_created', 'message_deleted', 'reaction_changed', 'delivery_changed',
+  'chat_changed', 'chat_meta_changed', 'chat_members_changed', 'reaction_changed',
   'agent_changed', 'friendship_changed',
 ] as const
 

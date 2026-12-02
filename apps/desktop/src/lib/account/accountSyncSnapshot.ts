@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { assemble, entityKey, membershipId, missingDependencies, type Cell, type EntityValue, type ProjectionCache } from '../chatProjectionAlgebra'
-import { membershipValue, mergeUnreadRows } from '../chatProjection'
+import { lineValue, membershipValue } from '../chatProjection'
 import { displayIdentityFromRow } from '../displayIdentity'
 import { ACCOUNT_REVISION_CURSOR_KEY } from '../accountRevisionRuntime'
 import { imSelectors, writeChatRows, type AccountImRepository } from '../imRepository'
@@ -21,12 +21,12 @@ const row = z.record(z.string(), z.unknown())
 const schema = z.object({
   account_id: z.string().min(1), revision: z.string().regex(/^(0|[1-9]\d*)$/),
   chats: z.array(row), memberships: z.array(row), identities: z.array(row),
-  previews: z.array(row), unread: z.array(row), overrides: z.array(row),
+  previews: z.array(row), attention: z.array(row), overrides: z.array(row),
   presence: z.record(z.string(), z.object({ presence: row })),
 })
 
 /** Decode into the existing projection algebra; there is no second list assembler. */
-function decodeAccountSnapshot(value: unknown, accountId: string) {
+export function decodeAccountSnapshot(value: unknown, accountId: string) {
   const snapshot = schema.parse(value)
   if (snapshot.account_id !== accountId) throw new Error('account snapshot crossed account boundary')
   const cells = new Map<string, Cell>()
@@ -42,13 +42,15 @@ function decodeAccountSnapshot(value: unknown, accountId: string) {
     put('membership', membershipId(member.chat_id, member.user_id), membershipValue(member))
   }
   for (const identity of snapshot.identities) put('identity', identity.id, displayIdentityFromRow(identity))
-  for (const preview of snapshot.previews) put('preview', preview.chat_id, {
-    chat_id: preview.chat_id, created_at: preview.created_at,
-    preview: sendGroupPreview(preview.send_group_size) ?? (typeof preview.preview === 'string' ? composerCardLine(preview.preview) : null),
+  // @@@list-line — a conversation's line is its attention row (with latest_seq / head_seq) and its preview row.
+  // A preview row without a time is a conversation with no visible message: it has no preview (as list_rows says it).
+  const previews = new Map(snapshot.previews.filter((preview) => preview.created_at != null).map((preview) => [String(preview.chat_id), {
+    chat_id: String(preview.chat_id), created_at: String(preview.created_at),
+    preview: sendGroupPreview(preview.send_group_size as number | null | undefined) ?? (typeof preview.preview === 'string' ? composerCardLine(preview.preview) : null),
     notice: parseSystemNotice(preview as Parameters<typeof parseSystemNotice>[0]),
-  })
-  const unread = mergeUnreadRows(snapshot.unread as Array<Record<string, unknown> & { chat_id: string }>)
-  for (const chat of snapshot.chats) put('unread', chat.id, unread.get(String(chat.id)) ?? null)
+  }]))
+  const lines = new Map(snapshot.attention.map((attention) => [String(attention.chat_id), lineValue(attention, previews.get(String(attention.chat_id)) ?? null)]))
+  for (const chat of snapshot.chats) put('line', chat.id, lines.get(String(chat.id)) ?? null)
   const overrides = new Map(snapshot.overrides.map((value) => [value.target_kind === 'group' ? `group/${value.target_id}` : value.contact_user_id, value]))
   for (const identity of snapshot.identities) put('override', identity.id, overrides.get(identity.id) ?? null)
   for (const chat of snapshot.chats) {
@@ -68,7 +70,10 @@ export async function initializeAccountSync(repository: AccountImRepository): Pr
   const startedAt = performance.now()
   // Before the account has a cursor, this is the beat's pull, so it is the reading of backendReachability too.
   const signal = currentAuthSessionSignal()
-  const { data, error } = await chatDb.rpc('sync_snapshot').abortSignal(signal)
+  // TRANSITIONAL — p_attention asks for `attention` instead of the old unread counts; the server keeps the old answer as
+  // the default for clients before the forced upgrade. Removed when the server flips that default (end of the delivery
+  // migration): then this call takes no argument.
+  const { data, error } = await chatDb.rpc('sync_snapshot', { p_attention: true }).abortSignal(signal)
     .then(answer => answer, (thrown: unknown) => ({ data: null, error: thrown }))
   if (!signal.aborted) noteBackendAnswer(!error)
   if (error) throw error

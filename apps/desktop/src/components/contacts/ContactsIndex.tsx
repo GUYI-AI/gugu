@@ -22,7 +22,7 @@ import { Pane, PaneHeader } from '../ui/Pane'
 import { SectionLabel } from '../ui/SectionLabel'
 import { ContactsListDock } from './ContactsListDock'
 import { useDevicesStore } from '../../store/devicesContext'
-import { useDisplayDevices } from '@/hooks/useAssistantHomeLabel'
+import { useDisplayDevices } from '@/hooks/useCloudComputerName'
 import { partitionContactsByDevice } from './contactsByDevice'
 import { useBackLayer } from '../ui/sheetStack'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
@@ -37,7 +37,7 @@ const rowKeyActivate = (activate: () => void) => (event: KeyboardEvent<HTMLDivEl
   activate()
 }
 
-function ContactRow({ contact, currentUserId, selected, multiSelected, selectionMode, onSelect, onToggleSelection, onRemove, onStartChat, onPin, onMarkUnread, onToggleNotif, isPinned, notifMuted, removeLabel, mobile }: {
+function ContactRow({ contact, currentUserId, selected, multiSelected, selectionMode, onSelect, onToggleSelection, onRemove, onStartChat, onPin, onToggleNotif, isPinned, notifMuted, removeLabel, mobile }: {
   contact: ContactUser
   currentUserId?: string | null
   selected: boolean
@@ -48,7 +48,6 @@ function ContactRow({ contact, currentUserId, selected, multiSelected, selection
   onRemove?: (contact: ContactUser) => void
   onStartChat?: (contact: ContactUser) => void
   onPin?: (contact: ContactUser) => void
-  onMarkUnread?: (contact: ContactUser) => void
   onToggleNotif?: (contact: ContactUser) => void
   isPinned: boolean
   notifMuted: boolean
@@ -62,7 +61,7 @@ function ContactRow({ contact, currentUserId, selected, multiSelected, selection
   const isAnotherUsersAgent = contact.type === 'agent' && Boolean(contact.owner_user_id) && contact.owner_user_id !== currentUserId
   const canSelect = selectionMode && !isAnotherUsersAgent
   const shownName = useShownAgentName({ name: displayName(contact), agentType: contact.agent_type, createdAt: !selectionMode && contact.type === 'agent' ? contact.created_at ?? undefined : undefined })
-  const hasRowMenu = !selectionMode && !isAnotherUsersAgent && allowsLiveActions && Boolean(onStartChat || onPin || onMarkUnread || onToggleNotif || onRemove)
+  const hasRowMenu = !selectionMode && !isAnotherUsersAgent && allowsLiveActions && Boolean(onStartChat || onPin || onToggleNotif || onRemove)
   return (
     <>
       <ListRow
@@ -87,12 +86,12 @@ function ContactRow({ contact, currentUserId, selected, multiSelected, selection
         onKeyDown={rowKeyActivate(canSelect ? onToggleSelection : onSelect)}
         onContextMenu={hasRowMenu ? onContextMenu : undefined}
       />
-      {hasRowMenu && menuPos ? <ContactRowContextMenu x={menuPos.x} y={menuPos.y} removeLabel={removeLabel} contact={contact} onClose={closeMenu} onRemove={() => onRemove?.(contact)} onStartChat={onStartChat ? () => onStartChat(contact) : undefined} isPinned={isPinned} notifMuted={notifMuted} onPin={() => onPin?.(contact)} onMarkUnread={() => onMarkUnread?.(contact)} onToggleNotif={() => onToggleNotif?.(contact)} /> : null}
+      {hasRowMenu && menuPos ? <ContactRowContextMenu x={menuPos.x} y={menuPos.y} removeLabel={removeLabel} contact={contact} onClose={closeMenu} onRemove={() => onRemove?.(contact)} onStartChat={onStartChat ? () => onStartChat(contact) : undefined} isPinned={isPinned} notifMuted={notifMuted} onPin={() => onPin?.(contact)} onToggleNotif={() => onToggleNotif?.(contact)} /> : null}
     </>
   )
 }
 
-export function ContactsIndex({ title, subtitle, summaryLabel, headerActions, mobile = false, contacts, currentUserId, loading, selectedContactId, selectionMode, selectedContactIds, onEnterSelectionMode, onFinishSelectionMode, onToggleContact, onCreateGroupFromSelection, onBack, onAddContact, onCreateAgent, onSelect, onRemoveContact, onStartChat, onPin, onMarkUnread, onToggleNotif, contactPinned, contactNotifMuted, getContactRemoveLabel, sectionBy }: {
+export function ContactsIndex({ title, subtitle, summaryLabel, headerActions, mobile = false, contacts, currentUserId, loading, selectedContactId, selectionMode, selectedContactIds, onEnterSelectionMode, onFinishSelectionMode, onToggleContact, onCreateGroupFromSelection, onBack, onAddContact, onCreateAgent, onSelect, onRemoveContact, onStartChat, onPin, onToggleNotif, contactPinned, contactNotifMuted, getContactRemoveLabel, sectionBy }: {
   title: string
   /** #5019 'device' = 按设备分段(本机 → 其他设备 → 咕咕云)而不是首字母;agent 列表用。 */
   sectionBy?: 'device'
@@ -117,7 +116,6 @@ export function ContactsIndex({ title, subtitle, summaryLabel, headerActions, mo
   onRemoveContact?: (contact: ContactUser) => void
   onStartChat?: (contact: ContactUser) => void
   onPin?: (contact: ContactUser) => void
-  onMarkUnread?: (contact: ContactUser) => void
   onToggleNotif?: (contact: ContactUser) => void
   contactPinned?: Map<string, boolean>
   contactNotifMuted?: Map<string, boolean>
@@ -174,7 +172,7 @@ export function ContactsIndex({ title, subtitle, summaryLabel, headerActions, mo
               const line = lines[index]!
               if (line.kind === 'head') return <SectionLabel data-letter-section={line.letter} className="bg-[var(--sidebar)]">{line.letter}</SectionLabel>
               const { contact } = line
-              return <ContactRow contact={contact} currentUserId={currentUserId} selected={!mobile && !selectionMode && contact.id === selectedContactId} multiSelected={selectedContactIds.has(contact.id)} selectionMode={selectionMode} onSelect={() => onSelect(contact)} onToggleSelection={() => onToggleContact(contact)} onRemove={onRemoveContact} onStartChat={onStartChat} onPin={onPin} onMarkUnread={onMarkUnread} onToggleNotif={onToggleNotif} isPinned={contactPinned?.get(contact.id) ?? false} notifMuted={contactNotifMuted?.get(contact.id) ?? false} removeLabel={getContactRemoveLabel(contact)} mobile={mobile} />
+              return <ContactRow contact={contact} currentUserId={currentUserId} selected={!mobile && !selectionMode && contact.id === selectedContactId} multiSelected={selectedContactIds.has(contact.id)} selectionMode={selectionMode} onSelect={() => onSelect(contact)} onToggleSelection={() => onToggleContact(contact)} onRemove={onRemoveContact} onStartChat={onStartChat} onPin={onPin} onToggleNotif={onToggleNotif} isPinned={contactPinned?.get(contact.id) ?? false} notifMuted={contactNotifMuted?.get(contact.id) ?? false} removeLabel={getContactRemoveLabel(contact)} mobile={mobile} />
             }}
           />
           {showAzRail ? <ContactsAzIndex mobile={mobile} present={presentLetters} onPick={jump} /> : null}

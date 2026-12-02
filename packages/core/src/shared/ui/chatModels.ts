@@ -3,7 +3,7 @@ import type { ChatItem, ChatKind } from '../types/chat'
 
 /**
  * @@@5856 「场所型」会话 = 群 + 话题。两者同形:都有自己的名字、自己的成员名单、自己的头像、
- * 自己的群规与响应档位;而 dm/ai 是「一条通向某个对端的线」,没有这些。
+ * 自己的群规与响应档位;而 dm 是「一条通向某个对端的线」,没有这些。
  *
  * 为什么要一个判据而不是逐处 `kind === 'group' || kind === 'topic'`:加 'topic' 之前产品里
  * 「群」与「场所」是同一个词,所以判断散落在 80 多处 —— 漏一处的表现不是报错,是「话题没有名字」
@@ -17,19 +17,17 @@ export function isRoomChat(kind: ChatKind): boolean {
 }
 
 /**
- * 私聊(dm / ai)整条读:点开就读到最新,❌ 按「看到哪条算哪条」(owner 11-05)。群与话题照旧读到看见的那条。
+ * 私聊(dm)整条读:点开就读到最新,❌ 按「看到哪条算哪条」(owner 11-05)。群与话题照旧读到看见的那条。
  * 这里只决定怎么读;聊天列表怎么画不归它管(行照旧出数字)。
  */
 export function readsWholeChat(kind: ChatKind): boolean {
-  return kind === 'dm' || kind === 'ai'
+  return kind === 'dm'
 }
 
 /** 一行会话的未读读数。三个字段语义不同,❌ 强求相等,❌ 在别处另算(owner 10-28、10-30)。 */
 type ChatAttention = {
-  /** 这一行自己的全部未读:话题页签、行内原始数。 */
-  unread: number
-  /** 列表里算到你头上的:话题只算叫到你的(点名你、@all、回复你说的),其余会话算全部未读。 */
-  forYou: number
+  /** 这一行自己有没有未读(first_unread 不空)。 */
+  news: boolean
   /** 叫到你的:群与话题只算叫到你的,私聊每一条都算;免打扰照算(桌面一个列表的红数字,#2548)。 */
   callsYou: number
   /** 出窗口的徽标与横幅:免打扰为 0,其余同 callsYou。 */
@@ -89,18 +87,20 @@ export function visibleConversationRows<T extends ConversationVisibility & Pick<
   return chats.filter((chat) => !isHidden(chat))
 }
 
+/** This row has unread: a first unread message, or calls with none (a native agent's notifications). */
+export function chatHasUnread(chat: Pick<ChatItem, 'first_unread' | 'calls'>): boolean {
+  return chat.first_unread !== null || chat.calls > 0
+}
+
 /**
  * 未读读数的**唯一公式**:列表、项目行、手机行、Dock / 托盘徽标、系统通知都读它。
- * 「叫到你」= 服务端 list_unread_locators.addressed_count(手动标未读算 1),与 agent 被叫醒同一判据。
- * 没有 locator = 没有未读(0),或本机刚手动标未读、还没刷新(1,与服务端「手动标记算 1」一致):照 unread_count。
+ * 「叫到你」= 服务端给的 calls(群类:点名你、@all、回复你说的;私聊:对方每一条),与 agent 被叫醒同一判据。
  */
-export function chatAttention(chat: Pick<ChatItem, 'kind' | 'unread_count' | 'unread_locator' | 'is_muted' | 'conversation_hidden_at' | 'source_conversation_hidden_at'>): ChatAttention {
-  const addressed = chat.unread_locator ? chat.unread_locator.addressed_count : chat.unread_count
+export function chatAttention(chat: Pick<ChatItem, 'kind' | 'first_unread' | 'calls' | 'is_muted' | 'conversation_hidden_at' | 'source_conversation_hidden_at'>): ChatAttention {
   const hidden = isConversationHidden(chat)
-  const callsYou = hidden ? 0 : isRoomChat(chat.kind) ? addressed : chat.unread_count
+  const callsYou = hidden ? 0 : chat.calls
   return {
-    unread: chat.unread_count,
-    forYou: hidden ? 0 : chat.kind === 'topic' ? addressed : chat.unread_count,
+    news: chatHasUnread(chat),
     callsYou,
     askingYou: chat.is_muted ? 0 : callsYou,
   }
@@ -122,7 +122,7 @@ export function fallbackChatName(kind: ChatKind): string {
  * peerDisplayName 由调用方解析后传进来(渲染层才有 identity 映射),这样这个函数保持纯的、可单测,
  * 调用方也仍可以在解析失败时按自己的口径响一声(会话列表就走 resolveOrLoud)。
  *
- * ⚠️ **dm/ai 解析不出对端名字时返回空串,❌ 不许拿 fallbackChatName 冒充**(#1623 / #1624):
+ * ⚠️ **dm 解析不出对端名字时返回空串,❌ 不许拿 fallbackChatName 冒充**(#1623 / #1624):
  * 「一个看起来正常的假名字」会把「对端解析失败」这个 bug 藏起来 —— #1623 就是一条 agent 私聊的对端
  * 解析不出来、界面安静地画成「聊天」,名字丢了而看上去一切正常。resolveOrLoud 那份契约说得很死:
  * 数据层解析失败要响,渲染层才可以优雅。
@@ -157,10 +157,11 @@ function createOptimisticChat(
     created_at: new Date().toISOString(),
     last_message_at: null,
     last_message_preview: null,
-    unread_count: 0,
+    first_unread: null,
+    calls: 0,
+    first_call: null,
     pinned_message_id: null,
     last_read_seq: 0,
-    is_marked_unread: false,
     read_state_version: 0,
     next_message_seq: 1,
   }
@@ -183,7 +184,7 @@ export function chatActivityAt(chat: Pick<ChatItem, 'last_message_at' | 'created
 }
 
 /**
- * @@@empty-dm-not-listed — 单聊(dm/ai)要有过消息才在会话列表占一行。
+ * @@@empty-dm-not-listed — 单聊(dm)要有过消息才在会话列表占一行。
  *
  * 为什么:一条私聊 chat 行的存在只意味着「这个对端可寻址」,不意味着「有一段对话」。
  * 列表要回答的是「我有哪些正在进行的对话」,不是「我有哪些可寻址的对端」;后者是通讯录的职责。
@@ -201,14 +202,14 @@ export function chatActivityAt(chat: Pick<ChatItem, 'last_message_at' | 'created
  * 一样在入列那一刻就发布收件箱。
  */
 export function isChatListed(
-  chat: Pick<ChatItem, 'id' | 'kind' | 'last_message_at' | 'unread_count' | 'is_marked_unread' | 'is_pinned'>,
+  chat: Pick<ChatItem, 'id' | 'kind' | 'last_message_at' | 'first_unread' | 'calls' | 'is_pinned'>,
   context: { activeChatId?: string | null; hasDraft?: boolean } = {},
 ): boolean {
   if (chat.kind === 'group' || chat.kind === 'topic') return true
   if (chat.last_message_at) return true
   // 以下都是「用户自己在这条空会话上留了痕」——抹掉它等于把用户的动作吞掉。
   if (chat.is_pinned) return true
-  if (chat.is_marked_unread || chat.unread_count > 0) return true
+  if (chatHasUnread(chat)) return true
   if (context.hasDraft) return true
   // 正开着的会话不许从脚下消失(从通讯录点进来的空私聊就是这一条)。
   return chat.id === context.activeChatId
@@ -228,12 +229,12 @@ export function isChatListed(
 export const TOPIC_SINK_AFTER_DAYS = 7
 
 export function isSunkTopic(
-  chat: Pick<ChatItem, 'kind' | 'last_message_at' | 'created_at' | 'unread_count' | 'is_marked_unread' | 'is_pinned'>,
+  chat: Pick<ChatItem, 'kind' | 'last_message_at' | 'created_at' | 'first_unread' | 'calls' | 'is_pinned'>,
   now: number = Date.now(),
 ): boolean {
   if (chat.kind !== 'topic') return false
-  // 用户自己留过痕的不沉:置顶、标未读、有未读 —— 沉降不许吞掉用户的动作,也不许藏起没读的东西。
-  if (chat.is_pinned || chat.is_marked_unread || chat.unread_count > 0) return false
+  // 用户自己留过痕的不沉:置顶、有未读 —— 沉降不许吞掉用户的动作,也不许藏起没读的东西。
+  if (chat.is_pinned || chatHasUnread(chat)) return false
   const last = new Date(chatActivityAt(chat)).getTime()
   if (!Number.isFinite(last)) return false
   return now - last >= TOPIC_SINK_AFTER_DAYS * 24 * 60 * 60 * 1000
@@ -290,38 +291,37 @@ export function mergeFetchedChatsPreservingActiveLocal(
   const preserveMissingActive = options.preserveMissingActive ?? true
   // @@@1618 — 不要让 getChats 偶发的瞬态 null 对端字段覆盖已解析的值。并发创建 agent 时,新 DM 的 chat_members
   // 行尚未提交 → getChats 的成员解析(otherUserIdMap 等)滞后返回 peer_user_id=null,会把乐观/已解析的 peer 抹掉
-  // → 「direct chat profile missing peer_user_id」warn 刷屏 + 抽屉对端资料瞬态缺失(#1618)。dm/ai 的对端不可变:
+  // → 「direct chat profile missing peer_user_id」warn 刷屏 + 抽屉对端资料瞬态缺失(#1618)。dm 的对端不可变:
   // fetched 缺 peer_user_id 而本地已有时,保留本地已解析的 peer_* / avatar(成员提交后下轮 getChats 自然带上)。
   const localById = new Map(currentChats.map((chat) => [chat.id, chat]))
   const merged = fetchedChats.map((fetched) => {
     const local = localById.get(fetched.id)
     if (local === fetched) return fetched
     let next = mergeConversationVisibility(fetched, local)
-    if ((fetched.kind === 'dm' || fetched.kind === 'ai') && !fetched.peer_user_id && local?.peer_user_id) {
+    if (fetched.kind === 'dm' && !fetched.peer_user_id && local?.peer_user_id) {
       next = {
         ...next,
         peer_user_id: local.peer_user_id,
       }
     }
 
-    // Read state is one versioned member-row tuple. A request started before mark_read/mark_unread commits
+    // Read state is one versioned member-row tuple. A request started before mark_read commits
     // may arrive later; preserve the locally newer tuple for active and inactive rows alike. Never merge
-    // unread_count independently from the cursor/manual bit that produced it.
+    // the unread fields independently from the cursor that produced it.
     // The local version counts local advances, the server's the writes it applied, and the read outbox merges the
-    // advances of one stream into fewer writes: a fetched tuple that already holds the local cursor and manual bit is
-    // not older, whatever the counts say, and its unread counts and locator are the server's for that cursor.
+    // advances of one stream into fewer writes: a fetched tuple that already holds the local cursor is
+    // not older, whatever the counts say, and its unread fields are the server's for that cursor.
     const fetchedReadStateVersion = fetched.read_state_version ?? 0
     const localReadStateVersion = local?.read_state_version ?? 0
     const fetchedHoldsLocalRead = !!local && fetched.last_read_seq >= local.last_read_seq
-      && (fetched.is_marked_unread ?? false) === (local.is_marked_unread ?? false)
     if (local && localReadStateVersion > fetchedReadStateVersion && !fetchedHoldsLocalRead) {
       next = {
         ...next,
         last_read_seq: local.last_read_seq,
-        is_marked_unread: local.is_marked_unread ?? false,
         read_state_version: localReadStateVersion,
-        unread_count: local.unread_count,
-        unread_locator: local.unread_locator,
+        first_unread: local.first_unread,
+        calls: local.calls,
+        first_call: local.first_call,
       }
     } else if (fetchedReadStateVersion === 0 && localReadStateVersion === 0
       && fetched.id === activeChatId && local && fetched.last_read_seq < local.last_read_seq) {
@@ -329,10 +329,10 @@ export function mergeFetchedChatsPreservingActiveLocal(
       next = {
         ...next,
         last_read_seq: local.last_read_seq,
-        is_marked_unread: local.is_marked_unread ?? false,
         read_state_version: localReadStateVersion,
-        unread_count: local.unread_count,
-        unread_locator: local.unread_locator,
+        first_unread: local.first_unread,
+        calls: local.calls,
+        first_call: local.first_call,
       }
     }
     return next

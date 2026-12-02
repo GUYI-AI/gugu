@@ -8,9 +8,11 @@ import { log } from '@main/lib/logger';
 import { currentMarketHost } from '@shared/extensions/market';
 import { marketRefreshedChannel } from '@shared/extensions/marketEvents';
 import type { MarketSnapshotStore } from '@shared/extensions/market-snapshot';
-import feeds from '../../../../updateFeeds.json';
 import { DownloadSiteMarketBackend } from './download-site';
 import { CloudExtensionMarket } from './market-catalog';
+
+// The native host and the renderer read the same build input in vite.config.mts.
+declare const __GUGU_MARKET_URL__: string;
 
 /*
  * App 市场在这台机器上怎么接线:下载站的 `market/` 根(地址与更新 feed 同在 updateFeeds.json)。
@@ -63,7 +65,7 @@ function marketDir(): string {
 function marketBase(): string {
   const override = process.env.GUGU_MARKET_BASE?.trim();
   if (override && !app.isPackaged) return override.endsWith('/') ? override : `${override}/`;
-  return feeds.market;
+  return __GUGU_MARKET_URL__;
 }
 
 export function cloudExtensionMarket(): CloudExtensionMarket {

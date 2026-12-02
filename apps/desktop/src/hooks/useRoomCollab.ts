@@ -1,7 +1,7 @@
 import { useCallback, useEffect } from 'react'
 import type { GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
 import { i18n } from '@/i18n'
-import { chatService, GroupCollabEmptyError } from '../lib/chat'
+import { chatService, GroupCollabEmptyError, type GroupCollabLoad } from '../lib/chat'
 import { reconcileGroupCollabSnapshot } from '../lib/groupCollabSnapshot'
 import { openedImRepository, openImRepositoryNow, persistableGroupRoster, readGroupRoster, replaceGroupRoster } from '../lib/imRepository'
 import { rendererLogger } from '../lib/log'
@@ -33,7 +33,7 @@ export const groupRoster = replica({
     const repository = await openedImRepository(owner)
     // A malformed local copy is not a cloud transient: it fails this read loudly, ❌ read around it from the cloud.
     if (kind !== 'topic') readGroupRoster(repository, chatId)
-    let load
+    let load: GroupCollabLoad
     try {
       load = await withTimeout(chatService.getGroupCollab(chatId), GROUP_COLLAB_LOAD_TIMEOUT_MS, i18n.t('group.collab.loadTimeout', { ns: 'messaging' }))
     } catch (error) {
@@ -44,7 +44,7 @@ export const groupRoster = replica({
     const { snapshot, identities } = load
     // A failed local write is logged and the roster still shows: what is on screen does not depend on the local copy (#5610).
     await replaceGroupRoster(repository, chatId, persistableGroupRoster(chatId, snapshot, identities), identities)
-      .catch((error) => groupCollabLog.error({ chatId, error }, 'write group roster repository failed'))
+      .catch((error: unknown) => groupCollabLog.error({ chatId, error }, 'write group roster repository failed'))
     return snapshot
   },
   // The library already open (the chat list draws from it): the local copy is there for the room's first frame.

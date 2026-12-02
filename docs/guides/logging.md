@@ -1,6 +1,6 @@
 # 日志(主进程)
 
-结构化日志基座在 `apps/desktop/electron/lib/logger.ts`,底层 **pino**(与会话页同引擎,两边的行能合并成一条时间线查)。
+结构化日志基座在 `apps/desktop/electron/foundation/lib/logger.ts`。主进程统一写盘，保留两种 pino JSON 行格式，排障时可按各自的时间戳合并查看。
 
 ## 用法
 
@@ -16,7 +16,8 @@ log.warn({ err: e.message }, '回收时停止会话失败')
 
 ## 在哪看
 
-- 文件:`<userData>/logs/gugu-main.log`(启动时那条「日志已就绪」里打了完整路径),单文件 5MB 轮转、保留 3 份。
+- 桌面壳写 `<userData>/logs/gugu-main.log`，会话宿主写同目录的 `gugu-task.log`。无窗会话宿主默认只写 `gugu-task.log`。
+- 两份日志都按 5 MiB 轮转，各保留 5 份历史和 1 份当前文件，每种日志在每个账号目录占用约 30 MiB。登录后写入 `logs/users/<ownerUserId>/`，退出账号后切回 `logs/`。文件里的切换记录可用来接续查看。
 - 终端:dev 下同时打人话(`12:34:56 INFO [scope] 消息 {字段}`);生产要开加 `GUGU_LOG_STDOUT=1`。
 - 级别:`GUGU_LOG_LEVEL=debug|info|warn|error`(dev 默认 debug,生产默认 info)。
 - 目录改位置:`GUGU_LOG_DIR=/some/dir`(单测和脚本用这个,logger 本身不认识 electron)。
@@ -47,8 +48,7 @@ log.warn({ chatId }, '发送失败')
 
 ## 三条硬纪律
 
-1. **落盘前脱敏**。字段名命中 `token|secret|password|authorization|api_key|service_role` → 整值打码;自由文本里的
-   JWT / `sk-…` / `Bearer …` 也打码 —— 密钥经常是拼在 URL 或错误消息里的,只做字段级 redact 挡不住。
+1. **落盘前脱敏**。两份日志都打码密钥文本。命中密钥键名的字段会整值打码，数字计数只按 `*tokens`、`*Tokens`、`*_tokens`、`*_count` 和 `*Count` 放行，例如 `inputTokens`。包含密码、密钥、PIN 或 OTP 的键始终打码。`gugu-task.log` 还打码 IP、邮箱和用户目录等信息。
 2. **日志不许把 app 弄崩**。目录建不出来 → 退化成只打 stdout 并说明原因;循环引用 → `«circular»`;
    超深嵌套 → `«too-deep»`(否则在 pino 的 hook 里爆栈,而那处没有 try = 一条日志打挂调用方);
    写 stdout 用 `writeSync(1)`,❌ 不走 `process.stdout.write`(宿主/测试框架会替换它,在自定义流里回调它会死锁 —— 实测在 vitest 下整个用例挂住)。
@@ -57,9 +57,7 @@ log.warn({ chatId }, '发送失败')
    所以 `initLogging` ❌ 不能幂等早退(早期版本这么写 → 整个 app 一行都不落盘,还一声不响):
    文件迟到期间先在内存攒(256KB 上限),目录一到补写进去。**启动崩溃恰恰发生在这一段。**
 
-落盘走**同步** `writeSync(fd)`,❌ 不用 `createWriteStream`:它的 open 是异步的,一串日志同步刷完时文件还没建
-→ 轮转的 `renameSync` 报 ENOENT 被吞、轮转形同没做(实测踩过)。轮转在**运行期**也守 —— 只在启动时轮转的话,
-常开好几天的 app 里「5MB」就是句假话。
+文件就绪后，每行通过同步 `writeSync(fd)` 追加。会使文件超限的行写入轮转后的新文件，单行超限时保留该行完整。退出时已经写入的内容由操作系统管理。
 
 ## 存量 `console.*`
 

@@ -1,5 +1,3 @@
-import { messageItemFromRow, type RawMessageRow } from '@gugu/core/cloud/messageItem'
-import type { MessageItem } from '@gugu/core/shared/types/chat'
 import {
   createAccountRevisionRuntime,
   type AccountRevisionOperation,
@@ -9,18 +7,16 @@ import {
 } from '../accountRevisionRuntime'
 import {
   ACCOUNT_REVISION_EVENTS,
-  readMessageCreatedRevision,
   readRevisionResourceKey,
   type AccountRevisionEvent,
 } from '../accountRevisionOperations'
-import { imSelectors, type AccountImRepository } from '../imRepository'
+import type { AccountImRepository } from '../imRepository'
 import { rendererLogger } from '../log'
 import { noteAttachmentChanged } from '../attachmentChanges'
 
 export {
   ACCOUNT_REVISION_EVENTS,
   readMemberRosterRevision,
-  readMessageCreatedRevision,
   readRevisionResourceKey,
 } from '../accountRevisionOperations'
 export type { AccountRevisionEvent } from '../accountRevisionOperations'
@@ -33,22 +29,6 @@ const PRESENCE_TRAILING_DRAIN_MS = 2100
 
 type InboxOperation = AccountRevisionOperation & { notify?: boolean; messageCommitted?: boolean }
 export type AccountRevisionListener = (operations: readonly InboxOperation[]) => void | Promise<void>
-
-// @@@5649 member_read_changed 的 resource_key 自迁移 20260915083000 起带 last_read_seq(读者读到哪),
-// 客户端直接推进水位,不再为一条回执多跑一次 REST。迁移前落库的旧行没有这个键 ⇒ lastReadSeq 为 null,调用方按旧路补拉。
-export function readMemberReadRevision(
-  payload: unknown,
-): { chatId: string; userId: string; lastReadSeq: number | null } {
-  const key = readRevisionResourceKey(payload, 'member_read_changed')
-  if (!key.entityId) throw new Error('member_read_changed revision requires entity_id')
-  const raw = (payload as { last_read_seq?: unknown }).last_read_seq
-  if (raw === undefined || raw === null) return { chatId: key.chatId, userId: key.entityId, lastReadSeq: null }
-  const seq = typeof raw === 'string' ? Number(raw) : raw
-  if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) {
-    throw new Error('member_read_changed revision has malformed last_read_seq')
-  }
-  return { chatId: key.chatId, userId: key.entityId, lastReadSeq: seq }
-}
 
 // #7257 workspace_changed 由 workspace_items 的行触发器发(publish_workspace_revision),entity_id 总是那份文件。
 // App 页面听到的是「这几份文件现在什么样」:按群收拢成一批，缺 entity_id 当畸形载荷响亮失败(不退回整表重拉)。
@@ -89,25 +69,6 @@ export function readDeviceRevision(
   return { deviceId: raw.device_id, row: raw.kind !== 'projects', projects: raw.kind !== 'row', removed: raw.tombstone }
 }
 
-// @@@5649 delivery_changed 的 resource_key 自迁移 20260915083000 起带 device_id/status(谁把 entity_id 这条标成了
-// delivered/read),客户端直接打到消息行上,不再重拉整个窗口的覆盖层。旧行没这两个键 ⇒ receipt 为 null,调用方按旧路重验证。
-// Agent archival also broadcasts blocked here. The durable key omits its reason; revalidate the authoritative refusal rows.
-export function readDeliveryRevision(
-  payload: unknown,
-): { chatId: string; messageId: string; receipt: { deviceId: string; status: 'delivered' | 'read' } | null } {
-  const key = readRevisionResourceKey(payload, 'delivery_changed')
-  if (!key.entityId) throw new Error('delivery_changed revision requires entity_id')
-  const raw = payload as { device_id?: unknown; status?: unknown }
-  if (raw.device_id === undefined && raw.status === undefined) return { chatId: key.chatId, messageId: key.entityId, receipt: null }
-  if (raw.status === 'blocked') {
-    return { chatId: key.chatId, messageId: key.entityId, receipt: null }
-  }
-  if (typeof raw.device_id !== 'string' || !raw.device_id || (raw.status !== 'delivered' && raw.status !== 'read')) {
-    throw new Error('delivery_changed revision has malformed receipt')
-  }
-  return { chatId: key.chatId, messageId: key.entityId, receipt: { deviceId: raw.device_id, status: raw.status } }
-}
-
 export type AccountRevisionCoordinator = {
   start(): void
   stop(): void
@@ -131,19 +92,14 @@ export function createAccountRevisionCoordinator(
   accountId: string,
   repository: AccountImRepository,
   source: AccountRevisionSource,
-  messages?: {
-    recover: (messageId: string) => Promise<MessageItem | null>
-    notify: (message: MessageItem) => Promise<void>
-  },
   scheduling?: AccountRevisionScheduling,
 ): AccountRevisionCoordinator {
   const runtime: AccountRevisionRuntime = createAccountRevisionRuntime(accountId, repository, source, undefined, scheduling)
-  // 一个 registration = 一个 consumer 认领的 event 集合。barrier 只问「这个 event 有人认领吗」,
+  // 一个 registration = 一个 consumer 认领的 event 集合。
   // 派发按 registration 而不是按 event 分组 —— 认领了 k 类 event 的 consumer 得到**一次**调用。
   // R3 — 每个 registration 各自记账:它已经成功消费了哪些 revision、连续失败几次、退避到什么时候。
   // 一个 operation 在**所有**认领它的 registration 都消费过之后才确认删除;失败只让失败的那个退避重试,
-  // 不再「一个 listener reject ⇒ 整批不确认、全体按 1/2/5/10/30s 重来」—— 从前 device/presence/
-  // loadChats 一失败,同批的 message_created 也跟着卡住,新消息「不来」。
+  // 不再「一个 listener reject ⇒ 整批不确认、全体按 1/2/5/10/30s 重来」。
   type Registration = {
     events: ReadonlySet<AccountRevisionEvent>
     listener: AccountRevisionListener
@@ -152,7 +108,6 @@ export function createAccountRevisionCoordinator(
     retryAt: number | null
   }
   const registrations = new Set<Registration>()
-  const claimCounts = new Map<AccountRevisionEvent, number>()
   let active = false
   let dispatching = false
   let dispatchRequested = false
@@ -160,84 +115,22 @@ export function createAccountRevisionCoordinator(
   let unsubscribeRepository: (() => void) | null = null
   let retryTimer: ReturnType<typeof setTimeout> | null = null
   let presenceTrailingTimer: ReturnType<typeof setTimeout> | null = null
-  const baseline = (imSelectors.syncState('account-revision-cursor')(repository.snapshot()) as { revision: string } | undefined)?.revision ?? '0'
-
-  // Inline payloads and recovered bodies share this one commit-then-notify path.
-  const commitArrival = (operation: AccountRevisionOperation, message: MessageItem, live: boolean,
-    arrived?: ReadonlySet<string>) => {
-    const arrival = readMessageCreatedRevision(operation.payload)
-    if (message.id !== arrival.messageId || message.chat_id !== arrival.chatId) throw new Error('message revision crossed chat boundary')
-    // @@@arrival-claim - the message store reports which puts of this page claimed their row (a later delete in the same
-    // page withdraws it). A recovered body (no page) was fetched once by its own recovery.
-    const won = arrived?.has(message.id) ?? true
-    return () => {
-      // The claim is committed. Never retry the OS side effect: a crash may lose one alert, never duplicate it.
-      if (!active || !live || !won) return
-      void messages!.notify(message).catch(error => coordinatorLog.error({ error, messageId: message.id }, 'message notification failed'))
-    }
-  }
-
-  // null = never materialize (deleted / imported root); undefined = incomplete payload, recover the body.
-  const decodeArrival = (operation: AccountRevisionOperation): MessageItem | null | undefined => {
-    const raw = readMessageCreatedRevision(operation.payload).message as (RawMessageRow & { deleted_at?: unknown; deleted_for_user_ids?: unknown; is_imported_history_root?: unknown }) | null
-    if (raw?.deleted_at || raw?.is_imported_history_root === true
-      || (Array.isArray(raw?.deleted_for_user_ids) && raw.deleted_for_user_ids.includes(accountId))) return null
-    if (!raw || typeof raw.created_at !== 'string' || !Object.hasOwn(raw, 'content')
-      || !Object.hasOwn(raw, 'to_user_ids') || !Object.hasOwn(raw, 'content_type')) return undefined
-    const message = messageItemFromRow(raw, accountId)
-    return message && Number.isSafeInteger(message.seq) && message.seq >= 1 ? message : undefined
-  }
 
   for (const event of ACCOUNT_REVISION_EVENTS) {
-    claimCounts.set(event, 0)
-    runtime.register(event, (operation, transaction, live, arrived) => {
-      let afterCommit: (() => void) | undefined
-      let messageCommitted = false
-      if (messages && event === 'message_created') {
-        try {
-          const message = decodeArrival(operation)
-          if (message) afterCommit = commitArrival(operation, message, live, arrived)
-          messageCommitted = message !== undefined
-        } catch (error) {
-          // A bad/legacy payload belongs to the existing inbox consumer's
-          // failure isolation. It must not roll back unrelated revision rows.
-          coordinatorLog.error({ error, revision: operation.revision }, 'message payload requires inbox recovery')
-        }
-      }
-      transaction.putView(operationKey(operation.revision), messages && event === 'message_created'
-        ? { ...operation, notify: live, messageCommitted } : operation)
-      return afterCommit
+    runtime.register(event, (operation, transaction) => {
+      transaction.putView(operationKey(operation.revision), operation)
+      return undefined
     })
   }
 
-  if (messages) {
-    // Account ownership remains mounted even when no conversation is observed.
-    // Incomplete payloads use the original inbox consumer and its retry policy.
-    registrations.add({ events: new Set(['message_created']), consumed: new Set(), failures: 0, retryAt: null,
-      listener: async operations => {
-        for (const operation of operations) {
-          if (operation.messageCommitted) continue
-          const message = await messages.recover(readMessageCreatedRevision(operation.payload).messageId)
-          if (!active || !message) continue // Authoritative RLS/deletion absence; never synthesize a row.
-          const live = operation.notify === true && BigInt(operation.revision) > BigInt(baseline)
-          commitArrival(operation, message, live)()
-        }
-      } })
-    claimCounts.set('message_created', 1)
-  }
-
-  // A declared attachment's bytes arrived or were refused: the account owns this event (an unclaimed one would hold back
-  // every later revision); the message's bubbles read their file again.
+  // A declared attachment's bytes arrived or were refused: a task's transcript reads its file again (@@@attachment-changes).
   registrations.add({ events: new Set(['message_file_changed']), consumed: new Set(), failures: 0, retryAt: null,
     listener: operations => {
       for (const operation of operations) {
         const changed = readRevisionResourceKey(operation.payload, 'message_file_changed').entityId
-        if (changed) noteAttachmentChanged(changed)
+        if (changed) noteAttachmentChanged(changed, 'account')
       }
     } })
-  claimCounts.set('message_file_changed', 1)
-
-  const isClaimed = (event: AccountRevisionEvent): boolean => (claimCounts.get(event) ?? 0) > 0
 
   const pendingOperations = (): PendingOperation[] => repository.snapshot().view
     .filter((row) => row.key.startsWith(OPERATION_VIEW_PREFIX))
@@ -290,15 +183,12 @@ export function createAccountRevisionCoordinator(
     if (dispatching) return
     dispatching = true
     const running = (async () => {
-      let firstFailure: { reason: unknown } | null = null
+      let firstFailure = null as { reason: unknown } | null
       do {
         dispatchRequested = false
-        const ready: PendingOperation[] = []
-        for (const pending of pendingOperations()) {
-          // 队首无人认领 = barrier:它和它之后的 operation 不得开始派发,也不得被确认。
-          if (!isClaimed(pending.operation.event as AccountRevisionEvent)) break
-          ready.push(pending)
-        }
+        // A revision no consumer claims now is acknowledged with the batch: a surface that is not mounted reads what it
+        // shows when it mounts.
+        const ready = pendingOperations()
         if (!active || ready.length === 0) return
 
         // @@@batch-per-consumer — 一个 consumer 一次调用:它认领的 event 在本 prefix 里的全部
@@ -327,7 +217,7 @@ export function createAccountRevisionCoordinator(
           })
         }
         // allSettled 而不是 all:失败的那个响亮失败并退避,其余 listener 照常结算、照常确认。
-        const outcomes = await Promise.allSettled(calls.map((call) => call.settlement))
+        const outcomes: Array<PromiseFulfilledResult<void> | { status: 'rejected'; reason: unknown }> = await Promise.allSettled(calls.map((call) => call.settlement))
         if (!active) return
         outcomes.forEach((outcome, index) => {
           const { registration, revisions } = calls[index]!
@@ -399,15 +289,13 @@ export function createAccountRevisionCoordinator(
       const claimed = typeof events === 'string' ? [events] : [...events]
       if (claimed.length === 0) throw new Error('account revision subscribe requires at least one event')
       for (const event of claimed) {
-        if (!claimCounts.has(event)) throw new Error(`unknown account revision event: ${event}`)
+        if (!(ACCOUNT_REVISION_EVENTS as readonly string[]).includes(event)) throw new Error(`unknown account revision event: ${event}`)
       }
       const registration: Registration = { events: new Set(claimed), listener, consumed: new Set(), failures: 0, retryAt: null }
       registrations.add(registration)
-      for (const event of registration.events) claimCounts.set(event, (claimCounts.get(event) ?? 0) + 1)
       scheduleDispatch()
       return () => {
-        if (!registrations.delete(registration)) return
-        for (const event of registration.events) claimCounts.set(event, (claimCounts.get(event) ?? 0) - 1)
+        registrations.delete(registration)
       }
     },
     retryPending: scheduleDispatch,

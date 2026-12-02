@@ -153,7 +153,7 @@ function DocxPreview({ data, onOpenExternally }: { data: ArrayBuffer; onOpenExte
         renderAltChunks: false,
         useBase64URL: true,
       }))
-      .catch((cause) => {
+      .catch((cause: unknown) => {
         if (active) setError(cause instanceof Error ? cause.message : t('chatArea.filePreview.renderFailed'))
       })
 
@@ -207,7 +207,7 @@ function PptxPreview({ data, onOpenExternally }: { data: ArrayBuffer; onOpenExte
         viewer = loaded
         setRendering(false)
       })
-      .catch((cause) => {
+      .catch((cause: unknown) => {
         if (!controller.signal.aborted) {
           setRendering(false)
           setError(cause instanceof Error ? cause.message : t('chatArea.filePreview.renderFailed'))

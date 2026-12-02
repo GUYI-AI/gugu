@@ -44,10 +44,10 @@ export function useIdentityLifecycle(userId: string | null | undefined, getRepos
       ])
       if (active) window.dispatchEvent(new CustomEvent(UI_EVENTS.identityInvalidated, { detail: { id } }))
     }
-    const refresh = (id: string | null) => { void invalidate(id).catch(error => rendererLogger('identity/lifecycle').error({ error }, 'Identity snapshot refresh failed')) }
+    const refresh = (id: string | null) => { void invalidate(id).catch((error: unknown) => rendererLogger('identity/lifecycle').error({ error }, 'Identity snapshot refresh failed')) }
     const channel = subscribeAuthenticatedRealtimeChannel(() => dataClient.channel('gugu:identity:lifecycle', {
       config: { private: true, broadcast: { self: false } },
-    }).on('broadcast', { event: 'identity_removed' }, ({ payload }) => {
+    }).on('broadcast', { event: 'identity_removed' }, ({ payload }: { payload?: { id?: unknown; removed_at?: unknown } }) => {
       if (typeof payload?.id !== 'string' || typeof payload.removed_at !== 'string' || !Number.isFinite(Date.parse(payload.removed_at))) {
         rendererLogger('identity/lifecycle').error({}, 'Malformed identity removal invalidation')
         return

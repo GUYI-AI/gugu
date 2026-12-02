@@ -33,7 +33,13 @@ export function plainTextInsertContent(text: string) {
   }));
 }
 
-function FoldedPrompt({ node, editor, getPos }: NodeViewProps) {
+type SlashCommandViewProps = Omit<NodeViewProps, 'node'> & {
+  node: Omit<NodeViewProps['node'], 'attrs'> & {
+    attrs: { id?: string | null; name?: string | null; token?: string | null; kind?: 'prompt' | null };
+  };
+};
+
+function FoldedPrompt({ node, editor, getPos }: SlashCommandViewProps) {
   const text = (node.attrs.token as string | null) ?? '';
   const unfold = () => {
     const pos = getPos();
@@ -66,7 +72,7 @@ function FoldedPrompt({ node, editor, getPos }: NodeViewProps) {
   );
 }
 
-export function SlashCommandPill(props: NodeViewProps) {
+export function SlashCommandPill(props: SlashCommandViewProps) {
   const { node, deleteNode } = props;
   if (node.attrs.kind === 'prompt') return <FoldedPrompt {...props} />;
   const token =

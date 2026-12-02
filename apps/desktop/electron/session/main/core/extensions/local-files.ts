@@ -155,7 +155,7 @@ function patchJson(was: string, next: Record<string, unknown>, indent: string): 
       return;
     }
     if (Array.isArray(before) && Array.isArray(after) && before.length === after.length) {
-      after.forEach((value, i) => walk([...at, i], before[i], value));
+      after.forEach((value: unknown, i) => walk([...at, i], before[i], value));
       return;
     }
     if (JSON.stringify(before) !== JSON.stringify(after)) text = applyEdits(text, modify(text, at, after, { formattingOptions }));
@@ -291,7 +291,7 @@ export function createLocalFileService(options: {
     }
     const hash = sha(raw);
     if (hash === l.diskHash) return 'same';
-    let disk;
+    let disk: ReturnType<typeof fromDisk>;
     const fork = new Y.Doc();
     try {
       if (raw.byteLength > MAX_BYTES) throw new Error(`over the ${MAX_BYTES} bytes of an open file`);
@@ -421,8 +421,8 @@ export function createLocalFileService(options: {
         throw refuse(code(error) === 'ENOENT' ? 'not-found' : 'unavailable');
       }
       if (raw.byteLength > MAX_BYTES) throw refuse('too-large');
-      let disk;
-      let built;
+      let disk: ReturnType<typeof fromDisk>;
+      let built: ReturnType<typeof buildDoc>;
       try {
         disk = fromDisk(raw, reg.contentType, mode);
         built = buildDoc(reg.contentType, disk.text);

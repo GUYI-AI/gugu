@@ -1,7 +1,10 @@
 import type { SearchItem } from '@shared/core/search';
-import { isAssistantSession, type ListedSession } from '@renderer/features/assistant/assistant-lineage';
+import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
+import { isRetiredAssistantSession } from '@gugu/core/shared/retiredAssistant';
 import { rowOpens } from '@/session/shared/remote-sessions/session-directory';
 import { rankPaletteMatches } from './palette-rank';
+
+type ListedSession = { deviceId: string; summary: SessionpageSessionSummary; live: boolean };
 
 type PaletteTask = SearchItem & { deviceId?: string; deviceLabel?: string };
 type ListedPaletteTask = ListedSession & { deviceLabel: string };
@@ -10,7 +13,7 @@ type ListedPaletteTask = ListedSession & { deviceLabel: string };
 export function paletteTasks(local: readonly SearchItem[], listed: readonly ListedPaletteTask[], query: string, assistantId: string | null, recent: readonly string[] = []): PaletteTask[] {
   const tasks = new Map<string, PaletteTask>(local.filter(item => item.kind === 'session').map(item => [item.id, item]));
   const remote = listed
-    .filter(({ summary }) => rowOpens(summary) && !isAssistantSession(summary, assistantId))
+    .filter(({ summary }) => rowOpens(summary) && !isRetiredAssistantSession(summary, assistantId))
     .map(({ deviceId, deviceLabel, summary }): PaletteTask => ({
       kind: 'session', id: summary.conversationId, projectId: summary.projectId,
       title: summary.title,
