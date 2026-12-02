@@ -41,6 +41,7 @@ export function patchToolEntity(item: ToolCallItem, event: ToolEvent): ToolCallI
   else next._meta = meta;
 
   patchToolContent(next, item, event);
+  // #980/#6020 Provider result text can repeat the full base64 (Claude source.data, Codex data). A visible image already owns those bytes.
   // Display images already carry the provider's base64. Strip any duplicate from its text payload.
   const images = next.images;
   if (images?.length && [event.rawOutput, event.outputText, event.contentBlocks, event.images].some(value => value !== undefined)) {

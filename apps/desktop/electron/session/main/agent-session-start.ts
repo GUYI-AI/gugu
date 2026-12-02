@@ -99,6 +99,8 @@ async function startSessionpageAgentSessionClaimed(
   const { signal } = input
   signal.throwIfAborted()
   const startedAt = Date.now()
+  // #4181 This path once stalled for over 30 minutes without diagnostics. Trace stages separately
+  // from the host-owned cancellation budget (#4184), which still must stop work at phase boundaries.
   const mark = (stage: string) =>
     agentSessionLog.info({ agentUserId: input.agentUserId, stage, elapsedMs: Date.now() - startedAt }, 'agent session start stage — #4181')
   agentSessionLog.info({ agentUserId: input.agentUserId, agentType: input.agentType, displayName: input.displayName }, 'agent session start begin — #4181')
@@ -204,7 +206,8 @@ async function startSessionpageAgentSessionClaimed(
     mark('identity-provisioned')
     // The first turn can spawn children, so publish their default before starting it.
     if (childHarness) await recordChildHarnessDefault(provisioned.guguAgentUserId, childHarness)
-    // The stable creation-turn key prevents a replay from enqueueing it twice.
+    // #7199 Without a first message the resident session starts idle. A placeholder first turn made
+    // the cloud machine look permanently busy. A real first turn keeps a stable replay key.
     if (session.providerSessionId) sessionLife().start(session.id, 'user-open')
     else await admitCreationTurns({ ...session, initialQueue: input.initialPrompt ? [{ text: input.initialPrompt, origin: 'communication' }] : undefined })
     mark('life-admitted')

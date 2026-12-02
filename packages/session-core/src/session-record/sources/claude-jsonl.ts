@@ -115,6 +115,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
   private primaryPath: string | null = null;
   /** 链条当前的末端记录。分叉串联只认它，所以要显式跟着走，❌ 别指望从 Set 里"最后一个"捞。 */
   private lastUuid: string | null = null;
+  // Verified on Claude 2.1.266: a continuation starts at the first turn or the latest compact boundary.
   /** Continuations copy from the first message or a compact boundary, whose UUID anchors the new file. */
   private anchors = new Set<string>();
   private stopped = false;

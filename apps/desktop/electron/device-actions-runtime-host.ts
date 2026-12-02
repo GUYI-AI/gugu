@@ -72,6 +72,7 @@ function buildDeviceActionsRuntime(deps: DeviceActionsRuntimeHostDeps): DeviceAc
     openSystemSettings: (url) => shell.openExternal(url),
     log,
   })
+  // #7199 Advertise grants as soon as they change, so callers do not wait for the next 30-second heartbeat.
   runtime.onGrantsChanged(() => { void deviceRuntimeHost()?.notifyHostInfoChanged() })
   return runtime
 }

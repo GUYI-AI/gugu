@@ -213,6 +213,7 @@ function trySend(runtime: SessionHostRuntime, message: HostWsClientMessage, kind
 }
 
 function sendHeartbeat(runtime: SessionHostRuntime): void {
+  // Device links treat a slow heartbeat reply as peer loss. Mark it separately from application traffic.
   if (runtime.pipe && runtime.state === 'open') trySend(runtime, { t: 'hb' }, 'heartbeat')
 }
 
@@ -347,6 +348,7 @@ function onClosed(runtime: SessionHostRuntime, gen: number, reason: string, hand
   invalidateOpening(runtime)
   setState(runtime, switching ? 'switching' : 'closed')
   runtime.warn(switching ? 'session page host switched channel; opening a new window now' : 'session page host connection closed', { reason })
+  // Host windows belong to the old channel. Their in-flight calls fail locally and can be retried by their owners.
   failAll(runtime, runtime.failureText('hostConnectionLost'))
   if (switching) reconnectImmediately(runtime)
   else scheduleRetry(runtime)
@@ -484,6 +486,7 @@ function finishHostOpening(runtime: SessionHostRuntime, gen: number, opened: Ses
 
 function failHostOpening(runtime: SessionHostRuntime, gen: number, attemptPeerVersion: string | null, error: unknown): Promise<void> {
   const code = (error as { code?: unknown } | null)?.code
+  // Refusals persist until a peer version changes; retrying the same endpoints cannot fix the protocol.
   const versionMessage = code === 'server_outdated' ? 'hostTooOld' : code === 'client_outdated' ? 'clientTooOld' : null
   // @@@open-abandoned:频道重订或宿主重启时立即重新开线,等待者跟上新开线。
   if (!runtime.disposed && (gen !== runtime.generation || code === 'channel_resubscribed' || code === 'host_restarted')) {

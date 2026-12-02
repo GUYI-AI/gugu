@@ -225,6 +225,7 @@ function segmentTurn(turn: TranscriptTurn): TurnFoldPlan {
   }
   // 「最后一条回复」= 最后一条 agent **自己**说的话（末段之内）。
   const lastReply = items.findLastIndex((item, i) => i >= start && isAssistantMessage(item));
+  // #55 没有助手回复时，末尾的 hook 可能是唯一停因；随过程一起折会让它消失。
   // 没有回复时，把结尾的钩子说明留在折叠外（`preventContinuation`，#55）。
   let tailStart = lastReply;
   if (tailStart === -1 && !cuts.length) {

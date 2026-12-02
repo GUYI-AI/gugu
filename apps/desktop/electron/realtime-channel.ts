@@ -189,6 +189,7 @@ function handleRegistryJoinFailure(
   // Persistent channels retry even the first join. One-shot callers can handle failure themselves.
   const shouldUnsubscribe = latest.unsubscribeOnStatus(status, err)
   const shouldReconnect = latest.reconnectOnStatus?.(status, err) ?? (!!latest.createChannel && !shouldUnsubscribe)
+  // A policy observer requires a fresh authenticated attempt; only legacy callers can reuse SDK rejoin.
   // Legacy callers without an observer may depend on SDK rejoin for attempts we leave in place.
   if (!latest.onUnavailable && (shouldReconnect || shouldUnsubscribe)) withdrawContinuity(latest)
   if (shouldReconnect && (latest.subscribedOnce || !shouldUnsubscribe)) {

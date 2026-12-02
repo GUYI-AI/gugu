@@ -349,6 +349,7 @@ export interface ComposerModelMenuProps {
   selectedEffort?: string;
   onEffortChange?: (effortId: string) => void;
   defaultEffort?: string;
+  // gugu-dev#1579 An effort supplied by the old model's default is not a personal choice.
   /** Only an explicitly chosen effort follows a model switch. */
   pickedEffort?: string;
   /** Undefined means the current model/route does not offer Fast. */

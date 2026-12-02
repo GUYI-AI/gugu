@@ -53,6 +53,7 @@ moduleInternals._load = function patchedLoad(this: unknown, request: string, ...
 }
 
 process.env.GUGU_SERVER_MODE = '1'
+// #6264 Direct SSH needs the same tier-derived device id as the later account process, even when login does not load main.
 // Even login without main needs the correct device tier. Preserve explicit developer overrides.
 declare const __GUGU_TIER__: string
 if (!process.env.GUGU_TIER) process.env.GUGU_TIER = __GUGU_TIER__
@@ -120,6 +121,7 @@ function signalIfPresent(pid: number, signal: NodeJS.Signals): void {
   try { process.kill(pid, signal) } catch { /* The process may have exited. */ }
 }
 
+// #6264 A killed or OOMed supervisor can leave account processes alive. Let them close sessions and release their locks first.
 // #6264 A surviving account has 30 seconds to exit before escalation. Recheck its lock for every signal.
 async function stopAccountProcesses(): Promise<number[]> {
   const holders = accountLockDataDirs(serverHome).flatMap((dataDir) => {

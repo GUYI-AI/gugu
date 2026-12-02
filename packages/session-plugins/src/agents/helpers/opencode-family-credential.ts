@@ -10,6 +10,7 @@ const AUTH_STATUS_TIMEOUT_MS = 5_000;
 // OpenCode and its forks recognize the same provider credential variables.
 const FAMILY_PROVIDER_API_ENV_VARS = ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY'];
 
+// Both mimo and OpenCode returned the same auth-list count footer. It does not establish a particular provider credential.
 /** Read whether this engine has any credentials. Model selection needs a provider-specific reading. */
 export function opencodeFamilyAuthStatus(
   providerApiEnvVars: string[] = FAMILY_PROVIDER_API_ENV_VARS

@@ -39,6 +39,7 @@ export async function resolveSpawnModelSelection(
     );
   }
 
+  // #4366 Read receipts expose a bare platform id. Reusing it at spawn could spend the user's key without validation.
   // Probe the harness only for a bare id that collides with a platform option.
   const asPlatformOption = platform.models.find((model) => platformModelIdFromOption(model.id) === requestedModel);
   if (asPlatformOption) {
@@ -52,6 +53,7 @@ export async function resolveSpawnModelSelection(
   return { kind: 'harness', model: requestedModel };
 }
 
+// #7199 Naming another harness does not choose a new billing route. Previously an assistant's child fell back to an unconfigured BYOK account.
 /** A different harness can inherit the caller's platform option if its catalog lists it without a membership gate. */
 export async function carriedPlatformModel(
   callerPlatformOptionId: string | null | undefined,
@@ -65,6 +67,7 @@ export async function carriedPlatformModel(
   return listed && !listed.requires_membership ? { kind: 'gugu', modelId } : null;
 }
 
+// #6264 Phone and remote New Agent share this parser. The picker already classified a bare id into the harness group.
 /** A bare choice in the harness picker is BYOK. An absent choice keeps the agent-level default. */
 export async function resolveCreateModelChoice(
   provider: AgentProviderId,

@@ -196,6 +196,7 @@ export function useOffsetInScroller(lines: RefObject<HTMLElement | null>, scroll
   return offset
 }
 
+// Scroll keeps the owner and callback stable, so existing rows stay mounted without rendering. Owner changes can still update them.
 /** Skip mounted-line renders when a scroll moves the window without changing renderLine. */
 const Line = memo(function Line({ index, renderLine }: { index: number; renderLine: (index: number) => ReactNode }) {
   return renderLine(index)

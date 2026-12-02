@@ -24,6 +24,7 @@ type FileGroup = ReturnType<typeof sentFileGroups>[number];
 type SendCall = Extract<TranscriptItem, { kind: 'mcp-tool-call' }>;
 const settledReplies = [new WeakMap<TranscriptTurn, TranscriptTurn>(), new WeakMap<TranscriptTurn, TranscriptTurn>()] as const;
 
+// Without the identity cache, rebuilding a long transcript walks the receipts of every loaded turn.
 /** History replaces committed turns, so a projection can be cached by turn identity. */
 export function withSettledSentReplies(turn: TranscriptTurn, options: ReplyOptions = {}): TranscriptTurn {
   const cache = settledReplies[options.allDestinations ? 1 : 0];

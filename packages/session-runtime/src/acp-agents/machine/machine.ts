@@ -492,6 +492,7 @@ function evolveQueuedPrompt(s: SessionMachineState, { prompt, retainIdentity }: 
   if (!prompt.origin) throw new Error(`Queued prompt ${prompt.id} has no explicit origin`);
   // Explicit queue operations leave admission to the caller so waiting entries stay editable (#6762).
   const queue = s.queuedPrompts;
+  // The promptRequired/preparation race can send an already-admitted input back to the waiting queue.
   if (retainIdentity) {
     if (queue.some(entry => entry.id === prompt.id)) return changed(s, {
       queuedPrompts: queue.map(entry => entry.id === prompt.id ? { ...entry, coalesceKey: undefined } : entry),
@@ -515,6 +516,7 @@ function evolveQueuedPrompt(s: SessionMachineState, { prompt, retainIdentity }: 
 }
 
 function evolveWorkEnded(s: SessionMachineState, ev: Extract<DomainEvent, { type: 'WorkEnded' }>): Evolution {
+  // #4618 ACP stop reasons have no failure variant. Record failure separately so null never means the turn did not start.
   const stopReason = ev.outcome.kind === 'stopped' ? ev.outcome.stopReason : null;
   const errored = ev.outcome.kind === 'errored';
   const lastTurnOutcome = errored ? 'errored' : 'stopped';

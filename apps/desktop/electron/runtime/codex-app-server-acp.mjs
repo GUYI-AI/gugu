@@ -143,7 +143,7 @@ let shuttingDown = false
 let loadGeneration = 0
 /** @type {Map<RpcId, {resolve: (value: {turn?: {id?: RpcId}} | null | undefined) => void, reject: (error: Error) => void}>} */
 const appPending = new Map()
-// The most recent streamed part per item. Completion replays only items with no deltas.
+// #6830 Keep the most recent streamed part per item. Completion supplies the whole reasoning for models that emit no deltas.
 /** @type {Map<string, number>} */
 const streamedItems = new Map()
 // A null turnId marks a background task owned by the host.
@@ -185,7 +185,7 @@ function notify(method, params) {
   write({ jsonrpc: '2.0', method, params })
 }
 
-// Match the host's permission replies to the native request waiting for a person.
+// #3813 The bridge must initiate a host request when Codex asks the person a question. Correlate its reply until the native request can finish.
 let acpNextId = 1
 /** @type {Map<RpcId, PendingPermission>} */
 const acpPending = new Map()
@@ -1065,6 +1065,7 @@ const subagents = createCodexSubagents({ rootId: () => sessionId, emit: sessionU
 /** @typedef {{status: string, objective: string, tokensUsed?: number, tokenBudget?: number | null}} CodexGoal */
 /** @type {string | null | undefined} */
 let lastGoalLine = null
+// A single input batch can contain a reply and a newer event before the await resumes.
 // A notification received during a request supersedes its reply.
 let goalNotices = 0
 /** @type {CodexGoal | null} */
@@ -1199,6 +1200,7 @@ function commandsFromSkills(response) {
  */
 const VIEWED_IMAGE_MAX_BYTES = 2 * 1024 * 1024
 
+// Codex 0.167 gives only a file URL in imageView. Read bytes here for the ACP image block.
 /**
  * Read the native image path for ACP. Missing, oversized or unsupported files retain their tool row.
  * @param {string} path
@@ -1300,6 +1302,7 @@ function acpToolStatus(status, fallback) {
   return fallback
 }
 
+// Replay must include an item ID. Without IDs the reducer concatenated separate answers as one message.
 // Give every historical item a stable id so the host keeps separate transcript rows.
 /** @typedef {{id?: RpcId, type?: string, text?: unknown, content?: unknown, status?: string, summary?: unknown}} HistoryItem */
 /** @param {HistoryItem} item @param {string} fallbackId @param {string | undefined} revertAnchor @param {boolean} steering */
@@ -1372,6 +1375,7 @@ const REPLAY_BUDGET_MS = 15_000
 // Host attempts have a 40 s hard budget. Timing out can fall from session/load back to session/new and lose conversation context; finish with bounded history instead.
 const SESSION_LOAD_SOFT_BUDGET_MS = 30_000
 
+// Falling back to truncated history is preferable to being unable to open the thread.
 /**
  * Let Codex decide whether paginated history is supported.
  * @param {NativeRpc['thread/start'][0]} base
@@ -1555,7 +1559,7 @@ function dispatchNativeContext(method, params) {
 }
 
 function stopRefusedNativeTurn(params) {
-  // #3939 End the turn on key refusal and retain its error as the outcome.
+  // #3939 Stop on the first key refusal. Retrying sends the same key to the same address. Keep the refusal as the outcome.
   if (!activeCycle.keyRefusal) {
     activeCycle.keyRefusal = params.error
     const turnId = activeCycle.turnId
@@ -2294,6 +2298,7 @@ async function answerApproval(message, method) {
       result = { decision: selected?.value == null ? 'decline' : selected.value }
     }
   } catch (error) {
+    // A delivery error means the request never reached the person. A decline would falsely attribute it to them.
     // Surface delivery failures distinctly from a person's decision.
     failApprovalLoud(message, method, itemId, params, error)
     return

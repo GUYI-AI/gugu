@@ -75,6 +75,7 @@ export function MessageFilePreviewPanel(props: MessageFilePreviewPanelProps) {
   const { t } = useTranslation('messaging')
   const { translate } = useSessionMessages()
   const pane = useContext(PaneContext)?.pane, tabId = pane?.resolvedActiveTabId
+  // #2567 The toolbar and viewer share this panel’s zoom. A neighboring preview must keep its own.
   const [zoomView] = useState(createFileZoomView)
   const [annotationToolbar, setAnnotationToolbar] = useState<HTMLSpanElement | null>(null)
   const htmlAnnotation = kind === 'html' && !mobile ? annotation : undefined

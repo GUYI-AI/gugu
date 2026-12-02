@@ -86,6 +86,7 @@ async function stopTargetSession(target: SessionRow, signal?: AbortSignal): Prom
   const { withdrawAll } = await import('../../asks');
   withdrawAll(target.id, 'agent-question');
   signal?.throwIfAborted();
+  // #6095 Stop writes its outcome before this read. A cached runtime summary could otherwise return the pre-stop state.
   // Report persisted state and summaries after the transport stops.
   const [fresh, summaries] = await Promise.all([projectSessionRows(target.projectId), readAcpSessionSummaries()]);
   const refreshed = fresh.find((row) => row.id === target.id);

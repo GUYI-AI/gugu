@@ -67,6 +67,7 @@ const parseEdgeDrop = (overId: string): { edge: PaneEdge; paneId: string } | nul
 /** One session, one strip, at most two panes. @@@pair joins the side after the pinned tab; detach/adopt transfers its live resource. */
 export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   readonly groups: Pane<R>[] = [];
+  // Reload closes detached windows. Restoring into the main pane brings their tabs back without changing the saved layout.
   /** Detached windows keep tabs outside the pane layout. Saves place them in the main pane. */
   private readonly _windowPanes = observable.map<string, WindowPane>({}, { deep: false });
 

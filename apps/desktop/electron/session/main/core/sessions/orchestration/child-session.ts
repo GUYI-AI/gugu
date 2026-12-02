@@ -38,6 +38,7 @@ async function startSpawnedSession(projectId: string, session: Session, transpor
   }
   const sessionId = session.id;
   let transportStarted = false;
+  // #4320 A measured session_spawn took 69.6 s with only a provisioning enqueue to locate the stall. Log each startup boundary.
   const ledger = createStageLedger({
     scope: 'sessionpage/session-spawn',
     what: 'spawned session startup',
@@ -179,6 +180,7 @@ export async function createChildSession(input: ChildSessionInput): Promise<Sess
     workspaceId: input.workspaceId,
     provider,
     agentDisplayName: title,
+    // Spawned chat agents have no person in a session page to answer permission prompts. Both transports receive the same policy.
     permissionMode: UNATTENDED_SESSION_PERMISSION_MODE,
     model: input.model,
     effort,
@@ -239,10 +241,12 @@ export async function createChildSession(input: ChildSessionInput): Promise<Sess
     }
     ledger.mark('delegation-enqueued', { sessionId });
   } else if (initialPrompt) {
+    // Preserve the transcript even if native startup fails; no provider receipt is needed to show the delegation.
     // A native prompt also needs a transcript row. ACP writes its own from the queued turn.
     recordDeliveredSessionDirectMessage({ sessionId }, { id: messageId, text: initialPrompt });
   }
   if (!resolveSession(projectId, sessionId)) throw new Error('spawned session is not mounted');
+  // The child and its delegation are already durable. MCP can return the id while the runtime starts.
   const started = startSpawnedSession(projectId, session, transport, initialPrompt);
   if (input.awaitStart) await started;
   ledger.settle({ sessionId });

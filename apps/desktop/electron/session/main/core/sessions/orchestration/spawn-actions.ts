@@ -80,6 +80,7 @@ export async function spawnSession(
     title: action.title, thinking: action.thinking, sourceLink: action.source_link,
     envelope: envelopeOf(await localEnvelopeSender(caller)),
     ...(action.chat_id ? { birthGroup: { chatId: action.chat_id, asTask: true } } : {}),
+    // #4366 A platform session stores no harness model. Inheriting only that column made its child fall back to BYOK.
     // The platform selection lives separately from the harness model and follows the caller.
     model, platformModel, inheritPlatformModelFrom: context.sessionId, relations, signal,
   });

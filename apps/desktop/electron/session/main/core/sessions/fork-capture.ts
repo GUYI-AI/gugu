@@ -87,7 +87,8 @@ function tombstonedProviderSessionIds(): string[] {
  * `--resume <源> --fork-session`,codex `/fork`)fork 出的会话不走咕咕的路,咕咕只能轮询发现。
  * 轮询按项目:一趟盯这个项目里挂载着的(再加上 `sessionId` 这一条)**未归档**会话,一个工作目录只列一次文件名,
  * 只有「首条消息对得上它们」的新记录才算候选;与它们无关的记录(别的咕咕实例的会话)读一次开头就再也不碰。
- * 同目录里咕咕**自己管着**、这一趟没盯的会话(产品分叉就住在那儿,#6269)算「已知」、也进候选池认父亲,但不替它登记。
+ * 同目录其他在管会话（含 #6269 产品分叉）算已知、也可作父亲；否则共享开头的分叉会被重复登记。
+ * #3340 稳态下已知记录不重读锚点，只有确实盯着的会话这一趟才登记后代。
  */
 export function scheduleExternalForkCapture(projectId: string, sessionId?: string): void {
   const now = Date.now();
@@ -619,7 +620,8 @@ async function captureWorkspaceForks(projectId: string, workspace: { id: string;
   // 稳态下目录里的记录都认识:不必为每条在管会话读锚(#3340)。
   if (files.every((file) => knownProviderSessionIds.has(file.providerSessionId))) return;
   const fileByProviderSessionId = new Map(files.map((file) => [file.providerSessionId, file]));
-  // Use every managed session in the directory to find the true parent. Only the sweep watching it creates the row.
+  // #6269 A fork of a product fork must bind to that fork, even if this sweep watches only its source.
+  // Pick the parent from all managed sessions in this directory. Only its own sweep writes the row.
   const managedById = new Map(managed.map((row) => [row.id, row]));
   const lineageRows = readLineageRows().map((row) => managedById.get(row.id) ?? row);
   const foreignLineageIds = new Set(lineageRows.filter((row) => !managedById.has(row.id)).map((row) => row.id));

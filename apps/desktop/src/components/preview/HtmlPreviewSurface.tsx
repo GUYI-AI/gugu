@@ -21,6 +21,7 @@ export function HtmlPreviewSurface({ fileName, url, document: pageDocument, onLi
   const rootRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(url);
   const frames = useRef(new Map<string, HTMLIFrameElement>());
+  // Key readiness by frame. The inline ref can run again on any render, independently of a frame's restore reply.
   // A frame blocked by its CSP cannot apply document zoom, so fall back to window zoom.
   const scripted = useRef(new WeakSet<HTMLIFrameElement>());
   const { zoom, setZoom } = useFileZoom('html', rootRef, command => {

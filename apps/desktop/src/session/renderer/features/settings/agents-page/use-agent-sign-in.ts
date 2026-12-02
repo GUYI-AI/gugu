@@ -69,7 +69,7 @@ export function useAgentSignIn(
       void refreshAuth();
       if (remote) void refreshAgentReadings(machine);
       refreshTag(SUBSCRIPTIONS, machine, agent.id);
-      // 本机只有主程序登录过才强制重探目录和凭据，跳过目录 TTL 让 composer 立即拿到读数。
+      // #5605 仅本机主程序登录后强制重探目录、凭据。目录 TTL 否则会继续显示「需要先登录」，让人再登一次。
       if (remote || !primary) return;
       void forceRefreshHarnessModelCatalog(agent.id);
       void harnessModelCredential.refresh(undefined, agent.id);

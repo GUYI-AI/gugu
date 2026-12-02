@@ -267,6 +267,7 @@ async function forkOnScratchAppServer(
     if (!forked) throw new Error('codex scratch app-server fork returned no thread id')
     if (routeSwitch) {
       const { sealedSummaryDropped } = await scratch.inheritRouteSwitchHistory(source)
+      // A terminal has no inline hint row. The agent received the history notice already, so record only a host log here.
       if (sealedSummaryDropped) {
         createLogger('sessionpage/pty-start').warn(
           { sessionId: info.sessionId, sourceThreadId: source },

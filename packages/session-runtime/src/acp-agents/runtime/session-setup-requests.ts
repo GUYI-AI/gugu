@@ -72,6 +72,7 @@ export function buildForkSessionRequest(
   };
 }
 
+// Without that metadata, Claude uses its own settings and key on reopen while the UI and reserved credits still say platform.
 /**
  * Claude forwards `_meta` to its new process on load. Preserve the platform gateway and session token on reopen.
  */
