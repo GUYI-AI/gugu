@@ -67,7 +67,6 @@ import {
   type ComponentType,
   type FC,
   type PropsWithChildren,
-  type RefObject,
 } from "react";
 
 type ThreadGroupPart = MessagePrimitive.GroupedParts.GroupPart;
@@ -329,90 +328,6 @@ const ThreadSuggestionItem: FC = () => {
   );
 };
 
-function useThreadComposerEditor() {
-  const editor = useRef<PromptEditorRef | null>(null);
-  const hostEditor = useComposerEditorRef();
-  const receiveEditor = useCallback((handle: PromptEditorRef | null) => {
-    editor.current = handle;
-    if (hostEditor) hostEditor.current = handle;
-  }, [hostEditor]);
-  return { editor, receiveEditor };
-}
-
-function useThreadComposerText(editor: RefObject<PromptEditorRef | null>, text: string, autoFocus: boolean) {
-  useEffect(() => {
-    if (editor.current?.getText() !== text) editor.current?.setText(text);
-  }, [text, editor]);
-  useEffect(() => { if (autoFocus) editor.current?.focus(); }, [autoFocus, editor]);
-}
-
-type ThreadAttachments = AssistantState['composer']['attachments'];
-type ThreadComposerHandle = ReturnType<typeof useAui>['composer'];
-
-function threadAttachmentChip(
-  { id, name, type, status, file }: ThreadAttachments[number], previews: Map<File, string>,
-): ComposerAttachment {
-  if (type === 'image' && file && !previews.has(file)) previews.set(file, URL.createObjectURL(file));
-  const failed = status.type === 'incomplete';
-  const progress = status.type === 'running' ? Math.floor(status.progress * 100) : undefined;
-  return { id, name, kind: type === 'image' ? 'image' : 'file',
-    previewUrl: file ? previews.get(file) : undefined,
-    state: failed ? 'error' : progress !== undefined ? 'uploading' : 'done', progress,
-    meta: failed ? status.message : progress !== undefined ? `${progress}%` : file ? formatAttachmentSize(file.size) : undefined,
-    cancelable: true, retryable: failed && !!file && file.size <= MAX_ATTACHMENT_BYTES };
-}
-
-function useThreadAttachmentChips(attachments: ThreadAttachments, previews: RefObject<Map<File, string>>) {
-  useEffect(() => {
-    for (const [file, url] of previews.current) {
-      if (!attachments.some((attachment) => attachment.file === file)) {
-        URL.revokeObjectURL(url);
-        previews.current.delete(file);
-      }
-    }
-  }, [attachments, previews]);
-  useEffect(() => {
-    const urls = previews.current;
-    return () => { for (const url of urls.values()) URL.revokeObjectURL(url); };
-  }, [previews]);
-  return attachments.map(attachment => threadAttachmentChip(attachment, previews.current));
-}
-
-function addThreadComposerFiles(fileSelection: ReturnType<typeof useAttachmentFileSelection>, composer: ThreadComposerHandle) {
-  return (files: File[]) => {
-    for (const picked of fileSelection.choose(files)) {
-      void composer.addAttachment(picked.file).catch(error => {
-        fileSelection.release([picked]);
-        notify({ title: translateSessionMessage('composer.attachmentUploadFailed'), description: messageForUser(error), tier: 'error' });
-      });
-    }
-  };
-}
-
-function threadAttachmentActions(attachments: ThreadAttachments, composer: ThreadComposerHandle) {
-  const removeMissingAttachments = (next: ComposerAttachment[]) => {
-    for (const attachment of attachments) {
-      if (!next.some((chip) => chip.id === attachment.id)) void composer.attachment({ id: attachment.id }).remove();
-    }
-  };
-  const retryAttachment = (id: string) => {
-    const file = attachments.find((attachment) => attachment.id === id)?.file;
-    if (file) void composer.attachment({ id }).remove().then(() => composer.addAttachment(file));
-  };
-  return { removeMissingAttachments, retryAttachment };
-}
-
-function threadAttachmentControls({
-  mobile, attachmentPlacement, isDisabled, picker, enabled,
-}: {
-  mobile: boolean; attachmentPlacement: ReturnType<typeof useComposerAttachmentPlacement>;
-  isDisabled: boolean; picker: RefObject<HTMLInputElement | null>; enabled: boolean;
-}) {
-  const renderPhoneHeader = mobile && enabled && attachmentPlacement === 'menu' ? () => <PhoneAttachmentMenuBar disabled={isDisabled} onOpen={() => picker.current?.click()} /> : undefined;
-  const onAttach = enabled && (!mobile || attachmentPlacement === 'input') ? () => picker.current?.click() : undefined;
-  return { renderPhoneHeader, onAttach };
-}
-
 export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { autoFocus: boolean; submitOnEnter: boolean; sendDisabled: boolean }) {
   const c = useAuiCopy();
   const { resolvedLocale } = useLocale();
@@ -427,34 +342,65 @@ export function ThreadComposer({ autoFocus, submitOnEnter, sendDisabled }: { aut
   const replaceAttachment = useComposerAttachmentReplace();
   const draftPreview = useDraftAttachmentPreview(null, mobile, (id) => attachments.find((attachment) => attachment.id === id)?.file, replaceAttachment);
   const placeholder = useComposerPlaceholder() ?? c.placeholder;
-  const { editor, receiveEditor } = useThreadComposerEditor();
+  const editor = useRef<PromptEditorRef | null>(null);
+  const hostEditor = useComposerEditorRef();
+  const receiveEditor = useCallback((handle: PromptEditorRef | null) => {
+    editor.current = handle;
+    if (hostEditor) hostEditor.current = handle;
+  }, [hostEditor]);
   const picker = useRef<HTMLInputElement>(null);
   const previews = useRef(new Map<File, string>());
   const { byEngine, renderMentionIcon } = useSessionAgentCreationTools();
   const mentionProvider = useMemo(() => createLocalSessionMentionProvider({ creationToolsByEngine: byEngine }), [byEngine]);
-  const { dataDropTypes, onDataDropped } = useSessionMentionDrop({ provider: mentionProvider, editorApiRef: editor, attachFiles: capabilities.attachments ? (files) => addFiles(files) : undefined });
-  useThreadComposerText(editor, text, autoFocus);
-  const chips = useThreadAttachmentChips(attachments, previews);
-  const addFiles = addThreadComposerFiles(fileSelection, composer);
-  const { removeMissingAttachments, retryAttachment } = threadAttachmentActions(attachments, composer);
-  const { renderPhoneHeader, onAttach } = threadAttachmentControls({
-    picker, mobile, enabled: capabilities.attachments, attachmentPlacement, isDisabled,
+  useEffect(() => {
+    if (editor.current?.getText() !== text) editor.current?.setText(text);
+  }, [text]);
+  useEffect(() => { if (autoFocus) editor.current?.focus(); }, [autoFocus]);
+  useEffect(() => {
+    for (const [file, url] of previews.current) {
+      if (!attachments.some((attachment) => attachment.file === file)) {
+        URL.revokeObjectURL(url);
+        previews.current.delete(file);
+      }
+    }
+  }, [attachments]);
+  useEffect(() => {
+    const urls = previews.current;
+    return () => { for (const url of urls.values()) URL.revokeObjectURL(url); };
+  }, []);
+  const chips: ComposerAttachment[] = attachments.map(({ id, name, type, status, file }) => {
+    if (type === 'image' && file && !previews.current.has(file)) previews.current.set(file, URL.createObjectURL(file));
+    const failed = status.type === 'incomplete';
+    const progress = status.type === 'running' ? Math.floor(status.progress * 100) : undefined;
+    return { id, name, kind: type === 'image' ? 'image' : 'file',
+      previewUrl: file ? previews.current.get(file) : undefined,
+      state: failed ? 'error' : progress !== undefined ? 'uploading' : 'done', progress,
+      meta: failed ? status.message : progress !== undefined ? `${progress}%` : file ? formatAttachmentSize(file.size) : undefined,
+      cancelable: true, retryable: failed && !!file && file.size <= MAX_ATTACHMENT_BYTES };
   });
+  const addFiles = (files: File[]) => fileSelection.choose(files).forEach(picked => {
+    void composer.addAttachment(picked.file).catch((error: unknown) => {
+      fileSelection.release([picked]);
+      notify({ title: translateSessionMessage('composer.attachmentUploadFailed'), description: messageForUser(error), tier: 'error' });
+    });
+  });
+  const dropFiles = capabilities.attachments ? addFiles : undefined;
+  const { dataDropTypes, onDataDropped } = useSessionMentionDrop({ provider: mentionProvider, editorApiRef: editor, attachFiles: dropFiles });
   return (
     <SessionUiTheme theme={theme}>
       <MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
         {capabilities.attachments && <input ref={picker} type="file" multiple hidden onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }} />}
         <ChatComposer editorApiRef={receiveEditor} mobile={mobile} placeholder={placeholder}
-          renderPhoneHeader={renderPhoneHeader}
+          renderPhoneHeader={mobile && capabilities.attachments && attachmentPlacement === 'menu' ? () => <PhoneAttachmentMenuBar disabled={isDisabled} onOpen={() => picker.current?.click()} /> : undefined}
           editorOptions={{ enterBehavior: submitOnEnter ? 'submit' : 'newline', clearOnSubmit: false }}
           disabled={isDisabled} canSubmit={!sendDisabled && canSend && (!isRunning || capabilities.queue)}
           isWorking={!!hostStop && isEmpty} stopDisabled={hostStop?.stopping}
           onStop={hostStop?.onStop} onInputChange={(value) => composer.setText(value)} onSubmit={() => composer.send()}
-          onAttach={onAttach}
-          onFilesDropped={capabilities.attachments ? addFiles : undefined} onImageFilesDropped={capabilities.attachments ? addFiles : undefined}
+          onAttach={capabilities.attachments && (!mobile || attachmentPlacement === 'input') ? () => picker.current?.click() : undefined}
+          onFilesDropped={dropFiles} onImageFilesDropped={dropFiles}
           attachments={chips} onViewAttachment={mobile ? draftPreview.open : undefined}
-          onAttachmentsChange={capabilities.attachments ? removeMissingAttachments : undefined}
-          onRetryAttachment={retryAttachment}
+          onAttachmentsChange={capabilities.attachments ? (next) => { for (const attachment of attachments) if (!next.some((chip) => chip.id === attachment.id)) void composer.attachment({ id: attachment.id }).remove(); } : undefined}
+          onRetryAttachment={(id) => { const file = attachments.find((attachment) => attachment.id === id)?.file; if (file) void composer.attachment({ id }).remove().then(() => composer.addAttachment(file)); }}
           toolbarExtra={<ComposerExtras />} inputHeader={<ComposerInputHeader />} mentionProvider={mentionProvider} renderMentionIcon={renderMentionIcon}
           dataDropTypes={dataDropTypes} onDataDropped={onDataDropped} />
         {draftPreview.panel}
