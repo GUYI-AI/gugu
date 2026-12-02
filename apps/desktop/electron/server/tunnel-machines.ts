@@ -147,7 +147,7 @@ export type TunnelMachines = {
   closeAll(): void
 }
 
-export function createTunnelMachines(deps: {
+type TunnelMachineDependencies = {
   /** 桌面此刻登着的账号;没登录 = 不建。 */
   currentUserId(): Promise<string | null>
   /** 经咕咕云(❌ 经设备连接 —— 那条正是要建的东西)问那台机器。 */
@@ -163,19 +163,313 @@ export function createTunnelMachines(deps: {
   runSsh?: (args: string[], timeoutMs: number) => Promise<{ code: number | null; stderr: string }>
   startFrpc?: typeof startFrpc
   freePort?: () => Promise<number>
-}): TunnelMachines {
+}
+
+type RunTunnelSsh = NonNullable<TunnelMachineDependencies['runSsh']>
+type EstablishTunnel = (tunnel: Tunnel) => Promise<void>
+type FailTunnel = (tunnel: Tunnel, problem: TunnelProblem, detail: string) => void
+
+function reapStaleTunnelVisitors(stateDir: string, log: TunnelMachineDependencies['log']): void {
   // 同一个桌面 profile 重启后就收掉上次崩溃留下的访问端,不等那台机器再次上线。
-  const stateDir = deps.stateDir()
   if (fs.existsSync(stateDir)) {
     for (const name of fs.readdirSync(stateDir)) {
       if (!/^frpc-[A-Za-z0-9_-]{1,128}\.toml\.pid$/.test(name)) continue
       const pidFile = path.join(stateDir, name)
       const configFile = pidFile.slice(0, -4)
-      if (killStaleFrpc(pidFile, configFile)) deps.log('frpc left over from last run, stopped', { configFile })
+      if (killStaleFrpc(pidFile, configFile)) log('frpc left over from last run, stopped', { configFile })
       fs.rmSync(configFile, { force: true })
       fs.rmSync(pidFile, { force: true })
     }
   }
+}
+
+const runTunnelSsh: RunTunnelSsh = (args, timeoutMs) => new Promise((resolve) => {
+  const child = spawn('ssh', args, { stdio: ['ignore', 'ignore', 'pipe'] })
+  let stderr = ''
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+    if (stderr.length < 16_384) stderr += chunk
+  })
+  const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs)
+  child.on('error', (error) => {
+    clearTimeout(timer)
+    resolve({ code: null, stderr: error.message })
+  })
+  // 'exit' 而不是 'close':建共享连接时 ssh 把 master 放到后台(ControlPersist),它还拿着标准错误 ——
+  // 等 'close' 就要等到那条连接收掉(与 port-forward.ts 同一个原因)。
+  child.on('exit', (code) => {
+    clearTimeout(timer)
+    resolve({ code, stderr })
+  })
+})
+
+function readTunnelOpenResponse(
+  response: DeviceRpcResponse<unknown>,
+  userId: string,
+  fail: (problem: TunnelProblem, detail: string) => void,
+): TunnelOpenResponse | null {
+  const open = response.error ? null : parseTunnelOpenResponse(response.result)
+  if (!open) {
+    fail(classifyOpenFailure(response), response.error?.message ?? 'tunnel.open 的应答形状不对')
+    return null
+  }
+  // A reply from the previous account must not connect after an account switch.
+  if (open.relay.user !== userId) {
+    fail('unsupported', '该设备登录的不是当前账号')
+    return null
+  }
+  return open
+}
+
+function updateTunnelKnownHosts(dir: string, deviceId: string, hostKey: string): string {
+  const knownHostsFile = path.join(dir, 'tunnel_known_hosts')
+  const alias = tunnelHostAlias(deviceId)
+  let known = ''
+  try {
+    known = fs.readFileSync(knownHostsFile, 'utf8')
+  } catch {
+    // 第一台
+  }
+  fs.writeFileSync(knownHostsFile, upsertKnownHost(known, alias, hostKey), { mode: 0o600 })
+  return knownHostsFile
+}
+
+function startTunnelVisitor({
+  deps, tunnel, open, userId, dir, binary, localPort, onDown,
+}: {
+  deps: Pick<TunnelMachineDependencies, 'startFrpc' | 'log'>
+  tunnel: Tunnel
+  open: TunnelOpenResponse
+  userId: string
+  dir: string
+  binary: string
+  localPort: number
+  onDown: () => void
+}): FrpcRunner {
+  const frpc = (deps.startFrpc ?? startFrpc)({
+    binary,
+    configFile: path.join(dir, `frpc-${tunnel.deviceId}.toml`),
+    config: frpcConfig({
+      relay: open.relay,
+      user: userId,
+      entry: {
+        kind: 'visitor',
+        name: `visit-${tunnel.deviceId}`.slice(0, 128),
+        serverUser: open.relay.user,
+        serverName: open.relay.serverName,
+        secretKey: open.relay.secretKey,
+        bindPort: localPort,
+      },
+    }),
+    onState: (up) => {
+      // 中转断了:这条路不通了,重建(frpc 自己也在重连;重建时会重新问一次 tunnel.open —— 那台机器可能已经换了密钥)。
+      if (!up && tunnel.frpc === frpc && tunnel.ready) onDown()
+    },
+    log: (message, fields) => deps.log(message, { deviceId: tunnel.deviceId, ...fields }),
+  })
+  return frpc
+}
+
+function tunnelHandshakeArgs(target: SshTarget, controlPath: string | null): string[] {
+  return controlPath
+    ? ['-o', 'BatchMode=yes', ...buildEnsureMasterArgs(target, controlPath)]
+    : sshBatchArgs(target, 'exit 0', null)
+}
+
+function tunnelSshFailureDetail(ssh: Awaited<ReturnType<RunTunnelSsh>>): string {
+  return ssh.stderr.trim().split('\n').slice(-2).join(' ') || `ssh 退出码 ${String(ssh.code)}`
+}
+
+function createTunnelEstablisher({
+  deps, teardown, current, fail, runSsh, problems, emit, scheduleRetry,
+}: {
+  deps: TunnelMachineDependencies
+  teardown: (tunnel: Tunnel) => void
+  current: (tunnel: Tunnel) => boolean
+  fail: FailTunnel
+  runSsh: RunTunnelSsh
+  problems: Map<string, TunnelProblem>
+  emit: () => void
+  scheduleRetry: (tunnel: Tunnel) => void
+}): EstablishTunnel {
+  return async function establish(tunnel: Tunnel): Promise<void> {
+    if (tunnel.establishing || !current(tunnel)) return
+    tunnel.establishing = true
+    // How long each step took (`tunnel: connected`): the cloud round trip that opens the relay, the visitor coming up through
+    // it, the ssh handshake over it. A slow connect says which.
+    const started = Date.now()
+    const ms: Record<string, number> = {}
+    let mark = started
+    const lap = (step: string) => { const now = Date.now(); ms[step] = now - mark; mark = now }
+    try {
+      teardown(tunnel)
+      const userId = await deps.currentUserId()
+      if (!current(tunnel)) return
+      // Without local auth, the cloud request cannot reach this machine; publish the existing failure state before retrying.
+      if (!userId) return fail(tunnel, 'unreachable', 'this computer is not signed in to Gugu')
+      const binary = deps.frpcBinary()
+      if (!binary) return fail(tunnel, 'local', '这台电脑的咕咕里缺 frpc')
+      let key: { keyPath: string; publicKey: string }
+      try {
+        key = await deps.ensureKey()
+      } catch (error) {
+        return fail(tunnel, 'local', (error as Error).message)
+      }
+      if (!current(tunnel)) return
+      let response: DeviceRpcResponse<unknown>
+      try {
+        lap('prepare')
+        response = await deps.callCloud(tunnel.deviceId, TUNNEL_OPEN_RPC_TYPE, { publicKey: key.publicKey }, OPEN_RPC_TIMEOUT_MS)
+        lap('open')
+      } catch (error) {
+        return fail(tunnel, 'unreachable', (error as Error).message)
+      }
+      const open = readTunnelOpenResponse(response, userId, (problem, detail) => fail(tunnel, problem, detail))
+      if (!open) return
+      if (!current(tunnel)) return
+
+      const dir = deps.stateDir()
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+      const knownHostsFile = updateTunnelKnownHosts(dir, tunnel.deviceId, open.hostKey)
+
+      const localPort = await (deps.freePort ?? freeLoopbackPort)()
+      if (!current(tunnel)) return
+      const frpc = startTunnelVisitor({
+        deps, tunnel, open, userId, dir, binary, localPort,
+        onDown: () => {
+          tunnel.ready = false
+          problems.set(tunnel.deviceId, 'visitorFailed')
+          emit()
+          scheduleRetry(tunnel)
+        },
+      })
+      tunnel.frpc = frpc
+      const up = await frpc.waitUp(VISITOR_UP_TIMEOUT_MS)
+      lap('visitor')
+      if (!up.ok) return fail(tunnel, 'visitorFailed', `${up.reason}: ${up.detail}`)
+      if (!current(tunnel)) return teardown(tunnel)
+
+      const target = tunnelSshTarget({
+        deviceId: tunnel.deviceId,
+        label: tunnel.label,
+        sshUser: open.sshUser,
+        localPort,
+        keyPath: key.keyPath,
+        knownHostsFile,
+      })
+      tunnel.target = target
+      // 共享连接建好 = 真的通了(握手 + 主机公钥 + 钥匙都过了)。没有共享连接(Windows)就连一次跑个 exit 0。
+      const controlPath = deps.controlPath()
+      const args = tunnelHandshakeArgs(target, controlPath)
+      const ssh = await runSsh(args, SSH_READY_TIMEOUT_MS)
+      lap('ssh')
+      if (ssh.code !== 0) return fail(tunnel, 'sshFailed', tunnelSshFailureDetail(ssh))
+      if (!current(tunnel)) return teardown(tunnel)
+      tunnel.accountUserId = open.relay.user
+      tunnel.ready = true
+      // The backoff restarts when a device link opens over it (`linkOpened`), not here: a machine whose server refuses the
+      // link connects this far every time.
+      problems.delete(tunnel.deviceId)
+      deps.log('tunnel: connected', { deviceId: tunnel.deviceId, localPort, ms: { ...ms, total: Date.now() - started } })
+      emit()
+    } catch (error) {
+      fail(tunnel, 'local', (error as Error).message)
+    } finally {
+      tunnel.establishing = false
+    }
+  }
+}
+
+function createTunnelDemandPorts({
+  tunnels, setWanted, drop, establish, emit,
+}: {
+  tunnels: Map<string, Tunnel>
+  setWanted: (next: Set<string>) => void
+  drop: (deviceId: string) => void
+  establish: EstablishTunnel
+  emit: () => void
+}): Pick<TunnelMachines, 'want' | 'closeAll'> {
+  return {
+    want(devices) {
+      const next = new Set(devices.filter((d) => ID.test(d.deviceId)).map((d) => d.deviceId))
+      setWanted(next)
+      for (const deviceId of [...tunnels.keys()]) if (!next.has(deviceId)) drop(deviceId)
+      for (const device of devices) {
+        if (!ID.test(device.deviceId)) continue
+        const existing = tunnels.get(device.deviceId)
+        if (existing) {
+          existing.label = device.label
+          continue
+        }
+        const tunnel: Tunnel = {
+          deviceId: device.deviceId,
+          label: device.label,
+          frpc: null,
+          target: null,
+          accountUserId: null,
+          ready: false,
+          establishing: false,
+          retryTimer: null,
+          retryDelay: RETRY_MIN_MS,
+        }
+        tunnels.set(device.deviceId, tunnel)
+        void establish(tunnel)
+      }
+      emit()
+    },
+    closeAll() {
+      setWanted(new Set())
+      for (const deviceId of [...tunnels.keys()]) drop(deviceId)
+      emit()
+    },
+  }
+}
+
+function createTunnelLinkPorts({
+  currentUserId, tunnels, establish, fail, emit,
+}: {
+  currentUserId: TunnelMachineDependencies['currentUserId']
+  tunnels: Map<string, Tunnel>
+  establish: EstablishTunnel
+  fail: FailTunnel
+  emit: () => void
+}): Pick<TunnelMachines, 'linkMachine' | 'reportBroken' | 'linkRefused' | 'linkOpened' | 'accountChanged'> {
+  return {
+    linkMachine(deviceId) {
+      const tunnel = tunnels.get(deviceId)
+      return tunnel?.ready && tunnel.target && tunnel.accountUserId ? { target: tunnel.target, accountUserId: tunnel.accountUserId } : null
+    },
+    reportBroken(deviceId) {
+      const tunnel = tunnels.get(deviceId)
+      if (!tunnel || tunnel.establishing) return
+      tunnel.ready = false
+      emit()
+      void establish(tunnel)
+    },
+    linkRefused(deviceId, detail) {
+      const tunnel = tunnels.get(deviceId)
+      if (!tunnel || tunnel.establishing || !tunnel.ready) return
+      fail(tunnel, 'linkRefused', detail)
+    },
+    linkOpened(deviceId) {
+      const tunnel = tunnels.get(deviceId)
+      if (tunnel?.ready) tunnel.retryDelay = RETRY_MIN_MS
+    },
+    accountChanged() {
+      void currentUserId().then((userId) => {
+        for (const tunnel of tunnels.values()) {
+          if (tunnel.establishing || (tunnel.ready && tunnel.accountUserId === userId)) continue
+          if (tunnel.retryTimer) clearTimeout(tunnel.retryTimer)
+          tunnel.retryTimer = null
+          tunnel.retryDelay = RETRY_MIN_MS
+          void establish(tunnel)
+        }
+      })
+    },
+  }
+}
+
+export function createTunnelMachines(deps: TunnelMachineDependencies): TunnelMachines {
+  reapStaleTunnelVisitors(deps.stateDir(), (message, fields) => deps.log(message, fields))
   const tunnels = new Map<string, Tunnel>()
   const problems = new Map<string, TunnelProblem>()
   const listeners = new Set<(state: TunnelState) => void>()
@@ -194,24 +488,7 @@ export function createTunnelMachines(deps: {
     for (const listener of [...listeners]) listener(next)
   }
 
-  const runSsh = deps.runSsh ?? ((args, timeoutMs) => new Promise((resolve) => {
-    const child = spawn('ssh', args, { stdio: ['ignore', 'ignore', 'pipe'] })
-    let stderr = ''
-    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
-      if (stderr.length < 16_384) stderr += chunk
-    })
-    const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs)
-    child.on('error', (error) => {
-      clearTimeout(timer)
-      resolve({ code: null, stderr: error.message })
-    })
-    // 'exit' 而不是 'close':建共享连接时 ssh 把 master 放到后台(ControlPersist),它还拿着标准错误 ——
-    // 等 'close' 就要等到那条连接收掉(与 port-forward.ts 同一个原因)。
-    child.on('exit', (code) => {
-      clearTimeout(timer)
-      resolve({ code, stderr })
-    })
-  }))
+  const runSsh = deps.runSsh ?? runTunnelSsh
 
   const teardown = (tunnel: Tunnel) => {
     const target = tunnel.target
@@ -246,121 +523,7 @@ export function createTunnelMachines(deps: {
     scheduleRetry(tunnel)
   }
 
-  const establish = async (tunnel: Tunnel): Promise<void> => {
-    if (tunnel.establishing || !current(tunnel)) return
-    tunnel.establishing = true
-    // How long each step took (`tunnel: connected`): the cloud round trip that opens the relay, the visitor coming up through
-    // it, the ssh handshake over it. A slow connect says which.
-    const started = Date.now()
-    const ms: Record<string, number> = {}
-    let mark = started
-    const lap = (step: string) => { const now = Date.now(); ms[step] = now - mark; mark = now }
-    try {
-      teardown(tunnel)
-      const userId = await deps.currentUserId()
-      if (!current(tunnel)) return
-      // Without local auth, the cloud request cannot reach this machine; publish the existing failure state before retrying.
-      if (!userId) return fail(tunnel, 'unreachable', 'this computer is not signed in to Gugu')
-      const binary = deps.frpcBinary()
-      if (!binary) return fail(tunnel, 'local', '这台电脑的咕咕里缺 frpc')
-      let key: { keyPath: string; publicKey: string }
-      try {
-        key = await deps.ensureKey()
-      } catch (error) {
-        return fail(tunnel, 'local', (error as Error).message)
-      }
-      if (!current(tunnel)) return
-      let response: DeviceRpcResponse<unknown>
-      try {
-        lap('prepare')
-        response = await deps.callCloud(tunnel.deviceId, TUNNEL_OPEN_RPC_TYPE, { publicKey: key.publicKey }, OPEN_RPC_TIMEOUT_MS)
-        lap('open')
-      } catch (error) {
-        return fail(tunnel, 'unreachable', (error as Error).message)
-      }
-      const open: TunnelOpenResponse | null = response.error ? null : parseTunnelOpenResponse(response.result)
-      if (!open) return fail(tunnel, classifyOpenFailure(response), response.error?.message ?? 'tunnel.open 的应答形状不对')
-      // 那台机器登的必须是此刻这个人(换号那一瞬的应答 ❌ 拿来连)。
-      if (open.relay.user !== userId) return fail(tunnel, 'unsupported', '该设备登录的不是当前账号')
-      if (!current(tunnel)) return
-
-      const dir = deps.stateDir()
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-      const knownHostsFile = path.join(dir, 'tunnel_known_hosts')
-      const alias = tunnelHostAlias(tunnel.deviceId)
-      let known = ''
-      try {
-        known = fs.readFileSync(knownHostsFile, 'utf8')
-      } catch {
-        // 第一台
-      }
-      fs.writeFileSync(knownHostsFile, upsertKnownHost(known, alias, open.hostKey), { mode: 0o600 })
-
-      const localPort = await (deps.freePort ?? freeLoopbackPort)()
-      if (!current(tunnel)) return
-      const frpc = (deps.startFrpc ?? startFrpc)({
-        binary,
-        configFile: path.join(dir, `frpc-${tunnel.deviceId}.toml`),
-        config: frpcConfig({
-          relay: open.relay,
-          user: userId,
-          entry: {
-            kind: 'visitor',
-            name: `visit-${tunnel.deviceId}`.slice(0, 128),
-            serverUser: open.relay.user,
-            serverName: open.relay.serverName,
-            secretKey: open.relay.secretKey,
-            bindPort: localPort,
-          },
-        }),
-        onState: (up) => {
-          // 中转断了:这条路不通了,重建(frpc 自己也在重连;重建时会重新问一次 tunnel.open —— 那台机器可能已经换了密钥)。
-          if (!up && tunnel.frpc === frpc && tunnel.ready) {
-            tunnel.ready = false
-            problems.set(tunnel.deviceId, 'visitorFailed')
-            emit()
-            scheduleRetry(tunnel)
-          }
-        },
-        log: (message, fields) => deps.log(message, { deviceId: tunnel.deviceId, ...fields }),
-      })
-      tunnel.frpc = frpc
-      const up = await frpc.waitUp(VISITOR_UP_TIMEOUT_MS)
-      lap('visitor')
-      if (!up.ok) return fail(tunnel, 'visitorFailed', `${up.reason}: ${up.detail}`)
-      if (!current(tunnel)) return teardown(tunnel)
-
-      const target = tunnelSshTarget({
-        deviceId: tunnel.deviceId,
-        label: tunnel.label,
-        sshUser: open.sshUser,
-        localPort,
-        keyPath: key.keyPath,
-        knownHostsFile,
-      })
-      tunnel.target = target
-      // 共享连接建好 = 真的通了(握手 + 主机公钥 + 钥匙都过了)。没有共享连接(Windows)就连一次跑个 exit 0。
-      const controlPath = deps.controlPath()
-      const args = controlPath
-        ? ['-o', 'BatchMode=yes', ...buildEnsureMasterArgs(target, controlPath)]
-        : sshBatchArgs(target, 'exit 0', null)
-      const ssh = await runSsh(args, SSH_READY_TIMEOUT_MS)
-      lap('ssh')
-      if (ssh.code !== 0) return fail(tunnel, 'sshFailed', ssh.stderr.trim().split('\n').slice(-2).join(' ') || `ssh 退出码 ${String(ssh.code)}`)
-      if (!current(tunnel)) return teardown(tunnel)
-      tunnel.accountUserId = open.relay.user
-      tunnel.ready = true
-      // The backoff restarts when a device link opens over it (`linkOpened`), not here: a machine whose server refuses the
-      // link connects this far every time.
-      problems.delete(tunnel.deviceId)
-      deps.log('tunnel: connected', { deviceId: tunnel.deviceId, localPort, ms: { ...ms, total: Date.now() - started } })
-      emit()
-    } catch (error) {
-      fail(tunnel, 'local', (error as Error).message)
-    } finally {
-      tunnel.establishing = false
-    }
-  }
+  const establish = createTunnelEstablisher({ deps, teardown, current, fail, runSsh, problems, emit, scheduleRetry })
 
   const drop = (deviceId: string) => {
     const tunnel = tunnels.get(deviceId)
@@ -371,74 +534,17 @@ export function createTunnelMachines(deps: {
     problems.delete(deviceId)
   }
 
+  const { want, closeAll } = createTunnelDemandPorts({
+    tunnels, setWanted: (next) => { wanted = next }, drop, establish, emit,
+  })
   return {
-    want(devices) {
-      const next = new Set(devices.filter((d) => ID.test(d.deviceId)).map((d) => d.deviceId))
-      wanted = next
-      for (const deviceId of [...tunnels.keys()]) if (!next.has(deviceId)) drop(deviceId)
-      for (const device of devices) {
-        if (!ID.test(device.deviceId)) continue
-        const existing = tunnels.get(device.deviceId)
-        if (existing) {
-          existing.label = device.label
-          continue
-        }
-        const tunnel: Tunnel = {
-          deviceId: device.deviceId,
-          label: device.label,
-          frpc: null,
-          target: null,
-          accountUserId: null,
-          ready: false,
-          establishing: false,
-          retryTimer: null,
-          retryDelay: RETRY_MIN_MS,
-        }
-        tunnels.set(device.deviceId, tunnel)
-        void establish(tunnel)
-      }
-      emit()
-    },
+    want,
     state: snapshot,
     onChange(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    linkMachine(deviceId) {
-      const tunnel = tunnels.get(deviceId)
-      return tunnel?.ready && tunnel.target && tunnel.accountUserId ? { target: tunnel.target, accountUserId: tunnel.accountUserId } : null
-    },
-    reportBroken(deviceId) {
-      const tunnel = tunnels.get(deviceId)
-      if (!tunnel || tunnel.establishing) return
-      tunnel.ready = false
-      emit()
-      void establish(tunnel)
-    },
-    linkRefused(deviceId, detail) {
-      const tunnel = tunnels.get(deviceId)
-      if (!tunnel || tunnel.establishing || !tunnel.ready) return
-      fail(tunnel, 'linkRefused', detail)
-    },
-    linkOpened(deviceId) {
-      const tunnel = tunnels.get(deviceId)
-      if (tunnel?.ready) tunnel.retryDelay = RETRY_MIN_MS
-    },
-    accountChanged() {
-      void deps.currentUserId().then((userId) => {
-        for (const tunnel of tunnels.values()) {
-          if (tunnel.establishing || (tunnel.ready && tunnel.accountUserId === userId)) continue
-          if (tunnel.retryTimer) clearTimeout(tunnel.retryTimer)
-          tunnel.retryTimer = null
-          tunnel.retryDelay = RETRY_MIN_MS
-          void establish(tunnel)
-        }
-      })
-    },
-    closeAll() {
-      wanted = new Set()
-      for (const deviceId of [...tunnels.keys()]) drop(deviceId)
-      emit()
-    },
+    ...createTunnelLinkPorts({ currentUserId: () => deps.currentUserId(), tunnels, establish, fail, emit }),
+    closeAll,
   }
 }
