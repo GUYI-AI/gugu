@@ -497,7 +497,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       const issued = [...planned.groups.entries()].flatMap(([family, batches]) =>
         batches.map((batch) => [family, batch] as const))
       let referenceReadWave = false
-      const carried: Array<readonly [EntityFamily, string, unknown]> = []
+      const carried: CarriedRead[] = []
       planner = planned.next
       let results: ReadonlyArray<readonly [EntityFamily, Map<string, unknown>]>
       try {
@@ -515,32 +515,11 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         planner = releaseWave(planner, claimed)
         return failWith(err)
       }
-      const cells: Array<readonly [EntityKey, Cell]> = []
-      const settled: EntityKey[] = []
-      for (const [family, byId] of [...results, ...carried.map(([family, id, value]) => [family, new Map([[id, value]])] as const)]) {
-        for (const [id, value] of byId) {
-          const key = entityKey(family, id)
-          // A read can observe a personal action newer than the wake requesting
-          // it. Preserve that authority against a delayed older receipt.
-          const observed = family === 'membership' ? (value as MembershipValue | null)?.personal_state_observed_revision : undefined
-          if (observed) assertRevision(observed, 'personal membership observation')
-          const stamp = observed && compareStamp(observed, cursor) > 0 ? observed : cursor
-          cells.push([key, { value: (value ?? null) as Cell['value'], stamp }])
-          settled.push(key)
-        }
-      }
+      const { cells, settled } = projectionWaveCells(results, carried, cursor)
       merge(cells)
       // 请求过但一个批都没提到的键(理论上不该有)也要出在途表,否则它会被永久扣住。
       planner = settleWave(planner, [...settled, ...claimed])
-      // A carried value read at this cursor covers its key's dirty mark as a read of its own would.
-      if (carried.length > 0) {
-        const dirty = new Map(planner.dirty)
-        for (const [family, id] of carried) {
-          const key = entityKey(family, id), needed = dirty.get(key)
-          if (needed && compareStamp(needed, cursor) <= 0) dirty.delete(key)
-        }
-        planner = { dirty, inflight: planner.inflight }
-      }
+      planner = settleCarriedReads(planner, carried, cursor)
 
       const missing = [...missingDependencies(cache, viewerId, settled, source.members), ...incompleteTouched(settled)]
       if (missing.length === 0) continue
@@ -594,6 +573,37 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     planner = observeKeys(planner, cache, keys, cursor)
   }
 
+  const startBatch = async (): Promise<ChatItem[] | null> => {
+    const { batch, snapshot: wantsSnapshot, signal: batchSignal } = open!
+    open = null // 开跑即关批
+    // 排队期间前一批已经建好了快照 ⇒ 这一批只剩它折进来的增量,连键集合那一读都不必发。
+    const isSnapshot = wantsSnapshot && snapshotAt === null
+    const trigger = isSnapshot ? [...new Set(['hydrate', ...batch.trigger])] : [...batch.trigger]
+    let keysetRequests = 0
+    if (isSnapshot) {
+      await observeSnapshotKeys(batch.head, batchSignal)
+      keysetRequests = 1
+    } else if (planner.dirty.size === 0 && unpublished.size === 0) {
+      // 排队期间上一批把这些键一起排掉了(共享脏位)⇒ 这一批无事可做。
+      log.info({ trigger, head: batch.head }, 'chat projection wake covered')
+      return null
+    }
+    const { keys } = await runWaves(batch.head, batchSignal, { trigger, from: batch.from, requests: keysetRequests })
+    // #2548 a group read as archived leaves the list below; say so first, for whoever lists it from another source.
+    for (const key of keys) {
+      if (!key.startsWith('chat:')) continue
+      const chat = cache.get(key)?.value as { kind?: unknown; status?: unknown } | null | undefined
+      if (chat?.kind === 'group') noteGroupArchived(key.slice('chat:'.length), chat.status === 'archived')
+    }
+    await ingestMessages(viewerId, { writes: messageAccessWrites(cache, viewerId, keys), revisions: [] })
+    // A newer queued batch owns these unread keys. Publishing this older snapshot
+    // would mistake an unobserved conversation for a removed one.
+    if ([...planner.dirty.values()].some((stamp) => compareStamp(stamp, batch.head) > 0)) return null
+    // 快照成功 ⇒ 这个游标上有了完整快照;失败时 runWaves 已经抛出,这行不会执行(戳不前进)。
+    if (isSnapshot) snapshotAt = batch.head
+    return isSnapshot ? republish(true) : keys.length > 0 ? republish() : null
+  }
+
   /**
    * 一次推进 = 一批。快照与增量走的是**同一个调度器**:同一时刻至多一次推进在跑
    * (并发推进会让同一个键被两发,违 I2),还没开跑的批把后来的到达折进来(批单飞)。
@@ -613,36 +623,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       if (inflight) return inflight
       log.info({ trigger: arrival.trigger, head: arrival.head }, 'chat projection wake covered')
       return Promise.resolve(null)
-    }
-    const startBatch = async (): Promise<ChatItem[] | null> => {
-      const { batch, snapshot: wantsSnapshot, signal: batchSignal } = open!
-      open = null // 开跑即关批
-      // 排队期间前一批已经建好了快照 ⇒ 这一批只剩它折进来的增量,连键集合那一读都不必发。
-      const isSnapshot = wantsSnapshot && snapshotAt === null
-      const trigger = isSnapshot ? [...new Set(['hydrate', ...batch.trigger])] : [...batch.trigger]
-      let keysetRequests = 0
-      if (isSnapshot) {
-        await observeSnapshotKeys(batch.head, batchSignal)
-        keysetRequests = 1
-      } else if (planner.dirty.size === 0 && unpublished.size === 0) {
-        // 排队期间上一批把这些键一起排掉了(共享脏位)⇒ 这一批无事可做。
-        log.info({ trigger, head: batch.head }, 'chat projection wake covered')
-        return null
-      }
-      const { keys } = await runWaves(batch.head, batchSignal, { trigger, from: batch.from, requests: keysetRequests })
-      // #2548 a group read as archived leaves the list below; say so first, for whoever lists it from another source.
-      for (const key of keys) {
-        if (!key.startsWith('chat:')) continue
-        const chat = cache.get(key)?.value as { kind?: unknown; status?: unknown } | null | undefined
-        if (chat?.kind === 'group') noteGroupArchived(key.slice('chat:'.length), chat.status === 'archived')
-      }
-      await ingestMessages(viewerId, { writes: messageAccessWrites(cache, viewerId, keys), revisions: [] })
-      // A newer queued batch owns these unread keys. Publishing this older snapshot
-      // would mistake an unobserved conversation for a removed one.
-      if ([...planner.dirty.values()].some((stamp) => compareStamp(stamp, batch.head) > 0)) return null
-      // 快照成功 ⇒ 这个游标上有了完整快照;失败时 runWaves 已经抛出,这行不会执行(戳不前进)。
-      if (isSnapshot) snapshotAt = batch.head
-      return isSnapshot ? republish(true) : keys.length > 0 ? republish() : null
     }
     const settled = tail.then(startBatch, startBatch)
     open = { batch: arrival, snapshot, signal, settled }
@@ -966,6 +946,42 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     },
   }
   return owner
+}
+
+type CarriedRead = readonly [EntityFamily, string, unknown]
+
+function projectionWaveCells(
+  results: ReadonlyArray<readonly [EntityFamily, Map<string, unknown>]>,
+  carried: readonly CarriedRead[],
+  cursor: string,
+) {
+  const cells: Array<readonly [EntityKey, Cell]> = []
+  const settled: EntityKey[] = []
+  for (const [family, byId] of [...results, ...carried.map(([family, id, value]) => [family, new Map([[id, value]])] as const)]) {
+    for (const [id, value] of byId) {
+      const key = entityKey(family, id)
+      // A read can observe a personal action newer than the wake requesting
+      // it. Preserve that authority against a delayed older receipt.
+      const observed = family === 'membership' ? (value as MembershipValue | null)?.personal_state_observed_revision : undefined
+      if (observed) assertRevision(observed, 'personal membership observation')
+      const stamp = observed && compareStamp(observed, cursor) > 0 ? observed : cursor
+      cells.push([key, { value: (value ?? null) as Cell['value'], stamp }])
+      settled.push(key)
+    }
+  }
+  return { cells, settled }
+}
+
+function settleCarriedReads(planner: PlannerState, carried: readonly CarriedRead[], cursor: string): PlannerState {
+  if (carried.length === 0) return planner
+// A carried value read at this cursor covers its key's dirty mark as a read of its own would.
+  const dirty = new Map(planner.dirty)
+  for (const [family, id] of carried) {
+    const key = entityKey(family, id), needed = dirty.get(key)
+    if (needed && compareStamp(needed, cursor) <= 0) dirty.delete(key)
+  }
+  return { dirty, inflight: planner.inflight }
+
 }
 
 export function membershipValue(row: Record<string, unknown>): Record<string, unknown> {
