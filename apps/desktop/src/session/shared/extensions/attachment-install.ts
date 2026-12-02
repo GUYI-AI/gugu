@@ -156,7 +156,8 @@ export function replaceableFromChat(origin: AppOrigin | undefined): boolean {
 
 export function attachmentInstallPlan(args: AttachmentInstallRequest): AttachmentInstallPlan {
   const plan = clickedPlan(args);
-  // F66: Unasked installs require a newer version of the same App with no new permissions.
+  // 摩擦单 F66 (主人 10-01): what nobody clicked for goes in only as an update — of the App of this identity installed
+  // here, to a later version, asking nothing new. Anything else waits for the person's click on the card.
   const { candidate, installed } = args;
   const update = plan.kind === 'install' && installed !== undefined && compareExtensionVersions(candidate.version, installed.manifest.version) > 0;
   return !args.unasked || update ? plan : { kind: 'held' };

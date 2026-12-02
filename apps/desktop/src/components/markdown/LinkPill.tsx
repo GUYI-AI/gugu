@@ -151,6 +151,7 @@ function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProp
   const reading = useReplica(messageById, messageId ? [messageId] : null)
   const message = () => {
     const data = reading.state === 'value' ? reading.value : null
+    // The same checks as opening the link (useLinkNavigation): a live message in that chat.
     const row = data && data.chat_id === chatId && !data.retracted_at ? data : null
     const unavailable = refreshFailure(reading) !== null || (reading.state === 'value' && !row)
     // A failed refresh keeps a previously read message's name, greyed.
@@ -167,11 +168,14 @@ function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProp
       return { label: unavailable ? t('linkPill.chatUnavailable') : children, icon: null, unavailable, open: onClick }
     }
     const peer = listed.peer_user_id ? identitiesById[listed.peer_user_id] : undefined
+    // A direct chat is named by the one on the other side, as the chat list names it.
     const label = listed.kind === 'group' || listed.kind === 'topic' ? listed.name : peer?.display_name ?? listed.name
+    // A group, a topic, a direct chat with a person or with an agent: the glyph the kind is drawn with, never a face.
     const icon = listed.kind === 'topic' ? TOPIC_MARK : listed.kind === 'group' ? GROUP_MARK : peer?.type === 'agent' ? AGENT_MARK : PERSON_MARK
     return { label, icon, unavailable: false, open: onClick }
   }
   const { label, icon, unavailable, open } = messageId ? message() : chat()
+  // A chat the reader is in previews its last messages on hover (no native tooltip over it); a message link names its message already.
   const previewed = messageId ? undefined : joined
   const preview = useChatPreviewHover(chatLinkPreviewCard, previewed, 'bottom')
   return <>

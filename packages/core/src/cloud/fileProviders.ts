@@ -208,7 +208,8 @@ export function cloudFileProviders(deps: {
   const read = async (revision: FileRevision, context: FileContext, encrypted: boolean, destination?: FileSink): Promise<FileBytes> => {
     const ref = revisionRef(context.ref, revision)
     const size = encrypted ? ciphertextSize(revision.size_bytes) : revision.size_bytes
-    // Older servers omit the combined lease and version acknowledgement.
+    // A server that knows `download_request_id` answers `download` (the lease, once the copy is ready) and checks the
+    // version in the read acknowledgement, which a read for display does not wait for. Older servers answer neither.
     let lease: Download | undefined, combined = false, direct = false
     const waitForTransfer = () => withBoundedOperation(600_000, () => new Error('File device is unavailable or its transfer timed out'), async timeout => {
       const waiting = { ...context, signal: anySignal([context.signal, timeout]) }
@@ -300,6 +301,7 @@ export function cloudFileProviders(deps: {
         if (current.status !== 'ready') throw new FileReadRevokedError(current.status === 'gone' || current.status === 'expired' ? current.status : 'access')
         if (current.sha256 !== revision.sha256 || current.size_bytes !== revision.size_bytes || !sameLegacyObject(revision, current)) throw new FileReadRevokedError('revision')
       }
+      // Bounded, so a stalled request cannot keep a shown read up; one retry for a transient failure, never for a refusal.
       const acknowledgeVersion = (downloadId: string) => withBoundedOperation(ACKNOWLEDGEMENT_MS, () => new Error('File read acknowledgement timed out'), async timeout => {
         const acknowledging = { ...context, signal: anySignal([context.signal, timeout]) }
         for (let attempt = 0; ; attempt++) {

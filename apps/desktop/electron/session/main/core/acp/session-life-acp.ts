@@ -166,7 +166,11 @@ async function acpStartInput(attempt: AcpAttempt, workspace: Workspace): Promise
   const input = acpStartInputFor(session, workspace.workspaceId, workspace.path);
   if (fork) return { input: { ...input, sessionId, sourceSessionId: fork.parentId,
     forkFromProviderSessionId: fork.forkFromProviderSessionId, providerSessionId: null } };
-  // A billing-route switch forks the recorded native id while keeping the identity and resume lifecycle.
+  /**
+   * A billing-route switch left this conversation's native session to be forked onto the new route (descriptor
+   * `sourceChangeSession: 'fork'`): the start forks it as the same agent instead of resuming it. Still a resume of this
+   * conversation for everything else (identity, capabilities, history facts), so the lifecycle stays `resume`.
+   */
   const source = session.forkOnStartProviderSessionId;
   if (source && source === session.providerSessionId) return { input: { ...input, forkFromProviderSessionId: source, forkKeepsAgent: true } };
   return { input: session.providerSessionId == null && session.forkFromProviderSessionId
@@ -186,7 +190,9 @@ async function bindAcpIdentity(attempt: AcpAttempt): Promise<BoundIdentity> {
     return { kind: 'bound', agentUserId };
   }
   if (!row.workspaceId) throw new Error(`Session ${sessionId} has no workspace`);
-  // A queued delivery can start the session before anything has mounted this workspace.
+  // Read-only: the same path the workspace stage will mount (bootstrap mounts exactly this row's path), from its
+  // persisted record. The in-memory registry holds it only once mounted: after a restart, a session no page has
+  // opened is first started by a delivery, before anything mounted it.
   const cwd = persistedWorkspacePath(row.workspaceId);
   if (!cwd) throw new Error(RETIRED_REMOTE_WORKSPACE_MESSAGE);
   attempt.facts = await readSessionInjectionFacts({ sessionId });
@@ -211,7 +217,9 @@ async function bindAcpCapabilities(attempt: AcpAttempt, have: Have<'capabilities
     return lease<Capabilities>({ injection, facts: attempt.facts }) as CapabilityGrant;
   } catch (error) {
     signal.throwIfAborted();
-    // Prefer an earlier platform ticket failure. A pending ticket keeps startup waiting until resolved or stopped.
+    // The ticket was asked first: when the backend is down both fail, and the ticket's reason (unreachable,
+    // refused, membership) is the one the page can say and act on. A ticket that never answers keeps this start
+    // waiting, as the platform stage would: visible, and a stop is not held by it (session-life untilAborted).
     const ticketFailure = attempt.platformPreparation ? await attempt.platformPreparation.then(() => null, (reason: unknown) => reason) : null;
     throw ticketFailure ?? error;
   }
@@ -230,7 +238,8 @@ function createAcpStages(attempt: AcpAttempt): AcpStages {
     },
     capabilities: (have, signal) => bindAcpCapabilities(attempt, have, signal),
     async platform(have): Promise<PlatformTicket> {
-      // This stage shows the platform connection while awaiting the ticket started during identity.
+      // The model-access ticket issued since identity is waited for here, in the stage that is the model service: the
+      // page says「正在连接咕咕模型服务」for exactly this wait, and a stop is not held by it (session-life).
       await attempt.platformPreparation;
       const { injection, facts: f } = read<Capabilities>(have.capabilities);
       const platform = await withEmdashPlatformInjection(
@@ -267,7 +276,10 @@ async function admitAcpChannel(attempt: AcpAttempt, have: Have<'channel'>, signa
   await persistAcpStartResult(command.input, result, {
     persistReturnedProviderSessionId, persistProviderSessionMissing, recordRuntimeForkOwnership,
   });
-  // Preserve typed remedies. A missing native session requires the person before another start.
+  // The runtime's typed reason travels whole (in `data`): the task page turns it back into its specific
+  // remedies (sign in, install, update, pick another model), the same as when a page started the runtime itself.
+  // The engine no longer has the session's record: no retry of the same start can bring it back, so later input
+  // waits for the person (a new engine session, or their retry once the record is back).
   if (!result.success) {
     throw Object.assign(new Error(`ACP session ${sessionId} did not start: ${result.error.message ?? result.error.type}`),
       { name: ACP_START_FAILED, data: JSON.stringify(result.error),
@@ -283,11 +295,13 @@ async function admitAcpChannel(attempt: AcpAttempt, have: Have<'channel'>, signa
     .catch((error: unknown) => log.error('Human tool results could not resume', { sessionId, error: String(error) }));
   void persistSessionMcpServers(sessionId, command.input.providerId, command.input.cwd, f.mcpDisabledServers, injection.extensionDelivery);
   const previous = fork ? null : knownAcpRow(attempt).providerSessionId ?? null;
-  // A route switch consumes the mark by writing a new native session id.
+  // A route-switch fork is a new native id carrying the conversation; how much of it the session itself says. Its
+  // pending mark names the source id, which is no longer the recorded one, so it is spent (see routeSwitchForkSource).
   const nativeSession = previous === null ? null
     : command.input.forkKeepsAgent ? 'route-switched'
       : result.data.providerSessionId === previous ? 'preserved' : 'replaced';
-  // Antigravity needs the tools listed before admission. Stop cancels the wait.
+  // Gugu's tools arrive only once this engine has connected and listed them (Antigravity): nothing is sent into the
+  // channel before that. A stop ends the wait at once.
   if (injection.awaitToolsListed && !signal.aborted) {
     await Promise.race([injection.awaitToolsListed(),
       new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }))]);

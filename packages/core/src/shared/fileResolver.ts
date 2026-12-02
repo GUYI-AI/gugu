@@ -168,6 +168,7 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
   local?: Awaited<ReturnType<FileProviders['local']>>, destination?: FileSink): Promise<FileBytes> {
   const consume = async (source: FileBytes) => {
     if (!destination) return source
+    // A copy written to a sink cannot be taken back: it waits for the read acknowledgement.
     try { await source.acknowledged; return await copyVerifiedFile(revision, source, destination, context.signal) }
     finally { await source.dispose() }
   }
@@ -212,6 +213,7 @@ export function createFileResolver(providers: FileProviders) {
     context.signal = anySignal([options.signal, cancellation.signal])
     return snapshot()
 
+    /** Resolving metadata never signs or reads. The first byte read opens exactly one authorized snapshot. */
     function snapshot(): FileHandle | ResolvedPreview {
       let disposed = false
       let opened: Promise<FileBytes> | undefined
@@ -219,6 +221,11 @@ export function createFileResolver(providers: FileProviders) {
         context.signal?.throwIfAborted()
         if (disposed) throw new Error('File handle is disposed')
       }
+      /**
+       * Bytes of a version the caller knew, read here without asking: the one question, whether that version still stands.
+       * Asked once, at the handle's start, under no reader's signal: a page closed or a handle let go before the answer
+       * still hears a refusal.
+       */
       const standing = kept ? confirmKnownRevision() : undefined
       standing?.catch(() => undefined)
       const open = async (): Promise<FileBytes> => kept ? { ...kept, acknowledged: standing } : openFileBytes(providers, revision, context, local)
@@ -226,6 +233,7 @@ export function createFileResolver(providers: FileProviders) {
         try {
           check()
           if (file.size !== revision.size_bytes) throw new Error('File snapshot size changed')
+          // Only a reader that can take its display down reads before the acknowledgement; this machine's own bytes are read.
           if (!options.showFirst && !kept) { await file.acknowledged; check() }
           return file
         } catch (error) { await file.dispose(); throw error }
@@ -252,7 +260,7 @@ export function createFileResolver(providers: FileProviders) {
           check()
           if (!providers.preview) throw new Error('File preview is unavailable')
           const load = () => providers.preview!(revision, context, get).then(content => { check(); return content })
-          // Video range requests may need a fresh short-lived URL.
+          // A video may request a new short lease after a late Range request expires; never extend a signed URL.
           return revision.source === 'managed-object' && revision.content_type.startsWith('video/') ? load() : image ??= load()
         } }
       }
@@ -280,6 +288,8 @@ export function createFileResolver(providers: FileProviders) {
     }
 
     async function authorizeSnapshot() {
+      // A message supplies display metadata only. Full-file reads always re-resolve authorization.
+      // An expired row without a preview may be one a client before previews parsed and stored: it is asked again.
       const projected = options.purpose === 'preview' && !(options.metadata?.status === 'expired' && !options.metadata.preview) ? options.metadata : undefined
       if (projected && projected.status !== 'ready') return { metadata: projected, kept: null }
       if (projected && 'item_id' in ref && (projected.revision.item_id !== ref.item_id

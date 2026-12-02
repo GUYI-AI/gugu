@@ -12,7 +12,10 @@ export type PendingPrompt = {
   files?: readonly import('@gugu/session-core/session-record/contract').TurnFileRef[];
   /** The comments sent with it, drawn as its turn will draw them. */
   annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[];
-  /** `PromptInput.sentAt` preserves the optimistic turn's clock and day when native history takes over. */
+  /**
+   * 发出的时刻:这一轮唯一的计时起点。真的那一轮开出时带着同一个时刻(`PromptInput.sentAt`),交接时计时不回跳、
+   * 那句话也不跳(同一天)。
+   */
   sentAt?: number;
   /** A host queue row: new history (a seed while the session attaches) does not take it, only its own turn does. */
   held?: boolean;
@@ -59,7 +62,8 @@ function positionInTurn(position: PendingPrompt['position'], turn: TranscriptTur
   const mapped = anchor?.startsWith(original + ':') ? turn.id + anchor.slice(original.length) : anchor;
   const mappedPosition = { ...position, turnId: turn.id, afterItemId: mapped };
   if (position.referenceId) return turn.referenceId === position.referenceId ? mappedPosition : undefined;
-  // Replay without referenceId requires the original session, clock and rewritten item id.
+  // Older/replayed turns lack referenceId. Require the same session, original clock and existing
+  // rewritten anchor; the caller rejects ambiguous matches rather than guessing a store sequence.
   const marker = original.lastIndexOf(':turn:');
   const session = marker < 0 ? undefined : original.slice(0, marker + 6);
   const has = (items: readonly ChatItem[]): boolean => items.some(item => item.id === mapped || (item.kind === 'tool-group' && has(item.children)));
@@ -220,7 +224,8 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
     if (match) { bindings.set(`${match.turnId}\0${match.itemId}`, input); remembered?.set(input.id, match); }
     else if (!known) waiting.push(input);
   }
-  // Keep an injected input at its native boundary if the turn commits before its echo arrives.
+  // A turn can finish before the provider echoes its injected message. Keep the same boundary
+  // when it moves into the committed tier, rather than returning all its tools to the old head.
   const inserted = new Map<TranscriptTurn, PendingPrompt[]>();
   const remaining = waiting.filter(input => {
     const matches = input.position?.withinTurn ? committed.filter(turn => positionInTurn(input.position, turn)) : [];

@@ -160,7 +160,7 @@ export function useCreateSessionCallback({
       !!selectedProjectId
       && hasTurnContent
       && state.isValid
-      // No agent selected is a valid composer state, but it cannot create a session.
+      // 「还没选智能体」不是错误。未选 agent 时也必须挡住建任务。
       && !!initialSession.provider
       && !initialSession.providerError
       && !!getSessionManagerStore(selectedProjectId)

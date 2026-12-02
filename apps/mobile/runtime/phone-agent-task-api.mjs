@@ -20,7 +20,8 @@ export function phoneTaskInputReceipt(store, ownerId, agentUserId, input) {
   return existing.agentUserId === agentUserId && existing.inputFingerprint === inputFingerprint(input.text, input.files ?? [], input.requiresCompleteFiles, input.expectedFileDigests, input.annotations ?? []) ? 'accepted' : 'uncertain'
 }
 
-/** Both taskhost transports share this API. Only a native UI command can approve a phone operation. */
+/** Task-page methods share the native and remote taskhost.call transport. No DM or workspace
+ * pipe is needed; only a Java-originated native UI command may approve a phone operation. */
 export function createPhoneTaskApi({ ownerId, store, models, timelines, actions, findSession, verifyAgent, admit, publish, interrupt, turnFiles }) {
   const admitting = new Map()
   const send = async (input, requestId) => {
@@ -45,7 +46,8 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
       const existing = store.state.jobs[id]
       if (existing) {
         if (existing.inputFingerprint !== fingerprint) throw new SessionInputAdmissionError('同一个发送请求不能更换任务内容，请先重试原消息', 'uncertain', 'invalid_args')
-        // A replay confirms custody after persistence even if permission changed after a lost ACK.
+        // Replays confirm existing custody, even if permission was revoked after a lost ACK.
+        // A prior save may have failed after entering memory; acknowledge only after it succeeds.
         existing.clientMessageId ||= clientId
         await store.save()
       } else {
@@ -95,7 +97,8 @@ export function createPhoneTaskApi({ ownerId, store, models, timelines, actions,
     if (!input || typeof input !== 'object') throw failure('invalid_args', '手机任务请求缺少参数')
     if (method === 'sessionSend') return { value: await send(input, requestId) }
     const agent = findSession(input.conversationId)
-    // Timeline reads use their own phone-data and history-clear proofs even if the live identity moved.
+    // The owner-scoped local record remains readable after the live identity moves or is
+    // unavailable. Timeline methods still enforce their phone-data and history-clear proofs.
     const read = timelineReads[method]
     if (read) return { value: await timelines[read](agent, input) }
     await verifyAgent(agent.agentUserId)

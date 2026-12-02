@@ -300,6 +300,8 @@ export function createEmdashPtySessionpageTeardown(deps: EmdashPtySessionpageTea
       // controlled platform restart. Carry the retiring generation explicitly so that a
       // restart release cannot be mistaken for final session end and forget the recovery
       // target before the replacement owner is admitted.
+      // Settle and revoke any platform token this session held; leaving it alive would keep
+      // billing a session that no longer exists.
       settlePlatform: () => sessionpagePlatformHooks.release(sessionId, platformCredentialGenerationForSession(sessionId) ?? undefined),
       restoreCompatibilityOwner: () => {
         // claude 会话结束也要摘登记:否则下次投递会打给一个已经不存在的会话,报的还是 claude 的错、

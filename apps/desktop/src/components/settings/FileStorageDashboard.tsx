@@ -214,7 +214,8 @@ function storageLoading(failed: string, load: () => void, t: TFunction<'settings
     ? <SettingsGroup title={t('fileStorage.dashboard.title')}>
         <SettingsRow description={failed} control={<Button variant="secondary" size="sm" onClick={load}>{t('fileStorage.retry')}</Button>} />
       </SettingsGroup>
-    // Mirror the usage header and legend so loading leaves their space reserved.
+    // Not read yet: the usage line's own rows (total and button, bar, legend), each a placeholder its height, so the line
+    // lands without moving the settings below; the list of expiring files comes only with files.
     : <div aria-busy="true" data-testid="file-storage-loading">
         <div className="flex items-end justify-between gap-4">
           <Unknown className="h-7 w-24" />
