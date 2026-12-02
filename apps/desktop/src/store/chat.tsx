@@ -39,8 +39,8 @@ import { isChatOnScreen, isChatShown, isAppActive, useWatchAppActive } from '../
 import { useMessageReadFailures, useMessageSnapshotEpochs } from './chatMessageReads'
 import { useChatLine, type ChatConversationAccess } from './useChatConversation'
 import { useActiveChatTransitionState } from './activeChatTransition'
-import { fetchChatHistoryPage, restoreChatHistoryAnchor, fetchThreadMessages, openConversationWindow, useChatWindowCache, type WindowObserver } from './chatWindowPublication'
-import { INITIAL_PAGE, maxMainlineSeq } from './chatMessageWindow'
+import { fetchChatHistoryPage, restoreChatHistoryAnchor, fetchThreadMessages, openConversationWindow, refreshConversationWindow, useChatWindowCache, type WindowObserver } from './chatWindowPublication'
+import { maxMainlineSeq } from './chatMessageWindow'
 import { seedCacheFromDisk } from './chatDiskWindow'
 import type { ChatItem, MessageItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import {
@@ -334,16 +334,8 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const refreshMessages = useCallback(async (chatId = activeChatIdRef.current ?? undefined) => {
     if (!chatId || !userId) return
     const epoch = getMessageSnapshotEpoch(chatId)
-    revalidateInFlightRef.current.add(chatId)
-    try {
-      const [msgs, readSeqs] = await trackMessageRead(chatId, Promise.all([
-        chatService.getMessages(chatId, userId, 'initialLoad', INITIAL_PAGE),
-        chatService.getOtherMembersReadSeqs(chatId, userId),
-      ]))
-      applyMessagesSnapshot(chatId, msgs, readSeqs, epoch)
-    } finally {
-      revalidateInFlightRef.current.delete(chatId)
-    }
+    return refreshConversationWindow({ chatId, userId, revalidating: revalidateInFlightRef.current, track: trackMessageRead,
+      commit: (msgs, readSeqs) => { applyMessagesSnapshot(chatId, msgs, readSeqs, epoch) } })
   }, [applyMessagesSnapshot, getMessageSnapshotEpoch, trackMessageRead, userId])
 
   const loadHistoryPage = useCallback(async (direction: 'older' | 'newer' | 'latest', chatId = activeChatIdRef.current, viewport?: ConversationViewport) => {

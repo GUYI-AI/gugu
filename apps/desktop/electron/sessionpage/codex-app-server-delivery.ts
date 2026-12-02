@@ -96,6 +96,12 @@ function codexTurnSignInRequired(message: Pick<RpcMessage, 'method' | 'params'>)
 }
 
 export type CodexThreadModel = { model: string; modelProvider: string }
+export type CodexThreadRecord = { providerSessionId: string; path: string }
+
+function observeCodexRecord(value: unknown, report?: (record: CodexThreadRecord) => void): void {
+  const thread = (value as { thread?: { id?: unknown; path?: unknown } })?.thread
+  if (typeof thread?.id === 'string' && typeof thread.path === 'string') report?.({ providerSessionId: thread.id, path: thread.path })
+}
 
 /** Only native thread responses/settings are evidence of the model actually selected. */
 function codexThreadModel(value: unknown): CodexThreadModel | null {
@@ -122,6 +128,7 @@ interface CodexAppServerRuntimeOptions {
   /** codex 给这条 thread 起了名(见 `observeThreadName`)。 */
   onThreadName?: (name: string) => void
   onThreadModel?: (model: CodexThreadModel) => void
+  onThreadRecord?: (record: CodexThreadRecord) => void
 }
 
 const trackedCodexAppServerSessions = new Set<CodexAppServerSession>()
@@ -978,6 +985,7 @@ export async function openCodexThread(
   config?: Readonly<Record<string, unknown>>,
   threadStart?: Readonly<Record<string, unknown>>,
   onThreadModel?: (model: CodexThreadModel) => void,
+  onThreadRecord?: (record: CodexThreadRecord) => void,
 ): Promise<string> {
   const method = forkFromThreadId
     ? 'thread/fork'
@@ -996,6 +1004,7 @@ export async function openCodexThread(
     : resumeThreadId ? { threadId: resumeThreadId, ...startFields }
       : { cwd, ...instructions, ...startFields }
   const started = (await client.rpc(method, params)) as { thread: { id: string } }
+  observeCodexRecord(started, onThreadRecord)
   const model = codexThreadModel(started)
   if (model) onThreadModel?.(model)
   return started.thread.id
@@ -1131,6 +1140,7 @@ export class CodexAppServerSession {
   private readonly onThreadIdChanged?: (threadId: string) => Promise<void>
   private readonly onThreadName?: CodexAppServerRuntimeOptions['onThreadName']
   private readonly onThreadModel?: CodexAppServerRuntimeOptions['onThreadModel']
+  private readonly onThreadRecord?: CodexAppServerRuntimeOptions['onThreadRecord']
   /** 新建与重开都给 TUI 的 `-c`:模型窗口 + 工作目录的按次信任(codexTuiSessionConfigArgs)+ 模型目录。 */
   private modelMetadataArgs: string[] = []
   /** 新建与重开都给 TUI 的 code mode 直接命名空间(codexTuiDirectOnlyArgs);resume 那条放进子命令里。 */
@@ -1216,6 +1226,7 @@ export class CodexAppServerSession {
     this.onThreadIdChanged = runtimeOptions.onThreadIdChanged
     this.onThreadName = runtimeOptions.onThreadName
     this.onThreadModel = runtimeOptions.onThreadModel
+    this.onThreadRecord = runtimeOptions.onThreadRecord
     this.sessionId = runtimeOptions.sessionId ?? agentKey
     this.productSessionId = runtimeOptions.sessionId ?? null
     this.pidfileEnabled = runtimeOptions.sessionId !== undefined
@@ -1483,6 +1494,7 @@ export class CodexAppServerSession {
     // 刚被 TUI 新建的 thread 还没落盘,resume 认不到 —— 先写盘;TUI resume 进来的本就在盘上。
     if (opts.materialize) await client.rpc('thread/section/move', { threadId, sectionId: null })
     const resumed = await client.rpc('thread/resume', { threadId })
+    observeCodexRecord(resumed, this.onThreadRecord)
     const model = codexThreadModel(resumed)
     if (model) this.onThreadModel?.(model)
     this.threadMaterialization = 'materialized'
@@ -1850,6 +1862,7 @@ export class CodexAppServerSession {
         opts?.threadConfig,
         opts?.threadStart,
         this.onThreadModel,
+        this.onThreadRecord,
       )
       this.threadMaterialization = opts?.forkFromThreadId || opts?.resumeThreadId
         ? 'unknown'

@@ -354,7 +354,10 @@ export class AcpChatStore {
     const historyMachine = machineRegistry.machineOf(sessionId);
     this._history = runtimeView ? null : historyMachine
       ? new RemoteTimelineFeed(sessionId, historyMachine, historyChanged, historyFailed)
-      : new AcpTimelineFeed(sessionId, historyChanged, historyFailed, () => this._sessionRecord()?.providerId === 'codex');
+      : new AcpTimelineFeed(sessionId, historyChanged, historyFailed, () => this._sessionRecord()?.providerId === 'codex', () => {
+        // A resume gave an old session its record: finish opening history and restore the runtime watch together.
+        void this._open();
+      });
     if (this._history) this.hostSettlements = this._history.state.settlements;
     registerSessionCommands(runtimeSessionId, () =>
       this.commands.map((command) => command.name)

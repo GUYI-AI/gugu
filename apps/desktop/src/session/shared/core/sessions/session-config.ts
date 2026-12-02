@@ -174,6 +174,8 @@ const libraryMcpFields = {
 };
 
 const ptyConfigV1 = z.object({
+  /** Native record location, bound to the thread that reported it. */
+  nativeRecord: z.object({ providerSessionId: z.string(), path: z.string() }).optional(),
   subscriptionConnectionId: z.string().optional(),
   version: z.literal('1'),
   type: z.literal('pty'),
@@ -187,6 +189,7 @@ const ptyConfigV1 = z.object({
 });
 
 const acpConfigV1 = z.object({
+  nativeRecord: z.object({ providerSessionId: z.string(), path: z.string() }).optional(),
   subscriptionConnectionId: z.string().optional(),
   version: z.literal('1'),
   type: z.literal('acp'),

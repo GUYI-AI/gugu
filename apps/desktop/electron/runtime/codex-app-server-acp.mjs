@@ -2496,6 +2496,12 @@ function markThreadEstablished(opened) {
 }
 
 /** @param {ThreadOpened} opened */
+function nativeRecordMeta(opened) {
+  const path = opened?.thread?.path
+  return typeof path === 'string' && path ? { guguTranscript: { providerSessionId: sessionId, path } } : {}
+}
+
+/** @param {ThreadOpened} opened */
 function currentThreadProfile(opened) {
   return opened?.activePermissionProfile ?? opened?.thread?.activePermissionProfile
 }
@@ -2519,6 +2525,7 @@ async function replyOpenedSession(id, opened, params, requestedPermission, inclu
   const models = await modelCatalogOnce()
   respond(id, {
     sessionId,
+    _meta: nativeRecordMeta(opened),
     ...(includeInitialCommands ? { availableCommands: CODEX_OWN_COMMANDS } : {}),
     configOptions: threadConfigOptions(opened?.configOptions, responseModes, selectedModel, selectedEffort, models),
   })
@@ -2625,7 +2632,7 @@ async function resumeAcpSession(id, params) {
   if (resumedTurnId) beginCycle(resumedTurnId)
   sessionUpdate({ sessionUpdate: 'state_update', state: resumedTurnId ? 'running' : 'idle' })
   const configOptions = threadConfigOptions(resumed?.configOptions, responseModes, resumedModel, resumedEffort, models)
-  replyWithResumedHistory(id, { configOptions }, historyStatus)
+  replyWithResumedHistory(id, { _meta: nativeRecordMeta(resumed), configOptions }, historyStatus)
   if (routeSwitchNoticeFor === sessionId) {
     routeSwitchNoticeFor = null
     sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: ROUTE_SWITCH_SUMMARY_NOTICE })
@@ -2636,7 +2643,7 @@ async function resumeAcpSession(id, params) {
 }
 
 /** @typedef {Awaited<ReturnType<typeof replayHistoryWithinBudget>> | {status: 'omitted'}} ReplayStatus */
-/** @param {RpcId} id @param {{configOptions: ConfigOptions}} setup @param {ReplayStatus} historyStatus */
+/** @param {RpcId} id @param {{_meta: ReturnType<typeof nativeRecordMeta>, configOptions: ConfigOptions}} setup @param {ReplayStatus} historyStatus */
 function replyWithResumedHistory(id, setup, historyStatus) {
   // The thread and settings did recover. Keep those facts while refusing to claim known history.
   if (historyStatus.status === 'unknown') {

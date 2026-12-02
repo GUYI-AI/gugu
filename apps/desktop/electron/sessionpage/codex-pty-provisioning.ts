@@ -4,6 +4,7 @@
 // Attaching during a turn leaves the TUI marked busy and breaks rewind, including after PTY respawn.
 // Idle delivery queues a turn, running delivery steers it. The app-server owns process-level settings.
 // Startup failures surface to the caller. Other providers keep their own PTY commands.
+import { observeSessionRecordLocation } from '@main/core/sessions/session-record-location'
 import type { Materialization, SessionAutonomyCapability, SessionModelCapability } from '../capability-bundle'
 import { resolveSessionPermissionMode, type GuguPermissionMode } from '@gugu/session-core/acp'
 import { createLogger } from '../lib/logger'
@@ -411,6 +412,7 @@ async function launchCodexPty(
     {
       sessionId: info.sessionId,
       onThreadIdChanged: info.onProviderSessionId,
+      onThreadRecord: ({ providerSessionId, path }) => observeSessionRecordLocation(info.sessionId, 'codex', providerSessionId, path),
       ...(tmuxBackendName ? { tmuxBackendName } : {}),
       ...(tmuxBackendDepsForTest ? { tmuxBackendDeps: tmuxBackendDepsForTest } : {}),
       onThreadName: info.onHarnessTitle,
