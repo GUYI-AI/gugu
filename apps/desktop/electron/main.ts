@@ -1228,7 +1228,7 @@ const recordDeviceSleep = createDesktopSleepRecorder(loadEmdashBridge)
 // 顶级错误,App 直接拒绝启动并显式报错——❌ 半残运行(聊天活着、会话页永远转)。
 // 诊断日志必须先打(冒烟/CI 靠 FAILED 行断言)再退。错误框挂在主窗口上、不堵主线程,被导航打断的不算
 // (sessionpage/fatal-boot.ts)。
-const fatalBootDeps: FatalBootDeps = { title: () => hostCopy().fatalBoot.title, window: () => mainWindow, dialog, exit: (code) => app.exit(code), log: createLogger('sessionpage') }
+const fatalBootDeps: FatalBootDeps = { copy: () => hostCopy().fatalBoot, userData: () => app.getPath('userData'), window: () => mainWindow, dialog, exit: (code) => app.exit(code), log: createLogger('sessionpage') }
 function fatalSessionpageBoot(err: unknown): void {
   showFatalSessionpageBoot(err, fatalBootDeps)
 }

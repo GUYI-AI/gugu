@@ -4,6 +4,14 @@ import { join, resolve } from 'node:path'
 export const APP_INSTALL_DIRECTORY = 'apps'
 const previousDirectory = 'task-extensions'
 
+/** Recognize only the failed forward rename. Other startup errors keep their original diagnostic. */
+export function isBlockedAppInstallMove(error: unknown, userData: string): boolean {
+  if (!(error instanceof Error)) return false
+  const { code, syscall, path, dest } = error as NodeJS.ErrnoException & { dest?: string }
+  return syscall === 'rename' && (code === 'EBUSY' || code === 'EPERM' || code === 'EACCES')
+    && path === join(userData, previousDirectory) && dest === join(userData, APP_INSTALL_DIRECTORY)
+}
+
 export function hasInstalledAppDirectory(userData: string): boolean {
   return [APP_INSTALL_DIRECTORY, previousDirectory].some((name) => lstatSync(join(userData, name), { throwIfNoEntry: false }) !== undefined)
 }

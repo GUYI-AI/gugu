@@ -29,6 +29,7 @@ const HOST_CATALOG = {
     teamPaymentTitle: '团队积分充值',
     fatalBoot: {
       title: '咕咕无法启动：任务页启动失败',
+      appDirectoryInUse: 'App 目录正被别的程序占用，没能移动。请关闭占用它的程序，然后重启 Gugu。',
     },
     /** 主进程答给界面、界面原样显示的那一句(electron/main.ts、model-access.ts、macDmgUpdater.ts)。 */
     hostErrors: {
@@ -214,6 +215,7 @@ const HOST_CATALOG = {
     teamPaymentTitle: 'Team credit payment',
     fatalBoot: {
       title: 'Gugu cannot start: the task page failed to start',
+      appDirectoryInUse: 'Gugu could not move the App directory because another program is using it. Close that program, then restart Gugu.',
     },
     hostErrors: {
       agentNotOnDevice: 'This agent does not run on this device.',
