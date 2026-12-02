@@ -182,7 +182,7 @@ async function withCodexAppServerAttempt<T>(ctx: Pick<AgentAuthContext, 'cli' | 
   const owned = spawnOwnedChild(binary, [...options.args ?? [], ...nativeCodexSessionArgs(env), 'app-server'], { env, stdio: 'pipe', onError: error => { failure = error; } });
   const child = owned.child;
   let stderrTail = '';
-  child.stderr.on('data', (chunk: Buffer) => {
+  child.stderr?.on('data', (chunk: Buffer) => {
     stderrTail = (stderrTail + chunk.toString('utf8')).slice(-8192);
     if (/refresh token.*(?:revoked|reused)|refresh_token_(?:revoked|reused)/i.test(stderrTail)) options.onAuthRevoked?.();
     if (/failed to refresh token/i.test(stderrTail)) options.onAuthRefreshFailure?.();

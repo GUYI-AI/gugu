@@ -127,7 +127,7 @@ export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean;
   const selectedLine = lines.findIndex((line) => line.kind === 'hit' && line.hit.id === selected)
   useEffect(() => {
     if (selectedLine >= 0) lineWindowRef.current?.scrollToIndex(selectedLine, { align: 'auto' })
-    else if (selectedId) list?.querySelector('[data-testid=global-search-name][aria-selected=true]')?.scrollIntoView({ block: 'nearest' })
+    else if (selectedId) list?.querySelector('[data-testid=global-search-name][aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' })
   }, [list, selectedId, selectedLine])
 
   const open = (hit: SearchHit, beside = false) => {
