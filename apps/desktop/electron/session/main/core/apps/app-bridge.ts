@@ -374,7 +374,7 @@ const cloudWatches = new Map<number, Map<string, () => void>>();
 
 async function watchCloud(caller: BridgeCaller, topic: unknown, event: unknown, on: boolean): Promise<void> {
   const key = `${String(topic)}\n${String(event)}`;
-  let mine = cloudWatches.get(caller.pageId);
+  const mine = cloudWatches.get(caller.pageId);
   if (!on) {
     mine?.get(key)?.();
     mine?.delete(key);
@@ -383,11 +383,8 @@ async function watchCloud(caller: BridgeCaller, topic: unknown, event: unknown, 
   if (mine?.has(key)) return;
   const { cloudForApp } = await import('@main/core/apps/app-send');
   const stop = cloudForApp.watch(cloudAppOf(caller), topic, event, (heard) => caller.hear({ type: 'cloudHeard', topic: String(topic), event: String(event), heard }));
-  if (!mine) {
-    mine = new Map();
-    cloudWatches.set(caller.pageId, mine);
-  }
-  mine.set(key, stop);
+  if (mine) mine.set(key, stop);
+  else cloudWatches.set(caller.pageId, new Map([[key, stop]]));
 }
 
 /**

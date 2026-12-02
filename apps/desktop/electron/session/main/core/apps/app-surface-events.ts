@@ -93,9 +93,8 @@ export function deliverToApp(
   event: ExtensionHostEvent,
   opened: OpenedPlace | null,
 ): { background: boolean; views: number } {
-  let background = false;
   const backgroundId = appBackgroundWebContentsId(appId);
-  if (backgroundId !== null) background = hearOn(backgroundId)(event);
+  const background = backgroundId !== null && hearOn(backgroundId)(event);
   let views = 0;
   if (opened) {
     const where = whereKey(opened);

@@ -55,9 +55,7 @@ export function createHostAppManagement(headlessServer: boolean) {
   }
 
   /** F14 (L7-b) Whether app_check can run here: its hidden page needs a window, and a Gugu server has none. */
-  function emdashAppCheckAvailable(): boolean {
-    return !headlessServer
-  }
+  const emdashAppCheckAvailable = () => !headlessServer
 
   return { runEmdashExtensionAction: runEmdashAppAction, emdashExtensionCheckAvailable: emdashAppCheckAvailable }
 }
