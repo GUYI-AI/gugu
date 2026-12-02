@@ -30,13 +30,11 @@ export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation
     setError(null)
     try {
       await decideGroupInvitation(invitation.id, accept)
-      if (accept) {
-        await refreshChats()
-      }
+      if (accept) await refreshChats()
       await refreshRequests()
     } catch (cause) {
       invitationLog.error({ invitationId: invitation.id, error: String(cause) }, 'group invitation decision failed')
-      setError(cause instanceof Error && (cause.message === 'Group member limit reached' || cause.message === 'member_limit_reached')
+      setError(cause instanceof Error && ['Group member limit reached', 'member_limit_reached'].includes(cause.message)
         ? t('groupInvitations.full')
         : messageForUser(cause))
     } finally {
@@ -46,27 +44,27 @@ export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation
   }
 
   // 同一种请求行(头像 · 谁 · 一行说明 · 行尾同意 / 拒绝或灰字状态),点行看详情:与好友申请、入群申请一样。
-  const invitedLine = t(invitation.inviter_type === 'agent' ? 'groupInvitations.invitedBy' : 'groupInvitations.invitedByHuman', { inviter: invitation.inviter_name, owner: invitation.inviter_owner_name, group: groupName })
+  const isAgent = invitation.inviter_type === 'agent'
+  const pending = invitation.status === 'pending'
+  const invitedLine = t(isAgent ? 'groupInvitations.invitedBy' : 'groupInvitations.invitedByHuman', { inviter: invitation.inviter_name, owner: invitation.inviter_owner_name, group: groupName })
   const joinsLine = t(invitation.invitee_type === 'human' ? 'groupInvitations.humanJoins' : invitation.owner_will_join ? 'groupInvitations.ownerJoins' : 'groupInvitations.agentJoins')
+  const [membership, context]: [string | null, string] = pending ? [joinsLine, `${invitedLine}。${joinsLine}`] : [null, invitedLine]
   const note = isGroupInvitationNote(invitation.message) ? null : invitation.message?.trim() || null
-  const status = invitation.status === 'pending' ? null : t(invitation.status === 'accepted' ? 'groupJoinRequests.statusAccepted' : 'groupJoinRequests.statusRejected')
-  const inviter = { id: invitation.inviter_user_id, display_name: invitation.inviter_name, avatar: null, gugu_number: null, type: invitation.inviter_type === 'agent' ? 'agent' as const : 'human' as const }
+  const status = pending ? null : t(invitation.status === 'accepted' ? 'groupJoinRequests.statusAccepted' : 'groupJoinRequests.statusRejected')
+  const inviter = { id: invitation.inviter_user_id, display_name: invitation.inviter_name, avatar: null, gugu_number: null, type: isAgent ? 'agent' as const : 'human' as const }
   const act = (accept: boolean) => () => { setOpen(false); void decide(accept) }
+  const actions = { status, loading: busy, onAccept: act(true), onReject: act(false),
+    acceptLabel: t('groupInvitations.accept'), rejectLabel: t('groupInvitations.reject') }
   return (
     <div data-testid="group-invitation" data-invitation-id={invitation.id}>
       <RequestRow
-        avatar={<Avatar name={invitation.inviter_name} seed={invitation.inviter_user_id} isAgent={invitation.inviter_type === 'agent'} size="sm" />}
+        avatar={<Avatar name={invitation.inviter_name} seed={invitation.inviter_user_id} isAgent={isAgent} size="sm" />}
         name={invitation.inviter_name}
         // 同意按钮就在行上:谁会进群(你和 Agent 一同 / 只有 Agent / 你)这句同意前必须看得到,不能只放进详情。
-        sub={[invitedLine, invitation.invitee_type === 'agent' ? t('groupInvitations.agent', { name: invitation.invitee_name }) : null, invitation.status === 'pending' ? joinsLine : null, note].filter(Boolean).join(' · ')}
-        status={status}
+        sub={[invitedLine, invitation.invitee_type === 'agent' ? t('groupInvitations.agent', { name: invitation.invitee_name }) : null, membership, note].filter(Boolean).join(' · ')}
         onOpen={() => setOpen(true)}
         selected={open}
-        loading={busy}
-        onAccept={act(true)}
-        onReject={act(false)}
-        acceptLabel={t('groupInvitations.accept')}
-        rejectLabel={t('groupInvitations.reject')}
+        {...actions}
         acceptData={{ 'data-testid': 'group-invitation-accept' }}
         rejectData={{ 'data-testid': 'group-invitation-reject' }}
         rowData={{ 'data-request-status': invitation.status }}
@@ -75,10 +73,10 @@ export function GroupInvitationRow({ invitation }: { invitation: GroupInvitation
       {open ? (
         <RequestDetailSheet
           peer={inviter}
-          context={invitation.status === 'pending' ? `${invitedLine}。${joinsLine}` : invitedLine}
+          context={context}
           message={note}
           onClose={() => setOpen(false)}
-          footer={<DetailFooter status={status} loading={busy} onAccept={act(true)} onReject={act(false)} acceptLabel={t('groupInvitations.accept')} rejectLabel={t('groupInvitations.reject')} />}
+          footer={<DetailFooter {...actions} />}
         />
       ) : null}
     </div>
