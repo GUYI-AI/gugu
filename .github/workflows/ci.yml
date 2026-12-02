@@ -235,7 +235,7 @@ jobs:
     uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@e84de014b10293ddcbd29c8a6a5a0a67e419f81b
     with:
       tests-required: ${{ needs.changes.outputs.unit-mac }}
-      shards: 8
+      shards: 16
   renderer-build:
     name: Renderer build (web target)
     needs: changes

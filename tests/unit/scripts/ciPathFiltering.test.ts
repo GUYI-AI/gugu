@@ -42,7 +42,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     }
     expect(ci.jobs['unit-mac'].if).toBeUndefined()
     expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@e84de014b10293ddcbd29c8a6a5a0a67e419f81b')
-    expect(ci.jobs['unit-mac'].with).toEqual({ 'tests-required': '${{ needs.changes.outputs.unit-mac }}', shards: 8 })
+    expect(ci.jobs['unit-mac'].with).toEqual({ 'tests-required': '${{ needs.changes.outputs.unit-mac }}', shards: 16 })
     expect(ci.jobs['desktop-build-mac'].with['native-required']).toBe('${{ needs.changes.outputs.native }}')
   })
   it('routes hosted unit work after classification and leaves full-run jobs job-gated', () => {
@@ -164,13 +164,13 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
   })
   it('derives all Mac checks and requires spec discovery on both unit routes', () => {
     expect(profiles[0].checks.filter(name => name.startsWith('macOS unit tests / Unit shard (')))
-      .toEqual(Array.from({ length: 8 }, (_, i) => `macOS unit tests / Unit shard (${i + 1})`))
+      .toEqual(Array.from({ length: 16 }, (_, i) => `macOS unit tests / Unit shard (${i + 1})`).sort())
     const spec = 'tests/integration/canonical.fixture.test.ts'
     const inputs = { workflows: entries, changedPaths: [spec], packageScripts: {} }
     const commands = collectAutomaticRunnerCommands({ ...inputs, unitRoute: 'unit-mac' })
     expect(commands.filter(command => command.job === 'unit-mac/unit')
       .map(command => command.args.find(arg => arg.startsWith('--shard='))))
-      .toEqual(Array.from({ length: 8 }, (_, i) => `--shard=${i + 1}/8`))
+      .toEqual(Array.from({ length: 16 }, (_, i) => `--shard=${i + 1}/16`))
     expect(commands.some(command => command.job === 'unit')).toBe(false)
     expect(auditChangedSpecExecution({ ...inputs, root: process.cwd(),
       collectFiles: (_root, cmd) => cmd.job === 'unit' ? [spec] : [],
