@@ -20,6 +20,34 @@ import { answerCall } from '../../../../apps/desktop/electron/session/main/core/
 
 beforeEach(() => { launch.mockReset(); });
 
+it('closes a context that arrives after destruction before opening the replacement', async () => {
+  const makePage = () => ({ on: vi.fn(), exposeBinding: vi.fn(), goto: vi.fn(), mainFrame: vi.fn(), evaluate: vi.fn() });
+  const firstPage = makePage(), secondPage = makePage();
+  const makeContext = (page: ReturnType<typeof makePage>) => ({
+    close: vi.fn(async () => {}), route: vi.fn(), routeWebSocket: vi.fn(), pages: () => [page], on: vi.fn(),
+  });
+  const firstContext = makeContext(firstPage), secondContext = makeContext(secondPage);
+  let finishLaunch!: () => void;
+  const opening = new Promise<typeof firstContext>((resolve) => { finishLaunch = () => resolve(firstContext); });
+  launch.mockReturnValueOnce(opening).mockResolvedValueOnce(secondContext);
+  const bundle = { extensionId: 'opening-timer', rootDir: '/apps/timer', networkHosts: [], declaredHosts: [] };
+  const first = serverExtensionBackground(bundle, 'background.html');
+  await vi.waitFor(() => expect(launch).toHaveBeenCalledTimes(1));
+  first.destroy();
+  const replacement = serverExtensionBackground(bundle, 'background.html');
+  try {
+    await Promise.resolve();
+    expect(launch).toHaveBeenCalledTimes(1);
+    finishLaunch();
+    await vi.waitFor(() => expect(secondPage.goto).toHaveBeenCalledTimes(1));
+    expect(firstContext.close).toHaveBeenCalledTimes(1);
+    expect(firstContext.close.mock.invocationCallOrder[0]).toBeLessThan(launch.mock.invocationCallOrder[1]!);
+    expect(firstPage.goto).not.toHaveBeenCalled();
+  } finally {
+    replacement.destroy();
+  }
+});
+
 it('waits for a retired background to release its partition before reopening the same App', async () => {
   const page = { on: vi.fn(), exposeBinding: vi.fn(), goto: vi.fn(), mainFrame: vi.fn(), evaluate: vi.fn() };
   const makeContext = (close: () => Promise<void>) => ({ close, route: vi.fn(), routeWebSocket: vi.fn(), pages: () => [page], on: vi.fn() });
