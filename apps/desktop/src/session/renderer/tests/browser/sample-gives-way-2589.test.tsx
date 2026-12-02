@@ -10,14 +10,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 
 const chatStore = vi.hoisted(() => {
-  type Chat = { id: string; kind: 'group'; name: string; unread_count: number; is_muted: boolean };
+  type Chat = { id: string; kind: 'group'; name: string; first_unread: null; calls: number; first_call: null; is_muted: boolean };
   let snapshot = { chats: [] as Chat[], loadingChats: false };
   const listeners = new Set<() => void>();
   return {
     get: () => snapshot,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     set: (chats: Chat[]) => { snapshot = { chats, loadingChats: false }; for (const listener of listeners) listener(); },
-    group: (id: string): Chat => ({ id, kind: 'group', name: id, unread_count: 0, is_muted: false }),
+    group: (id: string): Chat => ({ id, kind: 'group', name: id, first_unread: null, calls: 0, first_call: null, is_muted: false }),
   };
 });
 const OWNER = vi.hoisted(() => ({ ownerId: 'u1', ownerName: 'Ana', ownerAvatar: null }));

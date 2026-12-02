@@ -11,7 +11,7 @@ export function createChatMembershipProjection() {
   const partsOf = memoizeByReference((chat: ChatItem, directory: IdentityDirectorySnapshot) => {
     const ids = chat.member_user_ids ?? [], peer = chat.peer_user_id
     return replaceEqualDeep(held[chat.id], { group: chat.kind === 'group' ? `${chat.id}:${[...ids].sort().join(',')}` : null,
-      peer: (chat.kind === 'dm' || chat.kind === 'ai') && peer && directory[peer]?.type === 'agent' ? peer : null })
+      peer: chat.kind === 'dm' && peer && directory[peer]?.type === 'agent' ? peer : null })
   })
   let result = { key: '', agentIds: [] as string[] }
   return (chats: readonly ChatItem[], directory: IdentityDirectorySnapshot) => {

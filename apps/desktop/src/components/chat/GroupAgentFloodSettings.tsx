@@ -1,44 +1,38 @@
 import { messageForUser } from '@/lib/userFacingError';
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useTopicsOfChat } from '../../hooks/useTopics'
-import { useChatStore } from '../../store/chatContext'
+import { subscribeRoomChanges } from '../../lib/roomChanges'
+import { subscribeTopicLineChanges } from '../../lib/topicLineChanges'
 import { Button } from '../ui/Button'
 import { AgentFloodThresholdSetting } from './AgentFloodThresholdSetting'
 
-function useChatChangedSubscription() {
-  const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
-  return useCallback((listener: (ids: readonly string[]) => void) => (
-    subscribeAccountRevision('chat_changed', (operations) => {
-      listener(operations.flatMap(({ payload }) => {
-        const id = (payload as { chat_id?: unknown } | null)?.chat_id
-        return typeof id === 'string' ? [id] : []
-      }))
-    })
-  ), [subscribeAccountRevision])
-}
-
 function GroupThreshold({ chatId }: { chatId: string }) {
-  const subscribeChatChanged = useChatChangedSubscription()
   const [revision, setRevision] = useState(0)
-  useEffect(() => subscribeChatChanged((ids) => {
-    if (ids.includes(chatId)) setRevision((value) => value + 1)
-  }), [chatId, subscribeChatChanged])
+  // @@@room-changes — the group's settings moved on its channel (the settings page sits in the open group).
+  useEffect(() => subscribeRoomChanges((_viewer, id, kind) => {
+    if (id === chatId && kind === 'settings') setRevision((value) => value + 1)
+  }), [chatId])
   return <AgentFloodThresholdSetting chatId={chatId} inherits={false} revision={revision} />
 }
 
 function TopicThresholds({ chatId }: { chatId: string }) {
   const { t } = useTranslation('messaging')
-  const subscribeChatChanged = useChatChangedSubscription()
-  const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
   const selectId = useId()
   const [selectedId, setSelectedId] = useState('')
   const [revision, setRevision] = useState(0)
-  const { topics, loading, error, reload } = useTopicsOfChat(chatId, subscribeAccountRevision)
+  const { topics, loading, error, reload } = useTopicsOfChat(chatId)
   const selected = topics ? topics.find((topic) => topic.chat_id === selectedId) ?? topics[0] : undefined
-  useEffect(() => subscribeChatChanged((ids) => {
-    if (ids.includes(chatId) || (selected && ids.includes(selected.chat_id))) setRevision((value) => value + 1)
-  }), [chatId, selected, subscribeChatChanged])
+  // The topic inherits the group's value (its room settings) and has its own (the topic's head row, @@@topic-lines).
+  const selectedTopicId = selected?.chat_id
+  useEffect(() => {
+    const bump = () => setRevision((value) => value + 1)
+    const stopRoom = subscribeRoomChanges((_viewer, id, kind) => { if (id === chatId && kind === 'settings') bump() })
+    const stopTopics = subscribeTopicLineChanges((_viewer, groupId, change) => {
+      if (groupId === chatId && (change.kind === 'all' || (change.kind === 'row' && change.topicId === selectedTopicId))) bump()
+    })
+    return () => { stopRoom(); stopTopics() }
+  }, [chatId, selectedTopicId])
   return <>
     {loading ? <p className="text-sm text-[var(--text-tertiary)]">{t('common.loading')}</p> : null}
     {error ? <div role="alert">

@@ -196,7 +196,7 @@ function chatPillProjection(
   // A direct chat is named by the one on the other side, as the chat list names it.
   const label = listed.kind === 'group' || listed.kind === 'topic' ? listed.name : peer?.display_name ?? listed.name
   const icon = listed.kind === 'topic' ? TOPIC_MARK : listed.kind === 'group' ? GROUP_MARK
-    : listed.kind === 'ai' || peer?.type === 'agent' ? AGENT_MARK : PERSON_MARK
+    : peer?.type === 'agent' ? AGENT_MARK : PERSON_MARK
   return { label, icon, unavailable: false, open: onClick }
 }
 
