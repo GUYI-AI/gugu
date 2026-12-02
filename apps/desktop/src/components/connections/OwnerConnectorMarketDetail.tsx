@@ -28,9 +28,8 @@ export function OwnerConnectorMarketDetail({ app, host, route, deviceId, readOnl
   const { navigate } = useNavigate();
   const data = useIntegrationsContext();
   const { client, list, apply } = useChatChannels();
-  const metadata = app.integration;
-  const platform = keptByPlatform(metadata);
-  const wechatReady = !!client && !!list?.kinds.includes('wechat');
+  const metadata = app.integration, platform = keptByPlatform(metadata);
+  const { abilities, playbooks } = metadata ?? {};
   const ownerConnections = useOwnerConnectionStore(null, route, route?.mode === 'owner' && !platform);
   const readDevice = ownerConnections && metadata ? async ({ deviceId }: ConnectorTarget) => {
     const rows = await ownerConnections.collection('integrations');
@@ -61,11 +60,11 @@ export function OwnerConnectorMarketDetail({ app, host, route, deviceId, readOnl
     name={app.name}
     description={app.description}
     icon={metadata ? <IntegrationIcon provider={app.id} icon={metadata.icon} size={68} /> : <ChannelBrandIcon kind="wechat" size={68} />}
-    abilities={metadata?.abilities ?? []}
-    playbooks={metadata?.playbooks ?? []}
+    abilities={abilities ?? []}
+    playbooks={playbooks ?? []}
     connected={app.state === 'connected'}
     status={app.connectionStatus}
-    readOnly={readOnly || !metadata && !wechatReady}
+    readOnly={readOnly || !metadata && !(client && list?.kinds.includes('wechat'))}
     local={{ host, deviceId }}
     readDevice={readDevice}
     authorizationOwnDialog={!metadata}
@@ -76,7 +75,7 @@ export function OwnerConnectorMarketDetail({ app, host, route, deviceId, readOnl
       else if (client) apply(await client.disconnect('wechat'));
     } : undefined}
     disconnectDescription={platform ? translate('integrations.platformDisconnectNotice', { name: app.name, credential: metadata?.disconnectCredentialLabel ?? app.name }) : undefined}
-    onTryPlaybook={metadata?.playbooks?.length ? (prompt) => {
+    onTryPlaybook={playbooks?.length ? (prompt) => {
       composerDrafts.set(NEW_SESSION_DRAFT_KEY, prompt);
       navigate('new-session');
     } : undefined}

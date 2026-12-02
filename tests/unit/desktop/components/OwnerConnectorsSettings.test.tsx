@@ -17,7 +17,7 @@ const snapshotOf = () => ({ version: 1,revision: '1',items: fixture.rows,applica
 vi.mock('@/components/connections/useOwnerLibraryHost',() => ({ useOwnerLibraryHost: () => ({ key: 'owner:scope',remote: null,
   connectionMetadata: { ownerId: 'owner',authorityEpoch: '1',collection: async () => fixture.rows,change: fixture.change,invalidate: vi.fn(),
     snapshot: async () => snapshotOf() } }) }))
-vi.mock('@/lib/connectionBridge',() => ({ connectionBridge: () => ({ retryOperation: fixture.retryOperation,
+vi.mock('@/lib/connectionBridge',() => ({ useOwnerConnectionStore: () => null,connectionBridge: () => ({ retryOperation: fixture.retryOperation,
   routing: { peek: () => ({ mode: 'owner',epoch: '1' }) },metadata: () => ({ snapshot: async () => {
     if (fixture.snapshotFails) throw new Error('snapshot unreachable')
     return snapshotOf()
@@ -45,7 +45,7 @@ beforeEach(() => {
   publishRendererSession('SIGNED_IN',{ user: { id: `owner-${sequence}` },access_token: 'fixture' } as Session)
 })
 afterEach(() => { harness.cleanup(); client.clear(); publishRendererSession('SIGNED_OUT',null) })
-const render = (allowed = true) => renderWithAppProviders(harness,createElement(QueryClientProvider,{ client },createElement(ConnectionMutationContext,{ value: allowed },createElement(OwnerConnectorsSettings,{ route: { mode: 'owner',epoch: '1',phase: 'stable',acceptingNewOperations: true } }))),{ auth: { id: `owner-${sequence}` } })
+const render = (allowed = true,marketQuery?: string) => renderWithAppProviders(harness,createElement(QueryClientProvider,{ client },createElement(ConnectionMutationContext,{ value: allowed },createElement(OwnerConnectorsSettings,{ route: { mode: 'owner',epoch: '1',phase: 'stable',acceptingNewOperations: true },marketQuery }))),{ auth: { id: `owner-${sequence}` } })
 const q = (id: string) => harness.container.querySelector<HTMLElement>(`[data-testid="${id}"]`)!
 
 describe('owner connection settings without an assistant or native host', () => {
@@ -57,6 +57,17 @@ describe('owner connection settings without an assistant or native host', () => 
     expect(fixture.showSetup).toHaveBeenCalledWith(expect.objectContaining({ integration: 'amap' }))
     expect(fixture.showGithub).not.toHaveBeenCalled()
   })
+  it('shows a marketplace connector’s available abilities and playbooks', async () => {
+    fixture.data.hasList = true
+    fixture.data.integrations = [{ ...app('amap','platform'),
+      abilities: ['路线规划'],playbooks: [{ title: '规划路线',prompt: '规划周末路线' }] }]
+    await render(true,'')
+    await clickElement(q('connector-market-card-amap'))
+    const detail = document.querySelector('[data-testid="market-detail-dialog"]')
+    expect(detail?.textContent).toContain('路线规划')
+    expect(detail?.textContent).toContain('规划周末路线')
+  })
+
   it('asks for an actual device before opening native authorization', async () => {
     await render()
     await clickElement(q('assistant-connector-github'))
