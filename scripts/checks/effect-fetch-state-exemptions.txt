@@ -43,12 +43,12 @@ mobile/market/phoneMarketTargets.ts: reading-default(paired) - a device not read
 session/renderer/features/browser/browser-annotations.tsx: effect-flow(input) - a held Space arms native focus before exposing the page; the state is that interaction's flag, no stored data.
 session/renderer/features/browser/browser-pane.tsx: effect-flow(lifecycle) - registers this pane's browser session with main for its lifetime (a command, not a read)
 session/renderer/features/browser/session-app-page-tab-view.tsx: effect-flow(lifecycle) - opens a live projection watch of the remote task page while the tab is visible (its state is the watch's connection)
-session/renderer/features/extensions/extension-tab-pane.tsx: effect-flow(lifecycle) - activates the App's page in main (starts its guest) and binds the webview to the surface it returns
-session/renderer/features/extensions/extension-view-layer.tsx: effect-flow(lifecycle) - activates the App's page in main (starts its guest) and binds the webview to the surface it returns
-session/renderer/features/extensions/panel/agent-market-content.tsx: reading-default(paired) - no agent rows until the list is read; the skeleton and the empty sentence wait on `isPending` / `isError`
-session/renderer/features/extensions/panel/installed-agent-rows.tsx: reading-default(paired) - no rows until the agents are read; every reader shows its placeholder on `inventory.reading.state`
-session/renderer/features/extensions/peek-folder-file.tsx: effect-flow(command) - picks which App opens this file, asking the person in the chooser when several can
-session/renderer/features/extensions/peek-folder-file.tsx: effect-flow(lifecycle) - holds the project's workspace (acquire/release lease) while the file is shown
+session/renderer/features/apps/app-tab-pane.tsx: effect-flow(lifecycle) - activates the App's page in main (starts its guest) and binds the webview to the surface it returns
+session/renderer/features/apps/app-view-layer.tsx: effect-flow(lifecycle) - activates the App's page in main (starts its guest) and binds the webview to the surface it returns
+session/renderer/features/apps/panel/agent-market-content.tsx: reading-default(paired) - no agent rows until the list is read; the skeleton and the empty sentence wait on `isPending` / `isError`
+session/renderer/features/apps/panel/installed-agent-rows.tsx: reading-default(paired) - no rows until the agents are read; every reader shows its placeholder on `inventory.reading.state`
+session/renderer/features/apps/peek-folder-file.tsx: effect-flow(command) - picks which App opens this file, asking the person in the chooser when several can
+session/renderer/features/apps/peek-folder-file.tsx: effect-flow(lifecycle) - holds the project's workspace (acquire/release lease) while the file is shown
 session/renderer/features/mcp/components/use-mcp-library.ts: reading-default(paired) - while the agent list is not known `isLoading` is true and the view draws no groups (nor offers "add", where `harnessNames` reads it)
 session/renderer/features/sessions/view/session-timeline.tsx: effect-flow(dom) - measures which turn is at the reading line (DOM observation)
 session/renderer/features/settings/agents-page/AcpAuthenticateSignIn.tsx: effect-flow(command) - starts this panel's own login run and follows that run's status (pushed, ❌ polled); ends it on close

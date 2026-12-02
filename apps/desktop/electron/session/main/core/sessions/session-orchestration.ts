@@ -4,7 +4,7 @@ import '@gugu/core/shared/ui/chatModels';
 import '@gugu/core/local/state/agentFileBoundary';
 import './session-name';
 import '@main/core/host-locale';
-import '@main/core/extensions/extension-program-access';
+import '@main/core/apps/app-program-access';
 import { isActivityAction, runActivityAction } from '../activity/actions';
 import './tab-hygiene';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
@@ -32,7 +32,7 @@ import {
 import './session-deferred-messages';
 import './child-harness-default';
 import { platformOptionId } from '@shared/platform-model-id';
-import '../extensions/extensions-root';
+import '../apps/apps-root';
 import {
   listLocalHarnesses,
   listLocalModels,
@@ -55,7 +55,7 @@ import { localEnvelopeSender, remoteEnvelopeSender, sessionDirectEnvelope } from
 import { callerChildHarnessDefault } from './orchestration/harness-gates';
 import {
   openBrowserInTab,
-  openExtensionInTab,
+  openAppInTab,
   openFileInTab,
   remotePaneOpener,
   requireCallerWorkspace,
@@ -71,7 +71,7 @@ import type {
   SessionRow,
 } from './orchestration/types';
 
-export { revealExtensionTabInSession } from './session-pane-open';
+export { revealAppTabInSession } from './session-pane-open';
 export { localSessionIds, receivedMessageIds } from './orchestration/rows';
 export { stopExactSessionpageSession, stopSessionByPerson } from './session-transport-stop';
 export { resolveCreateModelChoice, resolveSpawnModelSelection } from './orchestration/model-choice';
@@ -190,7 +190,7 @@ function openCallerTab(
   signal?: AbortSignal,
 ) {
   if ('url' in action) return openBrowserInTab(context, action, signal);
-  return 'path' in action ? openFileInTab(context, action, signal) : openExtensionInTab(context, action, signal);
+  return 'path' in action ? openFileInTab(context, action, signal) : openAppInTab(context, action, signal);
 }
 
 async function runLocalTargetAction(

@@ -1,8 +1,8 @@
 import { checkpointEmdashPlatformSession } from '@main/core/acp/emdash-platform-injector'
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer'
-import { heardAgentEvent } from '@main/core/extensions/extension-agents'
-import { notifyExtensionAgentsChanged } from '@main/core/extensions/extension-bridge'
+import { heardAgentEvent } from '@main/core/apps/app-agents'
+import { notifyAppAgentsChanged } from '@main/core/apps/app-bridge'
 import { projectEvents } from '@main/core/projects/project-events'
 import { log } from '@main/lib/logger'
 import type { LifeStatus, LifeView } from '@shared/core/sessions/session-life'
@@ -11,7 +11,7 @@ import { sessionEvents } from './session-events'
 import { sessionLife } from './session-life'
 import { isLifeSession } from './session-pending'
 
-let extensionAgentFeedInstalled = false
+let appAgentFeedInstalled = false
 /**
  * Feeds「这个 agent 动了」to open extension surfaces.
  *
@@ -24,17 +24,17 @@ let extensionAgentFeedInstalled = false
  * Channel warning: ❌ events.on(...) —— 那条是
  * main→renderer 单向发的,main 侧监听器永不触发。
  */
-export function installExtensionAgentChangeFeed(): void {
-  if (extensionAgentFeedInstalled) return
-  extensionAgentFeedInstalled = true
+export function installAppAgentChangeFeed(): void {
+  if (appAgentFeedInstalled) return
+  appAgentFeedInstalled = true
   agentHookService.on('agent:event', (event) => {
     // 先记下它停下时 hook 给的那句(readAgentHistory 补记录还没追上的回答),再告诉 App:App 一听到就会去读。
     heardAgentEvent(event)
-    notifyExtensionAgentsChanged(event.sessionId)
+    notifyAppAgentsChanged(event.sessionId)
   })
   // 状态也会不经事件总线就变(打断、退出、provider 门、出生、重开):写入者的每一次输出同样算「动了」。
   agentStatusWriter.on('agent:status', ({ sessionId }) => {
-    notifyExtensionAgentsChanged(sessionId)
+    notifyAppAgentsChanged(sessionId)
   })
 
 }

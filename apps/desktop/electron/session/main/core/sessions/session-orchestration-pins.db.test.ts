@@ -77,8 +77,8 @@ vi.mock('../session-timeline/create-session', () => ({ resolveProjectWorkspace: 
 vi.mock('@main/core/session-timeline/preview-rpc', () => ({
   readSessionPreview: async () => ({ ok: true, value: { running: false, now: null, ended: null, entries: [] } }),
 }));
-vi.mock('../extensions/extensions-root', () => ({
-  extensionsService: () => ({ list: () => ({ extensions: [], invalid: [] }) }),
+vi.mock('../apps/apps-root', () => ({
+  appsService: () => ({ list: () => ({ extensions: [], invalid: [] }) }),
 }));
 vi.mock('../agents/session-platform-model-catalog', async (original) => ({
   ...await original<typeof import('../agents/session-platform-model-catalog')>(),

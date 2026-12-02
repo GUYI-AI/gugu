@@ -16,8 +16,8 @@ vi.mock('@/lib/widgetRegistry', async original => ({ ...(await original<object>(
 vi.mock('@/lib/widgetSnapshots', async original => ({ ...(await original<object>()), widgetSnapshots: { read: async () => null, capture: () => ({ accountId: 'reader', generation: 0 }) } }))
 vi.mock('@/components/appSlot/appsHere', () => ({ appsHere: {} }))
 vi.mock('@/components/appSlot/PhoneAppFrame', () => ({ PhoneAppFrame: () => <iframe title="resolved original" /> }))
-vi.mock('@/session/renderer/features/extensions/extension-view-layer', () => ({ ExtensionPage: () => <iframe title="resolved original" /> }))
-vi.mock('@/session/renderer/features/extensions/installed-extensions', async original => {
+vi.mock('@/session/renderer/features/apps/app-view-layer', () => ({ AppPage: () => <iframe title="resolved original" /> }))
+vi.mock('@/session/renderer/features/apps/installed-apps', async original => {
   const installed = {
   isLoaded: true, isEnabled: () => true,
   manifestFor: () => ({ id: 'vote', version: '1', contributes: { tabs: [{ name: 'poll', widget: { height: 240 } }] } }),

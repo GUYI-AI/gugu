@@ -2,18 +2,18 @@ import { observer } from 'mobx-react-lite';
 import { createContext, useCallback, useContext, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Users } from '@/lib/icons';
-import { AppFileMark } from '@renderer/features/extensions/app-file-mark';
+import { AppFileMark } from '@renderer/features/apps/app-file-mark';
 import { chatTabSlotKey, readShellSlots } from '@/lib/shellSlots';
 import { useChatFolderName } from '@/components/chat/chatFolderName';
 import { RailAppIcon } from '@/components/RailAppIcon';
 import { FileHostMark } from '@/components/appSlot/FileHostMark';
 import { openFileStorageSettings, useFileHost } from '@/lib/fileHost';
-import { extensionSurfaceStore, extensionTabTitle } from '@renderer/features/extensions/extension-surface-store';
-import { extensionViewStore } from '@renderer/features/extensions/extension-view-store';
-import { LOCAL_HOST, peekInstalledAppsTracked, useInstalledApps, type InstalledApps } from '@renderer/features/extensions/installed-extensions';
+import { appSurfaceStore, appTabTitle } from '@renderer/features/apps/app-surface-store';
+import { appViewStore } from '@renderer/features/apps/app-view-store';
+import { LOCAL_HOST, peekInstalledAppsTracked, useInstalledApps, type InstalledApps } from '@renderer/features/apps/installed-apps';
 import { Unknown } from '@/components/ui/Unknown';
-import { declaredMenuCommands, runExtensionCommand } from '@renderer/features/extensions/extension-commands';
-import { ExtensionTabBadge } from '@renderer/features/extensions/extension-tab-badge';
+import { declaredMenuCommands, runAppCommand } from '@renderer/features/apps/app-commands';
+import { AppTabBadge } from '@renderer/features/apps/app-tab-badge';
 import type { TabHost } from '@renderer/features/tabs/core/tab-host';
 import type { ResolvedTab, TabBarItemProps, TabContentProps, TabEntry, TabResource, TabViewContext } from '@renderer/features/tabs/core/tab-provider';
 import { createTabProvider } from '@renderer/features/tabs/core/tab-provider-registry';
@@ -21,7 +21,7 @@ import { GenericTabDragPreview, GenericTabItem } from '@renderer/features/tabs/t
 import { ChatSummaryAvatar } from './chat-summary-avatar';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
 import { groupPageSlot, isFolderItem, panelItemKey, WORKSPACE_APP_KIND, type PanelItem } from './chat-panel-item';
-import { TabKindMark } from '@renderer/features/extensions/extension-mark';
+import { TabKindMark } from '@renderer/features/apps/app-mark';
 import { takeRestore } from './chat-tab-restores';
 import { RetainedTabContent, useRetainedTabs } from '@renderer/features/tabs/retained-tab-content';
 
@@ -101,14 +101,14 @@ const showsFile = (item: PanelItem, apps: InstalledApps | null) => !!item.itemId
 function usePanelPresentation(chatId: string, tabId: string, item: PanelItem) {
   const folderName = useChatFolderName();
   const installed = useInstalledApps(LOCAL_HOST);
-  const said = extensionSurfaceStore.said(null, groupPageSlot(chatId, tabId));
+  const said = appSurfaceStore.said(null, groupPageSlot(chatId, tabId));
   if (!isFolderItem(item) && item.kind && installed.state === 'unknown') {
-    return { ...extensionTabTitle(said, said.title ?? ''), unknown: said.title === null };
+    return { ...appTabTitle(said, said.title ?? ''), unknown: said.title === null };
   }
   const apps = installed.state === 'value' ? installed.value : null;
   const file = showsFile(item, apps) ? { name: item.title, path: item.fileName ?? item.title } : undefined;
   return {
-    ...extensionTabTitle(
+    ...appTabTitle(
       said,
       isFolderItem(item) ? folderName : item.kind && apps && !file ? (apps.tabTitle(item.kind) ?? item.title) : item.title,
       file,
@@ -121,9 +121,9 @@ function PanelIcon({ item }: { item: PanelItem }) {
   const installed = useInstalledApps(LOCAL_HOST);
   if (isFolderItem(item)) return <TabKindMark kind={WORKSPACE_APP_KIND} />;
   const apps = installed.state === 'value' ? installed.value : null;
-  const extensionId = item.kind && (installed.state === 'unknown' || !showsFile(item, apps)) ? parseExtensionTabKind(item.kind)?.extensionId : undefined;
-  if (extensionId && installed.state === 'unknown') return <Unknown className="size-4 shrink-0" />;
-  const app = extensionId && apps ? apps.appsIn('page').find((candidate) => candidate.extensionId === extensionId) : undefined;
+  const appId = item.kind && (installed.state === 'unknown' || !showsFile(item, apps)) ? parseExtensionTabKind(item.kind)?.extensionId : undefined;
+  if (appId && installed.state === 'unknown') return <Unknown className="size-4 shrink-0" />;
+  const app = appId && apps ? apps.appsIn('page').find((candidate) => candidate.extensionId === appId) : undefined;
   return app ? <RailAppIcon app={app} className="size-4" /> : <AppFileMark kind={item.kind} fileName={item.fileName ?? item.title} context="chat" size={14} />;
 }
 
@@ -131,7 +131,7 @@ const PanelTabItem = observer(function PanelTabItem({ tab, host, ctx }: TabBarIt
   const item = stateOf<PanelItem>(tab);
   const chatId = chatIdOfView(ctx);
   const { label, hint, tooltip, unknown } = usePanelPresentation(chatId, tab.tabId, item);
-  const surface = extensionSurfaceStore.said(null, groupPageSlot(chatId, tab.tabId));
+  const surface = appSurfaceStore.said(null, groupPageSlot(chatId, tab.tabId));
   const { t } = useTranslation('messaging');
   // A project chat's file kept on its machine: the machine mark after the name, as its folder row and its page header put it; its setting one ⋯ away (owner 10-27).
   const fileHost = useFileHost(item.itemId && !isFolderItem(item) ? item.itemId : null);
@@ -139,14 +139,14 @@ const PanelTabItem = observer(function PanelTabItem({ tab, host, ctx }: TabBarIt
   const kindCommands = item.kind
     ? [
         ...declaredMenuCommands(item.kind).map((command) => ({
-          id: `${tab.tabId}:${command.id}`, label: command.title, group: 'extension', run: () => runExtensionCommand(null, groupPageSlot(chatId, tab.tabId), command.id),
+          id: `${tab.tabId}:${command.id}`, label: command.title, group: 'extension', run: () => runAppCommand(null, groupPageSlot(chatId, tab.tabId), command.id),
         })),
       ]
     : [];
   if (fileHost) kindCommands.push({ id: `${tab.tabId}:file-storage`, label: t('fileStoredOn.settings'), group: 'file', run: openFileStorageSettings });
   return (
     <div className="contents" data-panel-tab={isFolderItem(item) ? 'folder' : (item.kind ?? 'preview')}>
-      <GenericTabItem tab={tab} host={host} ctx={ctx} label={label} unknownLabel={unknown ? <Unknown className="w-20" /> : undefined} hint={hint} tooltip={tooltip} hasError={surface.error !== null} preSlot={<PanelIcon item={item} />} markSlot={fileHost ? <FileHostMark host={fileHost} /> : null} statusSlot={<ExtensionTabBadge badge={surface.badge} />} kindCommands={kindCommands} />
+      <GenericTabItem tab={tab} host={host} ctx={ctx} label={label} unknownLabel={unknown ? <Unknown className="w-20" /> : undefined} hint={hint} tooltip={tooltip} hasError={surface.error !== null} preSlot={<PanelIcon item={item} />} markSlot={fileHost ? <FileHostMark host={fileHost} /> : null} statusSlot={<AppTabBadge badge={surface.badge} />} kindCommands={kindCommands} />
     </div>
   );
 });
@@ -204,8 +204,8 @@ export const chatPanelTabProvider = createTabProvider<typeof CHAT_PANEL_TAB_KIND
     if (restore) setTimeout(restore, 0);
     return true;
   },
-  dispose: (entry, _resource, ctx) => extensionSurfaceStore.forget(null, groupPageSlot(chatIdOfView(ctx), entry.tabId)),
-  closed: (tabId, ctx) => extensionViewStore.closeSlot(null, groupPageSlot(chatIdOfView(ctx), tabId)),
+  dispose: (entry, _resource, ctx) => appSurfaceStore.forget(null, groupPageSlot(chatIdOfView(ctx), entry.tabId)),
+  closed: (tabId, ctx) => appViewStore.closeSlot(null, groupPageSlot(chatIdOfView(ctx), tabId)),
   TabBarItem: PanelTabItem,
   TabBarItemDragPreview: PanelTabDragPreview,
   TabContent: PanelTabContent,

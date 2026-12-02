@@ -28,7 +28,7 @@ describe.skipIf(!enabled)('projection factory through real media with Electron',
       './projection-session': 'export async function projectionSessionProject(){return "fixture-project"}',
       './app-programs-elsewhere': 'export function knownSessionMachine(){return undefined}',
     };
-    const entry = path.join(repo, 'apps/desktop/electron/session/main/core/extensions/test-support/projection-media-electron.ts');
+    const entry = path.join(repo, 'apps/desktop/electron/session/main/core/apps/test-support/projection-media-electron.ts');
     const main = path.join(temporary, 'main.cjs');
     await build({ entryPoints: [entry], outfile: main, bundle: true, platform: 'node', format: 'cjs', external: ['electron'], plugins: [{
       name: 'pipeline-fixture-adapters', setup(builder) {

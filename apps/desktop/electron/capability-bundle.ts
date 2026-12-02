@@ -32,14 +32,14 @@ import {
   type AcpEngineRuntimeContext,
   type BuildSocialBridgeDeps,
 } from './acp-engine-utils'
-import type { ExtensionAgentApp, ExtensionSessionMcp } from './extension-session-mcp'
+import type { AgentAppContribution, AppSessionMcp } from './app-session-mcp'
 import { sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import type { McpServer as CanonicalMcpServer } from '@gugu/session-core/mcp'
 import type { GuguPermissionMode } from '@gugu/session-core/acp'
 import { GUGU_PLATFORM_BLOCK, estimatePromptTokens } from './product-platform-prompt'
 import { mcpEnvSuffix } from '../src/session/shared/mcp-library'
 import { createLogger } from './lib/logger'
-import { appLine, skillLine } from './sessionpage/extension-agent-lines'
+import { appLine, skillLine } from './sessionpage/app-agent-lines'
 
 export { PRODUCT_CAPABILITY_PACKAGES } from '@gugu/session-plugins/agents'
 
@@ -68,13 +68,13 @@ export interface SessionCapabilityBundle {
    * #6387 Skills installed extensions bring. Required like `mcpDisabled`: an optional key on
    * this chain drops silently at whichever hop forgets to copy it.
    */
-  extensionSkills: readonly ExtensionSkill[]
+  appSkills: readonly ExtensionSkill[]
   /** 上下文工程第二批 P3: the Apps whose tools this session reaches through the catalog (`<gugu_apps>` names them). Required, same reason. */
-  extensionApps: readonly ExtensionAgentApp[]
+  apps: readonly AgentAppContribution[]
   /** The built-in tool groups switched off in the library: `<gugu_apps>` leaves out the lines that name their tools. */
   guguToolsOff?: readonly string[]
   /** #6387 Which extension each extension program in `mcpServers` came from (for the `/mcp` panel). */
-  extensionServerOrigins: readonly { name: string; extensionId: string }[]
+  appServerOrigins: readonly { name: string; extensionId: string }[]
   /** #7199 这台机器上 Browser Use App 装着、开着、许给 agent 工具(buildSessionBundle 读一次;交给各家物化器,见 core 那一格)。 */
   browserUse?: true
   /** Disable harness-owned browser routes independently of App availability. */
@@ -325,9 +325,9 @@ function buildSessionBootstrapBundle(
     promptBlocks: { platform: GUGU_PLATFORM_BLOCK, ...deps.promptBlocks },
     packages: PRODUCT_CAPABILITY_PACKAGES,
     // 与已连接的集成同一跳:扩展随 buildSessionBundle 进来,这里只是它的前半截。
-    extensionSkills: [],
-    extensionApps: [],
-    extensionServerOrigins: [],
+    appSkills: [],
+    apps: [],
+    appServerOrigins: [],
   }
 }
 
@@ -479,7 +479,7 @@ const BROWSER_USE_APP_ID = 'browser-use'
  * Whether this machine has the Browser Use App: installed, switched on and still allowed to give agents tools, whatever
  * kind of program it runs. An outdated version (a program gugu itself once hosted) does not count: it runs nothing.
  */
-export function browserUseAppInstalled(programs: { installed(): readonly { extensionId: string; outdated?: true }[]; agentToolsRefusal(extensionId: string): string | null }): boolean {
+export function browserUseAppInstalled(programs: { installed(): readonly { extensionId: string; outdated?: true }[]; agentToolsRefusal(appId: string): string | null }): boolean {
   return programs.installed().some((program) => program.extensionId === BROWSER_USE_APP_ID && !program.outdated
     && !programs.agentToolsRefusal(program.extensionId))
 }
@@ -504,11 +504,11 @@ function browserUseOf(): Pick<SessionCapabilityBundle, 'browserUse' | 'disableNa
  * #6387 What installed extensions give every session — their MCP programs (and skills).
  * Set by the host once the task side is up; absent means no extension contributes.
  */
-type SessionExtensionBridge = (session: { grantKey: string; subjectId: string; agentId?: string; extensionTools?: 'catalog' }) => Promise<ExtensionSessionMcp>
-let sessionExtensionBridge: SessionExtensionBridge | null = null
+type SessionAppBridge = (session: { grantKey: string; subjectId: string; agentId?: string; extensionTools?: 'catalog' }) => Promise<AppSessionMcp>
+let sessionAppBridge: SessionAppBridge | null = null
 
-export function setSessionExtensionBridge(bridge: SessionExtensionBridge | null): void {
-  sessionExtensionBridge = bridge
+export function setSessionAppBridge(bridge: SessionAppBridge | null): void {
+  sessionAppBridge = bridge
 }
 
 /**
@@ -574,8 +574,8 @@ export async function buildSessionBundle(
   // 会话编号就是扩展页面在 listAgents 里看到的 agentId:程序凭它知道是谁在调用,由咕咕交代、❌ agent 自报。
   // 终端腿不带 sessionKey,会话编号从它的卡(`taskpage:<会话>`)上认。
   const agentId = deps.sessionKey?.trim() || sessionpageSessionOfGrantKey(deps.socialBridgeDeps.grantKey) || undefined
-  const extensions = sessionExtensionBridge
-    ? await sessionExtensionBridge({ grantKey: deps.socialBridgeDeps.grantKey, subjectId: deps.agentUserId, ...(agentId ? { agentId } : {}), ...(deps.extensionTools ? { extensionTools: deps.extensionTools } : {}) })
+  const apps = sessionAppBridge
+    ? await sessionAppBridge({ grantKey: deps.socialBridgeDeps.grantKey, subjectId: deps.agentUserId, ...(agentId ? { agentId } : {}), ...(deps.extensionTools ? { extensionTools: deps.extensionTools } : {}) })
     : { servers: [], skills: [], apps: [], origins: [] }
   const integrationSkills = sessionIntegrationSkillBridge ? await sessionIntegrationSkillBridge() : []
   const librarySkills = sessionLibrarySkillBridge && agentId
@@ -585,7 +585,7 @@ export async function buildSessionBundle(
     })
     : []
   const bootstrap = buildSessionBootstrapBundle(await withSessionContextThreshold(deps))
-  const taken = [...bootstrap.mcpServers, ...socialBridge, ...integrations, ...extensions.servers]
+  const taken = [...bootstrap.mcpServers, ...socialBridge, ...integrations, ...apps.servers]
   // 密钥(env 值、Authorization)与用户自己的那批同一种转换:换成 GUGU_SESSION_MCP_ENV_* 引用,值随 env 走。
   const picked = sessionLibraryMcpBridge && agentId ? await sessionLibraryMcpBridge(agentId, deps.libraryFrom) : null
   const library = picked ? canonicalMcpServersToSessionServers(picked.servers) : { servers: [], env: {} }
@@ -600,10 +600,10 @@ export async function buildSessionBundle(
   return {
     ...bootstrap,
     env: { ...bootstrap.env, ...library.env },
-    extensionSkills: [...extensions.skills, ...integrationSkills, ...librarySkills],
-    extensionApps: extensions.apps,
+    appSkills: [...apps.skills, ...integrationSkills, ...librarySkills],
+    apps: apps.apps,
     guguToolsOff: await guguToolsOff(),
-    extensionServerOrigins: extensions.origins,
+    appServerOrigins: apps.origins,
     ...browserUseOf(),
     mcpServers,
     // ⚠️ 这一行就是断过的那一跳。bootstrap 服务 pty 腿、恒为 `undefined`,
@@ -616,13 +616,13 @@ export async function buildSessionBundle(
  * #6387 What installed extensions put into this session — the `/mcp` panel's record of it,
  * written when the session starts (the session keeps that version even if the extension changes).
  */
-export function sessionExtensionDelivery(bundle: SessionCapabilityBundle): {
+export function sessionAppDelivery(bundle: SessionCapabilityBundle): {
   servers: { name: string; extensionId: string }[]
   skills: { name: string; extensionId: string }[]
 } {
   return {
-    servers: bundle.extensionServerOrigins.map((origin) => ({ ...origin })),
-    skills: bundle.extensionSkills.map((skill) => ({ name: skill.name, extensionId: skill.extensionId })),
+    servers: bundle.appServerOrigins.map((origin) => ({ ...origin })),
+    skills: bundle.appSkills.map((skill) => ({ name: skill.name, extensionId: skill.extensionId })),
   }
 }
 
@@ -897,7 +897,7 @@ function toCoreSessionBundle(bundle: SessionCapabilityBundle): CoreSessionCapabi
     mcpDisabled: bundle.mcpDisabled,
     promptBlocks: bundle.promptBlocks,
     packages: bundle.packages,
-    extensionSkills: bundle.extensionSkills,
+    extensionSkills: bundle.appSkills,
     ...(bundle.browserUse ? { browserUse: true as const } : {}),
     ...(bundle.disableNativeBrowser ? { disableNativeBrowser: true as const } : {}),
   }
@@ -1192,7 +1192,7 @@ function withSurfaceSelfDescription(
   // 这一次物化不投平台块（resume：session-open 时已经投过），就同样不投它，否则 resume 会重复一段自述。
   if (!platform) return bundle
   const nativeSkills = mountsExtensionSkillsNatively(pluginRegistry.get(providerId)?.capabilities.sessionBundle?.extension)
-  const apps = guguAppsBlock(bundle.extensionApps, nativeSkills ? [] : bundle.extensionSkills, bundle.guguToolsOff)
+  const apps = guguAppsBlock(bundle.apps, nativeSkills ? [] : bundle.appSkills, bundle.guguToolsOff)
   return {
     ...bundle,
     promptBlocks: { ...bundle.promptBlocks, platform: `${platform}${guguSessionSurfaceBlock(surface, providerId, bundle.mcpServers.some((server) => server.owner === 'gugu'))}${apps}` },
@@ -1206,14 +1206,14 @@ function withSurfaceSelfDescription(
  */
 export const GUGU_APPS_LINES_TOKEN_BUDGET = 600
 
-const moreAppsLine = (apps: readonly ExtensionAgentApp[]) =>
+const moreAppsLine = (apps: readonly AgentAppContribution[]) =>
   `- …more Apps: ${apps.map((app) => `${app.name} (${app.extensionId})`).join(', ')}; catalog_list for details`
 
 /**
  * The App lines, in order, as many in full as the budget holds; the rest by name (owner 10-31: their names are always
  * listed, even when that line alone runs past the budget).
  */
-function appLines(apps: readonly ExtensionAgentApp[]): string[] {
+function appLines(apps: readonly AgentAppContribution[]): string[] {
   const lines = apps.map(appLine)
   for (let shown = lines.length; shown > 0; shown -= 1) {
     const kept = shown === lines.length ? lines : [...lines.slice(0, shown), moreAppsLine(apps.slice(shown))]
@@ -1251,7 +1251,7 @@ export const GUGU_APPS_SEARCH_LINE = [
  * 集体记忆对账第 13 条：写给 agent 的散文叫 App（#6874 把「扩展」改名 App，guide 和工具说明早就这么叫）；
  * 存储层的标识（gugu-ext://、.guguext、信封的 route="extension"）不在改名范围里。
  */
-export function guguAppsBlock(apps: readonly ExtensionAgentApp[], skills: readonly ExtensionSkill[], off: readonly string[] = []): string {
+export function guguAppsBlock(apps: readonly AgentAppContribution[], skills: readonly ExtensionSkill[], off: readonly string[] = []): string {
   const parts: string[] = []
   if (apps.length > 0) {
     parts.push(['Apps available in this session:', ...appLines(apps)].join('\n'))

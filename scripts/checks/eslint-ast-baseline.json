@@ -96,7 +96,7 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/extension-session-mcp.ts",
+    "file": "apps/desktop/electron/app-session-mcp.ts",
     "count": 1
   },
   {
@@ -381,27 +381,27 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/extensions/extension-market-install.ts",
+    "file": "apps/desktop/electron/session/main/core/apps/app-market-install.ts",
     "count": 1
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/extensions/extension-session-app-pages.ts",
+    "file": "apps/desktop/electron/session/main/core/apps/app-session-app-pages.ts",
     "count": 1
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/extensions/projection-remote-host.ts",
+    "file": "apps/desktop/electron/session/main/core/apps/projection-remote-host.ts",
     "count": 1
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/extensions/session-file-payloads.ts",
+    "file": "apps/desktop/electron/session/main/core/apps/session-file-payloads.ts",
     "count": 1
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/extensions/test-support/projection-media-electron.ts",
+    "file": "apps/desktop/electron/session/main/core/apps/test-support/projection-media-electron.ts",
     "count": 1
   },
   {
@@ -826,7 +826,7 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/components/extensionBundle/ExtensionBundleCard.tsx",
+    "file": "apps/desktop/src/components/appBundle/AppBundleCard.tsx",
     "count": 2
   },
   {
@@ -1161,32 +1161,32 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/extensions/app-settings-page.tsx",
+    "file": "apps/desktop/src/session/renderer/features/apps/app-settings-page.tsx",
     "count": 1
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/extensions/extension-view-layer.tsx",
+    "file": "apps/desktop/src/session/renderer/features/apps/app-view-layer.tsx",
     "count": 2
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/extensions/installed/InstalledItems.tsx",
+    "file": "apps/desktop/src/session/renderer/features/apps/installed/InstalledItems.tsx",
     "count": 2
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/extensions/installed/InstalledManager.tsx",
+    "file": "apps/desktop/src/session/renderer/features/apps/installed/InstalledManager.tsx",
     "count": 1
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/extensions/installed/InstalledSkills.tsx",
+    "file": "apps/desktop/src/session/renderer/features/apps/installed/InstalledSkills.tsx",
     "count": 1
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/extensions/panel/app-version-history.tsx",
+    "file": "apps/desktop/src/session/renderer/features/apps/panel/app-version-history.tsx",
     "count": 1
   },
   {
@@ -1311,7 +1311,7 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/settings/components/ExtensionsSettingsCard.tsx",
+    "file": "apps/desktop/src/session/renderer/features/settings/components/AppsSettingsCard.tsx",
     "count": 1
   },
   {
@@ -1961,22 +1961,22 @@
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/desktop/electron/session/main/core/extensions/app-files-working-copy-stream.test.ts",
+    "file": "apps/desktop/electron/session/main/core/apps/app-files-working-copy-stream.test.ts",
     "count": 1
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/desktop/electron/session/main/core/extensions/consent-in-session.test.ts",
+    "file": "apps/desktop/electron/session/main/core/apps/consent-in-session.test.ts",
     "count": 1
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/desktop/electron/session/main/core/extensions/extension-agent-actions.test.ts",
+    "file": "apps/desktop/electron/session/main/core/apps/app-agent-actions.test.ts",
     "count": 35
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/desktop/electron/session/main/core/extensions/extension-agent-control.test.ts",
+    "file": "apps/desktop/electron/session/main/core/apps/app-agent-control.test.ts",
     "count": 1
   },
   {
@@ -2026,22 +2026,22 @@
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/desktop/src/session/renderer/features/extensions/app-file-watches-elsewhere.test.ts",
+    "file": "apps/desktop/src/session/renderer/features/apps/app-file-watches-elsewhere.test.ts",
     "count": 1
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/desktop/src/session/renderer/features/extensions/extension-install-consent.test.ts",
+    "file": "apps/desktop/src/session/renderer/features/apps/app-install-consent.test.ts",
     "count": 1
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/desktop/src/session/renderer/features/extensions/extensions-host.test.ts",
+    "file": "apps/desktop/src/session/renderer/features/apps/apps-host.test.ts",
     "count": 1
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/desktop/src/session/renderer/features/extensions/use-session-host-ask.test.tsx",
+    "file": "apps/desktop/src/session/renderer/features/apps/use-session-host-ask.test.tsx",
     "count": 1
   },
   {
@@ -2076,7 +2076,7 @@
   },
   {
     "rule": "test-tmp-path",
-    "file": "apps/desktop/src/session/renderer/features/settings/components/extensions-folder-install.test.ts",
+    "file": "apps/desktop/src/session/renderer/features/settings/components/apps-folder-install.test.ts",
     "count": 1
   },
   {
@@ -2191,7 +2191,7 @@
   },
   {
     "rule": "test-tmp-path",
-    "file": "tests/unit/desktop/electron/extensionSessionInjection6387.test.ts",
+    "file": "tests/unit/desktop/electron/appSessionInjection6387.test.ts",
     "count": 9
   },
   {
@@ -2221,7 +2221,7 @@
   },
   {
     "rule": "test-tmp-path",
-    "file": "tests/unit/desktop/electron/serverExtensionBackground.test.ts",
+    "file": "tests/unit/desktop/electron/serverAppBackground.test.ts",
     "count": 1
   },
   {

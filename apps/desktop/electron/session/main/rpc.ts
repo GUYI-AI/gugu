@@ -6,7 +6,7 @@ import { automationsController } from './core/automations/controller';
 import { browserController } from './core/browser/controller';
 import { sessionController } from './core/sessions/controller';
 import { editorBufferController } from './core/editor/controller';
-import { extensionsController } from './core/extensions/controller';
+import { appsController } from './core/apps/controller';
 import { machineFilesController } from './core/files/controller';
 import { machineController } from './core/machine/controller';
 import { workspaceFileSystemController } from './core/files/file-system/controller';
@@ -46,7 +46,7 @@ export const rpcRouter = createRPCRouter({
   appSettings: appSettingsController,
   providerSettings: providerSettingsController,
   browser: browserController,
-  extensions: extensionsController,
+  extensions: appsController,
   gitRepository: gitRepositoryController,
   pty: ptyController,
   // #6264 别的机器上的「编程」会话:经 SSH 直连那台机器的终端(只给用 SSH 装上的机器)。
