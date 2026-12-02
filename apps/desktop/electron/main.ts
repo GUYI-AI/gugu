@@ -20,7 +20,7 @@ import './page-navigation-bootstrap'
 import './tab-history-swipe' // load order only: used by ./main-window
 import './server/usage-sync' // load order only: used by ./server/desktop-server-boot
 import { createSelfGuguNumber, lookupOwnGuguNumber } from './self-gugu-number'
-import { readStateFile, writeStateFile } from './app-state'
+import { createAppState } from './app-state'
 import { noteExitReason } from './lib/exit-reason'
 import { registerFileViewerMenus } from './file-viewer-context-menu'
 import { registerContentContextMenus } from './sessionpage/content-context-menu'
@@ -596,16 +596,7 @@ const selfGuguNumber = createSelfGuguNumber({
   failed: (error) => createLogger('extensions/self').error({ error: String(error) }, 'Looking up the account\'s own 咕咕号 failed'),
 })
 
-// @@@close-to-tray-hint - close hides the window to the tray instead of quitting; without a signal users
-// think the app vanished. Notify the FIRST time only, persisting the flag in app-state.json under userData.
-function appStatePath(): string {
-  return join(app.getPath('userData'), 'app-state.json')
-}
-
-// 读写都在 `./app-state`:坏文件按「没写过」读、写是临时文件 + 改名 —— 从前这里是裸 JSON.parse + 裸 writeFileSync,
-// 一次中断留下的半截文件会让启动链每次都在 `readWindowTone()` 上抛死。
-const readAppState = (): Record<string, unknown> => readStateFile(appStatePath())
-const writeAppState = (state: Record<string, unknown>): void => writeStateFile(appStatePath(), state)
+const { readAppState, writeAppState } = createAppState(() => app.getPath('userData'))
 
 let hostThemeColors: Record<string, string> | undefined
 const {
