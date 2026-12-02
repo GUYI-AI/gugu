@@ -65,20 +65,15 @@ async function openResourceLink(deps: LinkOpenDeps, named: Exclude<OpenTarget, {
 
 /** Open one resolved resource, whether a click inside gugu or a URL handed to us by the OS. */
 export async function openLinkWith(deps: LinkOpenDeps, raw: string | OpenTarget): Promise<LinkOpenOutcome> {
-  const named = typeof raw === 'string' ? parseGuguLink(raw, { supabaseUrl: deps.supabaseUrl }) : raw;
-  if (!named) return { kind: 'not-gugu-link' };
-  if (named.kind !== 'app') {
-    return openResourceLink(deps, named);
-  }
-  const link = named;
+  const link = typeof raw === 'string' ? parseGuguLink(raw, { supabaseUrl: deps.supabaseUrl }) : raw;
+  if (!link) return { kind: 'not-gugu-link' };
+  if (link.kind !== 'app') return openResourceLink(deps, link);
   const installed = deps.installed().find((entry) => entry.manifest.id === link.extensionId);
   if (!installed) return { kind: 'failed', reason: 'not-installed', name: link.extensionId };
   const { manifest } = installed;
   const name = localizedManifestText(manifest, deps.locale()).name;
   if (!deps.isEnabled(manifest.id)) return { kind: 'failed', reason: 'disabled', name };
-  if (!manifest.contributes.tabs.some((tab) => tab.name === link.tab)) {
-    return { kind: 'failed', reason: 'no-such-tab', name, detail: link.tab };
-  }
+  if (!manifest.contributes.tabs.some(tab => tab.name === link.tab)) return { kind: 'failed', reason: 'no-such-tab', name, detail: link.tab };
   try {
     if (link.place && 'chat' in link.place) {
       link.place = { chat: await deps.resourceChat(link.place.chat) };
