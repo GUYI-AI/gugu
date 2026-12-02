@@ -11,7 +11,7 @@ import { FilesRuntime, type FileChangeUpdate } from '@gugu/session-core/files';
 import type { WatchEvent } from '@gugu/session-core/services/fs-watch/api';
 import type { WatchSink } from '../../../../../../../packages/session-core/src/services/fs-watch/impl/backend';
 import { createWatchService } from '../../../../../../../packages/session-core/src/services/fs-watch/impl/watch-service';
-import { awaitFact } from '../../../../../../../tests/support/awaitFact';
+import { awaitFact, awaitPending } from '../../../../../../../tests/support/awaitFact';
 import { createLocalAppFiles, createLocalFileService, workingCopyEntry, type LocalSurface } from './local-files';
 import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 import { canonicalPath } from '@gugu/session-core/files';
@@ -220,6 +220,17 @@ class Page {
     this.socketProvider?.destroy();
     relay.pageGone(this.id);
   }
+}
+
+async function removeAndWaitForRevocation(page: Page, remove: () => void) {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  remove();
+  const revoked = async () => {
+    while (!page.told.some((message) => message.t === 'revoked' && message.reason === 'deleted')) {
+      await vi.advanceTimersByTimeAsync(50);
+    }
+  };
+  await awaitPending('page receives the deleted revocation', revoked());
 }
 
 beforeEach(async () => {
@@ -653,8 +664,7 @@ describe('gugu.files on a working copy', () => {
     write('bye.md', 'x');
     const a = new Page(nextId++, 'bye.md');
     const fa = await a.open();
-    rm('bye.md');
-    await until(() => a.told.some((m) => m.t === 'revoked' && m.reason === 'deleted'));
+    await removeAndWaitForRevocation(a, () => rm('bye.md'));
     expect(fa.closed).toContain('deleted');
     expect(relay.page(a.id)?.grants.size).toBe(0);
   });
@@ -665,8 +675,7 @@ describe('gugu.files on a working copy', () => {
     const a = new Page(nextId++, 'todo.md');
     const fa = await a.open();
     const went = fa.opened.docName;
-    rm('todo.md');
-    await until(() => a.told.some((m) => m.t === 'revoked' && m.reason === 'deleted'));
+    await removeAndWaitForRevocation(a, () => rm('todo.md'));
     // Put back as git does it: a new file at that path, with what the branch holds.
     write('todo.md', '- a\n- b\n- c\n');
     // Control (a888c82a6): nothing more is ever said to the page.
@@ -685,8 +694,7 @@ describe('gugu.files on a working copy', () => {
     write('docs/plans/q4.md', 'v1');
     const a = new Page(nextId++, 'docs/plans/q4.md');
     const fa = await a.open();
-    rm('docs');
-    await until(() => a.told.some((m) => m.t === 'revoked' && m.reason === 'deleted'));
+    await removeAndWaitForRevocation(a, () => rm('docs'));
     mkdirs('docs/plans');
     write('docs/plans/q4.md', 'v2');
     await until(() => a.told.some((m) => m.t === 'back' && m.docName === fa.opened.docName));
@@ -702,9 +710,10 @@ describe('gugu.files on a working copy', () => {
     reported([{ kind: 'create', path: docs }]);
     const a = new Page(nextId++, 'docs/plans/q4.md');
     await a.open();
-    fs.rmSync(docs, { recursive: true });
-    reported([{ kind: 'delete', path: docs }]);
-    await until(() => a.told.some((m) => m.t === 'revoked' && m.reason === 'deleted'));
+    await removeAndWaitForRevocation(a, () => {
+      fs.rmSync(docs, { recursive: true });
+      reported([{ kind: 'delete', path: docs }]);
+    });
   });
 
   it('the service’s own write, echoed back by the OS, changes nothing: the document and the disk stay as they are', async () => {

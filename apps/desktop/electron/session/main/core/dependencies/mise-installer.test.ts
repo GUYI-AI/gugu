@@ -3,6 +3,7 @@ import os from 'node:os';
 import lockfile from 'proper-lockfile';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as egress from '@gugu/core/shared/egress';
 import { bundledMisePath, launcherRelease, printedVersion, managedLauncher, miseEnvironment, miseToolSlug, readManagedLauncherRelease, runMiseOperation, warmBundledMise } from './mise-installer';
 import { managedMiseBinDir } from './managed-agent-home';
 import * as progressMeter from './install-progress-meter';
@@ -46,6 +47,10 @@ let abort: AbortController | undefined;
 const automatic = { kind: 'automatic' as const, fallbackRegistry: 'official', registries: ['official', 'npmmirror', 'huawei'] };
 
 describe('common automatic installation execution', () => {
+  beforeEach(() => {
+    vi.spyOn(egress, 'fetchWithEnv').mockImplementation(async () => new Response(null, { status: 404 }));
+  });
+
   it.each(['install', 'update'] as const)('%s retries one download failure after cleanup and reports the actual mirror', async (operation) => {
     const original = mocks.run.getMockImplementation()!;
     let attempts = 0;
