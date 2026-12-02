@@ -42,7 +42,7 @@ vi.mock('./selection-menu', () => ({
     return menu;
   },
 }));
-vi.mock('./task-pages', () => ({ taskPagesApi: parts.taskPagesApi, mountTaskPage: parts.mountTaskPage }));
+vi.mock('./session-app-pages', () => ({ taskPagesApi: parts.taskPagesApi, mountTaskPage: parts.mountTaskPage }));
 vi.mock('./app-surfaces', () => ({ appSurfacesApi: parts.appSurfacesApi }));
 vi.mock('./projection-source', () => ({ projectionSources: parts.projectionSources }));
 vi.mock('./projection-view', () => ({ mountProjection: parts.mountProjection }));

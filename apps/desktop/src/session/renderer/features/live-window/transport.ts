@@ -1,11 +1,11 @@
 import type { ProjectionHost } from '@/session/app-runtime/projection-source';
-import type { TaskPageState } from '@shared/browser-task-page';
+import type { SessionAppPageState } from '@shared/browser-session-app-page';
 import type { LiveWindowResourceDescriptor } from '@shared/extensions/live-window-protocol';
 
 export interface LiveWindowTransport {
   list(sessionId: string): Promise<readonly LiveWindowResourceDescriptor[]>;
   observe(sessionId: string, changed: () => void): Promise<() => void>;
-  picture(source: LiveWindowResourceDescriptor, page: (state: TaskPageState) => void): ProjectionHost;
+  picture(source: LiveWindowResourceDescriptor, page: (state: SessionAppPageState) => void): ProjectionHost;
 }
 
 /**

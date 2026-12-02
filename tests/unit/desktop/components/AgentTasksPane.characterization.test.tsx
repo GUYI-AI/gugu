@@ -17,7 +17,7 @@ vi.mock('@/lib/agentScheduledTasks', () => ({ agentScheduledTaskService: service
 
 const owner = 'scheduled-task-owner'
 const agent = (id: string) => contact({ id, type: 'agent', owner_user_id: owner })
-const task = (agentUserId: string): AgentScheduledTask => ({
+const session = (agentUserId: string): AgentScheduledTask => ({
   id: 'scheduled-task',
   agentUserId,
   ownerUserId: owner,
@@ -48,7 +48,7 @@ const typePrompt = (value: string) => act(async () => {
 
 it('keeps whitespace-only drafts unsent and refreshes the list after creating a valid task', async () => {
   const id = 'create-test-agent'
-  const created = { ...task(id), intervalSeconds: 1800 }
+  const created = { ...session(id), intervalSeconds: 1800 }
   service.list.mockResolvedValueOnce([]).mockResolvedValue([created])
   service.create.mockResolvedValue(created)
   await renderWithAppProviders(harness, <AgentTasksPane agent={agent(id)} />, { auth: { id: owner } })
@@ -69,7 +69,7 @@ it('keeps whitespace-only drafts unsent and refreshes the list after creating a 
 
 it('rolls back an optimistic pause that the service refused', async () => {
   const id = 'pause-test-agent'
-  service.list.mockResolvedValue([task(id)])
+  service.list.mockResolvedValue([session(id)])
   const pending = Promise.withResolvers<void>()
   service.setEnabled.mockReturnValue(pending.promise)
   await renderWithAppProviders(harness, <AgentTasksPane agent={agent(id)} />, { auth: { id: owner } })

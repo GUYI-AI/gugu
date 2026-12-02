@@ -104,7 +104,7 @@ function ensureSearchIndex(connection: BetterSqlite3.Database): void {
   connection.transaction(() => {
     // Bump this version string whenever the FTS schema changes — the table is
     // dropped and recreated, and backfill() + seedCommands() repopulate it.
-    // 7: a session is indexed by its one name (task-name.ts), not the dropped `sessions.title` (6 was
+    // 7: a session is indexed by its one name (session-name.ts), not the dropped `sessions.title` (6 was
     // already taken by the said-in-tasks search, so installs that built 6 rebuild once more).
     // 8: turn_text_rows.item_id holds the message's source identity, the one a reveal compares.
     // 9: extract each turn's identity before expanding its messages, including in live-write triggers.

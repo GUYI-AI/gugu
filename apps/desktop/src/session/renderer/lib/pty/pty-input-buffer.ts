@@ -280,7 +280,7 @@ export class SubmittedInputBuffer {
 }
 
 /** Returns true if the message looks like a real task description. */
-export function isRealTaskInput(message: string): boolean {
+export function isRealSessionInput(message: string): boolean {
   const trimmed = message.trim();
   if (!trimmed || trimmed.length < MIN_MESSAGE_LENGTH) return false;
   if (!HAS_ALPHA.test(trimmed)) return false;

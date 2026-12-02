@@ -34,13 +34,13 @@ describe('summarizeTrace', () => {
   it('reports long tasks with their style/layout split and the app function that ran them', () => {
     const summary = summarizeTrace(events, new Set([PID]), 5);
     expect(summary).toMatchObject({ seconds: 5, mainThreadBusyMs: 130, longTasks: 1, longTaskMs: 120 });
-    expect(summary.tasks[0]).toMatchObject({ ms: 120, styleMs: 40, styleElements: 3000, layoutMs: 20 });
+    expect(summary.sessions[0]).toMatchObject({ ms: 120, styleMs: 40, styleElements: 3000, layoutMs: 20 });
     // Vendor frames are skipped up the stack to the app's own bundle, named without hash or path.
-    expect(summary.tasks[0].top[0].frame).toBe('switchChat@ChatPane:10');
-    expect(summary.tasks[0].scriptMs).toBeGreaterThan(0);
+    expect(summary.sessions[0].top[0].frame).toBe('switchChat@ChatPane:10');
+    expect(summary.sessions[0].scriptMs).toBeGreaterThan(0);
   });
 
   it('reports nothing when the window was idle', () => {
-    expect(summarizeTrace(events.filter((e) => e.name === 'thread_name'), new Set([PID]), 10)).toEqual({ seconds: 10, mainThreadBusyMs: 0, longTasks: 0, longTaskMs: 0, tasks: [] });
+    expect(summarizeTrace(events.filter((e) => e.name === 'thread_name'), new Set([PID]), 10)).toEqual({ seconds: 10, mainThreadBusyMs: 0, longTasks: 0, longTaskMs: 0, sessions: [] });
   });
 });

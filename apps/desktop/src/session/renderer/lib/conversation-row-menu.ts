@@ -140,7 +140,7 @@ export function personalConversationMenu(state: PersonalConversationMenuState): 
   if (state.canDelete) items.push({ id: 'hide-chat', label: messaging('chatList.hide'), icon: 'hide' })
   if (state.canRenameAgent) items.push({ id: 'rename-agent', label: { ns: 'contacts', key: 'agentName.editAction' }, icon: 'rename' })
   // The agent's archive, as its tab, sidebar row and contacts row name it (session-menu.ts).
-  if (state.canArchive) items.push({ id: 'archive', label: { ns: 'session', key: 'task.archiveTaskTitle' }, icon: 'archive' })
+  if (state.canArchive) items.push({ id: 'archive', label: { ns: 'session', key: 'session.archiveTaskTitle' }, icon: 'archive' })
   if (state.pinnedToSidebar) items.push({ id: 'unpin-from-sidebar', label: messaging('chatList.unpinFromSidebar'), icon: 'sidebar-off', fold: true })
   // A window of its own: now and then, to keep an eye on a conversation beside the main window — the same row as a task's
   // (session-menu.ts). A topic's only entry to it (design 12-02: a click opens the topic in place, so no double-click).

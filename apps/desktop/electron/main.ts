@@ -103,7 +103,7 @@ import './wechat/handoff' // load order only: used by ./wechat/handoff-host
 import './wechat/store' // load order only: used by ./wechat/handoff-host
 import './device-command-wake' // load order only: used by ./device-runtime-start
 import './owned-agent-changes' // load order only: used by ./sessionpage/desktop-owner-connections
-import './sessionpage/cloud-task-names' // load order only: used by ./sessionpage/desktop-identity-boot
+import './sessionpage/cloud-session-names' // load order only: used by ./sessionpage/desktop-identity-boot
 import './device-rpc-responder' // load order only: used by ./device-runtime-start
 import { registerAgentCreationToolsIpc } from './sessionpage/agent-creation-tools-ipc'
 import { createPlatformCredentialRefresh } from './sessionpage/desktop-platform-credentials'
@@ -709,7 +709,7 @@ const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   watchOwnerConnections: () => watchOwnerConnections,
   desktopClosureBootReady: () => desktopClosureBootReady,
   desktopClosureHost,
-  adoptCloudTaskNames: () => adoptCloudTaskNames,
+  adoptCloudSessionNames: () => adoptCloudSessionNames,
   createPrimaryDeviceRpcHandlers,
   drainProjectFiles,
   heartbeatRowSources: () => heartbeatRowSources,
@@ -818,7 +818,7 @@ handleShellChannel(SESSIONPAGE_SESSION_RELOAD_CHANNEL, createSessionReloadHandle
 registerClipboardNotificationIpcHandlers({ showAppNotification })
 // #5906 —— 登录态的变化是**事件**,设备 runtime 靠它当场重新确立 owner 边界 / 订上命令 wake / 登出时撤订阅。
 // 宿主不再有 2 秒一轮的 tick 去「碰巧发现」登录了;不通知的话,要等一个对账周期(30 s)设备才跟上。
-let adoptCloudTaskNames: (() => Promise<void>) | null = null
+let adoptCloudSessionNames: (() => Promise<void>) | null = null
 
 const externalImport = SERVER_MODE ? null : registerExternalImportIpc({
   ipc: ipcMain,
@@ -833,8 +833,8 @@ function onHumanAuthSessionChanged(): void {
   externalImport?.ownerChanged()
   resumeDeclaredUploads()
   projectionDeviceRuntime.invalidate()
-  void emdashBridgeModule?.setTaskNameOwner(accountId())
-    .then(() => adoptCloudTaskNames?.())
+  void emdashBridgeModule?.setSessionNameOwner(accountId())
+    .then(() => adoptCloudSessionNames?.())
     .catch(error => createLogger('sessionpage/names').error({ error: String(error) }, 'Task name owner change failed'))
   void nativeFiles.ownerChanged(accountId()).catch(error => createLogger('files').warn({ error: String(error) }, 'File handle cleanup failed'))
   void refreshElectronSupabaseAuth().catch((error: unknown) => {
@@ -1367,7 +1367,7 @@ const sessionpageReady = createSessionpageReadyStages({
     get sessionpagePlatformRecoveryHooks() { return sessionpagePlatformRecoveryHooks },
     set sessionpagePlatformRecoveryHooks(hooks) { sessionpagePlatformRecoveryHooks = hooks },
     set watchOwnerConnections(watch: typeof watchOwnerConnections) { watchOwnerConnections = watch },
-    set adoptCloudTaskNames(adopt: typeof adoptCloudTaskNames) { adoptCloudTaskNames = adopt },
+    set adoptCloudSessionNames(adopt: typeof adoptCloudSessionNames) { adoptCloudSessionNames = adopt },
     set reconcileSessionpagePlatformOnResume(reconcile: typeof reconcileSessionpagePlatformOnResume) { reconcileSessionpagePlatformOnResume = reconcile },
     set sessionpageArchival(archival: typeof sessionpageArchival) { sessionpageArchival = archival },
     set sessionpageLocalSessionSource(source: typeof sessionpageLocalSessionSource) { sessionpageLocalSessionSource = source },
@@ -1400,7 +1400,7 @@ app.whenReady().then(async () => {
   let sessionHostBoot: Promise<void> | undefined
   if (emdash) {
     const identity = sessionpageReady.installDeliveryAndIdentity(emdash)
-    await sessionpageReady.publishTaskOwner(emdash)
+    await sessionpageReady.publishSessionOwner(emdash)
     const actions = sessionpageReady.installSessionActions(emdash, identity)
     const boot = sessionpageReady.bootSessionHost(emdash, actions)
     sessionHostBoot = boot.boot

@@ -8,7 +8,7 @@ import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { peekInstalledAppsTracked } from '@renderer/features/extensions/installed-extensions';
 import { getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';
 import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-session-in-session';
-import { cancelComposerVerb, taskDispatchDraftKey } from '@renderer/features/sessions/composer-verb-tag';
+import { cancelComposerVerb, sessionDispatchDraftKey } from '@renderer/features/sessions/composer-verb-tag';
 import { MIN_PANE_HEIGHT_PX, MIN_PANE_WIDTH_PX, type PaneLayoutStore } from '@renderer/features/tabs/pane-layout-store';
 import { minExtent, paneExtent, removePane } from '@renderer/features/tabs/pane-layout-tree';
 import { auxWindows, type AuxImageContent, type AuxWindowBounds, type TabWindowHome } from './aux-windows';
@@ -408,7 +408,7 @@ export function showOnScreen(content: ScreenBlockContent): void {
 export function navigateToGroupRoot(chatId: string, beside = false): void {
   // The group itself is its timeline: an agent being created there (drawn in the timeline's place) is left the way its
   // composer tag's × leaves it, typed words handed back to the group composer.
-  cancelComposerVerb(chatId, taskDispatchDraftKey(chatId));
+  cancelComposerVerb(chatId, sessionDispatchDraftKey(chatId));
   showGroupOnScreen(chatId, beside);
 }
 
@@ -811,8 +811,8 @@ function splitBlockDrop(
     ? (frame ? paneExtent(removePane(screenLayout.layout, from), blockId, axis, frame[axis]) ?? 0 : 0)
     : rect[axis];
   const splittable = available >= blockMinExtent(blockId, axis) + contentMinExtent(content, axis) + 1;
-  const taskInChat = content.kind === 'session' && screenLayout.blocks.get(blockId)?.kind === 'chat';
-  return (distance[edge] <= EDGE_SHARE || taskInChat) && splittable ? { blockId, edge } : null;
+  const sessionInChat = content.kind === 'session' && screenLayout.blocks.get(blockId)?.kind === 'chat';
+  return (distance[edge] <= EDGE_SHARE || sessionInChat) && splittable ? { blockId, edge } : null;
 }
 
 /** 指针下是会话那块的哪一格(App 往里放);它已经在那一格里 = null。 */

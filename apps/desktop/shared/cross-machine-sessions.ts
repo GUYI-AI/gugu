@@ -175,7 +175,7 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
     `${describe(device)} 没有启用任务宿主。请主人在那台设备上开启任务宿主后重试；其他设备不能代调它的原生能力。`)
 
   /** 那台机器此刻能不能接 —— 不能就在发出去之前说清为什么。 */
-  const reachable = async (deviceId: string, requireTaskRuntime = true, signal?: AbortSignal, allowWake = false, facts = reachFacts): Promise<Device> => {
+  const reachable = async (deviceId: string, requireSessionRuntime = true, signal?: AbortSignal, allowWake = false, facts = reachFacts): Promise<Device> => {
     signal?.throwIfAborted()
     const { thisDeviceId, rows, cloud } = await facts()
     if (deviceId === thisDeviceId) throw new CrossMachineError('SESSION_DEVICE_IS_THIS_MACHINE', `device:${deviceId} is this machine`)
@@ -183,7 +183,7 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
     if (!device) {
       throw new CrossMachineError('SESSION_DEVICE_UNKNOWN', `device:${deviceId} is not one of this account's machines — session_devices lists them`)
     }
-    if (requireTaskRuntime && !isAgentHostDevice(device)) throw noTaskRuntime(device)
+    if (requireSessionRuntime && !isAgentHostDevice(device)) throw noTaskRuntime(device)
     const paused = pausedCloud(cloud, deviceId)
     if (!device.is_online || paused) {
       if (!allowWake) throw new CrossMachineError('SESSION_DEVICE_OFFLINE', `${describe(device)} is offline or paused; no wake was requested`)

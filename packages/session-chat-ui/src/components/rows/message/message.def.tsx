@@ -46,7 +46,7 @@ import { UserMessageCard } from './UserMessageCard';
 import { estimateUserMessage, measureUserMessage } from './user-message-metrics';
 import { DELIVERY_VARS, DeliveryCard, estimateDelivery, measureDelivery } from './DeliveryCard';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { taskProtocolText } from '@gugu/core/shared/ui/taskProtocolText';
+import { sessionProtocolText } from '@gugu/core/shared/ui/taskProtocolText';
 import { parseHookNotice } from '@session-chat/lib/hook-notice';
 import { messageQuestionAnswer } from '@session-chat/state/message-presentation';
 import {
@@ -73,7 +73,7 @@ function messageDeliveryPresentation(
 ) {
   const originalDelivery = item.guguDelivery ?? readDeliveryEnvelope(item.text);
   const originalAttachments = originalDelivery?.segments.flatMap(segment => deliveredMessage?.(segment.facts?.messageId?.replace(/^msg:/, '') ?? '')?.attachments ?? []);
-  const segments = originalDelivery?.segments.map(segment => ({ ...segment, body: taskProtocolText(deliveredMessage?.(segment.facts?.messageId?.replace(/^msg:/, '') ?? '')?.text ?? safeDeliveredBody(segment.body)) }));
+  const segments = originalDelivery?.segments.map(segment => ({ ...segment, body: sessionProtocolText(deliveredMessage?.(segment.facts?.messageId?.replace(/^msg:/, '') ?? '')?.text ?? safeDeliveredBody(segment.body)) }));
   const guguDelivery = originalDelivery ? {
     ...originalDelivery,
     body: segments!.map(segment => segment.body).join('\n\n'),
