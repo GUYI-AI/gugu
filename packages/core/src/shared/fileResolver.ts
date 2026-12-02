@@ -175,7 +175,8 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
   const kept = revision.sha256 ? await providers.here?.(revision.sha256, context) : null
   if (kept) return consume(kept)
   if (revision.source !== 'managed-object' && context.actor.accountId === revision.host_account_id) {
-    // Local storage addresses its versions by item id even when a reader opened a message or attachment.
+    // The file's own id, however it was asked for (a message, an attachment): this device keeps versions by item. Without it
+    // an agent's read of a file on this very disk would miss, and go up to the cloud and back as a temporary transfer.
     const ref = revision.item_id ? Object.freeze({ item_id: revision.item_id, version: revision.version! }) : context.ref
     const own = { ...context, ref, actor: Object.freeze({ accountId: context.actor.accountId, actorId: context.actor.accountId }), reader: context.actor }
     const here = await providers.local(own, revision)

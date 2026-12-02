@@ -466,10 +466,19 @@ async function storedCopy(guguHome: string, sha256: string): Promise<Blob | null
   return path ? openAsBlob(path) : null
 }
 
-/** Private cache for verified downloads. Evict oldest unheld copies past the byte budget. */
+/**
+ * What this desktop's window read over the network: `<home>/file-cache/<sha256>/<name>`, beside the file store and laid
+ * out like it. Unlike the store it is only a cache: nothing here is anyone's only copy and no path into it is handed out
+ * (the store also holds files this machine sent and files agents were given by path), so it has a byte budget, and past it
+ * the copies used longest ago are dropped (`trimToBytes`, the page cache's own rule). Whoever reads a copy holds it
+ * until it lets go (`dispose`): a copy being read, or being written, is never dropped.
+ */
 export const fileCacheDirectory = (guguHome: string) => join(guguHome, 'file-cache')
 const FILE_CACHE_BYTES = 10 * 1024 ** 3
-/** Cache files are verified before publication, read-only and private to the cache. */
+/**
+ * Where the cache holds `sha256`. Not hashed again: a copy is verified as it is written, comes into place only whole,
+ * is read-only, and nothing but this cache writes here (the store, which hands out paths, checks on every hand-out).
+ */
 async function cachedFilePath(directory: string, sha256: string): Promise<string | null> {
   for (const path of await completeCopyPaths(directory, sha256)) if ((await stat(path)).isFile()) return path
   return null
@@ -543,6 +552,9 @@ export function createFileCache(directory: string, maxBytes = FILE_CACHE_BYTES) 
         }
         if (!path) { release(sha256); return null }
         // Stamp access on handout and disposal. Keep mtime fixed for openAsBlob.
+        // The copy used longest ago is the first to go. Its use is stamped here, as it is handed out and again as it is
+        // let go: a system may or may not move the access time on the reads in between, and the order must not depend
+        // on which. (Not the modification time: the Blob below refuses to read a file whose modification time moved.)
         const copy = path, used = async () => utimes(copy, new Date(), (await stat(copy)).mtime)
         await used()
         const blob = await openAsBlob(path)

@@ -21,7 +21,12 @@ export type ProjectFileMessage = Omit<CommitArgs, 'staging_key'>
 export type SelectedProjectFile = { name: string; path: string; size: number; contentType: string; data?: ArrayBuffer }
 /** The edited file's expected update stamp and, for versioned links, its expected version. */
 export type ProjectFileNextVersion = { itemId: string; expectedAt?: string; expectedVersion?: number }
-/** Session attachments stay on this device as separate copies. A sender can choose `itemId` before the agent's DM exists. */
+/**
+ * `task`: a task's input attachment (the agent's DM folder). It stays on this device whatever the chat and the device's
+ * upload setting (owner 10-31: a desktop task's attachments are fetched on demand); the agent works on `path`, never on
+ * the version kept here. `itemId`: the id a new file takes, chosen by the sender beforehand (a new task's first turn
+ * names its files before the agent's DM exists).
+ */
 export type ProjectFilePublishOptions = { message?: ProjectFileMessage; next?: ProjectFileNextVersion; session?: boolean; itemId?: string }
 type Publisher = NonNullable<FilesPlatform['publishFile']>
 type AppUpload = Parameters<Publisher>[1]
@@ -95,6 +100,11 @@ export function createProjectFilePublisher(deps: {
       : upload
     if (!file.data) return publishFile(chatId, file, parentId, actor, options)
     if (file.path || file.data.byteLength !== file.size) throw new Error('Pasted file does not match its bytes')
+    /**
+     * A pasted file, or an App's upload (its bytes, no path — an agent's new text, the next version it wrote), has no
+     * original to point at: park its bytes in a private temp file and import that like any external selection. Never read
+     * as a project path named by its title.
+     */
     const { data, ...selected } = file, bytes = new Uint8Array(data)
     const directory = await mkdtemp(join(tmpdir(), 'gugu-pasted-'))
     try {

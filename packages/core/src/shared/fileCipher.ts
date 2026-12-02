@@ -16,7 +16,9 @@ export interface FileSink {
   adopt?(path: string): Promise<void>
 }
 type NodeCrypto = { createHash(algorithm: 'sha256'): { update(data: Uint8Array): unknown; digest(): Uint8Array } }
-// @@@native-file-sha256 - Use Node's native stream digest when available and noble for browser streaming.
+// @@@native-file-sha256 - every whole-file digest goes through here. Where Node's crypto is present (Electron main,
+// the server) it hashes natively: a 24.6 MB file took ~550 ms in noble under Electron main, ~20 ms in node:crypto.
+// Browsers have no incremental native digest, so they keep noble.
 const nodeCrypto = (globalThis as { process?: { getBuiltinModule?(id: 'node:crypto'): NodeCrypto | undefined } }).process?.getBuiltinModule?.('node:crypto')
 export const fileSha256 = {
   create(): { update(bytes: Uint8Array): unknown; digest(): Uint8Array; destroy(): void } {
@@ -26,7 +28,11 @@ export const fileSha256 = {
   },
 }
 const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
-/** Small browser Blobs can use WebCrypto in one read. Larger Blobs stream to bound memory use. */
+/**
+ * A browser digests natively only in one go: a Blob up to this size is read whole and hashed by WebCrypto (10 MB: ~5 ms,
+ * against ~220 ms in noble), so a kept copy checked before it is shown costs nothing visible. A larger one streams through
+ * noble, never held whole in memory.
+ */
 const ONE_SHOT_DIGEST_BYTES = 64 * 1024 ** 2
 /** A whole Blob's sha256 (hex), the fastest way this runtime has (@@@native-file-sha256). */
 export async function blobSha256(blob: Blob): Promise<string> {

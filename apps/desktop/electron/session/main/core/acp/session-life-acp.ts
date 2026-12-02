@@ -312,7 +312,8 @@ async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending:
   const { sessionId } = attempt;
   const delivery = pending.message.delivery;
   const stopped = { result: 'rejected-before-admission', cause: { name: 'AdmissionCancelled', message: 'The session stopped before dispatch' } } as const;
-  // A first turn can queue before the page finishes placing its files (#2558).
+  // A new task's first turn is queued before its files have landed in the agent's folder: preparing them starts by
+  // waiting for the page that is placing them (#2558).
   const placing = delivery?.files?.length ? firstTurnPlacement(sessionId, signal) : null;
   if (placing) {
     await placing;
@@ -374,7 +375,8 @@ async function sendAcpFirstTurn(attempt: AcpAttempt, have: StageOut, pending: Pe
 
 function acpDispatchReceipt(attempt: AcpAttempt, pending: PendingRow, sent: AcpAdmission): Awaited<ReturnType<LegAdapter['dispatch']>> {
   const { sessionId } = attempt;
-  // A missing executor confirms no admission (#552). An untyped exit leaves delivery unknown.
+  // missing: the runtime's typed refusal — its executor ended before admission (conversation_not_found), no byte was
+  // taken (#552). Any other refusal throws: the prompt may have reached the worker, so it is the owner's exit (unknown).
   if (sent.outcome === 'missing') return { result: 'channel-lost', cause: { name: 'AcpSessionMissing', message: 'The ACP runtime has no such session' } };
   if (sent.outcome === 'declined') return { result: 'rejected-before-admission', cause: { name: 'AdmissionDeclined', message: sent.reason ?? 'The ACP runtime declined the prompt' } };
   void sent.completion.then(result => {
@@ -411,7 +413,8 @@ async function teardownAcpAttempt(attempt: AcpAttempt, have: Partial<StageOut>):
       await stopAcpSessionAndSettle(have.process ? read<Worker>(have.process) : await acpWorkerLease(), sessionId);
     } else if (have.platform || (!attempt.platformPreparation && have.capabilities)) await releaseEmdashPlatformSession(sessionId);
     else if (attempt.platformPreparation) {
-      // Stop need not wait for an early ticket. Release only the generation this attempt owns.
+      // The attempt can stop before the platform stage took the ticket (its issue may still be out, or never answer):
+      // settle only the generation this early operation owns, without waiting for it.
       attempt.lateTeardown = attempt.platformPreparation.then(generation => generation ? releaseEmdashPlatformSession(sessionId, generation) : undefined);
       void attempt.lateTeardown.catch((error: unknown) => log.warn('early platform preparation could not settle', { sessionId, error: String(error) }));
     }
@@ -434,7 +437,9 @@ function watchAcpAttemptExit(attempt: AcpAttempt, have: Pick<StageOut, 'process'
   const worker = read<Worker>(have.process);
   let fired = false;
   const settle = (fact: ExitFact) => { if (!fired) { fired = true; cb(fact); } };
-  // A session close waits for start and dispatch to settle (#552). A worker exit rejects its own outstanding calls.
+  // A session closing while a dispatch is out waits for that dispatch: a missing session closes too, and its receipt
+  // already restarts this run (#552). The worker going away never waits: its transport closing rejects every call
+  // still out (session-wire's onDisconnect), so that dispatch ends on its own.
   const exit = (fact: ExitFact) => {
     if (attempt.starting) void attempt.starting.then(admitted => { if (admitted) afterStart(fact); });
     else afterStart(fact);

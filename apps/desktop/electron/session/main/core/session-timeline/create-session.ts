@@ -500,6 +500,8 @@ function rejectedCreationPermission(request: SessionpageSessionCreateRequest, ag
 }
 
 function creationInstallFailure(provider: AgentProviderId, error: unknown): CreateSessionResult<never> {
+  // 装法那边已经翻成人话(AgentInstallFailedError);别的异常(探测失败之类)也套同一句开头,
+  // 发起方看到的永远是「在那台机器上装 X 失败:原因」,❌ 不是一个裸错误码。
   const message = error instanceof AgentInstallFailedError
     ? error.message
     : describeAgentInstallFailure(provider, error instanceof Error ? error : new Error(String(error)));
@@ -539,7 +541,12 @@ async function createSessionSteps(
     // 与 permissionModeFromAutoApprove(false) 同一个答案:那是「改之前问我」,不是只读。
     const permissionMode: GuguPermissionMode = request.permissionMode ?? NEW_SESSION_PERMISSION_MODE;
 
-    // Install on this host before creating any row. Both runtime legs require the matching CLI.
+    /*
+     * 这台机器上还没装这家:当场装上再往下走(#6264 product spec 第 6 条 —— 刚装好的咕咕 server
+     * 上一个 agent 都没有,发起方看不到、也替不了那台机器点「安装」)。两种展示都要:下面建任务那一步
+     * (prepareCreateSession 的引擎闸)对聊天腿和终端腿一视同仁,没装就报 harness-unavailable。
+     * 放在建任务之前:装失败时库里一行都还没写,❌ 不留一条起不来的空壳会话。
+     */
     if (agent.status !== 'available') {
       try {
         await deps.ensureAgentInstalled(provider);
@@ -626,7 +633,10 @@ async function createSessionSteps(
         ...(agentCardMessageId ? { taskMessageId: agentCardMessageId } : {}),
       };
 
-      // Once committed, open the conversation even if launch fails. Its recorded reason allows a retry from any device.
+      // ── 从这里起会话行已经写下了:再失败也 ❌ 回一个错误让发起方留在新建页 —— 那会留下一条点不开的死行
+      //    (#6264 走查实测:侧栏一行灰字、红点,点不动)。改为照常进这条会话:第一句话在转录里,
+      //    失败原因是其后的一行、可以再试一次(spec session-always-openable)。原因码记在这台机器上,
+      //    另一台桌面、另一天打开它也看得到;日志只记固定原因码。
       if (staged) return { ok: true, value };
 
       const launched = await launchCreatedSession({

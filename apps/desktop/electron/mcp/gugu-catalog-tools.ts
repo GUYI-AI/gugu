@@ -229,6 +229,7 @@ export function registerGuguCatalogTools(server: McpServer, source: CatalogSourc
       }))
       const visible = [...unlistedTools(server, listedTools), ...await source()]
         .filter(tool => !isProjectMountAlias(tool.name) && (searched || tool.listed !== false))
+      // …and so do 咕咕's own listed tools (#7317).
       const own = searched ? ownListedTools(server, listedTools).map(tool => ({ ...tool, listed: false })) : []
       const toolEntries = [...visible, ...own].map((tool) => ({
         row: { call: callOf(tool.name, tool.inputSchema), about: firstSentence(tool.description), ...(tool.listed === false ? { native: true } : {}) },

@@ -310,7 +310,10 @@ export function useCreateSessionCallback({
       if (submission) submission.created = true;
       if (selectionKey) void sessionPlatformSelection.refresh(...selectionKey);
       input.clearSubmittedContextChoice?.();
-      // Remember the started session once. Sending and retrying its first turn never wait for that write.
+      // The new-session memory never stands in the way (L11 复核 58): the session is made, its first line sent and the
+      // box closed even when this computer cannot save what was picked — said in the log and in a light notice. Written
+      // once the session exists, not awaited: a first line that fails still leaves a started session to remember, so its
+      // retry needs no second write.
       void input.rememberStartedConfiguration(sessionId).catch((error: unknown) => {
         log.error('remember the started configuration failed', { error: error instanceof Error ? error.message : String(error) });
         toast({ title: translateSessionMessage('session.newSessionMemoryNotSaved'), description: messageForUser(error), tier: 'warning' });

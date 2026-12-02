@@ -315,7 +315,10 @@ export async function sessionOptions(input: SessionpageSessionOptionsRequest): P
   const row = readSessionRow(input.conversationId);
   if (!row) return fail('session_not_found', '这台机器上没有这条会话');
   try {
-    // #980 Opening a session reads recorded options until ACP is live. A later option change may start it.
+    // #980 打开会话不叫醒 agent,手机上也一样(behavior session-page;owner 2026-10-30 取代 09-15「读选项先唤醒」):
+    // 手机打开会话就来读这一份,而参数(权限档 / 推理档)住在活运行时里。没在跑就报记录里那一档模型(带模型菜单,换得了),
+    // 权限档 / 推理档等它跑起来再报 —— 它们的 id 是各家运行时自己的。改一档是人点的,那一刻再起(`setSessionOptionValue`)。
+    // 只读,❌ 为了问一句把它拉起来。
     const offline = await neverStarted(row) || (row.runtime === 'acp' && !(await acpSessionLive(row.id)));
     const options = offline ? await recordedSessionOptions(row) : await readSessionOptions(input.conversationId);
     return { ok: true, value: await withModelMenu(row, options, input.includeOwnModelCatalog) };
@@ -825,7 +828,9 @@ async function sendOnce(input: InputAdmissionPayload, admissionFence?: () => voi
   const row = readSessionRow(conversationId);
   if (!row) return checkSendAdmission(input, { code: 'session_not_found', message: '这台机器上已没有这条任务' });
   if (!row.provider?.trim()) return checkSendAdmission(input, { code: 'provider_unknown', message: '任务没有记下 provider，投不出去' });
-  // Delivering the first input starts a never-started ACP session (#6264).
+  // 还没开起来的会话(建的时候 agent 没起来,#6264):先按「再试一次」同一条路把它起来 —— 第一句话随之投递 ——
+  // 再发这一句。❌ 直接唤醒:唤醒不带第一句,agent 会只看到后来这一句。
+  // A never-started session is ACP only (neverStarted), and its delivery itself starts it (session-life row 1).
   try {
     const accepted = await deliverSessionText(mapSessionRowToSession(row), input, admissionFence);
     return { ok: true, value: { ...accepted, admission: 'accepted', ...(clientMessageId ? { clientMessageId } : {}) } };

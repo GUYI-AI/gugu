@@ -35,6 +35,11 @@ export class SessionWriteError extends Error {
   }
 }
 
+/**
+ * 写侧目标就是一条**完整的** `Conversation`。
+ * ❌ 不收「够用的那几个字段」再 `as Conversation` —— 注入路径读的是这个类型，
+ * 它哪天多读一个字段，投影版给出的是 undefined 而类型说它在。
+ */
 export type SessionWriteTarget = Session;
 
 function errorMessage(error: unknown): string {
