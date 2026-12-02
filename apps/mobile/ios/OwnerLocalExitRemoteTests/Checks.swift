@@ -22,10 +22,10 @@ import Foundation
             let session = GuguIOSOwnerSession(readStored: { stored }, installationId: { install },
                 verifyUser: { _, _ in fatalError("Local exit cannot verify online") }, stopNative: { done in done(.success(())) },
                 retirementStore: store, stopLocal: { done in localStops += 1; done(.success(())) },
-                localSignOutCommitted: { original, _ in
+                localSignOutCommitted: { original, id in
                     check(stored == nil, "\(mode): network cleanup starts only after the empty Keychain commit")
                     work = Task { @MainActor in
-                        await GuguIOSLocalSignOutCleanup.run(original: original, configuration: .init(version: 1, supabaseUrl: "https://logout.invalid", anonKey: "synthetic"), send: { request in
+                        let complete = await GuguIOSLocalSignOutCleanup.run(original: original, configuration: .init(version: 1, supabaseUrl: "https://logout.invalid", anonKey: "synthetic"), send: { request in
                             calls.append(request)
                             check(request.value(forHTTPHeaderField: "Authorization") == "Bearer " + old, "\(mode): cleanup always uses the captured original token")
                             if mode == "offline" { throw URLError(.notConnectedToInternet) }
@@ -39,6 +39,11 @@ import Foundation
                             check(request.url!.path == "/auth/v1/logout" && request.url!.query == "scope=local", "\(mode): only the original Auth session is revoked")
                             return (Data(), HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!)
                         })
+                        if complete {
+                            try! store.confirmDeferredCleanup(id: id, original: .init(binding: original.binding,
+                                sessionId: try! original.originalSessionId(), accessSHA256: GuguIOSOwnerRetirementStore.digest(original.accessToken)))
+                        }
+                        return complete
                     }
                 })
             let permit = try await withCheckedThrowingContinuation { continuation in
@@ -60,6 +65,8 @@ import Foundation
             }
             let complete = await work!.value
             check(complete == (mode != "offline"), "\(mode): remote success is reported only when both operations succeed")
+            let deferred = try FileManager.default.contentsOfDirectory(at: root.appendingPathComponent(mode).appendingPathComponent(owner), includingPropertiesForKeys: nil)
+            check(deferred.isEmpty == complete, "\(mode): only confirmed cleanup removes its exact deferred metadata")
             check(calls.count == 2, "\(mode): push close then Auth revoke each run once, without retries")
             if mode == "new-login" { check(stored?.accessToken == next, "new-login: late old cleanup cannot alter the new login") }
             else { check(stored == nil, "\(mode): remote completion cannot restore the old login") }
