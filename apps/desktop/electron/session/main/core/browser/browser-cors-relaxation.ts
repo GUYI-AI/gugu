@@ -3,7 +3,7 @@ import {
   requestHeaderValue,
   setResponseHeader,
   type ResponseHeaders,
-} from '@main/core/shared/response-headers';
+} from '../../../../foundation/response-headers';
 
 type BrowserCorsRequestHeaders = Record<string, string>;
 type BrowserCorsResponseHeaders = ResponseHeaders;

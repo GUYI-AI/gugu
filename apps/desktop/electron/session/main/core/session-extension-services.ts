@@ -16,11 +16,17 @@ export { findRepoRoot } from './session-history/repo-root';
 export { getMainWindow } from '../app/window';
 export { loginShellEnv } from '../utils/userEnv';
 export { activitySignal } from './activity/signals';
+export { isSupportedBrowserNavigationUrl } from './browser/browser-navigation';
+export { type PageProtocol } from './browser/page-protocol';
+export { pageProtocolMaintenance } from './browser/page-protocol-maintenance';
+export { type ServerSessionBrowser, type SessionAppPageScreenTarget } from './browser/server-session-browser';
 export { OwnedStdioTransport, lastStderrLine } from './mcp/owned-stdio-transport';
 export { hostPasswordVault as appCredentialVault } from './password-vault/host-password-vault';
 export { reviewGitEnv } from './runtime/review-git-env';
 export { getGitExecutable } from './utils/exec';
 export { removeTreeSync } from './utils/remove-tree';
+export { claimBeforeRequest, releaseBeforeRequest } from './shared/before-request';
+export { applyEmbeddedPagePermissions } from './shared/embedded-page-permissions';
 export { changedOnItsMachine, MACHINE_FILE_STREAM, machineFileStreams, openStreamVersion, streamedRange, streamGoesOn } from './files/machine-file-streams';
 export { createWorkspaceUploads, inWorkspace, readWorkspaceChunk, streamFileRange, WorkspaceTransferError, type WorkspaceWriteChunk } from './files/workspace-transfer';
 
@@ -43,6 +49,27 @@ export const projectGroupBindings = async () => (await import('./projects/operat
 export const appPrompts = async () => (await import('./prompt-library/service')).promptLibraryService.getPrompts();
 export const editAppPrompts = async (edit: (prompts: PromptLibraryPrompt[]) => PromptLibraryPrompt[]) => (await import('./prompt-library/service')).promptLibraryService.editPrompts(edit);
 export const githubDefaultCredential = async (site: string) => (await import('./github/accounts/github-token-vault-instance')).githubDefaultCredential(site);
+export const pageProtocolLease = async () => (await import('./browser/leased-page-protocol')).leasePageProtocol;
+export const serverBrowserFactory = async () => (await import('./browser/server-session-browser')).createServerSessionBrowser;
+export const nativeSessionPageForScreen = async (id: string) => (await import('./browser/native-session-app-page-screen')).nativeSessionAppPageForScreen(id);
+
+export async function appMenuActions() {
+  const [{ captureEditableContext }, { showContentContextMenu }] = await Promise.all([
+    import('./context-menu/editable-context-menu'), import('./context-menu/content-context-menu'),
+  ]);
+  return { captureEditableContext, showContentContextMenu };
+}
+
+export async function desktopSessionPages() {
+  const [{ browserWebContentsRegistry }, { acquireBrowserPage }, views] = await Promise.all([
+    import('./browser/browser-webcontents-registry'), import('./browser/browser-page-runtime'), import('./browser/browser-page-views'),
+  ]);
+  return {
+    find: (sessionId: string, browserId: string) => browserWebContentsRegistry.browsersOfSession(sessionId).find(page => page.browserId === browserId),
+    acquire: acquireBrowserPage, presentation: views.browserPagePresentation,
+    mount: views.leaseBrowserPagePresentation, onPresentation: views.onBrowserPagePresentation,
+  };
+}
 
 export async function appForkAccess() {
   const [{ githubAccountService }, { githubApiAuthService }, { getOctokit }] = await Promise.all([

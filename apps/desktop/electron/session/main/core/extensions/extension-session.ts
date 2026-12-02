@@ -1,9 +1,9 @@
 import * as path from 'node:path';
 import { folderBytes } from '@main/core/extensions/extension-data';
-import { claimBeforeRequest, releaseBeforeRequest } from '@main/core/shared/before-request';
 import { session, webContents, type Session } from 'electron';
-import { configuredExtensionSessions as configured, log } from '../session-extension-services';
-import { applyEmbeddedPagePermissions } from '@main/core/shared/embedded-page-permissions';
+import {
+  applyEmbeddedPagePermissions, claimBeforeRequest, configuredExtensionSessions as configured, log, releaseBeforeRequest,
+} from '../session-extension-services';
 import { extensionPartition } from '@shared/extensions/partition';
 import {
   applyExtensionCorsGrant,
@@ -17,13 +17,7 @@ import {
   type ExtensionBundle,
 } from './extension-protocol';
 
-/**
- * The session behind one extension's sandbox: its own partition, its own
- * storage, and a network layer that only lets through the hosts its manifest
- * declared. A page cannot lift this — unlike the CSP it is served with, which
- * exists so the author sees the same rule as an error rather than a silence.
- * Refs #2374.
- */
+/** Each App has its own partition and storage. Request interception enforces its declared hosts. Refs #2374. */
 
 /**
  * Returns the session for an extension, hardening it exactly once per
