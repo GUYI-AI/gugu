@@ -28,7 +28,10 @@ async function clickLink(markdown: string, commands: ChatCommands, modifiers: Mo
   try {
     const anchor = host.querySelector('a')!
     expect(anchor).not.toBeNull()
-    anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...modifiers }))
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, ...modifiers })
+    const target = anchor.firstElementChild ?? anchor
+    target.dispatchEvent(event)
+    return event.defaultPrevented
   } finally { dispose(); host.remove() }
 }
 
@@ -69,5 +72,22 @@ describe('transcript web-link clicks', () => {
     await clickLink(`[prices](${web})`, { onOpenLink: product, onOpenWebLink: open })
     expect(product).toHaveBeenCalledWith(web)
     expect(open).not.toHaveBeenCalled()
+  })
+
+  it('routes a click on formatted text inside a link through that anchor', async () => {
+    const open = vi.fn(() => true)
+    expect(await clickLink(`[**prices**](${web})`, { onOpenWebLink: open })).toBe(true)
+    expect(open).toHaveBeenCalledExactlyOnceWith(web, expect.any(MouseEvent))
+  })
+
+  it('prevents default fragment navigation and keeps the fragment out of the host openers', async () => {
+    const product = vi.fn(), webOpener = vi.fn()
+    const external = vi.spyOn(window, 'open').mockReturnValue(null)
+    try {
+      expect(await clickLink('[section](#section)', { onOpenLink: product, onOpenWebLink: webOpener })).toBe(true)
+      expect(product).not.toHaveBeenCalled()
+      expect(webOpener).not.toHaveBeenCalled()
+      expect(external).not.toHaveBeenCalled()
+    } finally { external.mockRestore() }
   })
 })
