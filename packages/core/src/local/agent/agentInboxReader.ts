@@ -335,7 +335,7 @@ export function unreadRowFromRpc(raw: Record<string, unknown>): AgentInboxUnread
     contentType: text(raw.content_type),
     widgetId: text(raw.widget_id),
     toUserIds: Array.isArray(raw.to_user_ids)
-      ? raw.to_user_ids.filter((value): value is string => typeof value === 'string')
+      ? raw.to_user_ids.filter((value: unknown): value is string => typeof value === 'string')
       : null,
     isWhisper: raw.is_whisper === true,
     viaApp: text(raw.via_app) || null,
@@ -564,6 +564,48 @@ async function unclaimedRows(agentUserId: string, rows: AgentInboxUnreadRow[], d
   return rows.filter((row) => !claimed.has(row.id))
 }
 
+function inboxScanComplete(batch: Pick<AgentInboxPullResult, 'verdict'>, rows: readonly AgentInboxUnreadRow[]): boolean {
+  return (batch.verdict !== 'accepted' && batch.verdict !== 'enqueued') || rows.length < PULL_LIMIT
+}
+
+function advanceScanCursor(
+  fetchedRows: readonly AgentInboxUnreadRow[],
+  scanAfter: AgentInboxFetchInput['scanAfter'],
+  scanFence: number | undefined,
+): { scanAfter: { chatId: string; seq: number }; scanFence: number } {
+  const tail = fetchedRows[fetchedRows.length - 1]!
+  if (scanAfter && (tail.chatId < scanAfter.chatId || (tail.chatId === scanAfter.chatId && tail.seq <= scanAfter.seq))) {
+    throw new Error('pull_agent_inbox_v2 scan cursor did not advance')
+  }
+  const fence = scanFence ?? tail.scanFence
+  if (fence === undefined || !Number.isFinite(fence)) {
+    throw new Error('pull_agent_inbox_v2 page has no server scan fence')
+  }
+  return { scanAfter: { chatId: tail.chatId, seq: tail.seq }, scanFence: fence }
+}
+
+function canPullAppUnread(verdict: AgentInboxPullResult['verdict']): boolean {
+  return verdict === 'idle' || verdict === 'accepted' || verdict === 'enqueued'
+}
+
+function collectInboxCompletion(batch: Pick<AgentInboxPullResult, 'completion'>, completions: Promise<void>[]): void {
+  if (batch.completion) completions.push(batch.completion)
+}
+
+function inboxPullResult(
+  pulled: number,
+  injected: number,
+  verdict: AgentInboxPullResult['verdict'],
+  completions: Promise<void>[],
+): AgentInboxPullResult {
+  return {
+    pulled,
+    injected,
+    verdict,
+    ...(completions.length > 0 ? { completion: Promise.all(completions).then(() => undefined) } : {}),
+  }
+}
+
 async function pullOnce(agentUserId: string, deps: AgentInboxReaderDeps): Promise<AgentInboxPullResult> {
   if (deps.recipientIsRegistered && !(await deps.recipientIsRegistered(agentUserId))) return { pulled: 0, injected: 0, verdict: 'not-now' }
   const beforeFetch = await deps.sessionArchival?.(agentUserId)
@@ -595,22 +637,15 @@ async function pullOnce(agentUserId: string, deps: AgentInboxReaderDeps): Promis
     const batchResult = await injectBatch(agentUserId, unclaimed, deps, beforeFetch?.cloudRevision)
     injectedTotal += batchResult.injected
     verdict = batchResult.verdict
-    if (batchResult.completion) completions.push(batchResult.completion)
+    collectInboxCompletion(batchResult, completions)
     // not-live / not-now:游标不动,本轮结束,等下一个触发(唤醒完成/回合末)。
-    if (batchResult.verdict !== 'accepted' && batchResult.verdict !== 'enqueued') break
-    if (fetchedRows.length < PULL_LIMIT) break
-    const tail = fetchedRows[fetchedRows.length - 1]!
-    if (scanAfter && (tail.chatId < scanAfter.chatId || (tail.chatId === scanAfter.chatId && tail.seq <= scanAfter.seq))) {
-      throw new Error('pull_agent_inbox_v2 scan cursor did not advance')
-    }
-    scanFence ??= tail.scanFence
-    if (scanFence === undefined || !Number.isFinite(scanFence)) {
-      throw new Error('pull_agent_inbox_v2 page has no server scan fence')
-    }
-    scanAfter = { chatId: tail.chatId, seq: tail.seq }
+    if (inboxScanComplete(batchResult, fetchedRows)) break
+    const next = advanceScanCursor(fetchedRows, scanAfter, scanFence)
+    scanAfter = next.scanAfter
+    scanFence = next.scanFence
   }
   // App 来源:聊天这一轮受理完(或本来就没有)才拉 —— 会话不 live / 此刻不收时它也不收,等下一个触发。
-  if (deps.fetchAppUnread && (verdict === 'idle' || verdict === 'accepted' || verdict === 'enqueued')) {
+  if (deps.fetchAppUnread && canPullAppUnread(verdict)) {
     const appRows = await deps.fetchAppUnread(agentUserId)
     pulled += appRows.length
     if (appRows.length > 0) {
@@ -620,15 +655,10 @@ async function pullOnce(agentUserId: string, deps: AgentInboxReaderDeps): Promis
       const batchResult = await injectBatch(agentUserId, unclaimed, deps)
       injectedTotal += batchResult.injected
       verdict = batchResult.verdict
-      if (batchResult.completion) completions.push(batchResult.completion)
+      collectInboxCompletion(batchResult, completions)
     }
   }
-  return {
-    pulled,
-    injected: injectedTotal,
-    verdict,
-    ...(completions.length > 0 ? { completion: Promise.all(completions).then(() => undefined) } : {}),
-  }
+  return inboxPullResult(pulled, injectedTotal, verdict, completions)
 }
 
 /** One row a unit settles once its agent accepts it, with what acceptance records for it. */
@@ -700,76 +730,88 @@ function undeliverableRowReason(row: AgentInboxUnreadRow): string | null {
   }
 }
 
+type InboxBatch = {
+  agentUserId: string
+  deps: AgentInboxReaderDeps
+  env: NodeJS.ProcessEnv
+  toolNames: AgentDeliveryToolNames | undefined
+  cloudRevision: number | undefined
+  queueBacked: boolean
+  rulesPlan: GroupRulesPlan
+  threadSeeds: Map<string, Promise<string | null>>
+  threadSeedCache: Map<string, Promise<string | null>>
+}
+
+type InboxAdmission = {
+  injected: number
+  enqueued: boolean
+  completions: Promise<void>[]
+  failures: DisclosedFailure[]
+}
+
+type InboxBatchResult = { injected: number; verdict: AgentInboxInjectionVerdict; completion?: Promise<void> }
+
 async function injectBatch(
   agentUserId: string,
   pulledRows: AgentInboxUnreadRow[],
   deps: AgentInboxReaderDeps,
   cloudRevision?: number,
-): Promise<{ injected: number; verdict: AgentInboxInjectionVerdict; completion?: Promise<void> }> {
+): Promise<InboxBatchResult> {
   const env = deps.env ?? process.env
   const toolNames = deps.deliveryToolNames?.(agentUserId) ?? undefined
   const queueBacked = deps.queuesInbox?.(agentUserId) ?? false
-  const threadSeeds = new Map<string, Promise<string | null>>()
-  const threadSeedCache = new Map<string, Promise<string | null>>()
-  const failures: DisclosedFailure[] = []
-  const completions: Promise<void>[] = []
-  const observeCompletions = () => {
-    for (const completion of completions) void completion.catch(error => log.error({ agentUserId, err: errorText(error) }, 'an already admitted item failed while the inbox pull was interrupted'))
-  }
-  const reject = async (members: PreparedMessage[], text: string, error: unknown): Promise<void> => {
-    // No permanent queue receipt or chat disclosure for a temporary storage failure. The outer
-    // pull retries unread rows; a row already queued is excluded by durable source membership.
-    if (isSqliteBusy(error)) { observeCompletions(); throw error }
-    for (const member of members) if (member.bootstrapKey) threadSeeds.delete(member.bootstrapKey)
-    const sources = members.map(({ row, rulesDelivered, bootstrapKey }) => ({ row, ...(rulesDelivered ? { rulesDelivered } : {}), ...(bootstrapKey ? { bootstrapKey } : {}) }))
-    log.error({ agentUserId, messageIds: members.map(member => member.row.id), err: errorText(error) }, 'inbox item rejected; later items will still be processed')
-    let recorded = false
-    try { if (deps.recordFailure) { await deps.recordFailure({ agentUserId, text, sources }, error); recorded = true } }
-    catch (recordError) {
-      if (isSqliteBusy(recordError)) { observeCompletions(); throw recordError }
-      log.error({ agentUserId, err: errorText(recordError) }, 'could not persist rejected inbox item')
-    }
-    let disclosure: Disclosure = { said: false, reason: recorded ? 'deliveryRejected' : 'notAdmitted' }
-    deps.onOutcome?.({ agentUserId, ok: false })
-    try {
-      disclosure = await discloseBatchFailure(agentUserId, members, deps, error, disclosure.reason, true)
-      // A rejection is not an agent read. The host's durable failed source membership prevents redelivery.
-    }
-    catch (discloseError) { log.error({ agentUserId, err: errorText(discloseError) }, 'rejected inbox item disclosure or acknowledgement failed') }
-    failures.push(new DisclosedFailure(error, disclosure))
-  }
   const rows = holdIncompleteSends(agentUserId, pulledRows, deps)
-  if (rows.length === 0) {
-    return { injected: 0, verdict: 'accepted' }
-  }
+  if (rows.length === 0) return { injected: 0, verdict: 'accepted' }
+
   const rulesPlan = await planGroupRules(agentUserId, rows.filter(row => undeliverableRowReason(row) === null), deps, env)
-  // Preparation precedes admission: remember this batch's attempts without committing a thread as bootstrapped.
-  const prepare = async (row: AgentInboxUnreadRow): Promise<PreparedMessage> => {
-    try {
-      const reason = undeliverableRowReason(row)
-      if (reason !== null) throw new Error(reason)
-      const planned = row.localSessionDirect ? undefined : rulesPlan.get(row.chatId)
-      // 原文只随这一批里该线的第一条投递附一次;其余同线投递只带版本号。
-      const groupRules = planned && (planned.version !== 'none' || planned.text !== null)
-        ? { version: planned.version, text: planned.text }
-        : null
-      const message = await prepareMessage(agentUserId, row, deps, toolNames, env, threadSeeds, groupRules, threadSeedCache)
-      if (planned && !queueBacked) planned.text = null
-      if (groupRules && groupRules.text !== null) {
-        message.rulesDelivered = { chatId: row.chatId, entry: { version: groupRules.version, contextKey: planned!.contextKey } }
-      }
-      return message
-    } catch (error) {
-      return { row, envelope: row.content, preparationError: error }
-    }
+  const batch: InboxBatch = {
+    agentUserId, deps, env, toolNames, cloudRevision, queueBacked, rulesPlan,
+    threadSeeds: new Map(), threadSeedCache: new Map(),
   }
+  const units = await prepareInboxBatchUnits(batch, rows)
+  deps.onBatch?.({ agentUserId, rows: rows.length, units: units.length })
+  if (env.GUGU_SESSION_TEST_HOOKS === '1') {
+    batchAudit.push({ agentUserId, rows: rows.length, units: units.length })
+    if (batchAudit.length > 200) batchAudit.shift()
+  }
+  return injectInboxBatchUnits(batch, units)
+}
+
+// Preparation precedes admission: remember this batch's attempts without committing a thread as bootstrapped.
+async function prepareInboxBatchMessage(batch: InboxBatch, row: AgentInboxUnreadRow): Promise<PreparedMessage> {
+  const { agentUserId, deps, toolNames, env, threadSeeds, rulesPlan, threadSeedCache, queueBacked } = batch
+  try {
+    const reason = undeliverableRowReason(row)
+    if (reason !== null) throw new Error(reason)
+    const planned = row.localSessionDirect ? undefined : rulesPlan.get(row.chatId)
+    // 原文只随这一批里该线的第一条投递附一次;其余同线投递只带版本号。
+    const groupRules = planned && (planned.version !== 'none' || planned.text !== null)
+      ? { version: planned.version, text: planned.text }
+      : null
+    const message = await prepareMessage(agentUserId, row, deps, toolNames, env, threadSeeds, groupRules, threadSeedCache)
+    if (planned && !queueBacked) planned.text = null
+    if (groupRules && groupRules.text !== null) {
+      message.rulesDelivered = { chatId: row.chatId, entry: { version: groupRules.version, contextKey: planned!.contextKey } }
+    }
+    return message
+  } catch (error) {
+    return { row, envelope: row.content, preparationError: error }
+  }
+}
+
+async function prepareInboxBatchUnits(batch: InboxBatch, rows: AgentInboxUnreadRow[]): Promise<PreparedUnit[]> {
+  const { agentUserId, deps, queueBacked } = batch
   // A rejected queued item must not consume the group rules or thread seed its next sibling needs.
   const prepared: PreparedMessage[] = []
-  for (const row of rows) prepared.push(queueBacked ? { row, envelope: '' } : await prepare(row))
+  for (const row of rows) prepared.push(queueBacked ? { row, envelope: '' } : await prepareInboxBatchMessage(batch, row))
   // Queue-backed rows stay one per admission so a rejection is isolated and the queue can merge at drain. A
   // next-tool-call transport has no queue boundary: the admission itself is the delivery boundary,
   // so merge the rows there with the same core producer. Attachments remain one admission each.
   const timing = await deps.deliveryTiming?.(agentUserId)
+  return groupInboxBatchUnits(prepared, !queueBacked && timing === 'next-tool-call')
+}
+
+function groupInboxBatchUnits(prepared: PreparedMessage[], mergeFramed: boolean): PreparedUnit[] {
   // #2581 The files of one send are one message: one admission, one turn, all their images on it.
   const sends = new Map<string, PreparedMessage[]>()
   for (const entry of prepared) {
@@ -781,11 +823,11 @@ async function injectBatch(
     return members && members.length > 1 ? members : null
   }
   const framed = prepared.filter((entry) => !('preparationError' in entry) && !sendOf(entry))
-  const mergedText = !queueBacked && timing === 'next-tool-call' && framed.length > 0
+  const mergedText = mergeFramed && framed.length > 0
     ? mergeDeliveryEnvelopes(framed.map((entry) => entry.envelope))
     : null
   let merged = false
-  const units: PreparedUnit[] = prepared.flatMap((entry): PreparedUnit[] => {
+  return prepared.flatMap((entry): PreparedUnit[] => {
     const send = sendOf(entry)
     if (send) return send[0] === entry ? [sendUnit(send)] : []
     if ('preparationError' in entry) return [{ text: entry.envelope, members: [entry], preparationError: entry.preparationError }]
@@ -796,79 +838,121 @@ async function injectBatch(
     }
     return [{ text: entry.envelope, members: [entry] }]
   })
-  deps.onBatch?.({ agentUserId, rows: rows.length, units: units.length })
-  if (env.GUGU_SESSION_TEST_HOOKS === '1') {
-    batchAudit.push({ agentUserId, rows: rows.length, units: units.length })
-    if (batchAudit.length > 200) batchAudit.shift()
-  }
+}
 
-  let injected = 0
-  let enqueued = false
-  for (let unitIndex = 0; unitIndex < units.length; unitIndex += 1) {
-    let unit = units[unitIndex]!
-    if (queueBacked) {
-      const entries: PreparedMessage[] = []
-      for (const member of unit.members) entries.push(await prepare(member.row))
-      unit = sendUnit(entries)
-    }
-    const archival = await deps.sessionArchival?.(agentUserId) ?? null
-    if (archival?.archivedAt || (await Promise.all(unit.members.map(({ row }) => refusesArchivedRow(agentUserId, row, archival, deps, cloudRevision)))).some(Boolean)) {
-      return { injected, verdict: 'not-now', ...(completions.length ? { completion: Promise.all(completions).then(() => undefined) } : {}) }
-    }
-    if ('preparationError' in unit) { await reject(unit.members, unit.text, unit.preparationError); continue }
-    let unitVerdict: AgentInboxInjectionVerdict
-    let completion: Promise<void> | undefined
-    try {
-      const result = await deps.inject({
-        agentUserId,
-        sourceMessageId: unit.members[0]!.row.id,
-        text: unit.text,
-        sources: unit.members.map(({ row, rulesDelivered, bootstrapKey }) =>
-          ({ row, ...(rulesDelivered ? { rulesDelivered } : {}), ...(bootstrapKey ? { bootstrapKey } : {}) })),
-      })
-      if (typeof result === 'string') {
-        unitVerdict = result
-      } else {
-        unitVerdict = result.verdict
-        completion = result.completion?.catch(async (error: unknown) => {
-          if (error instanceof DisclosedFailure || isSqliteBusy(error)) throw error
-          deps.onOutcome?.({ agentUserId, ok: false })
-          // Admission already advanced the cursor. Report provider failure here, where the exact
-          // source rows are still known, including pulls started without a device command.
-          throw new DisclosedFailure(error, await discloseBatchFailure(agentUserId, unit.members, deps, error, failureReason(error)))
-        })
-      }
-    } catch (error) {
-      await reject(unit.members, unit.text, error)
-      continue
-    }
-    if (unitVerdict !== 'accepted' && unitVerdict !== 'enqueued') {
-      if (unitVerdict === 'not-live') deps.wake?.(agentUserId)
-      return {
-        injected,
-        verdict: unitVerdict,
-        ...(completions.length > 0 ? { completion: Promise.all(completions).then(() => undefined) } : {}),
-      }
-    }
-    injected += unit.members.length
-    for (const member of unit.members) {
-      if (member.rulesDelivered) rulesPlan.get(member.rulesDelivered.chatId)!.text = null
-    }
-    if (completion) completions.push(completion)
-    // Enqueued: the host's queue owns these rows now; acceptance settles them (markInboxRowsRead).
-    if (unitVerdict === 'enqueued') enqueued = true
-    else await settleAccepted(agentUserId, unit.members, deps)
+async function injectInboxBatchUnits(batch: InboxBatch, units: PreparedUnit[]): Promise<InboxBatchResult> {
+  const admission: InboxAdmission = { injected: 0, enqueued: false, completions: [], failures: [] }
+  for (const unit of units) {
+    const stopped = await injectInboxUnit(batch, admission, unit)
+    if (stopped !== null) return inboxBatchResult(admission, stopped)
   }
   // The trigger still observes the failure, after every independent later item has had its admission attempt.
-  if (failures.length) {
-    observeCompletions()
-    throw failures[0]
+  if (admission.failures.length) {
+    observeInboxCompletions(batch.agentUserId, admission.completions)
+    throw admission.failures[0]
   }
-  return {
-    injected,
-    verdict: enqueued ? 'enqueued' : 'accepted',
-    ...(completions.length > 0 ? { completion: Promise.all(completions).then(() => undefined) } : {}),
+  return inboxBatchResult(admission, admission.enqueued ? 'enqueued' : 'accepted')
+}
+
+function inboxBatchResult({ injected, completions }: InboxAdmission, verdict: AgentInboxInjectionVerdict): InboxBatchResult {
+  return { injected, verdict, ...(completions.length ? { completion: Promise.all(completions).then(() => undefined) } : {}) }
+}
+
+async function injectInboxUnit(batch: InboxBatch, admission: InboxAdmission, unit: PreparedUnit): Promise<AgentInboxInjectionVerdict | null> {
+  const { agentUserId, deps, cloudRevision, rulesPlan, queueBacked } = batch
+  if (queueBacked) {
+    const entries: PreparedMessage[] = []
+    for (const member of unit.members) entries.push(await prepareInboxBatchMessage(batch, member.row))
+    unit = sendUnit(entries)
   }
+  const archival = await deps.sessionArchival?.(agentUserId) ?? null
+  if (archival?.archivedAt || (await Promise.all(unit.members.map(({ row }) => refusesArchivedRow(agentUserId, row, archival, deps, cloudRevision)))).some(Boolean)) {
+    return 'not-now'
+  }
+  if ('preparationError' in unit) {
+    await rejectInboxUnit(batch, admission, unit, unit.preparationError)
+    return null
+  }
+
+  let verdict: AgentInboxInjectionVerdict
+  let completion: Promise<void> | undefined
+  try {
+    const result = await deps.inject({
+      agentUserId,
+      sourceMessageId: unit.members[0]!.row.id,
+      text: unit.text,
+      sources: inboxDeliverySources(unit.members),
+    })
+    if (typeof result === 'string') {
+      verdict = result
+    } else {
+      verdict = result.verdict
+      completion = observeAdmittedInboxTurn(batch, unit, result.completion)
+    }
+  } catch (error) {
+    await rejectInboxUnit(batch, admission, unit, error)
+    return null
+  }
+  if (verdict !== 'accepted' && verdict !== 'enqueued') {
+    if (verdict === 'not-live') deps.wake?.(agentUserId)
+    return verdict
+  }
+  admission.injected += unit.members.length
+  for (const member of unit.members) {
+    if (member.rulesDelivered) rulesPlan.get(member.rulesDelivered.chatId)!.text = null
+  }
+  if (completion) admission.completions.push(completion)
+  // Enqueued: the host's queue owns these rows now; acceptance settles them (markInboxRowsRead).
+  if (verdict === 'enqueued') admission.enqueued = true
+  else await settleAccepted(agentUserId, unit.members, deps)
+  return null
+}
+
+function inboxDeliverySources(members: PreparedMessage[]): AgentInboxSource[] {
+  return members.map(({ row, rulesDelivered, bootstrapKey }) =>
+    ({ row, ...(rulesDelivered ? { rulesDelivered } : {}), ...(bootstrapKey ? { bootstrapKey } : {}) }))
+}
+
+function observeAdmittedInboxTurn({ agentUserId, deps }: InboxBatch, unit: PreparedUnit, completion?: Promise<void>): Promise<void> | undefined {
+  return completion?.catch(async (error: unknown) => {
+    if (error instanceof DisclosedFailure || isSqliteBusy(error)) throw error
+    deps.onOutcome?.({ agentUserId, ok: false })
+    // Admission already advanced the cursor. Report provider failure here, where the exact
+    // source rows are still known, including pulls started without a device command.
+    throw new DisclosedFailure(error, await discloseBatchFailure(agentUserId, unit.members, deps, error, failureReason(error)))
+  })
+}
+
+function observeInboxCompletions(agentUserId: string, completions: Promise<void>[]) {
+  for (const completion of completions) void completion.catch((error: unknown) => log.error({ agentUserId, err: errorText(error) }, 'an already admitted item failed while the inbox pull was interrupted'))
+}
+
+async function rejectInboxUnit(
+  { agentUserId, deps, threadSeeds }: InboxBatch,
+  { completions, failures }: InboxAdmission,
+  { members, text }: PreparedUnit,
+  error: unknown,
+): Promise<void> {
+  // No permanent queue receipt or chat disclosure for a temporary storage failure. The outer
+  // pull retries unread rows; a row already queued is excluded by durable source membership.
+  if (isSqliteBusy(error)) { observeInboxCompletions(agentUserId, completions); throw error }
+  for (const member of members) if (member.bootstrapKey) threadSeeds.delete(member.bootstrapKey)
+  const sources = inboxDeliverySources(members)
+  log.error({ agentUserId, messageIds: members.map(member => member.row.id), err: errorText(error) }, 'inbox item rejected; later items will still be processed')
+  let recorded = false
+  try { if (deps.recordFailure) { await deps.recordFailure({ agentUserId, text, sources }, error); recorded = true } }
+  catch (recordError) {
+    if (isSqliteBusy(recordError)) { observeInboxCompletions(agentUserId, completions); throw recordError }
+    log.error({ agentUserId, err: errorText(recordError) }, 'could not persist rejected inbox item')
+  }
+  let disclosure: Disclosure = { said: false, reason: recorded ? 'deliveryRejected' : 'notAdmitted' }
+  deps.onOutcome?.({ agentUserId, ok: false })
+  try {
+    disclosure = await discloseBatchFailure(agentUserId, members, deps, error, disclosure.reason, true)
+    // A rejection is not an agent read. The host's durable failed source membership prevents redelivery.
+  }
+  catch (discloseError) { log.error({ agentUserId, err: errorText(discloseError) }, 'rejected inbox item disclosure or acknowledgement failed') }
+  failures.push(new DisclosedFailure(error, disclosure))
 }
 
 /** #2581 Which send a chat row belongs to; none for a row sent on its own. */
@@ -901,23 +985,34 @@ function holdIncompleteSends(agentUserId: string, rows: AgentInboxUnreadRow[], d
   const heldFrom = new Map<string, number>()
   const now = Date.now()
   for (const [key, members] of sends) {
-    const waitKey = `${agentUserId}\u0000${key}`
-    const wait = sendWaits.get(waitKey)
-    if (members.length >= members[0]!.sendGroupSize!) { if (wait?.timer) clearTimeout(wait.timer); sendWaits.delete(waitKey); continue }
-    const changedAt = wait && wait.seen === members.length ? wait.changedAt : now
-    if (now - changedAt >= SEND_GROUP_WAIT_MS) { sendWaits.delete(waitKey); continue }
-    if (wait?.timer) clearTimeout(wait.timer)
-    const timer = setTimeout(() => {
-      sendWaits.get(waitKey)?.timer === timer && kickAgentInboxPull(agentUserId, deps, 'send-group-wait')
-    }, changedAt + SEND_GROUP_WAIT_MS - now + 50)
-    timer.unref?.()
-    sendWaits.set(waitKey, { seen: members.length, changedAt, timer })
+    if (!waitForSendGroup(agentUserId, key, members, deps, now)) continue
     const first = Math.min(...members.map((row) => row.seq))
     heldFrom.set(members[0]!.chatId, Math.min(heldFrom.get(members[0]!.chatId) ?? Number.POSITIVE_INFINITY, first))
   }
   if (heldFrom.size === 0) return rows
   log.info({ agentUserId, chats: heldFrom.size }, 'agent inbox waits for the rest of a send')
   return rows.filter((row) => row.localSessionDirect || row.app || !(row.seq >= (heldFrom.get(row.chatId) ?? Number.POSITIVE_INFINITY)))
+}
+
+function waitForSendGroup(
+  agentUserId: string,
+  key: string,
+  members: AgentInboxUnreadRow[],
+  deps: AgentInboxReaderDeps,
+  now: number,
+): boolean {
+  const waitKey = `${agentUserId}\u0000${key}`
+  const wait = sendWaits.get(waitKey)
+  if (members.length >= members[0]!.sendGroupSize!) { if (wait?.timer) clearTimeout(wait.timer); sendWaits.delete(waitKey); return false }
+  const changedAt = wait && wait.seen === members.length ? wait.changedAt : now
+  if (now - changedAt >= SEND_GROUP_WAIT_MS) { sendWaits.delete(waitKey); return false }
+  if (wait?.timer) clearTimeout(wait.timer)
+  const timer = setTimeout(() => {
+    sendWaits.get(waitKey)?.timer === timer && kickAgentInboxPull(agentUserId, deps, 'send-group-wait')
+  }, changedAt + SEND_GROUP_WAIT_MS - now + 50)
+  timer.unref?.()
+  sendWaits.set(waitKey, { seen: members.length, changedAt, timer })
+  return true
 }
 
 async function prepareMessage(
@@ -934,6 +1029,49 @@ async function prepareMessage(
     return { row, envelope: row.localSessionDirect.envelope }
   }
   if (row.app) return { row, envelope: row.app.envelope }
+  const identities = envelopeIdentities(row)
+  // #1531:thread root 消息让 agent 的回复进它自身的 thread。
+  const effectiveThreadRoot = row.threadRootId ?? (row.isThreadRoot ? row.id : null)
+  let threadContext: string | null = null
+  let bootstrapKey: string | undefined
+  const thread = startThreadSeed(agentUserId, row, deps, effectiveThreadRoot, threadSeeds, threadSeedCache)
+  if (thread) {
+    threadContext = await thread.seed
+    if (threadContext !== null) bootstrapKey = thread.key
+  }
+  const content = deliveredContent(row)
+  const messageContext = buildAgentMentionContext(content, row.toUserIds, identities, agentUserId)
+  const chat = deliveryChat(row, deps)
+  const envelope = buildAgentDeliveryEnvelope(
+    {
+      guguUserId: agentUserId,
+      chatId: row.chatId,
+      messageId: row.id,
+      seq: row.seq,
+      senderUserId: row.senderUserId,
+      contentType: row.contentType,
+      widgetId: row.widgetId,
+      content,
+      replyTo: row.replyToMessageId && row.replyToSenderUserId
+        ? { messageId: row.replyToMessageId, senderUserId: row.replyToSenderUserId, content: row.replyToContent ?? '' }
+        : null,
+      threadRootId: effectiveThreadRoot,
+      whisperTo: row.isWhisper ? row.toUserIds : null,
+      viaApp: row.viaApp ?? null,
+      viaWebhook: row.viaWebhook ?? null,
+    },
+    identities,
+    chat,
+    formatDeliveryTimestamp(row.createdAt),
+    null,
+    toolNames,
+    { listenMode: resolveListenModeDefault(row.listenMode), threadContext, messageContext, groupRules },
+  )
+  return { row, envelope, ...(bootstrapKey ? { bootstrapKey } : {}) }
+}
+
+/** Who the envelope can name: the sender, then everyone else it names (recipients, the quoted author) that the row identifies. */
+function envelopeIdentities(row: AgentInboxUnreadRow): Map<string, GuguIdentity> {
   const identities = new Map<string, GuguIdentity>()
   if (row.senderUserId) {
     identities.set(row.senderUserId, {
@@ -951,11 +1089,22 @@ async function prepareMessage(
     const identity = row.namedIdentities?.get(id)
     if (identity) identities.set(id, identity)
   }
-  // #1531:thread root 消息让 agent 的回复进它自身的 thread。
-  const effectiveThreadRoot = row.threadRootId ?? (row.isThreadRoot ? row.id : null)
+  return identities
+}
+
+/**
+ * The row's thread seed when it is still to fetch: started (or reused from the cache) and recorded in both maps, before
+ * anything awaits; null when there is no thread, no fetcher, or the thread is already bootstrapped or seeded.
+ */
+function startThreadSeed(
+  agentUserId: string,
+  row: AgentInboxUnreadRow,
+  deps: AgentInboxReaderDeps,
+  effectiveThreadRoot: string | null,
+  threadSeeds: Map<string, Promise<string | null>>,
+  threadSeedCache: Map<string, Promise<string | null>>,
+): { key: string; seed: Promise<string | null> } | null {
   const fetchThreadMessages = deps.fetchThreadMessages
-  let threadContext: string | null = null
-  let bootstrapKey: string | undefined
   if (effectiveThreadRoot && fetchThreadMessages) {
     const key = `${agentUserId}:${row.chatId}:${effectiveThreadRoot}`
     if (!threadBootstrapped.has(key) && !threadSeeds.has(key)) {
@@ -985,10 +1134,14 @@ async function prepareMessage(
       })()
       threadSeedCache.set(key, seed)
       threadSeeds.set(key, seed)
-      threadContext = await seed
-      if (threadContext !== null) bootstrapKey = key
+      return { key, seed }
     }
   }
+  return null
+}
+
+/** The words as delivered: an attachment's reference lines follow the text, then the comments sent beside it. */
+function deliveredContent(row: AgentInboxUnreadRow): string {
   // Only an attachment message is one: a text that reads like an envelope is delivered as written.
   const attachment = row.contentType === 'attachment'
     ? parseAttachmentContent(row.content, { id: row.id, file_item_id: row.fileItemId, file_version: row.fileVersion, file_blob_id: row.fileBlobId }) : null
@@ -998,36 +1151,13 @@ async function prepareMessage(
     : attachment.source.kind === 'gone' ? 'gone' : { fetch: { source_message_id: `msg:${row.id}` } }
   const item = attachment?.source.kind === 'item' ? { itemId: attachment.source.itemId, version: attachment.source.version } : null
   // The comments sent beside the words follow the message (its first line stays the message's own head), as one block.
-  const content = [`${row.content}${attachmentLocationLines(item, where)}`, annotationPromptText(row.annotations ?? undefined)].filter(Boolean).join('\n\n')
-  const messageContext = buildAgentMentionContext(content, row.toUserIds, identities, agentUserId)
-  const chat = { publicId: row.chatPublicId, name: row.chatName, kind: row.chatKind,
-    ownDm: (row.chatKind === 'dm' || row.chatKind === 'ai') && !!deps.ownerUserId && row.senderUserId === deps.ownerUserId }
-  const envelope = buildAgentDeliveryEnvelope(
-    {
-      guguUserId: agentUserId,
-      chatId: row.chatId,
-      messageId: row.id,
-      seq: row.seq,
-      senderUserId: row.senderUserId,
-      contentType: row.contentType,
-      widgetId: row.widgetId,
-      content,
-      replyTo: row.replyToMessageId && row.replyToSenderUserId
-        ? { messageId: row.replyToMessageId, senderUserId: row.replyToSenderUserId, content: row.replyToContent ?? '' }
-        : null,
-      threadRootId: effectiveThreadRoot,
-      whisperTo: row.isWhisper ? row.toUserIds : null,
-      viaApp: row.viaApp ?? null,
-      viaWebhook: row.viaWebhook ?? null,
-    },
-    identities,
-    chat,
-    formatDeliveryTimestamp(row.createdAt),
-    null,
-    toolNames,
-    { listenMode: resolveListenModeDefault(row.listenMode), threadContext, messageContext, groupRules },
-  )
-  return { row, envelope, ...(bootstrapKey ? { bootstrapKey } : {}) }
+  return [`${row.content}${attachmentLocationLines(item, where)}`, annotationPromptText(row.annotations ?? undefined)].filter(Boolean).join('\n\n')
+}
+
+/** The chat as the envelope describes it; ownDm marks a DM or AI chat whose sender is the agent's owner. */
+function deliveryChat(row: AgentInboxUnreadRow, deps: AgentInboxReaderDeps) {
+  return { publicId: row.chatPublicId, name: row.chatName, kind: row.chatKind,
+    ownDm: row.chatKind === 'dm' && !!deps.ownerUserId && row.senderUserId === deps.ownerUserId }
 }
 
 /**

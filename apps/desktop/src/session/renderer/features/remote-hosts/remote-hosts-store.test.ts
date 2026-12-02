@@ -61,7 +61,7 @@ describe('machine picker projection', () => {
       device({ id: 'active', machineId: 'remote', label: 'Current install', directTerminal: false }),
       device({ id: 'local-other-version', machineId: 'local', directTerminal: false }),
       device({ id: 'local-current', machineId: 'local', isCurrentMachine: true, isOnline: false, directTerminal: false }),
-      device({ id: 'assistant', machineId: 'home', assistantHome: true, directTerminal: false }),
+      device({ id: 'assistant', machineId: 'home', cloudComputerHost: true, directTerminal: false }),
       device({ id: 'other', machineId: 'different-hardware', label: 'Current install', directTerminal: false }),
     ];
     const listeners = new Set<() => void>();
@@ -317,7 +317,7 @@ describe('没连着的机器照账号上记着的那份', () => {
     try {
       const original = appState.projects.projects.get(legacy.localProjectId)!;
       expect(isWorkspaceProject(original)).toBe(false);
-      listed = listed.map(row => row.id === 'legacy-cloud' ? { ...row, assistantHome: true as const } : row);
+      listed = listed.map(row => row.id === 'legacy-cloud' ? { ...row, cloudComputerHost: true as const } : row);
       listeners.forEach(listener => listener());
       expect(isWorkspaceProject(original)).toBe(true);
       expect(appState.projects.projects.get(legacy.localProjectId)).toBe(original);

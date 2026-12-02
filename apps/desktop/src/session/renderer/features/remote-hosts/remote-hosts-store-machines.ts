@@ -63,7 +63,7 @@ export function pickableMachineIdsOf(hosts: Iterable<Pick<RemoteHostState, 'devi
     ...device, device_id: device.id, machine_id: device.machineId,
     is_online: device.isOnline, last_seen_at: device.lastSeenAt, is_current_device: device.isCurrentMachine,
   })))
-    .filter(machine => !machine.current && !machine.device.assistantHome)
+    .filter(machine => !machine.current && !machine.device.cloudComputerHost)
     .map(machine => machine.device.id);
 }
 

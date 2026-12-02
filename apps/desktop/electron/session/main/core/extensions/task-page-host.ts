@@ -9,7 +9,7 @@ import path from 'node:path';
 import { app, BrowserWindow, type WebContents } from 'electron';
 import type { ServerTaskBrowser, TaskPageScreenTarget } from '../browser/server-task-browser';
 import { leaseBrowserPagePresentation, browserPagePresentation, onBrowserPagePresentation } from '../browser/browser-page-views';
-import { extensionPagePresentation } from './extension-bridge';
+import { extensionPagePresentation } from './extension-surface-bindings';
 import { log } from '@main/lib/logger';
 import type { TaskPageNative, TaskPageRect } from './extension-task-pages';
 import { taskPageViewport } from '@shared/extensions/task-page-viewport';

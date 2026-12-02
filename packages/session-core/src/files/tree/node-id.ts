@@ -12,6 +12,20 @@ export type Tombstone = {
   devIno?: DevIno;
 };
 
+function initialChildrenLoaded(
+  entry: DirectoryEntry,
+  previous: FileNode | undefined,
+  tombstone: Tombstone | undefined,
+  childrenLoaded: boolean | undefined,
+): boolean {
+  return entry.type === 'directory' ||
+    (entry.type === 'symlink' &&
+      !entry.symlink.broken &&
+      entry.symlink.targetType === 'directory')
+    ? (childrenLoaded ?? previous?.childrenLoaded ?? tombstone?.node.childrenLoaded ?? false)
+    : false;
+}
+
 export class NodeIdAssigner {
   private nextId = 1;
   private readonly pathToId = new Map<string, NodeId>();
@@ -55,13 +69,7 @@ export class NodeIdAssigner {
     const inodeId = entry.devIno ? this.devInoToId.get(entry.devIno) : undefined;
     const id = existingId ?? tombstone?.id ?? inodeId ?? this.nextId++;
     const previous = this.records.get(id)?.node;
-    const childrenLoadedValue =
-      entry.type === 'directory' ||
-      (entry.type === 'symlink' &&
-        !entry.symlink.broken &&
-        entry.symlink.targetType === 'directory')
-        ? (childrenLoaded ?? previous?.childrenLoaded ?? tombstone?.node.childrenLoaded ?? false)
-        : false;
+    const childrenLoadedValue = initialChildrenLoaded(entry, previous, tombstone, childrenLoaded);
     const base = {
       id,
       path: entry.path,

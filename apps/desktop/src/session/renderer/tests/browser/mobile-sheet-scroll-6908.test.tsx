@@ -28,7 +28,7 @@ import '@/components/session-watch/agent-watch.css';
 // 资料卡、申请详情、发送到页经 lib/supabase 在加载时就建客户端,没有地址会当场抛;浏览器 project 没有 guguTestEnv,这里不连网,给个假地址。
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 const { CHAT } = vi.hoisted(() => ({
-  CHAT: { id: 'chat-1', kind: 'group', name: '长简介', peer_user_id: null, avatar: null, member_user_ids: [], last_message_at: '2026-10-05T00:00:00Z', created_at: '2026-10-05T00:00:00Z', unread_count: 0, is_pinned: false } as unknown as ChatItem,
+  CHAT: { id: 'chat-1', kind: 'group', name: '长简介', peer_user_id: null, avatar: null, member_user_ids: [], last_message_at: '2026-10-05T00:00:00Z', created_at: '2026-10-05T00:00:00Z', first_unread: null, calls: 0, first_call: null, is_pinned: false } as unknown as ChatItem,
 }));
 vi.mock('@/store/chatContext', async (original) => ({
   ...(await original<object>()),

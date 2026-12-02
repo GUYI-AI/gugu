@@ -13,7 +13,7 @@ function read(sessionId: string, source: JournalDb = db): NativeReadJournal {
   const record = source.select({ value: kv.value }).from(kv).where(eq(kv.key, keyFor(sessionId))).get();
   if (!record) return {};
   const journal: unknown = JSON.parse(record.value);
-  if (!journal || typeof journal !== 'object' || Array.isArray(journal) || Object.values(journal).some(value => !value || typeof value.read !== 'boolean' || !Array.isArray(value.aliases) || value.aliases.some((id: unknown) => typeof id !== 'string') || (value.at !== undefined && !Number.isFinite(value.at)))) {
+  if (!journal || typeof journal !== 'object' || Array.isArray(journal) || Object.values(journal).some((value: { read?: unknown; aliases?: unknown; at?: unknown } | null) => !value || typeof value.read !== 'boolean' || !Array.isArray(value.aliases) || value.aliases.some((id: unknown) => typeof id !== 'string') || (value.at !== undefined && !Number.isFinite(value.at)))) {
     throw new Error(`Invalid native conversation read journal: ${sessionId}`);
   }
   return journal as NativeReadJournal;

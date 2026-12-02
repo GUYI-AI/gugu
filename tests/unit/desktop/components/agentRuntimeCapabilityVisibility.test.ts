@@ -117,7 +117,7 @@ async function renderOwnedAgentChat() {
         activeChatId: 'chat-1',
         activeChat: chat({
           id: 'chat-1',
-          kind: 'ai',
+          kind: 'dm',
           name: 'Deploy Bot',
           peer_user_id: 'agent-1',
         })
