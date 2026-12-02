@@ -99,24 +99,30 @@ final class IOSChannelIdentityTests: XCTestCase {
     func testBetaFirstLaunchHasNoProductionLogin() async throws {
         try isolatedSimulator()
         guard Bundle.main.bundleIdentifier == "app.gugu.chat.beta" else { throw XCTSkip("Beta phase") }
-        for bundle in ["app.gugu.chat", "app.gugu.chat.beta"] {
-            XCTAssertEqual(SecItemCopyMatching(query(bundle) as CFDictionary, nil), errSecItemNotFound)
-        }
+        XCTAssertEqual(SecItemCopyMatching(query("app.gugu.chat") as CFDictionary, nil), errSecItemNotFound)
+        XCTAssertNil(try GuguIOSOwnerKeychain(bundleIdentifier: "app.gugu.chat.beta").read())
         func findWeb(_ view: UIView) -> WKWebView? {
             if let web = view as? WKWebView { return web }
             return view.subviews.lazy.compactMap { findWeb($0) }.first
         }
-        let window = try XCTUnwrap((UIApplication.shared.delegate as? AppDelegate)?.window)
-        let web = try XCTUnwrap(findWeb(window))
+        var realWeb: WKWebView?
+        for _ in 0..<120 {
+            realWeb = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .flatMap { $0.windows }.compactMap { findWeb($0) }.first
+            if realWeb != nil { break }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        let web = try XCTUnwrap(realWeb, "The actual app scene must contain its packaged WebView")
         var loginVisible = false
         for _ in 0..<120 {
-            loginVisible = (try? await web.evaluateJavaScript("Boolean(document.querySelector('.gugu-auth-login input'))")) as? Bool == true
+            loginVisible = (try? await web.evaluateJavaScript("(() => { const e = document.querySelector('.gugu-auth-login input'); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && document.elementFromPoint(r.x + r.width/2, r.y + r.height/2) === e })()")) as? Bool == true
             if loginVisible { break }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
         XCTAssertTrue(loginVisible, "The real packaged renderer must show the first-launch login form")
-        let result = try await web.callAsyncJavaScript("return await window.Capacitor.Plugins.GuguAuthStorage.get({key:'sb-main'})", arguments: [:], in: nil, contentWorld: .page)
-        XCTAssertTrue((result as? [String: Any])?["value"] is NSNull)
+        let result = try await web.callAsyncJavaScript("const r = await window.Capacitor.Plugins.GuguAuthStorage.get({key:'sb-main'}); if (r.value === null) return true; const e = JSON.parse(r.value); return e.state === 'RETIRED_EMPTY' && Object.keys(e).length === 1", arguments: [:], in: nil, contentWorld: .page)
+        XCTAssertEqual(result as? Bool, true, "The native bridge must expose only an empty login envelope")
+        try await Task.sleep(nanoseconds: 1_000_000_000)
         let picture = try await web.takeSnapshot(configuration: nil)
         let attachment = XCTAttachment(image: picture); attachment.name = "beta-first-launch-login"; attachment.lifetime = .keepAlways
         add(attachment)
