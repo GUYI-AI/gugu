@@ -26,8 +26,7 @@ export class AppGuestBinding {
   constructor(private readonly dispatch: { bind: Dispatch; retarget: Dispatch }) {}
 
   ready(webContentsId: number): void {
-    if (this.guest?.webContentsId === webContentsId) return;
-    this.guest = { webContentsId, target: null, tail: Promise.resolve() };
+    if (this.guest?.webContentsId !== webContentsId) this.guest = { webContentsId, target: null, tail: Promise.resolve() };
   }
 
   reset(): void {
@@ -41,8 +40,7 @@ export class AppGuestBinding {
   aim(target: AppGuestTarget): Promise<(Reply & { webContentsId: number }) | null> {
     const guest = this.guest;
     if (!guest) return Promise.resolve(null);
-    // The same guest's first bind and later moves must land in order. Other
-    // pages have their own queue, so a slow page cannot hold up its neighbours.
+    // Serialize each guest's first bind and later moves independently of other pages.
     const work = guest.tail.then(async () => {
       if (this.guest !== guest) return null;
       const { target: previous, webContentsId } = guest;
