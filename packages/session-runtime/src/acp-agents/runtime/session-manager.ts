@@ -1865,6 +1865,7 @@ export class SessionManager implements InboundRouter {
       detail: notice.detail,
       ...(notice.effectiveValue !== undefined ? { effectiveValue: notice.effectiveValue } : {}),
       ...(notice.previousValue !== undefined ? { previousValue: notice.previousValue } : {}),
+      ...(notice.explanation !== undefined ? { explanation: notice.explanation } : {}),
     });
   }
 

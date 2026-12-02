@@ -505,6 +505,8 @@ export type NormalizedEvent =
       detail: string;
       effectiveValue?: string;
       previousValue?: string;
+      /** What the harness says it means, as a session-catalog key and its parameters (`IAcpBehavior.explainError`). */
+      explanation?: { key: string; params?: Record<string, string> };
       /** 只有 `provider-notice` 带:供应商 `notice` 的 title。 */
       title?: string;
     }

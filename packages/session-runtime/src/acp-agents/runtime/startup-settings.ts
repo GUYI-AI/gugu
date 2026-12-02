@@ -202,7 +202,8 @@ async function confirmStartupFallbackModel(
   const cause: SerializedError = error.cause?.message
     ? error.cause
     : { name: error.cause?.name ?? error.type, message: error.message ?? error.type };
-  const explainedCause = withExplanation(cause, deps.agentHost.resolveAcp(input.providerId)?.behavior.explainError?.(cause));
+  const explanation = deps.agentHost.resolveAcp(input.providerId)?.behavior.explainError?.(cause);
+  const explainedCause = withExplanation(cause, explanation);
   // ⚠️ 这里**曾经**是 `return acpErr.initialModelUnappliable(...)`,即「模型落不下去 ⇒ 整条会话
   //    起不来」(#5047)。那条裁决在 owner 2026-09-19 被推翻:「任何 bug 都不应该让会话打不开」。
   //    而它本来想守的不变量是「界面显示的模型 == 实际在跑的模型」—— 那条不变量由**说实话**来守,
@@ -240,6 +241,8 @@ async function confirmStartupFallbackModel(
   return ok({
     code: 'model-unavailable' as const,
     detail: `${requested}: ${explainedCause.message ?? explainedCause.name}`,
+    // The person's only clue to fixing it themselves (Claude: their settings exclude the model), shown on the row.
+    ...(explanation ? { explanation } : {}),
     effectiveValue: confirmed.data.effectiveValue,
   });
 }
