@@ -3,14 +3,16 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { expect, it, vi } from 'vitest'
 
-const entry = new URL('../../../../apps/desktop/electron/main.ts', import.meta.url)
-const source = ts.createSourceFile('main.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
-const statements = source.statements.map(statement => statement.getText(source))
-const start = statements.findIndex(statement => statement.startsWith('const serverVersionSwitchActivity ='))
-if (start < 0 || !statements[start + 1]?.startsWith('if (isSingleServerRun())')) {
-  throw new Error('Missing desktop single-server update wiring')
-}
-const { outputText } = ts.transpileModule(statements.slice(start, start + 2).join('\n'), {
+const entry = new URL('../../../../apps/desktop/electron/desktop-server-update-stage.ts', import.meta.url)
+const source = ts.createSourceFile('desktop-server-update-stage.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
+const stage = source.statements.find(statement =>
+  ts.isFunctionDeclaration(statement) && statement.name?.text === 'installDesktopServerUpdateRuntime')
+if (!stage) throw new Error('Missing desktop single-server update stage')
+const { outputText } = ts.transpileModule(stage.getText(source) + `
+installDesktopServerUpdateRuntime({
+  loadEmdashBridge, stopServerActivity, startServerActivity,
+  currentDeviceRuntimeHost: () => deviceRuntimeHost, exitOnSignal,
+})`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 })
 

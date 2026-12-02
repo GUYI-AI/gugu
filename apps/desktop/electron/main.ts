@@ -281,7 +281,7 @@ import type { ServerAuthProvider } from './server/server-auth'
 import './server/server-locale' // load order only: used by ./desktop-ready-stages
 import { SESSION_FILE } from './server/server-layout'
 import { EXIT_RESTART, EXIT_SIGNED_OUT, isSingleServerRun } from './server/server-exit'
-import { singleServerUpdater } from './server/server-updater'
+import './server/server-updater' // load order only: used by ./desktop-server-update-stage
 import { markStopped } from './server/server-keeper'
 import './server/ssh-install/ipc' // load order only: used by ./ssh-machines-host
 import './server/ssh-uninstall-ipc' // load order only: used by ./ssh-machines-host
@@ -311,6 +311,7 @@ import './update-check' // load order only: used by ./update-host
 import { createSignalExit } from './signal-exit'
 import { createNativeLegReap, createStartupFailureHandler } from './process-exit'
 import { installDesktopProcessFailureHandlers } from './desktop-process-failure-stage'
+import { installDesktopServerUpdateRuntime } from './desktop-server-update-stage'
 import './server/activity-host' // load order only: used by ./server/desktop-server-boot
 import { installDevtoolsLock } from './devtools-lock'
 import { installPageFullscreen } from './page-fullscreen'
@@ -1113,17 +1114,12 @@ const signalExit = createSignalExit({
 })
 const exitOnSignal = signalExit.exitOnSignal
 signalExit.listen((signal, handler) => { process.on(signal, handler) })
-const serverVersionSwitchActivity = () => loadEmdashBridge()?.sessionpageVersionSwitchActivity?.()
-if (isSingleServerRun()) singleServerUpdater()?.bindRuntime({
-  // A5 includes work pending hydration and authorization; do not sample activity.json.
-  isBusy: () => serverVersionSwitchActivity()?.busy ?? true,
-  versionSwitchActivity: serverVersionSwitchActivity,
-  beforeSwitch: () => { stopServerActivity(); return () => startServerActivity() },
-  announce: () => deviceRuntimeHost?.notifyHostInfoChanged() ?? Promise.resolve(),
-  shutdown: () => {
-    noteExitReason(app.getPath('userData'), 'update')
-    exitOnSignal('SIGTERM', EXIT_RESTART)
-  },
+installDesktopServerUpdateRuntime({
+  loadEmdashBridge,
+  stopServerActivity: () => stopServerActivity(),
+  startServerActivity: () => startServerActivity(),
+  currentDeviceRuntimeHost: () => deviceRuntimeHost,
+  exitOnSignal,
 })
 installDesktopProcessFailureHandlers({
   logDir,
