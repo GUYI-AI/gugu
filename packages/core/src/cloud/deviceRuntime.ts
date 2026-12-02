@@ -37,7 +37,6 @@ import {
   reportRuntimeInstanceHeartbeat,
   deviceCommandAgentUserId,
   type DeviceCommandTableClient,
-  type ProcessDeviceCommandOptions,
   type ProcessDeviceCommandResult,
 } from './deviceCommands'
 import { resolveDeviceHostInfo } from './deviceHostInfo'
@@ -785,7 +784,19 @@ export async function syncDeviceHeartbeat(
     options.capabilities,
     options.capabilityTimeoutMs,
   )
-  const capabilities = deviceHeartbeatCapabilities(detectedCapabilities, options, env)
+  // @@@fleet-version (#663) - fold the build version in at row-assembly so every capabilities source
+  // (default probe or injected) reports it; heartbeat is the single writer of gugu_devices rows.
+  const appVersion = resolveAppVersion(env)
+  const hostInfo = (options.hostInfo ?? resolveDeviceHostInfo)(env)
+  // #6264 设置 → 设备每一行要写清是台什么机器(桌面/server、系统、架构、server 升级到哪了),同样在组行时折进来。
+  const capabilities = {
+    ...detectedCapabilities,
+    ...(appVersion ? { app_version: appVersion } : {}),
+    ...(appVersion && env.GUGU_BUILD_DISTRIBUTION === 'published' && hostInfo.host_kind === 'desktop'
+      ? { published_desktop_version: appVersion } : {}),
+    ...hostInfo,
+    ...resolveDeviceActions(options.deviceActions),
+  }
   const timeouts = resolveDeviceOperationTimeouts(options.operationTimeouts)
   const identity = options.deviceId
     ? {
@@ -804,7 +815,19 @@ export async function syncDeviceHeartbeat(
         deviceIdCacheWriter: options.deviceIdCacheWriter,
         operationTimeouts: options.operationTimeouts,
       })
-  const registration = deviceHeartbeatRegistration(identity, capabilities, options, env)
+  const deviceHostname = (options.hostname ?? hostname)()
+  const tier = resolveTier(env)
+  const registration = {
+    device_id: identity.deviceId,
+    user_id: options.userId,
+    // 这台电脑的名字(❌ 主机名直接截:macOS 上它常常是 IP,见 device/machineDisplayName.ts)。
+    label: options.label ? options.label() : machineDisplayName(),
+    hostname: deviceHostname,
+    machine_id: identity.machineId,
+    platform: (options.platform ?? platform)(),
+    tier,
+    capabilities,
+  }
   const presence = {
     status: 'online' as const,
     last_seen_at: now,
@@ -835,47 +858,6 @@ export async function syncDeviceHeartbeat(
   } catch (error) {
     publishedCapabilities?.delete(identity.deviceId)
     throw error
-  }
-}
-
-function deviceHeartbeatCapabilities(
-  detectedCapabilities: DeviceCapabilities,
-  options: DeviceHeartbeatOptions,
-  env: NodeJS.ProcessEnv,
-) {
-  // @@@fleet-version (#663) - fold the build version in at row-assembly so every capabilities source
-  // (default probe or injected) reports it; heartbeat is the single writer of gugu_devices rows.
-  const appVersion = resolveAppVersion(env)
-  const hostInfo = (options.hostInfo ?? resolveDeviceHostInfo)(env)
-  // #6264 设置 → 设备每一行要写清是台什么机器(桌面/server、系统、架构、server 升级到哪了),同样在组行时折进来。
-  return {
-    ...detectedCapabilities,
-    ...(appVersion ? { app_version: appVersion } : {}),
-    ...(appVersion && env.GUGU_BUILD_DISTRIBUTION === 'published' && hostInfo.host_kind === 'desktop'
-      ? { published_desktop_version: appVersion } : {}),
-    ...hostInfo,
-    ...resolveDeviceActions(options.deviceActions),
-  }
-}
-
-function deviceHeartbeatRegistration(
-  identity: { deviceId: string; machineId: string },
-  capabilities: ReturnType<typeof deviceHeartbeatCapabilities>,
-  options: DeviceHeartbeatOptions,
-  env: NodeJS.ProcessEnv,
-) {
-  const deviceHostname = (options.hostname ?? hostname)()
-  const tier = resolveTier(env)
-  return {
-    device_id: identity.deviceId,
-    user_id: options.userId,
-    // 这台电脑的名字(❌ 主机名直接截:macOS 上它常常是 IP,见 device/machineDisplayName.ts)。
-    label: options.label ? options.label() : machineDisplayName(),
-    hostname: deviceHostname,
-    machine_id: identity.machineId,
-    platform: (options.platform ?? platform)(),
-    tier,
-    capabilities,
   }
 }
 
@@ -937,7 +919,19 @@ export async function runDeviceRuntimeTick(
     try {
       await syncDeviceHeartbeat(
         input.heartbeatClient,
-        deviceTickHeartbeatOptions(input, deviceId),
+        {
+          userId: input.userId,
+          deviceId,
+          nowIso: input.nowIso,
+          capabilities: input.capabilities,
+          ...(input.sessionDigest ? { sessionDigest: input.sessionDigest } : {}),
+          ...(input.deviceActions ? { deviceActions: input.deviceActions } : {}),
+          ...(input.label ? { label: input.label } : {}),
+          capabilityTimeoutMs: input.capabilityTimeoutMs,
+          machineIdentifier: input.machineIdentifier,
+          deviceIdCacheWriter: input.deviceIdCacheWriter,
+          operationTimeouts: input.operationTimeouts,
+        },
         env
       )
       heartbeat = 'synced'
@@ -973,7 +967,90 @@ export async function runDeviceRuntimeTick(
         console.warn(`[device-runtime] #2175 deliver outcome record failed for ${outcome.agentUserId}:`, e)
       )
   }
-  const commandHandlers = createDeviceRuntimeCommandHandlers(input, deviceId, env, recordDeliverOutcomeBestEffort)
+  const commandHandlers: DeviceCommandHandlers = {
+      'agent.create': (command, signal) =>
+        handleAgentCreateDeviceCommand(
+          command.payload ?? {},
+          {
+            ownerUserId: input.userId,
+            deviceId,
+            accessToken: input.accessToken,
+            resolveGuguIds,
+            runtimeBridge: input.runtimeBridge,
+            signal,
+            reportRuntimeState: input.reportRuntimeState,
+            onRuntimeStateReportError: input.onRuntimeStateReportError,
+            onAgentCreateStage: (stage) => {
+              log.info({
+                commandId: command.id,
+                agentUserId: deviceCommandAgentUserId(command) || 'unknown',
+                stage,
+              }, 'agent.create stage')
+            },
+          },
+          env,
+        ),
+      'agent.deliver': async (command, signal) => {
+        if (!input.accessToken) {
+          throw new Error('agent.deliver requires a fresh owner access token')
+        }
+        // @@@2175 喂灯点 = 读者注入结局(注入受理 ok / 批失败或违约 not-ok);skip/not-live 不记——
+        // 没跑引擎的轮不构成计数证据,失败灯不能被一次静默 skip 无证据地清掉。
+        const result = await handleAgentDeliverDeviceCommand(
+          command.payload ?? {},
+          {
+            accessToken: input.accessToken,
+            refreshToken: input.refreshToken,
+            runtimeBridge: input.runtimeBridge,
+            ownerUserId: input.userId,
+            signal,
+            reportRuntimeState: input.reportRuntimeState,
+            onRuntimeStateReportError: input.onRuntimeStateReportError,
+            resolveGuguIds,
+            // @@@1379 thread bootstrap — 首进 thread 隔离 session 时拉该 thread 历史作上下文 seed。
+            fetchThreadMessages: (chatId, threadRootId) => fetchThreadMessagesViaRest(chatId, threadRootId, input.accessToken),
+            commandCreatedAt: command.created_at,
+            recordDeliverOutcome: (outcome) => recordDeliverOutcomeBestEffort(outcome),
+          },
+          env
+        )
+        if (result.delivered && result.completion) {
+          const { completion, ...admissionResult } = result
+          return deferDeviceCommand(admissionResult, completion.then(() => admissionResult))
+        }
+        return result
+      },
+      'agent.stop': (command) =>
+        handleAgentStopDeviceCommand(
+          command.payload ?? {},
+          {
+            runtimeBridge: input.runtimeBridge,
+            reportRuntimeState: input.reportRuntimeState,
+            onRuntimeStateReportError: input.onRuntimeStateReportError
+          },
+          env
+        ),
+      // #7199 个人助理搬去了别的设备:旧家拆运行时(不删文件)。
+      'agent.retire': (command) =>
+        handleAgentRetireDeviceCommand(command.payload ?? {}, { runtimeBridge: input.runtimeBridge }, env),
+      // #5276 —— 云端 desired 已写好；这里把它落成本机事实，再把 applied / 原话回写云端。
+      'agent.set_model': (command) =>
+        handleAgentSetModelDeviceCommand(
+          command.payload ?? {},
+          {
+            runtimeBridge: input.runtimeBridge,
+            reportModelSelection: async (report) => {
+              const { error } = await input.commandClient.rpc('report_agent_model_selection', {
+                p_agent_user_id: report.agentUserId,
+                p_applied: report.applied,
+                p_error: report.error,
+              })
+              if (error) throw new Error(error.message)
+            },
+          },
+          env
+        ),
+  }
   const holdingResolver = input.instanceId
     ? createDeviceCommandHoldingResolver({
         client: input.commandClient,
@@ -999,148 +1076,34 @@ export async function runDeviceRuntimeTick(
       // #5041 — 同账号同机多实例共享 device_id:只 claim 本实例持有(名册)或没有任何活着的实例持有的 agent 的命令;活着的兄弟
       // 最近执行过的 agent 归它。没有 instanceId 的老调用方/测试没有「兄弟」概念,保持单实例语义(与 claimed_by legacy 同一条线)。
       ...(holdingResolver ? { resolveHolding: holdingResolver } : {}),
-      onCommandFailed: createDeviceRuntimeCommandFailureHandler(recordDeliverOutcomeBestEffort),
+      // agent.deliver 的终态失败:记 #2175 异常回合并进日志(其余命令类型的失败面各归各)。
+      onCommandFailed: (command, error, cause, failure) => {
+        if (command.type !== 'agent.deliver') return
+        const payload = (command.payload ?? {}) as Record<string, unknown>
+        const agentUserId = deviceCommandAgentUserId(command)
+        const chatId = typeof payload.chat_id === 'string' ? payload.chat_id : ''
+        // #5041 — 无人持有的 agent:handler 已向来源 chat 落了用户可见的披露;不计入 #2175 的异常回合
+        // (agent 没在这台机器上跑,不是它的回合异常)。
+        if (isDisclosedUndeliverableAgentCommand(failure)) {
+          log.error(
+            { commandId: command.id, agentUserId, chatId },
+            'agent.deliver undeliverable: no live instance on this device holds the agent; disclosed in the source chat',
+          )
+          return
+        }
+        // @@@2175 终态失败 = 异常回合 +1(held 不进本回调,与「瞬时失败区分」天然对齐)。
+        if (agentUserId) {
+          recordDeliverOutcomeBestEffort({ agentUserId, ok: false })
+        }
+        // The failure's surfaces read the command row (reply_notice + reason, `deviceCommands`); the raw error is for the log.
+        log.error(
+          { commandId: command.id, agentUserId, chatId, threadRootId: payload.thread_root_id ?? null, saidInChat: isSaidInChat(failure), err: error, ...(cause ? { cause } : {}) },
+          'agent.deliver failed terminally',
+        )
+      },
     }
   )
   return { deviceId, heartbeat, commands, recoveredOrphans }
-}
-
-function deviceTickHeartbeatOptions(input: DeviceRuntimeTickInput, deviceId: string): DeviceHeartbeatOptions {
-  return {
-    userId: input.userId,
-    deviceId,
-    nowIso: input.nowIso,
-    capabilities: input.capabilities,
-    ...(input.sessionDigest ? { sessionDigest: input.sessionDigest } : {}),
-    ...(input.deviceActions ? { deviceActions: input.deviceActions } : {}),
-    ...(input.label ? { label: input.label } : {}),
-    capabilityTimeoutMs: input.capabilityTimeoutMs,
-    machineIdentifier: input.machineIdentifier,
-    deviceIdCacheWriter: input.deviceIdCacheWriter,
-    operationTimeouts: input.operationTimeouts,
-  }
-}
-
-function createDeviceRuntimeCommandHandlers(
-  input: DeviceRuntimeTickInput,
-  deviceId: string,
-  env: NodeJS.ProcessEnv,
-  recordDeliverOutcomeBestEffort: (outcome: AgentDeliverOutcomeInput) => void,
-): DeviceCommandHandlers {
-  return {
-    'agent.create': (command, signal) =>
-      handleAgentCreateDeviceCommand(
-        command.payload ?? {},
-        {
-          ownerUserId: input.userId,
-          deviceId,
-          accessToken: input.accessToken,
-          resolveGuguIds,
-          runtimeBridge: input.runtimeBridge,
-          signal,
-          reportRuntimeState: input.reportRuntimeState,
-          onRuntimeStateReportError: input.onRuntimeStateReportError,
-          onAgentCreateStage: (stage) => {
-            log.info({
-              commandId: command.id,
-              agentUserId: deviceCommandAgentUserId(command) || 'unknown',
-              stage,
-            }, 'agent.create stage')
-          },
-        },
-        env,
-      ),
-    'agent.deliver': async (command, signal) => {
-      if (!input.accessToken) {
-        throw new Error('agent.deliver requires a fresh owner access token')
-      }
-      // @@@2175 喂灯点 = 读者注入结局(注入受理 ok / 批失败或违约 not-ok);skip/not-live 不记——
-      // 没跑引擎的轮不构成计数证据,失败灯不能被一次静默 skip 无证据地清掉。
-      const result = await handleAgentDeliverDeviceCommand(
-        command.payload ?? {},
-        {
-          accessToken: input.accessToken,
-          refreshToken: input.refreshToken,
-          runtimeBridge: input.runtimeBridge,
-          ownerUserId: input.userId,
-          signal,
-          reportRuntimeState: input.reportRuntimeState,
-          onRuntimeStateReportError: input.onRuntimeStateReportError,
-          resolveGuguIds,
-          // @@@1379 thread bootstrap — 首进 thread 隔离 session 时拉该 thread 历史作上下文 seed。
-          fetchThreadMessages: (chatId, threadRootId) => fetchThreadMessagesViaRest(chatId, threadRootId, input.accessToken),
-          commandCreatedAt: command.created_at,
-          recordDeliverOutcome: (outcome) => recordDeliverOutcomeBestEffort(outcome),
-        },
-        env
-      )
-      if (result.delivered && result.completion) {
-        const { completion, ...admissionResult } = result
-        return deferDeviceCommand(admissionResult, completion.then(() => admissionResult))
-      }
-      return result
-    },
-    'agent.stop': (command) =>
-      handleAgentStopDeviceCommand(
-        command.payload ?? {},
-        {
-          runtimeBridge: input.runtimeBridge,
-          reportRuntimeState: input.reportRuntimeState,
-          onRuntimeStateReportError: input.onRuntimeStateReportError
-        },
-        env
-      ),
-    // #7199 个人助理搬去了别的设备:旧家拆运行时(不删文件)。
-    'agent.retire': (command) =>
-      handleAgentRetireDeviceCommand(command.payload ?? {}, { runtimeBridge: input.runtimeBridge }, env),
-    // #5276 —— 云端 desired 已写好；这里把它落成本机事实，再把 applied / 原话回写云端。
-    'agent.set_model': (command) =>
-      handleAgentSetModelDeviceCommand(
-        command.payload ?? {},
-        {
-          runtimeBridge: input.runtimeBridge,
-          reportModelSelection: async (report) => {
-            const { error } = await input.commandClient.rpc('report_agent_model_selection', {
-              p_agent_user_id: report.agentUserId,
-              p_applied: report.applied,
-              p_error: report.error,
-            })
-            if (error) throw new Error(error.message)
-          },
-        },
-        env
-      ),
-  }
-}
-
-// agent.deliver 的终态失败:记 #2175 异常回合并进日志(其余命令类型的失败面各归各)。
-function createDeviceRuntimeCommandFailureHandler(
-  recordDeliverOutcomeBestEffort: (outcome: AgentDeliverOutcomeInput) => void,
-): NonNullable<ProcessDeviceCommandOptions['onCommandFailed']> {
-  return (command, error, cause, failure) => {
-    if (command.type !== 'agent.deliver') return
-    const payload = (command.payload ?? {}) as Record<string, unknown>
-    const agentUserId = deviceCommandAgentUserId(command)
-    const chatId = typeof payload.chat_id === 'string' ? payload.chat_id : ''
-    // #5041 — 无人持有的 agent:handler 已向来源 chat 落了用户可见的披露;不计入 #2175 的异常回合
-    // (agent 没在这台机器上跑,不是它的回合异常)。
-    if (isDisclosedUndeliverableAgentCommand(failure)) {
-      log.error(
-        { commandId: command.id, agentUserId, chatId },
-        'agent.deliver undeliverable: no live instance on this device holds the agent; disclosed in the source chat',
-      )
-      return
-    }
-    // @@@2175 终态失败 = 异常回合 +1(held 不进本回调,与「瞬时失败区分」天然对齐)。
-    if (agentUserId) {
-      recordDeliverOutcomeBestEffort({ agentUserId, ok: false })
-    }
-    // The failure's surfaces read the command row (reply_notice + reason, `deviceCommands`); the raw error is for the log.
-    log.error(
-      { commandId: command.id, agentUserId, chatId, threadRootId: payload.thread_root_id ?? null, saidInChat: isSaidInChat(failure), err: error, ...(cause ? { cause } : {}) },
-      'agent.deliver failed terminally',
-    )
-  }
 }
 
 function defaultCommandExists(runner: CommandRunner, currentPlatform: () => string) {
