@@ -2,7 +2,7 @@ import { app } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { appInboxUnreadRow, type AppInboxPort, type AppInboxRow } from '@gugu/core/local/agent/appInbox';
-import { log } from '../session-extension-services';
+import { log } from '@main/lib/logger';
 import { appProgramRegistry } from './app-programs';
 
 /**

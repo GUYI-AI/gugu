@@ -2,7 +2,6 @@ import { and, eq } from 'drizzle-orm';
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 export { events, tapMainEvents } from '../lib/events';
 export { log } from '../lib/logger';
-import { browserWebContentsRegistry } from './browser/browser-webcontents-registry';
 export { sessionHostLocale } from './host-locale';
 
 const loadDatabase = () => Promise.all([import('../db/client'), import('../db/schema')]);
@@ -10,29 +9,16 @@ const loadDatabase = () => Promise.all([import('../db/client'), import('../db/sc
 export { projectEvents } from './projects/project-events';
 export { sessionEvents } from './sessions/session-events';
 export { rememberSessionOnScreen } from './sessions/sessions-on-screen';
-import '../app/window';
-import '../utils/userEnv';
 export { activitySignal } from './activity/signals';
 export { agentIdsBySession as appAgentRoster } from './sessionpage/sessionpage-session-agent';
 export { readAppSkills } from './agents/app-skills';
-export { acquireBrowserPage } from './browser/browser-page-runtime';
-export { browserPagePresentation, leaseBrowserPagePresentation, onBrowserPagePresentation } from './browser/browser-page-views';
 export { isSupportedBrowserNavigationUrl } from './browser/browser-navigation';
-export { leasePageProtocol } from './browser/leased-page-protocol';
-export { type PageProtocol } from './browser/page-protocol';
-export { pageProtocolMaintenance } from './browser/page-protocol-maintenance';
-export { type ServerSessionBrowser, type SessionAppPageScreenTarget } from './browser/server-session-browser';
-export { showContentContextMenu } from './context-menu/content-context-menu';
-export { captureEditableContext } from './context-menu/editable-context-menu';
 export { claimBeforeRequest, releaseBeforeRequest } from './shared/before-request';
 export { applyEmbeddedPagePermissions } from './shared/embedded-page-permissions';
-import './mcp/owned-stdio-transport';
-import './password-vault/host-password-vault';
-import './runtime/review-git-env';
 import './utils/exec';
 export { removeTreeSync } from './utils/remove-tree';
 export { MACHINE_FILE_STREAM } from './files/machine-file-streams';
-export { createWorkspaceUploads, inWorkspace, readWorkspaceChunk, streamFileRange, WorkspaceTransferError, type WorkspaceWriteChunk } from './files/workspace-transfer';
+export { createWorkspaceUploads, inWorkspace, readWorkspaceChunk, streamFileRange, WorkspaceTransferError } from './files/workspace-transfer';
 
 export const getLocalSessionSource = async () => (await import('./session-import/host-source')).getLocalSessionSource();
 export const sessionHistoryGrouping = () => Promise.all([import('./session-history/local-session-group'), import('./session-history/repo-root')]);
@@ -106,8 +92,20 @@ export async function sessionIndexFacts() {
   ]);
 }
 
-export const findSessionBrowserPage = (sessionId: string, browserId: string) =>
-  browserWebContentsRegistry.browsersOfSession(sessionId).find(page => page.browserId === browserId);
+export const appPageProtocol = () => Promise.all([import('./browser/leased-page-protocol'), import('./browser/page-protocol-maintenance')]);
+
+export async function desktopSessionPages() {
+  const [{ browserWebContentsRegistry }, { acquireBrowserPage }, views, [{ leasePageProtocol }]] = await Promise.all([
+    import('./browser/browser-webcontents-registry'), import('./browser/browser-page-runtime'),
+    import('./browser/browser-page-views'), appPageProtocol(),
+  ]);
+  const find = (sessionId: string, browserId: string) => browserWebContentsRegistry.browsersOfSession(sessionId).find(page => page.browserId === browserId);
+  const { browserPagePresentation, leaseBrowserPagePresentation, onBrowserPagePresentation } = views;
+  return { find, acquireBrowserPage, browserPagePresentation, leaseBrowserPagePresentation, onBrowserPagePresentation, leasePageProtocol };
+}
+
+export const appEditableContext = async () => (await import('./context-menu/editable-context-menu')).captureEditableContext;
+export const appContentMenu = async () => (await import('./context-menu/content-context-menu')).showContentContextMenu;
 export const serverBrowserFactory = async () => (await import('./browser/server-session-browser')).createServerSessionBrowser;
 export const nativeSessionPageForScreen = async (id: string) => (await import('./browser/native-session-app-page-screen')).nativeSessionAppPageForScreen(id);
 export const nativeSessionScreen = async () => (await import('./browser/session-app-page-screen')).connectSessionAppPageScreen;

@@ -1,4 +1,4 @@
-import { log } from '../session-extension-services';
+import { log } from '@main/lib/logger';
 import { networkHostAllowed } from '@shared/extensions/network-host';
 import { APP_CREDENTIAL_HINT_MAX, type AppCredentialChooseAsk, type AppCredentialDeclaration } from '@shared/extensions/app-credentials';
 

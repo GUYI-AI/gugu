@@ -3,7 +3,7 @@ import { hostCopy } from '../../../../foundation/host-locale-store';
 import { APP_FILE_MENU_METHOD, appFileMenuItems, appMenuEntries, type AppFileMenu, type appContextMenuOf } from '@shared/extensions/app-context-menu';
 import type { FileReference } from '@shared/extensions/file-selection';
 import type { AnnotationConversation } from '@shared/browser-annotation';
-import { captureEditableContext, log, showContentContextMenu } from '../session-extension-services';
+import { appContentMenu, appEditableContext, log } from '../session-extension-services';
 
 /** What the bridge knows of the file an App's menu is about (API 68): where its quotes go and the name it is read by. */
 interface AppFileMenuTarget {
@@ -23,6 +23,7 @@ export async function showAppContextMenu(pageId: number, menu: ReturnType<typeof
   const host = page.hostWebContents;
   const window = host ? BrowserWindow.fromWebContents(host) : null;
   if (!host || !window) throw new Error('App menu host window is unavailable');
+  const [captureEditableContext, showContentContextMenu] = await Promise.all([appEditableContext(), appContentMenu()]);
   const offset = await host.mainFrame.executeJavaScript(`(() => {
     const view=[...document.querySelectorAll('webview')].find(view=>view.getWebContentsId()===${pageId});
     return view?.getBoundingClientRect().toJSON();

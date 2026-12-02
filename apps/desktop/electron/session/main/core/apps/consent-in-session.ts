@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { powerMonitor } from 'electron';
 import type { SessionpageSessionRespondRequest } from '@gugu/session-core/session-record/contract';
-import { log } from '../session-extension-services';
+import { log } from '@main/lib/logger';
 import {
   APP_INSTALL_DECLINE_OPTION,
   APP_INSTALL_OPTION,

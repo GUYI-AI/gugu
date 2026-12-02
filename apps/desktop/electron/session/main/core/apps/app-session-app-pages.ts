@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
-import { isSupportedBrowserNavigationUrl, log, pageProtocolMaintenance, type PageProtocol } from '../session-extension-services';
+import { appPageProtocol, isSupportedBrowserNavigationUrl, log } from '../session-extension-services';
+import type { PageProtocol } from '../browser/page-protocol';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import type { SessionAppPageEvent, SessionAppPagePresentation } from '@shared/extensions/session-app-page-protocol';
 import { openAppProgramAccess } from '../sessions/app-session-calls';
@@ -203,6 +204,7 @@ export class SessionAppPages {
   }
 
   async maintain(caller: BridgeCaller, args: Record<string, unknown>): Promise<unknown> {
+    const [, { pageProtocolMaintenance }] = await appPageProtocol();
     const page = this.resource(caller, args.id);
     if (typeof args.method !== 'string' || !args.method || args.method.length > 128
       || args.params !== undefined && (!args.params || typeof args.params !== 'object' || Array.isArray(args.params))

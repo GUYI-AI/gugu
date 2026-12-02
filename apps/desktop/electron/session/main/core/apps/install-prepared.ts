@@ -10,7 +10,7 @@ import { applyInstalledApp } from './app-after-install';
 import { actInWindow, announceInstalledChanged, requestAppInstallConsent } from './app-bridge-relay';
 import { appsService } from './apps-root';
 import { recordMarketInstall } from './market-ranking';
-import { log } from '../session-extension-services';
+import { log } from '@main/lib/logger';
 
 /**
  * An App's files, ready here and read (a folder the person or an agent named, a market package fetched and checked, a

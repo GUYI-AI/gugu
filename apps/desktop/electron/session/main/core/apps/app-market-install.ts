@@ -3,7 +3,7 @@ import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { isOfficialMarketSource } from '@shared/extensions/market';
 import { pinsAutoUpdate } from '@shared/extensions/market-entries';
 import { marketDownloadProgressChannel } from '@shared/extensions/marketEvents';
-import { events } from '../session-extension-services';
+import { events } from '@main/lib/events';
 import { applyInstalledApp } from './app-after-install';
 import { announceInstalledChanged } from './app-bridge-relay';
 import { appsService } from './apps-root';

@@ -7,8 +7,9 @@ import { placeKey, workspaceSession, type AppFileEntry, type WorkspacePlace } fr
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import {
   createWorkspaceUploads, fileRuntime, inWorkspace, log, MACHINE_FILE_STREAM, readWorkspaceChunk, resolveWorkspace,
-  streamFileRange, WorkspaceTransferError, type WorkspaceWriteChunk,
+  streamFileRange, WorkspaceTransferError,
 } from '../session-extension-services';
+import type { WorkspaceWriteChunk } from '../files/workspace-transfer';
 import { workingCopyEntry, workingCopyFolder } from './local-files';
 import { canonicalPath, inWorkingCopy, placeUnder, type CanonicalPath } from '@gugu/session-core/files';
 

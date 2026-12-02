@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { firstRunRecordSchema, type FirstRunRecord } from '@shared/extensions/first-run';
-import { log } from '../session-extension-services';
+import { log } from '@main/lib/logger';
 import { hasInstalledAppDirectory } from '../../migrations/app-install-directory';
 
 /**

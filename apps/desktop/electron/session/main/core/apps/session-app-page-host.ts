@@ -1,10 +1,8 @@
 import { SessionAppPages } from './app-session-app-pages';
 import { appsService } from './apps-root';
-import {
-  acquireBrowserPage, browserPagePresentation, findSessionBrowserPage, leaseBrowserPagePresentation,
-  leasePageProtocol, log, nativeSessionPageForScreen, onBrowserPagePresentation, projectEvents,
-  serverBrowserFactory, sessionEvents, sessionActions, type ServerSessionBrowser, type SessionAppPageScreenTarget,
-} from '../session-extension-services';
+import { appPageProtocol, desktopSessionPages, log, nativeSessionPageForScreen, projectEvents,
+  serverBrowserFactory, sessionEvents, sessionActions } from '../session-extension-services';
+import type { ServerSessionBrowser, SessionAppPageScreenTarget } from '../browser/server-session-browser';
 import path from 'node:path';
 import { app, BrowserWindow, type WebContents } from 'electron';
 import { appPagePresentation } from '../app-pages/bindings';
@@ -22,7 +20,7 @@ export const appSessionAppPages = new SessionAppPages(appId => {
 }, async ({ sessionId, url, signal }) => {
   if (process.env.GUGU_SERVER_MODE === '1') return serverSessionAppPage(sessionId, url, signal);
   const { agentSessionContext } = await import('./app-agent-context');
-  const { openSessionBrowserPane } = await sessionActions();
+  const [{ openSessionBrowserPane }, pages] = await Promise.all([sessionActions(), desktopSessionPages()]);
   const { projectionSessionProject: projectionSessionProject } = await import('./projection-session');
   const projectId = await projectionSessionProject(sessionId);
   signal.throwIfAborted();
@@ -31,25 +29,25 @@ export const appSessionAppPages = new SessionAppPages(appId => {
   if (!context || context.projectId !== projectId) throw new Error('The task has no page on this computer');
   const browserId = await openSessionBrowserPane({ projectId, sessionId }, url ?? 'about:blank', signal);
   signal.throwIfAborted();
-  const selected = findSessionBrowserPage(sessionId, browserId);
+  const selected = pages.find(sessionId, browserId);
   if (!selected || selected.webContents.isDestroyed()) throw new Error('The task page was closed before it could be leased');
-  const page = acquireBrowserPage(selected.webContents);
+  const page = pages.acquireBrowserPage(selected.webContents);
   if (!page) throw new Error('The task page has no native page runtime');
   try {
-    const { protocol, cleanup } = leasePageProtocol(selected.webContents, {
+    const { protocol, cleanup } = pages.leasePageProtocol(selected.webContents, {
       ready: page.ready, capture: params => page.capture(params),
     });
     // Protocol observes this ready promise too; observe it before the first send.
     void page.ready.catch(() => {});
     return { projectId, title: selected.webContents.getTitle(), url: selected.webContents.getURL(), protocol,
       cleanup,
-      presentation: () => browserPagePresentation(browserId),
-      onPresentation: listener => onBrowserPagePresentation(browserId, listener),
+      presentation: () => pages.browserPagePresentation(browserId),
+      onPresentation: listener => pages.onBrowserPagePresentation(browserId, listener),
       mount(caller, firstRect) {
         const presentation = appPagePresentation(caller);
         const host = BrowserWindow.fromWebContents(presentation.embedder);
         if (!host || host.isDestroyed()) throw new Error('The task App has no native host window');
-        const mount = leaseBrowserPagePresentation(browserId, host);
+        const mount = pages.leaseBrowserPagePresentation(browserId, host);
         const layout = (rect: SessionAppPageRect) => {
           const current = appPagePresentation(caller);
           if (current.embedder !== presentation.embedder) throw new Error('The App host window changed');
@@ -104,7 +102,7 @@ async function serverSessionAppPage(sessionId: string, url: string | undefined, 
   const contents = await (await accountSessionBrowser()).pageFor(sessionId, url, signal) as unknown as WebContents;
   signal.throwIfAborted();
   // The person sees it where they look at this task, and can take it over there.
-  const { showSessionAppPageOnDesktop } = await sessionActions();
+  const [{ showSessionAppPageOnDesktop }, [{ leasePageProtocol }]] = await Promise.all([sessionActions(), appPageProtocol()]);
   void showSessionAppPageOnDesktop(sessionId).catch((error: unknown) => log.warn('Task page could not be shown on the desktop', { error: String(error) }));
   const { protocol, cleanup } = leasePageProtocol(contents, {
     ready: Promise.resolve(),
