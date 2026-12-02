@@ -152,7 +152,17 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
         spaceAdmission = undefined;
         await admitAutomaticImports(providers).catch(() => undefined);
       }
-      log.error('Automatic harness configuration import failed', { providerId, error: error instanceof Error ? error.name : typeof error });
+      // Stage plus the reason: a system error by errno and syscall (its message names absolute user paths), the
+      // importer's own errors by message (it names paths relative to the configuration root).
+      const { code, syscall } = (cause ?? {}) as NodeJS.ErrnoException;
+      log.error('Automatic harness configuration import failed', {
+        providerId,
+        stage: error instanceof AgentHomeMigrationFailure ? error.stage : 'marker',
+        error: cause instanceof Error ? cause.name : typeof cause,
+        code: code ?? null,
+        syscall: code ? syscall ?? null : null,
+        message: !code && cause instanceof Error ? cause.message : null,
+      });
       reportAgentHomeMigrationFailure(error instanceof AgentHomeMigrationFailure ? error.cause : error,
         error instanceof AgentHomeMigrationFailure ? error.stage : 'marker');
     }).finally(() => migrationPreparation.delete(providerId));

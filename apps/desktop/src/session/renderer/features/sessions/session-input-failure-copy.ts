@@ -2,7 +2,7 @@ import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import type { SessionTranslate } from './stores/session-failure-message';
 import type { SessionFailure } from './stores/session-failure';
 
-/** Known startup diagnostics have a specific repair; unknown diagnostics stay in the log. */
+/** Known startup diagnostics have a specific repair; any other start failure names its stage and code (sessionStartFailureLine). */
 export function codexNeedsUpgrade(reason: unknown): boolean {
   return codexStartupKind(reason) === 'version';
 }
@@ -20,6 +20,22 @@ export function sessionStartupFailureCopy(reason: unknown, translate: SessionTra
     'provider-mismatch': 'taskError.codexProviderMismatch',
     'provider-policy': 'taskError.codexProviderPolicy' } as const;
   return translate(copy[kind]);
+}
+
+/**
+ * The line a failed start shows: a known Codex diagnostic gets its repair; anything else names the stage that failed and
+ * the error's code (EPERM, EEXIST…), so the person has a keyword to report. The error's own words stay in the host log.
+ */
+export function sessionStartFailureLine(
+  error: { message: string },
+  failed: { stage: string | null; code: string | null },
+  translate: SessionTranslate,
+): string {
+  if (isCodexStartupFailure(error)) return sessionStartupFailureCopy(error, translate);
+  if (!failed.stage) return translate('taskError.startFailedRetry');
+  return failed.code
+    ? translate('taskError.startFailedAtCode', { stage: failed.stage, code: failed.code })
+    : translate('taskError.startFailedAt', { stage: failed.stage });
 }
 
 /** Creation errors are application failures, unlike raw failed-turn contents in the transcript. */
