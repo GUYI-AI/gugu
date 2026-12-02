@@ -141,7 +141,7 @@
 | `apps/desktop/src/components/settings/FileStorageDashboard.tsx:142` | `input` / `"checkbox"` | 非文本控件：过滤 |
 | `apps/desktop/src/components/settings/addServer/SshPromptCard.tsx:210` | `Field.Input` / `{visible ? 'text' : 'password'}` | 单行：公共机制 |
 | `apps/desktop/src/components/settings/addServer/SshPromptCard.tsx:252` | `input` / `"checkbox"` | 非文本控件：过滤 |
-| `apps/desktop/src/components/extensionBundle/ExtensionConsentSheet.tsx:132` | `input` / `"checkbox"` | 非文本控件：过滤 |
+| `apps/desktop/src/components/appBundle/AppConsentSheet.tsx:132` | `input` / `"checkbox"` | 非文本控件：过滤 |
 | `apps/desktop/src/components/MemberProfileCard.tsx:177` | `input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/session/renderer/lib/components/list-filters/list-filter-searchable-select.tsx:32` | `Input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/session/renderer/lib/components/list-filters/list-filter-multi-select.tsx:40` | `Input` / `"text"` | 单行：公共机制 |
@@ -179,7 +179,7 @@
 | `apps/desktop/src/session/renderer/features/settings/subscriptions/SubscriptionConnections.tsx:334` | `Input` / `"url"` | 单行：公共机制 |
 | `apps/desktop/src/session/renderer/features/settings/subscriptions/SubscriptionConnections.tsx:350` | `Input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/session/renderer/features/sessions/rename-session-modal.tsx:78` | `Input` / `"text"` | 单行：公共机制 |
-| `apps/desktop/src/session/renderer/features/extensions/app-settings-page.tsx:144` | `Input` / `"text"` | 单行：公共机制 |
+| `apps/desktop/src/session/renderer/features/apps/app-settings-page.tsx:144` | `Input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/session/renderer/features/sessions/session-schedule-time-editor.tsx:61` | `input` / `"datetime-local"` | 单行：公共机制 |
 | `apps/desktop/src/session/renderer/features/sessions/session-schedule-time-editor.tsx:82` | `input` / `"time"` | 单行：公共机制 |
 | `apps/desktop/src/session/renderer/features/sessions/session-schedule-time-editor.tsx:93` | `input` / `"text"` | 单行：公共机制 |
@@ -189,7 +189,7 @@
 | `apps/desktop/src/session/renderer/features/sessions/editor/editor-file-tree.tsx:836` | `input` / `"file"` | 非文本控件：过滤 |
 | `apps/desktop/src/session/renderer/features/sessions/editor/editor-file-tree.tsx:882` | `input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/session/renderer/features/remote-hosts/workspace/remote-ports-tab-view.tsx:141` | `Input` / `"text"` | 单行：公共机制 |
-| `apps/desktop/src/session/renderer/features/extensions/open-with-chooser.tsx:49` | `input` / `"checkbox"` | 非文本控件：过滤 |
+| `apps/desktop/src/session/renderer/features/apps/open-with-chooser.tsx:49` | `input` / `"checkbox"` | 非文本控件：过滤 |
 | `apps/desktop/src/session/renderer/features/sessions/composer-context-tray.tsx:61` | `input` / `"text"` | 单行：公共机制 |
 | `apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-panel.tsx:1385` | `input` / `"file"` | 非文本控件：过滤 |
 | `apps/desktop/src/session/renderer/features/assistant/assistant-personality.tsx:96` | `input` / `"text"` | 单行：公共机制 |

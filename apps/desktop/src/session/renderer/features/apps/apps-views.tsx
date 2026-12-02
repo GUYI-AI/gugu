@@ -8,14 +8,14 @@ import { useContext, useState, type ReactElement, type ReactNode } from 'react';
 import type { ViewDefinition } from '@renderer/app/view-registry';
 import { SquareArrowOutUpRight, Settings } from '@/lib/icons';
 import { followLink } from '@/lib/guguLinks';
-import { openAppInWindow } from '@renderer/features/extensions/app-dock';
+import { openAppInWindow } from '@renderer/features/apps/app-dock';
 import { AppConversationFrame } from './app-conversation-frame';
 import { AppPagePlace } from './app-page-place';
-import { extensionSurfaceStore, extensionTabTitle } from '@renderer/features/extensions/extension-surface-store';
-import { LOCAL_HOST, useInstalledApps, type InstalledApps } from '@renderer/features/extensions/installed-extensions';
+import { appSurfaceStore, appTabTitle } from '@renderer/features/apps/app-surface-store';
+import { LOCAL_HOST, useInstalledApps, type InstalledApps } from '@renderer/features/apps/installed-apps';
 import { Unknown } from '@/components/ui/Unknown';
-import { reloadAppPage } from '@renderer/features/extensions/app-page-unsaved';
-import { ExtensionsLibraryPage } from '@renderer/features/library/extensions-library-page';
+import { reloadAppPage } from '@renderer/features/apps/app-page-unsaved';
+import { AppsLibraryPage } from '@renderer/features/library/apps-library-page';
 import { LibraryHostProvider, LOCAL_LIBRARY_HOST, machineLibraryHost } from '@renderer/features/library/library-host';
 import { TabBarActionRow } from '@renderer/features/sessions/titlebar-actions';
 import { PageContent, PageLayout } from '@renderer/lib/components/page-layout';
@@ -25,8 +25,8 @@ import { useNavigate, useParams } from '@renderer/lib/layout/navigation-provider
 import { appState } from '@renderer/lib/stores/app-state';
 import { navigateBack } from '@renderer/lib/components/nav-buttons';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
-import { createExtensionOperations, ExtensionOperationsContext } from '@renderer/features/extensions/panel/extension-pending';
-import { InstalledManager } from '@renderer/features/extensions/installed/InstalledManager';
+import { createAppOperations, AppOperationsContext } from '@renderer/features/apps/panel/app-pending';
+import { InstalledManager } from '@renderer/features/apps/installed/InstalledManager';
 import { appsLocation, currentAppsLocation, moveAppsLocation, previousAppsLocation, type AppsLocation } from './apps-location';
 import { AgentAppDetailDialog } from './agent-app-detail-dialog';
 import { openAgentDeviceSettings, restoreAgentDetailComposer } from './agent-app-detail-navigation';
@@ -42,7 +42,7 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
   const installed = location.installed;
   // Skills keep their own place: the tab never reads or writes the Installed one (apps-location `skills`).
   const listing = location.tab === 'skills' ? { place: location.skills ?? {}, key: 'skills' as const } : installed && { place: installed, key: 'installed' as const };
-  const [operations] = useState(createExtensionOperations);
+  const [operations] = useState(createAppOperations);
 
   const closeAgentDetail = () => {
     if (agentDetailFrom !== 'apps' && appState.history.canGoBack) {
@@ -58,9 +58,9 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
       <div className="contents">
         <PageLayout wide>
           <PageContent className="max-w-none px-0">
-            <ExtensionOperationsContext.Provider value={operations}>
+            <AppOperationsContext.Provider value={operations}>
               <LibraryHostProvider value={marketHost} key={marketHost.key}>
-                <ExtensionsLibraryPage
+                <AppsLibraryPage
                   onOpenAgentDetail={(agentId) => setParams({
                     agentDetail: { kind: 'agent-app-detail', agentId, ...(marketHost.remote && { deviceId: marketHost.remote.deviceId }) },
                     agentDetailFrom: 'apps',
@@ -69,10 +69,10 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
                     section={location.tab === 'market' ? 'apps' : location.tab}
                     onPlace={(next) => moveAppsLocation((here) => ({ ...here, [listing.key]: next }))}
                     onOpenAgent={(agentId, deviceId) => { void followLink({ kind: 'agent-app-detail', agentId, deviceId }); }}
-                    onOpenApp={(extensionId, deviceId) => { void followLink({ kind: 'app-detail', extensionId, deviceId }); }} />}
+                    onOpenApp={(appId, deviceId) => { void followLink({ kind: 'app-detail', extensionId: appId, deviceId }); }} />}
                 />
               </LibraryHostProvider>
-            </ExtensionOperationsContext.Provider>
+            </AppOperationsContext.Provider>
           </PageContent>
         </PageLayout>
       </div>
@@ -153,7 +153,7 @@ const errorDetailsShown = observable.set<string>();
 const toggleErrorDetails = action((kind: string) => {
   if (!errorDetailsShown.delete(kind)) errorDetailsShown.add(kind);
 });
-const pageError = () => extensionSurfaceStore.said(null, 'dock').error;
+const pageError = () => appSurfaceStore.said(null, 'dock').error;
 
 function pageOf(apps: InstalledApps, appId: string | undefined, tab: string | undefined) {
   return tab ? apps.allTabContributions.find((entry) => entry.extensionId === appId && entry.kind === `${appId}.${tab}`) ?? null : appId ? apps.mainTabOf(appId) : null;
@@ -169,7 +169,7 @@ const AppTitlebar = observer(function AppTitlebar() {
   const installed = useInstalledApps(LOCAL_HOST);
   const main = installed.state === 'value' ? pageOf(installed.value, params.appId, params.tab) : null;
   const error = main ? pageError() : null;
-  const heading = main ? extensionTabTitle(extensionSurfaceStore.said(null, 'dock'), main.extensionName) : null;
+  const heading = main ? appTabTitle(appSurfaceStore.said(null, 'dock'), main.extensionName) : null;
   const openInWindowLabel = translate('tabs.openInWindow');
   // In a modal its name is the modal's title, as Settings' is (@@@page-modal-close).
   const inModal = useContext(PageModalClose) !== null;
@@ -193,8 +193,8 @@ const AppTitlebar = observer(function AppTitlebar() {
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={translate('extensions.appSettings')}
-              title={translate('extensions.appSettings')}
+              aria-label={translate('apps.appSettings')}
+              title={translate('apps.appSettings')}
               onClick={() => params.appId && void followLink({ kind: 'app-detail', extensionId: params.appId, fromApp: true })}
               data-testid="app-page-settings"
             >
@@ -241,11 +241,11 @@ const AppMainPanel = observer(function AppMainPanel() {
         <div className="min-h-0 flex-1" data-testid="app-page-unknown" aria-busy="true" />
       ) : installed.state === 'error' ? (
         <div className="flex flex-col items-start gap-2 text-sm text-foreground-muted" style={{ padding: 24 }} data-testid="app-page-unreadable">
-          <p>{translate('extensions.loadFailed')}</p>
+          <p>{translate('apps.loadFailed')}</p>
           <Button variant="outline" size="sm" onClick={retryOf(installed)}>{translate('common.retry')}</Button>
         </div>
       ) : !main?.enabled ? (
-        <p className="text-sm text-foreground-muted" style={{ padding: 24 }}>{translate('extensions.turnOnInSettings')}</p>
+        <p className="text-sm text-foreground-muted" style={{ padding: 24 }}>{translate('apps.turnOnInSettings')}</p>
       ) : (
         <>
           {error && errorDetailsShown.has(main.kind) ? <AppErrorDetails error={error} testId="app-page-error-details" onReload={() => void reloadAppPage(null, 'dock')} /> : null}

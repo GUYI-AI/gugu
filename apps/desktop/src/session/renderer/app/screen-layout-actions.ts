@@ -1,11 +1,11 @@
 import { comparer, observable, reaction, runInAction, when } from 'mobx';
 import { onViewStateAccount, readViewState, takeLegacyLocalStorageForAccount, writeViewState, type ViewPanel } from '@/lib/viewStateTable';
-import { appPlacementStore } from '@renderer/features/extensions/app-placement-store';
+import { appPlacementStore } from '@renderer/features/apps/app-placement-store';
 import type { PaneEdge } from '@renderer/features/tabs/pane-layout-tree';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { appState, sidebarStore } from '@renderer/lib/stores/app-state-ref';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { peekInstalledAppsTracked } from '@renderer/features/extensions/installed-extensions';
+import { peekInstalledAppsTracked } from '@renderer/features/apps/installed-apps';
 import { getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';
 import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-session-in-session';
 import { cancelComposerVerb, sessionDispatchDraftKey } from '@renderer/features/sessions/composer-verb-tag';

@@ -9,7 +9,7 @@ import { connectedApps, type ConnectedApp } from '@/components/connections/conne
 import { ChannelBrandIcon } from '@/components/settings/channels/ChannelBrandIcon'
 import { useReplica } from '@/lib/replica'
 import { SettingsNote, SettingsPage } from '@/components/settings/SettingsPrimitives'
-import { ConnectorMarketCatalog } from '@/session/renderer/features/extensions/panel/connector-market-catalog'
+import { ConnectorMarketCatalog } from '@/session/renderer/features/apps/panel/connector-market-catalog'
 import { PageLoading } from '@/session/renderer/lib/components/page-layout'
 import { useSessionMessages } from '@/session/renderer/localization/use-session-messages'
 import { IntegrationIcon } from '@/session/renderer/features/integrations/integration-icon'
@@ -90,7 +90,7 @@ function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,showDevicePi
   if (phoneCatalog) return <PhoneMarketConnectorCatalog mode={phoneCatalog.mode} apps={apps}
     open={phoneCatalog.open} icon={icon} connectionKnown={connectionKnown} />
   if (market && !data.hasList) {
-    return data.listError ? <div className="mk-status" role="alert">{translate('extensions.connectorDirectoryUnavailable')}</div> : <PageLoading />
+    return data.listError ? <div className="mk-status" role="alert">{translate('apps.connectorDirectoryUnavailable')}</div> : <PageLoading />
   }
   if (market) return <>
     <ConnectorMarketCatalog

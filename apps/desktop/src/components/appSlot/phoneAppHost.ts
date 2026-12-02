@@ -6,7 +6,7 @@ import { findContentMenuItem } from '../../session/shared/content-context-menu'
 import { hostCatalog } from '../../../shared/host-localization'
 import { FALLBACK_LOCALE, matchSupportedLocale } from '../../../shared/locale'
 import { guguLink, linkTargetOf } from '@gugu/core/shared/ui/guguLink'
-import type { ExtensionHostAction } from '../../session/shared/extensions/host-actions'
+import type { AppHostAction } from '../../session/shared/extensions/host-actions'
 import { platform } from '../../platform'
 import { AppFileError, rosterMoved, type ChatFileRef, type FileSurface, type MemberChange } from '../../session/shared/extensions/app-files-core'
 import { chatSelectionPills, dispatchFromApp } from '../../session/shared/extensions/app-send-core'
@@ -334,8 +334,8 @@ export function hostAppFrame(
       }
       case 'openLink': {
         // The page's own action, as its `openChatFile` is: what it opens shows where the page is (its chat, its tab).
-        const asker = (action: ExtensionHostAction) => import('../../session/renderer/features/extensions/host-action-handlers')
-          .then(({ applyExtensionHostAction }) => applyExtensionHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
+        const asker = (action: AppHostAction) => import('../../session/renderer/features/apps/host-action-handlers')
+          .then(({ applyAppHostAction }) => applyAppHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
         const result = await openPhoneLink(typeof args.url === 'string' ? args.url : '', undefined, asker)
         if (result.kind !== 'opened') refused(result.kind === 'failed' ? 'failed' : 'invalid', result.kind === 'failed' ? result.detail ?? result.reason : 'Only gugu resource links open here')
         return undefined

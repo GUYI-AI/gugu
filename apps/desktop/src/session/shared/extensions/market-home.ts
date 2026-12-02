@@ -1,1 +1,1 @@
-export * from '@renderer/lib/extensions/market-home';
+export * from '@renderer/lib/apps/market-home';

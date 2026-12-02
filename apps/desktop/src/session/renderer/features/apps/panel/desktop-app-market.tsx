@@ -1,0 +1,102 @@
+import { useMemo, type Ref } from 'react';
+import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { localizedManifestText, MARKET_CATEGORIES, marketCategoryOf, type MarketCategory } from '@shared/extensions/catalog';
+import { marketHome } from '@shared/extensions/market-home';
+import type { MarketListItem } from '@shared/extensions/market';
+import type { ResourceContext } from '@shared/resource-actions';
+import type { MarketShelfFull } from '../market-replicas';
+import { MarketCard, MarketCategoryBar, MarketGrid, type MarketCategoryChoice } from './desktop-market-cards';
+import { MarketAppIcon } from './market-app-icon';
+import { ShelfMoreSkeleton } from './app-skeletons';
+
+type AppMarketFilter = 'all' | MarketCategory;
+/** The shelf as the page draws it: which search it is (`query`, '' = none) and whether the next page is on its way. */
+export type DesktopMarketShelf = Omit<MarketShelfFull, 'fetchedAt'> & { status: 'ready'; query: string; loadingMore: boolean };
+
+export function DesktopAppMarket({
+  shelf, scores, query, category, onCategoryChange, installedIds, onOpen, resourceOf, sentinelRef, stale, selectedId,
+}: {
+  shelf: DesktopMarketShelf;
+  /** Installs per App, which puts the most installed first (market-home); null = unreadable. */
+  scores: ReadonlyMap<string, number> | null;
+  query: string;
+  category: AppMarketFilter;
+  onCategoryChange: (category: AppMarketFilter) => void;
+  installedIds?: ReadonlySet<string>;
+  onOpen: (item: MarketListItem) => void;
+  resourceOf: (id: string) => ResourceContext;
+  sentinelRef: Ref<HTMLDivElement>;
+  stale: string | null;
+  /** An App's page is open beside the list: this one is marked. */
+  selectedId?: string;
+}) {
+  const { translate, locale } = useSessionMessages();
+  const home = useMemo(() => {
+    if (shelf.query || shelf.hasMore || shelf.items.some(({ cloud }) => !cloud.firstPublishedAt)) return null;
+    const byId = new Map(shelf.items.map((item) => [item.manifest.id, item]));
+    return marketHome(shelf.items.map(({ manifest, cloud }) => ({ ...cloud, manifest })), scores ?? null)
+      .map(({ manifest }) => byId.get(manifest.id)!);
+  }, [shelf, scores]);
+
+  const categoryLabel = (key: MarketCategory) => translate(`apps.category.${key}`);
+  const entries = query ? shelf.items : home ?? shelf.items;
+  const categories = [...MARKET_CATEGORIES, 'other'] as const;
+  const choices: MarketCategoryChoice<AppMarketFilter>[] = [
+    { value: 'all', label: translate('apps.marketCategoryAll') },
+    ...categories.filter((key) => entries.some((item) => marketCategoryOf(item.manifest) === key))
+      .map((key) => ({ value: key, label: categoryLabel(key) })),
+  ];
+  const activeCategory = choices.some((choice) => choice.value === category) ? category : 'all';
+  const visible = activeCategory === 'all' ? entries : entries.filter((item) => marketCategoryOf(item.manifest) === activeCategory);
+  const title = query ? translate('apps.searchResults') : activeCategory === 'all'
+    ? translate('apps.allMarketApps') : categoryLabel(activeCategory);
+
+  const card = (item: MarketListItem) => {
+    const id = item.manifest.id;
+    const { name, subtitle } = localizedManifestText(item.manifest, locale);
+    return (
+      <MarketCard
+        key={id}
+        testId={`app-card-${id}`}
+        name={name}
+        icon={<MarketAppIcon name={name} iconUrl={item.cloud.iconUrl} />}
+        publisher={translate('apps.official')}
+        category={categoryLabel(marketCategoryOf(item.manifest))}
+        description={locale.startsWith('zh') ? subtitle.replace(/\bagents?\b/gi, '智能体') : subtitle}
+        installed={installedIds?.has(id)}
+        deprecated={Boolean(item.cloud.deprecated)}
+        selected={id === selectedId}
+        onOpen={() => onOpen(item)}
+        resource={resourceOf(id)}
+      />
+    );
+  };
+
+  return (
+    <>
+      {choices.length > 1 && (
+        <MarketCategoryBar choices={choices} selected={activeCategory} onChange={onCategoryChange} testIdPrefix="apps-market-chip" />
+      )}
+      {visible.length > 0 ? (
+        <MarketGrid title={title} heading={!!query} stale={stale} testId={`apps-market-section-${query ? 'results' : activeCategory}`}>
+          {visible.map((item) => card(item))}
+        </MarketGrid>
+      ) : !shelf.hasMore ? (
+        <div className="mk-empty">{query ? translate('apps.noMatch', { query }) : translate('apps.appMarketEmpty')}</div>
+      ) : null}
+      {shelf.hasMore && (
+        <div className="mk-foot" ref={sentinelRef} data-testid="app-market-more">
+          {shelf.loadingMore ? <ShelfMoreSkeleton label={translate('apps.loading')} />
+            : translate('apps.marketShown', { shown: entries.length, total: shelf.total })}
+        </div>
+      )}
+      {shelf.invalid.length > 0 && (
+        <ul className="xp-note-list">
+          {shelf.invalid.map((entry) => (
+            <li key={entry.dirName}>{translate('apps.marketInvalid', { name: entry.dirName })}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}

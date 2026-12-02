@@ -1,7 +1,7 @@
 import type { ProjectionFrame, ProjectionHostPacket, ProjectionInput } from '@shared/extensions/projection-protocol';
 import { PROJECTION_FRAME_BYTES } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
-import { ExtensionProjections } from '../extensions/extension-projections';
+import { AppProjections } from '../apps/app-projections';
 import type { SessionAppPageScreenTarget } from './server-session-browser';
 
 /**
@@ -13,7 +13,7 @@ import type { SessionAppPageScreenTarget } from './server-session-browser';
  * capture API, paced by the shared projection rules: one picture in flight until the viewer showed it, input
  * only against the picture they saw, held keys and buttons released when a viewer leaves.
  */
-const screens = new ExtensionProjections(() => {});
+const screens = new AppProjections(() => {});
 /** The projection principal of a task's page: gugu's own, not an App's. */
 const SESSION_APP_PAGE = 'gugu:task-page';
 
@@ -137,7 +137,7 @@ export async function connectSessionAppPageScreen(sessionId: string, page: () =>
     void entry.catch(() => { if (open.get(sessionId) === entry) open.delete(sessionId); });
   }
   const screen = await entry;
-  let viewer: ReturnType<ExtensionProjections['connect']>;
+  let viewer: ReturnType<AppProjections['connect']>;
   try {
     viewer = screens.connect({ extensionId: SESSION_APP_PAGE, sessionId }, screen.id, { transport: 'device', presentation, send, onClose: () => () => {} });
   } catch (error) {

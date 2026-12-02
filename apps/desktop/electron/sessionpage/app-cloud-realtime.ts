@@ -1,6 +1,6 @@
 import { supabase } from '../supabase';
 import { subscribeAuthenticatedElectronRealtimeChannel, type ElectronManagedRealtimeChannel } from '../realtime-channel';
-import { bindAppCloudRealtime } from '../session/main/core/extensions/app-cloud-realtime';
+import { bindAppCloudRealtime } from '../session/main/core/apps/app-cloud-realtime';
 
 export function wireAppCloudRealtime(): void {
   bindAppCloudRealtime((topic, event, onPayload, onStatus) => {

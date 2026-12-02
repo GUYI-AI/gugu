@@ -16,9 +16,9 @@ function setup(browserFeatures: boolean) {
     searchService: { initialize: action('search') },
     workspaceFileIndexService: { initialize: action('file-index') },
     migrateLegacyBrowserPartitionDirs: action('browser-partitions'),
-    sweepExtensionSessionLeftovers: action('clear-extensions'),
+    sweepAppSessionLeftovers: action('clear-extensions'),
     ensurePreinstalledApps: action('preinstalled-apps'),
-    syncExtensionBackgrounds: action('extension-backgrounds'),
+    syncAppBackgrounds: action('extension-backgrounds'),
     firstRun: { start: action('first-run') },
     autoUpdateAtBoot: action('app-updates'),
     projectSettingsService: { initialize: action('project-settings') },
@@ -46,7 +46,7 @@ function setup(browserFeatures: boolean) {
     installRunIntervalRecorder: action('run-intervals'), sessionEvents: {},
     sessionBootTasks: { runSync: (_stage: string, _key: string, work: () => void) => work() },
     installDeferredMessageDelivery: action('deferred'), installIdleReclaim: action('idle-reclaim'),
-    installExtensionAgentChangeFeed: action('extension-feed'),
+    installAppAgentChangeFeed: action('extension-feed'),
     setSessionStatusFeed: action('session-status-feed'), onAgentStatus: vi.fn(() => () => {}),
     setConnectionConfigRootResolver: action('connection-config'), connectionConfigRoot: vi.fn(),
     setSessionWake: action('session-wake'), ensureEmdashSession: vi.fn(),
@@ -61,7 +61,7 @@ function setup(browserFeatures: boolean) {
   })
   runInNewContext(outputText, { exports, require: () => globals })
   const run = async () => {
-    exports.prepareSessionHostApps(browserFeatures, globals.firstRun, globals.sweepExtensionSessionLeftovers)
+    exports.prepareSessionHostApps(browserFeatures, globals.firstRun, globals.sweepAppSessionLeftovers)
     await exports.initializeSessionHostSettings(stop => { globals.stopActivityCollector = stop })
     exports.connectSessionHostServices({
       ...globals,
@@ -75,7 +75,7 @@ function setup(browserFeatures: boolean) {
 describe('embedded startup services', () => {
   it('keeps app background activation before runtime services and installs status sinks first', async () => {
     const f = setup(true)
-    f.globals.sweepExtensionSessionLeftovers.mockImplementationOnce(() => { throw new Error('leftover cleanup failed') })
+    f.globals.sweepAppSessionLeftovers.mockImplementationOnce(() => { throw new Error('leftover cleanup failed') })
     await f.run()
     expect(f.globals.log.warn).toHaveBeenCalledWith('extensions: failed to sweep session leftovers', expect.objectContaining({ error: expect.any(Error) }))
     expect(f.order).toEqual([
@@ -93,7 +93,7 @@ describe('embedded startup services', () => {
     const f = setup(false)
     await f.run()
     expect(f.globals.migrateLegacyBrowserPartitionDirs).not.toHaveBeenCalled()
-    expect(f.globals.installExtensionAgentChangeFeed).not.toHaveBeenCalled()
+    expect(f.globals.installAppAgentChangeFeed).not.toHaveBeenCalled()
     expect(f.globals.setSessionStatusFeed).toHaveBeenCalledExactlyOnceWith(f.globals.onAgentStatus)
     expect(f.globals.installDeferredMessageDelivery).not.toHaveBeenCalled()
     f.presence.resolve()

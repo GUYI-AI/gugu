@@ -81,7 +81,7 @@
   },
   {
     "rule": "copy-leaks-raw-error-field",
-    "file": "apps/desktop/electron/session/main/core/extensions/extensions-service.ts",
+    "file": "apps/desktop/electron/session/main/core/apps/apps-service.ts",
     "count": 1
   },
   {
