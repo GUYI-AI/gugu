@@ -169,7 +169,7 @@ export const edit = {
   },
   async run({ item_id, item_ids, name, ...rest }) {
     if (['old', 'new', 'path', 'expected_version'].some((key) => key in rest)) {
-      throw new Error('edit renames and moves only. To change what is in a file: message_download_file, change your copy, then file_put it back with its gugu-file://<id>?v=<n> link')
+      throw new Error('edit renames and moves only. To change what is in a file: message_download_file, change your copy, then file_put it back with the file link message_download_file gives')
     }
     const ids = idsOf(item_id, item_ids)
     if (item_ids !== undefined && (typeof name !== 'string' || !name.trim().endsWith('/'))) {
