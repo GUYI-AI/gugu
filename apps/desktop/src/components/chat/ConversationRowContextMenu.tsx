@@ -1,6 +1,6 @@
 import { Menu } from '../ui/Menu'
 import { MenuTableItems } from '../MenuTableItems'
-import { conversationMenu, type ConversationMenuEntry, type ConversationRowAction, type ConversationRowMenuState } from '../../session/shared/conversation-row-menu'
+import { conversationMenu, type ConversationMenuEntry, type ConversationRowAction, type ConversationRowMenuState } from '@renderer/lib/conversation-row-menu'
 
 /** A conversation's menu at the pointer (or the long-pressed row): the conversation table, minus what `entry` leaves out. */
 export function ConversationRowContextMenu({ x, y, entry, state, run, onClose }: {
