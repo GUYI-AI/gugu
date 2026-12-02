@@ -1,4 +1,4 @@
-import { browserAnnotationScript, type BrowserAnnotationTarget } from '@shared/browser-annotation';
+import { browserAnnotationScript, type BrowserAnnotationInspection, type BrowserAnnotationTarget } from '@shared/browser-annotation';
 import { type ChildProcess } from 'node:child_process';
 import { spawn, execFile } from '@gugu/core/local/childProcess';
 import { EventEmitter } from 'node:events';
@@ -274,15 +274,7 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
     const session = this.watchSession;
     if (!session || this.destroyed) throw new Error('the task page was closed');
     switch (control.action) {
-      case 'annotate': {
-        const read = await this.connection.send('Runtime.evaluate', { expression: browserAnnotationScript(control.query), returnByValue: true }, session) as { result?: { value?: BrowserAnnotationTarget }; exceptionDetails?: unknown };
-        const target = read.result?.value;
-        if (read.exceptionDetails || !target) throw new Error('The selected page could not be read');
-        if (!control.capture) return { target };
-        const capture = await this.connection.send('Page.captureScreenshot', { format: 'png' }, session) as { data?: string };
-        if (!capture.data || this.url !== target.url) throw new Error('The page changed during selection');
-        return { target, screenshot: `data:image/png;base64,${capture.data}` };
-      }
+      case 'annotate': return this.inspectSelection(control, session);
       case 'navigate': {
         // The same pages the agent's lease may load: web pages, not this machine's own documents.
         const protocol = (() => { try { return new URL(control.url).protocol; } catch { return ''; } })();
@@ -303,6 +295,19 @@ class PageTarget extends EventEmitter implements SessionAppPageContents {
           { width: control.width, height: control.height, deviceScaleFactor: control.scale, mobile: false }, session);
         return;
     }
+  }
+
+  private async inspectSelection(
+    control: Extract<SessionAppPageControl, { action: 'annotate' }>,
+    session: string,
+  ): Promise<BrowserAnnotationInspection> {
+    const read = await this.connection.send('Runtime.evaluate', { expression: browserAnnotationScript(control.query), returnByValue: true }, session) as { result?: { value?: BrowserAnnotationTarget }; exceptionDetails?: unknown };
+    const target = read.result?.value;
+    if (read.exceptionDetails || !target) throw new Error('The selected page could not be read');
+    if (!control.capture) return { target };
+    const capture = await this.connection.send('Page.captureScreenshot', { format: 'png' }, session) as { data?: string };
+    if (!capture.data || this.url !== target.url) throw new Error('The page changed during selection');
+    return { target, screenshot: `data:image/png;base64,${capture.data}` };
   }
 
   readonly navigationHistory = {
