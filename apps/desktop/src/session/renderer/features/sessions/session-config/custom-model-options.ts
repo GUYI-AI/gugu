@@ -63,15 +63,54 @@ export function ownModelTag(agentId: string | null | undefined, signIn: OwnSignI
   return reading?.payer === 'subscription' && reading.plan ? vendorName(reading.plan) : vendorName(plan.vendor);
 }
 
+type ModelTranslator = ReturnType<typeof useSessionMessages>['translate'];
+
+function disabledModelReason(
+  reason: ReturnType<typeof matchCustomModel>['reason'],
+  connection: CustomModelConnection,
+  protocols: readonly ModelProtocol[],
+  harness: Pick<AgentPayload, 'name'> | undefined,
+  translate: ModelTranslator,
+) {
+  const protocolName = (protocol: ModelProtocol) => translate(`customModels.${protocol}`);
+  const required = protocols.map(protocolName).join(' / ');
+  const actual = connection.endpoints.map(({ protocol }) => protocolName(protocol)).join(' / ');
+  return reason === 'unsupported' ? translate('customModels.unsupported', { harness: harness?.name ?? '' })
+    : reason === 'protocol' ? translate(connection.preset ? 'customModels.protocolPreset' : 'customModels.protocolCustom',
+      { harness: harness?.name ?? '', required, actual, provider: connection.name }) : undefined;
+}
+
+function modelRouteRepair(
+  connection: CustomModelConnection,
+  model: Pick<CustomModelConnection['models'][number], 'id'>,
+  { incoming, accepted, machine, translate }: {
+    incoming: ModelProtocol;
+    accepted: readonly ModelProtocol[];
+    machine: string | null;
+    translate: ModelTranslator;
+  },
+): ComposerModelOption['disabledAction'] {
+  const endpoint = connection.endpoints.find(({ protocol }) => accepted.includes(protocol));
+  const matchingRoute = connection.routes?.find(({ outgoing, modelId: routeModel, baseUrl }) =>
+    (!routeModel || routeModel === model.id) && accepted.includes(outgoing) && (baseUrl ||
+      connection.endpoints.some(({ protocol }) => protocol === outgoing)));
+  return {
+    label: translate('customModels.addRouteForModel'),
+    open: (onClose) => openCustomModelRouteRepair({
+      machine, connection, onClose,
+      route: { incoming, outgoing: matchingRoute?.outgoing ?? endpoint?.protocol ?? incoming, modelId: model.id, baseUrl: matchingRoute?.baseUrl },
+    }),
+  };
+}
+
 export function customComposerOptions(
   connections: readonly CustomModelConnection[], agent: (Pick<AgentPayload, 'id' | 'name'> & { capabilities: Pick<AgentPayload['capabilities'], 'modelProtocols' | 'customModel'> }) | undefined,
-  translate: ReturnType<typeof useSessionMessages>['translate'], repairMachine?: string | null,
+  translate: ModelTranslator, repairMachine?: string | null,
 ): Record<string, ComposerModelOption> {
   const protocols = agent?.capabilities.modelProtocols ?? [];
   const incoming = protocols[0];
   const convertFrom = agent?.capabilities.customModel?.convertFrom ?? [];
   const accepted = [...protocols, ...convertFrom];
-  const protocolName = (protocol: ModelProtocol) => translate(`customModels.${protocol}`);
   const presetOf = (connection: CustomModelConnection) => providerPresets.find(({ id }) => id === connection.preset);
   const tagOf = (connection: CustomModelConnection) => connectionTag(presetOf(connection), connection.endpoints[0]?.baseUrl);
   // Numbered across every saved configuration in saved order, as Settings numbers them, not only those with a key here.
@@ -81,25 +120,9 @@ export function customComposerOptions(
     const tag = tagOf(connection) && labels.get(connection);
     return connection.models.filter(chatModel).map((model) => {
       const matched = matchCustomModel({ connection, modelId: model.id, harness: agent?.id, nativeProtocol: incoming, protocols, convertFrom });
-      const required = protocols.map(protocolName).join(' / ');
-      const actual = connection.endpoints.map(({ protocol }) => protocolName(protocol)).join(' / ');
-      const reason = matched.reason === 'unsupported' ? translate('customModels.unsupported', { harness: agent?.name ?? '' })
-        : matched.reason === 'protocol' ? translate(connection.preset ? 'customModels.protocolPreset' : 'customModels.protocolCustom', { harness: agent?.name ?? '', required, actual, provider: connection.name }) : undefined;
-      let disabledAction: ComposerModelOption['disabledAction'];
-      if (matched.reason === 'protocol' && incoming && repairMachine !== undefined) {
-        const endpoint = connection.endpoints.find(({ protocol }) => accepted.includes(protocol));
-        const matchingRoute = connection.routes?.find(({ outgoing, modelId, baseUrl }) =>
-          (!modelId || modelId === model.id) && accepted.includes(outgoing) && (baseUrl ||
-            connection.endpoints.some(({ protocol }) => protocol === outgoing)));
-        disabledAction = {
-          label: translate('customModels.addRouteForModel'),
-          open: (onClose) => openCustomModelRouteRepair({
-            machine: repairMachine, connection, onClose,
-            route: { incoming, outgoing: matchingRoute?.outgoing ?? endpoint?.protocol ?? incoming,
-              modelId: model.id, baseUrl: matchingRoute?.baseUrl },
-          }),
-        };
-      }
+      const reason = disabledModelReason(matched.reason, connection, protocols, agent, translate);
+      const disabledAction = matched.reason === 'protocol' && incoming && repairMachine !== undefined
+        ? modelRouteRepair(connection, model, { incoming, accepted, machine: repairMachine, translate }) : undefined;
       return [customModelOptionId({ connectionId: connection.id, modelId: model.id }), {
         name: model.label || model.id,
         // No group heading: the vendor tag already says this one is the person's own (owner 11-19).
