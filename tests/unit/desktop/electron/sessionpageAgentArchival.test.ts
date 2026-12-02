@@ -141,6 +141,53 @@ describe('durable background session archival synchronization', () => {
     expect(sent).toEqual([pending])
   })
 
+  it.each(['account', 'device'] as const)('projects local state when the %s is unavailable', async (missing) => {
+    const calls: string[] = []
+    deps.projectRoster = vi.fn(async () => { calls.push('projection') })
+    deps.getAuth = vi.fn(async () => {
+      calls.push('account')
+      return missing === 'account' ? null : { userId: 'owner', accessToken: 'fixture' }
+    })
+    deps.resolveDeviceId = vi.fn(async () => { calls.push('device'); return null })
+    deps.bindings = vi.fn(async () => [])
+
+    await new SessionpageAgentArchivalSync(deps).flush()
+
+    expect(deps.projectRoster).toHaveBeenCalledExactlyOnceWith([local], deps.env)
+    expect(calls).toEqual(missing === 'account' ? ['projection', 'account'] : ['projection', 'account', 'device'])
+    expect(deps.bindings).not.toHaveBeenCalled()
+    expect(deps.readRevision).not.toHaveBeenCalled()
+    expect(deps.synchronize).not.toHaveBeenCalled()
+  })
+
+  it('reports a stale owner receipt and still persists a separate eligible agent receipt', async () => {
+    const oldReceipt = { ownerUserId: 'old-owner', intervals: {} }
+    await writeFile(join(home, 'taskpage-agent-archival-sync.json'),
+      JSON.stringify({ version: 1, agents: { agent: oldReceipt } }))
+    const second = { ...local, sessionId: 'second-session' }
+    deps.inventory = async () => ({ archival: [local, second] })
+    deps.bindings = async () => [
+      { ownerUserId: 'owner', agentUserId: 'agent', sessionId: 's' },
+      { ownerUserId: 'owner', agentUserId: 'second-agent', sessionId: second.sessionId },
+    ]
+    const outbox = new SessionpageAgentArchivalSync(deps)
+
+    await expect(outbox.flush()).rejects.toMatchObject({
+      errors: [expect.objectContaining({ message: 'Session archival synchronization owner changed' })],
+    })
+
+    expect(deps.readRevision).toHaveBeenCalledExactlyOnceWith('second-agent', 'fixture')
+    expect(deps.synchronize).toHaveBeenCalledExactlyOnceWith(
+      'second-agent', 'device', 'fixture', expect.objectContaining({ revision: 1 }), undefined,
+    )
+    const { agents } = await stored()
+    expect(agents.agent).toEqual(oldReceipt)
+    expect(agents['second-agent']).toEqual({
+      ownerUserId: 'owner', archivedAt: second.archivedAt, intervals: { interval: null },
+    })
+    expect(outbox.confirmedRevision('second-agent', second)).toBe(second.revision)
+  })
+
   it('does not change parked identities belonging to another account or mint a new identity', async () => {
     deps.bindings = async () => [{ ownerUserId: 'other', agentUserId: 'parked', sessionId: 's' }]
     await new SessionpageAgentArchivalSync(deps).flush()
