@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { awaitFact } from '../../../../../tests/support/awaitFact';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import { nativePromptMeta, type PromptTurn } from '../../acp/native-prompt';
+import type { RecordEntry } from '../contract';
 import type { TurnHandover } from '../host-prompts';
 import { createSessionTimeline } from '../timeline';
 import { createQwenJsonlSource } from './qwen-jsonl';
@@ -28,14 +29,19 @@ const checkpoint = (uuid: string, parent: string) => JSON.stringify({
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); });
 
-async function open(lines: string, byNative: Record<string, PromptTurn> = {}, handovers: TurnHandover[] = []) {
+async function stage(lines: string) {
   const root = await mkdtemp(join(tmpdir(), 'qwen-jsonl-'));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const dir = join(root, 'tmp-project', 'chats');
   await mkdir(dir, { recursive: true });
   const file = join(dir, `${SESSION}.jsonl`);
   await writeFile(file, lines);
-  const timeline = await createSessionTimeline(createQwenJsonlSource({ harness: 'qwen', providerSessionId: SESSION, roots: [root] }),
+  return { file, source: createQwenJsonlSource({ harness: 'qwen', providerSessionId: SESSION, roots: [root] }) };
+}
+
+async function open(lines: string, byNative: Record<string, PromptTurn> = {}, handovers: TurnHandover[] = []) {
+  const { file, source } = await stage(lines);
+  const timeline = await createSessionTimeline(source,
     { sessionId: 'qwen-read', promptTurns: { byReceipt: () => [], byNativeId: (id) => byNative[id] }, onTurnHandedOver: outcome => handovers.push(outcome) });
   cleanups.push(async () => timeline.dispose());
   return { file, timeline };
@@ -94,4 +100,31 @@ describe('a Qwen record names the person\'s message by its promptId', () => {
     // Each handover is reported once, under the runtime's name: what the host counts.
     expect(handovers).toEqual(['kept', 'kept']);
   });
+});
+
+it.each([
+  {
+    toolCallResult: { status: 'success', resultDisplay: 'Read the preview' },
+    functionResponse: { id: 'native-call', response: { output: 'raw preview' } },
+    event: { toolCallId: 'native-call', status: 'completed', outputText: 'Read the preview' },
+  },
+  {
+    toolCallResult: { status: 'error', resultDisplay: '' },
+    functionResponse: { response: { error: 'Preview unavailable' } },
+    event: { toolCallId: 'result-1', status: 'failed', rawOutput: JSON.stringify({ error: 'Preview unavailable' }, null, 2) },
+  },
+])('preserves the result display and identity fallbacks for $event.status tool updates', async ({ toolCallResult, functionResponse, event }) => {
+  const resultLine = JSON.stringify({
+    uuid: 'result-1', parentUuid: 'u-1', type: 'tool_result',
+    timestamp: new Date(T0 + 1_000).toISOString(),
+    message: { parts: [{ functionResponse }] }, toolCallResult,
+  });
+  const { source } = await stage(user('u-1', null, 'Read the preview') + resultLine + '\n' + checkpoint('c-1', 'result-1'));
+  cleanups.push(async () => source.stop());
+  const entries: RecordEntry[] = [];
+  await source.start({ onEntries: batch => { entries.push(...batch); }, onReset: () => {} });
+  expect(entries).toContainEqual(expect.objectContaining({
+    key: 'qwen:result-1#0', at: T0 + 1_000,
+    event: { kind: 'tool_update', recordedAnswers: false, ...event },
+  }));
 });
