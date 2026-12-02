@@ -13,6 +13,23 @@ import { runNativeInputAction } from '@/lib/nativeInputFailureNotice'
 import { Button } from '@/components/ui/Button'
 import { nativeMessageKey } from '@gugu/session-core/session-record/native-read'
 
+function sessionInputQueueRows(
+  pending: ReturnType<typeof useQueuedSessionInputs>,
+  life: LifeView | null,
+  inTranscript: readonly string[],
+  mobile: boolean,
+  waitingForConnection: boolean,
+) {
+  const drawnIds = new Set(mobile ? inTranscript.map(nativeMessageKey) : inTranscript)
+  const queuedFailures = new Map(mobile ? pending.filter(input => input.queued === true && input.failure
+    && !life?.pending.items.some(row => row.messageId === input.id)).map(input => [input.id, input.failure!]) : [])
+  const sender = pending.filter(input => !input.sendQueue && (waitingForConnection || queuedFailures.has(input.id))
+    && (!mobile || input.queued !== true || input.failure))
+  const bubbles = sessionInputBubbles(sender, life?.pending.items ?? [], life?.hold ?? null)
+    .filter(bubble => !drawnIds.has(mobile ? nativeMessageKey(bubble.id) : bubble.id) && !pending.some(input => input.id === bubble.id && input.queued === false))
+  return { bubbles, queuedFailures }
+}
+
 /**
  * The person's inputs not yet in the transcript, each drawn from its one custody owner (`sessionInputBubbles`):
  * the sender outbox row (shown while `waitingForConnection`), then the host's session_pending row of the session's `life`.
@@ -25,14 +42,8 @@ export function SessionInputQueue({ sessionId, waitingForConnection, life = null
   const pending = useQueuedSessionInputs(sessionId)
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
-  const drawnIds = new Set(mobile ? inTranscript.map(nativeMessageKey) : inTranscript)
-  const queuedFailures = new Map(mobile ? pending.filter(input => input.queued === true && input.failure
-    && !life?.pending.items.some(row => row.messageId === input.id)).map(input => [input.id, input.failure!]) : [])
-  const sender = pending.filter(input => !input.sendQueue && (waitingForConnection || queuedFailures.has(input.id))
-    && (!mobile || input.queued !== true || input.failure))
+  const { bubbles, queuedFailures } = sessionInputQueueRows(pending, life, inTranscript, mobile, waitingForConnection)
   const retry = (id: string) => { void runNativeInputAction(sessionId, id, pending.find(input => input.id === id)?.deviceId ?? null, () => retrySessionInput(id)) }
-  const bubbles = sessionInputBubbles(sender, life?.pending.items ?? [], life?.hold ?? null)
-    .filter(bubble => !drawnIds.has(mobile ? nativeMessageKey(bubble.id) : bubble.id) && !pending.some(input => input.id === bubble.id && input.queued === false))
   if (!bubbles.length) return null
   return <div className="flex flex-col gap-2 px-3 py-2" data-native-input-queue="" data-composer-top-band="pending">
     {bubbles.map(bubble => <div key={bubble.id} className="flex flex-col items-end gap-1" data-native-input-id={bubble.id}>

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import {
   remoteSettlementGap,
   type QuestionAnswer,
@@ -54,20 +55,7 @@ export function SettlementCard({
   const capability = deviceCapabilityAskOf(settlement.origin)
   const words = install ? appInstallWords(install, translateSessionMessage, machine)
     : capability ? deviceCapabilityWords(capability, translateSessionMessage, machine) : null
-  const answer = (optionId: string) => {
-    if (!install) {
-      onRespond({ itemId: settlement.itemId, optionId, kind })
-      return
-    }
-    void answerAppInstall({
-      itemId: settlement.itemId,
-      ask: install,
-      optionId,
-      ...(machine ? { machine } : {}),
-      respond: async ({ optionId: picked, digest }) =>
-        onRespond({ itemId: settlement.itemId, optionId: picked, kind, ...(digest ? { digest } : {}) }),
-    }).catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'))
-  }
+  const answer = (optionId: string) => respondToSettlementOption(settlement, optionId, { install, kind, machine, onRespond, toast })
 
   return (
     <div
@@ -88,6 +76,45 @@ export function SettlementCard({
       </div>
       {settlement.detail && !multi ? <div className="gg-aw-card-detail">{settlement.detail}</div> : null}
 
+      {renderSettlementStatus(settlement, by, runtime, !!gap, t)}
+
+      {renderSettlementControls({ pending, hasGap: !!gap, questions, options, busy, settlement, onRespond, answer, words, t })}
+    </div>
+  )
+}
+
+function respondToSettlementOption(settlement: Settlement, optionId: string, {
+  install, kind, machine, onRespond, toast,
+}: {
+  install: ReturnType<typeof appInstallAskOf>
+  kind: NonNullable<Settlement['kind']>
+  machine?: string
+  onRespond: (input: SettlementResponse) => void
+  toast: ReturnType<typeof useToast>['toast']
+}) {
+  if (!install) {
+    onRespond({ itemId: settlement.itemId, optionId, kind })
+    return
+  }
+  void answerAppInstall({
+    itemId: settlement.itemId,
+    ask: install,
+    optionId,
+    ...(machine ? { machine } : {}),
+    respond: async ({ optionId: picked, digest }) =>
+      onRespond({ itemId: settlement.itemId, optionId: picked, kind, ...(digest ? { digest } : {}) }),
+  }).catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'))
+}
+
+function renderSettlementStatus(
+  settlement: Settlement,
+  by: ReturnType<typeof responderName>,
+  runtime: SessionpageSessionSummary['runtime'],
+  hasGap: boolean,
+  t: TFunction<'main'>,
+) {
+  return (
+    <>
       {settlement.state === 'cancelled' ? (
         <div className="gg-aw-card-answered">{t('agentWatch.settlement.cancelled')}</div>
       ) : null}
@@ -102,14 +129,33 @@ export function SettlementCard({
       ) : null}
 
       {/* 这条腿上手机答不了(#6739)—— 一开始就说去哪答,❌ 摆一排按下去必被拒的按钮。 */}
-      {gap ? (
+      {hasGap ? (
         <div className="gg-aw-card-answered" data-testid="agent-watch-settlement-answer-elsewhere">
           {t(runtime === 'pty' ? 'agentWatch.settlement.answerInTerminal' : 'agentWatch.settlement.answerOnDesktop')}
         </div>
       ) : null}
+    </>
+  )
+}
 
+function renderSettlementControls({
+  pending, hasGap, questions, options, busy, settlement, onRespond, answer, words, t,
+}: {
+  pending: boolean
+  hasGap: boolean
+  questions: Settlement['questions']
+  options: NonNullable<Settlement['options']>
+  busy: boolean
+  settlement: Settlement
+  onRespond: (input: SettlementResponse) => void
+  answer: (optionId: string) => void
+  words: ReturnType<typeof appInstallWords> | ReturnType<typeof deviceCapabilityWords> | null
+  t: TFunction<'main'>
+}) {
+  return (
+    <>
       {/* 还在等人答、但机器没把可选项发过来 —— 如实说去哪答,❌ 不造 optionId 摆按钮。 */}
-      {pending && !gap && questions ? (
+      {pending && !hasGap && questions ? (
         <QuestionForm
           questions={questions}
           busy={busy}
@@ -118,11 +164,11 @@ export function SettlementCard({
         />
       ) : null}
 
-      {pending && !gap && !questions && options.length === 0 ? (
+      {pending && !hasGap && !questions && options.length === 0 ? (
         <div className="gg-aw-card-answered">{t('agentWatch.settlement.noOptions')}</div>
       ) : null}
 
-      {pending && !gap && !questions && options.length > 0 ? (
+      {pending && !hasGap && !questions && options.length > 0 ? (
         <div className="gg-aw-card-options">
           {options.map((option) => (
             <Button
@@ -143,7 +189,7 @@ export function SettlementCard({
           ))}
         </div>
       ) : null}
-    </div>
+    </>
   )
 }
 
