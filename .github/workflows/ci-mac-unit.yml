@@ -106,9 +106,11 @@ jobs:
           modules="$root/$locksha/$inputsha/modules"
           test ! -w "$root"
           printf 'cache install inputs %s\n' "$inputsha"
-          if [ -e "$modules" ] || [ -L "$modules" ]; then
-            /opt/gugu-pr-ci/bin/python3 -I - "$modules" "$locksha" "$inputsha" <<'PY'
+          status=0
+          /opt/gugu-pr-ci/bin/python3 -I - "$modules" "$locksha" "$inputsha" <<'PY' || status=$?
           import ctypes
+          import fcntl
+          import hashlib
           import json
           import os
           from pathlib import Path
@@ -125,54 +127,86 @@ jobs:
               if info.st_uid != 0 or not kind(info.st_mode) or os.access(path, os.W_OK):
                   raise ValueError(f"Expected a root-owned, read-only cache entry: {path}")
 
-          for directory in (modules.parents[2], modules.parents[1], modules.parent, modules, modules / "tree"):
-              require_shared(directory, stat.S_ISDIR)
-          manifest_path = modules / "MANIFEST.json"
-          require_shared(manifest_path, stat.S_ISREG)
-          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-          if manifest.get("cacheKey") != locksha or manifest.get("installInputsSha256") != inputs_sha:
-              raise ValueError("Module cache manifest does not match both cache keys")
-
-          workspace = Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
-          source = modules / "tree"
-          directories = set()
-          for entry in manifest["moduleDirectories"]:
-              relative = Path(entry)
-              if relative.is_absolute() or relative.name != "node_modules" or ".." in relative.parts:
-                  raise ValueError(f"Invalid module directory: {entry}")
-              if relative in directories:
-                  raise ValueError(f"Duplicate module directory: {entry}")
-              directories.add(relative)
-          if Path("node_modules") not in directories:
-              raise ValueError("Module cache is missing the root node_modules directory")
-
-          for relative in directories:
-              if any(parent in directories for parent in relative.parents):
-                  raise ValueError(f"Overlapping cached module directories: {relative}")
-              cached = source / relative
-              require_shared(cached, stat.S_ISDIR)
-              target = workspace / relative
-              if target.parent.resolve(strict=True) != target.parent or os.path.lexists(target):
-                  raise ValueError(f"Module destination must be absent with a real parent: {target}")
-
-          clonefile = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True).clonefile
-          clonefile.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int)
-          clonefile.restype = ctypes.c_int
-          with tempfile.TemporaryDirectory(prefix=".gugu-modules-", dir=workspace) as staging:
-              tree = Path(staging) / "tree"
+          def clone_tree(source, destination):
               started = time.monotonic()
-              if clonefile(os.fsencode(source), os.fsencode(tree), 0) != 0:
+              if clonefile(os.fsencode(source), os.fsencode(destination), 0) != 0:
                   error = ctypes.get_errno()
                   raise OSError(error, os.strerror(error), str(source))
-              cloned = time.monotonic()
-              for relative in sorted(directories):
-                  (tree / relative).rename(workspace / relative)
-              installed = time.monotonic()
+              return time.monotonic() - started
+
+          root = modules.parents[2]
+          require_shared(root, stat.S_ISDIR)
+          lock_path = root / ".clone.lock"
+          require_shared(lock_path, stat.S_ISREG)
+          with os.fdopen(os.open(lock_path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as guard:
+              if stat.S_IMODE(os.fstat(guard.fileno()).st_mode) != 0o644:
+                  raise ValueError("Expected the root cache lock to have mode 0644")
+              fcntl.flock(guard.fileno(), fcntl.LOCK_SH)
+              try:
+                  modules.lstat()
+              except FileNotFoundError:
+                  sys.exit(75)
+              source = modules / "tree"
+              for directory in (modules.parents[1], modules.parent, modules, source):
+                  require_shared(directory, stat.S_ISDIR)
+              manifest_path = modules / "MANIFEST.json"
+              require_shared(manifest_path, stat.S_ISREG)
+              manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+              if manifest.get("cacheKey") != locksha or manifest.get("installInputsSha256") != inputs_sha:
+                  raise ValueError("Module cache manifest does not match both cache keys")
+
+              workspace = Path(os.environ["GITHUB_WORKSPACE"]).resolve(strict=True)
+              directories = set()
+              for entry in manifest["moduleDirectories"]:
+                  relative = Path(entry)
+                  if relative.is_absolute() or relative.name != "node_modules" or ".." in relative.parts:
+                      raise ValueError(f"Invalid module directory: {entry}")
+                  if relative in directories:
+                      raise ValueError(f"Duplicate module directory: {entry}")
+                  directories.add(relative)
+              if Path("node_modules") not in directories:
+                  raise ValueError("Module cache is missing the root node_modules directory")
+              for relative in directories:
+                  if any(parent in directories for parent in relative.parents):
+                      raise ValueError(f"Overlapping cached module directories: {relative}")
+                  require_shared(source / relative, stat.S_ISDIR)
+                  target = workspace / relative
+                  if target.parent.resolve(strict=True) != target.parent or os.path.lexists(target):
+                      raise ValueError(f"Module destination must be absent with a real parent: {target}")
+
+              # Vitest 4.1 caches absolute module IDs and hashes the workspace path.
+              vitest_relative = Path("node_modules", ".experimental-vitest-cache")
+              if os.path.lexists(source / vitest_relative):
+                  raise ValueError("The generic module tree must not contain a Vitest transform cache")
+              workspace_key = hashlib.sha256(str(workspace).encode("utf-8")).hexdigest()
+              vitest_source = modules / "vitest" / workspace_key
+              try:
+                  require_shared(vitest_source.parent, stat.S_ISDIR)
+                  require_shared(vitest_source, stat.S_ISDIR)
+              except FileNotFoundError:
+                  vitest_source = None
+
+              clonefile = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True).clonefile
+              clonefile.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int)
+              clonefile.restype = ctypes.c_int
+              with tempfile.TemporaryDirectory(prefix=".gugu-modules-", dir=workspace) as staging:
+                  tree = Path(staging) / "tree"
+                  module_seconds = clone_tree(source, tree)
+                  vitest_seconds = clone_tree(vitest_source, tree / vitest_relative) if vitest_source is not None else None
+                  fcntl.flock(guard.fileno(), fcntl.LOCK_UN)
+                  started = time.monotonic()
+                  for relative in sorted(directories):
+                      (tree / relative).rename(workspace / relative)
+                  placement_seconds = time.monotonic() - started
           print(f"cache hit {locksha}")
-          print(f"module clone {cloned - started:.3f}s; placement {installed - cloned:.3f}s")
+          print(f"module clone {module_seconds:.3f}s; placement {placement_seconds:.3f}s")
+          if vitest_seconds is None:
+              print(f"vitest transform seed absent {workspace_key}")
+          else:
+              print(f"vitest transform seed placed {workspace_key}; clone {vitest_seconds:.3f}s")
           PY
-            exit 0
-          fi
+          if [ "$status" -eq 0 ]; then exit 0; fi
+          if [ "$status" -ne 75 ]; then exit "$status"; fi
           printf 'cache miss %s\n' "$locksha"
           cold_started=$SECONDS
           local_cache=$(mktemp -d "$HOME/gugu-unit-cache.XXXXXX")
