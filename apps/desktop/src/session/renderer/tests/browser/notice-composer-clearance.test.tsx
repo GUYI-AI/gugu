@@ -90,3 +90,20 @@ it('centres a notice on the composer it sits above after the composer moved side
   const centre = (box: DOMRect) => box.left + box.width / 2
   await until('the notice is centred on the moved composer', () => !!card() && Math.abs(centre(card().getBoundingClientRect()) - centre(composer().getBoundingClientRect())) < 2)
 })
+
+it('follows the highest composer as a split composer is added and removed', async () => {
+  await page.viewport(1200, 800)
+  harness = createReactHarness()
+  await harness.render(<Layout />)
+  await act(async () => { notify({ key: 'clearance', title: 'Saved.', duration: 600_000 }) })
+  await until('the notice clears the only composer', () => !!card() && Math.abs(gap() - 8) < 1)
+
+  await harness.render(<Layout split />)
+  const topic = document.querySelector('[aria-label="Topic message"]')?.parentElement
+  expect(topic).toBeTruthy()
+  await until('the notice clears the split composer', () =>
+    !!topic && Math.abs(topic.getBoundingClientRect().top - card().getBoundingClientRect().bottom - 8) < 1)
+
+  await harness.render(<Layout />)
+  await until('the notice returns to the remaining composer', () => Math.abs(gap() - 8) < 1)
+})
