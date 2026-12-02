@@ -5,9 +5,7 @@ import { notify } from '@/lib/notices';
 import { match } from 'ts-pattern';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
 import type { GitRepositoryStore } from '@renderer/features/projects/stores/git-repository-store';
-import {
-  getProjectManagerStore,
-} from '@renderer/features/projects/stores/project-selectors';
+import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
 import type { ProjectSettingsStore } from '@renderer/features/projects/stores/project-settings-store';
 import { getSessionGitWorktreeStore } from '@renderer/features/sessions/stores/session-selectors';
 import { onMachineEvent, rpc } from '@renderer/lib/ipc';
@@ -123,7 +121,7 @@ export class ProjectSessionsStore {
   private readonly _settingsStore: ProjectSettingsStore;
   private _loadPromise: Promise<void> | null = null;
   private _provisionPromises = new Map<string, Promise<void>>();
-  private readonly _offs: Array<() => void> = [];
+  private readonly _offs: Array<() => void>;
   private _disposeRepositoryReaction: (() => void) | null = null;
 
   sessions = observable.map<string, SessionPageStore>();
@@ -142,10 +140,7 @@ export class ProjectSessionsStore {
 
     // 这个项目在哪台机器上,它的会话事件就在那台机器上订(本机 = null)。
     const machine = machineRegistry.machineOf(projectId);
-    this._offs.push(
-      ...this._watchSessionLifecycle(machine),
-      ...this._watchPullRequests(machine)
-    );
+    this._offs = this._watchProject(machine);
 
     this._disposeRepositoryReaction = reaction(
       () => this._repository.pullRequestRepositoryUrl,
@@ -153,11 +148,9 @@ export class ProjectSessionsStore {
     );
   }
 
-  private _watchSessionLifecycle(machine: ReturnType<typeof machineRegistry.machineOf>): Array<() => void> {
+  private _watchProject(machine: ReturnType<typeof machineRegistry.machineOf>): Array<() => void> {
     return [
-      onMachineEvent(machine, sessionCreatedChannel, ({ session }) => {
-        this.acceptCreatedSession(session);
-      }),
+      onMachineEvent(machine, sessionCreatedChannel, ({ session }) => this.acceptCreatedSession(session)),
       // 归档 = 这条会话离开列表:与删除同形,收起它在会话页的那一份(恢复时 session:created 再放回来)。
       onMachineEvent(machine, sessionChangedChannel, ({ sessionId, projectId: evtProjectId, changes }) => {
         if (evtProjectId !== this.projectId || !changes.archivedAt) return;
@@ -167,11 +160,8 @@ export class ProjectSessionsStore {
       onMachineEvent(machine, sessionProvisionProgressChannel, ({ sessionId, projectId: evtProjectId, message }) => {
         if (evtProjectId !== this.projectId) return;
         const store = this.sessions.get(sessionId);
-        if (store?.isBootstrapping) {
-          runInAction(() => {
-            store.provisionProgressMessage = message;
-          });
-        }
+        if (!store?.isBootstrapping) return;
+        runInAction(() => { store.provisionProgressMessage = message; });
       }),
       onMachineEvent(machine, lifecycleScriptStatusChannel, (statusEvent) => {
         if (
@@ -211,25 +201,15 @@ export class ProjectSessionsStore {
         if (!session || !isProvisioned(session)) return;
         runInAction(() => session.transitionToUnprovisioned('idle'));
       }),
-    ];
-  }
-
-  private _watchPullRequests(machine: ReturnType<typeof machineRegistry.machineOf>): Array<() => void> {
-    return [
       onMachineEvent(machine, prUpdatedChannel, ({ prs }) => this._applyPullRequestUpdates(prs)),
       onMachineEvent(machine, prSyncProgressChannel, (progress) => {
         if (progress.status !== 'done') return;
         const repoUrl = this._repository.pullRequestRepositoryUrl;
-        if (!repoUrl || progress.remoteUrl !== repoUrl) return;
-        this._reloadProvisionedPrs();
+        if (repoUrl && progress.remoteUrl === repoUrl) this._reloadProvisionedPrs();
       }),
       workspaceEvents.on(gitWorktreeUpdateChannel, (payload) => {
         if (payload.projectId !== this.projectId || payload.update.kind !== 'head') return;
-        for (const [, store] of this.sessions) {
-          if (isProvisioned(store) && store.workspaceId === payload.workspaceId) {
-            void this._reloadPrsForSession(store);
-          }
-        }
+        this._reloadProvisionedPrs(payload.workspaceId);
       })
     ];
   }
@@ -251,9 +231,11 @@ export class ProjectSessionsStore {
     }
   }
 
-  private _reloadProvisionedPrs(): void {
-    for (const [, store] of this.sessions) {
-      if (isProvisioned(store)) void this._reloadPrsForSession(store);
+  private _reloadProvisionedPrs(workspaceId?: string): void {
+    for (const store of this.sessions.values()) {
+      if (isProvisioned(store) && (workspaceId === undefined || store.workspaceId === workspaceId)) {
+        void this._reloadPrsForSession(store);
+      }
     }
   }
 
