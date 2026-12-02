@@ -67,8 +67,7 @@ type DiffLinesProps = {
   wrapLines?: boolean;
   annotationSlots?: (row: DiffRow, index: number, control: HTMLElement, editor: HTMLElement) => void;
 };
-function createDiffLineHighlights(props: DiffLinesProps, elements: Map<number, HTMLElement>) {
-  const contextCaches = useCaches();
+function createDiffLineHighlights(props: DiffLinesProps, elements: Map<number, HTMLElement>, contextCaches: Pick<SharedCaches, 'highlightWhenReady'>) {
   createEffect(() => {
     if (props.running || !props.layout.lang) return;
     const caches = props.caches ?? contextCaches;
@@ -86,7 +85,7 @@ function createDiffLineHighlights(props: DiffLinesProps, elements: Map<number, H
 
 export function DiffLines(props: DiffLinesProps) {
   const elements = new Map<number, HTMLElement>();
-  createDiffLineHighlights(props, elements);
+  createDiffLineHighlights(props, elements, useCaches());
   return <div class={css.diffBodyCard} classList={{ [css.wrappedDiffBody]: props.wrapLines }}><div class={css.pdiffBody}>
     <For each={props.layout.previewRows}>{(row, index) => {
       let control: HTMLElement | undefined;
