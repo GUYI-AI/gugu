@@ -803,15 +803,13 @@ export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: reado
         await makeDirectory(home, dirname(target));
         let output;
         try { output = await disk.open(target, 'wx', before.mode & 0o777); created = true; }
-        catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-            if (
-              (await disk.stat(target)).size !== before.size ||
-              (await streamImportFile(target)) !== (await streamImportFile(source))
-            )
-              issues.push({ path, reason: 'sourceChanged' });
-            return;
-          }
-          throw error; }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+          const sameSize = (await disk.stat(target)).size === before.size;
+          if (!sameSize || (await streamImportFile(target)) !== (await streamImportFile(source)))
+            issues.push({ path, reason: 'sourceChanged' });
+          return;
+        }
         let read = 0;
         try {
           const buffer = Buffer.alloc(64 * 1024);
@@ -820,7 +818,9 @@ export async function copyAgentHomeHistory(home: ResolvedAgentHome, paths: reado
             const result = await input.read(buffer, 0, buffer.length, null);
             if (!result.bytesRead) break;
             if (read + result.bytesRead > before.size) throw Object.assign(new Error('Source changed'), { code: 'ESTALE' });
-            await output.writeFile(buffer.subarray(0, result.bytesRead));
+            for (let written = 0; written < result.bytesRead;) {
+              written += (await output.write(buffer, written, result.bytesRead - written, null)).bytesWritten;
+            }
             read += result.bytesRead;
           }
         } finally { await output.close(); }
