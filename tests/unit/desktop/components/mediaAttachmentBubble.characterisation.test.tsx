@@ -105,6 +105,13 @@ it('says a read-only file is read-only', async () => {
   expect(openButton().textContent).toContain('attachmentView.readOnly')
 })
 
+it('shows the file as it is now: its current name and size, not the ones it was sent with', async () => {
+  const renamed: ParsedAttachment = { ...file, fileMetadata: { status: 'ready', revision: { source: 'managed-object', item_id: 'minutes', file_name: 'minutes-final.pdf', content_type: 'application/pdf', size_bytes: 2048, sha256: 'b'.repeat(64) } } }
+  await renderWithAppProviders(view, <MediaAttachmentBubble meta={renamed} messageId="renamed" isMine={false} onOpenFile={vi.fn()} />)
+  expect(openButton().textContent).toContain('minutes-final.pdf')
+  expect(openButton().textContent).not.toContain('minutes.pdf')
+})
+
 it('passes the file to open and keeps download separate', async () => {
   const onOpenFile = vi.fn()
   const onDownload = vi.fn()

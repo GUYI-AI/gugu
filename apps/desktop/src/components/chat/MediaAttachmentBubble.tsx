@@ -43,7 +43,10 @@ const INLINE_MAX = 280
 // 不看写进正文的 [Kind]:历史上 agent 不带 mime_type 发的 PNG 被记成 file,这里让它们自愈。
 // 字节一律经 lib/attachmentBytes(签名链接 + Cache Storage);临时故障由共享读取层静默重试,
 // 条目删了说「文件已删除」。
-export function MediaAttachmentBubble({ meta, messageId, isMine, onOpenFile, senderName, chatId, onDownload }: { meta: ParsedAttachment; messageId: string; isMine: boolean; onOpenFile?: (meta: ParsedAttachment) => void; senderName?: string; chatId?: string; onDownload?: () => void }) {
+export function MediaAttachmentBubble({ meta: sent, messageId, isMine, onOpenFile, senderName, chatId, onDownload }: { meta: ParsedAttachment; messageId: string; isMine: boolean; onOpenFile?: (meta: ParsedAttachment) => void; senderName?: string; chatId?: string; onDownload?: () => void }) {
+  // A message is about its file as it is now: once the file is read, its name, size and type are the file's, not the ones
+  // its text was sent with (the file may have been renamed or changed since).
+  const meta = asItIsNow(sent)
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
   const box = useRef<HTMLDivElement>(null)
@@ -78,6 +81,12 @@ export function MediaAttachmentBubble({ meta, messageId, isMine, onOpenFile, sen
   if (renderable) return <div ref={box} className={FIT_BUBBLE}><InlineImage key={`${messageId}:${meta.sizeBytes}`} meta={meta} messageId={messageId} chatId={chatId} isMine={isMine} />{caption}</div>
   const readOnly = metadata.data?.status === 'ready' && metadata.data.revision.read_only === true
   return <div ref={box} className={FIT_BUBBLE}><FileAttachmentCard file={meta} isMine={isMine} readOnly={readOnly} onOpen={() => onOpenFile?.(meta)} onDownload={onDownload} downloadLabel={t('chatArea.filePreview.download')} />{caption}</div>
+}
+
+function asItIsNow(meta: ParsedAttachment): ParsedAttachment {
+  if (meta.source.kind !== 'item' || meta.fileMetadata?.status !== 'ready') return meta
+  const { file_name: fileName, size_bytes: sizeBytes, content_type: mimeType } = meta.fileMetadata.revision
+  return { ...meta, fileName, sizeBytes, mimeType }
 }
 
 function isManagedAttachmentFile(meta: ParsedAttachment) {
