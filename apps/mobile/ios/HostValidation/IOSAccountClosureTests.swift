@@ -1,6 +1,8 @@
 #if DEBUG && os(iOS) && targetEnvironment(simulator)
 import XCTest
 import Security
+import UIKit
+import WebKit
 @testable import App
 
 final class IOSAccountClosureTests: XCTestCase {
@@ -71,6 +73,61 @@ final class IOSAccountClosureTests: XCTestCase {
         let uncaptured = GuguIOSClosureScope(ownerId: a.ownerId, localOperationId: UUID().uuidString.lowercased())
         XCTAssertThrowsError(try native.get(uncaptured))
         XCTAssertThrowsError(try native.eraseLocal(uncaptured))
+    }
+}
+// Explicitly opt in only on a newly created simulator; ordinary native suites never seed a login.
+@MainActor
+final class IOSChannelIdentityTests: XCTestCase {
+    private let sentinel = Data("synthetic-channel-isolation-not-a-credential".utf8)
+    private func isolatedSimulator() throws {
+        let expected = ProcessInfo.processInfo.environment["GUGU_IDENTITY_ISOLATION_UDID"] ?? ""
+        guard !expected.isEmpty, !expected.contains("$(") else { throw XCTSkip("Requires an isolated channel simulator") }
+        XCTAssertEqual(ProcessInfo.processInfo.environment["SIMULATOR_UDID"], expected)
+    }
+    private func query(_ bundle: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: bundle + ".auth-storage",
+         kSecAttrAccount as String: "sb-main"]
+    }
+    func testProductionSeedsLoginSlot() throws {
+        try isolatedSimulator()
+        guard Bundle.main.bundleIdentifier == "app.gugu.chat" else { throw XCTSkip("Production phase") }
+        let q = query("app.gugu.chat")
+        XCTAssertEqual(SecItemCopyMatching(q as CFDictionary, nil), errSecItemNotFound)
+        XCTAssertEqual(SecItemAdd(q.merging([kSecValueData as String: sentinel,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]) { _, n in n } as CFDictionary, nil), errSecSuccess)
+    }
+    func testBetaFirstLaunchHasNoProductionLogin() async throws {
+        try isolatedSimulator()
+        guard Bundle.main.bundleIdentifier == "app.gugu.chat.beta" else { throw XCTSkip("Beta phase") }
+        for bundle in ["app.gugu.chat", "app.gugu.chat.beta"] {
+            XCTAssertEqual(SecItemCopyMatching(query(bundle) as CFDictionary, nil), errSecItemNotFound)
+        }
+        func findWeb(_ view: UIView) -> WKWebView? {
+            if let web = view as? WKWebView { return web }
+            return view.subviews.lazy.compactMap { findWeb($0) }.first
+        }
+        let window = try XCTUnwrap((UIApplication.shared.delegate as? AppDelegate)?.window)
+        let web = try XCTUnwrap(findWeb(window))
+        var loginVisible = false
+        for _ in 0..<120 {
+            loginVisible = (try? await web.evaluateJavaScript("Boolean(document.querySelector('.gugu-auth-login input'))")) as? Bool == true
+            if loginVisible { break }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        XCTAssertTrue(loginVisible, "The real packaged renderer must show the first-launch login form")
+        let result = try await web.callAsyncJavaScript("return await window.Capacitor.Plugins.GuguAuthStorage.get({key:'sb-main'})", arguments: [:], in: nil, contentWorld: .page)
+        XCTAssertTrue((result as? [String: Any])?["value"] is NSNull)
+        let picture = try await web.takeSnapshot(configuration: nil)
+        let attachment = XCTAttachment(image: picture); attachment.name = "beta-first-launch-login"; attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+    func testProductionLoginSlotIsRetained() throws {
+        try isolatedSimulator()
+        guard Bundle.main.bundleIdentifier == "app.gugu.chat" else { throw XCTSkip("Production phase") }
+        var value: CFTypeRef?
+        XCTAssertEqual(SecItemCopyMatching(query("app.gugu.chat").merging([kSecReturnData as String: true]) { _, n in n } as CFDictionary, &value), errSecSuccess)
+        XCTAssertEqual(value as? Data, sentinel)
+        XCTAssertEqual(SecItemDelete(query("app.gugu.chat") as CFDictionary), errSecSuccess)
     }
 }
 #endif
