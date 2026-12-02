@@ -20,10 +20,11 @@ const profiles = deriveCheckProfiles([{
   changedPaths: ['README.md'], inventoryRef: 'fixture',
   workflows: [{ path: '.github/workflows/ci.yml', source, reusableWorkflows }],
 }])
-const fullRunTests = ['session-db', 'session-browser', 'projection-media', 'web-smoke', 'supabase-contract']
-const dueTests = ['unit', 'unit-mac', ...fullRunTests]
-function gate(tests: string, overrides: Record<string, string> = {}, full = tests, mac = 'false', hosted = mac === 'true' ? 'false' : tests, policyMac = mac) {
-  const outputs: Record<string, string> = { tests, full, 'unit-mac': mac, 'unit-hosted': hosted,
+const browserJobs = ['session-browser', 'projection-media', 'web-smoke']
+const fullRunTests = ['session-db', 'supabase-contract']
+const dueTests = ['unit', 'unit-mac', ...fullRunTests, ...browserJobs]
+function gate(tests: string, overrides: Record<string, string> = {}, full = tests, mac = 'false', hosted = mac === 'true' ? 'false' : tests, policyMac = mac, browser = 'false') {
+  const outputs: Record<string, string> = { tests, full, browser, 'unit-mac': mac, 'unit-hosted': hosted,
     'policy-mac': policyMac, 'policy-hosted': policyMac === 'true' ? 'false' : 'true' }
   const step = ci.jobs.gate.steps[0].run.replace(/\$\{\{\s*needs\.([\w-]+)\.(result|outputs\.[\w-]+)\s*\}\}/g,
     (_: string, id: string, property: string) => property === 'result' ? (overrides[id] ?? 'success')
@@ -34,7 +35,7 @@ function gate(tests: string, overrides: Record<string, string> = {}, full = test
 describe('documentation/mobile filtering with immutable Mac calls', () => {
   it('keeps the Mac calls unconditional with exact pins and original changes inputs', () => {
     for (const [id, key, input, sha] of [
-      ['session-db', 'full', 'tests-required', 'c3c0241add0e9d42d18829988648935f6b2a0fac'],
+      ['session-db', 'full', 'tests-required', 'e7f50ed97393ab4dfe1a301db41721fab724bab0'],
       ['desktop-build-mac', 'desktop-mac', 'build-required', 'c3c0241add0e9d42d18829988648935f6b2a0fac'],
     ]) {
       expect(ci.jobs[id].if).toBeUndefined()
@@ -59,9 +60,8 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(unit.steps[0]).toEqual({ uses: 'actions/checkout@v4' })
     expect(unit.steps.every((step: { if?: string }) => step.if === undefined)).toBe(true)
     // Full-run test jobs are skipped at job level, so an ordinary PR starts no runner for them.
-    for (const id of ['web-smoke', 'session-browser', 'projection-media', 'supabase-contract']) {
-      expect(ci.jobs[id].if).toBe("needs.changes.outputs.full == 'true'")
-    }
+    expect(ci.jobs['supabase-contract'].if).toBe("needs.changes.outputs.full == 'true'")
+    for (const id of browserJobs) expect(ci.jobs[id].if).toBe("needs.changes.outputs.browser == 'true'")
     expect(ci.jobs['web-smoke'].strategy).toBeUndefined()
   })
   it('skips each Mac callee route with the same caller input its child requires', () => {
@@ -71,6 +71,22 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       expect(jobs.route.if).toBe(`\${{ inputs.${input} == 'true' }}`)
       expect(Object.values(jobs).filter(job => (job as { needs?: string }).needs === 'route')
         .every(job => (job as { if?: string }).if === `\${{ inputs.${input} == 'true' }}`)).toBe(true)
+    }
+  })
+  it('keeps the session DB and tooling work on full PRs and gates all six browser steps on dispatch', () => {
+    const session = YAML.parse(reusableWorkflows[ci.jobs['session-db'].uses].source).jobs.session
+    const workloads = session.steps.filter((step: { run?: string }) => step.run?.startsWith('pnpm exec vitest'))
+    expect(workloads.filter((step: { if?: string }) => !step.if).map((step: { run: string }) => step.run)).toEqual([
+      expect.stringContaining('--project session-main-db --project session-migrations --project tooling'),
+      expect.stringContaining('--project gugu --project session-main --project session-packages'),
+    ])
+    expect(session.steps.slice(5).map((step: { if?: string }) => step.if))
+      .toEqual(Array(6).fill("github.event_name == 'workflow_dispatch'"))
+    const browserSkipped = Object.fromEntries(browserJobs.map(id => [id, 'skipped']))
+    expect(gate('true', browserSkipped)).toBe(0)
+    for (const id of browserJobs) {
+      expect(gate('true', { [id]: 'failure' })).toBe(1)
+      expect(gate('true', { [id]: 'skipped' }, 'true', 'false', 'true', 'false', 'true')).toBe(1)
     }
   })
   it('keeps the Mac source checks identical to Linux and shares the dependency preparation', () => {
@@ -154,7 +170,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
   it('requires every registered check, even for docs-only paths', () => {
     const runs = profiles.flatMap(profile => profile.checks).map((name, index) => ({
       id: index, event: 'pull_request', name, status: 'completed', conclusion: 'success',
-      outputs: name === 'Detect changed areas' ? { tests: 'false', full: 'false', 'unit-hosted': 'false', 'unit-mac': 'false', 'policy-hosted': 'true', 'policy-mac': 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false' } : undefined,
+      outputs: name === 'Detect changed areas' ? { tests: 'false', full: 'false', browser: 'false', 'unit-hosted': 'false', 'unit-mac': 'false', 'policy-hosted': 'true', 'policy-mac': 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false' } : undefined,
     }))
     const filtered = profiles[0].pathFiltered ?? {}
     for (const run of runs) if (filtered[run.name] && filtered[run.name].output !== 'policy-hosted') run.conclusion = 'skipped'
@@ -167,15 +183,15 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(evaluateCheckSnapshots(profiles, [noMarker, noMarker]).verdict).toBe('RED')
   })
   it('is GREEN on a source PR only when the skipped jobs are exactly the ones full=false left out', () => {
-    const outputs = (full: string) => ({ tests: 'true', full, 'unit-hosted': 'true', 'unit-mac': 'false', 'policy-hosted': 'true', 'policy-mac': 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false' })
+    const outputs = (full: string) => ({ tests: 'true', full, browser: 'false', 'unit-hosted': 'true', 'unit-mac': 'false', 'policy-hosted': 'true', 'policy-mac': 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false' })
     const filtered = profiles[0].pathFiltered ?? {}
     const runsFor = (full: string) => profiles.flatMap(profile => profile.checks).map((name, index) => ({
       id: index, event: 'pull_request', name, status: 'completed',
       conclusion: filtered[name] && !['unit-hosted', 'policy-hosted'].includes(filtered[name].output) ? 'skipped' : 'success',
       outputs: name === 'Detect changed areas' ? outputs(full) : undefined,
     }))
-    // session-db's route and child, four browser groups, projection-media, web-smoke and supabase-contract.
-    expect(Object.values(filtered).filter(filter => filter.output === 'full')).toHaveLength(9)
+    expect(Object.values(filtered).filter(filter => filter.output === 'full')).toHaveLength(3)
+    expect(Object.values(filtered).filter(filter => filter.output === 'browser')).toHaveLength(6)
     expect(evaluateCheckSnapshots(profiles, [runsFor('false'), runsFor('false')]).verdict).toBe('GREEN')
     expect(evaluateCheckSnapshots(profiles, [runsFor('true'), runsFor('true')]).verdict).toBe('RED')
   })
@@ -190,7 +206,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     ] as const) {
       const commands = collectAutomaticRunnerCommands({ workflows: entries, changedPaths: [changedPath], packageScripts: {} })
       expect(commands.some(command => command.job === 'session-db/session' && command.args.includes('tooling'))).toBe(full)
-      expect(commands.some(command => command.job === 'web-smoke')).toBe(full)
+      expect(commands.some(command => command.job === 'web-smoke' || command.args.includes('session-chat-ui-browser'))).toBe(false)
       const units = commands.filter(command => command.job === 'unit')
       expect(units.map(command => command.args.find(arg => arg.startsWith('--shard='))).sort()).toEqual(shards)
     }

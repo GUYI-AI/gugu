@@ -46,6 +46,7 @@ function classify(files: string[], env?: Record<string, string>) {
   delete outputs['unit-mac']
   delete outputs['policy-hosted']
   delete outputs['policy-mac']
+  delete outputs.browser
   return outputs
 }
 
@@ -133,6 +134,13 @@ describe('PR macOS path classification', () => {
     ]) {
       expect(classify([file]).full, file).toBe(String(fullRunDue([file])))
     }
+  })
+
+  it('enables browser jobs only for manual CI, even when a PR requests the full checks', () => {
+    expect(classifyOutputs(['.github/workflows/ci.yml'])).toMatchObject({ full: 'true', browser: 'false' })
+    expect(classifyOutputs(['README.md'], { PR_HEAD_REF: 'integration/beta-20261103' }))
+      .toMatchObject({ full: 'true', browser: 'false' })
+    expect(classifyOutputs([], { EVENT_NAME: 'workflow_dispatch' })).toMatchObject({ full: 'true', browser: 'true' })
   })
 
   it('preserves the exact integration bypass and manual full build', () => {
