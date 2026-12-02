@@ -95,4 +95,17 @@ describe('phone project contacts', () => {
       mine.reading = { state: 'value', value: { agentId: null, provisionDeviceId: null }, stale: false, error: null }
     }
   })
+
+  it('opens the project group with Enter when an agent has no session here', async () => {
+    const onOpenGroup = vi.fn()
+    followLink.mockClear()
+    await harness.render(createElement(PhoneProjectContacts, { project, sessions: [], active: true, onBack: vi.fn(), onOpenGroup }))
+    const row = [...harness.container.querySelectorAll<HTMLElement>('[role="button"]')]
+      .find((node) => node.textContent?.includes('Coder'))
+    if (!row) throw new Error('Agent missing from project contacts')
+
+    await act(async () => { row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
+    expect(onOpenGroup).toHaveBeenCalledOnce()
+    expect(followLink).not.toHaveBeenCalled()
+  })
 })
