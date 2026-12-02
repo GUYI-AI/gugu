@@ -1,12 +1,53 @@
 import { Unknown } from '@/components/ui/Unknown'
+import type { SubscriptionPlanReading } from '@gugu/session-core/agents/plugins'
+import type { HarnessConnection } from '@gugu/session-core/workspace-server/agent-config'
 import type { AgentPayload } from '@shared/core/agents/agent-payload'
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status'
-import { useSessionMessages } from '@renderer/localization/use-session-messages'
+import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages'
 import { resolveAccountTargets } from '../agents-page/agent-account'
 import { refreshFailure } from '@/lib/replica'
 import { useConnectionDetails, useListedConnections } from './listed-connections'
 import { useSubscriptionPlan } from './subscription-queries'
 import { payerLine, planText } from './subscription-view'
+
+function connectionPlan(
+  providerOnly: boolean,
+  provider: ReturnType<typeof useSubscriptionPlan>,
+  details: ReturnType<typeof useConnectionDetails>,
+) {
+  if (providerOnly) {
+    return {
+      payer: provider.state === 'value' ? provider.value : undefined,
+      failure: provider.state === 'error' ? provider.error.message : null,
+    }
+  }
+  return {
+    payer: details.state === 'value' ? details.value.plan ?? undefined : undefined,
+    failure: details.state === 'value' ? details.value.planError ?? null : refreshFailure(details)?.message ?? null,
+  }
+}
+
+function connectionIdentity({ waiting, auth, vendorKey, current, payer, description, translate }: {
+  waiting: boolean
+  auth: ReturnType<typeof useAgentAuthStatus>['auth']
+  vendorKey: boolean
+  current: HarnessConnection | undefined
+  payer: SubscriptionPlanReading | undefined
+  description: string | null
+  translate: SessionTranslate
+}): string | null {
+  if (waiting) return null
+  if (auth?.status.kind === 'unauthenticated' && auth.status.reason === 'expired') {
+    return translate('subscriptions.connections.expired')
+  }
+  if (vendorKey && current?.kind === 'account') return current.name || description
+  if (auth?.status.kind === 'authenticated' && auth.status.account) return auth.status.account
+  // Some signed-in providers have no plan reader. Keep a plan failure when the provider supplies one.
+  if (auth?.status.kind === 'authenticated' && payer?.payer === 'unknown' && !payer.message) {
+    return translate('subscriptions.connections.signedIn')
+  }
+  return description
+}
 
 /**
  * 一家的状态那一行:谁在付钱、套餐(订阅页那一行与资源库详情同一份读数、同一种写法 —— owner 2026-11-12
@@ -25,12 +66,7 @@ export function useConnectionStatus(
   const details = useConnectionDetails(machine, agent.id, form !== null ? currentConnection?.id : undefined)
   const providerPlan = useSubscriptionPlan(machine, agent.id, form === null)
   const { auth } = useAgentAuthStatus(agent.id, undefined, { machine })
-  const payer = form === null
-    ? providerPlan.state === 'value' ? providerPlan.value : undefined
-    : details.state === 'value' ? details.value.plan ?? undefined : undefined
-  const failure = form === null
-    ? providerPlan.state === 'error' ? providerPlan.error.message : null
-    : details.state === 'value' ? details.value.planError ?? null : refreshFailure(details)?.message ?? null
+  const { payer, failure } = connectionPlan(form === null, providerPlan, details)
   const description = payer
     ? payerLine(payer, translate, false)
     : failure !== null
@@ -39,20 +75,15 @@ export function useConnectionStatus(
   // null = 还说不出:它要用的那几份(有账号登录的家:登录态;有连接的家:连接;套餐)还没读到。
   // 一次写定,❌ 先写「查询中」、再写付费方、再换成账号。没有账号登录的家(Pi 这类)登录态永远是空的,不等它。
   const signsIn = resolveAccountTargets(agent).length > 0
-  const identity: string | null =
-    (signsIn && auth === null) || (form !== null && connections.state === 'unknown')
-      ? null
-      : auth?.status.kind === 'unauthenticated' && auth.status.reason === 'expired'
-        ? translate('subscriptions.connections.expired')
-        : form?.vendorKey && currentConnection?.kind === 'account'
-          ? currentConnection.name || description
-          : auth?.status.kind === 'authenticated' && auth.status.account
-            ? auth.status.account
-            : // Signed in, and the harness has no plan reader (CodeBuddy, for example): the login reading is what
-              // there is. ❌ "Could not read" next to a working login. A plan read that failed keeps its message.
-              auth?.status.kind === 'authenticated' && payer?.payer === 'unknown' && !payer.message
-              ? translate('subscriptions.connections.signedIn')
-              : description
+  const identity = connectionIdentity({
+    waiting: (signsIn && auth === null) || (form !== null && connections.state === 'unknown'),
+    auth,
+    vendorKey: !!form?.vendorKey,
+    current: currentConnection,
+    payer,
+    description,
+    translate,
+  })
   const badge = (payer?.plan ? planText(payer) : undefined) ?? (payer?.payer === 'api-key' || payer?.payer === 'custom-endpoint' ? 'API' : undefined)
   return { identity, badge, ready, currentConnection, connections }
 }
