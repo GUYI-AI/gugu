@@ -4,14 +4,21 @@ import { readChatSummary, resolveChatId, subscribeChatNames } from '@/lib/chatSu
 import { translateSessionMessage } from '../../../localization/locale-store';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createComputed, createMemo, createRoot, createSignal } from 'solid-js';
-import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
+import { readIdentityDirectoryBridge, type IdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge';
-import type { TimelineRailOptions } from '@gugu/core/shared/timelineRail';
 import { pendingPromptTurn, type ChatSessionState, type SelfIdentity, type TranscriptApi, type TranscriptTurn } from '@gugu/session-chat-ui';
 import { timelineTurnsFromOutline, timelineTurnsFromTranscript, type TimelineOutlineTurn, type TimelineTurn } from './session-timeline-turns';
 
 /** How long name updates are gathered before the rail is reprojected once for all of them. */
 const IDENTITY_REFRESH_MS = 50;
+
+function directorySenderType(directory: IdentityDirectoryBridge | undefined, fromId: string) {
+  if (!fromId.startsWith('user:')) return null;
+  const id = fromId.slice(5);
+  const identity = directory?.getSnapshot()?.[id];
+  if (!identity) directory?.ensure([id]);
+  return identity?.type;
+}
 
 /** Bridge the existing Solid transcript into React, including text-only updates. */
 export function useTranscriptTimeline<T>(
@@ -45,32 +52,21 @@ export function useTranscriptTimeline<T>(
       const offDirectory = directory?.subscribe(refreshIdentity);
       const offChatNames = subscribeChatNames(refreshIdentity);
       const offSelf = readSelfIdentityBridge()?.subscribe(refreshIdentity);
-      const options: TimelineRailOptions = {
-        resolveSenderType: (fromId) => {
-          if (!fromId.startsWith('user:')) return null;
-          const id = fromId.slice(5);
-          const identity = directory?.getSnapshot()?.[id];
-          if (!identity) directory?.ensure([id]);
-          return identity?.type;
-        },
-      };
+      const resolveSenderType = (fromId: string) => directorySenderType(directory, fromId);
+      const options = { resolveSenderType };
       const activityContext = { get viewerId() { return selfIdentity()?.userId; }, actor: chatActor, chatName: chatDisplayName, translate: translateSessionMessage,
         chatKind: (id: string) => readChatSummary(resolveChatId(id) ?? id)?.kind ?? null };
       // The same lookups, noting when one came back empty: only a turn that met an unknown name can read differently
       // after a name update.
       let unknown = false;
-      const noting = <A extends unknown[], R>(lookup: (...args: A) => R) => (...args: A): R => {
+      const noting = <A extends unknown[], R>(
+        lookup: (...args: A) => R, missing = (value: R) => value === undefined || value === null,
+      ) => (...args: A): R => {
         const found = lookup(...args);
-        if (found === undefined || found === null) unknown = true;
+        if (missing(found)) unknown = true;
         return found;
       };
-      const notingOptions: TimelineRailOptions = {
-        resolveSenderType: (fromId) => {
-          const type = options.resolveSenderType!(fromId);
-          if (type === undefined) unknown = true;
-          return type;
-        },
-      };
+      const notingOptions = { resolveSenderType: noting(resolveSenderType, (type) => type === undefined) };
       const notingContext = { get viewerId() { return activityContext.viewerId; }, actor: noting(activityContext.actor), chatName: noting(activityContext.chatName),
         translate: activityContext.translate, chatKind: noting(activityContext.chatKind) };
       // Streaming only reprojects the active turn, not the entire history.
