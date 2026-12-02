@@ -1321,6 +1321,9 @@ const desktopReady = createDesktopReadyStages({
   createWindow, focusMainWindow, applyDevicePreferences, keyboardChanged, loadMainWindowContents,
   startDeviceRuntimeWhenRendererReady, resumeDeclaredUploads, purgeUpdaterCacheOnce, reportInstallerFailuresOnce,
   updateChecks, trayHost,
+  reapLog: { log: message => console.log(message), error: message => console.error(message) },
+  retiredRunsLog: { log: message => console.log(message), error: (message, error) => console.error(message, error) },
+  reportSettingsSweepError: (message, error) => console.error(message, error),
   server: {
     get serverAuth() { return serverAuth },
     localDeviceId,
@@ -1344,6 +1347,9 @@ const sessionpageReady = createSessionpageReadyStages({
   loadEmdashBridge, autonomyDebugLogger, createDeviceSessionpageBridge, desktopClosureReady, resumeAccountClosureV2,
   watchPlatformCredentialsBoot, refreshPlatformCredentials, watchSessionLifeBoot, liveTmuxSessionIds,
   startSessionpageAgentRehydration, fatalSessionpageBoot,
+  reportMissingProject: message => console.error(message),
+  bootRosterLog: { log: message => console.log(message), warn: message => console.warn(message) },
+  reportBootFailure: error => console.error('[sessionpage] boot failed — session page backend unavailable:', error),
   state: {
     get authProvider() { return authProvider },
     get serverAuth() { return serverAuth },

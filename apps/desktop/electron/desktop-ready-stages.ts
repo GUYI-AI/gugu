@@ -49,6 +49,9 @@ interface DesktopReadyDeps {
   reportInstallerFailuresOnce: () => void
   updateChecks: { startAutomatic(): void }
   trayHost: { startTray(): void }
+  reapLog: Parameters<typeof reapDesktopStartupEngines>[0]
+  retiredRunsLog: Parameters<typeof removeRetiredDesktopCodexRuns>[0]
+  reportSettingsSweepError: Parameters<typeof sweepDesktopStartupSettings>[0]
   server: Omit<DesktopServer, 'sessionHostBoot' | 'loadEmdashBridge'>
 }
 
@@ -58,7 +61,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     recordDeviceSleep, resumeAccountMessaging, reconcileSessionpagePlatformOnResume, remoteFileTempRoot,
     loadEmdashBridge, fatalSessionpageBoot, refreshApplicationMenu, devtoolsLockLogger, createWindow, focusMainWindow,
     applyDevicePreferences, keyboardChanged, loadMainWindowContents, startDeviceRuntimeWhenRendererReady, resumeDeclaredUploads,
-    purgeUpdaterCacheOnce, reportInstallerFailuresOnce, updateChecks, trayHost, server,
+    purgeUpdaterCacheOnce, reportInstallerFailuresOnce, updateChecks, trayHost, reapLog, retiredRunsLog, reportSettingsSweepError, server,
   } = deps
 
   function installHostServices(): boolean {
@@ -91,10 +94,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
   }
 
   function reapStartupEngines(): Promise<void> {
-    return reapDesktopStartupEngines({
-      log: message => console.log(message),
-      error: message => console.error(message),
-    })
+    return reapDesktopStartupEngines(reapLog)
   }
 
   function installLocaleAndPasskeys(): void {
@@ -107,10 +107,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
   }
 
   function removeRetiredRuns(): Promise<void> {
-    return removeRetiredDesktopCodexRuns({
-      log: message => console.log(message),
-      error: (message, error) => console.error(message, error),
-    })
+    return removeRetiredDesktopCodexRuns(retiredRunsLog)
   }
 
   function prepareRenderer(): void {
@@ -192,7 +189,7 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
       updateChecks.startAutomatic()
     }
 
-    sweepDesktopStartupSettings((message, error) => console.error(message, error))
+    sweepDesktopStartupSettings(reportSettingsSweepError)
   }
 
   function launchServer(sessionHostBoot: Promise<void> | undefined): Promise<void> {

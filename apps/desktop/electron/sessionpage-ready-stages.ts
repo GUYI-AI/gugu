@@ -108,6 +108,9 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   liveTmuxSessionIds: Parameters<typeof restorePlatformRelaySessions>[0]['liveSessions']
   startSessionpageAgentRehydration: (rehydration: Promise<void>) => void
   fatalSessionpageBoot: (error: unknown) => void
+  reportMissingProject: Parameters<typeof createDesktopSessionTuiHostContext>[0]['reportMissingProject']
+  bootRosterLog: Parameters<typeof startSessionBootRoster>[0]['log']
+  reportBootFailure: (error: unknown) => void
   continuation: Omit<Continuation,
     'SERVER_MODE' | 'emdash' | 'desktopAuthProvider' | 'authProvider' | 'runSessionpageReap' |
     'localDeviceId' | 'bootOwnerWithin' | 'getSessionpageAuth'>
@@ -123,7 +126,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     integrationMcp, currentExtensionGatewayHost, extensionActionsFor, runLocalSessionAction, sessionSocialBridge,
     loadEmdashBridge, autonomyDebugLogger, createDeviceSessionpageBridge, desktopClosureReady, resumeAccountClosureV2,
     watchPlatformCredentialsBoot, refreshPlatformCredentials, watchSessionLifeBoot, liveTmuxSessionIds,
-    startSessionpageAgentRehydration, fatalSessionpageBoot, continuation,
+    startSessionpageAgentRehydration, fatalSessionpageBoot, reportMissingProject, bootRosterLog, reportBootFailure, continuation,
   } = deps
 
   function installDeliveryAndIdentity(emdash: EmdashBridgeModule) {
@@ -304,7 +307,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       runLocalSessionAction,
       getPlatformRecovery: () => state.sessionpagePlatformRecovery,
       loadEmdashBridge,
-      reportMissingProject: message => console.error(message),
+      reportMissingProject,
     })
     const sessionpageProvisionDeps = sessionTuiHostContext.provisionDeps
     if (process.env.GUGU_DEBUG_AUTONOMY === '1') {
@@ -373,7 +376,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
         startSessionpageAgentRehydration(rehydration)
       },
       kickInboxForAgent,
-      log: { log: message => console.log(message), warn: message => console.warn(message) },
+      log: bootRosterLog,
     })
     // The boot OK line the boot smoke test greps for (@@@2302) is in ./sessionpage-boot-continuation.
     const ready = emdashBoot.then(
@@ -383,7 +386,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
         authProvider: () => state.authProvider,
       }),
       (err) => {
-        console.error('[sessionpage] boot failed — session page backend unavailable:', err)
+        reportBootFailure(err)
         fatalSessionpageBoot(err)
       },
     )
