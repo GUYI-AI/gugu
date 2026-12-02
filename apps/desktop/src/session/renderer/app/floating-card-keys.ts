@@ -1,5 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react';
-import { useComposerVerbRequest } from '@/lib/composerVerbBridge';
+import { useEffect, type RefObject } from 'react';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
 import { sessionNavContextFor } from '@renderer/features/sidebar/session-keyboard-nav-listener';
 
@@ -35,8 +34,4 @@ export function useFloatingCardKeys(cardShown: boolean, hideCard: () => void, do
  * up again when 「新任务」 is chosen again — also while the box already is a new task (the sidebar's 「创建智能体」, the
  * group's 「+」 menu).
  */
-export function useFloatingCardShown(chatId: string): [shown: boolean, hide: () => void] {
-  const request = useComposerVerbRequest(chatId);
-  const [hiddenFor, setHiddenFor] = useState<number | null>(null);
-  return [hiddenFor !== request, () => setHiddenFor(request)];
-}
+export { useFloatingCardShown } from '@/lib/composerVerbBridge';

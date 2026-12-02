@@ -91,6 +91,29 @@ export function useComposerVerbRequest(chatId: string): number {
   return useSyncExternalStore(subscribe, () => requests().get(chatId) ?? 0, () => 0)
 }
 
+const HIDDEN_CARD_REQUEST_KEY = '__GUGU_COMPOSER_VERB_HIDDEN_CARD_REQUESTS__'
+
+function hiddenCardRequests(): Map<string, number> {
+  const holder = window as unknown as Record<string, unknown>
+  let map = holder[HIDDEN_CARD_REQUEST_KEY] as Map<string, number> | undefined
+  if (!map) {
+    map = new Map()
+    holder[HIDDEN_CARD_REQUEST_KEY] = map
+  }
+  return map
+}
+
+/** A dismissed folder card stays dismissed across group switches; choosing New task again makes a new request. */
+export function useFloatingCardShown(chatId: string): [shown: boolean, hide: () => void] {
+  const shown = useSyncExternalStore(subscribe,
+    () => hiddenCardRequests().get(chatId) !== (requests().get(chatId) ?? 0),
+    () => true)
+  return [shown, () => {
+    hiddenCardRequests().set(chatId, requests().get(chatId) ?? 0)
+    window.dispatchEvent(new Event(EVENT))
+  }]
+}
+
 /** 选词那一刻框里写着的话;取一次就没了。 */
 export function takeComposerCarry(chatId: string): string {
   const text = carries().get(chatId) ?? ''

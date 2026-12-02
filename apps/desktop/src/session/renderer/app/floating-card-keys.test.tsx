@@ -2,7 +2,7 @@
 import { act, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setComposerVerb } from '@/lib/composerVerbBridge';
+import { readComposerVerb, setComposerVerb } from '@/lib/composerVerbBridge';
 import { useFloatingCardKeys, useFloatingCardShown } from './floating-card-keys';
 
 /**
@@ -21,6 +21,7 @@ const nav = (event: KeyboardEvent) => {
 };
 
 beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   navSaw = [];
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -31,6 +32,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   document.removeEventListener('keydown', nav);
+  vi.unstubAllGlobals();
 });
 
 function Dock({ cardShown, hideCard }: { cardShown: boolean; hideCard: () => void }) {
@@ -109,5 +111,49 @@ describe('the floating folder card comes back when 「新任务」 is chosen aga
     act(() => setComposerVerb('chat-card', 'task'));
     expect(shown()).toBe('true');
     act(() => setComposerVerb('chat-card', null));
+  });
+
+  it('stays put away after leaving the group and remounting its dock, until a new request', () => {
+    const chatId = 'chat-card-remount';
+    act(() => setComposerVerb(chatId, 'task'));
+    act(() => root.render(<Shown chatId={chatId} />));
+    expect(shown()).toBe('true');
+    act(() => container.querySelector('button')!.click());
+    expect(shown()).toBe('false');
+
+    act(() => root.render(null));
+    act(() => root.render(<Shown chatId="another-group" />));
+    act(() => root.render(null));
+    act(() => root.render(<Shown chatId={chatId} />));
+    expect(readComposerVerb(chatId)).toBe('task');
+    expect(shown()).toBe('false');
+
+    act(() => setComposerVerb(chatId, 'task'));
+    expect(shown()).toBe('true');
+    act(() => setComposerVerb(chatId, null));
+  });
+
+  it('keeps each group’s dismissal separate when the same dock changes groups', () => {
+    const first = 'chat-card-first';
+    const second = 'chat-card-second';
+    act(() => {
+      setComposerVerb(first, 'task');
+      setComposerVerb(second, 'task');
+      root.render(<Shown chatId={first} />);
+    });
+    act(() => container.querySelector('button')!.click());
+    expect(shown()).toBe('false');
+
+    act(() => root.render(<Shown chatId={second} />));
+    expect(shown()).toBe('true');
+    act(() => container.querySelector('button')!.click());
+    act(() => setComposerVerb(first, 'task'));
+    expect(shown()).toBe('false');
+    act(() => root.render(<Shown chatId={first} />));
+    expect(shown()).toBe('true');
+    act(() => {
+      setComposerVerb(first, null);
+      setComposerVerb(second, null);
+    });
   });
 });
