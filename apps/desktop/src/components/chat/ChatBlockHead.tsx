@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import { Avatar } from '../Avatar'
+import { TAB_ICON_PX } from '@/lib/session/tabIcon'
 import { Popover } from '../ui/Popover'
 import { ChatConversationCard } from './ChatConversationCard'
 import { TopicInviteSheet } from './RoomCardActions'
@@ -14,7 +15,7 @@ import { TopicInviteSheet } from './RoomCardActions'
  * (成员、话题、应用、⋯)都搬进了详情页(ChatSettingsPanel 的 ChatDetailsQuickActions),这里不再画。
  */
 export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
-  host: { title: HTMLElement | null }
+  host: { icon: HTMLElement | null; title: HTMLElement | null }
   chat: ChatItem
   name: string
   avatar: string | null
@@ -29,15 +30,7 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
   const escaped = useRef(false)
   return host.title ? createPortal(
     <><Popover.Root open={open} modal={false} onOpenChange={(next, details) => { escaped.current = details.reason === 'escape-key'; setOpen(next) }}>
-      <Popover.Trigger ref={trigger} nativeButton={false} data-testid="conversation-capsule" render={<span className="flex h-full min-w-0 items-center gap-1" data-chat-block-title="" />}>
-        <span className="flex" data-chat-block-avatar=""><Avatar
-          name={name}
-          avatarUrl={avatar}
-          seed={room ? chat.id : chat.peer_user_id ?? undefined}
-          isAgent={isAgent}
-          variant={room ? 'group' : 'default'}
-          size={16}
-        /></span>
+      <Popover.Trigger ref={trigger} nativeButton={false} data-testid="conversation-capsule" render={<span className="flex h-full min-w-0 items-center" data-chat-block-title="" />}>
         <span className="min-w-0 truncate">{name}</span>
       </Popover.Trigger>
       {open ? <Popover.Portal><Popover.Positioner side="bottom" align="center" sideOffset={3} collisionPadding={8}
@@ -47,7 +40,17 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
         </Popover.Popup>
       </Popover.Positioner></Popover.Portal> : null}
     </Popover.Root>
-    {inviting && chat.kind === 'topic' && <TopicInviteSheet key={chat.id} chat={chat} onClose={() => setInviting(false)} />}</>,
+    {inviting && chat.kind === 'topic' && <TopicInviteSheet key={chat.id} chat={chat} onClose={() => setInviting(false)} />}
+    {/* The face goes in a slot of its own: where the conversation is a tab, the tab draws it as its icon (TabChip preSlot),
+        so its size and gap are the tab's like any other tab's, ❌ a size of this head's. */}
+    {host.icon ? createPortal(<span className="flex" data-chat-block-avatar=""><Avatar
+      name={name}
+      avatarUrl={avatar}
+      seed={room ? chat.id : chat.peer_user_id ?? undefined}
+      isAgent={isAgent}
+      variant={room ? 'group' : 'default'}
+      size={TAB_ICON_PX}
+    /></span>, host.icon) : null}</>,
     host.title,
   ) : null
 }
