@@ -440,7 +440,7 @@ function renderSearchField(
 ) {
   const { chips, composition, setChips } = keyboard
   return (
-    <SearchFieldRow cancel={<button type="button" onClick={onClose} className="-mr-2 min-h-11 shrink-0 px-2 text-[length:var(--font-title)] text-foreground sm:hidden">{translate('globalSearch.cancel')}</button>}>
+    <SearchFieldRow cancel={<button type="button" data-search-close="" onClick={onClose} className="-mr-2 min-h-11 shrink-0 px-2 text-[length:var(--font-title)] text-foreground sm:hidden">{translate('globalSearch.cancel')}</button>}>
       {chips.map((chip, index) => (
         <span key={`${chip.kind}:${index}`} className="flex h-6 min-w-0 max-w-40 items-center gap-1 rounded-md bg-foreground/[0.06] pl-2 pr-1 text-xs text-foreground/75">
           <span className="truncate">{searchChipLabel(chip, chatName, translate)}</span>

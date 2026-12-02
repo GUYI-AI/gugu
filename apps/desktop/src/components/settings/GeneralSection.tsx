@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
 import { useTranslation } from 'react-i18next'
 import { SUPPORTED_LOCALES, useLocale, type LocalePreference } from '@/i18n'
 import { useTheme } from '../../store/theme'
@@ -195,6 +196,17 @@ function NotificationSettingsGroup({ devicePreferences, onOpenPermissions }: {
     silent?: boolean
   } | null>(null)
   const [bannerSeen, setBannerSeen] = useState<boolean | null>(null)
+  const [settingsUnavailable, setSettingsUnavailable] = useState(false)
+  const ios = platform.kind === 'capacitor' && Capacitor.getPlatform() === 'ios'
+  const openNotificationSettings = async () => {
+    if (!ios) return onOpenPermissions()
+    setSettingsUnavailable(false)
+    try {
+      setSettingsUnavailable(!(await platform.openSystemPermissionSettings('notifications')))
+    } catch {
+      setSettingsUnavailable(true)
+    }
+  }
   const foreground = useAppActive()
   const testSilent = notificationTest?.silent
   const reading = useReplica(androidNotificationProblem, testSilent === undefined ? null : [testSilent], { read: foreground })
@@ -228,9 +240,14 @@ function NotificationSettingsGroup({ devicePreferences, onOpenPermissions }: {
           stack
           description={t('settings.general.notificationsBlocked')}
           control={(
-            <Button variant="secondary" size="sm" onClick={onOpenPermissions}>
-              {t('settings.general.notificationsBlockedAction')}
-            </Button>
+            <>
+              <Button variant="secondary" size="sm" onClick={() => { void openNotificationSettings() }}>
+                {ios ? t('devices.deviceActions.openSystemSettings', { ns: 'settings' }) : t('settings.general.notificationsBlockedAction')}
+              </Button>
+              {settingsUnavailable && <SettingsNote role="status">
+                {t('settings.permissions.settingsUnreachable', { name: t('settings.permissions.notifications') })}
+              </SettingsNote>}
+            </>
           )}
         />
       )}

@@ -38,7 +38,7 @@ const { readableTopic } = await import('@/lib/readableTopic');
 const { useLinkNavigation } = await import('@/hooks/useLinkNavigation');
 const { chatShowingFile, openLinkTarget, openWithPlace, OPEN_LINK_TARGET, OpenSuperseded } = await import('@/lib/guguLinks');
 const { APP_OPEN_WITH_EVENT } = await import('@/session/shared/extensions/app-runtime-protocol');
-const { applyExtensionHostAction } = await import('@renderer/features/extensions/host-action-handlers');
+const { applyAppHostAction } = await import('@renderer/features/apps/host-action-handlers');
 
 const chats = [
   { id: GROUP, kind: 'group', source_chat_id: null },
@@ -72,7 +72,7 @@ describe("a page's files.openWith answer", () => {
     window.addEventListener(APP_OPEN_WITH_EVENT, listener);
     try {
       const detail = { chatId: GROUP, itemId: ITEM, name: 'gradient.png', typedName: 'gradient.png', file: { contentType: 'image/png', version: 1 }, choice: { kind: 'none' } };
-      await applyExtensionHostAction({ origin: { pageId: null, extensionId: 'cards', sessionId: null, tabId: 'widget:w1', chatId: TOPIC }, action: { kind: 'openWith', detail } as never });
+      await applyAppHostAction({ origin: { pageId: null, extensionId: 'cards', sessionId: null, tabId: 'widget:w1', chatId: TOPIC }, action: { kind: 'openWith', detail } as never });
     } finally { window.removeEventListener(APP_OPEN_WITH_EVENT, listener); }
     expect(seen).toEqual([expect.objectContaining({ chatId: GROUP, askedIn: TOPIC })]);
     expect(openWithPlace(seen[0] as { askedIn?: string; chatId: string }, folderOf).chatId).toBe(TOPIC);
@@ -145,7 +145,7 @@ describe('opening links in the chat shell', () => {
 
   it('stays in the topic when an App page drawn there asks (its origin names the topic)', async () => {
     await act(async () => {
-      await applyExtensionHostAction({ origin: { pageId: null, extensionId: 'workspace', sessionId: null, tabId: 'widget:md', chatId: TOPIC }, action: { kind: 'openLinkTarget', target: { kind: 'file', itemId: ITEM } } });
+      await applyAppHostAction({ origin: { pageId: null, extensionId: 'workspace', sessionId: null, tabId: 'widget:md', chatId: TOPIC }, action: { kind: 'openLinkTarget', target: { kind: 'file', itemId: ITEM } } });
     });
     expect(opened).toHaveBeenCalledWith(TOPIC);
   });
@@ -156,7 +156,7 @@ describe('opening links in the chat shell', () => {
   });
 
   it("brings the file's own chat up when the open was asked nowhere (a banner, the OS)", async () => {
-    await act(async () => { await applyExtensionHostAction({ origin: null, action: { kind: 'openLinkTarget', target: { kind: 'file', itemId: ITEM } } }); });
+    await act(async () => { await applyAppHostAction({ origin: null, action: { kind: 'openLinkTarget', target: { kind: 'file', itemId: ITEM } } }); });
     expect(opened).toHaveBeenCalledWith(GROUP);
   });
 

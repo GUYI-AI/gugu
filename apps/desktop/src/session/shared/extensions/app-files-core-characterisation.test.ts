@@ -125,7 +125,7 @@ function fixture(grants: ('files:read' | 'files:write')[] = ['files:read', 'file
   const resolveFile = vi.fn<NonNullable<FilesPlatform['resolveFile']>>();
   const publishFile = vi.fn<NonNullable<FilesPlatform['publishFile']>>(async () => null);
   const files = createAppFiles({
-    account, hasCapability: (_extension, capability) => grants.includes(capability), sync,
+    account, hasCapability: (_app, capability) => grants.includes(capability), sync,
     identities, faces: async () => ({}),
     filesUrl: () => 'http://files.test', resolveFile, publishFile, warn: vi.fn(),
   });

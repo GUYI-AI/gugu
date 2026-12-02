@@ -21,9 +21,9 @@ function materialize(
     autonomy: null,
     promptBlocks: { platform: 'Fixture platform.' },
     packages: PRODUCT_CAPABILITY_PACKAGES,
-    extensionSkills: [],
-    extensionApps: [],
-    extensionServerOrigins: [],
+    appSkills: [],
+    apps: [],
+    appServerOrigins: [],
   }, context)
 }
 

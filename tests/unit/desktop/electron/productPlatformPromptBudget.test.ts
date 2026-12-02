@@ -9,7 +9,7 @@ import {
 import { GUGU_APPS_SEARCH_LINE, guguSessionSurfaceBlock } from '../../../../apps/desktop/electron/capability-bundle'
 import { z } from 'zod'
 import { listRowsSchema, agentStatusFilterSchema } from '../../../../apps/desktop/electron/mcp/list-window.mjs'
-import { EXTENSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
+import { APP_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
 import { TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
@@ -137,7 +137,7 @@ describe('tool usage belongs to schemas and assistant duplicates keep one owner'
   })
 
   it('keeps App mutation rules in app_install and leaves its game example intact', () => {
-    const install = EXTENSION_TOOL_DEFS.find(tool => tool.name === 'app_install')!
+    const install = APP_TOOL_DEFS.find(tool => tool.name === 'app_install')!
     expect(install.description).toContain('never edit installed files')
     expect(install.description).toContain('Switching an App on belongs to the person')
     expect(GUGU_APPS_SEARCH_LINE).not.toContain('Never edit')

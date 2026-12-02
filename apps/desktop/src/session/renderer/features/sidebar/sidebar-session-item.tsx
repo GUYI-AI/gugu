@@ -6,8 +6,8 @@ import { screenLayout } from '@renderer/app/screen-layout';
 import { blockKey } from '@/lib/sidebarJoinedGroups';
 import { AlertTriangle, LayoutGrid, PanelLeft, Sparkles } from '@/lib/icons'
 import { GitFork } from '@/lib/icons'
-import { LOCAL_HOST, useInstalledApps } from '@renderer/features/extensions/installed-extensions';
-import { spawnedByExtensionLabel as spawnedByExtensionLabelFor } from '@renderer/features/extensions/spawned-by-extension-label';
+import { LOCAL_HOST, useInstalledApps } from '@renderer/features/apps/installed-apps';
+import { spawnedByAppLabel as getSpawnedByAppLabel } from '@renderer/features/apps/spawned-by-app-label';
 import { useShellIdentity } from '@/lib/shellIdentity';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useRef } from 'react';
@@ -190,7 +190,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
 
   const launchedByAssistant = sidebarStore.launchedByAssistant(projectId, sessionId);
   const spawnedByExtensionId = row.spawnedByExtensionId;
-  const spawnedByExtensionLabel = spawnedByExtensionLabelFor({
+  const spawnedByAppLabel = getSpawnedByAppLabel({
     extensionId: spawnedByExtensionId,
     installedName: spawnedByExtensionId && installed.state === 'value'
       ? installed.value.appName(spawnedByExtensionId)
@@ -322,7 +322,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
           </TooltipContent>
         </Tooltip>
       ) : null}
-      {spawnedByExtensionLabel ? (
+      {spawnedByAppLabel ? (
         // behavior tab-extensions「agent 的可见与可控」:扩展起的会话,会话图上要能
         // 表示「由这个扩展发起」;扩展卸载后标记留存,显示为「由已卸载的扩展 X 发起」。
         // 形状照 fork 那条来 —— 前缀小图标 + hover 才出文字,不占这 28px 行的宽度。
@@ -334,7 +334,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
               </span>
             }
           />
-          <TooltipContent className="whitespace-nowrap">{spawnedByExtensionLabel}</TooltipContent>
+          <TooltipContent className="whitespace-nowrap">{spawnedByAppLabel}</TooltipContent>
         </Tooltip>
       ) : null}
     </>

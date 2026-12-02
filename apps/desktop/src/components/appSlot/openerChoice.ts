@@ -1,4 +1,4 @@
-import type { InstalledApps } from '../../session/renderer/features/extensions/installed-extensions'
+import type { InstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import { localizedManifestText } from '../../session/shared/extensions/catalog'
 import type { FileOpenerCandidate } from '../../session/shared/extensions/file-openers'
 

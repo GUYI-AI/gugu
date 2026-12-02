@@ -965,8 +965,8 @@ export function isValidExtensionId(value: string): boolean {
  */
 export type ExtensionTabKind = `${string}.${string}`;
 
-export function extensionTabKind(extensionId: string, tabName: string): ExtensionTabKind {
-  return `${extensionId}.${tabName}`;
+export function extensionTabKind(appId: string, tabName: string): ExtensionTabKind {
+  return `${appId}.${tabName}`;
 }
 
 export function parseExtensionTabKind(
@@ -974,11 +974,11 @@ export function parseExtensionTabKind(
 ): { extensionId: string; tabName: string } | null {
   const separator = kind.indexOf('.');
   if (separator === -1) return null;
-  const extensionId = kind.slice(0, separator);
+  const appId = kind.slice(0, separator);
   const tabName = kind.slice(separator + 1);
-  if (!EXTENSION_ID_PATTERN.test(extensionId)) return null;
+  if (!EXTENSION_ID_PATTERN.test(appId)) return null;
   if (!TAB_NAME_PATTERN.test(tabName)) return null;
-  return { extensionId, tabName };
+  return { extensionId: appId, tabName };
 }
 
 /**

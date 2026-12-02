@@ -84,10 +84,10 @@ import { ModalRenderer } from '@renderer/lib/modal/modal-renderer'
 import { modalStore } from '@renderer/lib/modal/modal-store'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
-import { installedExtensions } from '@renderer/features/extensions/installed-extensions'
+import { installedApps } from '@renderer/features/apps/installed-apps'
 
 // Nothing installed on this computer (the sidebar's rows name no App).
-installedExtensions.set(['local'], { extensions: [], invalid: [] } as never)
+installedApps.set(['local'], { extensions: [], invalid: [] } as never)
 
 let root: Root
 let host: HTMLDivElement

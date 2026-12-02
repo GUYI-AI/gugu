@@ -3,14 +3,14 @@
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { APP_REFERENCE_DOCS_URL, EXTENSION_GUIDE_TOPICS } from '../../src/session/shared/extensions/authoring-guide'
-import type { ExtensionPicture } from '../../src/session/shared/extensions/extension-check'
+import { APP_REFERENCE_DOCS_URL, APP_GUIDE_TOPICS } from '../../src/session/shared/extensions/authoring-guide'
+import type { AppPicture } from '../../src/session/shared/extensions/extension-check'
 import { assertMcpToolDescriptionWithinBudget, TOOL_OUTPUT_BYTE_BUDGET } from './mcp-tool-description-budget.mjs'
 
 /** 每篇指南的字节上限 = 一次工具输出的预算(为什么是 8 000 见 @@@tool-output-budget)。 */
 export const GUIDE_TOPIC_BYTE_BUDGET = TOOL_OUTPUT_BYTE_BUDGET
 
-export const GUIDE_TOPICS: readonly { topic: string; about: string; text: string; picture?: 'look' }[] = EXTENSION_GUIDE_TOPICS
+export const GUIDE_TOPICS: readonly { topic: string; about: string; text: string; picture?: 'look' }[] = APP_GUIDE_TOPICS
 
 /** Topics that left guide_read (MCP surface review 11-16), so an agent remembering one learns where it went. */
 const MOVED_TO_DOCS = ['apps-agents', 'apps-settings', 'apps-projection', 'apps-task-messages', 'apps-page-presentation', 'apps-page-files',
@@ -31,9 +31,9 @@ const GUIDE_DESCRIPTIONS = {
 
 // apps-ui 那张图:这一版的样子,由 main 在隐藏页里现画(extension-look-picture.ts)。只有能开隐藏页的宿主给得出 ——
 // 咕咕 server 上是 null,那篇指南就只有字(它的正文本来就自足)。进程级的一件事实,加载会话页模块时定一次(main.ts)。
-let lookPicture: (() => Promise<ExtensionPicture>) | null = null
+let lookPicture: (() => Promise<AppPicture>) | null = null
 
-export function setGuideLookPicture(take: (() => Promise<ExtensionPicture>) | null): void {
+export function setGuideLookPicture(take: (() => Promise<AppPicture>) | null): void {
   lookPicture = take
 }
 

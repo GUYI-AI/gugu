@@ -109,7 +109,8 @@ export function TerminalModelMenu({
     harnessCatalog.options,
     platformCatalog.models,
     providerId,
-    selectedOptionId ? platformModelIdFromOption(selectedOptionId) : null
+    selectedOptionId ? platformModelIdFromOption(selectedOptionId) : null,
+    selectedOptionId
   );
   const currentEffort =
     applied.effort !== undefined ? applied.effort : recordedEffort?.trim() || null;

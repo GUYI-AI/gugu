@@ -1,8 +1,8 @@
 import type { LibraryMcpProjectServer } from '@shared/mcp-library';
 import type { AppSkill, LibrarySkill, ProjectFolderReading, ProjectSkill } from '@shared/skill-library';
 import { join } from 'node:path';
-import { readExtensionSkills } from '../extensions/extension-skills';
-import { extensionsService } from '../extensions/extensions-root';
+import { readAppSkills } from '../apps/app-skills';
+import { appsService } from '../apps/apps-root';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { listPlugins } from '../agents/plugin-registry';
 import { mcpLibraryService } from '../mcp-library/service';
@@ -19,10 +19,10 @@ async function eachFolder<T>(projectId: string, read: (dir: string) => Promise<T
 
 /** The skills enabled Apps bring, read the way sessions read them (`readExtensionSkills`). */
 function enabledAppSkills(): AppSkill[] {
-  const service = extensionsService();
+  const service = appsService();
   return service.list().extensions
     .filter(({ manifest }) => manifest.contributes.skills && service.isEnabled(manifest.id))
-    .flatMap(({ manifest, rootDir }) => readExtensionSkills(manifest.id, join(rootDir, manifest.contributes.skills!), () => {})
+    .flatMap(({ manifest, rootDir }) => readAppSkills(manifest.id, join(rootDir, manifest.contributes.skills!), () => {})
       .map(({ name, description, dir }) => ({ extensionId: manifest.id, app: manifest.name, name, description, dir })));
 }
 

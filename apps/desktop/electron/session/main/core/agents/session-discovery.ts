@@ -8,6 +8,7 @@
 
 import type { CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins'
 import type { PluginRegistry } from '@gugu/session-shared/plugins'
+import { chatModel, customModelHarnessCapabilities, customModelOptionId, matchCustomModel, nativeModelMenuOptions, runtimeModelId, type CustomModelConnection } from '@gugu/session-core/models/custom-model'
 import { resolveActiveInstallation, type DependencyState, type HostDependency } from '@gugu/session-core/deps/runtime'
 import { platformNamespaceCollisions } from '@shared/platform-model-id'
 import { listPlugins } from './plugin-registry'
@@ -47,7 +48,7 @@ export type SessionModelChoice = HarnessModelChoice & {
    * 谁的额度。与 spawn 返回快照的 `model.source` 是同一套词,所以派活的一方读到 `gugu`,
    * 就知道 child 会按积分计费。
    *
-   * - `harness` —— 这家 harness 自己的模型,用户自己的 Key(BYOK)。`id` 是 harness 原生 id。
+   * - `harness` —— 用户自己的订阅或模型配置。`id` 是原生 id 或可直接传给 spawn 的连接引用。
    * - `gugu`    —— 咕咕平台模型,按积分计费。`id` 带 `platform:` 前缀。
    */
   source: 'harness' | 'gugu'
@@ -129,6 +130,7 @@ type SessionDiscoveryDeps = {
   ) => Promise<HarnessCatalogState>
   /** 咕咕平台模型那一组;宿主没装钩子 = 这一组缺席。 */
   getPlatformCatalog: typeof readPlatformCatalog
+  getCustomModels: () => Promise<CustomModelConnection[]>
 }
 
 function surfaceNames(provider: CLIAgentPluginProvider): SessionTransport[] {
@@ -274,7 +276,7 @@ function withoutPlatformNamespaceCollisions(
 }
 
 /** Resolve one harness's model catalog, preserving the catalog's explicit state semantics. */
-async function listModelsFrom(
+export async function listModelsFrom(
   deps: SessionDiscoveryDeps,
   harnessId: string,
   options: { force?: boolean; transport: SessionTransport },
@@ -284,27 +286,31 @@ async function listModelsFrom(
   if (!provider) throw new Error(`Unknown harness '${harnessId}'`)
 
   const version = deps.manager.get(harnessId)?.version ?? null
-  const [catalog, platform] = await Promise.all([
+  const [catalog, platform, connections] = await Promise.all([
     deps.getModelCatalog(harnessId, {
       leg: surfaceOfTransport(options.transport),
       harnessVersion: version,
       ...(options.force ? { force: true } : {}),
     }),
     platformGroupFrom(deps, harnessId, options.transport),
+    deps.getCustomModels(),
   ])
   const harness = harnessGroup(provider, catalog)
+  const native = nativeModelMenuOptions(harnessId, connections, harness.models) ?? []
+  const { modelProtocols: protocols, customModel } = customModelHarnessCapabilities(harnessId, provider.capabilities.sessionBundle)
+  const custom = connections.filter(connection => connection.keySaved).flatMap(connection => connection.models.filter(chatModel)
+    .filter(model => !matchCustomModel({ connection, modelId: model.id, harness: harnessId, nativeProtocol: protocols[0], protocols,
+      convertFrom: customModel?.convertFrom ?? [] }).reason)
+    .map(model => ({ id: customModelOptionId({ connectionId: connection.id, modelId: model.id }), name: model.label || model.id,
+      description: connection.name, source: 'harness' as const })))
+  const models = [...withoutPlatformNamespaceCollisions(native, harnessId).map(model => ({ ...model, source: 'harness' as const })), ...custom, ...platform.models]
+  const selected = models.filter(model => model.source === 'harness' && runtimeModelId(model.id) === harness.selected)
 
   return {
     harness_id: harnessId,
     transport: options.transport,
-    models: [
-      ...withoutPlatformNamespaceCollisions(harness.models, harnessId).map((model) => ({
-        ...model,
-        source: 'harness' as const,
-      })),
-      ...platform.models,
-    ],
-    selected: harness.selected,
+    models,
+    selected: selected.find(model => model.id === harness.selected)?.id ?? (selected.length === 1 ? selected[0].id : null),
     efforts: harness.efforts,
     selected_effort: harness.selectedEffort,
     harness_catalog: harness.meta,
@@ -433,5 +439,6 @@ async function loadDesktopDiscoveryDeps(): Promise<SessionDiscoveryDeps> {
       })
     },
     getPlatformCatalog: readPlatformCatalog,
+    getCustomModels: async () => (await import('./custom-models')).listCustomModels(),
   }
 }

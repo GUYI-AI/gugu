@@ -61,9 +61,9 @@ import { scheduleSlotShown, SessionScheduleSlot } from '../session-schedule-chip
 import { sessionComposerFrameLiftClassName, sessionComposerTrayClassName, sessionComposerTrayStyle } from '../session-composer-styles';
 import { useSessionSchedules } from '@renderer/features/automations/use-session-schedules';
 import { toComposerPermission } from './composer-permission';
-import { useHostAskBand } from '@renderer/features/extensions/use-session-host-ask';
-import { SessionHostQuestion } from '@renderer/features/extensions/session-host-question';
-import { SessionPasswordRequest } from '@renderer/features/extensions/session-password-request';
+import { useHostAskBand } from '@renderer/features/apps/use-session-host-ask';
+import { SessionHostQuestion } from '@renderer/features/apps/session-host-question';
+import { SessionPasswordRequest } from '@renderer/features/apps/session-password-request';
 import { useComposerAttachActions, useComposerAttachments } from './use-composer-attachments';
 import { useComposerMentions, useComposerSlashItems } from './use-composer-mentions';
 import { useAgents } from '@renderer/lib/stores/use-agents';
@@ -572,7 +572,8 @@ export const ComposerForStore = observer(function ComposerForStore({
     () => Object.keys(store.modelOptions ?? startupOwnOptions ?? {}),
     [store.modelOptions, startupOwnOptions]
   );
-  const merged = useComposerModelOptions(ownTier, platformCatalog.models, providerId, runningPlatformModel);
+  const merged = useComposerModelOptions(ownTier, platformCatalog.models, providerId, runningPlatformModel,
+    composerSelectedOptionId({ platformModel: runningPlatformModel, model: store.model, customModel: runningCustomModel }));
 
   const planForOption = useCallback((id: string) => planModelSwitch({
     selection: composerModelSelection(id),

@@ -19,7 +19,7 @@ import type { AgentPayload } from '@shared/core/agents/agent-payload'
 import { AppConnectionListPlaceholder } from '@/components/connections/AppConnectionHero'
 import { AGENT_MARKET_CATEGORIES, agentMarketCategoryOf, type AgentMarketCategory } from '@shared/extensions/catalog'
 import { queryScore } from '@shared/extensions/query-score'
-import { marketAgentDescription } from '@renderer/features/extensions/panel/market-agent-description'
+import { marketAgentDescription } from '@renderer/features/apps/panel/market-agent-description'
 import { LibraryHostProvider, useLibraryHost } from '@renderer/features/library/library-host'
 import { compareAgents, isInstalledAgent } from '@renderer/features/settings/agents-page/agent-order'
 import { InstallSection } from '@renderer/features/settings/agents-page/InstallSection'
@@ -42,7 +42,7 @@ export const PhoneMarketAgents = observer(function PhoneMarketAgents({ device, t
   const [category, setCategory] = useState<Category>('all')
   const [detail, setDetail] = useState<AgentPayload | null>(null)
   const choices = (['all', ...AGENT_MARKET_CATEGORIES] as const).map(value => ({
-    value, label: value === 'all' ? t('phoneMarket.all') : translate(`extensions.agentCategory.${value}`),
+    value, label: value === 'all' ? t('phoneMarket.all') : translate(`apps.agentCategory.${value}`),
   }))
   return <div className="phone-market" data-testid={installed ? 'phone-market-installed-agents' : 'phone-market-agents'}>
     {!installed && <PhoneMarketFilters<Category> search={t('phoneMarket.searchAgents')} query={query} onQueryChange={setQuery}
@@ -95,7 +95,7 @@ function AgentRows({ query, category, targets, installed, onOpen }: {
   if (agents.state !== 'value') {
     if (host.remote?.online === false) return <SettingsNote role="status">{t('phoneMarket.deviceOffline')}</SettingsNote>
     if (agents.state === 'error') return <SettingsNote tone="danger" role="alert">{t('phoneMarket.agentUnavailable')}
-      <Button size="sm" onClick={retryOf(agents)}>{translate('extensions.retry')}</Button>
+      <Button size="sm" onClick={retryOf(agents)}>{translate('apps.retry')}</Button>
     </SettingsNote>
     return <AppConnectionListPlaceholder />
   }
@@ -132,7 +132,7 @@ function PhoneMarketAgentDetail({ agent, targets, onClose }: { agent: AgentPaylo
   const { translate, locale } = useSessionMessages()
   const [choosing, setChoosing] = useState(false)
   const rows = usePhoneAgentInstallTargets(agent.id, targets)
-  const category = translate(`extensions.agentCategory.${agentMarketCategoryOf(agent.id)}`)
+  const category = translate(`apps.agentCategory.${agentMarketCategoryOf(agent.id)}`)
   return <Sheet fullScreenMobile onClose={onClose} ariaLabel={agent.name} testId="phone-market-agent-detail">
     <AgentPane name={agent.name} onClose={onClose}>
       <PhoneMarketRow name={agent.name} description={agent.publisher && vendorName(agent.publisher)}
