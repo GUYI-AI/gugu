@@ -156,3 +156,12 @@ export function failureText(message: string, translate: Translate, modelName?: s
   if (reason) return guguReasonText(reason, translate, modelName);
   return safeFailureLine(message) || guguReasonText('service-unavailable', translate);
 }
+
+/**
+ * What a session that could not start says: a Gugu-side reason or a repairable assistant file the same as failureText;
+ * anything else is the error exactly as it was raised, paths and all (owner 12-02 msg:d7980b6d, msg:54458bdc).
+ */
+export function startFailureText(message: string, translate: Translate): string {
+  if (failureReason(message) || assistantFileFailure(message)) return failureText(message, translate);
+  return message.trim() || guguReasonText('service-unavailable', translate);
+}
