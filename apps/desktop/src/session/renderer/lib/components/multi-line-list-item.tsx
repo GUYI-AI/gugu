@@ -11,17 +11,15 @@ import { cn } from '@renderer/utils/utils';
  */
 export function MultiLineListItem({
   children,
-  className,
 }: {
   children: React.ReactNode;
-  className?: string;
 }) {
   return (
     <div className="flex flex-col gap-2 py-1">
       <div
         className={cn(
           'flex relative items-start gap-3 rounded-lg p-3 py-4 hover:bg-row-hover group',
-          className
+          'py-3'
         )}
       >
         {children}

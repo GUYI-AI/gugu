@@ -167,7 +167,6 @@ export const CreatePrModal = observer(function CreatePrModal({
           <BranchDisplay
             label={translate('pr.headBranch')}
             branchName={branchName}
-            className="rounded-sm"
           />
           {targetRemotes.length > 1 && targetRemote ? (
             <Select value={targetRemote.remote.name} onValueChange={handleTargetRemoteChange}>

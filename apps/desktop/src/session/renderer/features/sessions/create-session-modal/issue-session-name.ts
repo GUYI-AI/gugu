@@ -2,8 +2,7 @@ import { normalizeSessionName } from '@renderer/utils/sessionNames';
 import type { LinkedIssue } from '@shared/core/linked-issue';
 
 export function getIssueSessionName(
-  issue: LinkedIssue | null | undefined,
-  options?: { preserveCapitalization?: boolean }
+  issue: LinkedIssue | null | undefined
 ): string | null {
   if (!issue) {
     return null;
@@ -14,6 +13,6 @@ export function getIssueSessionName(
     return null;
   }
 
-  const normalized = normalizeSessionName(branchName.replace(/\//g, '-'), options);
+  const normalized = normalizeSessionName(branchName.replace(/\//g, '-'));
   return normalized || null;
 }

@@ -4,15 +4,14 @@ import { cn } from '@renderer/utils/utils';
 interface BranchDisplayProps {
   label: string;
   branchName: string;
-  className?: string;
 }
 
-export function BranchDisplay({ label, branchName, className }: BranchDisplayProps) {
+export function BranchDisplay({ label, branchName }: BranchDisplayProps) {
   return (
     <div
       className={cn(
         'flex w-full items-center gap-2 justify-between p-2 opacity-60 cursor-not-allowed',
-        className
+        'rounded-sm'
       )}
     >
       <div className="flex flex-col gap-0.5 text-left text-sm">

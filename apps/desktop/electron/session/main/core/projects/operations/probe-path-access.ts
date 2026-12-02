@@ -24,13 +24,10 @@ type PathAccessProbe =
   | { kind: 'blocked' }
   | { kind: 'failed'; message: string };
 
-export async function probePathAccess(
-  path: string,
-  timeoutMs: number = PATH_ACCESS_PROBE_TIMEOUT_MS
-): Promise<PathAccessProbe> {
+export async function probePathAccess(path: string): Promise<PathAccessProbe> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const budget = new Promise<'blocked'>((resolve) => {
-    timer = setTimeout(() => resolve('blocked'), timeoutMs);
+    timer = setTimeout(() => resolve('blocked'), PATH_ACCESS_PROBE_TIMEOUT_MS);
   });
 
   try {
