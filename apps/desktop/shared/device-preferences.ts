@@ -25,6 +25,8 @@ export type DevicePreferences = {
   confirmBeforeCancelAndSend: boolean
   composerListeningHint: boolean
   composerMentionHint: boolean
+  /** null = not initialized yet; existing installations start on, fresh installations off. */
+  groupDetailsEntryHint: boolean | null
   /** Legacy: read only to carry an earlier device's "Got it" onto the account (lib/composerNotificationIntro); never written. */
   composerListeningIntroSeen: boolean
 }
@@ -41,6 +43,7 @@ export const DEVICE_PREFERENCES_FACTORY: DevicePreferences = {
   confirmBeforeCancelAndSend: true,
   composerListeningHint: true,
   composerMentionHint: true,
+  groupDetailsEntryHint: null,
   composerListeningIntroSeen: false,
 }
 
@@ -109,6 +112,11 @@ export const STORED_PREFERENCES = {
     key: 'gugu.composer.mention-hint',
     read: (raw) => ({ composerMentionHint: raw !== 'false' }),
     write: (p) => String(p.composerMentionHint),
+  },
+  groupDetailsEntryHint: {
+    key: 'gugu.group-details.entry-hint',
+    read: (raw) => raw === 'true' || raw === 'false' ? { groupDetailsEntryHint: raw === 'true' } : undefined,
+    write: (p) => String(p.groupDetailsEntryHint),
   },
   composerListeningIntroSeen: {
     key: 'gugu.composer.listening-intro-seen',
