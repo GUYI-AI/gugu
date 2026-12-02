@@ -41,6 +41,17 @@ export function completeAttachmentCreation(key: string, request: SessionCreateAt
   if (attempt?.request === request && attempt.result?.attachmentDraft.state === 'admitted') attempts.delete(key)
 }
 
+function hasConflictingAttachmentAttempt(
+  attempt: Attempt,
+  ownerId: string,
+  deviceId: string,
+  request: SessionpageSessionCreateRequest,
+  files: readonly CreationFile[],
+): boolean {
+  return attempt.ownerId !== ownerId || attempt.deviceId !== deviceId || attempt.input !== intent(request)
+    || attempt.files.length !== files.length || attempt.files.some((entry, index) => entry.id !== files[index]?.id || entry.file !== files[index]?.file)
+}
+
 /** Creates once, places every file in that task's real DM, then asks the host to verify and admit the stable first turn. */
 export function submitAttachmentCreation({ key, ownerId, deviceId, request, files, ports }: {
   key: string; ownerId: string; deviceId: string; request: SessionpageSessionCreateRequest
@@ -48,8 +59,7 @@ export function submitAttachmentCreation({ key, ownerId, deviceId, request, file
 }): Promise<Receipt> {
   let attempt = attempts.get(key)
   if (attempt) {
-    if (attempt.ownerId !== ownerId || attempt.deviceId !== deviceId || attempt.input !== intent(request)
-      || attempt.files.length !== files.length || attempt.files.some((entry, index) => entry.id !== files[index]?.id || entry.file !== files[index]?.file)) {
+    if (hasConflictingAttachmentAttempt(attempt, ownerId, deviceId, request, files)) {
       return Promise.reject(Object.assign(new Error('The previous attachment task is still pending; retry its original device, options and files'), { code: 'creation_attachments_pending' }))
     }
     if (attempt.running) return attempt.running
@@ -91,9 +101,7 @@ export function submitAttachmentCreation({ key, ownerId, deviceId, request, file
     const admitted = await ports.admit({ conversationId: created.conversationId, clientRequestId: original.clientRequestId,
       initialMessageId: original.initialMessageId, placements })
     assertCreationAttachmentReceipt(original, admitted)
-    if (admitted.attachmentDraft.state !== 'admitted' || admitted.conversationId !== created.conversationId
-      || admitted.projectId !== created.projectId || admitted.attachmentTarget.agentUserId !== created.attachmentTarget.agentUserId
-      || admitted.attachmentTarget.chatId !== created.attachmentTarget.chatId) throw Object.assign(new Error('The host did not admit this task’s original attachment turn'), { code: 'creation_attachments_unconfirmed' })
+    assertOriginalAttachmentAdmission(created, admitted)
     retained.result = admitted
     return { request: original, result: admitted }
   }
@@ -101,4 +109,10 @@ export function submitAttachmentCreation({ key, ownerId, deviceId, request, file
   retained.running = running
   void running.finally(() => { if (retained.running === running) retained.running = undefined }).catch(() => {})
   return running
+}
+
+function assertOriginalAttachmentAdmission(created: SessionCreateAttachmentDraftResult, admitted: SessionCreateAttachmentDraftResult) {
+  if (admitted.attachmentDraft.state !== 'admitted' || admitted.conversationId !== created.conversationId
+    || admitted.projectId !== created.projectId || admitted.attachmentTarget.agentUserId !== created.attachmentTarget.agentUserId
+    || admitted.attachmentTarget.chatId !== created.attachmentTarget.chatId) throw Object.assign(new Error('The host did not admit this task’s original attachment turn'), { code: 'creation_attachments_unconfirmed' })
 }

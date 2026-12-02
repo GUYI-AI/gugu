@@ -280,6 +280,23 @@ describe('cliLoginStart —— 一次连接只收拾自己', () => {
 });
 
 describe('authorization activity reported by the account', () => {
+  it('releases account activity when installation is rejected before starting a login', async () => {
+    const service = new IntegrationConnectionService();
+    const installation = Promise.withResolvers<unknown>();
+    fake.install = installation;
+    const activity: boolean[] = [];
+    service.onAuthorizationActivityChange(() => activity.push(service.hasPendingAuthorizations()));
+    const started = start(service);
+    expect(activity).toEqual([true]);
+    installation.reject(new Error('permission denied'));
+    await expect(started).resolves.toEqual({
+      success: false, error: hostCatalog('zh-CN').sessionHost.integrations.permissionDenied,
+    });
+    expect(activity).toEqual([true, false]);
+    expect(fake.runs).toEqual([]);
+    expect(fake.records.size).toBe(0);
+  });
+
   it('stays busy while waiting beyond seven minutes without requiring result polling', async () => {
     const service = new IntegrationConnectionService();
     const activity: boolean[] = [];

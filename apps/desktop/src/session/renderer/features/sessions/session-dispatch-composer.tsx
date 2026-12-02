@@ -20,7 +20,7 @@ import { machineRegistry } from '@renderer/lib/machine-routing';
 import { composerDrafts } from './composer-drafts';
 import { ComposerTray } from './composer-tray';
 import { implicitSessionHome } from './implicit-session-home-project';
-import { NewSessionComposer } from './new-session-page';
+import { NewSessionComposer } from './new-session-composer';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName } from './session-composer-styles';
 import { cancelComposerVerb, composerVerbLook, sessionDispatchDraftKey } from './composer-verb-tag';
 import { machineComposerProps } from './use-machine-create-target';
