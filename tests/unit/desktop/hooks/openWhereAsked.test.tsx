@@ -118,6 +118,16 @@ describe('opening links in the chat shell', () => {
     } finally { lookup.mockRestore(); }
   });
 
+  it('still opens a joined conversation when the topic lookup fails', async () => {
+    const id = '50000000-0000-4000-8000-000000000005';
+    const lookup = vi.spyOn(readableTopic, 'reread').mockRejectedValue(new Error('read failed'));
+    readChat.mockResolvedValue({ ...chats[0]!, id });
+    try {
+      await openLinkTarget({ kind: 'chat', chatId: id });
+      expect(openChat).toHaveBeenCalledWith(id, false);
+    } finally { lookup.mockRestore(); }
+  });
+
   it('keeps a missing reference distinct from a failed identity read', async () => {
     const id = '50000000-0000-4000-8000-000000000005';
     const failure = new Error('read failed');

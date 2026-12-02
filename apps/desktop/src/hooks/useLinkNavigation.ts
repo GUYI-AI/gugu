@@ -258,12 +258,20 @@ async function openServerLoginTarget(target: Extract<LinkTarget, { kind: 'server
 
 class UnavailableChatReference extends Error {}
 
+async function readUnlistedChat(chatId: string, state: LinkNavigationState): Promise<ChatItem | undefined> {
+  // A topic's identity and a joined conversation's inbox row are independent reads. Either can identify the target.
+  let topicReadError: unknown
+  const topic = await readableTopic.reread(chatId).catch((error: unknown) => { topicReadError = error })
+  const chat = topic ?? await state.readChat(chatId)
+  if (!chat && topicReadError) throw topicReadError
+  return chat
+}
+
 async function openChatTarget(
   target: Extract<LinkTarget, { kind: 'chat' }>, state: LinkNavigationState, isCurrent: () => boolean,
 ): Promise<undefined> {
   const chatId = resolveChatId(target.chatId) ?? target.chatId
-  // A topic can already be readable while its inbox row is still loading. Its identity is enough to open it.
-  const chat = state.chats().find((row) => row.id === chatId) ?? await readableTopic.reread(chatId) ?? await state.readChat(chatId)
+  const chat = state.chats().find((row) => row.id === chatId) ?? await readUnlistedChat(chatId, state)
   if (!chat) throw new UnavailableChatReference('Conversation reference is unavailable')
   if (target.messageId) {
     const message = await chatService.getMessageById(target.messageId, state.ownerId)
