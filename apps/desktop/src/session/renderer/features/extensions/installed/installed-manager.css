@@ -155,13 +155,13 @@
   white-space: nowrap;
 }
 .gg-installed-group:first-child { margin-top: 0; }
-/* #1800 An Imported source (owner msg:2eed1d6f): one flat heading row over a thin rule, never a box (owner msg:7a8551fa). */
+/* #1800 An Imported source (owner msg:2eed1d6f): one flat heading row, told apart by itself and its spacing — no box
+   (msg:7a8551fa), no rule under it (msg:9c19d39f). */
 .gg-installed-fold {
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
   min-height: 40px;
-  border-bottom: 1px solid var(--border-subtle);
 }
 .gg-installed-fold-toggle {
   display: flex;

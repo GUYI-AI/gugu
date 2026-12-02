@@ -78,7 +78,7 @@ function ItemTile({ item, layout, selected, managing, onSelect }: {
 
 /**
  * A group drawn as a foldable heading (the Skills page's Imported sources, owner msg:2eed1d6f): one flat row — fold arrow,
- * `title`, how many rows, `aside` on the right — over a thin rule; folded until opened or a search matches in it. `lead`:
+ * `title`, how many rows, `aside` on the right; folded until opened or a search matches in it. `lead`:
  * a caption once above it (the first of a run of such groups). ❌ A box per group (owner msg:7a8551fa).
  */
 export type InstalledGroupHead = { title: string; lead?: string; aside?: ReactNode }
