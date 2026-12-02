@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readComposerVerb, setComposerVerb, takeComposerCarry } from '@/lib/composerVerbBridge';
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts';
 import { taskDispatchDraftKey } from '@renderer/features/sessions/composer-verb-tag';
-import { navigateToGroupRoot, showGroupOnScreen } from './screen-layout-actions';
+import { leaveCreationWithGroup, navigateToGroupRoot, showGroupOnScreen } from './screen-layout-actions';
+import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
+import { projectDraftKey } from '@renderer/features/sessions/composer-drafts';
 import { screenLayout } from './screen-layout';
 import { returnToChatOnScreen } from '@renderer/features/chats/open-chat';
 // Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
@@ -43,5 +45,47 @@ describe('the group itself is its timeline', () => {
     setComposerVerb('g1', 'task', '', creating);
     returnToChatOnScreen('g1');
     expect(readComposerVerb('g1')).toBeNull();
+  });
+});
+
+describe('leaving the group ends the creation started in it', () => {
+  afterEach(() => {
+    for (const id of ['g1', 'g2']) setComposerVerb(id, null);
+    composerDrafts.discard(taskDispatchDraftKey('g1'));
+    composerDrafts.discard(projectDraftKey('p1'));
+    screenLayout.replaceWith(null);
+    vi.restoreAllMocks();
+  });
+
+  it('switching to another conversation and back shows the chat; the words wait in the draft for the next 「创建 Agent」', () => {
+    const stop = leaveCreationWithGroup();
+    showGroupOnScreen('g1');
+    setComposerVerb('g1', 'task', '', creating);
+    composerDrafts.set(taskDispatchDraftKey('g1'), 'look at the failing test');
+    showGroupOnScreen('g2');
+    showGroupOnScreen('g1');
+    expect(readComposerVerb('g1')).toBeNull();
+    expect(composerDrafts.get(taskDispatchDraftKey('g1'))).toBe('look at the failing test');
+    // 「创建 Agent」 again: the creation is back, with the words.
+    setComposerVerb('g1', 'task', '', creating);
+    expect(readComposerVerb('g1')).toBe('task');
+    expect(composerDrafts.get(taskDispatchDraftKey('g1'))).toBe('look at the failing test');
+    stop();
+  });
+
+  it("a project's group: leaving its block ends the new task (no floating folder card on return); the group's own block is not leaving", () => {
+    vi.spyOn(accountProjectsStore, 'projectOfLocal').mockImplementation((id: string) => (id === 'p1' ? { chatId: 'g1' } : undefined) as ReturnType<typeof accountProjectsStore.projectOfLocal>);
+    const stop = leaveCreationWithGroup();
+    screenLayout.show({ kind: 'project', projectId: 'p1' });
+    setComposerVerb('g1', 'task');
+    composerDrafts.set(projectDraftKey('p1'), 'half a task');
+    // The group's 「创建 Agent」 shows the same group as a conversation block: still on screen, the creation stays.
+    showGroupOnScreen('g1');
+    expect(readComposerVerb('g1')).toBe('task');
+    screenLayout.show({ kind: 'project', projectId: 'p1' });
+    showGroupOnScreen('g2');
+    expect(readComposerVerb('g1')).toBeNull();
+    expect(composerDrafts.get(projectDraftKey('p1'))).toBe('half a task');
+    stop();
   });
 });
