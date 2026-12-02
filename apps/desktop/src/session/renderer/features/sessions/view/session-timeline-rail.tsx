@@ -1,6 +1,7 @@
 import { metadataSeparator } from '@/i18n/format'
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from '@renderer/lib/ui/preview-card';
+import { HoverCard } from '@/components/ui/HoverCard';
+import { useProbedRef } from '@/lib/overlayOcclusion';
 import { cn } from '@renderer/utils/utils';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import {
@@ -132,6 +133,7 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
   onJump: (anchorItemId: string) => void;
 }) {
   const { translate } = useSessionMessages();
+  const previewRef = useProbedRef<HTMLDivElement>('session-preview-card');
   const spansMany = to > from;
   const label = senderLabel(turn.sender, chat, translate);
   const range = translate('task.timelineTurnRange', { from, to });
@@ -147,8 +149,9 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
     ? translate('task.jumpToDelivery', { sender: label, prompt: [...turn.prompt].slice(0, 50).join('') })
     : translate('task.jumpToTurn', { prompt: [...turn.prompt].slice(0, 50).join('') });
   return (
-    <PreviewCard>
-      <PreviewCardTrigger
+    <HoverCard.Root>
+      <HoverCard.Trigger
+        data-slot="preview-card-trigger"
         delay={100}
         closeDelay={100}
         render={
@@ -179,28 +182,32 @@ const TimelineTick = memo(function TimelineTick({ turn, chat, from, to, delivere
           )}
           style={{ width, height: PILL_WIDTH }}
         />
-      </PreviewCardTrigger>
-      <PreviewCardContent side="right" sideOffset={8} className="w-72">
-        <div
-          data-slot="preview-sender"
-          className={cn(
-            'flex items-center gap-1 text-xs',
-            // 同一条法:delivered 是来源,不是活的,不拿蓝 —— 用墨深浅(见上方 tone)。
-            delivered ? 'text-foreground' : 'text-foreground-muted'
-          )}
-        >
-          {delivered && <span aria-hidden="true" className="size-1.5 rounded-full bg-foreground" />}
-          <span className="truncate">{label}</span>
-          {/* 这一格代表多轮时才写出轮次区间:一格一轮的会话不该多出一行没用的元信息。 */}
-          {spansMany && (
-            <span data-slot="preview-range" className="ml-auto shrink-0 tabular-nums">
-              {range}
-            </span>
-          )}
-        </div>
-        <p className="line-clamp-2 text-sm font-medium">{turn.prompt}</p>
-        {turn.reply && <p className="line-clamp-4 text-xs text-foreground-muted">{turn.reply}</p>}
-      </PreviewCardContent>
-    </PreviewCard>
+      </HoverCard.Trigger>
+      <HoverCard.Portal>
+        <HoverCard.Positioner align="center" side="right" sideOffset={8}>
+          <HoverCard.Popup ref={previewRef} data-slot="preview-card-content" surfaceClassName="flex w-72 flex-col gap-1 p-3">
+            <div
+              data-slot="preview-sender"
+              className={cn(
+                'flex items-center gap-1 text-xs',
+                // 同一条法:delivered 是来源,不是活的,不拿蓝 —— 用墨深浅(见上方 tone)。
+                delivered ? 'text-foreground' : 'text-foreground-muted'
+              )}
+            >
+              {delivered && <span aria-hidden="true" className="size-1.5 rounded-full bg-foreground" />}
+              <span className="truncate">{label}</span>
+              {/* 这一格代表多轮时才写出轮次区间:一格一轮的会话不该多出一行没用的元信息。 */}
+              {spansMany && (
+                <span data-slot="preview-range" className="ml-auto shrink-0 tabular-nums">
+                  {range}
+                </span>
+              )}
+            </div>
+            <p className="line-clamp-2 text-sm font-medium">{turn.prompt}</p>
+            {turn.reply && <p className="line-clamp-4 text-xs text-foreground-muted">{turn.reply}</p>}
+          </HoverCard.Popup>
+        </HoverCard.Positioner>
+      </HoverCard.Portal>
+    </HoverCard.Root>
   );
 });

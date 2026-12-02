@@ -55,4 +55,10 @@ function Popup({
   )
 }
 
-export const HoverCard = { Root: PreviewCardPrimitive.Root, Portal, Positioner, Popup }
+export const HoverCard = {
+  Root: PreviewCardPrimitive.Root,
+  Trigger: PreviewCardPrimitive.Trigger,
+  Portal,
+  Positioner,
+  Popup,
+}
