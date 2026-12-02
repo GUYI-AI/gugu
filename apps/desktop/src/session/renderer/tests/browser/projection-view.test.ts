@@ -153,6 +153,23 @@ describe('shared projection surface in Chromium', () => {
     expect(s.packets).toHaveLength(count);
   });
 
+  it('sends wheel input only over the visible picture and preserves its position and modifiers', async () => {
+    const s = await setup();
+    await s.paint();
+    const image = s.root.querySelector('img')!;
+    const rect = image.getBoundingClientRect();
+    const wheel = (x: number, y: number) => new WheelEvent('wheel', {
+      bubbles: true, cancelable: true, clientX: x, clientY: y,
+      deltaX: 3, deltaY: 17, shiftKey: true,
+    });
+    expect(image.dispatchEvent(wheel(rect.left + 200, rect.top + 12))).toBe(true);
+    expect(s.packets.filter(packet => packet.type === 'input')).toEqual([]);
+    expect(image.dispatchEvent(wheel(rect.left + 200, rect.top + 200))).toBe(false);
+    await vi.waitFor(() => expect(s.packets.filter(packet => packet.type === 'input')).toEqual([
+      expect.objectContaining({ input: { kind: 'wheel', x: 0.5, y: 0.5, deltaX: 3, deltaY: 17, modifiers: ['shift'] } }),
+    ]));
+  });
+
   it('commits IME and paste once, without forwarding the local paste shortcut', async () => {
     const s = await setup();
     await s.paint();
