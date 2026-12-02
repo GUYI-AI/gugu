@@ -13,6 +13,7 @@ import { nativeTextSelection } from './nativeTextSelection'
 import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'
 import { iosCalendarPermissionsAvailable } from '../mobile/ios-calendar/iosCalendarPermissionsAvailability'
 import { iosOwnerSnapshotEntry } from './mobileRuntimeRegistry'
+import { readIOSAppVersion } from './iosAppVersion'
 
 const push = registerPlugin<{
   requestAuthorization(input: { expectedBinding: IOSOwnerBinding }): Promise<{ visibleAlertsAllowed: boolean }>
@@ -59,7 +60,7 @@ export const iosPlatform: AppPlatform = {
     return () => { active = false; void handle.then(value => value.remove()).catch(lifecycleError) }
   },
   saveFile: saveToDevice,
-  getAppVersion: async () => (await App.getInfo()).version,
+  getAppVersion: async () => readIOSAppVersion(),
   writeClipboardText: async (string) => { await Clipboard.write({ string }) },
   subscribeAppForeground(listener, onError) {
     let active = true
