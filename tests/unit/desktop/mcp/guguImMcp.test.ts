@@ -2675,7 +2675,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       item_id: W_FILE, version: 3, chat_id: chatId, message_id: sent.message_id.slice(4),
       sender_user_id: 'agent-1', to_user_ids: [], thread_root_id: null, caption: 'a caption',
     })
-    expect(sent).toMatchObject({ status: 'sent', file_name: 'deck.pdf', link: `gugu-file://${W_FILE}`, size_bytes: 123 })
+    expect(sent).toMatchObject({ status: 'sent', file_name: 'deck.pdf', file: `gugu-file://${W_FILE}?v=3`, size_bytes: 123 })
     expect(sent).not.toHaveProperty('version')
   })
 
@@ -2710,7 +2710,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(publishFile).toHaveBeenCalledWith(chatId, {
       name: 'held.pdf', path: realpathSync(path), size: 4, contentType: 'application/pdf',
     }, 'agent-1', expect.objectContaining({ message_id: sent.message_id.slice(4), file_name: 'held.pdf' }), undefined, null)
-    expect(sent).toMatchObject({ status: 'sent', file_name: 'held.pdf', link: `gugu-file://${W_FILE}` })
+    expect(sent).toMatchObject({ status: 'sent', file_name: 'held.pdf', file: `gugu-file://${W_FILE}?v=2` })
     expect(h.attachmentRequests).toEqual([])
   })
 

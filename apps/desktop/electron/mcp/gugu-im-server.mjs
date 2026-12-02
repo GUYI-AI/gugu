@@ -2692,7 +2692,7 @@ function savedDownloadDetails(saved, item) {
     ...(item ? {
       link: groupFileLink(item.itemId),
       ...(item.stamp ? { file: groupFileLink(item.itemId, { stamp: item.stamp }) } : {}),
-      next: attachmentFolderLine(item.itemId, item.stamp),
+      next: attachmentFolderLine(item.itemId, item.version, item.stamp),
     } : {}),
   }
 }
@@ -2770,13 +2770,10 @@ function attachmentNameOf(message) {
   return parseAttachmentContent(String(message.content ?? ''), message)?.fileName ?? null
 }
 
-/**
- * 历史 / 搜索的一行:附件指着的群文件夹文件写成它的 link(给人看的,文件现在的样子),替掉两列裸 id。这条消息当时带的那一版
- * 由 message_download_file {source_message_id} 读,agent 不需要版本号。
- */
+/** 历史 / 搜索的一行:附件指着的群文件夹文件写成那一版的只读快照链接(?v=,owner 12-02 msg:37906b69),替掉两列裸 id。 */
 function withFolderFile(row) {
-  const { file_item_id: itemId, file_version: _version, ...rest } = row
-  return typeof itemId === 'string' ? { ...rest, link: groupFileLink(itemId) } : rest
+  const { file_item_id: itemId, file_version: version, ...rest } = row
+  return typeof itemId === 'string' && Number.isInteger(version) ? { ...rest, file: groupFileLink(itemId, { version }) } : rest
 }
 
 /** message_send's file, for your owner: the folder file is saved here first, since an owner notification keeps a task-file snapshot. */
@@ -2853,7 +2850,9 @@ function publishAttachmentMessage(local, args, deps, refused, { chatId, messageI
 }
 
 function sentAttachmentFields(message) {
-  const pinned = typeof message.file_item_id === 'string' ? { link: groupFileLink(message.file_item_id) } : {}
+  // The message's attachment: that version's read-only snapshot link, as every message attachment reads (withFolderFile).
+  const pinned = typeof message.file_item_id === 'string' && Number.isInteger(message.file_version)
+    ? { file: groupFileLink(message.file_item_id, { version: message.file_version }) } : {}
   // Size and type let the task timeline draw the same file card as the chat (sentMessageOf), without reading the row back.
   const sent = parseAttachmentContent(String(message.content ?? ''), message)
   const card = sent ? { size_bytes: sent.sizeBytes, mime_type: sent.mimeType, ...(typeof message.file_blob_id === 'string' ? { file_blob_id: message.file_blob_id } : {}) } : {}

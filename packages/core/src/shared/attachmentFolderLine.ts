@@ -2,19 +2,20 @@ import { attachmentEnvelope } from './ui/attachmentModels'
 import { groupFileLink } from './ui/guguLink'
 
 /**
- * What an agent reads about an attachment that is a file of its chat's folder — in a delivery, message_history and
- * message_download_file alike: which file it is, the link to give people (the file as it is now: a link never pins an
- * old version for a reader), and how to send a changed one, so a change becomes that file's next version and never a new
- * copy. A change starts from the file as it is now, whose file link carries the stamp file_put hands back (gugu-dev#1865).
- * No version is written (owner 12-02 msg:ea27f6ee, msg:cdbda35e): a file in the folder is the folder's, however it came.
+ * What an agent reads about an attachment that is a file of its chat's folder — in a delivery from a group or a DM,
+ * message_history, a session turn and message_download_file alike, one line from here. A message's attachment is the
+ * version it carries: its link names that version (`?v=`), a read-only snapshot that can be read and sent again, never
+ * written (owner 12-02 msg:37906b69). The file itself is its plain link, and a change goes back with the stamp it was read
+ * at (`?stamp=`, gugu-dev#1865), so it becomes the file's next version and never a new copy.
  */
-export function attachmentFolderLine(itemId: string, stamp?: string): string {
+export function attachmentFolderLine(itemId: string, version?: number, stamp?: string): string {
   const link = groupFileLink(itemId)
   if (stamp) {
     const file = groupFileLink(itemId, { stamp })
     return `[Folder file ${link}, as it is now — give people ${link}; changed it: file_put {file: "${file}", file_path} makes your file its next version (message_send with the same file and file_path also posts it), never a new copy; refused if someone changed it since you read it]`
   }
-  return `[Folder file ${link} — show it again: message_send {file: "${link}"}; to change the file: message_download_file {file: "${link}"} gives it as it is now and the file link file_put takes for your next version, never a new copy]`
+  const snapshot = groupFileLink(itemId, { version })
+  return `[Folder file ${snapshot} — the version this message carries, read-only; show it again: message_send {file: "${snapshot}"}; to change the file: message_download_file {file: "${link}"} gives it as it is now and the file link file_put takes for your next version, never a new copy]`
 }
 
 /**
@@ -32,7 +33,7 @@ export const SHARED_READ_ONLY_COPY = 'shared read-only copy: to change it, copy 
  * `where` null: nothing to say (an old URL attachment, whose body carries its link).
  */
 export function attachmentLocationLines(item: { itemId: string; version: number } | null, where: AttachmentWhere | null): string {
-  const folder = item ? `\n${attachmentFolderLine(item.itemId)}` : ''
+  const folder = item ? `\n${attachmentFolderLine(item.itemId, item.version)}` : ''
   if (!where) return folder
   if (where === 'gone') return `${folder}\n[Deleted: there are no bytes to fetch]`
   if ('localPath' in where) return `${folder}\n[File at local path: ${where.localPath}${where.readOnly ? ` (${SHARED_READ_ONLY_COPY})` : ''}]`
