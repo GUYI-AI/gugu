@@ -446,13 +446,19 @@ export async function postDeliveryDisclosureRow(input: DisclosureRow, accessToke
       deleted_at: 'is.null', retracted_at: 'is.null', is_whisper: 'eq.false',
       or: `(content_type.neq.system,${REPLY_FAILURE_REASONS.map(reason => `client_message_id.like.turn-failure:*:${reason}`).join(',')})`, order: 'seq.desc', limit: '1',
     })
-    const previous = await egress.fetch(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/messages?${query}`, {
-      headers: { apikey: getSupabaseAnonKey(), Authorization: `Bearer ${accessToken}`, 'Accept-Profile': 'chat' },
-    })
-    if (!previous.ok) throw new Error(`turn-failure incident read failed: HTTP ${previous.status}`)
-    const rows = await previous.json() as Parameters<typeof turnFailureReason>[0][]
-    if (!Array.isArray(rows)) throw new Error('turn-failure incident read returned no row list')
-    if (!rows[0] || !isReplyFailure(turnFailureReason(rows[0]))) recipients = input.notifyUserIds
+    try {
+      const previous = await egress.fetch(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/messages?${query}`, {
+        headers: { apikey: getSupabaseAnonKey(), Authorization: `Bearer ${accessToken}`, 'Accept-Profile': 'chat' },
+      })
+      if (!previous.ok) throw new Error(`turn-failure incident read failed: HTTP ${previous.status}`)
+      const rows = await previous.json() as Parameters<typeof turnFailureReason>[0][]
+      if (!Array.isArray(rows)) throw new Error('turn-failure incident read returned no row list')
+      if (!rows[0] || !isReplyFailure(turnFailureReason(rows[0]))) recipients = input.notifyUserIds
+    } catch (error) {
+      // An uncertain notification must not hide the failure from the chat.
+      log.warn({ agentUserId: input.agentUserId, chatId: input.chatId, err: errorText(error) },
+        'turn-failure incident read failed; posting the failure without notification recipients')
+    }
   }
   const response = await egress.fetch(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/messages`, {
     method: 'POST',

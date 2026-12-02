@@ -58,10 +58,18 @@ describe('persisted group failure disclosure', () => {
     expect(JSON.parse(String(post[1]!.body)).to_user_ids).toBeUndefined()
   })
 
-  it('does not turn an unreadable incident into a fresh notification or replay the request', async () => {
-    const fetcher = vi.fn<typeof fetch>(async () => new Response('', { status: 403 }))
+  it.each([403, 500])('still writes the failure without recipients when the incident read returns HTTP %s', async status => {
+    const fetcher = vi.fn<typeof fetch>(async (_raw, options) => new Response('', {
+      status: options?.method === 'POST' ? 201 : status,
+    }))
     vi.stubGlobal('fetch', fetcher)
-    await expect(postDeliveryDisclosureRow({ ...source, notifyUserIds: ['human'] }, 'token')).rejects.toThrow('incident read failed: HTTP 403')
-    expect(fetcher).toHaveBeenCalledOnce()
+    await postDeliveryDisclosureRow({ ...source, notifyUserIds: ['human'] }, 'token')
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    const post = fetcher.mock.calls[1]!
+    expect(post[1]?.method).toBe('POST')
+    const row = JSON.parse(String(post[1]!.body))
+    expect(row).toEqual(deliveryDisclosureMessage(source))
+    expect(row.to_user_ids).toBeUndefined()
+    expect(row.reply_to_message_id).toBe('source')
   })
 })
