@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "d24f91dd11cd8018b897d55aa9a6356e1fd54b7b",
-  "status": "Backend #465 merged on gugu-supabase dev as d24f91dd (per-conversation delivery channels: list_rows, open_chat, events_since, changed_in, attention; topic observers join the topic channel; sync_snapshot marked as an intentional overload; contains dev 1639dbc8)."
+  "ref": "0d2a0aaa725a7d2950abb3d375331fecd3bb1209",
+  "status": "Backend #490 merged on gugu-supabase dev as 0d2a0aaa (the agent inbox returns client_message_id and hands a group-rules notice only to a host that passes p_group_rules_notices; contains #487 and #465 d24f91dd). The client reads both since gugu#4360."
 }
