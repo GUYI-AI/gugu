@@ -103,6 +103,7 @@ describe('cloud computer client request and response contract', () => {
       .mockResolvedValueOnce(new Response(null, { status: 202 }))
     const accessToken = vi.fn(async () => 'token-2').mockResolvedValueOnce('token-1')
     const client = createCloudComputerClient({ baseUrl, accessToken, anonKey: 'public-key', fetch })
+    if (!client.matchVersion) throw new Error('Cloud computer client has no version matching method')
     const { signal } = new AbortController()
 
     await expect(client.state(signal)).resolves.toMatchObject({ state: 'awake', deviceId: 'remote' })
@@ -130,6 +131,7 @@ describe('cloud computer client request and response contract', () => {
       .mockResolvedValueOnce(Response.json({ status: 'ready' }))
       .mockResolvedValueOnce(Response.json({ error: 'busy', message: 'try again' }, { status: 409 }))
     const client = createCloudComputerClient({ baseUrl, fetch, accessToken: async () => 'fixture' })
+    if (!client.matchVersion) throw new Error('Cloud computer client has no version matching method')
 
     await expect(client.state()).rejects.toMatchObject({ status: 200, code: 'bad_response' })
     await expect(client.state()).rejects.toMatchObject({ status: 200, code: 'bad_response' })
