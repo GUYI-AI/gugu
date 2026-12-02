@@ -38,7 +38,7 @@ wss.on('listening', () => process.stdout.write('HERMES_BACKEND_READY port=' + ws
 wss.on('connection', (ws, req) => {
   if (!req.url.includes(encodeURIComponent(process.env.HERMES_DASHBOARD_SESSION_TOKEN))) return ws.close(4001)
   const send = (m) => ws.send(JSON.stringify(m))
-  const event = (type, payload) => send({ jsonrpc: '2.0', method: 'event', params: { type, session_id: 'rt-1', payload } })
+  const event = (type, payload, sessionId = 'rt-1') => send({ jsonrpc: '2.0', method: 'event', params: { type, session_id: sessionId, payload } })
   const waiting = new Map()
   let serverId = 1
   const ask = (method, params) => new Promise((done) => { const id = 's' + serverId++; waiting.set(id, done); send({ jsonrpc: '2.0', id, method, params }) })
@@ -60,6 +60,27 @@ wss.on('connection', (ws, req) => {
     history.push({ role: 'user', text })
     record({ kind: 'turn', reasoning: info.reasoning_effort })
     event('message.start', {})
+    if (text.includes('COMPLETE-ONLY')) {
+      running = false
+      event('message.complete', { text: 'complete text', reasoning: 'complete reasoning', status: 'complete',
+        persisted_turn: { user_row_id: userRow }, usage: { context_used: 100, context_max: 1000 } })
+      return
+    }
+    if (text.includes('ERROR-ONLY')) {
+      running = false
+      event('message.complete', { status: 'error', failure_reason: 'fixture failure', error_surface: 'fixture provider' })
+      return
+    }
+    if (text.includes('FILTER-EVENTS')) {
+      event('message.delta', { text: 'unrelated text' }, 'another-fixture-session')
+      event('message.interim', { text: 'interim duplicate', already_streamed: true })
+      event('message.interim', { text: 'interim visible' })
+      event('message.delta', { text: 'live answer' })
+      event('thinking.delta', { text: 'live thought' })
+      running = false
+      event('message.complete', { text: 'full text duplicate', reasoning: 'full thought duplicate', status: 'complete' })
+      return
+    }
     if (text.includes('APPROVE')) {
       event('tool.start', { tool_id: 'tool-1', name: 'terminal', args: { command: 'rm -rf x' } })
       record({ kind: 'approval-answer', answer: await ask('approval', { session_id: 'rt-1', request_id: 'req-1', command: 'rm -rf x', description: 'recursive delete', allow_session: true, allow_permanent: false, choices: ['once', 'session', 'deny'] }) })
@@ -260,6 +281,53 @@ describe('hermes serve bridge', () => {
     expect((await ask('ROWS one')).result).toEqual({ stopReason: 'end_turn', userMessageId: '1' })
     expect((await ask('no receipt')).result).toEqual({ stopReason: 'end_turn' })
     expect((await ask('ROWS three')).result).toEqual({ stopReason: 'end_turn', userMessageId: '3' })
+  })
+
+  it('emits complete-only text and reasoning and returns persisted row IDs or error metadata', async () => {
+    const bridge = startBridge(PLATFORM_ENV)
+    await newSession(bridge)
+    const ask = (text: string) => bridge.request('session/prompt', { sessionId: 'stored-1', prompt: [{ type: 'text', text }] })
+    const first = bridge.updates.length
+
+    expect((await ask('COMPLETE-ONLY')).result).toEqual({ stopReason: 'end_turn', userMessageId: '1' })
+    expect(bridge.updates.slice(first)).toEqual(expect.arrayContaining([
+      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'complete text' } },
+      { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'complete reasoning' } },
+      expect.objectContaining({ sessionUpdate: 'usage_update' }),
+    ]))
+    expect((await ask('ERROR-ONLY')).error).toEqual({
+      code: -32603, message: 'fixture failure', data: { errorSurface: 'fixture provider' },
+    })
+  })
+
+  it('filters another session and duplicate interim or completion events', async () => {
+    const bridge = startBridge(PLATFORM_ENV)
+    await newSession(bridge)
+    const first = bridge.updates.length
+    const done = await bridge.request('session/prompt', {
+      sessionId: 'stored-1', prompt: [{ type: 'text', text: 'FILTER-EVENTS' }],
+    })
+
+    expect(done.result).toEqual({ stopReason: 'end_turn' })
+    expect(bridge.updates.slice(first).filter((update) =>
+      ['agent_message_chunk', 'agent_thought_chunk'].includes(String(update.sessionUpdate)))).toEqual([
+      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'interim visible' } },
+      { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'live answer' } },
+      { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'live thought' } },
+    ])
+  })
+
+  it('answers unsupported ACP methods and only closes a session when the gateway is attached', async () => {
+    const bridge = startBridge(PLATFORM_ENV)
+
+    expect((await bridge.request('session/close', {})).result).toEqual({})
+    expect(bridge.rpcs('session.close')).toEqual([])
+    expect((await bridge.request('fixture/unsupported', {})).error).toMatchObject({
+      code: -32601, message: 'unsupported ACP method: fixture/unsupported',
+    })
+    await newSession(bridge)
+    expect((await bridge.request('session/close', { sessionId: 'stored-1' })).result).toEqual({})
+    expect(bridge.rpcs('session.close')).toEqual([{ session_id: 'rt-1' }])
   })
 
   it('a prompt streams and ends with its turn; the session title reads the message body, not the delivery envelope', async () => {
