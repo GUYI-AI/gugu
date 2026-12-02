@@ -70,6 +70,41 @@ async function canonicalTarget(file: string): Promise<string> {
   return current
 }
 
+/** cp/rg preserve nested links; consumers such as browser directory upload must also inspect their targets. */
+function createProtectedTreeAssertion(
+  roots: readonly string[],
+  protectedFiles: Awaited<ReturnType<typeof protectedFileIdentities>>,
+) {
+  return async function assertTree(file: string, skip: (path: string) => boolean = () => false, followLinks = false) {
+    if (!protectedFiles.externalLinks && !followLinks) return
+    let visited = 0
+    const seen = new Set<string>(), active = new Set<string>()
+    const walk = async (target: string): Promise<void> => {
+      if (skip(target)) return
+      let info = await lstat(target, { bigint: true }).catch((error: unknown) => { if (missing(error)) return null; throw error })
+      if (!info) return
+      if (info.isSymbolicLink()) {
+        if (!followLinks) return
+        target = await canonicalTarget(target)
+        if (roots.some(root => within(target, root) || within(root, target))) throw new Error(PRIVATE_PERMISSION_STATE_REFUSAL)
+        info = await lstat(target, { bigint: true }).catch((error: unknown) => { if (missing(error)) return null; throw error })
+        if (!info) return
+        if (info.isSymbolicLink()) throw new Error('Agent file tree could not be verified against private permission state')
+      }
+      if (++visited > 10_000) throw new Error('Agent file tree could not be verified against private permission state')
+      if (protectedFiles.files.has(identity(info))) throw new Error(PRIVATE_PERMISSION_STATE_REFUSAL)
+      if (!info.isDirectory()) return
+      if (active.has(target)) throw new Error('Agent file tree could not be verified against private permission state')
+      if (seen.has(target)) return
+      seen.add(target)
+      active.add(target)
+      try { for (const name of await readdir(target)) await walk(join(target, name)) }
+      finally { active.delete(target) }
+    }
+    await walk(file)
+  }
+}
+
 export async function agentFileBoundary() {
   let declared: string[]
   let canonicalRoots: string[]
@@ -92,35 +127,7 @@ export async function agentFileBoundary() {
       const info = await stat(file, { bigint: true }).catch((error: unknown) => { if (missing(error)) return null; throw error })
       if (info && protectedFiles.files.has(identity(info))) throw new Error(PRIVATE_PERMISSION_STATE_REFUSAL)
     },
-    /** cp/rg preserve nested links; consumers such as browser directory upload must also inspect their targets. */
-    async assertTree(file: string, skip: (path: string) => boolean = () => false, followLinks = false) {
-      if (!protectedFiles.externalLinks && !followLinks) return
-      let visited = 0
-      const seen = new Set<string>(), active = new Set<string>()
-      const walk = async (target: string): Promise<void> => {
-        if (skip(target)) return
-        let info = await lstat(target, { bigint: true }).catch((error: unknown) => { if (missing(error)) return null; throw error })
-        if (!info) return
-        if (info.isSymbolicLink()) {
-          if (!followLinks) return
-          target = await canonicalTarget(target)
-          if (roots.some(root => within(target, root) || within(root, target))) throw new Error(PRIVATE_PERMISSION_STATE_REFUSAL)
-          info = await lstat(target, { bigint: true }).catch((error: unknown) => { if (missing(error)) return null; throw error })
-          if (!info) return
-          if (info.isSymbolicLink()) throw new Error('Agent file tree could not be verified against private permission state')
-        }
-        if (++visited > 10_000) throw new Error('Agent file tree could not be verified against private permission state')
-        if (protectedFiles.files.has(identity(info))) throw new Error(PRIVATE_PERMISSION_STATE_REFUSAL)
-        if (!info.isDirectory()) return
-        if (active.has(target)) throw new Error('Agent file tree could not be verified against private permission state')
-        if (seen.has(target)) return
-        seen.add(target)
-        active.add(target)
-        try { for (const name of await readdir(target)) await walk(join(target, name)) }
-        finally { active.delete(target) }
-      }
-      await walk(file)
-    },
+    assertTree: createProtectedTreeAssertion(roots, protectedFiles),
   }
 }
 
