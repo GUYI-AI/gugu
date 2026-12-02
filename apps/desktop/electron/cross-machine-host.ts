@@ -72,7 +72,7 @@ export function sharedDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceAc
         .select('device_id, machine_id, label, platform, status, last_seen_at, capabilities')
         .eq('user_id', auth.userId)
       if (error) throw new Error(`list devices failed: ${error.message}`)
-      return (data as Array<{ device_id: string; machine_id: string | null; label: string | null; platform: string | null; status: string; last_seen_at: string | null; capabilities: Record<string, unknown> | null }>)
+      return ((data ?? []) as Array<{ device_id: string; machine_id: string | null; label: string | null; platform: string | null; status: string; last_seen_at: string | null; capabilities: Record<string, unknown> | null }>)
         .map(({ device_id, machine_id, label, platform, status, last_seen_at, capabilities }) => ({
           device_id, machine_id, label: label ?? device_id, platform, last_seen_at,
           online: status === 'online',

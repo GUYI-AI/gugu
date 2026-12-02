@@ -384,7 +384,7 @@ export const contactsService = {
       p_limit: limit,
     })
     if (error) throw new Error(messageForUser(error), { cause: error })
-    return data.map((row) => ({
+    return (data ?? []).map((row) => ({
       id: row.chat_id,
       public_id: row.public_id,
       name: row.name ?? fallbackChatName('group'),
@@ -430,7 +430,7 @@ export const contactsService = {
 
     if (friendshipError) throw new Error(messageForUser(friendshipError), { cause: friendshipError })
 
-    const friendIds = new Set((friendships as { user_a_id: string; user_b_id: string }[])
+    const friendIds = new Set(((friendships ?? []) as { user_a_id: string; user_b_id: string }[])
       .map(f => f.user_a_id === userId ? f.user_b_id : f.user_a_id))
 
     const [friendUsers, agentUsers] = await Promise.all([
@@ -454,7 +454,7 @@ export const contactsService = {
     if (overridesError) throw new Error(messageForUser(overridesError), { cause: overridesError })
 
     const aliasById = new Map(
-      (overrides as ContactOverrideRow[])
+      ((overrides ?? []) as ContactOverrideRow[])
         .filter((row) => usersById.has(row.target_id))
         .map((row) => [row.target_id, row.alias]),
     )
@@ -480,7 +480,7 @@ export const contactsService = {
     const { data, error }: PostgrestSingleResponse<{ id?: unknown }[]> = await identityDb.rpc('search_users', { p_query: q })
     if (error) throw new Error(messageForUser(error), { cause: error })
     // The RPC only discovers candidates. The approved adapter owns complete display rows.
-    return enrichAgentMetadata(await readRequiredDisplayIdentities(data.map(row => String(row.id ?? ''))), currentUserId)
+    return enrichAgentMetadata(await readRequiredDisplayIdentities((data ?? []).map(row => String(row.id ?? ''))), currentUserId)
   },
 
   async setAgentPublic(agentUserId: string, agentPublic: boolean): Promise<ContactUser> {
@@ -617,13 +617,13 @@ export const contactsService = {
     if (membersError) throw new Error(messageForUser(membersError), { cause: membersError })
 
     const memberMap = new Map<string, string[]>()
-    for (const row of members as ContactGroupMemberRow[]) {
+    for (const row of (members ?? []) as ContactGroupMemberRow[]) {
       const ids = memberMap.get(row.group_id) ?? []
       ids.push(row.contact_user_id)
       memberMap.set(row.group_id, ids)
     }
 
-    return (groups as ContactGroupRow[]).map((group) => ({
+    return ((groups ?? []) as ContactGroupRow[]).map((group) => ({
       ...group,
       contactIds: memberMap.get(group.id) ?? [],
     }))
@@ -675,7 +675,7 @@ export const contactsService = {
       .eq('user_id', userId)
 
     if (myError) throw new Error(messageForUser(myError), { cause: myError })
-    const myMemberMap = new Map((myRows as ChatMemberMuteRow[]).map(row => [row.chat_id, row]))
+    const myMemberMap = new Map(((myRows ?? []) as ChatMemberMuteRow[]).map(row => [row.chat_id, row]))
     const myChatIds = [...myMemberMap.keys()]
     if (myChatIds.length === 0) return []
 
