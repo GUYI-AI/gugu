@@ -128,14 +128,14 @@ export function readShimEnv(
     const name = match.at(1) ?? match[3]!;
     if (/^(?:dp0|_prog|pathext)$/i.test(name)) continue;
     if (conditional) return null;
-    let unresolved = false;
+    const expansion = { unresolved: false };
     const value = expandShimDirectory((match.at(2) ?? match[4]!).trim(), shimPath).replace(/%([^%\r\n]+)%/g, (literal, variable: string) => {
       const key = keyOf(variable);
       const known = key === undefined ? undefined : env[key] ?? base[key];
-      if (known === undefined) unresolved = true;
+      if (known === undefined) expansion.unresolved = true;
       return known ?? literal;
     });
-    if (unresolved) return null;
+    if (expansion.unresolved) return null;
     env[keyOf(name) ?? name] = value;
   }
   return env;
