@@ -16,9 +16,7 @@ export interface FileSink {
   adopt?(path: string): Promise<void>
 }
 type NodeCrypto = { createHash(algorithm: 'sha256'): { update(data: Uint8Array): unknown; digest(): Uint8Array } }
-// @@@native-file-sha256 - every whole-file digest goes through here. Where Node's crypto is present (Electron main,
-// the server) it hashes natively: a 24.6 MB file took ~550 ms in noble under Electron main, ~20 ms in node:crypto.
-// Browsers have no incremental native digest, so they keep noble.
+// @@@native-file-sha256 - Use Node's native stream digest when available and noble for browser streaming.
 const nodeCrypto = (globalThis as { process?: { getBuiltinModule?(id: 'node:crypto'): NodeCrypto | undefined } }).process?.getBuiltinModule?.('node:crypto')
 export const fileSha256 = {
   create(): { update(bytes: Uint8Array): unknown; digest(): Uint8Array; destroy(): void } {
@@ -28,15 +26,12 @@ export const fileSha256 = {
   },
 }
 const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
-/**
- * A browser digests natively only in one go: a Blob up to this size is read whole and hashed by WebCrypto (10 MB: ~5 ms,
- * against ~220 ms in noble), so a kept copy checked before it is shown costs nothing visible. A larger one streams through
- * noble, never held whole in memory.
- */
+/** Small browser Blobs can use WebCrypto in one read. Larger Blobs stream to bound memory use. */
 const ONE_SHOT_DIGEST_BYTES = 64 * 1024 ** 2
 /** A whole Blob's sha256 (hex), the fastest way this runtime has (@@@native-file-sha256). */
 export async function blobSha256(blob: Blob): Promise<string> {
-  const subtle = globalThis.crypto?.subtle
+  const runtime: { crypto?: { subtle?: SubtleCrypto } } = globalThis
+  const subtle = runtime.crypto?.subtle
   if (!nodeCrypto && subtle && blob.size <= ONE_SHOT_DIGEST_BYTES) return hex(new Uint8Array(await subtle.digest('SHA-256', await blob.arrayBuffer())))
   const hash = fileSha256.create()
   try {
@@ -89,19 +84,6 @@ export async function copyVerifiedFile(revision: FileRevision, source: FileBytes
   } catch (error) { await sink.abort(); throw error } finally { hash.destroy() }
 }
 
-function decryptFrame(
-  sodium: Awaited<ReturnType<typeof loadSodium>>,
-  state: StateAddress,
-  cipher: Uint8Array,
-  aad: Uint8Array,
-  tag: number,
-  length: number,
-): Uint8Array {
-  const pulled = sodium.crypto_secretstream_xchacha20poly1305_pull(state, cipher, aad)
-  if (!pulled || pulled.tag !== tag || pulled.message.byteLength !== length) throw new Error('File authentication failed')
-  return pulled.message
-}
-
 /** Plaintext/ciphertext are bounded reads; neither a whole file nor secret stream state crosses IPC. */
 export async function transformFile(input: {
   direction: 'encrypt' | 'decrypt'; revision: FileRevision; source: FileBytes; sink: FileSink
@@ -143,7 +125,9 @@ export async function transformFile(input: {
         await sink.write(cipher)
       } else {
         cipher = await exact(source, encryptedOffset, length + AUTH_BYTES)
-        plain = decryptFrame(sodium, state, cipher, aad, tag, length)
+        const pulled = sodium.crypto_secretstream_xchacha20poly1305_pull(state, cipher, aad)
+        if (!pulled || pulled.tag !== tag || pulled.message.byteLength !== length) throw new Error('File authentication failed')
+        plain = pulled.message
         await sink.write(plain)
       }
       plainHash.update(plain); cipherHash.update(cipher)
