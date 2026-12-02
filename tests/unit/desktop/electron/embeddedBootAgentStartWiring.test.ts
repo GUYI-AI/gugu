@@ -50,17 +50,12 @@ function setup() {
     order.push('provision')
     return { guguAgentUserId: 'agent-1', chatId: 'chat-1', created: true }
   })
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/embedded-boot.ts', import.meta.url), 'utf8')
-  const logStart = source.indexOf('const agentSessionLog = {')
-  const logEnd = source.indexOf('\n}', logStart) + 2
-  const start = source.indexOf('export async function startSessionpageAgentSession(')
-  const end = source.indexOf('export async function disposeSessionpageAgentSession(', start)
-  if (logStart < 0 || start < 0 || end < 0) throw new Error('Missing session host agent startup')
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/agent-session-start.ts', import.meta.url), 'utf8')
   const exports = {} as { startSessionpageAgentSession: typeof startSessionpageAgentSession }
-  const { outputText } = ts.transpileModule(source.slice(logStart, logEnd) + '\n' + source.slice(start, end), {
+  const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, { ...globals, exports })
+  runInNewContext(outputText, { exports, process: globals.process, require: () => globals })
   const controller = new AbortController()
   const startAgent = (overrides: Partial<SessionpageAgentSessionStartInput> = {}) =>
     exports.startSessionpageAgentSession({
