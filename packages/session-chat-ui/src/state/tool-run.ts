@@ -27,7 +27,7 @@
 import { toolCallName } from '@gugu/session-core/acp/client';
 import { isQuestionOrPlanToolName } from '@gugu/session-core/session-record/question-tools';
 import { agentSendOf } from '@gugu/session-core/session-record/reply-process';
-import type { ChatItem, TranscriptItem } from '@session-chat/model';
+import type { ChatItem } from '@session-chat/model';
 import type { ChatTranslator } from '@session-chat/localization';
 import { executeCommandChipText } from '@session-chat/components/rows/tools/execute/execute.layout';
 import { processHookNotice } from '@session-chat/lib/hook-notice';
@@ -72,45 +72,28 @@ const CATEGORY_ORDER: readonly ToolRunCategory[] = [
   'tool',
 ];
 
+const toolCategoryByKind = new Map<ChatItem['kind'], ToolRunCategory>([
+  ['thinking', 'thinking'],
+  ['search-tool-call', 'search'],
+  ['read-tool-call', 'read'],
+  ['patch-tool-call', 'edit'],
+  ['diff', 'edit'],
+  ['create-plan-tool-call', 'plan'],
+  ['plan', 'plan'],
+  ['execute-tool-call', 'execute'],
+  ['web-fetch-tool-call', 'fetch'],
+  ['spawn-subagent-tool-call', 'subagentLaunch'],
+  ['tool-group', 'tool'],
+]);
+
 /** 这一行属于哪一类；`null` = 它不进段（文本），并把前面的段切断。 */
 export function toolRunCategory(item: ChatItem, conversation = false): ToolRunCategory | null {
   if (conversation && processHookNotice(item)) return 'hook';
-  const specialCategory = contextualToolRunCategory(item, conversation);
-  if (specialCategory !== undefined) return specialCategory;
   switch (item.kind) {
-    case 'thinking':
-      return 'thinking';
-    case 'search-tool-call':
-      return 'search';
-    case 'read-tool-call':
-      return 'read';
-    case 'patch-tool-call':
-    case 'diff':
-      return 'edit';
     case 'file-op':
-      // 一组文件操作:读的归读,建/改/删/移的归改。
       return item.op === 'read' ? 'read' : 'edit';
-    case 'create-plan-tool-call':
-    case 'plan':
-      return 'plan';
-    case 'execute-tool-call':
-      return 'execute';
-    case 'web-fetch-tool-call':
-      return 'fetch';
-    case 'spawn-subagent-tool-call':
-      return 'subagentLaunch';
-    case 'tool-group':
-      return 'tool';
-    default:
-      // message(agent 在说话)以及宿主自己的旧式 chat 行(execute / subagent)
-      return null;
-  }
-}
-
-function contextualToolRunCategory(item: ChatItem, conversation: boolean): ToolRunCategory | null | undefined {
-  switch (item.kind) {
     case 'mcp-tool-call':
-      return !conversation && agentSendOf(item as TranscriptItem) ? null : 'mcp';
+      return !conversation && agentSendOf(item) ? null : 'mcp';
     case 'tool':
       return conversation ? 'tool' : null;
     case 'subagent-done-tool-call':
@@ -123,7 +106,7 @@ function contextualToolRunCategory(item: ChatItem, conversation: boolean): ToolR
       // 提问 / 计划批准是读者自己的一步，不并进「用了 N 个工具」（同 turn-fold 的 isQuestionCall）。
       return isQuestionOrPlanToolName(toolCallName(item)) ? null : 'tool';
     default:
-      return undefined;
+      return toolCategoryByKind.get(item.kind) ?? null;
   }
 }
 
@@ -220,25 +203,22 @@ export function toolRunLabel(tally: ToolRunTally, translate: ChatTranslator): st
 export type ToolRunNow = { kind: 'command'; command: string } | { kind: 'thinking' };
 
 export function toolRunNow(items: readonly ChatItem[]): ToolRunNow | null {
-  let thinking = false;
-  const visit = (rows: readonly ChatItem[]): ToolRunNow | null => {
-    for (let i = rows.length - 1; i >= 0; i--) {
-      const item = rows[i] as ChatItem;
-      if (item.kind === 'tool-group') {
-        const inner = visit(item.children as readonly ChatItem[]);
-        if (inner) return inner;
-        continue;
-      }
-      const status = 'status' in item ? (item as { status?: string }).status : undefined;
-      if ((item.kind === 'execute-tool-call' || item.kind === 'execute') && status === 'running') {
-        const command = executeCommandChipText(item as Parameters<typeof executeCommandChipText>[0]);
-        if (command) return { kind: 'command', command };
-      }
-      if (item.kind === 'thinking' && status === 'thinking') thinking = true;
+  let fallback: ToolRunNow | null = null;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i];
+    if (item.kind === 'tool-group') {
+      const inner = toolRunNow(item.children);
+      if (inner?.kind === 'command') return inner;
+      fallback ??= inner;
+      continue;
     }
-    return null;
-  };
-  return visit(items) ?? (thinking ? { kind: 'thinking' } : null);
+    if ((item.kind === 'execute-tool-call' || item.kind === 'execute') && item.status === 'running') {
+      const command = executeCommandChipText(item as Parameters<typeof executeCommandChipText>[0]);
+      if (command) return { kind: 'command', command };
+    }
+    if (item.kind === 'thinking' && item.status === 'thinking') fallback ??= { kind: 'thinking' };
+  }
+  return fallback;
 }
 
 /** 那一句后面接的半句(「正在跑」/「在思考」);命令片段由行自己用等宽字画在它后面。 */

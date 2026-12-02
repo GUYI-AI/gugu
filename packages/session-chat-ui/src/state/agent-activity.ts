@@ -46,27 +46,14 @@ export function incomingActivity(item: ChatMessage, ctx: ActivityContext, live =
   return { id: item.id, direction: 'received', actors: actors as ActivityActor[], count: segments.length, live };
 }
 
-function sentGroup(addresses: SendAddresses, ctx: ActivityContext): ActivityActor | undefined {
+function sentGroup(addresses: SendAddresses, ctx: ActivityContext) {
   const target = addresses.target;
   if (target.kind !== 'chat' || target.whisper) return;
   const id = target.conversationId || target.chatId;
   if (!id) return;
-  const name = ctx.chatName?.(id);
   const kind = addresses.chatKind ?? ctx.chatKind?.(id);
   if (kind !== 'group' && kind !== 'topic') return;
-  return { id, name: name || ctx.translate('transcript.activityGroup'), target: { kind: 'chat', chatId: id } };
-}
-
-function outgoingGroupToViewer(
-  id: string, group: ActivityActor | undefined, addresses: SendAddresses, ctx: ActivityContext,
-  count: number, sentMessageId?: string,
-): AgentActivityEvent | null {
-  const viewer = ctx.viewerId?.replace(/^user:/, '');
-  if (group && viewer && addresses.confirmed && addresses.recipients?.includes(`user:${viewer}`)) {
-    const target = group.target.kind === 'chat' && sentMessageId ? { ...group.target, messageId: sentMessageId } : group.target;
-    return { id, direction: 'sent', actors: [], group: { ...group, target }, toViewer: true, count, live: false };
-  }
-  return null;
+  return { id, name: ctx.chatName?.(id) || ctx.translate('transcript.activityGroup'), target: { kind: 'chat', chatId: id } } satisfies ActivityActor;
 }
 
 /**
@@ -78,8 +65,11 @@ export function outgoingActivity(id: string, addresses: SendAddresses | undefine
   sentMessageId?: string): AgentActivityEvent | null {
   if (!addresses) return null;
   const group = sentGroup(addresses, ctx);
-  const toViewer = outgoingGroupToViewer(id, group, addresses, ctx, count, sentMessageId);
-  if (toViewer) return toViewer;
+  const viewer = ctx.viewerId?.replace(/^user:/, '');
+  if (group && viewer && addresses.confirmed && addresses.recipients?.includes(`user:${viewer}`)) {
+    const target = sentMessageId ? { ...group.target, messageId: sentMessageId } : group.target;
+    return { id, direction: 'sent', actors: [], group: { ...group, target }, toViewer: true, count, live: false };
+  }
   const recipients = addresses.recipients ?? (addresses.recipientsExplicit === false && group ? [] : null);
   if (!recipients || !recipients.length && !group) return null;
   if (recipients.some(address => ctx.actor?.(address)?.type !== 'agent')) return null;
@@ -174,7 +164,7 @@ export function trailingActivity(units: readonly RenderUnit[]): AgentActivityGro
 /** The preceding tier owns the only header. Its summary changes in place, not its DOM identity. */
 const tailHeaderIndices = new WeakMap<readonly RenderUnit[], { id: string; index: number } | null>();
 export function continuedActivityHeader(prefix: readonly RenderUnit[], tail: readonly RenderUnit[]): { index: number; unit: RenderUnit } | null {
-  const first = tail[0];
+  const first = tail.at(0);
   if (!first?.activityFold || first.kind === 'agent-activity') return null;
   let data = first.activityGroup!;
   for (const child of tail) {
