@@ -57,11 +57,6 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
   process.on('SIGTERM', stopWhileWaiting).on('SIGINT', stopWhileWaiting)
   const restartWhileWaiting = (): void => { exitServer(75) }
   process.on('SIGUSR2', restartWhileWaiting)
-  const clearWaitingHandlers = () => {
-    process.removeListener('SIGTERM', stopWhileWaiting).removeListener('SIGINT', stopWhileWaiting)
-    process.removeListener('SIGUSR2', restartWhileWaiting)
-    process.removeListener('uncaughtException', crashWhileWaiting)
-  }
   const signedInAccount = () => { const current = readCurrent(); return current?.signedIn ? current : null }
   let account = signedInAccount()
   if (!process.env.GUGU_SERVER_SUPERVISED && layout && liveKeeperPid(home) === null) {
@@ -79,7 +74,9 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
     await new Promise(resolve => setTimeout(resolve, 3_000))
     account = signedInAccount()
   }
-  clearWaitingHandlers()
+  process.removeListener('SIGTERM', stopWhileWaiting).removeListener('SIGINT', stopWhileWaiting)
+    .removeListener('SIGUSR2', restartWhileWaiting)
+    .removeListener('uncaughtException', crashWhileWaiting)
   bootingAccount = true
   await runAccount(account.userId, account.dir)
 

@@ -164,10 +164,8 @@ async function acpStartInput(attempt: AcpAttempt, workspace: Workspace): Promise
   const { acpStartInputFor } = await import('./acp-start-input');
   const session = knownAcpRow(attempt);
   const input = acpStartInputFor(session, workspace.workspaceId, workspace.path);
-  if (fork) {
-    return { input: { ...input, sessionId, sourceSessionId: fork.parentId,
-      forkFromProviderSessionId: fork.forkFromProviderSessionId, providerSessionId: null } };
-  }
+  if (fork) return { input: { ...input, sessionId, sourceSessionId: fork.parentId,
+    forkFromProviderSessionId: fork.forkFromProviderSessionId, providerSessionId: null } };
   // A billing-route switch forks the recorded native id while keeping the identity and resume lifecycle.
   const source = session.forkOnStartProviderSessionId;
   if (source && source === session.providerSessionId) return { input: { ...input, forkFromProviderSessionId: source, forkKeepsAgent: true } };
@@ -262,7 +260,7 @@ async function admitAcpChannel(attempt: AcpAttempt, have: Have<'channel'>, signa
   const { sessionId, fork } = attempt;
   const worker = read<Worker>(have.process);
   const { command } = read<Cli>(have.cli);
-  const platformTicket = read<Platform>(have.platform).injected && !command.input.runContext?.customModel;
+  const platformTicket = read<Platform>(have.platform).injected && !command.input.runContext.customModel;
   const result = await callSessionStart(() => worker.client.startSession(command), sessionId, platformTicket, command.input.providerId);
   if (knownAcpRow(attempt).providerId === 'pi') signal.throwIfAborted();
   attempt.startup.finish();

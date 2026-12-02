@@ -764,6 +764,12 @@ function withPermissionModeConfigOptions(existing, modes) {
     : existing
 }
 
+/** @param {ConfigOptions} existing @param {Awaited<ReturnType<typeof probePermissionModes>>} modes
+ * @param {string | null} model @param {string | null | undefined} effort @param {readonly CatalogModel[]} models */
+function threadConfigOptions(existing, modes, model, effort, models) {
+  return withModelConfigOptions(withPermissionModeConfigOptions(existing, modes), model, effort, models)
+}
+
 /** @param {Awaited<ReturnType<typeof probePermissionModes>>} modes @param {string | null | undefined} requestedProfile */
 function permissionModesWithRequestedProfile(modes, requestedProfile) {
   return modes && requestedProfile
@@ -2450,9 +2456,7 @@ async function forkAcpSession(id, params) {
       threadId: params.sessionId,
       ephemeral: ephemeralFork,
       excludeTurns: true,
-      cwd: params.cwd,
-      ...(appServerThreadConfig ? { config: appServerThreadConfig } : {}),
-      ...developerInstructionsFrom(params),
+      ...nativeThreadStartOptions(params, null),
     })
     recordOpenedSession(forked, 'fork')
     // @@@fork-identity Codex ignores fork instructions (#19045). Append the new identity only for a persistent fork.
@@ -2464,23 +2468,7 @@ async function forkAcpSession(id, params) {
     }
   }
   if (requestedPermission) await applyRequestedPermission(requestedPermission)
-  markThreadEstablished(forked)
-  const activePermissionProfile = currentThreadProfile(forked)
-  const modes = await probePermissionModes(params.cwd, activePermissionProfile)
-  const responseModes = selectOpenedThread(forked, requestedPermission, modes, activePermissionProfile)
-  const models = await modelCatalogOnce()
-  respond(id, {
-    sessionId,
-    configOptions: withModelConfigOptions(
-      withPermissionModeConfigOptions(forked?.configOptions, responseModes),
-      selectedModel,
-      selectedEffort,
-      models
-    ),
-  })
-  // fork 是侧聊那条路 —— 它同样是一条用户会在里面打 `/` 的会话。漏了它,侧聊的面板就是空的
-  // (与「只在 new 里推、重开会话就空」是同一个形状,别只堵一半)。
-  void publishAvailableCommands(params.cwd, params.additionalDirectories)
+  return replyOpenedSession(id, forked, params, requestedPermission)
 }
 
 function nativeThreadStartOptions(params, requestedPermission) {
@@ -2524,13 +2512,28 @@ function threadSelectedProfile(requestedPermission, modes, activePermissionProfi
   return requestedPermission?.mode ?? modes?.selected ?? permissionProfileId(activePermissionProfile)
 }
 
-/** @param {ThreadOpened} opened @param {ReturnType<typeof codexThreadPermissionFrom>} requestedPermission @param {Awaited<ReturnType<typeof probePermissionModes>>} modes @param {PermissionProfile} activePermissionProfile */
-function selectOpenedThread(opened, requestedPermission, modes, activePermissionProfile) {
-  selectedPermissionProfile = threadSelectedProfile(requestedPermission, modes, activePermissionProfile)
+/**
+ * @param {RpcId} id
+ * @param {ThreadOpened} opened
+ * @param {{cwd: string, additionalDirectories?: string[]}} params
+ * @param {ReturnType<typeof codexThreadPermissionFrom>} requestedPermission
+ */
+async function replyOpenedSession(id, opened, params, requestedPermission, includeInitialCommands = false) {
+  markThreadEstablished(opened)
+  const activeProfile = currentThreadProfile(opened)
+  const modes = await probePermissionModes(params.cwd, activeProfile)
+  selectedPermissionProfile = threadSelectedProfile(requestedPermission, modes, activeProfile)
   const responseModes = permissionModesWithRequestedProfile(modes, requestedPermission?.mode)
   selectedModel = String(opened?.model ?? '').trim() || null
   selectedEffort = String(opened?.reasoningEffort ?? '').trim() || null
-  return responseModes
+  const models = await modelCatalogOnce()
+  respond(id, {
+    sessionId,
+    ...(includeInitialCommands ? { availableCommands: CODEX_OWN_COMMANDS } : {}),
+    configOptions: threadConfigOptions(opened?.configOptions, responseModes, selectedModel, selectedEffort, models),
+  })
+  // Command updates use the session ID, so publish them after the opening reply.
+  void publishAvailableCommands(params.cwd, params.additionalDirectories)
 }
 
 async function stopAcpBackgroundTask(id, params) {
@@ -2567,23 +2570,7 @@ async function newAcpSession(id, params) {
   const requestedPermission = codexThreadPermissionFrom(params)
   const started = await startThread(nativeThreadStartOptions(params, requestedPermission))
   recordOpenedSession(started, 'start')
-  markThreadEstablished(started)
-  const activePermissionProfile = currentThreadProfile(started)
-  const modes = await probePermissionModes(params.cwd, activePermissionProfile)
-  const responseModes = selectOpenedThread(started, requestedPermission, modes, activePermissionProfile)
-  const models = await modelCatalogOnce()
-  respond(id, {
-    sessionId,
-    availableCommands: CODEX_OWN_COMMANDS,
-    configOptions: withModelConfigOptions(
-      withPermissionModeConfigOptions(started?.configOptions, responseModes),
-      selectedModel,
-      selectedEffort,
-      models
-    ),
-  })
-  // 命令表在**回完 sessionId 之后**推:`session/update` 认 sessionId,先推客户端对不上号。
-  void publishAvailableCommands(params.cwd, params.additionalDirectories)
+  return replyOpenedSession(id, started, params, requestedPermission, true)
 }
 
 async function resumeAcpSession(id, params) {
@@ -2605,16 +2592,13 @@ async function resumeAcpSession(id, params) {
     excludeTurns: true,
     serviceTier: 'default',
     threadId: params.sessionId,
-    cwd: params.cwd,
-    ...(appServerThreadConfig ? { config: appServerThreadConfig } : {}),
     // 同 session/new:档位由 argv 单一决定。重开一个会话不该把它悄悄提到全权。
-    ...developerInstructionsFrom(params),
+    ...nativeThreadStartOptions(params, null),
   }, null) // A live resume stays restoring; EOF, protocol failure or host cancellation ends it.
   recordOpenedSession(resumed, 'resume', params)
   if (requestedPermission) await applyRequestedPermission(requestedPermission)
   markThreadEstablished(resumed)
   // ACP v2 without replayFrom and legacy _meta.history.replay=false leave history to the host (#980).
-  const wantsReplay = replayRequest.replay
   // Finish replay before the host leaves its replay phase at the load reply. Count time spent in thread/resume.
   const replayDeadline = Math.min(
     Date.now() + REPLAY_BUDGET_MS,
@@ -2622,9 +2606,7 @@ async function resumeAcpSession(id, params) {
   )
   /** @type {ReplayStatus} */
   let historyStatus = { status: 'omitted' }
-  if (!wantsReplay) {
-    // 不出声:这是宿主主动选的,不是出了岔子。
-  } else {
+  if (replayRequest.replay) {
     historyStatus = await replayHistoryWithinBudget(replayDeadline, () => replayHistory(sessionId, generation, replayDeadline))
     if (historyStatus.status === 'unknown') {
       process.stderr.write(`[codex-app-server-acp] History unknown: ${historyStatus.reason}\n`)
@@ -2647,15 +2629,8 @@ async function resumeAcpSession(id, params) {
   const resumedTurnId = activeTurnIdFromThread(resumed)
   if (resumedTurnId) beginCycle(resumedTurnId)
   sessionUpdate({ sessionUpdate: 'state_update', state: resumedTurnId ? 'running' : 'idle' })
-  const setup = {
-    configOptions: withModelConfigOptions(
-      withPermissionModeConfigOptions(resumed?.configOptions, responseModes),
-      resumedModel,
-      resumedEffort,
-      models
-    ),
-  }
-  replyWithResumedHistory(id, setup, historyStatus)
+  const configOptions = threadConfigOptions(resumed?.configOptions, responseModes, resumedModel, resumedEffort, models)
+  replyWithResumedHistory(id, { configOptions }, historyStatus)
   if (routeSwitchNoticeFor === sessionId) {
     routeSwitchNoticeFor = null
     sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: ROUTE_SWITCH_SUMMARY_NOTICE })
@@ -2741,6 +2716,11 @@ async function promptAcpSession(id, params) {
   await receipt(id, insertion, turnId)
 }
 
+/** @param {RpcId} id @param {string} message @param {unknown} [data] */
+function rejectOption(id, message, data) {
+  respond(id, null, { code: -32602, message, ...(data === undefined ? {} : { data }) })
+}
+
 async function setAcpConfigOption(id, params) {
   // @@@codex-mode-switch — profile changes must reach the native thread before replying.
   if (!established) throw new Error('no local Codex session')
@@ -2752,10 +2732,7 @@ async function setAcpConfigOption(id, params) {
   // thread/settings/update silently ignores unknown fields and values. Validate model and effort locally.
   if (configId === 'model' || configId === 'effort') return setAcpModelOption(id, params, configId)
 
-  if (configId !== 'mode') {
-    respond(id, null, { code: -32602, message: `unsupported configId: ${configId}` })
-    return
-  }
+  if (configId !== 'mode') return rejectOption(id, `unsupported configId: ${configId}`)
   const wanted = String(params.value ?? '').trim()
   // ⚠️ 用**当前档**去列表,❌ 不能用 wanted:loadPermissionModes() 会把传进去的「当前档」
   //    兜底追加进 available(codex 没列出来时也保证界面能显示它所处的档)。当前档未知时传 null,
@@ -2763,13 +2740,8 @@ async function setAcpConfigOption(id, params) {
   const modes = await loadPermissionModes(null, selectedPermissionProfile)
   // A partial settings update can defer an invalid profile's error. Validate the profile here.
   if (wanted && !modes.available.some((mode) => mode.id === wanted)) {
-    respond(id, null, {
-      code: -32602,
-      message: `unknown permission profile: ${wanted}; local Codex offers ${modes.available
-        .map((mode) => mode.id)
-        .join(', ')}`,
-    })
-    return
+    const offered = modes.available.map((mode) => mode.id).join(', ')
+    return rejectOption(id, `unknown permission profile: ${wanted}; local Codex offers ${offered}`)
   }
   // codex app-server 的 `thread/settings/update`:给**已加载**线程排队一次 next-turn
   // 设置的部分更新,不起轮次、不加 transcript 条目(app-server README)。
@@ -2800,12 +2772,11 @@ async function setAcpFastOption(id, params) {
   const value = String(params.value ?? '')
   const models = await modelCatalogOnce()
   if (!['on', 'off'].includes(value) || !codexFastTier(models.find((model) => model.id === selectedModel))) {
-    respond(id, null, { code: -32602, message: 'Fast is not available for the current Codex model' })
-    return
+    return rejectOption(id, 'Fast is not available for the current Codex model')
   }
   selectedFastMode = value === 'on'
   const modes = await probePermissionModes(null, selectedPermissionProfile)
-  respond(id, { configOptions: withModelConfigOptions(withPermissionModeConfigOptions(null, modes), selectedModel, selectedEffort, models) })
+  respond(id, { configOptions: threadConfigOptions(null, modes, selectedModel, selectedEffort, models) })
 }
 
 async function setAcpModelOption(id, params, configId) {
@@ -2820,17 +2791,10 @@ async function setAcpModelOption(id, params, configId) {
   }
   if (configId === 'model') {
     if (!models.some((model) => model.id === wantedValue)) {
-      respond(id, null, {
-        code: -32602,
-        message: `unknown model: ${wantedValue}; local Codex offers ${models
-          .map((model) => model.id)
-          .join(', ')}`,
-        data: {
-          kind: 'model-unavailable',
-          requestedValue: wantedValue,
-        },
+      const offered = models.map(model => model.id).join(', ')
+      return rejectOption(id, `unknown model: ${wantedValue}; local Codex offers ${offered}`, {
+        kind: 'model-unavailable', requestedValue: wantedValue,
       })
-      return
     }
     await appRequest('thread/settings/update', { threadId: sessionId, model: wantedValue })
     selectedModel = wantedValue
@@ -2845,25 +2809,14 @@ async function setAcpModelOption(id, params, configId) {
   } else {
     const efforts = models.find((model) => model.id === selectedModel)?.efforts ?? []
     if (!efforts.includes(wantedValue)) {
-      respond(id, null, {
-        code: -32602,
-        message: `unknown reasoning effort: ${wantedValue}; model ${selectedModel} offers ${efforts.join(', ')}`,
-      })
-      return
+      return rejectOption(id, `unknown reasoning effort: ${wantedValue}; model ${selectedModel} offers ${efforts.join(', ')}`)
     }
     // Verified against a real rollout: settings accepts effort and silently ignores the read-side key.
     await appRequest('thread/settings/update', { threadId: sessionId, effort: wantedValue })
     selectedEffort = wantedValue
   }
   const modes = await probePermissionModes(null, selectedPermissionProfile)
-  respond(id, {
-    configOptions: withModelConfigOptions(
-      withPermissionModeConfigOptions(null, modes),
-      selectedModel,
-      selectedEffort,
-      models
-    ),
-  })
+  respond(id, { configOptions: threadConfigOptions(null, modes, selectedModel, selectedEffort, models) })
 }
 
 function handleAcpNotification(message) {

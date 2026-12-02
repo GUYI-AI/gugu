@@ -671,7 +671,7 @@ export async function nextScheduledRunAt(now = Date.now()): Promise<number | nul
         isNull(automations.deletedAt)
       )
     );
-  return row?.at ?? null;
+  return row.at;
 }
 
 export async function markDueCronRunsQueued(
@@ -955,26 +955,21 @@ export async function findRunsStuckInCreatingSession(): Promise<Array<{ id: stri
   return rows;
 }
 
-export async function findRunsStuckInLaunchingSession(): Promise<
-  Array<{ id: string; sessionId: string }>
-> {
+async function findRunsWithSession(status: 'launching_session' | 'starting_agent') {
   const rows = await db
     .select({ id: automationRuns.id, sessionId: sessions.id })
     .from(automationRuns)
     .leftJoin(sessions, eq(sessions.automationRunId, automationRuns.id))
-    .where(eq(automationRuns.status, 'launching_session'));
+    .where(eq(automationRuns.status, status));
   return rows.filter((r): r is { id: string; sessionId: string } => r.sessionId !== null);
 }
 
-export async function findRunsStuckInStartingAgent(): Promise<
-  Array<{ id: string; sessionId: string }>
-> {
-  const rows = await db
-    .select({ id: automationRuns.id, sessionId: sessions.id })
-    .from(automationRuns)
-    .leftJoin(sessions, eq(sessions.automationRunId, automationRuns.id))
-    .where(eq(automationRuns.status, 'starting_agent'));
-  return rows.filter((r): r is { id: string; sessionId: string } => r.sessionId !== null);
+export function findRunsStuckInLaunchingSession() {
+  return findRunsWithSession('launching_session');
+}
+
+export function findRunsStuckInStartingAgent() {
+  return findRunsWithSession('starting_agent');
 }
 
 export async function getRun(id: string): Promise<AutomationRun | null> {
