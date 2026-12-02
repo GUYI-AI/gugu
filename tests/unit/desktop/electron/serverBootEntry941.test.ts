@@ -161,7 +161,8 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   overrides['./session-events'] = overrides['@main/core/sessions/session-events']
   overrides['./session-life'] = overrides['@main/core/sessions/session-life']
   const bootModules = new Set(['./core/sessions/host-activity', './core/sessions/session-bridge-facts', './boot-recovery', './boot-database', './boot-prepare', './boot-services', './boot-shutdown', './boot-lifecycle', './agent-session-start', './core/extensions/host-extension-apps', './core/sessions/host-session-feeds'])
-  const evaluatedModules = new Map<string, object>()\n  const load = (id: string): unknown => {
+  const evaluatedModules = new Map<string, object>()
+  const load = (id: string): unknown => {
     if (id.startsWith('node:')) return requireBuiltin(id)
     if (bootModules.has(id)) {
       const cached = evaluatedModules.get(id)
