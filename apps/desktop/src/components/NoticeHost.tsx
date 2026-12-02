@@ -104,6 +104,7 @@ export function NoticeHost({ closeLabel, embedded = false }: { closeLabel?: stri
   )
 }
 
+const ALERT_TIERS: readonly PersistentNotice['tier'][] = ['error', 'warning']
 const TIER_ICON = { error: AlertTriangle, warning: AlertTriangle, success: CheckCircle2, info: Info } as const
 
 /** 右上角那一叠:还在卡片上的常驻通知(没收进铃铛的),露最新的一张,「‹ 1/N ›」翻其余,后面的卡从底下露出边来。 */
@@ -144,7 +145,7 @@ export function NoticeCard({ notice, pager, onLater, onClear }: {
   const canPostpone = onLater && !onClear
   const close = onClear ?? onLater
   return <section className="gugu-notice-card" data-tier={notice.tier} data-notice-key={notice.key}
-    role={notice.tier === 'error' || notice.tier === 'warning' ? 'alert' : 'status'}>
+    role={ALERT_TIERS.includes(tier) ? 'alert' : 'status'}>
     {icon && <div className="gugu-notice-card-icon">{icon}</div>}
     <div className="gugu-notice-card-body">
       {notice.title && <div className="gugu-notice-card-title">{noticeText(notice.title)}</div>}
