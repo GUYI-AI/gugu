@@ -26,7 +26,6 @@ export const AUTOMATION_TEST_IDS = {
   chatHeaderMembersButton: 'chat-header-members-button',
   chatHeaderMoreButton: 'chat-header-more-button',
   chatHeaderAppsButton: 'chat-header-apps-button',
-  groupTopicsPopup: 'group-topics-popup',
   chatAppsPicker: 'chat-apps-picker',
   // #4602 会话页会话启动(hydrate)失败在当前 DM 的显形:根因原文 + 真重试(同一 conversation 再 hydrate)。
   agentSessionpageStartupFailure: 'agent-sessionpage-startup-failure',
@@ -112,11 +111,9 @@ export const AUTOMATION_TEST_IDS = {
   groupAnnouncementCard: 'group-announcement-card',
   groupHeaderMenu: 'group-header-menu',
   groupMenuSettings: 'group-menu-settings',
-  groupMenuTopics: 'group-menu-topics',
   settingsModelPane: 'settings-model-pane',
   // #886 contact row context-menu items
   contactCtxPin: 'contact-ctx-pin',
-  contactCtxMarkUnread: 'contact-ctx-mark-unread',
   contactCtxNotif: 'contact-ctx-notif',
   contactCtxRemove: 'contact-ctx-remove',
   // #3253 联系人行 hover 浮出的删除钮

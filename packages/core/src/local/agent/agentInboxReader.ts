@@ -1157,7 +1157,7 @@ function deliveredContent(row: AgentInboxUnreadRow): string {
 /** The chat as the envelope describes it; ownDm marks a DM or AI chat whose sender is the agent's owner. */
 function deliveryChat(row: AgentInboxUnreadRow, deps: AgentInboxReaderDeps) {
   return { publicId: row.chatPublicId, name: row.chatName, kind: row.chatKind,
-    ownDm: (row.chatKind === 'dm' || row.chatKind === 'ai') && !!deps.ownerUserId && row.senderUserId === deps.ownerUserId }
+    ownDm: row.chatKind === 'dm' && !!deps.ownerUserId && row.senderUserId === deps.ownerUserId }
 }
 
 /**

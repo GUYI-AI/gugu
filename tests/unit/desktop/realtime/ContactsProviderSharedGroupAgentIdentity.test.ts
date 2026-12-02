@@ -3,7 +3,7 @@
 // (投影只把身份已到的成员放进 member_user_ids),❌ 另拉一张群表、另读一遍身份。
 import { act } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createNode, createReactHarness } from '../../../support/testHarness'
+import { createNode, createReactHarness, unread } from '../../../support/testHarness'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 
 const { authUser, contactsServiceMock, identitiesById, putIdentitiesMock, getImRepositoryMock, refreshChatsMock, chatState } = vi.hoisted(() => {
@@ -96,7 +96,7 @@ const sharedGroupAgent: ContactUser = {
 }
 const sharedGroupRow = {
   id: 'group-1', kind: 'group' as const, status: 'active' as const, name: 'Small group', created_at: '2026-10-01T00:00:00Z',
-  last_message_at: null, last_message_preview: null, unread_count: 0, pinned_message_id: null, last_read_seq: 0, next_message_seq: 1,
+  last_message_at: null, last_message_preview: null, ...unread(0), pinned_message_id: null, last_read_seq: 0, next_message_seq: 1,
   member_user_ids: ['user-1', 'other-owner', sharedGroupAgent.id],
 }
 

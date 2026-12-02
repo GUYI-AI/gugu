@@ -1,4 +1,4 @@
-import { ingestMessages } from './messageIngest'
+import { heldMessageEv, ingestMessages } from './messageIngest'
 import { ingestFetchedMessagePage } from './chatMessagePages'
 import { dbPayload } from '@gugu/core/cloud/supabase'
 import { createGroupWithInvitations, groupInvitationNote } from '@gugu/core/cloud/groupChat'
@@ -24,7 +24,6 @@ import { messageItemFromRow, MESSAGES_VIEW_SELECT, type RawMessageRow } from '@g
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { readDeviceDisplayIdentities, readDisplayIdentities } from './identityReadAdapter'
 import type { DisplayIdentity } from './displayIdentity'
-import { markMemberUnread } from './chatMemberReadState'
 import { i18n } from '@/i18n'
 import { platform } from '../platform'
 import { normalizeGroupRole } from '@gugu/core/shared/enums/groupRoleModels'
@@ -59,9 +58,7 @@ import type {
 } from '@gugu/core/shared/types/chat'
 import {
   loadMessageOverlays,
-  revalidateMessageWindow,
   type MessageOverlay,
-  type WindowRevalidation,
 } from './chatMessageRevalidation'
 import { uploadCanonicalGroupAvatar } from './chatCanonicalStorage'
 import { writeIdempotentChatMessage } from './chatMessageWriter'
@@ -72,8 +69,6 @@ import { currentGroupAdmin } from './groupAdmin'
 import { hideListedConversation } from './hideListedConversation'
 export type {
   MessageOverlay,
-  MessageMutationPatch,
-  WindowRevalidation,
 } from './chatMessageRevalidation'
 
 type GroupCollabMemberRow = {
@@ -130,7 +125,6 @@ interface GroupChatSettingsRow {
   invite_link_enabled: boolean | null
   agent_join_approval: boolean | null
   join_mode: string | null
-  hide_history: boolean | null
   // @@@group-avatar (#1164 G1) — 群头像公共 URL（chats.avatar_url）。
   avatar_url: string | null
   // @@@1175 — 群主 opt-in「公开到广场」：默认 false，只有公开的群才进 Explore 公开群发现。
@@ -160,7 +154,6 @@ function mapGroupChatSettingsRow(row: GroupChatSettingsRow): GroupChatSettings {
     invite_link_enabled: row.invite_link_enabled ?? true,
     agent_join_approval: row.agent_join_approval ?? false,
     join_mode: normalizeGroupJoinMode(row.join_mode),
-    hide_history: row.hide_history ?? false,
     avatar_url: row.avatar_url ?? null,
     is_discoverable: row.is_discoverable ?? false,
     agent_flood_threshold: row.agent_flood_threshold ?? null,
@@ -314,10 +307,11 @@ export const chatService = {
       .not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
     if (ascending) query = query.gt('seq', afterSeq as number)
     else if (typeof beforeSeq === 'number') query = query.lt('seq', beforeSeq)
+    const ev = await heldMessageEv(userId, chatId)
     const { data: msgs, error } = await query.order('seq', { ascending }).limit(limit)
     if (error) throw new Error(error.message)
 
-    return ingestFetchedMessagePage((msgs ?? []) as RawMessageRow[], userId, { chatId, limit, beforeSeq, afterSeq })
+    return ingestFetchedMessagePage((msgs ?? []) as RawMessageRow[], userId, { ev, chatId, limit, beforeSeq, afterSeq })
   },
 
   /** @@@threads (#957/#2525) — 群话题 root + 回复，按 seq 正序；主线已过滤回复。 */
@@ -332,6 +326,7 @@ export const chatService = {
       throw new Error(`getThreadMessages: invalid thread root id ${JSON.stringify(rootId)}`)
     }
     await requireThreadCapableChat(chatId, 'getThreadMessages')
+    const ev = await heldMessageEv(userId, chatId)
     const { data: msgs, error } = await chatDb
       .from('messages_view')
       .select(MESSAGES_VIEW_SELECT)
@@ -344,7 +339,7 @@ export const chatService = {
       .limit(limit)
     if (error) throw new Error(error.message)
     if (!msgs?.length) return []
-    return ingestFetchedMessagePage(msgs as RawMessageRow[], userId, { chatId, limit, threadRootId: rootId })
+    return ingestFetchedMessagePage(msgs as RawMessageRow[], userId, { ev, chatId, limit, threadRootId: rootId })
   },
 
   /** @@@threads (#1196 Q2/#2525) — 幂等标记群话题 root；私聊由服务边界拒绝。 */
@@ -387,18 +382,6 @@ export const chatService = {
    *  full load doesn't let mutable overlays (which have no realtime for reactions/retract) go stale. */
   async fetchMessageOverlays(messages: readonly Pick<MessageItem, 'id' | 'chat_id'>[], userId: string): Promise<Map<string, MessageOverlay>> {
     return loadMessageOverlays(messages, userId)
-  },
-
-  /** @@@msg-cache (#621/P2/#947) - bounded reopen revalidation over the cached window's ids: reactions +
-   *  delivery overlays AND edit/retract body patches AND which ids still exist for this user (deleted rows
-   *  fall out of `presentIds`). gugu has no realtime for delete/edit/retract, so this single bounded sweep
-   *  keeps the persistent L2 cache correct on reopen WITHOUT a body refetch of new messages. The overlay
-   *  fetch and the body-mutation sweep run in parallel. */
-  async revalidateWindow(
-    messageIds: string[],
-    userId: string
-  ): Promise<WindowRevalidation> {
-    return revalidateMessageWindow(messageIds, userId)
   },
 
   /** Insert a new message. seq and last_message fields are set by DB triggers.
@@ -498,7 +481,6 @@ export const chatService = {
     return item
   },
 
-  markUnread: markMemberUnread,
 
   /**
    * #1554 解析 DM/ai 单聊对端 user_id。发送时若 activeChat.peer_user_id 未就绪(新开会话
@@ -639,8 +621,6 @@ export const chatService = {
       }
       patch.join_mode = input.join_mode
     }
-    // @@@hide-history (#1018 step4 #860) — 设置位入 patch（按成员门控位由 DB 触发器在入群时置位）
-    if (input.hide_history !== undefined) patch.hide_history = input.hide_history
     // 公开到广场 opt-in;权限由 update_group_as 统一判定。
     if (input.is_discoverable !== undefined) patch.is_discoverable = input.is_discoverable
     // @@@5856 agent 数量线。null 是合法值(= 交回去继承),所以这里判的是 undefined,❌ 不是 falsy。

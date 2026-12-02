@@ -15,6 +15,7 @@ import '@/styles/tokens.css';
 import '@renderer/index.css';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
+import { unread } from '../../../../../../../tests/support/testHarness';
 
 /** A block's ⋮⋮ as its frame gives it (@@@block-frame). */
 function FrameGrip() {
@@ -255,8 +256,8 @@ describe('一屏几块的骨架 (#7052)', () => {
 
   it.each(['topic', 'group'])('removes just the chosen %s from a topic and parent group split', async closed => {
     publishChatSummaries([
-      { id: 'group', kind: 'group', name: 'Group', unread_count: 0 },
-      { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Topic', unread_count: 0 },
+      { id: 'group', kind: 'group', name: 'Group', ...unread(0) },
+      { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Topic', ...unread(0) },
     ]);
     onTestFinished(() => publishChatSummaries([]));
     screenLayout.show({ kind: 'chat', chatId: 'topic' });
