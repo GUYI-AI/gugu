@@ -20,4 +20,10 @@ describe('取消并排 in the row menus', () => {
     const items = sessionMenu('sidebar-row', { pinned: false, sidebarPin: null, canOpenWindow: true }, new Set([...handled, 'open-window' as const]));
     expect(items.find((item) => item.id === 'open-window')).toMatchObject({ label: { ns: 'session', key: 'screen.openInWindow' }, icon: 'window', fold: true });
   });
+
+  it('a topic row: the same 在新窗口打开 in its 更多, only where a window is offered', () => {
+    const items = personalConversationMenu({ canDelete: true, hasUnread: false, canOpenWindow: true });
+    expect(items.find((item) => item.id === 'open-window')).toMatchObject({ label: { ns: 'session', key: 'screen.openInWindow' }, icon: 'window', fold: true });
+    expect(personalConversationMenu({ canDelete: true, hasUnread: false }).some((item) => item.id === 'open-window')).toBe(false);
+  });
 });

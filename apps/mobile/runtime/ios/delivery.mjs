@@ -1,6 +1,7 @@
 import { buildAgentDeliveryEnvelope, buildAgentMentionContext, formatDeliveryTimestamp, identityShown } from '../../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { buildThreadBootstrapBody } from '../../../../packages/core/src/local/agent/threadBootstrap.ts'
 import { resolveListenModeDefault } from '../../../../packages/core/src/cloud/listenMode.ts'
+import { parseSystemNotice } from '../../../../packages/core/src/shared/ui/systemNotice.ts'
 
 const fail = (code, message) => Object.assign(new Error(message), { code })
 const uuid = (value, label) => {
@@ -21,8 +22,8 @@ export function nativeChatDelivery(input) {
   if (!['dm', 'ai', 'group', 'topic'].includes(row.chat_kind)) throw fail('unsupported', 'Inbox chat kind is unsupported')
   if (!['file_item_id', 'file_version', 'file_blob_id'].every(key => Object.hasOwn(row, key))) throw fail('cloud_protocol_error', 'Inbox has no authoritative private attachment reference columns')
   if (!['text', 'system'].includes(row.content_type) || row.file_item_id != null || row.file_blob_id != null) throw fail('unsupported', 'Verified private inbox attachment adapter is required')
-  if (!Object.hasOwn(row, 'group_rules') || !Object.hasOwn(row, 'named_identities')) throw fail('cloud_protocol_error', 'Inbox has no authoritative rules or named identities')
-  if (row.group_rules != null && typeof row.group_rules !== 'string') throw fail('cloud_protocol_error', 'Inbox group rules are invalid')
+  if (!Object.hasOwn(row, 'client_message_id') || !Object.hasOwn(row, 'named_identities')) throw fail('cloud_protocol_error', 'Inbox has no client_message_id or named identities')
+  if (row.client_message_id != null && typeof row.client_message_id !== 'string') throw fail('cloud_protocol_error', 'Inbox client_message_id is invalid')
   if (row.named_identities != null && !object(row.named_identities)) throw fail('cloud_protocol_error', 'Inbox named identities are invalid')
   if (typeof row.created_at !== 'string' || !Number.isFinite(new Date(row.created_at).getTime())) throw fail('cloud_protocol_error', 'Inbox timestamp is invalid')
   const sender = optionalUUID(row.sender_user_id, 'Sender')
@@ -42,17 +43,13 @@ export function nativeChatDelivery(input) {
     if (!Array.isArray(row.to_user_ids)) throw fail('cloud_protocol_error', 'Inbox recipients are invalid')
     recipients = row.to_user_ids.map(value => value === '*' ? value : uuid(value, 'Recipient'))
   }
-  if (row.is_whisper === true && (!sender || recipients?.length !== 1 || recipients[0] === '*')) throw fail('cloud_protocol_error', 'Private inbox message has no exact whisper pair')
+  // A server notice whispered to this agent (a reaction, its group rules) has no sender; its one recipient is the agent.
+  if (row.is_whisper === true && (recipients?.length !== 1 || recipients[0] === '*' || (!sender && recipients[0] !== agent))) throw fail('cloud_protocol_error', 'Private inbox message has no exact whisper pair')
   const replyId = optionalUUID(row.reply_to_message_id, 'Reply message'), replySender = optionalUUID(row.reply_to_sender_user_id, 'Reply sender')
   const thread = optionalUUID(row.thread_root_id, 'Thread') ?? (row.is_thread_root === true ? id : null)
-  let groupRules = null
-  if (row.chat_kind === 'group' || row.chat_kind === 'topic') {
-    const decision = input.groupRules, version = decision?.version
-    if (!object(decision) || !(version === 'none' || (typeof version === 'string' && version.length === 16 && /^[0-9a-f]{16}$/.test(version))) || !(decision.text === null || typeof decision.text === 'string')) throw fail('invalid_args', 'Native group-rule delivery decision is required')
-    const current = typeof row.group_rules === 'string' ? row.group_rules : ''
-    if (decision.text !== null && decision.text !== current) throw fail('stale_context', 'Rule delivery text differs from authoritative inbox row')
-    groupRules = { version: decision.version, text: decision.text }
-  }
+  // GUYI-AI/gugu-dev#1992 the server's group-rules notice: its rules go in as <group_rules>, kept for the next turn.
+  const notice = parseSystemNotice({ id, content_type: row.content_type, sender_user_id: sender, client_message_id: row.client_message_id ?? null })
+  const groupRules = notice?.kind === 'group-rules' ? { text: notice.cleared ? null : row.content } : null
   let threadContext = null
   if (input.threadMessages != null) {
     if (!thread || !Array.isArray(input.threadMessages)) throw fail('invalid_args', 'Thread bootstrap requires an authoritative thread')
@@ -63,9 +60,10 @@ export function nativeChatDelivery(input) {
     })
     threadContext = buildThreadBootstrapBody(messages, { selfAgentUserId: agent, labelFor: id => identityShown(identities, id) ?? `user:${id}` })
   }
-  const messageContext = buildAgentMentionContext(row.content, recipients, identities, agent)
+  const content = groupRules ? '' : row.content
+  const messageContext = buildAgentMentionContext(content, recipients, identities, agent)
   const envelope = buildAgentDeliveryEnvelope({ guguUserId: agent, chatId: chat, messageId: id, seq: row.seq, senderUserId: sender,
-    contentType: row.content_type, content: row.content,
+    contentType: row.content_type, content,
     replyTo: replyId && replySender ? { messageId: replyId, senderUserId: replySender, content: typeof row.reply_to_content === 'string' ? row.reply_to_content : '' } : null,
     threadRootId: thread, whisperTo: row.is_whisper === true ? recipients : null, viaApp: typeof row.via_app === 'string' ? row.via_app : null }, identities,
   { publicId: typeof row.chat_public_id === 'number' ? row.chat_public_id : null, name: typeof row.chat_name === 'string' ? row.chat_name : null, kind: row.chat_kind,
@@ -73,5 +71,5 @@ export function nativeChatDelivery(input) {
   { message: 'message_send' }, { listenMode: resolveListenModeDefault(row.listen_mode), messageContext, threadContext, groupRules })
   return { sourceMessageId: id, seq: row.seq, chatId: chat, envelope,
     route: { kind: 'chat', chatId: chat, sourceMessageId: id, senderUserId: sender, threadRootId: thread, whisper: row.is_whisper === true },
-    groupRulesDelivered: groupRules && groupRules.text !== null ? { chatId: chat, version: groupRules.version } : null }
+    deferKey: groupRules ? `host:group-rules:${chat}` : null }
 }

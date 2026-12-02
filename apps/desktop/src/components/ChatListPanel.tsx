@@ -296,9 +296,12 @@ export function ChatListPanel({
   const lineCalls = useMemo(() => chatLineCalls(chats), [chats])
   // 这些处理函数在下面定义、每次渲染新建;行拿到的是调它们最新那一版的稳定入口。
   const activate = useStableHandler((chat: ChatItem, beside?: boolean) => activateChatRow(chat, beside))
-  // Windows exist on the desktop screen only; the two clicks before it already opened the row as usual.
+  // A conversation in a window of its own; an agent of mine opens its task's window (only offered where windows exist).
   const openRowInWindow = useStableHandler((chat: ChatItem) => {
-    if (inSidebar && chat.kind === 'dm') openOwnedAgentEntry(chat.id, chat.peer_user_id ?? undefined, undefined, undefined, undefined, 'window')
+    if (chat.kind === 'dm' && openOwnedAgentEntry(chat.id, chat.peer_user_id ?? undefined, undefined, undefined, undefined, 'window')) return
+    const sessionPage = readSessionpageViewRequestBridge()
+    if (!sessionPage?.openChatInWindow) throw new Error('sessionpage view request bridge cannot open a conversation in a window')
+    sessionPage.openChatInWindow(chat.id)
   })
   const pin = useStableHandler((chat: ChatItem) => pinChat(chat.id, !chat.is_pinned))
   // The session is the task page's to write (session-view-requests); a pinned row exists only because that page published it.
@@ -310,8 +313,10 @@ export function ChatListPanel({
   const setLevel = useStableHandler((chatId: string, level: NotificationLevel) => setChatNotificationLevel(chatId, level))
   const remove = useStableHandler((chatId: string) => hideConversation(chatId))
   const keyDown = useStableHandler((event: Parameters<KeyboardEventHandler<HTMLDivElement>>[0], chat: ChatItem) => handleChatKeyDown(event, chat))
-  const rowActions = useMemo<ChatRowActions>(() => ({ activate, openInWindow: openRowInWindow, pin, unpinFromSidebar, setNotificationLevel: setLevel, remove, focus: setFocusedChatId, keyDown }),
-    [activate, openRowInWindow, pin, unpinFromSidebar, setLevel, remove, keyDown])
+  // Windows exist in the desktop sidebar only (the row's double-click; its first click already opened the row as usual).
+  const windows = inSidebar && !mobile
+  const rowActions = useMemo<ChatRowActions>(() => ({ activate, openInWindow: windows ? openRowInWindow : undefined, pin, unpinFromSidebar, setNotificationLevel: setLevel, remove, focus: setFocusedChatId, keyDown }),
+    [activate, windows, openRowInWindow, pin, unpinFromSidebar, setLevel, remove, keyDown])
   const renderChatRow =(chat: ChatItem, join?: SidebarJoin) => {
     return (
       <ChatRow

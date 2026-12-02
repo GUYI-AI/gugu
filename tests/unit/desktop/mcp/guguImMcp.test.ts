@@ -10,7 +10,6 @@ import ts from 'typescript'
 import { describe, expect, test, vi } from 'vitest'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { groupRulesVersion, memoryGroupRulesLedger } from '../../../../packages/core/src/local/agent/groupRulesDelivery'
 import { registerGuguExtensionTools } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
 import { registerGuguSessionTools, SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
 vi.mock('node:fs/promises', async importOriginal => {
@@ -3219,95 +3218,15 @@ describe('MCP 工具对外声明的入参 schema', () => {
     expect(sendDef?.schema.safeParse({ chat_id: '00000000-0000-4000-8000-000000000001', text: 'x', to_user_ids: ['user:u1', ' '] }).success).toBe(false)
     await client.close()
   })
-  describe('#3643 message_send 未读群规即拒', () => {
-    test('有群规且未读 ⇒ 拒绝、打出规矩原文、且一个字节都没落库', async () => {
-      const h = harness(['alice'], '本群规矩：先给检索式再给结论。')
-      const client = await connect(h.deps)
-      const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'hi', to_user_ids: ['user:alice'] } })
-      expect(r.isError).toBe(true)
-      expect(text(r)).toContain('本群规矩：先给检索式再给结论。')
-      expect(h.calls.inserts).toHaveLength(0)
-      await client.close()
-    })
-    test('被拒之后重发即通过 —— 拒的同时已记为已读,不死循环', async () => {
-      const h = harness(['agent-1', 'alice'], '规矩A')
-      const client = await connect(h.deps)
-      await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'hi', to_user_ids: ['user:alice'] } })
-      const again = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'hi', to_user_ids: ['user:alice'] } })
-      expect(text(again)).toMatch(/^sent/)
-      expect(h.calls.inserts).toHaveLength(1)
-      await client.close()
-    })
-    test('先主动 message_rules 再发 ⇒ 一次都不被拒（快路径:规矩在开口前就到位）', async () => {
-      const h = harness(['agent-1', 'alice'], '规矩A')
-      const client = await connect(h.deps)
-      await client.callTool({ name: 'message_rules', arguments: { chat_id: '00000000-0000-4000-8000-000000000001' } })
-      const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'hi', to_user_ids: ['user:alice'] } })
-      expect(text(r)).toMatch(/^sent/)
-      await client.close()
-    })
-    test('群规中途改了 ⇒ 再拒一次（否则 agent 会按一份已作废的规矩行事）', async () => {
-      const h = harness(['agent-1', 'alice'], '规矩A')
-      const client = await connect(h.deps)
-      await client.callTool({ name: 'message_rules', arguments: { chat_id: '00000000-0000-4000-8000-000000000001' } })
-      const ok = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'a', to_user_ids: ['user:alice'] } })
-      expect(text(ok)).toMatch(/^sent/)
-      h.setGroupPrompt('规矩B（改过了）')
-      const blocked = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'b', to_user_ids: ['user:alice'] } })
-      expect(blocked.isError).toBe(true)
-      expect(text(blocked)).toContain('规矩B（改过了）')
-      await client.close()
-    })
-    test('#3641 message_send 带文件同样过闸:未见过群规 ⇒ 拒,且一个字节都没上传', async () => {
-      const h = harness(['agent-1', 'alice'], '附件先说明用途')
-      const client = await connect(h.deps)
-      const args = { chat_id: '00000000-0000-4000-8000-000000000001', file_path: fixtureFile('a.txt', 'x'), mime_type: 'text/plain' }
-      const blocked = await client.callTool({ name: 'message_send', arguments: args })
-      expect(blocked.isError).toBe(true)
-      expect(text(blocked)).toContain('附件先说明用途')
-      expect(h.calls.uploads).toHaveLength(0)
-      expect(h.calls.inserts).toHaveLength(0)
-      // 正对照:拒过一次即记为已读,重发通过。
-      expect(JSON.parse(text(await client.callTool({ name: 'message_send', arguments: args }))).status).toBe('sent')
-      await client.close()
-    })
-    test('#3641 投递已送达当前版本(落盘记录)⇒ 第一次发言就放行;记录的是旧版本 ⇒ 照拒', async () => {
-      const ledger = memoryGroupRulesLedger()
-      await ledger.write('agent-1', '00000000-0000-4000-8000-000000000001', { version: groupRulesVersion('规矩A'), contextKey: 'conv:s1' })
-      const h = harness(['agent-1', 'alice'], '规矩A')
-      const client = await connect({ ...h.deps, groupRulesLedger: ledger })
-      const ok = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'hi', to_user_ids: ['user:alice'] } })
-      expect(text(ok)).toMatch(/^sent/)
-      h.setGroupPrompt('规矩B')
-      const blocked = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'b', to_user_ids: ['user:alice'] } })
-      expect(blocked.isError).toBe(true)
-      expect(text(blocked)).toContain('规矩B')
-      await client.close()
-    })
-    test('#3641 话题没立规矩 ⇒ 沿用来源群的规矩过闸', async () => {
-      const h = harness(['alice'], null)
-      const facts: Record<string, Record<string, unknown>> = {
-        t1: { id: 't1', kind: 'topic', source_chat_id: 'g1', group_prompt: null },
-        g1: { id: 'g1', kind: 'group', source_chat_id: null, group_prompt: '群里的规矩' },
-      }
-      const restRpc = h.deps.restRpc
-      const client = await connect({
-        ...h.deps,
-        restRpc: async (name: string, body: Record<string, unknown>, profile?: string) =>
-          name === 'chat_facts' && facts[String(body.p_chat_id)] ? [facts[String(body.p_chat_id)]] : restRpc(name, body, profile),
-      })
-      const blocked = await client.callTool({ name: 'message_send', arguments: { chat_id: 't1', text: 'hi' } })
-      expect(blocked.isError).toBe(true)
-      expect(text(blocked)).toContain('群里的规矩')
-      await client.close()
-    })
-    test('无群规 ⇒ 一次都不拒（非目标合取项必须保持绿）', async () => {
-      const h = harness(['agent-1', 'alice'], null)
-      const client = await connect(h.deps)
-      const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'hi', to_user_ids: ['user:alice'] } })
-      expect(text(r)).toMatch(/^sent/)
-      await client.close()
-    })
+  // GUYI-AI/gugu-dev#1992 group rules reach the agent as a notice in its inbox (kept for its next turn); sending is not
+  // gated on having read them.
+  test('a group with rules: the first send goes through, rules unread', async () => {
+    const h = harness(['agent-1', 'alice'], '本群规矩：先给检索式再给结论。')
+    const client = await connect(h.deps)
+    const r = await client.callTool({ name: 'message_send', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', text: 'hi', to_user_ids: ['user:alice'] } })
+    expect(text(r)).toMatch(/^sent/)
+    expect(h.calls.inserts).toHaveLength(1)
+    await client.close()
   })
 })
 describe('#3805 运行时分叉:IM 工具注册照旧,执行一律拒', () => {

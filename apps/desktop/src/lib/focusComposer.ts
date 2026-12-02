@@ -90,10 +90,15 @@ function onScreen(element: HTMLElement): boolean {
 
 function resolveComposer(target?: ComposerTargetResolver): HTMLElement | null {
   if (target) return target()
+  // A conversation in a window of its own has its composer there too: the one in the focused window wins.
+  let shown: HTMLElement | null = null
   for (let at = registeredTargets.length - 1; at >= 0; at -= 1) {
     const registered = registeredTargets[at]()
-    if (registered && onScreen(registered)) return registered
+    if (!registered || !onScreen(registered)) continue
+    if (registered.ownerDocument.hasFocus()) return registered
+    shown ??= registered
   }
+  if (shown) return shown
   if (typeof document === 'undefined') return null
   return document.querySelector<HTMLElement>(COMPOSER_SELECTOR)
 }
@@ -109,7 +114,7 @@ export function focusComposer(reason: ComposerFocusReason, context: ComposerFocu
     composer.selectionEnd = context.caret
   }
   composer.focus({ preventScroll: true })
-  return document.activeElement === composer
+  return composer.ownerDocument.activeElement === composer
 }
 
 /** Retry across the render boundary without introducing per-entry timers. */

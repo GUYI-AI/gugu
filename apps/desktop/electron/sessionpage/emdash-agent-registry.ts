@@ -230,7 +230,7 @@ class EmdashAgentRegistry {
    * commits the delivery to the control channel: if that session is dead, tryInjectSessionMessage fails loud — we
    * never silently fall back to pty for a mapped session-page agent.
    */
-  liveSessionIdByAgent(guguAgentUserId: string): string | null {
+  boundSessionIdByAgent(guguAgentUserId: string): string | null {
     return this.byAgent.get(guguAgentUserId)?.sessionId ?? null
   }
 

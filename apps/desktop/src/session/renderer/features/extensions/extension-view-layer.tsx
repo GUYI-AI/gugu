@@ -1,6 +1,8 @@
 import { observer } from 'mobx-react-lite';
 import { reaction } from 'mobx';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
+import { auxPagesLayerOf, readAuxLayers, subscribeAuxLayers } from '@renderer/app/aux-layers';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import type { BrowserWebviewElement } from '@renderer/features/browser/browser-webview-types';
@@ -38,6 +40,10 @@ import { PageLoading } from '@/lib/loading/PageLoading';
  * ❌ 装好就起一张谁也没要的隐藏页(摩擦单 F3)。
  *
  * 文件页按地方与文件各一张,同样常驻,一生不换文件。
+ *
+ * @@@page-window - 页画在认领它那一格所在的窗口里:单独成窗的窗各有一层(aux-layers `pages`),和主窗这层一样。
+ * 页按主窗的坐标摆不到另一扇窗里,网页也不能挪窗不重载:那一格在另一扇窗里时,页在那扇窗的层里重建一次,之后留在那里
+ * (那扇窗里切走再切回不重载);那扇窗关了,页回到主窗这层。
  */
 export const ExtensionViewLayer = observer(function ExtensionViewLayer() {
   // Who is signed in, from the shell's bridge: this page is a React root of its own, outside AuthContext.
@@ -48,6 +54,11 @@ export const ExtensionViewLayer = observer(function ExtensionViewLayer() {
     void widgetSnapshots.setAccount(accountId).catch(error => log.warn('Widget pictures could not be cleared:', error));
   }, [accountId]);
   const layerRef = useRef<HTMLDivElement | null>(null);
+  // Pop-outs opening and closing: a page whose window closed comes back here (@@@page-window).
+  useSyncExternalStore(subscribeAuxLayers, readAuxLayers);
+  /** The window each page is drawn in now, kept while its slot is claimed and released inside that window. */
+  const homes = useRef(new Map<string, Document>()).current;
+  const layerRefs = useRef(new WeakMap<HTMLElement, React.RefObject<HTMLDivElement | null>>()).current;
   // Switched off or removed: its shared page goes, and switched on again it waits to be wanted.
   useEffect(
     () =>
@@ -73,18 +84,23 @@ export const ExtensionViewLayer = observer(function ExtensionViewLayer() {
     >
       {[...extensionViewStore.residentPages.values()].map((page) => {
         const contribution = enabled.get(page.kind);
-        return contribution ? (
-          <ExtensionPage
-            // A rebuild (extensionViewStore.reload) is a new key: a new webview, loaded from the start.
-            key={`${page.key}\u0000${extensionViewStore.builds.get(page.key) ?? 0}`}
-            kind={page.kind}
-            extensionId={contribution.extensionId}
-            layerRef={layerRef}
-            pageKey={page.key}
-            itemId={page.itemId}
-            managed={contribution.hostSettings}
-          />
-        ) : null;
+        if (!contribution) return null;
+        const claimed = extensionViewStore.claims.get(page.key)?.element.ownerDocument;
+        const kept = homes.get(page.key);
+        const home = claimed && (claimed === document || auxPagesLayerOf(claimed)) ? claimed
+          : kept && kept !== document && auxPagesLayerOf(kept) ? kept : document;
+        homes.set(page.key, home);
+        const pages = home === document ? null : auxPagesLayerOf(home);
+        // A rebuild (extensionViewStore.reload) is a new key: a new webview, loaded from the start. So is another window.
+        const key = `${page.key}\u0000${extensionViewStore.builds.get(page.key) ?? 0}`;
+        if (!pages) return <ExtensionPage key={key} kind={page.kind} extensionId={contribution.extensionId} layerRef={layerRef} pageKey={page.key} itemId={page.itemId} managed={contribution.hostSettings} />;
+        let pagesRef = layerRefs.get(pages);
+        if (!pagesRef) layerRefs.set(pages, (pagesRef = { current: pages as HTMLDivElement }));
+        return createPortal(
+          <ExtensionPage kind={page.kind} extensionId={contribution.extensionId} layerRef={pagesRef} pageKey={page.key} itemId={page.itemId} managed={contribution.hostSettings} />,
+          pages,
+          key
+        );
       })}
     </div>
   );
@@ -198,6 +214,8 @@ export const ExtensionPage = observer(function ExtensionPage({
   const inlineRef = useRef(inline);
   inlineRef.current = inline;
   const isInline = inline !== undefined;
+  /** The document this page is drawn in: the main window's, or a pop-out's (@@@page-window). */
+  const ownDocument = () => boxRef.current?.ownerDocument ?? document;
   const manifest = installed.state === 'value' ? installed.value.manifestFor(extensionId) : undefined;
   // @@@widget-ready - a widget whose App declares this interface says itself when its content is drawn (gugu.ready()):
   // its snapshot stays over it until then, and the snapshot is taken again at that moment.
@@ -219,8 +237,9 @@ export const ExtensionPage = observer(function ExtensionPage({
     const account = widgetSnapshots.capture();
     const webContentsId = guestBinding.boundWebContentsId;
     if (!widgetId || !element || !account || accountIdRef.current !== account.accountId || webContentsId === null
-      || !paintedRef.current || document.visibilityState === 'hidden' || !element.isConnected) return;
-    const { clip } = clippedElementBox(element, { left: 0, top: 0, width: innerWidth, height: innerHeight });
+      || !paintedRef.current || element.ownerDocument.visibilityState === 'hidden' || !element.isConnected) return;
+    const view = element.ownerDocument.defaultView ?? window;
+    const { clip } = clippedElementBox(element, { left: 0, top: 0, width: view.innerWidth, height: view.innerHeight });
     if (clip.width <= 0 || clip.height <= 0 || !isElementVisible(element, { opacity: true })) return;
     if (capturingRef.current) { pendingCaptureRef.current = true; return; }
     const remaining = 2_000 - (performance.now() - lastCaptureRef.current);
@@ -319,7 +338,7 @@ export const ExtensionPage = observer(function ExtensionPage({
           const { webContentsId } = result;
           if (inlineTarget) {
             const box = boxRef.current;
-            if (box) report(document.visibilityState === 'visible', box.clientWidth, box.clientHeight);
+            if (box) report(ownDocument().visibilityState === 'visible', box.clientWidth, box.clientHeight);
             return;
           }
           if (!claim) return;
@@ -336,7 +355,7 @@ export const ExtensionPage = observer(function ExtensionPage({
           const layer = layerRef.current;
           if (layer) {
             const { full, clip } = boxOf(claim.element, layer);
-            report(clip.width > 0 && clip.height > 0 && document.visibilityState === 'visible', full.width, full.height);
+            report(clip.width > 0 && clip.height > 0 && ownDocument().visibilityState === 'visible', full.width, full.height);
           }
         })
         .catch((error: unknown) => {
@@ -518,13 +537,13 @@ export const ExtensionPage = observer(function ExtensionPage({
             }
             // The page fills `inner` and the clip is `box`: where they now are is where they were just placed.
             const at = (b: Box): Box => ({ left: origin.left + b.left, top: origin.top + b.top, width: b.width, height: b.height });
-            report(shown && document.visibilityState === 'visible', full.width, full.height, following, { page: at(full), clip: at(clip) });
+            report(shown && ownDocument().visibilityState === 'visible', full.width, full.height, following, { page: at(full), clip: at(clip) });
           };
           place();
           const stopFollowing = followBox(claim.element, place);
           // Mid-motion the periodic sample keeps the last one: a hit test there lays out the page in the middle of a frame
           // the motion has written (tens of ms). The first tick after the slot settles samples again.
-          const stopOcclusion = observeNativeSurfaceOcclusion(() => place(performance.now() - followedAt < MOVING_MS));
+          const stopOcclusion = observeNativeSurfaceOcclusion(() => place(performance.now() - followedAt < MOVING_MS), layer.ownerDocument);
           teardownRef.current = () => {
             stopFollowing();
             stopOcclusion();
@@ -540,10 +559,11 @@ export const ExtensionPage = observer(function ExtensionPage({
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!isInline || !box) return;
-    const layout = () => report(document.visibilityState === 'visible', box.clientWidth, box.clientHeight);
+    const doc = box.ownerDocument;
+    const layout = () => report(doc.visibilityState === 'visible', box.clientWidth, box.clientHeight);
     const resize = new ResizeObserver(layout);
     resize.observe(box);
-    document.addEventListener('visibilitychange', layout);
+    doc.addEventListener('visibilitychange', layout);
     layout();
     // Leaving the reader's view (under half shown), the widget's picture is taken: the bubble shows it once the row goes.
     let seen = false;
@@ -553,7 +573,7 @@ export const ExtensionPage = observer(function ExtensionPage({
       seen = shown;
     }, { threshold: 0.5 });
     leaving.observe(box);
-    return () => { resize.disconnect(); leaving.disconnect(); document.removeEventListener('visibilitychange', layout); };
+    return () => { resize.disconnect(); leaving.disconnect(); doc.removeEventListener('visibilitychange', layout); };
   }, [isInline, surface, report, capture]);
 
   useEffect(
