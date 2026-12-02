@@ -1,10 +1,22 @@
 import { z } from 'zod';
 import type { HarnessWireProtocol } from '../agents/plugins/capabilities/platform';
+import type { SessionBundleDescriptor } from '../agents/plugins/capabilities/session-bundle-descriptor';
 
 export const modelProtocolSchema = z.enum([
   'anthropic-messages', 'openai-responses', 'openai-chat-completions', 'gemini-generate-content',
 ]);
 export type ModelProtocol = z.infer<typeof modelProtocolSchema>;
+
+/** The same protocol facts feed the picker and the connection the harness actually launches. */
+export function customModelHarnessCapabilities(id: string, descriptor: Pick<SessionBundleDescriptor, 'platform' | 'customModel'>) {
+  const platform = descriptor.platform;
+  const modelProtocols: ModelProtocol[] = id === 'antigravity' ? ['gemini-generate-content'] : platform.kind === 'supported'
+    ? [...new Set([platform.wireProtocol, ...(platform.protocols ?? [])])] : [];
+  return { modelProtocols, customModel: descriptor.customModel && {
+    ...(descriptor.customModel.modelOptional ? { modelOptional: true as const } : {}),
+    ...(descriptor.customModel.convertFrom ? { convertFrom: descriptor.customModel.convertFrom } : {}),
+  } };
+}
 
 /** Keep the provider's root, including any version prefix the provider requires. */
 export function normalizeModelBaseUrl(value: string): string {
@@ -250,6 +262,11 @@ export const customModelConnectionSchema = z.object({
   discovered: z.object({ source: discoverySourceSchema, keyLast4: z.string().max(4) }).optional(),
 });
 export type CustomModelConnection = z.infer<typeof customModelConnectionSchema>;
+
+/** A managed native API configuration is represented by its saved models, not a second harness catalog. */
+export function nativeModelMenuOptions<T>(harnessId: string | null | undefined, connections: readonly Pick<CustomModelConnection, 'managedNativeHarnesses'>[], options: T): T | null {
+  return connections.some(connection => connection.managedNativeHarnesses?.some(id => id === harnessId)) ? null : options;
+}
 
 /** Electron IPC from this computer's own window: the key a connection reads with, to show it. Never on the device wire. */
 export const CUSTOM_MODEL_KEY_CHANNEL = 'custom-models:key';
