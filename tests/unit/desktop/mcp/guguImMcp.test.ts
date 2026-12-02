@@ -2347,10 +2347,10 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const plan = join(dir, 'brief.md')
     writeFileSync(plan, '# brief')
     const chat_id = '00000000-0000-4000-8000-000000000001'
-    await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}` }, h.deps)).rejects.toThrow(/^file_put: file_path as the next version of .* needs the link message_download_file gave/)
+    await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}` }, h.deps)).rejects.toThrow(/^file_put: .* is not a link to change the file from\. Nothing was written\. Download it/)
     // A file is named by its link, the one form list and history give: a bare id is refused with that form.
     await expect(callTool('file_put', { chat_id, file_path: plan, file: W_DOC }, h.deps)).rejects.toThrow(/file is a gugu-file:\/\/<item_id> link/)
-    await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}?v=1`, folder: 'x' }, h.deps)).rejects.toThrow(/^file_put: folder places a new file/)
+    await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}?stamp=x`, folder: 'x' }, h.deps)).rejects.toThrow(/^file_put: folder places a new file/)
     expect(h.placeBodies).toEqual([])
     // Someone changed it after the agent read it: the server says so at the write (the one check, gugu-dev#1865), with the
     // stamp the link carried; said as the next step, nothing written.
@@ -2364,24 +2364,23 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.placeBodies[0]).not.toHaveProperty('expected_version')
   })
 
-  // An old session's link names a version. A live text file's edits move its stamp, never its version: such a link cannot say
-  // whether someone changed it since, so it is refused before anything is written (someone's live edit is never overwritten);
-  // a stored file still takes it (each change of one is a version).
-  test('file_put with a version link: refused for a live text file, nothing written; a stored file still takes it', async () => {
+  // A version link names a snapshot, which never changes (owner 12-02): file_put from one is refused before anything is
+  // read or written, a live text file and a stored file alike, the error giving the link to download it from.
+  test('file_put with a version link: refused, nothing written, for any kind of file', async () => {
     const h = harness()
     const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
     const plan = join(dir, 'brief.md')
     writeFileSync(plan, '# brief, from an old read')
-    const chat_id = '00000000-0000-4000-8000-000000000001'
-    await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}?v=1` }, h.deps))
-      .rejects.toThrow(new RegExp(`^file_put: .* names a version, .*Nothing was written\\. Download it again \\(message_download_file \\{file: "gugu-file://${W_DOC}"\\}\\)`))
-    expect(h.placeBodies).toEqual([])
-    expect(h.calls.uploads).toEqual([])
     const deck = join(dir, 'deck.pdf')
     writeFileSync(deck, '%PDF-1.4')
-    const put = JSON.parse(await callTool('file_put', { chat_id, file_path: deck, file: `gugu-file://${W_FILE}?v=1` }, h.deps))
-    expect(h.placeBodies.at(-1)).toEqual(expect.objectContaining({ item_id: W_FILE, expected_version: 1 }))
-    expect(put.link).toBe(`gugu-file://${W_FILE}`)
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    for (const [path, id] of [[plan, W_DOC], [deck, W_FILE]] as const) {
+      await expect(callTool('file_put', { chat_id, file_path: path, file: `gugu-file://${id}?v=1` }, h.deps))
+        .rejects.toThrow(new RegExp(`^file_put: .* names a version, which is never written\\)\\. Nothing was written\\. Download it \\(message_download_file \\{file: "gugu-file://${id}"\\}\\)`))
+    }
+    expect(h.placeBodies).toEqual([])
+    expect(h.calls.uploads).toEqual([])
+    expect(h.calls.rpcs.filter(([name]) => name === 'workspace_get_as')).toEqual([])
   })
 
   // gugu-dev#1865: a link with no version is the file as it is now; a live text file's text comes from the file service with

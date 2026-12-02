@@ -46,7 +46,7 @@ export function attachmentLocationLines(item: { itemId: string; version: number 
  */
 export function turnAttachmentText(file: { itemId: string; version: number; name: string; mimeType: string; sizeBytes: number }, local: { localPath: string; readOnly?: boolean } | null): string {
   const head = file.mimeType.startsWith('image/') ? `[Image attached: ${file.name}]` : attachmentEnvelope(file.name, file.sizeBytes, file.mimeType)
-  // A file in the folder is the folder's, however it came (owner 12-02 msg:cdbda35e): fetched as it is now, as any attachment.
-  const where = local ?? { fetch: { file: groupFileLink(file.itemId) } }
+  // What was attached is that version: fetched so until a turn's attachment can be fetched by its turn, as a message's is.
+  const where = local ?? { fetch: { file: groupFileLink(file.itemId, { version: file.version }) } }
   return `${head}${attachmentLocationLines({ itemId: file.itemId, version: file.version }, where)}`
 }
