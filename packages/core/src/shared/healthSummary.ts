@@ -192,8 +192,8 @@ export function readHealthSummary(raw: unknown): HealthSummaryRead {
     if (typeof background.granted !== 'boolean') throw new Problem('background.granted')
     const body = raw.body
     if (!isObj(body)) throw new Problem('body')
-    const strings = (k: string) => arr(raw, k, 'root').map((v, i) => {
-      if (typeof v !== 'string') throw new Problem(`${k}[${i}]`)
+    const strings = (values: unknown[], path: string) => values.map((v, i) => {
+      if (typeof v !== 'string') throw new Problem(`${path}[${i}]`)
       return v
     })
     const days = arr(raw, 'days', 'root').map((d, i): HealthDay => {
@@ -275,10 +275,7 @@ export function readHealthSummary(raw: unknown): HealthSummaryRead {
         in_bed_minutes: numOrNull(n, 'in_bed_minutes', 'last_night') ?? 0,
         asleep_minutes: numOrNull(n, 'asleep_minutes', 'last_night') ?? 0,
         stages,
-        sources: arr(n, 'sources', 'last_night').map((source, index) => {
-          if (typeof source !== 'string') throw new Problem(`last_night.sources[${index}]`)
-          return source
-        }),
+        sources: strings(arr(n, 'sources', 'last_night'), 'last_night.sources'),
       }
     }
     return {
@@ -288,8 +285,8 @@ export function readHealthSummary(raw: unknown): HealthSummaryRead {
         timezone: strField(raw, 'timezone', 'root'),
         generated_at: strField(raw, 'generated_at', 'root'),
         range: { start_date: strField(range, 'start_date', 'range'), end_date: strField(range, 'end_date', 'range') },
-        granted_types: strings('granted_types'),
-        missing_types: strings('missing_types'),
+        granted_types: strings(arr(raw, 'granted_types', 'root'), 'granted_types'),
+        missing_types: strings(arr(raw, 'missing_types', 'root'), 'missing_types'),
         background: { supported: background.supported === true, granted: background.granted === true },
         days,
         last_night: lastNight,
