@@ -135,6 +135,23 @@ function assertOrderedItems(turn: TranscriptTurn): void {
   }
 }
 
+function rebuildTranscriptItemMap(itemMap: Map<string, ChatItem>, turns: readonly TranscriptTurn[]): void {
+  itemMap.clear();
+  for (const turn of turns) {
+    assertOrderedItems(turn);
+    for (const item of turn.items) {
+      if (import.meta.env.DEV && itemMap.has(item.id)) {
+        console.error(
+          `[chat-ui] duplicate ChatItem id "${item.id}" in turn "${turn.id}" — ` +
+            'item ids must be unique across the entire transcript. ' +
+            'This will corrupt id-keyed lookups (heightmap, scroll anchor, reconcile).'
+        );
+      }
+      itemMap.set(item.id, item as ChatItem);
+    }
+  }
+}
+
 // ── Factory ───────────────────────────────────────────────────────────────────
 
 export function createTranscript(): TranscriptApi {
@@ -177,23 +194,6 @@ export function createTranscript(): TranscriptApi {
   // item id → committed item map; rebuilt on history mutations.
   const itemMap = new Map<string, ChatItem>();
 
-  const rebuildItemMap = (turns: readonly TranscriptTurn[]): void => {
-    itemMap.clear();
-    for (const turn of turns) {
-      assertOrderedItems(turn);
-      for (const item of turn.items) {
-        if (import.meta.env.DEV && itemMap.has(item.id)) {
-          console.error(
-            `[chat-ui] duplicate ChatItem id "${item.id}" in turn "${turn.id}" — ` +
-              'item ids must be unique across the entire transcript. ' +
-              'This will corrupt id-keyed lookups (heightmap, scroll anchor, reconcile).'
-          );
-        }
-        itemMap.set(item.id, item as ChatItem);
-      }
-    }
-  };
-
   // ── history ─────────────────────────────────────────────────────────────────
 
   const history: ChatHistory = {
@@ -207,7 +207,7 @@ export function createTranscript(): TranscriptApi {
         setCommitted(turns);
         setLive({ activeTurn: null, turnStatus: 'done' });
       });
-      rebuildItemMap(turns);
+      rebuildTranscriptItemMap(itemMap, turns);
     },
 
     prepend(turns) {
@@ -217,7 +217,7 @@ export function createTranscript(): TranscriptApi {
         assertOrderedTurns(next, 'history.prepend');
         return next;
       });
-      rebuildItemMap(committed());
+      rebuildTranscriptItemMap(itemMap, committed());
     },
 
     append(turns) {
@@ -227,7 +227,7 @@ export function createTranscript(): TranscriptApi {
         assertOrderedTurns(next, 'history.append');
         return next;
       });
-      rebuildItemMap(committed());
+      rebuildTranscriptItemMap(itemMap, committed());
     },
   };
 

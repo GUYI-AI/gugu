@@ -145,6 +145,24 @@ it('a sheet turned round part-way stays a sheet: its content on the moving edge,
   expect(slot.window.style.maskImage).toBe('');
 });
 
+it('on a track whose edges are lines (two cards), a fill going and turned round fades whole: no soft edge, still a sheet', async () => {
+  const track = new PanelTrack([{ id: 'a', at: { size: 300 } }], 'x', 900);
+  track.hardEdges = true;
+  const { fill } = await mount(track);
+  track.to({ a: { size: 900 } });
+  let drawn = 600;
+  while (drawn > 300) { await frame(); drawn = width(fill.place); }
+  track.to({ a: { size: 300 } });
+  const read = await frames(track, () => ({ place: width(fill.place), content: width(fill.content), opacity: Number(getComputedStyle(fill.window).opacity), mask: fill.window.style.maskImage }));
+  expect(read.length).toBeGreaterThan(3);
+  for (const at of read) {
+    expect(at.mask).toBe('');
+    expect(at.content).toBe(600);
+    expect(at.opacity).toBeCloseTo(at.place / 600, 1);
+  }
+  expect(width(fill.place)).toBe(600);
+});
+
 it('between two open sizes the fill is laid out at the size it is drawn at in every frame', async () => {
   const track = new PanelTrack([{ id: 'a', at: { size: 600, reflows: true } }], 'x', 900);
   const { fill } = await mount(track);

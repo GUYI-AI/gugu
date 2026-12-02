@@ -105,7 +105,7 @@ describe('pickableMachineIdsOf', () => {
       device({ id: 'active', machineId: 'remote' }),
       device({ id: 'local-other-version', machineId: 'local' }),
       device({ id: 'local-current', machineId: 'local', isCurrentMachine: true, isOnline: false }),
-      device({ id: 'assistant', machineId: 'home', assistantHome: true }),
+      device({ id: 'assistant', machineId: 'home', cloudComputerHost: true }),
       device({ id: 'other', machineId: 'different-hardware' }),
     ].map((host) => ({ device: host }));
     expect(pickableMachineIdsOf(hosts)).toEqual(['active', 'other']);

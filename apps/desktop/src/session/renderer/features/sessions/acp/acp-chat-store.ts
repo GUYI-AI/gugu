@@ -33,7 +33,7 @@ import type {
 import type { TurnAnnotation } from '@gugu/session-core/acp/client';
 import { advertisedCommandItems } from './slash-command-matching';
 import { permissionWaitKind } from '@gugu/session-core/acp/models/permissions';
-import type { AgentState, HistoryPage, PermissionWaitKind } from '@gugu/session-core/acp';
+import type { AgentState, HistoryPage, PermissionWaitKind, SessionState } from '@gugu/session-core/acp';
 import { isDeepEqual } from '@gugu/session-shared';
 import { action, computed, makeObservable, observable, reaction, runInAction, when } from 'mobx';
 import { flushSync } from 'react-dom';
@@ -115,6 +115,33 @@ interface AgentAffordances {
   canCancel: boolean;
 }
 
+// A parked agent's background work contributes to isBusy, while the composer permits sending.
+function agentIsWorking(state: SessionState | undefined): boolean {
+  return state ? state.lifecycle === 'working' || state.lifecycle === 'cancelling' : false;
+}
+
+function ordinaryLifeInputIds(
+  prior: ChatState['session']['state']['pendingPrompt'],
+  sender: readonly SessionInput[],
+): ReadonlySet<string> {
+  const replacingTerminal = (prior?.delivery?.state === 'failed' || prior?.delivery?.state === 'unknown')
+    && sender.some(input => !input.sendQueue && input.queued === false && input.id !== prior.id);
+  return new Set([...sender.filter(input => !input.sendQueue && input.queued === false).map(input => input.id),
+    ...(prior?.delivery && !replacingTerminal ? [prior.id] : [])]);
+}
+
+function startingLifePrompt(
+  pending: ReturnType<typeof projectSessionPendingInput>,
+  starting: PendingPrompt['starting'],
+  view: LifeView | null,
+  sender: readonly SessionInput[],
+): PendingPrompt | null {
+  return pending ? { ...pending, starting,
+    // Sender custody keeps its delivery status; host-owned startup failures recover through the task action.
+    ...(view?.kind === 'failed' && view.failure && !sender.some(row => row.id === pending.id) && view.pending.items.some(row => row.messageId === pending.id)
+      ? { delivery: { state: 'failed' as const, retryable: false, error: view.failure.message } } : {}) } : null;
+}
+
 type StoredPromptAttachment = Extract<PromptAttachment, { type: 'attachment' }>;
 
 export type AcpPromptAttachment = {
@@ -123,6 +150,8 @@ export type AcpPromptAttachment = {
 };
 
 /** 弹窗标题:没做成的那件事(`acpFailure.*`,双语)。 */
+type BootstrapOptions = { attachOnly?: boolean; retry?: boolean };
+type HistoryRefreshOptions = { preserveLiveTurn?: boolean };
 type AcpFailureTitle = Extract<SessionMessageKey, `acpFailure.${string}`>;
 
 type PermissionQueueItem = {
@@ -719,14 +748,9 @@ export class AcpChatStore {
     // #6448:composer 的「在跑」= agent 在干活(发送改排队、立即发送要先打断、乐观消息不插)。只剩后台子代理的
     // park 不是 —— owner 定 park 照收投递,❌ 用 `isGenerating`(它把后台子代理也算进去,打的字会被压到后台跑完)。
     // 后台任务各自在后台面板里停;`isBusy` 保留「这条会话还有东西在跑」的宽口径。
-    const agentWorking = state
-      ? state.lifecycle === 'working' || state.lifecycle === 'cancelling'
-      : false;
-    // Not attached: input goes to the host's custody outbox, which holds it until session-life runs the session. A failed
-    // start never disables it: sending is how a person starts it again, e.g. once the missing engine is installed.
-    // Starting with its message drawn is running: the composer stops it (`stop` asks the host), as in any turn.
+    const agentWorking = agentIsWorking(state);
     const deliveryState = this.chatState.session.state.pendingPrompt?.delivery?.state;
-    const startingDrawn = !!this.startPhaseOf(sessionLifeView(this.runtimeSessionId)) || (!state && this.transcriptPendingId !== null && deliveryState !== 'waiting' && deliveryState !== 'failed' && deliveryState !== 'unknown');
+    const startingDrawn = this._isStartDrawn(state, deliveryState);
     return {
       isWorking: agentWorking || startingDrawn || deliveryState === 'sending' || deliveryState === 'receiving' || deliveryState === 'accepted',
       isBusy: state?.isGenerating ?? false,
@@ -734,6 +758,17 @@ export class AcpChatStore {
       canSubmit: !this.reverting && !this.messageEdit && (state?.canSubmit ?? true),
       canCancel: state?.canCancel ?? startingDrawn,
     };
+  }
+
+  // Not attached: input goes to the host's custody outbox, which holds it until session-life runs the session. A failed
+  // start never disables it: sending is how a person starts it again, e.g. once the missing engine is installed.
+  // Starting with its message drawn is running: the composer stops it (`stop` asks the host), as in any turn.
+  private _isStartDrawn(
+    state: SessionState | undefined,
+    deliveryState: NonNullable<PendingPrompt['delivery']>['state'] | undefined,
+  ): boolean {
+    return !!this.startPhaseOf(sessionLifeView(this.runtimeSessionId))
+      || (!state && this.transcriptPendingId !== null && deliveryState !== 'waiting' && deliveryState !== 'failed' && deliveryState !== 'unknown');
   }
 
   /**
@@ -823,12 +858,25 @@ export class AcpChatStore {
   private _projectLifeHead(view: LifeView | null, sender: readonly SessionInput[]): void {
     const session = this.chatState.session;
     const prior = session.state.pendingPrompt;
-    const replacingTerminal = (prior?.delivery?.state === 'failed' || prior?.delivery?.state === 'unknown')
-      && sender.some(input => !input.sendQueue && input.queued === false && input.id !== prior.id);
-    const ordinaryIds = new Set([...sender.filter(input => !input.sendQueue && input.queued === false).map(input => input.id),
-      ...(prior?.delivery && !replacingTerminal ? [prior.id] : [])]);
+    const ordinaryIds = ordinaryLifeInputIds(prior, sender);
+    const projectionView = this._lifeViewWithRuntimeWaiting(view);
+    const starting = this.startPhaseOf(view);
+    this._projectIncomingLifeInputs(session, sender, ordinaryIds, projectionView, starting);
+    if (this._projectOrdinaryLifeInput(session, prior, sender, view, starting)) return;
+    const drawn = this.transcriptPendingId;
+    const bubbles = view ? sessionInputBubbles([], view.pending.items, view.hold) : [];
+    const head = bubbles[0]?.state === 'sending' && view?.pending.items.some(row => row.messageId === bubbles[0]?.id && !isTranscriptDelivery(row))
+      && (starting || view?.kind === 'ready') ? bubbles[0] : null;
+    runInAction(() => {
+      this._settleDrawnLifeInput(session, view, head, drawn);
+      this._drawQueuedTurns(bubbles[0]?.state === 'stopped' ? bubbles[0] : null, view);
+      this._showLifeHead(session, view, head, starting);
+    });
+  }
+
+  private _lifeViewWithRuntimeWaiting(view: LifeView | null): LifeView | null {
     const runtimeWaiting = this.session?.sessionState.current().queuedPrompts.filter(input => input.clientMessageId) ?? [];
-    const projectionView: LifeView | null = runtimeWaiting.length ? {
+    return runtimeWaiting.length ? {
       ...(view ?? { sessionId: this.runtimeSessionId, version: 0, kind: 'ready', stage: null, hold: null, failure: null, lastExit: null, nativeSession: null }),
       pending: { count: (view?.pending.count ?? 0) + runtimeWaiting.length, items: [
         ...(view?.pending.items ?? []),
@@ -838,7 +886,15 @@ export class AcpChatStore {
         })),
       ] },
     } : view;
-    const starting = this.startPhaseOf(view);
+  }
+
+  private _projectIncomingLifeInputs(
+    session: ChatState['session'],
+    sender: readonly SessionInput[],
+    ordinaryIds: ReadonlySet<string>,
+    projectionView: LifeView | null,
+    starting: PendingPrompt['starting'],
+  ): void {
     const transcriptState = this.chatState.transcript.state;
     const turns = [...transcriptState.committedTurns, ...(transcriptState.activeTurnSnapshot ? [transcriptState.activeTurnSnapshot] : [])];
     const projections = new Set([...(this.stoppedRowId ? [stoppedTurnId(this.stoppedRowId)] : []), ...this.failedRowIds.map(failedTurnId)]);
@@ -859,6 +915,15 @@ export class AcpChatStore {
       session.setPendingMessages(incoming);
       this._syncMessageCount();
     });
+  }
+
+  private _projectOrdinaryLifeInput(
+    session: ChatState['session'],
+    prior: ChatState['session']['state']['pendingPrompt'],
+    sender: readonly SessionInput[],
+    view: LifeView | null,
+    starting: PendingPrompt['starting'],
+  ): boolean {
     const ordinarySender = sender.filter(row => row.admission !== 'rejected');
     const newOrdinaryInput = ordinarySender.some(row => row.queued === false && !view?.pending.items.some(host => host.messageId === row.id));
     const stoppedOnHost = view?.hold === 'user-stop' && view.pending.items.some(row => row.messageId === prior?.id);
@@ -868,56 +933,63 @@ export class AcpChatStore {
         [...transcript.committedTurns, ...(transcript.activeTurnSnapshot ? [transcript.activeTurnSnapshot] : [])]);
       runInAction(() => {
         this.transcriptPendingId = pending?.id ?? ordinarySender.find(row => row.queued === false)?.id ?? null;
-        const next = pending ? { ...pending, starting,
-          // Sender custody keeps its delivery status; host-owned startup failures recover through the task action.
-          ...(view?.kind === 'failed' && view.failure && !sender.some(row => row.id === pending.id) && view.pending.items.some(row => row.messageId === pending.id)
-            ? { delivery: { state: 'failed' as const, retryable: false, error: view.failure.message } } : {}) } : null;
+        const next = startingLifePrompt(pending, starting, view, sender);
         if (!isDeepEqual(prior, next)) {
           session.setPendingPrompt(next);
           this._syncMessageCount();
         }
       });
+      return true;
+    }
+    return false;
+  }
+
+  private _settleDrawnLifeInput(
+    session: ChatState['session'],
+    view: LifeView | null,
+    head: { id: string } | null,
+    drawn: string | null,
+  ): void {
+    if (drawn && head?.id !== drawn) {
+      this.transcriptPendingId = null;
+      const shown = session.state.pendingPrompt;
+      const row = view?.pending.items.find(item => item.messageId === drawn);
+      if (shown?.id === drawn) {
+        // Accepted: its turn is on its way to this page, and takes the row over when it lands (no empty frame between).
+        // A failed start is drawn below as a transcript turn; other host row failures remain in the tray.
+        if (!row || row.state === 'accepted') session.setPendingPrompt({ ...shown, starting: undefined, held: false });
+        else { session.setPendingPrompt(null); this._syncMessageCount(); }
+      }
+    }
+    // An accepted row whose turn already finished before this page saw it: history has it, nothing will take it over.
+    const landed = session.state.pendingPrompt;
+    if (landed && !landed.held && landed.sentAt !== undefined
+      && this.chatState.transcript.state.committedTurns.some(turn => turn.startedAt !== undefined && turn.startedAt >= landed.sentAt!)) {
+      session.setPendingPrompt(null);
+      this._syncMessageCount();
+    }
+  }
+
+  private _showLifeHead(
+    session: ChatState['session'],
+    view: LifeView | null,
+    head: ReturnType<typeof sessionInputBubbles>[number] | null,
+    starting: PendingPrompt['starting'],
+  ): void {
+    if (!head || this.chatState.transcript.state.activeTurnSnapshot) return;
+    if (session.state.pendingPrompt && session.state.pendingPrompt.id !== head.id) return;
+    this.transcriptPendingId = head.id;
+    const shown = session.state.pendingPrompt;
+    if (shown) {
+      if (shown.starting !== starting) session.setPendingPrompt({ ...shown, starting });
       return;
     }
-    const drawn = this.transcriptPendingId;
-    const bubbles = view ? sessionInputBubbles([], view.pending.items, view.hold) : [];
-    const head = bubbles[0]?.state === 'sending' && view?.pending.items.some(row => row.messageId === bubbles[0]?.id && !isTranscriptDelivery(row))
-      && (starting || view?.kind === 'ready') ? bubbles[0] : null;
-    runInAction(() => {
-      if (drawn && head?.id !== drawn) {
-        this.transcriptPendingId = null;
-        const shown = session.state.pendingPrompt;
-        const row = view?.pending.items.find(item => item.messageId === drawn);
-        if (shown?.id === drawn) {
-          // Accepted: its turn is on its way to this page, and takes the row over when it lands (no empty frame between).
-          // A failed start is drawn below as a transcript turn; other host row failures remain in the tray.
-          if (!row || row.state === 'accepted') session.setPendingPrompt({ ...shown, starting: undefined, held: false });
-          else { session.setPendingPrompt(null); this._syncMessageCount(); }
-        }
-      }
-      // An accepted row whose turn already finished before this page saw it: history has it, nothing will take it over.
-      const landed = session.state.pendingPrompt;
-      if (landed && !landed.held && landed.sentAt !== undefined
-        && this.chatState.transcript.state.committedTurns.some(turn => turn.startedAt !== undefined && turn.startedAt >= landed.sentAt!)) {
-        session.setPendingPrompt(null);
-        this._syncMessageCount();
-      }
-      this._drawQueuedTurns(bubbles[0]?.state === 'stopped' ? bubbles[0] : null, view);
-      if (!head || this.chatState.transcript.state.activeTurnSnapshot) return;
-      if (session.state.pendingPrompt && session.state.pendingPrompt.id !== head.id) return;
-      this.transcriptPendingId = head.id;
-      const shown = session.state.pendingPrompt;
-      if (shown) {
-        if (shown.starting !== starting) session.setPendingPrompt({ ...shown, starting });
-        return;
-      }
-      // Same origin as the turn that takes this row over (`SessionCell`): the send, or the end of the turn it waited behind.
-      const row = view!.pending.items.find(item => item.messageId === head.id)!;
-      const sentAt = row.sentAt === undefined ? undefined : Math.max(row.sentAt, this.chatState.transcript.state.committedTurns.at(-1)?.endedAt ?? 0);
-      session.setPendingPrompt({ id: head.id, text: head.text, ...(row.files?.length ? { files: row.files } : {}),
-        ...(row.annotations?.length ? { annotations: row.annotations } : {}), ...(sentAt !== undefined ? { sentAt } : {}), starting, held: true });
-      this._syncMessageCount();
-    });
+    // Same origin as the turn that takes this row over (`SessionCell`): the send, or the end of the turn it waited behind.
+    const row = view!.pending.items.find(item => item.messageId === head.id)!;
+    const sentAt = row.sentAt === undefined ? undefined : Math.max(row.sentAt, this.chatState.transcript.state.committedTurns.at(-1)?.endedAt ?? 0);
+    session.setPendingPrompt({ id: head.id, text: head.text, ...(row.files?.length ? { files: row.files } : {}),
+      ...(row.annotations?.length ? { annotations: row.annotations } : {}), ...(sentAt !== undefined ? { sentAt } : {}), starting, held: true });
+    this._syncMessageCount();
   }
 
   /** A row came on screen from behind a fold of a turn another machine sent folded: read that turn whole (`folded-pages`). */
@@ -955,12 +1027,7 @@ export class AcpChatStore {
     const transcript = this.chatState.transcript;
     const turns = () => transcript.state.committedTurns;
     const live = transcript.state.activeTurnSnapshot;
-    const failed = view && lifeHoldIsFailure(view.hold)
-      ? [...view.pending.items].filter(row => row.state === 'queued' || row.state === 'dispatching').sort((a, b) => a.seq - b.seq) : [];
-    const wanted = [
-      ...(stopped ? [{ rowId: stopped.id, turnId: stoppedTurnId(stopped.id), outcome: { kind: 'cancelled', reason: 'cancelled' } as const }] : []),
-      ...failed.map(row => ({ rowId: row.messageId, turnId: failedTurnId(row.messageId), outcome: { kind: 'error', reason: 'send_failed' } as const })),
-    ];
+    const { failed, wanted } = this._queuedTurnRows(stopped, view);
     const wantedIds = new Set(wanted.map(item => item.turnId));
     const previousIds = [...(this.stoppedRowId ? [stoppedTurnId(this.stoppedRowId)] : []), ...this.failedRowIds.map(failedTurnId)];
     const removed = new Set(previousIds.filter(id => !wantedIds.has(id)));
@@ -994,6 +1061,16 @@ export class AcpChatStore {
       appended = true;
     }
     if (appended) this._syncMessageCount();
+  }
+
+  private _queuedTurnRows(stopped: { id: string } | null, view: LifeView | null) {
+    const failed = view && lifeHoldIsFailure(view.hold)
+      ? [...view.pending.items].filter(row => row.state === 'queued' || row.state === 'dispatching').sort((a, b) => a.seq - b.seq) : [];
+    const wanted = [
+      ...(stopped ? [{ rowId: stopped.id, turnId: stoppedTurnId(stopped.id), outcome: { kind: 'cancelled', reason: 'cancelled' } as const }] : []),
+      ...failed.map(row => ({ rowId: row.messageId, turnId: failedTurnId(row.messageId), outcome: { kind: 'error', reason: 'send_failed' } as const })),
+    ];
+    return { failed, wanted };
   }
 
   /** 「继续」 on a message stopped before it went: the host starts and sends it, once, ❌ with a prompt about continuing. */
@@ -1419,7 +1496,7 @@ export class AcpChatStore {
    * 所以「明明不需要建立却传了 start 输入」不是冗余,是**副作用**。谁已经建立好了,谁就该被附着,
    * ❌ 不再建立一次。
    */
-  private async _runBootstrap(options?: { attachOnly?: boolean; retry?: boolean }): Promise<void> {
+  private async _runBootstrap(options?: BootstrapOptions): Promise<void> {
     runInAction(() => {
       this._bootstrapsInFlight += 1;
     });
@@ -1647,9 +1724,7 @@ export class AcpChatStore {
     );
   }
 
-  private async _runBootstrapInner(options?: { attachOnly?: boolean; retry?: boolean }): Promise<void> {
-    let providerId: string | undefined;
-    let bootstrapSession: AcpLiveSession | undefined;
+  private _beginBootstrap(attachOnly: boolean | undefined) {
     this._closedByHost = false;
     this._reopenOnRetry = false;
     this._storedQueue = [];
@@ -1657,31 +1732,169 @@ export class AcpChatStore {
     this._watchMachineLink();
     const openingAtStart = this._linkOpenings;
     // A side chat attached again goes on from its runtime cursor; a timeline already read goes on as it is.
-    const resuming = options?.attachOnly && this._runtimeCursor != null;
+    const resuming = attachOnly && this._runtimeCursor != null;
     const keepHistory = this._history?.opened === true;
     if (resuming || keepHistory) this._historyGeneration += 1;
     else this._resetHistoryState();
     const generation = this._historyGeneration;
     this._attachmentAbort?.abort();
     const attachmentAbort = this._attachmentAbort = new AbortController();
-    try {
-      // #5381 先把时间线画出来,不等引擎。侧边对话没有时间线:它是运行时分叉,没有自己的记录,历史由它的运行时供给。
-      //
-      // ⚠️ 读失败**不许**把会话拖垮。spec session-history-replay:「会话能用 > 历史完整」——
-      // 绝不能把「少了旧消息」升级成「这个会话打不开」:报出来,照常往下走。
-      //
-      // 读到就地上屏(不等下面任何一步),所以哪怕起引擎这一路整条失败,用户仍然看得到自己说过的话。
-      const storedHistoryReady = !this._history || keepHistory
-        ? Promise.resolve()
-        : this._openHistory(generation).catch((error: unknown) => this._toastError('acpFailure.refreshHistory', error));
+    return { openingAtStart, resuming, keepHistory, generation, attachmentAbort };
+  }
 
-      const session = sessionRegistry
-        .get(this.sessionId)
-        ?.sessions.get(this.sessionId)?.data;
+  private _readBootstrapHistory(generation: number, keepHistory: boolean): Promise<void> {
+    // #5381 先把时间线画出来,不等引擎。侧边对话没有时间线:它是运行时分叉,没有自己的记录,历史由它的运行时供给。
+    //
+    // ⚠️ 读失败**不许**把会话拖垮。spec session-history-replay:「会话能用 > 历史完整」——
+    // 绝不能把「少了旧消息」升级成「这个会话打不开」:报出来,照常往下走。
+    //
+    // 读到就地上屏(不等下面任何一步),所以哪怕起引擎这一路整条失败,用户仍然看得到自己说过的话。
+    return !this._history || keepHistory
+      ? Promise.resolve()
+      : this._openHistory(generation).catch((error: unknown) => this._toastError('acpFailure.refreshHistory', error));
+  }
+
+  private _acceptBootstrapResume(
+    clientSession: AcpLiveSession,
+    generation: number,
+    delta: Awaited<ReturnType<AcpChatStore['_mergeRuntimeChanges']>>,
+  ): 'stale' | 'reset' | 'ready' {
+    if (this._disposed || generation !== this._historyGeneration) {
+      clientSession.dispose();
+      return 'stale';
+    }
+    if (delta && 'reset' in delta) {
+      // Like the phone timeline, a different host epoch invalidates the cursor.
+      clientSession.dispose();
+      this._runtimeCursor = null;
+      return 'reset';
+    }
+    if (delta) throw resultError(delta.error);
+    return 'ready';
+  }
+
+  private _acceptBootstrapHistory(
+    clientSession: AcpLiveSession,
+    history: Awaited<ReturnType<AcpLiveSession['getHistory']>> | null,
+    session: ReturnType<AcpChatStore['_sessionRecord']>,
+    providerId: string | undefined,
+    generation: number,
+  ): boolean {
+    if (history && !history.success) throw resultError(history.error);
+    // A spawned child has a durable first utterance. Once its ACP cell is ready and idle,
+    // an empty history is a record-integrity failure, not a valid empty conversation. Surface it
+    // instead of rendering a silent blank panel (the old Claude rendezvous bypass shape, #4949).
+    const childSession = session?.spawnedBySessionId;
+    const stateAfterLoad = clientSession.sessionState.current();
+    const turnCount = history ? history.data.turns.length : this._history!.state.turns.length;
+    if (
+      childSession
+      && (providerId !== 'codex' || this._history?.opened)
+      && session?.firstUtterance
+      && turnCount === 0
+      && stateAfterLoad.lifecycle === 'ready'
+      && !stateAfterLoad.isGenerating
+      && stateAfterLoad.queuedPrompts.length === 0
+    ) {
+      throw new Error('Spawned session is ready but its ACP transcript is empty; reload the session to recover provider history.');
+    }
+    // `reattachAfterHostReload()` 不看「上一次开场跑完没有」就重跑一次开场(#5550 那条路本来
+    // 就该重挂)⇒ 慢的那次会在快的那次**之后**回到这里。没有这道代次闸的话,它会把自己那份
+    // 陈的 history + 陈的 session handle 提交进 `this.session`,而界面上选中的是新的那条。
+    if (this._disposed || generation !== this._historyGeneration) {
+      clientSession.dispose();
+      return false;
+    }
+    if (this._visualEvidenceOverride) {
+      clientSession.dispose();
+      return false;
+    }
+    if (history) this._takeRuntimePage(history.data);
+    return true;
+  }
+
+  private _mountBootstrapSession(clientSession: AcpLiveSession): void {
+    runInAction(() => {
+      this.session?.dispose();
+      this.session = clientSession;
+      // With the session in place: its running turn is the session's to draw, not the timeline's copy of it.
+      this.chatState.transcript.history.seed(this._composedHistory());
+      this._subscribeLiveSession(clientSession);
+      this._resumeDraftSync(clientSession);
+      this._applyDraftSnapshot(clientSession.draft.current());
+      this.historyLoading = false;
+      this.loadError = null;
+      this._syncMessageCount();
+    });
+  }
+
+  private _acceptBootstrapFailure(generation: number, bootstrapSession: AcpLiveSession | undefined): boolean {
+    if (this._disposed || generation !== this._historyGeneration) {
+      if (generation !== this._historyGeneration) bootstrapSession?.dispose();
+      return false;
+    }
+    if (this._visualEvidenceOverride) {
+      bootstrapSession?.dispose();
+      return false;
+    }
+    return true;
+  }
+
+  private _resumeAfterBootstrapLink(
+    back: boolean,
+    generation: number,
+    bootstrapSession: AcpLiveSession | undefined,
+    machine: string | null,
+    options: BootstrapOptions | undefined,
+  ): boolean {
+    if (this._disposed || generation !== this._historyGeneration) {
+      bootstrapSession?.dispose();
+      return true;
+    }
+    if (!back) return false;
+    log.info('ACP chat machine link came back within the grace; starting the session again', { sessionId: this.sessionId, machine });
+    bootstrapSession?.dispose();
+    void this._runBootstrap(options);
+    return true;
+  }
+
+  private _recordBootstrapFailure(error: unknown, loadError: AcpLoadError, machine: string | null, providerId: string | undefined): void {
+    const details = {
+      sessionId: this.sessionId,
+      projectId: this.projectId,
+      error,
+    };
+    if (loadError.kind === 'provider_session_missing') {
+      log.info('ACP provider session is missing', details);
+    } else if (loadError.kind === 'connection_lost') {
+      log.warn('ACP chat bootstrap lost the machine link; starting again once it reconnects', { ...details, machine });
+    } else {
+      log.error('ACP chat bootstrap failed', details);
+    }
+    runInAction(() => {
+      this.historyLoading = false;
+      this.loadError = loadError;
+      this._syncMessageCount();
+    });
+    this._refreshBootstrapAuth(providerId);
+  }
+
+  private _refreshBootstrapAuth(providerId: string | undefined): void {
+    if (this.loadError?.kind === 'auth_required' && providerId) void this._refreshAuthStatus(providerId);
+  }
+
+  private async _runBootstrapInner(options?: BootstrapOptions): Promise<void> {
+    let providerId: string | undefined;
+    let bootstrapSession: AcpLiveSession | undefined;
+    const { attachOnly, retry } = options ?? {};
+    const { openingAtStart, resuming, keepHistory, generation, attachmentAbort } = this._beginBootstrap(attachOnly);
+    try {
+      const storedHistoryReady = this._readBootstrapHistory(generation, keepHistory);
+      const session = this._sessionRecord();
       // Opening a session whose engine record is gone only shows why; the person's retry (reconnect to the original
       // engine session) goes on to session-life, which loads the recorded id again and fails the same way if it is
       // still gone.
-      if (session?.providerSessionState === 'missing' && options?.retry !== true) {
+      if (session?.providerSessionState === 'missing' && retry !== true) {
         // provider 那侧的会话引用永久失效了。会话**照常打开**,时间线照常上屏 ——
         // 失效的是「接着聊」这件事,不是「看看我说过什么」。
         //
@@ -1702,8 +1915,8 @@ export class AcpChatStore {
       // host says it is ready (one start owner).
       providerId = session?.providerId;
       // Not ready = failed: the page says why from the view (`loadError`).
-      if (!options?.attachOnly && !await this._startThroughLife(options?.retry === true)) {
-        if (this.loadError?.kind === 'auth_required' && providerId) void this._refreshAuthStatus(providerId);
+      if (!attachOnly && !await this._startThroughLife(retry === true)) {
+        this._refreshBootstrapAuth(providerId);
         return;
       }
       // 起引擎与读历史**并行**:两件事互不依赖。❌ 不许把 spawn 排在一次读之后 ——
@@ -1722,107 +1935,24 @@ export class AcpChatStore {
 
       if (resuming) {
         const delta = await this._mergeRuntimeChanges(clientSession, generation);
-        if (this._disposed || generation !== this._historyGeneration) {
-          clientSession.dispose();
-          return;
-        }
-        if (delta && 'reset' in delta) {
-          // Like the phone timeline, a different host epoch invalidates the cursor.
-          clientSession.dispose();
-          this._runtimeCursor = null;
-          return this._runBootstrapInner(options);
-        }
-        if (delta) throw resultError(delta.error);
+        const outcome = this._acceptBootstrapResume(clientSession, generation, delta);
+        if (outcome === 'stale') return;
+        if (outcome === 'reset') return this._runBootstrapInner(options);
       } else {
         const history = this._history ? null : await clientSession.getHistory(undefined, 100);
-        if (history && !history.success) throw resultError(history.error);
-        // A spawned child has a durable first utterance. Once its ACP cell is ready and idle,
-        // an empty history is a record-integrity failure, not a valid empty conversation. Surface it
-        // instead of rendering a silent blank panel (the old Claude rendezvous bypass shape, #4949).
-        const childSession = session?.spawnedBySessionId;
-        const stateAfterLoad = clientSession.sessionState.current();
-        const turnCount = history ? history.data.turns.length : this._history!.state.turns.length;
-        if (
-          childSession
-          && (providerId !== 'codex' || this._history?.opened)
-          && session?.firstUtterance
-          && turnCount === 0
-          && stateAfterLoad.lifecycle === 'ready'
-          && !stateAfterLoad.isGenerating
-          && stateAfterLoad.queuedPrompts.length === 0
-        ) {
-          throw new Error('Spawned session is ready but its ACP transcript is empty; reload the session to recover provider history.');
-        }
-        // `reattachAfterHostReload()` 不看「上一次开场跑完没有」就重跑一次开场(#5550 那条路本来
-        // 就该重挂)⇒ 慢的那次会在快的那次**之后**回到这里。没有这道代次闸的话,它会把自己那份
-        // 陈的 history + 陈的 session handle 提交进 `this.session`,而界面上选中的是新的那条。
-        if (this._disposed || generation !== this._historyGeneration) {
-          clientSession.dispose();
-          return;
-        }
-        if (this._visualEvidenceOverride) {
-          clientSession.dispose();
-          return;
-        }
-        if (history) this._takeRuntimePage(history.data);
+        if (!this._acceptBootstrapHistory(clientSession, history, session, providerId, generation)) return;
       }
-      runInAction(() => {
-        this.session?.dispose();
-        this.session = clientSession;
-        // With the session in place: its running turn is the session's to draw, not the timeline's copy of it.
-        this.chatState.transcript.history.seed(this._composedHistory());
-        this._subscribeLiveSession(clientSession);
-        this._resumeDraftSync(clientSession);
-        this._applyDraftSnapshot(clientSession.draft.current());
-        this.historyLoading = false;
-        this.loadError = null;
-        this._syncMessageCount();
-      });
+      this._mountBootstrapSession(clientSession);
     } catch (error) {
-      if (this._disposed || generation !== this._historyGeneration) {
-        if (generation !== this._historyGeneration) bootstrapSession?.dispose();
-        return;
-      }
-      if (this._visualEvidenceOverride) {
-        bootstrapSession?.dispose();
-        return;
-      }
+      if (!this._acceptBootstrapFailure(generation, bootstrapSession)) return;
       const machine = machineRegistry.machineOf(this.runtimeSessionId);
       const loadError = this._loadErrorOf(error, openingAtStart);
       // 线断了:先在宽限里等它回来,回来了就悄悄再开一次(换线 / 几秒的抖动 ❌ 出那一行);等满了才说。
       if (loadError.kind === 'connection_lost') {
         const back = await this._awaitMachineLink(loadError.deviceId, openingAtStart);
-        if (this._disposed || generation !== this._historyGeneration) {
-          bootstrapSession?.dispose();
-          return;
-        }
-        if (back) {
-          log.info('ACP chat machine link came back within the grace; starting the session again', { sessionId: this.sessionId, machine });
-          bootstrapSession?.dispose();
-          void this._runBootstrap(options);
-          return;
-        }
+        if (this._resumeAfterBootstrapLink(back, generation, bootstrapSession, machine, options)) return;
       }
-      const details = {
-        sessionId: this.sessionId,
-        projectId: this.projectId,
-        error,
-      };
-      if (loadError.kind === 'provider_session_missing') {
-        log.info('ACP provider session is missing', details);
-      } else if (loadError.kind === 'connection_lost') {
-        log.warn('ACP chat bootstrap lost the machine link; starting again once it reconnects', { ...details, machine });
-      } else {
-        log.error('ACP chat bootstrap failed', details);
-      }
-      runInAction(() => {
-        this.historyLoading = false;
-        this.loadError = loadError;
-        this._syncMessageCount();
-      });
-      if (this.loadError?.kind === 'auth_required' && providerId) {
-        void this._refreshAuthStatus(providerId);
-      }
+      this._recordBootstrapFailure(error, loadError, machine, providerId);
     }
   }
 
@@ -1921,13 +2051,7 @@ export class AcpChatStore {
     });
   }
 
-  private _subscribeLiveSession(session: AcpLiveSession): void {
-    this._unsubs.splice(0).forEach((unsub) => unsub());
-    // 挂上了:停着时盯会话表的那一格交还 —— 之后它停没停由这条会话自己的状态说(`_onSessionClosedByHost`)。
-    this._setParkWatch(null);
-    const initialState = session.sessionState.current();
-    this._clearConfirmedModelSettingError(session);
-    this._unsubs.push(session.config.onChange(() => this._clearConfirmedModelSettingError(session)));
+  private _subscribeSubagentCards(session: AcpLiveSession): void {
     let refreshingChildren = false;
     let childrenChanged = false;
     let unsubscribed = false;
@@ -1953,6 +2077,48 @@ export class AcpChatStore {
       shownCardFacts = facts;
       if (!this._history) void refreshChildHistory();
     }));
+  }
+
+  private _onLiveSessionStateChange(session: AcpLiveSession): void {
+    const next = session.sessionState.current();
+    this._clearConfirmedModelSettingError(session);
+    const startedNewTurn =
+      next.activeTurnId !== null && next.activeTurnId !== this._lastActiveTurnId;
+    const removedManual = this._lastQueuedPrompts.find(
+      (prompt) =>
+        prompt.origin === 'manual'
+        && !prompt.clientMessageId
+        && !next.queuedPrompts.some((current) => current.id === prompt.id)
+    );
+    const active = session.activeTurn.current();
+    if (
+      startedNewTurn
+      && removedManual
+      && !containsUserPrompt(active, removedManual)
+    ) {
+      // The queue and active turn are separate live models. Keep the stable queue id visible
+      // for the few frames between their updates; the authoritative active turn replaces it.
+      this.chatState.transcript.activeTurn.set(queuedPromptTurn(removedManual));
+    }
+    this._lastQueuedPrompts = [...next.queuedPrompts];
+    this._lastActiveTurnId = next.activeTurnId;
+    this._syncRuntimeBackgroundTaskIds(next);
+    if (next.lifecycle === 'lost' && this.session === session) {
+      this._onSessionLost(next);
+      this._onSessionClosedByHost(session, this.loadError);
+    }
+    if (next.lifecycle === 'closed') this._onSessionClosedByHost(session);
+    this._syncMessageCount();
+  }
+
+  private _subscribeLiveSession(session: AcpLiveSession): void {
+    this._unsubs.splice(0).forEach((unsub) => unsub());
+    // 挂上了:停着时盯会话表的那一格交还 —— 之后它停没停由这条会话自己的状态说(`_onSessionClosedByHost`)。
+    this._setParkWatch(null);
+    const initialState = session.sessionState.current();
+    this._clearConfirmedModelSettingError(session);
+    this._unsubs.push(session.config.onChange(() => this._clearConfirmedModelSettingError(session)));
+    this._subscribeSubagentCards(session);
     this._lastQueuedPrompts = [...initialState.queuedPrompts];
     this._lastActiveTurnId = initialState.activeTurnId;
     runInAction(() => {
@@ -1997,39 +2163,7 @@ export class AcpChatStore {
     this._unsubs.push(
       disconnectChatSession,
       this._bindTerminalOutputs(session),
-      session.sessionState.onChange(() =>
-        runInAction(() => {
-          const next = session.sessionState.current();
-          this._clearConfirmedModelSettingError(session);
-          const startedNewTurn =
-            next.activeTurnId !== null && next.activeTurnId !== this._lastActiveTurnId;
-          const removedManual = this._lastQueuedPrompts.find(
-            (prompt) =>
-              prompt.origin === 'manual'
-              && !prompt.clientMessageId
-              && !next.queuedPrompts.some((current) => current.id === prompt.id)
-          );
-          const active = session.activeTurn.current();
-          if (
-            startedNewTurn
-            && removedManual
-            && !containsUserPrompt(active, removedManual)
-          ) {
-            // The queue and active turn are separate live models. Keep the stable queue id visible
-            // for the few frames between their updates; the authoritative active turn replaces it.
-            this.chatState.transcript.activeTurn.set(queuedPromptTurn(removedManual));
-          }
-          this._lastQueuedPrompts = [...next.queuedPrompts];
-          this._lastActiveTurnId = next.activeTurnId;
-          this._syncRuntimeBackgroundTaskIds(next);
-          if (next.lifecycle === 'lost' && this.session === session) {
-            this._onSessionLost(next);
-            this._onSessionClosedByHost(session, this.loadError);
-          }
-          if (next.lifecycle === 'closed') this._onSessionClosedByHost(session);
-          this._syncMessageCount();
-        })
-      ),
+      session.sessionState.onChange(() => runInAction(() => this._onLiveSessionStateChange(session))),
       // #7327 运行时进程重启过(本机 worker 被拉起、server 升级重起账号进程):新进程里没有这条会话,
       // 旧进程也没来得及发 `closed`。重连时这份状态被拒(NOT_FOUND)就是那句话 —— 与宿主停掉是同一个状态。
       // 少了这一行,句柄指着不存在的会话:打一个字被拒一次「草稿没存上」,发出去的那句停在「处理中」。
@@ -2166,12 +2300,7 @@ export class AcpChatStore {
       // stand-in timeline can stay empty after the runtime ends, until the native record takes over.
       const kept = this._committedFrame;
       const turns = this._history!.state.turns;
-      const copies = kept ? turns.filter(copyOf(kept, this._endedBeforeLive)) : [];
-      const recorded = kept !== null && (copies.length > 0
-        ? copies.every(turn => turn.outcome !== undefined || turn.endedAt !== undefined)
-        // Some records wrap the input and change its ids. The same order and opening time identify its replacement.
-        : kept.startedAt !== undefined && turns.some(turn => !this._endedBeforeLive.has(turn.id)
-          && turn.seq === kept.seq && turn.startedAt === kept.startedAt));
+      const recorded = this._timelineHasCommittedFrame(kept, turns);
       if (recorded) this._committedFrame = null;
       const released = recorded && frame !== null && frame.id === kept?.id;
       const shown = released ? null : frame;
@@ -2185,6 +2314,15 @@ export class AcpChatStore {
       }
       this._syncMessageCount();
     }));
+  }
+
+  private _timelineHasCommittedFrame(kept: TranscriptTurn | null, turns: readonly TranscriptTurn[]): boolean {
+    const copies = kept ? turns.filter(copyOf(kept, this._endedBeforeLive)) : [];
+    return kept !== null && (copies.length > 0
+      ? copies.every(turn => turn.outcome !== undefined || turn.endedAt !== undefined)
+      // Some records wrap the input and change its ids. The same order and opening time identify its replacement.
+      : kept.startedAt !== undefined && turns.some(turn => !this._endedBeforeLive.has(turn.id)
+        && turn.seq === kept.seq && turn.startedAt === kept.startedAt));
   }
 
   private _composedHistory(): TranscriptTurn[] {
@@ -2320,6 +2458,108 @@ export class AcpChatStore {
     void this._refreshHistory();
   }
 
+  private _applyHistoryReset(resynced: Awaited<ReturnType<AcpChatStore['_resyncHistoryInPlace']>>): boolean {
+    if (resynced === 'applied') return true;
+    if (resynced === 'unsupported') {
+      this._runtimeCursor = null;
+      this.reattachAfterHostReload();
+    }
+    return false;
+  }
+
+  private _historyMergeOutcome(failed: { error: unknown } | null): { merged: boolean; linkLost: unknown } {
+    if (!failed) return { merged: true, linkLost: null };
+    if (isConnectionLostError(failed.error)) return { merged: false, linkLost: failed.error };
+    this._toastError('acpFailure.refreshHistory', failed.error);
+    return { merged: false, linkLost: null };
+  }
+
+  private _historyRefreshFailure(error: unknown): unknown {
+    if (isConnectionLostError(error)) return error;
+    // 对账本身失败也要把帧交还，否则它会一直压在最新内容上面；❌ 静默吞掉这次失败。
+    log.warn('Failed to reconcile transcript after a committed turn', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    this._toastError('acpFailure.refreshHistory', error);
+    return null;
+  }
+
+  private _waitForHistoryLink(
+    session: AcpLiveSession,
+    refreshGeneration: number,
+    linkLost: unknown,
+    options: HistoryRefreshOptions | undefined,
+  ): void {
+    // @@@reconcile-across-link-loss - 对账的那一问随断线没了:宿主那边这一轮好好的,只是这边还没读到。
+    // 刚讲完的那一帧原样留着(❌ 交还 —— 交还 = 整条从屏上消失,已提交列表里又还没有它),线回来再对一次账。
+    // 等的是这条会话自己那条线(同 session-attachment),❌ 定时器重试。
+    log.warn('Transcript reconciliation waits for the connection', {
+      sessionId: this.sessionId,
+      error: linkLost instanceof Error ? linkLost.message : String(linkLost),
+    });
+    runInAction(() => { this.reconcileAwaitingLink = true; });
+    const wait = new AbortController();
+    this._unsubs.push(() => {
+      wait.abort();
+      runInAction(() => { this.reconcileAwaitingLink = false; });
+    });
+    void session.whenConnected(wait.signal).then(() => {
+      if (this._disposed || this.session !== session || refreshGeneration !== this._historyGeneration) return;
+      runInAction(() => { this.reconcileAwaitingLink = false; });
+      void this._refreshHistory(options);
+    }, () => undefined);
+  }
+
+  private _publishRefreshedHistory(
+    retainedFrameId: string | null,
+    retainedPending: AcpChatStore['chatState']['session']['state']['pendingPrompt'],
+    session: AcpLiveSession | null,
+    options: HistoryRefreshOptions | undefined,
+  ): void {
+    const currentFrame = this.chatState.transcript.state.activeTurnSnapshot;
+    const newerFrame = (currentFrame?.id ?? null) !== retainedFrameId;
+    const liveFrame = options?.preserveLiveTurn ? session?.activeTurn.current() : null;
+    this.chatState.transcript.history.seed(this._composedHistory());
+    // history.seed resets activeTurn by contract. If another turn started while this history
+    // request was in flight, put that newer frame back instead of erasing it until commit.
+    if (newerFrame && currentFrame) {
+      this.chatState.transcript.activeTurn.set(currentFrame);
+    } else if (liveFrame) {
+      // Child progress revises committed history while a notification or another turn is still live.
+      this.chatState.transcript.activeTurn.set(liveFrame);
+    }
+    // Do not clear a prompt that was admitted after this reconciliation started.
+    if (this.chatState.session.state.pendingPrompt === retainedPending
+      && (!retainedPending?.delivery || pendingPromptLanded(retainedPending, this._composedHistory()))) {
+      this.chatState.session.setPendingPrompt(null);
+    }
+  }
+
+  private _finishHistoryRefresh(
+    merged: boolean,
+    retainedFrameId: string | null,
+    retainedPending: AcpChatStore['chatState']['session']['state']['pendingPrompt'],
+    session: AcpLiveSession | null,
+    options: HistoryRefreshOptions | undefined,
+  ): void {
+    // seed 先把活动轮清掉、下面再放回去:两步必须是转录的同一次更新(Solid `batch`)。分成两次的话,
+    // 活动轮的每一行都会被卸掉重挂 —— 正在流式的那几段话淡入从头再放一遍,整段一闪(owner 10-27 录像:
+    // 前一轮派出的后台 agent 每报一次进度,这一轮已经写出的话就闪一下)。
+    runInAction(() => batch(() => {
+      if (merged) {
+        this._publishRefreshedHistory(retainedFrameId, retainedPending, session, options);
+      }
+      // 这一百毫秒里用户可能已经开了新一轮 —— 那一轮此刻占着 activeTurn，别把它抹掉。
+      if (
+        (this.chatState.transcript.state.activeTurnSnapshot?.id ?? null) === retainedFrameId
+        && (!options?.preserveLiveTurn || session?.activeTurn.current()?.id !== retainedFrameId)
+      ) {
+        this.chatState.transcript.activeTurn.set(null);
+      }
+      this._syncMessageCount();
+    }));
+  }
+
   /**
    * 侧边聊天一轮讲完后跟它的引擎对一次账。对账期间**画面上保留着刚讲完的那一帧**（见 chat-state.syncActiveTurn）：
    * 已提交列表只由这里的 seed 填充，若提交时就把活的那一轮抹掉，这一次往返（实测 ~100ms）里
@@ -2327,7 +2567,7 @@ export class AcpChatStore {
    * 拿到结果（成功或失败）都要把那一帧交还，否则它会一直压在最新内容上面。
    * 只取改动游标之后的那几轮(`_mergeRuntimeChanges`)。
    */
-  private async _refreshHistory(options?: { preserveLiveTurn?: boolean }): Promise<void> {
+  private async _refreshHistory(options?: HistoryRefreshOptions): Promise<void> {
     if (this.reverting) return;
     // The timeline pushes what was recorded: draw what it holds now, and the rest as it comes (`_seedFromTimeline`).
     if (this._history) {
@@ -2352,79 +2592,22 @@ export class AcpChatStore {
           // Invalidate in-flight history pages, while retaining the live session and its replicas.
           if (failed.sameRun) refreshGeneration = ++this._historyGeneration;
           const resynced = failed.sameRun ? await this._resyncHistoryInPlace(session) : 'unsupported';
-          if (resynced === 'applied') merged = true;
-          else if (resynced === 'unsupported') {
-            this._runtimeCursor = null;
-            this.reattachAfterHostReload();
-          }
-        } else if (failed && isConnectionLostError(failed.error)) linkLost = failed.error;
-        else if (failed) this._toastError('acpFailure.refreshHistory', failed.error);
-        else merged = true;
-      } catch (error) {
-        if (isConnectionLostError(error)) linkLost = error;
-        else {
-          // 对账本身失败也要把帧交还，否则它会一直压在最新内容上面；❌ 静默吞掉这次失败。
-          log.warn('Failed to reconcile transcript after a committed turn', {
-            error: error instanceof Error ? error.message : String(error),
-          });
-          this._toastError('acpFailure.refreshHistory', error);
+          merged = this._applyHistoryReset(resynced);
+        } else {
+          const outcome = this._historyMergeOutcome(failed);
+          merged = outcome.merged;
+          linkLost = outcome.linkLost;
         }
+      } catch (error) {
+        linkLost = this._historyRefreshFailure(error);
       }
     }
     if (refreshGeneration !== this._historyGeneration) return;
     if (linkLost && session) {
-      // @@@reconcile-across-link-loss - 对账的那一问随断线没了:宿主那边这一轮好好的,只是这边还没读到。
-      // 刚讲完的那一帧原样留着(❌ 交还 —— 交还 = 整条从屏上消失,已提交列表里又还没有它),线回来再对一次账。
-      // 等的是这条会话自己那条线(同 session-attachment),❌ 定时器重试。
-      log.warn('Transcript reconciliation waits for the connection', {
-        sessionId: this.sessionId,
-        error: linkLost instanceof Error ? linkLost.message : String(linkLost),
-      });
-      runInAction(() => { this.reconcileAwaitingLink = true; });
-      const wait = new AbortController();
-      this._unsubs.push(() => {
-        wait.abort();
-        runInAction(() => { this.reconcileAwaitingLink = false; });
-      });
-      void session.whenConnected(wait.signal).then(() => {
-        if (this._disposed || this.session !== session || refreshGeneration !== this._historyGeneration) return;
-        runInAction(() => { this.reconcileAwaitingLink = false; });
-        void this._refreshHistory(options);
-      }, () => undefined);
+      this._waitForHistoryLink(session, refreshGeneration, linkLost, options);
       return;
     }
-    // seed 先把活动轮清掉、下面再放回去:两步必须是转录的同一次更新(Solid `batch`)。分成两次的话,
-    // 活动轮的每一行都会被卸掉重挂 —— 正在流式的那几段话淡入从头再放一遍,整段一闪(owner 10-27 录像:
-    // 前一轮派出的后台 agent 每报一次进度,这一轮已经写出的话就闪一下)。
-    runInAction(() => batch(() => {
-      if (merged) {
-        const currentFrame = this.chatState.transcript.state.activeTurnSnapshot;
-        const newerFrame = (currentFrame?.id ?? null) !== retainedFrameId;
-        const liveFrame = options?.preserveLiveTurn ? session?.activeTurn.current() : null;
-        this.chatState.transcript.history.seed(this._composedHistory());
-        // history.seed resets activeTurn by contract. If another turn started while this history
-        // request was in flight, put that newer frame back instead of erasing it until commit.
-        if (newerFrame && currentFrame) {
-          this.chatState.transcript.activeTurn.set(currentFrame);
-        } else if (liveFrame) {
-          // Child progress revises committed history while a notification or another turn is still live.
-          this.chatState.transcript.activeTurn.set(liveFrame);
-        }
-        // Do not clear a prompt that was admitted after this reconciliation started.
-        if (this.chatState.session.state.pendingPrompt === retainedPending
-          && (!retainedPending?.delivery || pendingPromptLanded(retainedPending, this._composedHistory()))) {
-          this.chatState.session.setPendingPrompt(null);
-        }
-      }
-      // 这一百毫秒里用户可能已经开了新一轮 —— 那一轮此刻占着 activeTurn，别把它抹掉。
-      if (
-        (this.chatState.transcript.state.activeTurnSnapshot?.id ?? null) === retainedFrameId
-        && (!options?.preserveLiveTurn || session?.activeTurn.current()?.id !== retainedFrameId)
-      ) {
-        this.chatState.transcript.activeTurn.set(null);
-      }
-      this._syncMessageCount();
-    }));
+    this._finishHistoryRefresh(merged, retainedFrameId, retainedPending, session, options);
   }
 
   /** @internal Also called by `revertMessage` in acp-chat-store-edit.ts. */

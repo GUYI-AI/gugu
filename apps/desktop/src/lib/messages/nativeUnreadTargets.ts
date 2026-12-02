@@ -11,7 +11,7 @@ export type NativeUnreadTarget = {
 
 /** Read the existing account directory, keeping the exact identities present at the click. */
 export function nativeUnreadTargets(rows: readonly SessionDirectoryRow[], chats: readonly ChatItem[], all: boolean, localDeviceId?: string): NativeUnreadTarget[] {
-  const personal = new Map(chats.filter(chat => chat.kind === 'dm' || chat.kind === 'ai').map(chat => [chat.peer_user_id, chat.id]))
+  const personal = new Map(chats.filter(chat => chat.kind === 'dm').map(chat => [chat.peer_user_id, chat.id]))
   return rows.flatMap(({ deviceId, session }) => {
     const chatId = session.agent?.userId ? personal.get(session.agent.userId) : undefined
     if ((!all && !chatId) || !session.nativeUnreadKeys?.length) return []

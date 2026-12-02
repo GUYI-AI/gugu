@@ -21,7 +21,7 @@ export function importDeviceChoices(
 ): MachineChoice[] {
   return [
     localMachineChoice(LOCAL_IMPORT_DEVICE, localLabel),
-    ...hosts.filter((device) => !device.assistantHome).map((device) => machineChoiceFromHost(device, notResponding(device.id) ? 'reconnecting' : null)),
+    ...hosts.filter((device) => !device.cloudComputerHost).map((device) => machineChoiceFromHost(device, notResponding(device.id) ? 'reconnecting' : null)),
   ];
 }
 

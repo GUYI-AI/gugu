@@ -6,7 +6,7 @@
 export async function edgeFunctionError(error: Error): Promise<string> {
   try {
     const context = (error as { context?: Response }).context
-    const body = context && typeof context.json === 'function' ? await context.json() : null
+    const body: { error?: unknown } | null = context && typeof context.json === 'function' ? await context.json() : null
     if (body?.error) return String(body.error)
   } catch {
     /* 响应体不是 JSON:用传输层的那句 */

@@ -640,25 +640,7 @@ class RecordTimeline implements SessionTimeline {
       // 已经有结局的不许被「它还在等」拉回去:CAS 抢完到 provider 那边真正消失之间有一小段窗口,
       // 那期间它照样出现在这一批里。倒回 pending = 同一条被答两次。
       if (existing && existing.state !== 'pending') continue;
-      const next: Settlement = {
-        itemId: request.itemId,
-        kind: request.kind,
-        title: request.title,
-        ...(request.subject !== undefined ? { subject: request.subject } : {}),
-        ...(request.detail !== undefined ? { detail: request.detail } : {}),
-        ...(request.options.length > 0 ? { options: request.options } : {}),
-        ...(request.origin ? { origin: request.origin } : {}),
-        ...(request.origin?.source === 'app-install' || request.origin?.source === 'agent-question'
-          ? { host: { kind: request.origin.source, payload: request.origin.payload } }
-          : {}),
-        ...(request.origin?.source === 'agent-question' && request.questions ? { questions: request.questions, askedAt: request.askedAt } : {}),
-        ...(request.origin?.source === 'agent-question' && request.skippable === true ? { skippable: true } : {}),
-        ...(request.origin?.source === 'agent-question' && request.canDiscuss === true ? { canDiscuss: true } : {}),
-        state: 'pending',
-        optionId: null,
-        resolvedBy: null,
-        resolvedAt: null
-      };
+      const next = pendingRequestSettlement(request);
       // 内容一字没变就别标脏:宿主是按活状态整份同步的,每次心跳都推一遍等于把同一张卡
       // 一秒广播一次到手机。
       if (existing && sameSettlement(existing, next)) continue;
@@ -733,20 +715,12 @@ class RecordTimeline implements SessionTimeline {
   syncLiveReply(reply: SessionLiveReply | null): void {
     if (this.disposed) return;
     const a = this.liveReply;
-    if (a === reply || (a?.sourceMessageId === reply?.sourceMessageId && a?.activity.phase === reply?.activity.phase
-      && (a?.activity.phase === 'thinking' && reply?.activity.phase === 'thinking'
-        ? a.activity.id === reply.activity.id && a.activity.startedAt === reply.activity.startedAt && a.activity.text === reply.activity.text
-        : a?.activity.phase === 'draft' && reply?.activity.phase === 'draft'
-          ? a.activity.id === reply.activity.id && a.activity.text === reply.activity.text && a.activity.replyToMessageId === reply.activity.replyToMessageId
-          : a?.activity.phase === 'tools' && reply?.activity.phase === 'tools' ? a.activity.count === reply.activity.count : true))) return;
+    if (sameLiveReply(a, reply)) return;
     this.liveReply = reply;
     this.liveReplyDirty = true;
     // First stage and phase boundaries are immediate. Coalesce only text in the same thought:
     // token-by-token full-text broadcasts would otherwise flood cross-device subscribers.
-    const continuing = a?.sourceMessageId === reply?.sourceMessageId && (
-      (a?.activity.phase === 'thinking' && reply?.activity.phase === 'thinking' && a.activity.id === reply.activity.id && a.activity.startedAt === reply.activity.startedAt)
-      || (a?.activity.phase === 'draft' && reply?.activity.phase === 'draft' && a.activity.id === reply.activity.id));
-    if (continuing) {
+    if (continuesLiveReply(a, reply)) {
       this.liveReplyTimer ??= setTimeout(() => { this.liveReplyTimer = null; this.publish(); }, 100);
     } else {
       if (this.liveReplyTimer) clearTimeout(this.liveReplyTimer);
@@ -834,24 +808,12 @@ class RecordTimeline implements SessionTimeline {
           this.prunedDrops += 1;
           continue;
         }
-        const origins = entry.imageOrigins;
-        if (origins && entry.event.kind === 'tool_update' && entry.event.images) {
-          entry.event.images.forEach((image, index) => {
-            const origin = origins[index];
-            if (origin) this.imageOrigins.set(image.data, origin);
-          });
-        }
+        this.keepImageOrigins(entry, entry.event);
         const before = this.parser.snapshotState();
         const boundaryBefore = this.lastBoundaryMessageId;
         // The turn an entry opens is named by the record (`RecordEntry.turn`, else its key), not by counting turns.
         this.parser.pushRecordEvent(entry.event, at, this.lastBoundaryMessageId, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
-        const held = this.parser.history.length + (this.parser.activeTurn ? 1 : 0) - this.turnStarts.length;
-        if (held < 0) this.turnStarts.length += held;
-        // A fill's turn start keeps what a read from there needs to go on as this one does (the parser state is immutable).
-        const start: TurnStart | null = entry.position === undefined || held <= 0 ? null
-          : { position: entry.position, ...(entry.state !== undefined ? { state: entry.state } : {}),
-            timeline: { parser: { ...before, transcript: { committed: [], active: null } }, lastBoundaryMessageId: boundaryBefore, lastAt: at } satisfies CarriedState };
-        for (let one = 0; one < held; one += 1) this.turnStarts.push(start);
+        this.holdTurnStarts(entry, before, boundaryBefore, at);
         this.recordRecentActions(this.parser.activeTurn?.items ?? [], at);
         this.trackSettlement(entry.event, at);
       }
@@ -859,6 +821,26 @@ class RecordTimeline implements SessionTimeline {
     }
     if (changed) this.publish();
     this.deps.onApplied?.(this);
+  }
+
+  private keepImageOrigins(entry: RecordEntry, event: NormalizedEvent): void {
+    const origins = entry.imageOrigins;
+    if (origins && event.kind === 'tool_update' && event.images) {
+      event.images.forEach((image, index) => {
+        const origin = origins[index];
+        if (origin) this.imageOrigins.set(image.data, origin);
+      });
+    }
+  }
+
+  private holdTurnStarts(entry: RecordEntry, before: ParserState, boundaryBefore: string | null, at: number): void {
+    const held = this.parser.history.length + (this.parser.activeTurn ? 1 : 0) - this.turnStarts.length;
+    if (held < 0) this.turnStarts.length += held;
+    // A fill's turn start keeps what a read from there needs to go on as this one does (the parser state is immutable).
+    const start: TurnStart | null = entry.position === undefined || held <= 0 ? null
+      : { position: entry.position, ...(entry.state !== undefined ? { state: entry.state } : {}),
+        timeline: { parser: { ...before, transcript: { committed: [], active: null } }, lastBoundaryMessageId: boundaryBefore, lastAt: at } satisfies CarriedState };
+    for (let one = 0; one < held; one += 1) this.turnStarts.push(start);
   }
 
   heldStarts(): ReadonlyArray<TurnStart | null> {
@@ -898,67 +880,79 @@ class RecordTimeline implements SessionTimeline {
    */
   private trackSettlement(update: NormalizedEvent, at: number): void {
     if (update.kind === 'tool_call') {
-      const question = readQuestion(update);
-      if (!question || this.settlements.has(question.itemId)) return;
-      if (question.kind === 'question' && !question.questions) this.questionsAwaitingInput.set(question.itemId, question.toolName);
-      // 连提问内容一起带上：只报一个 pending，手机知道"在等人答"却画不出卡片，
-      // 那张卡就只能显示成一句干瞪眼的提示（契约 @@@settlement-prompt）。
-      this.putSettlement({
-        itemId: question.itemId,
-        kind: question.kind,
-        origin: { source: question.kind === 'question' ? 'harness-question' : 'harness-permission' },
-        title: question.title,
-        ...(question.detail !== undefined ? { detail: question.detail } : {}),
-        ...(question.options.length > 0 ? { options: question.options } : {}),
-        // 只有宿主能代答的提问才带整份题目(#6798);有它 ⇔ 手机能答。
-        ...(question.questions && this.deps.answerableQuestions ? { questions: question.questions, askedAt: at } : {}),
-        state: 'pending',
-        optionId: null,
-        resolvedBy: null,
-        resolvedAt: null
-      });
+      this.openQuestionSettlement(update, at);
       return;
     }
     if (update.kind === 'tool_update') {
-      const awaiting = this.questionsAwaitingInput.get(update.toolCallId);
-      if (awaiting !== undefined && update.rawInput !== undefined) {
-        const late = readQuestion({ toolCallId: update.toolCallId, title: awaiting, rawInput: update.rawInput ?? undefined });
-        if (late?.questions) {
-          this.questionsAwaitingInput.delete(update.toolCallId);
-          const pending = this.settlements.get(update.toolCallId);
-          if (pending?.state === 'pending') {
-            this.putSettlement({
-              ...pending,
-              title: late.title,
-              ...(late.detail !== undefined ? { detail: late.detail } : {}),
-              ...(late.options.length > 0 ? { options: late.options } : {}),
-              ...(this.deps.answerableQuestions ? { questions: late.questions, askedAt: at } : {}),
-            });
-          }
+      this.fillLateQuestion(update, at);
+      this.closeQuestionSettlement(update, at);
+    }
+  }
+
+  private openQuestionSettlement(update: Extract<NormalizedEvent, { kind: 'tool_call' }>, at: number): void {
+    const question = readQuestion(update);
+    if (!question || this.settlements.has(question.itemId)) return;
+    if (question.kind === 'question' && !question.questions) this.questionsAwaitingInput.set(question.itemId, question.toolName);
+    // 连提问内容一起带上：只报一个 pending，手机知道"在等人答"却画不出卡片，
+    // 那张卡就只能显示成一句干瞪眼的提示（契约 @@@settlement-prompt）。
+    this.putSettlement({
+      itemId: question.itemId,
+      kind: question.kind,
+      origin: { source: question.kind === 'question' ? 'harness-question' : 'harness-permission' },
+      title: question.title,
+      ...(question.detail !== undefined ? { detail: question.detail } : {}),
+      ...(question.options.length > 0 ? { options: question.options } : {}),
+      // 只有宿主能代答的提问才带整份题目(#6798);有它 ⇔ 手机能答。
+      ...(question.questions && this.deps.answerableQuestions ? { questions: question.questions, askedAt: at } : {}),
+      state: 'pending',
+      optionId: null,
+      resolvedBy: null,
+      resolvedAt: null
+    });
+  }
+
+  private fillLateQuestion(update: Extract<NormalizedEvent, { kind: 'tool_update' }>, at: number): void {
+    const awaiting = this.questionsAwaitingInput.get(update.toolCallId);
+    if (awaiting !== undefined && update.rawInput !== undefined) {
+      const late = readQuestion({ toolCallId: update.toolCallId, title: awaiting, rawInput: update.rawInput ?? undefined });
+      if (late?.questions) {
+        this.questionsAwaitingInput.delete(update.toolCallId);
+        const pending = this.settlements.get(update.toolCallId);
+        if (pending?.state === 'pending') {
+          this.putSettlement({
+            ...pending,
+            title: late.title,
+            ...(late.detail !== undefined ? { detail: late.detail } : {}),
+            ...(late.options.length > 0 ? { options: late.options } : {}),
+            ...(this.deps.answerableQuestions ? { questions: late.questions, askedAt: at } : {}),
+          });
         }
       }
-      const existing = this.settlements.get(update.toolCallId);
-      if (!existing) return;
-      if (update.status !== 'completed' && update.status !== 'failed') return;
-      // 能代答的提问记下「选择器关了」(questionOpen 靠它);结算照一条规则走,不分腿:
-      // 认领过的是「已在某端回答」;没人认领、有人答了的是在别处答的(卡写「已在其他端回答」),
-      // 没答的才是「这条已经不需要回答了」。❌ 都写成后者:终端里直接答过的每一问,回看时都成了「没答」;
-      // ❌ 拿「正常结束」当「答了」:codex 没答的几种结局都是正常输出(见 questionAnswered)。
-      const closed = existing.questions ? { resultRecorded: true } : {};
-      if (existing.state !== 'pending') {
-        if (existing.questions && !existing.resultRecorded) this.putSettlement({ ...existing, ...closed });
-        return;
-      }
-      this.putSettlement({
-        ...existing,
-        ...closed,
-        itemId: update.toolCallId,
-        state: questionAnswered(this.questionToolName(update.toolCallId), update) ? 'resolved' : 'cancelled',
-        optionId: null,
-        resolvedBy: null,
-        resolvedAt: at
-      });
     }
+  }
+
+  private closeQuestionSettlement(update: Extract<NormalizedEvent, { kind: 'tool_update' }>, at: number): void {
+    const existing = this.settlements.get(update.toolCallId);
+    if (!existing) return;
+    if (update.status !== 'completed' && update.status !== 'failed') return;
+    // 能代答的提问记下「选择器关了」(questionOpen 靠它);结算照一条规则走,不分腿:
+    // 认领过的是「已在某端回答」;没人认领、有人答了的是在别处答的(卡写「已在其他端回答」),
+    // 没答的才是「这条已经不需要回答了」。❌ 都写成后者:终端里直接答过的每一问,回看时都成了「没答」;
+    // ❌ 拿「正常结束」当「答了」:codex 没答的几种结局都是正常输出(见 questionAnswered)。
+    const closed = existing.questions ? { resultRecorded: true } : {};
+    if (existing.state !== 'pending') {
+      if (existing.questions && !existing.resultRecorded) this.putSettlement({ ...existing, ...closed });
+      return;
+    }
+    this.putSettlement({
+      ...existing,
+      ...closed,
+      itemId: update.toolCallId,
+      state: questionAnswered(this.questionToolName(update.toolCallId), update) ? 'resolved' : 'cancelled',
+      optionId: null,
+      resolvedBy: null,
+      resolvedAt: at
+    });
   }
 
   private putSettlement(settlement: Settlement): void {
@@ -1104,91 +1098,16 @@ class RecordTimeline implements SessionTimeline {
   private publish(): void {
     if (this.disposed || this.suspended) return;
     const turns = this.currentTurns();
-    // Questions held by this ended native turn have lost their answer channel too. Do not retain a false waiting state.
-    for (const settlement of this.settlements.values()) {
-      if (settlement.state !== 'pending') continue;
-      const ended = turns.find(turn => turn.hostEnd && toolNameIn(turn.items, settlement.itemId) !== null);
-      if (ended?.hostEnd) this.putSettlement({ ...settlement, state: 'cancelled', resolvedAt: ended.hostEnd.at });
-    }
+    this.cancelRequestsFromEndedTurns(turns);
     const nextSeq = this.seq + 1;
-    let changed = this.needsPublish || this.dirtySettlements.size > 0 || this.queuedDirty || this.liveReplyDirty || this.terminalsDirty;
+    const dirty = this.needsPublish || this.dirtySettlements.size > 0 || this.queuedDirty || this.liveReplyDirty || this.terminalsDirty;
 
     // 先把要变的都算出来放一边，确认真有变化才提交 —— seq 只在有变化时前进。
-    const staged = new Map<string, PublishedTurn>();
-    const alive = new Set<string>();
-    for (const turn of turns) {
-      alive.add(turn.id);
-      const prior = this.published.get(turn.id);
-      // 轮是不可变的：对象身份没换 = 这一轮一个字都没动，既不用重算 JSON 也不用逐条比对。
-      // 不跳过的话，直播时每吐一段都要把**整条会话**重新序列化一遍，成本随会话长度线性涨
-      // （实测 2000 轮的会话每推一次 28ms，而真正变了的只有最后那一轮）。
-      if (prior && prior.turn === turn) continue;
-      // @@@publish-by-identity - 条目同样不可变:同一个对象 = 没变,只有换了对象的才按 JSON 比一次。从前每一轮、每一条都先
-      // 序列化存下来备比:打开一条长会话的第一次发布要把整条会话(上百 MB)一口气序列化一遍,而那些串多数永远用不上。
-      let touched = false;
-      const nextItems = new Map<string, PublishedItem>();
-      for (const item of turn.items) {
-        const priorItem = prior?.items.get(item.id);
-        if (priorItem && (priorItem.item === item || JSON.stringify(priorItem.item) === JSON.stringify(item))) {
-          nextItems.set(item.id, priorItem.item === item ? priorItem : { item, seq: priorItem.seq });
-          continue;
-        }
-        nextItems.set(item.id, { item, seq: nextSeq });
-        touched = true;
-      }
-      const metaSeq = prior && JSON.stringify(turnMeta(prior.turn)) === JSON.stringify(turnMeta(turn)) ? prior.metaSeq : nextSeq;
-      const orderSeq = prior && sameOrder(prior.turn.items, turn.items) ? prior.orderSeq : nextSeq;
-      if (metaSeq === nextSeq || orderSeq === nextSeq) touched = true;
-      if (!touched && prior) {
-        // The same turn in a new object (restored again, placed again): keep this object, so the next publish skips it
-        // by identity instead of comparing the whole turn as JSON again. Nothing changed, so no seq moves.
-        this.published.set(turn.id, { ...prior, turn, items: nextItems });
-        continue;
-      }
-
-      staged.set(turn.id, {
-        turn,
-        metaSeq,
-        orderSeq,
-        items: nextItems,
-        touchedSeq: nextSeq
-      });
-      changed = true;
-    }
-    const stagedSteps = new Map<string, PublishedSubagent>();
-    const running = new Set<string>();
-    for (const agent of this.parser.agents) {
-      if (agent.status !== 'running' || !agent.subagentSessionId) continue;
-      running.add(agent.toolCallId);
-      const source = agent.steps ?? NO_STEPS;
-      const prior = this.publishedSteps.get(agent.toolCallId);
-      if (prior && prior.source === source && prior.output === agent.output && prior.reasoning === agent.reasoning) continue;
-      let steps = prior?.steps;
-      if (!prior || prior.source !== source) {
-        steps = new Map<string, { step: ToolNode; seq: number }>();
-        for (const step of source) {
-          if (step.kind === 'tool-group') continue;
-          const was = prior?.steps.get(step.toolCallId);
-          steps.set(step.toolCallId, was && was.step === step ? was : { step, seq: nextSeq });
-          // A subagent's call is an action of this session, as it was when it sat inside the launching turn.
-          if (!was && (step.at ?? this.lastAt) !== null && (step.at ?? this.lastAt) !== undefined) {
-            this.recordRecentActions([step], (step.at ?? this.lastAt)!);
-          }
-        }
-      }
-      const textSeq = prior && prior.output === agent.output && prior.reasoning === agent.reasoning ? prior.textSeq : nextSeq;
-      stagedSteps.set(agent.toolCallId, { source, steps: steps!, output: agent.output, reasoning: agent.reasoning, textSeq });
-      changed = true;
-    }
+    const { staged, alive } = this.stagePublishedTurns(turns, nextSeq);
+    const { stagedSteps, running } = this.stagePublishedSubagents(nextSeq);
     const settledSubagents = [...this.publishedSteps.keys()].filter((id) => !running.has(id));
-    if (settledSubagents.length > 0) changed = true;
-    const gone: string[] = [];
-    for (const id of this.published.keys()) {
-      if (!alive.has(id)) gone.push(id);
-    }
-    if (gone.length > 0) changed = true;
-
-    if (!changed) return;
+    const gone = [...this.published.keys()].filter((id) => !alive.has(id));
+    if (!dirty && staged.size === 0 && stagedSteps.size === 0 && settledSubagents.length === 0 && gone.length === 0) return;
 
     this.seq = nextSeq;
     for (const [id, entry] of staged) {
@@ -1211,6 +1130,68 @@ class RecordTimeline implements SessionTimeline {
     this.needsPublish = false;
 
     for (const subscriber of [...this.subscribers]) this.deliver(subscriber);
+  }
+
+  private cancelRequestsFromEndedTurns(turns: TranscriptTurn[]): void {
+    // Questions held by this ended native turn have lost their answer channel too. Do not retain a false waiting state.
+    for (const settlement of this.settlements.values()) {
+      if (settlement.state !== 'pending') continue;
+      const ended = turns.find(turn => turn.hostEnd && toolNameIn(turn.items, settlement.itemId) !== null);
+      if (ended?.hostEnd) this.putSettlement({ ...settlement, state: 'cancelled', resolvedAt: ended.hostEnd.at });
+    }
+  }
+
+  private stagePublishedTurns(turns: TranscriptTurn[], nextSeq: number) {
+    const staged = new Map<string, PublishedTurn>();
+    const alive = new Set<string>();
+    for (const turn of turns) {
+      alive.add(turn.id);
+      const prior = this.published.get(turn.id);
+      // 轮是不可变的：对象身份没换 = 这一轮一个字都没动，既不用重算 JSON 也不用逐条比对。
+      // 不跳过的话，直播时每吐一段都要把**整条会话**重新序列化一遍，成本随会话长度线性涨
+      // （实测 2000 轮的会话每推一次 28ms，而真正变了的只有最后那一轮）。
+      if (prior && prior.turn === turn) continue;
+      const { items, touched } = stagePublishedItems(turn.items, prior?.items, nextSeq);
+      const metaSeq = prior && JSON.stringify(turnMeta(prior.turn)) === JSON.stringify(turnMeta(turn)) ? prior.metaSeq : nextSeq;
+      const orderSeq = prior && sameOrder(prior.turn.items, turn.items) ? prior.orderSeq : nextSeq;
+      if (!touched && metaSeq !== nextSeq && orderSeq !== nextSeq && prior) {
+        // The same turn in a new object (restored again, placed again): keep this object, so the next publish skips it
+        // by identity instead of comparing the whole turn as JSON again. Nothing changed, so no seq moves.
+        this.published.set(turn.id, { ...prior, turn, items });
+        continue;
+      }
+      staged.set(turn.id, { turn, metaSeq, orderSeq, items, touchedSeq: nextSeq });
+    }
+    return { staged, alive };
+  }
+
+  private stagePublishedSubagents(nextSeq: number) {
+    const stagedSteps = new Map<string, PublishedSubagent>();
+    const running = new Set<string>();
+    for (const agent of this.parser.agents) {
+      if (agent.status !== 'running' || !agent.subagentSessionId) continue;
+      running.add(agent.toolCallId);
+      const source = agent.steps ?? NO_STEPS;
+      const prior = this.publishedSteps.get(agent.toolCallId);
+      if (prior && prior.source === source && prior.output === agent.output && prior.reasoning === agent.reasoning) continue;
+      const steps = prior && prior.source === source ? prior.steps : this.stageSubagentSteps(source, prior, nextSeq);
+      const textSeq = prior && prior.output === agent.output && prior.reasoning === agent.reasoning ? prior.textSeq : nextSeq;
+      stagedSteps.set(agent.toolCallId, { source, steps, output: agent.output, reasoning: agent.reasoning, textSeq });
+    }
+    return { stagedSteps, running };
+  }
+
+  private stageSubagentSteps(source: readonly ToolNode[], prior: PublishedSubagent | undefined, nextSeq: number) {
+    const steps = new Map<string, { step: ToolNode; seq: number }>();
+    for (const step of source) {
+      if (step.kind === 'tool-group') continue;
+      const was = prior?.steps.get(step.toolCallId);
+      steps.set(step.toolCallId, was && was.step === step ? was : { step, seq: nextSeq });
+      // A subagent's call is an action of this session, as it was when it sat inside the launching turn.
+      const at = step.at ?? this.lastAt;
+      if (!was && at !== null && at !== undefined) this.recordRecentActions([step], at);
+    }
+    return steps;
   }
 
   /** Which terminals changed in this publish (by content), and whether their order or membership did. */
@@ -1343,6 +1324,71 @@ function forEachAction(items: readonly TranscriptItem[], visit: (item: Transcrip
     if (name) visit(item, name);
     if (item.children) forEachAction(item.children, visit);
   }
+}
+
+function pendingRequestSettlement(request: PendingRequest): Settlement {
+  return {
+    itemId: request.itemId,
+    kind: request.kind,
+    title: request.title,
+    ...(request.subject !== undefined ? { subject: request.subject } : {}),
+    ...(request.detail !== undefined ? { detail: request.detail } : {}),
+    ...(request.options.length > 0 ? { options: request.options } : {}),
+    ...(request.origin ? { origin: request.origin } : {}),
+    ...(request.origin?.source === 'app-install' || request.origin?.source === 'agent-question'
+      ? { host: { kind: request.origin.source, payload: request.origin.payload } }
+      : {}),
+    ...(request.origin?.source === 'agent-question' && request.questions ? { questions: request.questions, askedAt: request.askedAt } : {}),
+    ...(request.origin?.source === 'agent-question' && request.skippable === true ? { skippable: true } : {}),
+    ...(request.origin?.source === 'agent-question' && request.canDiscuss === true ? { canDiscuss: true } : {}),
+    state: 'pending',
+    optionId: null,
+    resolvedBy: null,
+    resolvedAt: null
+  };
+}
+
+function sameLiveReply(before: SessionLiveReply | null, after: SessionLiveReply | null): boolean {
+  if (before === after) return true;
+  if (!before || !after || before.sourceMessageId !== after.sourceMessageId || before.activity.phase !== after.activity.phase) return false;
+  const a = before.activity;
+  const b = after.activity;
+  if (a.phase === 'thinking' && b.phase === 'thinking') {
+    return a.id === b.id && a.startedAt === b.startedAt && a.text === b.text;
+  }
+  if (a.phase === 'draft' && b.phase === 'draft') {
+    return a.id === b.id && a.text === b.text && a.replyToMessageId === b.replyToMessageId;
+  }
+  return a.phase === 'tools' && b.phase === 'tools' ? a.count === b.count : true;
+}
+
+function continuesLiveReply(before: SessionLiveReply | null, after: SessionLiveReply | null): boolean {
+  if (!before || !after || before.sourceMessageId !== after.sourceMessageId) return false;
+  const a = before.activity;
+  const b = after.activity;
+  if (a.phase === 'thinking' && b.phase === 'thinking') return a.id === b.id && a.startedAt === b.startedAt;
+  return a.phase === 'draft' && b.phase === 'draft' && a.id === b.id;
+}
+
+function stagePublishedItems(
+  items: readonly TranscriptItem[],
+  prior: ReadonlyMap<string, PublishedItem> | undefined,
+  nextSeq: number,
+) {
+  // @@@publish-by-identity - 条目同样不可变:同一个对象 = 没变,只有换了对象的才按 JSON 比一次。从前每一轮、每一条都先
+  // 序列化存下来备比:打开一条长会话的第一次发布要把整条会话(上百 MB)一口气序列化一遍,而那些串多数永远用不上。
+  let touched = false;
+  const nextItems = new Map<string, PublishedItem>();
+  for (const item of items) {
+    const existing = prior?.get(item.id);
+    if (existing && (existing.item === item || JSON.stringify(existing.item) === JSON.stringify(item))) {
+      nextItems.set(item.id, existing.item === item ? existing : { item, seq: existing.seq });
+      continue;
+    }
+    nextItems.set(item.id, { item, seq: nextSeq });
+    touched = true;
+  }
+  return { items: nextItems, touched };
 }
 
 function turnMeta(turn: TranscriptTurn): Omit<TranscriptTurn, 'items'> {

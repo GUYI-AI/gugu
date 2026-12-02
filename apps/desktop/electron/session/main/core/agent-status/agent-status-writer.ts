@@ -431,7 +431,7 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
       ? { kind: 'WaitStarted', sessionId: params.sessionId, id, waitKind: 'dialog', scope: 'session' }
       : { kind: 'Error', sessionId: params.sessionId, reason };
     return this.inOrder(params.sessionId, () => this.apply(params.sessionId, () => [event], this.now())).catch(
-      (error) =>
+      (error: unknown) =>
         log.error('AgentStatusWriter: failed to write provider status', {
           sessionId: params.sessionId,
           status,
@@ -450,7 +450,7 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
     const event: AgentStatusEvent = params.open
       ? { kind: 'WaitStarted', sessionId: params.sessionId, id: params.id, waitKind: params.waitKind ?? 'approval', scope: 'host' }
       : { kind: 'WaitEnded', sessionId: params.sessionId, id: params.id };
-    void this.inOrder(params.sessionId, () => this.apply(params.sessionId, () => [event], this.now())).catch((error) =>
+    void this.inOrder(params.sessionId, () => this.apply(params.sessionId, () => [event], this.now())).catch((error: unknown) =>
       log.error('AgentStatusWriter: failed to write the host wait', { sessionId: params.sessionId, error: String(error) }),
     );
   }
@@ -484,7 +484,7 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
       const entry = await this.logFor(params.sessionId);
       if (!entry?.written) return;
       await this.publish(params.sessionId, entry, readStatusLog(entry.state), entry.written.unseen, this.now(), { persist: false });
-    }, this.writeVersions.get(params.sessionId)).catch((error) =>
+    }, this.writeVersions.get(params.sessionId)).catch((error: unknown) =>
       log.error('AgentStatusWriter: failed to publish the status source fault', { sessionId: params.sessionId, error: String(error) }),
     );
   }

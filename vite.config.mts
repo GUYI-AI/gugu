@@ -150,6 +150,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
   },
   define: {
     ...bakedSupabaseDefine,
+    __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
     __GUGU_TIER__: JSON.stringify(guguTier),
     __GUGU_BUILD_DISTRIBUTION__: JSON.stringify(guguBuildDistribution),
     __GUGU_ERROR_REPORTING_ENDPOINT__: JSON.stringify(process.env.GUGU_ERROR_REPORTING_ENDPOINT ?? ''),

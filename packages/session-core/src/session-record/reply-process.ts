@@ -109,17 +109,31 @@ function inputFactsBefore(turn: TranscriptTurn, item: TranscriptItem): DeliveryR
   return facts?.route === 'chat' ? facts : null;
 }
 
+function deliveredChatId(item: TranscriptItem): string | null | undefined {
+  const receipt = item.kind === 'mcp-tool-call' && item.status === 'done' ? sendReceipt(item.rawOutput || item.outputText) : null;
+  return typeof receipt?.source_link === 'string' ? parseConversationLink(receipt.source_link)?.chatId : null;
+}
+
+function sentConversationId(args: Record<string, unknown>, delivered: string | null | undefined, facts: DeliveryReadFacts | null): string | null {
+  const linked = delivered ?? (facts && facts.sourceLink ? parseConversationLink(facts.sourceLink)?.chatId ?? null : null);
+  return linked ?? (typeof args.chat_id === 'string' && CONVERSATION_ID.test(args.chat_id) ? args.chat_id.toLowerCase() : null);
+}
+
+function sendRecipient(args: Record<string, unknown>, facts: DeliveryReadFacts | null): { peer: string; recipientUserId: string | undefined } {
+  const peer = facts && facts.chatKind === 'dm' && facts.from ? facts.from.replace(/\s*[(（][^()（）]*[)）]\s*$/, '').trim() : '';
+  const recipientUserId = typeof args.chat_id === 'string' && args.chat_id.startsWith('user:') ? args.chat_id.slice(5)
+    : facts && facts.chatKind === 'dm' && facts.fromId?.startsWith('user:') ? facts.fromId.slice(5) : undefined;
+  return { peer, recipientUserId };
+}
+
 function chatSendTarget(args: Record<string, unknown>, item: TranscriptItem, turn?: TranscriptTurn): Extract<AgentSendTarget, { kind: 'chat' }> {
   const whisper = args.whisper === true;
   const facts = turn ? inputFactsBefore(turn, item) : null;
-  const receipt = item.kind === 'mcp-tool-call' && item.status === 'done' ? sendReceipt(item.rawOutput || item.outputText) : null;
-  const delivered = typeof receipt?.source_link === 'string' ? parseConversationLink(receipt.source_link)?.chatId : null;
+  const delivered = deliveredChatId(item);
   const here = facts !== null && (sourceChatMatches(facts, args.chat_id) || (!!delivered && sourceChatMatches(facts, delivered)));
-  const linked = delivered ?? (here && facts.sourceLink ? parseConversationLink(facts.sourceLink)?.chatId ?? null : null);
-  const conversationId = linked ?? (typeof args.chat_id === 'string' && CONVERSATION_ID.test(args.chat_id) ? args.chat_id.toLowerCase() : null);
-  const peer = here && facts.chatKind === 'dm' && facts.from ? facts.from.replace(/\s*[(（][^()（）]*[)）]\s*$/, '').trim() : '';
-  const recipientUserId = typeof args.chat_id === 'string' && args.chat_id.startsWith('user:') ? args.chat_id.slice(5)
-    : here && facts.chatKind === 'dm' && facts.fromId?.startsWith('user:') ? facts.fromId.slice(5) : undefined;
+  const source = here ? facts : null;
+  const conversationId = sentConversationId(args, delivered, source);
+  const { peer, recipientUserId } = sendRecipient(args, source);
   return { kind: 'chat', conversationId,
     ...(!conversationId && typeof args.chat_id === 'string' ? { chatId: args.chat_id } : {}),
     threadRootId: here && !whisper ? facts.thread : null, whisper, ...(peer ? { peer } : {}), ...(recipientUserId ? { recipientUserId } : {}) };
@@ -162,7 +176,7 @@ export function agentSendOf(item: TranscriptItem, turn?: TranscriptTurn): AgentS
 /** Every recipient must have a successful delivery receipt; partial failures remain readable as tool output. */
 export function successfulSessionSend(item: ToolCallItem): { text: string; id: string; messageIds: string[] } | null {
   if (!isRootGuguTool(item, 'session_message') || item.status !== 'done') return null;
-  const output = sendReceipt(item.rawOutput || item.outputText);
+  const output: { recipients?: { status: string; message_id?: unknown }[] } | null = sendReceipt(item.rawOutput || item.outputText);
   if (!Array.isArray(output?.recipients) || !output.recipients.length) return null;
   const messageIds: string[] = [];
   for (const recipient of output.recipients) {
@@ -234,7 +248,7 @@ export function sentMessageId(item: McpToolCall): string | null {
       try { return parse(JSON.parse(raw)); } catch { return null; }
     }
     if (!raw || typeof raw !== 'object') return null;
-    const value = raw as Record<string, unknown>;
+    const value: Record<string, unknown> & { content?: { type?: unknown; text?: unknown }[] } = raw as Record<string, unknown>;
     if (value.isError === true) return null;
     if (typeof value.message_id === 'string') return value.message_id;
     if (Array.isArray(value.content)) {

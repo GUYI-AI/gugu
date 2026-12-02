@@ -78,6 +78,12 @@ export function agentViewOf(
     spawnedByThisExtension: session.spawnedByExtensionId === extensionId,
     status: session.status?.status ?? null,
     detail: session.status?.detail ?? null,
+    ...activityFieldsOf(summary, session),
+  };
+}
+
+function activityFieldsOf(summary: SessionSummary | undefined, session: SessionpageSessionSummary) {
+  return {
     isGenerating: summary?.isGenerating ?? null,
     lastStopReason: summary?.lastStopReason ?? null,
     failure: failureOf(summary?.failure),

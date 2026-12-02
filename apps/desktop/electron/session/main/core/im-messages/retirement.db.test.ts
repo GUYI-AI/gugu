@@ -19,7 +19,7 @@ const message = (id: string, owner = A) => {
 }
 const batch = (id: string, owner = A): ImMessageBatch => ({
   writes: [{ type: 'put', message: message(id, owner) }],
-  revisions: [], ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 1 }], throughRevision: '7',
+  revisions: [], ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 1, ev: 1 }], throughRevision: '7',
 })
 const rows = (table: string, owner = A) => fixture!.sqlite.prepare('SELECT * FROM '+table+' WHERE account_id = ?').all(owner)
 describe('permanent native IM retirement', () => {
@@ -73,7 +73,8 @@ describe('permanent native IM retirement', () => {
     for (const statement of [
       "INSERT INTO im_message_accounts VALUES('account-a','99')",
       "INSERT INTO im_message_chats(account_id,chat_id) VALUES('account-a','late')",
-      "INSERT INTO im_message_ranges VALUES('account-a','chat','',1,1)",
+      "INSERT INTO im_message_ranges VALUES('account-a','chat','',1,1,1)",
+      "INSERT INTO im_message_overlays VALUES('account-a','chat','late','{\"name\":\"x\"}')",
       "INSERT INTO im_message_tombstones VALUES('account-a','chat','late')",
       "UPDATE im_messages SET account_id='account-a' WHERE account_id='account-b'",
       "UPDATE im_message_accounts SET account_id='account-a' WHERE account_id='account-b'",
@@ -129,8 +130,7 @@ describe('permanent native IM retirement', () => {
     expect(rows('im_message_retired_accounts')).toEqual([])
     expect(createImMessageStore(sql).throughRevision(A)).toBe('19')
     await initializeDatabase(sql)
-    expect(sql.prepare('SELECT * FROM __drizzle_migrations').all()).toHaveLength(oldLedger.length+2)
-    expect(bundledMigrations().at(-1)?.tag).toBe('0061_drop_im_messages_text')
+    expect(sql.prepare('SELECT * FROM __drizzle_migrations').all()).toHaveLength(bundledMigrations().length)
     expect(sql.pragma('foreign_key_check')).toEqual([])
   })
   it('refuses an unmigrated connection instead of silently disabling the permanent fence', async () => {

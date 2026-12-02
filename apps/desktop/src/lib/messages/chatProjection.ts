@@ -12,7 +12,8 @@
 // 会话列表的云端取数只有这一条路(I7):从前冷启另走 `chatListLoader` 的 8 波串行链,
 // 那就是第二个属主在原地 —— #3271 的病只治了增量那一半。
 
-import type { ChatItem, ChatUnreadLocator, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
+import type { ChatItem, ChatMessagePosition, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { mergeConversationVisibility } from '@gugu/core/shared/ui/chatModels'
 import { isPendingDelivery, parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import {
@@ -48,10 +49,11 @@ import {
   type PlannerState,
   type ProjectionBatch,
   type ProjectionOperation,
+  type LineValue,
+  type PreviewValue,
 } from '../chatProjectionAlgebra'
 import { ACCOUNT_REVISION_CURSOR_KEY, type AccountRevisionOperation } from '../accountRevisionRuntime'
 import {
-  readDeliveryRevision,
   readMemberRosterRevision,
   readRevisionResourceKey,
   type AccountRevisionEvent,
@@ -68,6 +70,12 @@ import { messageAccessWrites } from '../messageRevisionWrites'
 import { forgetArchivedGroups, noteGroupArchived } from '../archivedGroupsRead'
 import { messagePreviewLines } from '../messagePreviews'
 import { sendGroupPreview } from '../sendGroupPreview'
+import { applyAttention } from '../listRowAttention'
+import { attachListChannels, type LineEvent, type TopicPort } from '../listChannels'
+import { announceMessageArrivals } from '../messageArrivals'
+import { announceTopicLineChange } from '../topicLineChanges'
+import { announceMessageGone } from '../messageGone'
+import { attachMyCopies } from '../conversationChannel'
 
 const log = rendererLogger('chat/projection')
 /** A stored value adopted at warm start: known, freshness unknown — older than any revision, so an operation naming it reads it. */
@@ -78,7 +86,10 @@ const STORED_VALUE_STAMP = '0'
  * 所以这里 ❌ 不再自己分批 —— 请求形状的上界只有一个属主,读函数只管把一批发出去。
  * 批间与族间都并行 ⇒ 波数仍是串行深度,发数是 `Σ ⌈键/K⌉`。
  */
-type FamilyReader = (ids: readonly string[], signal: AbortSignal, onReferenceRead: () => void) => Promise<Map<string, unknown>>
+/** `alongside`: a value of another family the same response carried (list_rows' conversation and my seat); it settles
+ * in this wave as if read, so the same row is not read twice. */
+type FamilyReader = (ids: readonly string[], signal: AbortSignal, onReferenceRead: () => void,
+  alongside: (family: EntityFamily, id: string, value: unknown) => void) => Promise<Map<string, unknown>>
 
 export type ChatProjectionLedgerEntry = {
   trigger: string[]
@@ -112,6 +123,12 @@ export type ChatProjection = {
   hydrate: (cursor: string, signal: AbortSignal) => Promise<ChatItem[]>
   /** 把一批 operation 折进**当前这一批推进**,返回那次推进的结果(未产生变化时 null)。 */
   advance: (operations: readonly ProjectionOperation[], cursor: string, signal: AbortSignal) => Promise<ChatItem[] | null>
+  /**
+   * Channel events for list lines (listChannels): each is applied to the line it names in place, or names that line
+   * for a list_rows re-read (no line read yet, a read that does not reach the tail, a head_seq gap, `row`). Runs in
+   * the same scheduler as `advance`; returns that run's rows (null when nothing changed).
+   */
+  applyChannel: (events: readonly LineEvent[], cursor: string, signal: AbortSignal) => Promise<ChatItem[] | null>
   /** 接到 revision 派发上:认领哪些 event、payload 怎么变成键、批怎么合成,全在本域(I7)。 */
   attach: (attachment: ChatProjectionAttachment) => () => void
   /** Once per owner lifetime: authoritative facts for ids named by the restored layout; failures are not retried. */
@@ -142,13 +159,15 @@ export type ChatProjectionAttachment = {
   cursor: () => string
   signal: () => AbortSignal
   publish: (rows: ChatItem[]) => Promise<void>
+  /** The private realtime topics the list channels ride on (realtimeChannel subscribePrivateTopic). */
+  topics: TopicPort<unknown>
 }
 
 /** 会话域的 event —— 它们的 payload 带 chat_id;其余只带实体 id。 */
+// A list row's preview, order and unread come from the chat channels (listChannels, delivery contract §3), not from
+// the account stream: messages, reactions and read positions are not claimed here.
 const CHAT_SCOPED_EVENTS = [
-  'chat_changed', 'chat_meta_changed', 'chat_members_changed',
-  'member_read_changed', 'member_stream_read_changed',
-  'message_created', 'message_deleted', 'reaction_changed', 'delivery_changed',
+  'chat_meta_changed', 'chat_members_changed',
 ] as const satisfies readonly AccountRevisionEvent[]
 
 /**
@@ -167,8 +186,7 @@ export function toProjectionOperations(operations: readonly AccountRevisionOpera
   return operations.map(({ revision, event, payload }) => {
     if (CHAT_SCOPED.has(event)) {
       const own = event === 'chat_members_changed' && readMemberRosterRevision(payload).own
-      const receipt = event === 'delivery_changed' && readDeliveryRevision(payload).receipt !== null
-      return { revision, event, ...readRevisionResourceKey(payload, event as AccountRevisionEvent), ...(own ? { own } : {}), ...(receipt ? { receipt } : {}) }
+      return { revision, event, ...readRevisionResourceKey(payload, event as AccountRevisionEvent), ...(own ? { own } : {}) }
     }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error(`${event} revision payload is malformed`)
     const raw = payload as Record<string, unknown>
@@ -220,6 +238,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     // The cache belongs only to this owner. Validate before mutating, then join the settled keys in place;
     // immutable copies are needed for published rows, not for this private cache.
     for (const [key, cell] of merged) { splitKey(key); assertRevision(cell.stamp, `cell stamp for ${key}`) }
+    const readLines: string[] = []
     for (const [key, incoming] of merged) {
       const previous = cache.get(key)
       const cell = joinCell(previous, incoming)
@@ -232,6 +251,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         else { identitiesById.delete(id); identityReads.delete(id) }
         identities = undefined
       }
+      if (family === 'line') readLines.push(id)
       if (family !== 'membership') continue
       const { chatId, userId } = splitMembershipId(id)
       const value = cell.value as MembershipValue | null
@@ -247,6 +267,14 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         chats?.delete(chatId)
       }
     }
+    // A read line of a group or topic is as of the group's head channel number (@@@head-gap).
+    for (const id of readLines) {
+      const value = cache.get(entityKey('line', id))?.value as LineValue | null | undefined
+      const chat = cache.get(entityKey('chat', id))?.value as { kind?: unknown; source_chat_id?: unknown } | null | undefined
+      if (!value || value.origin !== 'read' || !chat) continue
+      const group = chat.kind === 'group' ? id : chat.kind === 'topic' && typeof chat.source_chat_id === 'string' ? chat.source_chat_id : null
+      if (group) noteHead(group, value.order)
+    }
   }
   const source: AssembleSource = {
     value: <T extends EntityValue>(family: EntityFamily, id: string) => (cache.get(entityKey(family, id))?.value ?? undefined) as T | undefined,
@@ -254,6 +282,14 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     stamp: (family, id) => cache.get(entityKey(family, id))?.stamp,
   }
   const confirmedDeletions = new Map<string, string>()
+  /**
+   * @@@head-gap — each group's head channel number this owner is as of: the highest head_seq any read of the group or
+   * one of its topics returned, or the head channel delivered. One number per group, kept by both.
+   */
+  const heads = new Map<string, number>()
+  /** Groups whose head channel had a gap or was subscribed again since the last announcement: their topic lists read whole. */
+  const topicListsBehind = new Set<string>()
+  const noteHead = (groupId: string, headSeq: number): void => { if (headSeq > (heads.get(groupId) ?? -1)) heads.set(groupId, headSeq) }
   const restoredMembershipReads = new Set<string>()
   const ledger: ChatProjectionLedgerEntry[] = []
   // 调度:`open` = 已折进、还没开跑的那一批(开跑即关批);`inflight` = 在跑/已排队那次的结果;
@@ -302,7 +338,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   const incompleteTouched = (settled: readonly EntityKey[]): EntityKey[] => {
     const missing: EntityKey[] = []
     for (const chatId of touchedChats(settled, userId => chatsByUser.get(userId) ?? [])) {
-      for (const key of [entityKey('chat', chatId), entityKey('membership', membershipId(chatId, viewerId)), entityKey('preview', chatId), entityKey('unread', chatId)]) {
+      for (const key of [entityKey('chat', chatId), entityKey('membership', membershipId(chatId, viewerId)), entityKey('line', chatId)]) {
         if (!cache.has(key)) missing.push(key)
       }
     }
@@ -312,7 +348,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   const readers: Record<EntityFamily, FamilyReader> = {
     chat: async (ids, signal) => {
       const { data, error } = await chatDb.from('chats')
-        .select('id, public_id, kind, status, name, avatar_url, created_at, last_message_at, last_message_preview, next_message_seq, pinned_message_id, source_chat_id, source_message_id')
+        .select('id, public_id, kind, status, name, avatar_url, created_at, next_message_seq, pinned_message_id, source_chat_id, source_message_id')
         .in('id', [...ids]).abortSignal(signal)
       if (error) throw new Error(error.message)
       const found = (data ?? []) as Array<Record<string, unknown> & { id: string }>
@@ -322,7 +358,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // membership 的键是 <chatId>/<userId>。按 chat 分组成一次 in(),再按键落位。
       const parsed = ids.map((id) => ({ id, ...splitMembershipId(id) }))
       const chatIds = [...new Set(parsed.map((entry) => entry.chatId))]
-      const { data, error } = await chatDb.rpc('list_conversation_memberships', { p_chat_ids: chatIds }).abortSignal(signal)
+      const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_conversation_memberships', { p_chat_ids: chatIds }).abortSignal(signal)
       if (error) throw new Error(error.message)
       const found = (data ?? []) as Array<Record<string, unknown> & { chat_id: string; user_id: string }>
       const byKey = new Map<string, unknown>()
@@ -345,16 +381,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       }
       return indexExact(ids, byId)
     },
-    unread: async (ids, signal) => {
-      // 服务端的未读投影,只问这一批脏了的会话(一条集合查询,冷启与增量同一条)。
-      // 我已不在的会话不返回行 ⇒ 缺行即 tombstone,不必退回问全部。
-      const { data, error } = await chatDb.rpc('list_unread_locators_for_chats', { p_chat_ids: [...ids] }).abortSignal(signal)
-      if (error) throw new Error(error.message)
-      const byChat = mergeUnreadRows((data ?? []) as Array<Record<string, unknown> & { chat_id: string }>)
-      return indexExact(ids, byChat as Map<string, unknown>)
-    },
     presence: async (ids, signal) => {
-      const { data, error } = await identityDb.rpc('get_agent_presence_batch', { p_agent_user_ids: [...ids] }).abortSignal(signal)
+      const { data, error }: PostgrestSingleResponse<unknown> = await identityDb.rpc('get_agent_presence_batch', { p_agent_user_ids: [...ids] }).abortSignal(signal)
       if (error) throw new Error(error.message)
       const byId = new Map<string, unknown>()
       for (const row of (data ?? []) as Array<Record<string, unknown>>) {
@@ -364,35 +392,21 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // presence 缺行 = 不在线,不是「读不到」⇒ 显式投影成 offline,❌ 留 undefined 让 UI 猜。
       return new Map([...ids].map((id) => [id, byId.get(id) ?? { id, online: false }]))
     },
-    preview: async (ids, signal, onReferenceRead) => {
-      // @@@chat-list-visibility — list_chat_previews 是 security invoker 的函数 ⇒ 走 `messages` 那套 RLS
-      // (成员门 + `hide_history_before` 门 + whisper 门),列表 preview 与 transcript 消费同一成员可见性。
-      // 每条会话各取最后一条可见、非私语、非待接走的消息,不算回复投影 —— 从前 messages_view 按 ids×4 行
-      // 一起截,忙会话会把安静会话的那一行挤掉。带引用的那几条另带原文(preview_source),供摘要换掉引用块。
-      const { data, error } = await chatDb.rpc('list_chat_previews', { p_chat_ids: [...ids] }).abortSignal(signal)
+    line: async (ids, signal, onReferenceRead, alongside) => {
+      // @@@list-line — list_rows reads exactly these conversations' rows (delivery contract §4): preview, latest seq,
+      // my unread, and the channel number they are as of. A conversation I am no longer in returns no row ⇒ tombstone.
+      // Its preview row is the same as list_chat_previews' (security invoker: the messages RLS decides what I see).
+      const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_rows', { p_chat_ids: [...ids], p_limit: ids.length }).abortSignal(signal)
       if (error) throw new Error(error.message)
-      const found = (data ?? []) as Array<Record<string, unknown> & { chat_id: string } & Parameters<typeof parseSystemNotice>[0]>
+      const found = (data ?? []) as Array<Record<string, unknown> & { chat?: { id?: unknown }; preview?: Record<string, unknown> | null }>
+      const previews = await previewValues(found.map(row => row.preview ?? null), signal, onReferenceRead)
       const byChat = new Map<string, unknown>()
-      const latest = new Map<string, typeof found[number]>()
-      for (const row of found) {
-        // 还在等 agent 接走的那种行不画(气泡上说),也不当预览;与 sync_snapshot 的 chat.is_pending_delivery 同一判据。
-        if (latest.has(row.chat_id) || isPendingDelivery(row)) continue
-        latest.set(row.chat_id, row)
-      }
-      const selected = [...latest.values()]
-      const previews = await messagePreviewLines(selected.map(row => ({
-        preview: typeof row.preview === 'string' ? row.preview : null,
-        source: typeof row.preview_source === 'string' ? row.preview_source : null,
-      })), signal, onReferenceRead)
-      for (const [index, row] of selected.entries()) {
-        byChat.set(row.chat_id, {
-          chat_id: row.chat_id,
-          created_at: String(row.created_at),
-          // 只有带引用的行才有原文:先按同一份 AST 把引用块换成摘要再截;其它行照用库里截好的 preview。
-          preview: sendGroupPreview(row.send_group_size) ?? (previews[index] == null ? null : composerCardLine(previews[index])),
-          // 最后一条是系统行:列表按看的人的语言说(systemNotice.ts),❌ 显示那句写进库里的原文。
-          notice: parseSystemNotice(row),
-        })
+      for (const [index, row] of found.entries()) {
+        const value = lineValue({ ...row, chat_id: row.chat?.id }, previews[index]!)
+        byChat.set(value.chat_id, value)
+        // The same row's conversation and my seat in it: one read for the whole row.
+        alongside('chat', value.chat_id, row.chat)
+        if (row.membership) alongside('membership', membershipId(value.chat_id, viewerId), membershipValue(row.membership as Record<string, unknown>))
       }
       return indexExact(ids, byChat)
     },
@@ -483,6 +497,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       const issued = [...planned.groups.entries()].flatMap(([family, batches]) =>
         batches.map((batch) => [family, batch] as const))
       let referenceReadWave = false
+      const carried: Array<readonly [EntityFamily, string, unknown]> = []
       planner = planned.next
       let results: ReadonlyArray<readonly [EntityFamily, Map<string, unknown>]>
       try {
@@ -493,7 +508,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
             requests += 1
             requestsByFamily.reference = (requestsByFamily.reference ?? 0) + 1
             if (!referenceReadWave) { referenceReadWave = true; waves += 1 }
-          })] as const
+          }, (other, id, value) => carried.push([other, id, value]))] as const
         }))
         signal.throwIfAborted()
       } catch (err) {
@@ -502,7 +517,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       }
       const cells: Array<readonly [EntityKey, Cell]> = []
       const settled: EntityKey[] = []
-      for (const [family, byId] of results) {
+      for (const [family, byId] of [...results, ...carried.map(([family, id, value]) => [family, new Map([[id, value]])] as const)]) {
         for (const [id, value] of byId) {
           const key = entityKey(family, id)
           // A read can observe a personal action newer than the wake requesting
@@ -517,6 +532,15 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       merge(cells)
       // 请求过但一个批都没提到的键(理论上不该有)也要出在途表,否则它会被永久扣住。
       planner = settleWave(planner, [...settled, ...claimed])
+      // A carried value read at this cursor covers its key's dirty mark as a read of its own would.
+      if (carried.length > 0) {
+        const dirty = new Map(planner.dirty)
+        for (const [family, id] of carried) {
+          const key = entityKey(family, id), needed = dirty.get(key)
+          if (needed && compareStamp(needed, cursor) <= 0) dirty.delete(key)
+        }
+        planner = { dirty, inflight: planner.inflight }
+      }
 
       const missing = [...missingDependencies(cache, viewerId, settled, source.members), ...incompleteTouched(settled)]
       if (missing.length === 0) continue
@@ -537,11 +561,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     return { requests, keys: [...unpublished] }
   }
 
-  /** 列表不显示的事实:回应、设备回执、别人的读位。它们不改预览、不改我的未读 ⇒ 不读。 */
-  const notShownInList = (operation: ProjectionOperation): boolean => operation.event === 'reaction_changed'
-    || operation.receipt === true
-    || ((operation.event === 'member_read_changed' || operation.event === 'member_stream_read_changed')
-      && operation.entityId !== null && operation.entityId !== viewerId)
 
   /** Settled cells remain pending across superseded/failed batches until a successful publication. */
   const republish = (snapshot = false): ChatItem[] => {
@@ -568,7 +587,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // 我的成员行 + 那条会话本身 + 它的预览与未读。同伴成员行由 membership 那一发顺带带回,
       // 缺失的身份由闭包补 ⇒ 一共 2 波(spec「输入 1」)。
       keys.push(entityKey('membership', membershipId(chatId, viewerId)))
-      for (const family of ['chat', 'preview', 'unread'] as const) keys.push(entityKey(family, chatId))
+      for (const family of ['chat', 'line'] as const) keys.push(entityKey(family, chatId))
     }
     // ❌ 不在这里点名 identity(viewerId):闭包本来就会补它,那时它与对端身份**合成同一发**。
     // 提前点名只会让 identity 族被读两次(两波各一次)—— 波数没变,发数白多一个。
@@ -661,8 +680,9 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         if (receipt.cleared_at) await ingestMessages(viewerId, { writes: messageAccessWrites(cache, viewerId, [key]), revisions: [] })
         return republish()
       }
-      return await owner.advance([{ revision: receipt.account_revision, event: 'chat_members_changed',
-        chatId: receipt.chat_id, entityId: viewerId, own: true }], receipt.account_revision, signal) ?? rows
+      // A conversation not in the list: my seat's hidden time reaches the list on user: (self hidden), which reads the
+      // row if this list does not hold my seat.
+      return rows
     },
     confirmPersonalDeletion({ chat_id, deleted_at }) {
       confirmedDeletions.set(chat_id, deleted_at)
@@ -687,7 +707,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       assertRevision(cursor, 'projection cursor')
       adoptDurable(cursor)
       // observe 是幂等的:已新鲜的键、以及在途那发的戳已 ≥ 本 operation 的键,都**不入脏**。
-      planner = observe(planner, cache, operations.filter(operation => !notShownInList(operation)))
+      planner = observe(planner, cache, operations)
       const arrival: ProjectionBatch = {
         head: cursor,
         from: operations.length > 0 ? operations[0]!.revision : cursor,
@@ -696,6 +716,129 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // 一次完整快照都还没成立(冷启那一发失败过)⇒ 这次 wake 顺带把它重建起来。
       // 增量只认识 journal 命名的那几个键,建不出整张列表;❌ 不是重试循环,是「缺快照」这个状态本身。
       return schedule(arrival, snapshotAt === null, signal)
+    },
+
+    async applyChannel(events, cursor, signal) {
+      assertRevision(cursor, 'projection cursor')
+      adoptDurable(cursor)
+      // The preview the server computed for each event that carries one; the reference lines it names are read here.
+      const previews = await previewValues(events.map(event => event.kind === 'news' || event.kind === 'call' || event.kind === 'sent' ? event.preview : null), signal)
+      signal.throwIfAborted()
+      const reread = new Set<string>()
+      const line = (chatId: string): LineValue | null => (cache.get(entityKey('line', chatId))?.value as LineValue | null | undefined) ?? null
+      const kindOf = (chatId: string) => (cache.get(entityKey('chat', chatId))?.value as { kind?: unknown } | null | undefined)?.kind
+      // @@@head-gap — every line under one group (the group's and its topics') is as of that group's head channel.
+      const groupLines = (groupId: string): string[] => [groupId, ...[...cache].flatMap(([key, cell]) => {
+        const { family, id } = splitKey(key)
+        return family === 'chat' && (cell.value as { source_chat_id?: unknown } | null)?.source_chat_id === groupId ? [id] : []
+      })]
+      const write = (chatId: string, value: LineValue): void => {
+        const key = entityKey('line', chatId)
+        const current = cache.get(key)!
+        if (current.value === value) return
+        // Derived from the current value, so it replaces it; the order join is for a read arriving later (@@@list-order).
+        cache.set(key, { value: value as unknown as Cell['value'], stamp: current.stamp })
+        unpublished.add(key)
+      }
+      for (const [index, event] of events.entries()) {
+        if (event.kind === 'reread') {
+          // A message deleted or recalled at `seq`: a row that read past it, and does not show it, stays as it is.
+          if (event.seq !== undefined && event.chat_ids.length === 1 && !reread.has(event.chat_ids[0]!)) {
+            const id = event.chat_ids[0]!
+            const seat = cache.get(entityKey('membership', membershipId(id, viewerId)))?.value as MembershipValue | null | undefined
+            const shown = line(id)?.preview
+            if (seat && shown && event.seq <= seat.last_read_seq && shown.seq != null && shown.seq !== event.seq) continue
+          }
+          for (const id of event.chat_ids) reread.add(id)
+          continue
+        }
+        if (event.kind === 'reread_group') { for (const id of groupLines(event.group_id)) reread.add(id); topicListsBehind.add(event.group_id); continue }
+        if (event.kind === 'seat') {
+          // My seat as of the event's version: written in place, no read.
+          const key = entityKey('membership', membershipId(event.chat_id, viewerId))
+          const current = cache.get(key)
+          const seat = current?.value as MembershipValue | null | undefined
+          if (!current || !seat) { reread.add(event.chat_id); continue }
+          if (event.version !== null && event.version < seat.version) continue
+          // My activity has its own revision; an older one than the seat holds changes nothing.
+          const activity = event.activity && (seat.native_personal_activity_revision === undefined
+            || BigInt(event.activity.revision) > BigInt(seat.native_personal_activity_revision)) ? event.activity : null
+          const next: MembershipValue = { ...seat, ...(event.version === null ? {} : { version: event.version }),
+            ...(event.is_pinned === undefined ? {} : { is_pinned: event.is_pinned }),
+            ...(event.notification_level === undefined ? {} : { notification_level: event.notification_level as MembershipValue['notification_level'] }),
+            ...(event.conversation_hidden_at === undefined ? {} : { conversation_hidden_at: event.conversation_hidden_at }),
+            ...(activity ? { native_personal_activity_at: activity.at, native_personal_activity_revision: activity.revision } : {}) }
+          cache.set(key, { value: next as unknown as Cell['value'], stamp: current.stamp })
+          membersByChat.get(event.chat_id)?.set(viewerId, next)
+          unpublished.add(key)
+          continue
+        }
+        if (event.kind === 'head_gap') {
+          const known = heads.get(event.group_id)
+          if (known === undefined || event.head_seq > known + 1) {
+            for (const id of groupLines(event.group_id)) reread.add(id)
+            topicListsBehind.add(event.group_id)
+          }
+          noteHead(event.group_id, event.head_seq)
+          continue
+        }
+        if (event.kind === 'read') {
+          // My read is my seat's cursor too, at the seat's version: the row's read tuple comes from the seat, and a
+          // local read the seat has not reached is kept over the row (mergeFetchedChatsPreservingActiveLocal).
+          const key = entityKey('membership', membershipId(event.chat_id, viewerId))
+          const current = cache.get(key)
+          const seat = current?.value as MembershipValue | null | undefined
+          if (current && seat && event.version > seat.version) {
+            const next: MembershipValue = { ...seat, version: event.version, last_read_seq: Math.max(seat.last_read_seq, event.last_read_seq) }
+            cache.set(key, { value: next as unknown as Cell['value'], stamp: current.stamp })
+            membersByChat.get(event.chat_id)?.set(viewerId, next)
+            unpublished.add(key)
+          }
+        }
+        const state = line(event.chat_id)
+        // A topic of my group I hold no seat in has no line of mine (read, and absent): its messages are the group's topic
+        // list's alone (@@@topic-lines); a seat of mine there comes as that topic's row.
+        if (!state && event.kind === 'news' && event.topic_of && cache.get(entityKey('line', event.chat_id))?.value === null) continue
+        if (!state || reread.has(event.chat_id)) { reread.add(event.chat_id); continue }
+        if (event.kind === 'read') {
+          // Read to the newest message I can see ⇒ nothing is unread; short of it the read decides what is left (one
+          // list_rows). latest_seq is only an upper bound (it counts whispers I cannot see), so the newest I can see is
+          // what the row shows (its preview is the newest visible message) or the last event it counted.
+          const seen = Math.max(state.preview?.seq ?? (state.origin === 'event' ? 0 : state.latest_seq), state.origin === 'event' ? state.seen_seq : 0)
+          if (event.last_read_seq < seen) { reread.add(event.chat_id); continue }
+          if (!state.first_unread && state.calls === 0) continue
+          write(event.chat_id, { ...state, first_unread: null, calls: 0, first_call: null,
+            seen_seq: Math.max(state.seen_seq, event.last_read_seq) })
+          continue
+        }
+        const direct = kindOf(event.chat_id) === 'dm'
+        // My agent's message for me in a group or topic also comes as its head; only a direct conversation's is news here.
+        if (event.kind === 'sent' && !direct) continue
+        if (event.kind === 'sent' && !event.preview) throw new Error('a direct conversation\'s sent event requires its preview')
+        const at = { message_id: event.message_id, seq: event.seq }
+        // A direct conversation is ordered by its latest seq; a call in a group does not move the group's channel.
+        const order = event.kind === 'news' ? event.order : direct ? event.seq : state.order
+        let next = applyAttention(state, event.kind === 'call' ? { order, ...at, mine: false, call: event.explicit ? 'explicit' : 'peer' }
+          : event.kind === 'sent' ? { order, ...at, mine: true, call: null }
+            : { order, ...at, mine: event.mine, call: event.calls_me ? 'explicit' : null })
+        // Group and topic previews come only from their head channel; a direct conversation's also from its calls.
+        const preview = event.kind === 'news' || direct ? previews[index] : null
+        if (preview && event.seq > next.latest_seq) next = { ...next, preview, latest_seq: event.seq }
+        write(event.chat_id, next)
+      }
+      if (reread.size > 0) {
+        // The row whole in one read: list_rows carries the line, the conversation (a rename, an archive, a pinned message)
+        // and my seat. A conversation with no seat known yet (joined on my channel) also reads its seats in the same wave:
+        // the peer's seat is what makes it a direct conversation's row. Read a wave later, the peer and the alias fell in
+        // waves three and four, past the budget.
+        const dirty = new Map(planner.dirty)
+        for (const id of reread) {
+          dirty.set(entityKey('line', id), cursor)
+          if (!membersByChat.get(id)?.size) dirty.set(entityKey('membership', membershipId(id, viewerId)), cursor)
+        }
+        planner = { dirty, inflight: planner.inflight }
+      }
+      return schedule({ head: cursor, from: cursor, trigger: ['channel'] }, snapshotAt === null, signal)
     },
 
     readRestoredLayoutMemberships(chatIds, cursor, signal) {
@@ -715,8 +858,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           requestsByFamily: { membership: batches.length, chat: chatBatches.length }, requests: batches.length + chatBatches.length, waves: 1 }
         try {
           const [reads, chatReads] = await Promise.all([
-            Promise.all(batches.map(batch => readers.membership(batch, signal, () => {}))),
-            Promise.all(chatBatches.map(batch => readers.chat(batch, signal, () => {}))),
+            Promise.all(batches.map(batch => readers.membership(batch, signal, () => {}, () => {}))),
+            Promise.all(chatBatches.map(batch => readers.chat(batch, signal, () => {}, () => {}))),
           ])
           signal.throwIfAborted()
           const cells = [...batches.flatMap((batch, index) => batch.map(id => {
@@ -763,16 +906,48 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       return !!cell?.value && typeof (cell.value as { conversation_deleted_at?: unknown }).conversation_deleted_at === 'string'
     },
     ledger: () => ledger,
-    attach({ subscribe, cursor, signal, publish }) {
-      return subscribe(PROJECTED_REVISION_EVENTS, async (operations) => {
-        const next = await owner.advance(toProjectionOperations(operations), cursor(), signal())
+    attach({ subscribe, cursor, signal, publish, topics }) {
+      const groups = (list: readonly ChatItem[]) => list.flatMap(row => row.kind === 'group' ? [row.id] : [])
+      const published = async (next: ChatItem[] | null) => {
         if (next === null) return // 键已新鲜 ⇒ 零发、零重绘(spec I3/I6)
         await publish(next)
+        channels.groups(groups(next))
+      }
+      // @@@topic-lines — after the rows are published, what the same events mean for the groups' topic lists (and, a
+      // message gone, for whatever shows it elsewhere: @@@message-gone).
+      const announceTopicLines = (events: readonly LineEvent[]) => {
+        for (const event of events) {
+          if (event.kind === 'news' && event.topic_of) announceTopicLineChange(viewerId, event.topic_of, { kind: 'message', topicId: event.chat_id,
+            messageId: event.message_id, createdAt: String(event.preview.created_at ?? '') })
+          else if (event.kind === 'reread' && event.topic_of) for (const id of event.chat_ids) announceTopicLineChange(viewerId, event.topic_of, { kind: 'row', topicId: id })
+          if (event.kind === 'reread') for (const id of event.chat_ids) announceMessageGone(id, event.seq)
+        }
+        for (const groupId of topicListsBehind) announceTopicLineChange(viewerId, groupId, { kind: 'all' })
+        topicListsBehind.clear()
+      }
+      const channels = attachListChannels(viewerId, topics, (events, arrivals) => {
+        // @@@message-arrivals — announced once the rows they change are published.
+        owner.applyChannel(events, cursor(), signal()).then(published).then(() => {
+          announceMessageArrivals(viewerId, arrivals)
+          announceTopicLines(events)
+        }).catch((error: unknown) => {
+          if (signal().aborted) return
+          log.error({ events: events.map(event => event.kind), error: String(error) }, 'list channel events failed')
+        })
+      }, () => rows.flatMap(row => row.kind === 'dm' ? [row.id] : []))
+      channels.groups(groups(rows))
+      // The same user: channel carries what only I see of a message's content (@@@my-copies): into the store.
+      const copies = attachMyCopies(viewerId, topics, writes => ingestMessages(viewerId, { writes, revisions: [] }))
+      const stop = subscribe(PROJECTED_REVISION_EVENTS, async (operations) => {
+        await published(await owner.advance(toProjectionOperations(operations), cursor(), signal()))
       })
+      return () => { stop(); channels.stop(); copies() }
     },
     reset() {
       forgetArchivedGroups()
       confirmedDeletions.clear()
+      heads.clear()
+      topicListsBehind.clear()
       restoredMembershipReads.clear()
       cache = new Map()
       membersByChat.clear()
@@ -798,7 +973,6 @@ export function membershipValue(row: Record<string, unknown>): Record<string, un
     chat_id: String(row.chat_id),
     user_id: String(row.user_id),
     last_read_seq: Number(row.last_read_seq ?? 0),
-    is_marked_unread: row.is_marked_unread === true,
     version: Number(row.version ?? 0),
     notification_level: (row.notification_level ?? 'all') as NotificationLevel,
     is_pinned: row.is_pinned === true,
@@ -816,47 +990,64 @@ export function membershipValue(row: Record<string, unknown>): Record<string, un
   }
 }
 
-/** 同一 chat 的多条 stream locator 合成一条(取最早那条的位置、累加计数)。 */
-export function mergeUnreadRows(
-  rows: Array<Record<string, unknown> & { chat_id: string }>,
-): Map<string, ChatUnreadLocator & { chat_id: string }> {
-  const byChat = new Map<string, ChatUnreadLocator & { chat_id: string }>()
-  for (const row of rows) {
-    const locator = {
-      chat_id: row.chat_id,
-      stream_id: String(row.stream_id),
-      stream_kind: row.stream_kind === 'thread' ? 'thread' as const : 'main' as const,
-      thread_root_id: typeof row.thread_root_id === 'string' ? row.thread_root_id : null,
-      message_id: typeof row.message_id === 'string' ? row.message_id : null,
-      message_seq: Number.isFinite(Number(row.message_seq)) ? Number(row.message_seq) : null,
-      unread_count: Number(row.unread_count),
-      addressed_count: addressedCount(row),
-      first_addressed_message_id: typeof row.first_addressed_message_id === 'string' ? row.first_addressed_message_id : null,
-      first_addressed_seq: row.first_addressed_seq == null ? null : Number(row.first_addressed_seq),
-      cursor_seq: Number(row.cursor_seq),
-      version: Number(row.version),
-      is_marked_unread: row.is_marked_unread === true,
+/** One conversation's list line, as list_rows (nested positions) and sync_snapshot's attention (flat columns) give it. */
+export function lineValue(row: Record<string, unknown>, preview: PreviewValue | null): LineValue {
+  const chatId = row.chat_id
+  if (typeof chatId !== 'string' || !chatId) throw new Error('unread row has no chat_id')
+  // list_rows and sync_snapshot attention give a position the same way: {message_id, seq} or null.
+  const position = (value: unknown, field: string): ChatMessagePosition | null => {
+    if (value === null) return null
+    const at = value && typeof value === 'object' ? value as { message_id?: unknown; seq?: unknown } : {}
+    if (typeof at.message_id !== 'string' || typeof at.seq !== 'number' || !Number.isInteger(at.seq) || at.seq < 1) {
+      throw new Error(`unread row for ${chatId} has a malformed ${field}`)
     }
-    const previous = byChat.get(row.chat_id)
-    if (!previous) { byChat.set(row.chat_id, locator.stream_kind === 'main' ? locator : { ...locator, first_addressed_message_id: null, first_addressed_seq: null }); continue }
-    const first = (locator.message_seq ?? Number.MAX_SAFE_INTEGER) < (previous.message_seq ?? Number.MAX_SAFE_INTEGER)
-      ? locator : previous
-    // A topic lands on its first addressed message, and only the main stream has a view to land in: a mention
-    // inside a reply thread still counts, but it is never where an opening lands.
-    const addressed = locator.stream_kind === 'main' && (locator.first_addressed_seq ?? Number.MAX_SAFE_INTEGER) < (previous.first_addressed_seq ?? Number.MAX_SAFE_INTEGER) ? locator : previous
-    byChat.set(row.chat_id, { ...first, unread_count: previous.unread_count + locator.unread_count, addressed_count: previous.addressed_count + locator.addressed_count,
-      first_addressed_message_id: addressed.first_addressed_message_id, first_addressed_seq: addressed.first_addressed_seq })
+    return { message_id: at.message_id, seq: at.seq }
   }
-  return byChat
+  const count = (value: unknown, field: string, nullable = false): number | null => {
+    const number = typeof value === 'string' ? Number(value) : value
+    if (nullable && number == null) return null
+    if (typeof number !== 'number' || !Number.isInteger(number) || number < 0) throw new Error(`unread row for ${chatId} has no ${field}`)
+    return number
+  }
+  const calls = count(row.calls, 'calls')!
+  const latest = count(row.latest_seq, 'latest_seq')!
+  const head = count(row.head_seq, 'head_seq', true)
+  return {
+    chat_id: chatId,
+    first_unread: position(row.first_unread, 'first_unread'),
+    calls,
+    first_call: position(row.first_call, 'first_call'),
+    preview, latest_seq: latest, order: head ?? latest, seen_seq: latest, origin: 'read',
+  }
 }
 
-/** addressed_count 是 list_unread_locators 的必有列(gugu-supabase#73):缺了或不是数 = 协议错误,大声失败。 */
-function addressedCount(row: Record<string, unknown>): number {
-  const value = typeof row.addressed_count === 'string' ? Number(row.addressed_count) : row.addressed_count
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
-    throw new Error(`list_unread_locators row for ${String(row.chat_id)} has no addressed_count`)
-  }
-  return value
+/**
+ * The preview line of each list_chat_previews-shaped row (null = nothing visible): what list_rows, sync_snapshot and the
+ * head event carry. A message still waiting for an agent to take it is not a preview (its bubble says so).
+ */
+export async function previewValues(
+  rows: ReadonlyArray<Record<string, unknown> | null>, signal?: AbortSignal, onReferenceRead?: () => void,
+): Promise<Array<PreviewValue | null>> {
+  // No time = no visible message: no preview (❌ String(null) as a date — the list assembler parses it).
+  const shown = rows.map(row => row && row.created_at != null && !isPendingDelivery(row as Parameters<typeof isPendingDelivery>[0]) ? row : null)
+  const lines = await messagePreviewLines(shown.flatMap(row => row ? [{
+    preview: typeof row.preview === 'string' ? row.preview : null,
+    source: typeof row.preview_source === 'string' ? row.preview_source : null,
+  }] : []), signal, onReferenceRead)
+  let next = 0
+  return shown.map(row => {
+    if (!row) return null
+    const line = lines[next++]
+    return {
+      chat_id: String(row.chat_id),
+      created_at: String(row.created_at),
+      // Only a row that quotes has its source: the quote is replaced by its summary first, then cut.
+      preview: sendGroupPreview(row.send_group_size as number | null | undefined) ?? (line == null ? null : composerCardLine(line)),
+      // A system row as the last message: the list says it in the viewer's language (systemNotice.ts).
+      notice: parseSystemNotice(row as Parameters<typeof parseSystemNotice>[0]),
+      seq: typeof row.seq === 'number' ? row.seq : null,
+    }
+  })
 }
 
 /** 请求过的键一律落位:读到 = 值,没读到 = null(tombstone,spec I3)。 */

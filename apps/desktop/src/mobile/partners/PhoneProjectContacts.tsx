@@ -8,7 +8,7 @@ import { HeaderSearch } from '@/components/ui/HeaderSearch'
 import { ListRow } from '@/components/ui/ListRow'
 import { Pane, PaneHeader } from '@/components/ui/Pane'
 import { SectionLabel } from '@/components/ui/SectionLabel'
-import { useMyAssistant } from '@/lib/myAssistant'
+import { useRetiredAssistant } from '@/lib/retiredAssistant'
 import { Unknown } from '@/components/ui/Unknown'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { useAuth } from '@/store/auth'
@@ -42,7 +42,7 @@ export function PhoneProjectContacts({
   const { user } = useAuth()
   const myId = user?.id ?? null
   // 哪一位是我的个人助理:没读到时那一行的副标题画占位(同高),❌ 先当普通智能体画、读到再变。
-  const assistant = useMyAssistant()
+  const assistant = useRetiredAssistant()
   const { contacts, groupChats } = useContactsStore()
   const [query, setQuery] = useState('')
 

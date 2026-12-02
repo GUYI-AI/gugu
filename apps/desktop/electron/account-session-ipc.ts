@@ -17,7 +17,7 @@ interface AccountSessionIpcDeps {
   /** main.ts `let mainRendererDocument`, bumped on each main-frame navigation. */
   mainRendererDocument: () => number
   identityMigrationPause: IdentityMigrationPause
-  humanAuthUserId: () => string | null
+  accountId: () => string | null
   humanAuthSessionIpc: {
     write(mirror: Parameters<typeof writeHumanAuthSession>[0]): Promise<unknown>
     clear(reason: unknown): Promise<unknown>
@@ -48,12 +48,12 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     if (!isNativeAccountSender(event, deps.mainWindow())) throw new ClosureFailure('wrong_local_owner')
     const document = deps.mainRendererDocument()
     const written = await deps.humanAuthSessionIpc.write(session as Parameters<typeof writeHumanAuthSession>[0])
-    await deps.identityMigrationPause.reconnected(deps.humanAuthUserId(), document)
+    await deps.identityMigrationPause.reconnected(deps.accountId(), document)
     return written
   })
   ipcMain.handle('human-auth-session:clear', async (event, reason: unknown) => {
     if (!isNativeAccountSender(event, deps.mainWindow())) throw new ClosureFailure('wrong_local_owner')
-    const leaving = deps.humanAuthUserId()
+    const leaving = deps.accountId()
     const cleared = await deps.humanAuthSessionIpc.clear(reason)
     // Signed out: the chat files this account read here no longer open offline (the bytes stay a cache like any other).
     if (reason === 'signed-out' && leaving) await deps.desktopFiles.forgetAccount(leaving).catch((error: unknown) => createLogger('files/file-versions').warn({ error: String(error) }, 'File versions not forgotten at sign-out'))

@@ -73,7 +73,7 @@ export async function pushTaskFiles(to: TaskAttachmentTarget, id: string, items:
     if (signal?.aborted) cancel()
     else if (sent >= 0) onProgress?.(sent, items.reduce((size, item) => size + item.size, 0))
   })
-  let result
+  let result: Awaited<ReturnType<typeof transfers.upload>>
   try { result = await transfers.upload(directory, items.map(item => ({ ...item, segments: [id, ...item.segments] })), id) }
   finally { stop(); signal?.removeEventListener('abort', cancel) }
   signal?.throwIfAborted()

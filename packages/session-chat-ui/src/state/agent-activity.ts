@@ -57,6 +57,18 @@ function sentGroup(addresses: SendAddresses, ctx: ActivityContext): ActivityActo
   return { id, name: name || ctx.translate('transcript.activityGroup'), target: { kind: 'chat', chatId: id } };
 }
 
+function outgoingGroupToViewer(
+  id: string, group: ActivityActor | undefined, addresses: SendAddresses, ctx: ActivityContext,
+  count: number, sentMessageId?: string,
+): AgentActivityEvent | null {
+  const viewer = ctx.viewerId?.replace(/^user:/, '');
+  if (group && viewer && addresses.confirmed && addresses.recipients?.includes(`user:${viewer}`)) {
+    const target = group.target.kind === 'chat' && sentMessageId ? { ...group.target, messageId: sentMessageId } : group.target;
+    return { id, direction: 'sent', actors: [], group: { ...group, target }, toViewer: true, count, live: false };
+  }
+  return null;
+}
+
 /**
  * Any human/unknown addressee keeps the output visible, except the viewer reached in a group: that answer lives in
  * the group, so here it is A2G activity like any other group send. `sentMessageId` lets its group name open that
@@ -66,11 +78,8 @@ export function outgoingActivity(id: string, addresses: SendAddresses | undefine
   sentMessageId?: string): AgentActivityEvent | null {
   if (!addresses) return null;
   const group = sentGroup(addresses, ctx);
-  const viewer = ctx.viewerId?.replace(/^user:/, '');
-  if (group && viewer && addresses.confirmed && addresses.recipients?.includes(`user:${viewer}`)) {
-    const target = group.target.kind === 'chat' && sentMessageId ? { ...group.target, messageId: sentMessageId } : group.target;
-    return { id, direction: 'sent', actors: [], group: { ...group, target }, toViewer: true, count, live: false };
-  }
+  const toViewer = outgoingGroupToViewer(id, group, addresses, ctx, count, sentMessageId);
+  if (toViewer) return toViewer;
   const recipients = addresses.recipients ?? (addresses.recipientsExplicit === false && group ? [] : null);
   if (!recipients || !recipients.length && !group) return null;
   if (recipients.some(address => ctx.actor?.(address)?.type !== 'agent')) return null;

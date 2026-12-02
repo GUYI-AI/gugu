@@ -199,7 +199,7 @@ export function createOutbox(deps: {
   const persist = (owner: string, puts: readonly OutboxItem[], removes: readonly string[] = []) => {
     const written = writes.catch(() => undefined).then(() => deps.storage.write(owner, puts, removes))
     writes = written
-    void written.catch((error) => log.error({ error: String(error) }, 'outbox write failed'))
+    void written.catch((error: unknown) => log.error({ error: String(error) }, 'outbox write failed'))
     return written
   }
   const current = (gen: number) => !disposed && gen === generation
@@ -250,7 +250,7 @@ export function createOutbox(deps: {
     lastOrder = 0
     account = next
     publish()
-    loading = load(next, generation).catch((error) => {
+    loading = load(next, generation).catch((error: unknown) => {
       log.error({ error: String(error) }, 'outbox rows could not be loaded')
       throw error
     })

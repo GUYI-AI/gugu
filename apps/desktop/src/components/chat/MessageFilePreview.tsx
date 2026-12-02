@@ -114,7 +114,7 @@ async function readPreview(file: PreviewFile | HostedPreviewFile, kind: Document
   if (kind === 'video' && file.source.kind !== 'hosted' && !file.document && !sentFileCopy(file.source)) {
     const preview = await attachmentPreview(file.source)
     if (preview.status !== 'ready') throw new Error(preview.status)
-    const here = await localAttachmentUrl(preview.revision.sha256, preview.revision.content_type).catch(async (error) => { await preview.dispose(); throw error })
+    const here = await localAttachmentUrl(preview.revision.sha256, preview.revision.content_type).catch(async (error: unknown) => { await preview.dispose(); throw error })
     if (here) {
       await preview.dispose()
       return { content: null, videoUrl: here.url, expiresAt: Infinity, release: here.release }
@@ -218,7 +218,7 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
         release = done.release
         // Shown before the server acknowledged the read: a refusal takes it down and says why. Offline or a timeout says
         // nothing about the bytes: they stay.
-        done.acknowledged?.catch((error) => {
+        done.acknowledged?.catch((error: unknown) => {
           if (!live) return
           if (!isFileReadRefusal(error)) { fileOpenLog.warn({ error }, 'read acknowledgement did not arrive; the shown bytes stay'); return }
           void release?.(); release = undefined; setRead(previewFailure(error, t))
@@ -226,7 +226,7 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
         if (!live) { void release?.(); return }
         setRead(done)
       },
-      (error) => {
+      (error: unknown) => {
         if (!live) return
         // An unknown type that could not be read stays what it was before reading: no preview.
         if (kind === 'unsupported') { setRead({ content: null, binary: true }); return }
@@ -264,7 +264,7 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
   const openExternal = () => {
     if (missing) return
     if (file.source.kind === 'hosted') { file.source.openExternal?.(); return }
-    void openAttachmentInSystemApp(file.source, savedName).catch((error) => {
+    void openAttachmentInSystemApp(file.source, savedName).catch((error: unknown) => {
       if (rememberMissing(error)) return
       fileOpenLog.error({ error }, 'system app handoff failed')
       toast(t('chatArea.downloadFailed'), 'error', messageForUser(error))
@@ -275,7 +275,7 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
     if (file.source.kind === 'hosted' && file.source.download) { file.source.download(); return }
     // A chat's file is saved the one way a message's Download saves it (main, from this machine's copy, on the desktop);
     // what is only here (a copy this device is sending, a folder document's text) is saved from the page.
-    void (file.source.kind === 'hosted' || file.document || sentFileCopy(file.source) ? previewBytes(file).then(({ blob }) => downloadBlob(blob, savedName)) : downloadAttachment(file.source, savedName)).catch((error) => {
+    void (file.source.kind === 'hosted' || file.document || sentFileCopy(file.source) ? previewBytes(file).then(({ blob }) => downloadBlob(blob, savedName)) : downloadAttachment(file.source, savedName)).catch((error: unknown) => {
       if (rememberMissing(error)) return
       fileOpenLog.error({ error }, 'preview file download failed'); toast(t('chatArea.downloadFailed'), 'error', messageForUser(error))
     })

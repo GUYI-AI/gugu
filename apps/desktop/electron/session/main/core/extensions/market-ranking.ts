@@ -1,4 +1,4 @@
-import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
+import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { currentAccountAccessToken } from '@main/core/extensions/account-token';
 
 /**
@@ -8,7 +8,7 @@ import { currentAccountAccessToken } from '@main/core/extensions/account-token';
 async function chatClient() {
   const token = await currentAccountAccessToken();
   if (!token) throw new Error('Not signed in, so the market install ranking cannot be read or written');
-  return createGuguSupabaseClient({ schema: 'chat', headers: { Authorization: `Bearer ${token}` } });
+  return createBearerSupabaseClient(token, 'chat');
 }
 
 /** 这个账号从市场装了这个 App(第一次):记一票。同一账号同一 App 再装、更新、换台电脑装,库里什么也不变。 */

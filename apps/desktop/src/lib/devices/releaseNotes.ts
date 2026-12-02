@@ -133,7 +133,7 @@ export function writeLastSeenVersion(version: string): void {
 function parseChangelog(raw: unknown): ChangelogEntry[] {
   if (!Array.isArray(raw)) return []
   return raw
-    .filter((item): item is ChangelogEntry =>
+    .filter((item: unknown): item is ChangelogEntry =>
       typeof item === 'object' &&
       item !== null &&
       typeof (item as ChangelogEntry).version === 'string' &&

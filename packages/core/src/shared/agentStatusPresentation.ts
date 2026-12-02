@@ -114,6 +114,11 @@ export function presentAgentStatus(input: AgentStatusInput & { hostOnline?: bool
   if (!hostOnline && reading?.status === 'working') return null
   const idle = reachability === 'online' ? still('online') : still('idle')
   if (reading === null) return reachability === 'online' ? idle : still('none')
+  return presentReading(reading, idle, unseen)
+}
+
+/** The reading's own cell, once reachability and lifecycle have had their say. */
+function presentReading(reading: AgentStatusView, idle: AgentStatusPresentation, unseen: boolean): AgentStatusPresentation {
   switch (reading.status) {
     case 'working':
       return reading.detail === 'parked' ? still('parked') : { tone: 'running', label: 'running', animate: true, emphasis: false }

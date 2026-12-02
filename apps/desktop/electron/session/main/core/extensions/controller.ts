@@ -21,13 +21,13 @@ import {
   notifyWatchedChatsChanged,
   notifyInstalledAppsChanged,
   invokeExtensionCommand,
-  deliverToChatFilePage,
   deliverToSessionFilePage,
   setExtensionAppView,
   unbindExtensionSurfaces,
   updateExtensionSurfaceLayout,
   pushBindingSurfaces,
 } from '@main/core/extensions/extension-bridge';
+import { deliverToChatFilePage } from './extension-surface-events';
 import {
   extensionDataRoot,
   extensionsService,
