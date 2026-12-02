@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { GroupFileLink } from '@gugu/core/shared/ui/guguLink'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
-import { useReplica } from '../../lib/replica'
+import { useReplica, type Reading } from '../../lib/replica'
 import { chatFileMetadata } from '../../lib/fileMetadataReplica'
-import { openAttachmentImage, useAttachmentObjectUrl } from '../../lib/attachmentBytes'
+import { openAttachmentImage, useAttachmentObjectUrl, type AttachmentView } from '../../lib/attachmentBytes'
+import type { FileMetadata } from '@gugu/core/shared/fileResolver'
 import { openImageViewer } from '../../lib/imageViewer'
 import { rememberPictureSize } from '../../lib/files/pictureSizes'
-import { webImageBlob } from '../../lib/files/webImage'
+import { webPicture } from '../../lib/files/webImage'
 import { useNearViewport } from '../chat/useNearViewport'
 import { FileAttachmentCard } from '../chat/FileAttachmentCard'
 import { filePictureKey, pictureBox, webPictureKey } from './pictureBox'
@@ -45,6 +46,15 @@ function Frame({ sizeKey, shown, name, onOpen }: { sizeKey: string; shown: Shown
   return <span className={box ? 'gg-md-picture' : 'gg-md-picture gg-md-picture--waiting'} data-picture={shown.status} style={box}>{inside}</span>
 }
 
+/** What a group file's picture shows: the failure of its record or its bytes, its picture, or nothing yet. */
+function fileShown(reading: Reading<FileMetadata>, file: FileMetadata | null, picture: boolean, view: AttachmentView): Shown {
+  if (reading.state === 'error' || (file !== null && file.status !== 'ready') || !picture) return { status: 'failed' }
+  if (view.status === 'ready') return { status: 'ready', url: view.objectUrl }
+  // An original whose cloud copy expired still has its preview: that is what is drawn.
+  if (view.status === 'expired') return view.objectUrl ? { status: 'ready', url: view.objectUrl } : { status: 'failed' }
+  return view.status === 'failed' || view.status === 'gone' || view.status === 'missing' || view.status === 'unsent' ? { status: 'failed' } : { status: 'waiting' }
+}
+
 export function FilePicture({ link, alt, message }: { link: GroupFileLink; alt: string; message?: MessageItem }) {
   const here = useRef<HTMLSpanElement>(null)
   const near = useNearViewport(here)
@@ -58,11 +68,7 @@ export function FilePicture({ link, alt, message }: { link: GroupFileLink; alt: 
   const key = filePictureKey(link)
   // The record's size is the picture's: the next mount lays it out from the first frame.
   useEffect(() => { if (revision?.width && revision.height) rememberPictureSize(key, { width: revision.width, height: revision.height }) }, [key, revision?.width, revision?.height])
-  const failed = reading.state === 'error' || (file !== null && file.status !== 'ready') || !picture
-    || view.status === 'failed' || view.status === 'gone' || view.status === 'missing' || view.status === 'unsent'
-  // An original whose cloud copy expired still has its preview: that is what is drawn.
-  const shown: Shown = failed ? { status: 'failed' } : view.status === 'ready' ? { status: 'ready', url: view.objectUrl }
-    : view.status === 'expired' ? view.objectUrl ? { status: 'ready', url: view.objectUrl } : { status: 'failed' } : { status: 'waiting' }
+  const shown = fileShown(reading, file, picture, view)
   const name = revision?.file_name ?? alt
   return (
     <span ref={here} className="gg-md-picture-slot">
@@ -75,21 +81,12 @@ export function FilePicture({ link, alt, message }: { link: GroupFileLink; alt: 
 export function WebPicture({ url, alt }: { url: string; alt: string }) {
   const here = useRef<HTMLSpanElement>(null)
   const near = useNearViewport(here)
-  const [shown, setShown] = useState<Shown>({ status: 'waiting' })
-  useEffect(() => {
-    if (!near) return
-    let live = true
-    let objectUrl: string | null = null
-    webImageBlob(url).then((blob) => {
-      if (!live) return
-      objectUrl = URL.createObjectURL(blob)
-      setShown({ status: 'ready', url: objectUrl })
-    }, () => { if (live) setShown({ status: 'failed' }) })
-    return () => {
-      live = false
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-    }
-  }, [near, url])
+  const reading = useReplica(webPicture, [url], { read: near })
+  const blob = reading.state === 'value' ? reading.value : null
+  // The page's own handle on bytes already read (no read here): made for this blob, let go with it.
+  const objectUrl = useMemo(() => (blob ? URL.createObjectURL(blob) : null), [blob])
+  useEffect(() => () => { if (objectUrl) URL.revokeObjectURL(objectUrl) }, [objectUrl])
+  const shown: Shown = objectUrl ? { status: 'ready', url: objectUrl } : reading.state === 'error' ? { status: 'failed' } : { status: 'waiting' }
   const name = alt || new URL(url).hostname
   return (
     <span ref={here} className="gg-md-picture-slot">

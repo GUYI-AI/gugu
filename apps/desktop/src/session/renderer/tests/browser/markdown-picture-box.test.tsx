@@ -2,7 +2,7 @@
  * A picture in a message's words (`![](https://…)`, owner 12-02 msg:993d9aef 「高度不跳动是关键」): its box is decided when
  * it mounts and keeps its size while the picture arrives, and when it cannot be read (the unavailable card in the same
  * box). Once decoded on this device, the next mount lays it out at its own size from the first frame.
- * Real Markdown + real layout; the bytes come from a stand-in for webImage.ts (the main process fetch is not here).
+ * Real Markdown + real layout; the bytes come from a stand-in read of the web-picture replica (the main process fetch is not here).
  */
 import { createNode, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -12,9 +12,17 @@ import '@/styles/tokens.css';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 
 const fetched = vi.hoisted(() => ({ pending: new Map<string, { resolve: (blob: Blob) => void; reject: (error: Error) => void }>() }));
-vi.mock('@/lib/files/webImage', () => ({
-  webImageBlob: (url: string) => new Promise<Blob>((resolve, reject) => { fetched.pending.set(url, { resolve, reject }) }),
-}));
+vi.mock('@/lib/files/webImage', async () => {
+  const { replica } = await import('@/lib/replica');
+  return {
+    webPicture: replica({
+      name: 'web-picture',
+      scope: 'device',
+      read: (_device: string, url: string) => new Promise<Blob>((resolve, reject) => { fetched.pending.set(url, { resolve, reject }) }),
+      fresh: Infinity,
+    }),
+  };
+});
 
 const { Markdown } = await import('@/components/markdown/Markdown');
 const { resetPictureSizesForTest } = await import('@/lib/files/pictureSizes');
