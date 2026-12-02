@@ -64,11 +64,10 @@ afterEach(async () => {
 
 const jwt = `x.${Buffer.from(JSON.stringify({ sub: 'u1', email: 'me@x.y' })).toString('base64url')}.y`
 
-async function login(
-  args: string[], lines: string[] = [],
+async function prepareLogin(
+  lines: string[] = [],
   rest?: (request: Request) => Promise<Response>,
   poll?: (request: Request) => Promise<Response>,
-  settle: (result: Promise<number>) => Promise<number> = result => result,
 ) {
   process.env.GUGU_SUPABASE_URL = 'https://db.example.test'
   process.env.GUGU_SUPABASE_ANON_KEY = 'anon'
@@ -85,7 +84,12 @@ async function login(
     throw new Error(`Unexpected HTTP request to ${path}`)
   }))
   const { runServerLogin } = await import('../../../../apps/desktop/electron/server/server-login')
-  return settle(runServerLogin(line => lines.push(line), args))
+  return (args: string[]) => runServerLogin(line => lines.push(line), args)
+}
+
+async function login(args: string[], ...options: Parameters<typeof prepareLogin>) {
+  const start = await prepareLogin(...options)
+  return start(args)
 }
 
 const adoptionMarker = '2026-11-28T00:00:00Z'
@@ -192,10 +196,12 @@ describe('#6264 gugu-server login --grant-stdin --name', () => {
 describe('gugu-server login --name(链接 + 短码那条路)', () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
   afterEach(() => { vi.useRealTimers() })
-  const tunnelLogin = (args: string[], lines?: string[]) => login(args, lines, undefined, undefined, async result => {
+  const tunnelLogin = async (args: string[], lines?: string[]) => {
+    const start = await prepareLogin(lines)
+    const result = start(args)
     await vi.runAllTimersAsync()
     return result
-  })
+  }
 
   it('renames the reserved device before publishing the session, regardless of its old label', async () => {
     expect(await tunnelLogin(['--name', ' Research runner '])).toBe(0)
