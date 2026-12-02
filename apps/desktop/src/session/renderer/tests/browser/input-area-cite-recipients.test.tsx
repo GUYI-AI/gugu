@@ -8,13 +8,13 @@ import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations'
 
-const editors = vi.hoisted(() => ({ ids: [] as string[], read: Promise.resolve() }))
-// The cited file's makers, as the workspace reads answer them: none by the item row, every id among its versions' authors.
+const editors = vi.hoisted(() => ({ ids: [] as (string | null)[], read: Promise.resolve() }))
+// The cited file's makers, as the workspace read answers them: its creator and its last editor.
 vi.mock('@/lib/supabase', async (original) => {
   const actual = await original<typeof import('@/lib/supabase')>()
   const rpc = (fn: string) => fn === 'workspace_get_as'
-    ? { select: () => ({ single: async () => ({ data: { created_by: null, updated_by: null }, error: null }) }) }
-    : editors.read.then(() => ({ data: editors.ids.map((made_by) => ({ made_by })), error: null }))
+    ? { select: () => ({ single: () => editors.read.then(() => ({ data: { created_by: editors.ids[0] ?? null, updated_by: editors.ids[1] ?? null }, error: null })) }) }
+    : Promise.reject(new Error(`unexpected rpc ${fn}`))
   return { ...actual, chatDb: new Proxy(actual.chatDb, { get: (target, key, receiver) => key === 'rpc' ? rpc : Reflect.get(target, key, receiver) }) }
 })
 
@@ -51,7 +51,7 @@ beforeEach(async () => {
 afterEach(() => { root.unmount(); host.remove() })
 
 it('sends a cite with no @ to the members who made the file, not to the sender or to non-members', async () => {
-  editors.ids = ['cite-me', 'cite-agent', 'cite-peer', 'someone-who-left']
+  editors.ids = ['cite-agent', 'cite-peer']
   await mountWithCite()
   await page.getByRole('button', { name: 'Send message', exact: true }).click()
   await until('sent', () => onSend.mock.calls.length === 1)
@@ -129,7 +129,7 @@ it('lets an @ win over the comments', async () => {
 })
 
 it('sends comments on a chat file with no @ to the members who made the file', async () => {
-  editors.ids = ['cite-me', 'cite-peer', 'someone-who-left']
+  editors.ids = ['someone-who-left', 'cite-peer']
   const draft = sessionAnnotations.forConversation({ kind: 'chat', chatId: 'file-comment-room' })
   draft.clear()
   draft.add({ kind: 'file', file: { name: 'notes.md', target: 'gugu-file://0b6f6c1e-58a4-4a39-9a37-3f1f4c7a2d10' }, places: [{ at: { lines: '3' } }], text: 'the part', annotation: 'why?' })

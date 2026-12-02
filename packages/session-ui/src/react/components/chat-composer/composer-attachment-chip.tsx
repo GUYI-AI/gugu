@@ -152,6 +152,7 @@ export function ComposerAttachmentChip({ attachment: att, onView, onRemove, onRe
         ) : canRemove ? (
           <button
             type="button"
+            data-slot="composer-attachment-remove"
             aria-label={translate(state === 'uploading' ? 'composer.cancelAttachment' : 'composer.removeAttachment', { name: att.name })}
             // ⚠️ 整块 chip 现在是触发器 —— 不拦住冒泡的话,点 × 会在删掉它的同一下把预览开出来。
             onClick={(event) => {
