@@ -6,7 +6,7 @@ import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
-import { log } from '@main/lib/logger';
+import { sessionExtensionServices as sessionServices } from '../session-extension-services';
 import { eq } from 'drizzle-orm';
 import { sessionModelLabel, sessionPlatformModel } from '@main/core/sessions/platform-model-selection';
 import { sessionModelFromDecision } from '@main/core/sessions/session-model-fact';
@@ -62,7 +62,7 @@ async function localSessions(options: ExtensionAgentScope): Promise<ListedSessio
  * 行上不带 `agent` 的机器是协议 7 之前的老宿主,它的 agent 认不出来 —— 记成没读到,❌ 当成那台机器上没有 agent。
  */
 export async function sessionsElsewhere(): Promise<{ rows: ListedSession[]; unreached: UnreachedMachine[] }> {
-  const { otherMachines } = await import('@main/core/sessions/session-family');
+  const otherMachines = await sessionServices.remoteMachines();
   const { sessions: listed, unreached } = await otherMachines().sessions(null);
   const old = new Map(listed.filter(({ listsAgents }) => !listsAgents).map(({ deviceId, label }) => [deviceId, label]));
   for (const [deviceId, label] of old) {
@@ -97,7 +97,7 @@ export async function listAgentsForExtension(
     // 运行时读不出来时清单不塌、身份照给、计数为空(behavior:「如实给空」)——但 ❌ 不许静默:那样「运行时挂了」和
     // 「一个活会话都没有」在日志里也长得一样,而这两件事的处置完全不同。
     readAcpSessionSummaries().catch((error: unknown) => {
-      log.warn('extension agent listing: ACP runtime summaries unavailable, counters fall back to null', {
+      sessionServices.log.warn('extension agent listing: ACP runtime summaries unavailable, counters fall back to null', {
         error: error instanceof Error ? error.message : String(error),
       });
       return {} as Record<string, never>;

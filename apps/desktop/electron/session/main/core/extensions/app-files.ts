@@ -61,13 +61,12 @@ import { sessionHostLocale } from '@main/core/host-locale';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import type { PackageMessageRow, PackageReads } from '@shared/extensions/attachment-install';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
-import { events } from '@main/lib/events';
 import { workingCopyMovedChannel } from '@shared/events/appEvents';
 import type { ExtensionFileChangeBatch, PlaceVerb } from '@shared/extensions/bridge-protocol';
 import { folderElsewhereRefusal } from '@shared/extensions/machine-call';
 import { readOneVersion, uploadInParts } from '@shared/extensions/working-copy-upload';
-import { log } from '@main/lib/logger';
 import type { HandedFile } from '@main/core/extensions/working-copy-files';
+import { sessionExtensionServices as sessionServices } from '../session-extension-services';
 import { hearElsewhere, localRootOf } from './app-workspace-location';
 import { changedOnItsMachine, machineFileStreams, openStreamVersion, streamedRange, streamGoesOn } from '@main/core/files/machine-file-streams';
 import { isValidOpenInAppId } from '@shared/openInApps';
@@ -103,7 +102,7 @@ async function claimant(typedName: string) {
   const key = `${fileIconKey(candidate.tabKind, candidate.suffix)}@${app?.manifest.version ?? ''}`;
   if (!icons.has(key)) {
     const rendered = app && fileIcon ? await renderExtensionIcon(app.rootDir, fileIcon) : null;
-    if (rendered && !('dataUrl' in rendered)) log.warn(`Extension ${candidate.extensionId} fileIcons ${candidate.suffix}: ${rendered.reason}`);
+    if (rendered && !('dataUrl' in rendered)) sessionServices.log.warn(`Extension ${candidate.extensionId} fileIcons ${candidate.suffix}: ${rendered.reason}`);
     icons.set(key, rendered && 'dataUrl' in rendered ? rendered.dataUrl : null);
   }
   return { suffix: candidate.suffix, state: candidate.state, app: { id: candidate.extensionId, name: localizedManifestText(candidate.app, sessionHostLocale()).name, icon: icons.get(key) ?? null } };
@@ -190,12 +189,12 @@ const files = createAppFiles({
   async faces(people) {
     const { drawMemberFaces } = await import('@main/core/extensions/extension-bridge-relay');
     return drawMemberFaces(people).catch((error: unknown) => {
-      log.warn('[app-files] the window drew no member faces', { error: error instanceof Error ? error.message : String(error) });
+      sessionServices.log.warn('[app-files] the window drew no member faces', { error: error instanceof Error ? error.message : String(error) });
       return {};
     });
   },
   filesUrl: fileServiceUrl,
-  warn: (message, data) => log.warn(`[app-files] ${message}`, data ?? {}),
+  warn: (message, data) => sessionServices.log.warn(`[app-files] ${message}`, data ?? {}),
 });
 
 /** A chat document's place, for the host's own preview of it (`gugu-preview://`, preview-protocol.ts). */
@@ -595,7 +594,7 @@ async function elsewhereGated(page: DesktopFilePage, place: WorkspacePlace): Pro
 async function folderElsewhere(place: WorkspacePlace): Promise<{ deviceId: string } | null> {
   const folder = workspaceFolder(place);
   if (!folder) return null;
-  const { otherMachines } = await import('@main/core/sessions/session-family');
+  const otherMachines = await sessionServices.remoteMachines();
   return (await otherMachines().isThisDevice(folder.deviceId)) ? null : { deviceId: folder.deviceId };
 }
 
@@ -649,7 +648,7 @@ const inFolder = (folder: string | undefined, name: string) => path.posix.join((
 
 /** What shows a working copy's file follows it, wherever the call was made: on this computer, its own panes. */
 function movedInWorkingCopy(ref: AppFileRef, from: string, to: string | null): void {
-  if (isWorkspace(ref)) events.emit(workingCopyMovedChannel, { workspace: ref.workspace, from, to });
+  if (isWorkspace(ref)) sessionServices.events.emit(workingCopyMovedChannel, { workspace: ref.workspace, from, to });
 }
 const pathOfRef = (ref: AppFileRef) => ('id' in ref ? ref.id : ref.name);
 
