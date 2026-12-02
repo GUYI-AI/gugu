@@ -350,7 +350,7 @@ function usePhoneAppRevisions(
   subscribeAccountRevision: ChatContextValue['subscribeAccountRevision'],
 ) {
   // Chats' files changed (the account revision bus names them, #7257): the App hears about the ones it asked about
-  // (files.onChanged) — the host reads them; not awaited here, as on the desktop (useExtensionWorkspaceRevisions).
+  // (files.onChanged) — the host reads them; not awaited here, as on the desktop (useAppWorkspaceRevisions).
   useEffect(
     () =>
       subscribeAccountRevision('workspace_changed', (operations) => {
