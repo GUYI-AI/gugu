@@ -303,14 +303,6 @@ function pickLastFailure(
   return null;
 }
 
-export type AgentUpdateActionState = {
-  render: boolean;
-  disabled: boolean;
-  updating: boolean;
-  label: string;
-  versionLabel: string | null;
-};
-
 export function getAgentUpdateErrorPresentation(
   error: AgentUpdateError,
   context?: InstallFailureContext,
@@ -369,29 +361,4 @@ export function getAgentUpdateErrorPresentation(
       diagnostic: e.path ? `${e.path} (v${e.version ?? '?'})` : null,
     }))
     .exhaustive();
-}
-
-export function getAgentUpdateActionState({
-  updateAvailable,
-  updateStrategyKind,
-  version,
-  latestVersion,
-  isUpdating,
-}: {
-  updateAvailable: boolean;
-  updateStrategyKind: string;
-  version: string | null;
-  latestVersion: string | null;
-  isUpdating: boolean;
-}): AgentUpdateActionState {
-  const canUpdate = updateAvailable && updateStrategyKind !== 'none';
-  const versionLabel = version && latestVersion ? `v${version} → v${latestVersion}` : null;
-
-  return {
-    render: canUpdate,
-    disabled: isUpdating,
-    updating: isUpdating,
-    label: isUpdating ? 'Updating...' : 'Update',
-    versionLabel,
-  };
 }

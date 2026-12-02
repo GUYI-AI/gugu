@@ -38,19 +38,13 @@ import {
   subagentPanelName,
 } from './background-tasks.css';
 
-/** 单子里一行的高(4 + 20 + 4)、行距、单子的内距、单子与上面那一行之间的空。 */
-export const BACKGROUND_TASK_ROW_H = 28;
+/** 单子的行距、内距和与上面那一行的空隙。 */
 const ROW_GAP = 4;
 const LIST_PAD = 4;
 const LIST_TOP = 4;
 const AGENT_META_W = 104;
 const AGENT_META_FONT_SIZE = 12;
 const AGENT_META_LINE_H = 20;
-
-export function backgroundTasksListHeight(count: number): number {
-  if (count === 0) return 0;
-  return LIST_TOP + LIST_PAD * 2 + count * BACKGROUND_TASK_ROW_H + (count - 1) * ROW_GAP;
-}
 
 /** 名字那一格的宽:list padding 8、row padding 16、icon 20,其余每一项前面一个 8px 的空。 */
 function nameWidth(ctx: MeasureCtx, controls: number): number {

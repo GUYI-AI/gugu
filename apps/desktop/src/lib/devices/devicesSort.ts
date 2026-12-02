@@ -19,19 +19,6 @@ export function sortDevices(devices: readonly Device[]): Device[] {
 }
 
 /**
- * #7199 助理 App「能力 · 设备」的顺序:本机 → 接活的 → 离线,组内按名字。它住的那台云端宿主不在这一页
- * (owner 10-15「云电脑对用户完全不可见」,调用方先滤掉)。只给这一页用 —— 「在哪跑」等机器选择照旧 sortDevices(本机在前)。
- */
-export function sortAssistantDevices(devices: readonly Device[]): Device[] {
-  const rank = (d: Device): number => {
-    if (d.is_current_device) return 1
-    if (deviceAcceptsWork(d)) return 2
-    return 3
-  }
-  return [...devices].sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label))
-}
-
-/**
  * Action-only phones live in `phones`; a phone with a ready native host is also a run target
  * and lives in `machines`. The two collections never duplicate a device.
  */
