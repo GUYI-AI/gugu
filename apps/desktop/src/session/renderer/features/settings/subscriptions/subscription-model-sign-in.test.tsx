@@ -24,13 +24,8 @@ vi.mock('@/components/settings/InlineConnectionName', () => ({ InlineConnectionN
 vi.mock('@/components/settings/SettingsPrimitives', () => ({ SettingsNote: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
   SettingsRow: ({ title, description, control, ...props }: { title?: ReactNode; description?: ReactNode; control?: ReactNode }) => <div {...props}>{title}{description}{control}</div> }));
 vi.mock('@/components/settings/SubscriptionModelQuota', () => ({
-  SubscriptionModelQuota: ({ children, inlineOnly }: { children?: ReactNode; inlineOnly?: boolean }) =>
-    inlineOnly ? <span data-inline-quota /> : <>{children}</>,
-}));
-vi.mock('@/components/settings/subscription-quota-windows', () => ({
-  useQuotaWindows: (_machine: string | null, _provider: string, _connectionId: string, enabled: boolean) => ({
-    windows: fixture.hasQuota && enabled ? [{ windowMinutes: 300, usedPercent: 25 }] : [],
-  }),
+  SubscriptionModelQuota: ({ children, enabled }: { children: (quota: ReactNode, brand: string) => ReactNode; enabled: boolean }) =>
+    <>{children(fixture.hasQuota && enabled ? <span data-inline-quota /> : null, 'ChatGPT')}</>,
 }));
 vi.mock('@renderer/lib/ui/button', () => ({ Button: (props: Record<string, unknown>) => {
   fixture.buttons.push(props);
