@@ -17,7 +17,7 @@ import {
   markSessionMessageDispatching,
   markSessionMessagePending,
   nextPendingSessionMessage,
-} from '@shared/core/sessions/message-outbox-state';
+} from './message-outbox-state';
 import { mapSessionRowToSession } from './utils';
 import { getSessionMessageRouter, setSessionMessageOutboxDrain } from './session-message-router';
 import { isNoLocalMessageEncodingError } from './impl/keystroke-injection';

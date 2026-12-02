@@ -1,7 +1,5 @@
-import type { SessionConfig } from './session-config';
-import type { SessionMessage } from './sessions';
-
-type EnqueueMessageStatus = 'queued' | 'accepted' | 'outcome-unknown';
+import type { SessionConfig } from '@shared/core/sessions/session-config';
+import type { SessionMessage } from '@shared/core/sessions/sessions';
 
 const MAX_SESSION_OUTBOX_MESSAGES = 256;
 const MAX_SESSION_OUTBOX_TEXT_BYTES = 1024 * 1024;
@@ -14,7 +12,7 @@ function textBytes(messages: readonly { text: string }[]): number {
 export function enqueueSessionMessage(
   config: SessionConfig,
   message: { id: string; text: string; kind?: SessionMessage['kind'] },
-): { config: SessionConfig; status: EnqueueMessageStatus } {
+): { config: SessionConfig; status: 'queued' | 'outcome-unknown' } {
   const outbox = config.messageOutbox ?? [];
   const existing = outbox.find((candidate) => candidate.id === message.id);
   if (existing) {
