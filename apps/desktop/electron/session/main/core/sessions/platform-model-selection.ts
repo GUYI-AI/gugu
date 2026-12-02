@@ -9,6 +9,7 @@
 // / view-state 都用它),同一个 SQLite 文件、同一次备份,不需要迁移。
 
 import { KV } from '@main/db/kv';
+import { forgetReportedSessionModel } from './session-reported-model';
 import { getPlatformModelCatalogResolver } from '@main/core/agents/platform-model-catalog-hook';
 
 /** composer 的选择:平台模型 = {modelId};harness 自家模型 = null。 */
@@ -91,6 +92,7 @@ export async function sessionPlatformModels(sessionIds: readonly string[]): Prom
 
 /** 会话没了就把记录一起收掉(会话 id 不复用,留着只是垃圾)。 */
 export async function forgetSessionPlatformModel(sessionId: string): Promise<void> {
+  await forgetReportedSessionModel(sessionId);
   await platformModelKV.del(sessionId);
 }
 

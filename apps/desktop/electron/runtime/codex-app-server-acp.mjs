@@ -1610,16 +1610,19 @@ function emitDeniedNativeReview(params) {
 
 function publishNativeSettings(params) {
   const settings = params.threadSettings ?? params
+  const model = typeof settings.model === 'string' ? settings.model.trim() : ''
+  if (model) selectedModel = model
+  if (Object.hasOwn(settings, 'effort')) selectedEffort = settings.effort
   const profile = permissionProfileId(
     settings.permissions ?? settings.permissionProfile ?? settings.activePermissionProfile,
   )
-  if (!profile) {
+  if (!profile && !model) {
     process.stderr.write(
       `[codex-app-server-acp] thread/settings/updated carried no permission profile; keys=[${Object.keys(params).join(', ')}]\n`,
     )
     return
   }
-  selectedPermissionProfile = settings.approvalsReviewer === 'auto_review' && profile === ':workspace' ? 'auto-review' : profile
+  if (profile) selectedPermissionProfile = settings.approvalsReviewer === 'auto_review' && profile === ':workspace' ? 'auto-review' : profile
   void (async () => {
     const modes = await probePermissionModes(null, selectedPermissionProfile)
     sessionUpdate({

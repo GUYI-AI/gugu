@@ -2272,6 +2272,7 @@ export class SessionManager implements InboundRouter {
       backgroundCommandCount: state.backgroundCommandCount,
       queuedPromptCount: state.queuedPromptCount ?? state.queuedPrompts?.length ?? 0,
       ...this.cellDetailsForSummary(cell),
+      modelSource: input.platformModel ? 'gugu' : 'harness',
       recentActions: recent.actions,
       lastActionAt: recent.lastActionAt,
       failure: cell?.sessionState.failure ?? state.failure ?? null,
