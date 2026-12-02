@@ -37,6 +37,7 @@ export function ConversationProcess(props: {
     const end = live ? now() : endedAt;
     const elapsed = startedAt !== undefined && end !== undefined && Number.isFinite(startedAt) && Number.isFinite(end)
       ? formatElapsed(Math.max(0, end - startedAt - (idleMs ?? 0))) : null;
+    // Owner's design 0: “1m14s · 10 步”, the duration followed by the count of folded rows.
     return processSummary(props.process, translate, elapsed);
   };
   const notice = () => commands().conversationProcessNotice?.(props.process.id);

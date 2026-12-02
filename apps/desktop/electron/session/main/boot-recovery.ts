@@ -32,6 +32,7 @@ export async function recoverInterruptedSessionHostWork() {
     )
     return { updateInterrupted, lastExit, presenceReconciliation }
   }
+  // Close interrupted usage intervals at the prior host's last heartbeat, under the same occupancy gate as session recovery.
   sessionBootTasks.runSync('run-interval-sweep', '', closeInterruptedRunIntervals)
   // If the tmux listing fails, keep the persisted status rather than assume every session died.
   const tmuxSessionNames = await listTmuxSessionNames(new LocalExecutionContext()).catch((error: unknown) => {
@@ -41,10 +42,12 @@ export async function recoverInterruptedSessionHostWork() {
   if (tmuxSessionNames !== null) {
     lastExit = takeLastExit(dataDir)
     updateInterrupted = await sessionBootTasks.run('status-sweep', '', () => agentStatusWriter.settleAfterRestart(tmuxSessionNames, lastExit.reason)) ?? []
+    // Save the prior host's streamed but unfinished turns as stopped before opening sessions.
     await sessionBootTasks.run('running-turn-sweep', '', commitLeftRunningTurns)
     presenceReconciliation = reconcileSurvivorsWithPresence(tmuxSessionNames)
   }
   // Settle interrupted dispatches before readers can see them; their outcomes are unknown.
+  // An unknown dispatch outcome is terminal. Replaying it could send the message twice.
   sessionBootTasks.runSync('dispatch-sweep', '', claimInterruptedDispatches)
   sessionBootTasks.runSync('deferred-sweep', '', claimInterruptedDeferredMessages)
   return { updateInterrupted, lastExit, presenceReconciliation }

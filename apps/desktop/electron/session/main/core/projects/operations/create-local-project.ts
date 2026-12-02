@@ -82,6 +82,7 @@ function prepareLocalProjectDirectory(params: CreateLocalProjectParams): CreateP
 
 async function registerLocalProject(params: CreateLocalProjectParams, gitInfo: LocalProjectGitInfo): Promise<CreateProjectResult> {
   // Register the project and its root atomically before opening or publishing it.
+  // A root registration failure must not leave an empty project. The transaction does not touch its files.
   const projectId = params.id ?? randomUUID();
   let project: LocalProject;
   try {

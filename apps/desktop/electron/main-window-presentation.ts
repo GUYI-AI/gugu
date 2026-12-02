@@ -23,6 +23,7 @@ export function createMainWindowPresentation(deps: MainWindowPresentationDeps) {
   const readWindowTone = (): WindowTone => readAppState().windowTone === 'dark' ? 'dark' : 'light'
 
   // Theme CSS can supply a background Electron cannot use; keep the saved tone as the fallback.
+  // A pack's own dark background can differ from the default, for example #0d1117.
   function windowBackground(): string {
     const bg = hostThemeColors()?.['--em-background']
     return bg && /^(#[0-9a-f]{3,8}|rgba?\([^)]*\))$/i.test(bg) ? bg : WINDOW_TONE_BG[readWindowTone()]

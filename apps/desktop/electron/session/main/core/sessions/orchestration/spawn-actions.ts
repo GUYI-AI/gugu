@@ -43,6 +43,7 @@ async function modelForLocalSpawn(
     selectionKind: selection.kind,
     // Keep the caller's native model unless a harness override chooses its own default.
     model: selection.kind === 'gugu' ? undefined : selection.model ?? (requestedHarness ? undefined : callerSession.model),
+    // The gateway token already pins a platform model. A harness model here could contradict it.
     platformModel: selection.kind === 'gugu' ? { modelId: selection.modelId } : requestedHarness || requestedModel ? null : undefined,
   };
 }
@@ -167,6 +168,7 @@ async function placementForRemoteSpawn(caller: RemoteSessionCaller, action: Spaw
   if (named) return { ...root, projectNote: undefined };
   const project = await getProjectById(root.projectId);
   if (!project) throw new Error(`Project not found: ${root.projectId}`);
+  // The receipt explains whether the destination matched the caller's group or used the task workspace.
   const projectNote = matchedProjectId
     ? `Project "${project.name}" (root workspace, matched the caller's project group).`
     : caller.groupChatId

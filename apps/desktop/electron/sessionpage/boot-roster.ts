@@ -41,6 +41,7 @@ export function startSessionBootRoster({ emdash, emdashBoot, bootOwnerWithin, pu
     { err: (err as Error).message },
     '#5025 摘除其他账号的任务页绑定失败(下次开机重试)',
   ))
+  // The cloud owns the message and cursor. Replaying the gap covers both offline periods and missed realtime events.
   // Sweep cloud inbox cursors once the persisted local roster is registered.
   void sessionpageAgentRehydration
     .then(async () => {

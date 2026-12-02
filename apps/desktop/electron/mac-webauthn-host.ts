@@ -22,6 +22,7 @@ export function enableMacTouchIdPasskeys(
   app.configureWebAuthn({ touchID: { keychainAccessGroup, promptReason: hostCopy().webAuthn.touchIdReason } })
   logger.info({ keychainAccessGroup }, 'Touch ID 通行密钥已开')
 
+  // 多把密钥时必须恰好回调一次。看不见的页面不弹选择。
   // 默认和后建的浏览器档案都要接选账号事件，否则请求会取消。
   const handle = createSelectAccountHandler<BrowserWindow, Electron.WebFrameMain>({
     parentFor: (frame) => {

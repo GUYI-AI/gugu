@@ -23,6 +23,7 @@ export function installSessionIntegrationMcp({ getAuthProvider, persistence, log
     if (!getAuthProvider()) return []
     try {
       const integrations = (await connectedSessionIntegrations()).map(entry => entry.integrationId)
+      // Distinguish an integration that was never supplied from one the agent could not connect to.
       logger.info({ grantKey, integrations }, 'integrations available to this session')
       const { userId } = await readAuth()
       return await buildIntegrationBridge(ensureHost(), grantKey, userId, subjectId, async () => {
