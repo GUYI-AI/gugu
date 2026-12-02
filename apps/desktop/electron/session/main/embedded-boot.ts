@@ -34,7 +34,7 @@ import './core/apps/first-run-apps' // load order only: used by ./boot-prepare
 import './core/apps/first-run-record' // load order only: used by ./boot-prepare
 import './core/agents/agent-homes' // load order only: used by ./boot-lifecycle
 import './core/apps/auto-update-apps' // load order only: used by ./boot-services
-import './core/apps/app-programs' // load order only: used by ./core/apps/host-app-management
+import { stopAllAppPrograms } from './core/apps/app-programs' // also loaded here for ./core/apps/host-app-management
 import './core/apps/app-session-snapshot' // load order only: used by ./core/apps/host-app-management
 // 每次检测前重新读用户当前 PATH 的注入口 —— 实现(refreshUserPath)住宿主,理由见
 // utils/userEnv.ts 的 setUserPathRefresher 注释:那个模块有模块级状态,跨 bundle
@@ -79,20 +79,19 @@ import '@main/app/webview-policy' // load order only: used by ./boot-prepare
 import '@main/core/files/preview-protocol' // load order only: used by ./boot-prepare
 import {
   setAppHostWindowChannel as configureAppHostWindowChannel,
-  type AppHostWindowChannel,
+  installAppBridgeRelay, type AppHostWindowChannel,
 } from '@main/core/apps/app-bridge-relay'
 import {
-  pushAppStateToAllSurfaces,
-  pushContextToAllSurfaces,
+  notifyAppAgentsChanged, pushAppStateToAllSurfaces, pushContextToAllSurfaces,
 } from '@main/core/apps/app-bridge'
 import './core/apps/app-program-surface' // load order only: used by ./boot-prepare
 import '@main/core/apps/app-agent-actions' // load order only: used by ./core/apps/host-app-management
-import '@main/core/apps/app-agents' // load order only: used by ./core/sessions/host-session-feeds
+import { heardAgentEvent } from '@main/core/apps/app-agents'
 import '@main/core/apps/consent-in-session' // load order only: used by ./core/apps/host-app-management
 import '@main/core/sessionpage/sessionpage-session-agent' // load order only: used by ./core/apps/host-app-management
 import { closeCheckPages } from '@main/core/apps/app-check'
 import '@main/core/apps/app-look-picture' // load order only: used by ./core/apps/host-app-management
-import '@main/core/apps/app-background' // load order only: used by ./boot-services and ./boot-shutdown
+import { stopAllAppBackgrounds } from '@main/core/apps/app-background' // also loaded here for ./boot-services
 import { rpcRouter } from '@main/rpc' // ← the complete router, every controller
 import '@main/db/initialize' // load order only: used by ./boot-database
 import { installDatabaseMaintenance } from '@main/core/install-database-maintenance'
@@ -363,7 +362,7 @@ import { initializeSessionHostDatabase } from './boot-database'
 import { prepareSessionHost, type SessionHostBootOptions } from './boot-prepare'
 import { connectSessionHostServices, initializeSessionHostSettings, prepareSessionHostApps } from './boot-services'
 import { createSessionHostShutdown } from './boot-shutdown'
-import { createHostAppManagement, sweepAppSessionLeftovers } from './core/apps/host-app-management'
+import { createHostAppManagement, prepareAppHostAtBoot } from './core/apps/host-app-management'
 import {
   installAppAgentChangeFeed,
   installPlatformCheckpointFeed,
@@ -434,7 +433,7 @@ export type { SessionHostBootOptions } from './boot-prepare'
  * 宿主无关的 boot 核心:Electron 桌面 app 与无头宿主共用同一序列,只在 browserFeatures 上分叉。
  */
 export async function bootSessionHostCore(options: SessionHostBootOptions): Promise<void> {
-  const { ipcMain, firstRun, migrateAgentHomes, priorProfile, browserFeatures } = prepareSessionHost(options, HEADLESS_SERVER)
+  const { ipcMain, firstRun, migrateAgentHomes, priorProfile, browserFeatures } = prepareSessionHost(options, HEADLESS_SERVER, installAppBridgeRelay)
 
   await initializeSessionHostDatabase()
   installSessionHostLifecycle(publishSessionLifeView, migrateAgentHomes, priorProfile)
@@ -445,11 +444,12 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   await initializeSessionHostProxy()
 
   const { updateInterrupted, lastExit, presenceReconciliation } = await recoverInterruptedSessionHostWork()
-  prepareSessionHostApps(browserFeatures, firstRun, sweepAppSessionLeftovers)
+  prepareSessionHostApps(browserFeatures, () => prepareAppHostAtBoot(browserFeatures, firstRun))
   await initializeSessionHostSettings(setStopActivityCollector)
   connectSessionHostServices({
     browserFeatures, presenceReconciliation, installSessionsGoneFeed, onSessionsGone,
-    installPlatformCheckpointFeed, installAppAgentChangeFeed, onAgentStatus,
+    installPlatformCheckpointFeed, onAgentStatus, openLink,
+    installAppAgentChangeFeed: () => installAppAgentChangeFeed(heardAgentEvent, notifyAppAgentsChanged),
     ensureEmdashSession, cancelEmdashTurn,
   })
 
@@ -463,7 +463,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   setStopDatabaseMaintenance(installDatabaseMaintenance(browserFeatures))
 }
 
-const { disposeEmdashModule, setStopActivityCollector, setStopDatabaseMaintenance } = createSessionHostShutdown()
+const { disposeEmdashModule, setStopActivityCollector, setStopDatabaseMaintenance } = createSessionHostShutdown(stopAllAppBackgrounds, stopAllAppPrograms)
 export { disposeEmdashModule }
 
 // @@@sessionpage TASKPAGE-FUSION — module-boundary CONTROL-CHANNEL entries (owner #43: the host reaches

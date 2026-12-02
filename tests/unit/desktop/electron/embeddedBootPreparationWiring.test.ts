@@ -43,14 +43,14 @@ function setup({ browserFeatures = true, server = false } = {}) {
     log: { info: vi.fn(), warn }, process: { env: {}, execPath: '/app/binary' },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/boot-prepare.ts', import.meta.url), 'utf8')
-  const exports = {} as { prepareSessionHost: (options: { hostIpc: object; browserFeatures: boolean }, server: boolean) => {
+  const exports = {} as { prepareSessionHost: (options: { hostIpc: object; browserFeatures: boolean }, server: boolean, installAppBridgeRelay: () => void) => {
     ipcMain: object; firstRun: object; migrateAgentHomes: boolean; priorProfile: string | false; browserFeatures: boolean
   } }
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   runInNewContext(outputText, { exports, process: globals.process, require: () => globals })
-  const run = () => exports.prepareSessionHost({ hostIpc: originalIpc, browserFeatures }, server)
+  const run = () => exports.prepareSessionHost({ hostIpc: originalIpc, browserFeatures }, server, installAppBridgeRelay)
   return { ...globals, run, originalIpc, hostIpc, order, firstRun, interrupt, readRuntime, warn }
 }
 

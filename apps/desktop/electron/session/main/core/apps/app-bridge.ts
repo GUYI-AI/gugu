@@ -16,7 +16,7 @@ import { onAppProgramNotification } from '@main/core/apps/app-programs';
 import { appProjections } from './app-projection-bridge';
 import { closeAppPageResources, layoutAppPageResources } from './app-page-resources';
 import { sendTaskMessage } from './task-message';
-import { events, log, rememberSessionOnScreen } from '../session-extension-services';
+import { events, log, rememberSessionOnScreen, remoteMachines, sessionActions } from '../session-extension-services';
 import { rendererDrawingId } from '../../../../foundation/window-drawer';
 import { appProgramNotifiedChannel } from '@shared/extensions/marketEvents';
 import { knownSessionMachine, type SessionMachine } from './app-programs-elsewhere';
@@ -961,7 +961,7 @@ async function readChatMembers(chatId: string, includeMembers = true): Promise<v
   const files = await import('@main/core/apps/app-files');
   const [members, read] = await Promise.all([includeMembers ? files.chatMembersOf(chatId) : undefined, files.surfaceChatOf(chatId)]);
   // Which of a project's folders are on this computer: the account's record cannot say, the machine reading it can.
-  const others = read?.folders ? (await import('@main/core/sessions/session-family')).otherMachines() : null;
+  const others = read?.folders ? (await remoteMachines())() : null;
   const folders = others && read?.folders && await Promise.all(read.folders.map(async (folder) => ({ ...folder, thisMachine: await others.isThisDevice(workspaceFolder({ workspace: folder.workspace })!.deviceId) })));
   chatsDrawnIn.set(chatId, { chat: read && folders ? { ...read, folders } : read, members });
 }
@@ -1086,7 +1086,7 @@ async function appProjectWorkspace(id: string, mayReachWorkspace: boolean): Prom
   const { localRootOf } = await import('./app-workspace-location');
   const root = mayReachWorkspace ? await localRootOf({ workspace: id }).catch(() => null) : null;
   const projectId = 'project' in target ? target.project : root ? (await projectFactsOf(root.projectId, null)).projectId : undefined;
-  const elsewhere = 'folder' in target && !(await (await import('@main/core/sessions/session-family')).otherMachines().isThisDevice(target.folder.deviceId));
+  const elsewhere = 'folder' in target && !(await (await remoteMachines())().isThisDevice(target.folder.deviceId));
   return { id, ...(projectId ? { projectId } : {}), ...(root ? { root: root.workspaceRoot } : {}), ...(elsewhere ? { thisMachine: false as const } : {}) };
 }
 
@@ -1923,7 +1923,7 @@ const appDispatchHandlers = {
     for (const machine of unreached) log.warn('listAgents: another machine was not read', { extensionId: appId, ...machine });
     // Monitoring must distinguish an unreachable computer from a removed agent. Scope and rows stay the same.
     if (args.report === true) {
-      const devices = scope === 'all-machines' ? await (await import('@main/core/sessions/session-family')).otherMachines().devices() : [];
+      const devices = scope === 'all-machines' ? await (await remoteMachines())().devices() : [];
       return agentReport(agents, unreached, devices);
     }
     return agents;
@@ -2417,7 +2417,7 @@ const surfaceDispatchHandlers = {
   },
   async showTaskPages(caller) {
     const [{ showSessionAppPages }, { projectionSessionProject }, { openSessionAppPagesOfApp: openTaskPagesOfApp }] = await Promise.all([
-      import('./show-session-app-pages'), import('./projection-session'), import('../sessions/session-orchestration'),
+      import('./show-session-app-pages'), import('./projection-session'), sessionActions(),
     ]);
     return showSessionAppPages(caller, { projectOf: projectionSessionProject, open: openTaskPagesOfApp, authorize: id => {
       const service = appsService(); service.get(id);

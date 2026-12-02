@@ -117,6 +117,9 @@ export async function sessionActions() {
   return {
     get messageSessionFrom() { return actions.messageSessionFrom; },
     get spawnSessionForApp() { return actions.spawnSessionForApp; },
+    get openSessionAppPagesOfApp() { return actions.openSessionAppPagesOfApp; },
+    get openSessionFileForApp() { return actions.openSessionFileForApp; },
+    get revealAppTabInSession() { return actions.revealAppTabInSession; },
     get openSessionBrowserPane() { return actions.openSessionBrowserPane; },
     get showSessionAppPageOnDesktop() { return actions.showSessionAppPageOnDesktop; },
   };

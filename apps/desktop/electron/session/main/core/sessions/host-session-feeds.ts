@@ -1,10 +1,9 @@
 import { checkpointEmdashPlatformSession } from '@main/core/acp/emdash-platform-injector'
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer'
-import { heardAgentEvent } from '@main/core/apps/app-agents'
-import { notifyAppAgentsChanged } from '@main/core/apps/app-bridge'
 import { projectEvents } from '@main/core/projects/project-events'
 import { log } from '@main/lib/logger'
+import type { AgentEvent } from '@shared/core/agents/agentEvents'
 import type { LifeStatus, LifeView } from '@shared/core/sessions/session-life'
 import type { AgentStatusChange, SessionScope } from '@shared/core/sessions/sessionEvents'
 import { sessionEvents } from './session-events'
@@ -24,7 +23,7 @@ let appAgentFeedInstalled = false
  * Channel warning: ❌ events.on(...) —— 那条是
  * main→renderer 单向发的,main 侧监听器永不触发。
  */
-export function installAppAgentChangeFeed(): void {
+export function installAppAgentChangeFeed(heardAgentEvent: (event: AgentEvent) => void, notifyAppAgentsChanged: (sessionId: string) => void): void {
   if (appAgentFeedInstalled) return
   appAgentFeedInstalled = true
   agentHookService.on('agent:event', (event) => {

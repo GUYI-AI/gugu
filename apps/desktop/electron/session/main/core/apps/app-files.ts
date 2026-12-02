@@ -57,7 +57,7 @@ import { workspaceFileText } from '@gugu/core/shared/workspaceUpload.mjs';
 import { renderAppIcon } from '@main/core/apps/app-icon';
 import { fileIconKey } from '@shared/extensions/app-icon';
 import { claimantOf, openerChoice as chatOpenerChoice, requireOwnTabChoice } from '@shared/extensions/file-openers';
-import { events, log, sessionHostLocale } from '../session-extension-services';
+import { events, log, remoteMachines, sessionHostLocale } from '../session-extension-services';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import type { PackageMessageRow, PackageReads } from '@shared/extensions/attachment-install';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
@@ -593,7 +593,7 @@ async function elsewhereGated(page: DesktopFilePage, place: WorkspacePlace): Pro
 async function folderElsewhere(place: WorkspacePlace): Promise<{ deviceId: string } | null> {
   const folder = workspaceFolder(place);
   if (!folder) return null;
-  const { otherMachines } = await import('@main/core/sessions/session-family');
+  const otherMachines = await remoteMachines();
   return (await otherMachines().isThisDevice(folder.deviceId)) ? null : { deviceId: folder.deviceId };
 }
 

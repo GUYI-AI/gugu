@@ -14,6 +14,9 @@ import { runAppAgentAction } from './app-agent-actions'
 import { askInstallInSession } from './consent-in-session'
 import { checkAppSurface } from './app-check'
 import { lookGalleryPicture } from './app-look-picture'
+import { ensurePreinstalledApps } from './preinstalled-apps'
+import { syncAppBackgrounds } from './app-background'
+import { autoUpdateAtBoot } from './auto-update-apps'
 
 /**
  * @@@2374 — `gugu_session` app_* 的动作分派。宿主(main.ts)只会把它当成一个不透明的
@@ -142,9 +145,37 @@ export function emdashLookPicture(): Promise<AppPicture> {
   return lookGalleryPicture()
 }
 
-/** #6387 Frozen bundle copies only; missing installed bundles never authorize deleting App data. */
-export function sweepAppSessionLeftovers(): void {
-  const { extensions: apps } = appsService().list()
-  const userData = app.getPath('userData')
-  pruneSessionSnapshots(userData, new Map(apps.map(({ manifest, rootDir }) => [manifest.id, bundleContentDigest(rootDir)])))
+export function prepareAppHostAtBoot(browserFeatures: boolean, firstRun: { start(): void }): void {
+  // #6387 上一次运行的会话都已随进程结束:只清它们冻结的扩展副本。App 数据只随明确卸载清除。
+  // 放在任何会话启动之前,才保证清的都是没人在用的。
+  try {
+    const { extensions: apps } = appsService().list()
+    pruneSessionSnapshots(app.getPath('userData'), new Map(apps.map(({ manifest, rootDir }) => [manifest.id, bundleContentDigest(rootDir)])))
+  } catch (e: unknown) {
+    log.warn('extensions: failed to sweep session leftovers', { error: e })
+  }
+
+  // 预装 App(工作区等)随包带来,每次启动按这一版装一遍(preinstalled-apps.ts)。放在后台拉起之前:
+  // 预装 App 若声明了 background,也要在下面那一步被拉起来。
+  try {
+    ensurePreinstalledApps()
+  } catch (e: unknown) {
+    log.warn('extensions: failed to install preinstalled Apps', { error: e })
+  }
+
+  // 已启用且声明了 background 的扩展,在这里就把后台拉起来 —— ❌ 不能等第一个 tab 打开。
+  // 「跨会话共享的活实例」的意思正是它不依赖任何 tab:番茄钟要在你还没打开它那一格的时候
+  // 就已经在走。放在这里而不是更早,是因为它要读扩展目录与启用名单,那两样属于已 boot 的服务。
+  try {
+    syncAppBackgrounds()
+  } catch (e: unknown) {
+    // 说出来而不是让 app 起不来:一个扩展的后台起不来,不该连累整个会话页。
+    log.warn('extensions: failed to start backgrounds', { error: e })
+  }
+
+  // 首启默认组(owner 10-16「为什么会有安装这一步,而不是一启动就装好了」):新 profile 的那几个 gugu 自己的 App,main 一起来
+  // 就在后台从下载站装,和登录并行 —— ❌ 等(boot 不等它),❌ 弹任何东西;没装完的下次启动接着装(first-run-apps.ts)。
+  firstRun.start()
+  // 市场 App 自动更新(owner 10-19,照 VS Code):起来就去下载站取一次目录,之后每次取回来变了都更新一遍(auto-update-apps.ts)。
+  autoUpdateAtBoot(browserFeatures)
 }

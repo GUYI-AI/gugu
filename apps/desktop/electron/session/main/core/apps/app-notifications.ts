@@ -1,7 +1,7 @@
 import { Notification } from 'electron';
 import { fileRefOf, isWorkspace, workspaceSession, type AppFileRef, type AppPlace } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
-import { sessionHostLocale } from '../session-extension-services';
+import { log, sessionActions, sessionHostLocale } from '../session-extension-services';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { extensionTabKind, type ExtensionManifest } from '@shared/extensions/manifest';
 
@@ -56,14 +56,14 @@ function admitBanner(source: string, now: number): void {
 
 /** The main-process device action and its user-pressed probe share the task preferences. */
 export async function showDeviceNotification(title: string, body: string, options?: { probe: boolean }): Promise<{ shown: boolean }> {
-  const [{ appSettingsService }, { log }, { systemNotificationsUsable }] = await Promise.all([
-    import('@main/core/settings/settings-service'), import('@main/lib/logger'),
+  const [{ appSettingsService }, { systemNotificationsUsable }] = await Promise.all([
+    import('@main/core/settings/settings-service'),
     import('../agent-hooks/system-notifications'),
   ]);
   const { enabled, sound } = await appSettingsService.get('notifications');
   if (!enabled || !(await systemNotificationsUsable())) return { shown: false };
   if (!options?.probe) admitBanner('device-action', Date.now());
-  await showSystemBanner(Notification, log, 'device', { title, body, silent: !sound }).shown;
+  await showSystemBanner(Notification, 'device', { title, body, silent: !sound }).shown;
   return { shown: true };
 }
 const MAX_TITLE = 120;
@@ -205,7 +205,6 @@ const live = new Set<import('electron').Notification>();
 
 function showSystemBanner(
   Notification: typeof import('electron').Notification,
-  log: Pick<typeof import('@main/lib/logger').log, 'info' | 'warn'>,
   source: 'extension' | 'device',
   { title, body, silent, onClick }: { title: string; body: string; silent: boolean; onClick?: () => void },
 ): ReturnType<AppNotifierDeps['show']> {
@@ -240,13 +239,12 @@ export async function showAppNotification(
   deliver: AppNotifierDeps['deliver'],
 ): Promise<{ shown: true }> {
   if (!notifier) {
-    const [{ appsService }, { appSettingsService }, { focusAppFromNotification }, orchestration, { log }, { agentSessionContext }, { actInWindow }, files, { systemNotificationsUsable }] =
+    const [{ appsService }, { appSettingsService }, { focusAppFromNotification }, orchestration, { agentSessionContext }, { actInWindow }, files, { systemNotificationsUsable }] =
       await Promise.all([
         import('./apps-root'),
         import('@main/core/settings/settings-service'),
         import('@main/core/agent-hooks/notification'),
-        import('@main/core/sessions/session-orchestration'),
-        import('@main/lib/logger'),
+        sessionActions(),
         import('./app-agent-context'),
         import('./app-bridge-relay'),
         import('./app-files'),
@@ -265,7 +263,7 @@ export async function showAppNotification(
         return { enabled, sound };
       },
       systemUsable: systemNotificationsUsable,
-      show: (banner) => showSystemBanner(Notification, log, 'extension', banner),
+      show: (banner) => showSystemBanner(Notification, 'extension', banner),
       focusApp: () => {
         focusAppFromNotification();
       },

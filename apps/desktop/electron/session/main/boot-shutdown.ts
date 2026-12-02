@@ -1,6 +1,5 @@
 import { performance } from 'node:perf_hooks'
 import { app } from 'electron'
-import { stopAllAppBackgrounds } from '@main/core/apps/app-background'
 import { stopSessionTurnSearch } from '@main/core/search/session-turn-search'
 import { stopSessionIndexBackfill } from '@main/core/session-index/background'
 import { stopSessionIndex } from '@main/core/session-index/session-index'
@@ -8,7 +7,6 @@ import { closeDatabase } from '@main/db/client'
 import { flushViewState } from '@main/core/view-state/view-state-service'
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer'
 import { releaseDataDir } from '@main/core/data-dir-occupancy'
-import { stopAllAppPrograms } from './core/apps/app-programs'
 import { prSyncScheduler } from '@main/core/pull-requests/pr-sync-scheduler'
 import { disposeLocalPtySessions } from '@main/core/pty/local-pty'
 import { automationsService } from '@main/core/automations/automations-service'
@@ -24,7 +22,7 @@ import { appScope } from '@main/app/app-scope'
 import { log } from '@main/lib/logger'
 import { beginSessionLifeHostQuit } from '@main/core/sessions/session-life'
 
-export function createSessionHostShutdown() {
+export function createSessionHostShutdown(stopAllAppBackgrounds: () => void, stopAllAppPrograms: () => void | Promise<void>) {
   let stopActivityCollector: (() => void) | null = null
 
   /**

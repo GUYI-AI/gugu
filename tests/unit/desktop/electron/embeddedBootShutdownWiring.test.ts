@@ -50,7 +50,7 @@ function setup() {
     exports,
     require: (id: string) => id === 'node:perf_hooks' ? { performance: globals.performance } : globals,
   })
-  const { disposeEmdashModule, setStopDatabaseMaintenance, setStopActivityCollector } = exports.createSessionHostShutdown()
+  const { disposeEmdashModule, setStopDatabaseMaintenance, setStopActivityCollector } = exports.createSessionHostShutdown(globals.stopAllAppBackgrounds, globals.stopAllAppPrograms)
   setStopActivityCollector(globals.stopActivityCollector)
   setStopDatabaseMaintenance(stopDatabaseMaintenance)
   return { ...globals, dispose: disposeEmdashModule, gate, maintenanceStarted, order }
