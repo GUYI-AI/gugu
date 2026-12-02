@@ -83,8 +83,7 @@ export function useMessageFilePreview({ mobile, visible, closeRightSurfaces, toa
   }, [chatNavigation, isOpen, isTopLayer, closeByUser])
   useEffect(() => { if (mobile && preview && !visible) close() }, [mobile, preview, visible, close])
   const body = preview && <MessageFilePreview key={preview.opening} readOnly={readOnly} fill={hosted || !mobile} onBack={chatNavigation ? closeByUser : undefined} mobile={mobile} file={preview.file} message={preview.message} onForward={readOnly ? undefined : onForward} onClose={closeByUser} />
-  /** `content` with the preview beside it: on the desktop a cut whose preview comes and goes on its track (its width as the
-   * side panel's was: 38% of the window, 380–520 px). */
+  // Desktop keeps the 380–520 px preview track until its close animation lands.
   const beside = (content: ReactNode) => host && 'target' in host ? <>{content}{host.target && preview ? createPortal(body, host.target) : null}</> : mobile ? (
     <>{content}{preview && <Sheet fullScreenMobile onClose={closeByUser} ariaLabel={preview.file.fileName} testId="message-file-preview-sheet">{body}</Sheet>}</>
   ) : (
