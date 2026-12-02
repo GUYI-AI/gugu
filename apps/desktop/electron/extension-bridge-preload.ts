@@ -91,9 +91,27 @@ window.addEventListener('pointerup', widgetInput, true);
 window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && escapeIsFree(event.target)) ipcRenderer.sendToHost('gugu-guest-escape');
 });
+// @@@app-page-zoom - a tab's page is zoomed by the host (bindAppPageZoom), but a pinch (a wheel with ctrlKey: a trackpad
+// pinch, or Ctrl + the wheel) and ⌘/Ctrl+= are input in this page that never reach the host window: they are sent to it,
+// as a file preview's frame sends its own (preview-link-script.ts). ⌘/Ctrl++, - and 0 are the window menu's and reach the
+// host without this. What the page used itself (defaultPrevented) is not for the host. A message's widget page takes no
+// wheel at all: it sits in its list's scroller, and a wheel it does not use scrolls the list natively.
+const pinch = (event: WheelEvent) => {
+  if (!event.isTrusted || !event.ctrlKey || event.defaultPrevented) return;
+  event.preventDefault();
+  ipcRenderer.sendToHost('gugu-page-pinch', event.deltaY);
+};
+window.addEventListener('keydown', (event) => {
+  if (messageView || event.defaultPrevented || event.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey || event.key !== '=') return;
+  event.preventDefault();
+  ipcRenderer.sendToHost('gugu-page-zoom', 'zoomIn');
+});
 ipcRenderer.on(EXTENSION_BRIDGE_EVENT_CHANNEL, (_event: unknown, payload: ExtensionHostEvent) => {
-  // A message's widget page sits in its list's scroller: a wheel it does not use scrolls the list natively.
-  if (payload.type === 'context') messageView = payload.context.widget !== undefined && !payload.context.modal;
+  if (payload.type === 'context') {
+    messageView = payload.context.widget !== undefined && !payload.context.modal;
+    if (messageView) window.removeEventListener('wheel', pinch);
+    else window.addEventListener('wheel', pinch, { passive: false });
+  }
   events.deliver(payload);
 });
 

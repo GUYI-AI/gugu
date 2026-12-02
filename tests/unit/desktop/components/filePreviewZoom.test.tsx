@@ -13,6 +13,7 @@ import { platform } from '../../../../apps/desktop/src/platform'
 import { readInterface, writeInterface } from '../../../../apps/desktop/src/lib/viewStateTable'
 import { viewStateCache } from '../../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
 import { PREVIEW_RESTORED_MESSAGE_TYPE, PREVIEW_RESTORE_MESSAGE_TYPE, PREVIEW_SCROLL_MESSAGE_TYPE } from '../../../../apps/desktop/src/session/shared/preview/preview-link-script'
+import { DOCUMENT_MAX_ZOOM, DOCUMENT_MIN_ZOOM, pinchZoom } from '../../../../apps/desktop/src/session/shared/preview/pinch-zoom'
 
 let harness: ReturnType<typeof createReactHarness>
 const originalVisibility = HTMLElement.prototype.checkVisibility
@@ -201,6 +202,30 @@ it('zooms an App page as a whole from the window keys while it has focus, rememb
   page.dispatchEvent(new Event('dom-ready'))
   expect(page.setZoomFactor).toHaveBeenLastCalledWith(1.2)
   off(); box.remove()
+})
+
+it('an App page\'s pinch and ⌘/Ctrl+= come from its preload: the pinch at the file previews\' rate, the key one zoom-in step; the same remembered size', () => {
+  const box = document.createElement('div')
+  const page = Object.assign(document.createElement('div'), { tabIndex: 0, setZoomFactor: vi.fn() })
+  box.append(page); document.body.append(box)
+  const off = bindAppPageZoom(box, page, 'sheets')
+  const sent = (channel: string, ...args: unknown[]) => page.dispatchEvent(Object.assign(new Event('ipc-message'), { channel, args }))
+  sent('gugu-page-pinch', -20)
+  expect(readInterface<number>('gugu.file-content-zoom.app:sheets')).toBeCloseTo(pinchZoom(1, -20, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM))
+  sent('gugu-page-zoom', 'resetZoom')
+  sent('gugu-page-zoom', 'zoomIn')
+  expect(readInterface<number>('gugu.file-content-zoom.app:sheets')).toBeCloseTo(1.2)
+  expect(page.setZoomFactor).toHaveBeenLastCalledWith(1.2)
+  // A mouse wheel's notch is one step at most, as in a preview; the range holds.
+  for (let i = 0; i < 40; i++) sent('gugu-page-pinch', 120)
+  expect(readInterface<number>('gugu.file-content-zoom.app:sheets')).toBeCloseTo(DOCUMENT_MIN_ZOOM)
+  // What is not a zoom is not taken as one; after off, nothing is heard.
+  sent('gugu-page-zoom', 'reload'); sent('gugu-page-pinch', 'x'); sent('gugu-page-painted')
+  expect(readInterface<number>('gugu.file-content-zoom.app:sheets')).toBeCloseTo(DOCUMENT_MIN_ZOOM)
+  off()
+  sent('gugu-page-zoom', 'resetZoom')
+  expect(readInterface<number>('gugu.file-content-zoom.app:sheets')).toBeCloseTo(DOCUMENT_MIN_ZOOM)
+  box.remove()
 })
 
 it('the ⋯ menu row steps the zoom of its view like the keys, remembers it for the next view, and resets it from its ratio', async () => {

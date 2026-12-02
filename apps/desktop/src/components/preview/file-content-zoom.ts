@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { clampZoom, DOCUMENT_MAX_ZOOM, DOCUMENT_MIN_ZOOM } from '@/session/shared/preview/pinch-zoom';
+import { clampZoom, DOCUMENT_MAX_ZOOM, DOCUMENT_MIN_ZOOM, pinchZoom } from '@/session/shared/preview/pinch-zoom';
 import { platform } from '@/platform';
 import { readInterface, takeLegacyLocalStorage, writeInterface } from '@/lib/viewStateTable';
 import { FILE_ZOOM_ATTRIBUTE, FILE_ZOOM_EVENT, isFileZoomCommand, type FileZoomCommand } from '@/session/shared/preview/file-zoom';
@@ -193,13 +193,24 @@ export function useFileZoom(kind: FileZoomKind, ref: RefObject<HTMLElement | nul
 export function bindAppPageZoom(box: HTMLElement, page: HTMLElement & { setZoomFactor(factor: number): void }, appId: string): () => void {
   const kind: FileZoomKind = `app:${appId}`;
   const apply = () => page.setZoomFactor(readFileZoom(kind));
-  const offCommand = bindFileZoom(box, command => writeFileZoom(kind, clampZoom(zoomForCommand(readFileZoom(kind), command), DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM), box));
+  const step = (command: FileZoomCommand) => writeFileZoom(kind, clampZoom(zoomForCommand(readFileZoom(kind), command), DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM), box);
+  const offCommand = bindFileZoom(box, step);
   const offPreference = subscribeFileZoom(apply);
+  // A pinch and ⌘/Ctrl+= in the page, sent by its preload (extension-bridge-preload.ts @@@app-page-zoom): the pinch at the
+  // file previews' rate (`pinchZoom`), the key the window's zoom-in step.
+  const sent = (event: Event) => {
+    const { channel, args } = event as Event & { channel: string; args?: unknown[] };
+    const value = args?.[0];
+    if (channel === 'gugu-page-pinch' && typeof value === 'number' && Number.isFinite(value)) writeFileZoom(kind, pinchZoom(readFileZoom(kind), value, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM), box);
+    else if (channel === 'gugu-page-zoom' && isFileZoomCommand(value)) step(value);
+  };
   // A page applies its zoom once it can (and again after it loads anew: a navigation starts it at 100%).
   page.addEventListener('dom-ready', apply);
+  page.addEventListener('ipc-message', sent);
   return () => {
     offCommand();
     offPreference();
     page.removeEventListener('dom-ready', apply);
+    page.removeEventListener('ipc-message', sent);
   };
 }
