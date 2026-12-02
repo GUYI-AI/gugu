@@ -32,6 +32,34 @@ describe('a Gugu server task browser (#1607 4b)', () => {
     await expect(browser.pageFor('task', undefined, new AbortController().signal)).rejects.toThrow('needs Chrome or Chromium')
   })
 
+  it.skipIf(!process.env.GUGU_TEST_CHROME)('inspects the selected element and includes a PNG only when requested', { timeout: 60_000 }, async () => {
+    const profile = await mkdtemp(path.join(tmpdir(), 'task-browser-annotation-'))
+    const server = createServer((_request, response) => {
+      response.setHeader('content-type', 'text/html')
+      response.end('<title>Annotation fixture</title><button id="select-target" style="position:fixed;inset:0">Read this</button>')
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
+    const browser = createServerSessionBrowser({ binary: () => process.env.GUGU_TEST_CHROME!, profile, log: { info: vi.fn(), warn: vi.fn() } })
+    try {
+      await browser.pageFor('annotation-task', url, new AbortController().signal)
+      const screen = (await browser.existingPage('annotation-task'))!
+      await vi.waitFor(() => expect(screen.state()).toMatchObject({ title: 'Annotation fixture', url }), { timeout: 10_000 })
+      const query = { x: 0.25, y: 0.25, width: 0, height: 0 }
+      const selection = await screen.control({ action: 'annotate', query, capture: false })
+      expect(selection).toMatchObject({ target: { url, selector: '#select-target', elementTag: 'button', text: 'Read this' } })
+      expect(selection).not.toHaveProperty('screenshot')
+
+      const captured = await screen.control({ action: 'annotate', query, capture: true })
+      expect(captured).toMatchObject(selection!)
+      expect(captured).toHaveProperty('screenshot', expect.stringMatching(/^data:image\/png;base64,iVBORw0KGgo/))
+    } finally {
+      await browser.dispose()
+      server.close()
+      await rm(profile, { recursive: true, force: true })
+    }
+  })
+
   // Opt-in: GUGU_TEST_CHROME=/path/to/chrome. The shared page protocol drives the server's real page.
   it.skipIf(!process.env.GUGU_TEST_CHROME)('a task keeps one real page; the shared page protocol drives it and sees iframes', { timeout: 60_000 }, async () => {
     const { createPageProtocol } = await import('../../../../apps/desktop/electron/session/main/core/browser/page-protocol')
