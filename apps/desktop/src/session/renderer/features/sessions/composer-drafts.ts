@@ -111,7 +111,7 @@ const drafts = observable.map<string, ComposerDraft>({}, { deep: false });
 export const NEW_SESSION_DRAFT_KEY = 'new-session';
 
 export function projectDraftKey(projectId: string): string {
-  return `project:${projectId}`;
+  return `projectRoot:${projectId}`;
 }
 
 const forKey = action((key: string): ComposerDraft => {

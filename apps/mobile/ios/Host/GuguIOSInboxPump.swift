@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 
 /// The cloud owns unread facts. This reader keeps only one in-memory scan per
 /// recipient; execution custody and rule receipts are committed by the scheduler
@@ -99,14 +98,6 @@ final class GuguIOSInboxPump {
                 do {
                     _ = try allowed.get(); try self.require(agent, id: agentId)
                     var projection: [String: Any] = ["ownerId": self.store.binding.ownerId, "agentUserId": agentId, "row": row]
-                    if ["group", "topic"].contains(row["chat_kind"] as? String ?? "") {
-                        guard let raw = row["group_rules"], raw is NSNull || raw is String else {
-                            throw Self.failure("cloud_protocol_error", "Native inbox has no authoritative rules")
-                        }
-                        let text = raw as? String ?? "", version = Self.version(text)
-                        let delivered = try self.store.record("requests", id: "rules:\(agentId):\(chat):\(epoch)")?["version"] as? String
-                        projection["groupRules"] = ["version": version, "text": delivered == version ? NSNull() : text as Any]
-                    }
                     let project: ([String: Any]) -> Void = { projection in
                         do {
                             try self.runtime.readDelivery(projection) { response in self.queue.async {
@@ -116,6 +107,15 @@ final class GuguIOSInboxPump {
                                         throw Self.failure(response["code"] as? String ?? "delivery_invalid", response["message"] as? String ?? "Native delivery projection failed")
                                     }
                                     let delivery = try GuguIOSInboxDelivery(row: row, projection: response)
+                                    if let key = delivery.deferKey {
+                                        // GUYI-AI/gugu-dev#1992 kept for the agent's next turn, then read: it starts no turn.
+                                        try self.scheduler.keep(agent: agent, key: key, text: delivery.prompt)
+                                        self.broker.perform(.markRead(agentId: agentId, chatId: chat, messageId: source), binding: self.store.binding) { ack in self.queue.async {
+                                            do { _ = try ack.get(); try self.require(agent, id: agentId); completion(.success(())) }
+                                            catch { completion(.failure(error)) }
+                                        } }
+                                        return
+                                    }
                                     let jobId = try self.store.inboxJobID(agentId: agentId, sourceMessageId: source)
                                     self.scheduler.admit(agent: agent, text: delivery.prompt, id: jobId, delivery: delivery) { result in self.queue.async {
                                         do {
@@ -157,9 +157,6 @@ final class GuguIOSInboxPump {
               latest["contextEpoch"] as? String == original["contextEpoch"] as? String else {
             throw Self.failure("stale_context", "Native inbox session changed during delivery")
         }
-    }
-    private static func version(_ text: String) -> String {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "none" : String(SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined().prefix(16))
     }
     private static func failure(_ code: String, _ message: String) -> GuguHostFailure { .init(code: code, message: message) }
 }

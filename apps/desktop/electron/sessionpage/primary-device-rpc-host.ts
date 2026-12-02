@@ -20,7 +20,7 @@ function messagePreviewHostDeps({ openTopicPublisher }: {
     // agent → 会话与「打开会话页」同一映射。
     resolveSessionId: async (agentId) =>
       (await readSessionpageOpenTarget(agentId))?.sessionId ??
-      emdashAgentRegistry.liveSessionIdByAgent(agentId),
+      emdashAgentRegistry.boundSessionIdByAgent(agentId),
     openPublisher: (topic) => openTopicPublisher(topic, MESSAGE_PREVIEW_EVENT),
     warn: (message, meta) => previewLog.warn(meta ?? {}, message),
   }

@@ -218,49 +218,116 @@ describe('提问与勾选(broker)', () => {
   function broker(offerKeyInstall: boolean) {
     const shown: SshPrompt[] = []
     const b = createSshPromptBroker({ home: '/home/a', offerKeyInstall, onPrompt: (p) => p && shown.push(p) })
-    const ask = (message: string) => {
-      const answer = b.handler({ prompt: message, mode: '', signal: new AbortController().signal })
-      return { prompt: shown.at(-1)!, answer }
+    const ask = (message: string, connection = '') => {
+      const before = shown.length
+      const answer = b.handler({ prompt: message, mode: '', connection, signal: new AbortController().signal })
+      return { prompt: shown.length > before ? shown.at(-1)! : null, answer }
     }
     return { b, ask }
   }
 
   it('只有登录密码(含键盘交互的 Password:)带「下次免密」;口令 / 验证码 / 指纹 ❌;卸载那种不带', async () => {
     const { b, ask } = broker(true)
-    expect(ask("alice@box's password: ").prompt.offerKeyInstall).toBe(true)
+    expect(ask("alice@box's password: ").prompt!.offerKeyInstall).toBe(true)
     b.cancelAll()
-    expect(ask('(alice@box) Password: ').prompt.offerKeyInstall).toBe(true)
+    expect(ask('(alice@box) Password: ').prompt!.offerKeyInstall).toBe(true)
     b.cancelAll()
-    expect(ask("Enter passphrase for key '/home/a/.ssh/id_ed25519': ").prompt.offerKeyInstall).toBeUndefined()
+    expect(ask("Enter passphrase for key '/home/a/.ssh/id_ed25519': ").prompt!.offerKeyInstall).toBeUndefined()
     b.cancelAll()
-    expect(ask('Verification code: ').prompt.offerKeyInstall).toBeUndefined()
+    expect(ask('Verification code: ').prompt!.offerKeyInstall).toBeUndefined()
     b.cancelAll()
     const off = broker(false)
-    expect(off.ask("alice@box's password: ").prompt.offerKeyInstall).toBeUndefined()
+    expect(off.ask("alice@box's password: ").prompt!.offerKeyInstall).toBeUndefined()
   })
 
   it('勾了就记下密码,取一次就清;以最后一次回答为准;新一轮清掉;没开这项时勾了也不记', async () => {
     const { b, ask } = broker(true)
     let q = ask("alice@box's password: ")
-    b.answer(q.prompt.id, 'wrong', { installKey: true })
+    b.answer(q.prompt!.id, 'wrong', { installKey: true })
     await q.answer
     q = ask("alice@box's password: ")
-    b.answer(q.prompt.id, 'right', { installKey: true })
+    b.answer(q.prompt!.id, 'right', { installKey: true })
     expect(b.takeKeyRequest()).toEqual({ password: 'right' })
     expect(b.takeKeyRequest()).toBeNull()
     q = ask("alice@box's password: ")
-    b.answer(q.prompt.id, 'x', { installKey: true })
+    b.answer(q.prompt!.id, 'x', { installKey: true })
     q = ask("alice@box's password: ")
-    b.answer(q.prompt.id, 'y')
+    b.answer(q.prompt!.id, 'y')
     expect(b.takeKeyRequest()).toBeNull()
     q = ask("alice@box's password: ")
-    b.answer(q.prompt.id, 'z', { installKey: true })
+    b.answer(q.prompt!.id, 'z', { installKey: true })
     b.newRound()
     expect(b.takeKeyRequest()).toBeNull()
     const off = broker(false)
     const r = off.ask("alice@box's password: ")
-    off.b.answer(r.prompt.id, 'z', { installKey: true })
+    off.b.answer(r.prompt!.id, 'z', { installKey: true })
     expect(off.b.takeKeyRequest()).toBeNull()
+  })
+})
+
+describe('「密码错误」只按同一条连接判;新连接用刚答过的密码', () => {
+  function broker() {
+    const shown: SshPrompt[] = []
+    const b = createSshPromptBroker({ home: '/home/a', offerKeyInstall: true, onPrompt: (p) => p && shown.push(p) })
+    const ask = (message: string, connection: string) => {
+      const before = shown.length
+      const answer = b.handler({ prompt: message, mode: '', connection, signal: new AbortController().signal })
+      return { prompt: shown.length > before ? shown.at(-1)! : null, answer }
+    }
+    return { b, ask, shown }
+  }
+  const PW = "alice@box's password: "
+
+  it('每一步各开一条连接(Windows 不能复用):只问人一次,后面的连接用刚答的那个,❌ 说「密码错误」', async () => {
+    const { b, ask, shown } = broker()
+    const first = ask(PW, 'probe')
+    expect(first.prompt?.retry).toBeUndefined()
+    b.answer(first.prompt!.id, 'right', { installKey: true })
+    expect(await first.answer).toBe('right')
+    expect(await ask(PW, 'service').answer).toBe('right')
+    expect(await ask(PW, 'login').answer).toBe('right')
+    expect(shown).toHaveLength(1)
+    // 「下次免密」取的仍是人勾的那一次。
+    expect(b.takeKeyRequest()).toEqual({ password: 'right' })
+  })
+
+  it('同一条连接又问 = 对方真拒了:弹卡片说「再试一次」,记着的那个丢掉,❌ 拿错的再答', async () => {
+    const { b, ask } = broker()
+    const first = ask(PW, 'c1')
+    b.answer(first.prompt!.id, 'wrong')
+    await first.answer
+    const again = ask(PW, 'c1')
+    expect(again.prompt?.retry).toBe(true)
+    b.answer(again.prompt!.id, 'right')
+    expect(await again.answer).toBe('right')
+    // 下一条连接用改过的那个。
+    expect(await ask(PW, 'c2').answer).toBe('right')
+    // 新连接被拒了(自动答的那个不对)= 同一条连接又问:照样弹卡片。
+    const rejected = ask(PW, 'c2')
+    expect(rejected.prompt?.retry).toBe(true)
+  })
+
+  it('只替登录密码答;口令 / 验证码每次问人。整件事停了、新的一轮:记着的密码丢掉', async () => {
+    const { b, ask } = broker()
+    const otp = ask('Verification code: ', 'c1')
+    b.answer(otp.prompt!.id, '123456')
+    await otp.answer
+    const otp2 = ask('Verification code: ', 'c2')
+    expect(otp2.prompt).not.toBeNull()
+    expect(otp2.prompt?.retry).toBeUndefined()
+    b.answer(otp2.prompt!.id, '654321')
+    await otp2.answer
+    const pw = ask(PW, 'c3')
+    b.answer(pw.prompt!.id, 'right')
+    await pw.answer
+    b.newRound()
+    expect(ask(PW, 'c4').prompt).not.toBeNull()
+    b.cancelAll()
+    const pw2 = ask(PW, 'c5')
+    b.answer(pw2.prompt!.id, 'right')
+    await pw2.answer
+    b.cancelAll()
+    expect(ask(PW, 'c6').prompt).not.toBeNull()
   })
 })
 
@@ -279,7 +346,7 @@ describe('直连终端的 askpass:登上之后才装,结果报给听的人(关�
     askpass.onKeyInstall?.((o) => outcomes.push(o))
     askpass.authenticated?.()
     expect(installKey).not.toHaveBeenCalled()
-    void handler!({ prompt: "alice@box's password: ", mode: '', signal: new AbortController().signal })
+    void handler!({ prompt: "alice@box's password: ", mode: '', connection: '', signal: new AbortController().signal })
     const prompt = prompts.at(-1)!
     expect(prompt.offerKeyInstall).toBe(true)
     askpass.answer(prompt.id, 's3cret', { installKey: true })

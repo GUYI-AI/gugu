@@ -2,8 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { appState } from '@renderer/lib/stores/app-state';
 import { auxWindows } from './aux-windows';
-import { focusScreenBlock, openInWindow, returnToScreen } from './screen-layout-actions';
-import { screenLayout } from './screen-layout';
+import { focusScreenBlock, openInWindow, returnToScreen, showBesideOnScreen, showOnScreen, windowFocused } from './screen-layout-actions';
+import { screenLayout, windowableContent } from './screen-layout';
 
 // jsdom has no CSS.escape (block lookups escape their ids).
 globalThis.CSS ??= { escape: (value: string) => value } as typeof CSS;
@@ -79,5 +79,64 @@ describe('单独成窗:主窗不留占位,摆回之前看的(刘威、yangchichi
 
     expect(appState.navigation.currentViewId).toBe('screen');
     expect(screenLayout.focusedBlockId).toBe(screenLayout.blockOfApp('fixture.files'));
+  });
+});
+
+const chat = (chatId: string) => ({ kind: 'chat' as const, chatId });
+const blocksOn = () => screenLayout.order.map((blockId) => screenLayout.blocks.get(blockId));
+
+describe('一个对话单独成窗(群、话题、私聊;刘威、yangchichi 12-01)', () => {
+  beforeEach(reset);
+  afterEach(reset);
+
+  it('它是屏上唯一一块:开成窗,主窗摆回之前看的', () => {
+    screenLayout.show(s('b'));
+    screenLayout.show(chat('g'));
+    openInWindow(chat('g'));
+    expect(auxWindows.windowOf(chat('g'))).toBeDefined();
+    expect(sessionsOn()).toEqual(['b']);
+    expect(blocksOn().some((block) => block?.kind === 'chat')).toBe(false);
+  });
+
+  it('并排着的一块:只收掉它那块,别的块不动', () => {
+    screenLayout.show(s('b'));
+    screenLayout.showBeside(chat('g'));
+    openInWindow(chat('g'));
+    expect(blocksOn()).toEqual([{ kind: 'session', ...s('b') }]);
+  });
+
+  it('它在窗里时再点它那一行:把那扇窗提到前面,主窗不画第二份', () => {
+    screenLayout.show(s('b'));
+    openInWindow(chat('g'));
+    const window = auxWindows.windowOf(chat('g'))!;
+    let raised = 0;
+    auxWindows.setHandle(window.id, { focus: () => { raised += 1; }, closed: false } as unknown as Window);
+    showOnScreen(chat('g'));
+    showBesideOnScreen(chat('g'));
+    expect(raised).toBe(2);
+    expect(blocksOn()).toEqual([{ kind: 'session', ...s('b') }]);
+    expect(auxWindows.windows.size).toBe(1);
+  });
+
+  it('窗拿到焦点:导航指向窗里那个对话;主窗这屏空着时不动(不换成一张空页)', () => {
+    screenLayout.show(s('b'));
+    openInWindow(chat('g'));
+    const id = auxWindows.windowOf(chat('g'))!.id;
+    appState.navigation.navigate('session', s('b'));
+    windowFocused(id);
+    expect(appState.navigation.currentViewId).toBe('chat');
+    expect((appState.navigation.viewParamsStore.chat as { chatId?: string }).chatId).toBe('g');
+    expect(blocksOn()).toEqual([{ kind: 'session', ...s('b') }]);
+
+    reset();
+    appState.navigation.navigate('home');
+    openInWindow(chat('h'));
+    windowFocused(auxWindows.windowOf(chat('h'))!.id);
+    expect(appState.navigation.currentViewId).toBe('home');
+  });
+
+  it('拖到窗口外松手的那份带着标题:成窗的只认它是哪一样', () => {
+    expect(windowableContent({ ...chat('g'), title: 'G' } as never)).toEqual(chat('g'));
+    expect(windowableContent({ kind: 'project', projectId: 'p' })).toBeNull();
   });
 });

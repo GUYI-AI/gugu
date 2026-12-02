@@ -549,7 +549,7 @@ class ClaudeSessionDeliveryRegistry {
   }
 
   /** 非 null = 这个 agent 是我(claude TUI 会话)的,投递归我。 */
-  liveSessionIdByAgent(guguAgentUserId: string): string | null {
+  boundSessionIdByAgent(guguAgentUserId: string): string | null {
     return this.byAgent.get(guguAgentUserId)?.sessionId ?? null
   }
 

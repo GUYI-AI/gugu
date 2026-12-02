@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { compareCountBaseline, readCountBaseline, ruleCountKey, writeCountBaseline } from './count-baseline.mts'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readTreeBlobs, repoRoot, treeFiles } from './git-tree-blobs.mts'
@@ -179,42 +179,12 @@ export function scanTree(ref, roots, rootDirectory = repoRoot()) {
   return { entries, scanned: wanted.length, allowed, undefinedRefs, singleColorSvgs }
 }
 
-const entryKey = (entry) => `${entry.rule}\0${entry.file}`
-
 export function compareToBaseline(actualEntries, baselineEntries) {
-  const actualByKey = new Map(actualEntries.map((entry) => [entryKey(entry), entry]))
-  const baselineByKey = new Map(baselineEntries.map((entry) => [entryKey(entry), entry]))
-  const added = []
-  const stale = []
-  for (const [key, entry] of actualByKey) {
-    const expected = baselineByKey.get(key)
-    if (!expected || entry.count > expected.count) added.push({ ...entry, baselineCount: expected?.count ?? 0 })
-  }
-  for (const [key, entry] of baselineByKey) {
-    const observed = actualByKey.get(key)
-    if (!observed || observed.count < entry.count) stale.push({ ...entry, actualCount: observed?.count ?? 0 })
-  }
-  return { added, stale }
+  return compareCountBaseline(actualEntries, baselineEntries, ruleCountKey)
 }
 
 function readBaseline(baselineFile, rootDirectory) {
-  let parsed
-  try {
-    parsed = JSON.parse(readFileSync(path.resolve(rootDirectory, baselineFile), 'utf8'))
-  } catch (error) {
-    throw new Error(`${baselineFile}: ${error.code === 'ENOENT' ? 'baseline not found' : `invalid JSON: ${error.message}`}`)
-  }
-  if (!Array.isArray(parsed)) throw new Error(`${baselineFile}: baseline must be a JSON array`)
-  const seen = new Set()
-  for (const [index, entry] of parsed.entries()) {
-    const at = `${baselineFile}[${index}]`
-    if (!entry || !RULES.includes(entry.rule)) throw new Error(`${at}: unknown rule ${JSON.stringify(entry?.rule)}`)
-    if (typeof entry.file !== 'string' || !entry.file) throw new Error(`${at}: file must be a non-empty string`)
-    if (!Number.isInteger(entry.count) || entry.count < 1) throw new Error(`${at}: count must be a positive integer`)
-    if (seen.has(entryKey(entry))) throw new Error(`${at}: duplicate entry`)
-    seen.add(entryKey(entry))
-  }
-  return parsed
+  return readCountBaseline(baselineFile, rootDirectory, RULES)
 }
 
 function parseArgs(argv) {
@@ -261,7 +231,7 @@ export function run(argv, output = console) {
         output.error('::error::--write refuses to record NEW debt — 用 token / 已定义的变量,不是改基线。')
         return 1
       }
-      writeFileSync(path.resolve(rootDirectory, options.baseline), `${JSON.stringify(entries, null, 2)}\n`)
+      writeCountBaseline(path.resolve(rootDirectory, options.baseline), entries)
       output.log(`baseline updated: ${options.baseline} (${entries.length} entries)`)
       return 0
     }
