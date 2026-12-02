@@ -15,16 +15,9 @@ import { useCopyConfirmation } from '@/hooks/useCopyConfirmation'
 import { annotateCaption, type AnnotateDocument } from './annotateModel'
 import { annotationItem, hasAnnotationSource } from './annotateSource'
 
-export function useAnnotateActions(item: ImageViewerItem, doc: AnnotateDocument, output: () => Promise<Blob>, onDone: () => void) {
-  const { t } = useTranslation('main', { keyPrefix: 'imageAnnotate' })
-  const { toast } = useToast()
-  const mobile = useMobileShell()
-  const { copied, confirm } = useCopyConfirmation(doc)
+function useAnnotationOperation() {
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null)
   const running = useRef(false)
-  // The chat it goes back to: a folder file's is asked here, at the "Done" step that needs it (❌ when the editor opens).
-  const sourceOf = async () => (await annotationItem(item)).source
-  const filename = `${item.alt.replace(/\.[^/.]+$/, '') || 'image'}-annotated.png`
   const run = async (operation: () => Promise<void>) => {
     if (running.current) return
     running.current = true; setBusy(true); setError(null)
@@ -32,6 +25,18 @@ export function useAnnotateActions(item: ImageViewerItem, doc: AnnotateDocument,
     catch (failure) { setError(messageForUser(failure)) }
     finally { running.current = false; setBusy(false) }
   }
+  return { busy, error, run }
+}
+
+export function useAnnotateActions(item: ImageViewerItem, doc: AnnotateDocument, output: () => Promise<Blob>, onDone: () => void) {
+  const { t } = useTranslation('main', { keyPrefix: 'imageAnnotate' })
+  const { toast } = useToast()
+  const mobile = useMobileShell()
+  const { copied, confirm } = useCopyConfirmation(doc)
+  const { busy, error, run } = useAnnotationOperation()
+  // The chat it goes back to: a folder file's is asked here, at the "Done" step that needs it (❌ when the editor opens).
+  const sourceOf = async () => (await annotationItem(item)).source
+  const filename = `${item.alt.replace(/\.[^/.]+$/, '') || 'image'}-annotated.png`
   const putInComposer = () => run(async () => {
     if (item.replace) {
       await item.replace(new File([await output()], filename, { type: 'image/png' }), annotateCaption(doc, ''))
