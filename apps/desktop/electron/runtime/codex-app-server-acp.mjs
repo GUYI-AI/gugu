@@ -80,7 +80,7 @@ let autoReviewSupported = false
 // The model and effort come from the top level of the thread-open reply.
 /** @type {string | null} */
 let selectedModel = null
-/** @type {string | null} */
+/** @type {string | null | undefined} */
 let selectedEffort = null
 // Accepted preference is sampled only when a new turn starts.
 let selectedFastMode = false
@@ -136,6 +136,7 @@ let shuttingDown = false
 // 每次 session/load 自增。宿主 load 超时后会重发(acpSessionLifecycle 的 LOAD_RETRY_DELAYS_MS),
 // 而适配器对 ACP 请求不串行化 ⇒ 老那次的重放必须认出自己已经过期并闭嘴,否则两份历史交错写同一条会话。
 let loadGeneration = 0
+/** @type {Map<RpcId, {resolve: (value: {turn?: {id?: RpcId}} | null | undefined) => void, reject: (error: Error) => void}>} */
 const appPending = new Map()
 // The most recent streamed part per item. Completion replays only items with no deltas.
 /** @type {Map<string, number>} */
@@ -217,7 +218,60 @@ function appWrite(message) {
   app.stdin.write(`${JSON.stringify(message)}\n`)
 }
 
-/** @param {string} method @param {number | null} [timeoutMs] */
+/**
+ * The bridge's native RPC projections. Catalog payloads keep format variants for the existing parsers.
+ * @typedef {{cursor?: string | null, limit?: number}} NativePage
+ * @typedef {{nextCursor?: string | null, next_cursor?: string | null}} NativeCursor
+ * @typedef {NativeCursor & Record<string, unknown>} NativeCatalog
+ * @typedef {{threadId: string}} NativeThreadKey
+ * @typedef {{id: string, cwd?: string, name?: string | null, preview?: string, updatedAt?: number}} NativeThreadRow
+ * @typedef {{id: string, status?: string, items?: HistoryItem[]}} NativeTurnRow
+ * @typedef {NativeThreadRow & {historyMode?: string, ephemeral?: boolean, path?: string | null, turns?: NativeTurnRow[], activePermissionProfile?: PermissionProfile}} NativeThread
+ * Thread-open replies expose model and reasoningEffort at the top level. Settings writes use effort.
+ * @typedef {{thread?: NativeThread, activePermissionProfile?: PermissionProfile, model?: string, reasoningEffort?: string | null, configOptions?: ConfigOptions}} ThreadOpened
+ * @typedef {{cwd?: string | null, serviceTier?: string, config?: NativeThreadConfig, developerInstructions?: string}} ThreadOptions
+ * @typedef {NativeThreadKey & ThreadOptions & {excludeTurns?: boolean}} ThreadResume
+ * @typedef {{name?: string, enabled?: boolean, shortDescription?: string | null, description?: string}} NativeSkill
+ * @typedef {{goal: CodexGoal | null}} GoalReply
+ * @typedef {{origin?: 'user', objective?: string, status?: 'active' | 'paused', tokenBudget?: number}} GoalChange
+ * @typedef {ReturnType<typeof promptInputItems>} NativeInput
+ * @typedef {{
+ *   initialize: [{clientInfo: {name: string, title: string, version: string}, capabilities: {experimentalApi: boolean}}, {userAgent?: string}],
+ *   'account/read': [{refreshToken?: boolean}, {requiresOpenaiAuth?: boolean, account?: object | null}],
+ *   'account/login/start': [{type: 'chatgptAuthTokens', accessToken: string, chatgptAccountId: string, chatgptPlanType?: string}, unknown],
+ *   'model/list': [NativePage, NativeCatalog],
+ *   'permissionProfile/list': [NativePage & {cwd?: string | null}, NativeCatalog],
+ *   'skills/list': [{cwds: string[]}, {data?: {skills?: NativeSkill[]}[]}],
+ *   'skills/extraRoots/set': [{extraRoots: readonly string[]}, unknown],
+ *   'thread/list': [NativePage, NativeCursor & {data?: NativeThreadRow[]}],
+ *   'thread/start': [ThreadOptions & {historyMode?: 'paginated', approvalPolicy?: string, sandbox?: string, approvalsReviewer?: string}, ThreadOpened],
+ *   'thread/resume': [ThreadResume, ThreadOpened],
+ *   'thread/fork': [ThreadResume & {ephemeral: boolean}, ThreadOpened],
+ *   'thread/read': [NativeThreadKey & {includeTurns?: boolean}, ThreadOpened],
+ *   'thread/revert': [NativeThreadKey & {beforeTurnId: string}, ThreadOpened],
+ *   'thread/inject_items': [NativeThreadKey & {items: readonly object[]}, unknown],
+ *   'thread/turns/list': [NativeThreadKey & NativePage & {itemsView: 'full'}, NativeCursor & {data?: NativeTurnRow[]}],
+ *   'thread/compact/start': [NativeThreadKey, unknown],
+ *   'thread/settings/update': [NativeThreadKey & {model?: string, effort?: string, permissions?: string, approvalPolicy?: string, approvalsReviewer?: string}, unknown],
+ *   'thread/backgroundTerminals/terminate': [NativeThreadKey & {processId: string}, {terminated?: boolean}],
+ *   'thread/goal/get': [NativeThreadKey, GoalReply],
+ *   'thread/goal/set': [NativeThreadKey & GoalChange, GoalReply],
+ *   'thread/goal/clear': [NativeThreadKey & Pick<GoalChange, 'origin'>, {cleared: boolean}],
+ *   'turn/start': [NativeThreadKey & {input: NativeInput, clientUserMessageId: string, serviceTierForTurn: string}, {turn?: NativeTurnRow}],
+ *   'turn/steer': [NativeThreadKey & {input: NativeInput, clientUserMessageId: string, expectedTurnId: string}, unknown],
+ *   'turn/interrupt': [NativeThreadKey & {turnId: string}, unknown],
+ * }} NativeRpc
+ */
+/**
+ * @template {keyof NativeRpc} Method
+ * @overload
+ * @param {Method} method
+ * @param {NativeRpc[Method][0]} params
+ * @param {number | null} [timeoutMs]
+ * @returns {Promise<NativeRpc[Method][1]>}
+ */
+/** @template {string} Method @overload @param {Method} method @param {string extends Method ? unknown : never} params @param {number | null} [timeoutMs] @returns {Promise<unknown>} */
+/** @param {string} method @param {{clientUserMessageId?: string}} params @param {number | null} [timeoutMs] @returns {Promise<unknown>} */
 function appRequest(method, params, timeoutMs = 45_000) {
   const id = appNextId++
   return new Promise((resolve, reject) => {
@@ -245,7 +299,6 @@ function appRequest(method, params, timeoutMs = 45_000) {
     appWrite({ id, method, params })
   })
 }
-
 /** @param {string} method @param {unknown} params */
 function appNotify(method, params) {
   appWrite({ method, params })
@@ -475,9 +528,11 @@ function visibleCatalogModel(raw) {
 /** Discover models from the same app-server that runs the thread. */
 async function loadModelCatalog(timeoutMs = 45_000) {
   const models = []
+  /** @type {string | null} */
   let cursor = null
   let safety = 0
   do {
+    /** @type {NativeRpc['model/list'][1]} */
     const response = await appRequest(
       'model/list',
       { ...(cursor ? { cursor } : {}), limit: 100 },
@@ -546,7 +601,7 @@ function modelConfigOptions(selected, models) {
 }
 
 // Offer the reasoning effort levels supported by the selected model.
-/** @param {string | null} selectedModelId @param {string | null} selectedEffortId @param {readonly CatalogModel[]} models */
+/** @param {string | null} selectedModelId @param {string | null | undefined} selectedEffortId @param {readonly CatalogModel[]} models */
 function effortConfigOptions(selectedModelId, selectedEffortId, models) {
   const current = models.find((model) => model.id === selectedModelId)
   const efforts = current?.efforts ?? []
@@ -564,7 +619,7 @@ function effortConfigOptions(selectedModelId, selectedEffortId, models) {
 
 /** @typedef {{configId?: string, category?: string}[] | null | undefined} ConfigOptions */
 // Keep an existing model or reasoning effort group.
-/** @param {ConfigOptions} existing @param {string | null} modelSelected @param {string | null} effortSelected @param {readonly CatalogModel[]} models */
+/** @param {ConfigOptions} existing @param {string | null} modelSelected @param {string | null | undefined} effortSelected @param {readonly CatalogModel[]} models */
 function withModelConfigOptions(existing, modelSelected, effortSelected, models) {
   const list = Array.isArray(existing) ? existing.filter((option) => option?.configId !== 'fast') : []
   list.push(...codexFastConfigOptions(models.find((model) => model.id === modelSelected), selectedFastMode))
@@ -654,9 +709,11 @@ async function loadPermissionModes(cwd, currentProfile, timeoutMs = 45_000) {
   }
   /** @type {PermissionMode[]} */
   const availableModes = []
+  /** @type {string | null} */
   let cursor = null
   let safety = 0
   do {
+    /** @type {NativeRpc['permissionProfile/list'][1]} */
     const response = await appRequest(
       'permissionProfile/list',
       {
@@ -750,7 +807,7 @@ let sessionListRead = null
 
 // Discovery has no session MCP credentials. Release that unbound native process before
 // session setup, so listing first cannot freeze the later session's tool configuration.
-/** @param {Record<string, unknown>} params */
+/** @param {NativePage} params */
 async function readSessionList(params) {
   while (sessionListRead) await sessionListRead.catch(() => undefined)
   if (appStarting) await appStarting
@@ -1008,7 +1065,10 @@ function noticeGoalStatus(goal, force = false) {
   sessionUpdate({ sessionUpdate: 'notice', severity: goal.status === 'active' || goal.status === 'complete' ? 'info' : 'warning',
     title: goalLine(goal), description: goal.objective })
 }
-/** @param {string} method @param {object} params */
+/** @overload @param {'thread/goal/get'} method @param {Record<string, never>} params @returns {Promise<GoalReply>} */
+/** @overload @param {'thread/goal/set'} method @param {GoalChange} params @returns {Promise<GoalReply>} */
+/** @overload @param {'thread/goal/clear'} method @param {Pick<GoalChange, 'origin'>} params @returns {Promise<{cleared: boolean}>} */
+/** @param {string} method @param {GoalChange} params @returns {Promise<unknown>} */
 async function goalRequest(method, params) {
   try {
     return await appRequest(method, { threadId: sessionId, ...params })
@@ -1036,6 +1096,7 @@ async function runGoalCommand(command, insertion) {
     sessionUpdate({ sessionUpdate: 'notice', severity: 'info', title: cleared ? 'Goal cleared' : 'No goal set' })
     return null
   }
+  /** @type {GoalChange} */
   const params = command.kind === 'set'
     ? { origin: 'user', objective: command.objective, status: 'active', ...(command.tokenBudget === null ? {} : { tokenBudget: command.tokenBudget }) }
     : { origin: 'user', status: command.kind === 'pause' ? 'paused' : 'active' }
@@ -1045,36 +1106,10 @@ async function runGoalCommand(command, insertion) {
   return goal
 }
 
-/**
- * behavior `codex 的 skill 进 / 面板` —— 把用户自己放的 skill 报成 ACP slash 命令。
- *
- * # 为什么名字带 `$`
- *
- * codex 自己的 skill 调用语法就是 `$name`(官方 `learn.chatgpt.com/docs/cli/skills`:
- * “use the `$` prefix to invoke skills”),**展开发生在 codex core 里,不在这一层**。
- * 实测过(2026-09-06,codex-cli 0.144.3):把 `$gugu-token-probe` 当**普通 turn 文本**
- * 交给 `turn/start`,模型回的正是那条 skill 要求的 token —— 所以报 `$name` 不是装样子,
- * 它就是用户敲下去后真正生效的那个串。咕咕这一侧已经按「名字自带 sigil 就是原文」处理
- * (`@gugu/session-core/acp/commands` 的 `commandToken`),不会再给它多拼一个 `/`。
- *
- * # ❌ 为什么不报 codex 那 10 条内建命令
- *
- * `@agentclientprotocol/codex-acp` 报 `/review` `/plan` `/compact` 那批,是因为**它自己**
- * 在 adapter 里实现了它们(`tryHandleCommand`:改档位、调 `runCompact`、发 review turn)。
- * 这条腿一条都没实现 ⇒ 报出来的话,用户点了只会把 `/review` 当一句普通的话发给模型。
- * **那是一张骗人的菜单**,比没有更糟。要报,得先把对应的实现补上,那是另一件事。
- * 已补上的只有 `/compact`(交给 `thread/compact/start`,见 session/prompt),所以只报它。
- *
- * `enabled === false` 的不报:那是用户自己关掉的。
- */
-/**
- * The commands this leg implements itself, the same in every session: `/compact` (handed to `thread/compact/start`, see
- * session/prompt) and `/goal` (codex's own `thread/goal/*`, see runGoalCommand). They also ride the `session/new` answer,
- * so a reader that keeps a session only for a moment (the host's harness probe, which offers them before an agent has a
- * session) has them without waiting for the skills.
- * ACP v2 keeps an input only with its `type`; without it the hint is dropped on the client and the host cannot see that
- * this /goal takes `--tokens`.
- */
+// Codex expands user skills from literal `$name` input even when sent as ordinary turn text (tested on 0.144.3).
+// commandToken preserves that sigil. Disabled skills are omitted.
+// Only implemented commands are advertised: /compact calls thread/compact/start and /goal calls thread/goal/*.
+// session/new includes both for the harness probe. ACP v2 needs input.type to keep the /goal --tokens hint.
 const CODEX_OWN_COMMANDS = [
   { name: 'compact', description: 'Compact the conversation context' },
   { name: 'goal', description: 'Set a goal Codex keeps working toward until it is done',
@@ -1082,10 +1117,7 @@ const CODEX_OWN_COMMANDS = [
 ]
 
 async function publishAvailableCommands(cwd, extraRoots) {
-  // ⚠️ 这个函数是被 `void` 调起来的,而进程没装 `unhandledRejection` —— 里面**任何**没接住的
-  // 抛出都会带走整条 adapter,那与它自己声明的「报不出命令不该弄死会话」正好相反。
-  // 所以 try 包住**整个**函数体,不只是那次 appRequest。
-  // `extraRoots` 不写默认值:默认值只兜 `undefined`,`null` 照样在展开时抛。
+  // This void call must catch failures from the whole command build. A null extraRoots bypasses default arguments.
   try {
     await publishAvailableCommandsInner(cwd, Array.isArray(extraRoots) ? extraRoots : [])
   } catch (error) {
@@ -1102,12 +1134,7 @@ async function publishAvailableCommandsInner(cwd, extraRoots) {
   try {
     response = await appRequest('skills/list', { cwds })
   } catch (error) {
-    // 报不出命令不该弄死一条已经建好的会话 —— 它只是少了一个入口。
-    // ⚠️ 两种失败要分开,理由与上面 `model/list` 那段同源:
-    //  · `-32601` = **这台 codex 没有这个方法**(旧版本)。那是常态,不是故障 ——
-    //    每条会话都往 stderr 写一行只会把真信号淹掉,静默即可(面板少一组条目)。
-    //  · 其它(超时 / 传输 / 形状坏)是真出事了,必须留痕,否则下次协议改名又变成
-    //    只能靠截图发现的 UI 症状。
+    // Old Codex can omit skills/list (-32601). Log transport, timeout and other unexpected failures.
     if (error?.code !== -32601) {
       process.stderr.write(
         `gugu codex-acp: skills/list failed: ${String(error?.message ?? error)}\n`
@@ -1118,6 +1145,7 @@ async function publishAvailableCommandsInner(cwd, extraRoots) {
   sessionUpdate({ sessionUpdate: 'available_commands_update', availableCommands: commandsFromSkills(response) })
 }
 
+/** @param {NativeRpc['skills/list'][1]} response */
 function commandsFromSkills(response) {
   const seen = new Set()
   const availableCommands = [...CODEX_OWN_COMMANDS]
@@ -1309,31 +1337,17 @@ const THREAD_HISTORY_MODE = 'paginated'
 const REPLAY_PAGE_LIMIT = 100
 /** 翻页硬上限 —— 只防跑飞(比如上游一直给 cursor 却不给数据),真正的成本闸是下面的条目数。 */
 const REPLAY_MAX_PAGES = 20
-/**
- * 重放条目总数上限。
- *
- * 成本变量是**条目数**不是页数:宿主 reducer 每收一条事件都要走一遍整个 transcript
- * (`assertTranscriptInvariants`),条目多了是平方级。按页设闸会让「20 页 × 100 轮 × 每轮几条」
- * 这种长会话把主进程顶住。
- */
+// The host checks the entire transcript per replayed item (quadratic work), so cap items even within the page limit.
 const REPLAY_MAX_ITEMS = 2_000
-/**
- * 历史本身的时间上限:即便 load 开头很快,也不该为历史无限等下去。
- */
+// Limit history independently, even when thread/resume is quick.
 const REPLAY_BUDGET_MS = 15_000
-/**
- * 整个 `session/load` 的软预算。
- *
- * 宿主给单次 load 的硬预算是 40s(acp-host 的 `LOAD_ATTEMPT_TIMEOUT_MS`),超了会重试、再降级
- * `session/new` —— 上下文**真的**就丢了,比没有历史坏得多。所以历史的截止时刻要从 load 起点算,
- * 把 `thread/resume` 已经花掉的时间扣掉,并给后面的权限档读取留出余量。只按「进函数时 +15s」算,
- * 等于假装 resume 不花时间。
- */
+// The host retries at 40s then starts a new session, losing context. Budget from session/load start to include
+// thread/resume and reserve time for permission discovery.
 const SESSION_LOAD_SOFT_BUDGET_MS = 30_000
 
 /**
  * Let Codex decide whether paginated history is supported.
- * @param {NativeThreadConfig} base
+ * @param {NativeRpc['thread/start'][0]} base
  */
 async function startThread(base) {
   base = { ...base, serviceTier: 'default' }
@@ -1351,13 +1365,15 @@ async function startThread(base) {
 // Read full items newest first after resume. Keep the recent pages when a later page fails.
 /** @param {string} threadId @param {number} deadline */
 async function loadThreadTurns(threadId, deadline) {
-  /** @type {{id: string, items?: HistoryItem[]}[]} */
+  /** @type {NativeTurnRow[]} */
   const turns = []
   let items = 0
+  /** @type {string | null} */
   let cursor = null
   for (let page = 0; page < REPLAY_MAX_PAGES; page += 1) {
     const remainingMs = deadline - Date.now()
     if (remainingMs <= 0) return { turns, truncated: 'budget' }
+    /** @type {NativeRpc['thread/turns/list'][1]} */
     let result
     try {
       result = await appRequest('thread/turns/list', {
@@ -1540,6 +1556,8 @@ function emitDeniedNativeReview(params) {
   sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: redactAll(`${subject}: ${params.review.rationale ?? 'Permission denied by the AI reviewer'}`) })
 }
 
+/** @typedef {{model?: string, effort?: string | null, permissions?: PermissionProfile, permissionProfile?: PermissionProfile, activePermissionProfile?: PermissionProfile, approvalsReviewer?: string}} NativeSettings */
+/** @param {NativeSettings & {threadSettings?: NativeSettings}} params */
 function publishNativeSettings(params) {
   const settings = params.threadSettings ?? params
   const model = typeof settings.model === 'string' ? settings.model.trim() : ''
@@ -1816,6 +1834,7 @@ function guguToolFailed(item) {
     && (item.status !== 'completed' || Boolean(item.error) || item.result?.isError === true)
 }
 
+/** @param {(ThreadOpened & Pick<NativeThread, 'turns'>) | null | undefined} value */
 function activeTurnIdFromThread(value) {
   const record = value?.thread && typeof value.thread === 'object' ? value.thread : value
   const turns = record?.turns
@@ -2405,8 +2424,7 @@ async function forkAcpSession(id, params) {
   // ❌ 不许把缺省当成「一定是运行时分叉」:那样持久分叉会开出一条重开即消失的会话,
   //    而症状要到用户下次打开它时才出现。
   const ephemeralFork = params?._meta?.gugu?.ephemeralFork !== false
-  // 换计费路的分叉(`forkKeepsAgent`):同一个 agent 接着干,只是换了计费路。❌ `thread/fork` —— 它把旧路的加密推理
-  // 原样带过来,另一个账号的上游解不开(见 @@@route-switch-history);在这条路上开新线程,注入去掉封存内容的历史。
+  // A billing-route fork keeps the agent and injects readable history into a new thread. See @@@route-switch-history.
   const keepsAgent = params?._meta?.gugu?.forkKeepsAgent === true
   let forked
   if (keepsAgent) {
@@ -2427,9 +2445,7 @@ async function forkAcpSession(id, params) {
       ...developerInstructionsFrom(params),
     })
     recordOpenedSession(forked, 'fork')
-    // @@@fork-identity 持久分叉 = 新 agent。codex 不认 thread/fork 带的新指令(openai/codex#19045),
-    // 模型仍读到源会话的身份 ⇒ 在历史末尾补一条只含身份差异与交接说明的开发者消息(见 codex-fork-handoff)。
-    // 运行时分叉(侧边聊天)是同一个 agent,身份没变,❌ 不注入。
+    // @@@fork-identity Codex ignores fork instructions (#19045). Append the new identity only for a persistent fork.
     if (!ephemeralFork) {
       await appRequest('thread/inject_items', {
         threadId: sessionId,
@@ -2466,11 +2482,13 @@ function nativeThreadStartOptions(params, requestedPermission) {
   }
 }
 
+/** @param {ThreadOpened} opened @param {'start' | 'resume' | 'fork'} operation @param {{sessionId?: string | null}} [requested] */
 function recordOpenedSession(opened, operation, requested) {
   sessionId = String(opened?.thread?.id ?? requested?.sessionId ?? '')
   if (!sessionId) throw new Error(`local Codex thread/${operation} returned no thread id`)
 }
 
+/** @param {NonNullable<ReturnType<typeof codexThreadPermissionFrom>>} permission */
 function applyRequestedPermission(permission) {
   return appRequest('thread/settings/update', {
     threadId: sessionId,
@@ -2480,24 +2498,26 @@ function applyRequestedPermission(permission) {
   })
 }
 
+/** @param {ThreadOpened} opened */
 function markThreadEstablished(opened) {
   historyCanRevert = opened?.thread?.historyMode === 'paginated' && !opened?.thread?.ephemeral
   established = true
 }
 
+/** @param {ThreadOpened} opened */
 function currentThreadProfile(opened) {
   return opened?.activePermissionProfile ?? opened?.thread?.activePermissionProfile
 }
 
+/** @param {ReturnType<typeof codexThreadPermissionFrom>} requestedPermission @param {Awaited<ReturnType<typeof probePermissionModes>>} modes @param {PermissionProfile} activePermissionProfile */
 function threadSelectedProfile(requestedPermission, modes, activePermissionProfile) {
   return requestedPermission?.mode ?? modes?.selected ?? permissionProfileId(activePermissionProfile)
 }
 
+/** @param {ThreadOpened} opened @param {ReturnType<typeof codexThreadPermissionFrom>} requestedPermission @param {Awaited<ReturnType<typeof probePermissionModes>>} modes @param {PermissionProfile} activePermissionProfile */
 function selectOpenedThread(opened, requestedPermission, modes, activePermissionProfile) {
   selectedPermissionProfile = threadSelectedProfile(requestedPermission, modes, activePermissionProfile)
   const responseModes = permissionModesWithRequestedProfile(modes, requestedPermission?.mode)
-  // 顶层的 `model` / `reasoningEffort` 才是这条线程当前生效的那一对(实测:`result.thread`
-  // 那层没有这两项)。⚠️ 读出来叫 `reasoningEffort`,写回去只认 `effort` —— 名字不对称。
   selectedModel = String(opened?.model ?? '').trim() || null
   selectedEffort = String(opened?.reasoningEffort ?? '').trim() || null
   return responseModes
@@ -2583,12 +2603,9 @@ async function resumeAcpSession(id, params) {
   recordOpenedSession(resumed, 'resume', params)
   if (requestedPermission) await applyRequestedPermission(requestedPermission)
   markThreadEstablished(resumed)
-  // 宿主可以明说不要历史:会话页的历史由宿主直接读记录文件补齐(#980),给它拉历史是纯粹的浪费,
-  // 还占着这次 load 的预算。说法有两种,都认 —— ACP v2 的「不带 replayFrom」,以及老宿主的
-  // `_meta.history.replay === false`。
+  // ACP v2 without replayFrom and legacy _meta.history.replay=false leave history to the host (#980).
   const wantsReplay = replayRequest.replay
-  // 必须赶在 respond 之前:宿主拿到 load 的回包就退出 replaying 相位,之后到的历史不再算历史。
-  // 截止时刻从 load 起点算 —— thread/resume 花掉的时间已经在里面了,不能当它免费。
+  // Finish replay before the host leaves its replay phase at the load reply. Count time spent in thread/resume.
   const replayDeadline = Math.min(
     Date.now() + REPLAY_BUDGET_MS,
     loadStartedAt + SESSION_LOAD_SOFT_BUDGET_MS,
@@ -2605,18 +2622,14 @@ async function resumeAcpSession(id, params) {
   }
   const activePermissionProfile = currentThreadProfile(resumed)
   const modes = await probePermissionModes(params.cwd, activePermissionProfile)
-  // 顶层的 `model` / `reasoningEffort` 才是这条线程当前生效的那一对(实测:`result.thread`
-  // 那层没有这两项)。⚠️ 读出来叫 `reasoningEffort`,写回去只认 `effort` —— 名字不对称。
   const resumedModel = String(resumed?.model ?? '').trim() || null
   const resumedEffort = String(resumed?.reasoningEffort ?? '').trim() || null
-  // 这两个赋值排在 replayHistory 之后 —— 中间隔着一整段历史重放。宿主 load 超时会重发,
-  // 于是**过期的那一次**可能在新的一次已经写好之后才走到这里,用更旧的读数把它盖掉。
+  // A timed-out load can finish replay after its retry. Keep the latest load's settings.
   // 回包照旧要发(宿主还等着这个 id),但共享状态只让当前那一代写。
   if (generation === loadGeneration) {
     selectedModel = resumedModel
     selectedEffort = resumedEffort
-    // 只记 provider 确实回报的档；目录探测失败时保留 thread/resume 给出的已知值。
-    // active profile 本身缺席则保持 null，模型与会话生命周期不依赖这项可选观测。
+    // Keep the profile reported on resume if discovery fails. An absent profile stays null.
     selectedPermissionProfile = threadSelectedProfile(requestedPermission, modes, activePermissionProfile)
   }
   const responseModes = permissionModesWithRequestedProfile(modes, requestedPermission?.mode)
@@ -2719,21 +2732,14 @@ async function promptAcpSession(id, params) {
 }
 
 async function setAcpConfigOption(id, params) {
-  // @@@codex-mode-switch — 会话中途切权限档。此前**根本没有这个分支**,于是用户在下拉里
-  // 选一档就掉到下面那条 -32601,界面上显示 "Failed to change session mode":
-  // 档位列得出来、切不动。
+  // @@@codex-mode-switch — profile changes must reach the native thread before replying.
   if (!established) throw new Error('no local Codex session')
   if (params.type !== 'id') throw new Error('Codex config options require an id value')
   const configId = String(params.configId ?? '')
 
   if (configId === 'fast') return setAcpFastOption(id, params)
 
-  // ── model / effort ────────────────────────────────────────────────────────
-  //
-  // ⚠️ `thread/settings/update` 对**不认识的键**和**不认识的值**一律沉默:实测传
-  //    `{model:'__definitely-not-a-model__'}` 回 `{}`,传 `{reasoningEffort:'high'}`
-  //    也回 `{}` 但那一轮照旧跑 low(正确的键是 `effort`)。⇒ 「回包没报错」在这里
-  //    完全不是判据,校验只能由这一侧做,不认识的当场 -32602 fail loud。
+  // thread/settings/update silently ignores unknown fields and values. Validate model and effort locally.
   if (configId === 'model' || configId === 'effort') return setAcpModelOption(id, params, configId)
 
   if (configId !== 'mode') {
@@ -2745,8 +2751,7 @@ async function setAcpConfigOption(id, params) {
   //    兜底追加进 available(codex 没列出来时也保证界面能显示它所处的档)。当前档未知时传 null,
   //    让 permissionProfile/list 本身做白名单；拿 wanted 冒充当前档会让校验永远通过。
   const modes = await loadPermissionModes(null, selectedPermissionProfile)
-  // ❌ 不接受一个这台 codex 并不认识的档。thread/settings/update 是 partial update,
-  //    省略即不改;传个它不认识的值,失败会浮到一个跟"切档"毫无关系的地方。这里当场 fail loud。
+  // A partial settings update can defer an invalid profile's error. Validate the profile here.
   if (wanted && !modes.available.some((mode) => mode.id === wanted)) {
     respond(id, null, {
       code: -32602,
@@ -2819,9 +2824,7 @@ async function setAcpModelOption(id, params, configId) {
     }
     await appRequest('thread/settings/update', { threadId: sessionId, model: wantedValue })
     selectedModel = wantedValue
-    // 换模型可能把当前档带出新模型的支持范围(真机实测:sol/terra 到 `ultra`,luna 到 `max`,
-    // 5.5/5.2 只到 `xhigh` —— 三种不同的档位表)。带不动就落到**最近**的一档,
-    // ❌ 不留一个这台 codex 在这个模型上并不接受的档在界面上。
+    // A model switch can invalidate the current effort. Pick the nearest supported value.
     const nextEfforts = models.find((model) => model.id === wantedValue)?.efforts ?? []
     if (selectedEffort && !nextEfforts.includes(selectedEffort)) {
       selectedEffort = nearestSupportedEffort(selectedEffort, nextEfforts)
@@ -2838,8 +2841,7 @@ async function setAcpModelOption(id, params, configId) {
       })
       return
     }
-    // ⚠️ 键名是 `effort`。`reasoningEffort` / `reasoning_effort` 都被静默忽略
-    //    —— 只有真机 rollout 对照才看得出来,别照 thread/start 报出来的那个名字写。
+    // Verified against a real rollout: settings accepts effort and silently ignores the read-side key.
     await appRequest('thread/settings/update', { threadId: sessionId, effort: wantedValue })
     selectedEffort = wantedValue
   }
