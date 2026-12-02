@@ -42,11 +42,11 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       expect(ci.jobs[id].with[input]).toBe(`\${{ needs.changes.outputs.${key} }}`)
     }
     expect(ci.jobs['unit-mac'].if).toBeUndefined()
-    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@34e1b880b01cdf0f822e18b1a0b623a6b4a9a458')
+    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@9daf10708bd30361f5babdbcac1c6ec0adf14211')
     expect(ci.jobs['unit-mac'].with).toEqual({
       'tests-required': '${{ needs.changes.outputs.unit-mac }}',
       'policy-required': '${{ needs.changes.outputs.policy-mac }}',
-      'unit-workflow-sha': '34e1b880b01cdf0f822e18b1a0b623a6b4a9a458',
+      'unit-workflow-sha': '9daf10708bd30361f5babdbcac1c6ec0adf14211',
     })
     expect(ci.jobs['desktop-build-mac'].with['native-required']).toBe('${{ needs.changes.outputs.native }}')
   })
@@ -82,7 +82,8 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(mac.policy.steps[0].with).toEqual({ 'fetch-depth': 2, 'persist-credentials': false })
     expect(mac.policy.steps[1]).toEqual(mac.unit.steps[2])
     expect(ci.jobs.policy.if).toBe("needs.changes.outputs.policy-hosted == 'true'")
-    const hosted = ci.jobs.policy.steps.slice(2)
+    const hosted = ci.jobs.policy.steps.slice(3)
+    expect(ci.jobs.policy.steps[2].uses).toBe('actions/cache/restore@v4')
     const local = mac.policy.steps.slice(2)
     const localCoverage = local.at(-1)
     expect(localCoverage.env).toEqual({ UNIT_WORKFLOW_SHA: '${{ inputs.unit-workflow-sha }}' })
