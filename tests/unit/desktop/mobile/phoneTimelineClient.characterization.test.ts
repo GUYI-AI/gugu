@@ -42,7 +42,8 @@ describe('phone timeline polling', () => {
     const broken = new Error('offline')
     const onError = vi.fn()
     const onLink = vi.fn()
-    const offError = client.subscribeSessionErrors('device', 'retry', onError)
+    const offError = client.subscribeSessionErrors?.('device', 'retry', onError)
+    if (!offError) throw new Error('Missing phone timeline error subscription')
     const offLink = client.onLinkChange('device', onLink)
     try {
       invoke.mockRejectedValueOnce(broken).mockRejectedValueOnce(broken).mockResolvedValueOnce(delta(11))
