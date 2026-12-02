@@ -19,7 +19,9 @@ export function refreshFolderFiles(itemIds: readonly string[]): Promise<void> {
   const changed = new Set(itemIds)
   const cards = new Set(itemIds.map((itemId) => sourceKeyOf({ kind: 'item', itemId })))
   for (const { args: [sourceKey], reading } of attachmentState.entries()) {
-    if (reading.state === 'value' && reading.value.status === 'ready' && changed.has(reading.value.revision.item_id ?? '')) cards.add(sourceKey)
+    if (reading.state !== 'value' || reading.value.status !== 'ready') continue
+    const itemId = reading.value.revision.item_id
+    if (itemId !== undefined && changed.has(itemId)) cards.add(sourceKey)
   }
   return Promise.all([...[...cards].map((sourceKey) => attachmentState.refresh(sourceKey)), ...itemIds.map((itemId) => chatFileMetadata.refresh(itemId))]).then(() => undefined)
 }

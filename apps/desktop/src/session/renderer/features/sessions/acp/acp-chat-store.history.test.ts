@@ -269,7 +269,8 @@ describe('#7304 原地回退后的历史对账', () => {
     expect(custody.mock.calls[0]![0]).toBe(store);
     expect(custody.mock.calls[0]!.slice(1)).toEqual(['edited B',
       [{ ref: { type: 'attachment', id: 'image-1', name: 'photo.png', mimeType: 'image/png' } }],
-      [{ itemId: 'pdf', name: 'brief.pdf', mimeType: 'application/pdf', sizeBytes: 3 }], annotations]);
+      // The resent file carries the agent's lines for it again (attachmentPromptText), as when it was first sent.
+      [{ itemId: 'pdf', name: 'brief.pdf', mimeType: 'application/pdf', sizeBytes: 3, promptText: expect.stringContaining('gugu-file://pdf') }], annotations]);
     expect(session.revertSession.mock.invocationCallOrder[0]).toBeLessThan(custody.mock.invocationCallOrder[0]!);
     expect(committedIds(store)).toEqual(['s0']);
     expect(store.messageEdit).toBeNull();
