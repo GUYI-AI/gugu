@@ -92,7 +92,8 @@ import './egress/install' // load order only: used by ./desktop-ready-stages
 import './shellPath' // load order only: used by ./desktop-ready-stages
 import { bindElectronSupabaseAuth, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime } from './supabase'
 import { createAccountResumeHandler, createDesktopSleepRecorder } from './server/account-resume-wiring'
-import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
+import './server/owner-timezone' // load order only: used by ./desktop-startup-observers
+import { applyInheritedDesktopOwnerTimeZone, createSessionpageAgentRehydrationGate, readDesktopGpuProcess } from './desktop-startup-observers'
 import './scheduled-tasks-runner' // load order only: used by ./device-runtime-start
 import './wechat/handoff' // load order only: used by ./wechat/handoff-host
 import './wechat/store' // load order only: used by ./wechat/handoff-host
@@ -506,13 +507,7 @@ const localDeliveryHost = createDesktopLocalDeliveryHost({
   loadEmdashBridge,
   kickInboxForAgent,
 })
-// 开机重注册那一份 promise。一开始就**挂着**,boot 开始那一刻(见 `bootEmdashModule` 之后)接上真正的那一份:
-// 开机期间进来的投递、重启前那些卡的认回都等它,❌ 在它真开始之前就当成「已就绪」放过去。
-let startSessionpageAgentRehydration!: (rehydration: Promise<void>) => void
-let sessionpageAgentRehydration: Promise<void> = new Promise<void>((resolve, reject) => {
-  startSessionpageAgentRehydration = (rehydration) => rehydration.then(resolve, reject)
-})
-void sessionpageAgentRehydration.catch(() => undefined)
+const { startSessionpageAgentRehydration, sessionpageAgentRehydration } = createSessionpageAgentRehydrationGate()
 let isQuitting = false
 const noteQuitIntent = createDesktopQuitIntent(
   (value) => { isQuitting = value },
@@ -597,10 +592,7 @@ const handleMainRendererGone = createMainRendererGoneHandler({
 const mainRendererResponsiveness = createMainRendererResponsivenessLog({
   now: () => Date.now(),
   rendererPid: () => mainWindow?.webContents.getOSProcessId() ?? -1,
-  gpuProcess: () => {
-    const gpu = app.getAppMetrics().find((metric) => metric.type === 'GPU')
-    return gpu ? { pid: gpu.pid, workingSetKb: gpu.memory.workingSetSize, cpuPercent: gpu.cpu.percentCPUUsage } : null
-  },
+  gpuProcess: readDesktopGpuProcess,
   log: processGoneLogger,
 })
 
@@ -1113,8 +1105,7 @@ let emdashBridgeModule: EmdashBridgeModule | null = null
 const { run: runLocalSessionAction, set: setLocalSessionActionDispatcher } = createLocalSessionActionPort()
 let crossMachineRequester: ReturnType<typeof createDeviceRpcRequester> | null = null
 
-const inheritedOwnerTimeZone = ownerTimeZoneFromEnvironment()
-if (inheritedOwnerTimeZone) applyOwnerTimeZoneContext(inheritedOwnerTimeZone)
+applyInheritedDesktopOwnerTimeZone()
 
 const resumeAccountMessaging = createAccountResumeHandler({
   kickInbox: kickInboxForAgent,
