@@ -816,6 +816,13 @@ export class AcpChatStore {
     return failure ? toLoadError(lifeFailureError(failure), machineRegistry.machineOf(this.runtimeSessionId)) : this._loadError;
   }
 
+  /** Which startup stage the shown failure came from and the error's code; nulls when it is not a failed start. */
+  get startFailure(): { stage: string | null; code: string | null } {
+    const failure = this._lifeFailure();
+    const code = failure?.cause.code;
+    return { stage: failure?.at ?? null, code: code === undefined ? null : String(code) };
+  }
+
   set loadError(error: AcpLoadError | null) {
     this._loadError = error;
   }
@@ -2646,7 +2653,7 @@ export class AcpChatStore {
       ? translateSessionMessage('acpFailure.sessionUnavailable')
       : !inputAction || failureReason(displayReason ?? cause ?? '')
         ? failureText(displayReason ?? cause ?? '', translateSessionMessage)
-        : translateSessionMessage('taskError.settingFailedRetry');
+        : translateSessionMessage('sessionError.settingFailedRetry');
     const notice = { title: translateSessionMessage(title), description, variant: 'destructive' as const };
     if (attempt) attempt.failed(notice);
     else toast({ ...notice, key: inputAction ? `session-action:${this.sessionId}:${title}` : undefined });

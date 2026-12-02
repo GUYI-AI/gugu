@@ -46,6 +46,8 @@ export const MANAGED_NODE_VERSION = '24.21.0';
 
 /** 厂商把程序体作为 npm 平台包发布:归档里有一个可直接执行的文件。 */
 type MisePlatformArchive = {
+  /** The verified version to install instead of `latest` (see the mise target's `version`). */
+  version?: string;
   /** 发布这个 CLI 的 npm 包:平台包从它的 `optionalDependencies` 里取,版本也读它。 */
   package: string;
   /** `<process.platform>-<process.arch>` → 平台归档内可执行文件的相对路径(strip_components=1 之后)。
@@ -63,6 +65,8 @@ type MisePlatformArchive = {
 
 /** 纯 JS 的 npm 包:mise 的 npm backend 用内置 aube 装,不需要机器上有 node/npm。 */
 type MiseNpmBackend = {
+  /** The verified version to install instead of `latest` (see the mise target's `version`). */
+  version?: string;
   backend: 'npm';
   /** 这个 CLI 的 npm 包名 —— 装的就是它,版本也读它。 */
   package: string;
@@ -195,10 +199,12 @@ export function miseDependency(
       command: `mise install ${tool}`,
       updateCommand: `mise install ${tool}`,
       uninstallCommand: `mise uninstall ${tool}`,
-      target: { kind: 'mise', package: opts.package, binary: opts.id, backend },
+      target: { kind: 'mise', package: opts.package, binary: opts.id, backend, ...(opts.version ? { version: opts.version } : {}) },
       // 历史上咕咕用 npm 装过同一家,那份副本归这条执行器接管(卸载时认得出来)。
       replaces: ['npm'],
-      ...(registryChoicesEnabled ? { registry: registryId, registryPackage: opts.package } : {}),
+      ...(registryChoicesEnabled
+        ? { registry: registryId, registryPackage: opts.package, ...(opts.version ? { registryVersion: opts.version } : {}) }
+        : {}),
       ...(registryId === DEFAULT_NPM_REGISTRY_ID ? { recommended: true } : {}),
     };
   };
@@ -216,7 +222,7 @@ export function miseDependency(
     installCommands: { macos: options, windows: options, linux: options },
     updates: {
       kind: 'supported',
-      releaseSource: { kind: 'npm', package: opts.package },
+      releaseSource: { kind: 'npm', package: opts.package, ...(opts.version ? { version: opts.version } : {}) },
       update: { kind: 'package-manager' },
     },
     uninstall: { kind: 'package-manager' },

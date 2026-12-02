@@ -117,7 +117,7 @@ const ptyConfigV1 = z.object({
   fastMode: z.boolean().optional(),
   contextChoice: sessionContextChoiceSchema.optional(),
   /**
-   * The task's name until it is bound to an agent identity (its pending-bind record, task-name.ts):
+   * The task's name until it is bound to an agent identity (its pending-bind record, session-name.ts):
    * written at creation, consumed by provisioning, and the permanent name of a session that never
    * gets an identity. Optional only for rows written before 0043; the migration filled every one.
    */
@@ -186,7 +186,7 @@ const acpConfigV1 = z.object({
   fastMode: z.boolean().optional(),
   contextChoice: sessionContextChoiceSchema.optional(),
   /**
-   * The task's name until it is bound to an agent identity (its pending-bind record, task-name.ts):
+   * The task's name until it is bound to an agent identity (its pending-bind record, session-name.ts):
    * written at creation, consumed by provisioning, and the permanent name of a session that never
    * gets an identity. Optional only for rows written before 0043; the migration filled every one.
    */

@@ -1,5 +1,6 @@
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { directoryLinkType } from '@gugu/session-core/agents/plugins/helpers';
 
 /** agy 1.5 bypasses the shared OS keyring in SSH mode. Apply only to an explicitly saved account.
  * https://github.com/google-antigravity/antigravity-cli/issues/1610
@@ -21,7 +22,7 @@ export async function ensureAntigravityVault(root: string, managed: string): Pro
   async function share(relative: string) {
     const source = join(managed, relative);
     await mkdir(source, { recursive: true, mode: 0o700 });
-    await symlink(source, join(root, relative), process.platform === 'win32' ? 'junction' : 'dir')
+    await symlink(source, join(root, relative), directoryLinkType(source))
       .catch((error: unknown) => { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; });
   }
 }

@@ -36,7 +36,7 @@ export type MessageActionTarget = {
   /** The task timeline: edit one's own message and resend from there. */
   onEditMessage?: () => void
   /** The task timeline: fork this whole task. */
-  onForkTask?: () => void
+  onForkSession?: () => void
 }
 
 export type MessageActionItem = {
@@ -86,7 +86,7 @@ function messageActionItemsFromForward(target: MessageActionTarget, hasContent: 
     // Edit and resend one's own task message: a few times a day while steering a task.
     !!target.onEditMessage && { key: 'editMessage', icon: Pencil, label: t('message.actions.editMessage'), onSelect: target.onEditMessage },
     // 更多 — fork the whole task: a few times a week at most.
-    !!target.onForkTask && { key: 'forkTask', icon: GitFork, label: t('message.actions.forkTask'), onSelect: target.onForkTask, fold: true },
+    !!target.onForkSession && { key: 'forkTask', icon: GitFork, label: t('message.actions.forkTask'), onSelect: target.onForkSession, fold: true },
     // 更多 — multi-select: rare, to forward or delete several at once.
     !!target.onSelect && { key: 'select', icon: SquareCheck, label: t('message.actions.select'), onSelect: target.onSelect, fold: true },
     // 更多 — how long one's own attachment is kept: set once in a while, most files keep the default.

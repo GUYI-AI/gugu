@@ -40,6 +40,8 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
   const location = appsLocation(params);
   const marketHost = location.deviceId ? deviceDetailHost(location.deviceId) : LOCAL_LIBRARY_HOST;
   const installed = location.installed;
+  // Skills keep their own place: the tab never reads or writes the Installed one (apps-location `skills`).
+  const listing = location.tab === 'skills' ? { place: location.skills ?? {}, key: 'skills' as const } : installed && { place: installed, key: 'installed' as const };
   const [operations] = useState(createExtensionOperations);
 
   const closeAgentDetail = () => {
@@ -63,9 +65,9 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
                     agentDetail: { kind: 'agent-app-detail', agentId, ...(marketHost.remote && { deviceId: marketHost.remote.deviceId }) },
                     agentDetailFrom: 'apps',
                   })}
-                  installedPage={installed && <InstalledManager place={installed}
+                  installedPage={listing && <InstalledManager place={listing.place}
                     section={location.tab === 'market' ? 'apps' : location.tab}
-                    onPlace={(next) => moveAppsLocation((here) => ({ ...here, installed: next }))}
+                    onPlace={(next) => moveAppsLocation((here) => ({ ...here, [listing.key]: next }))}
                     onOpenAgent={(agentId, deviceId) => { void followLink({ kind: 'agent-app-detail', agentId, deviceId }); }}
                     onOpenApp={(extensionId, deviceId) => { void followLink({ kind: 'app-detail', extensionId, deviceId }); }} />}
                 />
@@ -129,7 +131,7 @@ export const appsView = {
     const location = currentAppsLocation();
     if (!location.detail) return false;
     if (previousAppsLocation()) navigateBack(true);
-    else if (location.installed) moveAppsLocation((here) => ({ ...here, detail: undefined }));
+    else if (location.installed || location.tab === 'skills') moveAppsLocation((here) => ({ ...here, detail: undefined }));
     else return false;
     return true;
   },

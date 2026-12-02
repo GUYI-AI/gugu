@@ -51,13 +51,13 @@ export const OPENCODE_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
  * OpenCode 2.x (npm `@opencode/cli`, 2.0.0 onward) runs on the chat (ACP) leg: its `acp` answers as 1.x does, the
  * catalog probe leaves out `--pure` it no longer has, and the transcript reader reads its `session_v2` tables.
  * The terminal leg is not there yet: 2.x has no `attach` and its `serve` is a new API (gpu2 2026-12-01, 2.0.0 and
- * 2.4.3), so that leg refuses it at the version gate and says what to use instead.
+ * 2.4.3), so that leg refuses it at the version gate and says to use General mode. Gugu's own install is 2.x, so
+ * the hint does not send anyone back to 1.x; the composer already locks 2.x to General mode
+ * (`versionRefusedLegs`), and this text is for a terminal session started some other way (resuming an old one).
  */
 const OPENCODE_V2_TERMINAL_UNSUPPORTED = {
   unsupportedFrom: '2.0.0',
-  unsupportedHint: 'The terminal mode of OpenCode 2.x (npm @opencode/cli) is not supported yet. Use the chat mode,'
-    + ' or switch back to OpenCode 1.x: run `npm uninstall -g @opencode/cli` (or delete or rename that opencode file'
-    + ' if you did not install it with npm), then `npm install -g opencode-ai`, and restart Gugu.',
+  unsupportedHint: 'OpenCode 2.x does not support Terminal mode yet. Start the conversation in General mode.',
 } as const;
 
 export const opencodeSessionBundleDescriptor = {

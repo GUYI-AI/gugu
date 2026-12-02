@@ -14,7 +14,7 @@ export interface SearchItem {
 }
 
 /** A message said in a local task, as task search finds it (turn_text). */
-export interface TaskTurnHit {
+export interface SessionTurnHit {
   sessionId: string;
   projectId: string;
   title: string;
@@ -41,13 +41,13 @@ export interface CommandPaletteQuery {
 }
 
 /** Task content search: the query and how many of the newest hits to return (the search panel counts them). */
-export interface TaskTurnQuery {
+export interface SessionTurnQuery {
   query: string;
   limit?: number;
 }
 
 export type SearchBackfillProgress = { state: 'running' | 'complete' | 'failed'; done: number; total: number };
-export type TaskTurnIndexStatus = { state: 'preparing' | 'ready' | 'failed'; done?: number; total?: number };
+export type SessionTurnIndexStatus = { state: 'preparing' | 'ready' | 'failed'; done?: number; total?: number };
 
 /** Where each whitespace-separated piece of the query occurs in text (case-insensitive), merged, for highlighting. */
 export function matchRanges(text: string, query: string): { start: number; end: number }[] {

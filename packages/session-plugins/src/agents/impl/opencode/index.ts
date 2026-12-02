@@ -178,15 +178,20 @@ export const plugin = definePlugin(
       scope: 'workspace',
       supportedEvents: ['notification', 'stop', 'session'],
     },
-    // 托管安装:`opencode-ai` 的 bin 是个启动器,程序体在 `opencode-<platform>-<arch>` 里
-    // (六格齐全,归档内 `bin/opencode`;bun 编的那一族把 `win32` 叫 `windows`)。
+    // 托管安装装 OpenCode 2.x(npm `@opencode/cli`;owner 话题 231481「托管安装默认装 v2」)。1.x 的
+    // `opencode-ai` 不再装：已装的那份照常能用，更新时换成 2.x;用户自己装的 1.x 不动。
+    // 分发形状与 1.x 相同:`bin` 是个启动器，程序体在平台包 `@opencode/cli-<platform>-<arch>` 里
+    // (六格齐全，归档内 `bin/opencode`;bun 编的那一族把 `win32` 叫 `windows`。2.4.3,npmmirror,2026-12-02 核)。
     hostDependency: { ...miseDependency({
       id: 'opencode',
-      package: 'opencode-ai',
+      package: '@opencode/cli',
+      // 钉在验证过的那一版，❌ 装 latest(总管 12-02 msg:87168cdb):2.x 改库结构改得快，而这份库与用户自己的
+      // CLI 共用(`~/.local/share/opencode/opencode.db`),被一个没验证过的版本改坏就回不去。升版先过验证再改这里。
+      version: '2.4.3',
       platformPackages: {
-        'darwin-x64': 'opencode-darwin-x64', 'darwin-arm64': 'opencode-darwin-arm64',
-        'linux-x64': 'opencode-linux-x64', 'linux-arm64': 'opencode-linux-arm64',
-        'win32-x64': 'opencode-windows-x64', 'win32-arm64': 'opencode-windows-arm64',
+        'darwin-x64': '@opencode/cli-darwin-x64', 'darwin-arm64': '@opencode/cli-darwin-arm64',
+        'linux-x64': '@opencode/cli-linux-x64', 'linux-arm64': '@opencode/cli-linux-arm64',
+        'win32-x64': '@opencode/cli-windows-x64', 'win32-arm64': '@opencode/cli-windows-arm64',
       },
       executables: {
         'darwin-x64': 'bin/opencode', 'darwin-arm64': 'bin/opencode',
@@ -265,6 +270,18 @@ export const provider = registerPluginBehavior(plugin, {
   acp: {
     sessionTitleFromList: opencodeFamilyListedTitle,
     catalogProbeOverlay: opencodeCatalogProbeOverlay,
+    // OpenCode 1.x refuses a session database that OpenCode 2.x created (2.x on a 1.x database upgrades it in place
+    // and 1.x still opens it). Gugu installs 2.x, so this is a person running their own 1.x afterwards. Measured:
+    // opencode-ai 1.19.6 after @opencode/cli 2.4.3 on a fresh home, gpu2 2026-12-01. Nothing is moved or deleted.
+    explainError: (cause) => {
+      const data = cause.data;
+      const stderrTail = data && typeof data === 'object' && !Array.isArray(data) ? (data as { stderrTail?: unknown }).stderrTail : undefined;
+      return typeof stderrTail === 'string' && /Database is not empty and has no session table/.test(stderrTail)
+        ? 'This OpenCode 1.x cannot open the session database, because OpenCode 2.x created it'
+          + ' (~/.local/share/opencode/opencode.db). Use OpenCode 2.x (Gugu installs it), or move that file'
+          + ' (with its -wal and -shm files) aside before using 1.x; 1.x will then not see the 2.x history.'
+        : undefined;
+    },
     async resolveForkSource({ sourceProviderSessionId, sourceSession, sourceConnection, host }) {
       const endpoint = sourceSession.providerSessionEndpoint?.replace(/\/$/, '')
       if (endpoint) {

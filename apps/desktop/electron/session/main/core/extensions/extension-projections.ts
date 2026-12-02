@@ -187,7 +187,7 @@ export class ExtensionProjections {
         const signal = anySignal([viewer.abort.signal, resource.controller.signal]);
         let started = false;
         resource.queued += 1;
-        const task = resource.queue.then(async () => {
+        const session = resource.queue.then(async () => {
           signal.throwIfAborted();
           await drain();
           signal.throwIfAborted();
@@ -204,10 +204,10 @@ export class ExtensionProjections {
           signal.throwIfAborted();
         }).finally(() => { resource.queued -= 1; });
         // One source's native input is ordered; a different source is never held behind it.
-        resource.queue = task.catch(() => undefined);
+        resource.queue = session.catch(() => undefined);
         let abort!: () => void;
         try {
-          return await Promise.race([task, new Promise<never>((_resolve, reject) => {
+          return await Promise.race([session, new Promise<never>((_resolve, reject) => {
             abort = () => reject(signal.reason);
             signal.addEventListener('abort', abort, { once: true });
             if (signal.aborted) abort();

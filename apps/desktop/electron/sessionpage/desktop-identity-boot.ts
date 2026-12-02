@@ -3,7 +3,7 @@ import type { DeviceRuntimeHost } from '@gugu/core'
 import { onElectronCloudAnswer } from '../supabase'
 import type { createAccountAuth } from '../foundation/account'
 import type { installSessionIdentityEvents } from './session-identity-events'
-import { createCloudTaskNameAdopter } from './cloud-task-names'
+import { createCloudSessionNameAdopter } from './cloud-session-names'
 import { createSessionpageIdentityHost } from './sessionpage-identity-host'
 
 type EmdashBridge = typeof import('./emdash-main-bridge')
@@ -37,8 +37,8 @@ export function installDesktopSessionIdentity(deps: DesktopSessionIdentityDeps):
     listSessionFacts: () => emdash.emdashSessionpageSessionFacts(),
   })
   emdash.setSessionIdentityHost(sessionpageIdentityHost)
-  emdash.setTaskNamer({
-    defaultName: (provider, taken) => sessionpageIdentityHost.defaultTaskName(provider, taken),
+  emdash.setSessionNamer({
+    defaultName: (provider, taken) => sessionpageIdentityHost.defaultSessionName(provider, taken),
     // A task rename renames its agent: the shell's contacts re-read the published name.
     renameBound: async (sessionId, agentUserId, name, source) => {
       await sessionpageIdentityHost.renameBound(sessionId, agentUserId, name)
@@ -54,17 +54,17 @@ export function installDesktopSessionIdentity(deps: DesktopSessionIdentityDeps):
 export function startSessionIdentityPublication(emdash: EmdashBridge, sessionpageIdentityHost: IdentityHost) {
   // A name renamed offline is published once the backend answers this process again (no timer).
   let publishing: Promise<void> | null = null
-  const publishPendingTaskNames = () => {
+  const publishPendingSessionNames = () => {
     publishing ??= sessionpageIdentityHost.publishPendingNames()
       .catch((error: unknown) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Publishing pending task names failed'))
       .finally(() => { publishing = null })
   }
-  onElectronCloudAnswer(() => { if (emdash.hasPendingTaskNames()) publishPendingTaskNames() })
-  publishPendingTaskNames()
+  onElectronCloudAnswer(() => { if (emdash.hasPendingSessionNames()) publishPendingSessionNames() })
+  publishPendingSessionNames()
   // Cloud names first (a rename on another device is a person's), then the one-time legacy names (0043).
   // Both need the projected roster, so they become available once the session host booted (below).
-  const adoptTaskNames = createCloudTaskNameAdopter({
-    adopt: () => sessionpageIdentityHost.adoptCloudNames().then(() => emdash.adoptLegacyTaskNames()).then(() => undefined),
+  const adoptSessionNames = createCloudSessionNameAdopter({
+    adopt: () => sessionpageIdentityHost.adoptCloudNames().then(() => emdash.adoptLegacySessionNames()).then(() => undefined),
     failed: (error) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Adopting cloud task names failed'),
   })
   const nativeInbox = emdash.startNativeConversationInboxHost({
@@ -72,5 +72,5 @@ export function startSessionIdentityPublication(emdash: EmdashBridge, sessionpag
     failed: error => createLogger('sessionpage/personal-inbox').warn({ error: String(error) }, 'Personal conversation address remains pending'),
   })
 
-  return { adoptTaskNames, nativeInbox }
+  return { adoptSessionNames, nativeInbox }
 }

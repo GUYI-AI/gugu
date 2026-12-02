@@ -138,7 +138,7 @@ export function personalConversationMenu(state: PersonalConversationMenuState): 
   if (state.canDelete) items.push({ id: 'hide-chat', label: messaging('chatList.hide'), icon: 'hide' })
   if (state.canRenameAgent) items.push({ id: 'rename-agent', label: { ns: 'contacts', key: 'agentName.editAction' }, icon: 'rename' })
   // The agent's archive, as its tab, sidebar row and contacts row name it (session-menu.ts).
-  if (state.canArchive) items.push({ id: 'archive', label: { ns: 'session', key: 'task.archiveTaskTitle' }, icon: 'archive' })
+  if (state.canArchive) items.push({ id: 'archive', label: { ns: 'session', key: 'session.archiveTaskTitle' }, icon: 'archive' })
   if (state.pinnedToSidebar) items.push({ id: 'unpin-from-sidebar', label: messaging('chatList.unpinFromSidebar'), icon: 'sidebar-off', fold: true })
   if (state.canDelete && !state.agent) items.push({ id: 'delete-chat', label: messaging('chatList.clearHistory'), icon: 'trash', danger: true })
   return items

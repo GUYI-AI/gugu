@@ -42,7 +42,7 @@ function extensionSkillRoot(bundle: SessionCapabilityBundle): { root: string; sy
   const root = join(guguHome, 'capability-packages', 'codex', 'skills', fingerprint);
   return {
     root,
-    symlinks: links.map((link) => ({ sourcePath: link.source, path: join(root, link.folder), optionalSource: false })),
+    symlinks: links.map((link, index) => ({ sourcePath: link.source, path: join(root, link.folder), optionalSource: false, skill: skills[index]!.name })),
   };
 }
 

@@ -30,6 +30,14 @@ export const projectSkills = replica({
   read: (_owner: string, hostKey: string, projectId: string): Promise<ProjectFolderReading<ProjectSkill>[]> => libraryHostOf(hostKey).skillLibrary.projectSkills(projectId),
 })
 
+/** One listed skill's SKILL.md (`projectId` '' = a library or App skill), read only: the Skills page shows it in place. */
+export const skillFile = replica({
+  name: 'skillFile',
+  scope: 'device',
+  read: (_owner: string, hostKey: string, dir: string, projectId: string): Promise<string> =>
+    libraryHostOf(hostKey).skillLibrary.readSkill(dir, projectId || undefined),
+})
+
 export const projectMcp = replica({
   name: 'projectMcp',
   scope: 'device',
@@ -44,6 +52,8 @@ export function useSkillLibrary() {
   return {
     list,
     setEnabled: async (id: string, enabled: boolean) => { try { await host.skillLibrary.setEnabled(id, enabled) } finally { refresh() } },
+    /** An Imported source's switch: every agent, or only its own. */
+    setShared: async (group: string, shared: boolean) => { try { await host.skillLibrary.setShared(group, shared) } finally { refresh() } },
     addFolder: async (path: string) => { try { return await host.skillLibrary.addFolder(path) } finally { refresh() } },
     remove: async (id: string) => { try { await host.skillLibrary.remove(id) } finally { refresh() } },
   }

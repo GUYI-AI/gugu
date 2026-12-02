@@ -94,7 +94,7 @@ export function ContextThresholdChoices({ threshold, onCommit, lengths, defaultL
         {error === 'input' && <div role="alert" className={styles.contextThresholdError}>
           {translate('composer.contextThresholdRange', { minimum: formatTokenCount(minimum), maximum: formatExactThreshold(maximum - 1) })}
         </div>}
-        {error === 'save' && <div role="alert" className={styles.contextThresholdError}>{translate('taskError.settingFailedRetry')}</div>}
+        {error === 'save' && <div role="alert" className={styles.contextThresholdError}>{translate('sessionError.settingFailedRetry')}</div>}
         {options.map(value => (
           <button type="button" key={value} disabled={saving} className={styles.contextThresholdOption}
             aria-pressed={current === value} onClick={() => void commit(value)}>

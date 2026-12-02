@@ -43,16 +43,16 @@ export function resolveComposerTargetEfforts(
  */
 const EFFORT_LABEL_KEYS = {
   // Pi calls the zero-effort rung `off`; its meaning is the same as the product's `none` label.
-  off: ['taskConfig.effortNone', 'taskConfig.effortNoneHint'],
-  none: ['taskConfig.effortNone', 'taskConfig.effortNoneHint'],
-  minimal: ['taskConfig.effortMinimal', 'taskConfig.effortMinimalHint'],
-  low: ['taskConfig.effortLow', 'taskConfig.effortLowHint'],
-  medium: ['taskConfig.effortMedium', 'taskConfig.effortMediumHint'],
-  high: ['taskConfig.effortHigh', 'taskConfig.effortHighHint'],
-  xhigh: ['taskConfig.effortXhigh', 'taskConfig.effortXhighHint'],
-  max: ['taskConfig.effortMax', 'taskConfig.effortMaxHint'],
-  ultra: ['taskConfig.effortUltra', 'taskConfig.effortUltraHint'],
-  ultracode: ['taskConfig.effortUltracode', 'taskConfig.effortUltracodeHint'],
+  off: ['sessionSettings.effortNone', 'sessionSettings.effortNoneHint'],
+  none: ['sessionSettings.effortNone', 'sessionSettings.effortNoneHint'],
+  minimal: ['sessionSettings.effortMinimal', 'sessionSettings.effortMinimalHint'],
+  low: ['sessionSettings.effortLow', 'sessionSettings.effortLowHint'],
+  medium: ['sessionSettings.effortMedium', 'sessionSettings.effortMediumHint'],
+  high: ['sessionSettings.effortHigh', 'sessionSettings.effortHighHint'],
+  xhigh: ['sessionSettings.effortXhigh', 'sessionSettings.effortXhighHint'],
+  max: ['sessionSettings.effortMax', 'sessionSettings.effortMaxHint'],
+  ultra: ['sessionSettings.effortUltra', 'sessionSettings.effortUltraHint'],
+  ultracode: ['sessionSettings.effortUltracode', 'sessionSettings.effortUltracodeHint'],
 } as const satisfies Record<string, readonly [SessionMessageLookupKey, SessionMessageLookupKey]>;
 
 /**

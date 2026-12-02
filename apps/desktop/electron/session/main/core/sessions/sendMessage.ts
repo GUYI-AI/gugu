@@ -865,8 +865,8 @@ export async function drainAllSessionMessageOutboxes(): Promise<void> {
   const targets = rows.filter((row) => !row.archivedAt && row.runtime !== 'acp');
   await Promise.all(targets.map((row) => sessionBootTasks.run('outbox-drain', row.id, async () => {
     try {
-      const task = db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, row.id)).get();
-      if (!task?.config || !nextPendingSessionMessage(task.config)) return;
+      const session = db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, row.id)).get();
+      if (!session?.config || !nextPendingSessionMessage(session.config)) return;
       await drainSessionMessageOutbox({ projectId: row.projectId, sessionId: row.id });
     } catch (error) {
       // Archival may win after selection; this is not a boot failure. Restore owns the next drain.
@@ -896,9 +896,9 @@ export function claimInterruptedDispatches(): number {
   let claimed = 0;
   for (const row of rows) {
     const result = sessionBootTasks.runSync('dispatch-recovery', row.id, () => db.transaction((tx) => {
-      let taskClaimed = 0;
-      const task = tx.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, row.id)).get();
-    for (const messageId of (task?.config?.messageOutbox ?? []).filter((message) => message.state === 'dispatching').map((message) => message.id)) {
+      let sessionClaimed = 0;
+      const session = tx.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, row.id)).get();
+    for (const messageId of (session?.config?.messageOutbox ?? []).filter((message) => message.state === 'dispatching').map((message) => message.id)) {
       const [receipt] = tx
         .select({ id: messages.id, metadata: messages.metadata })
         .from(messages)
@@ -915,9 +915,9 @@ export function claimInterruptedDispatches(): number {
         .set({ metadata: JSON.stringify({ ...parsed, state: 'outcome-unknown' }) })
         .where(eq(messages.id, messageId))
         .run();
-      taskClaimed += 1;
+      sessionClaimed += 1;
     }
-      return taskClaimed;
+      return sessionClaimed;
     }));
     claimed += result ?? 0;
   }
