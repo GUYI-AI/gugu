@@ -17,7 +17,7 @@ import { busyForVersionSwitch, parseAgentStatusView } from '../../../../packages
 import type { Hold } from '../../../../packages/core/src/local/session-life/types'
 import type { EditorBufferService } from '../../../../apps/desktop/electron/session/main/core/editor/editor-buffer-service'
 import * as installs from '../../../../apps/desktop/electron/session/main/core/agents/install-progress-ledger'
-import type { emdashSessionpageSessionFacts, sessionpageSessionDigest } from '../../../../apps/desktop/electron/session/main/embedded-boot'
+import type { emdashSessionpageSessionFacts, onSessionsGone, sessionpageSessionDigest } from '../../../../apps/desktop/electron/session/main/embedded-boot'
 
 vi.mock('../../../../packages/core/src/cloud/remoteTunnel', () => ({ tunnelRelayUp: () => false, tunnelActiveAt: () => null }))
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }))
@@ -51,6 +51,12 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   const registered = vi.fn(() => presenceProbe?.registered?.())
   const delivery = vi.fn(() => presenceProbe?.deliveryReady?.())
   const paneRelay = vi.fn()
+  const closeCheckPages = vi.fn()
+  const forgetSessionStatus = vi.fn()
+  const noteAgentEvent = vi.fn()
+  const notifyExtensionAgentsChanged = vi.fn()
+  const checkpoint = vi.fn(async () => {})
+  const agentHooks: Array<(event: { type: string; sessionId: string }) => void> = []
   const statusHooks: Array<(event: unknown) => void> = []
   const sessionHooks = new Map<string, (id: string) => void>()
   const rows: Record<string, Array<{ id: string }>> = { sessions: [], projects: [] }
@@ -107,8 +113,18 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     '@main/core/sessions/session-deferred-messages': { claimInterruptedDeferredMessages: fault('deferred'), installDeferredMessageDelivery: delivery },
     '@main/core/agent-hooks/presence-interrupt': { reconcileSurvivorsWithPresence: (names: ReadonlySet<string>) => presenceProbe?.reconciliation(names) ?? Promise.resolve() },
     '@main/core/agent-status/agent-status-writer': { agentStatusWriter: {
-      initialize: noop, forget: noop, settleAfterRestart: presenceProbe?.settleAfterRestart ?? fault('status'),
+      initialize: noop, forget: forgetSessionStatus, settleAfterRestart: presenceProbe?.settleAfterRestart ?? fault('status'),
       on: (_name: string, callback: (event: unknown) => void) => { statusHooks.push(callback); return () => {} },
+    } },
+    '@main/core/acp/emdash-platform-injector': { checkpointEmdashPlatformSession: checkpoint },
+    '@main/core/extensions/extension-check': { closeCheckPages },
+    '@main/core/extensions/extension-agents': { heardAgentEvent: noteAgentEvent },
+    '@main/core/extensions/extension-bridge': { notifyExtensionAgentsChanged },
+    '@main/core/agent-hooks/agent-hook-service': { agentHookService: new Proxy({
+      on: (_name: string, callback: (event: { type: string; sessionId: string }) => void) => { agentHooks.push(callback); return () => {} },
+    }, { get: (target, key) => key === 'on' ? target.on : stub[key as string] }) },
+    '@main/core/projects/project-events': { projectEvents: {
+      on: (name: string, callback: (id: string) => void) => { sessionHooks.set(name, callback); return () => {} },
     } },
     '@main/core/sessions/session-events': { sessionEvents: {
       on: (name: string, callback: (id: string) => void) => { sessionHooks.set(name, callback); return () => {} },
@@ -161,6 +177,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   const module = { exports: {} as {
     bootSessionHostCore: (options: unknown) => Promise<void>
     bootEmdashModule: (ipcMain: unknown, discovery?: unknown) => Promise<void>
+    onSessionsGone: typeof onSessionsGone
     sessionpageBootFailures: () => unknown[]
     sessionpageVersionSwitchActivity: () => { busy: boolean; busyAgents: number }
     emdashSessionpageSessionFacts: typeof emdashSessionpageSessionFacts
@@ -175,6 +192,8 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     await presenceProbe?.inspect?.(registered, delivery)
     await booting
     return { paneRelay, tasks, registered, statusHooks, sessionHooks, rows, states, pending, lifeRows,
+      closeCheckPages, forgetSessionStatus, noteAgentEvent, notifyExtensionAgentsChanged, checkpoint, agentHooks,
+      onSessionsGone: module.exports.onSessionsGone,
       activity: module.exports.sessionpageVersionSwitchActivity, readFailures: module.exports.sessionpageBootFailures,
       failures: module.exports.sessionpageBootFailures(), readFacts: module.exports.emdashSessionpageSessionFacts,
       digest: module.exports.sessionpageSessionDigest,
@@ -297,6 +316,30 @@ describe('real session host boot entry', () => {
       })
       expect(order.at(-1)).toBe('maintenance:false')
     } finally { discovery.resolve() }
+  })
+  it('publishes archive and project removal even when a host subscriber throws', async () => {
+    const f = await boot('')
+    f.onSessionsGone(() => { throw new Error('subscriber failed') })
+    const notified = vi.fn()
+    const unsubscribe = f.onSessionsGone(notified)
+    f.sessionHooks.get('session:archived')!('archived-task')
+    expect(notified).toHaveBeenCalledExactlyOnceWith({ sessionId: 'archived-task' })
+    unsubscribe()
+    f.sessionHooks.get('project:deleted')!('removed-project')
+    expect(notified).toHaveBeenCalledOnce()
+    expect(f.closeCheckPages.mock.calls).toEqual([[{ sessionId: 'archived-task' }], [{ projectId: 'removed-project' }]])
+    expect(f.forgetSessionStatus.mock.calls).toEqual(f.closeCheckPages.mock.calls)
+  })
+
+  it('checkpoints stop and error on headless hosts and also forwards all agent events to desktop apps', async () => {
+    for (const desktop of [false, true]) {
+      const f = await boot('', false, undefined, desktop)
+      const events = [{ type: 'start', sessionId: 'started' }, { type: 'stop', sessionId: 'stopped' }, { type: 'error', sessionId: 'failed' }]
+      for (const event of events) for (const tap of f.agentHooks) tap(event)
+      expect(f.checkpoint.mock.calls).toEqual([['stopped'], ['failed']])
+      expect(f.noteAgentEvent.mock.calls).toEqual(desktop ? events.map(event => [event]) : [])
+      expect(f.notifyExtensionAgentsChanged.mock.calls).toEqual(desktop ? events.map(event => [event.sessionId]) : [])
+    }
   })
   it('keeps a new host busy during runtime installation before any session exists', async () => {
     const result = await boot('')
