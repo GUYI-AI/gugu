@@ -45,6 +45,9 @@ type MemberCells<Group extends LiveModelDef> = {
   >;
 };
 
+type MemberCell<Group extends LiveModelDef> = MemberCells<Group>[keyof MemberCells<Group>];
+type MemberState<Group extends LiveModelDef> = ReplicaInstance<Group>['states'][keyof LiveModelStates<Group>];
+
 export class OptimisticLiveModel<Group extends LiveModelDef> {
   readonly values: OptimisticLiveModelValues<Group>;
   readonly mutations: OptimisticLiveModelMutations<Group>;
@@ -71,7 +74,7 @@ export class OptimisticLiveModel<Group extends LiveModelDef> {
   }
 
   get isPending(): boolean {
-    return Object.values(this.cells).some((cell) => cell.isPending);
+    return Object.values<MemberCell<Group>>(this.cells).some((cell) => cell.isPending);
   }
 
   async dispose(): Promise<void> {
@@ -81,7 +84,7 @@ export class OptimisticLiveModel<Group extends LiveModelDef> {
 
   private async bindAuthoritativeState(binding: ReplicaInstance<Group>): Promise<void> {
     await binding.ready;
-    for (const [name, state] of Object.entries(binding.states)) {
+    for (const [name, state] of Object.entries<MemberState<Group>>(binding.states)) {
       const cell = this.cells[name as keyof LiveModelStates<Group>];
       if (!cell) continue;
       cell.onAuthoritative(state.current(), { kind: 'seed' });
@@ -182,7 +185,7 @@ function createValues<Group extends LiveModelDef>(
   cells: MemberCells<Group>
 ): OptimisticLiveModelValues<Group> {
   const values: Record<string, unknown> = {};
-  for (const [name, cell] of Object.entries(cells)) {
+  for (const [name, cell] of Object.entries<MemberCell<Group>>(cells)) {
     Object.defineProperty(values, name, {
       enumerable: true,
       get: () => cell.value,
@@ -260,5 +263,5 @@ function addMutationId(input: unknown, mutationId: string): Record<string, unkno
 }
 
 function rollback<Group extends LiveModelDef>(cells: MemberCells<Group>, mutationId: string): void {
-  for (const cell of Object.values(cells)) cell.rollback(mutationId);
+  for (const cell of Object.values<MemberCell<Group>>(cells)) cell.rollback(mutationId);
 }

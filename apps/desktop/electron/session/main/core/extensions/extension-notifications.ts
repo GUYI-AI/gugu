@@ -236,14 +236,16 @@ function showSystemBanner(
 let notifier: ReturnType<typeof createExtensionNotifier> | null = null;
 
 /** The live path: the bridge's `notify` verb lands here. */
-export async function showExtensionNotification(input: { extensionId: string; request: Record<string, unknown> }): Promise<{ shown: true }> {
+export async function showExtensionNotification(
+  input: { extensionId: string; request: Record<string, unknown> },
+  deliver: ExtensionNotifierDeps['deliver'],
+): Promise<{ shown: true }> {
   if (!notifier) {
-    const [{ extensionsService }, { appSettingsService }, { focusAppFromNotification }, bridge, orchestration, { log }, { agentSessionContext }, { actInWindow }, files, { systemNotificationsUsable }] =
+    const [{ extensionsService }, { appSettingsService }, { focusAppFromNotification }, orchestration, { log }, { agentSessionContext }, { actInWindow }, files, { systemNotificationsUsable }] =
       await Promise.all([
         import('./extensions-root'),
         import('@main/core/settings/settings-service'),
         import('@main/core/agent-hooks/notification'),
-        import('./extension-bridge'),
         import('@main/core/sessions/session-orchestration'),
         import('@main/lib/logger'),
         import('./extension-agent-context'),
@@ -282,9 +284,7 @@ export async function showExtensionNotification(input: { extensionId: string; re
           await actInWindow({ kind: 'openChatFile', chatId: target.file.chat ?? (await files.chatOfItem(target.file.id)), itemId: target.file.id });
         }
       },
-      deliver: (id, event, opened) => {
-        bridge.deliverToExtension(id, event, opened);
-      },
+      deliver,
       onError: (message, error) => log.warn(`extension banner: ${message}`, { error: String(error) }),
       now: () => Date.now(),
     });

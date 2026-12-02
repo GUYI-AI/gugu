@@ -134,7 +134,7 @@ interface SessionpageAgentIpcDeps {
   localDeviceId: () => Promise<string | null>
   /** Getter: a main.ts `let`, assigned when the device runtime host starts. */
   deviceRuntimeHost: () => DeviceRuntimeHost | null
-  desktopAuthProvider: () => RuntimeAuthProvider
+  readAuth: () => Promise<RuntimeAuth | null>
 }
 
 /** Session readiness, platform recovery retry, the agent status feed and opening an agent's file. */
@@ -146,7 +146,7 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
     kickInboxForAgent,
     localDeviceId,
     deviceRuntimeHost,
-    desktopAuthProvider,
+    readAuth,
   } = deps
   ipcMain.handle('sessionpage:agent-context', async (_event, agentUserId: unknown) => {
     const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
@@ -203,7 +203,7 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
     const local = agents.filter(row => row?.deviceId === deviceId)
     if (!local.length) return {}
     const lease = deviceRuntimeHost()?.getRuntimeLease()
-    const auth = await desktopAuthProvider().getAuth()
+    const auth = await readAuth()
     if (!lease || lease.deviceId !== deviceId || !auth || auth.userId !== lease.ownerId) throw new Error('Local agent host is not ready')
     const resolve = createDeviceCommandHoldingResolver({
       client: makeIdentityClient(auth.accessToken) as unknown as DeviceRuntimeIdentityClient,

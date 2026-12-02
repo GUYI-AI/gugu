@@ -1,8 +1,3 @@
-/** The captured 388-entry / 169,103-token request puts 120k at roughly 275 entries. */
-const ASSISTANT_IDLE_COMPACT_TOKENS = 120_000;
-/** Run before the cloud host's ordinary idle suspension, without waking it for maintenance. */
-const ASSISTANT_IDLE_COMPACT_MS = 60_000;
-
 /**
  * #3005 Claude Code's own idle compaction, which its stream-json/ACP mode never runs: before the one-hour prompt
  * cache expires. 50 min idle, and no compaction once the last real request is over 55 min old: the compaction
@@ -21,16 +16,12 @@ export interface IdleCompactionPolicy {
   delayMs: number;
   minTokens: number;
   /**
-   * `idle`: count from when the session was seen idle (the assistant's host-suspension race).
+   * `idle`: count from when the session was seen idle.
    * `lastWork`: count from the end of the last live model cycle — the prompt cache is refreshed by the last
    * request, so a session reopened from history (no live work yet) is never compacted on a cold cache.
    */
   anchor: 'idle' | 'lastWork';
 }
-
-export const ASSISTANT_IDLE_COMPACTION: IdleCompactionPolicy = {
-  delayMs: ASSISTANT_IDLE_COMPACT_MS, minTokens: ASSISTANT_IDLE_COMPACT_TOKENS, anchor: 'idle',
-};
 
 export function claudeCacheIdleCompaction(minTokens = CLAUDE_CACHE_IDLE_COMPACT_TOKENS): IdleCompactionPolicy {
   return { delayMs: CLAUDE_CACHE_IDLE_COMPACT_MS, minTokens, anchor: 'lastWork' };
@@ -55,8 +46,8 @@ export class IdleCompaction {
   constructor(
     private readonly read: () => IdleCompactionState,
     private readonly compact: () => Promise<void>,
-    private readonly failed: (error: unknown) => void = () => undefined,
-    private readonly policy: IdleCompactionPolicy = ASSISTANT_IDLE_COMPACTION,
+    private readonly failed: (error: unknown) => void,
+    private readonly policy: IdleCompactionPolicy,
   ) {}
 
   update(): void {

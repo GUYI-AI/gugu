@@ -64,7 +64,7 @@ vi.mock('@main/core/sessions/session-family', () => ({
 vi.mock('../../../../../src/components/session-watch/sessionpage-rpc', () => ({ appCallOn: (_device: string, caller: unknown, action: unknown) => across(caller, action) }));
 
 const { readAppFile, writeAppFileText } = await import('./app-files');
-const { answerAppCall } = await import('./app-programs-elsewhere');
+const { answerAppCall } = await import('./app-call-from-machine');
 const { parseAgentSessionRequest } = await import('../../../../cross-machine-sessions');
 f.parse = parseAgentSessionRequest as never;
 const { callOnComputer } = await import('../../../../../src/components/appSlot/phoneProgramCall');

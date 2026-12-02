@@ -63,6 +63,21 @@ function summaries(timeline: Timeline, zone: string): Summary[] {
   })
 }
 
+function readHeldSnapshot(cursor: string, held: ReadonlyMap<string, Held>, deps: ActivityQueryDeps,
+  deviceSet: string, q: Pick<z.infer<typeof inputSchema>, 'since' | 'until' | 'time_zone'>,
+  signature: (since: string, until: string, timeZone: string) => string) {
+  let decoded: unknown
+  try { decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString()) } catch { throw new Error('Invalid activity cursor') }
+  const c = z.object({ id: z.string().uuid(), offset: z.number().int().positive() }).strict().parse(decoded)
+  const { id, offset } = c
+  const previous = held.get(id)
+  if (!previous || previous.scope !== deps.scope || previous.deviceSet !== deviceSet
+    || previous.signature !== signature(q.since ?? previous.since, q.until ?? previous.until, q.time_zone ?? previous.zone)) {
+    throw new Error('Activity cursor expired or does not match this caller, device set or query; start a new query')
+  }
+  return { id, offset, snapshot: previous }
+}
+
 /** A complete metadata read precedes session pagination. Raw events are opt-in;
  * coverage gaps and device failures remain visible on every summary page. */
 export function createActivitySummaryQuery(options: { now?: () => number; timeZone?: () => string; timeoutMs?: number } = {}) {
@@ -84,16 +99,7 @@ export function createActivitySummaryQuery(options: { now?: () => number; timeZo
     for (const [id, value] of held) if (value.expires <= now()) held.delete(id)
     let id: string, offset = 0, snapshot: Held
     if (cursor) {
-      let decoded: unknown
-      try { decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString()) } catch { throw new Error('Invalid activity cursor') }
-      const c = z.object({ id: z.string().uuid(), offset: z.number().int().positive() }).strict().parse(decoded)
-      id = c.id; offset = c.offset
-      const previous = held.get(id)
-      if (!previous || previous.scope !== deps.scope || previous.deviceSet !== deviceSet
-        || previous.signature !== signature(q.since ?? previous.since, q.until ?? previous.until, q.time_zone ?? previous.zone)) {
-        throw new Error('Activity cursor expired or does not match this caller, device set or query; start a new query')
-      }
-      snapshot = previous
+      ({ id, offset, snapshot } = readHeldSnapshot(cursor, held, deps, deviceSet, q, signature))
     } else {
       const at = now()
       const query = activityQuerySchema.parse({ session_id: q.session_id, project_id: q.project_id,

@@ -15,7 +15,7 @@ export function formatNumber(value: number, options: Intl.NumberFormatOptions | 
 
 // JSON only represents plain enumerable data. Let Intl itself read inherited, hidden or dynamic options.
 function optionsCacheKey(options: object): string | null {
-  const prototype = Object.getPrototypeOf(options);
+  const prototype: unknown = Object.getPrototypeOf(options);
   if (prototype !== Object.prototype && prototype !== null) return null;
   for (const descriptor of Object.values(Object.getOwnPropertyDescriptors(options))) {
     if (!descriptor.enumerable || !('value' in descriptor)) return null;

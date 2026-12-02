@@ -26,8 +26,8 @@ import { listDevicesOnceIdentified } from '../lib/listDevicesOnceIdentified'
 import { CloudComputerWakeError } from '@gugu/core/cloud/cloudComputer'
 import { wakeAndWaitOnline } from '../lib/cloudComputer'
 import { reconnectMachine } from '../session/renderer/lib/machine-clients'
-import { isAssistantHome } from '../lib/assistantHome'
-import { useAssistantName } from './useAssistantHomeLabel'
+import { isCloudComputer } from '../lib/cloudComputerDevice'
+import { useCloudComputerName } from './useCloudComputerName'
 import {
   CloudComputerWakeFailed,
   installRemoteHostsBridge,
@@ -59,7 +59,7 @@ export function useRemoteHostsBridge(
     window.addEventListener('gugu:cloud-version-matched', ready)
     return () => window.removeEventListener('gugu:cloud-version-matched', ready)
   }, [])
-  const homeName = useAssistantName()
+  const homeName = useCloudComputerName()
   // This desktop's SSH machines; null = not read yet: each link is not known (remoteLinkFacts), nothing is asked.
   const sshMachines = useSshMachineIds()
   // 离线的 SSH 机器:这个账号在那台机器上的登录还在不在(侧栏与会话里说「登录已失效」而不只是「离线」)。
@@ -85,7 +85,7 @@ export function useRemoteHostsBridge(
           id: device.device_id,
           machineId: device.machine_id,
           ...(machineKeyOf(device) === currentMachineKey ? { isCurrentMachine: true as const } : {}),
-          label: isAssistantHome(device, homeId) ? homeName : device.label,
+          label: isCloudComputer(device, homeId) ? homeName : device.label,
           ...remoteLinkFacts(device.device_id, sshMachines, reportedSshUpdate(device, linkProblems.get(device.device_id) ?? null), device.is_online),
           platform: device.platform,
           lastSeenAt: device.last_seen_at || null,
@@ -104,7 +104,7 @@ export function useRemoteHostsBridge(
           notices: serverMachineNotices(device.capabilities),
           ...(device.capabilities?.server_update ? { serverUpdate: device.capabilities.server_update } : {}),
           ...(device.cloud_computer ? { cloudComputer: device.cloud_computer } : {}),
-          ...(isAssistantHome(device, homeId) ? { assistantHome: true as const } : {}),
+          ...(isCloudComputer(device, homeId) ? { cloudComputerHost: true as const } : {}),
           ...(device.projects ? { projects: device.projects } : {}),
           ...(device.projects_error ? { projectsError: device.projects_error } : {}),
           ...(device.capabilities?.home_dir ? { homeDir: device.capabilities.home_dir } : {}),

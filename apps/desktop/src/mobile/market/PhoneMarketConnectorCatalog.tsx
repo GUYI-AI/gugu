@@ -1,22 +1,23 @@
 import { useState, type ReactNode } from 'react'
+import '@/lib/connection-copy'
 import { useTranslation } from 'react-i18next'
-import type { AssistantConnectedApp } from '@/components/assistant/assistant-app-connections'
-import { connectedAppsCatalog, type AppCategoryId } from '@/components/assistant/connected-app-catalog'
-import { AppConnectionListPlaceholder } from '@/components/assistant/AppConnectionHero'
+import type { ConnectedApp } from '@/components/connections/connected-apps'
+import { connectedAppsCatalog, type AppCategoryId } from '@/components/connections/connected-app-catalog'
+import { AppConnectionListPlaceholder } from '@/components/connections/AppConnectionHero'
 import { SettingsNote } from '@/components/settings/SettingsPrimitives'
 import { PhoneMarketAction, PhoneMarketFilters, PhoneMarketRow } from './PhoneMarketList'
 
 export type PhoneConnectorCatalogMode = 'market' | 'installed'
 
 export function PhoneMarketConnectorCatalog({ apps, connectionKnown, mode, open, icon }: {
-  apps: readonly AssistantConnectedApp[]
+  apps: readonly ConnectedApp[]
   connectionKnown: boolean
   mode: PhoneConnectorCatalogMode
-  open?: (app: AssistantConnectedApp) => void
-  icon: (app: AssistantConnectedApp, size: number) => ReactNode
+  open?: (app: ConnectedApp) => void
+  icon: (app: ConnectedApp, size: number) => ReactNode
 }) {
   const { t, i18n } = useTranslation('main')
-  const { t: assistant } = useTranslation('assistant')
+  const { t: assistant } = useTranslation('connections')
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<'all' | AppCategoryId>('all')
   const catalog = connectedAppsCatalog(apps, { tab: 'all', query: '', category: null }, i18n.language)

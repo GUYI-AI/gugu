@@ -147,7 +147,7 @@ function describeStartupExit({ exitCode, signal }: PtyExitInfo, providerSessionI
 }
 
 function notifySessionpageEndedFromExit(sessionId: string): void {
-  void notifyGuguPtySessionpageEnded(sessionId).catch((error) => {
+  void notifyGuguPtySessionpageEnded(sessionId).catch((error: unknown) => {
     log.error('LocalSessionProvider: session-page teardown failed after PTY exit', {
       sessionId,
       error: String(error),
@@ -1098,7 +1098,7 @@ export class LocalSessionProvider implements SessionProvider {
               });
             }
           },
-          (error) => {
+          (error: unknown) => {
             log.error('LocalSessionProvider: startup turn delivery failed', {
               sessionId: session.id,
               providerId: session.providerId,
@@ -1345,7 +1345,7 @@ export class LocalSessionProvider implements SessionProvider {
   }): void {
     setTimeout(() => {
       this.startSessionInternal(session, initialSize, true, undefined, true).catch(
-        (e) => {
+        (e: unknown) => {
           log.error('LocalSessionProvider: replacement failed', {
             sessionId: session.id,
             error: String(e),

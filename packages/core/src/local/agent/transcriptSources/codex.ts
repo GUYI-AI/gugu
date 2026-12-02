@@ -132,16 +132,30 @@ function failedFromOutput(payload: Record<string, unknown>): boolean {
   return false
 }
 
+/** A response_item message: user or assistant text (developer/system turns are injected runtime context). */
+function readMessageItem(payload: Record<string, unknown>): CodexRecordItem | null {
+  const role = payload.role
+  if (role !== 'user' && role !== 'assistant') return null // developer/system 位是注入的运行时上下文
+  const text = blockTexts(payload.content).join('\n')
+  if (text.trim().length === 0) return null
+  const id = nonEmptyString(payload.id)
+  return role === 'assistant' || isUserText(text) ? { kind: 'text', role, text, ...(id ? { id } : {}) } : null
+}
+
+/** A response_item function or custom tool call; an MCP tool gets its `mcp__<server>__<tool>` title. */
+function readToolCallItem(payload: Record<string, unknown>): CodexRecordItem | null {
+  const id = nonEmptyString(payload.call_id)
+  const bare = nonEmptyString(payload.name)
+  // An MCP tool is recorded as `namespace: "mcp__<server>"` + its bare name; `mcp__<server>__<tool>` is the title shape the reducer reads as MCP.
+  const namespace = nonEmptyString(payload.namespace)
+  const name = bare && namespace?.startsWith('mcp__') ? `${namespace}__${bare}` : bare
+  return id && name ? { kind: 'tool_call', id, name, input: payload.arguments ?? payload.input, ...(namespace === 'collaboration' ? { namespace } : {}) } : null
+}
+
 function readResponseItem(payload: Record<string, unknown>): CodexRecordItem | null {
   switch (payload.type) {
-    case 'message': {
-      const role = payload.role
-      if (role !== 'user' && role !== 'assistant') return null // developer/system 位是注入的运行时上下文
-      const text = blockTexts(payload.content).join('\n')
-      if (text.trim().length === 0) return null
-      const id = nonEmptyString(payload.id)
-      return role === 'assistant' || isUserText(text) ? { kind: 'text', role, text, ...(id ? { id } : {}) } : null
-    }
+    case 'message':
+      return readMessageItem(payload)
     case 'reasoning': {
       // 摘要是 `summary_text` 块，原文是 `reasoning_text` 块；`encrypted_content` 不进任何一组。
       const text = codexReasoningText(blockTexts(payload.summary), blockTexts(payload.content))
@@ -149,14 +163,8 @@ function readResponseItem(payload: Record<string, unknown>): CodexRecordItem | n
       return text ? { kind: 'thinking', text, ...(id ? { id } : {}) } : null
     }
     case 'function_call':
-    case 'custom_tool_call': {
-      const id = nonEmptyString(payload.call_id)
-      const bare = nonEmptyString(payload.name)
-      // An MCP tool is recorded as `namespace: "mcp__<server>"` + its bare name; `mcp__<server>__<tool>` is the title shape the reducer reads as MCP.
-      const namespace = nonEmptyString(payload.namespace)
-      const name = bare && namespace?.startsWith('mcp__') ? `${namespace}__${bare}` : bare
-      return id && name ? { kind: 'tool_call', id, name, input: payload.arguments ?? payload.input, ...(namespace === 'collaboration' ? { namespace } : {}) } : null
-    }
+    case 'custom_tool_call':
+      return readToolCallItem(payload)
     case 'function_call_output':
     case 'custom_tool_call_output': {
       const callId = nonEmptyString(payload.call_id)
@@ -217,21 +225,24 @@ export function readCodexRecord(entry: Record<string, unknown>): CodexRecord {
   }
   const failure = record.end === 'failed' ? asRecord(payload?.error)?.message : undefined
   if (typeof failure === 'string' && failure.trim()) record.failure = failure
-  if (event === 'item_completed') {
-    const item = asRecord(payload?.item)
-    if (item?.type === 'FileChange') record.item = readFileChange(item)
-    if (item?.type === 'McpToolCall') record.item = readMcpCall(item)
-    if (item?.type === 'ContextCompaction' && typeof item.id === 'string' && item.id) record.item = { kind: 'compaction', id: item.id }
-    if ((item?.type === 'AgentMessage' || item?.type === 'Reasoning') && typeof item.id === 'string' && item.id) record.completedOutput = item.id
-    if (item?.type === 'UserMessage' && typeof item.id === 'string' && item.id) record.completedInput = item.id
-    if (item?.type === 'SubAgentActivity' && typeof item.agent_thread_id === 'string' && typeof item.agent_path === 'string' && typeof item.id === 'string') {
-      record.item = { kind: 'subagent', id: item.id, threadId: item.agent_thread_id, name: item.agent_path, activity: String(item.kind) }
-    }
-  }
+  if (event === 'item_completed') readCompletedItem(record, payload)
   if (entry.type === 'session_meta' && payload) {
     record.meta = { providerSessionId: nonEmptyString(payload.id), cwd: nonEmptyString(payload.cwd), sidechain: isCodexSubagent(payload) }
   }
   return record
+}
+
+/** event_msg/item_completed: the native items, and the completed input/output ids, the model history cannot express. */
+function readCompletedItem(record: CodexRecord, payload: Record<string, unknown> | null): void {
+  const item = asRecord(payload?.item)
+  if (item?.type === 'FileChange') record.item = readFileChange(item)
+  if (item?.type === 'McpToolCall') record.item = readMcpCall(item)
+  if (item?.type === 'ContextCompaction' && typeof item.id === 'string' && item.id) record.item = { kind: 'compaction', id: item.id }
+  if ((item?.type === 'AgentMessage' || item?.type === 'Reasoning') && typeof item.id === 'string' && item.id) record.completedOutput = item.id
+  if (item?.type === 'UserMessage' && typeof item.id === 'string' && item.id) record.completedInput = item.id
+  if (item?.type === 'SubAgentActivity' && typeof item.agent_thread_id === 'string' && typeof item.agent_path === 'string' && typeof item.id === 'string') {
+    record.item = { kind: 'subagent', id: item.id, threadId: item.agent_thread_id, name: item.agent_path, activity: String(item.kind) }
+  }
 }
 
 export const codexTranscriptSource: JsonlTranscriptSourceSpec = {

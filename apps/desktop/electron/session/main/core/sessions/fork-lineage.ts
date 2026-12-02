@@ -1,4 +1,4 @@
-import { createReadStream } from 'node:fs';
+import { createReadStream, type Dirent } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -34,7 +34,7 @@ export type SessionTranscriptFile = {
 /** List `<uuid>.jsonl` session transcript files in a Claude project dir — names only, no
  * stat. A missing dir means no Claude sessions ran in this workspace yet — normal. */
 export async function listProviderSessionTranscriptFiles(dir: string): Promise<SessionTranscriptFile[]> {
-  let entries;
+  let entries: Dirent[];
   try {
     entries = await readdir(dir, { withFileTypes: true });
   } catch (error) {

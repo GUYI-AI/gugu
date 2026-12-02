@@ -3,6 +3,7 @@ import { eq, like } from 'drizzle-orm';
 import type { AppDb } from '@main/db/client';
 import { providerAccounts, sessions, automations, kv, appSettings } from '@main/db/schema';
 import { customModelOptionId, customModelRefFromOption, type ModelProtocol } from '@gugu/session-core/models/custom-model';
+import type { NewSessionMemory } from '@shared/core/app-settings';
 
 /** The released connection declarations, retained only to interpret old records. */
 const legacyEndpoints: Record<string, { protocol: ModelProtocol; baseUrl?: string }> = {
@@ -128,10 +129,10 @@ export function migrateCustomModels(database: AppDb, vendorKeyProviders: Readonl
         }
         const memory = tx.select().from(appSettings).where(eq(appSettings.key, 'newSessionMemory')).get();
         if (memory) {
-          const value = JSON.parse(memory.value);
+          const value: Pick<NewSessionMemory, 'lastStarted'> = JSON.parse(memory.value);
           const last = value.lastStarted;
           if (last?.provider === providerId && !last.platformModel && !customModelRefFromOption(last.model)) {
-            value.lastStarted.model = customModelOptionId({ connectionId: id, modelId: legacyModelId(last.model, listed, harnessDefault) });
+            value.lastStarted!.model = customModelOptionId({ connectionId: id, modelId: legacyModelId(last.model, listed, harnessDefault) });
             tx.update(appSettings).set({ value: JSON.stringify(value) }).where(eq(appSettings.key, memory.key)).run();
           }
         }
@@ -147,7 +148,7 @@ export function migrateCustomModels(database: AppDb, vendorKeyProviders: Readonl
       if (model) tx.update(automations).set({ agentConfig: { ...automation.agentConfig!, model } }).where(eq(automations.id, automation.id)).run();
     }
     const memory = tx.select().from(appSettings).where(eq(appSettings.key, 'newSessionMemory')).get();
-    const value = memory && JSON.parse(memory.value);
+    const value: Pick<NewSessionMemory, 'lastStarted'> = memory && JSON.parse(memory.value);
     const model = misread.get(value?.lastStarted?.model ?? '');
     if (model) tx.update(appSettings).set({ value: JSON.stringify({ ...value, lastStarted: { ...value.lastStarted, model } }) }).where(eq(appSettings.key, 'newSessionMemory')).run();
   });

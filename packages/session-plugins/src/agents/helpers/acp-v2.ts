@@ -84,61 +84,7 @@ export function connectStdioAcpV2(
       return { sessionId: response.sessionId, ...setupResponse(response) };
     },
     listSessions: (params) => agent.request(v2.methods.agent.session.list, params),
-    async prompt(params, dispatch) {
-      const request = agent.request(v2.methods.agent.session.prompt, params as v2.PromptRequest);
-      const timeoutMs = dispatch?.admissionTimeoutMs;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let compactionId: string | null = null;
-      let sawCompaction = false;
-      let sawUserEcho = false;
-      let fail!: (error: Error) => void;
-      const deadline = new Promise<never>((_resolve, reject) => { fail = reject; });
-      const arm = () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-          void agent.notify(v2.methods.agent.session.cancel, { sessionId: params.sessionId }).catch(() => undefined);
-          fail(Object.assign(new Error(`Native prompt admission timed out after ${timeoutMs}ms`), { code: 'prompt_admission_timeout' }));
-        }, timeoutMs);
-      };
-      const admission = {
-        sessionId: params.sessionId,
-        observe(event: NormalizedEvent) {
-          if (event.kind === 'message' && event.role === 'user') sawUserEcho = true;
-          if (event.kind === 'compaction') {
-            if (event.status === 'in_progress' && compactionId === null) {
-              compactionId = event.compactionId;
-              sawCompaction = true;
-              clearTimeout(timer);
-            } else if ((event.status === 'completed' || event.status === 'failed') && compactionId === event.compactionId) {
-              compactionId = null;
-              arm();
-            }
-          } else if (compactionId !== null && event.kind === 'agent_state' && event.state === 'idle') {
-            compactionId = null;
-            // The native echo and its correlated RPC receipt may precede/follow idle independently.
-            // An observed echo is not admission; it leaves that decision to the original receipt.
-            if (sawUserEcho) arm();
-            else {
-              clearTimeout(timer);
-              fail(Object.assign(new Error(event.error?.message ?? 'Native turn ended before prompt acceptance'),
-                event.error ?? { code: -32603 }));
-            }
-          }
-        },
-        cancel() {
-          if (sawCompaction) fail(new v2.RequestError(-32800, 'Request cancelled before acceptance'));
-        },
-      };
-      if (timeoutMs !== undefined) { admissions.add(admission); arm(); }
-      try {
-        // A native compaction suspends this same deadline; only its receipt accepts the input.
-        const receipt = await (timeoutMs === undefined ? request : Promise.race([request, deadline]));
-        return { status: 'accepted', requestId: dispatch?.requestId ?? crypto.randomUUID(), ...receipt };
-      } finally {
-        clearTimeout(timer);
-        admissions.delete(admission);
-      }
-    },
+    prompt: (params, dispatch) => promptWithAdmission(agent, admissions, params, dispatch),
     cancel(params) {
       for (const admission of admissions) if (admission.sessionId === params.sessionId) admission.cancel();
       return agent.notify(v2.methods.agent.session.cancel, params);
@@ -165,6 +111,72 @@ export function connectStdioAcpV2(
   const client = toClient(api);
 
   return api;
+}
+
+/** The native prompt request raced against its admission deadline; native compaction suspends the deadline. */
+async function promptWithAdmission(
+  agent: v2.ClientContext,
+  admissions: Set<{ sessionId: string; observe(event: NormalizedEvent): void; cancel(): void }>,
+  params: Parameters<AcpAgentApi['prompt']>[0],
+  dispatch?: Parameters<AcpAgentApi['prompt']>[1],
+): Promise<Awaited<ReturnType<AcpAgentApi['prompt']>>> {
+  const request = agent.request(v2.methods.agent.session.prompt, params as v2.PromptRequest);
+  const timeoutMs = dispatch?.admissionTimeoutMs;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let compactionId: string | null = null;
+  let sawCompaction = false;
+  let sawUserEcho = false;
+  let fail!: (error: Error) => void;
+  const deadline = new Promise<never>((_resolve, reject) => { fail = reject; });
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      void agent.notify(v2.methods.agent.session.cancel, { sessionId: params.sessionId }).catch(() => undefined);
+      fail(Object.assign(new Error(`Native prompt admission timed out after ${timeoutMs}ms`), { code: 'prompt_admission_timeout' }));
+    }, timeoutMs);
+  };
+  const admission = {
+    sessionId: params.sessionId,
+    observe(event: NormalizedEvent) {
+      if (event.kind === 'message' && event.role === 'user') sawUserEcho = true;
+      if (event.kind === 'compaction') {
+        if (event.status === 'in_progress' && compactionId === null) {
+          compactionId = event.compactionId;
+          sawCompaction = true;
+          clearTimeout(timer);
+        } else if ((event.status === 'completed' || event.status === 'failed') && compactionId === event.compactionId) {
+          compactionId = null;
+          arm();
+        }
+      } else if (compactionId !== null && event.kind === 'agent_state' && event.state === 'idle') {
+        compactionId = null;
+        // The native echo and its correlated RPC receipt may precede/follow idle independently.
+        // An observed echo is not admission; it leaves that decision to the original receipt.
+        if (sawUserEcho) arm();
+        else {
+          clearTimeout(timer);
+          fail(turnEndedBeforeAcceptance(event));
+        }
+      }
+    },
+    cancel() {
+      if (sawCompaction) fail(new v2.RequestError(-32800, 'Request cancelled before acceptance'));
+    },
+  };
+  if (timeoutMs !== undefined) { admissions.add(admission); arm(); }
+  try {
+    // A native compaction suspends this same deadline; only its receipt accepts the input.
+    const receipt = await (timeoutMs === undefined ? request : Promise.race([request, deadline]));
+    return { status: 'accepted', requestId: dispatch?.requestId ?? crypto.randomUUID(), ...receipt };
+  } finally {
+    clearTimeout(timer);
+    admissions.delete(admission);
+  }
+}
+
+function turnEndedBeforeAcceptance(event: Extract<NormalizedEvent, { kind: 'agent_state'; state: 'idle' }>) {
+  return Object.assign(new Error(event.error?.message ?? 'Native turn ended before prompt acceptance'),
+    event.error ?? { code: -32603 });
 }
 
 function setupResponse(response: { configOptions?: v2.SessionConfigOption[] | null; availableCommands?: v2.AvailableCommand[] | null; _meta?: Record<string, unknown> | null }) {

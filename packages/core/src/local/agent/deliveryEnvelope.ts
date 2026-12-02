@@ -800,12 +800,7 @@ export function buildAgentDeliveryEnvelope(
   const messageTool = toolNames.message.trim()
   if (!messageTool) throw new Error('delivery tool names must be non-empty')
   const isSessionDirect = delivery?.kind === 'session-direct'
-  // #3934 a group webhook's message has no identity.users sender either: the webhook itself is the sender.
-  const webhookSender = !isSessionDirect && input.senderUserId === null ? input.viaWebhook ?? null : null
-  const systemSender = input.senderUserId === null && !webhookSender && input.contentType === 'system' && !isSessionDirect
-  if (input.senderUserId === null && !systemSender && !webhookSender) {
-    throw new Error('only a system or webhook chat message may omit its sender identity')
-  }
+  const { webhookSender, systemSender } = deliverySenderKind(input, isSessionDirect)
   const chatId = isSessionDirect ? null : input.chatId?.trim() || null
   if (!isSessionDirect && !chatId) throw new Error('chat delivery envelope requires a real chat id')
   // The provider-visible names remain validated at the transport boundary, but tool capability and
@@ -815,6 +810,40 @@ export function buildAgentDeliveryEnvelope(
   const chatAnchor = chatInfo.publicId != null ? String(chatInfo.publicId) : chatId ?? 'absent'
   return renderDeliveryEnvelope({
     route: isSessionDirect ? 'session-direct' : 'chat',
+    ...senderFacts(input, guguIds, webhookSender, systemSender),
+    messageId: encodeTypedId('msg', input.messageId),
+    seq: isSessionDirect ? null : input.seq ?? null,
+    ...(!isSessionDirect && input.contentType === 'widget' && input.widgetId
+      ? { widgetId: input.widgetId } : {}),
+    at: timestamp,
+    ...roomFacts(input, chatInfo, chatId, chatAnchor, isSessionDirect),
+    ...contextFacts(input, guguIds, context, isSessionDirect, systemSender),
+    content: input.content,
+  })
+}
+
+/** Who sent it when there is no identity.users sender: a group webhook or a Gugu system message; anything else throws. */
+function deliverySenderKind(
+  input: AgentDeliveryEnvelopeInput,
+  isSessionDirect: boolean,
+): { webhookSender: { id: string; name: string } | null; systemSender: boolean } {
+  // #3934 a group webhook's message has no identity.users sender either: the webhook itself is the sender.
+  const webhookSender = !isSessionDirect && input.senderUserId === null ? input.viaWebhook ?? null : null
+  const systemSender = input.senderUserId === null && !webhookSender && input.contentType === 'system' && !isSessionDirect
+  if (input.senderUserId === null && !systemSender && !webhookSender) {
+    throw new Error('only a system or webhook chat message may omit its sender identity')
+  }
+  return { webhookSender, systemSender }
+}
+
+/** The sender facts: the shown name, the typed id (or the webhook / system anchor), and the actor kind when known. */
+function senderFacts(
+  input: AgentDeliveryEnvelopeInput,
+  guguIds: Map<string, GuguIdentity>,
+  webhookSender: { id: string; name: string } | null,
+  systemSender: boolean,
+): Pick<DeliveryEnvelopeFacts, 'from' | 'fromId' | 'fromType'> {
+  return {
     // @@@envelope-names (#952 回港 #4282) - lead with the human name; keep gugu:N / 群号 as copy-paste CLI anchors.
     from: webhookSender ? webhookSender.name : systemSender ? 'Gugu' : identityShown(guguIds, input.senderUserId!),
     // A system event or a webhook has no addressable identity.users row. Never fabricate user:null.
@@ -823,11 +852,18 @@ export function buildAgentDeliveryEnvelope(
     ...(webhookSender ? { fromType: 'webhook' as const }
       : !systemSender && guguIds.get(input.senderUserId!)?.isAgent !== undefined
         ? { fromType: guguIds.get(input.senderUserId!)!.isAgent ? 'agent' as const : 'human' as const } : {}),
-    messageId: encodeTypedId('msg', input.messageId),
-    seq: isSessionDirect ? null : input.seq ?? null,
-    ...(!isSessionDirect && input.contentType === 'widget' && input.widgetId
-      ? { widgetId: input.widgetId } : {}),
-    at: timestamp,
+  }
+}
+
+/** The room facts of a chat delivery; a session-direct delivery has none of them. */
+function roomFacts(
+  input: AgentDeliveryEnvelopeInput,
+  chatInfo: ChatEnvelopeInfo,
+  chatId: string | null,
+  chatAnchor: string,
+  isSessionDirect: boolean,
+): Pick<DeliveryEnvelopeFacts, 'chat' | 'sourceLink' | 'chatKind' | 'ownDm' | 'whisperTo' | 'viaApp' | 'thread'> {
+  return {
     chat: isSessionDirect ? null : chatAnchor,
     sourceLink: chatId ? storedMessageLink(chatId, input.messageId) : null,
     chatKind: isSessionDirect ? null : chatInfo.kind,
@@ -836,6 +872,18 @@ export function buildAgentDeliveryEnvelope(
     whisperTo: isSessionDirect || !input.whisperTo?.length ? null : input.whisperTo.map((id) => encodeTypedId('user', id)).join(' '),
     viaApp: isSessionDirect ? null : input.viaApp ?? null,
     thread: isSessionDirect || !input.threadRootId ? null : encodeTypedId('msg', input.threadRootId),
+  }
+}
+
+/** The context facts: listen mode, the quoted message, thread and message context, group rules, and the notice mode. */
+function contextFacts(
+  input: AgentDeliveryEnvelopeInput,
+  guguIds: Map<string, GuguIdentity>,
+  context: NonNullable<Parameters<typeof buildAgentDeliveryEnvelope>[6]>,
+  isSessionDirect: boolean,
+  systemSender: boolean,
+): Pick<DeliveryEnvelopeFacts, 'listenMode' | 'replyTo' | 'threadContext' | 'messageContext' | 'groupRules' | 'mode'> {
+  return {
     listenMode: context.listenMode ?? null,
     replyTo: input.replyTo
       ? {
@@ -851,8 +899,7 @@ export function buildAgentDeliveryEnvelope(
       .filter(Boolean).join('\n') || undefined,
     groupRules: isSessionDirect ? null : context.groupRules ?? null,
     mode: systemSender ? 'notice' : null,
-    content: input.content,
-  })
+  }
 }
 
 /**
@@ -1066,5 +1113,5 @@ function toCdata(value: string): string {
 /** Human DMs use the same manual queue as the project composer; agent communications keep their own admission policy. */
 export function isHumanDmDelivery(text: string): boolean {
   const parts = readDeliveryEnvelope(text)?.segments
-  return !!parts?.length && parts.every(({ facts }) => facts?.route === 'chat' && facts.fromType === 'human' && (facts.chatKind === 'ai' || facts.chatKind === 'dm'))
+  return !!parts?.length && parts.every(({ facts }) => facts?.route === 'chat' && facts.fromType === 'human' && facts.chatKind === 'dm')
 }

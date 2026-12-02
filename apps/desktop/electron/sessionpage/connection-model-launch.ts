@@ -5,8 +5,7 @@ import { pluginRegistry } from '@gugu/session-plugins/agents'
 import { materializeModelCapability, providerDeliversModelViaConfigFile } from '../capability-bundle'
 import type { SessionpagePlatformModel } from './sessionpage-platform-model'
 
-/** A custom provider uses the harness's model writer, without a platform billing lease. */
-export function connectionModelLaunch(input: {
+type ConnectionModelInput = {
   providerId: string
   surface: 'cui' | 'tui'
   name: string
@@ -20,7 +19,35 @@ export function connectionModelLaunch(input: {
   entries?: readonly CustomModelEntry[]
   piProviders?: readonly PiCustomModelProvider[]
   effort?: string
-}): SessionpagePlatformModel {
+}
+
+function declareConnectionCapability(input: ConnectionModelInput, plugin: ReturnType<typeof pluginRegistry.get>,
+  selection: { model: string | undefined; others: string[]; efforts(id: string): ReturnType<typeof customModelEfforts>;
+    reasoningEfforts: ReturnType<typeof customModelEfforts> | null }): SessionModelCapability {
+  const { model, others, efforts, reasoningEfforts } = selection
+  const writer = plugin?.behavior.sessionBundle?.platformModel
+  if (!plugin || plugin.capabilities.sessionBundle.platform.kind !== 'supported' || !writer) {
+    throw new Error(`${input.providerId}: custom models need this harness's model writer`)
+  }
+  const declared = writer.declare({
+    explicitModel: model, requestedEffort: platformArmedEffort(input.effort, reasoningEfforts, reasoningEfforts) ?? undefined, envOverride: () => undefined,
+    platformProvider: { baseUrl: input.endpoint, apiKey: input.apiKey }, platformAccess: null,
+    platformModels: others.length ? others.map((id) => ({ id, displayName: id, reasoningEfforts: efforts(id) })) : undefined,
+    contextWindow: input.capabilities?.contextWindow, callableRoutes: {},
+    protocolEnv: () => { throw new Error(`${input.providerId}: a custom model has no platform protocol environment`) },
+  })
+  return {
+    ...declared, providerName: input.name,
+    ...(input.connectionId ? { customModels: { connectionId: input.connectionId, routeId: input.routeId, entries: input.entries ?? [], piProviders: input.piProviders } } : {}),
+    ...(input.protocol === 'openai-responses' || input.protocol === 'openai-chat-completions' ? { wireProtocol: input.protocol } : {}),
+    ...(input.protocol === 'anthropic-messages' || input.protocol === 'gemini-generate-content'
+      ? { platformSettingsEnv: platformModelAccessEnv(input.protocol, input.endpoint, input.apiKey, input.capabilities?.contextWindow) }
+      : {}),
+  }
+}
+
+/** A custom provider uses the harness's model writer, without a platform billing lease. */
+export function connectionModelLaunch(input: ConnectionModelInput): SessionpagePlatformModel {
   const [model, ...others] = input.models
   const plugin = pluginRegistry.get(input.providerId)
   if (!model && !plugin?.capabilities.sessionBundle.customModel?.modelOptional) throw new Error(`${input.providerId}: the custom connection names no model`)
@@ -28,28 +55,7 @@ export function connectionModelLaunch(input: {
   const efforts = (id: string) => customModelEfforts(input.entries?.find((entry) => entry.id === id), plugin?.capabilities.effort)
   const reasoningEfforts = model ? efforts(model) : null
   const nativeCredentials = input.providerId === 'claude' || input.providerId === 'codex' || input.providerId === 'antigravity' || (input.providerId === 'dsh' && !model)
-  let modelCapability: SessionModelCapability | null = null
-  if (!nativeCredentials) {
-    const writer = plugin?.behavior.sessionBundle?.platformModel
-    if (!plugin || plugin.capabilities.sessionBundle.platform.kind !== 'supported' || !writer) {
-      throw new Error(`${input.providerId}: custom models need this harness's model writer`)
-    }
-    const declared = writer.declare({
-      explicitModel: model, requestedEffort: platformArmedEffort(input.effort, reasoningEfforts, reasoningEfforts) ?? undefined, envOverride: () => undefined,
-      platformProvider: { baseUrl: input.endpoint, apiKey: input.apiKey }, platformAccess: null,
-      platformModels: others.length ? others.map((id) => ({ id, displayName: id, reasoningEfforts: efforts(id) })) : undefined,
-      contextWindow: input.capabilities?.contextWindow, callableRoutes: {},
-      protocolEnv: () => { throw new Error(`${input.providerId}: a custom model has no platform protocol environment`) },
-    })
-    modelCapability = {
-      ...declared, providerName: input.name,
-      ...(input.connectionId ? { customModels: { connectionId: input.connectionId, routeId: input.routeId, entries: input.entries ?? [], piProviders: input.piProviders } } : {}),
-      ...(input.protocol === 'openai-responses' || input.protocol === 'openai-chat-completions' ? { wireProtocol: input.protocol } : {}),
-      ...(input.protocol === 'anthropic-messages' || input.protocol === 'gemini-generate-content'
-        ? { platformSettingsEnv: platformModelAccessEnv(input.protocol, input.endpoint, input.apiKey, input.capabilities?.contextWindow) }
-        : {}),
-    }
-  }
+  const modelCapability = nativeCredentials ? null : declareConnectionCapability(input, plugin, { model, others, efforts, reasoningEfforts })
   // Claude/Codex native credentials and Antigravity's gateway are delivered by the run context.
   // Claude emits its loopback address and local token in the native run context.
   const viaFile = providerDeliversModelViaConfigFile(input.providerId, input.surface === 'tui' ? 'tui' : 'acp')

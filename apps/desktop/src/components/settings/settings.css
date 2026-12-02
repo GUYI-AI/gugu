@@ -12,7 +12,7 @@
  * (main.tsx 先 import App 再 import tokens.css)—— 单类写的内边距会被静默清零(usage.css 实撞过)。 */
 
 /* 字阶(#7333 视觉规范):行标题 = 紧凑界面 --font-body(14/20),说明与脚注 = --font-caption(12/18),
-   组标题 14/20 半粗。助理 App 里的设置 / 集成各页(assistant-today.css 的 --ta-fs-row / --ta-fs-sub)读同一对 token。
+   组标题 14/20 半粗。App 对话面板与连接器页(app-conversation.css 的 --ta-fs-row / --ta-fs-sub)读同一对 token。
    ❌ 在这里另拍字号:字号只从 tokens.css 的角色 token 来。 */
 
 /* 内页的滚动区(SettingsPanel)。它同时是行的查询容器:弹窗里约 750px,手机上约 358px。 */

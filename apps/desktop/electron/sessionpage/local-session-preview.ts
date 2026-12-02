@@ -15,6 +15,27 @@ const TURNS = 3, CHARS = 400, RECORDS = 64;
 const clip = (turn: ImportedTranscriptTurn): ImportedTranscriptTurn => ({ ...turn,
   content: turn.content.length > CHARS ? `${turn.content.slice(0, CHARS)}…` : turn.content });
 
+function scanPreviewHead(head: { bytes: Uint8Array; end: number }, snapshot: { size: number },
+  budget: ReturnType<typeof createWindowBudget>, signal: AbortSignal | undefined,
+  absorb: (line: string, start: number) => void): boolean {
+  let recordStart = 0, examined = 0, headComplete = true;
+  // Split complete records only. An unfinished UTF-8 character or JSON body
+  // at this page's edge never becomes replacement text or a fabricated turn.
+  for (let index = 0; index <= head.bytes.length; index++) {
+    signal?.throwIfAborted();
+    const eof = index === head.bytes.length;
+    if (eof && head.end !== snapshot.size) { headComplete = false; break; }
+    if (!eof && head.bytes[index] !== 10) continue;
+    if (index > recordStart) {
+      if (examined === RECORDS) { headComplete = false; break; }
+      budget.charge('examinedRecords', 1); examined++;
+      absorb(Buffer.from(head.bytes.subarray(recordStart, index)).toString('utf8'), recordStart);
+    }
+    recordStart = index + 1;
+  }
+  return headComplete;
+}
+
 /** Runs on the preview thread. Two physical pages, never a prefix replay/count pass. */
 export async function readBoundedLocalSessionPreview(request: LocalPreviewRequest, signal?: AbortSignal) {
   const { filePath, engine, scanOptions } = request;
@@ -35,7 +56,6 @@ export async function readBoundedLocalSessionPreview(request: LocalPreviewReques
     // recover completed identity scalars. Never infer identity from body text.
     if (!text.includes('\n') && head.end < snapshot.size) Object.assign(digest, transcriptPrefixMetadata(text, engine));
     const turns: Array<{ start: number; turn: ImportedTranscriptTurn }> = [];
-    let recordStart = 0, examined = 0, headComplete = true;
     const absorb = (line: string, start: number) => {
       const entry = parseJsonLine(line);
       if (!entry) return;
@@ -44,20 +64,7 @@ export async function readBoundedLocalSessionPreview(request: LocalPreviewReques
       absorbFrame(digest, frame);
       if (frame.turn) turns.push({ start, turn: clip(frame.turn) });
     };
-    // Split complete records only. An unfinished UTF-8 character or JSON body
-    // at this page's edge never becomes replacement text or a fabricated turn.
-    for (let index = 0; index <= head.bytes.length; index++) {
-      signal?.throwIfAborted();
-      const eof = index === head.bytes.length;
-      if (eof && head.end !== snapshot.size) { headComplete = false; break; }
-      if (!eof && head.bytes[index] !== 10) continue;
-      if (index > recordStart) {
-        if (examined === RECORDS) { headComplete = false; break; }
-        budget.charge('examinedRecords', 1); examined++;
-        absorb(Buffer.from(head.bytes.subarray(recordStart, index)).toString('utf8'), recordStart);
-      }
-      recordStart = index + 1;
-    }
+    const headComplete = scanPreviewHead(head, snapshot, budget, signal, absorb);
     const complete = headComplete && head.end === snapshot.size;
     const headTurns = turns.slice(0, TURNS);
     let tailTurns = turns.slice(Math.max(TURNS, turns.length - TURNS));
