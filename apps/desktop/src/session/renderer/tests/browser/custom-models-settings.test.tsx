@@ -734,12 +734,56 @@ it('saves one max context as the menu lengths, shows tokens as K / M, and presse
   await userEvent.clear(page.getByTestId('custom-model-maxContext'));
   expect(document.querySelectorAll('.gg-model-limit-presets button[aria-pressed="true"]')).toHaveLength(0);
   await userEvent.fill(page.getByTestId('custom-model-maxContext'), '2M');
-  await userEvent.click(page.getByTestId('custom-model-save'));
-  await expect.element(page.getByRole('alert')).toHaveTextContent('Max context cannot be larger than the input limit.');
+  await userEvent.tab();
+  await expect.element(page.getByTestId('custom-model-maxContext')).toHaveValue('1M');
+  await expect.element(page.getByTestId('custom-model-maxContext-adjusted')).toHaveTextContent('Changed to 1M: it cannot be larger than the input limit.');
   await userEvent.fill(page.getByTestId('custom-model-maxContext'), '450k');
+  expect(document.querySelector('[data-testid=custom-model-maxContext-adjusted]')).toBeNull();
   await userEvent.click(page.getByTestId('custom-model-save'));
   await until('the form saved', () => state.saved !== null);
   expect(state.saved?.models[0]).toMatchObject({ contextWindow: 1_000_000, contextLengths: [300_000, 450_000], defaultContextLength: 300_000 });
+});
+
+// gugu-dev#2009: input 983K, output 128K, max context 1M (a provider's "1M context") was refused with no limit named.
+it('keeps the max context within the input limit, and says so when it lowers it', async () => {
+  const connection: CustomModelConnection = { ...record(), keySaved: true, models: [{ id: 'm' }] };
+  state.probe = { endpoints: connection.endpoints, models: [], failures: [] };
+  render(<CustomModelDialog machine={null} connection={connection} modelId="m" onClose={() => {}} />);
+  await userEvent.fill(page.getByTestId('custom-model-contextWindow'), '983K');
+  await userEvent.fill(page.getByTestId('custom-model-maxOutput'), '128K');
+  await expect.element(page.getByText('The most the model reads in one request.', { exact: true })).toBeVisible();
+  await expect.element(page.getByText('A session is compacted once it grows this long; at most the input limit (983K).', { exact: true })).toBeVisible();
+  const presets = () => [...document.querySelector('[data-testid=custom-model-maxContext]')!.closest('label')!.querySelectorAll('.gg-model-limit-presets button')].map(button => button.textContent);
+  expect(presets()).toEqual(['300K', '600K', '900K', '983K']);
+  // Typing is never rewritten mid-way; leaving the field lowers it and says why.
+  await userEvent.fill(page.getByTestId('custom-model-maxContext'), '1M');
+  await expect.element(page.getByTestId('custom-model-maxContext')).toHaveValue('1M');
+  await userEvent.tab();
+  await expect.element(page.getByTestId('custom-model-maxContext')).toHaveValue('983K');
+  await expect.element(page.getByTestId('custom-model-maxContext-adjusted')).toHaveTextContent('Changed to 983K: it cannot be larger than the input limit.');
+  // A smaller input limit takes the max context down with it.
+  await userEvent.click(page.getByRole('button', { name: '256K', exact: true }));
+  await expect.element(page.getByTestId('custom-model-maxContext')).toHaveValue('256K');
+  await expect.element(page.getByTestId('custom-model-maxContext-adjusted')).toHaveTextContent('Changed to 256K: it cannot be larger than the input limit.');
+  expect(presets()).toEqual(['256K']);
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await until('the form saved', () => state.saved !== null);
+  expect(state.saved?.models[0]).toMatchObject({ contextWindow: 262_144, maxOutput: 128_000, contextLengths: [262_144], defaultContextLength: 262_144 });
+});
+
+it('a max context over the input limit submitted from the field or with Save names the limit', async () => {
+  const connection: CustomModelConnection = { ...record(), keySaved: true, models: [{ id: 'm', contextWindow: 983_000 }] };
+  state.probe = { endpoints: connection.endpoints, models: [], failures: [] };
+  render(<CustomModelDialog machine={null} connection={connection} modelId="m" onClose={() => {}} />);
+  await userEvent.fill(page.getByTestId('custom-model-maxContext'), '1M');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(page.getByRole('alert')).toHaveTextContent('Max context cannot be larger than the input limit 983K.');
+  // Leaving the field for Save does not lower it unseen as the dialog closes: Save refuses it the same way.
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await expect.element(page.getByRole('alert')).toHaveTextContent('Max context cannot be larger than the input limit 983K.');
+  await expect.element(page.getByTestId('custom-model-maxContext')).toHaveValue('1M');
+  expect(document.querySelector('[data-testid=custom-model-maxContext-adjusted]')).toBeNull();
+  expect(state.saved).toBeNull();
 });
 
 it('an empty max context saves no lengths, and a typo is refused instead of saved', async () => {
@@ -1076,6 +1120,27 @@ it('sets the max context of all selected models the way one model form does', as
   expect(state.saved?.models).toMatchObject([
     { id: 'first', contextWindow: 300_000, contextLengths: [300_000], defaultContextLength: 300_000 },
     { id: 'second', contextWindow: 400_000, contextLengths: [300_000], defaultContextLength: 300_000 },
+  ]);
+});
+
+it('lowers each selected model\'s max context to a smaller input limit and says so', async () => {
+  const connection = { ...record(), keySaved: true, models: [
+    { id: 'first', contextWindow: 400_000, contextLengths: [300_000, 400_000], defaultContextLength: 300_000 },
+    { id: 'second', contextWindow: 1_000_000, contextLengths: [300_000, 600_000, 900_000, 1_000_000], defaultContextLength: 300_000 },
+  ] };
+  state.rows = [connection];
+  state.probe = { endpoints: connection.endpoints, models: ['first', 'second'], failures: [] };
+  render(<CustomModelsGroup />);
+  await userEvent.click(page.getByRole('button', { name: 'Manage models', exact: true }));
+  const advanced = page.getByTestId('custom-model-dialog').getByTestId('custom-model-advanced');
+  await userEvent.click(advanced.getByRole('button', { name: '256K', exact: true }));
+  await expect.element(advanced.getByTestId('custom-model-maxContext')).toHaveValue('256K');
+  await expect.element(advanced.getByTestId('custom-model-maxContext-adjusted')).toHaveTextContent('Changed to 256K: it cannot be larger than the input limit.');
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await until('the lowered max context is saved', () => state.saved !== null);
+  expect(state.saved?.models).toMatchObject([
+    { id: 'first', contextWindow: 262_144, contextLengths: [262_144], defaultContextLength: 262_144 },
+    { id: 'second', contextWindow: 262_144, contextLengths: [262_144], defaultContextLength: 262_144 },
   ]);
 });
 
