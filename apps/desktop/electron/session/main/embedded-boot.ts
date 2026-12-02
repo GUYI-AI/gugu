@@ -35,7 +35,7 @@ import './core/extensions/first-run-apps' // load order only: used by ./boot-pre
 import './core/extensions/first-run-record' // load order only: used by ./boot-prepare
 import { initializeAgentHomeUpgrade } from './core/agents/agent-homes'
 import './core/extensions/auto-update-apps' // load order only: used by ./boot-services
-import { extensionPrograms, stopAllExtensionPrograms, type ExtensionPrograms } from './core/extensions/extension-programs'
+import { extensionPrograms, type ExtensionPrograms } from './core/extensions/extension-programs'
 import type { ExtensionManifest, ExtensionMcpServerContribution } from '@shared/extensions/manifest'
 import {
   bundleContentDigest,
@@ -64,7 +64,7 @@ export type { SessionHostCopy } from './core/host-copy'
 export { setSessionHostLocale } from './core/host-locale'
 export { startNativeConversationInboxHost } from './core/sessions/native-conversation-inbox'
 import { createHash, randomUUID } from 'node:crypto'
-import { performance } from 'node:perf_hooks'
+import 'node:perf_hooks' // load order only: used by ./boot-shutdown
 import { app, BrowserWindow, MessageChannelMain, session as electronSession, type IpcMain } from 'electron'
 import { installDevicePaneRelay } from './host-ws/device-pane-relay'
 import { installDeviceSessionHost } from './host-ws/device-session-host'
@@ -103,21 +103,19 @@ import { agentIdsBySession, localAgentForSession } from '@main/core/sessionpage/
 import { checkExtensionSurface, closeCheckPages } from '@main/core/extensions/extension-check'
 import { lookGalleryPicture } from '@main/core/extensions/extension-look-picture'
 import type { ExtensionPicture } from '@shared/extensions/extension-check'
-import {
-  stopAllExtensionBackgrounds,
-} from '@main/core/extensions/extension-background'
+import '@main/core/extensions/extension-background' // load order only: used by ./boot-services and ./boot-shutdown
 import { rpcRouter } from '@main/rpc' // ← the complete router, every controller
 import '@main/db/initialize' // load order only: used by ./boot-database
 import { installDatabaseMaintenance } from '@main/core/install-database-maintenance'
 import '@main/db/maintenance-activity' // load order only: used by ./boot-services
-import { stopTaskTurnSearch } from '@main/core/search/task-turn-search'
-import { indexSessionsInBackground, stopSessionIndexBackfill, type SessionIndexLogger } from '@main/core/session-index/background'
-import { stopSessionIndex } from '@main/core/session-index/session-index'
+import '@main/core/search/task-turn-search' // load order only: used by ./boot-shutdown
+import { indexSessionsInBackground, type SessionIndexLogger } from '@main/core/session-index/background'
+import '@main/core/session-index/session-index' // load order only: used by ./boot-shutdown
 import '@main/core/projects/operations/migrate-project-kind' // load order only: used by ./boot-database
 import '@main/core/projects/operations/migrate-canonical-paths' // load order only: used by ./boot-database
 import '@main/core/agent-hooks/harness-config-roots' // load order only: used by ./boot-database
-import { closeDatabase, db } from '@main/db/client'
-import { flushViewState } from '@main/core/view-state/view-state-service'
+import { db } from '@main/db/client'
+import '@main/core/view-state/view-state-service' // load order only: used by ./boot-shutdown
 import '@main/db/path' // load order only: used by ./boot-database
 import './migrations/task-to-session' // load order only: used by ./boot-database
 import './migrations/session-naming' // load order only: used by ./boot-database
@@ -129,7 +127,7 @@ import './core/agent-hooks/notification' // load order only: used by ./boot-serv
 import '@main/core/agent-hooks/presence-interrupt' // load order only: used by ./boot-recovery
 import '@main/core/usage/run-interval-recorder' // load order only: used by ./boot-services
 import '@main/core/sessions/install-idle-reclaim' // load order only: used by ./boot-services
-import { releaseDataDir } from '@main/core/data-dir-occupancy'
+import '@main/core/data-dir-occupancy' // load order only: used by ./boot-shutdown
 import '@main/core/sessions/sendMessage' // load order only: used by ./boot-recovery
 import '@main/core/sessions/session-deferred-messages' // load order only: used by ./boot-services
 import { hydrateSession } from '@main/core/sessions/hydrateSession'
@@ -193,11 +191,11 @@ import { sharedRemotePaneRoute } from '@main/core/session-timeline/remote-pane'
 import '@main/core/session-timeline/controller' // load order only: used by ./boot-prepare
 import '@main/core/sessions/first-turn-placement' // load order only: used by ./boot-prepare
 import '@main/core/sessions/session-workspace-manager' // load order only: used by ./boot-prepare
-import { prSyncScheduler } from '@main/core/pull-requests/pr-sync-scheduler'
-import { disposeLocalPtySessions } from '@main/core/pty/local-pty'
+import '@main/core/pull-requests/pr-sync-scheduler' // load order only: used by ./boot-shutdown
+import '@main/core/pty/local-pty' // load order only: used by ./boot-shutdown
 import '@main/core/pty/tmux-session-name' // load order only: used by ./boot-recovery
 import '@main/core/execution-context/local-execution-context' // load order only: used by ./boot-recovery
-import { automationsService } from '@main/core/automations/automations-service'
+import '@main/core/automations/automations-service' // load order only: used by ./boot-shutdown
 import '@main/core/app/service' // load order only: used by ./boot-services
 import '@main/core/settings/settings-service' // load order only: used by ./boot-services
 import '@main/core/settings/terminal-visibility' // load order only: used by ./boot-services
@@ -207,16 +205,13 @@ import '@main/core/browser/browser-profile-session' // load order only: used by 
 import '@main/core/prompt-library/service' // load order only: used by ./boot-services
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
 import {
-  disposeAcpRuntimeProcess,
   getAcpRuntimeClient,
   peekAcpRuntimeClient,
 } from '@main/core/acp/controller'
-import {
-  disposeAgentConfigRuntimeProcess,
-} from '@main/core/agent-config/controller'
+import '@main/core/agent-config/controller' // load order only: used by ./boot-services and ./boot-shutdown
 import '@main/core/agent-config/runtime-process/host' // load order only: used by ./boot-prepare
 import '@main/core/acp/runtime-process/host' // load order only: used by ./boot-prepare
-import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge'
+import '@main/core/acp/agent-status-bridge' // load order only: used by ./boot-shutdown
 import '@main/core/session-timeline/service' // load order only: used by ./boot-prepare and ./boot-services
 import '@main/core/agents/harness-connections' // load order only: used by ./boot-services
 import './core/sessions/subscription-migration' // load order only: used by ./boot-prepare
@@ -231,7 +226,7 @@ import { answerAppCall } from '@main/core/extensions/app-call-from-machine'
 export { spawnAgentForExtension } from '@main/core/extensions/extension-agents'
 export { answerAppMessage, answerAppCall, setAgentSessionHost }
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
-import { flushLogWrites, setLogFileOwner } from '@main/lib/file-logger'
+import { setLogFileOwner } from '@main/lib/file-logger'
 import '@main/core/sessions/session-message-router' // load order only: used by ./boot-database
 import { sessionProcess } from '@main/core/sessions/session-process'
 export { sessionProcess }
@@ -352,13 +347,13 @@ export function setExtensionHostWindowChannel(channel: ExtensionHostWindowChanne
     pushContext: pushContextToAllSurfaces,
   })
 }
-import { reconcileResourceSampler, stopResourceSampler } from '@main/core/resource-monitor/resource-sampler'
+import { reconcileResourceSampler } from '@main/core/resource-monitor/resource-sampler'
 import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/core/dependencies/dependency-managers'
 import { warmBundledMise } from '@main/core/dependencies/mise-installer'
 import { ensureAgentInstalled } from '@main/core/agents/ensure-agent-installed'
 import { projectManager } from '@main/core/projects/project-manager'
-import { runtimeManager } from '@main/core/runtime/runtime-manager'
-import { appScope } from '@main/app/app-scope'
+import '@main/core/runtime/runtime-manager' // load order only: used by ./boot-shutdown
+import '@main/app/app-scope' // load order only: used by ./boot-shutdown
 import { sessionEvents } from '@main/core/sessions/session-events'
 import { type AgentEvent } from '@shared/core/agents/agentEvents'
 import {
@@ -367,7 +362,7 @@ import {
 } from '@shared/core/sessions/sessionEvents'
 import { log } from '@main/lib/logger'
 import { events } from '@main/lib/events'
-import { beginSessionLifeHostQuit, installSessionLife, sessionLife } from '@main/core/sessions/session-life'
+import { installSessionLife, sessionLife } from '@main/core/sessions/session-life'
 import { admitCreationTurns, bindIdentityThenCreate, claimIdentityCreation } from '@main/core/sessions/session-life-creation'
 import { unbindSessionAgent } from '@main/core/sessionpage/sessionpage-session-agent'
 import { isLifeSession, lifeSessions, lifeStore } from '@main/core/sessions/session-pending'
@@ -389,6 +384,7 @@ import { recoverInterruptedSessionHostWork } from './boot-recovery'
 import { initializeSessionHostDatabase } from './boot-database'
 import { prepareSessionHost, type SessionHostBootOptions } from './boot-prepare'
 import { connectSessionHostServices, initializeSessionHostSettings, prepareSessionHostApps } from './boot-services'
+import { createSessionHostShutdown } from './boot-shutdown'
 
 // The full router, re-exported so the host's renderer IPC bridge can type the surface.
 export const emdashRpcRouter = rpcRouter
@@ -483,7 +479,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
 
   const { updateInterrupted, lastExit, presenceReconciliation } = await recoverInterruptedSessionHostWork()
   prepareSessionHostApps(browserFeatures, firstRun, sweepExtensionSessionLeftovers)
-  await initializeSessionHostSettings(stop => { stopActivityCollector = stop })
+  await initializeSessionHostSettings(setStopActivityCollector)
   connectSessionHostServices({
     browserFeatures, presenceReconciliation, installSessionsGoneFeed, onSessionsGone,
     installPlatformCheckpointFeed, installExtensionAgentChangeFeed, onAgentStatus,
@@ -511,74 +507,11 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
 
   await resumeHostUpdate(updateInterrupted, lastExit, app.getVersion())
   // Only arms a timer after boot: no maintenance SQL, connection or worker here.
-  stopDatabaseMaintenance = installDatabaseMaintenance(browserFeatures)
-
+  setStopDatabaseMaintenance(installDatabaseMaintenance(browserFeatures))
 }
 
-let stopActivityCollector: (() => void) | null = null
-
-/**
- * Tears down the runtime worker processes the module spawned. The host folds this into its own
- * `before-quit` rather than letting the session backend register its own preventDefault quit handler.
- */
-let disposeEmdashModulePromise: Promise<void> | null = null
-let stopDatabaseMaintenance: (() => Promise<void>) | undefined
-
-async function disposeEmdashModuleOnce(): Promise<void> {
-  // #3884 Before anything below takes away what an engine needs (the headless host has no earlier quit intent).
-  beginSessionLifeHostQuit()
-  stopTaskTurnSearch()
-  stopSessionIndexBackfill()
-  const failures: unknown[] = []
-  const runPhase = async (phase: string, action: () => void | Promise<void>): Promise<void> => {
-    const startedAt = performance.now()
-    log.info(`[shutdown] phase=session-main.${phase} state=started elapsedMs=0`)
-    try {
-      await action()
-      log.info(`[shutdown] phase=session-main.${phase} state=completed elapsedMs=${Math.round(performance.now() - startedAt)}`)
-    } catch (error) {
-      log.error(`[shutdown] phase=session-main.${phase} state=failed elapsedMs=${Math.round(performance.now() - startedAt)} error=${JSON.stringify(String((error as Error)?.message ?? error))}`, error)
-      failures.push(error)
-    }
-  }
-
-  // @@@5080 先撤掉数据目录的占用宣告:留着它,下一个宿主会看到一个 pid 已死的锁 —— 那种锁不会
-  // 误判占用(判据查的是 pid 存活,不是文件在不在),但把自己的东西收干净还是更干净。
-  await runPhase('data-dir-release', () => releaseDataDir(app.getPath('userData')))
-  await runPhase('database-maintenance', async () => {
-    await stopDatabaseMaintenance?.()
-    stopDatabaseMaintenance = undefined
-  })
-  await runPhase('automations', () => automationsService.stop())
-  await runPhase('extension-programs', stopAllExtensionPrograms)
-  await runPhase('agent-hooks', () => agentHookService.dispose())
-  await runPhase('agent-status', () => agentStatusWriter.dispose())
-  await runPhase('resource-sampler', stopResourceSampler)
-  await runPhase('pr-sync', () => prSyncScheduler.dispose())
-  await runPhase('acp-agent-status', () => acpAgentStatusBridge.dispose())
-  await runPhase('project-release', () => projectManager.release())
-  await runPhase('project-dispose', () => projectManager.dispose())
-  await runPhase('runtime-manager', () => runtimeManager.dispose())
-  await runPhase('acp-runtime', disposeAcpRuntimeProcess)
-  await runPhase('agent-config-runtime', disposeAgentConfigRuntimeProcess)
-  await runPhase('module-scope', () => appScope.dispose())
-  await runPhase('local-pty', disposeLocalPtySessions)
-  await runPhase('activity', () => { stopActivityCollector?.(); stopActivityCollector = null })
-  await runPhase('view-state', flushViewState)
-  await runPhase('session-index', stopSessionIndex)
-  await runPhase('database', closeDatabase)
-  await runPhase('logging', flushLogWrites)
-  await flushLogWrites()
-
-  if (failures.length === 1) throw failures[0]
-  if (failures.length > 1) throw new AggregateError(failures, 'session main cleanup failed')
-}
-
-export function disposeEmdashModule(): Promise<void> {
-  // 后台是进程级常驻的,不挂在任何窗口下 —— 拆模块时不收,它就活过了整个会话页。
-  stopAllExtensionBackgrounds()
-  return (disposeEmdashModulePromise ??= disposeEmdashModuleOnce())
-}
+const { disposeEmdashModule, setStopActivityCollector, setStopDatabaseMaintenance } = createSessionHostShutdown()
+export { disposeEmdashModule }
 
 // @@@sessionpage TASKPAGE-FUSION — module-boundary CONTROL-CHANNEL entries (owner #43: the host reaches
 // the session backend ONLY through exported entries, never a deep-import of the ACP runtime internals).

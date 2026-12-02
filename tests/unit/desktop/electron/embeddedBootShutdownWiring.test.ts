@@ -39,22 +39,21 @@ function setup() {
     stopSessionIndex: action('index'),
     closeDatabase: action('database'),
     flushLogWrites: action('logs'),
-    activeStops: {
-      database: stopDatabaseMaintenance,
-      activity: action('activity'),
-    },
+    stopActivityCollector: action('activity'),
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/embedded-boot.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('let stopActivityCollector:')
-  const end = source.indexOf('// @@@sessionpage TASKPAGE-FUSION', start)
-  if (start < 0 || end < 0) throw new Error('Missing embedded shutdown')
-  const exports = {} as { disposeEmdashModule: () => Promise<void> }
-  const { outputText } = ts.transpileModule(`${source.slice(start, end)}
-    stopActivityCollector = activeStops.activity
-    stopDatabaseMaintenance = activeStops.database
-  `, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
-  runInNewContext(outputText, { ...globals, exports })
-  return { ...globals, dispose: exports.disposeEmdashModule, gate, maintenanceStarted, order }
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/boot-shutdown.ts', import.meta.url), 'utf8')
+  const exports = {} as typeof import('../../../../apps/desktop/electron/session/main/boot-shutdown')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  runInNewContext(outputText, {
+    exports,
+    require: (id: string) => id === 'node:perf_hooks' ? { performance: globals.performance } : globals,
+  })
+  const { disposeEmdashModule, setStopDatabaseMaintenance, setStopActivityCollector } = exports.createSessionHostShutdown()
+  setStopActivityCollector(globals.stopActivityCollector)
+  setStopDatabaseMaintenance(stopDatabaseMaintenance)
+  return { ...globals, dispose: disposeEmdashModule, gate, maintenanceStarted, order }
 }
 
 describe('embedded session host shutdown', () => {
