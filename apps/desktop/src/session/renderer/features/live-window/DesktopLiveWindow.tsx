@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { IconButton } from '@/components/ui/IconButton';
 import { Maximize2, Minimize2, ExternalLink, X } from '@/lib/icons';
 import { fitLiveWindow } from './geometry';
@@ -6,29 +6,8 @@ import type { LiveWindowAction, LiveWindowPresentation, LiveWindowSource } from 
 import { useLiveWindowLabels } from './desktop-labels';
 import { LiveWindowDisconnected } from './LiveWindowHeaderIcon';
 
-export function DesktopLiveWindow({ source, sources = [source], state, connected = true, dispatch, children }: {
-  source: LiveWindowSource & { picture: ReactNode }; state: LiveWindowPresentation;
-  sources?: readonly LiveWindowSource[];
-  connected?: boolean;
-  dispatch(action: LiveWindowAction): void; children?: ReactNode;
-}) {
-  const t = useLiveWindowLabels(), root = useRef<HTMLDivElement>(null);
+function useLiveWindowBounds(root: RefObject<HTMLDivElement | null>) {
   const [bounds, setBounds] = useState({ width: 0, composerTop: 0 });
-  const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
-  const enlarged = state.mode === 'enlarged';
-  const switchSources = sources.some(item => item.kind === 'browser') && sources.some(item => item.kind === 'computer');
-  const sourceTabsHeight = switchSources ? 32 : 0;
-  const toolbarHeight = enlarged ? 40 : 0;
-  // Keep the composer reachable while the enlarged picture overlaps the transcript.
-  const fit = fitLiveWindow(source.size, {
-    width: enlarged ? Math.min(640, bounds.width * .55) : Math.min(240, bounds.width - 32),
-    height: bounds.composerTop - 32 - toolbarHeight - sourceTabsHeight,
-  });
-  const width = fit?.width ?? 0, height = fit?.height ?? 0;
-  const left = enlarged ? bounds.width - width - 16 : state.small.x === undefined
-    ? bounds.width - width - 16 : state.small.x * Math.max(0, bounds.width - width - 32) + 16;
-  const top = enlarged ? 16 : state.small.y === undefined
-    ? Math.max(16, bounds.composerTop - height - sourceTabsHeight - 16) : state.small.y * Math.max(0, bounds.composerTop - height - sourceTabsHeight - 32) + 16;
   useLayoutEffect(() => {
     const element = root.current; if (!element) return;
     const body = element.closest('[data-live-window-conversation]');
@@ -46,7 +25,45 @@ export function DesktopLiveWindow({ source, sources = [source], state, connected
     const observer = new ResizeObserver(measure); observer.observe(element);
     const discover = new MutationObserver(measure); if (body) discover.observe(body, { childList: true, subtree: true });
     measure(); return () => { observer.disconnect(); discover.disconnect(); };
-  }, []);
+  }, [root]);
+  return bounds;
+}
+
+function liveWindowPlacement(
+  size: LiveWindowSource['size'],
+  small: LiveWindowPresentation['small'],
+  bounds: ReturnType<typeof useLiveWindowBounds>,
+  enlarged: boolean,
+  toolbarHeight: number,
+  sourceTabsHeight: number,
+) {
+  // Keep the composer reachable while the enlarged picture overlaps the transcript.
+  const fit = fitLiveWindow(size, {
+    width: enlarged ? Math.min(640, bounds.width * .55) : Math.min(240, bounds.width - 32),
+    height: bounds.composerTop - 32 - toolbarHeight - sourceTabsHeight,
+  });
+  const width = fit?.width ?? 0, height = fit?.height ?? 0;
+  const left = enlarged ? bounds.width - width - 16 : small.x === undefined
+    ? bounds.width - width - 16 : small.x * Math.max(0, bounds.width - width - 32) + 16;
+  const top = enlarged ? 16 : small.y === undefined
+    ? Math.max(16, bounds.composerTop - height - sourceTabsHeight - 16) : small.y * Math.max(0, bounds.composerTop - height - sourceTabsHeight - 32) + 16;
+  return { fit, width, height, left, top };
+}
+
+export function DesktopLiveWindow({ source, sources = [source], state, connected = true, dispatch, children }: {
+  source: LiveWindowSource & { picture: ReactNode }; state: LiveWindowPresentation;
+  sources?: readonly LiveWindowSource[];
+  connected?: boolean;
+  dispatch(action: LiveWindowAction): void; children?: ReactNode;
+}) {
+  const t = useLiveWindowLabels(), root = useRef<HTMLDivElement>(null);
+  const bounds = useLiveWindowBounds(root);
+  const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
+  const enlarged = state.mode === 'enlarged';
+  const switchSources = sources.some(item => item.kind === 'browser') && sources.some(item => item.kind === 'computer');
+  const sourceTabsHeight = switchSources ? 32 : 0;
+  const toolbarHeight = enlarged ? 40 : 0;
+  const { fit, width, height, left, top } = liveWindowPlacement(source.size, state.small, bounds, enlarged, toolbarHeight, sourceTabsHeight);
   const move = (event: PointerEvent<HTMLElement>) => {
     const start = drag.current; if (!start || !fit) return;
     const dx = event.clientX - start.x, dy = event.clientY - start.y;
