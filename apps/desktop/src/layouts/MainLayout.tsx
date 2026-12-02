@@ -213,16 +213,14 @@ function openAppInChat(
     .catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'))
 }
 
-function bindShellAppEvents({
-  activeChatIdRef, focusComposerForUserEntry, openOwnedAgent, openChatTarget,
-  readChats, writeDraft, setDraftAttachments, setDraftQuote, setDraftWhisper, t, toast, ownerId,
-}: AppDraftActions & {
+function bindShellAppEvents(actions: AppDraftActions & {
   activeChatIdRef: RefObject<string | null>
   openChatTarget: OpenChatTarget
   t: TranslateShell
   toast: ShellToast
   ownerId: () => string
 }): () => void {
+  const { activeChatIdRef, openChatTarget, readChats, t, toast, ownerId } = actions
   const bringUp = (chatId: string | null, ask: (chatId: string, viewportKey?: string) => void, resource = false): boolean => {
     // The chat named is the one that comes up (a topic stays a topic: `chatShowingFile` already chose it).
     const chat = readChats().chats.find((candidate) => candidate.id === chatId)
@@ -235,8 +233,7 @@ function bindShellAppEvents({
     window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked, { detail: { chatId: chat.id } }))
     return true
   }
-  const compose = { openOwnedAgent, focusComposerForUserEntry, readChats, writeDraft, setDraftAttachments, setDraftQuote, setDraftWhisper }
-  const onCompose = (event: Event) => composeFromApp(event, compose, bringUp)
+  const onCompose = (event: Event) => composeFromApp(event, actions, bringUp)
   // The chat whose folder a chat shows (a topic's source; a chat itself); null when it is not in the list.
   const folderOf = (id: string) => { const row = readChats().chats.find((candidate) => candidate.id === id); return row ? (row.kind === 'topic' ? row.source_chat_id ?? null : row.id) : null }
   // gugu.files.openWith, wherever the page is (a chat's panel, a message's card, an App's own page, a session's tab): it
@@ -249,15 +246,13 @@ function bindShellAppEvents({
     bringUp(shownIn, (chatId) => askChat(chatId, { itemId: detail.itemId, opener: { ...detail, chatId }, ...(from ? { from } : {}) }), true)
   }
   const onOpenInChat = (event: Event) => openAppInChat(event, activeChatIdRef, ownerId, t, toast, folderOf, bringUp)
-  window.addEventListener(APP_COMPOSE_EVENT, onCompose)
-  window.addEventListener(APP_OPEN_WITH_EVENT, onOpenWith)
-  window.addEventListener(APP_OPEN_IN_CHAT_EVENT, onOpenInChat)
-  window.addEventListener(UI_EVENTS.openApp, onOpenInChat)
+  const listeners = [
+    [APP_COMPOSE_EVENT, onCompose], [APP_OPEN_WITH_EVENT, onOpenWith],
+    [APP_OPEN_IN_CHAT_EVENT, onOpenInChat], [UI_EVENTS.openApp, onOpenInChat],
+  ] as const
+  for (const [type, listener] of listeners) window.addEventListener(type, listener)
   return () => {
-    window.removeEventListener(APP_COMPOSE_EVENT, onCompose)
-    window.removeEventListener(APP_OPEN_WITH_EVENT, onOpenWith)
-    window.removeEventListener(APP_OPEN_IN_CHAT_EVENT, onOpenInChat)
-    window.removeEventListener(UI_EVENTS.openApp, onOpenInChat)
+    for (const [type, listener] of listeners) window.removeEventListener(type, listener)
   }
 }
 
@@ -384,19 +379,16 @@ function useSwitchToChat({
     ))
     // A group participant already owns its session; no DM record or network creation is needed to open it.
     if (!existing && sourceChatId && openOwnedAgent(undefined, target.id, draft, sourceChatId)) return
-    if (existing) {
-      if (draft) writeDraft(existing.id, draft)
-      if (openChatBlock(existing.id, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) {
-        void refreshChats()
-        return
+    const showChat = (chatId: string) => {
+      if (draft) writeDraft(chatId, draft)
+      if (!openChatBlock(chatId, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) {
+        setActiveChatId(chatId)
+        enterChat(chatId)
+        focusComposerForUserEntry('profile-chat')
       }
-
-      setActiveChatId(existing.id)
-      enterChat(existing.id)
-      focusComposerForUserEntry('profile-chat')
       void refreshChats()
-      return
     }
+    if (existing) return showChat(existing.id)
 
     // @@@no-unowned-agent-dm (#509) - a user may not open a private DM with an agent
     // you do not own. #1735: 原先仅 console.warn = 用户视角的静默 no-op（发现页点别人的公开
@@ -412,15 +404,7 @@ function useSwitchToChat({
     try {
       const chatId = await chatService.getOrCreateDM(user.id, target.id)
       upsertChat(createOptimisticDmChat(chatId, target.id))
-      if (draft) writeDraft(chatId, draft)
-      if (openChatBlock(chatId, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) {
-        void refreshChats()
-        return
-      }
-      setActiveChatId(chatId)
-      enterChat(chatId)
-      focusComposerForUserEntry('profile-chat')
-      void refreshChats()
+      showChat(chatId)
     } catch (err) {
       // 点了「发消息」却开不了会话(断网、库拒绝…):❌ 留一个没人接的 rejection 让按钮看着像坏了(#6832)。
       openChatLog.error({ targetId: target.id, error: String(err) }, 'getOrCreateDM failed')
@@ -471,13 +455,7 @@ function useShellContactChatHandlers({
   const contactsSwitchToChat = useStableHandler(handleSwitchToChat)
   const handleOpenGroupChat = (group: ContactGroupChat) => {
     upsertChat(createOptimisticGroupChat(group.id, group.name))
-    if (openChatBlock(group.id, 'group-chat')) {
-      void refreshChats()
-      return
-    }
-    setActiveChatId(group.id)
-    enterChat(group.id)
-    focusComposerForUserEntry('group-chat')
+    handleReturnToGroup(group.id)
     void refreshChats()
   }
   const contactsOpenGroupChat = useStableHandler(handleOpenGroupChat)
@@ -580,12 +558,10 @@ function openAgentDraftFromContacts({
     const from = shellTab.under()
     if (from !== 'tasks') setWatchParentTab(from)
     setWatchCreateFromCurrentRoute(from === 'tasks')
-    setActiveTab('tasks')
-    setWatchCreateRequest((n) => n + 1)
-    return
   }
   setActiveTab('tasks')
-  appState.navigation.navigate('new-session')
+  if (mobile) setWatchCreateRequest((n) => n + 1)
+  else appState.navigation.navigate('new-session')
 }
 
 function selectShellTab(tab: SidebarTab, {
@@ -646,17 +622,12 @@ function installShellNativeBack(
 ): (() => void) | undefined {
   if (!mobile) return
   const handleNativeBack = () => {
-    // 有层开着时返回键归栈顶那一层(同 Escape,见 ui/sheetStack.ts),这一层不动下面的页面。
-    if (isSheetOpen()) return
-    // 推进来的一层退到它自己的根(咕咕聊天段、我的、项目的根页由它自己的那层接)就整层退回列表首页。
-    if (phoneLayerOpen) {
-      (window as Window & { __guguNativeBackHandled?: boolean }).__guguNativeBackHandled = true
-      exitPhoneLayer()
-      return
-    }
-    if (!phoneChatShown) return
-    (window as Window & { __guguNativeBackHandled?: boolean }).__guguNativeBackHandled = true
-    backFromPhoneChat()
+    // An open sheet owns Back. Otherwise, dismiss the pushed page before navigating its underlying chat.
+    if (isSheetOpen() || (!phoneLayerOpen && !phoneChatShown)) return
+    const nativeWindow = window as Window & { __guguNativeBackHandled?: boolean }
+    nativeWindow.__guguNativeBackHandled = true
+    if (phoneLayerOpen) exitPhoneLayer()
+    else backFromPhoneChat()
   }
   window.addEventListener(NATIVE_BACK_EVENT, handleNativeBack)
   return () => window.removeEventListener(NATIVE_BACK_EVENT, handleNativeBack)
@@ -699,7 +670,6 @@ type ShellView = {
   shellTab: ShellTabs
   focusComposerForUserEntry: FocusComposer
   openAgentCreateDraftFromContacts: () => void
-  showSessionCreate: boolean
   phoneRootTab: SidebarTab
   watchParentTab: SidebarTab | null
   externalContactId: string | undefined
@@ -738,7 +708,7 @@ type ShellView = {
 function renderPagerChatList({
   chatsAreBlocks, mobile, activeTab, showCreateSurface, chatListHidden, user,
   selectTab, setSessionCreateOpen, shellTab, focusComposerForUserEntry, handleScan, openAgentCreateDraftFromContacts,
-  showSessionCreate, composerSlotRef, t,
+  composerSlotRef, t,
 }: ShellView) {
   return (
     !chatsAreBlocks && (
@@ -762,7 +732,7 @@ function renderPagerChatList({
               onOpenSessionCreate={mobile ? openAgentCreateDraftFromContacts : undefined}
             />
           </div>
-          {mobile && showSessionCreate && (
+          {mobile && showCreateSurface && (
             <MobileCreatePage
               slotRef={composerSlotRef}
               onBack={() => setSessionCreateOpen(false)}
@@ -990,16 +960,16 @@ function renderShellBody(view: ShellView) {
 function renderDirectChatPicker({
   chooseDmContact, setChooseDmContact, contactsSwitchToChat, t,
 }: ShellView) {
+  if (!chooseDmContact) return false
+  const close = () => setChooseDmContact(false)
+  const title = commandLabel('chat.newDirect')
   return (
-    chooseDmContact && (
-      <Sheet {...MEMBER_PICKER_SHEET} onClose={() => setChooseDmContact(false)} ariaLabel={commandLabel('chat.newDirect')}>
-        <MemberPicker title={commandLabel('chat.newDirect')} onClose={() => setChooseDmContact(false)}
-          confirmLabel={() => t('contacts:common.sendMessage')} onPick={async person => {
-            setChooseDmContact(false)
-            await contactsSwitchToChat(person)
-          }} />
-      </Sheet>
-    )
+    <Sheet {...MEMBER_PICKER_SHEET} onClose={close} ariaLabel={title}>
+      <MemberPicker title={title} onClose={close} confirmLabel={() => t('contacts:common.sendMessage')} onPick={async person => {
+        close()
+        await contactsSwitchToChat(person)
+      }} />
+    </Sheet>
   )
 }
 
@@ -1007,14 +977,15 @@ function renderContactsDialog({
   contactsModal, selectTab, pageUnderContacts, t, externalContactId, scanSeed,
   contactsSwitchToChat, contactsOpenGroupChat, openAgentCreateDraftFromContacts,
 }: ShellView) {
+  const close = () => selectTab(pageUnderContacts.current)
   return (
     contactsModal && (
-      <Sheet onClose={() => selectTab(pageUnderContacts.current)} {...PAGE_MODAL_FRAME} testId="contacts-modal" ariaLabel={t('shell.contacts')}>
+      <Sheet onClose={close} {...PAGE_MODAL_FRAME} testId="contacts-modal" ariaLabel={t('shell.contacts')}>
         {/* The ✕ takes the modal's top-right corner (--pane-corner-reserve): headers at the edge and the drawer's close leave
             it that room (tokens.css, ContactsPageFrame). */}
         <div data-contacts-modal="" className="relative flex min-h-0 flex-1 flex-col [--pane-corner-reserve:calc(var(--control-h-lg)+var(--spacing-lg)+4px-var(--pane-pad-x))]">
           <ContactsPanel externalContactId={externalContactId} mobile={false} scanSeed={scanSeed} onSwitchToChat={contactsSwitchToChat} onOpenGroupChat={contactsOpenGroupChat} onOpenAgentCreateDraft={openAgentCreateDraftFromContacts} />
-          <ModalClose floating onClose={() => selectTab(pageUnderContacts.current)} />
+          <ModalClose floating onClose={close} />
         </div>
       </Sheet>
     )
@@ -1024,21 +995,22 @@ function renderContactsDialog({
 function renderPhoneAppSheet({
   openedPhoneApp, setOpenedPhoneApp,
 }: ShellView) {
+  const close = () => setOpenedPhoneApp(null)
   return (
     openedPhoneApp && (
-      <Sheet fullScreenMobile onClose={() => setOpenedPhoneApp(null)} testId="app-link-page" ariaLabel={openedPhoneApp.name}>
+      <Sheet fullScreenMobile onClose={close} testId="app-link-page" ariaLabel={openedPhoneApp.name}>
         <PaneHeader
           mobile
           divider
           title={openedPhoneApp.name}
-          leading={<RightPanelBackButton onBack={() => setOpenedPhoneApp(null)} />}
+          leading={<RightPanelBackButton onBack={close} />}
           actions={(
             <IconButton
               size="lg"
               data-testid="app-link-page-settings"
               aria-label={translateSessionMessage('extensions.appSettings')}
               onClick={() => {
-                setOpenedPhoneApp(null)
+                close()
                 void followLink({ kind: 'app-detail', extensionId: parseExtensionTabKind(openedPhoneApp.kind)!.extensionId })
               }}
             >
@@ -1214,9 +1186,7 @@ function useSessionCreateSurface(
   // ACP-only composer),❌ 不回答「这里能不能建 agent」:并成一个布尔就凭空多出「两套都不给」的第三档,而安卓
   // 出货面正是掉进那一档才整段时间没有入口(#3809 归并顺手带走的)。「没有在线设备」由 composer 自己 fail loud。
   // 任务创建面是真·会话页专属(它建的是会话页 task/session),照旧由能力位把关。
-  const showSessionCreate = sessionHostAvailable && sessionCreateOpen && activeTab === 'chats'
-  const showCreateSurface = showSessionCreate
-  return { showSessionCreate, showCreateSurface }
+  return sessionHostAvailable && sessionCreateOpen && activeTab === 'chats'
 }
 
 function usePhoneShellVisibility({
@@ -1356,7 +1326,7 @@ function InnerLayout({
   const enterChat = useCallback((chatId: string) => enterShellChat(chatId, mobile, setActiveTab, shellTab, activeChatIdRef), [mobile, setActiveTab, shellTab])
   const chatOpenNonce = useMobileChatOpenNonce(mobile, phoneChatShown ? 'chat' : 'list')
   const [sessionCreateOpen, setSessionCreateOpen] = useState(false)
-  const { showSessionCreate, showCreateSurface } = useSessionCreateSurface(
+  const showCreateSurface = useSessionCreateSurface(
     sessionHostAvailable, mobile, activeTab, setActiveTab, setSettingsModalOpen, sessionCreateOpen, setSessionCreateOpen,
   )
   // gugu-dev#181 桌面上没有单独的聊天页:对话是会话页这屏的一块,打开一条对话 = 请会话页把它那块摆出来(项目群摆项目块,
@@ -1393,7 +1363,7 @@ function InnerLayout({
   const backFromPhoneChat = useCallback(() => backFromShellPhoneChat(phoneChatPage, leavePhoneChat), [leavePhoneChat])
   const shownChatId = shownShellChat(activeTab, showCreateSurface, mobile, phoneChatShown, activeChatId)
   useReportChatOnScreen(shownChatId)
-  // showSessionCreate already derives "closed" the instant activeTab leaves 'chats', but the underlying state must
+  // The surface closes the instant activeTab leaves 'chats', but the underlying state must
   // reset too — otherwise switching back to chats later silently resurrects a create page the user never reopened.
   useEffect(() => {
     if (activeTab !== 'chats' && sessionCreateOpen) setSessionCreateOpen(false)
@@ -1403,7 +1373,7 @@ function InnerLayout({
   const openAgentCreateDraftFromContacts = useCallback(() => openAgentDraftFromContacts({
     mobile, shellTab, setActiveTab, setWatchParentTab, setWatchCreateFromCurrentRoute, setWatchCreateRequest,
   }), [setActiveTab, mobile, shellTab])
-  const { sessionSlotRef, composerSlotRef, emdashFrameHomeRef } = useEmbeddedSessionPage({ sessionHostAvailable, mobile, activeTab, setActiveTab, screenTab, showCreateSurface, showSessionCreate, phoneChatShown })
+  const { sessionSlotRef, composerSlotRef, emdashFrameHomeRef } = useEmbeddedSessionPage({ sessionHostAvailable, mobile, activeTab, setActiveTab, screenTab, showCreateSurface, showSessionCreate: showCreateSurface, phoneChatShown })
   const { toast } = useToast()
   const { scanSeed, cameraPermissionSheetOpen, setCameraPermissionSheetOpen, openScanRoute, handleScan } = useQrScan(setActiveTab, toast, t)
 
@@ -1466,7 +1436,7 @@ function InnerLayout({
   useShellCommands(sessionHostAvailable, mobile, selectTab, setChooseDmContact)
   // 手机壳里盖在页面上的层与 Sheet 同一个返回栈(ui/sheetStack.ts);任务 tab 那一层在 AgentWatchPage 里。
   useBackLayer(() => setSettingsModalOpen(false), mobile && settingsModalOpen)
-  useBackLayer(() => setSessionCreateOpen(false), mobile && showSessionCreate)
+  useBackLayer(() => setSessionCreateOpen(false), mobile && showCreateSurface)
 
   // 页面那一层:栈里没有层时,聊天详情退回列表。
   useEffect(() => installShellNativeBack(mobile, phoneChatShown, phoneLayerOpen, exitPhoneLayer, backFromPhoneChat), [mobile, phoneChatShown, phoneLayerOpen, exitPhoneLayer, backFromPhoneChat])
@@ -1483,7 +1453,7 @@ function InnerLayout({
     user, t, mobile, effectsActive, shellRootRef, tabBarRef,
     selectTab, pendingRequestCount, sessionHostAvailable, screenTab, tabs, pagerTab,
     phoneLayerOpen, phoneChatShown, tabBarVisible, chatsAreBlocks, activeTab, showCreateSurface,
-    chatListHidden, setSessionCreateOpen, shellTab, focusComposerForUserEntry, openAgentCreateDraftFromContacts, showSessionCreate,
+    chatListHidden, setSessionCreateOpen, shellTab, focusComposerForUserEntry, openAgentCreateDraftFromContacts,
     phoneRootTab, watchParentTab, externalContactId, setPartnersPushed, handleSwitchToChat, settingsSection,
     settingsPane, setSettingsPane, phoneChatPage, activeChatId, leavePhoneChat, shownChatId,
     chatOpenNonce, exitPhoneSessions, watchCreateRequest, watchCreateFromCurrentRoute, watchOpenRequest, addCustomModel,
