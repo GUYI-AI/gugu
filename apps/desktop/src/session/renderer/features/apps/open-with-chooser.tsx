@@ -25,7 +25,7 @@ export function OpenWithChooser({ fileName, candidates, onSuccess, onClose }: Pr
   return (
     <>
       <DialogHeader showCloseButton={false}>
-        <DialogTitle>{translate('extensions.openWithTitle', { name: fileName })}</DialogTitle>
+        <DialogTitle>{translate('apps.openWithTitle', { name: fileName })}</DialogTitle>
       </DialogHeader>
       <DialogContentArea className="space-y-2 pt-0 text-sm">
         {candidates.map((candidate) => (
@@ -44,7 +44,7 @@ export function OpenWithChooser({ fileName, candidates, onSuccess, onClose }: Pr
         ))}
         <label className="flex items-center gap-2 pt-1 text-muted-foreground">
           <input type="checkbox" checked={always} onChange={(event) => setAlways(event.target.checked)} data-testid="open-with-always" />
-          {translate('extensions.openWithAlways')}
+          {translate('apps.openWithAlways')}
         </label>
       </DialogContentArea>
       <DialogFooter>

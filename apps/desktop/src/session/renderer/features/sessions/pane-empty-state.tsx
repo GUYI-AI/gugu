@@ -102,7 +102,7 @@ export function useSessionWorkspaceActions(
   // 把它放到这一格(它原来在哪就从哪拿走,一个 App 只有一份,#7052)。
   const installed = useInstalledApps(LOCAL_HOST);
   const appActions: WorkspacePanelAction[] = installed.state === 'error'
-    ? [{ id: 'extensions-failed', label: `${messageForUser(installed.error)} · ${translate('extensions.retry')}`, icon: null, section: 'extensions', onClick: () => void installed.retry?.() }]
+    ? [{ id: 'extensions-failed', label: `${messageForUser(installed.error)} · ${translate('apps.retry')}`, icon: null, section: 'extensions', onClick: () => void installed.retry?.() }]
     : installed.state !== 'value'
     ? [{ id: 'extensions-unknown', label: '', icon: null, section: 'extensions', unknown: true, disabled: true, onClick: () => undefined }]
     : installed.value.enabledTabContributions.map((contribution) => ({
@@ -271,15 +271,15 @@ const WorkspacePanelActionList = observer(function WorkspacePanelActionList({
           // 一次性 11px → 收进闭合字阶(design.md:type roles are a closed set —— 2026-09-22)。
           className="text-foreground-passive mt-2 flex items-center justify-between pl-2 pr-1 pt-1 text-xs"
         >
-          <span>{translate('extensions.appsSection')}</span>
+          <span>{translate('apps.appsSection')}</span>
           {/* One door, not two: with nothing enabled the sentence below is the way
               in, so the「+」only appears once there is a list to add to (owner). */}
           {extensions.some((entry) => !entry.unknown) && (
             <Button
               size="icon-sm"
               variant="ghost"
-              aria-label={translate('extensions.addAction')}
-              title={translate('extensions.addAction')}
+              aria-label={translate('apps.addAction')}
+              title={translate('apps.addAction')}
               onClick={openAppsSettings}
             >
               <Plus className="size-3.5" />
@@ -294,7 +294,7 @@ const WorkspacePanelActionList = observer(function WorkspacePanelActionList({
             onClick={openAppsSettings}
             className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm text-foreground-passive transition-colors hover:bg-row-hover active:bg-row-press hover:text-foreground"
           >
-            <span className="min-w-0 flex-1">{translate('extensions.panelEmpty')}</span>
+            <span className="min-w-0 flex-1">{translate('apps.panelEmpty')}</span>
             <ArrowRight className="size-3.5 shrink-0" />
           </button>
         ) : (

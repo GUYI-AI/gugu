@@ -34,7 +34,7 @@ export async function runPhoneAgentInstall(
       log.info({ ...context, elapsedMs: Math.round(performance.now() - started) }, `Agent operation completed (${operationLabel})`)
       return true
     }
-    if (result?.success !== false || !result.error) throw new Error(translateSessionMessage('extensions.tileNeedsApp'))
+    if (result?.success !== false || !result.error) throw new Error(translateSessionMessage('apps.tileNeedsApp'))
     const { error } = result
     const options = { translate: translateSessionMessage }
     const presentation = plan.kind === 'update'

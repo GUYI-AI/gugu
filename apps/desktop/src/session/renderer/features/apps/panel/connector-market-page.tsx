@@ -30,7 +30,7 @@ export function AddConnectorButton() {
   return (
     <Button size="sm" disabled={library.isLoading || library.isBusy || !library.hasData} onClick={() => void open()}>
       <Plus className="size-4" aria-hidden />
-      {translate('extensions.addConnector')}
+      {translate('apps.addConnector')}
     </Button>
   );
 }

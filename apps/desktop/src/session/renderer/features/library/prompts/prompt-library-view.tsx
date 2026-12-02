@@ -83,7 +83,7 @@ function AppPromptBody({ prompt, actions, disabled, actionsShown }: { prompt: Ap
   const { translate } = useSessionMessages();
   const offered = APP_PROMPT_ACTIONS[prompt.state];
   const all = {
-    edit: { icon: Pencil, label: translate('prompts.editLabel', { title: prompt.title }), word: translate('extensions.manageEdit'), onClick: () => actions.editAppPrompt(prompt) },
+    edit: { icon: Pencil, label: translate('prompts.editLabel', { title: prompt.title }), word: translate('apps.manageEdit'), onClick: () => actions.editAppPrompt(prompt) },
     hide: { icon: EyeOff, label: translate('prompts.hide'), word: translate('prompts.hide'), onClick: () => actions.hideAppPrompt(prompt) },
     restore: { icon: RotateCcw, label: translate('prompts.restore'), word: translate('prompts.restore'), onClick: () => actions.restoreAppPrompt(prompt) },
   };

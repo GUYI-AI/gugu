@@ -72,7 +72,7 @@ it('says why the install failed and lets the person retry from the dialog', asyn
   await act(async () => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
     <AgentAppDetailDialog agentId='codex' onClose={() => {}} onCreate={() => {}} />
   </SessionLocalizationProvider></QueryClientProvider>));
-  const install = translateSessionMessage('extensions.installAction');
+  const install = translateSessionMessage('apps.installAction');
   const button = () => [...document.querySelectorAll('button')].find(b => b.textContent === install);
   await until('the Install button is offered', () => !!button());
   expect(document.querySelector('[role=alert]')).toBeNull();
@@ -82,7 +82,7 @@ it('says why the install failed and lets the person retry from the dialog', asyn
   expect(f.install).toHaveBeenCalledExactlyOnceWith('codex', 'mise', undefined);
   expect(alert.textContent).toContain(translateSessionMessage('agentsPage.failureNetwork', { operation: translateSessionMessage('agentsPage.installation') }));
   expect(alert.querySelector('pre')?.textContent).toContain('connection reset');
-  const retry = [...document.querySelectorAll('button')].find(b => b.textContent === translateSessionMessage('extensions.retry'));
+  const retry = [...document.querySelectorAll('button')].find(b => b.textContent === translateSessionMessage('apps.retry'));
   expect(retry).toBeDefined();
   await act(async () => retry!.click());
   await until('retry runs the same installation', () => f.install.mock.calls.length === 2);
@@ -119,7 +119,7 @@ it('offers no 高级设置 before the agent is installed', async () => {
   await act(async () => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
     <AgentAppDetailDialog agentId='codex' onClose={() => {}} onCreate={() => {}} />
   </SessionLocalizationProvider></QueryClientProvider>));
-  await until('the Install button is offered', () => [...document.querySelectorAll('button')].some(b => b.textContent === translateSessionMessage('extensions.installAction')));
+  await until('the Install button is offered', () => [...document.querySelectorAll('button')].some(b => b.textContent === translateSessionMessage('apps.installAction')));
   expect(document.querySelector('[data-testid=agent-advanced-settings]')).toBeNull();
   expect(document.querySelector('[data-testid=agent-advanced-panel]')).toBeNull();
 });
@@ -134,7 +134,7 @@ it('opens the documented setup when there is no managed installation action', as
   const dialogButtons = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid=market-detail-dialog] button')];
   const docs = () => dialogButtons().find(button => button.textContent === translateSessionMessage('agentsPage.installDocsLink'));
   await until('the setup documentation action is available', () => !!docs());
-  expect(dialogButtons().some(button => button.textContent === translateSessionMessage('extensions.installAction'))).toBe(false);
+  expect(dialogButtons().some(button => button.textContent === translateSessionMessage('apps.installAction'))).toBe(false);
   await act(async () => docs()?.click());
   expect(openWebLink).toHaveBeenCalledExactlyOnceWith(installDocs, 'app');
 });
@@ -174,7 +174,7 @@ it.each([true, false])('keeps the update action consistent with the refreshed de
   const open = () => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
     <AgentAppDetailDialog agentId="claude" onClose={() => {}} onCreate={() => {}} />
   </SessionLocalizationProvider></QueryClientProvider>);
-  const button = () => [...document.querySelectorAll('button')].find(b => b.textContent === translateSessionMessage('extensions.updateAction'));
+  const button = () => [...document.querySelectorAll('button')].find(b => b.textContent === translateSessionMessage('apps.updateAction'));
   await act(async () => open());
   await until('the older managed copy offers Update', () => !!button());
   await act(async () => button()!.click());
@@ -193,7 +193,7 @@ it('shows the settings install row while installing: stage, source switch, measu
   await act(async () => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
     <AgentAppDetailDialog agentId='codex' onClose={() => {}} onCreate={() => {}} />
   </SessionLocalizationProvider></QueryClientProvider>));
-  const install = () => [...document.querySelectorAll('button')].find(b => b.textContent === translateSessionMessage('extensions.installAction'));
+  const install = () => [...document.querySelectorAll('button')].find(b => b.textContent === translateSessionMessage('apps.installAction'));
   await until('the Install button is offered', () => !!install());
   await act(async () => install()!.click());
   const row = () => document.querySelector<HTMLElement>('[data-testid=market-detail-install-progress]');

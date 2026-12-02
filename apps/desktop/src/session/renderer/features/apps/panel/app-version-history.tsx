@@ -46,15 +46,15 @@ export function VersionHistorySection({
 }) {
   const [all, setAll] = useState(false);
   if (reading.state === 'unknown') {
-    return <p className="text-foreground-passive">{translate('extensions.loading')}</p>;
+    return <p className="text-foreground-passive">{translate('apps.loading')}</p>;
   }
   const retry = retryOf(reading);
   const failure = reading.error
-    ? <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-foreground-muted">{reading.error.message === 'history unreadable' ? translate('extensions.historyUnavailable') : messageForUser(reading.error)}</p>{retry ? <button type="button" className="xp-link" onClick={retry}>{translate('settings.readAgain')}</button> : null}</div> : null;
+    ? <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-foreground-muted">{reading.error.message === 'history unreadable' ? translate('apps.historyUnavailable') : messageForUser(reading.error)}</p>{retry ? <button type="button" className="xp-link" onClick={retry}>{translate('settings.readAgain')}</button> : null}</div> : null;
   if (reading.state === 'error') return failure;
   const versions = reading.value;
   if (versions.length === 0) {
-    return <>{failure}<p className="text-foreground-muted">{translate('extensions.historyNone')}</p></>;
+    return <>{failure}<p className="text-foreground-muted">{translate('apps.historyNone')}</p></>;
   }
   // 默认最近五版,装着的那一版总在;其余点开。
   const shown = all ? versions : versions.filter((entry, index) => index < foldedCount || entry.version === installedVersion);
@@ -78,8 +78,8 @@ export function VersionHistorySection({
       ))}
     </ul>
     {shown.length < versions.length ? (
-      <button type="button" className="xp-link xp-history-more" onClick={() => setAll(true)} data-testid="extension-history-more">
-        {translate('extensions.historyShowAll', { count: versions.length })}
+      <button type="button" className="xp-link xp-history-more" onClick={() => setAll(true)} data-testid="app-history-more">
+        {translate('apps.historyShowAll', { count: versions.length })}
       </button>
     ) : null}
     </>
@@ -115,9 +115,9 @@ function VersionHistoryRow({
 }) {
   const [expanded, setExpanded] = useState(false);
   const isInstalled = entry.version === installedVersion;
-  const yankedReason = entry.yanked ? translate('extensions.historyYanked', { note: entry.yanked.reason }) : null;
+  const yankedReason = entry.yanked ? translate('apps.historyYanked', { note: entry.yanked.reason }) : null;
   const compatReason = entry.platformRefusal
-    ? translate('extensions.platformVersionUnavailable')
+    ? translate('apps.platformVersionUnavailable')
     : entry.compat
     ? marketCompatText(entry.compat, translate)
     : null;
@@ -125,13 +125,13 @@ function VersionHistoryRow({
     .trim()
     .replace(/^(?:[-*+]|\d+[.)]|#{1,6})\s+/, '');
   const actionLabel = !installedVersion
-    ? translate('extensions.installAction')
+    ? translate('apps.installAction')
     : compareExtensionVersions(entry.version, installedVersion) > 0
-      ? translate('extensions.updateAction')
-      : translate('extensions.historyUse');
+      ? translate('apps.updateAction')
+      : translate('apps.historyUse');
 
   return (
-    <li data-testid={`extension-history-${extensionId}-${entry.version}`}>
+    <li data-testid={`app-history-${extensionId}-${entry.version}`}>
       <div className={cn("xp-history-row", !showReleaseNotes && "xp-history-row-compact")}>
         <span className={cn('xp-history-version', entry.yanked && 'is-yanked')}>{showReleaseNotes ? entry.version : `v${entry.version}`}</span>
         <span className="xp-history-date">{shortDate(entry.publishedAt, locale)}</span>
@@ -149,14 +149,14 @@ function VersionHistoryRow({
         ))}
         <span className="xp-history-action">
           {isInstalled ? (
-            <span className="xp-state">{translate('extensions.stripThisInstalled')}</span>
+            <span className="xp-state">{translate('apps.stripThisInstalled')}</span>
           ) : yankedReason ? (showReleaseNotes ? null : <span className="xp-state">{yankedReason}</span>) : compatReason ? (
             <span className="xp-state">{compatReason}</span>
           ) : onInstallVersion ? (
             <button
               type="button"
               className="xp-link"
-              title={pins ? translate('extensions.pinHint') : undefined}
+              title={pins ? translate('apps.pinHint') : undefined}
               onClick={() => onInstallVersion(entry.version)}
             >
               {actionLabel}

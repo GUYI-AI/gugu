@@ -27,7 +27,7 @@ export function useConfirmMarketInstall(offeredVersion: string): ConfirmMarketIn
       description: (
         <>
           {ask.installed || !prompt.details ? prompt.description : <ConsentBody description={prompt.description} details={prompt.details} />}
-          {pins && <p className="mt-2 text-foreground-muted">{translate('extensions.pinHint')}</p>}
+          {pins && <p className="mt-2 text-foreground-muted">{translate('apps.pinHint')}</p>}
           {ask.given && <p className="mt-2 text-foreground-muted">{ask.given.first
             ? t('chatArea.appEnable.devicesHint')
             : t('chatArea.appEnable.addsChat', { name: ask.given.chat.name })}</p>}

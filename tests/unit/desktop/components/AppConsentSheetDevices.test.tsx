@@ -57,9 +57,9 @@ const q = <T extends Element>(selector: string) => document.querySelector<T>(sel
 describe('the install sheet asks which computers', () => {
   it('lists this computer (installed, fixed) and the others to tick — no agent, group or project picker', async () => {
     await ask()
-    const target = q<HTMLInputElement>('[data-testid="extension-consent-device-target"]')!
+    const target = q<HTMLInputElement>('[data-testid="app-consent-device-target"]')!
     expect(target.checked && target.disabled).toBe(true)
-    expect(q('[data-testid="extension-consent-devices"]')!.textContent).toMatch(/Linux 1.*Mac 2/)
+    expect(q('[data-testid="app-consent-devices"]')!.textContent).toMatch(/Linux 1.*Mac 2/)
     expect(q<HTMLInputElement>('[data-testid="extension-consent-also-on-dev-c"]')!.disabled).toBe(true)
     // Each row is the machine picker's own row: another computer carries its online dot, and its state on the right.
     expect(q('[data-device-id="dev-b"] [data-slot="machine-dot"]')).not.toBeNull()
@@ -70,9 +70,9 @@ describe('the install sheet asks which computers', () => {
 
   it('a first install says every agent on a newly installed computer gets it; the yes carries the computers ticked and nothing about agents', async () => {
     await ask()
-    expect(q('[data-testid="extension-consent-grant"]')!.textContent).not.toMatch(/Ops/)
+    expect(q('[data-testid="app-consent-grant"]')!.textContent).not.toMatch(/Ops/)
     await act(async () => { q<HTMLInputElement>('[data-testid="extension-consent-also-on-dev-b"]')!.click() })
-    await act(async () => { q<HTMLButtonElement>('[data-testid="extension-consent-confirm"]')!.click() })
+    await act(async () => { q<HTMLButtonElement>('[data-testid="app-consent-confirm"]')!.click() })
     expect(answers).toEqual([{ requestId: 'r1', outcome: 'confirmed', alsoOn: ['dev-b'] }])
   })
 
@@ -84,34 +84,34 @@ describe('the install sheet asks which computers', () => {
 
   it('with no other computer there is nothing to choose: no list, the sentence about who gets it stays', async () => {
     await ask(fresh, 'r1', true, undefined, [])
-    expect(q('[data-testid="extension-consent-devices"]')).toBeNull()
-    expect(q('[data-testid="extension-consent-grant"]')).not.toBeNull()
+    expect(q('[data-testid="app-consent-devices"]')).toBeNull()
+    expect(q('[data-testid="app-consent-grant"]')).not.toBeNull()
   })
 
   it('an install for a group on a narrowed computer says it adds that one group, and nothing else', async () => {
     await ask(forGroup)
-    expect(q('[data-testid="extension-consent-grant"]')!.textContent).toMatch(/Ops/)
+    expect(q('[data-testid="app-consent-grant"]')!.textContent).toMatch(/Ops/)
   })
 
   it('a second ask while the first is open waits its turn: each is answered, ❌ the first left unanswered under it', async () => {
     await ask(fresh, 'r1')
     await ask(fresh, 'r2', false)
     expect(document.body.textContent).toContain('Install r1?')
-    await act(async () => { q<HTMLButtonElement>('[data-testid="extension-consent-cancel"]')!.click() })
+    await act(async () => { q<HTMLButtonElement>('[data-testid="app-consent-cancel"]')!.click() })
     expect(document.body.textContent).toContain('Install r2?')
-    await act(async () => { q<HTMLButtonElement>('[data-testid="extension-consent-confirm"]')!.click() })
+    await act(async () => { q<HTMLButtonElement>('[data-testid="app-consent-confirm"]')!.click() })
     expect(answers.map(({ requestId, outcome }) => [requestId, outcome])).toEqual([['r1', 'declined'], ['r2', 'confirmed']])
   })
 
   it("an agent's ask: the no is 「不安装」, and closing it (Esc) is no answer", async () => {
     await ask(forGroup, 'r1', true, { name: 'Claude 8' })
-    expect(q('[data-testid="extension-consent-cancel"]')!.textContent).toBe('不安装')
+    expect(q('[data-testid="app-consent-cancel"]')!.textContent).toBe('不安装')
     await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
     expect(answers.map(({ outcome }) => outcome)).toEqual(['dismissed'])
   })
 
   it('an App giving agents no tools says nothing about agents', async () => {
     await ask(null)
-    expect(q('[data-testid="extension-consent-grant"]')).toBeNull()
+    expect(q('[data-testid="app-consent-grant"]')).toBeNull()
   })
 })

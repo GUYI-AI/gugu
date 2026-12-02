@@ -193,9 +193,9 @@ describe("a card's 「打开」 is 「在本群打开」", () => {
       })),
     )
     // The package's summary lands (its replica read, then react-query's notify).
-    await act(async () => { await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="extension-bundle-card-reading"]')).toBeNull()) })
+    await act(async () => { await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="app-bundle-card-reading"]')).toBeNull()) })
   }
-  const button = () => harness.container.querySelector<HTMLButtonElement>('[data-testid="extension-bundle-card-install"]')
+  const button = () => harness.container.querySelector<HTMLButtonElement>('[data-testid="app-bundle-card-install"]')
 
   it('in a group, an installed App with no group files opens in this group — not on the task page', async () => {
     card.manifest = app([OWN_PAGE])
@@ -223,7 +223,7 @@ describe("a card's 「打开」 is 「在本群打开」", () => {
     install(card.manifest)
     await show({ id: 'group-1', kind: 'group' })
     expect(button()).toBeNull()
-    expect(harness.container.querySelector('[data-testid="extension-bundle-card-opens-in-sessions"]')).not.toBeNull()
+    expect(harness.container.querySelector('[data-testid="app-bundle-card-opens-in-sessions"]')).not.toBeNull()
   })
 
   it('a device that cannot use it says so, instead of an install', async () => {
@@ -232,12 +232,12 @@ describe("a card's 「打开」 is 「在本群打开」", () => {
     host.runs = false
     await show({ id: 'group-1', kind: 'group' })
     expect(button()).toBeNull()
-    expect(harness.container.querySelector('[data-testid="extension-bundle-card-elsewhere"]')).not.toBeNull()
+    expect(harness.container.querySelector('[data-testid="app-bundle-card-elsewhere"]')).not.toBeNull()
   })
 
   // The card and the install sheet must describe the same supported capabilities.
   it('the card shows agent-read permission on both phone and desktop', async () => {
-    const permissions = () => harness.container.querySelector('[data-testid="extension-bundle-card-permissions"]')?.textContent
+    const permissions = () => harness.container.querySelector('[data-testid="app-bundle-card-permissions"]')?.textContent
     card.manifest = app([OWN_PAGE], ['agents:read'])
     await show({ id: 'group-1', kind: 'group' })
     const onDesktop = permissions()

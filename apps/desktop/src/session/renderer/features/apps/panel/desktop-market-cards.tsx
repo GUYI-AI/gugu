@@ -24,7 +24,7 @@ export function MarketCategoryBar<T extends string>({
     <ToggleGroup
       size="sm"
       className="mk-market-categories"
-      aria-label={translate('extensions.infoCategory')}
+      aria-label={translate('apps.infoCategory')}
       value={[selected]}
       onValueChange={([value]) => {
         const choice = choices.find((entry) => entry.value === value);
@@ -51,7 +51,7 @@ export function MarketGrid({ title, heading, stale, testId, children }: {
   return (
     <section className="mk-market-section" data-testid={testId}>
       {heading && <h3>{title}</h3>}
-      {stale && <p className="mk-stale" data-testid="extension-market-stale">{stale}</p>}
+      {stale && <p className="mk-stale" data-testid="app-market-stale">{stale}</p>}
       <ul className="mk-market-grid" aria-label={title}>{children}</ul>
     </section>
   );
@@ -94,7 +94,7 @@ export function MarketCard({ testId, name, icon, publisher, category, descriptio
           {installed && (
             <span className="mk-market-card-installed">
               <Check className="size-3" aria-hidden />
-              {statusLabel ?? translate('extensions.installedMark')}
+              {statusLabel ?? translate('apps.installedMark')}
             </span>
           )}
         </span>

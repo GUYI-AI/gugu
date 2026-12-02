@@ -35,14 +35,14 @@ export function AppCredentialRows({ extensionId, hosts, translate, disabled }: {
     } finally { setBusy(false); }
   }
   if (reading.state === 'unknown') return null; // not read yet: no rows rather than empty ones
-  if (reading.state === 'error') return <div className="mg-row mk-pl mg-permission" role="alert" data-testid="app-credential-error">{translate('extensions.credentialUnavailable')}</div>;
+  if (reading.state === 'error') return <div className="mg-row mk-pl mg-permission" role="alert" data-testid="app-credential-error">{translate('apps.credentialUnavailable')}</div>;
   return <>{reading.value.map((state) => (
     <div className="mg-row mk-pl mg-permission" key={state.site} data-testid={`app-credential-${state.site}`}>
-      <span>{translate('extensions.permissionsCredential', { site: state.site, hosts: siteHosts(hosts, state.site).join(', ') })}</span>
+      <span>{translate('apps.permissionsCredential', { site: state.site, hosts: siteHosts(hosts, state.site).join(', ') })}</span>
       {state.choices.length ? (
         <Select value={state.chosen?.id ?? NONE} disabled={disabled || busy} onValueChange={(next) => void pick(state.site, next === NONE ? null : String(next))}>
-          <SelectTrigger data-testid={`app-credential-${state.site}-pick`} aria-label={translate('extensions.credentialWhich')}>
-            <SelectValue>{state.chosen?.label ?? translate('extensions.credentialNone')}</SelectValue>
+          <SelectTrigger data-testid={`app-credential-${state.site}-pick`} aria-label={translate('apps.credentialWhich')}>
+            <SelectValue>{state.chosen?.label ?? translate('apps.credentialNone')}</SelectValue>
           </SelectTrigger>
           <SelectContent align="start">
             {state.choices.map((choice) => (
@@ -50,10 +50,10 @@ export function AppCredentialRows({ extensionId, hosts, translate, disabled }: {
                 <span className="flex flex-col"><span>{choice.label}</span><span className="text-xs text-muted-foreground">{choice.detail}</span></span>
               </SelectItem>
             ))}
-            <SelectItem value={NONE}>{translate('extensions.credentialNone')}</SelectItem>
+            <SelectItem value={NONE}>{translate('apps.credentialNone')}</SelectItem>
           </SelectContent>
         </Select>
-      ) : <small data-testid={`app-credential-${state.site}-empty`}>{translate('extensions.credentialEmpty', { site: state.site })}</small>}
+      ) : <small data-testid={`app-credential-${state.site}-empty`}>{translate('apps.credentialEmpty', { site: state.site })}</small>}
     </div>
   ))}</>;
 }

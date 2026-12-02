@@ -20,7 +20,7 @@ export function ConnectorMarketCatalog<T extends CatalogApp>({
   const [category, setCategory] = useState<AppCategoryId | 'all'>('all');
   const directory = connectedAppsCatalog(apps, { tab: 'all', query, category: null }, locale);
   const choices = [
-    { value: 'all' as const, label: translate('extensions.marketCategoryAll') },
+    { value: 'all' as const, label: translate('apps.marketCategoryAll') },
     ...directory.categories.map(({ id, title }) => ({ value: id, label: title })),
   ];
   const active = choices.some(({ value }) => value === category) ? category : 'all';
@@ -46,11 +46,11 @@ export function ConnectorMarketCatalog<T extends CatalogApp>({
         <MarketCategoryBar choices={choices} selected={active} onChange={setCategory} testIdPrefix="connector-market-chip" />
       )}
       {visible.length > 0 ? (
-        <MarketGrid title={translate(directory.searching ? 'extensions.searchResults' : 'extensions.tabConnectors')} heading={directory.searching} testId="connector-market-grid">
+        <MarketGrid title={translate(directory.searching ? 'apps.searchResults' : 'apps.tabConnectors')} heading={directory.searching} testId="connector-market-grid">
           {visible.map((app) => card(app))}
         </MarketGrid>
       ) : (
-        <div className="mk-empty" role="status">{translate('extensions.noConnectors')}</div>
+        <div className="mk-empty" role="status">{translate('apps.noConnectors')}</div>
       )}
     </>
   );

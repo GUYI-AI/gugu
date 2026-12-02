@@ -33,7 +33,7 @@ export const AppTabToolbar = observer(function AppTabToolbar({
   return (
     <div
       role="toolbar"
-      aria-label={label ?? translate('extensions.actions')}
+      aria-label={label ?? translate('apps.actions')}
       aria-orientation="horizontal"
       className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1"
     >

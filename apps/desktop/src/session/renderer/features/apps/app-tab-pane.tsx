@@ -115,7 +115,7 @@ export function AppTabPane({
 
   const failureText =
     failure?.kind === 'reported' ? failure.message
-    : failure ? translate('extensions.activationFailed')
+    : failure ? translate('apps.activationFailed')
     : null;
 
   return (
@@ -126,7 +126,7 @@ export function AppTabPane({
         </div>
       ) : !surface ? (
         <div className="flex h-full items-center justify-center text-sm text-foreground-muted">
-          {translate('extensions.preparing')}
+          {translate('apps.preparing')}
         </div>
       ) : (
         <div className="flex h-full w-full flex-col">

@@ -25,8 +25,8 @@ export function spawnedByAppLabel(options: {
   const id = options.extensionId?.trim();
   if (!id) return null;
   if (options.installedName)
-    return translateSessionMessage('extensions.spawnedBy', { name: options.installedName });
+    return translateSessionMessage('apps.spawnedBy', { name: options.installedName });
   // ❌ 清单没加载完时别说「已卸载」:那时候什么都查不到,连装着的也查不到。
-  if (!options.manifestsLoaded) return translateSessionMessage('extensions.spawnedBy', { name: id });
-  return translateSessionMessage('extensions.spawnedByUninstalled', { name: id });
+  if (!options.manifestsLoaded) return translateSessionMessage('apps.spawnedBy', { name: id });
+  return translateSessionMessage('apps.spawnedByUninstalled', { name: id });
 }

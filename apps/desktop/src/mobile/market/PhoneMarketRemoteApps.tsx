@@ -27,8 +27,8 @@ export function PhoneMarketRemoteApps({ device, devices }: {
     {!device.is_online && <SettingsNote role="status">{t('phoneMarket.deviceOffline')}</SettingsNote>}
     {/* Read before and offline: the list read stays. Unreadable: said with a retry. */}
     <ReadingSlot reading={inventory} placeholder={device.is_online ? <AppConnectionListPlaceholder /> : null}
-      failed={(_error, retry) => <SettingsNote tone="danger" role="alert">{translate('extensions.loadFailed')}
-        <Button size="sm" onClick={retry}>{translate('extensions.retry')}</Button>
+      failed={(_error, retry) => <SettingsNote tone="danger" role="alert">{translate('apps.loadFailed')}
+        <Button size="sm" onClick={retry}>{translate('apps.retry')}</Button>
       </SettingsNote>}>
       {(installed) => {
         const apps = installed.manifests.filter(app => !installed.isPreinstalled(app.id))

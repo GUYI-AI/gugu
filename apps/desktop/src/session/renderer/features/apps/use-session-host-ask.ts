@@ -138,7 +138,7 @@ export function useHostAskBand(
       };
       void (install ? answerAppInstall({ itemId, ask: install, optionId, machine, respond }) : respond({ optionId }))
         .then((result) => {
-          if (answeredTooLate(result)) toast({ title: translate('extensions.consentNoLongerWaiting') });
+          if (answeredTooLate(result)) toast({ title: translate('apps.consentNoLongerWaiting') });
         })
         .catch((error: unknown) => {
           const title = hostAskResponseErrorTitle(error, translate, machine);

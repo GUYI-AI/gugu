@@ -87,14 +87,14 @@ export function useMarketDevicePicker<Reading, Plan>({
     },
     onError: (error, { target }) => {
       log.error('Marketplace install on another computer failed:', { deviceId: target.device.id, error });
-      toast({ title: translate('extensions.installFailedOn', { machine: target.device.label }), tier: 'error' });
+      toast({ title: translate('apps.installFailedOn', { machine: target.device.label }), tier: 'error' });
     },
   });
 
   const rows: PickerRow[] = targets.map((target) => {
     const { device } = target;
     const row = { id: device.id, name: device.label };
-    if (running.includes(device.id)) return { ...row, state: 'working', detail: translate('extensions.installing') };
+    if (running.includes(device.id)) return { ...row, state: 'working', detail: translate('apps.installing') };
     if (!remoteHostReachable(device)) {
       const waking = remoteHostsStore.cloudScope(device.id)?.state === 'waking';
       const ago = formatAgo(device.lastSeenAt, Date.now(), translate);
@@ -106,10 +106,10 @@ export function useMarketDevicePicker<Reading, Plan>({
       };
     }
     const reading = readingOf(device.id);
-    if (reading.state === 'unknown') return { ...row, state: 'reading', detail: translate('extensions.loading') };
+    if (reading.state === 'unknown') return { ...row, state: 'reading', detail: translate('apps.loading') };
     if (reading.state === 'error') {
       const outOfDate = TOO_OLD_CODES.has((reading.error as { code?: string }).code ?? '');
-      return { ...row, state: 'blocked', detail: translate(outOfDate ? 'extensions.tileNeedsApp' : 'marketDetail.deviceUnavailable') };
+      return { ...row, state: 'blocked', detail: translate(outOfDate ? 'apps.tileNeedsApp' : 'marketDetail.deviceUnavailable') };
     }
     const entry = describe(reading.value);
     if (entry.state !== 'available') return { ...row, ...entry };
@@ -205,7 +205,7 @@ export function MarketDevicePicker({ open, onOpenChange, rows, submitLabel, bloc
         <div className="flex justify-end border-t border-border p-3">
           <Button disabled={selectedRows.length === 0} onClick={start} data-testid="market-detail-install-selected">
             {installing && selectedRows.length === 0 && <Spinner size="sm" />}
-            {submitLabel ?? translate('extensions.installAction')}
+            {submitLabel ?? translate('apps.installAction')}
           </Button>
         </div>
       </PopoverContent>

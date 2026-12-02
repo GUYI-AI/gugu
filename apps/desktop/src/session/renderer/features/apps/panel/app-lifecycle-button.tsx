@@ -19,13 +19,13 @@ export type AppLifecycle =
   | null;
 
 function actionLabel(state: AppLifecycle, retry: boolean, primary: boolean, translate: SessionTranslate): string {
-  if (retry) return translate('extensions.retry');
-  if (state?.kind === 'get') return translate('extensions.installAction');
+  if (retry) return translate('apps.retry');
+  if (state?.kind === 'get') return translate('apps.installAction');
   if (state?.kind === 'update') return primary
-    ? translate('extensions.updateTo', { version: state.version })
-    : translate('extensions.updateAction');
-  if (state?.kind === 'enable') return translate('extensions.enable');
-  return translate('extensions.open');
+    ? translate('apps.updateTo', { version: state.version })
+    : translate('apps.updateAction');
+  if (state?.kind === 'enable') return translate('apps.enable');
+  return translate('apps.open');
 }
 
 export function AppLifecycleButton({

@@ -33,14 +33,14 @@ export function installConsentPrompt(request: InstallConsentAsk, manifest: Exten
   const asked = consentPrompt(request.installed, request.revokedPermissions, manifest, translateSessionMessage, locale, request.market?.releaseNotes, request.machine);
   if (request.removeVariant) {
     const values = { variant: request.removeVariant.name, name: localizedManifestText(manifest, locale).name, computer: computerNamed(translateSessionMessage, request.machine) };
-    return { title: translateSessionMessage('extensions.removeVariantTitle', values),
-      description: `${translateSessionMessage(request.removeVariant.active ? 'extensions.removeActiveVariantBody' : 'extensions.removeVariantBody', values)}${request.removeVariant.active ? `\n\n${asked.description}` : ''}`,
-      confirmLabel: translateSessionMessage('extensions.removeVariantConfirm'), ...(request.removeVariant.active && asked.details ? { details: asked.details } : {}), variant: 'default' };
+    return { title: translateSessionMessage('apps.removeVariantTitle', values),
+      description: `${translateSessionMessage(request.removeVariant.active ? 'apps.removeActiveVariantBody' : 'apps.removeVariantBody', values)}${request.removeVariant.active ? `\n\n${asked.description}` : ''}`,
+      confirmLabel: translateSessionMessage('apps.removeVariantConfirm'), ...(request.removeVariant.active && asked.details ? { details: asked.details } : {}), variant: 'default' };
   }
   const prompt = request.market ? withMarketSource(asked, translateSessionMessage) : asked;
   if (request.attachment) {
     // Whoever sent it may be gone (an agent whose profile was rebuilt): say so, not an empty name (摩擦单 F30).
-    const from = request.attachment.from.trim() || translateSessionMessage('extensions.consentFromDeletedAgent');
+    const from = request.attachment.from.trim() || translateSessionMessage('apps.consentFromDeletedAgent');
     // 摩擦单 F66: another publisher's App under the id of one installed here — said first, by name.
     const replaces = request.attachment.replaces;
     // The one it would replace is on the computer it installs on (another one, named, when asked from here for it).
@@ -48,19 +48,19 @@ export function installConsentPrompt(request: InstallConsentAsk, manifest: Exten
     // One from the market or a folder (E-05): what is here, said as the card says it, and that this version replaces it.
     const over = request.attachment.over
     const other = over
-      ? `${installedHereLine(over.from, over.version, request.machine)}${translateSessionMessage('extensions.consentReplacesOver', { from })}\n\n`
+      ? `${installedHereLine(over.from, over.version, request.machine)}${translateSessionMessage('apps.consentReplacesOver', { from })}\n\n`
       : replaces === undefined
         ? ''
         : `${
             replaces?.trim()
-              ? translateSessionMessage('extensions.consentOtherPublisher', { from, was: replaces.trim(), computer })
-              : translateSessionMessage('extensions.consentOtherPublisherUnknown', { from, computer })
+              ? translateSessionMessage('apps.consentOtherPublisher', { from, was: replaces.trim(), computer })
+              : translateSessionMessage('apps.consentOtherPublisherUnknown', { from, computer })
           }\n\n`;
-    prompt.description = `${other}${translateSessionMessage('extensions.consentFromAttachment', { from })}\n\n${prompt.description}`;
+    prompt.description = `${other}${translateSessionMessage('apps.consentFromAttachment', { from })}\n\n${prompt.description}`;
   }
   // D-31 An agent asked for it: who, first — 「〈agent〉要装 X」, as a card says who sent it (F30).
   if (request.requester) {
-    prompt.title = translateSessionMessage('extensions.installConfirmTitleBy', { agent: request.requester.name, name: localizedManifestText(manifest, locale).name });
+    prompt.title = translateSessionMessage('apps.installConfirmTitleBy', { agent: request.requester.name, name: localizedManifestText(manifest, locale).name });
   }
   return prompt;
 }

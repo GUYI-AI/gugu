@@ -19,7 +19,7 @@ export function appLifecycle({ installed, enabled, updateVersion, offered, prein
     if (compat) return {
       kind: 'word',
       text: marketCompatText(compat, translate),
-      title: translate('extensions.compatExplain'),
+      title: translate('apps.compatExplain'),
     };
     return { kind: 'get' };
   }
@@ -28,5 +28,5 @@ export function appLifecycle({ installed, enabled, updateVersion, offered, prein
   if (offered && !offered.cloud.compat && !preinstalled && shelfRelation(offered.manifest, installed) === 'installed-older') {
     return { kind: 'update', version: offered.manifest.version };
   }
-  return canOpen ? { kind: 'open' } : { kind: 'word', text: translate('extensions.installedMark') };
+  return canOpen ? { kind: 'open' } : { kind: 'word', text: translate('apps.installedMark') };
 }

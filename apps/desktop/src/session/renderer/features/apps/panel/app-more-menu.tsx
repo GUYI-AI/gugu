@@ -51,22 +51,22 @@ export function AppMoreMenu({
   testId?: string;
   resource?: ResourceContext;
 }) {
-  const label = translate('extensions.moreActions', { name });
+  const label = translate('apps.moreActions', { name });
   const share = resource ? resourceMenuItems(resource).map(item => <DropdownMenuItem key={item.id} onClick={() => void item.click()}>{item.label}</DropdownMenuItem>) : [];
   const top = [
     onUpdate && (
       <DropdownMenuItem key="update" onClick={onUpdate}>
-        {translate('extensions.updateAction')}
+        {translate('apps.updateAction')}
       </DropdownMenuItem>
     ),
     onSettings && (
       <DropdownMenuItem key="settings" onClick={onSettings}>
-        {translate('extensions.appSettings')}
+        {translate('apps.appSettings')}
       </DropdownMenuItem>
     ),
     onToggleDock && (
       <DropdownMenuItem key="dock" onClick={onToggleDock}>
-        {translate(docked ? 'extensions.unpinFromRail' : 'extensions.pinToRail')}
+        {translate(docked ? 'apps.unpinFromRail' : 'apps.pinToRail')}
       </DropdownMenuItem>
     ),
     onOpenInWindow && (
@@ -76,12 +76,12 @@ export function AppMoreMenu({
     ),
     onForward && (
       <DropdownMenuItem key="forward" onClick={onForward}>
-        {translate('extensions.forward')}
+        {translate('apps.forward')}
       </DropdownMenuItem>
     ),
     onToggleEnabled && (
       <DropdownMenuItem key="enabled" onClick={() => onToggleEnabled(!enabled)}>
-        {translate(enabled ? 'extensions.disable' : 'extensions.enable')}
+        {translate(enabled ? 'apps.disable' : 'apps.enable')}
       </DropdownMenuItem>
     ),
     autoUpdate && (
@@ -89,9 +89,9 @@ export function AppMoreMenu({
         key="auto-update"
         checked={autoUpdate.on}
         onCheckedChange={(on) => autoUpdate.onToggle(on)}
-        data-testid="extension-auto-update"
+        data-testid="app-auto-update"
       >
-        {translate('extensions.autoUpdate')}
+        {translate('apps.autoUpdate')}
       </DropdownMenuCheckboxItem>
     ),
   ].filter(Boolean);
@@ -121,7 +121,7 @@ export function AppMoreMenu({
         {onUninstall && top.length + share.length > 0 ? <DropdownMenuSeparator /> : null}
         {onUninstall ? (
           <DropdownMenuItem variant="destructive" onClick={onUninstall}>
-            {translate('extensions.uninstallAction')}
+            {translate('apps.uninstallAction')}
           </DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>

@@ -293,7 +293,7 @@ function useShellLinkRoutes({
     readChat: async chatId => (await readChats().readChatRows([chatId]))[0],
     openSender,
     openAppDetail: target => {
-      if (target.deviceId || target.variant) throw new Error(translateSessionMessage('extensions.appLinkOnPhone'))
+      if (target.deviceId || target.variant) throw new Error(translateSessionMessage('apps.appLinkOnPhone'))
       setAppDetail(target)
       openSettings('apps')
     },
@@ -1036,7 +1036,7 @@ function renderPhoneAppSheet({
             <IconButton
               size="lg"
               data-testid="app-link-page-settings"
-              aria-label={translateSessionMessage('extensions.appSettings')}
+              aria-label={translateSessionMessage('apps.appSettings')}
               onClick={() => {
                 setOpenedPhoneApp(null)
                 void followLink({ kind: 'app-detail', extensionId: parseExtensionTabKind(openedPhoneApp.kind)!.extensionId })

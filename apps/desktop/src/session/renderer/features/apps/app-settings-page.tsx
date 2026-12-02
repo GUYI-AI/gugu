@@ -21,8 +21,8 @@ type Tab = 'overview' | 'settings';
 
 const hostLinkLabels = {
   'library:prompts': 'prompts.title',
-  'library:agents': 'extensions.tabAgents',
-  'library:integrations': 'extensions.tabConnectors',
+  'library:agents': 'apps.tabAgents',
+  'library:integrations': 'apps.tabConnectors',
   'library:mcp': 'mcpLibrary.title',
   'library:themes': 'themes.title',
 } as const satisfies Record<HostLink, string>;
@@ -67,7 +67,7 @@ export function AppSettingsPage({ manifest, active }: { manifest: ExtensionManif
           <div className="tool-app-title"><h1>{text.name}</h1><span>v{manifest.version}</span></div>
           {text.subtitle ? <p>{text.subtitle}</p> : null}
         </div>
-        <button type="button" className="mk-link" data-testid="app-settings-manage" onClick={() => void followLink({ kind: 'app-detail', extensionId: manifest.id })}>{t('extensions.allSettings')}</button>
+        <button type="button" className="mk-link" data-testid="app-settings-manage" onClick={() => void followLink({ kind: 'app-detail', extensionId: manifest.id })}>{t('apps.allSettings')}</button>
       </header>
       {manifest.contributes.hostLinks ? <div className="mk-asks tool-app-links" data-testid="app-settings-host-links">
         {manifest.contributes.hostLinks.map(link => {
@@ -76,7 +76,7 @@ export function AppSettingsPage({ manifest, active }: { manifest: ExtensionManif
             if (target.view === 'settings') openShellSettings(target.section);
             else navigate(target.view, target.params);
           }}>
-            <span>{t('extensions.hostLinkPage', { page: t(hostLinkLabels[link]) })}</span>
+            <span>{t('apps.hostLinkPage', { page: t(hostLinkLabels[link]) })}</span>
             <ArrowRight className="size-3.5" />
           </button>;
         })}
@@ -95,9 +95,9 @@ export function AppSettingsPage({ manifest, active }: { manifest: ExtensionManif
 
       {tabs.includes('overview') ? <section id={`${prefix}-overview`} role={tabs.length > 1 ? 'tabpanel' : undefined}
         aria-labelledby={tabs.length > 1 ? `${prefix}-overview-tab` : undefined} hidden={tab !== 'overview'}>
-        <h2>{t('extensions.askAgent')}</h2>
+        <h2>{t('apps.askAgent')}</h2>
         <div className="mk-asks">
-          {text.examples.map(example => <button type="button" className="mk-ask" key={example} title={t('extensions.askAgentHint')} onClick={() => ask(example)}>
+          {text.examples.map(example => <button type="button" className="mk-ask" key={example} title={t('apps.askAgentHint')} onClick={() => ask(example)}>
             <span>{example}</span>
             <ArrowUp className="size-3.5" />
           </button>)}

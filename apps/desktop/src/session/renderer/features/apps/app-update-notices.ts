@@ -37,8 +37,8 @@ export function noticeAppsAutoUpdated(hostKey: string, pass: AppsAutoUpdated): v
       tier: 'info',
       // Words read when the card is drawn (NoticeText): it stays up across a language switch.
       title: () => all.length === 1
-        ? translateSessionMessage('extensions.autoUpdatedOne', { name: nameOf(all[0]!.id), version: all[0]!.version })
-        : translateSessionMessage('extensions.autoUpdatedMany', { count: all.length, names: new Intl.ListFormat(apps?.locale, { type: 'conjunction' }).format(all.map((update) => nameOf(update.id))) }),
+        ? translateSessionMessage('apps.autoUpdatedOne', { name: nameOf(all[0]!.id), version: all[0]!.version })
+        : translateSessionMessage('apps.autoUpdatedMany', { count: all.length, names: new Intl.ListFormat(apps?.locale, { type: 'conjunction' }).format(all.map((update) => nameOf(update.id))) }),
       onDismiss: () => updatedThisRun.delete(hostKey),
     });
   }
@@ -49,8 +49,8 @@ export function noticeAppsAutoUpdated(hostKey: string, pass: AppsAutoUpdated): v
       key: asksKey(id),
       ongoing: true,
       tier: 'warning',
-      title: () => translateSessionMessage('extensions.autoUpdateAsks', { name: nameOf(id), version, from }),
-      action: { label: () => translateSessionMessage('extensions.autoUpdateAsksAction'), onClick: () => void openAppPage(id) },
+      title: () => translateSessionMessage('apps.autoUpdateAsks', { name: nameOf(id), version, from }),
+      action: { label: () => translateSessionMessage('apps.autoUpdateAsksAction'), onClick: () => void openAppPage(id) },
       onDismiss: () => { closed.add(`${id}@${version}`); asking.delete(id); },
     });
   }

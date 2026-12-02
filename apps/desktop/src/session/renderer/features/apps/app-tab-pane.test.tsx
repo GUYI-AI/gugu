@@ -68,7 +68,7 @@ it('ignores a previous contribution when its activation finishes after the curre
   h.activate.mockReturnValueOnce(old.promise);
   const props = { extensionId: 'app', sessionId: 'task', tabId: 'tab' } satisfies Omit<ComponentProps<typeof AppTabPane>, 'tabKind'>;
   await act(async () => root.render(<AppTabPane {...props} tabKind="app.old" />));
-  expect(host.textContent).toBe('extensions.preparing');
+  expect(host.textContent).toBe('apps.preparing');
   expect(host.querySelector('webview')).toBeNull();
 
   h.activate.mockResolvedValueOnce({ success: true, data: { partition: 'persist:new', entryUrl: 'gugu-ext://app/new.html' } });

@@ -90,7 +90,7 @@ const click = (document: Document, selector: string) =>
 describe('App 设置页', () => {
   it('reads what is installed: tools from its program, skills by name, what it keeps here', async () => {
     await render({}, async (document) => {
-      expect(document.querySelector('[data-testid="app-manage-tools"]')?.textContent).toContain('extensions.manageTools(1)');
+      expect(document.querySelector('[data-testid="app-manage-tools"]')?.textContent).toContain('apps.manageTools(1)');
       expect(document.querySelector('[data-testid="app-manage-skills"]')?.textContent).toContain('notes');
     });
     expect(api.agentTools).toHaveBeenCalledWith({ extensionId: 'notes' });
@@ -114,7 +114,7 @@ describe('App 设置页', () => {
       });
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
       expect(document.querySelectorAll('[data-refresh-failed]')).toHaveLength(3);
-      expect(document.querySelector('[data-testid="app-manage-tools"]')?.textContent).toContain('extensions.manageTools(1)');
+      expect(document.querySelector('[data-testid="app-manage-tools"]')?.textContent).toContain('apps.manageTools(1)');
       expect(document.querySelector('[data-testid="app-manage-skills"]')?.textContent).toContain('notes');
     });
   });
@@ -124,12 +124,12 @@ describe('App 设置页', () => {
     const agentTools = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
     await render({ api: { ...api, agentTools } }, async (document) => {
       const row = () => document.querySelector('[data-testid="app-manage-tools"]');
-      expect(row()?.textContent).not.toContain('extensions.addsTools');
-      expect(row()?.textContent).not.toContain('extensions.inspecting');
+      expect(row()?.textContent).not.toContain('apps.addsTools');
+      expect(row()?.textContent).not.toContain('apps.inspecting');
       expect(row()?.querySelector('[data-unknown]')).not.toBeNull();
       await act(async () => { answer({ success: true, data: [{ name: 'add', about: 'Add a note' }, { name: 'list', about: null }] }); });
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-      expect(row()?.textContent).toContain('extensions.manageTools(2)');
+      expect(row()?.textContent).toContain('apps.manageTools(2)');
       expect(row()?.querySelector('[data-unknown]')).toBeNull();
     });
   });
@@ -138,8 +138,8 @@ describe('App 设置页', () => {
     const agentTools = vi.fn(async () => ({ success: true, data: [{ name: 'add', about: 'Add a note' }] }));
     await render({ api: { ...api, agentTools }, revoked: ['agents:tools'] }, async (document) => {
       const row = document.querySelector('[data-testid="app-manage-tools"]');
-      expect(row?.textContent).toContain('extensions.addsToolsWhenOn(notes)');
-      expect(row?.textContent).not.toContain('extensions.manageTools(');
+      expect(row?.textContent).toContain('apps.addsToolsWhenOn(notes)');
+      expect(row?.textContent).not.toContain('apps.manageTools(');
     });
     expect(agentTools).not.toHaveBeenCalled();
   });
@@ -189,11 +189,11 @@ describe('App 设置页', () => {
       await click(document, '[data-testid="app-permission-notifications"] button');
     });
     expect(toggle).toHaveBeenCalledWith('notifications', true);
-    expect(text).toContain('extensions.permissionsWithdrawnNote(3|1)');
-    expect(text).toContain('extensions.revoke');
+    expect(text).toContain('apps.permissionsWithdrawnNote(3|1)');
+    expect(text).toContain('apps.revoke');
     const phone = await render({});
-    expect(phone).not.toContain('extensions.revoke');
-    expect(phone).toContain('extensions.permissionsNoteInstall');
+    expect(phone).not.toContain('apps.revoke');
+    expect(phone).toContain('apps.permissionsNoteInstall');
   });
 
   it('data: its size and a clear button; nothing counted says so, and can still be cleared: not all an App keeps is counted', async () => {
@@ -205,7 +205,7 @@ describe('App 设置页', () => {
     expect(onClearData).toHaveBeenCalledOnce();
     api.appData.mockResolvedValueOnce({ success: true, data: { bytes: 0 } });
     await render({ onClearData }, async (document) => {
-      expect(document.querySelector('[data-testid="app-manage-data"]')?.textContent).toContain('extensions.manageDataNone');
+      expect(document.querySelector('[data-testid="app-manage-data"]')?.textContent).toContain('apps.manageDataNone');
       expect(document.querySelector<HTMLButtonElement>('[data-testid="app-manage-data-clear"]')?.disabled).toBe(false);
     });
   });
@@ -218,7 +218,7 @@ describe('App 设置页', () => {
       notice: { kind: 'update', version: '1.1.0', releaseNotes: 'Faster' }, onInstallVersion: vi.fn(),
     }, async (document) => {
       const primary = document.querySelector('[data-testid="app-manage-action"]')!;
-      expect(primary.textContent).toContain('extensions.updateTo(1.1.0)');
+      expect(primary.textContent).toContain('apps.updateTo(1.1.0)');
       expect(document.querySelector('[data-testid="app-manage-notice"] .xp-link')).toBeNull();
       await click(document, '[data-testid="app-manage-action"]');
       expect(update).toHaveBeenCalledOnce();
@@ -235,8 +235,8 @@ describe('App 设置页', () => {
       lifecycle: { kind: 'update', version: '1.1.0' }, updateError: 'Download interrupted', upToDate: true, onLifecycle,
     }, async (document) => {
       expect(document.querySelector('[role="alert"]')?.textContent).toBe('Download interrupted');
-      expect(document.body.textContent).not.toContain('extensions.upToDate');
-      expect(document.querySelector('[data-testid="app-manage-action"]')?.textContent).toBe('extensions.retry');
+      expect(document.body.textContent).not.toContain('apps.upToDate');
+      expect(document.querySelector('[data-testid="app-manage-action"]')?.textContent).toBe('apps.retry');
       await click(document, '[data-testid="app-manage-action"]');
     });
     expect(onLifecycle).toHaveBeenCalledOnce();
@@ -248,7 +248,7 @@ describe('App 设置页', () => {
       await click(document, '[data-testid="app-manage-notice"] .xp-link');
     });
     expect(install).toHaveBeenCalledWith({ extensionId: 'notes', version: '1.1.0' });
-    expect(text).toContain('extensions.rowHasUpdate(1.1.0)');
+    expect(text).toContain('apps.rowHasUpdate(1.1.0)');
     expect(api.marketHistory).not.toHaveBeenCalled();
   });
 

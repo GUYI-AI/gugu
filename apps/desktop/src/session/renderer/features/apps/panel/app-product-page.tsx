@@ -129,12 +129,12 @@ function renderProductScreenshots(
   const shotsLanguage = screenshotsLanguage(manifest, locale);
   return shots.length > 0 ? (
       <section className="mk-dsec is-shots" key="shots" data-testid="app-product-preview" data-image-gallery="">
-        {shotsLanguage ? <p className="mk-note" data-testid="app-product-shots-language">{translate('extensions.screenshotsIn', { language: shotsLanguage })}</p> : null}
-        <AppShelfRow label={translate('extensions.preview')} prevLabel={translate('extensions.shelfPrev')} nextLabel={translate('extensions.shelfNext')}>
+        {shotsLanguage ? <p className="mk-note" data-testid="app-product-shots-language">{translate('apps.screenshotsIn', { language: shotsLanguage })}</p> : null}
+        <AppShelfRow label={translate('apps.preview')} prevLabel={translate('apps.shelfPrev')} nextLabel={translate('apps.shelfNext')}>
           {shots.map((src, index) => (
             <figure className="mk-shot" role="listitem" key={src}>
               {/* 截图是发布时传到下载站的公开地址(sync.mjs);会话页主渲染进程没对 img-src 设 CSP。 */}
-              <ExpandableImage src={src} alt={translate('extensions.screenshotOf', { name, index: index + 1 })} loading="lazy" decoding="async" />
+              <ExpandableImage src={src} alt={translate('apps.screenshotOf', { name, index: index + 1 })} loading="lazy" decoding="async" />
             </figure>
           ))}
         </AppShelfRow>
@@ -148,7 +148,7 @@ function renderProductExamples(
 ) {
   // ── 对 agent 说:点一句 = 新建任务、这句已填好(放在「它带来了什么」里)──
   return examples.length > 0 ? (
-      <AddsEntry key="ask" icon={<MessageCircle className="size-4" />} label={translate('extensions.askAgent')} testId="app-product-ask">
+      <AddsEntry key="ask" icon={<MessageCircle className="size-4" />} label={translate('apps.askAgent')} testId="app-product-ask">
         <div className="mk-asks">
           {examples.map((example) => (
             <button
@@ -156,7 +156,7 @@ function renderProductExamples(
               className="mk-ask"
               key={example}
               disabled={!onAsk}
-              title={translate('extensions.askAgentHint')}
+              title={translate('apps.askAgentHint')}
               onClick={() => onAsk?.(example)}
             >
               <span>{example}</span>
@@ -188,13 +188,13 @@ function renderProductAbout({
   return (
     <section className="mk-dsec" key="about" data-testid="app-product-about">
       <div className="mk-sec-h">
-        <h3>{translate('extensions.aboutApp')}</h3>
+        <h3>{translate('apps.aboutApp')}</h3>
         {languages.length > 1 ? (
           <ToggleGroup
             size="sm"
             spacing={1}
             className="gap-1 overflow-visible border-none bg-transparent"
-            aria-label={translate('extensions.textLanguage')}
+            aria-label={translate('apps.textLanguage')}
             value={[textLocale]}
             onValueChange={([value]) => value && setPicked(value)}
             data-testid="app-product-language"
@@ -214,7 +214,7 @@ function renderProductAbout({
           </div>
           {aboutClamped || aboutOpen ? (
             <button type="button" className="mk-link" aria-expanded={aboutOpen} onClick={() => setAboutOpen((open) => !open)} data-testid="app-product-about-toggle">
-              {translate(aboutOpen ? 'extensions.collapse' : 'extensions.expand')}
+              {translate(aboutOpen ? 'apps.collapse' : 'apps.expand')}
             </button>
           ) : null}
         </>
@@ -222,10 +222,10 @@ function renderProductAbout({
         <p className="mk-note" role={listingReading.state === 'unknown' ? undefined : 'alert'}>
           {translate(
             listingReading.state === 'unknown'
-              ? 'extensions.loading'
+              ? 'apps.loading'
               : listingReading.state === 'value' && 'outdated' in listingReading.value
-                ? 'extensions.listingPeerOutdated'
-                : 'extensions.listingUnavailable'
+                ? 'apps.listingPeerOutdated'
+                : 'apps.listingUnavailable'
           )}
         </p>
       )}
@@ -258,16 +258,16 @@ function renderProductNews({
     return (
       <section className="mk-dsec" key="news" data-testid="app-product-news">
         <div className="mk-sec-h">
-          <h3>{translate('extensions.whatsNew')}</h3>
+          <h3>{translate('apps.whatsNew')}</h3>
           <button type="button" className="mk-link" aria-expanded={historyOpen} onClick={() => setHistoryOpen((open) => !open)}>
-            {translate(historyOpen ? 'extensions.collapse' : 'extensions.detailVersionHistory')}
+            {translate(historyOpen ? 'apps.collapse' : 'apps.detailVersionHistory')}
           </button>
         </div>
         <div className="mk-new">
           {notes ? <MarkdownRenderer content={notes} onOpenLink={(url) => { onOpenExternal(url); return true; }} /> : null}
           <span>
             {notesDate
-              ? translate('extensions.releasedOn', { version: notesVersion, date: shortDate(notesDate, locale) })
+              ? translate('apps.releasedOn', { version: notesVersion, date: shortDate(notesDate, locale) })
               : `v${notesVersion}`}
           </span>
         </div>
@@ -306,14 +306,14 @@ function renderProductContributions(
     const toolbar = text.toolbar.map((command) => command.title);
     const suffixes = [...new Set([...claimedSuffixes(tab, 'session'), ...claimedSuffixes(tab, 'chat')])];
     const line = toolbar.length
-      ? translate('extensions.addsTabToolbar', { commands: listOf(toolbar, locale) })
+      ? translate('apps.addsTabToolbar', { commands: listOf(toolbar, locale) })
       : suffixes.length
-        ? translate('extensions.addsTabOpens', { suffixes: listOf(suffixes, locale) })
-        : translate('extensions.addsTabPlain');
+        ? translate('apps.addsTabOpens', { suffixes: listOf(suffixes, locale) })
+        : translate('apps.addsTabPlain');
     tabsByTitle.set(text.title, [...(tabsByTitle.get(text.title) ?? []), line]);
   }
   const adds: ReactNode[] = [...tabsByTitle].map(([title, lines]) => (
-    <AddsEntry key={`tab:${title}`} icon={<LayoutGrid className="size-4" />} label={translate('extensions.addsTabTitle', { title })}>
+    <AddsEntry key={`tab:${title}`} icon={<LayoutGrid className="size-4" />} label={translate('apps.addsTabTitle', { title })}>
       {[...new Set(lines)].map((line) => (
         <i key={line}>{line}</i>
       ))}
@@ -322,12 +322,12 @@ function renderProductContributions(
   // 给 agent 东西的(带程序,或只带技能说明):工具名字要问装好的程序,这里只说它带什么;给谁用、开关在设置页。
   if (givesAgentTools(manifest)) {
     adds.push(
-      <AddsEntry key="tools" icon={<Wrench className="size-4" />} label={translate('extensions.addsTools')} testId="app-product-tools">
-        <i>{translate(programs.length === 0 ? 'extensions.addsToolsSkillsOnly' : 'extensions.addsToolsAfterInstall', { programs: listOf(programs, locale) })}</i>
-        {programs.length > 0 && manifest.contributes.skills ? <i>{translate('extensions.addsSkillsText')}</i> : null}
+      <AddsEntry key="tools" icon={<Wrench className="size-4" />} label={translate('apps.addsTools')} testId="app-product-tools">
+        <i>{translate(programs.length === 0 ? 'apps.addsToolsSkillsOnly' : 'apps.addsToolsAfterInstall', { programs: listOf(programs, locale) })}</i>
+        {programs.length > 0 && manifest.contributes.skills ? <i>{translate('apps.addsSkillsText')}</i> : null}
         {manifest.contributes.instructions ? (
           <span className="mk-instructions" data-testid="app-product-instructions">
-            <span>{translate('extensions.addsInstructions')}</span>
+            <span>{translate('apps.addsInstructions')}</span>
             <q>{manifest.contributes.instructions}</q>
           </span>
         ) : null}
@@ -337,21 +337,21 @@ function renderProductContributions(
   if (ask) adds.push(ask);
   if (manifest.permissions?.capabilities?.includes('notifications')) {
     adds.push(
-      <AddsEntry key="notify" icon={<Bell className="size-4" />} label={translate('extensions.addsNotify')}>
-        <i>{translate('extensions.addsNotifyText')}</i>
+      <AddsEntry key="notify" icon={<Bell className="size-4" />} label={translate('apps.addsNotify')}>
+        <i>{translate('apps.addsNotifyText')}</i>
       </AddsEntry>
     );
   }
   if (manifest.background && backgroundSupported) {
     adds.push(
-      <AddsEntry key="background" icon={<Moon className="size-4" />} label={translate('extensions.addsBackground')}>
-        <i>{translate('extensions.permissionsBackground')}</i>
+      <AddsEntry key="background" icon={<Moon className="size-4" />} label={translate('apps.addsBackground')}>
+        <i>{translate('apps.permissionsBackground')}</i>
       </AddsEntry>
     );
   }
   return (
     <section className="mk-dsec" key="adds" data-testid="app-product-adds">
-      <h3>{translate('extensions.whatItAdds')}</h3>
+      <h3>{translate('apps.whatItAdds')}</h3>
       {/* 一项一行,左边图标,右边名目和一句话;不套框 —— 整页唯一的框留给权限。 */}
       <div className="mk-adds">{adds}</div>
     </section>
@@ -369,7 +369,7 @@ function renderProductPermissions(
   const permissionGroup = (side: 'see' | 'do', list: DeclaredPermission[]) =>
     list.length === 0 ? null : (
       <div key={side}>
-        <span className="mk-perm-k">{translate(side === 'see' ? 'extensions.permissionsSee' : 'extensions.permissionsDo')}</span>
+        <span className="mk-perm-k">{translate(side === 'see' ? 'apps.permissionsSee' : 'apps.permissionsDo')}</span>
         {list.map((permission) => {
           const commands = permission.kind === 'capability' && permission.key === 'agents:tools' ? programDetails(manifest, translate) : undefined;
           return (
@@ -377,7 +377,7 @@ function renderProductPermissions(
               <PermissionIcon permission={permission} side={side} />
               <span>
                 {permission.kind === 'network'
-                  ? translate('extensions.permissionsNetwork', { hosts: permission.host })
+                  ? translate('apps.permissionsNetwork', { hosts: permission.host })
                   : describeCapability(permission.key, manifest, translate, machine)}
                 {commands ? <pre>{`${commands.caption}\n${commands.lines.join('\n')}`}</pre> : null}
               </span>
@@ -390,20 +390,20 @@ function renderProductPermissions(
   return (
     <section className="mk-dsec" key="permissions" data-testid="app-product-permissions">
       <h3 className="flex items-center gap-1">
-        {translate('extensions.detailPermissions')}
-        {phoneAgentCapabilities.length > 0 ? <InfoTooltip label={translate('extensions.phoneAgentCapabilitiesLabel')} content={<>
-          <p>{translate('extensions.phoneAgentCapabilitiesInfo')}</p>
+        {translate('apps.detailPermissions')}
+        {phoneAgentCapabilities.length > 0 ? <InfoTooltip label={translate('apps.phoneAgentCapabilitiesLabel')} content={<>
+          <p>{translate('apps.phoneAgentCapabilitiesInfo')}</p>
           <ul className="list-disc pl-4">{phoneAgentCapabilities.map((capability) => <li key={capability}>{describeCapability(capability, manifest, translate, machine)}</li>)}</ul>
         </>} /> : null}
       </h3>
       <p className="mk-note">
-        {translate(permissions.length === 0 ? 'extensions.permissionsNoteNone' : 'extensions.permissionsNoteInstall')}
+        {translate(permissions.length === 0 ? 'apps.permissionsNoteNone' : 'apps.permissionsNoteInstall')}
       </p>
         <div className="mk-card">
           {permissions.length === 0 ? (
             <div className="mk-pl">
               <Lock className="size-4" />
-              <span>{translate('extensions.permissionsNone')}</span>
+              <span>{translate('apps.permissionsNone')}</span>
             </div>
           ) : (
             <>
@@ -424,9 +424,9 @@ function productMetadata(
   // ── 发布方后面的链接:出包的那份代码、主页、仓库 ──
   const links = [
     // 市场记下的出包来源(仓 @ 提交 @ 目录,App 市场方案 10-07):打出这份字节的那份代码。早于这条记录的版本没有。
-    cloud.source && { label: translate('extensions.viewSource'), href: marketSourceUrl(cloud.source), title: marketSourceLabel(cloud.source) },
-    manifest.homepage && { label: translate('extensions.linkHomepage'), href: manifest.homepage },
-    manifest.repository && { label: translate('extensions.linkRepository'), href: manifest.repository },
+    cloud.source && { label: translate('apps.viewSource'), href: marketSourceUrl(cloud.source), title: marketSourceLabel(cloud.source) },
+    manifest.homepage && { label: translate('apps.linkHomepage'), href: manifest.homepage },
+    manifest.repository && { label: translate('apps.linkRepository'), href: manifest.repository },
   ].filter((entry): entry is { label: string; href: string; title?: string } => Boolean(entry));
 
   // ── 头上一排要点:数在上、名目在下,格子之间一根短竖线(照 Google Play)──
@@ -434,28 +434,28 @@ function productMetadata(
   const minApp = cloud.minAppVersion ?? engineFloor(manifest);
   const permissionCount =
     permissions.length === 0
-      ? translate('extensions.stripPermissionsNone')
-      : translate('extensions.stripPermissionsCount', { count: permissions.length });
+      ? translate('apps.stripPermissionsNone')
+      : translate('apps.stripPermissionsCount', { count: permissions.length });
   const facts: { value: string; caption: string }[] = [
-    { value: `v${cloud.version}`, caption: translate('extensions.stripVersion') },
-    ...(publishedAt ? [{ value: shortDate(publishedAt, locale), caption: translate('extensions.factUpdated') }] : []),
-    { value: size, caption: translate('extensions.stripSize') },
-    { value: permissionCount, caption: translate('extensions.detailPermissions') },
+    { value: `v${cloud.version}`, caption: translate('apps.stripVersion') },
+    ...(publishedAt ? [{ value: shortDate(publishedAt, locale), caption: translate('apps.factUpdated') }] : []),
+    { value: size, caption: translate('apps.stripSize') },
+    { value: permissionCount, caption: translate('apps.detailPermissions') },
     // App Store 产品页头上那一排同样有类别。
-    { value: translate(`extensions.category.${category}`), caption: translate('extensions.infoCategory') },
+    { value: translate(`apps.category.${category}`), caption: translate('apps.infoCategory') },
   ];
   // 信息表:正文最后一节,平铺在页上(照 App Store 产品页的「信息」),❌ 收进弹框里。
   const info: [string, ReactNode][] = [
-    [translate('extensions.stripVersion'), `v${cloud.version}`],
-    ...(manifest.platforms?.length ? ([[translate('extensions.infoPlatforms'), listOf(manifest.platforms.map((platform) => translate(`extensions.platform.${platform}`)), locale)]] as [string, ReactNode][]) : []),
-    ...(publishedAt ? ([[translate('extensions.updatedOn'), longDate(publishedAt, locale)]] as [string, ReactNode][]) : []),
-    ...(minApp ? ([[translate('extensions.stripNeedsApp'), translate('extensions.stripAndUp', { version: minApp })]] as [string, ReactNode][]) : []),
-    [translate('extensions.stripSize'), size],
-    [translate('extensions.detailPermissions'), permissionCount],
-    [translate('extensions.infoPublisher'), publisher],
-    [translate('extensions.infoReview'), translate('extensions.infoReviewed', { version: cloud.version })],
-    [translate('extensions.infoCategory'), translate(`extensions.category.${category}`)],
-    ...(manifest.license ? ([[translate('extensions.infoLicense'), manifest.license]] as [string, ReactNode][]) : []),
+    [translate('apps.stripVersion'), `v${cloud.version}`],
+    ...(manifest.platforms?.length ? ([[translate('apps.infoPlatforms'), listOf(manifest.platforms.map((platform) => translate(`apps.platform.${platform}`)), locale)]] as [string, ReactNode][]) : []),
+    ...(publishedAt ? ([[translate('apps.updatedOn'), longDate(publishedAt, locale)]] as [string, ReactNode][]) : []),
+    ...(minApp ? ([[translate('apps.stripNeedsApp'), translate('apps.stripAndUp', { version: minApp })]] as [string, ReactNode][]) : []),
+    [translate('apps.stripSize'), size],
+    [translate('apps.detailPermissions'), permissionCount],
+    [translate('apps.infoPublisher'), publisher],
+    [translate('apps.infoReview'), translate('apps.infoReviewed', { version: cloud.version })],
+    [translate('apps.infoCategory'), translate(`apps.category.${category}`)],
+    ...(manifest.license ? ([[translate('apps.infoLicense'), manifest.license]] as [string, ReactNode][]) : []),
   ];
   return { links, facts, info };
 }
@@ -464,7 +464,7 @@ function renderProductActions({
   lifecycle, pending, pendingPercent, readOnly, translate, onLifecycle, onManage, targetSummary, onForward,
 }: Pick<ProductPageProps, 'lifecycle' | 'pending' | 'pendingPercent' | 'readOnly' | 'translate' | 'onLifecycle' | 'onManage' | 'targetSummary' | 'onForward'>) {
   return (
-    <fieldset disabled={readOnly} className="contents" data-testid="extension-detail-actions">
+    <fieldset disabled={readOnly} className="contents" data-testid="app-detail-actions">
       <div className="mk-acts" aria-busy={pending ? 'true' : undefined}>
         <AppLifecycleButton
           state={lifecycle}
@@ -478,14 +478,14 @@ function renderProductActions({
         />
         {onManage ? (
           <Button type="button" variant="outline" size="lg" onClick={onManage} data-testid="app-product-manage">
-            {translate('extensions.appSettings')}
+            {translate('apps.appSettings')}
           </Button>
         ) : null}
         {targetSummary}
         {onForward ? (
           <Button type="button" variant="ghost" size="lg" onClick={onForward} data-testid="app-product-forward">
             <Share2 className="size-4" />
-            {translate('extensions.forward')}
+            {translate('apps.forward')}
           </Button>
         ) : null}
       </div>
@@ -497,12 +497,12 @@ function renderProductVersionNote(justInstalled: boolean, installedVersion: stri
   return justInstalled ? (
     <div className="mk-banner" role="status" data-testid="app-product-installed">
       <Check className="size-3.5" />
-      {translate('extensions.justInstalled')}
+      {translate('apps.justInstalled')}
     </div>
   ) : installedVersion && installedVersion !== cloud.version ? (
     // 这一页说的是市场上这一版;装着的是别的版本时说一句,❌ 把两边的东西混在一页上。
     <div className="mk-banner" data-testid="app-product-installed-version">
-      {translate('extensions.installedVersionNote', { version: installedVersion })}
+      {translate('apps.installedVersionNote', { version: installedVersion })}
     </div>
   ) : null;
 }
@@ -515,7 +515,7 @@ function renderProductCompatibility(compat: CloudMarketEntryMeta['compat'], clou
   ) : cloud.newerNeedsApp ? (
     // 给出的这一版装得了,只是还有更新的一版这台咕咕装不了:说出那一版,❌ 藏起来(market.ts `newerNeedsApp`)。
     <div className="mk-banner" data-testid="app-product-newer-needs-app">
-      {translate('extensions.newerNeedsApp', { version: cloud.newerNeedsApp })}
+      {translate('apps.newerNeedsApp', { version: cloud.newerNeedsApp })}
     </div>
   ) : null;
 }
@@ -524,8 +524,8 @@ function renderProductDeprecation(deprecated: CloudMarketEntryMeta['deprecated']
   return deprecated ? (
     <div className="mk-banner is-warn">
       {deprecated.replacedBy
-        ? translate('extensions.deprecatedRow', { name: deprecated.replacedBy })
-        : (deprecated.note ?? translate('extensions.deprecated'))}
+        ? translate('apps.deprecatedRow', { name: deprecated.replacedBy })
+        : (deprecated.note ?? translate('apps.deprecated'))}
     </div>
   ) : null;
 }
@@ -587,7 +587,7 @@ export function AppProductPage({
     const box = aboutRef.current;
     setAboutClamped(Boolean(box && box.scrollHeight > box.clientHeight + 1));
   }, [aboutText]);
-  const publisher = translate('extensions.official');
+  const publisher = translate('apps.official');
   const category = marketCategoryOf(manifest);
   const programs = (manifest.contributes.mcpServers ?? []).map((server) => ('name' in server ? server.name : server.tools));
 
@@ -612,7 +612,7 @@ export function AppProductPage({
   return (
     <div className="mk" data-testid="app-product-page" data-extension-id={manifest.id}>
       {/* 那台机器离线 / server 太旧(#6264):照旧能看(翻截图、看简介),装、卸、收回、装某一版一起灰。 */}
-      <AppProductBack label={backLabel ?? translate('extensions.title')} onBack={onBack} testId="app-product-back" />
+      <AppProductBack label={backLabel ?? translate('apps.title')} onBack={onBack} testId="app-product-back" />
       <ResourceMenu resource={resource ?? { kind: 'app', target: { kind: 'app-detail', extensionId: manifest.id } }}>
         <header className="mk-dh">
           <AppProductHeader
@@ -647,7 +647,7 @@ export function AppProductPage({
         {addsSection}
         {permissionsSection}
         <section className="mk-dsec" data-testid="app-product-info">
-          <h3>{translate('extensions.info')}</h3>
+          <h3>{translate('apps.info')}</h3>
           <dl className="mk-info-grid">
             {info.map(([label, value]) => (
               <div key={label}>

@@ -230,7 +230,7 @@ async function openAppDetailTarget(
   if (readMobileShell()) {
     if (target.kind === 'agent-app-detail' || !state.openAppDetail) {
       const { translateSessionMessage } = await import('../session/renderer/localization/locale-store')
-      throw new Error(translateSessionMessage('extensions.appLinkOnPhone'))
+      throw new Error(translateSessionMessage('apps.appLinkOnPhone'))
     }
     await state.openAppDetail(target)
   } else {

@@ -84,8 +84,8 @@ export function AppsSection({ installed, offered, onManage }: {
                       : phoneApps.originOf(manifest.id) === 'market'
                         ? t('settings.apps.fromMarket', { version: manifest.version })
                         : t('settings.apps.from', { version: manifest.version, name: from ?? '—' }),
-                    ...(enabled ? [] : [translateSessionMessage('extensions.switchedOff')]),
-                    ...(offered.state === 'value' && offered.value.gone.includes(manifest.id) ? [translateSessionMessage('extensions.rowGone')] : []),
+                    ...(enabled ? [] : [translateSessionMessage('apps.switchedOff')]),
+                    ...(offered.state === 'value' && offered.value.gone.includes(manifest.id) ? [translateSessionMessage('apps.rowGone')] : []),
                   ].join(metadataSeparator())}
                   control={<ChevronRight className="size-4 text-[var(--text-secondary)]" />}
                 />
@@ -100,7 +100,7 @@ export function AppsSection({ installed, offered, onManage }: {
                 description={reason}
                 control={
                   <Button size="sm" variant="ghost" data-testid="settings-apps-uninstall" onClick={() => setAsking(id)}>
-                    {translateSessionMessage('extensions.uninstallAction')}
+                    {translateSessionMessage('apps.uninstallAction')}
                   </Button>
                 }
               />
@@ -110,24 +110,24 @@ export function AppsSection({ installed, offered, onManage }: {
       </SettingsGroup>
       {failed ? (
         <SettingsNote tone="danger" data-testid="settings-apps-failed">
-          {translateSessionMessage('extensions.uninstallFailed')}: {failed}
+          {translateSessionMessage('apps.uninstallFailed')}: {failed}
         </SettingsNote>
       ) : null}
       {asking ? (
         <Sheet onClose={() => setAsking(null)} testId="settings-apps-uninstall-sheet" titleId={titleId}>
           <div className="flex min-h-0 flex-1 flex-col gap-3 !p-5">
             <div id={titleId} className="text-[length:var(--font-title)] font-semibold text-[var(--text-primary)]">
-              {translateSessionMessage('extensions.uninstallConfirmTitle', { name: asking })}
+              {translateSessionMessage('apps.uninstallConfirmTitle', { name: asking })}
             </div>
             <div className="text-[length:var(--font-body)] text-[var(--text-secondary)]">
-              {translateSessionMessage('extensions.uninstallConfirmDescription', { name: asking })}
+              {translateSessionMessage('apps.uninstallConfirmDescription', { name: asking })}
             </div>
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={() => setAsking(null)}>
                 {tm('common.cancel')}
               </Button>
               <Button data-testid="settings-apps-uninstall-confirm" disabled={busy} onClick={() => void uninstall(asking)}>
-                {translateSessionMessage('extensions.uninstallAction')}
+                {translateSessionMessage('apps.uninstallAction')}
               </Button>
             </div>
           </div>

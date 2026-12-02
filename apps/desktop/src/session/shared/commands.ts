@@ -67,7 +67,7 @@ export const COMMANDS = defineCommands({
   'app.library': {
     whenSessionPageHidden: 'reveal',
     label: 'Open Marketplace',
-    labelKey: 'extensions.tabMarket',
+    labelKey: 'apps.tabMarket',
     description: 'Open the Marketplace',
     iconKey: 'library',
     category: 'Apps',

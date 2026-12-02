@@ -94,10 +94,10 @@ describe('where the page is', () => {
   });
 
   it('searchPlaceholderOf: agents, connectors, and Apps for the rest', () => {
-    expect(searchPlaceholderOf('agents', translate)).toBe('t:extensions.searchAgents');
-    expect(searchPlaceholderOf('connectors', translate)).toBe('t:extensions.searchConnectors');
-    expect(searchPlaceholderOf('market', translate)).toBe('t:extensions.searchExtensions');
-    expect(searchPlaceholderOf('skills', translate)).toBe('t:extensions.searchExtensions');
+    expect(searchPlaceholderOf('agents', translate)).toBe('t:apps.searchAgents');
+    expect(searchPlaceholderOf('connectors', translate)).toBe('t:apps.searchConnectors');
+    expect(searchPlaceholderOf('market', translate)).toBe('t:apps.searchExtensions');
+    expect(searchPlaceholderOf('skills', translate)).toBe('t:apps.searchExtensions');
   });
 });
 
@@ -226,7 +226,7 @@ describe('an installed App', () => {
     expect(lifecycleFor(base, 'notes', row('notes', '1.2.0') as never)).toEqual({ kind: 'update', version: '1.2.0' });
     expect(lifecycleFor(base, 'notes')).toEqual({ kind: 'open' });
     expect(onRail).toHaveBeenLastCalledWith(notes);
-    expect(lifecycleFor({ ...base, onRail: () => false }, 'notes')).toEqual({ kind: 'word', text: 't:extensions.installedMark' });
+    expect(lifecycleFor({ ...base, onRail: () => false }, 'notes')).toEqual({ kind: 'word', text: 't:apps.installedMark' });
   });
 
   it('lifecycleFor: a fork takes neither the market\'s update nor its listed version', () => {

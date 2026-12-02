@@ -77,14 +77,14 @@ export function appInstallWords(
   return {
     title: requester
       ? given && !given.first
-        ? translate('extensions.installAskBandForGroup', { agent: requester.name, name, computer, group: given.chat.name })
-        : translate('extensions.installAskBand', { agent: requester.name, name, computer })
-      : translate('extensions.installConfirmTitle', { name }),
+        ? translate('apps.installAskBandForGroup', { agent: requester.name, name, computer, group: given.chat.name })
+        : translate('apps.installAskBand', { agent: requester.name, name, computer })
+      : translate('apps.installConfirmTitle', { name }),
     label: (optionId) =>
       optionId === APP_INSTALL_OPTION
-        ? translate('extensions.consentAsk')
+        ? translate('apps.consentAsk')
         : optionId === APP_INSTALL_DECLINE_OPTION
-          ? translate('extensions.consentDeclineAction')
+          ? translate('apps.consentDeclineAction')
           : undefined,
   };
 }

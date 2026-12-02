@@ -105,7 +105,7 @@ describe('App version history read recovery', () => {
     const api = { marketHistory: vi.fn().mockResolvedValueOnce({ success: false, error: 'Temporary history failure' })
       .mockResolvedValue({ success: true, data: [] }) }
     await harness.render(createNode(History, { api }))
-    await settled(() => expect(harness.container.textContent).toContain(translateSessionMessage('extensions.historyNone')))
+    await settled(() => expect(harness.container.textContent).toContain(translateSessionMessage('apps.historyNone')))
     expect(api.marketHistory).toHaveBeenCalledTimes(2)
     expect(harness.container.querySelector('[role="alert"]')).toBeNull()
   })
@@ -113,11 +113,11 @@ describe('App version history read recovery', () => {
   it('keeps a previously read history when its refresh persistently fails', async () => {
     const api = { marketHistory: vi.fn().mockResolvedValue({ success: true, data: [] }) }
     await harness.render(createNode(History, { api }))
-    await settled(() => expect(harness.container.textContent).toContain(translateSessionMessage('extensions.historyNone')))
+    await settled(() => expect(harness.container.textContent).toContain(translateSessionMessage('apps.historyNone')))
     api.marketHistory.mockResolvedValue({ success: false, error: 'History service unavailable' })
     await act(async () => refreshHistory())
     await settled(() => expect(harness.container.querySelector('[role="alert"]')?.textContent).toBe('History service unavailable'))
-    expect(harness.container.textContent).toContain(translateSessionMessage('extensions.historyNone'))
+    expect(harness.container.textContent).toContain(translateSessionMessage('apps.historyNone'))
     expect(api.marketHistory).toHaveBeenCalledTimes(5)
     api.marketHistory.mockResolvedValue({ success: true, data: [] })
     await act(async () => harness.container.querySelector('button')!.click())

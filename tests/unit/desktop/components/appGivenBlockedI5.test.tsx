@@ -30,17 +30,17 @@ async function section(blocked?: 'off' | 'revoked') {
 describe('I5 — the 「给了…」 summary says what the runtime does', () => {
   it('switched off here: says no agent gets its tools, not 「given to all agents here」', async () => {
     const root = await section('off')
-    expect(root.querySelector('[data-testid="extension-given-blocked"]')).not.toBeNull()
+    expect(root.querySelector('[data-testid="app-given-blocked"]')).not.toBeNull()
   })
 
   it('its agent tools taken back: says so', async () => {
     const root = await section('revoked')
-    expect(root.querySelector('[data-testid="extension-given-blocked"]')).not.toBeNull()
+    expect(root.querySelector('[data-testid="app-given-blocked"]')).not.toBeNull()
   })
 
   it('[control] on and allowed: the summary lists who it is given to', async () => {
     const root = await section()
-    expect(root.querySelector('[data-testid="extension-given-blocked"]')).toBeNull()
+    expect(root.querySelector('[data-testid="app-given-blocked"]')).toBeNull()
     expect(root.querySelector('[data-testid="extension-given-searcher"]')).not.toBeNull()
   })
 })

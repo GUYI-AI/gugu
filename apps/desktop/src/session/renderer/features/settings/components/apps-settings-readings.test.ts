@@ -69,9 +69,9 @@ describe('the App page when a read fails or cannot be asked', () => {
   const doc = () => dom.window.document;
   const turn = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
   const click = (node: Element) => act(async () => void node.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })));
-  const alert = () => doc().querySelector('[data-testid="extensions-market-panel"] [role="alert"]');
-  const cards = () => [...doc().querySelectorAll('[data-testid="extensions-market-panel"] [data-testid^="extension-card-"]')]
-    .map((node) => node.getAttribute('data-testid')!.replace('extension-card-', ''));
+  const alert = () => doc().querySelector('[data-testid="apps-market-panel"] [role="alert"]');
+  const cards = () => [...doc().querySelectorAll('[data-testid="apps-market-panel"] [data-testid^="app-card-"]')]
+    .map((node) => node.getAttribute('data-testid')!.replace('app-card-', ''));
 
   async function open(renderInstalledApps?: (items: readonly { id: string }[]) => null) {
     await act(async () => {
@@ -130,7 +130,7 @@ describe('the App page when a read fails or cannot be asked', () => {
       query === '' ? h.page(['one', 'two'], 0, false) : page === 0 ? h.page(['a', 'b'], 0, true) : { success: false, error: 'boom' });
     await open();
     // The search reaches the market from its own tab (the page opens on Agents).
-    await click(doc().querySelector('[data-testid="extensions-section-market"]')!);
+    await click(doc().querySelector('[data-testid="apps-section-market"]')!);
     const input = doc().querySelector('input[type="search"]') as HTMLInputElement;
     await act(async () => {
       // React loaded without a window (node), so it reads a typed value as old browsers do: on focus, then on a key.

@@ -84,7 +84,7 @@ export const MobileAppsSection = observer(function MobileAppsSection({
     }
     const item = entries && phoneMarketRows(entries, '').find(row => row.manifest.id === appDetail.extensionId)
     if (item) setDetail(item)
-    else setError(translate('extensions.marketUnavailable'))
+    else setError(translate('apps.marketUnavailable'))
   }, [appDetail, entries, store, onHandledAppDetail, openInstalledDetail, translate])
 
   const closeDetail = () => {
@@ -94,18 +94,18 @@ export const MobileAppsSection = observer(function MobileAppsSection({
     setMarketFrom(null)
   }
   const categories = (['all', ...MARKET_CATEGORIES, 'other'] as const).map(value => ({
-    value, label: value === 'all' ? t('phoneMarket.all') : translate(`extensions.category.${value}`),
+    value, label: value === 'all' ? t('phoneMarket.all') : translate(`apps.category.${value}`),
   }))
   const rows = entries && phoneMarketRows(entries, query)
     .filter(item => chip === 'all' || marketCategoryOf(item.manifest) === chip)
 
   return <>
     {unreadable && mode === 'installed' && <SettingsNote tone="danger" role="alert" data-testid="phone-apps-unreadable">
-      {translate('extensions.loadFailed')} <Button onClick={reloadInventory}>{translate('extensions.retry')}</Button>
+      {translate('apps.loadFailed')} <Button onClick={reloadInventory}>{translate('apps.retry')}</Button>
     </SettingsNote>}
     {mode === 'installed' && (store
       ? <AppsSection installed={store} offered={offered} onManage={setManage} />
-      : !unreadable ? <ShelfSkeleton label={translate('extensions.loading')} /> : null)}
+      : !unreadable ? <ShelfSkeleton label={translate('apps.loading')} /> : null)}
     {mode === 'market' && <div className="phone-market" data-testid="phone-app-market">
       <PhoneMarketFilters<'all' | MarketCategory> search={t('phoneMarket.searchApps')} query={query} onQueryChange={setQuery}
         choices={categories} category={chip} onCategoryChange={setChip} />
@@ -120,15 +120,15 @@ export const MobileAppsSection = observer(function MobileAppsSection({
               : <PhoneMarketAction label={t('phoneMarket.install')} name={text.name} onClick={open} />} />
         })}
         {!rows.length && <SettingsNote role="status">{t('phoneMarket.noResults')}</SettingsNote>}
-      </div> : catalog.state === 'unknown' ? <ShelfSkeleton label={translate('extensions.loading')} /> : (
-        <SettingsNote role="alert">{translate('extensions.marketUnavailable')}
-          {catalog.state === 'error' && catalog.retry && <Button onClick={() => void catalog.retry?.()}>{translate('extensions.retry')}</Button>}
+      </div> : catalog.state === 'unknown' ? <ShelfSkeleton label={translate('apps.loading')} /> : (
+        <SettingsNote role="alert">{translate('apps.marketUnavailable')}
+          {catalog.state === 'error' && catalog.retry && <Button onClick={() => void catalog.retry?.()}>{translate('apps.retry')}</Button>}
         </SettingsNote>
       )}
     </div>}
-    {!detail && !manage && mode === 'detail' && !error && catalog.state !== 'error' && <ShelfSkeleton label={translate('extensions.loading')} />}
+    {!detail && !manage && mode === 'detail' && !error && catalog.state !== 'error' && <ShelfSkeleton label={translate('apps.loading')} />}
     {(error || mode === 'detail' && catalog.state === 'error' && !detail) && <SettingsNote role="alert" tone="danger">
-      {error ?? translate('extensions.marketUnavailable')}
+      {error ?? translate('apps.marketUnavailable')}
       {onCloseRequestedDetail && <Button onClick={() => { setError(null); onCloseRequestedDetail() }}>{translate('common.cancel')}</Button>}
     </SettingsNote>}
     {detail && <PhoneMarketAppDetail item={detail} devices={devices} onClose={closeDetail} fromSettings={marketFrom !== null} />}
@@ -138,7 +138,7 @@ export const MobileAppsSection = observer(function MobileAppsSection({
       onViewInMarket={() => {
         const item = entries && phoneMarketRows(entries, '').find(row => row.manifest.id === manage)
         if (item) { setMarketFrom(manage); setDetail(item) }
-        else setError(translate('extensions.marketUnavailable'))
+        else setError(translate('apps.marketUnavailable'))
         setManage(null)
       }} />}
   </>
@@ -161,7 +161,7 @@ function PhoneMarketAppDetail({ item, devices, onClose, fromSettings }: {
         <AppProductPage subject={{ manifest: item.manifest, cloud: item.cloud, installRef: item.ref }}
           lifecycle={{ kind: 'get' }} locale={locale} translate={translate} hostKey={PHONE_HOST}
           onOpenExternal={url => { window.open(url, '_blank', 'noopener,noreferrer') }}
-          backLabel={fromSettings ? translate('extensions.appSettings') : undefined}
+          backLabel={fromSettings ? translate('apps.appSettings') : undefined}
           onBack={onClose} onLifecycle={() => setChoosing(true)}
           targetSummary={<PhoneMarketInstallSummary rows={rows} />} />
       </SessionUiTheme>

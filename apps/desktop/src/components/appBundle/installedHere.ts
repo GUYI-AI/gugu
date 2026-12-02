@@ -3,10 +3,10 @@ import type { AppOrigin } from '../../session/shared/extensions/upgrade'
 import { translateSessionMessage as t } from '../../session/renderer/localization/locale-store'
 
 const KIND = {
-  market: 'extensions.installedHereMarket',
-  preinstalled: 'extensions.installedHerePreinstalled',
-  folder: 'extensions.installedHereFolder',
-  fork: 'extensions.installedHereFolder',
+  market: 'apps.installedHereMarket',
+  preinstalled: 'apps.installedHerePreinstalled',
+  folder: 'apps.installedHereFolder',
+  fork: 'apps.installedHereFolder',
 } as const
 
 /**
@@ -14,11 +14,11 @@ const KIND = {
  * machine named. The one wording for a card that cannot offer an update and for an install that was refused.
  */
 export function installedHereLine(from: AppOrigin | undefined, version: string, machine?: string): string {
-  const where = machine ? t('extensions.installedWhereOn', { machine }) : t('extensions.installedWhereHere')
-  return t(from && from !== 'attachment' ? KIND[from] : 'extensions.installedHereUnknown', { where, version })
+  const where = machine ? t('apps.installedWhereOn', { machine }) : t('apps.installedWhereHere')
+  return t(from && from !== 'attachment' ? KIND[from] : 'apps.installedHereUnknown', { where, version })
 }
 
 /** An install refused by E-05 (`AttachmentInstallRefused`): what is there, and that a chat's package cannot replace it. */
 export function refusedLine(answer: AttachmentInstallRefused, machine?: string): string {
-  return `${installedHereLine(answer.from, answer.installedVersion, machine)}${t('extensions.chatCannotReplace')}`
+  return `${installedHereLine(answer.from, answer.installedVersion, machine)}${t('apps.chatCannotReplace')}`
 }

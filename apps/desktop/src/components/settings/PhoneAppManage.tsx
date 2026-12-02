@@ -79,17 +79,17 @@ export function PhoneAppManage({ extensionId, updateVersion, gone, onClose, onVi
     }
   }
 
-  const changeEnabled = (on: boolean) => run(translate('extensions.switchFailed'), async () => {
+  const changeEnabled = (on: boolean) => run(translate('apps.switchFailed'), async () => {
     if (!remote) return phoneApps.setEnabled(extensionId, on)
     await setAppEnabled(installed, on, remote.host)
     return { success: true }
   })
-  const changeAutoUpdate = (on: boolean) => run(translate('extensions.switchFailed'), async () => {
+  const changeAutoUpdate = (on: boolean) => run(translate('apps.switchFailed'), async () => {
     if (!remote) return phoneApps.setAutoUpdate(extensionId, on)
     await setAutoUpdate(hostKey, extensionId, on)
     return { success: true }
   })
-  const uninstall = () => run(translate('extensions.uninstallFailed'), async () => {
+  const uninstall = () => run(translate('apps.uninstallFailed'), async () => {
     if (!remote) return phoneApps.uninstall(extensionId)
     const lastAnywhere = !await installedElsewhere(extensionId, remote.device.device_id, {
       devices: () => remote.devices.map(device => ({ id: device.device_id, isOnline: device.is_online })),
@@ -126,8 +126,8 @@ export function PhoneAppManage({ extensionId, updateVersion, gone, onClose, onVi
             hostKey={hostKey}
             machine={remote?.device.label || remote?.device.hostname}
             readOnly={busy || remote?.device.is_online === false}
-            backLabel={translate('extensions.tabInstalled')}
-            permissionsNote={remote ? undefined : translate(builtIn ? 'extensions.permissionsNoteBuiltIn' : 'extensions.permissionsNotePhone')}
+            backLabel={translate('apps.tabInstalled')}
+            permissionsNote={remote ? undefined : translate(builtIn ? 'apps.permissionsNoteBuiltIn' : 'apps.permissionsNotePhone')}
             notice={notice}
             origin={builtIn ? 'preinstalled' : origin}
             autoUpdate={autoUpdate === null ? undefined : { on: autoUpdate, onToggle: (on) => void changeAutoUpdate(on) }}
@@ -136,7 +136,7 @@ export function PhoneAppManage({ extensionId, updateVersion, gone, onClose, onVi
               if (!enabled) void changeEnabled(true)
               else if (main) void followLink({ kind: 'app', extensionId, tab: main.kind.slice(extensionId.length + 1), path: '', query: {}, place: null })
             }}
-            onInstallVersion={fromMarket && !remote ? (ref) => void run(translate('extensions.installFailed'), () => phoneApps.installFromMarket({ ref })) : undefined}
+            onInstallVersion={fromMarket && !remote ? (ref) => void run(translate('apps.installFailed'), () => phoneApps.installFromMarket({ ref })) : undefined}
             onToggleEnabled={builtIn ? undefined : (on) => void changeEnabled(on)}
             onViewInMarket={fromMarket && !gone ? onViewInMarket : undefined}
             onOpenExternal={(url) => { window.open(url, '_blank', 'noopener,noreferrer') }}
@@ -147,14 +147,14 @@ export function PhoneAppManage({ extensionId, updateVersion, gone, onClose, onVi
       {asking ? (
         <Sheet onClose={() => setAsking(false)} testId="settings-apps-uninstall-sheet" titleId={titleId}>
           <div className="flex min-h-0 flex-1 flex-col gap-3 !p-5">
-            <div id={titleId} className="text-[length:var(--font-title)] font-semibold text-[var(--text-primary)]">{translate('extensions.uninstallConfirmTitle', { name })}</div>
-            <div className="text-[length:var(--font-body)] text-[var(--text-secondary)]">{translate('extensions.uninstallConfirmDescription', { name })}</div>
+            <div id={titleId} className="text-[length:var(--font-title)] font-semibold text-[var(--text-primary)]">{translate('apps.uninstallConfirmTitle', { name })}</div>
+            <div className="text-[length:var(--font-body)] text-[var(--text-secondary)]">{translate('apps.uninstallConfirmDescription', { name })}</div>
             <div className="flex justify-end gap-2">
               <Button variant="ghost" onClick={() => setAsking(false)}>{translate('common.cancel')}</Button>
               <Button data-testid="settings-apps-uninstall-confirm" disabled={busy} onClick={() => void uninstall().then((done) => {
                 setAsking(false)
                 if (done) onClose()
-              })}>{translate('extensions.uninstallAction')}</Button>
+              })}>{translate('apps.uninstallAction')}</Button>
             </div>
           </div>
         </Sheet>

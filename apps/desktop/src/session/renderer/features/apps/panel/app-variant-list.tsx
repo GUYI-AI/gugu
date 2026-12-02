@@ -30,14 +30,14 @@ export function AppVariantList({
   if (variants.length < 2) return null;
   return (
     <section className="mk-dsec" data-testid="app-variants">
-      <h3 className="flex items-center gap-1">{translate('extensions.variants')}<ResourceHelp title={t('resources.helpTitle')} description={t('resources.helpDescription')} frames={[
+      <h3 className="flex items-center gap-1">{translate('apps.variants')}<ResourceHelp title={t('resources.helpTitle')} description={t('resources.helpDescription')} frames={[
         { label: t('resources.helpCopy'), picture: <Copy /> }, { label: t('resources.helpSend'), picture: <Users /> },
         { label: t('resources.helpAsk'), picture: <MessageSquare /> }, { label: t('resources.helpConfirm'), picture: <CheckCircle /> },
       ]} /></h3>
       <RadioGroup
         value={active}
         disabled={disabled}
-        aria-label={translate('extensions.variants')}
+        aria-label={translate('apps.variants')}
         onValueChange={(value) => { if (typeof value === 'string' && value !== active) onSwitch(value); }}
         className="gap-0"
       >
@@ -46,9 +46,9 @@ export function AppVariantList({
             <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-1">
               <RadioGroupItem value={variant.name} data-testid={`app-variant-${variant.name}`} />
               <span className="min-w-0 break-words">
-                {variant.name === 'upstream' ? translate('extensions.variantOriginal', { version: variant.base }) : variant.name}
+                {variant.name === 'upstream' ? translate('apps.variantOriginal', { version: variant.base }) : variant.name}
                 {variant.name !== 'upstream' && (
-                  <span className="text-foreground-secondary">  {translate('extensions.variantBase', { version: variant.base })}</span>
+                  <span className="text-foreground-secondary">  {translate('apps.variantBase', { version: variant.base })}</span>
                 )}
               </span>
             </label>

@@ -85,9 +85,9 @@ export function AppForwardHost() {
     const result = await rpc.extensions.packInstalled({ extensionId: request.extensionId, save: true })
     if (!result.success) {
       log.error({ extensionId: request.extensionId, error: result.error }, 'exporting an extension failed')
-      toast(t('extensions.exportFailed'), 'error', messageForUser(result.error))
+      toast(t('apps.exportFailed'), 'error', messageForUser(result.error))
     } else if (result.data?.saved) {
-      toast(t('extensions.exported', { path: result.data.saved }), 'success')
+      toast(t('apps.exported', { path: result.data.saved }), 'success')
     }
   }
   const onKeyDown = (event: KeyboardEvent) => {
@@ -104,12 +104,12 @@ export function AppForwardHost() {
         <ListRow
           role="button"
           tabIndex={0}
-          data-testid="extension-forward-export"
+          data-testid="app-forward-export"
           className="gg-share-apps-row"
           onClick={() => void exportToFile()}
           onKeyDown={onKeyDown}
           leading={<span className="gg-share-apps-icon"><Download size={18} /></span>}
-          title={t('extensions.exportArchive')}
+          title={t('apps.exportArchive')}
         />
       }
       onForward={(targetChatIds, note, sent) => forwardTo([{ kind: 'files', files: pack }], targetChatIds, note, sent)}

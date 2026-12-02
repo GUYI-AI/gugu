@@ -200,8 +200,8 @@ export function marketRowsOf(shelf: ShelfState): ShelfItem[] {
 
 /** The search box's placeholder for the tab. */
 export function searchPlaceholderOf(tab: AppsTab, translate: SessionTranslate): string {
-  return translate(tab === 'agents' ? 'extensions.searchAgents'
-    : tab === 'connectors' ? 'extensions.searchConnectors' : 'extensions.searchExtensions');
+  return translate(tab === 'agents' ? 'apps.searchAgents'
+    : tab === 'connectors' ? 'apps.searchConnectors' : 'apps.searchExtensions');
 }
 
 /** One App's permission switches in flight, from the `<extensionId>\u0000<permission>` keys. */

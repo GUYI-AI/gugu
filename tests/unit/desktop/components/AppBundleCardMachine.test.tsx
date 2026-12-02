@@ -123,12 +123,12 @@ async function card(pkg: { source: unknown; messageId: string } = OLD_CARD) {
   harnesses.push(harness)
   await harness.render(createElement(ExtensionBundleCard, { meta: { sizeBytes: 1024, fileName: 'reader-1.0.0.guguext' }, card: pkg as never, isMine: false, chatId: 'g1' }))
   // The summary arrives a tick later (the package's replica read, then react-query's notify).
-  await act(async () => { await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="extension-bundle-card-reading"]')).toBeNull()) })
+  await act(async () => { await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="app-bundle-card-reading"]')).toBeNull()) })
   const q = (selector: string) => harness.container.querySelector<HTMLElement>(selector)
   const pick = async (id: string) => {
     await act(async () => q(`[data-testid="menu"] [data-device-id="${id}"]`)!.click())
   }
-  return { q, pick, install: () => q('[data-testid="extension-bundle-card-install"]')! }
+  return { q, pick, install: () => q('[data-testid="app-bundle-card-install"]')! }
 }
 
 describe('an App card installs on the machine the person picks', () => {
@@ -137,9 +137,9 @@ describe('an App card installs on the machine the person picks', () => {
   it('the permission preview follows the machine picked: this device, then the other one by name', async () => {
     host('dev-b', 'mac1 B')
     const { q, pick } = await card()
-    expect(q('[data-testid="extension-bundle-card-permissions"]')?.textContent).toBe('No permissions')
+    expect(q('[data-testid="app-bundle-card-permissions"]')?.textContent).toBe('No permissions')
     await pick('dev-b')
-    expect(q('[data-testid="extension-bundle-card-permissions"]')?.textContent).toBe('No permissions, on mac1 B')
+    expect(q('[data-testid="app-bundle-card-permissions"]')?.textContent).toBe('No permissions, on mac1 B')
   })
 
   // owner 11-07「点了之后还只能选择本机，其它都是灰掉的」: a Gugu server installs Apps (since 10-15) and an awake cloud computer
@@ -150,7 +150,7 @@ describe('an App card installs on the machine the person picks', () => {
     host('srv', 'gpu server', { hostKind: 'server', platform: 'linux' })
     host('cloud', 'cloud box', { hostKind: 'server', cloudComputer: 'awake' })
     const { q } = await card()
-    expect(q('[data-testid="extension-bundle-card-machine"]')?.dataset.selectedId).toBe('local')
+    expect(q('[data-testid="app-bundle-card-machine"]')?.dataset.selectedId).toBe('local')
     const rows = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="menu"] [data-device-id]')]
     expect(rows.map((row) => [row.dataset.deviceId, row.disabled])).toEqual([
       ['local', false],
@@ -169,7 +169,7 @@ describe('an App card installs on the machine the person picks', () => {
     expect(install().hasAttribute('disabled')).toBe(false)
     await act(async () => install().click())
     expect(remoteInstalls.map(({ machine }) => machine)).toEqual(['srv'])
-    expect(q('[data-testid="extension-bundle-card-there"]')?.textContent).toBe('extensions.bundleCardInstalledOn:gpu server')
+    expect(q('[data-testid="app-bundle-card-there"]')?.textContent).toBe('apps.bundleCardInstalledOn:gpu server')
   })
 
   it('a cloud computer still asleep, picked: woken, and Install waits until it is awake (the sheet reads the same answer)', async () => {
@@ -187,7 +187,7 @@ describe('an App card installs on the machine the person picks', () => {
     expect(remoteInstalls).toEqual([{ machine: 'dev-b', args: { messageId: 'm-old', chatId: 'g1', consent: { kind: 'return' } } }])
     expect(sheets).toEqual([])
     expect(localInstall).not.toHaveBeenCalled()
-    expect(q('[data-testid="extension-bundle-card-there"]')?.textContent).toBe('extensions.bundleCardInstalledOn:mac1 B')
+    expect(q('[data-testid="app-bundle-card-there"]')?.textContent).toBe('apps.bundleCardInstalledOn:mac1 B')
   })
 
   it('#7290 a card in the group folder, too: that machine is asked by the message (it reads it as the same person), never a URL', async () => {
@@ -211,7 +211,7 @@ describe('an App card installs on the machine the person picks', () => {
     expect(sheets[0]?.[3]).toEqual(ASK.given)
     expect(sheets[0]?.[5]).toBe('mac1 B')
     expect(remoteInstalls.map(({ args }) => args.consent)).toEqual([{ kind: 'return' }, { kind: 'given', digest: 'digest-r' }])
-    expect(q('[data-testid="extension-bundle-card-there"]')?.textContent).toBe('extensions.bundleCardInstalledOn:mac1 B')
+    expect(q('[data-testid="app-bundle-card-there"]')?.textContent).toBe('apps.bundleCardInstalledOn:mac1 B')
   })
 
   it('the person says no here: nothing is installed there', async () => {
@@ -222,7 +222,7 @@ describe('an App card installs on the machine the person picks', () => {
     await pick('dev-b')
     await act(async () => install().click())
     expect(remoteInstalls).toHaveLength(1)
-    expect(q('[data-testid="extension-bundle-card-there"]')).toBeNull()
+    expect(q('[data-testid="app-bundle-card-there"]')).toBeNull()
   })
 
   // owner 10-16「装的时候一次选好装到哪几台」: with another machine linked, this computer's install is asked in this window
@@ -251,7 +251,7 @@ describe('an App card installs on the machine the person picks', () => {
     // that the sheet never named; the computer the sheet was for installs for the chat, as the card asked.
     expect(remoteInstalls.filter(({ machine }) => machine === 'dev-b').every(({ args }) => !('chatId' in args))).toBe(true)
     expect(remoteInstalls.filter(({ machine }) => machine === null).every(({ args }) => args.chatId === 'g1')).toBe(true)
-    expect(q('[data-testid="extension-bundle-card-there"]')?.textContent).toBe('extensions.bundleCardInstalledOn:mac1 B')
+    expect(q('[data-testid="app-bundle-card-there"]')?.textContent).toBe('apps.bundleCardInstalledOn:mac1 B')
   })
 
   it('a machine ticked that fetched another package installs nothing there, and says so', async () => {
@@ -263,12 +263,12 @@ describe('an App card installs on the machine the person picks', () => {
     const { q, install } = await card()
     await act(async () => install().click())
     expect(remoteInstalls.filter(({ machine }) => machine === 'dev-b').map(({ args }) => args.consent)).toEqual([{ kind: 'return' }])
-    expect(q('[data-testid="extension-bundle-card-there"]')?.textContent).toBe('extensions.bundleCardNotInstalledOn:mac1 B')
+    expect(q('[data-testid="app-bundle-card-there"]')?.textContent).toBe('apps.bundleCardNotInstalledOn:mac1 B')
   })
 
   it('no other machine linked (a phone, or only this computer): no choice is drawn', async () => {
     const { q } = await card()
-    expect(q('[data-testid="extension-bundle-card-machine"]')).toBeNull()
+    expect(q('[data-testid="app-bundle-card-machine"]')).toBeNull()
   })
 })
 
@@ -279,14 +279,14 @@ describe("an App card's permissions", () => {
   it('fold to the count and the first line, and open to the whole list', async () => {
     permissionLines = ['Read the files', 'Change the files', 'See the agents']
     const { q } = await card()
-    const fold = q('[data-testid="extension-bundle-card-permissions"]') as HTMLDetailsElement
-    const summary = () => q('[data-testid="extension-bundle-card-permissions-toggle"]')!.textContent
+    const fold = q('[data-testid="app-bundle-card-permissions"]') as HTMLDetailsElement
+    const summary = () => q('[data-testid="app-bundle-card-permissions-toggle"]')!.textContent
     expect(fold.open).toBe(false)
-    expect(summary()).toBe('extensions.bundleCardPermissions:3: Read the filesextensions.expand')
-    await act(async () => q('[data-testid="extension-bundle-card-permissions-toggle"]')!.click())
+    expect(summary()).toBe('apps.bundleCardPermissions:3: Read the filesextensions.expand')
+    await act(async () => q('[data-testid="app-bundle-card-permissions-toggle"]')!.click())
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
     expect(fold.open).toBe(true)
-    expect(summary()).toBe('extensions.bundleCardPermissions:3extensions.collapse')
+    expect(summary()).toBe('apps.bundleCardPermissions:3extensions.collapse')
     expect([...fold.querySelectorAll('li')].map((item) => item.textContent)).toEqual(permissionLines)
   })
 })
@@ -303,8 +303,8 @@ describe('two other computers ticked on a card', () => {
     await act(async () => install().click())
     const calls = remoteInstalls.map(({ machine, args }) => `${machine}:${(args.consent as { kind: string }).kind}`)
     expect(calls).toEqual(['null:return', 'null:given', 'dev-b:return', 'dev-c:return', 'dev-c:given'])
-    const there = [...document.querySelectorAll('[data-testid="extension-bundle-card-there"]')].map((element) => element.textContent)
-    expect(there).toEqual(['extensions.bundleCardNotInstalledOn:mac1 B', 'extensions.bundleCardInstalledOn:mac1 C'])
+    const there = [...document.querySelectorAll('[data-testid="app-bundle-card-there"]')].map((element) => element.textContent)
+    expect(there).toEqual(['apps.bundleCardNotInstalledOn:mac1 B', 'apps.bundleCardInstalledOn:mac1 C'])
   })
 })
 
@@ -325,11 +325,11 @@ describe('a refusal after the yes (E-05 at the second step)', () => {
     await pick('dev-b')
     await act(async () => install().click())
     expect(remoteInstalls.map(({ args }) => (args.consent as { kind: string }).kind)).toEqual(['return', 'given'])
-    const said = q('[data-testid="extension-bundle-card-there"]')
+    const said = q('[data-testid="app-bundle-card-there"]')
     expect(said?.dataset.installed).toBe('false')
-    expect(said?.textContent).toContain('extensions.installedHereMarket')
+    expect(said?.textContent).toContain('apps.installedHereMarket')
     expect(said?.textContent).toContain('mac1 B')
-    expect(said?.textContent).toContain('extensions.chatCannotReplace')
+    expect(said?.textContent).toContain('apps.chatCannotReplace')
   })
 
   it('this computer refuses with the yes: said here; the computer ticked with it still installs, and says so', async () => {
@@ -338,9 +338,9 @@ describe('a refusal after the yes (E-05 at the second step)', () => {
     sheetAnswer = { outcome: 'confirmed', alsoOn: ['dev-b'] }
     const { q, install } = await card()
     await act(async () => install().click())
-    expect(q('[data-testid="extension-bundle-card-refused"]')?.textContent).toContain('extensions.chatCannotReplace')
+    expect(q('[data-testid="app-bundle-card-refused"]')?.textContent).toContain('apps.chatCannotReplace')
     expect(remoteInstalls.map(({ machine, args }) => `${machine}:${(args.consent as { kind: string }).kind}`)).toEqual(['null:return', 'null:given', 'dev-b:return', 'dev-b:given'])
-    expect(q('[data-testid="extension-bundle-card-there"]')?.textContent).toBe('extensions.bundleCardInstalledOn:mac1 B')
+    expect(q('[data-testid="app-bundle-card-there"]')?.textContent).toBe('apps.bundleCardInstalledOn:mac1 B')
   })
 
   // 复核 acd3015dad (X4): the machine picked refuses at once — before any sheet — with what is there; nothing is asked.
@@ -352,9 +352,9 @@ describe('a refusal after the yes (E-05 at the second step)', () => {
     await act(async () => install().click())
     expect(remoteInstalls).toHaveLength(1)
     expect(sheets).toEqual([])
-    const said = q('[data-testid="extension-bundle-card-there"]')
+    const said = q('[data-testid="app-bundle-card-there"]')
     expect(said?.dataset.installed).toBe('false')
-    expect(said?.textContent).toContain('extensions.chatCannotReplace')
+    expect(said?.textContent).toContain('apps.chatCannotReplace')
   })
 
   it('this device alone (no other machine): its one-step install refused is said with what is there', async () => {
@@ -362,7 +362,7 @@ describe('a refusal after the yes (E-05 at the second step)', () => {
     const { q, install } = await card()
     await act(async () => install().click())
     expect(localInstall).toHaveBeenCalledTimes(1)
-    expect(q('[data-testid="extension-bundle-card-refused"]')?.textContent).toContain('extensions.chatCannotReplace')
+    expect(q('[data-testid="app-bundle-card-refused"]')?.textContent).toContain('apps.chatCannotReplace')
   })
 
   it('this computer fails with the yes for another reason (the network): the computer ticked still installs and says so', async () => {
@@ -374,8 +374,8 @@ describe('a refusal after the yes (E-05 at the second step)', () => {
     const { q, install } = await card()
     await act(async () => install().click())
     expect(remoteInstalls.map(({ machine, args }) => `${machine}:${(args.consent as { kind: string }).kind}`)).toEqual(['null:return', 'null:given', 'dev-b:return', 'dev-b:given'])
-    expect(q('[data-testid="extension-bundle-card-there"]')?.textContent).toBe('extensions.bundleCardInstalledOn:mac1 B')
-    expect(harnesses.at(-1)!.container.textContent).toContain('extensions.bundleCardInstallFailed')
+    expect(q('[data-testid="app-bundle-card-there"]')?.textContent).toBe('apps.bundleCardInstalledOn:mac1 B')
+    expect(harnesses.at(-1)!.container.textContent).toContain('apps.bundleCardInstallFailed')
   })
 
   it('a computer ticked refuses with the yes: it says so, with what is there', async () => {
@@ -384,9 +384,9 @@ describe('a refusal after the yes (E-05 at the second step)', () => {
     sheetAnswer = { outcome: 'confirmed', alsoOn: ['dev-b'] }
     const { q, install } = await card()
     await act(async () => install().click())
-    const said = q('[data-testid="extension-bundle-card-there"]')
+    const said = q('[data-testid="app-bundle-card-there"]')
     expect(said?.dataset.installed).toBe('false')
-    expect(said?.textContent).toContain('extensions.chatCannotReplace')
+    expect(said?.textContent).toContain('apps.chatCannotReplace')
   })
 })
 

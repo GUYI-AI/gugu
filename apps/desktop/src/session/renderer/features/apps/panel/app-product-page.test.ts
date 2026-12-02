@@ -65,7 +65,7 @@ async function render({ api = listingOf(null), ...props }: Record<string, unknow
   const document = dom.window.document;
   const text = document.body.textContent ?? '';
   if (act_) await act_(document);
-  const fieldset = document.querySelector('[data-testid="extension-detail-actions"]') as HTMLFieldSetElement;
+  const fieldset = document.querySelector('[data-testid="app-detail-actions"]') as HTMLFieldSetElement;
   const fieldsetDisabled = fieldset.disabled;
   const buttonsDisabled = [...fieldset.querySelectorAll('button')].map((button) => button.matches(':disabled'));
   const back = document.querySelector('[data-testid="app-product-back"]') as HTMLButtonElement;
@@ -87,8 +87,8 @@ describe('App 的产品页 (#7059)', () => {
         expect(document.querySelector('[data-testid="app-product-preview"] figcaption')).toBeNull();
         await act(async () => shots[1].click());
         expect(opened).toHaveBeenCalledExactlyOnceWith({ items: [
-          { url: 'https://download.example/first.png', alt: 'extensions.screenshotOf(Pomodoro|1)', thumb: shots[0] },
-          { url: 'https://download.example/second.png', alt: 'extensions.screenshotOf(Pomodoro|2)', thumb: shots[1] },
+          { url: 'https://download.example/first.png', alt: 'apps.screenshotOf(Pomodoro|1)', thumb: shots[0] },
+          { url: 'https://download.example/second.png', alt: 'apps.screenshotOf(Pomodoro|2)', thumb: shots[1] },
         ], index: 1 });
       });
     } finally { unregister(); }
@@ -97,10 +97,10 @@ describe('App 的产品页 (#7059)', () => {
   it('offers an information control for declared phone Agent capabilities without a fixed warning', async () => {
     await render({ phoneAgentCapabilities: ['agents:tools'] }, async (document) => {
       expect(document.querySelector('[data-testid="app-product-phone-agent-features"]')).toBeNull();
-      expect(document.querySelector('button[aria-label="extensions.phoneAgentCapabilitiesLabel"]')).not.toBeNull();
+      expect(document.querySelector('button[aria-label="apps.phoneAgentCapabilitiesLabel"]')).not.toBeNull();
     });
     await render({}, async (document) => {
-      expect(document.querySelector('button[aria-label="extensions.phoneAgentCapabilitiesLabel"]')).toBeNull();
+      expect(document.querySelector('button[aria-label="apps.phoneAgentCapabilitiesLabel"]')).toBeNull();
     });
   });
 
@@ -114,10 +114,10 @@ describe('App 的产品页 (#7059)', () => {
     await render({ api, onInstallVersion: installed }, async (document) => {
       const toggle = document.querySelector('[data-testid="app-product-news"] button[aria-expanded]')!;
       await act(async () => void toggle.dispatchEvent(new document.defaultView!.MouseEvent('click', { bubbles: true })));
-      const refused = document.querySelector('[data-testid="extension-history-pomodoro-log-3.0.0"] .xp-history-action')!;
-      expect(refused.textContent).toBe('extensions.platformVersionUnavailable');
+      const refused = document.querySelector('[data-testid="app-history-pomodoro-log-3.0.0"] .xp-history-action')!;
+      expect(refused.textContent).toBe('apps.platformVersionUnavailable');
       expect(refused.querySelector('button')).toBeNull();
-      const allowed = document.querySelector('[data-testid="extension-history-pomodoro-log-2.0.0"] .xp-history-action button')!;
+      const allowed = document.querySelector('[data-testid="app-history-pomodoro-log-2.0.0"] .xp-history-action button')!;
       await act(async () => void allowed.dispatchEvent(new document.defaultView!.MouseEvent('click', { bubbles: true })));
       expect(installed).toHaveBeenCalledWith({ extensionId: 'pomodoro-log', version: '2.0.0' });
     });
@@ -145,7 +145,7 @@ describe('App 的产品页 (#7059)', () => {
         // Said where the history is, with its own 「读取」 again; the versions read before stay drawn.
         expect(failure()).not.toBeNull();
         expect(failure()!.parentElement!.querySelector('button')).not.toBeNull();
-        expect(document.querySelector('[data-testid="extension-history-pomodoro-log-2.0.0"]')).not.toBeNull();
+        expect(document.querySelector('[data-testid="app-history-pomodoro-log-2.0.0"]')).not.toBeNull();
       });
     } finally {
       queryClient.setDefaultOptions(defaults);
@@ -162,13 +162,13 @@ describe('App 的产品页 (#7059)', () => {
     for (const path of ['.', 'app']) {
       const page = await render(subject({ source: { ...source, path } }), async (document) => {
         const button = document.querySelector('.mk-dh-by button')!;
-        expect(button.textContent).toBe('extensions.viewSource');
+        expect(button.textContent).toBe('apps.viewSource');
         expect(button.getAttribute('title')).toBe(`shuxueshuxue/promo-skills @ 6f46446${path === '.' ? '' : ': app'}`);
         expect(button.classList.contains('mk-mono')).toBe(false);
       });
       expect(page.text).not.toContain('shuxueshuxue/promo-skills');
     }
-    expect((await render(subject({ source: null }))).text).not.toContain('extensions.viewSource');
+    expect((await render(subject({ source: null }))).text).not.toContain('apps.viewSource');
   });
 
   it('只说市场上这一版:装着的是别的版本就说一句,页上没有开关和「收回」;去管它走「App 设置」', async () => {
@@ -176,20 +176,20 @@ describe('App 的产品页 (#7059)', () => {
     const notes = { ...(pomodoro as object), permissions: { capabilities: ['notifications'] }, platforms: ['desktop', 'phone'] };
     const { text } = await render({ subject: { manifest: notes, installRef: { extensionId: 'pomodoro-log', version: '1.2.0' }, cloud: cloud('1.2.0'), installedVersion: '1.0.0' }, onManage }, async (document) => {
       expect(document.querySelector('[role="switch"]')).toBeNull();
-      expect(document.querySelector('[data-testid="app-product-installed-version"]')?.textContent).toBe('extensions.installedVersionNote(1.0.0)');
+      expect(document.querySelector('[data-testid="app-product-installed-version"]')?.textContent).toBe('apps.installedVersionNote(1.0.0)');
       await act(async () => void document.querySelector('[data-testid="app-product-manage"]')!.dispatchEvent(new document.defaultView!.MouseEvent('click', { bubbles: true })));
     });
     expect(onManage).toHaveBeenCalledOnce();
-    expect(text).not.toContain('extensions.revoke');
-    expect(text).toContain('extensions.platform.desktop and extensions.platform.phone');
+    expect(text).not.toContain('apps.revoke');
+    expect(text).toContain('apps.platform.desktop and extensions.platform.phone');
     expect(text).toContain('v1.2.0');
-    expect((await render({ subject: { manifest: pomodoro, installRef: { extensionId: 'pomodoro-log', version: '1.2.0' }, cloud: cloud('1.2.0'), installedVersion: '1.2.0' } })).text).not.toContain('extensions.installedVersionNote');
+    expect((await render({ subject: { manifest: pomodoro, installRef: { extensionId: 'pomodoro-log', version: '1.2.0' }, cloud: cloud('1.2.0'), installedVersion: '1.2.0' } })).text).not.toContain('apps.installedVersionNote');
   });
 
   it('市场版本的介绍读不到就照实说', async () => {
-    expect((await render({ api: listingOf(null) as never })).text).toContain('extensions.listingUnavailable');
+    expect((await render({ api: listingOf(null) as never })).text).toContain('apps.listingUnavailable');
     const outdated = Object.assign(new Error('older gugu'), { code: 'server_outdated' });
-    expect((await render({ api: listingOf(outdated) as never })).text).toContain('extensions.listingPeerOutdated');
+    expect((await render({ api: listingOf(outdated) as never })).text).toContain('apps.listingPeerOutdated');
   });
 
   it('头上那颗按钮:能打开就写「打开」,按了交给屏幕去开;没有可开的就不画', async () => {
@@ -199,9 +199,9 @@ describe('App 的产品页 (#7059)', () => {
       if (button) await act(async () => void button.dispatchEvent(new document.defaultView!.MouseEvent('click', { bubbles: true })));
     };
     const shown = await render({ lifecycle: { kind: 'open' }, onLifecycle: () => (opened += 1) }, clickAction);
-    expect(shown.text).toContain('extensions.open');
+    expect(shown.text).toContain('apps.open');
     expect(opened).toBe(1);
-    expect((await render({ lifecycle: null })).text).not.toContain('extensions.open');
+    expect((await render({ lifecycle: null })).text).not.toContain('apps.open');
   });
 
   it('那台机器离线 / 太旧(#6264):装、卸、收回、装某一版一起灰,「‹ App」照样能回去', async () => {
@@ -223,7 +223,7 @@ describe('App 的产品页 (#7059)', () => {
         await act(async () => void ask.dispatchEvent(new document.defaultView!.MouseEvent('click', { bubbles: true })));
       }
     );
-    expect(text).toContain('extensions.askAgent');
+    expect(text).toContain('apps.askAgent');
     expect(asked).toEqual(['把刚才查到的三个结论记进随手记']);
   });
 
@@ -232,7 +232,7 @@ describe('App 的产品页 (#7059)', () => {
     const zh = { ...(pomodoro as object), defaultLocale: 'zh-CN' } as never;
     const subject = { subject: { manifest: zh, installed: undefined, installRef: undefined, cloud: cloud('1.2.0') }, api: listingOf(listing) as never };
     await render({ ...subject, locale: 'en-US' }, async (document) => {
-      expect(document.querySelector('[data-testid="app-product-shots-language"]')?.textContent).toBe('extensions.screenshotsIn(Chinese)');
+      expect(document.querySelector('[data-testid="app-product-shots-language"]')?.textContent).toBe('apps.screenshotsIn(Chinese)');
     });
     await render({ ...subject, locale: 'zh-CN' }, async (document) => {
       expect(document.querySelector('[data-testid="app-product-shots-language"]')).toBeNull();
@@ -298,19 +298,19 @@ describe('产品页的语言与去重', () => {
       },
     } as never;
     const { text } = await render(subject(tabs));
-    expect(text.split('extensions.addsTabTitle(Office)').length - 1).toBe(1);
-    expect(text).toContain('extensions.addsTabOpens(.pptx)');
-    expect(text).toContain('extensions.addsTabPlain');
+    expect(text.split('apps.addsTabTitle(Office)').length - 1).toBe(1);
+    expect(text).toContain('apps.addsTabOpens(.pptx)');
+    expect(text).toContain('apps.addsTabPlain');
     // 技能说明只出现那一句(从前还单起一行,名目 extensions.addsSkills)。
     expect(text.split('extensions.addsSkills').length - 1).toBe(1);
-    expect(text).toContain('extensions.addsSkillsText');
+    expect(text).toContain('apps.addsSkillsText');
   });
 
   it('宿主自己画的页(纯工具 App 默认的那一格)不算「装上后多了什么」里的页签', async () => {
     const toolOnly = { ...(pomodoro as object), contributes: { ...(pomodoro as { contributes: object }).contributes, tabs: [{ name: 'settings', title: 'Settings', hostPage: 'settings' }] } } as never;
     const { text } = await render(subject(toolOnly));
-    expect(text).not.toContain('extensions.addsTabTitle');
-    expect(text).not.toContain('extensions.addsTabPlain');
-    expect(text).toContain('extensions.addsTools');
+    expect(text).not.toContain('apps.addsTabTitle');
+    expect(text).not.toContain('apps.addsTabPlain');
+    expect(text).toContain('apps.addsTools');
   });
 });

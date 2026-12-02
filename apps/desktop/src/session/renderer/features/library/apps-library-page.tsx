@@ -14,7 +14,7 @@ export function AppsLibraryPage({ onOpenAgentDetail, installedPage }: {
   if (remote?.hostKind !== 'server') return <AppsSettingsCard onOpenAgentDetail={onOpenAgentDetail} installedPage={installedPage} />;
   return (
     <div className="space-y-3">
-      <p className="m-0 px-3 pt-3 text-sm text-foreground-muted" data-testid="extensions-on-server">
+      <p className="m-0 px-3 pt-3 text-sm text-foreground-muted" data-testid="apps-on-server">
         {translate('deviceScope.extensionsOnServer', { device: remote.deviceLabel })}
       </p>
       <AppsSettingsCard onOpenAgentDetail={onOpenAgentDetail} installedPage={installedPage} />

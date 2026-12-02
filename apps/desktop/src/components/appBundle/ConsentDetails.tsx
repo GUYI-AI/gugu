@@ -32,7 +32,7 @@ export function ConsentBody({ description, details }: { description: string; det
     <>
       <ConsentLines text={description} />
       {details ? (
-        <details className="!mt-2 text-[length:var(--font-caption)]" data-testid="extension-consent-details">
+        <details className="!mt-2 text-[length:var(--font-caption)]" data-testid="app-consent-details">
           <summary className="cursor-pointer select-none">{details.label}</summary>
           <div className="!mt-1">{details.caption}</div>
           <pre className="!mt-1 whitespace-pre-wrap break-all font-mono">{details.lines.join('\n')}</pre>

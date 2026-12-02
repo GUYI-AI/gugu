@@ -297,8 +297,8 @@ describe('app_* 的动作分派', () => {
       expect(installFromDirectory).not.toHaveBeenCalled();
       const prompt = consentPrompt(request.installed, request.revokedPermissions, manifest, key => key, 'en-US');
       expect(request.installed).toEqual({ version: '1.0.4', permissions: { capabilities: ['files:read'] } });
-      expect(prompt.title).toBe('extensions.updateConfirmTitle');
-      expect(prompt.description).toBe('extensions.updateNewPermissions');
+      expect(prompt.title).toBe('apps.updateConfirmTitle');
+      expect(prompt.description).toBe('apps.updateNewPermissions');
       return { outcome: 'confirmed' as const };
     });
 

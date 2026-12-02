@@ -114,9 +114,9 @@ export function UnavailableTabPlaceholder({
     } catch (error) {
       log.error('extension enable refused:', error);
       toast({
-        title: translate('extensions.switchFailed'), description: messageForUser(error),
+        title: translate('apps.switchFailed'), description: messageForUser(error),
         tier: 'error',
-        action: { label: translate('extensions.retry'), onClick: () => void enable() },
+        action: { label: translate('apps.retry'), onClick: () => void enable() },
       });
     } finally {
       setEnabling(false);

@@ -67,16 +67,16 @@ export function AppGivenSection({
   return (
     <>
     {shownFailure && <p role="alert" className="text-sm text-foreground-destructive">
-      {shownFailure} <button type="button" className="xp-link" onClick={load}>{translate('extensions.retry')}</button>
+      {shownFailure} <button type="button" className="xp-link" onClick={load}>{translate('apps.retry')}</button>
     </p>}
     {places &&
     // Read again when opened: the person may have changed it from another computer, or an install chose it since.
-    <Collapsible className="xp-row-details" data-testid={`extension-given-${extensionId}`} onOpenChange={(open) => { if (open) load(); }}>
+    <Collapsible className="xp-row-details" data-testid={`app-given-${extensionId}`} onOpenChange={(open) => { if (open) load(); }}>
       <CollapsibleTrigger className="xp-row-details-toggle">
-        <span>{translate('extensions.manageGivenTitle')}</span>
+        <span>{translate('apps.manageGivenTitle')}</span>
         <span className="mg-given-to">
           {blocked
-            ? <span data-testid="extension-given-blocked">{translate(blocked === 'off' ? 'extensions.givenBlockedOff' : 'extensions.givenBlockedRevoked')}</span>
+            ? <span data-testid="app-given-blocked">{translate(blocked === 'off' ? 'apps.givenBlockedOff' : 'apps.givenBlockedRevoked')}</span>
             : <AppPlacesSummary places={places} machineName={machineName} />}
         </span>
         <ChevronRight className="size-4" />

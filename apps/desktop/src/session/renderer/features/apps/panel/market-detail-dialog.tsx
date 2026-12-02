@@ -160,7 +160,7 @@ export function MarketDetailCard({
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem variant="destructive" onClick={onUninstall} data-testid="market-detail-uninstall">
                       <Trash2 aria-hidden />
-                      {translate('extensions.uninstallAction')}
+                      {translate('apps.uninstallAction')}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>

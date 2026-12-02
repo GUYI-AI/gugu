@@ -144,7 +144,7 @@ describe('extension installation consent contract', () => {
   it("names a chat package's sender, and gives up after the one consent window (#6646)", async () => {
     vi.useFakeTimers();
     const promise = ask({ attachment: { from: 'Bob' } });
-    expect((events[0] as Ask).description).toBe('extensions.consentFromAttachment:Bob\n\nWorkspace read');
+    expect((events[0] as Ask).description).toBe('apps.consentFromAttachment:Bob\n\nWorkspace read');
     await vi.advanceTimersByTimeAsync(279_999);
     await expect(settled(promise)).resolves.toEqual(stillOpen);
     await vi.advanceTimersByTimeAsync(1);
@@ -157,14 +157,14 @@ describe('extension installation consent contract', () => {
   // here for another machine, the sentence names that machine (the one replaced is there), not this computer.
   it("another publisher's package replacing one: the sentence names the computer it is on — this one, or the one picked", () => {
     void ask({ attachment: { from: 'Bob', replaces: 'Ann' }, machine: 'Mac 1' });
-    expect((events[0] as Ask).description).toContain('extensions.consentOtherPublisher:Bob|Ann|extensions.permissionsOnMachine:Mac 1');
+    expect((events[0] as Ask).description).toContain('apps.consentOtherPublisher:Bob|Ann|apps.permissionsOnMachine:Mac 1');
     void ask({ attachment: { from: 'Bob', replaces: '' } });
-    expect((events[1] as Ask).description).toContain('extensions.consentOtherPublisherUnknown:Bob|extensions.permissionsThisComputer');
+    expect((events[1] as Ask).description).toContain('apps.consentOtherPublisherUnknown:Bob|apps.permissionsThisComputer');
   });
 
   it('an App from the market: the first line says it came from the market', () => {
     void ask({ market: { source: { repo: 'shuxueshuxue/promo-skills', path: '.', commit: '6f46446' + 'a'.repeat(33) } } });
-    expect((events[0] as Ask).description).toBe('extensions.consentFromMarket\n\nWorkspace read');
+    expect((events[0] as Ask).description).toBe('apps.consentFromMarket\n\nWorkspace read');
   });
 
   // D-31 An agent's install: the same ask as its approval in the agent's session — answered there first, the sheet here goes.
@@ -172,7 +172,7 @@ describe('extension installation consent contract', () => {
     const promise = ask({ requestId: 'host-1', requester: { name: 'Claude 1', agentUserId: 'agent-1' } });
     const shown = events[0] as Ask;
     expect(shown.requestId).toBe('host-1');
-    expect(shown.title).toBe('extensions.installConfirmTitleBy:Claude 1|Reader');
+    expect(shown.title).toBe('apps.installConfirmTitleBy:Claude 1|Reader');
     expect(shown.requester).toEqual({ name: 'Claude 1', agentUserId: 'agent-1' });
     // Control: closing another ask leaves this one open.
     extensionHostActionHandlers[APP_INSTALL_CONSENT_CLOSE_METHOD]!({ requestId: 'host-2' });
@@ -194,11 +194,11 @@ it('fork removal names the App, device and slug, keeps program details and waits
   consentPrompt.mockImplementationOnce(() => ({ title: 'Install Reader?', description: 'New program permission', confirmLabel: 'Install', variant: 'default', details }));
   const pending = ask({ machine: 'Remote host', removeVariant: { name: 'my-fork', active: true } });
   const shown = events[0] as Ask;
-  expect(shown.title).toContain('my-fork|Reader|extensions.permissionsOnMachine:Remote host');
-  expect(shown.description).toContain('extensions.removeActiveVariantBody');
+  expect(shown.title).toContain('my-fork|Reader|apps.permissionsOnMachine:Remote host');
+  expect(shown.description).toContain('apps.removeActiveVariantBody');
   expect(shown.description).toContain('New program permission');
   expect(shown.details).toEqual(details);
-  expect(shown.confirmLabel).toBe('extensions.removeVariantConfirm');
+  expect(shown.confirmLabel).toBe('apps.removeVariantConfirm');
   expect(await settled(pending)).toEqual(stillOpen);
   answer(shown.requestId, 'declined');
   await expect(pending).resolves.toEqual({ outcome: 'declined' });

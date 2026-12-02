@@ -30,7 +30,7 @@ export function AppCredentialDialog({ ask, onSuccess, onClose }: BaseModalProps<
     setBusy(true); setError('');
     try {
       const result = await call();
-      if (!result.success) { setError(result.error ?? translate('extensions.credentialUnavailable')); return; }
+      if (!result.success) { setError(result.error ?? translate('apps.credentialUnavailable')); return; }
       await appCredentialStates.refresh(ask.extensionId);
       onSuccess();
     } finally { setBusy(false); }
@@ -41,44 +41,44 @@ export function AppCredentialDialog({ ask, onSuccess, onClose }: BaseModalProps<
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{translate('extensions.credentialChooseTitle', { app: ask.appName, site: ask.site })}</DialogTitle>
+        <DialogTitle>{translate('apps.credentialChooseTitle', { app: ask.appName, site: ask.site })}</DialogTitle>
       </DialogHeader>
       <DialogContentArea className="flex flex-col gap-4 pt-0" data-testid="app-credential-dialog">
         {ask.hint || ask.help ? (
           <p className="text-sm text-foreground">
             {ask.hint}
             {ask.help ? <>{ask.hint ? ' ' : null}<a href={ask.help} className="underline" data-testid="app-credential-help"
-              onClick={(event) => { event.preventDefault(); void rpc.app.openExternal(ask.help!); }}>{translate('extensions.credentialHelp')}</a></> : null}
+              onClick={(event) => { event.preventDefault(); void rpc.app.openExternal(ask.help!); }}>{translate('apps.credentialHelp')}</a></> : null}
           </p>
         ) : null}
-        {reading.state === 'error' ? <p role="alert" className="text-sm text-muted-foreground">{translate('extensions.credentialUnavailable')}</p> : null}
+        {reading.state === 'error' ? <p role="alert" className="text-sm text-muted-foreground">{translate('apps.credentialUnavailable')}</p> : null}
         {state?.choices.length ? (
           <div className="flex items-center gap-2">
             <Select value={choice ?? undefined} disabled={busy} onValueChange={(next) => setPicked(String(next))}>
-              <SelectTrigger className="min-w-0 flex-1" data-testid="app-credential-dialog-pick" aria-label={translate('extensions.credentialWhich')}>
+              <SelectTrigger className="min-w-0 flex-1" data-testid="app-credential-dialog-pick" aria-label={translate('apps.credentialWhich')}>
                 <SelectValue>{state.choices.find((entry) => entry.id === choice)?.label}</SelectValue>
               </SelectTrigger>
               <SelectContent align="start">
                 {state.choices.map((entry) => <SelectItem key={entry.id} value={entry.id}>{entry.label}</SelectItem>)}
               </SelectContent>
             </Select>
-            <Button variant="secondary" disabled={busy || !choice} onClick={() => void use()}>{translate('extensions.credentialUse')}</Button>
+            <Button variant="secondary" disabled={busy || !choice} onClick={() => void use()}>{translate('apps.credentialUse')}</Button>
           </div>
         ) : null}
         <div className="flex flex-col gap-2">
-          <span className="text-sm text-muted-foreground">{translate(state?.choices.length ? 'extensions.credentialSaveAnother' : 'extensions.credentialSaveNew', { site: ask.site })}</span>
-          <Input aria-label={translate('extensions.credentialName')} placeholder={translate('extensions.credentialName')} value={name} disabled={busy}
+          <span className="text-sm text-muted-foreground">{translate(state?.choices.length ? 'apps.credentialSaveAnother' : 'apps.credentialSaveNew', { site: ask.site })}</span>
+          <Input aria-label={translate('apps.credentialName')} placeholder={translate('apps.credentialName')} value={name} disabled={busy}
             onChange={(event) => setName(event.target.value)} />
-          <Input type="password" autoComplete="new-password" aria-label={translate('extensions.credentialValue')} placeholder={translate('extensions.credentialValue')}
+          <Input type="password" autoComplete="new-password" aria-label={translate('apps.credentialValue')} placeholder={translate('apps.credentialValue')}
             value={value} disabled={busy} data-testid="app-credential-dialog-value" onChange={(event) => setValue(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter' && name.trim() && value.trim()) void save(); }} />
-          <span className="text-xs text-muted-foreground">{translate('extensions.credentialKept', { site: ask.site })}</span>
+          <span className="text-xs text-muted-foreground">{translate('apps.credentialKept', { site: ask.site })}</span>
         </div>
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       </DialogContentArea>
       <DialogFooter>
         <Button variant="ghost" disabled={busy} onClick={onClose}>{translate('common.cancel')}</Button>
-        <Button disabled={busy || !name.trim() || !value.trim()} onClick={() => void save()} data-testid="app-credential-dialog-save">{translate('extensions.credentialSave')}</Button>
+        <Button disabled={busy || !name.trim() || !value.trim()} onClick={() => void save()} data-testid="app-credential-dialog-save">{translate('apps.credentialSave')}</Button>
       </DialogFooter>
     </>
   );

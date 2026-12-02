@@ -46,7 +46,7 @@ export function MarketAgentDetail({ agentId, titleId, onCreate, ...advanced }: {
     return (
       <><DialogHeader showCloseButton={false}>
         <DialogTitle id={titleId} role="status">{translate(
-          reading.state === 'unknown' ? 'extensions.loading' : reading.state === 'error' ? 'agentsPage.detailLoadFailed' : 'agentsPage.detailUnavailable'
+          reading.state === 'unknown' ? 'apps.loading' : reading.state === 'error' ? 'agentsPage.detailLoadFailed' : 'agentsPage.detailUnavailable'
         )}</DialogTitle>
       </DialogHeader>{noticeLine}</>
     );
@@ -72,17 +72,17 @@ function agentActions(installation: AgentInstallationHeader, agent: AgentPayload
   if (uninstalling) return (
     <Button disabled aria-busy>
       <Spinner size="sm" />
-      {translate('extensions.uninstalling')}
+      {translate('apps.uninstalling')}
     </Button>
   );
   if (installed) return (
     <>
       <Button disabled={busy || !runnable} onClick={onCreate}>{translate('sidebar.createAgent')}</Button>
-      {update && <Button variant="outline" disabled={busy} onClick={update}>{translate(failure ? 'extensions.retry' : 'extensions.updateAction')}</Button>}
+      {update && <Button variant="outline" disabled={busy} onClick={update}>{translate(failure ? 'apps.retry' : 'apps.updateAction')}</Button>}
     </>
   );
   if (update || install) return (
-    <Button disabled={busy} onClick={update ?? install}>{translate(failure ? 'extensions.retry' : update ? 'extensions.updateAction' : 'extensions.installAction')}</Button>
+    <Button disabled={busy} onClick={update ?? install}>{translate(failure ? 'apps.retry' : update ? 'apps.updateAction' : 'apps.installAction')}</Button>
   );
   if (agent.installDocs) return (
     <Button variant="outline" onClick={() => { if (agent.installDocs) openWebLink(agent.installDocs, 'app'); }}>
@@ -135,9 +135,9 @@ function AgentCard({ titleId, agent, installation, onCreate, notice, advancedOpe
           )}
         </>}
         facts={[
-          { label: translate('extensions.stripVersion'), value: agentVersion(version) ?? '—' },
+          { label: translate('apps.stripVersion'), value: agentVersion(version) ?? '—' },
           { label: translate('agentsPage.sourceHeading'), value: source ? translate(SOURCE_LABELS[source]) : '—' },
-          { label: translate('extensions.infoCategory'), value: translate(agentMarketCategoryOf(agent.id) === 'general' ? 'agentsPage.detailGeneral' : 'agentsPage.detailCoding') },
+          { label: translate('apps.infoCategory'), value: translate(agentMarketCategoryOf(agent.id) === 'general' ? 'agentsPage.detailGeneral' : 'agentsPage.detailCoding') },
         ]}
         subtitle={marketAgentDescription(agent, locale)}
         notice={<>{notice}{installation.progress && <div data-testid="market-detail-install-progress">{installation.progress}</div>}{failureNote}{!failure && !busy && !runnable && agent.lookup && <AgentLookupLine lookup={agent.lookup} onCheck={check} />}</>}

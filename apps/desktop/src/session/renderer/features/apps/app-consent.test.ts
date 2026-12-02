@@ -27,17 +27,17 @@ const PLACES = [{ chat: ['.vote.json'] }, { session: ['.csv'] }, { session: ['.c
 describe('a capability is one sentence wherever the App works', () => {
   it('files:*, chat:relay and asking for nothing: the same sentence for a chat\'s App, a session\'s, both and neither', () => {
     for (const where of PLACES) {
-      expect(describeCapability('files:read', app(where), translate)).toBe('extensions.permissionsFilesRead');
-      expect(describeCapability('files:write', app(where), translate)).toBe('extensions.permissionsFilesWrite');
-      expect(describeCapability('chat:relay', app(where), translate)).toBe('extensions.permissionsChatRelay');
-      expect(describePermissions({ ...app(where), permissions: {} }, translate)).toBe('extensions.permissionsNone');
+      expect(describeCapability('files:read', app(where), translate)).toBe('apps.permissionsFilesRead');
+      expect(describeCapability('files:write', app(where), translate)).toBe('apps.permissionsFilesWrite');
+      expect(describeCapability('chat:relay', app(where), translate)).toBe('apps.permissionsChatRelay');
+      expect(describePermissions({ ...app(where), permissions: {} }, translate)).toBe('apps.permissionsNone');
     }
   });
 
   it('the sentences say the whole reach: every chat you are in, this computer\'s sessions; the narrow agents words, its own', () => {
-    expect(zhCNMessages['extensions.permissionsFilesRead']).toBe('读取你所在的所有对话中的文件，以及{computer}上各个 Agent 的文件');
-    expect(enUSMessages['extensions.permissionsChatRelay']).toContain('any chat you are in');
-    expect(zhCNMessages['extensions.permissionsAgentsRead']).toContain('此应用启动的');
+    expect(zhCNMessages['apps.permissionsFilesRead']).toBe('读取你所在的所有对话中的文件，以及{computer}上各个 Agent 的文件');
+    expect(enUSMessages['apps.permissionsChatRelay']).toContain('any chat you are in');
+    expect(zhCNMessages['apps.permissionsAgentsRead']).toContain('此应用启动的');
   });
 });
 
@@ -76,7 +76,7 @@ describe('the renamed words are asked again on update', () => {
   it('installed with other words: files:read and chat:relay are this version\'s new ones', () => {
     const installed = app({ chat: ['.vote.json'] }, ['agents:read:all']);
     const prompt = consentPrompt(installed, [], { ...next, version: '1.1.0' }, sayKeys, 'en-US');
-    expect(prompt.description).toBe('extensions.updateNewPermissions(extensions.permissionsFilesRead\nextensions.permissionsChatRelay)');
+    expect(prompt.description).toBe('apps.updateNewPermissions(apps.permissionsFilesRead\nextensions.permissionsChatRelay)');
   });
 
   // 125 10-06: no table from old words to new ones. An old word is an unknown word, refused naming the words there are.
@@ -92,7 +92,7 @@ describe('the renamed words are asked again on update', () => {
     // Control: the same manifest with this version's word reads.
     expect(safeParseExtensionManifest({ ...old, permissions: { capabilities: ['files:read'] } }).ok).toBe(true);
     expect(consentPrompt(undefined, [], next, sayKeys, 'en-US').description).toBe(
-      'extensions.permissionsFilesRead\nextensions.permissionsChatRelay\nextensions.permissionsAgentsReadAll',
+      'apps.permissionsFilesRead\nextensions.permissionsChatRelay\nextensions.permissionsAgentsReadAll',
     );
   });
 });
@@ -128,10 +128,10 @@ describe('agents:tools: the plain sentence, then what runs word for word', () =>
 
   it('names no command in the sentence: a tools module by its file, a command by its line, in the details', () => {
     const manifest = board({ mcpServers: programs });
-    expect(describeCapability('agents:tools', manifest, said)).toBe('extensions.permissionsAgentsTools()');
+    expect(describeCapability('agents:tools', manifest, said)).toBe('apps.permissionsAgentsTools()');
     expect(programDetails(manifest, said)).toEqual({
-      label: 'extensions.consentDetails',
-      caption: 'extensions.consentDetailsCommands',
+      label: 'apps.consentDetails',
+      caption: 'apps.consentDetailsCommands',
       lines: ['tools.js', 'uvx board-mcp'],
     });
     const prompt = consentPrompt(undefined, [], manifest, said, 'en-US');
@@ -141,26 +141,26 @@ describe('agents:tools: the plain sentence, then what runs word for word', () =>
 
   it('skills ride along in the sentence; skills alone run nothing and have no details', () => {
     expect(describeCapability('agents:tools', board({ mcpServers: programs, skills: 'skills' }), said))
-      .toBe('extensions.permissionsAgentsTools(extensions.permissionsAgentsToolsSkills)');
+      .toBe('apps.permissionsAgentsTools(apps.permissionsAgentsToolsSkills)');
     const skillsOnly = board({ skills: 'skills' });
-    expect(describeCapability('agents:tools', skillsOnly, said)).toBe('extensions.permissionsAgentsSkillsOnly');
+    expect(describeCapability('agents:tools', skillsOnly, said)).toBe('apps.permissionsAgentsSkillsOnly');
     expect(programDetails(skillsOnly, said)).toBeUndefined();
   });
 
   it('a first install of an App that lists its tools says so; an upgrade, which never turns that switch, does not', () => {
     const listed = board({ mcpServers: programs, toolsListed: true });
-    expect(consentPrompt(undefined, [], listed, said, 'en-US').description).toContain('extensions.consentToolsListed');
-    expect(consentPrompt(board({ mcpServers: programs }), [], listed, said, 'en-US').description).not.toContain('extensions.consentToolsListed');
-    expect(consentPrompt(undefined, [], board({ mcpServers: programs }), said, 'en-US').description).not.toContain('extensions.consentToolsListed');
+    expect(consentPrompt(undefined, [], listed, said, 'en-US').description).toContain('apps.consentToolsListed');
+    expect(consentPrompt(board({ mcpServers: programs }), [], listed, said, 'en-US').description).not.toContain('apps.consentToolsListed');
+    expect(consentPrompt(undefined, [], board({ mcpServers: programs }), said, 'en-US').description).not.toContain('apps.consentToolsListed');
   });
 
   // D-31 A-B 10-06: answered on the phone or on desktop A, 「给这台电脑上的 agent」 named the wrong computer.
   it('asked on another device: the computer it installs on is named — its agents, its files', () => {
     const on = ((key: string, params?: Record<string, string>) => (params?.machine ? `${key}@${params.machine}` : key)) as unknown as SessionTranslate;
-    expect(consentPrompt(undefined, [], board({ mcpServers: programs }), on, 'en-US', undefined, 'mac1').description).toBe('extensions.permissionsAgentsToolsOn@mac1');
-    expect(consentPrompt(undefined, [], board({ skills: 'skills' }), on, 'en-US', undefined, 'mac1').description).toBe('extensions.permissionsAgentsSkillsOnlyOn@mac1');
+    expect(consentPrompt(undefined, [], board({ mcpServers: programs }), on, 'en-US', undefined, 'mac1').description).toBe('apps.permissionsAgentsToolsOn@mac1');
+    expect(consentPrompt(undefined, [], board({ skills: 'skills' }), on, 'en-US', undefined, 'mac1').description).toBe('apps.permissionsAgentsSkillsOnlyOn@mac1');
     // Control: asked on the computer it installs on, 「这台电脑」 as ever.
-    expect(consentPrompt(undefined, [], board({ mcpServers: programs }), on, 'en-US').description).toBe('extensions.permissionsAgentsTools');
+    expect(consentPrompt(undefined, [], board({ mcpServers: programs }), on, 'en-US').description).toBe('apps.permissionsAgentsTools');
   });
 });
 
@@ -174,6 +174,6 @@ describe('a retired capability is neither consented to nor granted', () => {
       contributes: { tabs: [{ name: 'main', title: 'Tasks' }] },
     });
     expect(working.permissions?.capabilities).toEqual(['chat:unread']);
-    expect(describePermissions(working, translate).split('\n')).toEqual(['extensions.permissionsChatUnread']);
+    expect(describePermissions(working, translate).split('\n')).toEqual(['apps.permissionsChatUnread']);
   });
 });

@@ -788,12 +788,12 @@ describe('a click no page made (openForClick)', () => {
     fn.peekInstalledApps.mockReturnValue(apps);
     expect(click({ kind: 'notGivenAt', extensionId: 'calc', chat: { id: 'C1', name: 'Team' } })).toBeUndefined();
     const shown = fn.toast.mock.calls[0][0] as { title: string; tier: string; duration: number; action: { label: string; onClick: () => void } };
-    expect(shown).toMatchObject({ title: 'extensions.notGivenAt:Calculator|Team', tier: 'warning', duration: 15_000, action: { label: 'extensions.notGivenAtAction' } });
+    expect(shown).toMatchObject({ title: 'apps.notGivenAt:Calculator|Team', tier: 'warning', duration: 15_000, action: { label: 'apps.notGivenAtAction' } });
     shown.action.onClick();
     expect(fn.followLink).toHaveBeenCalledWith({ kind: 'app-detail', extensionId: 'calc' });
     fn.peekInstalledApps.mockReturnValue(null);
     click({ kind: 'notGivenAt', extensionId: 'gone', chat: { id: 'C1', name: 'Team' } });
-    expect(fn.toast).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'extensions.notGivenAt:gone|Team' }));
+    expect(fn.toast).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'apps.notGivenAt:gone|Team' }));
   });
 
   it('a page\'s own action from a click throws at once', () => {

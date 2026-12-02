@@ -193,8 +193,8 @@ const AppTitlebar = observer(function AppTitlebar() {
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={translate('extensions.appSettings')}
-              title={translate('extensions.appSettings')}
+              aria-label={translate('apps.appSettings')}
+              title={translate('apps.appSettings')}
               onClick={() => params.appId && void followLink({ kind: 'app-detail', extensionId: params.appId, fromApp: true })}
               data-testid="app-page-settings"
             >
@@ -241,11 +241,11 @@ const AppMainPanel = observer(function AppMainPanel() {
         <div className="min-h-0 flex-1" data-testid="app-page-unknown" aria-busy="true" />
       ) : installed.state === 'error' ? (
         <div className="flex flex-col items-start gap-2 text-sm text-foreground-muted" style={{ padding: 24 }} data-testid="app-page-unreadable">
-          <p>{translate('extensions.loadFailed')}</p>
+          <p>{translate('apps.loadFailed')}</p>
           <Button variant="outline" size="sm" onClick={retryOf(installed)}>{translate('common.retry')}</Button>
         </div>
       ) : !main?.enabled ? (
-        <p className="text-sm text-foreground-muted" style={{ padding: 24 }}>{translate('extensions.turnOnInSettings')}</p>
+        <p className="text-sm text-foreground-muted" style={{ padding: 24 }}>{translate('apps.turnOnInSettings')}</p>
       ) : (
         <>
           {error && errorDetailsShown.has(main.kind) ? <AppErrorDetails error={error} testId="app-page-error-details" onReload={() => void reloadAppPage(null, 'dock')} /> : null}

@@ -195,7 +195,7 @@ describe('Installing one version from the market: the sheet speaks of that versi
     expect(description).toContain('what 2.0.0 changed');
     expect(description).not.toContain('the old notes');
     expect(description).not.toContain('what 3.0.0 changed');
-    expect(description).toContain(translateSessionMessage('extensions.consentFromMarket'));
+    expect(description).toContain(translateSessionMessage('apps.consentFromMarket'));
     expect(description).not.toContain('shuxueshuxue/promo-skills');
     expect(description).toContain('api.example.com');
   });
@@ -274,7 +274,7 @@ describe('Desktop marketplace tabs and app details', () => {
       root.render(page());
     });
     await settle();
-    if (tab === 'market') await press('[data-testid="extensions-section-market"]');
+    if (tab === 'market') await press('[data-testid="apps-section-market"]');
   };
   const press = async (selector: string) => {
     const node = dom.window.document.querySelector(selector) as HTMLElement | null;
@@ -295,11 +295,11 @@ describe('Desktop marketplace tabs and app details', () => {
       } as never);
       h.api.list.mockResolvedValueOnce({ success: true, data: { extensions: [here.manifest], invalid: [], icons: {}, disabled: [], origins } } as never);
       await render();
-      await press('[data-testid="extension-card-pomo"]');
+      await press('[data-testid="app-card-pomo"]');
       const action = dom.window.document.querySelector('[data-testid="app-product-action"]')?.textContent ?? null;
       // The product page is drawn either way (a missing button would make the arm without an offer pass on nothing).
       expect(action).not.toBeNull();
-      expect(action === translateSessionMessage('extensions.updateTo', { version: '1.1.0' })).toBe(offered);
+      expect(action === translateSessionMessage('apps.updateTo', { version: '1.1.0' })).toBe(offered);
     });
   }
 });

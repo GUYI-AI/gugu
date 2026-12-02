@@ -83,10 +83,10 @@ function openForClick(action: AppHostAction, fromTab?: string, fromChat?: string
       // The App's page in 「App」 is where a chat is added, one at a time (`changeAppPlaces`).
       const app = peekInstalledApps()?.manifestFor(action.extensionId)?.name ?? action.extensionId;
       toast({
-        title: translateSessionMessage('extensions.notGivenAt', { app, chat: action.chat.name }),
+        title: translateSessionMessage('apps.notGivenAt', { app, chat: action.chat.name }),
         tier: 'warning',
         duration: 15_000,
-        action: { label: translateSessionMessage('extensions.notGivenAtAction'), onClick: () => void followLink({ kind: 'app-detail', extensionId: action.extensionId }) },
+        action: { label: translateSessionMessage('apps.notGivenAtAction'), onClick: () => void followLink({ kind: 'app-detail', extensionId: action.extensionId }) },
       });
       return undefined;
     }

@@ -38,18 +38,18 @@ export function DesktopAppMarket({
       .map(({ manifest }) => byId.get(manifest.id)!);
   }, [shelf, scores]);
 
-  const categoryLabel = (key: MarketCategory) => translate(`extensions.category.${key}`);
+  const categoryLabel = (key: MarketCategory) => translate(`apps.category.${key}`);
   const entries = query ? shelf.items : home ?? shelf.items;
   const categories = [...MARKET_CATEGORIES, 'other'] as const;
   const choices: MarketCategoryChoice<AppMarketFilter>[] = [
-    { value: 'all', label: translate('extensions.marketCategoryAll') },
+    { value: 'all', label: translate('apps.marketCategoryAll') },
     ...categories.filter((key) => entries.some((item) => marketCategoryOf(item.manifest) === key))
       .map((key) => ({ value: key, label: categoryLabel(key) })),
   ];
   const activeCategory = choices.some((choice) => choice.value === category) ? category : 'all';
   const visible = activeCategory === 'all' ? entries : entries.filter((item) => marketCategoryOf(item.manifest) === activeCategory);
-  const title = query ? translate('extensions.searchResults') : activeCategory === 'all'
-    ? translate('extensions.allExtensions') : categoryLabel(activeCategory);
+  const title = query ? translate('apps.searchResults') : activeCategory === 'all'
+    ? translate('apps.allExtensions') : categoryLabel(activeCategory);
 
   const card = (item: MarketListItem) => {
     const id = item.manifest.id;
@@ -57,10 +57,10 @@ export function DesktopAppMarket({
     return (
       <MarketCard
         key={id}
-        testId={`extension-card-${id}`}
+        testId={`app-card-${id}`}
         name={name}
         icon={<MarketAppIcon name={name} iconUrl={item.cloud.iconUrl} />}
-        publisher={translate('extensions.official')}
+        publisher={translate('apps.official')}
         category={categoryLabel(marketCategoryOf(item.manifest))}
         description={locale.startsWith('zh') ? subtitle.replace(/\bagents?\b/gi, '智能体') : subtitle}
         installed={installedIds?.has(id)}
@@ -75,25 +75,25 @@ export function DesktopAppMarket({
   return (
     <>
       {choices.length > 1 && (
-        <MarketCategoryBar choices={choices} selected={activeCategory} onChange={onCategoryChange} testIdPrefix="extensions-market-chip" />
+        <MarketCategoryBar choices={choices} selected={activeCategory} onChange={onCategoryChange} testIdPrefix="apps-market-chip" />
       )}
       {visible.length > 0 ? (
-        <MarketGrid title={title} heading={!!query} stale={stale} testId={`extensions-market-section-${query ? 'results' : activeCategory}`}>
+        <MarketGrid title={title} heading={!!query} stale={stale} testId={`apps-market-section-${query ? 'results' : activeCategory}`}>
           {visible.map((item) => card(item))}
         </MarketGrid>
       ) : !shelf.hasMore ? (
-        <div className="mk-empty">{query ? translate('extensions.noMatch', { query }) : translate('extensions.extensionMarketEmpty')}</div>
+        <div className="mk-empty">{query ? translate('apps.noMatch', { query }) : translate('apps.extensionMarketEmpty')}</div>
       ) : null}
       {shelf.hasMore && (
-        <div className="mk-foot" ref={sentinelRef} data-testid="extension-market-more">
-          {shelf.loadingMore ? <ShelfMoreSkeleton label={translate('extensions.loading')} />
-            : translate('extensions.marketShown', { shown: entries.length, total: shelf.total })}
+        <div className="mk-foot" ref={sentinelRef} data-testid="app-market-more">
+          {shelf.loadingMore ? <ShelfMoreSkeleton label={translate('apps.loading')} />
+            : translate('apps.marketShown', { shown: entries.length, total: shelf.total })}
         </div>
       )}
       {shelf.invalid.length > 0 && (
         <ul className="xp-note-list">
           {shelf.invalid.map((entry) => (
-            <li key={entry.dirName}>{translate('extensions.marketInvalid', { name: entry.dirName })}</li>
+            <li key={entry.dirName}>{translate('apps.marketInvalid', { name: entry.dirName })}</li>
           ))}
         </ul>
       )}

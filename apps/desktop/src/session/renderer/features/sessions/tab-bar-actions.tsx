@@ -120,7 +120,7 @@ const ChatAddItems = observer(function ChatAddItems({ chatId }: { chatId: string
 function NotReadMenuItem({ reading }: { reading: Reading<unknown> }) {
   const { translate } = useSessionMessages();
   if (reading.state !== 'error') return <DropdownMenuItem disabled><Unknown className="w-24" /></DropdownMenuItem>;
-  return <DropdownMenuItem data-read-failed="" onClick={retryOf(reading)}>{messageForUser(reading.error)} · {translate('extensions.retry')}</DropdownMenuItem>;
+  return <DropdownMenuItem data-read-failed="" onClick={retryOf(reading)}>{messageForUser(reading.error)} · {translate('apps.retry')}</DropdownMenuItem>;
 }
 
 /** One built-in folder entry; its context supplies the name and the page to open. */

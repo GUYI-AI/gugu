@@ -323,7 +323,7 @@ const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean;
       {marketQuery !== undefined ? (
         listError && !hasList ? (
           <div className="mk-status" role="alert">
-            {translate('extensions.connectorDirectoryUnavailable')}
+            {translate('apps.connectorDirectoryUnavailable')}
           </div>
         ) : (
           <ConnectorMarketCatalog

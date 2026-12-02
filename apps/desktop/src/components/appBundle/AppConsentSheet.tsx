@@ -41,7 +41,7 @@ function RequesterFace({ requester }: { requester: AppConsentRequester }) {
   const { identitiesById } = useChatStore('identitiesById')
   const identity = requester.agentUserId ? identitiesById[requester.agentUserId] : undefined
   return (
-    <span data-testid="extension-consent-requester" className="shrink-0">
+    <span data-testid="app-consent-requester" className="shrink-0">
       <Avatar size={32} name={requester.name} avatarUrl={identity?.avatar ?? null} seed={requester.agentUserId ?? undefined} isAgent />
     </span>
   )
@@ -78,7 +78,7 @@ function consentDeviceRow(id: string, choice: MachineChoice, disabledReason: str
       <input
         type="checkbox"
         className="sr-only"
-        data-testid={id ? `extension-consent-also-on-${id}` : 'extension-consent-device-target'}
+        data-testid={id ? `app-consent-also-on-${id}` : 'app-consent-device-target'}
         disabled={blocked}
         checked={ticked}
         onChange={(event) => setAlsoOn((ids) => (event.target.checked ? [...ids, id] : ids.filter((one) => one !== id)))}
@@ -94,7 +94,7 @@ function consentDeviceRow(id: string, choice: MachineChoice, disabledReason: str
 
 /** InstallConsentSheet's grant line under the list: what installing gives (first install, or the chat it adds). */
 function consentGrantNote(ask: Ask, t: TFunction<'messaging'>) {
-  return ask.given ? <div data-testid="extension-consent-grant" className={`!mt-2 ${ask.alsoOn?.length ? 'px-2' : ''} text-[length:var(--font-caption)] leading-normal text-[var(--text-tertiary)]`}>{ask.given.first ? t('chatArea.appEnable.devicesHint') : t('chatArea.appEnable.addsChat', { name: ask.given.chat.name })}</div> : null
+  return ask.given ? <div data-testid="app-consent-grant" className={`!mt-2 ${ask.alsoOn?.length ? 'px-2' : ''} text-[length:var(--font-caption)] leading-normal text-[var(--text-tertiary)]`}>{ask.given.first ? t('chatArea.appEnable.devicesHint') : t('chatArea.appEnable.addsChat', { name: ask.given.chat.name })}</div> : null
 }
 
 function InstallConsentSheet() {
@@ -135,7 +135,7 @@ function InstallConsentSheet() {
   }
   return (
     // The visible title names the sheet (`titleId`): without it the sheet adds a hidden copy, and the title is read twice.
-    <Sheet onClose={() => answer('dismissed')} desktopWidth="440px" testId="extension-consent-sheet" titleId={titleId} zIndex="var(--z-settings-modal)">
+    <Sheet onClose={() => answer('dismissed')} desktopWidth="440px" testId="app-consent-sheet" titleId={titleId} zIndex="var(--z-settings-modal)">
       <div className="flex min-h-0 flex-1 flex-col gap-3 !p-5">
         <div className="flex items-center gap-2">
           {ask.requester ? <RequesterFace requester={ask.requester} /> : null}
@@ -150,7 +150,7 @@ function InstallConsentSheet() {
             // (`MachineRow`); the only difference here is the tick. The one asked for is installed on; each other one ticked is
             // installed on too (owner 10-16). Offline ones are listed, greyed, as everywhere a machine is picked. With no other
             // computer there is nothing to choose: no list (the title and the band say which computer).
-            <fieldset className="!mt-3 flex flex-col" data-testid="extension-consent-devices">
+            <fieldset className="!mt-3 flex flex-col" data-testid="app-consent-devices">
               <legend className="pb-1 text-[length:var(--font-body)] font-semibold text-[var(--text-primary)]">{t('chatArea.appEnable.devices')}</legend>
               {[{ id: '', choice: targetChoice(ask.machine, t('chatArea.appEnable.machine')), disabledReason: undefined as string | undefined },
                 ...ask.alsoOn.map((machine) => ({ id: machine.id, choice: hostChoice(machine.id, machine.label), disabledReason: machine.disabledReason }))].map(({ id, choice, disabledReason }) => consentDeviceRow(id, choice, disabledReason, alsoOn, setAlsoOn))}
@@ -159,10 +159,10 @@ function InstallConsentSheet() {
           {consentGrantNote(ask, t)}
         </div>
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" data-testid="extension-consent-cancel" onClick={() => answer('declined')}>
+          <Button variant="ghost" data-testid="app-consent-cancel" onClick={() => answer('declined')}>
             {ask.cancelLabel ?? (ask.requester ? t('chatArea.appEnable.decline') : t('common.cancel'))}
           </Button>
-          <Button data-testid="extension-consent-confirm" onClick={() => answer('confirmed')}>
+          <Button data-testid="app-consent-confirm" onClick={() => answer('confirmed')}>
             {ask.confirmLabel}
           </Button>
         </div>

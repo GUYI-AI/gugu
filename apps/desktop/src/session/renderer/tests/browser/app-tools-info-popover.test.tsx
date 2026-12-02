@@ -39,9 +39,9 @@ await import('@renderer/index.css');
 // Keys stay readable on the page: the switch's words, the ⓘ's words, the ⓘ's own name.
 const translate = ((key: string, params?: Record<string, string>) =>
   params ? `${key}(${Object.values(params).join('|')})` : key) as never;
-const WORDS = 'extensions.fullDisclosureToggle';
-const INFO = 'extensions.fullDisclosureInfo';
-const INFO_LABEL = 'extensions.fullDisclosureInfoLabel';
+const WORDS = 'apps.fullDisclosureToggle';
+const INFO = 'apps.fullDisclosureInfo';
+const INFO_LABEL = 'apps.fullDisclosureInfoLabel';
 
 const app = {
   id: 'pomodoro-log',

@@ -8,13 +8,13 @@ import type { SessionTranslate } from '../app-consent';
  */
 export function programFailureText(failure: AppProgramFailure, translate: SessionTranslate): string {
   if (failure.kind === 'tool') return translate('appSettings.lastCallFailed');
-  if (failure.kind === 'outdated') return translate('extensions.agentProgramOutdated');
+  if (failure.kind === 'outdated') return translate('apps.agentProgramOutdated');
   const what = failure.notStarted
-    ? translate('extensions.agentProgramNotFound', { command: failure.command })
-    : translate(failure.said ? 'extensions.agentProgramExitedSaid' : 'extensions.agentProgramExited', {
+    ? translate('apps.agentProgramNotFound', { command: failure.command })
+    : translate(failure.said ? 'apps.agentProgramExitedSaid' : 'apps.agentProgramExited', {
         code: String(failure.code ?? '?'),
       });
-  return translate('extensions.agentProgramFailed', { what });
+  return translate('apps.agentProgramFailed', { what });
 }
 
 /**
@@ -55,7 +55,7 @@ export function InstalledRowNoticeLine({
   if (notice.kind === 'forkBehind') {
     return (
       <span className="xp-note">
-        {translate('extensions.forkBehind', { version: notice.upstream, count: notice.behind })}
+        {translate('apps.forkBehind', { version: notice.upstream, count: notice.behind })}
       </span>
     );
   }
@@ -64,12 +64,12 @@ export function InstalledRowNoticeLine({
     return (
       <span className="xp-note">
         <span>
-          {translate('extensions.rowHasUpdate', { version: notice.version })}
+          {translate('apps.rowHasUpdate', { version: notice.version })}
           {summary && ` ${summary}`}
         </span>
         {onInstallVersion && (
           <button type="button" className="xp-link" onClick={() => onInstallVersion(notice.version)}>
-            {translate('extensions.updateTo', { version: notice.version })}
+            {translate('apps.updateTo', { version: notice.version })}
           </button>
         )}
       </span>
@@ -78,7 +78,7 @@ export function InstalledRowNoticeLine({
   if (notice.kind === 'yanked') {
     return (
       <span className="xp-note is-warn">
-        <span>{translate('extensions.rowYanked', { note: notice.reason })}</span>
+        <span>{translate('apps.rowYanked', { note: notice.reason })}</span>
         {notice.installable && onInstallVersion && (
           <button
             type="button"
@@ -86,7 +86,7 @@ export function InstalledRowNoticeLine({
             onClick={() => onInstallVersion(notice.installable!)}
           >
             {translate(
-              compareExtensionVersions(notice.installable, installedVersion) < 0 ? 'extensions.useVersion' : 'extensions.updateTo',
+              compareExtensionVersions(notice.installable, installedVersion) < 0 ? 'apps.useVersion' : 'apps.updateTo',
               { version: notice.installable }
             )}
           </button>
@@ -97,16 +97,16 @@ export function InstalledRowNoticeLine({
   if (notice.kind === 'gone') {
     return (
       <span className="xp-note">
-        <span>{translate('extensions.rowGone')}</span>
+        <span>{translate('apps.rowGone')}</span>
       </span>
     );
   }
   return (
     <span className="xp-note">
-      <span>{notice.note ?? translate('extensions.deprecated')}</span>
+      <span>{notice.note ?? translate('apps.deprecated')}</span>
       {notice.replacedBy && (
         <button type="button" className="xp-link" onClick={onBrowseReplacement}>
-          {translate('extensions.deprecatedUseReplacement', { name: notice.replacedBy })}
+          {translate('apps.deprecatedUseReplacement', { name: notice.replacedBy })}
         </button>
       )}
     </span>

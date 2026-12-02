@@ -33,28 +33,28 @@ export interface ConsentPrompt {
  * capability without a sentence stops the build instead of reaching a user as its own key.
  */
 const CAPABILITY_MESSAGE = {
-  'files:read': 'extensions.permissionsFilesRead',
-  'files:read:all-machines': 'extensions.permissionsFilesReadAllMachines',
-  'files:write': 'extensions.permissionsFilesWrite',
-  'chat:relay': 'extensions.permissionsChatRelay',
-  'chat:read': 'extensions.permissionsChatRead',
-  'chat:unread': 'extensions.permissionsChatUnread',
-  'chat:files': 'extensions.permissionsChatFiles',
-  'chat:draft': 'extensions.permissionsChatDraft',
-  'chat:surface': 'extensions.permissionsChatSurface',
-  'chat:schedules': 'extensions.permissionsChatSchedules',
-  'chat:schedules:control': 'extensions.permissionsChatSchedulesControl',
-  'agents:read': 'extensions.permissionsAgentsRead',
-  'agents:read:all': 'extensions.permissionsAgentsReadAll',
-  'agents:read:all-machines': 'extensions.permissionsAgentsReadAllMachines',
-  'agents:history': 'extensions.permissionsAgentsHistory',
-  'agents:history:all': 'extensions.permissionsAgentsHistoryAll',
-  'agents:control': 'extensions.permissionsAgentsControl',
-  'agents:control:all': 'extensions.permissionsAgentsControlAll',
-  'agents:control:all-machines': 'extensions.permissionsAgentsControlAllMachines',
-  'agents:tools': 'extensions.permissionsAgentsTools',
-  'prompts': 'extensions.permissionsPrompts',
-  'notifications': 'extensions.permissionsNotifications',
+  'files:read': 'apps.permissionsFilesRead',
+  'files:read:all-machines': 'apps.permissionsFilesReadAllMachines',
+  'files:write': 'apps.permissionsFilesWrite',
+  'chat:relay': 'apps.permissionsChatRelay',
+  'chat:read': 'apps.permissionsChatRead',
+  'chat:unread': 'apps.permissionsChatUnread',
+  'chat:files': 'apps.permissionsChatFiles',
+  'chat:draft': 'apps.permissionsChatDraft',
+  'chat:surface': 'apps.permissionsChatSurface',
+  'chat:schedules': 'apps.permissionsChatSchedules',
+  'chat:schedules:control': 'apps.permissionsChatSchedulesControl',
+  'agents:read': 'apps.permissionsAgentsRead',
+  'agents:read:all': 'apps.permissionsAgentsReadAll',
+  'agents:read:all-machines': 'apps.permissionsAgentsReadAllMachines',
+  'agents:history': 'apps.permissionsAgentsHistory',
+  'agents:history:all': 'apps.permissionsAgentsHistoryAll',
+  'agents:control': 'apps.permissionsAgentsControl',
+  'agents:control:all': 'apps.permissionsAgentsControlAll',
+  'agents:control:all-machines': 'apps.permissionsAgentsControlAllMachines',
+  'agents:tools': 'apps.permissionsAgentsTools',
+  'prompts': 'apps.permissionsPrompts',
+  'notifications': 'apps.permissionsNotifications',
 } as const satisfies Record<ExtensionCapability, string>;
 
 /** The one sentence for a capability, wherever it is shown: consent, the permission switches, the detail sheet. */
@@ -75,7 +75,7 @@ export function describeCapability(
  * reach as it is).
  */
 export function computerNamed(translate: SessionTranslate, machine?: string): string {
-  return machine ? translate('extensions.permissionsOnMachine', { machine }) : translate('extensions.permissionsThisComputer');
+  return machine ? translate('apps.permissionsOnMachine', { machine }) : translate('apps.permissionsThisComputer');
 }
 
 function describeCapabilities(
@@ -95,23 +95,23 @@ function describeCapabilities(
 function describeAgentTools(manifest: ExtensionManifest, translate: SessionTranslate, machine?: string): string {
   const servers = manifest.contributes.mcpServers ?? [];
   if (servers.length === 0) {
-    return machine ? translate('extensions.permissionsAgentsSkillsOnlyOn', { machine }) : translate('extensions.permissionsAgentsSkillsOnly');
+    return machine ? translate('apps.permissionsAgentsSkillsOnlyOn', { machine }) : translate('apps.permissionsAgentsSkillsOnly');
   }
-  const skills = manifest.contributes.skills ? translate('extensions.permissionsAgentsToolsSkills') : '';
+  const skills = manifest.contributes.skills ? translate('apps.permissionsAgentsToolsSkills') : '';
   if (servers.every((server) => isConfinedToolProgram(manifest.apiVersion, server))) {
     const hosts = manifest.permissions?.network?.length
-      ? translate('extensions.permissionsAgentsToolsHosts', { hosts: manifest.permissions.network.join(', ') }) : '';
-    return machine ? translate('extensions.permissionsAgentsToolsConfinedOn', { skills, machine, hosts })
-      : translate('extensions.permissionsAgentsToolsConfined', { skills, hosts });
+      ? translate('apps.permissionsAgentsToolsHosts', { hosts: manifest.permissions.network.join(', ') }) : '';
+    return machine ? translate('apps.permissionsAgentsToolsConfinedOn', { skills, machine, hosts })
+      : translate('apps.permissionsAgentsToolsConfined', { skills, hosts });
   }
-  return machine ? translate('extensions.permissionsAgentsToolsOn', { skills, machine }) : translate('extensions.permissionsAgentsTools', { skills });
+  return machine ? translate('apps.permissionsAgentsToolsOn', { skills, machine }) : translate('apps.permissionsAgentsTools', { skills });
 }
 
 /**
  * An install from the market says where it came from, first, on the same sheet as a chat package.
  */
 export function withMarketSource(prompt: ConsentPrompt, translate: SessionTranslate): ConsentPrompt {
-  const line = translate('extensions.consentFromMarket');
+  const line = translate('apps.consentFromMarket');
   return { ...prompt, description: `${line}\n\n${prompt.description}` };
 }
 
@@ -119,14 +119,14 @@ export function withMarketSource(prompt: ConsentPrompt, translate: SessionTransl
 export function programDetails(manifest: ExtensionManifest, translate: SessionTranslate): AppConsentDetails | undefined {
   const lines = (manifest.contributes.mcpServers ?? []).map(programLine);
   if (lines.length === 0) return undefined;
-  return { label: translate('extensions.consentDetails'), caption: translate('extensions.consentDetailsCommands'), lines };
+  return { label: translate('apps.consentDetails'), caption: translate('apps.consentDetailsCommands'), lines };
 }
 
 /** `permissions.credentials` (61), one line per website: a saved credential, and the only place its value goes. */
 function describeCredentials(manifest: Pick<ExtensionManifest, 'permissions'>, translate: SessionTranslate, sites?: ReadonlySet<string>): string[] {
   const hosts = manifest.permissions?.network ?? [];
   return (manifest.permissions?.credentials ?? []).filter(({ site }) => !sites || !sites.has(site))
-    .map(({ site }) => translate('extensions.permissionsCredential', { site, hosts: siteHosts(hosts, site).join(', ') }));
+    .map(({ site }) => translate('apps.permissionsCredential', { site, hosts: siteHosts(hosts, site).join(', ') }));
 }
 
 /**
@@ -142,11 +142,11 @@ export function describePermissions(
   const lines = describeCapabilities(manifest.permissions?.capabilities ?? [], translate, manifest, machine);
   const hosts = manifest.permissions?.network ?? [];
   if (hosts.length > 0) {
-    lines.push(translate('extensions.permissionsNetwork', { hosts: hosts.join(', ') }));
+    lines.push(translate('apps.permissionsNetwork', { hosts: hosts.join(', ') }));
   }
   lines.push(...describeCredentials(manifest, translate));
   // Asking for nothing still reaches one thing: the file the person opens with it.
-  if (lines.length === 0) return translate('extensions.permissionsNone');
+  if (lines.length === 0) return translate('apps.permissionsNone');
   return lines.join('\n');
 }
 
@@ -181,12 +181,12 @@ export function consentPrompt(
   if (!installed) {
     // Only a first install takes the App's own `toolsListed` (an upgrade leaves the person's switch alone): said here, so
     // the person knows it will sit in every agent's tool list — and that the Apps page switches it back.
-    const listed = candidate.contributes.toolsListed ? `\n${translate('extensions.consentToolsListed')}` : '';
+    const listed = candidate.contributes.toolsListed ? `\n${translate('apps.consentToolsListed')}` : '';
     return {
-      title: translate('extensions.installConfirmTitle', { name }),
+      title: translate('apps.installConfirmTitle', { name }),
       description: `${describePermissions(candidate, translate, machine)}${listed}`,
       ...(details ? { details } : {}),
-      confirmLabel: translate('extensions.installAction'),
+      confirmLabel: translate('apps.installAction'),
       variant: 'default',
     };
   }
@@ -197,27 +197,27 @@ export function consentPrompt(
   );
   const added = [...describeCapabilities(addedCapabilities, translate, candidate, machine)];
   if (addedHosts.length > 0) {
-    added.push(translate('extensions.permissionsNetwork', { hosts: addedHosts.join(', ') }));
+    added.push(translate('apps.permissionsNetwork', { hosts: addedHosts.join(', ') }));
   }
   // A website whose credential the installed version did not use is new.
   added.push(...describeCredentials(candidate, translate, new Set((installed.permissions?.credentials ?? []).map(({ site }) => site))));
   const goingBack = compareExtensionVersions(candidate.version, installed.version) < 0;
   const permissionsLine =
     added.length === 0
-      ? translate('extensions.updateNothingNew')
-      : translate('extensions.updateNewPermissions', { permissions: added.join('\n') });
+      ? translate('apps.updateNothingNew')
+      : translate('apps.updateNewPermissions', { permissions: added.join('\n') });
   return {
     title: translate(
-      goingBack ? 'extensions.downgradeConfirmTitle' : 'extensions.updateConfirmTitle',
+      goingBack ? 'apps.downgradeConfirmTitle' : 'apps.updateConfirmTitle',
       { name, version: candidate.version, installedVersion: installed.version }
     ),
     description:
       releaseNotes && !goingBack
-        ? `${translate('extensions.updateConsentReleaseNotes')}\n${releaseNotes}\n\n${permissionsLine}`
+        ? `${translate('apps.updateConsentReleaseNotes')}\n${releaseNotes}\n\n${permissionsLine}`
         : permissionsLine,
     ...(details ? { details } : {}),
     // Going back is no update: the button says which version it puts there (the title says it is older).
-    confirmLabel: goingBack ? translate('extensions.useVersion', { version: candidate.version }) : translate('extensions.updateAction'),
+    confirmLabel: goingBack ? translate('apps.useVersion', { version: candidate.version }) : translate('apps.updateAction'),
     variant: 'default',
   };
 }

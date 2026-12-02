@@ -189,7 +189,7 @@ describe('an App opened from the far-left rail', () => {
     mocks.loaded = false;
     const page = renderToStaticMarkup(<appView.MainPanel />);
     expect(page).toContain('data-testid="app-page-unknown"');
-    expect(page).not.toContain('extensions.turnOnInSettings');
+    expect(page).not.toContain('apps.turnOnInSettings');
     expect(mocks.claims).toEqual([]);
     expect(renderToStaticMarkup(<appView.TitlebarSlot />)).toContain('data-unknown');
   });
@@ -199,7 +199,7 @@ describe('an App opened from the far-left rail', () => {
     mocks.main = null;
     for (const appId of ['clock', 'gugu-assistant']) {
       mocks.params = { appId };
-      expect(renderToStaticMarkup(<appView.MainPanel />)).toContain('extensions.turnOnInSettings');
+      expect(renderToStaticMarkup(<appView.MainPanel />)).toContain('apps.turnOnInSettings');
     }
   });
 

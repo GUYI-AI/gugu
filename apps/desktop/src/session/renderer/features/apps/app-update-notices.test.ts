@@ -42,9 +42,9 @@ describe('noticeAppsAutoUpdated', () => {
     h.notices[1]!.onDismiss!();
     noticeAppsAutoUpdated('local', { updated: [{ id: 'radar', from: '0.4.0', version: '0.5.0' }], asks: [] });
     expect(h.notices.map(({ key, ongoing, title }) => ({ key, ongoing, title: title?.() }))).toEqual([
-      { key: 'apps-auto-updated:local', ongoing: true, title: 'extensions.autoUpdatedOne {"name":"Kanban","version":"2.1.0"}' },
-      { key: 'apps-auto-updated:local', ongoing: true, title: 'extensions.autoUpdatedMany {"count":2,"names":"Kanban and Radar"}' },
-      { key: 'apps-auto-updated:local', ongoing: true, title: 'extensions.autoUpdatedOne {"name":"Radar","version":"0.5.0"}' },
+      { key: 'apps-auto-updated:local', ongoing: true, title: 'apps.autoUpdatedOne {"name":"Kanban","version":"2.1.0"}' },
+      { key: 'apps-auto-updated:local', ongoing: true, title: 'apps.autoUpdatedMany {"count":2,"names":"Kanban and Radar"}' },
+      { key: 'apps-auto-updated:local', ongoing: true, title: 'apps.autoUpdatedOne {"name":"Radar","version":"0.5.0"}' },
     ]);
   });
 

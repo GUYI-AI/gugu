@@ -57,5 +57,5 @@ it('a session\'s Details tab', async () => {
 it('an App tab\'s menu entries', async () => {
   const provider = createExtensionTabProvider('locale.app', 'main')
   await switches(provider.TabBarItem as never, tabOf({}),
-    (locale) => `main|${say('extensions.reloadPage', locale)}|${say('extensions.appSettings', locale)}`)
+    (locale) => `main|${say('apps.reloadPage', locale)}|${say('apps.appSettings', locale)}`)
 })

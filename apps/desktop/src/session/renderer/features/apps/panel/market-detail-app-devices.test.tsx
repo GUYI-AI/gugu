@@ -140,7 +140,7 @@ describe('actions for other devices in Marketplace details', () => {
     await click(row('studio')!.querySelector<HTMLElement>('[data-slot="checkbox"]')!);
     await click(row('backup')!.querySelector<HTMLElement>('[data-slot="checkbox"]')!);
     const start = document.querySelector<HTMLButtonElement>('[data-testid="market-detail-install-selected"]')!;
-    expect(start.textContent).toBe(translateSessionMessage('extensions.installAction'));
+    expect(start.textContent).toBe(translateSessionMessage('apps.installAction'));
     await click(start);
     expect(mocks.api.installFromMarket).toHaveBeenCalledTimes(1);
     expect(mocks.backupApi.installFromMarket).toHaveBeenCalledTimes(1);
@@ -153,7 +153,7 @@ describe('actions for other devices in Marketplace details', () => {
     await until('install finished in the background', () => mocks.api.installFromMarket.mock.calls.length === 2);
     expect(mocks.api.installFromMarket).toHaveBeenLastCalledWith({ ref: item.ref, consent: { kind: 'given', digest: 'batch-digest' } });
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({
-      title: translateSessionMessage('extensions.installFailedOn', { machine: 'Backup' }),
+      title: translateSessionMessage('apps.installFailedOn', { machine: 'Backup' }),
     }));
   });
 
@@ -161,7 +161,7 @@ describe('actions for other devices in Marketplace details', () => {
     mocks.api.installFromMarket.mockRejectedValue(new Error('device disconnected'));
     await show();
     await installOnStudio();
-    const title = translateSessionMessage('extensions.installFailedOn', { machine: 'Studio' });
+    const title = translateSessionMessage('apps.installFailedOn', { machine: 'Studio' });
     await until('failure toast sent', () => mocks.toast.mock.calls.some(([entry]) => entry.title === title));
     await until('failed device can be reselected', () => row('studio')?.querySelector('[data-slot="checkbox"]')?.getAttribute('aria-checked') === 'false');
     expect(document.querySelector<HTMLButtonElement>('[data-testid="market-detail-install-selected"]')?.disabled).toBe(true);

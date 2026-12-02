@@ -35,8 +35,8 @@ export const MarketAppDevices = observer(function MarketAppDevices({ item }: { i
         return {
           state: 'blocked', detail: translate('marketDetail.deviceIncompatible'),
           hint: compat ? marketCompatText(compat, translate)
-            : blockedRelease?.platformRefusal ? translate('extensions.platformVersionUnavailable')
-            : translate('extensions.newerNeedsApp', { version: missedVersion ?? '' }),
+            : blockedRelease?.platformRefusal ? translate('apps.platformVersionUnavailable')
+            : translate('apps.newerNeedsApp', { version: missedVersion ?? '' }),
         };
       }
       if (installed && (preinstalled || !offered || compareExtensionVersions(offered.cloud.version, installed.version) <= 0)) {

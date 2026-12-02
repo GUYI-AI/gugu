@@ -130,7 +130,7 @@ export function AppManagePage(props: AppManagePageProps) {
     settingsSection(options),
     pagesSection(options),
     agentsSection(options, reads, disclosureSwitchId, programs),
-    prompts ? { id: 'prompts', label: translate('extensions.managePrompts'), note: translate('extensions.managePromptsNote'), body: prompts } : null,
+    prompts ? { id: 'prompts', label: translate('apps.managePrompts'), note: translate('apps.managePromptsNote'), body: prompts } : null,
     permissionsSection(options, permissions, withdrawn),
     dataSection(options, reads.dataBytes),
     sourceSection(options),
@@ -143,7 +143,7 @@ export function AppManagePage(props: AppManagePageProps) {
     <div className="mk" ref={pageRef} data-testid="app-manage-page" data-extension-id={manifest.id}>
       <div className="mg">
       <AppManageHeader options={options} name={name} headingRef={headingRef} justUpdated={justUpdated} />
-      <nav className="mg-anchors" aria-label={translate('extensions.appSettings')}>
+      <nav className="mg-anchors" aria-label={translate('apps.appSettings')}>
         <span className="mg-anchors-name" title={name}>{name}</span>
         {sections.map((section) => (
           <button
@@ -194,13 +194,13 @@ function generalSection(
   name: string,
 ): ManageSection | null {
   if ((onToggleEnabled && enabled) || onToggleDock) {
-    return { id: 'general', label: translate('extensions.manageGeneral'), body: <>
+    return { id: 'general', label: translate('apps.manageGeneral'), body: <>
       {onToggleEnabled && enabled ? (
-        <Row title={translate('extensions.manageEnabled')} testId="app-manage-enabled">
-          <Switch size="sm" checked={enabled} disabled={readOnly || switching} aria-label={translate('extensions.switchLabel', { name })} onCheckedChange={onToggleEnabled} data-testid="app-manage-switch" />
+        <Row title={translate('apps.manageEnabled')} testId="app-manage-enabled">
+          <Switch size="sm" checked={enabled} disabled={readOnly || switching} aria-label={translate('apps.switchLabel', { name })} onCheckedChange={onToggleEnabled} data-testid="app-manage-switch" />
         </Row>
       ) : null}
-      {onToggleDock ? <Row title={translate('extensions.managePin')} testId="app-manage-pin"><Switch size="sm" checked={docked} aria-label={translate('extensions.managePin')} onCheckedChange={onToggleDock} /></Row> : null}
+      {onToggleDock ? <Row title={translate('apps.managePin')} testId="app-manage-pin"><Switch size="sm" checked={docked} aria-label={translate('apps.managePin')} onCheckedChange={onToggleDock} /></Row> : null}
     </> };
   }
   return null;
@@ -211,10 +211,10 @@ function versionSection(options: ManageOptions, reads: ManageReads): ManageSecti
   // The version itself is in the head; this section is what can be done about it, so one gugu ships has none.
   const versionManaged = autoUpdate || onInstallVersion || (variants && variants.variants.length > 1 && onSwitchVariant) || (resource && onViewInMarket);
   if (!versionManaged) return null;
-  return { id: 'version', label: translate('extensions.manageVersion'), body: <>
+  return { id: 'version', label: translate('apps.manageVersion'), body: <>
     {autoUpdate ? (
-      <Row title={translate('extensions.autoUpdate')} note={autoUpdate.on ? translate('extensions.pinHint') : translate('extensions.pinnedAt', { version: manifest.version })} testId="app-manage-auto-update">
-        <Switch size="sm" checked={autoUpdate.on} disabled={readOnly} aria-label={translate('extensions.autoUpdate')} onCheckedChange={autoUpdate.onToggle} />
+      <Row title={translate('apps.autoUpdate')} note={autoUpdate.on ? translate('apps.pinHint') : translate('apps.pinnedAt', { version: manifest.version })} testId="app-manage-auto-update">
+        <Switch size="sm" checked={autoUpdate.on} disabled={readOnly} aria-label={translate('apps.autoUpdate')} onCheckedChange={autoUpdate.onToggle} />
       </Row>
     ) : null}
     {versionHistoryRow(options, reads)}
@@ -224,8 +224,8 @@ function versionSection(options: ManageOptions, reads: ManageReads): ManageSecti
       </div>
     ) : null}
     {resource && onViewInMarket ? (
-      <Row title={translate('extensions.manageFork')} note={translate('extensions.manageForkNote')} testId="app-manage-fork">
-        <Button type="button" variant="outline" size="sm" disabled={readOnly} onClick={() => void runResourceAction('send-resource-url', resource)}>{translate('extensions.manageForkAction')}</Button>
+      <Row title={translate('apps.manageFork')} note={translate('apps.manageForkNote')} testId="app-manage-fork">
+        <Button type="button" variant="outline" size="sm" disabled={readOnly} onClick={() => void runResourceAction('send-resource-url', resource)}>{translate('apps.manageForkAction')}</Button>
       </Row>
     ) : null}
   </> };
@@ -240,7 +240,7 @@ function versionHistoryRow(
   return (
     <div className="mg-row is-block" data-testid="app-manage-history">
       <button type="button" className="mg-row-toggle" aria-expanded={historyOpen} onClick={() => setHistoryOpen((open) => !open)}>
-        <span>{translate('extensions.detailVersionHistory')}</span>
+        <span>{translate('apps.detailVersionHistory')}</span>
         <ChevronRight className={cn('size-4', historyOpen && 'rotate-90')} />
       </button>
       {historyOpen ? (
@@ -268,11 +268,11 @@ function settingsSection(
 ): ManageSection | null {
   const settingsTab = manifest.contributes.settingsTab ? manifest.contributes.tabs.find((tab) => tab.name === manifest.contributes.settingsTab) : undefined;
   if ((manifest.settings?.length && settingsApi) || (settingsTab && onOpenTab)) {
-    return { id: 'settings', label: translate('extensions.manageSettings'), body: <>
+    return { id: 'settings', label: translate('apps.manageSettings'), body: <>
       {manifest.settings?.length && settingsApi ? <div className="mg-row is-block" data-testid="app-manage-fields"><AppSettingsForm manifest={manifest} active hostKey={hostKey} save={settingsApi.save} /></div> : null}
       {settingsTab && onOpenTab ? (
-        <Row title={localizedTabText(manifest, settingsTab, locale).title} note={translate('extensions.manageOwnSettingsNote')} testId="app-manage-own-settings">
-          <Button type="button" variant="outline" size="sm" disabled={!enabled} onClick={() => onOpenTab(settingsTab.name)}>{translate('extensions.open')}</Button>
+        <Row title={localizedTabText(manifest, settingsTab, locale).title} note={translate('apps.manageOwnSettingsNote')} testId="app-manage-own-settings">
+          <Button type="button" variant="outline" size="sm" disabled={!enabled} onClick={() => onOpenTab(settingsTab.name)}>{translate('apps.open')}</Button>
         </Row>
       ) : null}
     </> };
@@ -290,7 +290,7 @@ function pagesSection(
   const allHidden = ownPages.length > 0 && manifest.contributes.tabs.every((tab) => !isOwnPage(manifest, tab) || hiddenTabs.includes(tab.name));
   const listJoin = locale.startsWith('zh') ? '、' : ', ';
   const fileTypes = [...new Set(pageTabs.flatMap((tab) => [...claimedSuffixes(tab, 'session'), ...claimedSuffixes(tab, 'chat')]))]
-    .map((suffix) => (suffix === '*' ? translate('extensions.manageAnyFile') : suffix));
+    .map((suffix) => (suffix === '*' ? translate('apps.manageAnyFile') : suffix));
   const cards = pageTabs.filter((tab) => !isOwnPage(manifest, tab) && claimedSuffixes(tab, 'session').length + claimedSuffixes(tab, 'chat').length === 0);
   const pageRows = [
     ...ownPages.map((tab) => {
@@ -301,10 +301,10 @@ function pagesSection(
         </Row>
       );
     }),
-    ...(fileTypes.length > 0 ? [<Row key="files" title={translate('extensions.manageFileTypes')} note={fileTypes.join(listJoin)} testId="app-manage-page-files" />] : []),
-    ...(cards.length > 0 ? [<Row key="cards" title={translate('extensions.managePageCard')} note={cards.map((tab) => localizedTabText(manifest, tab, locale).title).join(listJoin)} testId="app-manage-page-cards" />] : []),
+    ...(fileTypes.length > 0 ? [<Row key="files" title={translate('apps.manageFileTypes')} note={fileTypes.join(listJoin)} testId="app-manage-page-files" />] : []),
+    ...(cards.length > 0 ? [<Row key="cards" title={translate('apps.managePageCard')} note={cards.map((tab) => localizedTabText(manifest, tab, locale).title).join(listJoin)} testId="app-manage-page-cards" />] : []),
   ];
-  if (pageRows.length > 0) return { id: 'pages', label: translate('extensions.managePages'), note: !onSetTabHidden ? undefined : translate(allHidden ? 'extensions.managePagesAllHidden' : 'extensions.managePagesNote'), body: pageRows };
+  if (pageRows.length > 0) return { id: 'pages', label: translate('apps.managePages'), note: !onSetTabHidden ? undefined : translate(allHidden ? 'apps.managePagesAllHidden' : 'apps.managePagesNote'), body: pageRows };
   return null;
 }
 
@@ -320,7 +320,7 @@ function agentsSection(
   } = options;
   const listJoin = locale.startsWith('zh') ? '、' : ', ';
   if (!givesAgentTools(manifest)) return null;
-  return { id: 'agents', label: translate('extensions.manageAgents'), body: <fieldset disabled={readOnly} className="contents">
+  return { id: 'agents', label: translate('apps.manageAgents'), body: <fieldset disabled={readOnly} className="contents">
       {agentStatus?.lastFailure ? (
         // 程序在 stderr 上的原话可能是一整段栈,不进文案(仓规 copy-leaks-internal-detail),放在悬停里。
         <Row title={<span className="text-foreground-destructive" title={agentStatus.lastFailure.stderrTail || undefined}>{programFailureText(agentStatus.lastFailure, translate)}</span>} />
@@ -333,23 +333,23 @@ function agentsSection(
       {disclosure && onDisclosureChange ? (
         <div className="mg-row">
           <span className="mg-row-tx is-inline">
-            <label htmlFor={disclosureSwitchId}>{translate('extensions.fullDisclosureToggle')}</label>
-            <InfoTooltip label={translate('extensions.fullDisclosureInfoLabel')} content={translate('extensions.fullDisclosureInfo')} />
+            <label htmlFor={disclosureSwitchId}>{translate('apps.fullDisclosureToggle')}</label>
+            <InfoTooltip label={translate('apps.fullDisclosureInfoLabel')} content={translate('apps.fullDisclosureInfo')} />
           </span>
-          <Switch id={disclosureSwitchId} size="sm" checked={disclosure === 'full'} disabled={readOnly || pending !== undefined} aria-label={translate('extensions.fullDisclosureToggle')} onCheckedChange={(full) => onDisclosureChange(full ? 'full' : 'progressive')} />
+          <Switch id={disclosureSwitchId} size="sm" checked={disclosure === 'full'} disabled={readOnly || pending !== undefined} aria-label={translate('apps.fullDisclosureToggle')} onCheckedChange={(full) => onDisclosureChange(full ? 'full' : 'progressive')} />
         </div>
       ) : null}
       {agentToolsRows({ api, locale, translate }, toolsLive, tools, programs)}
       {manifest.contributes.skills ? (
-        <Row title={translate('extensions.manageSkills')} testId="app-manage-skills"
-          note={!api.agentSkills ? translate('extensions.addsSkillsText') : <ReadingSlot reading={skills} placeholder="w-40" failed={() => translate('extensions.loadFailed')}>
-            {(names) => translate(names.length > 0 ? 'extensions.manageSkillsNote' : 'extensions.addsSkillsText', { skills: names.join(listJoin) })}
+        <Row title={translate('apps.manageSkills')} testId="app-manage-skills"
+          note={!api.agentSkills ? translate('apps.addsSkillsText') : <ReadingSlot reading={skills} placeholder="w-40" failed={() => translate('apps.loadFailed')}>
+            {(names) => translate(names.length > 0 ? 'apps.manageSkillsNote' : 'apps.addsSkillsText', { skills: names.join(listJoin) })}
           </ReadingSlot>} />
       ) : null}
       {manifest.contributes.instructions ? (
         <Collapsible className="mg-row is-block" data-testid="app-product-instructions">
           <CollapsibleTrigger className="mg-row-toggle">
-            <span>{translate('extensions.addsInstructions')}</span>
+            <span>{translate('apps.addsInstructions')}</span>
             <ChevronRight className="size-4" />
           </CollapsibleTrigger>
           <CollapsibleContent><p className="mg-fold">{manifest.contributes.instructions}</p></CollapsibleContent>
@@ -371,7 +371,7 @@ function agentToolsRows(
       : tools.state === 'value' && tools.value && tools.value.length > 0 ? (
         <Collapsible className="mg-row is-block" data-testid="app-manage-tools">
           <CollapsibleTrigger className="mg-row-toggle">
-            <span>{translate('extensions.manageTools', { n: String(tools.value.length) })}</span>
+            <span>{translate('apps.manageTools', { n: String(tools.value.length) })}</span>
             <ChevronRight className="size-4" />
           </CollapsibleTrigger>
           <CollapsibleContent>
@@ -387,8 +387,8 @@ function agentToolsRows(
         </Collapsible>
       ) : (
         // Not live, or it says none: what it adds when on (❌ 「开着时这里列出工具」, AP3).
-        <Row title={translate('extensions.addsTools')} note={tools.state === 'error' ? translate('extensions.loadFailed')
-          : translate('extensions.addsToolsWhenOn', { programs: listOf(programs, locale) })} testId="app-manage-tools" />
+        <Row title={translate('apps.addsTools')} note={tools.state === 'error' ? translate('apps.loadFailed')
+          : translate('apps.addsToolsWhenOn', { programs: listOf(programs, locale) })} testId="app-manage-tools" />
       )
     ) : null}
     {programs.length > 0 && tools.state === 'value'
@@ -398,10 +398,10 @@ function agentToolsRows(
 
 function permissionsSection(options: ManageOptions, permissions: DeclaredPermission[], withdrawn: number): ManageSection {
   const { permissionsNote, translate, onTogglePermission, readOnly, manifest, machine, enabled } = options;
-  return { id: 'permissions', label: translate('extensions.detailPermissions'), note: permissionsNote ?? (withdrawn > 0
-    ? translate('extensions.permissionsWithdrawnNote', { count: permissions.length, revoked: withdrawn })
-    : translate(permissions.length === 0 ? 'extensions.permissionsNoteNone' : onTogglePermission ? 'extensions.permissionsNoteAsked' : 'extensions.permissionsNoteInstall')), body: permissions.length === 0
-    ? <Row title={translate('extensions.permissionsNone')} />
+  return { id: 'permissions', label: translate('apps.detailPermissions'), note: permissionsNote ?? (withdrawn > 0
+    ? translate('apps.permissionsWithdrawnNote', { count: permissions.length, revoked: withdrawn })
+    : translate(permissions.length === 0 ? 'apps.permissionsNoteNone' : onTogglePermission ? 'apps.permissionsNoteAsked' : 'apps.permissionsNoteInstall')), body: permissions.length === 0
+    ? <Row title={translate('apps.permissionsNone')} />
     : <fieldset disabled={readOnly} className="contents">{permissions.map((permission) => permissionRow(options, permission))}
       {/* API 61: this computer's vault; another machine's App page does not reach it. */}
       {manifest.permissions?.credentials?.length && onTogglePermission && !machine ?
@@ -419,7 +419,7 @@ function permissionRow(
       <PermissionIcon permission={permission} side={permissionSide(permission)} />
       <span>
         {permission.kind === 'network'
-          ? translate('extensions.permissionsNetwork', { hosts: permission.host })
+          ? translate('apps.permissionsNetwork', { hosts: permission.host })
           : describeCapability(permission.key, manifest, translate, machine)}
         {permission.key === 'chat:unread' && manifest.permissions?.bindings?.[0] && api.unreadBindingChoices && api.setUnreadBinding ?
           <AppUnreadBindingSection extensionId={manifest.id} name={manifest.permissions.bindings[0].name}
@@ -429,7 +429,7 @@ function permissionRow(
       </span>
       {onTogglePermission ? (
         <Button type="button" variant="outline" size="sm" disabled={readOnly || pending !== undefined || pendingPermissions.includes(permission.key)} onClick={() => onTogglePermission(permission.key, off)}>
-          {translate(off ? 'extensions.restore' : 'extensions.revoke')}
+          {translate(off ? 'apps.restore' : 'apps.revoke')}
         </Button>
       ) : null}
     </div>
@@ -441,12 +441,12 @@ function dataSection(
   dataBytes: ManageReads['dataBytes'],
 ): ManageSection | null {
   if (api.appData && onClearData) {
-    return { id: 'data', label: translate('extensions.manageData'), body: (
-      <Row title={translate('extensions.manageDataRow')} note={translate('extensions.manageDataNote')} testId="app-manage-data">
-        <span className="mg-value"><ReadingSlot reading={dataBytes} placeholder="w-12" failed={() => translate('extensions.manageDataUnreadable')}>
-          {(bytes) => (bytes === 0 ? translate('extensions.manageDataNone') : formatSize(bytes))}
+    return { id: 'data', label: translate('apps.manageData'), body: (
+      <Row title={translate('apps.manageDataRow')} note={translate('apps.manageDataNote')} testId="app-manage-data">
+        <span className="mg-value"><ReadingSlot reading={dataBytes} placeholder="w-12" failed={() => translate('apps.manageDataUnreadable')}>
+          {(bytes) => (bytes === 0 ? translate('apps.manageDataNone') : formatSize(bytes))}
         </ReadingSlot></span>
-        <Button type="button" variant="outline" size="sm" disabled={readOnly} onClick={onClearData} data-testid="app-manage-data-clear">{translate('extensions.manageDataClear')}</Button>
+        <Button type="button" variant="outline" size="sm" disabled={readOnly} onClick={onClearData} data-testid="app-manage-data-clear">{translate('apps.manageDataClear')}</Button>
       </Row>
     ) };
   }
@@ -457,14 +457,14 @@ function sourceSection(
   { manifest, origin, translate, onViewInMarket, onOpenExternal }: Pick<ManageOptions, 'manifest' | 'origin' | 'translate' | 'onViewInMarket' | 'onOpenExternal'>,
 ): ManageSection {
   const links = [
-    manifest.homepage && { label: translate('extensions.linkHomepage'), href: manifest.homepage },
-    manifest.repository && { label: translate('extensions.linkRepository'), href: manifest.repository },
+    manifest.homepage && { label: translate('apps.linkHomepage'), href: manifest.homepage },
+    manifest.repository && { label: translate('apps.linkRepository'), href: manifest.repository },
   ].filter((entry): entry is { label: string; href: string } => Boolean(entry));
-  return { id: 'source', label: translate('extensions.manageSource'), body: <>
-    <Row title={translate(`extensions.origin.${origin ?? 'unknown'}`)} note={manifest.author} testId="app-manage-origin">
-      {onViewInMarket ? <Button type="button" variant="outline" size="sm" onClick={onViewInMarket} data-testid="app-manage-market">{translate('extensions.viewInMarket')}</Button> : null}
+  return { id: 'source', label: translate('apps.manageSource'), body: <>
+    <Row title={translate(`apps.origin.${origin ?? 'unknown'}`)} note={manifest.author} testId="app-manage-origin">
+      {onViewInMarket ? <Button type="button" variant="outline" size="sm" onClick={onViewInMarket} data-testid="app-manage-market">{translate('apps.viewInMarket')}</Button> : null}
     </Row>
-    <Row title={translate('extensions.manageTechnical')} note={[manifest.id, translate('extensions.manageApi', { version: String(manifest.apiVersion) }), manifest.license && `${translate('extensions.infoLicense')} ${manifest.license}`].filter(Boolean).join(metadataSeparator())} testId="app-manage-technical">
+    <Row title={translate('apps.manageTechnical')} note={[manifest.id, translate('apps.manageApi', { version: String(manifest.apiVersion) }), manifest.license && `${translate('apps.infoLicense')} ${manifest.license}`].filter(Boolean).join(metadataSeparator())} testId="app-manage-technical">
       {links.map((link) => <Button type="button" variant="outline" size="sm" key={link.href} onClick={() => onOpenExternal(link.href)}>{link.label}</Button>)}
     </Row>
   </> };
@@ -474,9 +474,9 @@ function uninstallSection(
   { onUninstall, translate, readOnly, pending }: Pick<ManageOptions, 'onUninstall' | 'translate' | 'readOnly' | 'pending'>,
 ): ManageSection | null {
   if (onUninstall) {
-    return { id: 'uninstall', label: translate('extensions.uninstallAction'), body: (
-      <Row title={translate('extensions.manageUninstall')} note={translate('extensions.manageUninstallNote')} testId="app-manage-uninstall">
-        <Button type="button" variant="destructive" size="sm" disabled={readOnly || pending !== undefined} onClick={onUninstall} data-testid="app-manage-uninstall-action">{translate('extensions.uninstallAction')}</Button>
+    return { id: 'uninstall', label: translate('apps.uninstallAction'), body: (
+      <Row title={translate('apps.manageUninstall')} note={translate('apps.manageUninstallNote')} testId="app-manage-uninstall">
+        <Button type="button" variant="destructive" size="sm" disabled={readOnly || pending !== undefined} onClick={onUninstall} data-testid="app-manage-uninstall-action">{translate('apps.uninstallAction')}</Button>
       </Row>
     ) };
   }
@@ -544,16 +544,16 @@ function AppManageHeader({ options, name, headingRef, justUpdated }: {
           <span className="mk-icon is-56"><AppMonogram name={name} iconDataUrl={iconDataUrl} /></span>
           <div className="mg-head-tx">
             <h2 ref={headingRef} tabIndex={-1} title={name}>{name}</h2>
-            <p>{[`v${manifest.version}`, machine, origin === 'preinstalled' ? translate('extensions.manageBuiltIn') : enabled ? undefined : translate('extensions.switchedOff')].filter(Boolean).join(metadataSeparator())}</p>
+            <p>{[`v${manifest.version}`, machine, origin === 'preinstalled' ? translate('apps.manageBuiltIn') : enabled ? undefined : translate('apps.switchedOff')].filter(Boolean).join(metadataSeparator())}</p>
           </div>
           <fieldset disabled={readOnly} className="mg-head-acts">
             <AppLifecycleButton primary={lifecycle?.kind === 'update' || (lifecycle?.kind === 'open' && upToDate) || justUpdated} retry={!!updateError} state={lifecycle} pending={pending} percent={pendingPercent} disabled={readOnly} translate={translate} onClick={onLifecycle} testId="app-manage-action" />
-            {onOpen && <Button data-testid="app-manage-open" type="button" variant="outline" size="sm" disabled={!!pending || readOnly} onClick={onOpen}>{translate('extensions.open')}</Button>}
+            {onOpen && <Button data-testid="app-manage-open" type="button" variant="outline" size="sm" disabled={!!pending || readOnly} onClick={onOpen}>{translate('apps.open')}</Button>}
             <AppMoreMenu name={name} enabled={enabled} docked={docked} disabled={readOnly || pending !== undefined} translate={translate} resource={resource} onOpenInWindow={onOpenInWindow} onForward={onForward} testId="app-manage-more" />
           </fieldset>
         </header>
       </ResourceMenu>
-      {!enabled && onToggleEnabled ? <div className="mk-banner" data-testid="app-manage-off">{translate('extensions.manageEnabledOffNote')}</div> : null}
+      {!enabled && onToggleEnabled ? <div className="mk-banner" data-testid="app-manage-off">{translate('apps.manageEnabledOffNote')}</div> : null}
       {manageStatusBanners(options, justUpdated)}
     </div>
   );
@@ -566,7 +566,7 @@ function manageStatusBanners(
   return <>
     {updateError ? <div className="mk-banner is-warn" role="alert">{updateError}</div>
       : !notice && (justUpdated || upToDate) ? <div className="mk-banner" role="status">
-        {justUpdated ? translate('extensions.updatedTo', { version: manifest.version }) : translate('extensions.upToDate')}
+        {justUpdated ? translate('apps.updatedTo', { version: manifest.version }) : translate('apps.upToDate')}
       </div> : null}
     {notice ? (
       <fieldset disabled={readOnly && notice.kind !== 'forkBehind'} className="contents">

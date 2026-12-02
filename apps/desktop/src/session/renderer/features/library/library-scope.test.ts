@@ -199,11 +199,11 @@ describe('资源库的机器选择管整个模块:每一格都跟着它(#6264)',
     await render(React.createElement(LibraryHostProvider, { value: host }, React.createElement(ExtensionsLibraryPage)));
     const doc = dom.window.document;
     expect(doc.querySelector('[data-testid="local-extensions"]')).not.toBeNull();
-    expect(doc.querySelector('[data-testid="extensions-on-server"]')?.textContent).toContain('Linux 1');
+    expect(doc.querySelector('[data-testid="apps-on-server"]')?.textContent).toContain('Linux 1');
 
     await render(React.createElement(ExtensionsLibraryPage));
     expect(doc.querySelector('[data-testid="local-extensions"]')).not.toBeNull();
-    expect(doc.querySelector('[data-testid="extensions-on-server"]')).toBeNull();
+    expect(doc.querySelector('[data-testid="apps-on-server"]')).toBeNull();
   });
 
   it('扩展:看另一台咕咕桌面时是同一张卡片(那台机器的清单),❌ 那句「没有窗口」', async () => {
@@ -217,7 +217,7 @@ describe('资源库的机器选择管整个模块:每一格都跟着它(#6264)',
     await render(React.createElement(LibraryHostProvider, { value: host }, React.createElement(ExtensionsLibraryPage)));
     const doc = dom.window.document;
     expect(doc.querySelector('[data-testid="local-extensions"]')).not.toBeNull();
-    expect(doc.querySelector('[data-testid="extensions-on-server"]')).toBeNull();
+    expect(doc.querySelector('[data-testid="apps-on-server"]')).toBeNull();
     expect(host.extensions.local).toBe(false);
   });
 });

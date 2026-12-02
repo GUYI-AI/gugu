@@ -297,10 +297,10 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       if (remoteRef.current) return;
       // The toast reaches whoever is on the other tab.
       toast({
-        title: translateRef.current('extensions.loadFailed'),
+        title: translateRef.current('apps.loadFailed'),
         description: messageForUser(error),
         tier: 'error',
-        action: { label: translateRef.current('extensions.retry'), onClick: () => void refresh() },
+        action: { label: translateRef.current('apps.retry'), onClick: () => void refresh() },
       });
     }
   }, []);
@@ -353,13 +353,13 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     try {
       const item = await shelfItemFor(extensionId);
       if (item) act(item);
-      else toast({ title: translate('extensions.notInMarket', { name }), tier: 'error' });
+      else toast({ title: translate('apps.notInMarket', { name }), tier: 'error' });
     } catch (error) {
       log.warn('market entry unreadable:', error);
       toast({
-        title: translate('extensions.marketUnavailable'),
+        title: translate('apps.marketUnavailable'),
         tier: 'error',
-        action: { label: translate('extensions.retry'), onClick: () => void withShelfItem(extensionId, name, act) },
+        action: { label: translate('apps.retry'), onClick: () => void withShelfItem(extensionId, name, act) },
       });
     }
   };
@@ -452,11 +452,11 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       finishVersion(ref.extensionId, ref.version, messageForUser(error));
       log.error('extension market install failed:', error);
       toast({
-        title: translateRef.current('extensions.installFailed'),
+        title: translateRef.current('apps.installFailed'),
         description: messageForUser(error),
         tier: 'error',
         action: {
-          label: translateRef.current('extensions.retry'),
+          label: translateRef.current('apps.retry'),
           onClick: () => void installFromShelf(ref, extensionId, options),
         },
       });
@@ -484,7 +484,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       const prompt = installConsentPrompt(machine ? { ...ask, machine } : ask, ask.manifest);
       await askToInstall(prompt, ask.manifestDigest, ask.given, complete, machine);
     } catch (error) {
-      toast({ title: translateRef.current('extensions.switchFailed'), description: messageForUser(error), tier: 'error' });
+      toast({ title: translateRef.current('apps.switchFailed'), description: messageForUser(error), tier: 'error' });
     } finally {
       endPending(manifest.id);
     }
@@ -531,14 +531,14 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     try {
       const ref = { extensionId: ask.manifest.id, version: ask.manifest.version };
       await installAgreedOn((consent) => rpcOn(deviceId).extensions.installFromMarket({ ref, consent }), async () => ({ digest: ask.manifestDigest }));
-      toast({ title: translateRef.current('extensions.bundleCardInstalledOn', { machine: label }), tier: 'success' });
+      toast({ title: translateRef.current('apps.bundleCardInstalledOn', { machine: label }), tier: 'success' });
     } catch (error) {
       log.error('extension market install on another computer failed:', { deviceId, error });
       toast({
-        title: translateRef.current('extensions.installFailedOn', { machine: label }),
+        title: translateRef.current('apps.installFailedOn', { machine: label }),
         description: messageForUser(error),
         tier: 'error',
-        action: { label: translateRef.current('extensions.retry'), onClick: () => void installOnAlso(deviceId, label, ask) },
+        action: { label: translateRef.current('apps.retry'), onClick: () => void installOnAlso(deviceId, label, ask) },
       });
     }
   };
@@ -582,8 +582,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       const name = localizedManifestText(manifest, locale).name;
       const hasPage = manifest.contributes.tabs.some((tab) => declaredContexts(tab).length === 0 && !tab.perSession);
       toast({
-        title: translateRef.current(firstInstall ? 'extensions.installed' : 'marketDetail.updated', { name }),
-        ...(hasPage ? { description: translateRef.current('extensions.installedNext', { name }) } : {}),
+        title: translateRef.current(firstInstall ? 'apps.installed' : 'marketDetail.updated', { name }),
+        ...(hasPage ? { description: translateRef.current('apps.installedNext', { name }) } : {}),
         tier: 'success',
       });
     } catch (error) {
@@ -591,11 +591,11 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       // Consent was given for this digest; retrying resends it, and the installer
       // still refuses if what it reads changed underneath.
       toast({
-        title: translateRef.current('extensions.installFailed'),
+        title: translateRef.current('apps.installFailed'),
         description: messageForUser(error),
         tier: 'error',
         action: {
-          label: translateRef.current('extensions.retry'),
+          label: translateRef.current('apps.retry'),
           onClick: () => void retry(),
         },
       });
@@ -631,11 +631,11 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       }, (settled) => take(() => settled));
     } catch (error) {
       toast({
-        title: translateRef.current('extensions.permissionChangeFailed'),
+        title: translateRef.current('apps.permissionChangeFailed'),
         description: messageForUser(error),
         tier: 'error',
         action: {
-          label: translateRef.current('extensions.retry'),
+          label: translateRef.current('apps.retry'),
           onClick: () => void setPermissionGranted(manifest, permission, granted),
         },
       });
@@ -655,10 +655,10 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     } catch (error) {
       log.error('extension switch refused:', error);
       toast({
-        title: translateRef.current('extensions.switchFailed'), description: messageForUser(error),
+        title: translateRef.current('apps.switchFailed'), description: messageForUser(error),
         tier: 'error',
         action: {
-          label: translateRef.current('extensions.retry'),
+          label: translateRef.current('apps.retry'),
           onClick: () => void switchApp(manifest, enabled),
         },
       });
@@ -674,14 +674,14 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       : () =>
           void (apps!.dock.includes(manifest.id) ? unpinFromDock : pinToDock)(manifest.id).catch((error: unknown) => {
             log.error('dock change refused:', error);
-            toast({ title: translateRef.current('extensions.dockFailed'), description: messageForUser(error), tier: 'error' });
+            toast({ title: translateRef.current('apps.dockFailed'), description: messageForUser(error), tier: 'error' });
           });
   const setDisclosure = async (manifest: ExtensionManifest, level: AppDisclosureLevel) => {
     try {
       await setDisclosureOn(host.key, manifest.id, level);
     } catch (error) {
       log.error('extension disclosure refused:', error);
-      toast({ title: translateRef.current('extensions.disclosureFailed'), description: messageForUser(error), tier: 'error' });
+      toast({ title: translateRef.current('apps.disclosureFailed'), description: messageForUser(error), tier: 'error' });
     }
   };
 
@@ -696,9 +696,9 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
    */
   const confirmUninstall = (app: { id: string; name: string }) => {
     showConfirm({
-      title: translate('extensions.uninstallConfirmTitle', { name: app.name }),
-      description: translate('extensions.uninstallConfirmDescription', { name: app.name }),
-      confirmLabel: translate('extensions.uninstallAction'),
+      title: translate('apps.uninstallConfirmTitle', { name: app.name }),
+      description: translate('apps.uninstallConfirmDescription', { name: app.name }),
+      confirmLabel: translate('apps.uninstallAction'),
       variant: 'destructive',
       onSuccess: () => void uninstall(app),
     });
@@ -734,18 +734,18 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       });
       const reinstall = () => void withShelfItem(app.id, app.name, (item) => void installFromShelf(item.ref, app.id));
       toast({
-        title: translate('extensions.uninstalled', { name: app.name }),
+        title: translate('apps.uninstalled', { name: app.name }),
         tier: 'success',
         ...(onShelf === 'unreadable'
-          ? { description: translate('extensions.reinstallMarketUnreadable'), action: { label: translate('extensions.reinstall'), onClick: reinstall } }
-          : onShelf && { action: { label: translate('extensions.reinstall'), onClick: () => void installFromShelf(onShelf.ref, app.id) } }),
+          ? { description: translate('apps.reinstallMarketUnreadable'), action: { label: translate('apps.reinstall'), onClick: reinstall } }
+          : onShelf && { action: { label: translate('apps.reinstall'), onClick: () => void installFromShelf(onShelf.ref, app.id) } }),
       });
     } catch (error) {
       toast({
-        title: translate('extensions.uninstallFailed'),
+        title: translate('apps.uninstallFailed'),
         description: messageForUser(error),
         tier: 'error',
-        action: { label: translate('extensions.retry'), onClick: () => void uninstall(app) },
+        action: { label: translate('apps.retry'), onClick: () => void uninstall(app) },
       });
     } finally {
       endPending(app.id);
@@ -796,7 +796,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       onToggle: (next: boolean) =>
         void setAutoUpdate(host.key, manifest.id, next).catch((error: unknown) => {
           log.error('auto-update switch refused:', error);
-          toast({ title: translateRef.current('extensions.switchFailed'), description: messageForUser(error), tier: 'error' });
+          toast({ title: translateRef.current('apps.switchFailed'), description: messageForUser(error), tier: 'error' });
         }),
     };
   };
@@ -835,7 +835,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const viewInMarket = async (manifest: ExtensionManifest) => {
     const item = await shelfItemFor(manifest.id);
     if (!item) {
-      toast({ title: translate('extensions.marketUnavailable'), tier: 'error' });
+      toast({ title: translate('apps.marketUnavailable'), tier: 'error' });
       return;
     }
     keepSubject({ manifest: item.manifest, installRef: item.ref, cloud: item.cloud });
@@ -849,15 +849,15 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       installedApps.set([host.key], (list) => list && { ...list, hiddenTabs });
     } catch (error) {
       log.error('hidden tab refused:', error);
-      toast({ title: translate('extensions.tabHiddenFailed'), description: messageForUser(error), tier: 'error' });
+      toast({ title: translate('apps.tabHiddenFailed'), description: messageForUser(error), tier: 'error' });
     }
   };
   const clearData = (manifest: ExtensionManifest) => {
     const name = localizedManifestText(manifest, locale).name;
     showConfirm({
-      title: translate('extensions.manageDataConfirmTitle', { name }),
-      description: translate('extensions.manageDataConfirmDescription', { name }),
-      confirmLabel: translate('extensions.manageDataClear'),
+      title: translate('apps.manageDataConfirmTitle', { name }),
+      description: translate('apps.manageDataConfirmDescription', { name }),
+      confirmLabel: translate('apps.manageDataClear'),
       variant: 'destructive',
       onSuccess: () => void (async () => {
         try {
@@ -866,10 +866,10 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
           const result = await api.clearAppData({ extensionId: manifest.id });
           if (!result.success) throw new Error(result.error ?? '');
           void appDataBytes.refresh(host.key, manifest.id);
-          toast({ title: translate('extensions.manageDataCleared', { name }), tier: 'success' });
+          toast({ title: translate('apps.manageDataCleared', { name }), tier: 'success' });
         } catch (error) {
           log.error('App data not cleared:', error);
-          toast({ title: translate('extensions.manageDataClearFailed'), description: messageForUser(error), tier: 'error' });
+          toast({ title: translate('apps.manageDataClearFailed'), description: messageForUser(error), tier: 'error' });
         }
       })(),
     });
@@ -948,36 +948,36 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     <div className="mk-bar mk-market-header">
       <ToggleGroup
         className="gap-6 overflow-visible border-none bg-transparent"
-        aria-label={translate('extensions.tabMarket')}
+        aria-label={translate('apps.tabMarket')}
         value={[tab]}
         onValueChange={([value]) => {
           if (value === 'agents' || value === 'market' || value === 'connectors' || value === 'skills') setTab(value);
         }}
       >
-        <ToggleGroupItem value="agents" data-testid="extensions-section-agents">
+        <ToggleGroupItem value="agents" data-testid="apps-section-agents">
           <SquareTerminal className="size-4" aria-hidden />
-          {translate('extensions.tabAgents')}
+          {translate('apps.tabAgents')}
         </ToggleGroupItem>
-        <ToggleGroupItem value="market" data-testid="extensions-section-market">
+        <ToggleGroupItem value="market" data-testid="apps-section-market">
           <LayoutGrid className="size-4" aria-hidden />
-          {translate('extensions.tabExtensions')}
+          {translate('apps.tabExtensions')}
         </ToggleGroupItem>
-        <ToggleGroupItem value="connectors" data-testid="extensions-section-connectors">
+        <ToggleGroupItem value="connectors" data-testid="apps-section-connectors">
           <Plug className="size-4" aria-hidden />
-          {translate('extensions.tabConnectors')}
+          {translate('apps.tabConnectors')}
         </ToggleGroupItem>
-        <ToggleGroupItem value="skills" data-testid="extensions-section-skills">
+        <ToggleGroupItem value="skills" data-testid="apps-section-skills">
           <BookOpen className="size-4" aria-hidden />
-          {translate('extensions.tabSkills')}
+          {translate('apps.tabSkills')}
         </ToggleGroupItem>
       </ToggleGroup>
       <div className="mk-market-actions">
         {!installedPlace && tab !== 'skills' && (!detail || browsing) && search}
         {/* Skills have no market: the section is what is on the device (and its projects). */}
-        {tab !== 'skills' && <ToggleGroup className="mk-scope" size="sm" aria-label={translate('extensions.tabMarket')}
+        {tab !== 'skills' && <ToggleGroup className="mk-scope" size="sm" aria-label={translate('apps.tabMarket')}
           value={[installedPlace ? 'installed' : 'market']} onValueChange={([value]) => selectScope(value)}>
-          <ToggleGroupItem value="market" data-testid="extensions-open-market">{translate('extensions.tabMarket')}</ToggleGroupItem>
-          <ToggleGroupItem value="installed" data-testid="extensions-open-installed">{translate('extensions.tabInstalled')}</ToggleGroupItem>
+          <ToggleGroupItem value="market" data-testid="apps-open-market">{translate('apps.tabMarket')}</ToggleGroupItem>
+          <ToggleGroupItem value="installed" data-testid="apps-open-installed">{translate('apps.tabInstalled')}</ToggleGroupItem>
         </ToggleGroup>}
         {tab === 'connectors' && !detail && <AddConnectorButton />}
         {tab === 'skills' && <AddSkillButton />}
@@ -986,13 +986,13 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   );
 
   const header = (aside?: ReactNode) => (
-    <PageHeader sticky title={translate('extensions.tabMarket')} aside={aside} />
+    <PageHeader sticky title={translate('apps.tabMarket')} aside={aside} />
   );
 
   // 别的机器此刻给不出清单、手上也没有上次的:只说那一句。页头照画 —— 换机器的选择器在页头上,❌ 让人困在这一句里。
   if (notice && installed.state !== 'value') {
     return (
-      <div className="mk" data-testid="extensions-store" ref={rootRef}>
+      <div className="mk" data-testid="apps-store" ref={rootRef}>
         {header(location.detail && (
           <Button variant="ghost" size="sm" onClick={() => closePage({ ...location, detail: undefined })}>{translate('common.back')}</Button>
         ))}
@@ -1023,7 +1023,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         hostKey={host.key}
         readOnly={!!notice?.readOnly}
         justInstalled={justInstalled === manifest.id && Boolean(installedHere)}
-        backLabel={fromSettings ? translate('extensions.appSettings') : undefined}
+        backLabel={fromSettings ? translate('apps.appSettings') : undefined}
         onBack={() => {
           closePage({ ...location, detail: undefined });
           setJustInstalled(null);
@@ -1040,7 +1040,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   };
   if (detail?.page === 'market' && !browsing) {
     return (
-      <div className="mk" data-testid="extensions-product" ref={rootRef}>
+      <div className="mk" data-testid="apps-product" ref={rootRef}>
         {toolbar}
         {notice && <DeviceScopeNoticeLine notice={notice} onRetry={() => void refresh()} noHeading />}
         <div className="pt-10 pb-14">{productPage(detail)}</div>
@@ -1053,13 +1053,13 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // ❌ every switch drawn on (AP2).
   if (detail?.page === 'manage' && managed && apps && !revoked) {
     return (
-      <div className="mk" data-testid="extensions-manage" ref={rootRef}>
+      <div className="mk" data-testid="apps-manage" ref={rootRef}>
         {!detail.fromApp && toolbar}
         {revokedReading.state === 'error' ? (
           <div className="mk-status" role="alert">
             <CircleAlert className="size-4 shrink-0" />
-            <span className="min-w-0">{translate('extensions.loadFailed')}</span>
-            <Button type="button" variant="ghost" size="sm" onClick={() => void refresh()}>{translate('extensions.retry')}</Button>
+            <span className="min-w-0">{translate('apps.loadFailed')}</span>
+            <Button type="button" variant="ghost" size="sm" onClick={() => void refresh()}>{translate('apps.retry')}</Button>
           </div>
         ) : <Unknown className="h-24 w-full" />}
       </div>
@@ -1077,7 +1077,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     const builtIn = apps.isPreinstalled(managed.id);
     const hiddenTabs = apps.hiddenTabsOf(managed.id);
     return (
-      <div className="mk" data-testid="extensions-manage" ref={rootRef}>
+      <div className="mk" data-testid="apps-manage" ref={rootRef}>
         {!detail.fromApp && toolbar}
         {notice && <DeviceScopeNoticeLine notice={notice} onRetry={() => void refresh()} />}
         <AppManagePage
@@ -1099,7 +1099,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
           machine={remote?.deviceLabel}
           api={api}
           readOnly={!!notice?.readOnly}
-          backLabel={detail.fromApp ? localizedManifestText(managed, locale).name : translate((previousAppsLocation()?.installed ?? location.installed) ? 'extensions.tabInstalled' : 'extensions.title')}
+          backLabel={detail.fromApp ? localizedManifestText(managed, locale).name : translate((previousAppsLocation()?.installed ?? location.installed) ? 'apps.tabInstalled' : 'apps.title')}
           notice={noticeOf(updates, managed)}
           origin={origin}
           variants={apps.variants[managed.id]}
@@ -1107,7 +1107,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
           hostKey={host.key}
           pendingPermissions={pendingPermissionsOf(managed.id)}
           agentStatus={agentStatus?.[managed.id]}
-          permissionsNote={builtIn ? translate('extensions.permissionsNoteBuiltIn') : undefined}
+          permissionsNote={builtIn ? translate('apps.permissionsNoteBuiltIn') : undefined}
           disclosure={builtIn ? undefined : apps.disclosure[managed.id]}
           givenApi={builtIn ? undefined : api}
           docked={apps.dock.includes(managed.id)}
@@ -1148,7 +1148,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const listing = tab === 'skills' || !!location.installed;
   const shownTab = listing ? null : tab;
   return (
-    <div className="mk" data-testid="extensions-store" ref={rootRef}>
+    <div className="mk" data-testid="apps-store" ref={rootRef}>
       {notice && <DeviceScopeNoticeLine notice={notice} onRetry={() => void refresh()} />}
       {toolbar}
       <fieldset disabled={!!notice?.readOnly} className="contents">
@@ -1159,7 +1159,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         {shownTab === 'agents' && (
           <div className="pb-14" data-testid="agent-market-panel">
             {machineOffline ? (
-              <div className="mk-status" role="status">{translate('extensions.marketOfflineUnreachable')}</div>
+              <div className="mk-status" role="status">{translate('apps.marketOfflineUnreachable')}</div>
             ) : (
               <AgentMarketContent
                 query={query}
@@ -1172,27 +1172,27 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         )}
 
         {shownTab === 'market' && (
-          <div className="pb-14 mk-browse" data-testid="extensions-market-panel" data-browsing={browsing ? '' : undefined}>
+          <div className="pb-14 mk-browse" data-testid="apps-market-panel" data-browsing={browsing ? '' : undefined}>
             <div className="mk-browse-list">
               {/* 那台机器此刻连不上:清单问不了(问了只会挂满超时),照实说,❌ 一直转骨架。 */}
               {/* 那台机器连不上时只有这一句:下面读清单的几种结果(转圈、出错、连不上下载站)都不画,❌ 两条「连不上」叠在一起。 */}
               {machineOffline ? (
-                <div className="mk-status" role="status" data-testid="extension-market-offline">
-                  <span>{translate('extensions.marketOfflineUnreachable')}</span>
+                <div className="mk-status" role="status" data-testid="app-market-offline">
+                  <span>{translate('apps.marketOfflineUnreachable')}</span>
                 </div>
               ) : null}
               {!machineOffline && appShelf.status === 'loading' && (
                 <div className="mk-sec">
-                  <ShelfSkeleton label={translate('extensions.loading')} />
+                  <ShelfSkeleton label={translate('apps.loading')} />
                 </div>
               )}
 
               {!machineOffline && (appShelf.status === 'error' || shownFailure) && (
                 <div className="mk-status" role="alert">
                   <CircleAlert className="size-4 shrink-0" />
-                  <span className="min-w-0">{translate('extensions.marketUnavailable')}</span>
+                  <span className="min-w-0">{translate('apps.marketUnavailable')}</span>
                   <Button type="button" variant="ghost" size="sm" onClick={retryShelf}>
-                    {translate('extensions.retry')}
+                    {translate('apps.retry')}
                   </Button>
                 </div>
               )}
@@ -1202,10 +1202,10 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
                 (appShelf.errorKind ? (
                   // 连不上下载站:只说这一句和「重试」—— 市场只有这一个来源,已装的 App 照常能用(App 市场方案 10-07);
                   // ❌ 再画「这里还没有 App」:读不到清单和清单是空的是两件事。
-                  <div className="mk-status" role="status" data-testid="extension-market-offline">
-                    <span>{translate('extensions.marketOfflineUnreachable')}</span>
+                  <div className="mk-status" role="status" data-testid="app-market-offline">
+                    <span>{translate('apps.marketOfflineUnreachable')}</span>
                     <Button type="button" variant="ghost" size="sm" onClick={retryShelf}>
-                      {translate('extensions.retry')}
+                      {translate('apps.retry')}
                     </Button>
                   </div>
                 ) : (
@@ -1219,12 +1219,12 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
                     onOpen={openShelfDetail}
                     resourceOf={resourceOf}
                     sentinelRef={sentinelRef}
-                    stale={marketStale ? translate('extensions.marketStale', { time: marketStaleTime(marketStale, locale) }) : null}
+                    stale={marketStale ? translate('apps.marketStale', { time: marketStaleTime(marketStale, locale) }) : null}
                     selectedId={browsing?.subject.manifest.id}
                   />
                 ))}
             </div>
-            {browsing && <div className="mk-browse-page" data-testid="extensions-product">{productPage(browsing)}</div>}
+            {browsing && <div className="mk-browse-page" data-testid="apps-product">{productPage(browsing)}</div>}
           </div>
         )}
 

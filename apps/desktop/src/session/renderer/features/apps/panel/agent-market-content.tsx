@@ -30,7 +30,7 @@ export function AgentMarketContent({
   const data = reading.state === 'value' ? reading.value : null;
   const isPending = reading.state === 'unknown';
   const isError = reading.state === 'error';
-  const categoryLabel = (key: AgentMarketCategory) => translate(`extensions.agentCategory.${key}`);
+  const categoryLabel = (key: AgentMarketCategory) => translate(`apps.agentCategory.${key}`);
   const search = query.trim();
   const agents = data ?? [];
   const rows = agents.map((agent) => ({
@@ -39,7 +39,7 @@ export function AgentMarketContent({
     description: marketAgentDescription(agent, locale),
   }));
   const choices: MarketCategoryChoice<AgentMarketFilter>[] = [
-    { value: 'all', label: translate('extensions.marketCategoryAll') },
+    { value: 'all', label: translate('apps.marketCategoryAll') },
     ...AGENT_MARKET_CATEGORIES.filter((key) => rows.some(({ group }) => group === key))
       .map((key) => ({ value: key, label: categoryLabel(key) })),
   ];
@@ -48,16 +48,16 @@ export function AgentMarketContent({
     (activeCategory === 'all' || group === activeCategory) &&
     (!search || queryScore(search, [agent.name, agent.id, agent.publisher, agent.publisher && vendorName(agent.publisher), description].join('\n')))
   );
-  const title = search ? translate('extensions.searchResults') : activeCategory === 'all'
-    ? translate('extensions.allAgents') : categoryLabel(activeCategory);
+  const title = search ? translate('apps.searchResults') : activeCategory === 'all'
+    ? translate('apps.allAgents') : categoryLabel(activeCategory);
   const agentCard = ({ agent, group, description }: typeof rows[number]) => (
     <MarketCard
       key={agent.id}
       testId={`agent-market-card-${agent.id}`}
       name={agent.name}
       icon={<AppIcon id={agent.id} size={44} />}
-      publisher={agent.publisher === '开源' ? translate('extensions.openSourcePublisher')
-        : agent.publisher ? translate('extensions.marketPublisher', { name: vendorName(agent.publisher) }) : undefined}
+      publisher={agent.publisher === '开源' ? translate('apps.openSourcePublisher')
+        : agent.publisher ? translate('apps.marketPublisher', { name: vendorName(agent.publisher) }) : undefined}
       category={categoryLabel(group)}
       description={description}
       installed={isInstalledAgent(agent)}
@@ -74,8 +74,8 @@ export function AgentMarketContent({
       {isError && (
         <div className="mk-status" role="alert">
           <CircleAlert className="size-4 shrink-0" aria-hidden />
-          <span>{translate('extensions.agentMarketUnavailable')}</span>
-          <Button type="button" variant="ghost" size="sm" onClick={retryOf(reading)}>{translate('extensions.retry')}</Button>
+          <span>{translate('apps.agentMarketUnavailable')}</span>
+          <Button type="button" variant="ghost" size="sm" onClick={retryOf(reading)}>{translate('apps.retry')}</Button>
         </div>
       )}
       {matching.length > 0 ? (
@@ -83,7 +83,7 @@ export function AgentMarketContent({
           {matching.map((item) => agentCard(item))}
         </MarketGrid>
       ) : isPending ? (
-        <div className="mk-sec"><ShelfSkeleton label={translate('extensions.loading')} /></div>
+        <div className="mk-sec"><ShelfSkeleton label={translate('apps.loading')} /></div>
       ) : !isError ? (
         <div className="mk-empty">{search ? translate('agentsPage.noMatch', { query: search }) : translate('agentsPage.emptyAll')}</div>
       ) : null}

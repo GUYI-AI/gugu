@@ -90,7 +90,7 @@ function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,showDevicePi
   if (phoneCatalog) return <PhoneMarketConnectorCatalog mode={phoneCatalog.mode} apps={apps}
     open={phoneCatalog.open} icon={icon} connectionKnown={connectionKnown} />
   if (market && !data.hasList) {
-    return data.listError ? <div className="mk-status" role="alert">{translate('extensions.connectorDirectoryUnavailable')}</div> : <PageLoading />
+    return data.listError ? <div className="mk-status" role="alert">{translate('apps.connectorDirectoryUnavailable')}</div> : <PageLoading />
   }
   if (market) return <>
     <ConnectorMarketCatalog

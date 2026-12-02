@@ -14,7 +14,7 @@ export const MarketAgentDevices = observer(function MarketAgentDevices({ agentId
     read: ({ device }) => managementAgent.fetch(device.id, agentId),
     describe: (agent) => {
       if (!agent) return { state: 'blocked', detail: translate('marketDetail.deviceUnavailable') };
-      if (!agent.reading) return { state: 'blocked', detail: translate('extensions.tileNeedsApp') };
+      if (!agent.reading) return { state: 'blocked', detail: translate('apps.tileNeedsApp') };
       const installed = agent.reading !== 'not-detected';
       const version = agent.version?.replace(/^v/, '');
       const hint = version ? `v${version}` : undefined;

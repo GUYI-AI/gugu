@@ -34,7 +34,7 @@ function UnreadBindingChooser({ extensionId, name, api, translate, disabled, own
       setQuery(''); setError('');
     } catch (cause) {
       log.error('Could not read App unread binding choices', cause);
-      if (accountId() === ownerId) setError(translate('extensions.unreadBindingReadFailed'));
+      if (accountId() === ownerId) setError(translate('apps.unreadBindingReadFailed'));
     } finally { setBusy(false); }
   }
   async function save(chatId: string | null) {
@@ -46,26 +46,26 @@ function UnreadBindingChooser({ extensionId, name, api, translate, disabled, own
       if (accountId() === ownerId) { setChoices(null); setError(''); }
     } catch (cause) {
       log.error('Could not save App unread binding', cause);
-      if (accountId() === ownerId) setError(translate('extensions.unreadBindingFailed'));
+      if (accountId() === ownerId) setError(translate('apps.unreadBindingFailed'));
     } finally { setBusy(false); }
   }
   return <>
     <button type="button" className="mk-link" disabled={disabled || busy} onClick={() => void open()} data-testid="app-unread-binding-choose">
-      {translate('extensions.unreadBindingChoose')}
+      {translate('apps.unreadBindingChoose')}
     </button>
     {error && !choices ? <p role="alert">{error}</p> : null}
     {choices && !disabled ? <ChatPickSheet
-      title={translate('extensions.unreadBindingTitle')}
+      title={translate('apps.unreadBindingTitle')}
       testId="app-unread-binding-sheet"
       onClose={() => { if (!busy) setChoices(null); }}
       rows={choices.chats.filter(chat => chat.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(chat => ({
         id: chat.id, name: chat.name, avatar: { name: chat.name, seed: chat.id, ...(chat.kind === 'group' || chat.kind === 'topic' ? { variant: 'group' as const } : {}) },
       }))}
       selected={selected} onToggle={id => { if (!busy) setSelected(new Set([id])); }}
-      query={query} onQuery={setQuery} placeholder={translate('extensions.unreadBindingSearch')} empty={translate('extensions.unreadBindingEmpty')}
-      actionLabel={translate('extensions.unreadBindingSave')} actionDisabled={busy || selected.size !== 1}
+      query={query} onQuery={setQuery} placeholder={translate('apps.unreadBindingSearch')} empty={translate('apps.unreadBindingEmpty')}
+      actionLabel={translate('apps.unreadBindingSave')} actionDisabled={busy || selected.size !== 1}
       onAction={() => void save([...selected][0]!)} error={error}
-      above={choices.selected ? <button type="button" className="mk-link" disabled={busy} onClick={() => void save(null)}>{translate('extensions.unreadBindingRemove')}</button> : undefined}
+      above={choices.selected ? <button type="button" className="mk-link" disabled={busy} onClick={() => void save(null)}>{translate('apps.unreadBindingRemove')}</button> : undefined}
     /> : null}
   </>;
 }

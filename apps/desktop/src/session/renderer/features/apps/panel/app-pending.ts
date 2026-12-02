@@ -34,14 +34,14 @@ export function pendingLabel(
 ): string {
   if (pending === 'downloading') {
     return percent === undefined
-      ? translate('extensions.inspecting')
-      : translate('extensions.downloading', { percent });
+      ? translate('apps.inspecting')
+      : translate('apps.downloading', { percent });
   }
   return translate(
     pending === 'uninstalling'
-      ? 'extensions.uninstalling'
+      ? 'apps.uninstalling'
       : pending === 'installing'
-        ? 'extensions.installing'
-        : 'extensions.inspecting'
+        ? 'apps.installing'
+        : 'apps.inspecting'
   );
 }

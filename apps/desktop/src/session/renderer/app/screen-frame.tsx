@@ -207,7 +207,7 @@ const AppBlock = observer(function AppBlock({ blockId, tabKind }: { blockId: str
         actionsSlot={
           <TabBarActionRow>
             {contribution ? (
-              <button type="button" aria-label={translate('extensions.appSettings')} title={translate('extensions.appSettings')} data-testid="app-block-settings"
+              <button type="button" aria-label={translate('apps.appSettings')} title={translate('apps.appSettings')} data-testid="app-block-settings"
                 className="flex size-6 items-center justify-center rounded-md text-foreground-muted hover:bg-row-hover hover:text-foreground"
                 onClick={() => void followLink({ kind: 'app-detail', extensionId: contribution.extensionId })}>
                 <Settings className="size-3.5" />
@@ -241,7 +241,7 @@ function AppGripMenu({ blockId, tabKind }: { blockId: string; tabKind: string })
   const { translate } = useSessionMessages();
   const { contribution } = useAppPageTab(appSurfaceStore.said(null, `screen:${blockId}`), tabKind);
   return <><MenuItem onClick={() => openInWindow({ kind: 'app', tabKind })}>{translate('screen.openInWindow')}</MenuItem>
-    {contribution ? <MenuItem onClick={() => void followLink({ kind: 'app-detail', extensionId: contribution.extensionId })}>{translate('extensions.appSettings')}</MenuItem> : null}</>;
+    {contribution ? <MenuItem onClick={() => void followLink({ kind: 'app-detail', extensionId: contribution.extensionId })}>{translate('apps.appSettings')}</MenuItem> : null}</>;
 }
 
 /**

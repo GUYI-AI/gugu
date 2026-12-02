@@ -217,13 +217,13 @@ function createAppTabBarItem(kind: string, titleOf: () => string) {
         // Whatever state the page is in (it did not load, it threw), the person can have it built again from the start.
         {
           id: `${kind}:reload-page`,
-          label: translate('extensions.reloadPage'),
+          label: translate('apps.reloadPage'),
           group: 'extension',
           run: () => void reloadAppPage(sessionId, tab.tabId, claimedFile),
         },
         {
           id: `${kind}:app-settings`,
-          label: translate('extensions.appSettings'),
+          label: translate('apps.appSettings'),
           group: 'extension',
           run: () => void followLink({ kind: 'app-detail', extensionId: parseExtensionTabKind(kind)!.extensionId, fromApp: true }),
         },
