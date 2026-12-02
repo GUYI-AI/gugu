@@ -3,10 +3,24 @@ import { PaneContext } from '@renderer/features/tabs/pane-context';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { AppPeekSlot } from '@/components/appSlot/AppPeekSlot';
 import { ExtensionTabToolbar } from './extension-tab-toolbar';
-import { extensionViewStore } from './extension-view-store';
+import { extensionViewStore, type ExtensionViewClaim } from './extension-view-store';
 import { useTaskConversation, useTaskProjectChat } from '@/lib/taskConversation';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
 import { WORKSPACE_APP_ID } from '@shared/extensions/app-runtime-protocol';
+
+type ExtensionSlotLocation = Pick<ExtensionViewClaim, 'sessionId' | 'chatId' | 'conversation' | 'resourceChat' | 'itemId' | 'perSession'>;
+
+function extensionSlotLocation({ sessionId, chatId, conversation, resourceChat, itemId, perSession }: ExtensionSlotLocation): ExtensionSlotLocation {
+  const slotConversation = conversation ?? resourceChat;
+  return {
+    ...(sessionId ? { sessionId } : {}),
+    ...(chatId ? { chatId } : {}),
+    ...(slotConversation ? { conversation: slotConversation } : {}),
+    ...(resourceChat ? { resourceChat } : {}),
+    ...(itemId ? { itemId } : {}),
+    ...(perSession ? { perSession } : {}),
+  };
+}
 
 /**
  * 常驻扩展在一条会话页里的那一格:**只是一个位置**,页不在这里。
@@ -53,7 +67,14 @@ export function ExtensionSharedSlot({
   useLayoutEffect(() => {
     const element = slotRef.current;
     if (!element || !shown) return;
-    const token = extensionViewStore.claim(tabKind, { ...(sessionId ? { sessionId } : {}), ...(chatId ? { chatId } : {}), ...(conversation ?? resourceChat ? { conversation: conversation ?? resourceChat } : {}), ...(resourceChat ? { resourceChat } : {}), ...(itemId ? { itemId } : {}), ...(perSession ? { perSession } : {}), tabId, viewState, navigation, element, focusContent: pane ? () => pane.focusActiveContent() : undefined });
+    const token = extensionViewStore.claim(tabKind, {
+      ...extensionSlotLocation({ sessionId, chatId, conversation, resourceChat, itemId, perSession }),
+      tabId,
+      viewState,
+      navigation,
+      element,
+      focusContent: pane ? () => pane.focusActiveContent() : undefined,
+    });
     return () => extensionViewStore.release(tabKind, token);
   }, [tabKind, sessionId, chatId, conversation, resourceChat, itemId, tabId, shown, perSession, viewState, pane, navigation?.canBack, navigation?.canForward, navigation?.backToConversation]);
 
