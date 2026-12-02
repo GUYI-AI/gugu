@@ -10,6 +10,17 @@ export const sessionExtensionServices = {
   log,
   locale: sessionHostLocale,
   remoteMachines: async () => (await import('./sessions/session-family')).otherMachines,
+  notificationFocus: async () => (await import('./agent-hooks/notification')).focusAppFromNotification,
+  async sessionActions() {
+    const actions = await import('./sessions/session-orchestration');
+    return {
+      get messageSessionFrom() { return actions.messageSessionFrom; },
+      get openSessionAppPagesOfApp() { return actions.openSessionAppPagesOfApp; },
+      get openSessionFileForApp() { return actions.openSessionFileForApp; },
+      get revealExtensionTabInSession() { return actions.revealExtensionTabInSession; },
+      get spawnSessionForApp() { return actions.spawnSessionForApp; },
+    };
+  },
   agentRoster: async () => (await import('./sessionpage/sessionpage-session-agent')).agentIdsBySession,
   async installRequester(sessionId: string) {
     const { localAgentForSession } = await import('./sessionpage/sessionpage-session-agent');

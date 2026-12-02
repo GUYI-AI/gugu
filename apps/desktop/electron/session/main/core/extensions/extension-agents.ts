@@ -309,14 +309,9 @@ export async function stopAgentForExtension(options: {
 }
 
 /**
- * `gugu.dispatch(prompt, { to: { new: true }, spawn: { title, harness, model, transport, project, chat } })`: a new agent — a session of its own —
- * started as the person starts one, through the one spawn core `session_spawn` uses (`spawnSessionForApp`): where and on
- * what the call names, else what the person's new-session box would pick; never from the session a page sits in (真源原则 13).
- *
- * Its first turn wears the App's envelope (来自「扩展名」): the agent reads it came from this App, ❌ 当成人当面敲的.
- * The row records `spawnedByExtensionId`, so「谁起的」is answerable later — after the App is gone too — and it is what
- * keeps the agent in this App's `own` scope. Answered by the agent's identity, the id every agent verb takes, once its
- * session has started (that is when the roster has it). `bySession`: the session of the agent that works the page.
+ * `gugu.dispatch` to `{ new: true }` uses the `session_spawn` core with the requested target or the new-session defaults.
+ * Its first turn is attributed to the App, recorded in `spawnedByExtensionId` for `own` scope after uninstall too.
+ * Returns the started agent's roster identity. `bySession` identifies the agent who works the calling page.
  */
 export async function spawnAgentForExtension(options: {
   extensionId: string;
@@ -331,18 +326,11 @@ export async function spawnAgentForExtension(options: {
   chat?: string;
   device?: string;
 }): Promise<{ agentId: string }> {
-  const { buildExtensionEnvelope, formatDeliveryTimestamp } = await import('@gugu/core/local/agent/deliveryEnvelope');
-  const { spawnSessionForApp } = await import('@main/core/sessions/session-orchestration');
+  const { extensionEnvelope } = await import('./extension-envelope');
+  const { spawnSessionForApp } = await sessionServices.sessionActions();
   const row = await spawnSessionForApp({
     ...options,
-    envelope: (messageId, content) =>
-      buildExtensionEnvelope({
-        extensionId: options.extensionId,
-        extensionName: options.extensionName,
-        messageId,
-        content,
-        at: formatDeliveryTimestamp(new Date().toISOString()),
-      }),
+    envelope: extensionEnvelope(options),
   });
   if ('agentId' in row) return row;
   const appId = (await (await sessionServices.agentRoster())(process.env)).get(row.id);

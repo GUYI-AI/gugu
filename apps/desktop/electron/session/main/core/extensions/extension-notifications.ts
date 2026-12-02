@@ -239,12 +239,12 @@ export async function showExtensionNotification(
   deliver: ExtensionNotifierDeps['deliver'],
 ): Promise<{ shown: true }> {
   if (!notifier) {
-    const [{ extensionsService }, { settings, log, systemUsable }, { focusAppFromNotification }, orchestration, { agentSessionContext }, { actInWindow }, files] =
+    const [{ extensionsService }, { settings, log, systemUsable }, focusApp, actions, { agentSessionContext }, { actInWindow }, files] =
       await Promise.all([
         import('./extensions-root'),
         sessionServices.notifications(),
-        import('@main/core/agent-hooks/notification'),
-        import('@main/core/sessions/session-orchestration'),
+        sessionServices.notificationFocus(),
+        sessionServices.sessionActions(),
         import('./extension-agent-context'),
         import('./extension-bridge-relay'),
         import('./app-files'),
@@ -260,17 +260,17 @@ export async function showExtensionNotification(
       notificationSettings: settings,
       systemUsable,
       show: (banner) => showSystemBanner(log, 'extension', banner),
-      focusApp: focusAppFromNotification,
+      focusApp,
       open: async (target) => {
         if ('session' in target) {
-          await orchestration.revealExtensionTabInSession({ projectId: await projectOf(target.session), sessionId: target.session, tabKind: target.tabKind });
+          await actions.revealExtensionTabInSession({ projectId: await projectOf(target.session), sessionId: target.session, tabKind: target.tabKind });
         } else if ('chat' in target) {
           await actInWindow({ kind: 'openApp', extensionId: target.extensionId, chatId: target.chat });
         } else if ('own' in target) {
           await actInWindow({ kind: 'openApp', extensionId: target.own });
         } else if (isWorkspace(target.file)) {
           const sessionId = workspaceSession(target.file)!;
-          await orchestration.openSessionFileForApp({ projectId: await projectOf(sessionId), sessionId, path: target.file.id, ask: false });
+          await actions.openSessionFileForApp({ projectId: await projectOf(sessionId), sessionId, path: target.file.id, ask: false });
         } else {
           await actInWindow({ kind: 'openChatFile', chatId: target.file.chat ?? (await files.chatOfItem(target.file.id)), itemId: target.file.id });
         }

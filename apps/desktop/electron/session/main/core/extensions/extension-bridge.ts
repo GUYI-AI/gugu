@@ -2420,7 +2420,7 @@ const fileDispatchHandlers = {
     }
     const sessionId = sessionIdOf(args.id), chatWith = chatPeerOf(args.orChatWith);
     // A surface floats over another App, outside gugu's window: its click brings gugu forward first, as a banner's does.
-    if (caller.binding?.surface) (await import('@main/core/agent-hooks/notification')).focusAppFromNotification();
+    if (caller.binding?.surface) (await sessionServices.notificationFocus())();
     // Otherwise it opens the one way every session is opened (gugu-links.openLink); its failure in this API's codes.
     const { openLink } = await import('./gugu-links');
     const outcome = await openLink({ kind: 'session', sessionId });
@@ -2554,7 +2554,7 @@ const surfaceDispatchHandlers = {
   },
   async showTaskPages(caller) {
     const [{ showSessionAppPages }, { projectionSessionProject }, { openSessionAppPagesOfApp: openTaskPagesOfApp }] = await Promise.all([
-      import('./show-session-app-pages'), import('./projection-session'), import('../sessions/session-orchestration'),
+      import('./show-session-app-pages'), import('./projection-session'), sessionServices.sessionActions(),
     ]);
     return showSessionAppPages(caller, { projectOf: projectionSessionProject, open: openTaskPagesOfApp, authorize: id => {
       const service = extensionsService(); service.get(id);

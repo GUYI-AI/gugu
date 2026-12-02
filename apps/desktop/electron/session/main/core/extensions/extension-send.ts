@@ -1,4 +1,4 @@
-import { buildExtensionEnvelope, formatDeliveryTimestamp } from '@gugu/core/local/agent/deliveryEnvelope';
+import { extensionEnvelope } from './extension-envelope';
 import { extensionsService } from '@main/core/extensions/extensions-root';
 import { AppSendError, dispatchFromApp, type DispatchHere } from '@shared/extensions/app-send-core';
 import { account } from './app-account';
@@ -194,14 +194,8 @@ async function tellSessionFromApp(
     const why = error instanceof Error ? error.message : String(error);
     throw new AppSendError('failed', why.replaceAll(sessionId, options.to));
   };
-  const { messageSessionFrom } = await import('@main/core/sessions/session-orchestration');
-  return messageSessionFrom(
-    (messageId, content) =>
-      buildExtensionEnvelope({ extensionId, extensionName, messageId, content, at: formatDeliveryTimestamp(new Date().toISOString()) }),
-    sessionId,
-    said,
-    delivery,
-  ).catch(refused);
+  const { messageSessionFrom } = await sessionServices.sessionActions();
+  return messageSessionFrom(extensionEnvelope({ extensionId, extensionName }), sessionId, said, delivery).catch(refused);
 }
 
 /**
