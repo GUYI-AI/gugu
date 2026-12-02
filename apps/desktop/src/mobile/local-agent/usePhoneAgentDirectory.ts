@@ -35,50 +35,53 @@ async function readLocalPhoneSessions(deviceId: string): Promise<SessionpageSess
   return { projects: host.project ? [host.project] : [...(previous?.projects ?? [])], sessions }
 }
 
-/** 手机目录沿用摘要接口；任务记录通过手机专用的游标接口读取。 */
-function startPhoneAgentDirectorySync(deviceId: string, reachable: boolean, fetch = fetchPhoneSessions, readLocal?: typeof readLocalPhoneSessions): (() => void) & { refresh: () => Promise<void> } {
-  let stopped = false
-  let received = false
+type PhoneDirectorySyncState = { stopped: boolean; received: boolean }
+
+function publishCachedPhoneDirectory(deviceId: string, stored: SessionpageSessionsListResult) {
+  const current = liveDeviceSessions()[deviceId]
+  updateDeviceSessions(deviceId, { ...stored, cached: true, loading: current?.loading ?? false, error: current?.error ?? null })
+}
+
+function restorePhoneDirectory(deviceId: string, state: PhoneDirectorySyncState, readLocal?: typeof readLocalPhoneSessions): void {
+  const waiting = () => !state.stopped && !state.received
+  void readCachedSessionList<SessionpageProjectSummary, SessionpageSessionSummary>(deviceId).then((stored) => {
+    if (!waiting() || !stored || liveDeviceSessions()[deviceId]?.sessions.length) return
+    publishCachedPhoneDirectory(deviceId, stored)
+  }).then(async () => {
+    if (!waiting() || !readLocal) return
+    const stored = await readLocal(deviceId)
+    if (!waiting() || !stored) return
+    state.received = true
+    publishCachedPhoneDirectory(deviceId, stored)
+    writeCachedSessionList(deviceId, stored)
+  }).catch((cause: unknown) => {
+    if (waiting()) updateDeviceSessions(deviceId, { cached: true, error: cause instanceof Error ? cause.message : String(cause) })
+  })
+}
+
+function pollPhoneDirectory(deviceId: string, reachable: boolean, fetch: typeof fetchPhoneSessions, state: PhoneDirectorySyncState) {
   let requesting: Promise<void> | null = null
   let failures = 0
   let timer: ReturnType<typeof setTimeout> | undefined
-  const previous = liveDeviceSessions()[deviceId]
-  updateDeviceSessions(deviceId, { cached: true, connected: false, loading: reachable && !previous?.sessions.length, error: null })
-
-  void readCachedSessionList<SessionpageProjectSummary, SessionpageSessionSummary>(deviceId).then((stored) => {
-    if (stopped || received || !stored || liveDeviceSessions()[deviceId]?.sessions.length) return
-    const current = liveDeviceSessions()[deviceId]
-    updateDeviceSessions(deviceId, { ...stored, cached: true, loading: current?.loading ?? false, error: current?.error ?? null })
-  }).then(async () => {
-    if (stopped || received || !readLocal) return
-    const stored = await readLocal(deviceId)
-    if (stopped || received || !stored) return
-    received = true
-    const current = liveDeviceSessions()[deviceId]
-    updateDeviceSessions(deviceId, { ...stored, cached: true, loading: current?.loading ?? false, error: current?.error ?? null })
-    writeCachedSessionList(deviceId, stored)
-  }).catch((cause: unknown) => {
-    if (!stopped && !received) updateDeviceSessions(deviceId, { cached: true, error: cause instanceof Error ? cause.message : String(cause) })
-  })
 
   const refresh = (): Promise<void> => {
-    if (stopped || !reachable) return Promise.resolve()
+    if (state.stopped || !reachable) return Promise.resolve()
     if (requesting) return requesting
     if (timer) clearTimeout(timer)
     const pending = (async () => {
       try {
         const result: SessionpageSessionsListResult = await fetch(deviceId)
-        if (stopped) return
-        received = true
+        if (state.stopped) return
+        state.received = true
         failures = 0
         updateDeviceSessions(deviceId, { ...result, cached: false, connected: true, loading: false, error: null })
         writeCachedSessionList(deviceId, result)
       } catch (cause) {
-        if (stopped) return
+        if (state.stopped) return
         failures += 1
         updateDeviceSessions(deviceId, { cached: true, connected: false, loading: false, error: cause instanceof Error ? cause.message : String(cause) })
       } finally {
-        if (!stopped && reachable) timer = setTimeout(() => { void refresh() }, failures ? reconnectDelayMs(failures + 1) : REFRESH_MS)
+        if (!state.stopped && reachable) timer = setTimeout(() => { void refresh() }, failures ? reconnectDelayMs(failures + 1) : REFRESH_MS)
       }
     })()
     requesting = pending
@@ -91,7 +94,7 @@ function startPhoneAgentDirectorySync(deviceId: string, reachable: boolean, fetc
     document.addEventListener('visibilitychange', onVisible)
   }
   const stop = () => {
-    stopped = true
+    state.stopped = true
     if (timer) clearTimeout(timer)
     if (reachable) document.removeEventListener('visibilitychange', onVisible)
     updateDeviceSessions(deviceId, { cached: true, connected: false, loading: false })
@@ -99,22 +102,37 @@ function startPhoneAgentDirectorySync(deviceId: string, reachable: boolean, fetc
   return Object.assign(stop, { refresh })
 }
 
+/** 手机目录沿用摘要接口；任务记录通过手机专用的游标接口读取。 */
+function startPhoneAgentDirectorySync(deviceId: string, reachable: boolean, fetch = fetchPhoneSessions, readLocal?: typeof readLocalPhoneSessions): (() => void) & { refresh: () => Promise<void> } {
+  const state: PhoneDirectorySyncState = { stopped: false, received: false }
+  const previous = liveDeviceSessions()[deviceId]
+  updateDeviceSessions(deviceId, { cached: true, connected: false, loading: reachable && !previous?.sessions.length, error: null })
+  restorePhoneDirectory(deviceId, state, readLocal)
+  return pollPhoneDirectory(deviceId, reachable, fetch, state)
+}
+
+function phoneHostReachable(device: Device): boolean {
+  return device.is_online && isAgentHostDevice(device)
+}
+
 /** The owning shell reads remote phones on explicit demand; native journal migration stays local. */
 export function usePhoneAgentDirectory(devices: readonly Device[], options?: { remote: true }): void {
   const ownerId = useAuth().user?.id ?? null
   const phones = options?.remote || phoneAgentAvailable() ? devices.filter(isPhoneDevice) : []
-  const active = phones.filter((device) => device.is_online && isAgentHostDevice(device)).map((device) => device.device_id)
+  const active = phones.filter(phoneHostReachable).map((device) => device.device_id)
   const retryScope = useRef({ ownerId, active })
   retryScope.current = { ownerId, active }
-  const key = phones.map((device) => `${device.device_id}:${device.is_online && isAgentHostDevice(device) ? 'online' : 'offline'}`).sort().join(',')
+  const key = phones.map((device) => `${device.device_id}:${phoneHostReachable(device) ? 'online' : 'offline'}`).sort().join(',')
   useEffect(() => {
     const stops = phones.flatMap((device) => {
-      const sync = startPhoneAgentDirectorySync(device.device_id, device.is_online && isAgentHostDevice(device), fetchPhoneSessions, readLocalPhoneSessions)
-      if (!ownerId || !device.is_online || !isAgentHostDevice(device)) return [sync]
+      const reachable = phoneHostReachable(device)
+      const sync = startPhoneAgentDirectorySync(device.device_id, reachable, fetchPhoneSessions, readLocalPhoneSessions)
+      if (!ownerId || !reachable) return [sync]
+      const stillActive = () => retryScope.current.ownerId === ownerId && retryScope.current.active.includes(device.device_id)
       const unregister = registerDeviceSessionsRetry(ownerId, device.device_id, async () => {
-        if (retryScope.current.ownerId !== ownerId || !retryScope.current.active.includes(device.device_id)) throw new Error(mobileWorkspaceText('directory.hostChanged'))
+        if (!stillActive()) throw new Error(mobileWorkspaceText('directory.hostChanged'))
         await sync.refresh()
-        if (retryScope.current.ownerId !== ownerId || !retryScope.current.active.includes(device.device_id)) return
+        if (!stillActive()) return
         const error = liveDeviceSessions()[device.device_id]?.error
         if (error) throw new Error(error)
       })
