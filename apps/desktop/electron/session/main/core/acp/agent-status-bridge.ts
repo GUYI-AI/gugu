@@ -8,6 +8,7 @@ import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
 import { log } from '@main/lib/logger';
 import { applyHarnessTitle } from '../sessions/renameSession';
 import { announceSessionModelChanged } from '../sessions/session-model-events';
+import { recordReportedSessionModel } from '../sessions/session-reported-model';
 import { SessionActivityObserver } from '../activity/session-observation';
 import {
   applyContextUsageChange,
@@ -154,7 +155,14 @@ class AcpAgentStatusBridge {
       this.applyContextUsage(summary);
       this.summaries.set(summary.sessionId, summary);
       // #3938 A session the runtime now holds has options to name its model from; a harness may also switch on its own.
-      if (!previous || (summary.modelId ?? null) !== (previous.modelId ?? null)) announceSessionModelChanged(summary.sessionId);
+      if (!previous || (summary.modelId ?? null) !== (previous.modelId ?? null) || summary.modelSource !== previous.modelSource) {
+        if (summary.modelId) {
+          void recordReportedSessionModel(summary.sessionId, summary.modelId, summary.modelSource).catch((error: unknown) => {
+            log.error('ACP agent status bridge failed to record the reported model', { sessionId: summary.sessionId, error: String(error) });
+          });
+        }
+        announceSessionModelChanged(summary.sessionId);
+      }
       if (summary !== previous) this.notify(summary.sessionId, summary);
     }
 

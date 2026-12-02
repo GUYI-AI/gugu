@@ -779,7 +779,7 @@ describe('immutable reusable workflow coverage', () => {
     const commands = collectAutomaticRunnerCommands({ workflows: loadCoverageWorkflowInventory(root), changedPaths: [], packageScripts: {} })
     expect(commands.map(command => command.args)).toEqual([['tests/integration/pinned.test.ts']])
   })
-  it.each(['desktop-build-mac', 'session-db'])('fetches the immutable %s callee without moving the PR base', (job) => {
+  it.each(['desktop-build-mac', 'session-db', 'unit-mac'])('fetches the immutable %s callee without moving the PR base', (job) => {
     const workflow = YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
     const commandsBeforeTests = workflow.jobs.policy.steps.map((step: { run?: string }) => step.run ?? '').join('\n')
     const admittedSha = workflow.jobs[job].uses.split('@')[1]

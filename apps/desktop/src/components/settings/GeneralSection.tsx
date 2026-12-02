@@ -23,6 +23,7 @@ import { useTerminalEnabled } from '@renderer/features/settings/use-terminal-ena
 import { HelpImproveSettingGroup } from '../HelpImprove'
 import { AndroidChatBatteryGuidance } from './AndroidChatBatteryGuidance'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
+import { useGroupDetailsEntryHint } from '../../lib/messages/groupDetailsEntryHint'
 
 const LANGUAGE_OPTIONS: readonly LocalePreference[] = ['system', ...SUPPORTED_LOCALES]
 const THEME_OPTIONS = ['light', 'dark', 'system'] as const
@@ -85,6 +86,7 @@ export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () =>
   const mobile = useMobileShell()
   const { preference, setPreference } = useLocale()
   const devicePreferences = useDevicePreferences()
+  const groupDetailsEntryHint = useGroupDetailsEntryHint()
   const confirmSendLabel = translateSessionMessage('settings.confirmBeforeCancelAndSend')
 
   return (
@@ -140,6 +142,9 @@ export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () =>
         <SettingsRow title={t('settings.general.composerMentionHint')} description={t('settings.general.composerMentionHintDescription')}
           control={<Toggle ariaLabel={t('settings.general.composerMentionHint')} checked={devicePreferences.composerMentionHint}
             onChange={composerMentionHint => writeDevicePreferences({ composerMentionHint })} />} />
+        <SettingsRow title={t('settings.general.groupDetailsEntryHint')} description={t('settings.general.groupDetailsEntryHintDescription')}
+          control={<Toggle ariaLabel={t('settings.general.groupDetailsEntryHint')} checked={groupDetailsEntryHint}
+            onChange={groupDetailsEntryHint => writeDevicePreferences({ groupDetailsEntryHint })} />} />
       </SettingsGroup>
 
       {/* @@@5301 通知。这一节**只管咕咕主界面这条链**(聊天新消息 + IM 侧 agent 会话的运行事件);

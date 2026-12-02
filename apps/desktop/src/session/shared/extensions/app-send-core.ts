@@ -1,5 +1,6 @@
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
+import { prependMentions } from '@gugu/core/shared/prependMentions';
 import { stringifyMention } from '@gugu/session-shared/markdown';
 import { APP_COMPOSE_IMAGE_MAX_BYTES, APP_COMPOSE_MAX_IMAGES, fileRefOf, isWorkspace, type AppComposeDetail, type AppComposeImage, type AppComposeRef, type AppFileRef } from './app-runtime-protocol';
 import { dispatchCallOf, dispatchOffers, type DispatchAsk, type DispatchCall, type DispatchPicked, type DispatchSpawn, type DispatchTarget } from './app-dispatch-core';
@@ -250,7 +251,7 @@ async function sendToMember(
   const { chatId, content: said } = await withPills(token, args.text, args.refs);
   if (chatId && chatId !== args.chat) throw new AppSendError('invalid', `refs point into chat ${chatId}, not ${args.chat}`);
   // Seen by the chat, it says whom it is for as any message does: `@` the member's name, the id in to_user_ids.
-  const content = options.visible ? `@${await nameOf(token, toId)} ${said}` : said;
+  const content = options.visible ? prependMentions([`@${await nameOf(token, toId)}`], said) : said;
   const id = globalThis.crypto.randomUUID();
   const { error } = await client(token, 'chat').rpc('send_message_idempotent', {
     p_message_id: id,

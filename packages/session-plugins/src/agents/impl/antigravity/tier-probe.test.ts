@@ -160,17 +160,25 @@ describe('Antigravity subscription comes from the signed-in CLI ACP response', (
     expect(vi.mocked(ctx.exec).mock.calls.some(([command]) => command === 'sqlite3')).toBe(false);
   });
 
-  it('checks authentication before a usage command even when the caller has a cached subscription plan', async () => {
+  it.each(['linux', 'darwin'] as const)('checks authentication before a usage command even when the caller has a cached subscription plan (%s)', async platform => {
     const { ctx } = await fixture({ name: 'Google AI Ultra' });
-    vi.mocked(ctx.exec).mockRejectedValue({ code: 1, stderr: 'Please sign in to view available models.' });
+    vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }));
+    vi.mocked(ctx.exec).mockImplementation(async command => {
+      if (command === '/usr/bin/security') throw { code: 44 };
+      throw { code: 1, stderr: 'Please sign in to view available models.' };
+    });
     await expect(readAntigravityUsage(ctx, { payer: 'subscription', plan: 'Google AI Ultra' }))
       .resolves.toMatchObject({ kind: 'unavailable', reason: 'not-signed-in' });
     expect(vi.mocked(ctx.exec).mock.calls.some(([, args]) => args?.includes('/usage'))).toBe(false);
   });
 
-  it('does not start an ACP server when the CLI reports signed out', async () => {
+  it.each(['linux', 'darwin'] as const)('does not start an ACP server when the CLI reports signed out (%s)', async platform => {
     const { ctx, transcript } = await fixture({ name: 'Google AI Ultra' });
-    vi.mocked(ctx.exec).mockRejectedValue({ code: 1, stderr: 'Please sign in to view available models.' });
+    vi.stubGlobal('process', Object.create(process, { platform: { value: platform } }));
+    vi.mocked(ctx.exec).mockImplementation(async command => {
+      if (command === '/usr/bin/security') throw { code: 44 };
+      throw { code: 1, stderr: 'Please sign in to view available models.' };
+    });
     await expect(readAntigravityPlan(ctx)).resolves.toEqual({ payer: 'not-signed-in' });
     await expect(readFile(transcript)).rejects.toMatchObject({ code: 'ENOENT' });
   });

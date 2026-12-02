@@ -353,8 +353,7 @@ function validateBaseline(value: ReturnType<typeof JSON.parse>) {
   return { ...counts, geometry, assistantUiGeometry, offLadder, spinners, settingsBoxes }
 }
 
-// @@@settings-one-surface (owner 2026-11-22, variant B) — 设置页的块只有一种:SettingsGroup 的卡片,
-// 分组之外的块(用量小卡、表格、资源监视器、快捷键)挂 `gg-settings-surface`,同一份声明。
+// @@@settings-one-surface — 设置页用 SettingsGroup 排分组，用量表格、资源监视器等用 `gg-settings-surface`。
 // 这里记的是「设置页自己又画了一个框」的源码痕迹,只减不增:
 //   · TSX:<div>/<section> 的 className 同时有 rounded-* 和 border / bg-*(Tailwind 自绘盒子)
 //   · CSS:同一条规则里既有非 0 的 border 又有 border-radius(样式表自绘盒子;控件也算在内,是现存的债)

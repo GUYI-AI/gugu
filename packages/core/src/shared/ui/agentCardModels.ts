@@ -16,8 +16,9 @@ type QuestionCardSettlement = QuestionCardResult & { at: string }
  * when the identity cannot be read. The engine mark always uses the posted type: a colleague may not see an agent
  * that is still waiting to be let in, yet the card still has to identify its engine.
  */
-export interface TaskCard {
+export interface AgentCard {
   v: 1
+  /** Published card messages use this discriminator across client versions. */
   type: 'task'
   files?: Array<import('../turnFiles').TurnFileRef>
   /** The person's words, verbatim. */
@@ -75,7 +76,7 @@ export interface QuestionCard {
   machineLabel: string
 }
 
-export type ComposerCard = TaskCard | ScheduleCard | QuestionCard
+export type ComposerCard = AgentCard | ScheduleCard | QuestionCard
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -93,34 +94,35 @@ function isQuestions(value: unknown): value is SettlementQuestion[] {
 /** The card in a `content_type='card'` message, or null when it is a card of some other shape. */
 export function parseComposerCard(content: string | null | undefined): ComposerCard | null {
   if (!content) return null
-  let raw: unknown
-  try { raw = JSON.parse(content) } catch { return null }
-  if (!raw || typeof raw !== 'object') return null
-  const card = raw as Record<string, unknown>
-  if (card.v !== 1 || !isText(card.text) || !isText(card.deviceId) || typeof card.machineLabel !== 'string') return null
+  let card: unknown
+  try { card = JSON.parse(content) } catch { return null }
+  if (!isObject(card) || card.v !== 1 || !isText(card.text) || !isText(card.deviceId) || typeof card.machineLabel !== 'string') return null
   if (card.type === 'task' && isText(card.agentUserId) && isText(card.agentName) && isText(card.sessionId) && isText(card.projectId)) {
     if (card.files !== undefined) {
       const files = transcriptFileRefSchema.array().safeParse(card.files)
       if (!files.success) return null
-      return { ...card, files: files.data } as unknown as TaskCard
+      return { ...card, files: files.data } as unknown as AgentCard
     }
-    return card as unknown as TaskCard
+    return card as unknown as AgentCard
   }
   if (card.type === 'schedule' && isText(card.automationId) && isText(card.scheduleLabel)) {
     return card as unknown as ScheduleCard
   }
-  if (card.type === 'question' && Array.isArray(card.options) && card.options.every(isText) && isText(card.ownerUserId)
-    && isText(card.questionId) && isText(card.sessionId) && isText(card.projectId)) {
-    const clean = { ...card }
-    if (card.questions !== undefined && !isQuestions(card.questions)) {
-      delete clean.questions
-    }
-    const settled = card.settled
-    if (settled !== undefined && (!isQuestionCardSettlement(settled)
-      || (settled.state === 'answered' && isQuestions(clean.questions) && questionAnswerError(clean.questions, settled.answers)))) delete clean.settled
-    return clean as unknown as QuestionCard
+  return card.type === 'question' ? parseQuestionCard(card) : null
+}
+
+function parseQuestionCard(card: Record<string, unknown>): QuestionCard | null {
+  if (!Array.isArray(card.options) || !card.options.every(isText) || !isText(card.ownerUserId)
+    || !isText(card.questionId) || !isText(card.sessionId) || !isText(card.projectId)) return null
+
+  const clean = { ...card }
+  if (card.questions !== undefined && !isQuestions(card.questions)) {
+    delete clean.questions
   }
-  return null
+  const settled = card.settled
+  if (settled !== undefined && (!isQuestionCardSettlement(settled)
+    || (settled.state === 'answered' && isQuestions(clean.questions) && questionAnswerError(clean.questions, settled.answers)))) delete clean.settled
+  return clean as unknown as QuestionCard
 }
 
 export function isQuestionCardSettlement(value: unknown): value is QuestionCardSettlement {

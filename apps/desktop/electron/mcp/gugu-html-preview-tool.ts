@@ -2,12 +2,10 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
-import { HTML_RENDER_MAX_BYTES, HTML_RENDER_MAX_HEIGHT, HTML_RENDER_MIN_HEIGHT } from '@gugu/session-chat-ui/html-render'
+import { HTML_RENDER_BUBBLE_WIDTH, HTML_RENDER_MAX_BYTES, HTML_RENDER_MAX_HEIGHT, HTML_RENDER_MIN_HEIGHT } from '@gugu/session-chat-ui/html-render'
 import type { GuguMcpRequestTracker } from '../gugu-mcp-host'
 import { registerGuguTool } from './register-gugu-tool.mjs'
 
-/** A desktop chat bubble's page width (a phone's is about 390). */
-const HTML_PREVIEW_DEFAULT_WIDTH = 560
 
 export interface HtmlPreviewRequest { html: string; width: number; appearance: 'light' | 'dark' }
 export interface HtmlPreviewResult {
@@ -43,13 +41,13 @@ async function pageSource(args: z.infer<typeof schema>): Promise<string> {
 export function registerGuguHtmlPreviewTool(server: McpServer, preview: HtmlPreview, track: GuguMcpRequestTracker): void {
   registerGuguTool(server, {
     name: 'html_preview',
-    description: `Draw an html-render page as a chat shows it, before you send it. Returns a picture, its height and console output. Send the page as a \`\`\`html-render height=<height> fence. html or an absolute .html path, at most ${HTML_RENDER_MAX_BYTES / 1024} KB; width default ${HTML_PREVIEW_DEFAULT_WIDTH} (about 390 for a phone); appearance light or dark.`,
+    description: `Draw an html-render page as a chat shows it, before you send it. Returns a picture, its height and console output. Send the page as a \`\`\`html-render height=<height> fence. html or an absolute .html path, at most ${HTML_RENDER_MAX_BYTES / 1024} KB; width default ${HTML_RENDER_BUBBLE_WIDTH}, the chat figure's viewport (narrower bubbles can shrink it); appearance light or dark.`,
     schema,
   }, async (raw, signal) => {
     const args = raw as z.infer<typeof schema>
     const html = await pageSource(args)
     if (Buffer.byteLength(html) > HTML_RENDER_MAX_BYTES) throw new Error(`html_preview: the page is over ${HTML_RENDER_MAX_BYTES / 1024} KB, which a chat shows as code`)
-    const result = await preview({ html, width: args.width ?? HTML_PREVIEW_DEFAULT_WIDTH, appearance: args.appearance ?? 'light' }, signal)
+    const result = await preview({ html, width: args.width ?? HTML_RENDER_BUBBLE_WIDTH, appearance: args.appearance ?? 'light' }, signal)
     const clamped = result.contentHeight > HTML_RENDER_MAX_HEIGHT || result.contentHeight < HTML_RENDER_MIN_HEIGHT
       ? ` The page is ${result.contentHeight} px; a chat frame is ${HTML_RENDER_MIN_HEIGHT}–${HTML_RENDER_MAX_HEIGHT} px.`
       : ''

@@ -4,10 +4,13 @@ import { agentIdsBySession } from '@main/core/sessionpage/sessionpage-session-ag
 import { listSessionStates } from '@main/core/session-timeline/service'
 import { log } from '@main/lib/logger'
 import { getSessions } from '@main/core/sessions/getSessions'
+import { sessionPlatformModels } from './platform-model-selection'
+import { sessionReportedModels } from './session-reported-model'
+import { sessionModelFromDecision, type SessionModel } from './session-model-fact'
 
 /**
  * The task sidebar's facts for each existing session, including archived tasks: its title, project, status,
- * whether it is pinned, and when it was last active. `session_peers` rows are these facts joined to identity.
+ * its recorded model, whether it is pinned, and when it was last active. `session_peers` rows join these facts to identity.
  * This is deliberately a separate bridge from ACP runtime summaries: PTY sessions have no ACP summary, and a
  * runtime summary is not the source of the user's sidebar label. Status is the session-page status writer's
  * reading in this machine's task DB — the same column the sidebar and the phone digest read.
@@ -20,8 +23,11 @@ export async function emdashSessionpageSessionFacts(): Promise<Array<{
   status: AgentStatusView | null
   isPinned: boolean
   lastInteractedAt: string | null
+  model: SessionModel
 }>> {
   const [rows, projectRows] = await Promise.all([getSessions({ includeArchived: true }), getProjects()])
+  const ids = rows.map(session => session.id)
+  const [decisions, reported] = await Promise.all([sessionPlatformModels(ids), sessionReportedModels(ids)])
   // #609 workspace 不是项目,不带名字(与心跳摘要同一条,见 sessionpageSessionDigest)。
   const projectName = new Map(projectRows.filter((project) => project.kind !== 'workspace').map((project) => [project.id, project.name]))
   return rows.map((session) => ({
@@ -35,6 +41,7 @@ export async function emdashSessionpageSessionFacts(): Promise<Array<{
       : null,
     isPinned: session.isPinned === true,
     lastInteractedAt: session.lastInteractedAt ?? null,
+    model: sessionModelFromDecision(decisions.get(session.id), session.model ?? null, reported.get(session.id) ?? null),
   }))
 }
 

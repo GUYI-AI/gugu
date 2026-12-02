@@ -30,6 +30,29 @@ function modeConfigOptions(selected: 'agent' | 'agent-full-access') {
   ];
 }
 
+it.each([undefined, 'gpt-6.2-sol'])('#2038 summaries carry the reported model and runtime route (%s)', async platformModel => {
+  const h = makeAcpHarness();
+  const options = (selected: string): SessionConfigOption[] => [{
+    id: 'model', category: 'model', name: 'Model', type: 'select', currentValue: selected,
+    options: ['gpt-6.2-sol', 'gpt-6.2-astra'].map(value => ({ value, name: value })),
+  }];
+  h.agent.newSession.mockResolvedValueOnce({ sessionId: 'session-1', configOptions: options('gpt-6.2-sol') });
+  const rt = new AcpRuntime(h.deps);
+  const id = 'reported-model-2038';
+  try {
+    await expect(rt.startSession(makeStartInput({ sessionId: id, platformModel }))).resolves.toMatchObject({ success: true });
+    const summary = () => rt.sessionsListLiveModel().states.list.snapshot().data[id];
+    expect(summary()).toMatchObject({ modelId: 'gpt-6.2-sol', modelSource: platformModel ? 'gugu' : 'harness' });
+    await h.client().sessionEvent({ sessionId: 'session-1', event: decodeSessionUpdate({
+      sessionUpdate: 'config_option_update', configOptions: options('gpt-6.2-astra'),
+    } as SessionUpdate) });
+    await until('changed model is published in the session summary', () => summary()?.modelId === 'gpt-6.2-astra');
+    expect(summary()).toMatchObject({ modelId: 'gpt-6.2-astra', modelSource: platformModel ? 'gugu' : 'harness' });
+  } finally {
+    await rt.dispose();
+  }
+});
+
 async function startHarness(
   sessionId = 'conv-1',
   options?: Parameters<typeof makeAcpHarness>[0],

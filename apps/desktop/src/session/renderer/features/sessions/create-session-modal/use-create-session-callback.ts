@@ -51,12 +51,12 @@ interface UseCreateSessionCallbackParams {
   /** 建出来的 agent 一出生就进这个群(CreateSessionParams.birthChatId)。 */
   birthChatId?: string;
   /**
-   * gugu-dev#181 派任务:这一轮由哪个对话的输入框派出。首句由宿主落成那里的一张任务卡(task-card-first-turn.ts),
+   * gugu-dev#181 派任务:这一轮由哪个对话的输入框派出。首句由宿主落成那里的一张 Agent 卡(agent-card-first-turn.ts),
    * 结果回那里。ACP 首句的附件引用由 Life 准备;PTY 卡片只放文件夹引用,不带本机路径。
    * The sender stays where it is only because the card lands there (the session is started here); without a chat there is
    * no card, so the new task opens like any other (❌ created where nobody sees it).
    */
-  taskChatId?: string;
+  agentCardChatId?: string;
   /** #6264 建任务之前先做的一步(别的机器上还没装所选的家:先在那台机器上装好)。失败 = 不建,原因说出来。 */
   beforeCreate?: () => Promise<void>;
 }
@@ -67,7 +67,7 @@ function retainNewerInput(submitted: string, current: string): string {
   return current;
 }
 
-type SessionCreationActions = Pick<UseCreateSessionCallbackParams, 'state' | 'birthChatId' | 'taskChatId' | 'beforeCreate' | 'navigate' | 'onClose' | 'onCreated'> & {
+type SessionCreationActions = Pick<UseCreateSessionCallbackParams, 'state' | 'birthChatId' | 'agentCardChatId' | 'beforeCreate' | 'navigate' | 'onClose' | 'onCreated'> & {
   draft: SessionDraft;
   pendingMessage: () => PendingMessage | null;
   setPendingMessage: (message: PendingMessage | null) => void;
@@ -189,13 +189,13 @@ function retryCreatedSession(
 
 function prepareFirstTurn(
   baseSession: BaseSession, input: InitialSessionState, named: readonly TurnFileRef[], deviceId: DeviceId,
-  transport: FirstTurnTransport, taskChatId: string | undefined, draft: SessionDraft,
+  transport: FirstTurnTransport, agentCardChatId: string | undefined, draft: SessionDraft,
 ) {
   const files = named.map(ref => deviceId && sessionAttachmentUsesSsh(deviceId)
     ? { ...ref, path: undefined, workspacePath: sessionAttachmentWorkspacePath(ref.itemId, ref.name) } : ref);
   // ACP keeps the person's words: Life prepares file context only after placement. PTY retains its text-only leg.
   const text = baseSession.type === 'acp' ? input.prompt.trim() : [input.prompt.trim(),
-    ...named.map(ref => turnAttachmentText(ref, deviceId || !ref.path || taskChatId ? null : { localPath: ref.path })),
+    ...named.map(ref => turnAttachmentText(ref, deviceId || !ref.path || agentCardChatId ? null : { localPath: ref.path })),
   ].filter(Boolean).join('\n');
   // #2569 Context handed over with this draft rides beside the words where the first turn has room for host context (an
   // ACP startup queue), as mention context does. Every other first turn carries the person's words only: the context is
@@ -204,16 +204,16 @@ function prepareFirstTurn(
   const contextBeside = transport === 'startup' && baseSession.type === 'acp';
   if (handedContext && !contextBeside) log.warn('a handed-over first turn has no channel for its hidden context; sending the words only', { transport });
   const hiddenContext = [input.mentionContext, contextBeside ? handedContext : undefined].filter(Boolean).join('\n\n');
-  const initialMessageId = transport === 'startup' && taskChatId && text ? crypto.randomUUID() : undefined;
+  const initialMessageId = transport === 'startup' && agentCardChatId && text ? crypto.randomUUID() : undefined;
   const session = transport === 'startup'
-    ? startupSessionWithFirstTurn(baseSession, text, files, hiddenContext, taskChatId, initialMessageId)
+    ? startupSessionWithFirstTurn(baseSession, text, files, hiddenContext, agentCardChatId, initialMessageId)
     : baseSession;
   return { files, text, session };
 }
 
 function startupSessionWithFirstTurn(
   baseSession: BaseSession, text: string, files: TurnFileRef[], hiddenContext: string,
-  taskChatId: string | undefined, initialMessageId: string | undefined,
+  agentCardChatId: string | undefined, initialMessageId: string | undefined,
 ): BaseSession {
   const startupOrigin = 'session-page' as const;
   return baseSession.type === 'acp'
@@ -221,7 +221,7 @@ function startupSessionWithFirstTurn(
         ...baseSession,
         startupOrigin,
         initialMessageId,
-        ...(taskChatId && initialMessageId ? { taskChatId } : {}),
+        ...(agentCardChatId && initialMessageId ? { taskChatId: agentCardChatId } : {}),
         initialQueue: text || files.length
           ? [{
               text,
@@ -235,13 +235,13 @@ function startupSessionWithFirstTurn(
         ...baseSession,
         startupOrigin,
         initialMessageId,
-        ...(taskChatId && initialMessageId ? { taskChatId } : {}),
+        ...(agentCardChatId && initialMessageId ? { taskChatId: agentCardChatId } : {}),
         initialPrompt: text || undefined,
       };
 }
 
 function prepareNewSession(
-  { state, birthChatId, taskChatId, draft }: SessionCreationActions,
+  { state, birthChatId, agentCardChatId, draft }: SessionCreationActions,
   selectedProjectId: string,
   sessionId: string,
   input: InitialSessionState,
@@ -264,7 +264,7 @@ function prepareNewSession(
   if (selectionKey) {
     sessionPlatformSelection.set(selectionKey, { agentDefault: null, sessionSelection: input.platformModel ? { modelId: input.platformModel } : null });
   }
-  const { files, text, session } = prepareFirstTurn(baseSession, input, named, deviceId, transport, taskChatId, draft);
+  const { files, text, session } = prepareFirstTurn(baseSession, input, named, deviceId, transport, agentCardChatId, draft);
   const message = (text || pendingAttachmentCount > 0) && transport === 'local-session'
     ? {
         projectId: selectedProjectId,
@@ -288,9 +288,9 @@ function prepareNewSession(
       initialSession: session,
     },
     workspaceConfig: resolvedWorkspaceConfig,
-    // 对话里派的新任务(taskChatId)进群坐任务座位:不发入群提示。群里「+ → 新建 Agent」也走派任务,同样是任务座位;
-    // 只给出生群、不带 taskChatId 的调用方现在没有,那时按普通座位进群(发入群提示)。
-    ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(taskChatId) } } : {}),
+    // 对话里派的新任务(agentCardChatId)进群坐任务座位:不发入群提示。群里「+ → 新建 Agent」也走派任务,同样是任务座位;
+    // 只给出生群、不带 agentCardChatId 的调用方现在没有,那时按普通座位进群(发入群提示)。
+    ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId) } } : {}),
   };
 
   // #2558 The first turn is queued at creation with its files named; while this page places them the host holds its
@@ -357,7 +357,7 @@ async function finishCreatedMessage(
 }
 
 function settleCreatedSession(
-  { draft, navigate, onClose, onCreated, taskChatId, finishSubmission, setDeliveryError }: SessionCreationActions,
+  { draft, navigate, onClose, onCreated, agentCardChatId, finishSubmission, setDeliveryError }: SessionCreationActions,
   input: InitialSessionState, submittedPrompt: string, submission: Submission | undefined,
   selectedProjectId: string, sessionId: string, openedOptimistically: boolean,
 ): void {
@@ -369,9 +369,9 @@ function settleCreatedSession(
   // @@@start-failure-exit - A task dispatched from a chat stays in the chat because its card lands there; a task
   // whose workspace could not be prepared never lands one. Staying would leave the person with no card, no task and
   // no reason, so it opens like any other new task: the session's own failure screen says why and retries.
-  if (taskChatId && sessionViewKind(getSessionPageStore(selectedProjectId, sessionId), selectedProjectId) === 'provision-error') {
+  if (agentCardChatId && sessionViewKind(getSessionPageStore(selectedProjectId, sessionId), selectedProjectId) === 'provision-error') {
     navigate('session', { projectId: selectedProjectId, sessionId });
-  } else if (taskChatId) {
+  } else if (agentCardChatId) {
     void rpcOn(machineRegistry.machineOf(selectedProjectId) ?? null).sessionTimeline.sessionStart({ conversationId: sessionId }).then((started) => {
       if (!started.ok) log.warn('start a session nobody opens failed', { sessionId, error: started.error });
     });
@@ -407,14 +407,14 @@ function launchSessionCreation(
   submittedPrompt: string,
   actions: SessionCreationActions,
 ): void {
-  const { beforeCreate, taskChatId, navigate, onClose, draft, setPendingMessage, setDeliveryError, pendingMessage, setIsCreating } = actions;
+  const { beforeCreate, agentCardChatId, navigate, onClose, draft, setPendingMessage, setDeliveryError, pendingMessage, setIsCreating } = actions;
   const { createInput, placingFiles } = prepared;
   // #6264 别的机器上还没装所选的家:先在那台机器上装好再建(装不上就不建,原因说出来)。
   let openedOptimistically = false;
   void (beforeCreate ? beforeCreate() : Promise.resolve()).then(() => sessionManager.createSession(createInput, {
     ...(placingFiles ? { placingFiles: true } : {}),
     onOptimistic: () => {
-      if (taskChatId) return;
+      if (agentCardChatId) return;
       openedOptimistically = true;
       navigate('session', { projectId: selectedProjectId, sessionId });
       onClose();
@@ -513,7 +513,7 @@ export function useCreateSessionCallback({
   onClose,
   onCreated,
   birthChatId,
-  taskChatId,
+  agentCardChatId,
   beforeCreate,
 }: UseCreateSessionCallbackParams): {
   handleCreateSession: () => void;
@@ -560,7 +560,7 @@ export function useCreateSessionCallback({
 
   const createSessionNow = useCallback((named: readonly TurnFileRef[], submission?: Submission) => {
     const actions: SessionCreationActions = {
-      state, birthChatId, taskChatId, beforeCreate, navigate, onClose, onCreated,
+      state, birthChatId, agentCardChatId, beforeCreate, navigate, onClose, onCreated,
       draft, pendingMessage, setPendingMessage, setIsCreating, setDeliveryError, finishSubmission,
     };
     retryOrCreateSession(actions, selectedProjectId, initialSession, named, firstTurnTransport, pendingAttachmentCount, submission);
@@ -573,7 +573,7 @@ export function useCreateSessionCallback({
     finishSubmission,
     beforeCreate,
     birthChatId,
-    taskChatId,
+    agentCardChatId,
     state,
     initialSession,
     draft,

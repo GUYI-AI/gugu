@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // #2548 the sample project (#709) open: the inner column draws the sample itself from its bundled content. Head row =
 // cover, name, 「示例」, no new-agent pen (no project to send one to until the first message turns it into one, #2569), 「…」 holding only the row menu's remove; 智能体 lists exactly the
-// content's agent (clicking it = clicking the task card); 话题 is empty. Removing the sample takes the column with it.
+// content's agent (clicking it = clicking the Agent card); 话题 is empty. Removing the sample takes the column with it.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -80,7 +80,7 @@ vi.mock('@renderer/features/sample-project/sample-composer', () => ({
 }));
 vi.mock('@renderer/features/sample-project/sample-project-transcript', async (original) => ({
   ...(await original<object>()),
-  SampleProjectTranscript: ({ onOpenSession }: { onOpenSession: () => void }) => <button type="button" data-task-card="" onClick={onOpenSession} />,
+  SampleProjectTranscript: ({ onOpenSession }: { onOpenSession: () => void }) => <button type="button" data-agent-card="" onClick={onOpenSession} />,
 }));
 vi.mock('@renderer/features/sample-project/sample-session-pane', () => ({
   SampleSessionPane: ({ onClose }: { onClose: () => void }) => <aside data-sample-task-pane=""><button type="button" data-close-pane="" onClick={onClose} /></aside>,
@@ -204,7 +204,7 @@ describe('the inner column for the sample project', () => {
     expect(host.querySelector('[data-sample-new-project]')).toBeNull();
   });
 
-  it('clicking the agent opens the task pane the task card opens; the head row goes back to the conversation', async () => {
+  it('clicking the agent opens the task pane the Agent card opens; the head row goes back to the conversation', async () => {
     await render();
     expect(sessionPane()).toBeNull();
     const conversation = host.querySelector<HTMLElement>('[data-sample-conversation]')!;
@@ -225,8 +225,8 @@ describe('the inner column for the sample project', () => {
     expect(head().dataset.active, 'the head row is a title, never a selected row').toBeUndefined();
     expect(agentRows()[0].dataset.active).toBeUndefined();
 
-    // The task card in the conversation and the agent row are one pane: closing it from the pane deselects the row.
-    await act(async () => host.querySelector<HTMLElement>('[data-task-card]')!.click());
+    // The Agent card in the conversation and the agent row are one pane: closing it from the pane deselects the row.
+    await act(async () => host.querySelector<HTMLElement>('[data-agent-card]')!.click());
     expect(agentRows()[0].dataset.active).toBe('true');
     await act(async () => host.querySelector<HTMLElement>('[data-close-pane]')!.click());
     expect(sessionPane()).toBeNull();

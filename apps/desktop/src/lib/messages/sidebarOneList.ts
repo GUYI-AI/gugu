@@ -338,7 +338,7 @@ export function oneListTail(
 
 /**
  * The sample project's row: its transcript's last message as a group row shows one, `<sender>: <text>`. The sender is
- * the sample's agent or the person looking at it (`ownerName`, the sample's other member); a task card is always theirs.
+ * the sample's agent or the person looking at it (`ownerName`, the sample's other member); an Agent card is always theirs.
  */
 export function sampleProjectLastLine(content: SampleProjectContent, ownerName: string): string {
   const last = content.messages.at(-1)

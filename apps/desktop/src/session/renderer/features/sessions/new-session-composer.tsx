@@ -48,7 +48,8 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   blocked = false,
   isContextPending,
   birthChatId,
-  taskChatId,
+  agentCardChatId,
+  joinsProjectGroup = false,
   onSessionCreated,
   machine = null,
   draftKey,
@@ -71,8 +72,10 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   isContextPending?: boolean;
   /** 建出来的 agent 一出生就进这个群(对话里派任务、选了「进群」)。 */
   birthChatId?: string;
-  /** gugu-dev#181 派任务:首句落成这个对话里的一张任务卡,人留在原处;没有 = 建完打开它(见 useCreateSessionCallback)。 */
-  taskChatId?: string;
+  /** gugu-dev#181 派任务:首句落成这个对话里的一张 Agent 卡,人留在原处;没有 = 建完打开它(见 useCreateSessionCallback)。 */
+  agentCardChatId?: string;
+  /** Project provisioning joins the Agent to the project’s group. */
+  joinsProjectGroup?: boolean;
   onSessionCreated?: (result: { projectId: string; sessionId: string }) => void;
   /**
    * #6264 所选机器是另一台(一套工作台:项目就是那台机器上的项目,建会话走同一条路);
@@ -127,7 +130,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
       resetPromptOnProjectChange: false,
       ...(preferredProvider ? { preferredProvider } : {}),
       // 还没有项目的这一句也是要派进项目群的任务(示例变成的那个项目):照派进群的规矩判。
-      dispatchesToChat: Boolean(taskChatId || sendWithoutProject),
+      dispatchesToChat: Boolean(agentCardChatId || sendWithoutProject),
       draft,
     }
   );
@@ -145,7 +148,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
       onSessionCreated?.(result);
     },
     birthChatId,
-    taskChatId,
+    agentCardChatId,
     beforeCreate: remoteInstall.beforeCreate,
   });
   // 「这一轮带了内容」把附件一并算上:只有附件、没有文字也是一条真首轮(#4325)。
@@ -183,6 +186,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
       >
           <SessionField
             placeholder={placeholder ?? translate('composer.messagePlaceholder')}
+            showAgentCardGroupHint={Boolean(agentCardChatId && (birthChatId || joinsProjectGroup))}
             verb={verb}
             // Permission profiles are capability-backed and apply to both task and message-page
             // creation. The surface only changes where the created session lands; it must not

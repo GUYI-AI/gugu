@@ -5,6 +5,7 @@ import { conversationLink, groupFileLink, parseGroupFileLink } from '@gugu/core/
 import { compareByName } from '@gugu/core/shared/ui/chatModels'
 import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral'
+import { prependMentions } from '@gugu/core/shared/prependMentions'
 import { readSendReceipt } from './message-delivery-blocks.mjs'
 
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
@@ -665,12 +666,13 @@ async function resolveChatIdInput(chatId, deps) {
   // Production public_id values are numeric. Preserve non-production/internal opaque ids
   // used by injected callers; the schema description still directs agents to UUID ids.
   if (!/^\d+$/.test(publicId)) return publicId
-  const rows = await deps.restGet(`chats?public_id=eq.${enc(publicId)}&select=id,public_id`)
-  if (rows.length === 1 && UUID_RE.test(String(rows[0]?.id))) return rows[0].id
-  if (rows.length > 1) {
-    throw new Error(`chat_id ${publicId} is ambiguous as public_id; use the UUID from message_conversations (id)`)
-  }
-  throw new Error(`chat_id ${publicId} looks like a public_id, but no conversation matched it; use the UUID from message_conversations (id)`)
+  // @@@public-id-as-agent - a number resolves with the agent's own visibility, the read every message tool gates on
+  // (chat_facts, see chatFactsOf). A bare `chats` read is judged by the owner's JWT: a group the agent is in without its
+  // owner, and every topic under it, named no chat by number though its UUID worked.
+  const rows = await deps.restRpc('chat_facts', { p_chat_id: publicId, p_as_user_id: deps.context.agentId })
+  const row = (Array.isArray(rows) ? rows[0] : rows) ?? null
+  if (row && UUID_RE.test(String(row.id))) return row.id
+  throw new Error(`chat_id ${publicId}: no conversation you can see has this public_id. Either no chat has this number, or neither you nor your owner is in it (for a topic: in its group). Use the chat= value of your gugu_delivery envelope or an id from message_conversations`)
 }
 
 /**
@@ -1167,7 +1169,7 @@ export function reconcileMentionExpression(members, content, toUserIds, exemptId
     if (m) prefixes.push('@' + m.display_name)
   }
   if (mentionsAll && !declaredSet.has(ALL)) mismatches.push('@all')
-  return { content: prefixes.length ? `${prefixes.join(' ')} ${normalized}` : normalized, mismatches: [...mismatches, ...unresolved] }
+  return { content: prependMentions(prefixes, normalized), mismatches: [...mismatches, ...unresolved] }
 }
 
 // @@@3643 群规每次现取:它会被群主随时改,记忆化会让 agent 按一份作废的规矩行事。

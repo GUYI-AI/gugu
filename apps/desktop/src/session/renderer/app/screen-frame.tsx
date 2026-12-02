@@ -180,6 +180,7 @@ export const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { bloc
           focused={focused}
           data-chat-block-tab={chatId}
           label={translate('sidebar.chats')}
+          iconSlot={<ChatPartSlot chatId={chatId} part="icon" className="flex shrink-0" />}
           labelSlot={<ChatPartSlot chatId={chatId} part="title" className="flex min-w-0 flex-1" />}
           menu={chatTabHasActions(chatId) ? <ChatTabMenuItems chatId={chatId} /> : null}
         />

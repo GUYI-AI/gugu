@@ -1,4 +1,4 @@
-import { composerCardPreview, parseComposerCard, type QuestionCard } from '@gugu/core/shared/ui/taskCardModels'
+import { composerCardPreview, parseComposerCard, type QuestionCard } from '@gugu/core/shared/ui/agentCardModels'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { QuestionAnswer, SessionpageSessionRespondResult } from '@gugu/session-core/session-record/contract'
 import { parseQuestionAnswers, questionAnswerText } from '@gugu/session-core/session-record/question-answer'

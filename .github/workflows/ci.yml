@@ -22,8 +22,7 @@ jobs:
   # Docs-only PRs skip tests and packaging. Other PRs run Source checks and the unit shards; builds
   # and every other test job run only when `full` is true: on workflow_dispatch, and on PRs that
   # change CI, the toolchain, dependencies, native code, repository scripts, test configuration or the
-  # e2e specs. The unit shards run the same classify step themselves (the alias below) instead of
-  # waiting for this job, so an ordinary PR's shards start at once; only the jobs gated at job level wait.
+  # e2e specs. The classifier selects the unit runner before either unit job can start.
   # ci-spec-coverage accepts only these exact tests/full output guards, not arbitrary test conditions.
   # `native` (the Swift mac helper or the script that builds it changed; always a full run) also compiles
   # the helper in the Mac build job.
@@ -40,6 +39,10 @@ jobs:
       android: ${{ steps.classify.outputs.android }}
       full: ${{ steps.classify.outputs.full }}
       native: ${{ steps.classify.outputs.native }}
+      unit-hosted: ${{ steps.classify.outputs.unit-hosted }}
+      unit-mac: ${{ steps.classify.outputs.unit-mac }}
+      policy-hosted: ${{ steps.classify.outputs.policy-hosted }}
+      policy-mac: ${{ steps.classify.outputs.policy-mac }}
     steps:
       # A pull_request run checks out the merge commit; its first parent is the base branch tip,
       # so HEAD^1..HEAD is exactly what the PR changes.
@@ -48,12 +51,12 @@ jobs:
         with:
           fetch-depth: 2
           sparse-checkout: .github
-      - &classify-step
-        id: classify
+      - id: classify
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           build=true
           desktop_mac=true
@@ -124,6 +127,17 @@ jobs:
               android=false
             fi
           fi
+          # Route source checks and any due unit tests; the pinned Mac callee verifies admission.
+          policy_hosted=true
+          policy_mac=false
+          unit_hosted=$tests
+          unit_mac=false
+          if [ "$EVENT_NAME" = pull_request ] &&
+             [ "$GITHUB_REPOSITORY" = GUYI-AI/gugu ] && [ "$PR_HEAD_REPOSITORY" = "$GITHUB_REPOSITORY" ]; then
+            case "$PR_BASE_REF" in
+              dev|main) policy_hosted=false; policy_mac=true; unit_hosted=false; unit_mac=$tests ;;
+            esac
+          fi
           {
             echo "build=$build"
             echo "desktop-mac=$desktop_mac"
@@ -132,10 +146,16 @@ jobs:
             echo "tests=$tests"
             echo "full=$full"
             echo "native=$native"
+            echo "unit-hosted=$unit_hosted"
+            echo "unit-mac=$unit_mac"
+            echo "policy-hosted=$policy_hosted"
+            echo "policy-mac=$policy_mac"
           } >> "$GITHUB_OUTPUT"
-          echo "::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full native=$native"
+          echo "::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac policy-hosted=$policy_hosted policy-mac=$policy_mac"
   policy:
     name: Source checks
+    needs: changes
+    if: needs.changes.outputs.policy-hosted == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -183,17 +203,19 @@ jobs:
       - name: Verify e2e and integration spec execution coverage
         run: |
           # Read exact callee objects without moving the original PR base.
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin 8ca558c1a92b5e7dc9d0713844df4e1fbd53d030
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin c3c0241add0e9d42d18829988648935f6b2a0fac
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 9daf10708bd30361f5babdbcac1c6ec0adf14211
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
             args+=(--base FETCH_HEAD --head HEAD --base-ref "${{ github.base_ref }}" --event-action "${{ github.event.action }}")
           fi
           node scripts/ci/ci-spec-coverage.mts "${args[@]}"
-  # Three shards balanced by measured file duration (scripts/test-infra/vitest-duration-sequencer.ts). Each shard
-  # classifies the change itself and needs no other job; a docs-only PR skips every step after the classifier.
+  # Fork PRs and manual runs continue using the three duration-balanced Linux shards.
   unit:
     name: Unit tests (${{ matrix.shard }}/3)
+    needs: changes
+    if: needs.changes.outputs.unit-hosted == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -203,28 +225,28 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     steps:
-      # The merge commit and its first parent, so the classifier's HEAD^1..HEAD is what the PR changes.
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-      - *classify-step
-      - if: steps.classify.outputs.tests == 'true'
-        id: setup
+      - id: setup
         uses: ./.github/actions/setup-community
       - name: Set up real ripgrep for native file-boundary regressions
-        if: steps.classify.outputs.tests == 'true'
         uses: ./.github/actions/setup-linux-tools
         with:
           profile: unit
       # Each shard restores its compatible dev module snapshot without writing a PR cache.
-      - if: steps.classify.outputs.tests == 'true'
-        uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v4
         with:
           path: node_modules/.experimental-vitest-cache
           key: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-3-${{ matrix.shard }}-${{ steps.setup.outputs.source-tree }}
           restore-keys: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-3-${{ matrix.shard }}-
-      - if: steps.classify.outputs.tests == 'true'
-        run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard=${{ matrix.shard }}/3
+      - run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard=${{ matrix.shard }}/3
+  unit-mac:
+    name: macOS unit tests
+    needs: changes
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@9daf10708bd30361f5babdbcac1c6ec0adf14211
+    with:
+      tests-required: ${{ needs.changes.outputs.unit-mac }}
+      policy-required: ${{ needs.changes.outputs.policy-mac }}
+      unit-workflow-sha: 9daf10708bd30361f5babdbcac1c6ec0adf14211
   renderer-build:
     name: Renderer build (web target)
     needs: changes
@@ -271,7 +293,7 @@ jobs:
   desktop-build-mac:
     name: Desktop app build (macos-15)
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-build.yml@8ca558c1a92b5e7dc9d0713844df4e1fbd53d030
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-build.yml@c3c0241add0e9d42d18829988648935f6b2a0fac
     with:
       build-required: ${{ needs.changes.outputs.desktop-mac }}
       native-required: ${{ needs.changes.outputs.native }}
@@ -332,7 +354,7 @@ jobs:
   session-db:
     name: Session database, chat UI browser and tooling
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@8ca558c1a92b5e7dc9d0713844df4e1fbd53d030
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@c3c0241add0e9d42d18829988648935f6b2a0fac
     with:
       tests-required: ${{ needs.changes.outputs.full }}
   projection-media:
@@ -522,22 +544,40 @@ jobs:
   gate:
     name: Typecheck, lint, and test
     if: ${{ always() }}
-    needs: [changes, policy, unit, renderer-build, desktop-build-linux, desktop-build-mac, android-build, session-db, session-browser, projection-media, web-smoke, supabase-contract]
+    needs: [changes, policy, unit, unit-mac, renderer-build, desktop-build-linux, desktop-build-mac, android-build, session-db, session-browser, projection-media, web-smoke, supabase-contract]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every due test job to have passed
         run: |
           test "${{ needs.changes.result }}" = success
-          test "${{ needs.policy.result }}" = success
-          case "${{ needs.changes.outputs.tests }}" in
-            true)
-              if [ "${{ needs.unit.result }}" != "success" ]; then
-                exit 1
-              fi
+          not_due() {
+            case "$1" in success|skipped) ;; *) exit 1 ;; esac
+          }
+          case "${{ needs.changes.outputs.policy-hosted }}:${{ needs.changes.outputs.policy-mac }}" in
+            true:false)
+              test "${{ needs.policy.result }}" = success
+              not_due "${{ needs.unit-mac.result }}"
               ;;
-            false)
-              # Only a successful classifier may exempt docs-only test payloads.
-              case "${{ needs.unit.result }}" in success|skipped) ;; *) exit 1 ;; esac
+            false:true)
+              not_due "${{ needs.policy.result }}"
+              test "${{ needs.unit-mac.result }}" = success
+              ;;
+            *) exit 1 ;;
+          esac
+          case "${{ needs.changes.outputs.tests }}:${{ needs.changes.outputs.unit-hosted }}:${{ needs.changes.outputs.unit-mac }}" in
+            true:true:false)
+              test "${{ needs.changes.outputs.policy-hosted }}" = true
+              test "${{ needs.unit.result }}" = success
+              not_due "${{ needs.unit-mac.result }}"
+              ;;
+            true:false:true)
+              test "${{ needs.changes.outputs.policy-mac }}" = true
+              not_due "${{ needs.unit.result }}"
+              test "${{ needs.unit-mac.result }}" = success
+              ;;
+            false:false:false)
+              not_due "${{ needs.unit.result }}"
+              not_due "${{ needs.unit-mac.result }}"
               ;;
             *) exit 1 ;;
           esac

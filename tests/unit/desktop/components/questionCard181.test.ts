@@ -3,7 +3,7 @@
 // 待你回答 / 已回答：X(选项变灰)/ 该提问已结束;不是问我的(同事),只有问题和灰着的选项,不去读谁的会话。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
-import type { QuestionCard } from '../../../../packages/core/src/shared/ui/taskCardModels'
+import type { QuestionCard } from '../../../../packages/core/src/shared/ui/agentCardModels'
 import { createNode, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
 const send = vi.fn(async () => 'reply-1')
