@@ -20,6 +20,10 @@ const BACKGROUND = 9;
 const contentsOf = (id: number) => ({ id, isDestroyed: () => false, hostWebContents: { id: 42 }, session: {}, once: () => undefined, on: () => undefined, send: vi.fn() });
 
 const handlers = new Map<string, (event: unknown, raw: unknown) => Promise<unknown>>();
+vi.mock('../extension-pages/bridge-host', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../extension-pages/bridge-host')>(),
+  extensionIdForSession: () => 'calendar',
+}));
 vi.mock('electron', () => ({
   ipcMain: {
     handle: (channel: string, fn: (event: unknown, raw: unknown) => Promise<unknown>) => handlers.set(channel, fn),
@@ -28,7 +32,6 @@ vi.mock('electron', () => ({
   webContents: { fromId: (id: number) => contentsOf(id) },
 }));
 vi.mock('@main/core/extensions/extension-session', () => ({
-  extensionIdForSession: () => 'calendar',
   isExtensionSessionConfigured: () => true,
 }));
 vi.mock('@main/core/extensions/extension-background-registry', () => ({ extensionBackgroundWebContentsId: () => BACKGROUND }));

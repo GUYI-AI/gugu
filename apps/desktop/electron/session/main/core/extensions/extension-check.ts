@@ -17,7 +17,7 @@ import {
 } from '@shared/extensions/extension-check';
 import { opensInChats, type ExtensionTabContribution } from '@shared/extensions/manifest';
 import { extensionPartition, extensionResourceUrl } from '@shared/extensions/partition';
-import { resolveExtensionBridgePreload } from './bridge-preload-path';
+import { isAllowedExtensionNavigation, resolveExtensionBridgePreload } from '../extension-pages/webview';
 import { sourceLine, staticHints } from './extension-check-source';
 import {
   bindExtensionSurface,
@@ -34,8 +34,7 @@ import { endPictures, GROUP_PANEL, keepPainting, PHONE, PICTURE_MAX_HEIGHT, pict
 import { agentToolsOf, extensionPrograms, programFailureReason } from './extension-programs';
 import { configureExtensionSession } from './extension-session';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
-import { isAllowedExtensionNavigation } from './extension-webview-security';
-import { readExtensionSkills } from './extension-skills';
+import { readExtensionSkills } from '../agents/extension-skills';
 import { extensionsService } from './extensions-root';
 import type { InstalledExtension } from './extensions-service';
 import { phoneWidgetWidth } from '@gugu/core/shared/ui/messageBubbleLayout';

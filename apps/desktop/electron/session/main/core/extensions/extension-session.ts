@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import { folderBytes } from '@main/core/extensions/extension-data';
 import { session, webContents, type Session } from 'electron';
-import { applyEmbeddedPagePermissions, claimBeforeRequest, log, releaseBeforeRequest } from '../session-extension-services';
+import { applyEmbeddedPagePermissions, claimBeforeRequest, configuredExtensionSessions as configured, log, releaseBeforeRequest } from '../session-extension-services';
 import { extensionPartition } from '@shared/extensions/partition';
 import {
   applyExtensionCorsGrant,
@@ -16,19 +16,6 @@ import {
 } from './extension-protocol';
 
 /** Each App has its own partition and storage. Request interception enforces its declared hosts. Refs #2374. */
-
-type ConfiguredExtension = {
-  session: Session;
-  /**
-   * Replaced whenever the extension is reinstalled, upgraded, or its grants
-   * change. Everything below reads it live rather than capturing it, so a
-   * session that outlives one version does not keep enforcing that version's
-   * rules or serving its files.
-   */
-  bundle: ExtensionBundle;
-};
-
-const configured = new Map<string, ConfiguredExtension>();
 
 /**
  * Returns the session for an extension, hardening it exactly once per
@@ -45,7 +32,7 @@ export function configureExtensionSession(bundle: ExtensionBundle): Session {
 
   const partition = extensionPartition(extensionId);
   const ses = session.fromPartition(partition);
-  const entry: ConfiguredExtension = { session: ses, bundle };
+  const entry = { session: ses, bundle };
   configured.set(extensionId, entry);
 
   // Serving the bundle is per-session: a handler on the default session would
@@ -93,23 +80,6 @@ export function configureExtensionSession(bundle: ExtensionBundle): Session {
   );
 
   return ses;
-}
-
-/** Partitions hardened in this run — the attach gate admits no others. */
-export function configuredExtensionIds(): ReadonlySet<string> {
-  return new Set(configured.keys());
-}
-
-/**
- * The extension a webContents belongs to, by session identity rather than by
- * URL: a webContents reports its session the moment it attaches, while its URL
- * may still be empty that early.
- */
-export function extensionIdForSession(candidate: Session): string | null {
-  for (const [extensionId, entry] of configured) {
-    if (entry.session === candidate) return extensionId;
-  }
-  return null;
 }
 
 /**

@@ -5,8 +5,7 @@ import { surfaceScreenSchema, type AppSurfaceBounds, type AppSurfaceScreen } fro
 import { ExtensionAppSurfaces } from './extension-app-surfaces';
 import { extensionsService } from './extensions-root';
 import { configureExtensionSession } from './extension-session';
-import { resolveExtensionBridgePreload } from './bridge-preload-path';
-import { hardenExtensionWebviewPreferences, isAllowedExtensionNavigation } from './extension-webview-security';
+import { hardenExtensionWebviewPreferences, isAllowedExtensionNavigation, resolveExtensionBridgePreload } from '../extension-pages/webview';
 import { presentAppSurface } from './app-surface-presentation';
 import type { bindExtensionSurface, unbindExtensionSurface, updateExtensionSurfaceLayout, updateAppSurfaceData } from './extension-bridge';
 

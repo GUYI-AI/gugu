@@ -1,4 +1,4 @@
-import { setExtensionBridgeHost, type ExtensionBridgeHost } from './extension-bridge-host';
+import { setExtensionBridgeHost, type ExtensionBridgeHost } from '../extension-pages/bridge-host';
 import { setProjectionViewerOpener, type ProjectionViewerClient } from './projection-viewer-provider';
 import { setProjectionRemoteCaller, type ProjectionRemoteCaller } from './projection-remote-viewer';
 import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatch-core';

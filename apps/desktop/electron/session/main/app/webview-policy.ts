@@ -9,17 +9,15 @@ import {
   isAllowedExtensionNavigation,
   stripExtensionWebviewParams,
   validateExtensionWebviewAttach,
-} from '@main/core/extensions/extension-webview-security';
-import {
   extensionBridgePreloadCandidates,
   resolveExtensionBridgePreload,
-} from '@main/core/extensions/bridge-preload-path';
-import { configuredExtensionIds, extensionIdForSession } from '@main/core/extensions/extension-session';
+} from '../core/extension-pages/webview';
+import { configuredExtensionIds, extensionIdForSession } from '../core/extension-pages/bridge-host';
 import { log } from '@main/lib/logger';
 import { extensionIdFromPartition } from '@shared/extensions/partition';
 import { browserWebContentsRegistry } from '@main/core/browser/browser-webcontents-registry';
 
-/** Where the bridge preload landed in this build, or null if it did not — see bridge-preload-path.ts. */
+/** Where the bridge preload landed in this build, or null if it did not. */
 function extensionBridgePreloadPath(): string | null {
   return resolveExtensionBridgePreload(__dirname);
 }
@@ -121,7 +119,7 @@ function handleDidAttachWebview(attached: WebContents): void {
   if (extensionId) {
     browserWebContentsRegistry.bindAppShortcuts(attached, (command) => {
       if (command !== 'app.navigateBack' && command !== 'app.navigateForward') return false;
-      void import('@main/core/extensions/extension-bridge')
+      void import('../core/extension-pages/bridge-host')
         .then(({ forwardSurfaceNavigation }) => forwardSurfaceNavigation(attached.id, command === 'app.navigateBack' ? -1 : 1))
         .catch((error: unknown) => log.warn('App tab navigation failed', { error: String(error) }));
       return true;
@@ -134,7 +132,7 @@ function handleDidAttachWebview(attached: WebContents): void {
       event.preventDefault();
       log.warn('Blocked extension navigation away from its bundle', { extensionId });
       // And the App's author hears it, pointed at gugu.openBrowserTab (统筹 06:52) — not a silence.
-      void import('@main/core/extensions/extension-bridge').then(({ reportBlockedNavigation }) => reportBlockedNavigation(attached.id, url));
+      void import('../core/extension-pages/bridge-host').then(({ reportBlockedNavigation }) => reportBlockedNavigation(attached.id, url));
     });
     return;
   }

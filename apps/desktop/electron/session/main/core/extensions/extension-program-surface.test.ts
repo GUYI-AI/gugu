@@ -22,6 +22,10 @@ const TOPIC = '0c4a7e10-0000-4000-8000-0000000000e3';
  */
 
 const granted = new Set<string>();
+vi.mock('../extension-pages/bridge-host', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../extension-pages/bridge-host')>(),
+  extensionIdForSession: () => 'board',
+}));
 vi.mock('electron', () => ({
   app: { getLocale: () => 'zh-CN' },
   ipcMain: { handle: vi.fn(), on: vi.fn() },
@@ -30,7 +34,7 @@ vi.mock('electron', () => ({
   clipboard: { writeText: vi.fn() },
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
-vi.mock('@main/core/extensions/extension-session', () => ({ extensionIdForSession: () => 'board', isExtensionSessionConfigured: () => true }));
+vi.mock('@main/core/extensions/extension-session', () => ({ isExtensionSessionConfigured: () => true }));
 vi.mock('@main/core/extensions/extension-background-registry', () => ({ extensionBackgroundWebContentsId: () => null, runningExtensionBackgrounds: () => [] }));
 vi.mock('./projection-session', () => ({ projectionSessionProject: async () => 'project-1' }));
 vi.mock('@main/core/extensions/extension-programs', () => ({ extensionPrograms: {}, onExtensionProgramNotification: vi.fn() }));

@@ -1,30 +1,22 @@
 import { anySignal } from '@gugu/core/shared/anySignal';
+import { registerExtensionSessionCall } from '../sessions/extension-session-calls';
 
 /** App revocation and a task's current calls are independent authorization scopes. */
 const active = new Map<string, Set<AbortController>>();
-const sessionCalls = new Map<string, Set<AbortController>>();
 
 function registerAccess(extensionId: string, parent?: AbortSignal, sessionId?: string) {
   const controller = new AbortController();
   const own = active.get(extensionId) ?? new Set<AbortController>();
   own.add(controller);
   active.set(extensionId, own);
-  // The session comes from the host's caller binding, never a tool argument. Register
-  // synchronously, before tool discovery, caller lookup or program startup can await.
-  const session = sessionId ? sessionCalls.get(sessionId) ?? new Set<AbortController>() : undefined;
-  const sessionCreateController = session ? new AbortController() : undefined;
-  if (session && sessionCreateController && sessionId) {
-    session.add(sessionCreateController);
-    sessionCalls.set(sessionId, session);
-  }
+  const session = sessionId ? registerExtensionSessionCall(sessionId) : undefined;
   return {
-    signal: anySignal([parent, controller.signal, sessionCreateController?.signal]),
+    signal: anySignal([parent, controller.signal, session?.signal]),
     revoked: controller.signal,
     release() {
       own.delete(controller);
       if (own.size === 0 && active.get(extensionId) === own) active.delete(extensionId);
-      if (sessionCreateController) session?.delete(sessionCreateController);
-      if (session && sessionId && session.size === 0 && sessionCalls.get(sessionId) === session) sessionCalls.delete(sessionId);
+      session?.release();
     },
   };
 }
@@ -36,20 +28,6 @@ export function openExtensionProgramAccess(extensionId: string, parent?: AbortSi
 } {
   const { signal, release } = registerAccess(extensionId, parent, sessionId);
   return { signal, release };
-}
-
-/**
- * Stop the calls admitted for this task before this synchronous boundary. Remove the
- * batch before aborting: callbacks and a newer turn may admit new calls immediately.
- * Late cleanup belongs to the captured set and cannot detach or cancel that new turn.
- * This does not revoke the App, terminate its shared process, or cancel a person's UI.
- */
-export function cancelExtensionSessionCalls(sessionId: string): void {
-  const calls = sessionCalls.get(sessionId);
-  sessionCalls.delete(sessionId);
-  for (const controller of calls ?? []) {
-    controller.abort(new DOMException('The calling task was stopped', 'AbortError'));
-  }
 }
 
 /** Invalidates only resources already admitted; a re-enabled App receives a fresh scope. Synchronous. */

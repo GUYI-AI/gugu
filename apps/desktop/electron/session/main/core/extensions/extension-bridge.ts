@@ -6,7 +6,6 @@ import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { clipboard, ipcMain, shell, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron';
-import { extensionIdForSession } from '@main/core/extensions/extension-session';
 import { extensionBackgroundWebContentsId, runningExtensionBackgrounds } from '@main/core/extensions/extension-background-registry';
 import { extensionsService } from '@main/core/extensions/extensions-root';
 import { AppModalSessions } from '@shared/extensions/app-modal';
@@ -47,8 +46,11 @@ import {
   callRefusal,
   type CallRefusalCaller,
 } from '@shared/extensions/bridge-protocol';
-import type { ExtensionHostAction, ExtensionHostActionResult } from '@shared/extensions/host-actions';
-import { requireHost } from './extension-bridge-host';
+import type { ExtensionHostActionResult } from '@shared/extensions/host-actions';
+import {
+  bindings, deliver, extensionIdForSession, extensionPresentation, recentExtensionErrors, reportBlockedNavigation, reportFrom, requireHost,
+  sayAboutPage, setExtensionBridgeHost, watchExtensionSurfaceErrors,
+} from '../extension-pages/bridge-host';
 import { appContextMenuOf } from '@shared/extensions/app-context-menu';
 import { EXTENSION_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
 import type { AnnotationConversation } from '@shared/browser-annotation';
@@ -64,10 +66,11 @@ import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/a
 import { coalescedReads } from '@shared/extensions/coalesced-reads';
 import { agentReport } from '@shared/extensions/agent-view';
 import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/core/extensions/app-files';
-export { extensionPresentation, setExtensionBridgeHost, type ExtensionBridgeHost } from './extension-bridge-host';
+export {
+  extensionPresentation, recentExtensionErrors, reportBlockedNavigation, setExtensionBridgeHost, watchExtensionSurfaceErrors,
+};
 import type { BridgeCaller, SurfaceBinding } from './extension-bridge-types';
 import { bindingDispatchHandlers } from './extension-bridge-bindings';
-import { bindings } from './extension-surface-bindings';
 import {
   deliverToChatFilePage,
   deliverToExtension,
@@ -242,60 +245,6 @@ function countOf(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : 0;
 }
 
-/** Pages whose `gugu.reportError` someone reads back instead of a tab showing it (`app_check`). */
-const errorWatchers = new Map<number, (message: string, level: 'error' | 'hint') => void>();
-
-/**
- * What an App's real pages recorded (`gugu.reportError` — errors, and hints for its author like F62's; uncaught errors
- * come through the runtime's own report), wherever the page is: a group's side panel, a task's tab. Kept per App,
- * newest last, each with the page it came from and when (摩擦单 F68: `app_check` reads them — a hint a real page
- * recorded is not "the check passed"). The check's own page is not among them: what it reports goes to the check.
- */
-export interface ExtensionErrorRecord {
-  at: string;
-  message: string;
-  /** `hint`: a note for the App's author (摩擦单 F62), not a sign the App is broken. */
-  level: 'error' | 'hint';
-  page: {
-    /** `<extensionId>.<tabName>`; the background page and a program, said as such. */
-    tabKind: string;
-    chatId: string | null;
-    itemId: string | null;
-    sessionId: string | null;
-    tabId: string;
-  viewState?: Record<string, unknown>;
-  navigation?: { canBack: boolean; canForward: boolean; backToConversation?: boolean };
-  };
-}
-const ERROR_RECORD_MAX = 50;
-const errorRecords = new Map<string, ExtensionErrorRecord[]>();
-
-/** The App's recent records from its real pages, newest last (摩擦单 F68, for `app_check`). */
-export function recentExtensionErrors(extensionId: string): readonly ExtensionErrorRecord[] {
-  return errorRecords.get(extensionId) ?? [];
-}
-
-function recordExtensionError(caller: BridgeCaller, message: string, level: 'error' | 'hint' = 'error'): void {
-  const { extensionId, binding } = caller;
-  const records = errorRecords.get(extensionId) ?? [];
-  const page = binding
-    ? { tabKind: `${extensionId}.${binding.tabName}`, chatId: binding.conversation, itemId: binding.itemId, sessionId: sessionOfBinding(binding), tabId: binding.tabId }
-    : { tabKind: `${extensionId} (${caller.kind === 'background' ? 'background page' : 'program'})`, chatId: null, itemId: null, sessionId: null, tabId: '' };
-  records.push({ at: new Date().toISOString(), message, level, page });
-  if (records.length > ERROR_RECORD_MAX) records.splice(0, records.length - ERROR_RECORD_MAX);
-  errorRecords.set(extensionId, records);
-  log.warn('Extension reported an error', { extensionId, chatId: binding?.conversation ?? null, message });
-}
-
-/**
- * What a page says about itself (title / badge / error) goes to the window that draws it — a task's tab or a group's
- * slot alike; the renderer keeps it by page. A page drawn nowhere (`app_check`'s) has no header: the call succeeds.
- * It lasts as long as the document that said it: see `newDocument`.
- */
-async function sayAboutPage(binding: SurfaceBinding, action: ExtensionHostAction): Promise<void> {
-  if (binding.embedderId !== null) await deliver(binding, action);
-}
-
 /**
  * A reload, or the App moving to another of its pages (`location.href`, a reader back to its shelf), is a new document:
  * what the old one said about itself goes, and the slot starts from the manifest's title — as the old one's open files
@@ -311,47 +260,6 @@ function newDocument(webContentsId: number): void {
   void sayAboutPage(binding, { kind: 'newDocument' }).catch((error: unknown) => {
     log.warn('A page\'s new document was not told to its window', { webContentsId, error: String(error) });
   });
-}
-
-/** What a page, the background page or a program reports (`gugu.reportError`, or the host for it) — the one way it goes. */
-async function reportFrom(caller: BridgeCaller, message: string, level: 'error' | 'hint'): Promise<void> {
-  // A page someone is reading back (`app_check`) has no tab to show it on: it goes to them.
-  const watcher = errorWatchers.get(caller.pageId);
-  if (watcher) {
-    watcher(message, level);
-    return;
-  }
-  // Any context may report (摩擦单 F13), and every real page's report is kept in the App's record (F68) — the
-  // agent's check reads it. A hint (F62) is for the App's author: neither a slot nor a tab says the App is broken.
-  recordExtensionError(caller, message, level);
-  // Its tab or slot says the App has an error (摩擦单 F63), without stopping anyone.
-  if (level === 'error' && caller.binding) await sayAboutPage(caller.binding, { kind: 'reportError', message });
-}
-
-/**
- * An App page tried to go somewhere else (统筹 06:52, as L9 does on the phone): it stays where it is — `will-navigate`
- * keeps it on its own `gugu-ext://<id>` — and now its author hears why, as an error the page reported itself: the App's
- * record, its slot's red dot, `app_check`. A link out opens with `gugu.openBrowserTab`.
- */
-export function reportBlockedNavigation(webContentsId: number, url: string): void {
-  const binding = bindings.get(webContentsId);
-  if (!binding) return;
-  let where = url;
-  try {
-    where = new URL(url).origin;
-  } catch {
-    // Not a URL at all: said as it was written.
-  }
-  const message = `This page stays on its own origin: going to ${where} was stopped. Open links with gugu.openBrowserTab(url).`;
-  void reportFrom(pageCaller(binding, webContentsId, false), message, 'error').catch(() => undefined);
-}
-
-/** `app_check`: hear what this page reports with `gugu.reportError`, until the returned stop. */
-export function watchExtensionSurfaceErrors(webContentsId: number, onError: (message: string, level: 'error' | 'hint') => void): () => void {
-  errorWatchers.set(webContentsId, onError);
-  return () => {
-    if (errorWatchers.get(webContentsId) === onError) errorWatchers.delete(webContentsId);
-  };
 }
 
 /**
@@ -389,37 +297,6 @@ async function watchCloud(caller: BridgeCaller, topic: unknown, event: unknown, 
   mine.set(key, stop);
 }
 
-/**
- * #1928 Each page's watches of its bindings' agent schedules (`gugu.bindings.onSchedulesChanged`), by binding name: torn
- * down with the page's other watches, or by the watch itself once the App's authority is gone.
- */
-const scheduleWatches = new Map<number, Map<string, () => void>>();
-
-async function watchSchedules(caller: BridgeCaller, args: Record<string, unknown>): Promise<void> {
-  const name = typeof args.name === 'string' ? args.name : '';
-  const mine = scheduleWatches.get(caller.pageId) ?? new Map<string, () => void>();
-  if (args.on === false) {
-    mine.get(name)?.();
-    mine.delete(name);
-    return;
-  }
-  if (mine.has(name)) return;
-  scheduleWatches.set(caller.pageId, mine);
-  let stop: (() => void) | null = null;
-  const entry = () => stop?.();
-  mine.set(name, entry);
-  const forget = () => { if (mine.get(name) === entry) mine.delete(name); };
-  try {
-    const { watchBoundSchedules } = await import('./app-bound-schedules');
-    stop = await watchBoundSchedules(caller.extensionId, { name: args.name }, () => caller.hear({ type: 'schedulesChanged', binding: name }), forget);
-  } catch (error) {
-    forget();
-    throw error;
-  }
-  // The page went, or stopped listening, while the watch was set up.
-  if (scheduleWatches.get(caller.pageId) !== mine || mine.get(name) !== entry) stop();
-}
-
 function cloudAppOf(caller: BridgeCaller) {
   return { id: caller.extensionId, origin: extensionsService().origins()[caller.extensionId] };
 }
@@ -430,8 +307,6 @@ const workingCopyPages = new Set<number>();
 export function stopPageWatches(pageId: number): void {
   for (const stop of cloudWatches.get(pageId)?.values() ?? []) stop();
   cloudWatches.delete(pageId);
-  for (const stop of scheduleWatches.get(pageId)?.values() ?? []) stop();
-  scheduleWatches.delete(pageId);
   const watching = pageWatches.get(pageId);
   for (const watch of watching?.values() ?? []) watch.disk?.stop();
   pageWatches.delete(pageId);
@@ -1014,28 +889,6 @@ export function updateAppSurfaceData(webContentsId: number, surfaceId: string, d
   if (!binding?.surface || binding.surface.id !== surfaceId) throw new Error('App surface binding changed');
   binding.surface = { ...binding.surface, data };
   pushContext(webContentsId);
-}
-
-/** Sends one action to the renderer that draws this surface: a tab of a task, or a slot in no task (`sessionId` null). */
-/** Native guest shortcuts use the same host-stamped own-tab action as navigation.go. */
-export async function forwardSurfaceNavigation(webContentsId: number, delta: -1 | 1): Promise<void> {
-  const binding = bindings.get(webContentsId);
-  if (!binding || binding.modal || binding.widget || binding.embedderId === null) return;
-  await deliver(binding, { kind: 'navigateTab', delta });
-}
-
-function deliver(binding: SurfaceBinding, action: ExtensionHostAction): Promise<ExtensionHostActionResult> {
-  return requireHost().deliver(
-    {
-      extensionId: binding.extensionId,
-      sessionId: sessionOfBinding(binding),
-      tabId: binding.tabId,
-      pageId: binding.pageId,
-      chatId: binding.conversation,
-      embedderId: binding.embedderId,
-    },
-    action
-  );
 }
 
 /**
@@ -2575,7 +2428,6 @@ const dispatchHandlers: Record<ExtensionBridgeMethod, DispatchHandler> = {
   ...bindingDispatchHandlers({
     thePage,
     setPanel: (page, collapsed) => deliver(page, { kind: 'conversationPanel', collapsed }),
-    watchSchedules,
   }),
 };
 

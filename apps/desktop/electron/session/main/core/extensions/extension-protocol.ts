@@ -6,6 +6,9 @@ import { EXTENSION_SCHEME, extensionIdFromUrl } from '@shared/extensions/partiti
 import { APP_RUNTIME_PREFIX, injectAppRuntime } from '@shared/extensions/app-runtime-protocol';
 import { extensionContentSecurityPolicy } from '@shared/extensions/app-csp';
 import { appRuntimeDir } from '@main/core/extensions/app-runtime-dir';
+import type { ExtensionBundle } from '../extension-pages/bridge-host';
+
+export type { ExtensionBundle };
 
 /**
  * Serves one installed extension's bundle over gugu-ext://<extensionId>/<path>.
@@ -14,17 +17,6 @@ import { appRuntimeDir } from '@main/core/extensions/app-runtime-dir';
  * distinct secure origin (its storage is its own, and CSP can be pinned to
  * it), and module scripts are silently refused under file://. Refs #2374.
  */
-
-/** What serving an extension needs. Read per request — see setupExtensionProtocol. */
-export interface ExtensionBundle {
-  apiVersion?: number;
-  extensionId: string;
-  /** Absolute path of the installed bundle directory. */
-  rootDir: string;
-  /** Currently granted hosts, mirrored into the served CSP. */
-  networkHosts: readonly string[];
-  declaredHosts: readonly string[];
-}
 
 /**
  * Installs the gugu-ext handler on one extension's session.
