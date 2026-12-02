@@ -104,7 +104,7 @@ export function layoutBlockStack(
     const prev = BLOCK_REGISTRY[prevBlock.kind];
     const cur = BLOCK_REGISTRY[blocks[idx].kind];
     // block kind matches def at runtime
-    return collapse((prev as any).margin(prevBlock).bottom, (cur as any).margin(blocks[idx]).top);
+    return collapse(prev.margin(prevBlock).bottom, cur.margin(blocks[idx]).top);
   };
 
   return stack(children, { padY, gap: visibleCount > 1 ? gapFn : 0 });

@@ -56,6 +56,32 @@ function senderOf(facts: DeliveryReadFacts, self: SelfIdentity | null): Timeline
   return { kind: 'chat', name };
 }
 
+function appendTimelineInputs(
+  turn: TranscriptTurn, item: { id: string; text: string }, firstInput: boolean,
+  self: SelfIdentity | null, options: TimelineRailOptions, turns: TimelineTurn[],
+): TimelineTurn | undefined {
+  const delivery = readDeliveryEnvelope(item.text);
+  if (turn.initiator !== 'user' && !delivery) return undefined;
+  const humans = timelineRailMessages(item.text, { ...options, selfUserId: self?.userId ?? options.selfUserId });
+  let current: TimelineTurn | undefined;
+  for (const [index, human] of humans.entries()) {
+    const isFirst = firstInput && index === 0;
+    current = {
+      id: isFirst ? turn.id : `${turn.id}:${item.id}${index ? `:${index}` : ''}`,
+      ...(isFirst ? {} : { sourceTurnId: turn.id }),
+      anchorItemId: item.id,
+      itemIds: [item.id],
+      prompt: human.text,
+      reply: '',
+      ...(human.sender ? { sender: senderOf(human.sender, self) } : {}),
+    };
+    turns.push(current);
+  }
+  // A reply to a mixed batch cannot be attributed to any one human.
+  if (delivery && delivery.segments.length !== humans.length) current = undefined;
+  return current;
+}
+
 /**
  * Provider turns can contain several user inputs (steer / chat deliveries).
  * Each input owns only the items up to the next input, so preview, reading
@@ -79,24 +105,7 @@ export function timelineTurnsFromTranscript(
         current = undefined;
         const firstInput = first;
         first = false;
-        const delivery = readDeliveryEnvelope(item.text);
-        if (turn.initiator !== 'user' && !delivery) continue;
-        const humans = timelineRailMessages(item.text, { ...options, selfUserId: self?.userId ?? options.selfUserId });
-        for (const [index, human] of humans.entries()) {
-          const isFirst = firstInput && index === 0;
-          current = {
-            id: isFirst ? turn.id : `${turn.id}:${item.id}${index ? `:${index}` : ''}`,
-            ...(isFirst ? {} : { sourceTurnId: turn.id }),
-            anchorItemId: item.id,
-            itemIds: [item.id],
-            prompt: human.text,
-            reply: '',
-            ...(human.sender ? { sender: senderOf(human.sender, self) } : {}),
-          };
-          turns.push(current);
-        }
-        // A reply to a mixed batch cannot be attributed to any one human.
-        if (delivery && delivery.segments.length !== humans.length) current = undefined;
+        current = appendTimelineInputs(turn, item, firstInput, self, options, turns);
         continue;
       }
       if (!current) continue;

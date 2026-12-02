@@ -83,7 +83,7 @@ export async function runSingleServer(prepare: () => void, runAccount: (userId: 
   const restartWhileWaiting = (): void => { exitServer(75) }
   process.on('SIGUSR2', restartWhileWaiting)
   const signedInAccount = () => { const current = readCurrent(); return current?.signedIn ? current : null }
-  let account
+  let account: ReturnType<typeof signedInAccount>
   try { account = signedInAccount() }
   catch (error) { return exitConfig(error instanceof Error ? error.message : String(error)) }
   if (!process.env.GUGU_SERVER_SUPERVISED && layout && liveKeeperPid(home) === null) {

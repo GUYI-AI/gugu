@@ -70,6 +70,19 @@ const dataSentence = (data: unknown): string | undefined => {
   return undefined;
 };
 
+/** `data`'s own scalar fields as `key=value` onto `fields`, minus the one already used as the sentence. */
+const pushDataFields = (fields: string[], data: unknown, sentence: string | undefined): void => {
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
+      // 已经当句子用掉的那一句(`details`,或与 `message` 一字不差的那一格),再列一遍就是同一句话说两遍。
+      if (typeof value === 'string' && (key === 'details' || value.trim() === sentence)) continue;
+      if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+        fields.push(`${key}=${value}`);
+      }
+    }
+  }
+};
+
 /**
  * 一条错误**能说的全部** —— 一句人话 + 它自己带着的结构化负载,逐字,不挑不减。
  *
@@ -108,15 +121,7 @@ export const errorDetail = (error: unknown): string | undefined => {
     fields.push(`code=${record.code}`);
   }
   const data = record.data;
-  if (data && typeof data === 'object' && !Array.isArray(data)) {
-    for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
-      // 已经当句子用掉的那一句(`details`,或与 `message` 一字不差的那一格),再列一遍就是同一句话说两遍。
-      if (typeof value === 'string' && (key === 'details' || value.trim() === sentence)) continue;
-      if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-        fields.push(`${key}=${value}`);
-      }
-    }
-  }
+  pushDataFields(fields, data, sentence);
 
   const payload = fields.length > 0 ? fields.join(', ') : undefined;
   const lines = [sentence, payload, structured].filter((line): line is string => line !== undefined);

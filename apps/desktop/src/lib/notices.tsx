@@ -87,43 +87,60 @@ export function notify(notice: Notice): string | number {
   return showToast(notice)
 }
 
-function showToast({ key, title, description, tier, variant, waiting, action, icon, duration, position, onDismiss, onAutoClose, onHoverChange }: Notice): string | number {
-  // 转瞬的确认(成功 / 提示、没有动作)点击穿透,别挡住下面的按钮一个停留周期;只有它的关闭钮接点击(notice-host.css)。
-  const passthrough = !action && (tier === 'success' || tier === 'info')
-  // 每个字段都显式给(没有就是 undefined):sonner 更新同 id 的提示时是 `{...旧的, ...新的}`,省略的字段会沿用上一次。
+const passesThrough = (action: Notice['action'], tier: Notice['tier']) => !action && (tier === 'success' || tier === 'info')
+
+function toastIdFor(key: Notice['key'], onHoverChange: Notice['onHoverChange']): string | undefined {
   let id: string | undefined
-  const live = key !== undefined && liveIds.has(key)
   if (key !== undefined) {
     id = liveIds.get(key) ?? `${key}#${++idSeq}`
     liveIds.set(key, id)
   }
   // A hover listener needs an id to be found again (and dropped) even when the notice has no key.
   if (id === undefined && onHoverChange) id = `hover#${++idSeq}`
-  const retire = () => {
-    if (key !== undefined && liveIds.get(key) === id) liveIds.delete(key)
-    if (id !== undefined) hoverListeners.delete(id)
-  }
-  const toasterId = live ? hoverListeners.get(id!)?.toasterId : requestToasterId()
+  return id
+}
+
+function retireToast(key: Notice['key'], id: string | undefined): void {
+  if (key !== undefined && liveIds.get(key) === id) liveIds.delete(key)
+  if (id !== undefined) hoverListeners.delete(id)
+}
+
+function wireToastHover(id: string | undefined, toasterId: string | undefined, onHoverChange: Notice['onHoverChange']): void {
   if (id !== undefined) {
     if (onHoverChange) watchStripHover(id, toasterId, onHoverChange)
     else hoverListeners.delete(id)
   }
+}
+
+function toastDismissed(id: string | undefined, retire: () => void, onDismiss: Notice['onDismiss']): void {
+  if (id !== undefined) settleClosing(id)
+  if (id !== undefined && dismissedByApp.delete(id)) return
+  retire()
+  onDismiss?.()
+}
+
+function toastAutoClosed(id: string | undefined, retire: () => void, onAutoClose: Notice['onAutoClose']): void {
+  if (id !== undefined) settleClosing(id)
+  retire()
+  onAutoClose?.()
+}
+
+function showToast({ key, title, description, tier, variant, waiting, action, icon, duration, position, onDismiss, onAutoClose, onHoverChange }: Notice): string | number {
+  // 转瞬的确认(成功 / 提示、没有动作)点击穿透,别挡住下面的按钮一个停留周期;只有它的关闭钮接点击(notice-host.css)。
+  const passthrough = passesThrough(action, tier)
+  // 每个字段都显式给(没有就是 undefined):sonner 更新同 id 的提示时是 `{...旧的, ...新的}`,省略的字段会沿用上一次。
+  const live = key !== undefined && liveIds.has(key)
+  const id = toastIdFor(key, onHoverChange)
+  const retire = () => { retireToast(key, id) }
+  const toasterId = live ? hoverListeners.get(id!)?.toasterId : requestToasterId()
+  wireToastHover(id, toasterId, onHoverChange)
   const options = {
     ...(id !== undefined && { id }),
     description,
     icon: waiting ? <LoadingIndicator size="inline" /> : icon,
     action: action ? { label: action.label, onClick: action.onClick } : undefined,
-    onDismiss: () => {
-      if (id !== undefined) settleClosing(id)
-      if (id !== undefined && dismissedByApp.delete(id)) return
-      retire()
-      onDismiss?.()
-    },
-    onAutoClose: () => {
-      if (id !== undefined) settleClosing(id)
-      retire()
-      onAutoClose?.()
-    },
+    onDismiss: () => { toastDismissed(id, retire, onDismiss) },
+    onAutoClose: () => { toastAutoClosed(id, retire, onAutoClose) },
     className: passthrough ? 'gugu-notice-passthrough' : undefined,
     duration,
     ...(position || live ? { position } : {}),

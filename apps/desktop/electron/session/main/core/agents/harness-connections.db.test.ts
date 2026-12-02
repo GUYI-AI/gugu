@@ -19,7 +19,6 @@ vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () =>
 }));
 vi.mock('electron', () => ({ app: { getPath: () => state.home } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
-vi.mock('../sessions/subscription-switch', () => ({ prepareSubscriptionMigration: async () => undefined }));
 // Claude 凭据一律走文件:❌ 让测试读写跑测试那台机器的登录钥匙串。
 vi.mock('./claude-credential-store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./claude-credential-store')>();
@@ -35,11 +34,13 @@ const {
   selectHarnessConnection,
   removeHarnessConnection,
   sessionHarnessConnectionId,
+  setSubscriptionMigrationPreparation,
 } = await import('./harness-connections');
 const { migrateCustomModelConnections } = await import('./custom-models');
 const { log } = await import('@main/lib/logger');
 
 beforeEach(async () => {
+  setSubscriptionMigrationPreparation(async () => undefined);
   state.home = await mkdtemp(join(tmpdir(), 'gugu-connections-'));
   // 「用户自己的配置根」一律指到临时目录:❌ 让测试读写跑测试那台机器上真实的 ~/.codex / ~/.claude。
   vi.stubEnv('GUGU_HOME', join(state.home, 'gugu'));

@@ -46,6 +46,20 @@ export type ShellChatList = {
   subscribe(listener: () => void): () => void
 }
 
+function shellChatShown(chatFrom: SidebarTab | null, root: SidebarTab, chatList: ShellChatList | undefined): boolean {
+  return chatFrom !== null && chatFrom === root && !!chatList?.activeId()
+}
+
+function chatUnderIsGone(entry: ChatUnder, chatList: ShellChatList | undefined): boolean {
+  return 'chatId' in entry && (entry.chatId === chatList?.activeId() || !chatList?.listed(entry.chatId))
+}
+
+function popPresentChatUnder(pop: () => ChatUnder | undefined, gone: (entry: ChatUnder) => boolean): ChatUnder | null {
+  let under = pop()
+  while (under && gone(under)) under = pop()
+  return under ?? null
+}
+
 export function createShellTabStore(initial: SidebarTab, chatList?: ShellChatList): ShellTabStore {
   let tab = initial
   let root: SidebarTab = MOBILE_TABS.includes(initial) ? initial : 'chats'
@@ -54,8 +68,8 @@ export function createShellTabStore(initial: SidebarTab, chatList?: ShellChatLis
   let searchPending = false
   const listeners = new Set<() => void>()
   const notify = () => { for (const listener of listeners) listener() }
-  const chatShown = () => chatFrom !== null && chatFrom === root && !!chatList?.activeId()
-  const gone = (entry: ChatUnder) => 'chatId' in entry && (entry.chatId === chatList?.activeId() || !chatList?.listed(entry.chatId))
+  const chatShown = () => shellChatShown(chatFrom, root, chatList)
+  const gone = (entry: ChatUnder) => chatUnderIsGone(entry, chatList)
   chatList?.subscribe(() => { trail = trail.filter((entry) => !('chatId' in entry) || chatList.listed(entry.chatId)) })
   return {
     get: () => tab === root && chatShown() ? 'chats' : tab,
@@ -94,9 +108,7 @@ export function createShellTabStore(initial: SidebarTab, chatList?: ShellChatLis
       searchPending = true
     },
     popChat() {
-      let under = trail.pop()
-      while (under && gone(under)) under = trail.pop()
-      return under ?? null
+      return popPresentChatUnder(() => trail.pop(), gone)
     },
     peekChat() {
       return [...trail].reverse().find(entry => !gone(entry)) ?? null

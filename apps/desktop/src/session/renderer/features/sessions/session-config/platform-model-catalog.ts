@@ -235,6 +235,43 @@ function platformModelsFor(providerId: string, catalog: readonly PlatformCatalog
     }));
 }
 
+function usePlatformCatalogReadings(providerId: string | null, surface: SessionpageSessionSurface, sessionId?: string | null) {
+  // #6264 会话 / 新建框在别的机器上:给不给咕咕那一组由那台机器自己的门说。
+  const host = useLibraryHost().remote;
+  const hostMachine = host?.deviceId ?? null;
+  const machine = sessionId ? machineRegistry.machineOf(sessionId) : hostMachine;
+  const online = machine === null || machine !== hostMachine || host?.online !== false;
+  const catalog = useReplica(platformModels, providerId !== null ? [] : null);
+  const harness = useReplica(harnessModelCatalog, providerId ? [machine, providerId, surface] : null, { read: online });
+  const selection = useReplica(sessionPlatformSelection, providerId && sessionId ? [sessionId, providerId, surface, machine] : null, { read: online });
+
+  return { machine, online, catalog, harness, selection };
+}
+
+type CatalogReadings = ReturnType<typeof usePlatformCatalogReadings>;
+
+function platformOfferError(harness: CatalogReadings['harness']): PlatformModelCatalogState['catalogError'] {
+  // Offered or not is the machine's own gate (sessionpagePlatformGate), answered with its harness catalog. Not answered
+  // (the read failed, or a machine older than that answer): the group is absent, said as "not ready" with a retry.
+  const offer = harness.state === 'value' ? (harness.value.gugu as GuguModelsOffer | undefined) : undefined;
+  return harness.state === 'unknown' || offer?.offered ? null : offer ? offer.reason : PLATFORM_CATALOG_RETRY_ERROR;
+}
+
+function platformCatalogStatus(
+  { online, catalog, harness, selection }: CatalogReadings, providerId: string | null, sessionId: string | null | undefined,
+  gate: PlatformModelCatalogState['catalogError'], models: PlatformModelOption[],
+) {
+  // The catalog or the session's preselection could not be read: said with a retry (the group stays absent meanwhile).
+  const failed = refreshFailure(catalog) !== null || refreshFailure(selection) !== null || refreshFailure(harness) !== null;
+  const known = !providerId || (catalog.state !== 'unknown' && harness.state !== 'unknown' && (!sessionId || selection.state !== 'unknown'));
+  const catalogError = gate ?? (failed ? PLATFORM_CATALOG_RETRY_ERROR : null);
+  const agentDefault = selection.state === 'value' && selection.value.agentDefault
+    && models.some((model) => model.id === selection.value.agentDefault!.modelId && offeredInModelPicker(model))
+    ? selection.value.agentDefault : null;
+  const settled = known && online && catalog.state === 'value' && !failed;
+  return { known, catalogError, agentDefault, settled };
+}
+
 /**
  * 当前 provider 的平台模型目录。providerId 为 null(未选 agent,或调用方关掉了平台分组)时什么都不读。
  * Derived, not read per surface: the account's catalog (`platformModels`) filtered to the engine's protocol, offered or not
@@ -246,19 +283,9 @@ export function usePlatformModelCatalog(
   surface: SessionpageSessionSurface,
   sessionId?: string | null
 ): PlatformModelCatalogState {
-  // #6264 会话 / 新建框在别的机器上:给不给咕咕那一组由那台机器自己的门说。
-  const host = useLibraryHost().remote;
-  const hostMachine = host?.deviceId ?? null;
-  const machine = sessionId ? machineRegistry.machineOf(sessionId) : hostMachine;
-  const online = machine === null || machine !== hostMachine || host?.online !== false;
-  const catalog = useReplica(platformModels, providerId !== null ? [] : null);
-  const harness = useReplica(harnessModelCatalog, providerId ? [machine, providerId, surface] : null, { read: online });
-  const selection = useReplica(sessionPlatformSelection, providerId && sessionId ? [sessionId, providerId, surface, machine] : null, { read: online });
+  const { machine, online, catalog, harness, selection } = usePlatformCatalogReadings(providerId, surface, sessionId);
 
-  // Offered or not is the machine's own gate (sessionpagePlatformGate), answered with its harness catalog. Not answered
-  // (the read failed, or a machine older than that answer): the group is absent, said as "not ready" with a retry.
-  const offer = harness.state === 'value' ? (harness.value.gugu as GuguModelsOffer | undefined) : undefined;
-  const gate = harness.state === 'unknown' || offer?.offered ? null : offer ? offer.reason : PLATFORM_CATALOG_RETRY_ERROR;
+  const gate = platformOfferError(harness);
   const models = useMemo(
     () => (providerId && catalog.state === 'value' && !gate ? platformModelsFor(providerId, catalog.value) : []),
     [providerId, catalog, gate]
@@ -268,13 +295,7 @@ export function usePlatformModelCatalog(
     if (providerId) void harnessModelCatalog.refresh(machine, providerId, surface);
     if (providerId && sessionId) void sessionPlatformSelection.refresh(sessionId, providerId, surface, machine);
   };
-  // The catalog or the session's preselection could not be read: said with a retry (the group stays absent meanwhile).
-  const failed = refreshFailure(catalog) !== null || refreshFailure(selection) !== null || refreshFailure(harness) !== null;
-  const known = !providerId || (catalog.state !== 'unknown' && harness.state !== 'unknown' && (!sessionId || selection.state !== 'unknown'));
-  const catalogError = gate ?? (failed ? PLATFORM_CATALOG_RETRY_ERROR : null);
-  const agentDefault = selection.state === 'value' && selection.value.agentDefault
-    && models.some((model) => model.id === selection.value.agentDefault!.modelId && offeredInModelPicker(model))
-    ? selection.value.agentDefault : null;
+  const { known, catalogError, agentDefault, settled } = platformCatalogStatus({ machine, online, catalog, harness, selection }, providerId, sessionId, gate, models);
   return {
     models: known ? models : [],
     agentDefault,
@@ -282,7 +303,7 @@ export function usePlatformModelCatalog(
     catalogError,
     known,
     // ❌ `stale`: a refresh on its way (a focus, a models-changed signal) keeps what is settled (owner 11-10: a notice rising and withdrawn).
-    settled: known && online && catalog.state === 'value' && !failed,
+    settled,
     retry: refresh,
     refresh,
   };

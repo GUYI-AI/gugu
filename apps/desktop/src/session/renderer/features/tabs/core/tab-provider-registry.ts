@@ -137,7 +137,7 @@ export function createTabRegistry<const P extends readonly AnyTabProvider[]>(
     }
   };
 
-  const register = (provider: AnyTabProvider): void => {
+  const register = (provider: TabProvider): void => {
     if (map.has(provider.kind)) {
       throw new Error(`Tab provider already registered for kind: ${provider.kind}`);
     }

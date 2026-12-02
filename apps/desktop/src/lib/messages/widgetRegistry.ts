@@ -1,3 +1,4 @@
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { parseWidgetMessage, type WidgetMessage } from '@gugu/core/shared/ui/widgetModels'
 import type { MessageReferenceTarget } from '@gugu/session-shared/markdown/dialect'
@@ -56,7 +57,7 @@ export async function readMessageReference(target: MessageReferenceTarget, userI
   }
   const row = await registeredWidgetBy('id', target.widgetId)
   if (!row) {
-    const { data, error } = await chatDb.rpc('widget_origin', { p_widget_id: target.widgetId })
+    const { data, error }: PostgrestSingleResponse<Array<{ is_retracted?: unknown }>> = await chatDb.rpc('widget_origin', { p_widget_id: target.widgetId })
     if (error) throw new Error(error.message)
     return data?.[0]?.is_retracted ? { status: 'retracted', widget: true } : { status: 'unreadable' }
   }

@@ -3,6 +3,9 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { atomicWriteText } from '@gugu/core/local/state/paths'
 
+/** The holds file as read back: every field is checked before use. */
+interface StoredObservationHolds { version?: unknown; ownerId?: unknown; deviceId?: unknown; holds?: unknown }
+
 /** A failed or interrupted explicit authorization cannot be republished as an
  * ordinary observation after restart. Only that provider is held. */
 export function createConnectionObservationHolds(input: { guguHome: string; ownerId: string; deviceId: string; assertCurrent(): Promise<void> }) {
@@ -15,7 +18,7 @@ export function createConnectionObservationHolds(input: { guguHome: string; owne
     let text: string
     try { text = await readFile(path,'utf8') }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return holds = {}; throw error }
-    const value = JSON.parse(text)
+    const value: StoredObservationHolds = JSON.parse(text)
     if (value.version !== 1 || value.ownerId !== input.ownerId || value.deviceId !== input.deviceId || !value.holds || typeof value.holds !== 'object'
       || Array.isArray(value.holds) || Object.entries(value.holds).some(([provider,id]) => !provider || typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)))
       throw new Error('CONNECTION_OBSERVATION_HOLD_INVALID')

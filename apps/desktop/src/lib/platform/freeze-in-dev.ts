@@ -14,12 +14,12 @@ export function freezeInDev<T>(value: T): T {
 
 function freezeDeep(value: unknown): void {
   if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return
-  const proto = Object.getPrototypeOf(value)
+  const proto: unknown = Object.getPrototypeOf(value)
   if (!Array.isArray(value) && proto !== Object.prototype && proto !== null) return
   Object.freeze(value)
   // Every own key, symbols and non-enumerable ones included; a getter is not called.
   for (const key of Reflect.ownKeys(value)) {
-    const property = Object.getOwnPropertyDescriptor(value, key)
+    const property: (Omit<PropertyDescriptor, 'value'> & { value?: unknown }) | undefined = Object.getOwnPropertyDescriptor(value, key)
     if (property && 'value' in property) freezeDeep(property.value)
   }
 }

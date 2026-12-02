@@ -1,5 +1,5 @@
 import { clipboard, dialog, ipcMain, type BrowserWindow, type OpenDialogOptions } from 'electron'
-import type { RuntimeAuthProvider } from '@gugu/core'
+import type { RuntimeAuth, RuntimeAuthProvider } from '@gugu/core'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../src/session/shared/core/agents/platform-model'
 import { SESSION_TITLE_MODELS_CHANNEL } from '../src/session/shared/core/sessions/session-title-namer'
 import { setAccountAccessTokenSource } from './account-access-token'
@@ -19,6 +19,7 @@ interface SessionpagePlatformIpcDeps {
   /** main.ts's wrapper around `ipcMain.handle` that also serves the channel to other computers' device sessions. */
   handleShellChannel: (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => void
   desktopAuthProvider: () => RuntimeAuthProvider
+  readAuth: () => Promise<RuntimeAuth | null>
   desktopFiles: Pick<ReturnType<typeof createDesktopFileAccess>, 'resolveAccount' | 'publish' | 'knownVersion' | 'forgetFile'>
 }
 
@@ -27,7 +28,7 @@ interface SessionpagePlatformIpcDeps {
  * token and file sources the session page's Apps read (set between the first two registrations, as before).
  */
 export function registerSessionpagePlatformIpcHandlers(deps: SessionpagePlatformIpcDeps): void {
-  const { handleShellChannel, desktopAuthProvider, desktopFiles } = deps
+  const { handleShellChannel, desktopAuthProvider, readAuth, desktopFiles } = deps
   // @@@2503 会话页 composer 的「咕咕提供的模型」分组。走通用 electronAPI.invoke(会话页渲染层与咕咕
   // 共用同一座桥),按将要启动的 provider 过滤,顺带回该会话的预选默认值。
   handleShellChannel(SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, async (_event, input: unknown) => {
@@ -47,11 +48,7 @@ export function registerSessionpagePlatformIpcHandlers(deps: SessionpagePlatform
 
   // 会话页一侧(App 文件、App 发消息)的账号令牌来源:与上面那个平台模型目录同一个 provider,❌ 不另造一条问法。
   // 主进程一侧(服务权限读策略)用同一个读法,同一刻接上。
-  const readAccountAccessToken = async () => {
-    const provider = desktopAuthProvider()
-    const auth = await provider.getAuth()
-    return auth?.accessToken ?? null
-  }
+  const readAccountAccessToken = async () => (await readAuth())?.accessToken ?? null
   setAccountAccessTokenReader(readAccountAccessToken)
   setAccountAccessTokenSource(readAccountAccessToken)
   setAccountFileResolver(desktopFiles.resolveAccount, desktopFiles.publish, { knownFile: desktopFiles.knownVersion, forgetFile: desktopFiles.forgetFile })

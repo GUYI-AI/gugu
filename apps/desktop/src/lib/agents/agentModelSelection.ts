@@ -10,6 +10,7 @@
  *
  * ❌ 不在这里把「写进云里了」翻译成「已生效」：applied 与 desired 分开返回，界面自己决定怎么说。
  */
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import {
   engineIdForAgentType,
   isModelAccessProtocol,
@@ -68,7 +69,7 @@ export function platformProtocolForAgentType(agentType: AgentType | null | undef
 /** 调一次 `model-access`;失败时把服务端那句原话(`{ error }`)抛出来,拿不到原话才用传输层的。 */
 async function invokeModelAccess(body: Record<string, unknown>): Promise<unknown> {
   if (!platformModelsEnabled()) throw new Error('Official model service is not configured')
-  const { data, error } = await dataClient.functions.invoke('model-access', { body })
+  const { data, error }: { data: unknown; error: Error | null } = await dataClient.functions.invoke('model-access', { body })
   if (error) throw new Error(await edgeFunctionError(error))
   return data
 }
@@ -78,7 +79,7 @@ export async function fetchPlatformModelCatalog(): Promise<PlatformCatalogModel[
   const data = await invokeModelAccess({ action: 'catalog' })
   const models = (data as { models?: unknown } | null)?.models
   if (!Array.isArray(models)) throw new Error('model catalog response is malformed')
-  return models.flatMap((value) => {
+  return models.flatMap((value: unknown) => {
     if (!value || typeof value !== 'object') return []
     const row = value as Record<string, unknown>
     const id = typeof row.id === 'string' ? row.id.trim() : ''
@@ -159,7 +160,7 @@ export async function setAgentModelSelection(
   selection: AgentModelSelection,
   options: { timeoutMs?: number } = {},
 ): Promise<AgentModelSelectionOutcome> {
-  const { data, error } = await identityDb.rpc('set_agent_model_selection', {
+  const { data, error }: PostgrestSingleResponse<unknown> = await identityDb.rpc('set_agent_model_selection', {
     p_agent_user_id: agentUserId,
     p_selection: selection,
   })

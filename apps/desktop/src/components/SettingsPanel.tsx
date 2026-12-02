@@ -35,6 +35,19 @@ import {
 } from '@gugu/core/shared/enums/settingsSectionModels'
 import { useTranslation } from 'react-i18next'
 
+/** The first half of sectionsFor's filter: passwords, permissions, apps. */
+const sectionPassesDeviceRules = (section: ActiveSection, mobile: boolean) =>
+  (section !== 'passwords' || (platform.kind === 'electron' && !mobile)) &&
+  (section !== 'permissions' || platform.kind === 'electron' || platform.systemPermissions.length > 0 || platform.capabilities.calendarSettings) &&
+  (section !== 'apps' || (mobile && platform.capabilities.mobileApps))
+
+/** The second half of sectionsFor's filter: data import, phone, connectors, the session page's sections. */
+const sectionPassesHostRules = (section: ActiveSection, mobile: boolean) =>
+  (section !== 'data-import' || (!mobile && platform.capabilities.sessionHost)) &&
+  (section !== 'phone' || platform.capabilities.phoneDevice || platform.capabilities.phoneAgentHost) &&
+  section !== 'connectors' &&
+  (!SESSION_HOST_SETTINGS_SECTIONS.includes(section) || (!mobile && platform.capabilities.sessionHost))
+
 /**
  * 设置只有一份清单(core 的 SETTINGS_SECTION_GROUPS);哪台宿主显示哪几格只在这一道过滤里定(product spec),
  * ❌ 桌面手机各写一个判断:
@@ -46,14 +59,7 @@ import { useTranslation } from 'react-i18next'
  */
 const sectionsFor = (mobile: boolean): ActiveSection[] =>
   SETTINGS_SECTIONS.filter(
-    (section) =>
-      (section !== 'passwords' || (platform.kind === 'electron' && !mobile)) &&
-      (section !== 'permissions' || platform.kind === 'electron' || platform.systemPermissions.length > 0 || platform.capabilities.calendarSettings) &&
-      (section !== 'apps' || (mobile && platform.capabilities.mobileApps)) &&
-      (section !== 'data-import' || (!mobile && platform.capabilities.sessionHost)) &&
-      (section !== 'phone' || platform.capabilities.phoneDevice || platform.capabilities.phoneAgentHost) &&
-      section !== 'connectors' &&
-      (!SESSION_HOST_SETTINGS_SECTIONS.includes(section) || (!mobile && platform.capabilities.sessionHost)),
+    (section) => sectionPassesDeviceRules(section, mobile) && sectionPassesHostRules(section, mobile),
   )
 const MOBILE_SECTIONS_FOR_PLATFORM = sectionsFor(true)
 const DESKTOP_SECTIONS_FOR_PLATFORM = sectionsFor(false)

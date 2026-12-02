@@ -60,7 +60,7 @@ export async function requestCloudVersionMatch(deviceId: string, retry = false):
       if (initial.status === 'ready') window.dispatchEvent(new CustomEvent('gugu:cloud-version-matched', { detail: { deviceId } }))
       return initial.status !== 'failed'
     }
-    void monitor().catch(error => {
+    void monitor().catch((error: unknown) => {
       if (!controller.signal.aborted) publish(key, { status: 'failed', error: error instanceof Error ? error.message : String(error) })
     }).finally(() => { if (running.get(key) === controller) running.delete(key) })
     return true

@@ -1,5 +1,5 @@
 import { createConnectionClient, ConnectionError, type ConnectionChange, type NativeConnectionAuthorization,type NativeConnectionAuthorizationBatch } from '@gugu/core/cloud/connections'
-import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
+import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient'
 import { withBoundedOperation } from '@gugu/core/cloud/boundedOperation'
 import type { connectionLocal } from '../session/main/core/app/connection-local'
 import { createConnectionOperationApplication, ConnectionEffectRefused, type ConnectionEffect } from './connection-operation-application'
@@ -43,7 +43,7 @@ export function createConnectionRuntime(input: {
     }
     const rawCloud = createConnectionClient(async (name,args) => {
       const value = await auth()
-      const result = await createGuguSupabaseClient({ schema: 'identity',headers: { Authorization: `Bearer ${value.accessToken}` } })
+      const result = await createBearerSupabaseClient(value.accessToken, 'identity')
         .rpc(name,args).abortSignal(AbortSignal.timeout(10_000))
       await auth()
       return result
@@ -126,7 +126,7 @@ export function createConnectionRuntime(input: {
         if (barrier.admitted) {
           // Observation failures cannot replace a passed execution barrier.
           // In particular another device may own an unfinished explicit intent.
-          await publish().catch(error => input.failed?.(error))
+          await publish().catch((error: unknown) => input.failed?.(error))
           return
         }
         if (barrier.errorCode === 'CONNECTION_OUTCOME_UNKNOWN') throw new ConnectionEffectRefused('CONNECTION_OUTCOME_UNKNOWN')
@@ -193,7 +193,7 @@ export function createConnectionRuntime(input: {
   function schedule() {
     if (disposed) return
     clearTimeout(scheduled)
-    scheduled = setTimeout(() => { void prepare().catch(error => input.failed?.(error)) },100)
+    scheduled = setTimeout(() => { void prepare().catch((error: unknown) => input.failed?.(error)) },100)
     scheduled.unref()
   }
   // What changes the work: this device's integrations, and the owner's change hint (another device's change, a cutover; its
@@ -204,7 +204,7 @@ export function createConnectionRuntime(input: {
     if (!input.subscribeChanges || disposed || watching?.ownerId === ownerId) return
     unwatch()
     const changed = () => { if (watching?.ownerId === ownerId && input.instanceId()) schedule() }
-    watching = { ownerId,stop: input.subscribeChanges(ownerId,changed).catch(error => { input.failed?.(error); return undefined }) }
+    watching = { ownerId,stop: input.subscribeChanges(ownerId,changed).catch((error: unknown) => { input.failed?.(error); return undefined }) }
   }
   function unwatch() {
     const previous = watching

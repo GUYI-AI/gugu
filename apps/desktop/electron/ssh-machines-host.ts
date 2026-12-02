@@ -5,17 +5,14 @@ import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import {
   listDevices,
-  readDeviceRuntimeOwner,
   type DeviceTableClient,
   type RuntimeAuth,
-  type RuntimeAuthProvider,
 } from '@gugu/core'
 import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import { createLogger } from './lib/logger'
 import { makeIdentityClient, supabase } from './supabase'
 import type { DeviceActionsRuntime } from './device-actions/runtime'
-import type { PushedRuntimeAuth } from './runtime-auth-provider'
 import { desktopServerChannel } from './server/server-names'
 import { findFrpc, frpcCandidates } from './server/frpc-runner'
 import { createTunnelMachines, type TunnelMachines } from './server/tunnel-machines'
@@ -45,9 +42,9 @@ interface SshMachinesDeps {
   sshMachineStore: SshMachineStore | null
   /** main.ts `let mainWindow`, created later. */
   mainWindow: () => BrowserWindow | null
-  /** main.ts `let pushedHumanAuth`: undefined until the window has pushed who is signed in. */
-  pushedHumanAuth: () => PushedRuntimeAuth
-  desktopAuthProvider: () => RuntimeAuthProvider
+  /** Resolves when the renderer first reports a signed-in or signed-out account. */
+  rendererAccountKnown: Promise<void>
+  readAuth: () => Promise<RuntimeAuth | null>
   requireAuth: () => Promise<RuntimeAuth>
   deviceActionsRuntime: () => DeviceActionsRuntime
   /** Installs the shared cross-machine requester on first use. */
@@ -66,7 +63,7 @@ interface SshMachinesDeps {
 /** Called once, at module load of main.ts, right after the auto-updater's switches. */
 export function installSshMachines(deps: SshMachinesDeps): void {
   const {
-    serverMode, sshMachineStore, mainWindow, pushedHumanAuth, desktopAuthProvider, requireAuth, deviceActionsRuntime,
+    serverMode, sshMachineStore, mainWindow, rendererAccountKnown, readAuth, requireAuth, deviceActionsRuntime,
     crossMachine, crossMachineRequester, setSshLinks, tunnelMachines, setTunnelMachines, setCloseTunnelMachines,
   } = deps
   // #6264「从桌面用 SSH 一步装好」(设置 → 设备 → 添加一台机器)。server 模式没有窗口、也没人在界面上点,不挂。
@@ -84,12 +81,9 @@ export function installSshMachines(deps: SshMachinesDeps): void {
     app.on('will-quit', () => closeSshMasters())
     // 桌面此刻登着的账号:映射只认同一个账号装上的机器(附件直传、卸载都按它挑机器)。
     const currentUserId = async () => {
-      const auth = await desktopAuthProvider().getAuth().catch(() => null)
+      const auth = await readAuth().catch(() => null)
       return auth?.userId ?? null
     }
-    // The links' owner: the window pushes who is signed in only once it has booted, so until then it is the account this
-    // machine's device runtime last ran for (the links open at boot, below); signed out (pushed null) = none.
-    const linkOwnerId = async () => pushedHumanAuth() === undefined ? readDeviceRuntimeOwner() : currentUserId()
     registerSshMachinesIpc({ ipcMain, getWindow: () => mainWindow(), store: sshMachineStore, currentUserId }) // #6264 远程 SSH 的机器:一切走设备连接(server/ssh-link.ts)
     if (REMOTE_TUNNEL_OPEN) {
       const tunnelLog = createLogger('server/tunnel')
@@ -139,7 +133,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
       ipcMain,
       getWindow: () => mainWindow(),
       store: sshMachineStore,
-      currentUserId: linkOwnerId,
+      currentUserId,
       installKey: createMachineKeyInstaller({
         store: sshMachineStore,
         keyDir: guguKeyDir(app.getPath('userData')),
@@ -149,7 +143,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
       // 那台机器的 server 太旧、连不上:当场替它升级(与添加时装同一条通道);#6264 换成和这台桌面(按设备 id 报)匹配的那一版。
       upgradeChannel: serverChannel,
       readCapabilities: async deviceId => {
-        const auth = await desktopAuthProvider().getAuth()
+        const auth = await readAuth()
         if (!auth?.userId || !auth.accessToken) throw new Error('This desktop is not signed in')
         return (await listDevices(makeIdentityClient(auth.accessToken) as unknown as DeviceTableClient, auth.userId, { deviceIds: [deviceId] }))[0]?.capabilities ?? null
       },
@@ -163,11 +157,10 @@ export function installSshMachines(deps: SshMachinesDeps): void {
     })
     setSshLinks(links)
     app.on('will-quit', () => links.closeAll())
-    // @@@boot-links - the window asks for each machine's link only once it has booted (seconds in); open them now,
-    // beside that boot, and its own open() takes the link already up (`links.open` reuses it). After the leftover
-    // shared connections are closed, so a new link never rides one that is about to exit.
-    void Promise.all([app.whenReady(), leftoversClosed]).then(async () => {
-      const userId = await linkOwnerId()
+    // @@@boot-links - wait for the renderer's account and for leftover SSH masters to close.
+    // The window's own open() can reuse the link once it starts.
+    void Promise.all([app.whenReady(), leftoversClosed, rendererAccountKnown]).then(async () => {
+      const userId = await currentUserId()
       if (!userId) return
       for (const machine of sshMachineStore.list()) if (machine.ownerUserId === userId) void links.open(machine.deviceId)
     }).catch((error: unknown) => createLogger('server/ssh-link').warn({ error: String(error) }, 'ssh link: could not open the links at boot'))
@@ -175,7 +168,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
     registerServerSshUninstallIpc({
       ipcMain, getWindow: () => mainWindow(), store: sshMachineStore, currentUserId,
       changeRegistration: async (action, deviceId, userId, sessionId, signal) => {
-        const auth = await desktopAuthProvider().getAuth()
+        const auth = await readAuth()
         if (auth?.userId !== userId || !auth.accessToken) throw new Error('The desktop account changed during uninstall')
         const operation = action === 'revoke' ? 'revoke_server_device_session' : 'remove_uninstalled_server_device'
         const { data, error } = await makeIdentityClient(auth.accessToken).rpc(operation, {
@@ -193,7 +186,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
   if (!serverMode && sshMachineStore) {
     registerServerSshInstallIpc({
       getWindow: () => mainWindow(),
-      getAuth: () => desktopAuthProvider().getAuth(),
+      getAuth: readAuth,
       channel: serverChannel,
       rememberMachine: (machine) => sshMachineStore.remember(machine),
       keyDir: guguKeyDir(app.getPath('userData')),

@@ -60,7 +60,7 @@ export function openApp(extensionId: string, tab?: string): LinkPlace | 'own' {
   navigation.navigate('session', { projectId: placed.projectId, sessionId: placed.sessionId });
   // 那条会话页可能还没在内存里:等它就绪再把那一枚翻到前面(和 agent 开一个 App 页签同一条路)。
   // 动态 import:那个模块拉着整套会话页 store,左栏不该一直背着它。
-  void import('@renderer/features/sessions/stores/open-file-in-file-editor').then(({ openHostRequestedExtensionInSessionWhenReady }) =>
+  void import('./open-session-tab').then(({ openHostRequestedExtensionInSessionWhenReady }) =>
     openHostRequestedExtensionInSessionWhenReady({
       ...placed,
       tabKind: main.kind,

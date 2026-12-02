@@ -17,22 +17,16 @@ function maxDeliveryStatus(
   return deliveryRank[a] >= deliveryRank[b] ? a : b
 }
 
-export function mergeMessageState(existing: MessageItem | undefined, incoming: MessageItem): MessageItem {
-  if (!existing) return incoming
+// @@@per-message-read (#598) - reads are monotonic; UNION readers so a stale fetch can't drop a
+// realtime-added reader (mirrors the non-downgrade of delivery_status in mergeMessageState).
+function mergeReaders(existing: MessageItem, incoming: MessageItem): MessageItem['readers'] {
+  return existing.readers?.length || incoming.readers?.length
+    ? [...new Set([...(existing.readers ?? []), ...(incoming.readers ?? [])])]
+    : incoming.readers
+}
 
-  const deliveryStatus = maxDeliveryStatus(existing.delivery_status, incoming.delivery_status)
-  const delivered = existing.delivered || incoming.delivered || deliveryStatus !== null
-  const isPersisted = incoming.seq >= 0
-  const localSendState = isPersisted
-    ? null
-    : incoming.local_send_state ?? existing.local_send_state ?? null
-  // @@@per-message-read (#598) - reads are monotonic; UNION readers so a stale fetch can't drop a
-  // realtime-added reader (mirrors the non-downgrade of delivery_status above).
-  const mergedReaders =
-    existing.readers?.length || incoming.readers?.length
-      ? [...new Set([...(existing.readers ?? []), ...(incoming.readers ?? [])])]
-      : incoming.readers
-  // Question settlement is terminal. A page requested before it committed must not reopen the same card.
+// Question settlement is terminal. A page requested before it committed must not reopen the same card.
+function settledCardContent(existing: MessageItem, incoming: MessageItem): MessageItem['content'] {
   let content = incoming.content
   if (existing.content_type === 'card' && incoming.content_type === 'card' && !incoming.retracted_at) {
     const previousCard = parseComposerCard(existing.content)
@@ -40,6 +34,23 @@ export function mergeMessageState(existing: MessageItem | undefined, incoming: M
     if (previousCard?.type === 'question' && previousCard.settled && nextCard?.type === 'question'
       && previousCard.questionId === nextCard.questionId && !nextCard.settled) content = existing.content
   }
+  return content
+}
+
+export function mergeMessageState(existing: MessageItem | undefined, incoming: MessageItem): MessageItem {
+  if (!existing) return incoming
+  // @@@range-ev - every change to a message takes a higher event number: a row read before the one held (a page whose
+  // query ran before an edit its channel already delivered) is older in every field and changes nothing.
+  if (typeof existing.ev === 'number' && typeof incoming.ev === 'number' && incoming.ev < existing.ev) return existing
+
+  const deliveryStatus = maxDeliveryStatus(existing.delivery_status, incoming.delivery_status)
+  const delivered = existing.delivered || incoming.delivered || deliveryStatus !== null
+  const isPersisted = incoming.seq >= 0
+  const localSendState = isPersisted
+    ? null
+    : incoming.local_send_state ?? existing.local_send_state ?? null
+  const mergedReaders = mergeReaders(existing, incoming)
+  const content = settledCardContent(existing, incoming)
 
   return {
     ...incoming,

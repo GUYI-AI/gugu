@@ -1,5 +1,5 @@
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
-import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
+import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
 import { extensionsService } from '@main/core/extensions/extensions-root';
 import { currentAccountAccessToken } from '@main/core/extensions/account-token';
@@ -31,7 +31,7 @@ async function me(): Promise<{ token: string; userId: string }> {
  * each private chat's other one — who is an agent of theirs among them (`agentOf`).
  */
 async function placeChats(token: string, userId: string): Promise<{ chats: PlaceChat[]; identities: Record<string, PlaceIdentity> }> {
-  const chat = createGuguSupabaseClient({ schema: 'chat', headers: { Authorization: `Bearer ${token}` } });
+  const chat = createBearerSupabaseClient(token, 'chat');
   const mine = await chat.from('active_members').select('chat_id').eq('user_id', userId);
   if (mine.error) throw new Error(mine.error.message);
   const ids = [...new Set(((mine.data as { chat_id: string }[] | null) ?? []).map((row) => row.chat_id))];
@@ -61,7 +61,7 @@ async function placeChats(token: string, userId: string): Promise<{ chats: Place
     peer_user_id: row.kind === 'dm' ? (memberIds.get(row.id) ?? []).find((id) => id !== userId) ?? null : null,
   }));
   const faces = [...new Set(chats.flatMap((one) => (one.kind === 'dm' && one.peer_user_id ? [one.peer_user_id] : [])))];
-  const identity = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
+  const identity = createBearerSupabaseClient(token, 'identity');
   const users = await fetchInChunks(faces, async (chunk) => {
     const { data, error } = await identity.from('users').select('id, display_name, avatar, type, owner_user_id').in('id', chunk);
     if (error) throw new Error(error.message);

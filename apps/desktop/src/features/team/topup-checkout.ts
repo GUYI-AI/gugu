@@ -27,7 +27,7 @@ export function createTeamTopupCheckout(actorId: string, teamId: string, storage
     if (!order || order.teamId !== teamId || order.credits !== intent.quote.credits || order.amountCny !== intent.quote.amountCny
       || !order.id.startsWith('gtt-') || intent.orderId && order.id !== intent.orderId) throw new TeamCheckoutError('invalid_response')
     return order
-  }).catch(cause => {
+  }).catch((cause: unknown) => {
     if (!intent.orderId && cause instanceof TeamCheckoutError && definitive.has(cause.code)) clear()
     throw cause
   })

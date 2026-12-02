@@ -4,11 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { awaitFact } from '../../../../../../../tests/support/awaitFact';
 import * as asks from '../asks';
+import { forkStore, openRuntimeFork } from '../sessions/session-life-forks';
 import { askInstallInSession } from '../extensions/consent-in-session';
 import { answerAppInstall } from '@renderer/features/extensions/app-install-approval';
 import { EXTENSION_API_VERSION_MIN_SUPPORTED } from '@shared/extensions/manifest';
 import type { AppInstallAsk } from '@shared/extensions/host-actions';
 import type { QueuedPrompt } from '@gugu/session-core/acp/client';
+import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
 import type {
   PendingRequest,
   RecordCursor,
@@ -43,6 +45,8 @@ const state = vi.hoisted(() => ({
   /** 这台机器上会话给自己排的定时(repo.listSessionSchedules 的桩);多数用例没有。 */
   schedules: [] as unknown[],
   deliverText: vi.fn(),
+  forkEnqueue: vi.fn<typeof forkStore.enqueue>(),
+  createModels: vi.fn<typeof import('./create-session').createModels>(),
   nativeUnread: [] as string[],
   deliverPermission: vi.fn(),
   prepareQuestion: vi.fn(),
@@ -130,7 +134,10 @@ vi.mock('@main/db/client', () => ({
   },
 }));
 
-vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({ read: () => ({ pending: { items: state.lifePending.map((messageId) => ({ messageId })) } }) }) }));
+vi.mock('@main/core/sessions/session-life', () => ({ sessionLife: () => ({
+  read: () => ({ pending: { items: state.lifePending.map((messageId) => ({ messageId })) } }),
+  enqueue: state.forkEnqueue,
+}) }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 const openedOutputs = vi.hoisted(() => new Map<string, ({ kind: 'file'; path: string } | { kind: 'page'; url: string })[]>());
 vi.mock('../sessions/session-outputs', () => ({
@@ -166,6 +173,9 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
         // hermes 声明了权限档表(impl/hermes/permission-modes.ts 的 HERMES_PERMISSION_MODES 同形);别的家在这里都没声明。
         ...(id === 'hermes'
           ? { autoApprove: { kind: 'supported', modes: { edit: { id: 'default' }, 'full-access': { id: 'yolo' } } } }
+          : {}),
+        ...(id === 'review-provider'
+          ? { autoApprove: { kind: 'supported', modes: { edit: { id: 'edit-native' }, 'ai-review': { id: 'review-native' } } } }
           : {}),
         sessionBundle: {
           injectionMode: 'runtime',
@@ -232,6 +242,7 @@ vi.mock('./start-failures', () => ({
 
 const startCalls = vi.hoisted(() => [] as string[]);
 vi.mock('./create-session', () => ({
+  createModels: state.createModels,
   startSession: async (id: string) => {
     startCalls.push(id);
     return { ok: true, value: { started: true } };
@@ -450,6 +461,8 @@ describe('session timeline service', () => {
     state.lifePending = [];
     state.projects = [];
     state.deliverText = vi.fn(async () => ({ accepted: 'started' as const }));
+    state.forkEnqueue.mockReset().mockImplementation(forkStore.enqueue);
+    state.createModels.mockReset();
     state.deliverPermission = vi.fn(async () => undefined);
     state.prepareQuestion = vi.fn();
     state.deliverQuestion = vi.fn();
@@ -809,6 +822,35 @@ describe('session timeline service', () => {
       ok: true,
       value: { mode, model: null, effort: null, permissionAgentName: 'host-name-of-gemini' },
     });
+  });
+
+  it('uses native review choices while keeping the live selection', async () => {
+    const permissionOptions = { selected: 'review-native', available: [{ id: 'edit-native', name: 'Edit' }, { id: 'review-native', name: 'Review' }] };
+    state.rows = [row({ provider: 'review-provider', runtime: 'pty', config: { permissionMode: 'ai-review' } })];
+    state.readOptions.mockResolvedValueOnce({ mode: { selected: 'edit-native', available: [] }, model: null, effort: null });
+    state.createModels.mockResolvedValueOnce({ ok: true, value: {
+      harness: 'review-provider', transport: 'acp', models: [], selected: null,
+      efforts: [], selectedEffort: null, harnessState: 'ready', harnessReason: null, guguReason: null, permissionOptions,
+    } });
+
+    const result = await service.sessionOptions({ conversationId: 'conv-1' });
+    expect(state.createModels).toHaveBeenCalledExactlyOnceWith({ harness: 'review-provider', sessionView: 'general', model: 'platform:gpt-5' });
+    expect(result).toMatchObject({ ok: true, value: {
+      mode: { ...permissionOptions, selected: 'edit-native' }, permissionAgentName: 'host-name-of-review-provider',
+      modeMap: { edit: { id: 'edit-native' }, 'ai-review': { id: 'review-native' } },
+    } });
+  });
+
+  it('keeps the recorded selection and disables review when the permission catalog fails', async () => {
+    state.rows = [row({ provider: 'review-provider', runtime: 'pty', config: { permissionMode: 'edit' } })];
+    state.createModels.mockResolvedValueOnce({ ok: false, error: { code: 'create_models_failed', message: 'catalog unavailable' } });
+
+    expect(await service.sessionOptions({ conversationId: 'conv-1' })).toMatchObject({ ok: true, value: {
+      mode: { selected: 'edit-native', available: [
+        { id: 'edit-native', name: 'edit-native' },
+        { id: 'review-native', disabled: true, description: 'taskConfig.reviewOptionsUnreadable' },
+      ] },
+    } });
   });
 
   // #980 打开会话、读会话选项都不叫醒 agent。
@@ -1223,6 +1265,41 @@ describe('session timeline service', () => {
       ok: false,
       error: { code: 'session_not_found', admission: 'rejected' },
     });
+  });
+
+  it('queues attachment-only side-chat input and confirms a replay without dispatching it twice', async () => {
+    const forkId = 'fork-input';
+    openRuntimeFork({ forkId, parentId: 'conv-1', forkFromProviderSessionId: 'sess-1' });
+    try {
+      const input = { conversationId: forkId, clientMessageId: 'fork-message', text: ' ', steerIfBusy: true,
+        attachments: [{ type: 'attachment', id: 'image-1', mimeType: 'image/png' }] } satisfies Parameters<typeof service.send>[0];
+      const fence = vi.fn();
+      const accepted = { ok: true, value: { accepted: 'queued', admission: 'accepted', clientMessageId: 'fork-message' } };
+      expect(await service.send(input, fence)).toEqual(accepted);
+      expect(fence).toHaveBeenCalledTimes(2);
+      expect(state.forkEnqueue).toHaveBeenCalledExactlyOnceWith({ sessionId: forkId, messageId: 'fork-message', text: '', kind: 'ordinary',
+        delivery: { queue: true, origin: 'manual', steerIfBusy: true, attachments: input.attachments } });
+      expect(await service.send(input)).toEqual(accepted);
+      expect(await service.send({ ...input, text: 'different' })).toMatchObject({ ok: false, error: { code: 'input_conflict', admission: 'uncertain' } });
+      expect(state.forkEnqueue).toHaveBeenCalledTimes(1);
+      expect(state.deliverText).not.toHaveBeenCalled();
+    } finally {
+      forkStore.remove(forkId);
+    }
+  });
+
+  it('returns the side-chat queue refusal with its admission and diagnostic code', async () => {
+    const forkId = 'fork-refusal';
+    openRuntimeFork({ forkId, parentId: 'conv-1', forkFromProviderSessionId: 'sess-1' });
+    state.forkEnqueue.mockImplementationOnce(() => { throw new SessionInputAdmissionError('queue full', 'rejected', 'queue_full'); });
+    try {
+      expect(await service.send({ conversationId: forkId, text: 'hello' })).toEqual({ ok: false, error: {
+        code: 'queue_full', message: 'queue full', admission: 'rejected',
+      } });
+      expect(state.deliverText).not.toHaveBeenCalled();
+    } finally {
+      forkStore.remove(forkId);
+    }
   });
 
   it('reports admission from the refusing boundary, never from a diagnostic code', async () => {
@@ -1721,6 +1798,27 @@ describe('session timeline service', () => {
       expect(state.hostWaits.at(-1)).toEqual({ sessionId: 'conv-1', id: 'host-ask:agent-question:async', open: false, waitKind: 'question' });
       expect(await service.respond({ conversationId: 'conv-1', itemId: 'agent-question:async', kind: 'question', answers: [{ selected: ['one'] }], by: 'desktop' }))
         .toMatchObject({ ok: true, value: { accepted: false, settlement: { state: 'cancelled' } } });
+    });
+
+    it('leaves a host question pending when sent only an option identifier', async () => {
+      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
+      const controller = new AbortController();
+      const itemId = 'agent-question:full-answer';
+      const answered = asks.ask('conv-1', {
+        itemId, kind: 'question', title: 'Which?',
+        questions: [{ question: 'Which?', multiSelect: false, options: [{ optionId: 'one', name: 'One' }] }],
+        options: [], origin: { source: 'agent-question', payload: {} },
+      }, { signal: controller.signal });
+      try {
+        await service.snapshot({ conversationId: 'conv-1' });
+        expect(await service.respond({ conversationId: 'conv-1', itemId, kind: 'permission', optionId: 'one', by: 'phone' }))
+          .toMatchObject({ ok: false, error: { code: 'answer_invalid' } });
+        expect(await settled(answered)).toBe('still asked');
+        expect(state.deliverPermission).not.toHaveBeenCalled();
+      } finally {
+        controller.abort();
+        await answered;
+      }
     });
 
     it('a disconnected host question is withdrawn; an old answer cannot revive it', async () => {

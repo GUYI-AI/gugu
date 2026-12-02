@@ -39,7 +39,7 @@ async function context(target: MiseTarget) {
   const run = (args: string[]) => runMiseProcess(mise, args, { cwd: work, env, signal: AbortSignal.timeout(MISE_COMMAND_TIMEOUT_MS) });
   const inventory = async (): Promise<Entry[]> => {
     const value: unknown = JSON.parse(await run(['ls', '--json', tool]));
-    if (!Array.isArray(value) || value.some(entry => !entry || typeof entry.version !== 'string'
+    if (!Array.isArray(value) || value.some((entry: { version?: unknown; install_path?: unknown; installed?: unknown } | null) => !entry || typeof entry.version !== 'string'
       || !/^[0-9A-Za-z][0-9A-Za-z.+_-]*$/.test(entry.version) || typeof entry.install_path !== 'string' || typeof entry.installed !== 'boolean')) {
       throw new Error('Invalid managed installation inventory');
     }

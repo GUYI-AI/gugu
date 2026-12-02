@@ -452,6 +452,10 @@ export function applyUpgradeEvent(event: SshUpgradeEvent | null): void {
   }
   if (event.phase === 'failed' && event.reinstall) reinstallCommands.set(deviceId, event.reinstall)
   else reinstallCommands.delete(deviceId)
+  applyUpgradePhase(event, deviceId)
+}
+
+function applyUpgradePhase(event: SshUpgradeEvent, deviceId: string): void {
   if (event.phase === 'updating') {
     patch(upgrades, deviceId, typeof event.percent === 'number' ? event.percent : null)
     setLinkProblem(deviceId, 'updating')
