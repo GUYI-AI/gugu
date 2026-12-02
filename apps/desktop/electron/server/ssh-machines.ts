@@ -375,9 +375,10 @@ export function registerSshMachinesIpc(options: {
   /** 桌面此刻登着的账号;映射只认同一个账号装上的机器。 */
   currentUserId?: () => Promise<string | null>
 }): void {
+  const readOwnerId = async () => (await options.currentUserId?.().catch(() => null)) ?? null
   // 只给桌面此刻登着的账号装上的那些(换了账号,上一个人的机器 ❌ 出现在这个人的列表里、❌ 被挑成 SSH 通道)。
   const mine = async (): Promise<SshMachine[]> => {
-    const userId = (await options.currentUserId?.().catch(() => null)) ?? null
+    const userId = await readOwnerId()
     return userId ? options.store.list().filter((m) => m.ownerUserId === userId) : []
   }
   options.ipcMain.handle(SERVER_SSH_MACHINES_CHANNELS.describe, async () => summarizeSshMachines(await mine()))
@@ -394,7 +395,7 @@ export function registerSshMachinesIpc(options: {
   options.ipcMain.handle(SERVER_SSH_MACHINES_CHANNELS.reconcile, async (_event, input: unknown) => {
     const { owner, present } = (input ?? {}) as { owner?: unknown; present?: unknown }
     if (!Array.isArray(present) || !present.every((id) => typeof id === 'string')) return 0
-    const userId = (await options.currentUserId?.().catch(() => null)) ?? null
+    const userId = await readOwnerId()
     // 名单必须是此刻登着的这个人的(换号那一瞬,上一个人的名单 ❌ 拿来删这个人的机器)。
     if (!userId || owner !== userId) return 0
     const gone = machinesGoneFromAccount(options.store.list(), userId, new Set(present as string[]), Date.now())
@@ -405,10 +406,6 @@ export function registerSshMachinesIpc(options: {
     return gone.length
   })
 
-  const machineFor = async (deviceId: string): Promise<SshMachine | null> => {
-    const userId = (await options.currentUserId?.().catch(() => null)) ?? null
-    return userId ? findSshMachine(options.store.list(), deviceId, userId) : null
-  }
   // 设置页与会话页侧栏可能同时来问同一台:在途的并成一次,答案留一分钟(❌ 每个面各连一次 SSH)。
   const signInAsked = new Map<string, { at: number; answer: Promise<SshSignInState> }>()
   options.ipcMain.handle(SERVER_SSH_MACHINES_CHANNELS.signInState, async (_event, deviceId: unknown): Promise<SshSignInState> => {
@@ -416,7 +413,8 @@ export function registerSshMachinesIpc(options: {
     const cached = signInAsked.get(deviceId)
     if (cached && Date.now() - cached.at < 60_000) return cached.answer
     const answer = (async (): Promise<SshSignInState> => {
-      const machine = await machineFor(deviceId)
+      const userId = await readOwnerId()
+      const machine = userId ? findSshMachine(options.store.list(), deviceId, userId) : null
       if (!machine) return { state: 'unknown' }
       return sshSignInState({ target: sshTargetOf(machine), controlPath: terminalControlPath(), userId: machine.ownerUserId })
     })()

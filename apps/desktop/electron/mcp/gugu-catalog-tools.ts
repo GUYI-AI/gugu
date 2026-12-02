@@ -188,8 +188,10 @@ const callOf = (name: string, schema: Tool['inputSchema']): string => {
 
 export function registerGuguCatalogTools(server: McpServer, source: CatalogSource, leftOut?: CatalogLeftOut, skills?: CatalogSkills, listedTools = GUGU_LISTED_TOOLS): void {
   for (const [name, description] of Object.entries(CATALOG_DESCRIPTIONS)) assertMcpToolDescriptionWithinBudget(name, description)
+  const lookup = async (name: string) =>
+    unlistedTools(server, listedTools).find((tool) => tool.name === name) ?? (await source(name)).find((tool) => tool.name === name)
   const find = async (name: string): Promise<CatalogTool> => {
-    const entry = unlistedTools(server, listedTools).find((tool) => tool.name === name) ?? (await source(name)).find((tool) => tool.name === name)
+    const entry = await lookup(name)
     // #6634 问题 14 W-21: Claude, having installed through catalog_call, sent catalog_list and catalog_call through it too.
     const own = (server as unknown as { _registeredTools: Record<string, RegisteredTool> })._registeredTools[name]
     if (!entry && listedTools.has(name) && own?.enabled !== false) throw new Error(`${name} is one of your own tools, not a catalog entry: call it directly`)
@@ -212,31 +214,28 @@ export function registerGuguCatalogTools(server: McpServer, source: CatalogSourc
       // before any listing, and of the one source holding the name, so an App that never answers holds nothing else up.
       const wanted = args.name?.trim()
       if (wanted && !isProjectMountAlias(wanted) && /^[\w-]+$/.test(wanted)) {
-        const exact = unlistedTools(server, listedTools).find((tool) => tool.name === wanted)
-          ?? (await source(wanted)).find((tool) => tool.name === wanted)
+        const exact = await lookup(wanted)
         if (exact) return text({ name: exact.name, description: exact.description, inputSchema: exact.inputSchema, ...(exact.annotations ? { annotations: exact.annotations } : {}) })
         const retired = retiredToolRefusal(wanted)
         if (retired) throw new Error(retired)
       }
       // A row is `{ call, about }`: `call` already starts with the name (上下文工程第一批 P6 dropped the `name` copy, −11% per listing).
       // A name search also finds the tools already in the session's own list: an agent that looked an App up by name, got nothing and hand-wrote its files (小修汇总 3).
-      const searched = Boolean(args.name?.trim())
+      const searched = Boolean(wanted)
       // An App's skill comes before the tools: what to read before calling them (an App given after the session opened).
       const skillEntries = (skills ? await skills() : []).map((skill) => ({
         row: { skill: skill.name, app: skill.extensionId, about: firstSentence(skill.description), read: join(skill.dir, 'SKILL.md') },
         text: `${skill.name} ${skill.extensionId} ${skill.description}`,
       }))
-      const toolEntries = [...unlistedTools(server, listedTools), ...await source()].filter((tool) => !isProjectMountAlias(tool.name) && (searched || tool.listed !== false)).map((tool) => ({
+      const visible = [...unlistedTools(server, listedTools), ...await source()]
+        .filter(tool => !isProjectMountAlias(tool.name) && (searched || tool.listed !== false))
+      const own = searched ? ownListedTools(server, listedTools).map(tool => ({ ...tool, listed: false })) : []
+      const toolEntries = [...visible, ...own].map((tool) => ({
         row: { call: callOf(tool.name, tool.inputSchema), about: firstSentence(tool.description), ...(tool.listed === false ? { native: true } : {}) },
         text: `${tool.name} ${tool.description}`,
       }))
-      // …and so do 咕咕's own listed tools (#7317).
-      const ownEntries = (searched ? ownListedTools(server, listedTools) : []).map((tool) => ({
-        row: { call: callOf(tool.name, tool.inputSchema), about: firstSentence(tool.description), native: true as const },
-        text: `${tool.name} ${tool.description}`,
-      }))
       type Row = (typeof skillEntries)[number]['row'] | (typeof toolEntries)[number]['row']
-      const rows = bestKeywordMatches<Row>([...skillEntries, ...toolEntries, ...ownEntries], args.name)
+      const rows = bestKeywordMatches<Row>([...skillEntries, ...toolEntries], args.name)
       return text(windowList(rows, { ...args, name: undefined }, { namesOf: () => [], catalog: true }))
     },
   )
