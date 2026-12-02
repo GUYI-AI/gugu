@@ -10,7 +10,7 @@ const noticeLog = rendererLogger('notice')
 /**
  * 唯一提示出口(#137)。NoticeHost 画提示并统一给关闭钮，调用方用同一个 key 更新原条或切换位置。
  * 转瞬提示默认在输入区上方，也可放右下角。`duration: Infinity` 留在原位，等用户处理。
- * 常驻提示在窗控下方、弹窗之下按张翻阅。「以后再说」收到铃铛，从铃铛清掉才回调 onDismiss。
+ * 常驻提示在窗控下方、弹窗之下（--z-notice）翻阅。「以后再说」收到铃铛，从铃铛清掉才回调 onDismiss。
  * NoticeHost 独自负责位置与层级，见 noticeOutlets.test.ts。
  */
 /**
