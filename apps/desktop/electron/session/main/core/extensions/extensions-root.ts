@@ -1,3 +1,4 @@
+import { APP_INSTALL_DIRECTORY } from '../../migrations/app-install-directory';
 import * as path from 'node:path';
 import { app } from 'electron';
 import { ExtensionsService } from './extensions-service';
@@ -13,10 +14,8 @@ import { extensionDataDir } from './extension-data';
  * capture the pre-repoint path. Refs #2374.
  */
 
-export const EXTENSIONS_DIR_NAME = 'task-extensions';
-
 export function extensionsRoot(): string {
-  return path.join(app.getPath('userData'), EXTENSIONS_DIR_NAME);
+  return path.join(app.getPath('userData'), APP_INSTALL_DIRECTORY);
 }
 
 /**

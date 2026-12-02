@@ -18,6 +18,7 @@ import { answerCall, registerExtensionBridge, stopPageWatches } from '@main/core
 import { releaseSubscriptionsOf } from '@main/core/session-timeline/controller'
 import { releasePlacementsOf } from '@main/core/sessions/first-turn-placement'
 import { captureAgentHomeUpgradeProfile } from './core/extensions/first-run-record'
+import { migrateAppInstallDirectory } from './migrations/app-install-directory'
 import { firstRunAtBoot } from './core/extensions/first-run-apps'
 import { installClearDataPolyfill } from '@main/app/session-clear-data-polyfill'
 import { registerWebviewAttachPolicy } from '@main/app/webview-policy'
@@ -86,6 +87,7 @@ export function prepareSessionHost(options: SessionHostBootOptions, HEADLESS_SER
   // 只归桌面和咕咕 server(first-run-apps.ts `firstRunAtBoot`):网页版的无头宿主不记、不装。
   const firstRun = firstRunAtBoot(browserFeatures)
   firstRun.noteProfile(app.getPath('userData'))
+  migrateAppInstallDirectory(app.getPath('userData'))
   // --- Electron-28 API gap shim FIRST — before any code path can touch a Session (index.ts:0). ---
   if (browserFeatures) installSessionClearDataShim()
 
