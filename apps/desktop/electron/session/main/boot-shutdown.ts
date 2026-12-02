@@ -1,7 +1,7 @@
 import { performance } from 'node:perf_hooks'
 import { app } from 'electron'
 import { stopAllExtensionBackgrounds } from '@main/core/extensions/extension-background'
-import { stopTaskTurnSearch } from '@main/core/search/task-turn-search'
+import { stopSessionTurnSearch } from '@main/core/search/session-turn-search'
 import { stopSessionIndexBackfill } from '@main/core/session-index/background'
 import { stopSessionIndex } from '@main/core/session-index/session-index'
 import { closeDatabase } from '@main/db/client'
@@ -37,7 +37,7 @@ export function createSessionHostShutdown() {
   async function disposeEmdashModuleOnce(): Promise<void> {
     // #3884 Before anything below takes away what an engine needs (the headless host has no earlier quit intent).
     beginSessionLifeHostQuit()
-    stopTaskTurnSearch()
+    stopSessionTurnSearch()
     stopSessionIndexBackfill()
     const failures: unknown[] = []
     const runPhase = async (phase: string, action: () => void | Promise<void>): Promise<void> => {

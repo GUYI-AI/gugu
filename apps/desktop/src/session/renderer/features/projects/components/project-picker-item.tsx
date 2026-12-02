@@ -49,7 +49,7 @@ export const ProjectPickerItem = observer(function ProjectPickerItem({
   const { translate } = useSessionMessages();
   const representative = accountProjectsStore.representativeOf(project.chatId);
   const rowId = representative ? sidebarStore.rowProjectIdOf(representative) : undefined;
-  const name = project.name || (representative ? projectDisplayName(getProjectStore(representative)) : '') || translate('task.projectFallbackName');
+  const name = project.name || (representative ? projectDisplayName(getProjectStore(representative)) : '') || translate('session.projectFallbackName');
   // 同名的两个项目要分得出:有文件夹的带代表那一个的路径、只在别的设备上的带设备名;一个都没有的如实说,不论同不同名。
   const hint = (() => {
     if (project.bindings.length === 0) return translate('projects.picker.noFolder');
@@ -74,7 +74,7 @@ export const ProjectPickerItem = observer(function ProjectPickerItem({
 });
 
 function deviceLabel(deviceId: string, translate: ReturnType<typeof useSessionMessages>['translate']): string {
-  if (deviceId === accountProjectsStore.localDeviceId) return translate('task.deviceLocal');
+  if (deviceId === accountProjectsStore.localDeviceId) return translate('session.deviceLocal');
   return remoteHostsStore.device(deviceId)?.label ?? deviceId;
 }
 
@@ -109,7 +109,7 @@ const ChoiceList = observer(function ChoiceList({ project, folders, readFailed, 
   onSelect: (projectId: string) => void;
 }) {
   const { translate } = useSessionMessages();
-  const choiceOf = (deviceId: string | null) => (deviceId ? remoteChoice(deviceId, translate) : localMachineChoice(LOCAL, translate('task.deviceLocal')));
+  const choiceOf = (deviceId: string | null) => (deviceId ? remoteChoice(deviceId, translate) : localMachineChoice(LOCAL, translate('session.deviceLocal')));
   const folderDevices = new Set(folders.map((folder) => folder.deviceId ?? accountProjectsStore.localDeviceId));
   // 绑在账号上、这一端没有对应本地项目的设备:列出来、灰着,说它此刻用不了。
   const unreachable = project.bindings
@@ -149,7 +149,7 @@ const ChoiceList = observer(function ChoiceList({ project, folders, readFailed, 
   };
 
   const machines = orderMachines([
-    localMachineChoice(LOCAL, translate('task.deviceLocal')),
+    localMachineChoice(LOCAL, translate('session.deviceLocal')),
     ...remoteHostsStore.pickableMachineIds().map((id) => remoteChoice(id, translate)),
   ]);
 

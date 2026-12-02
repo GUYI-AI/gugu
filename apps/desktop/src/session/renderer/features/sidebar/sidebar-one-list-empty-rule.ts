@@ -12,7 +12,7 @@ import type { DeviceSessions } from '@/session/shared/remote-sessions/session-di
  * agent on it is still a task. null = not known yet: the machines are not published, or there are sessions and it is not
  * known yet which of them are the retired assistant's.
  */
-export function listHasNoTasks(
+export function listHasNoSessions(
   machines: readonly Pick<DeviceSessions, 'sessions'>[],
   assistantId: string | null | undefined,
 ): boolean | null {
@@ -27,7 +27,7 @@ export function listHasNoTasks(
  * The offer shows when the list has no tasks and this computer has sessions in 会话历史's import part.
  * `importable` = how many sections that part lists on this computer (null = not read yet).
  */
-export function importOfferShown(noTasks: boolean | null, importable: number | null): boolean {
-  return noTasks === true && importable !== null && importable > 0;
+export function importOfferShown(noSessions: boolean | null, importable: number | null): boolean {
+  return noSessions === true && importable !== null && importable > 0;
 }
 

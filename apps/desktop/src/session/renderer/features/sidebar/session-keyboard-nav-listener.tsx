@@ -194,7 +194,7 @@ export function SessionKeyboardNavListener() {
     getCommands: () => [{
       id: 'session.rename',
       hideFromPalette: sessionKeyboardNav.cursor?.kind !== 'conversation',
-      execute: (task) => sessionKeyboardNav.startRename(task ? { kind: 'conversation', ...task } : undefined),
+      execute: (session) => sessionKeyboardNav.startRename(session ? { kind: 'conversation', ...session } : undefined),
     }],
   });
 

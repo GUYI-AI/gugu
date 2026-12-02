@@ -38,7 +38,7 @@ export function toIdentityProfile(identity: DisplayIdentity, role: GroupMemberRo
     profileScope: scope,
     agentStatus: identity.type === 'agent' ? identity.removed_at ? 'removed' : status : undefined,
     listenMode: agent?.listen_mode,
-    agentMeta: agent ? { currentTaskTitle: agent.current_task_title, lastAction: agent.last_action } : undefined,
+    agentMeta: agent ? { currentSessionTitle: agent.current_task_title, lastAction: agent.last_action } : undefined,
   }
 }
 

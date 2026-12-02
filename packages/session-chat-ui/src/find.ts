@@ -68,7 +68,7 @@ function unitParts(unit: RenderUnit, caches: Caches): Part[] {
       }
       case 'subagent': {
         const sub = item as ChatSubagentToolCall;
-        return [...part(sub.task, outer), ...payload(sub, outer)];
+        return [...part(sub.session, outer), ...payload(sub, outer)];
       }
       default:
         return [];

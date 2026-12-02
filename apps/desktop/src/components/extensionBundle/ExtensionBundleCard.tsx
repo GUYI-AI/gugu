@@ -51,7 +51,7 @@ const InstallTarget = observer(function InstallTarget({ selectedId, onSelect }: 
   const hosts = [...remoteHostsStore.hosts.values()]
   if (hosts.length === 0) return null
   const machines = deviceScopeTrayDevices(
-    translate('task.deviceLocal'),
+    translate('session.deviceLocal'),
     hosts.map(({ device }) => ({ device, connection: remoteHostsStore.connectionState(device.id) })),
   )
   return <SessionUiTheme theme={theme}><MachinePicker machines={machines} selectedId={selectedId} onSelect={onSelect} size="compact" side="bottom" testId="extension-bundle-card-machine" /></SessionUiTheme>

@@ -174,13 +174,13 @@ describe('App program → dedicated host resource → bound App page', () => {
     expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(16);
     expect(results[16]).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ message: 'Too many projection viewers' }) });
     bridge.closePage(viewer.pageId);
-    const wrongTask = page(81, 'task-b');
+    const wrongSession = page(81, 'task-b');
     for (let index = 0; index < 20; index++) {
-      await expect(bridge.call(wrongTask, 'projectionWatch', { id: publisher.id, watchId: String(index) })).rejects.toThrow(/not in this App session/);
+      await expect(bridge.call(wrongSession, 'projectionWatch', { id: publisher.id, watchId: String(index) })).rejects.toThrow(/not in this App session/);
     }
-    wrongTask.binding!.workspace = 'session:task-a';
-    await expect(bridge.call(wrongTask, 'projectionWatch', { id: publisher.id, watchId: 'valid' })).resolves.toBeUndefined();
-    bridge.closePage(wrongTask.pageId);
+    wrongSession.binding!.workspace = 'session:task-a';
+    await expect(bridge.call(wrongSession, 'projectionWatch', { id: publisher.id, watchId: 'valid' })).resolves.toBeUndefined();
+    bridge.closePage(wrongSession.pageId);
     await publisher.close();
   });
 
