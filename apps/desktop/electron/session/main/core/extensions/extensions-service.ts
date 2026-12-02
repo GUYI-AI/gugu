@@ -965,7 +965,6 @@ export class ExtensionsService {
     // The selection itself stays: it is `chat:unread`'s, and each of these is checked again on every call.
     if (permission === 'chat:files' || permission === 'chat:draft') this.unreadAuthorities.delete(extensionId);
     if (permission === 'chat:surface') this.forgetAuthorities(extensionId);
-    if (permission === 'chat:schedules' || permission === 'chat:schedules:control') this.unreadAuthorities.delete(extensionId);
   }
 
   uninstall(extensionId: string): void {

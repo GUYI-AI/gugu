@@ -22,8 +22,6 @@ export const PHONE_CAPABILITY_SUPPORT = {
   'chat:files': 'desktop-only',
   'chat:draft': 'desktop-only',
   'chat:surface': 'desktop-only',
-  'chat:schedules': 'desktop-only',
-  'chat:schedules:control': 'desktop-only',
   'agents:read': 'available',
   'agents:read:all': 'agent',
   'agents:read:all-machines': 'available',
