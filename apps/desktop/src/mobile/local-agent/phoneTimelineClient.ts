@@ -43,6 +43,12 @@ function createPhoneTimelineLinkState(wakeDevice: (deviceId: string) => void) {
   return { markLink, onLinkChange }
 }
 
+function stopPhoneTimelinePoll(polls: Map<string, Poll>, id: string): void {
+  const poll = polls.get(id)
+  if (poll?.timer) clearTimeout(poll.timer)
+  polls.delete(id)
+}
+
 /** Phone timelines use the shared reducer and cursor contract over the existing native/RPC calls. */
 function createPhoneTimelineClient(invoke = invokePhoneHost): SessionpageTimelineClient {
   const polls = new Map<string, Poll>()
@@ -52,11 +58,7 @@ function createPhoneTimelineClient(invoke = invokePhoneHost): SessionpageTimelin
   const { markLink, onLinkChange } = createPhoneTimelineLinkState((deviceId) => {
     for (const [id, poll] of polls) if (poll.deviceId === deviceId) void tick(id, poll)
   })
-  const stop = (id: string) => {
-    const poll = polls.get(id)
-    if (poll?.timer) clearTimeout(poll.timer)
-    polls.delete(id)
-  }
+  const stop = (id: string) => stopPhoneTimelinePoll(polls, id)
   const tick = async (id: string, poll: Poll): Promise<void> => {
     if (polls.get(id) !== poll || poll.running || !poll.cursor) return
     poll.running = true
