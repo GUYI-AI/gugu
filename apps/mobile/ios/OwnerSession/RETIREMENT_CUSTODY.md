@@ -32,14 +32,39 @@ the exact commit can recover that completed write without a new remote mutation.
 Unknown cleanup, lost original credentials, corruption, or another same-owner
 token cannot take this recovery path.
 
-Explicit iOS sign-out prepares credential-write cleanup before the SDK revokes
-its Auth session. Preparation checks the expected current owner and leaves the
-saved SDK envelope unchanged. The later empty-envelope write can reuse completed
-cleanup only when its captured original owner, installation, Auth session and
-access digest still match. This also survives a restart between revocation and
-local persistence. Pending or failed cleanup still requires online verification;
-a different original token or installation cannot consume the completed proof.
-The ordinary commit target, generation and exact readback checks still apply.
+Account-closure preparation still requires verified original-session cleanup.
+It checks the expected current owner and leaves the saved SDK envelope unchanged.
+Its completed proof remains bound to the original owner, installation, Auth
+session, access digest and transaction. A different token or installation cannot
+consume that proof. Closure retries, opaque receipt capture and cancellation keep
+their existing online verification and exact-scope checks.
+
+Ordinary Auth storage uses `prepareLocalMainWrite` instead. Local exit never waits
+for an expired token's verification, a network SDK logout or an older refresh
+request. The coordinator remains the only session writer and refresh authority;
+it commits `RETIRED_EMPTY` before publishing anonymous/expired. A late refresh
+cannot cache or republish the retired login. This does not assert remote logout.
+
+Local writes persist `localStopComplete: false`, stop native execution, and only
+then persist `true`. This phase is separate from verified `cleanupComplete` and
+cannot authorize closure preparation or cancellation. The commit lock checks the
+exact transaction, target and current original scope, then persists and reads back
+the envelope before releasing its local barrier. Cold recovery of an exact already
+committed local write uses the same readback check.
+
+An upgrade can recover a legacy unfinished write after automatic credential
+rejection or manual logout without deleting App data. Its captured original scope
+must exactly match the saved login and installation; only local exit or a refresh
+of that same Auth session can convert it. Completed verified preparations,
+uncaptured/unattributed records, another session/installation and malformed custody
+stay sealed. Existing background publication-stop recovery remains available.
+
+Unverified remote cleanup is not marked successful. Its original transaction and
+scope metadata (no credential bytes) are retained in the existing owner-scoped
+`host/<owner>/retirement-<transaction>.json` directory, independently of active Auth
+storage. These records grant no cleanup authority and are not automatically
+replayed with another token. They remain attributable to the original owner and
+are covered by the existing confirmed-closure cleanup of that owner's host files.
 
 An explicit `cancelSignOut` may abandon completed sign-out preparation while the
 saved login remains unchanged. Under the same custody lock used by auth commits,

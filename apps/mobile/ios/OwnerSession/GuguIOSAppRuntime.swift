@@ -78,7 +78,8 @@ final class GuguIOSAppRuntime {
                     retirementId: capability.retirementId, completion: completion)
             } catch { completion(.failure(error)) }
         }
-    }, retirementStore: GuguIOSOwnerRetirementStore(directory: root.appendingPathComponent("retirement", isDirectory: true)))
+    }, retirementStore: GuguIOSOwnerRetirementStore(directory: root.appendingPathComponent("retirement", isDirectory: true),
+                                                  deferredDirectory: root.appendingPathComponent("host", isDirectory: true)))
 
     /// Construction performs no configure/HTTP and does not register a plugin.
     /// The same instance must own ordinary calls and sealed native cleanup.
