@@ -4,7 +4,7 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import type { SessionpageProjectSummary, SessionpageSessionSummary, SessionpageSessionsListResult } from '@gugu/session-core/session-record/contract'
 import { fetchPhoneSessions } from '../../components/session-watch/sessionpage-rpc'
-import { liveDeviceSessions, registerDeviceSessionsRetry, updateDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { liveDeviceSessions, registerDeviceSessionsRetry, updateDeviceSessions, type DeviceSessions } from '@/session/shared/remote-sessions/session-directory'
 import { readCachedSessionList, writeCachedSessionList } from '@/session/shared/remote-sessions/session-list-cache'
 import { reconnectDelayMs } from '@/session/shared/remote-reconnect'
 import { getCurrentAuthUserId } from '@/lib/supabase'
@@ -37,7 +37,7 @@ async function readLocalPhoneSessions(deviceId: string): Promise<SessionpageSess
 
 type PhoneDirectorySyncState = { stopped: boolean; received: boolean }
 
-function publishCachedPhoneDirectory(deviceId: string, stored: SessionpageSessionsListResult) {
+function publishCachedPhoneDirectory(deviceId: string, stored: Pick<DeviceSessions, 'projects' | 'sessions'>) {
   const current = liveDeviceSessions()[deviceId]
   updateDeviceSessions(deviceId, { ...stored, cached: true, loading: current?.loading ?? false, error: current?.error ?? null })
 }
