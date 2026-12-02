@@ -7,4 +7,3 @@ layer contract-imports-neutral apps/desktop/src/session/shared/extensions/progra
 layer contract-imports-neutral apps/desktop/src/session/shared/extensions/program-confinement.ts -> url
 layer contract-imports-neutral apps/desktop/src/session/shared/extensions/release/release-contract.mjs -> crypto
 layer contract-imports-neutral apps/desktop/src/session/shared/platform-model-labels.ts -> apps/desktop/src/session/renderer/lib/platform-model-labels.ts
-layer contract-imports-neutral apps/desktop/src/session/shared/session-menu.ts -> apps/desktop/src/session/renderer/lib/session-menu.ts
