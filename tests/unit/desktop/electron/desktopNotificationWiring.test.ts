@@ -5,15 +5,17 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AppNotification, ShowAppNotificationResult } from '../../../../apps/desktop/electron/app-notification-host'
 import { MAIN_UI_EVENTS } from '../../../../apps/desktop/shared/main-ui-events'
 
-const entry = new URL('../../../../apps/desktop/electron/main.ts', import.meta.url)
-const source = ts.createSourceFile('main.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
-const declarations = source.statements.filter(statement => ts.isFunctionDeclaration(statement) &&
-  (statement.name?.text === 'showAppNotification' || statement.name?.text === 'clickNotification'))
-if (declarations.length !== 2) throw new Error('Missing desktop notification declarations')
-const { outputText } = ts.transpileModule(
-  declarations.map(statement => statement.getText(source)).join('\n') + '\nshowAppNotification',
-  { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
-)
+const entry = new URL('../../../../apps/desktop/electron/notification-host-ports.ts', import.meta.url)
+const source = ts.createSourceFile('notification-host-ports.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
+const factory = source.statements.find(statement =>
+  ts.isFunctionDeclaration(statement) && statement.name?.text === 'createDesktopNotificationPorts')
+if (!factory) throw new Error('Missing desktop notification port factory')
+const { outputText } = ts.transpileModule(factory.getText(source) + `
+createDesktopNotificationPorts({
+  getMainWindow: () => mainWindow, notificationGate, isTestMode: IS_TEST_MODE, notificationLogger, sendUiEvent,
+}).showAppNotification`, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022 },
+})
 
 function setup() {
   const outcome = { success: true, displayed: false }

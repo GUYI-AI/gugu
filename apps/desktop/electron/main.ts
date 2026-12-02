@@ -348,7 +348,8 @@ import './session-test-hooks' // load order only: used by ./sessionpage-ready-st
 import './session-message-routing' // load order only: used by ./sessionpage-ready-stages
 import { buildDeviceActionsRuntime } from './device-actions-runtime-host'
 import { getDesktopClosureHost, createDesktopClosureV2Host, createAccountClosureV2Recovery, createDesktopClosureAuthMutation } from './account-closure-host'
-import { createDesktopNotificationGate, createNativeAppNotifications, showAppNotification as showAppNotificationWith, type AppNotification, type ShowAppNotificationResult } from './app-notification-host'
+import { createDesktopNotificationGate, createNativeAppNotifications } from './app-notification-host'
+import { createDesktopNotificationPorts } from './notification-host-ports'
 import './sessionpage-platform-recovery-host' // load order only: used by ./sessionpage-ready-stages
 import './sessionpage-platform-boot' // load order only: used by ./sessionpage-ready-stages
 import { createSessionAgentRosterHost } from './sessionpage/session-agent-roster-host'
@@ -814,6 +815,13 @@ installSessionBackendRecovery(() => sessionLifeBooted ? bootedSessionLife() : nu
 
 handleShellChannel(SESSIONPAGE_SESSION_RELOAD_CHANNEL, createSessionReloadHandler(loadEmdashBridge))
 
+const { showAppNotification } = createDesktopNotificationPorts({
+  getMainWindow: () => mainWindow,
+  notificationGate,
+  isTestMode: IS_TEST_MODE,
+  notificationLogger,
+  sendUiEvent,
+})
 registerClipboardNotificationIpcHandlers({ showAppNotification })
 // #5906 —— 登录态的变化是**事件**,设备 runtime 靠它当场重新确立 owner 边界 / 订上命令 wake / 登出时撤订阅。
 // 宿主不再有 2 秒一轮的 tick 去「碰巧发现」登录了;不通知的话,要等一个对账周期(30 s)设备才跟上。
@@ -1016,21 +1024,6 @@ function downloadUpdate(): void {
 
 function installUpdate(): Promise<void> {
   return updateHost.installUpdate()
-}
-
-function showAppNotification(params: unknown): Promise<ShowAppNotificationResult> {
-  return showAppNotificationWith(params, {
-    notificationGate,
-    isTestMode: IS_TEST_MODE,
-    clickNotification,
-    notificationLogger,
-  })
-}
-
-function clickNotification(notification: AppNotification): void {
-  mainWindow?.show()
-  mainWindow?.focus()
-  sendUiEvent(MAIN_UI_EVENTS.notificationClicked, { chatId: notification.chatId })
 }
 
 app.setAboutPanelOptions({
