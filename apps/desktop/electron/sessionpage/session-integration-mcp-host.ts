@@ -21,8 +21,7 @@ export function installSessionIntegrationMcp({ getAuthProvider, persistence, log
   async function serversFor(grantKey: string, subjectId: string): Promise<AcpMcpServer[]> {
     if (!getAuthProvider()) return []
     try {
-      const entries = await connectedSessionIntegrations()
-      const integrations = entries.map(entry => entry.integrationId)
+      const integrations = (await connectedSessionIntegrations()).map(entry => entry.integrationId)
       logger.info({ grantKey, integrations }, 'integrations available to this session')
       const { userId } = await readAuth()
       return await buildIntegrationBridge(ensureHost(), grantKey, userId, subjectId, async () => {

@@ -37,8 +37,7 @@ export function providerEnv(input: AcpStartInput): Record<string, string> {
 const sessionMcpServers = (input: AcpStartInput) => (input.mcpServers ?? []) as NewSessionRequest['mcpServers'];
 
 export function buildNewSessionRequest(deps: SetupRequestDeps, input: AcpStartInput, connection: SetupConnection): NewSessionRequest {
-  const { _meta } = sessionOpenMeta(input);
-  const meta = { ..._meta, ...initialConfigMeta(deps, input, connection) };
+  const meta = { ...sessionOpenMeta(input)._meta, ...initialConfigMeta(deps, input, connection) };
   return {
     cwd: input.cwd,
     mcpServers: sessionMcpServers(input),

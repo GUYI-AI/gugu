@@ -105,16 +105,17 @@ export const customModelRouteSchema = z.object({
 });
 export type CustomModelRoute = z.infer<typeof customModelRouteSchema>;
 
+const modelEntriesSchema = z.array(customModelEntrySchema).max(200)
+  .refine(entries => new Set(entries.map(({ id }) => id)).size === entries.length, 'Model IDs must be unique');
+
 export const customModelMetaSchema = z.object({
   apiUrl: modelEndpointSchema.shape.baseUrl.optional(),
   preset: z.string().nullable(),
   endpoints: z.array(modelEndpointSchema).min(1).max(4)
     .refine((entries) => new Set(entries.map(({ protocol }) => protocol)).size === entries.length, 'Use one address per protocol'),
-  models: z.array(customModelEntrySchema).max(200)
-    .refine((entries) => new Set(entries.map(({ id }) => id)).size === entries.length, 'Model IDs must be unique'),
+  models: modelEntriesSchema,
   // Keep per-model settings when a model is switched off. Runtime pickers read only `models`.
-  disabledModels: z.array(customModelEntrySchema).max(200)
-    .refine(entries => new Set(entries.map(({ id }) => id)).size === entries.length, 'Model IDs must be unique').optional(),
+  disabledModels: modelEntriesSchema.optional(),
   routes: z.array(customModelRouteSchema).max(100)
     .refine((routes) => new Set(routes.map(({ id }) => id)).size === routes.length, 'Route IDs must be unique').optional(),
   /** The protocol the person picked for a harness (harness id → protocol); a harness not named here takes `matchCustomModel`'s order. */
@@ -337,9 +338,7 @@ function selectCustomEndpoint(
 
 /** Resolve only within the provider addressing reported by this running custom session. */
 export function customModelRuntimeOption(ref: CustomModelRef, modelId: string, selected: string | null | undefined, advertised: readonly string[]): string | undefined {
-  if (ref.modelId && selected?.endsWith(`/${ref.modelId}`)) {
-    const candidate = selected.slice(0, -ref.modelId.length) + modelId;
-    return advertised.includes(candidate) ? candidate : undefined;
-  }
-  return advertised.includes(modelId) ? modelId : undefined;
+  const candidate = ref.modelId && selected?.endsWith(`/${ref.modelId}`)
+    ? selected.slice(0, -ref.modelId.length) + modelId : modelId;
+  return advertised.includes(candidate) ? candidate : undefined;
 }

@@ -45,14 +45,12 @@ export class ExtensionGuestBinding {
     // pages have their own queue, so a slow page cannot hold up its neighbours.
     const work = guest.tail.then(async () => {
       if (this.guest !== guest) return null;
-      const previous = guest.target;
-      if (previous && sameTarget(previous, target)) {
-        return { success: true, webContentsId: guest.webContentsId };
-      }
-      const reply = await (previous ? this.dispatch.retarget : this.dispatch.bind)(guest.webContentsId, target);
+      const { target: previous, webContentsId } = guest;
+      if (previous && sameTarget(previous, target)) return { success: true, webContentsId };
+      const reply = await (previous ? this.dispatch.retarget : this.dispatch.bind)(webContentsId, target);
       if (this.guest !== guest) return null;
       if (reply.success) guest.target = { tabId: target.tabId, workspace: target.workspace, conversation: target.conversation, itemId: target.itemId, snapshot: target.snapshot, filePath: target.filePath, widget: target.widget, viewState: target.viewState, navigation: target.navigation };
-      return { ...reply, webContentsId: guest.webContentsId };
+      return { ...reply, webContentsId };
     });
     guest.tail = work.catch(() => undefined);
     return work;
