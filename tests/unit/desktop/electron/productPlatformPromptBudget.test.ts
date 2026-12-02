@@ -20,6 +20,16 @@ describe('GUGU platform prompt budget', () => {
     expect(estimatePromptTokens(GUGU_TERMINAL_PLATFORM_BLOCK)).toBeLessThanOrEqual(GUGU_PLATFORM_PROMPT_TOKEN_BUDGET)
   })
 
+  it.each([
+    ['panel', GUGU_PLATFORM_BLOCK],
+    ['terminal', GUGU_TERMINAL_PLATFORM_BLOCK],
+  ])('puts the unchanged inline HTML guidance first in the %s voice section', (_surface, block) => {
+    const guidance = '- html-render is a one-off visual inside the message: a short progress table, a comparison, a few numbers, a small chart. Use it whenever it reads faster than text. Anything the reader will keep, reopen or edit is a file, not a render.'
+    const voice = block.match(/<gugu_voice>\n([\s\S]*?)\n<\/gugu_voice>/)?.[1]
+    expect(voice?.split('\n')[0]).toBe(guidance)
+    expect(block.split(guidance)).toHaveLength(2)
+  })
+
   it('a terminal session differs only in how the owner is answered', () => {
     expect(GUGU_TERMINAL_PLATFORM_BLOCK.replace(/^- Your owner reads this terminal.*$/m, GUGU_OWNER_DM_TRANSPORT)).toBe(GUGU_PLATFORM_BLOCK)
   })

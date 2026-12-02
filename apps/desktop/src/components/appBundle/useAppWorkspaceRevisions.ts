@@ -11,6 +11,7 @@ import { rpc } from '../../session/renderer/lib/ipc'
 import { fetchInstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import { HERE_HOST } from '../appSlot/hereHost'
 import { openFileIds, updateFileNames } from '../../session/renderer/features/chats/chat-tabs/chat-layouts'
+import { chatFileMetadata } from '../../lib/fileMetadataReplica'
 
 const log = rendererLogger('chat/extension-workspace-revisions')
 
@@ -30,6 +31,8 @@ export function useAppWorkspaceRevisions(): void {
     const workspace = subscribeAccountRevision('workspace_changed', async (operations) => {
       const changes = readWorkspaceChanges(operations.map((operation) => operation.payload))
       if (changes.length === 0) return
+      // Only current-file entries follow workspace changes. Explicit snapshots remain immutable.
+      for (const { itemIds } of changes) for (const id of itemIds) void chatFileMetadata.refresh(id, null)
       if (platform.capabilities.agentRuntime) void rpc.extensions.groupWorkspaceChanged({ changes }).catch((error: unknown) => {
         log.warn({ error: error instanceof Error ? error.message : String(error) }, 'telling App pages their group workspace changed failed')
       })
