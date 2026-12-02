@@ -31,6 +31,17 @@ type ReceiptMetadata = {
   delivery?: SessionMessageDelivery;
 };
 
+function acceptedReceiptInput(
+  input: InputAdmissionPayload,
+  receipt: NonNullable<ReturnType<typeof readAcceptedMessage>>,
+): 'accepted' | 'uncertain' {
+  if (receipt.sessionId !== input.conversationId || receipt.sender !== 'user') return 'uncertain';
+  const metadata: ReceiptMetadata | null = receipt.metadata ? JSON.parse(receipt.metadata) : null;
+  if (metadata?.kind !== 'ordinary-message' && metadata?.kind !== 'session-direct') return 'uncertain';
+  const original = metadata.sourceInput ?? { text: receipt.content, files: metadata.delivery?.files, attachments: metadata.delivery?.attachments, annotations: metadata.delivery?.annotations };
+  return sameInput(input, { ...input, ...original, steerIfBusy: metadata.delivery?.steerIfBusy }) ? 'accepted' : 'uncertain';
+}
+
 /** A lost ACK cannot undo custody. Check the original receipt before refusing a replay. */
 export function priorInputAdmission(input: InputAdmissionPayload): 'accepted' | 'uncertain' | null {
   if (!input.clientMessageId) return null;
@@ -39,11 +50,7 @@ export function priorInputAdmission(input: InputAdmissionPayload): 'accepted' | 
     files: fork.message.delivery?.files, attachments: fork.message.delivery?.attachments, annotations: fork.message.delivery?.annotations, steerIfBusy: fork.message.delivery?.steerIfBusy }) ? 'accepted' : 'uncertain';
   const receipt = readAcceptedMessage(input.clientMessageId);
   if (!receipt) return null;
-  if (receipt.sessionId !== input.conversationId || receipt.sender !== 'user') return 'uncertain';
-  const metadata: ReceiptMetadata | null = receipt.metadata ? JSON.parse(receipt.metadata) : null;
-  if (metadata?.kind !== 'ordinary-message' && metadata?.kind !== 'session-direct') return 'uncertain';
-  const original = metadata.sourceInput ?? { text: receipt.content, files: metadata.delivery?.files, attachments: metadata.delivery?.attachments, annotations: metadata.delivery?.annotations };
-  return sameInput(input, { ...input, ...original, steerIfBusy: metadata.delivery?.steerIfBusy }) ? 'accepted' : 'uncertain';
+  return acceptedReceiptInput(input, receipt);
 }
 
 /** Creation recovery must read durable ownership, not an in-memory fork or a caller reply. */
