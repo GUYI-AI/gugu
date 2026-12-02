@@ -1,5 +1,5 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import type { MessageStore, ImMessageBatch, ImMessagePage, ImMessagePageResult, ImMessageWrite } from '../../session/shared/core/im-messages'
+import type { MessageStore, ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessagePageResult, ImMessageWrite } from '../../session/shared/core/im-messages'
 import type { imMessagesController } from '../../../electron/session/main/core/im-messages/controller'
 import { createRPCClient } from '../../session/shared/lib/ipc/rpc'
 import { desktopIpc } from '../../platform/desktopIpc'
@@ -36,8 +36,8 @@ export async function retireClosedMessageAccount(accountId: string): Promise<voi
 
 /** Read-only access cannot acquire either renderer write method. */
 export function localMessageQueries(): Omit<MessageStore, 'ingest' | 'clearAccount'> {
-  const { windows, page, throughRevision } = store()
-  return { windows, page, throughRevision }
+  const { windows, page, throughRevision, coverage } = store()
+  return { windows, page, throughRevision, coverage }
 }
 
 export function initializeMessages(accountId: string): void {
@@ -94,11 +94,29 @@ export function readMessagePage(accountId: string, page: ImMessagePage): Promise
   return store().page(accountId, page)
 }
 
-export async function ingestMessagePage(accountId: string, rows: MessageItem[], chatId: string,
-  limit: number, beforeSeq?: number, afterSeq?: number, threadRootId: string | null = null, rawCount = rows.length): Promise<void> {
+export function readMessageCoverage(accountId: string, chatId: string): Promise<ImMessageCoverage> {
+  return store().coverage(accountId, chatId)
+}
+
+/**
+ * The number the conversation is held to here: its stored ranges' newest (@@@range-ev). Read before a page is asked for,
+ * it is what that page is as of: the server answers at least that, and every later event still reaches the store.
+ */
+export async function heldMessageEv(accountId: string, chatId: string): Promise<number> {
+  return Math.max(0, ...(await readMessageCoverage(accountId, chatId)).ranges.map(range => range.ev))
+}
+
+/**
+ * `ev`: heldMessageEv read before the page was asked for. Answers the page as the store holds it: a row it kept newer
+ * (its channel delivered a later change) or refused (deleted meanwhile) is shown as stored, not as the page read it.
+ */
+export async function ingestMessagePage(accountId: string, rows: MessageItem[], ev: number, chatId: string,
+  limit: number, beforeSeq?: number, afterSeq?: number, threadRootId: string | null = null, rawCount = rows.length): Promise<MessageItem[]> {
   const fromSeq = afterSeq !== undefined ? afterSeq + 1 : rawCount < limit ? 1 : rows[0]?.seq
   const toSeq = beforeSeq !== undefined ? beforeSeq - 1 : rows[rows.length - 1]?.seq
-  await ingestMessages(accountId, { writes: rows.map(message => ({ type: 'put', message })), revisions: [],
+  const applied = await ingestMessages(accountId, { writes: rows.map(message => ({ type: 'put', message })), revisions: [],
     ranges: fromSeq !== undefined && toSeq !== undefined && fromSeq <= toSeq
-      ? [{ chatId, threadRootId, fromSeq, toSeq }] : [] })
+      ? [{ chatId, threadRootId, fromSeq, toSeq, ev }] : [] })
+  const stored = new Map(applied.flatMap(write => write.type === 'put' ? [[write.message.id, write.message] as const] : []))
+  return rows.flatMap(row => stored.get(row.id) ?? [])
 }

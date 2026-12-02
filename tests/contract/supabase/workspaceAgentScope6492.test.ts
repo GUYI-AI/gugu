@@ -235,7 +235,7 @@ describe('topic resources use the source container through the real App SDK and 
     expect((await files.groupFiles(w.group, { asAgent: w.agent })).map((entry) => entry.id)).toContain(made.id)
   })
 
-  it.each(['group', 'dm', 'ai'] as const)('%s topics create/list/open the source file, and reject another source', async (kind) => {
+  it.each(['group', 'dm'] as const)('%s topics create/list/open the source file, and reject another source', async (kind) => {
     const w = await world()
     if (kind !== 'group') {
       const dm = randomUUID()

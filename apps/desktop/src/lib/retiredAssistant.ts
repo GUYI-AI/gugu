@@ -109,7 +109,7 @@ const retiredAssistantDm = replica({
 export function useRetiredAssistantDm(assistantId: string | null): { chatId: string | null; failed: { error: string } | null } {
   // Only this chat's id: the chat list changes with every message, ❌ re-render the shell on each.
   const existing = useChatStoreSelect((store) => assistantId
-    ? store.chats.find((chat) => (chat.kind === 'dm' || chat.kind === 'ai') && chat.peer_user_id === assistantId)?.id ?? null
+    ? store.chats.find((chat) => chat.kind === 'dm' && chat.peer_user_id === assistantId)?.id ?? null
     : null)
   const reading = useReplica(retiredAssistantDm, assistantId && !existing ? [assistantId] : null)
   const chatId = existing ?? (reading.state === 'value' ? reading.value : null)

@@ -39,6 +39,9 @@ function settledCardContent(existing: MessageItem, incoming: MessageItem): Messa
 
 export function mergeMessageState(existing: MessageItem | undefined, incoming: MessageItem): MessageItem {
   if (!existing) return incoming
+  // @@@range-ev - every change to a message takes a higher event number: a row read before the one held (a page whose
+  // query ran before an edit its channel already delivered) is older in every field and changes nothing.
+  if (typeof existing.ev === 'number' && typeof incoming.ev === 'number' && incoming.ev < existing.ev) return existing
 
   const deliveryStatus = maxDeliveryStatus(existing.delivery_status, incoming.delivery_status)
   const delivered = existing.delivered || incoming.delivered || deliveryStatus !== null
