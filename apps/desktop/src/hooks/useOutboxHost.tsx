@@ -87,7 +87,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
           const phone = device && isPhoneDevice(device)
           if (remoteId && !phone) {
             const version = nativeInputVersion(remoteId, sessionId)
-            if (version !== 1 && version !== 2) throw new SessionInputFailureError({ code: 'host-not-ready' })
+            if (![1, 2].some(supported => supported === version)) throw new SessionInputFailureError({ code: 'host-not-ready' })
           }
           const extras = (['files', 'attachments', 'annotations'] as const)
             .filter(key => input[key]?.length).map(key => [key, input[key]])
