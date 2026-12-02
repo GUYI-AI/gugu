@@ -6,7 +6,7 @@ import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { messageForUser } from '@/lib/userFacingError';
 import { AlertCircle, Check, Copy, ExternalLink } from '@/lib/icons'
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useToast } from '@renderer/lib/hooks/use-toast';
 import { LibraryHostDialogStatus, LibraryHostFieldset, LibraryHostScope } from '@renderer/features/library/library-host-scope';
 import { useLibraryHost, type LibraryHost } from '@renderer/features/library/library-host';
@@ -49,72 +49,12 @@ export function GithubDeviceFlowModal({ host, ...props }: GithubDeviceFlowModalP
   );
 }
 
-function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubDeviceFlowModalProps, 'host'>) {
-  const { toast } = useToast();
-  const { translate } = useSessionMessages();
-  const library = useLibraryHost();
-  const events = library.github;
-  const cancelGithubConnect = useCallback(() => {
-    if (library.remote || library.connectionMetadataExpected) void library.github.authCancel();
-    else cancelLocalGithubConnect();
-  }, [library]);
+type DeviceFlowModalCallbacks = Omit<GithubDeviceFlowModalProps, 'host'>;
+type Translate = ReturnType<typeof useSessionMessages>['translate'];
+type Toast = ReturnType<typeof useToast>['toast'];
 
-  // Presentational state - updated via IPC events from main process
-  const [userCode, setUserCode] = useState<string>('');
-  const [verificationUri, setVerificationUri] = useState<string>('');
-  const [timeRemaining, setTimeRemaining] = useState<number>(900);
+function useDeviceCodeCopy(toast: Toast, translate: Translate) {
   const [copied, setCopied] = useState(false);
-  const [success, setSuccess] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [user, setUser] = useState<GitHubUser | null>(null);
-  const [browserOpening, setBrowserOpening] = useState(false);
-  const [browserOpenCountdown, setBrowserOpenCountdown] = useState(3);
-
-  const countdownIntervalRef = useRef<NodeJS.Timeout | null>(null);
-  const hasAutocopied = useRef(false);
-  const hasOpenedBrowser = useRef(false);
-  const authSucceededRef = useRef(false);
-
-  // Cancel the auth flow if the modal is dismissed before auth completes
-  useEffect(() => {
-    return () => {
-      if (!authSucceededRef.current) {
-        cancelGithubConnect();
-      }
-    };
-  }, [cancelGithubConnect]);
-
-  // Countdown timer for code expiration
-  useEffect(() => {
-    if (success || error) return;
-
-    countdownIntervalRef.current = setInterval(() => {
-      setTimeRemaining((prev) => {
-        if (prev <= 1) {
-          setError(translate('github.deviceExpired'));
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => {
-      if (countdownIntervalRef.current) {
-        clearInterval(countdownIntervalRef.current);
-        countdownIntervalRef.current = null;
-      }
-    };
-  }, [success, error, translate]);
-
-  // Reset state on mount (new auth flow)
-  useEffect(() => {
-    setSuccess(false);
-    setError(null);
-    setUser(null);
-    setCopied(false);
-    hasAutocopied.current = false;
-    hasOpenedBrowser.current = false;
-  }, []);
 
   const copyToClipboard = useCallback(
     async (code: string, isAutomatic = false) => {
@@ -144,6 +84,146 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
     },
     [toast, translate]
   );
+
+  return { copied, setCopied, copyToClipboard };
+}
+
+function useDeviceCodeExpiration(
+  success: boolean,
+  error: string | null,
+  translate: Translate,
+  setTimeRemaining: Dispatch<SetStateAction<number>>,
+  setError: (error: string) => void,
+) {
+  const countdownIntervalRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Countdown timer for code expiration
+  useEffect(() => {
+    if (success || error) return;
+
+    countdownIntervalRef.current = setInterval(() => {
+      setTimeRemaining((prev) => {
+        if (prev <= 1) {
+          setError(translate('github.deviceExpired'));
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => {
+      if (countdownIntervalRef.current) {
+        clearInterval(countdownIntervalRef.current);
+        countdownIntervalRef.current = null;
+      }
+    };
+  }, [success, error, translate, setTimeRemaining, setError]);
+}
+
+function useDeviceFlowShortcuts(
+  copyToClipboard: (code: string) => Promise<void>,
+  openGitHub: () => void,
+  userCode: string,
+) {
+  // Keyboard shortcuts (Escape is handled by DialogContent's onEscapeKeyDown)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'c') {
+        e.preventDefault();
+        void copyToClipboard(userCode);
+      } else if (e.key === 'Enter') {
+        openGitHub();
+      } else if ((e.metaKey || e.ctrlKey) && e.key === 'r') {
+        e.preventDefault();
+        openGitHub();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [copyToClipboard, openGitHub, userCode]);
+}
+
+function reportDeviceFlowError(
+  data: NonNullable<typeof githubAuthErrorChannel['_data']>,
+  { connectionMetadataExpected, ownerId, onError, onClose, setError, toast }:
+    Pick<DeviceFlowModalCallbacks, 'onError' | 'onClose'> & {
+      connectionMetadataExpected: LibraryHost['connectionMetadataExpected'];
+      ownerId: string | undefined;
+      setError: (error: string) => void;
+      toast: Toast;
+    },
+) {
+  if (connectionMetadataExpected) {
+    if (data.error !== 'connection_application_busy') {
+      notify({
+        key: `connections-action:${ownerId}:github`,
+        tier: 'error',
+        title: i18n.t('connections:connectFailed', { name: 'GitHub' }),
+      });
+    }
+    onError?.(data.error);
+    onClose();
+    return;
+  }
+  setError(messageForUser(data.message || data.error));
+
+  if (onError) {
+    onError(data.error);
+  }
+
+  toast({
+    title: translateSessionMessage('github.authFailed'),
+    description: messageForUser(data.message || data.error),
+    variant: 'destructive',
+  });
+}
+
+function useGithubDeviceFlow({ onSuccess, onClose, onError }: DeviceFlowModalCallbacks) {
+  const { toast } = useToast();
+  const { translate } = useSessionMessages();
+  const library = useLibraryHost();
+  const events = library.github;
+  const cancelGithubConnect = useCallback(() => {
+    if (library.remote || library.connectionMetadataExpected) void library.github.authCancel();
+    else cancelLocalGithubConnect();
+  }, [library]);
+
+  // Presentational state - updated via IPC events from main process
+  const [userCode, setUserCode] = useState<string>('');
+  const [verificationUri, setVerificationUri] = useState<string>('');
+  const [timeRemaining, setTimeRemaining] = useState<number>(900);
+  const { copied, setCopied, copyToClipboard } = useDeviceCodeCopy(toast, translate);
+  const [success, setSuccess] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [user, setUser] = useState<GitHubUser | null>(null);
+  const [browserOpening, setBrowserOpening] = useState(false);
+  const [browserOpenCountdown, setBrowserOpenCountdown] = useState(3);
+
+  const hasAutocopied = useRef(false);
+  const hasOpenedBrowser = useRef(false);
+  const authSucceededRef = useRef(false);
+
+  // Cancel the auth flow if the modal is dismissed before auth completes
+  useEffect(() => {
+    return () => {
+      if (!authSucceededRef.current) {
+        cancelGithubConnect();
+      }
+    };
+  }, [cancelGithubConnect]);
+
+  useDeviceCodeExpiration(success, error, translate, setTimeRemaining, setError);
+
+  // Reset state on mount (new auth flow)
+  useEffect(() => {
+    setSuccess(false);
+    setError(null);
+    setUser(null);
+    setCopied(false);
+    hasAutocopied.current = false;
+    hasOpenedBrowser.current = false;
+  }, []);
 
   const openGitHub = useCallback(() => {
     if (verificationUri) {
@@ -199,20 +279,13 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
 
     // Auth error
     const cleanupError = events.onEvent(githubAuthErrorChannel, (data) => {
-      if (library.connectionMetadataExpected) {
-        if (data.error !== 'connection_application_busy') notify({ key: `connections-action:${library.connectionMetadata?.ownerId}:github`,tier: 'error',title: i18n.t('connections:connectFailed',{ name: 'GitHub' }) });
-        onError?.(data.error); onClose(); return;
-      }
-      setError(messageForUser(data.message || data.error));
-
-      if (onError) {
-        onError(data.error);
-      }
-
-      toast({
-        title: translateSessionMessage('github.authFailed'),
-        description: messageForUser(data.message || data.error),
-        variant: 'destructive',
+      reportDeviceFlowError(data, {
+        connectionMetadataExpected: library.connectionMetadataExpected,
+        ownerId: library.connectionMetadata?.ownerId,
+        onError,
+        onClose,
+        setError,
+        toast,
       });
     });
 
@@ -224,34 +297,27 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
     };
   }, [copyToClipboard, events, onError, onSuccess, toast,library.connectionMetadataExpected,library.connectionMetadata?.ownerId,onClose]);
 
-  const handleClose = () => {
-    onClose();
+  useDeviceFlowShortcuts(copyToClipboard, openGitHub, userCode);
+
+  return {
+    translate, userCode, verificationUri, timeRemaining, copied, success, error, user,
+    browserOpening, browserOpenCountdown, copyToClipboard, openGitHub,
   };
+}
 
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins}:${secs.toString().padStart(2, '0')}`;
-  };
+function formatTime(seconds: number) {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
 
-  // Keyboard shortcuts (Escape is handled by DialogContent's onEscapeKeyDown)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'c') {
-        e.preventDefault();
-        void copyToClipboard(userCode);
-      } else if (e.key === 'Enter') {
-        openGitHub();
-      } else if ((e.metaKey || e.ctrlKey) && e.key === 'r') {
-        e.preventDefault();
-        openGitHub();
-      }
-    };
+function GithubDeviceFlowModalBody(props: DeviceFlowModalCallbacks) {
+  const {
+    translate, userCode, verificationUri, timeRemaining, copied, success, error, user,
+    browserOpening, browserOpenCountdown, copyToClipboard, openGitHub,
+  } = useGithubDeviceFlow(props);
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [copyToClipboard, openGitHub, userCode]);
-
+  const handleClose = () => { props.onClose(); };
   const title = success ? translate('github.deviceConnected') : error ? translate('github.deviceFailed') : translate('github.deviceAuthorize');
 
   return (
