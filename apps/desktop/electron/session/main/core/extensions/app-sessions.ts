@@ -1,10 +1,8 @@
 import { isAbsolute, resolve } from 'node:path';
 import { canonicalPath } from '@gugu/session-core/files';
 import { gitErrorMessage, isNotRepositoryInspectionError } from '@gugu/session-core/git';
-import { and, eq } from 'drizzle-orm';
 import { TRANSCRIPT_SOURCE_IDS, type TranscriptSource } from '@gugu/core/shared/types/transcripts';
-import { db } from '@main/db/client';
-import { projectRemotes, projects, sessions } from '@main/db/schema';
+import { sessionExtensionServices } from '../session-extension-services';
 import { getLocalSessionSource } from '@main/core/session-import/host-source';
 import { createLocalGroupOf } from '@main/core/session-history/local-session-group';
 import { findRepoRoot } from '@main/core/session-history/repo-root';
@@ -43,12 +41,9 @@ export async function indexSessionsForApp(args: Record<string, unknown>): Promis
       cwd = root.path;
     }
   }
-  const [page, sessionProjects, registeredRemotes] = await Promise.all([
+  const [page, [sessionProjects, registeredRemotes]] = await Promise.all([
     getLocalSessionSource().list({ engine: source, cwd, offset, limit }),
-    db.select({ projectId: sessions.projectId, projectPath: projects.path, projectName: projects.name })
-      .from(sessions).innerJoin(projects, eq(projects.id, sessions.projectId)),
-    db.select({ path: projects.path, url: projectRemotes.remoteUrl }).from(projects)
-      .leftJoin(projectRemotes, and(eq(projectRemotes.projectId, projects.id), eq(projectRemotes.remoteName, 'origin'))),
+    sessionExtensionServices.sessionIndexFacts(),
   ]);
   const localGroupOf = createLocalGroupOf(sessionProjects);
   const remotes = new Map<string, string | null>(registeredRemotes.map(({ path, url }) => [path, url]));

@@ -4,10 +4,7 @@ import { agentIdsBySession } from '@main/core/sessionpage/sessionpage-session-ag
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
-import { db } from '@main/db/client';
-import { sessions } from '@main/db/schema';
 import { sessionExtensionServices as sessionServices } from '../session-extension-services';
-import { eq } from 'drizzle-orm';
 import { sessionModelLabel, sessionPlatformModel } from '@main/core/sessions/platform-model-selection';
 import { sessionModelFromDecision } from '@main/core/sessions/session-model-fact';
 import { refuseItself } from '@main/core/sessions/utils';
@@ -113,7 +110,7 @@ export async function listAgentsForExtension(
   }));
   // Its model as `session_spawn` / `spawnAgent` take it back (`spawn_model_id`): a Gugu model's `platform:<id>`, else
   // the harness's own; null when the session never chose one. 只有本机的行读得到。
-  const harnessModels = new Map((await db.select({ id: sessions.id, config: sessions.config }).from(sessions)).map((row) => [row.id, row.config?.model ?? null]));
+  const harnessModels = await sessionServices.agentModels();
   // A Gugu model's name as the model menu shows it, kept with the session's decision (read once per session and model).
   const models = new Map(await Promise.all(here.map(async ({ session: { conversationId: id, harness, runtime } }) => {
     const decision = await sessionPlatformModel(id);
@@ -217,7 +214,7 @@ export async function readAgentHistoryForExtension(options: {
 }): Promise<ExtensionAgentHistoryPage> {
   const sessionId = options.visibleAgents.get(options.agentId);
   if (!sessionId) throw notVisible(options.agentId);
-  const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId));
+  const row = await sessionServices.agentRecord(sessionId);
   if (!row) throw notVisible(options.agentId);
 
   const { recordHistoryPage } = await import('@main/core/session-timeline/service');
@@ -305,7 +302,7 @@ export async function stopAgentForExtension(options: {
   const sessionId = options.visibleAgents.get(options.agentId);
   if (!sessionId) throw notVisible(options.agentId);
   refuseItself('stop', sessionId, options.bySession);
-  const [row] = await db.select().from(sessions).where(eq(sessions.id, sessionId));
+  const row = await sessionServices.agentRecord(sessionId);
   if (!row) throw notVisible(options.agentId);
 
   if (row.runtime === 'acp') {

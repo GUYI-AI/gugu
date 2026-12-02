@@ -1,26 +1,15 @@
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import fs from 'node:fs/promises';
 import type { CanonicalPath } from '@gugu/session-core/files';
-import { eq } from 'drizzle-orm';
-import { db } from '@main/db/client';
-import { sessions } from '@main/db/schema';
+import { sessionExtensionServices } from '../session-extension-services';
 import { persistedWorkspacePath } from '@main/core/projects/utils';
 import { sessionModelLabel, sessionPlatformModel } from '@main/core/sessions/platform-model-selection';
 import { sessionModelFromDecision } from '@main/core/sessions/session-model-fact';
 import { knownSessionName } from '@main/core/sessions/session-name';
 
 /**
- * #6615 问题 11 What an extension program is told about the agent session that called it, beyond who
- * (`gugu/agent`): which session it is, and where its working copy is.
- *
- * Why: a program runs with the bundle as its working directory and used to learn nothing about the
- * caller's project, while the same call from the extension's own page already carried `gugu/sessionId`.
- * W-21 measured both harnesses stuck on it — one relayed the path through its page's data folder, the
- * other invented a `GUGU_PROJECT_DIR` variable that does not exist.
- *
- * Read on every call, not frozen at session start: the working copy is the session's own record (`workspaces.path`),
- * whether or not anything has opened it since this computer started. `workspaceRoot` is null when there is no such
- * folder on this computer — said, not guessed.
+ * #6615 问题 11: An App program runs in its bundle. Its caller's session and working copy come from
+ * the current session record on each call. `workspaceRoot` is null if that folder is absent here.
  */
 interface AgentSessionContext {
   sessionId: string;
@@ -49,11 +38,7 @@ const isFolder = (path: string) => fs.stat(path).then((found) => found.isDirecto
  * for an App tool call's `_meta` and for every `gugu.files` call naming `{ session }` (真源原则 13). Null: no such session here.
  */
 export async function agentSessionContext(agentId: string): Promise<AgentSessionContext | null> {
-  const [session] = await db
-    .select({ workspaceId: sessions.workspaceId, projectId: sessions.projectId, config: sessions.config, provider: sessions.provider, runtime: sessions.runtime })
-    .from(sessions)
-    .where(eq(sessions.id, agentId))
-    .limit(1);
+  const session = await sessionExtensionServices.agentRecord(agentId);
   if (!session) return null;
   const recorded = session.workspaceId ? persistedWorkspacePath(session.workspaceId) : null;
   const workspaceRoot = recorded && (await isFolder(recorded)) ? recorded : null;
