@@ -309,8 +309,8 @@ async function collect(home: ResolvedAgentHome, options: CollectOptions = {}) {
         const reason = linkedSourceIssue(root, input, home, inputStat);
         if (reason) { issues.push({ path, reason }); return; }
       }
-      if (!wholeTree && inputStat.size > FILE_LIMIT) { issues.push({ path, reason: 'tooLarge' }); return; }
-      if (wholeTree && stat.size > FILE_LIMIT) {
+      if (inputStat.size > FILE_LIMIT) {
+        if (!wholeTree) { issues.push({ path, reason: 'tooLarge' }); return; }
         const digest = await streamImportFile(full, undefined, undefined, boundary, options.signal);
         for (const entry of file.selected) {
           const item = { ...itemMetadata(path, stat, entry), hash: digest, count: 1, mcpCount: 0,
