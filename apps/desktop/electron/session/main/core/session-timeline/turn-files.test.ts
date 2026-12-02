@@ -14,10 +14,10 @@ vi.mock('@gugu/core/cloud/deviceRuntime', () => ({ readCachedDeviceId: mocks.dev
 
 const { turnFileText, prefetchFiles } = await import('./turn-files');
 
-const doc: TurnFileRef = { itemId: 'item-doc', version: 2, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 12, path: '/Users/me/brief.txt' };
-const png: TurnFileRef = { itemId: 'item-png', version: 1, name: 'shot.png', mimeType: 'image/png', sizeBytes: 3, path: '/Users/me/shot.png' };
-const heic: TurnFileRef = { itemId: 'item-heic', version: 1, name: 'shot.heic', mimeType: 'image/heic', sizeBytes: 3, path: '/Users/me/shot.heic' };
-/** A resolved, authorized handle: where the resolver says the version is kept, read by the agent of `owner`. */
+const doc: TurnFileRef = { itemId: 'item-doc', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 12, path: '/Users/me/brief.txt' };
+const png: TurnFileRef = { itemId: 'item-png', name: 'shot.png', mimeType: 'image/png', sizeBytes: 3, path: '/Users/me/shot.png' };
+const heic: TurnFileRef = { itemId: 'item-heic', name: 'shot.heic', mimeType: 'image/heic', sizeBytes: 3, path: '/Users/me/shot.heic' };
+/** A resolved, authorized handle: where the resolver says the file is kept, read by the agent of `owner`. */
 const resolved = (source: 'local' | 'managed-object', host_device_id = 'this-device') => ({
   status: 'ready' as const, revision: { source, host_device_id }, reader: { accountId: 'owner', actorId: 'agent-1' },
   dispose: vi.fn(async () => {}),
@@ -36,7 +36,7 @@ describe('turnFileText (P3 task turn attachments)', () => {
   it('a required first-input placement reads complete authorized bytes instead of trusting a local path/cache', async () => {
     const strict = { ...doc, requiredPlacement: { chatId: 'dm', sha256: 'a'.repeat(64) } };
     const handle = { ...resolved('local'), revision: { source: 'local', host_device_id: 'this-device',
-      chat_id: 'dm', item_id: doc.itemId, version: doc.version } };
+      chat_id: 'dm', item_id: doc.itemId } };
     mocks.resolveAccountFile.mockResolvedValue(handle);
     mocks.saveFileHandle.mockResolvedValue({ file_path: '/private/snapshot', read_only: true, size_bytes: 12, sha256: 'a'.repeat(64) });
     expect((await turnFileText('strict-first-input', [strict], false)).text).toContain('/private/snapshot');
@@ -47,14 +47,14 @@ describe('turnFileText (P3 task turn attachments)', () => {
   });
 
   it.each(['unavailable', 'wrong-dm', 'changed-bytes'])('a required creation file stops dispatch on %s, never returns a caption-only fallback', async kind => {
-    const handle = { ...resolved('managed-object'), revision: { chat_id: kind === 'wrong-dm' ? 'other-dm' : 'dm', item_id: doc.itemId, version: doc.version } };
+    const handle = { ...resolved('managed-object'), revision: { chat_id: kind === 'wrong-dm' ? 'other-dm' : 'dm', item_id: doc.itemId } };
     mocks.resolveAccountFile.mockResolvedValue(kind === 'unavailable' ? { status: 'gone' } : handle);
     mocks.saveFileHandle.mockResolvedValue({ file_path: '/private/snapshot', size_bytes: 12, sha256: 'b'.repeat(64) });
     await expect(turnFileText(`strict-${kind}`, [{ ...doc, requiredPlacement: { chatId: 'dm', sha256: 'a'.repeat(64) } }], false)).rejects.toThrow();
   });
 
 
-  it('prefetches as the agent and reuses the saved path for the same session, item and version', async () => {
+  it('prefetches as the agent and reuses the saved path for the same session and item', async () => {
     mocks.resolveAccountFile.mockResolvedValue(resolved('managed-object'));
     expect(await prefetchFiles({ conversationId: 'prefetched-task', files: [doc] })).toEqual([{ itemId: doc.itemId, ok: true }]);
     mocks.resolveAccountFile.mockClear();
@@ -81,21 +81,21 @@ describe('turnFileText (P3 task turn attachments)', () => {
     expect(mocks.saveFileHandle).toHaveBeenCalledTimes(2);
   });
 
-  it('reads a version from the one file store, whichever session asks', async () => {
+  it('reads a file from the one file store, whichever session asks', async () => {
     mocks.resolveAccountFile.mockImplementation(async () => resolved('managed-object'));
     await turnFileText('copy-session-a', [doc], false);
     await turnFileText('copy-session-b', [doc], false);
     expect(mocks.saveFileHandle).toHaveBeenCalledTimes(2);
   });
 
-  it('refetches a deleted prefetched path and says how to fetch it if the version is gone', async () => {
+  it('refetches a deleted prefetched path and says how to fetch it if the file is gone', async () => {
     mocks.resolveAccountFile.mockResolvedValue(resolved('managed-object'));
     await prefetchFiles({ conversationId: 'deleted-cache', files: [doc] });
     mocks.stat.mockRejectedValueOnce(Object.assign(new Error('gone'), { code: 'ENOENT' }));
     mocks.resolveAccountFile.mockResolvedValue({ status: 'gone' });
     const turn = await turnFileText('deleted-cache', [doc], false);
     expect(mocks.warn).toHaveBeenCalledWith('Task attachment could not be saved', { sessionId: 'deleted-cache', itemId: doc.itemId, reason: 'File is no longer available' });
-    expect(turn.text).toContain('[Not on this computer. To read or change it: message_download_file {file: "gugu-file://item-doc?v=2"}]');
+    expect(turn.text).toContain('[Not on this computer. To read or change it: download_file {file: "gugu-file://item-doc"}]');
   });
 
   it('reports a disabled transfer and does not cache its failed prefetch', async () => {
@@ -112,7 +112,7 @@ describe('turnFileText (P3 task turn attachments)', () => {
     mocks.resolveAccountFile.mockResolvedValue(here);
     const { text, images } = await turnFileText('task-1', [doc], true);
     expect(mocks.agentOf).toHaveBeenCalledWith('task-1', expect.anything());
-    expect(mocks.resolveAccountFile).toHaveBeenCalledWith({ id: 'item-doc' }, 'agent-1', { version: 2 });
+    expect(mocks.resolveAccountFile).toHaveBeenCalledWith({ id: 'item-doc' }, 'agent-1');
     expect(mocks.deviceId).toHaveBeenCalledWith(expect.anything(), 'owner');
     expect(here.dispose).toHaveBeenCalled();
     expect(mocks.saveFileHandle).not.toHaveBeenCalled();
@@ -147,7 +147,7 @@ describe('turnFileText (P3 task turn attachments)', () => {
     const { text, images } = await turnFileText('task-1', [png], true);
     expect(text.split('\n')[0]).toBe('[Image attached: shot.png]');
     expect(text).toContain('[Folder file gugu-file://item-png —');
-    expect(text).toContain('[Not on this computer. To read or change it: message_download_file {file: "gugu-file://item-png?v=1"}]');
+    expect(text).toContain('[Not on this computer. To read or change it: download_file {file: "gugu-file://item-png"}]');
     expect(images).toEqual([]);
   });
 
@@ -155,7 +155,7 @@ describe('turnFileText (P3 task turn attachments)', () => {
     mocks.agentOf.mockResolvedValue(null);
     const { text } = await turnFileText('task-1', [doc], true);
     expect(mocks.resolveAccountFile).not.toHaveBeenCalled();
-    expect(text).toContain('[Not on this computer. To read or change it: message_download_file {file: "gugu-file://item-doc?v=2"}]');
+    expect(text).toContain('[Not on this computer. To read or change it: download_file {file: "gugu-file://item-doc"}]');
   });
 
   it('inlines an image only for an ACP turn and only a supported image type', async () => {

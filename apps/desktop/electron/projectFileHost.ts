@@ -2,36 +2,40 @@ import { openAsBlob } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { fileRefKey, requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FileRef, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { inWorkspace, readWorkspaceChunk, streamFileRange } from './sessionpage/host-api/project-files'
-import { readProjectFile, type ProjectFileVersionLookup } from './sessionpage/sessionpage-project-groups'
+import { readProjectFile, type ProjectFileLookup } from './sessionpage/sessionpage-project-groups'
 import { nextPartBytes, SMALLEST_PART_BYTES } from '@shared/extensions/working-copy-upload'
 
 export const PROJECT_FILE_READ = 'file.read'
-/** Remote protocol 19 and later: a held version read as one stream of raw bytes. */
+/** Remote protocol 19 and later: a held file read as one stream of raw bytes. */
 export const PROJECT_FILE_STREAM = 'file.stream'
 const LINE_BUDGET_MS = 2_500
 type ReadRequest = { ref: FileRef; offset: number; length: number; etag?: string }
 type ProjectFileChunk = { revision: FileRevision; offset: number; etag: string; data: string }
 export type ProjectFileReader = (request: ReadRequest) => Promise<ProjectFileChunk>
 
-/** The host chooses the path from the version record (readProjectFile). No reader path or write operation is accepted. */
-type HeldFileDeps = { identity(): Promise<{ accountId: string; deviceId: string }>; root(projectId: string): Promise<string | null>; env?: NodeJS.ProcessEnv; later: ProjectFileVersionLookup }
-/** Only the device's own account reads its held versions; the path is the version record's, inside the project's root. */
-async function heldVersion(deps: HeldFileDeps, ref: FileRef, callerId: string) {
+/** The host chooses the path from the file record (readProjectFile). No reader path or write operation is accepted. */
+type HeldFileDeps = { identity(): Promise<{ accountId: string; deviceId: string }>; root(projectId: string): Promise<string | null>; env?: NodeJS.ProcessEnv; later: ProjectFileLookup }
+/**
+ * Only the device's own account reads its held files; the path is the file record's, inside the project's root. A read
+ * starts from the database's record of the file (`later`, then cached); its later parts (`resumed`: they name the etag the
+ * start answered) and the binding check read the cached record.
+ */
+async function heldFile(deps: HeldFileDeps, ref: FileRef, callerId: string, resumed: boolean) {
   fileRefKey(ref)
   const identity = await deps.identity()
   if (identity.accountId !== callerId) throw new Error('File reader is not the device owner')
-  const revision = await readProjectFile(ref, identity.accountId, identity.deviceId, deps.env, deps.later)
+  const revision = await readProjectFile(ref, identity.accountId, identity.deviceId, deps.env, resumed ? undefined : deps.later)
   if (!revision) throw new Error('Local file revision is unavailable')
   const root = await deps.root(revision.host_project_id!)
   if (!root) throw new Error('Project root is unavailable')
-  const stillBound = async () => JSON.stringify(await deps.identity()) === JSON.stringify(identity) && !!await readProjectFile(ref, identity.accountId, identity.deviceId, deps.env, deps.later)
+  const stillBound = async () => JSON.stringify(await deps.identity()) === JSON.stringify(identity) && !!await readProjectFile(ref, identity.accountId, identity.deviceId, deps.env)
   return { revision, root, stillBound }
 }
 
 export function createProjectFileReader(deps: HeldFileDeps) {
   return async (request: ReadRequest, callerId: string): Promise<ProjectFileChunk> => {
     if (!request || Object.keys(request).some(key => !['ref', 'offset', 'length', 'etag'].includes(key))) throw new Error('Invalid file read request')
-    const { revision, root, stillBound } = await heldVersion(deps, request.ref, callerId)
+    const { revision, root, stillBound } = await heldFile(deps, request.ref, callerId, request.etag !== undefined)
     requireFileRange(revision.size_bytes, request.offset, request.length)
     const chunk = await readWorkspaceChunk(root, { path: revision.relative_path!, offset: request.offset, length: request.length })
     if (chunk.size !== revision.size_bytes || request.etag !== undefined && request.etag !== chunk.etag) throw new Error('Local file changed during read')
@@ -44,8 +48,8 @@ export function createProjectFileReader(deps: HeldFileDeps) {
 type StreamRequest = { ref: FileRef; offset: number; etag?: string; stream: string }
 
 /**
- * `file.stream`: a held version's bytes from `offset` to its end, raw, as fast as the line takes them (a device link's `D`
- * frames, `DeviceLinkStream`). The version on disk is said before the bytes (`head`); one that is not the held size, or not
+ * `file.stream`: a held file's bytes from `offset` to its end, raw, as fast as the line takes them (a device link's `D`
+ * frames, `DeviceLinkStream`). The file on disk is said before the bytes (`head`); one that is not the held size, or not
  * the `etag` a resuming reader names, or that changes while it streams, is refused, never sent mixed. The reader verifies
  * the whole file's sha as it does for parts.
  */
@@ -53,7 +57,7 @@ export function createProjectFileStreamer(deps: HeldFileDeps) {
   return async (payload: unknown, context: { userId: string; head(version: { size: number; etag: string }): void; write(offset: number, bytes: Uint8Array): Promise<void>; signal: AbortSignal }) => {
     const request = payload as StreamRequest
     if (!request || Object.keys(request).some(key => !['ref', 'offset', 'etag', 'stream'].includes(key)) || (request.etag !== undefined && typeof request.etag !== 'string')) throw new Error('Invalid file stream request')
-    const { revision, root, stillBound } = await heldVersion(deps, request.ref, context.userId)
+    const { revision, root, stillBound } = await heldFile(deps, request.ref, context.userId, request.etag !== undefined)
     return streamFileRange(await inWorkspace(root, revision.relative_path!, true), { size: revision.size_bytes, etag: request.etag }, request.offset, context, stillBound)
   }
 }
@@ -65,9 +69,9 @@ export function createProjectFileStreamer(deps: HeldFileDeps) {
  */
 export async function openProjectFileSource(revision: FileRevision, read: ProjectFileReader, progress?: FileContext['progress']): Promise<FileBytes> {
   requireFileRevision(revision)
-  const ref = { item_id: revision.item_id!, version: revision.version! }
+  const ref = { item_id: revision.item_id! }
   const first = await read({ ref, offset: 0, length: 0 })
-  const identity = (value: FileRevision) => JSON.stringify([value.item_id, value.version, value.chat_id, value.host_account_id, value.host_device_id, value.host_project_id, value.relative_path, value.sha256, value.size_bytes])
+  const identity = (value: FileRevision) => JSON.stringify([value.item_id, value.chat_id, value.host_account_id, value.host_device_id, value.host_project_id, value.relative_path, value.sha256, value.size_bytes])
   const check = (chunk: ProjectFileChunk, offset: number, length: number) => {
     requireFileRevision(chunk.revision)
     const bytes = Buffer.from(chunk.data, 'base64')
@@ -82,7 +86,7 @@ export async function openProjectFileSource(revision: FileRevision, read: Projec
   // part's asking and the last arrival is its own time on the line, which sizes the next part and gives the line's rate.
   // A second part goes out only while both stay within LINE_BUDGET_MS of that rate: whatever else the link carries waits
   // behind them, and a session's frames are given four seconds. Every part is checked against the anchored etag, so parts
-  // asked ahead are of the same version as the rest, and the whole file's SHA is verified where it is consumed.
+  // asked ahead are of the same bytes as the rest, and the whole file's SHA is verified where it is consumed.
   let part = SMALLEST_PART_BYTES, perMs = 0, last = 0, asked = 0, heldAt = 0, held = new Uint8Array(0)
   let flight: { at: number; take: number; full: boolean; asked: number; reply: Promise<ProjectFileChunk> }[] = []
   const ask = () => {
@@ -116,8 +120,8 @@ export async function openProjectFileSource(revision: FileRevision, read: Projec
 }
 
 /**
- * A version this machine holds, read where it is: checked once against its sha (that pass is its progress), then read in
- * place. A file-backed Blob refuses to read once its file changes, so no later byte can come from another version.
+ * A file this machine holds, read where it is: checked once against its sha (that pass is its progress), then read in
+ * place. A file-backed Blob refuses to read once its file changes, so no later byte can come from other content.
  */
 export async function heldFileBlob(revision: FileRevision, root: string, progress?: FileContext['progress']): Promise<Blob> {
   const { path } = await readWorkspaceChunk(root, { path: revision.relative_path!, offset: 0, length: 0 })
@@ -135,8 +139,8 @@ async function openHeldFile(revision: FileRevision, root: string, progress?: Fil
 }
 
 /**
- * The person's own copy, from this device's version records (no lookup), before any metadata lookup; and, once an actor's
- * metadata lookup has authorized a version (`authorized`), where its bytes are read (fileResolver `open`).
+ * The person's own copy, from this device's file records (no lookup), before any metadata lookup; and, once an actor's
+ * metadata lookup has authorized a revision (`authorized`), where its bytes are read (fileResolver `open`).
  */
 export function localProjectFileProvider(deps: {
   identity(): Promise<{ accountId: string; deviceId: string }>

@@ -7,8 +7,8 @@ const placementKey = (request, placements) => {
     || new Set(placements.map(p => p?.attachmentId)).size !== placements.length) throw failure('The complete original placement set is required')
   return JSON.stringify(request.attachments.map(a => {
     const p = placements.find(p => p?.attachmentId === a.id)
-    if (!p?.file?.itemId || !Number.isSafeInteger(p.file.version) || p.file.version < 1) throw failure('The original pinned file versions are required')
-    return [a.id, p.file.itemId, p.file.version]
+    if (!p?.file?.itemId) throw failure('The original placed files are required')
+    return [a.id, p.file.itemId]
   }))
 }
 
@@ -72,7 +72,7 @@ export function createPhoneAttachmentCreation({ ownerId, deviceId, store, provis
       const actual = await current(entry, signal)
       const payload = (files) => ({ conversationId: entry.created.conversationId, clientRequestId: entry.request.initialMessageId,
         text: entry.request.prompt, files, requiresCompleteFiles: true,
-        expectedFileDigests: files.map((file, i) => ({ itemId: file.itemId, version: file.version,
+        expectedFileDigests: files.map((file, i) => ({ itemId: file.itemId,
           sha256: entry.request.attachments[i].sha256, sizeBytes: entry.request.attachments[i].sizeBytes })) })
       // An accepted input is confirmed before re-reading a file whose permission may have changed after a lost ACK.
       if (entry.prepared) {

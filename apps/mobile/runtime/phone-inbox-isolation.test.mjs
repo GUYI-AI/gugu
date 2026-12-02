@@ -185,7 +185,7 @@ for (const legacyStatus of [null, 'done', 'running']) for (const lostAckForA of 
           chat_id: groupId, chat_kind: 'group', chat_public_id: 2240, id: sourceId, seq: 1,
           sender_user_id: ownerId, sender_type: 'human', sender_display_name: 'Owner',
           content: 'Each recipient must independently receive this group message.', content_type: 'text',
-          to_user_ids: [agentId, recipientB], is_whisper: false, file_item_id: null, file_version: null,
+          to_user_ids: [agentId, recipientB], is_whisper: false, file_item_id: null,
           file_blob_id: null, client_message_id: null, named_identities: {}, created_at: '2026-11-08T05:47:00.000Z',
         }] : []
         if (name === 'mark_read_on_deliver') {

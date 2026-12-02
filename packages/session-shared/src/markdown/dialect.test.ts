@@ -59,15 +59,15 @@ describe('markdown dialect', () => {
   it('reads a bare group file link as the same link its markdown form is', () => {
     const id = '3e393e34-4bfb-418f-9909-9bb9aca6970d';
     const urls = (text: string) => collect(run(text, { trust: 'chat' }), 'link').map((node) => ('url' in node ? node.url : ''));
-    expect(urls(`图在这里 gugu-file://${id}?v=1 请看`)).toEqual([`gugu-file://${id}?v=1`]);
-    expect(urls(`图在这里 [对比图](gugu-file://${id}?v=1) 请看`)).toEqual([`gugu-file://${id}?v=1`]);
+    expect(urls(`图在这里 gugu-file://${id} 请看`)).toEqual([`gugu-file://${id}`]);
+    expect(urls(`图在这里 [对比图](gugu-file://${id}) 请看`)).toEqual([`gugu-file://${id}`]);
     // Sentence punctuation after it stays prose (ASCII as GFM leaves it out of an autolink, CJK at the boundary).
-    expect(urls(`see gugu-file://${id}?v=2.`)).toEqual([`gugu-file://${id}?v=2`]);
-    const cjk = run(`在 gugu-file://${id}?v=3。下一句`, { trust: 'chat' });
-    expect(collect(cjk, 'link').map((node) => ('url' in node ? node.url : ''))).toEqual([`gugu-file://${id}?v=3`]);
+    expect(urls(`see gugu-file://${id}.`)).toEqual([`gugu-file://${id}`]);
+    const cjk = run(`在 gugu-file://${id}。下一句`, { trust: 'chat' });
+    expect(collect(cjk, 'link').map((node) => ('url' in node ? node.url : ''))).toEqual([`gugu-file://${id}`]);
     expect(textOf(cjk)).toContain('。下一句');
     // Two in one line, and a link inside inline code or one that names no file, stay as written.
-    expect(urls(`a gugu-file://${id} b gugu-file://${id}?v=4`)).toEqual([`gugu-file://${id}`, `gugu-file://${id}?v=4`]);
+    expect(urls(`a gugu-file://${id} b gugu-file://${id}`)).toEqual([`gugu-file://${id}`, `gugu-file://${id}`]);
     expect(urls(`\`gugu-file://${id}\` and gugu-file://not-a-file`)).toEqual([]);
   });
 

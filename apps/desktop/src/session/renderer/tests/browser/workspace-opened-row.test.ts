@@ -10,7 +10,7 @@ import { until, untilStable } from '../../../../../../../tests/support/awaitCond
 // The shipped Files App and its styles. An image opens in the host's viewer, which covers the page and takes the
 // pointer: the row it was opened from keeps the selected fill under the viewer and after it closes, instead of a
 // hover fill that fades out under the opening picture and only comes back when the pointer moves.
-const base = { chat: 'group', type: 'binary', contentType: 'image/png', size: 1000, parentId: null, path: '', systemRole: null, version: 1, createdAt: null, updatedAt: null, createdBy: null, sourceMessageIds: [], keep: null, availability: 'available' };
+const base = { chat: 'group', type: 'binary', contentType: 'image/png', size: 1000, parentId: null, path: '', systemRole: null, readOnly: false, createdAt: null, updatedAt: null, createdBy: null, sourceMessageIds: [], keep: null, availability: 'available' };
 const entries = [
   { ...base, id: 'one', name: 'photo-1.png', displayName: 'photo-1.png', updatedAt: new Date().toISOString() },
   { ...base, id: 'two', name: 'photo-2.png', displayName: 'photo-2.png' },

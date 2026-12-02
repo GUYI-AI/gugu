@@ -20,7 +20,7 @@ async function fixture(root, ownerId = randomUUID()) {
   const calls = { provisions: 0, admissions: 0, resolutions: 0 }
   const manifest = { id: 'photo', name: 'photo.png', sizeBytes: 12, mimeType: 'image/png', sha256: 'a'.repeat(64) }
   const request = { clientRequestId: randomUUID(), initialMessageId: randomUUID(), harness: 'pi', prompt: '', attachments: [manifest] }
-  const file = { itemId: randomUUID(), version: 1, name: manifest.name, sizeBytes: 12, mimeType: manifest.mimeType }
+  const file = { itemId: randomUUID(), name: manifest.name, sizeBytes: 12, mimeType: manifest.mimeType }
   const provisionRow = { id: 'provision', operation_id: 'operation', agent_user_id: agent.agentUserId, create_command_id: 'command', phase: 'ready' }
   const cloud = {
     identity: { from: table => ({ select: () => ({ eq: () => ({ single: async () => ({ data: table === 'agent_provisions' ? provisionRow : { status: 'done' }, error: null }) }) }) }) },
@@ -53,7 +53,7 @@ async function fixture(root, ownerId = randomUUID()) {
     task: async id => { assert.equal(id, agent.sessionId); return agent }, verify: async () => {},
     resolve: async (_agent, ref) => {
       calls.resolutions++
-      return { agentUserId: agent.agentUserId, chatId: agent.chatId, itemId: ref.itemId, version: ref.version,
+      return { agentUserId: agent.agentUserId, chatId: agent.chatId, itemId: ref.itemId,
         sizeBytes: manifest.sizeBytes, sha256: manifest.sha256 }
     },
     send: async input => (await api('sessionTimeline.sessionSend', [input], randomUUID())).value,
@@ -90,7 +90,7 @@ test('verified placement admits one stable real job; restart and duplicate prese
   assert.equal(jobs[0].clientMessageId, fx.request.initialMessageId)
   assert.equal(jobs[0].prompt, '')
   assert.equal(jobs[0].requiresCompleteFiles, true)
-  assert.deepEqual(jobs[0].expectedFileDigests, [{ itemId: fx.admission.placements[0].file.itemId, version: 1,
+  assert.deepEqual(jobs[0].expectedFileDigests, [{ itemId: fx.admission.placements[0].file.itemId,
     sha256: fx.request.attachments[0].sha256, sizeBytes: 12 }])
   const restarted = await openPhoneAgentStore(root, fx.ownerId)
   const dependencies = { ...fx.dependencies, store: restarted,

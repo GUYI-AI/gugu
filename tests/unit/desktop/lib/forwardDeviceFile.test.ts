@@ -14,7 +14,7 @@ import { forwardingDeviceFiles } from '../../../../apps/desktop/src/store/chatOu
 import { FORWARD_MAX_BYTES } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 import { attachmentEnvelope } from '@gugu/core/shared/ui/attachmentModels'
 
-const file = { itemId: 'i', version: 2, name: 'a.png', document: false }
+const file = { itemId: 'i', name: 'a.png', document: false }
 const local = (over = {}) => ({ status: 'ready', revision: { source: 'local', file_name: 'a.png', content_type: 'image/png', size_bytes: 3, host_online: true, host_label: 'box', ...over } })
 
 describe('deviceFileCopy', () => {
@@ -24,7 +24,7 @@ describe('deviceFileCopy', () => {
     metadata.mockResolvedValue(local())
     bytes.mockResolvedValue({ status: 'ready', blob: new Blob(['abc']) })
     const copy = await deviceFileCopy(file)
-    expect(metadata).toHaveBeenCalledWith({ kind: 'item', itemId: 'i', version: 2 })
+    expect(metadata).toHaveBeenCalledWith({ kind: 'item', itemId: 'i' })
     expect([copy?.name, copy?.type, copy?.size]).toEqual(['a.png', 'image/png', 3])
   })
 
@@ -83,7 +83,7 @@ describe('deviceFileCopy', () => {
   it('sends a captioned message as its file with the same caption, and each message of a batch as its own file', async () => {
     const forwardMessage = vi.fn(async (_source: unknown, _targetChatId: string, _opts?: { toUserIds?: string[] }) => undefined), send = vi.fn(async (_chatId: string, _files: File[], _opts?: { caption?: string }) => undefined)
     const { forwardMessage: forward } = forwardingDeviceFiles({ forwardMessage }, send)
-    const message = (id: string, name: string, caption?: string) => ({ id, content_type: 'attachment', file_item_id: id, file_version: 1,
+    const message = (id: string, name: string, caption?: string) => ({ id, content_type: 'attachment', file_item_id: id,
       content: `${attachmentEnvelope(name, 3, 'image/png')}${caption ? `\n[Caption]\n${caption}` : ''}` }) as never
     metadata.mockImplementation(async ({ messageId }: { messageId: string }) => local({ file_name: `${messageId}.png` }))
     bytes.mockResolvedValue({ status: 'ready', blob: new Blob(['abc']) })

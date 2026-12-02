@@ -6,8 +6,6 @@ export interface ExtensionGuestTarget extends AppWhere {
   opening?: PreparedChatFile;
   tabId: string;
   itemId?: string;
-  /** The version of `itemId` it shows, read-only; absent: the file as it is now. */
-  snapshot?: number;
   filePath?: string;
   /** `filePath` was opened by the host for an App, not by the person or an agent of theirs. */
   byHost?: boolean;
@@ -51,7 +49,7 @@ export class ExtensionGuestBinding {
       }
       const reply = await (previous ? this.dispatch.retarget : this.dispatch.bind)(guest.webContentsId, target);
       if (this.guest !== guest) return null;
-      if (reply.success) guest.target = { tabId: target.tabId, workspace: target.workspace, conversation: target.conversation, itemId: target.itemId, snapshot: target.snapshot, filePath: target.filePath, widget: target.widget, viewState: target.viewState, navigation: target.navigation };
+      if (reply.success) guest.target = { tabId: target.tabId, workspace: target.workspace, conversation: target.conversation, itemId: target.itemId, filePath: target.filePath, widget: target.widget, viewState: target.viewState, navigation: target.navigation };
       return { ...reply, webContentsId: guest.webContentsId };
     });
     guest.tail = work.catch(() => undefined);
@@ -61,5 +59,5 @@ export class ExtensionGuestBinding {
 
 /** The guest already shows this target: nothing to send. */
 function sameTarget(previous: ExtensionGuestTarget, target: ExtensionGuestTarget): boolean {
-  return previous.tabId === target.tabId && previous.workspace === target.workspace && previous.conversation === target.conversation && previous.itemId === target.itemId && previous.snapshot === target.snapshot && previous.filePath === target.filePath && previous.viewState === target.viewState && previous.navigation?.canBack === target.navigation?.canBack && previous.navigation?.canForward === target.navigation?.canForward && previous.navigation?.backToConversation === target.navigation?.backToConversation && JSON.stringify(previous.widget) === JSON.stringify(target.widget);
+  return previous.tabId === target.tabId && previous.workspace === target.workspace && previous.conversation === target.conversation && previous.itemId === target.itemId && previous.filePath === target.filePath && previous.viewState === target.viewState && previous.navigation?.canBack === target.navigation?.canBack && previous.navigation?.canForward === target.navigation?.canForward && previous.navigation?.backToConversation === target.navigation?.backToConversation && JSON.stringify(previous.widget) === JSON.stringify(target.widget);
 }

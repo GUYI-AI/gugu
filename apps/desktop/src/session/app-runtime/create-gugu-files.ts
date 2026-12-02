@@ -19,6 +19,8 @@ type FileTransferOptions = {
 type FileUploadOptions = {
   sourceMessageIds?: string[];
   keep?: string;
+  /** A chat's file made read-only, for good: no one changes it, `files.copy` makes a writable copy. */
+  readOnly?: boolean;
   replace?: boolean;
   onProgress?: (sent: number, total: number) => void;
   signal?: AbortSignal;
@@ -57,7 +59,7 @@ export function filesApi(
     /** Across every chat the reader is in, needing `files:read`: by a piece of the path, newest first; what this person opened last. */
     search: (options?: unknown) => loadFiles().then((m) => m.searchEntries(host, options)),
     recent: (options?: unknown) => loadFiles().then((m) => m.recentEntries(host, options)),
-    create: (target: unknown, content: string | object, options?: { sourceMessageIds?: string[]; ifExists?: 'use' }) =>
+    create: (target: unknown, content: string | object, options?: { sourceMessageIds?: string[]; ifExists?: 'use'; readOnly?: boolean }) =>
       loadFiles().then((m) => m.createFile(host, target, content, options)),
     remove: (file: unknown) => loadFiles().then((m) => m.removeFile(host, file)),
     rename: (file: unknown, name: string) => loadFiles().then((m) => m.renameFile(host, file, name)),
@@ -68,8 +70,11 @@ export function filesApi(
     move: (file: unknown, to: unknown) => loadFiles().then((m) => m.moveFile(host, file, to)),
     onChanged,
     viewPreferences: (place: unknown, options?: { showAppData?: boolean }) => withPlace(place, (where) => host.appFiles.viewPreferences({ place: where, ...options })),
-    replace: (file: unknown, content: unknown, options?: { expectedUpdatedAt?: string; expectedVersion?: number }) =>
+    replace: (file: unknown, content: unknown, options?: { expectedUpdatedAt?: string }) =>
       replaceFileForApp(host, file, content, options),
+    /** A writable copy of a chat file (a read-only one's way to change): beside it, or `{ name, folder }`; answers its entry. */
+    copy: (file: unknown, options?: { name?: string; folder?: string }) =>
+      withRef(file, (ref) => host.appFiles.copy({ ref, ...(options?.name === undefined ? {} : { name: options.name }), ...(options?.folder === undefined ? {} : { folder: options.folder }) })),
     /** A working copy's text whole, where the page holds it and no live document does; and whether it is there. */
     readText: (file: unknown, options?: { maxBytes?: number; onProgress?: (done: number, total: number) => void }) =>
       readFileTextForApp(host, raw, file, options),
@@ -80,18 +85,12 @@ export function filesApi(
     writeText: (file: unknown, text: string) => withRef(file, (ref) => host.appFiles.writeText({ ref, text })),
     /** Whether whoever reads may delete each file (an entry, or a list of them), in order — ask as its menu opens. */
     canDelete: (files: unknown) => withRefs(files, (refs) => host.appFiles.canDelete({ refs })),
-    /** G2 A chat file's kept versions, newest first; one's content: a text file's as text, a stored file's as a Blob. */
-    versions: (file: unknown) => withRef(file, (ref) => host.appFiles.versions({ ref })),
-    readVersion: (file: unknown, n: number) =>
-      withRef(file, async (ref) => {
-        const version = await host.appFiles.readVersion({ ref, n });
-        return 'text' in version ? version.text : new Blob([version.bytes], { type: version.contentType });
-      }),
     // Straight to the host, not through the lazily loaded module: the picker and the save dialog
     // are allowed only inside the person's gesture, checked on this very call. Bytes the caller has need none (G5).
     // A4 `{ sourceMessageIds }`: the messages the files came from, as an entry gives them back.
     // 子文件夹 `{ chat, folder }`: the folder they go in (its path or id, made all the way down); not given, the top.
     // `{ keep }` 临时 / 保留: how long a stored copy stays ('temporary' | 'permanent'); not given, the chat's rule.
+    // `{ readOnly: true }`: a chat's files made read-only, for good.
     // Into a working copy, `{ replace, onProgress, signal }`: bytes go in parts, a file of any size; one already there is
     // `name-taken` until `replace` says so; progress is the bytes sent of them all; `signal` stops it, nothing arrives.
     upload: (place: unknown, file?: unknown, options?: FileUploadOptions) =>
@@ -155,14 +154,9 @@ function openFileForApp(
   const counts = countsOf(host);
   counts?.opened();
   return withRef(file, (ref) => {
-    const entry = (file as { entry?: { version?: unknown; type?: unknown }; version?: unknown; type?: unknown } | null)?.entry ?? file as { version?: unknown; type?: unknown } | null;
-    // A version names a snapshot (gugu-dev#1865). A stored file's entry names the snapshot it is, which is its content
-    // (its local copy answers it); a live text file (`text`/`json`) is opened as it is now, so its entry names none.
-    const snapshot = typeof entry?.version === 'number' && entry.type !== 'text' && entry.type !== 'json' ? entry.version : undefined;
     const requested = host.appFiles.open({
       ref,
       ...(!host.program ? { deferDetails: true } : {}),
-      ...(snapshot !== undefined ? { expectedVersion: snapshot } : {}),
       ...(options?.readOnly === true ? { readOnly: true } : {}),
     });
     void requested.then((opened) => selectionMenu.remember(opened.entry, opened.selectionMenu), () => undefined);
@@ -173,17 +167,17 @@ function openFileForApp(
 }
 
 /**
- * `files.replace(file, blob, { expectedVersion })` (G1): a stored file's next version; nothing to pick, so no gesture.
- * A chat's file needs `expectedVersion` (the entry's `version` as read): `content-changed` if it was replaced since,
- * `invalid` without it. A working copy's file has no versions and takes none.
+ * `files.replace(file, blob, { expectedUpdatedAt })` (G1): a stored file's new content; nothing to pick, so no gesture.
+ * A chat's file needs `expectedUpdatedAt` (the entry's `updatedAt` as read): `content-changed` if it changed since,
+ * `invalid` without it; `read-only` for a read-only file. A working copy's file is written over and takes none.
  */
 function replaceFileForApp(
-  host: GuguHost, file: unknown, content: unknown, options?: { expectedUpdatedAt?: string; expectedVersion?: number },
+  host: GuguHost, file: unknown, content: unknown, options?: { expectedUpdatedAt?: string },
 ) {
   return withRef(file, async (ref) => {
     if (!(content instanceof Blob)) throw guguError('invalid', 'gugu.files.replace(file, content) takes the new content: a Blob or File');
-    const expectedVersion = options?.expectedVersion ?? null, expectedUpdatedAt = options?.expectedUpdatedAt ?? null;
-    return host.appFiles.replace({ ref, file: { name: '', contentType: content.type, bytes: await content.arrayBuffer() }, expectedUpdatedAt, expectedVersion });
+    const expectedUpdatedAt = options?.expectedUpdatedAt ?? null;
+    return host.appFiles.replace({ ref, file: { name: '', contentType: content.type, bytes: await content.arrayBuffer() }, expectedUpdatedAt });
   });
 }
 
@@ -216,7 +210,7 @@ function uploadFilesForApp(
       if (blobs.length === 0 || blobs.some((blob) => !(blob instanceof Blob) || typeof blob.name !== 'string' || !blob.name)) return Promise.reject(guguError('invalid', 'gugu.files.upload takes a File, or a Blob with a name'));
       return uploadInParts((part) => host.appFiles.writeChunk(part), where, blobs.map((blob) => ({ name: blob.name as string, blob })), folder, options);
     }
-    const into = { ...(folder === undefined ? {} : { folder }), ...(options?.keep === undefined ? {} : { keep: options.keep }) };
+    const into = { ...(folder === undefined ? {} : { folder }), ...(options?.keep === undefined ? {} : { keep: options.keep }), ...(options?.readOnly === undefined ? {} : { readOnly: options.readOnly }) };
     return file === undefined
       ? upload({ place: where, sourceMessageIds: options?.sourceMessageIds, ...into })
       : uploadsOf(file).then((uploads) => upload({ place: where, files: uploads, sourceMessageIds: options?.sourceMessageIds, ...into }));

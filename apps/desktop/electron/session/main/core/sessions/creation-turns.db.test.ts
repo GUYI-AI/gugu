@@ -89,7 +89,7 @@ describe('creation turns: one row per creation entry, however often it is reache
     expect(mocks.started).toEqual(['empty']);
   });
   it('#2558 files still being placed: the turn is queued at creation, an engine session id written meanwhile cannot drop it', async () => {
-    const files = [{ itemId: 'brief', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }];
+    const files = [{ itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }];
     insertSession('files', { initialQueue: [{ text: FIRST, origin: 'manual', files }] });
     mocks.create.mockResolvedValueOnce({ success: true, data: {} });
     const { createAndProvision, sessionCreateController } = await import('./create-controller');

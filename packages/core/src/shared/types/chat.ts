@@ -113,9 +113,8 @@ export interface MessageItem {
   agent_sender?: { id: string | null; name: string } | null
   /** The conversation's event number of this message's latest change, as the server read it (absent on local drafts). */
   ev?: number
-  /** #7290 附件消息指向群文件夹的条目与版本(新式附件;老式的字节在正文的 [URL] 里)。条目删了 ⇒ item 为 null、正文还在。 */
+  /** #7290 附件消息指向群文件夹的条目(新式附件;老式的字节在正文的 [URL] 里)。条目删了 ⇒ item 为 null、正文还在。 */
   file_item_id?: string | null
-  file_version?: number | null
   /** #7290 悄悄话的附件:不进群文件夹,直接指字节;能读这条消息的人才签得到链接。 */
   file_blob_id?: string | null
   /** A file an agent handed its owner in the task timeline (an owner notification): it stays in that session's folder on

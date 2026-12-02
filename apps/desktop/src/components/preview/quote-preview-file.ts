@@ -61,15 +61,14 @@ export function selectionCite(conversation: AnnotationConversation, file: FileRe
   return { quote: words, refs, draft: pillCite(words, refs.map(({ label, link }) => ({ label, target: link }))).draft };
 }
 
-/** Use the App file-reference producer and its existing draft delivery, including membership and version checks. */
-export async function quoteChatFile(itemId: string, version: number, selection: FileViewerSelection | null): Promise<void> {
+/** Use the App file-reference producer and its existing draft delivery, including its membership check. */
+export async function quoteChatFile(itemId: string, selection: FileViewerSelection | null): Promise<void> {
   const session = getRendererSession();
   if (!session) throw new Error('Sign in to quote this file');
   const detail = await composeInChat({ account: async () => ({ token: session.access_token, userId: session.user.id }) }, {
     text: '',
     refs: [{
       file: { id: itemId },
-      version,
       ...(selection ? { at: selection.at, label: selectionPosition(selection) } : {}),
     }],
   });

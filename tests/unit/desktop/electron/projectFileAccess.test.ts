@@ -27,13 +27,13 @@ const { __actualRename: actualRename } = await import('node:fs/promises') as unk
 let home: string, root: string, tempRoot: string, env: NodeJS.ProcessEnv
 let accountId: string, revision: FileRevision
 const bytes = Buffer.alloc(700_001, 83)
-const ref = { item_id: 'item', version: 1 }
-/** The database has no record of any version: a read is answered from the cache or not at all. */
-const noRecord = async () => null
+const ref = { item_id: 'item' }
+/** The database's record of the file is the one publication cached. */
+const dbRecord = async () => revision
 const actor = { accountId: 'owner', actorId: 'owner' }
 const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 const identity = async () => ({ accountId, deviceId: 'host-device' })
-const reader = () => createProjectFileReader({ identity, root: async id => id === 'project' ? root : null, env, later: noRecord })
+const reader = () => createProjectFileReader({ identity, root: async id => id === 'project' ? root : null, env, later: dbRecord })
 
 // A save reads through the chunk cache (so a save that dies resumes); a finished or refused save leaves no chunks behind.
 const chunksLeft = () => readdir(tempRoot).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error })
@@ -85,7 +85,7 @@ describe('downloads consume one file and leave no cached chunks behind', () => {
     expect(a.mode & 0o777).toBe(0o444)
     expect(await readdir(join(store, revision.sha256!))).toEqual(['renamed.bin', 'report.bin'])
     expect(first.read_only).toBe(true)
-    // An agent that forced a write changes both names, they are one file. Neither is handed out as this version, and the
+    // An agent that forced a write changes both names, they are one file. Neither is handed out as these bytes, and the
     // edit is kept, moved aside.
     await chmod(first.file_path, 0o644)
     const edit = Buffer.alloc(bytes.length, 1)
@@ -390,7 +390,7 @@ beforeEach(async () => {
   root = join(home, 'project'); tempRoot = join(home, 'snapshots')
   env = { GUGU_HOME: home }; accountId = 'owner'
   await mkdir(root); await writeFile(join(root, 'file.bin'), bytes)
-  revision = { source: 'local', item_id: 'item', version: 1, chat_id: 'group', file_name: 'file.bin', content_type: 'application/octet-stream', size_bytes: bytes.length, sha256: digest(bytes), host_account_id: 'owner', host_device_id: 'host-device', host_project_id: 'project', relative_path: 'file.bin' }
+  revision = { source: 'local', item_id: 'item', chat_id: 'group', file_name: 'file.bin', content_type: 'application/octet-stream', size_bytes: bytes.length, sha256: digest(bytes), host_account_id: 'owner', host_device_id: 'host-device', host_project_id: 'project', relative_path: 'file.bin' }
   await rememberProjectGroupId('project', 'group', 'owner', env)
   await rememberProjectFile(revision, 'owner', env)
 })
@@ -402,21 +402,21 @@ afterEach(async () => {
 })
 
 describe('account/project revision cache', () => {
-  it('stores no absolute root and partitions account, device, version and binding', async () => {
-    expect(await readProjectFile(ref, 'owner', 'host-device', env, noRecord)).toEqual(revision)
-    for (const [owner, device, version] of [['other', 'host-device', 1], ['owner', 'other-device', 1], ['owner', 'host-device', 2]] as const) {
-      expect(await readProjectFile({ ...ref, version }, owner, device, env, noRecord)).toBeNull()
+  it('stores no absolute root and partitions account, device and binding', async () => {
+    expect(await readProjectFile(ref, 'owner', 'host-device', env)).toEqual(revision)
+    for (const [owner, device] of [['other', 'host-device'], ['owner', 'other-device']] as const) {
+      expect(await readProjectFile(ref, owner, device, env)).toBeNull()
     }
     const mapping = await readFile(join(home, 'taskpage-project-groups.json'), 'utf8')
     expect(mapping).not.toContain(root)
     await rememberProjectGroupId('project', 'other-group', 'owner', env)
-    expect(await readProjectFile(ref, 'owner', 'host-device', env, noRecord)).toBeNull()
+    expect(await readProjectFile(ref, 'owner', 'host-device', env)).toBeNull()
   })
   it('serializes concurrent cache writes with group writes; an unbound project holds nothing', async () => {
     await Promise.all(Array.from({ length: 4 }, (_, n) => rememberProjectFile({ ...revision, item_id: `item-${n}` }, 'owner', env)))
-    for (let n = 0; n < 4; n++) expect(await readProjectFile({ item_id: `item-${n}`, version: 1 }, 'owner', 'host-device', env, noRecord)).not.toBeNull()
+    for (let n = 0; n < 4; n++) expect(await readProjectFile({ item_id: `item-${n}` }, 'owner', 'host-device', env)).not.toBeNull()
     await forgetProjectGroupId('project', 'owner', env)
-    expect(await readProjectFile(ref, 'owner', 'host-device', env, noRecord)).toBeNull()
+    expect(await readProjectFile(ref, 'owner', 'host-device', env)).toBeNull()
   })
   it.each(['../secret', '/absolute', 'file/../secret', 'C:\\secret', 'a\u0000b'])('rejects unsafe path %j at publication and cache read', async relative_path => {
     await expect(rememberProjectFile({ ...revision, relative_path }, 'owner', env)).rejects.toThrow()
@@ -424,7 +424,7 @@ describe('account/project revision cache', () => {
     const mapping = JSON.parse(await readFile(path, 'utf8'))
     mapping.files.owner.item.relative_path = relative_path
     await writeFile(path, JSON.stringify(mapping))
-    await expect(readProjectFile(ref, 'owner', 'host-device', env, noRecord)).rejects.toThrow('Invalid local file revision')
+    await expect(readProjectFile(ref, 'owner', 'host-device', env)).rejects.toThrow('Invalid local file revision')
   })
   it('does not admit an unbound or foreign-owner revision', async () => {
     await expect(rememberProjectFile({ ...revision, host_account_id: 'other' }, 'owner', env)).rejects.toThrow()
@@ -433,50 +433,44 @@ describe('account/project revision cache', () => {
   })
 })
 
-describe('the database\'s version record decides what this device holds', () => {
+describe('the database\'s record decides what this device holds', () => {
   // Audit item 5: project_remove_device then project_restore_device ("Keeps files"). Files this device sent before stay
   // readable by the other members: unlinking only makes them unreadable while the project is not bound to the chat.
-  it('remove then restore: a version this device sent is readable again, from the cache and with the cache gone', async () => {
+  it('remove then restore: a file this device sent is readable again, by the database\'s record and from the cache alone', async () => {
     const record = vi.fn(async () => revision)
     await forgetProjectGroupId('project', 'owner', env)
     expect(await readProjectFile(ref, 'owner', 'host-device', env, record)).toBeNull()
     await rememberProjectGroupId('project', 'group', 'owner', env)
+    expect(await readProjectFile(ref, 'owner', 'host-device', env)).toEqual(revision)
     expect(await readProjectFile(ref, 'owner', 'host-device', env, record)).toEqual(revision)
-    expect(record).not.toHaveBeenCalled()
+    expect(record).toHaveBeenCalledWith(ref)
     // The cache is rebuildable: without it the database's record answers, and is cached again.
     const path = join(home, 'taskpage-project-groups.json')
     const mapping = JSON.parse(await readFile(path, 'utf8'))
     delete mapping.files
     await writeFile(path, JSON.stringify(mapping))
+    expect(await readProjectFile(ref, 'owner', 'host-device', env)).toBeNull()
     expect(await readProjectFile(ref, 'owner', 'host-device', env, record)).toEqual(revision)
-    expect(record).toHaveBeenCalledWith(ref)
-    record.mockClear()
-    expect(await readProjectFile(ref, 'owner', 'host-device', env, record)).toEqual(revision)
-    expect(record).not.toHaveBeenCalled()
+    expect(await readProjectFile(ref, 'owner', 'host-device', env)).toEqual(revision)
     const served = await reader()({ ref, offset: 0, length: 2 }, 'owner')
     expect(Buffer.from(served.data, 'base64')).toEqual(Buffer.from([83, 83]))
   })
-  // #719: a rename or move elsewhere makes a version without new bytes; the database's record of it names this device.
-  const renamed = () => ({ ...revision, version: 2, file_name: 'renamed.bin' })
-  it('reads version 2 by its database record, under its new name, and the cached version 1 without asking', async () => {
+  // #719: a rename or move elsewhere changes no bytes; the database's record answers (with where publication put it in the
+  // folder, when the cache holds the same bytes), and the bytes are read here.
+  const renamed = () => ({ ...revision, file_name: 'renamed.bin' })
+  it('asks the database for the file as it is now, answers with its record, and reads it here', async () => {
     const later = vi.fn(async () => renamed())
-    expect(await readProjectFile({ ...ref, version: 2 }, 'owner', 'host-device', env, later)).toEqual(renamed())
-    expect(later).toHaveBeenCalledWith({ item_id: 'item', version: 2 })
-    later.mockClear()
-    expect(await readProjectFile({ ...ref, version: 2 }, 'owner', 'host-device', env, later)).toEqual(renamed())
-    expect(later).not.toHaveBeenCalled()
-    // No version named: the current one, which only the database knows.
-    expect(await readProjectFile({ item_id: 'item' }, 'owner', 'host-device', env, later)).toEqual(renamed())
+    expect(await readProjectFile(ref, 'owner', 'host-device', env, later)).toEqual(renamed())
     expect(later).toHaveBeenCalledWith({ item_id: 'item' })
     const provider = localProjectFileProvider({ identity, read: createProjectFileReader({ identity, root: async () => root, env, later }), root: async () => root, env })
-    const file = await createFileResolver({ local: provider, metadata: later as never, managed: later as never, ssh: later as never, temporary: later as never })({ ...ref, version: 2 }, actor)
+    const file = await createFileResolver({ local: provider, metadata: async () => ({ status: 'ready' as const, revision: renamed() }), managed: later as never, ssh: later as never, temporary: later as never })(ref, actor)
     if (file.status !== 'ready') throw Error('ready expected')
-    expect(file.revision).toMatchObject({ version: 2, file_name: 'renamed.bin' })
+    expect(file.revision).toMatchObject({ file_name: 'renamed.bin' })
     expect(await file.read(500_000, 2)).toEqual(new Uint8Array([83, 83]))
     await file.dispose()
   })
-  // The machine's bytes of a sha include a version it holds: found by its record, read where it is, and only while it still holds that sha.
-  it('finds a held version by its sha, read in place, and not once the file no longer holds it', async () => {
+  // The machine's bytes of a sha include a file it holds: found by its record, read where it is, and only while it still holds that sha.
+  it('finds a held file by its sha, read in place, and not once the file no longer holds it', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const never = vi.fn(async () => { throw Error('Network must remain unused') })
     const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot, fetch: never as typeof fetch, rpc: never as never, env, home, deviceStore: join(home, 'project-files') })
@@ -486,17 +480,21 @@ describe('the database\'s version record decides what this device holds', () => 
     expect(await access.held(revision.sha256!)).toBeNull()
     expect(never).not.toHaveBeenCalled()
   })
-  it('the composition root asks the database for a version its records lack once, as the owner, and reads it here', async () => {
+  it('the composition root asks the database for a file its records lack once, as the owner, and reads it here', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const network = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       expect(String(input)).toMatch(/\/functions\/v1\/attachments\/file-resolve$/)
       const body = JSON.parse(String(init?.body))
-      expect(body).toEqual({ refs: [{ item_id: 'item', version: 2 }], as: 'owner' })
+      expect(body).toEqual({ refs: [{ item_id: 'item' }], as: 'owner' })
       return Response.json({ files: [{ ...renamed(), status: 'ready', ref: body.refs[0] }] })
     })
+    const path = join(home, 'taskpage-project-groups.json')
+    const mapping = JSON.parse(await readFile(path, 'utf8'))
+    delete mapping.files
+    await writeFile(path, JSON.stringify(mapping))
     const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot, fetch: network as typeof fetch, rpc: network as never, env, home, deviceStore: join(home, 'project-files') })
-    const file = await access.resolveAccount({ id: 'item' }, null, { version: 2 })
-    expect(await access.resolveAccount({ id: 'item' }, null, { version: 3, localOnly: true }), 'a local probe never asks').toBeNull()
+    expect(await access.resolveAccount({ id: 'item' }, null, { localOnly: true }), 'a local probe never asks').toBeNull()
+    const file = await access.resolveAccount({ id: 'item' }, null)
     expect(network).toHaveBeenCalledOnce()
     if (file?.status !== 'ready') throw Error('ready expected')
     expect(file.revision.file_name).toBe('renamed.bin')
@@ -506,31 +504,29 @@ describe('the database\'s version record decides what this device holds', () => 
   it.each([
     ['another computer', { host_device_id: 'other-device' }], ['another account', { host_account_id: 'other' }],
     ['a project not bound to the chat', { host_project_id: 'other' }], ['another chat', { chat_id: 'other' }],
-    ['another version', { version: 3 }], ['bytes in the cloud', { source: 'managed-object' }], ['another file', { item_id: 'other-item' }],
+    ['bytes in the cloud', { source: 'managed-object' }], ['another file', { item_id: 'other-item' }],
   ] as const)('refuses when the database names %s', async (_, change) => {
-    expect(await readProjectFile({ ...ref, version: 2 }, 'owner', 'host-device', env, async () => ({ ...renamed(), ...change }) as FileRevision)).toBeNull()
+    expect(await readProjectFile(ref, 'owner', 'host-device', env, async () => ({ ...revision, ...change }) as FileRevision)).toBeNull()
   })
-  // A project chat has no host: another member's device may write the next version, which it then keeps. The device that
-  // kept version 1 must not answer for the file's current version with its own old bytes (native #107 cell 4).
-  it('answers no version named only while this device keeps the current version; a named older version stays local', async () => {
-    const elsewhere = vi.fn(async () => ({ ...revision, version: 2, host_device_id: 'other-device', relative_path: 'item/file.bin', sha256: 'cd'.repeat(32), size_bytes: 74 }) as FileRevision)
-    expect(await readProjectFile({ item_id: 'item' }, 'owner', 'host-device', env, elsewhere)).toBeNull()
+  // A project chat has no host: another member's device may write the file's next content, which it then keeps. The
+  // device that kept the earlier bytes must not answer for the file with its own old bytes (native #107 cell 4).
+  it('answers only while this device keeps the file as it is now', async () => {
+    const elsewhere = vi.fn(async () => ({ ...revision, host_device_id: 'other-device', relative_path: 'item/file.bin', sha256: 'cd'.repeat(32), size_bytes: 74 }) as FileRevision)
+    expect(await readProjectFile(ref, 'owner', 'host-device', env, elsewhere)).toBeNull()
     expect(elsewhere).toHaveBeenCalledWith({ item_id: 'item' })
-    expect(await readProjectFile(ref, 'owner', 'host-device', env, elsewhere)).toEqual(revision)
-    expect(await readProjectFile({ item_id: 'item' }, 'owner', 'host-device', env, async () => revision)).toEqual(revision)
-    // Without a lookup only the records answer: the newest version kept here, and a version they lack is a plain miss.
-    expect(await readProjectFile({ item_id: 'item' }, 'owner', 'host-device', env)).toEqual(revision)
-    expect(await readProjectFile({ ...ref, version: 2 }, 'owner', 'host-device', env)).toBeNull()
+    expect(await readProjectFile(ref, 'owner', 'host-device', env, async () => revision)).toEqual(revision)
+    // Without a lookup only the records answer: the file as this device last kept it.
+    expect(await readProjectFile(ref, 'owner', 'host-device', env)).toEqual(revision)
   })
-  it('refuses a version the database does not have', async () => {
-    expect(await readProjectFile({ ...ref, version: 2 }, 'owner', 'host-device', env, async () => null)).toBeNull()
+  it('refuses a file the database does not have', async () => {
+    expect(await readProjectFile(ref, 'owner', 'host-device', env, async () => null)).toBeNull()
   })
 })
 
 describe('what the window reads over the network is kept in this machine\'s file cache', () => {
   /** A cloud of managed objects by item id, and how many times each object's bytes were asked for. */
   const cloud = (files: Record<string, Uint8Array>) => {
-    const revisions = Object.fromEntries(Object.entries(files).map(([id, content]): [string, FileRevision] => [id, { source: 'managed-object', item_id: id, version: 1, chat_id: 'group', file_name: `${id}.bin`, content_type: 'application/octet-stream', size_bytes: content.length, sha256: digest(content) }]))
+    const revisions = Object.fromEntries(Object.entries(files).map(([id, content]): [string, FileRevision] => [id, { source: 'managed-object', item_id: id, chat_id: 'group', file_name: `${id}.bin`, content_type: 'application/octet-stream', size_bytes: content.length, sha256: digest(content) }]))
     const reads: Record<string, number> = {}, state = { status: 'ready' }
     const network = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input), body = init?.body ? JSON.parse(String(init.body)) as { ref?: { item_id: string }; refs?: { item_id: string }[] } : {}
@@ -547,7 +543,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     })
     const never = vi.fn(async () => { throw new Error('Unexpected request') })
     const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot, fetch: network as typeof fetch, rpc: never, env, home, deviceStore: join(home, 'project-files') })
-    const read = (id: string) => access.cloud.read(revisions[id]!, { ref: { item_id: id, version: 1 }, actor })
+    const read = (id: string) => access.cloud.read(revisions[id]!, { ref: { item_id: id }, actor })
     return { access, revisions, reads, state, network, read }
   }
   const cached = () => readdir(join(home, 'file-cache')).then(names => names.sort())
@@ -564,7 +560,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     const second = await read('remote')
     expect(digest(await second.read(0, second.size))).toBe(sha)
     await second.dispose()
-    const cloudRef = { item_id: 'remote', version: 1 }, target = join(home, 'Downloads', 'saved.bin')
+    const cloudRef = { item_id: 'remote' }, target = join(home, 'Downloads', 'saved.bin')
     await mkdir(dirname(target))
     expect(await access.download(cloudRef, actor, async () => null, null)).toEqual({ saved: false })
     await expect(stat(target)).rejects.toMatchObject({ code: 'ENOENT' })
@@ -578,7 +574,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     const asked = vi.fn(async () => target)
     expect(await access.download(cloudRef, actor, asked, null)).toEqual({ status: 'expired' })
     expect(asked).not.toHaveBeenCalled()
-    // A version the window already knows is saved from this machine's bytes: the server is not asked at all.
+    // Bytes the window already knows are saved from this machine: the server is not asked at all.
     const asks = network.mock.calls.length, again = join(home, 'Downloads', 'again.bin')
     expect(await access.download(cloudRef, actor, async () => again, await access.here(sha))).toEqual({ saved: true })
     expect(digest(await readFile(again))).toBe(sha)
@@ -671,56 +667,58 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect([first.status, second.status]).toEqual(['rejected', 'rejected'])
     expect(failing).toHaveBeenCalledTimes(2)
   })
-  it('records the version the person read once the server acknowledged it, and what they sent; it opens offline while its bytes are here', async () => {
+  it('records the file the person read once the server acknowledged it, and what they sent; it opens offline while its bytes are here', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const content = Buffer.alloc(100_000, 4)
     const { access, revisions, read } = cloud({ remote: content, card: Buffer.alloc(1_000, 5), theirs: Buffer.alloc(2_000, 6) }), sha = revisions.remote!.sha256!
     // What the window read (a message's card) is recorded as well as what the resolver read: letting the read go waits for it.
     await (await read('card')).dispose()
-    expect(await access.knownVersion('card')).toMatchObject({ item_id: 'card', version: 1 })
+    expect(await access.knownFile('card')).toMatchObject({ item_id: 'card' })
     const file = await access.resolveAccount({ id: 'remote' }, null)
     if (file?.status !== 'ready') throw new Error('Missing fixture')
     expect(digest(await file.read(0, content.length))).toBe(sha)
     await file.dispose()
-    expect(await access.knownVersion('remote')).toMatchObject({ item_id: 'remote', chat_id: 'group', version: 1, sha256: sha })
-    expect(await access.knownVersion('remote', 1)).toMatchObject({ version: 1 })
-    expect(await access.knownVersion('remote', 2)).toBeNull()
-    expect(await access.knownVersion('other')).toBeNull()
+    expect(await access.knownFile('remote')).toMatchObject({ item_id: 'remote', chat_id: 'group', sha256: sha })
+    expect(await access.knownFile('other')).toBeNull()
+    // One record per file: the latest replaces it (here, new content the person sent into it).
+    await access.recordSent({ ...revisions.card!, item_id: 'remote' }, actor)
+    expect(await access.knownFile('remote')).toMatchObject({ item_id: 'remote', sha256: revisions.card!.sha256 })
+    expect(await readdir(join(home, 'file-revisions', 'owner'))).toEqual(expect.arrayContaining(['card', 'remote']))
     // An agent reads as itself: what it read, in a chat the person may not be in, does not open for the person.
     const agents = await access.resolveAccount({ id: 'theirs' }, 'agent')
     if (agents?.status !== 'ready') throw new Error('Missing fixture')
     await agents.read(0, 1); await agents.dispose()
-    expect(await access.knownVersion('theirs')).toBeNull()
-    // Refused: that version's record goes; its bytes stay a cache copy (another file may be the same bytes).
-    await access.forgetFile('card', 1)
-    expect(await access.knownVersion('card')).toBeNull()
+    expect(await access.knownFile('theirs')).toBeNull()
+    // Refused: the file's record goes; its bytes stay a cache copy (another file may be the same bytes).
+    await access.forgetFile('card')
+    expect(await access.knownFile('card')).toBeNull()
     expect(await cached()).toContain(revisions.card!.sha256)
     // Sent by the person: recorded, and it opens from the bytes here; sent as an agent, not.
     await access.recordSent(revisions.card!, { accountId: 'owner', actorId: 'agent' })
-    expect(await access.knownVersion('card')).toBeNull()
+    expect(await access.knownFile('card')).toBeNull()
     await access.recordSent(revisions.card!, actor)
-    expect(await access.knownVersion('card')).toMatchObject({ version: 1 })
-    // The bytes not here for now, the version does not open; the record stays for when they are back.
+    expect(await access.knownFile('card')).toMatchObject({ item_id: 'card', sha256: revisions.card!.sha256 })
+    // The bytes not here for now, the file does not open; the record stays for when they are back.
     await rm(join(home, 'file-cache'), { recursive: true, force: true })
-    expect(await access.knownVersion('remote')).toBeNull()
-    await (await read('remote')).dispose()
-    expect(await access.knownVersion('remote')).toMatchObject({ version: 1 })
+    expect(await access.knownFile('card')).toBeNull()
+    await (await read('card')).dispose()
+    expect(await access.knownFile('card')).toMatchObject({ item_id: 'card' })
     // Signed out: nothing this account read opens offline.
     await access.forgetAccount('owner')
-    expect(await access.knownVersion('remote')).toBeNull()
+    expect(await access.knownFile('card')).toBeNull()
   })
   it('reads the file store before the cache, and the main resolver (Apps, agents) reads this machine\'s copy before anything is signed', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const content = Buffer.alloc(300_000, 9)
     const { access, revisions, reads, network } = cloud({ remote: content }), sha = revisions.remote!.sha256!
-    const file = await access.resolve({ item_id: 'remote', version: 1 }, actor)
+    const file = await access.resolve({ item_id: 'remote' }, actor)
     if (file.status !== 'ready') throw new Error('Missing fixture')
     await saveToFileStore(file, home)
     const kept = await access.here(sha)
     expect(digest(await kept!.read(0, kept!.size))).toBe(sha)
     await kept!.dispose()
     await expect(stat(join(home, 'file-cache'))).rejects.toMatchObject({ code: 'ENOENT' })
-    const again = await access.resolve({ item_id: 'remote', version: 1 }, actor)
+    const again = await access.resolve({ item_id: 'remote' }, actor)
     if (again.status !== 'ready') throw new Error('Missing fixture')
     expect(digest(await again.read(0, content.length))).toBe(sha)
     await again.dispose()
@@ -832,7 +830,7 @@ describe('local read fence and verified snapshot', () => {
     expect(await readdir(tempRoot)).toEqual([])
   })
   it('an agent reading by message gets the file on this disk, with no temporary transfer through the cloud', async () => {
-    const read = createProjectFileReader({ identity, root: async () => root, env, later: noRecord })
+    const read = createProjectFileReader({ identity, root: async () => root, env, later: dbRecord })
     const never = vi.fn(async () => { throw Error('Network must remain unused') })
     const providers: FileProviders = { local: localProjectFileProvider({ identity, read, root: async () => root, env }), metadata: vi.fn(async () => ({ status: 'ready' as const, revision })), managed: never, ssh: never, temporary: never }
     const file = await createFileResolver(providers)({ message_id: 'message' }, { accountId, actorId: 'agent' })
@@ -841,7 +839,7 @@ describe('local read fence and verified snapshot', () => {
     await file.dispose()
     expect(never).not.toHaveBeenCalled()
   })
-  it('a version held on this account\'s other device is read over SSH as the account, for the agent that asked', async () => {
+  it('a file held on this account\'s other device is read over SSH as the account, for the agent that asked', async () => {
     const never = vi.fn(async () => { throw Error('Network must remain unused') })
     const ssh = vi.fn(async () => ({ size: bytes.length, read: async (offset: number, length: number) => new Uint8Array(bytes.subarray(offset, offset + length)), dispose: async () => {} }))
     const file = await createFileResolver({ local: async () => null, metadata: vi.fn(async () => ({ status: 'ready' as const, revision })), managed: never, ssh, temporary: never })({ message_id: 'message' }, { accountId, actorId: 'agent' })
@@ -849,8 +847,8 @@ describe('local read fence and verified snapshot', () => {
     await file.read(0, 2); await file.dispose()
     expect(ssh).toHaveBeenCalledWith(revision, expect.objectContaining({ actor: { accountId, actorId: accountId }, reader: { accountId, actorId: 'agent' } }))
   })
-  // A version the reader already knew (a message's file): this machine's bytes of it are read at once, the server asked once behind them.
-  it('reads a known version\'s bytes here before asking, then asks once: a version moved on or withdrawn takes them down', async () => {
+  // A revision the reader already knew (a message's file): this machine's bytes of it are read at once, the server asked once behind them.
+  it('reads a known revision\'s bytes here before asking, then asks once: content moved on or withdrawn takes them down', async () => {
     const known = { ...revision, source: 'managed-object' as const, item_id: 'remote' }
     const kept = () => ({ size: bytes.length, read: async (offset: number, length: number) => new Uint8Array(bytes.subarray(offset, offset + length)), dispose: vi.fn(async () => {}) })
     const never = vi.fn(async () => { throw Error('Nothing is signed or fetched') })
@@ -891,14 +889,14 @@ describe('local read fence and verified snapshot', () => {
     for (const refusal of [new FileReadRevokedError('access'), new FileReadRevokedError('revision'), new FileReadRevokedError('expired'), new MissingFileObjectError(), new FileIntegrityError()]) expect(isFileReadRefusal(refusal)).toBe(true)
     for (const transport of [new TypeError('fetch failed'), new Error('File read acknowledgement timed out'), Object.assign(new Error('busy'), { status: 503 })]) expect(isFileReadRefusal(transport)).toBe(false)
   })
-  // A held version is read where it is: checked once against its sha, no copy staged; changed after that, it reads no more.
-  it('resolves locally before cloud lookup, is lazy, reads the file in place, and refuses bytes of a changed file', async () => {
+  // A held file is read where it is: checked once against its sha, no copy staged; changed after that, it reads no more.
+  it('a local probe resolves with no cloud lookup, is lazy, reads the file in place, and refuses bytes of a changed file', async () => {
     const read = vi.fn(reader())
     const never = vi.fn(async () => { throw Error('Network must remain unused') })
     const providers: FileProviders = { local: localProjectFileProvider({ identity, read, root: async () => root, env }), metadata: never, managed: never, ssh: never, temporary: never }
-    const file = await createFileResolver(providers)(ref, actor)
-    expect(file.status).toBe('ready'); expect(read).not.toHaveBeenCalled(); expect(never).not.toHaveBeenCalled()
-    if (file.status !== 'ready') throw Error('ready expected')
+    const file = await createFileResolver(providers)(ref, actor, { localOnly: true })
+    expect(file?.status).toBe('ready'); expect(read).not.toHaveBeenCalled(); expect(never).not.toHaveBeenCalled()
+    if (file?.status !== 'ready') throw Error('ready expected')
     expect(await file.read(500_000, 100)).toEqual(new Uint8Array(bytes.subarray(500_000, 500_100)))
     expect(await readdir(tempRoot).catch(() => []), 'no copy is staged').toEqual([])
     await writeFile(join(root, 'file.bin'), Buffer.alloc(bytes.length, 0))
@@ -909,8 +907,8 @@ describe('local read fence and verified snapshot', () => {
   it('a held file that no longer holds its sha is not opened', async () => {
     await writeFile(join(root, 'file.bin'), Buffer.alloc(bytes.length, 9))
     const never = vi.fn(async () => { throw Error('Network must remain unused') })
-    const file = await createFileResolver({ local: localProjectFileProvider({ identity, read: reader(), root: async () => root, env }), metadata: never, managed: never, ssh: never, temporary: never })(ref, actor)
-    if (file.status !== 'ready') throw Error('ready expected')
+    const file = await createFileResolver({ local: localProjectFileProvider({ identity, read: reader(), root: async () => root, env }), metadata: never, managed: never, ssh: never, temporary: never })(ref, actor, { localOnly: true })
+    if (file?.status !== 'ready') throw Error('ready expected')
     await expect(file.read(0, 1)).rejects.toThrow('Local file changed')
   })
   it('requires cloud ACL for an agent rather than borrowing the person’s local permission', async () => {
@@ -930,7 +928,7 @@ describe('local read fence and verified snapshot', () => {
     await expect(reader()({ ref, offset: 0, length: 1 }, 'owner')).rejects.toThrow('outside this workspace')
   })
   it('anchors current metadata, then detects modification, unbinding and account changes', async () => {
-    // A part asked once the file has changed is refused (parts asked before are of the anchored version, and run ahead).
+    // A part asked once the file has changed is refused (parts asked before are of the anchored bytes, and run ahead).
     const source = await openProjectFileSource(revision, request => reader()(request, 'owner'))
     await writeFile(join(root, 'file.bin'), Buffer.alloc(bytes.length, 9))
     await expect(source.read(0, 1)).rejects.toThrow('changed during read')
@@ -948,7 +946,7 @@ describe('local read fence and verified snapshot', () => {
     const [dir] = await readdir(tempRoot)
     expect((await stat(join(tempRoot, dir!))).mode & 0o777).toBe(0o700)
     await sink.abort(); expect(await readdir(tempRoot)).toEqual([])
-    // Bytes of the right size that are not the version's sha are refused whole, and nothing is left staged.
+    // Bytes of the right size that are not the file's sha are refused whole, and nothing is left staged.
     await writeFile(join(root, 'file.bin'), Buffer.alloc(bytes.length, 9))
     const changed = await openProjectFileSource(revision, request => reader()(request, 'owner'))
     await expect(copyVerifiedFile(revision, changed, await createFileSink(tempRoot, revision.size_bytes))).rejects.toThrow('SHA-256 mismatch')
@@ -1006,7 +1004,7 @@ describe('the host’s on-demand client-encrypted transfer', () => {
       throw Error(`Unexpected fake route ${route}`)
     })
     let late: Promise<void> | undefined
-    const drain = createProjectTransferHost({ identity, read, tempRoot, env, later: noRecord, endpoint: async () => ({ supabaseUrl: 'https://api.invalid', anonKey: 'test-anon', token: 'test-token', fetch: fetcher as typeof fetch }) })
+    const drain = createProjectTransferHost({ identity, read, tempRoot, env, later: dbRecord, endpoint: async () => ({ supabaseUrl: 'https://api.invalid', anonKey: 'test-anon', token: 'test-token', fetch: fetcher as typeof fetch }) })
     return { drain, calls, read, commitBodies, declines, uploaded: () => uploaded, late: () => late }
   }
   it('reserves before disk/bytes, uses one upload executor, transfers the key only in commit and removes staging', async () => {

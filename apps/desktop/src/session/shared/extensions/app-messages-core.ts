@@ -26,7 +26,7 @@ export interface AppMessage {
   contentType: string;
   createdAt: string;
   /** Every file link in `text` (a pill, a link), read by the one reader of them (`parseGroupFileLink`). */
-  refs: { file: string; version?: number; at?: Record<string, string> }[];
+  refs: { file: string; at?: Record<string, string> }[];
 }
 
 export interface AppMessagesPage {
@@ -56,7 +56,7 @@ function refsOf(text: string): AppMessage['refs'] {
   return [...text.matchAll(FILE_LINK_IN_TEXT)].flatMap(([href]) => {
     const link = parseGroupFileLink(href);
     if (!link) return [];
-    return [{ file: link.itemId, ...(link.version === undefined ? {} : { version: link.version }), ...(link.at ? { at: { ...link.at } } : {}) }];
+    return [{ file: link.itemId, ...(link.at ? { at: { ...link.at } } : {}) }];
   });
 }
 

@@ -303,7 +303,7 @@ describe('终端提问:取消键 + 把回答当消息发回', () => {
 });
 
 it('ACP custody retains the original caption and unresolved file references until Life admits them', async () => {
-  const files = [{ itemId: 'gone', version: 1, name: 'gone.txt', mimeType: 'text/plain', sizeBytes: 1 }];
+  const files = [{ itemId: 'gone', name: 'gone.txt', mimeType: 'text/plain', sizeBytes: 1 }];
   state.missingFile = true;
   await bridge.deliverSessionText(target, { text: 'original caption', clientMessageId: 'queued-file', files });
   await bridge.deliverSessionText(target, { text: 'following text', clientMessageId: 'queued-text' });
@@ -315,7 +315,7 @@ it('ACP custody retains the original caption and unresolved file references unti
 
 describe('session text admission fencing', () => {
   it('passes terminal folder files, original input and the fence through the default runtime', async () => {
-    const files = [{ itemId: 'folder-item', version: 2, name: 'a.png', mimeType: 'image/png', sizeBytes: 10 }];
+    const files = [{ itemId: 'folder-item', name: 'a.png', mimeType: 'image/png', sizeBytes: 10 }];
     const fence = vi.fn(() => { state.calls.push('fence'); });
     state.sendStatus = 'queued';
     // Rows from before the explicit runtime field can still reach this bridge with null.

@@ -92,7 +92,7 @@ describe('Markdown web links in a file tab and a chat', () => {
   })
 
   it('keeps a Gugu file link with its existing opener, even with Cmd held', async () => {
-    const href = 'gugu-file://bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb?v=2#section'
+    const href = 'gugu-file://bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb#section'
     vi.mocked(followLink).mockReturnValueOnce(true)
     await draw(`[notes](${href})`)
     expect(await click(href, { metaKey: true })).toBe(true)

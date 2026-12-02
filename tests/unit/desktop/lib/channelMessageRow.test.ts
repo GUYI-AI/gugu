@@ -10,8 +10,7 @@ const B = 'bbbbbbbb-0000-4000-8000-000000000002'
 const row = (extra: Record<string, unknown> = {}) => ({
   ev: 1, id: 'm-1', seq: 1, chat_id: 'chat-1', content: 'hello @Sample B', via_app: null, edited_at: null, reactions: [],
   created_at: '2026-11-29T06:01:38.506373+00:00', deleted_at: null, deliveries: [], is_whisper: false, annotations: null,
-  to_user_ids: [B], via_webhook: null, agent_sender: null, content_type: 'text', file_blob_id: null, file_item_id: null,
-  file_version: null, retracted_at: null, file_metadata: null, send_group_id: null, sent_by_agent: false, is_thread_root: false,
+  to_user_ids: [B], via_webhook: null, agent_sender: null, content_type: 'text', file_blob_id: null, file_item_id: null, retracted_at: null, file_metadata: null, send_group_id: null, sent_by_agent: false, is_thread_root: false,
   sender_user_id: A, thread_root_id: null, delivery_blocks: [], send_group_size: null, reply_to_content: null, via_webhook_name: null,
   client_message_id: null, reply_to_message_id: null, reply_to_sender_user_id: null, forwarded_from_message_id: null, ...extra,
 })

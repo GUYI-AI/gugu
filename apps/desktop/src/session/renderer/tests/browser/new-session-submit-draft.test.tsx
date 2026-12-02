@@ -24,7 +24,7 @@ vi.mock('@renderer/lib/ipc', async original => ({ ...(await original<object>()),
 vi.mock('@renderer/utils/logger', () => ({ log: { warn: mocks.warn, error: mocks.error } }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn() }));
 
-const ref = { itemId: 'brief', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 };
+const ref = { itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 };
 const creation = { isValid: true, linkedType: null, linkedIssue: null, sessionName: { effectiveSessionName: 'task' }, workspaceConfig: { resolvedConfig: { version: '2' } } } as unknown as CreateSessionState;
 
 function Harness() {

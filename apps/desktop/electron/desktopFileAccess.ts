@@ -6,14 +6,14 @@ import { accountAttachmentsEndpoint, attachmentRequest, offerImagePreviewOf } fr
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
 import { cloudFileProviders } from '@gugu/core/cloud/fileProviders'
-import { createFileCache, createFileChunkCache, createFileSink, createFileSaver, fileCacheDirectory, forgetFileVersions, knownFileVersions, localCopy, recordFileVersion, storeFileBytes, writeFileAt, writeFileBytes, writeFileHandle } from '@gugu/core/local/files/fileSnapshots'
+import { createFileCache, createFileChunkCache, createFileSink, createFileSaver, fileCacheDirectory, forgetFileRevisions, knownFileRevision, localCopy, recordFileRevision, storeFileBytes, writeFileAt, writeFileBytes, writeFileHandle } from '@gugu/core/local/files/fileSnapshots'
 import { DEVICE_STORE, createFileResolver, requireFileRevision, type FileActor, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileProviders, type FileRef, type FileRevision, type ResolvedFile } from '@gugu/core/shared/fileResolver'
 import type { ChatFileRef, FilesPlatform } from '@shared/extensions/app-files-core'
 import { coreLogger } from '@gugu/core/log'
 import { PROJECT_FILE_READ, createProjectFileReader, createProjectFileStreamer, heldFileBlob, localProjectFileProvider } from './projectFileHost'
 import { ownSshFileProvider, type HeldFileSshLinks } from './projectFileSsh'
 import { createProjectTransferHost } from './projectFileTransferHost'
-import { findProjectFileByName, heldRevisionBySha, type ProjectFileVersionLookup } from './sessionpage/sessionpage-project-groups'
+import { findProjectFileByName, heldRevisionBySha, type ProjectFileLookup } from './sessionpage/sessionpage-project-groups'
 import { createProjectFilePublisher } from './projectFilePublication'
 import { copySnapshot } from './projectFileImport'
 
@@ -46,16 +46,16 @@ function createFileCopyRecorder(
   log: ReturnType<typeof coreLogger>,
 ) {
   /**
-   * @@@one-record - A version is recorded for opening offline (`knownVersion`) where the server stood behind the person's
-   * own read of it (not an agent's, which reads as itself): a network read once acknowledged, a version this account sent.
-   * Recorded once.
+   * @@@one-record - A file is recorded for opening offline (`knownFile`) where the server stood behind the person's own
+   * read of it (not an agent's, which reads as itself): a network read once acknowledged, a file this account sent. The
+   * latest such read replaces the record.
    */
   const record = async (revision: FileRevision, actor: FileActor) => {
-    if (actor.actorId === actor.accountId) await recordFileVersion(home, actor.accountId, revision)
+    if (actor.actorId === actor.accountId) await recordFileRevision(home, actor.accountId, revision)
   }
   /**
    * A network read is shown first; once the server acknowledges it, its bytes go into the file cache (its own file linked
-   * in, not written again) and the version is recorded. No reader waits for that, and failing only loses the copy; letting
+   * in, not written again) and the file is recorded. No reader waits for that, and failing only loses the copy; letting
    * the read go waits for it, so nothing is left half done.
    */
   const keepAcknowledged = (revision: FileRevision, context: FileContext, file: FileBytes): FileBytes => {
@@ -78,7 +78,7 @@ function createLocalFileCopies(
   identity: Parameters<typeof createProjectFileReader>[0]['identity'],
   root: Parameters<typeof createProjectFileReader>[0]['root'],
 ) {
-  /** The bytes of a version this device holds in a project, found by its sha: read where they are, checked against it. */
+  /** The bytes of a file this device holds in a project, found by its sha: read where they are, checked against it. */
   const held = async (sha256: string): Promise<Blob | null> => {
     const { accountId, deviceId } = await identity()
     const revision = await heldRevisionBySha(sha256, accountId, deviceId, deps.env)
@@ -91,24 +91,21 @@ function createLocalFileCopies(
   })
   /**
    * This machine's bytes of `sha256`, without the network: the file store's copy or an original this machine sent, a
-   * version it holds in a project, else what the window read before (the file cache).
+   * file it holds in a project, else what the window read before (the file cache).
    */
   const here = async (sha256: string): Promise<FileBytes & { path?: string } | null> => {
     const kept = await localCopy(deps.home, sha256) ?? await held(sha256)
     return kept ? blobBytes(kept) : cache.read(sha256)
   }
-  /** A version of `itemId` this account read or sent here (`version`, else the latest) whose bytes this machine has; no network. */
-  const knownVersion = async (itemId: string, version?: number): Promise<FileRevision | null> => {
-    const { accountId } = await identity()
-    for (const revision of await knownFileVersions(deps.home, accountId, itemId)) {
-      if (version !== undefined && revision.version !== version) continue
-      // Bytes not here now (the cache let them go, a drive not mounted) leave the record: they may be here again.
-      const bytes = await here(revision.sha256!)
-      if (bytes) { await bytes.dispose(); return revision }
-    }
-    return null
+  /** `itemId` as this account last read or sent it here, when this machine has its bytes; no network. */
+  const knownFile = async (itemId: string): Promise<FileRevision | null> => {
+    const revision = await knownFileRevision(deps.home, (await identity()).accountId, itemId)
+    // Bytes not here now (the cache let them go, a drive not mounted) leave the record: they may be here again.
+    const bytes = revision ? await here(revision.sha256!) : null
+    if (!bytes) return null
+    await bytes.dispose(); return revision
   }
-  return { held, here, knownVersion }
+  return { held, here, knownFile }
 }
 
 /**
@@ -145,9 +142,9 @@ function createDesktopFileDownload(
     : writeFileBytes(copy, target, 0o644)
   /**
    * A file saved where the person says (`pick`: the save dialog; `null` saves nothing). The bytes are this machine's.
-   * `known`: its bytes of the version the window already knows, saved without asking the server (local-first, as an
-   * open is). Otherwise the server says which version it is, written from this machine's copy of it (`here`: a version
-   * it holds is read where it is), read into the file cache first when it has none. `revision`: the version saved, for the
+   * `known`: its bytes of the file as the window already knows it, saved without asking the server (local-first, as an
+   * open is). Otherwise the server says what the file is now, written from this machine's copy of it (`here`: a file it
+   * holds is read where it is), read into the file cache first when it has none. `revision`: the file saved, for the
    * window to know next time.
    */
   return async (
@@ -178,7 +175,7 @@ type DesktopFileAccessDependencies = {
   auth(): Promise<RuntimeAuth | null>; root(projectId: string): Promise<string | null>
   links(): HeldFileSshLinks | null; tempRoot: string; fetch: typeof globalThis.fetch; env?: NodeJS.ProcessEnv
   rpc(name: string, args: Record<string, unknown>): Promise<unknown>
-  /** Where this device keeps the copies of what it sends (DEVICE_STORE). Versions sent before it are read in their projects. */
+  /** Where this device keeps the copies of what it sends (DEVICE_STORE). Files sent before it are read in their projects. */
   deviceStore: string
   /** This device's Gugu home: its file cache (`fileCacheDirectory`) keeps what the window read over the network. */
   home: string
@@ -197,7 +194,7 @@ function createDesktopFileSources(deps: DesktopFileAccessDependencies) {
     if (!auth || context && auth.userId !== context.actor.accountId) throw new Error('File reader account changed')
     return accountAttachmentsEndpoint({ supabaseUrl: getSupabaseUrl(), anonKey: getSupabaseAnonKey(), getAccessToken: async () => auth.accessToken }, deps.fetch)
   }
-  const later: ProjectFileVersionLookup = async ref => {
+  const later: ProjectFileLookup = async ref => {
     const row = await attachmentRequest(await endpoint(), 'file-resolve', { ref, as: (await identity()).accountId }) as FileRevision & { status?: string }
     return row?.status === 'ready' ? row : null
   }
@@ -210,9 +207,9 @@ function createCachedSshFileReader(
   record: ReturnType<typeof createFileCopyRecorder>['record'],
   log: ReturnType<typeof coreLogger>,
 ) {
-  /** A version read straight into this machine's file cache, verified as it is written: the cache's copy is the read. */
+  /** A file read straight into this machine's file cache, verified as it is written: the cache's copy is the read. */
   const intoCache = async (revision: FileRevision, fill: () => Promise<unknown>) => (await cache.read(revision.sha256!, fill))!
-  // A held version read over this account's own SSH link goes straight into the file cache, and is recorded as a read
+  // A held file read over this account's own SSH link goes straight into the file cache, and is recorded as a read
   // from this account's own device; a download streams the line.
   return async (revision: FileRevision, context: FileContext) => {
     const source = await ssh(revision, context)
@@ -220,7 +217,7 @@ function createCachedSshFileReader(
     const { sha256, file_name: name, content_type: type } = revision
     try {
       const copy = await intoCache(revision, () => storeFileBytes(cache.directory, sha256!, name, type, source))
-      await record(revision, context.reader ?? context.actor).catch((error: unknown) => log.warn({ error }, 'file version not recorded'))
+      await record(revision, context.reader ?? context.actor).catch((error: unknown) => log.warn({ error }, 'file not recorded'))
       return copy
     } finally { await source.dispose() }
   }
@@ -229,7 +226,7 @@ function createCachedSshFileReader(
 export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
   const { store, root, identity, endpoint, later } = createDesktopFileSources(deps)
   const read = createProjectFileReader({ identity, root, env: deps.env, later })
-  /** The same held versions as `read`, as one stream on a device link (`file.stream`). */
+  /** The same held files as `read`, as one stream on a device link (`file.stream`). */
   const stream = createProjectFileStreamer({ identity, root, env: deps.env, later })
   const metadata = createFileMetadataLoader(async (context, refs) => attachmentRequest(await endpoint(context), 'file-resolve', { refs, as: context.actor.actorId }, context.signal))
   const cache = createFileCache(fileCacheDirectory(deps.home)), log = coreLogger('file-cache')
@@ -244,7 +241,7 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
   // Saving reads into its own file, never through this machine's copies (which a read into the file cache is filling).
   const saveTo = createFileSaver({ ...cloud, local, ssh })
   const { record, keepAcknowledged } = createFileCopyRecorder(deps.home, cache, log)
-  const { held, here, knownVersion } = createLocalFileCopies(deps, cache, identity, root)
+  const { held, here, knownFile } = createLocalFileCopies(deps, cache, identity, root)
   const providers: FileProviders = { ...cloud, local,
     managed: async (revision, context) => keepAcknowledged(revision, context, await cloud.managed(revision, context)),
     temporary: async (revision, context) => keepAcknowledged(revision, context, await cloud.temporary(revision, context)),
@@ -262,24 +259,24 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
       if (!local) { if (options?.localOnly) return null; throw new Error('File must first be resolved to its item id') }
       ref = { item_id: local.item_id! }
     }
-    const fileRef: FileRef = 'id' in ref ? { item_id: ref.id, ...(options?.version ? { version: options.version } : {}) } : ref
+    const fileRef: FileRef = 'id' in ref ? { item_id: ref.id } : ref
     const reader = { accountId, actorId: actor ?? accountId }
     return resolve(fileRef, reader, { ...(options?.localOnly ? { localOnly: true } : {}), ...(options?.signal ? { signal: options.signal } : {}), ...(options?.lastKnown ? { lastKnown: options.lastKnown } : {}) })
   }
-  /** A version this account sent (`sent`): it opens offline from the bytes this machine sent it from. */
+  /** A file this account sent (`sent`): it opens offline from the bytes this machine sent it from. */
   const recordSent = async (revision: FileRevision, actor: FileActor) => { requireFileRevision(revision); await record(revision, actor) }
   /**
-   * The server refused this account `itemId` (`version`, else the file): what it read of it no longer opens offline. The
-   * bytes stay where they are, a copy perhaps of other files too, until the cache lets them go.
+   * The server refused this account `itemId`, or the file moved on: what it read of it no longer opens offline. The bytes
+   * stay where they are, a copy perhaps of other files too, until the cache lets them go.
    */
-  const forgetFile = async (itemId: string, version?: number) => forgetFileVersions(deps.home, (await identity()).accountId, itemId, version)
+  const forgetFile = async (itemId: string) => forgetFileRevisions(deps.home, (await identity()).accountId, itemId)
   /** Signed out: nothing this account read here opens offline any more. */
-  const forgetAccount = (accountId: string) => forgetFileVersions(deps.home, accountId)
+  const forgetAccount = (accountId: string) => forgetFileRevisions(deps.home, accountId)
   const sshHandlers: DeviceRpcHandlers = { [PROJECT_FILE_READ]: async (payload, ctx) => ({ result: await read(payload as Parameters<typeof read>[0], ctx.request.user_id) }) }
   const publish = createProjectFilePublisher({ identity, store, rpc: deps.rpc, env: deps.env,
     preview: async (original, contentType, sha256) => offerImagePreviewOf(await endpoint(), original, contentType, sha256, (await identity()).accountId),
   })
-  return { providers, resolve, resolveAccount, knownVersion, recordSent, forgetFile, forgetAccount, read, stream, drain, publish, held, here, cloud: windowReads, download,
+  return { providers, resolve, resolveAccount, knownFile, recordSent, forgetFile, forgetAccount, read, stream, drain, publish, held, here, cloud: windowReads, download,
     handlers: (transport: 'ssh' | 'realtime'): DeviceRpcHandlers => transport === 'ssh' ? sshHandlers : {},
   }
 }

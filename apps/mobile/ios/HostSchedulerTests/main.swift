@@ -108,7 +108,7 @@ private final class Fixture {
         let source = UUID().uuidString.lowercased(), chat = UUID().uuidString.lowercased(), sender = UUID().uuidString.lowercased()
         let rulesText = "Original inbox privacy rule"
         f.inboxSender = sender; f.inboxRules = rulesText
-        var sourceRow: [String: Any] = ["id": source, "chat_id": chat, "chat_kind": "group", "chat_name": "Original group", "seq": 42, "content": "Synthetic inbox input", "content_type": "text", "sender_user_id": sender, "sender_type": "human", "sender_display_name": "Original sender", "to_user_ids": [f.agentId], "is_thread_root": true, "created_at": "2026-11-08T00:00:00Z", "client_message_id": NSNull(), "named_identities": [:], "file_item_id": NSNull(), "file_version": NSNull(), "file_blob_id": NSNull()]
+        var sourceRow: [String: Any] = ["id": source, "chat_id": chat, "chat_kind": "group", "chat_name": "Original group", "seq": 42, "content": "Synthetic inbox input", "content_type": "text", "sender_user_id": sender, "sender_type": "human", "sender_display_name": "Original sender", "to_user_ids": [f.agentId], "is_thread_root": true, "created_at": "2026-11-08T00:00:00Z", "client_message_id": NSNull(), "named_identities": [:], "file_item_id": NSNull(), "file_blob_id": NSNull()]
         let projectionRuntime = try GuguJavaScriptRuntime(asset: asset, expectedSHA256: f.runtime.sha256, request: { _, done in done(["ok": false, "code": "unexpected", "message": "Projection has no tools"]) }, cancel: { _ in }, event: { _ in })
         func project(_ row: [String: Any]) throws -> GuguIOSInboxDelivery {
             let result: [String: Any] = try awaitResult { done in

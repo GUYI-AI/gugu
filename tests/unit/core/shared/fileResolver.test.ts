@@ -9,7 +9,6 @@ const ref = { item_id: 'item' }
 const revision: FileRevision = {
   source: 'managed-object',
   item_id: ref.item_id,
-  version: 2,
   file_name: 'sample.png',
   content_type: 'image/png',
   size_bytes: 3,
@@ -36,11 +35,12 @@ describe('file metadata', () => {
     expect(parseFileMetadata(missing)).toEqual({ status: 'missing', sha256: revision.sha256 })
   })
 
-  it('keeps the update stamp on an unversioned item reference', () => {
+  it('keeps the update stamp and the read-only flag on an item reference', () => {
     const updatedAt = '2026-01-01T00:00:00.123456Z'
     const ready = { ...revision, status: 'ready', updated_at: updatedAt }
     expect(parseFileMetadata(ready, ref)).toMatchObject({ status: 'ready', revision: { updated_at: updatedAt } })
-    expect(parseFileMetadata(ready, { ...ref, version: 2 })).not.toHaveProperty('revision.updated_at')
+    expect(parseFileMetadata({ ...ready, read_only: true }, ref)).toMatchObject({ status: 'ready', revision: { read_only: true } })
+    expect(parseFileMetadata({ ...ready, version: 1 }, ref)).not.toHaveProperty('revision.version')
     expect(parseFileMetadata(ready, { message_id: 'message' })).not.toHaveProperty('revision.updated_at')
     expect(() => parseFileMetadata({ ...ready, sha256: '' }, ref)).toThrow('Invalid file revision')
   })

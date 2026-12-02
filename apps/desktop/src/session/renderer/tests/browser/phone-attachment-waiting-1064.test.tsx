@@ -40,7 +40,7 @@ vi.mock('@/lib/attachmentsEndpoint', async (importOriginal) => ({
   prepareSessionAttachment: async () => null,
 }))
 vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLifeView: () => ({ view: null, error: null }) }))
-const placed = (file: File) => ({ itemId: file.name, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size })
+const placed = (file: File) => ({ itemId: file.name, name: file.name, mimeType: file.type, sizeBytes: file.size })
 const sentNames = (call: unknown[] | undefined) => ((call?.[1] ?? []) as Array<{ name: string }>).map((file) => file.name)
 
 let harness: ReturnType<typeof createReactHarness> | null = null

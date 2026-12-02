@@ -11,7 +11,7 @@ import { guguError, type GuguHost } from './host';
  */
 export function selectionMenuApi(host: GuguHost) {
   const menus = new Map<string, SelectionMenuItem[]>();
-  type Shown = { file: AppFileRef; version?: number; places: unknown; text?: string; code?: boolean; rect: { x: number; y: number; width: number; height: number } };
+  type Shown = { file: AppFileRef; places: unknown; text?: string; code?: boolean; rect: { x: number; y: number; width: number; height: number } };
   let shown: Shown | null = null;
   let menu: HTMLElement | null = null;
   let pressing = false;
@@ -28,7 +28,7 @@ export function selectionMenuApi(host: GuguHost) {
     menu = drawSelectionMenu(document, items, Boolean(current.text), (action) => {
       const viewport = { width: window.innerWidth, height: window.innerHeight };
       if (action === 'copy') void host.clipboard?.writeText(current.text ?? '');
-      else void host.appFiles.selectionAction?.({ action, file: { ...current.file, ...(current.version ? { version: current.version } : {}) }, places: current.places, ...(current.text ? { text: current.text } : {}), ...(current.code ? { code: true } : {}), rect: current.rect, viewport });
+      else void host.appFiles.selectionAction?.({ action, file: current.file, places: current.places, ...(current.text ? { text: current.text } : {}), ...(current.code ? { code: true } : {}), rect: current.rect, viewport });
       shown = null;
       draw();
     });
@@ -71,9 +71,7 @@ export function selectionMenuApi(host: GuguHost) {
       if (selection === null || selection === undefined) { shown = null; draw(); return; }
       const { file, places, text, code, rect } = selection as Partial<Shown>;
       if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)) throw guguError('invalid', 'files.showSelection takes null or { file, places, text?, code?, rect } (CSS px)');
-      // The version the page draws (an entry's `version`): what is picked is picked on it, and its pills point there.
-      const version = (file as { version?: unknown } | null)?.version;
-      const next = { file: fileRefOf(file), ...(typeof version === 'number' ? { version } : {}), places, ...(typeof text === 'string' && text ? { text } : {}), ...(code === true ? { code } : {}), rect };
+      const next = { file: fileRefOf(file), places, ...(typeof text === 'string' && text ? { text } : {}), ...(code === true ? { code } : {}), rect };
       // Moved, not drawn again: the same pick in the same file only takes its new place.
       const moved = menu && shown && JSON.stringify([shown.file, shown.places, shown.text]) === JSON.stringify([next.file, next.places, next.text]);
       shown = next;

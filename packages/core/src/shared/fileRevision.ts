@@ -5,7 +5,6 @@ export const FILE_CHUNK_BYTES = 512 * 1024
 export interface FileRevision {
   source: 'local' | 'managed-object'
   item_id?: string
-  version?: number
   chat_id?: string
   file_name: string
   content_type: string
@@ -15,9 +14,9 @@ export interface FileRevision {
   legacy_object?: { bucket_id: 'chat-media'; object_name: string; message_id: string }
   width?: number | null
   height?: number | null
-  /** An image's small copy, uploaded by its sender and kept in the cloud for as long as the version is. */
+  /** An image's small copy, uploaded by its sender and kept in the cloud for as long as the file is. */
   preview?: FilePreview
-  /** The device that keeps this version: the one that sent it. */
+  /** The device that keeps this file: the one that sent it. */
   host_device_id?: string
   host_project_id?: string
   host_account_id?: string
@@ -27,10 +26,12 @@ export interface FileRevision {
   relative_path?: string
   temporary_transfer?: boolean
   /**
-   * For a reference with no version (the file as it is now): the moment its content last changed, the stamp a writer names
-   * to replace it (gugu-dev#1865). An opaque string, never a Date (it is exact to the microsecond).
+   * For a folder file: the moment its content last changed, the stamp a writer names to replace it (gugu-dev#1865). An
+   * opaque string, never a Date (it is exact to the microsecond).
    */
   updated_at?: string
+  /** A folder file that refuses every change: fixed when it was made, never changed after. */
+  read_only?: boolean
   /** Actual workspace metadata kept at publication in the existing local revision index. */
   workspace?: { path: string; parent_id: string | null; created_at: string | null; updated_at: string | null; created_by: string | null; source_message_ids: string[] }
 }
@@ -60,13 +61,13 @@ export function requireFileRange(size: number, offset: number, length: number): 
 }
 
 function hasLegacyFileReference(revision: FileRevision): boolean {
-  return revision.sha256 === null && revision.source === 'managed-object' && !revision.item_id && revision.version == null &&
+  return revision.sha256 === null && revision.source === 'managed-object' && !revision.item_id &&
     revision.legacy_object?.bucket_id === 'chat-media' && typeof revision.legacy_object.object_name === 'string' && !!revision.legacy_object.object_name &&
     typeof revision.legacy_object.message_id === 'string' && !!revision.legacy_object.message_id
 }
 
 function requireLocalFileRevision(revision: FileRevision): void {
-  if (!revision.item_id || !Number.isSafeInteger(revision.version) || revision.version! < 1 ||
+  if (!revision.item_id ||
     !revision.host_device_id || !revision.host_project_id || !revision.host_account_id || typeof revision.relative_path !== 'string' || !revision.relative_path ||
     /(^\/|\/\/|\/$|:|\\|\p{Cc}|(^|\/)\.\.?($|\/))/u.test(revision.relative_path)) throw new Error('Invalid local file revision')
 }

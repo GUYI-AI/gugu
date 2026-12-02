@@ -13,11 +13,11 @@ import { fakeSharedMenu } from './sharedMenu'
 
 // Every entry shares one fixed clock: creation order must not become a newer timestamp across a millisecond boundary.
 const ago = (seconds: number) => new Date(Date.parse('2026-10-28T12:00:00Z') - seconds * 1000).toISOString()
-type Entry = { id: string; name: string; displayName: string; type: string; contentType: string; parentId: string | null; path: string; systemRole: string | null; version: number; createdBy: { id: string; name: string; kind: string }; createdAt: string; updatedAt: string; sourceMessageIds: string[]; canDelete: boolean }
+type Entry = { id: string; name: string; displayName: string; type: string; contentType: string; parentId: string | null; path: string; systemRole: string | null; readOnly: boolean; createdBy: { id: string; name: string; kind: string }; createdAt: string; updatedAt: string; sourceMessageIds: string[]; canDelete: boolean }
 const me = { id: 'u1', name: '张三', kind: 'human' }
 const entry = (id: string, name: string, type: string, parentId: string | null, path: string, more: Partial<Entry> = {}): Entry => ({
   id, name, displayName: name, type, contentType: type === 'folder' ? 'inode/directory' : type === 'binary' ? 'image/png' : 'text/markdown',
-  parentId, path, systemRole: null, version: 1, createdBy: me, createdAt: ago(600), updatedAt: ago(60), sourceMessageIds: [], canDelete: true, ...more,
+  parentId, path, systemRole: null, readOnly: false, createdBy: me, createdAt: ago(600), updatedAt: ago(60), sourceMessageIds: [], canDelete: true, ...more,
 })
 const ENTRIES: Entry[] = []
 const reset = () => {
@@ -68,7 +68,7 @@ const gugu = {
     create: vi.fn(),
     remove: vi.fn(async (e: Entry) => void ENTRIES.splice(ENTRIES.findIndex((x) => x.id === e.id), 1)),
     rename: vi.fn(async (e: Entry, name: string) => ({ ...e, name })),
-    replace: vi.fn(async (e: Entry) => ({ ...e, version: e.version + 1 })),
+    replace: vi.fn(async (e: Entry) => ({ ...e, updatedAt: new Date().toISOString() })),
     mkdir: vi.fn(async ({ path }: { path: string }) => {
       const parts = path.split('/')
       const parent = ENTRIES.find((e) => e.type === 'folder' && e.path === parts.slice(0, -1).join('/'))

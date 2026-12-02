@@ -58,11 +58,11 @@ export function ciphertextSize(size: number): number {
   if (!Number.isSafeInteger(size) || size < 0 || !Number.isSafeInteger(total)) throw new Error('Invalid file size')
   return total
 }
-/** All authenticated frames bind to the immutable revision, including its expected plaintext digest. */
+/** All authenticated frames bind to the file and its expected plaintext digest. */
 function associatedData(revision: FileRevision): Uint8Array {
   requireFileRevision(revision)
-  if (revision.sha256 === null || !revision.item_id || !Number.isSafeInteger(revision.version)) throw new Error('Missing immutable file revision')
-  return new TextEncoder().encode(JSON.stringify(['GGFILE01', revision.item_id, revision.version, revision.sha256, revision.size_bytes]))
+  if (revision.sha256 === null || !revision.item_id) throw new Error('Missing file revision')
+  return new TextEncoder().encode(JSON.stringify(['GGFILE01', revision.item_id, revision.sha256, revision.size_bytes]))
 }
 async function exact(source: FileBytes, offset: number, length: number): Promise<Uint8Array> {
   const bytes = await source.read(offset, length)

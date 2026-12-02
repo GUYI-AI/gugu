@@ -28,7 +28,7 @@ vi.mock('@gugu/core/cloud/supabase', () => ({
       rpc: rpcQuery(async (name: string, args: Record<string, unknown>) =>
         name === 'workspace_deletable_as'
           ? { data: args.p_item_ids, error: null }
-          : { data: [{ id: NOTES, chat_id: CHAT, kind: 'document', filename: 'notes.json', version: 1, epoch: 1, parent_id: null, system_role: null, path: 'notes.json' }], error: null }),
+          : { data: [{ id: NOTES, chat_id: CHAT, kind: 'document', filename: 'notes.json', read_only: false, epoch: 1, parent_id: null, system_role: null, path: 'notes.json' }], error: null }),
     }
   },
 }))

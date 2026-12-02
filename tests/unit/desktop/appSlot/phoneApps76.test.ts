@@ -180,7 +180,6 @@ async function publish(id: string, version: string, uploader = ALICE_UPLOADER, c
       id: messageId,
       content: `[附件] ${id}-${version}.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file`,
       file_item_id: `item-${messageId}`,
-      file_version: 1,
       file_blob_id: null,
       sender_user_id: uploader,
     },
@@ -479,7 +478,7 @@ describe('the phone re-encodes file icons beside the tab icons (owner 10-17)', (
     zip.file('md.png', 'vote-md')
     const url = `https://cdn.example.test/${ALICE_UPLOADER}/vote-1.0.0.guguext`
     shell.packages.set(url, await zip.generateAsync({ type: 'uint8array' }))
-    const row = { id: 'm-icons', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-icons', file_version: 1, file_blob_id: null, sender_user_id: ALICE_UPLOADER }
+    const row = { id: 'm-icons', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-icons', file_blob_id: null, sender_user_id: ALICE_UPLOADER }
     cards.set('m-icons', { url, row })
     expect(await apps.installAttachment({ messageId: 'm-icons' })).toMatchObject({ success: true })
     expect((lastList() as unknown as { icons: Record<string, string> }).icons).toEqual({
@@ -502,7 +501,7 @@ describe('the phone draws a tab without an icon of its own with its App\'s (owne
     zip.file('app.png', 'vote-app')
     const url = `https://cdn.example.test/${ALICE_UPLOADER}/vote-1.0.0.guguext`
     shell.packages.set(url, await zip.generateAsync({ type: 'uint8array' }))
-    const row = { id: 'm-app-icon', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-app-icon', file_version: 1, file_blob_id: null, sender_user_id: ALICE_UPLOADER }
+    const row = { id: 'm-app-icon', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-app-icon', file_blob_id: null, sender_user_id: ALICE_UPLOADER }
     cards.set('m-app-icon', { url, row })
     expect(await apps.installAttachment({ messageId: 'm-app-icon' })).toMatchObject({ success: true })
     expect((lastList() as unknown as { icons: Record<string, string> }).icons).toEqual({ 'vote.main': 'png:vote-app' })
@@ -529,7 +528,7 @@ describe('the phone re-encodes each App\'s own icon for the lists that open an A
     zip.file('app.png', 'vote-app')
     const url = `https://cdn.example.test/${ALICE_UPLOADER}/vote-1.0.0.guguext`
     shell.packages.set(url, await zip.generateAsync({ type: 'uint8array' }))
-    const row = { id: 'm-own-icon', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-own-icon', file_version: 1, file_blob_id: null, sender_user_id: ALICE_UPLOADER }
+    const row = { id: 'm-own-icon', content: '[附件] vote-1.0.0.guguext (application/vnd.gugu.extension+zip)\n[Size] 9\n[Kind] file', file_item_id: 'item-m-own-icon', file_blob_id: null, sender_user_id: ALICE_UPLOADER }
     cards.set('m-own-icon', { url, row })
     expect(await apps.installAttachment({ messageId: 'm-own-icon' })).toMatchObject({ success: true })
     expect(appIcons()).toEqual({ workspace: 'png:shipped-app', vote: 'png:vote-app' })

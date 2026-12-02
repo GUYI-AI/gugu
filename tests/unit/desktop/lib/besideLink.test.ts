@@ -17,7 +17,7 @@ describe('besideLink', () => {
   })
   it.each([
     'gugu-chat://aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-    'gugu-file://bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb?v=2',
+    'gugu-file://bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
     'https://example.org/prices',
   ])('leaves %s as written', (raw) => {
     expect(besideLink(raw)).toBe(raw)

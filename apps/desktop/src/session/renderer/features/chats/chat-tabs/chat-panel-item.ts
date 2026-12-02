@@ -17,8 +17,6 @@ export interface PanelItem {
   kind: string | null;
   /** The file it shows; none for an App's own page (the folder is one). */
   itemId?: string;
-  /** The snapshot of it shown, read-only (a message's attachment, a `?v=` link); absent: the file as it is now. */
-  snapshot?: number;
   title: string;
   /** Original file name for downloads and tooltips; title is its display name. */
   fileName?: string;
@@ -46,7 +44,7 @@ const appOf = (kind: string | null) => (kind === null ? null : (parseExtensionTa
  * A page's resource identity. Multiple independent navigation contexts can show this same resource.
  */
 export const panelItemKey = (item: PanelItem): string =>
-  item.itemId ? `file:${appOf(item.kind) ?? ''}:${item.itemId}${item.snapshot !== undefined ? `@${item.snapshot}` : ''}` : `page:${item.kind ?? ''}`;
+  item.itemId ? `file:${appOf(item.kind) ?? ''}:${item.itemId}` : `page:${item.kind ?? ''}`;
 
 /**
  * The slot identity of a tab's page — what the App's context says its tab is, and what its title, badge, error and peek

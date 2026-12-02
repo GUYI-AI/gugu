@@ -27,7 +27,7 @@ class PeekStore {
   open(sessionId: string | null, tabId: string, target: PeekTarget): void {
     if (target.kind === 'chat' && target.detail.choice.kind === 'none' && opensInImageViewer(target.detail.name, target.detail.file.contentType, undefined)) {
       const { detail } = target;
-      openAttachmentImage({ kind: 'item', itemId: detail.itemId, version: detail.file.version }, detail.name, { chatId: detail.chatId });
+      openAttachmentImage({ kind: 'item', itemId: detail.itemId }, detail.name, { chatId: detail.chatId });
       return;
     }
     if (target.kind === 'folder' && !target.ask && previewReadsBytes(target.path)) this.begun.set(target, beginWorkspaceRead(target.projectId, target.workspaceId, target.path));

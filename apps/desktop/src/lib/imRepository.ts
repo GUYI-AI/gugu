@@ -49,14 +49,14 @@ export type OutboxOperation =
   | { kind: 'message' }
   | { kind: 'upload' }
   | { kind: 'nativeAttachment'; commit: Omit<CommitArgs, 'staging_key'> }
-  | { kind: 'forward'; source: { kind: 'message'; id: string } | { kind: 'file'; id: string; version: number | null } }
+  | { kind: 'forward'; source: { kind: 'message'; id: string } | { kind: 'file'; id: string } }
   | { kind: 'attachment'; commit: CommitArgs }
   | { kind: 'topic'; input: CreateTopicInput & { topicId: string } }
 
 export interface OutboxRecord {
   /** Missing on older durable text records. */
   operation?: OutboxOperation
-  preview?: Pick<MessageItem, 'file_item_id' | 'file_version' | 'file_blob_id' | 'file_metadata' | 'image_dimensions' | 'send_group_id' | 'send_group_size' | 'annotations' | 'local_timeline'>
+  preview?: Pick<MessageItem, 'file_item_id' | 'file_blob_id' | 'file_metadata' | 'image_dimensions' | 'send_group_id' | 'send_group_size' | 'annotations' | 'local_timeline'>
   clientMessageId: string
   chatId: string
   senderUserId: string

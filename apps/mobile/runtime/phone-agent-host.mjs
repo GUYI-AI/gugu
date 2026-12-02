@@ -828,7 +828,7 @@ function rememberPhoneInputRecord(host, agent, job, event) {
     // What the person sent, in place of the record's prompt: their words, files and comments.
     if (job.files?.length || job.annotations?.length) {
       agent.fileInputs ??= {}
-      agent.fileInputs[event.recordId] = { text: job.prompt, files: (job.files ?? []).map(({ itemId, version, name, mimeType, sizeBytes }) => ({ itemId, version, name, mimeType, sizeBytes })),
+      agent.fileInputs[event.recordId] = { text: job.prompt, files: (job.files ?? []).map(({ itemId, name, mimeType, sizeBytes }) => ({ itemId, name, mimeType, sizeBytes })),
         ...(job.annotations?.length ? { annotations: job.annotations } : {}) }
     }
     void store.save().catch(error => host.warn(error.message))

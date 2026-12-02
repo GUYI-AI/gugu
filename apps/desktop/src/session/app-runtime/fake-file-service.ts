@@ -297,7 +297,7 @@ export function fileOpened(type: 'text' | 'json'): AppFileOpened {
       claimedBy: null,
       appState: false,
       size: 0,
-      version: 1,
+      readOnly: false,
       createdAt: null,
       updatedAt: null,
       createdBy: null,

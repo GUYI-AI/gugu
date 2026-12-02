@@ -74,7 +74,7 @@ export function installDesktopFileHost({
     sessionCopy: (name, bytes, mimeType) => writeSessionCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: async () => false,
     openPath: path => shell.openPath(path), published: directory => trackRemoteFileDirectory(remoteFileOpenDirectories, directory),
     stored: sha256 => desktopFiles.here(sha256),
-    versions: { known: desktopFiles.knownVersion, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
+    records: { known: desktopFiles.knownFile, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
     serve: async (sha256, contentType, file) => {
       const { createBytesPreview, releasePreview } = await loadPreviewProtocol()
       const { url, previewId } = createBytesPreview(sha256, contentType, file)

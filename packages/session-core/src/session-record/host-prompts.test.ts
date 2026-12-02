@@ -8,8 +8,8 @@ import { createSessionRecordSource, createSessionTimeline } from './index';
 
 // What the host sends for a task turn with an attached picture (`cell.ts`): the picture, the person's words if any, and
 // the host's own lines saying where the file is (`turnAttachmentText`).
-const HINT = '[Image attached: shot.png]\n[Folder file gugu-file://item?v=1 — show it again: message_send {file: "gugu-file://item?v=1"}]\n[File at local path: /home/u/.gugu/attachments/shot.png]';
-const FILE = { itemId: 'item', version: 1, name: 'shot.png', mimeType: 'image/png', sizeBytes: 4 };
+const HINT = '[Image attached: shot.png]\n[Folder file gugu-file://item — show it again: message_send {file: "gugu-file://item"}]\n[File at local path: /home/u/.gugu/attachments/shot.png]';
+const FILE = { itemId: 'item', name: 'shot.png', mimeType: 'image/png', sizeBytes: 4 };
 const PNG = 'iVBORw0KGgo=';
 const sent = (words: string) => [{ type: 'image', data: PNG, mimeType: 'image/png' }, ...(words ? [{ type: 'text', text: words }] : []), { type: 'text', text: HINT }];
 const receipt = (words: string): [string, HostPrompt] => [nativePromptMeta(sent(words))[HOST_PROMPT_HASH]!, { text: words, files: [FILE] }];

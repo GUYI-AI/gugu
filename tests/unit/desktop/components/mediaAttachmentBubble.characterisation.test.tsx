@@ -44,7 +44,7 @@ const file: ParsedAttachment = {
   fileName: 'minutes.pdf',
   mimeType: 'application/pdf',
   sizeBytes: 808,
-  source: { kind: 'item', itemId: 'minutes', version: 2 },
+  source: { kind: 'item', itemId: 'minutes' },
 }
 
 const photo: ParsedAttachment = {
@@ -99,12 +99,18 @@ it('keeps an old local preview unavailable after its bytes are gone', async () =
   expect(openButton().textContent).toContain('attachmentView.fileUnavailable')
 })
 
-it('passes the pinned file to open and keeps download separate', async () => {
+it('says a read-only file is read-only', async () => {
+  state.reading.mockReturnValue({ state: 'value', value: { status: 'ready', revision: { source: 'managed-object', item_id: 'minutes', file_name: 'minutes.pdf', content_type: 'application/pdf', size_bytes: 808, sha256: 'a'.repeat(64), read_only: true } } })
+  await renderWithAppProviders(view, <MediaAttachmentBubble meta={file} messageId="read-only" isMine={false} onOpenFile={vi.fn()} />)
+  expect(openButton().textContent).toContain('attachmentView.readOnly')
+})
+
+it('passes the file to open and keeps download separate', async () => {
   const onOpenFile = vi.fn()
   const onDownload = vi.fn()
   await renderWithAppProviders(view, <MediaAttachmentBubble meta={file} messageId="pinned" isMine={false}
     onOpenFile={onOpenFile} onDownload={onDownload} />)
-  expect(openButton().textContent).toContain('attachmentView.fileVersion 2')
+  expect(openButton().textContent).not.toContain('attachmentView.readOnly')
   openButton().click()
   expect(onOpenFile).toHaveBeenCalledExactlyOnceWith(file)
   expect(onDownload).not.toHaveBeenCalled()

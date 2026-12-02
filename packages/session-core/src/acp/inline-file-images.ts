@@ -1,11 +1,11 @@
 /**
  * Pictures placed in a person's words. At send time the composer writes each one where it was put, as an image naming
- * its folder file: `![Image 1](gugu-file://<id>?v=<n>)`. The runtime puts the picture at that place in the prompt;
+ * its folder file: `![Image 1](gugu-file://<id>)`. The runtime puts the picture at that place in the prompt;
  * the transcript draws it above the words, the way a chat draws a picture with its caption (`withoutFileImages`).
  */
 const FILE_IMAGE = /!\[([^\]]*)\]\((gugu-file:\/\/([^?#)\s]+)[^)\s]*)\)/g;
 
-/** `href` is the whole `gugu-file://<id>?v=<n>` link, the version included. */
+/** `href` is the whole `gugu-file://<id>…` link, as written. */
 export type FileImageLink = { label: string; href: string; itemId: string; index: number; length: number };
 
 export function fileImageLinks(text: string): FileImageLink[] {

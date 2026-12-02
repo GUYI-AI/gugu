@@ -66,8 +66,7 @@ interface AppsHere {
   /** The market index this device reads was fetched again and differs (`changed`): what it offers is read again. Returns stop. */
   onMarketChanged(listener: () => void): () => void
   /** `at`: the place a pill points at — the App that opens the file gets it as a `link` event (desktop: main; phone: its host). */
-  /** `version`: the one the file's message names, opened from this machine's bytes when the server cannot be asked. */
-  groupFileOpener(args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[]; version?: number }): Promise<Answer<AppOpenWithDetail>>
+  groupFileOpener(args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[] }): Promise<Answer<AppOpenWithDetail>>
   /** An App picked in a chat, not as a page of its own: the file it names there (API 14 `chatFile`, made the first time), or its files there. */
   appInChat(args: { chatId: string; extensionId: string }): Promise<Answer<AppInChat>>
   setOpenWithDefault(args: { key: string; tabKind: string | null }): Promise<unknown>

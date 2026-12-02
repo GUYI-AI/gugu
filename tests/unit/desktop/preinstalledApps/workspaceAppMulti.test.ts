@@ -15,7 +15,7 @@ const zhang = { id: 'u1', name: '张三', kind: 'human' }
 const b = { id: 'u2', name: 'B 号', kind: 'human' }
 const file = (id: string, name: string, contentType: string, at: string, more: Record<string, unknown> = {}) => ({
   id, name, displayName: name, suffix: name.slice(name.lastIndexOf('.')), contentType, type: 'binary', size: 1000, parentId: null, path: name,
-  systemRole: null, version: 1, createdAt: at, updatedAt: at, createdBy: zhang, sourceMessageIds: [], canDelete: true, ...more,
+  systemRole: null, readOnly: false, createdAt: at, updatedAt: at, createdBy: zhang, sourceMessageIds: [], canDelete: true, ...more,
 })
 const ENTRIES = [
   file('a', 'a.pdf', 'application/pdf', ago(100), { keep: { expiresAt: null, mine: true }, sourceMessageIds: ['m-a'] }),

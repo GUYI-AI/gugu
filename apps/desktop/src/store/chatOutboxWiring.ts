@@ -171,7 +171,7 @@ function outboxRecordForMessage(message: MessageItem, operation: OutboxOperation
   const now = new Date().toISOString()
   return {
     clientMessageId: message.id, chatId: message.chat_id, senderUserId: message.sender_user_id,
-    preview: { file_item_id: message.file_item_id, file_version: message.file_version, file_blob_id: message.file_blob_id,
+    preview: { file_item_id: message.file_item_id, file_blob_id: message.file_blob_id,
       file_metadata: message.file_metadata, image_dimensions: message.image_dimensions,
       send_group_id: message.send_group_id, send_group_size: message.send_group_size, annotations: message.annotations },
     operation, dependsOn: dependsOn ?? (operation.kind === 'forward' && operation.source.kind === 'message' ? operation.source.id : message.reply_to_message_id ?? undefined),
@@ -366,7 +366,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       if (operation?.kind === 'nativeAttachment') return publishNativeAttachment(record, operation.commit)
       if (operation?.kind === 'forward' && operation.source.kind === 'file') {
         raw = await shareAttachment(attachmentAttemptEndpoint(await attachmentsEndpoint(), signal), {
-          item_id: operation.source.id, version: operation.source.version, message_id: record.clientMessageId,
+          item_id: operation.source.id, message_id: record.clientMessageId,
           chat_id: record.chatId, sender_user_id: record.senderUserId,
         })
       }
@@ -404,16 +404,16 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
 
   /**
    * A file this account just sent, once its message is confirmed, opens offline from the bytes it was sent from (main's
-   * record). The version lives in its chat's folder, which for a topic is the folder of the chat it came from; a chat not
+   * record). The file lives in its chat's folder, which for a topic is the folder of the chat it came from; a chat not
    * in the list says neither, so nothing is recorded.
    */
   function recordSent(record: OutboxRecord, sent: MessageItem, commit: CommitArgs): void {
-    const { file_item_id: itemId, file_version: version } = sent
+    const itemId = sent.file_item_id
     const chat = io.chats().find(item => item.id === record.chatId)
-    if (!itemId || !version || !chat || !commit.sha256 || commit.size_bytes === undefined || record.senderUserId !== io.user()?.id) return
-    void recordSentFile({ source: 'managed-object', item_id: itemId, version, chat_id: chat.source_chat_id ?? chat.id,
+    if (!itemId || !chat || !commit.sha256 || commit.size_bytes === undefined || record.senderUserId !== io.user()?.id) return
+    void recordSentFile({ source: 'managed-object', item_id: itemId, chat_id: chat.source_chat_id ?? chat.id,
       file_name: commit.file_name, content_type: commit.content_type || 'application/octet-stream', size_bytes: commit.size_bytes, sha256: commit.sha256 })
-      .catch((error: unknown) => rendererLogger('chat/outbox').warn({ error: String(error) }, 'sent file version not recorded'))
+      .catch((error: unknown) => rendererLogger('chat/outbox').warn({ error: String(error) }, 'sent file not recorded'))
   }
 
   /**
@@ -497,7 +497,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         seq: -1, created_at: new Date().toISOString(), reactions: [], is_mine: true, local_send_state: 'sending',
         retracted_at: null, delivered: false, delivery_status: null, send_group_id: opts?.sendGroup?.id ?? null, send_group_size: opts?.sendGroup?.size ?? null }
       const record = outboxRecordForMessage(message, { kind: 'forward', source: file
-        ? { kind: 'file', id: source.itemId, version: source.document ? null : source.version }
+        ? { kind: 'file', id: source.itemId }
         : { kind: 'message', id: source.id } })
       const target = io.chats().find(chat => chat.id === targetChatId)
       record.payload.resolveDmPeer = !record.payload.toUserIds && target?.kind === 'dm'
@@ -511,7 +511,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       for (const ref of card.files) {
         let row: Awaited<ReturnType<typeof placeholderRow>> | undefined
         try {
-          const resolved = await resolveFile({ item_id: ref.itemId, version: ref.version }, fileReader(senderUserId), { signal: fileReadSignal() })
+          const resolved = await resolveFile({ item_id: ref.itemId }, fileReader(senderUserId), { signal: fileReadSignal() })
           if (resolved.status !== 'ready') throw new Error('File is no longer available')
           let attachment: File
           try {

@@ -20,17 +20,17 @@ export type ProjectFileMessage = Omit<CommitArgs, 'staging_key'>
 /** `data` carries the bytes of a selection that has no disk path (a clipboard paste); `path` is then empty. */
 export type SelectedProjectFile = { name: string; path: string; size: number; contentType: string; data?: ArrayBuffer }
 /**
- * The file this publication is the next version of, and what it replaces: `expectedAt`, the stamp the writer read it at
- * (`file_device_publish`'s `p_expected_at`, gugu-dev#1865); `expectedVersion` only where a link named a version.
+ * The file this publication is new content for: `expectedAt`, the stamp the writer read it at (`file_device_publish`'s
+ * `p_expected_at`, gugu-dev#1865).
  */
-export type ProjectFileNextVersion = { itemId: string; expectedAt?: string; expectedVersion?: number }
+export type ProjectFileReplacement = { itemId: string; expectedAt?: string }
 /**
  * `task`: a task's input attachment (the agent's DM folder). It stays on this device whatever the chat and the device's
  * upload setting (owner 10-31: a desktop task's attachments are fetched on demand); the agent works on `path`, never on
- * the version kept here. `itemId`: the id a new file takes, chosen by the sender beforehand (a new task's first turn
+ * the copy kept here. `itemId`: the id a new file takes, chosen by the sender beforehand (a new task's first turn
  * names its files before the agent's DM exists).
  */
-export type ProjectFilePublishOptions = { message?: ProjectFileMessage; next?: ProjectFileNextVersion; session?: boolean; itemId?: string }
+export type ProjectFilePublishOptions = { message?: ProjectFileMessage; next?: ProjectFileReplacement; session?: boolean; itemId?: string }
 type Publisher = NonNullable<FilesPlatform['publishFile']>
 type AppUpload = Parameters<Publisher>[1]
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<unknown>
@@ -57,12 +57,12 @@ async function hashImportedCopy(root: string, path: string, file: SelectedProjec
 function devicePublishArgs({ chatId, file, parentId, identity, path, sha256, first, pixels, message, next, itemId }: {
   chatId: string; file: SelectedProjectFile; parentId: string | null; identity: { deviceId: string }; path: string; sha256: string
   first: { size: number }; pixels: { width: number; height: number } | null
-  message: ProjectFileMessage | undefined; next: ProjectFileNextVersion | undefined; itemId: string | undefined
+  message: ProjectFileMessage | undefined; next: ProjectFileReplacement | undefined; itemId: string | undefined
 }): Record<string, unknown> {
   return { p_item: next?.itemId ?? itemId ?? randomUUID(), p_chat: chatId, p_device: identity.deviceId,
     p_project: DEVICE_STORE, p_path: path, p_sha: sha256, p_size: first.size, p_filename: file.name.split('/').at(-1), p_type: file.contentType, p_parent: parentId,
     ...(pixels ? { p_width: pixels.width, p_height: pixels.height } : {}),
-    ...(next?.expectedAt ? { p_expected_at: next.expectedAt } : {}), ...(next?.expectedVersion !== undefined ? { p_expected: next.expectedVersion } : {}),
+    ...(next?.expectedAt ? { p_expected_at: next.expectedAt } : {}),
     ...(message ? { p_message: message } : {}) }
 }
 
@@ -91,7 +91,7 @@ export function createProjectFilePublisher(deps: {
     const result = await deps.rpc('workspace_get_as', { p_item_id: receipt.item_id, p_as_user_id: actor })
     const row = (Array.isArray(result) ? result[0] : result) as NonNullable<Awaited<ReturnType<Publisher>>>
     if (!row || JSON.stringify(await deps.identity()) !== JSON.stringify(identity)) throw new Error('File publication account changed')
-    const revision: FileRevision = { source: 'local', item_id: row.id, version: row.version, chat_id: row.chat_id, file_name: row.filename,
+    const revision: FileRevision = { source: 'local', item_id: row.id, chat_id: row.chat_id, file_name: row.filename,
       content_type: row.content_type, size_bytes: first.size, sha256, host_account_id: identity.accountId, host_device_id: identity.deviceId, host_project_id: DEVICE_STORE, relative_path: path,
       workspace: { path: row.path, parent_id: row.parent_id, created_at: row.created_at, updated_at: row.updated_at, created_by: row.created_by, source_message_ids: row.source_message_ids ?? [] } }
     await rememberProjectFile(revision, identity.accountId, deps.env)
@@ -104,7 +104,7 @@ export function createProjectFilePublisher(deps: {
     return { ...published, path: handed }
   }
   /**
-   * A pasted file, or an App's upload (its bytes, no path — an agent's new text, the next version it wrote), has no
+   * A pasted file, or an App's upload (its bytes, no path — an agent's new text, the new content it wrote), has no
    * original to point at: park its bytes in a private temp file and import that like any external selection. Never read
    * as a project path named by its title.
    */
@@ -130,7 +130,7 @@ export function createProjectFilePublisher(deps: {
 /**
  * A task attachment that has no file of its own to hand the agent — a paste, or an image the agent cannot read as it is
  * (HEIC/HEIF, turned into PNG here as the old task-attachments path did) — written once, where agents' downloads land. It
- * is the agent's copy; the version kept in the DM folder is cloned from it when published (`importProjectFile`).
+ * is the agent's copy; the copy kept in the DM folder is cloned from it when published (`importProjectFile`).
  */
 export async function writeSessionCopy(directory: string, name: string, bytes: Uint8Array, mimeType?: string): Promise<{ path: string; name: string; size: number; mimeType?: string }> {
   const normalized = await normalizeDroppedImageBytes(bytes, { name, mimeType })

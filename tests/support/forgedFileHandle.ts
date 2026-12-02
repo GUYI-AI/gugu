@@ -13,7 +13,7 @@ const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('he
  */
 export function forgedFileServer(claimed: Uint8Array, served: Uint8Array, fields: Partial<FileRevision> = {}) {
   if (claimed.length !== served.length) throw Error('a forged claim keeps the size')
-  const revision = { source: 'managed-object' as const, item_id: 'item', version: 1, chat_id: 'chat', file_name: 'file.bin',
+  const revision = { source: 'managed-object' as const, item_id: 'item', chat_id: 'chat', file_name: 'file.bin',
     content_type: 'application/octet-stream', size_bytes: claimed.length, sha256: sha(claimed), ...fields }
   const fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input)

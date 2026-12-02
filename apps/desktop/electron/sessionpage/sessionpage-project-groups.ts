@@ -31,9 +31,9 @@ interface Mapping {
   owners: Record<string, ProjectMap>
   unowned: ProjectMap
   /**
-   * This device's own file versions, by item: a cache of the database's version records (immutable per version), filled
-   * when this device publishes a version or the database answers for one, at most FILE_CACHE_MAX items per account.
-   * Whether this device still holds a version is decided at read time from the binding, never by dropping entries.
+   * This device's own files, by item: a cache of the database's file records, filled when this device publishes a file
+   * or the database answers for one, at most FILE_CACHE_MAX items per account. Whether this device still holds a file
+   * is decided at read time from the binding, never by dropping entries.
    */
   files?: Record<string, Record<string, FileRevision>>
   /** The roster's project groups were copied in (migrateRosterGroups); the roster is never read for them again. */
@@ -225,7 +225,7 @@ export async function forgetProjectGroupId(
     const hadMine = Boolean(mine && id in mine)
     const hadUnowned = id in mapping.unowned
     if (!hadMine && !hadUnowned) return
-    // This device's file versions under the project stay cached: they are unreadable while it is unbound (keptFor) and
+    // This device's files under the project stay cached: they are unreadable while it is unbound (keptFor) and
     // readable again once it is bound to the same chat (project_restore_device keeps files).
     if (mine) delete mine[id]
     delete mapping.unowned[id]
@@ -239,23 +239,23 @@ function keptFor(mapping: Mapping, ownerId: string, revision: FileRevision): boo
   return revision.host_project_id === DEVICE_STORE || mapping.owners[ownerId]?.[revision.host_project_id!] === revision.chat_id
 }
 
-/** The fields of a version record this device keeps and answers with (roots are resolved from the project registry at read time). */
+/** The fields of a file record this device keeps and answers with (roots are resolved from the project registry at read time). */
 function revisionRecord(revision: FileRevision): FileRevision {
-  const { source, item_id, version, chat_id, file_name, content_type, size_bytes, sha256, host_device_id, host_project_id, host_account_id, relative_path, workspace } = revision
-  return { source, item_id, version, chat_id, file_name, content_type, size_bytes, sha256, host_device_id, host_project_id, host_account_id, relative_path, ...(workspace ? { workspace } : {}) }
+  const { source, item_id, chat_id, file_name, content_type, size_bytes, sha256, host_device_id, host_project_id, host_account_id, relative_path, workspace } = revision
+  return { source, item_id, chat_id, file_name, content_type, size_bytes, sha256, host_device_id, host_project_id, host_account_id, relative_path, ...(workspace ? { workspace } : {}) }
 }
 
-/** This device's version record, while this device holds it for its chat; null otherwise. */
+/** This device's file record, while this device holds it for its chat; null otherwise. */
 function held(mapping: Mapping, ownerId: string, deviceId: string, revision: FileRevision): FileRevision | null {
   requireFileRevision(revision)
   return revision.source === 'local' && !!revision.chat_id && revision.host_account_id === ownerId && revision.host_device_id === deviceId &&
     keptFor(mapping, ownerId, revision) ? revisionRecord(revision) : null
 }
 
-/** Items whose version records this device caches per account; past it the least recently written go (a miss asks the database). */
+/** Items whose file records this device caches per account; past it the least recently written go (a miss asks the database). */
 const FILE_CACHE_MAX = 2000
 
-/** Put a version record into the account's cache, as its most recent entry, and drop the oldest past FILE_CACHE_MAX. */
+/** Put a file record into the account's cache, as its most recent entry, and drop the oldest past FILE_CACHE_MAX. */
 function putRevision(mapping: Mapping, ownerId: string, revision: FileRevision): void {
   const mine = (mapping.files ??= {})[ownerId] ??= {}
   delete mine[revision.item_id!]
@@ -264,18 +264,18 @@ function putRevision(mapping: Mapping, ownerId: string, revision: FileRevision):
   for (const item of items.slice(0, Math.max(0, items.length - FILE_CACHE_MAX))) delete mine[item]
 }
 
-/** Keep a version record of this device's in the cache (the newest one per item). */
+/** Keep a file record of this device's in the cache (the latest one per item: any change replaces it). */
 function cacheRevision(revision: FileRevision, ownerId: string, env: NodeJS.ProcessEnv): Promise<void> {
   return mutateMapping(env, async (mapping) => {
     const mine = mapping.files?.[ownerId]
     const cached = mine && Object.hasOwn(mine, revision.item_id!) ? mine[revision.item_id!] : undefined
-    if (cached && cached.version! >= revision.version!) return
+    if (cached && JSON.stringify(cached) === JSON.stringify(revisionRecord(revision))) return
     putRevision(mapping, ownerId, revision)
     await writeMapping(mapping, env)
   })
 }
 
-/** A version this device just published: its record goes into the cache, under a binding still current. */
+/** A file this device just published: its record goes into the cache, under a binding still current. */
 export async function rememberProjectFile(revision: FileRevision, ownerId: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   requireFileRevision(revision)
   if (revision.source !== 'local' || revision.host_account_id !== ownerId || !revision.chat_id) throw new Error('File owner or group mismatch')
@@ -292,38 +292,36 @@ export async function findProjectFileByName(chat: string, name: string, ownerId:
   return found ? held(mapping, ownerId, deviceId, found) : null
 }
 
-/** The database's record of one version of a file (its current one when no version is named). */
-export type ProjectFileVersionLookup = (ref: { item_id: string; version?: number }) => Promise<FileRevision | null>
+/** The database's record of a file as it is now. */
+export type ProjectFileLookup = (ref: { item_id: string }) => Promise<FileRevision | null>
 
-/** The account's cached version record of an item, if the cache has one. */
+/** The account's cached file record of an item, if the cache has one. */
 function cachedRecord(mapping: Mapping, ownerId: string, itemId: string): FileRevision | undefined {
   const mine = mapping.files?.[ownerId]
   return mine && Object.hasOwn(mine, itemId) ? mine[itemId] : undefined
 }
 
 /**
- * Does this device hold this version of a file: the database's version record says so (this account, this device, a
- * project of this device's that is still bound to the file's chat, or its device store). A named version the cache has is
- * answered from it (a version record never changes); anything else is asked of the database, and its answer is cached.
- * Without `lookup` only the cache answers, with no network: a named version it has, or with none named the newest version
- * this device keeps, which another device may have moved past. The cache is capped, so its miss is no proof of absence.
+ * Does this device hold this file as it is now: the database's record says so (this account, this device, a project of
+ * this device's that is still bound to the file's chat, or its device store); its answer is cached. Without `lookup`
+ * only the cache answers, with no network: the file as this device last kept it, which another device may have moved
+ * past. The cache is capped, so its miss is no proof of absence.
  */
-export async function readProjectFile(ref: FileRef, ownerId: string, deviceId: string, env: NodeJS.ProcessEnv = process.env, lookup?: ProjectFileVersionLookup): Promise<FileRevision | null> {
+export async function readProjectFile(ref: FileRef, ownerId: string, deviceId: string, env: NodeJS.ProcessEnv = process.env, lookup?: ProjectFileLookup): Promise<FileRevision | null> {
   fileRefKey(ref)
   if (!('item_id' in ref) || !ownerId || !deviceId) return null
   const mapping = await readMapping(env)
   const cached = cachedRecord(mapping, ownerId, ref.item_id)
-  const answer = (ref.version === undefined ? !lookup : cached?.version === ref.version) ? cached
-    : await lookup?.(ref.version === undefined ? { item_id: ref.item_id } : { item_id: ref.item_id, version: ref.version })
-  if (!answer || answer.item_id !== ref.item_id || ref.version !== undefined && answer.version !== ref.version) return null
-  // The cached record of the same version is the same record, with where publication put it in the folder (`workspace`).
-  const record = cached && cached.version === answer.version ? cached : answer
+  const answer = lookup ? await lookup({ item_id: ref.item_id }) : cached
+  if (!answer || answer.item_id !== ref.item_id) return null
+  // The database's answer, with where publication put it in the folder (`workspace`) when the cache holds the same bytes.
+  const record = cached?.workspace && cached.sha256 === answer.sha256 && answer !== cached ? { ...answer, workspace: cached.workspace } : answer
   const revision = held(mapping, ownerId, deviceId, record)
   if (revision && record !== cached) await cacheRevision(revision, ownerId, env)
   return revision
 }
 
-/** A version of `sha256` this device holds for the account, as its version records say (no database lookup). */
+/** A file of `sha256` this device holds for the account, as its file records say (no database lookup). */
 export async function heldRevisionBySha(sha256: string, ownerId: string, deviceId: string, env: NodeJS.ProcessEnv = process.env): Promise<FileRevision | null> {
   const mapping = await readMapping(env)
   for (const record of Object.values(mapping.files?.[ownerId] ?? {})) {

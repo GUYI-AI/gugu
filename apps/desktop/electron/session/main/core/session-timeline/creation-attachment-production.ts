@@ -46,16 +46,14 @@ const host = createAttachmentCreationHost({
     return identity.ensureAgentAddress({ projectId, sessionId });
   },
   resolve: async (file, target, ownerId) => {
-    const resolved = await resolveAccountFile({ id: file.itemId }, target.agentUserId, { version: file.version });
+    const resolved = await resolveAccountFile({ id: file.itemId }, target.agentUserId);
     if (!resolved || resolved.status !== 'ready') throw unverified('The declared attachment is not readable by the task agent');
     try {
       if (resolved.reader.accountId !== ownerId || resolved.reader.actorId !== target.agentUserId
-        || resolved.revision.chat_id !== target.chatId || resolved.revision.item_id !== file.itemId
-        || resolved.revision.version !== file.version) throw unverified('The declared attachment is outside the actual task DM');
+        || resolved.revision.chat_id !== target.chatId || resolved.revision.item_id !== file.itemId) throw unverified('The declared attachment is outside the actual task DM');
       // Read the complete authorized stream. Metadata or a successful upload response alone is not a byte proof.
       const saved = await saveToFileStore(resolved, resolveGuguHome(process.env), file.name);
-      return { agentUserId: target.agentUserId, chatId: resolved.revision.chat_id, itemId: resolved.revision.item_id,
-        version: resolved.revision.version, sizeBytes: saved.size_bytes, sha256: saved.sha256 };
+      return { agentUserId: target.agentUserId, chatId: resolved.revision.chat_id, itemId: resolved.revision.item_id, sizeBytes: saved.size_bytes, sha256: saved.sha256 };
     } finally { await resolved.dispose(); }
   },
   prior: (conversationId, text, clientMessageId, files) => {

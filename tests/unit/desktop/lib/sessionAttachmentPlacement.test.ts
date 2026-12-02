@@ -33,14 +33,14 @@ vi.mock('@/lib/sessionAttachmentTarget', () => ({
 const to = { chatId: 'task-chat', sessionId: 'task', owner: 'owner' }
 const bytes = new File(['abc'], 'notes.txt', { type: 'text/plain' })
 const prepared: TurnFileRef = {
-  itemId: 'named-item', version: 1, name: bytes.name, mimeType: bytes.type,
+  itemId: 'named-item', name: bytes.name, mimeType: bytes.type,
   sizeBytes: bytes.size, path: '/tmp/notes.txt',
 }
 
 beforeEach(() => {
   vi.resetAllMocks()
   vi.stubGlobal('window', { electronAPI: { invoke: io.publish } })
-  io.publish.mockResolvedValue({ id: prepared.itemId, version: prepared.version })
+  io.publish.mockResolvedValue({ id: prepared.itemId })
   io.usesSsh.mockReturnValue(false)
 })
 afterEach(() => { vi.unstubAllGlobals() })
@@ -63,7 +63,7 @@ describe('task attachment placement', () => {
   })
 
   it('rejects a native receipt that does not match the already named item', async () => {
-    io.publish.mockResolvedValueOnce({ id: prepared.itemId, version: 2 })
+    io.publish.mockResolvedValueOnce({ id: 'another-item' })
     const placement: SessionAttachmentPlacement = {}
     await expect(placeSessionAttachment(bytes, prepared, to, undefined, { placement })).rejects.toThrow('not published as named')
     expect(placement.published).toBeUndefined()
@@ -96,13 +96,13 @@ describe('task attachment placement', () => {
   it('prefetches a cloud placement on retry without uploading a second time', async () => {
     const endpoint = { client: 'test' }
     io.endpoint.mockResolvedValue(endpoint)
-    io.place.mockResolvedValue({ id: 'uploaded-item', version: 3 })
+    io.place.mockResolvedValue({ id: 'uploaded-item' })
     io.upload.mockImplementationOnce(async (_endpoint, _file, _scope, place) => place('staging-key'))
     io.prefetch.mockRejectedValueOnce(new Error('prefetch failed')).mockResolvedValueOnce(undefined)
     const placement: SessionAttachmentPlacement = {}
     await expect(placeSessionAttachment(bytes, null, to, undefined, { placement })).rejects.toThrow('prefetch failed')
     const uploaded = placement.published
-    expect(uploaded).toEqual({ itemId: 'uploaded-item', version: 3, name: bytes.name, mimeType: bytes.type, sizeBytes: bytes.size })
+    expect(uploaded).toEqual({ itemId: 'uploaded-item', name: bytes.name, mimeType: bytes.type, sizeBytes: bytes.size })
     await expect(placeSessionAttachment(bytes, null, to, undefined, { placement })).resolves.toBe(uploaded)
     expect(io.place).toHaveBeenCalledExactlyOnceWith(endpoint, {
       staging_key: 'staging-key', chat_id: to.chatId, file_name: bytes.name, as_user_id: to.owner, content_type: bytes.type,

@@ -4,7 +4,7 @@ import type { ResolvedFile } from '@gugu/core/shared/fileResolver'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ShareToAppsPayload } from '../../platform/types'
 
-type ShareMessage = Pick<MessageItem, 'content' | 'content_type' | 'file_item_id' | 'file_version' | 'file_blob_id'> & { id?: string }
+type ShareMessage = Pick<MessageItem, 'content' | 'content_type' | 'file_item_id' | 'file_blob_id'> & { id?: string }
 
 /** 要分享的东西:附件先记字节从哪来,点下去那一刻再签成链接(安卓原生按链接下载)。 */
 interface SharePlan {

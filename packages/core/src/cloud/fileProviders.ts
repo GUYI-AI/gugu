@@ -219,10 +219,6 @@ type FileReadLease = {
   direct: boolean
 }
 
-function revisionRef(ref: FileContext['ref'], revision: FileRevision) {
-  return 'item_id' in ref ? { ...ref, version: revision.version } : ref
-}
-
 function waitForFileTransfer(transport: CloudFileTransport, { context, ref }: FileReadRequest, downloadRequest: string, authorization: FileReadLease, accept: (lease: Download) => void) {
   return withBoundedOperation(600_000, () => new Error('File device is unavailable or its transfer timed out'), async timeout => {
     const waiting = { ...context, signal: anySignal([context.signal, timeout]) }, requestId = crypto.randomUUID()
@@ -237,7 +233,7 @@ function waitForFileTransfer(transport: CloudFileTransport, { context, ref }: Fi
         if (state.download) accept(state.download)
         break
       }
-      // Only the device that keeps this version can send it: say so instead of waiting while it is offline.
+      // Only the device that keeps this file can send it: say so instead of waiting while it is offline.
       if (state.host_online === false) throw new Error(`${state.host_label?.trim() || 'The computer that keeps this file'} is offline. This file opens when it is back online.`)
       await new Promise(resolve => setTimeout(resolve, 700))
     }
@@ -365,9 +361,9 @@ function releaseFileReadCache(deps: CloudFileDependencies, source: ReturnType<ty
 }
 
 async function readCloudFile(deps: CloudFileDependencies, transport: CloudFileTransport, revision: FileRevision, context: FileContext, encrypted: boolean, destination?: FileSink): Promise<FileBytes> {
-  const input = { context, revision, ref: revisionRef(context.ref, revision), encrypted }
+  const input = { context, revision, ref: context.ref, encrypted }
   // A server that knows `download_request_id` answers `download` (the lease, once the copy is ready) and checks the
-  // version in the read acknowledgement, which a read for display does not wait for. Older servers answer neither.
+  // file's sha256 in the read acknowledgement, which a read for display does not wait for. Older servers answer neither.
   const authorization: FileReadLease = { combined: false, direct: false }
   const downloadRequest = crypto.randomUUID()
   const accept = (row: Download) => {
@@ -451,15 +447,14 @@ async function readCloudMediaPreview(deps: CloudFileDependencies, transport: Clo
   const video = revision.content_type.startsWith('video/')
   if (!video && !revision.content_type.startsWith('image/')) throw new Error('File has no media preview')
   if (video && revision.source === 'managed-object') {
-    const ref = revisionRef(context.ref, revision)
-    const signed = await transport.download(context, { ref, as: context.actor.actorId, request_id: crypto.randomUUID() }, !revision.legacy_object)
+    const signed = await transport.download(context, { ref: context.ref, as: context.actor.actorId, request_id: crypto.randomUUID() }, !revision.legacy_object)
     return videoPreviewLease(transport, revision, signed)
   }
   // A video kept on a machine has no preview of its own: it is read whole, like the file it is.
   if (video) throw new Error('Local media preview is unavailable')
   // An image shows the preview its sender uploaded with it; without one, the original, read like any file.
   if (!revision.preview) return snapshotBlob(await full(), revision.content_type)
-  return readCloudImagePreview(deps, transport, revision.preview, revisionRef(context.ref, revision), context)
+  return readCloudImagePreview(deps, transport, revision.preview, context.ref, context)
 }
 
 export function cloudFileProviders(deps: CloudFileDependencies): Pick<FileProviders, 'metadata' | 'managed' | 'temporary' | 'preview' | 'expiredPreview' | 'download'> {

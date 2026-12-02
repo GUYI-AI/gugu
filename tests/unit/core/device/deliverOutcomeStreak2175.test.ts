@@ -57,7 +57,6 @@ function unreadRow(overrides: Record<string, unknown> = {}) {
     is_thread_root: false,
     created_at: '2026-08-29T00:00:00.000Z',
     file_item_id: null,
-    file_version: null,
     file_blob_id: null,
     client_message_id: null,
     named_identities: {},

@@ -67,6 +67,8 @@ export interface ComposerAttachment {
   retryable?: boolean;
   /** Selected representation of a pasted screenshot. */
   imageQuality?: 'compressed' | 'original';
+  /** Sent as a file nobody can change (decided now, for good); its toggle shows where the host takes `onAttachmentReadOnlyChange`. */
+  readOnly?: boolean;
 }
 
 export type ComposerAttachmentState = 'uploading' | 'done' | 'error';

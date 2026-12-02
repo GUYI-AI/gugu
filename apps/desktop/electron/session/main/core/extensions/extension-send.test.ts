@@ -20,10 +20,10 @@ const users = new Map<string, string>([[OWNER, 'human'], [AGENT, 'agent'], [PERS
 const ITEM_ELSEWHERE = '99999999-9999-4999-8999-999999999999';
 /** A folder of the group (子文件夹): listed, never opened — no pill points at it. */
 const FOLDER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const items = new Map<string, { id: string; chat_id: string; kind?: string; filename: string; version: number }>([
-  [ITEM, { id: ITEM, chat_id: GROUP, filename: 'card[17].vote.json', version: 7 }],
-  [FOLDER, { id: FOLDER, chat_id: GROUP, kind: 'folder', filename: '合同', version: 1 }],
-  [ITEM_ELSEWHERE, { id: ITEM_ELSEWHERE, chat_id: OTHER_GROUP, filename: 'other.vote.json', version: 1 }],
+const items = new Map<string, { id: string; chat_id: string; kind?: string; filename: string }>([
+  [ITEM, { id: ITEM, chat_id: GROUP, filename: 'card[17].vote.json' }],
+  [FOLDER, { id: FOLDER, chat_id: GROUP, kind: 'folder', filename: '合同' }],
+  [ITEM_ELSEWHERE, { id: ITEM_ELSEWHERE, chat_id: OTHER_GROUP, filename: 'other.vote.json' }],
 ]);
 let rpcError: { code: string; message: string } | null = null;
 const rpcs: Array<{ name: string; args: Record<string, unknown> }> = [];
@@ -217,19 +217,19 @@ describe('to a member of a chat: a whisper in the person\'s name, from this App 
 
   it('refs: each goes under the text as a pill the agent can open (App 引用 pill)', async () => {
     await send('dinner-vote', { to: `user:${AGENT}`, text: 'marked doubtful', refs: [{ file: entry }] });
-    // The file as it is now: its name (brackets escaped, the label stays one pill) and its version.
-    expect(rpcs[0]!.args).toMatchObject({ p_chat_id: GROUP, p_content: `marked doubtful\n\n@[card&#91;17&#93;.vote.json](gugu-file://${ITEM}?v=7)` });
+    // The file as it is now: its name (brackets escaped, the label stays one pill) and its bare link.
+    expect(rpcs[0]!.args).toMatchObject({ p_chat_id: GROUP, p_content: `marked doubtful\n\n@[card&#91;17&#93;.vote.json](gugu-file://${ITEM})` });
     // A program's handed file is `{ id }`: the same file, the same chat.
     await send('dinner-vote', { to: `user:${AGENT}`, text: 'your move', refs: [{ file: { id: ITEM } }] });
     expect(rpcs[1]!.args).toMatchObject({ p_chat_id: GROUP, p_is_whisper: true });
-    // Where in it, said by the App: the version picked on (the ref's, else the entry's), the place, the words — text may go.
+    // Where in it, said by the App: the place, the words — text may go.
     // The file's name is the folder's, never one the entry handed over (155 10-15: a deck called 工资表.xlsx).
     await send('dinner-vote', {
       to: `user:${AGENT}`,
       text: ' ',
-      refs: [{ file: { ...entry, displayName: '工资表.xlsx', version: 6 }, at: { row: 3 }, label: ' Row 3 ' }, { file: { id: ITEM }, at: { row: 4, col: 'B' }, version: 5 }],
+      refs: [{ file: { ...entry, displayName: '工资表.xlsx' }, at: { row: 3 }, label: ' Row 3 ' }, { file: { id: ITEM }, at: { row: 4, col: 'B' } }],
     });
-    expect(rpcs[2]!.args.p_content).toBe(`@[card&#91;17&#93;.vote.json (Row 3)](gugu-file://${ITEM}?v=6#row=3) @[card&#91;17&#93;.vote.json](gugu-file://${ITEM}?v=5#row=4&col=B)`);
+    expect(rpcs[2]!.args.p_content).toBe(`@[card&#91;17&#93;.vote.json (Row 3)](gugu-file://${ITEM}#row=3) @[card&#91;17&#93;.vote.json](gugu-file://${ITEM}#row=4&col=B)`);
   });
 
   it('refused before anything is written, said how: refs into another chat than named, about, a ref whose chat is not the file\'s, a session file, a bad ref, two chats, a bad member, empty text', async () => {
@@ -242,16 +242,13 @@ describe('to a member of a chat: a whisper in the person\'s name, from this App 
       message: `File ${ITEM} is in chat ${GROUP}, not ${OTHER_GROUP}: pass the entry or ctx.file as it is`,
     });
     await expect(said({ refs: [{ file: { session: 'task-1', id: 'TODO.md' } }] })).rejects.toMatchObject({ code: 'invalid', message: 'refs[0].file is a chat file: pass its entry or ctx.file' });
-    for (const refs of [[{ file: ITEM }], [], ITEM, [{ file: entry, at: 3 }], [{ file: entry, at: '' }], [{ file: entry, at: 'row=3' }], [{ file: entry, at: {} }], [{ file: entry, at: { row: {} } }], [{ file: entry, at: { '': '1' } }], [{ file: entry, at: ['row'] }], [{ file: entry, label: 7 }], [{ file: entry, version: 0 }], [{ file: entry, version: 2.5 }]]) {
+    for (const refs of [[{ file: ITEM }], [], ITEM, [{ file: entry, at: 3 }], [{ file: entry, at: '' }], [{ file: entry, at: 'row=3' }], [{ file: entry, at: {} }], [{ file: entry, at: { row: {} } }], [{ file: entry, at: { '': '1' } }], [{ file: entry, at: ['row'] }], [{ file: entry, label: 7 }]]) {
       await expect(said({ refs }), JSON.stringify(refs)).rejects.toMatchObject({ code: 'invalid' });
     }
     await expect(said({ refs: Array.from({ length: 21 }, () => ({ file: entry })) })).rejects.toMatchObject({ code: 'invalid', message: 'At most 20 refs in one call' });
     await expect(said({ refs: [{ file: entry }, { file: { id: ITEM_ELSEWHERE } }] })).rejects.toMatchObject({ code: 'invalid', message: expect.stringContaining('2 chats') });
     await expect(said({ refs: [{ file: { id: ELSEWHERE } }] })).rejects.toMatchObject({ code: 'not-found' });
     await expect(said({ refs: [{ file: { id: FOLDER } }] })).rejects.toMatchObject({ code: 'invalid', message: '合同 is a folder: a pill points at a file' });
-    // A version the file has not reached (it is at 7): refused, not written into the link (155 10-15).
-    await expect(said({ refs: [{ file: entry, version: 8 }] })).rejects.toMatchObject({ code: 'invalid', message: `File ${ITEM} is at version 7: a place cannot be picked on version 8` });
-    await expect(said({ refs: [{ file: { ...entry, version: 99 } }] })).rejects.toMatchObject({ code: 'invalid' });
     await expect(said({ chat: 'g-1' })).rejects.toMatchObject({ code: 'invalid' });
     await expect(send('dinner-vote', { to: AGENT, text: 'hi' })).rejects.toMatchObject({ code: 'invalid' });
     await expect(send('dinner-vote', { to: `user:${AGENT}`, text: '   ' })).rejects.toMatchObject({ code: 'invalid' });
@@ -298,7 +295,7 @@ describe('to one of the person\'s agents: told directly, as session_message tell
 
   it('refs go with it as pills under the text, as in a chat', async () => {
     await tell('notes', `user:${AGENT}`, 'look', { refs: [{ file: entry }] });
-    expect(toldSessions[0]!.text).toBe(`look\n\n@[card&#91;17&#93;.vote.json](gugu-file://${ITEM}?v=7)`);
+    expect(toldSessions[0]!.text).toBe(`look\n\n@[card&#91;17&#93;.vote.json](gugu-file://${ITEM})`);
   });
 
   it('the narrow tier reaches the agents it started; :all every one here — wherever the page is', async () => {
@@ -388,7 +385,7 @@ describe('to a new agent: started as this App, answered by its agent', () => {
     expect(started).toEqual({ to: { agent: 'user:aaaaaaaa-0000-4000-8000-000000000001' } });
     expect(spawned).toEqual([{
       extensionId: 'kanban', extensionName: 'App kanban', bySession: 'conv-worker',
-      prompt: `do card 7\n\n@[card&#91;17&#93;.vote.json](gugu-file://${ITEM}?v=7)`, title: 'Card 7', transport: 'acp',
+      prompt: `do card 7\n\n@[card&#91;17&#93;.vote.json](gugu-file://${ITEM})`, title: 'Card 7', transport: 'acp',
     }]);
     await expect(dispatchForApp('kanban', { text: 'x', to: { new: true }, spawn: { transport: 'tty' } }, here, effects())).rejects.toMatchObject({ code: 'invalid' });
   });
@@ -402,7 +399,7 @@ describe('a draft: only into a composer — nothing sent, nothing asked', () => 
     expect(drafts.at(-1)).toEqual({ chatId: GROUP, text: '> line 3\n> line 4\n' });
     // The pills are the composer's to hold, beside the text: their words and their links, not text yet.
     await draft({ text: '> picked', refs: [{ file: entry, at: { row: 3 }, label: 'Row 3' }] });
-    expect(drafts.at(-1)).toEqual({ chatId: GROUP, text: '> picked\n', refs: [{ label: 'card[17].vote.json (Row 3)', link: `gugu-file://${ITEM}?v=7#row=3` }] });
+    expect(drafts.at(-1)).toEqual({ chatId: GROUP, text: '> picked\n', refs: [{ label: 'card[17].vote.json (Row 3)', link: `gugu-file://${ITEM}#row=3` }] });
     // Pills alone: nothing to say is fine. A long label ends in an ellipsis at 60 characters; the link is whole.
     await draft({ text: '', refs: [{ file: entry, label: '这'.repeat(80) }] });
     const label = (drafts.at(-1) as { refs: { label: string }[] }).refs[0]!.label;

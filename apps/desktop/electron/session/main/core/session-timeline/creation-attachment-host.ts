@@ -109,8 +109,8 @@ export function createAttachmentCreationHost(deps: AttachmentCreationHostDeps) {
         || new Set(input.placements.map(p => p?.attachmentId)).size !== input.placements.length) throw unverified('The complete original placement set is required');
       const key = JSON.stringify(intent.request.attachments.map(a => {
         const file = input.placements.find(p => p?.attachmentId === a.id)?.file;
-        if (!file?.itemId || !Number.isSafeInteger(file.version) || file.version < 1) throw unverified('A pinned placement is required');
-        return [a.id, file.itemId, file.version];
+        if (!file?.itemId) throw unverified('A placement is required');
+        return [a.id, file.itemId];
       }));
       let prepared = await journal.read('prepared');
       const protocol = await journal.read('admissionProtocol');

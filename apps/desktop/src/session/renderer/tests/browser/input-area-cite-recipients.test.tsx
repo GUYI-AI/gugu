@@ -18,7 +18,7 @@ vi.mock('@/lib/supabase', async (original) => {
   return { ...actual, chatDb: new Proxy(actual.chatDb, { get: (target, key, receiver) => key === 'rpc' ? rpc : Reflect.get(target, key, receiver) }) }
 })
 
-const FILE = 'gugu-file://0b6f6c1e-58a4-4a39-9a37-3f1f4c7a2d10?v=2#L3'
+const FILE = 'gugu-file://0b6f6c1e-58a4-4a39-9a37-3f1f4c7a2d10#L3'
 const members = [{ id: 'cite-agent', name: 'Cite agent', type: 'agent' as const }, { id: 'cite-peer', name: 'Cite peer', type: 'human' as const }]
 let root: Root
 let host: HTMLDivElement
@@ -132,7 +132,7 @@ it('sends comments on a chat file with no @ to the members who made the file', a
   editors.ids = ['cite-me', 'cite-peer', 'someone-who-left']
   const draft = sessionAnnotations.forConversation({ kind: 'chat', chatId: 'file-comment-room' })
   draft.clear()
-  draft.add({ kind: 'file', file: { name: 'notes.md', target: 'gugu-file://0b6f6c1e-58a4-4a39-9a37-3f1f4c7a2d10?v=2' }, places: [{ at: { lines: '3' } }], text: 'the part', annotation: 'why?' })
+  draft.add({ kind: 'file', file: { name: 'notes.md', target: 'gugu-file://0b6f6c1e-58a4-4a39-9a37-3f1f4c7a2d10' }, places: [{ at: { lines: '3' } }], text: 'the part', annotation: 'why?' })
   root.render(<LocalizationProvider><ChatMessageComposer chatId="file-comment-room" currentUserId="cite-me" isGroupChat onSend={onSend} groupMembers={members} /></LocalizationProvider>)
   const send = page.getByRole('button', { name: 'Send message', exact: true })
   await until('the comment can be sent alone', () => send.elements().length === 1 && !(send.element() as HTMLButtonElement).disabled)

@@ -183,10 +183,10 @@ describe('task card first turn (gugu-dev#181)', () => {
     const chatId = '00000000-0000-4000-8000-000000000003'
     chats.set(chatId, { kind: 'dm', public_id: null, name: null, members: ['owner-1', 'friend-1'] })
     const image = {
-      itemId: 'image-1', version: 2, name: 'preview.png', mimeType: 'image/png', sizeBytes: 16,
+      itemId: 'image-1', name: 'preview.png', mimeType: 'image/png', sizeBytes: 16,
       imageDimensions: { width: 4, height: 4 },
     }
-    const notes = { itemId: 'notes-1', version: 1, name: 'notes.txt', mimeType: 'text/plain', sizeBytes: 9 }
+    const notes = { itemId: 'notes-1', name: 'notes.txt', mimeType: 'text/plain', sizeBytes: 9 }
     await land(chatId, 'Read the attached files', [
       { ...image, path: '/fixture/preview.png', workspacePath: '.gugu/attachments/preview.png', requiredPlacement: { chatId, sha256: 'a'.repeat(64) } },
       notes,

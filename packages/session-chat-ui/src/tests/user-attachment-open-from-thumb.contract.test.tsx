@@ -17,8 +17,8 @@ it('opens a picture with the thumbnail it drew, and follows a file\'s link', asy
   const turn: TranscriptTurn = { id: 'turn', seq: 0, initiator: 'user', outcome: { kind: 'done' }, items: [
     // As a task message keeps what was sent with it: the chat-folder versions, drawn by their link.
     { kind: 'message', id: 'sent', seq: 0, role: 'user', text: 'look', files: [
-      { itemId: 'item-photo', version: 1, name: 'photo.jpg', mimeType: 'image/jpeg', sizeBytes: 1 },
-      { itemId: 'item-notes', version: 1, name: 'notes.md', mimeType: 'text/markdown', sizeBytes: 1 },
+      { itemId: 'item-photo', name: 'photo.jpg', mimeType: 'image/jpeg', sizeBytes: 1 },
+      { itemId: 'item-notes', name: 'notes.md', mimeType: 'text/markdown', sizeBytes: 1 },
     ] },
   ] };
   state.transcript.history.seed([turn]);
@@ -32,11 +32,11 @@ it('opens a picture with the thumbnail it drew, and follows a file\'s link', asy
     await until('both attachment chips are drawn', () => !!chip('image')?.querySelector('img') && !!chip('file'));
     chip('image')!.click();
     expect(onViewAttachment).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      attachment: expect.objectContaining({ name: 'photo.jpg', href: 'gugu-file://item-photo?v=1' }), thumb: chip('image')!.querySelector('img'),
+      attachment: expect.objectContaining({ name: 'photo.jpg', href: 'gugu-file://item-photo' }), thumb: chip('image')!.querySelector('img'),
     }));
     expect(onOpenLink, 'a picture does not follow its link').not.toHaveBeenCalled();
     chip('file')!.click();
-    expect(onOpenLink).toHaveBeenCalledExactlyOnceWith('gugu-file://item-notes?v=1');
+    expect(onOpenLink).toHaveBeenCalledExactlyOnceWith('gugu-file://item-notes');
     expect(onViewAttachment).toHaveBeenCalledOnce();
   } finally {
     view.dispose(); state.dispose(); context.dispose(); host.remove();

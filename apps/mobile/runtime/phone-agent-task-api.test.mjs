@@ -34,7 +34,7 @@ test('admission retains raw caption and files without resolving bytes, permits r
     turnFiles: async () => { resolutions++; return { text: '[File not saved: File is no longer available]' } },
     admit: async input => { if (!store.state.jobs[input.id]) { store.state.jobs[input.id] = input; inputs.push(input) } },
   })
-  const input = { conversationId: agent.sessionId, text: 'original caption', clientRequestId: randomUUID(), files: [{ itemId: randomUUID(), version: 1 }] }
+  const input = { conversationId: agent.sessionId, text: 'original caption', clientRequestId: randomUUID(), files: [{ itemId: randomUUID() }] }
   const first = await api('sessionTimeline.sessionSend', [input], randomUUID())
   assert.deepEqual(Object.keys(first.value).sort(), ['accepted', 'admission', 'messageId'])
   assert.equal(inputs[0].prompt, 'original caption')

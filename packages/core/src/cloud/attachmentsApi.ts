@@ -4,9 +4,9 @@
 // build's config (`configuredEndpoint`).
 //   upload → the bytes go straight to OSS (a signed form), then
 //   commit → sent as a chat message (the file lands in the chat's 「附件」), or
-//   place  → only put in the chat's folder (a new file, or a new version of one) — no message;
+//   place  → only put in the chat's folder (a new file, or new content for one) — no message;
 //   forward → a new-kind attachment message forwarded (the server makes the target's item);
-//   urls   → signed links for items' versions or whisper messages.
+//   urls   → signed links for items or whisper messages.
 import { egress } from '../shared/egress'
 import { FileDownloadFailure, isDownloadConnectionError, isTransientFileReadError, retryableStatus, retryFileDownload } from './fileDownloadRetry'
 import { AttachmentDeadlineError, runAttachmentStage, waitForAttachmentRetry } from './attachmentDeadline'
@@ -241,7 +241,7 @@ function previewDrawerFor(contentType: string): ImagePreviewDrawer | null {
 
 /**
  * An image's preview: a small image its sender uploads with no chat and offers for the original's bytes (`sha256`), so
- * any version of those bytes shows it. The upload never waits for it; a failure is warned, never thrown.
+ * any file of those bytes shows it. The upload never waits for it; a failure is warned, never thrown.
  */
 export function offerImagePreviewOf(endpoint: AttachmentsEndpoint, original: Uint8Array | Blob, contentType: string, sha256: string, as: string): void {
   const drawer = previewDrawerFor(contentType)
@@ -800,13 +800,13 @@ export interface CommitArgs {
   /** 图配文字:服务端接在信封后面(首尾空白去掉;空的就没有)。 */
   caption?: string
   /**
-   * The upload is this folder file's next version. `expected_updated_at`: the stamp the writer read it at, as given (a
-   * change since ⇒ refused, version_conflict, with the stamp now); `expected_version` only from a link that names a
-   * version (clients released before the stamp; gugu-dev#1865).
+   * The upload is this folder file's new content. `expected_updated_at`: the stamp the writer read it at, as given (a
+   * change since ⇒ refused, version_conflict, with the stamp now; gugu-dev#1865).
    */
   item_id?: string
-  expected_version?: number
   expected_updated_at?: string
+  /** A new file that refuses every change once sent (refused with `item_id`). */
+  read_only?: boolean
   /** How long this copy stays: part of its declaration (temporary | permanent); not given, the chat's rule. */
   keep?: FileKeep
   /** #2581 Files sent at once: one id for the send and how many files it holds (2–SEND_GROUP_MAX_FILES). Not given, a file sent on its own. */
@@ -859,10 +859,10 @@ export async function sendFileAsOwner(endpoint: AttachmentsEndpoint, args: Owner
 }
 
 type PlaceArgs =
-  | { staging_key: string; chat_id: string; file_name: string; folder?: string | null; as_user_id?: string | null; source_message_ids?: string[]; content_type?: string; keep?: FileKeep }
-  | { staging_key: string; item_id: string; expected_version?: number; expected_updated_at?: string; as_user_id?: string | null; content_type?: string; keep?: FileKeep }
+  | { staging_key: string; chat_id: string; file_name: string; folder?: string | null; as_user_id?: string | null; source_message_ids?: string[]; content_type?: string; keep?: FileKeep; read_only?: boolean }
+  | { staging_key: string; item_id: string; expected_updated_at?: string; as_user_id?: string | null; content_type?: string; keep?: FileKeep }
 
-/** Puts the upload in a chat's folder — a new file, or (item_id) a new version of one: the item row, as the *_as functions answer. */
+/** Puts the upload in a chat's folder — a new file (`read_only`: one that refuses every change), or (item_id) new content for one: the item row, as the *_as functions answer. */
 export async function placeAttachment(endpoint: AttachmentsEndpoint, args: PlaceArgs): Promise<Record<string, unknown>> {
   const answer = await call(endpoint, 'place', { ...args }) as { item: Record<string, unknown> | null }
   if (!answer.item) throw new AttachmentsError('place', 500, 'failed', 'no item came back')
@@ -892,8 +892,11 @@ export async function forwardAttachment(endpoint: AttachmentsEndpoint, args: For
 
 interface ShareArgs {
   item_id: string
-  /** A stored file's version (none = its current one); a text document is always sent as its text is now. */
-  version?: number | null
+  /**
+   * Sent as a file that refuses every change: in the same chat, a writable file is sent as a read-only copy of it; in
+   * another chat the new file is read-only (it inherits a read-only source's either way).
+   */
+  read_only?: boolean
   message_id: string
   chat_id: string
   sender_user_id: string

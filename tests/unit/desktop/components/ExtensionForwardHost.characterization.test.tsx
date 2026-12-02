@@ -35,7 +35,7 @@ it('reads only extension arrivals for the account and updates only packages with
     if (id === 'absent') return null
     return message({
       id, chat_id: id, content_type: 'attachment', content,
-      ...(id === 'available' ? { file_item_id: 'board-package', file_version: 2 } : {}),
+      ...(id === 'available' ? { file_item_id: 'board-package' } : {}),
     })
   })
   try {

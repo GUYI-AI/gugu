@@ -218,6 +218,8 @@ type PreparedChatSend = Pick<ChatMessageComposerProps,
   typed: string
   submittedAt: number
   pendingFiles: File[]
+  /** The pending files sent read-only (their chips' 「只读」). */
+  readOnlyFiles: ReadonlySet<File>
   content: string
   annotated: readonly SessionAnnotation[]
   annotations: ReturnType<typeof annotatedSend>['annotations']
@@ -239,7 +241,7 @@ type PreparedChatSend = Pick<ChatMessageComposerProps,
 
 async function dispatchChatSend({
   onSend, beforeSend, onSendAttachments, onQuoteConsumed, chatId, currentUserId, isGroupChat, whisperTarget, onExitWhisper,
-  draft, inputRef, mobile, typed, submittedAt, pendingFiles, content, annotated, annotations, annotationDraft, sendOptions,
+  draft, inputRef, mobile, typed, submittedAt, pendingFiles, readOnlyFiles, content, annotated, annotations, annotationDraft, sendOptions,
   revision, submission, submissions, scope, activeChatIdRef, activeMentionTargets, explicitRecipientIds, members, writeDraft,
   t, sendingRef, finishSending,
 }: PreparedChatSend): Promise<void> {
@@ -265,7 +267,7 @@ async function dispatchChatSend({
 
     // Resolves once the files are on screen; their bytes upload after the composer is free again. The text goes with them.
     if (captionOnFiles && onSendAttachments) {
-      await onSendAttachments(pendingFiles, { toUserIds: sendOptions.toUserIds, replyToMessageId: sendOptions.replyToMessageId ?? undefined, isWhisper: !!whisperTarget, caption: content || undefined, ...(annotations ? { annotations } : {}) })
+      await onSendAttachments(pendingFiles, { toUserIds: sendOptions.toUserIds, replyToMessageId: sendOptions.replyToMessageId ?? undefined, isWhisper: !!whisperTarget, caption: content || undefined, ...(annotations ? { annotations } : {}), ...(readOnlyFiles.size ? { readOnly: readOnlyFiles } : {}) })
       filesOwned = true
     } else if (content || annotations) {
       await onSend(content, { ...sendOptions, clientMessageId: submission.id, beforeDeliver: beforeSend, submittedAt, ...(annotations ? { annotations } : {}) })
@@ -328,8 +330,8 @@ export function useChatMessageSend(props: ChatMessageComposerProps, draft: ChatD
     const submission = submissionFor(submissions.current, scope, currentUserId, chatId, revision, annotated, sendOptions)
     return dispatchChatSend({
       onSend, beforeSend, onSendAttachments, onQuoteConsumed, chatId, currentUserId, isGroupChat, whisperTarget, onExitWhisper,
-      draft, inputRef, mobile, typed, submittedAt, pendingFiles, content, annotated, annotations, annotationDraft, sendOptions,
-      revision, submission, submissions: submissions.current, scope, activeChatIdRef, activeMentionTargets, explicitRecipientIds,
+      draft, inputRef, mobile, typed, submittedAt, pendingFiles, readOnlyFiles: new Set(attachments.flatMap((a) => a.readOnly ? [a.file] : [])),
+      content, annotated, annotations, annotationDraft, sendOptions, revision, submission, submissions: submissions.current, scope, activeChatIdRef, activeMentionTargets, explicitRecipientIds,
       members, writeDraft, t, sendingRef, finishSending: () => setSending(false),
     })
   }, [draft, beforeSend, chatId, currentUserId, text, attachments, activeMentionTargets, members, rosterNameIndex, isGroupChat, props.groupMembers, onSend, onSendAttachments, quoteContent, onQuoteConsumed, t, toast, disabled, disabledReason, whisperTarget, onExitWhisper, writeDraft, inputRef, mobile, annotationDraft, resolvedLocale])

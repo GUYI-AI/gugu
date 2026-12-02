@@ -24,9 +24,9 @@ export type RegisteredCreationAttachments = {
   ownerId: string; deviceId: string; conversationId: string;
   request: SessionCreateAttachmentDraftRequest; target: CreationAttachmentTarget;
 };
-/** A fact obtained by resolving the pinned version as the actual task agent and checking its DM membership. */
+/** A fact obtained by resolving the placed file as the actual task agent and checking its DM membership. */
 export type ResolvedCreationAttachment = {
-  agentUserId: string; chatId: string; itemId: string; version: number; sizeBytes: number; sha256: string;
+  agentUserId: string; chatId: string; itemId: string; sizeBytes: number; sha256: string;
 };
 
 function nonempty(value: unknown): value is string { return typeof value === 'string' && value.trim().length > 0; }
@@ -91,8 +91,7 @@ export async function verifyCreatedAttachmentPlacements(
   const byId = new Map<string, TurnFileRef>();
   for (const placement of input.placements) {
     assert(placement && nonempty(placement.attachmentId) && !byId.has(placement.attachmentId), 'duplicate placement identity');
-    assert(placement.file && nonempty(placement.file.itemId) && Number.isSafeInteger(placement.file.version)
-      && placement.file.version > 0, 'placement must pin an actual file version');
+    assert(placement.file && nonempty(placement.file.itemId), 'placement must name an actual file');
     byId.set(placement.attachmentId, placement.file);
   }
   const verified: TurnFileRef[] = [];
@@ -100,11 +99,11 @@ export async function verifyCreatedAttachmentPlacements(
     const file = byId.get(attachment.id);
     assert(file, 'placement does not belong to the registered manifest');
     // No path/workspacePath supplied by the renderer crosses the authoritative resolver boundary.
-    const pinned = { itemId: file.itemId, version: file.version, name: attachment.name,
+    const pinned = { itemId: file.itemId, name: attachment.name,
       mimeType: attachment.mimeType, sizeBytes: attachment.sizeBytes };
     const fact = await resolve(pinned, registered.target.agentUserId);
     assert(fact.agentUserId === registered.target.agentUserId && fact.chatId === registered.target.chatId, 'file is not placed in the actual task DM');
-    assert(fact.itemId === pinned.itemId && fact.version === pinned.version, 'resolved file version changed');
+    assert(fact.itemId === pinned.itemId, 'resolved file changed');
     assert(fact.sizeBytes === attachment.sizeBytes && fact.sha256 === attachment.sha256, 'placed bytes do not match the registered manifest');
     verified.push(pinned);
   }

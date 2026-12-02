@@ -10,7 +10,7 @@ const bySource = new Map<string, Blob>()
 const fileOf = new Map<string, Blob>()
 
 const keyOf = (source: AttachmentSource): string | null =>
-  source.kind === 'url' ? `url:${source.url}` : source.kind === 'item' ? `item:${source.itemId}@${source.version}` : source.kind === 'message' ? `msg:${source.messageId}` : null
+  source.kind === 'url' ? `url:${source.url}` : source.kind === 'item' ? `item:${source.itemId}` : source.kind === 'message' ? `msg:${source.messageId}` : null
 
 /** A sending row's file and the preview URL its row draws. */
 export function holdSentFile(messageId: string, file: Blob, previewUrl: string): void {
@@ -20,8 +20,8 @@ export function holdSentFile(messageId: string, file: Blob, previewUrl: string):
 }
 
 /** A new task's attachment, named before it is placed (`prepareTaskAttachment`): its first turn draws it from here while the task starts. */
-export function holdSentItem(itemId: string, version: number, file: Blob): void {
-  bySource.set(`item:${itemId}@${version}`, file)
+export function holdSentItem(itemId: string, file: Blob): void {
+  bySource.set(`item:${itemId}`, file)
 }
 
 /** This device's copy of what a row shows, when this run sent it. A sending row's preview with no copy is a dead URL (a row restored after a restart). */

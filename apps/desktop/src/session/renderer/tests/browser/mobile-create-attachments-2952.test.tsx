@@ -66,7 +66,7 @@ beforeEach(() => {
       attachmentDraft: { protocol: 1, clientRequestId: request.clientRequestId, initialMessageId: request.initialMessageId, state: 'awaiting-placement' } }
     return receipt
   })
-  fixture.ports.place.mockImplementation(async (file: File) => ({ itemId: file.name, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size }))
+  fixture.ports.place.mockImplementation(async (file: File) => ({ itemId: file.name, name: file.name, mimeType: file.type, sizeBytes: file.size }))
   fixture.ports.admit.mockImplementation(async () => ({ ...receipt, attachmentDraft: { ...receipt.attachmentDraft, state: 'admitted' } }))
 })
 afterEach(() => {
@@ -222,7 +222,7 @@ it('logs only a fixed code from the actual Page catch and retries the original F
     conversationId: receipt.conversationId, clientRequestId: original.clientRequestId,
     initialMessageId: original.initialMessageId,
     placements: [{ attachmentId: original.attachments[0]!.id, file: {
-      itemId: file.name, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size,
+      itemId: file.name, name: file.name, mimeType: file.type, sizeBytes: file.size,
     } }],
   })
   expect(fixture.legacyCreate).not.toHaveBeenCalled()

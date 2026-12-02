@@ -16,12 +16,10 @@ vi.mock('node:fs/promises', async original => {
     if (copyFault.mode === 'copy-failure') throw new Error('injected copy failure')
   } }
 })
-/** No database record of any version: a read is answered from what publication cached, or not at all. */
-const noRecord = async () => null
 
 let home: string, root: string, store: string, env: NodeJS.ProcessEnv
 const data = new Uint8Array([0, 255, 3]), file = { name: 'file.bin', bytes: data.buffer, contentType: 'application/octet-stream' }
-const row = { id: 'item', chat_id: 'group', filename: 'file.bin', version: 1, content_type: file.contentType, size_bytes: 3, path: 'file.bin', parent_id: null,
+const row = { id: 'item', chat_id: 'group', filename: 'file.bin', content_type: file.contentType, size_bytes: 3, path: 'file.bin', parent_id: null,
   created_at: '2026-10-24T00:00:00Z', updated_at: '2026-10-24T00:00:00Z', created_by: 'owner', source_message_ids: [], kind: 'file', pointer: null, epoch: 0, system_role: null }
 beforeEach(async () => {
   copyFault.mode = ''
@@ -126,7 +124,7 @@ describe('external selections become durable copies in the device store through 
     finally { Object.defineProperty(process, 'platform', platform) }
     expect(await readdir(join(store, '.gugu/attachments'))).toEqual([])
     expect(await readFile(join(root, file.name))).toEqual(Buffer.from(data))
-    expect(publishedPaths(f)).toEqual([]); expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'device', env, noRecord)).toBeNull()
+    expect(publishedPaths(f)).toEqual([]); expect(await readProjectFile({ item_id: 'item' }, 'owner', 'device', env)).toBeNull()
   })
   it('retains its complete local copy when publication fails, without inventing an indexed reference, and the retry reuses it', async () => {
     const f = fixture(); await writeFile(selected().path, data)
@@ -135,7 +133,7 @@ describe('external selections become durable copies in the device store through 
     const directories = await readdir(join(store, '.gugu/attachments'))
     expect(directories).toHaveLength(1)
     expect(await readFile(join(store, '.gugu/attachments', directories[0], file.name))).toEqual(Buffer.from(data))
-    expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'device', env, noRecord)).toBeNull()
+    expect(await readProjectFile({ item_id: 'item' }, 'owner', 'device', env)).toBeNull()
     // The retry publishes that copy rather than leaving one more per attempt.
     await f.publishSession('group', selected(), null, 'owner')
     expect(await readdir(join(store, '.gugu/attachments'))).toEqual(directories)
@@ -146,7 +144,7 @@ afterEach(async () => { expect(home.startsWith(join(tmpdir(), 'gugu-file-publica
 function fixture(identity = { accountId: 'owner', deviceId: 'device' }) {
   let accountId = identity.accountId
   const rpc = vi.fn(async (name: string, _args: Record<string, unknown>): Promise<unknown> => {
-    if (name === 'file_device_publish') return { item_id: 'item', ...(_args.p_message ? { message: { id: 'message', file_item_id: 'item', file_version: 1 } } : {}) }
+    if (name === 'file_device_publish') return { item_id: 'item', ...(_args.p_message ? { message: { id: 'message', file_item_id: 'item' } } : {}) }
     if (name === 'workspace_get_as') return [row]
     throw new Error(`Unexpected RPC ${name}`)
   })
@@ -167,7 +165,7 @@ describe('task input file publication', () => {
     expect(publication.p_path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{64}\/file\.bin$/)
     expect(publication).not.toHaveProperty('p_expected')
     expect(Object.values(publication)).not.toContain(root)
-    expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'device', env, noRecord)).toMatchObject({ workspace: { path: row.path, created_at: row.created_at, created_by: row.created_by }, sha256: publication.p_sha })
+    expect(await readProjectFile({ item_id: 'item' }, 'owner', 'device', env)).toMatchObject({ workspace: { path: row.path, created_at: row.created_at, created_by: row.created_by }, sha256: publication.p_sha })
   })
   it('leaves both single-member and multi-member group files to the ordinary uploader', async () => {
     const f = fixture()
@@ -176,16 +174,16 @@ describe('task input file publication', () => {
     }
     expect(f.store).not.toHaveBeenCalled()
     expect(f.rpc).not.toHaveBeenCalled()
-    expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'device', env, noRecord)).toBeNull()
+    expect(await readProjectFile({ item_id: 'item' }, 'owner', 'device', env)).toBeNull()
   })
   it('commits the task attachment and its message in the same publication RPC', async () => {
     const f = fixture(), message = { message_id: 'message', chat_id: 'group', sender_user_id: 'owner', file_name: file.name, to_user_ids: ['member'], caption: 'caption' }
     await expect(f.publishSession('group', { name: file.name, path: join(root, file.name), size: data.length, contentType: file.contentType }, null, 'owner', undefined, { message }))
-      .resolves.toMatchObject({ ...row, path: join(root, file.name), message: { id: 'message', file_item_id: 'item', file_version: 1 } })
+      .resolves.toMatchObject({ ...row, path: join(root, file.name), message: { id: 'message', file_item_id: 'item' } })
     expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_message: message })
     expect(f.store).not.toHaveBeenCalled()
   })
-  it('publishes a file inside the bound folder as its own snapshot: editing the original never changes the sent version', async () => {
+  it('publishes a file inside the bound folder as its own copy: editing the original never changes what was sent', async () => {
     const f = fixture(), selected = { name: file.name, path: join(root, file.name), size: data.length, contentType: file.contentType }
     expect(await f.publishSession('group', selected, null, 'owner')).toMatchObject({ ...row, path: selected.path })
     expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_sha: createHash('sha256').update(data).digest('hex'), p_size: data.length })
@@ -217,11 +215,13 @@ describe('task input file publication', () => {
     if (kind.includes('other bytes')) expect(await readFile(join(root, file.name))).toEqual(Buffer.from([9, 9, 9]))
     await expect(readFile(join(home, 'secret'))).rejects.toThrow()
   })
-  // #719: an agent stores a folder file's next version — the same item, from the version it read.
-  it('publishes the next version of an existing file from the version named', async () => {
+  // #719: an agent stores new content for a folder file — the same item, from the stamp it read.
+  it('publishes new content for an existing file from the stamp it was read at', async () => {
     const f = fixture()
-    expect(await f.publishSession('group', file, null, 'owner', undefined, { next: { itemId: 'existing', expectedVersion: 3 } })).toMatchObject({ ...row, path: expect.stringContaining('gugu-pasted-') })
-    expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_item: 'existing', p_expected: 3 })
+    expect(await f.publishSession('group', file, null, 'owner', undefined, { next: { itemId: 'existing', expectedAt: 'stamp-3' } })).toMatchObject({ ...row, path: expect.stringContaining('gugu-pasted-') })
+    const publication = f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]
+    expect(publication).toMatchObject({ p_item: 'existing', p_expected_at: 'stamp-3' })
+    expect(publication).not.toHaveProperty('p_expected')
   })
   it('does not invent local metadata when the account changes during publication', async () => {
     const f = fixture(), original = f.rpc.getMockImplementation()!
@@ -240,26 +240,26 @@ describe('devices keep their own task inputs', () => {
     const publication = f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]
     expect(publication).toMatchObject({ p_chat: 'elsewhere', p_device: 'laptop', p_project: 'device-store' })
     expect(await readFile(join(store, String(publication.p_path)))).toEqual(Buffer.from(data))
-    expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'laptop', env, noRecord)).toMatchObject({ host_device_id: 'laptop', host_project_id: 'device-store', chat_id: 'group' })
+    expect(await readProjectFile({ item_id: 'item' }, 'owner', 'laptop', env)).toMatchObject({ host_device_id: 'laptop', host_project_id: 'device-store', chat_id: 'group' })
   })
-  it('a bound device keeps it in its device store too, never in the project; a next version is kept by whichever device writes it', async () => {
+  it('a bound device keeps it in its device store too, never in the project; new content is kept by whichever device writes it', async () => {
     const f = fixture()
-    await f.publishSession('group', file, null, 'owner', undefined, { next: { itemId: 'item', expectedVersion: 1 } })
+    await f.publishSession('group', file, null, 'owner', undefined, { next: { itemId: 'item', expectedAt: 'stamp-1' } })
     const publication = f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]
-    expect(publication).toMatchObject({ p_project: 'device-store', p_device: 'device', p_expected: 1 })
+    expect(publication).toMatchObject({ p_project: 'device-store', p_device: 'device', p_expected_at: 'stamp-1' })
     expect(await readFile(join(store, String(publication.p_path)))).toEqual(Buffer.from(data))
     expect(await readdir(root)).toEqual([file.name])
     // Found by device and path alone: still held once the project is no longer bound to the chat.
     await forgetProjectGroupId('project', 'owner', env)
-    expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'device', env, noRecord)).toMatchObject({ host_project_id: 'device-store', relative_path: publication.p_path })
+    expect(await readProjectFile({ item_id: 'item' }, 'owner', 'device', env)).toMatchObject({ host_project_id: 'device-store', relative_path: publication.p_path })
     const other = fixture({ accountId: 'member', deviceId: 'laptop' })
-    await other.publishSession('elsewhere', file, null, 'member', undefined, { next: { itemId: 'item', expectedVersion: 2 } })
-    expect(other.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]).toMatchObject({ p_project: 'device-store', p_device: 'laptop', p_expected: 2 })
+    await other.publishSession('elsewhere', file, null, 'member', undefined, { next: { itemId: 'item', expectedAt: 'stamp-2' } })
+    expect(other.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]).toMatchObject({ p_project: 'device-store', p_device: 'laptop', p_expected_at: 'stamp-2' })
   })
-  it('a conflict from an older version is the ordinary one', async () => {
+  it('a conflict from a stale stamp is the ordinary one', async () => {
     const f = fixture()
     f.rpc.mockRejectedValueOnce(new Error('File revision conflict'))
-    await expect(f.publishSession('group', file, null, 'owner', undefined, { next: { itemId: 'item', expectedVersion: 1 } })).rejects.toThrow('File revision conflict')
+    await expect(f.publishSession('group', file, null, 'owner', undefined, { next: { itemId: 'item', expectedAt: 'stamp-1' } })).rejects.toThrow('File revision conflict')
   })
 })
 

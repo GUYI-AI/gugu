@@ -14,7 +14,7 @@ import { stat } from 'node:fs/promises';
 /** A stored file (shared, so another agent may have changed it) is remembered with its size and time, to be read again if they move. */
 type Prefetched = { localPath: string; readOnly?: boolean; size?: number; mtimeMs?: number };
 const prefetched = new Map<string, Prefetched>();
-const fileKey = (sessionId: string, file: TurnFileRef) => JSON.stringify([sessionId, file.itemId, file.version]);
+const fileKey = (sessionId: string, file: TurnFileRef) => JSON.stringify([sessionId, file.itemId]);
 
 export async function prefetchFiles(input: { conversationId: string; files: TurnFileRef[] }) {
   const agent = await guguAgentUserIdForSession(input.conversationId, process.env);
@@ -34,8 +34,8 @@ export async function prefetchFiles(input: { conversationId: string; files: Turn
  * The agent reads the same lines as for an attachment delivered from a chat (`attachmentLocationLines`), so it cannot
  * tell which door a file came through; an image an ACP agent can take is also handed inline.
  *
- * Read as the session's agent. Where this device keeps the version, the agent works on the file it was placed from
- * (`path`), never on the version itself; elsewhere the version is fetched once (the resolver's own SSH, then a temporary
+ * Read as the session's agent. Where this device keeps the file, the agent works on the file it was placed from
+ * (`path`), never on the kept copy itself; elsewhere the file is fetched once (the resolver's own SSH, then a temporary
  * transfer) into the directory agents' downloads land in.
  */
 export async function turnFileText(sessionId: string, files: readonly TurnFileRef[], inlineImages: boolean, replayImages: readonly PromptAttachment[] = []): Promise<{ text: string; images: PromptAttachment[]; files: import('@gugu/session-core/acp/client').PromptInput['files'] }> {
@@ -66,11 +66,11 @@ export async function turnFileText(sessionId: string, files: readonly TurnFileRe
 
 async function localPathOf(file: TurnFileRef, agent: string, sessionId: string): Promise<Prefetched> {
   if (file.requiredPlacement) {
-    const resolved = await resolveAccountFile({ id: file.itemId }, agent, { version: file.version });
+    const resolved = await resolveAccountFile({ id: file.itemId }, agent);
     if (!resolved || resolved.status !== 'ready') throw new Error('A required creation attachment is no longer available');
     try {
       if (resolved.reader.actorId !== agent || resolved.revision.chat_id !== file.requiredPlacement.chatId
-        || resolved.revision.item_id !== file.itemId || resolved.revision.version !== file.version) {
+        || resolved.revision.item_id !== file.itemId) {
         throw new Error('The required creation placement changed');
       }
       const saved = await saveToFileStore(resolved, resolveGuguHome(process.env), file.name);
@@ -102,7 +102,7 @@ async function localPathOf(file: TurnFileRef, agent: string, sessionId: string):
   }
   // Read as the agent, like any file it reads: the folder's membership says whether it may; the resolver says where the
   // bytes are (this device, its own SSH, or a temporary transfer).
-  const resolved = await resolveAccountFile({ id: file.itemId }, agent, { version: file.version });
+  const resolved = await resolveAccountFile({ id: file.itemId }, agent);
   if (!resolved || resolved.status !== 'ready') throw new Error('File is no longer available');
   const { revision, reader } = resolved;
   if (file.path && revision.source === 'local' && revision.host_device_id === await readCachedDeviceId(process.env, reader.accountId)

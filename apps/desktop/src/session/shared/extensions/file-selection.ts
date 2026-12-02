@@ -32,7 +32,7 @@ export interface FileReference { name: string; target: string }
 /** Where a pill to one place of the file points: a chat folder's link at that place; a computer's path (its label says where). */
 export function placeTarget(file: FileReference, place: SelectionPlace): string {
   const link = parseGroupFileLink(file.target);
-  return link ? groupFileLink(link.itemId, { ...(link.version === undefined ? {} : { version: link.version }), at: place.at }) : file.target;
+  return link ? groupFileLink(link.itemId, { at: place.at }) : file.target;
 }
 
 /** Where the page's selection is, in the page's CSS px, and the page's size. */
@@ -106,17 +106,12 @@ const action = z.object({
   viewport: z.object({ width: finite.positive(), height: finite.positive() }),
 }).strict();
 
-/**
- * `filesSelectionAction`'s argument (the menu pressed on a page), checked: the action, the pick, its file and its box — and
- * the version the page shows (the entry's `version`, when it gave one): what was picked was picked on that one, so its
- * pills point there, not at a newer version that came in since.
- */
-export function parseSelectionAction(input: unknown): SelectionBox & { action: 'cite' | 'send'; file: AppFileRef; version?: number; pick: FileSelectionPick } {
+/** `filesSelectionAction`'s argument (the menu pressed on a page), checked: the action, the pick, its file and its box. */
+export function parseSelectionAction(input: unknown): SelectionBox & { action: 'cite' | 'send'; file: AppFileRef; pick: FileSelectionPick } {
   const parsed = action.safeParse(input);
   if (!parsed.success) {
     throw Object.assign(new Error('A selection action is { action: cite | send, file, places: [{ at, label? }] (1–8), text?, code?, rect, viewport } (CSS px)'), { code: 'invalid' });
   }
   const { action: pressed, file, places, text, code, rect, viewport } = parsed.data;
-  const version = (file as { version?: unknown } | null)?.version;
-  return { action: pressed, file: fileRefOf(file), ...(Number.isSafeInteger(version) && (version as number) > 0 ? { version: version as number } : {}), pick: { places, ...(text ? { text } : {}), ...(code ? { code } : {}) }, rect, viewport };
+  return { action: pressed, file: fileRefOf(file), pick: { places, ...(text ? { text } : {}), ...(code ? { code } : {}) }, rect, viewport };
 }

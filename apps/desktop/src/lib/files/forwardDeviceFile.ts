@@ -14,7 +14,7 @@ type ForwardSource = MessageItem | Extract<AppForwardFilesDetail, { files: unkno
  */
 export async function deviceFileCopy(source: ForwardSource): Promise<File | null> {
   const from: AttachmentSource | null = 'itemId' in source
-    ? (source.document ? null : { kind: 'item', itemId: source.itemId, version: source.version })
+    ? (source.document ? null : { kind: 'item', itemId: source.itemId })
     : (source.content_type === 'attachment' ? { kind: 'message', messageId: source.id } : null)
   if (!from) return null
   const file = await attachmentMetadata(from)

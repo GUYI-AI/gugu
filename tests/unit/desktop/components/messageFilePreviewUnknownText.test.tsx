@@ -22,7 +22,7 @@ afterEach(() => harness.cleanup())
 const open = async (fileName: string, content: BlobPart, sizeBytes?: number) => {
   bytes.blob = new Blob([content])
   await harness.render(createElement(MessageFilePreview, {
-    file: { kind: 'file', fileName, mimeType: 'application/octet-stream', sizeBytes: sizeBytes ?? bytes.blob.size, source: { kind: 'item', itemId: 'f1', version: 1 } },
+    file: { kind: 'file', fileName, mimeType: 'application/octet-stream', sizeBytes: sizeBytes ?? bytes.blob.size, source: { kind: 'item', itemId: 'f1' } },
     onClose() {},
   } as never))
   await act(async () => { await new Promise(done => setTimeout(done, 20)) })

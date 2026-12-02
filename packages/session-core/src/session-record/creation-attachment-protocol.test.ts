@@ -10,10 +10,10 @@ const request = { clientRequestId: 'attempt-1', initialMessageId: 'message-1', h
 const registered: RegisteredCreationAttachments = { ownerId: 'owner', deviceId: 'device', conversationId: 'task', request,
   target: { agentUserId: 'agent', chatId: 'agent-dm' } };
 const authenticated = { ownerId: 'owner', deviceId: 'device' };
-const file = { itemId: 'file-1', version: 2, name: manifest.name, mimeType: manifest.mimeType, sizeBytes: 12 };
+const file = { itemId: 'file-1', name: manifest.name, mimeType: manifest.mimeType, sizeBytes: 12 };
 const input: SessionAdmitCreatedAttachmentsRequest = { conversationId: 'task', clientRequestId: 'attempt-1', initialMessageId: 'message-1',
   placements: [{ attachmentId: manifest.id, file }] };
-const fact = { agentUserId: 'agent', chatId: 'agent-dm', itemId: file.itemId, version: file.version, sizeBytes: 12, sha256: manifest.sha256 };
+const fact = { agentUserId: 'agent', chatId: 'agent-dm', itemId: file.itemId, sizeBytes: 12, sha256: manifest.sha256 };
 
 describe('two-phase creation attachment contract', () => {
   it('accepts a file-only first turn without fabricating text', () => {
@@ -43,7 +43,7 @@ describe('two-phase creation attachment contract', () => {
     expect(() => assertCreationAttachmentReceipt(request, { ...receipt, attachmentDraft: { ...receipt.attachmentDraft, clientRequestId: 'other' } })).toThrow();
     expect(() => assertCreationAttachmentReceipt(request, { ...receipt, attachmentTarget: { ...registered.target, chatId: '' } })).toThrow();
   });
-  it('resolves the pinned version as the actual agent and discards all caller path hints', async () => {
+  it('resolves the placed file as the actual agent and discards all caller path hints', async () => {
     const resolve = vi.fn().mockResolvedValue(fact);
     const files = await verifyCreatedAttachmentPlacements(registered, authenticated, { ...input,
       placements: [{ attachmentId: manifest.id, file: { ...file, path: '/untrusted', workspacePath: '.gugu/attachments/untrusted' } }] }, resolve);
@@ -64,7 +64,7 @@ describe('two-phase creation attachment contract', () => {
     await expect(verifyCreatedAttachmentPlacements(registered, authenticated, { ...input, ...change }, vi.fn().mockResolvedValue(fact))).rejects.toThrow();
   });
   it.each([
-    { agentUserId: 'other' }, { chatId: 'other-dm' }, { version: 3 }, { sha256: 'b'.repeat(64) },
+    { agentUserId: 'other' }, { chatId: 'other-dm' }, { itemId: 'file-2' }, { sha256: 'b'.repeat(64) },
   ])('rejects a mismatching authoritative placement fact %j', async change => {
     await expect(verifyCreatedAttachmentPlacements(registered, authenticated, input, async () => ({ ...fact, ...change }))).rejects.toThrow();
   });

@@ -23,7 +23,7 @@ async function openMessageAttachment(messageId: string, chatId?: string): Promis
     const { openAttachmentImage } = await import('../attachmentBytes')
     openAttachmentImage(file.source, file.fileName)
   } else if (file.source.kind === 'item') {
-    await openLinkTarget({ kind: 'file', itemId: file.source.itemId, version: file.source.version }, { message, fileName: file.fileName })
+    await openLinkTarget({ kind: 'file', itemId: file.source.itemId }, { message, fileName: file.fileName })
   } else {
     const { openAttachmentInSystemApp } = await import('../attachmentBytes')
     await openAttachmentInSystemApp(file.source, file.fileName)

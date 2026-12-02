@@ -345,6 +345,8 @@ export interface ChatComposerProps {
   inlineImages?: boolean;
   onAttachmentQualityChange?: (id: string) => void;
   attachmentQualityLocked?: boolean;
+  /** Given: each attachment chip has a 「只读」 toggle (off by default); read-only is decided when the message is sent. */
+  onAttachmentReadOnlyChange?: (id: string) => void;
   /**
    * Called whenever files are dropped onto the composer.
    * The host should resolve real filesystem paths and insert non-image files
@@ -1050,7 +1052,7 @@ function renderComposerBar(
 ) {
   const {
     permissionRequest, notice, tone, attachmentStatus, attachmentExtra, onViewAttachment,
-    onAttachmentsChange, onRetryAttachment, onAttachmentQualityChange, attachmentQualityLocked,
+    onAttachmentsChange, onRetryAttachment, onAttachmentQualityChange, attachmentQualityLocked, onAttachmentReadOnlyChange,
   } = props;
   const {
     disabled, dragActive, phoneCapsule, phoneEditor, handlePaste, handleDragOver, handleDragLeave,
@@ -1072,7 +1074,8 @@ function renderComposerBar(
     >
       {/* Attachment chips — anatomy vendored from assistant-ui (#5269), see composer-attachment-chip.tsx */}
       {!queueEdit && <ComposerAttachmentStrip attachments={stripAttachments} status={attachmentStatus} extra={attachmentExtra}
-        onView={onViewAttachment} onRemove={onAttachmentsChange ? removeAttachment : undefined} onRetry={onRetryAttachment} onQualityChange={onAttachmentQualityChange} qualityLocked={disabled || attachmentQualityLocked} />}
+        onView={onViewAttachment} onRemove={onAttachmentsChange ? removeAttachment : undefined} onRetry={onRetryAttachment} onQualityChange={onAttachmentQualityChange} qualityLocked={disabled || attachmentQualityLocked}
+        onReadOnlyChange={onAttachmentReadOnlyChange} readOnlyLocked={disabled} />}
 
       {renderComposerEditorArea(props, state, promptEditor)}
       {renderComposerPhoneToggle(phoneCapsule, phoneEditor, translate)}

@@ -5,7 +5,7 @@ export { FILE_CHUNK_BYTES, FileIntegrityError, requireFileRange, requireFileRevi
 export type { FileBytes, FilePreview, FileRevision }
 
 /** One read-only entry point. Providers own byte acquisition; callers never select URLs or transports. */
-export type FileRef = { item_id: string; version?: number } | { message_id: string } | { attachment_id: string }
+export type FileRef = { item_id: string } | { message_id: string } | { attachment_id: string }
 export type FileActor = { accountId: string; actorId: string }
 /**
  * The project id a local revision names when its device has no project bound to the chat: the files that device sent
@@ -15,9 +15,7 @@ export const DEVICE_STORE = 'device-store'
 
 export function fileRefKey(ref: FileRef): string {
   const keys = Object.keys(ref)
-  if ('item_id' in ref && typeof ref.item_id === 'string' && ref.item_id && keys.every(key => key === 'item_id' || key === 'version') &&
-    (ref.version === undefined || Number.isSafeInteger(ref.version) && ref.version >= 1)) return `item:${ref.item_id}@${ref.version ?? 'current'}`
-  for (const key of ['message_id', 'attachment_id'] as const) {
+  for (const key of ['item_id', 'message_id', 'attachment_id'] as const) {
     const value = (ref as unknown as Record<string, unknown>)[key]
     if (keys.length === 1 && typeof value === 'string' && value) return `${key}:${value}`
   }
@@ -36,18 +34,18 @@ export type FileMetadata = { status: 'ready'; revision: FileRevision } | { statu
 export class MissingFileObjectError extends Error {
   constructor() { super('missing') }
 }
-/** The read acknowledgement found access withdrawn, the file gone or expired, or the version moved on: bytes already shown must be taken down. */
+/** The read acknowledgement found access withdrawn, the file gone or expired, or its content moved on: bytes already shown must be taken down. */
 export class FileReadRevokedError extends Error {
   constructor(readonly reason: 'access' | 'revision' | 'gone' | 'expired') { super(reason === 'gone' || reason === 'expired' ? reason : 'File access or revision changed during download') }
 }
 /**
- * The server's refusal of a read (access withdrawn, the file gone, expired or missing, the version moved on, bytes that are
- * not the version's): bytes already shown are taken down. Anything else (offline, a timeout, a 5xx) says nothing about them.
+ * The server's refusal of a read (access withdrawn, the file gone, expired or missing, its content moved on, bytes that
+ * are not its sha's): bytes already shown are taken down. Anything else (offline, a timeout, a 5xx) says nothing about them.
  */
 export function isFileReadRefusal(error: unknown): boolean {
   return error instanceof FileReadRevokedError || error instanceof MissingFileObjectError || isFileIntegrityError(error)
 }
-/** Of those, the ones that refuse this reader the version (access withdrawn, the file gone or expired): it is forgotten. */
+/** Of those, the ones that refuse this reader the file (access withdrawn, the file gone or expired): it is forgotten. */
 export function isFileAccessRefusal(error: unknown): boolean {
   return error instanceof FileReadRevokedError && error.reason !== 'revision'
 }
@@ -86,7 +84,7 @@ export function relayRefusedError(reason: string) {
 /** A declared attachment whose sender is still uploading its bytes, past the reader's wait: said with the file's name. */
 export class AttachmentUploadPendingError extends Error {
   readonly code = 'upload_pending'
-  constructor(fileName: string) { super(`${fileName}：发送方仍在上传，稍后用 message_download_file 再读`) }
+  constructor(fileName: string) { super(`${fileName}：发送方仍在上传，稍后用 download_file 再读`) }
 }
 export type ResolvedFile = Exclude<FileMetadata, { status: 'ready' }> | {
   status: 'ready'
@@ -120,11 +118,11 @@ export type FileContext = { ref: FileRef; actor: FileActor; reader?: FileActor; 
 export interface FileProviders {
   saveTo?(revision: FileRevision, context: FileContext, directory: string, name: string, store?: boolean): Promise<SavedFile>
   download?(revision: FileRevision, context: FileContext, sink: import('./fileCipher').FileSink): Promise<FileBytes>
-  /** This machine's own bytes of a sha (its store, a version it holds, its file cache), verified, without the network. */
+  /** This machine's own bytes of a sha (its store, a file it holds, its file cache), verified, without the network. */
   here?(sha256: string, context: FileContext): Promise<FileBytes | null>
   /**
-   * This device's own version, from its records alone (never a lookup): checks the current account, device and project
-   * binding locally. `authorized`: the version a metadata lookup named, checked against them even when the records lack it.
+   * This device's own copy, from its records alone (never a lookup): checks the current account, device and project
+   * binding locally. `authorized`: the revision a metadata lookup named, checked against them even when the records lack it.
    */
   local(context: FileContext, authorized?: FileRevision): Promise<{ revision: FileRevision; open(): Promise<FileBytes> } | null>
   metadata(context: FileContext): Promise<FileMetadata>
@@ -133,7 +131,7 @@ export interface FileProviders {
   ssh(revision: FileRevision, context: FileContext): Promise<FileBytes | null>
   temporary(revision: FileRevision, context: FileContext): Promise<FileBytes>
   preview?(revision: FileRevision, context: FileContext, full: () => Promise<FileBytes>): Promise<FilePreviewContent>
-  /** The preview of a version whose original expired, signed through the same reference. */
+  /** The preview of a file whose original expired, signed through the same reference. */
   expiredPreview?(preview: FilePreview, context: FileContext): Promise<Blob>
 }
 
@@ -149,9 +147,9 @@ function unavailableFileMetadata(row: FileMetadataRow): Exclude<FileMetadata, { 
 }
 
 function readyFileMetadata(row: FileMetadataRow, ref?: FileRef): FileMetadata {
-  const { source, item_id, version, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_label, host_online, relative_path, temporary_transfer, updated_at } = row
-  const revision = { source, item_id, version, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_label, host_online, relative_path, temporary_transfer,
-    ...(typeof updated_at === 'string' && ref && 'item_id' in ref && ref.version === undefined ? { updated_at } : {}) }
+  const { source, item_id, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_label, host_online, relative_path, temporary_transfer, updated_at, read_only } = row
+  const revision = { source, item_id, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_label, host_online, relative_path, temporary_transfer,
+    ...(typeof updated_at === 'string' && ref && 'item_id' in ref ? { updated_at } : {}), ...(typeof read_only === 'boolean' ? { read_only } : {}) }
   if (source === 'managed-object' && sha256 === null && row.bucket_id === 'chat-media' && typeof row.object_name === 'string' && row.object_name &&
     ref && 'message_id' in ref && row.message_id === ref.message_id) {
     Object.assign(revision, { legacy_object: Object.freeze({ bucket_id: 'chat-media', object_name: row.object_name, message_id: row.message_id }) })
@@ -171,7 +169,7 @@ export function parseFileMetadata(value: unknown, ref?: FileRef): FileMetadata {
 }
 
 /** Resolving metadata never signs or reads. The first byte read opens exactly one authorized snapshot. */
-const sameRevision = (a: FileRevision, b: FileRevision) => a.item_id === b.item_id && a.version === b.version && a.sha256 === b.sha256 && a.size_bytes === b.size_bytes
+const sameRevision = (a: FileRevision, b: FileRevision) => a.item_id === b.item_id && a.sha256 === b.sha256 && a.size_bytes === b.size_bytes
 
 /** Authorization is already resolved; this is the sole local / held SSH / object-store byte selection. */
 export async function openFileBytes(providers: FileProviders, revision: FileRevision, context: FileContext,
@@ -187,9 +185,9 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
   const kept = revision.sha256 ? await providers.here?.(revision.sha256, context) : null
   if (kept) return consume(kept)
   if (revision.source !== 'managed-object' && context.actor.accountId === revision.host_account_id) {
-    // The file's own id, however it was asked for (a message, an attachment): this device keeps versions by item. Without it
+    // The file's own id, however it was asked for (a message, an attachment): this device keeps files by item. Without it
     // an agent's read of a file on this very disk would miss, and go up to the cloud and back as a temporary transfer.
-    const ref = revision.item_id ? Object.freeze({ item_id: revision.item_id, version: revision.version! }) : context.ref
+    const ref = revision.item_id ? Object.freeze({ item_id: revision.item_id }) : context.ref
     const own = { ...context, ref, actor: Object.freeze({ accountId: context.actor.accountId, actorId: context.actor.accountId }), reader: context.actor }
     const here = await providers.local(own, revision)
     if (here && sameRevision(here.revision, revision)) return consume(await here.open())
@@ -220,9 +218,9 @@ type SnapshotSource = {
   kept: FileBytes | null
 }
 
-// The server names the current version. This device can answer a named version, a message's version, or a local probe.
+// The server names a folder file as it is now. This device can answer a message's or an attachment's file, or a local probe.
 function shouldCheckLocalFile(ref: FileRef, options: FileResolveOptions): boolean {
-  return options.localOnly || !('item_id' in ref && ref.version === undefined)
+  return options.localOnly || !('item_id' in ref)
 }
 
 function requireOwnedLocalFile(local: LocalFile, context: FileContext): void {
@@ -236,8 +234,7 @@ function projectedFileMetadata(options: FileResolveOptions): FileMetadata | unde
 }
 
 function requireMatchingPreview(projected: FileMetadata | undefined, ref: FileRef): void {
-  if (projected?.status === 'ready' && 'item_id' in ref && (projected.revision.item_id !== ref.item_id ||
-    ref.version !== undefined && projected.revision.version !== ref.version)) throw new Error('File preview reference changed')
+  if (projected?.status === 'ready' && 'item_id' in ref && projected.revision.item_id !== ref.item_id) throw new Error('File preview reference changed')
 }
 
 function unavailableFileHandle(
@@ -260,7 +257,7 @@ function lastKnownFileRevision(local: LocalFile, options: FileResolveOptions): F
 }
 
 /**
- * Bytes of a version the caller knew, read here without asking: the one question, whether that version still stands.
+ * Bytes of the file as the caller knew it, read here without asking: the one question, whether its sha still stands.
  * Asked once, at the handle's start, under no reader's signal: a page closed or a handle let go before the answer
  * still hears a refusal.
  */
@@ -355,7 +352,7 @@ export function createFileResolver(providers: FileProviders) {
   function resolveFile(ref: FileRef, actor: FileActor, options: { localOnly: true; purpose?: 'file'; signal?: AbortSignal }): Promise<ResolvedFile | null>
   function resolveFile(ref: FileRef, actor: FileActor, options: { purpose: 'preview'; metadata?: FileMetadata; signal?: AbortSignal }): Promise<ResolvedPreview>
   /**
-   * `lastKnown`: the version the caller already holds (a message's file, a version it read before). When this machine has
+   * `lastKnown`: the revision the caller already holds (a message's file, one it read before). When this machine has
    * its bytes they are read at once, as this machine's own bytes are, and the server is asked once, behind them
    * (`acknowledgement`): expiry and revocation are not all pushed. A reader that shows them takes them down only if the
    * server refuses (`isFileReadRefusal`). Not here: the file is resolved as ever.

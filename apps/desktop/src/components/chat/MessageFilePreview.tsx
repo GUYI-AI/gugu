@@ -32,7 +32,7 @@ import { serverNow } from '@gugu/core/shared/serverClock'
 const fileOpenLog = rendererLogger('chat/file-open')
 /**
  * "Reading file…" is said once a read has taken this long, or as soon as its bytes are coming over the network (progress):
- * a version already on this machine (@@@local-first) is shown without it.
+ * bytes already on this machine (@@@local-first) are shown without it.
  */
 const READING_SAID_AFTER_MS = 500
 
@@ -158,10 +158,10 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
     const hostedQuote = file.source.kind === 'hosted' ? file.source.quote : undefined
     if (readOnly || !viewerRef.current || (file.source.kind !== 'item' && !hostedQuote && !message)) return
     return bindFileViewerMenu(viewerRef.current, () => ({
-      resource: file.source.kind === 'item' ? { kind: 'file', target: { kind: 'file', itemId: file.source.itemId, version: file.source.version } } : undefined,
+      resource: file.source.kind === 'item' ? { kind: 'file', target: { kind: 'file', itemId: file.source.itemId } } : undefined,
       quote: async (selection) => {
         if (hostedQuote) return hostedQuote(selection)
-        if (file.source.kind === 'item') return quoteChatFile(file.source.itemId, file.source.version, selection)
+        if (file.source.kind === 'item') return quoteChatFile(file.source.itemId, selection)
         const { UI_EVENTS } = await import('@/lib/uiEvents')
         window.dispatchEvent(new CustomEvent(UI_EVENTS.quoteMessage, { detail: { messageId: message!.id, source: message, senderName: file.fileName, content: selection ? selectedTextQuote(selection) : file.fileName } }))
       },
@@ -178,7 +178,7 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
   // A chat folder's HTML document is given its folder: the files its page names beside it are shown (preview-protocol).
   const [besideOffline, setBesideOffline] = useState<{ machine: string; deviceId: string } | null>(null)
   // The machine a failed read waits for: when the device list sees it go from off to on, the file is read again by itself.
-  const [waitingFor, setWaitingFor] = useState<{ deviceId: string; itemId?: string; version?: number } | null>(null)
+  const [waitingFor, setWaitingFor] = useState<{ deviceId: string; itemId?: string } | null>(null)
   const [attempt, setAttempt] = useState(0)
   useHolderBack(waitingFor, () => { setWaitingFor(null); setBesideOffline(null); setAttempt((n) => n + 1) })
   const itemId = file.source.kind === 'item' ? file.source.itemId : null
@@ -209,7 +209,7 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
       try { return await readPreview(file, kind, (done, total, stuck) => { if (!live) return; setStalled(stuck === true); if (total > 0) setFraction(done / total) }) }
       catch (error) {
         if (!live) throw error
-        const holder = source.kind === 'item' ? await unreadableHolder(source.itemId, source.version) : null
+        const holder = source.kind === 'item' ? await unreadableHolder(source.itemId) : null
         if (holder) throw new OfflinePreviewRead(holder, error)
         throw error
       }
@@ -237,7 +237,7 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
       },
     )
     return () => { live = false; clearTimeout(saying); void release?.() }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- source kind/id/version and the preview kind identify the bytes; attempt reads them again
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- source kind/id and the preview kind identify the bytes; attempt reads them again
   }, [key, kind, file.document, message?.id, message?.chat_id, t, attempt])
   const renewVideo = async (video: HTMLVideoElement) => {
     const current = read
@@ -286,7 +286,6 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
   // `key`: a read again (the machine back) gives the HTML preview a new registration, so its files are asked for again.
   const shown = read?.binary ? 'unsupported' : read?.text ? 'text' : kind
   const conversationChat = chatId ?? message?.chat_id
-  const itemVersion = file.source.kind === 'item' ? file.source.version : undefined
   const hostedSelectable = file.source.kind === 'hosted' ? file.source.selectable : undefined
   const selectable = useMemo((): FileTextSelection | undefined => {
     if (readOnly) return undefined
@@ -295,10 +294,10 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
     const conversation = { kind: 'chat' as const, chatId: conversationChat }
     return {
       conversation,
-      file: { name: file.fileName, target: groupFileLink(itemId, { version: itemVersion }) },
+      file: { name: file.fileName, target: groupFileLink(itemId) },
       cite: (cite) => citeIntoConversation(conversation, cite),
       sends: true,
     }
-  }, [readOnly, hostedSelectable, itemId, itemVersion, conversationChat, file.fileName])
+  }, [readOnly, hostedSelectable, itemId, conversationChat, file.fileName])
   return <MessageFilePreviewPanel selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? () => setAttempt(n => n + 1) : undefined} registerHtml={registerHtml} at={at} viewerRef={viewerRef} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && fraction === undefined && !stalled} {...(fraction === undefined ? {} : { loadingFraction: fraction })} {...(stalled ? { loadingLabel: t('chatArea.filePreview.stalled') } : {})} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported') ? undefined : openExternal} />
 }

@@ -104,7 +104,7 @@ it('draws the reader\'s own delivered message with a file and words once each, a
   // The stored shape of a task started from a chat message: the words in a delivery envelope, the pasted text as a file.
   const view = await mount({ kind: 'message', id: 'own-delivery', role: 'user',
     text: '<gugu_delivery route="chat" msg="msg:own" from="Owner" from_id="user:owner" from_type="human" chat="1" chat_kind="group"><![CDATA[Are the results out?]]></gugu_delivery>',
-    files: [{ itemId: 'pasted', version: 1, name: 'pasted-text.txt', mimeType: 'text/plain', sizeBytes: 18407 }] });
+    files: [{ itemId: 'pasted', name: 'pasted-text.txt', mimeType: 'text/plain', sizeBytes: 18407 }] });
   try {
     const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
     expect(row.offsetHeight).toBe(messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!));
@@ -618,7 +618,7 @@ describe('conversation density', () => {
 it.each([320, 600])('paints a sent file as the existing left-side attachment card, opens its canonical link and measures it at width %s', async width => {
   const onOpenLink = vi.fn();
   const view = await mount({ kind: 'message', id: 'file:sent:receipt', role: 'assistant', text: 'proof.txt',
-    sentAttachment: { messageId: 'receipt', name: 'proof.txt', href: 'gugu-file://proof?v=2' } }, width, { onOpenLink });
+    sentAttachment: { messageId: 'receipt', name: 'proof.txt', href: 'gugu-file://proof' } }, width, { onOpenLink });
   try {
     const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
     const card = row.querySelector<HTMLButtonElement>('[data-attachment-chip]')!;
@@ -628,14 +628,14 @@ it.each([320, 600])('paints a sent file as the existing left-side attachment car
     expect(row.querySelector('[data-user-card]'), 'an attachment-only send has no empty text bubble').toBeNull();
     expect(Math.abs(row.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
     card.click();
-    expect(onOpenLink).toHaveBeenCalledWith('gugu-file://proof?v=2');
+    expect(onOpenLink).toHaveBeenCalledWith('gugu-file://proof');
   } finally { view.dispose(); }
 });
 
 it.each([320, 600])('renders an injected original image instead of local-path instructions at width %s', async width => {
   const messageId = '11111111-2222-4333-8444-555555555555';
-  const raw: ChatMessage = { kind: 'message', id: 'original-image', role: 'user', text: `<gugu_delivery route="chat" from="Owner" from_id="user:owner" msg="msg:${messageId}" chat="chat" chat_kind="dm"><![CDATA[Look at this\n[Folder file gugu-file://proof?v=2 — instructions]\n[Image attached at local path: /private/agent/image.png]]]></gugu_delivery>` };
-  const original = { text: 'Look at this', attachments: [{ id: `gugu-message-file://${messageId}`, name: 'original.png', kind: 'image' as const, href: 'gugu-file://proof?v=2' }] };
+  const raw: ChatMessage = { kind: 'message', id: 'original-image', role: 'user', text: `<gugu_delivery route="chat" from="Owner" from_id="user:owner" msg="msg:${messageId}" chat="chat" chat_kind="dm"><![CDATA[Look at this\n[Folder file gugu-file://proof — instructions]\n[Image attached at local path: /private/agent/image.png]]]></gugu_delivery>` };
+  const original = { text: 'Look at this', attachments: [{ id: `gugu-message-file://${messageId}`, name: 'original.png', kind: 'image' as const, href: 'gugu-file://proof' }] };
   const resolveAttachment = vi.fn(async () => 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=');
   const onOpenLink = vi.fn(), onViewAttachment = vi.fn();
   const view = await mount(normalizeMessage(raw, () => original), width, { resolveAttachment, onOpenLink, onViewAttachment });
@@ -674,7 +674,7 @@ it('reviewer: a collapsed adjacent quote does not leave an empty repeated-speake
 
 it('reviewer: a sent file without a caption retains exactly one destination', async () => {
   const view = await mount({ kind: 'message', id: 'file:sent:receipt', role: 'assistant', text: 'proof.txt', conversationPart: 'body',
-    sentAttachment: { messageId: 'receipt', name: 'proof.txt', href: 'gugu-file://proof?v=2' },
+    sentAttachment: { messageId: 'receipt', name: 'proof.txt', href: 'gugu-file://proof' },
     sentTo: { kind: 'chat', conversationId: null, threadRootId: null, whisper: false, peer: '验收群' } });
   try {
     expect(view.host.querySelector('[data-attachment-chip]')).not.toBeNull();
@@ -705,7 +705,7 @@ it.each([
   ['file', undefined], ['image', undefined], ['file', '文件说明'], ['image', '图片说明'],
 ] as const)('keeps one destination and measured geometry for a sent %s with caption %s', async (kind, caption) => {
   const view = await mount({ kind: 'message', id: `attachment:sent:${kind}`, role: 'assistant', text: 'proof', conversationPart: 'body',
-    sentAttachment: { messageId: 'receipt', kind, name: kind === 'image' ? 'proof.png' : 'proof.txt', href: 'gugu-file://proof?v=2', caption },
+    sentAttachment: { messageId: 'receipt', kind, name: kind === 'image' ? 'proof.png' : 'proof.txt', href: 'gugu-file://proof', caption },
     sentTo: { kind: 'chat', conversationId: null, threadRootId: null, whisper: false, peer: '很长的目标群名'.repeat(20) } }, 220);
   try {
     expect(view.host.querySelectorAll('[data-attachment-chip]')).toHaveLength(1);

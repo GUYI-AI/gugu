@@ -19,7 +19,7 @@ const log = rendererLogger('mobile/share-with-apps')
  * 只有安卓 App 有系统分享;选中的消息里有一条分享不了(语音、卡片),这一行就不出现。
  */
 export function ShareToAppsRow({ messages, onClose }: {
-  messages: ReadonlyArray<Pick<MessageItem, 'id' | 'content' | 'content_type' | 'file_item_id' | 'file_version' | 'file_blob_id'>>
+  messages: ReadonlyArray<Pick<MessageItem, 'id' | 'content' | 'content_type' | 'file_item_id' | 'file_blob_id'>>
   onClose: () => void
 }) {
   const { t } = useTranslation('messaging')

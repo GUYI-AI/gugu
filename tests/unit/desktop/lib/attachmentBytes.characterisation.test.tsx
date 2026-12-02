@@ -158,7 +158,7 @@ it('joins a shown read and keeps its bytes only after acknowledgement', async ()
   expect(files.keep).toHaveBeenCalledWith(fullKey(file.reader.accountId, revision.sha256!), blob)
 })
 
-it('evicts the copy and remembered version when the shown read loses access', async () => {
+it('evicts the copy and the remembered file when the shown read loses access', async () => {
   const file = handle()
   const server = Promise.withResolvers<void>()
   files.resolve.mockResolvedValue(file)
@@ -171,6 +171,19 @@ it('evicts the copy and remembered version when the shown read loses access', as
   expect(files.cache.delete).toHaveBeenCalledWith(fullKey(file.reader.accountId, revision.sha256!))
   expect(files.cache.delete).toHaveBeenCalledWith(expect.stringContaining('/source/attachment%3Aphoto'))
   expect(files.keep).not.toHaveBeenCalled()
+})
+
+it('forgets what was known of a folder file whose content moved on, under the item and the source', async () => {
+  const file = handle()
+  const server = Promise.withResolvers<void>()
+  files.resolve.mockResolvedValue({ ...file, revision: { ...revision, item_id: 'doc' } })
+  files.shown.mockResolvedValue({ blob, acknowledged: server.promise })
+  const bytes = await attachmentBytes({ kind: 'item', itemId: 'doc' }, 'shown')
+  if (bytes.status !== 'ready') throw new Error('Expected bytes before acknowledgement')
+  const moved = new FileReadRevokedError('revision')
+  server.reject(moved)
+  await expect(bytes.acknowledged).rejects.toBe(moved)
+  expect(files.cache.delete).toHaveBeenCalledWith(expect.stringContaining('/source/item%3Adoc'))
 })
 
 it('maps missing objects and failed uploads to the public statuses', async () => {

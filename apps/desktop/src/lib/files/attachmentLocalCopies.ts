@@ -7,7 +7,7 @@ import { attachmentCache, attachmentCacheOrigin, fileReader, mainKeepsFiles, nat
 export const fullKey = (accountId: string, sha: string) => `${attachmentCacheOrigin}/account/${encodeURIComponent(accountId)}/sha256/${sha}`
 
 /**
- * This machine's bytes of a sha, for a reader that holds no version: on the desktop main's (`nativeLocalBytes`, the same
+ * This machine's bytes of a sha, for a reader that holds no revision: on the desktop main's (`nativeLocalBytes`, the same
  * read as the resolver's `here`); where there is no main process, what the page kept of bytes it read over the network.
  * Never signs or downloads; ACL is checked by the caller.
  */

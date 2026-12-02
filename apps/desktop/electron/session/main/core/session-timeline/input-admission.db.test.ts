@@ -67,7 +67,7 @@ describe('task input custody from the real write receipts', () => {
       publish: async () => { throw Error('offline'); }, failed: () => {},
     });
     setSessionMessageRouter(async () => ({ status: 'not-ready', preserve: true, reason: 'provider unavailable' }));
-    const files = [{ itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', version: 1, name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4 }];
+    const files = [{ itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4 }];
     const target = { id: 's', projectId: 'p', runtime: 'pty', providerId: 'codex' } as SessionWriteTarget;
     await expect(deliverSessionText(target, { text: 'caption', clientMessageId: 'input', files })).rejects.toThrow('kept');
     const publication = nativeInputPublication('s', 'input');
@@ -79,7 +79,7 @@ describe('task input custody from the real write receipts', () => {
     expect(JSON.parse(readAcceptedMessage('input')!.metadata!).state).toBe(state);
     expect(nativeInputPublication('s', 'input')?.id).toBe(publication!.id);
     expect(priorInputAdmission(input)).toBe('accepted');
-    expect(priorInputAdmission({ ...input, files: [{ ...files[0]!, version: 2 }] })).toBe('uncertain');
+    expect(priorInputAdmission({ ...input, files: [{ ...files[0]!, itemId: 'e02ce639-d1ab-4880-b578-c9cba0ff31d9' }] })).toBe('uncertain');
   });
 
   it.each([
@@ -87,7 +87,7 @@ describe('task input custody from the real write receipts', () => {
   ] as const)('recognizes the original %s input after a lost ACK (files=%s)', async (runtime, withFiles) => {
     fixture.sqlite.prepare('UPDATE sessions SET runtime=? WHERE id=?').run(runtime, 's');
     const target = { id: 's', projectId: 'p', runtime, providerId: 'codex' } as SessionWriteTarget;
-    const files = withFiles ? [{ itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', version: 1, name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4 }] : undefined;
+    const files = withFiles ? [{ itemId: 'd01ce639-d1ab-4880-b578-c9cba0ff31d8', name: 'a.txt', mimeType: 'text/plain', sizeBytes: 4 }] : undefined;
     await deliverSessionText(target, { text: '  original caption  ', clientMessageId: 'input', files });
     const receipt = readAcceptedMessage('input');
     expect(receipt).toBeTruthy();
@@ -97,7 +97,7 @@ describe('task input custody from the real write receipts', () => {
     const input = { conversationId: 's', clientMessageId: 'input', text: 'original caption', files };
     expect(priorInputAdmission(input)).toBe('accepted');
     expect(priorInputAdmission({ ...input, text: 'changed caption' })).toBe('uncertain');
-    if (files) expect(priorInputAdmission({ ...input, files: [{ ...files[0]!, version: 2 }] })).toBe('uncertain');
+    if (files) expect(priorInputAdmission({ ...input, files: [{ ...files[0]!, itemId: 'e02ce639-d1ab-4880-b578-c9cba0ff31d9' }] })).toBe('uncertain');
     expect(fixture.sqlite.prepare("SELECT count(*) AS n FROM messages WHERE id='input'").get()).toEqual({ n: 1 });
   });
 });

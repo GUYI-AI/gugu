@@ -8,7 +8,7 @@ import { appPaletteCss } from '@/session/app-runtime/ui/app-palette.mjs';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 
 // The shipped Files App and its styles. Only the pending service availability response is mocked.
-const base = { chat: 'group', type: 'binary', contentType: 'application/pdf', size: 1000, parentId: null, path: '', systemRole: null, version: 1, createdAt: null, updatedAt: null, createdBy: null, sourceMessageIds: [], keep: null };
+const base = { chat: 'group', type: 'binary', contentType: 'application/pdf', size: 1000, parentId: null, path: '', systemRole: null, readOnly: false, createdAt: null, updatedAt: null, createdBy: null, sourceMessageIds: [], keep: null };
 const entries = [
   { ...base, id: 'readable', name: '可读文件.pdf', displayName: '可读文件.pdf', availability: 'available' },
   { ...base, id: 'expired', name: '旧图片.png', displayName: '旧图片.png', contentType: 'image/png', availability: 'expired' },

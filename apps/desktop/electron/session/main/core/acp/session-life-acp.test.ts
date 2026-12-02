@@ -428,7 +428,7 @@ describe('session-life ACP leg', () => {
     const adapter = await boundAdapter();
     h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't' });
     h.turnFiles.mockResolvedValue({ text: '', images: [], files: [] });
-    const files = [{ itemId: 'f', version: 1, name: 'a.png', mimeType: 'image/png', sizeBytes: 1 }];
+    const files = [{ itemId: 'f', name: 'a.png', mimeType: 'image/png', sizeBytes: 1 }];
     const first = { ...(row as object), message: { id: 'm', text: 'hi', delivery: { queue: true, files } } } as never;
     const PAGE = 1_000_007;
 
@@ -588,7 +588,7 @@ describe('session-life ACP leg', () => {
 
 it('resolves a queued missing file only at admission, sends its not-saved context and admits following text', async () => {
   const adapter = await boundAdapter();
-  const files = [{ itemId: 'gone', version: 1, name: 'gone.txt', mimeType: 'text/plain', sizeBytes: 1 }];
+  const files = [{ itemId: 'gone', name: 'gone.txt', mimeType: 'text/plain', sizeBytes: 1 }];
   h.turnFiles.mockResolvedValue({ files: [{ ...files[0], promptText: '[File not saved: File is no longer available]' }], images: [] });
   h.inject.mockResolvedValue({ outcome: 'queued', turnId: 't', completion: Promise.resolve({ success: true, data: undefined }) });
   const pending = { ...(row as object), message: { id: 'm-file', text: 'original caption', delivery: { queue: true, origin: 'manual', files } }, turn: { kind: 'prompt' } } as never;
@@ -604,7 +604,7 @@ it('a stop during file preparation refuses admission before sending any provider
   h.inject.mockResolvedValue({ outcome: 'queued', turnId: 'cancelled-turn' });
   let finish!: (value: { images: []; files: [] }) => void;
   h.turnFiles.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  const pending = { ...(row as object), message: { id: 'cancel-file', text: 'caption', delivery: { queue: true, files: [{ itemId: 'brief', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }] } } } as never;
+  const pending = { ...(row as object), message: { id: 'cancel-file', text: 'caption', delivery: { queue: true, files: [{ itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }] } } } as never;
   const sending = adapter.dispatch({} as StageOut, pending, { gen, signal: controller.signal });
   controller.abort(); finish({ images: [], files: [] });
   await expect(sending).resolves.toMatchObject({ result: 'rejected-before-admission', cause: { name: 'AdmissionCancelled' } });

@@ -355,7 +355,7 @@ export const chatService = {
   async getChatFiles(chatId: string, userId: string): Promise<ChatFileItem[]> {
     const { data, error } = await chatDb
       .from('messages_view')
-      .select('id, sender_user_id, content, created_at, file_item_id, file_version, file_blob_id')
+      .select('id, sender_user_id, content, created_at, file_item_id, file_blob_id')
       .eq('chat_id', chatId)
       .eq('content_type', 'attachment')
       .is('deleted_at', null)
@@ -365,7 +365,7 @@ export const chatService = {
       .limit(200)
     if (error) throw new Error(error.message)
     const out: ChatFileItem[] = []
-    for (const row of (data ?? []) as Array<{ id: string; sender_user_id: string; content: string | null; created_at: string; file_item_id: string | null; file_version: number | null; file_blob_id: string | null }>) {
+    for (const row of (data ?? []) as Array<{ id: string; sender_user_id: string; content: string | null; created_at: string; file_item_id: string | null; file_blob_id: string | null }>) {
       const meta = parseAttachmentContent(row.content, row)
       if (!meta) continue
       if (typeof row.sender_user_id !== 'string' || !row.sender_user_id) throw new Error(`History file ${row.id} has no sender identity id`)

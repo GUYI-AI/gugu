@@ -1,7 +1,7 @@
 import { registerPasswordBetaTools } from './mcp/password-beta-tools'
 import { guguMcpToolScope } from './mcp/password-native-identity'
 import { registerGuguActivityTools } from './mcp/gugu-activity-tool'
-import type { ProjectFileMessage, ProjectFileNextVersion, SelectedProjectFile } from './projectFilePublication'
+import type { ProjectFileMessage, ProjectFileReplacement, SelectedProjectFile } from './projectFilePublication'
 import type { createAttachmentUploadHost } from './attachmentUploadHost'
 import { registerGuguWebSearchTool, type SessionWebSearch } from './mcp/gugu-web-search-tool'
 // ACP 引擎运行时工具 —— 从已删除的 JSON-RPC automation 层(原 rpc/methods/acpEngine.ts)抽出的
@@ -374,11 +374,11 @@ export function createDesktopGuguMcpHost(persistence?: GuguMcpHostPersistence): 
 
 /** chat, file on this machine, acting agent, its message → the sent message; null when the chat does not keep files here. */
 /**
- * `next`: the folder file this is the next version of, from the version named (message_send with file and file_path).
+ * `next`: the folder file this is new content for, from the stamp it was read at (message_send with file and file_path).
  * `parentId`: the subfolder a new file goes in (file_put's folder); null, the top.
  */
 type ProjectFilePublish = (chatId: string, file: SelectedProjectFile, actor: string, message: ProjectFileMessage,
-  next?: ProjectFileNextVersion, parentId?: string | null) => Promise<{ message?: Record<string, unknown> } | null>
+  next?: ProjectFileReplacement, parentId?: string | null) => Promise<{ message?: Record<string, unknown> } | null>
 
 export interface BuildSocialBridgeDeps {
   webSearch?: SessionWebSearch

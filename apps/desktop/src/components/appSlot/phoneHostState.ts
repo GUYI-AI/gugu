@@ -135,7 +135,7 @@ export const files = createAppFiles({
     if (options.localOnly) return null;
     if (!('id' in ref)) throw new AppFileError('invalid', 'A stored file must be resolved by its id');
     const { resolveFile, fileReader, fileReadSignal } = await import('../../lib/fileAccess');
-    return resolveFile({ item_id: ref.id, ...(options.version ? { version: options.version } : {}) }, fileReader(actorId), { signal: fileReadSignal() });
+    return resolveFile({ item_id: ref.id }, fileReader(actorId), { signal: fileReadSignal() });
   },
   // Who opens a group file of this kind here — the same choice a tap makes (摩擦单 F39).
   async claimant(typedName) {

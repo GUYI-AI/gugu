@@ -127,7 +127,7 @@ function Probe({
 }
 
 function attachFirstFile() {
-  const ref = { itemId: 'brief', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 };
+  const ref = { itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 };
   const chip = { id: 'file', name: ref.name, kind: 'file' as const };
   initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
   initialSession.attachments = [chip];
@@ -428,7 +428,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
   });
 
   it.each([undefined, 'chat-target'])('PTY startup only includes a local path outside a chat task card (chat=%s)', async taskChatId => {
-    const ref = { itemId: 'brief', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, path: '/private/brief.txt' };
+    const ref = { itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, path: '/private/brief.txt' };
     initialSession.sessionView = 'code';
     initialSession.sessionpage = { 'tui': { identity: 'addressable', messageTransport: 'local-session' } };
     initialSession.promptCapability = { kind: 'argv', startupDelivery: 'startup-prompt' };
@@ -444,7 +444,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
       expect(prompt).toContain('[Folder file gugu-file://brief —');
       if (taskChatId) {
         expect(prompt).not.toContain(ref.path);
-        expect(prompt).toContain('message_download_file {file: "gugu-file://brief?v=1"}');
+        expect(prompt).toContain('download_file {file: "gugu-file://brief"}');
       } else expect(prompt).toContain(ref.path);
     } finally {
       initialSession.attachments = [];
@@ -572,7 +572,7 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(mocks.navigate).toHaveBeenCalledWith('session', { projectId: 'project-1', sessionId: mocks.createSession.mock.calls[0]![0].sessionConfig.initialSession.id });
   });
   it.each([true, false])('#2558 queues the first turn at creation and tells the host when placement settles (placed=%s)', async placed => {
-    const ref = { itemId: 'brief', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 };
+    const ref = { itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 };
     let finish!: (value: typeof ref[] | null) => void;
     initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
     initialSession.attachments = [{ id: 'file', name: ref.name, kind: 'file' }];

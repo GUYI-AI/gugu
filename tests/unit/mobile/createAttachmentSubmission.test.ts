@@ -17,7 +17,7 @@ function fixture(key: string) {
     place: vi.fn(async (file, target, context) => {
       events.push(`place:${file.name}`)
       expect(target).toMatchObject({ chatId: 'actual-dm', owner: 'owner', sessionId: 'actual-task', deviceId: 'device' })
-      const ref = { itemId: file.name, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size }
+      const ref = { itemId: file.name, name: file.name, mimeType: file.type, sizeBytes: file.size }
       context.published = ref
       return ref
     }),

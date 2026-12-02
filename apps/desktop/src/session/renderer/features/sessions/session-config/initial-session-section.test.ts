@@ -88,7 +88,7 @@ const mocks = vi.hoisted(() => ({
   /** 访达拖进来的那条真路径;粘贴进来的是空串(Chromium 给不出路径)。 */
   droppedPath: '',
   /** 放进私聊文件夹那一步(P3):只在任务建好之后由 placeAttachments 发起。 */
-  prepareSessionAttachment: vi.fn(async (file: File) => ({ itemId: `item-${file.name}`, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size, path: `/local/${file.name}` })),
+  prepareSessionAttachment: vi.fn(async (file: File) => ({ itemId: `item-${file.name}`, name: file.name, mimeType: file.type, sizeBytes: file.size, path: `/local/${file.name}` })),
   placeSessionAttachment: vi.fn(async (_file: File, prepared: unknown) => prepared),
   editorText: '',
   editorApi: {
@@ -1433,7 +1433,7 @@ describe('useInitialSessionState', () => {
       expect(mocks.placeSessionAttachment).not.toHaveBeenCalled();
       let named: unknown;
       await act(async () => { named = await latestState?.prepareAttachments(); });
-      expect(named).toEqual([expect.objectContaining({ itemId: 'item-notes.txt', version: 1, path: '/local/notes.txt' })]);
+      expect(named).toEqual([expect.objectContaining({ itemId: 'item-notes.txt', path: '/local/notes.txt' })]);
       expect(mocks.placeSessionAttachment).not.toHaveBeenCalled();
       let files: unknown;
       await act(async () => {
@@ -1442,7 +1442,7 @@ describe('useInitialSessionState', () => {
       expect(mocks.prepareSessionAttachment).toHaveBeenCalledTimes(1);
       expect(mocks.placeSessionAttachment).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({ itemId: 'item-notes.txt' }),
         { chatId: 'dm-1', owner: 'owner-1' }, expect.any(Function), { signal: expect.any(AbortSignal), placement: {} });
-      expect(files).toEqual([expect.objectContaining({ itemId: 'item-notes.txt', version: 1 })]);
+      expect(files).toEqual([expect.objectContaining({ itemId: 'item-notes.txt' })]);
     });
 
     it('本机新建照常走本机附件通道', async () => {

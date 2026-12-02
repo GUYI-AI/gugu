@@ -36,7 +36,7 @@ const { draftIntoBoundConversation } = await import('./app-unread-bindings');
 function entry(path: string, patch: Partial<AppFileEntry> = {}): AppFileEntry {
   const name = path.split('/').pop()!;
   return { id: FILE_ID, chat: CHAT, name, savedName: name, contentType: 'text/markdown', type: 'text', parentId: null, path, systemRole: null,
-    suffix: '.md', displayName: name, claimedBy: null, appState: false, size: 12, version: 3, createdAt: '2026-11-11T00:00:00Z',
+    suffix: '.md', displayName: name, claimedBy: null, appState: false, size: 12, readOnly: false, createdAt: '2026-11-11T00:00:00Z',
     updatedAt: '2026-11-11T01:00:00Z', ...patch } as AppFileEntry;
 }
 let drafted: AppComposeDetail[];
@@ -59,15 +59,15 @@ describe('a draft carrying files', () => {
     const answer = await draft([{ file: 'notes/plan.md' }, { file: 'today.md' }]);
     expect(answer).toEqual({ to: { binding: 'main' } });
     expect(drafted).toEqual([{ chatId: CHAT, text: 'Look at these\n', refs: [
-      { label: 'plan.md', link: `gugu-file://${FILE_ID}?v=3` },
-      { label: 'today.md', link: `gugu-file://${FILE_ID}?v=3` },
+      { label: 'plan.md', link: `gugu-file://${FILE_ID}` },
+      { label: 'today.md', link: `gugu-file://${FILE_ID}` },
     ] }]);
     expect(files.list.mock.calls).toEqual([[CHAT, 'notes'], [CHAT, '']]);
   });
 
   it('files alone, without text', async () => {
     await draft([{ file: 'today.md' }], '');
-    expect(drafted).toEqual([{ chatId: CHAT, text: '', refs: [{ label: 'today.md', link: `gugu-file://${FILE_ID}?v=3` }] }]);
+    expect(drafted).toEqual([{ chatId: CHAT, text: '', refs: [{ label: 'today.md', link: `gugu-file://${FILE_ID}` }] }]);
   });
 });
 

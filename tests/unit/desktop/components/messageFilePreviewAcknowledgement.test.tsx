@@ -25,7 +25,7 @@ const open = async (acknowledged: Promise<void>) => {
   acknowledged.catch(() => undefined)
   bytes.acknowledged = acknowledged
   await harness.render(createElement(MessageFilePreview, {
-    file: { kind: 'file', fileName: 'notes.txt', mimeType: 'text/plain', sizeBytes: 10, source: { kind: 'item', itemId: 'f1', version: 1 } },
+    file: { kind: 'file', fileName: 'notes.txt', mimeType: 'text/plain', sizeBytes: 10, source: { kind: 'item', itemId: 'f1' } },
     onClose() {},
   } as never))
   await act(async () => { await new Promise(done => setTimeout(done, 20)) })

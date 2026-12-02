@@ -26,14 +26,13 @@ export interface AttachmentPackage {
 }
 
 /** The columns of the card's message an install reads (the phone reads them from `chat.messages_view`, as the person). */
-export const PACKAGE_MESSAGE_SELECT = 'id,sender_user_id,content,file_item_id,file_version,file_blob_id';
+export const PACKAGE_MESSAGE_SELECT = 'id,sender_user_id,content,file_item_id,file_blob_id';
 export interface PackageMessageRow {
   id: string;
   /** null once the sender deleted their account (gugu-supabase 20260721100000). */
   sender_user_id: string | null;
   content: string;
   file_item_id: string | null;
-  file_version: number | null;
   file_blob_id: string | null;
 }
 

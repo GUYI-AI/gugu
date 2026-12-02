@@ -25,11 +25,11 @@ type NativeFileHostDependencies = {
   publication?(chatId: string, owner: string): Promise<boolean>
   /** This machine's bytes of a sha (`desktopFileAccess.here`), held until disposed: asked only for a read already authorized. */
   stored?(sha256: string): Promise<FileBytes | null>
-  /** The versions this account read or sent here (`desktopFileAccess`): which one opens offline, one it sent, one refused. */
-  versions?: {
-    known(itemId: string, version?: number): Promise<FileRevision | null>
+  /** The files this account read or sent here (`desktopFileAccess`): as it opens offline, one it sent, one refused. */
+  records?: {
+    known(itemId: string): Promise<FileRevision | null>
     sent(revision: FileRevision, actor: FileContext['actor']): Promise<void>
-    refused(itemId: string, version?: number): Promise<void>
+    refused(itemId: string): Promise<void>
   }
   /**
    * This machine's bytes reach the renderer at an address (`createBytesPreview`, `gugu-preview://<id>/<sha>`), never over
@@ -40,7 +40,7 @@ type NativeFileHostDependencies = {
    * The window's reads and saves of cloud files, all run here (`desktopFileAccess`): main signs, reads, verifies and keeps
    * the bytes, and the window reads the kept copy at its address. `preview`: a video's signed address, or a small preview's
    * bytes. `download`: saved where the person says, in the save dialog of the scope's window; `known`: this machine's
-   * bytes of the version the window already knows (`stored`), saved without asking the server.
+   * bytes of the content the window already knows (`stored`), saved without asking the server.
    */
   cloud?: {
     read(revision: FileRevision, context: FileContext): Promise<FileBytes>
@@ -195,7 +195,7 @@ class NativeFileCapabilities {
       case 'known':
       case 'refused':
       case 'sent':
-        return this.recordedVersion(context, request)
+        return this.recordedFile(context, request)
       case 'stored':
         return this.readStored(reader, request)
       case 'local':
@@ -268,18 +268,17 @@ class NativeFileCapabilities {
     if (read?.scope === scope) read.stop.abort(new Error('File read cancelled'))
   }
 
-  private async recordedVersion(context: FileContext, request: NativeFileReadRequest) {
+  private async recordedFile(context: FileContext, request: NativeFileReadRequest) {
     const { deps } = this
-    // The version a ref names (`item_id`, `version`): the one this machine knows, one this account sent, one refused (no
-    // version: the file, gone).
+    // The file a ref names (`item_id`): as this machine knows it, one this account sent, one refused.
     if (request.op === 'known' || request.op === 'refused') {
-      if (!('item_id' in context.ref) || !deps.versions) return null
-      if (request.op === 'known') return await deps.versions.known(context.ref.item_id, context.ref.version)
-      await deps.versions.refused(context.ref.item_id, context.ref.version)
+      if (!('item_id' in context.ref) || !deps.records) return null
+      if (request.op === 'known') return await deps.records.known(context.ref.item_id)
+      await deps.records.refused(context.ref.item_id)
       return null
     }
     if (request.op === 'sent') {
-      if (request.revision) await deps.versions?.sent(request.revision, context.actor)
+      if (request.revision) await deps.records?.sent(request.revision, context.actor)
       return null
     }
   }
@@ -300,8 +299,8 @@ class NativeFileCapabilities {
     if (request.op === 'local') return local?.revision ?? null
     const revision = request.revision!
     requireFileRevision(revision)
-    if (local && JSON.stringify([local.revision.item_id, local.revision.version, local.revision.sha256, local.revision.size_bytes]) !==
-      JSON.stringify([revision.item_id, revision.version, revision.sha256, revision.size_bytes])) throw new Error('Local file revision changed')
+    if (local && JSON.stringify([local.revision.item_id, local.revision.sha256, local.revision.size_bytes]) !==
+      JSON.stringify([revision.item_id, revision.sha256, revision.size_bytes])) throw new Error('Local file revision changed')
     const file = request.op === 'ssh' ? await deps.ssh(revision, context) : await local?.open()
     if (!file) return null
     if (request.op === 'open') return this.served(reader, revision.sha256!, revision.content_type, file)

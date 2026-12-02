@@ -63,17 +63,17 @@ export async function commitPreparedChatAttachment(endpoint: AttachmentsEndpoint
   const file = prepared.local
   // A pasted file is memory-backed and has no disk path: hand main its bytes instead.
   const path = pathOfFile(file), data = path ? undefined : await file.arrayBuffer()
-  const row = await publishNative({ chatId: args.chat_id, file: { name: file.name, path, size: file.size, contentType: resolveFileMimeType(file), ...(data && { data }) }, message: args }) as { id: string; version: number; message?: Record<string, unknown> } | null
+  const row = await publishNative({ chatId: args.chat_id, file: { name: file.name, path, size: file.size, contentType: resolveFileMimeType(file), ...(data && { data }) }, message: args }) as { id: string; message?: Record<string, unknown> } | null
   // This account's file storage setting changed after planning: the same cloud provider must authorize any upload afresh.
   if (!row) return commitPreparedChatAttachment(endpoint, await cloudChatAttachment(endpoint, file, { chat_id: args.chat_id, as: args.sender_user_id, message_id: args.message_id }), args)
   const message = row.message
-  if (!message || message.id !== args.message_id || message.sender_user_id !== args.sender_user_id || message.chat_id !== args.chat_id || message.file_item_id !== row.id || message.file_version !== row.version) throw new Error('Project attachment was not committed')
+  if (!message || message.id !== args.message_id || message.sender_user_id !== args.sender_user_id || message.chat_id !== args.chat_id || message.file_item_id !== row.id) throw new Error('Project attachment was not committed')
   return message
 }
 
 /**
- * A task attachment named before it is placed (P3): on a desktop, the id its DM-folder file will take (new files are
- * version 1) and the file the agent works on — the dragged original, or one copy of a paste (or of an image the agent
+ * A task attachment named before it is placed (P3): on a desktop, the id its DM-folder file will take and the file the
+ * agent works on — the dragged original, or one copy of a paste (or of an image the agent
  * cannot read as it is) written where agents' downloads land. A new task's first turn names its files this way before
  * the agent's DM exists; a task page places them right away. The phone has no file to hand over: it names nothing
  * beforehand (`placeTaskAttachment` without a prepared ref uploads).
@@ -86,10 +86,10 @@ export async function prepareSessionAttachment(file: File): Promise<TurnFileRef 
   const own = dropped && !mustCopyRatherThanReference(dropped) && !isHeicLikeFile(file)
   const copy = own ? null : await api.invoke('files:task-copy', { name, data: await file.arrayBuffer(), mimeType }) as { path: string; name: string; size: number; mimeType?: string }
   const size = mimeType.startsWith('image/') ? await imageSize(file) : undefined
-  const ref = { itemId: crypto.randomUUID(), version: 1, name: copy?.name ?? name, mimeType: copy?.mimeType ?? mimeType, sizeBytes: copy?.size ?? file.size, path: copy?.path ?? dropped,
+  const ref = { itemId: crypto.randomUUID(), name: copy?.name ?? name, mimeType: copy?.mimeType ?? mimeType, sizeBytes: copy?.size ?? file.size, path: copy?.path ?? dropped,
     ...(size ? { imageDimensions: size } : {}) }
   // The picture shows from this device until the folder can answer for it (a first message that is a picture alone).
-  if (mimeType.startsWith('image/') && !isHeicLikeFile(file)) holdSentItem(ref.itemId, ref.version, file)
+  if (mimeType.startsWith('image/') && !isHeicLikeFile(file)) holdSentItem(ref.itemId, file)
   return ref
 }
 
@@ -111,7 +111,7 @@ export async function placeSessionAttachment(file: File, prepared: TurnFileRef |
   if (prepared?.path) {
     if (!placement.published) {
       const row = await publishNative({ chatId: to.chatId, session: true, itemId: prepared.itemId,
-        file: { name: prepared.name, path: prepared.path, size: prepared.sizeBytes, contentType: prepared.mimeType } }) as { id: string; version: number } | null
+        file: { name: prepared.name, path: prepared.path, size: prepared.sizeBytes, contentType: prepared.mimeType } }) as { id: string } | null
       assertNamedAttachmentPublication(prepared, row)
       placement.published = prepared
     }
@@ -136,8 +136,8 @@ export async function placeSessionAttachment(file: File, prepared: TurnFileRef |
   return placeUploadedSessionAttachment(file, to, placement, onProgress, signal)
 }
 
-function assertNamedAttachmentPublication(prepared: TurnFileRef, row: { id: string; version: number } | null): void {
-  if (!row || row.id !== prepared.itemId || row.version !== prepared.version) throw new Error('Task attachment was not published as named')
+function assertNamedAttachmentPublication(prepared: TurnFileRef, row: { id: string } | null): void {
+  if (!row || row.id !== prepared.itemId) throw new Error('Task attachment was not published as named')
 }
 
 async function placeUploadedSessionAttachment(
@@ -153,9 +153,9 @@ async function placeUploadedSessionAttachment(
     const item = await withUploadedAttachment(endpoint, { bytes: file, name, contentType: mimeType }, { chat_id: to.chatId, as: to.owner }, staging_key => {
       signal?.throwIfAborted()
       return placeAttachment(endpoint, { staging_key, chat_id: to.chatId, file_name: name, as_user_id: to.owner, content_type: mimeType })
-    }, { signal, onProgress: onProgress && (progress => onProgress(progress.loaded, progress.total ?? file.size)) }) as { id: string; version: number }
+    }, { signal, onProgress: onProgress && (progress => onProgress(progress.loaded, progress.total ?? file.size)) }) as { id: string }
     const size = mimeType.startsWith('image/') ? await imageSize(file) : undefined
-    placement.published = { itemId: item.id, version: item.version, name, mimeType, sizeBytes: file.size, ...(size ? { imageDimensions: size } : {}) }
+    placement.published = { itemId: item.id, name, mimeType, sizeBytes: file.size, ...(size ? { imageDimensions: size } : {}) }
   }
   signal?.throwIfAborted()
   await prefetchSessionFiles(to, [placement.published], signal)

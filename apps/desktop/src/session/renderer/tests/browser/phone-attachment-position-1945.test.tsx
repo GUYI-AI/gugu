@@ -52,7 +52,7 @@ vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...aw
 }))
 vi.mock('@/lib/attachmentsEndpoint', async original => ({ ...await original<object>(),
   prepareSessionAttachment: async () => null,
-  placeSessionAttachment: async (file: File) => ({ itemId: file.name, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size }),
+  placeSessionAttachment: async (file: File) => ({ itemId: file.name, name: file.name, mimeType: file.type, sizeBytes: file.size }),
 }))
 vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLifeView: () => ({ view: null, error: null }) }))
 

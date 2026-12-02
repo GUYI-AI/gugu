@@ -127,7 +127,7 @@ function normalizeUserMessageAttachments(item: ChatMessage, normalized: ChatMess
   const unmatched = [...sent];
   normalized.attachments = normalized.attachments?.map(file => restoreAttachmentDimensions(file, unmatched));
   const files = unmatched.map(file => {
-    const href = `gugu-file://${file.itemId}?v=${file.version}`;
+    const href = `gugu-file://${file.itemId}`;
     return { id: href, href, name: file.name, kind: attachmentKind({ fileName: file.name, mimeType: file.mimeType }),
       ...(file.imageDimensions ? { imageDimensions: file.imageDimensions } : {}) };
   });

@@ -56,7 +56,7 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     const leaving = deps.accountId()
     const cleared = await deps.humanAuthSessionIpc.clear(reason)
     // Signed out: the chat files this account read here no longer open offline (the bytes stay a cache like any other).
-    if (reason === 'signed-out' && leaving) await deps.desktopFiles.forgetAccount(leaving).catch((error: unknown) => createLogger('files/file-versions').warn({ error: String(error) }, 'File versions not forgotten at sign-out'))
+    if (reason === 'signed-out' && leaving) await deps.desktopFiles.forgetAccount(leaving).catch((error: unknown) => createLogger('files/file-revisions').warn({ error: String(error) }, 'File records not forgotten at sign-out'))
     return cleared
   })
   // #5906 —— 渲染层刚把一条设备命令放回了 pending(失败条的「重试」)。那是 UPDATE,库那侧的 `command_created`

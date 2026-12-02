@@ -66,12 +66,10 @@ function searchGroupMentions(query: string, {
 function resolveGroupMention(
   target: string,
   label: string,
-  t: MentionTranslation,
   decorate: (item: MentionItem) => MentionItem,
 ): MentionItem | null {
   const file = parseGroupFileLink(target)
-  if (file) return { id: target, label: target, name: label, kind: 'file',
-    description: file.version === undefined ? label : `${label} (${t('filePill.picked', { version: file.version })})` }
+  if (file) return { id: target, label: target, name: label, kind: 'file', description: label }
   if (!target.startsWith('aid:')) return null
   return decorate({ id: target, label: target, name: label, role: 'agent', kind: 'custom' })
 }
@@ -124,7 +122,7 @@ export function useGroupMentionProvider({ chatId, isGroupChat, groupMembers, cur
       })
     },
     resolve(target: string, label: string): MentionItem | null {
-      return resolveGroupMention(target, label, t, decorate)
+      return resolveGroupMention(target, label, decorate)
     },
     async resolveSession(id: string) {
       const item = await localProvider.resolveSession(id)

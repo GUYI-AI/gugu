@@ -10,7 +10,7 @@ const methods = new Set(['prefetchFiles', 'sessionQueue', 'sessionSnapshot', 'se
 
 const inputId = (ownerId, sessionId, clientId) => stableId('phone-task-input', ownerId, sessionId, clientId)
 // Comments join the fingerprint only when sent, so inputs admitted before them keep their fingerprints.
-const inputFingerprint = (text, files, complete, digests, annotations = []) => stableId('phone-task-input-body', JSON.stringify([text.trim(), files.map((file) => [file.itemId, file.version]), ...(complete ? [true, digests] : []),
+const inputFingerprint = (text, files, complete, digests, annotations = []) => stableId('phone-task-input-body', JSON.stringify([text.trim(), files.map((file) => file.itemId), ...(complete ? [true, digests] : []),
   ...(annotations.length ? [{ annotations }] : [])]))
 /** Only a matching actual input job proves admission; a renderer upload flag cannot. */
 export function phoneTaskInputReceipt(store, ownerId, agentUserId, input) {

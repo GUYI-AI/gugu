@@ -1,9 +1,8 @@
 import { z } from 'zod';
 
-/** A version in the task agent's DM folder. Local placement hints never belong in a task card. */
+/** A file in the task agent's DM folder. Local placement hints never belong in a task card. */
 export const turnFileRefSchema = z.object({
   itemId: z.string().min(1),
-  version: z.number().int().min(1),
   name: z.string().min(1),
   mimeType: z.string(),
   sizeBytes: z.number().int().nonnegative(),

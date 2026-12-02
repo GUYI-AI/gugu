@@ -10,7 +10,7 @@ import type { FileReference } from '@shared/extensions/file-selection';
  *   with the machine's name when it is not this one.
  * Null when its place cannot be named from here (another machine's session, whose folder this computer does not know).
  */
-export async function fileReferenceOf(ref: AppFileRef, version: number | undefined, here: {
+export async function fileReferenceOf(ref: AppFileRef, here: {
   chat: string | null;
   /** The page's chat's folders (`ctx.chat.folders`), where another machine's folder is said. */
   folders: readonly ExtensionChatFolder[];
@@ -20,8 +20,7 @@ export async function fileReferenceOf(ref: AppFileRef, version: number | undefin
     const chat = ref.chat ?? here.chat;
     if (!chat) return null;
     const { chatSelectionPillsForApp } = await import('./app-account');
-    // The version the place was picked on, when the page said it; else the file as it is now.
-    const [pill] = await chatSelectionPillsForApp(chat, [{ file: ref, ...(version === undefined ? {} : { version }) }]);
+    const [pill] = await chatSelectionPillsForApp(chat, [{ file: ref }]);
     return pill ? { name: pill.label, target: pill.target } : null;
   }
   const name = ref.id.replace(/\\/g, '/').split('/').pop() || ref.id;
