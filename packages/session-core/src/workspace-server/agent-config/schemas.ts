@@ -24,13 +24,24 @@ export const dependencyStateSchema = z.object({
   updateAvailable: z.boolean().optional(),
 });
 
+/**
+ * 安装到哪一步了。顺序即先后，界面据此说人话，❌ 不许倒退。
+ * `starting` = 命令刚起来、安装器还没开口。
+ */
+export const agentInstallPhaseSchema = z.enum(INSTALL_PHASES);
+
 /** 失败那一刻最后一次进度(见 InstallCommandError 的 lastProgress)。 */
 const lastInstallProgressSchema = z.object({
-  phase: z.enum(INSTALL_PHASES),
+  phase: agentInstallPhaseSchema,
+  /** 已经装进来的字节（实测落点目录的增长，不是推算）。 */
   bytesDone: z.number().nonnegative().optional(),
+  /** 一共该有多大。**缺席 = 不画百分比**。 */
   bytesTotal: z.number().positive().optional(),
+  /** 实测速度（字节/秒）。 */
   bytesPerSecond: z.number().nonnegative().optional(),
+  /** 按当前速度还要多久（秒）。只有分母已知时才有。 */
   etaSeconds: z.number().nonnegative().optional(),
+  /** 命令起来到现在多久。 */
   elapsedMs: z.number().nonnegative(),
 });
 
@@ -230,12 +241,6 @@ export const agentConfigEntrySchema = z.object({
 export const agentConfigListSchema = z.record(z.string(), agentConfigEntrySchema);
 
 /**
- * 安装到哪一步了。顺序即先后，界面据此说人话，❌ 不许倒退。
- * `starting` = 命令刚起来、安装器还没开口。
- */
-export const agentInstallPhaseSchema = z.enum(INSTALL_PHASES);
-
-/**
  * 一次安装的实时读数。
  *
  * 判据（product spec）：**拿不到分母就不给百分比**。所以
@@ -244,17 +249,7 @@ export const agentInstallPhaseSchema = z.enum(INSTALL_PHASES);
  */
 export const agentInstallProgressSchema = z.object({
   providerId: z.string(),
-  phase: agentInstallPhaseSchema,
-  /** 已经装进来的字节（实测落点目录的增长，不是推算）。 */
-  bytesDone: z.number().nonnegative().optional(),
-  /** 一共该有多大。**缺席 = 不画百分比**。 */
-  bytesTotal: z.number().positive().optional(),
-  /** 实测速度（字节/秒）。 */
-  bytesPerSecond: z.number().nonnegative().optional(),
-  /** 按当前速度还要多久（秒）。只有分母已知时才有。 */
-  etaSeconds: z.number().nonnegative().optional(),
-  /** 命令起来到现在多久。 */
-  elapsedMs: z.number().nonnegative(),
+  ...lastInstallProgressSchema.shape,
   /** The installer gave up on the first download source and is now on the next one. */
   sourceSwitched: z.boolean().optional(),
   /**

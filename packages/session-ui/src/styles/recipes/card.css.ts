@@ -21,26 +21,11 @@
  * cascade vars to the canvas-matched tints generated at theme build time.
  */
 
-import { SURFACE_STATUSES } from '@session-ui/theme/core/contract/roles';
 import { recipe } from '@vanilla-extract/recipes';
 import type { RecipeVariants } from '@vanilla-extract/recipes';
 import { tokenVars } from '../../theme/tokens.css';
 import { vars } from '@session-ui/theme/core/contract/contract.css';
-
-const toCamel = (s: string) => s.replace(/-([a-z0-9])/g, (_: string, c: string) => c.toUpperCase());
-const vv = vars as unknown as Record<string, string>;
-
-function statusRebindings(scope: string): Record<string, string> {
-  const result: Record<string, string> = {};
-  for (const status of SURFACE_STATUSES) {
-    for (const sub of ['', '-hover', '-selected', '-border', '-foreground']) {
-      const effectiveKey = toCamel(`surface-${status}${sub}`);
-      const scopeKey = toCamel(`surface-${status}-${scope}${sub}`);
-      result[vv[effectiveKey]] = vv[scopeKey];
-    }
-  }
-  return result;
-}
+import { statusRebindings } from '../surface-vars';
 
 export const card = recipe({
   base: {
