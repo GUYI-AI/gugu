@@ -84,6 +84,12 @@ export function isConnectionLostError(error: unknown): boolean {
   return (name === 'WireError' && code === 'DISCONNECTED') || code === 'unreachable' || code === 'server_outdated';
 }
 
+function authRequiredLoadError(error: AcpStartError, message: string): AcpLoadError {
+  const cause = error.runtimeError.cause;
+  return { kind: 'auth_required', message,
+    ...(cause && isCodexRefreshTokenRevoked(cause) ? { signInReason: 'revoked' as const } : {}) };
+}
+
 function runtimeUpgradeError(error: unknown, cause: unknown, message: string): AcpLoadError | undefined {
   const upgrade = cause && typeof cause === 'object' && (cause as { code?: unknown }).code === 'runtime-version-unsupported'
     ? (cause as { data?: { installedVersion?: unknown; supportedFloor?: unknown; unsupportedFrom?: unknown; unsupportedHint?: unknown } }).data
@@ -140,9 +146,7 @@ export function toLoadError(error: unknown, machine: string | null = null): AcpL
     return { kind: 'connection_lost', message, deviceId: machine };
   }
   if (error instanceof AcpStartError && error.errorType === 'auth_required') {
-    const cause = error.runtimeError.cause;
-    return { kind: 'auth_required', message,
-      ...(cause && isCodexRefreshTokenRevoked(cause) ? { signInReason: 'revoked' as const } : {}) };
+    return authRequiredLoadError(error, message);
   }
   if (error instanceof AcpStartError && error.errorType === 'provider_session_missing') {
     return { kind: 'provider_session_missing', message };
