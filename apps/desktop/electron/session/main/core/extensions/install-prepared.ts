@@ -10,7 +10,7 @@ import { applyInstalledExtension } from './extension-after-install';
 import { actInWindow, announceInstalledChanged, requestExtensionInstallConsent } from './extension-bridge-relay';
 import { extensionsService } from './extensions-root';
 import { recordMarketInstall } from './market-ranking';
-import { log } from '@main/lib/logger';
+import { log } from '../session-extension-services';
 
 /**
  * An App's files, ready here and read (a folder the person or an agent named, a market package fetched and checked, a

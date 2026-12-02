@@ -1,40 +1,17 @@
-import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import fs from 'node:fs/promises';
 import type { CanonicalPath } from '@gugu/session-core/files';
-import { eq } from 'drizzle-orm';
-import { db } from '@main/db/client';
-import { sessions } from '@main/db/schema';
-import { persistedWorkspacePath } from '@main/core/projects/utils';
-import { sessionModelLabel, sessionPlatformModel } from '@main/core/sessions/platform-model-selection';
-import { sessionModelFromDecision } from '@main/core/sessions/session-model-fact';
-import { knownSessionName } from '@main/core/sessions/session-name';
+import * as sessionServices from '../session-extension-services';
 
-/**
- * #6615 问题 11 What an extension program is told about the agent session that called it, beyond who
- * (`gugu/agent`): which session it is, and where its working copy is.
- *
- * Why: a program runs with the bundle as its working directory and used to learn nothing about the
- * caller's project, while the same call from the extension's own page already carried `gugu/sessionId`.
- * W-21 measured both harnesses stuck on it — one relayed the path through its page's data folder, the
- * other invented a `GUGU_PROJECT_DIR` variable that does not exist.
- *
- * Read on every call, not frozen at session start: the working copy is the session's own record (`workspaces.path`),
- * whether or not anything has opened it since this computer started. `workspaceRoot` is null when there is no such
- * folder on this computer — said, not guessed.
- */
+/** #6615: Each App call reads the session's current record. `workspaceRoot` is null when absent here. */
 interface AgentSessionContext {
   sessionId: string;
   projectId: string;
   /** The workspace it runs in (`sessions.workspaceId`): what the window reads its files through. */
   workspaceId: string | null;
   workspaceRoot: CanonicalPath | null;
-  /**
-   * The model gugu runs this session on, as `listAgents()` gives it (`spawn_model_id`: a Gugu model's `platform:<id>`,
-   * else the harness's own id). Null when the session never chose one — not guessed. One switched inside the agent's
-   * own terminal (`/model`) is not seen: gugu records the choices made through it (session-model-fact.ts).
-   */
+  /** Gugu's recorded `spawn_model_id`, as in `listAgents()`. Terminal `/model` changes are outside this record. */
   model: string | null;
-  /** That model's name as the model menu shows it (`sessionModelLabel`, kept with the decision); null for an engine's own. */
+  /** The menu label for a platform or custom model, when available. */
   modelLabel: string | null;
   /** The canonical task/agent name, never inferred from the model label. */
   agentName?: string;
@@ -49,19 +26,12 @@ const isFolder = (path: string) => fs.stat(path).then((found) => found.isDirecto
  * for an App tool call's `_meta` and for every `gugu.files` call naming `{ session }` (真源原则 13). Null: no such session here.
  */
 export async function agentSessionContext(agentId: string): Promise<AgentSessionContext | null> {
-  const [session] = await db
-    .select({ workspaceId: sessions.workspaceId, projectId: sessions.projectId, config: sessions.config, provider: sessions.provider, runtime: sessions.runtime })
-    .from(sessions)
-    .where(eq(sessions.id, agentId))
-    .limit(1);
+  const session = await sessionServices.agentRecord(agentId);
   if (!session) return null;
-  const recorded = session.workspaceId ? persistedWorkspacePath(session.workspaceId) : null;
+  const recorded = session.workspaceId ? await sessionServices.persistedWorkspacePath(session.workspaceId) : null;
   const workspaceRoot = recorded && (await isFolder(recorded)) ? recorded : null;
-  const decision = await sessionPlatformModel(agentId);
-  const model = sessionModelFromDecision(decision, session.config?.model ?? null).spawn_model_id ?? null;
-  const custom = customModelRefFromOption(model);
-  const modelLabel = custom ? custom.modelId ?? 'CLI default model' : await sessionModelLabel(agentId, decision, session.provider, session.runtime);
-  const agentName = knownSessionName({ id: agentId, config: session.config });
+  const { model, modelLabel } = await sessionServices.agentModel(agentId, session.config?.model ?? null, session.provider, session.runtime);
+  const agentName = await sessionServices.agentName(agentId, session.config);
   return { sessionId: agentId, projectId: session.projectId, workspaceId: session.workspaceId ?? null, workspaceRoot, model, modelLabel,
     ...(agentName ? { agentName, sessionTitle: agentName } : {}) };
 }

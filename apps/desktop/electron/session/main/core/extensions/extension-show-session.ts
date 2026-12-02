@@ -1,12 +1,6 @@
 import { sessionIdOf } from '@shared/extensions/app-runtime-protocol';
 
-/**
- * `gugu.showSession(id)` (#7158): the session comes up as a click on its row in the task list brings it. A session of this
- * computer is found in its database; one of another computer is in the task list or nowhere — #6264 lists the person's
- * other computers' sessions there, from the window's own directory (live, or the last seen while that one is offline) —
- * so the window says which project it lists it under. Either way it comes up the one way a banner's click brings one up.
- */
-
+/** Open a local database session or a remote session listed by the window, including its last offline view. */
 interface ShowSessionDeps {
   /** This computer's session as its task list has it: its project, or null — none here, or archived (`sessionHere`). */
   projectHere(sessionId: string): Promise<string | null>;
@@ -31,16 +25,9 @@ export async function showSession(id: unknown, deps: ShowSessionDeps): Promise<v
   await deps.bringUp({ sessionId, projectId });
 }
 
-/**
- * A session of this computer the task list shows: its project. Null for none here, and for an archived one — the list
- * does not show it (任务历史 does), and a session page navigated to it lands on a new task, not on it (#7158 A/B cell 8).
- */
+/** The local project, including archived sessions only when the caller opens from history. */
 export async function sessionHere(sessionId: string, options: { archived?: boolean } = {}): Promise<string | null> {
-  const [{ db }, { sessions }, { eq }] = await Promise.all([import('@main/db/client'), import('@main/db/schema'), import('drizzle-orm')]);
-  const [row] = await db
-    .select({ projectId: sessions.projectId, archivedAt: sessions.archivedAt })
-    .from(sessions)
-    .where(eq(sessions.id, sessionId))
-    .limit(1);
+  const sessionServices = await import('../session-extension-services');
+  const row = await sessionServices.sessionProject(sessionId);
   return row && (options.archived || !row.archivedAt) ? row.projectId : null;
 }

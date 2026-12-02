@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { activitySignal } from '../activity/signals';
+import { activitySignal, removeTreeSync } from '../session-extension-services';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
@@ -25,7 +25,6 @@ import { z } from 'zod';
 import { BINDING_ACTION_CAPABILITY, readUnreadBindings, unreadBindingKey, type ConversationBindingAction, type StoredUnreadBinding } from '@shared/extensions/unread-binding';
 import { BUNDLE_SKIP_NAMES, type MarketInstallRecord } from '@shared/extensions/market';
 import { appVariantsSchema, type AppVariants, type ExtensionVariant } from '@shared/extensions/variants';
-import { removeTreeSync } from '@main/core/utils/remove-tree';
 
 /**
  * Inventory of installed task extensions. The extensions root holds one
