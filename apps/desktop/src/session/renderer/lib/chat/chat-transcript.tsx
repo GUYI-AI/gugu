@@ -32,6 +32,7 @@ import type {
   ChatLayout,
   ChatState,
   ChatView,
+  ChatViewOptions,
   TranscriptTurn,
 } from '@gugu/session-chat-ui';
 import { createElement, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -54,6 +55,7 @@ const onCopyError = (error: unknown) => toast({ title: translateSessionMessage('
 const writeClipboardText = (text: string) => platform.writeClipboardText(text);
 
 export type ChatTranscriptProps = Pick<
+  ChatViewOptions,
   | 'stickToBottom'
   | 'composer'
   | 'composerPlacement'
