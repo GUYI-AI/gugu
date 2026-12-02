@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
-import { describe, expect, test, vi } from 'vitest'
+import { afterAll, describe, expect, test, vi } from 'vitest'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { registerGuguExtensionTools } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
@@ -41,11 +41,14 @@ const W_DOC = '0d000000-0000-4000-8000-000000000001'
 const W_FILE = '0d000000-0000-4000-8000-000000000002'
 const W_OTHER = '0d000000-0000-4000-8000-000000000003'
 const W_NEW = '0d000000-0000-4000-8000-000000000004'
+const fixtureRoot = mkdtempSync(join(tmpdir(), 'gugu-im-test-'))
+afterAll(() => rmSync(fixtureRoot, { recursive: true, force: true }))
+
 const TEST_CONTEXT = {
   supabaseUrl: 'https://db.example.test',
   anonKey: '',
   agentId: 'agent-1',
-  guguHome: '/tmp/gugu-im-test',
+  guguHome: fixtureRoot,
   getAccessToken: async () => process.env.GUGU_ACCESS_TOKEN || '',
 }
 function splitTestDeps(deps: Record<string, unknown> = {}) {
@@ -72,7 +75,6 @@ function restRpc(name: string, body: Record<string, unknown>, profile?: string) 
   return restRpcImpl(TEST_CONTEXT, name, body, profile)
 }
 // #5828：文件走 file_path，服务端自己读盘，所以测试要造真文件而不是编码串。
-const fixtureRoot = mkdtempSync(join(tmpdir(), 'gugu-upload-'))
 let fixtureSeq = 0
 function fixtureFile(name: string, bytes: Buffer | string = 'gugu'): string {
   const dir = mkdtempSync(join(fixtureRoot, `f${fixtureSeq++}-`))
@@ -663,8 +665,9 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     await client.close()
   })
   test('session_peers groups UUID and display aliases under one identity in registry order', async () => {
+    const model = { source: 'harness', id: 'gpt-6.2-sol', spawn_model_id: 'gpt-6.2-sol' }
     const hostPeers = [
-      { identity: { users: { id: '11111111-1111-4111-8111-111111111111', gugu_number: 1001, display_name: 'Codex 1' } }, sessionId: 'conversation-a', title: 'Review delivery routing' },
+      { identity: { users: { id: '11111111-1111-4111-8111-111111111111', gugu_number: 1001, display_name: 'Codex 1' } }, sessionId: 'conversation-a', title: 'Review delivery routing', model },
       { identity: { users: { id: '22222222-2222-4222-8222-222222222222', gugu_number: 1002, display_name: 'Claude 1' } }, sessionId: 'conversation-b', title: 'Update docs' },
     ]
     const memberIds = hostPeers.map((row) => row.identity.users.id)
@@ -681,6 +684,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     // 同一批身份、同一种 user: 写法;顺序各按各的(名录按最近活动,成员按名字)。
     expect(rows.map((row) => String(row.aid).replace(/^aid:/, 'user:')).sort()).toEqual(members.map((member) => member.user_id).sort())
     expect(rows[0]).toMatchObject({ name: 'Codex 1', title: 'Review delivery routing', session: 'session:conversation-a', gugu: 'gugu:1001' })
+    expect(rows[0].model).toEqual(model)
     expect(rows[0].identity).toBeUndefined()
     expect(rows[0].sessionId).toBeUndefined()
     expect(rows[0].user_id).toBeUndefined()

@@ -36,8 +36,8 @@ const chatSessionProject = replica({
 
 /**
  * gugu-dev#181「派任务」:对话块的输入框选了「新任务」(composerVerbBridge)时,换上来的就是这个框 —— 与新建会话页
- * 同一个托盘 + NewSessionComposer,❌ 另一条建会话的路。发出去的那句话由宿主落成这个对话里的一张任务卡
- * (taskChatId),结果回这里;建完人留在原处、框还原成发消息。
+ * 同一个托盘 + NewSessionComposer,❌ 另一条建会话的路。发出去的那句话由宿主落成这个对话里的一张 Agent 卡
+ * (agentCardChatId),结果回这里;建完人留在原处、框还原成发消息。
  * 托盘是 项目 · 机器 · (文件夹)· 群名。选了项目:机器和文件夹与项目块同一套(useProjectFolderStage);没选 = 选哪台机器的任务工作区。
  * 项目按这个对话记(没选过 = 最近一次选的);群和它的话题里派的(`inGroup`)例外:项目一格每次都空着,只认这一次明确选的 ——
  * 选了项目它就住那个项目,没选就住这个群(#2599),沿用上回的选择会让它悄悄住进一个这次没选的项目。`joinChat` = 这个 agent 进群
@@ -120,7 +120,7 @@ export const SessionDispatchComposer = observer(function SessionDispatchComposer
     composer: {
       placeholder: translate('sessionDispatch.placeholderAgent'),
       verb: composerVerbLook('task', { label: translate('sessionDispatch.agent'), onCancel: () => cancelComposerVerb(verbKey, draftKey), testId: 'task-dispatch' }),
-      taskChatId: chatId,
+      agentCardChatId: chatId,
       birthChatId: joinChat ? chatId : undefined,
       onSessionCreated: (result: { projectId: string; sessionId: string }) => {
         setComposerVerb(verbKey, null);

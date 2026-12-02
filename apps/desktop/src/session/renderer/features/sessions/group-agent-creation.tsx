@@ -46,7 +46,7 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
       composer={{
         placeholder: translate('groupAgent.placeholder'),
         verb: composerVerbLook('task', { label: translate('sessionDispatch.agent'), onCancel: () => cancelComposerVerb(chatId, draftKey), testId: 'task-dispatch' }),
-        taskChatId: chatId,
+        agentCardChatId: chatId,
         birthChatId: chatId,
       }}
       onCreated={() => setComposerVerb(chatId, null)}

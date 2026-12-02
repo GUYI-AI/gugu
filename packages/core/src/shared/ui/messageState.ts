@@ -1,5 +1,5 @@
 import type { MessageItem, MessageSendState } from '../types/chat'
-import { parseComposerCard } from './taskCardModels'
+import { parseComposerCard } from './agentCardModels'
 
 type DeliveryStatus = NonNullable<MessageItem['delivery_status']>
 

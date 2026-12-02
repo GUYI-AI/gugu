@@ -105,6 +105,8 @@ export interface CodexPtyStartInfo {
   onProviderSessionId?: (providerSessionId: string) => Promise<void>
   /** codex 给 thread 起的名 → 会话标题(优先级由会话页后端那侧判)。 */
   onHarnessTitle?: (title: string) => void
+  /** Return the native model observation to the session backend that owns the record. */
+  onProviderModel?: (modelId: string, source: 'harness' | 'gugu') => void
   /** 会话页后端已解析好、正要 spawn 的 codex 可执行文件(通常是绝对路径,见 resolve-agent-executable.ts)。
    *  app-server 和 divert 后的 TUI 都必须用**它**:❌ 裸 `codex` 靠 PATH —— 打包后 GUI 进程的 PATH 只有
    *  `/usr/bin:/bin:/usr/sbin:/sbin`,装在 `~/.local/bin` 的 codex 必然 `spawn ENOENT`。claude 那条腿实机
@@ -472,6 +474,9 @@ function createCodexPtySession(
       ...(tmuxBackendName ? { tmuxBackendName } : {}),
       ...(tmuxBackendDepsForTest ? { tmuxBackendDeps: tmuxBackendDepsForTest } : {}),
       onThreadName: info.onHarnessTitle,
+      onThreadModel: ({ model, modelProvider }) => {
+        info.onProviderModel?.(model, modelProvider === CODEX_PLATFORM_PROVIDER_ID ? 'gugu' : 'harness')
+      },
     },
   )
 }

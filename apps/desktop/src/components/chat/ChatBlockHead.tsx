@@ -7,6 +7,8 @@ import { TAB_ICON_PX } from '@/lib/session/tabIcon'
 import { Popover } from '../ui/Popover'
 import { ChatConversationCard } from './ChatConversationCard'
 import { TopicInviteSheet } from './RoomCardActions'
+import { useGroupDetailsEntryHint } from '@/lib/messages/groupDetailsEntryHint'
+import './group-details-entry-hint.css'
 
 /**
  * gugu-dev#181 聊天画在会话页一块里(项目块的项目群、对话块,见 ChatSlotHost)时的头:对话的头像和名字画进第一枚页签
@@ -24,6 +26,7 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
   isAgent: boolean
 }) {
   const room = isRoomChat(chat.kind)
+  const showDetailsHint = useGroupDetailsEntryHint() && chat.kind === 'group'
   const [open, setOpen] = useState(false)
   const [inviting, setInviting] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -47,8 +50,9 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
       escaped.current = details.reason === 'escape-key'; setOpen(next)
     }}>
       <Popover.Trigger ref={trigger} nativeButton={false} data-testid="conversation-capsule"
-        render={<span className="flex h-full min-w-0 items-center" data-chat-block-title="" />}>
+        render={<span className="relative flex h-full min-w-0 items-center" data-chat-block-title="" />}>
         <span className="min-w-0 truncate">{name}</span>
+        {showDetailsHint && <span aria-hidden="true" data-testid="group-details-entry-dot" className="group-details-entry-dot" />}
       </Popover.Trigger>
       {/* Under the capsule, centred; under the conversation's tab (one shared strip), from the tab's left edge like any tab's
           menu, ❌ centred on its name (it spilled left over the column, owner 12-02). */}

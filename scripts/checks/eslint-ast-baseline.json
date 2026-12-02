@@ -1566,11 +1566,6 @@
   },
   {
     "rule": "complexity",
-    "file": "packages/core/src/shared/ui/taskCardModels.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "packages/session-chat-ui/src/components/rows/message/PasswordRequestCard.tsx",
     "count": 1
   },
@@ -2266,11 +2261,6 @@
   },
   {
     "rule": "test-tmp-path",
-    "file": "tests/unit/desktop/mcp/guguImMcp.test.ts",
-    "count": 1
-  },
-  {
-    "rule": "test-tmp-path",
     "file": "tests/unit/desktop/mcp/guguImTokenRefresh2083.test.ts",
     "count": 1
   },
@@ -2283,11 +2273,6 @@
     "rule": "test-tmp-path",
     "file": "tests/unit/desktop/mcp/guguSessionMcp.test.ts",
     "count": 7
-  },
-  {
-    "rule": "test-tmp-path",
-    "file": "tests/unit/desktop/mcp/guguWebhookTools.test.ts",
-    "count": 1
   },
   {
     "rule": "test-tmp-path",
