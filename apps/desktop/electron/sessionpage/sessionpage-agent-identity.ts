@@ -13,6 +13,23 @@ interface SessionpageCanonicalAgentIdentity {
 /** An identity row as the table returns it: id, display_name and gugu_number are checked before use. */
 interface IdentityRow { id?: unknown; display_name?: unknown; gugu_number?: number | null; session_archived_at?: string | null }
 
+function normalizeIdentityRows(rows: IdentityRow[]): SessionpageCanonicalAgentIdentity[] {
+  const seen = new Set<string>()
+  return rows.map((row: IdentityRow) => {
+    const id = typeof row?.id === 'string' ? row.id.trim() : ''
+    const displayName = typeof row?.display_name === 'string' ? row.display_name.trim() : ''
+    if (!id || !displayName) throw new Error('session-page canonical identity lookup returned an incomplete identity')
+    if (seen.has(id)) throw new Error(`session-page canonical identity lookup returned duplicate identity ${id}`)
+    seen.add(id)
+    const guguNumber = row?.gugu_number
+    if (guguNumber !== null && !Number.isInteger(guguNumber)) {
+      throw new Error(`session-page canonical identity lookup returned invalid gugu_number for ${id}`)
+    }
+    return { id, gugu_number: guguNumber ?? null, display_name: displayName,
+      ...(row.session_archived_at != null ? { session_archived_at: row.session_archived_at } : {}) }
+  })
+}
+
 /**
  * Read session-page agent identities from the same cloud table used by contacts,
  * chat messages, and `session_peers`.
@@ -44,7 +61,6 @@ export async function loadSessionpageCanonicalAgentIdentities(
     if (error) throw new Error(`session-page canonical identity lookup failed: ${error.message}`)
     return Array.isArray(data) ? data : []
   })
-  const seen = new Set<string>()
   // Only a targeted drop needs a refusal reason; a filtered row must not break the full roster.
   const missing = reportPrivate ? ids.filter((id) => !rows.some((row: IdentityRow) => row?.id === id)) : []
   const privateAgents = await fetchInChunks(missing, async (chunk) => {
@@ -54,17 +70,5 @@ export async function loadSessionpageCanonicalAgentIdentities(
     return Array.isArray(data) ? data : []
   })
   if (privateAgents.length) throw new Error(SESSION_PRIVATE_AGENT_ERROR)
-  return rows.map((row: IdentityRow) => {
-    const id = typeof row?.id === 'string' ? row.id.trim() : ''
-    const displayName = typeof row?.display_name === 'string' ? row.display_name.trim() : ''
-    if (!id || !displayName) throw new Error('session-page canonical identity lookup returned an incomplete identity')
-    if (seen.has(id)) throw new Error(`session-page canonical identity lookup returned duplicate identity ${id}`)
-    seen.add(id)
-    const guguNumber = row?.gugu_number
-    if (guguNumber !== null && !Number.isInteger(guguNumber)) {
-      throw new Error(`session-page canonical identity lookup returned invalid gugu_number for ${id}`)
-    }
-    return { id, gugu_number: guguNumber ?? null, display_name: displayName,
-      ...(row.session_archived_at != null ? { session_archived_at: row.session_archived_at } : {}) }
-  })
+  return normalizeIdentityRows(rows)
 }
