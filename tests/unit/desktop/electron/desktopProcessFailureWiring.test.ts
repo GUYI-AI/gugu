@@ -13,7 +13,7 @@ const { outputText } = ts.transpileModule(handler.getText(source) + `
 installDesktopProcessFailureHandlers({
   logDir, killEnginesOnCrash, flushStorage: () => emdashBridgeModule?.flushViewState(),
 })`, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 })
 
 function setup() {
@@ -24,6 +24,7 @@ function setup() {
   const fatal = vi.fn()
   const flushViewState = vi.fn()
   const globals = {
+    exports: {},
     process: { on, exit: vi.fn() },
     app: { on },
     createLogger: vi.fn(() => ({ error })),

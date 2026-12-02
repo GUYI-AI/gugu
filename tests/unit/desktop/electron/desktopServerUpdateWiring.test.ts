@@ -13,7 +13,7 @@ installDesktopServerUpdateRuntime({
   loadEmdashBridge, stopServerActivity, startServerActivity,
   currentDeviceRuntimeHost: () => deviceRuntimeHost, exitOnSignal,
 })`, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 })
 
 type RuntimePorts = {
@@ -29,6 +29,7 @@ function setup(single = true, updaterAvailable = true) {
   const bindRuntime = vi.fn<(_ports: RuntimePorts) => void>()
   const bridge = { sessionpageVersionSwitchActivity: vi.fn<() => { busy: boolean } | undefined>() }
   const globals = {
+    exports: {},
     isSingleServerRun: () => single,
     singleServerUpdater: vi.fn(() => updaterAvailable ? { bindRuntime } : undefined),
     loadEmdashBridge: vi.fn(() => bridge),

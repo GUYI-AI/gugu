@@ -14,13 +14,14 @@ const { outputText } = ts.transpileModule(factory.getText(source) + `
 createDesktopNotificationPorts({
   getMainWindow: () => mainWindow, notificationGate, isTestMode: IS_TEST_MODE, notificationLogger, sendUiEvent,
 }).showAppNotification`, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 })
 
 function setup() {
   const outcome = { success: true, displayed: false }
   const trace: string[] = []
   const globals = {
+    exports: {},
     notificationGate: {},
     IS_TEST_MODE: true,
     notificationLogger: {},
