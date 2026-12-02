@@ -3,6 +3,7 @@
 // lists equal): the standard core-js module where core-js has one. Each installs only where the engine lacks the API.
 // The shell loads this first in HTML. The embedded renderer imports it first to keep one module entry.
 import 'core-js/modules/es.array.to-sorted.js'
+import 'core-js/modules/es.map.group-by.js'
 import 'core-js/modules/es.promise.with-resolvers.js'
 import 'core-js/modules/web.url.can-parse.js'
 import 'core-js/modules/web.url.parse.js'
