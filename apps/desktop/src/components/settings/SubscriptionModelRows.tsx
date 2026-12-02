@@ -38,7 +38,7 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
   const { auth } = useAgentAuthStatus(agent.id, undefined, { machine, probe: false });
   const status = connection.current && auth?.status.kind === 'unauthenticated' && auth.status.reason === 'expired' ? auth.status : details?.status;
   const signedIn = status?.kind === 'authenticated' ? status : undefined;
-  const { plan, payer } = details?.plan ?? {};
+  const plan = details?.plan;
   const native = connection.kind === 'native';
   const provider = agent.id === 'antigravity' || agent.id === 'claude' ? agent.id : 'codex';
   const expired = status?.kind === 'unauthenticated' && status.reason === 'expired';
@@ -50,7 +50,7 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
     <Button size="sm" variant="outline" disabled={busy} data-testid={`model-sign-in-${connection.id}`} onClick={() => onSignIn(connection.id)}>
       {translate('subscriptions.connections.signInAgain')}</Button>;
   return <SubscriptionModelQuota machine={machine} provider={provider} connectionId={connection.id}
-    account={signedIn?.account} plan={plan} enabled={!!signedIn && payer !== 'api-key' && payer !== 'custom-endpoint'}>
+    account={signedIn?.account} plan={plan?.plan} enabled={!!signedIn && ['api-key', 'custom-endpoint'].every(payer => payer !== plan?.payer)}>
     {(quota, brand) => <SettingsRow data-subscription-model={`${agent.id}:${connection.id}`}
       title={<InlineConnectionName name={connection.name || defaultName(brand)} busy={busy} onRename={name => onRename(connection.id, name)} />}
       description={refreshFailure(reading)
@@ -75,9 +75,9 @@ function SubscriptionModelRow({ agent, machine, connection, busy, onSignIn, onRe
         </div>
       </div>} />}</SubscriptionModelQuota>;
   function defaultName(brand: string) {
-    if (provider === 'antigravity') return signedIn?.account || plan || agent.name;
+    if (provider === 'antigravity') return signedIn?.account || plan?.plan || agent.name;
     if (native) return translate('subscriptions.connections.existing');
-    if (plan) return plan.toLowerCase().includes(brand.toLowerCase()) ? plan : `${brand} ${plan}`;
+    if (plan?.plan) return plan.plan.toLowerCase().includes(brand.toLowerCase()) ? plan.plan : `${brand} ${plan.plan}`;
     return translate(provider === 'claude' ? 'customModels.claudeAccount' : 'customModels.codexAccount');
   }
 }
