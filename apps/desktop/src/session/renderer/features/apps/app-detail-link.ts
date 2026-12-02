@@ -7,24 +7,16 @@ import { LOCAL_DEVICE_SCOPE } from '@renderer/features/remote-hosts/device-scope
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { currentAppsLocation, openAppsLocation } from './apps-location';
 
-/** Validate the named host before opening a detail that can act on it. */
-export async function openAppDetailLink(target: AppDetailLink, ownerId: string, isCurrent = () => true) {
-  let scope = LOCAL_DEVICE_SCOPE;
-  if (target.deviceId) {
-    const device = cachedDevicesAccount() === ownerId ? readCachedDevices().find((row) => row.device_id === target.deviceId) : undefined;
-    if (!device) throw new Error(`Device ${target.deviceId} is not registered to your account.`);
-    if (!device.is_current_device) {
-      if (!remoteHostsStore.device(target.deviceId)) throw new Error(`Device ${target.deviceId} is unavailable; open Devices and reconnect it.`);
-      scope = target.deviceId;
-    }
-    if (target.kind === 'app-detail' && target.variant) {
-      const result = await rpcOn(scope === LOCAL_DEVICE_SCOPE ? null : scope).extensions.variants(target.extensionId);
-      if (!result.success || !result.data) throw new Error(result.error ?? 'The installed App is unavailable on that device.');
-      if (!result.data.variants.some((row) => row.name === target.variant)) throw new Error(`Variant ${target.variant} is no longer installed on that device.`);
-    }
-  }
-  if (!isCurrent()) return;
-  revealSessionpage();
+function linkedDeviceScope(deviceId: string | undefined, ownerId: string): string {
+  if (!deviceId) return LOCAL_DEVICE_SCOPE;
+  const device = cachedDevicesAccount() === ownerId ? readCachedDevices().find((row) => row.device_id === deviceId) : undefined;
+  if (!device) throw new Error(`Device ${deviceId} is not registered to your account.`);
+  if (device.is_current_device) return LOCAL_DEVICE_SCOPE;
+  if (!remoteHostsStore.device(deviceId)) throw new Error(`Device ${deviceId} is unavailable; open Devices and reconnect it.`);
+  return deviceId;
+}
+
+function navigateToLinkedApp(target: AppDetailLink, scope: string) {
   // Every way into the Apps page names a place on it (apps-location); a link goes from where the page was last.
   const here = currentAppsLocation();
   const device = scope === LOCAL_DEVICE_SCOPE ? undefined : scope;
@@ -45,4 +37,17 @@ export async function openAppDetailLink(target: AppDetailLink, ownerId: string, 
       detail: { extensionId: target.extensionId, ...(target.variant ? { variant: target.variant } : {}), ...(target.fromApp ? { fromApp: true } : {}) },
     });
   }
+}
+
+/** Validate the named host before opening a detail that can act on it. */
+export async function openAppDetailLink(target: AppDetailLink, ownerId: string, isCurrent = () => true) {
+  const scope = linkedDeviceScope(target.deviceId, ownerId);
+  if (target.deviceId && target.kind === 'app-detail' && target.variant) {
+    const result = await rpcOn(scope === LOCAL_DEVICE_SCOPE ? null : scope).extensions.variants(target.extensionId);
+    if (!result.success || !result.data) throw new Error(result.error ?? 'The installed App is unavailable on that device.');
+    if (!result.data.variants.some((row) => row.name === target.variant)) throw new Error(`Variant ${target.variant} is no longer installed on that device.`);
+  }
+  if (!isCurrent()) return;
+  revealSessionpage();
+  navigateToLinkedApp(target, scope);
 }
