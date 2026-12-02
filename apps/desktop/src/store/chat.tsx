@@ -434,10 +434,10 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     if (!userId) return () => undefined
     let cancelled = false
     unreadNavigationRef.current?.beginChatOpen(chatId)
-    cache.patchView(chatId, { loading: !cache.get(chatId)?.length })
+    cache.patchView(chatId, { openSettled: false, loading: !cache.get(chatId)?.length })
     const ready = (error?: Error) => {
       if (cancelled) return
-      cache.patchView(chatId, { loading: false })
+      cache.patchView(chatId, { openSettled: true, loading: false })
       unreadNavigationRef.current?.finishChatOpen(chatId, error)
     }
     const stop = attachChatLine({
