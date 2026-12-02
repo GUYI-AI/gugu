@@ -249,9 +249,8 @@ export class UninstallRun {
   }
 }
 
-export async function runSshUninstall(target: SshTarget, run: UninstallRun, deps: UninstallDeps): Promise<ServerUninstallState> {
-  const args = buildSshArgs(target, { controlPath: deps.controlPath })
-  const ssh = async (stdin: string): Promise<SshRunResult> => {
+function createUninstallSsh(args: string[], run: UninstallRun, deps: UninstallDeps) {
+  return async (stdin: string): Promise<SshRunResult> => {
     if (deps.signal.aborted) throw new UninstallFailure('cancelled')
     let result: SshRunResult
     try {
@@ -267,6 +266,29 @@ export async function runSshUninstall(target: SshTarget, run: UninstallRun, deps
     }
     return result
   }
+}
+
+function preparedUninstallSession(prepared: SshRunResult): string {
+  checkUninstallStep(prepared)
+  const prefix = SERVER_LOGIN_FOR_UNINSTALL + '='
+  const sessions = prepared.stdout.split(/\r?\n/).filter(line => line.startsWith(prefix))
+  const sessionId = sessions.length === 1 ? sessions[0].slice(prefix.length) : ''
+  if (!isServerSessionId(sessionId)) throw new UninstallFailure('revokeFailed')
+  return sessionId
+}
+
+function recordUninstallFailure(run: UninstallRun, error: unknown): void {
+  const failure = error instanceof UninstallFailure ? error : new UninstallFailure('unknown', error instanceof Error ? error.message : String(error))
+  run.update((draft) => {
+    draft.prompt = null
+    draft.phase = failure.reason === 'cancelled' ? 'cancelled' : 'failed'
+    draft.failure = failure.reason === 'cancelled' ? null : { reason: failure.reason, ...(failure.detail ? { detail: failure.detail } : {}) }
+  })
+}
+
+export async function runSshUninstall(target: SshTarget, run: UninstallRun, deps: UninstallDeps): Promise<ServerUninstallState> {
+  const args = buildSshArgs(target, { controlPath: deps.controlPath })
+  const ssh = createUninstallSsh(args, run, deps)
 
   try {
     const inspected = await ssh(inspectScript())
@@ -284,11 +306,7 @@ export async function runSshUninstall(target: SshTarget, run: UninstallRun, deps
       draft.phase = 'uninstalling'
     })
     const prepared = await ssh(prepareUninstallScript(deps.currentUserId, !inspection.archiveReady))
-    checkUninstallStep(prepared)
-    const prefix = SERVER_LOGIN_FOR_UNINSTALL + '='
-    const sessions = prepared.stdout.split(/\r?\n/).filter(line => line.startsWith(prefix))
-    const sessionId = sessions.length === 1 ? sessions[0].slice(prefix.length) : ''
-    if (!isServerSessionId(sessionId)) throw new UninstallFailure('revokeFailed')
+    const sessionId = preparedUninstallSession(prepared)
     if (!inspection.cleanupPending) {
       const receipt = await deps.changeRegistration('revoke', sessionId).catch(() => {
         throw new UninstallFailure(deps.signal.aborted ? 'cancelled' : 'revokeFailed')
@@ -308,12 +326,7 @@ export async function runSshUninstall(target: SshTarget, run: UninstallRun, deps
       draft.registrationRetained = registration === 'rebound'
     })
   } catch (error) {
-    const failure = error instanceof UninstallFailure ? error : new UninstallFailure('unknown', error instanceof Error ? error.message : String(error))
-    run.update((draft) => {
-      draft.prompt = null
-      draft.phase = failure.reason === 'cancelled' ? 'cancelled' : 'failed'
-      draft.failure = failure.reason === 'cancelled' ? null : { reason: failure.reason, ...(failure.detail ? { detail: failure.detail } : {}) }
-    })
+    recordUninstallFailure(run, error)
   }
   return run.snapshot()
 }
