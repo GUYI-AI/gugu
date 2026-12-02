@@ -22,6 +22,7 @@ private final class GuguIOSPushRedirects: NSObject, URLSessionTaskDelegate {
 @MainActor final class GuguIOSPushTransport: GuguPushRPCTransport {
     typealias Authorize = (String, String, GuguIOSHostBinding) throws -> GuguIOSPushAuthority
     typealias Send = (URLRequest) async throws -> (Data, HTTPURLResponse)
+    private let topic: String
     private let baseURL: URL
     private let anonKey: String
     private let authorize: Authorize
@@ -29,7 +30,8 @@ private final class GuguIOSPushRedirects: NSObject, URLSessionTaskDelegate {
     private let session: URLSession?
     private let redirects: GuguIOSPushRedirects?
 
-    init(configuration: GuguIOSBackendConfiguration, authorize: @escaping Authorize, send: Send? = nil) throws {
+    init(configuration: GuguIOSBackendConfiguration, topic: String = Bundle.main.bundleIdentifier ?? "", authorize: @escaping Authorize, send: Send? = nil) throws {
+        self.topic = topic
         baseURL = try configuration.baseURL(); anonKey = configuration.anonKey; self.authorize = authorize
         if let send { self.send = send; session = nil; redirects = nil }
         else {
@@ -51,7 +53,7 @@ private final class GuguIOSPushRedirects: NSObject, URLSessionTaskDelegate {
 
     func call(_ function: String, parameters: [String: Any], binding: GuguPushBinding) async throws -> Any {
         try binding.validate()
-        try Self.validate(function, parameters: parameters, binding: binding)
+        try Self.validate(function, parameters: parameters, binding: binding, topic: topic)
         let body = try JSONSerialization.data(withJSONObject: parameters, options: [.sortedKeys, .withoutEscapingSlashes])
         let digest = SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined()
         let native = GuguIOSHostBinding(ownerId: binding.ownerId, deviceId: binding.deviceId, installationId: binding.installationId)
@@ -85,13 +87,13 @@ private final class GuguIOSPushRedirects: NSObject, URLSessionTaskDelegate {
         catch { throw Self.failure("push_response_invalid") }
     }
 
-    private static func validate(_ function: String, parameters p: [String: Any], binding: GuguPushBinding) throws {
+    private static func validate(_ function: String, parameters p: [String: Any], binding: GuguPushBinding, topic: String) throws {
         guard p["p_installation_id"] as? String == binding.installationId else { throw failure("invalid_args") }
         switch function {
         case "mobile_push_register":
             let expected: Set<String> = ["p_installation_id", "p_device_id", "p_token", "p_environment", "p_topic", "p_chat_enabled", "p_task_enabled", "p_chat_sound_enabled", "p_task_sound_enabled"]
             guard Set(p.keys) == expected, p["p_device_id"] as? String == binding.deviceId,
-                  p["p_topic"] as? String == "app.gugu.chat", let environment = p["p_environment"] as? String,
+                  GuguPushRPCProvider.supportsTopic(topic), p["p_topic"] as? String == topic, let environment = p["p_environment"] as? String,
                   GuguPushEnvironment(rawValue: environment) != nil, let token = p["p_token"] as? String,
                   !token.isEmpty, token.utf8.count <= 4096, token.utf8.count.isMultiple(of: 2),
                   token.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { throw failure("invalid_args") }
