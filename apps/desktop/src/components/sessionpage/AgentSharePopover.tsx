@@ -123,6 +123,15 @@ const rowIcon: React.CSSProperties = {
   transition: 'opacity var(--transition-fast)',
 }
 
+function shareRowValueStyle(row: ShareRow, state: string | null, copiedLabel: string): React.CSSProperties {
+  return {
+    ...rowValue,
+    ...(row.mono ? { fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)', fontVariantLigatures: 'none' } : null),
+    ...(row.value === null || state !== null ? { color: 'var(--text-secondary)' } : null),
+    ...(state !== null && state !== copiedLabel ? { whiteSpace: 'normal', overflowWrap: 'anywhere' } : null),
+  }
+}
+
 function ShareRowItem({ row, unassigned, copiedLabel, copyLabel }: {
   row: ShareRow
   unassigned: string
@@ -149,12 +158,7 @@ function ShareRowItem({ row, unassigned, copiedLabel, copyLabel }: {
       flash(safeFailureLine(reason))
     }
   }
-  const valueStyle: React.CSSProperties = {
-    ...rowValue,
-    ...(row.mono ? { fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)', fontVariantLigatures: 'none' } : null),
-    ...(row.value === null || state !== null ? { color: 'var(--text-secondary)' } : null),
-    ...(state !== null && state !== copiedLabel ? { whiteSpace: 'normal', overflowWrap: 'anywhere' } : null),
-  }
+  const valueStyle = shareRowValueStyle(row, state, copiedLabel)
 
   if (row.value === null) {
     return (
