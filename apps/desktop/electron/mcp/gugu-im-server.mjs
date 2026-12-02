@@ -2540,9 +2540,9 @@ async function localFileIntoFolder(label, args, deps, chatId) {
 }
 
 /**
- * file_put: the file into the chat's folder, no message — a new file, or with `file` (gugu-file://<id>?v=<n>, the version
- * it was downloaded at) that file's next version. The same route as message_send's file_path, the folder's own write
- * (attachments/place) in place of the message commit: a document changed since that version is refused, never overwritten.
+ * file_put: the file into the chat's folder, no message — a new file, or with `file` (gugu-file://<id>?stamp=…, the moment
+ * it was read at) that file's next version. The same route as message_send's file_path, the folder's own write
+ * (attachments/place) in place of the message commit: a file changed since it was read is refused, never overwritten.
  */
 async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }) {
   const local = await localFileIntoFolder(label, args, deps, chatId)
@@ -2756,7 +2756,7 @@ async function downloadFile(args, deps) {
   }
 }
 
-/** message_send / file_put 的 file:群文件夹里一个文件的 gugu-file 链接(?stamp= 是读到它时的那一刻;老会话手里的 ?v= 照收)。 */
+/** message_send / file_put 的 file:群文件夹里一个文件的 gugu-file 链接(?stamp= 是读到它时的那一刻;?v= 是一版快照,只能按它发、按它读,不能按它写下一版)。 */
 function folderFileArg(raw, label = 'message_send') {
   if (raw === undefined || raw === null || raw === '') return null
   const text = String(raw).trim()
@@ -2816,7 +2816,7 @@ function attachmentMessageMeta({ toUserIds, threadRootId, replyToMessageId, capt
 function attachmentCommitOptions(args, folderFile, isWhisper) {
   return {
     ...(isWhisper ? { is_whisper: true } : {}),
-    // 那个文件的下一版:起点版本对不上(有人先存了新版)服务端就拒,什么都不写。
+    // 那个文件的下一版:读到它之后有人改过(stamp 对不上),服务端就拒,什么都不写。
     ...(folderFile ? nextFields(nextOf(folderFile)) : {}),
     // 临时 / 保留:这份上传的副本留多久,和人在 ⋯ 里改的是同一个标记。不给就照这个群的规矩。
     ...(args.temporary === true ? { keep: 'temporary' } : {}),
