@@ -38,13 +38,87 @@ function upgradePercent(state: ServerSshInstallState): number | null {
   return Math.max(0, Math.min(100, Math.floor((progress.done / progress.total) * 100)))
 }
 
-export function createSshAutoUpgrader(options: {
+type SshAutoUpgradeOptions = {
   run: RunUpgrade
   emit: (event: SshUpgradeEvent) => void
   now?: () => number
   cooldownMs?: number
   log?: (message: string, fields?: Record<string, unknown>) => void
-}): SshAutoUpgrader {
+}
+type SshUpgradeResult = Awaited<ReturnType<RunUpgrade>> | undefined
+
+function describeSshUpgradeFailure(final: SshUpgradeResult) {
+  return {
+    step: final?.failure?.step ?? null,
+    reason: final === null ? 'unmapped' : (final?.failure?.reason ?? (final ? 'notOutdated' : 'unknown')),
+    detail: final?.failure?.detail ?? null,
+  }
+}
+
+function reportSshUpgradeInstallation(
+  deviceId: string,
+  final: SshUpgradeResult,
+  failedAt: Map<string, number>,
+  now: () => number,
+  log: NonNullable<SshAutoUpgradeOptions['log']>,
+  options: Pick<SshAutoUpgradeOptions, 'emit'>,
+  finishedClean: boolean,
+) {
+  const stepDone = (id: string) => finishedClean && final?.steps.find(s => s.id === id)?.status === 'done'
+  const downloaded = stepDone('download')
+  // Prepared switches finish only after their request-correlated heartbeat result.
+  const ok = downloaded || stepDone('service')
+  if (ok) {
+    failedAt.delete(deviceId)
+    log('ssh upgrade: done', {
+      deviceId,
+      via: downloaded ? 'download' : 'switch',
+      version: final?.steps.find((s) => s.id === 'download')?.version ?? null,
+    })
+  } else {
+    failedAt.set(deviceId, now())
+    log('ssh upgrade: failed', { deviceId, ...describeSshUpgradeFailure(final) })
+  }
+  // Preserve installer failure details for the existing prompt.
+  const reinstall = final?.failure?.reason === 'serverTooOld' ? final.failure.detail : undefined
+  options.emit({ deviceId, phase: ok ? 'done' : 'failed', ...(reinstall ? { reinstall } : {}) })
+}
+
+function finishSshUpgrade(
+  deviceId: string,
+  final: SshUpgradeResult,
+  failedAt: Map<string, number>,
+  now: () => number,
+  log: NonNullable<SshAutoUpgradeOptions['log']>,
+  options: Pick<SshAutoUpgradeOptions, 'emit'>,
+) {
+  if (final?.awaitingConfirmation) {
+    failedAt.set(deviceId, now())
+    options.emit({ deviceId, phase: 'confirmationRequired' })
+    return
+  }
+  if (final?.unconfirmed) {
+    // Stop this click's observer without inventing a terminal host outcome or reconnecting.
+    failedAt.set(deviceId, now())
+    log('ssh restart remains unconfirmed', { deviceId, ...final.unconfirmed })
+    options.emit({ deviceId, phase: 'unconfirmed', ...final.unconfirmed })
+    return
+  }
+  // 升好 = 下载装了新的,或装着的已够新、把在跑的旧进程当场切了过去(service 那一步真的换了)。
+  // 「装着的并不旧、在跑的也就是它」(什么也没装、什么也没换)算没升成:否则重连 → 又说太旧 → 又「升好了」,转圈。
+  const finishedClean = !!final && final.finished && !final.failure
+  // 那个账号有 agent 在跑:那台机器装好了、等它空闲再换(到时自己换,不用这台桌面再来)。问人「现在重启更新 / 稍后」;
+  // 记进冷却,❌ 每次重连都再请一遍。
+  if (final?.failure?.reason === 'agentsRunning') {
+    failedAt.set(deviceId, now())
+    log('ssh upgrade: waiting for agents to finish', { deviceId })
+    options.emit({ deviceId, phase: 'waitingIdle' })
+    return
+  }
+  reportSshUpgradeInstallation(deviceId, final, failedAt, now, log, options, finishedClean)
+}
+
+export function createSshAutoUpgrader(options: SshAutoUpgradeOptions): SshAutoUpgrader {
   const running = new Set<string>()
   const failedAt = new Map<string, number>()
   const now = options.now ?? Date.now
@@ -68,52 +142,7 @@ export function createSshAutoUpgrader(options: {
       })
       .then((final) => {
         running.delete(deviceId)
-        if (final?.awaitingConfirmation) {
-          failedAt.set(deviceId, now())
-          options.emit({ deviceId, phase: 'confirmationRequired' })
-          return
-        }
-        if (final?.unconfirmed) {
-          // Stop this click's observer without inventing a terminal host outcome or reconnecting.
-          failedAt.set(deviceId, now())
-          log('ssh restart remains unconfirmed', { deviceId, ...final.unconfirmed })
-          options.emit({ deviceId, phase: 'unconfirmed', ...final.unconfirmed })
-          return
-        }
-        // 升好 = 下载装了新的,或装着的已够新、把在跑的旧进程当场切了过去(service 那一步真的换了)。
-        // 「装着的并不旧、在跑的也就是它」(什么也没装、什么也没换)算没升成:否则重连 → 又说太旧 → 又「升好了」,转圈。
-        const finishedClean = !!final && final.finished && !final.failure
-        const stepDone = (id: string) => finishedClean && final.steps.find(s => s.id === id)?.status === 'done'
-        // 那个账号有 agent 在跑:那台机器装好了、等它空闲再换(到时自己换,不用这台桌面再来)。问人「现在重启更新 / 稍后」;
-        // 记进冷却,❌ 每次重连都再请一遍。
-        if (final?.failure?.reason === 'agentsRunning') {
-          failedAt.set(deviceId, now())
-          log('ssh upgrade: waiting for agents to finish', { deviceId })
-          options.emit({ deviceId, phase: 'waitingIdle' })
-          return
-        }
-        const downloaded = stepDone('download')
-        // Prepared switches finish only after their request-correlated heartbeat result.
-        const ok = downloaded || stepDone('service')
-        if (ok) {
-          failedAt.delete(deviceId)
-          log('ssh upgrade: done', {
-            deviceId,
-            via: downloaded ? 'download' : 'switch',
-            version: final?.steps.find((s) => s.id === 'download')?.version ?? null,
-          })
-        } else {
-          failedAt.set(deviceId, now())
-          log('ssh upgrade: failed', {
-            deviceId,
-            step: final?.failure?.step ?? null,
-            reason: final === null ? 'unmapped' : (final?.failure?.reason ?? (final ? 'notOutdated' : 'unknown')),
-            detail: final?.failure?.detail ?? null,
-          })
-        }
-        // Preserve installer failure details for the existing prompt.
-        const reinstall = final?.failure?.reason === 'serverTooOld' ? final.failure.detail : undefined
-        options.emit({ deviceId, phase: ok ? 'done' : 'failed', ...(reinstall ? { reinstall } : {}) })
+        finishSshUpgrade(deviceId, final, failedAt, now, log, options)
       })
   }
 
@@ -130,11 +159,7 @@ export function createSshAutoUpgrader(options: {
   }
 }
 
-/**
- * 真的升:这台机器那条共享连接(终端、设备连接都骑在上面)上跑 upgrade 模式的装机流程。
- * 那台机器上不了网时同样由本机下好传过去(与添加时同一条路)。
- */
-export function sshServerUpgradeRunner(options: {
+type SshServerUpgradeOptions = {
   targetFor: (deviceId: string) => Promise<SshTarget | null>
   currentUserId: () => Promise<string | null>
   readCapabilities: (deviceId: string) => Promise<DeviceCapabilities | null>
@@ -144,52 +169,79 @@ export function sshServerUpgradeRunner(options: {
   controlPath: () => string | null
   channel: 'stable' | 'beta'
   spawnSsh: SpawnSsh
-}): RunUpgrade {
+}
+
+async function observePreparedSshUpgrade(
+  options: SshServerUpgradeOptions,
+  deviceId: string,
+  run: InstallRun,
+  capabilities: DeviceCapabilities | null,
+  update: NonNullable<DeviceCapabilities['server_update']>,
+  request: number,
+  fail: (reason: 'agentsRunning' | 'serviceFailed', detail: string) => ServerSshInstallState,
+) {
+  // Use the same request-correlated heartbeat result as the device page. An RPC acknowledgement is not a switch.
+  run.setStep('service', { status: 'running', version: update.version })
+  const now = options.now ?? Date.now
+  const sleep = options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
+  const deadline = now() + 10 * 60_000
+  let reported: DeviceCapabilities | null = capabilities
+  while (now() < deadline) {
+    reported = await options.readCapabilities(deviceId).catch(() => null)
+    const outcome = reported?.server_update_outcome ?? reported?.server_update?.lastOutcome
+    if (outcome?.request === request && outcome.kind !== 'waiting') {
+      if (outcome.kind !== 'switched') return fail('serviceFailed', `Server update ${outcome.kind}`)
+      run.setStep('download', { status: 'skipped', skippedBecause: 'alreadyInstalled', version: update.version })
+      run.setStep('service', { status: 'done', version: update.version })
+      run.setStep('login', { status: 'skipped', skippedBecause: 'alreadySignedIn' })
+      run.update(draft => { draft.finished = true })
+      return run.snapshot()
+    }
+    await sleep(2_000)
+  }
+  return { ...run.snapshot(), unconfirmed: { request, reportedVersion: reported?.app_version ?? null, update: reported?.server_update ?? null } }
+}
+
+async function runPreparedSshUpgrade(
+  options: SshServerUpgradeOptions,
+  deviceId: string,
+  run: InstallRun,
+  capabilities: DeviceCapabilities | null,
+  update: NonNullable<DeviceCapabilities['server_update']>,
+  runOptions?: { now?: boolean },
+) {
+  const fail = (reason: 'agentsRunning' | 'serviceFailed', detail: string) => {
+    run.setStep('service', { status: 'failed' })
+    run.update(draft => { draft.failure = { step: 'service', reason, detail }; draft.finished = true })
+    return run.snapshot()
+  }
+  const confirmed = runOptions?.now === true
+  if (confirmed && !canRestartServerUpdate(update, capabilities!)) return fail('agentsRunning', 'This server must wait for idle before updating')
+  const modern = serverSupportsConfirmedRestart(capabilities)
+  const reply = await options.call(deviceId,
+    confirmed ? modern ? VERSION_RESTART_RPC : LEGACY_VERSION_RETRY_RPC : VERSION_RETRY_RPC,
+    confirmed && modern ? { version: update.version, confirmed: true } : {}, { timeoutMs: 15_000 })
+  const receipt = reply.result as { requested?: unknown; at?: unknown } | undefined
+  if (reply.error || receipt?.requested !== true) return fail('serviceFailed', reply.error?.message ?? 'Server did not acknowledge the update request')
+  if (!confirmed || !modern) {
+    return fail('agentsRunning', 'The server was asked to update when idle; no confirmed restart receipt was issued')
+  }
+  if (typeof receipt.at !== 'number' || !Number.isFinite(receipt.at)) return fail('serviceFailed', 'Server did not provide a restart receipt')
+  return observePreparedSshUpgrade(options, deviceId, run, capabilities, update, receipt.at, fail)
+}
+
+/**
+ * 真的升:这台机器那条共享连接(终端、设备连接都骑在上面)上跑 upgrade 模式的装机流程。
+ * 那台机器上不了网时同样由本机下好传过去(与添加时同一条路)。
+ */
+export function sshServerUpgradeRunner(options: SshServerUpgradeOptions): RunUpgrade {
   return async (deviceId, onState, runOptions) => {
     const target = await options.targetFor(deviceId)
     if (!target) return null
     const run = new InstallRun(crypto.randomUUID(), target.display, onState)
     const capabilities = await options.readCapabilities(deviceId)
     const update = capabilities?.server_update
-    if (update?.state === 'ready') {
-      const fail = (reason: 'agentsRunning' | 'serviceFailed', detail: string) => {
-        run.setStep('service', { status: 'failed' })
-        run.update(draft => { draft.failure = { step: 'service', reason, detail }; draft.finished = true })
-        return run.snapshot()
-      }
-      const confirmed = runOptions?.now === true
-      if (confirmed && !canRestartServerUpdate(update, capabilities!)) return fail('agentsRunning', 'This server must wait for idle before updating')
-      const modern = serverSupportsConfirmedRestart(capabilities)
-      const reply = await options.call(deviceId,
-        confirmed ? modern ? VERSION_RESTART_RPC : LEGACY_VERSION_RETRY_RPC : VERSION_RETRY_RPC,
-        confirmed && modern ? { version: update.version, confirmed: true } : {}, { timeoutMs: 15_000 })
-      const receipt = reply.result as { requested?: unknown; at?: unknown } | undefined
-      if (reply.error || receipt?.requested !== true) return fail('serviceFailed', reply.error?.message ?? 'Server did not acknowledge the update request')
-      if (!confirmed || !modern) {
-        return fail('agentsRunning', 'The server was asked to update when idle; no confirmed restart receipt was issued')
-      }
-      if (typeof receipt.at !== 'number' || !Number.isFinite(receipt.at)) return fail('serviceFailed', 'Server did not provide a restart receipt')
-      // Use the same request-correlated heartbeat result as the device page. An RPC acknowledgement is not a switch.
-      run.setStep('service', { status: 'running', version: update.version })
-      const now = options.now ?? Date.now
-      const sleep = options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)))
-      const deadline = now() + 10 * 60_000
-      let reported: DeviceCapabilities | null = capabilities
-      while (now() < deadline) {
-        reported = await options.readCapabilities(deviceId).catch(() => null)
-        const outcome = reported?.server_update_outcome ?? reported?.server_update?.lastOutcome
-        if (outcome?.request === receipt.at && outcome.kind !== 'waiting') {
-          if (outcome.kind !== 'switched') return fail('serviceFailed', `Server update ${outcome.kind}`)
-          run.setStep('download', { status: 'skipped', skippedBecause: 'alreadyInstalled', version: update.version })
-          run.setStep('service', { status: 'done', version: update.version })
-          run.setStep('login', { status: 'skipped', skippedBecause: 'alreadySignedIn' })
-          run.update(draft => { draft.finished = true })
-          return run.snapshot()
-        }
-        await sleep(2_000)
-      }
-      return { ...run.snapshot(), unconfirmed: { request: receipt.at, reportedVersion: reported?.app_version ?? null, update: reported?.server_update ?? null } }
-    }
+    if (update?.state === 'ready') return runPreparedSshUpgrade(options, deviceId, run, capabilities, update, runOptions)
     const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'gugu-server-upgrade-'))
     const controlPath = options.controlPath()
     try {
