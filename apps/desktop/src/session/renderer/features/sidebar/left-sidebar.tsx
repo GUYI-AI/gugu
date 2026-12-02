@@ -163,8 +163,9 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
         // text (name, preview) follows the open/close progress through the scroll box's mask (followNamesMask).
         '[&_[data-region=sidebar-scroll]_.gg-list-row]:mb-[6px] [&_[data-region=sidebar-scroll]_.gg-list-row]:h-[52px] [&_[data-region=sidebar-scroll]_.gg-list-row]:!rounded-[12px] [&_[data-region=sidebar-scroll]_.gg-list-row]:!p-[6px] [&_[data-region=sidebar-scroll]_.gg-list-row-body]:!gap-0',
         // Design v16: the name is 14px regular, the preview line the caption size (the design's 12.5 is not on the type scale). `!`: the list row's own rules (.gg-list-row in
-        // tokens.css) are outside the utilities layer, so a plain utility loses to them.
-        '[&_[data-region=sidebar-scroll]_.gg-list-row-subtitle]:!text-[length:var(--font-caption)] [&_[data-region=sidebar-scroll]_.gg-list-row-title]:!font-normal',
+        // tokens.css) are outside the utilities layer, so a plain utility loses to them. An emphasised row (unread, or my agent's
+        // finished turn not yet seen) keeps the list row's semibold: `!` here would erase the only mark the row has.
+        '[&_[data-region=sidebar-scroll]_.gg-list-row-subtitle]:!text-[length:var(--font-caption)] [&_[data-region=sidebar-scroll]_.gg-list-row:not([data-emphasis])_.gg-list-row-title]:!font-normal',
         '[&_[data-region=sidebar-scroll]_.gg-chat-row-muted]:hidden',
         // The list's gutters: 14 open; on the rail 8 at the start and 4 at the end, where the 4px scrollbar (tokens.css
         // @@@scrollbar-autohide, it takes layout width) is always reserved: a list long enough to scroll otherwise narrowed every
