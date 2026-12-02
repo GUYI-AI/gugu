@@ -8,7 +8,7 @@ import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { collectRendererMetrics } from './renderer-metrics';
 import { collectAcpResourceRoots } from '../acp/runtime-process/resource-roots';
-import { accountProcessTrees, type ResourceProcessRoot } from './process-accounting';
+import { accountProcessTrees, type ResourceProcess, type ResourceProcessRoot } from './process-accounting';
 import { listResourceProcesses, collectLedgerResourceRoots } from './owned-processes';
 import { collectResourceContext } from './context';
 import { footprintReader } from './footprint';
@@ -48,15 +48,7 @@ async function collectSample(): Promise<ResourceSnapshot> {
   const active = ptySessionRegistry.listActiveSessions();
   const { usage: appUsage, processes: electronProcesses } = sampleAppUsage();
   if (process.platform === 'win32') {
-    // Preserve the existing Windows scope until a native tree reader is available.
-    const localPids = active.flatMap(a => typeof a.pid === 'number' && a.pid > 0 ? [a.pid] : []);
-    const usage = await samplePidUsage(localPids);
-    const entries: ResourcePtyEntry[] = active.flatMap(a => {
-      const parsed = parsePtySessionId(a.ptySessionId);
-      const u = typeof a.pid === 'number' ? usage[String(a.pid)] : undefined;
-      if (!parsed || (typeof a.pid === 'number' && (!u || u.memory < 2 * 1024 * 1024))) return [];
-      return [{ ptySessionId: a.ptySessionId, ...parsed, pid: a.pid, ppid: u?.ppid, cpu: u?.cpu ?? 0, memory: u?.memory ?? 0, providerId: a.metadata?.providerId, title: a.metadata?.title }];
-    });
+    const entries = await sampleWindowsPtyRoots(active);
     return completeSnapshot(appUsage, electronProcesses, entries, undefined, 'electron-and-pty-roots');
   }
   const roots: ResourceProcessRoot[] = [
@@ -72,13 +64,44 @@ async function collectSample(): Promise<ResourceSnapshot> {
   const candidates = accountProcessTrees(roots, processes, {}).pidsByRoot;
   const usage = await samplePidUsage([...new Set([...candidates.values()].flat())]);
   const memory = await applyFootprints(usage);
+  mergeElectronProcessUsage(electronProcesses, usage);
+  const { groups: processGroups, pidsByRoot } = accountProcessTrees(roots, processes, usage);
+  const appProcesses = summarizeUnassignedElectron(roots, processGroups, pidsByRoot, electronProcesses, appUsage);
+  const entries = localAndRemotePtyEntries(active, processes, pidsByRoot, usage);
+
+  return completeSnapshot(appUsage, appProcesses, entries, processGroups, 'owned-process-tree', memory);
+}
+
+type ActivePtys = ReturnType<typeof ptySessionRegistry.listActiveSessions>;
+
+async function sampleWindowsPtyRoots(active: ActivePtys): Promise<ResourcePtyEntry[]> {
+  // Preserve the existing Windows scope until a native tree reader is available.
+  const localPids = active.flatMap(a => typeof a.pid === 'number' && a.pid > 0 ? [a.pid] : []);
+  const usage = await samplePidUsage(localPids);
+  return active.flatMap(a => {
+    const parsed = parsePtySessionId(a.ptySessionId);
+    const u = typeof a.pid === 'number' ? usage[String(a.pid)] : undefined;
+    if (!parsed || (typeof a.pid === 'number' && (!u || u.memory < 2 * 1024 * 1024))) return [];
+    return [{ ptySessionId: a.ptySessionId, ...parsed, pid: a.pid, ppid: u?.ppid, cpu: u?.cpu ?? 0, memory: u?.memory ?? 0, providerId: a.metadata?.providerId, title: a.metadata?.title }];
+  });
+}
+
+function mergeElectronProcessUsage(electronProcesses: ResourceAppProcess[], usage: ProcessUsageMap): void {
   // Electron CPU uses its cumulative baseline; RSS uses the same OS sampler as child processes.
   for (const p of electronProcesses) {
     const sampled = usage[String(p.pid)];
     if (sampled) p.memory = sampled.memory;
     usage[String(p.pid)] = { memory: p.memory, cpu: p.cpu, ppid: sampled?.ppid };
   }
-  const { groups: processGroups, pidsByRoot } = accountProcessTrees(roots, processes, usage);
+}
+
+function summarizeUnassignedElectron(
+  roots: ResourceProcessRoot[],
+  processGroups: ReturnType<typeof accountProcessTrees>['groups'],
+  pidsByRoot: Map<string, number[]>,
+  electronProcesses: ResourceAppProcess[],
+  appUsage: ResourceAppUsage,
+): ResourceAppProcess[] {
   const assigned = new Set(processGroups.flatMap(group => group.processes.map(p => p.pid)));
   for (const root of roots) if (root.kind === 'pty') for (const pid of pidsByRoot.get(root.id) ?? []) assigned.add(pid);
   const appProcesses = electronProcesses.filter(p => !assigned.has(p.pid));
@@ -87,7 +110,15 @@ async function collectSample(): Promise<ResourceSnapshot> {
     const knownCpu = appProcesses.flatMap(p => p.cpu === undefined ? [] : [p.cpu]);
     appUsage.cpuPercent = knownCpu.length ? knownCpu.reduce((sum, cpu) => sum + cpu, 0) : undefined;
   }
+  return appProcesses;
+}
 
+function localAndRemotePtyEntries(
+  active: ActivePtys,
+  processes: ResourceProcess[],
+  pidsByRoot: Map<string, number[]>,
+  usage: ProcessUsageMap,
+): ResourcePtyEntry[] {
   const entries: ResourcePtyEntry[] = [];
   for (const a of active) {
     const parsed = parsePtySessionId(a.ptySessionId);
@@ -108,8 +139,7 @@ async function collectSample(): Promise<ResourceSnapshot> {
       title: a.metadata?.title,
     });
   }
-
-  return completeSnapshot(appUsage, appProcesses, entries, processGroups, 'owned-process-tree', memory);
+  return entries;
 }
 
 /** Replace RSS with footprint where this platform can read it; RSS stays for the processes it could not. */

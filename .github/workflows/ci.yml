@@ -22,7 +22,8 @@ jobs:
   # Docs-only PRs skip tests and packaging. Other PRs run Source checks and the unit shards; builds
   # and every other test job run only when `full` is true: on workflow_dispatch, and on PRs that
   # change CI, the toolchain, dependencies, native code, repository scripts, test configuration or the
-  # e2e specs.
+  # e2e specs. The unit shards run the same classify step themselves (the alias below) instead of
+  # waiting for this job, so an ordinary PR's shards start at once; only the jobs gated at job level wait.
   # ci-spec-coverage accepts only these exact tests/full output guards, not arbitrary test conditions.
   # `native` (the Swift mac helper or the script that builds it changed; always a full run) also compiles
   # the helper in the Mac build job.
@@ -47,7 +48,8 @@ jobs:
         with:
           fetch-depth: 2
           sparse-checkout: .github
-      - id: classify
+      - &classify-step
+        id: classify
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
@@ -143,6 +145,7 @@ jobs:
         uses: ./.github/actions/setup-community
         with:
           save-cache: 'true'
+          electron: 'false'
       # Restore the latest compatible dev snapshot; ESLint validates file content.
       - uses: actions/cache/restore@v4
         with:
@@ -178,17 +181,17 @@ jobs:
       - name: Verify e2e and integration spec execution coverage
         run: |
           # Read exact callee objects without moving the original PR base.
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin b97314c509105b6b16bf2e3d98e738200f6103b5
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin 1d2825340664d2bee0f0e5526a4ff47226a69987
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 8ca558c1a92b5e7dc9d0713844df4e1fbd53d030
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
             args+=(--base FETCH_HEAD --head HEAD --base-ref "${{ github.base_ref }}" --event-action "${{ github.event.action }}")
           fi
           node scripts/ci/ci-spec-coverage.mts "${args[@]}"
+  # Three shards balanced by measured file duration (scripts/test-infra/vitest-duration-sequencer.ts). Each shard
+  # classifies the change itself and needs no other job; a docs-only PR skips every step after the classifier.
   unit:
-    name: Unit tests (${{ matrix.shard }}/6)
-    needs: changes
+    name: Unit tests (${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -196,27 +199,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3]
     steps:
-      - if: needs.changes.outputs.tests == 'true'
-        uses: actions/checkout@v4
-      - if: needs.changes.outputs.tests == 'true'
+      # The merge commit and its first parent, so the classifier's HEAD^1..HEAD is what the PR changes.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - *classify-step
+      - if: steps.classify.outputs.tests == 'true'
         id: setup
         uses: ./.github/actions/setup-community
       - name: Set up real ripgrep for native file-boundary regressions
-        if: needs.changes.outputs.tests == 'true'
+        if: steps.classify.outputs.tests == 'true'
         uses: ./.github/actions/setup-linux-tools
         with:
           profile: unit
       # Each shard restores its compatible dev module snapshot without writing a PR cache.
-      - if: needs.changes.outputs.tests == 'true'
+      - if: steps.classify.outputs.tests == 'true'
         uses: actions/cache/restore@v4
         with:
           path: node_modules/.experimental-vitest-cache
-          key: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-6-${{ matrix.shard }}-${{ steps.setup.outputs.source-tree }}
-          restore-keys: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-6-${{ matrix.shard }}-
-      - if: needs.changes.outputs.tests == 'true'
-        run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard=${{ matrix.shard }}/6
+          key: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-3-${{ matrix.shard }}-${{ steps.setup.outputs.source-tree }}
+          restore-keys: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-3-${{ matrix.shard }}-
+      - if: steps.classify.outputs.tests == 'true'
+        run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard=${{ matrix.shard }}/3
   renderer-build:
     name: Renderer build (web target)
     needs: changes
@@ -258,11 +264,12 @@ jobs:
       - run: pnpm build:app:ci
       - run: pnpm rebuild:native
   # Immutable callees choose the isolated Mac pool for same-repository PRs; forks stay hosted.
-  # Keep calls unconditional so docs/mobile skips still register their child checks.
+  # Keep calls unconditional so docs/mobile skips still register their child checks. Each callee's Route job
+  # is guarded by the same input as its child, so a run that does not need the child starts no runner for it.
   desktop-build-mac:
     name: Desktop app build (macos-15)
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-build.yml@1d2825340664d2bee0f0e5526a4ff47226a69987
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-build.yml@8ca558c1a92b5e7dc9d0713844df4e1fbd53d030
     with:
       build-required: ${{ needs.changes.outputs.desktop-mac }}
       native-required: ${{ needs.changes.outputs.native }}
@@ -323,7 +330,7 @@ jobs:
   session-db:
     name: Session database, chat UI browser and tooling
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@b97314c509105b6b16bf2e3d98e738200f6103b5
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@8ca558c1a92b5e7dc9d0713844df4e1fbd53d030
     with:
       tests-required: ${{ needs.changes.outputs.full }}
   projection-media:
@@ -419,50 +426,37 @@ jobs:
           path: test-results/custom-model-effort-*.png
           retention-days: 14
   web-smoke:
-    name: Web E2E (${{ matrix.id }})
+    name: Web E2E (local)
     needs: changes
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - id: local
-            runtime: local
-            db_target: ''
-            playwright_project: ci-local
-            shard_arg: ''
     env:
-      GUGU_DB_TARGET: ${{ matrix.db_target }}
-      GUGU_E2E_CI_PROJECT: ${{ matrix.runtime }}
+      GUGU_DB_TARGET: ''
+      GUGU_E2E_CI_PROJECT: local
       GUGU_E2E_PORT: '4173'
       # The vite dev server serving the renderer needs the same heap headroom as the build.
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
-      - if: needs.changes.outputs.full == 'true'
-        uses: actions/checkout@v4
-      - if: needs.changes.outputs.full == 'true'
-        uses: ./.github/actions/setup-community
-      - if: needs.changes.outputs.full == 'true'
-        name: Bind run-owned web resources
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-community
+      - name: Bind run-owned web resources
         run: echo "GUGU_E2E_RUN_ID=community-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
-      - if: needs.changes.outputs.full == 'true'
-        uses: ./.github/actions/setup-playwright
+      - uses: ./.github/actions/setup-playwright
         with:
           container-image: ${{ env.PLAYWRIGHT_IMAGE }}
-      - if: needs.changes.outputs.full == 'true'
-        name: Run automatically discovered CI web specs
-        run: pnpm exec playwright test --project=${{ matrix.playwright_project }} ${{ matrix.shard_arg }} --workers=1
+      - name: Run automatically discovered CI web specs
+        run: pnpm exec playwright test --project=ci-local --workers=1
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
-      - if: ${{ always() && needs.changes.outputs.full == 'true' }}
+      - if: ${{ always() }}
         name: Verify local Playwright artifacts exist
         run: test -d playwright-report && test -d test-results
-      - if: ${{ always() && needs.changes.outputs.full == 'true' }}
+      - if: ${{ always() }}
         name: Upload Playwright report and test artifacts
         uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
-          name: web-e2e-${{ matrix.id }}-${{ github.run_attempt }}
+          name: web-e2e-local-${{ github.run_attempt }}
           path: |
             playwright-report/
             test-results/

@@ -15,6 +15,7 @@ import { db } from '@main/db/client';
 import { appSettings } from '@main/db/schema';
 import type { SessionpageLeg } from '@shared/core/sessions/sessions';
 import type { AcpPlatformInjection } from '@gugu/session-core/acp';
+import type { IAcpBehavior } from '@gugu/session-core/agents/plugins';
 import {
   setAcpSpawnResolver,
   setCatalogKeyResolver,
@@ -204,6 +205,15 @@ export async function resolveHarnessModelCatalogSpawn(
       providerEnv: spawn.env,
       hostInjections: [legConfigRootEnv(pluginId, leg)],
     }),
+    ...catalogModelSignals(acp, pluginId),
+  };
+}
+
+function catalogModelSignals(acp: IAcpBehavior, pluginId: string): Pick<
+  AcpSpawnSpec,
+  'sessionMeta' | 'modelsInConfigUpdate' | 'modelSource' | 'authenticateWhenAdvertised' | 'readSignIn'
+> {
+  return {
     ...(acp.catalogProbeSessionMeta ? { sessionMeta: acp.catalogProbeSessionMeta } : {}),
     ...(acp.catalogModelsInConfigUpdate ? { modelsInConfigUpdate: true } : {}),
     ...(acp.catalogModelSource ? { modelSource: acp.catalogModelSource } : {}),

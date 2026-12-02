@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 
+import { withoutRetiredNotices } from '../../acp/models/turns/session-notice';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import type { SessionRecordLocator, SessionRecordSource } from '../contract';
 import { isFile } from './find-file';
@@ -25,7 +26,11 @@ export function createGuguJournalSource(locator: SessionRecordLocator, options?:
     initial: () => null,
     decode: (line) => {
       if (typeof line.id !== 'string' || typeof line.at !== 'number' || !line.turn || typeof line.turn !== 'object') return null;
-      return [{ key: `gugu:${line.id}`, at: line.at, committed: { ...(line.turn as TranscriptTurn), id: line.id }, ...(line.recorded === true ? { recorded: true as const } : {}) }];
+      const turn = line.turn as TranscriptTurn;
+      // A notice the host no longer writes is dropped here (RETIRED_SESSION_NOTICE_CODES); a turn that held only such notices is gone.
+      const items = withoutRetiredNotices(turn.items ?? []);
+      if (items !== turn.items && items.length === 0) return null;
+      return [{ key: `gugu:${line.id}`, at: line.at, committed: { ...turn, items: [...items], id: line.id }, ...(line.recorded === true ? { recorded: true as const } : {}) }];
     },
   });
 }

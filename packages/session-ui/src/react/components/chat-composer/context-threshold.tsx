@@ -9,6 +9,8 @@ export interface ContextThreshold {
   minimum: number;
   maximum: number;
   value: number | null;
+  /** Where the harness compacts by itself when nothing is saved, if Gugu knows it; a reported value wins. */
+  defaultTokens?: number;
   unsupported?: boolean;
   set?: (value: number | null) => Promise<void>;
   selectedWindow?: number;
@@ -26,12 +28,14 @@ interface AutoCompactLimits {
 }
 
 export function effectiveAutoCompactThreshold(threshold: ContextThreshold, limits?: AutoCompactLimits): number | null {
-  const tokens = threshold.value ?? limits?.defaultTokens;
-  return tokens == null ? null : Math.min(tokens, limits?.ceiling ?? tokens, threshold.maximum - 1);
+  const tokens = threshold.value ?? limits?.defaultTokens ?? threshold.defaultTokens;
+  // A saved value is already below the window; a default may be the window itself (Claude compacts at the limit).
+  return tokens == null ? null : Math.min(tokens, limits?.ceiling ?? tokens, threshold.maximum);
 }
 
 export function formatAutoCompactThreshold(tokens: number | null): string | null {
-  return tokens == null ? null : `${tokens / 1000}K`;
+  if (tokens == null) return null;
+  return tokens >= 1_000_000 && tokens % 100_000 === 0 ? formatModelContextLength(tokens) : `${Math.round(tokens / 100) / 10}K`;
 }
 
 const PRESETS = [64_000, 128_000, 200_000, 300_000, 600_000, 1_000_000];
