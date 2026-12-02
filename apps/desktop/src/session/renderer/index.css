@@ -1129,7 +1129,7 @@
 
   /* 对话卡片顶上是 56 高的胶囊栏(稿子 .capbar):收起右侧栏时那颗打开按钮和胶囊同一条中线、离卡片右缘 10(.capbar .rt)。 */
   /* 浮在胶囊栏上的那排按钮(chat-workspace-chrome floating)自己也认这份几何:工具离场时卡片还在、上一条不生效,❌ 等落定再跳过来。 */
-  [data-chat-workspace-header]:not([data-chat-tool-cards]),
+  [data-chat-workspace-header]:not([data-chat-tool-shared], [data-chat-tool-cards]),
   [data-chat-capsule-actions] {
     --tab-strip-height: 56px;
     --tabbar-actions-edge-gap: 10px;
@@ -1178,14 +1178,19 @@
     box-shadow: inset 0 -1px 0 var(--border), 0.5px 0 0 var(--chat-card-ring), 0 -0.5px 0 var(--chat-card-ring);
   }
 
-  /* 工具的完整视图:只有工具页签条这一行(稿子的 .strip:46 高、左缘 8、页签最宽 240),❌ 对话的胶囊栏摞在上面;
+  /* 窄窗和完整视图合成一条页签条:对话的头像和名字领头,46 高、左缘 8、页签最宽 240;
      这一块的钮和「退出完整视图」在同一条灰底上。 */
-  [data-chat-workspace-header='full']:not([data-chat-tool-cards]) {
+  [data-chat-workspace-header][data-chat-tool-shared] {
     --tab-strip-height: 46px;
     --tab-strip-edge: 8px;
     --tab-slot-max-width: 240px;
     background: var(--muted);
     box-shadow: inset 0 -1px 0 var(--border);
+  }
+
+  [data-tab-away] {
+    --capsule-bg: transparent;
+    --capsule-shadow: none;
   }
 
   [data-chat-tool-strip] [data-tab-label] {

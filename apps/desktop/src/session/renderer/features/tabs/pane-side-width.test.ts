@@ -12,7 +12,7 @@ const layouts: PaneLayoutStore[] = [];
 afterEach(() => layouts.splice(0).forEach((layout) => layout.dispose()));
 
 const EXTENT = 1200;
-function setup() {
+function setup(chatWorkspace = false) {
   // `info` declares the side-page width (a chat's members); `folder` and `file` declare nothing (peers, half each).
   const provider = (kind: string, sideWidth?: number) => createTabProvider({
     kind,
@@ -28,7 +28,7 @@ function setup() {
   const registry = createTabRegistry([provider('conversation'), provider('folder'), provider('file'), provider('info', 360), provider('wide', 480)]);
   /** A layout not measured yet: how the app restores one, before its tree has been laid out. */
   const unmeasured = () => {
-    const layout = new PaneLayoutStore(registry, { viewId: 'side-width' }, undefined, { placementMemory: { read: () => undefined, write() {} } });
+    const layout = new PaneLayoutStore(registry, { viewId: 'side-width' }, undefined, { isPrimaryChatTab: chatWorkspace ? (entry) => entry.kind === 'conversation' : undefined, placementMemory: { read: () => undefined, write() {} } });
     layouts.push(layout);
     return layout;
   };
@@ -362,4 +362,25 @@ describe('the pair\'s shares are written in one place', () => {
     });
     expect(new Set(writes)).toEqual(new Set(['setSplitSizes', 'equalizeSplit', '_seatSide', '_restorePair']));
   });
+});
+
+
+it('the shared conversation tab replaces the opener back bar in full and narrow views, while page history still goes back', () => {
+  const { layout, open } = setup(true);
+  const detach = layout.attachChatWorkspace();
+  try {
+    const tool = open('folder');
+    const pane = layout.chatWorkspacePanes!.tools!.pane;
+    layout.setChatToolLayout('full');
+    expect(pane.canGo(tool, -1)).toBe(false);
+    layout.setChatToolLayout('split');
+    layout.setDimensions(380, 800);
+    expect(layout.narrow).toBe(true);
+    expect(layout.chatToolCardPaneId).toBeUndefined();
+    expect(pane.canGo(tool, -1)).toBe(false);
+    layout.open('file', { path: 'inside-folder' }, { from: tool, intent: 'navigate' });
+    expect(pane.canGo(tool, -1)).toBe(true);
+    layout.setDimensions(EXTENT, 800);
+    expect(layout.narrow).toBe(false);
+  } finally { detach(); }
 });

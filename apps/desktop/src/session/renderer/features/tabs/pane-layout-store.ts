@@ -114,9 +114,9 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   /** Hosts that draw one pane, such as the phone, declare that independently of their size. */
   setSinglePaneHost(singlePane: boolean): void { this._singlePaneHost = singlePane; }
 
-  /** One pane at a time. A chat's two cards never are: narrower, they shrink alike (pane-track-cut.tsx minsNow). */
+  /** Below the panes' combined minimum widths, their conversation and tools share one strip. */
   get narrow(): boolean {
-    return this._singlePaneHost || !this.chatWorkspaceMode && !!this.dimensions && this.dimensions.width < minExtent(this.layout, 'width', this.paneMinWidth);
+    return this._singlePaneHost || !!this.dimensions && this.dimensions.width < minExtent(this.layout, 'width', this.paneMinWidth);
   }
 
   /** The narrowest this pane is drawn: what the page in front of it asks for (`minWidth`), else MIN_PANE_WIDTH_PX. */
@@ -362,7 +362,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   get chatToolCardPaneId(): string | undefined {
     const mode = this.chatWorkspaceMode;
     const tools = this.chatWorkspacePanes?.tools;
-    if (!tools || this.groups[0] === tools) return undefined;
+    if (!tools || this.narrow || this.groups[0] === tools) return undefined;
     // Hidden but still on the track, the tools are on their way off (@@@leaving-panes): the two cards stay until they are.
     return mode === 'split' || (mode === 'hidden' && this.isPaneShown(tools.paneId)) ? tools.paneId : undefined;
   }
@@ -445,7 +445,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
       () => this.chatWorkspaceSinglePaneId,
       (single, was) => {
         this._leavingPaneIds.clear();
-        if (single && !was) for (const { paneId } of this.groups) if (paneId !== single) this._leavingPaneIds.add(paneId);
+        if (single && !was && !this.narrow) for (const { paneId } of this.groups) if (paneId !== single) this._leavingPaneIds.add(paneId);
       }
     );
     this._focusChatWorkspacePage();
@@ -1554,6 +1554,8 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
 
   private _isTabOnScreen(tabId: string): boolean {
     if (!this.chatWorkspaceMode) return !this.narrow && (this._shownPair?.pinned === tabId || this._shownPair?.side === tabId);
+    // Its conversation tab is reachable in the shared strip even while a tool takes the page.
+    if (tabId === this.primaryChatTabId) return true;
     const group = this._groupOf(tabId);
     return !!group && this.isPaneShown(group.paneId) && group.pane.resolvedActiveTabId === tabId;
   }
