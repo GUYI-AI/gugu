@@ -53,7 +53,8 @@ export function PhonePermissionsList({ ownerId }: { ownerId: string }) {
       if (!requirementGranted(requirement, await phoneOsState.reread())) return
     } else if (group === 'location' && !os.special.location_enabled) await openPhonePermissionSettings('location')
     else if (selected) {
-      if (group === 'health' && (os.health.granted_types.length < HEALTH_TYPES.length || (os.health.background_supported && !os.health.background_granted))) await requestPhoneRequirement('health_connect', os)
+      const healthIncomplete = () => os.health.granted_types.length < HEALTH_TYPES.length || (os.health.background_supported && !os.health.background_granted)
+      if (group === 'health' && healthIncomplete()) await requestPhoneRequirement('health_connect', os)
       else if (group === 'photos' && (!os.data?.images || !os.data.videos)) await requestPhoneRequirement('photos', os)
       else await openPhonePermissionSettings(requirement === 'notification_listener' ? 'notification_listener' : requirement === 'dnd_access' ? 'dnd' : group === 'health' ? 'health' : 'app')
     }
