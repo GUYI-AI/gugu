@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { createDeviceRpcRequestEnvelope, parseDeviceRpcReply } from '@gugu/core/cloud/deviceRpcProtocol'
+import { createDeviceRpcRequestEnvelope, parseDeviceRpcReply, type DeviceRpcError } from '@gugu/core/cloud/deviceRpcProtocol'
 import { requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FileRevision } from '@gugu/core/shared/fileResolver'
 import type { SharedSshLinks } from './device-rpc-requester'
 import { PROJECT_FILE_STREAM } from './projectFileHost'
@@ -186,6 +186,12 @@ function receiveStreamPiece(transfer: LinkTransfer, attempt: LinkAttempt, piece:
   }
 }
 
+function streamRefusal(error: DeviceRpcError, beforeHead: boolean): Error {
+  if (/changed/i.test(error.message ?? '')) return new Error('Local file changed during read')
+  if (beforeHead && OLD_SERVER_REFUSAL.test(error.message ?? '')) return serverOutdated()
+  return new Error(`The machine refused the file read: ${error.message ?? error.code}`)
+}
+
 function receiveStreamMessage(transfer: LinkTransfer, attempt: LinkAttempt, message: unknown, finish: FinishAttempt) {
   const { state, type, pin } = transfer
   let said: StreamVersion | null
@@ -207,9 +213,7 @@ function receiveStreamMessage(transfer: LinkTransfer, attempt: LinkAttempt, mess
   const reply = parseDeviceRpcReply(message)
   if (reply?.requestId !== attempt.requestId) return
   // A refusal comes from the machine and ends the read. A dropped link answers nothing and is retried.
-  if (reply.error) return finish(/changed/i.test(reply.error.message ?? '')
-    ? new Error('Local file changed during read') : !attempt.here && OLD_SERVER_REFUSAL.test(reply.error.message ?? '') ? serverOutdated()
-      : new Error(`The machine refused the file read: ${reply.error.message ?? reply.error.code}`))
+  if (reply.error) return finish(streamRefusal(reply.error, attempt.here === null))
   finish(attempt.here && state.received === attempt.here.size ? 'done' : new Error('File stream ended before its size'))
 }
 
