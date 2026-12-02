@@ -13,6 +13,7 @@ import '@/components/chat/messageBubbleChrome.css';
 import { Markdown } from '@/components/markdown/Markdown';
 import { Chip } from '@/components/ui/Chip';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
+import { prependMentions } from '@gugu/core/shared/prependMentions';
 import type { SampleFile, SampleMessage, SampleProjectContent } from './content/types';
 import type { SampleProjectOwner } from './use-sample-project';
 
@@ -154,7 +155,7 @@ function SampleMessageRow({ message, content, owner, groupedWithPrev, groupedWit
 function SampleText({ message, owner, onOpenFile }: { message: Extract<SampleMessage, { kind: 'text' }>; owner: SampleProjectOwner; onOpenFile: (fileId: string) => void }) {
   const mine = message.from === 'owner';
   const mention = message.mentionsOwner && owner.name ? owner : null;
-  const text = mention ? `@${mention.name} ${message.text}` : message.text;
+  const text = mention ? prependMentions([`@${mention.name}`], message.text) : message.text;
   const rendered = useMentionRender(
     { content: text, to_user_ids: mention ? [mention.id] : [], is_whisper: false, reply_to_sender_user_id: null },
     true,

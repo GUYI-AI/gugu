@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { parseMarkdown } from '@gugu/session-shared/markdown/dialect';
 
 /**
  * `gugu.dispatch` (15, owner 10-25「全部统一」): one verb, one answer for the desktop and the phone (`app-send-core.ts`), the
@@ -143,6 +144,13 @@ describe('dispatchFromApp (the shared answer)', () => {
     const { platform } = phone();
     await dispatchFromApp(platform, 'dinner-vote', { text: 'your move', visible: true, to: { chat: GROUP, member: `user:${AGENT}` } }, { chat, preselect: null });
     expect(rpcs.at(-1)).toMatchObject({ p_to_user_ids: [AGENT], p_is_whisper: false, p_via_app: 'dinner-vote', p_content: '@小咕 your move' });
+  });
+
+  it('visible member messages preserve a leading fence on the desktop and phone shared send path', async () => {
+    const { platform } = phone();
+    const text = '```html-render\n<div>chart</div>\n```';
+    await dispatchFromApp(platform, 'dinner-vote', { text, visible: true, to: { chat: GROUP, member: `user:${AGENT}` } }, { chat, preselect: null });
+    expect(parseMarkdown(rpcs.at(-1)!.p_content as string).children[1]).toMatchObject({ type: 'code', lang: 'html-render', value: '<div>chart</div>' });
   });
 
   it('worked by the person’s agent (owner 10-14): written as that agent', async () => {
