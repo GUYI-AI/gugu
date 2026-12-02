@@ -45,7 +45,8 @@ beforeEach(async () => {
 afterEach(() => { harness.cleanup(); delete document.documentElement.dataset.theme; });
 
 
-it.each([800, 480])('actual account editors stay together at %ipx and retain explicit save', async (width) => {
+it.each([[800, 'light'], [480, 'dark']] as const)('flat account groups at %ipx in %s retain the editor layout and explicit save', async (width, theme) => {
+  document.documentElement.dataset.theme = theme;
   harness.container.style.width = `${width}px`;
   const update = vi.fn();
   await renderWithAppProviders(harness, <Frame><AccountSection user={user} updateUser={update} logout={vi.fn()} /></Frame>, { auth: user });
@@ -59,7 +60,7 @@ it.each([800, 480])('actual account editors stay together at %ipx and retain exp
   const label = harness.container.querySelector<HTMLElement>('label[for="settings-account-name"]')!;
   expect(label.getBoundingClientRect().bottom).toBeLessThan(name.getBoundingClientRect().top);
   const occupation = harness.container.querySelector<HTMLElement>('#settings-account-occupation')!;
-  // Name | Occupation on the first row, Bio across the card below them; one column when narrow.
+  // Name and Occupation share the first row. Bio spans the editor. Narrow layouts use one column.
   if (width === 800) {
     expect(occupation.getBoundingClientRect().top).toBeCloseTo(name.getBoundingClientRect().top, 0);
     expect(bio.getBoundingClientRect().width).toBeGreaterThan(name.getBoundingClientRect().width * 1.8);
@@ -68,7 +69,7 @@ it.each([800, 480])('actual account editors stay together at %ipx and retain exp
   }
   expect(bio.getBoundingClientRect().top).toBeGreaterThan(occupation.getBoundingClientRect().bottom);
   expect(occupation.closest<HTMLElement>('.gg-settings-row')!.querySelector('.gg-settings-row-description')).toBeNull();
-  // Save is the form's last row, inside the editor card.
+  // Save is the editor's last row.
   expect(editor.contains(page.getByRole('button', { name: '保存', exact: true }).element())).toBe(true);
   await userEvent.fill(name, '新名字');
   expect(nicknameUpdate).not.toHaveBeenCalled();
@@ -77,7 +78,14 @@ it.each([800, 480])('actual account editors stay together at %ipx and retain exp
   expect(update).toHaveBeenCalledTimes(1);
   const danger = harness.container.querySelector<HTMLElement>('[data-settings-group="danger"]')!;
   expect(danger.getBoundingClientRect().top).toBeGreaterThan(editor.getBoundingClientRect().bottom);
-  expect(getComputedStyle(danger.querySelector<HTMLElement>('.gg-settings-card')!).boxShadow).not.toBe('none');
+  for (const group of [editor, danger]) {
+    const style = getComputedStyle(group.querySelector('.gg-settings-card')!);
+    expect(style.boxShadow).toBe('none');
+    expect(style.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    expect(style.borderRadius).toBe('0px');
+    expect(style.borderTopWidth).toBe('0px');
+  }
+  expect(getComputedStyle(name).borderTopWidth).toBe('1px');
 });
 
 it('the phone occupation sheet preserves the custom identity draft and explicit save', async () => {
