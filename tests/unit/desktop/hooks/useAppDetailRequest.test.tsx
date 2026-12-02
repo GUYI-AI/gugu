@@ -32,11 +32,13 @@ vi.mock('@renderer/features/extensions/market-replicas', () => ({ marketEntry: {
 vi.mock('@/store/devicesCache', () => ({ readCachedDevices: io.devices }))
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: io.toast }))
 
-const installed = parseExtensionManifest({
+const manifest = {
   id: 'notes', name: 'Notes', version: '1.0.0',
   apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', entry: 'index.html',
-})
-const marketManifest = parseExtensionManifest({ ...installed, id: 'market-notes' })
+  contributes: { tabs: [{ name: 'main', title: 'Notes' }] },
+}
+const installed = parseExtensionManifest(manifest)
+const marketManifest = parseExtensionManifest({ ...manifest, id: 'market-notes' })
 const marketItem = {
   manifest: marketManifest,
   ref: { extensionId: marketManifest.id, version: marketManifest.version },
