@@ -13,7 +13,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const spawnContext = vi.hoisted(() => ({ cli: '', version: '1.19.6' as string | null }))
 vi.mock('@main/db/client', () => ({ db: {} }))
 vi.mock('../../../../apps/desktop/electron/session/main/core/acp/transport/local-acp-process-host', () => ({
-  resolveLocalAcpSpawnContext: async () => ({ cli: spawnContext.cli, agentEnv: {}, runContext: { env: {} }, harnessVersion: spawnContext.version }),
+  resolveLocalAcpSpawnContext: async (providerId: string) => {
+    const agentEnv = providerId === 'antigravity' ? { GEMINI_HOME: join(dir, 'managed-gemini') } : {}
+    return { cli: spawnContext.cli, agentEnv, runContext: { env: agentEnv }, harnessVersion: spawnContext.version }
+  },
 }))
 
 const {
@@ -99,5 +102,24 @@ describe.skipIf(process.platform === 'win32')('OpenCode 2.x model-catalog probe'
     } finally {
       spawnContext.version = '1.19.6'
     }
+  })
+})
+
+describe('model-catalog spawn declarations', () => {
+  it('passes the native config update signal only for the harness that declares it', async () => {
+    const kiro = await resolveHarnessModelCatalogSpawn('kiro', 'acp', dir)
+    const opencode = await resolveHarnessModelCatalogSpawn('opencode', 'acp', dir)
+    expect(kiro).toMatchObject({ command: spawnContext.cli, modelsInConfigUpdate: true })
+    expect(opencode).toMatchObject({ command: spawnContext.cli })
+    expect(opencode).not.toHaveProperty('modelsInConfigUpdate')
+  })
+
+  it('projects the config-options source and advertised authentication declaration', async () => {
+    const declared = getPlugin('antigravity').behavior.acp?.authenticateWhenAdvertised
+    expect(declared).toBeDefined()
+    expect(await resolveHarnessModelCatalogSpawn('antigravity', 'acp', dir)).toMatchObject({
+      modelSource: 'config-options',
+      authenticateWhenAdvertised: declared,
+    })
   })
 })
