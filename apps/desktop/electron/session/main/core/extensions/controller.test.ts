@@ -31,6 +31,10 @@ const surface = {
 };
 
 const bridgeHandlers = vi.hoisted(() => new Map<string, (event: unknown, raw: unknown) => Promise<unknown>>());
+vi.mock('../extension-pages/bridge-host', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../extension-pages/bridge-host')>(),
+  extensionIdForSession: () => [...hardened][0] ?? null,
+}));
 vi.mock('electron', () => ({
   app: { getPath: () => userDataDir },
   ipcMain: { handle: (channel: string, fn: (event: unknown, raw: unknown) => Promise<unknown>) => bridgeHandlers.set(channel, fn), on: () => undefined },
@@ -78,7 +82,6 @@ vi.mock('@main/core/extensions/extension-session', () => ({
     return {};
   },
   isExtensionSessionConfigured: (extensionId: string) => hardened.has(extensionId),
-  extensionIdForSession: () => [...hardened][0] ?? null,
   reloadExtensionSurfaces: (extensionId: string) => {
     reloaded.push(extensionId);
   },

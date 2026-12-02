@@ -113,6 +113,10 @@ const hooks = vi.hoisted(() => ({
   },
 }));
 
+vi.mock('../extension-pages/bridge-host', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../extension-pages/bridge-host')>(),
+  extensionIdForSession: (session: { extensionId: string }) => session.extensionId,
+}));
 vi.mock('electron', () => ({
   ipcMain: {
     handle: (channel: string, handler: (event: unknown, raw: unknown) => Promise<ExtensionBridgeResponse>) => handlers.set(channel, handler),
@@ -124,7 +128,6 @@ vi.mock('electron', () => ({
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 vi.mock('./extension-session', () => ({
-  extensionIdForSession: (session: { extensionId: string }) => session.extensionId,
   isExtensionSessionConfigured: () => true,
 }));
 vi.mock('./extension-background-registry', () => ({

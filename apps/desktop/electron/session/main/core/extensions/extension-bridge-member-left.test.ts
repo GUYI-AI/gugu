@@ -9,6 +9,10 @@ const ME = '0a000000-0000-4000-8000-00000000000a';
 const OTHER = '0a000000-0000-4000-8000-00000000000b';
 const hooks = vi.hoisted(() => ({ revoke: vi.fn(async () => undefined), endCallsIn: vi.fn() }));
 
+vi.mock('../extension-pages/bridge-host', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../extension-pages/bridge-host')>(),
+  extensionIdForSession: () => 'workspace',
+}));
 vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn(), on: vi.fn() },
   webContents: {
@@ -16,7 +20,7 @@ vi.mock('electron', () => ({
       id === 7 ? { id, isDestroyed: () => false, hostWebContents: { id: 42 }, session: {}, once: () => undefined, on: () => undefined, send: () => undefined } : undefined,
   },
 }));
-vi.mock('@main/core/extensions/extension-session', () => ({ extensionIdForSession: () => 'workspace', isExtensionSessionConfigured: () => true }));
+vi.mock('@main/core/extensions/extension-session', () => ({ isExtensionSessionConfigured: () => true }));
 vi.mock('@main/core/extensions/extension-background-registry', () => ({ extensionBackgroundWebContentsId: () => null }));
 vi.mock('@main/core/extensions/extensions-root', () => ({
   extensionsService: () => ({ grantedCapabilities: () => ['files:read'], hasCapability: () => true, get: () => ({ manifest: { name: 'Workspace' } }) }),

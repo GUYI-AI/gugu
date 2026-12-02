@@ -194,4 +194,5 @@ export async function acpAgentHistory(sessionId: string, limit: number, before?:
   return (await getAcpRuntimeClient()).getHistory({ sessionId, limit, ...(before === undefined ? {} : { before }) });
 }
 
+export { bindings, configuredExtensionSessions, extensionPagePresentation, type SurfaceBinding } from './extension-pages/bridge-host';
 export type SessionExtensionServices = typeof import('./session-extension-services');

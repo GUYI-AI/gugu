@@ -30,6 +30,10 @@ function query(table: string) {
   };
   return q;
 }
+vi.mock('../extension-pages/bridge-host', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../extension-pages/bridge-host')>(),
+  extensionIdForSession: () => 'workspace',
+}));
 vi.mock('@gugu/core/cloud/supabase', () => ({ createGuguSupabaseClient: () => ({ from: query }) }));
 vi.mock('@main/core/extensions/extension-send', async () => {
   const { chatSelectionPills } = await import('@shared/extensions/app-send-core');
@@ -58,7 +62,7 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (name: string, fn: (event: unknown, raw: unknown) => Promise<unknown>) => handlers.set(name, fn), on: vi.fn() },
   webContents: { fromId: (id: number) => ({ id, isDestroyed: () => false, hostWebContents: { id: 42 }, session: {}, once: vi.fn(), on: vi.fn(), send: vi.fn() }) },
 }));
-vi.mock('@main/core/extensions/extension-session', () => ({ extensionIdForSession: () => 'workspace', isExtensionSessionConfigured: () => true }));
+vi.mock('@main/core/extensions/extension-session', () => ({ isExtensionSessionConfigured: () => true }));
 vi.mock('@main/core/extensions/extension-background-registry', () => ({ extensionBackgroundWebContentsId: () => null }));
 vi.mock('@main/core/extensions/extensions-root', () => ({ extensionsService: () => ({
   grantedCapabilities: () => [],
