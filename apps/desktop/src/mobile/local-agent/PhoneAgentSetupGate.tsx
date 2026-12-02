@@ -29,11 +29,11 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
   const handled = useRef(new Map<string, number>())
   const dismissedBeforeIdentity = useRef<string | null>(null)
   const currentSetup = setup?.ownerId === ownerId && setup.request === retry && (!ios || setup.installId === binding?.installationId) ? setup : null
-  // Use the native installation ID for progress even after a WebView restore.
   const phoneHost = platform.kind === 'capacitor' && (platform.capabilities.phoneDevice || platform.capabilities.phoneAgentHost)
-  const installation = useReplica(phoneInstallation, phoneHost && !ios ? [] : null)
+  const readsInstallation = phoneHost && !ios
+  const installation = useReplica(phoneInstallation, readsInstallation ? [] : null)
   const installId = !phoneHost ? null : ios ? binding?.installationId ?? null : installation.state === 'value' ? installation.value.installId : null
-  const installFailure = phoneHost && !ios && installation.state === 'error' ? installation.error : null
+  const installFailure = readsInstallation && installation.state === 'error' ? installation.error : null
 
   useEffect(() => {
     if (!phoneHost) return
@@ -63,7 +63,7 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
     setError(messageForUser(installFailure))
     setVisible(true)
   }, [installFailure])
-  useEffect(() => { if (retry > 0 && phoneHost && !ios) void phoneInstallation.refresh() }, [retry, phoneHost, ios])
+  useEffect(() => { if (retry > 0 && readsInstallation) void phoneInstallation.refresh() }, [retry, readsInstallation])
   useEffect(() => {
     if (requested <= (handled.current.get(ownerId) ?? 0)) return
     if (ios && !binding) { setVisible(true); return }
