@@ -90,6 +90,32 @@ function isQuestions(value: unknown): value is SettlementQuestion[] {
   })
 }
 
+function parseTaskCard(card: Record<string, unknown>): TaskCard | null {
+  if (!isText(card.agentUserId) || !isText(card.agentName) || !isText(card.sessionId) || !isText(card.projectId)) return null
+  if (card.files === undefined) return card as unknown as TaskCard
+  const files = transcriptFileRefSchema.array().safeParse(card.files)
+  if (!files.success) return null
+  return { ...card, files: files.data } as unknown as TaskCard
+}
+
+function parseScheduleCard(card: Record<string, unknown>): ScheduleCard | null {
+  if (!isText(card.automationId) || !isText(card.scheduleLabel)) return null
+  return card as unknown as ScheduleCard
+}
+
+function parseQuestionCard(card: Record<string, unknown>): QuestionCard | null {
+  if (!Array.isArray(card.options) || !card.options.every(isText) || !isText(card.ownerUserId)
+    || !isText(card.questionId) || !isText(card.sessionId) || !isText(card.projectId)) return null
+  const clean = { ...card }
+  if (card.questions !== undefined && !isQuestions(card.questions)) {
+    delete clean.questions
+  }
+  const settled = card.settled
+  if (settled !== undefined && (!isQuestionCardSettlement(settled)
+    || (settled.state === 'answered' && isQuestions(clean.questions) && questionAnswerError(clean.questions, settled.answers)))) delete clean.settled
+  return clean as unknown as QuestionCard
+}
+
 /** The card in a `content_type='card'` message, or null when it is a card of some other shape. */
 export function parseComposerCard(content: string | null | undefined): ComposerCard | null {
   if (!content) return null
@@ -98,28 +124,9 @@ export function parseComposerCard(content: string | null | undefined): ComposerC
   if (!raw || typeof raw !== 'object') return null
   const card = raw as Record<string, unknown>
   if (card.v !== 1 || !isText(card.text) || !isText(card.deviceId) || typeof card.machineLabel !== 'string') return null
-  if (card.type === 'task' && isText(card.agentUserId) && isText(card.agentName) && isText(card.sessionId) && isText(card.projectId)) {
-    if (card.files !== undefined) {
-      const files = transcriptFileRefSchema.array().safeParse(card.files)
-      if (!files.success) return null
-      return { ...card, files: files.data } as unknown as TaskCard
-    }
-    return card as unknown as TaskCard
-  }
-  if (card.type === 'schedule' && isText(card.automationId) && isText(card.scheduleLabel)) {
-    return card as unknown as ScheduleCard
-  }
-  if (card.type === 'question' && Array.isArray(card.options) && card.options.every(isText) && isText(card.ownerUserId)
-    && isText(card.questionId) && isText(card.sessionId) && isText(card.projectId)) {
-    const clean = { ...card }
-    if (card.questions !== undefined && !isQuestions(card.questions)) {
-      delete clean.questions
-    }
-    const settled = card.settled
-    if (settled !== undefined && (!isQuestionCardSettlement(settled)
-      || (settled.state === 'answered' && isQuestions(clean.questions) && questionAnswerError(clean.questions, settled.answers)))) delete clean.settled
-    return clean as unknown as QuestionCard
-  }
+  if (card.type === 'task') return parseTaskCard(card)
+  if (card.type === 'schedule') return parseScheduleCard(card)
+  if (card.type === 'question') return parseQuestionCard(card)
   return null
 }
 
