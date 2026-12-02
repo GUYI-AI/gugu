@@ -13,6 +13,8 @@ import { MIN_PANE_HEIGHT_PX, MIN_PANE_WIDTH_PX, type PaneLayoutStore } from '@re
 import { minExtent, paneExtent, removePane } from '@renderer/features/tabs/pane-layout-tree';
 import { auxWindows, type TabWindowHome } from './aux-windows';
 import { readChatSummaries } from '@/lib/chatSummariesBridge';
+import { readComposerVerb, setComposerVerb } from '@/lib/composerVerbBridge';
+import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { subscribeChatRemovals } from '@/lib/chatRemovalBridge';
 import { isScreenView } from './screen-views';
 import { contentKey, MAX_SCREEN_BLOCKS, screenLayout, type ScreenBlockContent, type ScreenLayoutSnapshot, type ScreenSession, type WindowableContent } from './screen-layout';
@@ -146,6 +148,27 @@ function forgetChatOnScreen(chatId: string): void {
   if (navigation.currentViewId === 'chat' && asked?.chatId === chatId) navigation.navigate('home');
 }
 
+/** The groups this screen shows: a conversation's block, or a project's block (its group). */
+function groupsOnScreen(): string[] {
+  return [...screenLayout.blocks.values()].flatMap((block) => {
+    if (block.kind === 'chat') return [block.chatId];
+    const chatId = block.kind === 'project' ? accountProjectsStore.projectOfLocal(block.projectId)?.chatId : undefined;
+    return chatId ? [chatId] : [];
+  });
+}
+
+/**
+ * A group leaving the screen ends the 「新任务」 / 「创建 Agent」 started in it: its box goes back to sending messages, so
+ * coming back shows the group's chat (no creation page, no floating folder card) until the word is chosen again. The
+ * words written stay in that box's draft for the next time.
+ */
+export function leaveCreationWithGroup(): () => void {
+  return reaction(groupsOnScreen, (shown, before) => {
+    const still = new Set(shown);
+    for (const chatId of before) if (!still.has(chatId) && readComposerVerb(chatId) === 'task') setComposerVerb(chatId, null);
+  }, { equals: comparer.structural });
+}
+
 /** 导航到一条会话(点左边一行、通知、新建完落地、后退)= 这屏把它摆出来。幂等;要赶在会话页第一次渲染之前装上。 */
 export function ensureScreenLayoutSync(): void {
   if (syncing) return;
@@ -157,6 +180,7 @@ export function ensureScreenLayoutSync(): void {
   reaction(() => screenLayout.snapshot, writeSavedScreen, { equals: comparer.structural });
   pruneGoneApps();
   pruneGoneChats();
+  leaveCreationWithGroup();
   // 左边列表把拼成一组的几行并在一处(spec session-page「拼在一屏的几块是一组」):列表自己不认这屏,由这里喂。
   reaction(
     () => groupParticipantPanes.joinedGroups(screenLayout.joinedGroups),

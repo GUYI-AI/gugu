@@ -8,7 +8,7 @@ import {
 
 type Provisioned = { sessionId: string; agentUserId: string; displayName: string }
 type BirthJoin = { sessionId: string; join: { status: string } }
-type Renamed = { agentUserId: string; displayName: string }
+type Renamed = { sessionId: string; agentUserId: string; displayName: string }
 
 function loadIdentityWiring() {
   const send = vi.fn()
@@ -17,15 +17,13 @@ function loadIdentityWiring() {
   const state = { bridge: bridge as typeof bridge | null }
   const onSessionpageAgentProvisioned = vi.fn<(_listener: (event: Provisioned) => void) => void>()
   const onSessionpageBirthGroupJoin = vi.fn<(_listener: (event: BirthJoin) => void) => void>()
-  const localDelivery = {}
   const globals = {
     onSessionpageAgentProvisioned,
     onSessionpageBirthGroupJoin,
     sessionpageAgentProvisionedEvent,
     sessionpageBirthGroupJoinEvent,
     onSessionpageSessionLive: vi.fn(),
-    getSessionpageLocalDelivery: () => localDelivery,
-    tellAgentItWasRenamed: vi.fn(async () => 'delivered'),
+    deferAgentRenameNotice: vi.fn(),
     createLogger: () => ({ info: vi.fn(), warn: vi.fn() }),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/session-identity-events.ts', import.meta.url), 'utf8')
@@ -38,12 +36,11 @@ function loadIdentityWiring() {
     options: {
       sendToWindow: send,
       emdashBridge: () => state.bridge,
-      getSessionpageLocalDelivery: globals.getSessionpageLocalDelivery,
       onSessionpageSessionLive: globals.onSessionpageSessionLive,
     },
   }) as { tellRenamedAgentsSession: (event: Renamed) => void }
   return {
-    tellRenamedAgentsSession, send, broadcastDeviceSessionHostEvent, localDelivery, state, ...globals,
+    tellRenamedAgentsSession, send, broadcastDeviceSessionHostEvent, state, ...globals,
     provisioned: onSessionpageAgentProvisioned.mock.calls[0]![0],
     birthJoin: onSessionpageBirthGroupJoin.mock.calls[0]![0],
   }
@@ -74,10 +71,10 @@ describe('session identity event wiring', () => {
     expect(f.broadcastDeviceSessionHostEvent).toHaveBeenCalledOnce()
   })
 
-  it('tells the agent about a manual rename through the same local delivery', () => {
+  it('keeps a manual rename for the agent session\'s next turn', () => {
     const f = loadIdentityWiring()
-    const event = { agentUserId: 'agent', displayName: 'Renamed' }
+    const event = { sessionId: 'session', agentUserId: 'agent', displayName: 'Renamed' }
     f.tellRenamedAgentsSession(event)
-    expect(f.tellAgentItWasRenamed).toHaveBeenCalledExactlyOnceWith(f.localDelivery, event)
+    expect(f.deferAgentRenameNotice).toHaveBeenCalledExactlyOnceWith(event)
   })
 })

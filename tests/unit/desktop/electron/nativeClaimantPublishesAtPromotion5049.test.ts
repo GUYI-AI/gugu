@@ -143,7 +143,7 @@ describe('native claimants publish their claim at promotion, never while booting
       await vi.waitFor(() => expect(transport.started).toBe(1))
 
       // The booting window: a nudge / session-direct resolution arriving now must see ONE owner.
-      expect(opencode.liveSessionIdByAgent(AGENT)).toBeNull()
+      expect(opencode.boundSessionIdByAgent(AGENT)).toBeNull()
       expect(opencode.deliveryKeyForSession(SESSION)).toBeNull()
       expect(router.deliveryTargetFor(AGENT)).toBe(localSessionDeliveryTarget)
       // …and that owner answers not-live (cursor untouched; the session-live pull delivers later).
@@ -153,7 +153,7 @@ describe('native claimants publish their claim at promotion, never while booting
       const handle = await starting
       expect(handle).toEqual({ url: 'http://127.0.0.1:43210', providerSessionId: 'ses_test0001' })
       // Still not published: `startSession` returning is not promotion.
-      expect(opencode.liveSessionIdByAgent(AGENT)).toBeNull()
+      expect(opencode.boundSessionIdByAgent(AGENT)).toBeNull()
     })
 
     it('after promotion the serve claimant is the sole owner and declares its cell to the router', async () => {
@@ -175,8 +175,8 @@ describe('native claimants publish their claim at promotion, never while booting
       promoteSessionpageDeliveryOwner(AGENT, () => opencode.register({ ...binding, nativeSessionId: handle.providerSessionId }))
 
       expect(router.deliveryTargetFor(AGENT)).toBe(opencode)
-      expect(opencode.liveSessionIdByAgent(AGENT)).toBe(SESSION)
-      expect(localSessionDeliveryTarget.liveSessionIdByAgent(AGENT)).toBeNull()
+      expect(opencode.boundSessionIdByAgent(AGENT)).toBe(SESSION)
+      expect(localSessionDeliveryTarget.boundSessionIdByAgent(AGENT)).toBeNull()
       // Q2 of #5049: the route log used to print providerId/surface/timing = undeclared for this leg.
       expect(opencode.sessionProviderSurface(SESSION)).toEqual({ providerId: 'mimocode', surface: 'tui' })
       // The declared cell resolves to idle-only (opencode/mimocode tui carry no injection tier), which the
@@ -201,12 +201,12 @@ describe('native claimants publish their claim at promotion, never while booting
 
       const starting = droid.startSession(binding)
       await vi.waitFor(() => expect(releaseDaemon).not.toBeNull())
-      expect(droid.liveSessionIdByAgent(AGENT)).toBeNull()
+      expect(droid.boundSessionIdByAgent(AGENT)).toBeNull()
       expect(router.deliveryTargetFor(AGENT)).toBe(localSessionDeliveryTarget)
 
       releaseDaemon!()
       await expect(starting).resolves.toMatchObject({ FACTORY_DAEMON_PORT: '30001' })
-      expect(droid.liveSessionIdByAgent(AGENT)).toBeNull()
+      expect(droid.boundSessionIdByAgent(AGENT)).toBeNull()
 
       promoteSessionpageDeliveryOwner(AGENT, () => droid.register(binding))
       expect(router.deliveryTargetFor(AGENT)).toBe(droid)
@@ -243,7 +243,7 @@ describe('native claimants publish their claim at promotion, never while booting
     it('opencode/mimocode: teardown leaves exactly the offline placeholder, which the host can wake', async () => {
       const { opencode, router } = await promotedOpencode()
       await opencode.teardownSession(SESSION)
-      expect(opencode.liveSessionIdByAgent(AGENT)).toBeNull()
+      expect(opencode.boundSessionIdByAgent(AGENT)).toBeNull()
       expect(router.deliveryTargetFor(AGENT)).toBe(localSessionDeliveryTarget)
       expect(router.sessionIdForAgent(AGENT)).toBe(SESSION)
     })
@@ -270,7 +270,7 @@ describe('native claimants publish their claim at promotion, never while booting
       expect(router.deliveryTargetFor(AGENT)).toBe(droid)
 
       await droid.teardownSession(SESSION)
-      expect(droid.liveSessionIdByAgent(AGENT)).toBeNull()
+      expect(droid.boundSessionIdByAgent(AGENT)).toBeNull()
       expect(socket.close).toHaveBeenCalled()
       expect(router.deliveryTargetFor(AGENT)).toBe(localSessionDeliveryTarget)
       expect(router.sessionIdForAgent(AGENT)).toBe(SESSION)

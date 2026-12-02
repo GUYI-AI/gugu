@@ -1263,7 +1263,6 @@ installSessionTitleNaming(desktopAuthProvider)
 const { tellRenamedAgentsSession } = installSessionIdentityEvents({
   sendToWindow: (channel, payload) => mainWindow?.webContents.send(channel, payload),
   emdashBridge: () => emdashBridge,
-  getSessionpageLocalDelivery,
   onSessionpageSessionLive,
 })
 

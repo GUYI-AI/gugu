@@ -83,14 +83,7 @@ const AgentDetailModalContent = observer(function AgentDetailModalContent({
 });
 
 /**
- * 「智能体设置」= 居中模态框(#6088)。
- *
- * 它干的是「读一份配置、改完就关」,不是「在主内容旁边开条侧栏对照着看」—— 从前是
- * `Sheet side="right"`,形态上是抽屉、行为上却已经是模态的(遮罩、点外面关、下面不能操作),
- * 而同一页的 `AgentSignInModal` 早就是居中模态框。❌ 别改回 Sheet。
- *
- * `sheet.tsx` 里那条 `SHEET_SAFE_INSET_RIGHT` 是抽屉头部的右内距,居中模态框用不上。**但 Sheet 还有别的
- * 消费者**(automations、IntegrationsCard)⇒ ❌ 别顺手把它从 `sheet.tsx` 里删掉。
+ * 智能体设置与同页的登录入口都用居中模态框，方便读完配置、修改并关闭（#6088）。
  */
 export function AgentDetailModal({ agentId, onClose }: AgentDetailModalProps) {
   return (
