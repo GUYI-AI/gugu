@@ -1,7 +1,9 @@
 import * as path from 'node:path';
 import { folderBytes } from '@main/core/extensions/extension-data';
 import { session, webContents, type Session } from 'electron';
-import { applyEmbeddedPagePermissions, claimBeforeRequest, configuredExtensionSessions as configured, log, releaseBeforeRequest } from '../session-extension-services';
+import {
+  applyEmbeddedPagePermissions, claimBeforeRequest, configuredExtensionSessions as configured, log, releaseBeforeRequest,
+} from '../session-extension-services';
 import { extensionPartition } from '@shared/extensions/partition';
 import {
   applyExtensionCorsGrant,

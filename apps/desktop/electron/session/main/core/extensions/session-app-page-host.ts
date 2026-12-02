@@ -1,7 +1,9 @@
 import { ExtensionSessionAppPages } from './extension-session-app-pages';
 import { extensionsService } from './extensions-root';
-import { desktopSessionPages, extensionPagePresentation, log, nativeSessionPageForScreen, pageProtocolLease, projectEvents, serverBrowserFactory,
-  sessionActions, sessionEvents, type ServerSessionBrowser, type SessionAppPageScreenTarget } from '../session-extension-services';
+import {
+  desktopSessionPages, extensionPagePresentation, log, nativeSessionPageForScreen, pageProtocolLease, projectEvents,
+  serverBrowserFactory, sessionActions, sessionEvents, type ServerSessionBrowser, type SessionAppPageScreenTarget,
+} from '../session-extension-services';
 import path from 'node:path';
 import { app, BrowserWindow, type WebContents } from 'electron';
 import type { SessionAppPageNative, SessionAppPageRect } from './extension-session-app-pages';
