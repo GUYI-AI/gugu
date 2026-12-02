@@ -1101,6 +1101,7 @@ function renderMainShell(view: ShellView) {
         paddingTop,
       }}
     >
+      <PhoneMessageSearch />
       {mobile && <UpdateBanner />}
       {!mobile && (
         // 界面减法: no far-left rail; its places are in my menu, at the foot of the session page's sidebar.
@@ -1511,8 +1512,6 @@ export function MainLayout({
     <ShellTabContext.Provider value={shellTab}>
     <ContactsProvider active={effectsActive}>
       <DevicesProvider active={effectsActive}>
-        {/* The search panel's host where the task workspace's modal is not on screen: the phone shell, or no workspace at all. */}
-        {(mobile || !platform.capabilities.sessionHost) && <PhoneMessageSearch />}
         <InnerLayout
           user={user}
           effectsActive={effectsActive}

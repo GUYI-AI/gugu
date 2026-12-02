@@ -1,9 +1,10 @@
-import { type CSSProperties, type ReactNode } from 'react'
+import { useContext, type CSSProperties, type ReactNode } from 'react'
 import type { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useTranslation } from 'react-i18next'
 import { UiPortalContainerProvider, useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
 import { cn } from '@/lib/cn'
 import { useMobileShell } from '../../hooks/useMobileShell'
+import { PhoneViewportContext, type PhoneViewport } from '@/mobile/usePhoneViewport'
 import { Dialog } from './Dialog'
 import { sheetBackdropMotion, sheetContentMotion } from './sheetMotion'
 import { useBackLayer } from './sheetStack'
@@ -112,14 +113,15 @@ function escapeOrClose(onEscape: (() => boolean) | undefined, onClose: () => voi
 }
 
 /** Sheet's mobile frame. */
-function sheetMobileStyle(fullScreenMobile: boolean, mobileFitContent: boolean, mobileHeight: string): CSSProperties {
+function sheetMobileStyle(fullScreenMobile: boolean, mobileFitContent: boolean, mobileHeight: string, viewportHeight: number | null): CSSProperties {
   return {
     width: '100%',
     maxWidth: '100%',
     // Dense panels go full-screen (max-sm:h-[100dvh] rounded-none); light dialogs are the
     // 85dvh rounded bottom-sheet; fit-content wizards hug their content (mobileHeight = cap only).
-    height: fullScreenMobile ? '100dvh' : mobileFitContent ? 'auto' : mobileHeight,
-    maxHeight: fullScreenMobile ? undefined : mobileHeight,
+    height: fullScreenMobile ? viewportHeight ?? '100dvh' : mobileFitContent ? 'auto' : mobileHeight,
+    maxHeight: viewportHeight === null ? (fullScreenMobile ? undefined : mobileHeight)
+      : fullScreenMobile ? viewportHeight : `min(${mobileHeight}, ${viewportHeight}px)`,
     borderRadius: fullScreenMobile ? '0' : 'calc(var(--radius-control) + var(--spacing-lg)) calc(var(--radius-control) + var(--spacing-lg)) 0 0',
     paddingBlockEnd: 'env(safe-area-inset-bottom)',
   }
@@ -131,11 +133,16 @@ function sheetBackdropStyle(zIndex: number | string, dimNested: boolean): CSSPro
 }
 
 /** Sheet's viewport: bottom-anchored on mobile, centered with a margin on desktop. */
-function sheetViewportStyle(mobile: boolean, zIndex: number | string): CSSProperties {
+function sheetViewportStyle(mobile: boolean, zIndex: number | string, viewport: PhoneViewport | null): CSSProperties {
   return {
     alignItems: mobile ? 'flex-end' : 'center',
     padding: mobile ? 0 : '16px',
     zIndex,
+    ...(mobile && viewport && viewport.viewportHeight !== null ? {
+      top: viewport.viewportOffsetTop,
+      bottom: 'auto',
+      height: viewport.viewportHeight,
+    } : {}),
   }
 }
 
@@ -166,12 +173,13 @@ export function Sheet({
 }: SheetProps) {
   const { t } = useTranslation()
   const mobile = useMobileShell()
+  const viewport = useContext(PhoneViewportContext)
   // An explicit layer is the caller's choice; the default follows the surface it is opened from (useUiPopupZIndex).
   const layered = useUiPopupZIndex('var(--z-modal)')
   const zIndex = zIndexProp ?? layered
   useBackLayer(() => { escapeOrClose(onEscape, onClose) }, open)
 
-  const mobileStyle: CSSProperties = sheetMobileStyle(fullScreenMobile, mobileFitContent, mobileHeight)
+  const mobileStyle: CSSProperties = sheetMobileStyle(fullScreenMobile, mobileFitContent, mobileHeight, mobile ? viewport?.viewportHeight ?? null : null)
 
   const desktopStyle: CSSProperties = {
     width: desktopWidth,
@@ -212,7 +220,7 @@ export function Sheet({
         <Dialog.Viewport
           className={cn('gg-sheet-viewport window-no-drag-region', sheetViewport)}
           data-sheet-mobile={mobile ? 'true' : 'false'}
-          style={sheetViewportStyle(mobile, zIndex)}
+          style={sheetViewportStyle(mobile, zIndex, viewport)}
         >
           <Dialog.Popup
             className={cn('gg-sheet-content', sheetContentMotion)}

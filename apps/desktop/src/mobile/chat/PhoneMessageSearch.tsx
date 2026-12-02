@@ -7,6 +7,9 @@ import { useTheme } from '@/store/theme'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { GlobalSearch } from '@/session/renderer/features/global-search/global-search'
 import '@/session/renderer/index.css'
+import { useMobileShell } from '@/hooks/useMobileShell'
+import { platform } from '@/platform'
+import './phone-message-search.css'
 
 /**
  * 手机壳,以及没有会话页(任务工作区)的地方,搜索面板挂在这里:桌面那个搜索面板,手机上全屏。它接
@@ -14,17 +17,19 @@ import '@/session/renderer/index.css'
  * openGlobalSearch。这里没有本机任务,所以只搜聊天;样式靠会话页的皮肤类,与手机应用市场的商品页同一种挂法。
  */
 export function PhoneMessageSearch() {
+  const mobile = useMobileShell()
+  const active = mobile || !platform.capabilities.sessionHost
   const { t } = useTranslation('messaging')
   const { theme } = useTheme()
   const [open, setOpen] = useState(false)
-  useCommandProvider({ scopeId: 'app', surface: 'shell', getCommands: () => [{ id: 'app.globalSearch', execute: () => setOpen(true) }] })
+  useCommandProvider({ scopeId: 'app', surface: 'shell', getCommands: () => active ? [{ id: 'app.globalSearch', execute: () => setOpen(true) }] : [] })
   const close = () => setOpen(false)
   const shellTab = useShellTabStore()
   // A result opens its conversation over this panel: back from there reopens it as it was left (@@@phone-chat-trail).
   const leave = () => { shellTab.searchLeft(); close() }
-  return (
+  return active ? (
     <Sheet open={open} onClose={close} fullScreenMobile testId="phone-message-search" ariaLabel={t('chatList.searchMessagesTitle')}>
-      {open ? <div className={`${sessionSkinClassName(theme)} h-full`}><GlobalSearch sessions={false} onClose={close} onOpen={leave} /></div> : null}
+      {open ? <div className={`${sessionSkinClassName(theme)} h-full`} data-phone-message-search={mobile ? '' : undefined}><GlobalSearch sessions={false} onClose={close} onOpen={leave} /></div> : null}
     </Sheet>
-  )
+  ) : null
 }
