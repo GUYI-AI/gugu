@@ -1,0 +1,96 @@
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
+import { describe, expect, it, vi } from 'vitest'
+
+function setup(browserFeatures: boolean) {
+  const order: string[] = []
+  const action = (name: string) => vi.fn(() => { order.push(name) })
+  const wait = (name: string) => vi.fn(async () => { order.push(name) })
+  const presence = Promise.withResolvers<void>()
+  const stopActivity = vi.fn()
+  const globals = {
+    process: { env: {} },
+    browserFeatures, presenceReconciliation: presence.promise, stopActivityCollector: undefined,
+    log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    searchService: { initialize: action('search') },
+    workspaceFileIndexService: { initialize: action('file-index') },
+    migrateLegacyBrowserPartitionDirs: action('browser-partitions'),
+    sweepExtensionSessionLeftovers: action('clear-extensions'),
+    ensurePreinstalledApps: action('preinstalled-apps'),
+    syncExtensionBackgrounds: action('extension-backgrounds'),
+    firstRun: { start: action('first-run') },
+    autoUpdateAtBoot: action('app-updates'),
+    projectSettingsService: { initialize: action('project-settings') },
+    prSyncScheduler: { initialize: action('pr-sync') },
+    installActivityCollector: vi.fn(() => { order.push('activity'); return stopActivity }),
+    automationsService: { start: action('automations') },
+    appService: { initialize: action('app-service') },
+    appSettingsService: {
+      initialize: wait('app-settings'),
+      get: vi.fn(async (name: string) => { order.push(name); return name }),
+    },
+    settleTerminalEnabled: wait('terminal-settings'),
+    upgradeProjectPinsToSidebarOnce: action('sidebar-pins'),
+    applyKeyboardSettings: action('apply-keyboard'),
+    setBrowserCorsRelaxationSettings: action('apply-browser'),
+    promptLibraryService: { initialize: wait('prompt-library') },
+    setAgentNotificationOpener: action('notification-opener'), openLink: vi.fn(),
+    agentStatusWriter: { initialize: action('status-writer'), on: action('status-listener') },
+    installSessionsGoneFeed: action('sessions-gone-feed'), onSessionsGone: vi.fn(), noteDatabaseActivity: vi.fn(),
+    agentHookService: { initialize: wait('agent-hooks') },
+    initializeAcpRuntimeProcess: wait('acp-worker'),
+    initializeAgentConfigRuntimeProcess: wait('agent-config-worker'),
+    acpAgentStatusBridge: { initialize: action('acp-status') },
+    installPlatformCheckpointFeed: action('platform-checkpoint'),
+    installRunIntervalRecorder: action('run-intervals'), sessionEvents: {},
+    sessionBootTasks: { runSync: (_stage: string, _key: string, work: () => void) => work() },
+    installDeferredMessageDelivery: action('deferred'), installIdleReclaim: action('idle-reclaim'),
+    installExtensionAgentChangeFeed: action('extension-feed'),
+    setSessionStatusFeed: action('session-status-feed'), onAgentStatus: vi.fn(),
+    setConnectionConfigRootResolver: action('connection-config'), connectionConfigRoot: vi.fn(),
+    setSessionWake: action('session-wake'), ensureEmdashSession: vi.fn(),
+    setSessionCancel: action('session-cancel'), cancelEmdashTurn: vi.fn(),
+    setGuguToolsOffReader: action('mcp-tools'), mcpLibraryService: {},
+    encryptedAppSecretsStore: { deleteSecret: wait('retired-secret') },
+  }
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/embedded-boot.ts', import.meta.url), 'utf8')
+  const start = source.indexOf('  searchService.initialize()')
+  const end = source.indexOf('  // --- Surface #1:', start)
+  if (start < 0 || end < 0) throw new Error('Missing embedded startup services')
+  const { outputText } = ts.transpileModule(`(async () => {${source.slice(start, end)}})`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const run = runInNewContext(outputText, globals) as () => Promise<void>
+  return { globals, run, order, presence, stopActivity }
+}
+
+describe('embedded startup services', () => {
+  it('keeps app background activation before runtime services and installs status sinks first', async () => {
+    const f = setup(true)
+    f.globals.sweepExtensionSessionLeftovers.mockImplementationOnce(() => { throw new Error('leftover cleanup failed') })
+    await f.run()
+    expect(f.globals.log.warn).toHaveBeenCalledWith('extensions: failed to sweep session leftovers', expect.objectContaining({ error: expect.any(Error) }))
+    expect(f.order).toEqual([
+      'search', 'file-index', 'browser-partitions', 'preinstalled-apps', 'extension-backgrounds', 'first-run', 'app-updates',
+      'project-settings', 'pr-sync', 'activity', 'automations', 'app-service', 'app-settings', 'terminal-settings',
+      'sidebar-pins', 'keyboard', 'apply-keyboard', 'browser', 'apply-browser', 'prompt-library', 'notification-opener',
+      'status-writer', 'sessions-gone-feed', 'status-listener', 'agent-hooks', 'acp-worker', 'agent-config-worker',
+      'acp-status', 'platform-checkpoint', 'run-intervals', 'idle-reclaim', 'extension-feed', 'session-status-feed',
+      'connection-config', 'session-wake', 'session-cancel', 'mcp-tools', 'retired-secret',
+    ])
+    expect(f.globals.stopActivityCollector).toBe(f.stopActivity)
+  })
+
+  it('keeps the session status feed on headless hosts and defers only delivery for presence I/O', async () => {
+    const f = setup(false)
+    await f.run()
+    expect(f.globals.migrateLegacyBrowserPartitionDirs).not.toHaveBeenCalled()
+    expect(f.globals.installExtensionAgentChangeFeed).not.toHaveBeenCalled()
+    expect(f.globals.setSessionStatusFeed).toHaveBeenCalledExactlyOnceWith(f.globals.onAgentStatus)
+    expect(f.globals.installDeferredMessageDelivery).not.toHaveBeenCalled()
+    f.presence.resolve()
+    await f.presence.promise
+    expect(f.globals.installDeferredMessageDelivery).toHaveBeenCalledExactlyOnceWith(f.globals.agentStatusWriter)
+  })
+})
