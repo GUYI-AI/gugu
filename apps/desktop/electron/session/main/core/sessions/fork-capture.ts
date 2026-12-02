@@ -15,7 +15,7 @@ import { sessionCreatedChannel } from '@shared/core/sessions/sessionEvents';
 import { MAX_SESSION_TITLE_LENGTH } from '@shared/core/sessions/sessions';
 import { sessionWorkspaceManager } from './session-workspace-manager';
 import { buildSessionRow } from './build-session-row';
-import { taskName } from './task-name';
+import { sessionName } from './session-name';
 import { sessionBorn } from './session-born';
 import {
   claudeTranscriptDirFor,
@@ -286,7 +286,7 @@ async function captureCodexForks(
           id: randomUUID(),
           projectId,
           workspaceId,
-          agentDisplayName: `${taskName(parent)}-fork`.slice(0, MAX_SESSION_TITLE_LENGTH),
+          agentDisplayName: `${sessionName(parent)}-fork`.slice(0, MAX_SESSION_TITLE_LENGTH),
           provider: 'codex',
           runtime: 'pty',
           origin: { kind: 'fork', forkedFrom: { sessionId: parent.id } },
@@ -691,7 +691,7 @@ async function captureWorkspaceForks(projectId: string, workspace: { id: string;
     // A candidate that is not deferred is the owner row or a fork this sweep registered: both are in `managed`.
     const parentRow = managed.find((row) => row.id === parent.sessionId);
     if (!parentRow) throw new Error(`forkCapture: fork parent ${parent.sessionId} is not a managed session`);
-    const parentName = taskName(parentRow);
+    const parentName = sessionName(parentRow);
     const parentConfig = parentRow.config?.type === 'pty' ? parentRow.config : undefined;
     const [inserted] = await db
       .insert(sessions)

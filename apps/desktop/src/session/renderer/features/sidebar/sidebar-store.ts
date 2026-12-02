@@ -14,7 +14,7 @@ import type { SidebarSnapshot } from '@shared/view-state';
 import type { JoinedGroup } from '@/lib/sidebarJoinedGroups';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import { isRetiredAssistantAgent, isRetiredAssistantSession, launchedByRetiredAssistant } from '@gugu/core/shared/retiredAssistant';
-import { taskPresentation } from '@/lib/taskAgentStatus';
+import { sessionStatusLook } from '@/lib/sessionAgentStatus';
 import type { AgentStatusView } from '@gugu/core/shared/agentStatus';
 import type { AgentStatusPresentation } from '@gugu/core/shared/agentStatusPresentation';
 import { sessionPresentation } from '@/lib/agent-wait/watch-status';
@@ -90,7 +90,7 @@ export function mountedSessionPresentation(
   session: { data: { id: string }; status: AgentStatusView['status'] | null; detail: AgentStatusView['detail']; seen: boolean },
   agentUserId = sessionAgentBindings.bindingFor(session.data.id)?.agentUserId,
 ): AgentStatusPresentation | null {
-  return taskPresentation({ agentUserId, reading: session.status ? { status: session.status, detail: session.detail } : null, unseen: !session.seen, hostOnline: true });
+  return sessionStatusLook({ agentUserId, reading: session.status ? { status: session.status, detail: session.detail } : null, unseen: !session.seen, hostOnline: true });
 }
 
 export class SidebarStore implements Snapshottable<SidebarSnapshot> {
@@ -263,7 +263,7 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
     const placed = this.placement.rowOfSession.get(sessionId);
     if (placed !== undefined) return placed === SESSIONS_SECTION ? null : placed;
     const row = this.rowProjectIdOf(projectId);
-    return this.isTasksProject(this.projectManager.projects.get(projectId) ?? { id: projectId }) ? null : row;
+    return this.isSessionsProject(this.projectManager.projects.get(projectId) ?? { id: projectId }) ? null : row;
   }
 
   /**
@@ -271,7 +271,7 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
    * addressed), newest first. The one list draws a standalone task as its agent's conversation; these have none, so each
    * is a row of its own (oneListTail). This machine's identities not read yet = none, rather than rows about to move.
    */
-  get tasksWithoutAgent(): { projectId: string; sessionId: string }[] {
+  get sessionsWithoutAgent(): { projectId: string; sessionId: string }[] {
     if (!sessionAgentBindings.isLoaded) return [];
     return (this.placement.entries.get(SESSIONS_SECTION) ?? [])
       .filter(
@@ -441,7 +441,7 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
   /** 独立会话及助理家里的执行者。隐藏家目录项目行时,不能连同其中的任务一起摘掉。 */
   private standaloneOwnEntries(): SidebarSessionEntry[] {
     return [...this.projectManager.projects.values()]
-      .filter((project) => this.isTasksProject(project))
+      .filter((project) => this.isSessionsProject(project))
       .flatMap((project) => this.projectSessionEntries(project))
       .sort(compareAgentEntries);
   }
@@ -452,7 +452,7 @@ export class SidebarStore implements Snapshottable<SidebarSnapshot> {
    * 一份都没有时只列 workspace(那时谁都对不上,不能把项目的会话全倒进「任务」再搬走)。
    * 「任务」是一张平铺的表,❌ 按机器分组。
    */
-  private isTasksProject(project: { id: string; data?: { kind?: string } | null }): boolean {
+  private isSessionsProject(project: { id: string; data?: { kind?: string } | null }): boolean {
     if (this.accountProjects.projectOfLocal(project.id)) return false;
     const { status, list } = this.accountProjects;
     return isWorkspaceProject(project) || status !== 'loading' || list.length > 0;

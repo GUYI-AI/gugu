@@ -43,7 +43,7 @@ export const SessionTabBarItem = observer(function SessionTabBarItem({
           : [
               {
                 id: 'session:rename',
-                label: translateSessionMessage('task.rename'),
+                label: translateSessionMessage('session.rename'),
                 group: 'edit',
                 shortcut: 'session.tabRename',
                 run: () => host.requestRename(tab.tabId),

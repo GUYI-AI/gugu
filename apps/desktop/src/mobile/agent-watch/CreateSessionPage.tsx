@@ -55,8 +55,8 @@ import { creationAttachmentPorts } from './create-attachment-rpc'
 import { creationFailureDiagnostic } from './create-failure-diagnostic'
 import { completeAttachmentCreation, readAttachmentCreation, readAttachmentCreationDevice, submitAttachmentCreation } from './create-attachment-submission'
 import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
-import { usePhoneProjectTaskFolder } from '../chat/usePhoneProjectTaskFolder'
-import '../../components/session-watch/task-flow-catalog'
+import { usePhoneProjectSessionFolder } from '../chat/usePhoneProjectSessionFolder'
+import '../../components/session-watch/session-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
 import {
   createBlocker,
@@ -128,17 +128,17 @@ function CreateSessionForm({ taskGroup = null, onBack, onCreated }: CreateSessio
   const runKey = project?.chatId ?? ''
   const { machine: machineId, pick } = useProjectRunMachine(runKey, runCandidates(rows, project), project?.chatId)
   const { draftKey, submittedDeviceId } = readCreationTarget(ownerId, taskGroup)
-  const projectTask = usePhoneProjectTaskFolder(taskGroup?.chatId)
-  const machine = selectedCreationMachine(projectTask, rows, submittedDeviceId, machineId)
+  const projectSession = usePhoneProjectSessionFolder(taskGroup?.chatId)
+  const machine = selectedCreationMachine(projectSession, rows, submittedDeviceId, machineId)
   const editingMachine = useEditingMachine(ownerId, machine, submittedDeviceId)
-  const targetMachines = projectTask ? (machine ? [machine] : []) : rows
+  const targetMachines = projectSession ? (machine ? [machine] : []) : rows
   const target = (busy: boolean, configuration?: CreationConfiguration) => renderCreationTarget(
-    { projects, project, setProjectKey, targetMachines, machine, pick, machineLabel, ownerId, taskGroup, projectTask }, busy, configuration,
+    { projects, project, setProjectKey, targetMachines, machine, pick, machineLabel, ownerId, taskGroup, projectSession }, busy, configuration,
   )
 
-  if (!editingMachine) return renderCreateWithoutMachine(inSheet, target, projectTask, onBack, t)
+  if (!editingMachine) return renderCreateWithoutMachine(inSheet, target, projectSession, onBack, t)
   return renderCreateWithMachine({
-    ownerId, editingMachine, machine, project, projectTask, draftKey, target, taskGroup, onBack, onCreated,
+    ownerId, editingMachine, machine, project, projectSession, draftKey, target, taskGroup, onBack, onCreated,
   })
 }
 
@@ -160,13 +160,13 @@ function readCreationTarget(ownerId: string | null, taskGroup: TaskGroup | null)
   return { draftKey, submittedDeviceId }
 }
 
-type PhoneProjectTask = ReturnType<typeof usePhoneProjectTaskFolder>
+type PhoneProjectSession = ReturnType<typeof usePhoneProjectSessionFolder>
 
 function selectedCreationMachine(
-  projectTask: PhoneProjectTask, rows: CreateMachine[], submittedDeviceId: string | null,
+  projectSession: PhoneProjectSession, rows: CreateMachine[], submittedDeviceId: string | null,
   machineId: ReturnType<typeof useProjectRunMachine>['machine'],
 ) {
-  return projectTask ? projectTask.machine : rows.find(row => row.device.device_id === (submittedDeviceId ?? machineId))
+  return projectSession ? projectSession.machine : rows.find(row => row.device.device_id === (submittedDeviceId ?? machineId))
 }
 
 function useEditingMachine(ownerId: string | null, machine: CreateMachine | undefined, submittedDeviceId: string | null) {
@@ -178,7 +178,7 @@ function useEditingMachine(ownerId: string | null, machine: CreateMachine | unde
 }
 
 function renderCreationTarget({
-  projects, project, setProjectKey, targetMachines, machine, pick, machineLabel, ownerId, taskGroup, projectTask,
+  projects, project, setProjectKey, targetMachines, machine, pick, machineLabel, ownerId, taskGroup, projectSession,
 }: {
   projects: CreateProject[]
   project: CreateProject | null
@@ -189,21 +189,21 @@ function renderCreationTarget({
   machineLabel: ReturnType<typeof useMachineLabel>['label']
   ownerId: string | null
   taskGroup: TaskGroup | null
-  projectTask: PhoneProjectTask
+  projectSession: PhoneProjectSession
 }, busy: boolean, configuration?: CreationConfiguration) {
   return (
     <CreateTarget projects={projects} project={project} onProject={setProjectKey} machines={targetMachines} machine={machine} onMachine={pick} machineLabel={machineLabel}
       conversationKey={`create:${ownerId ?? 'signed-out'}:${taskGroup?.chatId ?? ''}`}
-      busy={busy} configuration={configuration} projectTask={projectTask?.control} scopeChatId={taskGroup?.chatId ?? project?.chatId ?? null} />
+      busy={busy} configuration={configuration} projectSession={projectSession?.control} scopeChatId={taskGroup?.chatId ?? project?.chatId ?? null} />
   )
 }
 
 function renderCreateWithoutMachine(
   inSheet: boolean, target: (busy: boolean) => ReactNode,
-  projectTask: PhoneProjectTask, onBack: CreateSessionPageProps['onBack'], t: TFunction<'main'>,
+  projectSession: PhoneProjectSession, onBack: CreateSessionPageProps['onBack'], t: TFunction<'main'>,
 ) {
   if (inSheet) return <div className="gg-aw gg-phone-group-agent-form">
-    {target(false)}{projectTask ? projectTask.overlay : <PhoneHostSetupEntry />}
+    {target(false)}{projectSession ? projectSession.overlay : <PhoneHostSetupEntry />}
   </div>
   return (
     <AgentWatchScreen title={t('agentWatch.create.title')} onBack={onBack} testId="agent-watch-create-page">
@@ -213,13 +213,13 @@ function renderCreateWithoutMachine(
 }
 
 function renderCreateWithMachine({
-  ownerId, editingMachine, machine, project, projectTask, draftKey, target, taskGroup, onBack, onCreated,
+  ownerId, editingMachine, machine, project, projectSession, draftKey, target, taskGroup, onBack, onCreated,
 }: CreateSessionPageProps & {
   ownerId: string | null
   editingMachine: CreateMachine
   machine: CreateMachine | undefined
   project: CreateProject | null
-  projectTask: PhoneProjectTask
+  projectSession: PhoneProjectSession
   draftKey: string | null
   target: (busy: boolean, configuration?: CreationConfiguration) => ReactNode
   taskGroup: TaskGroup | null
@@ -229,15 +229,15 @@ function renderCreateWithMachine({
       key={ownerId ?? 'signed-out'}
       device={editingMachine.device}
       projectId={machine?.localProjectId ?? null}
-      targetAvailable={!!machine && (!projectTask || machine.available)}
-      cwd={projectTask?.machine?.path ?? undefined}
+      targetAvailable={!!machine && (!projectSession || machine.available)}
+      cwd={projectSession?.machine?.path ?? undefined}
       draftKey={draftKey}
-      overlay={projectTask?.overlay}
+      overlay={projectSession?.overlay}
       target={target}
       taskGroup={taskGroup}
       onBack={onBack}
       onCreated={(...created) => {
-        rememberRunMachine(projectTask ? taskGroup?.chatId : project?.chatId, editingMachine.device.device_id)
+        rememberRunMachine(projectSession ? taskGroup?.chatId : project?.chatId, editingMachine.device.device_id)
         onCreated(editingMachine.device, ...created)
       }}
     />

@@ -7,7 +7,7 @@ import { useReplica } from '@/lib/replica';
 import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
 import { useCreateSessionCallback } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
 import { useCreateSessionState } from '@renderer/features/sessions/create-session-modal/use-create-session-state';
-import { useSessionSettings, type NewTaskSettings } from '@renderer/features/sessions/hooks/useSessionSettings';
+import { useSessionSettings, type NewSessionSettings } from '@renderer/features/sessions/hooks/useSessionSettings';
 import { Unknown } from '@/components/ui/Unknown';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { messageForUser } from '@/lib/userFacingError';
@@ -36,7 +36,7 @@ import { NEW_SESSION_DRAFT_KEY, composerDrafts } from './composer-drafts';
 import { Illustration } from '@/components/ui/Illustration';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/cn';
-import { prepareProjectTask } from '@renderer/features/projects/project-task-entry';
+import { prepareProjectSession } from '@renderer/features/projects/project-session-entry';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 // 新建页与项目首页、会话页共用底部 composer。Project context is optional in the UI.
@@ -115,7 +115,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
    * 任务在那边按同一条路建。能按 = 有内容、选中了智能体;`blocked` / `blockReason` 照旧挡。
    */
   sendWithoutProject?: (input: InitialSessionState) => void;
-  sessionSettings: NewTaskSettings;
+  sessionSettings: NewSessionSettings;
 }) {
   const { translate } = useSessionMessages();
   const { navigate } = useNavigate();
@@ -254,7 +254,7 @@ export const NewSessionPage = observer(function NewSessionPage({
     const machine = remote && sidebarStore.projectMembersOf(projectId).some((id) => machineRegistry.machineOf(id) === remote.deviceId)
       ? remote.deviceId : undefined;
     // gugu-dev#181 ⑩:选项目 = 去那个项目里开新任务,写好的话跟着进项目块新任务框的草稿。
-    prepareProjectTask(projectId, NEW_SESSION_DRAFT_KEY, machine);
+    prepareProjectSession(projectId, NEW_SESSION_DRAFT_KEY, machine);
     navigate('project', { projectId });
   };
 
@@ -270,7 +270,7 @@ export const NewSessionPage = observer(function NewSessionPage({
       <div className="flex min-h-0 flex-1 items-center justify-center px-4">
         {/* 去掉入场滑入(不解释状态变化,只是每次开页都要看的表演)与 `text-xl font-semibold`
             (`.gg-type-page-title` 现在真有定义 20/28/600,别写两遍)。规格 §2 */}
-        <NewTaskHero />
+        <NewSessionHero />
       </div>
       <div className={sessionComposerDockBandClassName}>
         <div className={sessionComposerDockedWidthClassName}>
@@ -322,19 +322,19 @@ export const newSessionView = {
 // 三条都是本机 Codex / Claude 在任意项目或任务工作区里就能做的事)。点一下 = 把那句话放进下面的输入框(与 App 页
 // 「对 agent 说」同一条路:composerDrafts),不直接发;输入框里有字了起手句就收起,不和用户自己写的话抢位置。
 const STARTERS = [
-  ['task.starterExplain', 'task.starterExplainPrompt'],
-  ['task.starterFixTest', 'task.starterFixTestPrompt'],
-  ['task.starterSummarize', 'task.starterSummarizePrompt'],
+  ['session.starterExplain', 'session.starterExplainPrompt'],
+  ['session.starterFixTest', 'session.starterFixTestPrompt'],
+  ['session.starterSummarize', 'session.starterSummarizePrompt'],
 ] as const;
 
-const NewTaskHero = observer(function NewTaskHero() {
+const NewSessionHero = observer(function NewSessionHero() {
   const { translate } = useSessionMessages();
   return (
     <ComposerEmptyHero
       testId="new-task-hero"
       starterTestId="new-task-starter"
-      title={translate('task.newTask')}
-      hint={translate('task.newTaskHint')}
+      title={translate('session.newTask')}
+      hint={translate('session.newTaskHint')}
       starters={STARTERS.map(([label, prompt]) => ({ label: translate(label), prompt: translate(prompt) }))}
       draftKey={NEW_SESSION_DRAFT_KEY}
     />

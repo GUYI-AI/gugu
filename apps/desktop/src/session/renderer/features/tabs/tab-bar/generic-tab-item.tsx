@@ -172,7 +172,7 @@ export const GenericTabItem = observer(function GenericTabItem({
           el?.focus();
           el?.select();
         }}
-        aria-label={translate('task.renameNameLabel')}
+        aria-label={translate('session.renameNameLabel')}
         defaultValue={renameValue ?? label}
         maxLength={renameMaxLength}
         className="h-6 max-w-30 min-w-0 rounded bg-background-1 px-1.5 text-sm text-foreground ring-1 ring-foreground/20 outline-none"
@@ -269,7 +269,7 @@ export const GenericTabItem = observer(function GenericTabItem({
           markSlot={markSlot}
           statusSlot={statusSlot}
           actionSlot={fillButton}
-          closeLabel={translate('task.closeTab', { label })}
+          closeLabel={translate('session.closeTab', { label })}
           onClose={closeDisabled ? undefined : () => host.requestCloseTab(tab.tabId)}
           onMouseEnter={() => host.signalActivateIntent(tab.tabId)}
           onClick={selectUnlessCard(handleSelect)}
