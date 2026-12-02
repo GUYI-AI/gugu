@@ -288,59 +288,58 @@ export function mergeFetchedChatsPreservingActiveLocal(
   options: { preserveMissingActive?: boolean } = {},
 ): ChatItem[] {
   const preserveMissingActive = options.preserveMissingActive ?? true
-  // @@@1618 — 不要让 getChats 偶发的瞬态 null 对端字段覆盖已解析的值。并发创建 agent 时,新 DM 的 chat_members
-  // 行尚未提交 → getChats 的成员解析(otherUserIdMap 等)滞后返回 peer_user_id=null,会把乐观/已解析的 peer 抹掉
-  // → 「direct chat profile missing peer_user_id」warn 刷屏 + 抽屉对端资料瞬态缺失(#1618)。dm/ai 的对端不可变:
-  // fetched 缺 peer_user_id 而本地已有时,保留本地已解析的 peer_* / avatar(成员提交后下轮 getChats 自然带上)。
   const localById = new Map(currentChats.map((chat) => [chat.id, chat]))
-  const merged = fetchedChats.map((fetched) => {
-    const local = localById.get(fetched.id)
-    if (local === fetched) return fetched
-    let next = mergeConversationVisibility(fetched, local)
-    if ((fetched.kind === 'dm' || fetched.kind === 'ai') && !fetched.peer_user_id && local?.peer_user_id) {
-      next = {
-        ...next,
-        peer_user_id: local.peer_user_id,
-      }
-    }
-
-    // Read state is one versioned member-row tuple. A request started before mark_read/mark_unread commits
-    // may arrive later; preserve the locally newer tuple for active and inactive rows alike. Never merge
-    // unread_count independently from the cursor/manual bit that produced it.
-    // The local version counts local advances, the server's the writes it applied, and the read outbox merges the
-    // advances of one stream into fewer writes: a fetched tuple that already holds the local cursor and manual bit is
-    // not older, whatever the counts say, and its unread counts and locator are the server's for that cursor.
-    const fetchedReadStateVersion = fetched.read_state_version ?? 0
-    const localReadStateVersion = local?.read_state_version ?? 0
-    const fetchedHoldsLocalRead = !!local && fetched.last_read_seq >= local.last_read_seq
-      && (fetched.is_marked_unread ?? false) === (local.is_marked_unread ?? false)
-    if (local && localReadStateVersion > fetchedReadStateVersion && !fetchedHoldsLocalRead) {
-      next = {
-        ...next,
-        last_read_seq: local.last_read_seq,
-        is_marked_unread: local.is_marked_unread ?? false,
-        read_state_version: localReadStateVersion,
-        unread_count: local.unread_count,
-        unread_locator: local.unread_locator,
-      }
-    } else if (fetchedReadStateVersion === 0 && localReadStateVersion === 0
-      && fetched.id === activeChatId && local && fetched.last_read_seq < local.last_read_seq) {
-      // Compatibility for cached rows written before read_state_version existed.
-      next = {
-        ...next,
-        last_read_seq: local.last_read_seq,
-        is_marked_unread: local.is_marked_unread ?? false,
-        read_state_version: localReadStateVersion,
-        unread_count: local.unread_count,
-        unread_locator: local.unread_locator,
-      }
-    }
-    return next
-  })
+  const merged = fetchedChats.map((fetched) => mergeFetchedChatRow(fetched, localById.get(fetched.id), activeChatId))
   const activeLocalChat = activeChatId
     ? currentChats.find((chat) => chat.id === activeChatId)
     : null
   return preserveMissingActive && activeLocalChat && !merged.some((chat) => chat.id === activeLocalChat.id)
     ? [activeLocalChat, ...merged]
     : merged
+}
+
+function mergeFetchedChatRow(fetched: ChatItem, local: ChatItem | undefined, activeChatId: string | null): ChatItem {
+  if (local === fetched) return fetched
+  let next = mergeConversationVisibility(fetched, local)
+  // @@@1618 — 不要让 getChats 偶发的瞬态 null 对端字段覆盖已解析的值。并发创建 agent 时,新 DM 的 chat_members
+  // 行尚未提交 → getChats 的成员解析(otherUserIdMap 等)滞后返回 peer_user_id=null,会把乐观/已解析的 peer 抹掉
+  // → 「direct chat profile missing peer_user_id」warn 刷屏 + 抽屉对端资料瞬态缺失(#1618)。dm/ai 的对端不可变:
+  // fetched 缺 peer_user_id 而本地已有时,保留本地已解析的 peer_* / avatar(成员提交后下轮 getChats 自然带上)。
+  if ((fetched.kind === 'dm' || fetched.kind === 'ai') && !fetched.peer_user_id && local?.peer_user_id) {
+    next = {
+      ...next,
+      peer_user_id: local.peer_user_id,
+    }
+  }
+
+  return mergeFetchedReadState(next, fetched, local, activeChatId)
+}
+
+function mergeFetchedReadState(next: ChatItem, fetched: ChatItem, local: ChatItem | undefined, activeChatId: string | null): ChatItem {
+  // Read state is one versioned member-row tuple. A request started before mark_read/mark_unread commits
+  // may arrive later; preserve the locally newer tuple for active and inactive rows alike. Never merge
+  // unread_count independently from the cursor/manual bit that produced it.
+  // The local version counts local advances, the server's the writes it applied, and the read outbox merges the
+  // advances of one stream into fewer writes: a fetched tuple that already holds the local cursor and manual bit is
+  // not older, whatever the counts say, and its unread counts and locator are the server's for that cursor.
+  const fetchedReadStateVersion = fetched.read_state_version ?? 0
+  const localReadStateVersion = local?.read_state_version ?? 0
+  const fetchedHoldsLocalRead = !!local && fetched.last_read_seq >= local.last_read_seq
+    && (fetched.is_marked_unread ?? false) === (local.is_marked_unread ?? false)
+  const keepLocalRead = local && (
+    (localReadStateVersion > fetchedReadStateVersion && !fetchedHoldsLocalRead)
+    // Compatibility for cached rows written before read_state_version existed.
+    || (fetchedReadStateVersion === 0 && localReadStateVersion === 0
+      && fetched.id === activeChatId && fetched.last_read_seq < local.last_read_seq)
+  )
+  if (!keepLocalRead) return next
+
+  return {
+    ...next,
+    last_read_seq: local.last_read_seq,
+    is_marked_unread: local.is_marked_unread ?? false,
+    read_state_version: localReadStateVersion,
+    unread_count: local.unread_count,
+    unread_locator: local.unread_locator,
+  }
 }
