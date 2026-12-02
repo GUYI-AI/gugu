@@ -510,3 +510,7 @@ body .editor .code-view .cm-content { max-width: none; margin: 0; padding: 16px 
 .doc-path > * { flex: none; }
 .doc-path button { border: 0; background: none; padding: 0 2px; color: inherit; font: inherit; min-height: 0; cursor: pointer; }
 .doc-path button:hover { color: var(--em-foreground); text-decoration: underline; }
+
+/* A named version's pencil, struck through: it is read only here; pressed, it offers the latest version (app.js askLatest). */
+#mode-edit.struck { position: relative; }
+#mode-edit.struck::after { content: ''; position: absolute; left: 5px; right: 5px; top: 50%; border-top: 1.5px solid currentColor; transform: rotate(-45deg); pointer-events: none; }

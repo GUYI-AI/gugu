@@ -109,6 +109,10 @@ const STRINGS = {
     offline: '离线：改动会在回线后补上',
     gone: '这个文件不在了：被删掉了，或者你已经不在这个对话里。',
     readOnly: '只读',
+    versionTitle: '{name} · 第 {n} 版',
+    versionEdit: '第 {n} 版只读，去最新版编辑',
+    versionAsk: '这是第 {n} 版（只读）。要跳转到最新版来编辑吗？',
+    openLatest: '跳转到最新版',
     notUtf8ReadOnly: '这个文件不是 UTF-8 编码，在这里只能看，不能改。',
     previewCut: '全文较大，预览只显示前 {size}，请在源码里看全文。',
     deletedHere: '这个文件已经被删除了。正文还在，保存一下就重新建出来。',
@@ -360,6 +364,10 @@ const STRINGS = {
     offline: 'Offline: changes catch up when back online',
     gone: 'This file is gone: it was deleted, or you are no longer in this chat.',
     readOnly: 'Read-only',
+    versionTitle: '{name} · version {n}',
+    versionEdit: 'Version {n} is read-only: edit the latest',
+    versionAsk: 'This is version {n} (read-only). Go to the latest version to edit it?',
+    openLatest: 'Go to the latest version',
     notUtf8ReadOnly: 'This file is not UTF-8: you can read it here, not change it.',
     previewCut: 'This file is large: the preview shows its first {size}. Read the whole file in its source.',
     deletedHere: 'This file has been deleted. Its text is still here: saving makes the file again.',
@@ -782,9 +790,18 @@ async function applyContext(ctx) {
   if (previous && (previous.locale !== ctx.locale || !!previous.file !== !!ctx.file || previous.capabilities?.join('\0') !== ctx.capabilities?.join('\0'))) renderList()
 }
 
+// The version a link or a message's attachment named (`?v=`) is the one shown: that version, read only, its number in
+// the tab's title; the pencil goes to the file as it is now, asked first (owner 12-02).
+function shownVersion() {
+  return state.ctx?.file?.id && state.ctx.file.id === state.shown?.id ? state.ctx.file.version : undefined
+}
+
 function renderChrome() {
   const t = state.t
-  const title = state.ctx?.file?.id && state.ctx.file.id === state.shown?.id ? state.shown.name : t.title
+  const version = shownVersion()
+  const title = state.ctx?.file?.id && state.ctx.file.id === state.shown?.id
+    ? version === undefined ? state.shown.name : fmt(t.versionTitle, { name: state.shown.name, n: version })
+    : t.title
   document.title = title
   // The slot's header says this App's name in the person's language (it would show the manifest's 文件夹 otherwise).
   // Until a handed file is shown, no title: the host's tab keeps the file's name.
@@ -816,9 +833,11 @@ function renderChrome() {
   $('more').title = t.more
   // The mode toggle is an icon; its words are its name and tooltip.
   for (const mode of ['edit', 'split', 'preview']) {
-    $(`mode-${mode}`).title = t[mode]
-    $(`mode-${mode}`).setAttribute('aria-label', t[mode])
+    const words = mode === 'edit' && version !== undefined ? fmt(t.versionEdit, { n: version }) : t[mode]
+    $(`mode-${mode}`).title = words
+    $(`mode-${mode}`).setAttribute('aria-label', words)
   }
+  $('mode-edit').classList.toggle('struck', version !== undefined)
   for (const fmt of ['bold', 'italic', 'code', 'link']) {
     $(`fmt-${fmt}`).setAttribute('aria-label', t[fmt])
     $(`fmt-${fmt}`).title = t[fmt]
@@ -4266,6 +4285,7 @@ const touchPane = window.matchMedia?.('(hover: none) and (pointer: coarse)') ?? 
 const readInHost = () => !!state.current && /\.(html?|csv|svg)$/i.test(state.current.entry.name)
 
 function setMode(mode) {
+  if (mode !== 'preview' && shownVersion() !== undefined) return void askLatest()
   // These are read in the host's file preview: their tab is there, one page of the same file.
   if (mode === 'preview' && readInHost()) {
     void gugu.files.openWith(state.current.entry).catch((error) => showBanner(error?.message ?? String(error), 'error', true))
@@ -4276,7 +4296,7 @@ function setMode(mode) {
 }
 
 function applyMode() {
-  const mode = narrowPane?.matches && state.mode === 'split' ? 'preview' : state.mode
+  const mode = shownVersion() !== undefined || (narrowPane?.matches && state.mode === 'split') ? 'preview' : state.mode
   document.body.dataset.mode = mode
   // One toggle: it shows where a press goes — to editing while reading, to reading otherwise; 对照 is a ⋯ item.
   $('mode-edit').hidden = mode !== 'preview' || readInHost()
@@ -4285,6 +4305,17 @@ function applyMode() {
   document.body.classList.toggle('read-in-host', readInHost())
   if (mode !== 'edit' && state.current?.previewDeferred) state.current.drawPreview()
   syncBlockControls(true)
+}
+
+// A named version is read only; its edit goes to the file as it is now — its own tab, opened as a plain link to the file
+// opens it (or the one already open), this tab left as it is. Dismissed: nothing changes.
+function askLatest() {
+  const entry = state.shown
+  if (!entry) return
+  toggleMenu($('mode-edit'), [
+    { text: fmt(state.t.versionAsk, { n: shownVersion() }), disabled: true },
+    { text: state.t.openLatest, run: () => gugu.files.openWith(entry).catch((error) => showBanner(failureText(error), 'error', true)) },
+  ])
 }
 
 // Every menu of the page is the host's shared menu (the same surface, rows, submenus and keyboard as the rest of the app,
