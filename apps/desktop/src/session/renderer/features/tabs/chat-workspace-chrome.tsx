@@ -152,9 +152,11 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
       )}
     </TabBarActionRow>
   );
-  // The tools' full view is one row, the tools' strip: no conversation head over it (the way back is 「退出完整视图」 or the
-  // page's own 「返回对话」); the block's grip leads the strip and its buttons end the row.
-  const chatTitle = !full && (
+  // The conversation's head and the tools' strip are always the same two parts: two cards side by side however narrow the
+  // block, stacked in the tools' full view (index.css). There one page shows at a time and the capsule is the conversation's
+  // tab: while the conversation is away it is not active, and pressing it brings it back (GenericTabItem / ChatTabChip).
+  const chatShown = layout.isPaneShown(chat.paneId);
+  const chatTitle = (
     // 第 16 版 #8:对话自己的那条页签条只剩一颗浮动胶囊(设计稿 .capbar 56 高 / .capsule 居中);在工具旁边它仍是这颗胶囊,❌ 页签。
     <div ref={chatColumn} data-chat-workspace-chat-header="" data-chat-card-head={toolCard ? '' : undefined}
       className="flex min-w-0 flex-1" style={CAPSULE_BAR_STYLE}>
@@ -166,7 +168,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
             actionsSlot={floating ? undefined : <div ref={measureCapsuleActions} className="flex">{actions}</div>}
             restNarrow={divided ? chatRestNarrow : undefined}
           >
-            {tab && Title ? <Title tab={tab} host={chat.pane} ctx={chat.pane.ctx} /> : null}
+            {tab && Title ? <Title tab={{ ...tab, isActive: chatShown }} host={chat.pane} ctx={chat.pane.ctx} /> : null}
           </TabStripShell>
         </ChatWorkspaceTabContext.Provider>
       </PaneProvider>
@@ -196,7 +198,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
           <ChatWorkspaceTabContext.Provider value={{ role: 'tool', layout }}>
             {/* While the conversation shows in their place, none of the tools' tabs is the selected one. */}
             <TabBar toolsOnly tabTrailingSlot={addTab} selectedTabId={layout.isPaneShown(tools.paneId) ? undefined : tab?.tabId}
-              {...(toolsFirst || full ? leadingProps : {})} />
+              {...(toolsFirst ? leadingProps : {})} />
           </ChatWorkspaceTabContext.Provider>
         </PaneProvider>
       </div>
@@ -212,7 +214,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
       >
         <SurfaceBox host={heads.chat} park={park} className="contents" />
         <SurfaceBox host={heads.tools} park={park} className="contents" />
-        {full && <>{actions}{actionRow}</>}
+        {full && actionRow}
       </div>}
       {chatTitle ? createPortal(chatTitle, heads.chat) : null}
       {toolTabs ? createPortal(toolTabs, heads.tools) : null}

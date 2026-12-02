@@ -3,7 +3,7 @@ import { OwnedAgentChatBoundary } from '../owned-agent-chat-boundary';
 import { DndContext } from '@dnd-kit/core';
 import { observer } from 'mobx-react-lite';
 import { makesPaneCurrent } from '../../tabs/pane-activation';
-import { useContext, useEffect, useMemo, type ReactNode, type ComponentProps } from 'react';
+import { useContext, useEffect, useMemo, type ReactNode, type ComponentProps, type MouseEvent } from 'react';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { openChatTabInWindow, revealTabWindow } from '@renderer/app/screen-layout-actions';
 import { ChatPartSlot } from '@renderer/lib/chat-slot';
@@ -123,11 +123,14 @@ export const ChatTabChip = observer(function ChatTabChip({
   if (workspaceRole === 'capsule') {
     // 第 16 版 #8:对话卡片顶上只剩这一颗胶囊;名字由 ChatBlockHead 画进 labelSlot(点它出名片),胶囊里不放头像。
     // The name's trigger fills the whole capsule (slot stretched, title flex-1), so a click anywhere on it opens the card,
-    // ❌ only on the text (a short name in the capsule's minimum width left its sides dead).
+    // ❌ only on the text (a short name in the capsule's minimum width left its sides dead). It is the conversation's tab:
+    // while the conversation is away (a tool shows in its place) a press brings it back instead (GenericTabItem's capsule).
+    const away = tab.isActive ? undefined : (event: MouseEvent) => { event.preventDefault(); event.stopPropagation(); workspace!.layout.showChatWorkspaceConversation(); };
     return (
       // 按整张卡居中(设计稿 .capbar):相对页签条的 padding box 绝对居中。
       <div className={CONVERSATION_CAPSULE_LAYER_CLASS} {...data}>
-        <div className={`${CONVERSATION_CAPSULE_CLASS} pointer-events-auto !px-0 [&_[data-chat-block-avatar]]:hidden [&_[data-chat-block-title]]:flex-1 [&_[data-chat-block-title]]:px-4 [&_[data-chat-block-title]]:justify-center [&>[data-chat-part]]:self-stretch`} data-chat-workspace-title="">
+        <div className={`${CONVERSATION_CAPSULE_CLASS} pointer-events-auto !px-0 [&_[data-chat-block-avatar]]:hidden [&_[data-chat-block-title]]:flex-1 [&_[data-chat-block-title]]:px-4 [&_[data-chat-block-title]]:justify-center [&>[data-chat-part]]:self-stretch`} data-chat-workspace-title=""
+          data-tab-away={away ? '' : undefined} onClickCapture={away}>
           {labelSlot ?? <span className="truncate" title={label}>{label}</span>}
         </div>
       </div>
