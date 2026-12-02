@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { ActivityEvent } from '@shared/core/activity';
+import { activityEventSchema, type ActivityEvent } from '@shared/core/activity';
 import type { ActivityJournal } from './journal';
 
 const BATCH_DELAY = 5 * 60_000;
@@ -11,9 +11,15 @@ function wireId(id: string): string {
   return /^[A-Za-z0-9._:-]{1,128}$/.test(id) && !id.startsWith('sha256:') ? id : 'sha256:' + createHash('sha256').update(id).digest('hex');
 }
 
-export function teamActivityEvent({ event, agent }: Pending, deviceId: string) {
+export function teamActivityEvent({ data, eventId, agent }: Pending, deviceId: string) {
+  let event: ActivityEvent;
+  try { event = activityEventSchema.parse(JSON.parse(data)); }
+  catch { throw new TeamActivityUploadError('invalid-row', 'Unreadable activity event'); }
+  if (event.event_id !== eventId) throw new TeamActivityUploadError('invalid-row', 'Activity ID mismatch');
+  const time = new Date(event.occurred_at ?? event.observed_at);
+  if (!Number.isFinite(time.getTime())) throw new TeamActivityUploadError('invalid-row', 'Invalid activity timestamp');
   return {
-    event_id: wireId(event.event_id), occurred_at: new Date(event.occurred_at ?? event.observed_at).toISOString(),
+    event_id: wireId(event.event_id), occurred_at: time.toISOString(),
     kind: event.kind, device_id: deviceId, agent_user_id: agent,
     session_id: event.session_id ? wireId(event.session_id) : null,
     detail: {
@@ -25,55 +31,111 @@ export function teamActivityEvent({ event, agent }: Pending, deviceId: string) {
   };
 }
 
+export class TeamActivityUploadError extends Error {
+  constructor(readonly reason: 'offline' | 'service' | 'refused' | 'invalid-row', message: string) { super(message); }
+}
+
+// The team RPC places its own status in PostgreSQL DETAIL. PostgREST can return HTTP 400
+// for all P0001 exceptions, including a staging dependency returning 503.
+export function teamActivityRpcError(httpStatus: number, error: { code: string; message: string; details: string; hint: string }) {
+  const teamRefusal = error.code === 'P0001' && error.message === 'team_request_refused';
+  const status = teamRefusal && /^[45]\d{2}$/.test(error.details) ? Number(error.details) : httpStatus;
+  const message = `Team activity request failed (${status})`;
+  if (status === 0) return new TeamActivityUploadError('offline', message);
+  if (status >= 500 || status === 429) return new TeamActivityUploadError('service', message);
+  if (teamRefusal && status === 400 && error.hint === 'invalid_request') return new TeamActivityUploadError('invalid-row', message);
+  return new TeamActivityUploadError('refused', message);
+}
+
 export interface TeamActivityTransport {
   owner(): string | null;
   send(owner: string, batch: Pending[]): Promise<void>;
   failed(error: unknown): void;
 }
 
+const SERVICE_RETRY_DELAYS = [5_000, 30_000, BATCH_DELAY];
+
 export function createTeamActivityUpload(transport: TeamActivityTransport, journal: () => ActivityJournal | null) {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let serviceAttempt = 0;
   let running = false;
   let requested = false;
   let stopped = false;
   let retryOnConnection = false;
 
+  function current(owner: string, source: ActivityJournal) {
+    return !stopped && journal() === source && transport.owner() === owner;
+  }
+
+  async function send(owner: string, source: ActivityJournal, batch: Pending[]): Promise<void> {
+    if (!current(owner, source)) return;
+    try {
+      await transport.send(owner, batch);
+    } catch (error) {
+      if (!(error instanceof TeamActivityUploadError) || error.reason !== 'invalid-row') throw error;
+      if (batch.length === 1) {
+        transport.failed(error);
+        return; // Keep the original row pending. Later rows can still be acknowledged.
+      }
+      const middle = Math.floor(batch.length / 2);
+      await send(owner, source, batch.slice(0, middle));
+      await send(owner, source, batch.slice(middle));
+      return;
+    }
+    if (!stopped && journal() === source) source.acknowledgeUpload(owner, batch[0]!.seq, batch[batch.length - 1]!.seq);
+  }
+
+  function schedule(delay: number, action: () => void) {
+    clearTimeout(timer);
+    timer = setTimeout(() => { timer = undefined; action(); }, delay);
+    timer.unref();
+  }
+
   async function flush() {
     requested = true;
     if (running || stopped) return;
+    clearTimeout(timer);
+    timer = undefined;
     running = true;
     try {
       while (requested && !stopped) {
         requested = false;
+        retryOnConnection = false;
         const owner = transport.owner(), source = journal();
         if (!owner || !source) break;
-        const batch = source.pendingUpload(owner);
-        if (!batch.length) break;
-        retryOnConnection = false;
-        await transport.send(owner, batch);
-        if (stopped || source !== journal()) break;
-        source.acknowledgeUpload(owner, batch[batch.length - 1]!.seq);
-        requested = true;
+        let after = 0;
+        while (current(owner, source)) {
+          const batch = source.pendingUpload(owner, after);
+          if (!batch.length) break;
+          await send(owner, source, batch);
+          after = batch[batch.length - 1]!.seq;
+        }
       }
     } catch (error) {
-      retryOnConnection = true;
+      if (error instanceof TeamActivityUploadError) {
+        retryOnConnection = error.reason === 'offline';
+        if (!stopped && error.reason === 'service') {
+          const delay = SERVICE_RETRY_DELAYS[Math.min(serviceAttempt++, SERVICE_RETRY_DELAYS.length - 1)]!;
+          schedule(delay, () => { void flush(); });
+        }
+      }
       transport.failed(error);
     } finally {
       running = false;
-      if (requested && !stopped) queueMicrotask(wake);
+      if (requested && !stopped) queueMicrotask(() => { void flush(); });
     }
   }
   function wake() {
-    clearTimeout(timer);
-    timer = undefined;
+    serviceAttempt = 0;
     if (!stopped) void flush();
   }
   return {
     owner: transport.owner,
     queued(kind: ActivityEvent['kind']) {
+      if (stopped) return;
       // A journal append may be part of an outer synchronous SQLite transaction.
       if (kind === 'session.turn_recorded') { queueMicrotask(wake); return; }
-      if (!timer) { timer = setTimeout(wake, BATCH_DELAY); timer.unref?.(); }
+      if (!timer) schedule(BATCH_DELAY, wake);
     },
     wake,
     connected() { if (retryOnConnection && !running) wake(); },

@@ -56,14 +56,13 @@ export class ActivityJournal {
     if (result.changes && uploadOwner) this.upload?.queued(event.kind);
   }
 
-  pendingUpload(owner: string) {
-    const rows = this.sql.prepare(`SELECT seq, data, agent_user_id FROM activity_events
-      WHERE upload_owner = ? ORDER BY seq LIMIT 500`).all(owner) as (Row & { agent_user_id: string | null })[];
-    return rows.map(row => ({ seq: row.seq, event: activityEventSchema.parse(JSON.parse(row.data)), agent: row.agent_user_id }));
+  pendingUpload(owner: string, after = 0) {
+    return this.sql.prepare(`SELECT seq, event_id AS eventId, data, agent_user_id AS agent FROM activity_events
+      WHERE upload_owner = ? AND seq > ? ORDER BY seq LIMIT 500`).all(owner, after) as (Row & { eventId: string; agent: string | null })[];
   }
 
-  acknowledgeUpload(owner: string, through: number): void {
-    this.sql.prepare('UPDATE activity_events SET upload_owner = NULL WHERE upload_owner = ? AND seq <= ?').run(owner, through);
+  acknowledgeUpload(owner: string, first: number, last: number): void {
+    this.sql.prepare('UPDATE activity_events SET upload_owner = NULL WHERE upload_owner = ? AND seq BETWEEN ? AND ?').run(owner, first, last);
   }
   /**
    * The project an event belongs to, derived here from its subject; producers cannot supply it. A session's project
