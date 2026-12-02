@@ -2,7 +2,7 @@ import { messageQuoteText, readMessageQuote, type MessageQuoteSource } from '@gu
 import { inferAttachmentKind, resolveFileMimeType, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels';
 import { groupFileLink, parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { markdownLiteral, readMarkdownLiteral } from '@gugu/core/shared/markdownLiteral';
-import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
+import type { TranscriptFileRef } from '@gugu/session-core/acp/client';
 import { createSelectStore, patch } from '@/lib/selectStore';
 
 /**
@@ -22,7 +22,7 @@ export function consumeSessionQuote(owner: object, sent: SessionQuoteDraft | nul
 }
 
 /** A file a person attached to a task prompt, as a chat message's attachment (its folder file is its source). */
-export function turnFileAttachment(file: TurnFileRef): ParsedAttachment {
+export function turnFileAttachment(file: TranscriptFileRef): ParsedAttachment {
   return {
     kind: inferAttachmentKind({ name: file.name, type: file.mimeType }), fileName: file.name, mimeType: file.mimeType, sizeBytes: file.sizeBytes,
     source: { kind: 'item', itemId: file.itemId }, ...(file.imageDimensions ? { imageDimensions: file.imageDimensions } : {}),

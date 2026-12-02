@@ -93,7 +93,7 @@ export function openTranscriptImage(attachment: Pick<ChatAttachment, 'id' | 'nam
 async function readDeliveredAttachment(id: string): Promise<string | null> {
   const source = deliveredSource(id);
   if (!source) return null;
-  // Sent from here: read on this device, even before the folder has it (`holdSentItem`).
+  // Sent from here: read on this device, even before the folder has it.
   const blob = sentFileCopy(source) ?? await thumbOf(source);
   if (!blob) return null;
   return new Promise((resolve, reject) => {

@@ -14,7 +14,6 @@ import { createDesktopFileAccess, signedInFileRpc } from '../desktopFileAccess'
 import { rendererImagePreview } from '../imagePreview'
 import { createLogger } from '../lib/logger'
 import { createNativeFileHost, registerNativeFileIpc } from '../nativeFileHost'
-import { writeSessionCopy } from '../projectFilePublication'
 import { remoteFileStreams, type HeldFileSshLinks } from '../projectFileSsh'
 import { trackRemoteFileDirectory } from '../remoteFileOpen'
 import { makeChatClient, makeIdentityClient } from '../supabase'
@@ -23,13 +22,12 @@ import { loadPreviewProtocol, setMachineFileStreams } from './host-api/file-stre
 import { sessionpageSurfaceKey } from './session-surface'
 
 export function installDesktopFileHost({
-  readAuth, requireAuth, links, linkReaches, loadEmdashBridge, hasEmdashBridge, extensionActionsFor,
+  readAuth, requireAuth, links, linkReaches, hasEmdashBridge, extensionActionsFor,
 }: {
   readAuth: RuntimeAuthProvider['getAuth']
   requireAuth: () => Promise<RuntimeAuth>
   links: () => HeldFileSshLinks | null
   linkReaches: (deviceId: string) => Promise<boolean>
-  loadEmdashBridge: () => Pick<typeof import('./emdash-main-bridge'), 'emdashProjectRoot'> | null
   hasEmdashBridge: () => boolean
   extensionActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runExtensionAction']>
 }) {
@@ -38,13 +36,13 @@ export function installDesktopFileHost({
   const desktopFiles = createDesktopFileAccess({ auth: readAuth, tempRoot: remoteFileTempRoot,
     rpc: signedInFileRpc(readAuth, makeChatClient),
     fetch: egress.fetch, links,
-    root: async projectId => { const bridge = loadEmdashBridge(); if (!bridge) throw new Error('Project registry is unavailable'); return bridge.emdashProjectRoot(projectId) },
     deviceStore: join(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
     settings: accessToken => makeIdentityClient(accessToken) as unknown as SettingsTableClient,
   })
   // A file on another of this account's machines streams over its device link (`@@@machine-file-stream`).
   setMachineFileStreams(remoteFileStreams(() => links() ?? null, async () => (await requireAuth()).userId, linkReaches))
-  function drainProjectFiles() { void desktopFiles.drain().catch(error => createLogger('files').warn({ error: String(error) }, 'Project transfer reconciliation failed')) }
+  /** A reader asked for a file this device keeps (`files.upload` on its device channel): it goes up for them. */
+  function uploadHeldFile(request: unknown) { void desktopFiles.uploadHeld(request).catch(error => createLogger('files').warn({ error: String(error) }, 'Held file upload failed')) }
   // Every image main uploads (the composer's, an agent's, an App's, a project publication) offers a preview. The decoder
   // belongs to the runtime: the desktop is Electron, and its window's renderer draws (main never decodes a photo on its own
   // thread); the headless server is plain Node with no window and draws with sharp. sharp is never loaded into Electron:
@@ -72,8 +70,8 @@ export function installDesktopFileHost({
   const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments: attachmentUploads,
     owner: async () => (await readAuth())?.userId ?? null,
     alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),
-    local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message, session) => desktopFiles.publish(chat, file, null, actor, { message, ...(session ? { session: true, itemId: session.itemId } : {}) }),
-    sessionCopy: (name, bytes, mimeType) => writeSessionCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: desktopFiles.publish.local,
+    local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message) => desktopFiles.publish(chat, file, null, actor, { message }),
+    publication: desktopFiles.publish.local,
     openPath: path => shell.openPath(path), published: directory => trackRemoteFileDirectory(remoteFileOpenDirectories, directory),
     stored: sha256 => desktopFiles.here(sha256),
     records: { known: desktopFiles.knownFile, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
@@ -117,5 +115,5 @@ export function installDesktopFileHost({
   registerNativeFileIpc(ipcMain, nativeFiles, error => createLogger('files').warn({ error: String(error) }, 'Native file operation failed'))
   app.on('will-quit', () => { attachmentUploads.dispose(); void nativeFiles.drop().catch(error => createLogger('files').warn({ error: String(error) }, 'File handle cleanup failed')) })
 
-  return { remoteFileTempRoot, remoteFileOpenDirectories, desktopFiles, nativeFiles, drainProjectFiles, resumeDeclaredUploads, sessionSocialBridge }
+  return { remoteFileTempRoot, remoteFileOpenDirectories, desktopFiles, nativeFiles, uploadHeldFile, resumeDeclaredUploads, sessionSocialBridge }
 }

@@ -1,6 +1,8 @@
 // A file revision and its bytes: the checks every reader and the cipher share (fileResolver re-exports them).
 
 export const FILE_CHUNK_BYTES = 512 * 1024
+/** The project a device names for its own store, where it keeps the copies of what it sends (it has no root there). */
+export const DEVICE_STORE = 'device-store'
 
 export interface FileRevision {
   source: 'local' | 'managed-object'
@@ -18,13 +20,18 @@ export interface FileRevision {
   preview?: FilePreview
   /** The device that keeps this file: the one that sent it. */
   host_device_id?: string
+  /** Its project there, or DEVICE_STORE. */
   host_project_id?: string
   host_account_id?: string
+  /**
+   * The absolute root of that project on that device: the file is at `host_root/relative_path`. The server names it only
+   * to the holder's own account; null in the device store, and where it is not known.
+   */
+  host_root?: string | null
   /** That device's name and whether it is online now, as the backend resolved them (readers of other accounts included). */
   host_label?: string | null
   host_online?: boolean
   relative_path?: string
-  temporary_transfer?: boolean
   /**
    * For a folder file: the moment its content last changed, the stamp a writer names to replace it (gugu-dev#1865). An
    * opaque string, never a Date (it is exact to the microsecond).
@@ -69,7 +76,10 @@ function hasLegacyFileReference(revision: FileRevision): boolean {
 function requireLocalFileRevision(revision: FileRevision): void {
   if (!revision.item_id ||
     !revision.host_device_id || !revision.host_project_id || !revision.host_account_id || typeof revision.relative_path !== 'string' || !revision.relative_path ||
-    /(^\/|\/\/|\/$|:|\\|\p{Cc}|(^|\/)\.\.?($|\/))/u.test(revision.relative_path)) throw new Error('Invalid local file revision')
+    /(^\/|\/\/|\/$|:|\\|\p{Cc}|(^|\/)\.\.?($|\/))/u.test(revision.relative_path) ||
+    revision.host_root != null && (revision.host_project_id === DEVICE_STORE || typeof revision.host_root !== 'string' || !/^(\/|[A-Za-z]:[\\/])/.test(revision.host_root))) {
+    throw new Error('Invalid local file revision')
+  }
 }
 
 export function requireFileRevision(revision: FileRevision): void {

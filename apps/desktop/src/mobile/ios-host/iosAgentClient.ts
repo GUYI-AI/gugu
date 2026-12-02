@@ -29,7 +29,7 @@ export type IOSHostChannel =
   | `sessionTimeline.${'sessionsList' | 'sessionOfAgent' | 'sessionCreateOptions' | 'sessionCreateModels'
     | 'sessionSnapshot' | 'sessionAfter' | 'sessionOlder' | 'sessionOptions'
     | 'sessionCreate' | 'sessionSend' | 'sessionRespond' | 'sessionQueue' | 'sessionCancel'
-    | 'sessionSetOption' | 'sessionReloadModel' | 'prefetchFiles'}`
+    | 'sessionSetOption' | 'sessionReloadModel'}`
   | 'sessions.markSessionSeen'
 export type IOSHostReply<T> = { result: T } | { error: { code: string; message: string; admission: 'rejected' | 'uncertain' } }
 export interface IOSAgentClient {

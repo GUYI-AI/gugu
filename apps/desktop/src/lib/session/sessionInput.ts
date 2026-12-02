@@ -5,7 +5,7 @@ import { translateSessionMessage } from '@renderer/localization/locale-store'
 export type SessionInput = {
   id: string; accountId: string; deviceId: string | null; sessionId: string; text: string; createdAt: number
   attachments?: import('@gugu/session-core/session-record/contract').SessionpageSessionSendRequest['attachments']
-  files?: import('@gugu/session-core/session-record/contract').TurnFileRef[]
+  files?: import('@gugu/session-core/session-record/contract').TurnFile[]
   annotations?: import('@gugu/session-core/session-record/contract').SessionpageSessionSendRequest['annotations']
   failure?: SessionInputFailure
   /** Only the receiving boundary can stop automatic recovery: a refused input waits for the person. */

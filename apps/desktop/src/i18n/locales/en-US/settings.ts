@@ -1128,23 +1128,20 @@ export default {
     }
   },
   "fileStorage": {
-    "temporaryRetentionHint": "Files sent from this device stay on it. When someone opens one, a copy is uploaded to the cloud for a while. This is how long that copy stays.",
     "settingsTitle": "Settings",
     "kept": "Files marked “Temporary”",
     "keptHint": "How long files marked “Temporary” stay in the cloud before they are deleted. Files marked “Keep” are not deleted on a schedule; when a large unopened one is removed is shown beside “Kept” above. Applies to files sent from now on.",
-    "dashboard": {"title": "Cloud usage", "total": "You uploaded {{count}} files to the cloud", "files_one": "{{count}} file", "files_other": "{{count}} files", "classes": {"temporary": "Temporary", "kept": "Kept"}, "keptRuleLabel": "How kept files are kept", "keptRule": "Kept files are not deleted on a schedule. A file over {{size}} that nobody has opened for {{days}} days is deleted from the cloud; copies on your machines are not affected, and an image keeps its preview. Files marked “Temporary” are deleted after the period set below.", "keptRuleNoExpiry": "Kept files are not deleted from the cloud. Files marked “Temporary” are deleted after the period set below.", "clean": "Delete from cloud…", "cleanTitle": "Delete these files from the cloud?", "cleanNote": "Only the cloud copy is deleted. Files on your machines stay. People in the group will no longer be able to open these files. This cannot be undone.", "confirmClean": "Delete {{size}}", "cancel": "Cancel", "soonTitle": "Expiring soon", "columns": {"name": "Name", "group": "Group", "size": "Size", "expires": "Deleted in"}, "daysLeft_one": "{{count}} day", "daysLeft_other": "{{count}} days", "today": "Today", "showAll": "Show all {{count}}", "showLess": "Show fewer", "machinesTitle": "On your machines", "machinesNote": "Stored on your machines, not in the cloud", "machineHint": "{{count}} files totaling {{size}}; {{copies}} uploaded to the cloud while others open them.", "machineHintNone": "{{count}} files totaling {{size}}, with none uploaded to the cloud."},
+    "dashboard": {"title": "Cloud usage", "total": "You uploaded {{count}} files to the cloud", "files_one": "{{count}} file", "files_other": "{{count}} files", "classes": {"temporary": "Temporary", "kept": "Kept"}, "keptRuleLabel": "How kept files are kept", "keptRule": "Kept files are not deleted on a schedule. A file over {{size}} that nobody has opened for {{days}} days is deleted from the cloud; copies on your machines are not affected, and an image keeps its preview. Files marked “Temporary” are deleted after the period set below.", "keptRuleNoExpiry": "Kept files are not deleted from the cloud. Files marked “Temporary” are deleted after the period set below.", "clean": "Delete from cloud…", "cleanTitle": "Delete these files from the cloud?", "cleanNote": "Only the cloud copy is deleted. Files on your machines stay. People in the group will no longer be able to open these files. This cannot be undone.", "confirmClean": "Delete {{size}}", "cancel": "Cancel", "soonTitle": "Expiring soon", "columns": {"name": "Name", "group": "Group", "size": "Size", "expires": "Deleted in"}, "daysLeft_one": "{{count}} day", "daysLeft_other": "{{count}} days", "today": "Today", "showAll": "Show all {{count}}", "showLess": "Show fewer", "machinesTitle": "On your machines", "machinesNote": "Stored on your machines, not in the cloud", "machineHint": "{{count}} files totaling {{size}}."},
     "title": "File storage",
     "entryHint": "Where the files you send are kept, and for how long.",
     "files": "Files sent from this device",
     "filesFrom": "Files sent from {{name}}",
     "filesMachine": "Keep on this device",
     "filesCloud": "Upload to the cloud",
-    "filesMachineHint": "Files stay on the device they were sent from. When someone opens one, a copy is uploaded to the cloud for a while. While that device is offline, the file cannot be opened.",
+    "filesMachineHint": "Files stay on the device they were sent from. The first time someone who cannot reach that device opens one, the device uploads it to the cloud, where it then stays. While that device is offline, such a file cannot be opened.",
     "filesCloudHint": "Every file sent from this device is stored in the cloud.",
-    "temporaryRetention": "Cloud copy when others open a file",
     "retry": "Retry",
     "retentions": {
-      "read-once": "Delete after reading",
       "1d": "1 day",
       "7d": "7 days",
       "30d": "30 days"

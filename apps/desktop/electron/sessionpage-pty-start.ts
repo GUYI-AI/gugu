@@ -157,7 +157,7 @@ export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
     knownChatId: string | null | undefined
     messageId: string
     text: string
-    files?: import('@gugu/session-core/session-record/contract').TurnFileRef[]
+    files?: import('@gugu/session-core/session-record/contract').TurnFile[]
     /** gugu-dev#181 派任务:首句落成这个对话里的一张任务卡(task-card-first-turn.ts),❌ 进 agent 私聊。 */
     taskChatId?: string
     projectId: string

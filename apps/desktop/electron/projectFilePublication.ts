@@ -1,15 +1,14 @@
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 import { createHash, randomUUID } from 'node:crypto'
 import { openAsBlob } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { inferDroppedBlobExtension, normalizeDroppedImageBytes } from './sessionpage/host-api/project-files'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { DEVICE_STORE, FILE_CHUNK_BYTES, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { canonicalPath } from '@gugu/session-core/files'
 import { imagePixelSize } from '@gugu/core/shared/imagePixelSize'
 import { readWorkspaceChunk } from './sessionpage/host-api/project-files'
-import { rememberProjectFile } from './sessionpage/sessionpage-project-groups'
+import { rememberProjectFile } from './heldFileRecords'
 import { importProjectFile } from './projectFileImport'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
 import { createLogger } from './lib/logger'
@@ -24,13 +23,7 @@ export type SelectedProjectFile = { name: string; path: string; size: number; co
  * `p_expected_at`, gugu-dev#1865).
  */
 export type ProjectFileReplacement = { itemId: string; expectedAt?: string }
-/**
- * `session`: a session's input attachment (the agent's DM folder). It stays on this device whatever the device's upload
- * setting (owner 10-31: a desktop task's attachments are fetched on demand); the agent works on `path`, never on the copy
- * kept here. `itemId`: the id a new file takes, chosen by the sender beforehand (a new task's first turn names its files
- * before the agent's DM exists).
- */
-export type ProjectFilePublishOptions = { message?: ProjectFileMessage; next?: ProjectFileReplacement; session?: boolean; itemId?: string }
+export type ProjectFilePublishOptions = { message?: ProjectFileMessage; next?: ProjectFileReplacement }
 type Publisher = NonNullable<FilesPlatform['publishFile']>
 type AppUpload = Parameters<Publisher>[1]
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<unknown>
@@ -54,15 +47,17 @@ async function hashImportedCopy(root: string, path: string, file: SelectedProjec
 }
 
 /** `file_device_publish`'s arguments for a hashed copy in the device store; a new item takes a fresh id here. */
-function devicePublishArgs({ chatId, file, parentId, identity, path, sha256, first, pixels, message, next, itemId }: {
+function devicePublishArgs({ chatId, file, parentId, identity, path, sha256, first, pixels, message, next }: {
   chatId: string; file: SelectedProjectFile; parentId: string | null; identity: { deviceId: string }; path: string; sha256: string
   first: { size: number }; pixels: { width: number; height: number } | null
-  message: ProjectFileMessage | undefined; next: ProjectFileReplacement | undefined; itemId: string | undefined
+  message: ProjectFileMessage | undefined; next: ProjectFileReplacement | undefined
 }): Record<string, unknown> {
-  return { p_item: next?.itemId ?? itemId ?? randomUUID(), p_chat: chatId, p_device: identity.deviceId,
+  return { p_item: next?.itemId ?? randomUUID(), p_chat: chatId, p_device: identity.deviceId,
     p_project: DEVICE_STORE, p_path: path, p_sha: sha256, p_size: first.size, p_filename: file.name.split('/').at(-1), p_type: file.contentType, p_parent: parentId,
     ...(pixels ? { p_width: pixels.width, p_height: pixels.height } : {}),
     ...(next?.expectedAt ? { p_expected_at: next.expectedAt } : {}),
+    // The device store has no project root.
+    p_root: null,
     ...(message ? { p_message: message } : {}) }
 }
 
@@ -82,8 +77,7 @@ export function createProjectFilePublisher(deps: {
   preview?(original: Blob, contentType: string, sha256: string): Promise<void>
 }) {
   const publishFile = async (chatId: string, file: SelectedProjectFile, parentId: string | null, actor: string,
-    { message, next, session, itemId }: ProjectFilePublishOptions): Promise<Awaited<ReturnType<Publisher>> & { message?: Record<string, unknown>; path?: string } | null> => {
-    const handed = file.path
+    { message, next }: ProjectFilePublishOptions): Promise<Awaited<ReturnType<Publisher>> & { message?: Record<string, unknown> } | null> => {
     const identity = await deps.identity()
     // The store as its copies are named (links resolved), so a copy's path is relative to it even when the store's own path has a link.
     const root = canonicalPath(await deps.store())
@@ -91,7 +85,7 @@ export function createProjectFilePublisher(deps: {
     file = { ...file, path: await importProjectFile(root, file) }
     const path = relative(root, file.path).split(sep).join('/')
     const { first, pixels, sha256 } = await hashImportedCopy(root, path, file)
-    const receipt = await deps.rpc('file_device_publish', devicePublishArgs({ chatId, file, parentId, identity, path, sha256, first, pixels, message, next, itemId })) as { item_id: string; message?: Record<string, unknown> }
+    const receipt = await deps.rpc('file_device_publish', devicePublishArgs({ chatId, file, parentId, identity, path, sha256, first, pixels, message, next })) as { item_id: string; message?: Record<string, unknown> }
     const sent = receipt.message
     if (message && !sent) throw new Error('Project attachment was not committed')
     const result = await deps.rpc('workspace_get_as', { p_item_id: receipt.item_id, p_as_user_id: actor })
@@ -106,8 +100,7 @@ export function createProjectFilePublisher(deps: {
       void openAsBlob(file.path).then(original => deps.preview!(original, file.contentType, sha256))
         .catch((error: unknown) => createLogger('project-file').warn({ item: row.id, error: String(error) }, 'image preview offer failed'))
     }
-    const published = sent ? { ...row, message: sent } : row
-    return session ? { ...published, path: handed } : published
+    return sent ? { ...row, message: sent } : row
   }
   /**
    * A pasted file, or an App's upload (its bytes, no path — an agent's new text, the new content it wrote), has no
@@ -116,7 +109,7 @@ export function createProjectFilePublisher(deps: {
    */
   const publish = async (chatId: string, upload: AppUpload | SelectedProjectFile, parentId: string | null, actor: string,
     options: ProjectFilePublishOptions = {}) => {
-    if (!options.session && await deps.uploads()) return null
+    if (await deps.uploads()) return null
     const file: SelectedProjectFile = 'bytes' in upload
       ? { name: upload.name, path: '', size: upload.bytes.byteLength, contentType: upload.contentType, data: upload.bytes }
       : upload
@@ -132,21 +125,4 @@ export function createProjectFilePublisher(deps: {
   }
   /** Before a file is chosen to go up (the composer plans its send): this device keeps what it sends. */
   return Object.assign(publish, { async local() { return !await deps.uploads() } })
-}
-
-/**
- * A task attachment that has no file of its own to hand the agent — a paste, or an image the agent cannot read as it is
- * (HEIC/HEIF, turned into PNG here as the old task-attachments path did) — written once, where agents' downloads land. It
- * is the agent's copy; the copy kept in the DM folder is cloned from it when published (`importProjectFile`).
- */
-export async function writeSessionCopy(directory: string, name: string, bytes: Uint8Array, mimeType?: string): Promise<{ path: string; name: string; size: number; mimeType?: string }> {
-  const normalized = await normalizeDroppedImageBytes(bytes, { name, mimeType })
-  const declared = inferDroppedBlobExtension(name, mimeType)
-  const converted = !!normalized.ext && normalized.ext !== declared
-  const named = converted ? `${name.replace(/\.[^.]+$/, '')}${normalized.ext}` : name
-  const target = await requireAgentFileAccess(join(directory, randomUUID()))
-  await mkdir(target, { recursive: true, mode: 0o700 })
-  const path = await requireAgentFileAccess(join(target, sanitizeRemoteFileName(named)))
-  await writeFile(path, normalized.bytes, { mode: 0o600 })
-  return { path, name: named, size: normalized.bytes.byteLength, mimeType: converted ? 'image/png' : mimeType }
 }

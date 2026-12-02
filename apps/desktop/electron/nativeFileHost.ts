@@ -19,9 +19,8 @@ type NativeFileHostDependencies = {
   openPath(path: string): Promise<string>
   published(directory: string): void
   maxBytes?: number
-  publish?(chatId: string, file: SelectedProjectFile, owner: string, message?: ProjectFileMessage, session?: { itemId?: string }): Promise<unknown>
+  publish?(chatId: string, file: SelectedProjectFile, owner: string, message?: ProjectFileMessage): Promise<unknown>
   /** A task attachment's own copy for the agent (`writeTaskCopy`): its path. */
-  sessionCopy?(name: string, bytes: Uint8Array, mimeType?: string): Promise<{ path: string; name: string; size: number; mimeType?: string }>
   /** This device keeps what it sends (its own file storage setting, read now): the composer plans a send by it. */
   publication?(): Promise<boolean>
   /** This machine's bytes of a sha (`desktopFileAccess.here`), held until disposed: asked only for a read already authorized. */
@@ -150,28 +149,19 @@ class NativeFileCapabilities {
 
   /**
    * With `file`: publish it from this device, or null when this device uploads what it sends. Without: whether this device
-   * keeps what it sends (`publication`). `session`: a session's input attachment (`ProjectFilePublishOptions.session`).
+   * keeps what it sends (`publication`).
    */
-  async publish(scope: number, request: { chatId: string; file?: SelectedProjectFile; message?: ProjectFileMessage; session?: boolean; itemId?: string }) {
+  async publish(scope: number, request: { chatId: string; file?: SelectedProjectFile; message?: ProjectFileMessage }) {
     const { deps } = this
     const epoch = this.epochOf(scope)
     const owner = await deps.owner()
     if (!owner || !deps.publish || !request.file && !deps.publication) throw new Error('File publisher is unavailable')
     await this.check(scope, owner, epoch)
     const row = request.file
-      ? await deps.publish(request.chatId, request.file, owner, request.message, request.session === true ? { itemId: request.itemId } : undefined)
+      ? await deps.publish(request.chatId, request.file, owner, request.message)
       : await deps.publication!()
     await this.check(scope, owner, epoch)
     return row
-  }
-
-  async sessionCopy(scope: number, request: { name: string; data: ArrayBuffer; mimeType?: string }) {
-    const { deps } = this
-    const epoch = this.epochOf(scope)
-    const owner = await deps.owner()
-    if (!owner || !deps.sessionCopy) throw new Error('File publisher is unavailable')
-    await this.check(scope, owner, epoch)
-    return deps.sessionCopy(request.name, new Uint8Array(request.data), request.mimeType)
   }
 
   async ownerChanged(owner: string | null): Promise<void> {
@@ -427,7 +417,6 @@ export function createNativeFileHost(deps: NativeFileHostDependencies) {
     drop: host.drop.bind(host),
     attachment: host.attachment.bind(host),
     publish: host.publish.bind(host),
-    sessionCopy: host.sessionCopy.bind(host),
     ownerChanged: host.ownerChanged.bind(host),
     read: host.read.bind(host),
     stage: host.stage.bind(host),
@@ -447,9 +436,6 @@ export function registerNativeFileIpc(ipc: IpcMain, host: ReturnType<typeof crea
     }
     return id
   }
-  ipc.handle('files:task-copy', async (event, row: Parameters<typeof host.sessionCopy>[1]) => {
-    try { return await host.sessionCopy(scope(event), row) } catch (error) { warn(error); throw error }
-  })
   ipc.handle('files:publish', async (event, row: Parameters<typeof host.publish>[1]) => {
     try { return await host.publish(scope(event), row) } catch (error) { warn(error); throw error }
   })

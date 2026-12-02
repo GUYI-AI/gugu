@@ -5,7 +5,7 @@ import { receivePhoneDeviceFile } from '../../desktop/shared/phone-device-file.t
 import { commitAttachment, declareAttachment, finishDeclaredAttachment } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 import { groupFileLink, parseConversationLink, parseGroupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
 import { readDocumentNow } from '../../desktop/src/session/shared/extensions/chat-folder-text.ts'
-import { attachmentFolderLine, turnAttachmentText } from '../../../packages/core/src/shared/attachmentFolderLine.ts'
+import { attachmentFolderLine } from '../../../packages/core/src/shared/attachmentFolderLine.ts'
 import { createNodeFileResolver, saveFileHandle } from '../../../packages/core/src/local/files/fileSnapshots.ts'
 import { resolveAttachmentMimeType } from '../../../packages/core/src/shared/imageMime.mjs'
 import { phoneArtifactListTool, phoneTextFileTool } from './phone-agent-file-read.mjs'
@@ -24,82 +24,6 @@ export async function registerArtifact({ store, agent, file, groups }) {
   await store.save()
   const { permissionRequirements: _privateProof, ...shown } = file
   return { ...shown, artifact_id: id }
-}
-
-function requireTurnFileDigest(ref, digests) {
-  const expected = digests?.find(value => value.itemId === ref.itemId)
-  if (!expected) throw new Error('The original first-input file digest is missing')
-  return expected
-}
-
-function verifyTurnFileDigest(expected, actual) {
-  if (actual.sha256 !== expected.sha256 || actual.sizeBytes !== expected.sizeBytes) throw new Error('The first-input attachment bytes changed')
-}
-
-function verifyTurnFilePlacement(full, store, agent, ref) {
-  const revision = full.revision
-  if (full.reader.accountId !== store.state.ownerId || full.reader.actorId !== agent.agentUserId
-    || revision.chat_id !== agent.chatId || revision.item_id !== ref.itemId) throw new Error('The placed file does not belong to this task DM')
-  return revision
-}
-
-/**
- * A task turn's attachments on a phone that hosts its agent (P3): files of the agent's DM folder, placed there by the owner — read as the agent (like any file it reads), fetched into this agent's downloads, registered as its artifacts, and read in the same lines
- * as a desktop agent reads them (`attachmentLocationLines`). The phone's prompt is text: an image is its path.
- */
-export function phoneTurnFiles({ store, cloud, warn = console.warn }) {
-  const files = createNodeFileResolver(join(store.directory, 'file-cache'), () => cloud.attachmentEndpoint())
-  const cached = new Map()
-  const keyOf = (agent, ref) => JSON.stringify([agent.sessionId, ref.itemId])
-  const localPathOf = async (agent, ref, signal) => {
-    const key = keyOf(agent, ref)
-    const saved = cached.get(key)
-    if (saved && (await stat(saved).catch(() => null))?.isFile()) return saved
-    cached.delete(key)
-    const full = await files({ item_id: ref.itemId }, { accountId: store.state.ownerId, actorId: agent.agentUserId }, { signal })
-    if (full.status !== 'ready') throw new Error('File is no longer available')
-    const file = await saveFileHandle(full, join(store.directory, 'downloads', agent.sessionId), ref.name)
-    const artifact = await registerArtifact({ store, agent, groups: [], file: { file_path: file.file_path, name: file.file_name, size: file.size_bytes, sha256: file.sha256, mime_type: file.content_type } })
-    cached.set(key, artifact.file_path)
-    return artifact.file_path
-  }
-  const turn = async (agent, refs, signal, options = {}) => {
-    const parts = []
-    for (const ref of refs) {
-      let localPath = null
-      try {
-        if (options.requireComplete) {
-          const expected = requireTurnFileDigest(ref, options.expectedFileDigests)
-          const actual = await turn.placementFact(agent, ref, signal)
-          verifyTurnFileDigest(expected, actual)
-        }
-        localPath = await localPathOf(agent, ref, signal)
-      } catch (error) {
-        if (options.requireComplete) throw error
-        warn(`Task attachment could not be saved: sessionId=${agent.sessionId} itemId=${ref.itemId} reason=${error instanceof Error ? error.message : String(error)}`)
-      }
-      parts.push(turnAttachmentText(ref, localPath ? { localPath } : null))
-    }
-    return { text: parts.join('\n\n') }
-  }
-  turn.prefetch = (agent, refs, signal) => Promise.all(refs.map(async ref => {
-    try { await localPathOf(agent, ref, signal); return { itemId: ref.itemId, ok: true } }
-    catch (error) { return { itemId: ref.itemId, ok: false, error: error instanceof Error ? error.message : String(error), code: error?.code } }
-  }))
-  turn.placementFact = async (agent, ref, signal) => {
-    const full = await files({ item_id: ref.itemId }, { accountId: store.state.ownerId, actorId: agent.agentUserId }, { signal })
-    if (full.status !== 'ready') throw new Error('The placed file is not available yet')
-    try {
-      const revision = verifyTurnFilePlacement(full, store, agent, ref)
-      const saved = await saveFileHandle(full, join(store.directory, 'downloads', agent.sessionId), ref.name)
-      const artifact = await registerArtifact({ store, agent, groups: [], file: {
-        file_path: saved.file_path, name: saved.file_name, size: saved.size_bytes, sha256: saved.sha256, mime_type: saved.content_type,
-      } })
-      cached.set(keyOf(agent, ref), artifact.file_path)
-      return { agentUserId: agent.agentUserId, chatId: revision.chat_id, itemId: revision.item_id, sizeBytes: saved.size_bytes, sha256: saved.sha256 }
-    } finally { await full.dispose() }
-  }
-  return turn
 }
 
 /** Media bytes stay between native and Node. Pi sees a complete private artifact, never a base64 string. */

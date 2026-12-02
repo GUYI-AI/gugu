@@ -471,22 +471,7 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/session-timeline/creation-attachment-host.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/session-timeline/creation-attachment-recovery.ts",
-    "count": 2
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/electron/session/main/core/session-timeline/record-timeline.ts",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/electron/session/main/core/session-timeline/turn-files.ts",
     "count": 1
   },
   {
@@ -2248,11 +2233,6 @@
     "rule": "test-tmp-path",
     "file": "tests/unit/desktop/electron/sshLink.test.ts",
     "count": 2
-  },
-  {
-    "rule": "test-tmp-path",
-    "file": "tests/unit/desktop/lib/sessionAttachmentPlacement.test.ts",
-    "count": 1
   },
   {
     "rule": "test-tmp-path",

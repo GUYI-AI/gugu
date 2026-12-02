@@ -421,7 +421,7 @@ export async function withEmdashMcpInjection<T extends { input: { sessionId: str
   facts: SessionInjectionFacts,
   identity: EmdashSessionIdentity | null,
   firstTurnText?: string,
-  firstTurnFiles?: import('@gugu/session-core/session-record/contract').TurnFileRef[],
+  firstTurnFiles?: import('@gugu/session-core/session-record/contract').TurnFile[],
   applyMaterialization?: import('../emdash-mcp-injector').ApplyAcpMaterialization,
 ): Promise<{
   command: T;

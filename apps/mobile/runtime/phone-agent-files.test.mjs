@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { openPhoneAgentStore } from './phone-agent-store.mjs'
-import { receivePhoneArtifact, phoneFileTools, phoneTurnFiles, registerArtifact } from './phone-agent-files.mjs'
+import { receivePhoneArtifact, phoneFileTools, registerArtifact } from './phone-agent-files.mjs'
 import { drawImagePreviews } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 
 // agent.mjs registers the phone's preview drawer at start; this one never finishes a preview, so only the send's own requests are seen.
@@ -18,75 +18,6 @@ const proof = { permissions: ['READ_MEDIA_IMAGES'], mediaRefs: [{ kind: 'image',
 const bytes = Buffer.from('phone media bytes must not become model text')
 const chunk = { phone_file_chunk: { offset: 0, total_size: bytes.length, version: 'v1', name: 'image.jpg', mime_type: 'image/jpeg', data_base64: bytes.toString('base64'), eof: true } }
 const json = (value) => new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } })
-
-test('turn prefetch registers the canonical artifact path and sends the same file without another request', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'gugu-phone-turn-'))
-  try {
-    await mkdir(join(root, 'actual'))
-    await symlink(join(root, 'actual'), join(root, 'alias'))
-    const store = { directory: join(root, 'alias'), state: { ownerId, artifacts: {} }, save: async () => {} }
-    const ref = { itemId: 'f8928aa1-88d0-4709-a62b-111c8f93090a', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: bytes.length }
-    const revision = { source: 'managed-object', item_id: ref.itemId, file_name: ref.name, content_type: ref.mimeType,
-      size_bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
-    const routes = []
-    const turn = phoneTurnFiles({ store, cloud: { attachmentEndpoint: async () => ({ supabaseUrl: 'https://files.invalid', anonKey: 'public', token: 'test',
-      fetch: async url => {
-        routes.push(String(url))
-        if (String(url).endsWith('/file-resolve')) return json({ status: 'ready', ...revision })
-        if (String(url).endsWith('/file-download')) return json({ status: 'ready', url: 'https://objects.invalid/file', download_id: 'file', size_bytes: bytes.length, sha256: revision.sha256 })
-        if (String(url) === 'https://objects.invalid/file') return new Response(bytes)
-        throw new Error('Unexpected file request')
-      } }) } })
-    assert.deepEqual(await turn.prefetch(agent, [ref]), [{ itemId: ref.itemId, ok: true }])
-    const requests = routes.length, artifact = Object.values(store.state.artifacts)[0]
-    assert.equal(artifact.file_path, await realpath(artifact.file_path))
-    assert.equal(artifact.file_path.includes('/alias/'), false)
-    assert.equal((await turn(agent, [ref])).text.includes(artifact.file_path), true)
-    assert.equal(routes.length, requests)
-    assert.deepEqual(await readFile(artifact.file_path), bytes)
-    await writeFile(artifact.file_path, 'edited by agent A')
-    const other = { ...agent, sessionId: '11111111-1111-4111-8111-111111111111' }
-    const next = await turn(other, [ref])
-    assert.doesNotMatch(next.text, /not saved/)
-    assert.equal((await readFile(artifact.file_path)).toString(), 'edited by agent A')
-    const otherArtifact = Object.values(store.state.artifacts).find(row => row.sessionId === other.sessionId)
-    assert.notEqual(otherArtifact.file_path, artifact.file_path)
-    await rm(otherArtifact.file_path)
-    const beforeRetry = routes.length
-    assert.doesNotMatch((await turn(other, [ref])).text, /not saved/)
-    assert.equal(routes.length > beforeRetry, true)
-    assert.deepEqual(await readFile(otherArtifact.file_path), bytes)
-  } finally {
-    console.log('Removing own phone turn fixture:', root)
-    assert.equal(root.startsWith(join(tmpdir(), 'gugu-phone-turn-')), true)
-    await rm(root, { recursive: true, force: true })
-  }
-})
-
-test('a strict first input rejects a missing digest before file access; ordinary input keeps the file link', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'gugu-phone-turn-'))
-  try {
-    const store = { directory: root, state: { ownerId, artifacts: {} }, save: async () => {} }
-    const ref = { itemId: 'f8928aa1-88d0-4709-a62b-111c8f93090a', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 1 }
-    const warnings = []
-    let endpointReads = 0
-    const cloud = { attachmentEndpoint: async () => {
-      endpointReads++
-      return { supabaseUrl: 'https://files.invalid', anonKey: 'public', token: 'test', fetch: async () => json({ status: 'gone', sha256: null }) }
-    } }
-    const turn = phoneTurnFiles({ store, cloud, warn: message => warnings.push(message) })
-    await assert.rejects(turn(agent, [ref], undefined, { requireComplete: true }), /original first-input file digest is missing/)
-    assert.equal(endpointReads, 0)
-    assert.deepEqual(warnings, [])
-    const ordinary = await turn(agent, [ref])
-    assert.match(ordinary.text, /Not on this computer/)
-    assert.ok(ordinary.text.includes(`download_file {file: "gugu-file://${ref.itemId}"}`))
-    assert.equal(endpointReads, 1)
-    assert.equal(warnings.length, 1)
-    assert.match(warnings[0], /Task attachment could not be saved/)
-    assert.deepEqual(store.state.artifacts, {})
-  } finally { await rm(root, { recursive: true, force: true }) }
-})
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'gugu-phone-file-'))

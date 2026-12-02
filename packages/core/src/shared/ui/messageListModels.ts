@@ -56,9 +56,9 @@ function sameRevisionContent(a: FileRevision, b: FileRevision): boolean {
 function sameFileRevision(a: FileRevision, b: FileRevision): boolean {
   if (a === b) return true
   return a.source === b.source && a.item_id === b.item_id && a.chat_id === b.chat_id
-    && sameRevisionContent(a, b) && a.host_device_id === b.host_device_id && a.host_project_id === b.host_project_id
+    && sameRevisionContent(a, b) && a.host_device_id === b.host_device_id && a.host_project_id === b.host_project_id && a.host_root === b.host_root
     && a.host_account_id === b.host_account_id && a.host_label === b.host_label && a.host_online === b.host_online
-    && a.relative_path === b.relative_path && a.temporary_transfer === b.temporary_transfer
+    && a.relative_path === b.relative_path
     && sameWorkspace(a.workspace, b.workspace) && sameLegacyObject(a.legacy_object, b.legacy_object)
 }
 

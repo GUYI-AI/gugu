@@ -2,7 +2,7 @@ import { requireAgentFileAccess, requireAgentFileTreeAccess } from '../state/age
 import { constants, openAsBlob, createReadStream } from 'node:fs'
 import { chmod, copyFile, link, mkdir, mkdtemp, open, readdir, readFile, rename, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import type { FileSink } from '../../shared/fileCipher'
+import type { FileSink } from '../../shared/fileDigest'
 import { FILE_CHUNK_BYTES, FileIntegrityError, requireFileRange, requireFileRevision } from '../../shared/fileResolver'
 import type { FileChunkCache } from '../../shared/fileCache'
 import { byteBudget, trimToBytes, type BudgetRole } from '../../shared/byteBudget'
@@ -642,7 +642,7 @@ export async function storeBytes(guguHome: string, sha256: string, name: string,
 export async function storeFileBytes(directory: string, sha256: string, name: string, contentType: string, bytes: Pick<FileBytes, 'size' | 'read'>): Promise<void> {
   const revision = { source: 'managed-object' as const, file_name: name, content_type: contentType || 'application/octet-stream', size_bytes: bytes.size, sha256 }
   const source = async () => ({ size: bytes.size, read: bytes.read, dispose: async () => {} })
-  const save = createFileSaver({ local: async () => null, metadata: async () => ({ status: 'ready', revision }), managed: source, ssh: async () => null, temporary: source })
+  const save = createFileSaver({ local: async () => null, metadata: async () => ({ status: 'ready', revision }), managed: source, ssh: async () => null })
   // The saver consumes these local bytes; its ref is a placeholder, never a cloud read or authorization.
   await save(revision, { ref: { message_id: sha256 }, actor: { accountId: 'local', actorId: 'local' } }, directory, name, true)
 }

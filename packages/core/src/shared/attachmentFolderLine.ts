@@ -25,32 +25,31 @@ export function attachmentFolderLine(itemId: string, read?: { stamp?: string; re
 }
 
 /**
- * Where an attachment's bytes are, for its agent: already on this computer (a path), to be fetched (download_file's one
- * argument: the folder file's link, or the message's link for bytes kept outside the folder, as a whisper's), or deleted.
+ * Where an attachment's bytes are, for its agent: to be fetched (download_file's one argument: the folder file's link, or
+ * the message's link for bytes kept outside the folder, as a whisper's), or deleted.
  */
-export type AttachmentWhere = { localPath: string; readOnly?: boolean } | { fetch: string } | 'gone'
+export type AttachmentWhere = { fetch: string } | 'gone'
 
 /** What a shared read-only copy (this machine's file store) asks of whoever holds its path. */
 export const SHARED_READ_ONLY_COPY = 'shared read-only copy: to change it, copy it to a file of your own; do not change its permissions'
 
 /**
  * The lines after an attachment's head: the folder file, then where its bytes are. One format for an attachment message
- * delivered from a chat and a task turn's attachment (P3): an agent cannot tell which door a file came through.
+ * delivered from a chat and a session turn's file (P3): an agent cannot tell which door a file came through.
  * `where` null: nothing to say (an old URL attachment, whose body carries its link).
  */
 export function attachmentLocationLines(itemId: string | null, where: AttachmentWhere | null): string {
   const folder = itemId ? `\n${attachmentFolderLine(itemId)}` : ''
   if (!where) return folder
   if (where === 'gone') return `${folder}\n[Deleted: there are no bytes to fetch]`
-  if ('localPath' in where) return `${folder}\n[File at local path: ${where.localPath}${where.readOnly ? ` (${SHARED_READ_ONLY_COPY})` : ''}]`
   return `${folder}\n[Not on this computer. To read or change it: download_file {file: "${where.fetch}"}]`
 }
 
 /**
- * A task turn's attachment as its agent reads it (P3) — head, folder file, and its local path or how to fetch it, as a
- * delivered attachment reads.
+ * What an agent reads of a file sent with a session turn: the attachment's head and lines as a chat delivers an
+ * attachment message (`attachmentEnvelope`, then `attachmentLocationLines` with the folder file's link to fetch), so an
+ * agent cannot tell which door a file came through.
  */
-export function turnAttachmentText(file: { itemId: string; name: string; mimeType: string; sizeBytes: number }, local: { localPath: string; readOnly?: boolean } | null): string {
-  const head = file.mimeType.startsWith('image/') ? `[Image attached: ${file.name}]` : attachmentEnvelope(file.name, file.sizeBytes, file.mimeType)
-  return `${head}${attachmentLocationLines(file.itemId, local ?? { fetch: groupFileLink(file.itemId) })}`
+export function attachmentPromptText(file: { itemId: string; name: string; mimeType: string; sizeBytes: number }): string {
+  return `${attachmentEnvelope(file.name, file.sizeBytes, file.mimeType)}${attachmentLocationLines(file.itemId, { fetch: groupFileLink(file.itemId) })}`
 }

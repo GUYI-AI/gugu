@@ -13,8 +13,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFileResolver, FileIntegrityError, FileReadRevokedError, isFileReadRefusal, MissingFileObjectError, type FileMetadata, type FileProviders, type FileRevision } from '../../../../packages/core/src/shared/fileResolver'
-import { ciphertextSize, copyVerifiedFile, createFileKey, transformFile } from '../../../../packages/core/src/shared/fileCipher'
-import { createProjectTransferHost } from '../../../../apps/desktop/electron/projectFileTransferHost'
+import { copyVerifiedFile } from '../../../../packages/core/src/shared/fileDigest'
 import { createFileChunkCache, createFileSink } from '../../../../apps/desktop/electron/fileSnapshot'
 import { createFileCache, createNodeFileResolver, saveFileHandle, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
 import { createProjectFileReader, localProjectFileProvider, openProjectFileSource } from '../../../../apps/desktop/electron/projectFileHost'
@@ -22,7 +21,7 @@ import { ownSshFileProvider } from '../../../../apps/desktop/electron/projectFil
 import { createDesktopFileAccess } from '../../../../apps/desktop/electron/desktopFileAccess'
 import { deviceFile, writeDeviceIdCache } from '@gugu/core/cloud/deviceRuntime'
 import type { SettingsTableClient } from '@gugu/core/cloud/userSettings'
-import { forgetProjectGroupId, readProjectFile, rememberProjectFile, rememberProjectGroupId } from '../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups'
+import { readProjectFile, rememberProjectFile } from '../../../../apps/desktop/electron/heldFileRecords'
 
 const { __actualRename: actualRename } = await import('node:fs/promises') as unknown as { __actualRename: (from: string, to: string) => Promise<void> }
 let home: string, root: string, tempRoot: string, env: NodeJS.ProcessEnv
@@ -34,7 +33,10 @@ const dbRecord = async () => revision
 const actor = { accountId: 'owner', actorId: 'owner' }
 const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 const identity = async () => ({ accountId, deviceId: 'host-device' })
-const reader = () => createProjectFileReader({ identity, root: async id => id === 'project' ? root : null, env, later: dbRecord })
+/** This device's own store: the fixture's file is in its project's root (`host_root`), not here. */
+const store = async () => join(home, 'project-files')
+const reader = () => createProjectFileReader({ identity, store, env, later: dbRecord })
+const heldFiles = () => join(home, 'held-files.json')
 /** A desktop that never sends in this test: its settings are never read. */
 const noSettings = () => { throw new Error('Settings must remain unread') }
 /** The account's settings row as the identity schema answers it, read once per send (`reads`). */
@@ -339,49 +341,60 @@ describe('downloads consume one file and leave no cached chunks behind', () => {
     expect(await chunksLeft()).toEqual([])
   })
 
-  it.each([false, true])('authenticates encrypted downloads before publishing, including revoked access=%s', async revoked => {
-    const stored = { ...revision, temporary_transfer: true }, key = await createFileKey(), chunks: Uint8Array[] = []
-    const source = { size: bytes.length, read: async (offset: number, length: number) => bytes.subarray(offset, offset + length), dispose: async () => {} }
-    const encrypted = await transformFile({ direction: 'encrypt', revision: stored, source, key, sink: {
-      write: async chunk => { chunks.push(chunk) }, abort: async () => {},
-      commit: async () => ({ size: ciphertextSize(bytes.length), read: async () => new Uint8Array(), dispose: async () => {} }),
-    } })
-    const cipher = Buffer.concat(chunks), destination = join(home, 'attachments', revision.sha256!), routes: string[] = []
-    let resolutions = 0
-    const fetcher = vi.fn(async (url: RequestInfo | URL) => {
+  /** A file kept on a device this reader cannot read it on: the server answers the ask (`file_upload_request`) with `asked`. */
+  const keptElsewhere = (asked: Record<string, unknown>) => {
+    const kept = { ...revision, host_label: 'Studio', host_online: true }, stored = { ...revision, source: 'managed-object' as const }
+    const routes: string[] = []
+    let uploaded = false
+    const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const route = String(url).split('/').at(-1)!
       routes.push(route)
-      if (route === 'file-resolve') {
-        if (++resolutions === 2) {
-          expect((await readdir(destination)).every(name => name.endsWith('.part'))).toBe(true)
-          if (revoked) return Response.json({ error: 'denied', message: 'Access revoked' }, { status: 403 })
-        }
-        return Response.json({ status: 'ready', ...stored })
+      if (route === 'file-resolve') return Response.json({ status: 'ready', ...(uploaded ? stored : kept) })
+      if (route === 'file_upload_request') {
+        expect(String(url)).toBe('https://files.invalid/rest/v1/rpc/file_upload_request')
+        expect(new Headers(init?.headers).get('content-profile')).toBe('chat')
+        expect(JSON.parse(String(init?.body))).toEqual({ p_ref: ref, p_as: 'someone' })
+        // The holder's upload lands while the reader waits: the server names the file as a stored object from now on.
+        uploaded = asked.status === 'requested'
+        return Response.json(asked)
       }
-      if (route === 'file-request') return Response.json({ status: 'ready', transfer_status: 'ready' })
-      if (route === 'file-download') return Response.json({ status: 'ready', url: 'https://objects.invalid/encrypted', size_bytes: cipher.length,
-        sha256: stored.sha256, download_id: 'encrypted', ciphertext_bytes: cipher.length, ciphertext_sha256: encrypted.ciphertextSha256,
-        codec: 'secretstream-v1', key: Buffer.from(key).toString('base64') })
-      if (route === 'encrypted') return new Response(cipher)
-      if (route === 'file-read-complete') return Response.json({ status: 'ready' })
-      throw new Error('Unexpected file request')
+      if (route === 'file-download') return Response.json({ status: 'ready', url: 'https://objects.invalid/file', size_bytes: stored.size_bytes, sha256: stored.sha256, download_id: 'download' })
+      if (String(url) === 'https://objects.invalid/file') return new Response(bytes)
+      throw new Error(`Unexpected file request ${url}`)
     })
     const resolve = createNodeFileResolver(tempRoot, async () => ({ supabaseUrl: 'https://files.invalid', anonKey: 'public', token: 'test', fetch: fetcher as typeof fetch }))
-    const file = await resolve(ref, actor)
+    return { resolve: () => resolve(ref, { accountId: 'someone', actorId: 'someone' }), routes }
+  }
+  it('a file kept on a device this reader cannot reach is asked for once, then read as the object its device stored', async () => {
+    const { resolve, routes } = keptElsewhere({ status: 'requested' })
+    const file = await resolve()
     if (file.status !== 'ready') throw new Error('Missing fixture')
-    try {
-      const saving = saveFileHandle(file, join(home, 'attachments'), 'file.bin')
-      if (revoked) {
-        await expect(saving).rejects.toThrow('Access revoked')
-        expect(await stat(destination).catch(() => null)).toBeNull()
-        expect(routes).not.toContain('file-read-complete')
-      } else {
-        expect(await readFile((await saving).file_path)).toEqual(bytes)
-        expect(await readdir(destination)).toEqual(['file.bin'])
-        expect(routes).toContain('file-read-complete')
-      }
-      expect(await chunksLeft()).toEqual([])
-    } finally { key.fill(0) }
+    const saved = await saveFileHandle(file, join(home, 'attachments'), 'file.bin')
+    expect(digest(await readFile(saved.file_path))).toBe(revision.sha256)
+    expect(routes.filter(route => route === 'file_upload_request')).toHaveLength(1)
+    expect(routes.indexOf('file-download')).toBeGreaterThan(routes.indexOf('file_upload_request'))
+    expect(await chunksLeft()).toEqual([])
+  })
+  it('a file too large to upload is refused loudly with the server\'s code, and nothing is read', async () => {
+    const fetcher = vi.fn(async (url: RequestInfo | URL) => {
+      const route = String(url).split('/').at(-1)!
+      if (route === 'file-resolve') return Response.json({ status: 'ready', ...revision })
+      if (route === 'file_upload_request') return Response.json({ code: 'P0001', message: 'File is 700001 bytes; an upload carries at most 1024 bytes', hint: 'file_transfer_too_large' }, { status: 400 })
+      throw new Error(`Unexpected file request ${url}`)
+    })
+    const resolve = createNodeFileResolver(tempRoot, async () => ({ supabaseUrl: 'https://files.invalid', anonKey: 'public', token: 'test', fetch: fetcher as typeof fetch }))
+    const file = await resolve(ref, { accountId: 'someone', actorId: 'someone' })
+    if (file.status !== 'ready') throw new Error('Missing fixture')
+    await expect(saveFileHandle(file, join(home, 'attachments'), 'file.bin')).rejects.toMatchObject({ code: 'file_transfer_too_large', message: 'File is 700001 bytes; an upload carries at most 1024 bytes' })
+    expect(fetcher.mock.calls.map(([url]) => String(url).split('/').at(-1))).not.toContain('file-download')
+  })
+  it('a file kept on a device that is offline is said so, naming the device, and nothing is read', async () => {
+    const { resolve, routes } = keptElsewhere({ status: 'offline', host_label: 'Studio' })
+    const file = await resolve()
+    if (file.status !== 'ready') throw new Error('Missing fixture')
+    await expect(saveFileHandle(file, join(home, 'attachments'), 'file.bin')).rejects.toMatchObject({ message: 'The file is on Studio, which is offline.', code: 'host_offline' })
+    expect(routes).not.toContain('file-download')
+    expect(await stat(join(home, 'attachments', revision.sha256!)).catch(() => null)).toBeNull()
   })
 
   it('removes the partial when cancellation arrives during the object read', async () => {
@@ -404,8 +417,7 @@ beforeEach(async () => {
   root = join(home, 'project'); tempRoot = join(home, 'snapshots')
   env = { GUGU_HOME: home }; accountId = 'owner'
   await mkdir(root); await writeFile(join(root, 'file.bin'), bytes)
-  revision = { source: 'local', item_id: 'item', chat_id: 'group', file_name: 'file.bin', content_type: 'application/octet-stream', size_bytes: bytes.length, sha256: digest(bytes), host_account_id: 'owner', host_device_id: 'host-device', host_project_id: 'project', relative_path: 'file.bin' }
-  await rememberProjectGroupId('project', 'group', 'owner', env)
+  revision = { source: 'local', item_id: 'item', chat_id: 'group', file_name: 'file.bin', content_type: 'application/octet-stream', size_bytes: bytes.length, sha256: digest(bytes), host_account_id: 'owner', host_device_id: 'host-device', host_project_id: 'project', host_root: root, relative_path: 'file.bin' }
   await rememberProjectFile(revision, 'owner', env)
 })
 afterEach(async () => {
@@ -415,54 +427,46 @@ afterEach(async () => {
   await rm(path, { recursive: true, force: true })
 })
 
-describe('account/project revision cache', () => {
-  it('stores no absolute root and partitions account, device and binding', async () => {
+describe('this device\'s held file records', () => {
+  it('partitions account and device, and keep no project or group: a file is where its record says', async () => {
     expect(await readProjectFile(ref, 'owner', 'host-device', env)).toEqual(revision)
     for (const [owner, device] of [['other', 'host-device'], ['owner', 'other-device']] as const) {
       expect(await readProjectFile(ref, owner, device, env)).toBeNull()
     }
-    const mapping = await readFile(join(home, 'taskpage-project-groups.json'), 'utf8')
-    expect(mapping).not.toContain(root)
-    await rememberProjectGroupId('project', 'other-group', 'owner', env)
-    expect(await readProjectFile(ref, 'owner', 'host-device', env)).toBeNull()
+    expect(JSON.parse(await readFile(heldFiles(), 'utf8'))).toEqual({ owner: { item: revision } })
+    await expect(stat(join(home, 'taskpage-project-groups.json'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
-  it('serializes concurrent cache writes with group writes; an unbound project holds nothing', async () => {
+  it('serializes concurrent cache writes', async () => {
     await Promise.all(Array.from({ length: 4 }, (_, n) => rememberProjectFile({ ...revision, item_id: `item-${n}` }, 'owner', env)))
     for (let n = 0; n < 4; n++) expect(await readProjectFile({ item_id: `item-${n}` }, 'owner', 'host-device', env)).not.toBeNull()
-    await forgetProjectGroupId('project', 'owner', env)
-    expect(await readProjectFile(ref, 'owner', 'host-device', env)).toBeNull()
   })
   it.each(['../secret', '/absolute', 'file/../secret', 'C:\\secret', 'a\u0000b'])('rejects unsafe path %j at publication and cache read', async relative_path => {
     await expect(rememberProjectFile({ ...revision, relative_path }, 'owner', env)).rejects.toThrow()
-    const path = join(home, 'taskpage-project-groups.json')
-    const mapping = JSON.parse(await readFile(path, 'utf8'))
-    mapping.files.owner.item.relative_path = relative_path
-    await writeFile(path, JSON.stringify(mapping))
+    const records = JSON.parse(await readFile(heldFiles(), 'utf8'))
+    records.owner.item.relative_path = relative_path
+    await writeFile(heldFiles(), JSON.stringify(records))
     await expect(readProjectFile(ref, 'owner', 'host-device', env)).rejects.toThrow('Invalid local file revision')
   })
-  it('does not admit an unbound or foreign-owner revision', async () => {
+  it.each(['project', '../project', ''])('rejects a root that is not absolute (%j)', async host_root => {
+    await expect(rememberProjectFile({ ...revision, host_root }, 'owner', env)).rejects.toThrow('Invalid local file revision')
+  })
+  it('a file in the device store has no root; one in a project whose root is not known is not read, said so', async () => {
+    await expect(rememberProjectFile({ ...revision, host_project_id: 'device-store' }, 'owner', env)).rejects.toThrow('Invalid local file revision')
+    revision = { ...revision, host_root: null }
+    await expect(reader()({ ref, offset: 0, length: 0 }, 'owner')).rejects.toThrow('root of this file\'s project on this device is not known')
+  })
+  it('does not admit a foreign-owner revision or one of no chat', async () => {
     await expect(rememberProjectFile({ ...revision, host_account_id: 'other' }, 'owner', env)).rejects.toThrow()
-    await expect(rememberProjectFile({ ...revision, chat_id: 'other' }, 'owner', env)).rejects.toThrow('binding changed')
     await expect(rememberProjectFile({ ...revision, chat_id: undefined }, 'owner', env)).rejects.toThrow()
   })
 })
 
 describe('the database\'s record decides what this device holds', () => {
-  // Audit item 5: project_remove_device then project_restore_device ("Keeps files"). Files this device sent before stay
-  // readable by the other members: unlinking only makes them unreadable while the project is not bound to the chat.
-  it('remove then restore: a file this device sent is readable again, by the database\'s record and from the cache alone', async () => {
+  it('the cache is rebuildable: without it the database\'s record answers, and is cached again', async () => {
     const record = vi.fn(async () => revision)
-    await forgetProjectGroupId('project', 'owner', env)
-    expect(await readProjectFile(ref, 'owner', 'host-device', env, record)).toBeNull()
-    await rememberProjectGroupId('project', 'group', 'owner', env)
-    expect(await readProjectFile(ref, 'owner', 'host-device', env)).toEqual(revision)
     expect(await readProjectFile(ref, 'owner', 'host-device', env, record)).toEqual(revision)
     expect(record).toHaveBeenCalledWith(ref)
-    // The cache is rebuildable: without it the database's record answers, and is cached again.
-    const path = join(home, 'taskpage-project-groups.json')
-    const mapping = JSON.parse(await readFile(path, 'utf8'))
-    delete mapping.files
-    await writeFile(path, JSON.stringify(mapping))
+    await rm(heldFiles())
     expect(await readProjectFile(ref, 'owner', 'host-device', env)).toBeNull()
     expect(await readProjectFile(ref, 'owner', 'host-device', env, record)).toEqual(revision)
     expect(await readProjectFile(ref, 'owner', 'host-device', env)).toEqual(revision)
@@ -476,8 +480,8 @@ describe('the database\'s record decides what this device holds', () => {
     const later = vi.fn(async () => renamed())
     expect(await readProjectFile(ref, 'owner', 'host-device', env, later)).toEqual(renamed())
     expect(later).toHaveBeenCalledWith({ item_id: 'item' })
-    const provider = localProjectFileProvider({ identity, read: createProjectFileReader({ identity, root: async () => root, env, later }), root: async () => root, env })
-    const file = await createFileResolver({ local: provider, metadata: async () => ({ status: 'ready' as const, revision: renamed() }), managed: later as never, ssh: later as never, temporary: later as never })(ref, actor)
+    const provider = localProjectFileProvider({ identity, read: createProjectFileReader({ identity, store, env, later }), store, env })
+    const file = await createFileResolver({ local: provider, metadata: async () => ({ status: 'ready' as const, revision: renamed() }), managed: later as never, ssh: later as never })(ref, actor)
     if (file.status !== 'ready') throw Error('ready expected')
     expect(file.revision).toMatchObject({ file_name: 'renamed.bin' })
     expect(await file.read(500_000, 2)).toEqual(new Uint8Array([83, 83]))
@@ -487,7 +491,7 @@ describe('the database\'s record decides what this device holds', () => {
   it('finds a held file by its sha, read in place, and not once the file no longer holds it', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const never = vi.fn(async () => { throw Error('Network must remain unused') })
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot, fetch: never as typeof fetch, rpc: never as never, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), links: () => null, tempRoot, fetch: never as typeof fetch, rpc: never as never, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
     expect(digest(new Uint8Array(await (await access.held(revision.sha256!))!.arrayBuffer()))).toBe(revision.sha256)
     expect(await access.held('f'.repeat(64))).toBeNull()
     await writeFile(join(root, 'file.bin'), Buffer.alloc(bytes.length, 9))
@@ -502,11 +506,8 @@ describe('the database\'s record decides what this device holds', () => {
       expect(body).toEqual({ refs: [{ item_id: 'item' }], as: 'owner' })
       return Response.json({ files: [{ ...renamed(), status: 'ready', ref: body.refs[0] }] })
     })
-    const path = join(home, 'taskpage-project-groups.json')
-    const mapping = JSON.parse(await readFile(path, 'utf8'))
-    delete mapping.files
-    await writeFile(path, JSON.stringify(mapping))
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot, fetch: network as typeof fetch, rpc: network as never, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
+    await rm(heldFiles())
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), links: () => null, tempRoot, fetch: network as typeof fetch, rpc: network as never, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
     expect(await access.resolveAccount({ id: 'item' }, null, { localOnly: true }), 'a local probe never asks').toBeNull()
     const file = await access.resolveAccount({ id: 'item' }, null)
     expect(network).toHaveBeenCalledOnce()
@@ -517,7 +518,6 @@ describe('the database\'s record decides what this device holds', () => {
   })
   it.each([
     ['another computer', { host_device_id: 'other-device' }], ['another account', { host_account_id: 'other' }],
-    ['a project not bound to the chat', { host_project_id: 'other' }], ['another chat', { chat_id: 'other' }],
     ['bytes in the cloud', { source: 'managed-object' }], ['another file', { item_id: 'other-item' }],
   ] as const)('refuses when the database names %s', async (_, change) => {
     expect(await readProjectFile(ref, 'owner', 'host-device', env, async () => ({ ...revision, ...change }) as FileRevision)).toBeNull()
@@ -556,7 +556,7 @@ describe('what the window reads over the network is kept in this machine\'s file
       return new Response(content.subarray(from, to + 1) as Uint8Array<ArrayBuffer>, { status: 206, headers: { 'content-range': `bytes ${from}-${to}/${content.length}` } })
     })
     const never = vi.fn(async () => { throw new Error('Unexpected request') })
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot, fetch: network as typeof fetch, rpc: never, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), links: () => null, tempRoot, fetch: network as typeof fetch, rpc: never, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
     const read = (id: string) => access.cloud.read(revisions[id]!, { ref: { item_id: id }, actor })
     return { access, revisions, reads, state, network, read }
   }
@@ -747,7 +747,7 @@ describe('local read fence and verified snapshot', () => {
     await rememberProjectFile({ ...revision, workspace: { path: 'file.bin', parent_id: null, created_at: '2026-10-24T00:00:00Z', updated_at: '2026-10-24T00:00:00Z', created_by: 'owner', source_message_ids: [] } }, 'owner', env)
     const network = vi.fn(async () => { throw new Error('Unexpected network request') })
     const links = vi.fn(() => null)
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: accountId, accessToken: 'memory-only-token' }), root: async () => root, links, tempRoot, fetch: network as typeof fetch, rpc: network, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: accountId, accessToken: 'memory-only-token' }), links, tempRoot, fetch: network as typeof fetch, rpc: network, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
     expect(access.handlers('realtime')).toEqual({})
     expect(Object.keys(access.handlers('ssh'))).toEqual(['file.read'])
     for (const named of [{ id: 'item' }, { chat: 'group', name: 'file.bin' }]) {
@@ -843,10 +843,10 @@ describe('local read fence and verified snapshot', () => {
     await cache.clear(key)
     expect(await readdir(tempRoot)).toEqual([])
   })
-  it('an agent reading by message gets the file on this disk, with no temporary transfer through the cloud', async () => {
-    const read = createProjectFileReader({ identity, root: async () => root, env, later: dbRecord })
+  it('an agent reading by message gets the file on this disk, with nothing asked of the cloud', async () => {
+    const read = createProjectFileReader({ identity, store, env, later: dbRecord })
     const never = vi.fn(async () => { throw Error('Network must remain unused') })
-    const providers: FileProviders = { local: localProjectFileProvider({ identity, read, root: async () => root, env }), metadata: vi.fn(async () => ({ status: 'ready' as const, revision })), managed: never, ssh: never, temporary: never }
+    const providers: FileProviders = { local: localProjectFileProvider({ identity, read, store, env }), metadata: vi.fn(async () => ({ status: 'ready' as const, revision })), managed: never, ssh: never }
     const file = await createFileResolver(providers)({ message_id: 'message' }, { accountId, actorId: 'agent' })
     if (file.status !== 'ready') throw Error('ready expected')
     expect(await file.read(0, 2)).toEqual(new Uint8Array([83, 83]))
@@ -856,7 +856,7 @@ describe('local read fence and verified snapshot', () => {
   it('a file held on this account\'s other device is read over SSH as the account, for the agent that asked', async () => {
     const never = vi.fn(async () => { throw Error('Network must remain unused') })
     const ssh = vi.fn(async () => ({ size: bytes.length, read: async (offset: number, length: number) => new Uint8Array(bytes.subarray(offset, offset + length)), dispose: async () => {} }))
-    const file = await createFileResolver({ local: async () => null, metadata: vi.fn(async () => ({ status: 'ready' as const, revision })), managed: never, ssh, temporary: never })({ message_id: 'message' }, { accountId, actorId: 'agent' })
+    const file = await createFileResolver({ local: async () => null, metadata: vi.fn(async () => ({ status: 'ready' as const, revision })), managed: never, ssh })({ message_id: 'message' }, { accountId, actorId: 'agent' })
     if (file.status !== 'ready') throw Error('ready expected')
     await file.read(0, 2); await file.dispose()
     expect(ssh).toHaveBeenCalledWith(revision, expect.objectContaining({ actor: { accountId, actorId: accountId }, reader: { accountId, actorId: 'agent' } }))
@@ -871,7 +871,7 @@ describe('local read fence and verified snapshot', () => {
       const asked = new Promise<void>(done => { release = done })
       const metadata = vi.fn(async () => { await asked; if (answer instanceof Error) throw answer; return answer })
       const here = vi.fn(async () => kept()), page = new AbortController()
-      const file = await createFileResolver({ local: async () => null, here, metadata, managed: never, ssh: never, temporary: never })({ message_id: 'message' }, actor, { lastKnown: known, signal: page.signal })
+      const file = await createFileResolver({ local: async () => null, here, metadata, managed: never, ssh: never })({ message_id: 'message' }, actor, { lastKnown: known, signal: page.signal })
       if (file.status !== 'ready') throw Error('ready expected')
       expect(await file.read(0, 2)).toEqual(new Uint8Array([83, 83]))
       expect(here).toHaveBeenCalledWith(known.sha256, expect.anything())
@@ -896,7 +896,7 @@ describe('local read fence and verified snapshot', () => {
     expect(isFileReadRefusal(unanswered)).toBe(false)
     // Bytes that are not here: the file is resolved as ever, asked first.
     const metadata = vi.fn(async () => ({ status: 'gone' as const, sha256: null }))
-    expect(await createFileResolver({ local: async () => null, here: async () => null, metadata, managed: never, ssh: never, temporary: never })({ message_id: 'message' }, actor, { lastKnown: known })).toEqual({ status: 'gone', sha256: null })
+    expect(await createFileResolver({ local: async () => null, here: async () => null, metadata, managed: never, ssh: never })({ message_id: 'message' }, actor, { lastKnown: known })).toEqual({ status: 'gone', sha256: null })
     expect(never).not.toHaveBeenCalled()
   })
   it('only a refusal is one: offline and timeouts say nothing about bytes already shown', () => {
@@ -907,7 +907,7 @@ describe('local read fence and verified snapshot', () => {
   it('a local probe resolves with no cloud lookup, is lazy, reads the file in place, and refuses bytes of a changed file', async () => {
     const read = vi.fn(reader())
     const never = vi.fn(async () => { throw Error('Network must remain unused') })
-    const providers: FileProviders = { local: localProjectFileProvider({ identity, read, root: async () => root, env }), metadata: never, managed: never, ssh: never, temporary: never }
+    const providers: FileProviders = { local: localProjectFileProvider({ identity, read, store, env }), metadata: never, managed: never, ssh: never }
     const file = await createFileResolver(providers)(ref, actor, { localOnly: true })
     expect(file?.status).toBe('ready'); expect(read).not.toHaveBeenCalled(); expect(never).not.toHaveBeenCalled()
     if (file?.status !== 'ready') throw Error('ready expected')
@@ -921,12 +921,12 @@ describe('local read fence and verified snapshot', () => {
   it('a held file that no longer holds its sha is not opened', async () => {
     await writeFile(join(root, 'file.bin'), Buffer.alloc(bytes.length, 9))
     const never = vi.fn(async () => { throw Error('Network must remain unused') })
-    const file = await createFileResolver({ local: localProjectFileProvider({ identity, read: reader(), root: async () => root, env }), metadata: never, managed: never, ssh: never, temporary: never })(ref, actor, { localOnly: true })
+    const file = await createFileResolver({ local: localProjectFileProvider({ identity, read: reader(), store, env }), metadata: never, managed: never, ssh: never })(ref, actor, { localOnly: true })
     if (file?.status !== 'ready') throw Error('ready expected')
     await expect(file.read(0, 1)).rejects.toThrow('Local file changed')
   })
   it('requires cloud ACL for an agent rather than borrowing the person’s local permission', async () => {
-    const provider = localProjectFileProvider({ identity, read: reader(), root: async () => root, env })
+    const provider = localProjectFileProvider({ identity, read: reader(), store, env })
     expect(await provider({ ref, actor: { ...actor, actorId: 'agent' } })).toBeNull()
     accountId = 'other'
     expect(await provider({ ref, actor })).toBeNull()
@@ -941,12 +941,13 @@ describe('local read fence and verified snapshot', () => {
     await rm(join(root, 'file.bin')); await symlink(join(home, 'outside'), join(root, 'file.bin'))
     await expect(reader()({ ref, offset: 0, length: 1 }, 'owner')).rejects.toThrow('outside this workspace')
   })
-  it('anchors current metadata, then detects modification, unbinding and account changes', async () => {
+  it('anchors current metadata, then detects modification, another holder and account changes', async () => {
     // A part asked once the file has changed is refused (parts asked before are of the anchored bytes, and run ahead).
     const source = await openProjectFileSource(revision, request => reader()(request, 'owner'))
     await writeFile(join(root, 'file.bin'), Buffer.alloc(bytes.length, 9))
     await expect(source.read(0, 1)).rejects.toThrow('changed during read')
-    await forgetProjectGroupId('project', 'owner', env)
+    // The database names another device as the file's holder now: this one answers for it no more.
+    revision = { ...revision, host_device_id: 'other-device' }
     await expect(reader()({ ref, offset: 0, length: 0 }, 'owner')).rejects.toThrow('unavailable')
     accountId = 'other'
     await expect(reader()({ ref, offset: 0, length: 0 }, 'owner')).rejects.toThrow('device owner')
@@ -977,105 +978,65 @@ describe('the owner’s already-held SSH link', () => {
   })
 })
 
-describe('the host’s on-demand client-encrypted transfer', () => {
-  function fixture(options: { denied?: boolean; changed?: boolean; late?: boolean; bothFail?: boolean } = {}) {
-    const calls: string[] = [], commitBodies: Record<string, unknown>[] = [], declines: Record<string, unknown>[] = []
-    let uploaded: Uint8Array | undefined
-    const read = vi.fn(async (request: Parameters<ReturnType<typeof createProjectFileReader>>[0]) => reader()(request, 'owner'))
-    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const route = String(input).split('/').at(-1)!
+describe('a file this device keeps goes up when someone asks for it', () => {
+  /** The ask as the server sends it on this device's channel: the file, its bytes, and where this device keeps it. */
+  const notice = (change: Record<string, unknown> = {}) => ({ item_id: 'item', chat_id: 'group', sha256: revision.sha256, size_bytes: revision.size_bytes,
+    host_project_id: 'project', host_root: root, relative_path: 'file.bin', ...change })
+  /** The attachments function, as the device's own account: an upload plan for bytes it already stores, and the settle route. */
+  function fixture() {
+    const calls: string[] = [], settled: Record<string, unknown>[] = []
+    const network = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const route = String(input).split('/').at(-1)!, body = JSON.parse(String(init!.body))
       calls.push(route)
-      const body = route === 'object' ? null : JSON.parse(init!.body as string)
-      if (route === 'file-pending') {
-        const first = { ...revision, id: 'transfer', state: 'requested', ...(options.changed ? { sha256: '0'.repeat(64) } : {}) }
-        // late: another reader's request lands while the first upload runs; the list read before it does not hold it.
-        const pending = calls.filter(call => call === 'file-pending').length
-        return Response.json({ transfers: options.late && pending > 1 ? [{ ...first, state: 'uploading' }, { ...revision, id: 'late', state: 'requested' }] : [first] })
+      if (route === 'upload') {
+        expect(body).toMatchObject({ sha256: revision.sha256, size_bytes: revision.size_bytes, chat_id: 'group', as: 'owner' })
+        return Response.json({ status: 'stored', staging_key: 'direct/owner/stored', url: '', fields: {}, max_bytes: revision.size_bytes })
       }
-      if (route === 'file-accept') {
-        if (options.denied || options.bothFail && body.transfer_id === 'late') return Response.json({ error: 'quota', message: 'Quota exhausted' }, { status: 403 })
-        expect(body.ciphertext_bytes).toBe(ciphertextSize(bytes.length))
-        if (body.transfer_id === 'transfer') expect(read).not.toHaveBeenCalled()
-        return Response.json({ url: 'https://objects.invalid/object', fields: { key: 'random-object' }, max_bytes: ciphertextSize(bytes.length) })
-      }
-      if (route === 'object') {
-        if (options.late && !late) late = drain()
-        const form = init!.body as FormData
-        expect([...form.keys()]).toEqual(['key', 'file'])
-        uploaded = new Uint8Array(await (form.get('file') as Blob).arrayBuffer())
-        expect(Buffer.from(uploaded)).not.toEqual(bytes)
-        expect(uploaded.length).toBe(ciphertextSize(bytes.length))
-        return new Response(null, { status: 204 })
-      }
-      if (route === 'file-commit') {
-        expect(body.ciphertext_sha256).toBe(digest(uploaded!))
-        expect(Buffer.from(body.key, 'base64').length).toBe(32)
-        if (options.bothFail) return Response.json({ error: 'unavailable', message: 'Storage is down' }, { status: 503 })
-        commitBodies.push(body)
-        return Response.json({ status: 'ready' })
-      }
-      if (route === 'file-decline') { declines.push(body); return Response.json({}) }
-      throw Error(`Unexpected fake route ${route}`)
+      if (route === 'file-upload-settle') { settled.push(body); return Response.json({ status: 'stored', item_id: body.item_id, updated_at: '2026-12-03T00:00:00Z' }) }
+      throw new Error(`Unexpected request ${route}`)
     })
-    let late: Promise<void> | undefined
-    const drain = createProjectTransferHost({ identity, read, tempRoot, env, later: dbRecord, endpoint: async () => ({ supabaseUrl: 'https://api.invalid', anonKey: 'test-anon', token: 'test-token', fetch: fetcher as typeof fetch }) })
-    return { drain, calls, read, commitBodies, declines, uploaded: () => uploaded, late: () => late }
+    const rpc = vi.fn(async () => { throw new Error('The upload is settled through the attachments function') })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), links: () => null, tempRoot,
+      fetch: network as typeof fetch, rpc, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
+    return { upload: access.uploadHeld, calls, settled, rpc }
   }
-  it('reserves before disk/bytes, uses one upload executor, transfers the key only in commit and removes staging', async () => {
+  beforeEach(async () => { await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device') })
+
+  it('reads the file where the ask says it is, sends it with the ordinary uploader and settles it on the file', async () => {
     const f = fixture()
-    await Promise.all([f.drain(), f.drain()])
-    // The second event reads the list once more after the first drain; the transfer already taken is not taken again.
-    expect(f.calls).toEqual(['file-pending', 'file-accept', 'object', 'file-commit', 'file-pending'])
-    expect(await readdir(tempRoot)).toEqual([])
-    const cipher = f.uploaded()!
-    const source = { size: cipher.length, dispose: async () => {}, read: async (offset: number, length: number) => cipher.slice(offset, offset + length) }
-    const key = Buffer.from(f.commitBodies[0]!.key as string, 'base64')
-    const decoded = await transformFile({ direction: 'decrypt', revision, source, key, ciphertextSha256: digest(cipher), sink: await createFileSink(tempRoot, bytes.length) })
-    expect(digest(new Uint8Array(await (async () => {
-      const chunks = []
-      for (let offset = 0; offset < bytes.length; offset += 524288) chunks.push(await decoded.file.read(offset, Math.min(524288, bytes.length - offset)))
-      return Buffer.concat(chunks)
-    })()))).toBe(revision.sha256)
-    await decoded.file.dispose(); key.fill(0)
-    await f.drain() // A repeated event does not generate another key or overwrite an accepted object.
-    expect(f.calls.filter(value => value === 'object')).toHaveLength(1)
+    await f.upload(notice())
+    expect(f.calls).toEqual(['upload', 'file-upload-settle'])
+    expect(f.settled).toEqual([{ item_id: 'item', staging_key: 'direct/owner/stored' }])
+    expect(f.rpc).not.toHaveBeenCalled()
   })
-  it('serves a request that lands while a drain is uploading, from a second read of the list', async () => {
-    const f = fixture({ late: true })
-    await f.drain()
-    await f.late()
-    expect(f.commitBodies.map(body => body.transfer_id)).toEqual(['transfer', 'late'])
-    expect(f.calls.filter(call => call === 'file-pending')).toHaveLength(2)
-  })
-  it('reports the failures of every round, not only the last', async () => {
-    const f = fixture({ late: true, bothFail: true })
-    const both = '2 project file transfer(s) failed; no unverified bytes were committed (transfer: file-commit 503 unavailable: Storage is down; late: file-accept 403 quota: Quota exhausted)'
-    await expect(f.drain()).rejects.toThrow(both)
-    await expect(f.late()).rejects.toThrow(both) // the event during the round joined it and hears the same outcome
-  })
-  it('names a failed transfer by id and a fixed reason, never a local path', async () => {
+  it('a file in this device\'s own store is read there', async () => {
+    const kept = join(home, 'project-files', 'sent')
+    await mkdir(kept, { recursive: true }); await writeFile(join(kept, 'file.bin'), bytes)
     const f = fixture()
-    await rm(join(root, 'file.bin'))
-    const failure = await f.drain().then(() => null, (error: Error) => error.message)
-    expect(failure).toMatch(/^1 project file transfer\(s\) failed; .*\(transfer: \w+\)$/)
-    expect(failure).not.toContain(root)
-    expect(f.declines).toEqual([{ transfer_id: 'transfer', reason: 'The file is no longer on that computer' }])
+    await f.upload(notice({ host_project_id: 'device-store', host_root: null, relative_path: 'sent/file.bin' }))
+    expect(f.settled).toHaveLength(1)
   })
-  it.each(['quota', 'revision', 'source-sha'])('declines without uploading or committing when %s fails', async failure => {
-    const f = fixture({ denied: failure === 'quota', changed: failure === 'revision' })
-    if (failure === 'source-sha') await writeFile(join(root, 'file.bin'), Buffer.alloc(bytes.length, 9))
-    await expect(f.drain()).rejects.toThrow(failure === 'quota' ? '(transfer: file-accept 403 quota: Quota exhausted)' : failure === 'revision' ? '(transfer: Transfer revision changed)' : '(transfer: integrity_failed)')
-    expect(f.calls).not.toContain('object'); expect(f.calls).not.toContain('file-commit')
-    // The reader's next poll ends with this cause instead of waiting out its whole bound: the server's code, or a fixed phrase.
-    expect(f.declines).toEqual([{ transfer_id: 'transfer', reason: failure === 'quota' ? 'quota' : 'The file changed on that computer' }])
-    if (failure !== 'source-sha') expect(f.read).not.toHaveBeenCalled()
-    expect(await readdir(tempRoot).catch(() => [])).toEqual([])
+  it('two asks at once are one upload', async () => {
+    const f = fixture()
+    await Promise.all([f.upload(notice()), f.upload(notice())])
+    expect(f.calls).toEqual(['upload', 'file-upload-settle'])
+  })
+  it.each([
+    ['a project root that is not known', { host_root: null }, 'is not known'],
+    ['bytes that are not the file\'s', { sha256: 'cd'.repeat(32) }, 'Local file changed'],
+    ['another size', { size_bytes: 3 }, 'Local file changed'],
+    ['a path out of its root', { relative_path: '../outside' }, 'Invalid local file revision'],
+    ['no file', { item_id: undefined }, 'Invalid held file upload request'],
+  ] as const)('refuses an ask with %s, uploading nothing', async (_, change, message) => {
+    const f = fixture()
+    await expect(f.upload(notice(change))).rejects.toThrow(message)
+    expect(f.calls).toEqual([])
   })
 })
 
 describe('where this device keeps what it sends: its own setting, read at each send', () => {
   const access = (settings: (accessToken: string) => SettingsTableClient, accountEnv: NodeJS.ProcessEnv = env) => createDesktopFileAccess({
-    auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot,
+    auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), links: () => null, tempRoot,
     fetch: (() => { throw new Error('Network must remain unused') }) as typeof fetch, rpc: async () => { throw new Error('Nothing is published by planning') },
     env: accountEnv, home, deviceStore: join(home, 'project-files'), settings })
   beforeEach(async () => { await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device') })
@@ -1117,7 +1078,7 @@ describe('where this device keeps what it sends: its own setting, read at each s
   it('a row that cannot be read, or no account, stops the send loudly instead of guessing', async () => {
     const unreachable = () => ({ from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: 'fetch failed' } }) }) }) }) }) }) as unknown as SettingsTableClient
     await expect(access(unreachable).publish.local()).rejects.toThrow('fetch failed')
-    const signedOut = createDesktopFileAccess({ auth: async () => null, root: async () => root, links: () => null, tempRoot,
+    const signedOut = createDesktopFileAccess({ auth: async () => null, links: () => null, tempRoot,
       fetch: fetch, rpc: async () => null, env, home, deviceStore: join(home, 'project-files'), settings: noSettings })
     await expect(signedOut.publish.local()).rejects.toThrow('not signed in')
   })

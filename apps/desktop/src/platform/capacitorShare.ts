@@ -4,7 +4,7 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 import type { IncomingShare, IncomingShareFailure, ShareToAppsPayload } from './types'
 import { rendererLogger } from '../lib/log'
 import { stageFileHandle, stageFileSource, FILE_CHUNK_BYTES, type FileHandle, type FileStageCommand } from '@gugu/core/shared/fileResolver'
-import { fileSha256 } from '@gugu/core/shared/fileCipher'
+import { fileSha256 } from '@gugu/core/shared/fileDigest'
 import { bytesToBase64 } from '../session/shared/lib/base64'
 
 const log = rendererLogger('mobile/share-with-apps')

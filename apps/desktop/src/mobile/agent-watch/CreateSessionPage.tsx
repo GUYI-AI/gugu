@@ -45,15 +45,15 @@ import { useCloudComputerWake } from '../../hooks/useWakeCloudComputer'
 import { guguReasonInText, remoteFailureKind } from '@gugu/session-core/session-record/contract'
 import { guguReasonText } from '@renderer/features/sessions/gugu-reason'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
-import { SessionpageRpcError, createSession, createPhoneSession } from '../../components/session-watch/sessionpage-rpc'
+import { SessionpageRpcError, createSession, createPhoneSession, ensureAgentChatOn } from '../../components/session-watch/sessionpage-rpc'
+import { placeTurnFile } from '@/lib/attachmentsEndpoint'
+import { enqueueSessionInput } from '@/lib/outbox/kinds/sessionInput'
 import { refreshFailure, useReplica } from '@/lib/replica'
 import { sessionCreateModels, sessionCreateOptions } from '@/lib/agentModelReplicas'
 import { bindCreationDraft, mobileCreationDraftKey } from './create-session-draft'
 import { createAttachmentDraftAdapter } from './create-attachment-adapter'
 import { creationThinking } from '../../components/session-watch/creation-thinking'
-import { creationAttachmentPorts } from './create-attachment-rpc'
 import { creationFailureDiagnostic } from './create-failure-diagnostic'
-import { completeAttachmentCreation, readAttachmentCreation, readAttachmentCreationDevice, submitAttachmentCreation } from './create-attachment-submission'
 import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
 import { usePhoneProjectSessionFolder } from '../chat/usePhoneProjectSessionFolder'
 import '../../components/session-watch/session-flow-catalog'
@@ -87,6 +87,12 @@ function describe(err: unknown): string {
   if (err instanceof SessionpageRpcError) return `${err.message} (${err.code})`
   return err instanceof Error ? err.message : String(err)
 }
+
+/**
+ * A session made for a first turn with files whose turn is not sent yet (a file did not go into its DM): by draft, so
+ * sending the same draft again places the files and sends the turn into that session instead of making another.
+ */
+const createdAwaitingFiles = new Map<string, { deviceId: string; request: SessionpageSessionCreateRequest; result: SessionpageSessionCreateResult }>()
 
 type CreatedHandler = (session: SessionpageSessionSummary, firstPrompt: FirstPrompt | undefined, result?: SessionpageSessionCreateResult) => void
 
@@ -156,7 +162,7 @@ function useCreationChoices(
 
 function readCreationTarget(ownerId: string | null, taskGroup: TaskGroup | null) {
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, taskGroup?.chatId) : null
-  const submittedDeviceId = draftKey ? readAttachmentCreationDevice(draftKey) : null
+  const submittedDeviceId = draftKey ? createdAwaitingFiles.get(draftKey)?.deviceId ?? null : null
   return { draftKey, submittedDeviceId }
 }
 
@@ -297,12 +303,11 @@ function CreateOnMachine({
   // Read before, read again failed: the options stay offered, the failure is said with the same retry (❌ shown as current).
   const optionsFailure = refreshFailure(optionsReading)
   /** 没确认完的那次创建(本机发件记录,同步读):带附件的那一次,或手机上的那一次;沿用它的选择,发的也只能是它。 */
-  const attachmentAttempt = draftKey ? readAttachmentCreation(draftKey) : null
   const storedAttempt = useMemo(() => phone && ownerId ? readPhoneSessionCreate(ownerId, device.device_id) : null, [phone, ownerId, device.device_id])
   const [attempt, setAttempt] = useState<{ key: string; value: SessionpageSessionCreateRequest | null } | null>(null)
   const phoneAttempt = attempt?.key === catalogKey ? attempt.value : storedAttempt
   const setPhoneAttempt = (value: SessionpageSessionCreateRequest | null) => setAttempt({ key: catalogKey, value })
-  const submittedAttempt = attachmentAttempt ?? phoneAttempt
+  const submittedAttempt = (draftKey ? createdAwaitingFiles.get(draftKey)?.request : null) ?? phoneAttempt
   const attachmentAdapter = useMemo(() => draftKey ? createAttachmentDraftAdapter(draftKey) : undefined, [draftKey])
   const [choice, setChoice] = useState<{ key: string; value: CreateSelection | null } | null>(null)
   const chosen = choice?.key === catalogKey ? choice.value : null
@@ -392,9 +397,20 @@ function CreateOnMachine({
       let submittedPhoneRequest: SessionpageSessionCreateRequest | null = null
       try {
         if ((phone || files.length) && !ownerId) throw new Error(tFlow('errors.signInToCreate'))
-        if (attachmentAttempt && !files.length) throw Object.assign(new Error('Original creation attachments are required'), { code: 'creation_attachments_pending' })
         if (phoneAttempt && phoneAttempt.prompt !== text) throw new Error(tFlow('errors.sendOriginalFirst'))
-        let request: SessionpageSessionCreateRequest = attachmentAttempt ?? phoneAttempt ?? {
+        const originals = files.map((entry) => {
+          if (!entry.file) throw new Error(translateSessionMessage('composer.attachmentUploadFailed'))
+          return entry.file
+        })
+        // A first turn that lands as a card in a chat (on a computer) takes its files into that chat's folder before the
+        // session exists. Any other first turn with files is sent once the session and its agent's DM exist: the
+        // session is created with none (`fileNames`), the files go into the DM, then the turn goes as any later one.
+        const card = !phone && taskGroup && text && originals.length ? taskGroup.chatId : null
+        const cardFiles = card ? await Promise.all(originals.map((file) => placeTurnFile(file, { chatId: card, owner: ownerId! }))) : []
+        const later = originals.length > 0 && !card
+        // Created before, its first turn not sent yet (its files did not all go in): the same session, not another.
+        const awaiting = draftKey ? createdAwaitingFiles.get(draftKey) : undefined
+        const request: SessionpageSessionCreateRequest = awaiting?.request ?? phoneAttempt ?? {
           ...(phone ? { clientRequestId: crypto.randomUUID() } : {}),
           // 手机任务宿主跑它自己报的那个项目;电脑上不带 = 那台的任务工作区。
           ...(phone ? (options.projects[0] ? { projectId: options.projects[0].id } : {}) : projectId ? { projectId } : {}),
@@ -408,34 +424,34 @@ function CreateOnMachine({
           ...(selection.effort ? { effort: selection.effort } : {}),
           ...(creationThinking(models, selection).fastMode !== undefined ? { fastMode: creationThinking(models, selection).fastMode } : {}),
           ...(taskGroup ? { chatId: taskGroup.chatId, taskChatId: taskGroup.chatId } : {}),
+          ...(cardFiles.length ? { files: cardFiles } : {}),
+          ...(later ? { fileNames: originals.map((file) => file.name || 'file') } : {}),
         }
-        if (phone && !files.length) {
+        if (phone && !awaiting) {
           rememberPhoneSessionCreate(ownerId!, device.device_id, request)
           submittedPhoneRequest = request
           setPhoneAttempt(request)
         }
-        let attachmentReceipt: Awaited<ReturnType<typeof submitAttachmentCreation>> | null = null
-        const result = files.length
-          ? (attachmentReceipt = await submitAttachmentCreation({ key: draftKey!, ownerId: ownerId!,
-              deviceId: device.device_id, request, files: files.map((entry) => {
-                if (!entry.file) throw Object.assign(new Error('The original attachment is no longer available'), { code: 'creation_attachments_original_missing' })
-                return { id: entry.id, file: entry.file }
-              }), ports: creationAttachmentPorts(device.device_id, phone, ownerId!) })).result
-          : await (phone ? createPhoneSession : createSession)(device.device_id, request)
-        if (attachmentReceipt) request = attachmentReceipt.request
+        const result = awaiting?.result ?? await (phone ? createPhoneSession : createSession)(device.device_id, request)
         // That machine's last-used set changed: the next new session there starts from it.
         void sessionCreateOptions.refresh(device.device_id)
-        if (phone) {
+        if (phone && !awaiting) {
           if (!result.session?.supported || result.session.conversationId !== result.conversationId) throw new Error(tFlow('errors.taskRecordIncomplete'))
-          if (!files.length) forgetPhoneSessionCreate(ownerId!, device.device_id, request)
+          forgetPhoneSessionCreate(ownerId!, device.device_id, request)
           if (page.active) setPhoneAttempt(null)
         }
-        // A different page may now own the visible draft. Keep this admitted receipt and its original Files
-        // until that page explicitly resumes the same creation, rather than making its restored files a new task.
-        if (attachmentReceipt && !page.active) return
+        let firstPrompt = request.initialMessageId ? { id: request.initialMessageId, text, sentAt } : undefined
+        if (later) {
+          if (draftKey) createdAwaitingFiles.set(draftKey, { deviceId: device.device_id, request, result })
+          const chatId = phone ? result.chatId : await ensureAgentChatOn(device.device_id, { projectId: result.projectId, sessionId: result.conversationId })
+          if (!chatId) throw new Error('The agent chat of this session is not available')
+          const placed = await Promise.all(originals.map((file) => placeTurnFile(file, { chatId, owner: ownerId! })))
+          const sent = await enqueueSessionInput({ deviceId: device.device_id, sessionId: result.conversationId, text, files: placed })
+          if (draftKey) createdAwaitingFiles.delete(draftKey)
+          firstPrompt = { id: sent.id, text, sentAt }
+        }
         submittedDraft?.accepted(originalText, files)
-        if (page.active) onCreated(result.session ?? toSessionSummary(result, selection.harness!, new Date().toISOString()), request.initialMessageId ? { id: request.initialMessageId, text, sentAt } : undefined, result)
-        if (attachmentReceipt) completeAttachmentCreation(draftKey!, attachmentReceipt.request)
+        if (page.active) onCreated(result.session ?? toSessionSummary(result, selection.harness!, new Date().toISOString()), firstPrompt, result)
       } catch (err) {
         const code = err instanceof SessionpageRpcError ? err.code : err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : null
         // Host errors may include private paths. Log only a locally declared code;
@@ -450,12 +466,7 @@ function CreateOnMachine({
         setPendingText(null)
         // 签咕咕额度被拒:那台机器报的是原因码(#7103),按原因说(与新建框咕咕那一组同一份文案)。
         const gugu = guguReasonInText(code)
-        const attachmentError = files.length || attachmentAttempt
-        const attachmentCopy = code === 'creation_attachments_pending' ? 'attachmentPending'
-          : code === 'creation_attachments_unconfirmed' || code === 'attachment_creation_unverified' ? 'attachmentUnconfirmed'
-            : code === 'creation_attachments_account_changed' ? 'attachmentAccountChanged'
-              : code === 'creation_attachments_original_missing' ? 'attachmentOriginalMissing' : null
-        setCreateError(attachmentError ? attachmentCopy ? tFlow(attachmentCopy) : messageForUser(err) : phone ? describe(err) : code === 'harness_install_failed'
+        setCreateError(files.length ? messageForUser(err) : phone ? describe(err) : code === 'harness_install_failed'
           ? t('agentWatch.create.agentInstallFailed')
           : code === 'harness_runtime_missing'
             ? t('agentWatch.create.agentRuntimeMissing')
@@ -470,10 +481,10 @@ function CreateOnMachine({
   })
 
   const skillEditor = useRef<PromptEditorRef | null>(null)
-  const replaceAttachment = draftKey && attachmentAdapter && !attachmentAttempt && !creating
+  const replaceAttachment = draftKey && attachmentAdapter && !createdAwaitingFiles.has(draftKey) && !creating
     ? async (id: string, file: File, caption: string) => {
         const composer = runtime.thread.composer
-        if (!page.active || readAttachmentCreation(draftKey) || !composer.getState().attachments.some((entry) => entry.id === id)) {
+        if (!page.active || createdAwaitingFiles.has(draftKey) || !composer.getState().attachments.some((entry) => entry.id === id)) {
           throw new Error(translateSessionMessage('composer.attachmentUploadFailed'))
         }
         await attachmentAdapter.replace(id, file, (next) => composer.addAttachment(next))
@@ -530,7 +541,7 @@ function CreateOnMachine({
       {blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice}
     </div>
   ) : null
-  const pendingAttempt = attachmentAttempt ?? phoneAttempt
+  const pendingAttempt = submittedAttempt
   const pendingCreationNotice = otherGroupAttempt ? (
     <div className="gg-aw-create-blocker" role="status">{tFlow('groupCreationPendingElsewhere')}</div>
   ) : pendingAttempt && !creating ? (

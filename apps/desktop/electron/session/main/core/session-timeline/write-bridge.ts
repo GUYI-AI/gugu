@@ -1,4 +1,3 @@
-import { turnFileText } from './turn-files';
 import { annotationPromptText } from '@gugu/session-core/acp/client';
 import type { InputAdmissionPayload } from './input-admission';
 import type { SessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission';
@@ -146,9 +145,9 @@ async function sendTerminalSessionText(
 ): Promise<SessionTextReceipt> {
   if (steerIfBusy) throw new SessionWriteError('unsupported_runtime', '终端任务不支持立即插话', 'rejected');
   if (attachments?.length) throw new SessionWriteError('unsupported_runtime', '终端任务不能回放图片附件', 'rejected');
-  const turn = files?.length ? await turnFileText(target.id, files, false) : null;
-  // A terminal agent reads one text: the comments go ahead of the person's words, as an ACP agent gets them.
-  const body = [annotationPromptText(annotations), text.trim(), turn?.text].filter(Boolean).join('\n\n');
+  // A terminal agent reads one text: the comments go ahead of the person's words, as an ACP agent gets them, and each
+  // file's lines after them.
+  const body = [annotationPromptText(annotations), text.trim(), ...(files ?? []).map(file => file.promptText)].filter(Boolean).join('\n\n');
   admissionFence?.();
   const params = {
     projectId: target.projectId,

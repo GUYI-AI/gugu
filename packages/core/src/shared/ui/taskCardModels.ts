@@ -19,7 +19,7 @@ type QuestionCardSettlement = QuestionCardResult & { at: string }
 export interface TaskCard {
   v: 1
   type: 'task'
-  files?: Array<import('../turnFiles').TurnFileRef>
+  files?: Array<import('../turnFiles').TranscriptFileRef>
   /** The person's words, verbatim. */
   text: string
   agentUserId: string

@@ -1128,23 +1128,20 @@ export default {
     }
   },
   "fileStorage": {
-    "temporaryRetentionHint": "从这台设备发的文件留在设备上；有人打开时会临时传一份到云端，这份保留多久。",
     "settingsTitle": "设置",
     "kept": "标了「临时」的文件",
     "keptHint": "标了「临时」的文件在云端保存多久，到期自动删除。标了「持续保存」的不按时间删除；没人打开的大文件什么时候从云端删除，见上方「持续保存」旁的说明。只影响之后发的。",
-    "dashboard": {"title": "云端占用", "total": "你上传到云端的文件共有 {{count}} 个", "files": "{{count}} 个", "classes": {"temporary": "临时文件", "kept": "持续保存"}, "keptRuleLabel": "持续保存的规则", "keptRule": "持续保存的文件不按时间删除。{{size}} 以上、{{days}} 天没人打开的文件会从云端删除，机器上的不受影响，图片的缩略图也留着。标了「临时」的文件按下面设置的天数到期删除。", "keptRuleNoExpiry": "持续保存的文件不会从云端删除。标了「临时」的文件按下面设置的天数到期删除。", "clean": "从云端删除…", "cleanTitle": "从云端删除这些文件？", "cleanNote": "仅删除云端副本，你机器上的文件不受影响。群成员将无法打开这些文件。删除后无法恢复。", "confirmClean": "删除 {{size}}", "cancel": "取消", "soonTitle": "即将过期", "columns": {"name": "名称", "group": "群", "size": "大小", "expires": "多久后删除"}, "daysLeft": "还剩 {{count}} 天", "today": "今天", "showAll": "查看全部 {{count}} 个", "showLess": "收起", "machinesTitle": "在你的机器上", "machinesNote": "存在你的机器上，不占云端空间", "machineHint": "文件 {{count}} 个，共 {{size}}；别人打开时上传到云端的有 {{copies}}。", "machineHintNone": "文件 {{count}} 个，共 {{size}}，没有上传到云端的文件。"},
+    "dashboard": {"title": "云端占用", "total": "你上传到云端的文件共有 {{count}} 个", "files": "{{count}} 个", "classes": {"temporary": "临时文件", "kept": "持续保存"}, "keptRuleLabel": "持续保存的规则", "keptRule": "持续保存的文件不按时间删除。{{size}} 以上、{{days}} 天没人打开的文件会从云端删除，机器上的不受影响，图片的缩略图也留着。标了「临时」的文件按下面设置的天数到期删除。", "keptRuleNoExpiry": "持续保存的文件不会从云端删除。标了「临时」的文件按下面设置的天数到期删除。", "clean": "从云端删除…", "cleanTitle": "从云端删除这些文件？", "cleanNote": "仅删除云端副本，你机器上的文件不受影响。群成员将无法打开这些文件。删除后无法恢复。", "confirmClean": "删除 {{size}}", "cancel": "取消", "soonTitle": "即将过期", "columns": {"name": "名称", "group": "群", "size": "大小", "expires": "多久后删除"}, "daysLeft": "还剩 {{count}} 天", "today": "今天", "showAll": "查看全部 {{count}} 个", "showLess": "收起", "machinesTitle": "在你的机器上", "machinesNote": "存在你的机器上，不占云端空间", "machineHint": "文件 {{count}} 个，共 {{size}}。"},
     "title": "文件存储",
     "entryHint": "你发的文件存在哪，留多久。",
     "files": "从这台设备发的文件",
     "filesFrom": "从「{{name}}」发的文件",
     "filesMachine": "留在这台设备上",
     "filesCloud": "上传到云端",
-    "filesMachineHint": "文件保存在发送它的设备上，有人打开时才临时上传一份到云端；该设备离线时无法打开。",
+    "filesMachineHint": "文件保存在发送它的设备上；连不到那台设备的人第一次打开时，由它上传到云端，之后一直留在云端。该设备离线时，这样的文件无法打开。",
     "filesCloudHint": "从这台设备发出的文件都存到云端。",
-    "temporaryRetention": "别人打开时的云端副本",
     "retry": "重试",
     "retentions": {
-      "read-once": "读完即删",
       "1d": "1 天",
       "7d": "7 天",
       "30d": "30 天"

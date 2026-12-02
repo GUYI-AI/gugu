@@ -13,7 +13,7 @@ import { AttachmentDeadlineError, runAttachmentStage, waitForAttachmentRetry } f
 import { serverNow } from '../shared/serverClock'
 import type { FileKeep } from '../shared/fileStorage'
 import { getSupabaseAnonKey, getSupabaseUrl } from './config'
-import { blobSha256, fileSha256 } from '../shared/fileCipher'
+import { blobSha256, fileSha256 } from '../shared/fileDigest'
 
 type AttachmentByteProgress = { loaded: number; total?: number }
 export type AttachmentUploadTransport = (url: string, init: {
@@ -457,7 +457,7 @@ function requireUploadSize(size: number, maximum: number, name = 'file'): void {
   if (size > maximum) throw new AttachmentsError('upload', 413, 'too_large', `${name} is ${size} bytes; a file is at most ${maximum}`)
 }
 
-/** Ordinary and temporary uploads execute the same scoped provider plan; signing remains server-side. */
+/** One upload under a plan the server already gave; signing remains server-side. */
 export async function uploadAttachmentPlan(endpoint: AttachmentsEndpoint, form: AttachmentUploadPlan, file: { bytes: Uint8Array | Blob; name: string; contentType: string }, allowExisting = false, onProgress?: (progress: AttachmentByteProgress) => void, signal?: AbortSignal): Promise<void> {
   await uploadWithPermit(endpoint, form, file, allowExisting, new Map(), onProgress, signal)
 }
@@ -867,6 +867,17 @@ export async function placeAttachment(endpoint: AttachmentsEndpoint, args: Place
   const answer = await call(endpoint, 'place', { ...args }) as { item: Record<string, unknown> | null }
   if (!answer.item) throw new AttachmentsError('place', 500, 'failed', 'no item came back')
   return answer.item
+}
+
+/**
+ * A device that keeps a file uploaded its bytes for a reader who asked (`files.upload`): the file takes them and is a
+ * stored file from now on, the same content (its stamp and read-only unchanged). Only the account of the device that
+ * keeps the file settles it, with the bytes it published; settled again, it answers the file as it is.
+ */
+export async function settleDeviceUpload(endpoint: AttachmentsEndpoint, args: { item_id: string; staging_key: string }): Promise<{ status: 'stored'; item_id: string; updated_at: string }> {
+  const answer = await call(endpoint, 'file-upload-settle', { ...args }) as { status?: string; item_id?: string; updated_at?: string }
+  if (answer?.status !== 'stored' || answer.item_id !== args.item_id) throw new AttachmentsError('file-upload-settle', 500, 'failed', `${args.item_id} was not settled as stored`)
+  return answer as { status: 'stored'; item_id: string; updated_at: string }
 }
 
 interface ForwardArgs {

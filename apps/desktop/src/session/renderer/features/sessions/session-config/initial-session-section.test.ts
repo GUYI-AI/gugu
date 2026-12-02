@@ -87,9 +87,8 @@ const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   /** 访达拖进来的那条真路径;粘贴进来的是空串(Chromium 给不出路径)。 */
   droppedPath: '',
-  /** 放进私聊文件夹那一步(P3):只在任务建好之后由 placeAttachments 发起。 */
-  prepareSessionAttachment: vi.fn(async (file: File) => ({ itemId: `item-${file.name}`, name: file.name, mimeType: file.type, sizeBytes: file.size, path: `/local/${file.name}` })),
-  placeSessionAttachment: vi.fn(async (_file: File, prepared: unknown) => prepared),
+  /** 放进会话文件夹那一步(P3):只在发首轮时由 placeAttachments 发起。 */
+  placeTurnFile: vi.fn(async (file: File) => ({ itemId: `item-${file.name}`, name: file.name, mimeType: file.type, sizeBytes: file.size, promptText: `[附件] ${file.name}` })),
   editorText: '',
   editorApi: {
     focus: vi.fn(),
@@ -532,7 +531,6 @@ vi.mock('@renderer/lib/ipc', () => {
     agents: { modelCatalog: async () => ({ state: harnessCatalogRef.current, refreshing: false, gugu: guguOfferRef.current }) },
     sessions: { sendMessage: mocks.sendMessage },
     sessionTimeline: { sessionStart: async () => ({ ok: true }) },
-    sessionCreate: { admitFirstMessages: async () => {} },
     issues: {
       searchIssues: vi.fn(),
       getIssueContext: vi.fn(),
@@ -549,7 +547,7 @@ vi.mock('@renderer/lib/ipc', () => {
   };
 });
 
-vi.mock('@/lib/attachmentsEndpoint', () => ({ placeSessionAttachment: mocks.placeSessionAttachment, prepareSessionAttachment: mocks.prepareSessionAttachment }));
+vi.mock('@/lib/attachmentsEndpoint', () => ({ placeTurnFile: mocks.placeTurnFile }));
 
 vi.mock('@renderer/utils/logger', () => ({
   log: { warn: vi.fn(), error: vi.fn() },
@@ -1422,27 +1420,21 @@ describe('useInitialSessionState', () => {
       expect(latestState?.attachments).toEqual([]);
     });
 
-    it('附件在建任务之前只是 chip:先定名(首轮正文要写),建好之后才按那个名放进私聊文件夹(P3)', async () => {
+    it('附件在发首轮之前只是 chip:发的时候才放进那个会话的文件夹(P3),交回这一轮带的文件', async () => {
       await renderRemote(true);
-      mocks.placeSessionAttachment.mockClear();
-      mocks.prepareSessionAttachment.mockClear();
+      mocks.placeTurnFile.mockClear();
       await act(async () => {
         await latestState?.enqueueAttachments([new File(['x'], 'notes.txt', { type: 'text/plain' })]);
       });
       expect(latestState?.attachments.map((chip) => chip.name)).toEqual(['notes.txt']);
-      expect(mocks.placeSessionAttachment).not.toHaveBeenCalled();
-      let named: unknown;
-      await act(async () => { named = await latestState?.prepareAttachments(); });
-      expect(named).toEqual([expect.objectContaining({ itemId: 'item-notes.txt', path: '/local/notes.txt' })]);
-      expect(mocks.placeSessionAttachment).not.toHaveBeenCalled();
+      expect(mocks.placeTurnFile).not.toHaveBeenCalled();
       let files: unknown;
       await act(async () => {
         files = await latestState?.placeAttachments(async () => ({ chatId: 'dm-1', owner: 'owner-1' }));
       });
-      expect(mocks.prepareSessionAttachment).toHaveBeenCalledTimes(1);
-      expect(mocks.placeSessionAttachment).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({ itemId: 'item-notes.txt' }),
-        { chatId: 'dm-1', owner: 'owner-1' }, expect.any(Function), { signal: expect.any(AbortSignal), placement: {} });
-      expect(files).toEqual([expect.objectContaining({ itemId: 'item-notes.txt' })]);
+      expect(mocks.placeTurnFile).toHaveBeenCalledExactlyOnceWith(expect.any(Object), { chatId: 'dm-1', owner: 'owner-1' },
+        { signal: expect.any(AbortSignal), onProgress: expect.any(Function) });
+      expect(files).toEqual([expect.objectContaining({ itemId: 'item-notes.txt', promptText: '[附件] notes.txt' })]);
     });
 
     it('本机新建照常走本机附件通道', async () => {

@@ -22,10 +22,6 @@ vi.mock('@/lib/attachmentUploads', () => ({ beginAttachmentUpload: io.begin }))
 vi.mock('@/lib/attachmentLocalCopies', () => ({ keepSentAttachment: io.keepSent }))
 vi.mock('@/lib/imagePreview', () => ({ imagePreview: vi.fn(), imageSize: vi.fn() }))
 vi.mock('@/i18n', () => ({ i18n: { t: (key: string) => key } }))
-vi.mock('@/lib/sessionAttachmentTarget', () => ({
-  prefetchSessionFiles: vi.fn(), pushSessionFiles: vi.fn(), pushSessionAttachment: vi.fn(),
-  sessionAttachmentUsesSsh: vi.fn(), sessionAttachmentWorkspacePath: vi.fn(),
-}))
 
 const endpoint = { baseUrl: 'http://files.test', headers: {} } as never
 const file = new File(['abc'], 'notes.bin', { type: 'application/octet-stream' })

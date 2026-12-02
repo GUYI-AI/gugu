@@ -90,7 +90,7 @@ export type ChatMessage = {
   ownerNotification?: import('@gugu/session-core/acp/client').TranscriptMessage['ownerNotification'];
   /** Image attachments rendered as a thumbnail strip above the text (user messages). */
   attachments?: ChatAttachment[];
-  files?: import('@gugu/session-core/session-record/contract').TurnFileRef[];
+  files?: import('@gugu/session-core/session-record/contract').TurnFile[];
   /** The comments sent with a user message; drawn as rows on its attachment strip. */
   annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[];
   /**

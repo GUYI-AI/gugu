@@ -4,7 +4,7 @@ import { cloudFileProviders } from '../../../../packages/core/src/cloud/fileProv
 import { createFileDownloadSession, type FileDownloadSession } from '../../../../packages/core/src/cloud/fileDownloadRouting'
 import { attachmentRequest, AttachmentsError } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { setCoreLoggerFactory } from '../../../../packages/core/src/log'
-import type { FileSink } from '../../../../packages/core/src/shared/fileCipher'
+import type { FileSink } from '../../../../packages/core/src/shared/fileDigest'
 import { FileReadRevokedError, type FileRevision } from '../../../../packages/core/src/shared/fileResolver'
 
 const bytes = new Uint8Array(600_000).fill(53)

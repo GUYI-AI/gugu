@@ -24,21 +24,12 @@ const state = vi.hoisted(() => ({
   warnings: [] as unknown[],
   /** session-life's queue entry: what an ACP reply hands over. */
   enqueued: [] as unknown[],
-  missingFile: false,
 }));
 vi.mock('@main/core/sessions/session-life', () => ({
   sessionLife: () => ({ enqueue: (input: unknown) => { state.enqueued.push(input); return { seq: 1, state: 'queued' }; } }),
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: (_msg: string, data: unknown) => state.warnings.push(data), info: () => {}, error: () => {} } }));
 
-// 附件那几行由 turn-files 拼(它自己的测试钉格式);这里只看它们怎么接进这一轮。
-vi.mock('./turn-files', () => ({
-  turnFileText: async (_sessionId: string, _files: unknown, inline: boolean) => ({
-    text: state.missingFile ? '[File not saved: File is no longer available]' : '[Image attached: a.png]',
-    images: inline ? [{ type: 'local-file', originalPath: '/agent/a.png', mimeType: 'image/png', name: 'a.png' }] : [],
-    files: [],
-  }),
-}));
 vi.mock('@main/core/acp/runtime-process/host', () => ({
   getAcpRuntimeClient: async () => ({
     promptDetached: async () => { throw new Error('Mobile text must use the session message router'); },
@@ -91,7 +82,6 @@ beforeEach(() => {
   state.sendStatus = 'accepted';
   state.warnings = [];
   state.enqueued = [];
-  state.missingFile = false;
   state.cancelResult = { success: true, data: { written: 1 } };
   bridge.setSessionWake(null);
 });
@@ -302,9 +292,8 @@ describe('终端提问:取消键 + 把回答当消息发回', () => {
   });
 });
 
-it('ACP custody retains the original caption and unresolved file references until Life admits them', async () => {
-  const files = [{ itemId: 'gone', name: 'gone.txt', mimeType: 'text/plain', sizeBytes: 1 }];
-  state.missingFile = true;
+it('ACP custody keeps the caption and the files as sent until Life admits them', async () => {
+  const files = [{ itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 1, promptText: '[附件] brief.txt (text/plain)' }];
   await bridge.deliverSessionText(target, { text: 'original caption', clientMessageId: 'queued-file', files });
   await bridge.deliverSessionText(target, { text: 'following text', clientMessageId: 'queued-text' });
   expect(state.enqueued).toEqual([
@@ -314,8 +303,8 @@ it('ACP custody retains the original caption and unresolved file references unti
 });
 
 describe('session text admission fencing', () => {
-  it('passes terminal folder files, original input and the fence through the default runtime', async () => {
-    const files = [{ itemId: 'folder-item', name: 'a.png', mimeType: 'image/png', sizeBytes: 10 }];
+  it('a terminal agent reads each file\'s lines after the words; the original input and the fence pass through', async () => {
+    const files = [{ itemId: 'folder-item', name: 'a.png', mimeType: 'image/png', sizeBytes: 10, promptText: '[附件] a.png (image/png)' }];
     const fence = vi.fn(() => { state.calls.push('fence'); });
     state.sendStatus = 'queued';
     // Rows from before the explicit runtime field can still reach this bridge with null.
@@ -329,7 +318,7 @@ describe('session text admission fencing', () => {
     expect(state.calls).toEqual(['fence', 'send']);
     expect(state.sentParams).toEqual([{
       projectId: 'p', sessionId: 'conv-1', clientMessageId: 'terminal-file',
-      text: 'Caption stays.\n\n[Image attached: a.png]',
+      text: 'Caption stays.\n\n[附件] a.png (image/png)',
       sourceInput: { text: 'Caption stays.', files },
       kind: 'session-direct', beforeAdmission: fence,
     }]);

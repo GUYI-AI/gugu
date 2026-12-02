@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { vi } from 'vitest'
 import { cloudFileProviders, type FileChunkCache } from '../../packages/core/src/cloud/fileProviders'
 import type { AttachmentsEndpoint } from '../../packages/core/src/cloud/attachmentsApi'
-import type { FileSink } from '../../packages/core/src/shared/fileCipher'
+import type { FileSink } from '../../packages/core/src/shared/fileDigest'
 import { createFileResolver, type FileBytes, type FileHandle, type FileRevision } from '../../packages/core/src/shared/fileResolver'
 
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')

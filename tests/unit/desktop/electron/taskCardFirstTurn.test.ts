@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseComposerCard } from '../../../../packages/core/src/shared/ui/taskCardModels'
 import { renderFirstTurn } from '../../../../packages/core/src/local/agent/firstTurnRender'
-import type { TurnFileRef } from '@gugu/session-core/session-record/contract'
+import type { TurnFile } from '@gugu/session-core/session-record/contract'
 
 const roster = [{ name: 'Claude 7', gugu_user_id: 'agent-7', agent_type: 'claude-code', path: '', prompt: '', created_at: 0 }]
 const LOOK = 'https://storage.test/avatars/agent-look/v1/agent-7.json'
@@ -76,7 +76,7 @@ vi.mock('../../../../apps/desktop/electron/supabase', () => ({
 const { landTaskCardFirstTurn, TASK_CARD_DISPATCH, TASK_CARD_NOT_MEMBER_HINT } = await import('../../../../apps/desktop/electron/sessionpage/task-card-first-turn')
 const CARD = 'msg:00000000-0000-4000-8000-000000000004'
 
-function land(chatId: string, text = '  登录页闪一下，看看为什么  ', files?: TurnFileRef[]) {
+function land(chatId: string, text = '  登录页闪一下，看看为什么  ', files?: TurnFile[]) {
   return landTaskCardFirstTurn({
     auth: { accessToken: 'token', userId: 'owner-1' },
     sessionId: 'session-1',
@@ -179,7 +179,7 @@ describe('task card first turn (gugu-dev#181)', () => {
     expect(writes).toHaveLength(0)
   })
 
-  it('publishes attached file metadata in order and leaves host placement out of the card', async () => {
+  it('publishes attached file metadata in order and leaves what the agent reads out of the card', async () => {
     const chatId = '00000000-0000-4000-8000-000000000003'
     chats.set(chatId, { kind: 'dm', public_id: null, name: null, members: ['owner-1', 'friend-1'] })
     const image = {
@@ -188,13 +188,11 @@ describe('task card first turn (gugu-dev#181)', () => {
     }
     const notes = { itemId: 'notes-1', name: 'notes.txt', mimeType: 'text/plain', sizeBytes: 9 }
     await land(chatId, 'Read the attached files', [
-      { ...image, path: '/fixture/preview.png', workspacePath: '.gugu/attachments/preview.png', requiredPlacement: { chatId, sha256: 'a'.repeat(64) } },
-      notes,
+      { ...image, promptText: '[附件] preview.png (image/png)' },
+      { ...notes, promptText: '[附件] notes.txt (text/plain)' },
     ])
     expect(parseComposerCard(writes[0]?.p_content as string)).toMatchObject({ files: [image, notes] })
-    expect(writes[0]?.p_content).not.toContain('/fixture/')
-    expect(writes[0]?.p_content).not.toContain('workspacePath')
-    expect(writes[0]?.p_content).not.toContain('requiredPlacement')
+    expect(writes[0]?.p_content).not.toContain('promptText')
   })
 
   it('surfaces a rejected card write', async () => {

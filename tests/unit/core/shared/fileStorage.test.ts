@@ -5,8 +5,10 @@ import { setCoreLoggerFactory } from '../../../../packages/core/src/log'
 describe('file storage settings', () => {
   it('reads the account setting without a per-account upload switch', () => {
     expect(parseFileStorage({})).toEqual(DEFAULT_FILE_STORAGE)
-    // A key another client version wrote is ignored, not read as part of the setting.
-    expect(parseFileStorage({ file_storage: { retention: '1d', proactive_upload: true } })).toEqual({ ...DEFAULT_FILE_STORAGE, retention: '1d' })
+    // A key another client version wrote (the retired temporary-transfer settings among them) is ignored, not read as part of the setting.
+    expect(parseFileStorage({ file_storage: { temporary_retention: '1d', retention: 'read-once', temporary_transfer: false, proactive_upload: true } }))
+      .toEqual({ temporary_retention: '1d' })
+    expect(() => parseFileStorage({ file_storage: { temporary_retention: 'read-once' } })).toThrow('malformed')
   })
 
   // owner 11-28 D4: the cost is cloud download traffic, so a server reached over SSH keeps by default.

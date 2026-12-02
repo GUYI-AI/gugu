@@ -1,4 +1,4 @@
-import { cloudFileProviders, filePreviewCacheKey } from '@gugu/core/cloud/fileProviders'
+import { cloudFileProviders, filePreviewCacheKey, requestFileUpload } from '@gugu/core/cloud/fileProviders'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
 import { attachmentRequest } from '@gugu/core/cloud/attachmentsApi'
 import { createCachedFileSink, type FileChunkCache } from '@gugu/core/shared/fileCache'
@@ -89,7 +89,7 @@ const servedBytes = (context: FileContext, file: ServedFile): FileBytes => ({
   async dispose() { await native('dispose', context, { id: file.id }) },
 })
 const imageCache = { match: async (request: string) => (await attachmentCache()).match(request), put: async (request: string, response: Response) => putAttachment(request, await response.blob()) }
-type CloudProviders = Pick<FileProviders, 'metadata' | 'managed' | 'temporary' | 'preview' | 'expiredPreview'>
+type CloudProviders = Pick<FileProviders, 'metadata' | 'managed' | 'requestUpload' | 'preview' | 'expiredPreview'>
 /**
  * On the desktop main reads and saves every cloud file (`files:read` ops `cloud`…, `download`): it signs, reads, verifies
  * and keeps the bytes in this machine's file cache. The window downloads and hashes nothing: it reads the kept copy at its
@@ -130,7 +130,9 @@ function mainCloudProviders(): CloudProviders {
       context.signal?.throwIfAborted()
       return parseFileMetadata(row, context.ref)
     },
-    managed: read, temporary: read,
+    managed: read,
+    // Asked from the page: the server tells the device that keeps the file, and the read waits for it like any reader.
+    requestUpload: async context => requestFileUpload(await endpoint(context), context),
     async preview(revision, context, full) {
       const video = revision.content_type.startsWith('video/')
       if (!video && !revision.content_type.startsWith('image/')) throw new Error('File has no media preview')

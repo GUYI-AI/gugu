@@ -1,8 +1,8 @@
 import { openAsBlob } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { fileRefKey, requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FileRef, type FileRevision } from '@gugu/core/shared/fileResolver'
+import { DEVICE_STORE, fileRefKey, requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FileRef, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { inWorkspace, readWorkspaceChunk, streamFileRange } from './sessionpage/host-api/project-files'
-import { readProjectFile, type ProjectFileLookup } from './sessionpage/sessionpage-project-groups'
+import { readProjectFile, type ProjectFileLookup } from './heldFileRecords'
 import { nextPartBytes, SMALLEST_PART_BYTES } from '@shared/extensions/working-copy-upload'
 
 export const PROJECT_FILE_READ = 'file.read'
@@ -13,12 +13,19 @@ type ReadRequest = { ref: FileRef; offset: number; length: number; etag?: string
 type ProjectFileChunk = { revision: FileRevision; offset: number; etag: string; data: string }
 export type ProjectFileReader = (request: ReadRequest) => Promise<ProjectFileChunk>
 
+/** Where a held file is on this device: this device's own store, or its project's root (`host_root`) the record names. */
+export async function heldFileRoot(revision: { host_project_id?: string; host_root?: string | null }, store: () => Promise<string>): Promise<string> {
+  if (revision.host_project_id === DEVICE_STORE) return store()
+  if (!revision.host_root) throw new Error('The root of this file\'s project on this device is not known')
+  return revision.host_root
+}
+
 /** The host chooses the path from the file record (readProjectFile). No reader path or write operation is accepted. */
-type HeldFileDeps = { identity(): Promise<{ accountId: string; deviceId: string }>; root(projectId: string): Promise<string | null>; env?: NodeJS.ProcessEnv; later: ProjectFileLookup }
+type HeldFileDeps = { identity(): Promise<{ accountId: string; deviceId: string }>; store(): Promise<string>; env?: NodeJS.ProcessEnv; later: ProjectFileLookup }
 /**
- * Only the device's own account reads its held files; the path is the file record's, inside the project's root. A read
- * starts from the database's record of the file (`later`, then cached); its later parts (`resumed`: they name the etag the
- * start answered) and the binding check read the cached record.
+ * Only the device's own account reads its held files; the path is the file record's (`heldFileRoot`). A read starts from
+ * the database's record of the file (`later`, then cached); its later parts (`resumed`: they name the etag the start
+ * answered) and the check that the device still holds it read the cached record.
  */
 async function heldFile(deps: HeldFileDeps, ref: FileRef, callerId: string, resumed: boolean) {
   fileRefKey(ref)
@@ -26,20 +33,19 @@ async function heldFile(deps: HeldFileDeps, ref: FileRef, callerId: string, resu
   if (identity.accountId !== callerId) throw new Error('File reader is not the device owner')
   const revision = await readProjectFile(ref, identity.accountId, identity.deviceId, deps.env, resumed ? undefined : deps.later)
   if (!revision) throw new Error('Local file revision is unavailable')
-  const root = await deps.root(revision.host_project_id!)
-  if (!root) throw new Error('Project root is unavailable')
-  const stillBound = async () => JSON.stringify(await deps.identity()) === JSON.stringify(identity) && !!await readProjectFile(ref, identity.accountId, identity.deviceId, deps.env)
-  return { revision, root, stillBound }
+  const root = await heldFileRoot(revision, deps.store)
+  const stillHeld = async () => JSON.stringify(await deps.identity()) === JSON.stringify(identity) && !!await readProjectFile(ref, identity.accountId, identity.deviceId, deps.env)
+  return { revision, root, stillHeld }
 }
 
 export function createProjectFileReader(deps: HeldFileDeps) {
   return async (request: ReadRequest, callerId: string): Promise<ProjectFileChunk> => {
     if (!request || Object.keys(request).some(key => !['ref', 'offset', 'length', 'etag'].includes(key))) throw new Error('Invalid file read request')
-    const { revision, root, stillBound } = await heldFile(deps, request.ref, callerId, request.etag !== undefined)
+    const { revision, root, stillHeld } = await heldFile(deps, request.ref, callerId, request.etag !== undefined)
     requireFileRange(revision.size_bytes, request.offset, request.length)
     const chunk = await readWorkspaceChunk(root, { path: revision.relative_path!, offset: request.offset, length: request.length })
     if (chunk.size !== revision.size_bytes || request.etag !== undefined && request.etag !== chunk.etag) throw new Error('Local file changed during read')
-    if (!await stillBound()) throw new Error('File binding changed during read')
+    if (!await stillHeld()) throw new Error('File holder changed during read')
     // Absolute host paths stay here. The current etag anchors this read, not the publication mtime.
     return { revision, offset: chunk.offset, etag: chunk.etag, data: chunk.data }
   }
@@ -57,8 +63,8 @@ export function createProjectFileStreamer(deps: HeldFileDeps) {
   return async (payload: unknown, context: { userId: string; head(version: { size: number; etag: string }): void; write(offset: number, bytes: Uint8Array): Promise<void>; signal: AbortSignal }) => {
     const request = payload as StreamRequest
     if (!request || Object.keys(request).some(key => !['ref', 'offset', 'etag', 'stream'].includes(key)) || (request.etag !== undefined && typeof request.etag !== 'string')) throw new Error('Invalid file stream request')
-    const { revision, root, stillBound } = await heldFile(deps, request.ref, context.userId, request.etag !== undefined)
-    return streamFileRange(await inWorkspace(root, revision.relative_path!, true), { size: revision.size_bytes, etag: request.etag }, request.offset, context, stillBound)
+    const { revision, root, stillHeld } = await heldFile(deps, request.ref, context.userId, request.etag !== undefined)
+    return streamFileRange(await inWorkspace(root, revision.relative_path!, true), { size: revision.size_bytes, etag: request.etag }, request.offset, context, stillHeld)
   }
 }
 
@@ -144,7 +150,7 @@ async function openHeldFile(revision: FileRevision, root: string, progress?: Fil
  */
 export function localProjectFileProvider(deps: {
   identity(): Promise<{ accountId: string; deviceId: string }>
-  read: ReturnType<typeof createProjectFileReader>; root(projectId: string): Promise<string | null>; env?: NodeJS.ProcessEnv
+  read: ReturnType<typeof createProjectFileReader>; store(): Promise<string>; env?: NodeJS.ProcessEnv
 }) {
   return async (context: FileContext, authorized?: FileRevision) => {
     const identity = await deps.identity()
@@ -153,9 +159,7 @@ export function localProjectFileProvider(deps: {
     if (!revision) return null
     return { revision, async open() {
       if (context.download) return openProjectFileSource(revision, request => deps.read(request, context.actor.actorId))
-      const root = await deps.root(revision.host_project_id!)
-      if (!root) throw new Error('Project root is unavailable')
-      return openHeldFile(revision, root, context.progress)
+      return openHeldFile(revision, await heldFileRoot(revision, deps.store), context.progress)
     } }
   }
 }

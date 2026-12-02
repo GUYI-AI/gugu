@@ -65,7 +65,8 @@ export interface DeviceRuntimeStartDeps {
   /** main.ts `let adoptCloudTaskNames`: read each time the owned agents change. */
   adoptCloudSessionNames: () => (() => Promise<void>) | null
   createPrimaryDeviceRpcHandlers: NonNullable<DeviceRpcSubscriptionOptions['createHandlers']>
-  drainProjectFiles: () => void
+  /** A reader asked for a file this device keeps (`files.upload`, its payload as the channel delivered it). */
+  uploadHeldFile: (request: unknown) => void
   /** main.ts declares `const heartbeatRowSources` after this function: read where the spread stood. */
   heartbeatRowSources: () => Pick<HostLoopOptions, 'sessionDigest' | 'deviceActions'>
   /** main.ts `const deviceLabelOption`. */
@@ -87,7 +88,7 @@ export function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
     SERVER_MODE, mainWindow, desktopAuthProvider, primaryGuguMcpHost, setPrimaryGuguMcpHost, stableMcpPersistence,
     integrationMcpServersFor, integrationMcpLogger, loadEmdashBridge, deviceRuntimeHost, setDeviceRuntimeHost,
     ensureServerTunnelEndpoint, watchOwnerConnections, desktopClosureBootReady, desktopClosureHost, adoptCloudSessionNames,
-    createPrimaryDeviceRpcHandlers, drainProjectFiles, heartbeatRowSources, deviceLabelOption, localCapabilitiesOnce,
+    createPrimaryDeviceRpcHandlers, uploadHeldFile, heartbeatRowSources, deviceLabelOption, localCapabilitiesOnce,
     createDeviceSessionpageBridge, onLocalAgentRosterRemoved, claimFreeCreditsForOwner, emdashBridge,
     showAuthExpiredNotification, serverAuth, serverDeviceRemovedHandler,
   } = deps
@@ -147,8 +148,7 @@ export function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
       supabase,
       createHandlers: (io) => createPrimaryDeviceRpcHandlers(io),
       askerLimits: deviceRpcAskerLimitsFromEnv(process.env),
-      broadcastEvents: { 'files.transfer': () => drainProjectFiles() },
-      onSubscribed: () => { drainProjectFiles() },
+      broadcastEvents: { 'files.upload': (_deviceId, message) => uploadHeldFile((message as { payload?: unknown } | null)?.payload) },
     }),
     ...heartbeatRowSources(),
     // server 首次注册报的名字(deviceLabelOption):经远程 SSH 装上的报人填的 SSH 别名 / 主机(登录时记在 connect-via.json);

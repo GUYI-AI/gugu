@@ -1,17 +1,12 @@
 import { anySignal } from './anySignal'
-import { copyVerifiedFile, fileSha256, type FileSink } from './fileCipher'
-import { FILE_CHUNK_BYTES, FileIntegrityError, requireFileRange, requireFileRevision, type FileBytes, type FilePreview, type FileRevision } from './fileRevision'
-export { FILE_CHUNK_BYTES, FileIntegrityError, requireFileRange, requireFileRevision }
+import { copyVerifiedFile, fileSha256, type FileSink } from './fileDigest'
+import { DEVICE_STORE, FILE_CHUNK_BYTES, FileIntegrityError, requireFileRange, requireFileRevision, type FileBytes, type FilePreview, type FileRevision } from './fileRevision'
+export { DEVICE_STORE, FILE_CHUNK_BYTES, FileIntegrityError, requireFileRange, requireFileRevision }
 export type { FileBytes, FilePreview, FileRevision }
 
 /** One read-only entry point. Providers own byte acquisition; callers never select URLs or transports. */
 export type FileRef = { item_id: string } | { message_id: string } | { attachment_id: string }
 export type FileActor = { accountId: string; actorId: string }
-/**
- * The project id a local revision names when its device has no project bound to the chat: the files that device sent
- * are kept in its own device store, which it serves like a project root.
- */
-export const DEVICE_STORE = 'device-store'
 
 export function fileRefKey(ref: FileRef): string {
   const keys = Object.keys(ref)
@@ -67,18 +62,31 @@ export function fileReadFailure(error: unknown): FileReadFailure {
 export function fileReadError(failure: FileReadFailure): Error {
   if (failure.name === 'FileReadRevokedError') return new FileReadRevokedError(failure.reason as FileReadRevokedError['reason'])
   if (failure.name === 'MissingFileObjectError') return new MissingFileObjectError()
+  if (failure.name === 'FileNotUploadedError') return new FileNotUploadedError()
   const error = Object.assign(new Error(failure.message), { ...(failure.status !== undefined ? { status: failure.status } : {}), ...(failure.code !== undefined ? { code: failure.code } : {}) })
   if (failure.name === 'AbortError') error.name = 'AbortError'
   return error
 }
 /** How long an agent's read waits for bytes their sender is still uploading before saying so. */
 export const ATTACHMENT_PENDING_WAIT_MS = 8_000
-const RELAY_QUOTA_FULL = new Set(['account_storage_full', 'group_storage_full', 'global_storage_full'])
-/** A relay request ended with a reason (read-contract §2.8): the holder's own words, or the server's code for a refusal. */
-export function relayRefusedError(reason: string) {
-  return RELAY_QUOTA_FULL.has(reason)
-    ? Object.assign(new Error(`The computer that keeps this file could not send it: its account's storage is full (quota_full). Free storage on that account, then read the file again.`), { code: 'quota_full' })
-    : Object.assign(new Error(`The computer that keeps this file could not send it (upload_failed: ${reason}). Ask the sender to send it again.`), { code: 'upload_failed' })
+/** How long a reader waits, once it asked, for the device that keeps a file to upload it. */
+export const DEVICE_UPLOAD_WAIT_MS = 600_000
+/** The server tells a device of one reader's ask for one file at most this often: an ask sooner is not passed on. */
+export const DEVICE_UPLOAD_ASK_MS = 30_000
+/**
+ * The answer to asking for a kept file (`chat.file_upload_request`): its device was told to upload it, or is offline; or
+ * the file is no longer kept on a device (`answered`: the server's metadata of it now, already stored, or gone).
+ */
+export type FileUploadRequest = { status: 'requested' } | { status: 'offline'; host_label?: string | null } | { status: 'answered'; file: FileMetadata }
+/** A download of a file still kept on a device: its device has not uploaded it yet (the server's `pending`). */
+export class FileNotUploadedError extends Error {
+  readonly code = 'device_upload_pending'
+  // Named, so the class survives a read run in another process (fileReadFailure / fileReadError).
+  constructor() { super('The file is kept on a device and not uploaded yet'); this.name = 'FileNotUploadedError' }
+}
+/** The device that keeps a file is offline, and nothing else holds its bytes. */
+export function hostOfflineError(hostLabel: string | null | undefined) {
+  return Object.assign(new Error(`The file is on ${hostLabel?.trim() || 'another device'}, which is offline.`), { code: 'host_offline' })
 }
 
 /** A declared attachment whose sender is still uploading its bytes, past the reader's wait: said with the file's name. */
@@ -117,7 +125,7 @@ export type FileProgress = (done: number, total: number, stalled?: true) => void
 export type FileContext = { ref: FileRef; actor: FileActor; reader?: FileActor; signal?: AbortSignal; download?: true; progress?: FileProgress }
 export interface FileProviders {
   saveTo?(revision: FileRevision, context: FileContext, directory: string, name: string, store?: boolean): Promise<SavedFile>
-  download?(revision: FileRevision, context: FileContext, sink: import('./fileCipher').FileSink): Promise<FileBytes>
+  download?(revision: FileRevision, context: FileContext, sink: import('./fileDigest').FileSink): Promise<FileBytes>
   /** This machine's own bytes of a sha (its store, a file it holds, its file cache), verified, without the network. */
   here?(sha256: string, context: FileContext): Promise<FileBytes | null>
   /**
@@ -129,7 +137,8 @@ export interface FileProviders {
   managed(revision: FileRevision, context: FileContext): Promise<FileBytes>
   /** Only an already-held owner SSH link. Null means unavailable; ACL/integrity failures must throw. */
   ssh(revision: FileRevision, context: FileContext): Promise<FileBytes | null>
-  temporary(revision: FileRevision, context: FileContext): Promise<FileBytes>
+  /** Ask the device that keeps the file to upload it (`chat.file_upload_request`). A reader with no such request has none. */
+  requestUpload?(context: FileContext): Promise<FileUploadRequest>
   preview?(revision: FileRevision, context: FileContext, full: () => Promise<FileBytes>): Promise<FilePreviewContent>
   /** The preview of a file whose original expired, signed through the same reference. */
   expiredPreview?(preview: FilePreview, context: FileContext): Promise<Blob>
@@ -147,8 +156,8 @@ function unavailableFileMetadata(row: FileMetadataRow): Exclude<FileMetadata, { 
 }
 
 function readyFileMetadata(row: FileMetadataRow, ref?: FileRef): FileMetadata {
-  const { source, item_id, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_label, host_online, relative_path, temporary_transfer, updated_at, read_only } = row
-  const revision = { source, item_id, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_label, host_online, relative_path, temporary_transfer,
+  const { source, item_id, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_root, host_label, host_online, relative_path, updated_at, read_only } = row
+  const revision = { source, item_id, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_root, host_label, host_online, relative_path,
     ...(typeof updated_at === 'string' && ref && 'item_id' in ref ? { updated_at } : {}), ...(typeof read_only === 'boolean' ? { read_only } : {}) }
   if (source === 'managed-object' && sha256 === null && row.bucket_id === 'chat-media' && typeof row.object_name === 'string' && row.object_name &&
     ref && 'message_id' in ref && row.message_id === ref.message_id) {
@@ -171,7 +180,66 @@ export function parseFileMetadata(value: unknown, ref?: FileRef): FileMetadata {
 /** Resolving metadata never signs or reads. The first byte read opens exactly one authorized snapshot. */
 const sameRevision = (a: FileRevision, b: FileRevision) => a.item_id === b.item_id && a.sha256 === b.sha256 && a.size_bytes === b.size_bytes
 
-/** Authorization is already resolved; this is the sole local / held SSH / object-store byte selection. */
+/** The server no longer names the file as the reader resolved it: it is gone, expired, missing, or other content now. */
+function refusedNow(now: FileMetadata, revision: FileRevision): Error | null {
+  if (now.status === 'missing') return new MissingFileObjectError()
+  if (now.status === 'gone' || now.status === 'expired') return new FileReadRevokedError(now.status)
+  if (now.status !== 'ready') return new Error('File is no longer available')
+  return now.revision.sha256 !== revision.sha256 || now.revision.size_bytes !== revision.size_bytes ? new FileReadRevokedError('revision') : null
+}
+
+const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
+  signal?.throwIfAborted()
+  const aborted = () => { clearTimeout(timer); reject(signal!.reason) }
+  const timer = setTimeout(() => { signal?.removeEventListener('abort', aborted); resolve() }, ms)
+  signal?.addEventListener('abort', aborted, { once: true })
+})
+
+/**
+ * A file kept on a device this reader cannot read it on: that device is asked to upload it, and the reader waits until
+ * the server names it as a stored object, which it then reads like any other (and so does everyone after it). The ask is
+ * made again every DEVICE_UPLOAD_ASK_MS while the file is still on the device (a device that missed it hears it again;
+ * the server passes no more on). The server answers at once when the device is offline; a device that goes offline
+ * while asked is said the same way. A file too large to upload is refused by the server (`file_transfer_too_large`).
+ */
+async function uploadedRevision(providers: FileProviders, revision: FileRevision, context: FileContext): Promise<FileRevision> {
+  const { requestUpload } = providers
+  if (!requestUpload) throw new Error('This reader cannot ask for a file kept on a device')
+  const stored = (now: FileMetadata): FileRevision | null => {
+    const refused = refusedNow(now, revision)
+    if (refused) throw refused
+    const current = (now as Extract<FileMetadata, { status: 'ready' }>).revision
+    if (current.source === 'managed-object') return current
+    if (current.host_online === false) throw hostOfflineError(current.host_label)
+    return null
+  }
+  const ask = async () => {
+    const asked = await requestUpload(context)
+    if (asked.status === 'offline') throw hostOfflineError(asked.host_label ?? revision.host_label)
+    return asked.status === 'answered' ? stored(asked.file) : null
+  }
+  let askedAt = Date.now()
+  const now = await ask()
+  if (now) return now
+  for (let waited = 0, wait = 500; ; waited += wait, wait = Math.min(wait * 2, 5_000)) {
+    if (waited >= DEVICE_UPLOAD_WAIT_MS) {
+      throw Object.assign(new Error(`${revision.host_label?.trim() || 'The device that keeps this file'} did not upload it in time. Read the file again.`), { code: 'upload_timeout' })
+    }
+    await pause(wait, context.signal)
+    const current = stored(await providers.metadata(context))
+    if (current) return current
+    if (Date.now() - askedAt >= DEVICE_UPLOAD_ASK_MS) {
+      askedAt = Date.now()
+      const answered = await ask()
+      if (answered) return answered
+    }
+  }
+}
+
+/**
+ * Authorization is already resolved; this is the sole byte selection: this machine, then (a file kept by a device of this
+ * account) that device here or over its SSH link, then the object store — a kept file is uploaded by its device first.
+ */
 export async function openFileBytes(providers: FileProviders, revision: FileRevision, context: FileContext,
   local?: Awaited<ReturnType<FileProviders['local']>>, destination?: FileSink): Promise<FileBytes> {
   const consume = async (source: FileBytes) => {
@@ -186,7 +254,7 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
   if (kept) return consume(kept)
   if (revision.source !== 'managed-object' && context.actor.accountId === revision.host_account_id) {
     // The file's own id, however it was asked for (a message, an attachment): this device keeps files by item. Without it
-    // an agent's read of a file on this very disk would miss, and go up to the cloud and back as a temporary transfer.
+    // an agent's read of a file on this very disk would miss, and have its own device upload it.
     const ref = revision.item_id ? Object.freeze({ item_id: revision.item_id }) : context.ref
     const own = { ...context, ref, actor: Object.freeze({ accountId: context.actor.accountId, actorId: context.actor.accountId }), reader: context.actor }
     const here = await providers.local(own, revision)
@@ -195,9 +263,14 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
     const ssh = await providers.ssh(revision, own)
     if (ssh) return consume(ssh)
   }
-  if (revision.source === 'local' && !revision.temporary_transfer) throw Object.assign(new Error('Cloud transfer is disabled for this file'), { code: 'transfer_disabled' })
-  if (destination && providers.download) return providers.download(revision, context, destination)
-  return consume(await (revision.source === 'managed-object' ? providers.managed(revision, context) : providers.temporary(revision, context)))
+  const read = async (stored: FileRevision) => destination && providers.download
+    ? providers.download(stored, context, destination) : consume(await providers.managed(stored, context))
+  if (revision.source === 'local') return read(await uploadedRevision(providers, revision, context))
+  // Named a stored object, the file went back to a device (new content published there) before its download was signed.
+  try { return await read(revision) } catch (error) {
+    if (!(error instanceof FileNotUploadedError)) throw error
+    return read(await uploadedRevision(providers, revision, context))
+  }
 }
 
 type FileResolveOptions = {
@@ -265,9 +338,10 @@ async function confirmKnownFileRevision(providers: FileProviders, context: FileC
   const now = await providers.metadata({ ...context, signal: undefined }).catch((error: unknown) => {
     throw [403, 404].includes((error as { status?: number } | null)?.status ?? 0) ? new FileReadRevokedError('access') : error
   })
-  if (now.status === 'missing') throw new MissingFileObjectError()
-  if (now.status === 'gone' || now.status === 'expired') throw new FileReadRevokedError(now.status)
-  if (now.status === 'ready' && (now.revision.sha256 !== revision.sha256 || now.revision.size_bytes !== revision.size_bytes)) throw new FileReadRevokedError('revision')
+  // A pending or failed answer says nothing against bytes this machine already has.
+  if (now.status === 'pending' || now.status === 'failed') return
+  const refused = refusedNow(now, revision)
+  if (refused) throw refused
 }
 
 function createSnapshotReader(

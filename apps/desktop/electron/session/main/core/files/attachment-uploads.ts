@@ -1,5 +1,5 @@
 import { requireAgentFileTreeAccess } from '@gugu/core/local/state/agentFileBoundary';
-/** Durable task-attachment uploads. Editor saves keep their separate writeChunk contract. */
+/** Durable uploads into a workspace (an owner notification's file). Editor saves keep their separate writeChunk contract. */
 import { constants } from 'node:fs';
 import { mkdir, open, readdir, lstat, link, unlink, rename, rm } from 'node:fs/promises';
 import path from 'node:path';

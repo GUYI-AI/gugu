@@ -71,7 +71,6 @@ function loadFileWiring() {
       requireAuth: vi.fn(),
       links: () => null,
       linkReaches: globals.linkReaches,
-      loadEmdashBridge: () => null,
       hasEmdashBridge: () => false,
       extensionActionsFor: vi.fn(),
     },

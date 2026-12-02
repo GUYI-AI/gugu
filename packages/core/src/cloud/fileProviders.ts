@@ -1,21 +1,17 @@
 import { egress } from '../shared/egress'
 import { sha256 } from '@noble/hashes/sha2.js'
-import { copyVerifiedFile, ciphertextSize, transformFile, type FileSink } from '../shared/fileCipher'
+import { copyVerifiedFile, type FileSink } from '../shared/fileDigest'
 // Signed-URL expiries are on the backend's clock (`@@@server-clock`).
 import { serverNow } from '../shared/serverClock'
-import { FILE_CHUNK_BYTES, FileReadRevokedError, MissingFileObjectError, fileRefKey, relayRefusedError, requireFileRange, parseFileMetadata, snapshotBlob, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileProviders, type FileRevision } from '../shared/fileResolver'
+import { FILE_CHUNK_BYTES, FileNotUploadedError, FileReadRevokedError, MissingFileObjectError, fileRefKey, requireFileRange, parseFileMetadata, snapshotBlob, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileProviders, type FileRevision, type FileUploadRequest } from '../shared/fileResolver'
 import type { FileChunkCache } from '../shared/fileCache'
-import { AttachmentsError, attachmentRequest, type AttachmentsEndpoint } from './attachmentsApi'
-import { withBoundedOperation } from './boundedOperation'
+import { attachmentRequest, type AttachmentsEndpoint } from './attachmentsApi'
 import { anySignal } from '../shared/anySignal'
 import { isTransientFileReadError, retryFileDownload } from './fileDownloadRetry'
 import { createFileDownloadTransport, fileDownloadSession, type FileDownloadSession } from './fileDownloadRouting'
 
-/** How long bytes shown before their read acknowledgement may stay up while it is pending. */
-const ACKNOWLEDGEMENT_MS = 15_000
-
 export type { FileChunkCache } from '../shared/fileCache'
-type Download = { status: string; code?: string; url: string; expires_at?: string; origin_available?: boolean; download_id: string; key?: string; codec?: string; sha256: string | null; size_bytes: number; ciphertext_bytes?: number; ciphertext_sha256?: string; bucket_id?: string; object_name?: string; message_id?: string }
+type Download = { status: string; code?: string; source?: string; url: string; expires_at?: string; origin_available?: boolean; download_id: string; sha256: string | null; size_bytes: number; bucket_id?: string; object_name?: string; message_id?: string }
 type SignedDownload = { lease: Download; direct: boolean }
 const missingObject = (row: { status: string; code?: string }) => row.status === 'missing' && row.code === 'object_not_found'
 const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
@@ -50,7 +46,7 @@ function remoteSource(size: number, key: string, cache: FileChunkCache, sign: (r
   // Only a genuinely expired lease can be renewed. Other lanes may have renewed it already.
   const shouldRenewLease = (response: Response, used: Download | undefined, expires: number) =>
     response.status === 403 && lease === used && !renewal && Number.isFinite(expires) && expires <= serverNow()
-  const target = () => ({ stage: origin || lease?.bucket_id === 'temporary' ? 'oss' as const : 'cdn' as const, url: lease!.url })
+  const target = () => ({ stage: origin ? 'oss' as const : 'cdn' as const, url: lease!.url })
   const length = (index: number) => Math.min(FILE_CHUNK_BYTES, size - index * FILE_CHUNK_BYTES)
   const done = (index: number) => {
     if (settled.has(index)) return
@@ -190,7 +186,7 @@ function createCloudFileTransport(deps: CloudFileDependencies) {
     return { lease, direct, scope: endpoint.supabaseUrl }
   }
   const advertised = (signed: SignedDownload & { scope: string }) => {
-    if (!signed.direct && signed.lease.origin_available === true && signed.lease.bucket_id !== 'temporary') {
+    if (!signed.direct && signed.lease.origin_available === true) {
       session.advertise(signed.scope, signed.lease.url)
     }
   }
@@ -210,49 +206,26 @@ type FileReadRequest = {
   context: FileContext
   revision: FileRevision
   ref: FileContext['ref']
-  encrypted: boolean
 }
 
 type FileReadLease = {
   lease?: Download
-  combined: boolean
   direct: boolean
 }
 
-function waitForFileTransfer(transport: CloudFileTransport, { context, ref }: FileReadRequest, downloadRequest: string, authorization: FileReadLease, accept: (lease: Download) => void) {
-  return withBoundedOperation(600_000, () => new Error('File device is unavailable or its transfer timed out'), async timeout => {
-    const waiting = { ...context, signal: anySignal([context.signal, timeout]) }, requestId = crypto.randomUUID()
-    for (;;) {
-      waiting.signal.throwIfAborted()
-      const state = await transport.request(waiting, 'file-request', { ref, as: context.actor.actorId, request_id: requestId, download_request_id: downloadRequest }) as { status: string; transfer_status: string; transfer_declined?: string | null; host_label?: string | null; host_online?: boolean; download?: Download | null }
-      // A request ended with a reason (the holder declined it, or the server refused the holder) stops now, with that reason.
-      if (state.status === 'ready' && state.transfer_status === 'retired' && state.transfer_declined) throw relayRefusedError(state.transfer_declined)
-      if (state.status !== 'ready' || state.transfer_status === 'retired') throw new Error('File transfer is no longer available')
-      if (state.transfer_status === 'ready') {
-        authorization.combined = state.download !== undefined
-        if (state.download) accept(state.download)
-        break
-      }
-      // Only the device that keeps this file can send it: say so instead of waiting while it is offline.
-      if (state.host_online === false) throw new Error(`${state.host_label?.trim() || 'The computer that keeps this file'} is offline. This file opens when it is back online.`)
-      await new Promise(resolve => setTimeout(resolve, 700))
-    }
-  })
-}
-
-function validateDownloadLease(row: Download, revision: FileRevision, encrypted: boolean, lease: Download | undefined) {
+function validateDownloadLease(row: Download, revision: FileRevision) {
   if (missingObject(row)) throw new MissingFileObjectError()
-  if (row.status !== 'ready' || typeof row.url !== 'string' || row.size_bytes !== (encrypted ? ciphertextSize(revision.size_bytes) : revision.size_bytes) || row.sha256 !== revision.sha256 || !sameLegacyObject(revision, row) ||
-    row.origin_available !== undefined && typeof row.origin_available !== 'boolean' ||
-    encrypted && (row.ciphertext_bytes !== row.size_bytes || row.codec !== 'secretstream-v1' || !row.key || !/^[0-9a-f]{64}$/.test(row.ciphertext_sha256 ?? '') ||
-      lease && (row.ciphertext_sha256 !== lease.ciphertext_sha256 || row.key !== lease.key))) throw new Error('File download commitment changed')
+  // A file kept on a device has no object to sign until its device uploads it.
+  if (row.status === 'pending' && row.source === 'local') throw new FileNotUploadedError()
+  if (row.status !== 'ready' || typeof row.url !== 'string' || row.size_bytes !== revision.size_bytes || row.sha256 !== revision.sha256 || !sameLegacyObject(revision, row) ||
+    row.origin_available !== undefined && typeof row.origin_available !== 'boolean') throw new Error('File download commitment changed')
 }
 
-function createFileReadSigner(transport: CloudFileTransport, { context, ref, revision, encrypted }: FileReadRequest, authorization: FileReadLease, accept: (lease: Download) => void) {
+function createFileReadSigner(transport: CloudFileTransport, { context, ref, revision }: FileReadRequest, authorization: FileReadLease, accept: (lease: Download) => void) {
   return async (renew = false, origin = false): Promise<SignedDownload> => {
     const signed = await transport.download(context, { ref, as: context.actor.actorId,
       request_id: origin && !renew && authorization.lease ? authorization.lease.download_id : crypto.randomUUID(), ...(origin ? { origin: true } : {}) },
-    !encrypted && !revision.legacy_object)
+    !revision.legacy_object)
     accept(signed.lease)
     transport.advertised(signed)
     authorization.direct = signed.direct
@@ -260,10 +233,10 @@ function createFileReadSigner(transport: CloudFileTransport, { context, ref, rev
   }
 }
 
-function openFileReadSource(deps: CloudFileDependencies, transport: CloudFileTransport, { context, revision, encrypted }: FileReadRequest, key: string, authorization: FileReadLease, sign: ReturnType<typeof createFileReadSigner>) {
+function openFileReadSource(deps: CloudFileDependencies, transport: CloudFileTransport, { context, revision }: FileReadRequest, key: string, authorization: FileReadLease, sign: ReturnType<typeof createFileReadSigner>) {
   // An unhashed historical object keeps no chunks, so it has nowhere to put bytes read ahead: one lane.
   return remoteSource(
-    encrypted ? ciphertextSize(revision.size_bytes) : revision.size_bytes,
+    revision.size_bytes,
     key,
     revision.legacy_object ? uncached : deps.cache,
     async (renew, origin) => renew || origin ? sign(renew, origin) : authorization.lease ? { lease: authorization.lease, direct: authorization.direct } : sign(),
@@ -287,11 +260,11 @@ function writeBeforePublication(sink: FileSink, revision: FileRevision, destinat
   } : sink
 }
 
-function adoptStagedRead(staging: FileChunkCache, key: string, { context, revision, encrypted }: FileReadRequest, sink: FileSink, writing: FileSink, openSource: () => ReturnType<typeof remoteSource>): FileSink | undefined {
-  // @@@adopt-staged-file - plaintext chunks kept in one file (`FileChunkCache.take`) are the content itself: once the
+function adoptStagedRead(staging: FileChunkCache, key: string, { context, revision }: FileReadRequest, sink: FileSink, writing: FileSink, openSource: () => ReturnType<typeof remoteSource>): FileSink | undefined {
+  // @@@adopt-staged-file - chunks kept in one file (`FileChunkCache.take`) are the content itself: once the
   // reader has checked them in order, the sink makes that file its own, and nothing is written a second time.
   const chunks = Math.max(1, Math.ceil(revision.size_bytes / FILE_CHUNK_BYTES))
-  return !encrypted && !revision.legacy_object && staging.take && sink.adopt ? {
+  return !revision.legacy_object && staging.take && sink.adopt ? {
     write: async () => {}, abort: () => writing.abort(),
     async commit() {
       const staged = await staging.take!(key, chunks)
@@ -310,29 +283,9 @@ function validateFinalRevision(revision: FileRevision, current: Download) {
   if (current.sha256 !== revision.sha256 || current.size_bytes !== revision.size_bytes || !sameLegacyObject(revision, current)) throw new FileReadRevokedError('revision')
 }
 
-function acknowledgeCombinedRead(transport: CloudFileTransport, { context, ref, revision }: FileReadRequest, downloadId: string) {
-  // Bounded, so a stalled request cannot keep a shown read up; one retry for a transient failure, never for a refusal.
-  return withBoundedOperation(ACKNOWLEDGEMENT_MS, () => new Error('File read acknowledgement timed out'), async timeout => {
-    const acknowledging = { ...context, signal: anySignal([context.signal, timeout]) }
-    for (let attempt = 0; ; attempt++) {
-      try {
-        const read = await transport.request(acknowledging, 'file-read-complete', { download_id: downloadId, as: context.actor.actorId,
-          ref, expect: { sha256: revision.sha256, size_bytes: revision.size_bytes } }) as { acknowledged: boolean; current: Download }
-        validateFinalRevision(revision, read.current)
-        if (!read.acknowledged) throw new FileReadRevokedError('revision')
-        return
-      } catch (error) {
-        if (error instanceof AttachmentsError && (error.status === 403 || error.status === 404)) throw new FileReadRevokedError('access')
-        if (attempt || !isTransientFileReadError(error)) throw error
-      }
-    }
-  })
-}
-
-async function acknowledgeLegacyRead(transport: CloudFileTransport, { context, ref, revision, encrypted }: FileReadRequest, authorization: FileReadLease) {
-  const { metadata } = transport
-  validateFinalRevision(revision, await metadata({ ...context, ref }) as Download)
-  if (encrypted) await transport.request(context, 'file-read-complete', { download_id: authorization.lease!.download_id, as: context.actor.actorId })
+/** The read is checked against the server once its bytes are in: the file still stands, as the bytes read. */
+async function acknowledgeRead(transport: CloudFileTransport, { context, ref, revision }: FileReadRequest) {
+  validateFinalRevision(revision, await transport.metadata({ ...context, ref }) as Download)
 }
 
 function displayFileRead(file: FileBytes, acknowledged: Promise<void>): FileBytes {
@@ -340,18 +293,8 @@ function displayFileRead(file: FileBytes, acknowledged: Promise<void>): FileByte
   return { ...file, acknowledged }
 }
 
-function validateReadKey(key: Uint8Array) {
-  if (key.length !== 32) throw new Error('Invalid file decryption key')
-}
-
-function clearReadSecrets(dataKey: Uint8Array | undefined, lease: Download | undefined) {
-  dataKey?.fill(0)
-  if (lease) delete lease.key
-}
-
-function fileReadCacheKey({ context, revision, encrypted }: FileReadRequest, lease: Download | undefined) {
-  const digest = encrypted ? lease!.ciphertext_sha256! : revision.sha256
-  return cacheKey(context, digest ?? crypto.randomUUID())
+function fileReadCacheKey({ context, revision }: FileReadRequest) {
+  return cacheKey(context, revision.sha256 ?? crypto.randomUUID())
 }
 
 function releaseFileReadCache(deps: CloudFileDependencies, source: ReturnType<typeof remoteSource>, context: FileContext, key: string) {
@@ -360,53 +303,36 @@ function releaseFileReadCache(deps: CloudFileDependencies, source: ReturnType<ty
   return deps.cache.rest?.(key)
 }
 
-async function readCloudFile(deps: CloudFileDependencies, transport: CloudFileTransport, revision: FileRevision, context: FileContext, encrypted: boolean, destination?: FileSink): Promise<FileBytes> {
-  const input = { context, revision, ref: context.ref, encrypted }
-  // A server that knows `download_request_id` answers `download` (the lease, once the copy is ready) and checks the
-  // file's sha256 in the read acknowledgement, which a read for display does not wait for. Older servers answer neither.
-  const authorization: FileReadLease = { combined: false, direct: false }
-  const downloadRequest = crypto.randomUUID()
+async function readCloudFile(deps: CloudFileDependencies, transport: CloudFileTransport, revision: FileRevision, context: FileContext, destination?: FileSink): Promise<FileBytes> {
+  const input = { context, revision, ref: context.ref }
+  const authorization: FileReadLease = { direct: false }
   const accept = (row: Download) => {
-    validateDownloadLease(row, revision, encrypted, authorization.lease)
+    validateDownloadLease(row, revision)
     authorization.lease = row
   }
-  if (encrypted) await waitForFileTransfer(transport, input, downloadRequest, authorization, accept)
   const sign = createFileReadSigner(transport, input, authorization, accept)
-  // A key still requires the current download ACL, even if every ciphertext chunk is cached.
-  if (encrypted && !authorization.lease) await sign()
-  const key = fileReadCacheKey(input, authorization.lease)
+  const key = fileReadCacheKey(input)
   const openSource = () => openFileReadSource(deps, transport, input, key, authorization, sign)
   const source = openSource()
   // @@@save-through-cache - a save to disk reads through the same chunk cache as a read for display, so a read that dies
   // halfway (the process stops, the retry window runs out) resumes from the chunks it has; once it ends they are dropped.
-  let dataKey: Uint8Array | undefined
   let sink: FileSink | undefined
   try {
     sink = destination ?? await deps.sink(revision.size_bytes, context)
-    if (!revision.size_bytes && !encrypted) await source.read(0, 0)
-    if (encrypted) {
-      dataKey = Uint8Array.from(atob(authorization.lease!.key!), char => char.charCodeAt(0))
-      validateReadKey(dataKey)
-    }
+    if (!revision.size_bytes) await source.read(0, 0)
     const writing = writeBeforePublication(sink, revision, destination)
     const adopting = adoptStagedRead(deps.cache, key, input, sink, writing, openSource)
-    const file = encrypted
-      ? (await transformFile({ direction: 'decrypt', revision, source, sink: writing, key: dataKey!, ciphertextSha256: authorization.lease!.ciphertext_sha256!, signal: context.signal })).file
-      : await copyVerifiedFile(revision, source, adopting ?? writing, context.signal)
+    const file = await copyVerifiedFile(revision, source, adopting ?? writing, context.signal)
     // Display can return an acknowledgement in flight; a saved copy is published only after it succeeds.
-    const combined = encrypted && authorization.combined
-    const acknowledged = combined
-      ? acknowledgeCombinedRead(transport, input, authorization.lease!.download_id)
-      : acknowledgeLegacyRead(transport, input, authorization)
+    const acknowledged = acknowledgeRead(transport, input)
     if (!destination) return displayFileRead(file, acknowledged)
     await acknowledged
-    if (!combined) context.signal?.throwIfAborted()
+    context.signal?.throwIfAborted()
     return await sink.commit()
   } catch (error) {
     await sink?.abort()
     throw error
   } finally {
-    clearReadSecrets(dataKey, authorization.lease)
     await source.dispose()
     await releaseFileReadCache(deps, source, context, key)
   }
@@ -457,19 +383,54 @@ async function readCloudMediaPreview(deps: CloudFileDependencies, transport: Clo
   return readCloudImagePreview(deps, transport, revision.preview, context.ref, context)
 }
 
-export function cloudFileProviders(deps: CloudFileDependencies): Pick<FileProviders, 'metadata' | 'managed' | 'temporary' | 'preview' | 'expiredPreview' | 'download'> {
+/**
+ * Ask the device that keeps a file to upload it (`chat.file_upload_request`): the server tells that device on its channel
+ * (`files.upload`), or answers that it is offline. A file no longer kept on a device is answered as the resolver answers
+ * it. A file larger than an upload carries is refused (`file_transfer_too_large`).
+ */
+export async function requestFileUpload(endpoint: AttachmentsEndpoint, context: FileContext): Promise<FileUploadRequest> {
+  const answer = await postgrest(endpoint, 'chat', context.signal).rpc('file_upload_request', { p_ref: context.ref, p_as: context.actor.actorId }) as { status?: unknown; host_label?: string | null }
+  if (answer?.status === 'requested') return { status: 'requested' }
+  if (answer?.status === 'offline') return { status: 'offline', host_label: answer.host_label ?? null }
+  return { status: 'answered', file: parseFileMetadata(answer, context.ref) }
+}
+
+/**
+ * One database function, called as the endpoint's reader, in `schema`. A refusal throws with the database's message and
+ * its code: the HINT the function raised it with (`file_transfer_too_large`), else PostgREST's.
+ */
+function postgrest(endpoint: AttachmentsEndpoint, schema: string, signal?: AbortSignal) {
+  return {
+    async rpc(name: string, args: Record<string, unknown>): Promise<unknown> {
+      const token = endpoint.getAccessToken ? await endpoint.getAccessToken() : endpoint.token
+      const response = await (endpoint.fetch ?? egress.fetch)(`${endpoint.supabaseUrl.replace(/\/+$/, '')}/rest/v1/rpc/${name}`, {
+        method: 'POST', signal, body: JSON.stringify(args),
+        headers: { apikey: endpoint.anonKey, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'Content-Profile': schema, 'Accept-Profile': schema },
+      })
+      const body = await response.json().catch(() => null) as { message?: string; code?: string; hint?: string | null } | null
+      const code = body?.hint || body?.code
+      if (!response.ok) throw Object.assign(new Error(body?.message ?? `${name} failed: HTTP ${response.status}`), { status: response.status, ...(code ? { code } : {}) })
+      return body
+    },
+  }
+}
+
+export function cloudFileProviders(deps: CloudFileDependencies): Pick<FileProviders, 'metadata' | 'managed' | 'requestUpload' | 'preview' | 'expiredPreview' | 'download'> {
   const transport = createCloudFileTransport(deps)
   const { metadata } = transport
   return {
-    download: (revision, context, sink) => readCloudFile(deps, transport, revision, context, revision.source === 'local', sink),
+    download: (revision, context, sink) => readCloudFile(deps, transport, revision, context, sink),
     async metadata(context): Promise<FileMetadata> {
       context.signal?.throwIfAborted()
       const result = await metadata(context)
       context.signal?.throwIfAborted()
       return parseFileMetadata(result, context.ref)
     },
-    managed: (revision, context) => readCloudFile(deps, transport, revision, context, false),
-    temporary: (revision, context) => readCloudFile(deps, transport, revision, context, true),
+    managed: (revision, context) => readCloudFile(deps, transport, revision, context),
+    requestUpload: async context => {
+      context.signal?.throwIfAborted()
+      return requestFileUpload(await deps.endpoint(context), context)
+    },
     preview: (revision, context, full) => readCloudMediaPreview(deps, transport, revision, context, full),
     expiredPreview: (preview, context) => readCloudImagePreview(deps, transport, preview, context.ref, context),
   }

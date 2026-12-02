@@ -14,17 +14,17 @@ import { NoticeHost } from '@/components/NoticeHost';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@renderer/index.css';
 
-const mocks = vi.hoisted(() => ({ create: vi.fn(), assertProtocol: vi.fn(), navigate: vi.fn(), warn: vi.fn(), error: vi.fn() }));
+const mocks = vi.hoisted(() => ({ create: vi.fn(), place: vi.fn(), send: vi.fn(), navigate: vi.fn(), warn: vi.fn(), error: vi.fn() }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   getSessionManagerStore: () => ({ createSession: mocks.create }), getSessionPageStore: () => ({ workspaceId: 'workspace' }), asProvisioned: (value: unknown) => value, sessionViewKind: () => 'ready',
 }));
-vi.mock('@/store/devicesCache', async original => ({ ...(await original<object>()), readCachedDevices: () => [{ device_id: 'host', capabilities: { remote_protocol: 15 } }] }));
-vi.mock('@/lib/sessionAttachmentTarget', async original => ({ ...(await original<object>()), assertSessionAttachmentProtocol: mocks.assertProtocol, sessionAttachmentUsesSsh: () => false }));
-vi.mock('@renderer/lib/ipc', async original => ({ ...(await original<object>()), rpc: { sessions: { sendMessage: vi.fn() } }, rpcOn: () => ({ sessionCreate: { admitFirstMessages: async () => {} } }) }));
+vi.mock('@renderer/lib/ipc', async original => ({ ...(await original<object>()), rpc: { sessions: { sendMessage: mocks.send } }, rpcOn: () => ({}) }));
+vi.mock('@renderer/lib/shell-port', () => ({ shellPort: () => ({ ensureAgentAddress: async () => ({ chatId: 'agent-dm' }) }) }));
+vi.mock('@/lib/sessionPublication', async original => ({ ...(await original<object>()), getRendererSession: () => ({ user: { id: 'owner' } }) }));
 vi.mock('@renderer/utils/logger', () => ({ log: { warn: mocks.warn, error: mocks.error } }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn() }));
 
-const ref = { itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 };
+const ref = { itemId: 'brief', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3, promptText: '[附件] brief.txt (text/plain)' };
 const creation = { isValid: true, linkedType: null, linkedIssue: null, sessionName: { effectiveSessionName: 'task' }, workspaceConfig: { resolvedConfig: { version: '2' } } } as unknown as CreateSessionState;
 
 function Harness() {
@@ -36,7 +36,7 @@ function Harness() {
     prompt, setPrompt, attachments, attachmentEditSeq, provider: 'codex', providerError: null, permissionMode: 'full-access',
     sessionView: 'general', sessionpage: { acp: { identity: 'addressable', messageTransport: 'router' } },
     promptCapability: { kind: 'none', startupDelivery: 'startup-prompt' },
-    prepareAttachments: async () => [ref], placeAttachments: async () => [ref], pendingAttachmentFiles: () => [],
+    placeAttachments: mocks.place, pendingAttachmentFiles: () => [], dropAttachment: () => {},
     rememberStartedConfiguration: async () => {},
   } as unknown as InitialSessionState;
   const { handleCreateSession, canCreate, deliveryError } = useCreateSessionCallback({
@@ -59,7 +59,8 @@ let container: HTMLDivElement;
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.create.mockImplementation(async (_params: unknown, options?: { onOptimistic?: () => void }) => { options?.onOptimistic?.(); });
-  mocks.assertProtocol.mockReset();
+  mocks.place.mockResolvedValue([ref]);
+  mocks.send.mockResolvedValue({ id: 'sent', status: 'queued' });
   machineRegistry.register('host', ['project-1']);
   await page.viewport(900, 700);
   container = document.createElement('div');
@@ -73,28 +74,21 @@ beforeEach(async () => {
 afterEach(() => { act(() => root.unmount()); container.remove(); machineRegistry.forgetMachine('host'); });
 const text = () => container.querySelector('[data-testid="prompt-editor"]')?.textContent;
 
-it.each(['Enter', 'button'])('keeps the draft, file chip and visible update error after rejected %s submission', async method => {
-  const detail = 'task attachment protocol mismatch: received=15 required=17';
-  mocks.assertProtocol.mockImplementation(() => { throw new Error(detail); });
+it.each(['Enter', 'button'])('a file that does not go in after %s: the words and chip stay, the error is shown, and sending again sends into the same task', async method => {
+  mocks.place.mockResolvedValueOnce(null);
   if (method === 'Enter') await userEvent.keyboard('{Enter}');
   else await page.getByRole('button', { name: translateSessionMessage('composer.sendMessage'), exact: true }).click();
-  const message = translateSessionMessage('composer.attachmentHostUpdateRequired');
-  await expect.element(page.getByText(message, { exact: true })).toBeVisible();
-  expect(container.querySelector('[data-testid="create-delivery-error"]')).toBeNull();
-  expect(document.body.textContent).not.toContain(detail);
-  expect(mocks.warn).toHaveBeenCalledWith('Attachment protocol check failed', { machineId: 'host', error: detail });
+  await until('the failure is shown', () => document.querySelector('[data-notice-key]') !== null);
   expect(text()).toBe('keep this draft');
   expect(container.textContent).toContain('brief.txt');
-  expect(mocks.create).not.toHaveBeenCalled();
-  await page.getByRole('button', { name: translateSessionMessage('composer.removeAttachment', { name: 'brief.txt' }), exact: true }).click();
-  await until('editing the attachments clears the obsolete refusal', () => document.querySelector('[data-notice-key]') === null);
+  expect(mocks.create).toHaveBeenCalledOnce();
+  expect(mocks.create.mock.calls[0]?.[0].sessionConfig.initialSession).not.toHaveProperty('initialQueue');
+  expect(mocks.send).not.toHaveBeenCalled();
   await page.getByTestId('prompt-editor').click();
   await userEvent.keyboard('{Enter}');
-  await until('the retained caption creates one task', () => mocks.navigate.mock.calls.length === 1 && text() === '');
-  await act(async () => {});
+  await until('the first turn is sent with its file', () => mocks.send.mock.calls.length === 1);
   expect(mocks.create).toHaveBeenCalledOnce();
-  expect(text()).toBe('');
-  expect(mocks.create.mock.calls[0]?.[0].sessionConfig.initialSession.initialQueue[0].text).toBe('keep this draft');
+  expect(mocks.send.mock.calls[0]?.[0]).toMatchObject({ text: 'keep this draft', delivery: { queue: true, files: [ref] } });
 });
 
 it('navigates immediately and retains the pending draft while a slow creation finishes', async () => {

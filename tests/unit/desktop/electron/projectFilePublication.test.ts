@@ -3,8 +3,8 @@ import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createProjectFilePublisher, writeSessionCopy } from '../../../../apps/desktop/electron/projectFilePublication'
-import { forgetProjectGroupId, readProjectFile, rememberProjectGroupId } from '../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups'
+import { createProjectFilePublisher } from '../../../../apps/desktop/electron/projectFilePublication'
+import { readProjectFile } from '../../../../apps/desktop/electron/heldFileRecords'
 const logged = vi.hoisted(() => ({ warn: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/lib/logger', () => ({ createLogger: () => ({ info: vi.fn(), warn: logged.warn, error: vi.fn(), debug: vi.fn() }) }))
 const copyFault = vi.hoisted(() => ({ mode: '' }))
@@ -25,19 +25,9 @@ beforeEach(async () => {
   copyFault.mode = ''
   home = await mkdtemp(join(tmpdir(), 'gugu-file-publication-153-')); root = join(home, 'project'); store = join(home, 'project-files'); env = { GUGU_HOME: home }
   await mkdir(root); await mkdir(store); await writeFile(join(root, file.name), data)
-  await rememberProjectGroupId('project', 'group', 'owner', env)
 })
 
 describe('external selections become durable copies in the device store through the same publisher', () => {
-  it('allocates a fresh pasted working copy without replacing another agent’s edits', async () => {
-    const first = await writeSessionCopy(join(home, 'working'), 'brief.txt', data, 'text/plain')
-    await writeFile(first.path, 'agent edit')
-    const second = await writeSessionCopy(join(home, 'working'), 'brief.txt', data, 'text/plain')
-    expect(second.path).not.toBe(first.path)
-    expect(second.name).toBe('brief.txt')
-    expect(await readFile(first.path, 'utf8')).toBe('agent edit')
-    expect(await readFile(second.path)).toEqual(Buffer.from(data))
-  })
   const selected = () => ({ name: file.name, path: join(home, 'selected.bin'), size: data.length, contentType: file.contentType })
   it('copies into a fenced directory named by its sha256, never overwrites a same-name original, and survives original deletion', async () => {
     const f = fixture(); await writeFile(selected().path, data)
@@ -150,9 +140,7 @@ function fixture(upload = false, identity = { accountId: 'owner', deviceId: 'dev
   const uploads = vi.fn(async () => upload)
   const publish = createProjectFilePublisher({ identity: async () => ({ accountId, deviceId: identity.deviceId }),
     store: async () => store, rpc, env, preview, uploads })
-  const publishSession = (...[chat, file, parent, actor, options]: Parameters<typeof publish>) =>
-    publish(chat, file, parent, actor, { ...options, session: true })
-  return { publish, publishSession, rpc, uploads, preview, account: (value: string) => { accountId = value } }
+  return { publish, rpc, uploads, preview, account: (value: string) => { accountId = value } }
 }
 describe('a device that keeps what it sends publishes it from its device store', () => {
   it('publishes only metadata and stores authentic workspace fields in the existing local index', async () => {
@@ -241,25 +229,15 @@ describe('a device that keeps what it sends publishes it from its device store',
   })
 })
 
-// A session's input attachment stays on the device that runs the session until the session path sends like a chat.
-describe('a session input attachment', () => {
-  it('stays on this device even when it uploads what it sends, and hands back the path it was given', async () => {
-    const f = fixture(true), selected = { name: file.name, path: join(root, file.name), size: data.length, contentType: file.contentType }
-    expect(await f.publish('group', selected, null, 'owner', { itemId: 'named' })).toMatchObject({ ...row, path: selected.path })
-    expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_item: 'named' })
-    expect(f.uploads).not.toHaveBeenCalled()
-  })
-})
-
 // Files are held by the device that sent them, found by device and path alone.
 describe('devices keep what they send in their own store', () => {
   it('a device with no project bound to the chat keeps the file in its device store and names it', async () => {
     const f = fixture(false, { accountId: 'owner', deviceId: 'laptop' })
     expect(await f.publish('elsewhere', file, null, 'owner')).toEqual(row)
     const publication = f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]
-    expect(publication).toMatchObject({ p_chat: 'elsewhere', p_device: 'laptop', p_project: 'device-store' })
+    expect(publication).toMatchObject({ p_chat: 'elsewhere', p_device: 'laptop', p_project: 'device-store', p_root: null })
     expect(await readFile(join(store, String(publication.p_path)))).toEqual(Buffer.from(data))
-    expect(await readProjectFile({ item_id: 'item' }, 'owner', 'laptop', env)).toMatchObject({ host_device_id: 'laptop', host_project_id: 'device-store', chat_id: 'group' })
+    expect(await readProjectFile({ item_id: 'item' }, 'owner', 'laptop', env)).toMatchObject({ host_device_id: 'laptop', host_project_id: 'device-store', host_root: null, chat_id: 'group' })
   })
   it('a bound device keeps it in its device store too, never in the project; new content is kept by whichever device writes it', async () => {
     const f = fixture()
@@ -268,9 +246,8 @@ describe('devices keep what they send in their own store', () => {
     expect(publication).toMatchObject({ p_project: 'device-store', p_device: 'device', p_expected_at: 'stamp-1' })
     expect(await readFile(join(store, String(publication.p_path)))).toEqual(Buffer.from(data))
     expect(await readdir(root)).toEqual([file.name])
-    // Found by device and path alone: still held once the project is no longer bound to the chat.
-    await forgetProjectGroupId('project', 'owner', env)
-    expect(await readProjectFile({ item_id: 'item' }, 'owner', 'device', env)).toMatchObject({ host_project_id: 'device-store', relative_path: publication.p_path })
+    // Found by device and path alone: in its own store (no root).
+    expect(await readProjectFile({ item_id: 'item' }, 'owner', 'device', env)).toMatchObject({ host_project_id: 'device-store', host_root: null, relative_path: publication.p_path })
     const other = fixture(false, { accountId: 'member', deviceId: 'laptop' })
     await other.publish('elsewhere', file, null, 'member', { next: { itemId: 'item', expectedAt: 'stamp-2' } })
     expect(other.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]).toMatchObject({ p_project: 'device-store', p_device: 'laptop', p_expected_at: 'stamp-2' })

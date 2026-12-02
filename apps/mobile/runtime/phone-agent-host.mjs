@@ -26,7 +26,7 @@ import { startPhoneAgentRpc } from './phone-agent-rpc.mjs'
 import { phoneCommunicationTools, deliverPhoneOutbox } from './phone-agent-tools.mjs'
 import { phoneCalendarEventView } from '../../desktop/src/mobile/phone-device/phoneCalendarView.ts'
 import { phoneChatReadTools } from './phone-agent-chat.mjs'
-import { phoneFileTools, phoneTurnFiles } from './phone-agent-files.mjs'
+import { phoneFileTools } from './phone-agent-files.mjs'
 import { phoneWebTool } from './phone-agent-web.mjs'
 import { cleanupStaleRemoteFileDirectories } from '../../../packages/core/src/local/files/remoteFileOpen.ts'
 import { phoneMemoryTools } from './phone-agent-memory.mjs'
@@ -35,7 +35,6 @@ import { createPhoneActionRuntime } from './phone-actions.mjs'
 import { createPhoneProvisioner } from './phone-agent-provision.mjs'
 import { createPhoneTimelineRuntime } from './phone-agent-timeline.mjs'
 import { createPhoneTaskApi } from './phone-agent-task-api.mjs'
-import { createPhoneAttachmentCreation } from './phone-creation-attachments.mjs'
 import { createPhoneSkillsRuntime } from './phone-agent-skills.mjs'
 import { createPhonePreparation, phonePreparationFailureText, phoneRequestFailure } from './phone-agent-network.mjs'
 import { deferPhonePreparation, phonePreparationExpired, phonePreparationMayRun, phonePreparationWaitError } from './phone-agent-preparation-queue.mjs'
@@ -212,35 +211,12 @@ function createPhoneHostTimelines(host) {
   } })
 }
 
-function createPhoneHostAttachmentCreations(host) {
-  const { ownerId, deviceId, store, projectId } = host
-  return createPhoneAttachmentCreation({ ownerId, deviceId, store,
-    isReady: () => host.ready && !host.stopped && !host.signingOut,
-    provision: async request => {
-      const created = await host.provision(request.clientRequestId, request, null, null, { deferFirstInput: true })
-      const agent = host.findSession(created.session_id)
-      await host.verifyAgent(agent.agentUserId)
-      return { conversationId: agent.sessionId, projectId, title: created.title,
-        attachmentTarget: { agentUserId: agent.agentUserId, chatId: agent.chatId }, session: await host.summary(agent) }
-    },
-    task: async id => host.findSession(id), verify: host.verifyAgent,
-    resolve: (agent, file, _agentUserId, signal) => host.turnFiles.placementFact(agent, file, signal),
-    send: async input => {
-      const result = await host.taskApi('sessionTimeline.sessionSend', [input], input.clientRequestId)
-      if (!result) throw new Error('The phone input admission method is unavailable')
-      return result.value
-    },
-  })
-}
-
 function initializePhoneSessionSurfaces(host, tick) {
   const { ownerId, store, deviceId, projectId, root } = host
   host.provision = createPhoneProvisioner({ ownerId, cloud: host.cloud, store, deviceId, projectId, root, models: host.models, tick, admit: host.admit, snapshot: host.snapshot, publish: host.publish })
 
   host.timelines = createPhoneHostTimelines(host)
-  host.turnFiles = phoneTurnFiles({ store, cloud: host.cloud, warn: host.warn })
-  host.taskApi = createPhoneTaskApi({ ownerId, store, models: host.models, timelines: host.timelines, actions: () => host.actions, findSession: host.findSession, verifyAgent: host.verifyAgent, admit: host.admit, publish: () => { host.publish(); void host.drain().catch(error => host.warn(error.message)) }, interrupt: async agent => { if (host.activeJob?.agentUserId === agent.agentUserId) await host.cancel(agent, { jobId: host.activeJob.id }) }, turnFiles: host.turnFiles })
-  host.attachmentCreations = createPhoneHostAttachmentCreations(host)
+  host.taskApi = createPhoneTaskApi({ ownerId, store, models: host.models, timelines: host.timelines, actions: () => host.actions, findSession: host.findSession, verifyAgent: host.verifyAgent, admit: host.admit, publish: () => { host.publish(); void host.drain().catch(error => host.warn(error.message)) }, interrupt: async agent => { if (host.activeJob?.agentUserId === agent.agentUserId) await host.cancel(agent, { jobId: host.activeJob.id }) } })
   host.skills = createPhoneSkillsRuntime({ ownerId, deviceId, store, findSession: host.findSession, verifyAgent: host.verifyAgent,
     isRunning: (agent) => host.activeJob?.agentUserId === agent.agentUserId,
     onChanged: () => { host.publish() },
@@ -736,7 +712,7 @@ async function runPhoneJob(host, job) {
     checkCancelled()
     delete store.state.preparationBackoff; delete job.networkWait
     await store.save()
-    await executePhoneJobTurn(host, agent, job, controller, checkCancelled, skillTurn, lease, personalWrites)
+    await executePhoneJobTurn(host, agent, job, checkCancelled, skillTurn, lease, personalWrites)
   } catch (error) {
     await failPhoneJob(host, agent, job, error)
   } finally {
@@ -868,13 +844,10 @@ function handlePhoneJobEvent(host, agent, job, personalWrites, event) {
   emit({ ...event, ownerId, agentUserId: agent.agentUserId, sessionId: agent.sessionId })
 }
 
-async function executePhoneJobTurn(host, agent, job, controller, checkCancelled, skillTurn, lease, personalWrites) {
+async function executePhoneJobTurn(host, agent, job, checkCancelled, skillTurn, lease, personalWrites) {
   const { store, runTurn, nativeCall } = host
   const tools = phoneJobTools(host, agent, job, skillTurn)
   const systemPrompt = phoneJobInstructions(host, agent, job)
-  const attached = job.files?.length ? await host.turnFiles(agent, job.files, controller.signal, {
-    requireComplete: job.requiresCompleteFiles === true, expectedFileDigests: job.expectedFileDigests,
-  }) : null
   // The person's comments go ahead of their words, as a desktop host sends them (`annotationPromptText`).
   // What waits for this agent's next turn (`deferToAgentSession`) goes in with this one, taken once: a retried job keeps it.
   if (!job.deferredTexts && store.state.deferred?.[agent.agentUserId]) {
@@ -882,7 +855,8 @@ async function executePhoneJobTurn(host, agent, job, controller, checkCancelled,
     delete store.state.deferred[agent.agentUserId]
     await store.save()
   }
-  const body = [...(job.deferredTexts ?? []), annotationPromptText(job.annotations), job.prompt, attached?.text].filter(Boolean).join('\n\n')
+  // The files sent with the words: the lines the agent reads of each, as a desktop host sends them (`promptText`).
+  const body = [...(job.deferredTexts ?? []), annotationPromptText(job.annotations), job.prompt, ...(job.files ?? []).map((file) => file.promptText)].filter(Boolean).join('\n\n')
   const prompt = job.confirmationResult ? `${body}\n\nThe phone host handled this action on the real owner's confirmation. Below is the trusted result; only explain it, never run the action again:\n${JSON.stringify(job.confirmationResult)}` : body
   checkCancelled()
   const result = await runTurn({ sessionId: agent.sessionId, jobId: job.id, contextEpoch: agent.contextEpoch, agentUserId: agent.agentUserId, prompt, phoneTools: 'catalog', cancelled: job.cancelRequested === true, ...lease.model }, { emit: handlePhoneJobEvent.bind(null, host, agent, job, personalWrites), nativeCall, extraTools: tools, systemPrompt: `${systemPrompt}\nSkill configuration revision for this turn: ${skillTurn.revision}. At the start of a task call phone_skills_list as needed to see this turn's enabled skills, then phone_skills_read for the relevant instructions; a skill returned in history is not necessarily enabled now, so never keep applying a disabled old configuration. Skills only guide existing capabilities; they grant no new tools or permissions and cannot override group rules or system permissions. For long tasks call phone_memory_search as needed for this task's notes; use phone_memory_save only for confirmed decisions worth keeping or things your owner explicitly asked you to remember, and never save model tickets, tokens or credentials. You can read public web page text, read registered text attachments and produce text files; never claim browser GUI control or vision model abilities.`, onRecord: async (record) => { agent.record = { ...record, contextEpoch: agent.contextEpoch }; job.record = { ...agent.record }; await store.save() } })
@@ -995,8 +969,6 @@ async function drainPhoneJobs(host) {
 async function invokePhoneHost(host, channel, args, requestId, source = { kind: 'device-rpc' }) {
   if (!host.ready || host.stopped || host.signingOut) throw Object.assign(new Error('The phone host is not ready yet'), { code: 'host_not_ready' })
   source.signal?.throwIfAborted()
-  const attachmentCreation = await host.attachmentCreations(channel, args, source)
-  if (attachmentCreation) return attachmentCreation.value
   const configuredSkills = await host.skills.invoke(channel, args, requestId, source)
   if (configuredSkills) return configuredSkills.value
   const task = await host.taskApi(channel, args, requestId, source)
