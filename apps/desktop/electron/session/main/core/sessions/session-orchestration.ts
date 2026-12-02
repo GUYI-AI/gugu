@@ -55,7 +55,7 @@ import { localEnvelopeSender, remoteEnvelopeSender, sessionDirectEnvelope } from
 import { callerChildHarnessDefault } from './orchestration/harness-gates';
 import {
   openBrowserInTab,
-  openExtensionInTab,
+  openAppInTab,
   openFileInTab,
   remotePaneOpener,
   requireCallerWorkspace,
@@ -71,7 +71,7 @@ import type {
   SessionRow,
 } from './orchestration/types';
 
-export { revealExtensionTabInSession } from './session-pane-open';
+export { revealAppTabInSession } from './session-pane-open';
 export { localSessionIds, receivedMessageIds } from './orchestration/rows';
 export { stopExactSessionpageSession, stopSessionByPerson } from './session-transport-stop';
 export { resolveCreateModelChoice, resolveSpawnModelSelection } from './orchestration/model-choice';
@@ -190,7 +190,7 @@ function openCallerTab(
   signal?: AbortSignal,
 ) {
   if ('url' in action) return openBrowserInTab(context, action, signal);
-  return 'path' in action ? openFileInTab(context, action, signal) : openExtensionInTab(context, action, signal);
+  return 'path' in action ? openFileInTab(context, action, signal) : openAppInTab(context, action, signal);
 }
 
 async function runLocalTargetAction(

@@ -1,7 +1,7 @@
 import { rpc, rpcOn } from '@renderer/lib/ipc';
 import type { MarketUpdatesSummary, MarketVersionHistoryEntry } from '@shared/extensions/market';
 import type { MarketListing } from '@shared/extensions/market-entries';
-import type { InstalledExtensionsList } from './installed-extensions';
+import type { InstalledAppsList } from './installed-extensions';
 
 /** @@@extensions-api-of — host key → its API (#6264); `phone` models read the phone store themselves. */
 export const LOCAL_HOST = 'local';
@@ -14,7 +14,7 @@ export const remoteHostKey = (deviceId: string): string => `remote:${deviceId}`;
 
 const remotes = new Map<string, typeof rpc.extensions>();
 
-export function extensionsApiOf(hostKey: string): typeof rpc.extensions {
+export function appsApiOf(hostKey: string): typeof rpc.extensions {
   if (hostKey === LOCAL_HOST) return rpc.extensions;
   if (!hostKey.startsWith('remote:')) throw new Error(`No extensions API for host ${hostKey}`);
   const deviceId = hostKey.slice('remote:'.length);
@@ -31,7 +31,7 @@ export function unwrap<T>(result: { success: boolean; data?: T | null; error?: s
 
 /** What the `phone` host's models read: the phone's own App store (phoneApps.ts) and market page (phoneMarketPage.ts). */
 export type PhoneStore = {
-  list: () => Promise<InstalledExtensionsList>;
+  list: () => Promise<InstalledAppsList>;
   marketUpdates: () => Promise<MarketUpdatesSummary>;
   marketListing: (args: { extensionId: string; version: string }) => Promise<{ success: true; data: MarketListing } | { success: false; error: string }>;
   marketHistory: (args: { extensionId: string }) => Promise<{ success: boolean; data?: MarketVersionHistoryEntry[]; error?: string }>;

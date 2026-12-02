@@ -6,14 +6,14 @@ import { onMachineEvent, rpc } from '../../session/renderer/lib/ipc'
 import { marketRefreshedChannel } from '../../session/shared/extensions/marketEvents'
 import { appState } from '../../session/renderer/lib/stores/app-state'
 import type { AppInChat, AppOpenWithDetail } from '../../session/shared/extensions/app-runtime-protocol'
-import type { ExtensionInstallConsentOutcome } from '../../session/shared/extensions/host-actions'
+import type { AppInstallConsentOutcome } from '../../session/shared/extensions/host-actions'
 import type { InstallConsentAsk } from '../../session/renderer/features/extensions/install-consent'
 import type { ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { appInChat, groupFileOpener, phoneRuns } from './phoneAppHost'
 import { grantableBy, type AttachmentInstallRefused, type AttachmentPackage } from '../../session/shared/extensions/attachment-install'
 import { PHONE_CAPABILITIES, phoneApps } from './phoneApps'
 import { phoneMarketCatalog } from '../settings/phoneMarketPage'
-import { setExtensionEnabled } from '../../session/renderer/features/extensions/set-extension-enabled'
+import { setAppEnabled } from '../../session/renderer/features/extensions/set-extension-enabled'
 import { PHONE_HOST } from '../../session/renderer/features/extensions/installed-extensions'
 import type { HandedConsent } from '../../session/shared/extensions/install-consent-flow'
 
@@ -35,7 +35,7 @@ type AppMarketAnswer =
   | { installed: true; outcome: 'confirmed'; id: string; name: string; version: string; updatedFrom?: string }
   /** `consent: return`: what it would ask, handed back (`asks` false: nothing to agree to — installed at once with `given`). */
   | { installed: false; outcome: 'ask'; id: string; name: string; version: string; ask: InstallConsentAsk; asks: boolean }
-  | { installed: false; outcome: Exclude<ExtensionInstallConsentOutcome, 'confirmed'>; id: string; name: string; version: string }
+  | { installed: false; outcome: Exclude<AppInstallConsentOutcome, 'confirmed'>; id: string; name: string; version: string }
 
 /** Which market App to install, and who asks the person (installExtensionFromMarket's `consent`). */
 interface AppMarketInstall {
@@ -89,7 +89,7 @@ const desktop: AppsHere = {
   setOpenWithDefault: (args) => rpc.extensions.setOpenWithDefault(args),
   setEnabled: async ({ manifest, enabled }) => {
     try {
-      await setExtensionEnabled(manifest, enabled)
+      await setAppEnabled(manifest, enabled)
       return { success: true }
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) }

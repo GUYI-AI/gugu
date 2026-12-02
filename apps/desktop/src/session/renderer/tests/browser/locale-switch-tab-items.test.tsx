@@ -25,7 +25,7 @@ await import('@renderer/features/sessions/session-tab-registry')
 // app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
 await import('@renderer/lib/stores/app-state')
 const { sessionDetailsTabProvider } = await import('@renderer/features/sessions/session-details-tab')
-const { createExtensionTabProvider } = await import('@renderer/features/extensions/extension-tab-provider')
+const { createAppTabProvider: createExtensionTabProvider } = await import('@renderer/features/extensions/extension-tab-provider')
 
 let harness: ReturnType<typeof createReactHarness> | undefined
 afterEach(() => { harness?.cleanup(); harness = undefined; setLocalePreference('system') })

@@ -45,7 +45,7 @@ import {
   marketCompatText,
 } from '@shared/extensions/market';
 import { describeCapability, programDetails, type SessionTranslate } from '../extension-consent';
-import type { ExtensionsApi } from '../extensions-host';
+import type { AppsApi } from '../extensions-host';
 import { AppLifecycleButton, type AppLifecycle } from './app-lifecycle-button';
 import { useReplica } from '@/lib/replica';
 import { LOCAL_HOST } from '../extensions-api';
@@ -55,29 +55,29 @@ import type { ResourceContext } from '@shared/resource-actions';
 import { AppShelfRow } from './app-shelf';
 import { VersionHistorySection, shortDate } from './app-version-history';
 import { AppProductBack, AppProductHeader } from './app-product-header';
-import { ExtensionMonogram } from './extension-monogram';
-import type { ExtensionPendingAction } from './extension-pending';
+import { AppMonogram } from './extension-monogram';
+import type { AppPendingAction } from './extension-pending';
 
 /**
  * The market's page of an App: the version the market offers, whatever is installed. `installedVersion` only says what the
  * button does and that another version is here; everything else about the installed copy is its settings page's
  * (app-manage-page.tsx). Refs #5265, #5410.
  */
-export interface ExtensionDetailSubject {
+export interface AppDetailSubject {
   manifest: ExtensionManifest;
   installRef: MarketSourceRef;
   cloud: CloudMarketEntryMeta;
   installedVersion?: string;
 }
 
-export type ProductPageApi = Pick<typeof rpc.extensions, 'marketListing' | 'marketHistory'> & Partial<Pick<ExtensionsApi, 'marketRead'>>;
+export type ProductPageApi = Pick<typeof rpc.extensions, 'marketListing' | 'marketHistory'> & Partial<Pick<AppsApi, 'marketRead'>>;
 
 type ProductPageProps = {
-  subject: ExtensionDetailSubject;
+  subject: AppDetailSubject;
   /** The installed copy's icon as main re-encoded it, drawn when the market has none. */
   iconDataUrl?: string;
   lifecycle: AppLifecycle;
-  pending?: ExtensionPendingAction;
+  pending?: AppPendingAction;
   pendingPercent?: number;
   locale: string;
   translate: SessionTranslate;
@@ -113,8 +113,8 @@ type ProductPageProps = {
 type ProductText = ReturnType<typeof localizedManifestText>;
 type ProductHistory = Parameters<typeof VersionHistorySection>[0]['reading'];
 
-function useProductListing(hostKey: string, extensionId: string, listedVersion: string) {
-  const listingReading = useReplica(marketListing, [hostKey, extensionId, listedVersion]);
+function useProductListing(hostKey: string, appId: string, listedVersion: string) {
+  const listingReading = useReplica(marketListing, [hostKey, appId, listedVersion]);
   const listing = listingReading.state === 'value' && !('outdated' in listingReading.value) ? listingReading.value.listing : null;
   return { listingReading, listing };
 }
@@ -628,7 +628,7 @@ export function AppProductPage({
             ))}
             facts={facts}
             factsTestId="app-product-strip"
-            icon={<span className="mk-icon is-hero"><ExtensionMonogram name={text.name} iconDataUrl={cloud.iconUrl ?? iconDataUrl} /></span>}
+            icon={<span className="mk-icon is-hero"><AppMonogram name={text.name} iconDataUrl={cloud.iconUrl ?? iconDataUrl} /></span>}
           >
             {renderProductActions({ lifecycle, pending, pendingPercent, readOnly, translate, onLifecycle, onManage, targetSummary, onForward })}
           </AppProductHeader>

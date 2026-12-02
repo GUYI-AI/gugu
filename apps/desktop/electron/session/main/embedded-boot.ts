@@ -78,8 +78,8 @@ export { connectionLocal } from './core/app/connection-local'
 import '@main/app/webview-policy' // load order only: used by ./boot-prepare
 import '@main/core/files/preview-protocol' // load order only: used by ./boot-prepare
 import {
-  setExtensionHostWindowChannel as bindExtensionHostWindowChannel,
-  type ExtensionHostWindowChannel,
+  setAppHostWindowChannel as configureAppHostWindowChannel,
+  type AppHostWindowChannel,
 } from '@main/core/extensions/extension-bridge-relay'
 import {
   pushAppStateToAllSurfaces,
@@ -206,7 +206,7 @@ import { adoptLegacySessionNames } from '@main/core/sessions/renameSession'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
 import { answerAppMessage } from '@main/core/extensions/extension-send'
 import { answerAppCall } from '@main/core/extensions/app-call-from-machine'
-export { spawnAgentForExtension } from '@main/core/extensions/extension-agents'
+export { spawnAgentForApp } from '@main/core/extensions/extension-agents'
 export { answerAppMessage, answerAppCall, setAgentSessionHost }
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
 import { setLogFileOwner } from '@main/lib/file-logger'
@@ -323,9 +323,9 @@ export {
 // @@@2374 — 扩展的宿主动作(改标题/角标、开浏览器 tab、报错、投进对话)最后一步必须回到宿主
 // 那个渲染器。宿主的 renderer 通道住在 main.js 里,会话页这一侧 import 不到它——相对 import
 // 只会把那个模块**再打一份**进本 bundle,而那一份的窗口永远是 null。所以走注入。
-export type { ExtensionHostWindowChannel }
-export function setExtensionHostWindowChannel(channel: ExtensionHostWindowChannel | null): void {
-  bindExtensionHostWindowChannel(channel, {
+export type { AppHostWindowChannel }
+export function setAppHostWindowChannel(channel: AppHostWindowChannel | null): void {
+  configureAppHostWindowChannel(channel, {
     pushAppState: pushAppStateToAllSurfaces,
     pushContext: pushContextToAllSurfaces,
   })
@@ -363,9 +363,9 @@ import { initializeSessionHostDatabase } from './boot-database'
 import { prepareSessionHost, type SessionHostBootOptions } from './boot-prepare'
 import { connectSessionHostServices, initializeSessionHostSettings, prepareSessionHostApps } from './boot-services'
 import { createSessionHostShutdown } from './boot-shutdown'
-import { createHostExtensionApps, sweepExtensionSessionLeftovers } from './core/extensions/host-extension-apps'
+import { createHostAppManagement, sweepAppSessionLeftovers } from './core/extensions/host-extension-apps'
 import {
-  installExtensionAgentChangeFeed,
+  installAppAgentChangeFeed,
   installPlatformCheckpointFeed,
   installSessionsGoneFeed,
   onAgentStatus,
@@ -445,11 +445,11 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   await initializeSessionHostProxy()
 
   const { updateInterrupted, lastExit, presenceReconciliation } = await recoverInterruptedSessionHostWork()
-  prepareSessionHostApps(browserFeatures, firstRun, sweepExtensionSessionLeftovers)
+  prepareSessionHostApps(browserFeatures, firstRun, sweepAppSessionLeftovers)
   await initializeSessionHostSettings(setStopActivityCollector)
   connectSessionHostServices({
     browserFeatures, presenceReconciliation, installSessionsGoneFeed, onSessionsGone,
-    installPlatformCheckpointFeed, installExtensionAgentChangeFeed, onAgentStatus,
+    installPlatformCheckpointFeed, installExtensionAgentChangeFeed: installAppAgentChangeFeed, onAgentStatus,
     ensureEmdashSession, cancelEmdashTurn,
   })
 
@@ -479,9 +479,9 @@ export { disposeEmdashModule }
  * `getAcpRuntimeClient().sendPrompt(...)` call sessionCreate.ts uses; throws (fail-loud) when the target is
  * not a live session so the delivery never silently degrades to a pty write or a durable requeue.
  */
-const { runEmdashExtensionAction, emdashExtensionCheckAvailable } = createHostExtensionApps(HEADLESS_SERVER)
+const { runEmdashExtensionAction, emdashExtensionCheckAvailable } = createHostAppManagement(HEADLESS_SERVER)
 export { runEmdashExtensionAction, emdashExtensionCheckAvailable }
-export { emdashExtensionAgentContributions, emdashExtensionPrograms, emdashAppGiven, emdashLookPicture } from './core/extensions/host-extension-apps'
+export { emdashAppAgentContributions, emdashAppPrograms, emdashAppGiven, emdashLookPicture } from './core/extensions/host-extension-apps'
 
 /**
  * #6387 系统交给咕咕的一条链接(gugu://ext/<扩展>/<tab>/…)。不是扩展链接的原样说「不是」,

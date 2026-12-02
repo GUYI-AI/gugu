@@ -7,14 +7,14 @@ import { SurfaceShownContext } from '@/lib/retainedSurface';
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const store = vi.hoisted(() => ({ claim: vi.fn(() => 'token'), release: vi.fn() }));
-vi.mock('./extension-view-store', () => ({ extensionViewStore: store }));
-vi.mock('./extension-tab-toolbar', () => ({ ExtensionTabToolbar: () => null }));
+vi.mock('./extension-view-store', () => ({ appViewStore: store }));
+vi.mock('./extension-tab-toolbar', () => ({ AppTabToolbar: () => null }));
 vi.mock('@/lib/sessionConversation', () => ({
   useSessionConversation: (id: string | null) => id ? 'private-chat' : null,
   useSessionProjectChat: (id: string | null) => id ? 'project-group' : null,
 }));
 
-const { ExtensionSharedSlot } = await import('./extension-shared-slot');
+const { AppSharedSlot: ExtensionSharedSlot } = await import('./extension-shared-slot');
 
 let root: Root;
 const slot = (shown: boolean) => (

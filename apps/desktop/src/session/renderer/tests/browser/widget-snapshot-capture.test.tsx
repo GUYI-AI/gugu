@@ -1,6 +1,6 @@
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { ExtensionPage } from '@renderer/features/extensions/extension-view-layer'
+import { AppPage } from '@renderer/features/extensions/extension-view-layer'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
@@ -41,7 +41,7 @@ it('draws a widget page in its bubble, clear until painted, and saves its pictur
   } })
   const widget = { id: 'widget', originMessageId: 'origin', messageId: 'reference', data: {}, senderId: 'sender' }
   const target = { workspace: null, conversation: 'chat', tabId: 'widget:widget', widget }
-  await harness.render(<ExtensionPage extensionId="snapshot" kind="snapshot.main" inline={target} accountId="reader" onPainted={painted} />)
+  await harness.render(<AppPage extensionId="snapshot" kind="snapshot.main" inline={target} accountId="reader" onPainted={painted} />)
   await until('the guest is mounted in the bubble\'s own box', () => !!harness.container.querySelector('webview'))
   // In the document flow, inside the slot: the list moves it with the bubble, no layer copies its position.
   const box = harness.container.querySelector<HTMLElement>('[data-extension-view]')!

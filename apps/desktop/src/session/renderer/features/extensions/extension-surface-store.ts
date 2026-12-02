@@ -1,6 +1,6 @@
 import { metadataSeparator } from '@/i18n/format'
 import { action, computed, makeObservable, observable } from 'mobx';
-import { extensionViewStore } from './extension-view-store';
+import { appViewStore } from './extension-view-store';
 
 /**
  * What an extension has said about **one open tab of its own**.
@@ -14,7 +14,7 @@ import { extensionViewStore } from './extension-view-store';
  * was allowed to travel.
  */
 
-export interface ExtensionSurfaceState {
+export interface AppSurfaceState {
   /** Null means "the extension has not renamed it", so the manifest title shows. */
   title: string | null;
   badge: number | string | null;
@@ -36,7 +36,7 @@ export interface ExtensionSurfaceState {
   dirtyReports: number;
 }
 
-const EMPTY: ExtensionSurfaceState = {
+const EMPTY: AppSurfaceState = {
   title: null,
   badge: null,
   error: null,
@@ -54,11 +54,11 @@ function key(sessionId: string | null, tabId: string): string {
 }
 
 /** 常驻页说过的话(标题 / 角标 / 错误):它跟着页走,不跟着格(页见 extension-view-store 的 `residentPages`)。 */
-export type ExtensionSharedPresentation = Pick<ExtensionSurfaceState, 'title' | 'badge' | 'error'>;
+export type AppSharedPresentation = Pick<AppSurfaceState, 'title' | 'badge' | 'error'>;
 
 /** One title rule in task tabs, chat tabs, blocks and windows: files keep their own name first. */
-export function extensionTabTitle(
-  surface: ExtensionSharedPresentation,
+export function appTabTitle(
+  surface: AppSharedPresentation,
   appTitle: string,
   file?: { name: string; path: string; hint?: string },
 ): { label: string; hint?: string; tooltip: string } {
@@ -72,15 +72,15 @@ export function extensionTabTitle(
   };
 }
 
-const EMPTY_SHARED: ExtensionSharedPresentation = { title: null, badge: null, error: null };
+const EMPTY_SHARED: AppSharedPresentation = { title: null, badge: null, error: null };
 
-class ExtensionSurfaceStore {
-  private readonly surfaces = observable.map<string, ExtensionSurfaceState>();
+class AppSurfaceStore {
+  private readonly surfaces = observable.map<string, AppSurfaceState>();
   /**
    * 按常驻页(`residentPageKey`):一个任务里的常驻页只有一张,它设的标题 / 角标在任务里每条会话页的那一格上
    * 都该一样 —— 记在(任务,tab)名下会让切过去的那一格空着,而它明明正对着同一张页。
    */
-  private readonly shared = observable.map<string, ExtensionSharedPresentation>();
+  private readonly shared = observable.map<string, AppSharedPresentation>();
 
   constructor() {
     makeObservable(this, {
@@ -95,7 +95,7 @@ class ExtensionSurfaceStore {
     });
   }
 
-  state(sessionId: string | null, tabId: string): ExtensionSurfaceState {
+  state(sessionId: string | null, tabId: string): AppSurfaceState {
     return this.surfaces.get(key(sessionId, tabId)) ?? EMPTY;
   }
 
@@ -104,21 +104,21 @@ class ExtensionSurfaceStore {
    * task's tab or a group's slot (`sessionId` null), the phone's own host to its frame. Kept under the resident page that
    * slot draws — every slot of that page reads it there — else under the slot. A blank title gives the manifest's back.
    */
-  say(sessionId: string | null, tabId: string, said: Partial<ExtensionSharedPresentation>): void {
+  say(sessionId: string | null, tabId: string, said: Partial<AppSharedPresentation>): void {
     const patch = said.title === undefined ? said : { ...said, title: said.title?.trim() || null };
-    const page = extensionViewStore.pageOfSlot(sessionId, tabId);
+    const page = appViewStore.pageOfSlot(sessionId, tabId);
     if (page) this.patchShared(page, patch);
     else this.patch(sessionId, tabId, patch);
   }
 
   /** What the host itself says about a resident page (its document did not load, it threw): kept as that page's error. */
-  sayOfPage(page: string, said: Pick<ExtensionSharedPresentation, 'error'>): void {
+  sayOfPage(page: string, said: Pick<AppSharedPresentation, 'error'>): void {
     this.patchShared(page, said);
   }
 
   /** What a slot shows: by the same rule as `say`. */
-  said(sessionId: string | null, tabId: string): ExtensionSharedPresentation {
-    const page = extensionViewStore.pageOfSlot(sessionId, tabId);
+  said(sessionId: string | null, tabId: string): AppSharedPresentation {
+    const page = appViewStore.pageOfSlot(sessionId, tabId);
     return page ? this.sharedState(page) : this.state(sessionId, tabId);
   }
 
@@ -140,7 +140,7 @@ class ExtensionSurfaceStore {
     }
   }
 
-  sharedState(page: string): ExtensionSharedPresentation {
+  sharedState(page: string): AppSharedPresentation {
     return this.shared.get(page) ?? EMPTY_SHARED;
   }
 
@@ -157,7 +157,7 @@ class ExtensionSurfaceStore {
     this.shared.delete(page);
   }
 
-  private patchShared(page: string, patch: Partial<ExtensionSharedPresentation>): void {
+  private patchShared(page: string, patch: Partial<AppSharedPresentation>): void {
     const next = { ...(this.shared.get(page) ?? EMPTY_SHARED), ...patch };
     if (next.title === null && next.badge === null && next.error === null) {
       this.shared.delete(page);
@@ -169,7 +169,7 @@ class ExtensionSurfaceStore {
   /** Called when the tab is gone for good, so a reopened tab starts clean. */
   forget(sessionId: string | null, tabId: string): void {
     this.surfaces.delete(key(sessionId, tabId));
-    extensionViewStore.forgetSlot(sessionId, tabId);
+    appViewStore.forgetSlot(sessionId, tabId);
   }
 
   /** Only for judges: proves closing a tab actually releases what it held. */
@@ -177,7 +177,7 @@ class ExtensionSurfaceStore {
     return this.surfaces.size;
   }
 
-  private patch(sessionId: string | null, tabId: string, patch: Partial<ExtensionSurfaceState>): void {
+  private patch(sessionId: string | null, tabId: string, patch: Partial<AppSurfaceState>): void {
     const id = key(sessionId, tabId);
     const next = { ...(this.surfaces.get(id) ?? EMPTY), ...patch };
     if (
@@ -193,4 +193,4 @@ class ExtensionSurfaceStore {
   }
 }
 
-export const extensionSurfaceStore = new ExtensionSurfaceStore();
+export const appSurfaceStore = new AppSurfaceStore();

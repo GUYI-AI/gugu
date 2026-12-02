@@ -3,10 +3,10 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNode, createReactHarness } from '../../../support/testHarness'
 import {
-  EXTENSION_CONSENT_ANSWER_EVENT,
-  EXTENSION_CONSENT_EVENT,
+  APP_CONSENT_ANSWER_EVENT,
+  APP_CONSENT_EVENT,
   type InstallGrant,
-  type ExtensionConsentAnswerDetail,
+  type AppConsentAnswerDetail,
 } from '../../../../apps/desktop/src/session/shared/extensions/host-actions'
 
 vi.mock('../../../../apps/desktop/src/components/chat/DispatchSheet', () => ({ DispatchSheet: () => null }))
@@ -18,7 +18,7 @@ vi.mock('../../../../apps/desktop/src/session/renderer/features/remote-hosts/rem
   },
 }))
 
-import { ExtensionConsentSheet } from '../../../../apps/desktop/src/components/extensionBundle/ExtensionConsentSheet'
+import { AppConsentSheet } from '../../../../apps/desktop/src/components/extensionBundle/ExtensionConsentSheet'
 
 /**
  * owner 10-27「安装卡……不关心给哪些 agent，关心给哪些设备」: the install sheet is one list of computers. The one asked for is
@@ -30,23 +30,23 @@ const fresh: InstallGrant = { first: true }
 const forGroup: InstallGrant = { first: false, chat: { id: 'g1', name: 'Ops' } }
 
 let harness: ReturnType<typeof createReactHarness>
-let answers: ExtensionConsentAnswerDetail[]
-const onAnswer = (event: Event) => answers.push((event as CustomEvent<ExtensionConsentAnswerDetail>).detail)
+let answers: AppConsentAnswerDetail[]
+const onAnswer = (event: Event) => answers.push((event as CustomEvent<AppConsentAnswerDetail>).detail)
 beforeEach(() => {
   harness = createReactHarness()
   answers = []
-  window.addEventListener(EXTENSION_CONSENT_ANSWER_EVENT, onAnswer)
+  window.addEventListener(APP_CONSENT_ANSWER_EVENT, onAnswer)
 })
 afterEach(() => {
-  window.removeEventListener(EXTENSION_CONSENT_ANSWER_EVENT, onAnswer)
+  window.removeEventListener(APP_CONSENT_ANSWER_EVENT, onAnswer)
   harness.cleanup()
 })
 
 const others = [{ id: 'dev-b', label: 'Linux 1' }, { id: 'dev-c', label: 'Mac 2', disabledReason: 'Only this computer can read the folder' }, { id: 'dev-d', label: 'Linux 4' }]
 async function ask(given: InstallGrant | null = fresh, requestId = 'r1', render = true, requester?: { name: string }, alsoOn: typeof others = others) {
-  if (render) await harness.render(createNode(ExtensionConsentSheet, {}))
+  if (render) await harness.render(createNode(AppConsentSheet, {}))
   await act(async () => {
-    window.dispatchEvent(new CustomEvent(EXTENSION_CONSENT_EVENT, { detail: {
+    window.dispatchEvent(new CustomEvent(APP_CONSENT_EVENT, { detail: {
       type: 'ask', requestId, title: `Install ${requestId}?`, description: 'A board.', confirmLabel: 'Install', ...(given ? { given } : {}), ...(requester ? { requester } : {}),
       ...(alsoOn.length ? { alsoOn } : {}),
     } }))

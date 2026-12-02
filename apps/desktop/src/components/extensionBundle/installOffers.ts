@@ -1,5 +1,5 @@
 import { compareExtensionVersions, type ExtensionManifest } from '../../session/shared/extensions/manifest'
-import type { ExtensionOrigin } from '../../session/shared/extensions/upgrade'
+import type { AppOrigin } from '../../session/shared/extensions/upgrade'
 import type { PackageCard, SharedPackage } from './sharedPackages'
 
 /** A market App's installable version on this device. */
@@ -14,7 +14,7 @@ export interface AppInstallOffer {
 }
 
 /** The group's own package first, only versions newer than here. `market` null = unreadable: only what is shared is offered. */
-export function availableInstallOffers(shared: readonly SharedPackage[], market: readonly MarketOffer[] | null, installed: readonly ExtensionManifest[], origins: Readonly<Record<string, ExtensionOrigin>>): AppInstallOffer[] {
+export function availableInstallOffers(shared: readonly SharedPackage[], market: readonly MarketOffer[] | null, installed: readonly ExtensionManifest[], origins: Readonly<Record<string, AppOrigin>>): AppInstallOffer[] {
   const notHere = (manifest: ExtensionManifest) => {
     const mine = installed.find(candidate => candidate.id === manifest.id)
     return !mine || compareExtensionVersions(mine.version, manifest.version) < 0

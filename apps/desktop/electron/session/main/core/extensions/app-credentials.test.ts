@@ -109,7 +109,7 @@ describe('the picked credential, kept per App on this device', () => {
     const { mkdirSync, mkdtempSync, writeFileSync } = await import('node:fs');
     const { tmpdir } = await import('node:os');
     const path = await import('node:path');
-    const { ExtensionsService } = await import('./extensions-service');
+    const { AppsService: ExtensionsService } = await import('./extensions-service');
     const work = mkdtempSync(path.join(tmpdir(), 'gugu-app-credentials-'));
     const source = path.join(work, 'source');
     mkdirSync(source, { recursive: true });

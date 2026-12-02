@@ -82,7 +82,7 @@ type Opened = { dir: string; name: string; meta: ReactNode }
  * skills Apps bring; and Imported — each harness's own skills and Data import copies, folded by source, one switch per
  * source (every agent, or only its own). Opening any row shows its SKILL.md in place.
  */
-export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenApp: (extensionId: string) => void }) {
+export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenApp: (appId: string) => void }) {
   const { t } = useTranslation('main')
   const host = useLibraryHost()
   const library = useSkillLibrary()

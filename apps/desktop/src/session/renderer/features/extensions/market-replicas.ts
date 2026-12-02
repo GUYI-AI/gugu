@@ -1,13 +1,13 @@
 import { refreshTag, replica } from '@/lib/replica';
 import { events } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
-import type { ExtensionAgentStatus } from '@shared/extensions/agent-status';
+import type { AppAgentStatus } from '@shared/extensions/agent-status';
 import type { AppSettings } from '@shared/extensions/app-settings';
 import type { EnablePlace } from '@shared/extensions/host-actions';
 import type { MarketListItem, MarketVersionHistoryEntry } from '@shared/extensions/market';
 import type { MarketListing } from '@shared/extensions/market-entries';
-import { extensionsInventoryChangedChannel } from '@shared/extensions/marketEvents';
-import { extensionsApiOf, INSTALLED, LOCAL_HOST, PHONE_HOST, phoneStore, unwrap, type PhoneStore } from './extensions-api';
+import { appsInventoryChangedChannel } from '@shared/extensions/marketEvents';
+import { appsApiOf, INSTALLED, LOCAL_HOST, PHONE_HOST, phoneStore, unwrap, type PhoneStore } from './extensions-api';
 import { keepShelf, keptShelfItems } from './panel/kept-shelf';
 
 // @@@market-replicas — the App market and an installed App's pages, keyed by host (@@@client-state-model).
@@ -16,7 +16,7 @@ import { keepShelf, keptShelfItems } from './panel/kept-shelf';
 const MARKET = 'market';
 
 function marketApiOf(hostKey: string): Pick<PhoneStore, 'marketListing' | 'marketHistory'> {
-  return hostKey === PHONE_HOST ? { marketListing: phoneStore('marketListing'), marketHistory: phoneStore('marketHistory') } : extensionsApiOf(hostKey);
+  return hostKey === PHONE_HOST ? { marketListing: phoneStore('marketListing'), marketHistory: phoneStore('marketHistory') } : appsApiOf(hostKey);
 }
 
 export type MarketShelfFull = {
@@ -37,7 +37,7 @@ function withNew(items: MarketListItem[], more: MarketListItem[]): MarketListIte
 }
 
 async function readDesktopShelf(hostKey: string): Promise<MarketShelfFull> {
-  const api = extensionsApiOf(hostKey);
+  const api = appsApiOf(hostKey);
   const first = unwrap(await api.market({ page: 0, query: '' }), 'The market');
   for (const entry of first.invalid) log.warn(`extension catalog: ${entry.dirName} could not be listed: ${entry.reason}`);
   if (first.error) log.warn(`extension market unreachable: ${first.error}`);
@@ -101,7 +101,7 @@ export const marketSearch = replica({
   tags: [MARKET],
   scope: 'device',
   read: async (_owner: string, hostKey: string, query: string, pages: number): Promise<MarketSearch> => {
-    const api = extensionsApiOf(hostKey);
+    const api = appsApiOf(hostKey);
     const before = pages > 1 ? marketSearch.peek(hostKey, query, pages - 1) : null;
     let found = before?.state === 'value' && before.value.hasMore && !before.value.errorKind ? before.value : null;
     for (let page = found ? pages - 1 : 0; page < pages && (!found || (found.hasMore && !found.errorKind)); page += 1) {
@@ -118,8 +118,8 @@ export const marketEntry = replica({
   name: 'marketEntry',
   tags: [MARKET],
   scope: 'device',
-  read: async (_owner: string, hostKey: string, extensionId: string): Promise<MarketListItem | null> => {
-    const result = await extensionsApiOf(hostKey).marketEntry({ extensionId });
+  read: async (_owner: string, hostKey: string, appId: string): Promise<MarketListItem | null> => {
+    const result = await appsApiOf(hostKey).marketEntry({ extensionId: appId });
     if (!result.success) throw new Error(result.error ?? 'market entry unreadable');
     return result.data ?? null;
   },
@@ -130,10 +130,10 @@ export const marketEntry = replica({
 export const marketListing = replica({
   name: 'marketListing',
   scope: 'device',
-  read: async (_owner: string, hostKey: string, extensionId: string, version: string): Promise<{ listing: MarketListing } | { outdated: true }> => {
+  read: async (_owner: string, hostKey: string, appId: string, version: string): Promise<{ listing: MarketListing } | { outdated: true }> => {
     let result: Awaited<ReturnType<PhoneStore['marketListing']>>;
     try {
-      result = await marketApiOf(hostKey).marketListing({ extensionId, version });
+      result = await marketApiOf(hostKey).marketListing({ extensionId: appId, version });
     } catch (error) {
       if ((error as { code?: unknown } | null)?.code === 'server_outdated') return { outdated: true };
       throw error;
@@ -149,18 +149,18 @@ export const marketVersionHistory = replica({
   name: 'marketVersionHistory',
   tags: [MARKET],
   scope: 'device',
-  read: async (_owner: string, hostKey: string, extensionId: string): Promise<MarketVersionHistoryEntry[]> =>
-    unwrap(await marketApiOf(hostKey).marketHistory({ extensionId }), 'history'),
+  read: async (_owner: string, hostKey: string, appId: string): Promise<MarketVersionHistoryEntry[]> =>
+    unwrap(await marketApiOf(hostKey).marketHistory({ extensionId: appId }), 'history'),
   fresh: Infinity,
   // A transient failure is read again before it is said.
   retry: 3,
 });
 
-export const extensionSettings = replica({
+export const appSettings = replica({
   name: 'extensionSettings',
   scope: 'device',
-  read: async (_owner: string, hostKey: string, extensionId: string): Promise<AppSettings> =>
-    unwrap(await extensionsApiOf(hostKey).settings({ extensionId }), 'App settings'),
+  read: async (_owner: string, hostKey: string, appId: string): Promise<AppSettings> =>
+    unwrap(await appsApiOf(hostKey).settings({ extensionId: appId }), 'App settings'),
 });
 
 /** Which agents and groups an App is given to (D-30): account scope, so an account switch never shows the last one's. */
@@ -168,35 +168,35 @@ export const appPlaces = replica({
   name: 'appPlaces',
   scope: 'account',
   networkMode: 'always',
-  read: async (_owner: string, hostKey: string, extensionId: string): Promise<EnablePlace[]> => unwrap(await extensionsApiOf(hostKey).appPlaces({ extensionId }), 'App places'),
+  read: async (_owner: string, hostKey: string, appId: string): Promise<EnablePlace[]> => unwrap(await appsApiOf(hostKey).appPlaces({ extensionId: appId }), 'App places'),
 });
 
-export const extensionAgentTools = replica({
+export const appAgentTools = replica({
   name: 'extensionAgentTools',
   scope: 'device',
-  read: async (_owner: string, hostKey: string, extensionId: string, _version: string) => {
-    const result = await extensionsApiOf(hostKey).agentTools({ extensionId });
+  read: async (_owner: string, hostKey: string, appId: string, _version: string) => {
+    const result = await appsApiOf(hostKey).agentTools({ extensionId: appId });
     if (!result.success) throw new Error(result.error ?? 'tools unreadable');
     return result.data ?? null;
   },
   fresh: Infinity,
 });
 
-export const extensionAgentSkills = replica({
+export const appAgentSkills = replica({
   name: 'extensionAgentSkills',
   scope: 'device',
-  read: async (_owner: string, hostKey: string, extensionId: string, _version: string): Promise<string[]> => {
-    const result = await extensionsApiOf(hostKey).agentSkills({ extensionId });
+  read: async (_owner: string, hostKey: string, appId: string, _version: string): Promise<string[]> => {
+    const result = await appsApiOf(hostKey).agentSkills({ extensionId: appId });
     if (!result.success) throw new Error(result.error ?? 'skills unreadable');
     return result.data ?? [];
   },
   fresh: Infinity,
 });
 
-export const extensionDataBytes = replica({
+export const appDataBytes = replica({
   name: 'extensionDataBytes',
   scope: 'device',
-  read: async (_owner: string, hostKey: string, extensionId: string): Promise<number> => unwrap(await extensionsApiOf(hostKey).appData({ extensionId }), 'App data').bytes,
+  read: async (_owner: string, hostKey: string, appId: string): Promise<number> => unwrap(await appsApiOf(hostKey).appData({ extensionId: appId }), 'App data').bytes,
 });
 
 /** #6387 Each App's agent program: how many sessions use it, why it last failed to start. */
@@ -204,7 +204,7 @@ export const extensionAgentStatus = replica({
   name: 'extensionAgentStatus',
   tags: [INSTALLED],
   scope: 'device',
-  read: async (_owner: string, hostKey: string): Promise<Record<string, ExtensionAgentStatus>> => unwrap(await extensionsApiOf(hostKey).agentStatus(), 'agent status'),
+  read: async (_owner: string, hostKey: string): Promise<Record<string, AppAgentStatus>> => unwrap(await appsApiOf(hostKey).agentStatus(), 'agent status'),
   fresh: 60_000,
 });
 
@@ -217,4 +217,4 @@ export function marketChanged(hostKey: string, fetchedAt: string | null = null):
   return true;
 }
 
-events.on(extensionsInventoryChangedChannel, () => { void extensionAgentStatus.refresh(LOCAL_HOST); });
+events.on(appsInventoryChangedChannel, () => { void extensionAgentStatus.refresh(LOCAL_HOST); });

@@ -27,8 +27,8 @@ function sessionSnapshotsRoot(userDataDir: string): string {
 }
 
 /** Folder of one installed bundle of one extension; the digest (bundleContentDigest) names it exactly. */
-export function sessionSnapshotDir(userDataDir: string, extensionId: string, bundleDigest: string): string {
-  return path.join(sessionSnapshotsRoot(userDataDir), extensionId, bundleDigest.slice(0, 16));
+export function sessionSnapshotDir(userDataDir: string, appId: string, bundleDigest: string): string {
+  return path.join(sessionSnapshotsRoot(userDataDir), appId, bundleDigest.slice(0, 16));
 }
 
 const bundleDigests = new Map<string, { stamp: string; digest: string }>();
@@ -87,22 +87,22 @@ export function pruneSessionSnapshots(
 ): void {
   const root = sessionSnapshotsRoot(userDataDir);
   if (!fs.existsSync(root)) return;
-  for (const extension of fs.readdirSync(root, { withFileTypes: true })) {
-    const extensionDir = path.join(root, extension.name);
-    const digest = installed.get(extension.name);
-    if (!extension.isDirectory() || !digest) {
-      removeTreeSync(extensionDir);
+  for (const app of fs.readdirSync(root, { withFileTypes: true })) {
+    const appDir = path.join(root, app.name);
+    const digest = installed.get(app.name);
+    if (!app.isDirectory() || !digest) {
+      removeTreeSync(appDir);
       continue;
     }
     const keep = digest.slice(0, 16);
-    for (const version of fs.readdirSync(extensionDir)) {
-      if (version !== keep) removeTreeSync(path.join(extensionDir, version));
+    for (const version of fs.readdirSync(appDir)) {
+      if (version !== keep) removeTreeSync(path.join(appDir, version));
     }
   }
 }
 
 /** An uninstalled App, once its programs have exited: its data folder and every frozen copy of it go. */
-export async function removeUninstalledLeftovers(userDataDir: string, dataDir: string, extensionId: string): Promise<void> {
+export async function removeUninstalledLeftovers(userDataDir: string, dataDir: string, appId: string): Promise<void> {
   await fs.promises.rm(dataDir, { recursive: true, force: true });
-  await fs.promises.rm(path.join(sessionSnapshotsRoot(userDataDir), extensionId), { recursive: true, force: true });
+  await fs.promises.rm(path.join(sessionSnapshotsRoot(userDataDir), appId), { recursive: true, force: true });
 }

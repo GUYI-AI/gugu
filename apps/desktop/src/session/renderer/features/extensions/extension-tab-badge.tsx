@@ -8,7 +8,7 @@ import { observer } from 'mobx-react-lite';
  * string in a tab chip would push the title out. Zero renders nothing — an
  * extension counting down to zero means "nothing to see", not "show me a 0".
  */
-export const ExtensionTabBadge = observer(function ExtensionTabBadge({
+export const AppTabBadge = observer(function AppTabBadge({
   badge,
 }: {
   badge: number | string | null;

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { APP_RUNTIME_GLUE_MODULE } from '@shared/extensions/app-runtime-protocol';
 import { describe, expect, it, vi } from 'vitest';
-import { extensionTemplate } from './extension-templates';
+import { appTemplate } from './extension-templates';
 
 /**
  * F11 The group-json skeleton is code an agent builds on, so it has to run as written: the page it writes, gugu's
@@ -42,7 +42,7 @@ let contextChanged: (context: unknown) => void = () => {};
 let lastGlue: Record<string, unknown> = {};
 
 async function load(open: () => Promise<unknown>, locale = 'en', context: Record<string, unknown> = IN_CHAT) {
-  const { files } = extensionTemplate('group-json', { id: 'dinner-vote', name: 'Dinner vote' });
+  const { files } = appTemplate('group-json', { id: 'dinner-vote', name: 'Dinner vote' });
   const page = new DOMParser().parseFromString(files['main.html']!, 'text/html');
   document.body.innerHTML = page.body.innerHTML;
   delete document.body.dataset.file;
@@ -231,7 +231,7 @@ describe('group-json template: the skeleton runs as written', () => {
   // file" — a suffix glue.js had made from the id. What it names now is what the manifest claims, where the page is.
   it('opened with no file (not-found): names what the manifest claims here, as the manifest says it now', async () => {
     const unasked = vi.fn(async () => ({}));
-    const manifest = { contributes: { tabs: extensionTemplate('group-json', { id: 'dinner-vote', name: 'Dinner vote' }).tabs } };
+    const manifest = { contributes: { tabs: appTemplate('group-json', { id: 'dinner-vote', name: 'Dinner vote' }).tabs } };
     const fetch = vi.fn(async (url: string) => ({ json: async () => (url === 'manifest.json' ? manifest : {}) }));
     vi.stubGlobal('fetch', fetch);
     try {
@@ -462,7 +462,7 @@ describe('group-json template: app.js is the agent\'s part, gugu\'s glue.js the 
   // App作用域 10-05: an app.js importing ./glue.js from a bundle without it was a blank page; #6914's copies kept
   // reading taskId. The host serves it: nothing of it in the bundle to be missing or to fall behind.
   it('opening the file, the status line and its words are gugu\'s glue.js, not in the bundle; app.js imports what it uses', () => {
-    const { files, tabs } = extensionTemplate('group-json', { id: 'dinner-vote', name: 'Dinner vote' });
+    const { files, tabs } = appTemplate('group-json', { id: 'dinner-vote', name: 'Dinner vote' });
     expect(tabs).toEqual([{ name: 'main', title: 'Dinner vote', entry: 'main.html', opensFiles: { chat: ['.dinner-vote.json'] } }]);
     expect(Object.keys(files).sort()).toEqual(['app.js', 'main.html', 'style.css']);
     expect(files['app.js']).toContain(`import { f, me, myName, $, $$, html, render } from '${APP_RUNTIME_GLUE_MODULE}'`);
@@ -473,7 +473,7 @@ describe('group-json template: app.js is the agent\'s part, gugu\'s glue.js the 
 
   // L6 S7: the App sent each event to every agent of the group, and owner and non-owner did the same work twice.
   it('a dispatch is shown to one agent, the one the event concerns — never all agents of the group', () => {
-    const { files } = extensionTemplate('group-json', { id: 'board', name: 'Board' });
+    const { files } = appTemplate('group-json', { id: 'board', name: 'Board' });
     expect(files['app.js']).toContain("gugu.dispatch('Card \"…\" is yours', { to: { chat, member: card.owner }, refs: [{ file: f.entry }] })");
     expect(files['app.js']).toContain('never every agent');
     expect(files['app.js']).not.toMatch(/kind === 'agent'\)\.forEach|for \(const \w+ of members/);

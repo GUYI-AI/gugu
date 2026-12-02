@@ -3,7 +3,7 @@ import type { DeviceRpcAskerContext, DeviceRpcHandlerContext } from '@gugu/core/
 import { createProjectionHostIdentity } from '../../../../projection-host-identity';
 import { projectionControlSigner } from '../../../../foundation/projection-control-auth';
 import { createProjectionDeviceHost } from './projection-device-host';
-import { ExtensionProjections } from './extension-projections';
+import { AppProjections } from './extension-projections';
 import { ProjectionMediaAccess } from './projection-media-access';
 import { projectionVideoFeed } from './projection-video-feed';
 import { createProjectionDeviceClient } from '../../../../projection-device-client';
@@ -19,7 +19,7 @@ async function setup() {
   let allowed = true, version = '1';
   const identity = createProjectionHostIdentity({ auth: async () => ({ userId: 'real-owner', accessToken: 'fixture' }),
     runtime: () => ({ ownerId: 'real-owner', deviceId: 'real-device', runtimeInstanceId: 'real-runtime' }) });
-  const resources = new ExtensionProjections(() => { if (!allowed) throw new Error('Capability revoked'); });
+  const resources = new AppProjections(() => { if (!allowed) throw new Error('Capability revoked'); });
   const access = new ProjectionMediaAccess(resources, () => 0), input = vi.fn(async (_input: unknown) => {}), disconnect = vi.fn(async () => {});
   const source = resources.open({ extensionId: 'app', sessionId: 'task' }, { input, disconnect, close() {}, refresh() {
     source.publish({ sequence: 1, width: 128, height: 96, mime: 'image/png', data: 'YQ==' });

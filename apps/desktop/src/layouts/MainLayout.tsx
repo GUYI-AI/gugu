@@ -52,8 +52,8 @@ import { MobileCreatePage } from '../components/MobileAgentCreatePage'
 import type { ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels'
 import { AuthUser } from '../store/auth'
 import { useActiveChatListedSource, useChatStore, useChatStoreReader } from '../store/chatContext'
-import { ExtensionConsentSheet } from '../components/extensionBundle/ExtensionConsentSheet'
-import { ExtensionForwardHost } from '../components/extensionBundle/ExtensionForwardHost'
+import { AppConsentSheet } from '../components/extensionBundle/ExtensionConsentSheet'
+import { AppForwardHost } from '../components/extensionBundle/ExtensionForwardHost'
 import { ChatFileForwardHost } from '../components/chat/ChatFileForwardHost'
 import { GroupAddMembersHost } from '../components/chat/GroupAddMembersSheet'
 import { MessageForwardHost } from '../components/chat/MessageForwardHost'
@@ -1121,12 +1121,12 @@ function renderMainShell(view: ShellView) {
 
       <AgentShareHost />
       {renderPhoneAppSheet(view)}
-      <ExtensionForwardHost />
+      <AppForwardHost />
       <ChatFileForwardHost />
       <GroupAddMembersHost />
       <MessageForwardHost />
       {/* 摩擦单 F6: an install is consented to here, over whatever view is on screen. */}
-      <ExtensionConsentSheet />
+      <AppConsentSheet />
       <NeedsYouHost />
       <AgentFailureSlotHost />
 

@@ -1,7 +1,7 @@
 import { platform } from '@/platform';
 import { rendererCommandEventName } from '../../../../../shared/renderer-command-protocol';
 import { handleRendererRpcEvent } from '@/rpc-renderer/rendererRpc';
-import { extensionHostActionHandlers } from './host-action-handlers';
+import { appHostActionHandlers } from './host-action-handlers';
 
 /**
  * Connects the extension bridge's main half to the renderer half.
@@ -14,11 +14,11 @@ import { extensionHostActionHandlers } from './host-action-handlers';
 
 const DOMAIN = 'extensions' as const;
 
-export function wireExtensionHostActions(): void {
+export function wireAppHostActions(): void {
   if (!platform.capabilities.rendererCommandBridge) return;
 
   window.addEventListener(rendererCommandEventName(DOMAIN), (event) => {
-    void handleRendererRpcEvent(event, DOMAIN, extensionHostActionHandlers, (reqId, result) => {
+    void handleRendererRpcEvent(event, DOMAIN, appHostActionHandlers, (reqId, result) => {
       platform.sendRendererCommandResult(DOMAIN, reqId, result);
     });
   });

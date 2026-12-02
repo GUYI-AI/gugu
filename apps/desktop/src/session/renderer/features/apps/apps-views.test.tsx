@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@renderer/features/extensions/extension-surface-store', async (original) => ({
   ...await original<typeof import('@renderer/features/extensions/extension-surface-store')>(),
-  extensionSurfaceStore: {
+  appSurfaceStore: {
     said: (sessionId: string | null, tabId: string) => {
       mocks.saidFor.push([sessionId, tabId]);
       return mocks.said;
@@ -36,7 +36,7 @@ vi.mock('@renderer/features/extensions/extension-surface-store', async (original
 }));
 
 vi.mock('@renderer/features/extensions/extension-shared-slot', () => ({
-  ExtensionSharedSlot: (props: Record<string, unknown>) => {
+  AppSharedSlot: (props: Record<string, unknown>) => {
     mocks.claims.push(props);
     return null;
   },
@@ -46,7 +46,7 @@ vi.mock('@renderer/features/extensions/installed-extensions', () => {
   const apps = { mainTabOf: () => mocks.main, manifestFor: () => mocks.manifest, get allTabContributions() { return mocks.tabs; } };
   return {
     LOCAL_HOST: 'local',
-    installedExtensions: { refresh: async () => undefined },
+    installedApps: { refresh: async () => undefined },
     useInstalledApps: () => (mocks.loaded ? { state: 'value', value: apps, stale: false, error: null } : { state: 'unknown' }),
   };
 });
@@ -76,7 +76,7 @@ vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessag
 // The 「App」 page's own pieces: not what this file judges.
 vi.mock('@renderer/features/extensions/installed/InstalledManager', () => ({ InstalledManager: () => null }));
 vi.mock('@renderer/features/library/extensions-library-page', () => ({
-  ExtensionsLibraryPage: ({ onOpenAgentDetail }: { onOpenAgentDetail: (id: string) => void }) => {
+  AppsLibraryPage: ({ onOpenAgentDetail }: { onOpenAgentDetail: (id: string) => void }) => {
     mocks.openAgent = onOpenAgentDetail;
     return <div data-testid="app-list" />;
   },

@@ -18,7 +18,7 @@ import {
   type ScheduleOutcome,
 } from '@main/core/automations/app-agent-schedules';
 import { currentAccountAccessToken } from './account-token';
-import { extensionsRoot, extensionsService } from './extensions-root';
+import { appsRoot, appsService } from './extensions-root';
 import { listAgents } from '@gugu/core';
 import { agentsForOwner } from '@gugu/core/local/state/agentOwner';
 import { SESSIONPAGE_SESSION_CACHE_KEY } from '@main/core/sessionpage/sessionpage-session-agent';
@@ -98,16 +98,16 @@ type Bound =
   | { state: 'elsewhere' }
   | (Reached & { state: 'ready'; home: AgentScheduleHome });
 
-async function boundAgent(extensionId: string, name: string, action: 'schedules' | 'schedules:control'): Promise<Bound> {
+async function boundAgent(appId: string, name: string, action: 'schedules' | 'schedules:control'): Promise<Bound> {
   const { token, ownerId } = await account();
-  const before = extensionsService().conversationBinding(ownerId, extensionId, name, action);
+  const before = appsService().conversationBinding(ownerId, appId, name, action);
   if (!before) return { state: 'unbound' };
   const recheck = async () => {
     await current(ownerId);
-    if (extensionsService().conversationBinding(ownerId, extensionId, name, action)?.handle !== before.handle) throw denied('Conversation binding changed');
+    if (appsService().conversationBinding(ownerId, appId, name, action)?.handle !== before.handle) throw denied('Conversation binding changed');
   };
   const reached = (agentId: string): Reached => {
-    const identity = extensionsService().identityOf(extensionId);
+    const identity = appsService().identityOf(appId);
     if (!identity) throw denied('The installed App has no verified publisher');
     return { scope: `${ownerId}/${appKey(identity)}`, ownerId, token, agentId, recheck };
   };
@@ -127,9 +127,9 @@ function nameOf(input: unknown): string {
 }
 
 /** `gugu.bindings.schedules(name)`: the bound agent's schedules, or why there are none to show. */
-export async function appBoundSchedules(extensionId: string, input: unknown): Promise<AppBoundSchedules> {
+export async function appBoundSchedules(appId: string, input: unknown): Promise<AppBoundSchedules> {
   const name = nameOf(input);
-  const bound = await boundAgent(extensionId, name, 'schedules').catch((error: unknown) => {
+  const bound = await boundAgent(appId, name, 'schedules').catch((error: unknown) => {
     if (codeOf(error) === 'failed') return { state: 'unavailable' as const };
     throw error;
   });
@@ -167,7 +167,7 @@ const keptSchema = z.object({
 type Kept = z.infer<typeof keptSchema>;
 
 function readReceipts(): Record<string, Record<string, Kept>> {
-  const file = path.join(extensionsRoot(), RECEIPTS_FILE);
+  const file = path.join(appsRoot(), RECEIPTS_FILE);
   const parsed = z.record(z.string(), z.record(z.string(), keptSchema)).parse(fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {});
   const all = Object.create(null) as Record<string, Record<string, Kept>>;
   for (const [scope, kept] of Object.entries(parsed)) all[scope] = Object.assign(Object.create(null) as Record<string, Kept>, kept);
@@ -180,7 +180,7 @@ function keptFor(scope: string, operationId: string): Kept | undefined {
 }
 
 function keep(scope: string, operationId: string, kept: Kept): void {
-  const root = extensionsRoot();
+  const root = appsRoot();
   const all = readReceipts();
   const mine = all[scope] ?? (Object.create(null) as Record<string, Kept>);
   mine[operationId] = kept;
@@ -213,13 +213,13 @@ function digestOf(change: AppScheduleControl): string {
  * own schedule store, answered with its receipt; an agent living elsewhere is `elsewhere`. The same operation id again is
  * answered from the record — never a second change; another change under it is `invalid`.
  */
-export async function appBoundScheduleControl(extensionId: string, input: unknown): Promise<AppScheduleReceipt> {
+export async function appBoundScheduleControl(appId: string, input: unknown): Promise<AppScheduleReceipt> {
   const parsed = scheduleControlSchema.safeParse(input);
   if (!parsed.success) {
     throw coded('invalid', `controlSchedule takes the binding's name, an operationId and one change — never an agent, chat or account (${parsed.error.issues.map((issue) => issue.path.join('.') || issue.message).join(', ')})`);
   }
   const change = parsed.data;
-  const bound = await boundAgent(extensionId, change.name, 'schedules:control');
+  const bound = await boundAgent(appId, change.name, 'schedules:control');
   if (bound.state === 'unbound') throw coded('not-found', `No conversation is chosen for "${change.name}" yet: the person chooses it in the App's permissions`);
   if (bound.state === 'elsewhere') throw coded('elsewhere', ELSEWHERE);
   const { scope, recheck } = bound;
@@ -260,9 +260,9 @@ export const SCHEDULES_HEARD_AFTER_MS = 50;
  * App's authority stands, from the schedule store's own events. Checked before each word; once the authority is gone the
  * watch stops itself (`ended`) and says nothing.
  */
-export async function watchBoundSchedules(extensionId: string, input: unknown, hear: () => void, ended: () => void): Promise<() => void> {
+export async function watchBoundSchedules(appId: string, input: unknown, hear: () => void, ended: () => void): Promise<() => void> {
   const name = nameOf(input);
-  const bound = await boundAgent(extensionId, name, 'schedules');
+  const bound = await boundAgent(appId, name, 'schedules');
   if (bound.state === 'unbound') throw coded('not-found', `No conversation is chosen for "${name}" yet: the person chooses it in the App's permissions`);
   if (bound.state === 'elsewhere') throw coded('elsewhere', ELSEWHERE);
   let stopped = false;

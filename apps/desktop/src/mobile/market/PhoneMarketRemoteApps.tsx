@@ -6,7 +6,7 @@ import { PhoneAppManage } from '@/components/settings/PhoneAppManage'
 import { SettingsNote } from '@/components/settings/SettingsPrimitives'
 import { Button } from '@/components/ui/Button'
 import { ReadingSlot } from '@/components/ui/ReadingSlot'
-import { ExtensionMonogram } from '@renderer/features/extensions/panel/extension-monogram'
+import { AppMonogram } from '@renderer/features/extensions/panel/extension-monogram'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { localizedManifestText } from '@shared/extensions/catalog'
 import { PhoneMarketRow } from './PhoneMarketList'
@@ -36,7 +36,7 @@ export function PhoneMarketRemoteApps({ device, devices }: {
           {apps.map(app => {
             const name = localizedManifestText(app, locale).name
             return <PhoneMarketRow key={app.id} name={name} description={app.version}
-              icon={<ExtensionMonogram name={name} iconDataUrl={installed.appIcons[app.id]} />}
+              icon={<AppMonogram name={name} iconDataUrl={installed.appIcons[app.id]} />}
               onOpen={() => setSelected(app.id)} testId={`phone-market-remote-app-${app.id}`} />
           })}
           {!apps.length && <SettingsNote role="status">{t('phoneMarket.noInstalled')}</SettingsNote>}

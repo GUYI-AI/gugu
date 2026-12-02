@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { nativeImage } from 'electron';
 import type { BridgeCaller } from '../extension-bridge';
-import { extensionProjections as bridge } from '../extension-projection-bridge';
+import { appProjections as bridge } from '../extension-projection-bridge';
 import { createProjectionImageDecoder } from '../projection-image';
 import type { projectionSources } from '../../../../../../src/session/app-runtime/projection-source';
 import type { ProjectionFrame } from '@shared/extensions/projection-protocol';

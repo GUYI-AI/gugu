@@ -50,7 +50,7 @@ let disposeReport: (() => void) | null = null;
  * the last one, so a reaction that fires without changing anything costs one IPC
  * and no surface wake-ups.
  */
-export function setExtensionAppStateSource(
+export function setInstalledAppStateSource(
   sessionId: string,
   projectId: string,
   layout: PaneLayoutStore
@@ -68,7 +68,7 @@ export function setExtensionAppStateSource(
  * Ignored when another view has already taken over — that is the whole point of
  * routing this through a single source (see the header).
  */
-export function clearExtensionAppStateSource(sessionId: string): void {
+export function clearInstalledAppStateSource(sessionId: string): void {
   if (sourceSessionId !== sessionId) return;
   sourceSessionId = null;
   disposeReport?.();

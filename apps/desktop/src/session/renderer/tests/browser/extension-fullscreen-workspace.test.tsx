@@ -4,10 +4,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cdp, page } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
-import { ExtensionViewLayer } from '@renderer/features/extensions/extension-view-layer';
-import { ExtensionSharedSlot } from '@renderer/features/extensions/extension-shared-slot';
-import { extensionViewStore } from '@renderer/features/extensions/extension-view-store';
-import { installedExtensions } from '@renderer/features/extensions/installed-extensions';
+import { AppViewLayer } from '@renderer/features/extensions/extension-view-layer';
+import { AppSharedSlot } from '@renderer/features/extensions/extension-shared-slot';
+import { appViewStore } from '@renderer/features/extensions/extension-view-store';
+import { installedApps } from '@renderer/features/extensions/installed-extensions';
 import { createTabProvider, createTabRegistry } from '@renderer/features/tabs/core/tab-provider-registry';
 import { PaneContent } from '@renderer/features/tabs/pane-content';
 import { PaneContext } from '@renderer/features/tabs/pane-context';
@@ -33,7 +33,7 @@ const registry = createTabRegistry([
     kind: 'document', resourceKey: (state: { id: string }) => state.id,
     initialize: () => ({ dispose() {} }), dispose() {},
     TabBarItem: () => null, TabBarItemDragPreview: () => null,
-    TabContent: ({ ctx }) => <ExtensionSharedSlot tabKind={kind} chatId={ctx.viewId} tabId="document" itemId="report.md" />,
+    TabContent: ({ ctx }) => <AppSharedSlot tabKind={kind} chatId={ctx.viewId} tabId="document" itemId="report.md" />,
   }),
   createTabProvider({
     kind: 'pdf', resourceKey: () => 'pdf', initialize: () => ({ dispose() {} }), dispose() {},
@@ -56,7 +56,7 @@ beforeEach(async () => {
     },
     eventOn: () => () => {},
   });
-  act(() => { installedExtensions.set(['local'], { extensions: [manifest], invalid: [] } as never); });
+  act(() => { installedApps.set(['local'], { extensions: [manifest], invalid: [] } as never); });
 });
 
 afterEach(() => {
@@ -64,8 +64,8 @@ afterEach(() => {
   harness.cleanup();
   act(() => {
     for (const block of [...screenLayout.blocks.values(), ...screenLayout.parkedContents]) screenLayout.forgetContent(block);
-    extensionViewStore.forgetOpened(kind);
-    installedExtensions.set(['local'], { extensions: [], invalid: [] } as never);
+    appViewStore.forgetOpened(kind);
+    installedApps.set(['local'], { extensions: [], invalid: [] } as never);
   });
   vi.unstubAllGlobals();
 });
@@ -79,7 +79,7 @@ async function split() {
   });
   await harness.render(<div className="gugu-skin" style={{ position: 'fixed', left: 100, top: 40, width: 1000, height: 600 }}>
     <style>{'webview { display: block; }'}</style>
-    <ExtensionViewLayer />
+    <AppViewLayer />
     <div data-screen-frame="" style={{ display: 'flex', height: '100%', anchorName: WORKSPACE_ANCHOR } as CSSProperties}>
       {layouts.map(({ layout, chatId }) => {
         const { paneId, pane } = layout.groups[0]!;
@@ -96,7 +96,7 @@ async function split() {
 }
 
 function resident(chatId: string) {
-  const claim = [...extensionViewStore.claims.values()].find((entry) => entry.chatId === chatId)!;
+  const claim = [...appViewStore.claims.values()].find((entry) => entry.chatId === chatId)!;
   expect(claim).toBeDefined();
   const box = [...harness.container.querySelectorAll<HTMLElement>('[data-extension-view]')].find((node) => {
     const rect = node.getBoundingClientRect();
@@ -173,7 +173,7 @@ async function screenSplit() {
   let blocks: HTMLElement[] = [];
   const view = () => <div className="gugu-skin" style={{ position: 'fixed', left: 100, top: 40, width: 1000, height: 600 }}>
     <style>{'webview { display: block; }'}</style>
-    <ExtensionViewLayer />
+    <AppViewLayer />
     <ScreenFrame />
     {blocks.map((block, side) => {
       const { paneId, pane } = layouts[side]!.layout.groups[0]!;

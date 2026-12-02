@@ -12,10 +12,10 @@ import {
 } from '@shared/extensions/bridge-protocol';
 import type { DispatchAsk } from '@shared/extensions/app-dispatch-core';
 import type { AgentReach, ExtensionCapability } from '@shared/extensions/manifest';
-import type { ExtensionHostAction } from '@shared/extensions/host-actions';
+import type { AppHostAction } from '@shared/extensions/host-actions';
 import type { LinkOpenOutcome } from '@shared/extensions/open-link';
 import type { BridgeCaller } from './extension-bridge-types';
-import type { onExtensionProgramNotification } from './extension-programs';
+import type { onAppProgramNotification } from './extension-programs';
 import type { agentSessionContext } from './extension-agent-context';
 import type { localRootOf } from './app-workspace-location';
 import type { sessionMachine } from './app-programs-elsewhere';
@@ -38,12 +38,12 @@ const handlers = new Map<string, (event: unknown, raw: unknown) => Promise<Exten
 
 type ThemeRequest = { sender: { id: number }; returnValue?: unknown };
 const themeHandlers = new Map<string, (request: ThemeRequest) => void>();
-const programListeners: Parameters<typeof onExtensionProgramNotification>[0][] = [];
+const programListeners: Parameters<typeof onAppProgramNotification>[0][] = [];
 
-function makeContents(id: number, extensionId: string, embedderId?: number) {
+function makeContents(id: number, appId: string, embedderId?: number) {
   return {
     id,
-    session: { extensionId },
+    session: { extensionId: appId },
     hostWebContents: embedderId === undefined ? null : { id: embedderId },
     getURL: vi.fn(() => 'gugu://test-page'),
     isDestroyed: vi.fn(() => false),
@@ -124,18 +124,18 @@ vi.mock('electron', () => ({
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 vi.mock('./extension-session', () => ({
-  extensionIdForSession: (session: { extensionId: string }) => session.extensionId,
-  isExtensionSessionConfigured: () => true,
+  appIdForSession: (session: { extensionId: string }) => session.extensionId,
+  isAppSessionConfigured: () => true,
 }));
 vi.mock('./extension-background-registry', () => ({
-  extensionBackgroundWebContentsId: (id: string) => id === APP && hooks.background ? BACKGROUND : null,
+  appBackgroundWebContentsId: (id: string) => id === APP && hooks.background ? BACKGROUND : null,
 }));
 vi.mock('./app-workspace-location', async (load) => ({
   ...await load<typeof import('./app-workspace-location')>(),
   localRootOf: hooks.localRootOf,
 }));
 vi.mock('./extensions-root', () => ({
-  extensionsService: () => ({
+  appsService: () => ({
     get: () => ({ manifest: { name: 'Notebook', apiVersion: hooks.apiVersion, ...(hooks.appRoot ? { defaultLocale: 'en' } : {}) }, rootDir: hooks.appRoot }),
     grantedCapabilities: () => [...hooks.capabilities],
     hasCapability: (_id: string, capability: ExtensionCapability) => hooks.capabilities.has(capability),
@@ -178,12 +178,12 @@ vi.mock('./app-bound-schedules', () => ({
   watchBoundSchedules: hooks.bindings.watch,
 }));
 vi.mock('./extension-agents', () => ({
-  visibleAgentsForExtension: hooks.agents.visible,
-  listAgentsForExtension: hooks.agents.list,
-  readAgentHistoryForExtension: hooks.agents.readHistory,
-  stopAgentForExtension: hooks.agents.stop,
+  visibleAgentsForApp: hooks.agents.visible,
+  listAgentsForApp: hooks.agents.list,
+  readAgentHistoryForApp: hooks.agents.readHistory,
+  stopAgentForApp: hooks.agents.stop,
 }));
-vi.mock('./extension-notifications', () => ({ showExtensionNotification: hooks.notify }));
+vi.mock('./extension-notifications', () => ({ showAppNotification: hooks.notify }));
 vi.mock('./app-context-menu', () => ({ showAppContextMenu: hooks.contextMenu }));
 vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
   agentIdsBySession: async () => new Map([[SESSION, `user:${AGENT}`]]),
@@ -193,16 +193,16 @@ vi.mock('./app-prompts', () => ({ promptsForApp: hooks.prompts }));
 vi.mock('@main/core/projects/operations/getProjects', () => ({ getProjects: hooks.projects }));
 vi.mock('./projection-viewer-host', async (load) => ({
   ...await load<typeof import('./projection-viewer-host')>(),
-  extensionProjectionViewers: hooks.projection,
+  appProjectionViewers: hooks.projection,
 }));
 vi.mock('./app-surface-host', async (load) => ({
   ...await load<typeof import('./app-surface-host')>(),
   appSurfaceScreen: hooks.screens,
-  createExtensionAppSurfaces: () => hooks.surfaces,
+  createInstalledAppSurfaces: () => hooks.surfaces,
 }));
 vi.mock('./session-app-page-host', async (load) => ({
   ...await load<typeof import('./session-app-page-host')>(),
-  extensionSessionAppPages: hooks.sessionAppPages,
+  appSessionAppPages: hooks.sessionAppPages,
 }));
 vi.mock('./machine-verbs', () => ({ machineVerbs: hooks.localMachine }));
 vi.mock('./app-programs-elsewhere', async (load) => ({
@@ -213,17 +213,17 @@ vi.mock('./app-programs-elsewhere', async (load) => ({
 
 vi.mock('./extension-programs', async (load) => ({
   ...await load<typeof import('./extension-programs')>(),
-  onExtensionProgramNotification: (listener: Parameters<typeof onExtensionProgramNotification>[0]) => programListeners.push(listener),
+  onAppProgramNotification: (listener: Parameters<typeof onAppProgramNotification>[0]) => programListeners.push(listener),
 }));
 
 const {
-  answerCall, bindExtensionSurface, checkReadingsOf, extensionSurfaceBindingForTests, registerExtensionBridge, retargetExtensionSurface,
-  setExtensionBridgeHost, showAgentPageInTheme, unbindExtensionSurface, updateExtensionSurfaceLayout,
+  answerCall, bindAppSurface: bindExtensionSurface, checkReadingsOf, appSurfaceBindingForTests: extensionSurfaceBindingForTests, registerAppBridge: registerExtensionBridge, retargetAppSurface: retargetExtensionSurface,
+  setAppBridgeHost: setExtensionBridgeHost, showAgentPageInTheme, unbindAppSurface: unbindExtensionSurface, updateAppSurfaceLayout: updateExtensionSurfaceLayout,
 } = await import('./extension-bridge');
 
 registerExtensionBridge();
 
-const deliver = vi.fn<(_origin: unknown, _action: ExtensionHostAction) => Promise<{ navigated: boolean } | undefined>>();
+const deliver = vi.fn<(_origin: unknown, _action: AppHostAction) => Promise<{ navigated: boolean } | undefined>>();
 const call = (id: number, method: string, args: Record<string, unknown> = {}, gesture = false) =>
   handlers.get(EXTENSION_BRIDGE_CHANNEL)!({ sender: contents.get(id) }, { method, args, gesture });
 
@@ -235,8 +235,8 @@ const program: BridgeCaller = {
 const ok = (value: unknown = undefined) => ({ ok: true, value });
 
 function bind(id = PAGE, where: Partial<Parameters<typeof bindExtensionSurface>[0]> = {}) {
-  const extensionId = contents.get(id)!.session.extensionId;
-  return bindExtensionSurface({ webContentsId: id, extensionId, tabId: 'notes', tabKind: `${extensionId}.main`, ...where });
+  const appId = contents.get(id)!.session.extensionId;
+  return bindExtensionSurface({ webContentsId: id, extensionId: appId, tabId: 'notes', tabKind: `${appId}.main`, ...where });
 }
 
 beforeEach(() => {
@@ -778,7 +778,7 @@ describe('extension host method routing', () => {
     hooks.capabilities.add('chat:schedules');
     await bind();
     const stop = vi.fn();
-    hooks.bindings.watch.mockImplementationOnce(async (_extension, _binding, hear) => {
+    hooks.bindings.watch.mockImplementationOnce(async (_app, _binding, hear) => {
       hear();
       return stop;
     });

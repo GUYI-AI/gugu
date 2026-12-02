@@ -1,26 +1,26 @@
-import type { ExtensionVariant } from '@shared/extensions/variants';
+import type { AppVariant } from '@shared/extensions/variants';
 import { createHash } from 'node:crypto';
 import { forkBehind } from '@shared/extensions/variants';
 import type { HandedConsent } from '@shared/extensions/install-consent-flow';
 import { agreeThenInstall } from '@shared/extensions/install-consent-flow';
-import { requestExtensionInstallConsent } from './extension-bridge-relay';
-import { extensionsService } from './extensions-root';
-import { cloudExtensionMarket } from './market-catalog-root';
+import { requestAppInstallConsent } from './extension-bridge-relay';
+import { appsService } from './extensions-root';
+import { cloudAppMarket } from './market-catalog-root';
 import { announceInstalledChanged } from './extension-bridge-relay';
 import { installPlan } from './install-plan';
 import { installPrepared, type InstallDependencies } from './install-prepared';
 
-export async function extensionVariants(id: string, name?: string) {
-  const state = extensionsService().variants(id);
+export async function appVariants(id: string, name?: string) {
+  const state = appsService().variants(id);
   const current = state.variants.find((entry) => entry.name === (name ?? state.active));
   const behind = current && current.name !== 'upstream'
-    ? forkBehind(current.base, await cloudExtensionMarket().sourceVersions(id)) : null;
+    ? forkBehind(current.base, await cloudAppMarket().sourceVersions(id)) : null;
   return { ...state, behind };
 }
 
 /** The same approval and install path as a folder, with identity and places kept from the installed App. */
-export function prepareVariant(dir: string, variant: ExtensionVariant) {
-  const service = extensionsService();
+export function prepareVariant(dir: string, variant: AppVariant) {
+  const service = appsService();
   const { manifest, manifestDigest } = service.inspectDirectory(dir);
   const origin = variant.name === 'upstream' ? 'market' as const : 'fork' as const;
   const plan = installPlan(service, manifest, origin);
@@ -35,8 +35,8 @@ export function prepareVariant(dir: string, variant: ExtensionVariant) {
   };
 }
 
-export async function switchExtensionVariant(id: string, name: string, consent?: HandedConsent, dependencies: InstallDependencies = {}) {
-  const service = extensionsService();
+export async function switchAppVariant(id: string, name: string, consent?: HandedConsent, dependencies: InstallDependencies = {}) {
+  const service = appsService();
   const state = service.variants(id);
   const variant = state.variants.find((entry) => entry.name === name);
   if (!variant) throw new Error(`App ${id} has no variant ${JSON.stringify(name)}. Read extensions.variants or install its fork's source_dir first.`);
@@ -54,8 +54,8 @@ export async function switchExtensionVariant(id: string, name: string, consent?:
 }
 
 /** Confirmation binds the fork, active variant and original that will replace it, including new permissions. */
-export async function removeExtensionVariant(id: string, name: string, consent?: HandedConsent, dependencies: InstallDependencies = {}) {
-  const service = extensionsService();
+export async function removeAppVariant(id: string, name: string, consent?: HandedConsent, dependencies: InstallDependencies = {}) {
+  const service = appsService();
   const state = service.variants(id);
   const variant = state.variants.find((entry) => entry.name === name);
   if (name === 'upstream' || !variant) throw new Error(`App ${id} has no removable fork ${JSON.stringify(name)}.`);
@@ -76,12 +76,12 @@ export async function removeExtensionVariant(id: string, name: string, consent?:
     manifestDigest: fingerprint(),
   };
   const done = await agreeThenInstall(ask, true, consent ?? { kind: 'here' },
-    () => (dependencies.requestInstallConsent ?? requestExtensionInstallConsent)({ ...ask, sourceDir: service.variantDirectory(id, name) }),
+    () => (dependencies.requestInstallConsent ?? requestAppInstallConsent)({ ...ask, sourceDir: service.variantDirectory(id, name) }),
     async () => {
       if (fingerprint() !== ask.manifestDigest) throw new Error('This fork changed while awaiting confirmation; read it and ask again.');
       if (prepared) {
         try {
-          const switched = await switchExtensionVariant(id, 'upstream', { kind: 'given', digest: prepared.manifestDigest }, dependencies);
+          const switched = await switchAppVariant(id, 'upstream', { kind: 'given', digest: prepared.manifestDigest }, dependencies);
           if (!switched.installed) return { removed: false as const, active: service.variants(id).active, outcome: switched.outcome };
         } catch (error) { return { removed: false as const, active: service.variants(id).active, error: String(error) }; }
       }

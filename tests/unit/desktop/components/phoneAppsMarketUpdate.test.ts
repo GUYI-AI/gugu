@@ -37,7 +37,7 @@ const { useOfferedVersions } = await import('../../../../apps/desktop/src/compon
 const { queryClient } = await import('../../../../apps/desktop/src/lib/replica')
 const { notifyManager } = await import('@tanstack/react-query')
 const { PhoneAppManage } = await import('../../../../apps/desktop/src/components/settings/PhoneAppManage')
-const { marketUpdates, installedExtensions, useInstalledApps } = await import('../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions')
+const { marketUpdates, installedApps: installedExtensions, useInstalledApps } = await import('../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions')
 const { definePhoneStore } = await import('../../../../apps/desktop/src/session/renderer/features/extensions/extensions-api')
 
 // What is installed on this phone, as the phone's App store keeps it (phoneApps.ts `listed`), told to the replica on a change.

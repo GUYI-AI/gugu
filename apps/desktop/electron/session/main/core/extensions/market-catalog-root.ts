@@ -9,7 +9,7 @@ import { currentMarketHost } from '@shared/extensions/market';
 import { marketRefreshedChannel } from '@shared/extensions/marketEvents';
 import type { MarketSnapshotStore } from '@shared/extensions/market-snapshot';
 import { DownloadSiteMarketBackend } from './download-site';
-import { CloudExtensionMarket } from './market-catalog';
+import { CloudAppMarket } from './market-catalog';
 
 // The native host and the renderer read the same build input in vite.config.mts.
 declare const __GUGU_MARKET_URL__: string;
@@ -47,7 +47,7 @@ function snapshotFileStore(file: string): MarketSnapshotStore {
   };
 }
 
-let market: CloudExtensionMarket | null = null;
+let market: CloudAppMarket | null = null;
 
 /**
  * 解包落在 userData 下自己的目录里,而不是系统临时目录:安装要读它,而 macOS 的
@@ -68,12 +68,12 @@ function marketBase(): string {
   return __GUGU_MARKET_URL__;
 }
 
-export function cloudExtensionMarket(): CloudExtensionMarket {
+export function cloudAppMarket(): CloudAppMarket {
   if (!market) {
     const base = marketBase();
     // 读下载站走 Chromium 的网络栈和它的 HTTP 缓存:README、截图、包都是内容哈希路径、immutable,重启后从磁盘答,❌ 每次重取
     // (Node fetch 没有缓存,owner 10-30「既然曾经缓存过,为什么又要失效又要重新读取」);目录照它自己的 max-age=60。
-    market = new CloudExtensionMarket(new DownloadSiteMarketBackend(base, undefined, egress.fetch), {
+    market = new CloudAppMarket(new DownloadSiteMarketBackend(base, undefined, egress.fetch), {
       stagingRoot: path.join(marketDir(), 'staging'),
       heldRoot: path.join(marketDir(), 'held'),
       resolveHost: async () => currentMarketHost(await resolveAppVersion(), 'desktop'),

@@ -1,7 +1,7 @@
 import type { LiveWindowResourceDescriptor } from '@shared/extensions/live-window-protocol';
-import { extensionProjections } from './extension-projection-bridge';
-import { extensionSessionAppPages, sessionAppPageForScreen } from './session-app-page-host';
-import { extensionsService } from './extensions-root';
+import { appProjections } from './extension-projection-bridge';
+import { appSessionAppPages, sessionAppPageForScreen } from './session-app-page-host';
+import { appsService } from './extensions-root';
 import { projectionSessionProject } from './projection-session';
 import { liveWindowActivity } from './live-window-activity';
 
@@ -9,12 +9,12 @@ import { liveWindowActivity } from './live-window-activity';
 export async function readLiveWindowSources(sessionId: string): Promise<LiveWindowResourceDescriptor[]> {
   if (typeof sessionId !== 'string' || !sessionId || sessionId.length > 256) throw new Error('A live window needs a session');
   await projectionSessionProject(sessionId);
-  const result: LiveWindowResourceDescriptor[] = extensionProjections.describeSession(sessionId).map(source => {
-    const manifest = extensionsService().get(source.extensionId).manifest;
+  const result: LiveWindowResourceDescriptor[] = appProjections.describeSession(sessionId).map(source => {
+    const manifest = appsService().get(source.extensionId).manifest;
     return { id: source.id, sessionId, type: 'app-projection', appId: source.extensionId, appVersion: manifest.version,
       title: manifest.name, size: source.size, activity: liveWindowActivity(sessionId, source.extensionId) };
   });
-  const lease = extensionSessionAppPages.describeSession(sessionId)[0];
+  const lease = appSessionAppPages.describeSession(sessionId)[0];
   if (lease) {
     const page = await sessionAppPageForScreen(sessionId);
     lease.signal.throwIfAborted();

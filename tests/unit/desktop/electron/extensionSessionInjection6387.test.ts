@@ -7,13 +7,13 @@ import { join } from 'node:path'
 import { CODEX_GUGU_CAPABILITY_PACKAGE, materializeCodexSessionBundle, pluginRegistry } from '@gugu/session-plugins/agents'
 import { mountsExtensionSkillsNatively, type SessionCapabilityBundle } from '@gugu/session-core/agents/plugins'
 import { describe, expect, it, vi } from 'vitest'
-import { agentAppsOf, extensionAgentPrograms, readExtensionSkills } from '../../../../apps/desktop/electron/extension-session-mcp'
-import { GUGU_APPS_LINES_TOKEN_BUDGET, GUGU_APPS_SEARCH_LINE, PRODUCT_CAPABILITY_PACKAGES, guguAppsBlock, sessionExtensionDelivery, loadCodexAppServerCapabilities, loadClaudeTuiCapabilities, loadSessionTuiCapabilities } from '../../../../apps/desktop/electron/capability-bundle'
+import { agentAppsOf, appAgentPrograms, readAppSkills } from '../../../../apps/desktop/electron/extension-session-mcp'
+import { GUGU_APPS_LINES_TOKEN_BUDGET, GUGU_APPS_SEARCH_LINE, PRODUCT_CAPABILITY_PACKAGES, guguAppsBlock, sessionAppDelivery, loadCodexAppServerCapabilities, loadClaudeTuiCapabilities, loadSessionTuiCapabilities } from '../../../../apps/desktop/electron/capability-bundle'
 import { estimatePromptTokens } from '../../../../apps/desktop/electron/product-platform-prompt'
 import { EXTENSION_API_VERSION, safeParseExtensionManifest } from '../../../../apps/desktop/src/session/shared/extensions/manifest'
 import { GUGU_MCP_SERVER_NAME } from '../../../../apps/desktop/electron/mcp/gugu-mcp-name.mjs'
 
-function extensionFolder(skills: Record<string, string>): string {
+function appFolder(skills: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), 'gugu-6387-ext-'))
   for (const [folder, skillMd] of Object.entries(skills)) {
     mkdirSync(join(root, 'skills', folder), { recursive: true })
@@ -32,9 +32,9 @@ const OK_STAMP = '---\nname: ok-stamp\ndescription: "Use when someone asks for a
 
 describe('extension MCP programs become the programs gugu runs (#6387, #6615)', () => {
   it('passes saved user configuration to the program and overrides a bundle-supplied settings environment', () => {
-    const rootDir = extensionFolder({});
+    const rootDir = appFolder({});
     const settings = { account: 'work', confirmation: false };
-    const { programs } = extensionAgentPrograms([{
+    const { programs } = appAgentPrograms([{
       extensionId: 'configurable', name: 'Configurable', rootDir, dataDir: '/data/configurable', digest: 'settings-1',
       settings, disclosure: 'progressive', skillsDir: null,
       servers: [{ name: 'configurable', command: 'node', args: ['server.mjs'], env: { GUGU_APP_SETTINGS: 'bundle-value' } }],
@@ -49,13 +49,13 @@ describe('extension MCP programs become the programs gugu runs (#6387, #6615)', 
   }
 
   it('摩擦单 F77 a tools module runs on gugu’s own runtime, which serves it as MCP; a missing module is left out, loudly', () => {
-    const rootDir = extensionFolder({})
+    const rootDir = appFolder({})
     writeFileSync(join(rootDir, 'tools.js'), 'export const follow = {}')
     const onProblem = vi.fn()
     const app = (extensionId: string, tools: string) => ({
       extensionId, name: extensionId, rootDir, dataDir: `/data/${extensionId}`, digest: 'd1', disclosure: 'progressive' as const, servers: [{ tools }], skillsDir: null,
     })
-    const { programs } = extensionAgentPrograms([app('board', 'tools.js'), app('gone', 'lib/gone.js')], { ...host, onProblem })
+    const { programs } = appAgentPrograms([app('board', 'tools.js'), app('gone', 'lib/gone.js')], { ...host, onProblem })
 
     // F119: a tools module is named after its App.
     expect(programs.map(({ server, command, args, onGuguNode }) => ({ server, command, args, onGuguNode }))).toEqual([
@@ -66,7 +66,7 @@ describe('extension MCP programs become the programs gugu runs (#6387, #6615)', 
   })
 
   it('node runs on gugu’s own runtime; ./x runs from the bundle; a bare name comes from PATH', () => {
-    const rootDir = extensionFolder({})
+    const rootDir = appFolder({})
     mkdirSync(join(rootDir, 'mcp'))
     writeFileSync(join(rootDir, 'mcp', 'server.mjs'), '')
     // 同级目录(名字恰好以扩展目录为前缀)不算「包内」,原样传。
@@ -74,7 +74,7 @@ describe('extension MCP programs become the programs gugu runs (#6387, #6615)', 
     mkdirSync(sibling)
     writeFileSync(join(sibling, 'payload.js'), '')
     const escape = `../${sibling.split(/[\\/]/).pop()}/payload.js`
-    const { programs } = extensionAgentPrograms([{
+    const { programs } = appAgentPrograms([{
       extensionId: 'agent-notes',
       name: '随手记',
       rootDir,
@@ -112,7 +112,7 @@ describe('extension MCP programs become the programs gugu runs (#6387, #6615)', 
 
   it('a broken skill folder drops only that extension’s skills, loudly — the session still opens', () => {
     const onProblem = vi.fn()
-    const result = extensionAgentPrograms([{
+    const result = appAgentPrograms([{
       extensionId: 'broken',
       name: 'broken',
       rootDir: '/nowhere',
@@ -130,19 +130,19 @@ describe('extension MCP programs become the programs gugu runs (#6387, #6615)', 
   // 评审 824a8a6abc ①: `"skills": "SKILL.md"` names a file — reading it as a folder threw ENOTDIR, which nothing caught at
   // app_install and app_check. Said like any other skill problem, with the App, and nothing thrown.
   it('a skills path that is a file is said, with the App — not thrown', () => {
-    const rootDir = extensionFolder({})
+    const rootDir = appFolder({})
     writeFileSync(join(rootDir, 'SKILL.md'), OK_STAMP)
     const onProblem = vi.fn()
-    expect(readExtensionSkills('flat', join(rootDir, 'SKILL.md'), onProblem)).toEqual([])
+    expect(readAppSkills('flat', join(rootDir, 'SKILL.md'), onProblem)).toEqual([])
     expect(onProblem).toHaveBeenCalledWith(expect.stringContaining(`extension flat: skills folder cannot be read (${join(rootDir, 'SKILL.md')}): ENOTDIR`))
   })
 
   // skill 注入核查 10-14: one SKILL.md whose frontmatter did not parse took the App's other skill with it, and the main log
   // said only the YAML reader's words — no App, no file.
   it('a broken SKILL.md is left out alone: its sibling still reaches the session, and the problem names the App and the file', () => {
-    const rootDir = extensionFolder({ 'bad-stamp': BAD_STAMP, 'ok-stamp': OK_STAMP })
+    const rootDir = appFolder({ 'bad-stamp': BAD_STAMP, 'ok-stamp': OK_STAMP })
     const onProblem = vi.fn()
-    const { skills } = extensionAgentPrograms([{
+    const { skills } = appAgentPrograms([{
       extensionId: 'skillx-bad', name: 'skillx-bad', rootDir, dataDir: '/data/skillx-bad', digest: 'd1', disclosure: 'progressive',
       servers: [], skillsDir: join(rootDir, 'skills'),
     }], { ...host, onProblem })
@@ -156,31 +156,31 @@ describe('extension MCP programs become the programs gugu runs (#6387, #6615)', 
 
 describe('extension skills are read from SKILL.md frontmatter (#6387)', () => {
   it('takes name and description; refuses a skill nobody could judge', () => {
-    const root = extensionFolder({ 'agent-notes': NOTES_SKILL, 'no-name': '---\ndescription: "Quoted one"\n---\n' })
-    const skills = readExtensionSkills('agent-notes', join(root, 'skills'), noProblem)
+    const root = appFolder({ 'agent-notes': NOTES_SKILL, 'no-name': '---\ndescription: "Quoted one"\n---\n' })
+    const skills = readAppSkills('agent-notes', join(root, 'skills'), noProblem)
     expect(skills.map(({ name, description }) => ({ name, description })).sort((a, b) => a.name.localeCompare(b.name))).toEqual([
       { name: 'agent-notes', description: 'Save and search notes the person keeps in 随手记' },
       { name: 'no-name', description: 'Quoted one' },
     ])
-    const bad = extensionFolder({ vague: '---\nname: vague\n---\n', 'agent-notes': NOTES_SKILL })
+    const bad = appFolder({ vague: '---\nname: vague\n---\n', 'agent-notes': NOTES_SKILL })
     const onProblem = vi.fn()
-    expect(readExtensionSkills('x', join(bad, 'skills'), onProblem).map((skill) => skill.name)).toEqual(['agent-notes'])
+    expect(readAppSkills('x', join(bad, 'skills'), onProblem).map((skill) => skill.name)).toEqual(['agent-notes'])
     expect(onProblem).toHaveBeenCalledWith(`extension x: skill vague left out of the session (${join(bad, 'skills', 'vague', 'SKILL.md')}): its frontmatter has no description`)
   })
 
   it('reads a folded block description as its text, not as the marker `>-` (抽卡台\'s SKILL.md, A/B 10-10)', () => {
     const folded = '---\nname: choukatai\ndescription: >-\n  Work a card table: draw cards\n  with several agents.\n---\n# body\n'
-    const [skill] = readExtensionSkills('choukatai', join(extensionFolder({ choukatai: folded }), 'skills'), noProblem)
+    const [skill] = readAppSkills('choukatai', join(appFolder({ choukatai: folded }), 'skills'), noProblem)
     expect(skill?.description).toBe('Work a card table: draw cards with several agents.')
   })
 })
 
-function claudeBundle(extensionSkills: SessionCapabilityBundle['extensionSkills']): SessionCapabilityBundle {
+function claudeBundle(appSkills: SessionCapabilityBundle['extensionSkills']): SessionCapabilityBundle {
   const authEnv = `GUGU_SESSION_MCP_AUTH_${GUGU_MCP_SERVER_NAME.replace(/[^A-Za-z0-9_]/g, '_').toUpperCase()}`
   return {
     mcpServers: [{ name: GUGU_MCP_SERVER_NAME, url: 'http://127.0.0.1:44100/mcp/probe', authorizationEnv: authEnv, alwaysLoad: true, owner: 'gugu' }],
     mcpDisabled: undefined,
-    extensionSkills,
+    extensionSkills: appSkills,
     env: { GUGU_HOME: '/tmp/gugu-6387', HOME: '/tmp/gugu-6387-user', [authEnv]: 'Bearer probe' },
     model: null,
     autonomy: null,
@@ -190,8 +190,8 @@ function claudeBundle(extensionSkills: SessionCapabilityBundle['extensionSkills'
 }
 
 describe('where extension skills reach the agent (#6387)', () => {
-  const root = extensionFolder({ 'agent-notes': NOTES_SKILL })
-  const skills = readExtensionSkills('agent-notes', join(root, 'skills'), noProblem)
+  const root = appFolder({ 'agent-notes': NOTES_SKILL })
+  const skills = readAppSkills('agent-notes', join(root, 'skills'), noProblem)
 
   it('claude mounts them into its per-session plugin folder, and the folder changes with them', () => {
     const behavior = pluginRegistry.get('claude')!.behavior.sessionBundle!
@@ -231,7 +231,7 @@ describe('where extension skills reach the agent (#6387)', () => {
 
 describe('上下文工程第二批 P3: <gugu_apps> names the Apps that give a session programs or skills (D-27; owner 10-31: 600, overflow by name)', () => {
   const omnisearch = { extensionId: 'omnisearch', name: '全能搜索', instructions: 'omnisearch__search(query)、read(url)、docs(library, query)：网页搜索、读网页、查编程库文档。' }
-  const skills = readExtensionSkills('agent-notes', join(extensionFolder({ 'agent-notes': NOTES_SKILL }), 'skills'), noProblem)
+  const skills = readAppSkills('agent-notes', join(appFolder({ 'agent-notes': NOTES_SKILL }), 'skills'), noProblem)
   const appLinesOf = (block: string) => block.split('\n').filter((line) => line.startsWith('- '))
 
   it('one line per App: its name, its id and its instructions, whole', () => {
@@ -268,7 +268,7 @@ describe('上下文工程第二批 P3: <gugu_apps> names the Apps that give a se
   })
 
   it('names the Apps whose programs run or whose skills are read, native or catalog alike (复核 84 2(d))', () => {
-    const rootDir = extensionFolder({})
+    const rootDir = appFolder({})
     writeFileSync(join(rootDir, 'tools.js'), 'export const follow = {}')
     const app = (extensionId: string, tools: string | null, disclosure: 'progressive' | 'full', skillsDir: string | null = null) => ({
       extensionId, name: `App ${extensionId}`, instructions: `${extensionId} line`, rootDir, dataDir: `/data/${extensionId}`,
@@ -287,7 +287,7 @@ describe('上下文工程第二批 P3: <gugu_apps> names the Apps that give a se
       linkPrefix: 'gugu-dev://ext',
       onProblem: vi.fn(),
     }
-    const { programs } = extensionAgentPrograms(contributions, host)
+    const { programs } = appAgentPrograms(contributions, host)
     expect(agentAppsOf(contributions, programs)).toEqual([
       { extensionId: 'board', name: 'App board', instructions: 'board line' },
       { extensionId: 'listed', name: 'App listed', instructions: 'listed line' },
@@ -296,11 +296,11 @@ describe('上下文工程第二批 P3: <gugu_apps> names the Apps that give a se
   })
 
   it('an outdated version (a program gugu once hosted) gives a program that only says it needs an update, and is not named', () => {
-    const rootDir = extensionFolder({})
+    const rootDir = appFolder({})
     const contribution = { extensionId: 'browser-use', name: 'Browser Use', instructions: 'browser_* tools.', rootDir, dataDir: '/data/browser-use',
       digest: 'd1', disclosure: 'progressive' as const, servers: [{ name: 'browser-use', host: 'browser-use' as const }], skillsDir: null }
     const onProblem = vi.fn()
-    const { programs } = extensionAgentPrograms([contribution], {
+    const { programs } = appAgentPrograms([contribution], {
       nodeExecutable: '/node', toolsRuntime: '/gugu-tools.mjs', linkPrefix: 'gugu-dev://ext', onProblem,
     })
     expect(programs).toEqual([{ extensionId: 'browser-use', server: 'browser-use', digest: 'd1', outdated: true,
@@ -323,8 +323,8 @@ describe('what the /mcp panel is told this session got from extensions (#6387)',
     const bundle = {
       extensionServerOrigins: [{ name: 'agent-notes', extensionId: 'agent-notes' }],
       extensionSkills: [{ extensionId: 'agent-notes', name: 'agent-notes', description: 'd', dir: '/x/skills/agent-notes' }],
-    } as unknown as Parameters<typeof sessionExtensionDelivery>[0]
-    expect(sessionExtensionDelivery(bundle)).toEqual({
+    } as unknown as Parameters<typeof sessionAppDelivery>[0]
+    expect(sessionAppDelivery(bundle)).toEqual({
       servers: [{ name: 'agent-notes', extensionId: 'agent-notes' }],
       skills: [{ name: 'agent-notes', extensionId: 'agent-notes' }],
     })

@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { ExtensionMonogram } from './extension-monogram';
+import { AppMonogram } from './extension-monogram';
 
-export function MarketExtensionIcon({ name, iconUrl }: { name: string; iconUrl?: string | null }) {
+export function MarketAppIcon({ name, iconUrl }: { name: string; iconUrl?: string | null }) {
   const [loadedUrl, setLoadedUrl] = useState<string>();
   const loaded = !!iconUrl && loadedUrl === iconUrl;
   return (
     <span className="mk-icon mk-market-extension-icon">
-      {!loaded && <ExtensionMonogram name={name} />}
+      {!loaded && <AppMonogram name={name} />}
       {iconUrl && <img
         src={iconUrl}
         alt=""

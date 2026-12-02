@@ -1,5 +1,5 @@
 import { APP_RUNTIME_GLUE_MODULE } from '@shared/extensions/app-runtime-protocol';
-import type { ExtensionTemplate } from '@shared/extensions/templates';
+import type { AppTemplate } from '@shared/extensions/templates';
 import type { ExtensionCapability, ExtensionTabContribution } from '@shared/extensions/manifest';
 import type { AppPlatform } from '@shared/extensions/app-platforms';
 
@@ -108,8 +108,8 @@ renderShared()
 `;
 
 /** The manifest tabs and the files (its page among them) `template` writes, for `name` / `id`. */
-export function extensionTemplate(
-  template: ExtensionTemplate,
+export function appTemplate(
+  template: AppTemplate,
   { id, name }: { id: string; name: string }
 ): { platforms: AppPlatform[]; capabilities: ExtensionCapability[]; tabs: ExtensionTabContribution[]; files: Record<string, string> } {
   switch (template) {

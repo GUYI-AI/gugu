@@ -199,10 +199,10 @@ export function ownTabChoice(
   fileName: string,
   apps: readonly ExtensionManifest[],
   context: FileOpenContext,
-  extensionId: string,
+  appId: string,
   tab: string,
 ): Extract<OpenerChoice, { kind: 'one' }> | null {
-  const candidate = fileOpenersFor(fileName, apps, context).find((entry) => entry.tabKind === `${extensionId}.${tab}`);
+  const candidate = fileOpenersFor(fileName, apps, context).find((entry) => entry.tabKind === `${appId}.${tab}`);
   return candidate ? { kind: 'one', candidate } : null;
 }
 
@@ -211,12 +211,12 @@ export function requireOwnTabChoice(
   fileName: string,
   apps: readonly ExtensionManifest[],
   context: FileOpenContext,
-  extensionId: string,
+  appId: string,
   tab: string,
 ): Extract<OpenerChoice, { kind: 'one' }> {
-  const choice = ownTabChoice(fileName, apps, context, extensionId, tab);
+  const choice = ownTabChoice(fileName, apps, context, appId, tab);
   if (choice) return choice;
-  const declared = apps.find((app) => app.id === extensionId)?.contributes.tabs.find((entry) => entry.name === tab);
+  const declared = apps.find((app) => app.id === appId)?.contributes.tabs.find((entry) => entry.name === tab);
   const claims = declared ? claimedSuffixes(declared, context) : [];
   const message = declared
     ? `${tab} does not open this file: in a ${context} it opens ${claims.join(', ') || 'no files'}`

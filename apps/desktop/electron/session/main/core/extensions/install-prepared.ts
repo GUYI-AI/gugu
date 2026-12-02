@@ -1,14 +1,14 @@
 import type { AppIdentity } from '@shared/extensions/app-identity';
-import type { ExtensionInstallConsentRequest, ExtensionInstallConsentResult } from '@shared/extensions/host-actions';
+import type { AppInstallConsentRequest, AppInstallConsentResult } from '@shared/extensions/host-actions';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { requireAppPlatform } from '@shared/extensions/app-platforms';
-import type { ExtensionOrigin } from '@shared/extensions/upgrade';
+import type { AppOrigin } from '@shared/extensions/upgrade';
 import { agreeThenInstall, type InstallConsent } from '@shared/extensions/install-consent-flow';
-import type { ExtensionPublisher, InstalledExtension } from './extensions-service';
+import type { AppPublisher, InstalledApp } from './extensions-service';
 
-import { applyInstalledExtension } from './extension-after-install';
-import { actInWindow, announceInstalledChanged, requestExtensionInstallConsent } from './extension-bridge-relay';
-import { extensionsService } from './extensions-root';
+import { applyInstalledApp } from './extension-after-install';
+import { actInWindow, announceInstalledChanged, requestAppInstallConsent } from './extension-bridge-relay';
+import { appsService } from './extensions-root';
 import { recordMarketInstall } from './market-ranking';
 import { log } from '@main/lib/logger';
 
@@ -18,35 +18,35 @@ import { log } from '@main/lib/logger';
  * caller's; from here on every install is the same.
  */
 interface PreparedInstall {
-  variant?: import('@shared/extensions/variants').ExtensionVariant;
+  variant?: import('@shared/extensions/variants').AppVariant;
   dir: string;
   manifest: ExtensionManifest;
   manifestDigest: string;
-  origin: ExtensionOrigin;
+  origin: AppOrigin;
   /** Who published these bytes (app-identity.ts); the market's is gugu's. */
-  publisher?: ExtensionPublisher;
+  publisher?: AppPublisher;
   /** A market install's record of these bytes: the index row's source and, for a compiled release, its verified proof (#1931). */
   marketRecord?: import('@shared/extensions/market').MarketInstallRecord;
   /** Whether installing this asks the person by itself: what it newly declares, or another source replacing one here. */
   asks: boolean;
   /** What the sheet shows of it beyond the manifest: the App it replaces, the grants taken back, where it came from. */
-  sheet: Omit<ExtensionInstallConsentRequest, 'sourceDir' | 'manifest' | 'manifestDigest' | 'given'>;
+  sheet: Omit<AppInstallConsentRequest, 'sourceDir' | 'manifest' | 'manifestDigest' | 'given'>;
   /** What it gives where it lands (`installGrant`): every agent on a first install, or the chat an install again is for. */
   places: { chatId?: string; identity: AppIdentity | null };
 }
 
 export interface InstallDependencies {
-  requestInstallConsent?: (request: ExtensionInstallConsentRequest) => Promise<ExtensionInstallConsentResult>;
+  requestInstallConsent?: (request: AppInstallConsentRequest) => Promise<AppInstallConsentResult>;
   notifyInstalledChanged?: () => Promise<void>;
-  afterInstall?: (installed: InstalledExtension) => void;
+  afterInstall?: (installed: InstalledApp) => void;
 }
 
 type PreparedOutcome =
-  | { outcome: 'ask'; ask: Omit<ExtensionInstallConsentRequest, 'sourceDir'>; asks: boolean }
-  | { outcome: Exclude<ExtensionInstallConsentResult['outcome'], 'confirmed'> }
+  | { outcome: 'ask'; ask: Omit<AppInstallConsentRequest, 'sourceDir'>; asks: boolean }
+  | { outcome: Exclude<AppInstallConsentResult['outcome'], 'confirmed'> }
   | {
       outcome: 'confirmed';
-      installed: InstalledExtension;
+      installed: InstalledApp;
       /** Whether it was the person's to agree to (asked here, or agreed to elsewhere). */
       asked: boolean;
       /** Whether the window was told and drew its tabs (an agent's answer says so; F52). */
@@ -73,16 +73,16 @@ export async function installPrepared(prepared: PreparedInstall, consent: Instal
   const { manifest, manifestDigest } = prepared;
   requireAppPlatform(manifest, 'desktop');
   const given = await import('./app-given');
-  const first = extensionsService().isFirstInstallOf(manifest.id, prepared.places.identity);
+  const first = appsService().isFirstInstallOf(manifest.id, prepared.places.identity);
   const grant = await given.installGrant(manifest, first, prepared.places.chatId, prepared.places.identity);
-  const ask: Omit<ExtensionInstallConsentRequest, 'sourceDir'> = { manifest, manifestDigest, ...prepared.sheet, ...(grant ? { given: grant } : {}) };
+  const ask: Omit<AppInstallConsentRequest, 'sourceDir'> = { manifest, manifestDigest, ...prepared.sheet, ...(grant ? { given: grant } : {}) };
   const asks = prepared.asks || grant !== null;
   let notGivenAt: { id: string; name: string } | null = null;
-  const done = await agreeThenInstall(ask, asks, consent, () => (dependencies.requestInstallConsent ?? requestExtensionInstallConsent)({ sourceDir: prepared.dir, ...ask }), async () => {
+  const done = await agreeThenInstall(ask, asks, consent, () => (dependencies.requestInstallConsent ?? requestAppInstallConsent)({ sourceDir: prepared.dir, ...ask }), async () => {
     // A market install keeps where its code is (`marketSource`): the sheet's first line names it.
-    const installed = extensionsService().installFromDirectory(prepared.dir, manifestDigest, prepared.origin, prepared.publisher, prepared.variant, prepared.marketRecord ?? prepared.sheet.market?.source);
+    const installed = appsService().installFromDirectory(prepared.dir, manifestDigest, prepared.origin, prepared.publisher, prepared.variant, prepared.marketRecord ?? prepared.sheet.market?.source);
     notGivenAt = await given.recordInstallGrant(installed.manifest.id, grant);
-    (dependencies.afterInstall ?? applyInstalledExtension)(installed);
+    (dependencies.afterInstall ?? applyInstalledApp)(installed);
     return installed;
   });
   if (done.outcome === 'ask') return { outcome: 'ask', ask, asks };

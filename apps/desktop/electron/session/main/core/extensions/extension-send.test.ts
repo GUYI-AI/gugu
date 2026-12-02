@@ -64,7 +64,7 @@ vi.mock('@gugu/core', () => ({ userIdFromSupabaseAccessToken: () => OWNER }));
 vi.mock('@main/core/extensions/account-token', async (importOriginal) => ({ ...(await importOriginal<object>()), currentAccountAccessToken: async () => 'owner-token' }));
 const granted = new Set<string>();
 vi.mock('@main/core/extensions/extensions-root', () => ({
-  extensionsService: () => ({
+  appsService: () => ({
     get: (id: string) => ({ manifest: { name: `App ${id}` } }),
     hasCapability: (_id: string, wanted: string) => granted.has(wanted) || granted.has(`${wanted}:all`),
     agentReach: (_id: string, family: string) =>
@@ -94,12 +94,12 @@ vi.mock('@main/core/sessions/session-family', () => ({
 const scopes: string[] = [];
 const spawned: Array<Record<string, unknown>> = [];
 vi.mock('@main/core/extensions/extension-agents', () => ({
-  spawnAgentForExtension: async (options: Record<string, unknown>) => (spawned.push(options), { agentId: 'user:aaaaaaaa-0000-4000-8000-000000000001' }),
+  spawnAgentForApp: async (options: Record<string, unknown>) => (spawned.push(options), { agentId: 'user:aaaaaaaa-0000-4000-8000-000000000001' }),
   sessionsElsewhere: async () => ({
     rows: [{ deviceId: 'd1', deviceLabel: 'ThinkPad', session: { conversationId: 'conv-remote', agent: { userId: REMOTE } } }],
     unreached: elsewhereUnreached,
   }),
-  visibleAgentsForExtension: async (options: { scope: 'own' | 'all' | 'all-machines' }) => {
+  visibleAgentsForApp: async (options: { scope: 'own' | 'all' | 'all-machines' }) => {
     scopes.push(options.scope);
     return new Map([
       [`user:${AGENT}`, 'conv-agent'],
@@ -121,8 +121,8 @@ vi.mock('@main/core/sessions/session-orchestration', () => ({
 /** #1927 The host's binding resolution: what a `{ binding }` draft is handed to, and with which composer. */
 const boundDrafts = vi.hoisted(() => [] as Array<{ extensionId: string; args: Record<string, unknown> }>);
 vi.mock('./app-unread-bindings', () => ({
-  draftIntoBoundConversation: async (extensionId: string, args: Record<string, unknown>, draftInChat: (detail: unknown) => Promise<void>) => {
-    boundDrafts.push({ extensionId, args });
+  draftIntoBoundConversation: async (appId: string, args: Record<string, unknown>, draftInChat: (detail: unknown) => Promise<void>) => {
+    boundDrafts.push({ extensionId: appId, args });
     await draftInChat({ chatId: GROUP, text: 'bound\n' });
     return { to: { binding: 'main' } };
   },

@@ -9,7 +9,7 @@ import { dispatchCallOf } from '@shared/extensions/app-dispatch-core';
 import type { DraftAttachment } from '@shared/extensions/draft-attachments';
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { currentAccountAccessToken } from './account-token';
-import { extensionsService } from './extensions-root';
+import { appsService } from './extensions-root';
 import { boundConversationFiles, unreadBindingChatChoices } from './app-files';
 
 const denied = (message: string) => Object.assign(new Error(message), { code: 'denied' });
@@ -30,16 +30,16 @@ export async function member(token: string, ownerId: string, chatId: string) {
 }
 
 /** The installed page cannot nominate an owner, target chat or permission. */
-export async function appUnreadBinding(extensionId: string, input: unknown): Promise<AppUnreadBinding> {
+export async function appUnreadBinding(appId: string, input: unknown): Promise<AppUnreadBinding> {
   const { name } = z.strictObject({ name: z.string() }).parse(input);
   const { token, ownerId } = await account();
-  const before = extensionsService().conversationUnreadBinding(ownerId, extensionId, name);
-  if (!before) return { name, state: 'unbound', actions: extensionsService().conversationBindingActions(extensionId) };
+  const before = appsService().conversationUnreadBinding(ownerId, appId, name);
+  if (!before) return { name, state: 'unbound', actions: appsService().conversationBindingActions(appId) };
   await member(token, ownerId, before.chatId);
   await current(ownerId);
-  const after = extensionsService().conversationUnreadBinding(ownerId, extensionId, name);
+  const after = appsService().conversationUnreadBinding(ownerId, appId, name);
   if (after?.handle !== before.handle) throw denied('Conversation binding changed');
-  return { name, state: 'bound', handle: after.handle, actions: extensionsService().conversationBindingActions(extensionId) };
+  return { name, state: 'bound', handle: after.handle, actions: appsService().conversationBindingActions(appId) };
 }
 
 const invalid = (message: string) => Object.assign(new Error(message), { code: 'invalid' });
@@ -57,13 +57,13 @@ function argsOf<T extends z.ZodType>(schema: T, input: unknown): z.infer<T> {
  * and the same selection — and is called after every wait; the last call of each verb has no wait after it. Null: nobody
  * has chosen the conversation yet.
  */
-async function boundConversation(extensionId: string, name: string, action: 'files' | 'draft' | 'surface') {
+async function boundConversation(appId: string, name: string, action: 'files' | 'draft' | 'surface') {
   const { token, ownerId } = await account();
-  const before = extensionsService().conversationBinding(ownerId, extensionId, name, action);
+  const before = appsService().conversationBinding(ownerId, appId, name, action);
   if (!before) return null;
   const recheck = async () => {
     await current(ownerId);
-    if (extensionsService().conversationBinding(ownerId, extensionId, name, action)?.handle !== before.handle) throw denied('Conversation binding changed');
+    if (appsService().conversationBinding(ownerId, appId, name, action)?.handle !== before.handle) throw denied('Conversation binding changed');
   };
   const checks = await Promise.allSettled([member(token, ownerId, before.chatId), action === 'files' ? ownFolder(before.chatId) : undefined]);
   // A refusal outweighs a check that could not be made: the call is refused, not to be tried again.
@@ -89,8 +89,8 @@ async function ownFolder(chatId: string): Promise<void> {
  * What `use` read of the bound conversation's folder, once the binding is still what it was; or why there is nothing:
  * unbound, missing (`not-found`), unavailable (`failed`, membership not verifiable). Any other failure is thrown as it is.
  */
-async function inBoundFolder<T>(extensionId: string, name: string, use: (chatId: string) => Promise<T>): Promise<{ value: T } | { name: string; state: 'unbound' | 'missing' | 'unavailable' }> {
-  const bound = await boundConversation(extensionId, name, 'files').catch((error: unknown) => {
+async function inBoundFolder<T>(appId: string, name: string, use: (chatId: string) => Promise<T>): Promise<{ value: T } | { name: string; state: 'unbound' | 'missing' | 'unavailable' }> {
+  const bound = await boundConversation(appId, name, 'files').catch((error: unknown) => {
     if (codeOf(error) === 'failed') return 'unavailable' as const;
     throw error;
   });
@@ -109,20 +109,20 @@ async function inBoundFolder<T>(extensionId: string, name: string, use: (chatId:
 }
 
 /** `gugu.bindings.list(name, { folder? })` (40, `chat:files`): one folder of the bound conversation (`''` the top; none: all). */
-export async function appBindingList(extensionId: string, input: unknown): Promise<AppBoundList> {
+export async function appBindingList(appId: string, input: unknown): Promise<AppBoundList> {
   const { name, folder } = argsOf(z.strictObject({ name: z.string(), folder: z.unknown().optional() }), input);
   const at = folder === undefined ? undefined : boundPathOf(folder, 'folder');
   // A row of any other chat, whatever answered it, is not this conversation's file.
-  const listed = await inBoundFolder(extensionId, name, async (chatId) =>
+  const listed = await inBoundFolder(appId, name, async (chatId) =>
     (await boundConversationFiles.list(chatId, at)).filter((entry) => entry.chat === chatId).map(boundEntryOf));
   return 'value' in listed ? { name, state: 'ready', entries: listed.value } : listed;
 }
 
 /** `gugu.bindings.read(name, path)` (40, `chat:files`): one file of the bound conversation by its path there, with its text. */
-export async function appBindingRead(extensionId: string, input: unknown): Promise<AppBoundRead> {
+export async function appBindingRead(appId: string, input: unknown): Promise<AppBoundRead> {
   const { name, path } = argsOf(z.strictObject({ name: z.string(), path: z.unknown() }), input);
   const at = boundPathOf(path, 'path');
-  const read = await inBoundFolder(extensionId, name, (chatId) => boundConversationFiles.read(chatId, at, DEFAULT_TEXT_MAX_BYTES));
+  const read = await inBoundFolder(appId, name, (chatId) => boundConversationFiles.read(chatId, at, DEFAULT_TEXT_MAX_BYTES));
   if (!('value' in read)) return read;
   if (read.value.state !== 'ready') return { name, state: read.value.state };
   const { entry, ...text } = read.value;
@@ -135,16 +135,16 @@ export async function appBindingRead(extensionId: string, input: unknown): Promi
  * the binding, never the chat.
  */
 export async function draftIntoBoundConversation(
-  extensionId: string,
+  appId: string,
   args: Record<string, unknown>,
   draftInChat: (detail: AppComposeDetail) => Promise<void>,
 ): Promise<{ to: { binding: string } }> {
   const call = dispatchCallOf(args);
   if (!call.draft || !call.to || !('binding' in call.to)) throw invalid('A binding\'s conversation takes only a draft: { draft: true, to: { binding } }');
   const name = call.to.binding;
-  const bound = await boundConversation(extensionId, name, 'draft');
+  const bound = await boundConversation(appId, name, 'draft');
   if (!bound) throw Object.assign(new Error(`No conversation is chosen for "${name}" yet: the person chooses it in the App's permissions`), { code: 'not-found' });
-  const attached = call.attach ? await draftRefsOf(extensionId, name, bound.chatId, call.attach) : null;
+  const attached = call.attach ? await draftRefsOf(appId, name, bound.chatId, call.attach) : null;
   if (attached) {
     await bound.recheck();
     for (const recheck of attached.rechecks) await recheck();
@@ -162,12 +162,12 @@ const unreadable = () => Object.assign(new Error('An attached file could not be 
  * never a path or id the App made up.
  * `rechecks`: every authority asked, said still so after the last wait.
  */
-async function draftRefsOf(extensionId: string, name: string, chatId: string, attach: readonly DraftAttachment[]): Promise<{ refs: AppComposeRef[]; rechecks: (() => Promise<void>)[] }> {
+async function draftRefsOf(appId: string, name: string, chatId: string, attach: readonly DraftAttachment[]): Promise<{ refs: AppComposeRef[]; rechecks: (() => Promise<void>)[] }> {
   const rechecks: (() => Promise<void>)[] = [];
   const found = new Map<number, AppComposeRef>();
   const files = attach.map((item, index) => ({ item, index }));
   if (files.length > 0) {
-    const bound = await boundConversation(extensionId, name, 'files');
+    const bound = await boundConversation(appId, name, 'files');
     if (!bound) throw notFound(`No conversation is chosen for "${name}" yet`);
     if (bound.chatId !== chatId) throw denied('Conversation binding changed');
     rechecks.push(bound.recheck);
@@ -238,18 +238,18 @@ export function conversationSurfaceBinding(manifest: ExtensionManifest): string 
  * grant, still a member, the same selection after the wait. Anything else is `unbound`, whatever the reason: the App
  * hears neither which check failed nor the chat.
  */
-export async function appBindingSurface(extensionId: string, page: { tabName: string; tabId: string }, input: unknown): Promise<AppBindingSurface> {
+export async function appBindingSurface(appId: string, page: { tabName: string; tabId: string }, input: unknown): Promise<AppBindingSurface> {
   const { name } = argsOf(z.strictObject({ name: z.string() }), input);
-  if (conversationSurfaceBinding(extensionsService().get(extensionId).manifest) !== name) {
+  if (conversationSurfaceBinding(appsService().get(appId).manifest) !== name) {
     throw denied(`"${name}" is not the binding this App's page is placed beside (contributes.conversationSurface)`);
   }
   const unbound = { name, state: 'unbound' } as const;
   const shownHere = () => {
-    const shown = shownSurfaces.get(extensionId);
+    const shown = shownSurfaces.get(appId);
     return shown?.tabName === page.tabName && shown.tabId === page.tabId ? shown : null;
   };
   if (!shownHere()) return unbound;
-  const bound = await boundConversation(extensionId, name, 'surface').catch(() => null);
+  const bound = await boundConversation(appId, name, 'surface').catch(() => null);
   const shown = shownHere();
   if (!bound || !shown || shown.chatId !== bound.chatId) return unbound;
   return { name, state: 'bound', layout: 'side-panel', panel: { collapsed: shown.collapsed, inset: { ...CONVERSATION_SURFACE_PANEL_INSET } } };
@@ -260,26 +260,26 @@ export async function appBindingSurface(extensionId: string, page: { tabName: st
  * beside its bound conversation (`ask` hands it to that page's window). Unbound, nothing changes.
  */
 export async function setBindingSurfacePanel(
-  extensionId: string,
+  appId: string,
   page: { tabName: string; tabId: string },
   input: unknown,
   ask: (collapsed: boolean) => Promise<void>,
 ): Promise<AppBindingSurface> {
   const { name, collapsed } = argsOf(z.strictObject({ name: z.string(), collapsed: z.boolean() }), input);
-  const surface = await appBindingSurface(extensionId, page, { name });
+  const surface = await appBindingSurface(appId, page, { name });
   if (surface.state !== 'bound' || surface.layout !== 'side-panel') return surface;
   if (surface.panel.collapsed !== collapsed) await ask(collapsed);
   return { name, state: 'bound', layout: 'side-panel', panel: { ...surface.panel, collapsed } };
 }
 
 /** Trusted App permissions UI only. This is not an App bridge verb. */
-export async function unreadBindingChoices(extensionId: string, name: string) {
+export async function unreadBindingChoices(appId: string, name: string) {
   const { ownerId } = await account();
-  const authority = extensionsService().conversationUnreadAuthority(ownerId, extensionId, name);
-  const selected = extensionsService().conversationUnreadBinding(ownerId, extensionId, name);
+  const authority = appsService().conversationUnreadAuthority(ownerId, appId, name);
+  const selected = appsService().conversationUnreadBinding(ownerId, appId, name);
   const chats = await unreadBindingChatChoices();
   await current(ownerId);
-  if (extensionsService().conversationUnreadAuthority(ownerId, extensionId, name) !== authority) throw denied('App unread authority changed');
+  if (appsService().conversationUnreadAuthority(ownerId, appId, name) !== authority) throw denied('App unread authority changed');
   return { ownerId, authority, selected: selected?.chatId ?? null, chats: chats.map(({ id, name: title, kind }) => ({ id, name: title, kind })) };
 }
 
@@ -289,20 +289,20 @@ export async function setUnreadBinding(input: unknown): Promise<void> {
   const { token, ownerId } = await account();
   if (ownerId !== args.ownerId) throw denied('Account changed');
   const assertAuthority = () => {
-    if (extensionsService().conversationUnreadAuthority(ownerId, args.extensionId, args.name) !== args.authority) throw denied('App unread authority changed');
+    if (appsService().conversationUnreadAuthority(ownerId, args.extensionId, args.name) !== args.authority) throw denied('App unread authority changed');
   };
   assertAuthority();
   if (args.chatId !== null) await member(token, ownerId, args.chatId);
   await current(ownerId);
   assertAuthority();
   // The person's own choice.
-  extensionsService().setConversationUnreadBinding(ownerId, args.extensionId, args.name, args.chatId, 'person');
+  appsService().setConversationUnreadBinding(ownerId, args.extensionId, args.name, args.chatId, 'person');
 }
 
 /** Host projection reads a validated, current account association, never a page-supplied chat. */
 export async function grantedUnreadBindings(expectedOwner: string): Promise<Record<string, StoredUnreadBinding>> {
   return grantedBindings(expectedOwner, 'chat:unread', (manifest) => manifest.contributes.unreadSource?.binding,
-    (service, ownerId, extensionId, name) => service.conversationUnreadBinding(ownerId, extensionId, name), (_service, _ownerId, _extensionId, binding) => binding);
+    (service, ownerId, appId, name) => service.conversationUnreadBinding(ownerId, appId, name), (_service, _ownerId, _appId, binding) => binding);
 }
 
 /**
@@ -311,23 +311,23 @@ export async function grantedUnreadBindings(expectedOwner: string): Promise<Reco
  * current account is still in.
  */
 export async function grantedSurfaceBindings(expectedOwner: string): Promise<Record<string, GrantedSurfaceBinding>> {
-  const surfaceSelection = (service: Service, ownerId: string, extensionId: string, name: string) => service.conversationBinding(ownerId, extensionId, name, 'surface');
+  const surfaceSelection = (service: Service, ownerId: string, appId: string, name: string) => service.conversationBinding(ownerId, appId, name, 'surface');
   return grantedBindings(expectedOwner, 'chat:surface', conversationSurfaceBinding, surfaceSelection,
-    (service, ownerId, extensionId, binding): GrantedSurfaceBinding => ({ ...binding, authority: service.conversationSurfaceAuthority(ownerId, extensionId, binding.name) }));
+    (service, ownerId, appId, binding): GrantedSurfaceBinding => ({ ...binding, authority: service.conversationSurfaceAuthority(ownerId, appId, binding.name) }));
 }
 
-type Service = ReturnType<typeof extensionsService>;
+type Service = ReturnType<typeof appsService>;
 async function grantedBindings<T extends StoredUnreadBinding>(
   expectedOwner: string,
   capability: 'chat:unread' | 'chat:surface',
   nameOf: (manifest: ExtensionManifest) => string | null | undefined,
-  selection: (service: Service, ownerId: string, extensionId: string, name: string) => StoredUnreadBinding | null,
+  selection: (service: Service, ownerId: string, appId: string, name: string) => StoredUnreadBinding | null,
   // What the answer carries for one App, read in the same step as its last check.
-  answer: (service: Service, ownerId: string, extensionId: string, binding: StoredUnreadBinding) => T,
+  answer: (service: Service, ownerId: string, appId: string, binding: StoredUnreadBinding) => T,
 ): Promise<Record<string, T>> {
   const { token, ownerId } = await account();
   if (ownerId !== expectedOwner) throw denied('Account changed');
-  const service = extensionsService();
+  const service = appsService();
   const candidates: { extensionId: string; binding: StoredUnreadBinding }[] = [];
   for (const { manifest } of service.list().extensions) {
     const name = nameOf(manifest);

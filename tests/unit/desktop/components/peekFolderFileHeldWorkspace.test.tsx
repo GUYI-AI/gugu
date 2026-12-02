@@ -17,7 +17,7 @@ vi.mock('../../../../apps/desktop/src/session/renderer/utils/logger', () => ({ l
 vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/open-with', () => ({ pickSessionOpener: async () => ({ preview: true }) }))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/sessions/workspace-backend/workspace-surface', () => ({ workspaceReachLabel: () => null }))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/sessions/file-view/workspace-file-view', () => ({ WorkspaceFileView: () => <div data-testid="preview" /> }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/extension-tab-pane', () => ({ ExtensionTabPane: () => null }))
+vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/extension-tab-pane', () => ({ AppTabPane: () => null }))
 
 const { PeekFolderFile } = await import('../../../../apps/desktop/src/session/renderer/features/extensions/peek-folder-file')
 

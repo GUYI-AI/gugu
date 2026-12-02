@@ -1,7 +1,7 @@
 import { app } from 'electron';
 import { firstRunRunner, type FirstRunDeps } from '@shared/extensions/first-run';
 import { log } from '@main/lib/logger';
-import { extensionsService } from './extensions-root';
+import { appsService } from './extensions-root';
 import { noteFirstRunProfile, readFirstRunRecord, writeFirstRunRecord } from './first-run-record';
 
 /**
@@ -16,7 +16,7 @@ function deviceDeps(): FirstRunDeps {
     record: async () => readFirstRunRecord(userData),
     save: async (record) => writeFirstRunRecord(userData, record),
     offers: async () =>
-      (await (await import('./market-catalog-root')).cloudExtensionMarket().offers()).map((entry) => ({
+      (await (await import('./market-catalog-root')).cloudAppMarket().offers()).map((entry) => ({
         manifest: entry.manifest,
         version: entry.version,
         firstRun: entry.firstRun,
@@ -24,7 +24,7 @@ function deviceDeps(): FirstRunDeps {
       })),
     // An App whose files landed but whose record did not (the start ended in between) is not whole: put in again.
     here: async () => {
-      const service = extensionsService();
+      const service = appsService();
       const origins = service.origins();
       return service
         .list()
@@ -36,7 +36,7 @@ function deviceDeps(): FirstRunDeps {
     // follows the set (`firstRunAtBoot`).
     required: [],
     install: async (id, version) => {
-      const { installExtensionFromMarket } = await import('./extension-market-install');
+      const { installAppFromMarket: installExtensionFromMarket } = await import('./extension-market-install');
       const outcome = await installExtensionFromMarket({ ref: { extensionId: id, version }, consent: { kind: 'gugu' } });
       if (!outcome.installed) throw new Error(`${id}@${version} did not go in (${outcome.outcome})`);
       log.info('first-run: in', { id, version });

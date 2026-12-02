@@ -7,10 +7,10 @@ import { PhoneMarketAction, PhoneMarketFilters, PhoneMarketRow } from '@/mobile/
 import { PhoneMarketInstallSheet, PhoneMarketInstallSummary } from '@/mobile/market/PhoneMarketInstallSheet'
 import { usePhoneAppInstallTargets, usePhoneMarketInstalledAppIds } from '@/mobile/market/phoneMarketTargets'
 import { useTheme } from '@/store/theme'
-import { ExtensionMonogram } from '@renderer/features/extensions/panel/extension-monogram'
+import { AppMonogram } from '@renderer/features/extensions/panel/extension-monogram'
 import { AppProductPage } from '@renderer/features/extensions/panel/app-product-page'
 import { ShelfSkeleton } from '@renderer/features/extensions/panel/extension-skeletons'
-import { installedExtensions, useInstalledApps } from '@renderer/features/extensions/installed-extensions'
+import { installedApps, useInstalledApps } from '@renderer/features/extensions/installed-extensions'
 import { refreshFailure, useReplica } from '@/lib/replica'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
@@ -65,7 +65,7 @@ export const MobileAppsSection = observer(function MobileAppsSection({
   // Unread, or read before and its read again failing (the list read stays drawn), or the phone's store unreadable: said with a retry.
   const unreadable = refreshFailure(installedReading) !== null || store?.unreadable != null
   const reloadInventory = () => {
-    void phoneApps.reload().then(() => installedExtensions.refresh(PHONE_HOST), (error: unknown) => {
+    void phoneApps.reload().then(() => installedApps.refresh(PHONE_HOST), (error: unknown) => {
       log.error({ error: String(error) }, 'Phone Apps unreadable')
       setError(messageForUser(error))
     })
@@ -115,7 +115,7 @@ export const MobileAppsSection = observer(function MobileAppsSection({
           const text = localizedManifestText(item.manifest, locale)
           const open = () => setDetail(item)
           return <PhoneMarketRow key={id} testId={`phone-market-app-${id}`} name={text.name} description={text.subtitle}
-            icon={<ExtensionMonogram name={text.name} iconDataUrl={item.cloud.iconUrl} size="md" />} onOpen={open}
+            icon={<AppMonogram name={text.name} iconDataUrl={item.cloud.iconUrl} size="md" />} onOpen={open}
             action={installedIds.has(id) ? <span className="phone-market-status">{t('phoneMarket.installed')}</span>
               : <PhoneMarketAction label={t('phoneMarket.install')} name={text.name} onClick={open} />} />
         })}

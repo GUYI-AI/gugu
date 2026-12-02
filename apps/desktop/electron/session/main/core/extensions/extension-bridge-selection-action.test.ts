@@ -58,9 +58,9 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (name: string, fn: (event: unknown, raw: unknown) => Promise<unknown>) => handlers.set(name, fn), on: vi.fn() },
   webContents: { fromId: (id: number) => ({ id, isDestroyed: () => false, hostWebContents: { id: 42 }, session: {}, once: vi.fn(), on: vi.fn(), send: vi.fn() }) },
 }));
-vi.mock('@main/core/extensions/extension-session', () => ({ extensionIdForSession: () => 'workspace', isExtensionSessionConfigured: () => true }));
-vi.mock('@main/core/extensions/extension-background-registry', () => ({ extensionBackgroundWebContentsId: () => null }));
-vi.mock('@main/core/extensions/extensions-root', () => ({ extensionsService: () => ({
+vi.mock('@main/core/extensions/extension-session', () => ({ appIdForSession: () => 'workspace', isAppSessionConfigured: () => true }));
+vi.mock('@main/core/extensions/extension-background-registry', () => ({ appBackgroundWebContentsId: () => null }));
+vi.mock('@main/core/extensions/extensions-root', () => ({ appsService: () => ({
   grantedCapabilities: () => [],
   hasCapability: () => false,
   isEnabled: () => true,
@@ -71,7 +71,7 @@ vi.mock('@main/core/extensions/extension-bridge-relay', async (original) => {
   return { ...(await original<object>()), invokeInEmbedder: (...args: unknown[]) => state.invoke(...args) };
 });
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
-const { bindExtensionSurface, unbindExtensionSurface, registerExtensionBridge, setExtensionBridgeHost } = await import('./extension-bridge');
+const { bindAppSurface: bindExtensionSurface, unbindAppSurface: unbindExtensionSurface, registerAppBridge: registerExtensionBridge, setAppBridgeHost: setExtensionBridgeHost } = await import('./extension-bridge');
 const { EXTENSION_BRIDGE_CHANNEL } = await import('@shared/extensions/bridge-protocol');
 registerExtensionBridge();
 

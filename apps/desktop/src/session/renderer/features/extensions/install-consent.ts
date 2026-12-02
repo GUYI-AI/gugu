@@ -1,12 +1,12 @@
 import {
-  EXTENSION_CONSENT_ANSWER_EVENT,
-  EXTENSION_CONSENT_EVENT,
+  APP_CONSENT_ANSWER_EVENT,
+  APP_CONSENT_EVENT,
   type InstallGrant,
-  type ExtensionConsentAnswerDetail,
-  type ExtensionConsentRequester,
-  type ExtensionConsentEventDetail,
-  type ExtensionInstallConsentRequest,
-  type ExtensionInstallConsentResult,
+  type AppConsentAnswerDetail,
+  type AppConsentRequester,
+  type AppConsentEventDetail,
+  type AppInstallConsentRequest,
+  type AppInstallConsentResult,
   type InstallAlsoOnMachine,
 } from '@shared/extensions/host-actions';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
@@ -22,7 +22,7 @@ import { computerNamed, consentPrompt, withMarketSource, type ConsentPrompt } fr
  */
 
 /** What a consent is about. The desktop's request also names the unpacked folder; the words never depend on it. */
-export type InstallConsentAsk = Omit<ExtensionInstallConsentRequest, 'sourceDir'>;
+export type InstallConsentAsk = Omit<AppInstallConsentRequest, 'sourceDir'>;
 
 /**
  * The words: what it may do (`consentPrompt`), and where it came from — for a package from a chat who sent it (and whom it
@@ -77,13 +77,13 @@ export function askInShell(
   /** What it gives where it lands (`InstallGrant`), said on the sheet; absent: it gives agents no tools. */
   given?: InstallGrant,
   /** D-31: the agent that asked for it. */
-  requester?: ExtensionConsentRequester,
+  requester?: AppConsentRequester,
   /** D-31: the computer it installs on, when that is not this one. */
   machine?: string,
   /** owner 10-16: the person's other computers it may also go on with the same yes. */
   alsoOn?: InstallAlsoOnMachine[]
-): Promise<ExtensionInstallConsentResult> | null {
-  const ask: Extract<ExtensionConsentEventDetail, { type: 'ask' }> = {
+): Promise<AppInstallConsentResult> | null {
+  const ask: Extract<AppConsentEventDetail, { type: 'ask' }> = {
     type: 'ask',
     requestId,
     title: prompt.title,
@@ -97,40 +97,40 @@ export function askInShell(
     ...(prompt.cancelLabel ? { cancelLabel: prompt.cancelLabel } : {}),
     shown: false,
   };
-  window.dispatchEvent(new CustomEvent(EXTENSION_CONSENT_EVENT, { detail: ask }));
+  window.dispatchEvent(new CustomEvent(APP_CONSENT_EVENT, { detail: ask }));
   if (!ask.shown) return null;
   return new Promise((resolve) => {
     const done = () => {
-      window.removeEventListener(EXTENSION_CONSENT_ANSWER_EVENT, onAnswer);
-      window.removeEventListener(EXTENSION_CONSENT_EVENT, onClosed);
+      window.removeEventListener(APP_CONSENT_ANSWER_EVENT, onAnswer);
+      window.removeEventListener(APP_CONSENT_EVENT, onClosed);
       clearTimeout(timer);
     };
     const onAnswer = (event: Event) => {
-      const answer = (event as CustomEvent<ExtensionConsentAnswerDetail>).detail;
+      const answer = (event as CustomEvent<AppConsentAnswerDetail>).detail;
       if (answer?.requestId !== requestId) return;
       done();
       resolve({ outcome: answer.outcome, ...(answer.alsoOn ? { alsoOn: answer.alsoOn } : {}) });
     };
     // D-31 Answered on another surface (closeInstallConsent): not answered here.
     const onClosed = (event: Event) => {
-      const detail = (event as CustomEvent<ExtensionConsentEventDetail>).detail;
+      const detail = (event as CustomEvent<AppConsentEventDetail>).detail;
       if (detail?.type !== 'close' || detail.requestId !== requestId) return;
       done();
       resolve({ outcome: 'timeout' });
     };
     const timer = setTimeout(() => {
       done();
-      const close: ExtensionConsentEventDetail = { type: 'close', requestId };
-      window.dispatchEvent(new CustomEvent(EXTENSION_CONSENT_EVENT, { detail: close }));
+      const close: AppConsentEventDetail = { type: 'close', requestId };
+      window.dispatchEvent(new CustomEvent(APP_CONSENT_EVENT, { detail: close }));
       resolve({ outcome: 'timeout' });
     }, timeoutMs);
-    window.addEventListener(EXTENSION_CONSENT_ANSWER_EVENT, onAnswer);
-    window.addEventListener(EXTENSION_CONSENT_EVENT, onClosed);
+    window.addEventListener(APP_CONSENT_ANSWER_EVENT, onAnswer);
+    window.addEventListener(APP_CONSENT_EVENT, onClosed);
   });
 }
 
 /** D-31 Close this window's sheet for an ask answered elsewhere (main: `EXTENSION_INSTALL_CONSENT_CLOSE_METHOD`). */
 export function closeInShell(requestId: string): void {
-  const close: ExtensionConsentEventDetail = { type: 'close', requestId };
-  window.dispatchEvent(new CustomEvent(EXTENSION_CONSENT_EVENT, { detail: close }));
+  const close: AppConsentEventDetail = { type: 'close', requestId };
+  window.dispatchEvent(new CustomEvent(APP_CONSENT_EVENT, { detail: close }));
 }

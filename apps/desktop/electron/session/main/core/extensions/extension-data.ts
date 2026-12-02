@@ -14,10 +14,10 @@ import { resolvesInside } from './path-containment';
  * inherit what the person believed they had deleted.
  */
 
-export const EXTENSION_DATA_DIR_NAME = 'extension-data';
+export const APP_DATA_DIR_NAME = 'extension-data';
 
-export function extensionDataDir(userDataDir: string, extensionId: string): string {
-  return path.join(userDataDir, EXTENSION_DATA_DIR_NAME, extensionId);
+export function appDataDir(userDataDir: string, appId: string): string {
+  return path.join(userDataDir, APP_DATA_DIR_NAME, appId);
 }
 
 /** The codes a page branches on (`bridgeFailure`), the same here and for a page on another machine. */
@@ -31,7 +31,7 @@ function resolveData(root: string, relative: string): string {
   return target;
 }
 
-export function readExtensionData(root: string, relative: string): string | null {
+export function readAppData(root: string, relative: string): string | null {
   const target = resolveData(root, relative);
   if (target === root) throw coded('invalid', 'path must name a file');
   // Absent is an answer, not an error: a notebook nobody has written to yet is empty.
@@ -39,7 +39,7 @@ export function readExtensionData(root: string, relative: string): string | null
   return fs.readFileSync(target, 'utf8');
 }
 
-export function writeExtensionData(root: string, relative: string, content: string): void {
+export function writeAppData(root: string, relative: string, content: string): void {
   // The same limit as the phone's App data (app-data.ts).
   const tooLarge = appDataTooLarge(Buffer.byteLength(content));
   if (tooLarge) throw coded('too-large', tooLarge);
@@ -53,7 +53,7 @@ export function writeExtensionData(root: string, relative: string, content: stri
   fs.renameSync(temp, target);
 }
 
-export function listExtensionData(root: string, relative: string): { path: string; kind: 'file' | 'directory' }[] {
+export function listAppData(root: string, relative: string): { path: string; kind: 'file' | 'directory' }[] {
   const target = resolveData(root, relative);
   if (!fs.existsSync(target)) return [];
   return fs.readdirSync(target, { withFileTypes: true }).map((entry) => ({
@@ -83,6 +83,6 @@ export async function folderBytes(root: string): Promise<number> {
   return total;
 }
 
-export async function removeExtensionData(root: string): Promise<void> {
+export async function removeAppData(root: string): Promise<void> {
   await fs.promises.rm(root, { recursive: true, force: true });
 }

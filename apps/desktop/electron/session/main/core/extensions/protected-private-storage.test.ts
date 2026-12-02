@@ -8,7 +8,7 @@ import { readWorkingCopy } from './working-copy-files';
 import { createWorkspaceUploads, readWorkspaceChunk } from '../files/workspace-transfer';
 import { createFileChunkCache, createFileSink } from '@gugu/core/local/files/fileSnapshots';
 import { privatePasswordVaultDirectory } from '@gugu/core/local/state/protectedPrivateStorage';
-import { packExtensionArchive } from './extension-archive';
+import { packAppArchive } from './extension-archive';
 import { importProjectFile } from '../../../../projectFileImport';
 import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 
@@ -97,7 +97,7 @@ it('does not let snapshot caches or exports write into a protected tree', async 
 
 it('refuses an archive source containing protected storage before inspecting or reading the bundle', async () => {
   const inspectDirectory = vi.fn(() => { throw new Error('must not inspect private state'); });
-  await expect(packExtensionArchive({ inspectDirectory }, root)).rejects.toThrow(PROTECTED);
+  await expect(packAppArchive({ inspectDirectory }, root)).rejects.toThrow(PROTECTED);
   expect(inspectDirectory).not.toHaveBeenCalled();
 });
 

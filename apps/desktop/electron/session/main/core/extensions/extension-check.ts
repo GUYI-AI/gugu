@@ -5,39 +5,39 @@ import { BrowserWindow } from 'electron';
 import { log } from '@main/lib/logger';
 import { CHECK_PAGE_ARG, type CheckReadings } from '@shared/extensions/bridge-protocol';
 import {
-  EXTENSION_CHECK_PAGE_IDLE_MS,
-  EXTENSION_CHECK_PAGES_PER_MACHINE,
-  EXTENSION_CHECK_PAGES_PER_SESSION,
-  EXTENSION_STEP_WAIT_MS,
-  EXTENSION_STEPS_TIMEOUT_MS,
-  type ExtensionCheckReport,
-  type ExtensionCheckRequest,
-  type ExtensionCheckStep,
-  type ExtensionPicture,
+  APP_CHECK_PAGE_IDLE_MS,
+  APP_CHECK_PAGES_PER_MACHINE,
+  APP_CHECK_PAGES_PER_SESSION,
+  APP_STEP_WAIT_MS,
+  APP_STEPS_TIMEOUT_MS,
+  type AppCheckReport,
+  type AppCheckRequest,
+  type AppCheckStep,
+  type AppPicture,
 } from '@shared/extensions/extension-check';
 import { opensInChats, type ExtensionTabContribution } from '@shared/extensions/manifest';
-import { extensionPartition, extensionResourceUrl } from '@shared/extensions/partition';
-import { resolveExtensionBridgePreload } from './bridge-preload-path';
+import { appPartition, appResourceUrl } from '@shared/extensions/partition';
+import { resolveAppBridgePreload } from './bridge-preload-path';
 import { sourceLine, staticHints } from './extension-check-source';
 import {
-  bindExtensionSurface,
-  recentExtensionErrors,
+  bindAppSurface,
+  recentAppErrors,
   checkReadingsOf,
   reportBlockedNavigation,
   showAgentPageInTheme,
   shownTabWidth,
-  extensionPresentation,
-  watchExtensionSurfaceErrors,
+  appPresentation,
+  watchAppSurfaceErrors,
 } from './extension-bridge';
 import { ariaSnapshot, byDeadline, readTree, runSteps, type StepHost } from './extension-check-steps';
 import { endPictures, GROUP_PANEL, keepPainting, PHONE, PICTURE_MAX_HEIGHT, pictureOf, picturesOf, showAtSize, sessionPane, type PictureSize } from './extension-look-picture';
-import { agentToolsOf, extensionPrograms, programFailureReason } from './extension-programs';
-import { configureExtensionSession } from './extension-session';
+import { agentToolsOf, appProgramRegistry, programFailureReason } from './extension-programs';
+import { configureAppSession } from './extension-session';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
-import { isAllowedExtensionNavigation } from './extension-webview-security';
-import { readExtensionSkills } from './extension-skills';
-import { extensionsService } from './extensions-root';
-import type { InstalledExtension } from './extensions-service';
+import { isAllowedAppNavigation } from './extension-webview-security';
+import { readAppSkills } from './extension-skills';
+import { appsService } from './extensions-root';
+import type { InstalledApp } from './extensions-service';
 import { phoneWidgetWidth } from '@gugu/core/shared/ui/messageBubbleLayout';
 import { enUSWidgetUnavailable, zhCNWidgetUnavailable } from '../../../../../shared/locale-subtables';
 
@@ -86,7 +86,7 @@ const ELECTRON_SCRIPT_PREFIX = 'node:electron/';
  * - **Steps (owner 10-12)**: once it settled, what the agent asked to click, fill, call and wait for, at one size, each
  *   settled before the next (`extension-check-steps.ts`); the snapshot and a picture are of where they left it.
  */
-export async function checkExtensionSurface(request: ExtensionCheckRequest): Promise<ExtensionCheckReport> {
+export async function checkAppSurface(request: AppCheckRequest): Promise<AppCheckReport> {
   const started = Date.now();
   // A file is a file of one group: which, the caller says (it looked it up as the agent) — never guessed here.
   if (request.itemId && !request.chatId) {
@@ -94,7 +94,7 @@ export async function checkExtensionSurface(request: ExtensionCheckRequest): Pro
   }
   const report = emptyReport();
   const deadline = started + request.timeoutMs;
-  const service = extensionsService();
+  const service = appsService();
   const kept = request.page === undefined ? null : keptPage(request.page, request);
   const widget = kept?.widget ?? request.widget;
   const installed = widget ? service.list().extensions.find((entry) => entry.manifest.id === request.extensionId) : service.get(request.extensionId);
@@ -121,16 +121,16 @@ export async function checkExtensionSurface(request: ExtensionCheckRequest): Pro
 }
 
 function recordWidgetCheck(
-  request: ExtensionCheckRequest,
-  service: ReturnType<typeof extensionsService>,
+  request: AppCheckRequest,
+  service: ReturnType<typeof appsService>,
   kept: CheckPage | null,
-  installed: InstalledExtension | undefined,
+  installed: InstalledApp | undefined,
   tab: ExtensionTabContribution | undefined,
-  widget: NonNullable<ExtensionCheckRequest['widget']>,
-  report: ExtensionCheckReport,
+  widget: NonNullable<AppCheckRequest['widget']>,
+  report: AppCheckReport,
   started: number,
 ): boolean {
-  const { locale, themeMode } = extensionPresentation();
+  const { locale, themeMode } = appPresentation();
   const platform = (kept?.size.touch ?? request.phone) ? 'phone' : 'desktop';
   const reason = installed?.manifest.platforms && !installed.manifest.platforms.includes(platform) ? 'platform'
     : !installed ? 'missing' : !service.isEnabled(request.extensionId) ? 'disabled' : !tab?.widget ? 'view' : null;
@@ -151,12 +151,12 @@ function recordWidgetCheck(
 
 type PageCheck = {
   page: CheckPage;
-  request: ExtensionCheckRequest;
-  report: ExtensionCheckReport;
+  request: AppCheckRequest;
+  report: AppCheckReport;
   kept: CheckPage | null;
-  installed: InstalledExtension;
+  installed: InstalledApp;
   tab: ExtensionTabContribution;
-  widget: ExtensionCheckRequest['widget'];
+  widget: AppCheckRequest['widget'];
   deadline: number;
 };
 
@@ -199,7 +199,7 @@ async function checkPage(context: PageCheck): Promise<void> {
 async function loadCheckPage({ page, request, report, contents, installed, tab, widget, deadline }: RunningCheck): Promise<void> {
   // Its session's project, for the page to go when the project does (a project's sessions go with no word of their own).
   if (page.session) page.project = (await sessionProject(page.session)) ?? null;
-  await bindExtensionSurface({
+  await bindAppSurface({
     webContentsId: contents.id,
     extensionId: installed.manifest.id,
     tabId: `extension-check:${contents.id}`,
@@ -214,7 +214,7 @@ async function loadCheckPage({ page, request, report, contents, installed, tab, 
   });
   const entry = tab.entry ?? installed.manifest.entry;
   if (!entry) throw new Error('This App tab has no HTML entry');
-  const url = extensionResourceUrl(installed.manifest.id, entry);
+  const url = appResourceUrl(installed.manifest.id, entry);
   const load = page.win.loadURL(url).then(
     () => null,
     (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -234,8 +234,8 @@ async function paintCheckPage({ request, report, contents, page, widget, state }
   const { heard } = state;
   // Frames from here on, as on screen (#7126): what it draws by frames settles before it is read and pictured.
   try {
-    await byDeadline(keepPainting(contents), Date.now() + EXTENSION_STEP_WAIT_MS, SILENT);
-    if (widget) await byDeadline(showAtSize(contents, page.size), Date.now() + EXTENSION_STEP_WAIT_MS, SILENT);
+    await byDeadline(keepPainting(contents), Date.now() + APP_STEP_WAIT_MS, SILENT);
+    if (widget) await byDeadline(showAtSize(contents, page.size), Date.now() + APP_STEP_WAIT_MS, SILENT);
   } catch (error) {
     if (!heard(error)) {
       const message = `gugu could not keep the hidden page drawing, so what moves by frames may be pictured at its start: ${error instanceof Error ? error.message : String(error)}`;
@@ -251,7 +251,7 @@ function checkSettling({ contents, page, state }: RunningCheck) {
   };
   let shown = '';
   /** Until the page settled or `until`: what it was still waiting on then; null once it settled (or went away). */
-  const settle = async (until: number): Promise<ExtensionCheckStep | null> => {
+  const settle = async (until: number): Promise<AppCheckStep | null> => {
     while (!contents.isDestroyed() && page.crash === null) {
       if (state.silent) return 'quiet';
       const now = await byDeadline(readText(contents), Math.max(until, Date.now() + READ_MIN_MS), SILENT).catch(state.heard);
@@ -288,7 +288,7 @@ function stepHost({ contents, page, state, request }: RunningCheck, { changed, s
   };
   const { size } = page;
   // Each read below gets its own wait at most, as a step does: the window is destroyed (finally) whatever the page does.
-  const pictureAtSize = async (label: string): Promise<ExtensionPicture | null> => {
+  const pictureAtSize = async (label: string): Promise<AppPicture | null> => {
     if (state.silent) return null;
     const take = async () => {
       const picture = await pictureOf(contents, size, `${label}, ${size.says}`);
@@ -296,7 +296,7 @@ function stepHost({ contents, page, state, request }: RunningCheck, { changed, s
       return picture;
     };
     try {
-      return await byDeadline(take(), Date.now() + EXTENSION_STEP_WAIT_MS, SILENT);
+      return await byDeadline(take(), Date.now() + APP_STEP_WAIT_MS, SILENT);
     } catch (error) {
       if (!state.heard(error)) log.warn('app_check could not take a picture of a step', { extensionId: request.extensionId, message: error instanceof Error ? error.message : String(error) });
       return null;
@@ -330,7 +330,7 @@ async function runCheckSteps(
   let ran: Awaited<ReturnType<typeof runSteps>> | null = null;
   if (request.steps?.length) {
     if (state.silent) throw new Error(SILENT);
-    await byDeadline(showAtSize(contents, size), Date.now() + EXTENSION_STEP_WAIT_MS, SILENT);
+    await byDeadline(showAtSize(contents, size), Date.now() + APP_STEP_WAIT_MS, SILENT);
     await settleFor(1_000);
     ran = await runSteps(request.steps, {
       cdp,
@@ -339,7 +339,7 @@ async function runCheckSteps(
       said: () => ({ errors: [...report.errors], console: [...report.console], readings: checkReadingsOf(contents.id) }),
       picture: pictureAtSize,
       touch: size.touch,
-      deadline: Date.now() + EXTENSION_STEPS_TIMEOUT_MS,
+      deadline: Date.now() + APP_STEPS_TIMEOUT_MS,
     });
     report.steps = ran.results;
   }
@@ -350,7 +350,7 @@ async function readCheckSnapshot({ report, request, state }: RunningCheck, cdp: 
   // What it shows, as its accessibility tree outlines it — what a step names (it replaced the text, owner 10-12).
   try {
     const read = async () => ariaSnapshot((await readTree({ cdp })).nodes);
-    if (!state.silent) report.snapshot = await byDeadline(read(), Date.now() + EXTENSION_STEP_WAIT_MS, SILENT);
+    if (!state.silent) report.snapshot = await byDeadline(read(), Date.now() + APP_STEP_WAIT_MS, SILENT);
   } catch (error) {
     if (state.heard(error)) throw error;
     const message = `gugu could not read the page's accessibility tree: ${error instanceof Error ? error.message : String(error)}`;
@@ -375,7 +375,7 @@ async function takeCheckPictures(
   } else if (!state.silent) {
     const sizes = opensInChats(installed.manifest) && !size.touch ? [size, PHONE] : [size];
     const each = () => picturesOf(contents, sizes, (theme) => showAgentPageInTheme(contents.id, theme));
-    report.pictures = await byDeadline(each(), Date.now() + 2 * sizes.length * EXTENSION_STEP_WAIT_MS, SILENT);
+    report.pictures = await byDeadline(each(), Date.now() + 2 * sizes.length * APP_STEP_WAIT_MS, SILENT);
   }
 }
 
@@ -407,7 +407,7 @@ function finishCheckPage({ page, report }: PageCheck, contents: Electron.WebCont
   // (its App installed again, switched off) is closed — what it held is gone or wrong.
   if (page.session !== null && report.loaded && !silent && page.crash === null && !contents.isDestroyed()) {
     page.usedAt = Date.now();
-    page.idle = setTimeout(() => closePage(page), EXTENSION_CHECK_PAGE_IDLE_MS);
+    page.idle = setTimeout(() => closePage(page), APP_CHECK_PAGE_IDLE_MS);
     page.report = emptyReport();
     report.page = page.id;
     // Others that waited out a check of their own over the limits go now — never this one, which its answer names.
@@ -419,14 +419,14 @@ function finishCheckPage({ page, report }: PageCheck, contents: Electron.WebCont
   }
 }
 
-async function appendAppDiagnostics(report: ExtensionCheckReport, installed: InstalledExtension): Promise<void> {
+async function appendAppDiagnostics(report: AppCheckReport, installed: InstalledApp): Promise<void> {
   // 摩擦单 F77 Its tools for agents, as its programs list them now: one that does not start (a tools module that is not all
   // tools names the export) is the App failing, said here rather than found by an agent calling it.
-  const programs = extensionPrograms.installed().filter((program) => program.extensionId === installed.manifest.id);
-  const listed: { program: (typeof programs)[number]; tools: Awaited<ReturnType<typeof extensionPrograms.tools>> }[] = [];
+  const programs = appProgramRegistry.installed().filter((program) => program.extensionId === installed.manifest.id);
+  const listed: { program: (typeof programs)[number]; tools: Awaited<ReturnType<typeof appProgramRegistry.tools>> }[] = [];
   for (const program of programs) {
     try {
-      listed.push({ program, tools: await extensionPrograms.tools(program) });
+      listed.push({ program, tools: await appProgramRegistry.tools(program) });
     } catch (error) {
       report.errors.push({ kind: 'program', level: 'error', message: `program ${program.server}: ${programFailureReason(program, error)}` });
     }
@@ -439,7 +439,7 @@ async function appendAppDiagnostics(report: ExtensionCheckReport, installed: Ins
   // and the check said nothing, the catalog left it out silently, and the agent took the nearest other skill instead).
   const skills = installed.manifest.contributes.skills;
   if (skills) {
-    readExtensionSkills(installed.manifest.id, path.join(installed.rootDir, skills), (message) =>
+    readAppSkills(installed.manifest.id, path.join(installed.rootDir, skills), (message) =>
       report.errors.push({ kind: 'skill', level: 'error', message }));
   }
   // F96 What the bundle's scripts say that cannot work, read rather than run: hints, with the line.
@@ -463,13 +463,13 @@ interface CheckPage {
   closed: string | null;
   readonly extensionId: string;
   readonly tabName: string;
-  readonly widget?: ExtensionCheckRequest['widget'];
+  readonly widget?: AppCheckRequest['widget'];
   readonly chatId?: string;
   readonly win: BrowserWindow;
   /** Where it is shown, fixed when it opened: its steps and pictures are at this width and touch. */
   readonly size: PictureSize;
   /** The call running now: what the page says goes into its report. */
-  report: ExtensionCheckReport;
+  report: AppCheckReport;
   lastChange: number;
   crash: string | null;
   /** What it had done when its last call ended: a call reports only what it did since. */
@@ -508,8 +508,8 @@ export function closeCheckPages(of: { sessionId: string } | { projectId: string 
 function makeRoom(more: 0 | 1, session: string | null): void {
   const over = (pages: CheckPage[], limit: number) =>
     pages.filter((page) => !page.busy).sort((a, b) => a.usedAt - b.usedAt).slice(0, Math.max(0, pages.length + more - limit));
-  if (session) for (const page of over([...checkPages.values()].filter((page) => page.session === session), EXTENSION_CHECK_PAGES_PER_SESSION)) closePage(page);
-  for (const page of over([...checkPages.values()], EXTENSION_CHECK_PAGES_PER_MACHINE)) closePage(page);
+  if (session) for (const page of over([...checkPages.values()].filter((page) => page.session === session), APP_CHECK_PAGES_PER_SESSION)) closePage(page);
+  for (const page of over([...checkPages.values()], APP_CHECK_PAGES_PER_MACHINE)) closePage(page);
 }
 
 /** The project a session is in, as its agent's context says; null when it cannot be read (the page then waits out its idle). */
@@ -523,12 +523,12 @@ async function sessionProject(sessionId: string): Promise<string | null> {
 }
 
 /** The page `id` for this caller to go on with: another session's is not found, exactly as a closed one is. */
-function keptPage(id: string, request: ExtensionCheckRequest): CheckPage {
+function keptPage(id: string, request: AppCheckRequest): CheckPage {
   const page = checkPages.get(id);
   if (!page || page.session === null || page.session !== request.caller || page.win.isDestroyed()) {
     throw new Error(
-      `app_check: page "${id}" is not found. A page closes ${EXTENSION_CHECK_PAGE_IDLE_MS / 60_000} min after its last check, when ` +
-        `its session opens more than ${EXTENSION_CHECK_PAGES_PER_SESSION} or the machine more than ${EXTENSION_CHECK_PAGES_PER_MACHINE}, ` +
+      `app_check: page "${id}" is not found. A page closes ${APP_CHECK_PAGE_IDLE_MS / 60_000} min after its last check, when ` +
+        `its session opens more than ${APP_CHECK_PAGES_PER_SESSION} or the machine more than ${APP_CHECK_PAGES_PER_MACHINE}, ` +
         'when its App is installed again or removed, and when its session or its project ends; only the session that opened it ' +
         'goes on with it. Check without page to open a new one.'
     );
@@ -541,14 +541,14 @@ function keptPage(id: string, request: ExtensionCheckRequest): CheckPage {
 }
 
 /** A new hidden page for `request`, where it opens; past the limits, the least recently used not in a check go first. */
-function openPage(request: ExtensionCheckRequest): CheckPage {
-  const service = extensionsService();
+function openPage(request: AppCheckRequest): CheckPage {
+  const service = appsService();
   const installed = service.get(request.extensionId);
-  const preload = resolveExtensionBridgePreload(__dirname);
+  const preload = resolveAppBridgePreload(__dirname);
   if (!preload) throw new Error('app_check: the App bridge is missing from this build');
   makeRoom(1, request.caller ?? null);
   // Hardened before the page asks for anything, as for a tab (controller `activate`).
-  configureExtensionSession({
+  configureAppSession({
     extensionId: installed.manifest.id,
     apiVersion: installed.manifest.apiVersion,
     rootDir: installed.rootDir,
@@ -565,7 +565,7 @@ function openPage(request: ExtensionCheckRequest): CheckPage {
     height: size.height ?? PICTURE_MAX_HEIGHT,
     useContentSize: true,
     webPreferences: {
-      partition: extensionPartition(installed.manifest.id),
+      partition: appPartition(installed.manifest.id),
       preload,
       nodeIntegration: false,
       contextIsolation: true,
@@ -613,7 +613,7 @@ function openPage(request: ExtensionCheckRequest): CheckPage {
   });
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   contents.on('will-navigate', (event, url) => {
-    if (isAllowedExtensionNavigation(url, installed.manifest.id)) return;
+    if (isAllowedAppNavigation(url, installed.manifest.id)) return;
     event.preventDefault();
     // Said to the check, as a real page's author hears it (统筹 06:52): the page stays on its own origin.
     reportBlockedNavigation(contents.id, url);
@@ -624,7 +624,7 @@ function openPage(request: ExtensionCheckRequest): CheckPage {
   contents.on('render-process-gone', (_event, details) => {
     page.crash = `the page crashed (${details.reason})`;
   });
-  const stopWatching = watchExtensionSurfaceErrors(contents.id, (message, level) => {
+  const stopWatching = watchAppSurfaceErrors(contents.id, (message, level) => {
     page.report.errors.push({ kind: 'reportError', level, message });
     changed();
   });
@@ -632,7 +632,7 @@ function openPage(request: ExtensionCheckRequest): CheckPage {
   return page;
 }
 
-function checkPageSize(request: ExtensionCheckRequest, installed: InstalledExtension): PictureSize {
+function checkPageSize(request: AppCheckRequest, installed: InstalledApp): PictureSize {
   // Where it opens (owner 10-13): a group's panel, a phone, or a tab of the session as wide as it is shown there now.
   const widgetHeight = installed.manifest.contributes.tabs.find((tab) => tab.name === request.tabName)?.widget?.height;
   return request.widget
@@ -646,8 +646,8 @@ function checkPageSize(request: ExtensionCheckRequest, installed: InstalledExten
 
 function recordCheckConsole(
   page: CheckPage,
-  extensionId: string,
-  installed: InstalledExtension,
+  appId: string,
+  installed: InstalledApp,
   event: { level: string; message: string; sourceId: string; lineNumber: number },
   changed: () => void,
 ): void {
@@ -657,7 +657,7 @@ function recordCheckConsole(
   if (sourceId.startsWith(ELECTRON_SCRIPT_PREFIX)) {
     if (level !== 'error' && level !== 'warning') return;
     (page.report.host ??= []).push({ level, message: `${message} (${sourceId}:${lineNumber})` });
-    log.warn('app_check: Electron failed while it started the page', { extensionId: extensionId, level, message, sourceId });
+    log.warn('app_check: Electron failed while it started the page', { extensionId: appId, level, message, sourceId });
     return;
   }
   const where = sourceLine(installed.manifest.id, installed.rootDir, sourceId, lineNumber);
@@ -676,7 +676,7 @@ function recordCheckConsole(
   changed();
 }
 
-function emptyReport(): ExtensionCheckReport {
+function emptyReport(): AppCheckReport {
   return { loaded: false, loadError: null, errors: [], console: [], snapshot: '', pages: [], elapsedMs: 0 };
 }
 
@@ -698,14 +698,14 @@ function readingsSince(before: CheckReadings | null, now: CheckReadings | null):
  * F68 What the App's real pages recorded since this version was installed — its bundle's manifest.json is written at
  * install, so a hint an older version earned is not pinned on this one. The check's own page is not among them.
  */
-function pageRecordsSinceInstall(extensionId: string, rootDir: string): ExtensionCheckReport['pages'] {
+function pageRecordsSinceInstall(appId: string, rootDir: string): AppCheckReport['pages'] {
   let installedAt = 0;
   try {
     installedAt = fs.statSync(path.join(rootDir, 'manifest.json')).mtimeMs;
   } catch {
     // No stat: every record there is.
   }
-  return recentExtensionErrors(extensionId)
+  return recentAppErrors(appId)
     .filter((record) => Date.parse(record.at) >= installedAt)
     .map(({ at, level, message, page }) => ({
       at,

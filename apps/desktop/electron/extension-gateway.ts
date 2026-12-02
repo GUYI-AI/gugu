@@ -3,7 +3,7 @@ import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/proto
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { CallToolResult, Progress, ServerNotification, ServerRequest, Tool } from '@modelcontextprotocol/sdk/types.js'
 import type { AcpMcpServer } from './acp-engine-utils'
-import { extensionServerName, type ExtensionSessionMcp } from './extension-session-mcp'
+import { appServerName, type AppSessionMcp } from './extension-session-mcp'
 import { GuguMcpHost, type GuguMcpHostPersistence } from './gugu-mcp-host'
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import type { CatalogTool } from './mcp/gugu-catalog-tools'
@@ -13,7 +13,7 @@ import type { ExtensionManifest } from '@shared/extensions/manifest'
 import { claimedSuffixes, extensionTabKind } from '@shared/extensions/manifest'
 import { declaredPermissions } from './sessionpage/host-api/extensions'
 import { compatRefusal } from './sessionpage/host-api/extensions'
-import { withExtensionProgramAccess } from './sessionpage/host-api/extensions'
+import { withAppProgramAccess } from './sessionpage/host-api/extensions'
 import {
   agentAddress,
   agentToolsOf,
@@ -23,8 +23,8 @@ import {
   toolVisibleTo,
   type Caller,
   type CallerSessionContext,
-  type ExtensionProgram,
-  type ExtensionPrograms,
+  type AppProgram,
+  type AppPrograms,
 } from './sessionpage/host-api/extensions'
 import { anySignal } from '@gugu/core/shared/anySignal'
 
@@ -41,7 +41,7 @@ import { anySignal } from '@gugu/core/shared/anySignal'
  * - A tool whose MCP Apps visibility has no `model` is its extension's pages' alone: not listed, not callable.
  */
 
-interface ExtensionGatewayContext {
+interface AppGatewayContext {
   ownerUserId: string
   subjectId: string
   /** The session this entry belongs to (its grant key): whose App scope it answers by (D-30). */
@@ -49,10 +49,10 @@ interface ExtensionGatewayContext {
   /** The session's id — the `agentId` the extension's pages see in `listAgents`. */
   agentId: string | undefined
   /** Which program this entry is for; the version is looked up on every call. */
-  program: ExtensionProgram
+  program: AppProgram
 }
 
-export type ExtensionGatewayHost = GuguMcpHost<ExtensionGatewayContext>
+export type AppGatewayHost = GuguMcpHost<AppGatewayContext>
 
 type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>
 
@@ -69,17 +69,17 @@ const refused = (text: string): CallToolResult => ({ content: [{ type: 'text', t
  * asks it, natively or through the catalog. A session the session bundle never set up (no owner choosing for it) has every
  * App, as everyone does before a choice.
  */
-const scopes = new Map<string, (extensionId: string) => Promise<boolean>>()
-export function setSessionAppScope(session: string, inScope: (extensionId: string) => Promise<boolean>): void {
+const scopes = new Map<string, (appId: string) => Promise<boolean>>()
+export function setSessionAppScope(session: string, inScope: (appId: string) => Promise<boolean>): void {
   scopes.set(session, inScope)
 }
 /** Its session is gone (main revokes its grant then): the scope goes too, or the table only grows. */
 export function forgetSessionAppScope(session: string): void {
   scopes.delete(session)
 }
-export async function inScopeOf(session: string, extensionId: string): Promise<boolean> {
+export async function inScopeOf(session: string, appId: string): Promise<boolean> {
   const inScope = scopes.get(session)
-  return inScope ? inScope(extensionId) : true
+  return inScope ? inScope(appId) : true
 }
 
 /**
@@ -88,15 +88,15 @@ export async function inScopeOf(session: string, extensionId: string): Promise<b
  * back, a broken configuration: `agentToolsRefusal`, with its words), then given to this agent (D-30, `inScopeOf`).
  */
 type AppAccess = { ok: true } | { ok: false; state: 'refused' | 'not_given'; next: string }
-export async function appAccess(programs: Pick<ExtensionPrograms, 'agentToolsRefusal'>, session: string | undefined, extensionId: string): Promise<AppAccess> {
-  const refusal = programs.agentToolsRefusal(extensionId)
+export async function appAccess(programs: Pick<AppPrograms, 'agentToolsRefusal'>, session: string | undefined, appId: string): Promise<AppAccess> {
+  const refusal = programs.agentToolsRefusal(appId)
   if (refusal) return { ok: false, state: 'refused', next: refusal }
-  if (session && !(await inScopeOf(session, extensionId))) return { ok: false, state: 'not_given', next: NOT_GIVEN([extensionId]) }
+  if (session && !(await inScopeOf(session, appId))) return { ok: false, state: 'not_given', next: NOT_GIVEN([appId]) }
   return { ok: true }
 }
 /** Said once for all the Apps left out so (A-B 10-06: one sentence per App ran three times over). */
-export const NOT_GIVEN = (extensionIds: readonly string[]) =>
-  `${extensionIds.length === 1 ? `App ${extensionIds[0]} is` : `Apps ${extensionIds.join(', ')} are`} not given to this agent: ` +
+export const NOT_GIVEN = (appIds: readonly string[]) =>
+  `${appIds.length === 1 ? `App ${appIds[0]} is` : `Apps ${appIds.join(', ')} are`} not given to this agent: ` +
   "its owner picks which agents get an App's tools (the App's row in Apps (「市场」 in Chinese)), and once it is given they are here at the next call"
 
 /** Said on the row of an App the person switched off: who switches it back on, and where — words the agent can pass on as they are. */
@@ -154,9 +154,9 @@ function marketApp(entry: CloudMarketEntry & { firstPublishedAt: string }): AppS
  * One call into a program, native or through the catalog: permissions read now, the caller stamped, handed files
  * checked as the caller, progress passed back.
  */
-async function callProgram(programs: ExtensionPrograms, program: ExtensionProgram, caller: Caller, name: string,
+async function callProgram(programs: AppPrograms, program: AppProgram, caller: Caller, name: string,
   args: Record<string, unknown> | undefined, extra: Extra, parent: AbortSignal, readers: GatewayReaders): Promise<CallToolResult> {
-  return withExtensionProgramAccess(program.extensionId, parent, async (signal) => {
+  return withAppProgramAccess(program.extensionId, parent, async (signal) => {
     const refusal = programs.agentToolsRefusal(program.extensionId)
     if (refusal) return refused(refusal)
     const tool = (await programs.tools(program)).find((candidate) => candidate.name === name)
@@ -180,7 +180,7 @@ async function callProgram(programs: ExtensionPrograms, program: ExtensionProgra
 }
 
 /** The skills of the Apps this session reaches now (`appAccess`), asked in their order. */
-async function skillsReached(deps: { programs: () => ExtensionPrograms; skills?: () => readonly ExtensionSkill[] }, session: string): Promise<ExtensionSkill[]> {
+async function skillsReached(deps: { programs: () => AppPrograms; skills?: () => readonly ExtensionSkill[] }, session: string): Promise<ExtensionSkill[]> {
   const programs = deps.programs()
   const found: ExtensionSkill[] = []
   for (const skill of deps.skills?.() ?? []) {
@@ -208,8 +208,8 @@ async function withMarketApps(deps: { market: () => Promise<readonly (CloudMarke
  * entries use, at the version installed now. Read live, so an extension installed or upgraded mid-session is
  * there at once. An extension the session lists natively is callable here too, but not listed.
  */
-export function createExtensionCatalog(deps: {
-  programs: () => ExtensionPrograms
+export function createAppCatalog(deps: {
+  programs: () => AppPrograms
   onProblem: (message: string) => void
   sessionContext?: CallerSessionContext
   /** The skills installed Apps bring now (#6387), read at every listing like the programs. */
@@ -221,13 +221,13 @@ export function createExtensionCatalog(deps: {
 }) {
   const native = new Map<string, Set<string>>()
   /** #6634 问题 16 Why each program whose tools/list failed at its last listing is not in the catalog; gone once it lists. */
-  const leftOut = new Map<string, { program: ExtensionProgram; reason: string }>()
+  const leftOut = new Map<string, { program: AppProgram; reason: string }>()
   /**
    * One program's tool list now (kept by version, so asked once), and why it is left out when it is: its listing failed,
    * or it answered with no tool for agents — before, such a program vanished without a word (10-19: 全能搜索 without a
    * search key). Either way the program's own words about itself follow, when it gave any.
    */
-  const listProgram = async (programs: ExtensionPrograms, program: ExtensionProgram): Promise<Tool[]> => {
+  const listProgram = async (programs: AppPrograms, program: AppProgram): Promise<Tool[]> => {
     const key = `${program.extensionId}/${program.server}`
     const itSays = () => {
       const said = programs.instructions(program)
@@ -247,7 +247,7 @@ export function createExtensionCatalog(deps: {
    * Programs listed side by side, as agents call their tools (`<App id>__<tool>`, 摩擦单 F119); a name two programs of
    * one App give is left out, naming both. What a listing and an App's state both read.
    */
-  const listPrograms = async (programs: ExtensionPrograms, asked: readonly ExtensionProgram[]) => {
+  const listPrograms = async (programs: AppPrograms, asked: readonly AppProgram[]) => {
     const listed = await Promise.all(asked.map(async (program) => ({ program, tools: await listProgram(programs, program) })))
     const given = agentToolsOf(listed)
     for (const { programs: givers, why } of given.clashes) {
@@ -258,8 +258,8 @@ export function createExtensionCatalog(deps: {
   }
   return {
     /** A session (re)starts: the extensions it lists natively now. */
-    listedNatively(session: string, extensionIds: readonly string[]): void {
-      native.set(session, new Set(extensionIds))
+    listedNatively(session: string, appIds: readonly string[]): void {
+      native.set(session, new Set(appIds))
     },
     /**
      * The skills of the Apps this session reaches now, by the same rule as their tools: an App that may give tools and
@@ -318,19 +318,19 @@ export function createExtensionCatalog(deps: {
   }
 }
 
-export function createExtensionGatewayHost(
-  programs: () => ExtensionPrograms,
+export function createAppGatewayHost(
+  programs: () => AppPrograms,
   persistence?: GuguMcpHostPersistence,
   readers: GatewayReaders = {},
-): ExtensionGatewayHost {
+): AppGatewayHost {
   /** The installed version of this entry's program; undefined once the extension no longer ships it. */
-  const installed = (entry: ExtensionProgram) =>
+  const installed = (entry: AppProgram) =>
     programs().installed().find((program) => program.extensionId === entry.extensionId && program.server === entry.server)
-  return new GuguMcpHost<ExtensionGatewayContext>(
+  return new GuguMcpHost<AppGatewayContext>(
     (getContext, grantSignal, trackRequest) => {
       const { program } = getContext()
       const server = new McpServer(
-        { name: extensionServerName(program.extensionId, program.server), version: '0.1.0' },
+        { name: appServerName(program.extensionId, program.server), version: '0.1.0' },
         { capabilities: { tools: {} } },
       )
       server.server.setRequestHandler(ListToolsRequestSchema, (_request, extra) => {
@@ -363,17 +363,17 @@ export function createExtensionGatewayHost(
 }
 
 /** This session's gateway entries, one per program; a program that cannot be granted is left out, loudly. */
-export async function buildExtensionGateway(
-  host: ExtensionGatewayHost,
+export async function buildAppGateway(
+  host: AppGatewayHost,
   session: { grantKey: string; ownerUserId: string; subjectId: string; agentId?: string },
-  programs: readonly ExtensionProgram[],
+  programs: readonly AppProgram[],
   onProblem: (message: string) => void,
-): Promise<Omit<ExtensionSessionMcp, 'skills' | 'apps'>> {
+): Promise<Omit<AppSessionMcp, 'skills' | 'apps'>> {
   const servers: AcpMcpServer[] = []
-  const origins: ExtensionSessionMcp['origins'] = []
+  const origins: AppSessionMcp['origins'] = []
   if (programs.length > 0) await host.start()
   for (const program of programs) {
-    const name = extensionServerName(program.extensionId, program.server)
+    const name = appServerName(program.extensionId, program.server)
     try {
       const { ownerUserId, subjectId, agentId } = session
       const grant = await host.grant(`${session.grantKey}:${name}`, { ownerUserId, subjectId, agentId, program, session: session.grantKey })

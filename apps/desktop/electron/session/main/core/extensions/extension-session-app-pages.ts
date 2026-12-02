@@ -5,7 +5,7 @@ import { anySignal } from '@gugu/core/shared/anySignal';
 import type { SessionAppPageEvent, SessionAppPagePresentation } from '@shared/extensions/session-app-page-protocol';
 import type { PageProtocol } from '../browser/page-protocol';
 import { isSupportedBrowserNavigationUrl } from '../browser/browser-navigation';
-import { openExtensionProgramAccess } from './extension-program-access';
+import { openAppProgramAccess } from './extension-program-access';
 import type { BridgeCaller } from './extension-bridge';
 import { ownProgramResource } from './program-resource-lifetime';
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
@@ -30,7 +30,7 @@ export interface SessionAppPageNative {
 type RecordOfPage = {
   id: string; owner: number; extensionId: string; sessionId: string; watchId: string;
   native: SessionAppPageNative; closed: boolean; active: number; lifetime: AbortController;
-  access: ReturnType<typeof openExtensionProgramAccess>;
+  access: ReturnType<typeof openAppProgramAccess>;
   hear(event: SessionAppPageEvent): void;
   listen(): void;
   off(): void;
@@ -39,7 +39,7 @@ type RecordOfPage = {
 };
 
 /** App-owned, task-scoped raw page leases. No browser tools or driver policy here. */
-export class ExtensionSessionAppPages {
+export class SessionAppPages {
   private readonly pages = new Map<string, RecordOfPage>();
   private readonly owners = new Map<number, { live: boolean; controller: AbortController; pending: Set<Promise<void>>; release(): void }>();
   private readonly sessionEpochs = new Map<string, number>();
@@ -47,7 +47,7 @@ export class ExtensionSessionAppPages {
   private readonly mounted = new Map<number, { id: string; layout(rect: SessionAppPageRect): void; close(): void }>();
   private readonly closing = new Map<number, Set<Promise<void>>>();
 
-  constructor(private readonly authorize: (extensionId: string) => void,
+  constructor(private readonly authorize: (appId: string) => void,
     private readonly select: (input: { sessionId: string; url?: string; signal: AbortSignal; lifetime: AbortSignal }) => Promise<SessionAppPageNative>,
     private readonly report: (error: unknown) => void = error => log.error('App task page cleanup failed', { error: error instanceof Error ? error.message : String(error) }),
     private readonly files?: (caller: BridgeCaller, refs: unknown, signal: AbortSignal) => Promise<SessionAppPageFilePayload[]>) {}
@@ -115,7 +115,7 @@ export class ExtensionSessionAppPages {
     // A returned connection is the App/task's resource, not the acquiring call's.
     // Individual acquisition/commands still take that call's signal; stopping the
     // task revokes this independent resource scope without cancelling concurrent B when only A ends.
-    const access = openExtensionProgramAccess(caller.extensionId, undefined, from.sessionId);
+    const access = openAppProgramAccess(caller.extensionId, undefined, from.sessionId);
     const signal = anySignal([from.signal, access.signal, owner.controller.signal]);
     let native: SessionAppPageNative | undefined;
     let admitted: RecordOfPage | undefined;

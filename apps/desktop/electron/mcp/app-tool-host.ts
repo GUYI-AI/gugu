@@ -12,13 +12,13 @@ import type { GuguMcpContext } from '../acp-engine-utils'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
 import { extensionAttachmentOf, extensionCheckScopeOf, widgetCheckScopeOf, groupDataFileOf, sendExtensionCardOf } from './gugu-im-server.mjs'
 import { appCheckTargetError } from '../../src/session/shared/extensions/app-tool-args'
-import { isExtensionCheckAvailable } from './gugu-extension-tool'
+import { isAppCheckAvailable } from './gugu-extension-tool'
 import { FOLDER_PACKAGE_MAX_BYTES, INSTALLED_NOT_SHOWN_NOTE } from '../../src/session/shared/extensions/host-actions'
 import { typedFileName } from '../../src/session/shared/extensions/app-runtime-protocol'
 import { claimTakes } from '../../src/session/shared/extensions/file-openers'
 import { installAgreedOn, InstallRefusedError } from '../../src/session/shared/extensions/install-agreed-on'
 import { sessionpageSessionOfGrantKey } from '../stable-mcp-persistence'
-import { EXTENSION_TOOL_DEFS } from './gugu-extension-tool'
+import { APP_TOOL_DEFS } from './gugu-extension-tool'
 import { runHumanToolAction } from '../sessionpage/host-api/app-tool-host'
 
 /**
@@ -35,7 +35,7 @@ export async function runAppAction(
   const perform = (lifetime?: AbortSignal) => dispatchAppAction(action, context,
     ready => run(ready, lifetime), runSession ? ready => runSession(ready, lifetime) : undefined)
   const sessionId = context.grantKey ? sessionpageSessionOfGrantKey(context.grantKey) : null
-  const name = EXTENSION_TOOL_DEFS.find(def => def.action === (action as { action?: string }).action)?.name
+  const name = APP_TOOL_DEFS.find(def => def.action === (action as { action?: string }).action)?.name
   if (!sessionId || !name) return perform(signal)
   return runHumanToolAction(sessionId, name as `app_${string}`, signal, perform)
 }
@@ -387,7 +387,7 @@ async function groupDataFile(
     }
   }
   const dataFile = { item_id: file.item.id, link: file.link, reused: file.reused }
-  if (!isExtensionCheckAvailable()) return { answer: { data_file: dataFile } }
+  if (!isAppCheckAvailable()) return { answer: { data_file: dataFile } }
   try {
     const { next: _next, pictures, ...check } = await run({ action: 'check', tab_kind: tab.tab_kind, chat_id: file.item.chat_id, item_id: file.item.id }) as { ok?: boolean; next?: string; pictures?: unknown }
     // The check's pictures at the top of the answer, where the tool registrar turns them into images — never inside

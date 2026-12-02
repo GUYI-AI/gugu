@@ -1,7 +1,7 @@
 import { webContents, type WebContents } from 'electron';
 import { EXTENSION_BRIDGE_EVENT_CHANNEL, type ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
 import { placeKey, sessionWorkspace, type AppPlace } from '@shared/extensions/app-runtime-protocol';
-import { extensionBackgroundWebContentsId, postExtensionBackground } from './extension-background-registry';
+import { appBackgroundWebContentsId, postAppBackground } from './extension-background-registry';
 import { bindings } from './extension-surface-bindings';
 import type { SurfaceBinding } from './extension-bridge-types';
 
@@ -12,7 +12,7 @@ export function sendEvent(contents: WebContents, event: ExtensionHostEvent): voi
 /** Events to a page or the background page: their webContents, while it lives. */
 export function hearOn(webContentsId: number): (event: ExtensionHostEvent) => boolean {
   return (event) => {
-    if (process.env.GUGU_SERVER_MODE === '1' && postExtensionBackground(webContentsId, event)) return true;
+    if (process.env.GUGU_SERVER_MODE === '1' && postAppBackground(webContentsId, event)) return true;
     const contents = webContents.fromId(webContentsId);
     if (!contents || contents.isDestroyed()) return false;
     sendEvent(contents, event);
@@ -88,19 +88,19 @@ export function flushQueuedSurfaceEvents(webContentsId: number, binding: Surface
  * the page being opened (see `queuedSurfaceEvents`). Returns what was reached, so the
  * caller can say so instead of assuming.
  */
-export function deliverToExtension(
-  extensionId: string,
+export function deliverToApp(
+  appId: string,
   event: ExtensionHostEvent,
   opened: OpenedPlace | null,
 ): { background: boolean; views: number } {
   let background = false;
-  const backgroundId = extensionBackgroundWebContentsId(extensionId);
+  const backgroundId = appBackgroundWebContentsId(appId);
   if (backgroundId !== null) background = hearOn(backgroundId)(event);
   let views = 0;
   if (opened) {
     const where = whereKey(opened);
     for (const [webContentsId, binding] of bindings) {
-      if (binding.extensionId !== extensionId || !isAt(binding, where)) continue;
+      if (binding.extensionId !== appId || !isAt(binding, where)) continue;
       if (event.type === 'link' && (event.tab !== binding.tabName || (event.file === null && fileOf(binding) !== null))) continue;
       const contents = webContents.fromId(webContentsId);
       if (!contents || contents.isDestroyed()) continue;
@@ -109,7 +109,7 @@ export function deliverToExtension(
     }
     if (views === 0) {
       queuedSurfaceEvents.push({
-        extensionId,
+        extensionId: appId,
         where,
         item: null,
         event,
@@ -126,23 +126,23 @@ export function deliverToExtension(
  * of that chat (复核 71c15165 要改 1). Held as a page still opening holds a gugu link's `link` event, handed over when a
  * page of that file binds there (or is moved to it).
  */
-export function deliverToOpeningPage(extensionId: string, event: ExtensionHostEvent, opened: AppPlace, item: string): void {
-  queuedSurfaceEvents.push({ extensionId, where: whereKey(opened), item, event, expiresAt: Date.now() + QUEUED_SURFACE_EVENT_TTL_MS });
+export function deliverToOpeningPage(appId: string, event: ExtensionHostEvent, opened: AppPlace, item: string): void {
+  queuedSurfaceEvents.push({ extensionId: appId, where: whereKey(opened), item, event, expiresAt: Date.now() + QUEUED_SURFACE_EVENT_TTL_MS });
 }
 
 /**
  * A pill's place in a chat file, for the App tab showing it: a page of that file in that chat already open is told now
  * (a tab already open is brought forward, not opened again); else the page about to open it, as `deliverToOpeningPage`.
  */
-export function deliverToChatFilePage(extensionId: string, event: ExtensionHostEvent, chatId: string, itemId: string): void {
+export function deliverToChatFilePage(appId: string, event: ExtensionHostEvent, chatId: string, itemId: string): void {
   let told = 0;
   for (const [webContentsId, binding] of bindings) {
-    if (binding.extensionId !== extensionId || binding.resourceChat !== chatId || binding.itemId !== itemId) continue;
+    if (binding.extensionId !== appId || binding.resourceChat !== chatId || binding.itemId !== itemId) continue;
     if (event.type === 'link' && event.tab !== binding.tabName) continue;
     const contents = webContents.fromId(webContentsId);
     if (contents && !contents.isDestroyed()) { sendEvent(contents, event); told += 1; }
   }
-  if (told === 0) deliverToOpeningPage(extensionId, event, { chat: chatId }, itemId);
+  if (told === 0) deliverToOpeningPage(appId, event, { chat: chatId }, itemId);
 }
 
 /**

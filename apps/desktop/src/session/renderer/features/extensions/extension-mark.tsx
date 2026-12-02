@@ -13,7 +13,7 @@ import { peekInstalledAppsTracked, WORKSPACE_APP_ID } from './installed-extensio
  * rather than a broken image. Pure: it takes the URL, it does not read the
  * store, so the entry builders (which stay off the app-state graph) can use it.
  */
-export function ExtensionMark({
+export function AppMark({
   iconDataUrl,
   className,
 }: {
@@ -36,6 +36,6 @@ export function ExtensionMark({
 
 /** A tab kind's mark wherever it shows; the Files App's is the folder glyph in the text colour, so it follows the theme. */
 export const TabKindMark = observer(function TabKindMark({ kind, className }: { kind: string; className?: string }) {
-  if (parseExtensionTabKind(kind)?.extensionId !== WORKSPACE_APP_ID) return <ExtensionMark iconDataUrl={peekInstalledAppsTracked()?.allTabContributions.find((entry) => entry.kind === kind)?.iconDataUrl} className={className} />;
+  if (parseExtensionTabKind(kind)?.extensionId !== WORKSPACE_APP_ID) return <AppMark iconDataUrl={peekInstalledAppsTracked()?.allTabContributions.find((entry) => entry.kind === kind)?.iconDataUrl} className={className} />;
   return <span className={cn('inline-flex size-3.5 shrink-0 items-center justify-center', className)} aria-hidden><Folder className="size-3.5" /></span>;
 });

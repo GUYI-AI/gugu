@@ -1,5 +1,5 @@
 import { RadioGroup, RadioGroupItem } from '@renderer/lib/ui/radio-group';
-import type { ExtensionVariant } from '@shared/extensions/variants';
+import type { AppVariant } from '@shared/extensions/variants';
 import type { SessionTranslate } from '../extension-consent';
 import { useTranslation } from 'react-i18next';
 import { Copy, Users, MessageSquare, CheckCircle } from '@/lib/icons';
@@ -9,7 +9,7 @@ import type { ResourceContext } from '@shared/resource-actions';
 import { compareExtensionVersions } from '@shared/extensions/manifest';
 
 /** The fields this list displays; the host remains the owner of variant state. */
-export type AppVariantRow = Pick<ExtensionVariant, 'name' | 'base' | 'dir'>;
+export type AppVariantRow = Pick<AppVariant, 'name' | 'base' | 'dir'>;
 
 export function AppVariantList({
   active,

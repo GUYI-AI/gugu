@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageState } from '@shared/browser-session-app-page';
-import { ExtensionProjections, type ProjectionSource } from './extension-projections';
-import { revokeExtensionProgramAccess } from './extension-program-access';
+import { AppProjections, type ProjectionSource } from './extension-projections';
+import { revokeAppProgramAccess } from './extension-program-access';
 import { createProjectionRemoteHost, PROJECTION_REMOTE_VIEWERS, type ProjectionRemoteSources } from './projection-remote-host';
 import { projectionRemoteEvent, setProjectionRemoteCaller, watchRemoteProjection } from './projection-remote-viewer';
 
@@ -16,7 +16,7 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
  */
 function twoComputers(overrides: Partial<ProjectionSource> = {}, admit?: (input: Parameters<ProjectionRemoteSources['connect']>[0]) => void,
   page?: ProjectionRemoteSources['page']) {
-  const resources = new ExtensionProjections(() => {});
+  const resources = new AppProjections(() => {});
   const source: ProjectionSource = { input: vi.fn(async () => {}), disconnect: vi.fn(async () => {}), refresh: vi.fn(), close: vi.fn(), ...overrides };
   const resource = resources.open(owner, source);
   const host = createProjectionRemoteHost(() => ({
@@ -52,7 +52,7 @@ async function watch(packets: ProjectionHostPacket[], id: string, version = '0.4
 
 afterEach(() => {
   setProjectionRemoteCaller(null);
-  revokeExtensionProgramAccess(owner.extensionId);
+  revokeAppProgramAccess(owner.extensionId);
 });
 
 describe('an App projection watched from another computer (#1607 node 5)', () => {

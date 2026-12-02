@@ -1,5 +1,5 @@
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
-import type { ExtensionOrigin } from './upgrade';
+import type { AppOrigin } from './upgrade';
 
 /**
  * `gugu.cloud` (31): an App's own part of the cloud, as the person signed in. The host knows one rule and nothing of what any
@@ -13,14 +13,14 @@ const invalid = (message: string) => Object.assign(new Error(message), { code: '
 const failed = (message: string) => Object.assign(new Error(message), { code: 'failed' as const });
 
 const FUNCTION_NAME = /^[a-z0-9_]+$/;
-const OWN_ID_ORIGINS: readonly (ExtensionOrigin | undefined)[] = ['market', 'preinstalled'];
+const OWN_ID_ORIGINS: readonly (AppOrigin | undefined)[] = ['market', 'preinstalled'];
 
 /** Refused here when this App has no part of the cloud at all: a folder, a chat's bundle or a fork can name itself anything. */
 function assertOwnId(app: CloudApp): void {
   if (!OWN_ID_ORIGINS.includes(app.origin)) throw denied(`gugu.cloud is for an App installed from the market; ${app.id} is not`);
 }
 
-export interface CloudApp { id: string; origin: ExtensionOrigin | undefined }
+export interface CloudApp { id: string; origin: AppOrigin | undefined }
 
 function functionOf(app: CloudApp, name: unknown): string {
   assertOwnId(app);

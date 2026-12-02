@@ -18,22 +18,22 @@ import { useToast } from '../toastContext'
 import { ListRow } from '../ui/ListRow'
 import { installPackageOf } from './sharedPackages'
 import { sharedAppPackages } from './packageReplicas'
-import { isExtensionBundle } from './summarizeExtensionBundle'
-import { useExtensionWorkspaceRevisions } from './useExtensionWorkspaceRevisions'
+import { isAppBundle } from './summarizeExtensionBundle'
+import { useAppWorkspaceRevisions } from './useExtensionWorkspaceRevisions'
 
 const log = rendererLogger('chat/extension-forward')
 
-function refreshArrivedExtensionPackage(arrival: MessageArrival, userId: string): void {
-  if (arrival.content_type !== 'attachment' || !isExtensionBundle({ fileName: arrival.preview, mimeType: '' })) return
+function refreshArrivedAppPackage(arrival: MessageArrival, userId: string): void {
+  if (arrival.content_type !== 'attachment' || !isAppBundle({ fileName: arrival.preview, mimeType: '' })) return
   void chatService.getMessageById(arrival.id, userId).then((message) => {
     const meta = message?.content_type === 'attachment' && typeof message.content === 'string' ? parseAttachmentContent(message.content, messageFileRefOf(message)) : null
-    if (!message || !meta || !isExtensionBundle(meta)) return
+    if (!message || !meta || !isAppBundle(meta)) return
     void sharedAppPackages.refresh(message.chat_id)
     if (meta.source.kind !== 'gone') void updateUnasked(installPackageOf({ source: meta.source, messageId: message.id }))
   }).catch((error: unknown) => log.error({ messageId: arrival.id, error: String(error) }, 'reading a shared App package failed'))
 }
 
-interface ExtensionForwardRequest {
+interface AppForwardRequest {
   extensionId: string
   name: string
   version: string
@@ -43,9 +43,9 @@ interface ExtensionForwardRequest {
  * #6646 「转发」 an installed extension: the chat's own forward page. Picking chats packs it and sends it to each like
  * any attachment — one upload per message, as the composer does; exporting to a file is a row on the same page.
  */
-export function ExtensionForwardHost() {
+export function AppForwardHost() {
   // The shell's other always-mounted duty for App pages: group workspace changes (hook's own note).
-  useExtensionWorkspaceRevisions()
+  useAppWorkspaceRevisions()
   const forwardTo = useForwardToChats()
   const { user } = useAuth()
   const { toast } = useToast()
@@ -57,12 +57,12 @@ export function ExtensionForwardHost() {
     if (!appsHere || !userId) return undefined
     return subscribeMessageArrivals((accountId, arrivals) => {
       if (accountId !== userId) return
-      for (const arrival of arrivals) refreshArrivedExtensionPackage(arrival, userId)
+      for (const arrival of arrivals) refreshArrivedAppPackage(arrival, userId)
     })
   }, [userId])
-  const [request, setRequest] = useState<ExtensionForwardRequest | null>(null)
+  const [request, setRequest] = useState<AppForwardRequest | null>(null)
   useEffect(() => {
-    const open = (event: Event) => setRequest((event as CustomEvent<ExtensionForwardRequest>).detail)
+    const open = (event: Event) => setRequest((event as CustomEvent<AppForwardRequest>).detail)
     window.addEventListener(UI_EVENTS.forwardExtension, open)
     return () => window.removeEventListener(UI_EVENTS.forwardExtension, open)
   }, [])

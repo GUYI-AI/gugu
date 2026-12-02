@@ -6,7 +6,7 @@ import { appIdentityOf, type Publisher } from './app-identity';
 import { declaredPermissions } from './catalog';
 import { compareExtensionVersions, type ExtensionCapability, type ExtensionManifest } from './manifest';
 import type { AttachmentSheetSource, InstalledOver } from './host-actions';
-import { replacesWithoutAsking, type ExtensionOrigin } from './upgrade';
+import { replacesWithoutAsking, type AppOrigin } from './upgrade';
 
 /**
  * An App package sent in a chat, installed on this device: whether it may, and what the person is asked first. One
@@ -84,7 +84,7 @@ export async function resolveAttachmentPackage(pkg: AttachmentPackage, reads: Pa
 /** The App of the package's id installed here, as far as the decision needs it. */
 export interface InstalledApp {
   manifest: ExtensionManifest;
-  origin: ExtensionOrigin | undefined;
+  origin: AppOrigin | undefined;
   /** Who published it, as recorded when it was installed (摩擦单 F66); null for one installed before publishers were kept. */
   publisher: Publisher | null;
   revokedPermissions: readonly string[];
@@ -96,7 +96,7 @@ export type AttachmentInstallPlan =
    * install's own word (agents and logs read it); `from` and `installedVersion` are what the card and the panel tell the
    * person, both platforms the same.
    */
-  | { kind: 'refuse'; reason: string; from: ExtensionOrigin | undefined; installedVersion: string }
+  | { kind: 'refuse'; reason: string; from: AppOrigin | undefined; installedVersion: string }
   /** Nothing to ask: the person's click on the card is the consent. */
   | { kind: 'install' }
   /**
@@ -116,7 +116,7 @@ export interface AttachmentInstallRefused {
   name: string;
   version: string;
   reason: string;
-  from: ExtensionOrigin | undefined;
+  from: AppOrigin | undefined;
   installedVersion: string;
 }
 
@@ -155,7 +155,7 @@ export function couldUpdateUnasked(publisher: string, installed: readonly Instal
  * install's own gate (`clickedPlan`), and what a card or a group's panel offers (`cardOffer`, `groupUpdateFor`), so
  * neither promises an update the install would refuse — nor stays silent about one it would make.
  */
-export function replaceableFromChat(origin: ExtensionOrigin | undefined): boolean {
+export function replaceableFromChat(origin: AppOrigin | undefined): boolean {
   return origin !== 'preinstalled';
 }
 

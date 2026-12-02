@@ -1,7 +1,7 @@
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
-import { extensionsService } from '@main/core/extensions/extensions-root';
+import { appsService } from '@main/core/extensions/extensions-root';
 import { currentAccountAccessToken } from '@main/core/extensions/account-token';
 import { appIdentityOf, appKey, type AppIdentity } from '@shared/extensions/app-identity';
 import { enablementChatOf, readEnablements, setEnablement } from '@shared/extensions/app-enablements-core';
@@ -75,9 +75,9 @@ async function placeChats(token: string, userId: string): Promise<{ chats: Place
 }
 
 /** The places an App can be given at on its row in 「App」, ticked where it is given now (none recorded here: every agent). */
-export async function appPlaces(extensionId: string): Promise<EnablePlace[]> {
+export async function appPlaces(appId: string): Promise<EnablePlace[]> {
   const { token, userId } = await me();
-  const identity = extensionsService().identityOf(extensionId);
+  const identity = appsService().identityOf(appId);
   const on = new Set<string>(identity ? hereGivenOf(identity) : [HERE_ALL]);
   if (identity) for (const row of await readEnablements(token, userId)) if (appKey(row.app) === appKey(identity)) on.add(row.chatId);
   // The project groups this machine records on the account: a workspace's or hidden project's old binding is not one.
@@ -88,7 +88,7 @@ export async function appPlaces(extensionId: string): Promise<EnablePlace[]> {
 
 /** This computer's places for an App; none recorded (installed before anyone chose) is every agent here (`hereGives`). */
 function hereGivenOf(identity: AppIdentity): string[] {
-  return extensionsService().givenHere(identity) ?? [HERE_ALL];
+  return appsService().givenHere(identity) ?? [HERE_ALL];
 }
 
 /**
@@ -120,12 +120,12 @@ export async function installGrant(
  * half is what decides here), never a failed install that can no longer be retried as a first one — and that chat is handed
  * back, for the person and the agent to be told it was not given it (null: nothing was left out).
  */
-export async function recordInstallGrant(extensionId: string, grant: InstallGrant | null): Promise<{ id: string; name: string } | null> {
+export async function recordInstallGrant(appId: string, grant: InstallGrant | null): Promise<{ id: string; name: string } | null> {
   if (!grant) return null;
-  const identity = extensionsService().identityOf(extensionId);
+  const identity = appsService().identityOf(appId);
   if (!identity) return null;
   if (grant.first) {
-    extensionsService().setGivenHere(identity, [HERE_ALL]);
+    appsService().setGivenHere(identity, [HERE_ALL]);
     return null;
   }
   try {
@@ -133,7 +133,7 @@ export async function recordInstallGrant(extensionId: string, grant: InstallGran
     await setEnablement(token, userId, grant.chat.id, identity, true);
     return null;
   } catch (error) {
-    log.warn({ extensionId, chatId: grant.chat.id, error: error instanceof Error ? error.message : String(error) }, 'installed, but the chat it was asked for was not given it');
+    log.warn({ extensionId: appId, chatId: grant.chat.id, error: error instanceof Error ? error.message : String(error) }, 'installed, but the chat it was asked for was not given it');
     return grant.chat;
   }
 }
@@ -164,11 +164,11 @@ export async function forgetAccountGrants(identity: AppIdentity): Promise<void> 
  * one chat's row added or removed. Never the whole set written back, so what another computer (or another sheet still open)
  * changed meanwhile stays (architecture I9).
  */
-export async function changeAppPlaces(extensionId: string, changes: readonly { id: string; on: boolean }[]): Promise<void> {
-  const identity = extensionsService().identityOf(extensionId);
-  if (!identity) throw new Error(`App ${extensionId} has no publisher on record here: install it again to choose which agents get it`);
+export async function changeAppPlaces(appId: string, changes: readonly { id: string; on: boolean }[]): Promise<void> {
+  const identity = appsService().identityOf(appId);
+  if (!identity) throw new Error(`App ${appId} has no publisher on record here: install it again to choose which agents get it`);
   const here = changes.filter((change) => isHerePlace(change.id));
-  if (here.length) extensionsService().setGivenHere(identity, here.at(-1)!.on ? [HERE_ALL] : []);
+  if (here.length) appsService().setGivenHere(identity, here.at(-1)!.on ? [HERE_ALL] : []);
   const chats = changes.filter((change) => !isHerePlace(change.id));
   if (!chats.length) return;
   const { token, userId } = await me();

@@ -11,7 +11,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { groupRulesVersion, memoryGroupRulesLedger } from '../../../../packages/core/src/local/agent/groupRulesDelivery'
-import { registerGuguExtensionTools } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
+import { registerGuguAppTools } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
 import { registerGuguSessionTools, SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
 vi.mock('node:fs/promises', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()
@@ -3076,7 +3076,7 @@ describe('MCP 工具对外声明的入参 schema', () => {
   test('all MCP input schemas forbid agent-owned message identifiers while allowing source references', async () => {
     const server = createGuguImServer({})
     registerGuguSessionTools(server, undefined, passThrough)
-    registerGuguExtensionTools(server, undefined, passThrough)
+    registerGuguAppTools(server, undefined, passThrough)
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
     const client = new Client({ name: 'message-id-schema-probe', version: '1' })
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)])

@@ -55,7 +55,7 @@ vi.mock('electron', () => ({
 
 const granted = vi.hoisted(() => ({ caps: new Set<string>(['files:write']) }));
 vi.mock('@main/core/extensions/extensions-root', () => ({
-  extensionsService: () => ({ hasCapability: (_id: string, cap: string) => granted.caps.has(cap) }),
+  appsService: () => ({ hasCapability: (_id: string, cap: string) => granted.caps.has(cap) }),
 }));
 // An unsigned token is enough: main only reads `sub` / `exp` from it; the fake service does not verify.
 const token = vi.hoisted(() => {
@@ -99,14 +99,14 @@ const { fileSync } = await import('./file-sync');
 
 let nextId = 100;
 /** A page: its webContents, the port main posted to it, and what it has been told. */
-function openPage(extensionId = 'l3-probe') {
+function openPage(appId = 'l3-probe') {
   const id = nextId++;
   const contents = Object.assign(new EventEmitter(), {
     isDestroyed: () => false,
     postMessage: (_channel: string, _msg: unknown, ports: FakePort[]) => pagePorts.set(id, ports[0]),
   });
   contentsById.set(id, contents);
-  const page = fileSync.pageFor(id, extensionId);
+  const page = fileSync.pageFor(id, appId);
   const port = pagePorts.get(id) as FakePort;
   const told: SyncToPage[] = [];
   const frames: Uint8Array[] = [];

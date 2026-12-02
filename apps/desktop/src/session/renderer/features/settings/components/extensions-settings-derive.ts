@@ -9,15 +9,15 @@ import type { InstalledApps } from '@renderer/features/extensions/installed-exte
 import type { MarketShelfFull } from '@renderer/features/extensions/market-replicas';
 import { appLifecycle } from '@renderer/features/extensions/panel/app-lifecycle';
 import type { AppLifecycle } from '@renderer/features/extensions/panel/app-lifecycle-button';
-import type { ExtensionDetailSubject } from '@renderer/features/extensions/panel/app-product-page';
+import type { AppDetailSubject } from '@renderer/features/extensions/panel/app-product-page';
 import type { DesktopMarketShelf } from '@renderer/features/extensions/panel/desktop-extension-market';
 import type { InstalledRowNotice } from '@renderer/features/extensions/panel/installed-extension-row';
 import type { LibraryRemoteDevice } from '@renderer/features/library/library-host';
 import type { SessionTranslate } from '@renderer/localization/use-session-messages';
-import { matchesExtensionQuery } from '@shared/extensions/catalog';
+import { matchesAppQuery } from '@shared/extensions/catalog';
 import type { MarketListItem, MarketUpdatesSummary } from '@shared/extensions/market';
 import { compareExtensionVersions, type ExtensionManifest } from '@shared/extensions/manifest';
-import type { ExtensionOrigin } from '@shared/extensions/upgrade';
+import type { AppOrigin } from '@shared/extensions/upgrade';
 
 /** 清单上的一条:manifest 画卡片,ref 说装的时候装哪一版,cloud 是清单上那一版的其余
  *  (版本、兼容、弃用、图标、更新说明、代码在哪,#5410)。 */
@@ -52,7 +52,7 @@ export function marketStaleTime(iso: string, locale: string): string {
 
 
 /** Which page of an App is open, and the one the back button returns to. */
-export type MarketSubject = Omit<ExtensionDetailSubject, 'installedVersion'>;
+export type MarketSubject = Omit<AppDetailSubject, 'installedVersion'>;
 /** The App page drawn, from the location's `detail` once settled (use-app-detail-request). */
 export type AppDetail =
   | { page: 'market'; subject: MarketSubject }
@@ -182,12 +182,12 @@ export function appResourceOf(remote: LibraryRemoteDevice | null, updates: Marke
 /** The installed Apps the search matches, by name. */
 export function installedRowsOf(apps: Pick<InstalledApps, 'manifests'> | null, query: string): ExtensionManifest[] {
   return (apps ? apps.manifests : [])
-    .filter((manifest) => matchesExtensionQuery(manifest, query))
+    .filter((manifest) => matchesAppQuery(manifest, query))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The shelf the market draws: loading while the pages in hand are for another query than the one typed. */
-export function extensionShelfOf(shelf: ShelfState, debouncedQuery: string): ShelfState {
+export function appShelfOf(shelf: ShelfState, debouncedQuery: string): ShelfState {
   return shelf.status === 'ready' && shelf.query !== debouncedQuery
     ? { status: 'loading' }
     : shelf;
@@ -218,6 +218,6 @@ export function productSubjectOf(marketRows: ShelfItem[], detail: Extract<AppDet
 }
 
 // 「在市场查看」 and the versions: a market App not said to be gone (the market's word not known yet: not gone).
-export function isInMarket(origin: ExtensionOrigin | undefined, updates: MarketUpdatesSummary | null, extensionId: string): boolean {
+export function isInMarket(origin: AppOrigin | undefined, updates: MarketUpdatesSummary | null, extensionId: string): boolean {
   return (origin === 'market' || origin === 'fork') && !updates?.gone?.includes(extensionId);
 }

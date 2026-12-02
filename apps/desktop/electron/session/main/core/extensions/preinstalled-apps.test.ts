@@ -8,7 +8,7 @@ import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere', getPath: () => '/nowhere' } }));
 vi.mock('@main/lib/logger', () => ({ log: { error: vi.fn(), warn: vi.fn(), debug: vi.fn(), info: vi.fn() } }));
 
-const { ExtensionsService } = await import('./extensions-service');
+const { AppsService: ExtensionsService } = await import('./extensions-service');
 const { ensurePreinstalledApps } = await import('./preinstalled-apps');
 const { log } = await import('@main/lib/logger');
 

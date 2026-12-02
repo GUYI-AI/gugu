@@ -4,7 +4,7 @@ import {
   projectionFrame, projectionViewerPacket, isProjectionRelease,
   type ProjectionFrame, type ProjectionInput, type ProjectionInputOutcome,
 } from '@shared/extensions/projection-protocol';
-import { openExtensionProgramAccess } from './extension-program-access';
+import { openAppProgramAccess } from './extension-program-access';
 import { ProjectionViewer, type ProjectionConnection } from './projection-viewer';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { projectionPresentation, sameProjectionPicture, type ProjectionPresentation } from '@shared/extensions/projection-presentation';
@@ -45,7 +45,7 @@ type Resource = {
 const same = (a: ProjectionPrincipal, b: ProjectionPrincipal) => a.extensionId === b.extensionId && a.sessionId === b.sessionId;
 
 /** Generic picture/input resources. This registry neither finds native windows nor implements a driver. */
-export class ExtensionProjections {
+export class AppProjections {
   private readonly resources = new Map<string, Resource>();
 
   constructor(private readonly authorize: (principal: ProjectionPrincipal) => void) {}
@@ -56,7 +56,7 @@ export class ExtensionProjections {
     if (!principal.extensionId || !principal.sessionId) throw new Error('Projection needs an App and a session');
     this.authorize(principal);
     // Register before capture starts: revoking while startup is pending cannot leave an unowned resource.
-    const access = openExtensionProgramAccess(principal.extensionId, parent);
+    const access = openAppProgramAccess(principal.extensionId, parent);
     const controller = new AbortController();
     const id = randomUUID();
     const resource: Resource = {

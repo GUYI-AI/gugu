@@ -3,7 +3,7 @@ import { anySignal } from '@gugu/core/shared/anySignal';
 import { appSurfaceOptionsSchema, appSurfaceUpdateSchema, type AppSurfaceOptions, type AppSurfaceUpdate, type AppSurfaceEvent } from '@shared/extensions/app-surface';
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import type { BridgeCaller } from './extension-bridge';
-import { openExtensionProgramAccess } from './extension-program-access';
+import { openAppProgramAccess } from './extension-program-access';
 import { ownProgramResource } from './program-resource-lifetime';
 
 interface AppSurfaceNative {
@@ -14,15 +14,15 @@ interface AppSurfaceNative {
   close(): void;
 }
 type Surface = { id: string; caller: BridgeCaller; sessionId: string; projectId?: string; options: AppSurfaceOptions;
-  access: ReturnType<typeof openExtensionProgramAccess>; controller: AbortController; native?: AppSurfaceNative;
+  access: ReturnType<typeof openAppProgramAccess>; controller: AbortController; native?: AppSurfaceNative;
   release(): void; off(): void; closed: boolean; preparing: boolean; opening?: Promise<void> };
 
 /** Presentation only. Creation replies before native loading; no action can depend on a shown window. */
-export class ExtensionAppSurfaces {
+export class InstalledAppSurfaces {
   private readonly surfaces = new Map<string, Surface>();
   private readonly sessions = new Map<string, number>();
   private readonly deletedProjects = new Set<string>();
-  constructor(private readonly authorize: (extensionId: string) => void,
+  constructor(private readonly authorize: (appId: string) => void,
     private readonly projectOf: (sessionId: string) => Promise<string>,
     private readonly create: (input: { id: string; extensionId: string; sessionId: string; options: AppSurfaceOptions;
       signal: AbortSignal; closed(reason: string): void }) => Promise<AppSurfaceNative>,
@@ -49,7 +49,7 @@ export class ExtensionAppSurfaces {
   open(caller: BridgeCaller, args: unknown): { id: string; shown: false } {
     const sessionId = this.from(caller), options = appSurfaceOptionsSchema.parse(args);
     if ([...this.surfaces.values()].filter(surface => surface.caller.pageId === caller.pageId).length >= 16) throw new Error('Too many App surfaces');
-    const access = openExtensionProgramAccess(caller.extensionId), controller = new AbortController();
+    const access = openAppProgramAccess(caller.extensionId), controller = new AbortController();
     const surface: Surface = { id: randomUUID(), caller, sessionId, options, access, controller, closed: false, preparing: true, release: () => {}, off: () => {} };
     const epoch = this.sessions.get(sessionId) ?? 0;
     this.surfaces.set(surface.id, surface);

@@ -4,17 +4,17 @@ import { claimBeforeRequest, releaseBeforeRequest } from '@main/core/shared/befo
 import { session, webContents, type Session } from 'electron';
 import { log } from '@main/lib/logger';
 import { applyEmbeddedPagePermissions } from '@main/core/shared/embedded-page-permissions';
-import { extensionPartition } from '@shared/extensions/partition';
+import { appPartition } from '@shared/extensions/partition';
 import {
-  applyExtensionCorsGrant,
-  decideExtensionRequest,
-  extensionCorsRequest,
-  type ExtensionCorsRequest,
+  applyAppCorsGrant,
+  decideAppRequest,
+  appCorsRequest,
+  type AppCorsRequest,
 } from './extension-network-policy';
 import {
-  setupExtensionProtocol,
-  teardownExtensionProtocol,
-  type ExtensionBundle,
+  setupAppProtocol,
+  teardownAppProtocol,
+  type AppBundle,
 } from './extension-protocol';
 
 /**
@@ -25,7 +25,7 @@ import {
  * Refs #2374.
  */
 
-type ConfiguredExtension = {
+type ConfiguredApp = {
   session: Session;
   /**
    * Replaced whenever the extension is reinstalled, upgraded, or its grants
@@ -33,17 +33,17 @@ type ConfiguredExtension = {
    * session that outlives one version does not keep enforcing that version's
    * rules or serving its files.
    */
-  bundle: ExtensionBundle;
+  bundle: AppBundle;
 };
 
-const configured = new Map<string, ConfiguredExtension>();
+const configured = new Map<string, ConfiguredApp>();
 
 /**
  * Returns the session for an extension, hardening it exactly once per
  * partition. Call again after its granted hosts change: the new list replaces
  * the old one on the live session.
  */
-export function configureExtensionSession(bundle: ExtensionBundle): Session {
+export function configureAppSession(bundle: AppBundle): Session {
   const { extensionId } = bundle;
   const existing = configured.get(extensionId);
   if (existing) {
@@ -51,17 +51,17 @@ export function configureExtensionSession(bundle: ExtensionBundle): Session {
     return existing.session;
   }
 
-  const partition = extensionPartition(extensionId);
+  const partition = appPartition(extensionId);
   const ses = session.fromPartition(partition);
-  const entry: ConfiguredExtension = { session: ses, bundle };
+  const entry: ConfiguredApp = { session: ses, bundle };
   configured.set(extensionId, entry);
 
   // Serving the bundle is per-session: a handler on the default session would
   // never be consulted by a webview running on this partition.
-  setupExtensionProtocol(ses, () => entry.bundle);
+  setupAppProtocol(ses, () => entry.bundle);
 
   claimBeforeRequest(ses, 'extension-session', (details, callback) => {
-    const decision = decideExtensionRequest(details.url, entry.bundle.networkHosts, entry.bundle.declaredHosts);
+    const decision = decideAppRequest(details.url, entry.bundle.networkHosts, entry.bundle.declaredHosts);
     if (decision.allowed) {
       callback({ cancel: false });
       return;
@@ -74,10 +74,10 @@ export function configureExtensionSession(bundle: ExtensionBundle): Session {
     callback({ cancel: true });
   });
 
-  const corsRequests = new Map<number, ExtensionCorsRequest>();
+  const corsRequests = new Map<number, AppCorsRequest>();
 
   ses.webRequest.onBeforeSendHeaders((details, callback) => {
-    const corsRequest = extensionCorsRequest(details.requestHeaders, extensionId);
+    const corsRequest = appCorsRequest(details.requestHeaders, extensionId);
     if (corsRequest) corsRequests.set(details.id, corsRequest);
     else corsRequests.delete(details.id);
     callback({ requestHeaders: details.requestHeaders });
@@ -90,7 +90,7 @@ export function configureExtensionSession(bundle: ExtensionBundle): Session {
       callback({ responseHeaders: details.responseHeaders });
       return;
     }
-    callback({ responseHeaders: applyExtensionCorsGrant(details.responseHeaders, corsRequest) });
+    callback({ responseHeaders: applyAppCorsGrant(details.responseHeaders, corsRequest) });
   });
 
   ses.webRequest.onCompleted((details) => corsRequests.delete(details.id));
@@ -104,7 +104,7 @@ export function configureExtensionSession(bundle: ExtensionBundle): Session {
 }
 
 /** Partitions hardened in this run — the attach gate admits no others. */
-export function configuredExtensionIds(): ReadonlySet<string> {
+export function configuredAppIds(): ReadonlySet<string> {
   return new Set(configured.keys());
 }
 
@@ -113,9 +113,9 @@ export function configuredExtensionIds(): ReadonlySet<string> {
  * URL: a webContents reports its session the moment it attaches, while its URL
  * may still be empty that early.
  */
-export function extensionIdForSession(candidate: Session): string | null {
-  for (const [extensionId, entry] of configured) {
-    if (entry.session === candidate) return extensionId;
+export function appIdForSession(candidate: Session): string | null {
+  for (const [appId, entry] of configured) {
+    if (entry.session === candidate) return appId;
   }
   return null;
 }
@@ -125,15 +125,15 @@ export function extensionIdForSession(candidate: Session): string | null {
  * leaving its cookies and localStorage behind would mean a reinstall silently
  * inherits state the user believed they had removed.
  */
-export async function clearExtensionSessionData(extensionId: string): Promise<void> {
-  const entry = configured.get(extensionId);
-  const ses = entry?.session ?? session.fromPartition(extensionPartition(extensionId));
-  configured.delete(extensionId);
+export async function clearAppSessionData(appId: string): Promise<void> {
+  const entry = configured.get(appId);
+  const ses = entry?.session ?? session.fromPartition(appPartition(appId));
+  configured.delete(appId);
   // The session object outlives this call — fromPartition hands the same one
   // back on reinstall — so the handler has to come off with the entry it reads.
   // Left registered, it would keep serving the uninstalled bundle's directory
   // and CSP to whatever gets installed next.
-  teardownExtensionProtocol(ses);
+  teardownAppProtocol(ses);
   releaseBeforeRequest(ses);
   await ses.clearStorageData();
   await ses.clearCache();
@@ -146,8 +146,8 @@ const SESSION_SAVED = ['Local Storage', 'IndexedDB', 'File System', 'Service Wor
 const SESSION_EMPTY_BYTES = 4096;
 
 /** What an App keeps in browser storage (localStorage, IndexedDB and the like), in bytes. */
-export async function extensionSessionBytes(extensionId: string): Promise<number> {
-  const folder = (configured.get(extensionId)?.session ?? session.fromPartition(extensionPartition(extensionId))).getStoragePath();
+export async function appSessionBytes(appId: string): Promise<number> {
+  const folder = (configured.get(appId)?.session ?? session.fromPartition(appPartition(appId))).getStoragePath();
   if (!folder) return 0;
   const sizes = await Promise.all(SESSION_SAVED.map((name) => folderBytes(path.join(folder, name))));
   const total = sizes.reduce((sum, size) => sum + size, 0);
@@ -159,8 +159,8 @@ export async function extensionSessionBytes(extensionId: string): Promise<number
  * a message) leaves before the storage goes and comes back after: left running, or only reloaded afterwards, it wrote what it held in
  * memory straight back (6 of 6 on a real card). Uninstalling is `clearExtensionSessionData`.
  */
-export async function clearExtensionStorage(extensionId: string): Promise<void> {
-  const ses = configured.get(extensionId)?.session ?? session.fromPartition(extensionPartition(extensionId));
+export async function clearAppStorage(appId: string): Promise<void> {
+  const ses = configured.get(appId)?.session ?? session.fromPartition(appPartition(appId));
   const pages = webContents.getAllWebContents().filter((contents) => contents.session === ses && !contents.isDestroyed()).map((contents) => ({ contents, url: contents.getURL() }));
   await Promise.all(pages.map(({ contents }) => contents.loadURL('about:blank')));
   try {
@@ -172,8 +172,8 @@ export async function clearExtensionStorage(extensionId: string): Promise<void> 
 }
 
 /** Whether this extension's session was hardened in this run. */
-export function isExtensionSessionConfigured(extensionId: string): boolean {
-  return configured.has(extensionId);
+export function isAppSessionConfigured(appId: string): boolean {
+  return configured.has(appId);
 }
 
 /**
@@ -186,8 +186,8 @@ export function isExtensionSessionConfigured(extensionId: string): boolean {
  * design exists to avoid. Reloading is what makes the two agree again; the
  * surface has to re-render anyway, since what it was reading just went away.
  */
-export function reloadExtensionSurfaces(extensionId: string): void {
-  const entry = configured.get(extensionId);
+export function reloadAppSurfaces(appId: string): void {
+  const entry = configured.get(appId);
   if (!entry) return;
   for (const contents of webContents.getAllWebContents()) {
     if (contents.session !== entry.session || contents.isDestroyed()) continue;

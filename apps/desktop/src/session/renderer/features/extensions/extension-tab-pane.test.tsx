@@ -2,7 +2,7 @@
 import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ExtensionTabPane } from './extension-tab-pane';
+import { AppTabPane } from './extension-tab-pane';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -18,13 +18,13 @@ const h = vi.hoisted(() => ({
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { extensions: h } }));
 vi.mock('@/lib/sessionConversation', () => ({ useSessionConversation: () => null, useSessionProjectChat: () => null }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
-vi.mock('./extension-tab-toolbar', () => ({ ExtensionTabToolbar: () => null }));
+vi.mock('./extension-tab-toolbar', () => ({ AppTabToolbar: () => null }));
 
 let root: Root;
 let host: HTMLDivElement;
 
 const pane = (tabId: string, filePath: string) => (
-  <ExtensionTabPane extensionId="app" tabKind="app.file" sessionId="task" tabId={tabId} filePath={filePath} />
+  <AppTabPane extensionId="app" tabKind="app.file" sessionId="task" tabId={tabId} filePath={filePath} />
 );
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 type Guest = HTMLElement & { getWebContentsId: () => number; setZoomFactor: (factor: number) => void };
@@ -66,13 +66,13 @@ it('moves the loaded page to the file of the tab it now draws', async () => {
 it('ignores a previous contribution when its activation finishes after the current contribution', async () => {
   const old = Promise.withResolvers<Awaited<ReturnType<typeof h.activate>>>();
   h.activate.mockReturnValueOnce(old.promise);
-  const props = { extensionId: 'app', sessionId: 'task', tabId: 'tab' } satisfies Omit<ComponentProps<typeof ExtensionTabPane>, 'tabKind'>;
-  await act(async () => root.render(<ExtensionTabPane {...props} tabKind="app.old" />));
+  const props = { extensionId: 'app', sessionId: 'task', tabId: 'tab' } satisfies Omit<ComponentProps<typeof AppTabPane>, 'tabKind'>;
+  await act(async () => root.render(<AppTabPane {...props} tabKind="app.old" />));
   expect(host.textContent).toBe('extensions.preparing');
   expect(host.querySelector('webview')).toBeNull();
 
   h.activate.mockResolvedValueOnce({ success: true, data: { partition: 'persist:new', entryUrl: 'gugu-ext://app/new.html' } });
-  await act(async () => root.render(<ExtensionTabPane {...props} tabKind="app.current" />));
+  await act(async () => root.render(<AppTabPane {...props} tabKind="app.current" />));
   const current = host.querySelector('webview');
   expect(current?.getAttribute('src')).toBe('gugu-ext://app/new.html');
 

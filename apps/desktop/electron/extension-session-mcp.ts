@@ -1,13 +1,13 @@
 import { existsSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
-import { readExtensionSkills } from './sessionpage/host-api/skill-folders'
+import { readAppSkills } from './sessionpage/host-api/skill-folders'
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import type { AcpMcpServer } from './acp-engine-utils'
-import type { ExtensionProgram } from './sessionpage/host-api/extensions'
+import type { AppProgram } from './sessionpage/host-api/extensions'
 import { resolvesInside } from '@shared/extensions/path-containment'
 import { hostProgramLine, isConfinedToolProgram, programName, type ExtensionManifest } from '@shared/extensions/manifest'
 
-export { extensionServerName, readExtensionSkills } from './sessionpage/host-api/skill-folders'
+export { appServerName, readAppSkills } from './sessionpage/host-api/skill-folders'
 
 /**
  * What installed extensions give every agent session: their own MCP programs (and skills,
@@ -19,7 +19,7 @@ export { extensionServerName, readExtensionSkills } from './sessionpage/host-api
  * skills sessions read. Kept pure so every rule below is testable without Electron.
  */
 
-export interface ExtensionAgentContribution {
+export interface AppAgentContribution {
   extensionId: string
   apiVersion?: number
   networkHosts?: readonly string[]
@@ -47,24 +47,24 @@ export interface ExtensionAgentContribution {
 }
 
 /** An App that gives this session programs or skills, as `<gugu_apps>` names it: one line, its instructions in full. */
-export interface ExtensionAgentApp {
+export interface AgentAppContribution {
   extensionId: string
   name: string
   instructions: string
 }
 
-export interface ExtensionSessionMcp {
+export interface AppSessionMcp {
   /** One gateway entry per program (extension-gateway.ts). */
   servers: AcpMcpServer[]
   skills: ExtensionSkill[]
   /** The Apps whose programs or skills reach this session (in D-30 scope), named once at the opening. */
-  apps: ExtensionAgentApp[]
+  apps: AgentAppContribution[]
   /** Which extension each program in `servers` came from, by the name the session knows it under. */
   origins: { name: string; extensionId: string }[]
 }
 
-export function extensionAgentPrograms(
-  contributions: readonly ExtensionAgentContribution[],
+export function appAgentPrograms(
+  contributions: readonly AppAgentContribution[],
   host: {
     /** The program that runs `node` scripts: gugu's own runtime, so nobody has to install Node. */
     nodeExecutable: string
@@ -75,8 +75,8 @@ export function extensionAgentPrograms(
     /** Say, loudly, what was left out of the session and why. */
     onProblem: (message: string) => void
   },
-): { programs: ExtensionProgram[]; skills: ExtensionSkill[] } {
-  const programs: ExtensionProgram[] = []
+): { programs: AppProgram[]; skills: ExtensionSkill[] } {
+  const programs: AppProgram[] = []
   const skills: ExtensionSkill[] = []
   for (const contribution of contributions) {
     if (contribution.settingsInvalid) {
@@ -84,7 +84,7 @@ export function extensionAgentPrograms(
       continue
     }
     // 一份 skill 写坏了只丢它自己,文件夹读不了丢这个扩展的全部,都由 readExtensionSkills 说出来、❌ 抛 —— 会话永远要能开。
-    if (contribution.skillsDir) skills.push(...readExtensionSkills(contribution.extensionId, contribution.skillsDir, host.onProblem))
+    if (contribution.skillsDir) skills.push(...readAppSkills(contribution.extensionId, contribution.skillsDir, host.onProblem))
     for (const server of contribution.servers) {
       const name = programName(server, contribution.extensionId)
       if ('host' in server) {
@@ -161,11 +161,11 @@ export function extensionAgentPrograms(
  * D-30 scope is the caller's (the same `inScope` the catalog uses).
  */
 export function agentAppsOf(
-  contributions: readonly ExtensionAgentContribution[],
-  programs: readonly ExtensionProgram[],
-): ExtensionAgentApp[] {
+  contributions: readonly AppAgentContribution[],
+  programs: readonly AppProgram[],
+): AgentAppContribution[] {
   const running = new Set(programs.filter((program) => !program.outdated).map((program) => program.extensionId))
-  return contributions.flatMap(({ extensionId, name, instructions, skillsDir }): ExtensionAgentApp[] => {
+  return contributions.flatMap(({ extensionId, name, instructions, skillsDir }): AgentAppContribution[] => {
     if (instructions === undefined || (!running.has(extensionId) && skillsDir === null)) return []
     return [{ extensionId, name, instructions }]
   })

@@ -14,7 +14,7 @@ vi.mock('@/store/devicesCache', () => ({
 
 const {
   MARKET_REOPEN_MIN_MS, takenBack, marketStaleTime, appDetailId, installedPlaceOf, marketSearchArgs, shelfStateOf, subjectIn,
-  appDetailOf, canLoadMoreOf, detailIdOf, isOnRail, noticeOf, lifecycleFor, appResourceOf, installedRowsOf, extensionShelfOf,
+  appDetailOf, canLoadMoreOf, detailIdOf, isOnRail, noticeOf, lifecycleFor, appResourceOf, installedRowsOf, appShelfOf: extensionShelfOf,
   marketRowsOf, searchPlaceholderOf, pendingPermissionsIn, productSubjectOf, isInMarket,
 } = await import('./extensions-settings-derive');
 

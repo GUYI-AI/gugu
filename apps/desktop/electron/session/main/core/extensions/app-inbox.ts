@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { appInboxUnreadRow, type AppInboxPort, type AppInboxRow } from '@gugu/core/local/agent/appInbox';
 import { log } from '@main/lib/logger';
-import { extensionPrograms } from './extension-programs';
+import { appProgramRegistry } from './extension-programs';
 
 /**
  * Apps as a source of the agent inbox (`@gugu/core/local/agent/appInbox`): the reader's questions, asked of the App's own
@@ -37,18 +37,18 @@ function remember(source: string): void {
 }
 
 async function callInboxTool(source: string, name: string, args: Record<string, unknown>): Promise<unknown> {
-  const result = await extensionPrograms.callFromPage(source, { server: source, name, arguments: args, from: {} });
+  const result = await appProgramRegistry.callFromPage(source, { server: source, name, arguments: args, from: {} });
   const text = result.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n');
   if (result.isError) throw new Error(`${source} ${name}: ${text}`);
   return text ? JSON.parse(text) : null;
 }
 
 async function refusal(source: string): Promise<string | null> {
-  const refused = extensionPrograms.agentToolsRefusal(source);
+  const refused = appProgramRegistry.agentToolsRefusal(source);
   if (refused) return refused;
-  const program = extensionPrograms.installed().find((candidate) => candidate.extensionId === source && candidate.server === source);
+  const program = appProgramRegistry.installed().find((candidate) => candidate.extensionId === source && candidate.server === source);
   if (!program) return `${source} has no tools module`;
-  const tools = await extensionPrograms.tools(program);
+  const tools = await appProgramRegistry.tools(program);
   return tools.some((tool) => tool.name === 'inbox_pull') ? null : `${source} takes no agent deliveries in this version`;
 }
 

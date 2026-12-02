@@ -49,7 +49,7 @@ vi.mock('@renderer/lib/ipc', () => ({
 }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn(), useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ useShowModal: () => vi.fn() }));
-vi.mock('@renderer/features/extensions/register-extension-tabs', () => ({ registerInstalledExtensionTabs: vi.fn() }));
+vi.mock('@renderer/features/extensions/register-extension-tabs', () => ({ registerInstalledAppTabs: vi.fn() }));
 vi.mock('@renderer/features/extensions/panel/app-given-section', () => ({ AppGivenSection: () => null }));
 vi.mock('@renderer/features/library/library-host', async () => ({
   useLibraryHost: () => ({
@@ -59,7 +59,7 @@ vi.mock('@renderer/features/library/library-host', async () => ({
 }));
 
 const { SessionLocalizationProvider } = await import('@renderer/localization/localization-provider');
-const { ExtensionsSettingsCard } = await import('./ExtensionsSettingsCard');
+const { AppsSettingsCard: ExtensionsSettingsCard } = await import('./ExtensionsSettingsCard');
 const { appState } = await import('@renderer/lib/stores/app-state');
 const { openAppsLocation } = await import('@renderer/features/apps/apps-location');
 

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { EXTENSION_API_VERSION, parseExtensionManifest } from '@shared/extensions/manifest';
 import { callRefusal } from '@shared/extensions/bridge-protocol';
-import { ExtensionsService } from './extensions-service';
+import { AppsService } from './extensions-service';
 
 const OWNER = '11000000-0000-4000-8000-000000000001';
 const OTHER = '22000000-0000-4000-8000-000000000002';
@@ -23,7 +23,7 @@ function fixture() {
   const source = path.join(root, 'source'); mkdirSync(source);
   writeFileSync(path.join(source, 'index.html'), '<p>Unread reader</p>');
   const installed = path.join(root, 'installed');
-  const service = new ExtensionsService(installed);
+  const service = new AppsService(installed);
   const install = (value = manifest(), publisher = OWNER) => {
     writeFileSync(path.join(source, 'manifest.json'), JSON.stringify(value));
     service.installFromDirectory(source, service.inspectDirectory(source).manifestDigest, 'folder', { id: publisher });
@@ -50,7 +50,7 @@ describe('one-conversation unread permission boundary', () => {
     service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
     const binding = service.conversationUnreadBinding(OWNER, ID, 'main');
     expect(binding?.chatId).toBe(CHAT);
-    expect(new ExtensionsService(installed).conversationUnreadBinding(OWNER, ID, 'main')).toEqual(binding);
+    expect(new AppsService(installed).conversationUnreadBinding(OWNER, ID, 'main')).toEqual(binding);
     expect(service.conversationUnreadBinding(OTHER, ID, 'main')).toBeNull();
     expect(() => service.conversationUnreadBinding(OWNER, ID, 'other')).toThrow();
     expect(service.hasCapability(ID, 'chat:read')).toBe(false);
@@ -59,7 +59,7 @@ describe('one-conversation unread permission boundary', () => {
 
   it('refuses actual content, other-chat content, chat enumeration and Agent control at the shared bridge door', () => {
     const { service } = fixture(); service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
-    const caller = { kind: 'page' as const, gesture: true, widget: false, has: (word: Parameters<ExtensionsService['hasCapability']>[1]) => service.hasCapability(ID, word) };
+    const caller = { kind: 'page' as const, gesture: true, widget: false, has: (word: Parameters<AppsService['hasCapability']>[1]) => service.hasCapability(ID, word) };
     expect(callRefusal('bindingsGet', { name: 'main' }, caller)).toBeNull();
     for (const [verb, args] of [
       ['messagesHistory', { chat: CHAT }], ['messagesHistory', { chat: OTHER }],
@@ -218,7 +218,7 @@ describe('the bound conversation\'s files and draft (#1927, API 40)', () => {
 
   it('at the shared door: files need chat:files, a bound draft needs chat:draft and a gesture; nothing else opens', () => {
     const { service } = boundFixture(); service.setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
-    const has = (word: Parameters<ExtensionsService['hasCapability']>[1]) => service.hasCapability(ID, word);
+    const has = (word: Parameters<AppsService['hasCapability']>[1]) => service.hasCapability(ID, word);
     const page = (gesture = true) => ({ kind: 'page' as const, gesture, widget: false, has });
     const draft = { text: 'Ask about today', draft: true, to: { binding: 'main' } };
     expect(callRefusal('bindingsList', { name: 'main' }, page())).toBeNull();
@@ -346,7 +346,7 @@ describe('the bound conversation beside the App\'s page (#1925, API 41)', () => 
 
   it('at the shared door: surface and setPanel need chat:surface, are a page\'s, and open nothing else', () => {
     const { service, install } = fixture(); install(surfaceManifest());
-    const has = (word: Parameters<ExtensionsService['hasCapability']>[1]) => service.hasCapability(ID, word);
+    const has = (word: Parameters<AppsService['hasCapability']>[1]) => service.hasCapability(ID, word);
     const page = { kind: 'page' as const, gesture: false, widget: false, has };
     expect(callRefusal('bindingsSurface', { name: 'main' }, page)).toBeNull();
     expect(callRefusal('bindingsSurfacePanel', { name: 'main', collapsed: true }, page)).toBeNull();

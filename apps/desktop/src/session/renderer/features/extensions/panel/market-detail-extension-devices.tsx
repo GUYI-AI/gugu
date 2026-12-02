@@ -2,7 +2,7 @@ import { observer } from 'mobx-react-lite';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { refreshTag } from '@/lib/replica';
 import { INSTALLED } from '../extensions-api';
-import { installedExtensions } from '../installed-extensions';
+import { installedApps } from '../installed-extensions';
 import { marketEntry, marketVersionHistory } from '../market-replicas';
 import { compareExtensionVersions } from '@shared/extensions/manifest';
 import { marketCompatText, type MarketListItem } from '@shared/extensions/market';
@@ -11,18 +11,18 @@ import { useConfirmMarketInstall } from './market-detail-install';
 import { commitMarketInstall, prepareMarketInstall } from './market-extension-install-rpc';
 
 /** What a device has and is offered, through that host's installed list, market entry and version history. */
-async function readApplicationOnDevice(hostKey: string, extensionId: string) {
-  const [inventory, offered] = await Promise.all([installedExtensions.fetch(hostKey), marketEntry.fetch(hostKey, extensionId)]);
-  const installed = inventory.extensions.find((entry) => entry.id === extensionId);
-  const preinstalled = inventory.origins?.[extensionId] === 'preinstalled';
+async function readApplicationOnDevice(hostKey: string, appId: string) {
+  const [inventory, offered] = await Promise.all([installedApps.fetch(hostKey), marketEntry.fetch(hostKey, appId)]);
+  const installed = inventory.extensions.find((entry) => entry.id === appId);
+  const preinstalled = inventory.origins?.[appId] === 'preinstalled';
   const missedVersion = offered?.cloud.newerNeedsApp;
   const blockedByVersion = missedVersion && (!installed || compareExtensionVersions(missedVersion, installed.version) > 0);
-  const versions = blockedByVersion ? await marketVersionHistory.fetch(hostKey, extensionId).catch(() => null) : null;
+  const versions = blockedByVersion ? await marketVersionHistory.fetch(hostKey, appId).catch(() => null) : null;
   const blockedRelease = versions?.find((entry) => entry.version === missedVersion);
   return { installed, preinstalled, offered, missedVersion: blockedByVersion ? missedVersion : null, blockedRelease };
 }
 
-export const MarketExtensionDevices = observer(function MarketExtensionDevices({ item }: { item: MarketListItem }) {
+export const MarketAppDevices = observer(function MarketAppDevices({ item }: { item: MarketListItem }) {
   const { translate } = useSessionMessages();
   const confirm = useConfirmMarketInstall(item.cloud.version);
   const id = item.manifest.id;

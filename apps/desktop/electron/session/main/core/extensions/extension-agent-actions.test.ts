@@ -1,6 +1,6 @@
 import { EXTENSION_API_VERSION, parseExtensionManifest } from '@shared/extensions/manifest';
 import { consentPrompt } from '@renderer/features/extensions/extension-consent';
-import type { ExtensionInstallConsentRequest } from '@shared/extensions/host-actions';
+import type { AppInstallConsentRequest } from '@shared/extensions/host-actions';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -27,7 +27,7 @@ const setAutoUpdate = vi.fn();
 const olderInterface = vi.fn();
 const disclosure = vi.fn((_id: string) => 'progressive');
 const installAttachment = vi.hoisted(() => vi.fn());
-vi.mock('./extension-attachment-install', () => ({ installExtensionFromAttachment: installAttachment }));
+vi.mock('./extension-attachment-install', () => ({ installAppFromAttachment: installAttachment }));
 
 // A folder install is published by the account installing it (app-identity.ts).
 const INSTALLING_ACCOUNT = vi.hoisted(() => ({ id: '0a000000-0000-4000-8000-00000000000a' }));
@@ -37,7 +37,7 @@ vi.mock('./app-files', () => ({
 }));
 vi.mock('@main/core/extensions/extensions-root', () => ({
   appSourcesRoot: () => path.join(workDir, 'app-sources'),
-  extensionsService: () => ({
+  appsService: () => ({
     approvedManifest: (id: string) => list().extensions.find((entry: {manifest: {id: string}}) => entry.manifest.id === id).manifest,
     isInstalled: (id: string) => list().extensions.some((entry: { manifest: { id: string } }) => entry.manifest.id === id),
     get: (id: string) => list().extensions.find((entry: { manifest: { id: string } }) => entry.manifest.id === id),
@@ -67,11 +67,11 @@ vi.mock('./app-given', async (importOriginal) => ({
   recordInstallGrant: async () => undefined,
 }));
 
-const { runExtensionAgentAction } = await import('./extension-agent-actions');
+const { runAppAgentAction: runExtensionAgentAction } = await import('./extension-agent-actions');
 const { setSessionHostLocale } = await import('@main/core/host-locale');
 // app_create writes the person's interface language as a new App's defaultLocale.
 setSessionHostLocale('zh-CN');
-const { CloudExtensionMarket } = await import('./market-catalog');
+const { CloudAppMarket: CloudExtensionMarket } = await import('./market-catalog');
 const { claimedSuffixes, opensFilesSchema } = await import('@shared/extensions/manifest');
 
 let workDir: string;
@@ -293,7 +293,7 @@ describe('app_* 的动作分派', () => {
     olderInterface.mockReturnValue({ id: 'reader', version: '1.0.4', permissions: { capabilities: ['files:read'] } });
     inspectDirectory.mockReturnValue({ manifest, manifestDigest: 'digest-new-interface' });
     installFromDirectory.mockReturnValue({ manifest, rootDir: '/tmp/reader' });
-    const requestInstallConsent = vi.fn(async (request: ExtensionInstallConsentRequest) => {
+    const requestInstallConsent = vi.fn(async (request: AppInstallConsentRequest) => {
       expect(installFromDirectory).not.toHaveBeenCalled();
       const prompt = consentPrompt(request.installed, request.revokedPermissions, manifest, key => key, 'en-US');
       expect(request.installed).toEqual({ version: '1.0.4', permissions: { capabilities: ['files:read'] } });

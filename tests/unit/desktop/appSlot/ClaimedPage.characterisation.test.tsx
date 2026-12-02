@@ -2,17 +2,17 @@
 import { act, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { extensionViewStore } from '@/session/renderer/features/extensions/extension-view-store'
+import type { appViewStore } from '@/session/renderer/features/extensions/extension-view-store'
 import { PeekCovered } from '@/components/appSlot/peekCovered'
 
 const fixtures = vi.hoisted(() => ({
-  claim: vi.fn<typeof extensionViewStore.claim>(),
-  release: vi.fn<typeof extensionViewStore.release>(),
+  claim: vi.fn<typeof appViewStore.claim>(),
+  release: vi.fn<typeof appViewStore.release>(),
   listed: true,
 }))
 
 vi.mock('@/session/renderer/features/extensions/extension-view-store', () => ({
-  extensionViewStore: { claim: fixtures.claim, release: fixtures.release },
+  appViewStore: { claim: fixtures.claim, release: fixtures.release },
 }))
 vi.mock('@/session/renderer/features/extensions/installed-extensions', () => ({
   useInstalledApps: () => ({

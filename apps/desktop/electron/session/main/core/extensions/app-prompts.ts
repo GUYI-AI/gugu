@@ -1,7 +1,7 @@
 import { localizedManifestText, localizedPromptText } from '@shared/extensions/catalog';
 import { promptsChangedChannel, withOverrides, type PromptLibraryPrompt } from '@shared/prompt-library';
 import { events } from '@main/lib/events';
-import { extensionsService } from '@main/core/extensions/extensions-root';
+import { appsService } from '@main/core/extensions/extensions-root';
 import { sessionHostLocale } from '@main/core/host-locale';
 import { promptLibraryService } from '@main/core/prompt-library/service';
 
@@ -19,13 +19,13 @@ function text(value: unknown, field: string, max = 2000): string {
 }
 
 function enabledApps() {
-  const service = extensionsService();
+  const service = appsService();
   return service.list().extensions.filter(({ manifest }) => service.isEnabled(manifest.id)).map(({ manifest }) => manifest);
 }
 
 function changed(action: 'save' | 'delete', prompt: PromptLibraryPrompt, appId: string) {
   // The write is done: naming the App must not turn it into an error (an App disabled mid-call is named by its id).
-  const manifest = extensionsService().list().extensions.find((extension) => extension.manifest.id === appId)?.manifest;
+  const manifest = appsService().list().extensions.find((app) => app.manifest.id === appId)?.manifest;
   events.emit(promptsChangedChannel, { action, prompt, app: manifest ? localizedManifestText(manifest, sessionHostLocale()).name : appId });
 }
 

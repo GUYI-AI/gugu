@@ -5,13 +5,13 @@ import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 const invokeCommand = vi.hoisted(() => vi.fn(async () => ({ success: true })));
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { extensions: { invokeCommand } }, events: { on: () => () => {} } }));
 vi.mock('@renderer/utils/logger', () => ({ log: { warn: vi.fn(), error: vi.fn() } }));
-vi.mock('./open-session-tab', () => ({ openHostRequestedExtensionInSessionWhenReady: vi.fn() }));
+vi.mock('./open-session-tab', () => ({ openHostRequestedAppInSessionWhenReady: vi.fn() }));
 
-const { createExtensionCommandProvider } = await import('./extension-command-provider');
-const { installedExtensions } = await import('./installed-extensions');
+const { createInstalledAppCommandProvider: createExtensionCommandProvider } = await import('./extension-command-provider');
+const { installedApps: installedExtensions } = await import('./installed-extensions');
 const { setLocalePreference } = await import('@/i18n');
-const { extensionViewStore: views } = await import('./extension-view-store');
-const { extensionSurfaceStore: surfaces } = await import('./extension-surface-store');
+const { appViewStore: views } = await import('./extension-view-store');
+const { appSurfaceStore: surfaces } = await import('./extension-surface-store');
 const { auxWindows } = await import('@renderer/app/aux-windows');
 const { appState } = await import('@renderer/lib/stores/app-state');
 const { appPlacementStore } = await import('./app-placement-store');

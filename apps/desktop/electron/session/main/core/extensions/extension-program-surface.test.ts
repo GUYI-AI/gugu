@@ -30,12 +30,12 @@ vi.mock('electron', () => ({
   clipboard: { writeText: vi.fn() },
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
-vi.mock('@main/core/extensions/extension-session', () => ({ extensionIdForSession: () => 'board', isExtensionSessionConfigured: () => true }));
-vi.mock('@main/core/extensions/extension-background-registry', () => ({ extensionBackgroundWebContentsId: () => null, runningExtensionBackgrounds: () => [] }));
+vi.mock('@main/core/extensions/extension-session', () => ({ appIdForSession: () => 'board', isAppSessionConfigured: () => true }));
+vi.mock('@main/core/extensions/extension-background-registry', () => ({ appBackgroundWebContentsId: () => null, runningAppBackgrounds: () => [] }));
 vi.mock('./projection-session', () => ({ projectionSessionProject: async () => 'project-1' }));
-vi.mock('@main/core/extensions/extension-programs', () => ({ extensionPrograms: {}, onExtensionProgramNotification: vi.fn() }));
+vi.mock('@main/core/extensions/extension-programs', () => ({ appProgramRegistry: {}, onAppProgramNotification: vi.fn() }));
 vi.mock('@main/core/extensions/extensions-root', () => ({
-  extensionsService: () => ({
+  appsService: () => ({
     get: () => ({}),
     isEnabled: () => true,
     hasCapability: (_id: string, wanted: string) => granted.has(wanted),
@@ -45,9 +45,9 @@ vi.mock('@main/core/extensions/extensions-root', () => ({
 vi.mock('@main/core/extensions/account-token', async (importOriginal) => ({ ...(await importOriginal<object>()), currentAccountAccessToken: async () => null }));
 const ports = new Map<number, { post: (data: unknown) => void }>();
 const fileSync = {
-  attachPort: vi.fn((id: number, extensionId: string, port: { post: (data: unknown) => void }) => {
+  attachPort: vi.fn((id: number, appId: string, port: { post: (data: unknown) => void }) => {
     ports.set(id, port);
-    return { id, extensionId };
+    return { id, extensionId: appId };
   }),
   fromPort: vi.fn(),
   pageGone: vi.fn(),
@@ -92,7 +92,7 @@ const messagesHistory = vi.fn(async () => ({ messages: [], next: null }));
 vi.mock('@main/core/extensions/extension-send', () => ({ dispatchForApp, messagesForApp: { history: messagesHistory, search: vi.fn() } }));
 
 const { attachProgramSurface, endCallsIn, setProgramSurfaceBridge } = await import('./extension-program-surface');
-const { answerCall, notifyGroupWorkspaceChanged, setExtensionBridgeHost, stopPageWatches } = await import('./extension-bridge');
+const { answerCall, notifyGroupWorkspaceChanged, setAppBridgeHost: setExtensionBridgeHost, stopPageWatches } = await import('./extension-bridge');
 setProgramSurfaceBridge({ answerCall, stopPageWatches });
 const { APP_FRAME_MARKER } = await import('@shared/extensions/app-runtime-protocol');
 
@@ -135,7 +135,7 @@ beforeEach(() => {
 describe('an App program as a caller of its App (F16)', () => {
   it.each([null, 'files:read', 'files:write'] as const)('ending one call preserves another agent\'s pending stored read (grant %s)', async needs => {
     const relay = new FileSyncRelay({ serviceUrl: () => '', token: async () => null, connect: vi.fn(), hasCapability: () => true, warn: vi.fn() });
-    fileSync.attachPort.mockImplementationOnce((id, extensionId, port) => relay.attachPage(id, extensionId, { ...port, close: () => {} }));
+    fileSync.attachPort.mockImplementationOnce((id, appId, port) => relay.attachPage(id, appId, { ...port, close: () => {} }));
     fileSync.revoke.mockImplementationOnce((id, reason, predicate) => relay.revoke(id, reason, predicate));
     fileSync.revoke.mockImplementationOnce((id, reason, predicate) => relay.revoke(id, reason, predicate));
     const program = attachProgramSurface('board', fakeChild() as unknown as ChildProcess);
@@ -226,7 +226,7 @@ describe('an App program as a caller of its App (F16)', () => {
     const child = fakeChild(); const surface = attachProgramSurface('board', child as unknown as ChildProcess);
     const release = surface.hand('cleanup-call', 'agent-1', [], [], 'task-cleanup');
     const created = await call(child, 1200, 'projectionCreate', {}, 'cleanup-call') as { value: { id: string } };
-    const { revokeExtensionProgramAccess } = await import('./extension-program-access');
+    const { revokeAppProgramAccess: revokeExtensionProgramAccess } = await import('./extension-program-access');
     const { answerCall } = await import('./extension-bridge');
     granted.clear();
     revokeExtensionProgramAccess('board');

@@ -99,25 +99,25 @@ vi.mock('@main/lib/logger', () => ({
   log: { warn: vi.fn(), debug: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
-import { extensionPartition } from '@shared/extensions/partition';
+import { appPartition } from '@shared/extensions/partition';
 import { log } from '@main/lib/logger';
 import {
-  clearExtensionSessionData,
-  clearExtensionStorage,
-  configureExtensionSession,
-  extensionSessionBytes,
-  configuredExtensionIds,
-  extensionIdForSession,
+  clearAppSessionData,
+  clearAppStorage,
+  configureAppSession,
+  appSessionBytes,
+  configuredAppIds,
+  appIdForSession,
 } from './extension-session';
 
-const EXTENSION_ID = 'arxiv-search';
+const APP_ID = 'arxiv-search';
 
 function bundle(networkHosts: readonly string[], rootDir = '/bundles/v1', declaredHosts = networkHosts) {
-  return { extensionId: EXTENSION_ID, rootDir, networkHosts, declaredHosts };
+  return { extensionId: APP_ID, rootDir, networkHosts, declaredHosts };
 }
 
-function fakeSessionFor(extensionId: string): FakeSession {
-  const found = sessions.get(extensionPartition(extensionId));
+function fakeSessionFor(appId: string): FakeSession {
+  const found = sessions.get(appPartition(appId));
   if (!found) throw new Error('the extension was never configured');
   return found;
 }
@@ -137,14 +137,14 @@ function verdictFor(target: FakeSession, url: string): 'allowed' | 'cancelled' {
 }
 
 beforeEach(async () => {
-  for (const extensionId of configuredExtensionIds()) await clearExtensionSessionData(extensionId);
+  for (const appId of configuredAppIds()) await clearAppSessionData(appId);
   sessions.clear();
 });
 
 describe('configureExtensionSession', () => {
   it('lets a declared host through and cancels one that was never declared', () => {
-    configureExtensionSession(bundle(['export.arxiv.org']));
-    const ses = fakeSessionFor(EXTENSION_ID);
+    configureAppSession(bundle(['export.arxiv.org']));
+    const ses = fakeSessionFor(APP_ID);
 
     // Both directions, because "everything is blocked" would satisfy the
     // negative one on its own — including when nothing is enforcing at all.
@@ -153,43 +153,43 @@ describe('configureExtensionSession', () => {
   });
 
   it('cancels plaintext and loopback even for a host that was declared', () => {
-    configureExtensionSession(bundle(['export.arxiv.org', '127.0.0.1']));
-    const ses = fakeSessionFor(EXTENSION_ID);
+    configureAppSession(bundle(['export.arxiv.org', '127.0.0.1']));
+    const ses = fakeSessionFor(APP_ID);
 
     expect(verdictFor(ses, 'http://export.arxiv.org/api/query')).toBe('cancelled');
     expect(verdictFor(ses, 'https://127.0.0.1/admin')).toBe('cancelled');
   });
 
   it('serves the extension its own bundle over its own scheme', () => {
-    configureExtensionSession(bundle(['export.arxiv.org']));
-    expect(fakeSessionFor(EXTENSION_ID).handledSchemes.has('gugu-ext')).toBe(true);
+    configureAppSession(bundle(['export.arxiv.org']));
+    expect(fakeSessionFor(APP_ID).handledSchemes.has('gugu-ext')).toBe(true);
   });
 
   it('follows a shortened grant list on the session it already installed', () => {
-    configureExtensionSession(bundle(['export.arxiv.org']));
-    const ses = fakeSessionFor(EXTENSION_ID);
+    configureAppSession(bundle(['export.arxiv.org']));
+    const ses = fakeSessionFor(APP_ID);
     expect(verdictFor(ses, 'https://export.arxiv.org/api/query')).toBe('allowed');
 
     // Revoking is a new grant list on the live session, not a new session —
     // the surface stays up, it just stops being able to reach that host.
-    configureExtensionSession(bundle([], '/bundles/v1', ['export.arxiv.org']));
-    expect(fakeSessionFor(EXTENSION_ID)).toBe(ses);
+    configureAppSession(bundle([], '/bundles/v1', ['export.arxiv.org']));
+    expect(fakeSessionFor(APP_ID)).toBe(ses);
     expect(verdictFor(ses, 'https://export.arxiv.org/api/query')).toBe('cancelled');
     expect(log.warn).toHaveBeenLastCalledWith('Blocked extension network request', expect.objectContaining({ reason: 'host-withdrawn' }));
   });
 
   it('follows a widened grant list too, so a re-consent takes effect at once', () => {
-    configureExtensionSession(bundle([]));
-    const ses = fakeSessionFor(EXTENSION_ID);
+    configureAppSession(bundle([]));
+    const ses = fakeSessionFor(APP_ID);
     expect(verdictFor(ses, 'https://api.example.com/v1')).toBe('cancelled');
 
-    configureExtensionSession(bundle(['api.example.com']));
+    configureAppSession(bundle(['api.example.com']));
     expect(verdictFor(ses, 'https://api.example.com/v1')).toBe('allowed');
   });
 
   it('grants only the page-local permissions, refusing every device capability', () => {
-    configureExtensionSession(bundle([]));
-    const ses = fakeSessionFor(EXTENSION_ID);
+    configureAppSession(bundle([]));
+    const ses = fakeSessionFor(APP_ID);
 
     const decide = (permission: string) => {
       let granted: boolean | null = null;
@@ -215,19 +215,19 @@ describe('configureExtensionSession', () => {
   //   服的目录还是旧版的 → 升了版,跑的还是上一版的代码。
   describe('a session that outlives the bundle it started with', () => {
     async function serve(url: string): Promise<Response> {
-      const handler = fakeSessionFor(EXTENSION_ID).protocolHandlers.get('gugu-ext');
+      const handler = fakeSessionFor(APP_ID).protocolHandlers.get('gugu-ext');
       expect(handler, 'the extension scheme was never handled').toBeDefined();
       return handler!({ url });
     }
 
     it('stamps the current grant list into the served CSP', async () => {
-      configureExtensionSession(bundle([]));
-      const before = await serve(`gugu-ext://${EXTENSION_ID}/index.html`);
+      configureAppSession(bundle([]));
+      const before = await serve(`gugu-ext://${APP_ID}/index.html`);
       expect(before.headers.get('Content-Security-Policy')).not.toContain('api.example.com');
 
       // What a re-consent on upgrade produces: one more host, same session.
-      configureExtensionSession(bundle(['api.example.com']));
-      const after = await serve(`gugu-ext://${EXTENSION_ID}/index.html`);
+      configureAppSession(bundle(['api.example.com']));
+      const after = await serve(`gugu-ext://${APP_ID}/index.html`);
       expect(after.headers.get('Content-Security-Policy')).toContain(
         'connect-src \'self\' https://api.example.com wss://api.example.com'
       );
@@ -242,11 +242,11 @@ describe('configureExtensionSession', () => {
         writeFileSync(join(dir, 'index.html'), '<!doctype html>');
       }
 
-      configureExtensionSession(bundle([], v1));
-      expect(await (await serve(`gugu-ext://${EXTENSION_ID}/index.html`)).text()).toContain(v1);
+      configureAppSession(bundle([], v1));
+      expect(await (await serve(`gugu-ext://${APP_ID}/index.html`)).text()).toContain(v1);
 
-      configureExtensionSession(bundle([], v2));
-      const served = await (await serve(`gugu-ext://${EXTENSION_ID}/index.html`)).text();
+      configureAppSession(bundle([], v2));
+      const served = await (await serve(`gugu-ext://${APP_ID}/index.html`)).text();
       expect(served).toContain(v2);
       expect(served, 'the previous version must stop being reachable').not.toContain(`${v1}/`);
     });
@@ -255,8 +255,8 @@ describe('configureExtensionSession', () => {
       const rootDir = mkdtempSync(join(tmpdir(), 'gugu-ext-page-version-'));
       writeFileSync(join(rootDir, 'index.html'), '<!doctype html>');
       for (const apiVersion of [25, 26, 27]) {
-        configureExtensionSession({ ...bundle([], rootDir), apiVersion });
-        expect(await (await serve(`gugu-ext://${EXTENSION_ID}/index.html`)).text()).toContain(`data-gugu-api-version="${apiVersion}"`);
+        configureAppSession({ ...bundle([], rootDir), apiVersion });
+        expect(await (await serve(`gugu-ext://${APP_ID}/index.html`)).text()).toContain(`data-gugu-api-version="${apiVersion}"`);
       }
     });
   });
@@ -280,20 +280,20 @@ describe('configureExtensionSession', () => {
     }
 
     it('answers the CORS question itself for the extension’s own origin', () => {
-      configureExtensionSession(bundle(['export.arxiv.org']));
-      const ses = fakeSessionFor(EXTENSION_ID);
+      configureAppSession(bundle(['export.arxiv.org']));
+      const ses = fakeSessionFor(APP_ID);
 
-      const headers = corsRoundTrip(ses, `gugu-ext://${EXTENSION_ID}`);
+      const headers = corsRoundTrip(ses, `gugu-ext://${APP_ID}`);
 
       // No public API returns Access-Control-Allow-Origin for a custom scheme, so
       // without this the allowlist would permit a request whose response the
       // renderer then throws away — "declared" would not mean "usable".
-      expect(headers?.['Access-Control-Allow-Origin']).toEqual([`gugu-ext://${EXTENSION_ID}`]);
+      expect(headers?.['Access-Control-Allow-Origin']).toEqual([`gugu-ext://${APP_ID}`]);
     });
 
     it('grants nothing to an origin that is not this extension', () => {
-      configureExtensionSession(bundle(['export.arxiv.org']));
-      const ses = fakeSessionFor(EXTENSION_ID);
+      configureAppSession(bundle(['export.arxiv.org']));
+      const ses = fakeSessionFor(APP_ID);
 
       const headers = corsRoundTrip(ses, 'https://evil.example.com');
 
@@ -307,17 +307,17 @@ describe('configureExtensionSession', () => {
     // extension's entry: the new version's files served with the old version's
     // CSP, while the request filter enforces the new host list. That is the
     // header/enforcement contradiction the live-bundle refactor exists to stop.
-    configureExtensionSession(bundle(['old.example.com'], '/bundles/v1'));
-    const ses = fakeSessionFor(EXTENSION_ID);
+    configureAppSession(bundle(['old.example.com'], '/bundles/v1'));
+    const ses = fakeSessionFor(APP_ID);
 
-    await clearExtensionSessionData(EXTENSION_ID);
+    await clearAppSessionData(APP_ID);
     expect(ses.handledSchemes.has('gugu-ext'), 'the handler must come off with the entry').toBe(
       false
     );
 
-    configureExtensionSession(bundle(['new.example.com'], '/bundles/v2'));
-    const handler = fakeSessionFor(EXTENSION_ID).protocolHandlers.get('gugu-ext');
-    const response = await handler!({ url: `gugu-ext://${EXTENSION_ID}/index.html` });
+    configureAppSession(bundle(['new.example.com'], '/bundles/v2'));
+    const handler = fakeSessionFor(APP_ID).protocolHandlers.get('gugu-ext');
+    const response = await handler!({ url: `gugu-ext://${APP_ID}/index.html` });
     const csp = response.headers.get('Content-Security-Policy') ?? '';
 
     expect(csp).toContain('https://new.example.com');
@@ -325,16 +325,16 @@ describe('configureExtensionSession', () => {
   });
 
   it('knows which extension a session belongs to, and forgets it on uninstall', async () => {
-    const ses = configureExtensionSession(bundle([]));
-    expect(extensionIdForSession(ses)).toBe(EXTENSION_ID);
-    expect(configuredExtensionIds().has(EXTENSION_ID)).toBe(true);
+    const ses = configureAppSession(bundle([]));
+    expect(appIdForSession(ses)).toBe(APP_ID);
+    expect(configuredAppIds().has(APP_ID)).toBe(true);
 
-    await clearExtensionSessionData(EXTENSION_ID);
+    await clearAppSessionData(APP_ID);
 
     // The attach gate admits only configured partitions, so forgetting is what
     // stops an uninstalled extension's surface from being re-attachable.
-    expect(configuredExtensionIds().has(EXTENSION_ID)).toBe(false);
-    expect(extensionIdForSession(ses)).toBeNull();
+    expect(configuredAppIds().has(APP_ID)).toBe(false);
+    expect(appIdForSession(ses)).toBeNull();
     expect(ses.clearStorageData).toHaveBeenCalled();
     expect(ses.clearCache).toHaveBeenCalled();
   });
@@ -342,45 +342,45 @@ describe('configureExtensionSession', () => {
 
 describe('what an App saved, while it stays installed', () => {
   it('clearing: a page still showing leaves first, the storage empties, and it comes back; the protocol handler stays', async () => {
-    configureExtensionSession(bundle([]));
-    const ses = fakeSessionFor(EXTENSION_ID);
+    configureAppSession(bundle([]));
+    const ses = fakeSessionFor(APP_ID);
     const order: string[] = [];
     ses.clearStorageData.mockImplementationOnce(async () => void order.push('clear'));
     const loadURL = vi.fn(async (url: string) => void order.push(url));
     pages.push({ session: ses, isDestroyed: () => false, getURL: () => 'gugu-ext://arxiv-search/card.html', loadURL });
 
-    await clearExtensionStorage(EXTENSION_ID);
+    await clearAppStorage(APP_ID);
 
     expect(order).toEqual(['about:blank', 'clear', 'gugu-ext://arxiv-search/card.html']);
     expect(ses.clearCache).toHaveBeenCalledOnce();
     expect(ses.handledSchemes.has('gugu-ext')).toBe(true);
-    expect(configuredExtensionIds().has(EXTENSION_ID)).toBe(true);
+    expect(configuredAppIds().has(APP_ID)).toBe(true);
     pages.length = 0;
   });
 
   it('a clear that fails still brings the page back, and says so', async () => {
-    configureExtensionSession(bundle([]));
-    const ses = fakeSessionFor(EXTENSION_ID);
+    configureAppSession(bundle([]));
+    const ses = fakeSessionFor(APP_ID);
     ses.clearStorageData.mockRejectedValueOnce(new Error('disk'));
     const loadURL = vi.fn(async () => undefined);
     pages.push({ session: ses, isDestroyed: () => false, getURL: () => 'gugu-ext://arxiv-search/card.html', loadURL });
 
-    await expect(clearExtensionStorage(EXTENSION_ID)).rejects.toThrow('disk');
+    await expect(clearAppStorage(APP_ID)).rejects.toThrow('disk');
     expect(loadURL).toHaveBeenLastCalledWith('gugu-ext://arxiv-search/card.html');
     pages.length = 0;
   });
 
   it('counts what a page saved, not Chromium\'s own files; bookkeeping alone is nothing saved', async () => {
-    configureExtensionSession(bundle([]));
+    configureAppSession(bundle([]));
     const root = mkdtempSync(join(tmpdir(), 'gugu-ext-session-'));
-    fakeSessionFor(EXTENSION_ID).storagePath = root;
+    fakeSessionFor(APP_ID).storagePath = root;
     mkdirSync(join(root, 'Local Storage/leveldb'), { recursive: true });
     mkdirSync(join(root, 'GPUCache'));
     mkdirSync(join(root, 'Service Worker/CacheStorage'), { recursive: true });
     writeFileSync(join(root, 'GPUCache/data'), 'x'.repeat(500_000));
     writeFileSync(join(root, 'Local Storage/leveldb/MANIFEST'), 'x'.repeat(1000));
-    expect(await extensionSessionBytes(EXTENSION_ID)).toBe(0);
+    expect(await appSessionBytes(APP_ID)).toBe(0);
     writeFileSync(join(root, 'Service Worker/CacheStorage/entry'), 'x'.repeat(9000));
-    expect(await extensionSessionBytes(EXTENSION_ID)).toBe(10_000);
+    expect(await appSessionBytes(APP_ID)).toBe(10_000);
   });
 });

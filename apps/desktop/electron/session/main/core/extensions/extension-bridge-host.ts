@@ -1,4 +1,4 @@
-import type { ExtensionHostAction, ExtensionHostActionOrigin, ExtensionHostActionResult } from '@shared/extensions/host-actions';
+import type { AppHostAction, AppHostActionOrigin, AppHostActionResult } from '@shared/extensions/host-actions';
 
 /**
  * Host callbacks the bridge needs but must not implement itself.
@@ -9,16 +9,16 @@ import type { ExtensionHostAction, ExtensionHostActionOrigin, ExtensionHostActio
  * the tab store and the conversation store, and is why it stays unit-testable
  * without Electron.
  */
-export interface ExtensionBridgeHost {
+export interface AppBridgeHost {
   /**
    * Hands one allowed action to whoever draws it. Throws if it cannot be
    * delivered — a surface that asked for something and got silence would have
    * no way to tell "done" from "went nowhere".
    */
   deliver(
-    origin: ExtensionHostActionOrigin & { embedderId: number | null },
-    action: ExtensionHostAction
-  ): Promise<ExtensionHostActionResult>;
+    origin: AppHostActionOrigin & { embedderId: number | null },
+    action: AppHostAction
+  ): Promise<AppHostActionResult>;
   /**
    * Host-side facts main cannot compute on its own (language, theme) plus the
    * window state it can (fullscreen), read together so one call answers「用户此刻
@@ -46,18 +46,18 @@ export interface ExtensionBridgeHost {
   selfGuguNumber(): number | null | undefined;
 }
 
-let host: ExtensionBridgeHost | null = null;
+let host: AppBridgeHost | null = null;
 
-export function setExtensionBridgeHost(next: ExtensionBridgeHost | null): void {
+export function setAppBridgeHost(next: AppBridgeHost | null): void {
   host = next;
 }
 
 /** The same presentation facts every App context receives, also when no App page can be opened. */
-export function extensionPresentation(): ReturnType<ExtensionBridgeHost['presentation']> {
+export function appPresentation(): ReturnType<AppBridgeHost['presentation']> {
   return requireHost().presentation();
 }
 
-export function requireHost(): ExtensionBridgeHost {
+export function requireHost(): AppBridgeHost {
   if (!host) throw new Error('App bridge host is not installed');
   return host;
 }

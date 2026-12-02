@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({ ready: vi.fn(), focus: vi.fn() }));
 vi.mock('@main/core/extensions/extensions-root', () => ({
-  extensionsService: () => ({ list: () => ({ extensions: [] }), isEnabled: () => true }),
+  appsService: () => ({ list: () => ({ extensions: [] }), isEnabled: () => true }),
 }));
 vi.mock('@main/core/extensions/extension-surface-events', () => ({ bringSessionUp: host.focus }));
 vi.mock('@main/core/extensions/extension-show-session', () => ({ sessionHere: async () => 'imported-project' }));

@@ -16,7 +16,7 @@ import { sessionBundleModelFor } from './sessionpage/sessionpage-platform-model'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import {
   buildSessionBundle,
-  sessionExtensionDelivery,
+  sessionAppDelivery,
   sessionBundleUserMcpFor,
   loadSessionAcpCapabilities,
   PRODUCT_CAPABILITY_PACKAGES,
@@ -188,7 +188,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
           ...(forkCapabilities.promptAwaitsGuguTools
             ? { awaitToolsListed: sessionToolsListed(forkBundle.mcpServers, info.sessionId) }
             : {}),
-          extensionDelivery: sessionExtensionDelivery(forkBundle),
+          extensionDelivery: sessionAppDelivery(forkBundle),
           ...(forkNotice ? { notices: [forkNotice] } : {}),
           spawnEnv: forkCapabilities.spawnEnv,
           spawnArgs: forkCapabilities.extraArgs,
@@ -469,7 +469,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
         ...(capabilities.promptAwaitsGuguTools
           ? { awaitToolsListed: sessionToolsListed(bundle.mcpServers, info.sessionId) }
           : {}),
-        extensionDelivery: sessionExtensionDelivery(bundle),
+        extensionDelivery: sessionAppDelivery(bundle),
         ...(skillNotice ? { notices: [skillNotice] } : {}),
         ...(firstTurn ? { firstTurn } : {}),
         spawnEnv: capabilities.spawnEnv,

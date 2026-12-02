@@ -16,7 +16,7 @@ import { useInstalledApps } from '../../session/renderer/features/extensions/ins
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { isInstallRefused } from '../../session/shared/extensions/attachment-install'
 import { refusedLine } from '../extensionBundle/installedHere'
-import { ExtensionPage } from '../../session/renderer/features/extensions/extension-view-layer'
+import { AppPage } from '../../session/renderer/features/extensions/extension-view-layer'
 import { WidgetLoading, WidgetSnapshot } from './WidgetSnapshot'
 import { useWidgetOriginal } from './useMessageReference'
 import { useWidgetPresence } from './useWidgetPresence'
@@ -101,7 +101,7 @@ const WidgetView = observer(function WidgetView({ message, slotMessageId, resolv
         onOpenWith={detail => window.dispatchEvent(new CustomEvent(APP_OPEN_WITH_EVENT, { detail }))}
         testId="widget-frame" missingTestId="widget-frame-missing"
       /> : <div className="absolute inset-0" data-widget-page>
-        <ExtensionPage key={user?.id} kind={kind} extensionId={widget.app} inline={target} accountId={user?.id} onPainted={setPainted} />
+        <AppPage key={user?.id} kind={kind} extensionId={widget.app} inline={target} accountId={user?.id} onPainted={setPainted} />
       </div> : <>
         {phone ? <WidgetLoading text={widget.text} loading={false} /> : null}
         <Button variant="ghost" className="absolute inset-0 h-full min-h-0 cursor-pointer rounded-none p-0" aria-label={t('message.reference.locateActive')} onClick={presence.locate} data-widget-locate>{null}</Button>

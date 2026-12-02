@@ -2,15 +2,15 @@ import { useContext, useLayoutEffect, useRef } from 'react';
 import { PaneContext } from '@renderer/features/tabs/pane-context';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { AppPeekSlot } from '@/components/appSlot/AppPeekSlot';
-import { ExtensionTabToolbar } from './extension-tab-toolbar';
-import { extensionViewStore, type ExtensionViewClaim } from './extension-view-store';
+import { AppTabToolbar } from './extension-tab-toolbar';
+import { appViewStore, type AppViewClaim } from './extension-view-store';
 import { useSessionConversation, useSessionProjectChat } from '@/lib/sessionConversation';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
 import { WORKSPACE_APP_ID } from '@shared/extensions/app-runtime-protocol';
 
-type ExtensionSlotLocation = Pick<ExtensionViewClaim, 'sessionId' | 'chatId' | 'conversation' | 'resourceChat' | 'itemId' | 'perSession'>;
+type AppSlotLocation = Pick<AppViewClaim, 'sessionId' | 'chatId' | 'conversation' | 'resourceChat' | 'itemId' | 'perSession'>;
 
-function extensionSlotLocation({ sessionId, chatId, conversation, resourceChat, itemId, perSession }: ExtensionSlotLocation): ExtensionSlotLocation {
+function appSlotLocation({ sessionId, chatId, conversation, resourceChat, itemId, perSession }: AppSlotLocation): AppSlotLocation {
   const slotConversation = conversation ?? resourceChat;
   return {
     ...(sessionId ? { sessionId } : {}),
@@ -29,7 +29,7 @@ function extensionSlotLocation({ sessionId, chatId, conversation, resourceChat, 
  * 卸下时释放。切会话 = 旧会话的格卸下、新会话的格挂上,页跟着挪过去,不重建、不闪。
  * 工具栏仍由宿主在这里画 —— 它是这一格的家具,按下去的命令经登记表找到那张页。
  */
-export function ExtensionSharedSlot({
+export function AppSharedSlot({
   tabKind,
   sessionId,
   chatId,
@@ -67,20 +67,20 @@ export function ExtensionSharedSlot({
   useLayoutEffect(() => {
     const element = slotRef.current;
     if (!element || !shown) return;
-    const token = extensionViewStore.claim(tabKind, {
-      ...extensionSlotLocation({ sessionId, chatId, conversation, resourceChat, itemId, perSession }),
+    const token = appViewStore.claim(tabKind, {
+      ...appSlotLocation({ sessionId, chatId, conversation, resourceChat, itemId, perSession }),
       tabId,
       viewState,
       navigation,
       element,
       focusContent: pane ? () => pane.focusActiveContent() : undefined,
     });
-    return () => extensionViewStore.release(tabKind, token);
+    return () => appViewStore.release(tabKind, token);
   }, [tabKind, sessionId, chatId, conversation, resourceChat, itemId, tabId, shown, perSession, viewState, pane, navigation?.canBack, navigation?.canForward, navigation?.backToConversation]);
 
   return (
     <div className="flex h-full w-full flex-col">
-      <ExtensionTabToolbar tabKind={tabKind} sessionId={sessionId ?? null} tabId={tabId} />
+      <AppTabToolbar tabKind={tabKind} sessionId={sessionId ?? null} tabId={tabId} />
       {/* What the page opens beside it (G1) goes in this slot too: side by side, or over it when narrow. */}
       <AppPeekSlot sessionId={sessionId ?? null} tabId={tabId}>
         {/* The page takes this box's corners too (page-corners.ts): a place that rounds it rounds the page. */}

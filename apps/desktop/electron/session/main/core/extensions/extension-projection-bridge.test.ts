@@ -2,14 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
 import { projectionSources, type ProjectionHost } from '../../../../../src/session/app-runtime/projection-source';
 import type { BridgeCaller } from './extension-bridge';
-import { revokeExtensionProgramAccess } from './extension-program-access';
+import { revokeAppProgramAccess } from './extension-program-access';
 
 // Expected failure cases must not open the production file-log transport in Node.
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 const appApi = vi.hoisted(() => ({ version: 58 }));
-vi.mock('./extensions-root', () => ({ extensionsService: () => ({ get: () => ({ manifest: { version: '1.2.3', apiVersion: appApi.version } }), isEnabled: () => true, hasCapability: () => true }) }));
+vi.mock('./extensions-root', () => ({ appsService: () => ({ get: () => ({ manifest: { version: '1.2.3', apiVersion: appApi.version } }), isEnabled: () => true, hasCapability: () => true }) }));
 vi.mock('./app-programs-elsewhere', () => ({ knownSessionMachine: (id: string) => id === 'remote-task' ? { deviceId: 'remote' } : undefined }));
-const { ExtensionProjectionBridge } = await import('./extension-projection-bridge');
+const { AppProjectionBridge: ExtensionProjectionBridge } = await import('./extension-projection-bridge');
 const owner = { extensionId: 'projection-bridge-test', kind: 'program', pageId: -400, binding: null, callingSession: 'task-a' };
 const noop = () => {};
 const program = (hear: BridgeCaller['hear'] = noop) => ({ ...owner, hear, filePage: noop, resourcePage: noop }) as unknown as BridgeCaller;
@@ -18,7 +18,7 @@ const page = (pageId: number, sessionId = 'task-a', hear: BridgeCaller['hear'] =
 }) as unknown as BridgeCaller;
 const frame = { width: 640, height: 480, mime: 'image/png' as const, data: 'YQ==' };
 const turn = () => new Promise<void>(resolve => setTimeout(resolve, 0));
-afterEach(() => { revokeExtensionProgramAccess(owner.extensionId); appApi.version = 58; vi.useRealTimers(); });
+afterEach(() => { revokeAppProgramAccess(owner.extensionId); appApi.version = 58; vi.useRealTimers(); });
 
 function setup() {
   const bridge = new ExtensionProjectionBridge(() => {}, async () => 'project-test');

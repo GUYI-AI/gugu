@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn() } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: (_channel: unknown, data: unknown) => h.emitted.push(data) } }));
 vi.mock('./extensions-root', () => ({
-  extensionsService: () => ({
+  appsService: () => ({
     origins: () => Object.fromEntries(h.installed.map(({ id }) => [id, 'market'])),
     autoUpdateOffIds: () => [],
     list: () => ({ extensions: h.installed.map(({ id, version }) => ({ manifest: { id, version } })), invalid: [] }),
@@ -23,7 +23,7 @@ vi.mock('./extensions-root', () => ({
 }));
 vi.mock('./install-plan', () => ({ installPlan: (_service: unknown, manifest: { id: string }) => ({ asks: h.asks.has(manifest.id) }) }));
 vi.mock('./extension-market-install', () => ({
-  installExtensionFromMarket: async ({ ref, consent }: { ref: { extensionId: string; version: string }; consent: { kind: string } }) => {
+  installAppFromMarket: async ({ ref, consent }: { ref: { extensionId: string; version: string }; consent: { kind: string } }) => {
     if (consent.kind === 'return') return { outcome: 'ask', asks: false, ask: { manifestDigest: 'd' } };
     h.installs.push(`${ref.extensionId}@${ref.version}`);
     const app = h.installed.find(({ id }) => id === ref.extensionId)!;
@@ -43,7 +43,7 @@ const market = {
   }),
   entry: async (id: string) => ({ version: offered[id], manifest: { id, version: offered[id] } }),
 };
-vi.mock('./market-catalog-root', () => ({ cloudExtensionMarket: () => market }));
+vi.mock('./market-catalog-root', () => ({ cloudAppMarket: () => market }));
 
 const { autoUpdateApps, autoUpdateAppsOnce, pageClosed } = await import('./auto-update-apps');
 

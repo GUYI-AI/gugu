@@ -1,8 +1,8 @@
 import type { MarketSourceRef } from '@shared/extensions/market';
 import type { InstallConsentAsk } from '../install-consent';
-import type { ExtensionsApi } from '../extensions-host';
+import type { AppsApi } from '../extensions-host';
 
-type InstallApi = Pick<ExtensionsApi, 'installFromMarket'>;
+type InstallApi = Pick<AppsApi, 'installFromMarket'>;
 
 export async function prepareMarketInstall(api: InstallApi, ref: MarketSourceRef) {
   const result = await api.installFromMarket({ ref, consent: { kind: 'return' } });

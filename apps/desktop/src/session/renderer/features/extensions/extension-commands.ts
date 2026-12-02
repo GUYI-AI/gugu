@@ -1,7 +1,7 @@
 import { localizedTabText } from '@shared/extensions/catalog';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
-import { extensionSurfaceStore } from './extension-surface-store';
+import { appSurfaceStore } from './extension-surface-store';
 import { peekInstalledAppsTracked, type InstalledApps } from './installed-extensions';
 
 /**
@@ -15,23 +15,23 @@ import { peekInstalledAppsTracked, type InstalledApps } from './installed-extens
  * extension can lean on. Refs #2374.
  */
 
-interface ExtensionDeclaredCommand {
+interface AppDeclaredCommand {
   id: string;
   title: string;
 }
 
 function contributionFor(installed: InstalledApps | null, kind: string) {
-  const [extensionId, ...rest] = kind.split('.');
+  const [appId, ...rest] = kind.split('.');
   const tabName = rest.join('.');
-  return installed?.manifestFor(extensionId ?? '')?.contributes.tabs.find((tab) => tab.name === tabName);
+  return installed?.manifestFor(appId ?? '')?.contributes.tabs.find((tab) => tab.name === tabName);
 }
 
-export function declaredMenuCommands(kind: string): ExtensionDeclaredCommand[] {
+export function declaredMenuCommands(kind: string): AppDeclaredCommand[] {
   return contributionFor(peekInstalledAppsTracked(), kind)?.menu ?? [];
 }
 
 /** A tab's toolbar, its titles in the reader's language (`localized.<tag>.tabs`). */
-export function declaredToolbarCommands(kind: string): ExtensionDeclaredCommand[] {
+export function declaredToolbarCommands(kind: string): AppDeclaredCommand[] {
   const installed = peekInstalledAppsTracked();
   const tab = contributionFor(installed, kind);
   const manifest = installed?.manifestFor(kind.split('.')[0] ?? '');
@@ -47,8 +47,8 @@ export function declaredToolbarCommands(kind: string): ExtensionDeclaredCommand[
  * and says so rather than swallowing the click: an entry that looks live and
  * does nothing is the same fake as a placeholder button.
  */
-export function runExtensionCommand(sessionId: string | null, tabId: string, commandId: string): void {
-  const webContentsId = extensionSurfaceStore.state(sessionId, tabId).webContentsId;
+export function runAppCommand(sessionId: string | null, tabId: string, commandId: string): void {
+  const webContentsId = appSurfaceStore.state(sessionId, tabId).webContentsId;
   if (webContentsId === null) {
     log.warn(`Extension command ${commandId} ignored: this tab has no running surface`);
     return;

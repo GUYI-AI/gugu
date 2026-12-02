@@ -8,7 +8,7 @@ import { createDeviceRpcRequestHandler } from '@gugu/core/cloud/deviceRpcRespond
 import { createProjectionHostIdentity } from '../../../../../projection-host-identity';
 import { createProjectionDeviceClient } from '../../../../../projection-device-client';
 import { createSessionpageProjectionDeviceHost } from '../projection-device-factory';
-import { extensionProjections as bridge } from '../extension-projection-bridge';
+import { appProjections as bridge } from '../extension-projection-bridge';
 import type { BridgeCaller } from '../extension-bridge';
 import { projectionSources, type ProjectionHost } from '../../../../../../src/session/app-runtime/projection-source';
 import { untilObserved } from './fixture-wait';

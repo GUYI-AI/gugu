@@ -3,10 +3,10 @@ import * as path from 'node:path';
 import { app } from 'electron';
 import { attachmentInstallPlan, attachmentSheetSource, couldUpdateUnasked, packageBytes, resolveAttachmentPackage, type AttachmentPackage, type InstalledApp } from '@shared/extensions/attachment-install';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
-import { unpackExtensionArchive } from './extension-archive';
+import { unpackAppArchive } from './extension-archive';
 import { windowNoteOf } from './extension-bridge-relay';
 import { installPrepared, notGivenNoteOf, type InstallDependencies } from './install-prepared';
-import { extensionsService } from './extensions-root';
+import { appsService } from './extensions-root';
 import { appIdentityOf, publisherOf } from '@shared/extensions/app-identity';
 import type { HandedConsent } from '@shared/extensions/install-consent-flow';
 
@@ -35,7 +35,7 @@ type AttachmentInstallDependencies = InstallDependencies;
  * card showed is never trusted — unpacks them with the market's checks, validates, and installs through the same
  * consent and manifest-digest binding as any other install, recording the origin as `attachment`.
  */
-export async function installExtensionFromAttachment(
+export async function installAppFromAttachment(
   attachment: AttachmentInstall,
   dependencies: AttachmentInstallDependencies = {}
 ) {
@@ -45,7 +45,7 @@ export async function installExtensionFromAttachment(
   const found = await resolveAttachmentPackage(attachment, files.packageReads);
   // The person behind the publisher the server vouches for (an agent's owner): who published these bytes (app-identity.ts).
   const publisher = await publisherOf(files.readAccount, found.publisher);
-  const service = extensionsService();
+  const service = appsService();
   // An App installed here, as the shared answer reads it.
   const installedApp = ({ manifest }: { manifest: ExtensionManifest }): InstalledApp => ({
     manifest,
@@ -60,7 +60,7 @@ export async function installExtensionFromAttachment(
   }
   // A deadline, because the consent window only starts after this.
   const bytes = await packageBytes(found.file);
-  const { dir, sha256 } = await unpackExtensionArchive(service, bytes, path.join(app.getPath('userData'), 'extension-attachments'));
+  const { dir, sha256 } = await unpackAppArchive(service, bytes, path.join(app.getPath('userData'), 'extension-attachments'));
   try {
     const { manifest, manifestDigest } = service.inspectDirectory(dir);
     const installed = service.list().extensions.find((entry) => entry.manifest.id === manifest.id);

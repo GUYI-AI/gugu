@@ -16,33 +16,33 @@ import {
 import { followLink, openLinkTarget, OpenSuperseded } from '@/lib/guguLinks';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { EXTENSION_FILE_SELECTION_METHOD, type FileSelectionAsk } from '@shared/extensions/file-selection';
+import { APP_FILE_SELECTION_METHOD, type FileSelectionAsk } from '@shared/extensions/file-selection';
 import { APP_FILE_MENU_METHOD, type AppFileMenuAsk } from '@shared/extensions/app-context-menu';
 
 import { runInAction } from 'mobx';
 import type { RendererRpcHandlers } from '@/rpc-renderer/rendererRpc';
 import {
-  EXTENSION_HOST_ACTION_METHOD,
-  EXTENSION_INSTALL_CONSENT_CLOSE_METHOD,
-  EXTENSION_INSTALL_CONSENT_METHOD,
-  EXTENSION_INSTALLED_CHANGED_METHOD,
-  EXTENSION_LISTED_SESSION_METHOD,
-  EXTENSION_MEMBER_FACES_METHOD,
-  EXTENSION_PICK_DISPATCH_TARGET_METHOD,
-  EXTENSION_CHOOSE_CREDENTIAL_METHOD,
+  APP_HOST_ACTION_METHOD,
+  APP_INSTALL_CONSENT_CLOSE_METHOD,
+  APP_INSTALL_CONSENT_METHOD,
+  APP_INSTALLED_CHANGED_METHOD,
+  APP_LISTED_SESSION_METHOD,
+  APP_MEMBER_FACES_METHOD,
+  APP_PICK_DISPATCH_TARGET_METHOD,
+  APP_CHOOSE_CREDENTIAL_METHOD,
   INSTALL_CONSENT_HUMAN_WINDOW_MS,
-  type ExtensionHostAction,
-  type ExtensionHostActionResult,
-  type ExtensionHostActionCommand,
-  type ExtensionInstallConsentRequest,
-  type ExtensionInstallConsentResult,
+  type AppHostAction,
+  type AppHostActionResult,
+  type AppHostActionCommand,
+  type AppInstallConsentRequest,
+  type AppInstallConsentResult,
 } from '@shared/extensions/host-actions';
 import { APP_FORWARD_FILES_EVENT } from '@shared/extensions/app-runtime-protocol';
 import type { DispatchAsk } from '@shared/extensions/app-dispatch-core';
 import { openApp } from './app-dock';
 import { fetchInstalledApps, peekInstalledApps, type InstalledApps } from './installed-extensions';
 import { safeParseExtensionManifest } from '@shared/extensions/manifest';
-import { extensionSurfaceStore } from './extension-surface-store';
+import { appSurfaceStore } from './extension-surface-store';
 import { auxWindows } from '@renderer/app/aux-windows';
 import { askInShell, closeInShell, installConsentPrompt } from './install-consent';
 import { revealSessionpage } from '@/hooks/useSessionpageReveal';
@@ -62,14 +62,14 @@ import { groupPageSlot } from '@renderer/features/chats/chat-tabs/chat-panel-ite
  * 唯一能据以重试或提示用户的信息。
  */
 
-export function applyExtensionHostAction(command: ExtensionHostActionCommand): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
+export function applyAppHostAction(command: AppHostActionCommand): AppHostActionResult | Promise<AppHostActionResult> {
   const { origin, action } = command;
   // A link's or a banner's click has no page behind it: only what names its own target is done for it.
   if (!origin) return runInAction(() => openForClick(action));
   return runInAction(() => perform(origin.sessionId, origin.tabId, action, origin.extensionId, origin.pageId, origin.chatId));
 }
 
-function openForClick(action: ExtensionHostAction, fromTab?: string, fromChat?: string | null): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
+function openForClick(action: AppHostAction, fromTab?: string, fromChat?: string | null): AppHostActionResult | Promise<AppHostActionResult> {
   switch (action.kind) {
     case 'openApp':
       return openAppForClick(action);
@@ -95,7 +95,7 @@ function openForClick(action: ExtensionHostAction, fromTab?: string, fromChat?: 
   }
 }
 
-function openAppForClick(action: Extract<ExtensionHostAction, { kind: 'openApp' }>) {
+function openAppForClick(action: Extract<AppHostAction, { kind: 'openApp' }>) {
   if (action.chatId) {
     const chatId = action.chatId;
     const open = (apps: InstalledApps) => openLinkTarget({ kind: 'app', extensionId: action.extensionId, tab: action.tab ?? apps.mainTabOf(action.extensionId)?.kind.slice(action.extensionId.length + 1) ?? '', path: '', query: {}, place: { chat: chatId } });
@@ -107,7 +107,7 @@ function openAppForClick(action: Extract<ExtensionHostAction, { kind: 'openApp' 
   return opened;
 }
 
-type OpenChatFileAction = Extract<ExtensionHostAction, { kind: 'openChatFile' }>;
+type OpenChatFileAction = Extract<AppHostAction, { kind: 'openChatFile' }>;
 
 function presentOpenChatFile(action: Extract<OpenChatFileAction, { onlyIfOpen: string }>, fromTab?: string) {
   return import('@renderer/features/chats/chat-tabs/chat-layouts').then(({ panelTabsOf, showChatTab }) => {
@@ -136,13 +136,13 @@ function openChatFileForClick(action: OpenChatFileAction, fromTab?: string, from
   });
 }
 
-function perform(sessionId: string | null, tabId: string, action: ExtensionHostAction, extensionId: string, pageId: number | null, chatId: string | null): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
+function perform(sessionId: string | null, tabId: string, action: AppHostAction, appId: string, pageId: number | null, chatId: string | null): AppHostActionResult | Promise<AppHostActionResult> {
   // What a page says about itself: a task's tab or a group's slot (sessionId null), kept by page (extensionSurfaceStore.say).
   switch (action.kind) {
     case 'taskMessage':
       return performTaskMessage(sessionId, action);
     case 'navigateTab':
-      return performNavigateTab(sessionId, tabId, action, extensionId);
+      return performNavigateTab(sessionId, tabId, action, appId);
     case 'openAppModal':
       return performOpenAppModal(action, pageId);
     case 'closeAppModal':
@@ -152,36 +152,36 @@ function perform(sessionId: string | null, tabId: string, action: ExtensionHostA
       focusAppModalClose(action.id);
       return;
     case 'setTabTitle':
-      extensionSurfaceStore.say(sessionId, tabId, { title: action.title });
+      appSurfaceStore.say(sessionId, tabId, { title: action.title });
       return;
     case 'setTabBadge':
-      extensionSurfaceStore.say(sessionId, tabId, { badge: action.badge });
+      appSurfaceStore.say(sessionId, tabId, { badge: action.badge });
       return;
     case 'setTabDirty':
-      extensionSurfaceStore.reportDirty(sessionId, action.tabId, action.dirty, action.webContentsId);
+      appSurfaceStore.reportDirty(sessionId, action.tabId, action.dirty, action.webContentsId);
       return;
     case 'reportError':
-      extensionSurfaceStore.say(sessionId, tabId, { error: action.message });
+      appSurfaceStore.say(sessionId, tabId, { error: action.message });
       return;
     case 'newDocument':
-      extensionSurfaceStore.say(sessionId, tabId, { title: null, badge: null, error: null });
-      extensionSurfaceStore.clearDirtyOfPage(sessionId);
+      appSurfaceStore.say(sessionId, tabId, { title: null, badge: null, error: null });
+      appSurfaceStore.clearDirtyOfPage(sessionId);
       return;
     case 'openBrowserTab':
       return performOpenBrowserTab(sessionId, tabId, action);
     case 'compose':
       return performCompose(action);
     default:
-      return performPageContentAction(sessionId, tabId, action, extensionId, pageId, chatId);
+      return performPageContentAction(sessionId, tabId, action, appId, pageId, chatId);
   }
 }
 
-function performPageContentAction(sessionId: string | null, tabId: string, action: ExtensionHostAction, extensionId: string, pageId: number | null, chatId: string | null): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
+function performPageContentAction(sessionId: string | null, tabId: string, action: AppHostAction, appId: string, pageId: number | null, chatId: string | null): AppHostActionResult | Promise<AppHostActionResult> {
   switch (action.kind) {
     // #1925 main checked the page is drawn beside its bound conversation: its own panel there, collapsed or expanded.
     case 'conversationPanel':
       return import('@renderer/features/apps/app-conversation-panel').then(({ setAppConversationPanelCollapsed }) => {
-        setAppConversationPanelCollapsed(extensionId, action.collapsed);
+        setAppConversationPanelCollapsed(appId, action.collapsed);
       });
     // The chat shell takes them (MainLayout: another chat comes up first), as the phone's page gives them.
     case 'showMessage':
@@ -213,9 +213,9 @@ function performPageContentAction(sessionId: string | null, tabId: string, actio
   }
 }
 
-export const extensionHostActionHandlers: RendererRpcHandlers = {
-  [EXTENSION_HOST_ACTION_METHOD]: async (params: unknown) => {
-    const opened = await applyExtensionHostAction(params as ExtensionHostActionCommand);
+export const appHostActionHandlers: RendererRpcHandlers = {
+  [APP_HOST_ACTION_METHOD]: async (params: unknown) => {
+    const opened = await applyAppHostAction(params as AppHostActionCommand);
     return { ok: true, opened };
   },
   /**
@@ -224,13 +224,13 @@ export const extensionHostActionHandlers: RendererRpcHandlers = {
    * 动态 import 与 open-session-tab 那处同因:把 register-extension-tabs 的模块图静态拉进
    * 这份 handler,等于把它塞进每一条走 extensions 通道的路径。❌ 别改成顶层 import。
    */
-  [EXTENSION_INSTALLED_CHANGED_METHOD]: async (): Promise<{ ok: true }> => {
-    const { resyncInstalledExtensionTabs } = await import('./register-extension-tabs');
+  [APP_INSTALLED_CHANGED_METHOD]: async (): Promise<{ ok: true }> => {
+    const { resyncInstalledAppTabs: resyncInstalledExtensionTabs } = await import('./register-extension-tabs');
     await resyncInstalledExtensionTabs();
     return { ok: true };
   },
   /** Members' faces (`lib/memberFaces.ts`). Imported when asked, as above. */
-  [EXTENSION_MEMBER_FACES_METHOD]: async (params: unknown): Promise<Record<string, string>> => {
+  [APP_MEMBER_FACES_METHOD]: async (params: unknown): Promise<Record<string, string>> => {
     const people = (params as { people?: unknown } | null)?.people;
     if (!Array.isArray(people)) throw new Error('Invalid member faces request');
     const { memberFaces } = await import('@/lib/memberFaces');
@@ -240,7 +240,7 @@ export const extensionHostActionHandlers: RendererRpcHandlers = {
    * #7158 `gugu.showSession` for a session not on this computer: the project the task list has it under, or null when
    * the list has none. Only an answer — main brings it up the one way a banner's click does. Imported when asked, as above.
    */
-  [EXTENSION_LISTED_SESSION_METHOD]: async (params: unknown): Promise<string | null> => {
+  [APP_LISTED_SESSION_METHOD]: async (params: unknown): Promise<string | null> => {
     const { sessionId, deviceId, projectId } = (params ?? {}) as { sessionId?: unknown; deviceId?: unknown; projectId?: unknown };
     if (typeof sessionId !== 'string') throw new Error('Invalid listed session request');
     const { remoteHostsStore } = await import('@renderer/features/remote-hosts/remote-hosts-store');
@@ -249,12 +249,12 @@ export const extensionHostActionHandlers: RendererRpcHandlers = {
     return remoteHostsStore.reachProject(sessionId, deviceId, typeof projectId === 'string' ? projectId : undefined);
   },
   /** `gugu.dispatch` naming no target: the person picks one in the shell's sheet (DispatchSheet). */
-  [EXTENSION_PICK_DISPATCH_TARGET_METHOD]: async (params: unknown) => {
+  [APP_PICK_DISPATCH_TARGET_METHOD]: async (params: unknown) => {
     const { pickDispatchTarget } = await import('@/lib/dispatchAsk');
     return pickDispatchTarget(params as DispatchAsk);
   },
   /** API 60 Cite or Send pressed on a page's selection menu (file-selection.ts): a draft, or the host's line at that page. */
-  [EXTENSION_FILE_SELECTION_METHOD]: async (params: unknown) => {
+  [APP_FILE_SELECTION_METHOD]: async (params: unknown) => {
     const ask = params as FileSelectionAsk;
     const guest = pageElement(ask.webContentsId);
     if (!guest) return;
@@ -269,7 +269,7 @@ export const extensionHostActionHandlers: RendererRpcHandlers = {
     await runAppFileMenu(ask, guest ? { guest, container: auxWindows.layerOf(guest.ownerDocument), x: ask.x, y: ask.y } : undefined);
   },
   /** API 65 `gugu.credentials.choose`: the host's dialog in this window; answers once it closes (main reads the pick). */
-  [EXTENSION_CHOOSE_CREDENTIAL_METHOD]: async (params: unknown) => {
+  [APP_CHOOSE_CREDENTIAL_METHOD]: async (params: unknown) => {
     const { showModal } = await import('@renderer/lib/modal/modal-provider');
     return new Promise<boolean>((resolve) => showModal('appCredentialModal', {
       ask: params as AppCredentialChooseAsk,
@@ -277,9 +277,9 @@ export const extensionHostActionHandlers: RendererRpcHandlers = {
       onClose: () => resolve(false),
     }));
   },
-  [EXTENSION_INSTALL_CONSENT_METHOD]: (params: unknown): Promise<ExtensionInstallConsentResult> => {
+  [APP_INSTALL_CONSENT_METHOD]: (params: unknown): Promise<AppInstallConsentResult> => {
     if (!params || typeof params !== 'object') throw new Error('Invalid extension consent request');
-    const request = params as ExtensionInstallConsentRequest;
+    const request = params as AppInstallConsentRequest;
     if (typeof request.sourceDir !== 'string' || typeof request.manifestDigest !== 'string') {
       throw new Error('Invalid extension consent request');
     }
@@ -296,7 +296,7 @@ export const extensionHostActionHandlers: RendererRpcHandlers = {
     return inShell;
   },
   /** D-31 The ask was answered on another surface, or ran out: this window's sheet for it goes. */
-  [EXTENSION_INSTALL_CONSENT_CLOSE_METHOD]: (params: unknown): { ok: true } => {
+  [APP_INSTALL_CONSENT_CLOSE_METHOD]: (params: unknown): { ok: true } => {
     const requestId = (params as { requestId?: unknown } | null)?.requestId;
     if (typeof requestId !== 'string') throw new Error('Invalid extension consent close');
     closeInShell(requestId);

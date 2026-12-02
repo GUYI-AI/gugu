@@ -4,15 +4,15 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 import type { TabHost } from '@renderer/features/tabs/core/tab-host';
 import type { TabViewContext } from '@renderer/features/tabs/core/tab-provider';
-import type { ExtensionSharedSlot } from './extension-shared-slot';
-import type { ExtensionTabPane } from './extension-tab-pane';
+import type { AppSharedSlot } from './extension-shared-slot';
+import type { AppTabPane } from './extension-tab-pane';
 
 const surfaces = vi.hoisted(() => ({
-  shared: vi.fn((_props: ComponentProps<typeof ExtensionSharedSlot>) => null),
-  file: vi.fn((_props: ComponentProps<typeof ExtensionTabPane>) => null),
+  shared: vi.fn((_props: ComponentProps<typeof AppSharedSlot>) => null),
+  file: vi.fn((_props: ComponentProps<typeof AppTabPane>) => null),
 }));
-vi.mock('./extension-shared-slot', () => ({ ExtensionSharedSlot: surfaces.shared }));
-vi.mock('./extension-tab-pane', () => ({ ExtensionTabPane: surfaces.file }));
+vi.mock('./extension-shared-slot', () => ({ AppSharedSlot: surfaces.shared }));
+vi.mock('./extension-tab-pane', () => ({ AppTabPane: surfaces.file }));
 vi.mock('./installed-extensions', () => ({
   peekInstalledAppsTracked: () => ({
     allTabContributions: [{ kind: 'test.app.main', perSession: true }],
@@ -21,7 +21,7 @@ vi.mock('./installed-extensions', () => ({
 }));
 vi.mock('./extension-mark', () => ({ TabKindMark: () => null }));
 vi.mock('./app-file-mark', () => ({ AppFileMark: () => null }));
-vi.mock('./extension-tab-badge', () => ({ ExtensionTabBadge: () => null }));
+vi.mock('./extension-tab-badge', () => ({ AppTabBadge: () => null }));
 vi.mock('@renderer/features/tabs/tab-bar/generic-tab-item', () => ({
   GenericTabDragPreview: () => null,
   GenericTabItem: () => null,
@@ -30,11 +30,11 @@ vi.mock('@renderer/features/tabs/pane-context', async () => {
   const { createContext } = await import('react');
   return { PaneContext: createContext(null) };
 });
-vi.mock('./extension-commands', () => ({ declaredMenuCommands: () => [], runExtensionCommand: vi.fn() }));
+vi.mock('./extension-commands', () => ({ declaredMenuCommands: () => [], runAppCommand: vi.fn() }));
 vi.mock('./app-page-unsaved', () => ({ confirmCloseOfUnsaved: vi.fn(), reloadAppPage: vi.fn() }));
 vi.mock('@/lib/guguLinks', () => ({ followLink: vi.fn() }));
 
-const { createExtensionTabProvider, ExtensionTabResource } = await import('./extension-tab-provider');
+const { createAppTabProvider: createExtensionTabProvider, AppTabResource: ExtensionTabResource } = await import('./extension-tab-provider');
 const provider = createExtensionTabProvider('test.app', 'main');
 const ctx: TabViewContext = { viewId: 'thread', place: { kind: 'chat', chatId: 'thread' } };
 

@@ -1,5 +1,5 @@
-import { ExtensionSessionAppPages } from './extension-session-app-pages';
-import { extensionsService } from './extensions-root';
+import { SessionAppPages } from './extension-session-app-pages';
+import { appsService } from './extensions-root';
 import { browserWebContentsRegistry } from '../browser/browser-webcontents-registry';
 import { acquireBrowserPage } from '../browser/browser-page-runtime';
 import { leasePageProtocol } from '../browser/leased-page-protocol';
@@ -9,17 +9,17 @@ import path from 'node:path';
 import { app, BrowserWindow, type WebContents } from 'electron';
 import type { ServerSessionBrowser, SessionAppPageScreenTarget } from '../browser/server-session-browser';
 import { leaseBrowserPagePresentation, browserPagePresentation, onBrowserPagePresentation } from '../browser/browser-page-views';
-import { extensionPagePresentation } from './extension-surface-bindings';
+import { appPagePresentation } from './extension-surface-bindings';
 import { log } from '@main/lib/logger';
 import type { SessionAppPageNative, SessionAppPageRect } from './extension-session-app-pages';
 import { sessionAppPageViewport } from '@shared/extensions/session-app-page-viewport';
 import { readSessionFilePayloads, sessionFilePayloadSource } from './session-file-payloads';
 
 /** The host chooses one task page. Apps never supply contents IDs or partitions. */
-export const extensionSessionAppPages = new ExtensionSessionAppPages(extensionId => {
-  const service = extensionsService();
-  service.get(extensionId);
-  if (!service.isEnabled(extensionId) || !service.hasCapability(extensionId, 'agents:tools')) {
+export const appSessionAppPages = new SessionAppPages(appId => {
+  const service = appsService();
+  service.get(appId);
+  if (!service.isEnabled(appId) || !service.hasCapability(appId, 'agents:tools')) {
     throw new Error('App task page access was revoked');
   }
 }, async ({ sessionId, url, signal }) => {
@@ -49,12 +49,12 @@ export const extensionSessionAppPages = new ExtensionSessionAppPages(extensionId
       presentation: () => browserPagePresentation(browserId),
       onPresentation: listener => onBrowserPagePresentation(browserId, listener),
       mount(caller, firstRect) {
-        const presentation = extensionPagePresentation(caller);
+        const presentation = appPagePresentation(caller);
         const host = BrowserWindow.fromWebContents(presentation.embedder);
         if (!host || host.isDestroyed()) throw new Error('The task App has no native host window');
         const mount = leaseBrowserPagePresentation(browserId, host);
         const layout = (rect: SessionAppPageRect) => {
-          const current = extensionPagePresentation(caller);
+          const current = appPagePresentation(caller);
           if (current.embedder !== presentation.embedder) throw new Error('The App host window changed');
           mount.layout(sessionAppPageViewport(current.metrics, rect, current.scale));
         };
@@ -67,10 +67,10 @@ export const extensionSessionAppPages = new ExtensionSessionAppPages(extensionId
 async (caller, refs, signal) => readSessionFilePayloads(caller, refs, signal, await sessionFilePayloadSource()));
 
 sessionEvents.on('session:archived', sessionId => {
-  extensionSessionAppPages.closeScope({ sessionId });
+  appSessionAppPages.closeScope({ sessionId });
   if (serverBrowser) void serverBrowser.closeSession(sessionId);
 });
-projectEvents.on('project:deleted', projectId => extensionSessionAppPages.closeScope({ projectId }));
+projectEvents.on('project:deleted', projectId => appSessionAppPages.closeScope({ projectId }));
 
 let serverBrowser: ServerSessionBrowser | null = null;
 

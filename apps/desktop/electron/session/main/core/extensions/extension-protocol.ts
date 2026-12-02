@@ -2,9 +2,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { localFileResponse } from '../../../../foundation/lib/file-response';
 import type { Session } from 'electron';
-import { EXTENSION_SCHEME, extensionIdFromUrl } from '@shared/extensions/partition';
+import { APP_SCHEME, appIdFromUrl } from '@shared/extensions/partition';
 import { APP_RUNTIME_PREFIX, injectAppRuntime } from '@shared/extensions/app-runtime-protocol';
-import { extensionContentSecurityPolicy } from '@shared/extensions/app-csp';
+import { appContentSecurityPolicy } from '@shared/extensions/app-csp';
 import { appRuntimeDir } from '@main/core/extensions/app-runtime-dir';
 
 /**
@@ -16,7 +16,7 @@ import { appRuntimeDir } from '@main/core/extensions/app-runtime-dir';
  */
 
 /** What serving an extension needs. Read per request — see setupExtensionProtocol. */
-export interface ExtensionBundle {
+export interface AppBundle {
   apiVersion?: number;
   extensionId: string;
   /** Absolute path of the installed bundle directory. */
@@ -45,24 +45,24 @@ export interface ExtensionBundle {
  * avoid. Registration itself stays once per session (`protocol.handle` replaces
  * nothing and throws on a second call).
  */
-export function setupExtensionProtocol(
+export function setupAppProtocol(
   session: Pick<Session, 'protocol'>,
-  currentBundle: () => ExtensionBundle,
+  currentBundle: () => AppBundle,
   fetchFile: (file: string) => Promise<Response> = localFileResponse,
 ): void {
   const { protocol } = session;
-  if (protocol.isProtocolHandled(EXTENSION_SCHEME)) return;
+  if (protocol.isProtocolHandled(APP_SCHEME)) return;
 
-  protocol.handle(EXTENSION_SCHEME, async (request) => {
+  protocol.handle(APP_SCHEME, async (request) => {
     const bundle = currentBundle();
-    const csp = extensionContentSecurityPolicy(
-      `${EXTENSION_SCHEME}://${bundle.extensionId}`,
+    const csp = appContentSecurityPolicy(
+      `${APP_SCHEME}://${bundle.extensionId}`,
       bundle.networkHosts
     );
 
     // The session belongs to one extension, so a request naming another is a
     // page reaching across the boundary the partition exists to draw.
-    if (extensionIdFromUrl(request.url) !== bundle.extensionId) {
+    if (appIdFromUrl(request.url) !== bundle.extensionId) {
       return new Response('forbidden', { status: 403, headers: { 'Content-Security-Policy': csp } });
     }
 
@@ -122,9 +122,9 @@ export function setupExtensionProtocol(
  * version's files while the session filter enforces the new host list. That is
  * exactly the header/enforcement contradiction the getter exists to prevent.
  */
-export function teardownExtensionProtocol(session: Pick<Session, 'protocol'>): void {
-  if (!session.protocol.isProtocolHandled(EXTENSION_SCHEME)) return;
-  session.protocol.unhandle(EXTENSION_SCHEME);
+export function teardownAppProtocol(session: Pick<Session, 'protocol'>): void {
+  if (!session.protocol.isProtocolHandled(APP_SCHEME)) return;
+  session.protocol.unhandle(APP_SCHEME);
 }
 
 /**

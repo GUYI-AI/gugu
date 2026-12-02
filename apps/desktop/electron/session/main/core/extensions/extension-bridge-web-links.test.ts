@@ -8,15 +8,15 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (name: string, fn: (event: unknown, raw: unknown) => Promise<unknown>) => handlers.set(name, fn), on: vi.fn() },
   webContents: { fromId: (id: number) => ({ id, isDestroyed: () => false, hostWebContents: { id: 42 }, session: {}, once: vi.fn(), on: vi.fn(), send: vi.fn() }) },
 }));
-vi.mock('@main/core/extensions/extension-session', () => ({ extensionIdForSession: () => 'workspace', isExtensionSessionConfigured: () => true }));
-vi.mock('@main/core/extensions/extension-background-registry', () => ({ extensionBackgroundWebContentsId: () => null }));
-vi.mock('@main/core/extensions/extensions-root', () => ({ extensionsService: () => ({
+vi.mock('@main/core/extensions/extension-session', () => ({ appIdForSession: () => 'workspace', isAppSessionConfigured: () => true }));
+vi.mock('@main/core/extensions/extension-background-registry', () => ({ appBackgroundWebContentsId: () => null }));
+vi.mock('@main/core/extensions/extensions-root', () => ({ appsService: () => ({
   grantedCapabilities: () => [], hasCapability: () => false, isEnabled: () => true,
   get: () => ({ manifest: { name: 'Files' } }),
 }) }));
 vi.mock('@main/core/extensions/app-files', () => ({ resourceChatOf: async (id: string) => id }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
-const { bindExtensionSurface, registerExtensionBridge, setExtensionBridgeHost } = await import('./extension-bridge');
+const { bindAppSurface: bindExtensionSurface, registerAppBridge: registerExtensionBridge, setAppBridgeHost: setExtensionBridgeHost } = await import('./extension-bridge');
 const { EXTENSION_BRIDGE_CHANNEL } = await import('@shared/extensions/bridge-protocol');
 const { HOST_CALLS } = await import('@shared/extensions/host-calls');
 registerExtensionBridge();

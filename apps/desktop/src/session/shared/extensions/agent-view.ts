@@ -53,7 +53,7 @@ function failureOf(failure: SessionFailure | null | undefined): ExtensionAgentVi
 export function agentViewOf(
   row: ListedSession,
   agentOf: ReadonlyMap<string, string>,
-  extensionId: string,
+  appId: string,
   live: { summary: SessionSummary | undefined; model: string | null; modelLabel?: string | null } | null,
 ): ExtensionAgentView | null {
   const { session } = row;
@@ -75,7 +75,7 @@ export function agentViewOf(
     transport: session.runtime === 'acp' ? 'acp' : 'pty',
     parentAgentId: session.parentConversationId ? (agentOf.get(session.parentConversationId) ?? null) : null,
     // 只说「是不是我起的」,❌ 给出别的扩展的 id:装了哪些别的扩展不是这个扩展该知道的事。
-    spawnedByThisExtension: session.spawnedByExtensionId === extensionId,
+    spawnedByThisExtension: session.spawnedByExtensionId === appId,
     status: session.status?.status ?? null,
     detail: session.status?.detail ?? null,
     ...activityFieldsOf(summary, session),

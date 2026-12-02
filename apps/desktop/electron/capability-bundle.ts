@@ -32,7 +32,7 @@ import {
   type AcpEngineRuntimeContext,
   type BuildSocialBridgeDeps,
 } from './acp-engine-utils'
-import type { ExtensionAgentApp, ExtensionSessionMcp } from './extension-session-mcp'
+import type { AgentAppContribution, AppSessionMcp } from './extension-session-mcp'
 import { sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import type { McpServer as CanonicalMcpServer } from '@gugu/session-core/mcp'
 import type { GuguPermissionMode } from '@gugu/session-core/acp'
@@ -70,7 +70,7 @@ export interface SessionCapabilityBundle {
    */
   extensionSkills: readonly ExtensionSkill[]
   /** 上下文工程第二批 P3: the Apps whose tools this session reaches through the catalog (`<gugu_apps>` names them). Required, same reason. */
-  extensionApps: readonly ExtensionAgentApp[]
+  extensionApps: readonly AgentAppContribution[]
   /** The built-in tool groups switched off in the library: `<gugu_apps>` leaves out the lines that name their tools. */
   guguToolsOff?: readonly string[]
   /** #6387 Which extension each extension program in `mcpServers` came from (for the `/mcp` panel). */
@@ -498,11 +498,11 @@ function browserUseOf(): Pick<SessionCapabilityBundle, 'browserUse' | 'disableNa
  * #6387 What installed extensions give every session — their MCP programs (and skills).
  * Set by the host once the task side is up; absent means no extension contributes.
  */
-type SessionExtensionBridge = (session: { grantKey: string; subjectId: string; agentId?: string; extensionTools?: 'catalog' }) => Promise<ExtensionSessionMcp>
-let sessionExtensionBridge: SessionExtensionBridge | null = null
+type SessionAppBridge = (session: { grantKey: string; subjectId: string; agentId?: string; extensionTools?: 'catalog' }) => Promise<AppSessionMcp>
+let sessionAppBridge: SessionAppBridge | null = null
 
-export function setSessionExtensionBridge(bridge: SessionExtensionBridge | null): void {
-  sessionExtensionBridge = bridge
+export function setSessionAppBridge(bridge: SessionAppBridge | null): void {
+  sessionAppBridge = bridge
 }
 
 /**
@@ -568,8 +568,8 @@ export async function buildSessionBundle(
   // 会话编号就是扩展页面在 listAgents 里看到的 agentId:程序凭它知道是谁在调用,由咕咕交代、❌ agent 自报。
   // 终端腿不带 sessionKey,会话编号从它的卡(`taskpage:<会话>`)上认。
   const agentId = deps.sessionKey?.trim() || sessionpageSessionOfGrantKey(deps.socialBridgeDeps.grantKey) || undefined
-  const extensions = sessionExtensionBridge
-    ? await sessionExtensionBridge({ grantKey: deps.socialBridgeDeps.grantKey, subjectId: deps.agentUserId, ...(agentId ? { agentId } : {}), ...(deps.extensionTools ? { extensionTools: deps.extensionTools } : {}) })
+  const extensions = sessionAppBridge
+    ? await sessionAppBridge({ grantKey: deps.socialBridgeDeps.grantKey, subjectId: deps.agentUserId, ...(agentId ? { agentId } : {}), ...(deps.extensionTools ? { extensionTools: deps.extensionTools } : {}) })
     : { servers: [], skills: [], apps: [], origins: [] }
   const integrationSkills = sessionIntegrationSkillBridge ? await sessionIntegrationSkillBridge() : []
   const librarySkills = sessionLibrarySkillBridge && agentId
@@ -610,7 +610,7 @@ export async function buildSessionBundle(
  * #6387 What installed extensions put into this session — the `/mcp` panel's record of it,
  * written when the session starts (the session keeps that version even if the extension changes).
  */
-export function sessionExtensionDelivery(bundle: SessionCapabilityBundle): {
+export function sessionAppDelivery(bundle: SessionCapabilityBundle): {
   servers: { name: string; extensionId: string }[]
   skills: { name: string; extensionId: string }[]
 } {
@@ -1200,14 +1200,14 @@ function withSurfaceSelfDescription(
  */
 export const GUGU_APPS_LINES_TOKEN_BUDGET = 600
 
-const moreAppsLine = (apps: readonly ExtensionAgentApp[]) =>
+const moreAppsLine = (apps: readonly AgentAppContribution[]) =>
   `- …more Apps: ${apps.map((app) => `${app.name} (${app.extensionId})`).join(', ')}; catalog_list for details`
 
 /**
  * The App lines, in order, as many in full as the budget holds; the rest by name (owner 10-31: their names are always
  * listed, even when that line alone runs past the budget).
  */
-function appLines(apps: readonly ExtensionAgentApp[]): string[] {
+function appLines(apps: readonly AgentAppContribution[]): string[] {
   const lines = apps.map(appLine)
   for (let shown = lines.length; shown > 0; shown -= 1) {
     const kept = shown === lines.length ? lines : [...lines.slice(0, shown), moreAppsLine(apps.slice(shown))]
@@ -1245,7 +1245,7 @@ export const GUGU_APPS_SEARCH_LINE = [
  * 集体记忆对账第 13 条：写给 agent 的散文叫 App（#6874 把「扩展」改名 App，guide 和工具说明早就这么叫）；
  * 存储层的标识（gugu-ext://、.guguext、信封的 route="extension"）不在改名范围里。
  */
-export function guguAppsBlock(apps: readonly ExtensionAgentApp[], skills: readonly ExtensionSkill[], off: readonly string[] = []): string {
+export function guguAppsBlock(apps: readonly AgentAppContribution[], skills: readonly ExtensionSkill[], off: readonly string[] = []): string {
   const parts: string[] = []
   if (apps.length > 0) {
     parts.push(['Apps available in this session:', ...appLines(apps)].join('\n'))

@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { refreshFailure, useReplica } from '@/lib/replica';
 import { Unknown } from '@/components/ui/Unknown';
-import { extensionSettings } from './market-replicas';
+import { appSettings } from './market-replicas';
 import { Button } from '@renderer/lib/ui/button';
 import { Input } from '@renderer/lib/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@renderer/lib/ui/select';
@@ -28,7 +28,7 @@ export function AppSettingsForm({ manifest, active, hostKey, save: write, id, hi
   const { translate: t } = useSessionMessages();
   const prefix = useId();
   const fields = manifest.settings ?? [];
-  const reading = useReplica(extensionSettings, active ? [hostKey, manifest.id] : null);
+  const reading = useReplica(appSettings, active ? [hostKey, manifest.id] : null);
   const stored = reading.state === 'value' ? reading.value : null;
   const [draft, setDraft] = useState<AppSettings | null>(null);
   const values = draft ?? stored;
@@ -42,7 +42,7 @@ export function AppSettingsForm({ manifest, active, hostKey, save: write, id, hi
     if (!values) return;
     setSaving(true);
     setSaveError(null);
-    const entry = extensionSettings.at(hostKey, manifest.id);
+    const entry = appSettings.at(hostKey, manifest.id);
     try {
       // An emptied field goes back to the author's default, which its placeholder shows.
       const settings = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== ''));

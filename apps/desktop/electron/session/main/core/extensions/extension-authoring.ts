@@ -63,7 +63,7 @@ export function declaredPermissions(manifest: ExtensionManifest): string[] {
  * than writing a directory that only fails later at install: the agent is holding the pen right now
  * and can fix it, which is the cheapest moment this will ever be fixable.
  */
-export function scaffoldExtension(request: ScaffoldRequest): {
+export function scaffoldApp(request: ScaffoldRequest): {
   sourceDir: string;
   manifest: ExtensionManifest;
 } {

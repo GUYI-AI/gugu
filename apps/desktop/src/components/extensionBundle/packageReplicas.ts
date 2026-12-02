@@ -3,7 +3,7 @@ import { replica, replicaAccount } from '../../lib/replica'
 import { createSelectStore, patch } from '../../lib/selectStore'
 import type { ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { chatPackageCards, newestSharedPackages, packageKey, PackageUnavailableError, readPackageSummary, type PackageCard, type SharedPackage } from './sharedPackages'
-import type { ExtensionBundleSummary } from './summarizeExtensionBundle'
+import type { AppBundleSummary } from './summarizeExtensionBundle'
 
 /** @@@chat-packages — App packages sent in chats (#6646, 摩擦单 F15 / F21 / F66), as replicas (@@@client-state-model). */
 
@@ -28,10 +28,10 @@ export function noteKeptCopy(key: string, sha256: string | null): void {
 }
 
 /** Bytes never change: read once. `{ok: false}` is an answer; bytes not there are an error (❌ remembered as unreadable). */
-export const extensionPackageSummary = replica({
+export const appPackageSummary = replica({
   name: 'extensionPackageSummary',
   scope: 'account',
-  read: async (_owner: string, source: PackageCard['source']): Promise<ExtensionBundleSummary> => {
+  read: async (_owner: string, source: PackageCard['source']): Promise<AppBundleSummary> => {
     const key = sourceKeyOf(source)
     try {
       return await readPackageSummary(source, keptCopies.get(key) ?? null, (done, total) => noteProgress(key, done, total))
@@ -54,7 +54,7 @@ export const sharedAppPackages = replica({
     // A package whose bytes are not there offers no App (as one this build cannot read); any other failure fails the list.
     const read = await Promise.all(cards.map(async (card) => ({
       card,
-      summary: await extensionPackageSummary.fetch(card.source).catch((error: unknown) => {
+      summary: await appPackageSummary.fetch(card.source).catch((error: unknown) => {
         if (error instanceof PackageUnavailableError) return null
         throw error
       }),

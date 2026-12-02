@@ -1,4 +1,4 @@
-import type { ExtensionProgramFailure } from '@shared/extensions/agent-status';
+import type { AppProgramFailure } from '@shared/extensions/agent-status';
 import { compareExtensionVersions } from '@shared/extensions/manifest';
 import type { SessionTranslate } from '../extension-consent';
 
@@ -6,7 +6,7 @@ import type { SessionTranslate } from '../extension-consent';
  * 给 agent 的程序是怎么没起来的,用我们自己的话说(已安装那一行、产品页「给 agent 的工具」同一句);
  * 程序在 stderr 上的原话可能是一整段栈,不进文案(仓规 copy-leaks-internal-detail),放在悬停里。
  */
-export function programFailureText(failure: ExtensionProgramFailure, translate: SessionTranslate): string {
+export function programFailureText(failure: AppProgramFailure, translate: SessionTranslate): string {
   if (failure.kind === 'tool') return translate('appSettings.lastCallFailed');
   if (failure.kind === 'outdated') return translate('extensions.agentProgramOutdated');
   const what = failure.notStarted

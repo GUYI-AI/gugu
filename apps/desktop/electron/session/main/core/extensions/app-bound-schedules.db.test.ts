@@ -4,7 +4,7 @@ import path from 'node:path';
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
-import { ExtensionsService } from './extensions-service';
+import { AppsService } from './extensions-service';
 
 /**
  * #1928 (API 43): an App's control of the schedules of the agent its binding's conversation is with — the person's own
@@ -46,7 +46,7 @@ vi.mock('@main/core/sessions/session-orchestration', () => ({
   messageSessionFrom: async (_envelope: unknown, _session: string, text: string) => { state.told.push(text); state.onTell?.(); return { id: 'deferred' }; },
 }));
 vi.mock('./account-token', () => ({ currentAccountAccessToken: async () => state.token }));
-vi.mock('./extensions-root', () => ({ extensionsService: () => state.service, extensionsRoot: () => state.root }));
+vi.mock('./extensions-root', () => ({ appsService: () => state.service, appsRoot: () => state.root }));
 vi.mock('@gugu/core', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   userIdFromSupabaseAccessToken: (token: string) => token,
@@ -91,7 +91,7 @@ function installApp(actions?: string[]) {
   const source = path.join(root, 'source'); mkdirSync(source);
   writeFileSync(path.join(source, 'index.html'), '<p>Routines</p>');
   state.root = path.join(root, 'installed');
-  const service = new ExtensionsService(state.root);
+  const service = new AppsService(state.root);
   const install = (value = manifest(actions)) => {
     writeFileSync(path.join(source, 'manifest.json'), JSON.stringify(value));
     service.installFromDirectory(source, service.inspectDirectory(source).manifestDigest, 'folder', { id: OWNER });
@@ -162,9 +162,9 @@ describe('listing the bound agent\'s schedules', () => {
   });
 
   it('no conversation chosen is unbound; an agent living elsewhere is elsewhere; an unreadable store is unavailable', async () => {
-    (state.service as ExtensionsService).setConversationUnreadBinding(OWNER, ID, 'main', null);
+    (state.service as AppsService).setConversationUnreadBinding(OWNER, ID, 'main', null);
     expect(await list()).toEqual({ name: 'main', state: 'unbound' });
-    (state.service as ExtensionsService).setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    (state.service as AppsService).setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
     state.roster = [];
     expect(await list()).toEqual({ name: 'main', state: 'elsewhere' });
     await expect(control({ operationId: op(), op: 'register', prompt: 'x', cron: '0 8 * * *' })).rejects.toMatchObject({ code: 'elsewhere' });
@@ -225,7 +225,7 @@ describe('who may reach them', () => {
       await expect(control({ operationId: op(), op: 'pause', scheduleId: id, revision, ...bad })).rejects.toMatchObject({ code: 'invalid' });
     }
     // The person chooses the conversation again while the call waits on the cloud: that call's selection is stale.
-    state.afterCloud = () => { (state.service as ExtensionsService).setConversationUnreadBinding(OWNER, ID, 'main', CHAT); };
+    state.afterCloud = () => { (state.service as AppsService).setConversationUnreadBinding(OWNER, ID, 'main', CHAT); };
     await expect(control({ operationId: op(), op: 'pause', scheduleId: id, revision })).rejects.toMatchObject({ code: 'denied' });
     await expect(list()).rejects.toMatchObject({ code: 'denied' });
     expect(rows()[0]!.enabled).toBe(1);
@@ -234,7 +234,7 @@ describe('who may reach them', () => {
   it('inspecting needs chat:schedules; changing needs the declared schedules:control action and its grant', async () => {
     const id = await own();
     const { revision } = await current(id);
-    const service = state.service as ExtensionsService;
+    const service = state.service as AppsService;
     service.setPermissionGranted(ID, 'chat:schedules', false);
     await expect(list()).rejects.toMatchObject({ code: 'denied' });
     service.setPermissionGranted(ID, 'chat:schedules', true);
@@ -342,7 +342,7 @@ describe('authority on completion', () => {
   it('a change that completes after the App lost its grant is withheld from it; its receipt stays, for when it is granted again', async () => {
     const id = await own();
     const { revision } = await current(id);
-    const service = state.service as ExtensionsService;
+    const service = state.service as AppsService;
     const operationId = op();
     // The person withdraws control while the change is being made (here: as the agent is told).
     state.onTell = () => service.setPermissionGranted(ID, 'chat:schedules:control', false);
@@ -364,7 +364,7 @@ describe('lifecycle is the host\'s', () => {
     await setEnabledAndTell(paused.slice('schedule:'.length), false);
     const before = rows();
     const { revision } = await current(id);
-    const service = state.service as ExtensionsService;
+    const service = state.service as AppsService;
     service.setEnabled(ID, false);
     await expect(list()).rejects.toMatchObject({ code: 'denied' });
     await expect(control({ operationId: op(), op: 'pause', scheduleId: id, revision })).rejects.toMatchObject({ code: 'denied' });
@@ -403,13 +403,13 @@ describe('lifecycle is the host\'s', () => {
     expect(heard).toHaveBeenCalledTimes(count);
     expect(heard.mock.calls.every((call) => call.length === 0)).toBe(true);
     // The grant withdrawn: the next change finds it gone, the watch ends itself and says nothing.
-    (state.service as ExtensionsService).setPermissionGranted(ID, 'chat:schedules', false);
+    (state.service as AppsService).setPermissionGranted(ID, 'chat:schedules', false);
     await setEnabledAndTell(id.slice('schedule:'.length), true);
     await vi.waitFor(() => expect(ended).toHaveBeenCalledOnce(), wait);
     expect(heard).toHaveBeenCalledTimes(count);
     expect(state.taps.size).toBe(0);
     // Granted again, that watch stays gone: the page asks again if it wants to hear.
-    (state.service as ExtensionsService).setPermissionGranted(ID, 'chat:schedules', true);
+    (state.service as AppsService).setPermissionGranted(ID, 'chat:schedules', true);
     await setEnabledAndTell(id.slice('schedule:'.length), false);
     await settle();
     expect(heard).toHaveBeenCalledTimes(count);
@@ -418,9 +418,9 @@ describe('lifecycle is the host\'s', () => {
   });
 
   it('a watch is refused without a selection, and closing it stops only that watch', async () => {
-    (state.service as ExtensionsService).setConversationUnreadBinding(OWNER, ID, 'main', null);
+    (state.service as AppsService).setConversationUnreadBinding(OWNER, ID, 'main', null);
     await expect(watchBoundSchedules(ID, { name: 'main' }, vi.fn(), vi.fn())).rejects.toMatchObject({ code: 'not-found' });
-    (state.service as ExtensionsService).setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
+    (state.service as AppsService).setConversationUnreadBinding(OWNER, ID, 'main', CHAT);
     const first = await watchBoundSchedules(ID, { name: 'main' }, vi.fn(), vi.fn());
     const second = vi.fn();
     const keep = await watchBoundSchedules(ID, { name: 'main' }, second, vi.fn());

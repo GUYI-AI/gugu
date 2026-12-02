@@ -8,9 +8,9 @@ import { spawn } from 'node:child_process';
 import { app, BrowserWindow, nativeImage } from 'electron';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 import type { BridgeCaller } from '../extension-bridge';
-import { extensionProjections as bridge } from '../extension-projection-bridge';
-import { extensionsService } from '../extensions-root';
-import { revokeExtensionProgramAccess } from '../extension-program-access';
+import { appProjections as bridge } from '../extension-projection-bridge';
+import { appsService } from '../extensions-root';
+import { revokeAppProgramAccess } from '../extension-program-access';
 import { createProjectionImageDecoder } from '../projection-image';
 import { probeFeedOwnership } from './projection-feed-ownership';
 import { probeDeviceProjection } from './projection-device-electron';
@@ -38,7 +38,7 @@ function mark(phase: string, rendererElapsedMs?: number): void {
 }
 
 void app.whenReady().then(async () => {
-  const id = 'projection-media-native-fixture', service = extensionsService();
+  const id = 'projection-media-native-fixture', service = appsService();
   const bundle = path.join(app.getPath('userData'), 'fixture-app');
   fs.mkdirSync(bundle, { recursive: true });
   fs.writeFileSync(path.join(bundle, 'index.html'), '<body>Fixture App</body>');
@@ -209,7 +209,7 @@ void app.whenReady().then(async () => {
     expectedViewerClose = true;
     service.setPermissionGranted(id, 'agents:tools', false);
     await assert.rejects(publisher.publish({ width: 128, height: 96, mime: 'image/png', data: 'YQ==' }), /revoked/);
-    revokeExtensionProgramAccess(id);
+    revokeAppProgramAccess(id);
     phase = 'revocation-drain';
     await until(() => stopped && [...feeds.values()][0]!.lease.signal.aborted);
     await signals.dispose();

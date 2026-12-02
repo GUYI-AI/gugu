@@ -1,5 +1,5 @@
 import { buildExtensionEnvelope, formatDeliveryTimestamp } from '@gugu/core/local/agent/deliveryEnvelope';
-import { extensionsService } from '@main/core/extensions/extensions-root';
+import { appsService } from '@main/core/extensions/extensions-root';
 import { AppSendError, dispatchFromApp, type DispatchHere } from '@shared/extensions/app-send-core';
 import { account } from './app-account';
 import { createAppMessages } from '@shared/extensions/app-messages-core';
@@ -113,7 +113,7 @@ function desktopDispatchHere(page: DesktopDispatchPage, sheet: Map<string, strin
 }
 
 export async function dispatchForApp(
-  extensionId: string,
+  appId: string,
   args: Record<string, unknown>,
   page: DesktopDispatchPage,
   effects: DesktopDispatchEffects,
@@ -122,7 +122,7 @@ export async function dispatchForApp(
   // names the binding, never the chat.
   if (isBoundDestination(args.to)) {
     const { draftIntoBoundConversation } = await import('./app-unread-bindings');
-    return draftIntoBoundConversation(extensionId, args, effects.draftInChat);
+    return draftIntoBoundConversation(appId, args, effects.draftInChat);
   }
   const quoted = await draftOfComputerRefs(args, { session: page.session, chat: page.conversation?.chat ?? null, files: page.conversation?.files ?? null, folders: page.folders });
   if (quoted && 'chat' in quoted) {
@@ -133,10 +133,10 @@ export async function dispatchForApp(
     await effects.draftInSession(quoted.session, quoted.text);
     return { to: { session: quoted.session.id } };
   }
-  const app = { extensionId, extensionName: extensionsService().get(extensionId).manifest.name };
-  const { visibleAgentsForExtension, spawnAgentForExtension } = await import('@main/core/extensions/extension-agents');
+  const app = { extensionId: appId, extensionName: appsService().get(appId).manifest.name };
+  const { visibleAgentsForApp: visibleAgentsForExtension, spawnAgentForApp: spawnAgentForExtension } = await import('@main/core/extensions/extension-agents');
   // This computer's agents → their sessions: a draft's only composers, and for the sheet the page's own agent, ticked first.
-  const agentsHere = () => visibleAgentsForExtension({ scope: 'all', extensionId });
+  const agentsHere = () => visibleAgentsForExtension({ scope: 'all', extensionId: appId });
   const sheet = args.to === undefined || args.to === null ? await agentsHere() : null;
   const here = desktopDispatchHere(page, sheet);
   return dispatchFromApp(
@@ -156,7 +156,7 @@ export async function dispatchForApp(
         },
         async tell(agent, text, how) {
           // Named by the call: within the App's own reach. Picked by the person: any of theirs, here or on its computer.
-          const reach = agent.named ? extensionsService().agentReach(extensionId, 'agents:control') : 'all-machines';
+          const reach = agent.named ? appsService().agentReach(appId, 'agents:control') : 'all-machines';
           const receipt = await messageAgentFromHostApp(app, reach, { agentId: agent.agent, text, ...how }, { from: effects.from });
           return { agent: agent.agent, ...receipt };
         },
@@ -167,7 +167,7 @@ export async function dispatchForApp(
         },
       },
     },
-    extensionId,
+    appId,
     args,
     here,
   );
@@ -221,7 +221,7 @@ export async function messageAgentFromHostApp(
   const to = args.agentId;
   // Checked where the call is read (`dispatchCallOf`); a built-in App names its own.
   const how: AppMessageOptions = { ...(args.delivery ? { delivery: args.delivery } : {}), ...(args.key ? { key: args.key } : {}) };
-  const { visibleAgentsForExtension, sessionsElsewhere } = await import('@main/core/extensions/extension-agents');
+  const { visibleAgentsForApp: visibleAgentsForExtension, sessionsElsewhere } = await import('@main/core/extensions/extension-agents');
   const sessionId = (await visibleAgentsForExtension({ scope: reach, extensionId })).get(to);
   if (sessionId) return tellSessionFromApp(app, sessionId, args.text, { ...how, ...options, to });
   if (reach !== 'all-machines') throw new AppSendError('not-found', `${to} is not an agent this App reaches on this computer`);
@@ -250,7 +250,7 @@ export async function messageAgentFromHostApp(
  */
 export async function answerAppMessage(caller: RemoteAppCaller, action: AppMessageAction): Promise<AppMessageReceipt> {
   const [sessionId] = action.session_ids;
-  const { visibleAgentsForExtension } = await import('@main/core/extensions/extension-agents');
+  const { visibleAgentsForApp: visibleAgentsForExtension } = await import('@main/core/extensions/extension-agents');
   const agents = await visibleAgentsForExtension({ scope: 'all', extensionId: caller.extensionId });
   if (![...agents.values()].includes(sessionId)) throw new AppSendError('not-found', `session:${sessionId} is not an agent on this machine`);
   const { delivery, key } = action;

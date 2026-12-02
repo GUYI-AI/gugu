@@ -24,8 +24,8 @@ const CORNER: CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'flex-start', zIndex: 'var(--z-pane-resident-chrome)', pointerEvents: 'none',
 };
 
-function report(extensionId: string, tabKind: string, shown: { chatId: string; collapsed: boolean } | null): void {
-  void rpc.extensions.reportConversationSurface({ extensionId, tabKind, tabId: DOCK, shown }).then((result) => {
+function report(appId: string, tabKind: string, shown: { chatId: string; collapsed: boolean } | null): void {
+  void rpc.extensions.reportConversationSurface({ extensionId: appId, tabKind, tabId: DOCK, shown }).then((result) => {
     if (!result.success) log.warn('App conversation surface report refused:', result.error);
   }, (error: unknown) => log.warn('App conversation surface report failed:', error));
 }

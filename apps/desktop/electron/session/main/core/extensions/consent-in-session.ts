@@ -6,11 +6,11 @@ import {
   APP_INSTALL_DECLINE_OPTION,
   APP_INSTALL_OPTION,
   type AppInstallAsk,
-  type ExtensionConsentRequester,
-  type ExtensionInstallConsentRequest,
-  type ExtensionInstallConsentResult,
+  type AppConsentRequester,
+  type AppInstallConsentRequest,
+  type AppInstallConsentResult,
 } from '@shared/extensions/host-actions';
-import { closeExtensionInstallConsent, requestExtensionInstallConsent } from './extension-bridge-relay';
+import { closeAppInstallConsent, requestAppInstallConsent } from './extension-bridge-relay';
 
 /**
  * D-31 Someone is at this computer: input within this many seconds. Only then does an agent's install ask come in front of
@@ -29,7 +29,7 @@ interface ConsentInSessionDependencies {
   /** Seconds since the last keyboard or mouse input on this computer. */
   idleSeconds: () => number;
   /** This computer's window; null on a Gugu server (no window — the session's approval is the only ask). */
-  window: ((request: ExtensionInstallConsentRequest, options: { raise: boolean }) => Promise<ExtensionInstallConsentResult>) | null;
+  window: ((request: AppInstallConsentRequest, options: { raise: boolean }) => Promise<AppInstallConsentResult>) | null;
   closeWindow: (requestId: string) => Promise<void>;
 }
 
@@ -57,16 +57,16 @@ const defaults: ConsentInSessionDependencies = {
     : (request, { raise }) => {
         const hook = inUseTestHook();
         if (hook && raise && request.requestId) hook.raised.push(request.requestId);
-        return requestExtensionInstallConsent(request, { raise: raise && !hook });
+        return requestAppInstallConsent(request, { raise: raise && !hook });
       },
-  closeWindow: closeExtensionInstallConsent,
+  closeWindow: closeAppInstallConsent,
 };
 
 function sessionInstallItem(
   requestId: string,
-  request: ExtensionInstallConsentRequest,
-  requester: ExtensionConsentRequester,
-  ask: ExtensionInstallConsentRequest,
+  request: AppInstallConsentRequest,
+  requester: AppConsentRequester,
+  ask: AppInstallConsentRequest,
 ): Parameters<SessionTimelineService['ask']>[1] {
   return {
     itemId: requestId,
@@ -93,13 +93,13 @@ function sessionInstallItem(
  */
 export async function askInstallInSession(
   sessionId: string,
-  request: ExtensionInstallConsentRequest,
-  requester: ExtensionConsentRequester,
+  request: AppInstallConsentRequest,
+  requester: AppConsentRequester,
   dependencies: ConsentInSessionDependencies = defaults,
   callSignal?: AbortSignal
-): Promise<ExtensionInstallConsentResult> {
+): Promise<AppInstallConsentResult> {
   const requestId = randomUUID();
-  const ask: ExtensionInstallConsentRequest = { ...request, requestId, requester };
+  const ask: AppInstallConsentRequest = { ...request, requestId, requester };
   const raise = dependencies.idleSeconds() < IN_USE_IDLE_SECONDS;
   const timeline = await dependencies.timeline();
   try {

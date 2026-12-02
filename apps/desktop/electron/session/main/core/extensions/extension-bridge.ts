@@ -6,20 +6,20 @@ import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { clipboard, ipcMain, shell, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron';
-import { extensionIdForSession } from '@main/core/extensions/extension-session';
-import { extensionBackgroundWebContentsId, runningExtensionBackgrounds } from '@main/core/extensions/extension-background-registry';
-import { extensionsService } from '@main/core/extensions/extensions-root';
+import { appIdForSession } from '@main/core/extensions/extension-session';
+import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/extensions/extension-background-registry';
+import { appsService } from '@main/core/extensions/extensions-root';
 import { AppModalSessions } from '@shared/extensions/app-modal';
 import { localizedManifestText } from '@shared/extensions/catalog';
-import { extensionPartition, extensionResourceUrl } from '@shared/extensions/partition';
-import { onExtensionProgramNotification } from '@main/core/extensions/extension-programs';
-import { extensionProjections } from './extension-projection-bridge';
+import { appPartition, appResourceUrl } from '@shared/extensions/partition';
+import { onAppProgramNotification } from '@main/core/extensions/extension-programs';
+import { appProjections } from './extension-projection-bridge';
 import { closeAppPageResources, layoutAppPageResources } from './app-page-resources';
 import { sendTaskMessage } from './task-message';
 import { log } from '@main/lib/logger';
 import { rendererDrawingId } from '../../../../foundation/window-drawer';
 import { events } from '@main/lib/events';
-import { extensionProgramNotifiedChannel } from '@shared/extensions/marketEvents';
+import { appProgramNotifiedChannel } from '@shared/extensions/marketEvents';
 import { knownSessionMachine, type SessionMachine } from './app-programs-elsewhere';
 import {
   bridgeFailure,
@@ -48,10 +48,10 @@ import {
   callRefusal,
   type CallRefusalCaller,
 } from '@shared/extensions/bridge-protocol';
-import type { ExtensionHostAction, ExtensionHostActionResult } from '@shared/extensions/host-actions';
+import type { AppHostAction, AppHostActionResult } from '@shared/extensions/host-actions';
 import { requireHost } from './extension-bridge-host';
 import { appContextMenuOf } from '@shared/extensions/app-context-menu';
-import { EXTENSION_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
+import { APP_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
 import type { AnnotationConversation } from '@shared/browser-annotation';
 import { fileSync } from '@main/core/extensions/file-sync';
 import { currentAccountAccessToken } from '@main/core/extensions/account-token';
@@ -65,20 +65,20 @@ import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/a
 import { coalescedReads } from '@shared/extensions/coalesced-reads';
 import { agentReport } from '@shared/extensions/agent-view';
 import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/core/extensions/app-files';
-export { extensionPresentation, setExtensionBridgeHost, type ExtensionBridgeHost } from './extension-bridge-host';
+export { appPresentation, setAppBridgeHost, type AppBridgeHost } from './extension-bridge-host';
 import type { BridgeCaller, SurfaceBinding } from './extension-bridge-types';
 import { bindingDispatchHandlers } from './extension-bridge-bindings';
 import { bindings } from './extension-surface-bindings';
 import {
   deliverToChatFilePage,
-  deliverToExtension,
+  deliverToApp,
   deliverToOpeningPage,
   fileOf,
   flushQueuedSurfaceEvents,
   hearOn,
   sendEvent,
 } from './extension-surface-events';
-import type { createExtensionAppSurfaces } from './app-surface-host';
+import type { createInstalledAppSurfaces } from './app-surface-host';
 export type { BridgeCaller } from './extension-bridge-types';
 
 /**
@@ -129,7 +129,7 @@ function observeDocument(contents: WebContents): void {
   if (observedContents.has(contents)) return;
   observedContents.add(contents);
   contents.on('did-navigate', () => newDocument(contents.id));
-  contents.once('destroyed', () => unbindExtensionSurface(contents.id));
+  contents.once('destroyed', () => unbindAppSurface(contents.id));
 }
 
 function pageCaller(binding: SurfaceBinding, webContentsId: number, gesture: boolean): BridgeCaller {
@@ -164,15 +164,15 @@ function pageCaller(binding: SurfaceBinding, webContentsId: number, gesture: boo
 export async function captureSessionpageProjectionViewer(webContentsId: number) {
   const binding = bindings.get(webContentsId), contents = webContents.fromId(webContentsId);
   if (!binding || !contents || contents.isDestroyed() || !sessionOfBinding(binding)) throw new Error('Projection viewer page is unavailable');
-  const page = extensionProjections.viewerPage(pageCaller(binding, webContentsId, false));
+  const page = appProjections.viewerPage(pageCaller(binding, webContentsId, false));
   try {
-    const version = extensionsService().get(binding.extensionId).manifest.version;
+    const version = appsService().get(binding.extensionId).manifest.version;
     const deviceId = knownSessionMachine(page.sessionId)?.deviceId;
     if (!deviceId) throw new Error('Projection task has no remote host');
     const assertCurrent = () => {
       try {
         page.assertCurrent();
-        const service = extensionsService();
+        const service = appsService();
         if (contents.isDestroyed() || bindings.get(webContentsId) !== binding || service.get(binding.extensionId).manifest.version !== version
           || !service.isEnabled(binding.extensionId) || !service.hasCapability(binding.extensionId, 'agents:tools')
           || knownSessionMachine(page.sessionId)?.deviceId !== deviceId) {
@@ -185,10 +185,10 @@ export async function captureSessionpageProjectionViewer(webContentsId: number) 
   } catch (error) { page.release(); throw error; }
 }
 
-function backgroundCaller(extensionId: string, webContentsId: number): BridgeCaller {
-  const filePage = () => ({ pageId: webContentsId, extensionId, handed: null });
+function backgroundCaller(appId: string, webContentsId: number): BridgeCaller {
+  const filePage = () => ({ pageId: webContentsId, extensionId: appId, handed: null });
   return {
-    extensionId,
+    extensionId: appId,
     kind: 'background',
     binding: null,
     pageId: webContentsId,
@@ -252,7 +252,7 @@ const errorWatchers = new Map<number, (message: string, level: 'error' | 'hint')
  * newest last, each with the page it came from and when (摩擦单 F68: `app_check` reads them — a hint a real page
  * recorded is not "the check passed"). The check's own page is not among them: what it reports goes to the check.
  */
-export interface ExtensionErrorRecord {
+export interface AppErrorRecord {
   at: string;
   message: string;
   /** `hint`: a note for the App's author (摩擦单 F62), not a sign the App is broken. */
@@ -269,14 +269,14 @@ export interface ExtensionErrorRecord {
   };
 }
 const ERROR_RECORD_MAX = 50;
-const errorRecords = new Map<string, ExtensionErrorRecord[]>();
+const errorRecords = new Map<string, AppErrorRecord[]>();
 
 /** The App's recent records from its real pages, newest last (摩擦单 F68, for `app_check`). */
-export function recentExtensionErrors(extensionId: string): readonly ExtensionErrorRecord[] {
-  return errorRecords.get(extensionId) ?? [];
+export function recentAppErrors(appId: string): readonly AppErrorRecord[] {
+  return errorRecords.get(appId) ?? [];
 }
 
-function recordExtensionError(caller: BridgeCaller, message: string, level: 'error' | 'hint' = 'error'): void {
+function recordAppError(caller: BridgeCaller, message: string, level: 'error' | 'hint' = 'error'): void {
   const { extensionId, binding } = caller;
   const records = errorRecords.get(extensionId) ?? [];
   const page = binding
@@ -293,7 +293,7 @@ function recordExtensionError(caller: BridgeCaller, message: string, level: 'err
  * slot alike; the renderer keeps it by page. A page drawn nowhere (`app_check`'s) has no header: the call succeeds.
  * It lasts as long as the document that said it: see `newDocument`.
  */
-async function sayAboutPage(binding: SurfaceBinding, action: ExtensionHostAction): Promise<void> {
+async function sayAboutPage(binding: SurfaceBinding, action: AppHostAction): Promise<void> {
   if (binding.embedderId !== null) await deliver(binding, action);
 }
 
@@ -304,7 +304,7 @@ async function sayAboutPage(binding: SurfaceBinding, action: ExtensionHostAction
  */
 function newDocument(webContentsId: number): void {
   bindingChanges.delete(webContentsId);
-  extensionProjections.closePage(webContentsId);
+  appProjections.closePage(webContentsId);
   void appModals.pageGone(webContentsId);
   stopPageWatches(webContentsId);
   const binding = bindings.get(webContentsId);
@@ -324,7 +324,7 @@ async function reportFrom(caller: BridgeCaller, message: string, level: 'error' 
   }
   // Any context may report (摩擦单 F13), and every real page's report is kept in the App's record (F68) — the
   // agent's check reads it. A hint (F62) is for the App's author: neither a slot nor a tab says the App is broken.
-  recordExtensionError(caller, message, level);
+  recordAppError(caller, message, level);
   // Its tab or slot says the App has an error (摩擦单 F63), without stopping anyone.
   if (level === 'error' && caller.binding) await sayAboutPage(caller.binding, { kind: 'reportError', message });
 }
@@ -348,7 +348,7 @@ export function reportBlockedNavigation(webContentsId: number, url: string): voi
 }
 
 /** `app_check`: hear what this page reports with `gugu.reportError`, until the returned stop. */
-export function watchExtensionSurfaceErrors(webContentsId: number, onError: (message: string, level: 'error' | 'hint') => void): () => void {
+export function watchAppSurfaceErrors(webContentsId: number, onError: (message: string, level: 'error' | 'hint') => void): () => void {
   errorWatchers.set(webContentsId, onError);
   return () => {
     if (errorWatchers.get(webContentsId) === onError) errorWatchers.delete(webContentsId);
@@ -422,7 +422,7 @@ async function watchSchedules(caller: BridgeCaller, args: Record<string, unknown
 }
 
 function cloudAppOf(caller: BridgeCaller) {
-  return { id: caller.extensionId, origin: extensionsService().origins()[caller.extensionId] };
+  return { id: caller.extensionId, origin: appsService().origins()[caller.extensionId] };
 }
 
 /** The pages that listed or read a working copy: they hold its tree's folders and the versions they read (working-copy-files.ts) until they go. */
@@ -460,7 +460,7 @@ async function watchFiles(caller: BridgeCaller, watchId: string, place: AppPlace
     // The working copy's change feed, the one the file panel hears, under the folder named: the same native watch.
     const { watchAppFolder, watchAppFile } = await import('@main/core/extensions/app-files');
     const heard = (change: ExtensionFileChangeBatch) => {
-      if (extensionsService().hasCapability(caller.extensionId, 'files:read')) caller.hear({ type: 'filesChanged', watchId, place, change });
+      if (appsService().hasCapability(caller.extensionId, 'files:read')) caller.hear({ type: 'filesChanged', watchId, place, change });
     };
     const stop = file === undefined
       ? await watchAppFolder(caller.filePage({ place: resource }, true), place, folder, heard)
@@ -551,7 +551,7 @@ function waitForBinding(webContentsId: number): Promise<void> {
   });
 }
 
-type BindExtensionSurfaceInput = {
+type BindAppSurfaceInput = {
   /** Resource container already resolved by the host renderer, never supplied by an App. */
   resourceChat?: string;
   opening?: PreparedChatFile;
@@ -573,7 +573,7 @@ type BindExtensionSurfaceInput = {
   surface?: { id: string; data?: unknown; decorative?: boolean };
 } & Partial<AppWhere>;
 
-export async function bindExtensionSurface(input: BindExtensionSurfaceInput): Promise<void> {
+export async function bindAppSurface(input: BindAppSurfaceInput): Promise<void> {
   const identity = surfaceIdentityForBind(input);
   // A project's folder is a page's workspace only for the file it was opened on (G1): no session holds it.
   const workspace = input.workspace && (workspaceSession({ workspace: input.workspace }) || input.filePath) ? input.workspace : null;
@@ -608,42 +608,42 @@ export async function bindExtensionSurface(input: BindExtensionSurfaceInput): Pr
   flushQueuedSurfaceEvents(input.webContentsId, bindings.get(input.webContentsId)!);
 }
 
-function beginSurfaceBindingChange(input: BindExtensionSurfaceInput, workspace: string | null, prior: SurfaceBinding | undefined): BindingChange {
+function beginSurfaceBindingChange(input: BindAppSurfaceInput, workspace: string | null, prior: SurfaceBinding | undefined): BindingChange {
   const change = { previousWorkspace: bindingChanges.get(input.webContentsId)?.previousWorkspace ?? prior?.workspace ?? null };
   bindingChanges.set(input.webContentsId, change);
   if (prior) {
     if (prior.workspace !== workspace) prior.workspace = null;
     closeNativePageResources(input.webContentsId);
-    extensionProjections.closePage(input.webContentsId);
+    appProjections.closePage(input.webContentsId);
   }
   return change;
 }
 
-function surfaceIdentityForBind(input: BindExtensionSurfaceInput) {
+function surfaceIdentityForBind(input: BindAppSurfaceInput) {
   const contents = webContents.fromId(input.webContentsId);
   if (!contents) throw new Error(`No such webContents: ${input.webContentsId}`);
-  const sessionExtensionId = extensionIdForSession(contents.session);
-  if (!sessionExtensionId) {
+  const sessionAppId = appIdForSession(contents.session);
+  if (!sessionAppId) {
     throw new Error('That surface is not running in an App session');
   }
-  if (sessionExtensionId !== input.extensionId) {
+  if (sessionAppId !== input.extensionId) {
     // The binding claims one extension while the surface runs as another. Not a
     // recoverable mismatch: honouring either side would let a tab of extension A
     // be answered with extension B's grants.
     throw new Error(
-      `Surface belongs to "${sessionExtensionId}", not "${input.extensionId}"`
+      `Surface belongs to "${sessionAppId}", not "${input.extensionId}"`
     );
   }
   // 按这个 session 的扩展 id 当前缀拆,❌ 不信调用方说自己是哪个扩展的 tab。
-  const kindPrefix = `${sessionExtensionId}.`;
+  const kindPrefix = `${sessionAppId}.`;
   const tabName = input.tabKind.startsWith(kindPrefix) ? input.tabKind.slice(kindPrefix.length) : '';
   if (!tabName) {
-    throw new Error(`Tab kind "${input.tabKind}" does not belong to "${sessionExtensionId}"`);
+    throw new Error(`Tab kind "${input.tabKind}" does not belong to "${sessionAppId}"`);
   }
-  return { contents, sessionExtensionId, tabName };
+  return { contents, sessionExtensionId: sessionAppId, tabName };
 }
 
-function retainedSurfaceMetadata(prior: SurfaceBinding | undefined, input: BindExtensionSurfaceInput): SurfaceBinding['surface'] {
+function retainedSurfaceMetadata(prior: SurfaceBinding | undefined, input: BindAppSurfaceInput): SurfaceBinding['surface'] {
   if (prior?.widget && JSON.stringify(prior.widget) !== JSON.stringify(input.widget)) throw new Error('A message view cannot change its widget');
   if (prior?.surface && input.surface && (prior.surface.id !== input.surface.id
     || input.surface.decorative !== undefined && Boolean(prior.surface.decorative) !== input.surface.decorative)) {
@@ -655,7 +655,7 @@ function retainedSurfaceMetadata(prior: SurfaceBinding | undefined, input: BindE
 }
 
 function createSurfaceBinding(
-  input: BindExtensionSurfaceInput,
+  input: BindAppSurfaceInput,
   identity: ReturnType<typeof surfaceIdentityForBind>,
   workspace: string | null,
   filePath: string | null,
@@ -730,7 +730,7 @@ export function currentOrLastSession(): { sessionId: string; projectId: string }
  * 页面自己订的文件监听(`files.onChanged(place)`)说的是它点名的地方,和这一格在哪无关,留着。
  * 尺寸留着:新的一格换完会再报一次,一样大就什么都不推,不一样大才再推一次(摩擦单 F115:原来清零,每换一次都推两遍)。
  */
-type RetargetExtensionSurfaceInput = {
+type RetargetAppSurfaceInput = {
   resourceChat?: string;
   opening?: PreparedChatFile;
   webContentsId: number;
@@ -743,7 +743,7 @@ type RetargetExtensionSurfaceInput = {
   snapshot?: number;
 } & Partial<AppWhere>;
 
-export async function retargetExtensionSurface(input: RetargetExtensionSurfaceInput): Promise<void> {
+export async function retargetAppSurface(input: RetargetAppSurfaceInput): Promise<void> {
   const binding = liveRetargetBinding(input);
   // Moved to another place: a project's folder only stays its workspace for a file of it (G1).
   const workspace = input.workspace && workspaceSession({ workspace: input.workspace }) ? input.workspace : null;
@@ -753,7 +753,7 @@ export async function retargetExtensionSurface(input: RetargetExtensionSurfaceIn
   if (previousWorkspace !== workspace) {
     binding.workspace = null;
     closeNativePageResources(input.webContentsId);
-    extensionProjections.closePage(input.webContentsId);
+    appProjections.closePage(input.webContentsId);
   }
   const recover = (error: unknown) => restoreBindingChange(input.webContentsId, binding, change, error);
   const filePath = await workspaceRelativeFile(workspace ? { workspace } : null, input.filePath).catch(recover);
@@ -773,7 +773,7 @@ export async function retargetExtensionSurface(input: RetargetExtensionSurfaceIn
   if (fileOf(binding) !== null && fileOf(binding) !== was) flushQueuedSurfaceEvents(input.webContentsId, binding, true);
 }
 
-function liveRetargetBinding(input: RetargetExtensionSurfaceInput): SurfaceBinding {
+function liveRetargetBinding(input: RetargetAppSurfaceInput): SurfaceBinding {
   const binding = bindings.get(input.webContentsId);
   if (!binding) throw new Error('That surface is not bound yet');
   if ((binding.widget || input.widget) && (!sameWidgetIdentity(binding.widget, input.widget)
@@ -787,7 +787,7 @@ function liveRetargetBinding(input: RetargetExtensionSurfaceInput): SurfaceBindi
 }
 
 function verifyRetargetStillCurrent(
-  input: RetargetExtensionSurfaceInput, binding: SurfaceBinding, change: BindingChange, conversation: string | null,
+  input: RetargetAppSurfaceInput, binding: SurfaceBinding, change: BindingChange, conversation: string | null,
 ): void {
   if (binding.widget && conversation !== binding.conversation) throw new Error('A widget cannot move to another conversation');
   if (bindings.get(input.webContentsId) !== binding || bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
@@ -795,7 +795,7 @@ function verifyRetargetStillCurrent(
 
 function applySurfaceRetarget(
   binding: SurfaceBinding,
-  input: RetargetExtensionSurfaceInput,
+  input: RetargetAppSurfaceInput,
   workspace: string | null,
   filePath: string | null,
   conversation: string | null,
@@ -822,11 +822,11 @@ function applySurfaceRetarget(
   }
 }
 
-export function unbindExtensionSurface(webContentsId: number): void {
-  const extensionId = bindings.get(webContentsId)?.extensionId;
+export function unbindAppSurface(webContentsId: number): void {
+  const appId = bindings.get(webContentsId)?.extensionId;
   bindingChanges.delete(webContentsId);
   closeNativePageResources(webContentsId);
-  extensionProjections.closePage(webContentsId);
+  appProjections.closePage(webContentsId);
   void appModals.pageGone(webContentsId);
   bindings.delete(webContentsId);
   agentPages.delete(webContentsId);
@@ -842,20 +842,20 @@ export function unbindExtensionSurface(webContentsId: number): void {
   stopPageWatches(webContentsId);
   // 面没了,还在等它绑定的调用就别再等满那 5 秒了 —— 醒来发现没有绑定,照旧被拒。
   resolveBindingWaiters(webContentsId);
-  if (extensionId && !hasOpenPage(extensionId)) for (const listener of lastPageClosedListeners) listener(extensionId);
+  if (appId && !hasOpenPage(appId)) for (const listener of lastPageClosedListeners) listener(appId);
 }
 
-const lastPageClosedListeners = new Set<(extensionId: string) => void>();
+const lastPageClosedListeners = new Set<(appId: string) => void>();
 
 /** An App's last page went away (auto-update-apps.ts: an update that waited for it goes in). */
-export function onLastPageClosed(listener: (extensionId: string) => void): () => void {
+export function onLastPageClosed(listener: (appId: string) => void): () => void {
   lastPageClosedListeners.add(listener);
   return () => lastPageClosedListeners.delete(listener);
 }
 
 /** Whether a page of this App (a tab, a window, a widget in a chat) is open now. */
-export function hasOpenPage(extensionId: string): boolean {
-  for (const binding of bindings.values()) if (binding.extensionId === extensionId) return true;
+export function hasOpenPage(appId: string): boolean {
+  for (const binding of bindings.values()) if (binding.extensionId === appId) return true;
   return false;
 }
 
@@ -878,9 +878,9 @@ export async function captureWidgetSurface(webContentsId: number, widgetId: stri
  * back to the placeholder in the renderer, and main must not keep a binding (or a watch) whose
  * next callback asks the service about an id it no longer has.
  */
-export function unbindExtensionSurfaces(extensionId: string): void {
+export function unbindAppSurfaces(appId: string): void {
   for (const [webContentsId, binding] of bindings) {
-    if (binding.extensionId === extensionId) unbindExtensionSurface(webContentsId);
+    if (binding.extensionId === appId) unbindAppSurface(webContentsId);
   }
 }
 
@@ -903,7 +903,7 @@ function asCallingAgent(caller: BridgeCaller, page: DesktopFilePage, args: Recor
 
 /** Who reads a chat's files for a caller: the person, or the agent its page works as (`*_as`). */
 const readerOf = (caller: BridgeCaller, chatId: string): string | null => caller.filePage({ place: { chat: chatId } }, true).asAgent ?? null;
-const hearsFiles = (caller: BridgeCaller, chatId: string) => extensionsService().hasCapability(caller.extensionId, 'files:read')
+const hearsFiles = (caller: BridgeCaller, chatId: string) => appsService().hasCapability(caller.extensionId, 'files:read')
   && (caller.callingAgent === undefined || readerOf(caller, chatId) !== null);
 const readKey = (chatId: string, reader: string | null) => `${chatId}:${reader ?? 'person'}`;
 
@@ -975,7 +975,7 @@ export function notifyWatchedChatsChanged(): Promise<void> {
 }
 
 /** Host-side facts that change while a surface is open. */
-export function updateExtensionSurfaceLayout(
+export function updateAppSurfaceLayout(
   webContentsId: number,
   metrics: ExtensionSurfaceMetrics
 ): void {
@@ -1025,7 +1025,7 @@ export async function forwardSurfaceNavigation(webContentsId: number, delta: -1 
   await deliver(binding, { kind: 'navigateTab', delta });
 }
 
-function deliver(binding: SurfaceBinding, action: ExtensionHostAction): Promise<ExtensionHostActionResult> {
+function deliver(binding: SurfaceBinding, action: AppHostAction): Promise<AppHostActionResult> {
   return requireHost().deliver(
     {
       extensionId: binding.extensionId,
@@ -1045,7 +1045,7 @@ function deliver(binding: SurfaceBinding, action: ExtensionHostAction): Promise<
  * Roster changes tell only pages whose context includes members (`onContextChanged`).
  */
 const chatsDrawnIn = new Map<string, { chat: ExtensionChat | null; members?: ExtensionMember[] }>();
-const contextHasMembers = (binding: SurfaceBinding) => !(extensionsService().get(binding.extensionId).manifest.apiVersion >= 27);
+const contextHasMembers = (binding: SurfaceBinding) => !(appsService().get(binding.extensionId).manifest.apiVersion >= 27);
 const chatIsRead = (binding: SurfaceBinding) => {
   const read = binding.resourceChat ? chatsDrawnIn.get(binding.resourceChat) : undefined;
   return read !== undefined && (!contextHasMembers(binding) || read.members !== undefined);
@@ -1061,7 +1061,7 @@ const listKey = (options: ChatListOptions) => JSON.stringify(Object.entries(opti
 const openingFolders = new WeakMap<SurfaceBinding, { lists: Map<string, Promise<AppFileEntry[]>>; preferences?: Promise<{ showAppData: boolean }> }>();
 function preloadFolder(binding: SurfaceBinding, pageId: number): void {
   if (binding.extensionId !== 'workspace' || binding.tabName !== 'main' || !binding.resourceChat || binding.workspace || binding.itemId || binding.modal
-    || binding.operator.kind !== 'person' || contextHasMembers(binding) || !extensionsService().hasCapability(binding.extensionId, 'files:read')) return;
+    || binding.operator.kind !== 'person' || contextHasMembers(binding) || !appsService().hasCapability(binding.extensionId, 'files:read')) return;
   const page = pageCaller(binding, pageId, false).filePage({});
   const args = { place: { chat: binding.resourceChat } };
   const files = import('@main/core/extensions/app-files');
@@ -1169,7 +1169,7 @@ export async function chatMembersChanged(chatId: string, changes: readonly Membe
 async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace | undefined> {
   if (!binding.workspace) return undefined;
   const id = binding.workspace;
-  const capabilities = extensionsService().grantedCapabilities(binding.extensionId);
+  const capabilities = appsService().grantedCapabilities(binding.extensionId);
   // Absent means "not granted": handing back the path regardless would say where the working copy is after a no.
   const mayReachWorkspace = capabilities.includes('files:read') || capabilities.includes('files:write');
   const sessionId = workspaceSession({ workspace: id });
@@ -1247,7 +1247,7 @@ function personOperator(): ExtensionContextOperator {
 }
 
 function contextFor(binding: SurfaceBinding, workspace: ExtensionWorkspace | undefined): ExtensionHostContext {
-  const capabilities = extensionsService().grantedCapabilities(binding.extensionId);
+  const capabilities = appsService().grantedCapabilities(binding.extensionId);
   const { locale, themeMode, themeColors, fullscreen } = requireHost().presentation();
   const drawnIn = binding.resourceChat ? chatsDrawnIn.get(binding.resourceChat) : undefined;
   const file = handedFileOf(binding);
@@ -1262,7 +1262,7 @@ function contextFor(binding: SurfaceBinding, workspace: ExtensionWorkspace | und
     ...(workspace ? { workspace } : {}),
     // Absent stays absent: a tab opened from the entry rail has no file.
     ...(file ? { file } : {}),
-    ...(binding.widget ? { widget: widgetContext(binding.widget, extensionsService().get(binding.extensionId).manifest.apiVersion) } : {}),
+    ...(binding.widget ? { widget: widgetContext(binding.widget, appsService().get(binding.extensionId).manifest.apiVersion) } : {}),
     operator: binding.operator.kind === 'person' ? personOperator() : binding.operator,
     locale,
     themeMode: binding.themeMode ?? themeMode,
@@ -1275,9 +1275,9 @@ function contextFor(binding: SurfaceBinding, workspace: ExtensionWorkspace | und
 }
 
 /** The context of a caller in no session, chat or tab — the background page, a program: who it is for, never where. */
-function contextOutside(extensionId: string): ExtensionHostContext {
+function contextOutside(appId: string): ExtensionHostContext {
   const { locale, themeMode } = requireHost().presentation();
-  return { apiVersion: EXTENSION_API_VERSION, locale, themeMode, capabilities: extensionsService().grantedCapabilities(extensionId) };
+  return { apiVersion: EXTENSION_API_VERSION, locale, themeMode, capabilities: appsService().grantedCapabilities(appId) };
 }
 
 /**
@@ -1292,10 +1292,10 @@ export function showAgentPageInTheme(webContentsId: number, themeMode: 'light' |
 }
 
 /** How wide this App's tab is shown in `sessionId` now, as its pane reported it — what `app_check` lays it out at (owner 10-13). */
-export function shownTabWidth(extensionId: string, tabName: string, sessionId: string): number | null {
+export function shownTabWidth(appId: string, tabName: string, sessionId: string): number | null {
   for (const binding of bindings.values()) {
     const shown = binding.operator.kind === 'person' && binding.metrics.visible && binding.metrics.width > 0;
-    if (shown && binding.extensionId === extensionId && binding.tabName === tabName && sessionOfBinding(binding) === sessionId) return binding.metrics.width;
+    if (shown && binding.extensionId === appId && binding.tabName === tabName && sessionOfBinding(binding) === sessionId) return binding.metrics.width;
   }
   return null;
 }
@@ -1326,15 +1326,15 @@ function pushContext(webContentsId: number): void {
  * #1925 Each page of this App the person works is told what `gugu.bindings.surface` answers it now — after the window's
  * report of what it draws beside the App's main page changed. A page elsewhere hears `unbound`.
  */
-export async function pushBindingSurfaces(extensionId: string): Promise<void> {
+export async function pushBindingSurfaces(appId: string): Promise<void> {
   const { appBindingSurface, conversationSurfaceBinding } = await import('./app-unread-bindings');
   // Uninstalled meanwhile: its pages are gone with it.
-  if (!extensionsService().isInstalled(extensionId)) return;
-  const name = conversationSurfaceBinding(extensionsService().get(extensionId).manifest);
+  if (!appsService().isInstalled(appId)) return;
+  const name = conversationSurfaceBinding(appsService().get(appId).manifest);
   if (!name) return;
   for (const [webContentsId, binding] of [...bindings]) {
-    if (binding.extensionId !== extensionId || binding.operator.kind !== 'person') continue;
-    const surface = await appBindingSurface(extensionId, binding, { name }).catch(() => ({ name, state: 'unbound' as const }));
+    if (binding.extensionId !== appId || binding.operator.kind !== 'person') continue;
+    const surface = await appBindingSurface(appId, binding, { name }).catch(() => ({ name, state: 'unbound' as const }));
     const contents = webContents.fromId(webContentsId);
     if (bindings.get(webContentsId) !== binding || !contents || contents.isDestroyed()) continue;
     sendEvent(contents, { type: 'bindingSurface', surface });
@@ -1344,7 +1344,7 @@ export async function pushBindingSurfaces(extensionId: string): Promise<void> {
 /** Re-pushes context to every open surface and background page — used when theme or language moves. */
 export function pushContextToAllSurfaces(): void {
   for (const id of bindings.keys()) pushContext(id);
-  for (const [extensionId, id] of runningExtensionBackgrounds()) hearOn(id)({ type: 'context', context: contextOutside(extensionId) });
+  for (const [appId, id] of runningAppBackgrounds()) hearOn(id)({ type: 'context', context: contextOutside(appId) });
 }
 
 /**
@@ -1395,7 +1395,7 @@ function sameAppView(a: ReportedAppView, b: ReportedAppView): boolean {
  * every observable touch, and a surface that had to diff an unchanged payload on
  * every keystroke would be paying for the privilege of learning nothing.
  */
-export function setExtensionAppView(next: ReportedAppView): void {
+export function setInstalledAppView(next: ReportedAppView): void {
   if (next.activeSessionId && next.activeProjectId) {
     lastSessionView = { sessionId: next.activeSessionId, projectId: next.activeProjectId };
   }
@@ -1424,10 +1424,10 @@ let appViewNamed: Promise<void> = Promise.resolve();
  * whether it is the one on screen compares `activeSessionId` with its own `context.session`. Field by field as the
  * capability words say (`redactTab`).
  */
-function appStateFor(extensionId: string): ExtensionAppState {
-  const capabilities = extensionsService().grantedCapabilities(extensionId);
+function appStateFor(appId: string): ExtensionAppState {
+  const capabilities = appsService().grantedCapabilities(appId);
   const { windowFocused } = requireHost().presentation();
-  const mayReadAgents = extensionsService().hasCapability(extensionId, 'agents:read');
+  const mayReadAgents = appsService().hasCapability(appId, 'agents:read');
   const mayReachWorkspace = capabilities.includes('files:read') || capabilities.includes('files:write');
   return appStateOf(appView, windowFocused, { agents: mayReadAgents, files: mayReachWorkspace }, appViewAgentIds);
 }
@@ -1435,7 +1435,7 @@ function appStateFor(extensionId: string): ExtensionAppState {
 /** Pushes the current app state to every page and background page. Silent for one that has gone away. */
 export function pushAppStateToAllSurfaces(): void {
   for (const [id, binding] of bindings) hearOn(id)({ type: 'appState', state: appStateFor(binding.extensionId) });
-  for (const [extensionId, id] of runningExtensionBackgrounds()) hearOn(id)({ type: 'appState', state: appStateFor(extensionId) });
+  for (const [appId, id] of runningAppBackgrounds()) hearOn(id)({ type: 'appState', state: appStateFor(appId) });
 }
 
 /**
@@ -1456,7 +1456,7 @@ const AGENT_CHANGE_COALESCE_MS = 50;
  * funnel — ❌ 不在这里订阅:静态引 agentHookService 会把会话/DB 整条栈拖进桥的模块图
  * (见 `listAgents` 那条惰性 import 的理由)。
  */
-export function notifyExtensionAgentsChanged(agentId: string): void {
+export function notifyAppAgentsChanged(agentId: string): void {
   pendingAgentChanges.add(agentId);
   if (agentChangeFlush) return;
   agentChangeFlush = setTimeout(() => {
@@ -1469,19 +1469,19 @@ export function notifyExtensionAgentsChanged(agentId: string): void {
 
 async function flushAgentChanges(changed: string[]): Promise<void> {
   if (changed.length === 0) return;
-  const { visibleAgentsForExtension } = await import('@main/core/extensions/extension-agents');
+  const { visibleAgentsForApp: visibleAgentsForExtension } = await import('@main/core/extensions/extension-agents');
   // One visibility computation per (extension, scope), not per page: every page of an App asks the same question.
   const visibleByKey = new Map<string, Map<string, string>>();
   // Every page that may call listAgents hears of the agents it would list — wherever it is, the background page too.
   const surfaces: [number, { extensionId: string }][] = [
     ...bindings,
-    ...runningExtensionBackgrounds().map(([extensionId, id]): [number, { extensionId: string }] => [id, { extensionId }]),
+    ...runningAppBackgrounds().map(([appId, id]): [number, { extensionId: string }] => [id, { extensionId: appId }]),
   ];
   for (const [id, surface] of surfaces) {
     // Never subscribed without the consent — same rule `filesChanged` follows for
     // `files:read`. The narrow word is what is checked; `agents:read:all`
     // satisfies it and widens the answer instead of unlocking a different event.
-    if (!extensionsService().hasCapability(surface.extensionId, 'agents:read')) continue;
+    if (!appsService().hasCapability(surface.extensionId, 'agents:read')) continue;
     // 变化事件只报这台电脑上的(别的电脑上的推送要逐台订阅,没做):`all-machines` 在这里与 `all` 同一份。
     const scope = agentScope(surface.extensionId, 'agents:read');
     const key = `${surface.extensionId}:${scope}`;
@@ -1515,7 +1515,7 @@ async function flushAgentChanges(changed: string[]): Promise<void> {
  * The person's click on it is a gesture of the page, as on the phone (Electron's userGesture): what needs one
  * (compose, clipboard, a picker) works from a command as from a click in the page.
  */
-export async function invokeExtensionCommand(webContentsId: number, commandId: string): Promise<boolean> {
+export async function invokeAppCommand(webContentsId: number, commandId: string): Promise<boolean> {
   const binding = bindings.get(webContentsId);
   const contents = webContents.fromId(webContentsId);
   if (!binding || !contents || contents.isDestroyed()) return false;
@@ -1532,18 +1532,18 @@ function denied(message: string): ExtensionBridgeResponse {
  * A verb that threw. `gugu.files` and `send` say which failure it was (not-found / denied / rate-limited …); an App
  * branches on that, so it is carried out rather than folded into `failed`.
  */
-function failure(extensionId: string, method: string, error: unknown): ExtensionBridgeResponse {
+function failure(appId: string, method: string, error: unknown): ExtensionBridgeResponse {
   const failed = bridgeFailure(error);
-  log.error('Extension bridge call failed', { extensionId, method, message: failed.message });
+  log.error('Extension bridge call failed', { extensionId: appId, method, message: failed.message });
   return { ok: false, ...failed };
 }
 
 /** Send an event to every live page of one extension — its background and all its tabs. */
-function deliverToEveryPage(extensionId: string, event: ExtensionHostEvent, keep: (binding: SurfaceBinding) => boolean = () => true): void {
-  const backgroundId = extensionBackgroundWebContentsId(extensionId);
+function deliverToEveryPage(appId: string, event: ExtensionHostEvent, keep: (binding: SurfaceBinding) => boolean = () => true): void {
+  const backgroundId = appBackgroundWebContentsId(appId);
   const ids = new Set<number>(backgroundId === null ? [] : [backgroundId]);
   for (const [webContentsId, binding] of bindings) {
-    if (binding.extensionId === extensionId && keep(binding)) ids.add(webContentsId);
+    if (binding.extensionId === appId && keep(binding)) ids.add(webContentsId);
   }
   for (const id of ids) {
     hearOn(id)(event);
@@ -1556,11 +1556,11 @@ function deliverToEveryPage(extensionId: string, event: ExtensionHostEvent, keep
  * holds and in the few verbs about a page itself.
  */
 export async function answerCall(caller: BridgeCaller, method: string, args: Record<string, unknown>): Promise<ExtensionBridgeResponse> {
-  if (extensionProjections.isCleanup(caller, method, args)) {
-    try { return { ok: true, value: await extensionProjections.call(caller, method, args) }; }
+  if (appProjections.isCleanup(caller, method, args)) {
+    try { return { ok: true, value: await appProjections.call(caller, method, args) }; }
     catch (error) { return failure(caller.extensionId, method, error); }
   }
-  const has: CallRefusalCaller['has'] = (capability) => extensionsService().hasCapability(caller.extensionId, capability);
+  const has: CallRefusalCaller['has'] = (capability) => appsService().hasCapability(caller.extensionId, capability);
   // A page's gesture was read in its preload's world and came with the call (`pageCaller`); a program has none.
   const refusal = callRefusal(method, args, caller.kind === 'page' ? { kind: 'page', has, gesture: caller.gesture === true,
     widget: Boolean(caller.binding?.widget), decorative: caller.binding?.surface?.decorative === true } : { kind: caller.kind, has });
@@ -1609,8 +1609,8 @@ function thePage(caller: BridgeCaller): SurfaceBinding {
 }
 
 /** Which agents a tier of `agents:*` reaches for this App (F13): `ExtensionsService.agentReach` is the one answer. */
-function agentScope(extensionId: string, word: 'agents:read' | 'agents:history' | 'agents:control') {
-  return extensionsService().agentReach(extensionId, word);
+function agentScope(appId: string, word: 'agents:read' | 'agents:history' | 'agents:control') {
+  return appsService().agentReach(appId, word);
 }
 
 /**
@@ -1622,7 +1622,7 @@ async function machineCall(caller: BridgeCaller, method: MachineVerb, args: Reco
   const { binding, extensionId } = caller;
   const sessionId = binding ? sessionOfBinding(binding) : null;
   if (args.device !== undefined || sessionId) {
-    const manifest = extensionsService().get(extensionId).manifest;
+    const manifest = appsService().get(extensionId).manifest;
     const { followsSessionMachine, appDeviceId } = await import('@shared/extensions/machine-call');
     if (args.device !== undefined) {
       const { callOnSessionMachine } = await import('./app-programs-elsewhere');
@@ -1702,12 +1702,12 @@ const pageDispatchHandlers = {
     const source = thePage(caller);
     const modal = appModals.open(caller.pageId, { ...source }, args);
     try {
-      const installed = extensionsService().get(extensionId);
+      const installed = appsService().get(extensionId);
       if (!fs.statSync(path.join(installed.rootDir, modal.options.entry), { throwIfNoEntry: false })?.isFile()) throw new Error(`App modal page not found: ${modal.options.entry}`);
       await deliver(source, { kind: 'openAppModal', page: {
         id: modal.id, extensionId, appName: localizedManifestText(installed.manifest, requireHost().presentation().locale).name,
         title: modal.options.title, size: modal.options.size,
-        partition: extensionPartition(extensionId), entryUrl: extensionResourceUrl(extensionId, modal.options.entry),
+        partition: appPartition(extensionId), entryUrl: appResourceUrl(extensionId, modal.options.entry),
       } });
     } catch (error) {
       await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));
@@ -1800,7 +1800,7 @@ const pageDispatchHandlers = {
   },
   async sendToBackground(caller, args) {
     const { extensionId } = caller;
-    const backgroundId = extensionBackgroundWebContentsId(extensionId);
+    const backgroundId = appBackgroundWebContentsId(extensionId);
     // 没声明 background 的扩展、或后台已经没了 —— 响亮失败。静默丢一条消息,
     // 在作者那儿的样子是「我发了,它没反应」,查起来最费。
     if (backgroundId === null) throw new Error('This App has no background instance');
@@ -1907,14 +1907,14 @@ async function dispatchCloudWatch(
   return undefined;
 }
 
-let appSurfaces: ReturnType<typeof createExtensionAppSurfaces> | undefined;
+let appSurfaces: ReturnType<typeof createInstalledAppSurfaces> | undefined;
 
 async function loadAppSurfaces() {
-  const { createExtensionAppSurfaces, appSurfaceScreen } = await import('./app-surface-host');
-  const extensionAppSurfaces = appSurfaces ??= createExtensionAppSurfaces({
-    bindExtensionSurface, unbindExtensionSurface, updateExtensionSurfaceLayout, updateAppSurfaceData,
+  const { createInstalledAppSurfaces: createExtensionAppSurfaces, appSurfaceScreen } = await import('./app-surface-host');
+  const installedAppSurfaces = appSurfaces ??= createExtensionAppSurfaces({
+    bindExtensionSurface: bindAppSurface, unbindExtensionSurface: unbindAppSurface, updateExtensionSurfaceLayout: updateAppSurfaceLayout, updateAppSurfaceData,
   });
-  return { extensionAppSurfaces, appSurfaceScreen };
+  return { extensionAppSurfaces: installedAppSurfaces, appSurfaceScreen };
 }
 
 const appDispatchHandlers = {
@@ -1988,7 +1988,7 @@ const appDispatchHandlers = {
     // The person's own dialog, in the window that draws the page they clicked; never on a page an agent works.
     if (caller.binding?.operator.kind === 'agent') throw Object.assign(new Error('Saved credentials are chosen only on a page the person works'), { code: 'unavailable' });
     const { appCredentials } = await import('@main/core/extensions/app-credentials-instance');
-    return await appCredentials.choose(extensionId, extensionsService().get(extensionId).manifest.name, args, thePage(caller));
+    return await appCredentials.choose(extensionId, appsService().get(extensionId).manifest.name, args, thePage(caller));
   },
   cloudRead(caller, args) { return dispatchCloudCall(caller, 'cloudRead', args); },
   cloudWrite(caller, args) { return dispatchCloudCall(caller, 'cloudWrite', args); },
@@ -2010,7 +2010,7 @@ const appDispatchHandlers = {
   },
   async stopAgent(caller, args) {
     const { extensionId } = caller;
-    const { visibleAgentsForExtension, stopAgentForExtension } = await import('@main/core/extensions/extension-agents');
+    const { visibleAgentsForApp: visibleAgentsForExtension, stopAgentForApp: stopAgentForExtension } = await import('@main/core/extensions/extension-agents');
     // 只要 id 集,不要整份视图:后者会去读 ACP 活会话摘要,而那一步会把运行时
     // 进程启起来——一次范围检查不该有那种副作用。
     const scope = agentScope(extensionId, 'agents:control');
@@ -2027,7 +2027,7 @@ const appDispatchHandlers = {
     const { extensionId } = caller;
     // 可见集合从 listAgents 那条同一条路算出来,而不是另写一遍过滤:「能看见谁」只有一个答案。
     // history 的范围独立于 read 的范围——一个扩展可以只声明 history:all,所以这里查的是 history 自己那档。
-    const { visibleAgentsForExtension, readAgentHistoryForExtension } = await import('@main/core/extensions/extension-agents');
+    const { visibleAgentsForApp: visibleAgentsForExtension, readAgentHistoryForApp: readAgentHistoryForExtension } = await import('@main/core/extensions/extension-agents');
     const visibleAgents = await visibleAgentsForExtension({ scope: agentScope(extensionId, 'agents:history'), extensionId });
     // 游标原样过桥:它是运行时的 seq,不是这一层能编的东西。给了非数就当没给
     // ——❌ 别 `Number(x) || undefined` 悄悄把一个坏游标变成「从头读」。
@@ -2039,7 +2039,7 @@ const appDispatchHandlers = {
     const { extensionId } = caller;
     // 范围在这里定,而且只在这里定:门禁查的是窄的那个词,宽窄之差不体现为「能不能调」,而体现为「答得多宽」。
     // 惰性 import:静态引它会把会话/DB/日志整条栈拖进桥的模块图;桥是每次 IPC 都要过的路,它的依赖越少越好。
-    const { listAgentsForExtension } = await import('@main/core/extensions/extension-agents');
+    const { listAgentsForApp: listAgentsForExtension } = await import('@main/core/extensions/extension-agents');
     const scope = agentScope(extensionId, 'agents:read');
     const { agents, unreached } = await listAgentsForExtension({ scope, extensionId });
     // 问不到的机器(离线、太旧、没回话)不在清单里,记一条,❌ 静默。
@@ -2054,14 +2054,14 @@ const appDispatchHandlers = {
   async notify(caller, args) {
     const { extensionId } = caller;
     // What a click opens is the call's to say (`open`), wherever the page that posts it is.
-    const { showExtensionNotification } = await import('@main/core/extensions/extension-notifications');
-    return await showExtensionNotification({ extensionId, request: args }, deliverToExtension);
+    const { showAppNotification: showExtensionNotification } = await import('@main/core/extensions/extension-notifications');
+    return await showExtensionNotification({ extensionId, request: args }, deliverToApp);
   },
   async linkTo(caller, args) {
     const { extensionId } = caller;
     const { linkTo } = await import('./gugu-links');
     const { linkTargetOf } = await import('@gugu/core/shared/ui/guguLink');
-    return linkTo(linkTargetOf(args, extensionsService().get(extensionId).manifest), args.external === true);
+    return linkTo(linkTargetOf(args, appsService().get(extensionId).manifest), args.external === true);
   },
 } satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
 
@@ -2204,7 +2204,7 @@ function openChatFileLink(
   ref: { id: string; chat?: string },
   intent: ReturnType<typeof openWithIntentOf>,
   args: Record<string, unknown>,
-): Promise<ExtensionHostActionResult> {
+): Promise<AppHostActionResult> {
   const named = openingNameOf(args);
   const at = (args as { at?: unknown }).at;
   // The window still at it past the relay's time limit (the host slow to answer) has not failed: only logged.
@@ -2242,7 +2242,7 @@ function presentFileReplica(shown: SurfaceBinding, current: AppFileReplica, inte
 function revokeUnreadableReplica(
   files: Pick<AppFileOperations, 'AppFileError'>,
   current: AppFileReplica,
-  resumed: ExtensionHostActionResult,
+  resumed: AppHostActionResult,
   error: unknown,
 ): void {
   if (resumed && current && bindings.get(current[0]) === current[1]
@@ -2255,9 +2255,9 @@ function presentChosenChatFile(
   shown: SurfaceBinding,
   target: ChatFileTarget,
   choice: OpenerChoice,
-  { intent, peek, resumed }: { intent: FileOpenIntent; peek: boolean; resumed: ExtensionHostActionResult },
+  { intent, peek, resumed }: { intent: FileOpenIntent; peek: boolean; resumed: AppHostActionResult },
   args: Record<string, unknown>,
-): Promise<ExtensionHostActionResult> {
+): Promise<AppHostActionResult> {
   const { chatId, itemId } = target.target;
   const place = placeFor(choice, (args as { at?: unknown }).at);
   if (place) deliverToChatFilePage(place.candidate.extensionId, placeLink(place.candidate, place.at, itemId), chatId, itemId);
@@ -2332,7 +2332,7 @@ const fileDispatchHandlers = {
     const pressed = parseSelectionAction(args);
     const { conversation, file } = await selectionTarget(page, pressed.file, pressed.version);
     const { invokeInEmbedder } = await import('@main/core/extensions/extension-bridge-relay');
-    await invokeInEmbedder(page.embedderId, EXTENSION_FILE_SELECTION_METHOD, {
+    await invokeInEmbedder(page.embedderId, APP_FILE_SELECTION_METHOD, {
       webContentsId: caller.pageId, action: pressed.action, conversation, file, pick: pressed.pick, rect: pressed.rect, viewport: pressed.viewport,
     } satisfies FileSelectionAsk);
     return undefined;
@@ -2436,19 +2436,19 @@ const fileDispatchHandlers = {
 
 const surfaceDispatchHandlers = {
   async projectionMediaOpen(caller, args) {
-    const { extensionProjectionViewers } = await import('./projection-viewer-host');
+    const { appProjectionViewers: extensionProjectionViewers } = await import('./projection-viewer-host');
     return await extensionProjectionViewers.acquire(caller, args.sourceId);
   },
   async projectionMediaAnswer(caller, args) {
-    const { extensionProjectionViewers } = await import('./projection-viewer-host');
+    const { appProjectionViewers: extensionProjectionViewers } = await import('./projection-viewer-host');
     return await extensionProjectionViewers.answer(caller, args);
   },
   async projectionMediaSign(caller, args) {
-    const { extensionProjectionViewers } = await import('./projection-viewer-host');
+    const { appProjectionViewers: extensionProjectionViewers } = await import('./projection-viewer-host');
     return extensionProjectionViewers.sign(caller, args);
   },
   async projectionMediaClose(caller, args) {
-    const { extensionProjectionViewers } = await import('./projection-viewer-host');
+    const { appProjectionViewers: extensionProjectionViewers } = await import('./projection-viewer-host');
     return await extensionProjectionViewers.release(caller, args.id);
   },
   async appSurfaceScreen(_caller, args) {
@@ -2472,67 +2472,67 @@ const surfaceDispatchHandlers = {
     return extensionAppSurfaces.post(caller, args.message);
   },
   async taskPageAcquire(caller, args) {
-    const { extensionSessionAppPages: extensionTaskPages } = await import('./session-app-page-host');
-    return await extensionTaskPages.acquire(caller, args);
+    const { appSessionAppPages: appTaskPages } = await import('./session-app-page-host');
+    return await appTaskPages.acquire(caller, args);
   },
   async taskPageSend(caller, args) {
-    const { extensionSessionAppPages: extensionTaskPages } = await import('./session-app-page-host');
-    return await extensionTaskPages.send(caller, args);
+    const { appSessionAppPages: appTaskPages } = await import('./session-app-page-host');
+    return await appTaskPages.send(caller, args);
   },
   async taskPageMaintain(caller, args) {
-    const { extensionSessionAppPages: extensionTaskPages } = await import('./session-app-page-host');
-    return await extensionTaskPages.maintain(caller, args);
+    const { appSessionAppPages: appTaskPages } = await import('./session-app-page-host');
+    return await appTaskPages.maintain(caller, args);
   },
   async taskPagePresentation(caller, args) {
-    const { extensionSessionAppPages: extensionTaskPages } = await import('./session-app-page-host');
-    return extensionTaskPages.presentation(caller, args);
+    const { appSessionAppPages: appTaskPages } = await import('./session-app-page-host');
+    return appTaskPages.presentation(caller, args);
   },
   async taskPageFilePayloads(caller, args) {
-    const { extensionSessionAppPages: extensionTaskPages } = await import('./session-app-page-host');
-    return await extensionTaskPages.filePayloads(caller, args);
+    const { appSessionAppPages: appTaskPages } = await import('./session-app-page-host');
+    return await appTaskPages.filePayloads(caller, args);
   },
   async taskPageRelease(caller, args) {
-    const { extensionSessionAppPages: extensionTaskPages } = await import('./session-app-page-host');
-    return extensionTaskPages.release(caller, args.id);
+    const { appSessionAppPages: appTaskPages } = await import('./session-app-page-host');
+    return appTaskPages.release(caller, args.id);
   },
   async taskPageMount(caller, args) {
-    const { extensionSessionAppPages: extensionTaskPages } = await import('./session-app-page-host');
-    return extensionTaskPages.mount(caller, args);
+    const { appSessionAppPages: appTaskPages } = await import('./session-app-page-host');
+    return appTaskPages.mount(caller, args);
   },
   async taskPageUnmount(caller, args) {
-    const { extensionSessionAppPages: extensionTaskPages } = await import('./session-app-page-host');
-    return extensionTaskPages.unmount(caller, args.id);
+    const { appSessionAppPages: appTaskPages } = await import('./session-app-page-host');
+    return appTaskPages.unmount(caller, args.id);
   },
   async projectionCreate(caller, args) {
-    return await extensionProjections.call(caller, 'projectionCreate', args);
+    return await appProjections.call(caller, 'projectionCreate', args);
   },
   async projectionPublish(caller, args) {
-    return await extensionProjections.call(caller, 'projectionPublish', args);
+    return await appProjections.call(caller, 'projectionPublish', args);
   },
   async projectionPresent(caller, args) {
-    return await extensionProjections.call(caller, 'projectionPresent', args);
+    return await appProjections.call(caller, 'projectionPresent', args);
   },
   async projectionClose(caller, args) {
-    return await extensionProjections.call(caller, 'projectionClose', args);
+    return await appProjections.call(caller, 'projectionClose', args);
   },
   async projectionClosed(caller, args) {
-    return await extensionProjections.call(caller, 'projectionClosed', args);
+    return await appProjections.call(caller, 'projectionClosed', args);
   },
   async projectionInputResult(caller, args) {
-    return await extensionProjections.call(caller, 'projectionInputResult', args);
+    return await appProjections.call(caller, 'projectionInputResult', args);
   },
   async projectionWatch(caller, args) {
-    return await extensionProjections.call(caller, 'projectionWatch', args);
+    return await appProjections.call(caller, 'projectionWatch', args);
   },
   async projectionUnwatch(caller, args) {
-    return await extensionProjections.call(caller, 'projectionUnwatch', args);
+    return await appProjections.call(caller, 'projectionUnwatch', args);
   },
   async projectionSend(caller, args) {
-    return await extensionProjections.call(caller, 'projectionSend', args);
+    return await appProjections.call(caller, 'projectionSend', args);
   },
   async taskMessage(caller, args) {
     const { extensionId } = caller;
-    const service = extensionsService();
+    const service = appsService();
     service.get(extensionId);
     if (!service.isEnabled(extensionId)) throw new Error('App task message access was revoked');
     return sendTaskMessage(caller, args, requireHost().presentation().locale,
@@ -2543,7 +2543,7 @@ const surfaceDispatchHandlers = {
       import('./show-session-app-pages'), import('./projection-session'), import('../sessions/session-orchestration'),
     ]);
     return showSessionAppPages(caller, { projectOf: projectionSessionProject, open: openTaskPagesOfApp, authorize: id => {
-      const service = extensionsService(); service.get(id);
+      const service = appsService(); service.get(id);
       if (!service.isEnabled(id) || !service.hasCapability(id, 'agents:tools')) throw new Error('App task page access was revoked');
     } });
   },
@@ -2604,17 +2604,17 @@ export async function deliverProgramNotificationFrom(
   }
 }
 
-export function registerExtensionBridge(): void {
-  onExtensionProgramNotification((extensionId, server, notification) => {
+export function registerAppBridge(): void {
+  onAppProgramNotification((appId, server, notification) => {
     const params = notification.params === undefined ? {} : { params: notification.params };
     // This computer's program speaks to the pages of this computer's places: a page drawn in a session on another machine
     // has that machine's program (and hears it through deliverProgramNotificationFrom).
-    deliverToEveryPage(extensionId, { type: 'programNotification', server, method: notification.method, ...params },
+    deliverToEveryPage(appId, { type: 'programNotification', server, method: notification.method, ...params },
       (binding) => { const sessionId = sessionOfBinding(binding); return !sessionId || !knownSessionMachine(sessionId); });
     // And to every window connected to this machine: a page on another computer may be drawn in a session here.
-    events.emit(extensionProgramNotifiedChannel, { extensionId, server, method: notification.method, ...params });
+    events.emit(appProgramNotifiedChannel, { extensionId: appId, server, method: notification.method, ...params });
   });
-  ipcMain.handle(EXTENSION_BRIDGE_CHANNEL, handleExtensionBridgeCall);
+  ipcMain.handle(EXTENSION_BRIDGE_CHANNEL, handleAppBridgeCall);
   // The theme a page loads in, for its first paint (EXTENSION_THEME_CHANNEL): what its context will say. The page is
   // loading, so it may not be bound yet — then the host's theme, which is what its context says too.
   ipcMain.on(EXTENSION_THEME_CHANNEL, (event) => {
@@ -2624,7 +2624,7 @@ export function registerExtensionBridge(): void {
   });
 }
 
-async function handleExtensionBridgeCall(event: IpcMainInvokeEvent, raw: unknown): Promise<ExtensionBridgeResponse> {
+async function handleAppBridgeCall(event: IpcMainInvokeEvent, raw: unknown): Promise<ExtensionBridgeResponse> {
   const request = (raw ?? {}) as ExtensionBridgeRequest;
   const method = typeof request.method === 'string' ? request.method : '';
   const args = (request.args ?? {}) as Record<string, unknown>;
@@ -2634,8 +2634,8 @@ async function handleExtensionBridgeCall(event: IpcMainInvokeEvent, raw: unknown
 
   // Identity from the session the call arrived on. Everything else in the
   // payload is data an untrusted page chose.
-  const extensionId = extensionIdForSession(event.sender.session);
-  if (!extensionId) {
+  const appId = appIdForSession(event.sender.session);
+  if (!appId) {
     return denied('This surface is not an App surface');
   }
   // A runtime may subscribe before its host binds it. Capture its document before that first wait too.
@@ -2647,14 +2647,14 @@ async function handleExtensionBridgeCall(event: IpcMainInvokeEvent, raw: unknown
 
   // 后台实例没有绑定,也不该有 —— 它不是一格面,没有会话、没有 tab、没有布局。身份仍旧由 session 认
   // (与视图同一条),再比对它确实是我们自己拉起的那个 webContents:于是一个视图伪称自己是后台也做不成后台。
-  if (extensionBackgroundWebContentsId(extensionId) === event.sender.id) {
-    return await answerCall(backgroundCaller(extensionId, event.sender.id), method, args);
+  if (appBackgroundWebContentsId(appId) === event.sender.id) {
+    return await answerCall(backgroundCaller(appId, event.sender.id), method, args);
   }
   // A person's task shortcut belongs to the binding at admission. Runtime startup
   // calls may wait below; a click must never borrow a task bound after it arrived.
   if (method === 'taskMessage') {
     const atClick = bindings.get(event.sender.id);
-    if (!atClick || atClick.extensionId !== extensionId || bindingChanges.has(event.sender.id)) {
+    if (!atClick || atClick.extensionId !== appId || bindingChanges.has(event.sender.id)) {
       return denied('A task message needs a page bound when the click arrives');
     }
     return await answerCall(pageCaller({ ...atClick }, event.sender.id, request.gesture === true), method, args);
@@ -2664,7 +2664,7 @@ async function handleExtensionBridgeCall(event: IpcMainInvokeEvent, raw: unknown
   if (!bindings.has(event.sender.id)) await waitForBinding(event.sender.id);
   if (documentWatches && pageWatches.get(event.sender.id) !== documentWatches) return { ok: true, value: undefined };
   const binding = bindings.get(event.sender.id);
-  if (!binding || binding.extensionId !== extensionId) {
+  if (!binding || binding.extensionId !== appId) {
     return { ok: false, code: 'failed', message: 'This page is not bound yet' };
   }
   return await answerCall(pageCaller(binding, event.sender.id, request.gesture === true), method, args);
@@ -2702,7 +2702,7 @@ async function bindAppModalPage(
   }
   appModals.bind(modal.id, args.webContentsId);
   try {
-    await bindExtensionSurface({
+    await bindAppSurface({
       webContentsId: args.webContentsId, extensionId: source.extensionId,
       tabId: source.tabId, tabKind: `${source.extensionId}.${source.tabName}`,
       workspace: source.workspace,
@@ -2720,6 +2720,6 @@ async function bindAppModalPage(
 }
 
 /** Test seam: read a binding without going through Electron. */
-export function extensionSurfaceBindingForTests(webContentsId: number): SurfaceBinding | undefined {
+export function appSurfaceBindingForTests(webContentsId: number): SurfaceBinding | undefined {
   return bindings.get(webContentsId);
 }

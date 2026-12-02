@@ -5,7 +5,7 @@ import { ensurePreinstalledApps } from './core/extensions/preinstalled-apps'
 import type { firstRunAtBoot } from './core/extensions/first-run-apps'
 import { autoUpdateAtBoot } from './core/extensions/auto-update-apps'
 import { encryptedAppSecretsStore } from '@main/core/secrets/encrypted-app-secrets-store'
-import { syncExtensionBackgrounds } from '@main/core/extensions/extension-background'
+import { syncAppBackgrounds } from '@main/core/extensions/extension-background'
 import { noteDatabaseActivity } from '@main/db/maintenance-activity'
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer'
 import { setAgentNotificationOpener } from './core/agent-hooks/notification'
@@ -41,7 +41,7 @@ import { log } from '@main/lib/logger'
 export function prepareSessionHostApps(
   browserFeatures: boolean,
   firstRun: Pick<ReturnType<typeof firstRunAtBoot>, 'start'>,
-  sweepExtensionSessionLeftovers: () => void,
+  sweepAppSessionLeftovers: () => void,
 ): void {
   searchService.initialize()
   workspaceFileIndexService.initialize()
@@ -51,7 +51,7 @@ export function prepareSessionHostApps(
   // #6387 上一次运行的会话都已随进程结束:只清它们冻结的扩展副本。App 数据只随明确卸载清除。
   // 放在任何会话启动之前,才保证清的都是没人在用的。
   try {
-    sweepExtensionSessionLeftovers()
+    sweepAppSessionLeftovers()
   } catch (e: unknown) {
     log.warn('extensions: failed to sweep session leftovers', { error: e })
   }
@@ -68,7 +68,7 @@ export function prepareSessionHostApps(
   // 「跨会话共享的活实例」的意思正是它不依赖任何 tab:番茄钟要在你还没打开它那一格的时候
   // 就已经在走。放在这里而不是更早,是因为它要读扩展目录与启用名单,那两样属于已 boot 的服务。
   try {
-    syncExtensionBackgrounds()
+    syncAppBackgrounds()
   } catch (e: unknown) {
     // 说出来而不是让 app 起不来:一个扩展的后台起不来,不该连累整个会话页。
     log.warn('extensions: failed to start backgrounds', { error: e })

@@ -24,7 +24,7 @@ import { ICON_PIXELS, iconSizeRefusal, iconTypeRefusal } from '@shared/extension
  * the decode/encode round trip is sharp's, as the server's image previews are (core local/files/nodeImagePreview).
  */
 
-interface ExtensionIconFailure {
+interface AppIconFailure {
   reason: string;
 }
 
@@ -33,11 +33,11 @@ interface ExtensionIconFailure {
  * could not produce one. Never rejects for a bad file: a broken icon must not take down the
  * inventory read that lists every other extension.
  */
-export async function renderExtensionIcon(
+export async function renderAppIcon(
   rootDir: string,
   iconRelativePath: string,
   pixels = ICON_PIXELS
-): Promise<{ dataUrl: string } | ExtensionIconFailure> {
+): Promise<{ dataUrl: string } | AppIconFailure> {
   const wrongType = iconTypeRefusal(iconRelativePath);
   if (wrongType) return { reason: wrongType };
 

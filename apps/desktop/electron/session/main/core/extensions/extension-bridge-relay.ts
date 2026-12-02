@@ -1,17 +1,17 @@
-import { setExtensionBridgeHost, type ExtensionBridgeHost } from './extension-bridge-host';
+import { setAppBridgeHost, type AppBridgeHost } from './extension-bridge-host';
 import { setProjectionViewerOpener, type ProjectionViewerClient } from './projection-viewer-provider';
 import { setProjectionRemoteCaller, type ProjectionRemoteCaller } from './projection-remote-viewer';
 import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatch-core';
 import {
-  EXTENSION_HOST_ACTION_METHOD,
-  EXTENSION_PICK_DISPATCH_TARGET_METHOD,
+  APP_HOST_ACTION_METHOD,
+  APP_PICK_DISPATCH_TARGET_METHOD,
   INSTALLED_NOT_SHOWN_NOTE,
-  type ExtensionInstallConsentRequest,
-  type ExtensionInstallConsentResult,
-  type ExtensionHostAction,
-  type ExtensionHostActionResult,
-  type ExtensionHostActionCommand,
-  type ExtensionHostActionOrigin,
+  type AppInstallConsentRequest,
+  type AppInstallConsentResult,
+  type AppHostAction,
+  type AppHostActionResult,
+  type AppHostActionCommand,
+  type AppHostActionOrigin,
 } from '@shared/extensions/host-actions';
 /**
  * Carries an allowed action from the bridge to the renderer that draws it.
@@ -38,7 +38,7 @@ import {
  */
 
 /** What this relay needs from the host process's own renderer channel. */
-export type ExtensionHostWindowChannel = {
+export type AppHostWindowChannel = {
   /** Authenticated outer-host media entry; no proof or key crosses into App HTML. */
   openProjectionViewer?: (pageId: number) => Promise<ProjectionViewerClient>;
   /** This computer's device connection to another of the person's machines (Gugu cloud or SSH), for App projections there. */
@@ -50,9 +50,9 @@ export type ExtensionHostWindowChannel = {
   ) => Promise<unknown>;
   /** `raise`: brought in front of the person first — only when they are at this computer (D-31, consent-in-session). */
   requestExtensionInstallConsent: (
-    request: ExtensionInstallConsentRequest,
+    request: AppInstallConsentRequest,
     options?: { raise?: boolean }
-  ) => Promise<ExtensionInstallConsentResult>;
+  ) => Promise<AppInstallConsentResult>;
   /** D-31 That ask was answered on another surface, or ran out: its sheet in this window goes. */
   closeExtensionInstallConsent: (requestId: string) => Promise<void>;
   /** 已装的集合变了,让渲染端重新登记 tab。装完不喊,新 tab 要整页刷新才出现。 */
@@ -62,7 +62,7 @@ export type ExtensionHostWindowChannel = {
   /** #7158 The project the window's task list has another computer's session under, or null (`remoteHostsStore.listedProject`). */
   listedSession: (sessionId: string, hint?: { deviceId?: string; projectId?: string }) => Promise<string | null>;
   /** An action no page asked for (a link's or a banner's click), done by the window that shows chats and Apps. */
-  act: (command: ExtensionHostActionCommand) => Promise<ExtensionHostActionResult>;
+  act: (command: AppHostActionCommand) => Promise<AppHostActionResult>;
   isHostWindowFullScreen: () => boolean;
   onHostWindowFullScreenChange: (listener: () => void) => () => void;
   /**
@@ -86,7 +86,7 @@ export type ExtensionHostWindowChannel = {
   onHostPresentationChange: (listener: () => void) => () => void;
 };
 
-let hostWindow: ExtensionHostWindowChannel | null = null;
+let hostWindow: AppHostWindowChannel | null = null;
 let unsubscribeFullScreen: (() => void) | null = null;
 let unsubscribeFocus: (() => void) | null = null;
 let unsubscribePresentation: (() => void) | null = null;
@@ -99,8 +99,8 @@ let unsubscribePresentation: (() => void) | null = null;
  * previous subscription is dropped on every call, so re-injecting does not
  * leave an old channel still broadcasting.
  */
-export function setExtensionHostWindowChannel(
-  channel: ExtensionHostWindowChannel | null,
+export function setAppHostWindowChannel(
+  channel: AppHostWindowChannel | null,
   surfaces: { pushAppState(): void; pushContext(): void },
 ): void {
   unsubscribeFullScreen?.();
@@ -129,7 +129,7 @@ export function setExtensionHostWindowChannel(
   });
 }
 
-function requireHostWindow(): ExtensionHostWindowChannel {
+function requireHostWindow(): AppHostWindowChannel {
   if (!hostWindow) {
     // Loud on purpose: a missing channel breaks every host-facing verb at once,
     // and a plausible-looking default (fullscreen: false) would hide that.
@@ -146,25 +146,25 @@ function notEmbedded(): Error {
 }
 
 async function deliver(
-  origin: ExtensionHostActionOrigin & { embedderId: number | null },
-  action: ExtensionHostAction
-): Promise<ExtensionHostActionResult> {
+  origin: AppHostActionOrigin & { embedderId: number | null },
+  action: AppHostAction
+): Promise<AppHostActionResult> {
   if (origin.embedderId === null) {
     throw notEmbedded();
   }
-  const command: ExtensionHostActionCommand = {
+  const command: AppHostActionCommand = {
     origin: { extensionId: origin.extensionId, sessionId: origin.sessionId, tabId: origin.tabId, pageId: origin.pageId, chatId: origin.chatId },
     action,
   };
   const result = await requireHostWindow().invokeRendererExtensions(
-    EXTENSION_HOST_ACTION_METHOD,
+    APP_HOST_ACTION_METHOD,
     command,
     origin.embedderId
   );
-  return (result as { opened?: ExtensionHostActionResult }).opened;
+  return (result as { opened?: AppHostActionResult }).opened;
 }
 
-export const extensionBridgeRelayHost: ExtensionBridgeHost = {
+export const appBridgeRelayHost: AppBridgeHost = {
   deliver,
   presentation: () => ({
     locale: requireHostWindow().hostLocale(),
@@ -176,14 +176,14 @@ export const extensionBridgeRelayHost: ExtensionBridgeHost = {
   selfGuguNumber: () => requireHostWindow().selfGuguNumber(),
 };
 
-export function requestExtensionInstallConsent(
-  request: ExtensionInstallConsentRequest,
+export function requestAppInstallConsent(
+  request: AppInstallConsentRequest,
   options?: { raise?: boolean }
-): Promise<ExtensionInstallConsentResult> {
+): Promise<AppInstallConsentResult> {
   return Promise.resolve().then(() => requireHostWindow().requestExtensionInstallConsent(request, options));
 }
 
-export function closeExtensionInstallConsent(requestId: string): Promise<void> {
+export function closeAppInstallConsent(requestId: string): Promise<void> {
   return Promise.resolve().then(() => requireHostWindow().closeExtensionInstallConsent(requestId));
 }
 
@@ -193,12 +193,12 @@ export function closeExtensionInstallConsent(requestId: string): Promise<void> {
  * 登记 tab 只发生在会话页挂载 / 从设置里装 / open_in_tab 撞到未知 tab 这三处 —— agent 自己装完
  * 一处都不经过,所以必须在这里补一声,否则新 tab 要整页刷新才出现(owner 实测 #4135)。
  */
-export function notifyInstalledExtensionsChanged(): Promise<void> {
+export function notifyInstalledAppsChanged(): Promise<void> {
   return Promise.resolve().then(() => requireHostWindow().notifyInstalledExtensionsChanged());
 }
 
 /** What a link's or a banner's click opens in the window: the App in a chat's panel or on its own page, a chat's file. */
-export function actInWindow(action: ExtensionHostAction): Promise<ExtensionHostActionResult> {
+export function actInWindow(action: AppHostAction): Promise<AppHostActionResult> {
   return Promise.resolve().then(() => requireHostWindow().act({ origin: null, action }));
 }
 
@@ -215,7 +215,7 @@ export function listedSessionProject(sessionId: string, hint?: { deviceId?: stri
 /** `gugu.dispatch` naming no target: the window that draws the page lets the person pick one (null: they cancelled). */
 export function pickDispatchTarget(embedderId: number | null, ask: DispatchAsk): Promise<DispatchPicked> {
   if (embedderId === null) return Promise.reject(notEmbedded());
-  return Promise.resolve().then(() => requireHostWindow().invokeRendererExtensions(EXTENSION_PICK_DISPATCH_TARGET_METHOD, ask, embedderId) as Promise<DispatchPicked>);
+  return Promise.resolve().then(() => requireHostWindow().invokeRendererExtensions(APP_PICK_DISPATCH_TARGET_METHOD, ask, embedderId) as Promise<DispatchPicked>);
 }
 
 /** #50 One question to the window that draws a page (host-actions.ts), answered by its handler there. */
@@ -234,7 +234,7 @@ export const INSTALLED_CHANGED_WAIT_MS = 1500;
  * the install failing, while the App was installed — a side effect that happened must never answer as an error.
  */
 export function announceInstalledChanged(
-  notify: () => Promise<void> = notifyInstalledExtensionsChanged,
+  notify: () => Promise<void> = notifyInstalledAppsChanged,
 ): Promise<'shown' | 'pending' | 'failed'> {
   const told = notify().then(
     () => 'shown' as const,
@@ -254,6 +254,6 @@ export function windowNoteOf(shown: 'shown' | 'pending' | 'failed'): { window: '
   return shown === 'shown' ? null : { window: 'not-confirmed', note: INSTALLED_NOT_SHOWN_NOTE };
 }
 
-export function installExtensionBridgeRelay(): void {
-  setExtensionBridgeHost(extensionBridgeRelayHost);
+export function installAppBridgeRelay(): void {
+  setAppBridgeHost(appBridgeRelayHost);
 }

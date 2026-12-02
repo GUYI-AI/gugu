@@ -9,7 +9,7 @@ import type { answerCall, stopPageWatches } from './extension-bridge';
 import type { DesktopFilePage } from './app-files';
 import { fileSync } from './file-sync';
 import { resourceChatIdOf } from '@shared/extensions/app-files-core';
-import { extensionProjections } from './extension-projection-bridge';
+import { appProjections } from './extension-projection-bridge';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { closeProgramResources, programResourceCount } from './program-resource-lifetime';
 
@@ -44,7 +44,7 @@ export function setProgramSurfaceBridge(next: ProgramSurfaceBridge): void {
  */
 
 /** A group file an agent handed a program in one call: which, in which group, by which agent. */
-export interface ExtensionHandedFile {
+export interface AppHandedFile {
   itemId: string;
   chatId: string;
   agentUserId: string;
@@ -53,7 +53,7 @@ export interface ExtensionHandedFile {
 }
 
 /** A1 A chat an agent handed a program in one call (`format: "gugu-chat"`): the agent is in it, checked at the gateway. */
-export interface ExtensionHandedChat {
+export interface AppHandedChat {
   chatId: string;
   resourceChatId: string;
   agentUserId: string;
@@ -66,14 +66,14 @@ export interface ProgramSurface {
    * and chats it handed; the function it returns takes them back when that call ends — resolved once the program let go
    * of the files, its last writes handed to the file service ahead of its Close (F106).
    */
-  hand(callId: string, agent: string | null, files: readonly ExtensionHandedFile[], chats?: readonly ExtensionHandedChat[], sessionId?: string, callerKind?: 'agent' | 'person', signal?: AbortSignal): () => Promise<void>;
+  hand(callId: string, agent: string | null, files: readonly AppHandedFile[], chats?: readonly AppHandedChat[], sessionId?: string, callerKind?: 'agent' | 'person', signal?: AbortSignal): () => Promise<void>;
   /** How many files it holds open: a program holding one is not idle. */
   openFiles(): number;
   close(processGone?: boolean): void | Promise<void>;
 }
 
 let lastPageId = 0;
-type RunningCall = { agent: string | null; files: readonly ExtensionHandedFile[]; chats: readonly ExtensionHandedChat[]; sessionId?: string; callerKind: 'agent' | 'person'; controller: AbortController; signal: AbortSignal; interruption?: AbortSignal };
+type RunningCall = { agent: string | null; files: readonly AppHandedFile[]; chats: readonly AppHandedChat[]; sessionId?: string; callerKind: 'agent' | 'person'; controller: AbortController; signal: AbortSignal; interruption?: AbortSignal };
 /** Every program's calls running now (each program's own map, while it is attached). */
 const programCalls = new Set<Map<string, RunningCall>>();
 
@@ -94,26 +94,26 @@ type ProgramFilePage = (args: Record<string, unknown>, callId: string | undefine
 type ProgramCaller = (callId: string | undefined) => BridgeCaller;
 type PostProgramFrame = (frame: HostToFrame) => void;
 
-function firstFileOfHandedBatch(args: Record<string, unknown>, call: RunningCall | undefined): ExtensionHandedFile | undefined {
+function firstFileOfHandedBatch(args: Record<string, unknown>, call: RunningCall | undefined): AppHandedFile | undefined {
   // Several files at once (`files.canDelete([...])`), every one handed to this call: asked as the agent that handed them.
   const refs = call && Array.isArray(args.refs) && args.refs.length ? args.refs.map((one: unknown) => fileRefOf(one)) : [];
   const all = refs.map((one) => ('id' in one && !isWorkspace(one) ? call?.files.find((file) => file.itemId === one.id) : undefined));
   return all.length && all.every(Boolean) ? all[0] : undefined;
 }
 
-function findHandedProgramFile(call: RunningCall | undefined, ref: ReturnType<typeof fileRefOf> | null): ExtensionHandedFile | undefined {
+function findHandedProgramFile(call: RunningCall | undefined, ref: ReturnType<typeof fileRefOf> | null): AppHandedFile | undefined {
   if (call && ref && 'id' in ref && !isWorkspace(ref)) return call.files.find((file) => file.itemId === ref.id);
   return undefined;
 }
 
-function createProgramFilePage(pageId: number, extensionId: string, calls: Map<string, RunningCall>): ProgramFilePage {
+function createProgramFilePage(pageId: number, appId: string, calls: Map<string, RunningCall>): ProgramFilePage {
   // A file the verb's own call handed it, named by its id: no capability, read and written as the agent that handed it
   // (this person's own, checked at the gateway) — the person may not be in that chat, and what the program writes there
   // is the agent's doing. In a chat that call handed it (A1), or the chat of a file it handed it (G5), what it lists,
   // makes, renames and removes is that agent's too, judged by the agent's membership. Anything else — and every verb made
   // in no call: as a page, by the capability words.
   return (args: Record<string, unknown>, callId: string | undefined, resource: boolean, call = callId === undefined ? undefined : calls.get(callId)): DesktopFilePage => {
-    const scope = { pageId, extensionId, ...(call ? { callId, signal: call.signal } : {}) };
+    const scope = { pageId, extensionId: appId, ...(call ? { callId, signal: call.signal } : {}) };
     const ref = args.ref === undefined ? null : fileRefOf(args.ref);
     const handed = findHandedProgramFile(call, ref);
     if (handed) return { ...scope, handed: { chat: handed.chatId, id: handed.itemId }, asAgent: handed.agentUserId,
@@ -142,12 +142,12 @@ async function programResourcePage(filePage: ProgramFilePage, args: Record<strin
   return filePage(ref ? { ...args, ref: { ...ref, chat } } : { ...args, place: { chat } }, callId, true, call);
 }
 
-function createProgramCaller(pageId: number, extensionId: string, calls: Map<string, RunningCall>, filePage: ProgramFilePage, post: PostProgramFrame): ProgramCaller {
+function createProgramCaller(pageId: number, appId: string, calls: Map<string, RunningCall>, filePage: ProgramFilePage, post: PostProgramFrame): ProgramCaller {
   return (callId: string | undefined): BridgeCaller => {
     // This operation keeps its existing controller across resource lookup; watches still read the live map.
     const call = callId === undefined ? undefined : calls.get(callId);
     return {
-      extensionId,
+      extensionId: appId,
       kind: 'program',
       binding: null,
       pageId,
@@ -167,7 +167,7 @@ function createProgramMessageHandler(page: ReturnType<typeof fileSync.attachPort
   return (message: unknown) => {
     const frame = message as FrameToHost | null;
     if (frame?.m !== APP_FRAME_MARKER) return;
-    if (isWithdrawn() && (frame.t !== 'call' || !extensionProjections.isCleanup(callerFor(undefined), frame.method, (frame.args ?? {}) as Record<string, unknown>))) return;
+    if (isWithdrawn() && (frame.t !== 'call' || !appProjections.isCleanup(callerFor(undefined), frame.method, (frame.args ?? {}) as Record<string, unknown>))) return;
     if (frame.t === 'sync') {
       fileSync.fromPort(page, frame.data);
       return;
@@ -216,7 +216,7 @@ function createProgramHand(pageId: number, calls: Map<string, RunningCall>): Pro
   };
 }
 
-export function attachProgramSurface(extensionId: string, child: ChildProcess): ProgramSurface {
+export function attachProgramSurface(appId: string, child: ChildProcess): ProgramSurface {
   const pageId = --lastPageId;
   /** Each call running now, by its id: whose it is, and what it handed. */
   let closing: Promise<void> | undefined;
@@ -226,13 +226,13 @@ export function attachProgramSurface(extensionId: string, child: ChildProcess): 
   const post = (frame: HostToFrame) => {
     if (child.connected) child.send(frame);
   };
-  const page = fileSync.attachPort(pageId, extensionId, {
+  const page = fileSync.attachPort(pageId, appId, {
     post: (data) => post({ m: APP_FRAME_MARKER, t: 'sync', data }),
     close: () => {},
   });
 
-  const filePage = createProgramFilePage(pageId, extensionId, calls);
-  const callerFor = createProgramCaller(pageId, extensionId, calls, filePage, post);
+  const filePage = createProgramFilePage(pageId, appId, calls);
+  const callerFor = createProgramCaller(pageId, appId, calls, filePage, post);
 
   const onMessage = createProgramMessageHandler(page, callerFor, post, () => withdrawn);
   child.on('message', onMessage);
@@ -240,9 +240,9 @@ export function attachProgramSurface(extensionId: string, child: ChildProcess): 
   return {
     pageId,
     hand: createProgramHand(pageId, calls),
-    openFiles: () => fileSync.openCount(pageId) + extensionProjections.count(pageId) + programResourceCount(pageId),
+    openFiles: () => fileSync.openCount(pageId) + appProjections.count(pageId) + programResourceCount(pageId),
     close(processGone = false) {
-      if (processGone) extensionProjections.closePage(pageId);
+      if (processGone) appProjections.closePage(pageId);
       if (closing) return closing;
       withdrawn = true;
       for (const call of calls.values()) call.controller.abort();
@@ -251,12 +251,12 @@ export function attachProgramSurface(extensionId: string, child: ChildProcess): 
       fileSync.pageGone(pageId);
       void Promise.resolve().then(() => bridge?.stopPageWatches(pageId));
       closing = (async () => {
-        const results = await Promise.allSettled([extensionProjections.closeProgram(pageId), closeProgramResources(pageId)]);
+        const results = await Promise.allSettled([appProjections.closeProgram(pageId), closeProgramResources(pageId)]);
         const failures = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
         if (failures.length) throw new AggregateError(failures, 'App program resources did not close cleanly');
       })().finally(() => {
         child.off('message', onMessage);
-        extensionProjections.closePage(pageId);
+        appProjections.closePage(pageId);
       });
       return closing;
     },
@@ -285,7 +285,7 @@ function doorFailed(named: string, what: string, error: { message: string }): Er
  * workspace goes through (`workspace_status_as`). Not there and not the agent's read the same, refused by name; a door
  * that could not answer says why.
  */
-export async function handedChatsAs(agentUserId: string, chatIds: readonly string[]): Promise<ExtensionHandedChat[]> {
+export async function handedChatsAs(agentUserId: string, chatIds: readonly string[]): Promise<AppHandedChat[]> {
   const client = await signedInChatClient('chat');
   return Promise.all(
     chatIds.map(async (named) => {
@@ -313,7 +313,7 @@ export async function handedChatsAs(agentUserId: string, chatIds: readonly strin
  * every agent read of the workspace is (`workspace_get_as`). A file the agent cannot open is refused by name; a door that
  * could not answer says why.
  */
-export async function handedFilesAs(agentUserId: string, itemIds: readonly string[]): Promise<ExtensionHandedFile[]> {
+export async function handedFilesAs(agentUserId: string, itemIds: readonly string[]): Promise<AppHandedFile[]> {
   const client = await signedInChatClient('chat file');
   return Promise.all(
     itemIds.map(async (itemId) => {

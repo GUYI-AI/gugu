@@ -4,11 +4,11 @@ import { anySignal } from '@gugu/core/shared/anySignal';
 const active = new Map<string, Set<AbortController>>();
 const sessionCalls = new Map<string, Set<AbortController>>();
 
-function registerAccess(extensionId: string, parent?: AbortSignal, sessionId?: string) {
+function registerAccess(appId: string, parent?: AbortSignal, sessionId?: string) {
   const controller = new AbortController();
-  const own = active.get(extensionId) ?? new Set<AbortController>();
+  const own = active.get(appId) ?? new Set<AbortController>();
   own.add(controller);
-  active.set(extensionId, own);
+  active.set(appId, own);
   // The session comes from the host's caller binding, never a tool argument. Register
   // synchronously, before tool discovery, caller lookup or program startup can await.
   const session = sessionId ? sessionCalls.get(sessionId) ?? new Set<AbortController>() : undefined;
@@ -22,7 +22,7 @@ function registerAccess(extensionId: string, parent?: AbortSignal, sessionId?: s
     revoked: controller.signal,
     release() {
       own.delete(controller);
-      if (own.size === 0 && active.get(extensionId) === own) active.delete(extensionId);
+      if (own.size === 0 && active.get(appId) === own) active.delete(appId);
       if (sessionCreateController) session?.delete(sessionCreateController);
       if (session && sessionId && session.size === 0 && sessionCalls.get(sessionId) === session) sessionCalls.delete(sessionId);
     },
@@ -30,11 +30,11 @@ function registerAccess(extensionId: string, parent?: AbortSignal, sessionId?: s
 }
 
 /** Open after checking current grants. Also usable by page/input resources; release when the resource closes. */
-export function openExtensionProgramAccess(extensionId: string, parent?: AbortSignal, sessionId?: string): {
+export function openAppProgramAccess(appId: string, parent?: AbortSignal, sessionId?: string): {
   signal: AbortSignal;
   release(): void;
 } {
-  const { signal, release } = registerAccess(extensionId, parent, sessionId);
+  const { signal, release } = registerAccess(appId, parent, sessionId);
   return { signal, release };
 }
 
@@ -44,7 +44,7 @@ export function openExtensionProgramAccess(extensionId: string, parent?: AbortSi
  * Late cleanup belongs to the captured set and cannot detach or cancel that new turn.
  * This does not revoke the App, terminate its shared process, or cancel a person's UI.
  */
-export function cancelExtensionSessionCalls(sessionId: string): void {
+export function cancelAppSessionCalls(sessionId: string): void {
   const calls = sessionCalls.get(sessionId);
   sessionCalls.delete(sessionId);
   for (const controller of calls ?? []) {
@@ -53,18 +53,18 @@ export function cancelExtensionSessionCalls(sessionId: string): void {
 }
 
 /** Invalidates only resources already admitted; a re-enabled App receives a fresh scope. Synchronous. */
-export function revokeExtensionProgramAccess(extensionId: string): void {
-  const own = active.get(extensionId);
-  active.delete(extensionId);
+export function revokeAppProgramAccess(appId: string): void {
+  const own = active.get(appId);
+  active.delete(appId);
   for (const controller of own ?? []) {
     controller.abort(Object.assign(new Error('App program access was revoked'), { code: 'denied' }));
   }
 }
 
 /** Register before any preparation or startup, so revocation cannot be lost while waiting for either. */
-export async function withExtensionProgramAccess<T>(extensionId: string, parent: AbortSignal | undefined,
+export async function withAppProgramAccess<T>(appId: string, parent: AbortSignal | undefined,
   work: (signal: AbortSignal) => Promise<T>, sessionId?: string): Promise<T> {
-  const access = registerAccess(extensionId, parent, sessionId);
+  const access = registerAccess(appId, parent, sessionId);
   const { signal, revoked } = access;
   let abort!: () => void;
   try {

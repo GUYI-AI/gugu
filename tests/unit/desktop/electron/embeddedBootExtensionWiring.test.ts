@@ -20,10 +20,10 @@ function setup(headless: boolean) {
     disclosure: () => 'progressive',
   }
   type ActionOptions = { headless: boolean; requestInstallConsent: (request: unknown) => Promise<unknown>; notifyInstalledChanged?: () => Promise<void> }
-  const runExtensionAgentAction = vi.fn(async (_action: unknown, options: ActionOptions) =>
+  const runAppAgentAction = vi.fn(async (_action: unknown, options: ActionOptions) =>
     options.requestInstallConsent('install request'))
   const askInstallInSession = vi.fn(async () => 'session decision')
-  const requestExtensionInstallConsent = vi.fn(async () => 'window decision')
+  const requestAppInstallConsent = vi.fn(async () => 'window decision')
   const runHumanTool = vi.fn(async (_id: string, _tool: string, signal: AbortSignal | undefined, work: (signal?: AbortSignal) => Promise<unknown>) =>
     work(signal))
   const globals = {
@@ -38,7 +38,7 @@ function setup(headless: boolean) {
     log: { warn: vi.fn() },
     localAgentForSession: vi.fn(async () => ({ name: 'Agent Here', gugu_user_id: 'agent-1' })),
     agentIdsBySession: async () => new Map([['session-1', 'agent-1']]),
-    runExtensionAgentAction, askInstallInSession, requestExtensionInstallConsent,
+    runExtensionAgentAction: runAppAgentAction, askInstallInSession, requestExtensionInstallConsent: requestAppInstallConsent,
     checkExtensionSurface: vi.fn(), runHumanTool, humanToolPending: vi.fn(),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/core/extensions/host-extension-apps.ts', import.meta.url), 'utf8')
@@ -47,13 +47,13 @@ function setup(headless: boolean) {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   runInNewContext(outputText, { process: globals.process, exports, require: () => globals })
-  return { ...globals, ...exports, ...exports.createHostExtensionApps(headless) }
+  return { ...globals, ...exports, ...exports.createHostAppManagement(headless) }
 }
 
 describe('embedded session host extension wiring', () => {
   it('keeps refused extensions visible without freezing them, while an admitted package uses its frozen copy', () => {
     const f = setup(false)
-    const [refused, granted] = f.emdashExtensionAgentContributions()
+    const [refused, granted] = f.emdashAppAgentContributions()
     expect(f.ensureSessionSnapshot).toHaveBeenCalledExactlyOnceWith('/installed/granted', '/frozen/granted')
     expect(refused).toMatchObject({
       extensionId: 'refused', rootDir: '/installed/refused', settings: {}, settingsInvalid: true,

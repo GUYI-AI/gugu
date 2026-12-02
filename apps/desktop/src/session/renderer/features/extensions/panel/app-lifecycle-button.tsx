@@ -1,6 +1,6 @@
 import { Button } from '@renderer/lib/ui/button';
 import type { SessionTranslate } from '../extension-consent';
-import { pendingLabel, type ExtensionPendingAction } from './extension-pending';
+import { pendingLabel, type AppPendingAction } from './extension-pending';
 
 /**
  * 这一行 / 这一页的 App 此刻该给的那一下(#7059,原型「一个按钮走完一生:安装 → 下载中 → 打开,有新版 = 更新」,
@@ -41,7 +41,7 @@ export function AppLifecycleButton({
 }: {
   state: AppLifecycle;
   /** 正在对它做的事:按钮换成进度,不接第二下。 */
-  pending?: ExtensionPendingAction;
+  pending?: AppPendingAction;
   percent?: number;
   /** 这一屏唯一的主按钮(产品页头上那一颗):实底;更新写全「更新到 vX」。行上的是描边小号。 */
   primary?: boolean;

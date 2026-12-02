@@ -1,8 +1,8 @@
 import { APP_INSTALL_DIRECTORY } from '../../migrations/app-install-directory';
 import * as path from 'node:path';
 import { app } from 'electron';
-import { ExtensionsService } from './extensions-service';
-import { extensionDataDir } from './extension-data';
+import { AppsService } from './extensions-service';
+import { appDataDir } from './extension-data';
 
 /**
  * Where installed task extensions live on this machine, and the app-wide
@@ -14,7 +14,7 @@ import { extensionDataDir } from './extension-data';
  * capture the pre-repoint path. Refs #2374.
  */
 
-export function extensionsRoot(): string {
+export function appsRoot(): string {
   return path.join(app.getPath('userData'), APP_INSTALL_DIRECTORY);
 }
 
@@ -29,13 +29,13 @@ export function appSourcesRoot(): string {
 }
 
 /** #6387 The folder an extension's pages and its MCP programs share. */
-export function extensionDataRoot(extensionId: string): string {
-  return extensionDataDir(app.getPath('userData'), extensionId);
+export function appDataRoot(appId: string): string {
+  return appDataDir(app.getPath('userData'), appId);
 }
 
-let service: ExtensionsService | null = null;
+let service: AppsService | null = null;
 
-export function extensionsService(): ExtensionsService {
-  service ??= new ExtensionsService(extensionsRoot());
+export function appsService(): AppsService {
+  service ??= new AppsService(appsRoot());
   return service;
 }

@@ -18,9 +18,9 @@ import { fileIconKey } from '@shared/extensions/app-icon';
 import { fileOpenersFor } from '@shared/extensions/file-openers';
 import type { FileOpenContext } from '@shared/extensions/manifest';
 import type { MarketUpdatesSummary } from '@shared/extensions/market';
-import type { ExtensionOrigin } from '@shared/extensions/upgrade';
+import type { AppOrigin } from '@shared/extensions/upgrade';
 import { SIDE_PAGE_WIDTH_PX } from '@renderer/features/tabs/side-width';
-import { extensionsApiOf, INSTALLED, LOCAL_HOST, PHONE_HOST, phoneStore, unwrap } from './extensions-api';
+import { appsApiOf, INSTALLED, LOCAL_HOST, PHONE_HOST, phoneStore, unwrap } from './extensions-api';
 
 // @@@installed-extensions — what a host (`local`, `remote:<deviceId>` #6264, `phone`) has installed (@@@client-state-model).
 // The main process (or the phone's App store, L9) owns the truth; this mirrors it so menus draw without an await.
@@ -28,7 +28,7 @@ import { extensionsApiOf, INSTALLED, LOCAL_HOST, PHONE_HOST, phoneStore, unwrap 
 export { LOCAL_HOST, PHONE_HOST } from './extensions-api';
 export { WORKSPACE_APP_ID } from '@shared/extensions/app-runtime-protocol';
 
-export interface ExtensionTabContributionEntry {
+export interface AppTabContributionEntry {
   /** Tab kind under which this contribution registers: `<extensionId>.<tabName>`. */
   kind: ExtensionTabKind;
   extensionId: string;
@@ -57,14 +57,14 @@ export interface ExtensionTabContributionEntry {
   perSession: boolean;
 }
 
-export type InstalledExtensionsApi = Pick<typeof rpc.extensions, 'list' | 'marketUpdates' | 'setDisclosure' | 'setAutoUpdate'>;
+export type InstalledAppsApi = Pick<typeof rpc.extensions, 'list' | 'marketUpdates' | 'setDisclosure' | 'setAutoUpdate'>;
 
-export type InstalledExtensionsList = NonNullable<Awaited<ReturnType<InstalledExtensionsApi['list']>>['data']> & {
+export type InstalledAppsList = NonNullable<Awaited<ReturnType<InstalledAppsApi['list']>>['data']> & {
   /** The phone only: why its App store index could not be read. */
   unreadable?: string | null;
 };
 
-export type ExtensionDisclosureLevel = 'full' | 'progressive';
+export type AppDisclosureLevel = 'full' | 'progressive';
 
 export interface RailApp {
   extensionId: string;
@@ -73,19 +73,19 @@ export interface RailApp {
   iconDataUrl: string | null;
 }
 
-export const installedExtensions = replica({
+export const installedApps = replica({
   name: 'installedExtensions',
   tags: [INSTALLED],
   scope: 'device',
-  read: async (_owner: string, hostKey: string): Promise<InstalledExtensionsList> =>
-    hostKey === PHONE_HOST ? phoneStore('list')() : unwrap(await extensionsApiOf(hostKey).list(), 'The extensions list'),
+  read: async (_owner: string, hostKey: string): Promise<InstalledAppsList> =>
+    hostKey === PHONE_HOST ? phoneStore('list')() : unwrap(await appsApiOf(hostKey).list(), 'The extensions list'),
   fresh: Infinity,
 });
 
 export class InstalledApps {
   readonly manifests: ExtensionManifest[];
   /** Optional per-App metadata, read with the inventory; unreadable entries have no variant picker. */
-  readonly variants: NonNullable<InstalledExtensionsList['variants']>;
+  readonly variants: NonNullable<InstalledAppsList['variants']>;
   /** Bundles present but unreadable — surfaced rather than silently skipped. */
   readonly invalid: { dirName: string; reason: string }[];
   /** Tab kind → host-rendered icon, and `fileIconKey` → a declared file icon (`fileIcons`). Absent means the generic mark. */
@@ -106,17 +106,17 @@ export class InstalledApps {
    * Where each installed App came from (E-05): `preinstalled` for the ones gugu ships and installs itself
    * (preinstalled-apps.ts); none for one installed before origins were kept.
    */
-  readonly origins: Record<string, ExtensionOrigin>;
+  readonly origins: Record<string, AppOrigin>;
   /** Extensions that give agents tools: listed up front in new sessions (`full`) or looked up on demand. */
-  readonly disclosure: Record<string, ExtensionDisclosureLevel>;
+  readonly disclosure: Record<string, AppDisclosureLevel>;
   /** 「始终用它」: `<context>:<suffix>` → tab kind (or the built-in editor), kept in main. */
   readonly openWithDefaults: Record<string, string>;
   /** Who published each App installed from a chat (摩擦单 F66): `{ [extensionId]: { id, name } }`. */
   readonly publishers: Record<string, { id: string; name?: string }>;
   readonly unreadable: string | null;
-  private tabs: ExtensionTabContributionEntry[] | null = null;
+  private tabs: AppTabContributionEntry[] | null = null;
 
-  constructor(readonly list: InstalledExtensionsList, readonly locale: string) {
+  constructor(readonly list: InstalledAppsList, readonly locale: string) {
     this.manifests = list.extensions;
     this.variants = list.variants ?? {};
     this.invalid = list.invalid;
@@ -127,39 +127,39 @@ export class InstalledApps {
     this.disabled = list.disabled ?? [];
     this.autoUpdateOff = list.autoUpdateOff ?? [];
     this.quit = list.quit ?? [];
-    this.origins = (list.origins ?? {}) as Record<string, ExtensionOrigin>;
+    this.origins = (list.origins ?? {}) as Record<string, AppOrigin>;
     this.disclosure = list.disclosure ?? {};
     this.openWithDefaults = list.openWith ?? {};
     this.publishers = list.publishers ?? {};
     this.unreadable = list.unreadable ?? null;
   }
 
-  manifestFor(extensionId: string): ExtensionManifest | undefined {
-    return this.manifests.find((manifest) => manifest.id === extensionId);
+  manifestFor(appId: string): ExtensionManifest | undefined {
+    return this.manifests.find((manifest) => manifest.id === appId);
   }
 
   /** An installed App's name as the person reads it: in the interface language, as its manifest's `localized` says it there. */
-  appName(extensionId: string): string | undefined {
-    const manifest = this.manifestFor(extensionId);
+  appName(appId: string): string | undefined {
+    const manifest = this.manifestFor(appId);
     return manifest && localizedManifestText(manifest, this.locale).name;
   }
 
   /** Shipped with gugu (origin `preinstalled`): updated with gugu, never uninstalled or switched off here. */
-  isPreinstalled(extensionId: string): boolean {
-    return this.origins[extensionId] === 'preinstalled';
+  isPreinstalled(appId: string): boolean {
+    return this.origins[appId] === 'preinstalled';
   }
 
-  hiddenTabsOf(extensionId: string): string[] {
-    return this.hiddenTabs[extensionId] ?? [];
+  hiddenTabsOf(appId: string): string[] {
+    return this.hiddenTabs[appId] ?? [];
   }
 
-  isEnabled(extensionId: string): boolean {
-    return !this.disabled.includes(extensionId);
+  isEnabled(appId: string): boolean {
+    return !this.disabled.includes(appId);
   }
 
   /** Only a market App has the switch (null for the rest). */
-  autoUpdates(extensionId: string): boolean | null {
-    return this.origins[extensionId] === 'market' ? !this.autoUpdateOff.includes(extensionId) : null;
+  autoUpdates(appId: string): boolean | null {
+    return this.origins[appId] === 'market' ? !this.autoUpdateOff.includes(appId) : null;
   }
 
   /** An App's `chatFile` is its own state, not the person's document (its tab goes by the App's name); suffix optional. */
@@ -205,7 +205,7 @@ export class InstalledApps {
   }
 
   /** Every declared tab, preinstalled Apps' included — what a lookup by kind reads. */
-  get allTabContributions(): ExtensionTabContributionEntry[] {
+  get allTabContributions(): AppTabContributionEntry[] {
     this.tabs ??= this.manifests.flatMap((manifest) => {
       const name = localizedManifestText(manifest, this.locale).name;
       return manifest.contributes.tabs.map((tab) => ({
@@ -232,12 +232,12 @@ export class InstalledApps {
    * phone's task page): the tabs that open no file, of the Apps that are on. A switched-off App is left out, not greyed:
    * the menus list what can be opened (owner 10-20); switching it on is the 「App」 page's.
    */
-  get enabledTabContributions(): ExtensionTabContributionEntry[] {
+  get enabledTabContributions(): AppTabContributionEntry[] {
     return this.allTabContributions.filter((entry) => entry.enabled && entry.ownPage && !entry.hidden);
   }
 
   /** Every enabled App's resident page, preinstalled ones included: what the resident layer keeps alive. */
-  get residentTabContributions(): ExtensionTabContributionEntry[] {
+  get residentTabContributions(): AppTabContributionEntry[] {
     return this.allTabContributions.filter((entry) => entry.enabled);
   }
 
@@ -245,8 +245,8 @@ export class InstalledApps {
    * An App's page of its own — its first tab that opens no file and is not one per task — or null: what the rail opens, if
    * it can be pinned. A page per task is in many places at once, so it has no one place for the rail to go to.
    */
-  mainTabOf(extensionId: string): ExtensionTabContributionEntry | null {
-    const pages = this.allTabContributions.filter((entry) => entry.extensionId === extensionId && !entry.forFiles && !entry.perSession);
+  mainTabOf(appId: string): AppTabContributionEntry | null {
+    const pages = this.allTabContributions.filter((entry) => entry.extensionId === appId && !entry.forFiles && !entry.perSession);
     // A card is the main page only of an App with nothing else (Data Lens): hiding an App's page never makes its card the page.
     const own = pages.filter((entry) => entry.ownPage);
     return (own.length > 0 ? own : pages).find((entry) => !entry.hidden) ?? null;
@@ -272,13 +272,13 @@ export class InstalledApps {
   /** What the rail shows: the pinned Apps that open as a page, in the person's order. */
   get dockedApps(): RailApp[] {
     const apps = this.appsIn('page');
-    return this.dock.flatMap((extensionId) => apps.find((app) => app.extensionId === extensionId) ?? []);
+    return this.dock.flatMap((appId) => apps.find((app) => app.extensionId === appId) ?? []);
   }
 }
 
-const built = new WeakMap<InstalledExtensionsList, Map<string, InstalledApps>>();
+const built = new WeakMap<InstalledAppsList, Map<string, InstalledApps>>();
 
-export function appsOf(list: InstalledExtensionsList, locale: string): InstalledApps {
+export function appsOf(list: InstalledAppsList, locale: string): InstalledApps {
   let byLocale = built.get(list);
   if (!byLocale) built.set(list, (byLocale = new Map()));
   let apps = byLocale.get(locale);
@@ -287,7 +287,7 @@ export function appsOf(list: InstalledExtensionsList, locale: string): Installed
 }
 
 export function useInstalledApps(hostKey: string | null, options: { read?: boolean } = {}): Reading<InstalledApps> {
-  const reading = useReplica(installedExtensions, hostKey ? [hostKey] : null, options);
+  const reading = useReplica(installedApps, hostKey ? [hostKey] : null, options);
   const { resolvedLocale } = useLocale();
   return useMemo((): Reading<InstalledApps> => {
     if (reading.state !== 'value') return reading;
@@ -296,17 +296,17 @@ export function useInstalledApps(hostKey: string | null, options: { read?: boole
 }
 
 export function peekInstalledApps(hostKey: string = LOCAL_HOST): InstalledApps | null {
-  const reading = installedExtensions.peek(hostKey);
+  const reading = installedApps.peek(hostKey);
   return reading.state === 'value' ? appsOf(reading.value, getLocaleSnapshot().resolvedLocale) : null;
 }
 
 export async function fetchInstalledApps(hostKey: string = LOCAL_HOST): Promise<InstalledApps> {
   const now = peekInstalledApps(hostKey);
   if (now) return now;
-  return appsOf(await installedExtensions.fetch(hostKey), getLocaleSnapshot().resolvedLocale);
+  return appsOf(await installedApps.fetch(hostKey), getLocaleSnapshot().resolvedLocale);
 }
 
-type Held = { tick: IObservableValue<number>; list?: InstalledExtensionsList; locale?: string; apps: InstalledApps | null };
+type Held = { tick: IObservableValue<number>; list?: InstalledAppsList; locale?: string; apps: InstalledApps | null };
 const held = new Map<string, Held>();
 
 /**
@@ -321,12 +321,12 @@ export function peekInstalledAppsTracked(hostKey: string = LOCAL_HOST): Installe
   if (!entry) {
     const tick = observable.box(0);
     const bump = () => runInAction(() => tick.set(tick.get() + 1));
-    installedExtensions.subscribe([hostKey], bump);
+    installedApps.subscribe([hostKey], bump);
     subscribeLocale(bump);
     held.set(hostKey, (entry = { tick, apps: null }));
   }
   entry.tick.get();
-  const list = installedExtensions.peekValue(hostKey);
+  const list = installedApps.peekValue(hostKey);
   const locale = getLocaleSnapshot().resolvedLocale;
   if (!('list' in entry) || entry.list !== list || entry.locale !== locale) {
     entry.list = list;
@@ -338,31 +338,31 @@ export function peekInstalledAppsTracked(hostKey: string = LOCAL_HOST): Installe
 
 export function writeInstalled<R>(
   hostKey: string,
-  optimistic: ((list: InstalledExtensionsList) => InstalledExtensionsList) | null,
+  optimistic: ((list: InstalledAppsList) => InstalledAppsList) | null,
   write: () => Promise<R>,
-  settled: (answer: R) => (list: InstalledExtensionsList) => InstalledExtensionsList
+  settled: (answer: R) => (list: InstalledAppsList) => InstalledAppsList
 ): Promise<R> {
-  const patched = (patch: (list: InstalledExtensionsList) => InstalledExtensionsList) => (old: InstalledExtensionsList | undefined) => old && patch(old);
-  return writeOver(installedExtensions, [hostKey], optimistic && patched(optimistic), write, (answer) => patched(settled(answer)));
+  const patched = (patch: (list: InstalledAppsList) => InstalledAppsList) => (old: InstalledAppsList | undefined) => old && patch(old);
+  return writeOver(installedApps, [hostKey], optimistic && patched(optimistic), write, (answer) => patched(settled(answer)));
 }
 
-export async function setAutoUpdate(hostKey: string, extensionId: string, on: boolean): Promise<void> {
+export async function setAutoUpdate(hostKey: string, appId: string, on: boolean): Promise<void> {
   await writeInstalled(hostKey, null,
-    async () => unwrap(await extensionsApiOf(hostKey).setAutoUpdate({ extensionId, on }), 'The auto-update switch').autoUpdateOff,
+    async () => unwrap(await appsApiOf(hostKey).setAutoUpdate({ extensionId: appId, on }), 'The auto-update switch').autoUpdateOff,
     (autoUpdateOff) => (list) => ({ ...list, autoUpdateOff }));
 }
 
-export async function setDisclosure(hostKey: string, extensionId: string, level: ExtensionDisclosureLevel): Promise<void> {
+export async function setDisclosure(hostKey: string, appId: string, level: AppDisclosureLevel): Promise<void> {
   const apps = peekInstalledApps(hostKey);
-  if (!apps?.disclosure[extensionId]) throw new Error(`${extensionId} gives agents no tools`);
-  await writeInstalled(hostKey, (list) => ({ ...list, disclosure: { ...list.disclosure, [extensionId]: level } }),
-    async () => unwrap(await extensionsApiOf(hostKey).setDisclosure({ extensionId, level }), 'The disclosure switch').level,
-    (settledLevel) => (list) => ({ ...list, disclosure: { ...list.disclosure, [extensionId]: settledLevel } }));
+  if (!apps?.disclosure[appId]) throw new Error(`${appId} gives agents no tools`);
+  await writeInstalled(hostKey, (list) => ({ ...list, disclosure: { ...list.disclosure, [appId]: level } }),
+    async () => unwrap(await appsApiOf(hostKey).setDisclosure({ extensionId: appId, level }), 'The disclosure switch').level,
+    (settledLevel) => (list) => ({ ...list, disclosure: { ...list.disclosure, [appId]: settledLevel } }));
 }
 
 /** A 「始终用它」 kept (or, `null`, let go — 摩擦单 F73). */
 export function noteOpenWithDefault(hostKey: string, key: string, tabKind: string | null): void {
-  installedExtensions.set([hostKey], (list) => {
+  installedApps.set([hostKey], (list) => {
     if (!list) return list;
     const { [key]: _dropped, ...rest } = list.openWith ?? {};
     return { ...list, openWith: tabKind === null ? rest : { ...rest, [key]: tabKind } };
@@ -381,7 +381,7 @@ export const marketUpdates = replica({
   tags: [INSTALLED],
   scope: 'device',
   read: async (_owner: string, hostKey: string): Promise<MarketUpdates> => {
-    const summary = hostKey === PHONE_HOST ? await phoneStore('marketUpdates')() : unwrap(await extensionsApiOf(hostKey).marketUpdates(), 'The update check');
+    const summary = hostKey === PHONE_HOST ? await phoneStore('marketUpdates')() : unwrap(await appsApiOf(hostKey).marketUpdates(), 'The update check');
     return { offered: Object.fromEntries(Object.entries(summary.updates).map(([id, update]) => [id, update.version])), gone: summary.gone ?? [], summary };
   },
   fresh: Infinity,

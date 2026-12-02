@@ -81,7 +81,7 @@ function scripts(rootDir: string): string[] {
  * bundle — `app.js:12` — and that line of the source, read from the installed bundle. Null for anything outside it.
  */
 export function sourceLine(
-  extensionId: string,
+  appId: string,
   rootDir: string,
   sourceId: string | undefined,
   lineNumber: number
@@ -93,7 +93,7 @@ export function sourceLine(
   } catch {
     return null;
   }
-  if (url.protocol !== 'gugu-ext:' || url.hostname !== extensionId) return null;
+  if (url.protocol !== 'gugu-ext:' || url.hostname !== appId) return null;
   const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
   const file = path.resolve(rootDir, rel);
   if (!rel || path.relative(rootDir, file).startsWith('..')) return null;

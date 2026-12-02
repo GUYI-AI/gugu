@@ -4,20 +4,20 @@ import {
 } from '@shared/extensions/projection-protocol';
 import type { MediaProcess } from '../../../../../native/projection-media/node/host.mjs';
 import type { ProjectionSignalContext, ProjectionSignalLease } from '../../../../../native/projection-media/node/signaling.mjs';
-import { ProjectionInputFailure, type ExtensionProjections } from './extension-projections';
+import { ProjectionInputFailure, type AppProjections } from './extension-projections';
 import type { ProjectionMediaAccess } from './projection-media-access';
 import type { ProjectionPixelLease } from './projection-image';
 import { ProjectionFrameAcks } from './projection-frame-acks';
 
 type Authority = ReturnType<ProjectionMediaAccess['open']>;
-type Connection = ReturnType<ExtensionProjections['connect']>;
+type Connection = ReturnType<AppProjections['connect']>;
 type ProjectionAbortSignal = Omit<AbortSignal, 'reason'> & { readonly reason: unknown };
 type Decoder = (frame: Readonly<ProjectionFrame>, signal: AbortSignal) => Promise<ProjectionPixelLease>;
 type CreateMedia = (size: { width: number; height: number }, signal: AbortSignal,
   onControl: (data: string) => void) => Promise<MediaProcess>;
 
 /** Raw pixels use only the local host/helper pipe; the network carries H264 and frame metadata. */
-export function projectionVideoFeed(resources: ExtensionProjections, authority: Authority,
+export function projectionVideoFeed(resources: AppProjections, authority: Authority,
   context: ProjectionSignalContext, createDecoder: () => Decoder, createMedia: CreateMedia) {
   authority.assertCurrent();
   if (context.appId !== authority.extensionId || context.sessionId !== authority.sessionId

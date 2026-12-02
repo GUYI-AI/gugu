@@ -121,7 +121,7 @@ export {
   // agent 的 session_* 跨机器:别的机器问 `agentSession.*` 时由宿主答;别的机器上的 App 发来的消息由这台的 App 发信答。
   setAgentSessionHost,
   answerAppMessage,
-  spawnAgentForExtension,
+  spawnAgentForApp,
   answerAppCall,
   // @@@2374 —— `gugu_session` 的 app_* 动作分派。宿主(main.ts)按 `EmdashBridgeModule`
   // 调它,而那只是个 TS 类型:漏在这张清单外**不会**有任何编译期或加载期报错,直到 agent 真
@@ -132,9 +132,9 @@ export {
   // #6387 系统交给咕咕的 gugu://ext/… 链接。同上一条教训:漏在这里只会在有人点链接时才发现。
   openEmdashLink,
   // #6387 每条会话开场时读:已启用扩展带来的 MCP 程序与 skill。
-  emdashExtensionAgentContributions,
+  emdashAppAgentContributions,
   // #6615 扩展网关经它调 main 托管的扩展程序。
-  emdashExtensionPrograms,
+  emdashAppPrograms,
   // D-30 每条会话开场时读:一个 App 在这台电脑上给了哪些地方,和它在库里的身份。
   emdashAppGiven,
   // F14 少了它,app_check 在哪儿都不列 —— 而症状只是「agent 从来不自检」。
@@ -218,11 +218,11 @@ export {
   // `electron/ipc-bridge`:那样只会把它复制进本 bundle,复制品的窗口永不被赋值,
   // 于是 setTabTitle / setTabBadge / openBrowserTab / reportError / compose
   // 五个动词一律「Renderer not ready」(实机实证)。
-  setExtensionHostWindowChannel,
+  setAppHostWindowChannel,
   setUserPathRefresher,
   setLoginShellEnvProvider,
   setHostCredentialsProbe,
-  type ExtensionHostWindowChannel,
+  type AppHostWindowChannel,
   type EmdashRpcRouter,
   type SessionAction,
   type SessionCallerContext

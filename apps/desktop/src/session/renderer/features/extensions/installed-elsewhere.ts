@@ -1,5 +1,5 @@
 import { findRemoteHostsBridge, type RemoteHostDevice } from '@shared/remote-hosts';
-import { installedExtensions, LOCAL_HOST } from './installed-extensions';
+import { installedApps, LOCAL_HOST } from './installed-extensions';
 import { remoteHostKey } from './extensions-api';
 
 interface InstalledElsewhereDependencies {
@@ -13,7 +13,7 @@ const defaults: InstalledElsewhereDependencies = {
   devices: () => findRemoteHostsBridge()?.listDevices() ?? [],
   // Read again now (an uninstall decides on it), through the computer's installed list.
   installed: async (deviceId) =>
-    (await installedExtensions.reread(deviceId ? remoteHostKey(deviceId) : LOCAL_HOST)).extensions.map((manifest) => manifest.id),
+    (await installedApps.reread(deviceId ? remoteHostKey(deviceId) : LOCAL_HOST)).extensions.map((manifest) => manifest.id),
 };
 
 /**
@@ -21,10 +21,10 @@ const defaults: InstalledElsewhereDependencies = {
  * offline one, or one whose list cannot be read, counts as having it, so its grants in chats are only cleared when no
  * computer can still be giving it.
  */
-export async function installedElsewhere(extensionId: string, from: string | null, dependencies = defaults): Promise<boolean> {
+export async function installedElsewhere(appId: string, from: string | null, dependencies = defaults): Promise<boolean> {
   const others = [...(from ? [null] : []), ...dependencies.devices().filter((device) => device.id !== from)];
   if (others.some((device) => device !== null && !device.isOnline)) return true;
   const answers = await Promise.all(others.map((device) =>
-    dependencies.installed(device?.id ?? null).then((ids) => ids.includes(extensionId), () => true)));
+    dependencies.installed(device?.id ?? null).then((ids) => ids.includes(appId), () => true)));
   return answers.some(Boolean);
 }

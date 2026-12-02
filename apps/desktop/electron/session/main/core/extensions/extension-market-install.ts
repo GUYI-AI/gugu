@@ -1,15 +1,15 @@
-import type { ExtensionInstallConsentRequest, ExtensionInstallConsentResult } from '@shared/extensions/host-actions';
+import type { AppInstallConsentRequest, AppInstallConsentResult } from '@shared/extensions/host-actions';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { isOfficialMarketSource } from '@shared/extensions/market';
 import { pinsAutoUpdate } from '@shared/extensions/market-entries';
 import { marketDownloadProgressChannel } from '@shared/extensions/marketEvents';
 import { events } from '@main/lib/events';
-import { applyInstalledExtension } from './extension-after-install';
+import { applyInstalledApp } from './extension-after-install';
 import { announceInstalledChanged } from './extension-bridge-relay';
-import { extensionsService } from './extensions-root';
+import { appsService } from './extensions-root';
 import { installPlan } from './install-plan';
 import { installPrepared, notGivenNoteOf, type InstallDependencies } from './install-prepared';
-import type { CloudExtensionMarket, MarketPrepared } from './market-catalog';
+import type { CloudAppMarket, MarketPrepared } from './market-catalog';
 import { marketInstallRecord } from './release/market-release';
 import type { HandedConsent } from '@shared/extensions/install-consent-flow';
 
@@ -36,7 +36,7 @@ export interface MarketInstall {
 }
 
 /** Why gugu does not put its signed release over the copy here without asking, or null when `over` names gugu's market copy. */
-function notOverGugusCopy(service: ReturnType<typeof extensionsService>, id: string, over: { manifestDigest: string } | undefined): string | null {
+function notOverGugusCopy(service: ReturnType<typeof appsService>, id: string, over: { manifestDigest: string } | undefined): string | null {
   if (!over) return 'it is not put in again without asking';
   if (service.origins()[id] !== 'market') return 'it is not the market\'s copy';
   if (service.variants(id).active !== 'upstream') return 'a fork of it is switched on';
@@ -46,7 +46,7 @@ function notOverGugusCopy(service: ReturnType<typeof extensionsService>, id: str
 }
 
 export interface MarketInstallDependencies extends InstallDependencies {
-  market?: Pick<CloudExtensionMarket, 'entry' | 'materialize' | 'hold' | 'held' | 'discard'>;
+  market?: Pick<CloudAppMarket, 'entry' | 'materialize' | 'hold' | 'held' | 'discard'>;
 }
 
 /** The App this was, in every outcome. */
@@ -75,11 +75,11 @@ type MarketInstallOutcome =
       installed: false;
       outcome: 'ask';
       /** What the sheet shows — the folder it was read from stays here. */
-      ask: Omit<ExtensionInstallConsentRequest, 'sourceDir'>;
+      ask: Omit<AppInstallConsentRequest, 'sourceDir'>;
       /** Whether the person has anything to agree to: false — the caller installs it at once (`given`), as a click is consent. */
       asks: boolean;
     })
-  | (MarketInstallSummary & { installed: false; outcome: Exclude<ExtensionInstallConsentResult['outcome'], 'confirmed'> });
+  | (MarketInstallSummary & { installed: false; outcome: Exclude<AppInstallConsentResult['outcome'], 'confirmed'> });
 
 /**
  * App 市场 10-07: an App from the market, installed — the one way for every place that installs one (the Apps page, a
@@ -89,11 +89,11 @@ type MarketInstallOutcome =
  * install (`installPlan`, the manifest digest), as the market's App (gugu's). Its download progress goes to the window
  * as the Apps page's card draws it (`marketDownloadProgressChannel`).
  */
-export async function installExtensionFromMarket(
+export async function installAppFromMarket(
   install: MarketInstall,
   dependencies: MarketInstallDependencies = {}
 ): Promise<MarketInstallOutcome> {
-  const market = dependencies.market ?? (await import('./market-catalog-root')).cloudExtensionMarket();
+  const market = dependencies.market ?? (await import('./market-catalog-root')).cloudAppMarket();
   const { extensionId } = install.ref;
   const version = install.ref.version ?? (await offeredVersion(market, extensionId));
   // Agreed to after a `return`: the package kept for it, when this process still has it — the same bytes the person saw.
@@ -104,7 +104,7 @@ export async function installExtensionFromMarket(
       events.emit(marketDownloadProgressChannel, { extensionId, version, received, total })
     ));
   try {
-    const service = extensionsService();
+    const service = appsService();
     const { manifest, manifestDigest } = service.inspectDirectory(prepared.sourceDir);
     const summary: MarketInstallSummary = { id: manifest.id, name: manifest.name, version: manifest.version };
     const plan = installPlan(service, manifest, 'market');
@@ -123,7 +123,7 @@ export async function installExtensionFromMarket(
         if (!prepared.release) throw new Error(`${manifest.id}@${manifest.version} is not a signed release; it does not go over the copy here`);
       }
       const installed = service.installFromDirectory(prepared.sourceDir, manifestDigest, 'market', undefined, variant, marketInstallRecord(prepared));
-      (dependencies.afterInstall ?? applyInstalledExtension)(installed);
+      (dependencies.afterInstall ?? applyInstalledApp)(installed);
       const announced = await announceInstalledChanged(dependencies.notifyInstalledChanged);
       return { installed: true, outcome: 'confirmed', ...summary, manifest: installed.manifest, rootDir: installed.rootDir, asked: false, announced };
     }
@@ -173,8 +173,8 @@ export async function installExtensionFromMarket(
 }
 
 /** The version the market gives this machine now (its index taken now: an App published while gugu runs is in it). */
-async function offeredVersion(market: Pick<CloudExtensionMarket, 'entry'>, extensionId: string): Promise<string> {
-  const entry = await market.entry(extensionId, true);
-  if (!entry) throw new Error(`The market has no App "${extensionId}"`);
+async function offeredVersion(market: Pick<CloudAppMarket, 'entry'>, appId: string): Promise<string> {
+  const entry = await market.entry(appId, true);
+  if (!entry) throw new Error(`The market has no App "${appId}"`);
   return entry.version;
 }

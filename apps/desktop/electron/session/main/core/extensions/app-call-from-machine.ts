@@ -57,7 +57,7 @@ export async function answerAppCall(caller: RemoteAppCaller, action: AppCallActi
  * page, switched on (a program also still giving agents tools).
  */
 async function admit(caller: RemoteAppCaller, action: AppCallAction): Promise<void> {
-  const [{ agentSessionContext }, { extensionsService }, { extensionPrograms }] = await Promise.all([
+  const [{ agentSessionContext }, { appsService: extensionsService }, { appProgramRegistry: extensionPrograms }] = await Promise.all([
     import('@main/core/extensions/extension-agent-context'),
     import('@main/core/extensions/extensions-root'),
     import('@main/core/extensions/extension-programs'),
@@ -77,7 +77,7 @@ async function admit(caller: RemoteAppCaller, action: AppCallAction): Promise<vo
   }
 }
 
-function admitAppCall(caller: RemoteAppCaller, action: AppCallAction, service: ReturnType<typeof import('@main/core/extensions/extensions-root').extensionsService>, programs: typeof import('@main/core/extensions/extension-programs').extensionPrograms): void {
+function admitAppCall(caller: RemoteAppCaller, action: AppCallAction, service: ReturnType<typeof import('@main/core/extensions/extensions-root').appsService>, programs: typeof import('@main/core/extensions/extension-programs').appProgramRegistry): void {
   let manifest: ExtensionManifest;
   try {
     manifest = service.get(caller.extensionId).manifest;

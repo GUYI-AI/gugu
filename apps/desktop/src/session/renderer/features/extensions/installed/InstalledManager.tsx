@@ -7,7 +7,7 @@ import { LOCAL_IMPORT_DEVICE } from '@renderer/features/session-import/import-so
 import { LibraryHostProvider, machineLibraryHost } from '@renderer/features/library/library-host'
 import { orderMachines, type MachineChoice } from '@renderer/features/remote-hosts/machine-choice'
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store'
-import { ExtensionsSettingsCard } from '@renderer/features/settings/components/ExtensionsSettingsCard'
+import { AppsSettingsCard } from '@renderer/features/settings/components/ExtensionsSettingsCard'
 import { InstalledAgents } from './InstalledAgents'
 import { InstalledConnectors } from './InstalledConnectors'
 import { ProjectNav, ProjectReadOnly } from './InstalledProjects'
@@ -83,7 +83,7 @@ export const InstalledManager = observer(function InstalledManager({
         ) : section === 'agents' ? (
           <InstalledAgents render={renderItems} onOpenAgent={openAgent} />
         ) : section === 'apps' ? (
-          <ExtensionsSettingsCard renderInstalledApps={renderItems} onOpenInstalledApp={openApp} />
+          <AppsSettingsCard renderInstalledApps={renderItems} onOpenInstalledApp={openApp} />
         ) : (
           <InstalledConnectors render={renderItems} directManagement={place.direct === true} />
         )}

@@ -10,7 +10,7 @@ import {
   type FileSyncPlatform,
 } from '@shared/extensions/file-sync-core';
 import { SYNC_PORT_CHANNEL, type SyncRevokeReason } from '@shared/extensions/app-runtime-protocol';
-import { extensionsService } from '@main/core/extensions/extensions-root';
+import { appsService } from '@main/core/extensions/extensions-root';
 import { currentAccountAccessToken } from '@main/core/extensions/account-token';
 import { log } from '@main/lib/logger';
 import { tapMainEvents } from '@main/lib/events';
@@ -75,7 +75,7 @@ const platform: FileSyncPlatform = {
   connectLocal: (events) => localFileService.connect(events),
   awaitLocalReturn: (docName, back) => localFileService.awaitReturn(docName, back),
   token: () => currentAccountAccessToken(),
-  hasCapability: (extensionId, capability) => extensionsService().hasCapability(extensionId, capability),
+  hasCapability: (appId, capability) => appsService().hasCapability(appId, capability),
   warn: (message, data) => log.warn(message, data),
   note: (message, data) => log.info(message, data),
 };
@@ -83,7 +83,7 @@ const platform: FileSyncPlatform = {
 const relay = new FileSyncRelay(platform);
 
 /** This page's open files state, creating its port (and posting it to the page) the first time. */
-function pageFor(webContentsId: number, extensionId: string): PageSync {
+function pageFor(webContentsId: number, appId: string): PageSync {
   const existing = relay.page(webContentsId);
   if (existing) return existing;
   const contents = webContents.fromId(webContentsId);
@@ -94,7 +94,7 @@ function pageFor(webContentsId: number, extensionId: string): PageSync {
   const navigated = () => relay.pageGone(webContentsId);
   const page = relay.attachPage(
     webContentsId,
-    extensionId,
+    appId,
     { post: (message) => port1.postMessage(message), close: () => port1.close() },
     () => contents.removeListener('did-navigate', navigated),
   );
@@ -102,7 +102,7 @@ function pageFor(webContentsId: number, extensionId: string): PageSync {
   port1.on('close', () => relay.pageGone(webContentsId));
   port1.start();
   contents.postMessage(SYNC_PORT_CHANNEL, null, [port2]);
-  log.info('File sync: port posted to the page', { page: webContentsId, extensionId });
+  log.info('File sync: port posted to the page', { page: webContentsId, extensionId: appId });
   contents.on('did-navigate', navigated);
   contents.once('destroyed', () => relay.pageGone(webContentsId));
   return page;
@@ -119,9 +119,9 @@ export const fileSync = {
   ungrant: (webContentsId: number, docName: string) => relay.ungrant(webContentsId, docName),
   revoke: (webContentsId: number, reason: SyncRevokeReason | null, docNames?: (grant: Grant) => boolean) =>
     relay.revoke(webContentsId, reason, docNames),
-  revokeExtension: (extensionId: string, reason: SyncRevokeReason) => relay.revokeExtension(extensionId, reason),
+  revokeExtension: (appId: string, reason: SyncRevokeReason) => relay.revokeApp(appId, reason),
   // F16 An App's program on the relay: its IPC channel stands where a page's MessagePort does.
-  attachPort: (id: number, extensionId: string, port: PagePort) => relay.attachPage(id, extensionId, port),
+  attachPort: (id: number, appId: string, port: PagePort) => relay.attachPage(id, appId, port),
   fromPort: (page: PageSync, data: unknown) => relay.fromPage(page, data),
   pageGone: (id: number) => relay.pageGone(id),
   /** How many files a surface holds open now. */

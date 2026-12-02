@@ -26,7 +26,7 @@ vi.mock('@/components/extensionBundle/sharedPackages', async original => ({
   chatPackageCards: async () => [...state.shared.values()].map((shared: ReturnType<typeof pkg>) => shared.card),
   readPackageSummary: async () => ({ ok: true, manifest: [...state.shared.values()][0].manifest }),
 }));
-vi.mock('@renderer/features/extensions/extension-view-layer', () => ({ ExtensionPage: () => <div>Widget view</div> }));
+vi.mock('@renderer/features/extensions/extension-view-layer', () => ({ AppPage: () => <div>Widget view</div> }));
 vi.mock('@/components/appSlot/PhoneAppFrame', () => ({ PhoneAppFrame: () => <div>Widget view</div> }));
 vi.mock('@renderer/features/extensions/installed-extensions', async original => {
   const installed = {

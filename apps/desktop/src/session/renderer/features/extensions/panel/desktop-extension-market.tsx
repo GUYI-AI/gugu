@@ -6,22 +6,22 @@ import type { MarketListItem } from '@shared/extensions/market';
 import type { ResourceContext } from '@shared/resource-actions';
 import type { MarketShelfFull } from '../market-replicas';
 import { MarketCard, MarketCategoryBar, MarketGrid, type MarketCategoryChoice } from './desktop-market-cards';
-import { MarketExtensionIcon } from './market-extension-icon';
+import { MarketAppIcon } from './market-extension-icon';
 import { ShelfMoreSkeleton } from './extension-skeletons';
 
-type ExtensionMarketFilter = 'all' | MarketCategory;
+type AppMarketFilter = 'all' | MarketCategory;
 /** The shelf as the page draws it: which search it is (`query`, '' = none) and whether the next page is on its way. */
 export type DesktopMarketShelf = Omit<MarketShelfFull, 'fetchedAt'> & { status: 'ready'; query: string; loadingMore: boolean };
 
-export function DesktopExtensionMarket({
+export function DesktopAppMarket({
   shelf, scores, query, category, onCategoryChange, installedIds, onOpen, resourceOf, sentinelRef, stale, selectedId,
 }: {
   shelf: DesktopMarketShelf;
   /** Installs per App, which puts the most installed first (market-home); null = unreadable. */
   scores: ReadonlyMap<string, number> | null;
   query: string;
-  category: ExtensionMarketFilter;
-  onCategoryChange: (category: ExtensionMarketFilter) => void;
+  category: AppMarketFilter;
+  onCategoryChange: (category: AppMarketFilter) => void;
   installedIds?: ReadonlySet<string>;
   onOpen: (item: MarketListItem) => void;
   resourceOf: (id: string) => ResourceContext;
@@ -41,7 +41,7 @@ export function DesktopExtensionMarket({
   const categoryLabel = (key: MarketCategory) => translate(`extensions.category.${key}`);
   const entries = query ? shelf.items : home ?? shelf.items;
   const categories = [...MARKET_CATEGORIES, 'other'] as const;
-  const choices: MarketCategoryChoice<ExtensionMarketFilter>[] = [
+  const choices: MarketCategoryChoice<AppMarketFilter>[] = [
     { value: 'all', label: translate('extensions.marketCategoryAll') },
     ...categories.filter((key) => entries.some((item) => marketCategoryOf(item.manifest) === key))
       .map((key) => ({ value: key, label: categoryLabel(key) })),
@@ -59,7 +59,7 @@ export function DesktopExtensionMarket({
         key={id}
         testId={`extension-card-${id}`}
         name={name}
-        icon={<MarketExtensionIcon name={name} iconUrl={item.cloud.iconUrl} />}
+        icon={<MarketAppIcon name={name} iconUrl={item.cloud.iconUrl} />}
         publisher={translate('extensions.official')}
         category={categoryLabel(marketCategoryOf(item.manifest))}
         description={locale.startsWith('zh') ? subtitle.replace(/\bagents?\b/gi, '智能体') : subtitle}

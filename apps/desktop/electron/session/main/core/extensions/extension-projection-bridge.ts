@@ -4,16 +4,16 @@ import { sessionEvents } from '../sessions/session-events';
 import { projectEvents } from '../projects/project-events';
 import { randomUUID } from 'node:crypto';
 import { PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, projectionInputOutcome, type ProjectionInputOutcome, type ProjectionHostPacket, type ProjectionSourceEvent } from '@shared/extensions/projection-protocol';
-import { ExtensionProjections, ProjectionInputFailure } from './extension-projections';
+import { AppProjections, ProjectionInputFailure } from './extension-projections';
 import { ProjectionMediaAccess, type ProjectionRemoteMediaBinding } from './projection-media-access';
 import { projectionVideoFeed } from './projection-video-feed';
-import { extensionsService } from './extensions-root';
+import { appsService } from './extensions-root';
 import type { BridgeCaller } from './extension-bridge';
 
 type Source = {
   pageId: number;
   extensionId: string;
-  handle: ReturnType<ExtensionProjections['open']>;
+  handle: ReturnType<AppProjections['open']>;
   alive: boolean;
   hear(event: ProjectionSourceEvent): void;
   closed?: { resolve(): void; reject(reason: Error): void };
@@ -24,9 +24,9 @@ type SourceCommand = Omit<Extract<ProjectionSourceEvent, { type: 'input' }>, 'id
   | Omit<Extract<ProjectionSourceEvent, { type: 'disconnect' }>, 'id' | 'requestId'>;
 
 /** Dedicated, exact-recipient events. Pictures never use the App-wide program notification broadcaster. */
-export class ExtensionProjectionBridge {
+export class AppProjectionBridge {
   private lifecycle = 0;
-  private readonly resources: ExtensionProjections;
+  private readonly resources: AppProjections;
   private readonly mediaAccess: ProjectionMediaAccess;
   private readonly sources = new Map<string, Source>();
   private readonly inputs = new Map<string, PendingInput>();
@@ -35,8 +35,8 @@ export class ExtensionProjectionBridge {
   private readonly pageLeases = new Map<number, Set<AbortController>>();
   private readonly watches = new Map<string, string>();
 
-  constructor(authorize: (extensionId: string) => void, private readonly projectOf: (session: string) => Promise<string>) {
-    this.resources = new ExtensionProjections(({ extensionId }) => authorize(extensionId));
+  constructor(authorize: (appId: string) => void, private readonly projectOf: (session: string) => Promise<string>) {
+    this.resources = new AppProjections(({ extensionId }) => authorize(extensionId));
     this.mediaAccess = new ProjectionMediaAccess(this.resources, pageId => this.epochs.get(pageId) ?? 0);
   }
 
@@ -79,8 +79,8 @@ export class ExtensionProjectionBridge {
   }
 
   /** A viewer on another of the person's computers, admitted by projection-remote-admit.ts (this machine's install and task). */
-  deviceViewer(extensionId: string, sessionId: string, source: string, send: (packet: ProjectionHostPacket) => void, presentation = false) {
-    const viewer = this.resources.connect({ extensionId, sessionId }, source, { transport: 'device', presentation, send, onClose: () => () => {} });
+  deviceViewer(appId: string, sessionId: string, source: string, send: (packet: ProjectionHostPacket) => void, presentation = false) {
+    const viewer = this.resources.connect({ extensionId: appId, sessionId }, source, { transport: 'device', presentation, send, onClose: () => () => {} });
     return { receive: viewer.receive, close: viewer.close };
   }
 
@@ -181,7 +181,7 @@ export class ExtensionProjectionBridge {
     if (method === 'projectionPublish') return this.source(caller, args.id).handle.publish(args.frame);
     if (method === 'projectionPresent') {
       const source = this.source(caller, args.id);
-      const apiVersion = extensionsService().get(caller.extensionId).manifest.apiVersion;
+      const apiVersion = appsService().get(caller.extensionId).manifest.apiVersion;
       if (!Number.isInteger(apiVersion) || apiVersion < 58) throw new Error('Projection presentation requires an App declaring API58');
       return source.handle.present(args.presentation);
     }
@@ -260,11 +260,11 @@ export class ExtensionProjectionBridge {
   }
 
   /** The session is on another of the person's computers: its program publishes there, so watch it there. */
-  private async watchElsewhere(extensionId: string, deviceId: string, sessionId: string, source: string,
+  private async watchElsewhere(appId: string, deviceId: string, sessionId: string, source: string,
     deliver: (packet: ProjectionHostPacket) => void, presentation: boolean) {
-    const [{ extensionsService }, { watchRemoteProjection }] = await Promise.all([import('./extensions-root'), import('./projection-remote-viewer')]);
-    const version = extensionsService().get(extensionId).manifest.version;
-    return watchRemoteProjection(deviceId, { app: extensionId, version, session: sessionId, source,
+    const [{ appsService: extensionsService }, { watchRemoteProjection }] = await Promise.all([import('./extensions-root'), import('./projection-remote-viewer')]);
+    const version = extensionsService().get(appId).manifest.version;
+    return watchRemoteProjection(deviceId, { app: appId, version, session: sessionId, source,
       ...(presentation ? { presentation: 1 as const } : {}) }, deliver);
   }
 
@@ -309,8 +309,8 @@ export class ExtensionProjectionBridge {
   }
 }
 
-export const extensionProjections = new ExtensionProjectionBridge((id) => {
-  const service = extensionsService();
+export const appProjections = new AppProjectionBridge((id) => {
+  const service = appsService();
   service.get(id);
   if (!service.isEnabled(id) || !service.hasCapability(id, 'agents:tools')) throw new Error('App program access was revoked');
 }, async sessionId => {
@@ -319,5 +319,5 @@ export const extensionProjections = new ExtensionProjectionBridge((id) => {
 });
 
 // These hooks run synchronously, before another input can be admitted; a round finishing is not a task ending.
-sessionEvents.on('session:archived', sessionId => extensionProjections.closeScope({ sessionId }));
-projectEvents.on('project:deleted', projectId => extensionProjections.closeScope({ projectId }));
+sessionEvents.on('session:archived', sessionId => appProjections.closeScope({ sessionId }));
+projectEvents.on('project:deleted', projectId => appProjections.closeScope({ projectId }));

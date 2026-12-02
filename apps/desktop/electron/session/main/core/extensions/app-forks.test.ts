@@ -4,12 +4,12 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
-import { ExtensionsService } from './extensions-service';
+import { AppsService } from './extensions-service';
 import type { MarketIndexVersion } from '@shared/extensions/market';
 
-const state = vi.hoisted(() => ({ work: '', repo: '', service: null as unknown as ExtensionsService, rows: [] as MarketIndexVersion[], connected: false, forkExists: false, forkParent: 'shuxueshuxue/gugu-apps', createForks: 0, pendingObjects: 0, objectReads: [] as string[] }));
-vi.mock('./extensions-root', () => ({ extensionsService: () => state.service, appSourcesRoot: () => path.join(state.work, 'app-sources') }));
-vi.mock('./market-catalog-root', () => ({ cloudExtensionMarket: () => ({ sourceVersion: async (_id: string, version: string) => state.rows.find((row) => row.version === version), sourceVersions: async () => state.rows }) }));
+const state = vi.hoisted(() => ({ work: '', repo: '', service: null as unknown as AppsService, rows: [] as MarketIndexVersion[], connected: false, forkExists: false, forkParent: 'shuxueshuxue/gugu-apps', createForks: 0, pendingObjects: 0, objectReads: [] as string[] }));
+vi.mock('./extensions-root', () => ({ appsService: () => state.service, appSourcesRoot: () => path.join(state.work, 'app-sources') }));
+vi.mock('./market-catalog-root', () => ({ cloudAppMarket: () => ({ sourceVersion: async (_id: string, version: string) => state.rows.find((row) => row.version === version), sourceVersions: async () => state.rows }) }));
 vi.mock('../github/accounts/github-account-service-instance', () => ({ githubAccountService: { listAccounts: async () => state.connected ? [{ accountId: 'account', host: 'github.com', login: 'my-user', isDefault: true }] : [] } }));
 vi.mock('../github/services/github-api-auth-service-instance', () => ({ githubApiAuthService: { getToken: async () => ({ success: true, data: 'unit-test-token' }) } }));
 vi.mock('../github/services/octokit-provider', () => ({ getOctokit: async () => ({ success: true, data: { git: { getCommit: async (args: { commit_sha: string }) => { state.objectReads.push(args.commit_sha); if (state.pendingObjects-- > 0) throw Object.assign(new Error('Fork objects not ready'), { status: 404 }); return { data: { sha: args.commit_sha } }; } }, repos: { get: async () => { if (!state.forkExists) throw Object.assign(new Error('Not found'), { status: 404 }); return { data: { parent: { full_name: state.forkParent } } }; }, createFork: async () => { state.forkExists = true; state.createForks++; } } } }) }));
@@ -18,7 +18,7 @@ vi.mock('../utils/exec', () => ({ getGitExecutable: () => 'git' }));
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => null }));
 vi.mock('../runtime/review-git-env', () => ({ reviewGitEnv: () => ({ ...process.env, GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_2: `url.file://${state.work}/github-fork.git.insteadOf`, GIT_CONFIG_VALUE_2: 'https://github.com/my-user/gugu-apps.git', GIT_CONFIG_KEY_0: `url.file://${state.repo}.insteadOf`, GIT_CONFIG_VALUE_0: `https://github.com/${state.rows[0]!.source.repo}.git`, GIT_CONFIG_KEY_1: 'protocol.file.allow', GIT_CONFIG_VALUE_1: 'always' }) }));
 const { createAppFork, prepareForkVariant } = await import('./app-forks');
-const { prepareVariant, switchExtensionVariant } = await import('./extension-variants');
+const { prepareVariant, switchAppVariant: switchExtensionVariant } = await import('./extension-variants');
 const { installPrepared } = await import('./install-prepared');
 
 const git = (...args: string[]) => execFileSync('git', args, { cwd: state.repo, encoding: 'utf8' }).trim();
@@ -40,7 +40,7 @@ beforeEach(() => {
   git('commit', '-qm', 'Original release');
   const commit = git('rev-parse', 'HEAD');
   state.rows = [{ version: '1.0.0', source: { repo: 'shuxueshuxue/gugu-apps', path: 'sources/demo', commit }, sha256: 'a'.repeat(64), bytes: 42, yanked: null } as MarketIndexVersion];
-  state.service = new ExtensionsService(path.join(state.work, 'task-extensions'));
+  state.service = new AppsService(path.join(state.work, 'task-extensions'));
   state.service.installFromDirectory(source, state.service.inspectDirectory(source).manifestDigest, 'market');
   // The default branch is now newer; a fork must still start from the installed release's commit.
   writeFileSync(path.join(source, 'index.html'), 'uninstalled newer code');

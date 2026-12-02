@@ -53,7 +53,7 @@ vi.mock('@renderer/lib/ipc', () => ({
 }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn(), useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ useShowModal: () => h.showConfirm }));
-vi.mock('@renderer/features/extensions/register-extension-tabs', () => ({ registerInstalledExtensionTabs: vi.fn() }));
+vi.mock('@renderer/features/extensions/register-extension-tabs', () => ({ registerInstalledAppTabs: vi.fn() }));
 // A row's 「给哪些 agent」 is the main renderer's editor, which reads the platform as it loads: not what these cells are about.
 vi.mock('@renderer/features/extensions/panel/app-given-section', () => ({ AppGivenSection: () => null }));
 vi.mock('@renderer/features/library/library-host', async () => {
@@ -86,7 +86,7 @@ vi.mock('@renderer/features/extensions/panel/market-detail-agent', async () => {
 
 const { SessionLocalizationProvider } = await import('@renderer/localization/localization-provider');
 const { translateSessionMessage } = await import('@renderer/localization/locale-store');
-const { ExtensionsSettingsCard } = await import('./ExtensionsSettingsCard');
+const { AppsSettingsCard: ExtensionsSettingsCard } = await import('./ExtensionsSettingsCard');
 const { queryClient: replicas, followRendererSession } = await import('@/lib/replica');
 // The agents library is the account's (the market's Agents page reads it for the signed-in person).
 followRendererSession('SIGNED_IN', 'test-account');

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppModalPresentation } from '@/components/appModal/appModal';
 import { APP_FORWARD_FILES_EVENT, APP_OPEN_WITH_EVENT } from '@shared/extensions/app-runtime-protocol';
 import { EXTENSION_BRIDGE_CHANNEL } from '@shared/extensions/bridge-protocol';
-import type { ExtensionHostAction, ExtensionHostActionOrigin } from '@shared/extensions/host-actions';
+import type { AppHostAction, AppHostActionOrigin } from '@shared/extensions/host-actions';
 
 /**
  * What the window does for an action main has already allowed (`applyExtensionHostAction`): a page's (`perform`, with the
@@ -97,7 +97,7 @@ vi.mock('./installed-extensions', async (importOriginal) => ({
   fetchInstalledApps: fn.fetchInstalledApps,
 }));
 vi.mock('./extension-surface-store', () => ({
-  extensionSurfaceStore: { say: fn.say, reportDirty: fn.reportDirty, clearDirtyOfPage: fn.clearDirtyOfPage },
+  appSurfaceStore: { say: fn.say, reportDirty: fn.reportDirty, clearDirtyOfPage: fn.clearDirtyOfPage },
 }));
 vi.mock('./peek-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./peek-store')>()),
@@ -149,14 +149,14 @@ vi.mock('@renderer/features/sessions/acp/acp-chat-tab-resource', () => ({
   AcpChatTabResource: class {},
 }));
 
-const { applyExtensionHostAction } = await import('./host-action-handlers');
+const { applyAppHostAction: applyExtensionHostAction } = await import('./host-action-handlers');
 const { OpenSuperseded } = await import('@/lib/guguLinks');
 
-const page = (over: Partial<ExtensionHostActionOrigin> = {}): ExtensionHostActionOrigin => ({
+const page = (over: Partial<AppHostActionOrigin> = {}): AppHostActionOrigin => ({
   extensionId: 'notes', sessionId: 'S1', tabId: 'T1', pageId: null, chatId: null, ...over,
 });
-const run = (action: unknown, origin: ExtensionHostActionOrigin | null = page()) =>
-  applyExtensionHostAction({ origin, action: action as ExtensionHostAction });
+const run = (action: unknown, origin: AppHostActionOrigin | null = page()) =>
+  applyExtensionHostAction({ origin, action: action as AppHostAction });
 const click = (action: unknown) => run(action, null);
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 

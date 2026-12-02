@@ -166,7 +166,7 @@ vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
 vi.mock('../session-timeline/create-session', () => ({ resolveProjectWorkspace: mocks.resolveProjectWorkspace, resolveCreateEffort: mocks.resolveCreateEffort, createModels: mocks.createModels }));
 vi.mock('@main/core/session-timeline/preview-rpc', () => ({ readSessionPreview: mocks.readSessionPreview }));
 vi.mock('../extensions/extensions-root', () => ({
-  extensionsService: () => ({
+  appsService: () => ({
     list: () => ({ extensions: mocks.installedExtensions, invalid: [] }),
   }),
 }));
@@ -188,7 +188,7 @@ vi.mock('../agents/session-discovery', async () => {
 import {
   agentInstallationStatusUpdatedChannel,
   sessionOpenBrowserInPaneChannel,
-  sessionOpenExtensionInPaneChannel,
+  sessionOpenAppInPaneChannel,
   sessionOpenFileInPaneChannel,
 } from '@shared/events/appEvents';
 import {
@@ -2410,7 +2410,7 @@ describe('session orchestration', () => {
       intent: 'pinned',
     });
 
-    expect(mocks.emit).toHaveBeenCalledWith(sessionOpenExtensionInPaneChannel, {
+    expect(mocks.emit).toHaveBeenCalledWith(sessionOpenAppInPaneChannel, {
       requestId: expect.any(String),
       projectId: 'project-1',
       sessionId: 'caller',
@@ -2466,7 +2466,7 @@ describe('session orchestration', () => {
       app_tab: 'store.todo',
       intent: 'pinned',
     })).rejects.toThrow('a file of this session: session_open_in_tab path=<the file>');
-    expect(mocks.emit).not.toHaveBeenCalledWith(sessionOpenExtensionInPaneChannel, expect.anything());
+    expect(mocks.emit).not.toHaveBeenCalledWith(sessionOpenAppInPaneChannel, expect.anything());
   });
 
   // 摩擦单 F122 (L10, F82): the agent asked to open TODO.md with its App — {path, app_tab} — and was refused
@@ -3340,7 +3340,7 @@ describe('session_archive', () => {
       viewers.open.mockResolvedValue({ opened: true });
       await expect(openSessionAppPagesOfApp(target, 'computer-use')).resolves.toEqual(['computer-use.preview']);
       expect(viewers.open).toHaveBeenCalledWith('caller', { kind: 'app-tab', tabKind: 'computer-use.preview', ifAbsent: true }, 'pinned');
-      expect(mocks.emit).toHaveBeenCalledWith(sessionOpenExtensionInPaneChannel, expect.objectContaining({ sessionId: 'caller', tabKind: 'computer-use.preview', ifAbsent: true }));
+      expect(mocks.emit).toHaveBeenCalledWith(sessionOpenAppInPaneChannel, expect.objectContaining({ sessionId: 'caller', tabKind: 'computer-use.preview', ifAbsent: true }));
     });
 
     it('asks no other computer when nobody elsewhere is watching (nothing queued for later)', async () => {

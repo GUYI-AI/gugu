@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 import { HERE_ALL } from '@shared/extensions/host-actions';
 import type { AppIdentity } from '@shared/extensions/app-identity';
-import { ExtensionsService } from './extensions-service';
+import { AppsService } from './extensions-service';
 
 /**
  * App architecture §4 (owner 10-27): who may use an App is two layers — this computer's half (every agent here, or not), kept
@@ -13,13 +13,13 @@ import { ExtensionsService } from './extensions-service';
  * half only; the App page changes the rows one at a time. Two install roots stand for two computers, sharing one table.
  */
 const state = vi.hoisted(() => ({
-  service: null as unknown as ExtensionsService,
+  service: null as unknown as AppsService,
   rows: [] as Array<{ chatId: string; userId: string; app: { publisher: string; id: string } }>,
   unread: null as Error | null,
   told: [] as unknown[],
 }));
 
-vi.mock('@main/core/extensions/extensions-root', () => ({ extensionsService: () => state.service, appSourcesRoot: () => path.join(work, 'app-sources') }));
+vi.mock('@main/core/extensions/extensions-root', () => ({ appsService: () => state.service, appSourcesRoot: () => path.join(work, 'app-sources') }));
 vi.mock('@main/core/extensions/account-token', async (importOriginal) => ({ ...(await importOriginal<object>()),
   // A signed-in account: the access token's subject is owner-1.
   currentAccountAccessToken: async () => `h.${Buffer.from(JSON.stringify({ sub: 'owner-1' })).toString('base64url')}.s`,
@@ -80,15 +80,15 @@ function source(): string {
 }
 
 /** One computer: its own install root. */
-function computer(): ExtensionsService {
-  return new ExtensionsService(path.join(work, `installed-${Math.random().toString(36).slice(2)}`));
+function computer(): AppsService {
+  return new AppsService(path.join(work, `installed-${Math.random().toString(36).slice(2)}`));
 }
 
 const APP = { publisher: 'owner-1', id: 'searcher' };
 const chats = () => state.rows.map((row) => row.chatId).sort();
 
 /** One install of the folder App on `service`, the one way every install goes (installPrepared), confirmed as asked. */
-async function install(service: ExtensionsService, options: { chatId?: string; consent?: 'given'; publisher?: string } = {}) {
+async function install(service: AppsService, options: { chatId?: string; consent?: 'given'; publisher?: string } = {}) {
   state.service = service;
   const dir = source();
   const { manifest, manifestDigest } = service.inspectDirectory(dir);
@@ -199,7 +199,7 @@ describe('I2: another publisher\'s App under the same id is another App', () => 
 
   it('replacing a narrowed one: asked as a first install (said on the sheet), and nothing of the one replaced is kept or inherited', async () => {
     const root = path.join(work, `installed-${Math.random().toString(36).slice(2)}`);
-    const here = new ExtensionsService(root);
+    const here = new AppsService(root);
     await install(here);
     state.service = here;
     await given.changeAppPlaces('searcher', [{ id: HERE_ALL, on: false }]);
@@ -266,7 +266,7 @@ describe('app_install of the same folder App for a chat it is not given at shows
     await install(here);
     state.service = here;
     await given.changeAppPlaces('searcher', [{ id: HERE_ALL, on: false }, { id: 'g', on: true }]);
-    const { runExtensionAgentAction } = await import('./extension-agent-actions');
+    const { runAppAgentAction: runExtensionAgentAction } = await import('./extension-agent-actions');
     const requestInstallConsent = vi.fn().mockResolvedValue({ outcome: 'declined' });
     const dependencies = { requestInstallConsent, notifyInstalledChanged: vi.fn().mockResolvedValue(undefined), afterInstall: vi.fn() };
 
@@ -290,7 +290,7 @@ describe('a computer that kept only the removed 「agents in no project」', () 
 
   it('shows the App given to nobody, and installing it again for a chat adds that chat and widens nothing here', async () => {
     const root = path.join(work, `installed-${Math.random().toString(36).slice(2)}`);
-    const here = new ExtensionsService(root);
+    const here = new AppsService(root);
     await install(here);
     writeFileSync(path.join(root, '.given-here.json'), JSON.stringify({ 'owner-1/searcher': ['here:projectless'] }));
     state.service = here;

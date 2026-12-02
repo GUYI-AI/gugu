@@ -38,7 +38,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../../live-window/reveal-live-window', () => ({ revealLiveWindow: mocks.revealLiveWindow }));
 
 vi.mock('@renderer/features/extensions/register-extension-tabs', () => ({
-  registerInstalledExtensionTabs: mocks.registerInstalledExtensionTabs,
+  registerInstalledAppTabs: mocks.registerInstalledExtensionTabs,
 }));
 
 vi.mock('sonner', () => ({
@@ -109,7 +109,7 @@ const {
   openHostRequestedBrowserInSessionWhenReady,
   openHostRequestedFileInSessionWhenReady,
 } = await import('./open-file-in-file-editor');
-const { openHostRequestedExtensionInSessionWhenReady } = await import('../../extensions/open-session-tab');
+const { openHostRequestedAppInSessionWhenReady: openHostRequestedExtensionInSessionWhenReady } = await import('../../extensions/open-session-tab');
 const { followRendererSession, queryClient } = await import('@/lib/replica');
 
 describe('task file preview routing', () => {

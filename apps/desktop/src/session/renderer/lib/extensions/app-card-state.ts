@@ -1,6 +1,6 @@
 import { replaceableFromChat } from '@shared/extensions/attachment-install';
 import { compareExtensionVersions } from '@shared/extensions/manifest';
-import type { ExtensionOrigin } from '@shared/extensions/upgrade';
+import type { AppOrigin } from '@shared/extensions/upgrade';
 
 /**
  * What an App package's card — or a group's panel — says about that App on this device (摩擦单 F66): one answer, from
@@ -34,14 +34,14 @@ export type CardOffer =
    * An older version is here that gugu ships (E-05): a package from chat cannot replace it, so no update is offered —
    * what is here is said (`from`).
    */
-  | { action: 'elsewhere'; installedVersion: string; from: ExtensionOrigin | undefined }
+  | { action: 'elsewhere'; installedVersion: string; from: AppOrigin | undefined }
   /** This version or a later one is here: open it (`installedNewer`: the later one here, said — never a downgrade). */
   | { action: 'open'; installedNewer: string | null };
 
 export function cardOffer(args: {
   installedVersion: string | null;
   /** Where the installed one came from; read only when one is installed. */
-  installedOrigin: ExtensionOrigin | undefined;
+  installedOrigin: AppOrigin | undefined;
   cardVersion: string;
   newestVersion?: string;
 }): CardOffer {
@@ -59,7 +59,7 @@ export function cardOffer(args: {
  * one gugu ships — a package from chat cannot replace that one (E-05).
  */
 export function groupUpdateFor<P extends VersionedPackage>(
-  installed: { version: string; origin: ExtensionOrigin | undefined } | null,
+  installed: { version: string; origin: AppOrigin | undefined } | null,
   newest: P | undefined
 ): P | null {
   return installed !== null && replaceableFromChat(installed.origin) && newest !== undefined && compareExtensionVersions(newest.manifest.version, installed.version) > 0

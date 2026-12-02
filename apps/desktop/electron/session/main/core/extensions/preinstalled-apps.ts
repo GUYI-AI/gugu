@@ -1,8 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { app } from 'electron';
-import { extensionsService } from '@main/core/extensions/extensions-root';
-import type { ExtensionsService } from '@main/core/extensions/extensions-service';
+import { appsService } from '@main/core/extensions/extensions-root';
+import type { AppsService } from '@main/core/extensions/extensions-service';
 import { log } from '@main/lib/logger';
 
 /**
@@ -50,7 +50,7 @@ interface PreinstalledAppsReport {
  * reported and does not stop the others.
  */
 export function ensurePreinstalledApps(
-  service: Pick<ExtensionsService, 'inspectDirectory' | 'installFromDirectory' | 'isEnabled' | 'setEnabled' | 'origins' | 'releasePreinstalled'> = extensionsService(),
+  service: Pick<AppsService, 'inspectDirectory' | 'installFromDirectory' | 'isEnabled' | 'setEnabled' | 'origins' | 'releasePreinstalled'> = appsService(),
   root: string = preinstalledAppsRoot(),
 ): PreinstalledAppsReport {
   const report: PreinstalledAppsReport = { installed: [], failed: [], missing: null, released: [] };

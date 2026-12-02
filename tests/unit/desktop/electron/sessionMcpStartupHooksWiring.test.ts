@@ -7,8 +7,8 @@ function setup() {
   const wait = vi.fn(async () => {})
   const hostedMcpToolsListedGate = vi.fn((_hosts: unknown[], _servers: unknown[], _session: string) => wait)
   const integrationMcp = { currentHost: vi.fn(() => 'integration') }
-  const currentExtensionGatewayHost = vi.fn(() => 'extension')
-  const globals = { hostedMcpToolsListedGate, primaryGuguMcpHost: 'primary', integrationMcp, currentExtensionGatewayHost }
+  const currentAppGatewayHost = vi.fn(() => 'extension')
+  const globals = { hostedMcpToolsListedGate, primaryGuguMcpHost: 'primary', integrationMcp, currentExtensionGatewayHost: currentAppGatewayHost }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    const { openedProviderSession, sessionToolsListed } =')
   const end = source.indexOf('    emdash.setEmdashMcpInjector(', start)

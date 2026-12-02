@@ -38,7 +38,7 @@ import type { HostLocalSessionSource } from './sessionpage/local-session-source'
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessionpage-platform-recovery'
 import type { installSessionIntegrationMcp } from './sessionpage/session-integration-mcp-host'
-import type { createExtensionGatewayRuntimeHost } from './extension-gateway-runtime-host'
+import type { createAppGatewayRuntimeHost } from './extension-gateway-runtime-host'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type Account = ReturnType<typeof createAccountAuth>
@@ -93,7 +93,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   envelopeSenderIdentities: FirstTurn['envelopeSenderIdentities']
   handleShellChannel: (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => void
   integrationMcp: Pick<ReturnType<typeof installSessionIntegrationMcp>, 'currentHost'>
-  currentExtensionGatewayHost: ReturnType<typeof createExtensionGatewayRuntimeHost>['currentHost']
+  currentExtensionGatewayHost: ReturnType<typeof createAppGatewayRuntimeHost>['currentHost']
   extensionActionsFor: McpInjector['extensionActionsFor']
   runLocalSessionAction: McpInjector['runLocalSessionAction']
   sessionSocialBridge: McpInjector['sessionSocialBridge']

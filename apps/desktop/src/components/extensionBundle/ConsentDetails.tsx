@@ -1,4 +1,4 @@
-import type { ExtensionConsentDetails } from '../../session/shared/extensions/host-actions'
+import type { AppConsentDetails } from '../../session/shared/extensions/host-actions'
 
 /**
  * A consent's body, wherever it is asked — the shell's sheet and the session page's own dialog: its lines, then the
@@ -27,7 +27,7 @@ export function ConsentLines({ text, className }: { text: string; className?: st
   )
 }
 
-export function ConsentBody({ description, details }: { description: string; details?: ExtensionConsentDetails }) {
+export function ConsentBody({ description, details }: { description: string; details?: AppConsentDetails }) {
   return (
     <>
       <ConsentLines text={description} />

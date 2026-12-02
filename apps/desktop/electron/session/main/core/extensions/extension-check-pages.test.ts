@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckReadings } from '@shared/extensions/bridge-protocol';
-import { EXTENSION_CHECK_PAGE_IDLE_MS, type ExtensionCheckRequest } from '@shared/extensions/extension-check';
+import { APP_CHECK_PAGE_IDLE_MS, type AppCheckRequest } from '@shared/extensions/extension-check';
 
 /**
  * `app_check { page }` (owner 10-13: 「连续地操作一个页面…而不是每次从头执行」): a check's page is kept for the session
@@ -71,27 +71,27 @@ vi.mock('electron', () => ({
   },
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: () => undefined } }));
-vi.mock('./bridge-preload-path', () => ({ resolveExtensionBridgePreload: () => '/preload.js' }));
+vi.mock('./bridge-preload-path', () => ({ resolveAppBridgePreload: () => '/preload.js' }));
 vi.mock('./extension-check-source', () => ({ sourceLine: () => null, staticHints: () => [] }));
 vi.mock('./extension-bridge', () => ({
-  extensionPresentation: () => ({ locale: 'en-US', themeMode: 'dark', fullscreen: false, windowFocused: false }),
-  bindExtensionSurface: async (input: Record<string, unknown>) => void binds.push(input),
-  recentExtensionErrors: () => [],
+  appPresentation: () => ({ locale: 'en-US', themeMode: 'dark', fullscreen: false, windowFocused: false }),
+  bindAppSurface: async (input: Record<string, unknown>) => void binds.push(input),
+  recentAppErrors: () => [],
   checkReadingsOf: (id: number) => readings.get(id) ?? null,
   reportBlockedNavigation: () => undefined,
   showAgentPageInTheme: () => undefined,
   shownTabWidth: () => shown.width,
-  watchExtensionSurfaceErrors: (id: number, onError: (message: string, level: 'error' | 'hint') => void) => {
+  watchAppSurfaceErrors: (id: number, onError: (message: string, level: 'error' | 'hint') => void) => {
     watchers.set(id, onError);
     return () => watchers.delete(id);
   },
 }));
 vi.mock('./extension-programs', () => ({
-  extensionPrograms: { installed: () => [], tools: async () => [] },
+  appProgramRegistry: { installed: () => [], tools: async () => [] },
   programFailureReason: () => '',
   agentToolsOf: () => ({ tools: [], clashes: [] }),
 }));
-vi.mock('./extension-session', () => ({ configureExtensionSession: () => undefined }));
+vi.mock('./extension-session', () => ({ configureAppSession: () => undefined }));
 // Each session in a project of its own name.
 vi.mock('@main/core/extensions/extension-agent-context', () => ({ agentSessionContext: async (sessionId: string) => ({ projectId: `project-of-${sessionId}` }) }));
 vi.mock('./extension-look-picture', async (importOriginal) => ({
@@ -105,19 +105,19 @@ vi.mock('./extension-look-picture', async (importOriginal) => ({
     return [];
   },
 }));
-vi.mock('./extension-webview-security', () => ({ isAllowedExtensionNavigation: () => true }));
+vi.mock('./extension-webview-security', () => ({ isAllowedAppNavigation: () => true }));
 const widgetAvailability = vi.hoisted(() => ({ missing: false, enabled: true, view: true, platforms: ['desktop', 'phone'] }));
 vi.mock('./extensions-root', () => ({
-  extensionsService: () => {
+  appsService: () => {
     const get = (id: string) => ({ rootDir: '/bundle', manifest: { id, version: '1.2.3', platforms: widgetAvailability.platforms, entry: 'main.html', contributes: { tabs: [{ name: 'main', entry: 'main.html', ...(widgetAvailability.view ? { widget: { height: 240 } } : {}) }] } } });
     return { get, list: () => ({ extensions: widgetAvailability.missing ? [] : [get('board')] }), isEnabled: () => widgetAvailability.enabled, grantedHosts: () => [] };
   },
 }));
 
-const { checkExtensionSurface, closeCheckPages } = await import('./extension-check');
+const { checkAppSurface: checkExtensionSurface, closeCheckPages } = await import('./extension-check');
 
 /** One app_check, on the fake clock: its answer, or what it threw. */
-async function check(request: Partial<ExtensionCheckRequest> = {}) {
+async function check(request: Partial<AppCheckRequest> = {}) {
   let outcome: { report?: Awaited<ReturnType<typeof checkExtensionSurface>>; error?: Error } | undefined;
   checkExtensionSurface({ extensionId: 'board', tabName: 'main', timeoutMs: 15_000, operator: { kind: 'agent' as const, id: 'user:agent-f' }, ...request }).then(
     (report) => (outcome = { report }),
@@ -235,11 +235,11 @@ describe('a check\'s page is kept for its session to go on with (owner 10-13)', 
     expect(windows[0]!.destroyed).toBe(false);
   });
 
-  it(`closes ${EXTENSION_CHECK_PAGE_IDLE_MS / 60_000} min after its last check, and is not found after`, async () => {
+  it(`closes ${APP_CHECK_PAGE_IDLE_MS / 60_000} min after its last check, and is not found after`, async () => {
     const { page } = await check({ caller: 's1' });
-    await vi.advanceTimersByTimeAsync(EXTENSION_CHECK_PAGE_IDLE_MS - 30_000);
+    await vi.advanceTimersByTimeAsync(APP_CHECK_PAGE_IDLE_MS - 30_000);
     await check({ caller: 's1', page: page!, steps: GO });
-    await vi.advanceTimersByTimeAsync(EXTENSION_CHECK_PAGE_IDLE_MS - 30_000);
+    await vi.advanceTimersByTimeAsync(APP_CHECK_PAGE_IDLE_MS - 30_000);
     expect(windows[0]!.destroyed).toBe(false);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(windows[0]!.destroyed).toBe(true);
@@ -285,7 +285,7 @@ describe('a check\'s page is kept for its session to go on with (owner 10-13)', 
     expect(going).toMatchObject({ loaded: true, page: pages[0], steps: [{ step: 1, ok: true }] });
     // All three in checks at once, and a fourth: opened over the limit, trimmed as soon as one of them is done — never the
     // page an answer has just named, which is there when that answer comes back.
-    const answered = (request: Partial<ExtensionCheckRequest>, window: number) =>
+    const answered = (request: Partial<AppCheckRequest>, window: number) =>
       checkExtensionSurface({ extensionId: 'board', tabName: 'main', timeoutMs: 15_000, operator: { kind: 'agent' as const, id: 'user:agent-f' }, caller: 's1', ...request }).then((report) => ({
         loaded: report.loaded,
         openWhenAnswered: report.page !== undefined && !windows[window]!.destroyed,

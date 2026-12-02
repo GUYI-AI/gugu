@@ -6,9 +6,9 @@ import type { ProjectionViewerClient } from './projection-viewer-provider';
 
 type Viewer = { id: string; caller: BridgeCaller; live: boolean; client?: ProjectionViewerClient; stream?: string; release(): void };
 /** A page-bound facade over existing authenticated signaling. Secrets stay in main. */
-export class ExtensionProjectionViewers {
+export class AppProjectionViewers {
   private readonly viewers = new Map<string, Viewer>();
-  constructor(private readonly authorize: (extensionId: string) => void,
+  constructor(private readonly authorize: (appId: string) => void,
     private readonly open: (pageId: number) => Promise<ProjectionViewerClient>, private readonly report: (error: unknown) => void) {}
   private page(caller: BridgeCaller): void {
     if (caller.kind !== 'page' || !workspaceSession(caller.binding)) throw new Error('Projection media needs a bound task App page');

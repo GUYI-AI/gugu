@@ -1,5 +1,5 @@
 import { cn } from '@renderer/utils/utils';
-import { extensionMonogram } from '@shared/extensions/catalog';
+import { appMonogram } from '@shared/extensions/catalog';
 
 /**
  * The one glyph a card or row draws for an App: its icon when there is one, else a letter.
@@ -9,7 +9,7 @@ import { extensionMonogram } from '@shared/extensions/catalog';
  * extension-icon.ts) or the market's public icon. Without one, a letter is
  * enough to tell rows apart, and it costs nothing to trust. Refs #5265.
  */
-export function ExtensionMonogram({
+export function AppMonogram({
   name,
   iconDataUrl,
   size = 'md',
@@ -30,7 +30,7 @@ export function ExtensionMonogram({
   }
   return (
     <span aria-hidden className={cn('xp-glyph', ...sized, broken && 'is-broken')}>
-      {broken ? '?' : extensionMonogram(name)}
+      {broken ? '?' : appMonogram(name)}
     </span>
   );
 }

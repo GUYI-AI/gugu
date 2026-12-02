@@ -6,9 +6,9 @@ import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
 import { AUX_WINDOW_NAME_PREFIX } from '@shared/aux-window';
 import type { BrowserWebviewElement } from '@renderer/features/browser/browser-webview-types';
 import { TabKindMark } from '@renderer/features/extensions/extension-mark';
-import { extensionSurfaceStore } from '@renderer/features/extensions/extension-surface-store';
-import { ExtensionTabToolbar } from '@renderer/features/extensions/extension-tab-toolbar';
-import { extensionViewStore } from '@renderer/features/extensions/extension-view-store';
+import { appSurfaceStore } from '@renderer/features/extensions/extension-surface-store';
+import { AppTabToolbar } from '@renderer/features/extensions/extension-tab-toolbar';
+import { appViewStore } from '@renderer/features/extensions/extension-view-store';
 import { peekInstalledAppsTracked } from '@renderer/features/extensions/installed-extensions';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { messageForUser } from '@/lib/userFacingError';
@@ -217,7 +217,7 @@ const AuxTabPage = observer(function AuxTabPage({ windowId, content }: { windowI
 
 /** 窗里的 App:顶上一条页签条(只有它一枚),下面是它的页。 */
 const AuxAppPage = observer(function AuxAppPage({ windowId, tabKind }: { windowId: string; tabKind: string }) {
-  const { contribution, label, tooltip, unknown, failed, retry } = useAppPageTab(extensionSurfaceStore.said(null, `window:${windowId}`), tabKind);
+  const { contribution, label, tooltip, unknown, failed, retry } = useAppPageTab(appSurfaceStore.said(null, `window:${windowId}`), tabKind);
   const focused = auxWindows.focusedWindowId === windowId;
   return (
     <div className="relative flex h-full min-h-0 w-full flex-col bg-background text-foreground" data-aux-window={windowId}>
@@ -238,8 +238,8 @@ const AuxAppPage = observer(function AuxAppPage({ windowId, tabKind }: { windowI
       </TabStripShell>
       {contribution ? (
         <>
-          <ExtensionTabToolbar tabKind={tabKind} sessionId={null} tabId={`window:${windowId}`} />
-          <AuxExtensionSurface windowId={windowId} tabKind={tabKind} extensionId={contribution.extensionId} />
+          <AppTabToolbar tabKind={tabKind} sessionId={null} tabId={`window:${windowId}`} />
+          <AuxAppSurface windowId={windowId} tabKind={tabKind} extensionId={contribution.extensionId} />
         </>
       ) : failed ? <ReadFailedLine className="p-3" message={messageForUser(failed)} onRetry={retry} />
         : contribution === null ? <Unknown className="block h-auto w-full min-h-0 flex-1 rounded-none" /> : null}
@@ -251,7 +251,7 @@ const AuxAppPage = observer(function AuxAppPage({ windowId, tabKind }: { windowI
  * App 在窗里的那张页。主窗那层的页摆不到另一扇窗里(它按主窗里一格的位置浮在上面),网页也不能挪窗不重载 ——
  * 所以窗里另开一张,主窗那张(此刻没有谁要它)收掉:同一时刻仍只有一张在跑。关窗时这张关掉,主窗那层再开一张。
  */
-function AuxExtensionSurface({ windowId, tabKind, extensionId }: { windowId: string; tabKind: string; extensionId: string }) {
+function AuxAppSurface({ windowId, tabKind, extensionId }: { windowId: string; tabKind: string; extensionId: string }) {
   const [surface, setSurface] = useState<{ partition: string; entryUrl: string } | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const sizeWatch = useRef<ResizeObserver | null>(null);
@@ -259,7 +259,7 @@ function AuxExtensionSurface({ windowId, tabKind, extensionId }: { windowId: str
 
   useEffect(() => {
     // 主窗那层里它那张页此刻没人要了(它刚从一块 / 一条会话里拿过来):收掉,❌ 两张同时跑。
-    extensionViewStore.forgetIdle(tabKind);
+    appViewStore.forgetIdle(tabKind);
     let disposed = false;
     void rpc.extensions
       .activate({ extensionId, tabKind })
@@ -284,7 +284,7 @@ function AuxExtensionSurface({ windowId, tabKind, extensionId }: { windowId: str
             log.warn('[aux-window] App surface binding refused:', result.error);
             return;
           }
-          extensionSurfaceStore.setWebContentsId(null, tabId, webContentsId);
+          appSurfaceStore.setWebContentsId(null, tabId, webContentsId);
           // 尺寸报给桥:它按真实宽度排版;窗口一改大小再报一次。
           const box = boxRef.current;
           if (!box) return;
@@ -307,7 +307,7 @@ function AuxExtensionSurface({ windowId, tabKind, extensionId }: { windowId: str
     () => () => {
       sizeWatch.current?.disconnect();
       sizeWatch.current = null;
-      extensionSurfaceStore.setWebContentsId(null, tabId, null);
+      appSurfaceStore.setWebContentsId(null, tabId, null);
     },
     [tabId]
   );

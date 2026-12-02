@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { pluginRegistry } from '@gugu/session-plugins/agents'
 import { sessionMcpDeliveryOn, type ExtensionSkill } from '@gugu/session-core/agents/plugins'
-import { LIBRARY_SKILL_EXTENSION_ID } from '@shared/skill-library'
+import { LIBRARY_SKILL_APP_ID } from '@shared/skill-library'
 import type { LibraryMcpServer } from '@shared/mcp-library'
 import type { SessionLibraryMcpFact } from '@shared/core/sessions/session-config'
 import { db } from '@main/db/client'
@@ -93,7 +93,7 @@ export async function emdashLibrarySkillsForSession(sessionId: string): Promise<
   if (!session) return []
   const provision = await emdashSessionProvisionInput({ projectId: session.projectId, sessionId })
   const { skills } = await skillLibraryService.forSession(session.providerId, provision?.cwd)
-  return skills.map((skill) => ({ extensionId: LIBRARY_SKILL_EXTENSION_ID, name: skill.name, description: skill.description, dir: skill.dir }))
+  return skills.map((skill) => ({ extensionId: LIBRARY_SKILL_APP_ID, name: skill.name, description: skill.description, dir: skill.dir }))
 }
 
 /** 包建好以后记下这一次的送达事实(`/mcp` 面板读它)。 */

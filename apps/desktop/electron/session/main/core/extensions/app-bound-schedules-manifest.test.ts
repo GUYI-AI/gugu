@@ -6,7 +6,7 @@ import { EXTENSION_API_VERSION, parseExtensionManifest } from '@shared/extension
 import { callRefusal } from '@shared/extensions/bridge-protocol';
 import { BOUND_SCHEDULES_API_VERSION } from '@shared/extensions/bound-schedules';
 import { BINDING_ACTION_API_VERSION } from '@shared/extensions/unread-binding';
-import { ExtensionsService } from './extensions-service';
+import { AppsService } from './extensions-service';
 
 /** #1928 (API 43): the binding's `schedules` / `schedules:control` actions, declared, consented and withdrawn one by one. */
 const OWNER = '11000000-0000-4000-8000-000000000001';
@@ -25,7 +25,7 @@ function fixture(value = manifest()) {
   const root = mkdtempSync(path.join(tmpdir(), 'app-schedules-grant-')); roots.push(root);
   const source = path.join(root, 'source'); mkdirSync(source);
   writeFileSync(path.join(source, 'index.html'), '<p>Routines</p>');
-  const service = new ExtensionsService(path.join(root, 'installed'));
+  const service = new AppsService(path.join(root, 'installed'));
   const install = (next = value) => {
     writeFileSync(path.join(source, 'manifest.json'), JSON.stringify(next));
     service.installFromDirectory(source, service.inspectDirectory(source).manifestDigest, 'folder', { id: OWNER });
@@ -98,7 +98,7 @@ describe('the bound agent\'s schedules in the manifest (#1928, API 43)', () => {
 
   it('at the shared door: a page\'s verbs, each behind its own word; no gesture asked', () => {
     const { service } = fixture();
-    const has = (word: Parameters<ExtensionsService['hasCapability']>[1]) => service.hasCapability(ID, word);
+    const has = (word: Parameters<AppsService['hasCapability']>[1]) => service.hasCapability(ID, word);
     const page = { kind: 'page' as const, gesture: false, widget: false, has };
     const control = { name: 'main', operationId: 'op-000001', op: 'pause', scheduleId: 'schedule:x', revision: 'r' };
     expect(callRefusal('bindingsSchedules', { name: 'main' }, page)).toBeNull();

@@ -4,9 +4,9 @@
 // schema 收或拒(那几格在 extension-agent-actions.test.ts)。这里守的是工具这一面:什么写法都放行、并且说清群里怎么写。
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { EXTENSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
+import { APP_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
 
-const create = EXTENSION_TOOL_DEFS.find((def) => def.name === 'app_create')!
+const create = APP_TOOL_DEFS.find((def) => def.name === 'app_create')!
 const args = (opensFiles: unknown) => ({ target_dir: 'poll', id: 'poll', name: 'Poll', template: 'group-json', opens_files: opensFiles })
 
 describe('app_create: opens_files goes down as written, for the manifest to judge', () => {

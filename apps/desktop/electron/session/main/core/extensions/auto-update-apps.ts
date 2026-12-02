@@ -2,10 +2,10 @@ import { autoUpdatesFrom } from '@shared/extensions/market-entries';
 import { appsAutoUpdatedChannel, type AppsAutoUpdated } from '@shared/extensions/marketEvents';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
-import { extensionsService } from './extensions-root';
-import { installExtensionFromMarket, type MarketInstallDependencies } from './extension-market-install';
+import { appsService } from './extensions-root';
+import { installAppFromMarket, type MarketInstallDependencies } from './extension-market-install';
 import { installPlan } from './install-plan';
-import type { CloudExtensionMarket } from './market-catalog';
+import type { CloudAppMarket } from './market-catalog';
 
 /**
  * Market Apps update by themselves (owner 10-19「app 版本管理 参考 vscode extension 版本管理」「1 可以」), as VS Code's
@@ -23,9 +23,9 @@ import type { CloudExtensionMarket } from './market-catalog';
  */
 
 interface AutoUpdateDependencies extends MarketInstallDependencies {
-  market?: Pick<CloudExtensionMarket, 'updatesFor' | 'entry' | 'materialize' | 'hold' | 'held' | 'discard'>;
+  market?: Pick<CloudAppMarket, 'updatesFor' | 'entry' | 'materialize' | 'hold' | 'held' | 'discard'>;
   /** Whether the App has a page open now (extension-bridge's bindings). */
-  hasOpenPage?: (extensionId: string) => boolean;
+  hasOpenPage?: (appId: string) => boolean;
 }
 
 /** Apps whose update waits for their last page to close. */
@@ -34,8 +34,8 @@ const waitingForClose = new Set<string>();
 /** One pass: what is updated here now. Each App on its own — one that fails is logged and the rest go on. */
 export async function autoUpdateAppsOnce(dependencies: AutoUpdateDependencies = {}): Promise<AppsAutoUpdated> {
   const hasOpenPage = dependencies.hasOpenPage ?? (await import('./extension-bridge')).hasOpenPage;
-  const market = dependencies.market ?? (await import('./market-catalog-root')).cloudExtensionMarket();
-  const service = extensionsService();
+  const market = dependencies.market ?? (await import('./market-catalog-root')).cloudAppMarket();
+  const service = appsService();
   const origins = service.origins();
   const off = new Set(service.autoUpdateOffIds());
   const { extensions, invalid } = service.list();
@@ -62,14 +62,14 @@ export async function autoUpdateAppsOnce(dependencies: AutoUpdateDependencies = 
         continue;
       }
       waitingForClose.delete(update.id);
-      const handed = await installExtensionFromMarket({ ref, consent: { kind: 'return' } }, { ...dependencies, market });
+      const handed = await installAppFromMarket({ ref, consent: { kind: 'return' } }, { ...dependencies, market });
       if (handed.outcome !== 'ask') throw new Error(`the market install answered ${handed.outcome}`);
       if (handed.asks) {
         log.info('auto-update: waits for the person (it asks for more)', update);
         pass.asks.push(update);
         continue;
       }
-      const done = await installExtensionFromMarket({ ref, consent: { kind: 'given', digest: handed.ask.manifestDigest } }, { ...dependencies, market });
+      const done = await installAppFromMarket({ ref, consent: { kind: 'given', digest: handed.ask.manifestDigest } }, { ...dependencies, market });
       if (!done.installed) throw new Error(`the market install answered ${done.outcome}`);
       log.info('auto-update: updated', update);
       pass.updated.push(update);
@@ -81,8 +81,8 @@ export async function autoUpdateAppsOnce(dependencies: AutoUpdateDependencies = 
 }
 
 /** An App's last page went away (extension-bridge `onLastPageClosed`): an update waiting for that goes in now. */
-export function pageClosed(extensionId: string): void {
-  if (waitingForClose.has(extensionId)) void autoUpdateApps();
+export function pageClosed(appId: string): void {
+  if (waitingForClose.has(appId)) void autoUpdateApps();
 }
 
 let running: Promise<void> | null = null;
@@ -117,7 +117,7 @@ export function autoUpdateApps(): Promise<void> {
 export function autoUpdateAtBoot(browserFeatures: boolean): void {
   if (!browserFeatures) return;
   void (async () => {
-    const market = (await import('./market-catalog-root')).cloudExtensionMarket();
+    const market = (await import('./market-catalog-root')).cloudAppMarket();
     (await import('./extension-bridge')).onLastPageClosed(pageClosed);
     market.onRefreshed((refreshed) => {
       if (refreshed.outcome === 'changed') void autoUpdateApps();

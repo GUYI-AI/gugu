@@ -7,7 +7,7 @@ import type { PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
  * context restores its page; another task, chat, file or tab gets a distinct page and presentation.
  * Slots still claim lazily, only while visible. No page is allocated merely by installing an App.
  */
-export interface ExtensionViewClaim {
+export interface AppViewClaim {
   takeOpening?: () => PreparedChatFile | undefined;
   /** 认领方的身份;释放时核对,免得后来者被先前者的卸载误伤。 */
   token: number;
@@ -40,7 +40,7 @@ export interface ExtensionViewClaim {
 }
 
 /** 一张常驻页:哪个 App 的哪一类 tab,住在哪个地方。 */
-interface ExtensionResidentPage {
+interface AppResidentPage {
   key: string;
   kind: string;
   /** 群、每任务一份的任务或 App;文件页再带文件的 id。页的一生不变。 */
@@ -72,18 +72,18 @@ function slotKey(sessionId: string | null | undefined, tabId: string): string {
   return `${sessionId ?? ''}\u0000${tabId}`;
 }
 
-class ExtensionViewStore {
+class AppViewStore {
   /**
    * 按页,**此刻**拿着它的认领方 = 下面那个栈的栈顶。页只画在这一格。
    * 同一时刻只有一个(同一个地方里同类两格是边角情况:后来者顶掉先前者)。
    */
-  readonly claims = observable.map<string, ExtensionViewClaim>({}, { deep: false });
+  readonly claims = observable.map<string, AppViewClaim>({}, { deep: false });
   /**
    * 按页的认领栈:还挂着的每一格,按认领先后。栈顶释放,页**还给**下面那一格。
    */
-  private readonly stacks = new Map<string, ExtensionViewClaim[]>();
+  private readonly stacks = new Map<string, AppViewClaim[]>();
   /** 已经有人要过、此刻活着的常驻页。根层只给这些建页。 */
-  readonly residentPages = observable.map<string, ExtensionResidentPage>({}, { deep: false });
+  readonly residentPages = observable.map<string, AppResidentPage>({}, { deep: false });
   /** Resident pages whose document has drawn its first contentful paint (`gugu-page-painted`, sent for every page). */
   readonly paintedPages = observable.set<string>();
   /** 每张常驻页最近一次被认领的先后,销毁最久没用的那张时用。 */
@@ -131,7 +131,7 @@ class ExtensionViewStore {
   /**
    * 认领那个地方的页;带 `itemId` 时只认领那个文件的页,和 App 自己的页分开。
    */
-  claim(kind: string, target: Omit<ExtensionViewClaim, 'token'>): number {
+  claim(kind: string, target: Omit<AppViewClaim, 'token'>): number {
     const token = nextToken++;
     const claim = { ...target, token };
     const place = residentPlace(claim);
@@ -239,4 +239,4 @@ class ExtensionViewStore {
   }
 }
 
-export const extensionViewStore = new ExtensionViewStore();
+export const appViewStore = new AppViewStore();

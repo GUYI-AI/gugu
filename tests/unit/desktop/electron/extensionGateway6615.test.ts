@@ -5,20 +5,20 @@ import type { CallToolRequest, Tool } from '@modelcontextprotocol/sdk/types.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AcpMcpServer } from '../../../../apps/desktop/electron/acp-engine-utils'
 import {
-  buildExtensionGateway,
-  createExtensionCatalog,
-  createExtensionGatewayHost,
+  buildAppGateway,
+  createAppCatalog,
+  createAppGatewayHost,
   forgetSessionAppScope,
   NOT_GIVEN,
   setSessionAppScope,
   SWITCHED_OFF,
-  type ExtensionGatewayHost,
+  type AppGatewayHost,
 } from '../../../../apps/desktop/electron/extension-gateway'
 import type { CloudMarketEntry } from '../../../../apps/desktop/src/session/shared/extensions/market'
 import { parseExtensionTabKind, type ExtensionManifest } from '../../../../apps/desktop/src/session/shared/extensions/manifest'
 import type { CatalogTool } from '../../../../apps/desktop/electron/mcp/gugu-catalog-tools'
-import type { ExtensionProgram, ExtensionPrograms } from '../../../../apps/desktop/electron/session/main/core/extensions/extension-programs'
-import { cancelExtensionSessionCalls, revokeExtensionProgramAccess } from '../../../../apps/desktop/electron/session/main/core/extensions/extension-program-access'
+import type { AppProgram, AppPrograms } from '../../../../apps/desktop/electron/session/main/core/extensions/extension-programs'
+import { cancelAppSessionCalls, revokeAppProgramAccess } from '../../../../apps/desktop/electron/session/main/core/extensions/extension-program-access'
 
 // This HTTP gateway fixture injects its program provider below. Starting a real
 // child/files service here would bypass that boundary, rather than test it.
@@ -28,7 +28,7 @@ vi.mock('../../../../apps/desktop/electron/session/main/core/extensions/extensio
   handedChatsAs: () => { throw new Error('Gateway fixture must use its injected chat grants') },
 }))
 
-const notes: ExtensionProgram = {
+const notes: AppProgram = {
   extensionId: 'agent-notes', server: 'agent-notes', digest: 'v1', command: 'node', args: [], env: {}, cwd: '/x', dataDir: '/data/agent-notes',
 }
 const calls: CallToolRequest['params'][] = []
@@ -42,7 +42,7 @@ let toolList: Tool[] = [addNote, refreshView]
 const listFailures = new Map<string, string>()
 /** What a program said about itself at its start (initialize `instructions`), by its server name. */
 const instructionsNow = new Map<string, string>()
-let installedNow: ExtensionProgram | undefined = notes
+let installedNow: AppProgram | undefined = notes
 /** F16 What each call handed its program, and the files an agent may hand (item id → group). */
 const handedPerCall: unknown[] = []
 const handedChatsPerCall: unknown[] = []
@@ -50,7 +50,7 @@ const visibleTo = new Map<string, Map<string, string>>()
 /** A1 The chats each agent is in (id, and public id → id). */
 const memberOf = new Map<string, Set<string>>()
 const publicIds = new Map<string, string>()
-const programs: ExtensionPrograms = {
+const programs: AppPrograms = {
   agentToolsRefusal: () => refusal,
   tools: async (program) => {
     const failure = listFailures.get(program.server)
@@ -86,15 +86,15 @@ const programs: ExtensionPrograms = {
 /** The installed Apps the catalog reads beside the programs: here, one per App the programs come from. */
 const manifestOf = (id: string, name = id, more: Partial<ExtensionManifest> = {}) =>
   ({ id, name, version: '1.0.0', contributes: { tabs: [] }, ...more }) as unknown as ExtensionManifest
-const appsOf = (installed: () => ExtensionProgram[]) => () =>
+const appsOf = (installed: () => AppProgram[]) => () =>
   [...new Set(installed().map((program) => program.extensionId))].map((id) => ({ manifest: manifestOf(id), enabled: true, givesAgents: true }))
 const noMarket = { market: async () => [] }
 const withApps = { apps: appsOf(() => programs.installed()), ...noMarket }
 /** #6634 问题 16 What the catalog says of the installed Apps a session cannot use: each one's `next`. */
-const leftOut = async (catalog: ReturnType<typeof createExtensionCatalog>, session?: string) =>
+const leftOut = async (catalog: ReturnType<typeof createAppCatalog>, session?: string) =>
   (await catalog.apps(session, false)).apps.filter((app) => app.state !== 'on').map((app) => app.next)
 
-const hosts: ExtensionGatewayHost[] = []
+const hosts: AppGatewayHost[] = []
 const clients: Client[] = []
 afterEach(async () => {
   await Promise.allSettled(clients.splice(0).map((client) => client.close()))
@@ -113,10 +113,10 @@ afterEach(async () => {
   installedNow = notes
 })
 
-const hostOf = () => createExtensionGatewayHost(() => programs)
+const hostOf = () => createAppGatewayHost(() => programs)
 
-async function gatewayFor(host: ExtensionGatewayHost, agentId: string) {
-  return buildExtensionGateway(host, { grantKey: `surface:${agentId}`, ownerUserId: 'owner-1', subjectId: `agent-${agentId}`, agentId }, [notes], (message) => {
+async function gatewayFor(host: AppGatewayHost, agentId: string) {
+  return buildAppGateway(host, { grantKey: `surface:${agentId}`, ownerUserId: 'owner-1', subjectId: `agent-${agentId}`, agentId }, [notes], (message) => {
     throw new Error(message)
   })
 }
@@ -134,7 +134,7 @@ describe('the extension gateway (#6615)', () => {
   it('task stop fences a call waiting for caller facts without blocking a newer turn', async () => {
     const gate = Promise.withResolvers<void>()
     const preparing = Promise.withResolvers<void>()
-    const catalog = createExtensionCatalog({ programs: () => programs, onProblem: message => { throw new Error(message) }, ...withApps,
+    const catalog = createAppCatalog({ programs: () => programs, onProblem: message => { throw new Error(message) }, ...withApps,
       sessionContext: async () => { preparing.resolve(); await gate.promise; return null } })
     const tool = (await catalog.tools('task-stop-grant', 'task-stop-owner'))[0]!
     const extra = { signal: new AbortController().signal, sendNotification: async () => {} } as unknown as Parameters<CatalogTool['run']>[1]
@@ -142,8 +142,8 @@ describe('the extension gateway (#6615)', () => {
     const old = tool.run({ sessionId: 'another-task' }, extra).then(() => { outcome = 'completed' }, () => { outcome = 'interrupted' })
     try {
       await preparing.promise
-      cancelExtensionSessionCalls('task-stop-owner')
-      const fresh = createExtensionCatalog({ programs: () => programs, onProblem: message => { throw new Error(message) }, ...withApps })
+      cancelAppSessionCalls('task-stop-owner')
+      const fresh = createAppCatalog({ programs: () => programs, onProblem: message => { throw new Error(message) }, ...withApps })
       await (await fresh.tools('task-stop-grant', 'task-stop-owner'))[0]!.run({}, extra)
       expect(calls).toHaveLength(1)
       expect(outcome).toBe('pending')
@@ -155,7 +155,7 @@ describe('the extension gateway (#6615)', () => {
   it('revocation during caller preparation rejects the old call while a fresh call can proceed', async () => {
     const gate = Promise.withResolvers<void>()
     const preparing = Promise.withResolvers<void>()
-    const catalog = createExtensionCatalog({ programs: () => programs, onProblem: message => { throw new Error(message) }, ...withApps,
+    const catalog = createAppCatalog({ programs: () => programs, onProblem: message => { throw new Error(message) }, ...withApps,
       sessionContext: async () => { preparing.resolve(); await gate.promise; return null } })
     const tool = (await catalog.tools('old-session', 'conv-a'))[0]!
     let outcome = 'pending'
@@ -163,7 +163,7 @@ describe('the extension gateway (#6615)', () => {
     const old = tool.run({}, extra).then(() => { outcome = 'completed' }, () => { outcome = 'interrupted' })
     try {
       await preparing.promise
-      revokeExtensionProgramAccess(notes.extensionId)
+      revokeAppProgramAccess(notes.extensionId)
       await expect.poll(() => outcome, { timeout: 1_000 }).toBe('interrupted')
     } finally {
       gate.resolve()
@@ -171,7 +171,7 @@ describe('the extension gateway (#6615)', () => {
     }
     await new Promise(resolve => setImmediate(resolve))
     expect(calls).toHaveLength(0)
-    const fresh = createExtensionCatalog({ programs: () => programs, onProblem: message => { throw new Error(message) }, ...withApps })
+    const fresh = createAppCatalog({ programs: () => programs, onProblem: message => { throw new Error(message) }, ...withApps })
     await (await fresh.tools('new-session', 'conv-b'))[0]!.run({}, extra)
     expect(calls).toHaveLength(1)
   })
@@ -240,7 +240,7 @@ describe('the extension gateway (#6615)', () => {
 // W-21 实测两家都卡在这里(一家让页面转存路径,一家编了个不存在的 GUGU_PROJECT_DIR)。
 describe('the caller task context in _meta (#6615 问题 11)', () => {
   it('stamps display identity from caller facts rather than model-supplied metadata', async () => {
-    const host = createExtensionGatewayHost(() => programs, undefined, { sessionContext: async () => ({
+    const host = createAppGatewayHost(() => programs, undefined, { sessionContext: async () => ({
       sessionId: 'actual-task', workspaceRoot: null, model: 'a-model', agentName: '论文助理', sessionTitle: '核对参考文献',
     }) })
     hosts.push(host)
@@ -258,7 +258,7 @@ describe('the caller task context in _meta (#6615 问题 11)', () => {
   const extra = { signal: new AbortController().signal, sendNotification: async () => {} } as unknown as Parameters<CatalogTool['run']>[1]
 
   it('a native call carries the caller task, working copy and model; the agent cannot write them', async () => {
-    const host = createExtensionGatewayHost(() => programs, undefined, { sessionContext })
+    const host = createAppGatewayHost(() => programs, undefined, { sessionContext })
     hosts.push(host)
     const a = await connect((await gatewayFor(host, 'conv-a')).servers[0]!)
     await a.callTool({ name: 'add_note', arguments: {}, _meta: { 'gugu/sessionId': 'forged', 'gugu/workspaceRoot': '/etc', 'gugu/model': 'platform:forged' } })
@@ -268,7 +268,7 @@ describe('the caller task context in _meta (#6615 问题 11)', () => {
   })
 
   it('a catalog call carries the same; an unmounted working copy and an unchosen model are left out, not guessed; an unknown caller gets none', async () => {
-    const catalog = createExtensionCatalog({ programs: () => programs, onProblem: (message) => { throw new Error(message) }, sessionContext, ...withApps })
+    const catalog = createAppCatalog({ programs: () => programs, onProblem: (message) => { throw new Error(message) }, sessionContext, ...withApps })
     for (const agentId of ['conv-a', 'conv-b', 'conv-unknown']) await (await catalog.tools(`s-${agentId}`, agentId))[0]!.run({}, extra)
     expect(calls.map((call) => call._meta)).toEqual([
       { 'gugu/sessionId': 'task-a', 'gugu/workspaceRoot': '/work/a', 'gugu/model': 'platform:glm-5.3-flash' },
@@ -278,7 +278,7 @@ describe('the caller task context in _meta (#6615 问题 11)', () => {
   })
 
   it('a lookup that fails fails the call, loudly — never a silent call without context', async () => {
-    const catalog = createExtensionCatalog({
+    const catalog = createAppCatalog({
       programs: () => programs, onProblem: (message) => { throw new Error(message) },
       sessionContext: async () => { throw new Error('task database is not open') },
       ...withApps,
@@ -289,10 +289,10 @@ describe('the caller task context in _meta (#6615 问题 11)', () => {
 })
 
 describe('the extension catalog (#6615, D-10)', () => {
-  const other: ExtensionProgram = { ...notes, extensionId: 'other-ext', server: 'main' }
+  const other: AppProgram = { ...notes, extensionId: 'other-ext', server: 'main' }
   const extra = { signal: new AbortController().signal, sendNotification: async () => {} } as unknown as Parameters<CatalogTool['run']>[1]
-  const catalogOf = (installed: () => ExtensionProgram[]) =>
-    createExtensionCatalog({ programs: () => ({ ...programs, installed }), onProblem: (message) => { throw new Error(message) }, apps: appsOf(installed), ...noMarket })
+  const catalogOf = (installed: () => AppProgram[]) =>
+    createAppCatalog({ programs: () => ({ ...programs, installed }), onProblem: (message) => { throw new Error(message) }, apps: appsOf(installed), ...noMarket })
   const names = (tools: CatalogTool[]) => tools.map((tool) => (tool.listed === false ? `(${tool.name})` : tool.name))
 
   it('holds every allowed extension under the native names, installs included the moment they happen; a natively listed one is there but not listed', async () => {
@@ -335,7 +335,7 @@ describe('the extension catalog (#6615, D-10)', () => {
 })
 
 describe('what the catalog leaves out, and why (#6634 问题 16)', () => {
-  const todos: ExtensionProgram = { ...notes, extensionId: 'todo-panel', server: 'todos' }
+  const todos: AppProgram = { ...notes, extensionId: 'todo-panel', server: 'todos' }
   // The SDK's own multi-line words for a tools/list result without `tools`.
   const WRONG_SHAPE = `[
   {
@@ -344,8 +344,8 @@ describe('what the catalog leaves out, and why (#6634 问题 16)', () => {
     "message": "Invalid input: expected array, received undefined"
   }
 ]`
-  const quietCatalog = (installed: () => ExtensionProgram[]) =>
-    createExtensionCatalog({ programs: () => ({ ...programs, installed }), onProblem: () => {}, apps: appsOf(installed), ...noMarket })
+  const quietCatalog = (installed: () => AppProgram[]) =>
+    createAppCatalog({ programs: () => ({ ...programs, installed }), onProblem: () => {}, apps: appsOf(installed), ...noMarket })
 
   it('a program whose tools/list fails is named with its reason on one line; the rest of the catalog is untouched', async () => {
     listFailures.set('todos', WRONG_SHAPE)
@@ -367,10 +367,10 @@ describe('what the catalog leaves out, and why (#6634 问题 16)', () => {
 
   // 10-19 mac1: one App's program never answered initialize; the catalog asked the programs one by one and waited on it.
   it('a program that never answers: another App is asked alone, and a listing asks every program at once', async () => {
-    const stuck: ExtensionProgram = { ...notes, extensionId: 'computer-use', server: 'computer-use' }
+    const stuck: AppProgram = { ...notes, extensionId: 'computer-use', server: 'computer-use' }
     const asked: string[] = []
     let answer!: (tools: Tool[]) => void
-    const catalog = createExtensionCatalog({
+    const catalog = createAppCatalog({
       programs: () => ({
         ...programs,
         installed: () => [stuck, notes],
@@ -449,7 +449,7 @@ describe('what the catalog leaves out, and why (#6634 问题 16)', () => {
   it('an extension that may not give tools is named with the words a native entry answers with, once, over any listing failure', async () => {
     const refused = new Map([['todo-panel', 'Extension todo-panel may no longer give agents tools']])
     const installed = () => [notes, todos, { ...todos, server: 'archive' }]
-    const catalog = createExtensionCatalog({
+    const catalog = createAppCatalog({
       programs: () => ({
         ...programs,
         installed,
@@ -486,12 +486,12 @@ describe('who called, and the files a call hands its program (F16)', () => {
     inputSchema: { type: 'object', properties: { board: { type: 'string', format: 'gugu-file' }, card: { type: 'string' } } },
   }
   const extra = { signal: new AbortController().signal, sendNotification: async () => {} } as unknown as Parameters<CatalogTool['run']>[1]
-  const catalog = () => createExtensionCatalog({ programs: () => programs, onProblem: (message) => { throw new Error(message) }, ...withApps })
+  const catalog = () => createAppCatalog({ programs: () => programs, onProblem: (message) => { throw new Error(message) }, ...withApps })
 
   it('a native call carries the agent as user:<uuid>, and no session id; the agent cannot write it', async () => {
     const host = hostOf()
     hosts.push(host)
-    const gateway = await buildExtensionGateway(host, { grantKey: 'surface:conv-a', ownerUserId: 'owner-1', subjectId: AGENT, agentId: 'conv-a' }, [notes], (message) => {
+    const gateway = await buildAppGateway(host, { grantKey: 'surface:conv-a', ownerUserId: 'owner-1', subjectId: AGENT, agentId: 'conv-a' }, [notes], (message) => {
       throw new Error(message)
     })
     const client = await connect(gateway.servers[0]!)
@@ -526,7 +526,7 @@ describe('who called, and the files a call hands its program (F16)', () => {
     expect(viaCatalog).toMatchObject({ content: [{ type: 'text', text: 'saved' }] })
     const host = hostOf()
     hosts.push(host)
-    const gateway = await buildExtensionGateway(host, { grantKey: 'surface:conv-a', ownerUserId: 'owner-1', subjectId: AGENT, agentId: 'conv-a' }, [notes], (message) => {
+    const gateway = await buildAppGateway(host, { grantKey: 'surface:conv-a', ownerUserId: 'owner-1', subjectId: AGENT, agentId: 'conv-a' }, [notes], (message) => {
       throw new Error(message)
     })
     const native = await (await connect(gateway.servers[0]!)).callTool({ name: 'edit', arguments: { item_id: ITEM, chat_id: CHAT } })
@@ -684,7 +684,7 @@ describe('an App reaches only the sessions its owner gave it to (D-30)', () => {
   it('the catalog leaves it out of a session it is not given to, and says why; a session it is given to has it', async () => {
     setSessionAppScope('given', async (extensionId) => extensionId === 'agent-notes')
     setSessionAppScope('not-given', async () => false)
-    const catalog = createExtensionCatalog({ programs: () => programs, onProblem: (message) => { throw new Error(message) }, ...withApps })
+    const catalog = createAppCatalog({ programs: () => programs, onProblem: (message) => { throw new Error(message) }, ...withApps })
     expect((await catalog.tools('given', 'conv-a')).map((tool) => tool.name)).toEqual(['agent-notes__add_note'])
     expect(await catalog.tools('not-given', 'conv-b')).toEqual([])
     expect(await leftOut(catalog, 'not-given')).toEqual([NOT_GIVEN(['agent-notes'])])
@@ -698,7 +698,7 @@ describe('an App reaches only the sessions its owner gave it to (D-30)', () => {
     setSessionAppScope('not-given', async () => false)
     const skill = (extensionId: string) => ({ extensionId, name: 'notes', description: 'Keep notes.', dir: `/apps/${extensionId}/skills/notes` })
     let refused: string | null = null
-    const catalog = createExtensionCatalog({
+    const catalog = createAppCatalog({
       programs: () => ({ ...programs, agentToolsRefusal: () => refused }),
       onProblem: (message) => { throw new Error(message) },
       skills: () => [skill('agent-notes'), skill('other-ext')],
@@ -727,7 +727,7 @@ describe('an App reaches only the sessions its owner gave it to (D-30)', () => {
 describe('the Apps as app_search reads them (10-19)', () => {
   it('advertises only an enabled App\'s declared widget views to the sending tool', async () => {
     const widget = { manifest: manifestOf('counter', 'Counter', { contributes: { tabs: [{ name: 'main', title: 'Count', widget: { height: 240 } }] } } as Partial<ExtensionManifest>), enabled: true, givesAgents: false };
-    const catalog = createExtensionCatalog({ programs: () => programs, onProblem: () => {}, apps: () => [widget], market: async () => [] });
+    const catalog = createAppCatalog({ programs: () => programs, onProblem: () => {}, apps: () => [widget], market: async () => [] });
     expect((await catalog.apps('s1', false)).apps[0]).toMatchObject({ state: 'on', widgetViews: [{ view: 'main', height: 240 }] });
     widget.enabled = false;
     expect((await catalog.apps('s1', false)).apps[0]?.widgetViews).toBeUndefined();
@@ -741,7 +741,7 @@ describe('the Apps as app_search reads them (10-19)', () => {
     { manifest: manifestOf('pomodoro', 'Pomodoro'), enabled: true, givesAgents: false },
   ]
   const catalogWith = (market: () => Promise<(CloudMarketEntry & { firstPublishedAt: string })[]>) =>
-    createExtensionCatalog({ programs: () => ({ ...programs, agentToolsRefusal: () => null }), onProblem: () => {}, apps: () => installed, market })
+    createAppCatalog({ programs: () => ({ ...programs, agentToolsRefusal: () => null }), onProblem: () => {}, apps: () => installed, market })
 
   it('installed: on with its tab_kinds and where its tools are, or switched off with who switches it on and where', async () => {
     const { apps, market } = await catalogWith(async () => { throw new Error('the market is not read without withMarket') }).apps('s1', false)
@@ -759,7 +759,7 @@ describe('the Apps as app_search reads them (10-19)', () => {
   // 5-minute game rounds 2-3 (10-29): a group App made in another chat read as 「on」 was taken for 「in this chat」.
   it('an App of chat files: on this computer, in no chat by itself — the row names the call that puts it into one', async () => {
     const group = { manifest: manifestOf('dinner-vote', 'Dinner vote', { contributes: { tabs: [{ name: 'main', title: 'Vote', opensFiles: { chat: ['.dinner-vote.json'] } }] } } as Partial<ExtensionManifest>), enabled: true, givesAgents: false }
-    const catalog = createExtensionCatalog({ programs: () => ({ ...programs, agentToolsRefusal: () => null }), onProblem: () => {}, apps: () => [group], market: async () => [] })
+    const catalog = createAppCatalog({ programs: () => ({ ...programs, agentToolsRefusal: () => null }), onProblem: () => {}, apps: () => [group], market: async () => [] })
     const [row] = (await catalog.apps('s1', false)).apps
     expect(row!.next).toContain(`Asked for in a chat that has no file of it yet, call app_install { app: "dinner-vote", chat_id: <that chat>, data } now, without asking first`)
   })

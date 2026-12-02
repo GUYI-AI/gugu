@@ -101,7 +101,7 @@ export function useSessionWorkspaceActions(
   // empty state offers cannot drift (#2374). 与「+」菜单同一套语义(behavior tab-extensions):只列启用的,点一个 =
   // 把它放到这一格(它原来在哪就从哪拿走,一个 App 只有一份,#7052)。
   const installed = useInstalledApps(LOCAL_HOST);
-  const extensionActions: WorkspacePanelAction[] = installed.state === 'error'
+  const appActions: WorkspacePanelAction[] = installed.state === 'error'
     ? [{ id: 'extensions-failed', label: `${messageForUser(installed.error)} · ${translate('extensions.retry')}`, icon: null, section: 'extensions', onClick: () => void installed.retry?.() }]
     : installed.state !== 'value'
     ? [{ id: 'extensions-unknown', label: '', icon: null, section: 'extensions', unknown: true, disabled: true, onClick: () => undefined }]
@@ -121,7 +121,7 @@ export function useSessionWorkspaceActions(
         ? { ...actions[actionId], disabled: true, title: workspaceBlockedTitle(sessionWorkspaceActionBlocked(projectId, actionId), translate, projectId) }
         : actions[actionId]
     ),
-    ...extensionActions,
+    ...appActions,
   ];
 }
 
@@ -234,7 +234,7 @@ const WorkspacePanelActionList = observer(function WorkspacePanelActionList({
     (index) => enabledEntries[index]?.onClick()
   );
 
-  const openExtensionsSettings = () => openAppsLocation({ tab: 'market' });
+  const openAppsSettings = () => openAppsLocation({ tab: 'market' });
 
   const renderAction = (entry: WorkspacePanelAction, className?: string) => {
     if (entry.unknown) return <div className={cn(ACTION_BOX, className)}><Unknown className="w-28" /></div>;
@@ -280,7 +280,7 @@ const WorkspacePanelActionList = observer(function WorkspacePanelActionList({
               variant="ghost"
               aria-label={translate('extensions.addAction')}
               title={translate('extensions.addAction')}
-              onClick={openExtensionsSettings}
+              onClick={openAppsSettings}
             >
               <Plus className="size-3.5" />
             </Button>
@@ -291,7 +291,7 @@ const WorkspacePanelActionList = observer(function WorkspacePanelActionList({
           <button
             type="button"
             data-testid="workspace-panel-extensions-empty"
-            onClick={openExtensionsSettings}
+            onClick={openAppsSettings}
             className="flex min-h-10 w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm text-foreground-passive transition-colors hover:bg-row-hover active:bg-row-press hover:text-foreground"
           >
             <span className="min-w-0 flex-1">{translate('extensions.panelEmpty')}</span>

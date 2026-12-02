@@ -10,16 +10,16 @@ import type { SessionTranslate } from '../extension-consent';
  * switches, is a defect in the state machine, not a polish item (#5265
  * state-change review). One value, one label, drawn the same in all three places.
  */
-export type ExtensionPendingAction = 'inspecting' | 'downloading' | 'installing' | 'uninstalling';
+export type AppPendingAction = 'inspecting' | 'downloading' | 'installing' | 'uninstalling';
 
 /** Shared by the inventory and detail views, including when either view remounts for a different device. */
-type ExtensionOperation = {
-  phase?: ExtensionPendingAction;
+type AppOperation = {
+  phase?: AppPendingAction;
   percent?: number;
   result?: { version: string; error?: string };
 };
-export const createExtensionOperations = () => observable.map<string, ExtensionOperation>([], { deep: false });
-export const ExtensionOperationsContext = createContext<ReturnType<typeof createExtensionOperations> | null>(null);
+export const createAppOperations = () => observable.map<string, AppOperation>([], { deep: false });
+export const AppOperationsContext = createContext<ReturnType<typeof createAppOperations> | null>(null);
 
 /**
  * `percent` is only meaningful while `pending === 'downloading'` — it comes from
@@ -28,7 +28,7 @@ export const ExtensionOperationsContext = createContext<ReturnType<typeof create
  * have not arrived yet, so the label still reads as "reading…" for a moment.
  */
 export function pendingLabel(
-  pending: ExtensionPendingAction,
+  pending: AppPendingAction,
   translate: SessionTranslate,
   percent?: number
 ): string {

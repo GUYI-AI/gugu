@@ -24,7 +24,7 @@ import { registerGuguScheduleTools } from './mcp/gugu-schedule-tool'
 import { isProjectMountAlias, registerGuguProjectTools } from './mcp/gugu-project-tool'
 import { registerGuguSessionTools, type SessionDispatcher } from './mcp/gugu-session-tool'
 import { withResolvedChatId } from './mcp/sessionpage-tool-registrar'
-import { registerGuguExtensionTools } from './mcp/gugu-extension-tool'
+import { registerGuguAppTools } from './mcp/gugu-extension-tool'
 import { runAppAction } from './mcp/app-tool-host'
 import { registerGuguGuideTools } from './mcp/gugu-guide-tool'
 import { registerGuguHtmlPreviewTool } from './mcp/gugu-html-preview-tool'
@@ -160,7 +160,7 @@ interface GuguMcpContextBase {
 }
 
 /** #6615 会话经 catalog_* 够得到的扩展工具,与此刻被排除在外的程序(问题 16);扩展服务就绪后由宿主设上,没设 = 没有。 */
-interface SessionExtensionCatalog {
+interface SessionAppCatalog {
   /** `agentUserId`: the calling agent's gugu id, stamped on its program calls (F16 `_meta['gugu/agent']`). */
   tools(grantKey: string, agentUserId?: string, name?: string): Promise<CatalogTool[]>
   /** Every installed App and what this session can do with it now; with `withMarket`, the market's Apps not installed here too. */
@@ -168,10 +168,10 @@ interface SessionExtensionCatalog {
   /** The skills of the Apps this session reaches now, listed with their tools (an App given after it opened, too). */
   skills(grantKey: string): Promise<ExtensionSkill[]>
 }
-let sessionExtensionCatalog: SessionExtensionCatalog | null = null
+let sessionAppCatalog: SessionAppCatalog | null = null
 
-export function setSessionExtensionCatalog(catalog: SessionExtensionCatalog | null): void {
-  sessionExtensionCatalog = catalog
+export function setSessionAppCatalog(catalog: SessionAppCatalog | null): void {
+  sessionAppCatalog = catalog
 }
 
 export type GuguMcpContext = GuguMcpContextBase & (
@@ -237,7 +237,7 @@ function registerGuguSessionDomains(
   registerGuguActivityTools(server, sessionDispatcher, trackRequest)
   // #7221 schedule_* 与 session_* 同一个分派器:给自己排的已安排只作用于这条会话。
   registerGuguScheduleTools(server, sessionDispatcher, trackRequest)
-  registerGuguExtensionTools(
+  registerGuguAppTools(
     server,
     getContext().runExtensionAction
       ? withResolvedChatId((action, requestSignal) => {
@@ -259,8 +259,8 @@ function registerGuguSessionDomains(
 }
 
 // 侧边聊天(分叉)不带扩展,与原生条目同一条规矩。
-function extensionsFor(context: GuguMcpContext): SessionExtensionCatalog | null {
-  return context.kind === 'social' && context.forkOf === undefined && context.grantKey ? sessionExtensionCatalog : null
+function appsFor(context: GuguMcpContext): SessionAppCatalog | null {
+  return context.kind === 'social' && context.forkOf === undefined && context.grantKey ? sessionAppCatalog : null
 }
 
 function registerGuguCatalogAndWidgets(
@@ -274,18 +274,18 @@ function registerGuguCatalogAndWidgets(
   registerGuguCatalogTools(server, async (name) => {
     const context = getContext()
     const agentUserId = context.kind === 'social' ? context.agentId : undefined
-    return context.grantKey ? await extensionsFor(context)?.tools(context.grantKey, agentUserId, name) ?? [] : []
+    return context.grantKey ? await appsFor(context)?.tools(context.grantKey, agentUserId, name) ?? [] : []
   }, async () => {
     // #6634 问题 16: the installed Apps this session cannot use, and why — the same states app_search shows.
-    const found = await extensionsFor(getContext())?.apps(getContext().grantKey, false)
+    const found = await appsFor(getContext())?.apps(getContext().grantKey, false)
     return (found?.apps ?? []).filter((app) => app.state !== 'on').map((app) => `${app.manifest.name} (${app.manifest.id}): ${app.next}`)
   }, async () => {
     const context = getContext()
-    return context.grantKey ? await extensionsFor(context)?.skills(context.grantKey) ?? [] : []
+    return context.grantKey ? await appsFor(context)?.skills(context.grantKey) ?? [] : []
   }, listedTools)
   // 10-19 Finding an App is app_search's alone (owner: catalog_list lists tools, not Apps); in the catalog, not the native list.
-  registerGuguAppSearchTool(server, () => extensionsFor(getContext())?.apps(getContext().grantKey, true) ?? null)
-  registerGuguWidgetTool(server, () => extensionsFor(getContext())?.apps(getContext().grantKey, false) ?? null, async (args, content) => {
+  registerGuguAppSearchTool(server, () => appsFor(getContext())?.apps(getContext().grantKey, true) ?? null)
+  registerGuguWidgetTool(server, () => appsFor(getContext())?.apps(getContext().grantKey, false) ?? null, async (args, content) => {
     const context = getContext()
     if (context.kind !== 'social') throw new Error('widget_send needs a Gugu identity')
     return trackRequest(sendWidgetOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) }, args, content, {}, imState), 'widget_send')

@@ -15,7 +15,7 @@
  * 失败仪器的空输出不是阴性读数。
  */
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-export function spawnedByExtensionLabel(options: {
+export function spawnedByAppLabel(options: {
   extensionId: string | null | undefined;
   /** 装着的那个扩展的显示名;查不到为 undefined。 */
   installedName: string | undefined;

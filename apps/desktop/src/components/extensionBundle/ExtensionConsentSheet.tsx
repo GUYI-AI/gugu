@@ -2,11 +2,11 @@ import { useEffect, useId, useState, type Dispatch, type SetStateAction } from '
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import {
-  EXTENSION_CONSENT_ANSWER_EVENT,
-  EXTENSION_CONSENT_EVENT,
-  type ExtensionConsentAnswerDetail,
-  type ExtensionConsentEventDetail,
-  type ExtensionConsentRequester,
+  APP_CONSENT_ANSWER_EVENT,
+  APP_CONSENT_EVENT,
+  type AppConsentAnswerDetail,
+  type AppConsentEventDetail,
+  type AppConsentRequester,
 } from '../../session/shared/extensions/host-actions'
 import { useChatStore } from '../../store/chatContext'
 import { Avatar } from '../Avatar'
@@ -21,7 +21,7 @@ import { Check } from '../../lib/icons'
 import { DispatchSheet } from '../chat/DispatchSheet'
 import { SelectionLineLayer } from '../../session/renderer/features/sessions/annotations/selection-line'
 
-type Ask = Extract<ExtensionConsentEventDetail, { type: 'ask' }>
+type Ask = Extract<AppConsentEventDetail, { type: 'ask' }>
 
 /** Another of the person's computers as the machine picker draws it; one this window does not follow yet, by its name alone. */
 function hostChoice(id: string, label: string): MachineChoice {
@@ -37,7 +37,7 @@ function targetChoice(machine: string | undefined, thisComputer: string): Machin
 }
 
 /** D-31 The agent that asked, as the chat list draws it: its face beside 「〈agent〉要装 X」. */
-function RequesterFace({ requester }: { requester: ExtensionConsentRequester }) {
+function RequesterFace({ requester }: { requester: AppConsentRequester }) {
   const { identitiesById } = useChatStore('identitiesById')
   const identity = requester.agentUserId ? identitiesById[requester.agentUserId] : undefined
   return (
@@ -52,7 +52,7 @@ function RequesterFace({ requester }: { requester: ExtensionConsentRequester }) 
  * screen — the group chat, its side panel, the session page — and the view never changes for it. After
  * they answer they are where they were. The session page asks through EXTENSION_CONSENT_EVENT.
  */
-export function ExtensionConsentSheet() {
+export function AppConsentSheet() {
   // And whom a dispatch goes to when the App did not say (`gugu.dispatch(text)`), and an App page's selection menu: the same
   // shell, so what they send goes the way typed words go.
   return (
@@ -110,7 +110,7 @@ function InstallConsentSheet() {
 
   useEffect(() => {
     const onEvent = (event: Event) => {
-      const detail = (event as CustomEvent<ExtensionConsentEventDetail>).detail
+      const detail = (event as CustomEvent<AppConsentEventDetail>).detail
       if (!detail) return
       if (detail.type === 'ask') {
         detail.shown = true
@@ -119,19 +119,19 @@ function InstallConsentSheet() {
         setAsks((now) => now.filter((one) => one.requestId !== detail.requestId))
       }
     }
-    window.addEventListener(EXTENSION_CONSENT_EVENT, onEvent)
-    return () => window.removeEventListener(EXTENSION_CONSENT_EVENT, onEvent)
+    window.addEventListener(APP_CONSENT_EVENT, onEvent)
+    return () => window.removeEventListener(APP_CONSENT_EVENT, onEvent)
   }, [])
 
   if (!ask) return null
-  const answer = (outcome: ExtensionConsentAnswerDetail['outcome']) => {
+  const answer = (outcome: AppConsentAnswerDetail['outcome']) => {
     setAsks((now) => now.filter((one) => one.requestId !== ask.requestId))
-    const detail: ExtensionConsentAnswerDetail = {
+    const detail: AppConsentAnswerDetail = {
       requestId: ask.requestId,
       outcome,
       ...(ask.alsoOn ? { alsoOn } : {}),
     }
-    window.dispatchEvent(new CustomEvent(EXTENSION_CONSENT_ANSWER_EVENT, { detail }))
+    window.dispatchEvent(new CustomEvent(APP_CONSENT_ANSWER_EVENT, { detail }))
   }
   return (
     // The visible title names the sheet (`titleId`): without it the sheet adds a hidden copy, and the title is read twice.

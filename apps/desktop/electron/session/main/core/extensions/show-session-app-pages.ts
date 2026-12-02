@@ -1,9 +1,9 @@
 import type { BridgeCaller } from './extension-bridge';
 
 type Dependencies = {
-  authorize(extensionId: string): void;
+  authorize(appId: string): void;
   projectOf(sessionId: string): Promise<string>;
-  open(target: { projectId: string; sessionId: string }, extensionId: string, signal: AbortSignal): Promise<string[]>;
+  open(target: { projectId: string; sessionId: string }, appId: string, signal: AbortSignal): Promise<string[]>;
 };
 
 /** Bring up this App's declared per-task pages; the App decides when, the host decides where. */

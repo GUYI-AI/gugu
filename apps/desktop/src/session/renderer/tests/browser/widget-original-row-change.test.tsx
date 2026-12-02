@@ -17,7 +17,7 @@ vi.mock('@/components/appSlot/appsHere', () => ({ appsHere: {} }))
 vi.mock('@/components/chat/useConversationVisibility', () => ({ useConversationVisibility: () => ({ ref: useRef(null), shown: true }) }))
 vi.mock('@/components/chat/useWidgetPresence', () => ({ useWidgetPresence: () => ({ active: true, preload: false, locate: () => {} }) }))
 // The App's page: counts how often it is started.
-vi.mock('@renderer/features/extensions/extension-view-layer', () => ({ ExtensionPage: () => { useEffect(() => { fixture.mounts++ }, []); return <div data-page /> } }))
+vi.mock('@renderer/features/extensions/extension-view-layer', () => ({ AppPage: () => { useEffect(() => { fixture.mounts++ }, []); return <div data-page /> } }))
 vi.mock('@/session/renderer/features/extensions/installed-extensions', async original => {
   const installed = { isLoaded: true, isEnabled: () => true,
     manifestFor: () => ({ id: 'vote', version: '1', contributes: { tabs: [{ name: 'poll', widget: { height: 240 } }] } }) }

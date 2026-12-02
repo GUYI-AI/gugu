@@ -8,8 +8,8 @@ import { EXTENSION_ARCHIVE_MIME } from '@gugu/core/shared/imageMime.mjs';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { BUNDLE_SKIP_NAMES } from '@shared/extensions/market';
 import { STORE_DIR } from '@shared/extensions/app-listing';
-import { validateExtensionBundle, type ExtensionBundleReport } from './extension-validate';
-import type { ExtensionsService } from './extensions-service';
+import { validateAppBundle, type AppBundleReport } from './extension-validate';
+import type { AppsService } from './extensions-service';
 import { unpackBundle } from './market-catalog';
 
 /**
@@ -23,17 +23,17 @@ import { unpackBundle } from './market-catalog';
  */
 
 export { EXTENSION_ARCHIVE_MIME };
-export const EXTENSION_ARCHIVE_SUFFIX = '.guguext';
+export const APP_ARCHIVE_SUFFIX = '.guguext';
 
-type Inspector = Pick<ExtensionsService, 'inspectDirectory'>;
+type Inspector = Pick<AppsService, 'inspectDirectory'>;
 
-export async function packExtensionArchive(
+export async function packAppArchive(
   service: Inspector,
   sourceDir: string
 ): Promise<{ bytes: Buffer; sha256: string; manifest: ExtensionManifest }> {
   await requireAgentFileTreeAccess(sourceDir);
   await requireAgentFileAccess(path.join(sourceDir, 'manifest.json'));
-  const report = validateExtensionBundle(service, sourceDir);
+  const report = validateAppBundle(service, sourceDir);
   if (!report.ok || !report.inspected) throw new Error(`not packed, the bundle has problems:\n- ${report.problems.join('\n- ')}`);
   const root = path.resolve(sourceDir);
   const zip = new JSZip();
@@ -51,35 +51,35 @@ export async function packExtensionArchive(
  * root, and links are copied as links so the check sees them. The Apps page's 「转发」 and an agent sending a market
  * App into a chat (`app_install { market, chat_id }`) both pack what is installed this way.
  */
-export async function packInstalledExtension(
-  service: Pick<ExtensionsService, 'inspectDirectory' | 'get'>,
-  extensionId: string
+export async function packInstalledApp(
+  service: Pick<AppsService, 'inspectDirectory' | 'get'>,
+  appId: string
 ): Promise<{ bytes: Buffer; sha256: string; fileName: string; manifest: ExtensionManifest }> {
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-export-'));
   try {
-    const installed = service.get(extensionId);
+    const installed = service.get(appId);
     await requireAgentFileTreeAccess(installed.rootDir);
     const copy = path.join(staging, installed.manifest.id);
     fs.cpSync(installed.rootDir, copy, { recursive: true, dereference: false, verbatimSymlinks: true });
-    const { bytes, sha256, manifest } = await packExtensionArchive(service, copy);
-    return { bytes, sha256, fileName: `${manifest.id}-${manifest.version}${EXTENSION_ARCHIVE_SUFFIX}`, manifest };
+    const { bytes, sha256, manifest } = await packAppArchive(service, copy);
+    return { bytes, sha256, fileName: `${manifest.id}-${manifest.version}${APP_ARCHIVE_SUFFIX}`, manifest };
   } finally {
     await fs.promises.rm(staging, { recursive: true, force: true });
   }
 }
 
 /** Unpacks into a new folder under `stagingRoot`; the folder is removed again if anything fails. */
-export async function unpackExtensionArchive(
+export async function unpackAppArchive(
   service: Inspector,
   bytes: Uint8Array,
   stagingRoot: string
-): Promise<{ dir: string; sha256: string; report: ExtensionBundleReport }> {
+): Promise<{ dir: string; sha256: string; report: AppBundleReport }> {
   await requireAgentFileTreeAccess(stagingRoot);
   const dir = path.join(stagingRoot, `.guguext-${randomBytes(4).toString('hex')}`);
   fs.mkdirSync(dir, { recursive: true });
   try {
     await unpackBundle(bytes, dir);
-    const report = validateExtensionBundle(service, dir);
+    const report = validateAppBundle(service, dir);
     if (!report.ok) throw new Error(`this App package has problems:\n- ${report.problems.join('\n- ')}`);
     return { dir, sha256: sha256(bytes), report };
   } catch (error) {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({ app: { getPath: () => '' } }));
-vi.mock('./extensions-root', () => ({ extensionsService: () => null }));
+vi.mock('./extensions-root', () => ({ appsService: () => null }));
 
 const { firstRunAtBoot } = await import('./first-run-apps');
 

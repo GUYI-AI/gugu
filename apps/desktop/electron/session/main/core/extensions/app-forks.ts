@@ -5,16 +5,16 @@ import { setTimeout as delay } from 'node:timers/promises';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { z } from 'zod';
-import { variantNameSchema, type ExtensionVariant } from '@shared/extensions/variants';
+import { variantNameSchema, type AppVariant } from '@shared/extensions/variants';
 import { compareExtensionVersions } from '@shared/extensions/manifest';
 import { bundleEntryRejection, isOfficialMarketSource, type MarketCodeSource } from '@shared/extensions/market';
 import type { GitHubAccountSummary } from '@shared/github';
 import { getGitExecutable } from '../utils/exec';
 import { reviewGitEnv } from '../runtime/review-git-env';
 import { loginShellEnv } from '@main/utils/userEnv';
-import { appSourcesRoot, extensionsService } from './extensions-root';
-import { cloudExtensionMarket } from './market-catalog-root';
-import { packExtensionArchive } from './extension-archive';
+import { appSourcesRoot, appsService } from './extensions-root';
+import { cloudAppMarket } from './market-catalog-root';
+import { packAppArchive } from './extension-archive';
 
 const run = promisify(execFile);
 const forkRecordSchema = z.object({
@@ -68,9 +68,9 @@ async function forkOfDirectory(sourceDir: string): Promise<(ForkRecord & { root:
 
 /** Fetch precisely the installed release's source, then give the agent its editable bundle directory. */
 export async function createAppFork(id: string, requestedName?: string) {
-  const service = extensionsService();
+  const service = appsService();
   const { name, version } = forkTarget(service, id, requestedName);
-  const row = await cloudExtensionMarket().sourceVersion(id, version);
+  const row = await cloudAppMarket().sourceVersion(id, version);
   if (!row) throw new Error(`The market no longer has the exact source of ${id}@${version}; ask its publisher to restore that version's source record.`);
   const source = row.source;
   checkedSource(source);
@@ -107,7 +107,7 @@ function forkCheckoutBranch(source: MarketCodeSource, id: string, name: string) 
   return { marketSources, branch };
 }
 
-function forkTarget(service: ReturnType<typeof extensionsService>, id: string, requestedName?: string) {
+function forkTarget(service: ReturnType<typeof appsService>, id: string, requestedName?: string) {
   if (!service.isInstalled(id)) throw new Error(`App ${id} is not installed; use app_install {market:${JSON.stringify(id)}} first.`);
   const installed = service.get(id);
   const origin = service.origins()[id];
@@ -121,7 +121,7 @@ function forkTarget(service: ReturnType<typeof extensionsService>, id: string, r
 }
 
 async function prepareLocalFork(
-  service: ReturnType<typeof extensionsService>,
+  service: ReturnType<typeof appsService>,
   { id, name, version, root, sourceDir, source, marketSources, branch, token }: {
     id: string;
     name: string;
@@ -195,17 +195,17 @@ async function publishForkBranch({
   }
 }
 
-export async function prepareForkVariant(sourceDir: string): Promise<ExtensionVariant | undefined> {
+export async function prepareForkVariant(sourceDir: string): Promise<AppVariant | undefined> {
   await requireAgentFileTreeAccess(sourceDir);
   const fork = await forkOfDirectory(sourceDir);
   if (!fork) return undefined;
-  const service = extensionsService();
-  const { manifest, bytes, sha256 } = await packExtensionArchive(service, sourceDir);
+  const service = appsService();
+  const { manifest, bytes, sha256 } = await packAppArchive(service, sourceDir);
   if (manifest.id !== fork.id) throw new Error(`Keep the upstream App id ${fork.id} in manifest.json, then retry app_install.`);
   service.get(fork.id);
   const commit = await git(fork.root, ['rev-parse', 'HEAD']);
   // A successful merge of an indexed commit advances the base, regardless of the fork's manifest version.
-  const versions = await cloudExtensionMarket().sourceVersions(fork.id);
+  const versions = await cloudAppMarket().sourceVersions(fork.id);
   let base = fork.base;
   for (const row of versions.filter((entry) => !entry.yanked && entry.source.repo === fork.source.repo && entry.source.path === fork.source.path).sort((a, b) => compareExtensionVersions(a.version, b.version))) {
     if (compareExtensionVersions(row.version, base) > 0 && await git(fork.root, ['merge-base', commit, row.source.commit]).then((common) => common === row.source.commit, () => false)) base = row.version;

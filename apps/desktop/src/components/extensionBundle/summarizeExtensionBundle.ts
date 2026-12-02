@@ -8,11 +8,11 @@ import { compatOf, currentMarketHost, marketCompatText, type MarketCompat, type 
  * what the sender wrote about it. Only `manifest.json` is read; nothing else in the package is drawn.
  */
 
-export type ExtensionBundleSummary =
+export type AppBundleSummary =
   | { ok: true; manifest: ExtensionManifest }
   | { ok: false; problem: string; compat?: NonNullable<MarketCompat> }
 
-export function isExtensionBundle(meta: Pick<AttachmentMeta, 'fileName' | 'mimeType'>): boolean {
+export function isAppBundle(meta: Pick<AttachmentMeta, 'fileName' | 'mimeType'>): boolean {
   return resolveAttachmentMimeType(meta.fileName, meta.mimeType) === EXTENSION_ARCHIVE_MIME
 }
 
@@ -28,7 +28,7 @@ function newerAppNeeded(raw: unknown, appVersion: string, hostApi?: MarketIndex[
   return compatOf({ apiVersion: manifest.apiVersion, minAppVersion: min ?? '0.0.0' }, currentMarketHost(appVersion, 'desktop'), hostApi)
 }
 
-export async function summarizeExtensionBundle(bytes: Uint8Array, appVersion: string, hostApi?: MarketIndex['hostApi']): Promise<ExtensionBundleSummary> {
+export async function summarizeAppBundle(bytes: Uint8Array, appVersion: string, hostApi?: MarketIndex['hostApi']): Promise<AppBundleSummary> {
   const { default: JSZip } = await import('jszip')
   let zip: Awaited<ReturnType<typeof JSZip.loadAsync>>
   try {

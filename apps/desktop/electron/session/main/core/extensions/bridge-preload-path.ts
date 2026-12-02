@@ -23,7 +23,7 @@ import { join } from 'node:path';
  * Neither found is a hard failure at the call site — a missing bridge must fail
  * visibly, never hand an extension a surface with no way to talk to the host.
  */
-export function extensionBridgePreloadCandidates(moduleDir: string): string[] {
+export function appBridgePreloadCandidates(moduleDir: string): string[] {
   return [
     join(moduleDir, '..', 'extension-bridge-preload.js'),
     join(moduleDir, 'extension-bridge-preload.js'),
@@ -31,9 +31,9 @@ export function extensionBridgePreloadCandidates(moduleDir: string): string[] {
 }
 
 /** `exists` is injectable so the layout rule can be judged against a real directory tree. */
-export function resolveExtensionBridgePreload(
+export function resolveAppBridgePreload(
   moduleDir: string,
   exists: (path: string) => boolean = existsSync
 ): string | null {
-  return extensionBridgePreloadCandidates(moduleDir).find(exists) ?? null;
+  return appBridgePreloadCandidates(moduleDir).find(exists) ?? null;
 }

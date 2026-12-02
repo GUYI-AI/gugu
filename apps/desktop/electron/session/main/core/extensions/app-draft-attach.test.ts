@@ -21,7 +21,7 @@ const denied = (message: string) => Object.assign(new Error(message), { code: 'd
 vi.mock('@gugu/core', () => ({ userIdFromSupabaseAccessToken: (token: string) => token || null }));
 vi.mock('./account-token', () => ({ currentAccountAccessToken: async () => state.owner || null }));
 vi.mock('./app-files', () => ({ unreadBindingChatChoices: async () => [], boundConversationFiles: files, groupFile }));
-vi.mock('./extensions-root', () => ({ extensionsService: () => ({
+vi.mock('./extensions-root', () => ({ appsService: () => ({
   conversationBinding: (owner: string, _app: string, name: string, action: string) => {
     if (!state.grants[action] || name !== 'main') throw denied('no grant');
     return owner === state.selectedBy ? { ownerId: owner, name, chatId: action === 'files' && state.filesChat ? state.filesChat : CHAT, handle: state.handle } : null;

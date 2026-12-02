@@ -1,7 +1,7 @@
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
 import { verifiedFileHandle } from '../../../../../../../tests/support/verifiedFileHandle';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
-import { extensionsInventoryChangedChannel, extensionsQuitChangedChannel } from '@shared/extensions/marketEvents';
+import { appsInventoryChangedChannel, appsQuitChangedChannel } from '@shared/extensions/marketEvents';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -72,20 +72,20 @@ const hardened = new Set<string>();
 const reloaded: string[] = [];
 
 vi.mock('@main/core/extensions/extension-session', () => ({
-  configureExtensionSession: (bundle: { extensionId: string; networkHosts: readonly string[] }) => {
+  configureAppSession: (bundle: { extensionId: string; networkHosts: readonly string[] }) => {
     hardened.add(bundle.extensionId);
     configured.push({ extensionId: bundle.extensionId, networkHosts: [...bundle.networkHosts] });
     return {};
   },
-  isExtensionSessionConfigured: (extensionId: string) => hardened.has(extensionId),
-  extensionIdForSession: () => [...hardened][0] ?? null,
-  reloadExtensionSurfaces: (extensionId: string) => {
-    reloaded.push(extensionId);
+  isAppSessionConfigured: (appId: string) => hardened.has(appId),
+  appIdForSession: () => [...hardened][0] ?? null,
+  reloadAppSurfaces: (appId: string) => {
+    reloaded.push(appId);
   },
-  clearExtensionStorage: vi.fn(async () => undefined),
-  extensionSessionBytes: vi.fn(async () => 2048),
-  clearExtensionSessionData: vi.fn(async (extensionId: string) => {
-    hardened.delete(extensionId);
+  clearAppStorage: vi.fn(async () => undefined),
+  appSessionBytes: vi.fn(async () => 2048),
+  clearAppSessionData: vi.fn(async (appId: string) => {
+    hardened.delete(appId);
   }),
 }));
 
@@ -125,29 +125,29 @@ vi.mock('./app-given', async (importOriginal) => ({
 }));
 vi.mock('./extension-bridge-relay', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  requestExtensionInstallConsent: async (request: { manifest: { id: string } }) => {
+  requestAppInstallConsent: async (request: { manifest: { id: string } }) => {
     consentRequests.push(request);
     return { outcome: 'declined' };
   },
-  notifyInstalledExtensionsChanged: async () => undefined,
+  notifyInstalledAppsChanged: async () => undefined,
 }));
 
 // An icon as main re-encodes it: its path and size stand in for the PNG (no nativeImage here).
 vi.mock('./extension-icon', () => ({
-  renderExtensionIcon: async (_rootDir: string, path: string, pixels?: number) => ({ dataUrl: `png:${path}@${pixels ?? 32}` }),
+  renderAppIcon: async (_rootDir: string, path: string, pixels?: number) => ({ dataUrl: `png:${path}@${pixels ?? 32}` }),
 }));
 
-import { extensionsController } from './controller';
-import { extensionSurfaceBindingForTests, registerExtensionBridge } from './extension-bridge';
+import { appsController } from './controller';
+import { appSurfaceBindingForTests, registerAppBridge } from './extension-bridge';
 import { EXTENSION_BRIDGE_CHANNEL } from '@shared/extensions/bridge-protocol';
-import { packExtensionArchive } from './extension-archive';
-import { extensionsService } from './extensions-root';
-import { clearExtensionStorage } from './extension-session';
-import { EXTENSION_DATA_DIR_NAME } from './extension-data';
-import { cloudExtensionMarket } from './market-catalog-root';
-import { extensionPrograms, onExtensionProgramNotification, stopAllExtensionPrograms, type ExtensionProgram } from './extension-programs';
+import { packAppArchive } from './extension-archive';
+import { appsService } from './extensions-root';
+import { clearAppStorage } from './extension-session';
+import { APP_DATA_DIR_NAME } from './extension-data';
+import { cloudAppMarket } from './market-catalog-root';
+import { appProgramRegistry, onAppProgramNotification, stopAllAppPrograms, type AppProgram } from './extension-programs';
 
-const EXTENSION_ID = 'demo-ext';
+const APP_ID = 'demo-ext';
 
 function writeBundle(hosts: string[], tab: Record<string, unknown> = { name: 'demo', title: 'Demo' }, capabilities?: string[]): string {
   const dir = mkdtempSync(join(tmpdir(), 'gugu-ext-controller-src-'));
@@ -156,7 +156,7 @@ function writeBundle(hosts: string[], tab: Record<string, unknown> = { name: 'de
   writeFileSync(
     join(bundle, 'manifest.json'),
     JSON.stringify({
-      id: EXTENSION_ID,
+      id: APP_ID,
       name: 'Demo',
       version: '1.0.0',
       apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', platforms: ['desktop'],
@@ -171,13 +171,13 @@ function writeBundle(hosts: string[], tab: Record<string, unknown> = { name: 'de
 
 /** What a folder's install would ask (`consent: return`): the sheet, and whether it asks anything. */
 async function folderAsk(sourceDir: string): Promise<{ outcome: 'ask'; ask: { manifestDigest: string }; asks: boolean }> {
-  const handed = await extensionsController.installFromFolder({ sourceDir, consent: { kind: 'return' } });
+  const handed = await appsController.installFromFolder({ sourceDir, consent: { kind: 'return' } });
   expect(handed.success, handed.error).toBe(true);
   return handed.data as never;
 }
 /** The folder installed with the yes given to the sheet it was read from — the digest the person was shown. */
 function folderGiven(sourceDir: string, digest: string) {
-  return extensionsController.installFromFolder({ sourceDir, consent: { kind: 'given', digest } });
+  return appsController.installFromFolder({ sourceDir, consent: { kind: 'given', digest } });
 }
 
 async function installViaController(hosts: string[], tab?: Record<string, unknown>, capabilities?: string[]): Promise<void> {
@@ -190,21 +190,21 @@ async function installViaController(hosts: string[], tab?: Record<string, unknow
 beforeEach(async () => {
   configured.length = 0;
   reloaded.length = 0;
-  const { extensions } = extensionsService().list();
-  for (const entry of extensions) await extensionsController.uninstall({ extensionId: entry.manifest.id });
+  const { extensions } = appsService().list();
+  for (const entry of extensions) await appsController.uninstall({ extensionId: entry.manifest.id });
 });
 
 describe('extensions controller', () => {
   it.each(['55555555-5555-4555-8555-555555555555', null])('invalidates the host unread association after selecting or clearing %s', async (chatId) => {
     const binding = await import('./app-unread-bindings');
     const save = vi.spyOn(binding, 'setUnreadBinding').mockResolvedValue();
-    const args = { extensionId: EXTENSION_ID, name: 'main', ownerId: '11111111-1111-4111-8111-111111111111', authority: '22222222-2222-4222-8222-222222222222', chatId };
+    const args = { extensionId: APP_ID, name: 'main', ownerId: '11111111-1111-4111-8111-111111111111', authority: '22222222-2222-4222-8222-222222222222', chatId };
     emitted.length = 0;
     try {
-      expect(await extensionsController.setUnreadBinding(args)).toEqual({ success: true });
+      expect(await appsController.setUnreadBinding(args)).toEqual({ success: true });
       expect(save).toHaveBeenCalledExactlyOnceWith(args);
-      expect(emitted.filter(event => event.name === extensionsInventoryChangedChannel.name)).toEqual([
-        { name: extensionsInventoryChangedChannel.name, data: { extensionId: EXTENSION_ID } },
+      expect(emitted.filter(event => event.name === appsInventoryChangedChannel.name)).toEqual([
+        { name: appsInventoryChangedChannel.name, data: { extensionId: APP_ID } },
       ]);
     } finally { save.mockRestore(); }
   });
@@ -214,8 +214,8 @@ describe('extensions controller', () => {
     const save = vi.spyOn(binding, 'setUnreadBinding').mockRejectedValue(Object.assign(new Error('App unread authority changed'), { code: 'denied' }));
     emitted.length = 0;
     try {
-      expect((await extensionsController.setUnreadBinding({ extensionId: EXTENSION_ID, name: 'main', ownerId: '11111111-1111-4111-8111-111111111111', authority: '22222222-2222-4222-8222-222222222222', chatId: null })).success).toBe(false);
-      expect(emitted.filter(event => event.name === extensionsInventoryChangedChannel.name)).toEqual([]);
+      expect((await appsController.setUnreadBinding({ extensionId: APP_ID, name: 'main', ownerId: '11111111-1111-4111-8111-111111111111', authority: '22222222-2222-4222-8222-222222222222', chatId: null })).success).toBe(false);
+      expect(emitted.filter(event => event.name === appsInventoryChangedChannel.name)).toEqual([]);
     } finally { save.mockRestore(); }
   });
 
@@ -229,11 +229,11 @@ describe('extensions controller', () => {
     expect((await folderGiven(source, inspected.ask.manifestDigest)).success).toBe(true);
     for (const on of [false, true]) {
       emitted.length = 0;
-      expect((await extensionsController.setPermissionGranted({ extensionId: EXTENSION_ID, permission: 'chat:unread', granted: on })).success).toBe(true);
-      expect(emitted).toContainEqual({ name: extensionsInventoryChangedChannel.name, data: { extensionId: EXTENSION_ID } });
+      expect((await appsController.setPermissionGranted({ extensionId: APP_ID, permission: 'chat:unread', granted: on })).success).toBe(true);
+      expect(emitted).toContainEqual({ name: appsInventoryChangedChannel.name, data: { extensionId: APP_ID } });
       emitted.length = 0;
-      expect((await extensionsController.setEnabled({ extensionId: EXTENSION_ID, enabled: on })).success).toBe(true);
-      expect(emitted).toContainEqual({ name: extensionsInventoryChangedChannel.name, data: { extensionId: EXTENSION_ID } });
+      expect((await appsController.setEnabled({ extensionId: APP_ID, enabled: on })).success).toBe(true);
+      expect(emitted).toContainEqual({ name: appsInventoryChangedChannel.name, data: { extensionId: APP_ID } });
     }
   });
 
@@ -269,30 +269,30 @@ process.stdin.on('end', () => process.exit(0));
     writeFileSync(join(source, 'server.mjs'), readFileSync(script));
     const inspected = await folderAsk(source);
     expect((await folderGiven(source, inspected.ask.manifestDigest)).success).toBe(true);
-    const target: ExtensionProgram = { extensionId: EXTENSION_ID, server: 'revocation-test', digest: action,
+    const target: AppProgram = { extensionId: APP_ID, server: 'revocation-test', digest: action,
       command: process.execPath, args: [script, release], cwd: root, env: {}, dataDir: join(root, 'data') };
     let started!: () => void;
     const entered = new Promise<void>((resolve) => { started = resolve; });
-    const off = onExtensionProgramNotification((id, server, notification) => {
-      if (id === EXTENSION_ID && server === target.server && notification.method === 'notifications/revoke/started') started();
+    const off = onAppProgramNotification((id, server, notification) => {
+      if (id === APP_ID && server === target.server && notification.method === 'notifications/revoke/started') started();
     });
     let outcome = 'pending';
-    const call = extensionPrograms.call(target, { name: 'hold' }, { signal: new AbortController().signal })
+    const call = appProgramRegistry.call(target, { name: 'hold' }, { signal: new AbortController().signal })
       .then(() => { outcome = 'completed'; }, () => { outcome = 'interrupted'; });
     try {
       await entered;
-      const result = action === 'disable' ? await extensionsController.setEnabled({ extensionId: EXTENSION_ID, enabled: false })
-        : action === 'permission' ? await extensionsController.setPermissionGranted({ extensionId: EXTENSION_ID, permission: 'agents:tools', granted: false })
-          : await extensionsController.uninstall({ extensionId: EXTENSION_ID });
+      const result = action === 'disable' ? await appsController.setEnabled({ extensionId: APP_ID, enabled: false })
+        : action === 'permission' ? await appsController.setPermissionGranted({ extensionId: APP_ID, permission: 'agents:tools', granted: false })
+          : await appsController.uninstall({ extensionId: APP_ID });
       expect(result.success).toBe(true);
       await expect.poll(() => outcome, { timeout: 1_000 }).toBe('interrupted');
-      await expect(extensionPrograms.call(target, { name: 'hold' }, { signal: new AbortController().signal }))
+      await expect(appProgramRegistry.call(target, { name: 'hold' }, { signal: new AbortController().signal }))
         .rejects.toMatchObject({ code: 'denied' });
     } finally {
       off();
       writeFileSync(release, '');
       await call;
-      await stopAllExtensionPrograms();
+      await stopAllAppPrograms();
     }
   });
 
@@ -301,22 +301,22 @@ process.stdin.on('end', () => process.exit(0));
     const other = writeBundle([]);
     const file = join(other, 'manifest.json');
     writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), id: 'other-app' }));
-    extensionsService().installFromDirectory(other, extensionsService().inspectDirectory(other).manifestDigest, 'folder');
-    const service = extensionsService();
+    appsService().installFromDirectory(other, appsService().inspectDirectory(other).manifestDigest, 'folder');
+    const service = appsService();
     const readVariants = service.variants.bind(service);
     const failing = vi.spyOn(service, 'variants').mockImplementation((id) => {
-      if (id === EXTENSION_ID) throw new Error('variant metadata unreadable');
+      if (id === APP_ID) throw new Error('variant metadata unreadable');
       return readVariants(id);
     });
     try {
-      const listed = await extensionsController.list();
+      const listed = await appsController.list();
       expect(listed.success, listed.error).toBe(true);
-      expect(listed.data?.extensions.map(({ id }) => id).sort()).toEqual([EXTENSION_ID, 'other-app'].sort());
+      expect(listed.data?.extensions.map(({ id }) => id).sort()).toEqual([APP_ID, 'other-app'].sort());
       expect(listed.data?.variants).toEqual({ 'other-app': { active: 'upstream', variants: [] } });
     } finally {
       failing.mockRestore();
     }
-    expect((await extensionsController.list()).data?.variants?.[EXTENSION_ID]).toEqual({ active: 'upstream', variants: [] });
+    expect((await appsController.list()).data?.variants?.[APP_ID]).toEqual({ active: 'upstream', variants: [] });
   });
 
   it('refuses a folder with no platform declaration or only a phone interface before asking for consent', async () => {
@@ -324,62 +324,62 @@ process.stdin.on('end', () => process.exit(0));
       const source = writeBundle([]);
       const file = join(source, 'manifest.json');
       writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), platforms }));
-      const result = await extensionsController.installFromFolder({ sourceDir: source, consent: { kind: 'return' } });
+      const result = await appsController.installFromFolder({ sourceDir: source, consent: { kind: 'return' } });
       expect(result.success).toBe(false);
       expect(result.error).toMatch(platforms ? /does not support desktop/ : /declare desktop, phone, or both/);
-      expect(extensionsService().list().extensions).toEqual([]);
+      expect(appsService().list().extensions).toEqual([]);
     }
   });
 
   it('refuses to activate an extension that is switched off, and lists it as off', async () => {
     await installViaController([]);
-    const off = await extensionsController.setEnabled({ extensionId: EXTENSION_ID, enabled: false });
+    const off = await appsController.setEnabled({ extensionId: APP_ID, enabled: false });
     expect(off.success, off.error).toBe(true);
-    expect(off.data?.disabled).toEqual([EXTENSION_ID]);
+    expect(off.data?.disabled).toEqual([APP_ID]);
     // Open surfaces are torn down at once, not on the next activate.
-    expect(reloaded).toContain(EXTENSION_ID);
+    expect(reloaded).toContain(APP_ID);
 
-    const result = await extensionsController.activate({ extensionId: EXTENSION_ID });
+    const result = await appsController.activate({ extensionId: APP_ID });
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/switched off/);
 
-    const listed = await extensionsController.list();
-    expect(listed.data?.disabled).toEqual([EXTENSION_ID]);
+    const listed = await appsController.list();
+    expect(listed.data?.disabled).toEqual([APP_ID]);
 
-    const on = await extensionsController.setEnabled({ extensionId: EXTENSION_ID, enabled: true });
+    const on = await appsController.setEnabled({ extensionId: APP_ID, enabled: true });
     expect(on.data?.disabled).toEqual([]);
-    expect((await extensionsController.activate({ extensionId: EXTENSION_ID })).success).toBe(true);
+    expect((await appsController.activate({ extensionId: APP_ID })).success).toBe(true);
   });
 
   // #7050 左栏「退出」:启用不变,主进程记着它退出了;它的页再被要(任何一处 activate)就作废,并告诉每个窗口。
   it('quits an App until it is opened again, and says so each time it changes', async () => {
     await installViaController([]);
-    const quitEvents = () => emitted.filter((event) => event.name === extensionsQuitChangedChannel.name).map((event) => event.data);
+    const quitEvents = () => emitted.filter((event) => event.name === appsQuitChangedChannel.name).map((event) => event.data);
     emitted.length = 0;
 
-    const quit = await extensionsController.quit({ extensionId: EXTENSION_ID });
+    const quit = await appsController.quit({ extensionId: APP_ID });
     expect(quit.success, quit.error).toBe(true);
-    expect(quit.data?.quit).toEqual([EXTENSION_ID]);
-    expect(quitEvents()).toEqual([{ quit: [EXTENSION_ID] }]);
-    const listed = await extensionsController.list();
-    expect(listed.data?.quit).toEqual([EXTENSION_ID]);
+    expect(quit.data?.quit).toEqual([APP_ID]);
+    expect(quitEvents()).toEqual([{ quit: [APP_ID] }]);
+    const listed = await appsController.list();
+    expect(listed.data?.quit).toEqual([APP_ID]);
     expect(listed.data?.disabled).toEqual([]);
 
-    expect((await extensionsController.activate({ extensionId: EXTENSION_ID })).success).toBe(true);
-    expect(quitEvents()).toEqual([{ quit: [EXTENSION_ID] }, { quit: [] }]);
-    expect((await extensionsController.list()).data?.quit).toEqual([]);
+    expect((await appsController.activate({ extensionId: APP_ID })).success).toBe(true);
+    expect(quitEvents()).toEqual([{ quit: [APP_ID] }, { quit: [] }]);
+    expect((await appsController.list()).data?.quit).toEqual([]);
     // Opened again while not quit: nothing changed, nothing said.
-    await extensionsController.activate({ extensionId: EXTENSION_ID });
+    await appsController.activate({ extensionId: APP_ID });
     expect(quitEvents()).toHaveLength(2);
 
     // Switched off, it is not running anyway: the quit goes with it, and on again it runs as anything on does.
-    await extensionsController.quit({ extensionId: EXTENSION_ID });
-    await extensionsController.setEnabled({ extensionId: EXTENSION_ID, enabled: false });
-    expect((await extensionsController.list()).data?.quit).toEqual([]);
-    await extensionsController.setEnabled({ extensionId: EXTENSION_ID, enabled: true });
+    await appsController.quit({ extensionId: APP_ID });
+    await appsController.setEnabled({ extensionId: APP_ID, enabled: false });
+    expect((await appsController.list()).data?.quit).toEqual([]);
+    await appsController.setEnabled({ extensionId: APP_ID, enabled: true });
 
     // An App that is not installed cannot be quit.
-    expect((await extensionsController.quit({ extensionId: 'nope' })).success).toBe(false);
+    expect((await appsController.quit({ extensionId: 'nope' })).success).toBe(false);
   });
 
   // L11 64: a window takes an uninstalled App's tabs back from the inventory event alone (no second, local withdrawal),
@@ -387,79 +387,79 @@ process.stdin.on('end', () => process.exit(0));
   it('an uninstall tells every window before it answers', async () => {
     await installViaController([]);
     emitted.length = 0;
-    const toldBeforeAnswer = await extensionsController
-      .uninstall({ extensionId: EXTENSION_ID })
-      .then(() => emitted.filter((event) => event.name === extensionsInventoryChangedChannel.name).map((event) => event.data));
-    expect(toldBeforeAnswer).toEqual([{ extensionId: EXTENSION_ID }]);
+    const toldBeforeAnswer = await appsController
+      .uninstall({ extensionId: APP_ID })
+      .then(() => emitted.filter((event) => event.name === appsInventoryChangedChannel.name).map((event) => event.data));
+    expect(toldBeforeAnswer).toEqual([{ extensionId: APP_ID }]);
   });
 
   // The far-left rail's dock (统筹 10-01): this machine's pinned Apps, in order — one write of the whole list.
   it('clears what an App saved: it stops, its folder and storage empty, its settings stay, and it starts again when opened', async () => {
     await installViaController([], { name: 'settings', title: 'Settings', hostPage: 'settings' });
-    const folder = join(userDataDir, EXTENSION_DATA_DIR_NAME, EXTENSION_ID);
+    const folder = join(userDataDir, APP_DATA_DIR_NAME, APP_ID);
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, 'notes.json'), 'x'.repeat(100));
-    expect((await extensionsController.appData({ extensionId: EXTENSION_ID })).data?.bytes).toBe(2148);
-    vi.mocked(clearExtensionStorage).mockClear();
+    expect((await appsController.appData({ extensionId: APP_ID })).data?.bytes).toBe(2148);
+    vi.mocked(clearAppStorage).mockClear();
 
-    const cleared = await extensionsController.clearAppData({ extensionId: EXTENSION_ID });
+    const cleared = await appsController.clearAppData({ extensionId: APP_ID });
     expect(cleared.success, cleared.error).toBe(true);
-    expect(clearExtensionStorage).toHaveBeenCalledWith(EXTENSION_ID);
+    expect(clearAppStorage).toHaveBeenCalledWith(APP_ID);
     expect(existsSync(folder)).toBe(false);
-    expect((await extensionsController.list()).data?.quit).toContain(EXTENSION_ID);
+    expect((await appsController.list()).data?.quit).toContain(APP_ID);
     // Not uninstalled: it opens again, and is no longer quit.
-    expect((await extensionsController.openSettings({ extensionId: EXTENSION_ID })).success).toBe(true);
-    expect((await extensionsController.list()).data?.quit).not.toContain(EXTENSION_ID);
+    expect((await appsController.openSettings({ extensionId: APP_ID })).success).toBe(true);
+    expect((await appsController.list()).data?.quit).not.toContain(APP_ID);
   });
 
   it('nothing manages an App gugu ships from outside: not its pages, data, permissions or disclosure', async () => {
     const source = writeBundle([], { name: 'demo', title: 'Demo' }, ['notifications']);
-    extensionsService().installFromDirectory(source, extensionsService().inspectDirectory(source).manifestDigest, 'preinstalled');
-    vi.mocked(clearExtensionStorage).mockClear();
+    appsService().installFromDirectory(source, appsService().inspectDirectory(source).manifestDigest, 'preinstalled');
+    vi.mocked(clearAppStorage).mockClear();
     try {
       for (const refused of [
-        await extensionsController.setTabHidden({ extensionId: EXTENSION_ID, tab: 'demo', hidden: true }),
-        await extensionsController.clearAppData({ extensionId: EXTENSION_ID }),
-        await extensionsController.setPermissionGranted({ extensionId: EXTENSION_ID, permission: 'notifications', granted: false }),
-        await extensionsController.setDisclosure({ extensionId: EXTENSION_ID, level: 'full' }),
+        await appsController.setTabHidden({ extensionId: APP_ID, tab: 'demo', hidden: true }),
+        await appsController.clearAppData({ extensionId: APP_ID }),
+        await appsController.setPermissionGranted({ extensionId: APP_ID, permission: 'notifications', granted: false }),
+        await appsController.setDisclosure({ extensionId: APP_ID, level: 'full' }),
       ]) {
         expect(refused.success).toBe(false);
         expect(refused.error).toContain('comes with gugu');
       }
-      expect(clearExtensionStorage).not.toHaveBeenCalled();
+      expect(clearAppStorage).not.toHaveBeenCalled();
     } finally {
-      extensionsService().releasePreinstalled(EXTENSION_ID);
+      appsService().releasePreinstalled(APP_ID);
     }
   });
 
   it('keeps the dock in the order given, refuses what cannot open from the rail, and forgets an uninstalled App', async () => {
     await installViaController([]);
     // A first install of an App with a page of its own goes on the rail (owner 10-06「装之后应该自动 pin 吧」).
-    expect((await extensionsController.list()).data?.dock).toEqual([EXTENSION_ID]);
-    expect((await extensionsController.setDock({ ids: [] })).data?.dock).toEqual([]);
-    const pinned = await extensionsController.setDock({ ids: [EXTENSION_ID, EXTENSION_ID] });
+    expect((await appsController.list()).data?.dock).toEqual([APP_ID]);
+    expect((await appsController.setDock({ ids: [] })).data?.dock).toEqual([]);
+    const pinned = await appsController.setDock({ ids: [APP_ID, APP_ID] });
     expect(pinned.success, pinned.error).toBe(true);
-    expect(pinned.data?.dock).toEqual([EXTENSION_ID]);
-    expect((await extensionsController.list()).data?.dock).toEqual([EXTENSION_ID]);
+    expect(pinned.data?.dock).toEqual([APP_ID]);
+    expect((await appsController.list()).data?.dock).toEqual([APP_ID]);
 
     // Not installed here: refused, and the dock stays as it was.
-    expect((await extensionsController.setDock({ ids: [EXTENSION_ID, 'ghost-app'] })).success).toBe(false);
-    expect((await extensionsController.list()).data?.dock).toEqual([EXTENSION_ID]);
+    expect((await appsController.setDock({ ids: [APP_ID, 'ghost-app'] })).success).toBe(false);
+    expect((await appsController.list()).data?.dock).toEqual([APP_ID]);
 
     // A reinstall arrives off the rail; one that only opens files has no page of its own to pin.
-    await extensionsController.uninstall({ extensionId: EXTENSION_ID });
+    await appsController.uninstall({ extensionId: APP_ID });
     await installViaController([], { name: 'demo', title: 'Demo', opensFiles: { session: ['.demo'] } });
-    expect((await extensionsController.list()).data?.dock).toEqual([]);
-    const refused = await extensionsController.setDock({ ids: [EXTENSION_ID] });
+    expect((await appsController.list()).data?.dock).toEqual([]);
+    const refused = await appsController.setDock({ ids: [APP_ID] });
     expect(refused.success).toBe(false);
     expect(refused.error).toMatch(/only opens files/);
   });
 
   it('hands the session what is granted, not what the manifest declared', async () => {
     await installViaController(['a.example.com', 'b.example.com']);
-    extensionsService().setPermissionGranted(EXTENSION_ID, 'a.example.com', false);
+    appsService().setPermissionGranted(APP_ID, 'a.example.com', false);
 
-    const result = await extensionsController.activate({ extensionId: EXTENSION_ID });
+    const result = await appsController.activate({ extensionId: APP_ID });
 
     expect(result.success, result.error).toBe(true);
     // The declared list still has both; only what was granted may be enforced.
@@ -483,14 +483,14 @@ process.stdin.on('end', () => process.exit(0));
     const inspected = await folderAsk(source);
     const installed = await folderGiven(source, inspected.ask.manifestDigest);
     expect(installed.success, installed.error).toBe(true);
-    const retire = vi.spyOn(appPrograms, 'revokeExtensionPrograms').mockResolvedValue();
+    const retire = vi.spyOn(appPrograms, 'revokeAppPrograms').mockResolvedValue();
     try {
       for (const granted of [false, true]) {
         retire.mockClear();
-        const result = await extensionsController.setPermissionGranted({ extensionId: EXTENSION_ID, permission: 'a.example.com', granted });
+        const result = await appsController.setPermissionGranted({ extensionId: APP_ID, permission: 'a.example.com', granted });
         expect(result.success, result.error).toBe(true);
         expect(retire).toHaveBeenCalledTimes(shouldRetire ? 1 : 0);
-        if (shouldRetire) expect(retire).toHaveBeenCalledWith(EXTENSION_ID);
+        if (shouldRetire) expect(retire).toHaveBeenCalledWith(APP_ID);
         expect(configured.at(-1)?.networkHosts).toEqual(granted ? ['a.example.com'] : []);
       }
     } finally { retire.mockRestore(); }
@@ -498,11 +498,11 @@ process.stdin.on('end', () => process.exit(0));
 
   it('reconfigures the live session the moment a host is taken back', async () => {
     await installViaController(['a.example.com']);
-    await extensionsController.activate({ extensionId: EXTENSION_ID });
+    await appsController.activate({ extensionId: APP_ID });
     expect(configured.at(-1)?.networkHosts).toEqual(['a.example.com']);
 
-    const result = await extensionsController.setPermissionGranted({
-      extensionId: EXTENSION_ID,
+    const result = await appsController.setPermissionGranted({
+      extensionId: APP_ID,
       permission: 'a.example.com',
       granted: false,
     });
@@ -516,16 +516,16 @@ process.stdin.on('end', () => process.exit(0));
     // loaded — an open surface would keep a header naming a host that is now
     // blocked, which is the disagreement this design exists to avoid.
     expect(reloaded, 'the open surface must be reloaded so its CSP agrees').toContain(
-      EXTENSION_ID
+      APP_ID
     );
   });
 
   it('gives a host back the same way', async () => {
     await installViaController(['a.example.com']);
-    extensionsService().setPermissionGranted(EXTENSION_ID, 'a.example.com', false);
+    appsService().setPermissionGranted(APP_ID, 'a.example.com', false);
 
-    await extensionsController.setPermissionGranted({
-      extensionId: EXTENSION_ID,
+    await appsController.setPermissionGranted({
+      extensionId: APP_ID,
       permission: 'a.example.com',
       granted: true,
     });
@@ -535,7 +535,7 @@ process.stdin.on('end', () => process.exit(0));
 
   it('rebinds an already-open surface when an upgrade narrows what it asks for', async () => {
     await installViaController(['a.example.com', 'b.example.com']);
-    await extensionsController.activate({ extensionId: EXTENSION_ID });
+    await appsController.activate({ extensionId: APP_ID });
     expect(configured.at(-1)?.networkHosts).toEqual(['a.example.com', 'b.example.com']);
 
     // The new bundle's files are served from the same directory immediately, so
@@ -557,12 +557,12 @@ process.stdin.on('end', () => process.exit(0));
 
   it('reports what each installed extension has had taken back', async () => {
     await installViaController(['a.example.com', 'b.example.com']);
-    extensionsService().setPermissionGranted(EXTENSION_ID, 'b.example.com', false);
+    appsService().setPermissionGranted(APP_ID, 'b.example.com', false);
 
-    const result = await extensionsController.revoked();
+    const result = await appsController.revoked();
 
     expect(result.success).toBe(true);
-    expect(result.data).toEqual({ [EXTENSION_ID]: ['b.example.com'] });
+    expect(result.data).toEqual({ [APP_ID]: ['b.example.com'] });
   });
 
   it('asks nothing again for the same folder asking nothing new: the settings card installs it at the click', async () => {
@@ -573,18 +573,18 @@ process.stdin.on('end', () => process.exit(0));
 
   it('never gives back a withdrawal on an install: kept while declared, gone once the version stops declaring it', async () => {
     await installViaController(['a.example.com', 'b.example.com']);
-    extensionsService().setPermissionGranted(EXTENSION_ID, 'a.example.com', false);
-    extensionsService().setPermissionGranted(EXTENSION_ID, 'b.example.com', false);
+    appsService().setPermissionGranted(APP_ID, 'a.example.com', false);
+    appsService().setPermissionGranted(APP_ID, 'b.example.com', false);
 
     // Asked or not, an install is no way to switch one back on: only the person does, in settings.
     await installViaController(['a.example.com', 'c.example.com']);
-    expect(extensionsService().revokedPermissions(EXTENSION_ID)).toEqual(['a.example.com']);
-    expect(extensionsService().grantedHosts(EXTENSION_ID)).toEqual(['c.example.com']);
+    expect(appsService().revokedPermissions(APP_ID)).toEqual(['a.example.com']);
+    expect(appsService().grantedHosts(APP_ID)).toEqual(['c.example.com']);
 
     // Declaring it again after a version that did not is new, and asked about: nothing is left withdrawn.
     await installViaController(['c.example.com']);
     await installViaController(['a.example.com', 'c.example.com']);
-    expect(extensionsService().revokedPermissions(EXTENSION_ID)).toEqual([]);
+    expect(appsService().revokedPermissions(APP_ID)).toEqual([]);
   });
 
   // 复核 10-15: a market App installs one way (installFromMarket); the generic install is a folder's, whatever the caller says —
@@ -592,9 +592,9 @@ process.stdin.on('end', () => process.exit(0));
   it('installs a folder as a folder: an origin passed in is not taken', async () => {
     const source = writeBundle(['a.example.com']);
     const inspected = await folderAsk(source);
-    const installed = await extensionsController.installFromFolder({ sourceDir: source, consent: { kind: 'given', digest: inspected.ask.manifestDigest }, origin: 'market' } as never);
+    const installed = await appsController.installFromFolder({ sourceDir: source, consent: { kind: 'given', digest: inspected.ask.manifestDigest }, origin: 'market' } as never);
     expect(installed.success, installed.error).toBe(true);
-    expect(extensionsService().origins()[EXTENSION_ID]).toBe('folder');
+    expect(appsService().origins()[APP_ID]).toBe('folder');
   });
 
   it('refuses to install a folder that changed after its permissions were shown', async () => {
@@ -603,7 +603,7 @@ process.stdin.on('end', () => process.exit(0));
     writeFileSync(
       join(source, 'manifest.json'),
       JSON.stringify({
-        id: EXTENSION_ID,
+        id: APP_ID,
         name: 'Demo',
         version: '1.0.0',
         apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', platforms: ['desktop'],
@@ -617,12 +617,12 @@ process.stdin.on('end', () => process.exit(0));
 
     expect(installed.success).toBe(false);
     expect(installed.error).toMatch(/not the one the person agreed to/);
-    expect(extensionsService().list().extensions).toEqual([]);
+    expect(appsService().list().extensions).toEqual([]);
   });
 
   it('packs an installed extension to forward, and exports the same bytes where a test names the file (#6646)', async () => {
     await installViaController([]);
-    const packed = await extensionsController.packInstalled({ extensionId: EXTENSION_ID });
+    const packed = await appsController.packInstalled({ extensionId: APP_ID });
     expect(packed.success, packed.error).toBe(true);
     const { bytes, sha256, fileName, mimeType, saved } = packed.data!;
     expect([fileName, mimeType, saved]).toEqual(['demo-ext-1.0.0.guguext', 'application/vnd.gugu.extension+zip', null]);
@@ -631,7 +631,7 @@ process.stdin.on('end', () => process.exit(0));
     const target = join(mkdtempSync(join(tmpdir(), 'gugu-export-hook-')), 'out.guguext');
     vi.stubEnv('GUGU_SESSION_TEST_HOOKS', '1');
     vi.stubEnv('GUGU_EXTENSION_EXPORT_PATH', target);
-    const exported = await extensionsController.packInstalled({ extensionId: EXTENSION_ID, save: true });
+    const exported = await appsController.packInstalled({ extensionId: APP_ID, save: true });
     vi.unstubAllEnvs();
     expect([exported.data?.saved, exported.data?.sha256]).toEqual([target, sha256]);
     expect(createHash('sha256').update(readFileSync(target)).digest('hex')).toBe(sha256);
@@ -646,12 +646,12 @@ process.stdin.on('end', () => process.exit(0));
         permissions: { network }, contributes: { tabs: [{ name: 'main', title: id }] },
       }));
       writeFileSync(join(dir, 'index.html'), '<!doctype html>');
-      const { bytes } = await packExtensionArchive(extensionsService(), dir);
+      const { bytes } = await packAppArchive(appsService(), dir);
       attachmentFixture.bytes = new Uint8Array(bytes);
       vi.stubGlobal('fetch', vi.fn(async () => new Response(new Uint8Array(bytes))));
     };
     // The card by its message: its publisher the server's word on it (摩擦单 F66, #7290).
-    const install = () => extensionsController.installAttachment({ messageId: 'm-card' });
+    const install = () => appsController.installAttachment({ messageId: 'm-card' });
     consentRequests.length = 0;
     try {
       await sendInChat('card-quiet', []);
@@ -680,7 +680,7 @@ describe('每个 tab 画自己那一页', () => {
     writeFileSync(
       join(bundle, 'manifest.json'),
       JSON.stringify({
-        id: EXTENSION_ID,
+        id: APP_ID,
         name: 'Demo',
         version: '1.0.0',
         apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', platforms: ['desktop'],
@@ -703,13 +703,13 @@ describe('每个 tab 画自己那一页', () => {
   it('两个 tab 拿到两个不同的地址', async () => {
     await installTwoTabBundle();
 
-    const left = await extensionsController.activate({
-      extensionId: EXTENSION_ID,
-      tabKind: `${EXTENSION_ID}.left`,
+    const left = await appsController.activate({
+      extensionId: APP_ID,
+      tabKind: `${APP_ID}.left`,
     });
-    const right = await extensionsController.activate({
-      extensionId: EXTENSION_ID,
-      tabKind: `${EXTENSION_ID}.right`,
+    const right = await appsController.activate({
+      extensionId: APP_ID,
+      tabKind: `${APP_ID}.right`,
     });
 
     expect(left.data?.entryUrl).toMatch(/left\.html$/);
@@ -722,7 +722,7 @@ describe('每个 tab 画自己那一页', () => {
   it('不说是哪个 tab 时,还是 manifest 自己的那一页', async () => {
     await installTwoTabBundle();
 
-    const result = await extensionsController.activate({ extensionId: EXTENSION_ID });
+    const result = await appsController.activate({ extensionId: APP_ID });
 
     expect(result.data?.entryUrl).toMatch(/left\.html$/);
   });
@@ -732,9 +732,9 @@ describe('每个 tab 画自己那一页', () => {
     // 的是另一个 tab 的内容,而没有任何地方说出过错。
     await installTwoTabBundle();
 
-    const result = await extensionsController.activate({
-      extensionId: EXTENSION_ID,
-      tabKind: `${EXTENSION_ID}.middle`,
+    const result = await appsController.activate({
+      extensionId: APP_ID,
+      tabKind: `${APP_ID}.middle`,
     });
 
     expect(result.success).toBe(false);
@@ -749,15 +749,15 @@ describe('a tab\'s icon: its own, else its App\'s (owner 10-17)', () => {
   it('a tab naming no icon gets the App\'s, at the tab\'s size; a tab naming one keeps its own', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gugu-ext-controller-tabicon-'));
     writeFileSync(join(dir, 'manifest.json'), JSON.stringify({
-      id: EXTENSION_ID, name: 'Demo', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', platforms: ['desktop'], entry: 'index.html', icon: 'app.png',
+      id: APP_ID, name: 'Demo', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', platforms: ['desktop'], entry: 'index.html', icon: 'app.png',
       contributes: { tabs: [{ name: 'plain', title: 'Plain' }, { name: 'own', title: 'Own', icon: 'tab.png' }] },
     }));
     for (const file of ['index.html', 'app.png', 'tab.png']) writeFileSync(join(dir, file), file);
     const inspected = await folderAsk(dir);
     expect((await folderGiven(dir, inspected.ask.manifestDigest)).success).toBe(true);
-    const listed = (await extensionsController.list()).data!;
-    expect(listed.icons).toEqual({ [`${EXTENSION_ID}.plain`]: 'png:app.png@32', [`${EXTENSION_ID}.own`]: 'png:tab.png@32' });
-    expect(listed.appIcons[EXTENSION_ID]).toMatch(/^png:app\.png@/);
+    const listed = (await appsController.list()).data!;
+    expect(listed.icons).toEqual({ [`${APP_ID}.plain`]: 'png:app.png@32', [`${APP_ID}.own`]: 'png:tab.png@32' });
+    expect(listed.appIcons[APP_ID]).toMatch(/^png:app\.png@/);
   });
 });
 
@@ -782,23 +782,23 @@ describe('agent tools up front or on demand (W-08)', () => {
     await installViaController([]);
     await installToolsBundle();
 
-    const listed = await extensionsController.list();
+    const listed = await appsController.list();
     expect(listed.data?.disclosure).toEqual({ [TOOLS_ID]: 'progressive' });
   });
 
   it('switches to full and back, and refuses an extension that is not installed', async () => {
     await installToolsBundle();
 
-    const full = await extensionsController.setDisclosure({ extensionId: TOOLS_ID, level: 'full' });
+    const full = await appsController.setDisclosure({ extensionId: TOOLS_ID, level: 'full' });
     expect(full.success, full.error).toBe(true);
     expect(full.data?.level).toBe('full');
-    expect((await extensionsController.list()).data?.disclosure[TOOLS_ID]).toBe('full');
+    expect((await appsController.list()).data?.disclosure[TOOLS_ID]).toBe('full');
 
-    const back = await extensionsController.setDisclosure({ extensionId: TOOLS_ID, level: 'progressive' });
+    const back = await appsController.setDisclosure({ extensionId: TOOLS_ID, level: 'progressive' });
     expect(back.data?.level).toBe('progressive');
-    expect((await extensionsController.list()).data?.disclosure[TOOLS_ID]).toBe('progressive');
+    expect((await appsController.list()).data?.disclosure[TOOLS_ID]).toBe('progressive');
 
-    const missing = await extensionsController.setDisclosure({ extensionId: 'not-installed', level: 'full' });
+    const missing = await appsController.setDisclosure({ extensionId: 'not-installed', level: 'full' });
     expect(missing.success).toBe(false);
   });
 });
@@ -806,31 +806,31 @@ describe('agent tools up front or on demand (W-08)', () => {
 describe('who works a page the window draws (owner 10-14)', () => {
   it('is the person, whatever the renderer sends: only main binds a page for an agent', async () => {
     await installViaController([], undefined, ['files:read']);
-    await extensionsController.activate({ extensionId: EXTENSION_ID });
+    await appsController.activate({ extensionId: APP_ID });
     const forged = { operator: { kind: 'agent', id: 'user:forged' } } as object;
-    const bound = await extensionsController.bindSurface({ webContentsId: surface.id, extensionId: EXTENSION_ID, workspace: sessionWorkspace('task-1'), tabId: 'tab-1', tabKind: `${EXTENSION_ID}.demo`, ...forged });
+    const bound = await appsController.bindSurface({ webContentsId: surface.id, extensionId: APP_ID, workspace: sessionWorkspace('task-1'), tabId: 'tab-1', tabKind: `${APP_ID}.demo`, ...forged });
     expect(bound.success, bound.error).toBe(true);
     // What getContext().operator answers is the binding's (extension-bridge-relay.test reads it through the bridge).
-    expect(extensionSurfaceBindingForTests(surface.id)?.operator).toEqual({ kind: 'person' });
+    expect(appSurfaceBindingForTests(surface.id)?.operator).toEqual({ kind: 'person' });
   });
 });
 
 describe('卸载时 tab 还开着(#6656)', () => {
   it('main 当场解绑、停掉它的监听,并告诉窗口撤下 tab(退回占位)', async () => {
     await installViaController([], undefined, ['files:read']);
-    await extensionsController.activate({ extensionId: EXTENSION_ID });
+    await appsController.activate({ extensionId: APP_ID });
     const watching = Promise.withResolvers<void>();
     watchStarted = watching.resolve;
-    const bound = await extensionsController.bindSurface({
+    const bound = await appsController.bindSurface({
       webContentsId: surface.id,
-      extensionId: EXTENSION_ID,
+      extensionId: APP_ID,
       workspace: sessionWorkspace('task-1'),
       tabId: 'tab-1',
-      tabKind: `${EXTENSION_ID}.demo`,
+      tabKind: `${APP_ID}.demo`,
     });
     expect(bound.success, bound.error).toBe(true);
     // The page asks to hear its session's working copy (`files.onChanged({ session }, fn)`): that watch is what uninstall stops.
-    registerExtensionBridge();
+    registerAppBridge();
     const asked = (await bridgeHandlers.get(EXTENSION_BRIDGE_CHANNEL)!(
       { sender: { id: surface.id, session: surface.session } },
       { method: 'filesWatch', args: { watchId: 'working-copy', place: { workspace: 'session:task-1' }, on: true } },
@@ -841,16 +841,16 @@ describe('卸载时 tab 还开着(#6656)', () => {
     unwatched = 0;
     emitted.length = 0;
 
-    const result = await extensionsController.uninstall({ extensionId: EXTENSION_ID });
+    const result = await appsController.uninstall({ extensionId: APP_ID });
 
     expect(result.success, result.error).toBe(true);
     // 修复前:绑定和监听都还在,下一次文件变化去问 service,抛 `App not installed`,主进程退出。
-    expect(extensionSurfaceBindingForTests(surface.id)).toBeUndefined();
+    expect(appSurfaceBindingForTests(surface.id)).toBeUndefined();
     expect(unwatched).toBe(1);
     expect(() => fileChange?.({ kind: 'resync' })).not.toThrow();
     expect(emitted).toContainEqual({
       name: 'extensions.inventory.changed',
-      data: { extensionId: EXTENSION_ID },
+      data: { extensionId: APP_ID },
     });
   });
 });
@@ -860,19 +860,19 @@ describe('卸载时 tab 还开着(#6656)', () => {
 describe('what the market has to say about the Apps here (marketUpdates)', () => {
   it('asks about each App installed here but a preinstalled one — gugu updates those itself, and the market could not replace one', async () => {
     const source = writeBundle([]);
-    extensionsService().installFromDirectory(source, extensionsService().inspectDirectory(source).manifestDigest, 'preinstalled');
-    const updatesFor = vi.spyOn(cloudExtensionMarket(), 'updatesFor').mockResolvedValue({ checkedAt: '2026-10-16T00:00:00.000Z', updates: {}, yanked: {}, deprecated: {} });
+    appsService().installFromDirectory(source, appsService().inspectDirectory(source).manifestDigest, 'preinstalled');
+    const updatesFor = vi.spyOn(cloudAppMarket(), 'updatesFor').mockResolvedValue({ checkedAt: '2026-10-16T00:00:00.000Z', updates: {}, yanked: {}, deprecated: {} });
     try {
-      expect((await extensionsController.marketUpdates()).success).toBe(true);
+      expect((await appsController.marketUpdates()).success).toBe(true);
       expect(updatesFor).toHaveBeenLastCalledWith([]);
       // Control: once it is the person's (a build that no longer ships it released it), the market is asked about it.
-      extensionsService().releasePreinstalled(EXTENSION_ID);
-      await extensionsController.marketUpdates();
-      expect(updatesFor).toHaveBeenLastCalledWith([{ id: EXTENSION_ID, version: '1.0.0', fromMarket: true }]);
+      appsService().releasePreinstalled(APP_ID);
+      await appsController.marketUpdates();
+      expect(updatesFor).toHaveBeenLastCalledWith([{ id: APP_ID, version: '1.0.0', fromMarket: true }]);
     } finally {
       updatesFor.mockRestore();
       // The next case's cleanup uninstalls what is here, and a preinstalled App cannot be uninstalled.
-      if (extensionsService().origins()[EXTENSION_ID] === 'preinstalled') extensionsService().releasePreinstalled(EXTENSION_ID);
+      if (appsService().origins()[APP_ID] === 'preinstalled') appsService().releasePreinstalled(APP_ID);
     }
   });
 });
@@ -880,13 +880,13 @@ describe('what the market has to say about the Apps here (marketUpdates)', () =>
 // 精选卡的首帧占位图:页面经 marketRead 读下载站上那张图的字节(形状同手机壳的 GuguAppStore.marketRead)。只读 `media/`,有硬上限。
 describe('marketRead: one file under the market media, for the featured card placeholder', () => {
   it('answers base64, never asks for more than the cap, and refuses anything outside media/', async () => {
-    const media = vi.spyOn(cloudExtensionMarket(), 'media');
+    const media = vi.spyOn(cloudAppMarket(), 'media');
     media.mockResolvedValueOnce(new Uint8Array([1, 2]));
-    expect(await extensionsController.marketRead({ path: 'media/pomo/shot.png', maxBytes: 10 ** 9 })).toEqual({ success: true, data: { base64: 'AQI=' } });
+    expect(await appsController.marketRead({ path: 'media/pomo/shot.png', maxBytes: 10 ** 9 })).toEqual({ success: true, data: { base64: 'AQI=' } });
     expect(media).toHaveBeenLastCalledWith('media/pomo/shot.png', 2 * 1024 * 1024);
     media.mockRestore();
     for (const path of ['index.json', 'bundles/pomo/1.0.0.zip', 'media/../index.json', '/media/pomo/shot.png', 'https://elsewhere.example/media/a.png']) {
-      expect((await extensionsController.marketRead({ path })).success, path).toBe(false);
+      expect((await appsController.marketRead({ path })).success, path).toBe(false);
     }
   });
 });
@@ -898,16 +898,16 @@ describe('the product page listing', () => {
     const inspected = await folderAsk(source);
     expect((await folderGiven(source, inspected.ask.manifestDigest)).success).toBe(true);
     const listing = { about: { en: 'Demo does one thing.' }, screenshots: ['https://download.example/market/media/a.png'] };
-    const market = vi.spyOn(cloudExtensionMarket(), 'listing').mockResolvedValue(listing);
-    expect(await extensionsController.marketListing({ extensionId: EXTENSION_ID, version: '1.0.0' })).toEqual({ success: true, data: listing });
-    expect(market).toHaveBeenCalledWith(EXTENSION_ID, '1.0.0');
+    const market = vi.spyOn(cloudAppMarket(), 'listing').mockResolvedValue(listing);
+    expect(await appsController.marketListing({ extensionId: APP_ID, version: '1.0.0' })).toEqual({ success: true, data: listing });
+    expect(market).toHaveBeenCalledWith(APP_ID, '1.0.0');
     market.mockRestore();
   });
 
   it('says why when the market has none, and reads nothing else instead', async () => {
     await installViaController([]);
-    const market = vi.spyOn(cloudExtensionMarket(), 'listing').mockRejectedValue(new Error('demo-ext@1.0.0 has no store listing in the market'));
-    expect(await extensionsController.marketListing({ extensionId: EXTENSION_ID, version: '1.0.0' })).toEqual({
+    const market = vi.spyOn(cloudAppMarket(), 'listing').mockRejectedValue(new Error('demo-ext@1.0.0 has no store listing in the market'));
+    expect(await appsController.marketListing({ extensionId: APP_ID, version: '1.0.0' })).toEqual({
       success: false,
       error: 'demo-ext@1.0.0 has no store listing in the market',
     });

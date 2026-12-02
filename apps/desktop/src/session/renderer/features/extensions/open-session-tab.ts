@@ -8,7 +8,7 @@ import { rendererLogger } from '../../../../lib/log';
 const sessionLog = rendererLogger('gugu-session');
 
 /** Opens a host-validated HTTP(S) URL in the owning task without changing routes. */
-export function openHostRequestedExtensionInSessionWhenReady({
+export function openHostRequestedAppInSessionWhenReady({
   projectId,
   sessionId,
   tabKind,
@@ -48,7 +48,7 @@ export function openHostRequestedExtensionInSessionWhenReady({
             // 动态 import:登记模块要拉进整套扩展页签 UI,而这条补登记是**少见分支**(只有
             // 「刚装上、马上打开」才会走)。静态引它等于让每个 import 这个 store 的地方都背上
             // 那棵子树 —— 实测会把它拖进单测的模块图,在 telemetry 的模块级副作用上炸掉。
-            const { registerInstalledExtensionTabs } = await import(
+            const { registerInstalledAppTabs: registerInstalledExtensionTabs } = await import(
               './register-extension-tabs'
             );
             await registerInstalledExtensionTabs();

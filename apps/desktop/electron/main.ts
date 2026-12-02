@@ -230,7 +230,7 @@ import {
 import { createDeviceRuntimeStarter } from './device-runtime-start'
 import './sessionpage/sessionpage-session-agent' // load order only: used by ./session-message-routing
 // 零依赖常量模块:与会话页模块共用同一个 scheme 字面量,不把它抄成两份(见 @@@2374-ext-scheme)。
-import { EXTENSION_SCHEME } from '../src/session/shared/extensions/scheme'
+import { APP_SCHEME } from '../src/session/shared/extensions/scheme'
 // 同上:零依赖常量模块。❌ 别从 files/preview-protocol 里取 —— 那条会把会话页主进程图提上来。
 import { previewSchemePrivilege } from '../src/session/shared/preview/preview-url'
 import { adoptEmdashBridge } from './emdash-bridge-loader'
@@ -259,7 +259,7 @@ protocol.registerSchemesAsPrivileged([
     }
   },
   {
-    scheme: EXTENSION_SCHEME,
+    scheme: APP_SCHEME,
     privileges: {
       standard: true,
       secure: true,
@@ -358,7 +358,7 @@ import { configureDesktopLaunchSwitches, configureDesktopRuntimeEnvironment, con
 import './mac-webauthn-host' // load order only: used by ./desktop-ready-stages
 import { createMainWindowPresentation, WINDOW_TONE_BG } from './main-window-presentation'
 import { createDesktopServerAuth, serverDeviceRemovedHandler } from './server/desktop-server-boot'
-import { createExtensionGatewayRuntimeHost } from './extension-gateway-runtime-host'
+import { createAppGatewayRuntimeHost } from './extension-gateway-runtime-host'
 import { createDesktopMenuHost } from './desktop-menu-host'
 import './sessionpage/desktop-identity-boot' // load order only: used by ./sessionpage-ready-stages
 import { createDesktopHostPresentation } from './desktop-host-presentation'
@@ -527,8 +527,8 @@ const integrationMcp = installSessionIntegrationMcp({
   logger: integrationMcpLogger,
 })
 const {
-  currentHost: currentExtensionGatewayHost, getExtensionGatewayHost, extensionCallerSessionContext, extensionActionsFor,
-} = createExtensionGatewayRuntimeHost({
+  currentHost: currentAppGatewayHost, getExtensionGatewayHost, extensionCallerSessionContext, extensionActionsFor,
+} = createAppGatewayRuntimeHost({
   stableMcpPersistence,
   loadEmdashBridge,
   emdashBridge: () => emdashBridge,
@@ -560,7 +560,7 @@ function getSessionpageLocalDelivery(): SessionpageLocalDeliveryRouter {
 
 const { revokeAgentCards, onLocalAgentRosterRemoved, retireSessionpageAgent, stopSessionpageAgent } = createSessionAgentRosterHost({
   loadEmdashBridge,
-  mcpHosts: () => [primaryGuguMcpHost, integrationMcp.currentHost(), currentExtensionGatewayHost()],
+  mcpHosts: () => [primaryGuguMcpHost, integrationMcp.currentHost(), currentAppGatewayHost()],
   assistantRetireLogger,
 })
 
@@ -1087,7 +1087,7 @@ const killEnginesOnCrash = createNativeLegReap({
     ['codex-app-server', killAllCodexAppServerProcessGroupsSync],
     ['opencode-serve-attach', () => opencodeServeAttachSessionDelivery.disposeSync()],
     ['droid-daemon', () => droidDaemonSessionDelivery.disposeSync()],
-    ['extension-programs', () => emdashBridge?.emdashExtensionPrograms().killAllSync()],
+    ['extension-programs', () => emdashBridge?.emdashAppPrograms().killAllSync()],
     ['mise', killAllMiseProcessesSync],
     ['remote-tunnel', () => {
       closeTunnelMachines?.()
@@ -1343,7 +1343,7 @@ const sessionpageReady = createSessionpageReadyStages({
   settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,
   notifyAgentRenamed: value => sendUiEvent(MAIN_UI_EVENTS.ownedAgentRenamed, value),
   revokeAgentCards, getLocalDeviceSelfSnapshot, envelopeSenderIdentities, handleShellChannel,
-  integrationMcp, currentExtensionGatewayHost, extensionActionsFor, runLocalSessionAction, sessionSocialBridge,
+  integrationMcp, currentExtensionGatewayHost: currentAppGatewayHost, extensionActionsFor, runLocalSessionAction, sessionSocialBridge,
   loadEmdashBridge, autonomyDebugLogger, createDeviceSessionpageBridge, desktopClosureReady, resumeAccountClosureV2,
   watchPlatformCredentialsBoot, refreshPlatformCredentials, watchSessionLifeBoot, liveTmuxSessionIds,
   startSessionpageAgentRehydration, fatalSessionpageBoot,

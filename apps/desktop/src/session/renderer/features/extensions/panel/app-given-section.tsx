@@ -8,7 +8,7 @@ import { ChevronRight } from '@/lib/icons';
 import { AppPlacesEditor, AppPlacesSummary } from '@/components/extensionBundle/AppPlaces';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@renderer/lib/ui/collapsible';
 import type { PlaceChange } from '@shared/extensions/app-places';
-import type { ExtensionsApi } from '../extensions-host';
+import type { AppsApi } from '../extensions-host';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 /**
@@ -26,7 +26,7 @@ export function AppGivenSection({
 }: {
   hostKey: string;
   extensionId: string;
-  api: Pick<ExtensionsApi, 'changeAppPlaces'>;
+  api: Pick<AppsApi, 'changeAppPlaces'>;
   /** Another machine's App page: its agents, named as that machine's (not 「这台电脑」「本机」). */
   machineName?: string;
   /**

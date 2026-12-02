@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EXTENSION_API_VERSION, parseExtensionManifest, type ExtensionManifest } from './manifest';
-import { addedPermissions, keptRevocations, replacesWithoutAsking, type ExtensionOrigin } from './upgrade';
+import { addedPermissions, keptRevocations, replacesWithoutAsking, type AppOrigin } from './upgrade';
 
 function manifest(version: string, permissions: { capabilities?: string[]; network?: string[] } = {}): ExtensionManifest {
   return parseExtensionManifest({
@@ -53,9 +53,9 @@ describe('replacesWithoutAsking: the one rule — the same source replacing its 
   const wider = manifest('2.0.0', { capabilities: ['files:read'], network: ['a.example.com'] });
   const ask = (
     installed: ExtensionManifest | undefined,
-    installedOrigin: ExtensionOrigin | undefined,
+    installedOrigin: AppOrigin | undefined,
     candidate: ExtensionManifest,
-    origin: ExtensionOrigin,
+    origin: AppOrigin,
     revokedPermissions: string[] = [],
     publishers: { installedPublisher?: string | null; publisher?: string | null } = {}
   ) => replacesWithoutAsking({ installed, installedOrigin, revokedPermissions, candidate, origin, ...publishers });

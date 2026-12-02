@@ -20,16 +20,16 @@ vi.mock('electron', () => ({
     moveAbove = vi.fn(); setBounds = vi.fn(); getContentBounds = () => ({ x: 0, y: 0, width: 100, height: 100 });
   },
 }));
-vi.mock('./extensions-root', () => ({ extensionsService: () => ({ get: () => ({ rootDir: '/synthetic', manifest: { apiVersion: 30 } }),
+vi.mock('./extensions-root', () => ({ appsService: () => ({ get: () => ({ rootDir: '/synthetic', manifest: { apiVersion: 30 } }),
   isEnabled: () => true, hasCapability: () => true, grantedHosts: () => [] }) }));
-vi.mock('./extension-session', () => ({ configureExtensionSession: vi.fn() }));
-vi.mock('./bridge-preload-path', () => ({ resolveExtensionBridgePreload: () => '/synthetic/preload.cjs' }));
+vi.mock('./extension-session', () => ({ configureAppSession: vi.fn() }));
+vi.mock('./bridge-preload-path', () => ({ resolveAppBridgePreload: () => '/synthetic/preload.cjs' }));
 vi.mock('./projection-session', () => ({ projectionSessionProject: async () => 'project' }));
 vi.mock('../sessions/session-events', () => ({ sessionEvents: { on: vi.fn() } }));
 vi.mock('../projects/project-events', () => ({ projectEvents: { on: vi.fn() } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
-const { createExtensionAppSurfaces } = await import('./app-surface-host');
-const extensionAppSurfaces = createExtensionAppSurfaces(binding);
+const { createInstalledAppSurfaces: createExtensionAppSurfaces } = await import('./app-surface-host');
+const installedAppSurfaces = createExtensionAppSurfaces(binding);
 const from = { kind: 'program', pageId: -913, extensionId: 'decoration-app', callingSession: 'task-a',
   signal: new AbortController().signal, hear: vi.fn() } as unknown as BridgeCaller;
 type Window = { options: Record<string, unknown>; setIgnoreMouseEvents: ReturnType<typeof vi.fn>; setFocusable: ReturnType<typeof vi.fn>;
@@ -37,7 +37,7 @@ type Window = { options: Record<string, unknown>; setIgnoreMouseEvents: ReturnTy
   webContents: EventEmitter; visible: boolean };
 beforeEach(() => { state.windows.length = 0; state.failPassthrough = false; vi.clearAllMocks(); });
 afterEach(async () => { await closeProgramResources(-913); });
-const open = () => extensionAppSurfaces.open(from, { entry: 'cursor.html', bounds: { x: 0, y: 0, width: 100, height: 100 }, decorative: true });
+const open = () => installedAppSurfaces.open(from, { entry: 'cursor.html', bounds: { x: 0, y: 0, width: 100, height: 100 }, decorative: true });
 
 it('sets native passthrough and a trusted immutable binding before any App script loads', async () => {
   expect(open()).toMatchObject({ shown: false });

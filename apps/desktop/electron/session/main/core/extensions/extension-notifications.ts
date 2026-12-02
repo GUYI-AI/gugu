@@ -5,8 +5,8 @@ import { sessionHostLocale } from '@main/core/host-locale';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { extensionTabKind, type ExtensionManifest } from '@shared/extensions/manifest';
 
-interface ExtensionNotifierDeps {
-  manifestOf(extensionId: string): ExtensionManifest;
+interface AppNotifierDeps {
+  manifestOf(appId: string): ExtensionManifest;
   /** The interface language: the App's name in the title is the one its manifest gives there. */
   locale(): string;
   /** Settings → Notifications, the same two switches agent banners obey. */
@@ -27,7 +27,7 @@ interface ExtensionNotifierDeps {
       | { file: BannerFile },
   ): Promise<void>;
   /** The click, to the background page and to the App's pages where it opened (null: the background page alone). */
-  deliver(extensionId: string, event: ExtensionHostEvent, opened: AppPlace | { session: string } | 'own' | null): void;
+  deliver(appId: string, event: ExtensionHostEvent, opened: AppPlace | { session: string } | 'own' | null): void;
   onError(message: string, error: unknown): void;
   now(): number;
 }
@@ -39,16 +39,16 @@ interface ExtensionNotifierDeps {
 /** A file a banner's click opens: a chat's, or a session's working copy's (a project's has no place a banner opens it). */
 type BannerFile = AppFileRef & { id: string };
 
-const EXTENSION_NOTIFICATIONS_PER_MINUTE = 10;
+const APP_NOTIFICATIONS_PER_MINUTE = 10;
 const recent = new Map<string, number[]>();
 
 /** One sliding window for each App or the agent device-action source. */
 function admitBanner(source: string, now: number): void {
   const window = (recent.get(source) ?? []).filter((at) => now - at < 60_000);
-  if (window.length >= EXTENSION_NOTIFICATIONS_PER_MINUTE) {
+  if (window.length >= APP_NOTIFICATIONS_PER_MINUTE) {
     recent.set(source, window);
     throw new Error(
-      `too many banners: at most ${EXTENSION_NOTIFICATIONS_PER_MINUTE} a minute — use a tag to update one instead of posting new ones`,
+      `too many banners: at most ${APP_NOTIFICATIONS_PER_MINUTE} a minute — use a tag to update one instead of posting new ones`,
     );
   }
   window.push(now);
@@ -97,7 +97,7 @@ function parseOpen(manifest: ExtensionManifest, raw: unknown): BannerOpen | null
   return { session: id, tab };
 }
 
-function createExtensionNotifier(deps: ExtensionNotifierDeps) {
+function createAppNotifier(deps: AppNotifierDeps) {
   const byTag = new Map<string, { close(): void }>();
 
   function parse(manifest: ExtensionManifest, raw: Record<string, unknown>) {
@@ -209,7 +209,7 @@ function showSystemBanner(
   log: Pick<typeof import('@main/lib/logger').log, 'info' | 'warn'>,
   source: 'extension' | 'device',
   { title, body, silent, onClick }: { title: string; body: string; silent: boolean; onClick?: () => void },
-): ReturnType<ExtensionNotifierDeps['show']> {
+): ReturnType<AppNotifierDeps['show']> {
   const banner = new Notification({ title, body, silent });
   live.add(banner);
   const release = () => live.delete(banner);
@@ -233,15 +233,15 @@ function showSystemBanner(
   return { shown, close: () => { release(); banner.close(); } };
 }
 
-let notifier: ReturnType<typeof createExtensionNotifier> | null = null;
+let notifier: ReturnType<typeof createAppNotifier> | null = null;
 
 /** The live path: the bridge's `notify` verb lands here. */
-export async function showExtensionNotification(
+export async function showAppNotification(
   input: { extensionId: string; request: Record<string, unknown> },
-  deliver: ExtensionNotifierDeps['deliver'],
+  deliver: AppNotifierDeps['deliver'],
 ): Promise<{ shown: true }> {
   if (!notifier) {
-    const [{ extensionsService }, { appSettingsService }, { focusAppFromNotification }, orchestration, { log }, { agentSessionContext }, { actInWindow }, files, { systemNotificationsUsable }] =
+    const [{ appsService: extensionsService }, { appSettingsService }, { focusAppFromNotification }, orchestration, { log }, { agentSessionContext }, { actInWindow }, files, { systemNotificationsUsable }] =
       await Promise.all([
         import('./extensions-root'),
         import('@main/core/settings/settings-service'),
@@ -258,7 +258,7 @@ export async function showExtensionNotification(
       if (!projectId) throw new Error(`No session ${sessionId} on this computer`);
       return projectId;
     };
-    notifier = createExtensionNotifier({
+    notifier = createAppNotifier({
       manifestOf: (id) => extensionsService().get(id).manifest,
       locale: sessionHostLocale,
       notificationSettings: async () => {
@@ -272,7 +272,7 @@ export async function showExtensionNotification(
       },
       open: async (target) => {
         if ('session' in target) {
-          await orchestration.revealExtensionTabInSession({ projectId: await projectOf(target.session), sessionId: target.session, tabKind: target.tabKind });
+          await orchestration.revealAppTabInSession({ projectId: await projectOf(target.session), sessionId: target.session, tabKind: target.tabKind });
         } else if ('chat' in target) {
           await actInWindow({ kind: 'openApp', extensionId: target.extensionId, chatId: target.chat });
         } else if ('own' in target) {

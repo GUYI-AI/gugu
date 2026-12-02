@@ -46,13 +46,13 @@ vi.mock('@renderer/features/sessions/session-tab-registry', () => ({
   },
 }));
 vi.mock('./extension-tab-provider', () => ({
-  createExtensionTabProvider: (extensionId: string, tabName: string) => ({ kind: `${extensionId}.${tabName}` }),
+  createAppTabProvider: (appId: string, tabName: string) => ({ kind: `${appId}.${tabName}` }),
 }));
 
-const { createRemoteExtensionsHost, LOCAL_EXTENSIONS_HOST } = await import('./extensions-host');
-const { setExtensionEnabled } = await import('./set-extension-enabled');
-const { installedExtensions, peekInstalledApps } = await import('./installed-extensions');
-const { resyncInstalledExtensionTabs } = await import('./register-extension-tabs');
+const { createRemoteAppsHost: createRemoteExtensionsHost, LOCAL_APPS_HOST: LOCAL_EXTENSIONS_HOST } = await import('./extensions-host');
+const { setAppEnabled: setExtensionEnabled } = await import('./set-extension-enabled');
+const { installedApps: installedExtensions, peekInstalledApps } = await import('./installed-extensions');
+const { resyncInstalledAppTabs: resyncInstalledExtensionTabs } = await import('./register-extension-tabs');
 
 function manifest(id: string) {
   return ({ id, name: id, version: '1.0.0', contributes: { tabs: [{ name: 'main', title: 'Main' }] } }) as never;

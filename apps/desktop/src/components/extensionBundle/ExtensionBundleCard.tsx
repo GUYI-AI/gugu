@@ -4,7 +4,7 @@ import { observer } from 'mobx-react-lite'
 import { useEffect, useState } from 'react'
 import { ChevronDown, Shield } from '@/lib/icons'
 import { formatAttachmentSize, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
-import { extensionMonogram, localizedManifestText } from '@shared/extensions/catalog'
+import { appMonogram, localizedManifestText } from '@shared/extensions/catalog'
 import { cardOffer, newestPackageOf } from '@shared/extensions/app-card-state'
 import { compareExtensionVersions, opensInChats } from '@shared/extensions/manifest'
 import { describePermissions } from '@/session/renderer/features/extensions/extension-consent'
@@ -33,7 +33,7 @@ import { Progress } from '../ui/Progress'
 import { ConsentLines } from './ConsentDetails'
 import { installedHereLine, refusedLine } from './installedHere'
 import { installPackageOf, packageKey, type PackageCard } from './sharedPackages'
-import { extensionPackageSummary, noteKeptCopy, packageProgress, showPackage, shownPackages } from './packageReplicas'
+import { appPackageSummary, noteKeptCopy, packageProgress, showPackage, shownPackages } from './packageReplicas'
 import { useReplica } from '../../lib/replica'
 import { useSelect } from '../../lib/selectStore'
 import type { HandedConsent } from '@/session/shared/extensions/install-consent-flow'
@@ -115,7 +115,7 @@ function PackageReading({ card, muted }: { card: PackageCard; muted: string }) {
 }
 
 /** An extension package (`.guguext`) in a chat, drawn from its own manifest (#6646). */
-export const ExtensionBundleCard = observer(function ExtensionBundleCard({ meta, card, isMine, senderName, chatId }: {
+export const AppBundleCard = observer(function AppBundleCard({ meta, card, isMine, senderName, chatId }: {
   meta: Pick<ParsedAttachment, 'fileName' | 'sizeBytes' | 'fileMetadata'>
   card: PackageCard
   isMine: boolean
@@ -126,7 +126,7 @@ export const ExtensionBundleCard = observer(function ExtensionBundleCard({ meta,
   const key = packageKey(card)
   // The message's record of the bytes, noted before the read is asked: a copy this device keeps is read from disk.
   noteKeptCopy(key, meta.fileMetadata?.status === 'ready' ? meta.fileMetadata.revision.sha256 : null)
-  const reading = useReplica(extensionPackageSummary, [card.source])
+  const reading = useReplica(appPackageSummary, [card.source])
   const summary = reading.state === 'value' ? reading.value : null
   // On screen, it counts among the packages an older card of the same App points to (摩擦单 F21).
   // eslint-disable-next-line react-hooks/exhaustive-deps -- key is the card's identity
@@ -292,7 +292,7 @@ export const ExtensionBundleCard = observer(function ExtensionBundleCard({ meta,
     >
       <div className="flex min-w-0 items-center gap-3">
         <span aria-hidden className={`grid size-8 shrink-0 place-items-center rounded-[var(--radius-document)] border border-[var(--border)] font-mono text-[var(--font-body)] ${strong} ${summary ? '' : 'animate-pulse bg-[var(--hover)] motion-reduce:animate-none'}`}>
-          {name ? extensionMonogram(name) : summary ? '?' : null}
+          {name ? appMonogram(name) : summary ? '?' : null}
         </span>
         <div className="flex min-w-0 flex-col gap-1">
           <span className={`truncate text-[var(--font-body)] font-semibold ${strong}`}>

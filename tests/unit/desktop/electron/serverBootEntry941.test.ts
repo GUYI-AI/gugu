@@ -54,7 +54,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   const closeCheckPages = vi.fn()
   const forgetSessionStatus = vi.fn()
   const noteAgentEvent = vi.fn()
-  const notifyExtensionAgentsChanged = vi.fn()
+  const notifyAppAgentsChanged = vi.fn()
   const checkpoint = vi.fn(async () => {})
   const agentHooks: Array<(event: { type: string; sessionId: string }) => void> = []
   const statusHooks: Array<(event: unknown) => void> = []
@@ -119,7 +119,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     '@main/core/acp/emdash-platform-injector': { checkpointEmdashPlatformSession: checkpoint },
     '@main/core/extensions/extension-check': { closeCheckPages },
     '@main/core/extensions/extension-agents': { heardAgentEvent: noteAgentEvent },
-    '@main/core/extensions/extension-bridge': { notifyExtensionAgentsChanged },
+    '@main/core/extensions/extension-bridge': { notifyExtensionAgentsChanged: notifyAppAgentsChanged },
     '@main/core/agent-hooks/agent-hook-service': { agentHookService: new Proxy({
       on: (_name: string, callback: (event: { type: string; sessionId: string }) => void) => { agentHooks.push(callback); return () => {} },
     }, { get: (target, key) => key === 'on' ? target.on : stub[key as string] }) },
@@ -198,7 +198,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     await presenceProbe?.inspect?.(registered, delivery)
     await booting
     return { paneRelay, sessions, registered, statusHooks, sessionHooks, rows, states, pending, lifeRows,
-      closeCheckPages, forgetSessionStatus, noteAgentEvent, notifyExtensionAgentsChanged, checkpoint, agentHooks,
+      closeCheckPages, forgetSessionStatus, noteAgentEvent, notifyExtensionAgentsChanged: notifyAppAgentsChanged, checkpoint, agentHooks,
       onSessionsGone: module.exports.onSessionsGone,
       activity: module.exports.sessionpageVersionSwitchActivity, readFailures: module.exports.sessionpageBootFailures,
       failures: module.exports.sessionpageBootFailures(), readFacts: module.exports.emdashSessionpageSessionFacts,

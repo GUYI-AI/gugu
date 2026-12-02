@@ -1,7 +1,7 @@
 import type { AppWhere, PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
 
 /** Where a page is aimed (`AppWhere`), in which tab, for which file. */
-export interface ExtensionGuestTarget extends AppWhere {
+export interface AppGuestTarget extends AppWhere {
   resourceChat?: string;
   opening?: PreparedChatFile;
   tabId: string;
@@ -16,12 +16,12 @@ export interface ExtensionGuestTarget extends AppWhere {
 }
 
 type Reply = { success: boolean; error?: string };
-type Dispatch = (webContentsId: number, target: ExtensionGuestTarget) => Promise<Reply>;
+type Dispatch = (webContentsId: number, target: AppGuestTarget) => Promise<Reply>;
 
 /** A DOM webview may outlive its guest. Binding state belongs to the guest id,
  * and a previous guest's asynchronous reply must never mark its replacement bound. */
-export class ExtensionGuestBinding {
-  private guest: { webContentsId: number; target: ExtensionGuestTarget | null; tail: Promise<unknown> } | null = null;
+export class AppGuestBinding {
+  private guest: { webContentsId: number; target: AppGuestTarget | null; tail: Promise<unknown> } | null = null;
 
   constructor(private readonly dispatch: { bind: Dispatch; retarget: Dispatch }) {}
 
@@ -38,7 +38,7 @@ export class ExtensionGuestBinding {
     return this.guest?.target ? this.guest.webContentsId : null;
   }
 
-  aim(target: ExtensionGuestTarget): Promise<(Reply & { webContentsId: number }) | null> {
+  aim(target: AppGuestTarget): Promise<(Reply & { webContentsId: number }) | null> {
     const guest = this.guest;
     if (!guest) return Promise.resolve(null);
     // The same guest's first bind and later moves must land in order. Other
@@ -60,6 +60,6 @@ export class ExtensionGuestBinding {
 }
 
 /** The guest already shows this target: nothing to send. */
-function sameTarget(previous: ExtensionGuestTarget, target: ExtensionGuestTarget): boolean {
+function sameTarget(previous: AppGuestTarget, target: AppGuestTarget): boolean {
   return previous.tabId === target.tabId && previous.workspace === target.workspace && previous.conversation === target.conversation && previous.itemId === target.itemId && previous.snapshot === target.snapshot && previous.filePath === target.filePath && previous.viewState === target.viewState && previous.navigation?.canBack === target.navigation?.canBack && previous.navigation?.canForward === target.navigation?.canForward && previous.navigation?.backToConversation === target.navigation?.backToConversation && JSON.stringify(previous.widget) === JSON.stringify(target.widget);
 }

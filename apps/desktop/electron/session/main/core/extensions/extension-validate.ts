@@ -4,7 +4,7 @@ import { bundleProblems, type BundleEntry } from '@shared/extensions/bundle-chec
 import { ExtensionManifestError, isConfinedToolProgram, type ExtensionManifest } from '@shared/extensions/manifest';
 import { BUNDLE_SKIP_NAMES } from '@shared/extensions/market';
 import { STORE_DIR } from '@shared/extensions/app-listing';
-import type { ExtensionsService, InspectedExtension } from './extensions-service';
+import type { AppsService, InspectedApp } from './extensions-service';
 
 /**
  * 不安装,只判一个扩展包目录(#6612):包过不过得了安装与市场的那几道确定性检查。打包、解包都先跑它。
@@ -13,18 +13,18 @@ import type { ExtensionsService, InspectedExtension } from './extensions-service
  * `inspectDirectory`,条目数 / 体积 / 路径归市场那几个常量。
  */
 
-export interface ExtensionBundleReport {
+export interface AppBundleReport {
   ok: boolean;
   problems: string[];
-  inspected: InspectedExtension | null;
+  inspected: InspectedApp | null;
 }
 
-export function validateExtensionBundle(
-  service: Pick<ExtensionsService, 'inspectDirectory'>,
+export function validateAppBundle(
+  service: Pick<AppsService, 'inspectDirectory'>,
   sourceDir: string
-): ExtensionBundleReport {
+): AppBundleReport {
   const root = path.resolve(sourceDir);
-  let inspected: InspectedExtension | null = null;
+  let inspected: InspectedApp | null = null;
   const problems: string[] = [];
   try {
     inspected = service.inspectDirectory(root);

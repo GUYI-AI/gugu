@@ -9,7 +9,7 @@ import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { parseExtensionManifest } from '@shared/extensions/manifest';
 import type { MarketListItem } from '@shared/extensions/market';
 import { MarketDetailDialog } from './market-detail-dialog';
-import { MarketExtensionDevices } from './market-detail-extension-devices';
+import { MarketAppDevices } from './market-detail-extension-devices';
 import { queryClient as replicaClient } from '@/lib/replica';
 
 const mocks = vi.hoisted(() => {
@@ -40,7 +40,7 @@ vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({
 vi.mock('@renderer/features/library/library-host', () => ({
   machineLibraryHost: ({ deviceId }: { deviceId: string }) => ({ extensions: { key: `remote:${deviceId}`, api: mocks.apiOf(`remote:${deviceId}`), store: mocks.store } }),
 }));
-vi.mock('../extensions-api', async (importOriginal) => ({ ...await importOriginal<typeof import('../extensions-api')>(), extensionsApiOf: mocks.apiOf }));
+vi.mock('../extensions-api', async (importOriginal) => ({ ...await importOriginal<typeof import('../extensions-api')>(), appsApiOf: mocks.apiOf }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: mocks.toast }));
 
 const manifest = parseExtensionManifest({
@@ -68,7 +68,7 @@ describe('actions for other devices in Marketplace details', () => {
       <QueryClientProvider client={client}>
         <SessionLocalizationProvider>
           <MarketDetailDialog onClose={() => root.render(null)}>
-            <MarketExtensionDevices item={item} />
+            <MarketAppDevices item={item} />
           </MarketDetailDialog>
         </SessionLocalizationProvider>
       </QueryClientProvider>

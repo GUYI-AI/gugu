@@ -10,8 +10,8 @@ import { describe, expect, it, vi } from 'vitest';
 const reported = vi.hoisted(() => [] as unknown[][]);
 const nativeNavigation = vi.hoisted(() => vi.fn(() => true));
 vi.mock('electron', () => ({ app: { on: () => undefined }, webContents: { getAllWebContents: () => [] } }));
-vi.mock('@main/core/extensions/bridge-preload-path', () => ({ extensionBridgePreloadCandidates: () => [], resolveExtensionBridgePreload: () => null }));
-vi.mock('@main/core/extensions/extension-session', () => ({ extensionIdForSession: () => 'board', configuredExtensionIds: () => new Set(['board']) }));
+vi.mock('@main/core/extensions/bridge-preload-path', () => ({ appBridgePreloadCandidates: () => [], resolveAppBridgePreload: () => null }));
+vi.mock('@main/core/extensions/extension-session', () => ({ appIdForSession: () => 'board', configuredAppIds: () => new Set(['board']) }));
 vi.mock('@main/core/extensions/extension-bridge', () => ({ reportBlockedNavigation: (...args: unknown[]) => void reported.push(args), forwardSurfaceNavigation: nativeNavigation }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: () => undefined, error: () => undefined, info: () => undefined } }));
 vi.mock('@main/core/browser/browser-webcontents-registry', () => ({ browserWebContentsRegistry: {

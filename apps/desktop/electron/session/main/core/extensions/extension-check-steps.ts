@@ -1,14 +1,14 @@
 import type { CheckReadings } from '@shared/extensions/bridge-protocol';
 import {
-  EXTENSION_SNAPSHOT_MAX_BYTES,
-  EXTENSION_STEP_WAIT_MS,
-  isExtensionStepKey,
-  type ExtensionStepKey,
-  type ExtensionCheckReport,
-  type ExtensionPicture,
-  type ExtensionStepRequest,
-  type ExtensionStepResult,
-  type ExtensionStepTarget,
+  APP_SNAPSHOT_MAX_BYTES,
+  APP_STEP_WAIT_MS,
+  isAppStepKey,
+  type AppStepKey,
+  type AppCheckReport,
+  type AppPicture,
+  type AppStepRequest,
+  type AppStepResult,
+  type AppStepTarget,
 } from '@shared/extensions/extension-check';
 
 /**
@@ -47,7 +47,7 @@ const norm = (text: string) => text.replace(/\s+/g, ' ').trim();
 const nameOf = (node: AXNode) => norm(String(node.name?.value ?? ''));
 const said = (node: AXNode) => `${roleOf(node)}${nameOf(node) ? ` ${JSON.stringify(nameOf(node))}` : ''}`;
 const property = (node: AXNode, name: string) => node.properties?.find((p) => p.name === name)?.value?.value;
-const targetWords = (target: ExtensionStepTarget) =>
+const targetWords = (target: AppStepTarget) =>
   `${target.role}${target.name !== undefined ? ` ${JSON.stringify(target.name)}` : ''}${target.within ? ` within ${JSON.stringify(target.within)}` : ''}`;
 
 export class AXTree {
@@ -114,7 +114,7 @@ function candidatesOf(tree: AXTree, nodes: AXNode[]): string[] {
 type Located = { node: AXNode } | { error: string; candidates: string[]; matched: number };
 
 /** The one node a target names (inside the one its `within` names), or why not exactly one, with the candidates. */
-export function locate(tree: AXTree, target: ExtensionStepTarget): Located {
+export function locate(tree: AXTree, target: AppStepTarget): Located {
   const one = (pool: AXNode[], query: { role: string; name?: string; text?: string }, what: string): Located => {
     const { found, ofRole } = matching(tree, pool, query);
     if (found.length === 1) return { node: found[0]! };
@@ -161,8 +161,8 @@ export function ariaSnapshot(nodes: AXNode[]): string {
   if (root) walk(root, 0, '');
   const shown = lines.map((line) => (line.length > LINE_MAX_CHARS ? `${line.slice(0, LINE_MAX_CHARS)}…` : line));
   let bytes = 0;
-  const cut = shown.findIndex((line) => (bytes += Buffer.byteLength(line) + 1) > EXTENSION_SNAPSHOT_MAX_BYTES - 80);
-  return cut < 0 ? shown.join('\n') : [...shown.slice(0, cut), `- … ${shown.length - cut} more lines (the snapshot stops at ${EXTENSION_SNAPSHOT_MAX_BYTES / 1024} KB)`].join('\n');
+  const cut = shown.findIndex((line) => (bytes += Buffer.byteLength(line) + 1) > APP_SNAPSHOT_MAX_BYTES - 80);
+  return cut < 0 ? shown.join('\n') : [...shown.slice(0, cut), `- … ${shown.length - cut} more lines (the snapshot stops at ${APP_SNAPSHOT_MAX_BYTES / 1024} KB)`].join('\n');
 }
 
 /** What the steps need of the check: its page over CDP, its settling, what it has said and done, a picture. */
@@ -172,8 +172,8 @@ export interface StepHost {
   evaluate(code: string): Promise<unknown>;
   /** False: the page stopped answering (its main thread stuck). */
   settle(ms: number): Promise<boolean>;
-  said(): { errors: ExtensionCheckReport['errors']; console: ExtensionCheckReport['console']; readings: CheckReadings | null };
-  picture(label: string): Promise<ExtensionPicture | null>;
+  said(): { errors: AppCheckReport['errors']; console: AppCheckReport['console']; readings: CheckReadings | null };
+  picture(label: string): Promise<AppPicture | null>;
   /** The phone: a tap, not a click. */
   touch: boolean;
   deadline: number;
@@ -206,7 +206,7 @@ export function byDeadline<T>(work: Promise<T>, deadline: number, late: string):
 async function waitUntil<T>(host: StepHost, look: () => Promise<T | undefined>, late: (waited: string) => StepFailure): Promise<T> {
   const started = Date.now();
   // Never past the steps' time: a wait the deadline cut short says how long it waited.
-  const until = Math.min(host.deadline, started + EXTENSION_STEP_WAIT_MS);
+  const until = Math.min(host.deadline, started + APP_STEP_WAIT_MS);
   for (;;) {
     const got = await look();
     if (got !== undefined) return got;
@@ -216,7 +216,7 @@ async function waitUntil<T>(host: StepHost, look: () => Promise<T | undefined>, 
 }
 
 /** The node a target names; more than one is the strict refusal at once, none after the wait. */
-async function findOne(host: StepHost, target: ExtensionStepTarget, late?: (waited: string) => string): Promise<AXNode> {
+async function findOne(host: StepHost, target: AppStepTarget, late?: (waited: string) => string): Promise<AXNode> {
   let missed = { error: '', candidates: [] as string[] };
   return waitUntil(
     host,
@@ -253,7 +253,7 @@ async function press(host: StepHost, node: AXNode): Promise<void> {
 }
 
 /** Each key a `press` step has: its key code, and the text a key that types gives (Enter: a form's input submits it). */
-const KEYS: Record<ExtensionStepKey, { code: number; text?: string }> = {
+const KEYS: Record<AppStepKey, { code: number; text?: string }> = {
   Enter: { code: 13, text: '\r' },
   Escape: { code: 27 },
   Tab: { code: 9 },
@@ -265,14 +265,14 @@ const KEYS: Record<ExtensionStepKey, { code: number; text?: string }> = {
 };
 
 /** A key on what has the focus, down and up, as a person's: `rawKeyDown` for one that types nothing. */
-async function key(host: StepHost, name: ExtensionStepKey): Promise<void> {
+async function key(host: StepHost, name: AppStepKey): Promise<void> {
   const { code, text } = KEYS[name];
   const down = text ? { type: 'keyDown', text } : { type: 'rawKeyDown' };
   for (const event of [down, { type: 'keyUp' }]) await host.cdp('Input.dispatchKeyEvent', { ...event, key: name, code: name, windowsVirtualKeyCode: code });
 }
 
 /** What one step does, and says it did. */
-async function act(host: StepHost, step: ExtensionStepRequest): Promise<string> {
+async function act(host: StepHost, step: AppStepRequest): Promise<string> {
   if ('click' in step) {
     await press(host, await findOne(host, step.click));
     return `${host.touch ? 'tapped' : 'clicked'} ${targetWords(step.click)}`;
@@ -290,7 +290,7 @@ async function act(host: StepHost, step: ExtensionStepRequest): Promise<string> 
   }
   if ('press' in step) {
     // Refused before the steps ran (app_check); said here too for any other caller.
-    if (!isExtensionStepKey(step.press)) throw new StepFailure(`no key "${step.press}"; press takes ${Object.keys(KEYS).join(', ')}`);
+    if (!isAppStepKey(step.press)) throw new StepFailure(`no key "${step.press}"; press takes ${Object.keys(KEYS).join(', ')}`);
     await key(host, step.press);
     return `pressed ${step.press}`;
   }
@@ -312,7 +312,7 @@ async function act(host: StepHost, step: ExtensionStepRequest): Promise<string> 
 }
 
 /** What the page said and handed back during one step: what is new since `before`. */
-function since(before: ReturnType<StepHost['said']>, after: ReturnType<StepHost['said']>): Pick<ExtensionStepResult, 'errors' | 'console' | 'writes' | 'shown'> {
+function since(before: ReturnType<StepHost['said']>, after: ReturnType<StepHost['said']>): Pick<AppStepResult, 'errors' | 'console' | 'writes' | 'shown'> {
   const errors = after.errors.slice(before.errors.length);
   const logged = after.console.slice(before.console.length);
   const writes = (after.readings?.writes ?? 0) - (before.readings?.writes ?? 0);
@@ -326,9 +326,9 @@ function since(before: ReturnType<StepHost['said']>, after: ReturnType<StepHost[
 }
 
 /** The steps in order, each settled before the next; the first that fails stops them, the rest are not run. */
-export async function runSteps(steps: readonly ExtensionStepRequest[], host: StepHost): Promise<{ results: ExtensionStepResult[]; pictures: ExtensionPicture[] }> {
-  const results: ExtensionStepResult[] = [];
-  const pictures: ExtensionPicture[] = [];
+export async function runSteps(steps: readonly AppStepRequest[], host: StepHost): Promise<{ results: AppStepResult[]; pictures: AppPicture[] }> {
+  const results: AppStepResult[] = [];
+  const pictures: AppPicture[] = [];
   let stopped: string | null = null;
   for (const [index, step] of steps.entries()) {
     const number = index + 1;
@@ -338,7 +338,7 @@ export async function runSteps(steps: readonly ExtensionStepRequest[], host: Ste
       continue;
     }
     const before = host.said();
-    let result: ExtensionStepResult;
+    let result: AppStepResult;
     try {
       // A poll past the deadline: a step's own waits end at it and say so; this is for work that never ends.
       const did = await byDeadline(act(host, step), host.deadline + POLL_MS, 'it did not finish within the steps\' time');

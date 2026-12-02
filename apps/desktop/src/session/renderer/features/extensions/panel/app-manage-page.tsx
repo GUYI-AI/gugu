@@ -11,37 +11,37 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@renderer/l
 import { InfoTooltip } from '@renderer/lib/ui/info-tooltip';
 import { Switch } from '@renderer/lib/ui/switch';
 import { cn } from '@renderer/utils/utils';
-import type { ExtensionAgentStatus } from '@shared/extensions/agent-status';
+import type { AppAgentStatus } from '@shared/extensions/agent-status';
 import { givesAgentTools } from '@shared/extensions/app-places';
 import type { AppSettings } from '@shared/extensions/app-settings';
 import { declaredPermissions, localizedManifestText, localizedTabText, permissionSide, type DeclaredPermission } from '@shared/extensions/catalog';
 import { claimedSuffixes, isOwnPage, type ExtensionManifest } from '@shared/extensions/manifest';
 import type { MarketVersionHistoryEntry, MarketSourceRef } from '@shared/extensions/market';
-import type { ExtensionOrigin } from '@shared/extensions/upgrade';
+import type { AppOrigin } from '@shared/extensions/upgrade';
 import type { ResourceContext } from '@shared/resource-actions';
 import { AppSettingsForm } from '../app-settings-form';
 import { useReplica } from '@/lib/replica';
 import { Unknown } from '@/components/ui/Unknown';
 import { RefreshFailed } from '@/components/ui/RefreshFailed';
 import { ReadingSlot } from '@/components/ui/ReadingSlot';
-import { extensionAgentSkills, extensionAgentTools, extensionDataBytes, marketVersionHistory } from '../market-replicas';
+import { appAgentSkills, appAgentTools, appDataBytes, marketVersionHistory } from '../market-replicas';
 import { describeCapability, programDetails, type SessionTranslate } from '../extension-consent';
-import type { ExtensionsApi } from '../extensions-host';
-import type { ExtensionDisclosureLevel } from '../installed-extensions';
+import type { AppsApi } from '../extensions-host';
+import type { AppDisclosureLevel } from '../installed-extensions';
 import { AppGivenSection } from './app-given-section';
 import { AppLifecycleButton, type AppLifecycle } from './app-lifecycle-button';
 import { AppMoreMenu } from './app-more-menu';
 import { PermissionIcon, formatSize, listOf } from './app-product-page';
 import { AppVariantList, type AppVariantRow } from './app-variant-list';
 import { VersionHistorySection } from './app-version-history';
-import { ExtensionMonogram } from './extension-monogram';
-import type { ExtensionPendingAction } from './extension-pending';
+import { AppMonogram } from './extension-monogram';
+import type { AppPendingAction } from './extension-pending';
 import { AppUnreadBindingSection, type UnreadBindingApi } from './app-unread-binding-section';
 import { AppCredentialRows } from './app-credential-rows';
 import { InstalledRowNoticeLine, programFailureText, type InstalledRowNotice } from './installed-extension-row';
 
 type ManagePageApi = Partial<UnreadBindingApi> & { marketHistory: (args: { extensionId: string }) => Promise<{ success: boolean; data?: MarketVersionHistoryEntry[]; error?: string }> } &
-  Partial<Pick<ExtensionsApi, 'agentTools' | 'agentSkills' | 'appData'>>;
+  Partial<Pick<AppsApi, 'agentTools' | 'agentSkills' | 'appData'>>;
 
 interface AppManagePageProps {
   manifest: ExtensionManifest;
@@ -54,7 +54,7 @@ interface AppManagePageProps {
   onOpen?: () => void;
   focusHeading?: boolean;
   lifecycle: AppLifecycle;
-  pending?: ExtensionPendingAction;
+  pending?: AppPendingAction;
   pendingPercent?: number;
   locale: string;
   translate: SessionTranslate;
@@ -63,13 +63,13 @@ interface AppManagePageProps {
   readOnly?: boolean;
   backLabel: string;
   notice?: InstalledRowNotice;
-  origin?: ExtensionOrigin;
+  origin?: AppOrigin;
   variants?: { active: string; variants: readonly AppVariantRow[] };
   revoked?: readonly string[];
   pendingPermissions?: readonly string[];
-  agentStatus?: ExtensionAgentStatus;
-  disclosure?: ExtensionDisclosureLevel;
-  givenApi?: Pick<ExtensionsApi, 'appPlaces' | 'changeAppPlaces'>;
+  agentStatus?: AppAgentStatus;
+  disclosure?: AppDisclosureLevel;
+  givenApi?: Pick<AppsApi, 'appPlaces' | 'changeAppPlaces'>;
   docked?: boolean;
   /** This install's pages the person turned off (`setTabHidden`). */
   hiddenTabs?: readonly string[];
@@ -94,8 +94,8 @@ interface AppManagePageProps {
   /** Opens one of the App's own pages: where `settingsTab` goes. */
   onOpenTab?: (tab: string) => void;
   onTogglePermission?: (permission: string, granted: boolean) => void;
-  onDisclosureChange?: (level: ExtensionDisclosureLevel) => void;
-  onBrowseReplacement?: (extensionId: string) => void;
+  onDisclosureChange?: (level: AppDisclosureLevel) => void;
+  onBrowseReplacement?: (appId: string) => void;
   onClearData?: () => void;
   /** Absent when the market has no such App. */
   onViewInMarket?: () => void;
@@ -178,11 +178,11 @@ function useManagePageReads(
   const history = useReplica(marketVersionHistory, historyOpen ? [hostKey, manifest.id] : null);
 
   const toolsLive = enabled && givesAgentTools(manifest) && !revoked.includes('agents:tools');
-  const tools = useReplica(extensionAgentTools, toolsLive && api.agentTools ? [hostKey, manifest.id, manifest.version] : null);
+  const tools = useReplica(appAgentTools, toolsLive && api.agentTools ? [hostKey, manifest.id, manifest.version] : null);
 
-  const skills = useReplica(extensionAgentSkills, manifest.contributes.skills && api.agentSkills ? [hostKey, manifest.id, manifest.version] : null);
+  const skills = useReplica(appAgentSkills, manifest.contributes.skills && api.agentSkills ? [hostKey, manifest.id, manifest.version] : null);
 
-  const dataBytes = useReplica(extensionDataBytes, api.appData ? [hostKey, manifest.id] : null);
+  const dataBytes = useReplica(appDataBytes, api.appData ? [hostKey, manifest.id] : null);
 
   return { historyOpen, setHistoryOpen, history, toolsLive, tools, skills, dataBytes };
 }
@@ -541,7 +541,7 @@ function AppManageHeader({ options, name, headingRef, justUpdated }: {
       </button>
       <ResourceMenu resource={resource ?? { kind: 'app', target: { kind: 'app-detail', extensionId: manifest.id } }}>
         <header className="mg-head">
-          <span className="mk-icon is-56"><ExtensionMonogram name={name} iconDataUrl={iconDataUrl} /></span>
+          <span className="mk-icon is-56"><AppMonogram name={name} iconDataUrl={iconDataUrl} /></span>
           <div className="mg-head-tx">
             <h2 ref={headingRef} tabIndex={-1} title={name}>{name}</h2>
             <p>{[`v${manifest.version}`, machine, origin === 'preinstalled' ? translate('extensions.manageBuiltIn') : enabled ? undefined : translate('extensions.switchedOff')].filter(Boolean).join(metadataSeparator())}</p>

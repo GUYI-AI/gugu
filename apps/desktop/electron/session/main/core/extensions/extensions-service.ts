@@ -15,7 +15,7 @@ import {
   type ExtensionCapability,
   type ExtensionManifest,
 } from '@shared/extensions/manifest';
-import { EXTENSION_ORIGINS, keptRevocations, type ExtensionOrigin } from '@shared/extensions/upgrade';
+import { APP_ORIGINS, keptRevocations, type AppOrigin } from '@shared/extensions/upgrade';
 import { appIdentityOf, appKey, type AppIdentity } from '@shared/extensions/app-identity';
 import { resolveAppSettings, type AppSettings } from '@shared/extensions/app-settings';
 import { requireAppPlatform } from '@shared/extensions/app-platforms';
@@ -24,7 +24,7 @@ import { assertConfinedProgramBundle } from './extension-validate';
 import { z } from 'zod';
 import { BINDING_ACTION_CAPABILITY, readUnreadBindings, unreadBindingKey, type ConversationBindingAction, type StoredUnreadBinding } from '@shared/extensions/unread-binding';
 import { BUNDLE_SKIP_NAMES, type MarketInstallRecord } from '@shared/extensions/market';
-import { appVariantsSchema, type AppVariants, type ExtensionVariant } from '@shared/extensions/variants';
+import { appVariantsSchema, type AppVariants, type AppVariant } from '@shared/extensions/variants';
 import { removeTreeSync } from '@main/core/utils/remove-tree';
 
 /**
@@ -37,7 +37,7 @@ import { removeTreeSync } from '@main/core/utils/remove-tree';
  * singleton is created where the service is first consumed (controller).
  */
 
-export const EXTENSION_MANIFEST_FILENAME = 'manifest.json';
+export const APP_MANIFEST_FILENAME = 'manifest.json';
 
 /** Dot-prefixed so an interrupted install can never be mistaken for inventory. */
 const STAGING_PREFIX = '.staging-';
@@ -102,7 +102,7 @@ const GIVEN_HERE_FILENAME = '.given-here.json';
  */
 const FULL_DISCLOSURE_FILENAME = '.full-disclosure-extensions.json';
 
-export type ExtensionDisclosure = 'full' | 'progressive';
+export type AppDisclosure = 'full' | 'progressive';
 
 /**
  * #6646 (E-05) Where each installed extension came from, as `{ [extensionId]: origin }`. Kept from #6646 on,
@@ -143,7 +143,7 @@ type BindingAuthor = 'person' | { host: string | null };
 const CREDENTIAL_CHOICES_FILENAME = '.credential-choices.json';
 
 /** Who published an App installed from a chat or a folder (`PUBLISHERS_FILENAME`). */
-export interface ExtensionPublisher {
+export interface AppPublisher {
   id: string;
   /** As the identity directory names them; none for a folder's (nothing is read to install a folder). */
   name?: string;
@@ -164,12 +164,12 @@ const OPEN_WITH_KEY = /^(session|chat):(\.[a-z0-9][a-z0-9.+-]*|[a-z0-9_*+-][a-z0
  * reads together: without it, a manifest edited while the confirm dialog is up
  * installs permissions that were never shown to anyone.
  */
-export interface InspectedExtension {
+export interface InspectedApp {
   manifest: ExtensionManifest;
   manifestDigest: string;
 }
 
-export interface InstalledExtension {
+export interface InstalledApp {
   manifest: ExtensionManifest;
   /** Absolute path of the installed bundle directory. */
   rootDir: string;
@@ -178,16 +178,16 @@ export interface InstalledExtension {
 }
 
 /** A directory under the extensions root that is not a valid extension. */
-interface InvalidExtensionDir {
+interface InvalidAppDir {
   dirName: string;
   reason: string;
 }
 
 /** A binding declaration as a selection depends on it: its actions in any order are the same declaration (#1927). */
 /** The stamp kept for `scope`, or a new one when the scope moved or the stamp was forgotten. */
-function stampOf(stamps: Map<string, { scope: string; value: string }>, extensionId: string, scope: string): string {
-  let stamp = stamps.get(extensionId);
-  if (stamp?.scope !== scope) { stamp = { scope, value: randomUUID() }; stamps.set(extensionId, stamp); }
+function stampOf(stamps: Map<string, { scope: string; value: string }>, appId: string, scope: string): string {
+  let stamp = stamps.get(appId);
+  if (stamp?.scope !== scope) { stamp = { scope, value: randomUUID() }; stamps.set(appId, stamp); }
   return stamp.value;
 }
 
@@ -215,7 +215,7 @@ function mergeInstallPermissions(previous: ExtensionManifest['permissions'], man
   };
 }
 
-export class ExtensionsService {
+export class AppsService {
   private readonly variantsFile: JsonFile<Record<string, AppVariants>>;
   private readonly grantsFile: JsonFile<Record<string, NonNullable<ExtensionManifest['permissions']>>>;
   private readonly settingsFile: JsonFile<Record<string, AppSettings>>;
@@ -226,8 +226,8 @@ export class ExtensionsService {
   private readonly hiddenTabsFile: JsonFile<Record<string, string[]>>;
   private readonly autoUpdateOffFile: JsonFile<string[]>;
   private readonly givenHereFile: JsonFile<Record<string, string[]>>;
-  private readonly originsFile: JsonFile<Record<string, ExtensionOrigin>>;
-  private readonly publishersFile: JsonFile<Record<string, ExtensionPublisher>>;
+  private readonly originsFile: JsonFile<Record<string, AppOrigin>>;
+  private readonly publishersFile: JsonFile<Record<string, AppPublisher>>;
   private readonly marketSourcesFile: JsonFile<Record<string, MarketInstallRecord>>;
   private readonly openWithFile: JsonFile<Record<string, string>>;
   private readonly unreadBindingsFile: JsonFile<Record<string, import('@shared/extensions/unread-binding').StoredUnreadBinding>>;
@@ -236,8 +236,8 @@ export class ExtensionsService {
   private readonly unreadAuthorities = new Map<string, { scope: string; value: string }>();
   private readonly surfaceAuthorities = new Map<string, { scope: string; value: string }>();
   /** #1927 (42): who holds a binding's authority past one call (resource subscriptions), told when it may have changed. */
-  private readonly bindingAuthorityListeners = new Set<(extensionId: string) => void>();
-  private readonly readings = new Map<string, { stamps: { file: string; stamp: FileStamp | null }[]; installed: InstalledExtension }>();
+  private readonly bindingAuthorityListeners = new Set<(appId: string) => void>();
+  private readonly readings = new Map<string, { stamps: { file: string; stamp: FileStamp | null }[]; installed: InstalledApp }>();
 
   constructor(private readonly rootDir: string) {
     this.unreadBindingsFile = jsonFile(rootDir, '.conversation-unread-bindings.json', '{}', readUnreadBindings, 0o600);
@@ -248,7 +248,7 @@ export class ExtensionsService {
       (value) => !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every((id: unknown) => typeof id === 'string')), 0o600);
     this.variantsFile = jsonFile(rootDir, '.variants.json', '{}', (value) => Object.assign(Object.create(null) as Record<string, AppVariants>, z.record(z.string(), appVariantsSchema).parse(value)));
     this.grantsFile = jsonFile(rootDir, '.granted-permissions.json', '{}', (value) => z.record(z.string(), z.object({ capabilities: z.array(z.string()), network: z.array(z.string()) })).parse(value) as Record<string, NonNullable<ExtensionManifest['permissions']>>);
-    this.settingsFile = jsonFile(rootDir, SETTINGS_FILENAME, '{}', readExtensionSettings, 0o600);
+    this.settingsFile = jsonFile(rootDir, SETTINGS_FILENAME, '{}', readAppSettings, 0o600);
     this.revocationsFile = jsonFile(rootDir, REVOCATIONS_FILENAME, '{}', readRevocationsJson);
     this.disabledFile = jsonFile(rootDir, DISABLED_FILENAME, '[]', stringList(DISABLED_FILENAME, 'extension ids'));
     this.fullDisclosureFile = jsonFile(rootDir, FULL_DISCLOSURE_FILENAME, '[]', stringList(FULL_DISCLOSURE_FILENAME, 'extension ids'));
@@ -257,11 +257,11 @@ export class ExtensionsService {
     this.autoUpdateOffFile = jsonFile(rootDir, AUTO_UPDATE_OFF_FILENAME, '[]', stringList(AUTO_UPDATE_OFF_FILENAME, 'App ids'));
     this.givenHereFile = jsonFile(rootDir, GIVEN_HERE_FILENAME, '{}', mapOf<string[]>(GIVEN_HERE_FILENAME, 'places',
       (value) => Array.isArray(value) && value.every((place: unknown) => typeof place === 'string')));
-    this.originsFile = jsonFile(rootDir, ORIGINS_FILENAME, '{}', mapOf<ExtensionOrigin>(ORIGINS_FILENAME, 'extension origins',
-      (origin) => (EXTENSION_ORIGINS as readonly unknown[]).includes(origin)));
-    this.publishersFile = jsonFile(rootDir, PUBLISHERS_FILENAME, '{}', mapOf<ExtensionPublisher>(PUBLISHERS_FILENAME, 'extension publishers',
-      (value) => !!value && typeof value === 'object' && typeof (value as ExtensionPublisher).id === 'string' &&
-        ['string', 'undefined'].includes(typeof (value as ExtensionPublisher).name)));
+    this.originsFile = jsonFile(rootDir, ORIGINS_FILENAME, '{}', mapOf<AppOrigin>(ORIGINS_FILENAME, 'extension origins',
+      (origin) => (APP_ORIGINS as readonly unknown[]).includes(origin)));
+    this.publishersFile = jsonFile(rootDir, PUBLISHERS_FILENAME, '{}', mapOf<AppPublisher>(PUBLISHERS_FILENAME, 'extension publishers',
+      (value) => !!value && typeof value === 'object' && typeof (value as AppPublisher).id === 'string' &&
+        ['string', 'undefined'].includes(typeof (value as AppPublisher).name)));
     this.openWithFile = jsonFile(rootDir, OPEN_WITH_FILENAME, '{}', mapOf<string>(OPEN_WITH_FILENAME, 'file kinds to tabs',
       (tabKind) => typeof tabKind === 'string'));
     this.marketSourcesFile = jsonFile(rootDir, MARKET_SOURCES_FILENAME, '{}', mapOf<MarketInstallRecord>(MARKET_SOURCES_FILENAME, 'market sources',
@@ -270,12 +270,12 @@ export class ExtensionsService {
   }
 
   /** Host-only scope. A handle is a reference, never a bearer credential. */
-  conversationUnreadBinding(ownerId: string, extensionId: string, name: string): StoredUnreadBinding | null {
-    const declaration = this.get(extensionId).manifest.permissions?.bindings?.[0];
-    if (!this.isEnabled(extensionId) || !this.hasCapability(extensionId, 'chat:unread') || declaration?.name !== name) {
+  conversationUnreadBinding(ownerId: string, appId: string, name: string): StoredUnreadBinding | null {
+    const declaration = this.get(appId).manifest.permissions?.bindings?.[0];
+    if (!this.isEnabled(appId) || !this.hasCapability(appId, 'chat:unread') || declaration?.name !== name) {
       throw Object.assign(new Error('This App has no unread grant for this binding'), { code: 'denied' });
     }
-    const identity = this.identityOf(extensionId);
+    const identity = this.identityOf(appId);
     if (!identity) throw Object.assign(new Error('The installed App has no verified publisher'), { code: 'denied' });
     const key = unreadBindingKey(ownerId, appKey(identity));
     const stored = this.unreadBindingsFile.read();
@@ -288,13 +288,13 @@ export class ExtensionsService {
    * still granted (`chat:files`, `chat:draft`, `chat:surface`) on top of everything the unread grant needs. Refused
    * otherwise, as that is.
    */
-  conversationBinding(ownerId: string, extensionId: string, name: string, action: Exclude<ConversationBindingAction, 'unread'>): StoredUnreadBinding | null {
-    if (!this.isInstalled(extensionId)) throw Object.assign(new Error('This App is not installed'), { code: 'denied' });
-    const declaration = this.get(extensionId).manifest.permissions?.bindings?.[0];
-    if (!declaration?.actions.includes(action) || !this.hasCapability(extensionId, BINDING_ACTION_CAPABILITY[action])) {
+  conversationBinding(ownerId: string, appId: string, name: string, action: Exclude<ConversationBindingAction, 'unread'>): StoredUnreadBinding | null {
+    if (!this.isInstalled(appId)) throw Object.assign(new Error('This App is not installed'), { code: 'denied' });
+    const declaration = this.get(appId).manifest.permissions?.bindings?.[0];
+    if (!declaration?.actions.includes(action) || !this.hasCapability(appId, BINDING_ACTION_CAPABILITY[action])) {
       throw Object.assign(new Error(`This App has no "${action}" grant for this binding`), { code: 'denied' });
     }
-    return this.conversationUnreadBinding(ownerId, extensionId, name);
+    return this.conversationUnreadBinding(ownerId, appId, name);
   }
 
   /**
@@ -302,26 +302,26 @@ export class ExtensionsService {
    * or the chosen conversation — after the change is written. The listener checks again what it holds; it is told, never
    * trusted with what changed.
    */
-  onBindingAuthorityChanged(listener: (extensionId: string) => void): () => void {
+  onBindingAuthorityChanged(listener: (appId: string) => void): () => void {
     this.bindingAuthorityListeners.add(listener);
     return () => { this.bindingAuthorityListeners.delete(listener); };
   }
 
-  private bindingAuthorityChanged(extensionId: string): void {
-    queueMicrotask(() => { for (const listener of this.bindingAuthorityListeners) listener(extensionId); });
+  private bindingAuthorityChanged(appId: string): void {
+    queueMicrotask(() => { for (const listener of this.bindingAuthorityListeners) listener(appId); });
   }
 
   /** What the App's binding may do now: its declared actions whose capability is still granted. */
-  conversationBindingActions(extensionId: string): ConversationBindingAction[] {
-    const declared = this.get(extensionId).manifest.permissions?.bindings?.[0]?.actions ?? [];
-    return declared.filter((action) => this.hasCapability(extensionId, BINDING_ACTION_CAPABILITY[action]));
+  conversationBindingActions(appId: string): ConversationBindingAction[] {
+    const declared = this.get(appId).manifest.permissions?.bindings?.[0]?.actions ?? [];
+    return declared.filter((action) => this.hasCapability(appId, BINDING_ACTION_CAPABILITY[action]));
   }
 
   /** Host-only stamp: a pending selection must not cross an installation or grant change. */
-  conversationUnreadAuthority(ownerId: string, extensionId: string, name: string): string {
-    const binding = this.conversationUnreadBinding(ownerId, extensionId, name);
-    const scope = JSON.stringify([ownerId, appKey(this.identityOf(extensionId)!), this.get(extensionId).manifestDigest, name, binding?.handle ?? null]);
-    return stampOf(this.unreadAuthorities, extensionId, scope);
+  conversationUnreadAuthority(ownerId: string, appId: string, name: string): string {
+    const binding = this.conversationUnreadBinding(ownerId, appId, name);
+    const scope = JSON.stringify([ownerId, appKey(this.identityOf(appId)!), this.get(appId).manifestDigest, name, binding?.handle ?? null]);
+    return stampOf(this.unreadAuthorities, appId, scope);
   }
 
   /**
@@ -330,15 +330,15 @@ export class ExtensionsService {
    * for this App, and only then: another App installed, updated, granted or removed leaves it as it is, and so does this
    * App's `chat:files` / `chat:draft`.
    */
-  conversationSurfaceAuthority(ownerId: string, extensionId: string, name: string): string {
-    const binding = this.conversationBinding(ownerId, extensionId, name, 'surface');
-    const scope = JSON.stringify([ownerId, appKey(this.identityOf(extensionId)!), this.get(extensionId).manifestDigest, name, binding?.handle ?? null]);
-    return stampOf(this.surfaceAuthorities, extensionId, scope);
+  conversationSurfaceAuthority(ownerId: string, appId: string, name: string): string {
+    const binding = this.conversationBinding(ownerId, appId, name, 'surface');
+    const scope = JSON.stringify([ownerId, appKey(this.identityOf(appId)!), this.get(appId).manifestDigest, name, binding?.handle ?? null]);
+    return stampOf(this.surfaceAuthorities, appId, scope);
   }
 
-  private forgetAuthorities(extensionId: string): void {
-    this.unreadAuthorities.delete(extensionId);
-    this.surfaceAuthorities.delete(extensionId);
+  private forgetAuthorities(appId: string): void {
+    this.unreadAuthorities.delete(appId);
+    this.surfaceAuthorities.delete(appId);
   }
 
   /**
@@ -346,12 +346,12 @@ export class ExtensionsService {
    * current membership — or the host's binding of the trusted assistant App (`by` host, assistant-app-entry.ts), which is
    * refused over a binding the person chose (`conversationBindingChosenByPerson`).
    */
-  setConversationUnreadBinding(ownerId: string, extensionId: string, name: string, chatId: string | null, by: 'person' | 'host' = 'person'): void {
-    this.conversationUnreadBinding(ownerId, extensionId, name);
-    if (by === 'host' && this.conversationBindingChosenByPerson(ownerId, extensionId, name)) {
+  setConversationUnreadBinding(ownerId: string, appId: string, name: string, chatId: string | null, by: 'person' | 'host' = 'person'): void {
+    this.conversationUnreadBinding(ownerId, appId, name);
+    if (by === 'host' && this.conversationBindingChosenByPerson(ownerId, appId, name)) {
       throw Object.assign(new Error('The person chose this App\'s conversation; the host does not change it'), { code: 'denied' });
     }
-    const key = unreadBindingKey(ownerId, appKey(this.identityOf(extensionId)!));
+    const key = unreadBindingKey(ownerId, appKey(this.identityOf(appId)!));
     const stored = this.unreadBindingsFile.read();
     const handle = chatId === null ? null : randomUUID();
     if (chatId === null) delete stored[key];
@@ -360,8 +360,8 @@ export class ExtensionsService {
     const authors = this.bindingAuthorsFile.read();
     authors[key] = by === 'person' ? 'person' : { host: handle };
     this.bindingAuthorsFile.write(authors);
-    this.forgetAuthorities(extensionId);
-    this.bindingAuthorityChanged(extensionId);
+    this.forgetAuthorities(appId);
+    this.bindingAuthorityChanged(appId);
   }
 
   /**
@@ -369,27 +369,27 @@ export class ExtensionsService {
    * or a binding is there that the host did not write (one from before the record was kept counts as theirs). No binding
    * and no pick: nobody chose — the host may bind the trusted assistant App (assistant-app-entry.ts).
    */
-  conversationBindingChosenByPerson(ownerId: string, extensionId: string, name: string): boolean {
-    const binding = this.conversationUnreadBinding(ownerId, extensionId, name);
-    const key = unreadBindingKey(ownerId, appKey(this.identityOf(extensionId)!));
+  conversationBindingChosenByPerson(ownerId: string, appId: string, name: string): boolean {
+    const binding = this.conversationUnreadBinding(ownerId, appId, name);
+    const key = unreadBindingKey(ownerId, appKey(this.identityOf(appId)!));
     const authors = this.bindingAuthorsFile.read();
     const author = Object.hasOwn(authors, key) ? authors[key]! : undefined;
     if (author === 'person') return true;
     return binding !== null && author?.host !== binding.handle;
   }
 
-  private forgetConversationUnreadBindings(extensionId: string): void {
-    const identity = this.identityOf(extensionId);
+  private forgetConversationUnreadBindings(appId: string): void {
+    const identity = this.identityOf(appId);
     if (!identity) return;
-    const suffix = `/${extensionId}`;
+    const suffix = `/${appId}`;
     const stored = this.unreadBindingsFile.read();
     for (const key of Object.keys(stored)) if (key.endsWith(suffix)) delete stored[key];
     this.unreadBindingsFile.write(stored);
   }
 
   /** Who chose this App's bindings: forgotten with the App itself, or when another publisher's App takes its id. */
-  private forgetBindingAuthors(extensionId: string): void {
-    const suffix = `/${extensionId}`;
+  private forgetBindingAuthors(appId: string): void {
+    const suffix = `/${appId}`;
     const authors = this.bindingAuthorsFile.read();
     const kept = Object.keys(authors).filter((key) => !key.endsWith(suffix));
     if (kept.length === Object.keys(authors).length) return;
@@ -397,36 +397,36 @@ export class ExtensionsService {
   }
 
   /** The vault credential the person picked for this App on `site` (API 61), or null when they picked none. */
-  credentialChoice(extensionId: string, site: string): string | null {
-    const choices = this.credentialChoicesFile.read()[extensionId];
+  credentialChoice(appId: string, site: string): string | null {
+    const choices = this.credentialChoicesFile.read()[appId];
     return choices && Object.hasOwn(choices, site) ? choices[site]! : null;
   }
 
-  setCredentialChoice(extensionId: string, site: string, credentialId: string | null): void {
+  setCredentialChoice(appId: string, site: string, credentialId: string | null): void {
     const stored = this.credentialChoicesFile.read();
-    const choices = { ...stored[extensionId] };
+    const choices = { ...stored[appId] };
     if (credentialId === null) delete choices[site];
     else choices[site] = credentialId;
-    if (Object.keys(choices).length) stored[extensionId] = choices;
-    else delete stored[extensionId];
+    if (Object.keys(choices).length) stored[appId] = choices;
+    else delete stored[appId];
     this.credentialChoicesFile.write(stored);
   }
 
-  private forgetCredentialChoices(extensionId: string): void {
+  private forgetCredentialChoices(appId: string): void {
     const stored = this.credentialChoicesFile.read();
-    if (!Object.hasOwn(stored, extensionId)) return;
-    delete stored[extensionId];
+    if (!Object.hasOwn(stored, appId)) return;
+    delete stored[appId];
     this.credentialChoicesFile.write(stored);
   }
 
-  settings(extensionId: string): AppSettings {
+  settings(appId: string): AppSettings {
     const stored = this.settingsFile.read();
-    return resolveAppSettings(this.get(extensionId).manifest, Object.hasOwn(stored, extensionId) ? stored[extensionId] : {}, true);
+    return resolveAppSettings(this.get(appId).manifest, Object.hasOwn(stored, appId) ? stored[appId] : {}, true);
   }
 
-  setSettings(extensionId: string, input: unknown): AppSettings {
-    const settings = resolveAppSettings(this.get(extensionId).manifest, input);
-    this.settingsFile.write({ ...this.settingsFile.read(), [extensionId]: settings });
+  setSettings(appId: string, input: unknown): AppSettings {
+    const settings = resolveAppSettings(this.get(appId).manifest, input);
+    this.settingsFile.write({ ...this.settingsFile.read(), [appId]: settings });
     return settings;
   }
 
@@ -434,15 +434,15 @@ export class ExtensionsService {
    * Scans the extensions root. Invalid directories are reported, not silently
    * skipped — a corrupt bundle must be visible without bricking the rest.
    */
-  list(): { extensions: InstalledExtension[]; invalid: InvalidExtensionDir[] } {
+  list(): { extensions: InstalledApp[]; invalid: InvalidAppDir[] } {
     if (!fs.existsSync(this.rootDir)) return { extensions: [], invalid: [] };
-    const extensions: InstalledExtension[] = [];
-    const invalid: InvalidExtensionDir[] = [];
+    const apps: InstalledApp[] = [];
+    const invalid: InvalidAppDir[] = [];
     for (const entry of fs.readdirSync(this.rootDir, { withFileTypes: true })) {
       // Dot-directories are install staging/trash leftovers, never inventory.
       if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
       try {
-        extensions.push(this.readExtensionDir(entry.name));
+        apps.push(this.readAppDir(entry.name));
       } catch (error) {
         invalid.push({
           dirName: entry.name,
@@ -450,23 +450,23 @@ export class ExtensionsService {
         });
       }
     }
-    extensions.sort((a, b) => a.manifest.id.localeCompare(b.manifest.id));
-    return { extensions, invalid };
+    apps.sort((a, b) => a.manifest.id.localeCompare(b.manifest.id));
+    return { extensions: apps, invalid };
   }
 
-  get(extensionId: string): InstalledExtension {
-    if (!isValidExtensionId(extensionId)) {
-      throw new Error(`Invalid App id: ${extensionId}`);
+  get(appId: string): InstalledApp {
+    if (!isValidExtensionId(appId)) {
+      throw new Error(`Invalid App id: ${appId}`);
     }
-    if (!this.isInstalled(extensionId)) {
-      throw new Error(`App not installed: ${extensionId}`);
+    if (!this.isInstalled(appId)) {
+      throw new Error(`App not installed: ${appId}`);
     }
-    return this.readExtensionDir(extensionId);
+    return this.readAppDir(appId);
   }
 
   /** Whether a bundle is in place under this id (readable or not). */
-  isInstalled(extensionId: string): boolean {
-    return isValidExtensionId(extensionId) && fs.existsSync(path.join(this.rootDir, extensionId));
+  isInstalled(appId: string): boolean {
+    return isValidExtensionId(appId) && fs.existsSync(path.join(this.rootDir, appId));
   }
 
   /**
@@ -474,7 +474,7 @@ export class ExtensionsService {
    * show what the extension is and which permissions it declares *before* the
    * user consents. Throws exactly what installFromDirectory would throw.
    */
-  inspectDirectory(sourceDir: string): InspectedExtension {
+  inspectDirectory(sourceDir: string): InspectedApp {
     const { manifest, manifestDigest } = this.validateSource(sourceDir);
     return { manifest, manifestDigest };
   }
@@ -489,7 +489,7 @@ export class ExtensionsService {
    * permission list the user agreed to. It is required rather than optional: the
    * check is only worth anything if no caller can install without it.
    */
-  installFromDirectory(sourceDir: string, consentedDigest: string, origin: ExtensionOrigin, publisher?: ExtensionPublisher, variant?: ExtensionVariant, marketSource?: MarketInstallRecord): InstalledExtension {
+  installFromDirectory(sourceDir: string, consentedDigest: string, origin: AppOrigin, publisher?: AppPublisher, variant?: AppVariant, marketSource?: MarketInstallRecord): InstalledApp {
     const { source, manifest, manifestDigest } = this.validateSource(sourceDir);
     requireAppPlatform(manifest, 'desktop');
     // Read the withdrawal record up front. It is written after the bundle lands,
@@ -537,7 +537,7 @@ export class ExtensionsService {
     return installed;
   }
 
-  private installApproval(manifest: ExtensionManifest, origin: ExtensionOrigin, publisher?: ExtensionPublisher) {
+  private installApproval(manifest: ExtensionManifest, origin: AppOrigin, publisher?: AppPublisher) {
     const identity = appIdentityOf({ manifest, origin, publisher });
     const grants = this.grantsFile.read();
     const previousIdentity = this.identityOf(manifest.id);
@@ -551,8 +551,8 @@ export class ExtensionsService {
     return { identity, previousIdentity, grants, approved, resetUnreadBinding };
   }
 
-  private requireInstallVariant(id: string, origin: ExtensionOrigin, origins: Record<string, ExtensionOrigin>,
-    variantState: AppVariants | undefined, variant: ExtensionVariant | undefined): void {
+  private requireInstallVariant(id: string, origin: AppOrigin, origins: Record<string, AppOrigin>,
+    variantState: AppVariants | undefined, variant: AppVariant | undefined): void {
     if (variantState && !variant) throw new Error(`App ${id} has variants; install its upstream version or switch a named variant.`);
     if (variant && variant.name !== 'upstream' && !variantState) throw new Error(`App ${id} has no upstream variant; fork it with app_create first.`);
     // A preinstalled App's id is gugu's: a folder, market or chat package claiming it would replace
@@ -563,7 +563,7 @@ export class ExtensionsService {
   }
 
   private replaceInstalledBundle(source: string, staging: string, target: string, manifest: ExtensionManifest,
-    consentedDigest: string, origin: ExtensionOrigin, variantState: AppVariants | undefined): void {
+    consentedDigest: string, origin: AppOrigin, variantState: AppVariants | undefined): void {
     let displaced: string | null = null;
     try {
       // Symlinks are copied as links, never followed: dereferencing would pull
@@ -621,8 +621,8 @@ export class ExtensionsService {
     }
   }
 
-  private recordInstallMarketSource(id: string, marketSources: Record<string, MarketInstallRecord>, origin: ExtensionOrigin,
-    variant: ExtensionVariant | undefined, marketSource: MarketInstallRecord | undefined): void {
+  private recordInstallMarketSource(id: string, marketSources: Record<string, MarketInstallRecord>, origin: AppOrigin,
+    variant: AppVariant | undefined, marketSource: MarketInstallRecord | undefined): void {
     // The upstream of an App with forks carries where its code is in its variant record.
     const fromMarket: MarketInstallRecord | undefined = origin === 'market' ? marketSource ?? (variant?.name === 'upstream' && variant.repo ? { repo: variant.repo, path: variant.path, commit: variant.commit } : undefined) : undefined;
     if (fromMarket || Object.hasOwn(marketSources, id)) {
@@ -636,7 +636,7 @@ export class ExtensionsService {
     }
   }
 
-  private recordInstallGrants(id: string, { identity, previousIdentity, grants, approved }: ReturnType<ExtensionsService['installApproval']>): void {
+  private recordInstallGrants(id: string, { identity, previousIdentity, grants, approved }: ReturnType<AppsService['installApproval']>): void {
     // Another publisher's App under this id replaces it (I2): what the one replaced was given here and agreed to goes with it,
     // never left keyed by an identity nothing is installed under (a later install of that one would bring it back unasked).
     if (previousIdentity && identity && appKey(previousIdentity) !== appKey(identity)) {
@@ -700,7 +700,7 @@ export class ExtensionsService {
   }
 
   /** Keep the installed upstream before creating the first fork. Never reads a new market version instead. */
-  retainUpstream(id: string, variant: ExtensionVariant): void {
+  retainUpstream(id: string, variant: AppVariant): void {
     const variants = this.variantsFile.read();
     if (variants[id]) return;
     if (variant.name !== 'upstream') throw new Error('Expected the upstream variant');
@@ -726,7 +726,7 @@ export class ExtensionsService {
   }
 
   /** Who published each App installed from a chat (摩擦单 F66); throws on a file it cannot read, like the origins. */
-  publishers(): Record<string, ExtensionPublisher> {
+  publishers(): Record<string, AppPublisher> {
     return this.publishersFile.read();
   }
 
@@ -778,13 +778,13 @@ export class ExtensionsService {
   }
 
   /** #6646 Where each installed extension came from; throws on a file it cannot read, like the revocations. */
-  origins(): Record<string, ExtensionOrigin> {
+  origins(): Record<string, AppOrigin> {
     return this.originsFile.read();
   }
 
   /** #1931 Where in the market an App installed from it had its code, and its verified release (`MARKET_SOURCES_FILENAME`); null when none was kept. */
-  marketSource(extensionId: string): MarketInstallRecord | null {
-    return this.marketSourcesFile.read()[extensionId] ?? null;
+  marketSource(appId: string): MarketInstallRecord | null {
+    return this.marketSourcesFile.read()[appId] ?? null;
   }
 
   /**
@@ -793,10 +793,10 @@ export class ExtensionsService {
    * Only where it came from changes: its bytes, its data, the agents it is given to and what was withdrawn stay as they
    * are. Refuses for an App not recorded as preinstalled.
    */
-  releasePreinstalled(extensionId: string): void {
+  releasePreinstalled(appId: string): void {
     const origins = this.origins();
-    if (origins[extensionId] !== 'preinstalled') throw new Error(`"${extensionId}" is not a preinstalled App`);
-    origins[extensionId] = 'market';
+    if (origins[appId] !== 'preinstalled') throw new Error(`"${appId}" is not a preinstalled App`);
+    origins[appId] = 'market';
     this.originsFile.write(origins);
   }
 
@@ -818,9 +818,9 @@ export class ExtensionsService {
    * user took back. This is the list the session enforces and the CSP mirrors —
    * the manifest alone is a request, not a grant.
    */
-  grantedHosts(extensionId: string): string[] {
-    const declared = this.get(extensionId).manifest.permissions?.network ?? [];
-    const revoked = new Set(this.revocationsFile.read()[extensionId] ?? []);
+  grantedHosts(appId: string): string[] {
+    const declared = this.get(appId).manifest.permissions?.network ?? [];
+    const revoked = new Set(this.revocationsFile.read()[appId] ?? []);
     return declared.filter((host) => !revoked.has(host));
   }
 
@@ -831,13 +831,13 @@ export class ExtensionsService {
    * a capability the user takes back has to stop working on the next call, not
    * on the next restart, which is the same contract the network list already has.
    */
-  grantedCapabilities(extensionId: string): ExtensionCapability[] {
+  grantedCapabilities(appId: string): ExtensionCapability[] {
     // An App no longer installed may do nothing — and asking must say so, not throw: what it left running asks (a
     // program's file frame, a watched workspace file changing after an uninstall, 10-06), and a throw in main is
     // gugu's own exit. hasCapability and every other caller go through here.
-    if (!this.isInstalled(extensionId)) return [];
-    const declared = this.get(extensionId).manifest.permissions?.capabilities ?? [];
-    const revoked = new Set(this.revocationsFile.read()[extensionId] ?? []);
+    if (!this.isInstalled(appId)) return [];
+    const declared = this.get(appId).manifest.permissions?.capabilities ?? [];
+    const revoked = new Set(this.revocationsFile.read()[appId] ?? []);
     return withCoveredCapabilities(declared.filter((capability) => !revoked.has(capability)));
   }
 
@@ -853,16 +853,16 @@ export class ExtensionsService {
    *
    * ❌ 别反过来:窄的永远不满足宽的。
    */
-  hasCapability(extensionId: string, capability: ExtensionCapability): boolean {
-    return capabilityCovered(this.grantedCapabilities(extensionId), capability);
+  hasCapability(appId: string, capability: ExtensionCapability): boolean {
+    return capabilityCovered(this.grantedCapabilities(appId), capability);
   }
 
   /**
    * How far an App's `agents:*` tier reaches: the agents it started, this machine's, or all machines'. The one place
    * that reads it — the listing, the change events and every verb ask here, so a new tier cannot be missed by one of them.
    */
-  agentReach(extensionId: string, family: 'agents:read' | 'agents:history' | 'agents:control'): AgentReach {
-    return grantedReach(this.grantedCapabilities(extensionId), family);
+  agentReach(appId: string, family: 'agents:read' | 'agents:history' | 'agents:control'): AgentReach {
+    return grantedReach(this.grantedCapabilities(appId), family);
   }
 
   /** Ids the user has switched off. Order is the order they were switched off in. */
@@ -870,8 +870,8 @@ export class ExtensionsService {
     return this.disabledFile.read();
   }
 
-  isEnabled(extensionId: string): boolean {
-    return !this.disabledFile.read().includes(extensionId);
+  isEnabled(appId: string): boolean {
+    return !this.disabledFile.read().includes(appId);
   }
 
   /**
@@ -881,16 +881,16 @@ export class ExtensionsService {
    * would sit in the file forever, and a later install of that id would arrive
    * silently switched off.
    */
-  setEnabled(extensionId: string, enabled: boolean): void {
-    this.forgetAuthorities(extensionId);
-    this.bindingAuthorityChanged(extensionId);
-    this.get(extensionId);
-    if (!enabled && this.origins()[extensionId] === 'preinstalled') {
-      throw new Error(`"${extensionId}" is a preinstalled App and cannot be switched off.`);
+  setEnabled(appId: string, enabled: boolean): void {
+    this.forgetAuthorities(appId);
+    this.bindingAuthorityChanged(appId);
+    this.get(appId);
+    if (!enabled && this.origins()[appId] === 'preinstalled') {
+      throw new Error(`"${appId}" is a preinstalled App and cannot be switched off.`);
     }
     const disabled = new Set(this.disabledFile.read());
-    if (enabled) disabled.delete(extensionId);
-    else disabled.add(extensionId);
+    if (enabled) disabled.delete(appId);
+    else disabled.add(appId);
     this.disabledFile.write([...disabled]);
   }
 
@@ -900,11 +900,11 @@ export class ExtensionsService {
   }
 
   /** An installed App's 「自动更新」 switch. Refuses for one not installed, as `setEnabled` does. */
-  setAutoUpdate(extensionId: string, on: boolean): void {
-    this.get(extensionId);
+  setAutoUpdate(appId: string, on: boolean): void {
+    this.get(appId);
     const off = new Set(this.autoUpdateOffFile.read());
-    if (on) off.delete(extensionId);
-    else off.add(extensionId);
+    if (on) off.delete(appId);
+    else off.add(appId);
     this.autoUpdateOffFile.write([...off]);
   }
 
@@ -912,12 +912,12 @@ export class ExtensionsService {
     return this.hiddenTabsFile.read();
   }
 
-  setTabHidden(extensionId: string, tab: string, hidden: boolean): Record<string, string[]> {
-    if (this.origins()[extensionId] === 'preinstalled') throw new Error(`"${extensionId}" comes with gugu; its pages stay where gugu puts them`);
-    if (!this.get(extensionId).manifest.contributes.tabs.some((candidate) => candidate.name === tab)) throw new Error(`"${extensionId}" has no tab named ${tab}`);
-    const { [extensionId]: current = [], ...others } = this.hiddenTabsFile.read();
+  setTabHidden(appId: string, tab: string, hidden: boolean): Record<string, string[]> {
+    if (this.origins()[appId] === 'preinstalled') throw new Error(`"${appId}" comes with gugu; its pages stay where gugu puts them`);
+    if (!this.get(appId).manifest.contributes.tabs.some((candidate) => candidate.name === tab)) throw new Error(`"${appId}" has no tab named ${tab}`);
+    const { [appId]: current = [], ...others } = this.hiddenTabsFile.read();
     const tabs = hidden ? [...new Set([...current, tab])] : current.filter((name) => name !== tab);
-    const next = tabs.length > 0 ? { ...others, [extensionId]: tabs } : others;
+    const next = tabs.length > 0 ? { ...others, [appId]: tabs } : others;
     this.hiddenTabsFile.write(next);
     return next;
   }
@@ -962,21 +962,21 @@ export class ExtensionsService {
   }
 
   /** How the extension's agent tools reach a session that starts now. */
-  disclosure(extensionId: string): ExtensionDisclosure {
-    return this.fullDisclosureFile.read().includes(extensionId) ? 'full' : 'progressive';
+  disclosure(appId: string): AppDisclosure {
+    return this.fullDisclosureFile.read().includes(appId) ? 'full' : 'progressive';
   }
 
-  setDisclosure(extensionId: string, level: ExtensionDisclosure): void {
-    this.get(extensionId);
+  setDisclosure(appId: string, level: AppDisclosure): void {
+    this.get(appId);
     const full = new Set(this.fullDisclosureFile.read());
-    if (level === 'full') full.add(extensionId);
-    else full.delete(extensionId);
+    if (level === 'full') full.add(appId);
+    else full.delete(appId);
     this.fullDisclosureFile.write([...full]);
   }
 
   /** Everything the user has taken back — declared hosts and capabilities alike. */
-  revokedPermissions(extensionId: string): string[] {
-    return this.revocationsFile.read()[extensionId] ?? [];
+  revokedPermissions(appId: string): string[] {
+    return this.revocationsFile.read()[appId] ?? [];
   }
 
   /**
@@ -985,47 +985,47 @@ export class ExtensionsService {
    * it just cannot do that one thing any more, which is the difference between
    * managing an extension and having to uninstall it to say no.
    */
-  setPermissionGranted(extensionId: string, permission: string, granted: boolean): void {
-    const permissions = this.get(extensionId).manifest.permissions;
+  setPermissionGranted(appId: string, permission: string, granted: boolean): void {
+    const permissions = this.get(appId).manifest.permissions;
     const declared = [...(permissions?.network ?? []), ...(permissions?.capabilities ?? [])];
     if (!declared.includes(permission)) {
       // Nothing else in the system would notice a revocation for something this
       // extension never asked for; it would just sit in the file forever.
-      throw new Error(`App "${extensionId}" does not declare permission: ${permission}`);
+      throw new Error(`App "${appId}" does not declare permission: ${permission}`);
     }
     const revocations = this.revocationsFile.read();
-    const current = new Set(revocations[extensionId] ?? []);
+    const current = new Set(revocations[appId] ?? []);
     if (granted) current.delete(permission);
     else current.add(permission);
-    if (current.size === 0) delete revocations[extensionId];
-    else revocations[extensionId] = [...current];
-    this.forgetPermissionAuthorities(extensionId, permission, granted);
+    if (current.size === 0) delete revocations[appId];
+    else revocations[appId] = [...current];
+    this.forgetPermissionAuthorities(appId, permission, granted);
     this.revocationsFile.write(revocations);
-    this.bindingAuthorityChanged(extensionId);
+    this.bindingAuthorityChanged(appId);
   }
 
-  private forgetPermissionAuthorities(extensionId: string, permission: string, granted: boolean): void {
+  private forgetPermissionAuthorities(appId: string, permission: string, granted: boolean): void {
     if (permission === 'chat:unread') {
-      this.forgetAuthorities(extensionId);
-      if (!granted) this.forgetConversationUnreadBindings(extensionId);
+      this.forgetAuthorities(appId);
+      if (!granted) this.forgetConversationUnreadBindings(appId);
     }
     // A binding's other grants (#1927) change what a pending selection authorizes: a chooser drawn before must ask again.
     // The selection itself stays: it is `chat:unread`'s, and each of these is checked again on every call.
-    if (permission === 'chat:files' || permission === 'chat:draft') this.unreadAuthorities.delete(extensionId);
-    if (permission === 'chat:surface') this.forgetAuthorities(extensionId);
-    if (permission === 'chat:schedules' || permission === 'chat:schedules:control') this.unreadAuthorities.delete(extensionId);
+    if (permission === 'chat:files' || permission === 'chat:draft') this.unreadAuthorities.delete(appId);
+    if (permission === 'chat:surface') this.forgetAuthorities(appId);
+    if (permission === 'chat:schedules' || permission === 'chat:schedules:control') this.unreadAuthorities.delete(appId);
   }
 
-  uninstall(extensionId: string): void {
-    if (!isValidExtensionId(extensionId)) {
-      throw new Error(`Invalid App id: ${extensionId}`);
+  uninstall(appId: string): void {
+    if (!isValidExtensionId(appId)) {
+      throw new Error(`Invalid App id: ${appId}`);
     }
-    const target = path.join(this.rootDir, extensionId);
+    const target = path.join(this.rootDir, appId);
     if (!fs.existsSync(target)) {
-      throw new Error(`App not installed: ${extensionId}`);
+      throw new Error(`App not installed: ${appId}`);
     }
-    if (this.origins()[extensionId] === 'preinstalled') {
-      throw new Error(`"${extensionId}" is a preinstalled App and cannot be uninstalled.`);
+    if (this.origins()[appId] === 'preinstalled') {
+      throw new Error(`"${appId}" is a preinstalled App and cannot be uninstalled.`);
     }
     // Rename first so a partially deleted bundle can never be mistaken for an
     // installed extension by a concurrent list().
@@ -1034,19 +1034,19 @@ export class ExtensionsService {
     // caller sees a failure and skips the rest of its teardown — its cookies and
     // localStorage would outlive it. Nothing is destroyed until every step that
     // can fail has succeeded.
-    this.forgetAuthorities(extensionId);
-    this.forgetConversationUnreadBindings(extensionId);
-    this.forgetBindingAuthors(extensionId);
-    this.forgetCredentialChoices(extensionId);
-    this.bindingAuthorityChanged(extensionId);
-    this.forgetRevocations(extensionId);
+    this.forgetAuthorities(appId);
+    this.forgetConversationUnreadBindings(appId);
+    this.forgetBindingAuthors(appId);
+    this.forgetCredentialChoices(appId);
+    this.bindingAuthorityChanged(appId);
+    this.forgetRevocations(appId);
     const settings = this.settingsFile.read();
-    if (Object.hasOwn(settings, extensionId)) {
-      delete settings[extensionId];
+    if (Object.hasOwn(settings, appId)) {
+      delete settings[appId];
       this.settingsFile.write(settings);
     }
     // Before its origin and publisher go: they are what names it (`identityOf`).
-    const identity = this.identityOf(extensionId);
+    const identity = this.identityOf(appId);
     if (identity) {
       this.setGivenHere(identity, null);
       const grants = this.grantsFile.read();
@@ -1054,22 +1054,22 @@ export class ExtensionsService {
       this.grantsFile.write(grants);
     }
     const variants = this.variantsFile.read();
-    delete variants[extensionId];
+    delete variants[appId];
     this.variantsFile.write(variants);
-    removeTreeSync(path.dirname(this.variantDirectory(extensionId, 'upstream')));
+    removeTreeSync(path.dirname(this.variantDirectory(appId, 'upstream')));
     const origins = this.origins();
-    if (origins[extensionId]) {
-      delete origins[extensionId];
+    if (origins[appId]) {
+      delete origins[appId];
       this.originsFile.write(origins);
     }
     const publishers = this.publishers();
-    if (publishers[extensionId]) {
-      delete publishers[extensionId];
+    if (publishers[appId]) {
+      delete publishers[appId];
       this.publishersFile.write(publishers);
     }
     const marketSources = this.marketSourcesFile.read();
-    if (marketSources[extensionId]) {
-      delete marketSources[extensionId];
+    if (marketSources[appId]) {
+      delete marketSources[appId];
       this.marketSourcesFile.write(marketSources);
     }
     // Same reason: "off" was a decision about something that no longer exists,
@@ -1077,17 +1077,17 @@ export class ExtensionsService {
     // #6984 Pruned here, not through setEnabled / setDisclosure: those read the manifest first, and an App
     // whose manifest no longer reads (an older apiVersion) is exactly the one the person is trying to remove.
     const disabled = this.disabledFile.read();
-    if (disabled.includes(extensionId)) this.disabledFile.write(disabled.filter((id) => id !== extensionId));
+    if (disabled.includes(appId)) this.disabledFile.write(disabled.filter((id) => id !== appId));
     const full = this.fullDisclosureFile.read();
-    if (full.includes(extensionId)) this.fullDisclosureFile.write(full.filter((id) => id !== extensionId));
+    if (full.includes(appId)) this.fullDisclosureFile.write(full.filter((id) => id !== appId));
     const dock = this.dock();
-    if (dock.includes(extensionId)) this.dockFile.write(dock.filter((id) => id !== extensionId));
-    const { [extensionId]: hiddenTabs, ...otherHiddenTabs } = this.hiddenTabsFile.read();
+    if (dock.includes(appId)) this.dockFile.write(dock.filter((id) => id !== appId));
+    const { [appId]: hiddenTabs, ...otherHiddenTabs } = this.hiddenTabsFile.read();
     if (hiddenTabs) this.hiddenTabsFile.write(otherHiddenTabs);
     const autoUpdateOff = this.autoUpdateOffFile.read();
-    if (autoUpdateOff.includes(extensionId)) this.autoUpdateOffFile.write(autoUpdateOff.filter((id) => id !== extensionId));
+    if (autoUpdateOff.includes(appId)) this.autoUpdateOffFile.write(autoUpdateOff.filter((id) => id !== appId));
 
-    const trash = path.join(this.rootDir, `${TRASH_PREFIX}${extensionId}-${randomHex()}`);
+    const trash = path.join(this.rootDir, `${TRASH_PREFIX}${appId}-${randomHex()}`);
     fs.renameSync(target, trash);
     removeTreeSync(trash);
   }
@@ -1101,10 +1101,10 @@ export class ExtensionsService {
    * would be a decision the user was never shown, and a host the new version
    * stopped declaring could never be switched back on again).
    */
-  private forgetRevocations(extensionId: string): void {
+  private forgetRevocations(appId: string): void {
     const revocations = this.revocationsFile.read();
-    if (!revocations[extensionId]) return;
-    delete revocations[extensionId];
+    if (!revocations[appId]) return;
+    delete revocations[appId];
     this.revocationsFile.write(revocations);
   }
 
@@ -1131,7 +1131,7 @@ export class ExtensionsService {
     return { source, manifest, manifestDigest: createHash('sha256').update(text).digest('hex') };
   }
 
-  private readExtensionDir(dirName: string): InstalledExtension {
+  private readAppDir(dirName: string): InstalledApp {
     // @@@bundle-reading - Every bridge call asks through here (grantedCapabilities), so a parse per call is main-thread
     // work per call. A reading holds while the files it read are the same files: an install lands by rename and an edit
     // moves mtime or size, so nothing has to remember to invalidate it, and a bundle gone bad is still reported at once.
@@ -1141,7 +1141,7 @@ export class ExtensionsService {
     this.readings.delete(dirName);
     const readAt = Date.now();
     const bundleDir = path.join(this.rootDir, dirName);
-    const manifestFile = path.join(bundleDir, EXTENSION_MANIFEST_FILENAME);
+    const manifestFile = path.join(bundleDir, APP_MANIFEST_FILENAME);
     const manifestStamp = fileStamp(manifestFile);
     const text = readManifestText(bundleDir);
     const parsed = safeParseExtensionManifest(parseManifestJson(text, bundleDir));
@@ -1198,11 +1198,11 @@ function fileStamp(file: string): FileStamp | null {
  * bytes the installed extension does not own.
  */
 function readManifestText(bundleDir: string): string {
-  const manifestPath = path.join(bundleDir, EXTENSION_MANIFEST_FILENAME);
+  const manifestPath = path.join(bundleDir, APP_MANIFEST_FILENAME);
   if (!fs.existsSync(manifestPath)) {
-    throw new Error(`Missing ${EXTENSION_MANIFEST_FILENAME} in ${bundleDir}`);
+    throw new Error(`Missing ${APP_MANIFEST_FILENAME} in ${bundleDir}`);
   }
-  requireContainedInBundle(bundleDir, manifestPath, EXTENSION_MANIFEST_FILENAME);
+  requireContainedInBundle(bundleDir, manifestPath, APP_MANIFEST_FILENAME);
   return fs.readFileSync(manifestPath, 'utf8');
 }
 
@@ -1211,7 +1211,7 @@ function parseManifestJson(text: string, bundleDir: string): unknown {
     return JSON.parse(text) as unknown;
   } catch (error) {
     throw new Error(
-      `${EXTENSION_MANIFEST_FILENAME} in ${bundleDir} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`
+      `${APP_MANIFEST_FILENAME} in ${bundleDir} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`
     );
   }
 }
@@ -1280,7 +1280,7 @@ function stringList(name: string, what: string): (parsed: unknown) => string[] {
   };
 }
 
-function readExtensionSettings(value: unknown): Record<string, AppSettings> {
+function readAppSettings(value: unknown): Record<string, AppSettings> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid App settings file');
   return value as Record<string, AppSettings>;
 }
@@ -1305,11 +1305,11 @@ function readRevocationsJson(parsed: unknown): Record<string, string[]> {
     throw new Error(`${REVOCATIONS_FILENAME} is not an object`);
   }
   const result: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
-  for (const [extensionId, hosts] of Object.entries(parsed as Record<string, unknown>)) {
+  for (const [appId, hosts] of Object.entries(parsed as Record<string, unknown>)) {
     if (!Array.isArray(hosts) || hosts.some((host: unknown) => typeof host !== 'string')) {
-      throw new Error(`${REVOCATIONS_FILENAME}: "${extensionId}" is not a list of hosts`);
+      throw new Error(`${REVOCATIONS_FILENAME}: "${appId}" is not a list of hosts`);
     }
-    result[extensionId] = hosts as string[];
+    result[appId] = hosts as string[];
   }
   return result;
 }

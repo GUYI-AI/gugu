@@ -1,17 +1,17 @@
 import { BrowserWindow } from 'electron';
 import { log } from '@main/lib/logger';
-import { extensionPartition, extensionResourceUrl } from '@shared/extensions/partition';
+import { appPartition, appResourceUrl } from '@shared/extensions/partition';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { BACKGROUND_PAGE_ARG, EXTENSION_BRIDGE_EVENT_CHANNEL } from '@shared/extensions/bridge-protocol';
-import { serverExtensionBackground } from './server-extension-background';
-import { configureExtensionSession } from './extension-session';
-import { extensionsService } from './extensions-root';
-import { resolveExtensionBridgePreload } from './bridge-preload-path';
-import type { ExtensionBundle } from './extension-protocol';
+import { serverAppBackground } from './server-extension-background';
+import { configureAppSession } from './extension-session';
+import { appsService } from './extensions-root';
+import { resolveAppBridgePreload } from './bridge-preload-path';
+import type { AppBundle } from './extension-protocol';
 import { backgrounds } from './extension-background-registry';
 
 export type { BackgroundRuntime } from './extension-background-registry';
-export { extensionBackgroundWebContentsId, postExtensionBackground, runningExtensionBackgrounds } from './extension-background-registry';
+export { appBackgroundWebContentsId, postAppBackground, runningAppBackgrounds } from './extension-background-registry';
 
 /**
  * 一个扩展**一个**常驻后台实例 —— 「跨会话共享的活实例」的载体。
@@ -39,7 +39,7 @@ export { extensionBackgroundWebContentsId, postExtensionBackground, runningExten
  */
 const quitUntilOpened = new Set<string>();
 
-function startExtensionBackground(manifest: ExtensionManifest, bundle: ExtensionBundle): void {
+function startAppBackground(manifest: ExtensionManifest, bundle: AppBundle): void {
   const backgroundEntry = manifest.background?.entry;
   if (!backgroundEntry) return;
 
@@ -47,14 +47,14 @@ function startExtensionBackground(manifest: ExtensionManifest, bundle: Extension
   if (existing && !existing.isDestroyed()) return;
 
   if (process.env.GUGU_SERVER_MODE === '1') {
-    backgrounds.set(manifest.id, serverExtensionBackground(bundle, backgroundEntry));
+    backgrounds.set(manifest.id, serverAppBackground(bundle, backgroundEntry));
     return;
   }
 
   // 桥与 webview 那条同源(`webview-policy` 走的是同一个 resolver):后台页拿到的
   // `window.gugu` 必须和视图里那个是同一份,否则「同一个扩展」在两种载体上就是两套 API。
   // ❌ 不静默降级 —— 少了桥,后台会以「跑着但什么都不响应」的样子存在,那比不起更难查。
-  const preloadPath = resolveExtensionBridgePreload(__dirname);
+  const preloadPath = resolveAppBridgePreload(__dirname);
   if (!preloadPath) {
     log.error('Refusing extension background: bridge preload is missing from this build', {
       extensionId: manifest.id,
@@ -64,12 +64,12 @@ function startExtensionBackground(manifest: ExtensionManifest, bundle: Extension
 
   // 先把 partition 硬化好再开窗:窗口一挂上去就会开始取资源,这一步晚一拍,
   // 第一批请求就走在没有网络闸的 session 上。
-  configureExtensionSession(bundle);
+  configureAppSession(bundle);
 
   const win = new BrowserWindow({
     show: false,
     webPreferences: {
-      partition: extensionPartition(manifest.id),
+      partition: appPartition(manifest.id),
       preload: preloadPath,
       // Its `gugu` is the background page's: no tab, no gesture (`VerbFacts.only`).
       additionalArguments: [BACKGROUND_PAGE_ARG],
@@ -103,45 +103,45 @@ function startExtensionBackground(manifest: ExtensionManifest, bundle: Extension
     entry: backgroundEntry,
     webContentsId: win.webContents.id,
   });
-  void win.loadURL(extensionResourceUrl(manifest.id, backgroundEntry)).catch((error: unknown) => {
+  void win.loadURL(appResourceUrl(manifest.id, backgroundEntry)).catch((error: unknown) => {
     log.error('Extension background failed to load', { extensionId: manifest.id, error });
   });
 }
 
 /** 停用 / 卸载 / 退出:后台跟着启用状态走,所以这里是它唯一的终点。 */
-export function stopExtensionBackground(extensionId: string): void {
-  const win = backgrounds.get(extensionId);
-  backgrounds.delete(extensionId);
+export function stopAppBackground(appId: string): void {
+  const win = backgrounds.get(appId);
+  backgrounds.delete(appId);
   if (!win || win.isDestroyed()) return;
-  log.info('Extension background stopped', { extensionId });
+  log.info('Extension background stopped', { extensionId: appId });
   win.destroy();
 }
 
 /** 「退出」:后台停下,并且对账时不再拉起,直到它再被打开。 */
-export function quitExtension(extensionId: string): void {
-  quitUntilOpened.add(extensionId);
-  stopExtensionBackground(extensionId);
+export function quitApp(appId: string): void {
+  quitUntilOpened.add(appId);
+  stopAppBackground(appId);
 }
 
 /** 它的页又被要了:退出作废,该有后台的拉起来。返回这一下有没有改变「退出了哪些」。 */
-export function extensionOpened(extensionId: string): boolean {
-  if (!quitUntilOpened.delete(extensionId)) return false;
-  syncExtensionBackgrounds();
+export function appOpened(appId: string): boolean {
+  if (!quitUntilOpened.delete(appId)) return false;
+  syncAppBackgrounds();
   return true;
 }
 
 /** 停用 / 卸载:它已经不在跑了,「退出」随之作废 —— 再启用就照常拉起(启用即在跑)。返回有没有改变。 */
-export function forgetQuit(extensionId: string): boolean {
-  return quitUntilOpened.delete(extensionId);
+export function forgetQuit(appId: string): boolean {
+  return quitUntilOpened.delete(appId);
 }
 
 /** 此刻「退出了、还没再打开」的 App —— 渲染层据此知道它的后台没在跑(左栏那个小点)。 */
-export function quitExtensions(): string[] {
+export function quitApps(): string[] {
   return [...quitUntilOpened];
 }
 
-export function stopAllExtensionBackgrounds(): void {
-  for (const extensionId of [...backgrounds.keys()]) stopExtensionBackground(extensionId);
+export function stopAllAppBackgrounds(): void {
+  for (const appId of [...backgrounds.keys()]) stopAppBackground(appId);
 }
 
 
@@ -153,8 +153,8 @@ export function stopAllExtensionBackgrounds(): void {
  * 不是某个事件的副作用。各处各写一段 start/stop,迟早会出现「停用了但还在跑」
  * 或「装回来了却不跑」——那种错不报错,只是悄悄多一个或少一个进程。
  */
-export function syncExtensionBackgrounds(): void {
-  const service = extensionsService();
+export function syncAppBackgrounds(): void {
+  const service = appsService();
   const { extensions } = service.list();
   const shouldRun = new Set<string>();
 
@@ -165,7 +165,7 @@ export function syncExtensionBackgrounds(): void {
     if (quitUntilOpened.has(manifest.id)) continue;
     shouldRun.add(manifest.id);
     try {
-      startExtensionBackground(manifest, {
+      startAppBackground(manifest, {
         extensionId: manifest.id,
         apiVersion: manifest.apiVersion,
         rootDir,
@@ -179,8 +179,8 @@ export function syncExtensionBackgrounds(): void {
     }
   }
 
-  for (const extensionId of [...backgrounds.keys()]) {
-    if (!shouldRun.has(extensionId)) stopExtensionBackground(extensionId);
+  for (const appId of [...backgrounds.keys()]) {
+    if (!shouldRun.has(appId)) stopAppBackground(appId);
   }
 
   // 对完账说一句「该有几个」。「一个都不该有」和「该有却没起来」在日志里必须分得开 ——

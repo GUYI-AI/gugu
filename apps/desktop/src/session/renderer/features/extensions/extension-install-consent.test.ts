@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  EXTENSION_CONSENT_ANSWER_EVENT,
-  EXTENSION_CONSENT_EVENT,
-  EXTENSION_INSTALL_CONSENT_CLOSE_METHOD,
-  EXTENSION_INSTALL_CONSENT_METHOD,
-  type ExtensionConsentEventDetail,
-  type ExtensionInstallConsentRequest,
+  APP_CONSENT_ANSWER_EVENT,
+  APP_CONSENT_EVENT,
+  APP_INSTALL_CONSENT_CLOSE_METHOD,
+  APP_INSTALL_CONSENT_METHOD,
+  type AppConsentEventDetail,
+  type AppInstallConsentRequest,
 } from '@shared/extensions/host-actions';
 import {
   EXTENSION_API_VERSION,
@@ -40,12 +40,12 @@ vi.mock('@renderer/features/sessions/acp/acp-chat-tab-resource', () => ({
   AcpChatTabResource: class {},
 }));
 vi.mock('./extension-surface-store', () => ({
-  extensionSurfaceStore: { say: vi.fn() },
+  appSurfaceStore: { say: vi.fn() },
 }));
 
-const { extensionHostActionHandlers } = await import('./host-action-handlers');
+const { appHostActionHandlers: extensionHostActionHandlers } = await import('./host-action-handlers');
 
-const request: ExtensionInstallConsentRequest = {
+const request: AppInstallConsentRequest = {
   sourceDir: '/tmp/reader',
   manifestDigest: 'digest-a',
   revokedPermissions: [],
@@ -60,23 +60,23 @@ const request: ExtensionInstallConsentRequest = {
   },
 };
 
-type Ask = Extract<ExtensionConsentEventDetail, { type: 'ask' }>;
-const ask = (detail: Partial<ExtensionInstallConsentRequest> = {}) =>
-  extensionHostActionHandlers[EXTENSION_INSTALL_CONSENT_METHOD]!({ ...request, ...detail }) as Promise<{ outcome: string }>;
+type Ask = Extract<AppConsentEventDetail, { type: 'ask' }>;
+const ask = (detail: Partial<AppInstallConsentRequest> = {}) =>
+  extensionHostActionHandlers[APP_INSTALL_CONSENT_METHOD]!({ ...request, ...detail }) as Promise<{ outcome: string }>;
 const answer = (requestId: string, outcome: string) =>
-  window.dispatchEvent(new CustomEvent(EXTENSION_CONSENT_ANSWER_EVENT, { detail: { requestId, outcome } }));
+  window.dispatchEvent(new CustomEvent(APP_CONSENT_ANSWER_EVENT, { detail: { requestId, outcome } }));
 const stillOpen = { outcome: 'still open' };
 const settled = (promise: Promise<unknown>) => Promise.race([promise, Promise.resolve(stillOpen)]);
 
 // These run without a DOM: the window is an event target, and the shell's sheet is a listener that takes each ask.
 const revealed = vi.fn();
-let events: ExtensionConsentEventDetail[] = [];
+let events: AppConsentEventDetail[] = [];
 let shellTakes = true;
 beforeEach(() => {
   const win = new EventTarget();
   win.addEventListener('__sessionpage_reveal', revealed);
-  win.addEventListener(EXTENSION_CONSENT_EVENT, (event) => {
-    const detail = (event as CustomEvent<ExtensionConsentEventDetail>).detail;
+  win.addEventListener(APP_CONSENT_EVENT, (event) => {
+    const detail = (event as CustomEvent<AppConsentEventDetail>).detail;
     events.push(detail);
     if (detail.type === 'ask' && shellTakes) detail.shown = true;
   });
@@ -175,9 +175,9 @@ describe('extension installation consent contract', () => {
     expect(shown.title).toBe('extensions.installConfirmTitleBy:Claude 1|Reader');
     expect(shown.requester).toEqual({ name: 'Claude 1', agentUserId: 'agent-1' });
     // Control: closing another ask leaves this one open.
-    extensionHostActionHandlers[EXTENSION_INSTALL_CONSENT_CLOSE_METHOD]!({ requestId: 'host-2' });
+    extensionHostActionHandlers[APP_INSTALL_CONSENT_CLOSE_METHOD]!({ requestId: 'host-2' });
     await expect(settled(promise)).resolves.toEqual(stillOpen);
-    extensionHostActionHandlers[EXTENSION_INSTALL_CONSENT_CLOSE_METHOD]!({ requestId: 'host-1' });
+    extensionHostActionHandlers[APP_INSTALL_CONSENT_CLOSE_METHOD]!({ requestId: 'host-1' });
     await expect(settled(promise)).resolves.toEqual({ outcome: 'timeout' });
     expect(events.at(-1)).toEqual({ type: 'close', requestId: 'host-1' });
   });

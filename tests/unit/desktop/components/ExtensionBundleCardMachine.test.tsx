@@ -80,7 +80,7 @@ vi.mock('../../../../apps/desktop/src/components/extensionBundle/sharedPackages'
 }))
 // Read: nothing installed here.
 vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions', () => ({
-  installedExtensions: { refresh: async () => undefined },
+  installedApps: { refresh: async () => undefined },
   useInstalledApps: () => ({ state: 'value', stale: false, error: null, value: { manifests: [], origins: {}, manifestFor: () => undefined } }),
 }))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/extension-consent', () => ({
@@ -97,7 +97,7 @@ vi.mock('../../../../apps/desktop/src/session/renderer/localization/locale-store
   }
 })
 
-const { ExtensionBundleCard } = await import('../../../../apps/desktop/src/components/extensionBundle/ExtensionBundleCard')
+const { AppBundleCard: ExtensionBundleCard } = await import('../../../../apps/desktop/src/components/extensionBundle/ExtensionBundleCard')
 const { createReactHarness } = await import('../../../support/testHarness')
 const { followRendererSession } = await import('../../../../apps/desktop/src/lib/replica')
 // The package summary is the account's replica: a signed-in account reads it.

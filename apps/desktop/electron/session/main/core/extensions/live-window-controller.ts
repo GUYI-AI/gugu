@@ -7,7 +7,7 @@ import { readLiveWindowSources } from './live-window-sources';
 import { observeLiveWindowSources } from './live-window-source-changes';
 import { admitRemoteProjection } from './projection-remote-admit';
 import { connectSessionAppPageScreen } from '../browser/session-app-page-screen';
-import { extensionSessionAppPages, sessionAppPageForScreen } from './session-app-page-host';
+import { appSessionAppPages, sessionAppPageForScreen } from './session-app-page-host';
 import { ProjectionInputFailure } from './extension-projections';
 
 type Viewer = { receive(packet: unknown): Promise<void>; close(): void };
@@ -55,7 +55,7 @@ export const liveWindowController = {
       if (source.type === 'app-projection') {
         return admitRemoteProjection({ app: source.appId, version: source.appVersion, session: source.sessionId, source: source.id, presentation: 1 }, packet);
       }
-      const lease = extensionSessionAppPages.describeSession(args.sessionId).find(lease => lease.id === source.id);
+      const lease = appSessionAppPages.describeSession(args.sessionId).find(lease => lease.id === source.id);
       if (!lease) throw new Error('The task page lease ended');
       const close = () => unwatch(args.watchId);
       lease.signal.addEventListener('abort', close, { once: true });

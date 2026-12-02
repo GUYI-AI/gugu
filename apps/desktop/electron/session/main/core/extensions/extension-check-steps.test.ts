@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EXTENSION_SNAPSHOT_MAX_BYTES } from '@shared/extensions/extension-check';
+import { APP_SNAPSHOT_MAX_BYTES } from '@shared/extensions/extension-check';
 import { AXTree, ariaSnapshot, locate, runSteps, type AXNode, type StepHost } from './extension-check-steps';
 
 /**
@@ -123,7 +123,7 @@ describe('the snapshot: ARIA YAML of what the page shows', () => {
       ].join('\n'),
     );
     const many = ariaSnapshot(tree({ role: 'RootWebArea', children: Array.from({ length: 400 }, (_, i) => button(`按钮 ${i} 的名字长一点`)) }));
-    expect(Buffer.byteLength(many)).toBeLessThanOrEqual(EXTENSION_SNAPSHOT_MAX_BYTES);
+    expect(Buffer.byteLength(many)).toBeLessThanOrEqual(APP_SNAPSHOT_MAX_BYTES);
     expect(many).toMatch(/\n- … \d+ more lines \(the snapshot stops at 6 KB\)$/);
     expect(ariaSnapshot(tree({ role: 'RootWebArea', children: [button('One')] })), 'control: a small page is whole').toBe('- button "One"');
     const long = ariaSnapshot(tree({ role: 'RootWebArea', children: [{ role: 'paragraph', children: [text('长'.repeat(10_000))] }, button('After')] }));

@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { SessionLibraryMcpFact } from '@shared/core/sessions/session-config';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
-import type { SessionExtensionDelivery } from '@shared/core/sessions/sessions';
+import type { SessionAppDelivery } from '@shared/core/sessions/sessions';
 
 /**
  * 记下这条会话**起进程那一刻被带上**的那几台 MCP server(spec `mcp-session-toggle`)。
@@ -32,7 +32,7 @@ export async function setSessionMcpServers(
   sessionId: string,
   names: readonly string[],
   /** #6387 扩展交付进来的程序与技能 —— 同一时刻的另一半事实。缺席 = 这次启动没有注入器。 */
-  extensions?: SessionExtensionDelivery
+  extensions?: SessionAppDelivery
 ): Promise<boolean> {
   const rows = await db
     .select({ config: sessions.config })

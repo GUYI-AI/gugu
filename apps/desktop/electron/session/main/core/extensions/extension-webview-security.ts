@@ -1,4 +1,4 @@
-import { extensionIdFromPartition, extensionIdFromUrl } from '@shared/extensions/partition';
+import { appIdFromPartition, appIdFromUrl } from '@shared/extensions/partition';
 import type { WebviewAttachParams, WebviewPreferences } from '@main/core/browser/webview-security';
 import { PAGE_FULLSCREEN_PREFERENCES } from '../../../../foundation/page-fullscreen';
 
@@ -9,7 +9,7 @@ import { PAGE_FULLSCREEN_PREFERENCES } from '../../../../foundation/page-fullscr
  * either would silently move the other. Refs #2374.
  */
 
-type ExtensionAttachValidation =
+type AppAttachValidation =
   | { ok: true; extensionId: string; partition: string; url: string }
   | {
       ok: false;
@@ -25,23 +25,23 @@ type ExtensionAttachValidation =
  * session has been hardened, and the page it loads belongs to that same
  * extension. Default is refusal: an unrecognised attachment never renders.
  */
-export function validateExtensionWebviewAttach(
+export function validateAppWebviewAttach(
   params: WebviewAttachParams,
-  configuredExtensionIds: ReadonlySet<string>
-): ExtensionAttachValidation {
+  configuredAppIds: ReadonlySet<string>
+): AppAttachValidation {
   const partition = typeof params.partition === 'string' ? params.partition : '';
-  const extensionId = extensionIdFromPartition(partition);
-  if (!extensionId) return { ok: false, reason: 'not-extension-partition' };
-  if (!configuredExtensionIds.has(extensionId)) {
+  const appId = appIdFromPartition(partition);
+  if (!appId) return { ok: false, reason: 'not-extension-partition' };
+  if (!configuredAppIds.has(appId)) {
     return { ok: false, reason: 'unconfigured-extension' };
   }
 
   const src = typeof params.src === 'string' ? params.src : '';
-  const urlExtensionId = extensionIdFromUrl(src);
-  if (!urlExtensionId) return { ok: false, reason: 'not-extension-url' };
-  if (urlExtensionId !== extensionId) return { ok: false, reason: 'cross-extension-url' };
+  const urlAppId = appIdFromUrl(src);
+  if (!urlAppId) return { ok: false, reason: 'not-extension-url' };
+  if (urlAppId !== appId) return { ok: false, reason: 'cross-extension-url' };
 
-  return { ok: true, extensionId, partition, url: src };
+  return { ok: true, extensionId: appId, partition, url: src };
 }
 
 /**
@@ -60,7 +60,7 @@ export function validateExtensionWebviewAttach(
  */
 const BLOCKED_BLINK_FEATURES = 'FileSystemAccess,FileSystemAccessLocal';
 
-export function hardenExtensionWebviewPreferences(webPreferences: WebviewPreferences): void {
+export function hardenAppWebviewPreferences(webPreferences: WebviewPreferences): void {
   webPreferences.nodeIntegration = false;
   webPreferences.nodeIntegrationInSubFrames = false;
   webPreferences.nodeIntegrationInWorker = false;
@@ -94,10 +94,10 @@ export function hardenExtensionWebviewPreferences(webPreferences: WebviewPrefere
  * remote origin with no such header, and remote script would run in it. Fetching
  * from a declared host and *becoming* it are different acts.
  */
-export function isAllowedExtensionNavigation(url: string, extensionId: string): boolean {
-  return extensionIdFromUrl(url) === extensionId;
+export function isAllowedAppNavigation(url: string, appId: string): boolean {
+  return appIdFromUrl(url) === appId;
 }
 
-export function stripExtensionWebviewParams(params: WebviewAttachParams): void {
+export function stripAppWebviewParams(params: WebviewAttachParams): void {
   delete params.preload;
 }

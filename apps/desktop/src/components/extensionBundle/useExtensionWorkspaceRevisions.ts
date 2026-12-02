@@ -24,7 +24,7 @@ const log = rendererLogger('chat/extension-workspace-revisions')
  * the chat realtime quota (原则 9). Main merges App reads independently. Only names of already-open
  * files are awaited here, so an older revision cannot overwrite a later rename in the tab strip.
  */
-export function useExtensionWorkspaceRevisions(): void {
+export function useAppWorkspaceRevisions(): void {
   const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
   useEffect(() => {
     const workspace = subscribeAccountRevision('workspace_changed', async (operations) => {

@@ -1,5 +1,5 @@
 import { metadataSeparator } from '@/i18n/format'
-import { ExtensionMonogram } from '@/session/renderer/features/extensions/panel/extension-monogram'
+import { AppMonogram } from '@/session/renderer/features/extensions/panel/extension-monogram'
 import { Unknown } from '../ui/Unknown'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { ResourceMenu } from '../ResourceMenu'
@@ -72,7 +72,7 @@ export function AppsSection({ installed, offered, onManage }: {
                 <SettingsRow
                   data-app-id={manifest.id}
                   data-testid="settings-apps-row"
-                  leading={<span className="mk-icon"><ExtensionMonogram name={localizedManifestText(manifest, i18n.language).name} iconDataUrl={installed.appIcons[manifest.id]} /></span>}
+                  leading={<span className="mk-icon"><AppMonogram name={localizedManifestText(manifest, i18n.language).name} iconDataUrl={installed.appIcons[manifest.id]} /></span>}
                   onClick={() => onManage(manifest.id)}
                   // 名字跟界面语言走,和电脑上 App 页同一个挑法(manifest 的 localized)。
                   title={localizedManifestText(manifest, i18n.language).name}

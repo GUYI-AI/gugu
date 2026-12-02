@@ -16,10 +16,10 @@ vi.mock('electron', () => ({
       id === 7 ? { id, isDestroyed: () => false, hostWebContents: { id: 42 }, session: {}, once: () => undefined, on: () => undefined, send: () => undefined } : undefined,
   },
 }));
-vi.mock('@main/core/extensions/extension-session', () => ({ extensionIdForSession: () => 'workspace', isExtensionSessionConfigured: () => true }));
-vi.mock('@main/core/extensions/extension-background-registry', () => ({ extensionBackgroundWebContentsId: () => null }));
+vi.mock('@main/core/extensions/extension-session', () => ({ appIdForSession: () => 'workspace', isAppSessionConfigured: () => true }));
+vi.mock('@main/core/extensions/extension-background-registry', () => ({ appBackgroundWebContentsId: () => null }));
 vi.mock('@main/core/extensions/extensions-root', () => ({
-  extensionsService: () => ({ grantedCapabilities: () => ['files:read'], hasCapability: () => true, get: () => ({ manifest: { name: 'Workspace' } }) }),
+  appsService: () => ({ grantedCapabilities: () => ['files:read'], hasCapability: () => true, get: () => ({ manifest: { name: 'Workspace' } }) }),
 }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock('@main/core/extensions/app-files', () => ({
@@ -35,7 +35,7 @@ vi.mock('@main/core/extensions/file-sync', async (load) => {
   return { ...real, fileSync: new Proxy(real.fileSync, { get: (target, key) => (key === 'revoke' ? hooks.revoke : Reflect.get(target, key)) }) };
 });
 
-const { bindExtensionSurface, chatMembersChanged, setExtensionBridgeHost } = await import('./extension-bridge');
+const { bindAppSurface: bindExtensionSurface, chatMembersChanged, setAppBridgeHost: setExtensionBridgeHost } = await import('./extension-bridge');
 
 beforeEach(async () => {
   hooks.revoke.mockClear(); hooks.endCallsIn.mockClear();

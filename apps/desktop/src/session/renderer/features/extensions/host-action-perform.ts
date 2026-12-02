@@ -8,7 +8,7 @@ import { EXTENSION_BRIDGE_CHANNEL, type ExtensionBridgeResponse } from '@shared/
 import type { AppModalHostAction } from '@shared/extensions/app-modal';
 import type { BrowserWebviewElement } from '@renderer/features/browser/browser-webview-types';
 import type { WorkspaceViewModel } from '@renderer/features/sessions/stores/workspace-view-model';
-import type { ExtensionHostAction, ExtensionHostActionResult } from '@shared/extensions/host-actions';
+import type { AppHostAction, AppHostActionResult } from '@shared/extensions/host-actions';
 import { APP_OPEN_WITH_EVENT, boxOnWindow, type ViewBox } from '@shared/extensions/app-runtime-protocol';
 import { fetchInstalledApps } from './installed-extensions';
 import { peekStore } from './peek-store';
@@ -24,8 +24,8 @@ import { showAppModal } from '@/components/appModal/appModal';
  * picks one. Same rules as there: main already allowed the action, and a failure is thrown, never swallowed.
  */
 
-type ActionOf<K extends ExtensionHostAction['kind']> = Extract<ExtensionHostAction, { kind: K }>;
-type Performed = ExtensionHostActionResult | Promise<ExtensionHostActionResult>;
+type ActionOf<K extends AppHostAction['kind']> = Extract<AppHostAction, { kind: K }>;
+type Performed = AppHostActionResult | Promise<AppHostActionResult>;
 
 /**
  * The task's view, found by scanning the mounted projects.
@@ -96,7 +96,7 @@ export function performTaskMessage(sessionId: string | null, action: ActionOf<'t
     .then(result => { if (result.status === 'outcome-unknown') throw new Error('Task message delivery is unknown'); });
 }
 
-export function performNavigateTab(sessionId: string | null, tabId: string, action: ActionOf<'navigateTab'>, extensionId: string): Performed {
+export function performNavigateTab(sessionId: string | null, tabId: string, action: ActionOf<'navigateTab'>, appId: string): Performed {
   if (action.delta !== -1 && action.delta !== 1) throw Object.assign(new Error('Navigation delta must be -1 or 1'), { code: 'invalid' });
   return (async () => {
     let sourceId = tabId;
@@ -108,7 +108,7 @@ export function performNavigateTab(sessionId: string | null, tabId: string, acti
     }
     const entry = pane?.entries.get(sourceId);
     const kind = entry?.kind === 'chat-panel' ? (entry.state as { kind?: string })?.kind : entry?.kind;
-    if (!kind?.startsWith(`${extensionId}.`)) return { navigated: false };
+    if (!kind?.startsWith(`${appId}.`)) return { navigated: false };
     const history = pane?.navigationOf(sourceId);
     const opener = pane?.openerOf(sourceId);
     const conversationBack = action.delta === -1 && !!opener && pane!.registry.has(opener.kind) && pane!.registry.get(opener.kind).conversation === true;

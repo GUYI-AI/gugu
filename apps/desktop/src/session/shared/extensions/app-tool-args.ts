@@ -9,9 +9,9 @@
 // 它们说的是「这几格怎么搭配」,不是「这一格是什么」。
 import { z } from 'zod';
 import { parseGuguLink } from '@gugu/core/shared/ui/guguLink';
-import { EXTENSION_STEP_SCHEMA } from './extension-check';
+import { APP_STEP_SCHEMA } from './extension-check';
 import { variantNameSchema } from './variants';
-import { EXTENSION_TEMPLATES } from './templates';
+import { APP_TEMPLATES } from './templates';
 
 /**
  * S1 (create under 500 tokens) The rest of manifest.json as the agent writes it: its own tabs, background, programs,
@@ -33,7 +33,7 @@ export const APP_CREATE_ARGS = {
   name: z.string().min(1).optional(),
   version: z.string().min(1).optional(),
   // F11 A ready-made App (its tab, page and files), or your own tabs in `manifest` — one of the two.
-  template: z.enum(EXTENSION_TEMPLATES).optional(),
+  template: z.enum(APP_TEMPLATES).optional(),
   // F40 Every file but manifest.json, pages included, written in this call; over a template's own.
   files: z.record(z.string().min(1), z.string()).optional(),
   // The App's claim: its first tab's opensFiles, by context (F110: say which — a session's files or a chat's).
@@ -91,7 +91,7 @@ export const APP_CHECK_ARGS = {
   // F94 In a session: a file of the caller's working copy, the page opened on it as a session tab claiming it would be.
   file_path: z.string().min(1).describe('Instead, in a session: a file of your working copy the tab opens, as opening it there would.').optional(),
   // Owner 10-12: what to click, fill, call and wait for once it settled; at a phone's width with touch (`phone`).
-  steps: z.array(EXTENSION_STEP_SCHEMA).min(1).max(30).describe('Once it settled, in order, as a person would: {"click":{role,name}}, {"fill":{role,name},"text"}, {"press":"Enter"} (or Escape, Tab, Backspace, an arrow: on what has the focus), {"waitFor":{role,name} or {text}} (up to 5 s); "look": true adds a picture after that step. Name a control by its role and name as the snapshot says them; several alike: add "within": {role,name} or {role,text}. One match or the step fails, listing candidates; the first failure stops the rest. Up to 15 s in all.').optional(),
+  steps: z.array(APP_STEP_SCHEMA).min(1).max(30).describe('Once it settled, in order, as a person would: {"click":{role,name}}, {"fill":{role,name},"text"}, {"press":"Enter"} (or Escape, Tab, Backspace, an arrow: on what has the focus), {"waitFor":{role,name} or {text}} (up to 5 s); "look": true adds a picture after that step. Name a control by its role and name as the snapshot says them; several alike: add "within": {role,name} or {role,text}. One match or the step fails, listing candidates; the first failure stops the rest. Up to 15 s in all.').optional(),
   phone: z.boolean().describe('With steps: run them at a phone\'s width, tapping instead of clicking.').optional(),
   look: z.boolean().describe('Include pictures (default true).').optional(),
   // Owner 10-13: go on with the page an earlier check of this session kept, where it was left.

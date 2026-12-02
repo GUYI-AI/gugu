@@ -2,7 +2,7 @@ import type { SessionTranslate } from '@renderer/localization/use-session-messag
 import { compareExtensionVersions, isConfinedToolProgram, programLine, type ExtensionCapability, type ExtensionManifest } from '@shared/extensions/manifest';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { addedPermissions } from '@shared/extensions/upgrade';
-import type { ExtensionConsentDetails } from '@shared/extensions/host-actions';
+import type { AppConsentDetails } from '@shared/extensions/host-actions';
 import { siteHosts } from '@shared/extensions/app-credentials';
 
 /**
@@ -20,7 +20,7 @@ export interface ConsentPrompt {
   title: string;
   description: string;
   /** The exact command lines the plain sentence stands for, folded (`programDetails`). */
-  details?: ExtensionConsentDetails;
+  details?: AppConsentDetails;
   confirmLabel: string;
   /** The button that says no, when 「取消」 would mislead (first run's 「不装」: never asked again). */
   cancelLabel?: string;
@@ -116,7 +116,7 @@ export function withMarketSource(prompt: ConsentPrompt, translate: SessionTransl
 }
 
 /** The command lines an App's programs run, word for word: the details under the plain sentence. */
-export function programDetails(manifest: ExtensionManifest, translate: SessionTranslate): ExtensionConsentDetails | undefined {
+export function programDetails(manifest: ExtensionManifest, translate: SessionTranslate): AppConsentDetails | undefined {
   const lines = (manifest.contributes.mcpServers ?? []).map(programLine);
   if (lines.length === 0) return undefined;
   return { label: translate('extensions.consentDetails'), caption: translate('extensions.consentDetailsCommands'), lines };

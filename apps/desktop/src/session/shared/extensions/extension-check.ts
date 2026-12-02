@@ -18,36 +18,36 @@ import type { CheckReadings, ExtensionOperator } from './bridge-protocol';
  * called them fine). The host waits for the load, then for the page's first `files.open(…)` to resolve or reject, then
  * for a quiet moment — each inside this one limit.
  */
-export const EXTENSION_CHECK_TIMEOUT_MS = 15_000;
+export const APP_CHECK_TIMEOUT_MS = 15_000;
 
 /** Where a check that ran out of time was still waiting. */
-export type ExtensionCheckStep = 'load' | 'files.open' | 'quiet';
+export type AppCheckStep = 'load' | 'files.open' | 'quiet';
 
 /**
  * `app_check { steps }` (owner 10-12, described to the agent in gugu-extension-tool.ts): their own time, apart from the
  * load, the settling and the pictures (mac1 10-12: a check without steps ends in 2.4–3.3 s); a step's own wait.
  */
-export const EXTENSION_STEPS_TIMEOUT_MS = 15_000;
-export const EXTENSION_STEP_WAIT_MS = 5_000;
+export const APP_STEPS_TIMEOUT_MS = 15_000;
+export const APP_STEP_WAIT_MS = 5_000;
 /** mac1 10-12: 片场's table is 5.1 KB, the other Apps' under 1.4 KB. */
-export const EXTENSION_SNAPSHOT_MAX_BYTES = 6 * 1024;
+export const APP_SNAPSHOT_MAX_BYTES = 6 * 1024;
 /**
  * `app_check { page }` (owner 10-13): a check's page is kept this long after its last check. Agents' checks one after
  * another in one stretch of work came 31 s to 368 s apart (Chole transcripts 10-06 and 10-13), the next stretch 35 min
  * and more later: twice the longest, and gone well before work of another kind.
  */
-export const EXTENSION_CHECK_PAGE_IDLE_MS = 10 * 60_000;
+export const APP_CHECK_PAGE_IDLE_MS = 10 * 60_000;
 /** One kept page is ~108 MB (mac1 10-13): three let a session hold a panel's and a phone's, and one more. */
-export const EXTENSION_CHECK_PAGES_PER_SESSION = 3;
+export const APP_CHECK_PAGES_PER_SESSION = 3;
 /**
  * And the machine at most this many, ~1 GB: three sessions making Apps at once. Chole (where the owner's agents run) had
  * 7.2 GB of its 31.6 GB free at 10-13 19:2x — not a tenth of that held by pages no one is looking at.
  */
-export const EXTENSION_CHECK_PAGES_PER_MACHINE = 9;
+export const APP_CHECK_PAGES_PER_MACHINE = 9;
 /** The keys a `press` step has (owner 10-13): on what has the focus, as a person's key. */
-export const EXTENSION_STEP_KEYS = ['Enter', 'Escape', 'Tab', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'] as const;
-export type ExtensionStepKey = (typeof EXTENSION_STEP_KEYS)[number];
-export const isExtensionStepKey = (name: string): name is ExtensionStepKey => (EXTENSION_STEP_KEYS as readonly string[]).includes(name);
+export const APP_STEP_KEYS = ['Enter', 'Escape', 'Tab', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'] as const;
+export type AppStepKey = (typeof APP_STEP_KEYS)[number];
+export const isAppStepKey = (name: string): name is AppStepKey => (APP_STEP_KEYS as readonly string[]).includes(name);
 
 const role = z.string().min(1);
 const target = z.object({
@@ -56,26 +56,26 @@ const target = z.object({
   within: z.union([z.object({ role, name: z.string().min(1) }).strict(), z.object({ role, text: z.string().min(1) }).strict()]).optional(),
 }).strict();
 const look = z.boolean().optional();
-export const EXTENSION_STEP_SCHEMA = z.union([
+export const APP_STEP_SCHEMA = z.union([
   z.object({ click: target, look }).strict(),
   z.object({ fill: target, text: z.string(), look }).strict(),
   // Any name here, refused before the steps run (app_check) naming EXTENSION_STEP_KEYS: a union's own error says only "Invalid input".
   z.object({ press: z.string().min(1), look }).strict(),
   z.object({ waitFor: z.union([target, z.object({ text: z.string().min(1) }).strict()]), look }).strict(),
 ]);
-export type ExtensionStepRequest = z.infer<typeof EXTENSION_STEP_SCHEMA>;
-export type ExtensionStepTarget = z.infer<typeof target>;
+export type AppStepRequest = z.infer<typeof APP_STEP_SCHEMA>;
+export type AppStepTarget = z.infer<typeof target>;
 
 /** What one step did; `ok: null` is a step not run. Its errors, console, writes and shown are only what is new since the step before. */
-export interface ExtensionStepResult {
+export interface AppStepResult {
   step: number;
   ok: boolean | null;
   did?: string;
   error?: string;
   /** Several matched, or none: those of that role, each with the `within` that would tell it apart. */
   candidates?: string[];
-  errors?: ExtensionCheckReport['errors'];
-  console?: ExtensionCheckReport['console'];
+  errors?: AppCheckReport['errors'];
+  console?: AppCheckReport['console'];
   /** How often the page wrote its files during the step, and what it handed back instead of the person's screen. */
   writes?: number;
   shown?: CheckReadings['shown'];
@@ -89,7 +89,7 @@ export const WIDGET_CHECK_SCHEMA = z.object({
 });
 export type WidgetCheck = z.infer<typeof WIDGET_CHECK_SCHEMA>;
 
-export interface ExtensionCheckRequest {
+export interface AppCheckRequest {
   extensionId: string;
   /** Installed, switched on and a tab of this extension — checked before the host is asked. */
   tabName: string;
@@ -105,7 +105,7 @@ export interface ExtensionCheckRequest {
   filePath?: string;
   timeoutMs: number;
   /** Done once it settled, at one size: where it opens with a mouse, or a phone's width with touch (`phone`). */
-  steps?: ExtensionStepRequest[];
+  steps?: AppStepRequest[];
   phone?: boolean;
   look?: boolean;
   widget?: WidgetCheck;
@@ -117,7 +117,7 @@ export interface ExtensionCheckRequest {
   page?: string;
 }
 
-export interface ExtensionCheckReport {
+export interface AppCheckReport {
   rendered?: boolean;
   reason?: 'missing' | 'disabled' | 'view' | 'platform';
   text?: string;
@@ -159,9 +159,9 @@ export interface ExtensionCheckReport {
    */
   snapshot: string;
   /** `steps`, one result each, in order. */
-  steps?: ExtensionStepResult[];
+  steps?: AppStepResult[];
   /** Out of time: the step it was still waiting on. Absent when it settled. */
-  stuck?: ExtensionCheckStep;
+  stuck?: AppCheckStep;
   /**
    * What this App's real pages recorded (errors and hints) since this version was installed, newest last (摩擦单 F68,
    * S16: a real page had hinted at 9 s, the check said `errors: []`, and the agent told the person all was well).
@@ -179,14 +179,14 @@ export interface ExtensionCheckReport {
    * — for the agent to look at before it says the App is done. Absent when the page never loaded, or the host could not
    * take them (in its log).
    */
-  pictures?: ExtensionPicture[];
+  pictures?: AppPicture[];
   /** The page kept for the caller to go on with (`page`); absent when it was not kept. */
   page?: string;
   elapsedMs: number;
 }
 
 /** A picture for an agent: an MCP image block (the tool registrar turns it into one), said by `label`. */
-export interface ExtensionPicture {
+export interface AppPicture {
   label: string;
   mimeType: 'image/jpeg';
   /** base64 */

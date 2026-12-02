@@ -4,13 +4,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import type { BrowserWebviewElement } from '@renderer/features/browser/browser-webview-types';
-import { extensionSurfaceStore } from './extension-surface-store';
-import { extensionViewStore, type ExtensionViewClaim } from './extension-view-store';
+import { appSurfaceStore } from './extension-surface-store';
+import { appViewStore, type AppViewClaim } from './extension-view-store';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
 import { EXTENSION_WIDGET_READY_API_VERSION } from '@shared/extensions/bridge-protocol';
 import { LOCAL_HOST, peekInstalledAppsTracked, useInstalledApps } from './installed-extensions';
 import { AppSettingsPage } from './app-settings-page';
-import { ExtensionGuestBinding, type ExtensionGuestTarget } from './extension-guest-binding';
+import { AppGuestBinding, type AppGuestTarget } from './extension-guest-binding';
 import { nativeAppSurfaceMetrics, observeNativeSurfaceOcclusion } from './native-app-surface';
 import { pageCorners } from './page-corners';
 import { ancestorsOf, followBox } from '@renderer/lib/layout/follow-box';
@@ -39,7 +39,7 @@ import { PageLoading } from '@/lib/loading/PageLoading';
  *
  * 文件页按地方与文件各一张,同样常驻,一生不换文件。
  */
-export const ExtensionViewLayer = observer(function ExtensionViewLayer() {
+export const AppViewLayer = observer(function AppViewLayer() {
   // Who is signed in, from the shell's bridge: this page is a React root of its own, outside AuthContext.
   const identity = readSelfIdentityBridge();
   const accountId = useSyncExternalStore((listener) => identity?.subscribe(listener) ?? (() => {}), () => identity?.getSnapshot()?.userId ?? null);
@@ -54,7 +54,7 @@ export const ExtensionViewLayer = observer(function ExtensionViewLayer() {
       reaction(
         () => peekInstalledAppsTracked()?.residentTabContributions.map((contribution) => contribution.kind) ?? null,
         (now, before) => {
-          if (now && before) for (const kind of before) if (!now.includes(kind)) extensionViewStore.forgetOpened(kind);
+          if (now && before) for (const kind of before) if (!now.includes(kind)) appViewStore.forgetOpened(kind);
         }
       ),
     []
@@ -71,12 +71,12 @@ export const ExtensionViewLayer = observer(function ExtensionViewLayer() {
       data-slot="extension-view-layer"
       className="pointer-events-none absolute inset-0"
     >
-      {[...extensionViewStore.residentPages.values()].map((page) => {
+      {[...appViewStore.residentPages.values()].map((page) => {
         const contribution = enabled.get(page.kind);
         return contribution ? (
-          <ExtensionPage
+          <AppPage
             // A rebuild (extensionViewStore.reload) is a new key: a new webview, loaded from the start.
-            key={`${page.key}\u0000${extensionViewStore.builds.get(page.key) ?? 0}`}
+            key={`${page.key}\u0000${appViewStore.builds.get(page.key) ?? 0}`}
             kind={page.kind}
             extensionId={contribution.extensionId}
             layerRef={layerRef}
@@ -93,7 +93,7 @@ export const ExtensionViewLayer = observer(function ExtensionViewLayer() {
 /** A slot placed by following within this long is still moving. */
 const MOVING_MS = 100;
 
-function releaseHiddenFocus(box: HTMLElement, claim?: ExtensionViewClaim): void {
+function releaseHiddenFocus(box: HTMLElement, claim?: AppViewClaim): void {
   const focused = box.ownerDocument.activeElement;
   if (!(focused instanceof HTMLElement) || !box.contains(focused)) return;
   // A resident guest is outside its pane and can retain native focus after
@@ -134,7 +134,7 @@ function boxOf(element: HTMLElement, layer: HTMLElement): { full: Box; clip: Box
 /**
  * One App page in the layer, for one place and optionally one file. It follows whichever slot claims it now.
  */
-export const ExtensionPage = observer(function ExtensionPage({
+export const AppPage = observer(function AppPage({
   kind,
   extensionId,
   layerRef: residentLayerRef,
@@ -157,7 +157,7 @@ export const ExtensionPage = observer(function ExtensionPage({
    * with the bubble in the same compositor frame. It is destroyed with that box (its row leaving the list); the bubble's
    * snapshot covers it until it paints again.
    */
-  inline?: ExtensionGuestTarget;
+  inline?: AppGuestTarget;
   /** The account viewing an inline widget: its pictures are saved under it. */
   accountId?: string;
   /** An inline page's first paint (true) and its loss (false, its guest replaced). */
@@ -167,7 +167,7 @@ export const ExtensionPage = observer(function ExtensionPage({
   const layerRef = residentLayerRef ?? unusedLayerRef;
   const installed = useInstalledApps(LOCAL_HOST);
   const claimOf = useCallback(
-    () => pageKey === undefined ? undefined : extensionViewStore.claims.get(pageKey),
+    () => pageKey === undefined ? undefined : appViewStore.claims.get(pageKey),
     [pageKey]
   );
   const [surface, setSurface] = useState<Surface | null>(null);
@@ -176,7 +176,7 @@ export const ExtensionPage = observer(function ExtensionPage({
   const innerRef = useRef<HTMLDivElement | null>(null);
   const webviewRef = useRef<BrowserWebviewElement | null>(null);
   const guestReadyRef = useRef<BrowserWebviewElement | null>(null);
-  const [guestBinding] = useState(() => new ExtensionGuestBinding({
+  const [guestBinding] = useState(() => new AppGuestBinding({
     bind: (webContentsId, target) => rpc.extensions.bindSurface({ ...target, webContentsId, extensionId, tabKind: kind }),
     retarget: (webContentsId, target) => rpc.extensions.retargetSurface({ ...target, webContentsId }),
   }));
@@ -281,9 +281,9 @@ export const ExtensionPage = observer(function ExtensionPage({
 
   /** 把页交给此刻的认领方:第一次是 bind,之后每换一格是 retarget。没有认领方就只记账。 */
   const aimAt = useCallback(
-    (claim: ExtensionViewClaim | undefined) => {
+    (claim: AppViewClaim | undefined) => {
       if (managed) {
-        if (claim) extensionViewStore.setHostPageReady(claim.token);
+        if (claim) appViewStore.setHostPageReady(claim.token);
         return;
       }
       const webview = webviewRef.current;
@@ -291,7 +291,7 @@ export const ExtensionPage = observer(function ExtensionPage({
       const seq = ++aimSeqRef.current;
       const previous = registeredRef.current;
       if (previous && (!claim || previous.sessionId !== (claim.sessionId ?? null) || previous.tabId !== claim.tabId)) {
-        extensionSurfaceStore.setWebContentsId(previous.sessionId, previous.tabId, null);
+        appSurfaceStore.setWebContentsId(previous.sessionId, previous.tabId, null);
         registeredRef.current = null;
       }
       const inlineTarget = inlineRef.current;
@@ -324,13 +324,13 @@ export const ExtensionPage = observer(function ExtensionPage({
           }
           if (!claim) return;
           // The slot that claimed it can now reach this page (its header's toolbar / menu, 摩擦单 F13).
-          extensionViewStore.setSurface(claim.token, webContentsId);
+          appViewStore.setSurface(claim.token, webContentsId);
           // 这期间又指向别处了:登记表归最新那次管,这次的落地只算 bind 成功,别的不写。
           if (seq !== aimSeqRef.current) return;
           // Where its chrome (title / badge / error, the toolbar's commands) finds it: by the slot's session, none for a
           // slot in no session (a group's panel, the rail's page before any session).
           registeredRef.current = { sessionId: claim.sessionId ?? null, tabId: claim.tabId };
-          extensionSurfaceStore.setWebContentsId(claim.sessionId ?? null, claim.tabId, webContentsId);
+          appSurfaceStore.setWebContentsId(claim.sessionId ?? null, claim.tabId, webContentsId);
           // bind 之前的尺寸汇报都无处可去;现在补一次,让页第一帧就按真实宽度排版。
           lastReportRef.current = '';
           const layer = layerRef.current;
@@ -351,7 +351,7 @@ export const ExtensionPage = observer(function ExtensionPage({
   /** Whether this page's document has drawn: the resident page notes it in the store, an inline one tells its bubble. */
   const notePainted = useCallback((painted: boolean) => {
     paintedRef.current = painted;
-    if (pageKey) extensionViewStore.pagePainted(pageKey, painted);
+    if (pageKey) appViewStore.pagePainted(pageKey, painted);
     if (isInline) {
       setInlinePainted(painted);
       onPaintedRef.current?.(painted);
@@ -411,8 +411,8 @@ export const ExtensionPage = observer(function ExtensionPage({
       const failed = (event: Event) => {
         const failure = event as Event & { errorCode?: number; errorDescription?: string; isMainFrame?: boolean };
         if (webviewRef.current !== element || !pageKey || failure.isMainFrame === false || failure.errorCode === -3) return;
-        extensionViewStore.pageFailed(pageKey);
-        extensionSurfaceStore.sayOfPage(pageKey, { error: failure.errorDescription || 'The page did not load' });
+        appViewStore.pageFailed(pageKey);
+        appSurfaceStore.sayOfPage(pageKey, { error: failure.errorDescription || 'The page did not load' });
       };
       element.addEventListener('dom-ready', ready);
       element.addEventListener('render-process-gone', gone);
@@ -560,19 +560,19 @@ export const ExtensionPage = observer(function ExtensionPage({
     () => () => {
       teardownRef.current?.();
       // 常驻页没了(扩展停用 / 卸载 / 最久没用被销毁):它说过的话一起清掉,再开从清单标题重新开始。
-      if (pageKey !== undefined) extensionSurfaceStore.forgetShared(pageKey);
+      if (pageKey !== undefined) appSurfaceStore.forgetShared(pageKey);
     },
     [pageKey]
   );
 
   // A page stays clear until it has painted: a widget's snapshot shows through, any other page has the loading mark over it.
-  const unpainted = !managed && (isInline ? !inlinePainted : !pageKey || !extensionViewStore.paintedPages.has(pageKey));
+  const unpainted = !managed && (isInline ? !inlinePainted : !pageKey || !appViewStore.paintedPages.has(pageKey));
   // The mark and its fallback start together, when the page is asked for (not at its guest's dom-ready), and end together:
   // a page that never says it painted is shown after three seconds (a widget's waits for its guest, above).
   const marked = unpainted && !!pageKey && !!claimOf();
   useEffect(() => {
     if (!marked) return undefined;
-    const fallback = setTimeout(() => extensionViewStore.pagePainted(pageKey!), 3_000);
+    const fallback = setTimeout(() => appViewStore.pagePainted(pageKey!), 3_000);
     return () => clearTimeout(fallback);
   }, [marked, pageKey]);
   // Not started yet, its box is still placed: the loading mark shows from the moment the page is asked for.

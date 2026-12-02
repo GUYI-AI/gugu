@@ -1,4 +1,4 @@
-import { ExtensionGuestBinding, type ExtensionGuestTarget } from './extension-guest-binding';
+import { AppGuestBinding, type AppGuestTarget } from './extension-guest-binding';
 import { sessionWorkspace, WORKSPACE_APP_ID } from '@shared/extensions/app-runtime-protocol';
 import { useSessionConversation, useSessionProjectChat } from '@/lib/sessionConversation';
 import { useCallback, useMemo, useContext, useEffect, useRef, useState, type RefObject } from 'react';
@@ -7,8 +7,8 @@ import { rpc } from '@renderer/lib/ipc';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import type { BrowserWebviewElement } from '@renderer/features/browser/browser-webview-types';
-import { extensionSurfaceStore } from './extension-surface-store';
-import { ExtensionTabToolbar } from './extension-tab-toolbar';
+import { appSurfaceStore } from './extension-surface-store';
+import { AppTabToolbar } from './extension-tab-toolbar';
 import { nativeAppSurfaceMetrics, observeNativeSurfaceOcclusion } from './native-app-surface';
 import { bindAppPageZoom } from '@/components/preview/file-content-zoom';
 
@@ -22,7 +22,7 @@ import { bindAppPageZoom } from '@/components/preview/file-content-zoom';
  * Refs #2374.
  */
 
-interface ExtensionSurface {
+interface AppSurface {
   partition: string;
   entryUrl: string;
 }
@@ -34,7 +34,7 @@ interface ExtensionSurface {
  */
 type SurfaceFailure = { kind: 'activation' } | { kind: 'reported'; message: string };
 
-export function ExtensionTabPane({
+export function AppTabPane({
   extensionId,
   tabKind,
   sessionId,
@@ -81,8 +81,8 @@ export function ExtensionTabPane({
   conversationRef.current = chatId ?? taskConversation ?? taskProjectChat;
   const resourceChatRef = useRef(resourceChat);
   resourceChatRef.current = resourceChat ?? taskProjectChat ?? undefined;
-  const workspace = extensionTabWorkspace(sessionId, fileWorkspace, filePath);
-  const { surface, failure } = useExtensionActivation(extensionId, tabKind);
+  const workspace = appTabWorkspace(sessionId, fileWorkspace, filePath);
+  const { surface, failure } = useAppActivation(extensionId, tabKind);
   const containerRef = useRef<HTMLDivElement | null>(null);
   // Not looked at while its retained session page is hidden (@@@retained-session-pages).
   const shown = useContext(SurfaceShownContext);
@@ -90,25 +90,25 @@ export function ExtensionTabPane({
 
   useEffect(
     () => () => {
-      extensionSurfaceStore.setWebContentsId(sessionId, tabId, null);
+      appSurfaceStore.setWebContentsId(sessionId, tabId, null);
     },
     [sessionId, tabId]
   );
 
-  const { startLayoutReports, layoutTeardownRef } = useExtensionLayoutReports(containerRef, webviewRef, shown);
+  const { startLayoutReports, layoutTeardownRef } = useAppLayoutReports(containerRef, webviewRef, shown);
 
-  const guestBinding = useMemo(() => new ExtensionGuestBinding({
+  const guestBinding = useMemo(() => new AppGuestBinding({
     bind: (webContentsId, target) => rpc.extensions.bindSurface({ webContentsId, extensionId, tabKind, ...target }),
     retarget: (webContentsId, target) => rpc.extensions.retargetSurface({ webContentsId, ...target }),
   }), [extensionId, tabKind]);
-  const targetRef = useRef<ExtensionGuestTarget>({ tabId, workspace, conversation: conversationRef.current });
+  const targetRef = useRef<AppGuestTarget>({ tabId, workspace, conversation: conversationRef.current });
   targetRef.current = { workspace, conversation: conversationRef.current, resourceChat: resourceChatRef.current, tabId, itemId, filePath, ...(byHost ? { byHost } : {}), viewState, navigation };
   // @@@one-guest-many-tabs - Tabs of one kind share this pane and its webview, so another tab is a retarget of the live
   // guest. Nothing the webview's ref depends on may change with the tab: a new ref forgets the guest, and dom-ready, the
   // only thing that hands it back, does not fire again on a page already loaded.
   const slotRef = useRef({ sessionId, tabId });
   slotRef.current = { sessionId, tabId };
-  const { aim, attachWebview } = useExtensionGuestCallbacks(
+  const { aim, attachWebview } = useAppGuestCallbacks(
     extensionId, guestBinding, startLayoutReports, { webviewRef, layoutTeardownRef, slotRef, targetRef },
   );
   useEffect(() => { void aim().catch((error: unknown) => log.warn('Extension surface binding failed:', error)); }, [aim, sessionId, tabId, chatId, taskConversation, resourceChat, taskProjectChat, filePath, itemId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation]);
@@ -130,7 +130,7 @@ export function ExtensionTabPane({
         </div>
       ) : (
         <div className="flex h-full w-full flex-col">
-          <ExtensionTabToolbar tabKind={tabKind} sessionId={sessionId} tabId={tabId} />
+          <AppTabToolbar tabKind={tabKind} sessionId={sessionId} tabId={tabId} />
           <webview
             key={`${extensionId}:${surface.partition}`}
             ref={attachWebview}
@@ -144,12 +144,12 @@ export function ExtensionTabPane({
   );
 }
 
-function extensionTabWorkspace(sessionId: string | null, fileWorkspace: string | undefined, filePath: string | undefined) {
+function appTabWorkspace(sessionId: string | null, fileWorkspace: string | undefined, filePath: string | undefined) {
   return sessionId ? sessionWorkspace(sessionId) : fileWorkspace && filePath ? fileWorkspace : null;
 }
 
-function useExtensionActivation(extensionId: string, tabKind: string) {
-  const [surface, setSurface] = useState<ExtensionSurface | null>(null);
+function useAppActivation(appId: string, tabKind: string) {
+  const [surface, setSurface] = useState<AppSurface | null>(null);
   const [failure, setFailure] = useState<SurfaceFailure | null>(null);
 
   // Activation depends on the extension, not on the current language: keeping
@@ -163,7 +163,7 @@ function useExtensionActivation(extensionId: string, tabKind: string) {
       // The tab kind, not just the extension: a contribution may bring its own
       // page, and without saying which tab this is every one of them would draw
       // the manifest's entry.
-      .activate({ extensionId, tabKind })
+      .activate({ extensionId: appId, tabKind })
       .then((result) => {
         if (disposed) return;
         if (result.success && result.data) setSurface(result.data);
@@ -180,12 +180,12 @@ function useExtensionActivation(extensionId: string, tabKind: string) {
     return () => {
       disposed = true;
     };
-  }, [extensionId, tabKind]);
+  }, [appId, tabKind]);
 
   return { surface, failure };
 }
 
-function useExtensionLayoutReports(
+function useAppLayoutReports(
   containerRef: RefObject<HTMLDivElement | null>,
   webviewRef: RefObject<BrowserWebviewElement | null>,
   shown: boolean,
@@ -255,22 +255,22 @@ function useExtensionLayoutReports(
   return { startLayoutReports, layoutTeardownRef };
 }
 
-function useExtensionGuestCallbacks(
-  extensionId: string,
-  guestBinding: ExtensionGuestBinding,
+function useAppGuestCallbacks(
+  appId: string,
+  guestBinding: AppGuestBinding,
   startLayoutReports: (webContentsId: number) => void,
   { webviewRef, layoutTeardownRef, slotRef, targetRef }: {
     webviewRef: RefObject<BrowserWebviewElement | null>;
     layoutTeardownRef: RefObject<(() => void) | null>;
     slotRef: RefObject<{ sessionId: string | null; tabId: string }>;
-    targetRef: RefObject<ExtensionGuestTarget>;
+    targetRef: RefObject<AppGuestTarget>;
   },
 ) {
   const zoomTeardownRef = useRef<(() => void) | null>(null);
   const aim = useCallback(async () => {
     const result = await guestBinding.aim(targetRef.current);
     if (result && !result.success) log.warn('Extension surface binding refused:', result.error);
-    if (result?.success) extensionSurfaceStore.setWebContentsId(slotRef.current.sessionId, slotRef.current.tabId, result.webContentsId);
+    if (result?.success) appSurfaceStore.setWebContentsId(slotRef.current.sessionId, slotRef.current.tabId, result.webContentsId);
     return result;
   }, [guestBinding, slotRef, targetRef]);
 
@@ -281,10 +281,10 @@ function useExtensionGuestCallbacks(
       layoutTeardownRef.current = null;
       zoomTeardownRef.current?.();
       zoomTeardownRef.current = null;
-      extensionSurfaceStore.setWebContentsId(slotRef.current.sessionId, slotRef.current.tabId, null);
+      appSurfaceStore.setWebContentsId(slotRef.current.sessionId, slotRef.current.tabId, null);
       if (!element) { guestBinding.reset(); return; }
       // The page is zoomed by the host, remembered per App (zoom B).
-      if (element.parentElement) zoomTeardownRef.current = bindAppPageZoom(element.parentElement, element, extensionId);
+      if (element.parentElement) zoomTeardownRef.current = bindAppPageZoom(element.parentElement, element, appId);
       element.addEventListener('dom-ready', () => {
         // Bind before the surface can call anything: until main knows which task
         // this webContents is showing, every bridge call is refused. Done on
@@ -301,7 +301,7 @@ function useExtensionGuestCallbacks(
         });
       });
     },
-    [guestBinding, aim, startLayoutReports, extensionId, layoutTeardownRef, slotRef, webviewRef]
+    [guestBinding, aim, startLayoutReports, appId, layoutTeardownRef, slotRef, webviewRef]
   );
 
   return { aim, attachWebview };

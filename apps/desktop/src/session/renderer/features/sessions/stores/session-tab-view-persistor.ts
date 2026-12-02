@@ -45,13 +45,13 @@ function normalizeTabDescriptor(
     return migratedFileTab(tab, old.isExternal ? old.path : resolveWorkspacePath(workspacePath, old.path), old.isExternal);
   }
   if (persistedKind !== 'extension' && !isBuiltInTabKind(persistedKind)) {
-    const { kind: extensionKind, tabId, history, openerTabId, companionPaneId: _companionPaneId, isPreview: _isPreview, returnTo: _returnTo, ...state } = tab as unknown as TabDescriptor & {
+    const { kind: appKind, tabId, history, openerTabId, companionPaneId: _companionPaneId, isPreview: _isPreview, returnTo: _returnTo, ...state } = tab as unknown as TabDescriptor & {
       kind: string;
       tabId: string;
       isPreview: boolean;
       [key: string]: unknown;
     };
-    return { kind: 'extension', extensionKind, tabId, state, ...(history ? { history } : {}), ...(openerTabId ? { openerTabId } : {}) };
+    return { kind: 'extension', extensionKind: appKind, tabId, state, ...(history ? { history } : {}), ...(openerTabId ? { openerTabId } : {}) };
   }
   if (tab.kind === 'file-view' && !tab.isExternal) {
     return { ...tab, path: resolveWorkspacePath(workspacePath, tab.path) };

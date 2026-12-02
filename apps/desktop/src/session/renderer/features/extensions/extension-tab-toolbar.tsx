@@ -1,5 +1,5 @@
 import { observer } from 'mobx-react-lite';
-import { declaredToolbarCommands, runExtensionCommand } from './extension-commands';
+import { declaredToolbarCommands, runAppCommand } from './extension-commands';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 /**
@@ -14,7 +14,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
  * **静默丢掉整条 utility**——第一版写的 `bg-hover` / `border-border-subtle` 两个都不
  * 存在,于是这条工具栏既没有分隔线也没有 hover 反馈,还全绿。
  */
-export const ExtensionTabToolbar = observer(function ExtensionTabToolbar({
+export const AppTabToolbar = observer(function AppTabToolbar({
   tabKind,
   sessionId,
   tabId,
@@ -43,7 +43,7 @@ export const ExtensionTabToolbar = observer(function ExtensionTabToolbar({
           type="button"
           className="gg-pressable flex min-h-8 items-center rounded-sm px-3 text-xs text-foreground-muted hover:bg-row-hover hover:text-foreground"
           onClick={() => {
-            runExtensionCommand(sessionId, tabId, command.id);
+            runAppCommand(sessionId, tabId, command.id);
           }}
         >
           {command.title}

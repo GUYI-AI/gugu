@@ -5,7 +5,7 @@ import type { BridgeCaller, SurfaceBinding } from './extension-bridge-types';
 export const bindings = new Map<number, SurfaceBinding>();
 
 /** Native embedding uses only the host's live binding and host-measured surface bounds. */
-export function extensionPagePresentation(caller: BridgeCaller) {
+export function appPagePresentation(caller: BridgeCaller) {
   const binding = bindings.get(caller.pageId);
   const contents = webContents.fromId(caller.pageId);
   if (caller.kind !== 'page' || !binding || caller.binding !== binding || !contents || contents.isDestroyed()

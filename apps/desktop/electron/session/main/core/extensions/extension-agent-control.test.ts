@@ -175,10 +175,10 @@ vi.mock('@main/core/sessions/session-family', () => ({
 // 告诉一个 agent 一件事不在这里:不在 chat 里的 gugu.send 和 session_message 同一条投递(真源 §4 F16,10-01),见 extension-send。
 const {
   heardAgentEvent,
-  readAgentHistoryForExtension,
-  stopAgentForExtension,
-  listAgentsForExtension,
-  visibleAgentsForExtension,
+  readAgentHistoryForApp: readAgentHistoryForExtension,
+  stopAgentForApp: stopAgentForExtension,
+  listAgentsForApp: listAgentsForExtension,
+  visibleAgentsForApp: visibleAgentsForExtension,
 } = await import('./extension-agents');
 
 beforeEach(() => {

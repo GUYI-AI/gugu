@@ -5,11 +5,11 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { DEFAULT_REQUEST_TIMEOUT_MSEC } from '@modelcontextprotocol/sdk/shared/protocol.js';
 import { ErrorCode, McpError, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { CallToolRequest, CallToolResult, Notification, Progress, Tool } from '@modelcontextprotocol/sdk/types.js';
-import type { ExtensionAgentStatus, ExtensionProgramFailure } from '@shared/extensions/agent-status';
+import type { AppAgentStatus, AppProgramFailure } from '@shared/extensions/agent-status';
 import { log } from '@main/lib/logger';
 import { OwnedStdioTransport, lastStderrLine } from '@main/core/mcp/owned-stdio-transport';
-import { extensionsService } from './extensions-root';
-import { revokeExtensionProgramAccess, withExtensionProgramAccess } from './extension-program-access';
+import { appsService } from './extensions-root';
+import { revokeAppProgramAccess, withAppProgramAccess } from './extension-program-access';
 import { programRuntimePath } from './app-runtime-dir';
 import { PROGRAM_CALL_META_KEY } from '@shared/extensions/app-runtime-protocol';
 import { recordLiveWindowActivity } from './live-window-activity';
@@ -21,12 +21,12 @@ import {
   attachProgramSurface,
   handedChatsAs,
   handedFilesAs,
-  type ExtensionHandedChat,
-  type ExtensionHandedFile,
+  type AppHandedChat,
+  type AppHandedFile,
   type ProgramSurface,
 } from './extension-program-surface';
 
-export type { ExtensionHandedChat, ExtensionHandedFile };
+export type { AppHandedChat, AppHandedFile };
 
 /**
  * Extension MCP programs, run by gugu itself and shared by every agent session (Refs #6615).
@@ -40,7 +40,7 @@ export type { ExtensionHandedChat, ExtensionHandedFile };
  *   descriptor source both use, and a page may call only tools whose MCP Apps visibility includes `app`.
  */
 
-export interface ExtensionProgram {
+export interface AppProgram {
   /**
    * An outdated version of a gugu App: its manifest names a program gugu itself once hosted (`"host"`, the old Browser Use
    * and Computer Use), which gugu no longer has. It never runs; it says it needs an update (outdatedProgramError).
@@ -62,15 +62,15 @@ export interface ExtensionProgram {
   confine?: ProgramConfinement | null;
 }
 
-export interface ExtensionPrograms {
+export interface AppPrograms {
   /** Why the extension may not give agents tools right now (not installed, turned off, revoked); null when it may. */
-  agentToolsRefusal(extensionId: string): string | null;
-  tools(program: ExtensionProgram): Promise<Tool[]>;
+  agentToolsRefusal(appId: string): string | null;
+  tools(program: AppProgram): Promise<Tool[]>;
   /**
    * What the program said about itself when it last started (MCP initialize `instructions`), cut to its first sentence:
    * read only when it gives agents nothing — a program that needs setting up says what is missing in its own words.
    */
-  instructions(program: ExtensionProgram): string | undefined;
+  instructions(program: AppProgram): string | undefined;
   /**
    * `handed`: group files this call hands the program (F16 `format: "gugu-file"`), open to it until the call ends;
    * `handedChats`: chats it hands (A1 `format: "gugu-chat"`), where the program acts as the agent until the call ends.
@@ -78,31 +78,31 @@ export interface ExtensionPrograms {
    * this call's agent (`agent`, a bare uuid; absent when gugu does not know it — then nothing is done as anyone) — never
    * by which calls hold the same file or chat at the moment.
    */
-  call(program: ExtensionProgram, params: CallToolRequest['params'],
-    options: { signal: AbortSignal; onprogress?: (progress: Progress) => void; agent?: string; sessionId?: string; handed?: readonly ExtensionHandedFile[];
-      handedChats?: readonly ExtensionHandedChat[] }): Promise<CallToolResult>;
+  call(program: AppProgram, params: CallToolRequest['params'],
+    options: { signal: AbortSignal; onprogress?: (progress: Progress) => void; agent?: string; sessionId?: string; handed?: readonly AppHandedFile[];
+      handedChats?: readonly AppHandedChat[] }): Promise<CallToolResult>;
   /** Which group each file is in, read as this agent; throws, naming the file, when the agent cannot open one. */
-  handedFiles(agentUserId: string, itemIds: readonly string[]): Promise<ExtensionHandedFile[]>;
+  handedFiles(agentUserId: string, itemIds: readonly string[]): Promise<AppHandedFile[]>;
   /** A1 Each chat as its id, in the order asked, the agent in it; throws, naming the chat, when the agent is not. */
-  handedChats(agentUserId: string, chatIds: readonly string[]): Promise<ExtensionHandedChat[]>;
+  handedChats(agentUserId: string, chatIds: readonly string[]): Promise<AppHandedChat[]>;
   /** A signal exit has no time to be graceful: kill every program tree now, synchronously. */
   killAllSync(): void;
   /** The host registers where the installed programs come from — the same descriptors sessions get. */
-  setSource(source: () => ExtensionProgram[]): void;
+  setSource(source: () => AppProgram[]): void;
   /** Every extension's programs as installed now: what the catalog, the gateway and pages all read. */
-  installed(): ExtensionProgram[];
+  installed(): AppProgram[];
   /**
    * One of the extension's own pages calls a tool of its own program (`server` only when it runs several).
    * `from` is the calling tab's task as the host bound it — or, on a page an agent works (owner 10-14), that agent and
    * its own session; absent for the background page.
    */
-  callFromPage(extensionId: string, request: {
+  callFromPage(appId: string, request: {
     server?: string; name: string; arguments?: Record<string, unknown>; from: { sessionId?: string } | { agent: string; agentSession?: string };
   }): Promise<CallToolResult>;
 }
 
 /** What an agent (or a page) asking an outdated program for anything is told: the person has to update the App. */
-export function outdatedProgramError(program: Pick<ExtensionProgram, 'extensionId'>): Error {
+export function outdatedProgramError(program: Pick<AppProgram, 'extensionId'>): Error {
   return new Error(`The installed version of the App ${program.extensionId} is outdated and no longer runs on this version of Gugu. `
     + 'The person must update it from the App market before it can be used.');
 }
@@ -111,7 +111,7 @@ export function outdatedProgramError(program: Pick<ExtensionProgram, 'extensionI
  * Why a program failed, as told to an agent next to its name: the error's words on one line, cut at 300 characters,
  * without the「extension X: program P」this module's own errors open with.
  */
-export function programFailureReason(program: Pick<ExtensionProgram, 'extensionId' | 'server'>, error: unknown): string {
+export function programFailureReason(program: Pick<AppProgram, 'extensionId' | 'server'>, error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   const own = `extension ${program.extensionId}: program ${program.server} `;
   const flat = (text.startsWith(own) ? text.slice(own.length) : text).replace(/\s+/g, ' ').trim();
@@ -121,7 +121,7 @@ export function programFailureReason(program: Pick<ExtensionProgram, 'extensionI
 const IDLE_MS = 5 * 60_000;
 /** Undefined: the transport's own grace (2 s). Tests that stop programs ignoring stdin shorten it. */
 let stopGraceMs: number | undefined;
-export function setExtensionProgramStopGraceForTesting(ms: number | undefined): void {
+export function setAppProgramStopGraceForTesting(ms: number | undefined): void {
   stopGraceMs = ms;
 }
 // The harness owns the call's deadline and cancels through the signal; the SDK's 60 s default would cut long tools short.
@@ -273,12 +273,12 @@ export async function callerMeta(caller: Caller, sessionContext?: CallerSessionC
  * arguments as the program gets them. Throws, naming the one, when the agent cannot open it, or when there is no agent.
  */
 export async function handedAs(
-  programs: Pick<ExtensionPrograms, 'handedFiles' | 'handedChats'>,
+  programs: Pick<AppPrograms, 'handedFiles' | 'handedChats'>,
   agent: string | undefined,
   tool: Tool | undefined,
   name: string,
   args: Record<string, unknown> | undefined,
-): Promise<{ handed: ExtensionHandedFile[]; handedChats: ExtensionHandedChat[]; args: Record<string, unknown> | undefined }> {
+): Promise<{ handed: AppHandedFile[]; handedChats: AppHandedChat[]; args: Record<string, unknown> | undefined }> {
   const ids = handedIds(tool, args, HANDED_FILE_FORMAT);
   const chatIds = handedIds(tool, args, HANDED_CHAT_FORMAT);
   if (ids.length === 0 && chatIds.length === 0) return { handed: [], handedChats: [], args };
@@ -318,28 +318,28 @@ export function agentToolsOf<P extends { extensionId: string; server: string }>(
   };
 }
 
-type ProgramNotificationListener = (extensionId: string, server: string, notification: Notification) => void;
+type ProgramNotificationListener = (appId: string, server: string, notification: Notification) => void;
 const notificationListeners = new Set<ProgramNotificationListener>();
 
 /** Every notification a program sends that the MCP client does not handle itself (progress, list changes). */
-export function onExtensionProgramNotification(listener: ProgramNotificationListener): () => void {
+export function onAppProgramNotification(listener: ProgramNotificationListener): () => void {
   notificationListeners.add(listener);
   return () => void notificationListeners.delete(listener);
 }
 
 /** A notification gugu sends for an App's program itself (the assistant panel), delivered as a stdio program's is: to the App's pages. */
-export function notifyFromNativeProgram(program: Pick<ExtensionProgram, 'extensionId' | 'server'>, notification: Notification): void {
+export function notifyFromNativeProgram(program: Pick<AppProgram, 'extensionId' | 'server'>, notification: Notification): void {
   for (const listener of notificationListeners) listener(program.extensionId, program.server, notification);
 }
 
-let programSource: () => ExtensionProgram[] = () => [];
+let programSource: () => AppProgram[] = () => [];
 
 /** An App program's process: the shared owned stdio transport, plus F16's surface when it runs on gugu's node. */
 class ProgramTransport extends OwnedStdioTransport {
   /** F16 The program as a surface of its App (a program on gugu's node): its `gugu` is answered there. */
   surface: ProgramSurface | null = null;
 
-  constructor(program: ExtensionProgram) {
+  constructor(program: AppProgram) {
     // F16 `gugu` in the program: gugu's runtime is imported before the App's code and talks to main over the fourth
     // stdio slot (Node IPC), never the program's stdin / stdout, which are its MCP server's.
     const runtime = () => (program.onGuguNode ? programRuntimePath() : null);
@@ -417,17 +417,17 @@ async function dataChangedAt(dir: string): Promise<number> {
     })));
   return Math.max(0, ...times);
 }
-const failures = new Map<string, ExtensionProgramFailure>();
+const failures = new Map<string, AppProgramFailure>();
 const lastWorked = new Map<string, string>();
 /** By version: the first sentence of what each program said at its last start (initialize `instructions`). */
 const instructionsOf = new Map<string, string>();
 const INSTRUCTIONS_MAX_CHARS = 200;
 
-const keyOf = (program: ExtensionProgram) => `${program.extensionId}/${program.server}`;
+const keyOf = (program: AppProgram) => `${program.extensionId}/${program.server}`;
 /** What a program's tool list belongs to: one version of it. */
-const versionKeyOf = (program: ExtensionProgram) => `${keyOf(program)}@${program.digest}`;
+const versionKeyOf = (program: AppProgram) => `${keyOf(program)}@${program.digest}`;
 
-function recordFailure(program: ExtensionProgram, transport: ProgramTransport, error: string, notStarted: boolean): void {
+function recordFailure(program: AppProgram, transport: ProgramTransport, error: string, notStarted: boolean): void {
   failures.set(program.extensionId, {
     server: program.server,
     at: new Date().toISOString(),
@@ -464,7 +464,7 @@ function stop(instance: Instance): Promise<void> {
   return instance.stopped;
 }
 
-async function start(program: ExtensionProgram): Promise<Instance> {
+async function start(program: AppProgram): Promise<Instance> {
   const key = versionKeyOf(program);
   const transport = new ProgramTransport(program);
   const client = new Client({ name: 'gugu', version: '1.0.0' });
@@ -533,21 +533,21 @@ function retire(instance: Instance): void {
  * An upgrade or settings change: its programs leave the pool — each stops now if idle (a chat file it
  * holds open does not keep it), else when its last call finishes. Settles once every one of them has exited.
  */
-export async function retireExtensionPrograms(extensionId: string): Promise<void> {
+export async function retireAppPrograms(appId: string): Promise<void> {
   // Its settings in gugu changed, or it was upgraded: what its programs give is asked again.
-  for (const key of [...toolLists.keys()]) if (key.startsWith(`${extensionId}/`)) toolLists.delete(key);
-  const own = [...instances].filter((instance) => instance.key.startsWith(`${extensionId}/`));
+  for (const key of [...toolLists.keys()]) if (key.startsWith(`${appId}/`)) toolLists.delete(key);
+  const own = [...instances].filter((instance) => instance.key.startsWith(`${appId}/`));
   for (const instance of own) retire(instance);
   await Promise.all(own.map(async (instance) => { await instance.gone; await instance.stopped; }));
 }
 
 /** Off, agents:tools withdrawn, or uninstalled: no old call or starting process may outlive that authorization. */
-export async function revokeExtensionPrograms(extensionId: string): Promise<void> {
-  revokeExtensionProgramAccess(extensionId);
-  for (const key of [...toolLists.keys()]) if (key.startsWith(`${extensionId}/`)) toolLists.delete(key);
-  for (const key of [...instructionsOf.keys()]) if (key.startsWith(`${extensionId}/`)) instructionsOf.delete(key);
-  for (const key of [...starting.keys()]) if (key.startsWith(`${extensionId}/`)) starting.delete(key);
-  const own = [...instances].filter((instance) => instance.key.startsWith(`${extensionId}/`));
+export async function revokeAppPrograms(appId: string): Promise<void> {
+  revokeAppProgramAccess(appId);
+  for (const key of [...toolLists.keys()]) if (key.startsWith(`${appId}/`)) toolLists.delete(key);
+  for (const key of [...instructionsOf.keys()]) if (key.startsWith(`${appId}/`)) instructionsOf.delete(key);
+  for (const key of [...starting.keys()]) if (key.startsWith(`${appId}/`)) starting.delete(key);
+  const own = [...instances].filter((instance) => instance.key.startsWith(`${appId}/`));
   const stopped = own.map(stop);
   const settled = await Promise.allSettled(stopped);
   const failed = settled.find((result) => result.status === 'rejected');
@@ -567,8 +567,8 @@ function armIdle(instance: Instance): void {
   instance.idleTimer.unref?.();
 }
 
-async function use<T>(program: ExtensionProgram, signal: AbortSignal, work: (client: Client) => Promise<T>,
-  call?: { id: string; agent?: string; sessionId?: string; callerKind?: 'person'; handed: readonly ExtensionHandedFile[]; handedChats: readonly ExtensionHandedChat[] }): Promise<T> {
+async function use<T>(program: AppProgram, signal: AbortSignal, work: (client: Client) => Promise<T>,
+  call?: { id: string; agent?: string; sessionId?: string; callerKind?: 'person'; handed: readonly AppHandedFile[]; handedChats: readonly AppHandedChat[] }): Promise<T> {
   const key = versionKeyOf(program);
   signal.throwIfAborted();
   let pending = live.has(key) ? Promise.resolve(live.get(key)!) : starting.get(key);
@@ -599,22 +599,22 @@ async function use<T>(program: ExtensionProgram, signal: AbortSignal, work: (cli
   }
 }
 
-export const extensionPrograms: ExtensionPrograms = {
-  agentToolsRefusal(extensionId) {
-    const service = extensionsService();
+export const appProgramRegistry: AppPrograms = {
+  agentToolsRefusal(appId) {
+    const service = appsService();
     try {
-      service.get(extensionId);
-      service.settings(extensionId);
+      service.get(appId);
+      service.settings(appId);
     } catch (error) {
       return error instanceof Error ? error.message : String(error);
     }
-    if (!service.isEnabled(extensionId)) return `Extension ${extensionId} is turned off`;
-    if (!service.hasCapability(extensionId, 'agents:tools')) return `Extension ${extensionId} may no longer give agents tools`;
+    if (!service.isEnabled(appId)) return `Extension ${appId} is turned off`;
+    if (!service.hasCapability(appId, 'agents:tools')) return `Extension ${appId} may no longer give agents tools`;
     return null;
   },
   async tools(program) {
-    return withExtensionProgramAccess(program.extensionId, undefined, async (signal) => {
-      const refusal = extensionPrograms.agentToolsRefusal(program.extensionId);
+    return withAppProgramAccess(program.extensionId, undefined, async (signal) => {
+      const refusal = appProgramRegistry.agentToolsRefusal(program.extensionId);
       if (refusal) throw Object.assign(new Error(refusal), { code: 'denied' });
       if (program.outdated) throw outdatedProgramError(program);
       const dataChanged = await dataChangedAt(program.dataDir);
@@ -631,8 +631,8 @@ export const extensionPrograms: ExtensionPrograms = {
     return instructionsOf.get(versionKeyOf(program));
   },
   call(program, params, { signal: parent, onprogress, agent, sessionId, handed = [], handedChats = [] }) {
-    return withExtensionProgramAccess(program.extensionId, parent, async (signal) => {
-      const refusal = extensionPrograms.agentToolsRefusal(program.extensionId);
+    return withAppProgramAccess(program.extensionId, parent, async (signal) => {
+      const refusal = appProgramRegistry.agentToolsRefusal(program.extensionId);
       if (refusal) throw Object.assign(new Error(refusal), { code: 'denied' });
       if (program.outdated) throw outdatedProgramError(program);
       const id = randomUUID();
@@ -660,18 +660,18 @@ export const extensionPrograms: ExtensionPrograms = {
   installed() {
     return programSource();
   },
-  async callFromPage(extensionId, { server, name, arguments: args, from }) {
-    return withExtensionProgramAccess(extensionId, undefined, async (signal) => {
+  async callFromPage(appId, { server, name, arguments: args, from }) {
+    return withAppProgramAccess(appId, undefined, async (signal) => {
       // The program runs only while the person lets this extension run programs at all.
-      const refusal = extensionPrograms.agentToolsRefusal(extensionId);
+      const refusal = appProgramRegistry.agentToolsRefusal(appId);
       if (refusal) throw Object.assign(new Error(refusal), { code: 'denied' });
-      const own = programSource().filter((program) => program.extensionId === extensionId);
+      const own = programSource().filter((program) => program.extensionId === appId);
       const program = server === undefined ? (own.length === 1 ? own[0] : undefined) : own.find((p) => p.server === server);
       if (!program) {
         throw Object.assign(new Error(server !== undefined ? `this App has no program named ${server}`
           : own.length === 0 ? 'this App has no MCP program' : `this App runs ${own.length} programs; name one`), { code: 'invalid' });
       }
-      const tool = (await extensionPrograms.tools(program)).find((candidate) => candidate.name === name);
+      const tool = (await appProgramRegistry.tools(program)).find((candidate) => candidate.name === name);
       if (!tool) throw Object.assign(new Error(`program ${program.server} has no tool ${name}`), { code: 'invalid' });
       if (!toolVisibleTo(tool, 'app')) throw Object.assign(new Error(`tool ${name} is for agents only (its _meta.ui.visibility has no "app")`), { code: 'invalid' });
       // Written here, never taken from the page: a page must not pass for an agent (`gugu/agent` is main's binding's).
@@ -696,7 +696,7 @@ export const extensionPrograms: ExtensionPrograms = {
       // Worked by an agent (owner 10-14): its call, as the agent's own tool call is — stamped the same (its session, working
       // copy, model), what it hands checked as that agent, and what the program does in it done as that agent (`gugu/call`).
       const stamp = await callerMeta({ agentId: from.agentSession, agentUserId: from.agent }, callerSessionContext);
-      const given = await handedAs(extensionPrograms, from.agent.slice('user:'.length), tool, name, args);
+      const given = await handedAs(appProgramRegistry, from.agent.slice('user:'.length), tool, name, args);
       const id = randomUUID();
       const _meta = { 'gugu/caller': 'app', ...stamp, [PROGRAM_CALL_META_KEY]: id };
       return use(program, signal, (client) => client.callTool({ name, arguments: given.args, _meta }, undefined, { signal }) as Promise<CallToolResult>,
@@ -709,20 +709,20 @@ export const extensionPrograms: ExtensionPrograms = {
  * What the extension panel shows: how many of its programs run now, and the last failure since one last worked. An
  * outdated version's program has failed for as long as it is installed: it says so, whether or not anything called it.
  */
-export function extensionProgramStatus(extensionId: string): ExtensionAgentStatus {
-  const running = [...live.keys()].filter((key) => key.startsWith(`${extensionId}/`)).length;
-  const outdated = programSource().find((program) => program.extensionId === extensionId && program.outdated);
+export function appProgramStatus(appId: string): AppAgentStatus {
+  const running = [...live.keys()].filter((key) => key.startsWith(`${appId}/`)).length;
+  const outdated = programSource().find((program) => program.extensionId === appId && program.outdated);
   if (outdated) {
     const said = outdatedProgramError(outdated).message;
     return { running, lastFailure: { kind: 'outdated', server: outdated.server, at: new Date().toISOString(), said,
       notStarted: true, code: null, command: outdated.command, stderrTail: said } };
   }
-  const failure = failures.get(extensionId) ?? null;
-  return { running, lastFailure: failure && failure.at > (lastWorked.get(extensionId) ?? '') ? failure : null };
+  const failure = failures.get(appId) ?? null;
+  return { running, lastFailure: failure && failure.at > (lastWorked.get(appId) ?? '') ? failure : null };
 }
 
 /** At quit: every program tree goes with gugu. */
-export async function stopAllExtensionPrograms(): Promise<void> {
+export async function stopAllAppPrograms(): Promise<void> {
   await Promise.allSettled(starting.values());
   await Promise.allSettled([...instances].map(stop));
 }

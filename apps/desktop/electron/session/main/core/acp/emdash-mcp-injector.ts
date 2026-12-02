@@ -8,7 +8,7 @@
 import type { McpServer } from '@agentclientprotocol/sdk';
 import type { GuguPermissionMode } from '@gugu/session-core/acp';
 import type { SessionPlatformModel } from '@main/core/sessions/platform-model-selection';
-import type { SessionExtensionDelivery } from '@shared/core/sessions/sessions';
+import type { SessionAppDelivery } from '@shared/core/sessions/sessions';
 
 /** The slice of the ACP start input the injector needs to decide what (if anything) to inject. */
 export interface EmdashSessionStartInfo {
@@ -92,7 +92,7 @@ export type EmdashSessionCapabilityInjection = {
    * #6387 What installed extensions put into this session (programs and skills, each with its
    * extension). Recorded on the conversation once the start succeeds, for the `/mcp` panel.
    */
-  extensionDelivery?: SessionExtensionDelivery;
+  extensionDelivery?: SessionAppDelivery;
   /** Trusted provider-process environment emitted by the selected adapter. */
   spawnEnv?: Record<string, string>;
   /** Trusted provider-process arguments emitted by the selected adapter. */

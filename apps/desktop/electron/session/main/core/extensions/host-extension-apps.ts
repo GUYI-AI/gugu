@@ -3,16 +3,16 @@ import { createHash } from 'node:crypto'
 import { app } from 'electron'
 import { appKey } from '@shared/extensions/app-identity'
 import type { ExtensionManifest, ExtensionMcpServerContribution } from '@shared/extensions/manifest'
-import type { ExtensionPicture } from '@shared/extensions/extension-check'
+import type { AppPicture } from '@shared/extensions/extension-check'
 import { agentIdsBySession, localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent'
 import { log } from '@main/lib/logger'
-import { appSourcesRoot, extensionDataRoot, extensionsService } from './extensions-root'
-import { extensionPrograms, type ExtensionPrograms } from './extension-programs'
+import { appSourcesRoot, appDataRoot, appsService } from './extensions-root'
+import { appProgramRegistry, type AppPrograms } from './extension-programs'
 import { bundleContentDigest, ensureSessionSnapshot, pruneSessionSnapshots, sessionSnapshotDir } from './extension-session-snapshot'
-import { requestExtensionInstallConsent } from './extension-bridge-relay'
-import { runExtensionAgentAction } from './extension-agent-actions'
+import { requestAppInstallConsent } from './extension-bridge-relay'
+import { runAppAgentAction } from './extension-agent-actions'
 import { askInstallInSession } from './consent-in-session'
-import { checkExtensionSurface } from './extension-check'
+import { checkAppSurface } from './extension-check'
 import { lookGalleryPicture } from './extension-look-picture'
 
 /**
@@ -26,22 +26,22 @@ async function requesterOf(sessionId: string): Promise<{ name: string; agentUser
   return { name: agent?.name ?? 'Agent', agentUserId: agent?.gugu_user_id ?? null }
 }
 
-export function createHostExtensionApps(headlessServer: boolean) {
-  async function runEmdashExtensionAction(
+export function createHostAppManagement(headlessServer: boolean) {
+  async function runEmdashAppAction(
     action: unknown,
-    caller: { sessionId?: string; workspaceRoot?: () => Promise<string | null>; hasApp?: (extensionId: string) => Promise<boolean>; signal?: AbortSignal } = {},
+    caller: { sessionId?: string; workspaceRoot?: () => Promise<string | null>; hasApp?: (appId: string) => Promise<boolean>; signal?: AbortSignal } = {},
   ): Promise<unknown> {
     const sessionId = caller.sessionId
-    const perform = (signal?: AbortSignal) => runExtensionAgentAction(action, {
+    const perform = (signal?: AbortSignal) => runAppAgentAction(action, {
       // D-31: an agent's install is asked as an approval in its session — wherever the person follows it — and here too.
       requestInstallConsent: sessionId
         ? async (request) => askInstallInSession(sessionId, request, await requesterOf(sessionId), undefined, signal)
-        : requestExtensionInstallConsent,
+        : requestAppInstallConsent,
       headless: headlessServer,
       // A Gugu server has no window to tell of an install (161 10-15: it installs Apps too): nothing to wait on there.
       ...(headlessServer ? { notifyInstalledChanged: async () => undefined } : {}),
       // 摩擦单 F5: the App run as a hidden page with the context a real open gives it, read back, closed.
-      checkSurface: checkExtensionSurface,
+      checkSurface: checkAppSurface,
       appSourcesRoot,
       ...(caller.workspaceRoot ? { callerWorkspaceRoot: caller.workspaceRoot } : {}),
       ...(caller.sessionId ? { callerSessionId: caller.sessionId } : {}),
@@ -55,18 +55,18 @@ export function createHostExtensionApps(headlessServer: boolean) {
   }
 
   /** F14 (L7-b) Whether app_check can run here: its hidden page needs a window, and a Gugu server has none. */
-  function emdashExtensionCheckAvailable(): boolean {
+  function emdashAppCheckAvailable(): boolean {
     return !headlessServer
   }
 
-  return { runEmdashExtensionAction, emdashExtensionCheckAvailable }
+  return { runEmdashExtensionAction: runEmdashAppAction, emdashExtensionCheckAvailable: emdashAppCheckAvailable }
 }
 
 /**
  * #6387 每个已装扩展带来的 MCP 程序与 skill 目录,不论它此刻能不能给 agent 用 —— 能不能只由
  * `extensionPrograms.agentToolsRefusal` 判:会话开场只取被允许的(#6615),catalog 要看得见被停用 / 撤权的才说得出原因。
  */
-export function emdashExtensionAgentContributions(): {
+export function emdashAppAgentContributions(): {
   extensionId: string
   name: string
   apiVersion: number
@@ -85,7 +85,7 @@ export function emdashExtensionAgentContributions(): {
   servers: ExtensionMcpServerContribution[]
   skillsDir: string | null
 }[] {
-  const service = extensionsService()
+  const service = appsService()
   return service
     .list()
     .extensions.map(({ manifest, rootDir: installedDir }) => {
@@ -100,7 +100,7 @@ export function emdashExtensionAgentContributions(): {
         settingsInvalid = true
         log.warn('App configuration is invalid; its programs are left out', { extensionId: manifest.id, error })
       }
-      const rootDir = extensionPrograms.agentToolsRefusal(manifest.id)
+      const rootDir = appProgramRegistry.agentToolsRefusal(manifest.id)
         ? installedDir
         : ensureSessionSnapshot(installedDir, sessionSnapshotDir(app.getPath('userData'), manifest.id, bundleDigest))
       return {
@@ -112,7 +112,7 @@ export function emdashExtensionAgentContributions(): {
         manifest,
         enabled: service.isEnabled(manifest.id),
         rootDir,
-        dataDir: extensionDataRoot(manifest.id),
+        dataDir: appDataRoot(manifest.id),
         digest: createHash('sha256').update(bundleDigest).update(JSON.stringify(settings)).digest('hex'),
         settings,
         ...(settingsInvalid ? { settingsInvalid } : {}),
@@ -124,8 +124,8 @@ export function emdashExtensionAgentContributions(): {
 }
 
 /** #6615 The programs the extension gateway calls: run by gugu, shared by every session. */
-export function emdashExtensionPrograms(): ExtensionPrograms {
-  return extensionPrograms
+export function emdashAppPrograms(): AppPrograms {
+  return appProgramRegistry
 }
 
 /**
@@ -133,20 +133,20 @@ export function emdashExtensionPrograms(): ExtensionPrograms {
  * this computer the person gave it at (null: never chose, so every agent), and its identity, which the chats' rows name it by
  * (null without one: it reaches agents only through this computer's places).
  */
-export function emdashAppGiven(extensionId: string): { app: string | null; here: string[] | null } {
-  const service = extensionsService()
-  const identity = service.identityOf(extensionId)
+export function emdashAppGiven(appId: string): { app: string | null; here: string[] | null } {
+  const service = appsService()
+  const identity = service.identityOf(appId)
   return { app: identity ? appKey(identity) : null, here: identity ? service.givenHere(identity) : null }
 }
 
 /** The picture guide apps-ui shows: this build's look, drawn in a hidden page (only where app_check can run). */
-export function emdashLookPicture(): Promise<ExtensionPicture> {
+export function emdashLookPicture(): Promise<AppPicture> {
   return lookGalleryPicture()
 }
 
 /** #6387 Frozen bundle copies only; missing installed bundles never authorize deleting App data. */
-export function sweepExtensionSessionLeftovers(): void {
-  const { extensions } = extensionsService().list()
+export function sweepAppSessionLeftovers(): void {
+  const { extensions } = appsService().list()
   const userData = app.getPath('userData')
   pruneSessionSnapshots(userData, new Map(extensions.map(({ manifest, rootDir }) => [manifest.id, bundleContentDigest(rootDir)])))
 }

@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest'
 import { attachmentEnvelope } from '@gugu/core/shared/ui/attachmentModels'
 import type { MessageArrival } from '@gugu/core/shared/ui/notificationModels'
-import { ExtensionForwardHost } from '@/components/extensionBundle/ExtensionForwardHost'
+import { AppForwardHost } from '@/components/extensionBundle/ExtensionForwardHost'
 import { announceMessageArrivals } from '@/lib/messageArrivals'
 import { createReactHarness, message, renderWithAppProviders } from '../../../support/testHarness'
 
@@ -39,7 +39,7 @@ it('reads only extension arrivals for the account and updates only packages with
     })
   })
   try {
-    await renderWithAppProviders(harness, <ExtensionForwardHost />, { auth: { id: 'reader' } })
+    await renderWithAppProviders(harness, <AppForwardHost />, { auth: { id: 'reader' } })
     announceMessageArrivals('other', [arrival('other-account')])
     announceMessageArrivals('reader', [
       arrival('plain', { content_type: 'text' }),

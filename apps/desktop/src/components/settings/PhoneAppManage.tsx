@@ -6,10 +6,10 @@ import { messageForUser } from '@/lib/userFacingError'
 import { useTheme } from '@/store/theme'
 import { sessionSkinClassName } from '../sessionpage/sessionSkin'
 import { SessionUiTheme } from '../sessionpage/SessionUiTheme'
-import { fetchInstalledApps, installedExtensions, PHONE_HOST, setAutoUpdate, useInstalledApps } from '@/session/renderer/features/extensions/installed-extensions'
-import type { ExtensionsHost } from '@renderer/features/extensions/extensions-host'
+import { fetchInstalledApps, installedApps, PHONE_HOST, setAutoUpdate, useInstalledApps } from '@/session/renderer/features/extensions/installed-extensions'
+import type { AppsHost } from '@renderer/features/extensions/extensions-host'
 import { installedElsewhere } from '@renderer/features/extensions/installed-elsewhere'
-import { setExtensionEnabled } from '@renderer/features/extensions/set-extension-enabled'
+import { setAppEnabled } from '@renderer/features/extensions/set-extension-enabled'
 import { marketDeviceHost } from '@/mobile/market/marketDeviceHost'
 import { AppManagePage } from '@/session/renderer/features/extensions/panel/app-manage-page'
 import { appLifecycle } from '@/session/renderer/features/extensions/panel/app-lifecycle'
@@ -35,7 +35,7 @@ export function PhoneAppManage({ extensionId, updateVersion, gone, onClose, onVi
   gone: boolean
   onClose: () => void
   onViewInMarket?: () => void
-  remote?: { host: ExtensionsHost; device: Device; devices: readonly Device[] }
+  remote?: { host: AppsHost; device: Device; devices: readonly Device[] }
 }) {
   const { translate, locale } = useSessionMessages()
   const { theme } = useTheme()
@@ -81,7 +81,7 @@ export function PhoneAppManage({ extensionId, updateVersion, gone, onClose, onVi
 
   const changeEnabled = (on: boolean) => run(translate('extensions.switchFailed'), async () => {
     if (!remote) return phoneApps.setEnabled(extensionId, on)
-    await setExtensionEnabled(installed, on, remote.host)
+    await setAppEnabled(installed, on, remote.host)
     return { success: true }
   })
   const changeAutoUpdate = (on: boolean) => run(translate('extensions.switchFailed'), async () => {
@@ -101,11 +101,11 @@ export function PhoneAppManage({ extensionId, updateVersion, gone, onClose, onVi
         }
         // That computer's installed list, read again now (its host routes the phone's pipe to it).
         const device = remote.devices.find(one => one.device_id === deviceId)!
-        return (await installedExtensions.reread(marketDeviceHost(device).extensions.key)).extensions.map(app => app.id)
+        return (await installedApps.reread(marketDeviceHost(device).extensions.key)).extensions.map(app => app.id)
       },
     })
     const result = await remote.host.api.uninstall({ extensionId, lastAnywhere })
-    if (result.success) await installedExtensions.refresh(hostKey)
+    if (result.success) await installedApps.refresh(hostKey)
     return result
   })
 

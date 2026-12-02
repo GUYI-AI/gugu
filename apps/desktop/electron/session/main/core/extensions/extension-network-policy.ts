@@ -5,7 +5,7 @@ import {
   type ResponseHeaders,
 } from '@main/core/shared/response-headers';
 import { isLoopbackOrPrivateHost } from '@shared/extensions/manifest';
-import { EXTENSION_SCHEME } from '@shared/extensions/partition';
+import { APP_SCHEME } from '@shared/extensions/partition';
 import { networkHostVerdict } from '@shared/extensions/network-host';
 
 /**
@@ -20,7 +20,7 @@ import { networkHostVerdict } from '@shared/extensions/network-host';
  * produced (data:/blob:), and DevTools.
  */
 const NON_NETWORK_SCHEMES: ReadonlySet<string> = new Set([
-  `${EXTENSION_SCHEME}:`,
+  `${APP_SCHEME}:`,
   'data:',
   'blob:',
   'about:',
@@ -41,7 +41,7 @@ type NetworkDecision =
  * that host, not to whoever answers on the unencrypted port. Allowing http and
  * then trying to compensate elsewhere would be the patch this avoids.
  */
-export function decideExtensionRequest(
+export function decideAppRequest(
   url: string,
   grantedHosts: readonly string[],
   declaredHosts: readonly string[]
@@ -71,7 +71,7 @@ export function decideExtensionRequest(
   return { allowed: true };
 }
 
-export type ExtensionCorsRequest = {
+export type AppCorsRequest = {
   origin: string;
   requestedMethod?: string;
   requestedHeaders?: string;
@@ -90,12 +90,12 @@ const DEFAULT_ALLOWED_METHODS = 'GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD';
  * Returns null when the request is not the extension reaching out cross-origin,
  * so nothing else on the session gets rewritten.
  */
-export function extensionCorsRequest(
+export function appCorsRequest(
   requestHeaders: Record<string, string>,
-  extensionId: string
-): ExtensionCorsRequest | null {
+  appId: string
+): AppCorsRequest | null {
   const origin = requestHeaderValue(requestHeaders, 'origin');
-  if (!origin || origin !== `${EXTENSION_SCHEME}://${extensionId}`) return null;
+  if (!origin || origin !== `${APP_SCHEME}://${appId}`) return null;
   return {
     origin,
     requestedMethod: requestHeaderValue(requestHeaders, 'access-control-request-method'),
@@ -108,9 +108,9 @@ export function extensionCorsRequest(
  * permitted. Credentials are NOT allowed: the extension may talk to a declared
  * host, it may not ride the user's cookies for it.
  */
-export function applyExtensionCorsGrant(
+export function applyAppCorsGrant(
   responseHeaders: ResponseHeaders,
-  request: ExtensionCorsRequest
+  request: AppCorsRequest
 ): ResponseHeaders {
   const next = { ...responseHeaders };
   setResponseHeader(next, 'Access-Control-Allow-Origin', [request.origin]);

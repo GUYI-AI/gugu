@@ -36,14 +36,14 @@ vi.mock('@renderer/lib/layout/navigation-provider', async (original) => ({
 }));
 // The App's page itself is the stand-in webview below; the slot only holds its place, as the real one does.
 vi.mock('@renderer/features/extensions/extension-shared-slot', () => ({
-  ExtensionSharedSlot: () => <div className="flex min-h-0 flex-1" data-extension-slot="" />,
+  AppSharedSlot: () => <div className="flex min-h-0 flex-1" data-extension-slot="" />,
 }));
 vi.mock('@renderer/features/global-search/search-session', () => ({ searchInChat: () => undefined }));
 
 const { appView } = await import('@renderer/features/apps/apps-views');
 const { WorkspaceContentLayout } = await import('@renderer/lib/layout/workspace-layout');
 const { setAppConversationPanelCollapsed } = await import('@renderer/features/apps/app-conversation-panel');
-const { installedExtensions } = await import('@renderer/features/extensions/installed-extensions');
+const { installedApps: installedExtensions } = await import('@renderer/features/extensions/installed-extensions');
 const { installAppConversationSurfaceBridge, publishAppConversationSurfaces } = await import('@/lib/appConversationSurfaceBridge');
 const { installShellIdentityBridge, publishShellIdentity } = await import('@/lib/shellIdentity');
 const { installShellSlots } = await import('@/lib/shellSlots');

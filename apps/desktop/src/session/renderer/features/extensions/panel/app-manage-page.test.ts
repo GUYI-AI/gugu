@@ -100,7 +100,7 @@ describe('App 设置页', () => {
     let fail = false;
     const failing = <T,>(data: T) => vi.fn(async () => (fail ? { success: false, error: 'machine unreachable' } : { success: true, data }));
     const given = { ...api, agentTools: failing([{ name: 'add', about: 'Add a note' }]), agentSkills: failing(['notes']), appData: failing({ bytes: 2048 }) };
-    const { extensionAgentTools, extensionAgentSkills, extensionDataBytes } = await import('../market-replicas');
+    const { appAgentTools: extensionAgentTools, appAgentSkills: extensionAgentSkills, appDataBytes: extensionDataBytes } = await import('../market-replicas');
     apis.set('manage-refresh', given);
     await render({ api: given, hostKey: 'remote:manage-refresh', onClearData: () => undefined }, async (document) => {
       expect(document.querySelectorAll('[data-refresh-failed]')).toHaveLength(0);

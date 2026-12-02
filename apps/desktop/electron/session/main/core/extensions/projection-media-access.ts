@@ -1,6 +1,6 @@
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import type { BridgeCaller } from './extension-bridge';
-import type { ExtensionProjections } from './extension-projections';
+import type { AppProjections } from './extension-projections';
 
 type Access = { pageId: number | string; release(): void };
 type Binding = Readonly<{
@@ -14,7 +14,7 @@ export type ProjectionRemoteMediaBinding = Binding & Readonly<{ pageId: string; 
 export class ProjectionMediaAccess {
   private readonly active = new Set<Access>();
 
-  constructor(private readonly resources: ExtensionProjections, private readonly epochOf: (pageId: number) => number) {}
+  constructor(private readonly resources: AppProjections, private readonly epochOf: (pageId: number) => number) {}
 
   open(caller: BridgeCaller, sourceId: string) {
     if (caller.kind !== 'page' || !workspaceSession(caller.binding)) throw new Error('Projection media needs a bound task page');

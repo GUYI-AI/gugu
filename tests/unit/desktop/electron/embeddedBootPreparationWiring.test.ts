@@ -18,8 +18,8 @@ function setup({ browserFeatures = true, server = false } = {}) {
   const installClearDataPolyfill = vi.fn(mark('clear-data-shim'))
   const registerWebviewAttachPolicy = vi.fn(mark('webview-admission'))
   const setupPreviewProtocol = vi.fn(mark('preview-protocol'))
-  const registerExtensionBridge = vi.fn(mark('extension-bridge'))
-  const installExtensionBridgeRelay = vi.fn(mark('extension-relay'))
+  const registerAppBridge = vi.fn(mark('extension-bridge'))
+  const installAppBridgeRelay = vi.fn(mark('extension-relay'))
   const releaseSubscriptionsOf = vi.fn()
   const releasePlacementsOf = vi.fn()
   const setSessionAcpSessionStopper = vi.fn<(stopper: Stopper) => void>()
@@ -35,7 +35,7 @@ function setup({ browserFeatures = true, server = false } = {}) {
     setAgentScheduleDelivery: vi.fn(), messageSessionDeliveryFrom: vi.fn(),
     setProgramSurfaceBridge: vi.fn(), answerCall: vi.fn(), stopPageWatches: vi.fn(),
     captureAgentHomeUpgradeProfile, firstRunAtBoot, installClearDataPolyfill, registerWebviewAttachPolicy,
-    setupPreviewProtocol, registerExtensionBridge, setSessionAcpSessionStopper, installExtensionBridgeRelay,
+    setupPreviewProtocol, registerExtensionBridge: registerAppBridge, setSessionAcpSessionStopper, installExtensionBridgeRelay: installAppBridgeRelay,
     db: { select: () => ({ from: () => ({ where: () => ({ limit: readRuntime }) }) }) },
     sessions: { id: 'id', runtime: 'runtime' }, eq: vi.fn(),
     sessionLife: () => ({ interrupt }),

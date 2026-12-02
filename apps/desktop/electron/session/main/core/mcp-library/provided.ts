@@ -5,9 +5,9 @@ import { localizedManifestText } from '@shared/extensions/catalog';
 import { programName } from '@shared/extensions/manifest';
 import { libraryMcpToolOf, type LibraryMcpCheck, type LibraryMcpProvided, type LibraryMcpProvidedServer } from '@shared/mcp-library';
 import { GUGU_MCP_SERVER_NAME } from '../../../../foundation/gugu-mcp-name.mjs';
-import { extensionServerName } from '../extensions/extension-skills';
-import { extensionPrograms } from '../extensions/extension-programs';
-import { extensionsService } from '../extensions/extensions-root';
+import { appServerName } from '../extensions/extension-skills';
+import { appProgramRegistry } from '../extensions/extension-programs';
+import { appsService } from '../extensions/extensions-root';
 import { connectedSessionIntegrations } from '../integrations/session-integrations';
 import { providedToolsHost } from './provided-host';
 import { mcpLibraryService } from './service';
@@ -33,10 +33,10 @@ export async function libraryMcpProvided(): Promise<LibraryMcpProvided> {
       reach: 'every-task',
     });
   }
-  const extensions = extensionsService();
+  const extensions = appsService();
   const locale = sessionHostLocale();
-  for (const program of extensionPrograms.installed()) {
-    const refusal = extensionPrograms.agentToolsRefusal(program.extensionId);
+  for (const program of appProgramRegistry.installed()) {
+    const refusal = appProgramRegistry.agentToolsRefusal(program.extensionId);
     const { manifest } = extensions.get(program.extensionId);
     // 命令照 App 清单里写的(`node launch.mjs`、工具模块 `tools.js`;过时版本的宿主程序没有命令),
     // ❌ 咕咕解析后的那一串(本机的 Electron 路径、快照目录)。
@@ -44,7 +44,7 @@ export async function libraryMcpProvided(): Promise<LibraryMcpProvided> {
     servers.push({
       key: `app:${program.extensionId}/${program.server}`,
       group: 'apps',
-      name: extensionServerName(program.extensionId, program.server),
+      name: appServerName(program.extensionId, program.server),
       ...(program.outdated ? {} : { transport: 'stdio' as const }),
       ...(declared && 'command' in declared ? { command: declared.command, ...(declared.args?.length ? { args: declared.args } : {}) } : {}),
       ...(declared && 'tools' in declared ? { command: declared.tools } : {}),
@@ -72,7 +72,7 @@ export async function libraryMcpProvidedTools(key: string): Promise<LibraryMcpCh
   if (key === 'integrations') {
     return shape(await providedToolsHost().listConnectedTools(await connectedSessionIntegrations(), signal, { requestId: 'library' }));
   }
-  const program = extensionPrograms.installed().find((item) => `app:${item.extensionId}/${item.server}` === key);
+  const program = appProgramRegistry.installed().find((item) => `app:${item.extensionId}/${item.server}` === key);
   if (!program) throw new Error(`MCP ${key} is not installed here any more`);
-  return shape(await extensionPrograms.tools(program));
+  return shape(await appProgramRegistry.tools(program));
 }

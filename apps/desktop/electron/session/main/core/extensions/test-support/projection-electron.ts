@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { app, BrowserWindow, ipcMain } from 'electron';
-import { extensionProjections as bridge } from '../extension-projection-bridge';
-import { extensionsService } from '../extensions-root';
+import { appProjections as bridge } from '../extension-projection-bridge';
+import { appsService } from '../extensions-root';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
-import { revokeExtensionProgramAccess } from '../extension-program-access';
+import { revokeAppProgramAccess } from '../extension-program-access';
 import { projectionSources, type ProjectionHost, type ProjectionDriver } from '../../../../../../src/session/app-runtime/projection-source';
 import type { BridgeCaller } from '../extension-bridge';
 import type { ProjectionInput, ProjectionSourceEvent, ProjectionHostPacket } from '@shared/extensions/projection-protocol';
@@ -27,7 +27,7 @@ async function until(work: () => Promise<boolean>) {
 }
 
 void app.whenReady().then(async () => {
-  const service = extensionsService();
+  const service = appsService();
   for (const id of ['native-projection-a', 'native-projection-b']) {
     const bundle = path.join(app.getPath('userData'), 'fixture-sources', id);
     fs.mkdirSync(bundle, { recursive: true });
@@ -46,9 +46,9 @@ void app.whenReady().then(async () => {
   const html = `<body style="background:#184e91"><textarea id="native" style="width:80%;height:200px"></textarea><script>native.focus();window.held={key:false,mouse:false};addEventListener('keydown',e=>{if(e.key==='Shift')held.key=true});addEventListener('keyup',e=>{if(e.key==='Shift')held.key=false});addEventListener('mousedown',()=>held.mouse=true);addEventListener('mouseup',()=>held.mouse=false)</script>`;
   await source.loadURL(`data:text/html,${encodeURIComponent(html)}`);
   await other.loadURL(`data:text/html,${encodeURIComponent(html)}`);
-  const program = (extensionId: string, pageId: number) => {
+  const program = (appId: string, pageId: number) => {
     let receive: (event: ProjectionSourceEvent) => void = () => {};
-    const caller = { kind: 'program', extensionId, pageId, callingSession: 'task-a', binding: null,
+    const caller = { kind: 'program', extensionId: appId, pageId, callingSession: 'task-a', binding: null,
       hear: (event: { type: string; event: ProjectionSourceEvent }) => { if (event.type === 'projectionSource') receive(event.event); },
     } as unknown as BridgeCaller;
     const call = (method: string, args: Record<string, unknown>) => bridge.call(caller, method, args);
@@ -199,7 +199,7 @@ void app.whenReady().then(async () => {
     await until(() => source.webContents.executeJavaScript('held.key && held.mouse'));
     service.setPermissionGranted(a.caller.extensionId, 'agents:tools', false);
     await assert.rejects(publisher.publish({ width: 1, height: 1, mime: 'image/png', data: 'YQ==' }), /revoked/);
-    revokeExtensionProgramAccess(a.caller.extensionId);
+    revokeAppProgramAccess(a.caller.extensionId);
     await until(() => viewer.webContents.executeJavaScript('document.querySelector("textarea").disabled'));
     await until(async () => stopped);
     await assert.rejects(publisher.publish({ width: 1, height: 1, mime: 'image/png', data: 'YQ==' }), /closed|revoked/i);

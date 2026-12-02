@@ -4,14 +4,14 @@ import path from 'node:path';
 import { app, type Session } from 'electron';
 import type { BrowserContext, Page } from 'playwright-core';
 import { findAppBrowser } from '../../../../foundation/server/app-browser';
-import { setupExtensionProtocol, type ExtensionBundle } from './extension-protocol';
+import { setupAppProtocol, type AppBundle } from './extension-protocol';
 import type { BackgroundRuntime } from './extension-background';
-import { decideExtensionRequest, applyExtensionCorsGrant, extensionCorsRequest } from './extension-network-policy';
+import { decideAppRequest, applyAppCorsGrant, appCorsRequest } from './extension-network-policy';
 import { backgroundWire, BACKGROUND_HOST_EVENT } from '../../../../../src/session/shared/extensions/background-wire';
 import { APP_FRAME_MARKER, type FrameToHost, type HostToFrame } from '../../../../../src/session/shared/extensions/app-runtime-protocol';
 import type { ExtensionHostEvent } from '../../../../../src/session/shared/extensions/bridge-protocol';
 import { log } from '../../lib/logger';
-import { extensionsService } from './extensions-root';
+import { appsService } from './extensions-root';
 
 let nextId = 1;
 // A quick disable/enable must wait for the previous browser to release this App's persistent partition.
@@ -19,7 +19,7 @@ const retiring = new Map<string, Promise<void>>();
 const mime: Record<string, string> = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.htm': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm' };
 
 /** The same installed HTML, App runtime, bridge and resource policy, in a browser with no window. */
-export function serverExtensionBackground(bundle: ExtensionBundle, entry: string): BackgroundRuntime {
+export function serverAppBackground(bundle: AppBundle, entry: string): BackgroundRuntime {
   const id = nextId++;
   let destroyed = false;
   let context: BrowserContext | null = null;
@@ -35,7 +35,7 @@ export function serverExtensionBackground(bundle: ExtensionBundle, entry: string
   };
   let starting = true;
   const origin = `https://${bundle.extensionId}.gugu-app.invalid`;
-  const currentBundle = () => ({ ...bundle, networkHosts: extensionsService().grantedHosts(bundle.extensionId) });
+  const currentBundle = () => ({ ...bundle, networkHosts: appsService().grantedHosts(bundle.extensionId) });
   const own = (url: string) => new URL(url).origin === origin;
   const post = async (frame: HostToFrame) => {
     if (!page || destroyed) return;
@@ -72,7 +72,7 @@ export function serverExtensionBackground(bundle: ExtensionBundle, entry: string
     starting = false;
     if (destroyed) { await context.close(); released(); return; }
     let serve!: (request: Request) => Response | Promise<Response>;
-    setupExtensionProtocol({ protocol: {
+    setupAppProtocol({ protocol: {
       isProtocolHandled: () => false,
       handle: (_scheme: string, handler: typeof serve) => { serve = handler; },
     } } as unknown as Pick<Session, 'protocol'>, currentBundle, async (file) => new Response(await readFile(file), {
@@ -89,20 +89,20 @@ export function serverExtensionBackground(bundle: ExtensionBundle, entry: string
         return;
       }
       const current = currentBundle();
-      if (request.isNavigationRequest() || !decideExtensionRequest(request.url(), current.networkHosts, current.declaredHosts).allowed) {
+      if (request.isNavigationRequest() || !decideAppRequest(request.url(), current.networkHosts, current.declaredHosts).allowed) {
         await route.abort('blockedbyclient');
         return;
       }
       // Same declared-host CORS grant as the desktop session, under this browser's App origin.
       const headers = { ...request.headers(), origin: `gugu-ext://${bundle.extensionId}` };
-      const cors = extensionCorsRequest(headers, bundle.extensionId);
+      const cors = appCorsRequest(headers, bundle.extensionId);
       const response = await route.fetch({ maxRedirects: 0 });
-      const granted = cors ? applyExtensionCorsGrant(Object.fromEntries(Object.entries(response.headers()).map(([key, value]) => [key, [value]])), cors) : null;
+      const granted = cors ? applyAppCorsGrant(Object.fromEntries(Object.entries(response.headers()).map(([key, value]) => [key, [value]])), cors) : null;
       await route.fulfill({ response, ...(granted ? { headers: Object.fromEntries(Object.entries(granted).map(([key, values]) => [key, values.join(', ').replaceAll(`gugu-ext://${bundle.extensionId}`, origin)])) } : {}) });
     });
     await context.routeWebSocket('**/*', (socket) => {
       const current = currentBundle();
-      if (decideExtensionRequest(socket.url(), current.networkHosts, current.declaredHosts).allowed) socket.connectToServer();
+      if (decideAppRequest(socket.url(), current.networkHosts, current.declaredHosts).allowed) socket.connectToServer();
       else socket.close();
     });
     page = context.pages()[0] ?? await context.newPage();

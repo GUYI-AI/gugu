@@ -25,17 +25,17 @@ vi.mock('@main/lib/events', () => ({ events: { on: () => () => undefined, emit: 
 vi.mock('@main/lib/logger', () => ({ log: { warn: () => undefined, error: () => undefined, info: () => undefined, debug: () => undefined } }));
 vi.mock('@main/core/app/service', () => ({ appService: {} }));
 vi.mock('@main/core/extensions/extensions-root', () => ({
-  extensionsService: () => ({
+  appsService: () => ({
     hasCapability: (_app: string, cap: string) => f.capabilities.has(cap),
     isEnabled: () => true,
     get: () => ({ manifest: { id: 'reader', name: 'Reader', version: '1.0.0', contributes: { tabs: [] } } }),
   }),
-  extensionDataRoot: () => f.root,
+  appDataRoot: () => f.root,
 }));
-vi.mock('@main/core/extensions/extension-programs', () => ({ extensionPrograms: { agentToolsRefusal: () => null, callFromPage: vi.fn() } }));
+vi.mock('@main/core/extensions/extension-programs', () => ({ appProgramRegistry: { agentToolsRefusal: () => null, callFromPage: vi.fn() } }));
 vi.mock('@main/core/extensions/account-token', () => ({ currentAccountAccessToken: vi.fn(), resolveAccountFile: vi.fn(), publishAccountFile: vi.fn(), knownAccountFile: vi.fn(), forgetAccountFile: vi.fn() }));
 vi.mock('@main/core/extensions/file-sync', () => ({ fileSync: {}, localFileService: { removed() {}, renamed() {} }, fileServiceUrl: vi.fn() }));
-vi.mock('@main/core/extensions/extension-icon', () => ({ renderExtensionIcon: vi.fn() }));
+vi.mock('@main/core/extensions/extension-icon', () => ({ renderAppIcon: vi.fn() }));
 // The session is on this machine for `local`, and on the other one (`dev-there`) for the cross-machine cases.
 const SESSION = '22222222-2222-4222-8222-222222222222';
 const scene = vi.hoisted(() => ({ sessionOn: 'here' as 'here' | 'there' }));

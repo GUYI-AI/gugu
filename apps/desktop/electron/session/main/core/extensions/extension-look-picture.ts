@@ -2,7 +2,7 @@ import path from 'node:path';
 import { PHONE_VIEWPORT_WIDTH } from '@gugu/core/shared/ui/messageBubbleLayout';
 import { BrowserWindow, type WebContents } from 'electron';
 import { APP_RUNTIME_VERSION } from '@shared/extensions/app-runtime-protocol';
-import type { ExtensionPicture } from '@shared/extensions/extension-check';
+import type { AppPicture } from '@shared/extensions/extension-check';
 import { log } from '@main/lib/logger';
 import { appRuntimeDir } from './app-runtime-dir';
 
@@ -105,7 +105,7 @@ export async function showAtSize(contents: WebContents, size: PictureSize): Prom
  * One picture of what `contents` shows, at `size`: its top `maxHeight`. The page stays as it is otherwise; `endPictures`
  * lets it go.
  */
-export async function pictureOf(contents: WebContents, size: PictureSize, label: string, maxHeight = PICTURE_MAX_HEIGHT): Promise<ExtensionPicture> {
+export async function pictureOf(contents: WebContents, size: PictureSize, label: string, maxHeight = PICTURE_MAX_HEIGHT): Promise<AppPicture> {
   const debug = contents.debugger;
   try {
     await keepPainting(contents);
@@ -141,8 +141,8 @@ const POLL_MS = 100;
  * sets `data-gugu-theme` from it — at each of `sizes`. Waits for the page to take the theme before the pictures, and
  * leaves it in the person's theme at the first size, as it was (owner 10-13: a page is gone on with).
  */
-export async function picturesOf(contents: WebContents, sizes: readonly PictureSize[], showInTheme: (theme: 'light' | 'dark' | null) => void): Promise<ExtensionPicture[]> {
-  const pictures: ExtensionPicture[] = [];
+export async function picturesOf(contents: WebContents, sizes: readonly PictureSize[], showInTheme: (theme: 'light' | 'dark' | null) => void): Promise<AppPicture[]> {
+  const pictures: AppPicture[] = [];
   for (const theme of ['light', 'dark'] as const) {
     showInTheme(theme);
     const until = Date.now() + THEME_WAIT_MS;
@@ -162,7 +162,7 @@ export function endPictures(contents: WebContents): void {
   if (!contents.isDestroyed() && contents.debugger.isAttached()) contents.debugger.detach();
 }
 
-let lookPicture: Promise<ExtensionPicture> | null = null;
+let lookPicture: Promise<AppPicture> | null = null;
 /**
  * The gallery is shown whole (it is 1424 px at 440 wide): its point is every piece, and an agent got only the top
  * 900 — no table, tabs, icons, time or empty state (acceptance, 10-05). One picture: ~60 KB, read once.
@@ -174,7 +174,7 @@ const LOOK_PICTURE_MAX_HEIGHT = 1600;
  * with its markup) — what `guide_read apps-ui` shows. Rendered from this build the first time it is asked for, so it is
  * never out of date with the look it shows; kept for the life of the process.
  */
-export function lookGalleryPicture(): Promise<ExtensionPicture> {
+export function lookGalleryPicture(): Promise<AppPicture> {
   lookPicture ??= takeLookPicture().catch((error: unknown) => {
     lookPicture = null;
     throw error;
@@ -182,7 +182,7 @@ export function lookGalleryPicture(): Promise<ExtensionPicture> {
   return lookPicture;
 }
 
-async function takeLookPicture(): Promise<ExtensionPicture> {
+async function takeLookPicture(): Promise<AppPicture> {
   const root = appRuntimeDir();
   if (!root) throw new Error('the App runtime is missing from this build');
   const win = new BrowserWindow({ show: false, width: 900, height: 700, webPreferences: { backgroundThrottling: false, sandbox: true } });

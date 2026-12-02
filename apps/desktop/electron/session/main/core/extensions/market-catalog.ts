@@ -28,7 +28,7 @@ import {
   type MarketSnapshotSource,
   type MarketSnapshotStore,
 } from '@shared/extensions/market-snapshot';
-import { EXTENSION_MANIFEST_FILENAME } from './extensions-service';
+import { APP_MANIFEST_FILENAME } from './extensions-service';
 import {
   firstProblem,
   MAX_RELEASE_MANIFEST_BYTES,
@@ -96,7 +96,7 @@ interface CloudMarketListOptions {
   search?: string;
 }
 
-interface CloudExtensionMarketOptions {
+interface CloudAppMarketOptions {
   /** 解开的包落在哪儿(应用可写的临时区),不是扩展安装根目录。 */
   stagingRoot: string;
   /**
@@ -135,7 +135,7 @@ export interface MarketPrepared {
 /** 解开的包落在哪儿。dot 前缀,与安装 staging 同一套「扫描永远看不见」的约定。 */
 const STAGING_PREFIX = '.market-';
 
-export class CloudExtensionMarket {
+export class CloudAppMarket {
   private hostPromise: Promise<MarketHost> | null = null;
   /** 手上那份目录。任何一次新取都整份替换它 —— 列表、详情、更新、安装看到的始终是同一份。 */
   private readonly snapshot: MarketSnapshotSource;
@@ -149,7 +149,7 @@ export class CloudExtensionMarket {
 
   constructor(
     private readonly backend: MarketBackend,
-    private readonly options: CloudExtensionMarketOptions
+    private readonly options: CloudAppMarketOptions
   ) {
     this.snapshot = marketSnapshotSource({
       readIndex: () => backend.readText('index.json'),
@@ -196,9 +196,9 @@ export class CloudExtensionMarket {
     return this.snapshot.onRefreshed(listener);
   }
 
-  private async app(extensionId: string, fresh = false): Promise<MarketIndexApp | null> {
+  private async app(appId: string, fresh = false): Promise<MarketIndexApp | null> {
     const { index } = await this.index(fresh);
-    return index.apps.find((app) => app.id === extensionId) ?? null;
+    return index.apps.find((app) => app.id === appId) ?? null;
   }
 
   // ── 清单 ───────────────────────────────────────────────────────────────
@@ -263,17 +263,17 @@ export class CloudExtensionMarket {
    * 一个扩展当前给这台机器的那一版(装着的扩展开详情、更新确认框要它的更新说明)。不在市场上就 null。
    * `fresh` = 安装(app_install)查它:咕咕开着时新上架的 App,手上那份里还没有。
    */
-  async sourceVersions(extensionId: string) {
-    return (await this.app(extensionId))?.versions ?? [];
+  async sourceVersions(appId: string) {
+    return (await this.app(appId))?.versions ?? [];
   }
 
-  async sourceVersion(extensionId: string, version: string) {
-    return (await this.sourceVersions(extensionId)).find((row) => row.version === version) ?? null;
+  async sourceVersion(appId: string, version: string) {
+    return (await this.sourceVersions(appId)).find((row) => row.version === version) ?? null;
   }
 
-  async entry(extensionId: string, fresh = false): Promise<CloudMarketEntry | null> {
+  async entry(appId: string, fresh = false): Promise<CloudMarketEntry | null> {
     const { index } = await this.index(fresh);
-    const app = index.apps.find(entry => entry.id === extensionId);
+    const app = index.apps.find(entry => entry.id === appId);
     if (!app) return null;
     const { extensions } = await this.entriesFrom([app], index.hostApi);
     return extensions[0] ?? null;
@@ -290,14 +290,14 @@ export class CloudExtensionMarket {
   // ── 版本历史 / 产品页内容 ──────────────────────────────────────────────────
 
   /** 一个扩展的全部版本,最新的在前;每一版带这台机器装不装得了、撤回没有。不在市场上就是空的。 */
-  async history(extensionId: string): Promise<MarketVersionHistoryEntry[]> {
+  async history(appId: string): Promise<MarketVersionHistoryEntry[]> {
     const { index } = await this.index(false);
-    return marketHistoryFrom(index.apps.find(entry => entry.id === extensionId) ?? null, await this.host(), index.hostApi);
+    return marketHistoryFrom(index.apps.find(entry => entry.id === appId) ?? null, await this.host(), index.hostApi);
   }
 
   /** 这一版的产品页内容(关于、截图),从它在下载站上的 meta 读。产品页打开时才取。 */
-  async listing(extensionId: string, version: string): Promise<MarketListing> {
-    return marketListingFrom(await this.backend.readText(marketMetaPath(extensionId, version)), extensionId, version, (relativePath) => this.backend.urlOf(relativePath));
+  async listing(appId: string, version: string): Promise<MarketListing> {
+    return marketListingFrom(await this.backend.readText(marketMetaPath(appId, version)), appId, version, (relativePath) => this.backend.urlOf(relativePath));
   }
 
   /** 下载站 `media/` 下的一个文件(截图),超过 `maxBytes` 当场断。 */
@@ -339,31 +339,31 @@ export class CloudExtensionMarket {
    * 而「装之前才发现」与「根本没落地」是两种事故等级。
    */
   async materialize(
-    extensionId: string,
+    appId: string,
     version: string,
     onProgress?: (received: number, total: number) => void
   ): Promise<MarketPrepared> {
     const host = await this.host();
     const { index } = await this.index(true);
-    const row = index.apps.find(app => app.id === extensionId)?.versions.find((entry) => entry.version === version);
+    const row = index.apps.find(app => app.id === appId)?.versions.find((entry) => entry.version === version);
     if (!row) {
       // 可见状态会变(下架、版本不存在)。此时告诉用户「这一版已经不在市场上了」,
       // ❌ 不去猜一个别的版本装上 —— 他点的是这一版。
-      throw new Error(`Extension ${extensionId}@${version} is no longer available`);
+      throw new Error(`Extension ${appId}@${version} is no longer available`);
     }
     if (row.yanked) {
-      throw new Error(`Extension ${extensionId}@${version} was withdrawn: ${row.yanked.reason}`);
+      throw new Error(`Extension ${appId}@${version} was withdrawn: ${row.yanked.reason}`);
     }
     requireAppPlatform(row.manifest, host.platform);
     const compat = compatOf(row, host, index.hostApi);
     if (compat) {
       // 每条安装路径(Apps 页、群里的「用 X 打开」、首启、agent 的 app_install)都走到这里,兼容性只在这里判一次。
       // 界面上这一版的按钮本来就是灰的;安装器只认协议号、不认最低咕咕版本,所以下载之前要挡。
-      throw new Error(compatRefusal(extensionId, version, compat));
+      throw new Error(compatRefusal(appId, version, compat));
     }
     // #1931 An App the trust table names comes only as a signed release, checked before its package is fetched; one listed
     // without a release is refused (it would be a way round the signature). Every other App is installed as before.
-    const signed = releaseRequired(this.trust, extensionId) ? await this.signedRelease(extensionId, version, row, host.appVersion) : undefined;
+    const signed = releaseRequired(this.trust, appId) ? await this.signedRelease(appId, version, row, host.appVersion) : undefined;
 
     const bytes = await this.backend.download(row.bundle, {
       expectedBytes: row.bytes,
@@ -371,7 +371,7 @@ export class CloudExtensionMarket {
     });
     if (bytes.byteLength !== row.bytes) {
       throw new Error(
-        `Bundle size mismatch for ${extensionId}@${version}: expected ${row.bytes} bytes, got ${bytes.byteLength}`
+        `Bundle size mismatch for ${appId}@${version}: expected ${row.bytes} bytes, got ${bytes.byteLength}`
       );
     }
     const digest = createHash('sha256').update(bytes).digest('hex');
@@ -379,19 +379,19 @@ export class CloudExtensionMarket {
       // 这句话是这条链路存在的理由:安装同意指纹只绑 manifest,不绑代码;
       // 能换掉下载站上那个文件的人,就能在一份已被点头的权限清单底下换掉代码。
       throw new Error(
-        `Bundle fingerprint mismatch for ${extensionId}@${version}: the file does not match what was published. Nothing was unpacked.`
+        `Bundle fingerprint mismatch for ${appId}@${version}: the file does not match what was published. Nothing was unpacked.`
       );
     }
 
     this.sweepStaging();
-    const target = path.join(this.options.stagingRoot, `${STAGING_PREFIX}${extensionId}-${randomHex()}`);
+    const target = path.join(this.options.stagingRoot, `${STAGING_PREFIX}${appId}-${randomHex()}`);
     fs.mkdirSync(target, { recursive: true });
     this.unpacking.add(target);
     try {
       await unpackBundle(bytes, target);
-      const manifestPath = path.join(target, EXTENSION_MANIFEST_FILENAME);
+      const manifestPath = path.join(target, APP_MANIFEST_FILENAME);
       if (!fs.existsSync(manifestPath)) {
-        throw new Error(`Bundle has no ${EXTENSION_MANIFEST_FILENAME}`);
+        throw new Error(`Bundle has no ${APP_MANIFEST_FILENAME}`);
       }
       const parsed = safeParseExtensionManifest(
         JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as unknown
@@ -399,16 +399,16 @@ export class CloudExtensionMarket {
       if (!parsed.ok) {
         throw new Error(`Bundle manifest is invalid:\n- ${parsed.issues.join('\n- ')}`);
       }
-      if (parsed.manifest.id !== extensionId || parsed.manifest.version !== version) {
+      if (parsed.manifest.id !== appId || parsed.manifest.version !== version) {
         // 包里的 manifest 与市场上那张卡片说的必须一致 —— 否则用户读的权限清单
         // 与他装进去的那份是两回事,而同意指纹只保证「点头之后没被改」,不保证「点头看的就是它」。
         throw new Error(
-          `Bundle contains ${parsed.manifest.id}@${parsed.manifest.version}, not ${extensionId}@${version}`
+          `Bundle contains ${parsed.manifest.id}@${parsed.manifest.version}, not ${appId}@${version}`
         );
       }
       if (signed) {
         const problems = releaseFileProblems(target, signed.release);
-        if (problems.length) throw new Error(`Extension ${extensionId}@${version} unpacked to files its signed release does not list (${firstProblem(problems)}). Nothing was installed.`);
+        if (problems.length) throw new Error(`Extension ${appId}@${version} unpacked to files its signed release does not list (${firstProblem(problems)}). Nothing was installed.`);
       }
       return { sourceDir: target, source: row.source, releaseNotes: row.releaseNotes, sha256: row.sha256, bytes: row.bytes, ...(signed ? { release: signed } : {}) };
     } catch (error) {
@@ -439,15 +439,15 @@ export class CloudExtensionMarket {
    * 这一版留着的那一份;没留(另一个进程、或者已经装过删掉了)就 null,调用方照常 `materialize`。
    * 认的是目录里这一版的 sha256 —— 手上那份目录就是留它那一刻读的,所以不再现取。
    */
-  async held(extensionId: string, version: string): Promise<MarketPrepared | null> {
-    const row = (await this.app(extensionId))?.versions.find((entry) => entry.version === version);
+  async held(appId: string, version: string): Promise<MarketPrepared | null> {
+    const row = (await this.app(appId))?.versions.find((entry) => entry.version === version);
     if (!row) return null;
     const sourceDir = path.join(this.options.heldRoot, row.sha256);
-    if (!fs.existsSync(path.join(sourceDir, EXTENSION_MANIFEST_FILENAME))) return null;
+    if (!fs.existsSync(path.join(sourceDir, APP_MANIFEST_FILENAME))) return null;
     // #1931 A signed App's held copy counts only with the release verified for it in this process, and only while its files
     // are still the signed ones; otherwise the caller fetches and checks it again.
     const signed = this.heldReleases.get(row.sha256);
-    if (releaseRequired(this.trust, extensionId) && (!signed || releaseFileProblems(sourceDir, signed.release).length > 0)) return null;
+    if (releaseRequired(this.trust, appId) && (!signed || releaseFileProblems(sourceDir, signed.release).length > 0)) return null;
     return { sourceDir, source: row.source, releaseNotes: row.releaseNotes, sha256: row.sha256, bytes: row.bytes, ...(signed ? { release: signed } : {}) };
   }
 
@@ -476,24 +476,24 @@ export class CloudExtensionMarket {
    * package. Said the way every refusal here is: one line, nothing unpacked.
    */
   private async signedRelease(
-    extensionId: string,
+    appId: string,
     version: string,
     row: MarketIndexVersion,
     appVersion: string
   ): Promise<NonNullable<MarketPrepared['release']>> {
     if (!row.release) {
-      throw new Error(`Extension ${extensionId}@${version} is listed without the signed release gugu requires for it. Nothing was downloaded.`);
+      throw new Error(`Extension ${appId}@${version} is listed without the signed release gugu requires for it. Nothing was downloaded.`);
     }
     try {
       const raw = await this.backend.download(row.release.manifest, { expectedBytes: MAX_RELEASE_MANIFEST_BYTES });
       const signature = await this.backend.download(row.release.signature, { expectedBytes: RELEASE_SIGNATURE_BYTES });
       const release = verifyMarketRelease(
-        { appId: extensionId, version, keyId: row.release.keyId, raw, signature, appZip: { sha256: row.sha256, bytes: row.bytes }, appVersion },
+        { appId: appId, version, keyId: row.release.keyId, raw, signature, appZip: { sha256: row.sha256, bytes: row.bytes }, appVersion },
         this.trust
       );
       return { release, proof: releaseProof(row.release.keyId, raw, signature) };
     } catch (error) {
-      throw new Error(`Extension ${extensionId}@${version} failed the release check: ${error instanceof Error ? error.message : String(error)}. Nothing was unpacked.`);
+      throw new Error(`Extension ${appId}@${version} failed the release check: ${error instanceof Error ? error.message : String(error)}. Nothing was unpacked.`);
     }
   }
 
@@ -527,8 +527,8 @@ export class CloudExtensionMarket {
  * 放一个能胀到几个 G 的文件,后一种数法还没跑到就先把内存吃了。
  */
 /** Why this computer cannot install that version — said where an install fetches it, and on its row in an agent's catalog_list. */
-export function compatRefusal(extensionId: string, version: string, compat: NonNullable<MarketCompat>): string {
-  return `Extension ${extensionId}@${version} ${marketCompatText(compat)}${compat.reason === 'needs-newer-app' ? ' — ask the person to update gugu' : ''}`;
+export function compatRefusal(appId: string, version: string, compat: NonNullable<MarketCompat>): string {
+  return `Extension ${appId}@${version} ${marketCompatText(compat)}${compat.reason === 'needs-newer-app' ? ' — ask the person to update gugu' : ''}`;
 }
 
 export async function unpackBundle(bytes: Uint8Array, targetDir: string): Promise<void> {

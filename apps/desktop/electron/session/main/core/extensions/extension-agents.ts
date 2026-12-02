@@ -33,7 +33,7 @@ import type { AgentEvent } from '@shared/core/agents/agentEvents';
 // `readAgentHistoryForExtension`,不从清单那条路漏出去。
 
 /** 一个扩展的一档 agent 能力够得着谁:声明的宽窄、它是谁。 */
-interface ExtensionAgentScope {
+interface AppAgentScope {
   scope: AgentReach;
   extensionId: string;
 }
@@ -49,7 +49,7 @@ const agentIdOf = (session: SessionpageSessionSummary) => (session.agent ? `user
  * 行就是界面那份会话列表(`listSessions`:本机库 + 名录,不碰 ACP 运行时)。
  * `own` = 这个 App 自己起的(真源原则 13:位置不决定能力);`all` / `all-machines` = 这台机器上的全部。
  */
-async function localSessions(options: ExtensionAgentScope): Promise<ListedSession[]> {
+async function localSessions(options: AppAgentScope): Promise<ListedSession[]> {
   // 惰性 import:会话列表那一侧连着整条时间线栈,桥的模块图不该为它变重。
   const { listSessions } = await import('@main/core/session-timeline/service');
   return (await listSessions()).sessions
@@ -77,7 +77,7 @@ export async function sessionsElsewhere(): Promise<{ rows: ListedSession[]; unre
  * the verbs that only ask「够得着吗」(no ACP summaries read — a range check must not boot the runtime). A session with no
  * identity yet has nothing to be named by, so it is not among them.
  */
-export async function visibleAgentsForExtension(options: ExtensionAgentScope): Promise<Map<string, string>> {
+export async function visibleAgentsForApp(options: AppAgentScope): Promise<Map<string, string>> {
   return new Map((await localSessions(options)).flatMap(({ session }) => {
     const agentId = agentIdOf(session);
     return agentId ? [[agentId, session.conversationId] as const] : [];
@@ -88,8 +88,8 @@ export async function visibleAgentsForExtension(options: ExtensionAgentScope): P
  * Every agent this surface may see. `scope` is decided by the caller from what the extension declared — this function
  * does not read permissions, so there is exactly one place where a wider answer can be granted.
  */
-export async function listAgentsForExtension(
-  options: ExtensionAgentScope
+export async function listAgentsForApp(
+  options: AppAgentScope
 ): Promise<{ agents: ExtensionAgentView[]; unreached: UnreachedMachine[] }> {
   const [here, elsewhere, summaries] = await Promise.all([
     localSessions(options),
@@ -207,7 +207,7 @@ const notVisible = (agentId: string) => refused('not-found', `No agent "${agentI
  * this file already produces. An agent outside it is refused rather than read: otherwise `agents:history` would quietly
  * reach further than the declared scope, and「默认最小」would be decorative on the one capability where it matters most.
  */
-export async function readAgentHistoryForExtension(options: {
+export async function readAgentHistoryForApp(options: {
   agentId: string;
   visibleAgents: ReadonlyMap<string, string>;
   before?: number;
@@ -293,7 +293,7 @@ function messagesOf(turns: readonly TranscriptTurn[]): ExtensionAgentMessage[] {
  *
  * ❌ 这里没有第二道闸:谨慎发生在安装那一刻。有的只是范围——看不见的 agent 停不了。
  */
-export async function stopAgentForExtension(options: {
+export async function stopAgentForApp(options: {
   agentId: string;
   visibleAgents: ReadonlyMap<string, string>;
   /** The session of the agent that works the page (owner 10-14): it cannot stop itself, as with session_stop. */
@@ -326,7 +326,7 @@ export async function stopAgentForExtension(options: {
  * keeps the agent in this App's `own` scope. Answered by the agent's identity, the id every agent verb takes, once its
  * session has started (that is when the roster has it). `bySession`: the session of the agent that works the page.
  */
-export async function spawnAgentForExtension(options: {
+export async function spawnAgentForApp(options: {
   extensionId: string;
   extensionName: string;
   bySession?: string;

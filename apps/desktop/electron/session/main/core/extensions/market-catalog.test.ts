@@ -14,7 +14,7 @@ import {
 } from '@shared/extensions/market';
 import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 import type { MarketRefreshed, MarketSnapshotStore } from '@shared/extensions/market-snapshot';
-import { CloudExtensionMarket, type BundleDownloadOptions, type MarketBackend } from './market-catalog';
+import { CloudAppMarket, type BundleDownloadOptions, type MarketBackend } from './market-catalog';
 
 /**
  * App 市场(#5410;10-08 起数据源是下载站上的一份 `market/index.json`)。判的是「从下载站下来的那份能不能落地」这件事本身:
@@ -121,8 +121,8 @@ function memoryStore(text: string | null = null): MarketSnapshotStore & { text: 
 let root: string;
 let clock: number;
 
-function marketOf(backend: MarketBackend, appVersion = '0.2.40', snapshotStore: MarketSnapshotStore = memoryStore()): CloudExtensionMarket {
-  return new CloudExtensionMarket(backend, {
+function marketOf(backend: MarketBackend, appVersion = '0.2.40', snapshotStore: MarketSnapshotStore = memoryStore()): CloudAppMarket {
+  return new CloudAppMarket(backend, {
     stagingRoot: path.join(root, 'staging'),
     heldRoot: path.join(root, 'held'),
     resolveHost: () => Promise.resolve({ platform: 'desktop' as const, appVersion, apiVersionMin: EXTENSION_API_VERSION, apiVersionMax: EXTENSION_API_VERSION }),
@@ -697,7 +697,7 @@ describe('two unpacked at once', () => {
 
 it('A7 the same API refusal excludes open-with offers and refuses install before download', async () => {
   const site = new FakeSite(apiIndex);
-  const market = new CloudExtensionMarket(site, {
+  const market = new CloudAppMarket(site, {
     stagingRoot: path.join(root, 'staging-api'), heldRoot: path.join(root, 'held-api'), snapshotStore: memoryStore(),
     resolveHost: async () => ({ platform: 'desktop', appVersion: '0.3.1-beta.1133.1', apiVersionMin: 25, apiVersionMax: 25 }),
   });

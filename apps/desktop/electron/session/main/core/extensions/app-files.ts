@@ -48,13 +48,13 @@ import {
   type PreparedChatFile,
   FORWARD_MAX_BYTES,
 } from '@shared/extensions/app-runtime-protocol';
-import { extensionsService } from '@main/core/extensions/extensions-root';
+import { appsService } from '@main/core/extensions/extensions-root';
 import { currentAccountAccessToken, resolveAccountFile, publishAccountFile, knownAccountFile, forgetAccountFile } from '@main/core/extensions/account-token';
 import { fileServiceUrl, fileSync, localFileService } from '@main/core/extensions/file-sync';
 import { createLocalAppFiles, workingCopyEntry, type LocalSurface } from '@main/core/extensions/local-files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
 import { workspaceFileText } from '@gugu/core/shared/workspaceUpload.mjs';
-import { renderExtensionIcon } from '@main/core/extensions/extension-icon';
+import { renderAppIcon } from '@main/core/extensions/extension-icon';
 import { fileIconKey } from '@shared/extensions/app-icon';
 import { claimantOf, openerChoice as chatOpenerChoice, requireOwnTabChoice } from '@shared/extensions/file-openers';
 import { sessionHostLocale } from '@main/core/host-locale';
@@ -80,7 +80,7 @@ import { isValidOpenInAppId } from '@shared/openInApps';
 let enabled: { manifest: ExtensionManifest; rootDir: string }[] | null = null;
 function enabledApps() {
   if (!enabled) {
-    const service = extensionsService();
+    const service = appsService();
     enabled = service.list().extensions.filter((entry) => service.isEnabled(entry.manifest.id));
     queueMicrotask(() => {
       enabled = null;
@@ -93,7 +93,7 @@ const icons = new Map<string, string | null>();
 /** Who opens a chat file of this kind here — the same choice a click makes (摩擦单 F39). */
 async function claimant(typedName: string) {
   const apps = enabledApps();
-  const defaults = extensionsService().openWithDefaults();
+  const defaults = appsService().openWithDefaults();
   const candidate = claimantOf(typedName, apps.map((app) => app.manifest), 'chat', (key) => defaults[key] ?? null);
   if (!candidate) return null;
   const app = apps.find((entry) => entry.manifest.id === candidate.extensionId);
@@ -102,7 +102,7 @@ async function claimant(typedName: string) {
   const fileIcon = tab?.fileIcons?.[candidate.suffix];
   const key = `${fileIconKey(candidate.tabKind, candidate.suffix)}@${app?.manifest.version ?? ''}`;
   if (!icons.has(key)) {
-    const rendered = app && fileIcon ? await renderExtensionIcon(app.rootDir, fileIcon) : null;
+    const rendered = app && fileIcon ? await renderAppIcon(app.rootDir, fileIcon) : null;
     if (rendered && !('dataUrl' in rendered)) log.warn(`Extension ${candidate.extensionId} fileIcons ${candidate.suffix}: ${rendered.reason}`);
     icons.set(key, rendered && 'dataUrl' in rendered ? rendered.dataUrl : null);
   }
@@ -174,7 +174,7 @@ const files = createAppFiles({
     if (!me) throw new AppFileError('failed', 'Not signed in');
     return me;
   },
-  hasCapability: (extensionId, capability) => extensionsService().hasCapability(extensionId, capability),
+  hasCapability: (appId, capability) => appsService().hasCapability(appId, capability),
   sync: fileSync,
   claimant,
   async identities(token, ids) {
@@ -249,7 +249,7 @@ export async function folderPublisher(): Promise<{ id: string } | undefined> {
 const local = createLocalAppFiles({
   service: localFileService,
   sync: fileSync,
-  hasCapability: (extensionId, capability) => extensionsService().hasCapability(extensionId, capability),
+  hasCapability: (appId, capability) => appsService().hasCapability(appId, capability),
   self: files.self,
 });
 
@@ -384,7 +384,7 @@ async function streamedPiece(page: DesktopFilePage, ref: WorkspaceFileRef, offse
   // The same gates as the call it replaces (`onItsMachine`), before any link is opened for it.
   const folder = await folderElsewhere(ref);
   if (folder) {
-    const refusal = folderElsewhereRefusal('filesRead', (capability) => extensionsService().hasCapability(page.extensionId, capability));
+    const refusal = folderElsewhereRefusal('filesRead', (capability) => appsService().hasCapability(page.extensionId, capability));
     if (refusal) throw refusal;
   }
   const deviceId = folder?.deviceId ?? (await elsewhereGated(page, ref) ? (await sessionElsewhere(ref))?.deviceId : undefined);
@@ -430,7 +430,7 @@ async function workingCopyPiece(page: DesktopFilePage, ref: WorkspaceFileRef, of
 /** What a page may do to a working copy's file, and that it names no absolute path it was not handed. */
 function mayTouch(page: DesktopFilePage, ref: WorkspaceFileRef, capabilities: readonly ('files:read' | 'files:write')[], what: string): void {
   checkAbsolute(page, ref);
-  requireHandedOr(isHanded(page, ref), (capability) => extensionsService().hasCapability(page.extensionId, capability), capabilities, what);
+  requireHandedOr(isHanded(page, ref), (capability) => appsService().hasCapability(page.extensionId, capability), capabilities, what);
 }
 
 /**
@@ -585,7 +585,7 @@ export async function draftHere(ref: WorkspaceFileRef & { id: string }, text: un
  */
 async function elsewhereGated(page: DesktopFilePage, place: WorkspacePlace): Promise<boolean> {
   if (!(await folderElsewhere(place)) && !(await sessionElsewhere(place))) return false;
-  if (!extensionsService().hasCapability(page.extensionId, 'files:read:all-machines')) {
+  if (!appsService().hasCapability(page.extensionId, 'files:read:all-machines')) {
     throw new AppFileError('denied', 'Not permitted: a working copy on another of your computers needs "files:read:all-machines"');
   }
   return true;
@@ -616,15 +616,15 @@ async function onItsMachine(page: DesktopFilePage, place: WorkspacePlace, method
   const { callOnSessionMachine } = await import('./app-programs-elsewhere');
   const folder = await folderElsewhere(place);
   if (folder) {
-    const refusal = folderElsewhereRefusal(method, (capability) => extensionsService().hasCapability(page.extensionId, capability));
+    const refusal = folderElsewhereRefusal(method, (capability) => appsService().hasCapability(page.extensionId, capability));
     if (refusal) throw refusal;
-    const manifest = extensionsService().get(page.extensionId).manifest;
+    const manifest = appsService().get(page.extensionId).manifest;
     return callOnSessionMachine({ extensionId: page.extensionId, manifest }, { deviceId: folder.deviceId }, method, args, page.asAgent != null);
   }
   const session = workspaceSession(place);
   if (!session) return { there: false } as const;
   if (!(await elsewhereGated(page, place))) return { there: false } as const;
-  const manifest = extensionsService().get(page.extensionId).manifest;
+  const manifest = appsService().get(page.extensionId).manifest;
   return callOnSessionMachine({ extensionId: page.extensionId, manifest }, session, method, args, page.asAgent != null, handedOf(page) ?? undefined);
 }
 
@@ -780,7 +780,7 @@ export async function appFilesCanDelete(page: DesktopFilePage, args: { refs?: un
   const refs = (Array.isArray(args.refs) ? args.refs : []).map((ref: unknown) => fileRefOf(ref));
   const chat = await files.canDelete(chatSurface(page), { refs: refs.filter(isChat) });
   let next = 0;
-  const mayWrite = extensionsService().hasCapability(page.extensionId, 'files:write');
+  const mayWrite = appsService().hasCapability(page.extensionId, 'files:write');
   return refs.map((ref) => (isChat(ref) ? chat[next++]! : mayWrite));
 }
 
@@ -879,9 +879,9 @@ export const viewedAmong = files.viewedAmong;
 export const mayOpen = (page: DesktopFilePage, itemId: string): void => files.mayName(chatSurface(page), itemId, 'opening');
 
 /** An App opened in a chat other than as a page of its own: the file it names there (made the first time), or its files there. */
-export function appInChat(chatId: string, extensionId: string) {
-  const service = extensionsService();
-  const manifest = service.list().extensions.find((entry) => entry.manifest.id === extensionId && service.isEnabled(extensionId))?.manifest;
+export function appInChat(chatId: string, appId: string) {
+  const service = appsService();
+  const manifest = service.list().extensions.find((entry) => entry.manifest.id === appId && service.isEnabled(appId))?.manifest;
   return files.appInChat(chatId, manifest);
 }
 
@@ -893,13 +893,13 @@ export function appInChat(chatId: string, extensionId: string) {
  */
 export function openerChoice(typedName: string, ask = false) {
   const manifests = enabledApps().map((entry) => entry.manifest);
-  const defaults = extensionsService().openWithDefaults();
+  const defaults = appsService().openWithDefaults();
   return chatOpenerChoice(typedName, manifests, 'chat', (key) => defaults[key] ?? null, ask);
 }
 
 /** A page's own claiming tab uses the same enabled Apps, without reading openWithDefaults. */
-export function ownTabChoice(typedName: string, extensionId: string, tab: string) {
-  return requireOwnTabChoice(typedName, enabledApps().map((entry) => entry.manifest), 'chat', extensionId, tab);
+export function ownTabChoice(typedName: string, appId: string, tab: string) {
+  return requireOwnTabChoice(typedName, enabledApps().map((entry) => entry.manifest), 'chat', appId, tab);
 }
 
 /**

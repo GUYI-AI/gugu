@@ -16,7 +16,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const CHAT = '33000000-0000-4000-8000-000000000003';
 const state = vi.hoisted(() => ({ pages: [] as Record<string, unknown>[], reports: [] as unknown[], searched: [] as string[] }));
 vi.mock('@renderer/features/extensions/extension-shared-slot', () => ({
-  ExtensionSharedSlot: (props: Record<string, unknown>) => { state.pages.push(props); return <div data-testid="app-page" />; },
+  AppSharedSlot: (props: Record<string, unknown>) => { state.pages.push(props); return <div data-testid="app-page" />; },
 }));
 vi.mock('@renderer/features/global-search/search-session', () => ({ searchInChat: (chatId: string) => state.searched.push(chatId) }));
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { extensions: { reportConversationSurface: async (args: unknown) => { state.reports.push(args); return { success: true }; } } } }));
@@ -25,7 +25,7 @@ vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { navigation: { nav
 vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 
 const { AppConversationFrame } = await import('./app-conversation-frame');
-const { applyExtensionHostAction } = await import('@renderer/features/extensions/host-action-handlers');
+const { applyAppHostAction: applyExtensionHostAction } = await import('@renderer/features/extensions/host-action-handlers');
 const { installShellSlots, readShellSlots } = await import('@/lib/shellSlots');
 const { installAppConversationSurfaceBridge, publishAppConversationSurfaces } = await import('@/lib/appConversationSurfaceBridge');
 const { CONVERSATION_SURFACE_PANEL_INSET: INSET } = await import('@shared/extensions/unread-binding');

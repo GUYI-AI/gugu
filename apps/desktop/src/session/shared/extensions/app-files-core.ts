@@ -128,10 +128,10 @@ export interface FilesPlatform {
   forgetFile?(itemId: string, version?: number): Promise<void>;
   /** The signed-in account; throw `AppFileError('failed', …)` when there is none. */
   account(): Promise<{ token: string; userId: string }>;
-  hasCapability(extensionId: string, capability: 'files:read' | 'files:write'): boolean;
+  hasCapability(appId: string, capability: 'files:read' | 'files:write'): boolean;
   sync: {
     ensureFor(asAgent: string | null): void;
-    pageFor(pageId: number, extensionId: string): PageSync;
+    pageFor(pageId: number, appId: string): PageSync;
     grant(page: PageSync, grant: Grant): void;
     ungrant(pageId: number, docName: string): void;
     revoke(pageId: number, reason: SyncRevokeReason | null, docNames?: (grant: Grant) => boolean): void;
@@ -299,10 +299,10 @@ export function replacedSinceError(name: string, now?: string | number, said?: s
 /** The files a tap opens with this App (their `claimedBy`), newest first: one opens straight away, several are listed. */
 function filesOpenedBy(
   entries: readonly AppFileEntry[],
-  extensionId: string
+  appId: string
 ): Extract<AppInChat, { files: unknown }>['files'] {
   return entries
-    .filter((entry) => entry.claimedBy?.id === extensionId)
+    .filter((entry) => entry.claimedBy?.id === appId)
     .sort((a, b) => (b.updatedAt ?? b.createdAt ?? '').localeCompare(a.updatedAt ?? a.createdAt ?? ''))
     .map((entry) => ({ itemId: entry.id, name: entry.name, displayName: entry.displayName }));
 }
@@ -500,7 +500,7 @@ export async function recordedProjectFolder(token: string, viewerId: string, fol
   return null;
 }
 
-export async function extensionChatOf(
+export async function appChatOf(
   token: string,
   chatId: string,
   viewerId: string,
@@ -1973,7 +1973,7 @@ async function appFileChats(runtime: AppFileRuntime, as: { asAgent?: string | nu
 async function appFileChat(runtime: AppFileRuntime, chatId: string): Promise<ExtensionChat | null> {
   const { platform } = runtime;
   const { token, userId } = await platform.account();
-  return extensionChatOf(token, chatId, userId, platform);
+  return appChatOf(token, chatId, userId, platform);
 }
 
 /**

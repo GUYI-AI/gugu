@@ -7,7 +7,7 @@ import { OpenWithSystemButton } from '@renderer/features/sessions/file-view/open
 import { rpc } from '@renderer/lib/ipc';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
 import { WorkspaceFileView } from '@renderer/features/sessions/file-view/workspace-file-view';
-import { ExtensionTabPane } from './extension-tab-pane';
+import { AppTabPane } from './extension-tab-pane';
 import { pickSessionOpener, type SessionOpener } from './open-with';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { messageForUser } from '@/lib/userFacingError';
@@ -51,10 +51,10 @@ function Reachable({ target, tabId, chatId }: { target: FolderPeek; tabId: strin
     );
   }
   if ('tabKind' in opener) {
-    const extensionId = parseExtensionTabKind(opener.tabKind)?.extensionId ?? opener.tabKind;
+    const appId = parseExtensionTabKind(opener.tabKind)?.extensionId ?? opener.tabKind;
     return (
-      <ExtensionTabPane
-        extensionId={extensionId}
+      <AppTabPane
+        extensionId={appId}
         tabKind={opener.tabKind}
         sessionId={workspaceSession(target.place)}
         {...(workspaceSession(target.place) ? {} : { workspace: target.place.workspace })}

@@ -106,7 +106,7 @@ export function UnavailableTabPlaceholder({
       // (registry → providers → app state, which opens IPC on construction) into
       // every surface that can show a placeholder — CI saw it as unhandled IPC
       // errors in an unrelated titlebar test.
-      const { setExtensionEnabled } = await import(
+      const { setAppEnabled: setExtensionEnabled } = await import(
         '@renderer/features/extensions/set-extension-enabled'
       );
       // The provider registers again and PaneStore promotes this very tab in place.

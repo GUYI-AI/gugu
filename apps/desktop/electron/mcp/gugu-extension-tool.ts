@@ -17,7 +17,7 @@ import {
 import { APP_RUNTIME_GLUE_MODULE } from '../../src/session/shared/extensions/app-runtime-protocol'
 import { APP_CHECK_ARGS, APP_CREATE_ARGS, APP_INSTALL_ARGS, APP_PACK_ARGS, APP_MANAGE_ARGS, appCheckTargetError } from '../../src/session/shared/extensions/app-tool-args'
 
-export const EXTENSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
+export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
   {
     name: 'app_manage',
     description: 'Read the App or fork named by its resource URL, on that exact device. operation switch activates the URL variant; remove asks the person, restores upstream first if active, then removes only the fork registration and cache. Original, App data and source are kept. Never uninstall to remove one fork. A market URL without device supports read only.',
@@ -85,27 +85,27 @@ export const EXTENSION_TOOL_DEFS: readonly SessionpageToolDef[] = [
 // F14 (L7-b) 列出来就得能用:app_check 要宿主真能把 App 开成隐藏页(有窗口、接上了那条检查通路)。做不到的宿主
 // 干脆不列它,❌ 列出来再逐次拒 —— agent 看见工具就会去调,拒了还会换着参数重试。这是进程级的一件事实:宿主加载会话页
 // 模块时问一次(main.ts loadEmdashBridge),不随 grant 变,所以工具清单仍不随 grant 变。
-let extensionCheckAvailable = false
+let appCheckAvailable = false
 
-export function setExtensionCheckAvailable(available: boolean): void {
-  extensionCheckAvailable = available
+export function setAppCheckAvailable(available: boolean): void {
+  appCheckAvailable = available
 }
 
 /** F40 app_install { data } checks the App on its new data file only where app_check itself is listed. */
-export function isExtensionCheckAvailable(): boolean {
-  return extensionCheckAvailable
+export function isAppCheckAvailable(): boolean {
+  return appCheckAvailable
 }
 
 /** 把 app_* 原子工具注册进已有 MCP server，动作交给宿主的扩展分派器。 */
-export function registerGuguExtensionTools(
+export function registerGuguAppTools(
   server: McpServer,
-  runExtensionAction: SessionDispatcher | undefined,
+  runAppAction: SessionDispatcher | undefined,
   track: GuguMcpRequestTracker,
 ): void {
   registerSessionpageTools(
     server,
-    EXTENSION_TOOL_DEFS.filter((def) => def.action !== 'check' || extensionCheckAvailable),
-    runExtensionAction,
+    APP_TOOL_DEFS.filter((def) => def.action !== 'check' || appCheckAvailable),
+    runAppAction,
     (tool) => `${tool} is unavailable for this grant`,
     track,
   )

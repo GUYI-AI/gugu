@@ -16,16 +16,16 @@ import { useDebounce } from '@renderer/lib/hooks/useDebounce';
 import { useLibraryHost } from '@renderer/features/library/library-host';
 import { DeviceScopeNoticeLine } from '@renderer/features/remote-hosts/device-scope-picker';
 import { deviceScopeNotice } from '@renderer/features/remote-hosts/device-scope-notice';
-import { setExtensionEnabled } from '@renderer/features/extensions/set-extension-enabled';
+import { setAppEnabled } from '@renderer/features/extensions/set-extension-enabled';
 import { openApp, openAppInWindow, pinToDock, quitApp, unpinFromDock } from '@renderer/features/extensions/app-dock';
 import {
-  installedExtensions,
+  installedApps,
   marketUpdates,
   peekInstalledApps,
   setAutoUpdate,
   setDisclosure as setDisclosureOn,
   useInstalledApps,
-  type ExtensionDisclosureLevel,
+  type AppDisclosureLevel,
 } from '@renderer/features/extensions/installed-extensions';
 import { useReplica, refreshFailure } from '@/lib/replica';
 import { writeOver } from '@/lib/replicaWrite';
@@ -44,24 +44,24 @@ import { askInShell, installConsentPrompt, type InstallConsentAsk } from '@rende
 import { alsoOnMachines, INSTALL_CONSENT_HUMAN_WINDOW_MS, type InstallGrant, type InstallAlsoOnMachine } from '@shared/extensions/host-actions';
 import { findRemoteHostsBridge } from '@shared/remote-hosts';
 import { installedElsewhere } from '@renderer/features/extensions/installed-elsewhere';
-import { extensionAgentStatus, extensionDataBytes, marketChanged, marketEntry, marketInstallRanking, marketSearch, marketShelf } from '@renderer/features/extensions/market-replicas';
+import { extensionAgentStatus, appDataBytes, marketChanged, marketEntry, marketInstallRanking, marketSearch, marketShelf } from '@renderer/features/extensions/market-replicas';
 import { revokedPermissions } from './NotificationSettingsCard';
 import { AgentMarketContent, type AgentMarketFilter } from '@renderer/features/extensions/panel/agent-market-content';
 import { AddConnectorButton, ConnectorMarketPage } from '@renderer/features/extensions/panel/connector-market-page';
 import { AddSkillButton } from '@renderer/features/extensions/installed/InstalledSkills';
-import { DesktopExtensionMarket } from '@renderer/features/extensions/panel/desktop-extension-market';
+import { DesktopAppMarket } from '@renderer/features/extensions/panel/desktop-extension-market';
 import { AgentDetailModal } from '@renderer/features/settings/agents-page/AgentDetailModal';
 import { MarketDetailConfirmations } from '@renderer/features/extensions/panel/market-detail-dialog';
 import { openAgentDeviceSettings } from '@renderer/features/apps/agent-app-detail-navigation';
 import { AgentAppDetailDialog } from '@renderer/features/apps/agent-app-detail-dialog';
-import { MarketExtensionDevices } from '@renderer/features/extensions/panel/market-detail-extension-devices';
+import { MarketAppDevices } from '@renderer/features/extensions/panel/market-detail-extension-devices';
 import { useBrowseList } from '@renderer/features/extensions/panel/use-browse-list';
 import type { AppLifecycle } from '@renderer/features/extensions/panel/app-lifecycle-button';
 import { AppManagePage } from '@renderer/features/extensions/panel/app-manage-page';
 import { AppProductPage } from '@renderer/features/extensions/panel/app-product-page';
 import { AppPromptsSection } from '@renderer/features/library/prompts/prompt-library-view';
-import { createExtensionOperations, ExtensionOperationsContext, pendingLabel, type ExtensionPendingAction } from '@renderer/features/extensions/panel/extension-pending';
-import { ExtensionMonogram } from '@renderer/features/extensions/panel/extension-monogram';
+import { createAppOperations, AppOperationsContext, pendingLabel, type AppPendingAction } from '@renderer/features/extensions/panel/extension-pending';
+import { AppMonogram } from '@renderer/features/extensions/panel/extension-monogram';
 import { ShelfSkeleton } from '@renderer/features/extensions/panel/extension-skeletons';
 import '@renderer/features/extensions/panel/extensions-panel.css';
 import '@renderer/features/extensions/panel/app-store.css';
@@ -85,7 +85,7 @@ import {
   appResourceOf,
   canLoadMoreOf,
   detailIdOf,
-  extensionShelfOf,
+  appShelfOf,
   installedPlaceOf,
   installedRowsOf,
   isInMarket,
@@ -110,7 +110,7 @@ import {
 
 export type { MarketSubject } from './extensions-settings-derive';
 
-export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({ onOpenAgentDetail, installedPage, renderInstalledApps, onOpenInstalledApp }: {
+export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgentDetail, installedPage, renderInstalledApps, onOpenInstalledApp }: {
   onOpenAgentDetail?: (agentId: string) => void;
   /** What is installed, drawn under the header in place of the market while the location says Installed. */
   installedPage?: ReactNode;
@@ -244,12 +244,12 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
     if (previousAppsLocation()) navigateBack(true);
     else moveAppsLocation(() => home);
   };
-  const libraryOperations = useContext(ExtensionOperationsContext);
-  const [panelOperations] = useState(() => libraryOperations ?? createExtensionOperations());
+  const libraryOperations = useContext(AppOperationsContext);
+  const [panelOperations] = useState(() => libraryOperations ?? createAppOperations());
   const operations = libraryOperations ?? panelOperations;
   const operationKey = (id: string) => JSON.stringify([host.key, id]);
   const operation = (id: string) => operations.get(operationKey(id));
-  const beginPending = action((id: string, phase: ExtensionPendingAction, percent?: number) => {
+  const beginPending = action((id: string, phase: AppPendingAction, percent?: number) => {
     operations.set(operationKey(id), { phase, percent });
   });
   const endPending = action((id: string) => {
@@ -289,7 +289,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
       if (marketUpdates.peek(hostKey).state !== 'unknown') void marketUpdates.refresh(hostKey);
       // Not read yet: the read this page's mount began is the one (❌ a second); read already: read again now. A read that
       // fails is thrown (❌ every switch drawn on while main enforces one off).
-      await Promise.all([installedExtensions, revokedPermissions, extensionAgentStatus]
+      await Promise.all([installedApps, revokedPermissions, extensionAgentStatus]
         .map((model) => (model.peek(hostKey).state === 'unknown' ? model.fetch(hostKey) : model.reread(hostKey))));
     } catch (error) {
       log.error('extension inventory unreadable:', error);
@@ -647,11 +647,11 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
   };
 
   /** 可用/不可用 — the rung between installed and uninstalled; optimistic, with rollback. */
-  const switchExtension = async (manifest: ExtensionManifest, enabled: boolean) => {
+  const switchApp = async (manifest: ExtensionManifest, enabled: boolean) => {
     if (switching[manifest.id]) return;
     setSwitching((current) => ({ ...current, [manifest.id]: true }));
     try {
-      await setExtensionEnabled(manifest, enabled, host);
+      await setAppEnabled(manifest, enabled, host);
     } catch (error) {
       log.error('extension switch refused:', error);
       toast({
@@ -659,7 +659,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
         tier: 'error',
         action: {
           label: translateRef.current('extensions.retry'),
-          onClick: () => void switchExtension(manifest, enabled),
+          onClick: () => void switchApp(manifest, enabled),
         },
       });
     } finally {
@@ -676,7 +676,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
             log.error('dock change refused:', error);
             toast({ title: translateRef.current('extensions.dockFailed'), description: messageForUser(error), tier: 'error' });
           });
-  const setDisclosure = async (manifest: ExtensionManifest, level: ExtensionDisclosureLevel) => {
+  const setDisclosure = async (manifest: ExtensionManifest, level: AppDisclosureLevel) => {
     try {
       await setDisclosureOn(host.key, manifest.id, level);
     } catch (error) {
@@ -686,7 +686,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
   };
 
   // #6646 The chat's own forward page sends it (ExtensionForwardHost); exporting to a file is a row there.
-  const forwardExtension = (manifest: ExtensionManifest) => {
+  const forwardApp = (manifest: ExtensionManifest) => {
     window.dispatchEvent(new CustomEvent(UI_EVENTS.forwardExtension, { detail: { extensionId: manifest.id, name: localizedManifestText(manifest, locale).name, version: manifest.version } }));
   };
 
@@ -764,7 +764,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
     if (state.kind === 'get' && item) void installFromShelf(item.ref, extensionId);
     // 更新:没新增权限直接换(按「更新」本身就是同意,spec「装与卸」);新增了的照旧问那几项。
     else if (state.kind === 'update') void installFromShelf({ extensionId, version: state.version }, extensionId, { singleMachine: !item });
-    else if (state.kind === 'enable' && installed) void switchExtension(installed, true);
+    else if (state.kind === 'enable' && installed) void switchApp(installed, true);
     else if (state.kind === 'open') openApp(extensionId);
   };
 
@@ -783,7 +783,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
     onSettings: () => openInstalledDetail(manifest),
     onToggleDock: dockToggle(manifest),
     onOpenInWindow: onRail(manifest) ? () => void openAppInWindow(manifest.id) : undefined,
-    onForward: host.local ? () => forwardExtension(manifest) : undefined,
+    onForward: host.local ? () => forwardApp(manifest) : undefined,
     autoUpdate: autoUpdateOf(manifest),
     onUninstall: apps!.isPreinstalled(manifest.id) ? undefined : () => confirmUninstall(manifest),
   });
@@ -801,10 +801,10 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
     };
   };
   const toggleOf = (manifest: ExtensionManifest) =>
-    apps!.isPreinstalled(manifest.id) ? undefined : (enabled: boolean) => void switchExtension(manifest, enabled);
+    apps!.isPreinstalled(manifest.id) ? undefined : (enabled: boolean) => void switchApp(manifest, enabled);
 
   const installedRows = installedRowsOf(apps, query);
-  const extensionShelf: ShelfState = extensionShelfOf(shelf, debouncedQuery);
+  const appShelf: ShelfState = appShelfOf(shelf, debouncedQuery);
   const marketRows = marketRowsOf(shelf);
 
   const openInstalledDetail = (manifest: ExtensionManifest) => {
@@ -846,7 +846,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
       const result = await api.setTabHidden({ extensionId: manifest.id, tab: name, hidden });
       if (!result.success || !result.data) throw new Error(result.error ?? '');
       const hiddenTabs = result.data;
-      installedExtensions.set([host.key], (list) => list && { ...list, hiddenTabs });
+      installedApps.set([host.key], (list) => list && { ...list, hiddenTabs });
     } catch (error) {
       log.error('hidden tab refused:', error);
       toast({ title: translate('extensions.tabHiddenFailed'), description: messageForUser(error), tier: 'error' });
@@ -865,7 +865,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
           if (host.local) await quitApp(manifest.id);
           const result = await api.clearAppData({ extensionId: manifest.id });
           if (!result.success) throw new Error(result.error ?? '');
-          void extensionDataBytes.refresh(host.key, manifest.id);
+          void appDataBytes.refresh(host.key, manifest.id);
           toast({ title: translate('extensions.manageDataCleared', { name }), tier: 'success' });
         } catch (error) {
           log.error('App data not cleared:', error);
@@ -904,7 +904,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
         open: onOpenInstalledApp ? () => onOpenInstalledApp(manifest.id) : undefined,
         busy: !!operation(manifest.id)?.phase || !!switching[manifest.id],
         enabled: apps!.isEnabled(manifest.id),
-        setEnabled: apps!.isPreinstalled(manifest.id) ? undefined : (next) => switchExtension(manifest, next),
+        setEnabled: apps!.isPreinstalled(manifest.id) ? undefined : (next) => switchApp(manifest, next),
         update: state?.kind === 'update' ? async () => {
           await installFromShelf({ extensionId: manifest.id, version: state.version }, manifest.id, { singleMachine: true });
           return peekInstalledApps(host.key)?.manifests.find((entry) => entry.id === manifest.id)?.version === state.version;
@@ -921,7 +921,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
       items.push({
         id,
         name: id,
-        icon: () => <ExtensionMonogram name={id} broken />,
+        icon: () => <AppMonogram name={id} broken />,
         busy: !!operation(id)?.phase,
         remove: async () => {
           await uninstall({ id, name: id });
@@ -1031,10 +1031,10 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
         onLifecycle={() => runLifecycle(manifest.id, lifecycle, item)}
         onInstallVersion={(ref) => void installFromShelf(ref, manifest.id)}
         onManage={installedHere ? () => openPage({ page: 'manage', extensionId: manifest.id }) : undefined}
-        onForward={installedHere && host.local ? () => forwardExtension(installedHere) : undefined}
+        onForward={installedHere && host.local ? () => forwardApp(installedHere) : undefined}
         onAsk={askAgent}
         resource={resourceOf(manifest.id)}
-        targetSummary={host.local ? <MarketDetailConfirmations><MarketExtensionDevices item={item} /></MarketDetailConfirmations> : undefined}
+        targetSummary={host.local ? <MarketDetailConfirmations><MarketAppDevices item={item} /></MarketDetailConfirmations> : undefined}
       />
     );
   };
@@ -1181,13 +1181,13 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
                   <span>{translate('extensions.marketOfflineUnreachable')}</span>
                 </div>
               ) : null}
-              {!machineOffline && extensionShelf.status === 'loading' && (
+              {!machineOffline && appShelf.status === 'loading' && (
                 <div className="mk-sec">
                   <ShelfSkeleton label={translate('extensions.loading')} />
                 </div>
               )}
 
-              {!machineOffline && (extensionShelf.status === 'error' || shownFailure) && (
+              {!machineOffline && (appShelf.status === 'error' || shownFailure) && (
                 <div className="mk-status" role="alert">
                   <CircleAlert className="size-4 shrink-0" />
                   <span className="min-w-0">{translate('extensions.marketUnavailable')}</span>
@@ -1198,8 +1198,8 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
               )}
 
               {!machineOffline &&
-                extensionShelf.status === 'ready' &&
-                (extensionShelf.errorKind ? (
+                appShelf.status === 'ready' &&
+                (appShelf.errorKind ? (
                   // 连不上下载站:只说这一句和「重试」—— 市场只有这一个来源,已装的 App 照常能用(App 市场方案 10-07);
                   // ❌ 再画「这里还没有 App」:读不到清单和清单是空的是两件事。
                   <div className="mk-status" role="status" data-testid="extension-market-offline">
@@ -1209,10 +1209,10 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
                     </Button>
                   </div>
                 ) : (
-                  <DesktopExtensionMarket
-                    shelf={extensionShelf}
+                  <DesktopAppMarket
+                    shelf={appShelf}
                     scores={rankingReading.state === 'value' ? rankingReading.value : null}
-                    query={extensionShelf.query}
+                    query={appShelf.query}
                     category={chip}
                     onCategoryChange={setChip}
                     installedIds={installedById ? new Set(installedById.keys()) : undefined}

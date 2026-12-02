@@ -5,64 +5,64 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { app } from 'electron';
 import {
-  clearExtensionSessionData,
-  clearExtensionStorage,
-  extensionSessionBytes,
-  configureExtensionSession,
-  reloadExtensionSurfaces,
+  clearAppSessionData,
+  clearAppStorage,
+  appSessionBytes,
+  configureAppSession,
+  reloadAppSurfaces,
 } from '@main/core/extensions/extension-session';
 import {
   chatMembersChanged,
   chatsWithPages,
-  bindExtensionSurface,
+  bindAppSurface,
   captureWidgetSurface,
-  retargetExtensionSurface,
+  retargetAppSurface,
   notifyGroupWorkspaceChanged,
   notifyWatchedChatsChanged,
   notifyInstalledAppsChanged,
-  invokeExtensionCommand,
+  invokeAppCommand,
   deliverToSessionFilePage,
-  setExtensionAppView,
-  unbindExtensionSurfaces,
-  updateExtensionSurfaceLayout,
+  setInstalledAppView,
+  unbindAppSurfaces,
+  updateAppSurfaceLayout,
   pushBindingSurfaces,
 } from '@main/core/extensions/extension-bridge';
 import { deliverToChatFilePage } from './extension-surface-events';
 import {
-  extensionDataRoot,
-  extensionsService,
+  appDataRoot,
+  appsService,
 } from '@main/core/extensions/extensions-root';
-import type { ExtensionDisclosure } from '@main/core/extensions/extensions-service';
+import type { AppDisclosure } from '@main/core/extensions/extensions-service';
 import type { AppVariants } from '@shared/extensions/variants';
-import { folderBytes, removeExtensionData } from '@main/core/extensions/extension-data';
-import { readExtensionSkills } from './extension-skills';
+import { folderBytes, removeAppData } from '@main/core/extensions/extension-data';
+import { readAppSkills } from './extension-skills';
 import { placeFor, placeLink } from '@shared/extensions/file-openers';
 import { removeUninstalledLeftovers } from '@main/core/extensions/extension-session-snapshot';
-import { extensionPrograms, extensionProgramStatus, retireExtensionPrograms, revokeExtensionPrograms, toolVisibleTo } from '@main/core/extensions/extension-programs';
+import { appProgramRegistry, appProgramStatus, retireAppPrograms, revokeAppPrograms, toolVisibleTo } from '@main/core/extensions/extension-programs';
 import { firstSentence } from '../../../../foundation/first-sentence';
 import {
-  extensionOpened,
+  appOpened,
   forgetQuit,
-  quitExtension,
-  quitExtensions,
-  syncExtensionBackgrounds,
+  quitApp,
+  quitApps,
+  syncAppBackgrounds,
 } from '@main/core/extensions/extension-background';
-import { extensionVariants, prepareVariant, switchExtensionVariant } from './extension-variants';
+import { appVariants, prepareVariant, switchAppVariant } from './extension-variants';
 import { prepareForkVariant } from './app-forks';
 import { installPlan } from '@main/core/extensions/install-plan';
 import type { HandedConsent } from '@shared/extensions/install-consent-flow';
 import { installPrepared } from '@main/core/extensions/install-prepared';
-import { EXTENSION_ARCHIVE_MIME, packInstalledExtension } from '@main/core/extensions/extension-archive';
+import { EXTENSION_ARCHIVE_MIME, packInstalledApp } from '@main/core/extensions/extension-archive';
 import { closeCheckPages } from '@main/core/extensions/extension-check';
-import { installExtensionFromAttachment, type AttachmentInstall } from '@main/core/extensions/extension-attachment-install';
-import { installExtensionFromMarket, type MarketInstall } from '@main/core/extensions/extension-market-install';
+import { installAppFromAttachment, type AttachmentInstall } from '@main/core/extensions/extension-attachment-install';
+import { installAppFromMarket, type MarketInstall } from '@main/core/extensions/extension-market-install';
 import { autoUpdateApps } from '@main/core/extensions/auto-update-apps';
-import { cloudExtensionMarket } from '@main/core/extensions/market-catalog-root';
+import { cloudAppMarket } from '@main/core/extensions/market-catalog-root';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
-import { renderExtensionIcon } from '@main/core/extensions/extension-icon';
+import { renderAppIcon } from '@main/core/extensions/extension-icon';
 import { APP_ICON_PIXELS, fileIconKey } from '@shared/extensions/app-icon';
-import { extensionPartition, extensionResourceUrl } from '@shared/extensions/partition';
+import { appPartition, appResourceUrl } from '@shared/extensions/partition';
 import {
   extensionTabKind,
   parseExtensionTabKind,
@@ -71,8 +71,8 @@ import {
 } from '@shared/extensions/manifest';
 import type { CloudMarketEntry, MarketListItem } from '@shared/extensions/market';
 import {
-  extensionsInventoryChangedChannel,
-  extensionsQuitChangedChannel,
+  appsInventoryChangedChannel,
+  appsQuitChangedChannel,
 } from '@shared/extensions/marketEvents';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 
@@ -102,8 +102,8 @@ function entryForTab(manifest: ExtensionManifest, tabKind: string | undefined): 
 }
 
 /** An App gugu ships is where gugu puts it, and other Apps and every task lean on it: nobody manages it from outside. */
-function refuseBuiltIn(extensionId: string): void {
-  if (extensionsService().origins()[extensionId] === 'preinstalled') throw new Error(`"${extensionId}" comes with gugu; it is not changed from here`);
+function refuseBuiltIn(appId: string): void {
+  if (appsService().origins()[appId] === 'preinstalled') throw new Error(`"${appId}" comes with gugu; it is not changed from here`);
 }
 
 /** For each extension that gives agents tools: whether new sessions list them up front. */
@@ -111,7 +111,7 @@ function disclosureOf(manifests: readonly ExtensionManifest[]) {
   return Object.fromEntries(
     manifests
       .filter((manifest) => (manifest.contributes.mcpServers ?? []).length > 0)
-      .map((manifest) => [manifest.id, extensionsService().disclosure(manifest.id)])
+      .map((manifest) => [manifest.id, appsService().disclosure(manifest.id)])
   );
 }
 
@@ -123,14 +123,14 @@ function disclosureOf(manifests: readonly ExtensionManifest[]) {
 /** marketRead 一次最多读这么多(精选截图几百 KB)。 */
 const MARKET_READ_MAX_BYTES = 2 * 1024 * 1024;
 
-export const extensionsController = createRPCController({
+export const appsController = createRPCController({
   ...liveWindowController,
   variants: async (id: string) => {
-    try { return { success: true as const, data: await extensionVariants(id) }; }
+    try { return { success: true as const, data: await appVariants(id) }; }
     catch (error) { return { success: false as const, error: error instanceof Error ? error.message : String(error) }; }
   },
   switchVariant: async (id: string, name: string, consent?: HandedConsent) => {
-    try { return { success: true as const, data: await switchExtensionVariant(id, name, consent) }; }
+    try { return { success: true as const, data: await switchAppVariant(id, name, consent) }; }
     catch (error) { return { success: false as const, error: error instanceof Error ? error.message : String(error) }; }
   },
   openLink: async (args: { target: import('@gugu/core/shared/ui/guguLink').OpenTarget; groupParticipantRequestId?: string; source?: { message?: import('@gugu/core/shared/types/chat').MessageItem } }) =>
@@ -139,7 +139,7 @@ export const extensionsController = createRPCController({
     (await import('./gugu-links')).linkTo(target),
   list: async () => {
     try {
-      const { extensions, invalid } = extensionsService().list();
+      const { extensions, invalid } = appsService().list();
       // Icons are re-encoded here rather than fetched by the renderer: the
       // privileged renderer has no gugu-ext:// handler and must not be pointed
       // at extension-supplied bytes. A tab whose icon fails to decode simply
@@ -150,12 +150,12 @@ export const extensionsController = createRPCController({
       const variants: Record<string, AppVariants> = {};
       for (const entry of extensions) {
         try {
-          variants[entry.manifest.id] = extensionsService().variants(entry.manifest.id);
+          variants[entry.manifest.id] = appsService().variants(entry.manifest.id);
         } catch (error) {
           log.warn(`Extension ${entry.manifest.id}: variants unreadable`, error);
         }
         if (entry.manifest.icon) {
-          const rendered = await renderExtensionIcon(entry.rootDir, entry.manifest.icon, APP_ICON_PIXELS);
+          const rendered = await renderAppIcon(entry.rootDir, entry.manifest.icon, APP_ICON_PIXELS);
           if ('dataUrl' in rendered) appIcons[entry.manifest.id] = rendered.dataUrl;
           else log.warn(`Extension ${entry.manifest.id}: ${rendered.reason}`);
         }
@@ -163,7 +163,7 @@ export const extensionsController = createRPCController({
           // A tab without an icon of its own is drawn with its App's (owner 10-17: 日历、雷达 in the 「+」 menu).
           const icon = tab.icon ?? entry.manifest.icon;
           if (!icon) continue;
-          const rendered = await renderExtensionIcon(entry.rootDir, icon);
+          const rendered = await renderAppIcon(entry.rootDir, icon);
           if ('dataUrl' in rendered) {
             icons[extensionTabKind(entry.manifest.id, tab.name)] = rendered.dataUrl;
           } else {
@@ -174,7 +174,7 @@ export const extensionsController = createRPCController({
         // showing such a file draws it, as the folder list does (app-files.ts `claimant`).
         for (const tab of entry.manifest.contributes.tabs) {
           for (const [claim, path] of Object.entries(tab.fileIcons ?? {})) {
-            const rendered = await renderExtensionIcon(entry.rootDir, path);
+            const rendered = await renderAppIcon(entry.rootDir, path);
             if ('dataUrl' in rendered) icons[fileIconKey(extensionTabKind(entry.manifest.id, tab.name), claim)] = rendered.dataUrl;
             else log.warn(`Extension ${entry.manifest.id} fileIcons ${claim}: ${rendered.reason}`);
           }
@@ -188,22 +188,22 @@ export const extensionsController = createRPCController({
           icons,
           appIcons,
           ...(Object.keys(variants).length ? { variants } : {}),
-          disabled: extensionsService().disabledIds(),
+          disabled: appsService().disabledIds(),
           // The market Apps not updated by themselves (owner 10-19): their 「自动更新」 is off.
-          autoUpdateOff: extensionsService().autoUpdateOffIds(),
+          autoUpdateOff: appsService().autoUpdateOffIds(),
           // 「退出了、还没再打开」的(#7050):启用着,后台却没在跑。
-          quit: quitExtensions(),
-          dock: extensionsService().dock(),
-          hiddenTabs: extensionsService().hiddenTabs(),
+          quit: quitApps(),
+          dock: appsService().dock(),
+          hiddenTabs: appsService().hiddenTabs(),
           disclosure: disclosureOf(extensions.map((entry) => entry.manifest)),
           // Where each came from (E-05): the session page keeps the preinstalled ones out of every session's tabs, and a
           // chat's card offers no update of those — the only kind a package from chat may not replace.
-          origins: extensionsService().origins(),
+          origins: appsService().origins(),
           // 「始终用它」 for the host's open paths. Unreadable is logged and read as none — the
           // person is asked again — rather than taking the whole list down with it.
           openWith: (() => {
             try {
-              return extensionsService().openWithDefaults();
+              return appsService().openWithDefaults();
             } catch (error) {
               log.error('The open-with defaults are unreadable; asking again:', error);
               return {};
@@ -213,7 +213,7 @@ export const extensionsController = createRPCController({
           // Unreadable is read as none — every update is then asked about — rather than taking the list down.
           publishers: (() => {
             try {
-              return extensionsService().publishers();
+              return appsService().publishers();
             } catch (error) {
               log.error('The extension publishers are unreadable; every update asks:', error);
               return {};
@@ -235,28 +235,28 @@ export const extensionsController = createRPCController({
    */
   activate: async (args: { extensionId: string; tabKind?: string }) => {
     try {
-      const installed = extensionsService().get(args.extensionId);
+      const installed = appsService().get(args.extensionId);
       // Off is enforced here, not only by the renderer not offering the tab: a
       // tab that was open when the switch flipped must not come back to life.
-      if (!extensionsService().isEnabled(installed.manifest.id)) {
+      if (!appsService().isEnabled(installed.manifest.id)) {
         throw new Error(`Extension is switched off: ${installed.manifest.id}`);
       }
       // 它的页又被要了 —— 不管从哪儿打开的:「退出」到此为止,后台照常拉起(#7050)。
-      if (extensionOpened(installed.manifest.id)) events.emit(extensionsQuitChangedChannel, { quit: quitExtensions() });
-      configureExtensionSession({
+      if (appOpened(installed.manifest.id)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
+      configureAppSession({
         extensionId: installed.manifest.id,
         apiVersion: installed.manifest.apiVersion,
         rootDir: installed.rootDir,
         // What it may reach, not what it asked for: a host the user took back
         // is enforced away here and mirrored out of the served CSP.
-        networkHosts: extensionsService().grantedHosts(installed.manifest.id),
+        networkHosts: appsService().grantedHosts(installed.manifest.id),
         declaredHosts: installed.manifest.permissions?.network ?? [],
       });
       return {
         success: true,
         data: {
-          partition: extensionPartition(installed.manifest.id),
-          entryUrl: extensionResourceUrl(
+          partition: appPartition(installed.manifest.id),
+          entryUrl: appResourceUrl(
             installed.manifest.id,
             entryForTab(installed.manifest, args.tabKind)
           ),
@@ -297,7 +297,7 @@ export const extensionsController = createRPCController({
   } & Partial<import('@shared/extensions/app-runtime-protocol').AppWhere>) => {
     try {
       // A page the host draws is the person's to work (owner 10-14); only main's own `app_check` binds one for an agent.
-      await bindExtensionSurface({ ...args, operator: { kind: 'person' } });
+      await bindAppSurface({ ...args, operator: { kind: 'person' } });
       return { success: true };
     } catch (error) {
       log.error('Failed to bind extension surface:', error);
@@ -392,7 +392,7 @@ export const extensionsController = createRPCController({
   /** The remembered 「始终用它」 choices (`<context>:<suffix>` → tab kind), for the host's open paths. */
   openWithDefaults: async () => {
     try {
-      return { success: true as const, data: extensionsService().openWithDefaults() };
+      return { success: true as const, data: appsService().openWithDefaults() };
     } catch (error) {
       log.error('Failed to read the open-with defaults:', error);
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
@@ -402,7 +402,7 @@ export const extensionsController = createRPCController({
   /** The person ticked 「始终用它」 in 「用哪个打开」 (or, with `tabKind: null`, took it back). */
   setOpenWithDefault: async (args: { key: string; tabKind: string | null }) => {
     try {
-      extensionsService().setOpenWithDefault(String(args?.key ?? ''), typeof args?.tabKind === 'string' ? args.tabKind : null);
+      appsService().setOpenWithDefault(String(args?.key ?? ''), typeof args?.tabKind === 'string' ? args.tabKind : null);
       return { success: true as const };
     } catch (error) {
       log.error('Failed to remember the open-with choice:', error);
@@ -438,7 +438,7 @@ export const extensionsController = createRPCController({
     snapshot?: number;
   } & Partial<import('@shared/extensions/app-runtime-protocol').AppWhere>) => {
     try {
-      await retargetExtensionSurface(args);
+      await retargetAppSurface(args);
       return { success: true };
     } catch (error) {
       log.error('Failed to retarget extension surface:', error);
@@ -502,7 +502,7 @@ export const extensionsController = createRPCController({
   },
 
   invokeCommand: async (args: { webContentsId: number; commandId: string }) => {
-    if (!(await invokeExtensionCommand(args.webContentsId, args.commandId))) {
+    if (!(await invokeAppCommand(args.webContentsId, args.commandId))) {
       return { success: false, error: 'This App surface is no longer open' };
     }
     return { success: true };
@@ -524,7 +524,7 @@ export const extensionsController = createRPCController({
     clip?: { x: number; y: number; width: number; height: number };
     occluded?: boolean;
   }) => {
-    updateExtensionSurfaceLayout(args.webContentsId, {
+    updateAppSurfaceLayout(args.webContentsId, {
       visible: args.visible,
       occluded: args.occluded === true,
       width: args.width,
@@ -561,7 +561,7 @@ export const extensionsController = createRPCController({
       activeTab: { tabId: string; kind: string; agentId?: string; filePath?: string } | null;
     }[];
   }) => {
-    setExtensionAppView(args);
+    setInstalledAppView(args);
     return { success: true };
   },
 
@@ -578,17 +578,17 @@ export const extensionsController = createRPCController({
     const page = Math.max(0, args.page ?? 0);
     const query = (args.query ?? '').trim();
     try {
-      const listing = await cloudExtensionMarket().list({ page, search: query });
+      const listing = await cloudAppMarket().list({ page, search: query });
       const asItem = ({ manifest, ...cloud }: CloudMarketEntry): MarketListItem => ({
         manifest,
         ref: { extensionId: manifest.id, version: cloud.version },
         cloud,
       });
-      const extensions = listing.extensions.map(asItem);
+      const apps = listing.extensions.map(asItem);
       return {
         success: true,
         data: {
-          extensions,
+          extensions: apps,
           invalid: listing.invalid.map((entry) => ({ dirName: entry.extensionId, reason: entry.reason })),
           // `errorKind` 是给界面看的(它决定文案),`error` 是原话、只进日志 ——
           // 用户可见文案里 ❌ 不拼内部失败描述(CI policy: copy-leaks-raw-error-slot)。
@@ -625,7 +625,7 @@ export const extensionsController = createRPCController({
    * 先从手上那份答了,页面拿到 `changed` 再两边一起重读。结果用回答带回:别的机器的推送(`marketRefreshedChannel`)
    * 未必转得到这个窗口。没取到也是一个回答,❌ 失败。
    */
-  marketRefresh: async () => ({ success: true as const, data: await cloudExtensionMarket().refresh() }),
+  marketRefresh: async () => ({ success: true as const, data: await cloudAppMarket().refresh() }),
 
   /**
    * 一个扩展当前在清单上的那一版(装着的扩展开详情、更新确认框要它的更新说明)。
@@ -634,7 +634,7 @@ export const extensionsController = createRPCController({
    */
   marketEntry: async (args: { extensionId: string }) => {
     try {
-      const entry = await cloudExtensionMarket().entry(args.extensionId);
+      const entry = await cloudAppMarket().entry(args.extensionId);
       const item: MarketListItem | null = entry
         ? (({ manifest, ...cloud }) => ({
             manifest,
@@ -652,7 +652,7 @@ export const extensionsController = createRPCController({
   /** 一个扩展的版本历史(详情面板打开时才取;每一版带这台机器装不装得了、撤回没有)。 */
   marketHistory: async (args: { extensionId: string }) => {
     try {
-      return { success: true, data: await cloudExtensionMarket().history(args.extensionId) };
+      return { success: true, data: await cloudAppMarket().history(args.extensionId) };
     } catch (error) {
       log.error('Failed to read extension version history:', error);
       return { success: false, error: error instanceof Error ? error.message : String(error) };
@@ -666,7 +666,7 @@ export const extensionsController = createRPCController({
   marketRead: async (args: { path: string; maxBytes?: number }) => {
     try {
       const maxBytes = Math.min(args.maxBytes ?? MARKET_READ_MAX_BYTES, MARKET_READ_MAX_BYTES);
-      const bytes = await cloudExtensionMarket().media(args.path, maxBytes);
+      const bytes = await cloudAppMarket().media(args.path, maxBytes);
       return { success: true as const, data: { base64: Buffer.from(bytes).toString('base64') } };
     } catch (error) {
       log.warn(`Market file not read: ${error instanceof Error ? error.message : String(error)}`);
@@ -680,7 +680,7 @@ export const extensionsController = createRPCController({
    */
   marketListing: async (args: { extensionId: string; version: string }) => {
     try {
-      return { success: true as const, data: await cloudExtensionMarket().listing(args.extensionId, args.version) };
+      return { success: true as const, data: await cloudAppMarket().listing(args.extensionId, args.version) };
     } catch (error) {
       log.warn(`Market listing not read: ${error instanceof Error ? error.message : String(error)}`);
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
@@ -694,8 +694,8 @@ export const extensionsController = createRPCController({
    */
   marketUpdates: async () => {
     try {
-      const { extensions } = extensionsService().list();
-      const origins = extensionsService().origins();
+      const { extensions } = appsService().list();
+      const origins = appsService().origins();
       const installed = extensions
         // 预装的跟着咕咕更新,市场的版本也装不进来(installFromDirectory 拒别的包顶替预装的 id):不问。问了,一个比它新的版本
         // 就会在它身上挂出一个按了只会报错的「更新」(10-16 实测,office 0.1.1 对预装 0.1.0)。
@@ -704,10 +704,10 @@ export const extensionsController = createRPCController({
           id: entry.manifest.id,
           version: entry.manifest.version,
           fromMarket: origins[entry.manifest.id] === 'market',
-          ...(origins[entry.manifest.id] === 'fork' ? { forkBase: extensionsService().variants(entry.manifest.id).variants.find((variant) => variant.name === extensionsService().variants(entry.manifest.id).active)?.base } : {}),
+          ...(origins[entry.manifest.id] === 'fork' ? { forkBase: appsService().variants(entry.manifest.id).variants.find((variant) => variant.name === appsService().variants(entry.manifest.id).active)?.base } : {}),
         }));
       // 定点问装着的这几个,读和市场页同一份目录;「现在的」那份由打开页面时的 marketRefresh 去取。
-      const summary = await cloudExtensionMarket().updatesFor(installed);
+      const summary = await cloudAppMarket().updatesFor(installed);
       return { success: true, data: summary };
     } catch (error) {
       log.warn(`Extension update check skipped: ${error instanceof Error ? error.message : String(error)}`);
@@ -718,7 +718,7 @@ export const extensionsController = createRPCController({
   /** The market's Apps this machine can install (each its version for here): what a group's 「用 X 打开」 offer looks among. */
   marketOffers: async () => {
     try {
-      const offers = await cloudExtensionMarket().offers();
+      const offers = await cloudAppMarket().offers();
       return { success: true as const, data: offers.map((entry) => ({ manifest: entry.manifest, version: entry.version })) };
     } catch (error) {
       log.warn('The market could not be read for an offer:', error);
@@ -746,7 +746,7 @@ export const extensionsController = createRPCController({
     try {
       // Asking nobody is main's own, for the first-run set (first-run-apps.ts): never a window's to ask for.
       if (args?.consent?.kind === 'gugu') throw new Error('An App is put in without asking only by gugu itself (the first-run set)');
-      return { success: true, data: await installExtensionFromMarket(args) };
+      return { success: true, data: await installAppFromMarket(args) };
     } catch (error) {
       log.error('Failed to install an App from the market:', error);
       return { success: false, error: error instanceof Error ? error.message : String(error) };
@@ -756,7 +756,7 @@ export const extensionsController = createRPCController({
   /** #6646 The package's bytes, for the chat to send like any other attachment; `save` also writes them where the person picks. */
   packInstalled: async (args: { extensionId: string; save?: boolean }) => {
     try {
-      const { bytes, sha256, fileName } = await packInstalledExtension(extensionsService(), args.extensionId);
+      const { bytes, sha256, fileName } = await packInstalledApp(appsService(), args.extensionId);
       // TEST-ONLY, env-gated (GUGU_SESSION_TEST_HOOKS=1): the native save dialog cannot be driven, so a test names the file.
       const named = process.env.GUGU_SESSION_TEST_HOOKS === '1' ? process.env.GUGU_EXTENSION_EXPORT_PATH : undefined;
       if (args.save && named) fs.writeFileSync(named, bytes);
@@ -778,7 +778,7 @@ export const extensionsController = createRPCController({
    */
   installFromFolder: async (args: { sourceDir: string; consent: HandedConsent }) => {
     try {
-      const service = extensionsService();
+      const service = appsService();
       const { manifest, manifestDigest } = service.inspectDirectory(args.sourceDir);
       const variant = await prepareForkVariant(args.sourceDir);
       const preparedVariant = variant ? prepareVariant(args.sourceDir, variant) : null;
@@ -864,7 +864,7 @@ export const extensionsController = createRPCController({
     try {
       const { setUnreadBinding } = await import('./app-unread-bindings');
       await setUnreadBinding(args);
-      events.emit(extensionsInventoryChangedChannel, { extensionId: args.extensionId });
+      events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
       void notifyInstalledAppsChanged();
       return { success: true as const };
     } catch (error) { return { success: false as const, error: error instanceof Error ? error.message : String(error) }; }
@@ -898,7 +898,7 @@ export const extensionsController = createRPCController({
   // D-31 `consent`: another device asks the person and installs it here (AttachmentInstall.consent).
   installAttachment: async (args: AttachmentInstall) => {
     try {
-      return { success: true, data: await installExtensionFromAttachment(args) };
+      return { success: true, data: await installAppFromAttachment(args) };
     } catch (error) {
       log.error('Failed to install an extension package from chat:', error);
       return { success: false, error: error instanceof Error ? error.message : String(error) };
@@ -917,7 +917,7 @@ export const extensionsController = createRPCController({
     granted: boolean;
   }) => {
     try {
-      const service = extensionsService();
+      const service = appsService();
       refuseBuiltIn(args.extensionId);
       service.setPermissionGranted(args.extensionId, args.permission, args.granted);
       const installed = service.get(args.extensionId);
@@ -925,9 +925,9 @@ export const extensionsController = createRPCController({
         installed.manifest.permissions?.network?.includes(args.permission)
         && installed.manifest.contributes.mcpServers?.some((server) => isConfinedToolProgram(installed.manifest.apiVersion, server))
       )) {
-        void revokeExtensionPrograms(args.extensionId).catch((error: unknown) => log.warn('App program did not stop after permission change:', error));
+        void revokeAppPrograms(args.extensionId).catch((error: unknown) => log.warn('App program did not stop after permission change:', error));
       }
-      configureExtensionSession({
+      configureAppSession({
         extensionId: installed.manifest.id,
         apiVersion: installed.manifest.apiVersion,
         rootDir: installed.rootDir,
@@ -940,9 +940,9 @@ export const extensionsController = createRPCController({
       //
       // Capabilities need no reload: the bridge asks for the granted set on every
       // call, so a withdrawn capability stops working on the next call either way.
-      reloadExtensionSurfaces(installed.manifest.id);
+      reloadAppSurfaces(installed.manifest.id);
       // The window's projections of the binding (rail unread, #1925 the conversation beside the page) read it again.
-      if (args.permission === 'chat:unread' || args.permission === 'chat:surface') events.emit(extensionsInventoryChangedChannel, { extensionId: args.extensionId });
+      if (args.permission === 'chat:unread' || args.permission === 'chat:surface') events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
       void notifyInstalledAppsChanged();
       return { success: true, data: { revoked: service.revokedPermissions(args.extensionId) } };
     } catch (error) {
@@ -954,7 +954,7 @@ export const extensionsController = createRPCController({
   /** The Apps on the far-left rail, in order: pinned, taken off and reordered by one write of the list. */
   setDock: async (args: { ids: string[] }) => {
     try {
-      return { success: true, data: { dock: extensionsService().setDock(args.ids) } };
+      return { success: true, data: { dock: appsService().setDock(args.ids) } };
     } catch (error) {
       log.error('Failed to change the dock:', error);
       return { success: false, error: error instanceof Error ? error.message : String(error) };
@@ -970,7 +970,7 @@ export const extensionsController = createRPCController({
   /** Takes one of an App's pages out of the menus, or puts it back (`hiddenTabs`). */
   setTabHidden: async (args: { extensionId: string; tab: string; hidden: boolean }) => {
     try {
-      return { success: true as const, data: extensionsService().setTabHidden(args.extensionId, args.tab, args.hidden) };
+      return { success: true as const, data: appsService().setTabHidden(args.extensionId, args.tab, args.hidden) };
     } catch (error) {
       log.error('Failed to change a hidden tab:', error);
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
@@ -980,8 +980,8 @@ export const extensionsController = createRPCController({
   /** What an App keeps on this device, in bytes: its data folder and its browser storage. */
   appData: async (args: { extensionId: string }) => {
     try {
-      extensionsService().get(args.extensionId);
-      const [folder, storage] = await Promise.all([folderBytes(extensionDataRoot(args.extensionId)), extensionSessionBytes(args.extensionId)]);
+      appsService().get(args.extensionId);
+      const [folder, storage] = await Promise.all([folderBytes(appDataRoot(args.extensionId)), appSessionBytes(args.extensionId)]);
       return { success: true as const, data: { bytes: folder + storage } };
     } catch (error) {
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
@@ -994,14 +994,14 @@ export const extensionsController = createRPCController({
    */
   clearAppData: async (args: { extensionId: string }) => {
     try {
-      const service = extensionsService();
+      const service = appsService();
       const installed = service.get(args.extensionId);
       refuseBuiltIn(args.extensionId);
-      quitExtension(installed.manifest.id);
-      events.emit(extensionsQuitChangedChannel, { quit: quitExtensions() });
-      await retireExtensionPrograms(args.extensionId);
-      await clearExtensionStorage(args.extensionId);
-      await removeExtensionData(extensionDataRoot(args.extensionId));
+      quitApp(installed.manifest.id);
+      events.emit(appsQuitChangedChannel, { quit: quitApps() });
+      await retireAppPrograms(args.extensionId);
+      await clearAppStorage(args.extensionId);
+      await removeAppData(appDataRoot(args.extensionId));
       return { success: true as const, data: { bytes: 0 } };
     } catch (error) {
       log.error('Failed to clear an App\'s data:', error);
@@ -1015,9 +1015,9 @@ export const extensionsController = createRPCController({
     | { success: false; error: string }
   > => {
     try {
-      const { manifest, rootDir } = extensionsService().get(args.extensionId);
+      const { manifest, rootDir } = appsService().get(args.extensionId);
       const problems: string[] = [];
-      const skills = manifest.contributes.skills ? readExtensionSkills(manifest.id, path.join(rootDir, manifest.contributes.skills), (message) => problems.push(message)) : [];
+      const skills = manifest.contributes.skills ? readAppSkills(manifest.id, path.join(rootDir, manifest.contributes.skills), (message) => problems.push(message)) : [];
       return { success: true as const, data: skills.map((skill) => skill.name),
         entries: skills.map(({ name, description }) => ({ name, description })), problems };
     } catch (error) {
@@ -1027,20 +1027,20 @@ export const extensionsController = createRPCController({
 
   setEnabled: async (args: { extensionId: string; enabled: boolean }) => {
     try {
-      const service = extensionsService();
+      const service = appsService();
       service.setEnabled(args.extensionId, args.enabled);
       if (!args.enabled) {
-        void revokeExtensionPrograms(args.extensionId).catch((error: unknown) => log.warn('App program did not stop after being disabled:', error));
+        void revokeAppPrograms(args.extensionId).catch((error: unknown) => log.warn('App program did not stop after being disabled:', error));
       }
-      if (!args.enabled) reloadExtensionSurfaces(args.extensionId);
-      if (forgetQuit(args.extensionId)) events.emit(extensionsQuitChangedChannel, { quit: quitExtensions() });
+      if (!args.enabled) reloadAppSurfaces(args.extensionId);
+      if (forgetQuit(args.extensionId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
       // 后台与**启用状态**同生死,不与 tab 同生死:停用即销毁,启用即拉起。
-      syncExtensionBackgrounds();
+      syncAppBackgrounds();
       // Switched back on, it is brought up to date at once, as VS Code checks on an enablement change
       // (https://github.com/microsoft/vscode/blob/af18ca5130bd7164867b2784b3aba68b4de38116/src/vs/workbench/contrib/extensions/browser/extensionsWorkbenchService.ts#L1157-L1161 ).
       if (args.enabled) void autoUpdateApps();
       if (service.get(args.extensionId).manifest.permissions?.capabilities?.includes('chat:unread')) {
-        events.emit(extensionsInventoryChangedChannel, { extensionId: args.extensionId });
+        events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
       }
       // 摩擦单 F87: who opens which group file changed with it — open group pages list again.
       void notifyInstalledAppsChanged();
@@ -1058,7 +1058,7 @@ export const extensionsController = createRPCController({
    */
   setAutoUpdate: async (args: { extensionId: string; on: boolean }) => {
     try {
-      const service = extensionsService();
+      const service = appsService();
       service.setAutoUpdate(args.extensionId, args.on);
       if (args.on) void autoUpdateApps();
       return { success: true, data: { autoUpdateOff: service.autoUpdateOffIds() } };
@@ -1074,10 +1074,10 @@ export const extensionsController = createRPCController({
    */
   quit: async (args: { extensionId: string }) => {
     try {
-      const installed = extensionsService().get(args.extensionId);
-      quitExtension(installed.manifest.id);
-      const quit = quitExtensions();
-      events.emit(extensionsQuitChangedChannel, { quit });
+      const installed = appsService().get(args.extensionId);
+      quitApp(installed.manifest.id);
+      const quit = quitApps();
+      events.emit(appsQuitChangedChannel, { quit });
       return { success: true, data: { quit } };
     } catch (error) {
       log.error('Failed to quit an App:', error);
@@ -1086,11 +1086,11 @@ export const extensionsController = createRPCController({
   },
 
   /** Whether new sessions list this extension's agent tools up front; sessions already open keep theirs. */
-  setDisclosure: async (args: { extensionId: string; level: ExtensionDisclosure }) => {
+  setDisclosure: async (args: { extensionId: string; level: AppDisclosure }) => {
     try {
       refuseBuiltIn(args.extensionId);
-      extensionsService().setDisclosure(args.extensionId, args.level);
-      return { success: true, data: { level: extensionsService().disclosure(args.extensionId) } };
+      appsService().setDisclosure(args.extensionId, args.level);
+      return { success: true, data: { level: appsService().disclosure(args.extensionId) } };
     } catch (error) {
       log.error('Failed to change extension disclosure:', error);
       return { success: false, error: error instanceof Error ? error.message : String(error) };
@@ -1103,11 +1103,11 @@ export const extensionsController = createRPCController({
    */
   openSettings: async (args: { extensionId: string }) => {
     try {
-      const service = extensionsService();
+      const service = appsService();
       const installed = service.get(args.extensionId);
       if (!service.isEnabled(args.extensionId)) throw new Error(`Extension is switched off: ${args.extensionId}`);
       if (!installed.manifest.contributes.tabs.some((tab) => tab.hostPage === 'settings')) throw new Error('This App has no host settings page');
-      if (extensionOpened(args.extensionId)) events.emit(extensionsQuitChangedChannel, { quit: quitExtensions() });
+      if (appOpened(args.extensionId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
       return { success: true as const, data: service.settings(args.extensionId) };
     } catch (error) {
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
@@ -1116,7 +1116,7 @@ export const extensionsController = createRPCController({
 
   settings: async (args: { extensionId: string }) => {
     try {
-      return { success: true as const, data: extensionsService().settings(args.extensionId) };
+      return { success: true as const, data: appsService().settings(args.extensionId) };
     } catch (error) {
       return { success: false as const, error: error instanceof Error ? error.message : String(error) };
     }
@@ -1124,8 +1124,8 @@ export const extensionsController = createRPCController({
 
   setSettings: async (args: { extensionId: string; settings: unknown }) => {
     try {
-      const data = extensionsService().setSettings(args.extensionId, args.settings);
-      void retireExtensionPrograms(args.extensionId).catch((error: unknown) => log.warn('App program did not retire after settings changed:', error));
+      const data = appsService().setSettings(args.extensionId, args.settings);
+      void retireAppPrograms(args.extensionId).catch((error: unknown) => log.warn('App program did not retire after settings changed:', error));
       void notifyInstalledAppsChanged();
       return { success: true as const, data };
     } catch (error) {
@@ -1135,13 +1135,13 @@ export const extensionsController = createRPCController({
 
   agentStatus: async () => {
     try {
-      const { extensions } = extensionsService().list();
+      const { extensions } = appsService().list();
       return {
         success: true,
         data: Object.fromEntries(
           extensions
             .filter((entry) => (entry.manifest.contributes.mcpServers ?? []).length > 0)
-            .map((entry) => [entry.manifest.id, extensionProgramStatus(entry.manifest.id)])
+            .map((entry) => [entry.manifest.id, appProgramStatus(entry.manifest.id)])
         ),
       };
     } catch (error) {
@@ -1157,10 +1157,10 @@ export const extensionsController = createRPCController({
    */
   agentTools: async (args: { extensionId: string }) => {
     try {
-      if (extensionPrograms.agentToolsRefusal(args.extensionId)) return { success: true, data: null };
-      const programs = extensionPrograms.installed().filter((program) => program.extensionId === args.extensionId);
+      if (appProgramRegistry.agentToolsRefusal(args.extensionId)) return { success: true, data: null };
+      const programs = appProgramRegistry.installed().filter((program) => program.extensionId === args.extensionId);
       // 一个程序起不来,别的程序的工具照样列(它没起来的原因在「给 agent 的程序没能启动」那一句里)。
-      const listed = await Promise.allSettled(programs.map((program) => extensionPrograms.tools(program)));
+      const listed = await Promise.allSettled(programs.map((program) => appProgramRegistry.tools(program)));
       return {
         success: true,
         data: listed.flatMap((result) =>
@@ -1179,7 +1179,7 @@ export const extensionsController = createRPCController({
 
   revoked: async () => {
     try {
-      const service = extensionsService();
+      const service = appsService();
       const { extensions } = service.list();
       return {
         success: true,
@@ -1199,9 +1199,9 @@ export const extensionsController = createRPCController({
   /** `lastAnywhere`: none of the person's other computers has it (the renderer looked) — its grants in chats go too (I10). */
   uninstall: async (args: { extensionId: string; lastAnywhere?: boolean }) => {
     try {
-      const identity = args.lastAnywhere ? extensionsService().identityOf(args.extensionId) : null;
-      extensionsService().uninstall(args.extensionId);
-      const stopped = revokeExtensionPrograms(args.extensionId).catch((error: unknown) => {
+      const identity = args.lastAnywhere ? appsService().identityOf(args.extensionId) : null;
+      appsService().uninstall(args.extensionId);
+      const stopped = revokeAppPrograms(args.extensionId).catch((error: unknown) => {
         log.warn('Uninstalled App program cleanup failed', { extensionId: args.extensionId, error });
       });
       // F87: open group pages list again with the removed App's file claims withdrawn; device capability follows too,
@@ -1209,7 +1209,7 @@ export const extensionsController = createRPCController({
       void notifyInstalledAppsChanged();
       // Its tabs may still be open. Unbound in the same tick as the delete, so no callback of theirs
       // runs against an extension that is gone — and app_check's kept pages of it go.
-      unbindExtensionSurfaces(args.extensionId);
+      unbindAppSurfaces(args.extensionId);
       closeCheckPages({ extensionId: args.extensionId });
       // The bundle is gone; its storage must go with it, or a reinstall would
       // silently inherit state the user believed they had removed.
@@ -1217,15 +1217,15 @@ export const extensionsController = createRPCController({
       const { extensionId } = args;
       await stopped;
       const grants = identity ? await import('@main/core/extensions/app-given') : null;
-      if (!extensionsService().isInstalled(extensionId)) {
+      if (!appsService().isInstalled(extensionId)) {
         if (identity) void grants!.forgetAccountGrants(identity);
-        await clearExtensionSessionData(extensionId);
-        await removeUninstalledLeftovers(app.getPath('userData'), extensionDataRoot(extensionId), extensionId);
+        await clearAppSessionData(extensionId);
+        await removeUninstalledLeftovers(app.getPath('userData'), appDataRoot(extensionId), extensionId);
       }
-      if (forgetQuit(extensionId)) events.emit(extensionsQuitChangedChannel, { quit: quitExtensions() });
-      syncExtensionBackgrounds();
+      if (forgetQuit(extensionId)) events.emit(appsQuitChangedChannel, { quit: quitApps() });
+      syncAppBackgrounds();
       // #6264 卸载也可能来自另一台桌面(设备 RPC):这台的窗口据此撤下 provider,开着的 tab 退回占位。
-      events.emit(extensionsInventoryChangedChannel, { extensionId: args.extensionId });
+      events.emit(appsInventoryChangedChannel, { extensionId: args.extensionId });
       return { success: true };
     } catch (error) {
       log.error('Failed to uninstall extension:', error);

@@ -5,7 +5,7 @@ import type { AttachmentPackage } from '../../session/shared/extensions/attachme
 import { rendererLogger } from '../../lib/log'
 import { newestPackageOf } from '../../session/shared/extensions/app-card-state'
 import type { ExtensionManifest } from '../../session/shared/extensions/manifest'
-import { summarizeExtensionBundle, type ExtensionBundleSummary } from './summarizeExtensionBundle'
+import { summarizeAppBundle, type AppBundleSummary } from './summarizeExtensionBundle'
 
 declare const __APP_VERSION__: string
 
@@ -34,11 +34,11 @@ export function installPackageOf(card: PackageCard): AttachmentPackage {
  * What a package holds, read from its bytes. A copy this device keeps (`sha256`) is read from disk: no signing, no download.
  * `ok: false` (not a package this build reads) is an answer; bytes not there throw `PackageUnavailableError`; neither is kept.
  */
-export async function readPackageSummary(source: AttachmentSource, sha256: string | null, progress: (done: number, total: number) => void): Promise<ExtensionBundleSummary> {
+export async function readPackageSummary(source: AttachmentSource, sha256: string | null, progress: (done: number, total: number) => void): Promise<AppBundleSummary> {
   const kept = await localAttachmentCopy(sha256).catch(() => null)
   const bytes = kept ? null : await attachmentBytes(source, 'full', undefined, undefined, progress)
   if (bytes && bytes.status !== 'ready') throw new PackageUnavailableError(bytes.status)
-  const summary = await summarizeExtensionBundle(new Uint8Array(await (kept ?? bytes!.blob).arrayBuffer()), __APP_VERSION__)
+  const summary = await summarizeAppBundle(new Uint8Array(await (kept ?? bytes!.blob).arrayBuffer()), __APP_VERSION__)
   if (!summary.ok) log.warn({ package: source, problem: summary.problem }, 'extension package in chat could not be read')
   return summary
 }

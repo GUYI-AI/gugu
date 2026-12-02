@@ -32,7 +32,7 @@ vi.mock('@main/core/extensions/file-sync', () => ({
   fileSync: {}, localFileService: {}, fileServiceUrl: () => 'https://files.example.invalid/files',
 }))
 vi.mock('@main/core/extensions/extensions-root', () => ({
-  extensionsService: () => ({
+  appsService: () => ({
     list: () => ({ extensions: [{ manifest: { id: 'reader', contributes: { unreadSource: { binding: 'main' } } } }] }),
     isEnabled: () => true,
     hasCapability: () => true,

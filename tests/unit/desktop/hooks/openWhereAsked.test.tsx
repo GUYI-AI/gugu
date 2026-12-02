@@ -37,7 +37,7 @@ vi.mock('@/components/appSlot/appsHere', () => ({
 const { useLinkNavigation } = await import('@/hooks/useLinkNavigation');
 const { chatShowingFile, openLinkTarget, openWithPlace, OPEN_LINK_TARGET, OpenSuperseded } = await import('@/lib/guguLinks');
 const { APP_OPEN_WITH_EVENT } = await import('@/session/shared/extensions/app-runtime-protocol');
-const { applyExtensionHostAction } = await import('@renderer/features/extensions/host-action-handlers');
+const { applyAppHostAction: applyExtensionHostAction } = await import('@renderer/features/extensions/host-action-handlers');
 
 const chats = [
   { id: GROUP, kind: 'group', source_chat_id: null },

@@ -6,16 +6,16 @@ import { describe, expect, it, vi } from 'vitest'
 function install() {
   const auth = { userId: 'owner', accessToken: 'session-token' }
   const getAuth = vi.fn<() => Promise<typeof auth | null>>().mockResolvedValue(auth)
-  const runEmdashExtensionAction = vi.fn()
+  const runEmdashAppAction = vi.fn()
   const runRemoteSessionAction = vi.fn()
   const answerAppMessage = vi.fn()
-  const spawnAgentForExtension = vi.fn()
+  const spawnAgentForApp = vi.fn()
   const answerAppCall = vi.fn()
   const setAgentSessionHost = vi.fn()
   const setOtherMachines = vi.fn()
   const setSessionOpening = vi.fn()
   const emdash = {
-    runEmdashExtensionAction, runRemoteSessionAction, answerAppMessage, spawnAgentForExtension, answerAppCall,
+    runEmdashExtensionAction: runEmdashAppAction, runRemoteSessionAction, answerAppMessage, spawnAgentForExtension: spawnAgentForApp, answerAppCall,
     setAgentSessionHost, setOtherMachines, setSessionOpening,
   }
   const answer = vi.fn()
