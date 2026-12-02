@@ -3,37 +3,28 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { expect, it, vi } from 'vitest'
 
-const entry = new URL('../../../../apps/desktop/electron/main.ts', import.meta.url)
-const source = ts.createSourceFile('main.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
-
-function compile(expression: string) {
-  return ts.transpileModule(expression, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+const directory = new URL('../../../../apps/desktop/electron/', import.meta.url)
+function factoryCall(file: string, name: string, args: string) {
+  const source = ts.createSourceFile(file, readFileSync(new URL(file, directory), 'utf8'), ts.ScriptTarget.ESNext, true)
+  const factory = source.statements.find(statement =>
+    ts.isFunctionDeclaration(statement) && statement.name?.text === name)
+  if (!factory) throw new Error(`Missing lifecycle factory: ${name}`)
+  return ts.transpileModule(`${factory.getText(source)}
+;${name}(${args})`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  }).outputText
 }
 
-function properties(variable: string) {
-  const declaration = source.statements.flatMap(statement =>
-    ts.isVariableStatement(statement) ? [...statement.declarationList.declarations] : [])
-    .find(node => ts.isIdentifier(node.name) && node.name.text === variable)
-  const call = declaration?.initializer
-  const ports = call && (ts.isCallExpression(call) || ts.isNewExpression(call)) && call.arguments?.[0]
-  if (!ports || !ts.isObjectLiteralExpression(ports)) throw new Error(`Missing startup wiring: ${variable}`)
-  return ports.properties
-}
-
-const identityCallbacks = properties('identityMigrationPause').filter(property =>
-  ['pause', 'resume'].includes(property.name?.getText(source) ?? ''))
-const nativeLegs = properties('killEnginesOnCrash').find(property => property.name?.getText(source) === 'legs')
-const remoteTunnel = (nativeLegs?.getText(source) ?? '').match(/\['remote-tunnel', \(\) => \{[\s\S]*?\}\]/)?.[0]
-if (identityCallbacks.length !== 2 || !remoteTunnel) throw new Error('Missing identity or remote tunnel lifecycle wiring')
-
-const identity = compile(`({ ${identityCallbacks.map(node => node.getText(source)).join(',\n')} })`)
-const tunnel = compile(`${remoteTunnel}[1]`)
+const identity = factoryCall('desktop-auth-session-ports.ts', 'createDesktopIdentityPausePorts',
+  '() => sessionLifeBooted ? bootedSessionLife() : null')
+const tunnel = factoryCall('desktop-exit-lifecycle.ts', 'createDesktopRemoteTunnelReaper',
+  '() => closeTunnelMachines, () => serverTunnelHost.currentEndpoint()')
 
 it('pauses and resumes account migration only through the booted session lifecycle', async () => {
   const pauseForIdentityMigration = vi.fn(async () => {})
   const resumeAfterIdentityMigration = vi.fn(async () => {})
   const bootedSessionLife = vi.fn(() => ({ pauseForIdentityMigration, resumeAfterIdentityMigration }))
-  const globals = { sessionLifeBooted: false, bootedSessionLife }
+  const globals = { exports: {}, sessionLifeBooted: false, bootedSessionLife }
   const wiring: { pause(owner: string): Promise<void>; resume(owner: string): Promise<void> } =
     runInNewContext(identity, globals)
 
@@ -54,6 +45,7 @@ it('reads the tunnel endpoint after closing links and can stop the endpoint on i
   const live = { stop: vi.fn(() => trace.push('stop endpoint')) }
   let endpoint = first
   const globals = {
+    exports: {},
     closeTunnelMachines: (() => { trace.push('close links'); endpoint = live }) as (() => void) | null,
     serverTunnelHost: { currentEndpoint: () => endpoint },
   }

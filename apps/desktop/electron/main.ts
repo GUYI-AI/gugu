@@ -265,9 +265,11 @@ import './desktop-owned-shutdown' // load order only: used by ./desktop-exit-lif
 import {
   createDesktopOwnedResourceStopper,
   createDesktopQuitIntent,
+  createDesktopRemoteTunnelReaper,
   createDesktopShutdownPhaseReporter,
   installDesktopQuitLifecycle,
 } from './desktop-exit-lifecycle'
+import { createDesktopIdentityPausePorts } from './desktop-auth-session-ports'
 import { createDesktopClosureHostPort } from './desktop-closure-host-port'
 import './projection-device-runtime' // load order only: used by ./desktop-projection-host
 import './projection-device-transport' // load order only: used by ./desktop-projection-host
@@ -907,14 +909,15 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
   }),
 })
 let mainRendererDocument = 0
+const identityPausePorts = createDesktopIdentityPausePorts(() => sessionLifeBooted ? bootedSessionLife() : null)
 const identityMigrationPause = new IdentityMigrationPause({
   owner: accountId,
-  pause: async owner => { if (sessionLifeBooted) await bootedSessionLife().pauseForIdentityMigration(owner) },
+  pause: identityPausePorts.pause,
   settle: async () => {
     const settled = await settleResidualPlatformModelAccess(desktopAuthProvider(), liveTmuxSessionIds)
     if (settled.failed.length || settled.adopted.length) throw new Error('Account identity migration still has unsettled model sessions')
   },
-  resume: async owner => { if (sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(owner) },
+  resume: identityPausePorts.resume,
 })
 registerAccountSessionIpcHandlers({
   mainWindow: () => mainWindow,
@@ -1027,6 +1030,10 @@ installDesktopQuitLifecycle({
 // 各腿自己那条 `process.once('exit')` 挡不住这一格 —— 信号路径不保证走到它。
 // ⇒ 这个回收点按「Desktop 拥有的原生腿」逐条收,加一条腿就在这里加一行,
 //    ❌ 不要再让某条腿只靠自己的 exit 钩子。
+const reapDesktopRemoteTunnels = createDesktopRemoteTunnelReaper(
+  () => closeTunnelMachines,
+  () => serverTunnelHost.currentEndpoint(),
+)
 const killEnginesOnCrash = createNativeLegReap({
   logDir,
   serverMode: SERVER_MODE,
@@ -1037,10 +1044,7 @@ const killEnginesOnCrash = createNativeLegReap({
     ['droid-daemon', () => droidDaemonSessionDelivery.disposeSync()],
     ['extension-programs', () => emdashBridge?.emdashExtensionPrograms().killAllSync()],
     ['mise', killAllMiseProcessesSync],
-    ['remote-tunnel', () => {
-      closeTunnelMachines?.()
-      serverTunnelHost.currentEndpoint()?.stop()
-    }],
+    ['remote-tunnel', reapDesktopRemoteTunnels],
   ],
 })
 // #156 server 模式下这两个信号就是「停掉服务」(`gugu-server stop`、systemd、守护进程收账号进程):先停设备循环 ——
