@@ -92,6 +92,86 @@ function probeCredentialsFault(pluginId: string, why: string): Error {
   return new Error(`model catalog probe: ${pluginId} placeholder credentials unavailable — ${why}`)
 }
 
+function definedProbeEnvironment(spawnEnv: NodeJS.ProcessEnv | undefined): Record<string, string> {
+  // `spawnEnv` 是 `ProcessEnv`(值可为 undefined)。undefined 的键**丢掉**而不是转成空串:
+  // 空串对某些 harness 是「显式设成空」,含义与「没设」不同(claude 那条就靠空串压用户的 Key)。
+  return Object.fromEntries(
+    Object.entries(spawnEnv ?? {}).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined,
+    ),
+  )
+}
+
+type ProbeMaterialization = ReturnType<typeof materializeModelCapability>
+type ProbeCapability = NonNullable<ReturnType<typeof buildAcpModelCapability>>
+
+async function sessionMetaProbeCredentials(
+  pluginId: string,
+  spawnEnv: Record<string, string>,
+  settingsDocumentPath: string | null,
+  settingsOverride: ProbeMaterialization['settingsOverride'],
+): Promise<ProbePlatformCredentials> {
+  if (!settingsDocumentPath || !settingsOverride) {
+    throw probeCredentialsFault(pluginId, 'the session-meta envelope needs a settings document and none was materialized')
+  }
+  // 0600:文档里是(占位的)中转令牌,与真会话的会话级文件同一条纪律。
+  await writeFile(settingsDocumentPath, JSON.stringify(settingsOverride), { mode: 0o600 })
+  await chmod(settingsDocumentPath, 0o600)
+  return {
+    env: claudeAcpAdapterEnv(spawnEnv),
+    sessionMeta: claudeAcpPlatformSessionMeta({ settingsDocumentPath, env: {} }),
+  }
+}
+
+function adapterSpawnProbeCredentials(
+  pluginId: string,
+  spawnEnv: Record<string, string>,
+  platformProvider: ProbeCapability['platformProvider'],
+  callableRoutes: ProbeCapability['platformCallableRoutes'],
+): ProbePlatformCredentials {
+  const provider = codexPlatformProviderBlock(platformProvider)
+  const authRequest = codexPlatformAuthRequest(platformProvider)
+  if (!platformProvider || !provider || !authRequest) {
+    throw probeCredentialsFault(pluginId, 'could not construct the adapter-spawn platform provider')
+  }
+  return {
+    env: {},
+    platform: codexPlatformInjection({
+      model: PROBE_MODEL_ID,
+      providerId: CODEX_PLATFORM_PROVIDER_ID,
+      providerLabel: provider.name,
+      baseUrl: provider.base_url,
+      apiKey: platformProvider.apiKey,
+      authRequest,
+      spawnEnv,
+      contextWindow: null,
+      reasoningEfforts: null,
+      switchableModels: [],
+      callableRoutes,
+    }),
+  }
+}
+
+async function configFileProbeCredentials(
+  pluginId: string,
+  scratchDir: string,
+  capability: ProbeCapability | null,
+  spawnEnv: Record<string, string>,
+): Promise<ProbePlatformCredentials> {
+  if (capability?.dialect === 'pi-models-json') {
+    const config = materializePiModelConfig('acp', {
+      model: capability,
+      env: { GUGU_HOME: scratchDir },
+    })
+    await applySessionMaterialization({ cwd: scratchDir, guguHome: scratchDir, materialization: config })
+    return { env: { ...config.env } }
+  }
+  if (Object.keys(spawnEnv).length === 0) {
+    throw probeCredentialsFault(pluginId, 'its model is delivered by a session-bundle config file the probe does not materialize')
+  }
+  return { env: spawnEnv }
+}
+
 /**
  * 这家在**真会话**里会拿到的那份 Chat UI 平台注入,用占位凭据重放一遍。
  * `scratchDir` 是调用方为这一趟探测建的临时目录:需要落盘的文档写在这里,调用方探完就删。
@@ -117,13 +197,7 @@ export async function buildProbePlatformCredentials(
     platformAccess: { relayUrl: PROBE_RELAY_ROOT, token: PROBE_RELAY_TOKEN, contextWindow: null },
   })
   const materialized = materializeModelCapability(capability)
-  // `spawnEnv` 是 `ProcessEnv`(值可为 undefined)。undefined 的键**丢掉**而不是转成空串:
-  // 空串对某些 harness 是「显式设成空」,含义与「没设」不同(claude 那条就靠空串压用户的 Key)。
-  const spawnEnv = Object.fromEntries(
-    Object.entries(materialized.spawnEnv ?? {}).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
-    ),
-  )
+  const spawnEnv = definedProbeEnvironment(materialized.spawnEnv)
   // 模型由这一家自己的会话包投递的那几家,真会话是在能力注入那一层解析平台额度、再让信封注入器整个跳过
   // (main.ts 的 `platformConfigured`)。探针照同一条路:
   //  · 进程配置那族(opencode / mimocode):配置文档本身就在物化出的 spawnEnv 里(`OPENCODE_CONFIG_CONTENT`);
@@ -135,18 +209,7 @@ export async function buildProbePlatformCredentials(
     return { env: spawnEnv }
   }
   if (providerDeliversModelViaConfigFile(pluginId, 'acp')) {
-    if (capability?.dialect === 'pi-models-json') {
-      const config = materializePiModelConfig('acp', {
-        model: capability,
-        env: { GUGU_HOME: scratchDir },
-      })
-      await applySessionMaterialization({ cwd: scratchDir, guguHome: scratchDir, materialization: config })
-      return { env: { ...config.env } }
-    }
-    if (Object.keys(spawnEnv).length === 0) {
-      throw probeCredentialsFault(pluginId, 'its model is delivered by a session-bundle config file the probe does not materialize')
-    }
-    return { env: spawnEnv }
+    return configFileProbeCredentials(pluginId, scratchDir, capability, spawnEnv)
   }
   const settingsDocumentPath = materialized.settingsOverride ? join(scratchDir, 'probe-settings.json') : null
   const platformProvider = capability?.platformProvider ?? null
@@ -158,43 +221,10 @@ export async function buildProbePlatformCredentials(
   })
 
   if (envelope === 'session-meta') {
-    if (!settingsDocumentPath || !materialized.settingsOverride) {
-      throw probeCredentialsFault(pluginId, 'the session-meta envelope needs a settings document and none was materialized')
-    }
-    // 0600:文档里是(占位的)中转令牌,与真会话的会话级文件同一条纪律。
-    await writeFile(settingsDocumentPath, JSON.stringify(materialized.settingsOverride), { mode: 0o600 })
-    await chmod(settingsDocumentPath, 0o600)
-    return {
-      env: claudeAcpAdapterEnv(spawnEnv),
-      sessionMeta: claudeAcpPlatformSessionMeta({ settingsDocumentPath, env: {} }),
-    }
+    return sessionMetaProbeCredentials(pluginId, spawnEnv, settingsDocumentPath, materialized.settingsOverride)
   }
-
   if (envelope === 'adapter-env') return { env: spawnEnv }
-
-  if (envelope === 'adapter-spawn') {
-    const provider = codexPlatformProviderBlock(capability?.platformProvider)
-    const authRequest = codexPlatformAuthRequest(capability?.platformProvider)
-    if (!platformProvider || !provider || !authRequest) {
-      throw probeCredentialsFault(pluginId, 'could not construct the adapter-spawn platform provider')
-    }
-    return {
-      env: {},
-      platform: codexPlatformInjection({
-        model: PROBE_MODEL_ID,
-        providerId: CODEX_PLATFORM_PROVIDER_ID,
-        providerLabel: provider.name,
-        baseUrl: provider.base_url,
-        apiKey: platformProvider.apiKey,
-        authRequest,
-        spawnEnv,
-        contextWindow: null,
-        reasoningEfforts: null,
-        switchableModels: [],
-        callableRoutes: capability?.platformCallableRoutes,
-      }),
-    }
-  }
+  if (envelope === 'adapter-spawn') return adapterSpawnProbeCredentials(pluginId, spawnEnv, capability?.platformProvider, capability?.platformCallableRoutes)
 
   throw probeCredentialsFault(pluginId, `the Chat UI injection (${contract.dialect}) does not reach the adapter`)
 }
