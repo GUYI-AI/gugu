@@ -34,7 +34,6 @@ import {
 import type { ExtensionDisclosure } from '@main/core/extensions/extensions-service';
 import type { AppVariants } from '@shared/extensions/variants';
 import { folderBytes, removeExtensionData } from '@main/core/extensions/extension-data';
-import { readExtensionSkills } from '../agents/extension-skills';
 import { placeFor, placeLink } from '@shared/extensions/file-openers';
 import { removeUninstalledLeftovers } from '@main/core/extensions/extension-session-snapshot';
 import { extensionPrograms, extensionProgramStatus, retireExtensionPrograms, revokeExtensionPrograms, toolVisibleTo } from '@main/core/extensions/extension-programs';
@@ -57,7 +56,7 @@ import { installExtensionFromAttachment, type AttachmentInstall } from '@main/co
 import { installExtensionFromMarket, type MarketInstall } from '@main/core/extensions/extension-market-install';
 import { autoUpdateApps } from '@main/core/extensions/auto-update-apps';
 import { cloudExtensionMarket } from '@main/core/extensions/market-catalog-root';
-import { events, getMainWindow, log } from '../session-extension-services';
+import { events, getMainWindow, log, readExtensionSkills } from '../session-extension-services';
 import { renderExtensionIcon } from '@main/core/extensions/extension-icon';
 import { APP_ICON_PIXELS, fileIconKey } from '@shared/extensions/app-icon';
 import { extensionPartition, extensionResourceUrl } from '@shared/extensions/partition';

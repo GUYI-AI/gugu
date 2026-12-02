@@ -6,7 +6,7 @@ import { EXTENSION_SCHEME, extensionIdFromUrl } from '@shared/extensions/partiti
 import { APP_RUNTIME_PREFIX, injectAppRuntime } from '@shared/extensions/app-runtime-protocol';
 import { extensionContentSecurityPolicy } from '@shared/extensions/app-csp';
 import { appRuntimeDir } from '@main/core/extensions/app-runtime-dir';
-import type { ExtensionBundle } from '../extension-pages/bridge-host';
+import type { ExtensionBundle } from '../session-extension-services';
 
 export type { ExtensionBundle };
 

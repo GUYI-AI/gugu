@@ -1,5 +1,5 @@
 import type { ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
-import type { ExtensionCallerOrigin, SurfaceBinding } from '../extension-pages/bridge-host';
+import type { ExtensionCallerOrigin, SurfaceBinding } from '../session-extension-services';
 import type { DesktopFilePage } from '@main/core/extensions/app-files';
 
 /**

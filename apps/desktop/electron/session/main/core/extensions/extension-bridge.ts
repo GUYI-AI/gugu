@@ -16,7 +16,6 @@ import { extensionProjections } from './extension-projection-bridge';
 import { closeAppPageResources, layoutAppPageResources } from './app-page-resources';
 import { sendTaskMessage } from './task-message';
 import { rendererDrawingId } from '../../../../foundation/window-drawer';
-import { agentRoster, events, listAppProjects, log, notificationFocus, outwardProjectIds, remoteMachines, sessionActions } from '../session-extension-services';
 import { extensionProgramNotifiedChannel } from '@shared/extensions/marketEvents';
 import { knownSessionMachine, type SessionMachine } from './app-programs-elsewhere';
 import {
@@ -48,9 +47,10 @@ import {
 } from '@shared/extensions/bridge-protocol';
 import type { ExtensionHostActionResult } from '@shared/extensions/host-actions';
 import {
-  bindings, deliver, extensionIdForSession, extensionPresentation, recentExtensionErrors, reportBlockedNavigation, reportFrom, requireHost,
-  sayAboutPage, setExtensionBridgeHost, watchExtensionSurfaceErrors,
-} from '../extension-pages/bridge-host';
+  agentRoster, bindings, deliver, events, extensionIdForSession, extensionPresentation, listAppProjects, log, notificationFocus,
+  outwardProjectIds, recentExtensionErrors, remoteMachines, reportBlockedNavigation, reportFrom, requireHost, sayAboutPage,
+  sessionActions, setExtensionBridgeHost, watchExtensionSurfaceErrors,
+} from '../session-extension-services';
 import { appContextMenuOf } from '@shared/extensions/app-context-menu';
 import { EXTENSION_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
 import type { AnnotationConversation } from '@shared/browser-annotation';

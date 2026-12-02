@@ -1,5 +1,5 @@
 import { anySignal } from '@gugu/core/shared/anySignal';
-import { registerExtensionSessionCall } from '../sessions/extension-session-calls';
+import { registerExtensionSessionCall } from '../session-extension-services';
 
 /** App revocation and a task's current calls are independent authorization scopes. */
 const active = new Map<string, Set<AbortController>>();
