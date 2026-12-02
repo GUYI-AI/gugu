@@ -303,14 +303,6 @@ function pickLastFailure(
   return null;
 }
 
-export type AgentUpdateActionState = {
-  render: boolean;
-  disabled: boolean;
-  updating: boolean;
-  label: string;
-  versionLabel: string | null;
-};
-
 export function getAgentUpdateErrorPresentation(
   error: AgentUpdateError,
   context?: InstallFailureContext,

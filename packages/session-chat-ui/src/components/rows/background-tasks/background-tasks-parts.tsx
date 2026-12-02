@@ -38,8 +38,7 @@ import {
   subagentPanelName,
 } from './background-tasks.css';
 
-/** 单子里一行的高(4 + 20 + 4)、行距、单子的内距、单子与上面那一行之间的空。 */
-export const BACKGROUND_TASK_ROW_H = 28;
+/** 单子的行距、内距和与上面那一行的空隙。 */
 const ROW_GAP = 4;
 const LIST_PAD = 4;
 const LIST_TOP = 4;
