@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { expect, it, vi } from 'vitest'
 import { phoneMarket } from '@/components/appSlot/phoneMarket'
 import type { MarketHost, MarketIndexVersion } from '@/session/shared/extensions/market'
-import type { ReleaseTrustTable } from '@/session/shared/extensions/release/release-trust-web'
+import type { ReleaseTrustTable } from '@renderer/lib/apps/release/release-trust-web'
 
 const host: MarketHost = { platform: 'phone', appVersion: '0.3.15', apiVersionMin: 12, apiVersionMax: 30 }
 const bytes = new TextEncoder().encode('fixture data')

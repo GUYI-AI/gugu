@@ -14,7 +14,7 @@ import { NODE_CRYPTO_IMPORT, RELEASE_CONTRACT_FILE, RELEASE_CONTRACT_WEB_FILE, W
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const RELEASE_DIR = 'apps/desktop/src/session/shared/extensions/release'
 const PAGE_ENTRIES = [
-  `${RELEASE_DIR}/release-trust-web.ts`,
+  'apps/desktop/src/session/renderer/lib/apps/release/release-trust-web.ts',
   'apps/desktop/src/components/appSlot/phoneMarket.ts',
   'apps/desktop/src/components/appSlot/phoneApps.ts',
 ]
