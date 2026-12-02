@@ -16,8 +16,7 @@ import { Avatar } from './Avatar'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { SegmentedTabs } from './ui/SegmentedTabs'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
-import { useChatStore, type ChatContextValue } from '../store/chatContext'
+import { useChatStore } from '../store/chatContext'
 import { chatService } from '../lib/chat'
 import { rendererLogger } from '../lib/log'
 import type { ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
@@ -128,30 +127,21 @@ function FriendRequestItem({
 // @@@6418 我管理的群收到的入群申请(#858)。「谁想进哪个群」写在说明行里;有附言时附言跟在后面。
 // 同意/拒绝走 decide_group_join —— 库里会按当下事实重判(人数上限、发起人是否还在群里),
 // 被拒的原因已由 chatService 翻成产品文案(groupJoinError),这里原样展示,其余失败给通用文案。
-function groupJoinRequestPresentation(
-  request: ManagedGroupJoinRequest,
-  requestedBy: ChatContextValue['identitiesById'][string] | undefined,
-  groupName: string,
-  t: TFunction<'contacts'>,
-) {
-  const joinLine = request.requester_type === 'agent' && request.requested_by_user_id
-    ? t('groupJoinRequests.agentRequestedBy', { owner: resolveOrLoud(requestedBy?.display_name, `agent join requested by ${request.requested_by_user_id}`), group: groupName })
-    : t('groupJoinRequests.wantsToJoin', { group: groupName })
-  const note = request.message?.trim() || null
-  const status = request.status === 'pending' ? null : t(request.status === 'accepted' ? 'groupJoinRequests.statusAccepted' : 'groupJoinRequests.statusRejected')
-  return { joinLine, note, status }
-}
-
 function GroupJoinRequestItem({ request, onDecided }: { request: ManagedGroupJoinRequest; onDecided: () => Promise<void> }) {
   const { t } = useTranslation('contacts')
   const { identitiesById } = useChatStore('identitiesById')
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const requester = identitiesById[request.requester_user_id]
-  const requestedBy = request.requested_by_user_id ? identitiesById[request.requested_by_user_id] : undefined
+  const identityFor = (id: string) => Object.hasOwn(identitiesById, id) ? identitiesById[id] : undefined
+  const requester = identityFor(request.requester_user_id)
   const groupName = useGroupDisplayName(request.group)
-  const { joinLine, note, status } = groupJoinRequestPresentation(request, requestedBy, groupName, t)
+  const agentRequest = request.requester_type === 'agent' && request.requested_by_user_id
+  const joinLine = agentRequest
+    ? t('groupJoinRequests.agentRequestedBy', { owner: resolveOrLoud(identityFor(agentRequest)?.display_name, `agent join requested by ${agentRequest}`), group: groupName })
+    : t('groupJoinRequests.wantsToJoin', { group: groupName })
+  const note = request.message?.trim() || null
+  const status = request.status === 'pending' ? null : t(request.status === 'accepted' ? 'groupJoinRequests.statusAccepted' : 'groupJoinRequests.statusRejected')
 
   const decide = async (accept: boolean) => {
     if (loading) return
@@ -169,35 +159,33 @@ function GroupJoinRequestItem({ request, onDecided }: { request: ManagedGroupJoi
     }
   }
 
-  return (
-    <div data-testid="group-join-request" data-join-request-id={request.id}>
-      <RequestRow
-        avatar={<Avatar name={requester?.display_name ?? ''} avatarUrl={requester?.avatar ?? null} seed={request.requester_user_id} size="sm" isAgent={request.requester_type === 'agent'} />}
-        name={resolveOrLoud(requester?.display_name, `group join requester ${request.requester_user_id}`)}
-        sub={note ? `${joinLine}: ${note}` : joinLine}
-        status={status}
-        onOpen={() => setOpen(true)}
-        selected={open}
-        loading={loading}
-        onAccept={() => { void decide(true) }}
-        onReject={() => { void decide(false) }}
-        acceptLabel={t('friendRequests.accept')}
-        rejectLabel={t('groupJoinRequests.reject')}
-        acceptData={{ 'data-testid': 'group-join-request-accept' }}
-        rowData={{ 'data-request-status': request.status }}
+  return <div data-testid="group-join-request" data-join-request-id={request.id}>
+    <RequestRow
+      avatar={<Avatar name={requester?.display_name ?? ''} avatarUrl={requester?.avatar ?? null} seed={request.requester_user_id} size="sm" isAgent={request.requester_type === 'agent'} />}
+      name={resolveOrLoud(requester?.display_name, `group join requester ${request.requester_user_id}`)}
+      sub={note ? `${joinLine}: ${note}` : joinLine}
+      status={status}
+      onOpen={() => setOpen(true)}
+      selected={open}
+      loading={loading}
+      onAccept={() => { void decide(true) }}
+      onReject={() => { void decide(false) }}
+      acceptLabel={t('friendRequests.accept')}
+      rejectLabel={t('groupJoinRequests.reject')}
+      acceptData={{ 'data-testid': 'group-join-request-accept' }}
+      rowData={{ 'data-request-status': request.status }}
+    />
+    {error ? <div role="alert" style={styleRowError}>{error}</div> : null}
+    {open && requester ? (
+      <RequestDetailSheet
+        peer={requester}
+        context={joinLine}
+        message={note}
+        onClose={() => setOpen(false)}
+        footer={<DetailFooter status={status} loading={loading} onAccept={() => { void decide(true) }} onReject={() => { void decide(false) }} acceptLabel={t('friendRequests.accept')} rejectLabel={t('groupJoinRequests.reject')} />}
       />
-      {error ? <div role="alert" style={styleRowError}>{error}</div> : null}
-      {open && requester ? (
-        <RequestDetailSheet
-          peer={requester}
-          context={joinLine}
-          message={note}
-          onClose={() => setOpen(false)}
-          footer={<DetailFooter status={status} loading={loading} onAccept={() => { void decide(true) }} onReject={() => { void decide(false) }} acceptLabel={t('friendRequests.accept')} rejectLabel={t('groupJoinRequests.reject')} />}
-        />
-      ) : null}
-    </div>
-  )
+    ) : null}
+  </div>
 }
 
 // ── Back chevron icon ─────────────────────────────────────────────────────────
@@ -369,11 +357,9 @@ export function NewFriendsPanel({ onOpenGroupChat, onBack }: { onOpenGroupChat?:
       {/* Header — prototype .reqview-head (lines 789, 236–237) */}
       <div className={requestHeadClass}>
         {/* 返回 chevron — prototype #req-back; mobile-only (@@@1944) */}
-        {onBack ? (
-          <button className={requestBackButtonClass} aria-label={t('common.back')} onClick={onBack}>
-            <BackChevron />
-          </button>
-        ) : null}
+        <button className={requestBackButtonClass} aria-label={t('common.back')} onClick={onBack}>
+          <BackChevron />
+        </button>
         {t('friendRequests.title')}
       </div>
 
