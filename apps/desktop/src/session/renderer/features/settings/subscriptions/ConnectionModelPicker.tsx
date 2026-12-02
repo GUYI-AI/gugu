@@ -41,8 +41,8 @@ export function probeModelList(probe: CustomModelProtocolProbe): ModelList {
   // The address answered, just without a list (or only that it does not offer the model it was asked about): the person
   // names the model and the check reruns with it on save.
   if (endpoints.length || probe.unserved?.length || failures.some(({ step, reason }) => step === 'models' && reason === 'no-list')) return { kind: 'unlisted', reason: 'no-list', endpoints, ...undecidedField }
-  const failure = failures.find(({ reason }) => reason !== 'no-list' && reason !== 'no-model' && reason !== 'refused' && reason !== 'model-not-found')
-  return { kind: 'unlisted', reason: failure?.reason ?? 'unreachable', endpoints, ...undecidedField }
+  const reason = failures.map(failure => failure.reason).find(reason => reason !== 'no-list' && reason !== 'no-model' && reason !== 'refused' && reason !== 'model-not-found')
+  return { kind: 'unlisted', reason: reason ?? 'unreachable', endpoints, ...undecidedField }
 }
 
 /** The models a list names so far: the read's answer, or what the address listed while its protocols are still asked. */

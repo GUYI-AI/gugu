@@ -3,7 +3,7 @@ import type { AnsweredAsk, SessionpageSessionsListResult, SessionpageSessionSumm
 import { platform } from '@/platform'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
-import { useLiveDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { useLiveDeviceSessions, type DeviceSessions } from '@/session/shared/remote-sessions/session-directory'
 import { startSessionListSync } from '@/session/shared/remote-sessions/session-list-sync'
 import { machineSessionListClient } from '@/session/renderer/features/remote-hosts/machine-session-list'
 import { sessionPresentation } from '@/lib/agent-wait/watch-status'
@@ -41,7 +41,7 @@ export function useNeedsYouSessions(): { rows: NeedsYouSession[]; count: number;
   const { user } = useAuth()
   const { devices, phones = [], loading: devicesLoading } = useDevicesStore()
   usePhoneAgentDirectory([...devices, ...phones])
-  const directory = useLiveDeviceSessions()
+  const directory: Readonly<Partial<Record<string, DeviceSessions>>> = useLiveDeviceSessions()
   const localId = platform.capabilities.sessionHost ? devices.find(device => device.is_current_device)?.device_id : undefined
   const [local, setLocal] = useState<LocalSessions | null>(null)
   const [error, setError] = useState<string | null>(null)
