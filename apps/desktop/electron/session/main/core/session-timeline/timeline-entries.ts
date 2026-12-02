@@ -102,11 +102,7 @@ export async function acquire(conversationId: string): Promise<SessionTimelineRe
     cached = undefined;
   }
   if (cached) {
-    cached.refs += 1;
-    if (cached.idleTimer) {
-      clearTimeout(cached.idleTimer);
-      cached.idleTimer = null;
-    }
+    retainCachedEntry(cached);
     return { ok: true, value: cached };
   }
 
@@ -146,29 +142,7 @@ export async function acquire(conversationId: string): Promise<SessionTimelineRe
   // 审批只有 ACP 腿有可结算的请求 id；TUI 腿的审批画在终端里，没有通道
   // （`write-bridge` 对它 fail loud）。所以这条订阅只对 ACP 腿开。
   const promise = factory({ locator: location.supported ? location.locator : null, journal, conversationId, answerableQuestions: remoteAnswerFor(row),
-    onError: error => recordFailed(conversationId, error) }).then((timeline) => {
-    if (generation !== resetGeneration) {
-      timeline.dispose();
-      throw new Error('会话时间线服务在这份记录打开的过程中被重置了');
-    }
-    const entry: TimelineEntry = {
-      conversationId,
-      timeline,
-      refs: 1,
-      idleTimer: null,
-      pendingWatch: null,
-      runtimeRequests: [],
-      disposed: false,
-      providerSessionId: location.supported ? location.locator.providerSessionId : null,
-    };
-    entries.set(conversationId, entry);
-    try {
-      attachInteractive(entry, row);
-      if (!row.archivedAt) entry.stopIndex = followSessionIndex(conversationId, timeline, () => indexSource(row, location));
-    }
-    catch (error) { entries.delete(conversationId); timeline.dispose(); throw error; }
-    return entry;
-  });
+    onError: error => recordFailed(conversationId, error) }).then((timeline) => registerOpenedTimeline(timeline, conversationId, generation, location, row));
   opening.set(conversationId, promise);
   try {
     return { ok: true, value: await promise };
@@ -177,6 +151,44 @@ export async function acquire(conversationId: string): Promise<SessionTimelineRe
   } finally {
     if (opening.get(conversationId) === promise) opening.delete(conversationId);
   }
+}
+
+function retainCachedEntry(entry: TimelineEntry): void {
+  entry.refs += 1;
+  if (entry.idleTimer) {
+    clearTimeout(entry.idleTimer);
+    entry.idleTimer = null;
+  }
+}
+
+function registerOpenedTimeline(
+  timeline: Awaited<ReturnType<NonNullable<typeof timelineFactory>>>,
+  conversationId: string,
+  generation: number,
+  location: ReturnType<typeof locateRow>,
+  row: SessionRow,
+): TimelineEntry {
+  if (generation !== resetGeneration) {
+    timeline.dispose();
+    throw new Error('会话时间线服务在这份记录打开的过程中被重置了');
+  }
+  const entry: TimelineEntry = {
+    conversationId,
+    timeline,
+    refs: 1,
+    idleTimer: null,
+    pendingWatch: null,
+    runtimeRequests: [],
+    disposed: false,
+    providerSessionId: location.supported ? location.locator.providerSessionId : null,
+  };
+  entries.set(conversationId, entry);
+  try {
+    attachInteractive(entry, row);
+    if (!row.archivedAt) entry.stopIndex = followSessionIndex(conversationId, timeline, () => indexSource(row, location));
+  }
+  catch (error) { entries.delete(conversationId); timeline.dispose(); throw error; }
+  return entry;
 }
 
 /** 会话行上的建立时间(SQLite `CURRENT_TIMESTAMP`,UTC)→ epoch ms;读不出来 = 不知道。 */

@@ -1,5 +1,5 @@
 // @@@task-web-host 方案 B — 会话页无头宿主的开机顺序。入口(session-host-entry.ts)住在宿主树,
-// 只调一次 startHeadlessSessionHost,并把三步宿主侧的事(出口、「咕咕提供」工具、身份)交进来;顺序由这里定。
+// 只调一次 startHeadlessSessionHost,并把宿主侧接线交进来;顺序由这里定。
 //
 // 进程形态:用 Electron 二进制当 node 起(ELECTRON_RUN_AS_NODE=1),原生模块(sqlite / pty)保持
 // Electron 的 ABI,一个都不用重编。这个开关下 require('electron') 只会得到一个路径字符串,所以
@@ -10,12 +10,14 @@ import Module from 'node:module'
 import * as electronShim from './electron-shim'
 import type { HostIpc } from '../main/lib/host-ipc'
 
-/** 宿主树交进来的三步。三步都在替身装好之后才 import 宿主模块。 */
+/** 宿主树交进来的各步都在替身装好之后才 import 宿主模块。 */
 export type HeadlessSessionHostSteps = {
   /** 在任何东西碰网络之前(替身已就位,出口模块可以 import electron)。 */
   installEgress: () => Promise<void>
   /** 资源库 → MCP「咕咕提供」: hand the host's own tool listers to the session backend before boot. */
   wireProvidedTools: () => Promise<void>
+  /** Use the host's existing account realtime connection for App subscriptions. */
+  wireAppCloudRealtime: () => Promise<void>
   /** @@@task-shell-port (#5012) 会话身份:浏览器交登录态,宿主给每条会话开咕咕账号并绑上(分享 / 寻址的前提)。 */
   wireIdentity: (hostIpc: HostIpc) => Promise<{ dispose(): void }>
 }
@@ -55,6 +57,7 @@ export async function startHeadlessSessionHost(host: HeadlessSessionHostSteps): 
   const { startSessionHostWsServer } = await import('../main/host-ws/server')
   const { bootSessionHostCore, disposeEmdashModule, setSessionMessageRouter } = await import('../main/embedded-boot')
   await host.wireProvidedTools()
+  await host.wireAppCloudRealtime()
   const { log } = await import('../main/lib/logger')
 
   // 咕咕壳(main.ts)在 boot 前给任务宿主接的十几个融合钩子里,只有这一个是 boot 硬要求的:

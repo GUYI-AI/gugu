@@ -10,7 +10,7 @@ import { ThemeProvider } from '@/store/theme'
 import { hydrateHostTheme, readThemePreference, writeThemePreference } from '@/session/renderer/lib/theme/host-theme'
 import '@/i18n/registerMainCatalog'
 import '@/styles/tokens.css'
-import '@/session/renderer/features/assistant/assistant-today.css'
+import '@/session/renderer/features/apps/app-conversation.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 

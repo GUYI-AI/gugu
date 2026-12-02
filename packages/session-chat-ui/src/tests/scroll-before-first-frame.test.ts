@@ -109,3 +109,41 @@ describe('scrolling in the task that seeds the transcript', () => {
     context.dispose();
   });
 });
+
+describe('composer placement transitions', () => {
+  it.each([false, true])('preserves the composer with reduced motion set to %s', (reducedMotion) => {
+    vi.stubGlobal('matchMedia', () => ({ matches: reducedMotion, addEventListener() {}, removeEventListener() {} }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const context = createChatContext({ locale: () => 'en-US' });
+    const state = createChatState(context);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const view = createChatView({ context, state, parent: host, composer: 'slot', composerPlacement: 'center' });
+    try {
+      const layer = host.querySelector<HTMLElement>('[data-chat-composer-placement]');
+      const slot = view.composerSlot;
+      if (!layer || !slot) throw new Error('The composer slot was not mounted');
+      vi.spyOn(slot, 'getBoundingClientRect').mockImplementation(() =>
+        new DOMRect(40, layer.dataset.chatComposerPlacement === 'center' ? 120 : 260, 300, 108));
+      const draft = document.createElement('textarea');
+      draft.value = 'unsent';
+      slot.append(draft);
+
+      view.setComposerPlacement('bottom', { animate: true });
+
+      expect(layer.dataset.chatComposerPlacement).toBe('bottom');
+      expect(layer.style.transform).toBe(reducedMotion ? '' : 'translate(0px, -140px)');
+      expect(view.composerSlot).toBe(slot);
+      expect(slot.firstChild).toBe(draft);
+      expect(draft.value).toBe('unsent');
+      runFrames(1);
+      expect(layer.style.transform).toBe('');
+      layer.dispatchEvent(new Event('transitionend'));
+    } finally {
+      view.dispose();
+      state.dispose();
+      context.dispose();
+      vi.useRealTimers();
+    }
+  });
+});

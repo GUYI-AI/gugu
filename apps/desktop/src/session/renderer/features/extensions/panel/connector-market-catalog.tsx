@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import {
   appCategory, connectedAppsCatalog, type AppCategoryId, type CatalogApp,
-} from '@/components/assistant/connected-app-catalog';
+} from '@/components/connections/connected-app-catalog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { MarketCard, MarketCategoryBar, MarketGrid } from './desktop-market-cards';
 

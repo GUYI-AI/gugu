@@ -37,10 +37,7 @@ export function machineNotice(input: {
   const { connection, label, dials, translate } = input;
   const update = input.serverUpdate;
   const versionNotice = machineNoticeLabel(input.notices, label ?? '', translate, { connection, protocolOnly: true, serverUpdate: update });
-  if (versionNotice) {
-    const updateNotice = input.notices?.some(notice => notice.kind === 'desktop-too-old') ? undefined : update;
-    return { title: versionNotice, tier: updateNotice && updateNotice.state !== 'failed' ? 'info' : 'error', waiting: updateNotice?.state === 'downloading', delayed: false };
-  }
+  if (versionNotice) return versionNoticeSpec(versionNotice, input.notices, update);
   if (connection === 'connected' || connection === 'disconnected') return null;
   const trying = connection === 'connecting' || connection === 'reconnecting';
   // 第一次拨不算「重试」;连上过的机器断了,拨的每一次都是。
@@ -51,12 +48,31 @@ export function machineNotice(input: {
     // 离线 / 休眠 / 正在连只是那台此刻用不了;叫醒没成、要先登录、版本太旧是要人知道、可能要人去做点什么的事。
     tier: machineBlockIsStatus(connection, input.signInExpiredAt) ? 'info' : 'error',
     waiting: trying || connection === 'waking' || connection === 'updating',
-    action: connection === 'sign-in' && input.signIn ? { label: translate('remoteHost.signIn'), onClick: input.signIn }
-      : input.deviceId && isSshAttention(connection) ? {
-          label: translate('remoteHost.ssh.settings'), onClick: () => openDeviceRecovery(input.deviceId!),
-        } : undefined,
+    action: machineNoticeAction(connection, input, translate),
     delayed: trying,
   };
+}
+
+/** The server or this desktop is too old: updating it, or not. */
+function versionNoticeSpec(
+  title: string,
+  notices: readonly ServerMachineNotice[] | undefined,
+  update: DeviceServerUpdate | undefined,
+): MachineNoticeSpec {
+  const updateNotice = notices?.some(notice => notice.kind === 'desktop-too-old') ? undefined : update;
+  return { title, tier: updateNotice && updateNotice.state !== 'failed' ? 'info' : 'error', waiting: updateNotice?.state === 'downloading', delayed: false };
+}
+
+/** The notice's one action: sign in first, or open the machine's SSH settings. */
+function machineNoticeAction(
+  connection: HostConnectionState | null,
+  input: { signIn?: () => void; deviceId?: string },
+  translate: Translate,
+): MachineNoticeSpec['action'] {
+  return connection === 'sign-in' && input.signIn ? { label: translate('remoteHost.signIn'), onClick: input.signIn }
+    : input.deviceId && isSshAttention(connection) ? {
+        label: translate('remoteHost.ssh.settings'), onClick: () => openDeviceRecovery(input.deviceId!),
+      } : undefined;
 }
 
 const noticeKey = (deviceId: string) => `machine:${deviceId}`;

@@ -227,12 +227,16 @@ type AcpRuntimeHandle = Omit<AcpRuntimeProcessHandle, 'client'> & {
 
 const acpRuntimeScope = appScope.child('acp-runtime-host');
 
-/** 用时再 import:agent-config 那一侧的 worker ❌ 因为 ACP 起来就被提前拉起。 */
-const authExpiryWriter: AuthExpiryWriter = {
-  mark: async (providerId, sessionId) => (await import('@main/core/agent-config/runtime-process/host')).markAgentAuthExpired(providerId, sessionId),
-  clear: async (providerId, sessionId) => (await import('@main/core/agent-config/runtime-process/host')).clearAgentAuthExpired(providerId, sessionId),
-  log: (message, detail) => log.warn(message, detail),
+type AcpRuntimePorts = {
+  authExpiryWriter: AuthExpiryWriter;
+  revertBoundary(sessionId: string, anchor: string): Promise<number | null>;
 };
+let runtimePorts: AcpRuntimePorts | undefined;
+
+export function setAcpRuntimePorts(ports: AcpRuntimePorts): void {
+  runtimePorts = ports;
+}
+
 const acpWorker = lazyWorker(
   () => {
     return {
@@ -255,7 +259,7 @@ const acpWorker = lazyWorker(
         await handle.client.promptSteered.subscribe(undefined, {
           onEvent: ({ sessionId }) => {
             void import('../../asks/human-tool-wait').then(({ yieldHumanToolWaits }) => yieldHumanToolWaits(sessionId))
-              .catch(error => log.error('Human tool steering notification failed', { sessionId, error: String(error) }));
+              .catch((error: unknown) => log.error('Human tool steering notification failed', { sessionId, error: String(error) }));
           },
         })
       );
@@ -277,8 +281,8 @@ const acpWorker = lazyWorker(
       handle.scope.add(() => runningTurns.dispose());
       handle.scope.add(await handle.client.turnCommitted.subscribe(undefined, {
         onEvent: event => {
-          void observeCommittedTurn(event).catch(error => log.error('Committed turn: its effects failed', { sessionId: event.sessionId, error }));
-          void applyTurnToAuthExpiry(event, authExpiryWriter);
+          void observeCommittedTurn(event).catch((error: unknown) => log.error('Committed turn: its effects failed', { sessionId: event.sessionId, error }));
+          if (runtimePorts) void applyTurnToAuthExpiry(event, runtimePorts.authExpiryWriter);
           void journalCommittedTurn(event);
           if (event.source !== 'replay') runningTurns.committed(event.sessionId, event.turn);
         },
@@ -291,7 +295,7 @@ const acpWorker = lazyWorker(
       handle.scope.add(() => conversationPreviews.dispose());
       handle.scope.add(await handle.client.conversationActivity.subscribe(undefined, {
         onEvent: event => {
-          void conversationPreviews.update(event).catch(error => log.error('Failed to update personal conversation preview', { sessionId: event.sessionId, error }));
+          void conversationPreviews.update(event).catch((error: unknown) => log.error('Failed to update personal conversation preview', { sessionId: event.sessionId, error }));
         },
       }));
       // #881 Each provider request's turn admission is answered here, in the host, for the runtime.
@@ -306,7 +310,7 @@ const acpWorker = lazyWorker(
           // A restarted worker has no surviving adapter processes or session records.
           void releaseEmdashPlatformSession(null);
           // Nor the turns it was running: they never commit.
-          void commitLeftRunningTurns().catch(error => log.error('Running turns of the old worker were not committed', { error: String(error) }));
+          void commitLeftRunningTurns().catch((error: unknown) => log.error('Running turns of the old worker were not committed', { error: String(error) }));
         })
       );
       // 起来之后才告诉订阅者:订阅者会再 `get()`,那要等这里返回 ⇒ 只排出去、❌ 在这里 await。
@@ -340,18 +344,22 @@ export async function getAcpRuntimeClient(): Promise<AcpRuntimeClient> {
   return (await initializeAcpRuntimeProcess()).client;
 }
 
-/**
- * The ACP worker as a session-life process lease: its raw client (no start-owning wrapper) and the two facts
- * that end every session it hosts — a restart, or an exit without restart.
- */
-export async function acpWorkerLease(): Promise<{
+export type AcpWorkerLease = {
   client: AcpRuntimeProcessClient;
+  running(): boolean;
   onGone(listener: (cause: string) => void): () => void;
-}> {
+};
+
+/**
+ * The ACP worker as a session-life process lease: its raw client (no start-owning wrapper), whether its process is
+ * running now, and the two facts that end every session it hosts — a restart, or an exit without restart.
+ */
+export async function acpWorkerLease(): Promise<AcpWorkerLease> {
   rendererWireDispose ??= exposeRendererWire();
   const handle = await acpWorker.get();
   return {
     client: handle.client as AcpRuntimeProcessClient,
+    running: () => handle.process.pid !== undefined,
     onGone(listener) {
       const restarted = handle.onRestarted(() => listener('ACP runtime restarted'));
       const exited = handle.process.onExit(exit => { if (!exit.willRestart) listener('ACP runtime exited'); });
@@ -539,6 +547,34 @@ export function provisionStartIdentity(
   });
 }
 
+function trustedSessionStartFacts(
+  input: { sourceSessionId?: string; forkFromProviderSessionId?: string; forkKeepsAgent?: boolean },
+  facts: SessionInjectionFacts,
+) {
+  return {
+    billingRoute: facts.platformModel === null ? 'own' : facts.platformModel ? 'platform' : 'unknown',
+    // Renderer start payloads can be an older snapshot than the row created by the composer.
+    // The conversation facts read above are the shared persisted source for every ACP injection
+    // leg, so the provider receives the same effort that platformModelForSession materializes.
+    ...(facts.effort !== undefined ? { effort: facts.effort } : {}),
+    fastMode: facts.fastMode,
+    // 同一条理由(#6196):要断言的「自己的模型」只由会话记录说了算,见 `SessionInjectionFacts.model`。
+    model: facts.model,
+    // 同一条理由,更硬的一格(#5869):要续哪个 provider 会话**只由会话记录说了算**。
+    // ❌ 不写成「渲染进程给了就用它」—— 那正是坏掉的那版:陈旧的 `null` 会让 runtime 跳过
+    //    `session/load` 去 `session/new`,悄悄把这条会话的历史换成空的。缺席与陈旧在线上同形,
+    //    所以这里**无条件**覆盖,而不是只在渲染进程没给的时候补。
+    providerSessionId: facts.providerSessionId,
+    // #7223 同一份记录、同一条纪律:无条件以宿主读到的为准(缺席就是缺席),分叉不带 —— 换计费路的分叉除外:
+    // 它续的就是这条会话,一句没聊过的原生会话在引擎里没有存档可分叉,与续接时同样缺的只是一次首启。
+    freshIfProviderSessionMissing: (!input.forkFromProviderSessionId || input.forkKeepsAgent)
+      && facts.residentNeverRun ? true : undefined,
+    ...(input.sourceSessionId && input.forkFromProviderSessionId && facts.sourceSession
+      ? { forkSourceSession: facts.sourceSession }
+      : {}),
+  };
+}
+
 export async function withEmdashPlatformInjection<T extends { input: { sessionId: string; sourceSessionId?: string; forkFromProviderSessionId?: string; forkKeepsAgent?: boolean; projectId: string; workspaceId: string; providerId: string; cwd: string; effort?: string | null; providerSessionId?: string | null } }>(
   input: T,
   lifecycle: 'fresh' | 'fork' | 'resume',
@@ -562,26 +598,7 @@ export async function withEmdashPlatformInjection<T extends { input: { sessionId
   const stripped = { ...input, input: stripUntrustedSessionAuthority(input.input) };
   const trustedInput = {
     ...stripped.input,
-    billingRoute: facts.platformModel === null ? 'own' : facts.platformModel ? 'platform' : 'unknown',
-    // Renderer start payloads can be an older snapshot than the row created by the composer.
-    // The conversation facts read above are the shared persisted source for every ACP injection
-    // leg, so the provider receives the same effort that platformModelForSession materializes.
-    ...(facts.effort !== undefined ? { effort: facts.effort } : {}),
-    fastMode: facts.fastMode,
-    // 同一条理由(#6196):要断言的「自己的模型」只由会话记录说了算,见 `SessionInjectionFacts.model`。
-    model: facts.model,
-    // 同一条理由,更硬的一格(#5869):要续哪个 provider 会话**只由会话记录说了算**。
-    // ❌ 不写成「渲染进程给了就用它」—— 那正是坏掉的那版:陈旧的 `null` 会让 runtime 跳过
-    //    `session/load` 去 `session/new`,悄悄把这条会话的历史换成空的。缺席与陈旧在线上同形,
-    //    所以这里**无条件**覆盖,而不是只在渲染进程没给的时候补。
-    providerSessionId: facts.providerSessionId,
-    // #7223 同一份记录、同一条纪律:无条件以宿主读到的为准(缺席就是缺席),分叉不带 —— 换计费路的分叉除外:
-    // 它续的就是这条会话,一句没聊过的原生会话在引擎里没有存档可分叉,与续接时同样缺的只是一次首启。
-    freshIfProviderSessionMissing: (!input.input.forkFromProviderSessionId || input.input.forkKeepsAgent)
-      && facts.residentNeverRun ? true : undefined,
-    ...(input.input.sourceSessionId && input.input.forkFromProviderSessionId && facts.sourceSession
-      ? { forkSourceSession: facts.sourceSession }
-      : {}),
+    ...trustedSessionStartFacts(input.input, facts),
     ...(capabilityMcpServers ? { mcpServers: capabilityMcpServers } : {}),
     // ⚠️ 展开成线上的两格**只有这一处**:载荷与载体在进程内一直捆着,到边界才拆。
     //    多一处展开就多一条它们能走散的路。
@@ -681,11 +698,13 @@ async function stopAcpWorkerSession(
 /**
  * The one ACP session stop: worker stop (with its deadline) and the tool waits on a person, then — only once the worker no longer
  * owns the process — fork ownership and the platform ticket. Throws while the worker still owns the process.
+ * A worker whose process is gone owns nothing (it died first, e.g. the whole process tree got SIGTERM): it is not asked.
  */
-export async function stopAcpSessionAndSettle(client: ContractClient<AcpRuntimeApiContract>, sessionId: string): Promise<void> {
+export async function stopAcpSessionAndSettle(worker: Pick<AcpWorkerLease, 'client' | 'running'>, sessionId: string): Promise<void> {
   cancelExtensionSessionCalls(sessionId);
-  const [result] = await Promise.all([stopAcpWorkerSession(client, { sessionId }), stopAcpHumanToolWaits(sessionId)]);
-  if (!result.success && await (client as AcpRuntimeProcessClient).adapterProvenance({ sessionId }) !== null) {
+  const [result] = await Promise.all([
+    worker.running() ? stopAcpWorkerSession(worker.client, { sessionId }) : null, stopAcpHumanToolWaits(sessionId)]);
+  if (result && !result.success && worker.running() && await worker.client.adapterProvenance({ sessionId }) !== null) {
     throw new Error(`ACP session ${sessionId} did not stop: ${result.error.message ?? result.error.type}`);
   }
   await closeRuntimeForkOwnershipForRuntimeSession(sessionId);
@@ -721,8 +740,10 @@ function decorateRuntimeClient(client: ContractClient<AcpRuntimeApiContract>): A
       return client.cancelTurn(input, meta);
     },
     revertSession: createHistoryReverter({
-      // The session-timeline service reads the host's runtime: loaded when a revert asks, ❌ at host load.
-      boundary: async (sessionId, anchor) => (await import('../../session-timeline/service')).revertPointStartedAt(sessionId, anchor),
+      boundary: async (sessionId, anchor) => {
+        if (!runtimePorts) throw new Error('ACP history revert is not wired');
+        return runtimePorts.revertBoundary(sessionId, anchor);
+      },
       revert: client.revertSession,
       truncate: async (sessionId, from, anchor) => {
         await revertJournal(sessionId, anchor, from);
@@ -786,8 +807,8 @@ export async function callSessionStart<T extends { success: boolean }>(
 ): Promise<T> {
   try {
     const result = await start();
-    if (!result.success) await applyStartToAuthExpiry({ providerId, sessionId, hostCredentials: credentialInjected,
-      failure: 'error' in result ? result.error : undefined }, authExpiryWriter);
+    if (!result.success && runtimePorts) await applyStartToAuthExpiry({ providerId, sessionId, hostCredentials: credentialInjected,
+      failure: 'error' in result ? result.error : undefined }, runtimePorts.authExpiryWriter);
     if (credentialInjected && !result.success) {
       await releaseEmdashPlatformSession(sessionId);
     }

@@ -31,7 +31,11 @@ import './i18n/registerSettingsCatalog'
 import './i18n/registerMessagingCatalog'
 import './i18n/registerContactsCatalog'
 import './i18n/registerAgentsCatalog'
-import './i18n/registerAssistantCatalog'
+import './i18n/registerQuestionsCatalog'
+import './i18n/registerLinksCatalog'
+import './i18n/registerAppsCatalog'
+import './i18n/registerRetiredAssistantCatalog'
+import './lib/connection-copy'
 import './styles/sora.css'
 import './styles/tokens.css'
 import { StartupMotionBoundary } from './components/StartupMotionBoundary'
@@ -42,10 +46,10 @@ import { isAnimationWindowVisible } from '@gugu/session-shared/animation-visibil
 import { installPerfCounterResponder } from './lib/perfCounterResponder'
 import { installErrorSummaryConsent } from './lib/errorSummaryConsent'
 import { installReadOnReturn } from './lib/foregroundReturn'
-import { setPhoneHostLoader } from './lib/phoneHost'
+import { wireMainRendererViews } from './components/wire-shared-preview-views'
 
-// The phone's App host stays a lazy chunk; lib/ loads it through this (lib/phoneHost.ts).
-setPhoneHostLoader(() => import('./components/appSlot/phoneAppHost'))
+// The shell supplies its previews and the phone's on-demand App host before rendering.
+wireMainRendererViews()
 
 // Before the first render: the phone's system font size decides how large text is drawn (textScale.ts).
 installTextScale()

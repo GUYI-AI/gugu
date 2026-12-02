@@ -9,7 +9,7 @@ import { canonicalPath, inWorkingCopy } from '@gugu/session-core/files';
  * 写回按「打开时那一版」核对,agent 正在改同一个文件时拒绝,❌ 静默盖掉它的改动。
  */
 import { createReadStream, createWriteStream } from 'node:fs';
-import { appendFile, open, rename, rm, stat } from 'node:fs/promises';
+import { appendFile, open, rename, rm, stat, type FileHandle } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
@@ -93,7 +93,7 @@ export async function readWorkspaceChunk(
   const file = await inWorkspace(root, request.path, true);
   const offset = Math.max(0, Math.floor(request.offset));
   const length = Math.max(0, Math.min(Math.floor(request.length), REMOTE_WORKSPACE_CHUNK_BYTES));
-  let handle;
+  let handle: FileHandle;
   try {
     handle = await open(file, 'r');
   } catch (error) {
@@ -158,7 +158,7 @@ export function createWorkspaceUploads(options: { idleMs?: number; maxBytes?: nu
     const expiry = upload.expiry = {};
     upload.timer = setTimeout(() => {
       void locked(uploadId, () => upload.expiry === expiry ? drop(uploadId, upload) : Promise.resolve())
-        .catch(error => log.warn('Workspace upload cleanup failed', { uploadId, error }));
+        .catch((error: unknown) => log.warn('Workspace upload cleanup failed', { uploadId, error }));
     }, idleMs);
     upload.timer.unref?.();
   };

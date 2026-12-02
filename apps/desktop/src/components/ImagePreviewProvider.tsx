@@ -4,6 +4,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { createPortal } from 'react-dom'
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import type { FileProgress } from '@gugu/core/shared/fileResolver'
 import type PhotoSwipe from 'photoswipe'
 import type { Bounds, PhotoSwipeOptions, SlideData } from 'photoswipe'
@@ -407,17 +408,13 @@ function ViewerButton({ label, testId, className, side, onClick, children }: {
   )
 }
 
-function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mobile: boolean; onEdit: () => void }) {
-  const { t } = useTranslation('main')
-  const { t: fileText } = useTranslation('messaging')
-  const { toast } = useToast()
+function useImageViewerActions(
+  current: ImageViewerItem,
+  mobile: boolean,
+  t: TFunction<'main'>,
+  toast: ReturnType<typeof useToast>['toast'],
+) {
   const [copying, setCopying] = useState(false)
-  const { pswp, items, index } = viewer
-  const current = items[index]
-  const slide = pswp.currSlide
-  const data = slide?.data as ViewerSlide | undefined
-  const reading = data?.item === current && !slide?.content.isError()
-    && (slide?.content.state !== 'loaded' || (current.full && data.src !== data.original))
   const { copied, confirm } = useCopyConfirmation(current)
 
   const handleDownload = useCallback(async () => {
@@ -449,6 +446,34 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
     }
   }, [copying, current, t, toast, mobile, confirm])
 
+  return { copied, handleCopy, handleDownload }
+}
+
+function imageIsReading(slide: PhotoSwipe['currSlide'], data: ViewerSlide | undefined, current: ImageViewerItem) {
+  return data?.item === current && !slide?.content.isError()
+    && (slide?.content.state !== 'loaded' || (current.full && data.src !== data.original))
+}
+
+function imageReadStatus(data: ViewerSlide | undefined, reading: boolean | undefined, index: number, fileText: TFunction<'messaging'>) {
+  return data?.retry || reading ? <div key={index} className="gg-image-viewer__read" data-preview={data?.msrc && !data.fraction && !data.retry ? true : undefined} role="status">
+    {data?.retry ? <>{data.why}<Button size="sm" onClick={data.retry}>{fileText('chatArea.filePreview.readAgain')}</Button></> : <>
+      {fileText(data?.stalled ? 'chatArea.filePreview.stalled' : 'chatArea.filePreview.loading')}
+      {data?.fraction !== undefined ? <progress className="gg-progress" max={1} value={data.fraction} /> : null}
+    </>}
+  </div> : null
+}
+
+function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mobile: boolean; onEdit: () => void }) {
+  const { t } = useTranslation('main')
+  const { t: fileText } = useTranslation('messaging')
+  const { toast } = useToast()
+  const { pswp, items, index } = viewer
+  const current = items[index]
+  const slide = pswp.currSlide
+  const data = slide?.data as ViewerSlide | undefined
+  const reading = imageIsReading(slide, data, current)
+  const { copied, handleCopy, handleDownload } = useImageViewerActions(current, mobile, t, toast)
+
   // 手机的出口是左上返回箭头,桌面是右上 ✕;手机上滑动切图,不画箭头
   const close = (
     <ViewerButton label={t('shell.imagePreview.close')} testId={AUTOMATION_TEST_IDS.imagePreviewClose} onClick={() => pswp.close()}>
@@ -470,12 +495,7 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
         </ViewerButton>
         {mobile ? null : close}
       </div>
-      {data?.retry || reading ? <div key={index} className="gg-image-viewer__read" data-preview={data?.msrc && !data.fraction && !data.retry ? true : undefined} role="status">
-        {data?.retry ? <>{data.why}<Button size="sm" onClick={data.retry}>{fileText('chatArea.filePreview.readAgain')}</Button></> : <>
-          {fileText(data?.stalled ? 'chatArea.filePreview.stalled' : 'chatArea.filePreview.loading')}
-          {data?.fraction !== undefined ? <progress className="gg-progress" max={1} value={data.fraction} /> : null}
-        </>}
-      </div> : null}
+      {imageReadStatus(data, reading, index, fileText)}
       {!mobile && index > 0 ? (
         <ViewerButton label={t('shell.imagePreview.previous')} testId={AUTOMATION_TEST_IDS.imagePreviewPrev} className="gg-image-viewer__arrow" side="prev" onClick={() => pswp.prev()}>
           <ChevronLeft />

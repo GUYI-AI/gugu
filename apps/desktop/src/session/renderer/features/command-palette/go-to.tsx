@@ -8,7 +8,7 @@ import { Unknown } from '@/components/ui/Unknown';
 import { Search } from '@/lib/icons';
 import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList';
 import type { SearchItem } from '@shared/core/search';
-import { isAssistantSession } from '@renderer/features/assistant/assistant-lineage';
+import { isRetiredAssistantSession } from '@gugu/core/shared/retiredAssistant';
 import { openGlobalSearch } from '@renderer/features/global-search/search-session';
 import { ChatFace, FIELD_INPUT_CLASS, Highlighted, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, TaskFace } from '@renderer/features/global-search/search-panel-parts';
 import { asMounted, getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
@@ -70,9 +70,9 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
     });
     return paletteTasks([...results, ...remembered].filter(item => {
       const binding = sessionAgentBindings.bindingFor(item.id);
-      return !isAssistantSession({ agent: binding ? { userId: binding.agentUserId } : null }, sidebarStore.assistantAgentId);
+      return !isRetiredAssistantSession({ agent: binding ? { userId: binding.agentUserId } : null }, sidebarStore.retiredAssistantId);
     }), remoteHostsStore.allListedSessions().map(item => ({ ...item, deviceLabel: remoteHostsStore.device(item.deviceId)!.label })),
-    search, sidebarStore.assistantAgentId, recent);
+    search, sidebarStore.retiredAssistantId, recent);
   });
   // Projects: those the search found, or with no words the first ones on this device (as the switcher listed them).
   const localProjects = useObserver(() => [...getProjectManagerStore().projects].flatMap(([id, store]) =>

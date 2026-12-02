@@ -76,7 +76,7 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
     const done = () => { signals.forEach(value => value.removeEventListener('abort', abort)); };
     const abort = () => { done(); reject(signals.find(value => value.aborted)?.reason); };
     // Always observe the native result, including cancellation after dispatch. It is never replayed.
-    operation.then(value => { done(); resolve(value); }, error => { done(); reject(error); });
+    operation.then(value => { done(); resolve(value); }, (error: unknown) => { done(); reject(error); });
     if (signals.some(value => value.aborted)) abort();
     else signals.forEach(value => value.addEventListener('abort', abort, { once: true }));
   });
@@ -164,7 +164,7 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
       }
       return protocol.send(method, params, sessionId, signal);
     },
-    async send(method, params = {}, sessionId, signal) {
+    async send(method, params: Record<string, unknown> & { files?: unknown[] } = {}, sessionId, signal) {
       signal?.throwIfAborted();
       assertLive();
       if (sessionId && !children.has(sessionId)) throw new Error('unknown page session');
@@ -219,7 +219,7 @@ export function createPageProtocol(contents: WebContents, options: PageProtocolO
     onMessage(listener) {
       if (!closed) {
         messages.add(listener);
-        void ensureAttached().catch(error => close(error instanceof Error ? error.message : String(error)));
+        void ensureAttached().catch((error: unknown) => close(error instanceof Error ? error.message : String(error)));
       }
       return () => { messages.delete(listener); };
     },

@@ -148,43 +148,8 @@ export function refusedTurnOutcome(code: string | null | undefined): TranscriptT
  */
 export function classifyTurnFailure(fact: TurnFailureFact): ClassifiedTurnFailure {
   switch (fact.at) {
-    case 'prompt': {
-      // A JSON-RPC cancellation remains a cancelled turn even when admission failed.
-      // 线是我们自己断的、provider 没说话 ⇒ 这一轮被停下,与它在 close 时答 `cancelled` 同一个结局。
-      // provider 说过话的那一条仍是它的话(final),❌ 被「我们在关」盖掉。
-      if (fact.cause.code === -32800 || (fact.closeRequested && !providerAuthored(fact.cause))) {
-        return { outcome: { kind: 'cancelled', reason: 'cancelled' }, provisional: false };
-      }
-      // #7103 这一轮是咕咕拒的(取票没签出来):咕咕按原因说,这一家那句(claude 的「apiKeyHelper is failing」、
-      // 转发回来的 403)不是拒绝方的话,❌ 进 detail。拒绝是终局,❌ 被后来的进程退出改口。
-      const refused = fact.hostCredentials ? refusedTurnOutcome(fact.credentialRefusal) : null;
-      if (refused) return { outcome: refused, provisional: false };
-      // ⚠️ 过一道去敏,**与适配器 stderr 尾巴走的是同一道闸**(`boundedRedactedLine`)。
-      // 这一段会上屏、也会随转录落盘,而 provider 完全可能把 auth 头或 key 回显在
-      // `message` / `data` 里(评审抓到:那一侧有闸,这一侧当时没有)。
-      const detail = redactSecrets(errorDetail(fact.cause) || fact.cause.name.trim());
-      // #3939 The address refused the key the person typed: Gugu says so and offers the place to change it. The provider's
-      // sentence stays in the detail. A refusal is final; a later process exit does not reword it.
-      if (fact.customModelKey && isKeyRefusal(fact.cause)) {
-        return { outcome: { kind: 'error', reason: 'prompt_failed', guguReason: 'key-rejected', ...(detail ? { detail } : {}) }, provisional: false };
-      }
-      // 这家在这台机器上的登录不能用了(#6264):同一个 reason,多一格让界面说「登录已失效 · 重新登录」,
-      // 并让宿主把这家标成「登录已失效」。判据见 `isSignInFailure`。
-      const signInRequired = !fact.hostCredentials && isSignInFailure(fact.cause);
-      // #7103 The failing side's own sentence goes on the row, never just "could not be completed".
-      const said = signInRequired || !providerAuthored(fact.cause) ? undefined : upstreamSaid(fact.cause.message, fact.cause.data);
-      return {
-        outcome: {
-          kind: 'error',
-          reason: 'prompt_failed',
-          ...(detail ? { detail } : {}),
-          ...(signInRequired ? { signInRequired: true } : {}),
-          ...(signInRequired && isCodexRefreshTokenRevoked(fact.cause) ? { signInReason: 'revoked' as const } : {}),
-          ...(said ? { said } : {}),
-        },
-        provisional: !providerAuthored(fact.cause),
-      };
-    }
+    case 'prompt':
+      return classifyPromptFailure(fact);
     case 'process-exit': {
       const exited = adapterExitDetail(fact.exit);
       const prior = fact.priorDetail?.trim() || undefined;
@@ -204,4 +169,42 @@ export function classifyTurnFailure(fact: TurnFailureFact): ClassifiedTurnFailur
       };
     }
   }
+}
+
+function classifyPromptFailure(fact: Extract<TurnFailureFact, { at: 'prompt' }>): ClassifiedTurnFailure {
+  // A JSON-RPC cancellation remains a cancelled turn even when admission failed.
+  // 线是我们自己断的、provider 没说话 ⇒ 这一轮被停下,与它在 close 时答 `cancelled` 同一个结局。
+  // provider 说过话的那一条仍是它的话(final),❌ 被「我们在关」盖掉。
+  if (fact.cause.code === -32800 || (fact.closeRequested && !providerAuthored(fact.cause))) {
+    return { outcome: { kind: 'cancelled', reason: 'cancelled' }, provisional: false };
+  }
+  // #7103 这一轮是咕咕拒的(取票没签出来):咕咕按原因说,这一家那句(claude 的「apiKeyHelper is failing」、
+  // 转发回来的 403)不是拒绝方的话,❌ 进 detail。拒绝是终局,❌ 被后来的进程退出改口。
+  const refused = fact.hostCredentials ? refusedTurnOutcome(fact.credentialRefusal) : null;
+  if (refused) return { outcome: refused, provisional: false };
+  // ⚠️ 过一道去敏,**与适配器 stderr 尾巴走的是同一道闸**(`boundedRedactedLine`)。
+  // 这一段会上屏、也会随转录落盘,而 provider 完全可能把 auth 头或 key 回显在
+  // `message` / `data` 里(评审抓到:那一侧有闸,这一侧当时没有)。
+  const detail = redactSecrets(errorDetail(fact.cause) || fact.cause.name.trim());
+  // #3939 The address refused the key the person typed: Gugu says so and offers the place to change it. The provider's
+  // sentence stays in the detail. A refusal is final; a later process exit does not reword it.
+  if (fact.customModelKey && isKeyRefusal(fact.cause)) {
+    return { outcome: { kind: 'error', reason: 'prompt_failed', guguReason: 'key-rejected', ...(detail ? { detail } : {}) }, provisional: false };
+  }
+  // 这家在这台机器上的登录不能用了(#6264):同一个 reason,多一格让界面说「登录已失效 · 重新登录」,
+  // 并让宿主把这家标成「登录已失效」。判据见 `isSignInFailure`。
+  const signInRequired = !fact.hostCredentials && isSignInFailure(fact.cause);
+  // #7103 The failing side's own sentence goes on the row, never just "could not be completed".
+  const said = signInRequired || !providerAuthored(fact.cause) ? undefined : upstreamSaid(fact.cause.message, fact.cause.data);
+  return {
+    outcome: {
+      kind: 'error',
+      reason: 'prompt_failed',
+      ...(detail ? { detail } : {}),
+      ...(signInRequired ? { signInRequired: true } : {}),
+      ...(signInRequired && isCodexRefreshTokenRevoked(fact.cause) ? { signInReason: 'revoked' as const } : {}),
+      ...(said ? { said } : {}),
+    },
+    provisional: !providerAuthored(fact.cause),
+  };
 }

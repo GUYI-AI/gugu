@@ -1,4 +1,4 @@
-import { setAssistantProjectHosts } from '@renderer/features/projects/assistant-project-presentation';
+import { setCloudHostProjects } from '@renderer/features/projects/cloud-host-project-presentation';
 // #6264「会话页里的别的机器」(按 Zed):别的机器上的项目与本机项目混排在同一个侧栏里,机器是项目的属性,
 // ❌ 没有「当前机器」。这里只管「名下有哪些别的机器、和它们连没连上」;项目、任务、会话本身与本机的
 // 是同一张表、同一套界面(behavior gugu-server.md 第 8 条,一套工作台):连上一台就把它的项目清单
@@ -187,7 +187,7 @@ export class RemoteHostsStore {
       homeDir: (deviceId) => this.homeDir(deviceId),
       sessionsOf: (deviceId) => this.sessionsOf(deviceId),
       session: (deviceId, conversationId) => this.session(deviceId, conversationId),
-      isAssistantHome: (deviceId) => this.device(deviceId)?.assistantHome === true,
+      isCloudComputer: (deviceId) => this.device(deviceId)?.cloudComputerHost === true,
       connected: (deviceId) => this.connectionState(deviceId) === 'connected',
     };
     // 各台机器上的本地项目绑的项目群(群操作、任务卡用;❌ 用它定侧栏有哪些项目)。
@@ -556,7 +556,7 @@ export class RemoteHostsStore {
   }
 
   /**
-   * 那台机器的主目录项目(云上个人助理的家,assistant-machine.ts):那台机器上已有同路径项目就复用,没有就建一个。
+   * 那台机器的主目录项目(云电脑上的家目录):那台机器上已有同路径项目就复用,没有就建一个。
    * 返回项目 id。同一台机器同时只建一次。
    */
   ensureHomeProject(deviceId: string): Promise<string> {
@@ -589,7 +589,7 @@ export class RemoteHostsStore {
     });
     this.rosterRead = false;
     if (!bridge) {
-      setAssistantProjectHosts([]);
+      setCloudHostProjects([]);
       for (const deviceId of [...this.hosts.keys()]) this.forget(deviceId);
       return;
     }
@@ -612,31 +612,14 @@ export class RemoteHostsStore {
     const bridge = this.bridge;
     if (!bridge) return;
     const devices = bridge.listDevices();
-    setAssistantProjectHosts(devices);
+    setCloudHostProjects(devices);
     const seen = new Set<string>();
     // #3433 登记到一半时(第一台并进项目表就会重判守卫,后面的机器还没登记)别判「已删」;这一轮走完再重判一次。
     let changed = !this.rosterRead && bridge.devicesRead?.() !== false;
     this.reconciling = true;
     for (const device of devices) {
       seen.add(device.id);
-      const current = this.hosts.get(device.id);
-      if (!current) changed = true;
-      const cameBack = cameBackOnline(current, device);
-      runInAction(() => {
-        if (current) current.device = device;
-        else this.hosts.set(device.id, { device, link: machineLinkState(device.id), synced: false });
-        // 读成离线了:这一轮重连到此为止(提示换成「离线」,不带第几次);回来之后从第一次数起。
-        if (!remoteHostReachable(device)) this.dials.delete(device.id);
-        // Only confirmed awake state clears a terminal failure; repeated waking snapshots do not restart a timed-out wait.
-        if (device.cloudComputer === 'awake' && this.wakes.get(device.id)?.status === 'failed') this.wakes.delete(device.id);
-      });
-      if (!current) this.watch(device.id);
-      else this.applyAccountProjects(device.id);
-      // 心跳说它在(远程 SSH:设备连接没报问题)就连;刚从离线回来的不等退避。
-      if (remoteHostReachable(device)) {
-        const client = machineClient(device.id);
-        if (client && linkNeedsReopen(device, machineLinkState(device.id), client, cameBack)) reconnectMachine(device.id, { automatic: true });
-      }
+      if (this.reconcileDevice(device)) changed = true;
     }
     for (const deviceId of [...this.hosts.keys()]) if (!seen.has(deviceId)) this.forget(deviceId);
     this.reconciling = false;
@@ -644,6 +627,27 @@ export class RemoteHostsStore {
       if (bridge.devicesRead?.() !== false) this.rosterRead = true;
       appState.navigation.revalidate();
     }
+  }
+
+  private reconcileDevice(device: RemoteHostDevice): boolean {
+    const current = this.hosts.get(device.id);
+    const cameBack = cameBackOnline(current, device);
+    runInAction(() => {
+      if (current) current.device = device;
+      else this.hosts.set(device.id, { device, link: machineLinkState(device.id), synced: false });
+      // 读成离线了:这一轮重连到此为止(提示换成「离线」,不带第几次);回来之后从第一次数起。
+      if (!remoteHostReachable(device)) this.dials.delete(device.id);
+      // Only confirmed awake state clears a terminal failure; repeated waking snapshots do not restart a timed-out wait.
+      if (device.cloudComputer === 'awake' && this.wakes.get(device.id)?.status === 'failed') this.wakes.delete(device.id);
+    });
+    if (!current) this.watch(device.id);
+    else this.applyAccountProjects(device.id);
+    // 心跳说它在(远程 SSH:设备连接没报问题)就连;刚从离线回来的不等退避。
+    if (remoteHostReachable(device)) {
+      const client = machineClient(device.id);
+      if (client && linkNeedsReopen(device, machineLinkState(device.id), client, cameBack)) reconnectMachine(device.id, { automatic: true });
+    }
+    return !current;
   }
 
   private watch(deviceId: string): void {
