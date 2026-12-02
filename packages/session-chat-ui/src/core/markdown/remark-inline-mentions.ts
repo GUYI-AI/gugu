@@ -46,7 +46,7 @@ function foldBracketMentions(tree: Root, mentionProvider: MentionProvider, uri?:
 
     const label = toString(node);
     const target = node.url; // angle-bracket wrapping already stripped by remark
-    const meta = mentionProvider.resolve(target, uri);
+    const meta = mentionProvider.resolve(target, uri) ?? null;
 
     const mention: MdastMention = {
       type: 'mention',

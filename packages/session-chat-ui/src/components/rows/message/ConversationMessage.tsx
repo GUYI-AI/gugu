@@ -51,7 +51,7 @@ function segments(item: ChatMessage): ChatMessage[] {
   return batch && batch.length > 1 ? batch.map((segment, index) => {
     const reply = segment.facts?.replyTo;
     return { ...segmentItem(item, segment, index), conversationReply: reply ? {
-      itemId: reply.messageId.replace(/^msg:/, ''), text: reply.preview,
+      itemId: reply.messageId.replace(/^msg:/, ''), text: reply.preview ?? '',
       ...(reply.from ? { from: reply.from } : {}), ...(reply.fromId ? { fromId: reply.fromId } : {}), unloaded: true,
     } : undefined, conversationPreviousSpeaker: index ? conversationSpeaker(segmentItem(item, batch[index - 1]!, index - 1)) : item.conversationPreviousSpeaker };
   }) : [item];

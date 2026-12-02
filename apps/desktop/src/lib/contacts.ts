@@ -380,7 +380,7 @@ export const contactsService = {
   // 仅命中 is_discoverable=true → 私有群不泄露）。空 query = 列全部可发现群（广场默认列表）。
   async searchDiscoverableGroups(query: string, limit = 30): Promise<DiscoverableGroup[]> {
     const { data, error }: PostgrestSingleResponse<DiscoverableGroupRpcRow[]> = await chatDb.rpc('search_discoverable_groups', {
-      p_query: query,
+      p_query: query ?? '',
       p_limit: limit,
     })
     if (error) throw new Error(messageForUser(error), { cause: error })
