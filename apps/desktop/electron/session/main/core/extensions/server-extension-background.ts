@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { app, type Session } from 'electron';
-import type { BrowserContext, Page } from 'playwright-core';
+import type { BrowserContext, Page, Route, WebSocketRoute } from 'playwright-core';
 import { findAppBrowser } from '../../../../foundation/server/app-browser';
 import { setupExtensionProtocol, type ExtensionBundle } from './extension-protocol';
 import type { BackgroundRuntime } from './extension-background';
@@ -17,6 +17,71 @@ let nextId = 1;
 // A quick disable/enable must wait for the previous browser to release this App's persistent partition.
 const retiring = new Map<string, Promise<void>>();
 const mime: Record<string, string> = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.htm': 'text/html', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm' };
+
+function createBackgroundRoutes(
+  bundle: ExtensionBundle,
+  origin: string,
+  own: (url: string) => boolean,
+  currentBundle: () => ExtensionBundle,
+) {
+  let serve!: (request: Request) => Response | Promise<Response>;
+  setupExtensionProtocol({ protocol: {
+    isProtocolHandled: () => false,
+    handle: (_scheme: string, handler: typeof serve) => { serve = handler; },
+  } } as unknown as Pick<Session, 'protocol'>, currentBundle, async (file) => new Response(await readFile(file), {
+    headers: { 'Content-Type': mime[path.extname(file).toLowerCase()] ?? 'application/octet-stream' },
+  }));
+  const handleRequest = async (route: Route) => {
+    const request = route.request();
+    if (own(request.url())) {
+      const url = new URL(request.url());
+      const response = await serve(new Request(`gugu-ext://${bundle.extensionId}${url.pathname}${url.search}`));
+      const headers = Object.fromEntries(response.headers);
+      headers['content-security-policy'] = headers['content-security-policy']!.replaceAll(`gugu-ext://${bundle.extensionId}`, origin);
+      await route.fulfill({ status: response.status, headers, body: Buffer.from(await response.arrayBuffer()) });
+      return;
+    }
+    const current = currentBundle();
+    if (request.isNavigationRequest() || !decideExtensionRequest(request.url(), current.networkHosts, current.declaredHosts).allowed) {
+      await route.abort('blockedbyclient');
+      return;
+    }
+    // Same declared-host CORS grant as the desktop session, under this browser's App origin.
+    const headers = { ...request.headers(), origin: `gugu-ext://${bundle.extensionId}` };
+    const cors = extensionCorsRequest(headers, bundle.extensionId);
+    const response = await route.fetch({ maxRedirects: 0 });
+    const granted = cors ? applyExtensionCorsGrant(Object.fromEntries(Object.entries(response.headers()).map(([key, value]) => [key, [value]])), cors) : null;
+    await route.fulfill({ response, ...(granted ? { headers: Object.fromEntries(Object.entries(granted).map(([key, values]) => [key, values.join(', ').replaceAll(`gugu-ext://${bundle.extensionId}`, origin)])) } : {}) });
+  };
+  const handleSocket = (socket: WebSocketRoute) => {
+    const current = currentBundle();
+    if (decideExtensionRequest(socket.url(), current.networkHosts, current.declaredHosts).allowed) socket.connectToServer();
+    else socket.close();
+  };
+  return { handleRequest, handleSocket };
+}
+
+function launchBackgroundContext(extensionId: string): Promise<BrowserContext> {
+  const binary = findAppBrowser(process.env);
+  if (!binary) throw new Error('App background pages need Chrome or Chromium on this server (GUGU_APP_BROWSER_CHROME selects it)');
+  // App background HTML uses the packaged Playwright runtime; never download another browser.
+  const requireHere = createRequire(__filename);
+  const requireMcp = createRequire(requireHere.resolve('@playwright/mcp'));
+  const { chromium } = requireMcp('playwright-core') as typeof import('playwright-core');
+  const root = path.join(app.getPath('userData'), 'AppBackgrounds', extensionId);
+  return chromium.launchPersistentContext(root, {
+    executablePath: binary,
+    headless: true,
+    serviceWorkers: 'block',
+    args: [`--disk-cache-dir=${path.join(root, 'cache')}`, ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])],
+  });
+}
+
+function watchBackgroundContext(context: BrowserContext, page: Page, onClose: () => void, onCrash: () => void): void {
+  context.on('close', onClose);
+  context.on('page', (opened) => { if (opened !== page) void opened.close(); });
+  page.on('crash', onCrash);
+}
 
 /** The same installed HTML, App runtime, bridge and resource policy, in a browser with no window. */
 export function serverExtensionBackground(bundle: ExtensionBundle, entry: string): BackgroundRuntime {
@@ -56,60 +121,18 @@ export function serverExtensionBackground(bundle: ExtensionBundle, entry: string
   void (async () => {
     await previous;
     if (destroyed) { released(); return; }
-    const binary = findAppBrowser(process.env);
-    if (!binary) throw new Error('App background pages need Chrome or Chromium on this server (GUGU_APP_BROWSER_CHROME selects it)');
-    // App background HTML uses the packaged Playwright runtime; never download another browser.
-    const requireHere = createRequire(__filename);
-    const requireMcp = createRequire(requireHere.resolve('@playwright/mcp'));
-    const { chromium } = requireMcp('playwright-core') as typeof import('playwright-core');
-    const root = path.join(app.getPath('userData'), 'AppBackgrounds', bundle.extensionId);
-    context = await chromium.launchPersistentContext(root, {
-      executablePath: binary,
-      headless: true,
-      serviceWorkers: 'block',
-      args: [`--disk-cache-dir=${path.join(root, 'cache')}`, ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])],
-    });
+    context = await launchBackgroundContext(bundle.extensionId);
     starting = false;
     if (destroyed) { await context.close(); released(); return; }
-    let serve!: (request: Request) => Response | Promise<Response>;
-    setupExtensionProtocol({ protocol: {
-      isProtocolHandled: () => false,
-      handle: (_scheme: string, handler: typeof serve) => { serve = handler; },
-    } } as unknown as Pick<Session, 'protocol'>, currentBundle, async (file) => new Response(await readFile(file), {
-      headers: { 'Content-Type': mime[path.extname(file).toLowerCase()] ?? 'application/octet-stream' },
-    }));
-    await context.route('**/*', async (route) => {
-      const request = route.request();
-      if (own(request.url())) {
-        const url = new URL(request.url());
-        const response = await serve(new Request(`gugu-ext://${bundle.extensionId}${url.pathname}${url.search}`));
-        const headers = Object.fromEntries(response.headers);
-        headers['content-security-policy'] = headers['content-security-policy']!.replaceAll(`gugu-ext://${bundle.extensionId}`, origin);
-        await route.fulfill({ status: response.status, headers, body: Buffer.from(await response.arrayBuffer()) });
-        return;
-      }
-      const current = currentBundle();
-      if (request.isNavigationRequest() || !decideExtensionRequest(request.url(), current.networkHosts, current.declaredHosts).allowed) {
-        await route.abort('blockedbyclient');
-        return;
-      }
-      // Same declared-host CORS grant as the desktop session, under this browser's App origin.
-      const headers = { ...request.headers(), origin: `gugu-ext://${bundle.extensionId}` };
-      const cors = extensionCorsRequest(headers, bundle.extensionId);
-      const response = await route.fetch({ maxRedirects: 0 });
-      const granted = cors ? applyExtensionCorsGrant(Object.fromEntries(Object.entries(response.headers()).map(([key, value]) => [key, [value]])), cors) : null;
-      await route.fulfill({ response, ...(granted ? { headers: Object.fromEntries(Object.entries(granted).map(([key, values]) => [key, values.join(', ').replaceAll(`gugu-ext://${bundle.extensionId}`, origin)])) } : {}) });
-    });
-    await context.routeWebSocket('**/*', (socket) => {
-      const current = currentBundle();
-      if (decideExtensionRequest(socket.url(), current.networkHosts, current.declaredHosts).allowed) socket.connectToServer();
-      else socket.close();
-    });
+    const routes = createBackgroundRoutes(bundle, origin, own, currentBundle);
+    await context.route('**/*', routes.handleRequest);
+    await context.routeWebSocket('**/*', routes.handleSocket);
     page = context.pages()[0] ?? await context.newPage();
     const backgroundPage = page;
-    context.on('close', () => { destroyed = true; detach?.(); released(); });
-    context.on('page', (opened) => { if (opened !== backgroundPage) void opened.close(); });
-    page.on('crash', () => { runtime.destroy(); log.error('Server App background process gone', { extensionId: bundle.extensionId }); });
+    watchBackgroundContext(context, backgroundPage,
+      () => { destroyed = true; detach?.(); released(); },
+      () => { runtime.destroy(); log.error('Server App background process gone', { extensionId: bundle.extensionId }); },
+    );
     const { answerCall, stopPageWatches } = await import('./extension-bridge');
     const { fileSync } = await import('./file-sync');
     const sync = fileSync.attachPort(id, bundle.extensionId, { post: (data) => tell({ m: APP_FRAME_MARKER, t: 'sync', data }), close: () => {} });
