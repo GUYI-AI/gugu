@@ -27,7 +27,7 @@ export function contextTierChoice(maximum: number): { contextLengths: number[]; 
 
 export function modelContextLengths(lengths: unknown, defaultLength: unknown, maximum?: number | null) {
   if (!Array.isArray(lengths) || !lengths.length || typeof defaultLength !== 'number' || !lengths.includes(defaultLength)) return null;
-  if (lengths.some(value => !Number.isSafeInteger(value) || value <= 0 || (maximum != null && value > maximum))) return null;
+  if (lengths.some((value: number) => !Number.isSafeInteger(value) || value <= 0 || (maximum != null && value > maximum))) return null;
   return { contextLengths: [...new Set(lengths as number[])], defaultContextLength: defaultLength };
 }
 

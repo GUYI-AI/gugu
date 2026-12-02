@@ -20,6 +20,13 @@ const errorCode = (error: unknown): AccountClosureV2ErrorCode => {
   const code = (error as { code?: unknown } | null)?.code
   return isAccountClosureV2ErrorCode(code) ? code : 'closure_unavailable'
 }
+const notPreparedForConfirm = (current: AccountClosureV2Snapshot) =>
+  current.phase !== 'prepared' || current.recoveryOnly || !current.serverPreparationGeneration
+const cancelNeedsRecovery = (current: AccountClosureV2Snapshot) =>
+  ['processing', 'deleted', 'local-complete', 'finalized'].includes(current.phase)
+    || current.pendingEffect === 'confirm' && current.confirmCancellationBlocked
+const notCompleteForFinalize = (current: AccountClosureV2Snapshot) =>
+  current.phase !== 'local-complete' || current.serverOperation?.state !== 'deleted'
 
 /** One shared command sequence for desktop and phone. It never holds wire
  * credentials, schedules destructive retries, or manufactures a native result.
@@ -72,7 +79,7 @@ export function createAccountClosureV2Flow(ports: AccountClosureV2FlowPorts) {
         accept(await ports.native.prepare(current.handle))
         current = operation()
       }
-      if (current.phase !== 'prepared' || current.recoveryOnly || !current.serverPreparationGeneration) return fail('closure_not_prepared')
+      if (notPreparedForConfirm(current)) return fail('closure_not_prepared')
       accept(await ports.native.confirm(current.handle, input))
     }),
     recover: () => run(async () => { accept(await ports.native.recover(operation().handle)) }),
@@ -80,13 +87,12 @@ export function createAccountClosureV2Flow(ports: AccountClosureV2FlowPorts) {
       const current = operation()
       // Maintainer-approved recovery: an unknown confirmation may be fenced
       // by one explicit idempotent cancellation per click. Never retry it here.
-      if (['processing', 'deleted', 'local-complete', 'finalized'].includes(current.phase)
-        || current.pendingEffect === 'confirm' && current.confirmCancellationBlocked) return fail('closure_recovery_required')
+      if (cancelNeedsRecovery(current)) return fail('closure_recovery_required')
       accept(await ports.native.cancel(current.handle))
     }),
     finalize: () => run(async () => {
       const current = operation()
-      if (current.phase !== 'local-complete' || current.serverOperation?.state !== 'deleted') return fail('closure_not_complete')
+      if (notCompleteForFinalize(current)) return fail('closure_not_complete')
       await ports.finalizeOwner(current.ownerId)
       accept(await ports.native.finalize(current.handle))
       if (operation().phase !== 'finalized') return fail('closure_not_complete')

@@ -63,7 +63,7 @@ export class BrowserPageRuntime {
       this.state = 'initializing';
       this.boot = this.initialize().then(() => {
         if (!this.closed) this.state = 'ready';
-      }, error => {
+      }, (error: unknown) => {
         if (!this.closed) this.state = 'failed';
         throw error;
       });
@@ -303,7 +303,7 @@ export class BrowserPageRuntime {
       const abort = () => { done(); reject(signal.reason); };
       const timer = timeoutMs > 0 && !signal.aborted ? setTimeout(() => { done(); reject(new Error('the browser page did not produce a frame in time')); }, timeoutMs) : undefined;
       // Observe the operation even when cancellation won before this wrapper was entered.
-      promise.then(value => { done(); resolve(value); }, error => { done(); reject(error); });
+      promise.then(value => { done(); resolve(value); }, (error: unknown) => { done(); reject(error); });
       if (signal.aborted) { abort(); return; }
       timer?.unref?.();
       signal.addEventListener('abort', abort, { once: true });

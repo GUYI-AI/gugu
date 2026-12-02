@@ -7,7 +7,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { clipboard, ipcMain, shell, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { extensionIdForSession } from '@main/core/extensions/extension-session';
-import { extensionBackgroundWebContentsId, runningExtensionBackgrounds, postExtensionBackground } from '@main/core/extensions/extension-background';
+import { extensionBackgroundWebContentsId, runningExtensionBackgrounds } from '@main/core/extensions/extension-background-registry';
 import { extensionsService } from '@main/core/extensions/extensions-root';
 import { AppModalSessions } from '@shared/extensions/app-modal';
 import { localizedManifestText } from '@shared/extensions/catalog';
@@ -26,7 +26,6 @@ import {
   EXTENSION_API_VERSION,
   pageArgument,
   EXTENSION_BRIDGE_CHANNEL,
-  EXTENSION_BRIDGE_EVENT_CHANNEL,
   EXTENSION_THEME_CHANNEL,
   type ExtensionBridgeRequest,
   type ExtensionBridgeResponse,
@@ -42,7 +41,6 @@ import {
   type ExtensionSurfaceMetrics,
   type ExtensionBridgeMethod,
   type MachineVerb,
-  isMachineVerb,
   type CheckReadings,
   type PageCounts,
   verbFacts,
@@ -61,7 +59,7 @@ import { endCallsIn } from '@main/core/extensions/extension-program-surface';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
 import { chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, projectWorkspace, sessionIdOf, sessionWorkspace, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type WorkspacePlace, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
-import { placeFor, placeLink, type FileOpenerCandidate } from '@shared/extensions/file-openers';
+import { placeFor, placeLink, type FileOpenerCandidate, type OpenerChoice } from '@shared/extensions/file-openers';
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
 import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/app-files-core';
 import { coalescedReads } from '@shared/extensions/coalesced-reads';
@@ -69,6 +67,18 @@ import { agentReport } from '@shared/extensions/agent-view';
 import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/core/extensions/app-files';
 export { extensionPresentation, setExtensionBridgeHost, type ExtensionBridgeHost } from './extension-bridge-host';
 import type { BridgeCaller, SurfaceBinding } from './extension-bridge-types';
+import { bindingDispatchHandlers } from './extension-bridge-bindings';
+import { bindings } from './extension-surface-bindings';
+import {
+  deliverToChatFilePage,
+  deliverToExtension,
+  deliverToOpeningPage,
+  fileOf,
+  flushQueuedSurfaceEvents,
+  hearOn,
+  sendEvent,
+} from './extension-surface-events';
+import type { createExtensionAppSurfaces } from './app-surface-host';
 export type { BridgeCaller } from './extension-bridge-types';
 
 /**
@@ -93,7 +103,6 @@ type BindingChange = { previousWorkspace: string | null };
 /** The session a surface works in: its workspace's, when that is a session's working copy. */
 const sessionOfBinding = (binding: Pick<SurfaceBinding, 'workspace'>): string | null => workspaceSession(binding);
 const bindingChanges = new Map<number, BindingChange>();
-const bindings = new Map<number, SurfaceBinding>();
 /** The agent a page is worked as (a bare uuid; the operator names it `user:<uuid>`), or null when the person works it. */
 const agentOf = (binding: Pick<SurfaceBinding, 'operator'>): string | null => binding.operator.kind === 'agent' ? binding.operator.id.replace(/^user:/, '') : null;
 function closeNativePageResources(pageId: number): void {
@@ -121,17 +130,6 @@ function observeDocument(contents: WebContents): void {
   observedContents.add(contents);
   contents.on('did-navigate', () => newDocument(contents.id));
   contents.once('destroyed', () => unbindExtensionSurface(contents.id));
-}
-
-/** Events to a page or the background page: their webContents, while it lives. */
-function hearOn(webContentsId: number): (event: ExtensionHostEvent) => boolean {
-  return (event) => {
-    if (process.env.GUGU_SERVER_MODE === '1' && postExtensionBackground(webContentsId, event)) return true;
-    const contents = webContents.fromId(webContentsId);
-    if (!contents || contents.isDestroyed()) return false;
-    sendEvent(contents, event);
-    return true;
-  };
 }
 
 function pageCaller(binding: SurfaceBinding, webContentsId: number, gesture: boolean): BridgeCaller {
@@ -501,7 +499,7 @@ async function workspaceRelativeFile(place: WorkspacePlace | null, filePath?: st
   if (!filePath) return null;
   if (!path.isAbsolute(filePath)) return filePath.split(path.sep).join('/');
   if (!place) return null;
-  const { localRootOf } = await import('@main/core/extensions/app-files');
+  const { localRootOf } = await import('./app-workspace-location');
   const found = await localRootOf(place).catch(() => null);
   if (!found) return filePath;
   const { canonicalPath, inWorkingCopy } = await import('@gugu/session-core/files');
@@ -553,7 +551,7 @@ function waitForBinding(webContentsId: number): Promise<void> {
   });
 }
 
-export async function bindExtensionSurface(input: {
+type BindExtensionSurfaceInput = {
   /** Resource container already resolved by the host renderer, never supplied by an App. */
   resourceChat?: string;
   opening?: PreparedChatFile;
@@ -573,7 +571,55 @@ export async function bindExtensionSurface(input: {
   operator?: ExtensionOperator;
   modal?: { id: string; data?: unknown };
   surface?: { id: string; data?: unknown; decorative?: boolean };
-} & Partial<AppWhere>): Promise<void> {
+} & Partial<AppWhere>;
+
+export async function bindExtensionSurface(input: BindExtensionSurfaceInput): Promise<void> {
+  const identity = surfaceIdentityForBind(input);
+  // A project's folder is a page's workspace only for the file it was opened on (G1): no session holds it.
+  const workspace = input.workspace && (workspaceSession({ workspace: input.workspace }) || input.filePath) ? input.workspace : null;
+  const prior = bindings.get(input.webContentsId);
+  const surface = retainedSurfaceMetadata(prior, input);
+  const change = beginSurfaceBindingChange(input, workspace, prior);
+  const recover = (error: unknown) => restoreBindingChange(input.webContentsId, prior, change, error);
+  const filePath = await workspaceRelativeFile(workspace ? { workspace } : null, input.filePath).catch(recover);
+  // Bound again for another group or file (the host normally retargets instead): the open files the
+  // page holds were granted under the old binding, so they go, as in `retargetExtensionSurface`.
+  const resourceChat = await surfaceResourceChat(input.conversation ?? undefined, input.operator, input.resourceChat).catch(recover);
+  if (bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
+  const previous = bindings.get(input.webContentsId);
+  if (previous && (previous.resourceChat !== resourceChat || previous.itemId !== (input.itemId ?? null) || previous.snapshot !== input.snapshot)) {
+    fileSync.revoke(input.webContentsId, 'unbound');
+  }
+  bindings.set(input.webContentsId, createSurfaceBinding(input, identity, workspace, filePath, resourceChat, surface));
+  preloadFolder(bindings.get(input.webContentsId)!, input.webContentsId);
+  if (input.operator?.kind === 'agent') agentPages.set(input.webContentsId, { counts: null, shown: [] });
+  // Which machine its session is on, found once now: whose program's notifications it hears is read from that
+  // (`knownSessionMachine`), never asked of every machine per notification.
+  const sessionId = workspace ? workspaceSession({ workspace }) : null;
+  if (sessionId) {
+    void import('./app-programs-elsewhere').then(({ sessionMachine }) => sessionMachine(sessionId)).catch((error: unknown) => {
+      log.warn('[extensions] a page\'s session was found on no machine; it hears no machine\'s program', { sessionId, error: error instanceof Error ? error.message : String(error) });
+    });
+  }
+  bindingChanges.delete(input.webContentsId);
+  observeDocument(identity.contents);
+  // 在这条线上等着的那些调用,现在可以往下走了。
+  resolveBindingWaiters(input.webContentsId);
+  flushQueuedSurfaceEvents(input.webContentsId, bindings.get(input.webContentsId)!);
+}
+
+function beginSurfaceBindingChange(input: BindExtensionSurfaceInput, workspace: string | null, prior: SurfaceBinding | undefined): BindingChange {
+  const change = { previousWorkspace: bindingChanges.get(input.webContentsId)?.previousWorkspace ?? prior?.workspace ?? null };
+  bindingChanges.set(input.webContentsId, change);
+  if (prior) {
+    if (prior.workspace !== workspace) prior.workspace = null;
+    closeNativePageResources(input.webContentsId);
+    extensionProjections.closePage(input.webContentsId);
+  }
+  return change;
+}
+
+function surfaceIdentityForBind(input: BindExtensionSurfaceInput) {
   const contents = webContents.fromId(input.webContentsId);
   if (!contents) throw new Error(`No such webContents: ${input.webContentsId}`);
   const sessionExtensionId = extensionIdForSession(contents.session);
@@ -594,35 +640,30 @@ export async function bindExtensionSurface(input: {
   if (!tabName) {
     throw new Error(`Tab kind "${input.tabKind}" does not belong to "${sessionExtensionId}"`);
   }
-  // A project's folder is a page's workspace only for the file it was opened on (G1): no session holds it.
-  const workspace = input.workspace && (workspaceSession({ workspace: input.workspace }) || input.filePath) ? input.workspace : null;
-  const prior = bindings.get(input.webContentsId);
+  return { contents, sessionExtensionId, tabName };
+}
+
+function retainedSurfaceMetadata(prior: SurfaceBinding | undefined, input: BindExtensionSurfaceInput): SurfaceBinding['surface'] {
   if (prior?.widget && JSON.stringify(prior.widget) !== JSON.stringify(input.widget)) throw new Error('A message view cannot change its widget');
   if (prior?.surface && input.surface && (prior.surface.id !== input.surface.id
     || input.surface.decorative !== undefined && Boolean(prior.surface.decorative) !== input.surface.decorative)) {
     throw new Error('A native surface cannot change its identity or input mode');
   }
   // Generic rebinds may omit container facts. Only display data can replace an existing native surface's metadata.
-  const surface = prior?.surface ? { ...prior.surface, ...(input.surface && Object.hasOwn(input.surface, 'data') ? { data: input.surface.data } : {}) }
+  return prior?.surface ? { ...prior.surface, ...(input.surface && Object.hasOwn(input.surface, 'data') ? { data: input.surface.data } : {}) }
     : input.surface ? { ...input.surface } : undefined;
-  const change = { previousWorkspace: bindingChanges.get(input.webContentsId)?.previousWorkspace ?? prior?.workspace ?? null };
-  bindingChanges.set(input.webContentsId, change);
-  if (prior) {
-    if (prior.workspace !== workspace) prior.workspace = null;
-    closeNativePageResources(input.webContentsId);
-    extensionProjections.closePage(input.webContentsId);
-  }
-  const recover = (error: unknown) => restoreBindingChange(input.webContentsId, prior, change, error);
-  const filePath = await workspaceRelativeFile(workspace ? { workspace } : null, input.filePath).catch(recover);
-  // Bound again for another group or file (the host normally retargets instead): the open files the
-  // page holds were granted under the old binding, so they go, as in `retargetExtensionSurface`.
-  const resourceChat = await surfaceResourceChat(input.conversation ?? undefined, input.operator, input.resourceChat).catch(recover);
-  if (bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
-  const previous = bindings.get(input.webContentsId);
-  if (previous && (previous.resourceChat !== resourceChat || previous.itemId !== (input.itemId ?? null) || previous.snapshot !== input.snapshot)) {
-    fileSync.revoke(input.webContentsId, 'unbound');
-  }
-  bindings.set(input.webContentsId, {
+}
+
+function createSurfaceBinding(
+  input: BindExtensionSurfaceInput,
+  identity: ReturnType<typeof surfaceIdentityForBind>,
+  workspace: string | null,
+  filePath: string | null,
+  resourceChat: string | null,
+  surface: SurfaceBinding['surface'],
+): SurfaceBinding {
+  const { contents, sessionExtensionId, tabName } = identity;
+  return {
     ...(input.opening ? { opening: input.opening } : {}),
     extensionId: sessionExtensionId,
     workspace,
@@ -647,147 +688,7 @@ export async function bindExtensionSurface(input: {
     // size would be indistinguishable from a measured one.
     metrics: { visible: true, width: 0, height: 0 },
     themeMode: null,
-  });
-  preloadFolder(bindings.get(input.webContentsId)!, input.webContentsId);
-  if (input.operator?.kind === 'agent') agentPages.set(input.webContentsId, { counts: null, shown: [] });
-  // Which machine its session is on, found once now: whose program's notifications it hears is read from that
-  // (`knownSessionMachine`), never asked of every machine per notification.
-  const sessionId = workspace ? workspaceSession({ workspace }) : null;
-  if (sessionId) {
-    void import('./app-programs-elsewhere').then(({ sessionMachine }) => sessionMachine(sessionId)).catch((error: unknown) => {
-      log.warn('[extensions] a page\'s session was found on no machine; it hears no machine\'s program', { sessionId, error: error instanceof Error ? error.message : String(error) });
-    });
-  }
-  bindingChanges.delete(input.webContentsId);
-  observeDocument(contents);
-  // 在这条线上等着的那些调用,现在可以往下走了。
-  resolveBindingWaiters(input.webContentsId);
-  flushQueuedSurfaceEvents(input.webContentsId, bindings.get(input.webContentsId)!);
-}
-
-/**
- * Where a click opened a page: a working copy, a conversation, or `own` — the App's own page, in neither (真源原则 13).
- * What a link or a banner click opened is told to every page there: a session's tab is at its working copy and at its
- * agent's private chat both — no place outranks the other.
- */
-export type OpenedPlace = AppPlace | { session: string } | 'own';
-/** A gugu link or a banner names a session's tab as `{ session }`: it is at that session's working copy. */
-const whereKey = (opened: OpenedPlace) => (opened === 'own' ? 'own' : 'session' in opened ? sessionWorkspace(opened.session) : placeKey(opened));
-function isAt(binding: SurfaceBinding, where: string): boolean {
-  if (where === 'own') return !binding.workspace && !binding.resourceChat;
-  return where === binding.workspace || (binding.resourceChat !== null && where === placeKey({ chat: binding.resourceChat }));
-}
-
-/**
- * #6387 Events meant for a page that is still opening — a link or a banner click just
- * asked for it. Held until a page of that extension binds there, then handed
- * over once; the preload keeps them until the page subscribes, so a slow page misses
- * nothing. Bounded in time: a page that never came is not a debt to pay much later.
- */
-interface QueuedSurfaceEvent {
-  extensionId: string;
-  where: string;
-  /**
-   * App 引用 pill: the file the event is for (a pill's place) — only a page bound to that file takes it: a chat file's id,
-   * or a working-copy file's path (`fileOf`). Null: any page there.
-   */
-  item: string | null;
-  event: ExtensionHostEvent;
-  expiresAt: number;
-}
-const queuedSurfaceEvents: QueuedSurfaceEvent[] = [];
-/** The file a page was opened for: a chat file's id, or a working-copy file's path. */
-const fileOf = (binding: SurfaceBinding) => binding.itemId ?? binding.filePath;
-const QUEUED_SURFACE_EVENT_TTL_MS = 30_000;
-
-/**
- * What waits for this page, handed over in the order it came — the page keeps the last (复核 71c15165 要改 1: newest first
- * put an older pill's place over the one the person clicked last). A pill's place goes only to a page of its file;
- * `itemsOnly`: the page was moved to another file (`retargetExtensionSurface`), not opened — what waits for any page is
- * not its.
- */
-function flushQueuedSurfaceEvents(webContentsId: number, binding: SurfaceBinding, itemsOnly = false): void {
-  const now = Date.now();
-  const due: ExtensionHostEvent[] = [];
-  for (let i = 0; i < queuedSurfaceEvents.length; ) {
-    const queued = queuedSurfaceEvents[i]!;
-    const mine = queued.extensionId === binding.extensionId && isAt(binding, queued.where)
-      && (queued.event.type !== 'link' || queued.event.tab === binding.tabName)
-      && (queued.item === null ? !itemsOnly && (queued.event.type !== 'link' || queued.event.file !== null || fileOf(binding) === null) : queued.item === fileOf(binding));
-    if (queued.expiresAt < now || mine) {
-      queuedSurfaceEvents.splice(i, 1);
-      if (queued.expiresAt >= now) due.push(queued.event);
-    } else {
-      i += 1;
-    }
-  }
-  const contents = webContents.fromId(webContentsId);
-  if (contents && !contents.isDestroyed()) for (const event of due) sendEvent(contents, event);
-}
-
-/**
- * #6387 Hand an event to one extension: its background page, and its pages where a click opened it (`opened`; null:
- * the background page alone).
- *
- * A page of that extension already open there gets it now; otherwise it waits for
- * the page being opened (see `queuedSurfaceEvents`). Returns what was reached, so the
- * caller can say so instead of assuming.
- */
-export function deliverToExtension(
-  extensionId: string,
-  event: ExtensionHostEvent,
-  opened: OpenedPlace | null,
-): { background: boolean; views: number } {
-  let background = false;
-  const backgroundId = extensionBackgroundWebContentsId(extensionId);
-  if (backgroundId !== null) background = hearOn(backgroundId)(event);
-  let views = 0;
-  if (opened) {
-    const where = whereKey(opened);
-    for (const [webContentsId, binding] of bindings) {
-      if (binding.extensionId !== extensionId || !isAt(binding, where)) continue;
-      if (event.type === 'link' && (event.tab !== binding.tabName || (event.file === null && fileOf(binding) !== null))) continue;
-      const contents = webContents.fromId(webContentsId);
-      if (!contents || contents.isDestroyed()) continue;
-      sendEvent(contents, event);
-      views += 1;
-    }
-    if (views === 0) {
-      queuedSurfaceEvents.push({
-        extensionId,
-        where,
-        item: null,
-        event,
-        expiresAt: Date.now() + QUEUED_SURFACE_EVENT_TTL_MS,
-      });
-    }
-  }
-  return { background, views };
-}
-
-/**
- * App 引用 pill (148 17:21): the place a pill points at, for the page about to open that file (`item`) — never one bound
- * there now (each open is a page of its own, 摩擦单 F28: an older one there is on its way out), nor a page of another file
- * of that chat (复核 71c15165 要改 1). Held as a page still opening holds a gugu link's `link` event, handed over when a
- * page of that file binds there (or is moved to it).
- */
-function deliverToOpeningPage(extensionId: string, event: ExtensionHostEvent, opened: AppPlace, item: string): void {
-  queuedSurfaceEvents.push({ extensionId, where: whereKey(opened), item, event, expiresAt: Date.now() + QUEUED_SURFACE_EVENT_TTL_MS });
-}
-
-/**
- * A pill's place in a chat file, for the App tab showing it: a page of that file in that chat already open is told now
- * (a tab already open is brought forward, not opened again); else the page about to open it, as `deliverToOpeningPage`.
- */
-export function deliverToChatFilePage(extensionId: string, event: ExtensionHostEvent, chatId: string, itemId: string): void {
-  let told = 0;
-  for (const [webContentsId, binding] of bindings) {
-    if (binding.extensionId !== extensionId || binding.resourceChat !== chatId || binding.itemId !== itemId) continue;
-    if (event.type === 'link' && event.tab !== binding.tabName) continue;
-    const contents = webContents.fromId(webContentsId);
-    if (contents && !contents.isDestroyed()) { sendEvent(contents, event); told += 1; }
-  }
-  if (told === 0) deliverToOpeningPage(extensionId, event, { chat: chatId }, itemId);
+  };
 }
 
 /**
@@ -829,7 +730,7 @@ export function currentOrLastSession(): { sessionId: string; projectId: string }
  * 页面自己订的文件监听(`files.onChanged(place)`)说的是它点名的地方,和这一格在哪无关,留着。
  * 尺寸留着:新的一格换完会再报一次,一样大就什么都不推,不一样大才再推一次(摩擦单 F115:原来清零,每换一次都推两遍)。
  */
-export async function retargetExtensionSurface(input: {
+type RetargetExtensionSurfaceInput = {
   resourceChat?: string;
   opening?: PreparedChatFile;
   webContentsId: number;
@@ -840,16 +741,10 @@ export async function retargetExtensionSurface(input: {
   byHost?: boolean;
   itemId?: string;
   snapshot?: number;
-} & Partial<AppWhere>): Promise<void> {
-  const binding = bindings.get(input.webContentsId);
-  if (!binding) throw new Error('That surface is not bound yet');
-  if ((binding.widget || input.widget) && (!sameWidgetIdentity(binding.widget, input.widget)
-    || input.workspace !== binding.workspace
-    || input.tabId !== binding.tabId || (input.itemId ?? null) !== binding.itemId)) {
-    throw new Error('A message view cannot be retargeted to another widget');
-  }
-  const contents = webContents.fromId(input.webContentsId);
-  if (!contents || contents.isDestroyed()) throw new Error(`No such webContents: ${input.webContentsId}`);
+} & Partial<AppWhere>;
+
+export async function retargetExtensionSurface(input: RetargetExtensionSurfaceInput): Promise<void> {
+  const binding = liveRetargetBinding(input);
   // Moved to another place: a project's folder only stays its workspace for a file of it (G1).
   const workspace = input.workspace && workspaceSession({ workspace: input.workspace }) ? input.workspace : null;
   const change = { previousWorkspace: bindingChanges.get(input.webContentsId)?.previousWorkspace ?? binding.workspace };
@@ -864,14 +759,48 @@ export async function retargetExtensionSurface(input: {
   const filePath = await workspaceRelativeFile(workspace ? { workspace } : null, input.filePath).catch(recover);
   const resourceChat = await surfaceResourceChat(input.conversation ?? undefined, binding.operator, input.resourceChat).catch(recover);
   const conversation = input.conversation ?? null;
-  if (binding.widget && conversation !== binding.conversation) throw new Error('A widget cannot move to another conversation');
-  if (bindings.get(input.webContentsId) !== binding || bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
+  verifyRetargetStillCurrent(input, binding, change, conversation);
   // Another handed-over file: the one it could open without a capability was the old one, so its open files go (it is
   // told, and reopens what it may). Its other files were never the place's to give.
   if (workspace !== previousWorkspace || filePath !== binding.filePath || (input.itemId ?? null) !== binding.itemId || input.snapshot !== binding.snapshot) {
     fileSync.revoke(input.webContentsId, 'unbound');
   }
   const was = fileOf(binding);
+  applySurfaceRetarget(binding, input, workspace, filePath, conversation, resourceChat);
+  bindingChanges.delete(input.webContentsId);
+  pushContext(input.webContentsId);
+  // Moved to a file a pill or a link is waiting to open: its place is this page's now.
+  if (fileOf(binding) !== null && fileOf(binding) !== was) flushQueuedSurfaceEvents(input.webContentsId, binding, true);
+}
+
+function liveRetargetBinding(input: RetargetExtensionSurfaceInput): SurfaceBinding {
+  const binding = bindings.get(input.webContentsId);
+  if (!binding) throw new Error('That surface is not bound yet');
+  if ((binding.widget || input.widget) && (!sameWidgetIdentity(binding.widget, input.widget)
+    || input.workspace !== binding.workspace
+    || input.tabId !== binding.tabId || (input.itemId ?? null) !== binding.itemId)) {
+    throw new Error('A message view cannot be retargeted to another widget');
+  }
+  const contents = webContents.fromId(input.webContentsId);
+  if (!contents || contents.isDestroyed()) throw new Error(`No such webContents: ${input.webContentsId}`);
+  return binding;
+}
+
+function verifyRetargetStillCurrent(
+  input: RetargetExtensionSurfaceInput, binding: SurfaceBinding, change: BindingChange, conversation: string | null,
+): void {
+  if (binding.widget && conversation !== binding.conversation) throw new Error('A widget cannot move to another conversation');
+  if (bindings.get(input.webContentsId) !== binding || bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
+}
+
+function applySurfaceRetarget(
+  binding: SurfaceBinding,
+  input: RetargetExtensionSurfaceInput,
+  workspace: string | null,
+  filePath: string | null,
+  conversation: string | null,
+  resourceChat: string | null,
+): void {
   const folderChanged = binding.resourceChat !== resourceChat || binding.itemId !== (input.itemId ?? null);
   binding.workspace = workspace;
   binding.conversation = conversation;
@@ -891,10 +820,6 @@ export async function retargetExtensionSurface(input: {
     openingFolders.delete(binding);
     preloadFolder(binding, input.webContentsId);
   }
-  bindingChanges.delete(input.webContentsId);
-  pushContext(input.webContentsId);
-  // Moved to a file a pill or a link is waiting to open: its place is this page's now.
-  if (fileOf(binding) !== null && fileOf(binding) !== was) flushQueuedSurfaceEvents(input.webContentsId, binding, true);
 }
 
 export function unbindExtensionSurface(webContentsId: number): void {
@@ -1063,35 +988,25 @@ export function updateExtensionSurfaceLayout(
     const embedder = webContents.fromId(binding.embedderId);
     if (guest && !guest.isDestroyed() && guest.isFocused?.() && guest.hostWebContents?.id === binding.embedderId && embedder && !embedder.isDestroyed()) embedder.focus();
   }
-  const unchanged =
-    binding.metrics.visible === metrics.visible &&
-    binding.metrics.occluded === metrics.occluded &&
-    binding.metrics.width === metrics.width &&
-    binding.metrics.height === metrics.height &&
-    binding.metrics.x === metrics.x && binding.metrics.y === metrics.y &&
-    (['x', 'y', 'width', 'height'] as const).every(key => binding.metrics.clip?.[key] === metrics.clip?.[key]);
   // A resize drag fires continuously; re-pushing an identical context would turn
   // one drag into a stream of events every surface has to ignore.
-  if (unchanged) return;
+  if (sameSurfaceLayout(binding.metrics, metrics)) return;
   binding.metrics = metrics;
   layoutAppPageResources(webContentsId);
   pushContext(webContentsId);
 }
 
-function withoutOcclusion({ occluded: _occluded, ...metrics }: ExtensionSurfaceMetrics): ExtensionSurfaceMetrics {
-  return metrics;
+function sameSurfaceLayout(previous: ExtensionSurfaceMetrics, metrics: ExtensionSurfaceMetrics): boolean {
+  return previous.visible === metrics.visible &&
+    previous.occluded === metrics.occluded &&
+    previous.width === metrics.width &&
+    previous.height === metrics.height &&
+    previous.x === metrics.x && previous.y === metrics.y &&
+    (['x', 'y', 'width', 'height'] as const).every(key => previous.clip?.[key] === metrics.clip?.[key]);
 }
 
-/** Native embedding uses only the host's live binding and host-measured surface bounds. */
-export function extensionPagePresentation(caller: BridgeCaller) {
-  const binding = bindings.get(caller.pageId);
-  const contents = webContents.fromId(caller.pageId);
-  if (caller.kind !== 'page' || !binding || caller.binding !== binding || !contents || contents.isDestroyed()
-    || binding.extensionId !== caller.extensionId || !workspaceSession(binding) || binding.embedderId === null
-    || !Number.isFinite(binding.metrics.x) || !Number.isFinite(binding.metrics.y)) throw new Error('The App has no current native task surface');
-  const embedder = webContents.fromId(binding.embedderId);
-  if (!embedder || embedder.isDestroyed()) throw new Error('The App host window closed');
-  return { embedder, metrics: binding.metrics, scale: contents.getZoomFactor() / embedder.getZoomFactor() };
+function withoutOcclusion({ occluded: _occluded, ...metrics }: ExtensionSurfaceMetrics): ExtensionSurfaceMetrics {
+  return metrics;
 }
 
 /** Only the owning native container updates its own App document. */
@@ -1122,15 +1037,6 @@ function deliver(binding: SurfaceBinding, action: ExtensionHostAction): Promise<
     },
     action
   );
-}
-
-/**
- * A session brought up the way a click on its row in the task list brings it, from any page of gugu — the way an agent's
- * banner brings its session up (notificationFocusSessionChannel): `showSession`, and a session's `compose`.
- */
-export async function bringSessionUp(session: { sessionId: string; projectId: string; beside?: true; groupParticipantRequestId?: string }): Promise<void> {
-  const [{ events }, { notificationFocusSessionChannel }] = await Promise.all([import('@main/lib/events'), import('@shared/events/appEvents')]);
-  events.emit(notificationFocusSessionChannel, session);
 }
 
 /**
@@ -1267,15 +1173,7 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
   // Absent means "not granted": handing back the path regardless would say where the working copy is after a no.
   const mayReachWorkspace = capabilities.includes('files:read') || capabilities.includes('files:write');
   const sessionId = workspaceSession({ workspace: id });
-  if (!sessionId) {
-    // A project's root folder, or one of its folders (`folder:`, on this computer or another — its path is said only here).
-    const target = workspaceTarget({ workspace: id });
-    const { localRootOf } = await import('@main/core/extensions/app-files');
-    const root = mayReachWorkspace ? await localRootOf({ workspace: id }).catch(() => null) : null;
-    const projectId = 'project' in target ? target.project : root?.projectId;
-    const elsewhere = 'folder' in target && !(await (await import('@main/core/sessions/session-family')).otherMachines().isThisDevice(target.folder.deviceId));
-    return { id, ...(projectId ? { projectId } : {}), ...(root ? { root: root.workspaceRoot } : {}), ...(elsewhere ? { thisMachine: false as const } : {}) };
-  }
+  if (!sessionId) return await appProjectWorkspace(id, mayReachWorkspace);
   // A session on another machine: where it is, and what that machine's list says of it. Its path is that machine's.
   const elsewhere = await sessionMachineOf(sessionId);
   if (elsewhere) {
@@ -1301,6 +1199,16 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
     ...(facts?.projectId ? { projectId: facts.projectId, ...(isImplicitSessionHomeProjectId(facts.projectId) ? { taskHome: true as const } : {}) } : {}),
     ...(mayReachWorkspace && facts?.workspaceRoot ? { root: facts.workspaceRoot } : {}),
   };
+}
+
+async function appProjectWorkspace(id: string, mayReachWorkspace: boolean): Promise<ExtensionWorkspace> {
+  // A project's root folder, or one of its folders (`folder:`, on this computer or another — its path is said only here).
+  const target = workspaceTarget({ workspace: id });
+  const { localRootOf } = await import('./app-workspace-location');
+  const root = mayReachWorkspace ? await localRootOf({ workspace: id }).catch(() => null) : null;
+  const projectId = 'project' in target ? target.project : root?.projectId;
+  const elsewhere = 'folder' in target && !(await (await import('@main/core/sessions/session-family')).otherMachines().isThisDevice(target.folder.deviceId));
+  return { id, ...(projectId ? { projectId } : {}), ...(root ? { root: root.workspaceRoot } : {}), ...(elsewhere ? { thisMachine: false as const } : {}) };
 }
 
 /**
@@ -1616,10 +1524,6 @@ export async function invokeExtensionCommand(webContentsId: number, commandId: s
   return true;
 }
 
-function sendEvent(contents: WebContents, event: ExtensionHostEvent): void {
-  contents.send(EXTENSION_BRIDGE_EVENT_CHANNEL, event);
-}
-
 function denied(message: string): ExtensionBridgeResponse {
   return { ok: false, code: 'denied', message };
 }
@@ -1760,7 +1664,7 @@ async function selectionMenuOf(page: SurfaceBinding, ref: AppFileRef) {
   const { conversation, folders, own } = selectionPlace(page, ref);
   let named = own;
   if (own && 'workspace' in ref && !folders.some((folder) => folder.workspace === ref.workspace)) {
-    const { localRootOf } = await import('@main/core/extensions/app-files');
+    const { localRootOf } = await import('./app-workspace-location');
     named = await localRootOf({ workspace: ref.workspace }).then(() => true, () => false);
   }
   return selectionMenu(conversation, named, true, requireHost().presentation().locale);
@@ -1790,678 +1694,891 @@ async function selectionTarget(page: SurfaceBinding, ref: AppFileRef, version?: 
   return { conversation, file };
 }
 
-async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, args: Record<string, unknown>): Promise<unknown> {
-  if (method.startsWith('projectionMedia')) {
-    const { extensionProjectionViewers } = await import('./projection-viewer-host');
-    if (method === 'projectionMediaOpen') return await extensionProjectionViewers.acquire(caller, args.sourceId);
-    if (method === 'projectionMediaAnswer') return await extensionProjectionViewers.answer(caller, args);
-    if (method === 'projectionMediaSign') return extensionProjectionViewers.sign(caller, args);
-    if (method === 'projectionMediaClose') return await extensionProjectionViewers.release(caller, args.id);
-  }
-  if (method.startsWith('projection')) return await extensionProjections.call(caller, method, args);
-  if (method.startsWith('appSurface')) {
-    const { extensionAppSurfaces, appSurfaceScreen } = await import('./app-surface-host');
-    if (method === 'appSurfaceScreen') return appSurfaceScreen(args);
-    if (method === 'appSurfaceOpen') return extensionAppSurfaces.open(caller, args);
-    if (method === 'appSurfaceUpdate') return extensionAppSurfaces.update(caller, args.id, args.update);
-    if (method === 'appSurfaceClose') return extensionAppSurfaces.release(caller, args.id);
-    if (method === 'appSurfacePost') return extensionAppSurfaces.post(caller, args.message);
-  }
-  if (method.startsWith('taskPage')) {
-    const { extensionTaskPages } = await import('./task-page-host');
-    if (method === 'taskPageAcquire') return await extensionTaskPages.acquire(caller, args);
-    if (method === 'taskPageSend') return await extensionTaskPages.send(caller, args);
-    if (method === 'taskPageMaintain') return await extensionTaskPages.maintain(caller, args);
-    if (method === 'taskPagePresentation') return extensionTaskPages.presentation(caller, args);
-    if (method === 'taskPageFilePayloads') return await extensionTaskPages.filePayloads(caller, args);
-    if (method === 'taskPageRelease') return extensionTaskPages.release(caller, args.id);
-    if (method === 'taskPageMount') return extensionTaskPages.mount(caller, args);
-    if (method === 'taskPageUnmount') return extensionTaskPages.unmount(caller, args.id);
-  }
-  if (isMachineVerb(method)) return await machineCall(caller, method, args);
-  const { binding, extensionId } = caller;
-  switch (method) {
-    case 'filesSelectionAction': {
-      // 60 Cite or Send pressed on the menu the runtime drew (file-selection.ts), in the person's gesture: a draft, or the
-      // host's own box at the selection, sent only by the person. A page an agent works has no menu of the person's.
-      const page = thePage(caller);
-      if (page.operator.kind !== 'person') throw Object.assign(new Error('A selection menu is the person\'s: a page an agent works draws none'), { code: 'denied' });
-      const pressed = parseSelectionAction(args);
-      const { conversation, file } = await selectionTarget(page, pressed.file, pressed.version);
-      const { invokeInEmbedder } = await import('@main/core/extensions/extension-bridge-relay');
-      await invokeInEmbedder(page.embedderId, EXTENSION_FILE_SELECTION_METHOD, {
-        webContentsId: caller.pageId, action: pressed.action, conversation, file, pick: pressed.pick, rect: pressed.rect, viewport: pressed.viewport,
-      } satisfies FileSelectionAsk);
-      return undefined;
-    }
-    case 'taskMessage': {
-      const service = extensionsService();
-      service.get(extensionId);
-      if (!service.isEnabled(extensionId)) throw new Error('App task message access was revoked');
-      return sendTaskMessage(caller, args, requireHost().presentation().locale,
-        (page, text) => deliver(page, { kind: 'taskMessage', text }));
-    }
-    case 'showTaskPages': {
-      const [{ showTaskPages }, { projectionTaskProject }, { openTaskPagesOfApp }] = await Promise.all([
-        import('./show-task-pages'), import('./projection-task'), import('../sessions/session-orchestration'),
-      ]);
-      return showTaskPages(caller, { projectOf: projectionTaskProject, open: openTaskPagesOfApp, authorize: id => {
-        const service = extensionsService(); service.get(id);
-        if (!service.isEnabled(id) || !service.hasCapability(id, 'agents:tools')) throw new Error('App task page access was revoked');
+type DispatchHandler = (caller: BridgeCaller, args: Record<string, unknown>) => Promise<unknown>;
+
+const pageDispatchHandlers = {
+  async modalOpen(caller, args) {
+    const { extensionId } = caller;
+    const source = thePage(caller);
+    const modal = appModals.open(caller.pageId, { ...source }, args);
+    try {
+      const installed = extensionsService().get(extensionId);
+      if (!fs.statSync(path.join(installed.rootDir, modal.options.entry), { throwIfNoEntry: false })?.isFile()) throw new Error(`App modal page not found: ${modal.options.entry}`);
+      await deliver(source, { kind: 'openAppModal', page: {
+        id: modal.id, extensionId, appName: localizedManifestText(installed.manifest, requireHost().presentation().locale).name,
+        title: modal.options.title, size: modal.options.size,
+        partition: extensionPartition(extensionId), entryUrl: extensionResourceUrl(extensionId, modal.options.entry),
       } });
+    } catch (error) {
+      await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));
     }
-    case 'modalOpen': {
-      const source = thePage(caller);
-      const modal = appModals.open(caller.pageId, { ...source }, args);
-      try {
-        const installed = extensionsService().get(extensionId);
-        if (!fs.statSync(path.join(installed.rootDir, modal.options.entry), { throwIfNoEntry: false })?.isFile()) throw new Error(`App modal page not found: ${modal.options.entry}`);
-        await deliver(source, { kind: 'openAppModal', page: {
-          id: modal.id, extensionId, appName: localizedManifestText(installed.manifest, requireHost().presentation().locale).name,
-          title: modal.options.title, size: modal.options.size,
-          partition: extensionPartition(extensionId), entryUrl: extensionResourceUrl(extensionId, modal.options.entry),
-        } });
-      } catch (error) {
-        await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));
-      }
-      return await appModals.result(modal);
-    }
-    case 'modalClose':
-      return await appModals.close(appModals.forPage(caller.pageId).id, args.result ?? null);
-    case 'modalKey': {
-      const modal = appModals.forPage(caller.pageId);
-      if (args.key !== 'tab') throw Object.assign(new Error('Unknown modal keyboard action'), { code: 'invalid' });
-      await deliver(modal.binding, { kind: 'focusAppModalClose', id: modal.id });
+    return await appModals.result(modal);
+  },
+  async modalClose(caller, args) {
+    return await appModals.close(appModals.forPage(caller.pageId).id, args.result ?? null);
+  },
+  async modalKey(caller, args) {
+    const modal = appModals.forPage(caller.pageId);
+    if (args.key !== 'tab') throw Object.assign(new Error('Unknown modal keyboard action'), { code: 'invalid' });
+    await deliver(modal.binding, { kind: 'focusAppModalClose', id: modal.id });
+    return undefined;
+  },
+  async navigationGo(caller, args) {
+    if (args.delta !== -1 && args.delta !== 1) throw Object.assign(new Error('Navigation delta must be -1 or 1'), { code: 'invalid' });
+    const result = await deliver(thePage(caller), { kind: 'navigateTab', delta: args.delta });
+    return !!result && typeof result === 'object' && 'navigated' in result && result.navigated;
+  },
+  // A desktop tab has no system Back to hand over: its back is the tab's page history (navigationGo). Not claimed.
+  async navigationClaimBack() {
+    return false;
+  },
+  async getContext(caller) {
+    const { binding, extensionId } = caller;
+    if (!binding) return contextOutside(extensionId);
+    // Through API 26, the members come with the first answer. Newer Apps ask for them explicitly. An unread chat is said (the
+    // files API's own error), never left out: no `chat` would tell the App it is not in one.
+    // @@@offline-handed-file - a page handed a file opens it though the server cannot be asked (offline): its chat is
+    // then not given, as the file does not need it. A refusal, or a page with no file of its own, still fails.
+    if (binding.resourceChat && !chatIsRead(binding)) await chatRead(binding.resourceChat, contextHasMembers(binding)).catch((error: unknown) => {
+      if (!handedFileOf(binding) || !unanswered(error)) throw error;
+      log.warn('The chat could not be read; the page opens its file without it', { chatId: binding.resourceChat });
+    });
+    return contextFor(binding, await workspaceOf(binding));
+  },
+  async getAppState(caller) {
+    const { extensionId } = caller;
+    await appViewNamed;
+    return appStateFor(extensionId);
+  },
+  async setTabTitle(caller, args) {
+    // Bounded here rather than in the UI (pageArgument, the phone's host takes the same). A task's tab or a
+    // group's slot header, the one way (摩擦单 F13).
+    await sayAboutPage(thePage(caller), { kind: 'setTabTitle', title: pageArgument('setTabTitle', args) });
+    return undefined;
+  },
+  async setTabDirty(caller, args) {
+    if (typeof args.tabId !== 'string' || typeof args.dirty !== 'boolean') throw new Error('setTabDirty(tabId, dirty)');
+    await sayAboutPage(thePage(caller), { kind: 'setTabDirty', tabId: args.tabId, dirty: args.dirty, webContentsId: caller.pageId });
+    return undefined;
+  },
+  async setTabBadge(caller, args) {
+    await sayAboutPage(thePage(caller), { kind: 'setTabBadge', badge: pageArgument('setTabBadge', args) });
+    return undefined;
+  },
+  async openBrowserTab(caller, args) {
+    const { binding } = caller;
+    const url = String(args.url ?? '');
+    // Only the two schemes a person could have typed. `file:`, `gugu-ext:` and
+    // custom schemes would turn "open a page" into "reach the machine".
+    if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs can be opened');
+    // A chat's file has a pane too. Only an explicit external open, or a page outside both conversations,
+    // goes to the system browser; the renderer resolves the asking page's host-stamped tab.
+    if (args.external === true || !binding || (!sessionOfBinding(binding) && !binding.conversation)) {
+      await shell.openExternal(url);
       return undefined;
     }
-    case 'navigationGo': {
-      if (args.delta !== -1 && args.delta !== 1) throw Object.assign(new Error('Navigation delta must be -1 or 1'), { code: 'invalid' });
-      const result = await deliver(thePage(caller), { kind: 'navigateTab', delta: args.delta });
-      return !!result && typeof result === 'object' && 'navigated' in result && result.navigated;
+    await deliver(binding, { kind: 'openBrowserTab', url });
+    return undefined;
+  },
+  async reportError(caller, args) {
+    await reportFrom(caller, String(args.message ?? '').slice(0, 500), args.level === 'hint' ? 'hint' : 'error');
+    return undefined;
+  },
+  async checkCounts(caller, args) {
+    const page = agentPages.get(caller.pageId);
+    // Only a page an agent works is heard: any other that calls it changes nothing.
+    if (!page) return undefined;
+    page.counts = {
+      writes: countOf(args.writes),
+      writesPerSecond: countOf(args.writesPerSecond),
+      presenceSets: countOf(args.presenceSets),
+      presencePerSecond: countOf(args.presencePerSecond),
+      opens: countOf(args.opens),
+      opensSettled: countOf(args.opensSettled),
+    };
+    return undefined;
+  },
+  async sendToBackground(caller, args) {
+    const { extensionId } = caller;
+    const backgroundId = extensionBackgroundWebContentsId(extensionId);
+    // 没声明 background 的扩展、或后台已经没了 —— 响亮失败。静默丢一条消息,
+    // 在作者那儿的样子是「我发了,它没反应」,查起来最费。
+    if (backgroundId === null) throw new Error('This App has no background instance');
+    // 宿主填的,不是视图自报 —— 一个能自报上下文的视图等于能冒充别的会话。形状就是它 context 里的那几项。
+    hearOn(backgroundId)({ type: 'from-view', message: args.message, from: await pageFrom(thePage(caller)) });
+    return undefined;
+  },
+  async broadcastToViews(caller, args) {
+    const { extensionId } = caller;
+    let delivered = 0;
+    for (const [webContentsId, page] of bindings) {
+      if (page.extensionId !== extensionId) continue;
+      const contents = webContents.fromId(webContentsId);
+      if (!contents || contents.isDestroyed()) continue;
+      sendEvent(contents, { type: 'from-background', message: args.message });
+      delivered += 1;
     }
-    // A desktop tab has no system Back to hand over: its back is the tab's page history (navigationGo). Not claimed.
-    case 'navigationClaimBack':
-      return false;
-    case 'getContext':
-      if (!binding) return contextOutside(extensionId);
-      // Through API 26, the members come with the first answer. Newer Apps ask for them explicitly. An unread chat is said (the
-      // files API's own error), never left out: no `chat` would tell the App it is not in one.
-      // @@@offline-handed-file - a page handed a file opens it though the server cannot be asked (offline): its chat is
-      // then not given, as the file does not need it. A refusal, or a page with no file of its own, still fails.
-      if (binding.resourceChat && !chatIsRead(binding)) await chatRead(binding.resourceChat, contextHasMembers(binding)).catch((error: unknown) => {
-        if (!handedFileOf(binding) || !unanswered(error)) throw error;
-        log.warn('The chat could not be read; the page opens its file without it', { chatId: binding.resourceChat });
-      });
-      return contextFor(binding, await workspaceOf(binding));
+    // 如实回「送到了几个」,❌ 不假装成功:一个视图都没开着是常态(后台本来就不依赖视图),
+    // 但后台想据此决定要不要省点活儿,它得看得见这个数。
+    return { delivered };
+  },
+  // 64 Answered where the page is drawn (the preload tells its host, extension-bridge-preload.ts): nothing to do here.
+  async ready() {
+    return undefined;
+  },
+  async toast(caller, args) {
+    // #1925 (44) The host's own toast: the person's page, on screen and focused now, at its rate (app-toast.ts).
+    const page = thePage(caller);
+    const { appToast } = await import('./app-toast');
+    await appToast({
+      extensionId: caller.extensionId,
+      person: page.operator.kind === 'person',
+      onScreen: page.metrics.visible && page.metrics.width > 0,
+      focused: () => webContents.fromId(caller.pageId)?.isFocused() === true,
+    }, args, (action) => deliver(page, action));
+    return undefined;
+  },
+  async showContextMenu(caller, args) {
+    const { showAppContextMenu } = await import('./app-context-menu');
+    const menu = appContextMenuOf(args);
+    if (!menu.file) return showAppContextMenu(caller.pageId, menu);
+    // API 68: the host's file menu for the page's own file, its quotes into the page's conversation (as 60's Cite).
+    const page = thePage(caller);
+    return showAppContextMenu(caller.pageId, menu, { ...await pageFile(page, menu.file.ref, menu.file.version), embedderId: page.embedderId });
+  },
+  async clipboardWriteText(_caller, args) {
+    // The gesture was judged at the door (`callRefusal`, on what the preload read).
+    await clipboard.writeText(pageArgument('clipboardWriteText', args));
+    return undefined;
+  },
+} satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
 
-    case 'getAppState':
-      await appViewNamed;
-      return appStateFor(extensionId);
+async function dispatchMessages(
+  caller: BridgeCaller,
+  method: 'messagesHistory' | 'messagesSearch',
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const { messagesForApp } = await import('@main/core/extensions/extension-send');
+  // Read as whoever reads this chat's files for this caller: the person, or the agent the page or the call works for.
+  const place = { chat: typeof args.chat === 'string' ? args.chat.toLowerCase() : '' };
+  const { asAgent } = asCallingAgent(caller, caller.filePage({ place }), { place });
+  return await (method === 'messagesHistory' ? messagesForApp.history : messagesForApp.search)(args, { asAgent: asAgent ?? null });
+}
 
-    case 'setTabTitle':
-      // Bounded here rather than in the UI (pageArgument, the phone's host takes the same). A task's tab or a
-      // group's slot header, the one way (摩擦单 F13).
-      await sayAboutPage(thePage(caller), { kind: 'setTabTitle', title: pageArgument('setTabTitle', args) });
-      return undefined;
+async function dispatchPrompts(
+  caller: BridgeCaller,
+  method: 'promptsList' | 'promptsSave' | 'promptsDelete',
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const { extensionId } = caller;
+  const { promptsForApp } = await import('@main/core/extensions/app-prompts');
+  return await promptsForApp(method, args, extensionId);
+}
 
-    case 'setTabDirty':
-      if (typeof args.tabId !== 'string' || typeof args.dirty !== 'boolean') throw new Error('setTabDirty(tabId, dirty)');
-      await sayAboutPage(thePage(caller), { kind: 'setTabDirty', tabId: args.tabId, dirty: args.dirty, webContentsId: caller.pageId });
-      return undefined;
+async function dispatchCredentialRequest(
+  caller: BridgeCaller,
+  method: 'credentialsRead' | 'credentialsWrite',
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const { extensionId } = caller;
+  // A page an agent works never sends the person's credential: a write was handed to the agent before here (toAgent);
+  // a read is refused, so an App's credential is never a way around the agent's own.
+  if (caller.binding?.operator.kind === 'agent') throw Object.assign(new Error('Saved credentials are used only on a page the person works'), { code: 'unavailable' });
+  const { appCredentials } = await import('@main/core/extensions/app-credentials-instance');
+  return await appCredentials.request(extensionId, args, method === 'credentialsWrite');
+}
 
-    case 'setTabBadge':
-      await sayAboutPage(thePage(caller), { kind: 'setTabBadge', badge: pageArgument('setTabBadge', args) });
-      return undefined;
+async function dispatchCloudCall(
+  caller: BridgeCaller,
+  method: 'cloudRead' | 'cloudWrite' | 'cloudProgramWrite',
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const { cloudForApp: cloud } = await import('@main/core/extensions/extension-send');
+  const given = (args.args ?? {}) as Record<string, unknown>;
+  return method === 'cloudRead' ? await cloud.read(cloudAppOf(caller), args.name, given) : await cloud.write(cloudAppOf(caller), args.name, given);
+}
 
-    case 'openBrowserTab': {
-      const url = String(args.url ?? '');
-      // Only the two schemes a person could have typed. `file:`, `gugu-ext:` and
-      // custom schemes would turn "open a page" into "reach the machine".
-      if (!/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs can be opened');
-      // A chat's file has a pane too. Only an explicit external open, or a page outside both conversations,
-      // goes to the system browser; the renderer resolves the asking page's host-stamped tab.
-      if (args.external === true || !binding || (!sessionOfBinding(binding) && !binding.conversation)) {
-        await shell.openExternal(url);
-        return undefined;
-      }
-      await deliver(binding, { kind: 'openBrowserTab', url });
-      return undefined;
+async function dispatchCloudWatch(
+  caller: BridgeCaller,
+  method: 'cloudSubscribe' | 'cloudUnsubscribe',
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  await watchCloud(caller, args.topic, args.event, method === 'cloudSubscribe');
+  return undefined;
+}
+
+let appSurfaces: ReturnType<typeof createExtensionAppSurfaces> | undefined;
+
+async function loadAppSurfaces() {
+  const { createExtensionAppSurfaces, appSurfaceScreen } = await import('./app-surface-host');
+  const extensionAppSurfaces = appSurfaces ??= createExtensionAppSurfaces({
+    bindExtensionSurface, unbindExtensionSurface, updateExtensionSurfaceLayout, updateAppSurfaceData,
+  });
+  return { extensionAppSurfaces, appSurfaceScreen };
+}
+
+const appDispatchHandlers = {
+  async dispatch(caller, args) {
+    const { extensionId } = caller;
+    // 15: the one way an App hands something to someone (app-dispatch-core.ts) — the shared answer with this computer's
+    // sheet, composers and agents. As whoever works the page (owner 10-14): its agent writes to a chat as itself, and is
+    // the one telling or starting an agent. The sheet lists the page's chat and who is in it, the page's session first.
+    const page = caller.binding;
+    // #1927 A binding is the person's, as for its files: only a page the person works puts a draft into it.
+    const to = args.to as { binding?: unknown } | null | undefined;
+    if (to && typeof to === 'object' && Object.hasOwn(to, 'binding') && page?.operator.kind !== 'person') {
+      throw Object.assign(new Error('A binding is the person\'s: a page an agent works puts no draft into it'), { code: 'denied' });
     }
-
-    case 'reportError':
-      await reportFrom(caller, String(args.message ?? '').slice(0, 500), args.level === 'hint' ? 'hint' : 'error');
-      return undefined;
-
-    case 'checkCounts': {
-      const page = agentPages.get(caller.pageId);
-      // Only a page an agent works is heard: any other that calls it changes nothing.
-      if (!page) return undefined;
-      page.counts = {
-        writes: countOf(args.writes),
-        writesPerSecond: countOf(args.writesPerSecond),
-        presenceSets: countOf(args.presenceSets),
-        presencePerSecond: countOf(args.presencePerSecond),
-        opens: countOf(args.opens),
-        opensSettled: countOf(args.opensSettled),
-      };
-      return undefined;
-    }
-
-    case 'sendToBackground': {
-      const backgroundId = extensionBackgroundWebContentsId(extensionId);
-      // 没声明 background 的扩展、或后台已经没了 —— 响亮失败。静默丢一条消息,
-      // 在作者那儿的样子是「我发了,它没反应」,查起来最费。
-      if (backgroundId === null) throw new Error('This App has no background instance');
-      // 宿主填的,不是视图自报 —— 一个能自报上下文的视图等于能冒充别的会话。形状就是它 context 里的那几项。
-      hearOn(backgroundId)({ type: 'from-view', message: args.message, from: await pageFrom(thePage(caller)) });
-      return undefined;
-    }
-
-    case 'broadcastToViews': {
-      let delivered = 0;
-      for (const [webContentsId, page] of bindings) {
-        if (page.extensionId !== extensionId) continue;
-        const contents = webContents.fromId(webContentsId);
-        if (!contents || contents.isDestroyed()) continue;
-        sendEvent(contents, { type: 'from-background', message: args.message });
-        delivered += 1;
-      }
-      // 如实回「送到了几个」,❌ 不假装成功:一个视图都没开着是常态(后台本来就不依赖视图),
-      // 但后台想据此决定要不要省点活儿,它得看得见这个数。
-      return { delivered };
-    }
-
-    case 'dispatch': {
-      // 15: the one way an App hands something to someone (app-dispatch-core.ts) — the shared answer with this computer's
-      // sheet, composers and agents. As whoever works the page (owner 10-14): its agent writes to a chat as itself, and is
-      // the one telling or starting an agent. The sheet lists the page's chat and who is in it, the page's session first.
-      const page = caller.binding;
-      // #1927 A binding is the person's, as for its files: only a page the person works puts a draft into it.
-      const to = args.to as { binding?: unknown } | null | undefined;
-      if (to && typeof to === 'object' && Object.hasOwn(to, 'binding') && page?.operator.kind !== 'person') {
-        throw Object.assign(new Error('A binding is the person\'s: a page an agent works puts no draft into it'), { code: 'denied' });
-      }
-      const { dispatchForApp } = await import('@main/core/extensions/extension-send');
-      const drawnIn = page?.resourceChat ? chatsDrawnIn.get(page.resourceChat) : undefined;
-      const operator = page?.operator;
-      return await dispatchForApp(
-        extensionId,
-        args,
-        {
-          chat: drawnIn?.chat ? { id: drawnIn.chat.id, name: drawnIn.chat.name, members: page && contextHasMembers(page) ? drawnIn.members! : [] } : null,
-          ...(page && drawnIn?.chat && !contextHasMembers(page) ? { readMembers: async () => {
-            const { chatMembersOf } = await import('@main/core/extensions/app-files');
-            return chatMembersOf(drawnIn.chat!.id, { asAgent: operator?.kind === 'agent' ? operator.id.replace(/^user:/, '') : null });
-          } } : {}),
-          session: page ? sessionOfBinding(page) : null,
-          ...(page?.conversation && page.resourceChat ? { conversation: { chat: page.conversation, files: page.resourceChat } } : {}),
-          folders: drawnIn?.chat?.folders ?? [],
-          ...(operator?.kind === 'agent' ? { as: operator.id.replace(/^user:/, '') } : {}),
+    const { dispatchForApp } = await import('@main/core/extensions/extension-send');
+    const drawnIn = page?.resourceChat ? chatsDrawnIn.get(page.resourceChat) : undefined;
+    const operator = page?.operator;
+    return await dispatchForApp(
+      extensionId,
+      args,
+      {
+        chat: drawnIn?.chat ? { id: drawnIn.chat.id, name: drawnIn.chat.name, members: page && contextHasMembers(page) ? drawnIn.members! : [] } : null,
+        ...(page && drawnIn?.chat && !contextHasMembers(page) ? { readMembers: async () => {
+          const { chatMembersOf } = await import('@main/core/extensions/app-files');
+          return chatMembersOf(drawnIn.chat!.id, { asAgent: operator?.kind === 'agent' ? operator.id.replace(/^user:/, '') : null });
+        } } : {}),
+        session: page ? sessionOfBinding(page) : null,
+        ...(page?.conversation && page.resourceChat ? { conversation: { chat: page.conversation, files: page.resourceChat } } : {}),
+        folders: drawnIn?.chat?.folders ?? [],
+        ...(operator?.kind === 'agent' ? { as: operator.id.replace(/^user:/, '') } : {}),
+      },
+      {
+        pick: async (ask) => {
+          const { pickDispatchTarget } = await import('@main/core/extensions/extension-bridge-relay');
+          return pickDispatchTarget(thePage(caller).embedderId, ask);
         },
-        {
-          pick: async (ask) => {
-            const { pickDispatchTarget } = await import('@main/core/extensions/extension-bridge-relay');
-            return pickDispatchTarget(thePage(caller).embedderId, ask);
-          },
-          draftInChat: async (detail) => { await deliver(thePage(caller), { kind: 'compose', detail }); },
-          draftInSession: async (session, text) => {
-            // Opened the one way a session is opened, then the draft in its composer.
-            const opened = await (await import('./gugu-links')).openLink({ kind: 'session', sessionId: session.id, projectId: session.projectId });
-            if (opened.kind === 'failed') throw new Error(`The session did not open: ${opened.reason}${opened.detail ? ` (${opened.detail})` : ''}`);
-            await deliver(thePage(caller), { kind: 'compose', sessionId: session.id, text });
-          },
-          from: await operatorSession(caller),
+        draftInChat: async (detail) => { await deliver(thePage(caller), { kind: 'compose', detail }); },
+        draftInSession: async (session, text) => {
+          // Opened the one way a session is opened, then the draft in its composer.
+          const opened = await (await import('./gugu-links')).openLink({ kind: 'session', sessionId: session.id, projectId: session.projectId });
+          if (opened.kind === 'failed') throw new Error(`The session did not open: ${opened.reason}${opened.detail ? ` (${opened.detail})` : ''}`);
+          await deliver(thePage(caller), { kind: 'compose', sessionId: session.id, text });
         },
-      );
+        from: await operatorSession(caller),
+      },
+    );
+  },
+  messagesHistory(caller, args) { return dispatchMessages(caller, 'messagesHistory', args); },
+  messagesSearch(caller, args) { return dispatchMessages(caller, 'messagesSearch', args); },
+  async chatsList(caller) {
+    const files = await import('@main/core/extensions/app-files');
+    // The chats whoever reads is in: an agent's call lists its agent's alone (none known: none), a page an agent works
+    // its agent's, anything else the person's.
+    if (caller.callingAgent === null) throw Object.assign(new Error('This call has no agent to list chats as'), { code: 'denied' });
+    return { chats: await files.chatsOf({ asAgent: caller.callingAgent ?? caller.filePage({}).asAgent ?? null }) };
+  },
+  async projectsList() {
+    const [{ getProjects }, { isImplicitSessionHomeProjectId }] = await Promise.all([
+      import('@main/core/projects/operations/getProjects'),
+      import('@shared/core/projects/session-home-project'),
+    ]);
+    return { projects: (await getProjects()).filter((project) => !isImplicitSessionHomeProjectId(project.id)).map(({ id, name }) => ({ id, name, workspace: projectWorkspace(id) })) };
+  },
+  promptsList(caller, args) { return dispatchPrompts(caller, 'promptsList', args); },
+  promptsSave(caller, args) { return dispatchPrompts(caller, 'promptsSave', args); },
+  promptsDelete(caller, args) { return dispatchPrompts(caller, 'promptsDelete', args); },
+  credentialsRead(caller, args) { return dispatchCredentialRequest(caller, 'credentialsRead', args); },
+  credentialsWrite(caller, args) { return dispatchCredentialRequest(caller, 'credentialsWrite', args); },
+  async credentialsChoose(caller, args) {
+    const { extensionId } = caller;
+    // The person's own dialog, in the window that draws the page they clicked; never on a page an agent works.
+    if (caller.binding?.operator.kind === 'agent') throw Object.assign(new Error('Saved credentials are chosen only on a page the person works'), { code: 'unavailable' });
+    const { appCredentials } = await import('@main/core/extensions/app-credentials-instance');
+    return await appCredentials.choose(extensionId, extensionsService().get(extensionId).manifest.name, args, thePage(caller));
+  },
+  cloudRead(caller, args) { return dispatchCloudCall(caller, 'cloudRead', args); },
+  cloudWrite(caller, args) { return dispatchCloudCall(caller, 'cloudWrite', args); },
+  cloudProgramWrite(caller, args) { return dispatchCloudCall(caller, 'cloudProgramWrite', args); },
+  cloudSubscribe(caller, args) { return dispatchCloudWatch(caller, 'cloudSubscribe', args); },
+  cloudUnsubscribe(caller, args) { return dispatchCloudWatch(caller, 'cloudUnsubscribe', args); },
+  async pickAgent(caller, args) {
+    const [{ pickDispatchTarget }, { pickAgentAsk, answerAgentPick }, { cloudForApp: cloud }] = await Promise.all([
+      import('@main/core/extensions/extension-bridge-relay'), import('@shared/extensions/app-dispatch-core'), import('@main/core/extensions/extension-send'),
+    ]);
+    return await answerAgentPick(args, await pickDispatchTarget(thePage(caller).embedderId, pickAgentAsk(args)), (name, given) => cloud.write(cloudAppOf(caller), name, given));
+  },
+  async chatsMembers(caller, args) {
+    const [files, { chatOf }] = await Promise.all([import('@main/core/extensions/app-files'), import('@shared/extensions/app-messages-core')]);
+    // As whoever reads this chat's messages for this caller: an agent's call only a chat it handed (or a handed file's).
+    const place = { chat: chatOf(args) };
+    const { asAgent } = asCallingAgent(caller, caller.filePage({ place }), { place });
+    return { members: await files.chatMembersOf(place.chat, { asAgent: asAgent ?? null }) };
+  },
+  async stopAgent(caller, args) {
+    const { extensionId } = caller;
+    const { visibleAgentsForExtension, stopAgentForExtension } = await import('@main/core/extensions/extension-agents');
+    // 只要 id 集,不要整份视图:后者会去读 ACP 活会话摘要,而那一步会把运行时
+    // 进程启起来——一次范围检查不该有那种副作用。
+    const scope = agentScope(extensionId, 'agents:control');
+    const visibleAgents = await visibleAgentsForExtension({ scope, extensionId });
+    const agentId = String(args.agentId ?? '');
+    // 停只在这台电脑上:`:all-machines` 让 messageAgent 够到别的电脑,❌ 让一条别处的 agent 在这里报成「看不见」。
+    if (scope === 'all-machines' && !visibleAgents.has(agentId)) {
+      throw new Error(`${agentId} is not an agent on this computer — stopAgent acts only here (messageAgent reaches your other computers)`);
     }
+    await stopAgentForExtension({ agentId, visibleAgents, bySession: await operatorSession(caller) });
+    return undefined;
+  },
+  async readAgentHistory(caller, args) {
+    const { extensionId } = caller;
+    // 可见集合从 listAgents 那条同一条路算出来,而不是另写一遍过滤:「能看见谁」只有一个答案。
+    // history 的范围独立于 read 的范围——一个扩展可以只声明 history:all,所以这里查的是 history 自己那档。
+    const { visibleAgentsForExtension, readAgentHistoryForExtension } = await import('@main/core/extensions/extension-agents');
+    const visibleAgents = await visibleAgentsForExtension({ scope: agentScope(extensionId, 'agents:history'), extensionId });
+    // 游标原样过桥:它是运行时的 seq,不是这一层能编的东西。给了非数就当没给
+    // ——❌ 别 `Number(x) || undefined` 悄悄把一个坏游标变成「从头读」。
+    const before = args.before;
+    if (before !== undefined && typeof before !== 'number') throw Object.assign(new Error('before must be a number, or absent'), { code: 'invalid' });
+    return await readAgentHistoryForExtension({ agentId: String(args.agentId ?? ''), visibleAgents, ...(before === undefined ? {} : { before }) });
+  },
+  async listAgents(caller, args) {
+    const { extensionId } = caller;
+    // 范围在这里定,而且只在这里定:门禁查的是窄的那个词,宽窄之差不体现为「能不能调」,而体现为「答得多宽」。
+    // 惰性 import:静态引它会把会话/DB/日志整条栈拖进桥的模块图;桥是每次 IPC 都要过的路,它的依赖越少越好。
+    const { listAgentsForExtension } = await import('@main/core/extensions/extension-agents');
+    const scope = agentScope(extensionId, 'agents:read');
+    const { agents, unreached } = await listAgentsForExtension({ scope, extensionId });
+    // 问不到的机器(离线、太旧、没回话)不在清单里,记一条,❌ 静默。
+    for (const machine of unreached) log.warn('listAgents: another machine was not read', { extensionId, ...machine });
+    // Monitoring must distinguish an unreachable computer from a removed agent. Scope and rows stay the same.
+    if (args.report === true) {
+      const devices = scope === 'all-machines' ? await (await import('@main/core/sessions/session-family')).otherMachines().devices() : [];
+      return agentReport(agents, unreached, devices);
+    }
+    return agents;
+  },
+  async notify(caller, args) {
+    const { extensionId } = caller;
+    // What a click opens is the call's to say (`open`), wherever the page that posts it is.
+    const { showExtensionNotification } = await import('@main/core/extensions/extension-notifications');
+    return await showExtensionNotification({ extensionId, request: args }, deliverToExtension);
+  },
+  async linkTo(caller, args) {
+    const { extensionId } = caller;
+    const { linkTo } = await import('./gugu-links');
+    const { linkTargetOf } = await import('@gugu/core/shared/ui/guguLink');
+    return linkTo(linkTargetOf(args, extensionsService().get(extensionId).manifest), args.external === true);
+  },
+} satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
 
-    case 'bindingsGet': {
-      const { appUnreadBinding } = await import('./app-unread-bindings');
-      return await appUnreadBinding(caller.extensionId, args);
-    }
-    case 'bindingsList':
-    case 'bindingsRead': {
-      // The person's grant (#1927): an agent working the page (`app_check`) is not that account, and reads nothing of it.
-      if (thePage(caller).operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works reads none of it'), { code: 'denied' });
-      const { appBindingList, appBindingRead } = await import('./app-unread-bindings');
-      return await (method === 'bindingsList' ? appBindingList : appBindingRead)(caller.extensionId, args);
-    }
-    case 'bindingsSurface':
-    case 'bindingsSurfacePanel': {
-      // #1925 As its files (#1927): the binding is the person's, so a page an agent works hears nothing of it.
-      const page = thePage(caller);
-      if (page.operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works hears none of it'), { code: 'denied' });
-      const { appBindingSurface, setBindingSurfacePanel } = await import('./app-unread-bindings');
-      if (method === 'bindingsSurface') {
-        return await appBindingSurface(caller.extensionId, page, args);
-      }
-      return await setBindingSurfacePanel(caller.extensionId, page, args, async (collapsed) => {
-        await deliver(page, { kind: 'conversationPanel', collapsed });
-      });
-    }
-    case 'bindingsSchedules':
-    case 'bindingsSchedulesWatch':
-    case 'bindingsScheduleControl': {
-      // #1928 The person's own agent, by the person's grant: an agent working the page (`app_check`) reaches none of it.
-      if (thePage(caller).operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works reaches none of its agent\'s schedules'), { code: 'denied' });
-      if (method === 'bindingsSchedulesWatch') {
-        await watchSchedules(caller, args);
-        return undefined;
-      }
-      const { appBoundSchedules, appBoundScheduleControl } = await import('./app-bound-schedules');
-      return await (method === 'bindingsSchedules' ? appBoundSchedules : appBoundScheduleControl)(caller.extensionId, args);
-    }
-    // 64 Answered where the page is drawn (the preload tells its host, extension-bridge-preload.ts): nothing to do here.
-    case 'ready':
-      return undefined;
-    case 'toast': {
-      // #1925 (44) The host's own toast: the person's page, on screen and focused now, at its rate (app-toast.ts).
-      const page = thePage(caller);
-      const { appToast } = await import('./app-toast');
-      await appToast({
-        extensionId: caller.extensionId,
-        person: page.operator.kind === 'person',
-        onScreen: page.metrics.visible && page.metrics.width > 0,
-        focused: () => webContents.fromId(caller.pageId)?.isFocused() === true,
-      }, args, (action) => deliver(page, action));
-      return undefined;
-    }
-    case 'messagesHistory':
-    case 'messagesSearch': {
-      const { messagesForApp } = await import('@main/core/extensions/extension-send');
-      // Read as whoever reads this chat's files for this caller: the person, or the agent the page or the call works for.
-      const place = { chat: typeof args.chat === 'string' ? args.chat.toLowerCase() : '' };
-      const { asAgent } = asCallingAgent(caller, caller.filePage({ place }), { place });
-      return await (method === 'messagesHistory' ? messagesForApp.history : messagesForApp.search)(args, { asAgent: asAgent ?? null });
-    }
-
-    case 'chatsList': {
-      const files = await import('@main/core/extensions/app-files');
-      // The chats whoever reads is in: an agent's call lists its agent's alone (none known: none), a page an agent works
-      // its agent's, anything else the person's.
-      if (caller.callingAgent === null) throw Object.assign(new Error('This call has no agent to list chats as'), { code: 'denied' });
-      return { chats: await files.chatsOf({ asAgent: caller.callingAgent ?? caller.filePage({}).asAgent ?? null }) };
-    }
-
-    case 'projectsList': {
-      const [{ getProjects }, { isImplicitSessionHomeProjectId }] = await Promise.all([
-        import('@main/core/projects/operations/getProjects'),
-        import('@shared/core/projects/session-home-project'),
-      ]);
-      return { projects: (await getProjects()).filter((project) => !isImplicitSessionHomeProjectId(project.id)).map(({ id, name }) => ({ id, name, workspace: projectWorkspace(id) })) };
-    }
-
-    case 'promptsList':
-    case 'promptsSave':
-    case 'promptsDelete': {
-      const { promptsForApp } = await import('@main/core/extensions/app-prompts');
-      return await promptsForApp(method, args, extensionId);
-    }
-
-    case 'credentialsRead':
-    case 'credentialsWrite': {
-      // A page an agent works never sends the person's credential: a write was handed to the agent before here (toAgent);
-      // a read is refused, so an App's credential is never a way around the agent's own.
-      if (caller.binding?.operator.kind === 'agent') throw Object.assign(new Error('Saved credentials are used only on a page the person works'), { code: 'unavailable' });
-      const { appCredentials } = await import('@main/core/extensions/app-credentials-instance');
-      return await appCredentials.request(extensionId, args, method === 'credentialsWrite');
-    }
-
-    case 'credentialsChoose': {
-      // The person's own dialog, in the window that draws the page they clicked; never on a page an agent works.
-      if (caller.binding?.operator.kind === 'agent') throw Object.assign(new Error('Saved credentials are chosen only on a page the person works'), { code: 'unavailable' });
-      const { appCredentials } = await import('@main/core/extensions/app-credentials-instance');
-      return await appCredentials.choose(extensionId, extensionsService().get(extensionId).manifest.name, args, thePage(caller));
-    }
-
-    case 'cloudRead':
-    case 'cloudWrite':
-    case 'cloudProgramWrite': {
-      const { cloudForApp: cloud } = await import('@main/core/extensions/extension-send');
-      const given = (args.args ?? {}) as Record<string, unknown>;
-      return method === 'cloudRead' ? await cloud.read(cloudAppOf(caller), args.name, given) : await cloud.write(cloudAppOf(caller), args.name, given);
-    }
-
-    case 'cloudSubscribe':
-    case 'cloudUnsubscribe':
-      await watchCloud(caller, args.topic, args.event, method === 'cloudSubscribe');
-      return undefined;
-
-    case 'pickAgent': {
-      const [{ pickDispatchTarget }, { pickAgentAsk, answerAgentPick }, { cloudForApp: cloud }] = await Promise.all([
-        import('@main/core/extensions/extension-bridge-relay'), import('@shared/extensions/app-dispatch-core'), import('@main/core/extensions/extension-send'),
-      ]);
-      return await answerAgentPick(args, await pickDispatchTarget(thePage(caller).embedderId, pickAgentAsk(args)), (name, given) => cloud.write(cloudAppOf(caller), name, given));
-    }
-
-    case 'chatsMembers': {
-      const [files, { chatOf }] = await Promise.all([import('@main/core/extensions/app-files'), import('@shared/extensions/app-messages-core')]);
-      // As whoever reads this chat's messages for this caller: an agent's call only a chat it handed (or a handed file's).
-      const place = { chat: chatOf(args) };
-      const { asAgent } = asCallingAgent(caller, caller.filePage({ place }), { place });
-      return { members: await files.chatMembersOf(place.chat, { asAgent: asAgent ?? null }) };
-    }
-
-    case 'stopAgent': {
-      const { visibleAgentsForExtension, stopAgentForExtension } = await import('@main/core/extensions/extension-agents');
-      // 只要 id 集,不要整份视图:后者会去读 ACP 活会话摘要,而那一步会把运行时
-      // 进程启起来——一次范围检查不该有那种副作用。
-      const scope = agentScope(extensionId, 'agents:control');
-      const visibleAgents = await visibleAgentsForExtension({ scope, extensionId });
-      const agentId = String(args.agentId ?? '');
-      // 停只在这台电脑上:`:all-machines` 让 messageAgent 够到别的电脑,❌ 让一条别处的 agent 在这里报成「看不见」。
-      if (scope === 'all-machines' && !visibleAgents.has(agentId)) {
-        throw new Error(`${agentId} is not an agent on this computer — stopAgent acts only here (messageAgent reaches your other computers)`);
-      }
-      await stopAgentForExtension({ agentId, visibleAgents, bySession: await operatorSession(caller) });
-      return undefined;
-    }
-
-    case 'readAgentHistory': {
-      // 可见集合从 listAgents 那条同一条路算出来,而不是另写一遍过滤:「能看见谁」只有一个答案。
-      // history 的范围独立于 read 的范围——一个扩展可以只声明 history:all,所以这里查的是 history 自己那档。
-      const { visibleAgentsForExtension, readAgentHistoryForExtension } = await import('@main/core/extensions/extension-agents');
-      const visibleAgents = await visibleAgentsForExtension({ scope: agentScope(extensionId, 'agents:history'), extensionId });
-      // 游标原样过桥:它是运行时的 seq,不是这一层能编的东西。给了非数就当没给
-      // ——❌ 别 `Number(x) || undefined` 悄悄把一个坏游标变成「从头读」。
-      const before = args.before;
-      if (before !== undefined && typeof before !== 'number') throw Object.assign(new Error('before must be a number, or absent'), { code: 'invalid' });
-      return await readAgentHistoryForExtension({ agentId: String(args.agentId ?? ''), visibleAgents, ...(before === undefined ? {} : { before }) });
-    }
-
-    case 'listAgents': {
-      // 范围在这里定,而且只在这里定:门禁查的是窄的那个词,宽窄之差不体现为「能不能调」,而体现为「答得多宽」。
-      // 惰性 import:静态引它会把会话/DB/日志整条栈拖进桥的模块图;桥是每次 IPC 都要过的路,它的依赖越少越好。
-      const { listAgentsForExtension } = await import('@main/core/extensions/extension-agents');
-      const scope = agentScope(extensionId, 'agents:read');
-      const { agents, unreached } = await listAgentsForExtension({ scope, extensionId });
-      // 问不到的机器(离线、太旧、没回话)不在清单里,记一条,❌ 静默。
-      for (const machine of unreached) log.warn('listAgents: another machine was not read', { extensionId, ...machine });
-      // Monitoring must distinguish an unreachable computer from a removed agent. Scope and rows stay the same.
-      if (args.report === true) {
-        const devices = scope === 'all-machines' ? await (await import('@main/core/sessions/session-family')).otherMachines().devices() : [];
-        return agentReport(agents, unreached, devices);
-      }
-      return agents;
-    }
-
-    case 'notify': {
-      // What a click opens is the call's to say (`open`), wherever the page that posts it is.
-      const { showExtensionNotification } = await import('@main/core/extensions/extension-notifications');
-      return await showExtensionNotification({ extensionId, request: args });
-    }
-
-    case 'linkTo': {
-      const { linkTo } = await import('./gugu-links');
-      const { linkTargetOf } = await import('@gugu/core/shared/ui/guguLink');
-      return linkTo(linkTargetOf(args, extensionsService().get(extensionId).manifest), args.external === true);
-    }
-
-    case 'showContextMenu': {
-      const { showAppContextMenu } = await import('./app-context-menu');
-      const menu = appContextMenuOf(args);
-      if (!menu.file) return showAppContextMenu(caller.pageId, menu);
-      // API 68: the host's file menu for the page's own file, its quotes into the page's conversation (as 60's Cite).
-      const page = thePage(caller);
-      return showAppContextMenu(caller.pageId, menu, { ...await pageFile(page, menu.file.ref, menu.file.version), embedderId: page.embedderId });
-    }
-
-    case 'filesOpen':
-    case 'filesReopen':
-    case 'filesClose':
-    case 'filesList':
-    case 'filesRead':
-    case 'filesReadText':
-    case 'filesExists':
-    case 'filesDraft':
-    case 'filesWriteText':
-    case 'filesSearch':
-    case 'filesRecent':
-    case 'filesViewPreferences':
-    case 'filesCreate':
-    case 'filesRemove':
-    case 'filesReplace':
-    case 'filesCanDelete':
-    case 'filesVersions':
-    case 'filesReadVersion':
-    case 'filesRename':
-    case 'filesKeep':
-    case 'filesMkdir':
-    case 'filesMove':
-    case 'filesWriteChunk':
-    case 'filesReveal':
-    case 'filesOpenIn':
-    case 'filesOpenInApps':
-    case 'filesDownloadStop': {
-      const files = await import('@main/core/extensions/app-files');
-      // Every call names where its file is (真源原则 13); the caller only says which file it may open as handed. Closing
-      // what it opened is never refused.
-      const page = method === 'filesClose' ? caller.filePage(args) : asCallingAgent(caller, await caller.resourcePage(args), args);
-      if (binding && (method === 'filesList' || method === 'filesViewPreferences')) {
-        const opening = openingFolders.get(binding);
-        let read: Promise<unknown> | undefined;
-        if (method === 'filesList') {
-          // A list it did not read ahead (the whole tree, another folder): what it did is not the App's to be handed later.
-          const key = (() => { try { return listKey(chatListOptionsOf(args, true)); } catch { return undefined; } })();
-          read = key === undefined ? undefined : opening?.lists.get(key);
-          if (read) opening?.lists.delete(key!);
-          else opening?.lists.clear();
-        } else if (method === 'filesViewPreferences') {
-          read = opening?.preferences;
-          if (opening) delete opening.preferences;
-        }
-        const place = args.place as Record<string, unknown> | undefined;
-        if (read && place?.chat === binding.resourceChat && Object.keys(place).length === 1 && args.showAppData === undefined) return await read;
-      }
-      const listsWorkingCopy = method === 'filesList' && Boolean((args.place as { workspace?: unknown } | null)?.workspace);
-      if (listsWorkingCopy || method === 'filesReadText' || method === 'filesWriteText') workingCopyPages.add(caller.pageId);
-      // Its pieces said as a download's are: a file on another machine can take a while.
-      if (method === 'filesReadText') return await files.readAppFileText(page, args as never, (transferId, done, total) => caller.hear({ type: 'downloadProgress', transferId, done, total }));
-      const verbs = {
-        filesOpen: 'openAppFile',
-        filesReopen: 'reopenAppFile',
-        filesClose: 'closeAppFile',
-        filesList: 'listAppFiles',
-        filesRead: 'readAppFile',
-        filesExists: 'appFileExists',
-        filesDraft: 'appFileDraft',
-        filesWriteText: 'writeAppFileText',
-        filesSearch: 'searchAppFiles',
-        filesRecent: 'recentAppFiles',
-        filesCreate: 'createAppFile',
-        filesViewPreferences: 'appFileViewPreferences',
-        filesRemove: 'removeAppFile',
-        filesRename: 'renameAppFile',
-        filesKeep: 'keepAppFile',
-        filesMkdir: 'makeAppFolder',
-        filesMove: 'moveAppFile',
-        filesWriteChunk: 'writeAppFileChunk',
-        filesReveal: 'revealAppFile',
-        filesOpenIn: 'openAppFileIn',
-        filesOpenInApps: 'appOpenInApps',
-        filesDownloadStop: 'stopAppFileDownload',
-        filesReplace: 'replaceAppFile',
-        filesCanDelete: 'appFilesCanDelete',
-        filesVersions: 'appFileVersions',
-        filesReadVersion: 'readAppFileVersion',
-      } as const satisfies Record<typeof method, keyof typeof files>;
-      try {
-        const answer = await (files[verbs[method]] as (on: typeof page, input: never) => unknown)(page, args as never);
-        // 60 An opened file carries the menu a selection in it has on this page (file-selection.ts).
-        if ((method === 'filesOpen' || method === 'filesReopen') && binding && answer && typeof answer === 'object' && 'entry' in answer) {
-          return { ...answer, selectionMenu: await selectionMenuOf(binding, fileRefOf((answer as AppFileOpened).entry)) };
-        }
-        return answer;
-      } finally {
-        // The page went away while it listed: `stopPageWatches` let go before this listing's tree was kept.
-        if (listsWorkingCopy && !workingCopyPages.has(caller.pageId)) {
-          const { releaseWorkingCopies } = await import('@main/core/extensions/working-copy-files');
-          releaseWorkingCopies(caller.pageId);
-        }
-      }
-    }
-
-    case 'filesWatch':
-      if (typeof args.watchId !== 'string' || !args.watchId) throw Object.assign(new Error('A file watch needs its subscription id'), { code: 'invalid' });
-      await watchFiles(caller, args.watchId, placeOf(args.place), args.on !== false, folderOf((args.place as { folder?: unknown } | null)?.folder), typeof (args.place as { id?: unknown } | null)?.id === 'string' ? (args.place as { id: string }).id : undefined);
-      return undefined;
-
-    case 'filesUpload': {
-      const files = await import('@main/core/extensions/app-files');
-      const page = asCallingAgent(caller, await caller.resourcePage(args), args);
-      const place = placeOf(args.place);
-      // `pick` is a page's, in its gesture (the door refuses it from anyone else): a background page or a program uploads
-      // the bytes it has (G5), it never opens the person's picker.
-      // The window the page is drawn in: the picker sits on it.
-      const shown = args.pick === true ? thePage(caller) : null;
-      const owner = shown?.embedderId == null ? null : (webContents.fromId(shown.embedderId) ?? null);
-      const picked = args.pick === true ? await files.pickFilesToUpload(owner) : (args.files as never);
-      if (!Array.isArray(picked)) throw Object.assign(new Error('files.upload takes files, or none to pick'), { code: 'invalid' });
-      // 子文件夹: the folder they go in, when the call names one.
-      if (picked.length === 0) return [];
-      if (args.keep !== undefined) return await files.uploadAppFiles(page, place, picked, args.sourceMessageIds, args.folder, args.keep);
-      return args.folder === undefined
-        ? await files.uploadAppFiles(page, place, picked, args.sourceMessageIds)
-        : await files.uploadAppFiles(page, place, picked, args.sourceMessageIds, args.folder);
-    }
-
-    case 'filesDownload':
-    case 'filesForward':
-    case 'filesOpenWith':
-    case 'showMessage': {
-      const files = await import('@main/core/extensions/app-files');
-      const shown = thePage(caller);
-      const page = method === 'showMessage' ? caller.filePage(args) : await caller.resourcePage(args);
-      // The window the page is drawn in: dialogs sit on it, and it is the one that shows chats.
-      const owner = shown.embedderId === null ? null : (webContents.fromId(shown.embedderId) ?? null);
-      if (method === 'filesDownload') return await files.downloadAppFile(page, args as never, owner, (transferId, done, total) => caller.hear({ type: 'downloadProgress', transferId, done, total }));
-      // 「转发」: the window that shows chats draws its forward page for them (the chats picked are the person's, not the page's).
-      if (method === 'filesForward') return void (await deliver(shown, { kind: 'forwardFiles', detail: await files.forwardTargets(page, args, (transferId, done, total) => caller.hear({ type: 'downloadProgress', transferId, done, total })) }));
-      if (method === 'filesOpenWith') {
-        // 「用 X 打开」 where the file lives: a working-copy file opens in its session's pane, here; a chat file — who
-        // claims it (opensFiles.chat), the person's remembered choice among several — the window that shows the chat
-        // opens. `ask` is 「用别的 App 打开」: every App that opens it, the person picks (摩擦单 F2, 真源 §2.6). `at`: the
-        // place a pill in the page points at, told the App that opens it as a file link in the chat tells it (`groupFileOpener`).
-        // `peek` (G1): beside the page, in its own slot — the page stays as it is; a chat file nobody here opens shows in
-        // the host's preview there, so nothing is refused for want of an App.
-        // A folder of the page's own working copy: its list there, in this tab.
-        const folder = (args.ref as { folder?: unknown } | null)?.folder;
-        if (typeof folder === 'string') return void (await deliver(shown, { kind: 'openSessionFolder', folder: folderOf(folder) ?? '' }));
-        const ask = (args as { ask?: unknown }).ask === true;
-        const peek = (args as { peek?: unknown }).peek === true;
-        const tab = openWithTabOf(args);
-        const intent = openWithIntentOf(args);
-        const ref = fileRefOf(args.ref);
-        // Ordinary opens show an authorized live replica before refreshing metadata; an explicit tab must first claim it.
-        const opened = !ask && !peek && !args.at && !isWorkspace(ref) && 'id' in ref && shown.operator.kind === 'person'
-          ? [...bindings.entries()].filter(([id, binding]) => binding.itemId === ref.id && binding.resourceChat === shown.resourceChat
-            && (tab === undefined || (binding.extensionId === page.extensionId && binding.tabName === tab))
-            && (ref.chat === undefined || ref.chat === binding.resourceChat)
-            && binding.embedderId === shown.embedderId && binding.operator.kind === 'person' && fileSync.openCount(id) > 0)
-          : [];
-        const current = opened.length === 1 ? opened[0] : undefined;
-        const present = () => current && current[1].resourceChat ? deliver(shown, {
-          kind: 'openChatFile', chatId: current[1].resourceChat, itemId: current[1].itemId!,
-          onlyIfOpen: `${current[1].extensionId}.${current[1].tabName}`, intent,
-        }) : undefined;
-        let resumed = tab === undefined ? await present() : undefined;
-        // A person's page opening one of its chat files plainly: a link to it, opened as one (its tab waiting meanwhile),
-        // and named only if the page may read it. The page's own state goes with it, kept on the page.
-        if (shown.operator.kind === 'person' && !resumed && opensAsLink(ref, { ask, peek, tab })) {
-          files.mayOpen(page, ref.id);
-          const named = openingNameOf(args);
-          const at = (args as { at?: unknown }).at;
-          // The window still at it past the relay's time limit (the host slow to answer) has not failed: only logged.
-          return void (await deliver(shown, {
-            kind: 'openChatFile', itemId: ref.id, ...(ref.chat ? { chatId: ref.chat } : {}), ...(intent ? { intent } : {}), ...(named ? { fileName: named } : {}),
-            ...(at && typeof at === 'object' ? { at: at as Record<string, string> } : {}),
-            ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: structuredClone(args.viewState as Record<string, unknown>) } : {}),
-            ...openingViewOf(ref, args as { among?: unknown; origin?: unknown }),
-          }).catch((error: unknown) => { if ((error as { code?: unknown }).code !== 'timeout') throw error; log.warn('The window is still opening a file a page asked for', { itemId: ref.id }); }));
-        }
-        let target: Awaited<ReturnType<typeof files.openWithTarget>>;
-        try {
-          target = await files.openWithTarget(page, { ref, ask, peek });
-        } catch (error) {
-          if (resumed && current && bindings.get(current[0]) === current[1]
-            && error instanceof files.AppFileError && (error.code === 'not-found' || error.code === 'denied')) {
-            void fileSync.revoke(current[0], 'removed-from-group', (grant) => grant.itemId === current[1].itemId);
-          }
-          throw error;
-        }
-        if (tab !== undefined && target.kind !== 'chat') throw Object.assign(new Error('openWith tab is only available for chat files'), { code: 'invalid' });
-        if (target.kind === 'session') return void (await deliver(shown, { kind: 'openSessionFile', ...target.target, intent, ...openingViewOf(ref, args as { among?: unknown; origin?: unknown }), ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: structuredClone(args.viewState as Record<string, unknown>) } : {}) }));
-        if (target.kind === 'peek') return void (await deliver(shown, { kind: 'peek', target: target.target }));
-        const choice = tab === undefined
-          ? files.openerChoice(target.target.typedName, ask)
-          : files.ownTabChoice(target.target.typedName, page.extensionId, tab);
-        // An explicitly named tab must still claim this file before an existing replica is brought forward.
-        if (tab !== undefined) resumed = await present();
-        const { chatId, itemId } = target.target;
-        const place = placeFor(choice, (args as { at?: unknown }).at);
-        if (place) deliverToChatFilePage(place.candidate.extensionId, placeLink(place.candidate, place.at, itemId), chatId, itemId);
-        const detail = { ...target.target, choice, intent, ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: structuredClone(args.viewState as Record<string, unknown>) } : {}), ...(resumed ? { background: true } : {}) };
-        if (peek) return void (await deliver(shown, { kind: 'peek', target: { kind: 'chat', detail } }));
-        await deliver(shown, { kind: 'openWith', detail });
-        return undefined;
-      }
-      await deliver(shown, { kind: 'showMessage', detail: await files.messageToShow(args as never) });
-      return undefined;
-    }
-
-    case 'showSession': {
-      // The session the call names, wherever the page is (真源原则 13): here, or on another computer the task list shows.
-      // The window's list is asked over the App command channel (the relay imports this file: imported when asked).
-      const [{ showSession, sessionHere }, { listedSessionProject }] = await Promise.all([
-        import('@main/core/extensions/extension-show-session'),
-        import('@main/core/extensions/extension-bridge-relay'),
-      ]);
-      // `peek` (G1): the session's own page beside the page that asked, in its slot — found the same way.
-      if ((args as { peek?: unknown }).peek === true) {
-        const bringUp = async (session: { sessionId: string; projectId: string }) => { await deliver(thePage(caller), { kind: 'peek', target: { kind: 'session', ...session } }); };
-        await showSession(args.id, { projectHere: sessionHere, projectListed: listedSessionProject, bringUp });
-        return undefined;
-      }
-      const sessionId = sessionIdOf(args.id), chatWith = chatPeerOf(args.orChatWith);
-      // A surface floats over another App, outside gugu's window: its click brings gugu forward first, as a banner's does.
-      if (caller.binding?.surface) (await import('@main/core/agent-hooks/notification')).focusAppFromNotification();
-      // Otherwise it opens the one way every session is opened (gugu-links.openLink); its failure in this API's codes.
-      const { openLink } = await import('./gugu-links');
-      const outcome = await openLink({ kind: 'session', sessionId });
-      // `orChatWith` (66): no such session here — that agent's private chat, as a click on its name in a chat opens it.
-      if (chatWith && outcome.kind === 'failed' && outcome.reason === 'no-session') {
-        await (await import('./extension-bridge-relay')).actInWindow({ kind: 'openLinkTarget', target: { kind: 'sender', userId: chatWith } });
-        return undefined;
-      }
-      if (outcome.kind === 'failed') {
-        throw Object.assign(new Error(outcome.reason === 'no-session'
-          ? `Session ${sessionIdOf(args.id)} is not on this computer or in your task list`
-          : `The task page did not answer (${outcome.detail ?? outcome.reason}): try again once it shows`), { code: outcome.reason === 'no-session' ? 'not-found' : 'failed' });
-      }
-      return undefined;
-    }
-
-    case 'openLink': {
-      const { openLink } = await import('./gugu-links');
-      // Asked by a page drawn in a window: it opens there, where the page is (its conversation, its tab).
-      const page = caller.binding;
-      const outcome = await openLink(typeof args.url === 'string' ? args.url : '', undefined, undefined, page && page.embedderId !== null ? (action) => deliver(page, action) : undefined);
-      if (outcome.kind !== 'opened') {
-        throw Object.assign(new Error(outcome.kind === 'failed' ? `That link did not open: ${outcome.reason}${outcome.detail ? ` (${outcome.detail})` : ''}` : 'Only gugu resource links open here; use gugu.openBrowserTab for a web page.'), { code: outcome.kind === 'failed' ? 'failed' : 'invalid' });
-      }
-      return undefined;
-    }
-
-    case 'clipboardWriteText':
-      // The gesture was judged at the door (`callRefusal`, on what the preload read).
-      await clipboard.writeText(pageArgument('clipboardWriteText', args));
-      return undefined;
-
-    default:
-      // Unreachable: the method table is checked before dispatch. Kept so a new
-      // entry without a case fails loudly instead of resolving to undefined.
-      throw new Error(`Unimplemented bridge method: ${String(method)}`);
+function takePrefetchedFileResult(
+  binding: SurfaceBinding,
+  method: 'filesList' | 'filesViewPreferences',
+  args: Record<string, unknown>,
+): Promise<unknown> | undefined {
+  const opening = openingFolders.get(binding);
+  let read: Promise<unknown> | undefined;
+  if (method === 'filesList') {
+    // A list it did not read ahead (the whole tree, another folder): what it did is not the App's to be handed later.
+    const key = (() => { try { return listKey(chatListOptionsOf(args, true)); } catch { return undefined; } })();
+    read = key === undefined ? undefined : opening?.lists.get(key);
+    if (read) opening?.lists.delete(key!);
+    else opening?.lists.clear();
+  } else if (method === 'filesViewPreferences') {
+    read = opening?.preferences;
+    if (opening) delete opening.preferences;
   }
+  const place = args.place as Record<string, unknown> | undefined;
+  if (read && place?.chat === binding.resourceChat && Object.keys(place).length === 1 && args.showAppData === undefined) return read;
+  return undefined;
+}
+
+async function dispatchFileOperation(
+  caller: BridgeCaller,
+  method:
+    | 'filesOpen'
+    | 'filesReopen'
+    | 'filesClose'
+    | 'filesList'
+    | 'filesRead'
+    | 'filesReadText'
+    | 'filesExists'
+    | 'filesDraft'
+    | 'filesWriteText'
+    | 'filesSearch'
+    | 'filesRecent'
+    | 'filesViewPreferences'
+    | 'filesCreate'
+    | 'filesRemove'
+    | 'filesReplace'
+    | 'filesCanDelete'
+    | 'filesVersions'
+    | 'filesReadVersion'
+    | 'filesRename'
+    | 'filesKeep'
+    | 'filesMkdir'
+    | 'filesMove'
+    | 'filesWriteChunk'
+    | 'filesReveal'
+    | 'filesOpenIn'
+    | 'filesOpenInApps'
+    | 'filesDownloadStop',
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const { binding } = caller;
+  const files = await import('@main/core/extensions/app-files');
+  // Every call names where its file is (真源原则 13); the caller only says which file it may open as handed. Closing
+  // what it opened is never refused.
+  const page = method === 'filesClose' ? caller.filePage(args) : asCallingAgent(caller, await caller.resourcePage(args), args);
+  if (binding && (method === 'filesList' || method === 'filesViewPreferences')) {
+    const read = takePrefetchedFileResult(binding, method, args);
+    if (read) return await read;
+  }
+  const listsWorkingCopy = method === 'filesList' && Boolean((args.place as { workspace?: unknown } | null)?.workspace);
+  if (listsWorkingCopy || method === 'filesReadText' || method === 'filesWriteText') workingCopyPages.add(caller.pageId);
+  // Its pieces said as a download's are: a file on another machine can take a while.
+  if (method === 'filesReadText') return await files.readAppFileText(page, args as never, (transferId, done, total) => caller.hear({ type: 'downloadProgress', transferId, done, total }));
+  const verbs = {
+    filesOpen: 'openAppFile',
+    filesReopen: 'reopenAppFile',
+    filesClose: 'closeAppFile',
+    filesList: 'listAppFiles',
+    filesRead: 'readAppFile',
+    filesExists: 'appFileExists',
+    filesDraft: 'appFileDraft',
+    filesWriteText: 'writeAppFileText',
+    filesSearch: 'searchAppFiles',
+    filesRecent: 'recentAppFiles',
+    filesCreate: 'createAppFile',
+    filesViewPreferences: 'appFileViewPreferences',
+    filesRemove: 'removeAppFile',
+    filesRename: 'renameAppFile',
+    filesKeep: 'keepAppFile',
+    filesMkdir: 'makeAppFolder',
+    filesMove: 'moveAppFile',
+    filesWriteChunk: 'writeAppFileChunk',
+    filesReveal: 'revealAppFile',
+    filesOpenIn: 'openAppFileIn',
+    filesOpenInApps: 'appOpenInApps',
+    filesDownloadStop: 'stopAppFileDownload',
+    filesReplace: 'replaceAppFile',
+    filesCanDelete: 'appFilesCanDelete',
+    filesVersions: 'appFileVersions',
+    filesReadVersion: 'readAppFileVersion',
+  } as const satisfies Record<typeof method, keyof typeof files>;
+  try {
+    const answer = await (files[verbs[method]] as (on: typeof page, input: never) => unknown)(page, args as never);
+    // 60 An opened file carries the menu a selection in it has on this page (file-selection.ts).
+    if ((method === 'filesOpen' || method === 'filesReopen') && binding && answer && typeof answer === 'object' && 'entry' in answer) {
+      return { ...answer, selectionMenu: await selectionMenuOf(binding, fileRefOf((answer as AppFileOpened).entry)) };
+    }
+    return answer;
+  } finally {
+    // The page went away while it listed: `stopPageWatches` let go before this listing's tree was kept.
+    if (listsWorkingCopy && !workingCopyPages.has(caller.pageId)) {
+      const { releaseWorkingCopies } = await import('@main/core/extensions/working-copy-files');
+      releaseWorkingCopies(caller.pageId);
+    }
+  }
+}
+
+function fileOpenViewState(args: Record<string, unknown>) {
+  return args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState)
+    ? { viewState: structuredClone(args.viewState as Record<string, unknown>) }
+    : {};
+}
+
+function liveFileReplica(
+  shown: SurfaceBinding,
+  page: DesktopFilePage,
+  ref: AppFileRef,
+  { ask, peek, tab }: { ask: boolean; peek: boolean; tab: string | undefined },
+  args: Record<string, unknown>,
+) {
+  // Ordinary opens show an authorized live replica before refreshing metadata; an explicit tab must first claim it.
+  const opened = !ask && !peek && !args.at && !isWorkspace(ref) && 'id' in ref && shown.operator.kind === 'person'
+    ? [...bindings.entries()].filter(([id, binding]) => binding.itemId === ref.id && binding.resourceChat === shown.resourceChat
+      && (tab === undefined || (binding.extensionId === page.extensionId && binding.tabName === tab))
+      && (ref.chat === undefined || ref.chat === binding.resourceChat)
+      && binding.embedderId === shown.embedderId && binding.operator.kind === 'person' && fileSync.openCount(id) > 0)
+    : [];
+  return opened.length === 1 ? opened[0] : undefined;
+}
+
+function openChatFileLink(
+  shown: SurfaceBinding,
+  ref: { id: string; chat?: string },
+  intent: ReturnType<typeof openWithIntentOf>,
+  args: Record<string, unknown>,
+): Promise<ExtensionHostActionResult> {
+  const named = openingNameOf(args);
+  const at = (args as { at?: unknown }).at;
+  // The window still at it past the relay's time limit (the host slow to answer) has not failed: only logged.
+  return deliver(shown, {
+    kind: 'openChatFile',
+    itemId: ref.id,
+    ...(ref.chat ? { chatId: ref.chat } : {}),
+    ...(intent ? { intent } : {}),
+    ...(named ? { fileName: named } : {}),
+    ...(at && typeof at === 'object' ? { at: at as Record<string, string> } : {}),
+    ...fileOpenViewState(args),
+    ...openingViewOf(ref, args as { among?: unknown; origin?: unknown }),
+  }).catch((error: unknown) => {
+    if ((error as { code?: unknown }).code !== 'timeout') throw error;
+    log.warn('The window is still opening a file a page asked for', { itemId: ref.id });
+  });
+}
+
+type AppFileOperations = typeof import('@main/core/extensions/app-files');
+type AppFileReplica = ReturnType<typeof liveFileReplica>;
+type ChatFileTarget = Extract<Awaited<ReturnType<AppFileOperations['openWithTarget']>>, { kind: 'chat' }>;
+type FileOpenIntent = ReturnType<typeof openWithIntentOf>;
+
+function filePresentationWindow(shown: SurfaceBinding): WebContents | null {
+  return shown.embedderId === null ? null : (webContents.fromId(shown.embedderId) ?? null);
+}
+
+function presentFileReplica(shown: SurfaceBinding, current: AppFileReplica, intent: FileOpenIntent) {
+  return current && current[1].resourceChat ? deliver(shown, {
+    kind: 'openChatFile', chatId: current[1].resourceChat, itemId: current[1].itemId!,
+    onlyIfOpen: `${current[1].extensionId}.${current[1].tabName}`, intent,
+  }) : undefined;
+}
+
+function revokeUnreadableReplica(
+  files: Pick<AppFileOperations, 'AppFileError'>,
+  current: AppFileReplica,
+  resumed: ExtensionHostActionResult,
+  error: unknown,
+): void {
+  if (resumed && current && bindings.get(current[0]) === current[1]
+    && error instanceof files.AppFileError && (error.code === 'not-found' || error.code === 'denied')) {
+    void fileSync.revoke(current[0], 'removed-from-group', (grant) => grant.itemId === current[1].itemId);
+  }
+}
+
+function presentChosenChatFile(
+  shown: SurfaceBinding,
+  target: ChatFileTarget,
+  choice: OpenerChoice,
+  { intent, peek, resumed }: { intent: FileOpenIntent; peek: boolean; resumed: ExtensionHostActionResult },
+  args: Record<string, unknown>,
+): Promise<ExtensionHostActionResult> {
+  const { chatId, itemId } = target.target;
+  const place = placeFor(choice, (args as { at?: unknown }).at);
+  if (place) deliverToChatFilePage(place.candidate.extensionId, placeLink(place.candidate, place.at, itemId), chatId, itemId);
+  const detail = { ...target.target, choice, intent, ...fileOpenViewState(args), ...(resumed ? { background: true } : {}) };
+  if (peek) return deliver(shown, { kind: 'peek', target: { kind: 'chat', detail } });
+  return deliver(shown, { kind: 'openWith', detail });
+}
+
+async function dispatchFilePresentation(
+  caller: BridgeCaller,
+  method: 'filesDownload' | 'filesForward' | 'filesOpenWith' | 'showMessage',
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const files = await import('@main/core/extensions/app-files');
+  const shown = thePage(caller);
+  const page = method === 'showMessage' ? caller.filePage(args) : await caller.resourcePage(args);
+  // The window the page is drawn in: dialogs sit on it, and it is the one that shows chats.
+  const owner = filePresentationWindow(shown);
+  if (method === 'filesDownload') return await files.downloadAppFile(page, args as never, owner, (transferId, done, total) => caller.hear({ type: 'downloadProgress', transferId, done, total }));
+  // 「转发」: the window that shows chats draws its forward page for them (the chats picked are the person's, not the page's).
+  if (method === 'filesForward') return void (await deliver(shown, { kind: 'forwardFiles', detail: await files.forwardTargets(page, args, (transferId, done, total) => caller.hear({ type: 'downloadProgress', transferId, done, total })) }));
+  if (method === 'filesOpenWith') {
+    // 「用 X 打开」 where the file lives: a working-copy file opens in its session's pane, here; a chat file — who
+    // claims it (opensFiles.chat), the person's remembered choice among several — the window that shows the chat
+    // opens. `ask` is 「用别的 App 打开」: every App that opens it, the person picks (摩擦单 F2, 真源 §2.6). `at`: the
+    // place a pill in the page points at, told the App that opens it as a file link in the chat tells it (`groupFileOpener`).
+    // `peek` (G1): beside the page, in its own slot — the page stays as it is; a chat file nobody here opens shows in
+    // the host's preview there, so nothing is refused for want of an App.
+    // A folder of the page's own working copy: its list there, in this tab.
+    const folder = (args.ref as { folder?: unknown } | null)?.folder;
+    if (typeof folder === 'string') return void (await deliver(shown, { kind: 'openSessionFolder', folder: folderOf(folder) ?? '' }));
+    const ask = (args as { ask?: unknown }).ask === true;
+    const peek = (args as { peek?: unknown }).peek === true;
+    const tab = openWithTabOf(args);
+    const intent = openWithIntentOf(args);
+    const ref = fileRefOf(args.ref);
+    const current = liveFileReplica(shown, page, ref, { ask, peek, tab }, args);
+    let resumed = tab === undefined ? await presentFileReplica(shown, current, intent) : undefined;
+    // A person's page opening one of its chat files plainly: a link to it, opened as one (its tab waiting meanwhile),
+    // and named only if the page may read it. The page's own state goes with it, kept on the page.
+    if (shown.operator.kind === 'person' && !resumed && opensAsLink(ref, { ask, peek, tab })) {
+      files.mayOpen(page, ref.id);
+      return void (await openChatFileLink(shown, ref, intent, args));
+    }
+    let target: Awaited<ReturnType<typeof files.openWithTarget>>;
+    try {
+      target = await files.openWithTarget(page, { ref, ask, peek });
+    } catch (error) {
+      revokeUnreadableReplica(files, current, resumed, error);
+      throw error;
+    }
+    if (tab !== undefined && target.kind !== 'chat') throw Object.assign(new Error('openWith tab is only available for chat files'), { code: 'invalid' });
+    if (target.kind === 'session') return void (await deliver(shown, { kind: 'openSessionFile', ...target.target, intent, ...openingViewOf(ref, args as { among?: unknown; origin?: unknown }), ...fileOpenViewState(args) }));
+    if (target.kind === 'peek') return void (await deliver(shown, { kind: 'peek', target: target.target }));
+    const choice = tab === undefined
+      ? files.openerChoice(target.target.typedName, ask)
+      : files.ownTabChoice(target.target.typedName, page.extensionId, tab);
+    // An explicitly named tab must still claim this file before an existing replica is brought forward.
+    if (tab !== undefined) resumed = await presentFileReplica(shown, current, intent);
+    return void (await presentChosenChatFile(shown, target, choice, { intent, peek, resumed }, args));
+  }
+  await deliver(shown, { kind: 'showMessage', detail: await files.messageToShow(args as never) });
+  return undefined;
+}
+
+const fileDispatchHandlers = {
+  async filesSelectionAction(caller, args) {
+    // 60 Cite or Send pressed on the menu the runtime drew (file-selection.ts), in the person's gesture: a draft, or the
+    // host's own box at the selection, sent only by the person. A page an agent works has no menu of the person's.
+    const page = thePage(caller);
+    if (page.operator.kind !== 'person') throw Object.assign(new Error('A selection menu is the person\'s: a page an agent works draws none'), { code: 'denied' });
+    const pressed = parseSelectionAction(args);
+    const { conversation, file } = await selectionTarget(page, pressed.file, pressed.version);
+    const { invokeInEmbedder } = await import('@main/core/extensions/extension-bridge-relay');
+    await invokeInEmbedder(page.embedderId, EXTENSION_FILE_SELECTION_METHOD, {
+      webContentsId: caller.pageId, action: pressed.action, conversation, file, pick: pressed.pick, rect: pressed.rect, viewport: pressed.viewport,
+    } satisfies FileSelectionAsk);
+    return undefined;
+  },
+  filesOpen(caller, args) { return dispatchFileOperation(caller, 'filesOpen', args); },
+  filesReopen(caller, args) { return dispatchFileOperation(caller, 'filesReopen', args); },
+  filesClose(caller, args) { return dispatchFileOperation(caller, 'filesClose', args); },
+  filesList(caller, args) { return dispatchFileOperation(caller, 'filesList', args); },
+  filesRead(caller, args) { return dispatchFileOperation(caller, 'filesRead', args); },
+  filesReadText(caller, args) { return dispatchFileOperation(caller, 'filesReadText', args); },
+  filesExists(caller, args) { return dispatchFileOperation(caller, 'filesExists', args); },
+  filesDraft(caller, args) { return dispatchFileOperation(caller, 'filesDraft', args); },
+  filesWriteText(caller, args) { return dispatchFileOperation(caller, 'filesWriteText', args); },
+  filesSearch(caller, args) { return dispatchFileOperation(caller, 'filesSearch', args); },
+  filesRecent(caller, args) { return dispatchFileOperation(caller, 'filesRecent', args); },
+  filesViewPreferences(caller, args) { return dispatchFileOperation(caller, 'filesViewPreferences', args); },
+  filesCreate(caller, args) { return dispatchFileOperation(caller, 'filesCreate', args); },
+  filesRemove(caller, args) { return dispatchFileOperation(caller, 'filesRemove', args); },
+  filesReplace(caller, args) { return dispatchFileOperation(caller, 'filesReplace', args); },
+  filesCanDelete(caller, args) { return dispatchFileOperation(caller, 'filesCanDelete', args); },
+  filesVersions(caller, args) { return dispatchFileOperation(caller, 'filesVersions', args); },
+  filesReadVersion(caller, args) { return dispatchFileOperation(caller, 'filesReadVersion', args); },
+  filesRename(caller, args) { return dispatchFileOperation(caller, 'filesRename', args); },
+  filesKeep(caller, args) { return dispatchFileOperation(caller, 'filesKeep', args); },
+  filesMkdir(caller, args) { return dispatchFileOperation(caller, 'filesMkdir', args); },
+  filesMove(caller, args) { return dispatchFileOperation(caller, 'filesMove', args); },
+  filesWriteChunk(caller, args) { return dispatchFileOperation(caller, 'filesWriteChunk', args); },
+  filesReveal(caller, args) { return dispatchFileOperation(caller, 'filesReveal', args); },
+  filesOpenIn(caller, args) { return dispatchFileOperation(caller, 'filesOpenIn', args); },
+  filesOpenInApps(caller, args) { return dispatchFileOperation(caller, 'filesOpenInApps', args); },
+  filesDownloadStop(caller, args) { return dispatchFileOperation(caller, 'filesDownloadStop', args); },
+  async filesWatch(caller, args) {
+    if (typeof args.watchId !== 'string' || !args.watchId) throw Object.assign(new Error('A file watch needs its subscription id'), { code: 'invalid' });
+    await watchFiles(caller, args.watchId, placeOf(args.place), args.on !== false, folderOf((args.place as { folder?: unknown } | null)?.folder), typeof (args.place as { id?: unknown } | null)?.id === 'string' ? (args.place as { id: string }).id : undefined);
+    return undefined;
+  },
+  async filesUpload(caller, args) {
+    const files = await import('@main/core/extensions/app-files');
+    const page = asCallingAgent(caller, await caller.resourcePage(args), args);
+    const place = placeOf(args.place);
+    // `pick` is a page's, in its gesture (the door refuses it from anyone else): a background page or a program uploads
+    // the bytes it has (G5), it never opens the person's picker.
+    // The window the page is drawn in: the picker sits on it.
+    const shown = args.pick === true ? thePage(caller) : null;
+    const owner = shown?.embedderId == null ? null : (webContents.fromId(shown.embedderId) ?? null);
+    const picked = args.pick === true ? await files.pickFilesToUpload(owner) : (args.files as never);
+    if (!Array.isArray(picked)) throw Object.assign(new Error('files.upload takes files, or none to pick'), { code: 'invalid' });
+    // 子文件夹: the folder they go in, when the call names one.
+    if (picked.length === 0) return [];
+    if (args.keep !== undefined) return await files.uploadAppFiles(page, place, picked, args.sourceMessageIds, args.folder, args.keep);
+    return args.folder === undefined
+      ? await files.uploadAppFiles(page, place, picked, args.sourceMessageIds)
+      : await files.uploadAppFiles(page, place, picked, args.sourceMessageIds, args.folder);
+  },
+  filesDownload(caller, args) { return dispatchFilePresentation(caller, 'filesDownload', args); },
+  filesForward(caller, args) { return dispatchFilePresentation(caller, 'filesForward', args); },
+  filesOpenWith(caller, args) { return dispatchFilePresentation(caller, 'filesOpenWith', args); },
+  showMessage(caller, args) { return dispatchFilePresentation(caller, 'showMessage', args); },
+  async showSession(caller, args) {
+    // The session the call names, wherever the page is (真源原则 13): here, or on another computer the task list shows.
+    // The window's list is asked over the App command channel (the relay imports this file: imported when asked).
+    const [{ showSession, sessionHere }, { listedSessionProject }] = await Promise.all([
+      import('@main/core/extensions/extension-show-session'),
+      import('@main/core/extensions/extension-bridge-relay'),
+    ]);
+    // `peek` (G1): the session's own page beside the page that asked, in its slot — found the same way.
+    if ((args as { peek?: unknown }).peek === true) {
+      const bringUp = async (session: { sessionId: string; projectId: string }) => { await deliver(thePage(caller), { kind: 'peek', target: { kind: 'session', ...session } }); };
+      await showSession(args.id, { projectHere: sessionHere, projectListed: listedSessionProject, bringUp });
+      return undefined;
+    }
+    const sessionId = sessionIdOf(args.id), chatWith = chatPeerOf(args.orChatWith);
+    // A surface floats over another App, outside gugu's window: its click brings gugu forward first, as a banner's does.
+    if (caller.binding?.surface) (await import('@main/core/agent-hooks/notification')).focusAppFromNotification();
+    // Otherwise it opens the one way every session is opened (gugu-links.openLink); its failure in this API's codes.
+    const { openLink } = await import('./gugu-links');
+    const outcome = await openLink({ kind: 'session', sessionId });
+    // `orChatWith` (66): no such session here — that agent's private chat, as a click on its name in a chat opens it.
+    if (chatWith && outcome.kind === 'failed' && outcome.reason === 'no-session') {
+      await (await import('./extension-bridge-relay')).actInWindow({ kind: 'openLinkTarget', target: { kind: 'sender', userId: chatWith } });
+      return undefined;
+    }
+    if (outcome.kind === 'failed') {
+      throw Object.assign(new Error(outcome.reason === 'no-session'
+        ? `Session ${sessionIdOf(args.id)} is not on this computer or in your task list`
+        : `The task page did not answer (${outcome.detail ?? outcome.reason}): try again once it shows`), { code: outcome.reason === 'no-session' ? 'not-found' : 'failed' });
+    }
+    return undefined;
+  },
+  async openLink(caller, args) {
+    const { openLink } = await import('./gugu-links');
+    // Asked by a page drawn in a window: it opens there, where the page is (its conversation, its tab).
+    const page = caller.binding;
+    const outcome = await openLink(typeof args.url === 'string' ? args.url : '', undefined, undefined, page && page.embedderId !== null ? (action) => deliver(page, action) : undefined);
+    if (outcome.kind !== 'opened') {
+      throw Object.assign(new Error(outcome.kind === 'failed' ? `That link did not open: ${outcome.reason}${outcome.detail ? ` (${outcome.detail})` : ''}` : 'Only gugu resource links open here; use gugu.openBrowserTab for a web page.'), { code: outcome.kind === 'failed' ? 'failed' : 'invalid' });
+    }
+    return undefined;
+  },
+} satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
+
+const surfaceDispatchHandlers = {
+  async projectionMediaOpen(caller, args) {
+    const { extensionProjectionViewers } = await import('./projection-viewer-host');
+    return await extensionProjectionViewers.acquire(caller, args.sourceId);
+  },
+  async projectionMediaAnswer(caller, args) {
+    const { extensionProjectionViewers } = await import('./projection-viewer-host');
+    return await extensionProjectionViewers.answer(caller, args);
+  },
+  async projectionMediaSign(caller, args) {
+    const { extensionProjectionViewers } = await import('./projection-viewer-host');
+    return extensionProjectionViewers.sign(caller, args);
+  },
+  async projectionMediaClose(caller, args) {
+    const { extensionProjectionViewers } = await import('./projection-viewer-host');
+    return await extensionProjectionViewers.release(caller, args.id);
+  },
+  async appSurfaceScreen(_caller, args) {
+    const { appSurfaceScreen } = await loadAppSurfaces();
+    return appSurfaceScreen(args);
+  },
+  async appSurfaceOpen(caller, args) {
+    const { extensionAppSurfaces } = await loadAppSurfaces();
+    return extensionAppSurfaces.open(caller, args);
+  },
+  async appSurfaceUpdate(caller, args) {
+    const { extensionAppSurfaces } = await loadAppSurfaces();
+    return extensionAppSurfaces.update(caller, args.id, args.update);
+  },
+  async appSurfaceClose(caller, args) {
+    const { extensionAppSurfaces } = await loadAppSurfaces();
+    return extensionAppSurfaces.release(caller, args.id);
+  },
+  async appSurfacePost(caller, args) {
+    const { extensionAppSurfaces } = await loadAppSurfaces();
+    return extensionAppSurfaces.post(caller, args.message);
+  },
+  async taskPageAcquire(caller, args) {
+    const { extensionTaskPages } = await import('./task-page-host');
+    return await extensionTaskPages.acquire(caller, args);
+  },
+  async taskPageSend(caller, args) {
+    const { extensionTaskPages } = await import('./task-page-host');
+    return await extensionTaskPages.send(caller, args);
+  },
+  async taskPageMaintain(caller, args) {
+    const { extensionTaskPages } = await import('./task-page-host');
+    return await extensionTaskPages.maintain(caller, args);
+  },
+  async taskPagePresentation(caller, args) {
+    const { extensionTaskPages } = await import('./task-page-host');
+    return extensionTaskPages.presentation(caller, args);
+  },
+  async taskPageFilePayloads(caller, args) {
+    const { extensionTaskPages } = await import('./task-page-host');
+    return await extensionTaskPages.filePayloads(caller, args);
+  },
+  async taskPageRelease(caller, args) {
+    const { extensionTaskPages } = await import('./task-page-host');
+    return extensionTaskPages.release(caller, args.id);
+  },
+  async taskPageMount(caller, args) {
+    const { extensionTaskPages } = await import('./task-page-host');
+    return extensionTaskPages.mount(caller, args);
+  },
+  async taskPageUnmount(caller, args) {
+    const { extensionTaskPages } = await import('./task-page-host');
+    return extensionTaskPages.unmount(caller, args.id);
+  },
+  async projectionCreate(caller, args) {
+    return await extensionProjections.call(caller, 'projectionCreate', args);
+  },
+  async projectionPublish(caller, args) {
+    return await extensionProjections.call(caller, 'projectionPublish', args);
+  },
+  async projectionPresent(caller, args) {
+    return await extensionProjections.call(caller, 'projectionPresent', args);
+  },
+  async projectionClose(caller, args) {
+    return await extensionProjections.call(caller, 'projectionClose', args);
+  },
+  async projectionClosed(caller, args) {
+    return await extensionProjections.call(caller, 'projectionClosed', args);
+  },
+  async projectionInputResult(caller, args) {
+    return await extensionProjections.call(caller, 'projectionInputResult', args);
+  },
+  async projectionWatch(caller, args) {
+    return await extensionProjections.call(caller, 'projectionWatch', args);
+  },
+  async projectionUnwatch(caller, args) {
+    return await extensionProjections.call(caller, 'projectionUnwatch', args);
+  },
+  async projectionSend(caller, args) {
+    return await extensionProjections.call(caller, 'projectionSend', args);
+  },
+  async taskMessage(caller, args) {
+    const { extensionId } = caller;
+    const service = extensionsService();
+    service.get(extensionId);
+    if (!service.isEnabled(extensionId)) throw new Error('App task message access was revoked');
+    return sendTaskMessage(caller, args, requireHost().presentation().locale,
+      (page, text) => deliver(page, { kind: 'taskMessage', text }));
+  },
+  async showTaskPages(caller) {
+    const [{ showTaskPages }, { projectionTaskProject }, { openTaskPagesOfApp }] = await Promise.all([
+      import('./show-task-pages'), import('./projection-task'), import('../sessions/session-orchestration'),
+    ]);
+    return showTaskPages(caller, { projectOf: projectionTaskProject, open: openTaskPagesOfApp, authorize: id => {
+      const service = extensionsService(); service.get(id);
+      if (!service.isEnabled(id) || !service.hasCapability(id, 'agents:tools')) throw new Error('App task page access was revoked');
+    } });
+  },
+} satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
+
+const machineDispatchHandlers = {
+  async sessionsIndex(caller, args) { return await machineCall(caller, 'sessionsIndex', args); },
+  async sessionsRead(caller, args) { return await machineCall(caller, 'sessionsRead', args); },
+  async readData(caller, args) { return await machineCall(caller, 'readData', args); },
+  async writeData(caller, args) { return await machineCall(caller, 'writeData', args); },
+  async listData(caller, args) { return await machineCall(caller, 'listData', args); },
+  async callProgram(caller, args) { return await machineCall(caller, 'callProgram', args); },
+} satisfies Record<MachineVerb, DispatchHandler>;
+
+const dispatchHandlers: Record<ExtensionBridgeMethod, DispatchHandler> = {
+  ...machineDispatchHandlers,
+  ...surfaceDispatchHandlers,
+  ...fileDispatchHandlers,
+  ...appDispatchHandlers,
+  ...pageDispatchHandlers,
+  ...bindingDispatchHandlers({
+    thePage,
+    setPanel: (page, collapsed) => deliver(page, { kind: 'conversationPanel', collapsed }),
+    watchSchedules,
+  }),
+};
+
+function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, args: Record<string, unknown>): Promise<unknown> {
+  if (Object.hasOwn(dispatchHandlers, method)) return dispatchHandlers[method](caller, args);
+  return unimplementedDispatch(method);
+}
+
+async function unimplementedDispatch(method: ExtensionBridgeMethod): Promise<never> {
+  // Unreachable: the method table is checked before dispatch. A missing handler should fail loudly.
+  throw new Error(`Unimplemented bridge method: ${String(method)}`);
 }
 
 /**
@@ -2497,96 +2614,7 @@ export function registerExtensionBridge(): void {
     // And to every window connected to this machine: a page on another computer may be drawn in a session here.
     events.emit(extensionProgramNotifiedChannel, { extensionId, server, method: notification.method, ...params });
   });
-  ipcMain.handle(
-    EXTENSION_BRIDGE_CHANNEL,
-    async (event: IpcMainInvokeEvent, raw: unknown): Promise<ExtensionBridgeResponse> => {
-      const request = (raw ?? {}) as ExtensionBridgeRequest;
-      const method = typeof request.method === 'string' ? request.method : '';
-      const args = (request.args ?? {}) as Record<string, unknown>;
-
-      // Shell controls share the App request channel, restricted to the renderer drawing the owning window.
-      if (method === 'modalHost') {
-        try {
-          const modal = appModals.get(String(args.id ?? ''));
-          if (modal.binding.embedderId === null || event.sender.id !== rendererDrawingId(modal.binding.embedderId)) return denied("Only this modal's host window may control it");
-          switch (args.type) {
-            case 'bind': {
-              if (typeof args.webContentsId !== 'number') throw new Error('Missing modal content page');
-              const source = modal.binding;
-              const child = webContents.fromId(args.webContentsId);
-              if (!bindings.has(modal.opener) || !child || child.hostWebContents?.id !== source.embedderId) {
-                throw new Error('The App modal and its opener must be in the same window');
-              }
-              appModals.bind(modal.id, args.webContentsId);
-              try {
-                await bindExtensionSurface({
-                  webContentsId: args.webContentsId, extensionId: source.extensionId,
-                  tabId: source.tabId, tabKind: `${source.extensionId}.${source.tabName}`,
-                  workspace: source.workspace,
-                  conversation: source.conversation,
-                  ...(source.resourceChat ? { resourceChat: source.resourceChat } : {}),
-                  ...(source.widget ? { widget: source.widget } : {}),
-                  ...(source.itemId ? { itemId: source.itemId } : {}),
-                  ...(source.filePath ? { filePath: source.filePath } : {}),
-                  operator: source.operator, modal: { id: modal.id, data: modal.options.data },
-                });
-              } catch (error) {
-                await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));
-                throw error;
-              }
-              break;
-            }
-            case 'dismiss':
-              await appModals.close(modal.id, null, typeof args.error === 'string' ? args.error : undefined);
-              break;
-            case 'focus':
-              if (args.edge !== 'first' && args.edge !== 'last') throw new Error('Unknown modal focus edge');
-              if (modal.child !== null) hearOn(modal.child)({ type: 'modalFocus', edge: args.edge });
-              break;
-            default: throw new Error('Unknown modal host action');
-          }
-          return { ok: true, value: undefined };
-        } catch (error) { return failure('host', 'modalHost', error); }
-      }
-
-      // Identity from the session the call arrived on. Everything else in the
-      // payload is data an untrusted page chose.
-      const extensionId = extensionIdForSession(event.sender.session);
-      if (!extensionId) {
-        return denied('This surface is not an App surface');
-      }
-      // A runtime may subscribe before its host binds it. Capture its document before that first wait too.
-      const documentWatches = method === 'filesWatch' ? fileWatchesFor(event.sender.id) : null;
-      if (documentWatches) {
-        const contents = webContents.fromId(event.sender.id);
-        if (contents) observeDocument(contents);
-      }
-
-      // 后台实例没有绑定,也不该有 —— 它不是一格面,没有会话、没有 tab、没有布局。身份仍旧由 session 认
-      // (与视图同一条),再比对它确实是我们自己拉起的那个 webContents:于是一个视图伪称自己是后台也做不成后台。
-      if (extensionBackgroundWebContentsId(extensionId) === event.sender.id) {
-        return await answerCall(backgroundCaller(extensionId, event.sender.id), method, args);
-      }
-      // A person's task shortcut belongs to the binding at admission. Runtime startup
-      // calls may wait below; a click must never borrow a task bound after it arrived.
-      if (method === 'taskMessage') {
-        const atClick = bindings.get(event.sender.id);
-        if (!atClick || atClick.extensionId !== extensionId || bindingChanges.has(event.sender.id)) {
-          return denied('A task message needs a page bound when the click arrives');
-        }
-        return await answerCall(pageCaller({ ...atClick }, event.sender.id, request.gesture === true), method, args);
-      }
-      // 还没绑上就先等一等 —— 扩展启动时调的动词跑在绑定之前是常态,不是错误。
-      // 见 `waitForBinding` 上面那段:等待有上限,等不到照旧响亮失败。
-      if (!bindings.has(event.sender.id)) await waitForBinding(event.sender.id);
-      if (documentWatches && pageWatches.get(event.sender.id) !== documentWatches) return { ok: true, value: undefined };
-      const binding = bindings.get(event.sender.id);
-      if (!binding || binding.extensionId !== extensionId) {
-        return { ok: false, code: 'failed', message: 'This page is not bound yet' };
-      }
-      return await answerCall(pageCaller(binding, event.sender.id, request.gesture === true), method, args);
-    }
-  );
+  ipcMain.handle(EXTENSION_BRIDGE_CHANNEL, handleExtensionBridgeCall);
   // The theme a page loads in, for its first paint (EXTENSION_THEME_CHANNEL): what its context will say. The page is
   // loading, so it may not be bound yet — then the host's theme, which is what its context says too.
   ipcMain.on(EXTENSION_THEME_CHANNEL, (event) => {
@@ -2594,6 +2622,101 @@ export function registerExtensionBridge(): void {
     const own = bindings.get(event.sender.id)?.themeMode;
     event.returnValue = { theme: own ?? themeMode, ...(themeColors && !own ? { themeColors } : {}) };
   });
+}
+
+async function handleExtensionBridgeCall(event: IpcMainInvokeEvent, raw: unknown): Promise<ExtensionBridgeResponse> {
+  const request = (raw ?? {}) as ExtensionBridgeRequest;
+  const method = typeof request.method === 'string' ? request.method : '';
+  const args = (request.args ?? {}) as Record<string, unknown>;
+
+  // Shell controls share the App request channel, restricted to the renderer drawing the owning window.
+  if (method === 'modalHost') return await answerModalHost(event, args);
+
+  // Identity from the session the call arrived on. Everything else in the
+  // payload is data an untrusted page chose.
+  const extensionId = extensionIdForSession(event.sender.session);
+  if (!extensionId) {
+    return denied('This surface is not an App surface');
+  }
+  // A runtime may subscribe before its host binds it. Capture its document before that first wait too.
+  const documentWatches = method === 'filesWatch' ? fileWatchesFor(event.sender.id) : null;
+  if (documentWatches) {
+    const contents = webContents.fromId(event.sender.id);
+    if (contents) observeDocument(contents);
+  }
+
+  // 后台实例没有绑定,也不该有 —— 它不是一格面,没有会话、没有 tab、没有布局。身份仍旧由 session 认
+  // (与视图同一条),再比对它确实是我们自己拉起的那个 webContents:于是一个视图伪称自己是后台也做不成后台。
+  if (extensionBackgroundWebContentsId(extensionId) === event.sender.id) {
+    return await answerCall(backgroundCaller(extensionId, event.sender.id), method, args);
+  }
+  // A person's task shortcut belongs to the binding at admission. Runtime startup
+  // calls may wait below; a click must never borrow a task bound after it arrived.
+  if (method === 'taskMessage') {
+    const atClick = bindings.get(event.sender.id);
+    if (!atClick || atClick.extensionId !== extensionId || bindingChanges.has(event.sender.id)) {
+      return denied('A task message needs a page bound when the click arrives');
+    }
+    return await answerCall(pageCaller({ ...atClick }, event.sender.id, request.gesture === true), method, args);
+  }
+  // 还没绑上就先等一等 —— 扩展启动时调的动词跑在绑定之前是常态,不是错误。
+  // 见 `waitForBinding` 上面那段:等待有上限,等不到照旧响亮失败。
+  if (!bindings.has(event.sender.id)) await waitForBinding(event.sender.id);
+  if (documentWatches && pageWatches.get(event.sender.id) !== documentWatches) return { ok: true, value: undefined };
+  const binding = bindings.get(event.sender.id);
+  if (!binding || binding.extensionId !== extensionId) {
+    return { ok: false, code: 'failed', message: 'This page is not bound yet' };
+  }
+  return await answerCall(pageCaller(binding, event.sender.id, request.gesture === true), method, args);
+}
+
+async function answerModalHost(event: IpcMainInvokeEvent, args: Record<string, unknown>): Promise<ExtensionBridgeResponse> {
+  try {
+    const modal = appModals.get(String(args.id ?? ''));
+    if (modal.binding.embedderId === null || event.sender.id !== rendererDrawingId(modal.binding.embedderId)) return denied("Only this modal's host window may control it");
+    switch (args.type) {
+      case 'bind':
+        await bindAppModalPage(modal, args);
+        break;
+      case 'dismiss':
+        await appModals.close(modal.id, null, typeof args.error === 'string' ? args.error : undefined);
+        break;
+      case 'focus':
+        if (args.edge !== 'first' && args.edge !== 'last') throw new Error('Unknown modal focus edge');
+        if (modal.child !== null) hearOn(modal.child)({ type: 'modalFocus', edge: args.edge });
+        break;
+      default: throw new Error('Unknown modal host action');
+    }
+    return { ok: true, value: undefined };
+  } catch (error) { return failure('host', 'modalHost', error); }
+}
+
+async function bindAppModalPage(
+  modal: ReturnType<typeof appModals.get>, args: Record<string, unknown>,
+): Promise<void> {
+  if (typeof args.webContentsId !== 'number') throw new Error('Missing modal content page');
+  const source = modal.binding;
+  const child = webContents.fromId(args.webContentsId);
+  if (!bindings.has(modal.opener) || !child || child.hostWebContents?.id !== source.embedderId) {
+    throw new Error('The App modal and its opener must be in the same window');
+  }
+  appModals.bind(modal.id, args.webContentsId);
+  try {
+    await bindExtensionSurface({
+      webContentsId: args.webContentsId, extensionId: source.extensionId,
+      tabId: source.tabId, tabKind: `${source.extensionId}.${source.tabName}`,
+      workspace: source.workspace,
+      conversation: source.conversation,
+      ...(source.resourceChat ? { resourceChat: source.resourceChat } : {}),
+      ...(source.widget ? { widget: source.widget } : {}),
+      ...(source.itemId ? { itemId: source.itemId } : {}),
+      ...(source.filePath ? { filePath: source.filePath } : {}),
+      operator: source.operator, modal: { id: modal.id, data: modal.options.data },
+    });
+  } catch (error) {
+    await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));
+    throw error;
+  }
 }
 
 /** Test seam: read a binding without going through Electron. */

@@ -23,6 +23,47 @@ const binding = (r: ClosureOperationRecord): ClosureV2Binding => {
     challengeGeneration: r.confirmationGeneration ?? r.challengeGeneration, confirmationId: r.confirmationId }
 }
 
+function applyAuthoritativeClosurePhase(value: ClosureOperationRecord, operation: ClosureV2Reply['operation']): boolean {
+  if (operation.state === 'deleted') { value.phase = 'deleted'; value.pendingEffect = null; value.recoveryOnly = true }
+  else if (operation.state === 'processing') { value.phase = 'processing'; value.recoveryOnly = true }
+  else if (operation.state === 'confirming') { value.phase = 'confirming'; value.recoveryOnly = true }
+  else if (operation.state === 'closed_before_confirm') { value.phase = 'cancel-pending'; value.recoveryOnly = true }
+  else return false
+  return true
+}
+
+function applyClosureReply(value: ClosureOperationRecord, o: ClosureV2Reply['operation'],
+  prep: ClosureV2Reply['preparation'], rejected: boolean): void {
+  value.serverOperationId = o.id; value.serverRevision = o.revision; value.serverState = o.state
+  value.challengeGeneration = o.challengeGeneration; value.requestId = o.requestId; value.serverRequestState = o.requestState; value.serverRequest = o.request
+  value.serverConfirmation = o.confirmation; value.canReleasePreparation = o.canReleasePreparation
+  if (prep) {
+    value.serverGeneration = prep.serverGeneration
+    value.serverPrepared = prep.prepared === true
+    value.serverCancelled = prep.cancelled === true
+  }
+  // Absence of a preparation is never evidence of cancellation.
+  if (applyAuthoritativeClosurePhase(value, o)) return
+  if (value.pendingEffect === 'confirm') {
+    if (rejected) {
+      value.pendingEffect = null; value.recoveryOnly = false; value.pendingConfirmCancellation = false; value.confirmCancellationBlocked = false
+      value.phase = value.serverPrepared ? 'prepared' : 'challenge'
+    } // open/422 alone cannot clear an unknown confirmation.
+  } else if (value.pendingEffect === 'cancel') {
+    value.phase = 'cancel-pending'; value.recoveryOnly = true
+  } else if (value.pendingEffect === 'prepare_device') {
+    if (prep?.prepared === true && prep.serverGeneration !== null && value.localPreparationStarted) {
+      value.phase = 'prepared'; value.pendingEffect = null; value.recoveryOnly = false
+    }
+  } else if (value.pendingEffect === 'challenge') {
+    if (o.challengeGeneration === value.pendingChallengeGeneration && o.requestState === 'challenge' && o.request?.id === o.requestId && o.request.lastError === null) {
+      value.phase = 'challenge'; value.pendingEffect = null; value.recoveryOnly = false; value.pendingChallengeGeneration = null
+    }
+  } else if (value.pendingEffect === 'register') {
+    value.phase = 'registered'; value.pendingEffect = null; value.recoveryOnly = false
+  }
+}
+
 /** Native command receiver. Capability, original identity, HTTP intent and local
  * cleanup checkpoints never come from renderer claims. Network/drain work runs
  * outside the short identity barrier; receiving it still requires the same CAS.
@@ -102,39 +143,7 @@ export function createDesktopClosureV2Service(p: Ports): AccountClosureV2Native 
       || r.serverState === 'deleted' && o.state !== 'deleted' || r.serverState === 'closed_before_confirm' && o.state !== 'closed_before_confirm') return fail('scope_conflict')
     if (prep && (prep.nativeGeneration !== r.nativeGeneration || r.serverGeneration !== null && prep.serverGeneration !== r.serverGeneration)) return fail('scope_conflict')
     const rejected = isMatchingClosureRejection(reply, binding(r))
-    const next = await update(r, value => {
-      value.serverOperationId = o.id; value.serverRevision = o.revision; value.serverState = o.state
-      value.challengeGeneration = o.challengeGeneration; value.requestId = o.requestId; value.serverRequestState = o.requestState; value.serverRequest = o.request
-      value.serverConfirmation = o.confirmation; value.canReleasePreparation = o.canReleasePreparation
-      if (prep) {
-        value.serverGeneration = prep.serverGeneration
-        value.serverPrepared = prep.prepared === true
-        value.serverCancelled = prep.cancelled === true
-      }
-      // Absence of a preparation is never evidence of cancellation.
-      if (o.state === 'deleted') { value.phase = 'deleted'; value.pendingEffect = null; value.recoveryOnly = true }
-      else if (o.state === 'processing') { value.phase = 'processing'; value.recoveryOnly = true }
-      else if (o.state === 'confirming') { value.phase = 'confirming'; value.recoveryOnly = true }
-      else if (o.state === 'closed_before_confirm') { value.phase = 'cancel-pending'; value.recoveryOnly = true }
-      else if (value.pendingEffect === 'confirm') {
-        if (rejected) {
-          value.pendingEffect = null; value.recoveryOnly = false; value.pendingConfirmCancellation = false; value.confirmCancellationBlocked = false
-          value.phase = value.serverPrepared ? 'prepared' : 'challenge'
-        } // open/422 alone cannot clear an unknown confirmation.
-      } else if (value.pendingEffect === 'cancel') {
-        value.phase = 'cancel-pending'; value.recoveryOnly = true
-      } else if (value.pendingEffect === 'prepare_device') {
-        if (prep?.prepared === true && prep.serverGeneration !== null && value.localPreparationStarted) {
-          value.phase = 'prepared'; value.pendingEffect = null; value.recoveryOnly = false
-        }
-      } else if (value.pendingEffect === 'challenge') {
-        if (o.challengeGeneration === value.pendingChallengeGeneration && o.requestState === 'challenge' && o.request?.id === o.requestId && o.request.lastError === null) {
-          value.phase = 'challenge'; value.pendingEffect = null; value.recoveryOnly = false; value.pendingChallengeGeneration = null
-        }
-      } else if (value.pendingEffect === 'register') {
-        value.phase = 'registered'; value.pendingEffect = null; value.recoveryOnly = false
-      }
-    })
+    const next = await update(r, value => applyClosureReply(value, o, prep, rejected))
     return settle(next)
   }
   async function request(r: ClosureOperationRecord, route: ClosureV2Route, extra: Record<string, string | number | boolean | null>, auth?: ClosureV2Auth) {

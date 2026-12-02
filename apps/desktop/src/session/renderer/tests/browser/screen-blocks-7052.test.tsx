@@ -15,6 +15,7 @@ import '@/styles/tokens.css';
 import '@renderer/index.css';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
+import { unread } from '../../../../../../../tests/support/testHarness';
 
 /** A block's ⋮⋮ as its frame gives it (@@@block-frame). */
 function FrameGrip() {
@@ -109,6 +110,30 @@ describe('一屏几块的骨架 (#7052)', () => {
     expect(blockDropPreview.get()).toBeNull();
     expect(screenLayout.order).toHaveLength(1);
     composer.remove();
+  });
+
+  it.each([true, false])('previews a mention on the composer when present (composer=%s)', async (hasComposer) => {
+    root!.render(<DropHighlightLayer />);
+    await nextFrames(2);
+    const sessionPage = document.createElement('div');
+    sessionPage.dataset.screenPage = 'mention:page';
+    const surface = document.createElement('div');
+    surface.dataset.sessionChatSurface = 'source';
+    surface.dataset.sessionChatSessionId = 'mention:session';
+    surface.style.cssText = 'position:absolute;left:40px;top:60px;width:300px;height:180px';
+    const composer = document.createElement('div');
+    composer.dataset.slot = 'composer-bar';
+    composer.style.cssText = 'position:absolute;left:12px;bottom:8px;width:260px;height:40px';
+    if (hasComposer) surface.appendChild(composer);
+    sessionPage.appendChild(surface);
+    host!.appendChild(sessionPage);
+
+    setBlockDropPreview({ blockId: 'mention:page', mention: { sessionId: 'mention:session' } });
+    const target = (hasComposer ? composer : surface).getBoundingClientRect();
+    await until('highlight follows the mention target', () => {
+      const drawn = host!.querySelector('[data-drop-highlight="shown"]')?.getBoundingClientRect();
+      return !!drawn && (['left', 'top', 'width', 'height'] as const).every(key => Math.abs(drawn[key] - target[key]) < 1);
+    });
   });
 
 
@@ -231,8 +256,8 @@ describe('一屏几块的骨架 (#7052)', () => {
 
   it.each(['topic', 'group'])('removes just the chosen %s from a topic and parent group split', async closed => {
     publishChatSummaries([
-      { id: 'group', kind: 'group', name: 'Group', unread_count: 0 },
-      { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Topic', unread_count: 0 },
+      { id: 'group', kind: 'group', name: 'Group', ...unread(0) },
+      { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Topic', ...unread(0) },
     ]);
     onTestFinished(() => publishChatSummaries([]));
     screenLayout.show({ kind: 'chat', chatId: 'topic' });

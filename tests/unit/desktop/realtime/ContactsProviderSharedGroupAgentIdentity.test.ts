@@ -3,7 +3,7 @@
 // (投影只把身份已到的成员放进 member_user_ids),❌ 另拉一张群表、另读一遍身份。
 import { act } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createNode, createReactHarness } from '../../../support/testHarness'
+import { createNode, createReactHarness, unread } from '../../../support/testHarness'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 
 const { authUser, contactsServiceMock, identitiesById, putIdentitiesMock, getImRepositoryMock, refreshChatsMock, chatState } = vi.hoisted(() => {
@@ -56,8 +56,8 @@ vi.mock('../../../../apps/desktop/src/lib/archiveOwnedAgent', () => ({ renameOwn
 vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify }))
 // Whether the renamed agent is the personal assistant is read from the backend; none of these cases is about the
 // assistant, and the real read waits out its network retries (24 s per rename).
-vi.mock('../../../../apps/desktop/src/lib/myAssistant', async (original) => ({ ...(await original<object>()),
-  myAssistant: { fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => {} } }))
+vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (original) => ({ ...(await original<object>()),
+  retiredAssistant: { fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => {} } }))
 const { readRequiredDisplayIdentitiesMock } = vi.hoisted(() => ({ readRequiredDisplayIdentitiesMock: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readRequiredDisplayIdentities: readRequiredDisplayIdentitiesMock }))
 // The private identity_removed channel is not under test here; keep it off the real realtime socket.
@@ -96,7 +96,7 @@ const sharedGroupAgent: ContactUser = {
 }
 const sharedGroupRow = {
   id: 'group-1', kind: 'group' as const, status: 'active' as const, name: 'Small group', created_at: '2026-10-01T00:00:00Z',
-  last_message_at: null, last_message_preview: null, unread_count: 0, pinned_message_id: null, last_read_seq: 0, next_message_seq: 1,
+  last_message_at: null, last_message_preview: null, ...unread(0), pinned_message_id: null, last_read_seq: 0, next_message_seq: 1,
   member_user_ids: ['user-1', 'other-owner', sharedGroupAgent.id],
 }
 

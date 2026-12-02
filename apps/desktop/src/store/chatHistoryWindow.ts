@@ -151,7 +151,10 @@ export class ChatHistoryWindow {
   update = (updater: MessageItem[] | ((previous: MessageItem[]) => MessageItem[])): void => {
     const previous = this.state
     const incoming = typeof updater === 'function' ? updater(previous.messages) : updater
-    const latestSeen = Math.max(previous.latestSeen, maxMainlineSeq(incoming))
+    // The newest message I saw is gone (deleted, or my history cleared) when the window held it and drops it: nothing
+    // newer was seen, so the newest left is the newest seen, not a "newer" row to fetch.
+    const tailGone = maxMainlineSeq(previous.messages) === previous.latestSeen && !incoming.some(row => row.seq === previous.latestSeen)
+    const latestSeen = Math.max(tailGone ? 0 : previous.latestSeen, maxMainlineSeq(incoming))
     if (this.followingTail && !previous.hasNewer && previous.loading !== 'older') {
       // A late heal can contain an old page disconnected from the established
       // range. Only explicit older navigation is allowed to extend its old end.

@@ -23,7 +23,7 @@ const teamHttpTransport: TeamTransport = async ({ endpoint, action, method, body
     if (value !== undefined) query.set(key, String(value))
   }
   const name = method === 'GET' ? `${endpoint}?${query}` : endpoint
-  const { data, error } = await dataClient.functions.invoke(name, {
+  const { data, error }: { data: unknown; error: Error | null } = await dataClient.functions.invoke(name, {
     method, signal: anySignal([...(signal ? [signal] : []), AbortSignal.timeout(30_000)]),
     ...(method === 'POST' ? { body: { action, ...body } } : {}),
     ...(authorization ? { headers: { Authorization: authorization } } : {}),

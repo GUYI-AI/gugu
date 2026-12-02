@@ -66,6 +66,6 @@ export function deviceScopeTrayDevices(
 ): MachineChoice[] {
   return [
     localMachineChoice(LOCAL_DEVICE_SCOPE, localLabel),
-    ...hosts.filter(({ device }) => !device.assistantHome).map(({ device, connection }) => machineChoiceFromHost(device, connection)),
+    ...hosts.filter(({ device }) => !device.cloudComputerHost).map(({ device, connection }) => machineChoiceFromHost(device, connection)),
   ];
 }

@@ -39,7 +39,7 @@ function noteOpened(itemId: string): void {
     if (await localFileRevision(itemId)) return
     const { error } = await chatDb.rpc('workspace_note_open', { p_item_id: itemId })
     if (error) throw new Error(error.message)
-  }).catch(error => log.warn({ itemId, error: String(error) }, 'the open was not kept for 最近打开'))
+  }).catch((error: unknown) => log.warn({ itemId, error: String(error) }, 'the open was not kept for 最近打开'))
 }
 
 /**
@@ -121,7 +121,7 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
       // The person asked this chat for it (an App's page beside it): a link still waiting on its host gives way (`noteAsk`).
       noteAsk(chatId ?? detail.chatId)
       asking.current += 1
-      void Promise.resolve(openResolved(detail, from ? { from } : {})).catch(error => setUnopened(String(error)))
+      void Promise.resolve(openResolved(detail, from ? { from } : {})).catch((error: unknown) => setUnopened(String(error)))
     },
     [chatId, resourceChatId, openResolved],
   )
@@ -163,9 +163,9 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
         const open = panelTabsOf(chatId).find((tab) => tab.item.itemId === itemId && tab.item.snapshot === snapshot)
         if (open) {
           openPanelItem(chatId, open.item, { ...(from ? { from } : {}), intent: 'navigate' })
-          void Promise.resolve(onShow?.(chatId, open.tabId)).catch(error => log.warn({ error: String(error) }, 'the open file could not be shown'))
+          void Promise.resolve(onShow?.(chatId, open.tabId)).catch((error: unknown) => log.warn({ error: String(error) }, 'the open file could not be shown'))
         } else void show(chatId, waitingItem(itemId, fileName || translateSessionMessage('task.loading'), waitId, message), { ...(message ? { message } : {}), ...(from ? { from } : {}), ...(intent ? { intent } : {}) })
-          .catch(error => log.warn({ error: String(error) }, 'the waiting page could not be shown'))
+          .catch((error: unknown) => log.warn({ error: String(error) }, 'the waiting page could not be shown'))
         return
       }
       if ('itemId' in ask) {
@@ -180,7 +180,7 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
           } else window.dispatchEvent(new CustomEvent<AppOpenWithDetail>(APP_OPEN_WITH_EVENT, { detail: ask.opener }))
         } else {
           asking.current += 1
-          void Promise.resolve(openResolved(ask.opener, from)).then(() => ask.receipt?.resolve(), error => { if (!ask.receipt) setUnopened(String(error)); ask.receipt?.reject(error) }).finally(() => { if (ask.receipt) receipts.current.delete(ask.receipt) })
+          void Promise.resolve(openResolved(ask.opener, from)).then(() => ask.receipt?.resolve(), (error: unknown) => { if (!ask.receipt) setUnopened(String(error)); ask.receipt?.reject(error) }).finally(() => { if (ask.receipt) receipts.current.delete(ask.receipt) })
         }
         return
       }
@@ -192,7 +192,7 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
       setUnopened(null)
       setAppFiles(null)
       if (ask.app === WORKSPACE_APP_ID) {
-        void Promise.resolve(show(chatId, folderItem(), from)).catch(error => setUnopened(String(error)))
+        void Promise.resolve(show(chatId, folderItem(), from)).catch((error: unknown) => setUnopened(String(error)))
         return
       }
       // Decided on what is installed here once known (❌ "no such page" while unknown).
@@ -207,13 +207,13 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
         const main = installed.mainTabOf(ask.app)
         const namesFile = (!ask.tab || page?.kind === main?.kind) && installed.isEnabled(ask.app) && installed.manifestFor(ask.app)?.contributes.tabs.some((tab) => tab.chatFile)
         if (page?.enabled && !namesFile) {
-          void Promise.resolve(show(chatId, { kind: page.kind, title: page.title }, from)).catch(error => setUnopened(String(error)))
+          void Promise.resolve(show(chatId, { kind: page.kind, title: page.title }, from)).catch((error: unknown) => setUnopened(String(error)))
           return
         }
         void appsHere!.appInChat({ chatId: resourceChatId ?? chatId, extensionId: ask.app }).then((result) => {
           if (!live || asked !== asking.current) return
           if (!result.success || !result.data) setUnopened(result.error || 'no answer')
-          else if ('open' in result.data) void Promise.resolve(openResolved(result.data.open, from)).catch(error => setUnopened(String(error)))
+          else if ('open' in result.data) void Promise.resolve(openResolved(result.data.open, from)).catch((error: unknown) => setUnopened(String(error)))
           // One opens; several, or none yet, are said in the same sheet — a click never comes to nothing.
           else if (result.data.files.length === 1) void openGroupFile(result.data.files[0]!.itemId, from)
           else setAppFiles({ chatId, from, appName: installed.appName(ask.app) ?? ask.app, files: result.data.files })
@@ -260,7 +260,7 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
           onCancel={() => setPrompt(null)}
           onPick={(candidate) => {
             setPrompt(null)
-            void Promise.resolve(show(prompt.chatId, { kind: candidate.tabKind, itemId: prompt.itemId, title: displayNameOf(prompt.name, candidate.suffix), fileName: prompt.name, typedName: prompt.typedName }, prompt)).catch(error => setUnopened(String(error)))
+            void Promise.resolve(show(prompt.chatId, { kind: candidate.tabKind, itemId: prompt.itemId, title: displayNameOf(prompt.name, candidate.suffix), fileName: prompt.name, typedName: prompt.typedName }, prompt)).catch((error: unknown) => setUnopened(String(error)))
           }}
         />
       ) : null}

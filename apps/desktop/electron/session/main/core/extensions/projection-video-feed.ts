@@ -11,6 +11,7 @@ import { ProjectionFrameAcks } from './projection-frame-acks';
 
 type Authority = ReturnType<ProjectionMediaAccess['open']>;
 type Connection = ReturnType<ExtensionProjections['connect']>;
+type ProjectionAbortSignal = Omit<AbortSignal, 'reason'> & { readonly reason: unknown };
 type Decoder = (frame: Readonly<ProjectionFrame>, signal: AbortSignal) => Promise<ProjectionPixelLease>;
 type CreateMedia = (size: { width: number; height: number }, signal: AbortSignal,
   onControl: (data: string) => void) => Promise<MediaProcess>;
@@ -24,7 +25,7 @@ export function projectionVideoFeed(resources: ExtensionProjections, authority: 
     authority.release();
     throw new Error('Projection media authority does not match its host context');
   }
-  const lifetime = new AbortController();
+  const lifetime: Omit<AbortController, 'signal'> & { readonly signal: ProjectionAbortSignal } = new AbortController();
   let decode: Decoder;
   let connection: Connection | undefined;
   let media: MediaProcess | undefined;
@@ -113,7 +114,7 @@ export function projectionVideoFeed(resources: ExtensionProjections, authority: 
   const lease: ProjectionSignalLease = {
     context: Object.freeze({ ...context }), sourceId: authority.sourceId, signal: lifetime.signal,
     async assertCurrent() { check(); },
-    async receive(data, signal) {
+    async receive(data, signal: ProjectionAbortSignal) {
       check(); signal.throwIfAborted();
       if (Buffer.byteLength(data) > 16 * 1024) throw new Error('Projection control is too large');
       const packet = projectionViewerPacket(JSON.parse(data));

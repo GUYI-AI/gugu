@@ -31,7 +31,7 @@ export class VaultDisk {
     let cursor = parsePath(path).root
     for (const part of path.slice(cursor.length).split(sep).filter(Boolean)) {
       cursor = join(cursor, part)
-      let info
+      let info: Awaited<ReturnType<typeof lstat>>
       try { info = await lstat(cursor); this.current() }
       catch (error) {
         if (!create || !absent(error)) throw error
@@ -90,7 +90,7 @@ export class VaultDisk {
       this.current()
       await this.syncDirectory(dirname(path))
     } catch (error) { throw diskError(error) }
-    finally { await unlink(temporary).catch(error => { if (!absent(error)) throw new VaultError('STORAGE_FAILED') }) }
+    finally { await unlink(temporary).catch((error: unknown) => { if (!absent(error)) throw new VaultError('STORAGE_FAILED') }) }
   }
   async remove(relative: string): Promise<void> {
     await this.ready(); this.current()
