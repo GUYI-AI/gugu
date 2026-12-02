@@ -8,9 +8,10 @@ export async function citeRecipientIds(chatId: string, text: string, senderId: s
   try {
     const itemIds = new Set([...text.matchAll(FILE_LINK_IN_TEXT)].flatMap(([href]) => parseGroupFileLink(href)?.itemId ?? []))
     const editors = await Promise.all([...itemIds].map(async (itemId) => {
-      const args = { p_item_id: itemId, p_as_user_id: senderId }
-      const itemRead = chatDb.rpc('workspace_get_as', args).select('created_by,updated_by').single<{ created_by: string | null; updated_by: string | null }>()
-      const versionsRead: PromiseLike<PostgrestSingleResponse<Array<{ made_by: string | null }> | null>> = chatDb.rpc('workspace_versions_as', args)
+      const itemRead = chatDb.rpc('workspace_get_as', { p_item_id: itemId, p_as_user_id: senderId })
+        .select('created_by,updated_by').single<{ created_by: string | null; updated_by: string | null }>()
+      const versionsRead: PromiseLike<PostgrestSingleResponse<Array<{ made_by: string | null }> | null>> =
+        chatDb.rpc('workspace_versions_as', { p_item_id: itemId, p_as_user_id: senderId })
       const [item, versions] = await Promise.all([itemRead, versionsRead])
       if (item.error) throw item.error
       if (versions.error) throw versions.error
