@@ -35,7 +35,7 @@ function install() {
     createSessionpagePtyHook, createEmdashPtySessionpageHook, createEmdashPtyChatStartupEnvelope,
     createEmdashPtySessionpageTeardown, relayTurnLifecycleEvent, ptySessionCallerContext,
     runLocalSessionAction, sessionSocialBridge, autonomyDebugLogger, console, process,
-    loadEmdashBridge: () => current.bridge,
+    loadEmdashBridge: () => current.bridge, reportMissingProject: console.error,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    const sessionTuiHostContext = createDesktopSessionTuiHostContext')

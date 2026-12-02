@@ -35,7 +35,9 @@ function setup() {
     const { outputText } = ts.transpileModule(`(async () => {\n${source.slice(start, end)}\n})()`, {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
     })
-    return runInNewContext(outputText, { ...maintenance, console })
+    return runInNewContext(outputText, {
+      ...maintenance, reapLog: console, retiredRunsLog: console, reportSettingsSweepError: console.error,
+    })
   }
   return {
     ...globals, reap, retired, stale, error, env,

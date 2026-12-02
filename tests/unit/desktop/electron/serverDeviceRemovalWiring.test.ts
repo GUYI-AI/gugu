@@ -11,7 +11,7 @@ function setup() {
   const setTimeout = vi.fn((_fn: () => void, _delay: number) => {})
   const globals = { killAccountTmuxServer, createLogger, process, setTimeout }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  expect(source).toContain('    serverDeviceRemovedHandler,')
+  expect(source).toMatch(/createDesktopServerAuth\(\{[^}]*\bserverDeviceRemovedHandler,/)
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/server/desktop-server-boot.ts', import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(helper, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },

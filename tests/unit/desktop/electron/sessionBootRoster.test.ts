@@ -27,7 +27,7 @@ function setup() {
   const globals = {
     registerExistingSessionpageAgents, unregisterForeignSessionpageAgents, bootOwnerWithin,
     kickInboxForAgent, listAgents, agentsForOwner, startSessionpageAgentRehydration,
-    createLogger: () => logger, console, process: { env }, emdash: { sessionBootTasks },
+    createLogger: () => logger, bootRosterLog: console, process: { env }, emdash: { sessionBootTasks },
     cacheString: (cache: Record<string, string>, key: string) => cache[key],
     SESSION_CACHE_KEY: 'session',
   }

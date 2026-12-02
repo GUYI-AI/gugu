@@ -12,11 +12,11 @@ function compile(source: string): string {
   }).outputText
 }
 
-function section(startMarker: string, endMarker: string): string {
-  const start = main.indexOf(startMarker)
-  const end = main.indexOf(endMarker, start)
+function section(startMarker: string, endMarker: string, source = main): string {
+  const start = source.indexOf(startMarker)
+  const end = source.indexOf(endMarker, start)
   if (start < 0 || end < 0) throw new Error(`Missing session dispatch wiring at ${startMarker}`)
-  return main.slice(start, end)
+  return source.slice(start, end)
 }
 
 type Action = (auth: unknown, context: unknown, action: unknown, signal: AbortSignal) => Promise<unknown>
@@ -43,7 +43,8 @@ function addressHost() {
   const createResolvePrefixes = runInNewContext(`${routeJs}\nexports.createResolvePrefixes`, {
     exports: {}, require: () => ({}),
   })
-  const resolvePrefixes = runInNewContext(compile(`${section('    const resolvePrefixes', '    const unifiedSessionMessage')}\nresolvePrefixes`), {
+  const sessionReady = readFileSync(new URL('sessionpage-ready-stages.ts', electron), 'utf8')
+  const resolvePrefixes = runInNewContext(compile(`${section('    const resolvePrefixes', '    const unifiedSessionMessage', sessionReady)}\nresolvePrefixes`), {
     createResolvePrefixes, crossMachine, emdash: { listLocalSessions },
   }) as (input: object, signal: AbortSignal) => Promise<unknown>
   return { resolvePrefixes, listLocalSessions, resolveIdPrefixes }

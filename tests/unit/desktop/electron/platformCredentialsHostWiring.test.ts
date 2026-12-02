@@ -9,7 +9,8 @@ function setup() {
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const { refresh: refreshPlatformCredentials,')
   const end = source.indexOf('// F33 渲染进程的协调器', start)
-  const bootBinding = source.split('\n').find(line => line.trimStart() === 'watchPlatformCredentialsBoot(emdashBoot)')
+  const sessionReady = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
+  const bootBinding = sessionReady.split('\n').find(line => line.trimStart() === 'watchPlatformCredentialsBoot(emdashBoot)')
   if (start < 0 || end < 0 || !bootBinding) throw new Error('Missing platform credential refresh wiring')
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}
     ;({ refreshPlatformCredentials, watchBoot: () => { ${bootBinding} } })
