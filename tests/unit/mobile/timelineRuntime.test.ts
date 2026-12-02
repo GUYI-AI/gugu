@@ -51,7 +51,9 @@ describe('a batch', () => {
     expect(applyBatch(ended, batch(3)).runtime).toBeNull()
   })
   it('replayed late does not bring an older reading back', () => {
-    const held = applyBatch(applySnapshot(emptyAgentWatchTimeline(), snapshot([])), batch(3, runtime()))
-    expect(applyBatch(held, batch(2, runtime({ lifecycle: 'working' }))).runtime).toEqual(runtime())
+    const working = runtime({ lifecycle: 'working' })
+    const held = applyBatch(applyBatch(applySnapshot(emptyAgentWatchTimeline(), snapshot([])), batch(2, working)), batch(3, runtime()))
+    expect(held.cursor?.seq).toBe(3)
+    expect(applyBatch(held, batch(2, working)).runtime).toEqual(runtime())
   })
 })
