@@ -80,21 +80,20 @@ describe('CI e2e/integration spec coverage', () => {
     const gateRun = workflow.jobs.gate.steps.map((step: { run?: string }) => step.run ?? '').join('\n')
 
     expect(workflow.on.pull_request).toEqual(null)
-    expect(job.if).toBeUndefined()
+    // Full runs only, decided at job level so an ordinary PR starts no runner; one local project, no matrix
+    // (共享那两片已摘出必过闸, owner 2026-08-12:4 天 9 次报红,真产品回归 0 次).
+    expect(job.if).toBe("needs.changes.outputs.full == 'true'")
+    expect(job.needs).toBe('changes')
     expect(job['continue-on-error']).toBeUndefined()
-    expect(job.strategy['fail-fast']).toBe(false)
-    // 共享那两片已摘出必过闸(owner 2026-08-12):4 天 9 次报红,真产品回归 0 次。
-    expect(job.strategy.matrix.include).toEqual([
-      { id: 'local', runtime: 'local', db_target: '', playwright_project: 'ci-local', shard_arg: '' },
-    ])
+    expect(job.strategy).toBeUndefined()
+    expect(job.env.GUGU_E2E_CI_PROJECT).toBe('local')
     expect(runSteps).toHaveLength(1)
-    expect(runSteps.every((step: { if?: unknown }) => step.if === "needs.changes.outputs.full == 'true'")).toBe(true)
+    expect(runSteps.every((step: { if?: unknown }) => step.if === undefined)).toBe(true)
     expect(runSteps.every((step: { 'continue-on-error'?: unknown }) => step['continue-on-error'] === undefined)).toBe(true)
-    expect(runSteps.every((step: { run: string }) => step.run.includes('--workers=1'))).toBe(true)
     expect(runSteps.map((step: { run: string }) => step.run)).toEqual([
-      'pnpm exec playwright test --project=${{ matrix.playwright_project }} ${{ matrix.shard_arg }} --workers=1',
+      'pnpm exec playwright test --project=ci-local --workers=1',
     ])
-    expect(artifactStep.if).toBe("${{ always() && needs.changes.outputs.full == 'true' }}")
+    expect(artifactStep.if).toBe('${{ always() }}')
     expect(artifactStep.with['if-no-files-found']).toBe('error')
     expect(workflow.jobs.gate.name).toBe('Typecheck, lint, and test')
     expect(workflow.jobs.gate.needs).toContain('web-smoke')
@@ -399,8 +398,15 @@ describe('CI e2e/integration spec coverage', () => {
     const label = `automatic executor ${repositoryExecutor.id}`
 
     expect(audit()).toEqual([])
-    expect(audit((workflow) => { runStep(workflow).if = "needs.changes.outputs.tests == 'true'" },
-      { ...repositoryExecutor, pullRequestScope: undefined })).toEqual([])
+    // Moved from the job's full-run guard to the per-PR tests guard, the executor must no longer declare full scope.
+    const everySourcePr = (workflow: Workflow) => {
+      delete workflow.jobs['web-smoke'].if
+      runStep(workflow).if = "needs.changes.outputs.tests == 'true'"
+    }
+    expect(audit(everySourcePr, { ...repositoryExecutor, pullRequestScope: undefined })).toEqual([])
+    expect(audit(everySourcePr)).toContain(
+      `${label} must declare "pullRequestScope": "full" exactly when its job or runner steps are guarded by needs.changes.outputs.full`,
+    )
 
     for (const guard of [
       "needs.changes.outputs.android == 'true'",

@@ -921,7 +921,6 @@ function foldSessionNotice(
     code: event.code,
     detail: event.detail,
     ...(event.effectiveValue !== undefined ? { effectiveValue: event.effectiveValue } : {}),
-    ...(event.previousValue !== undefined ? { previousValue: event.previousValue } : {}),
     ...(event.title !== undefined ? { title: event.title } : {}),
     ...(stampAt !== undefined ? { at: stampAt } : {}),
   };

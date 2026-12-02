@@ -7,7 +7,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { cn } from '@renderer/utils/utils';
 import { TerminalShellOptionLabel } from '@renderer/lib/components/terminal-shell-option-label';
-import { replica, useReplica } from '@/lib/replica';
+import { replica, useReplica, type Reading } from '@/lib/replica';
 import { Unknown } from '@/components/ui/Unknown';
 import { rpc } from '@renderer/lib/ipc';
 import type { AppSettings } from '@shared/core/app-settings';
@@ -117,14 +117,12 @@ const TerminalSettingsCard: React.FC = () => {
   );
 };
 
-const TerminalSettingsForm: React.FC<{ terminal: AppSettings['terminal']; api: AppSettingsKeyApi<'terminal'> }> = ({ terminal, api }) => {
-  const { update, isSaving: saving } = api;
-  const [pickerOpen, setPickerOpen] = useState<boolean>(false);
-  const [query, setQuery] = useState<string>('');
-  const fonts = useReplica(installedFonts, []);
-  const shells = useReplica(shellAvailability, []);
-  const { translate } = useSessionMessages();
-
+function useTerminalFontOptions(
+  fonts: Reading<string[]>,
+  fontFamily: string,
+  query: string,
+  translate: ReturnType<typeof useSessionMessages>['translate'],
+) {
   const defaultFontOption = useMemo<FontOption>(
     () => ({
       value: '',
@@ -132,12 +130,6 @@ const TerminalSettingsForm: React.FC<{ terminal: AppSettings['terminal']; api: A
     }),
     [translate]
   );
-
-  // 字体与字号可以没存过(schema 可选):那就是内置默认,不是「还没读到」。
-  const fontFamily = terminal.fontFamily ?? '';
-  const fontSize = terminal.fontSize ?? TERMINAL_FONT_SIZE_DEFAULT;
-  const { autoCopyOnSelection, macOptionIsMeta, defaultShell } = terminal;
-  const selectedShell = shells.state === 'value' ? shells.value.find((entry) => entry.id === defaultShell) ?? null : null;
 
   const groups = useMemo<FontGroup[]>(() => {
     const popularSet = new Set(POPULAR_FONTS.map((f) => f.toLowerCase()));
@@ -184,6 +176,66 @@ const TerminalSettingsForm: React.FC<{ terminal: AppSettings['terminal']; api: A
     }
     return { value: fontFamily, label: fontFamily };
   }, [defaultFontOption, fontFamily, groups]);
+
+  return { defaultFontOption, visibleGroups, selectedOption };
+}
+
+function renderTerminalFontSize(
+  fontSize: number,
+  saving: boolean,
+  applyFontSize: (size: number) => void,
+  translate: ReturnType<typeof useSessionMessages>['translate'],
+) {
+  return (
+    <SettingsRow
+      title={translate('terminal.fontSize')}
+      control={
+        <div className={cn('flex h-9 flex-shrink-0 items-center justify-between rounded-md border border-border bg-background px-1', CONTROL_COLUMN_WIDTH)}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            disabled={saving || fontSize <= TERMINAL_FONT_SIZE_MIN}
+            onClick={() => applyFontSize(fontSize - 1)}
+            aria-label={translate('terminal.fontSizeDecrease')}
+          >
+            <Minus />
+          </Button>
+          <div className="flex min-w-14 items-baseline justify-center gap-1 text-sm text-foreground tabular-nums">
+            <span>{fontSize}</span>
+            <span className="text-foreground-muted text-xs">px</span>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            disabled={saving || fontSize >= TERMINAL_FONT_SIZE_MAX}
+            onClick={() => applyFontSize(fontSize + 1)}
+            aria-label={translate('terminal.fontSizeIncrease')}
+          >
+            <Plus />
+          </Button>
+        </div>
+      }
+    />
+  );
+}
+
+const TerminalSettingsForm: React.FC<{ terminal: AppSettings['terminal']; api: AppSettingsKeyApi<'terminal'> }> = ({ terminal, api }) => {
+  const { update, isSaving: saving } = api;
+  const [pickerOpen, setPickerOpen] = useState<boolean>(false);
+  const [query, setQuery] = useState<string>('');
+  const fonts = useReplica(installedFonts, []);
+  const shells = useReplica(shellAvailability, []);
+  const { translate } = useSessionMessages();
+
+  // 字体与字号可以没存过(schema 可选):那就是内置默认,不是「还没读到」。
+  const fontFamily = terminal.fontFamily ?? '';
+  const fontSize = terminal.fontSize ?? TERMINAL_FONT_SIZE_DEFAULT;
+  const { autoCopyOnSelection, macOptionIsMeta, defaultShell } = terminal;
+  const selectedShell = shells.state === 'value' ? shells.value.find((entry) => entry.id === defaultShell) ?? null : null;
+
+  const { defaultFontOption, visibleGroups, selectedOption } = useTerminalFontOptions(fonts, fontFamily, query, translate);
 
   const applyFont = useCallback(
     (next: string) => {
@@ -365,37 +417,7 @@ const TerminalSettingsForm: React.FC<{ terminal: AppSettings['terminal']; api: A
           </div>
         }
       />
-      <SettingsRow
-        title={translate('terminal.fontSize')}
-        control={
-          <div className={cn('flex h-9 flex-shrink-0 items-center justify-between rounded-md border border-border bg-background px-1', CONTROL_COLUMN_WIDTH)}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              disabled={saving || fontSize <= TERMINAL_FONT_SIZE_MIN}
-              onClick={() => applyFontSize(fontSize - 1)}
-              aria-label={translate('terminal.fontSizeDecrease')}
-            >
-              <Minus />
-            </Button>
-            <div className="flex min-w-14 items-baseline justify-center gap-1 text-sm text-foreground tabular-nums">
-              <span>{fontSize}</span>
-              <span className="text-foreground-muted text-xs">px</span>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              disabled={saving || fontSize >= TERMINAL_FONT_SIZE_MAX}
-              onClick={() => applyFontSize(fontSize + 1)}
-              aria-label={translate('terminal.fontSizeIncrease')}
-            >
-              <Plus />
-            </Button>
-          </div>
-        }
-      />
+      {renderTerminalFontSize(fontSize, saving, applyFontSize, translate)}
       <SettingsRow
         title={translate('terminal.autoCopy')}
         control={
