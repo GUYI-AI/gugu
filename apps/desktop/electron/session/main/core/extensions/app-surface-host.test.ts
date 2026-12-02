@@ -23,7 +23,9 @@ vi.mock('electron', () => ({
 vi.mock('./extensions-root', () => ({ extensionsService: () => ({ get: () => ({ rootDir: '/synthetic', manifest: { apiVersion: 30 } }),
   isEnabled: () => true, hasCapability: () => true, grantedHosts: () => [] }) }));
 vi.mock('./extension-session', () => ({ configureExtensionSession: vi.fn() }));
-vi.mock('./bridge-preload-path', () => ({ resolveExtensionBridgePreload: () => '/synthetic/preload.cjs' }));
+vi.mock(import('../extension-pages/webview'), async (importOriginal) => ({
+  ...await importOriginal(), resolveExtensionBridgePreload: () => '/synthetic/preload.cjs',
+}));
 vi.mock('./projection-session', () => ({ projectionSessionProject: async () => 'project' }));
 vi.mock('../sessions/session-events', () => ({ sessionEvents: { on: vi.fn() } }));
 vi.mock('../projects/project-events', () => ({ projectEvents: { on: vi.fn() } }));

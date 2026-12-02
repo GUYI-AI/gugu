@@ -6,7 +6,7 @@ import { BACKGROUND_PAGE_ARG, EXTENSION_BRIDGE_EVENT_CHANNEL } from '@shared/ext
 import { serverExtensionBackground } from './server-extension-background';
 import { configureExtensionSession } from './extension-session';
 import { extensionsService } from './extensions-root';
-import { resolveExtensionBridgePreload } from './bridge-preload-path';
+import { resolveExtensionBridgePreload } from '../extension-pages/webview';
 import type { ExtensionBundle } from './extension-protocol';
 import { backgrounds } from './extension-background-registry';
 

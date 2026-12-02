@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { extensionPresentation, requireHost, setExtensionBridgeHost, type ExtensionBridgeHost } from './extension-bridge-host';
+import { extensionPresentation, requireHost, setExtensionBridgeHost, type ExtensionBridgeHost } from './bridge-host';
 
 const presentation = { locale: 'en-US', themeMode: 'dark' as const, fullscreen: false, windowFocused: true };
 const host = (): ExtensionBridgeHost => ({ deliver: vi.fn(), presentation: () => presentation, selfGuguNumber: () => null });
