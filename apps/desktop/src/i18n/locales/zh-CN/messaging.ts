@@ -870,6 +870,7 @@ export default {
     "agents_one": "{{count}} 个 Agent"
   },
   "conversationCard": {
+    "groupDetailsHint": "群公告、群成员",
     "rename": "改名",
     "notifications": "消息通知",
     "details": "详情"
