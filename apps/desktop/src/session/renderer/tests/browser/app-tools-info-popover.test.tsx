@@ -227,7 +227,7 @@ it('keeps the app instructions disclosure slots, keyboard toggle, and focus', as
 
   await userEvent.keyboard('{Enter}');
   await expect.element(trigger).toHaveAttribute('aria-expanded', 'false');
-  await until('instructions are hidden', () => !panel?.isConnected || panel.hidden);
+  await until('instructions are hidden', () => !panel?.isConnected || panel.hasAttribute('hidden'));
   expect(document.activeElement).toBe(button);
 });
 
