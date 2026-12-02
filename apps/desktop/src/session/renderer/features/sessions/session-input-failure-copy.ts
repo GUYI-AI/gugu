@@ -32,7 +32,7 @@ export function sessionStartFailureLine(
   translate: SessionTranslate,
 ): string {
   if (isCodexStartupFailure(error)) return sessionStartupFailureCopy(error, translate);
-  if (!failed.stage) return translate('taskError.startFailedRetry');
+  if (!failed.stage) return translate('sessionError.startFailedRetry');
   return failed.code
     ? translate('taskError.startFailedAtCode', { stage: failed.stage, code: failed.code })
     : translate('taskError.startFailedAt', { stage: failed.stage });
