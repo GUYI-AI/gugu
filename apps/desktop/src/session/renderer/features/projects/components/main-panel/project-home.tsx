@@ -103,16 +103,15 @@ export const ProjectSessionComposer = observer(function ProjectSessionComposer({
   return (
         <div className={sessionComposerDockBandClassName}>
         <div ref={boxRef} className={sessionComposerDockedWidthClassName} data-testid="project-home-composer">
-          {/* 项目群还没建好(项目块正在补建):先不摆框,❌ 建一个进不了群的 agent。 */}
-          {chatId ? (
-            <AgentCreationComposer
-              target={target}
-              draftKey={projectDraftKey(projectId)}
-              composer={{ placeholder, verb, taskChatId: chatId, birthChatId: chatId }}
-              onCreated={onSessionCreated}
-            />
-          ) : null}
-          {(isBootstrapping || !chatId) && (
+          <AgentCreationComposer
+            target={target}
+            draftKey={projectDraftKey(projectId)}
+            composer={{ placeholder, verb, taskChatId: chatId ?? undefined, birthChatId: chatId ?? undefined }}
+            // 项目群还没建好(项目块正在补建):框照摆,发送等它,❌ 建一个进不了群的 agent。
+            pending={!chatId}
+            onCreated={onSessionCreated}
+          />
+          {isBootstrapping && (
             <p className="mt-2 px-1 text-tiny text-foreground-passive">
               {translate('projects.home.connecting')}
             </p>

@@ -140,11 +140,13 @@ export function useAgentCreationTarget({ memoryKey, bound = [], initial, openFol
 export type AgentCreationTarget = ReturnType<typeof useAgentCreationTarget>;
 
 /** The computer and folder pickers in the composer's bare tray, over the composer itself. */
-export function AgentCreationComposer({ target, draftKey, composer, onCreated }: {
+export function AgentCreationComposer({ target, draftKey, composer, onCreated, pending = false }: {
   target: AgentCreationTarget;
   draftKey: string;
   composer?: ComposerExtras;
   onCreated?: (result: { projectId: string; sessionId: string }) => void;
+  /** Something this page still waits for (its group being made) holds the send, as a pending context does. */
+  pending?: boolean;
 }) {
   const { translate } = useSessionMessages();
   return (
@@ -157,6 +159,7 @@ export function AgentCreationComposer({ target, draftKey, composer, onCreated }:
           {...composer}
           draftKey={draftKey}
           {...target.composer}
+          isContextPending={pending || target.composer.isContextPending}
           onSessionCreated={(result) => {
             target.remember();
             onCreated?.(result);
