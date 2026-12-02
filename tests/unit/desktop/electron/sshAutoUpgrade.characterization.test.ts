@@ -81,6 +81,7 @@ describe('desktop upgrade observation', () => {
 })
 
 const prepared: DeviceCapabilities = {
+  terminals: [], runtimes: [],
   server_confirmed_restart: true, server_update: { state: 'ready', version: 'next' },
 }
 
