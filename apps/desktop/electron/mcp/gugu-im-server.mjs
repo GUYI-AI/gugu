@@ -2507,11 +2507,10 @@ async function replacementTarget(label, deps, chatId, file) {
   return item
 }
 
-/** What a next version says it replaces, for the server to check: the stamp the agent read the file at, or (an older link) the version. */
-const nextOf = (file) => ({ itemId: file.itemId, ...(file.stamp ? { expectedAt: file.stamp } : {}), ...(file.version !== undefined ? { expectedVersion: file.version } : {}) })
+/** What a next version says it replaces, for the server to check: the stamp the agent read the file at. */
+const nextOf = (file) => ({ itemId: file.itemId, expectedAt: file.stamp })
 /** The place/commit fields for that, as the attachments service takes them. */
-const nextFields = (next) => ({ item_id: next.itemId, ...(next.expectedAt ? { expected_updated_at: next.expectedAt } : {}),
-  ...(next.expectedVersion !== undefined ? { expected_version: next.expectedVersion } : {}) })
+const nextFields = (next) => ({ item_id: next.itemId, expected_updated_at: next.expectedAt })
 
 /**
  * @@@local-file-into-folder - A file on this computer on its way into a chat's folder: message_send's file_path and
@@ -2521,15 +2520,13 @@ const nextFields = (next) => ({ item_id: next.itemId, ...(next.expectedAt ? { ex
  */
 async function localFileIntoFolder(label, args, deps, chatId) {
   const folderFile = folderFileArg(args.file, label)
-  if (folderFile && folderFile.stamp === undefined && folderFile.version === undefined) {
-    throw new Error(`${label}: file_path as the next version of ${args.file} needs the link message_download_file gave (gugu-file://${folderFile.itemId}?stamp=…): it says which content you changed. Nothing was written.`)
+  // A next version names what it replaces by the stamp the file was read at (gugu-dev#1865). A version link names a
+  // snapshot, which never changes and is never written (owner 12-02): refused before anything is read or written.
+  if (folderFile && folderFile.stamp === undefined) {
+    const link = groupFileLink(folderFile.itemId)
+    throw new Error(`${label}: ${args.file} is not a link to change the file from${folderFile.version !== undefined ? ' (it names a version, which is never written)' : ''}. Nothing was written. Download it (message_download_file {file: "${link}"}), make your change on that copy, and put it back with the file link that gives.`)
   }
   const replacement = folderFile ? await replacementTarget(label, deps, chatId, folderFile) : null
-  // A live text file's edits move its stamp, never its version: a link naming only a version cannot say whether someone
-  // changed it since, so it would overwrite their edits unseen (gugu-dev#1865). Its stamp is one download away.
-  if (replacement?.kind === 'document' && folderFile.stamp === undefined) {
-    throw new Error(`${label}: ${args.file} names a version, and a live text file is replaced only from what you read of it now. Nothing was written. Download it again (message_download_file {file: "${groupFileLink(folderFile.itemId)}"}), make your change on that copy, and put it back with the file link that gives.`)
-  }
   // The next version of a live text file goes up as a document. A new file is kept on this device when it keeps what it
   // sends (publishHere, as a person's send from it is); only one it uploads may become a document (uploadedDocumentBytes).
   const documentBytes = replacement?.kind === 'document' ? await readUploadBytes(label, args, WORKSPACE_TEXT_MAX_BYTES) : null
