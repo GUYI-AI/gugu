@@ -204,7 +204,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
 
   // 行尾 hover 那个按钮与右键那一格是同一个动作、同一条确认、同一条主进程链路(archive-session-flow)。
   const archiveLabel = translate('session.archiveTaskTitle');
-  const requestArchive = () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ projectId, sessionId }));
+  const requestArchive = () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ sessionId }));
 
   // 置顶 = the row this task shows as in the left list (rowPinOf), the same state the tab and the chat list show.
   const pin = rowPinOf(sessionId, {

@@ -56,8 +56,8 @@ function stopAskingBeforeArchive(): void {
  *
  * fail-loud:每一条「归档没发生」的路径都要留下话,❌ 点了没反应。
  */
-export function archiveSessionNow(args: { projectId: string; sessionId: string; withChildren: boolean; removeSocialIdentity?: boolean }): void {
-  const { projectId, sessionId, withChildren, removeSocialIdentity = true } = args;
+export function archiveSessionNow(args: { sessionId: string; withChildren: boolean; removeSocialIdentity?: boolean }): void {
+  const { sessionId, withChildren, removeSocialIdentity = true } = args;
   const manager = sessionRegistry.get(sessionId);
   if (!manager) {
     log.error('[gugu-archive] 会话未挂载,无法归档', { sessionId });
@@ -120,8 +120,8 @@ async function undoArchive(archived: ArchivedSessionRef[]): Promise<void> {
   }
 }
 
-export function requestArchiveSession(args: { projectId: string; sessionId: string }): void {
-  const { projectId, sessionId } = args;
+export function requestArchiveSession(args: { sessionId: string }): void {
+  const { sessionId } = args;
   if (!sessionRegistry.get(sessionId)?.sessions.has(sessionId)) {
     log.error('[gugu-archive] 要归档的会话不在列表里', { sessionId });
     return;
@@ -132,7 +132,7 @@ export function requestArchiveSession(args: { projectId: string; sessionId: stri
 
   confirmArchive({
     childCount,
-    proceed: (withChildren, removeSocialIdentity) => archiveSessionNow({ projectId, sessionId, withChildren, removeSocialIdentity }),
+    proceed: (withChildren, removeSocialIdentity) => archiveSessionNow({ sessionId, withChildren, removeSocialIdentity }),
   });
 }
 

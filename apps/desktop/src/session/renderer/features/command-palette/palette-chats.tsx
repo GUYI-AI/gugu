@@ -12,7 +12,7 @@ export function useNameMatches(query: string, limit: number, enabled = true) {
   const summaries = useChatSummaries();
   const contacts = useContactSummaries();
   if (!enabled) return { chats: [], people: [] };
-  const chats = rankPaletteMatches([...summaries].filter(([id, chat]) => !!chat.name
+  const chats = rankPaletteMatches([...summaries].filter(([, chat]) => !!chat.name
     && (chat.kind === 'topic' || chat.kind === 'group')), query, ([, chat]) => [chat.name, chat.alias]).slice(0, limit);
   const named = new Map<string, { id: string; name: string }>(contacts.map(contact => [contact.id, contact]));
   for (const chat of summaries.values()) {

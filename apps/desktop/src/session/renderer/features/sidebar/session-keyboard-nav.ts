@@ -295,7 +295,7 @@ class SessionKeyboardNavStore {
       confirmArchive({
         childCount: 0,
         proceed: (_withChildren, removeSocialIdentity) => {
-          archiveSessionNow({ projectId: node.projectId, sessionId: node.sessionId, withChildren: false, removeSocialIdentity });
+          archiveSessionNow({ sessionId: node.sessionId, withChildren: false, removeSocialIdentity });
           // Then on to the next item of the list the user sees, as the old sidebar did. #2548 that is the one list's next row
           // (the one before it at the end), which the chat list opens as ⌘↓ does; no other row = the New task page.
           if (!openOneListNeighbour()) runInAction(() => appState.navigation.navigateTransient('new-session'));

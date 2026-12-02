@@ -11,6 +11,7 @@ import { useDevicesStore } from '@/store/devicesContext'
 import { rpc } from '@renderer/lib/ipc'
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store'
 import { DetailsGroupTitle, DetailsList, DetailsRow } from '../details/DetailsParts'
+import { IconButton } from '../ui/IconButton'
 import { Unknown } from '../ui/Unknown'
 
 /**
@@ -46,7 +47,8 @@ export const GroupFoldersSection = observer(function GroupFoldersSection({ chatI
     if (path) await mountFolder({ deviceId, chatId, path })
   })
   const remove = (mount: GroupMount) => run(() => unmountFolder({ deviceId: mount.deviceId, chatId, path: mount.path }))
-  const others = counts.state === 'value' ? counts.value.filter((count) => count.userId !== user?.id && count.folderCount > 0) : []
+  // Other members' counts are drawn once read; nothing is said about them before (no count is not "none").
+  const others = counts.state === 'value' ? counts.value.filter((count) => count.userId !== user?.id && count.folderCount > 0) : null
   return (
     <div data-testid="group-folders">
       <DetailsGroupTitle>{t('group.folders.title')}</DetailsGroupTitle>
@@ -56,13 +58,13 @@ export const GroupFoldersSection = observer(function GroupFoldersSection({ chatI
             <DetailsRow key={`${mount.deviceId}\u0000${mount.path}`} icon={<Folder />} label={label(mount.deviceId)} testId="group-folder-row"
               end={<span className="flex min-w-0 items-center gap-1">
                 <span className="min-w-0 truncate" title={mount.path}>{mount.path}</span>
-                {mobile ? null : <button type="button" aria-label={t('group.folders.remove')} disabled={busy} onClick={() => void remove(mount)}
-                  className="flex shrink-0 rounded p-0.5 hover:bg-row-hover"><X className="size-3.5" /></button>}
+                {mobile ? null : <IconButton size="sm" aria-label={t('group.folders.remove')} disabled={busy} onClick={() => void remove(mount)}
+                  className="shrink-0"><X /></IconButton>}
               </span>} />
           ))
           : <DetailsRow icon={<Folder />} label={t('group.folders.title')} end={mounts.state === 'error' ? t('group.folders.readFailed') : <Unknown className="w-[6ch]" />} />}
         {mounts.state === 'value' && mounts.value.length === 0 ? <DetailsRow icon={<Folder />} label={t('group.folders.none')} /> : null}
-        {others.map((count) => (
+        {others?.map((count) => (
           <DetailsRow key={count.userId} icon={<Folder />} label={identitiesById[count.userId]?.display_name ?? count.userId}
             end={t('group.folders.memberCount', { count: count.folderCount })} />
         ))}

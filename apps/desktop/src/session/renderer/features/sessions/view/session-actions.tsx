@@ -104,7 +104,7 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
           pin: () => pin.setPinned(!pin.pinned),
           'sidebar-pin': () => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin'),
           rename,
-          archive: () => requestArchiveSession({ projectId, sessionId }),
+          archive: () => requestArchiveSession({ sessionId }),
           fork: () => startSessionFork({ projectId, sessionId, navigate, translate }),
           'copy-id': () => void copySessionId(sessionId),
           reload: () => setPendingReload({ sessionId }),

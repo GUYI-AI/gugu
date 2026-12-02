@@ -184,7 +184,7 @@ function gitCommands(git: GitWorktree, repository: GitRepository, sessionPageSto
   ];
 }
 
-function archiveCommand(projectId: string, sessionData: SessionData, archiveTargetSessionId: () => string | undefined): AppCommand {
+function archiveCommand(sessionData: SessionData, archiveTargetSessionId: () => string | undefined): AppCommand {
   return {
     ...COMMANDS['task.archive'],
     // 它点名的是**当前打开的那条会话**(标签说「归档 Agent」)。没有打开任何会话时这一格灰掉 —— ❌ 让一个按键去归档一个它没点名的东西。
@@ -198,7 +198,7 @@ function archiveCommand(projectId: string, sessionData: SessionData, archiveTarg
       // 无条件 navigate('project') 会把人送进那个用户从没见过的项目主页。
       const sessionId = archiveTargetSessionId();
       if (!sessionId) return;
-      requestArchiveSession({ projectId, sessionId });
+      requestArchiveSession({ sessionId });
     },
   };
 }
@@ -294,7 +294,7 @@ export function createSessionCommandProvider(projectId: string, sessionId: strin
         ...workspaceCommands(projectId, sessionId, sessionView),
         ...browserCommands(browser),
         ...gitCommands(git, repository, sessionPageStore),
-        archiveCommand(projectId, sessionData, archiveTargetSessionId),
+        archiveCommand(sessionData, archiveTargetSessionId),
         ...focusAndPinCommands(projectId, sessionPageStore, sessionData),
         {
           ...COMMANDS['session.stageAll'],
