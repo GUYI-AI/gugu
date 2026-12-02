@@ -3,16 +3,21 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
-const names = ['deviceActionsRuntime', 'linkReaches', 'crossMachine', 'deviceActionCaller']
-const entry = new URL('../../../../apps/desktop/electron/main.ts', import.meta.url)
-const source = ts.createSourceFile('main.ts', readFileSync(entry, 'utf8'), ts.ScriptTarget.ESNext, true)
-const functions = source.statements.filter(statement =>
-  ts.isFunctionDeclaration(statement) && names.some(name => name === statement.name?.text))
-if (functions.length !== names.length) throw new Error('Missing desktop cross-machine port declarations')
-const { outputText } = ts.transpileModule(
-  functions.map(statement => statement.getText(source)).join('\n') + `\n({ ${names.join(', ')} })`,
-  { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
-)
+const directory = new URL('../../../../apps/desktop/electron/', import.meta.url)
+const entry = ts.createSourceFile('main.ts', readFileSync(new URL('main.ts', directory), 'utf8'), ts.ScriptTarget.ESNext, true)
+const bindings = entry.statements.find(statement => ts.isVariableStatement(statement) &&
+  statement.declarationList.declarations.some(declaration => declaration.initializer &&
+    ts.isCallExpression(declaration.initializer) &&
+    declaration.initializer.expression.getText(entry) === 'createDesktopCrossMachinePorts'))
+const file = new URL('desktop-cross-machine-ports.ts', directory)
+const source = ts.createSourceFile('desktop-cross-machine-ports.ts', readFileSync(file, 'utf8'), ts.ScriptTarget.ESNext, true)
+const factory = source.statements.find(statement =>
+  ts.isFunctionDeclaration(statement) && statement.name?.text === 'createDesktopCrossMachinePorts')
+if (!bindings || !factory) throw new Error('Missing desktop cross-machine ports')
+const { outputText } = ts.transpileModule([
+  factory.getText(source), bindings.getText(entry),
+  ';({ deviceActionsRuntime, peekDeviceActionsRuntime, linkReaches, crossMachine, deviceActionCaller })',
+].join('\n'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
 
 type Runtime = { label: string }
 type Requester = { id: string }
@@ -23,7 +28,7 @@ function setup() {
   const runtime = { label: 'runtime' }
   const globals = {
     SERVER_MODE: true,
-    deviceActionsRuntimeInstance: null as Runtime | null,
+    exports: {},
     deviceRuntimeHost: undefined as object | undefined,
     crossMachineRequester: null as Requester | null,
     emdashBridge: null as object | null,
@@ -65,6 +70,7 @@ function setup() {
 
   const ports: {
     deviceActionsRuntime(): Runtime
+    peekDeviceActionsRuntime(): Runtime | null
     linkReaches(id: string): Promise<boolean>
     crossMachine(): object
     deviceActionCaller(): object
@@ -75,9 +81,11 @@ function setup() {
 describe('desktop cross-machine and action ports', () => {
   it('leaves the runtime lazy, caches the builder result, and reads the current device host', async () => {
     const { globals, ports, runtime } = setup()
+    expect(ports.peekDeviceActionsRuntime()).toBeNull()
     expect(globals.buildDeviceActionsRuntime).not.toHaveBeenCalled()
     expect(ports.deviceActionsRuntime()).toBe(runtime)
     expect(ports.deviceActionsRuntime()).toBe(runtime)
+    expect(ports.peekDeviceActionsRuntime()).toBe(runtime)
     expect(globals.buildDeviceActionsRuntime).toHaveBeenCalledOnce()
     const [[wiring]] = globals.buildDeviceActionsRuntime.mock.calls
     expect(wiring.SERVER_MODE).toBe(true)

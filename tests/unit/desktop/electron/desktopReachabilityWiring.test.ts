@@ -10,13 +10,6 @@ function setup(hasStore = true) {
   const findSshMachine = vi.fn<(_rows: unknown, _device: string, _owner: string) => object | null>(() => null)
   const linkMachine = vi.fn<(_id: string) => object | null>(() => null)
   const globals = { sshMachineStore, requireAuth, findSshMachine, tunnelMachines: { linkMachine } }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('function linkReaches(')
-  const end = source.indexOf('// The cross-machine requester', start)
-  if (start < 0 || end < 0) throw new Error('Missing device link routing')
-  const { outputText } = ts.transpileModule(`${source.slice(start, end)}\nlinkReaches`, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-  })
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/cross-machine-host.ts', import.meta.url), 'utf8')
   const { outputText: helperJs } = ts.transpileModule(helper, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
@@ -24,7 +17,16 @@ function setup(hasStore = true) {
   const linkReachesDevice = runInNewContext(`${helperJs}\nexports.linkReachesDevice`, {
     exports: {}, require: () => globals,
   })
-  const linkReaches = runInNewContext(outputText, { ...globals, linkReachesDevice }) as (device: string) => Promise<boolean>
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/desktop-cross-machine-ports.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const linkReaches: (device: string) => Promise<boolean> = runInNewContext(`${outputText}
+exports.createDesktopCrossMachinePorts({
+  readReachability: () => ({ requireAuth, findSshMachine, sshMachineStore: () => sshMachineStore, tunnelMachines: () => tunnelMachines }),
+}).linkReaches`, {
+    ...globals, exports: {}, require: () => ({ linkReachesDevice }),
+  })
   return { linkReaches, ...globals, entries, linkMachine }
 }
 

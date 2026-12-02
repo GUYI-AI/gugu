@@ -72,6 +72,7 @@ function setup() {
     setLocalSessionActionDispatcher: vi.fn(),
     primaryGuguMcpHost: null as object | null,
     deviceActionsRuntimeInstance: null as object | null,
+    peekDeviceActionsRuntime: (): object | null => globals.deviceActionsRuntimeInstance,
     closeTunnelMachines: vi.fn(),
     serverTunnelHost: { currentEndpoint: vi.fn() },
     sessionpageLocalSessionSource: null as object | null,

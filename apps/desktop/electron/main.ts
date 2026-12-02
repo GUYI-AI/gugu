@@ -54,11 +54,9 @@ import type { RuntimeAuthProvider } from '@gugu/core'
 import './device-free-credits' // load order only: used by ./device-free-credits-host
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
 import './device-actions/runtime' // load order only: used by ./device-actions-runtime-host
-import type { DeviceActionsRuntime } from './device-actions/runtime'
 import './device-actions/screen-capture' // load order only: used by ./device-actions-runtime-host
 import './native-appearance' // load order only: used by ./desktop-host-presentation
 import '@gugu/core/cloud/deviceActionCaller' // load order only: used by ./cross-machine-host
-import type { DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
 import {
   createLogger,
   currentLogFile,
@@ -251,8 +249,7 @@ import type { registerSshLinkIpc } from './server/ssh-link-ipc'
 import './device-rpc-requester' // load order only: used by ./cross-machine-host
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import './cross-machine-sessions' // load order only: used by ./cross-machine-host
-import type { CrossMachineSessions } from './cross-machine-sessions'
-import { linkReachesDevice, sharedCrossMachineSessions, sharedDeviceActionCaller } from './cross-machine-host'
+import './cross-machine-host' // load order only: used by ./desktop-cross-machine-ports
 import './activity-summary-query' // load order only: used by ./local-session-actions
 import {
   createSshMachineStore,
@@ -321,7 +318,8 @@ import './sessionpage/boot-roster' // load order only: used by ./sessionpage-rea
 import './sessionpage-boot-continuation' // load order only: used by ./sessionpage-ready-stages
 import './session-test-hooks' // load order only: used by ./sessionpage-ready-stages
 import './session-message-routing' // load order only: used by ./sessionpage-ready-stages
-import { buildDeviceActionsRuntime } from './device-actions-runtime-host'
+import './device-actions-runtime-host' // load order only: used by ./desktop-cross-machine-ports
+import { createDesktopCrossMachinePorts } from './desktop-cross-machine-ports'
 import { createDesktopClosureV2Host, createAccountClosureV2Recovery, createDesktopClosureAuthMutation } from './account-closure-host'
 import { createDesktopNotificationGate, createNativeAppNotifications } from './app-notification-host'
 import { createDesktopNotificationPorts } from './notification-host-ports'
@@ -635,18 +633,27 @@ const { ensureServerTunnelEndpoint, tunnelRpcHandlers } = serverTunnelHost
  * #7199 第二步:这台电脑能被调用的动作(授权、Mac 动作、被调用方的收发)。一个进程一份,第一次用到时装。
  * 授权一变就立刻跑一轮心跳,把新的动作清单登记上去(❌ 等下一个 30 秒)。
  */
-let deviceActionsRuntimeInstance: DeviceActionsRuntime | null = null
-installResourceMonitorHost(() => deviceActionsRuntimeInstance)
-
-function deviceActionsRuntime(): DeviceActionsRuntime {
-  if (deviceActionsRuntimeInstance) return deviceActionsRuntimeInstance
-  return buildDeviceActionsRuntime({
+const { deviceActionsRuntime, peekDeviceActionsRuntime, linkReaches, crossMachine, deviceActionCaller } = createDesktopCrossMachinePorts({
+  runtime: {
     localDeviceId: () => localDeviceId(),
     deviceRuntimeHost: () => deviceRuntimeHost,
     SERVER_MODE,
-    setDeviceActionsRuntimeInstance: (runtime) => { deviceActionsRuntimeInstance = runtime },
-  })
-}
+  },
+  readReachability: () => ({
+    requireAuth, findSshMachine, sshMachineStore: () => sshMachineStore, tunnelMachines: () => tunnelMachines,
+  }),
+  readSessions: () => ({
+    requireAuth, localDeviceId, loadEmdashBridge, cloudComputerClient,
+    sshLinks: () => sshLinks,
+    emdashBridge: () => emdashBridge,
+    setCrossMachineRequester: (requester) => { crossMachineRequester = requester },
+  }),
+  readCaller: () => ({
+    desktopAuthProvider, localDeviceId,
+    crossMachineRequester: () => crossMachineRequester,
+  }),
+})
+installResourceMonitorHost(peekDeviceActionsRuntime)
 
 const claimFreeCreditsForOwner = registerDeviceFreeCreditsHost(() => authProvider)
 
@@ -997,7 +1004,7 @@ const stopDesktopOwnedResources = createDesktopOwnedResourceStopper(() => ({
   setLocalSessionActionDispatcher,
   primaryGuguMcpHost: () => primaryGuguMcpHost,
   setPrimaryGuguMcpHost: (value) => { primaryGuguMcpHost = value },
-  deviceActionsRuntimeInstance: () => deviceActionsRuntimeInstance,
+  deviceActionsRuntimeInstance: peekDeviceActionsRuntime,
   closeTunnelMachines: () => closeTunnelMachines,
   tunnelEndpoint: serverTunnelHost.currentEndpoint,
   sessionpageLocalSessionSource: () => sessionpageLocalSessionSource,
@@ -1105,31 +1112,6 @@ let sessionpagePlatformRecoveryHooks: SessionpagePlatformHooks | null = null
 let emdashBridgeModule: EmdashBridgeModule | null = null
 const { run: runLocalSessionAction, set: setLocalSessionActionDispatcher } = createLocalSessionActionPort()
 let crossMachineRequester: ReturnType<typeof createDeviceRpcRequester> | null = null
-
-// Agent native actions, built on first use and kept: ./cross-machine-host.
-function deviceActionCaller(): DeviceActionCaller {
-  return sharedDeviceActionCaller({
-    crossMachine, desktopAuthProvider, localDeviceId, deviceActionsRuntime,
-    crossMachineRequester: () => crossMachineRequester,
-  })
-}
-
-
-function linkReaches(deviceId: string): Promise<boolean> {
-  return linkReachesDevice(deviceId, {
-    requireAuth, findSshMachine, sshMachineStore: () => sshMachineStore, tunnelMachines: () => tunnelMachines,
-  })
-}
-
-// The cross-machine requester and sessions, built on first use and kept: ./cross-machine-host.
-function crossMachine(): CrossMachineSessions {
-  return sharedCrossMachineSessions({
-    requireAuth, linkReaches, localDeviceId, loadEmdashBridge, cloudComputerClient,
-    sshLinks: () => sshLinks,
-    emdashBridge: () => emdashBridge,
-    setCrossMachineRequester: (requester) => { crossMachineRequester = requester },
-  })
-}
 
 const inheritedOwnerTimeZone = ownerTimeZoneFromEnvironment()
 if (inheritedOwnerTimeZone) applyOwnerTimeZoneContext(inheritedOwnerTimeZone)
