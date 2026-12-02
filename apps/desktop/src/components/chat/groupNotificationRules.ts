@@ -27,7 +27,7 @@ async function readGroupNotificationRules(chatId: string): Promise<GroupNotifica
   if (kind !== 'topic' || !sourceId) return { creatorId, levels, joinOnMention: [] }
   const source: PostgrestSingleResponse<{ user_id: string }[]> = await chatDb.from('chat_members').select('user_id').eq('chat_id', sourceId)
   if (source.error) throw source.error
-  return { creatorId, levels, joinOnMention: source.data.filter(row => !Object.hasOwn(levels, row.user_id)).map(row => row.user_id) }
+  return { creatorId, levels, joinOnMention: (source.data ?? []).filter(row => !Object.hasOwn(levels, row.user_id)).map(row => row.user_id) }
 }
 
 const groupNotificationRules = replica({ name: 'groupNotificationRules', scope: 'account',
