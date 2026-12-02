@@ -26,11 +26,9 @@ async function call(input: Record<string, unknown>): Promise<unknown> {
     const raw = (result.error as { context?: Response }).context
     response = raw ? await raw.json().catch(() => null) : null
   }
-  if (!response || response.ok !== true) {
-    throw new AccountMigrationError(typeof response?.error?.message === 'string' ? response.error.message : 'unavailable',
-      typeof response?.error?.code === 'string' ? response.error.code : undefined)
-  }
-  return response.data
+  if (response?.ok === true) return response.data
+  const { message, code } = response?.error ?? {}
+  throw new AccountMigrationError(typeof message === 'string' ? message : 'unavailable', typeof code === 'string' ? code : undefined)
 }
 const object = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new AccountMigrationError('invalidResponse')
