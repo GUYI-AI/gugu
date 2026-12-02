@@ -68,6 +68,7 @@ async function login(
   args: string[], lines: string[] = [],
   rest?: (request: Request) => Promise<Response>,
   poll?: (request: Request) => Promise<Response>,
+  settle: (result: Promise<number>) => Promise<number> = result => result,
 ) {
   process.env.GUGU_SUPABASE_URL = 'https://db.example.test'
   process.env.GUGU_SUPABASE_ANON_KEY = 'anon'
@@ -84,7 +85,7 @@ async function login(
     throw new Error(`Unexpected HTTP request to ${path}`)
   }))
   const { runServerLogin } = await import('../../../../apps/desktop/electron/server/server-login')
-  return runServerLogin(line => lines.push(line), args)
+  return settle(runServerLogin(line => lines.push(line), args))
 }
 
 const adoptionMarker = '2026-11-28T00:00:00Z'
@@ -189,8 +190,15 @@ describe('#6264 gugu-server login --grant-stdin --name', () => {
 })
 
 describe('gugu-server login --name(链接 + 短码那条路)', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
+  afterEach(() => { vi.useRealTimers() })
+  const tunnelLogin = (args: string[], lines?: string[]) => login(args, lines, undefined, undefined, async result => {
+    await vi.runAllTimersAsync()
+    return result
+  })
+
   it('renames the reserved device before publishing the session, regardless of its old label', async () => {
-    expect(await login(['--name', ' Research runner '])).toBe(0)
+    expect(await tunnelLogin(['--name', ' Research runner '])).toBe(0)
     expect(layout.writeServerConnectVia).toHaveBeenCalledWith(layout.dataDir, 'tunnel', { name: 'Research runner' })
     expect(devices.renameDevice).toHaveBeenCalledWith(expect.anything(), 'dev-1', 'Research runner')
     expect(devices.renameDevice).toHaveBeenCalledBefore(writeStoredServerSession)
@@ -202,7 +210,7 @@ describe('gugu-server login --name(链接 + 短码那条路)', () => {
   ] as const)('reports %s failure and leaves login retryable', async (operation, message) => {
     devices[operation].mockRejectedValueOnce(new Error('device write refused'))
     const lines: string[] = []
-    expect(await login(['--name', 'Research runner'], lines)).toBe(1)
+    expect(await tunnelLogin(['--name', 'Research runner'], lines)).toBe(1)
     expect(lines.at(-1)).toContain(message)
     if (operation === 'resolveLocalDeviceId') expect(devices.renameDevice).not.toHaveBeenCalled()
     expect(writeStoredServerSession).not.toHaveBeenCalled()
@@ -210,7 +218,7 @@ describe('gugu-server login --name(链接 + 短码那条路)', () => {
   })
 
   it('leaves naming to the server heartbeat when no name is supplied', async () => {
-    expect(await login([])).toBe(0)
+    expect(await tunnelLogin([])).toBe(0)
     expect(layout.writeServerConnectVia).toHaveBeenCalledWith(layout.dataDir, 'tunnel', { name: null })
     expect(devices.resolveLocalDeviceId).not.toHaveBeenCalled()
     expect(devices.renameDevice).not.toHaveBeenCalled()
@@ -222,7 +230,7 @@ describe('gugu-server login --name(链接 + 短码那条路)', () => {
     { kind: 'followed by an option', args: ['--name', '--json'] },
   ])('rejects a name that is $kind before requesting authorization', async ({ args }) => {
     const lines: string[] = []
-    expect(await login(args, lines)).toBe(2)
+    expect(await tunnelLogin(args, lines)).toBe(2)
     expect(lines).toEqual(['请在 --name 后填写设备名。以 -- 开头的参数用于命令选项。'])
     expect(fetch).not.toHaveBeenCalled()
   })
@@ -231,7 +239,7 @@ describe('gugu-server login --name(链接 + 短码那条路)', () => {
     { kind: 'Unicode', name: '研究节点🌿' },
     { kind: '4096-character', name: 'a'.repeat(4096) },
   ])('passes a $kind name through to the rename RPC without truncation', async ({ name }) => {
-    expect(await login(['--name', name])).toBe(0)
+    expect(await tunnelLogin(['--name', name])).toBe(0)
     expect(devices.renameDevice).toHaveBeenCalledWith(expect.anything(), 'dev-1', name)
   })
 })

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { AgentAuthContext } from '@gugu/session-core/agents/plugins';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fixtureExecutable } from '../../../../../../tests/support/fixtureExecutable';
 import { readAntigravityPlan, readAntigravityUsage, windowsFromAgyUsage } from './subscription';
 import { bindAgyTierObservation, tierNameFromAcpResponse } from './acp-tier';
 import { antigravityCliAuthStatus, execAntigravityCli } from './auth';
@@ -14,12 +15,11 @@ async function fixture(tier: unknown, authRequired = false) {
   const root = await mkdtemp(join(tmpdir(), 'agy-tier-test-'));
   roots.push(root);
   const cli = join(root, process.platform === 'win32' ? 'agy.cmd' : 'agy');
-  const script = process.platform === 'win32' ? join(root, 'fake-agy.cjs') : cli;
   const transcript = join(root, 'requests.jsonl');
   const home = join(root, '.gemini');
   await mkdir(join(home, 'antigravity-cli', 'conversations'), { recursive: true });
   await writeFile(join(home, 'antigravity-cli', 'conversations', 'preserved.db'), 'existing history');
-  await writeFile(script, `#!/usr/bin/env node
+  const body = `#!/usr/bin/env node
 const fs = require('node:fs');
 const path = require('node:path');
 const rl = require('node:readline').createInterface({ input: process.stdin });
@@ -42,8 +42,14 @@ rl.on('line', line => {
     : { sessionId: 'fixture-session', _meta: { antigravity: { tier: ${JSON.stringify(tier)} } } };
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }) + '\\n');
 });
-`, { mode: 0o755 });
-  if (process.platform === 'win32') await writeFile(cli, `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`);
+`;
+  if (process.platform === 'win32') {
+    const script = join(root, 'fake-agy.cjs');
+    await writeFile(script, body, { mode: 0o755 });
+    await writeFile(cli, `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`);
+  } else {
+    fixtureExecutable(cli, body);
+  }
   const ctx = {
     cli,
     env: { ...process.env, SSH_CONNECTION: '', HOME: root, GEMINI_HOME: home },
