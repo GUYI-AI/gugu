@@ -21,6 +21,7 @@ export type TraceEvent = {
   ph?: string; pid?: number; tid?: number; ts?: number; dur?: number; name?: string;
   args?: { name?: string; elementCount?: number; data?: { startTime?: number; cpuProfile?: { nodes?: ProfileNode[]; samples?: number[] }; timeDeltas?: number[] } };
 };
+const totalDuration = (events: TraceEvent[]) => events.reduce((total, event) => total + (event.dur ?? 0), 0);
 
 /**
  * Remove traces left by older versions, which recorded to this private folder before deleting the raw files.
@@ -54,8 +55,7 @@ export function summarizeTrace(events: readonly TraceEvent[], pids: ReadonlySet<
     if (e.name === 'Profile') { clock.set(e.pid!, data?.startTime ?? 0); continue; }
     for (const node of data?.cpuProfile?.nodes ?? []) nodes.set(`${e.pid}:${node.id}`, node);
     let t = clock.get(e.pid!) ?? 0;
-    const ids = data?.cpuProfile?.samples ?? [];
-    ids.forEach((id, i) => {
+    data?.cpuProfile?.samples?.forEach((id, i) => {
       t += data?.timeDeltas?.[i] ?? 0;
       const stack: CallFrame[] = [];
       for (let n = nodes.get(`${e.pid}:${id}`); n; n = n.parent === undefined ? undefined : nodes.get(`${e.pid}:${n.parent}`)) stack.push(n.callFrame);
@@ -67,7 +67,7 @@ export function summarizeTrace(events: readonly TraceEvent[], pids: ReadonlySet<
   const sessions: ResourceCaptureTask[] = tops.filter((t) => (t.dur ?? 0) >= LONG_TASK_MS * 1000).map((session) => {
     const end = session.ts! + session.dur!;
     const inside = onMain.filter((e) => e.ts! >= session.ts! && e.ts! < end);
-    const sum = (name: string) => inside.filter((e) => e.name === name).reduce((a, e) => a + (e.dur ?? 0), 0);
+    const style = inside.filter((e) => e.name === 'UpdateLayoutTree');
     const anchors = new Map<string, number>();
     let script = 0;
     const own = samples.filter((s) => s.ts >= session.ts! && s.ts < end);
@@ -81,17 +81,16 @@ export function summarizeTrace(events: readonly TraceEvent[], pids: ReadonlySet<
     });
     return {
       ms: ms(session.dur!),
-      styleMs: ms(sum('UpdateLayoutTree')),
-      styleElements: Math.max(0, ...inside.filter((e) => e.name === 'UpdateLayoutTree').map((e) => e.args?.elementCount ?? 0)),
-      layoutMs: ms(sum('Layout')),
+      styleMs: ms(totalDuration(style)),
+      styleElements: Math.max(0, ...style.map((e) => e.args?.elementCount ?? 0)),
+      layoutMs: ms(totalDuration(inside.filter((e) => e.name === 'Layout'))),
       scriptMs: ms(script),
       top: [...anchors].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([frame, us]) => ({ frame, ms: ms(us) })),
     };
   });
-  const busy = tops.reduce((a, t) => a + (t.dur ?? 0), 0);
   return {
     seconds,
-    mainThreadBusyMs: ms(busy),
+    mainThreadBusyMs: ms(totalDuration(tops)),
     longTasks: sessions.length,
     longTaskMs: Math.round(sessions.reduce((a, t) => a + t.ms, 0) * 10) / 10,
     sessions: sessions.sort((a, b) => b.ms - a.ms).slice(0, 10),
