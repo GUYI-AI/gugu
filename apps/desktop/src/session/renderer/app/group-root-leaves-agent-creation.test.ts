@@ -12,7 +12,6 @@ import '@renderer/lib/stores/app-state';
 
 vi.mock('@/lib/replica', async (original) => ({ ...(await original<typeof import('@/lib/replica')>()), replicaAccount: () => ({ id: 'me', live: true }) }));
 
-const creating = { name: 'Planning', joinable: true, inGroup: true };
 
 describe('the group itself is its timeline', () => {
   afterEach(() => {
@@ -23,7 +22,7 @@ describe('the group itself is its timeline', () => {
 
   it('going back to the group while creating an agent in it leaves the creation; typed words go back to the group composer', () => {
     showGroupOnScreen('g1');
-    setComposerVerb('g1', 'task', '', creating);
+    setComposerVerb('g1', 'task', '');
     composerDrafts.set(sessionDispatchDraftKey('g1'), 'look at the failing test');
     // The group is already the screen: nothing in the layout changes, the timeline must still come back.
     navigateToGroupRoot('g1');
@@ -33,14 +32,14 @@ describe('the group itself is its timeline', () => {
   });
 
   it('showing the group for creation keeps the creation open', () => {
-    setComposerVerb('g1', 'task', '', creating);
+    setComposerVerb('g1', 'task', '');
     showGroupOnScreen('g1');
     expect(readComposerVerb('g1')).toBe('task');
   });
 
   it("clicking the open group's own row again is the same way back: creation is left", () => {
     showGroupOnScreen('g1');
-    setComposerVerb('g1', 'task', '', creating);
+    setComposerVerb('g1', 'task', '');
     returnToChatOnScreen('g1');
     expect(readComposerVerb('g1')).toBeNull();
   });

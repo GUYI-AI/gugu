@@ -41,7 +41,7 @@ export const GroupFolderHeader = observer(function GroupFolderHeader({ chat, nam
     if (!deviceId) return
     selectGroupCreationFolder(chat.id, { deviceId, projectId: folder.projectId, workspaceId: folder.workspaceId, path: folder.path })
     if (mobile) window.dispatchEvent(new CustomEvent(UI_EVENTS.createAgentInGroup, { detail: { chatId: chat.id } }))
-    else setComposerVerb(chat.id, 'task', undefined, { name: shownName, joinable: true, inGroup: true })
+    else setComposerVerb(chat.id, 'task')
     onClose()
   }
   const header = {

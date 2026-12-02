@@ -1431,8 +1431,6 @@ const enUSCoreMessages = {
     'The create context (device / project defaults) could not be read. Reopen the draft; if it keeps happening, the host has not loaded the create-context bridge.',
   'newAgent.projectsUnavailable':
     'The project list on the selected device could not be read. Cross-device project lists are not supported yet. Local projects are not shown in their place.',
-  'newAgent.birthGroupHint': 'Joins this group once created',
-  'newAgent.birthGroup': 'Joins: {name}',
   'groupAgent.title': 'Create an Agent in this group',
   'groupAgent.description': 'Say what it should do and send to get it started. Everyone in this group can see it.',
   'groupAgent.placeholder': 'Say what it should do',
@@ -1457,7 +1455,6 @@ const enUSCoreMessages = {
   'sessionDispatch.agent': 'New agent',
   'sessionDispatch.cancel': 'Back to messages',
   'sessionDispatch.placeholder': 'What should {agent} do?',
-  'sessionDispatch.placeholderAgent': 'What should the new agent do?',
   'sessionDispatch.projectMemoryFailed': 'Could not read the project this chat used last. Try again to pick up where you left off.',
 } as const;
 
@@ -2781,8 +2778,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
     '无法读取创建上下文（设备/项目默认值）。请重新打开创建草稿；若持续出现，说明宿主未加载创建上下文桥。',
   'newAgent.projectsUnavailable':
     '无法读取所选设备上的项目列表。尚不支持跨设备项目列表；此处不会以本机项目代替显示。',
-  'newAgent.birthGroupHint': '创建后加入此群',
-  'newAgent.birthGroup': '加入：{name}',
   'groupAgent.title': '在这个群里创建 Agent',
   'groupAgent.description': '说说要它做什么，发出去它就开始干活。群里的人都能看到它。',
   'groupAgent.placeholder': '说说要它做什么',
@@ -2807,7 +2802,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'sessionDispatch.agent': '新建 Agent',
   'sessionDispatch.cancel': '返回消息',
   'sessionDispatch.placeholder': '{agent} 要做什么？',
-  'sessionDispatch.placeholderAgent': '新 Agent 要做什么？',
   'sessionDispatch.projectMemoryFailed': '无法读取此对话上次使用的项目，请重试。',
 };
 

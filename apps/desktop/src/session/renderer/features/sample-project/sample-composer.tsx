@@ -33,7 +33,7 @@ import { whenGroupRowShown } from './sample-group-row';
 
 type Translate = ReturnType<typeof useSessionMessages>['translate'];
 
-/** 示例那一框写了一半的话暂存在这一格;变成项目那一刻整格挪进那个项目的新任务框(prepareProjectTask)。 */
+/** 示例那一框写了一半的话暂存在这一格;变成项目那一刻整格挪进那个项目的新任务框(prepareProjectSession)。 */
 export const SAMPLE_DRAFT_KEY = 'sample-project';
 
 /** 示例变成项目之后,要等它那一行出现在左侧列表里多久(群进聊天列表、项目表重读)。 */
@@ -144,7 +144,7 @@ function sampleConversionFailureLine(failure: SampleConversionFailure, translate
 
 /**
  * 变成项目的每一步落到哪:建项目走「新建项目」那一条(CreateProjectNameForm 同一个 createProject,默认项目目录 + 名字),
- * 文件写进项目文件夹,项目群 ensureProjectGroup,这一句经 prepareProjectTask 交给项目的新任务框(和换项目带草稿同一条)。
+ * 文件写进项目文件夹,项目群 ensureProjectGroup,这一句经 prepareProjectSession 交给项目的新任务框(和换项目带草稿同一条)。
  */
 function sampleConversionHost(userId: string, turn: ComposerHandoff, translate: Translate): SampleConversionDeps {
   return {
@@ -208,7 +208,7 @@ function sampleConversionHost(userId: string, turn: ComposerHandoff, translate: 
     // 交过去的只有这一句话:示例的说明进不了那一框,示例的文件在那台电脑的项目文件夹里。
     handOffToGroup: (chatId) => {
       const words = composerDrafts.get(SAMPLE_DRAFT_KEY);
-      setComposerVerb(chatId, 'task', words, { name: accountProjectsStore.project(chatId)?.name ?? '', joinable: true, inGroup: true });
+      setComposerVerb(chatId, 'task', words);
       openChatOnScreen(chatId, false);
       forgetSampleProjectOnScreen();
       composerDrafts.discard(SAMPLE_DRAFT_KEY);

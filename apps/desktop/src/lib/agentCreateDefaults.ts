@@ -2,7 +2,6 @@ import { getCurrentAuthUserId } from './supabase'
 import { readOwnSettings, updateOwnSettingsKey } from './ownSettings'
 import {
   AGENT_CREATE_DEFAULTS_KEY,
-  mergeAgentCreateProjectChoice,
   mergeAgentCreateRunMachine,
   parseAgentCreateDefaults,
   type AgentCreateDefaults,
@@ -22,10 +21,6 @@ async function remember(merge: (config: Record<string, unknown>) => Record<strin
   const saved = await updateOwnSettingsKey(await getCurrentAuthUserId(), 'user', AGENT_CREATE_DEFAULTS_KEY,
     (value) => merge({ [AGENT_CREATE_DEFAULTS_KEY]: value })[AGENT_CREATE_DEFAULTS_KEY])
   return parseAgentCreateDefaults(saved.config)
-}
-
-export function rememberAgentCreateProject(deviceId: string, projectId: string | null, chatId?: string | null): Promise<AgentCreateDefaults> {
-  return remember((config) => mergeAgentCreateProjectChoice(config, deviceId, projectId, chatId))
 }
 
 export function rememberAgentCreateRunMachine(projectKey: string, deviceId: string): Promise<AgentCreateDefaults> {
