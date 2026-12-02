@@ -136,7 +136,6 @@ import './phone-device-file' // load order only: used by ./local-session-actions
 import '@gugu/session-plugins/agents' // load order only: used by ./session-test-hooks, ./sessionpage-platform-recovery-host
 // Session-page delivery is the only local agent runtime bridge. Unmapped agents fail loud.
 import './sessionpage/session-injection' // load order only: used by ./sessionpage/desktop-local-delivery-host
-import type { SessionpageLocalDeliveryRouter } from './sessionpage/session-injection'
 import {
   resolveGuguIds as resolveGuguIdsForInbox,
 } from '@gugu/core/local/agent/deviceCommandRuntime'
@@ -437,6 +436,13 @@ const { loadEmdashBridge, fatalSessionpageBoot, ensureSessionpageSessionReady } 
   readFatalBootDeps: () => fatalBootDeps,
   readPlatformRecovery: () => sessionpagePlatformRecovery,
 })
+const getSessionpageLocalDelivery = createDesktopLocalDeliveryHost({
+  sessionpageAgentRehydration: () => sessionpageAgentRehydration,
+  sessionpageArchival: () => sessionpageArchival,
+  isQuitting: () => isQuitting,
+  loadEmdashBridge,
+  kickInboxForAgent: (...args) => kickInboxForAgent(...args),
+})
 const createDeviceSessionpageBridge = createDeviceSessionpageBridgeFactory(() => ({
   getSessionpageLocalDelivery, stopSessionpageAgent, retireSessionpageAgent, ensureSessionpageSessionReady,
   applyAgentModelSelectionOnDevice, desktopAuthProvider, loadEmdashBridge,
@@ -502,13 +508,6 @@ const {
   emdashBridge: () => emdashBridge,
 })
 let sessionpageArchival: ReturnType<typeof startSessionpageAgentArchivalSync> | undefined
-const localDeliveryHost = createDesktopLocalDeliveryHost({
-  sessionpageAgentRehydration: () => sessionpageAgentRehydration,
-  sessionpageArchival: () => sessionpageArchival,
-  isQuitting: () => isQuitting,
-  loadEmdashBridge,
-  kickInboxForAgent,
-})
 const rehydrationGate = createSessionpageAgentRehydrationGate()
 const { startSessionpageAgentRehydration } = rehydrationGate
 let sessionpageAgentRehydration = rehydrationGate.sessionpageAgentRehydration
@@ -517,10 +516,6 @@ const noteQuitIntent = createDesktopQuitIntent(
   (value) => { isQuitting = value },
   () => emdashBridge,
 )
-
-function getSessionpageLocalDelivery(): SessionpageLocalDeliveryRouter {
-  return localDeliveryHost()
-}
 
 const { revokeAgentCards, onLocalAgentRosterRemoved, retireSessionpageAgent, stopSessionpageAgent } = createSessionAgentRosterHost({
   loadEmdashBridge,

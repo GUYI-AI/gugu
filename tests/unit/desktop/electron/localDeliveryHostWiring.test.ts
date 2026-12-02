@@ -34,14 +34,12 @@ function setup() {
       onWakeComplete: (agentUserId: string) => void
     }) {}
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('function getSessionpageLocalDelivery()')
-  const end = source.indexOf('\n}', source.indexOf('function getSessionpageLocalDelivery()', start)) + 2
-  if (start < 0 || end < 0) throw new Error('Missing local session delivery host wiring')
-  const init = source.indexOf('const localDeliveryHost = createDesktopLocalDeliveryHost')
-  const initEnd = source.indexOf('// 开机重注册那一份 promise', init)
-  if (init < 0 || initEnd < 0) throw new Error('Missing local delivery host construction')
-  const { outputText } = ts.transpileModule(`${source.slice(init, initEnd)}\n${source.slice(start, end)}\ngetSessionpageLocalDelivery`, {
+  const file = new URL('../../../../apps/desktop/electron/main.ts', import.meta.url)
+  const source = ts.createSourceFile('main.ts', readFileSync(file, 'utf8'), ts.ScriptTarget.ESNext, true)
+  const binding = source.statements.find(statement => ts.isVariableStatement(statement) &&
+    statement.declarationList.declarations.some(declaration => declaration.name.getText(source) === 'getSessionpageLocalDelivery'))
+  if (!binding) throw new Error('Missing local delivery host construction')
+  const { outputText } = ts.transpileModule(`${binding.getText(source)}\n;getSessionpageLocalDelivery`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const scope = { ...globals, SessionpageLocalDeliveryRouter }
